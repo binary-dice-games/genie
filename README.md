@@ -13,6 +13,10 @@ Early scaffolding: `genie::client`, `genie::server`, and `genie::standalone`
 currently just inherit from their wish counterparts unchanged. Game engine
 classes land on top of these as the project grows.
 
+See [DESIGN.md](DESIGN.md) for the architecture plan for the first
+rendering-focused iteration (scene graph, assets, viewport, render pipeline)
+-- not yet implemented.
+
 ## Quick Build
 
 ```sh

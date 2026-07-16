@@ -1,0 +1,477 @@
+# genie — Implementation Plan (Iteration 1: Rendering)
+
+See [DESIGN.md](DESIGN.md) for the full architecture and rationale. Each step
+below produces a self-contained, testable deliverable, small enough to review
+on its own, and is tagged with its current status:
+
+`[PLANNED]` not started · `[WORKING]` in progress · `[DONE]` complete and
+tested · `[BLOCKED]` waiting on an external decision or dependency.
+
+Steps are ordered so every dependency is in place before it's needed. Do not
+skip or reorder steps without updating this file first.
+
+---
+
+## Step 1 — Bison fix: `deserialize_instance()` `[WORKING]`
+
+**Repo:** `c:\github\bison` (separate checkout — **requires explicit
+human approval before pushing**, per [DESIGN.md §9](DESIGN.md#9-prerequisite-bison-deserialize_instance-fix)).
+
+**Goal:** Deserializing a `dynamic_ptr` field (or a top-level `dynamic`)
+reconstructs the concrete registered C++ type via its factory, instead of
+always producing a plain `bison::dynamic`.
+
+**Deliverables:**
+- `src/bison/bison_object.hpp`: add `static dynamic_ptr
+  dynamic::deserialize_instance(stream_deserializer&)` and a
+  `buffer_deserializer` overload, per DESIGN.md §9's algorithm (deserialize
+  into a temporary `dynamic`, read `CLASS`/`NAMESPACE`, call
+  `create_instance(ns, klass)`, overwrite its fields, return it).
+- Change `field::deserialize`'s `tag_of<dynamic_ptr>()` case (stream and
+  buffer variants) to call `deserialize_instance()`.
+- Keep `dynamic::deserialize()`'s existing signature/behavior unchanged.
+- New test file (or addition to an existing serialization test file) in
+  `src/bison/` (or `tests/`, matching whatever convention the existing
+  serialization tests use).
+
+**Tests:**
+- Round-tripping a plain (unregistered-subclass) `dynamic` through
+  `serialize()`/`deserialize_instance()` still works (back-compat).
+- Registering a `cloneable_dynamic` subclass with a factory, serializing an
+  instance, then `deserialize_instance()`-ing it back: `dynamic_cast` to the
+  concrete subclass succeeds.
+- Same test with one level of nested `dynamic_ptr` child of a *different*
+  registered subclass: the child's concrete type also survives.
+- Existing bison test suite still passes (`ctest` in the bison build).
+
+**Process on completion:** push `c:\github\bison` `main`, then fetch +
+checkout the new SHA in `extern/wish/extern/bison`, commit the submodule
+bump in wish (do **not** push wish without separate approval), then bump
+genie's own `extern/wish` pointer and commit. See DESIGN.md §9 for the exact
+command sequence.
+
+---
+
+## Step 2 — wish render-dispatch hook for `Viewport` `[PLANNED]`
+
+**Repo:** `c:\github\wish` (separate checkout — **requires explicit human
+approval before pushing**).
+
+**Goal:** wish's imgui renderer can dispatch to a `render_viewport` function
+once genie registers a `Viewport` class, without genie having to fork or
+duplicate `imgui_renderer.cpp`.
+
+**Deliverables:**
+- `src/imgui/imgui_renderer.cpp`: add `{"Viewport"_key.id, render_viewport}`
+  to the `render_dispatch()` table.
+- `src/imgui/imgui_ui_renderer.hpp`: forward-declare `void render_viewport(...)`
+  alongside the other `render_*` signatures (exact signature must match
+  whatever the other `render_*` functions use, e.g. `(const dynamic& node,
+  wish::context& ctx, imgui_renderer& r)` — confirm against an existing
+  `render_*` declaration before writing this).
+- No behavior change for any existing class — `Viewport` is not yet
+  registered anywhere at this point, so the new table entry is inert until
+  Step 8.
+
+**Tests:**
+- Existing wish test suite still passes unchanged.
+- A new minimal test confirms `render_dispatch()` contains an entry for
+  `"Viewport"_key.id` (simplest way: a small white-box test in the same
+  translation unit, or a test that registers a dummy `Viewport`-named class
+  and confirms `render_node` doesn't fall through to the "unknown class"
+  path — match whatever wish's existing dispatch tests do, if any exist).
+
+**Process on completion:** commit to `c:\github\wish` `main`; push only with
+explicit go-ahead; then bump genie's `extern/wish` submodule pointer and
+commit in genie (this bump can happen even before wish is pushed, since
+genie's own build only needs the local submodule checkout — but do not push
+genie's bumped pointer until wish itself is pushed and the SHA is resolvable
+by others).
+
+---
+
+## Step 3 — `genie_math` library `[PLANNED]`
+
+**Goal:** `vec2`, `transform2d`, `rect` exist, are unit-tested, and have zero
+dependency on bison or wish (per [DESIGN.md §3](DESIGN.md#3-math-library-srcmath)).
+
+**Deliverables:**
+- `src/math/vec2.hpp` — `struct vec2 { float x, y; };` with `+ - * /`
+  (scalar and component-wise), `dot`, `length`, `normalized`.
+- `src/math/transform2d.hpp` — `struct transform2d` (3x2 affine matrix) with
+  `compose(parent, local)`, `apply(vec2)`, `apply_vector(vec2)`, `inverse()`.
+- `src/math/rect.hpp` — `struct rect { vec2 min, max; };` with
+  `intersects(const rect&) const`, `contains(vec2) const`.
+- `src/CMakeLists.txt`: new `genie_math` INTERFACE library target
+  (header-only, no deps), linked into `genie_server`.
+- `src/math/tests/CMakeLists.txt` + test sources, new `genie_math_tests`
+  GoogleTest target wired into the top-level test run.
+
+**Tests** (`src/math/tests/test_vec2.cpp`, `test_transform2d.cpp`, `test_rect.cpp`):
+- `vec2` arithmetic operators produce expected component values.
+- `dot`/`length`/`normalized` match hand-computed values for at least one
+  non-trivial vector.
+- `transform2d::compose` of a parent (translate + rotate 90°) and a child
+  (translate only) maps a known local point to the hand-computed world
+  point.
+- `transform2d::apply_vector` ignores translation (a pure-translation
+  transform leaves a direction unchanged).
+- `transform2d::inverse()` composed with the original transform maps a point
+  back to itself (within float tolerance).
+- `rect::intersects` true/false cases (overlapping, touching-edge, disjoint).
+- `rect::contains` true/false cases including boundary points.
+- `cmake --build build --target genie_math_tests && ctest -R genie_math`
+  passes.
+
+---
+
+## Step 4 — Asset classes (no async loading yet) `[PLANNED]`
+
+**Goal:** `asset`, `texture_asset`, `material_asset` exist as registered
+bison classes with the fields from [DESIGN.md §4](DESIGN.md#4-assets-srcassets),
+instantiable and (de)serializable, but without the asset manager's
+background-thread loading yet (that's Step 5).
+
+**Deliverables:**
+- `src/assets/asset.hpp/.cpp` — `class asset : public
+  bison::cloneable_dynamic<asset>`, fields `name` (key_t), `state` (key_t:
+  `unloaded`/`loading`/`loaded`/`failed`, stored as one of those literal key
+  values). Registers as `"Asset"` in `"genie"_key`.
+- `src/assets/texture_asset.hpp/.cpp` — `class texture_asset : public asset`,
+  field `path` (string). Non-serialized C++ member for the resolved
+  `ImTextureID` (default/empty until Step 4's loader or Step 5 sets it —
+  leave a setter for now, no loading logic yet).
+- `src/assets/material_asset.hpp/.cpp` — `class material_asset : public
+  asset`, fields `texture` (dynamic_ptr), `r`/`g`/`b`/`a` (float, default
+  `1.0` each), `shader` (key_t, placeholder default value — document in a
+  comment that it is unused this iteration).
+- Add all three to `register_engine_classes()` (new file, see Step 7 — if
+  Step 7 hasn't landed yet, add a minimal local `register_engine_classes()`
+  stub here that Step 7 extends).
+
+**Tests** (`src/assets/tests/test_asset_classes.cpp`):
+- Registration does not throw; calling it twice is idempotent.
+- `instantiate("genie"_key, "Asset"_key)` produces a valid object with
+  `state` defaulting to `unloaded`.
+- `texture_asset` instance has a `path` field of string type.
+- `material_asset` instance has `r/g/b/a` fields defaulting to `1.0` and a
+  `texture` field that accepts a `texture_asset` `dynamic_ptr`.
+- `clone_ptr()` on a `texture_asset` instance returns something
+  `dynamic_cast`-able back to `texture_asset*` (validates the
+  `cloneable_dynamic` mixin is used correctly).
+
+---
+
+## Step 5 — `asset_manager`: async load `[PLANNED]`
+
+**Goal:** `asset_manager::load(path)` returns immediately with a `loading`
+asset and never blocks the calling thread; the asset transitions to
+`loaded`/`failed` once a background decode completes, per
+[DESIGN.md §4](DESIGN.md#4-assets-srcassets).
+
+**Deliverables:**
+- `src/assets/asset_manager.hpp/.cpp` — `class asset_manager : public
+  bison::dynamic`, registered as `"__GenieAssetManager"`. RMI methods
+  `load(path) -> asset_ref`, `unload(name)`, `find(name) -> asset_ref | null`.
+- In-flight guard: `bison::synchronized<std::unordered_set<std::string>>`
+  keyed by resolved path.
+- One detached `std::thread` per load: decodes via `stb_image`, then under
+  the session's `context_wlock`, sets the asset's `state` field and marks
+  `context::dirty`.
+- Path resolution reuses `file_service::resolve_path()`-equivalent
+  sandboxing (call the real one via the session's `file_service` member if
+  accessible from `asset_manager`, or a small helper wrapping the same
+  logic — do not reimplement sandboxing rules independently).
+
+**Tests** (`src/assets/tests/test_asset_manager.cpp`) — use an in-memory or
+temp-dir session context, no real GPU/renderer involved:
+- `load()` returns synchronously (no blocking) even for a large test image.
+- Immediately after `load()`, the returned asset's `state` is `loading`.
+- Polling `find(name)` after the background thread completes eventually
+  observes `state == loaded` for a valid image path.
+- `load()` with a path outside the sandbox throws/returns an error, matching
+  `file_service`'s existing sandbox-violation behavior.
+- `load()` called twice concurrently with the same path only starts one
+  decode thread (verify via a counting hook or by checking the in-flight set
+  behavior directly).
+- `unload()` removes the asset from subsequent `find()` results.
+
+---
+
+## Step 6 — Scene graph classes `[PLANNED]`
+
+**Goal:** `component`, `pose_component`, `mesh_component`,
+`material_component`, `object`, `layer`, `scene` exist as registered bison
+classes with the fields and helpers from
+[DESIGN.md §5](DESIGN.md#5-scene-graph-srcscene), instantiable and buildable
+into a tree in-memory (no save/load yet — that's Step 7, which depends on
+Step 1's bison fix).
+
+**Deliverables:**
+- `src/scene/component.hpp/.cpp` — empty base, registered `"Component"`.
+- `src/scene/pose_component.hpp/.cpp` — fields `position_x`, `position_y`,
+  `rotation`, `scale_x` (default 1), `scale_y` (default 1); C++ helper
+  `transform2d local_transform() const`.
+- `src/scene/mesh_component.hpp/.cpp` — fields `grid_cols`, `grid_rows`
+  (default 1 each), `width`, `height`.
+- `src/scene/material_component.hpp/.cpp` — field `material` (dynamic_ptr to
+  `material_asset`).
+- `src/scene/object.hpp/.cpp` — fields `components` (dynamic_ptr map keyed by
+  component class name), `children` (dynamic_ptr map of nested `object`s),
+  `name` (string). C++ helper `transform2d world_transform() const` using a
+  `userdata`-held non-serialized parent back-pointer (set by a tree-walk
+  helper, see below — **not** a serialized field, per DESIGN.md §5).
+- `src/scene/layer.hpp/.cpp` — fields `objects`, `order` (int32), `visible`
+  (bool, default true). `userdata`-held quad-tree placeholder member
+  (structure itself built in Step 10 — for this step, just reserve the
+  member and leave it unpopulated/null).
+- `src/scene/scene.hpp/.cpp` — fields `layers`, `name`. No `save`/`load` yet
+  (Step 7).
+- A tree-walk helper (e.g. `void link_parents(object& root)`, called after
+  building/loading a scene) that sets each child's `userdata` parent pointer
+  — used by both manual tree construction (this step's tests) and scene load
+  (Step 7).
+- `register_engine_classes()` (extends/finalizes the stub from Step 4):
+  registers `component` → its three subclasses, then `object`, `layer`,
+  `scene`, in dependency order.
+
+**Tests** (`src/scene/tests/test_scene_classes.cpp`):
+- Registration does not throw; idempotent on double-call.
+- Building a 3-level object tree (`scene` → `layer` → `object` (parent) →
+  `object` (child)) by hand, calling `link_parents`, then calling
+  `child.world_transform()` matches the hand-computed composition of
+  parent's and child's `pose_component`s (cross-check against
+  `transform2d::compose` unit-tested in Step 3).
+- A `layer`'s `objects` field, populated with objects at different `order`-
+  irrelevant positions (order applies to layers, not objects within one —
+  confirm this in DESIGN.md is accurate; objects within a layer don't have
+  their own explicit render-order field per current design — if the test
+  reveals this is actually needed, flag it rather than silently adding a
+  field).
+- `layer`s within a `scene` sorted by `"order"` field reproduce the same
+  `refresh_children_order()` semantics `Element` already has (reuse that
+  logic directly rather than reimplementing — confirm `layer` can call the
+  same helper `ui_element` uses, or note if a copy is required because
+  `layer` isn't a `ui_element`).
+- `clone_ptr()` on a populated `scene` returns a tree that's fully
+  `dynamic_cast`-able back to concrete types at every level.
+
+---
+
+## Step 7 — `scene::save`/`load` (depends on Step 1) `[BLOCKED]` — blocked on Step 1
+
+**Goal:** A `scene` tree round-trips through a binary file on disk with
+every concrete C++ type preserved, using the Step 1 bison fix.
+
+**Deliverables:**
+- `src/scene/scene.cpp`: `void scene::save(const std::string& path) const`
+  and `static scene_ptr scene::load(const std::string& path)`, using
+  `bison::stream_serializer`/`stream_deserializer` +
+  `dynamic::deserialize_instance()`, opening binary
+  `std::ofstream`/`std::ifstream`. Paths sandboxed via the same
+  `file_service::resolve_path()`-style logic as elsewhere.
+- `scene::load` calls `link_parents()` (from Step 6) on the loaded tree
+  before returning, so `world_transform()` works immediately on a freshly
+  loaded scene.
+
+**Tests** (`src/scene/tests/test_scene_serialization.cpp`):
+- Save then load a scene with one layer containing a two-level object tree
+  (parent `object` with a `pose_component` + `mesh_component` +
+  `material_component`, one child `object` with just a `pose_component`):
+  every node's concrete C++ type survives (`dynamic_cast` succeeds at every
+  level, including the components inside the `components` map).
+- Loaded scene's field values (position/rotation/scale, mesh dimensions,
+  material tint) match what was saved, exactly.
+- `world_transform()` on the loaded child object matches what it was before
+  saving (validates `link_parents` ran correctly post-load).
+- Loading a corrupted/truncated file throws rather than crashing or
+  returning a partially-built tree.
+- Save path outside the sandbox is rejected.
+
+---
+
+## Step 8 — `genie::context` / `genie::server` `[PLANNED]`
+
+**Goal:** A genie session has `scenes` and a singleton `asset_manager`
+reachable exactly as [DESIGN.md §2](DESIGN.md#2-geniecontext--session-state)
+describes.
+
+**Deliverables:**
+- `src/server/genie_context.hpp/.cpp` — `class context : public
+  wish::context`, adding `scenes` (`unordered_map<key_t, scene_ptr>`) and
+  `asset_manager_ptr asset_manager`.
+- `src/server/genie_registry.hpp/.cpp` — finalized `register_engine_classes()`
+  covering every class from Steps 4-6 plus `asset_manager`, called once at
+  server startup.
+- `src/server/genie_server.hpp/.cpp` — override `on_create_context()`,
+  `on_session_created()`, `on_create_object()` per DESIGN.md §2 (the latter
+  extending `find_singleton_service`-style dispatch for `asset_manager`).
+
+**Tests** (`src/server/tests/test_genie_context.cpp`):
+- Starting a `genie::server` and connecting a session produces a
+  `genie::context` (verified via a test hook or by downcasting the context
+  the server hands to `on_session_created`).
+- The session's `asset_manager` is non-null immediately after
+  `on_session_created` fires.
+- Two different sessions get two different `asset_manager` instances (no
+  cross-session sharing).
+- Within one session, requesting the `asset_manager`'s class key twice via
+  `on_create_object`-equivalent instantiation returns the *same* instance
+  both times (singleton semantics, mirroring the existing
+  `find_singleton_service` test pattern in wish if one exists — check
+  `extern/wish` test files for the precedent).
+- `register_engine_classes()` runs without throwing as part of server
+  startup, and running it twice (e.g. two server instances in one process,
+  if that's a realistic test scenario) doesn't double-register.
+
+---
+
+## Step 9 — `Viewport` UI element registration (depends on Step 2) `[BLOCKED]` — blocked on Step 2
+
+**Goal:** `Viewport` exists as a `wish`-namespace class inheriting `Element`,
+with the fields from [DESIGN.md §6](DESIGN.md#6-viewport-ui-element-srcuiviewporthppcpp),
+instantiable from a client exactly like any other wish widget — but not
+rendering anything yet (that's Steps 10-12).
+
+**Deliverables:**
+- `src/ui/viewport.hpp/.cpp` — registers `"Viewport"` in `"wish"_key` with
+  parent `"Element"_key`; fields `scene` (string), `camera_x`, `camera_y`
+  (float), `camera_zoom` (float, default 1.0), `width`, `height` (int32),
+  `gamma` (float, default 1.0).
+- Wire `register_viewport()` into `register_engine_classes()` even though
+  it's a `"wish"`-namespace class — call it right after `wish::registry::
+  register_all()` runs, so `Element` already exists.
+
+**Tests** (`src/ui/tests/test_viewport.cpp`):
+- `instantiate("wish"_key, "Viewport"_key)` succeeds and the instance has
+  `visible`/`children`/`order` fields inherited from `Element` (proves the
+  cross-namespace-avoidance decision in DESIGN.md §6 actually works).
+- All `Viewport`-specific fields are present with correct default values.
+- A `Viewport` can be added as a child of a `Window` the same way any other
+  `Element`-derived widget can (exercise via the same import/instantiate
+  path an existing wish UI test uses).
+
+---
+
+## Step 10 — Offscreen render target `[PLANNED]`
+
+**Goal:** `imgui_renderer::begin_scene_target(w, h)` /
+`end_scene_target()` exist with an SDL3 implementation, per
+[DESIGN.md §7.1](DESIGN.md#71-offscreen-render-target).
+
+**Note:** web backend's software-rasterizer path is flagged as an open item
+([DESIGN.md §8](DESIGN.md#8-open-items-flagged-for-explicit-review-beforewhile-implementing)
+item 2) — confirm with the user whether to implement it in this step or
+stub/defer web support before starting.
+
+**Deliverables:**
+- `extern/wish` change (small, separately reviewable like Step 2): add
+  `virtual ImTextureID begin_scene_target(int w, int h)` / `virtual void
+  end_scene_target()` to `imgui_renderer` base (default: return null /
+  no-op).
+- `sdl3_renderer` override: `SDL_CreateTexture(...SDL_TEXTUREACCESS_TARGET...)`
+  + `SDL_SetRenderTarget()`, restoring the previous target on
+  `end_scene_target()`.
+- web_renderer path: **pending the open-item decision above** — do not
+  implement until confirmed.
+
+**Tests:**
+- `sdl3_renderer::begin_scene_target(w, h)` returns a non-null
+  `ImTextureID`; drawing into it and calling `end_scene_target()` restores
+  the previous render target (verify via a follow-up draw call landing on
+  the window's own backbuffer, not the offscreen texture).
+- Base `imgui_renderer::begin_scene_target` (no override) returns null and
+  doesn't throw — headless safety.
+- Calling `end_scene_target()` without a matching `begin_scene_target()`
+  either no-ops safely or documents/asserts the misuse — pick one and test
+  it explicitly.
+
+---
+
+## Step 11 — Quad-tree culling `[PLANNED]`
+
+**Goal:** A `layer`'s spatial index returns the correct set of mesh cells
+overlapping a query rect, and rebuilds when marked dirty, per
+[DESIGN.md §7.2](DESIGN.md#72-quad-tree-culling).
+
+**Note:** the dirty-tracking mechanism (plain field vs. dedicated RMI
+setter on `pose_component`) is an open item
+([DESIGN.md §8](DESIGN.md#8-open-items-flagged-for-explicit-review-beforewhile-implementing)
+item 1) — confirm with the user before implementing the write-hook half of
+this step; the query/build logic itself can proceed independently.
+
+**Deliverables:**
+- `src/scene/quad_tree.hpp/.cpp` — a quad-tree (or comparable spatial index)
+  keyed by world-space AABB, one entry per mesh cell (not per object).
+- `layer::rebuild_quad_tree()` — walks all objects/mesh cells in the layer,
+  computing each cell's world AABB via `object::world_transform()`, and
+  rebuilds the index.
+- `layer::mark_dirty()` / dirty flag, and the write-hook wiring **pending
+  the open-item decision above**.
+- `layer::query(const rect& world_rect) -> std::vector<...>` returning the
+  overlapping cells.
+
+**Tests** (`src/scene/tests/test_quad_tree.cpp`):
+- A synthetic scene with several objects at known positions: querying a
+  rect that covers only some of them returns exactly the expected subset.
+- An object moved (position field changed) and the layer marked dirty:
+  a subsequent query reflects the new position, not the stale one.
+- Querying before any `rebuild_quad_tree()` call either lazily builds first
+  or documents that it must be called explicitly — pick one and test it.
+- A >1x1 grid `mesh_component` produces multiple query-able cells for a
+  single object, each with its own correct world AABB.
+
+---
+
+## Step 12 — `render_viewport`: query, draw, post-process, composite `[BLOCKED]` — blocked on Steps 9, 10, 11
+
+**Goal:** A `Viewport` with a loaded scene actually renders textured quads
+into the SDL3 window, end to end, per
+[DESIGN.md §7.3-7.4](DESIGN.md#73-query--draw).
+
+**Note:** the SDL gamma post-process approach is an open item (DESIGN.md §8
+item 3) — implement the `SDL_SetTextureColorMod`-level approximation unless
+the user has confirmed otherwise by this point.
+
+**Deliverables:**
+- `src/imgui/genie_ui_renderer.hpp/.cpp` — `render_viewport(...)`
+  implementing DESIGN.md §7.3-7.4: camera rect computation, quad-tree query,
+  `AddImageQuad` calls into the offscreen target wrapped in
+  `PushClipRect`/`PopClipRect`, layers drawn back-to-front by `order`, gamma
+  post-process, final `ImGui::Image` composite.
+- Wire `render_viewport` as the function referenced by Step 2's dispatch
+  table entry.
+
+**Tests:**
+- Automated: a headless/offscreen test constructs a small scene (one layer,
+  two objects with distinct positions and a shared material referencing a
+  known test texture), attaches it to a `Viewport`, drives one render frame,
+  and asserts `AddImageQuad` was called the expected number of times with
+  world-to-screen-correct coordinates (via a test seam/mock draw list if the
+  real `ImDrawList` can't easily be introspected — match whatever pattern
+  `extern/wish`'s existing imgui-renderer tests use for this kind of
+  assertion).
+- Manual/visual (per the wish automation workflow in
+  [extern/wish/CLAUDE.md](extern/wish/CLAUDE.md)'s "Automation" section, if
+  applicable to genie's app, or a plain windowed run otherwise): launch the
+  `genie` app with a test scene loaded, confirm the textured quads actually
+  appear on screen in the `Viewport`, at the expected positions, and that
+  panning/zooming the camera fields moves them correctly.
+
+---
+
+## Completion Criteria
+
+Iteration 1 is complete when:
+1. `cmake -S . -B build && cmake --build build` succeeds.
+2. `ctest --test-dir build` passes all tests (math, assets, scene, context,
+   viewport, quad-tree) with no failures.
+3. A manual run of the `genie` app, with a hand-built or loaded test scene,
+   shows several textured quads correctly positioned/scaled/rotated inside
+   a `Viewport`, rendered via the active renderer (SDL3 at minimum; web per
+   whatever was decided for the open item in Step 10).
+4. `scene::save`/`load` round-trips a non-trivial scene with every concrete
+   C++ type intact.
+5. All three DESIGN.md §8 open items have been explicitly resolved (not
+   silently defaulted) and this plan updated to reflect the resolution.
+6. Every step above is tagged `[DONE]`.

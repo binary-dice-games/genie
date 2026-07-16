@@ -1,0 +1,428 @@
+# genie — Architecture & Design (Iteration 1: Rendering)
+
+## 1. Overview
+
+genie is a 2D game engine built as a set of bison classes layered on top of
+wish's session, RMI, and rendering infrastructure. wish already provides a
+transport-agnostic remote-object tree, a renderer abstraction (SDL3 windowed,
+web via browser WebGL2), and Dear ImGui draw-command plumbing; genie reuses
+all of it rather than inventing a parallel rendering stack.
+
+**Goal of this iteration**: host a `Viewport` UI element inside a genie
+application, load a `scene` containing several `object`s that each render a
+textured quad, and render that scene into the `Viewport` using whichever
+renderer is active (SDL3 or web) — including basic culling and an offscreen
+render target for post-processing.
+
+**Explicit non-goals for this iteration** (deferred to later iterations):
+- Physics / collision.
+- Gameplay logic, scripting, input handling.
+- Animation.
+- Audio.
+- A real shader/material system (this iteration has a single implicit
+  alpha-blended textured-quad "shader").
+- Multiple cameras, camera blending, split-screen.
+- Networked multiplayer beyond what wish's RMI transport already gives for
+  free (a single client driving a single session is the target topology).
+
+---
+
+## 2. `genie::context` — session state
+
+New file `src/server/genie_context.hpp/.cpp`:
+
+```cpp
+class context : public wish::context {
+ public:
+  using wish::context::context;
+
+  // All scenes currently loaded for this session. Scenes are isolated from
+  // each other -- multiple may be loaded at once (e.g. a menu scene and a
+  // gameplay scene) -- and are looked up by name, not nested inside one
+  // another. Loaded/unloaded explicitly via RMI, not implicitly by a Viewport.
+  std::unordered_map<bison::key_t, scene_ptr> scenes;
+
+  // Session-scoped singleton, mirrors file_service/style_service.
+  asset_manager_ptr asset_manager;
+};
+```
+
+A `Viewport` is an ordinary `ui_element` living in `wish::context::ui_objects`
+/ `top_level_objects` like any other widget — it does not need its own
+registry. It just holds a `scene` field naming which loaded scene to render
+(see §6).
+
+`genie::server : public wish::server` overrides:
+- `on_create_context()` → returns `std::make_unique<genie::context>(session_id)`.
+- `on_session_created(wish::context&)` → downcasts to `genie::context&` and
+  constructs `s.asset_manager = asset_manager::instantiate(s.resource_dir)`.
+  No scenes are created here; scenes are loaded explicitly by client/editor
+  RMI calls once the session exists.
+- `on_create_object()` override that extends wish's `find_singleton_service`-
+  style dispatch ([context.cpp:29-41](extern/wish/src/context/context.cpp)) to
+  also special-case the `asset_manager`'s class key, returning the session's
+  existing instance instead of constructing a fresh one via `instantiate()`.
+
+A new free function `register_engine_classes()` (`src/server/genie_registry.hpp/.cpp`,
+mirroring wish's `register_all()` in [registry.cpp](extern/wish/src/server/registry.cpp))
+is called once from `genie::server` construction, before delegating to
+`wish::server::start()`. It registers every genie class in a new `"genie"`
+bison namespace, kept separate from `"wish"`'s registry map. The one
+exception is `Viewport`, which must register in `"wish"` (see §6).
+
+---
+
+## 3. Math library (`src/math/`)
+
+Header-only, **no** dependency on bison or wish — genie uses its own 2D math
+types rather than reusing ImGui's `ImVec2`, so the math layer stays testable
+and reusable independent of the UI/render stack. Conversion to `ImVec2`
+happens only at the render boundary, inside `render_viewport` (§7) — never in
+the math headers themselves.
+
+- `src/math/vec2.hpp` — `struct vec2 { float x, y; };` with `+ - * /`
+  (scalar and component-wise), `dot`, `length`, `normalized`.
+- `src/math/transform2d.hpp` — `struct transform2d`, a 2D affine transform
+  (translation, rotation, non-uniform scale, shear) stored as a 3x2 matrix.
+  - `transform2d::compose(const transform2d& parent, const transform2d& local)`
+    — builds a child's world transform from its parent's world transform and
+    its own local transform. This is what `object::world_transform()` (§5)
+    uses when walking up the scene tree.
+  - `apply(vec2 point)` — transforms a point (includes translation).
+  - `apply_vector(vec2 dir)` — transforms a direction (ignores translation).
+  - `inverse()`.
+- `src/math/rect.hpp` — `struct rect { vec2 min, max; };` with
+  `intersects(const rect&)` / `contains(vec2)`, used for AABBs and the
+  quad-tree (§7).
+
+Unit tests in `src/math/tests/` (new `genie_math` GoogleTest target):
+transform composition of a parent+child chain matches hand-computed expected
+points; rect intersection/containment edge cases.
+
+---
+
+## 4. Assets (`src/assets/`)
+
+- `class asset : public bison::cloneable_dynamic<asset>` — base for loadable
+  resources. Fields: `key_t name`, `bison::key_t state` (one of
+  `unloaded`/`loading`/`loaded`/`failed`, stored as a field so remote callers
+  can poll it). Registered as `"Asset"` in the `"genie"` namespace.
+- `class texture_asset : public asset` — field `std::string path` (relative,
+  sandboxed the same way `Image::src` is). The resolved `ImTextureID` is
+  **not** a bison field — texture handles are per-session/per-renderer and
+  meaningless to serialize — it is held as a plain C++ member set once the
+  asset manager finishes loading (never touched by (de)serialization).
+- `class material_asset : public asset` — fields: `dynamic_ptr texture`
+  (reference to a `texture_asset`), `float r, g, b, a` (tint), `bison::key_t
+  shader` (placeholder for this iteration: there is no real shader system
+  yet, every material renders as an alpha-blended textured quad; `shader` is
+  reserved as the extension point for iteration 2).
+- `class asset_manager : public bison::dynamic` — behavior-only singleton
+  service (empty-fields prototype, like `file_service`/`style_service`),
+  registered as `"__GenieAssetManager"` and special-cased in
+  `on_create_object` (§2). RMI methods, mirroring `file_service`'s
+  constructor-registered `addMethod` pattern:
+  - `load(path) -> asset_ref` — resolves `path` through the same sandboxing
+    `file_service::resolve_path()` uses, and **returns immediately** with a
+    `state = loading` asset if not already cached. Never blocks.
+  - `unload(name)`.
+  - `find(name) -> asset_ref | null`.
+
+  Internally the load path mirrors `file_service::resolve_or_fetch()`
+  ([file_service.cpp](extern/wish/src/context/file_service.cpp)): a
+  `bison::synchronized<std::unordered_set<path>>` in-flight guard, one
+  detached `std::thread` per load that decodes the image off the render
+  thread (reusing the `stb_image` already vendored for wish — see
+  [web_renderer.cpp](extern/wish/src/web/web_renderer.cpp)), then atomically
+  flips the asset's `state` field under the session's `context_wlock` and
+  marks `context::dirty` so the render loop wakes and picks up the texture
+  next frame. GPU upload itself stays synchronous, on the render thread, via
+  the same `get_or_load_texture()`-style cache the UI renderer already uses
+  — only the decode is offloaded, matching wish's existing async/sync split.
+
+---
+
+## 5. Scene graph (`src/scene/`)
+
+All classes below are `bison::cloneable_dynamic<T>` (required so `clone_ptr()`
+preserves concrete type through the tree, exactly like `wish::ui_element`) and
+register in the `"genie"` namespace.
+
+- `class component : public bison::cloneable_dynamic<component>` — empty
+  base, registered as `"Component"`.
+  - `class pose_component : public component` — fields `float position_x`,
+    `float position_y`, `float rotation` (radians), `float scale_x`,
+    `float scale_y` (default `1`). (bison's `field` has no `vec2` variant, so
+    position/scale are stored as separate `float` fields, consistently named
+    `*_x`/`*_y` — do not mix in a packed-vec2 scheme elsewhere in the engine.)
+    Exposes a non-field C++ helper `transform2d local_transform() const`.
+  - `class mesh_component : public component` — fields `int32_t grid_cols`,
+    `int32_t grid_rows` (both default `1`; a value `>1` produces a grid of
+    quads rather than a single quad), `float width`, `float height`
+    (world-space size of the full mesh).
+  - `class material_component : public component` — field `dynamic_ptr
+    material` (direct reference to a `material_asset`, resolved by name via
+    `asset_manager` at load time). Held directly rather than through an
+    indirection table — acceptable for this iteration since materials are
+    not yet expected to be shared/mutated across many objects; flagged as a
+    candidate for a lighter reference scheme if that assumption changes.
+- `class object : public bison::cloneable_dynamic<object>` — the ECS entity.
+  - `"components"` field: a `dynamic_ptr` map keyed by component class name
+    (generic named collection, matching wish's `Element::"children"`
+    pattern) — the resolved answer to "how do components attach to a game
+    object."
+  - `"children"` field: nested `object`s, same `dynamic_ptr`-map pattern. A
+    child object's position is relative to its parent (`pose_component`
+    transforms compose down the tree via `transform2d::compose`).
+  - `"name"` field (`std::string`), for lookup/debugging.
+  - Non-field C++ helper: `transform2d world_transform() const`, walking up
+    the parent chain composing each level's `pose_component::local_transform()`.
+    This requires a parent back-reference. Per bison's `dynamic_ptr`
+    tree-only (not graph) serialization, that back-reference **must not** be
+    a serialized field — it is a `userdata`-held raw pointer, set during a
+    post-load tree walk when the scene is constructed/deserialized.
+- `class layer : public bison::cloneable_dynamic<layer>`:
+  - `"objects"` field: nested `object` children, same pattern as above.
+  - `"order"` field (`int32_t`) — depth-sort key; layers render back-to-front
+    by `order`, reusing `Element`'s exact `refresh_children_order()` /
+    `for_each_child_ordered()` caching pattern. This directly implements the
+    notes' "layers rendered in depth order... used for parallax etc."
+  - `"visible"` field (`bool`) — toggles rendering of the whole layer.
+  - A `userdata`-held quad-tree spatial index (never serialized — it is a
+    derived/cached acceleration structure). See §7 for its build/rebuild
+    contract.
+- `class scene : public bison::cloneable_dynamic<scene>`:
+  - `"layers"` field: nested `layer` children, same pattern.
+  - `"name"` field.
+  - `scene::save(const std::string& path)` / `static scene_ptr scene::load(const
+    std::string& path)` — thin wrappers around `bison::stream_serializer` /
+    `stream_deserializer` plus the fixed `dynamic::deserialize_instance()`
+    (§9), opening a binary `std::ofstream`/`std::ifstream` the same way
+    [bison_example.cpp](../bison/examples/bison_example.cpp)'s examples 4/5/12
+    do. Paths are sandboxed via the same `file_service::resolve_path()`-style
+    logic used everywhere else in wish.
+
+`register_engine_classes()` registers these in dependency order: `component`
+→ `pose_component` / `mesh_component` / `material_component`, then `object`,
+`layer`, `scene`, `asset` → `texture_asset` / `material_asset`, then
+`asset_manager` — each via `addClass("genie"_key, proto, parent_key,
+dynamic::make_factory<T>("genie"_key, klass))`, following the
+[image.cpp](extern/wish/src/ui/ui_elements/image.cpp) template.
+
+---
+
+## 6. Viewport UI element (`src/ui/viewport.hpp/.cpp`)
+
+### Namespace (resolved)
+
+bison's class registry is strictly single-namespace: `addClass`'s cycle
+detection and `findMethod`/`findClass`'s prototype-chain walk only ever
+search within the same namespace's collection (`col = (*lp)[ns]`, see
+[bison_object.hpp:1319](../bison/src/bison/bison_object.hpp), and the lookup
+loops at [1421-1450, 1463-1469](../bison/src/bison/bison_object.hpp)). A class
+registered with a parent from a *different* namespace does not error — it
+silently fails to inherit that parent's fields/methods.
+
+Therefore **`Viewport` must be registered in the `"wish"` namespace with
+parent `"Element"_key`**, exactly like every built-in wish widget — it cannot
+live in `"genie"` and still inherit `children`/`order` from `Element`. Every
+other genie class in §5 stays in `"genie"` since none of them need to inherit
+from a `"wish"`-namespace class.
+
+### Fields
+
+- `"scene"` (`std::string`) — name of the scene to render, looked up in
+  `genie::context::scenes`.
+- `"camera_x"`, `"camera_y"` (`float`) — world-space camera center.
+- `"camera_zoom"` (`float`, default `1.0`).
+- `"width"`, `"height"` (`int32_t`) — viewport size in pixels, same
+  convention as `Image`.
+- `"gamma"` (`float`, default `1.0`) — the one concrete post-process knob
+  from the notes, included to prove the offscreen-target → post-process →
+  composite pipeline end-to-end without building a general effects graph.
+
+### Render dispatch (resolved, requires a small wish-level change)
+
+`imgui_renderer::render_node`'s class → function lookup is a **closed**
+`static const std::unordered_map<bison::hash_t, render_fn>` literal built
+inline in `render_dispatch()`
+([imgui_renderer.cpp:33-100](extern/wish/src/imgui/imgui_renderer.cpp)) — not
+an open registry. Wiring up `Viewport` requires a small, separately-reviewed
+change to wish itself (`c:\github\wish`, the canonical checkout, per the same
+propose-then-approve convention as the bison change in §9):
+
+1. Add `{"Viewport"_key.id, render_viewport}` to `render_dispatch()`'s table.
+2. Forward-declare `render_viewport` alongside the other `render_*`
+   signatures in
+   [imgui_ui_renderer.hpp](extern/wish/src/imgui/imgui_ui_renderer.hpp).
+
+The `render_viewport` function body itself lives in genie's own
+`src/imgui/genie_ui_renderer.cpp`, linked into `genie_server` — only the
+two-line dispatch-table hook needs to touch `extern/wish`.
+
+---
+
+## 7. Rendering pipeline
+
+Per the chosen scope ("build culling + offscreen render target now"):
+
+### 7.1 Offscreen render target
+
+Add to `imgui_renderer`: `virtual ImTextureID begin_scene_target(int w, int
+h)` / `virtual void end_scene_target()`. Base implementation returns null
+(headless-safe, "not supported"). Overridden per backend:
+
+- **`sdl3_renderer`**: `SDL_CreateTexture(..., SDL_TEXTUREACCESS_TARGET, w,
+  h)` + `SDL_SetRenderTarget()`, restoring the previous target in
+  `end_scene_target()`. The texture handle is reused as `ImTextureID` exactly
+  like `get_or_load_texture()` already does
+  (`reinterpret_cast<ImTextureID>(SDL_Texture*)`).
+- **`web_renderer`**: render the scene's quads into a CPU-side RGBA8 buffer
+  via a software rasterizer (in scope for this iteration for the
+  alpha-blended textured-quad case — simpler than plumbing a second WebGL
+  render pass through the existing wire protocol), then wrap it as an
+  `ImTextureData` via `ImGui::RegisterUserTexture()` — the same mechanism
+  `get_or_load_texture()` uses for a decoded image file, reused here for a
+  render target instead.
+
+  **Open question flagged for review** (see §8, item 2): this makes genie's
+  software rasterizer the source of truth for "correct" quad rendering on
+  the web backend, while SDL3 does real GPU compositing. That asymmetry
+  needs sign-off, or web should be deprioritized/stubbed for this iteration.
+
+### 7.2 Quad-tree culling
+
+Each `layer`'s `userdata`-held quad tree (§5) indexes one entry per **mesh
+cell** — i.e. for an object with a `mesh_component` grid larger than 1x1,
+one AABB per grid cell, not one AABB per object — keyed by its world-space
+AABB (`object::world_transform()` applied to the cell's local rect).
+
+Rebuild is lazy, driven by a per-layer dirty flag set whenever any
+descendant's `pose_component` changes.
+
+**Open question flagged for review** (see §8, item 1): marking that dirty
+flag needs a write hook on `pose_component`'s position/rotation/scale
+fields. If `bison::dynamic` has no generic field-change callback, the
+options are (a) a plain settable field plus best-effort dirty marking
+wherever code happens to write it, or (b) a dedicated `pose_component::
+set_position(x, y)`-style RMI method that both writes the field and marks
+the owning layer dirty — turning "must be a `bison::field` for persistence"
+into "field for persistence + dedicated setter for the dirty-tracking side
+effect." This is a deviation from the simplest field-only design and needs
+confirmation before implementation.
+
+### 7.3 Query + draw
+
+`render_viewport`:
+1. Computes the camera's world-space visible rect from `camera_x/y/zoom` and
+   the viewport's `width`/`height`.
+2. Queries each visible layer's quad-tree for overlapping cells.
+3. For each hit, calls `ImDrawList::AddImageQuad(tex, p1..p4, uv1..uv4,
+   tint)` — the four world-space corners come from
+   `object::world_transform()`, converted to screen space by the camera
+   transform, and only converted to `ImVec2` at this final call site.
+4. Draws happen into the *offscreen target's* draw list, i.e. between
+   `begin_scene_target()`/`end_scene_target()`, wrapped in
+   `PushClipRect`/`PopClipRect` to the viewport rect (existing clipping
+   precedent in `imgui.h`).
+5. Layers are drawn back-to-front by `"order"`, reusing
+   `refresh_children_order()`'s exact caching pattern from `Element`.
+
+### 7.4 Post-process + composite
+
+Apply `gamma` to the resolved scene texture, then `ImGui::Image(resolved_tex,
+...)` composites the final texture into the `Viewport`'s position in the UI,
+same as `render_image()`.
+
+**Open question flagged for review** (see §8, item 3): SDL3's 2D renderer
+API has no custom-shader hook — only `SDL_SetTextureColorMod`/blend modes —
+so true per-pixel gamma correction is not directly available on that
+backend. Recommendation: accept an `SDL_SetTextureColorMod`-level
+approximation for this iteration, and document SDL3's GPU API (a bigger
+scope increase) as future work, pending confirmation.
+
+---
+
+## 8. Open items (flagged for explicit review before/while implementing)
+
+1. **Quad-tree dirty-tracking mechanism** — plain settable field on
+   `pose_component` vs. a dedicated RMI setter method that also marks the
+   owning layer's quad tree dirty (§7.2).
+2. **Web backend's offscreen scene rendering** — CPU software rasterizer vs.
+   deprioritizing/stubbing the web renderer for this iteration (§7.1).
+3. **SDL backend's gamma post-process** — `SDL_SetTextureColorMod`-level
+   approximation vs. a scope increase to SDL3's GPU API for true per-pixel
+   gamma (§7.4).
+
+(The namespace/inheritance question and the render-dispatch-table extension
+point that were open during design are resolved in §6, not left open here.)
+
+---
+
+## 9. Prerequisite: bison `deserialize_instance()` fix
+
+**Rationale**: `dynamic::deserialize()` (stream variant at
+[bison_object.hpp:1699](../bison/src/bison/bison_object.hpp), buffer variant
+at 1835, and the `dynamic_ptr` case inside `field::deserialize` at ~1650/1766)
+always constructs a plain `bison::dynamic`, ignoring the factory registered
+for the class named by the deserialized `CLASS`/`NAMESPACE` fields. Without a
+fix, loading any genie scene file would silently lose every concrete C++ type
+(`object`, `pose_component`, ...), producing a tree of base `dynamic`s and
+breaking `dynamic_cast` immediately after load. This is a general bison
+correctness gap — `create_instance()` already does the factory lookup
+correctly, `deserialize()` just never calls it — not a genie-specific patch.
+
+**Change**, in `c:\github\bison\src\bison\bison_object.hpp`:
+1. Add `static dynamic_ptr dynamic::deserialize_instance(stream_deserializer&)`
+   and a `buffer_deserializer` overload: read fields into a temporary
+   `dynamic` as today, read its `CLASS`/`NAMESPACE`, call `create_instance(ns,
+   klass)` (factory lookup, already falls back to plain `dynamic` if
+   unregistered), overwrite the factory-produced instance's fields with the
+   deserialized values, and return it.
+2. Change `field::deserialize`'s `tag_of<dynamic_ptr>()` case (both stream
+   and buffer variants) to call `deserialize_instance()` instead of wrapping
+   plain `dynamic::deserialize()` — this is what makes nested scene-tree
+   children reconstruct with correct concrete types too.
+3. Keep `dynamic::deserialize()`'s existing signature/behavior unchanged for
+   back-compat; `deserialize_instance()` is additive.
+4. Add a bison unit test round-tripping a `cloneable_dynamic` subclass (with
+   a factory and one level of nested `dynamic_ptr` child) through
+   `serialize()`/`deserialize_instance()`, asserting `dynamic_cast` to the
+   concrete subclass succeeds after load.
+
+**Process** (per [extern/wish/CLAUDE.md](extern/wish/CLAUDE.md)'s "The bison
+library" section):
+1. Implement + test on `c:\github\bison`'s `main`.
+2. `git push origin main` from `c:\github\bison`.
+3. In `c:\github\genie\extern\wish\extern\bison`: `git fetch origin && git
+   checkout <new-sha>`.
+4. `git -C c:\github\genie\extern\wish add extern/bison && git -C
+   c:\github\genie\extern\wish commit`.
+5. `git -C c:\github\genie\extern\wish push` (only with explicit go-ahead).
+6. `git -C c:\github\genie add extern/wish && git -C c:\github\genie commit`
+   to bump genie's own submodule pointer.
+
+This is a real code change with a real push chain across three repos — treat
+it as a distinct, reviewable step, separate from the rest of this iteration's
+implementation work.
+
+---
+
+## 10. Directory / build layout
+
+New CMake targets in `src/CMakeLists.txt`:
+- `genie_math` — header-only interface library, no dependencies, linked into
+  `genie_server`.
+- New sources folded into the existing `genie_server` target (it, not
+  `genie_client`, compiles bison classes — mirrors how wish's own
+  `ui_elements` live in `wish_server`, not `wish_client`):
+  `src/assets/*`, `src/scene/*`, `src/ui/viewport.*`,
+  `src/imgui/genie_ui_renderer.*`, `src/server/genie_context.*`,
+  `src/server/genie_registry.*`.
+- `genie_math_tests` (GoogleTest) — transform composition, rect
+  intersection.
+- `genie_scene_tests` (GoogleTest) — class registration doesn't throw;
+  `scene::save`/`load` round-trip (including verifying concrete
+  `pose_component` type survives via the §9 fix); transform composition
+  across parent/child objects; quad-tree query returns expected cells for a
+  small synthetic scene.
