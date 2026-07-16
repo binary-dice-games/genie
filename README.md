@@ -1,2 +1,54 @@
+<img src="resources/Genie.png" alt="Genie" height="200"/>
+
 # genie
-Game Engine based on the Wish framework
+
+A 2D game engine built on top of the [wish](https://github.com/binary-dice-games/wish)
+remote UI framework. genie extends `wish::client`/`wish::server` with
+game-specific server-side classes (scene graph, sprites, physics, ...), and
+reuses wish's rendering/session infrastructure to host them.
+
+## Status
+
+Early scaffolding: `genie::client`, `genie::server`, and `genie::standalone`
+currently just inherit from their wish counterparts unchanged. Game engine
+classes land on top of these as the project grows.
+
+## Quick Build
+
+```sh
+git submodule update --init --recursive
+cmake -S . -B build
+cmake --build build
+```
+
+See [docs/building.md](docs/building.md) for prerequisites and CMake options.
+
+## Quick Start
+
+genie only supports **standalone mode** for now: the `genie` app fuses
+server and client into a single process with no transport between them
+(mirroring `wish standalone`).
+
+```sh
+./build/app/genie
+```
+
+See [docs/examples.md](docs/examples.md) for run instructions and flags.
+
+## Core Concepts
+
+| Concept | Description |
+|---------|-------------|
+| **`genie::client`** | Extends `wish::client`; the entry point for game-side application logic. |
+| **`genie::server`** | Extends `wish::server`; hosts genie's server-side game classes alongside wish's UI element registry. |
+| **`genie::standalone`** | Extends `wish::standalone`; fuses client and server into one process with no transport -- what the `genie` app runs today. |
+
+See wish's own [README.md](extern/wish/README.md) for the underlying
+object hierarchy, transports, and rendering model genie builds on.
+
+## Further Documentation
+
+| File | Contents |
+|------|----------|
+| [docs/building.md](docs/building.md) | Prerequisites, CMake options, platform notes. |
+| [docs/examples.md](docs/examples.md) | Running the `genie` app. |

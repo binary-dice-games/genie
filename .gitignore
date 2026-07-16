@@ -1,8 +1,8 @@
 .vs/
 out/
-build/
-build-linux/
-build_asan/
+bin/
+obj/
+build**/
 __pycache__/
 *.pyc
 *.pyo

@@ -1,0 +1,22 @@
+# GoogleTest lives inside wish's bison submodule; add it directly since
+# wish's own test suite (which would otherwise add it) is disabled for genie
+# (see the top-level CMakeLists.txt's WISH_BUILD_TESTS override).
+add_subdirectory(
+    "${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/googletest"
+    "${CMAKE_BINARY_DIR}/googletest"
+)
+
+set_target_properties(gtest      PROPERTIES FOLDER extern)
+set_target_properties(gtest_main PROPERTIES FOLDER extern)
+set_target_properties(gmock      PROPERTIES FOLDER extern)
+set_target_properties(gmock_main PROPERTIES FOLDER extern)
+
+macro(genie_add_test TESTNAME)
+    add_executable(${TESTNAME} ${ARGN})
+    target_include_directories(${TESTNAME} PRIVATE ${CMAKE_SOURCE_DIR})
+    target_link_libraries(${TESTNAME} PRIVATE genie_engine gtest gmock gtest_main)
+    gtest_discover_tests(${TESTNAME})
+    set_target_properties(${TESTNAME} PROPERTIES FOLDER tests)
+endmacro()
+
+genie_add_test(test_genie_standalone test_genie_standalone.cpp)
