@@ -243,22 +243,35 @@ from a `"wish"`-namespace class.
 
 ### Render dispatch (resolved, requires a small wish-level change)
 
-`imgui_renderer::render_node`'s class → function lookup is a **closed**
-`static const std::unordered_map<bison::hash_t, render_fn>` literal built
-inline in `render_dispatch()`
+`imgui_renderer::render_node`'s class → function lookup is currently a
+**closed** `static const std::unordered_map<bison::hash_t, render_fn>`
+literal built inline in `render_dispatch()`
 ([imgui_renderer.cpp:33-100](extern/wish/src/imgui/imgui_renderer.cpp)) — not
-an open registry. Wiring up `Viewport` requires a small, separately-reviewed
-change to wish itself (`c:\github\wish`, the canonical checkout, per the same
-propose-then-approve convention as the bison change in §9):
+an open registry, and only wish itself can add entries to it.
 
-1. Add `{"Viewport"_key.id, render_viewport}` to `render_dispatch()`'s table.
-2. Forward-declare `render_viewport` alongside the other `render_*`
-   signatures in
-   [imgui_ui_renderer.hpp](extern/wish/src/imgui/imgui_ui_renderer.hpp).
+Rather than adding a single genie-specific `Viewport` entry to that literal,
+wish gains a small **open registration API** so any project embedding wish —
+genie included — can register its own `ui_element` subclasses and their
+`render_*` functions, without forking or patching `imgui_renderer.cpp`. This
+requires a small, separately-reviewed change to wish itself (`c:\github\wish`,
+the canonical checkout, per the same propose-then-approve convention as the
+bison change in §9):
 
-The `render_viewport` function body itself lives in genie's own
-`src/imgui/genie_ui_renderer.cpp`, linked into `genie_server` — only the
-two-line dispatch-table hook needs to touch `extern/wish`.
+1. `imgui_ui_renderer.hpp` gains `void register_render_fn(bison::hash_t
+   class_id, render_fn fn)`. Re-registering an existing `class_id`
+   overwrites the previous entry (last-registered-wins); calls must happen
+   at startup, before rendering begins.
+2. `render_dispatch()` becomes a mutable static registry, seeded once with
+   wish's own built-in `render_*` entries, that `register_render_fn` inserts
+   into. Built-in dispatch behavior is unchanged; only its storage becomes
+   extensible.
+
+genie then registers its own UI element through this API instead of wish
+carrying genie-specific knowledge: `register_engine_classes()` (§8, Step 8)
+calls `wish::register_render_fn("Viewport"_key.id, render_viewport)`. The
+`render_viewport` function body itself still lives in genie's own
+`src/imgui/genie_ui_renderer.cpp`, linked into `genie_server` — wish only
+provides the registration mechanism, never a `Viewport`-specific hook.
 
 ---
 
