@@ -491,38 +491,42 @@ rendering anything yet (that's Steps 10-12).
 
 ---
 
-## Step 10 — Offscreen render target `[PLANNED]`
+## Step 10 — Offscreen render target `[DONE]`
 
-**Goal:** `imgui_renderer::begin_scene_target(w, h)` /
-`end_scene_target()` exist with an SDL3 implementation, per
-[DESIGN.md §7.1](DESIGN.md#71-offscreen-render-target).
+**Goal:** `imgui_renderer::begin_render_target(w, h)` /
+`end_render_target()` exist with an SDL3 implementation, per
+[DESIGN.md §7.1](DESIGN.md#71-offscreen-render-target). Named generically
+(not `*_scene_target`) since this is a wish-level primitive with no
+knowledge of genie's scene concept.
 
-**Note:** web backend's software-rasterizer path is flagged as an open item
+**Resolved:** web backend's software-rasterizer path
 ([DESIGN.md §8](DESIGN.md#8-open-items-flagged-for-explicit-review-beforewhile-implementing)
-item 2) — confirm with the user whether to implement it in this step or
-stub/defer web support before starting.
+item 2) is deprioritized/stubbed for this iteration — `web_renderer` uses
+the base class's null-returning default rather than a CPU rasterizer.
 
 **Deliverables:**
-- `extern/wish` change (small, separately reviewable like Step 2): add
-  `virtual ImTextureID begin_scene_target(int w, int h)` / `virtual void
-  end_scene_target()` to `imgui_renderer` base (default: return null /
+- `extern/wish` change (small, separately reviewable like Step 2): added
+  `virtual ImTextureID begin_render_target(int w, int h)` / `virtual void
+  end_render_target()` to `imgui_renderer` base (default: return null /
   no-op).
 - `sdl3_renderer` override: `SDL_CreateTexture(...SDL_TEXTUREACCESS_TARGET...)`
   + `SDL_SetRenderTarget()`, restoring the previous target on
-  `end_scene_target()`.
-- web_renderer path: **pending the open-item decision above** — do not
-  implement until confirmed.
+  `end_render_target()`. The texture is cached and reused across calls with
+  the same size, freed in `teardown()`.
+- `web_renderer` path: **not implemented** — uses the base no-op default.
 
-**Tests:**
-- `sdl3_renderer::begin_scene_target(w, h)` returns a non-null
-  `ImTextureID`; drawing into it and calling `end_scene_target()` restores
-  the previous render target (verify via a follow-up draw call landing on
-  the window's own backbuffer, not the offscreen texture).
-- Base `imgui_renderer::begin_scene_target` (no override) returns null and
+**Tests** (`extern/wish/tests/test_imgui_renderer.cpp`,
+`extern/wish/tests/test_sdl3_renderer.cpp`):
+- `sdl3_renderer::begin_render_target(w, h)` returns a non-null
+  `ImTextureID`; drawing into it and calling `end_render_target()` restores
+  the previous render target (verified via `SDL_RenderReadPixels` on a
+  follow-up draw call, confirming it landed on the window's own backbuffer,
+  not the offscreen texture).
+- Base `imgui_renderer::begin_render_target` (no override) returns null and
   doesn't throw — headless safety.
-- Calling `end_scene_target()` without a matching `begin_scene_target()`
-  either no-ops safely or documents/asserts the misuse — pick one and test
-  it explicitly.
+- Calling `end_render_target()` without a matching `begin_render_target()`
+  is documented and tested as a safe no-op, for both the base class and
+  `sdl3_renderer`.
 
 ---
 

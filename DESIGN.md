@@ -378,8 +378,22 @@ never itself the source of truth and never serialized/cloned.
     `scene` below for the ordering implementation).
   - `"visible"` field (`bool`) — toggles rendering of the whole layer.
   - A `userdata`-held quad-tree spatial index (never serialized — it is a
-    derived/cached acceleration structure). See §7 for its build/rebuild
-    contract.
+    derived/cached acceleration structure). `userdata` (not a plain C++
+    member on `layer`) because `cloneable_dynamic<layer>`'s generated
+    `clone_ptr()` constructs a fresh, default-constructed `layer` and fills
+    it in via `dynamic::clone_into()`, which only knows how to copy
+    `dynamic`'s own state (`fields_`/`methods_`/`factory_`/`userdata_`) — a
+    plain member added directly to `layer` would silently be dropped
+    (reset to its default) on every clone. `userdata_` is the one
+    extension point `clone_into` does carry over, so it's the only way a
+    subclass-owned cache survives `clone_ptr()`/`clone()` without every
+    `cloneable_dynamic<T>` subclass needing its own hand-written override
+    just to preserve it.
+    That carry-over is a **shallow** copy of the `shared_ptr<userdata>`,
+    though, which is wrong for this particular payload: `layer::clone_ptr()`
+    must therefore override the generated one to reset the clone's quad
+    tree to a fresh, empty instance and mark it dirty, rather than
+    inheriting the original's. See §7.2 for the full contract and why.
 - `class scene : public bison::cloneable_dynamic<scene>`:
   - `"layers"` field: nested `layer` children, same pattern.
   - `"name"` field.
@@ -516,27 +530,24 @@ Per the chosen scope ("build culling + offscreen render target now"):
 
 ### 7.1 Offscreen render target
 
-Add to `imgui_renderer`: `virtual ImTextureID begin_scene_target(int w, int
-h)` / `virtual void end_scene_target()`. Base implementation returns null
-(headless-safe, "not supported"). Overridden per backend:
+Added to `imgui_renderer`: `virtual ImTextureID begin_render_target(int w,
+int h)` / `virtual void end_render_target()`. Named generically (not
+`*_scene_target`) since this is a wish-level primitive with no knowledge of
+genie's scene concept — from the renderer's point of view it is simply "start
+drawing into a separate offscreen target of this size." Base implementation
+returns null (headless-safe, "not supported"). Overridden per backend:
 
 - **`sdl3_renderer`**: `SDL_CreateTexture(..., SDL_TEXTUREACCESS_TARGET, w,
   h)` + `SDL_SetRenderTarget()`, restoring the previous target in
-  `end_scene_target()`. The texture handle is reused as `ImTextureID` exactly
-  like `get_or_load_texture()` already does
+  `end_render_target()`. The texture is cached and reused (recreated only if
+  the requested size changes) and freed in `teardown()`; the handle is
+  reused as `ImTextureID` exactly like `get_or_load_texture()` already does
   (`reinterpret_cast<ImTextureID>(SDL_Texture*)`).
-- **`web_renderer`**: render the scene's quads into a CPU-side RGBA8 buffer
-  via a software rasterizer (in scope for this iteration for the
-  alpha-blended textured-quad case — simpler than plumbing a second WebGL
-  render pass through the existing wire protocol), then wrap it as an
-  `ImTextureData` via `ImGui::RegisterUserTexture()` — the same mechanism
-  `get_or_load_texture()` uses for a decoded image file, reused here for a
-  render target instead.
-
-  **Open question flagged for review** (see §8, item 2): this makes genie's
-  software rasterizer the source of truth for "correct" quad rendering on
-  the web backend, while SDL3 does real GPU compositing. That asymmetry
-  needs sign-off, or web should be deprioritized/stubbed for this iteration.
+- **`web_renderer`**: **deferred for this iteration** (see §8, item 2,
+  resolved) — the base class's null-returning default applies, so a
+  `Viewport` rendered through `web_renderer` simply does not composite a
+  scene yet. Revisit as its own explicit step if/when web-backend scene
+  rendering is prioritized.
 
 ### 7.2 Quad-tree culling
 
@@ -547,6 +558,31 @@ AABB (`object::world_transform()` applied to the cell's local rect).
 
 Rebuild is lazy, driven by a per-layer dirty flag set whenever any
 descendant's `pose_component` changes.
+
+**Clone independence.** `clone_into()` (the shared base `dynamic` cloning
+logic every `cloneable_dynamic<T>` relies on) shallow-copies the
+`shared_ptr<userdata>` field-for-field, i.e. verbatim, not deep. Left as
+the inherited `cloneable_dynamic<layer>::clone_ptr()`, a cloned layer would
+therefore point at the exact same quad-tree object as its source — even
+though the clone's `"objects"` field is independently deep-cloned (nested
+`dynamic_ptr`s clone recursively). That mismatch is a real hazard, not a
+theoretical one: moving an object in either the original or the clone
+marks that layer's dirty flag and triggers a rebuild that overwrites the
+*shared* tree with just that layer's geometry, so the other layer's next
+query silently returns the wrong layer's cells; and if a rebuild on one
+layer races a query on the other (e.g. render thread querying layer A
+while a script mutates and rebuilds cloned layer B on another thread),
+that's a concurrent read/write on state neither layer thinks it shares.
+`layer` therefore needs its own `clone_ptr()` (not the
+`cloneable_dynamic<layer>`-generated one): allocate the fresh `layer`,
+call `clone_into()` for the generic bison state as usual, then explicitly
+replace the result's `userdata` with a brand-new empty quad tree and set
+its dirty flag, so the clone rebuilds from its own (already-deep-cloned)
+`"objects"` on first query instead of inheriting the original's tree.
+This mirrors `object`'s parent-back-pointer fixup (§5): derived/cached
+`userdata` state that isn't safe to shallow-copy gets an explicit
+post-clone (or post-load) repair pass rather than trusting the generic
+copy.
 
 **Open question flagged for review** (see §8, item 1): marking that dirty
 flag needs a write hook on `pose_component`'s position/rotation/scale
@@ -596,11 +632,18 @@ scope increase) as future work, pending confirmation.
 1. **Quad-tree dirty-tracking mechanism** — plain settable field on
    `pose_component` vs. a dedicated RMI setter method that also marks the
    owning layer's quad tree dirty (§7.2).
-2. **Web backend's offscreen scene rendering** — CPU software rasterizer vs.
-   deprioritizing/stubbing the web renderer for this iteration (§7.1).
+2. ~~**Web backend's offscreen scene rendering**~~ — **resolved** (Step 10):
+   web is deprioritized/stubbed for this iteration; `web_renderer` uses the
+   base `imgui_renderer::begin_render_target()`'s null-returning default
+   rather than a CPU software rasterizer (§7.1).
 3. **SDL backend's gamma post-process** — `SDL_SetTextureColorMod`-level
    approximation vs. a scope increase to SDL3's GPU API for true per-pixel
    gamma (§7.4).
+4. ~~**Quad-tree sharing across `layer::clone_ptr()`**~~ — **resolved**:
+   `clone_into()`'s shallow `userdata` copy would otherwise leave a cloned
+   layer pointing at its source's quad tree; `layer` needs its own
+   `clone_ptr()` override that resets the clone's quad tree to a fresh,
+   empty instance and marks it dirty (§5, §7.2).
 
 (The namespace/inheritance question and the render-dispatch-table extension
 point that were open during design are resolved in §6, not left open here.)
