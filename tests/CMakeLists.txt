@@ -32,6 +32,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/scene/tests" "${CMAKE_BINARY_DIR}/src/
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/events/tests" "${CMAKE_BINARY_DIR}/src/events/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/server/tests" "${CMAKE_BINARY_DIR}/src/server/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/ui/tests" "${CMAKE_BINARY_DIR}/src/ui/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/imgui/tests" "${CMAKE_BINARY_DIR}/src/imgui/tests")
 
 # field_array_view.hpp bridges genie_math to bison::dynamic, so (unlike
 # src/math/tests above) it needs bison and is wired in via genie_add_test.

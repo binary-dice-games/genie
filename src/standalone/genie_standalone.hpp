@@ -33,6 +33,17 @@ namespace bdg::genie {
 class standalone : public wish::standalone {
  public:
   using wish::standalone::standalone;
+
+  /**
+   * @brief Register every genie class (`register_engine_classes()`), then
+   *        delegate to `wish::standalone::start()` (which registers wish's
+   *        own UI classes and starts the render thread).
+   *
+   * Hides (rather than overrides -- `wish::standalone::start()` isn't
+   * virtual) the base class's `start()`, mirroring `genie::server::start()`'s
+   * identical non-virtual-hiding pattern.
+   */
+  void start();
 };
 
 } // namespace bdg::genie

@@ -551,6 +551,24 @@ returns null (headless-safe, "not supported"). Overridden per backend:
   scene yet. Revisit as its own explicit step if/when web-backend scene
   rendering is prioritized.
 
+**Addendum (Step 12): `flush_draw_list()`.** `begin_render_target()`/
+`end_render_target()` alone only redirect *raw* SDL draw calls — ImGui itself
+still accumulates one draw list per window and flushes all of them together
+in a single backend call at `end_frame()`, so `AddImageQuad` calls issued
+between `begin_render_target()`/`end_render_target()` would *not* actually
+land on the offscreen texture; they'd be flushed to the window backbuffer at
+the normal end-of-frame point like everything else. `imgui_renderer` gained
+a second primitive to close this gap: `virtual void
+flush_draw_list(ImDrawList& draw_list, int w, int h)`, which immediately
+submits a caller-built `ImDrawList` to whatever target is currently active,
+bypassing the once-per-frame path entirely. Base implementation is a no-op
+(headless-safe, same "unsupported" contract as `begin_render_target()`);
+`sdl3_renderer`'s override wraps the list in a throwaway `ImDrawData` and
+calls `ImGui_ImplSDLRenderer3_RenderDrawData()` directly. `render_viewport()`
+(§7.4) builds its own `ImDrawList` via `ImGui::GetDrawListSharedData()`,
+populates it with `AddImageQuad` calls, and flushes it this way while the
+offscreen target from `begin_render_target()` is still active.
+
 ### 7.2 Quad-tree spatial index
 
 `src/spatial/quad_tree.hpp` — `template <typename T> class quad_tree`, a
@@ -677,33 +695,60 @@ and rebuilds lazily on first query, so this is safe.
 
 ### 7.4 Query + draw
 
-`render_viewport`:
+`render_viewport` (`src/imgui/genie_ui_renderer.hpp/.cpp`), implemented in
+Step 12:
 1. Computes the camera's world-space visible rect from `camera_x/y/zoom` and
    the viewport's `width`/`height`.
 2. Queries each visible layer's quad-tree for overlapping cells.
-3. For each hit, calls `ImDrawList::AddImageQuad(tex, p1..p4, uv1..uv4,
-   tint)` — the four world-space corners come from
-   `object::world_transform()`, converted to screen space by the camera
-   transform, and only converted to `ImVec2` at this final call site.
-4. Draws happen into the *offscreen target's* draw list, i.e. between
-   `begin_scene_target()`/`end_scene_target()`, wrapped in
-   `PushClipRect`/`PopClipRect` to the viewport rect (existing clipping
-   precedent in `imgui.h`).
-5. Layers are drawn back-to-front by `"order"`, reusing
-   `refresh_children_order()`'s exact caching pattern from `Element`.
+3. For each hit, builds the mesh cell's four world-space corners from
+   `object::world_transform()` applied to `mesh_component::local_cell_rect()`
+   (rotation-aware, unlike `transform_rect()`'s AABB), converts them to
+   screen space by the camera transform, and calls
+   `ImDrawList::AddImageQuad(tex, p1..p4, uv1..uv4, tint)` on a manually
+   built `ImDrawList` — `uv1..uv4` are the cell's proportional slice of the
+   shared material texture for a >1x1 mesh grid (`(col/cols, row/rows)` ..
+   `((col+1)/cols, (row+1)/rows)`); `tint` is the resolved `material_asset`'s
+   `r/g/b/a`.
+4. Draws happen into that manually built `ImDrawList`, wrapped in
+   `PushClipRect`/`PopClipRect` to the viewport rect, then submitted with
+   `flush_draw_list()` (§7.1's addendum) while the offscreen target from
+   `begin_render_target()` is still active — this is what actually lands
+   them on the offscreen texture rather than the window backbuffer.
+5. Layers are drawn back-to-front by `"order"`, via `scene::
+   for_each_layer_ordered()` (§5's own reimplementation of `Element::
+   refresh_children_order()`'s caching pattern, not a literal call into it).
+
+Each hit's texture is resolved/GPU-uploaded lazily: `render_viewport` calls
+`imgui_renderer::get_or_load_texture()` on the `texture_asset`'s `"path"`
+field the first time it's drawn, caching the resulting `ImTextureID` on the
+`texture_asset` instance itself (`texture_asset::set_texture_id()`) so
+later frames skip the lookup — the synchronous-GPU-upload step
+`texture_asset.hpp`'s doc comment describes as deferred past Step 4/5.
+
+`render_viewport` also performs Step 13's two deferred dispatch points here
+(not from a separate wish-level render-loop hook, since none exists for
+this): `event_manager->dispatch({"scene_will_render"_key})` right after
+`begin_render_target()` succeeds, before the draw loop, and
+`dispatch({"scene_rendered"_key})` right after `end_render_target()`. A
+session with more than one `Viewport` fires both channels once per
+`Viewport` per frame, not once per frame session-wide — acceptable for this
+iteration's scope (a single-viewport genie session), flagged here in case a
+future multi-viewport use case wants a session-wide "one dispatch per frame"
+guarantee instead.
 
 ### 7.5 Post-process + composite
 
-Apply `gamma` to the resolved scene texture, then `ImGui::Image(resolved_tex,
-...)` composites the final texture into the `Viewport`'s position in the UI,
-same as `render_image()`.
-
-**Open question flagged for review** (see §8, item 3): SDL3's 2D renderer
-API has no custom-shader hook — only `SDL_SetTextureColorMod`/blend modes —
-so true per-pixel gamma correction is not directly available on that
-backend. Recommendation: accept an `SDL_SetTextureColorMod`-level
-approximation for this iteration, and document SDL3's GPU API (a bigger
-scope increase) as future work, pending confirmation.
+**Resolved** (see §8, item 3): `render_viewport` applies `gamma` as the
+composite's `ImGui::Image()`/`ImageWithBg()` tint color
+(`ImVec4(gamma, gamma, gamma, 1.0)`) rather than a literal
+`SDL_SetTextureColorMod()` call — `imgui_renderer`'s public API has no
+backend-specific texture handle for genie to call `SDL_SetTextureColorMod`
+on, and ImGui's own tint parameter is itself a per-vertex color multiply
+over the sampled texture, the identical effect that call would have had.
+This keeps `render_viewport` backend-agnostic (no SDL dependency) while
+still landing on the same "flat per-channel brightness multiply"
+approximation the open item accepted, rather than true per-pixel gamma
+correction (still future work if genie ever adopts SDL3's GPU API).
 
 ---
 
@@ -722,9 +767,11 @@ scope increase) as future work, pending confirmation.
    web is deprioritized/stubbed for this iteration; `web_renderer` uses the
    base `imgui_renderer::begin_render_target()`'s null-returning default
    rather than a CPU software rasterizer (§7.1).
-3. **SDL backend's gamma post-process** — `SDL_SetTextureColorMod`-level
-   approximation vs. a scope increase to SDL3's GPU API for true per-pixel
-   gamma (§7.5).
+3. ~~**SDL backend's gamma post-process**~~ — **resolved** (Step 12): a flat
+   per-channel brightness multiply, applied as the composite `ImGui::Image()`
+   call's tint color rather than a literal `SDL_SetTextureColorMod()` call
+   (keeps `render_viewport` backend-agnostic — see §7.5). True per-pixel
+   gamma via SDL3's GPU API remains future work if ever needed.
 4. ~~**Quad-tree sharing across `layer::clone_ptr()`**~~ — **resolved**:
    storing the quad tree as `userdata` would have made `clone_into()`'s
    shallow copy leave a cloned layer pointing at its source's quad tree;
@@ -735,6 +782,25 @@ scope increase) as future work, pending confirmation.
 
 (The namespace/inheritance question and the render-dispatch-table extension
 point that were open during design are resolved in §6, not left open here.)
+
+**Addendum (discovered during Step 12, not resolved): `genie::standalone`
+cannot produce a `genie::context`.** `render_viewport` reaches
+`scene_manager`/`asset_manager`/`event_manager` through `genie::context`
+(§2), which only `genie::server` currently constructs — `genie::server::
+on_create_context()` overrides a virtual hook `wish::server` already
+exposed for this. `wish::standalone` has no equivalent hook: its private,
+`final` `on_session_created(bison::rmi::context&)` hard-constructs a plain
+`wish::context` with no factory seam, so `genie::standalone` (used by the
+`genie` app, `app/main.cpp`) cannot attach its own services to a standalone
+session today. `render_viewport` itself, and its automated test, don't
+depend on this — they're exercised directly against a `genie::server`
+session (mirroring `src/server/tests/test_genie_context.cpp`'s fixture) —
+but a real windowed `genie` app run with a loaded scene needs it fixed
+first. Closing this gap needs a further wish change (a virtual
+`on_create_context()` hook on `wish::standalone`, mirroring `wish::server`'s,
+plus loosening `on_create_object()`'s sealing the same way Step 8 did for
+`wish::server`) — out of scope for Step 12, proposed here for a follow-up
+step.
 
 ---
 

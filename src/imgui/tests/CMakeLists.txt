@@ -1,0 +1,1 @@
+genie_add_test(genie_ui_renderer_tests test_genie_ui_renderer.cpp)

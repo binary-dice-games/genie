@@ -75,6 +75,8 @@ add_library(genie_server STATIC
   scene/scene.cpp
   ui/viewport.hpp
   ui/viewport.cpp
+  imgui/genie_ui_renderer.hpp
+  imgui/genie_ui_renderer.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic genie_spatial)
@@ -90,7 +92,10 @@ add_library(genie_standalone STATIC
   standalone/genie_standalone.cpp
 )
 target_include_directories(genie_standalone PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_standalone PUBLIC wish_server)
+# genie_standalone::start() calls register_engine_classes() (genie_registry,
+# part of genie_server) before delegating to wish::standalone::start(),
+# mirroring genie::server::start()'s identical call.
+target_link_libraries(genie_standalone PUBLIC wish_server genie_server)
 
 # ── genie_engine — convenience interface target (client + server + standalone) ──
 add_library(genie_engine INTERFACE)

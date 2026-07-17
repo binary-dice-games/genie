@@ -576,42 +576,65 @@ first `query()`, so this is safe.
 
 ---
 
-## Step 12 — `render_viewport`: query, draw, post-process, composite `[PLANNED]`
+## Step 12 — `render_viewport`: query, draw, post-process, composite `[DONE]`
 
 **Goal:** A `Viewport` with a loaded scene actually renders textured quads
 into the SDL3 window, end to end, per
 [DESIGN.md §7.3-7.4](DESIGN.md#73-query--draw).
 
-**Note:** the SDL gamma post-process approach is an open item (DESIGN.md §8
-item 3) — implement the `SDL_SetTextureColorMod`-level approximation unless
-the user has confirmed otherwise by this point.
+**Note:** the SDL gamma post-process approach is resolved (DESIGN.md §8 item
+3) — a flat brightness multiply applied as the composite's `ImGui::Image()`
+tint color, not a literal `SDL_SetTextureColorMod()` call (keeps
+`render_viewport` backend-agnostic).
+
+**Wish-level prerequisite (approved, separately reviewable — see
+[DESIGN.md §7.1's addendum](DESIGN.md#71-offscreen-render-target)):**
+`begin_render_target()`/`end_render_target()` alone don't isolate ImGui's
+own once-per-frame draw list flush, so `imgui_renderer` gained a second
+primitive, `flush_draw_list(ImDrawList&, int w, int h)`, that immediately
+submits a caller-built draw list to whatever target is active. Base: no-op.
+`sdl3_renderer`: wraps it in a throwaway `ImDrawData` and calls
+`ImGui_ImplSDLRenderer3_RenderDrawData()` directly.
 
 **Deliverables:**
 - `src/imgui/genie_ui_renderer.hpp/.cpp` — `render_viewport(...)`
   implementing DESIGN.md §7.3-7.4: camera rect computation, quad-tree query,
-  `AddImageQuad` calls into the offscreen target wrapped in
-  `PushClipRect`/`PopClipRect`, layers drawn back-to-front by `order`, gamma
-  post-process, final `ImGui::Image` composite.
-- Wherever genie constructs its concrete `imgui_renderer` (its own app/server
-  startup code — the `extra_render_fns` construction parameter added in
-  Step 2), pass `{{"Viewport"_key.id, render_viewport}}` so the renderer
-  dispatches to this function for `Viewport` nodes.
+  a manually built `ImDrawList` populated via `AddImageQuad` inside
+  `PushClipRect`/`PopClipRect`, submitted via `flush_draw_list()` while the
+  offscreen target is active, layers drawn back-to-front by `order`, gamma
+  tint, final `ImGui::ImageWithBg` composite. Also performs Step 13's two
+  deferred `event_manager` dispatch points (`"scene_will_render"` before the
+  draw loop, `"scene_rendered"` after).
+- `app/main.cpp` constructs its `sdl3_renderer` with
+  `{{"Viewport"_key.id, render_viewport}}` as `extra_render_fns`.
+- `genie::standalone::start()` (mirroring `genie::server::start()`) now
+  calls `register_engine_classes()` before delegating to
+  `wish::standalone::start()`, so `Viewport`/scene-graph classes exist in
+  standalone mode at all.
+
+**Known gap (not closed by this step, see DESIGN.md §8's addendum):**
+`genie::standalone` still cannot attach `scene_manager`/`asset_manager`/
+`event_manager` to its session (`wish::standalone` has no `on_create_context()`
+factory hook, unlike `wish::server`) — a real windowed `genie` app run
+can construct/load a scene only via further wish changes proposed as a
+follow-up, not attempted here.
 
 **Tests:**
-- Automated: a headless/offscreen test constructs a small scene (one layer,
-  two objects with distinct positions and a shared material referencing a
-  known test texture), attaches it to a `Viewport`, drives one render frame,
-  and asserts `AddImageQuad` was called the expected number of times with
-  world-to-screen-correct coordinates (via a test seam/mock draw list if the
-  real `ImDrawList` can't easily be introspected — match whatever pattern
-  `extern/wish`'s existing imgui-renderer tests use for this kind of
-  assertion).
-- Manual/visual (per the wish automation workflow in
-  [extern/wish/CLAUDE.md](extern/wish/CLAUDE.md)'s "Automation" section, if
-  applicable to genie's app, or a plain windowed run otherwise): launch the
-  `genie` app with a test scene loaded, confirm the textured quads actually
-  appear on screen in the `Viewport`, at the expected positions, and that
-  panning/zooming the camera fields moves them correctly.
+- Automated (`src/imgui/tests/test_genie_ui_renderer.cpp`): a `genie::server`
+  session (via `memory_server_transport`, mirroring
+  `test_genie_context.cpp`'s fixture) builds a scene with one layer and two
+  objects at distinct positions sharing one material/texture, saves and
+  reloads it through `scene_manager` (exercising the real Step 7 path),
+  attaches it to a `Viewport`, and drives one `render_viewport` call against
+  a mock `imgui_renderer` test seam (fakes `begin_render_target`/
+  `get_or_load_texture`, captures the `ImDrawList` `flush_draw_list()`
+  receives). Asserts exactly 2 quads at world-to-screen-correct coordinates,
+  correct UVs/tint, plus no-op paths (empty/unknown scene, non-positive
+  size, a renderer with no offscreen support) and the `"scene_will_render"`/
+  `"scene_rendered"` dispatch order.
+- Manual/visual: not performed this session (no windowed environment
+  available, and blocked on the standalone-mode gap above regardless) —
+  left for a human/follow-up session once that gap is closed.
 
 ---
 

@@ -3,9 +3,13 @@
 /// @brief Implementation of genie::standalone.
 #include "src/standalone/genie_standalone.hpp"
 
+#include "src/server/genie_registry.hpp"
+
 namespace bdg::genie {
 
-// No overrides yet; genie-specific standalone-session behaviour lands here
-// as the 2D game engine grows.
+void standalone::start() {
+  register_engine_classes();
+  wish::standalone::start();
+}
 
 } // namespace bdg::genie

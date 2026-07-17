@@ -1,0 +1,428 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/assets/material_asset.hpp"
+#include "src/assets/texture_asset.hpp"
+#include "src/events/event.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/imgui/genie_ui_renderer.hpp"
+#include "src/scene/material_component.hpp"
+#include "src/scene/mesh_component.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_registry.hpp"
+#include "src/server/genie_server.hpp"
+
+#include "src/rmi/rmi.hpp"
+
+#include <imgui.h>
+
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+using namespace bdg::bison;
+using namespace bdg::bison::rmi;
+using namespace bdg::bison::rmi::transport;
+namespace bison = bdg::bison;
+namespace wish = bdg::wish;
+namespace genie = bdg::genie;
+
+namespace {
+
+// Records every genie::context handed to on_session_created -- see
+// src/server/tests/test_genie_context.cpp's identical fixture.
+class tracking_server : public genie::server {
+ public:
+  tracking_server(server_transport_iface& t, std::unique_ptr<wish::renderer> r) : genie::server(t, std::move(r)) {}
+
+  std::mutex mtx;
+  std::vector<genie::context*> sessions;
+
+ protected:
+  void on_session_created(wish::context& s) override {
+    genie::server::on_session_created(s);
+    std::lock_guard<std::mutex> lk(mtx);
+    sessions.push_back(&static_cast<genie::context&>(s));
+  }
+};
+
+// A test seam: captures render_viewport()'s output instead of requiring a
+// real GPU backend (matches PLAN.md Step 12's "test seam/mock draw list"
+// note) -- reports offscreen render targets/textures as supported via fake
+// non-null handles, and records the ImDrawList flush_draw_list() submits so
+// a test can inspect exactly what AddImageQuad() calls were made.
+class mock_scene_renderer : public wish::imgui_renderer {
+ public:
+  ImTextureID begin_render_target(int w, int h) override {
+    (void)w;
+    (void)h;
+    return ImTextureID{0xBEEF};
+  }
+  void end_render_target() override {}
+
+  ImTextureID get_or_load_texture(const std::string& src, const std::filesystem::path&,
+      const std::unordered_map<std::string, uint32_t>*) override {
+    auto it = texture_ids.find(src);
+    if (it != texture_ids.end())
+      return it->second;
+    ImTextureID id{next_texture_id++};
+    texture_ids[src] = id;
+    return id;
+  }
+
+  void flush_draw_list(ImDrawList& draw_list, int w, int h) override {
+    flushed = true;
+    flushed_w = w;
+    flushed_h = h;
+    vtx.assign(draw_list.VtxBuffer.Data, draw_list.VtxBuffer.Data + draw_list.VtxBuffer.Size);
+    idx_count = draw_list.IdxBuffer.Size;
+  }
+
+  std::unordered_map<std::string, ImTextureID> texture_ids;
+  uint64_t next_texture_id = 1;
+  bool flushed = false;
+  int flushed_w = 0;
+  int flushed_h = 0;
+  std::vector<ImDrawVert> vtx;
+  int idx_count = 0;
+};
+
+// One quad's 4 vertices, as consecutive entries in mock_scene_renderer::vtx
+// (ImDrawList::PrimQuadUV() always writes a quad's 4 verts back-to-back --
+// see imgui_draw.cpp).
+struct captured_quad {
+  ImVec2 center;
+  ImVec2 p1, p2, p3, p4;
+  ImVec2 uv1, uv3;
+  ImU32 col;
+};
+
+std::vector<captured_quad> group_into_quads(const std::vector<ImDrawVert>& vtx) {
+  std::vector<captured_quad> quads;
+  for (std::size_t i = 0; i + 3 < vtx.size(); i += 4) {
+    captured_quad q;
+    q.p1 = vtx[i].pos;
+    q.p2 = vtx[i + 1].pos;
+    q.p3 = vtx[i + 2].pos;
+    q.p4 = vtx[i + 3].pos;
+    q.uv1 = vtx[i].uv;
+    q.uv3 = vtx[i + 2].uv;
+    q.col = vtx[i].col;
+    q.center = ImVec2((q.p1.x + q.p3.x) * 0.5f, (q.p1.y + q.p3.y) * 0.5f);
+    quads.push_back(q);
+  }
+  return quads;
+}
+
+class RenderViewportTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    genie::register_engine_classes();
+    ctx_ = ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(800.0f, 600.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    unsigned char* pixels;
+    int fw, fh;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &fw, &fh);
+    io.Fonts->SetTexID(ImTextureID{1});
+    io.MousePos = ImVec2(10.0f, 10.0f);
+  }
+
+  void TearDown() override {
+    ImGui::DestroyContext(ctx_);
+    ctx_ = nullptr;
+  }
+
+  // Runs fn() inside a real ImGui frame/window -- render_viewport() emits
+  // ImGui widget calls (Dummy/Image) that require an active window.
+  static void in_frame(const std::function<void()>& fn) {
+    ImGui::NewFrame();
+    ImGui::Begin(
+        "TestWindow", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+    fn();
+    ImGui::End();
+    ImGui::EndFrame();
+  }
+
+  ImGuiContext* ctx_ = nullptr;
+};
+
+// Builds a scene with one layer and two objects at distinct positions
+// (0,0) and (60,0), each a 10x10 single-cell mesh sharing one material
+// (texture + a distinct tint), saves it and reloads it through
+// scene_manager (exercising the real Step 7 save/load path, not a
+// hand-wired in-memory tree) under the name "TestScene".
+void build_test_scene(genie::context& gs) {
+  auto tex = std::dynamic_pointer_cast<genie::texture_asset>(
+      gs.asset_manager->load("textures/test.png", "TextureAsset"_key));
+  ASSERT_NE(tex, nullptr);
+
+  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+      gs.asset_manager->load("materials/test.mat", "MaterialAsset"_key));
+  ASSERT_NE(mat, nullptr);
+  (*mat)["texture"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
+  (*mat)["r"_key] = 0.5f;
+  (*mat)["g"_key] = 0.25f;
+  (*mat)["b"_key] = 0.75f;
+  (*mat)["a"_key] = 1.0f;
+
+  auto make_object = [](float x, float y) {
+    auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    (*pose)["position_x"_key] = x;
+    (*pose)["position_y"_key] = y;
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 10.0f;
+    (*mesh)["height"_key] = 10.0f;
+    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+
+    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+    matc->set_material_name("materials/test.mat");
+    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+
+    return obj;
+  };
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object(0.0f, 0.0f))});
+  lyr->add_object("B"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object(60.0f, 0.0f))});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  sc->save("scene.bin", gs.resource_dir);
+  ASSERT_NE(gs.scene_manager->load("scene.bin", "TestScene"_key), nullptr);
+}
+
+std::shared_ptr<wish::ui_element> make_viewport(int32_t width = 200, int32_t height = 200, float camera_x = 0.0f,
+    float camera_y = 0.0f, float camera_zoom = 1.0f, float gamma = 1.0f, const std::string& scene = "TestScene") {
+  auto vp = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
+  (*vp)["width"_key] = width;
+  (*vp)["height"_key] = height;
+  (*vp)["camera_x"_key] = camera_x;
+  (*vp)["camera_y"_key] = camera_y;
+  (*vp)["camera_zoom"_key] = camera_zoom;
+  (*vp)["gamma"_key] = gamma;
+  (*vp)["scene"_key] = scene;
+  return vp;
+}
+
+} // namespace
+
+// ── Draw pass: correct quad count and world-to-screen coordinates ────────────
+
+TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    ASSERT_EQ(srv.sessions.size(), 1u);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ASSERT_TRUE(renderer.flushed);
+  EXPECT_EQ(renderer.flushed_w, 200);
+  EXPECT_EQ(renderer.flushed_h, 200);
+  ASSERT_EQ(renderer.idx_count, 12); // 6 indices/quad * 2 quads
+  auto quads = group_into_quads(renderer.vtx);
+  ASSERT_EQ(quads.size(), 2u);
+
+  // width=200,height=200,camera at origin,zoom=1 -> screen = world + (100,100).
+  // Object A at (0,0), 10x10 mesh: world corners (-5,-5)..(5,5) -> screen (95,95)..(105,105).
+  // Object B at (60,0): world corners (55,-5)..(65,5) -> screen (155,95)..(165,105).
+  ImVec2 expected_center_a(100.0f, 100.0f);
+  ImVec2 expected_center_b(160.0f, 100.0f);
+
+  bool found_a = false, found_b = false;
+  for (const auto& q : quads) {
+    if (std::abs(q.center.x - expected_center_a.x) < 0.01f && std::abs(q.center.y - expected_center_a.y) < 0.01f) {
+      found_a = true;
+      EXPECT_NEAR(q.p1.x, 95.0f, 0.01f);
+      EXPECT_NEAR(q.p1.y, 95.0f, 0.01f);
+      EXPECT_NEAR(q.p3.x, 105.0f, 0.01f);
+      EXPECT_NEAR(q.p3.y, 105.0f, 0.01f);
+      // Single-cell (1x1 grid) mesh samples the whole material texture.
+      EXPECT_NEAR(q.uv1.x, 0.0f, 0.01f);
+      EXPECT_NEAR(q.uv1.y, 0.0f, 0.01f);
+      EXPECT_NEAR(q.uv3.x, 1.0f, 0.01f);
+      EXPECT_NEAR(q.uv3.y, 1.0f, 0.01f);
+      // Tint matches material_asset's r/g/b/a.
+      ImVec4 col = ImGui::ColorConvertU32ToFloat4(q.col);
+      EXPECT_NEAR(col.x, 0.5f, 0.01f);
+      EXPECT_NEAR(col.y, 0.25f, 0.01f);
+      EXPECT_NEAR(col.z, 0.75f, 0.01f);
+      EXPECT_NEAR(col.w, 1.0f, 0.01f);
+    } else if (std::abs(q.center.x - expected_center_b.x) < 0.01f &&
+               std::abs(q.center.y - expected_center_b.y) < 0.01f) {
+      found_b = true;
+      EXPECT_NEAR(q.p1.x, 155.0f, 0.01f);
+      EXPECT_NEAR(q.p1.y, 95.0f, 0.01f);
+      EXPECT_NEAR(q.p3.x, 165.0f, 0.01f);
+      EXPECT_NEAR(q.p3.y, 105.0f, 0.01f);
+    }
+  }
+  EXPECT_TRUE(found_a);
+  EXPECT_TRUE(found_b);
+
+  // Both quads share one material's texture -> the same resolved ImTextureID.
+  ASSERT_EQ(renderer.texture_ids.size(), 1u);
+
+  c.disconnect();
+  srv.stop();
+}
+
+// ── No-op / early-out paths ───────────────────────────────────────────────────
+
+TEST_F(RenderViewportTest, EmptySceneFieldReservesSpaceWithoutThrowing) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+
+  auto vp = make_viewport(200, 200, 0, 0, 1.0f, 1.0f, /*scene=*/"");
+  mock_scene_renderer renderer;
+  EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
+  EXPECT_FALSE(renderer.flushed);
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportTest, UnknownSceneNameIsSafeNoOp) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+
+  auto vp = make_viewport(200, 200, 0, 0, 1.0f, 1.0f, "NoSuchScene");
+  mock_scene_renderer renderer;
+  EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
+  EXPECT_FALSE(renderer.flushed);
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportTest, NonPositiveSizeIsSafeNoOp) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  auto vp = make_viewport(0, 0);
+  mock_scene_renderer renderer;
+  EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
+  EXPECT_FALSE(renderer.flushed);
+
+  c.disconnect();
+  srv.stop();
+}
+
+// A renderer with no offscreen-render-target support (the real headless
+// imgui_renderer base, matching what web_renderer's DESIGN.md §7.1 stub
+// gets too) must degrade to the reserve-space no-op, never throw.
+TEST_F(RenderViewportTest, RendererWithoutOffscreenSupportIsSafeNoOp) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  auto vp = make_viewport();
+  wish::imgui_renderer renderer; // base class: begin_render_target() returns null
+  EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
+
+  c.disconnect();
+  srv.stop();
+}
+
+// ── Event dispatch (Step 13's deferred piece) ─────────────────────────────────
+
+TEST_F(RenderViewportTest, DispatchesSceneWillRenderAndSceneRenderedAroundTheDraw) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  std::vector<bison::key_t> order;
+  gs->event_manager->subscribe("scene_will_render"_key, [&](const genie::event&) { order.push_back("will"_key); });
+  gs->event_manager->subscribe("scene_rendered"_key, [&](const genie::event&) { order.push_back("done"_key); });
+
+  // dispatch() (called internally by render_viewport, at the start and end
+  // of its draw pass) only delivers events already queued before it runs --
+  // send() both before calling render_viewport so each dispatch() point has
+  // something to deliver.
+  gs->event_manager->send("scene_will_render"_key, bison::key_t{0U}, nullptr);
+  gs->event_manager->send("scene_rendered"_key, bison::key_t{0U}, nullptr);
+
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ASSERT_EQ(order.size(), 2u);
+  EXPECT_EQ(order[0], "will"_key);
+  EXPECT_EQ(order[1], "done"_key);
+
+  c.disconnect();
+  srv.stop();
+}
