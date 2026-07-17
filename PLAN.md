@@ -163,6 +163,20 @@ dependency on bison or wish (per [DESIGN.md §3](DESIGN.md#3-math-library-srcmat
   `genie_math_tests_scalar_fallback` (same sources, `GENIE_MATH_FORCE_SCALAR`
   defined) to cover the non-SIMD path in CI.
 
+**Addendum (added after this step was marked `[DONE]`):**
+`src/math/field_array_view.hpp` bridges `genie_math` types to
+`bison::dynamic` array fields (`field_array_view<T>`/`as_array<T>` mapping a
+`std::vector<float>` field to a zero-copy `vec2`/`rect`/`transform2d` span —
+see [DESIGN.md §3](DESIGN.md#3-math-library-srcmath)). It is **not** part of
+the `genie_math` target (which stays bison-free per this step's goal);
+instead it has its own `genie_math_dynamic` INTERFACE target
+(`src/CMakeLists.txt`, deps: `genie_math` + `bison`, linked into
+`genie_server`), tested by `genie_math_dynamic_tests` in
+`src/math/tests_dynamic/` (wired via `genie_add_test`, unlike
+`genie_math_tests` above). Steps 6/11 (scene graph, quad-tree) should use
+this wrapper for any array-shaped field (mesh vertex data, per-cell world
+AABBs) rather than a fresh reinterpret_cast at the call site.
+
 **Tests** (`src/math/tests/test_vec2.cpp`, `test_transform2d.cpp`, `test_rect.cpp`):
 - `vec2` arithmetic operators produce expected component values.
 - `dot`/`length`/`normalized` match hand-computed values for at least one

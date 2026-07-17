@@ -155,6 +155,40 @@ broad-phase culling one query rect against many candidates — operate on
     batched form of `intersect_ray`, one rect's worth of slab-test algebra
     (4 floats: two axes × near/far plane) per SIMD register.
 
+### Bridging to `bison::dynamic` fields (`src/math/field_array_view.hpp`)
+
+`bison::dynamic` has no native `vec2`/`rect`/`transform2d` field type — only
+flat `std::vector<float>` (see §5's `pose_component` note: a *single*
+`vec2`-shaped field is still stored as separate `*_x`/`*_y` floats, and that
+convention is unchanged). What `field_array_view.hpp` addresses is the
+*array* case — a field that logically holds a list of points, AABBs, or
+transforms (mesh vertex data, a batch of world AABBs, etc.) — where the
+underlying `std::vector<float>` can be reinterpreted as `T*` with zero copy,
+since every genie math type is a standard-layout, padding-free struct of
+`float`s (the exact same layout the SIMD batch helpers above already
+reinterpret-cast to/from).
+
+- `field_array_view<T>` (`T` = `vec2`/`rect`/`transform2d`) binds to a
+  `bison::field&`, coercing an unset field to an empty `std::vector<float>`,
+  and exposes it as `size()`/`operator[]`/`resize()`/`push_back()`/iteration
+  over a `std::span<T>`. Aliases: `vec2_array_view`, `rect_array_view`,
+  `transform2d_array_view`.
+- `as_array<T>(const bison::field&)` — read-only `std::span<const T>` for
+  call sites that only need to read an already-populated field (e.g. through
+  a `const bison::dynamic&`) without binding a mutable view.
+- **Deliberately kept out of `genie_math` itself** — `genie_math` stays
+  bison-free (this section's opening paragraph), so this header lives in its
+  own `genie_math_dynamic` INTERFACE target (`src/CMakeLists.txt`, linked
+  into `genie_server`) that depends on both `genie_math` and `bison`. Its
+  tests live in `src/math/tests_dynamic/` (not `src/math/tests/`, which must
+  stay bison-free too) and are wired in via `genie_add_test`, same as the
+  asset/scene tests.
+
+Future array-shaped `bison::dynamic` fields in the scene graph (§5) — e.g. a
+`mesh_component`'s per-cell world AABBs, or precomputed mesh vertex data —
+should use this wrapper rather than hand-rolling another `std::vector<float>`
+reinterpret_cast at the call site.
+
 Unit tests in `src/math/tests/` (`genie_math_tests` GoogleTest target):
 transform composition of a parent+child chain matches hand-computed expected
 points; rect intersection/containment edge cases; every batch function's
@@ -220,7 +254,12 @@ register in the `"genie"` namespace.
     `float position_y`, `float rotation` (radians), `float scale_x`,
     `float scale_y` (default `1`). (bison's `field` has no `vec2` variant, so
     position/scale are stored as separate `float` fields, consistently named
-    `*_x`/`*_y` — do not mix in a packed-vec2 scheme elsewhere in the engine.)
+    `*_x`/`*_y` — do not mix in a packed-vec2 scheme for a *single* field
+    elsewhere in the engine. For *array*-shaped fields — a list of points,
+    AABBs, or transforms — use `field_array_view` / `as_array` instead
+    (§3's "Bridging to `bison::dynamic` fields"), which map a
+    `std::vector<float>` field to a zero-copy `vec2`/`rect`/`transform2d`
+    array.)
     Exposes a non-field C++ helper `transform2d local_transform() const`.
   - `class mesh_component : public component` — fields `int32_t grid_cols`,
     `int32_t grid_rows` (both default `1`; a value `>1` produces a grid of
@@ -498,6 +537,10 @@ implementation work.
 New CMake targets in `src/CMakeLists.txt`:
 - `genie_math` — header-only interface library, no dependencies, linked into
   `genie_server`.
+- `genie_math_dynamic` — header-only interface library for
+  `field_array_view.hpp` (§3), depending on `genie_math` + `bison`, linked
+  into `genie_server`. Kept separate from `genie_math` so the latter stays
+  dependency-free.
 - New sources folded into the existing `genie_server` target (it, not
   `genie_client`, compiles bison classes — mirrors how wish's own
   `ui_elements` live in `wish_server`, not `wish_client`):
