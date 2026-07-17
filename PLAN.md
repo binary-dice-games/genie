@@ -52,62 +52,66 @@ command sequence.
 
 ---
 
-## Step 2 — wish render-dispatch registry, open to external `render_*` registration `[PLANNED]`
+## Step 2 — wish render dispatch as an `imgui_renderer` construction parameter `[PLANNED]`
 
 **Repo:** `c:\github\wish` (separate checkout — **requires explicit human
 approval before pushing**).
 
 **Goal:** `imgui_renderer`'s class → render-function dispatch stops being a
-**closed** table that only wish itself can extend, and becomes an **open**
-registry that any project embedding wish — genie included — can add entries
-to at startup, for any `ui_element`-derived class it defines. genie then
-registers `Viewport`/`render_viewport` through that registry like any other
-consumer would; wish gains no genie-specific knowledge.
+**closed** table that only wish itself can extend, and becomes **per-instance
+configuration supplied at construction time**, so any project embedding
+wish — genie included — can add `render_*` functions for its own
+`ui_element` subclasses without forking or patching `imgui_renderer.cpp`, and
+without any registration call that could race with rendering. genie
+constructs its renderer (e.g. `sdl3_renderer`) with `Viewport`/`render_viewport`
+included in that construction-time map, then hands that renderer instance to
+`wish::server`; wish itself gains no genie-specific knowledge.
 
 **Deliverables:**
-- `src/imgui/imgui_ui_renderer.hpp`: add a registration API, e.g.
-  `void register_render_fn(bison::hash_t class_id, render_fn fn);` (exact
-  name/signature to match existing `render_fn` typedef and other `render_*`
-  declarations in this header — confirm before writing). Document that
-  calling it twice for the same `class_id` overwrites the previous entry
-  (last-registered-wins), and that it is not thread-safe to call
-  concurrently with rendering (register during startup, before the render
-  loop begins — match whatever startup-ordering guarantee
-  `register_engine_classes()`/`wish::registry::register_all()` already rely
-  on elsewhere).
+- `src/imgui/imgui_ui_renderer.hpp`: add a
+  `using render_fn_map = std::unordered_map<bison::hash_t, render_fn>;` (or
+  equivalent, matching the existing `render_fn` typedef) and extend
+  `imgui_renderer`'s constructor to accept `const render_fn_map& extra_render_fns
+  = {}`. The base class merges `extra_render_fns` over its own built-in
+  entries into an **instance member** (e.g. `render_fn_map render_fns_;`) —
+  entries in `extra_render_fns` take precedence on `class_id` collision,
+  so a project can override a built-in `render_*` if it ever needed to, not
+  just add new ones.
 - `src/imgui/imgui_renderer.cpp`: change `render_dispatch()` from a function-
-  local `static const` literal to a mutable static registry (e.g. a
-  function-local `static std::unordered_map<bison::hash_t, render_fn>`,
-  still function-scoped to preserve init-order safety) seeded once with
-  wish's own built-in `render_*` entries (`Window`, `Button`, etc. — whatever
-  is in the current literal), with `register_render_fn` inserting into that
-  same map.
-- No new file needed if the existing `render_dispatch()` function can hold
-  both the seeded built-ins and the registration entry point; split into a
-  separate `render_registry.cpp/.hpp` only if `imgui_renderer.cpp` doesn't
-  already own static state cleanly.
-- No behavior change for any existing built-in class — the seeded entries are
-  unchanged, only their storage becomes mutable/extensible.
-- genie side (this step's second half, in genie's own repo, not wish): once
-  the registry API lands, genie calls `wish::register_render_fn("Viewport"_key.id,
-  render_viewport)` from `register_engine_classes()` (Step 8) rather than
-  wish carrying a genie-specific table entry. `render_viewport` itself is
-  still implemented in genie's `src/imgui/genie_ui_renderer.cpp` (Step 12) —
-  this step only wires up the *mechanism*, `Viewport` is not registered
-  anywhere yet, so the new API is inert until Step 8/12 land.
+  local `static const` literal shared by all instances into the seed data
+  used to initialize each instance's `render_fns_` member in the
+  constructor; `render_node` looks up `render_fns_` (instance state) instead
+  of calling a static function. No global mutable state remains.
+- `sdl3_renderer` / `web_renderer` (and any other concrete `imgui_renderer`
+  subclass) constructors: add the same `const render_fn_map& extra_render_fns
+  = {}` parameter and forward it to the `imgui_renderer` base constructor.
+- No behavior change for any existing built-in class when constructed with
+  no extra map (default `{}` reproduces today's dispatch table exactly).
+- genie side (this step's second half, in genie's own repo, not wish): genie
+  constructs its concrete renderer (Step 8, server setup) with
+  `{{"Viewport"_key.id, render_viewport}}` passed as `extra_render_fns`, and
+  passes that renderer instance into `wish::server`'s construction. No
+  registration call exists anywhere — the mapping is fixed for the lifetime
+  of the renderer instance. `render_viewport` itself is still implemented in
+  genie's `src/imgui/genie_ui_renderer.cpp` (Step 12) — this step only wires
+  up the *mechanism*; `Viewport` isn't constructed with a real
+  `render_viewport` until Step 8/12 land.
 
 **Tests:**
 - Existing wish test suite still passes unchanged (built-in `render_*`
-  dispatch behavior is unaffected).
-- A new test registers a dummy class + no-op `render_fn` via
-  `register_render_fn()` and confirms `render_node` dispatches to it instead
-  of falling through to the "unknown class" path.
+  dispatch behavior is unaffected when constructed with the default empty
+  `extra_render_fns`).
+- A new test constructs an `imgui_renderer` (or minimal test subclass) with
+  a dummy class + no-op `render_fn` in `extra_render_fns` and confirms
+  `render_node` dispatches to it instead of falling through to the "unknown
+  class" path.
 - A test confirms built-in classes (e.g. `Window`) still dispatch correctly
-  after one or more `register_render_fn()` calls for unrelated classes (the
-  seeded entries aren't clobbered by external registration).
-- A test confirms re-registering the same `class_id` overwrites the prior
-  entry (documents the last-wins behavior above rather than leaving it
-  unspecified).
+  on an instance constructed with an unrelated `extra_render_fns` entry (the
+  seeded built-ins aren't clobbered by unrelated additions).
+- A test confirms an `extra_render_fns` entry whose `class_id` collides with
+  a built-in overrides it on that instance (documents the override-wins
+  semantics above), while a separately-constructed instance with no override
+  still uses the built-in — proving the mapping is per-instance, not global.
 
 **Process on completion:** commit to `c:\github\wish` `main`; push only with
 explicit go-ahead; then bump genie's `extern/wish` submodule pointer and
@@ -467,8 +471,10 @@ the user has confirmed otherwise by this point.
   `AddImageQuad` calls into the offscreen target wrapped in
   `PushClipRect`/`PopClipRect`, layers drawn back-to-front by `order`, gamma
   post-process, final `ImGui::Image` composite.
-- Wire `render_viewport` as the function referenced by Step 2's dispatch
-  table entry.
+- Wherever genie constructs its concrete `imgui_renderer` (its own app/server
+  startup code — the `extra_render_fns` construction parameter added in
+  Step 2), pass `{{"Viewport"_key.id, render_viewport}}` so the renderer
+  dispatches to this function for `Viewport` nodes.
 
 **Tests:**
 - Automated: a headless/offscreen test constructs a small scene (one layer,
