@@ -12,7 +12,7 @@ skip or reorder steps without updating this file first.
 
 ---
 
-## Step 1 — Bison fix: `deserialize_instance()` `[WORKING]`
+## Step 1 — Bison fix: `deserialize_instance()` `[DONE]`
 
 **Repo:** `c:\github\bison` (separate checkout — **requires explicit
 human approval before pushing**, per [DESIGN.md §9](DESIGN.md#9-prerequisite-bison-deserialize_instance-fix)).
@@ -258,7 +258,7 @@ Step 1's bison fix).
 
 ---
 
-## Step 7 — `scene::save`/`load` (depends on Step 1) `[BLOCKED]` — blocked on Step 1
+## Step 7 — `scene::save`/`load` (depends on Step 1) `[PLANNED]`
 
 **Goal:** A `scene` tree round-trips through a binary file on disk with
 every concrete C++ type preserved, using the Step 1 bison fix.
