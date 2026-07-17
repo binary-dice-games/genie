@@ -780,11 +780,12 @@ resource staging on newer CMake) discovered while building this step.
   same standalone session return the same underlying instance (singleton
   semantics), mirroring `src/server/tests/test_genie_context.cpp`'s
   equivalent server-side proof.
-- Manual/visual: a full build + `./build/app/genie` run is left to a human
-  with a display to confirm the four quads actually render correctly on
-  screen -- this session has no display to visually confirm pixel output
-  against, only that the app builds, starts, constructs the demo session
-  without throwing, and exits cleanly.
+- Manual/visual: confirmed in this session via a headless Xvfb display --
+  `./build/app/genie` run under `DISPLAY=:99 SDL_VIDEODRIVER=x11`, screenshot
+  captured with `xwd`/`convert`. The four quads render at the expected 2x2
+  positions with visible rotation (Bison, BinaryDice) and non-uniform scale
+  (Wish), confirming the render pipeline end-to-end, not just that the app
+  starts without throwing.
 
 ---
 
@@ -797,10 +798,10 @@ Iteration 1 is complete when:
 3. A manual run of the `genie` app, with a hand-built or loaded test scene,
    shows several textured quads correctly positioned/scaled/rotated inside
    a `Viewport`, rendered via the active renderer (SDL3 at minimum; web per
-   whatever was decided for the open item in Step 10). As of Step 14 the app
-   builds and runs a real scene end-to-end (verified: builds cleanly,
-   starts, exits cleanly); final pixel-level visual confirmation on screen
-   is left to a human running the windowed app locally.
+   whatever was decided for the open item in Step 10). **Met** as of Step 14:
+   verified via a screenshot of `./build/app/genie` running under Xvfb --
+   four textured quads render at their expected 2x2 grid positions with
+   visible rotation and non-uniform scale.
 4. `scene::save`/`load` round-trips a non-trivial scene with every concrete
    C++ type intact.
 5. All three DESIGN.md §8 open items have been explicitly resolved (not
