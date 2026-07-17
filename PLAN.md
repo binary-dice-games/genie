@@ -585,12 +585,86 @@ the user has confirmed otherwise by this point.
 
 ---
 
+## Step 13 — Event system (`src/events/`) `[PLANNED]`
+
+**Goal:** `event_manager` exists as a session-scoped singleton per
+[DESIGN.md §11](DESIGN.md#11-event-system-srcevents), supporting
+channel-wide and channel+source subscriptions, a thread-safe `send()` that
+only enqueues, and a caller-driven `dispatch()` that delivers queued events
+synchronously on the calling thread.
+
+**Deliverables:**
+- `src/events/event.hpp` — `struct event { bison::key_t channel;
+  bison::key_t source_id; dynamic_ptr params; };`, `using event_handler =
+  std::function<void(const event&)>;`, `using subscription_id = uint64_t;`.
+  `source_id` identifies the publisher by a plain, non-owning id value —
+  never a `dynamic_ptr`/pointer to the object itself, per DESIGN.md §11's
+  "Identifying a source by id, not by pointer" (same reasoning as §5's
+  `material_component::material_name`: a persistent subscription holding a
+  `dynamic_ptr` would either leak the source object or risk comparing
+  against a dangling/reallocated pointer).
+- `src/events/event_manager.hpp/.cpp` — `class event_manager : public
+  bison::dynamic`, registered `"__GenieEventManager"`. `send()`, two
+  `subscribe()` overloads (channel-only, channel+`source_id`, matched by
+  `bison::key_t` value equality), `unsubscribe()`,
+  `dispatch(const std::set<bison::key_t>& channels = {})` (empty = all
+  pending channels), per the two-lock (pending queue / subscriber table)
+  partition-and-drain contract in DESIGN.md §11. Subscriber table entries
+  store `std::optional<bison::key_t> source_filter` (`std::nullopt` = whole
+  channel), never a pointer to the filtered object.
+- `genie::context` (§2, Step 8) gains `event_manager_ptr event_manager`;
+  `on_create_object` special-cases its class key exactly like
+  `asset_manager`/`scene_manager`.
+- `register_engine_classes()` registers `event_manager` alongside the other
+  session singletons.
+- genie's per-session frame tick (wherever the render loop walks that
+  session's `Viewport`s, from Step 12) calls
+  `dispatch({"scene_will_render"_key})` before `render_viewport` draws and
+  `dispatch({"scene_rendered"_key})` right after, so other channels (e.g. a
+  future `"before_physics"`) aren't drained at either of those points.
+
+**Tests** (`src/events/tests/test_event_manager.cpp`):
+- `send()` followed immediately by `dispatch()` (no filter) invokes a
+  channel-wide subscriber exactly once, with the correct
+  `channel`/`source_id`/`params`.
+- A channel+`source_id` subscription only fires for events whose
+  `source_id` equals that value; an event with a different (or default)
+  `source_id` on the same channel is not delivered to it.
+- A channel-wide subscription still receives events regardless of
+  `source_id`, alongside any channel+`source_id` subscription also active
+  on the same channel.
+- Subscribing with a `source_id` that matches an object which has since been
+  destroyed does not crash and does not resurrect/access it — `event_manager`
+  never dereferences `source_id`, only compares it by value (guards against
+  regressing back to storing/comparing a pointer).
+- Multiple `send()` calls before a single `dispatch()` deliver all of them,
+  in order.
+- `send()` called without a following `dispatch()` invokes no handler.
+- `dispatch({channel_a})` delivers only events sent on `channel_a`, leaving
+  events already queued on `channel_b` undelivered and still pending; a
+  later `dispatch({channel_b})` (or a no-filter `dispatch()`) then delivers
+  those.
+- A no-filter `dispatch()` (default empty set) drains and delivers every
+  pending channel in one call.
+- `unsubscribe()` stops further delivery to that handler; calling it twice
+  does not throw.
+- A handler that calls `send()` on the same channel from inside `dispatch()`
+  does not get its own event delivered until a later `dispatch()` call for
+  that channel (the batch it's running inside of was already taken out of
+  the queue).
+- `send()` from a background thread (simulated via `std::async`) followed
+  by `dispatch()` on the test's main thread delivers the event correctly
+  (validates the cross-thread contract).
+- Registration does not throw; idempotent on double-call.
+
+---
+
 ## Completion Criteria
 
 Iteration 1 is complete when:
 1. `cmake -S . -B build && cmake --build build` succeeds.
 2. `ctest --test-dir build` passes all tests (math, assets, scene, context,
-   viewport, quad-tree) with no failures.
+   viewport, quad-tree, events) with no failures.
 3. A manual run of the `genie` app, with a hand-built or loaded test scene,
    shows several textured quads correctly positioned/scaled/rotated inside
    a `Viewport`, rendered via the active renderer (SDL3 at minimum; web per
@@ -599,4 +673,7 @@ Iteration 1 is complete when:
    C++ type intact.
 5. All three DESIGN.md §8 open items have been explicitly resolved (not
    silently defaulted) and this plan updated to reflect the resolution.
-6. Every step above is tagged `[DONE]`.
+6. `event_manager::dispatch()` correctly decouples a `"scene_will_render"`
+   publisher from both a channel-wide and a channel+source subscriber
+   (Step 13).
+7. Every step above is tagged `[DONE]`.

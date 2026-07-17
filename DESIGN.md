@@ -46,6 +46,10 @@ class context : public wish::context {
 
   // Session-scoped singleton, mirrors file_service/style_service.
   asset_manager_ptr asset_manager;
+
+  // Session-scoped singleton, mirrors asset_manager/scene_manager. Pub/sub
+  // notification hub decoupling publishers from subscribers -- see §11.
+  event_manager_ptr event_manager;
 };
 ```
 
@@ -65,12 +69,15 @@ registry. It just holds a `scene` field naming which loaded scene to render
   for its lifetime, exactly like `form::sync_ctx_`), and similarly constructs
   `s.scene_manager = scene_manager::instantiate(sync_ctx)`. No scenes are
   created here; scenes are loaded explicitly by client/editor RMI calls
-  against `scene_manager` once the session exists.
+  against `scene_manager` once the session exists. Also constructs
+  `s.event_manager = event_manager::instantiate()` (§11) -- it needs no
+  `sync_context_ptr` of its own, since its pending-event queue and
+  subscriber table are each independently `bison::synchronized`.
 - `on_create_object()` override that extends wish's `find_singleton_service`-
   style dispatch ([context.cpp:29-41](extern/wish/src/context/context.cpp)) to
-  also special-case the `asset_manager`'s and `scene_manager`'s class keys,
-  returning the session's existing instance instead of constructing a fresh
-  one via `instantiate()`.
+  also special-case the `asset_manager`'s, `scene_manager`'s, and
+  `event_manager`'s class keys, returning the session's existing instance
+  instead of constructing a fresh one via `instantiate()`.
 
 A new free function `register_engine_classes()` (`src/server/genie_registry.hpp/.cpp`,
 mirroring wish's `register_all()` in [registry.cpp](extern/wish/src/server/registry.cpp))
@@ -663,7 +670,7 @@ New CMake targets in `src/CMakeLists.txt`:
   `ui_elements` live in `wish_server`, not `wish_client`):
   `src/assets/*`, `src/scene/*`, `src/ui/viewport.*`,
   `src/imgui/genie_ui_renderer.*`, `src/server/genie_context.*`,
-  `src/server/genie_registry.*`.
+  `src/server/genie_registry.*`, `src/events/*`.
 - `genie_math_tests` (GoogleTest) — transform composition, rect
   intersection.
 - `genie_scene_tests` (GoogleTest) — class registration doesn't throw;
@@ -671,3 +678,175 @@ New CMake targets in `src/CMakeLists.txt`:
   `pose_component` type survives via the §9 fix); transform composition
   across parent/child objects; quad-tree query returns expected cells for a
   small synthetic scene.
+- `genie_events_tests` (GoogleTest) — see §11 for coverage.
+
+---
+
+## 11. Event system (`src/events/`)
+
+**Goal:** decouple publishers from subscribers via channel-based pub/sub —
+e.g. a `Viewport` notifying interested objects that its scene is about to
+render, without either side knowing about the other. Session-scoped
+singleton, mirroring `asset_manager`/`scene_manager` (§2/§4/§8): reachable
+as `genie::context::event_manager`, special-cased in `on_create_object`
+alongside the other two.
+
+### Core types (`src/events/event.hpp`)
+
+- `bison::key_t channel` identifies a channel (e.g. `"scene_will_render"_key`).
+  There is no central channel registry — any key works, the same way RMI
+  method names aren't centrally registered either; a channel exists purely
+  by convention between whoever calls `send()` and whoever `subscribe()`s.
+- `struct event { bison::key_t channel; bison::key_t source_id; dynamic_ptr params; };`
+  — `source_id` identifies the publishing object *by id*, never by pointer
+  (see "Identifying a source by id, not by pointer" below); a default/zero
+  `bison::key_t` means a global event with no single owner. `params` is a
+  free-form payload `dynamic`, with its field layout agreed by convention
+  between that specific publisher and its subscribers, the same way RMI
+  method parameter shapes are.
+- `using event_handler = std::function<void(const event&)>;`
+- `using subscription_id = uint64_t;` — opaque handle returned by
+  `subscribe()`, passed back to `unsubscribe()`.
+
+### Identifying a source by id, not by pointer
+
+A channel+source subscription (below) has to keep *something* identifying
+"that one object" alive in the subscriber table for as long as the
+subscription itself lives — which, for a persistent subscription (as
+opposed to `params`, which only lives for one queued event's lifetime), can
+be an arbitrarily long time. Storing a `dynamic_ptr` there would either keep
+the source object alive forever just because something once subscribed to
+its events (a silent, hard-to-diagnose leak), or, if a raw pointer were
+stored instead to avoid that, risk comparing against a dangling pointer, or
+worse, one a new, unrelated object has since been reallocated at — a
+false-positive match. Both hazards are the exact reason §5 ("Referencing
+assets from the scene tree") already forbids a `dynamic_ptr` field where a
+lookup id/name will do: `material_component` stores `material_name`, not a
+pointer to the `material_asset`, and resolves it lazily through
+`asset_manager` only when actually needed.
+
+The event system applies the same rule: `source_id` is a plain
+`bison::key_t` value — not owning, not dereferenceable, and cheap to compare
+— that the publisher already uses to identify itself elsewhere (e.g. an
+`object`'s `"name"` field hashed to a key, or any other stable id the
+publishing subsystem maintains). `event_manager` never stores or resolves an
+actual object; it only ever compares `source_id` values. If a subscriber's
+handler needs the object's actual data, the publisher includes it in
+`params` for that specific event (bounded lifetime, cleared once the queued
+event is delivered) rather than the subscriber reaching back through
+`source_id` to fetch it.
+
+### `class event_manager : public bison::dynamic` (`src/events/event_manager.hpp/.cpp`)
+
+Session-scoped singleton, empty-fields prototype (like `asset_manager`/
+`scene_manager`), registered `"__GenieEventManager"`.
+
+- `void send(bison::key_t channel, bison::key_t source_id, dynamic_ptr params)`
+  — enqueues the event onto a pending queue
+  (`bison::synchronized<std::vector<event>>`) and returns immediately;
+  **never blocks and never invokes a handler on the calling thread.** Safe
+  to call from any thread — e.g. `asset_manager`'s background loader thread
+  (§4) publishing an `"asset_loaded"` event when an asset's `state` flips, or
+  `render_viewport` publishing `"scene_will_render"` from the render thread
+  right before it starts drawing.
+- `subscription_id subscribe(bison::key_t channel, event_handler handler)`
+  — receives every event sent to `channel`, regardless of `source_id`.
+- `subscription_id subscribe(bison::key_t channel, bison::key_t source_id, event_handler handler)`
+  — receives only events on `channel` whose `source_id` equals this one
+  (plain value equality on `bison::key_t`, never object identity).
+- `void unsubscribe(subscription_id id)` — no-op if already unsubscribed;
+  must be safe to call twice (see "Lifetime" below).
+- `void dispatch(const std::set<bison::key_t>& channels = {})` — under the
+  pending queue's lock, **partitions** it in place into events whose
+  `channel` is in `channels` (or, when `channels` is empty, every event) and
+  everything else; the matched subset is taken out for delivery and the
+  remainder is left in the queue exactly as before, unaffected. Handler
+  invocation then happens **outside the lock**, so a handler is free to call
+  `send()`/`subscribe()`/`unsubscribe()` without deadlocking on the same
+  mutex. For each matched event, invokes every subscriber on that channel
+  whose source filter is null or matches, **synchronously, on the calling
+  thread** — there is no dispatch thread of its own, matching "events are
+  dispatched from the thread that calls `dispatch()`" exactly. Never called
+  implicitly by `send()`.
+
+  The `channels` filter is what lets one frame have several distinct
+  dispatch *points* instead of one dump-everything call: e.g. genie's frame
+  tick calls `dispatch({"scene_will_render"_key})` right before
+  `render_viewport` draws, `dispatch({"scene_rendered"_key})` right after,
+  and a (future) physics step calls `dispatch({"before_physics"_key})` ahead
+  of integrating — each call only drains and delivers *its own* channel(s);
+  events on any other channel already queued (or sent explicitly during
+  another dispatch's handlers) simply wait in the pending queue until a
+  matching `dispatch()` call comes along, whichever frame that ends up
+  being. Calling `dispatch()` with no argument (or an empty set) drains and
+  delivers everything at once, for callers that don't need per-channel
+  ordering.
+
+Subscriber storage is a second, independent lock: `bison::synchronized<
+std::unordered_map<bison::hash_t, std::vector<subscriber>>>` keyed by
+channel id, `struct subscriber { subscription_id id; std::optional<bison::key_t>
+source_filter; event_handler handler; };` (`source_filter == std::nullopt`
+means "whole channel" — `std::optional` rather than a sentinel `key_t` value,
+since every `bison::key_t` value, including a default-constructed one, is a
+legitimate id some publisher might actually use). Kept separate from the
+pending-event queue's lock so subscribing/unsubscribing never blocks a
+concurrent `send()`, and vice versa.
+
+**Who calls `dispatch()`.** Not automatic. genie's per-session frame tick
+(wherever the render loop walks that session's `Viewport`s, §7/§12) calls
+`dispatch({"scene_will_render"_key})` before `render_viewport` draws and
+`dispatch({"scene_rendered"_key})` right after (see the `channels` filter
+above) — so a `"scene_will_render"` event sent earlier that frame, or queued
+from a background thread since the previous frame, is delivered before
+drawing starts, without also draining unrelated channels at that point. A
+handler that calls `send()` from inside `dispatch()` only sees its own event
+delivered on a *later* `dispatch()` call (the matched batch it's running
+inside of has already been taken out of the queue), keeping one `dispatch()`
+call's work bounded instead of looping until the queue is empty.
+
+**Not exposed over RMI.** `event_handler` is a `std::function`; neither it
+nor a live C++ subscription can cross the wire. `event_manager` is a pure
+server-side C++ service, in the same sense `asset_manager::load()`'s optional
+`on_complete` callback (§4) is C++-only even though `asset_manager` itself
+also exposes RMI methods. A future iteration could add an RMI-facing "forward
+this channel's events to my client" method if a concrete use case needs it;
+out of scope here.
+
+**Lifetime.** A subscriber's `handler` closure will often capture `this` of
+the subscribing object (e.g. a `component` subscribing to
+`"scene_will_render"` from its constructor). Subscribers **must** call
+`unsubscribe()` in their destructor — `event_manager` has no way to know a
+captured `this` has been destroyed, and invoking a dangling handler is a
+use-after-free. This is why `asset_manager`'s `on_complete` (§4) is a
+one-shot callback tied to a single `load()` call rather than a persistent
+subscription: a persistent subscription needs an explicit unregister step,
+which a one-shot callback avoids entirely.
+
+### Example
+
+```cpp
+// Publisher (e.g. render_viewport), once per frame, before drawing.
+// scene_id is the scene's own stable id (e.g. its "name" field hashed to a
+// key), not a pointer to the scene object.
+s.event_manager->send("scene_will_render"_key, scene_id, scene_dp);
+
+// Subscriber interested in every scene's render:
+auto sub = s.event_manager->subscribe(
+    "scene_will_render"_key,
+    [](const event& e) { /* ... */ });
+
+// Subscriber interested in one specific scene only, identified by id:
+auto sub2 = s.event_manager->subscribe(
+    "scene_will_render"_key, scene_id,
+    [](const event& e) { /* ... */ });
+
+// Frame tick: dispatch only the render-related channels at each point,
+// leaving e.g. "before_physics" events queued for the physics step.
+s.event_manager->dispatch({"scene_will_render"_key});
+// ... render_viewport draws ...
+s.event_manager->dispatch({"scene_rendered"_key});
+```
+
+`register_engine_classes()` (§2) registers `event_manager` alongside
+`asset_manager`/`scene_manager`; `genie::context::on_create_object`
+special-cases its class key the same way.
