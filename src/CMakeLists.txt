@@ -35,6 +35,10 @@ add_library(genie_server STATIC
   server/genie_server.cpp
   server/genie_registry.hpp
   server/genie_registry.cpp
+  server/genie_context.hpp
+  server/genie_context.cpp
+  server/scene_manager.hpp
+  server/scene_manager.cpp
   assets/asset.hpp
   assets/asset.cpp
   assets/texture_asset.hpp

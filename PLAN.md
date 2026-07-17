@@ -404,7 +404,7 @@ every concrete C++ type preserved, using the Step 1 bison fix.
 
 ---
 
-## Step 8 — `genie::context` / `genie::server` `[PLANNED]`
+## Step 8 — `genie::context` / `genie::server` `[DONE]`
 
 **Goal:** A genie session has a singleton `scene_manager` (which centralizes
 all scene handling — scenes are not stored directly on the context), a
@@ -450,6 +450,17 @@ singleton `asset_manager`, and the already-implemented `event_manager`
 - `register_engine_classes()` runs without throwing as part of server
   startup, and running it twice (e.g. two server instances in one process,
   if that's a realistic test scenario) doesn't double-register.
+
+**Small wish change required (approved before implementing):**
+`wish::server::on_create_object()` was declared `private` and `override
+final`, so `genie::server` had no way to extend its dispatch for its own
+session singletons. Changed to `protected` and non-`final` in
+`extern/wish/src/server/server.hpp` (implementation in `server.cpp`
+unchanged) so `genie::server::on_create_object()` can override it and fall
+back to `wish::server::on_create_object(...)` for every class it doesn't
+itself recognize. `genie::server::start()` also now calls
+`register_engine_classes()` before delegating to `wish::server::start()`,
+per DESIGN.md §2.
 
 ---
 

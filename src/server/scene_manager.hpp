@@ -1,0 +1,82 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file scene_manager.hpp
+ * @brief genie::scene_manager -- per-session scene load/unload/lookup
+ *        singleton, registered as "__GenieSceneManager" in the "genie"
+ *        bison namespace.
+ */
+#pragma once
+
+#include "src/scene/scene.hpp"
+
+#include "src/bison/bison_object.hpp"
+#include "src/bison/bison_sync.hpp"
+
+#include <filesystem>
+#include <string>
+#include <unordered_map>
+
+namespace bdg::genie {
+
+class scene_manager;
+using scene_manager_ptr = std::shared_ptr<scene_manager>;
+
+/**
+ * @brief Per-session service centralizing all handling of loaded `scene`s.
+ *
+ * Registered as `"__GenieSceneManager"` in the `"genie"` bison namespace.
+ * One instance is created per session (mirrors `asset_manager`) and
+ * reachable as `genie::context::scene_manager` (DESIGN.md §2). A `scene` is
+ * never stored directly on `genie::context` -- all access goes through this
+ * class, keyed by a caller-supplied name rather than nested inside one
+ * another, so e.g. a menu scene and a gameplay scene can be loaded at once
+ * without either being nested inside the other.
+ *
+ * Unlike `asset_manager`, loading is synchronous: `scene::load()` is a plain
+ * blocking file read + deserialize (DESIGN.md §5), not a background decode.
+ */
+class scene_manager : public bison::dynamic {
+ public:
+  /**
+   * @brief Construct a new instance (RMI methods are registered once on the
+   *        prototype by `register_scene_manager()`, not here).
+   * @param resource_dir  Sandboxed directory `scene::save`/`load` resolve
+   *                      paths against (same directory `file_service` uses).
+   */
+  static scene_manager_ptr instantiate(std::filesystem::path resource_dir);
+
+  /// @brief Construct from a bison base object and a resource directory.
+  scene_manager(bison::dynamic&& base, std::filesystem::path resource_dir);
+
+  /**
+   * @brief Load a scene from @p path and register it under @p name for
+   *        later `find()`/`unload()` calls, replacing any scene already
+   *        registered under that name.
+   * @param path  Resource-relative source path, sandboxed like `scene::load()`.
+   * @param name  Lookup key for this scene, independent of @p path.
+   * @throws std::runtime_error under the same conditions as `scene::load()`.
+   */
+  scene_ptr load(const std::string& path, bison::key_t name);
+
+  /// @brief Remove a previously loaded scene so subsequent `find()` calls
+  ///        for @p name return `nullptr`. No-op if @p name was never loaded.
+  void unload(bison::key_t name);
+
+  /// @brief Look up a previously loaded scene by the @p name passed to `load()`.
+  /// @return The scene, or `nullptr` if no scene is registered under @p name.
+  scene_ptr find(bison::key_t name) const;
+
+ private:
+  std::filesystem::path resource_dir_;
+
+  mutable bison::synchronized<std::unordered_map<bison::key_t, scene_ptr, bison::key_t, bison::key_t>> scenes_;
+};
+
+/**
+ * @brief Register `"__GenieSceneManager"` in the `"genie"` bison namespace.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_scene_manager();
+
+} // namespace bdg::genie

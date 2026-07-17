@@ -1,0 +1,50 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file genie_context.hpp
+ * @brief genie::context -- per-session state for a genie session, built on
+ *        wish::context.
+ */
+#pragma once
+
+#include "src/assets/asset_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/server/scene_manager.hpp"
+
+#include <context/context.hpp>
+
+namespace bdg::genie {
+
+/**
+ * @brief Holds genie's session-scoped singleton services, on top of
+ * everything `wish::context` already provides.
+ *
+ * Constructed by `genie::server::on_create_context()`; its three services
+ * are attached by `genie::server::on_session_created()` once the session
+ * exists (DESIGN.md §2). A `Viewport` is an ordinary `wish::ui_element`
+ * living in `wish::context::ui_objects`/`top_level_objects` like any other
+ * widget -- it does not need its own registry entry here. It just holds a
+ * `"scene"` field naming which scene (looked up via `scene_manager`) to
+ * render.
+ */
+class context : public wish::context {
+ public:
+  using wish::context::context;
+
+  /// Session-scoped singleton, mirrors `file_service`/`style_service`.
+  /// Centralizes all handling of scenes -- loading, unloading, lookup by
+  /// name -- so scenes are not stored directly on the context. Multiple
+  /// scenes may be loaded at once (e.g. a menu scene and a gameplay scene);
+  /// they are isolated from each other and looked up by name, not nested
+  /// inside one another.
+  scene_manager_ptr scene_manager;
+
+  /// Session-scoped singleton, mirrors `file_service`/`style_service`.
+  asset_manager_ptr asset_manager;
+
+  /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`.
+  /// Pub/sub notification hub decoupling publishers from subscribers --
+  /// see DESIGN.md §11.
+  event_manager_ptr event_manager;
+};
+
+} // namespace bdg::genie

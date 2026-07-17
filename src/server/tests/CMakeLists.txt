@@ -1,0 +1,1 @@
+genie_add_test(genie_context_tests test_genie_context.cpp)

@@ -18,8 +18,8 @@ namespace bdg::genie {
  * on a duplicate registration).
  *
  * Currently registers the Step 4/5 asset classes, the Step 6 scene graph
- * classes, and the Step 13 `event_manager`; `Viewport` (Step 9) is added
- * here as that step lands.
+ * classes, the Step 8 `scene_manager`, and the Step 13 `event_manager`;
+ * `Viewport` (Step 9) is added here as that step lands.
  */
 void register_engine_classes();
 

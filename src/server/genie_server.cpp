@@ -3,9 +3,54 @@
 /// @brief Implementation of genie::server.
 #include "src/server/genie_server.hpp"
 
+#include "src/server/genie_registry.hpp"
+
+#include <memory>
+#include <utility>
+
 namespace bdg::genie {
 
-// No overrides yet; genie-specific server behaviour (new 2D game engine
-// server-side classes) lands here as the engine grows.
+using namespace bdg::bison;
+
+void server::start(bison::rmi::auth_module_ptr auth_module) {
+  register_engine_classes();
+  wish::server::start(std::move(auth_module));
+}
+
+std::unique_ptr<bison::rmi::context> server::on_create_context(bison::key_t session_id) {
+  return std::make_unique<genie::context>(session_id);
+}
+
+void server::on_session_created(wish::context& s) {
+  auto& gs = static_cast<context&>(s);
+
+  // The base class (bison::rmi::server::client_worker) has already inserted
+  // this session into session_contexts() before firing on_session_created --
+  // look up its own sync_context_ptr the same way wish::server::on_create_object
+  // does, so asset_manager can lock session state from its background
+  // decode threads.
+  wish::sync_context_ptr sync_ctx;
+  {
+    auto lp = session_contexts().rlock();
+    auto it = lp->find(gs.session_id.id);
+    if (it != lp->end())
+      sync_ctx = it->second;
+  }
+
+  gs.asset_manager = asset_manager::instantiate(gs.resource_dir, sync_ctx);
+  gs.scene_manager = scene_manager::instantiate(gs.resource_dir);
+  gs.event_manager = event_manager::instantiate();
+}
+
+bison::dynamic_ptr server::on_create_object(bison::rmi::context& ctx, bison::key_t ns, bison::key_t klass) {
+  auto& s = static_cast<context&>(ctx);
+  if (klass == "__GenieAssetManager"_key && s.asset_manager)
+    return std::static_pointer_cast<dynamic>(s.asset_manager);
+  if (klass == "__GenieSceneManager"_key && s.scene_manager)
+    return std::static_pointer_cast<dynamic>(s.scene_manager);
+  if (klass == "__GenieEventManager"_key && s.event_manager)
+    return std::static_pointer_cast<dynamic>(s.event_manager);
+  return wish::server::on_create_object(ctx, ns, klass);
+}
 
 } // namespace bdg::genie

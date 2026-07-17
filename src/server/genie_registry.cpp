@@ -15,6 +15,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/server/scene_manager.hpp"
 
 namespace bdg::genie {
 
@@ -33,6 +34,7 @@ void register_engine_classes() {
   register_object();
   register_layer();
   register_scene();
+  register_scene_manager();
 
   register_event_manager();
 }
