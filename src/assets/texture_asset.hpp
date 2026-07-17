@@ -45,6 +45,18 @@ class texture_asset : public asset {
   /// @brief The resolved GPU texture handle, or `0` if not yet uploaded.
   ImTextureID texture_id() const { return texture_id_; }
 
+  /**
+   * @brief Validate that @p resolved_path decodes as an image via `stb_image`.
+   *
+   * Mirrors `web_renderer::get_or_load_texture()`'s own read-then-decode
+   * step: reads the whole file into memory, decodes it, then immediately
+   * frees the decoded pixels. GPU upload happens later, synchronously on the
+   * render thread, via that same `get_or_load_texture()`-style cache, which
+   * re-decodes from this same sandboxed path -- this method's only job is to
+   * determine whether the file is a valid, decodable image.
+   */
+  bool load_contents(const std::filesystem::path& resolved_path) override;
+
  private:
   ImTextureID texture_id_ = 0;
 };

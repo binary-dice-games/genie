@@ -9,6 +9,9 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <filesystem>
+#include <memory>
+
 namespace bdg::genie {
 
 /**
@@ -29,7 +32,30 @@ namespace bdg::genie {
 class asset : public bison::cloneable_dynamic<asset> {
  public:
   explicit asset(bison::dynamic&& base) : cloneable_dynamic(std::move(base)) {}
+
+  /**
+   * @brief Synchronously load/validate this asset's contents from its
+   *        already-resolved, sandbox-checked path.
+   *
+   * Called by `asset_manager` from a background worker (dispatched via
+   * `std::async`) -- never from the thread that called
+   * `asset_manager::load()`. Each concrete asset kind implements whatever
+   * decode/validation work is appropriate for itself here (`texture_asset`
+   * decodes the image via `stb_image`; a future `sound_asset`/
+   * `shader_asset`/`mesh_asset` would decode its own format) --
+   * `asset_manager` itself has no per-type loading knowledge.
+   *
+   * @param resolved_path  Absolute, already sandbox-resolved path to load
+   *                       from (see `wish::file_service::resolve_path()`).
+   * @return `true` if the contents loaded/validated successfully.
+   */
+  virtual bool load_contents(const std::filesystem::path& resolved_path) {
+    return false;
+  }
 };
+
+/// @brief Convenience alias, mirroring `file_service_ptr`/`style_service_ptr`.
+using asset_ptr = std::shared_ptr<asset>;
 
 /**
  * @brief Register `asset` as `"Asset"` in the `"genie"` bison namespace.

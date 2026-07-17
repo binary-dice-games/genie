@@ -1,0 +1,199 @@
+// MIT License © 2026 Binary Dice Games
+/// @file asset_manager.cpp
+/// @brief Registers and implements the async asset loader.
+#include "src/assets/asset_manager.hpp"
+
+#include <context/file_service.hpp>
+
+#include <chrono>
+#include <future>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+// ── asset_manager ─────────────────────────────────────────────────────────────
+
+asset_manager_ptr asset_manager::instantiate(std::filesystem::path resource_dir, wish::sync_context_ptr session) {
+  return std::make_shared<asset_manager>(
+      dynamic::instantiate("genie"_key, "__GenieAssetManager"_key), std::move(resource_dir), std::move(session));
+}
+
+asset_manager::asset_manager(dynamic&& base, std::filesystem::path resource_dir, wish::sync_context_ptr session)
+    : dynamic(std::move(base)), resource_dir_(std::move(resource_dir)), session_(std::move(session)) {}
+
+std::string asset_manager::resolve_or_throw(const std::string& path) const {
+  auto resolved = wish::file_service::resolve_path(path, resource_dir_, /*allow_absolute=*/false);
+  if (resolved.empty()) {
+    if (path.empty())
+      throw std::runtime_error("genie::asset_manager: path must not be empty");
+    throw std::runtime_error("genie::asset_manager: path escapes the resource directory: " + path);
+  }
+  return resolved.string();
+}
+
+asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callback on_complete) {
+  std::string key = resolve_or_throw(path);
+
+  asset_ptr obj;
+  {
+    auto lk = assets_.wlock();
+    auto& collection = (*lk)[klass];
+    if (auto it = collection.find(key); it != collection.end())
+      return it->second;
+
+    // create_instance() dispatches through klass's registered factory, so
+    // `obj` comes back as its concrete C++ subtype (texture_asset, and
+    // eventually sound_asset/shader_asset/mesh_asset) even though this
+    // function only ever sees it through the common `asset` base fields.
+    obj = std::static_pointer_cast<asset>(dynamic::create_instance("genie"_key, klass));
+    // create_instance() falls back to a class-0 placeholder (rather than a
+    // null dynamic_ptr -- see find_singleton_service()'s comment on this
+    // exact footgun in context.cpp) when `klass` isn't registered in the
+    // "genie" namespace; CLASS only comes back equal to `klass` itself once
+    // a real prototype was found.
+    if ((*obj)[dynamic::CLASS].as<key_t>().id != klass.id)
+      throw std::runtime_error("genie::asset_manager: unknown asset class");
+    (*obj)["name"_key] = key_t{key};
+    (*obj)["path"_key] = path;
+    (*obj)["state"_key] = "loading"_key;
+    collection[key] = obj;
+  }
+
+  bool claimed = (*in_flight_->wlock())[klass].insert(key).second;
+  if (claimed) {
+    // Captured directly (not via a strong ref to `this`): see in_flight_'s
+    // comment on why the background task must never hold a shared_ptr back
+    // to asset_manager.
+    std::shared_ptr<synchronized<in_flight_map>> in_flight = in_flight_;
+    std::shared_ptr<std::atomic<int>> decode_count = decode_count_;
+    std::weak_ptr<wish::sync_context> weak_session = session_;
+    asset_ptr asset_to_update = obj;
+    std::filesystem::path resolved_path{key};
+
+    auto future = std::async(
+        std::launch::async,
+        [in_flight, decode_count, weak_session, klass, key, asset_to_update, resolved_path,
+         on_complete = std::move(on_complete)] {
+          decode_count->fetch_add(1, std::memory_order_relaxed);
+
+          // asset_to_update knows how to load its own kind of content
+          // (image decode for texture_asset, ...); asset_manager only
+          // orchestrates caching, scheduling, and session state.
+          bool ok = asset_to_update->load_contents(resolved_path);
+
+          key_t new_state = ok ? "loaded"_key : "failed"_key;
+          if (auto sess = weak_session.lock()) {
+            auto lock = wish::context_wlock{*sess};
+            (*asset_to_update)["state"_key] = new_state;
+            lock->dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+          } else {
+            // Session already torn down -- no render loop left to wake, but
+            // still record the outcome for anyone still holding this
+            // asset_ptr directly.
+            (*asset_to_update)["state"_key] = new_state;
+          }
+
+          // Invoked from this background worker, after `state` has settled
+          // and outside of context_wlock -- never on the thread that called
+          // load().
+          if (on_complete)
+            on_complete(asset_to_update, ok);
+
+          (*in_flight->wlock())[klass].erase(key);
+        });
+
+    // std::async's returned future blocks in its destructor until the task
+    // finishes if this is its last owner -- discarding it here would make
+    // load() synchronous again. Retain it (pruning already-finished entries
+    // first, so this doesn't grow unbounded across the session's lifetime).
+    auto futures = pending_futures_.wlock();
+    std::erase_if(*futures, [](std::future<void>& f) {
+      return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    });
+    futures->push_back(std::move(future));
+  }
+
+  return obj;
+}
+
+void asset_manager::unload(const std::string& name, key_t klass) {
+  std::string key;
+  try {
+    key = resolve_or_throw(name);
+  } catch (const std::runtime_error&) {
+    return;
+  }
+  auto lk = assets_.wlock();
+  if (auto it = lk->find(klass); it != lk->end())
+    it->second.erase(key);
+}
+
+asset_ptr asset_manager::find(const std::string& name, key_t klass) const {
+  std::string key;
+  try {
+    key = resolve_or_throw(name);
+  } catch (const std::runtime_error&) {
+    return nullptr;
+  }
+  auto lk = assets_.rlock();
+  auto collection_it = lk->find(klass);
+  if (collection_it == lk->end())
+    return nullptr;
+  auto it = collection_it->second.find(key);
+  return it != collection_it->second.end() ? it->second : nullptr;
+}
+
+// ── registration ──────────────────────────────────────────────────────────────
+
+void register_asset_manager() {
+  auto proto = dynamic_ptr{"__GenieAssetManager"_key, {}};
+  proto->addMethod(
+      "load"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["asset"_key] = std::static_pointer_cast<dynamic>(
+                static_cast<asset_manager&>(self).load(p.as<std::string>("path"_key), p.as<key_t>("class"_key)));
+            return result;
+          },
+          attr<DisplayName>("load"),
+          attr<Description>("Resolve a sandboxed path and return its (possibly still-loading) asset of "
+                            "the given class, starting a background load if not already cached. Never "
+                            "blocks. Params: \"path\" (string), \"class\" (key_t, e.g. \"TextureAsset\").")});
+  proto->addMethod(
+      "unload"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<asset_manager&>(self).unload(p.as<std::string>("name"_key), p.as<key_t>("class"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("unload"),
+          attr<Description>("Remove a previously loaded asset of the given class so subsequent find() "
+                            "calls for it return null. Params: \"name\" (string), \"class\" (key_t).")});
+  proto->addMethod(
+      "find"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            if (auto found =
+                    static_cast<asset_manager&>(self).find(p.as<std::string>("name"_key), p.as<key_t>("class"_key)))
+              result["asset"_key] = std::static_pointer_cast<dynamic>(found);
+            return result;
+          },
+          attr<DisplayName>("find"),
+          attr<Description>("Look up a previously requested asset of the given class by its load() path. "
+                            "Params: \"name\" (string), \"class\" (key_t). Returns null if never loaded.")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Asset Manager"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("Per-session async asset loader: load()/unload()/find() each independently "
+                        "cache per registered asset class (texture_asset today, more kinds later), "
+                        "keyed by resolved sandbox path. load() never blocks -- it returns a "
+                        "\"loading\"-state asset immediately and decodes off the calling thread."));
+  dynamic::addClass("genie"_key, std::move(proto));
+}
+
+} // namespace bdg::genie

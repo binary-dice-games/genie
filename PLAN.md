@@ -252,7 +252,7 @@ background-thread loading yet (that's Step 5).
 
 ---
 
-## Step 5 — `asset_manager`: async load `[PLANNED]`
+## Step 5 — `asset_manager`: async load `[DONE]`
 
 **Goal:** `asset_manager::load(path)` returns immediately with a `loading`
 asset and never blocks the calling thread; the asset transitions to

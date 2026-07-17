@@ -55,9 +55,14 @@ registry. It just holds a `scene` field naming which loaded scene to render
 `genie::server : public wish::server` overrides:
 - `on_create_context()` → returns `std::make_unique<genie::context>(session_id)`.
 - `on_session_created(wish::context&)` → downcasts to `genie::context&` and
-  constructs `s.asset_manager = asset_manager::instantiate(s.resource_dir)`.
-  No scenes are created here; scenes are loaded explicitly by client/editor
-  RMI calls once the session exists.
+  constructs `s.asset_manager = asset_manager::instantiate(s.resource_dir,
+  sync_ctx)` (Step 5 settled on also passing the session's `sync_context_ptr`,
+  alongside `resource_dir` -- the background decode thread needs it to take
+  `context_wlock` when flipping an asset's `state` field and marking
+  `context::dirty`; `asset_manager` holds it as a `sync_context_ptr` member
+  for its lifetime, exactly like `form::sync_ctx_`). No scenes are created
+  here; scenes are loaded explicitly by client/editor RMI calls once the
+  session exists.
 - `on_create_object()` override that extends wish's `find_singleton_service`-
   style dispatch ([context.cpp:29-41](extern/wish/src/context/context.cpp)) to
   also special-case the `asset_manager`'s class key, returning the session's
@@ -206,12 +211,23 @@ by the same CI run, without needing real ARM/wasm hardware.
 - `class asset : public bison::cloneable_dynamic<asset>` — base for loadable
   resources. Fields: `key_t name`, `bison::key_t state` (one of
   `unloaded`/`loading`/`loaded`/`failed`, stored as a field so remote callers
-  can poll it). Registered as `"Asset"` in the `"genie"` namespace.
+  can poll it). Registered as `"Asset"` in the `"genie"` namespace. Declares
+  `virtual bool load_contents(const std::filesystem::path& resolved_path)`
+  (default: returns `false`) — each concrete subclass implements its own
+  decode/validation here; `asset_manager` calls it from a background worker
+  but has no per-type loading knowledge itself. `resolved_path` is already
+  sandbox-checked by the caller (`asset_manager::resolve_or_throw()`).
 - `class texture_asset : public asset` — field `std::string path` (relative,
   sandboxed the same way `Image::src` is). The resolved `ImTextureID` is
   **not** a bison field — texture handles are per-session/per-renderer and
   meaningless to serialize — it is held as a plain C++ member set once the
   asset manager finishes loading (never touched by (de)serialization).
+  `load_contents()` reads the whole file and decodes it via `stb_image`
+  (mirroring [web_renderer.cpp](extern/wish/src/web/web_renderer.cpp)'s
+  `get_or_load_texture()`), immediately freeing the decoded pixels — this is
+  purely a validity check; GPU upload happens later, on the render thread,
+  via that same `get_or_load_texture()`-style cache re-decoding from the same
+  path.
 - `class material_asset : public asset` — fields: `dynamic_ptr texture`
   (reference to a `texture_asset`), `float r, g, b, a` (tint), `bison::key_t
   shader` (placeholder for this iteration: there is no real shader system
@@ -222,23 +238,55 @@ by the same CI run, without needing real ARM/wasm hardware.
   registered as `"__GenieAssetManager"` and special-cased in
   `on_create_object` (§2). RMI methods, mirroring `file_service`'s
   constructor-registered `addMethod` pattern:
-  - `load(path) -> asset_ref` — resolves `path` through the same sandboxing
-    `file_service::resolve_path()` uses, and **returns immediately** with a
-    `state = loading` asset if not already cached. Never blocks.
-  - `unload(name)`.
-  - `find(name) -> asset_ref | null`.
+  - `load(path, class) -> asset_ref` — resolves `path` through the same
+    sandboxing `file_service::resolve_path()` uses, and **returns
+    immediately** with a `state = loading` asset if this (`class`, resolved
+    path) pair isn't already cached. Never blocks. `class` names the asset's
+    registered class in the `"genie"` namespace (e.g. `"TextureAsset"_key`)
+    and is instantiated via `dynamic::create_instance()`, so the returned
+    object is the correct concrete C++ subtype -- and it's that object's own
+    `load_contents()` that does the actual loading (see `asset` above);
+    `asset_manager` itself has no per-type loading knowledge. The C++ API
+    (not exposed over RMI) also accepts an optional `on_complete(asset,
+    success)` callback, invoked exactly once **from the background worker**
+    once `state` has settled -- callers touching shared state from it must
+    synchronize themselves, the same way the worker itself only ever touches
+    session state via `context_wlock`. Only fires for the `load()` call that
+    actually started the work, never for a concurrent/later call that
+    instead hit the cache.
+  - `unload(name, class)`.
+  - `find(name, class) -> asset_ref | null`.
 
-  Internally the load path mirrors `file_service::resolve_or_fetch()`
-  ([file_service.cpp](extern/wish/src/context/file_service.cpp)): a
-  `bison::synchronized<std::unordered_set<path>>` in-flight guard, one
-  detached `std::thread` per load that decodes the image off the render
-  thread (reusing the `stb_image` already vendored for wish — see
-  [web_renderer.cpp](extern/wish/src/web/web_renderer.cpp)), then atomically
-  flips the asset's `state` field under the session's `context_wlock` and
-  marks `context::dirty` so the render loop wakes and picks up the texture
-  next frame. GPU upload itself stays synchronous, on the render thread, via
-  the same `get_or_load_texture()`-style cache the UI renderer already uses
-  — only the decode is offloaded, matching wish's existing async/sync split.
+  Every asset class (`texture_asset`, and eventually `sound_asset`/
+  `shader_asset`/`mesh_asset`, ...) has its own independent cache, keyed by
+  resolved path within that class — the same path requested under two
+  different classes yields two unrelated entries, never a collision.
+
+  The load path uses a `bison::synchronized<std::unordered_set<path>>`
+  in-flight guard (keyed by `(class, path)`, split the same way the asset
+  cache is) plus one `std::async(std::launch::async, ...)` task per load,
+  which calls the new asset's own `load_contents()` and then atomically
+  flips its `state` field under the session's `context_wlock` and marks
+  `context::dirty` so the render loop wakes and picks up the texture next
+  frame. GPU upload itself stays synchronous, on the render thread, via the
+  same `get_or_load_texture()`-style cache the UI renderer already uses.
+
+  **Lifetime hazard this design specifically avoids:** the in-flight guard
+  and the decode counter are held via their own `shared_ptr`s (constructed
+  once, independent of the `asset_manager` instance), and the async task
+  captures those `shared_ptr`s directly instead of a `shared_ptr`/
+  `weak_ptr::lock()` back to `asset_manager` itself. Reasoning: `load()`
+  retains every dispatched task's `std::future<void>` in a member vector
+  (`std::async`'s returned future blocks in its destructor until the task
+  finishes if discarded, which would make `load()` synchronous again --
+  so it must be kept alive somewhere instead). If the async task's own
+  thread ever took the *last* strong reference to `asset_manager` (e.g. via
+  `weak_from_this().lock()` to reach a member), dropping that reference at
+  the end of the task would run `~asset_manager()` **on that same worker
+  thread**, which destroys the future vector -- including the current
+  task's own still-running future. A future's destructor blocking on its own
+  task is a guaranteed self-join deadlock. This was hit and reproduced
+  (intermittently, under `gdb`) during implementation before the fix.
 
 ---
 

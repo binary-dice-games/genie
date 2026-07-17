@@ -1,0 +1,199 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file asset_manager.hpp
+ * @brief genie::asset_manager -- per-session async asset loader, registered
+ *        as "__GenieAssetManager" in the "genie" bison namespace.
+ */
+#pragma once
+
+#include "src/assets/asset.hpp"
+
+#include <context/context.hpp>
+
+#include "src/bison/bison_object.hpp"
+#include "src/bison/bison_sync.hpp"
+
+#include <atomic>
+#include <filesystem>
+#include <functional>
+#include <future>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace bdg::genie {
+
+class asset_manager;
+using asset_manager_ptr = std::shared_ptr<asset_manager>;
+
+/**
+ * @brief Per-session service that loads assets off the calling thread.
+ *
+ * Registered as `"__GenieAssetManager"` in the `"genie"` bison namespace.
+ * One instance is created per session (mirrors `file_service`/`style_service`)
+ * and reachable as `genie::context::asset_manager` (Step 8).
+ *
+ * Every call site names the asset's registered class (e.g. `"TextureAsset"_key`)
+ * explicitly -- `texture_asset`, `sound_asset`, `shader_asset`, `mesh_asset`,
+ * ... are independent asset kinds, each with its own cache, keyed by resolved
+ * path within that kind. A path is only ever ambiguous *within* one asset
+ * class; the same path requested as two different classes yields two
+ * independent entries.
+ *
+ * `load(path, klass)` never blocks: it resolves @p path through the same
+ * sandboxing `wish::file_service::resolve_path()` uses, and if this exact
+ * (class, resolved path) pair hasn't been requested before, instantiates
+ * @p klass via its registered factory (`dynamic::create_instance(ns, klass)`,
+ * so the object comes back as its concrete registered C++ subtype), sets
+ * `state = "loading"_key`, hands it back, and dispatches a background task
+ * (`std::async(std::launch::async, ...)`) that calls the new instance's own
+ * `asset::load_contents()` -- each concrete asset kind knows how to load
+ * itself; `asset_manager` only orchestrates caching, scheduling, and session
+ * state, never per-type decode logic. Once that call returns, the task flips
+ * the asset's `state` field to `"loaded"_key`/`"failed"_key` under the
+ * session's `wish::context_wlock` and marks `wish::context::dirty` so the
+ * render loop wakes up and (in a later iteration) uploads decoded texture
+ * pixels to the GPU.
+ *
+ * A previously requested (class, path) pair is served from the internal
+ * cache rather than re-loaded.
+ */
+class asset_manager : public bison::dynamic {
+ public:
+  /**
+   * @brief Construct a new instance (RMI methods are registered once on the
+   *        prototype by `register_asset_manager()`, not here).
+   * @param resource_dir  Sandboxed directory for this session's files (same
+   *                      directory `file_service` uses).
+   * @param session       Synchronized session wrapper, held for the manager's
+   *                      lifetime; used to lock session state when a
+   *                      background decode completes.
+   */
+  static asset_manager_ptr instantiate(std::filesystem::path resource_dir, wish::sync_context_ptr session);
+
+  /// @brief Construct from a bison base object, a resource directory, and a
+  ///        synchronized session wrapper.
+  asset_manager(bison::dynamic&& base, std::filesystem::path resource_dir, wish::sync_context_ptr session);
+
+  /// @brief Callback invoked once a `load()`-started `load_contents()` call
+  ///        returns.
+  /// @param loaded   The same `asset_ptr` `load()` returned.
+  /// @param success  `true` if `load_contents()` returned `true` (`state` is
+  ///                 now `"loaded"_key`), `false` otherwise (`"failed"_key`).
+  using load_callback = std::function<void(const asset_ptr& loaded, bool success)>;
+
+  /**
+   * @brief Resolve @p path and return its (possibly still-loading) asset of
+   *        class @p klass, dispatching a background `load_contents()` call
+   *        if this (class, path) pair hasn't been requested before.
+   * @param path        Resource-relative path, sandboxed like `texture_asset::path`.
+   * @param klass       The asset's registered class in the `"genie"` namespace,
+   *                    e.g. `"TextureAsset"_key`. Must name a class descending
+   *                    from `asset` (the base `name`/`state` fields are required).
+   * @param on_complete Optional; called exactly once, **from the background
+   *                    worker** (not the calling thread, and not necessarily
+   *                    before `load()` itself returns), once the asset's
+   *                    `state` has settled to `"loaded"_key`/`"failed"_key`.
+   *                    Since it runs on that worker, any state the callback
+   *                    touches must be synchronized by the caller -- the same
+   *                    way the worker itself only ever touches session state
+   *                    via `context_wlock`. Only invoked for the specific
+   *                    `load()` call that actually started the work: a
+   *                    concurrent or later `load()` call for the same (class,
+   *                    path) that instead hits the cache never has its own
+   *                    `on_complete` called.
+   * @throws std::runtime_error if @p path escapes the sandbox.
+   */
+  asset_ptr load(const std::string& path, bison::key_t klass, load_callback on_complete = nullptr);
+
+  /**
+   * @brief Remove a previously requested asset of class @p klass so
+   *        subsequent `find()` calls for it return `nullptr`.
+   *
+   * A no-op if @p name was never loaded (as @p klass) or escapes the sandbox
+   * (unlike `load()`, this never throws -- callers may unconditionally call
+   * it during cleanup without first checking whether the asset was ever
+   * loaded).
+   */
+  void unload(const std::string& name, bison::key_t klass);
+
+  /**
+   * @brief Look up a previously requested asset of class @p klass by the
+   *        same path string passed to `load()`.
+   * @return The asset (in whatever state it has reached so far), or
+   *         `nullptr` if never loaded as @p klass, already unloaded, or
+   *         @p name escapes the sandbox.
+   */
+  asset_ptr find(const std::string& name, bison::key_t klass) const;
+
+  /// @brief Number of background `load_contents()` calls started so far.
+  ///        Test-only hook confirming concurrent `load()` calls for the same
+  ///        (class, path) only ever start one.
+  int debug_decode_count() const {
+    return decode_count_->load(std::memory_order_relaxed);
+  }
+
+ private:
+  std::filesystem::path resource_dir_;
+  wish::sync_context_ptr session_;
+
+  /// One independent collection per asset class, each keyed by resolved
+  /// sandbox path -- e.g. `assets_[TextureAsset][path]`. Kinds never share
+  /// entries, even if two different classes happen to be requested for the
+  /// same underlying path.
+  using asset_collection = std::unordered_map<std::string, asset_ptr>;
+  mutable bison::synchronized<std::unordered_map<bison::key_t, asset_collection, bison::key_t, bison::key_t>>
+      assets_;
+
+  /// In-flight guard, keyed by (class, resolved sandbox path): prevents a
+  /// second decode task from starting for an asset that was `unload()`-ed
+  /// and immediately re-`load()`-ed (same class and path) while its first
+  /// decode is still running.
+  ///
+  /// Held via `shared_ptr` (constructed once, independent of `*this`) rather
+  /// than as a plain member: the background task captures this shared_ptr
+  /// directly (not `asset_manager` itself) so it never needs a strong
+  /// reference back to the manager. Without this, a background task's own
+  /// temporary `asset_manager_ptr` could -- in a race with the caller
+  /// dropping its own reference -- end up being the *last* owner, making
+  /// that same task's thread run `~asset_manager()`, which would destroy
+  /// `pending_futures_` including this task's own still-running future --
+  /// a future destructor blocks until its task finishes, so a task
+  /// destroying its own future is a guaranteed self-join deadlock.
+  using in_flight_map = std::unordered_map<bison::key_t, std::unordered_set<std::string>, bison::key_t, bison::key_t>;
+  std::shared_ptr<bison::synchronized<in_flight_map>> in_flight_ =
+      std::make_shared<bison::synchronized<in_flight_map>>();
+
+  /// Retains every `std::async`-dispatched task's future: a `std::future`
+  /// returned by `std::async(std::launch::async, ...)` blocks in its own
+  /// destructor until the task finishes if it's the future's last owner, so
+  /// discarding the return value immediately (rather than keeping it alive
+  /// somewhere) would make `load()` synchronous again, defeating the whole
+  /// point. `load()` opportunistically prunes already-finished entries each
+  /// time it appends a new one, so this doesn't grow unbounded across a
+  /// session's lifetime. Only ever touched by the calling thread (`load()`),
+  /// never by the background task itself -- see `in_flight_`'s comment on
+  /// why the task must never reach back into `asset_manager`.
+  bison::synchronized<std::vector<std::future<void>>> pending_futures_;
+
+  /// Same independent-lifetime reasoning as `in_flight_`: the background
+  /// task increments this directly, so it must not require a strong
+  /// reference back to `asset_manager`.
+  std::shared_ptr<std::atomic<int>> decode_count_ = std::make_shared<std::atomic<int>>(0);
+
+  /// @brief Resolve @p path against `resource_dir_`, sandboxed exactly like
+  ///        `wish::file_service`.
+  /// @throws std::runtime_error if @p path is empty or escapes the sandbox.
+  std::string resolve_or_throw(const std::string& path) const;
+};
+
+/**
+ * @brief Register `"__GenieAssetManager"` in the `"genie"` bison namespace.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_asset_manager();
+
+} // namespace bdg::genie

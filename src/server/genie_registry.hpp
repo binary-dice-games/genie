@@ -17,7 +17,7 @@ namespace bdg::genie {
  * idempotent (`bison::dynamic::addClass` returns `false`, not an exception,
  * on a duplicate registration).
  *
- * Currently only registers the Step 4 asset classes; scene graph classes
+ * Currently only registers the Step 4/5 asset classes; scene graph classes
  * (Step 6) and `Viewport` (Step 9) are added here as those steps land.
  */
 void register_engine_classes();

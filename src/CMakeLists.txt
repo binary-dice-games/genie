@@ -41,9 +41,17 @@ add_library(genie_server STATIC
   assets/texture_asset.cpp
   assets/material_asset.hpp
   assets/material_asset.cpp
+  assets/asset_manager.hpp
+  assets/asset_manager.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic)
+# stb_image is used privately by texture_asset.cpp's load_contents()
+# (validating a loaded image the same way web_renderer::get_or_load_texture
+# does) -- only defined when WISH_ENABLE_IMGUI AND WISH_ENABLE_WEB are both
+# ON (extern/wish/CMakeLists.txt), which is wish's own default and genie's
+# assumed baseline.
+target_link_libraries(genie_server PRIVATE stb_image)
 
 add_library(genie_standalone STATIC
   standalone/genie_standalone.hpp

@@ -1,11 +1,32 @@
 // MIT License © 2026 Binary Dice Games
 /// @file texture_asset.cpp
-/// @brief Registers the TextureAsset prototype in the "genie" bison namespace.
+/// @brief Registers the TextureAsset prototype in the "genie" bison namespace,
+///        and implements its stb_image-based decode/validation step.
 #include "src/assets/texture_asset.hpp"
+
+#include <stb_image.h>
+
+#include <fstream>
+#include <iterator>
+#include <vector>
 
 namespace bdg::genie {
 
 using namespace bdg::bison;
+
+bool texture_asset::load_contents(const std::filesystem::path& resolved_path) {
+  std::ifstream file(resolved_path, std::ios::binary);
+  std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  if (!file || bytes.empty())
+    return false;
+
+  int w = 0, h = 0, channels = 0;
+  unsigned char* pixels = stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, 4);
+  if (!pixels)
+    return false;
+  stbi_image_free(pixels);
+  return true;
+}
 
 void register_texture_asset() {
   auto proto = dynamic_ptr{"TextureAsset"_key, {}};
