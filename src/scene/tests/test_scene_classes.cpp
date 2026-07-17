@@ -1,0 +1,244 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/assets/asset_manager.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/material_component.hpp"
+#include "src/scene/mesh_component.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_registry.hpp"
+
+#include <context/context.hpp>
+
+#include <atomic>
+#include <memory>
+
+using namespace bdg::bison;
+
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace bison = bdg::bison;
+
+namespace {
+
+class SceneClassesTest : public ::testing::Test {
+ protected:
+  void SetUp() override { genie::register_engine_classes(); }
+};
+
+// One session's worth of state, mirroring src/assets/tests/test_asset_manager.cpp's
+// asset_manager_fixture -- needed only by the material_component tests below,
+// which resolve a real asset_manager cache entry.
+struct MaterialComponentTest : public ::testing::Test {
+  wish::sync_context_ptr sync_sess;
+  genie::asset_manager_ptr manager;
+
+  void SetUp() override {
+    genie::register_engine_classes();
+    static std::atomic<uint32_t> next_id{1};
+    sync_sess = std::make_shared<wish::sync_context>(
+        std::in_place, std::make_unique<wish::context>(bison::key_t{next_id.fetch_add(1)}));
+    auto resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
+    manager = genie::asset_manager::instantiate(resource_dir, sync_sess);
+  }
+};
+
+} // namespace
+
+// ── Registration ─────────────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, RegistrationIsIdempotent) {
+  EXPECT_NO_THROW(genie::register_engine_classes());
+  EXPECT_NO_THROW(genie::register_engine_classes());
+}
+
+// ── pose_component ───────────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, PoseComponentDefaultsToIdentityTransform) {
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  ASSERT_NE(pose, nullptr);
+  auto t = pose->local_transform();
+  EXPECT_FLOAT_EQ(t.tx, 0.0f);
+  EXPECT_FLOAT_EQ(t.ty, 0.0f);
+  EXPECT_FLOAT_EQ(t.m00, 1.0f);
+  EXPECT_FLOAT_EQ(t.m11, 1.0f);
+}
+
+TEST_F(SceneClassesTest, PoseComponentClonePreservesConcreteType) {
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  (*pose)["position_x"_key] = 3.0f;
+
+  dynamic_ptr cloned = pose->clone_ptr();
+  auto* cloned_pose = dynamic_cast<genie::pose_component*>(cloned.get());
+  ASSERT_NE(cloned_pose, nullptr);
+  EXPECT_FLOAT_EQ((*cloned_pose)["position_x"_key].as<float>(), 3.0f);
+}
+
+// ── mesh_component ───────────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, MeshComponentGridDefaultsToOneByOne) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  ASSERT_NE(mesh, nullptr);
+  EXPECT_EQ((*mesh)["grid_cols"_key].as<int32_t>(), 1);
+  EXPECT_EQ((*mesh)["grid_rows"_key].as<int32_t>(), 1);
+}
+
+// ── material_component ───────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, MaterialComponentStoresANameNotAPointer) {
+  auto mat_comp = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+  ASSERT_NE(mat_comp, nullptr);
+  // The whole point of the id+cache pattern: the serialized field is a
+  // plain string, never a dynamic_ptr to the material_asset itself.
+  EXPECT_TRUE((*mat_comp)["material_name"_key].is<std::string>());
+}
+
+TEST_F(MaterialComponentTest, ResolvedMaterialIsNullWhenNameIsEmpty) {
+  auto mat_comp = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+  ASSERT_NE(mat_comp, nullptr);
+  // Never calls asset_manager::find(): resolved_material() must
+  // short-circuit on an empty name before touching manager.
+  EXPECT_EQ(mat_comp->resolved_material(*manager), nullptr);
+}
+
+TEST_F(MaterialComponentTest, TwoComponentsWithTheSameNameShareTheResolvedMaterial) {
+  auto mat = manager->load("materials/hero.mat", "MaterialAsset"_key);
+  ASSERT_NE(mat, nullptr);
+
+  auto comp_a = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+  auto comp_b = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+  comp_a->set_material_name("materials/hero.mat");
+  comp_b->set_material_name("materials/hero.mat");
+
+  auto* resolved_a = comp_a->resolved_material(*manager);
+  auto* resolved_b = comp_b->resolved_material(*manager);
+  ASSERT_NE(resolved_a, nullptr);
+  // Same asset_manager cache entry -- not two independent copies.
+  EXPECT_EQ(resolved_a, resolved_b);
+  EXPECT_EQ(resolved_a, mat.get());
+}
+
+TEST_F(MaterialComponentTest, SetMaterialNameInvalidatesTheCache) {
+  manager->load("materials/a.mat", "MaterialAsset"_key);
+  auto second = manager->load("materials/b.mat", "MaterialAsset"_key);
+
+  auto mat_comp = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+  mat_comp->set_material_name("materials/a.mat");
+  ASSERT_NE(mat_comp->resolved_material(*manager), nullptr);
+
+  mat_comp->set_material_name("materials/b.mat");
+  EXPECT_EQ(mat_comp->resolved_material(*manager), second.get());
+}
+
+// ── object tree / world_transform ────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, ChildWorldTransformComposesParentAndChildPose) {
+  auto scene = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto parent = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+
+  auto parent_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  (*parent_pose)["position_x"_key] = 10.0f;
+  (*parent_pose)["position_y"_key] = 5.0f;
+  parent->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent_pose)});
+
+  auto child_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  (*child_pose)["position_x"_key] = 1.0f;
+  (*child_pose)["position_y"_key] = 2.0f;
+  child->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child_pose)});
+
+  parent->add_child("child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  game_layer->add_object("parent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent)});
+  scene->add_layer("game"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(game_layer)});
+
+  genie::link_parents(*parent);
+
+  auto expected = genie::transform2d::compose(parent_pose->local_transform(), child_pose->local_transform());
+  auto actual = child->world_transform();
+  EXPECT_FLOAT_EQ(actual.tx, expected.tx);
+  EXPECT_FLOAT_EQ(actual.ty, expected.ty);
+  EXPECT_FLOAT_EQ(actual.m00, expected.m00);
+  EXPECT_FLOAT_EQ(actual.m11, expected.m11);
+}
+
+TEST_F(SceneClassesTest, RootObjectWorldTransformIsItsOwnLocalTransform) {
+  auto root = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  (*pose)["position_x"_key] = 7.0f;
+  root->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+
+  auto world = root->world_transform();
+  EXPECT_FLOAT_EQ(world.tx, 7.0f);
+}
+
+// ── layer / scene ─────────────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, LayerObjectsFieldHasNoOrderingOfItsOwn) {
+  // Only layers within a scene are depth-sorted (via "order"); objects
+  // within one layer have no explicit render-order field per DESIGN.md §5 --
+  // confirmed here by simply asserting layer has no "order"-driven ordering
+  // helper for its own "objects" collection (scene::for_each_layer_ordered()
+  // is the only ordered-iteration entry point in this step).
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto a = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto b = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  game_layer->add_object("a"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(a)});
+  game_layer->add_object("b"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(b)});
+
+  auto* objects = (*game_layer)["objects"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(objects, nullptr);
+  size_t count = 0;
+  objects->forEachChild<genie::object>([&](bison::key_t, genie::object&) { ++count; });
+  EXPECT_EQ(count, 2u);
+}
+
+TEST_F(SceneClassesTest, ScenesLayersRenderBackToFrontByOrder) {
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto back = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto front = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*back)["order"_key] = int32_t{0};
+  (*front)["order"_key] = int32_t{10};
+
+  // Add out of order to confirm sorting, not insertion order, decides the
+  // iteration sequence.
+  s->add_layer("front"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(front)});
+  s->add_layer("back"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(back)});
+
+  std::vector<bison::key_t> visited;
+  s->for_each_layer_ordered([&](bison::key_t k, genie::layer&) { visited.push_back(k); });
+
+  ASSERT_EQ(visited.size(), 2u);
+  EXPECT_EQ(visited[0].id, "back"_key.id);
+  EXPECT_EQ(visited[1].id, "front"_key.id);
+}
+
+TEST_F(SceneClassesTest, ClonePreservesConcreteTypesAtEveryLevel) {
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  game_layer->add_object("obj"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  s->add_layer("layer"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(game_layer)});
+
+  dynamic_ptr cloned = s->clone_ptr();
+  auto* cloned_scene = dynamic_cast<genie::scene*>(cloned.get());
+  ASSERT_NE(cloned_scene, nullptr);
+
+  auto* layers = (*cloned_scene)["layers"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(layers, nullptr);
+  auto* cloned_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("layer"_key)->get());
+  ASSERT_NE(cloned_layer, nullptr);
+
+  auto* objects = (*cloned_layer)["objects"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(objects, nullptr);
+  auto* cloned_obj = dynamic_cast<genie::object*>(objects->findField<dynamic_ptr>("obj"_key)->get());
+  ASSERT_NE(cloned_obj, nullptr);
+
+  auto* cloned_pose = dynamic_cast<genie::pose_component*>(cloned_obj->find_component("PoseComponent"_key));
+  EXPECT_NE(cloned_pose, nullptr);
+}

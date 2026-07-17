@@ -1,0 +1,50 @@
+// MIT License © 2026 Binary Dice Games
+/// @file mesh_component.cpp
+/// @brief Registers the MeshComponent prototype in the "genie" bison
+///        namespace.
+#include "src/scene/mesh_component.hpp"
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+void register_mesh_component() {
+  auto proto = dynamic_ptr{"MeshComponent"_key, {}};
+  proto->addField(
+      "grid_cols"_key,
+      field{
+          int32_t{1},
+          attr<DisplayName>("Grid Columns"),
+          attr<Description>("Number of quad columns; >1 produces a grid instead of a single quad."),
+          attr<Category>("Geometry")});
+  proto->addField(
+      "grid_rows"_key,
+      field{
+          int32_t{1},
+          attr<DisplayName>("Grid Rows"),
+          attr<Description>("Number of quad rows; >1 produces a grid instead of a single quad."),
+          attr<Category>("Geometry")});
+  proto->addField(
+      "width"_key,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Width"),
+          attr<Description>("World-space width of the full mesh."),
+          attr<Category>("Geometry")});
+  proto->addField(
+      "height"_key,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Height"),
+          attr<Description>("World-space height of the full mesh."),
+          attr<Category>("Geometry")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Mesh Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Description>("World-space quad (or grid of quads) geometry."));
+  dynamic::addClass(
+      "genie"_key,
+      std::move(proto),
+      "Component"_key,
+      dynamic::make_factory<mesh_component>("genie"_key, "MeshComponent"_key));
+}
+
+} // namespace bdg::genie

@@ -43,6 +43,20 @@ add_library(genie_server STATIC
   assets/material_asset.cpp
   assets/asset_manager.hpp
   assets/asset_manager.cpp
+  scene/component.hpp
+  scene/component.cpp
+  scene/pose_component.hpp
+  scene/pose_component.cpp
+  scene/mesh_component.hpp
+  scene/mesh_component.cpp
+  scene/material_component.hpp
+  scene/material_component.cpp
+  scene/object.hpp
+  scene/object.cpp
+  scene/layer.hpp
+  scene/layer.cpp
+  scene/scene.hpp
+  scene/scene.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic)

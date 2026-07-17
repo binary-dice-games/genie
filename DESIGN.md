@@ -360,10 +360,11 @@ never itself the source of truth and never serialized/cloned.
     post-load tree walk when the scene is constructed/deserialized.
 - `class layer : public bison::cloneable_dynamic<layer>`:
   - `"objects"` field: nested `object` children, same pattern as above.
-  - `"order"` field (`int32_t`) — depth-sort key; layers render back-to-front
-    by `order`, reusing `Element`'s exact `refresh_children_order()` /
-    `for_each_child_ordered()` caching pattern. This directly implements the
-    notes' "layers rendered in depth order... used for parallax etc."
+    Objects within one layer render in no particular guaranteed order —
+    only layers themselves are depth-sorted.
+  - `"order"` field (`int32_t`) — depth-sort key read by the owning
+    `scene`; layers render back-to-front by ascending `order` (see
+    `scene` below for the ordering implementation).
   - `"visible"` field (`bool`) — toggles rendering of the whole layer.
   - A `userdata`-held quad-tree spatial index (never serialized — it is a
     derived/cached acceleration structure). See §7 for its build/rebuild
@@ -371,13 +372,45 @@ never itself the source of truth and never serialized/cloned.
 - `class scene : public bison::cloneable_dynamic<scene>`:
   - `"layers"` field: nested `layer` children, same pattern.
   - `"name"` field.
+  - `scene::refresh_layers_order()` / `for_each_layer_ordered()` — depth-sort
+    `"layers"` by each layer's `"order"` field, caching the sorted key
+    sequence in a `"__layers_order__"` field. This is a **from-scratch copy**
+    of `wish::ui_element::refresh_children_order()` /
+    `for_each_child_ordered()`'s exact algorithm (stable sort by an `order`
+    field, cache the sorted key sequence, iterate through the cache falling
+    back to hash order) applied to `scene::"layers"`/`layer::"order"`
+    instead of `ui_element::"children"`/`"order"` — not a direct call into
+    wish's implementation, which is hardcoded to
+    `dynamic_cast<ui_element*>` and isn't reusable by a non-`ui_element`
+    type. `layer`/`object` have no equivalent ordering of their own
+    (`object::"children"` and `layer::"objects"` are unordered collections);
+    only `scene::"layers"` needs it.
   - `scene::save(const std::string& path)` / `static scene_ptr scene::load(const
     std::string& path)` — thin wrappers around `bison::stream_serializer` /
     `stream_deserializer` plus the fixed `dynamic::deserialize_instance()`
     (§9), opening a binary `std::ofstream`/`std::ifstream` the same way
     [bison_example.cpp](../bison/examples/bison_example.cpp)'s examples 4/5/12
     do. Paths are sandboxed via the same `file_service::resolve_path()`-style
-    logic used everywhere else in wish.
+    logic used everywhere else in wish. **Not implemented yet** — lands with
+    Step 7.
+
+**Named-collection mutation pitfall.** Every collection-field mutator
+(`object::add_child()`, `object::set_component()`, `layer::add_object()`,
+`scene::add_layer()`) goes through a shared `set_collection_entry()` helper
+(`object.hpp`/`object.cpp`) that always assigns a **wholly new**
+`dynamic_ptr` to the field rather than fetching-and-mutating whatever it
+currently holds. A freshly-instantiated `object`/`layer`/`scene` that has
+never had its collection field explicitly assigned is holding the *class
+prototype's own default* `dynamic_ptr` value: bison's lazy per-instance
+field cache copies the *field*, and since `dynamic_ptr` is a `shared_ptr`,
+that copy aliases the exact same pointee as the prototype's default (and
+every other not-yet-written sibling instance). Fetching that default and
+inserting into it in place silently corrupts every other instance's default
+collection too — concretely, this can make one freshly-built `object`
+appear as its own descendant, infinite-looping `link_parents()`. Always
+replace the field wholesale (matching `wish::ui_importer`'s/
+`file_dialog.cpp`'s convention for the same `"children"`-style fields)
+rather than mutating a fetched `dynamic_ptr` collection in place.
 
 `register_engine_classes()` registers these in dependency order: `component`
 → `pose_component` / `mesh_component` / `material_component`, then `object`,

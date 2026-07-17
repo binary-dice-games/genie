@@ -288,7 +288,7 @@ temp-dir session context, no real GPU/renderer involved:
 
 ---
 
-## Step 6 — Scene graph classes `[PLANNED]`
+## Step 6 — Scene graph classes `[DONE]`
 
 **Goal:** `component`, `pose_component`, `mesh_component`,
 `material_component`, `object`, `layer`, `scene` exist as registered bison
@@ -346,12 +346,29 @@ Step 1's bison fix).
   reveals this is actually needed, flag it rather than silently adding a
   field).
 - `layer`s within a `scene` sorted by `"order"` field reproduce the same
-  `refresh_children_order()` semantics `Element` already has (reuse that
-  logic directly rather than reimplementing — confirm `layer` can call the
-  same helper `ui_element` uses, or note if a copy is required because
-  `layer` isn't a `ui_element`).
+  `refresh_children_order()`/`for_each_child_ordered()` semantics
+  `ui_element` has — confirmed a *copy* is required, not a direct call:
+  `ui_element::for_each_child_ordered()` is hardcoded to
+  `dynamic_cast<ui_element*>` and isn't templated, so it cannot run against
+  `layer`/`object`. `scene::refresh_layers_order()`/
+  `for_each_layer_ordered()` reimplement the identical algorithm (same
+  stable-sort-by-`"order"`, same `__<field>_order__`-style cache field) over
+  `scene::"layers"`/`layer::"order"` instead.
 - `clone_ptr()` on a populated `scene` returns a tree that's fully
   `dynamic_cast`-able back to concrete types at every level.
+
+**Implementation note:** every named-collection mutator (`object::add_child()`,
+`object::set_component()`, `layer::add_object()`, `scene::add_layer()`) goes
+through a shared `set_collection_entry()` helper that always assigns a
+**wholly new** `dynamic_ptr` to the field rather than mutating whatever it
+currently holds in place. A freshly-instantiated `object`/`layer`/`scene`
+that has never had its collection field explicitly assigned holds the
+*class prototype's own default* `dynamic_ptr` (bison's lazy-field-copy
+aliases the shared_ptr, not a deep copy) — mutating it in place corrupts
+every sibling instance's (and the prototype's) default collection. This was
+hit directly: two `object`s' aliased default `"children"` map made one
+appear as its own descendant, infinite-looping `link_parents()`. See
+`set_collection_entry()`'s doc comment in `object.hpp`.
 
 ---
 

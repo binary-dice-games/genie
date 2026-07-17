@@ -7,6 +7,13 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/scene/component.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/material_component.hpp"
+#include "src/scene/mesh_component.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
 
 namespace bdg::genie {
 
@@ -16,6 +23,15 @@ void register_engine_classes() {
   register_texture_asset();
   register_material_asset();
   register_asset_manager();
+
+  // component before its subclasses, then object, layer, scene.
+  register_component();
+  register_pose_component();
+  register_mesh_component();
+  register_material_component();
+  register_object();
+  register_layer();
+  register_scene();
 }
 
 } // namespace bdg::genie
