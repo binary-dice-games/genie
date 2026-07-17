@@ -141,7 +141,7 @@ broad-phase culling one query rect against many candidates — operate on
     *not* a naive re-wrap of the transformed min/max corners, which would
     be wrong under rotation — this is the standard Arvo AABB-transform
     trick). `transform_rect_batch(...)` — the batched form used by
-    `layer::rebuild_quad_tree()` (§7.2) to recompute every mesh cell's
+    `layer::rebuild_quad_tree()` (§7.3) to recompute every mesh cell's
     world AABB from the same world matrix in one pass; one rect (already
     exactly 4 floats: center.x/y + half-extent.x/y) per SIMD register.
   - `inverse()`.
@@ -377,23 +377,25 @@ never itself the source of truth and never serialized/cloned.
     `scene`; layers render back-to-front by ascending `order` (see
     `scene` below for the ordering implementation).
   - `"visible"` field (`bool`) — toggles rendering of the whole layer.
-  - A `userdata`-held quad-tree spatial index (never serialized — it is a
-    derived/cached acceleration structure). `userdata` (not a plain C++
-    member on `layer`) because `cloneable_dynamic<layer>`'s generated
-    `clone_ptr()` constructs a fresh, default-constructed `layer` and fills
-    it in via `dynamic::clone_into()`, which only knows how to copy
-    `dynamic`'s own state (`fields_`/`methods_`/`factory_`/`userdata_`) — a
-    plain member added directly to `layer` would silently be dropped
-    (reset to its default) on every clone. `userdata_` is the one
-    extension point `clone_into` does carry over, so it's the only way a
-    subclass-owned cache survives `clone_ptr()`/`clone()` without every
-    `cloneable_dynamic<T>` subclass needing its own hand-written override
-    just to preserve it.
-    That carry-over is a **shallow** copy of the `shared_ptr<userdata>`,
-    though, which is wrong for this particular payload: `layer::clone_ptr()`
-    must therefore override the generated one to reset the clone's quad
-    tree to a fresh, empty instance and mark it dirty, rather than
-    inheriting the original's. See §7.2 for the full contract and why.
+  - Plain (non-`userdata`, non-field) C++ members holding `layer`'s
+    `quad_tree` spatial-index instance(s) (never serialized — each is a
+    derived/cached acceleration structure; see §7.2/§7.3). Not `userdata`:
+    `userdata_` is a single slot per `dynamic` instance, but `layer` needs
+    more than one independent index (mesh-cell culling now, collision/
+    whole-object-AABB culling later, §7.2) — cramming several into one
+    `userdata` payload is worse than just declaring them as ordinary typed
+    members. Plain members also sidestep a hazard `userdata` would
+    introduce: `cloneable_dynamic<layer>`'s generated `clone_ptr()`
+    constructs a fresh, default-constructed `layer` and fills it in via
+    `dynamic::clone_into()`, which copies `userdata_` **as a shallow
+    `shared_ptr` copy** — a cloned layer holding its quad tree in
+    `userdata` would end up pointing at the exact same tree object as its
+    source. `clone_into()` has no knowledge of `layer`'s own plain members
+    at all, so they're simply left at whatever the fresh instance's normal
+    C++ default-construction already gave them — which for a quad tree is
+    exactly the desired outcome: an independent, empty, dirty index that
+    lazily rebuilds from the clone's own (already deep-cloned) `"objects"`
+    on first query. No custom `clone_ptr()` override needed for this.
 - `class scene : public bison::cloneable_dynamic<scene>`:
   - `"layers"` field: nested `layer` children, same pattern.
   - `"name"` field.
@@ -549,53 +551,118 @@ returns null (headless-safe, "not supported"). Overridden per backend:
   scene yet. Revisit as its own explicit step if/when web-backend scene
   rendering is prioritized.
 
-### 7.2 Quad-tree culling
+### 7.2 Quad-tree spatial index
 
-Each `layer`'s `userdata`-held quad tree (§5) indexes one entry per **mesh
-cell** — i.e. for an object with a `mesh_component` grid larger than 1x1,
-one AABB per grid cell, not one AABB per object — keyed by its world-space
-AABB (`object::world_transform()` applied to the cell's local rect).
+`src/spatial/quad_tree.hpp` — `template <typename T> class quad_tree`, a
+generic AABB-keyed spatial index, **not** a mesh-cell-specific structure.
+This iteration's only consumer is `layer`'s culling index (below), but
+the type itself carries no rendering-specific assumptions: later
+iterations broad-phase collision detection and whole-object culling
+(distinct from the per-mesh-cell culling below) both need "find all
+entries whose AABB overlaps this query rect," and both should reuse this
+same type rather than growing their own bespoke tree — a `layer` may end
+up holding more than one `quad_tree` instance (e.g. one for mesh-cell
+render culling, later one for collision bounds), each templated on
+whatever payload `T` that use case needs (a `{object*, cell_index}` pair
+for render culling; an `object*` alone for whole-object AABB culling or
+collision broad-phase). Physics/collision itself is still out of scope
+for this iteration (§1) — this section only commits to the index type
+being reusable when that lands, not to building the collision use yet.
 
-Rebuild is lazy, driven by a per-layer dirty flag set whenever any
-descendant's `pose_component` changes.
+**Path-encoded entry ids, not pointers.** Each inserted entry is
+identified by a path-encoded location code, not a raw pointer/back-pointer
+into node storage — a raw pointer would dangle if the tree ever
+reallocates or rebalances its internal node storage, where a path id
+stays valid for the entry's lifetime regardless of storage layout. Each
+level of the tree splits a cell into four quadrants (A/B/C/D — upper-left,
+upper-right, lower-left, lower-right), encoded as 2 bits per level; the
+id for a cell is the concatenation of the quadrant choices from the root
+down (e.g. the path A, A, C reaches a third-level cell). Packed into a
+`uint64_t` with a leading sentinel `1` bit ahead of the path bits (so two
+ids of different depth, e.g. `AA` and `AAAA`, never collide in their low
+bits — the sentinel makes the integer's bit-length itself encode depth),
+this supports ~31 levels of subdivision in a single 64-bit integer, far
+deeper than any genie scene will need. Entries are stored keyed by this
+id (e.g. `std::unordered_map<uint64_t, entry>`), so insertion, removal,
+and dirty-marking are all id lookups, not tree walks.
 
-**Clone independence.** `clone_into()` (the shared base `dynamic` cloning
-logic every `cloneable_dynamic<T>` relies on) shallow-copies the
-`shared_ptr<userdata>` field-for-field, i.e. verbatim, not deep. Left as
-the inherited `cloneable_dynamic<layer>::clone_ptr()`, a cloned layer would
-therefore point at the exact same quad-tree object as its source — even
-though the clone's `"objects"` field is independently deep-cloned (nested
-`dynamic_ptr`s clone recursively). That mismatch is a real hazard, not a
-theoretical one: moving an object in either the original or the clone
-marks that layer's dirty flag and triggers a rebuild that overwrites the
-*shared* tree with just that layer's geometry, so the other layer's next
-query silently returns the wrong layer's cells; and if a rebuild on one
-layer races a query on the other (e.g. render thread querying layer A
-while a script mutates and rebuilds cloned layer B on another thread),
-that's a concurrent read/write on state neither layer thinks it shares.
-`layer` therefore needs its own `clone_ptr()` (not the
-`cloneable_dynamic<layer>`-generated one): allocate the fresh `layer`,
-call `clone_into()` for the generic bison state as usual, then explicitly
-replace the result's `userdata` with a brand-new empty quad tree and set
-its dirty flag, so the clone rebuilds from its own (already-deep-cloned)
-`"objects"` on first query instead of inheriting the original's tree.
-This mirrors `object`'s parent-back-pointer fixup (§5): derived/cached
-`userdata` state that isn't safe to shallow-copy gets an explicit
-post-clone (or post-load) repair pass rather than trusting the generic
-copy.
+**Ancestor-prefix dirty short-circuiting.** Because a descendant's id
+always has its ancestor's id as a bit-prefix (after the sentinel), the
+tree can mark an entire subtree dirty in O(1) by recording just the
+ancestor's id, and a query/rebuild walk can test "is this id's prefix
+already in the dirty set" before descending further, skipping the rest of
+that subtree once it hits a dirty ancestor rather than checking every
+descendant individually. This is an optimization on top of the entry-level
+dirty tracking below, not a replacement for it — it only pays off when
+several dirtied entries happen to share a common quad-tree ancestor, which
+isn't guaranteed (a moved parent object's children can land in any
+quadrant; scene-graph adjacency and quad-tree adjacency are unrelated).
 
-**Open question flagged for review** (see §8, item 1): marking that dirty
-flag needs a write hook on `pose_component`'s position/rotation/scale
-fields. If `bison::dynamic` has no generic field-change callback, the
-options are (a) a plain settable field plus best-effort dirty marking
-wherever code happens to write it, or (b) a dedicated `pose_component::
-set_position(x, y)`-style RMI method that both writes the field and marks
-the owning layer dirty — turning "must be a `bison::field` for persistence"
-into "field for persistence + dedicated setter for the dirty-tracking side
-effect." This is a deviation from the simplest field-only design and needs
-confirmation before implementation.
+### 7.3 Mesh-cell culling instantiation
 
-### 7.3 Query + draw
+`layer`'s plain-member quad tree (§5) is a `quad_tree<mesh_cell_ref>`
+(`mesh_cell_ref` = `{object* obj, uint16_t cell_index}`) indexing one entry
+per **mesh cell** — i.e. for an object with a `mesh_component` grid larger
+than 1x1, one AABB per grid cell, not one AABB per object — keyed by its
+world-space AABB (`object::world_transform()` applied to the cell's local
+rect).
+
+Rebuild is lazy and **incremental**, not a whole-tree rebuild on any
+change: re-clearing and re-inserting every mesh cell in the layer whenever
+a single object moves is wasteful once a layer holds more than a handful
+of objects.
+
+- **Dirty unit is a mesh cell, not a layer.** When a cell's world AABB
+  goes stale, only that entry's id is removed and reinserted at its new
+  AABB (via the generic `quad_tree` id-keyed operations above) —
+  everything else in the tree is untouched.
+- **Dirty propagates down the subtree, not just the changed object.**
+  `pose_component` transforms compose down the tree
+  (`object::world_transform()` walks up through parents), so moving a
+  parent invalidates the world AABB of every descendant's mesh cells too,
+  not just the moved object's own. Marking dirty therefore means: the
+  changed object's own mesh cells, plus a walk down its `"children"`
+  subtree marking every descendant's mesh cells dirty as well. An object
+  with no children touches only its own cells; an object near the scene
+  root touches everything under it — which degrades to the equivalent of
+  a full rebuild in the worst case, but is no worse than today's
+  always-rebuild baseline and strictly better whenever the moved object
+  is a leaf or has a small subtree (the common case: most moving objects
+  — projectiles, characters — are leaves).
+- **Rebuild pass**, run lazily on next query rather than eagerly on
+  every change: walk the set of dirty mesh-cell ids accumulated since the
+  last rebuild, remove-and-reinsert each at its current
+  `object::world_transform()`-derived AABB, then clear the dirty set.
+  A layer with no dirty cells since its last query is a no-op.
+
+**Clone independence.** Because the quad tree is a plain `layer` member
+rather than `userdata`, `clone_into()` (the shared base `dynamic` cloning
+logic every `cloneable_dynamic<T>` relies on) never touches it at all —
+`clone_into()` only knows about `dynamic`'s own state
+(`fields_`/`methods_`/`factory_`/`userdata_`). The inherited, unmodified
+`cloneable_dynamic<layer>::clone_ptr()` therefore already does the right
+thing with no override needed: it constructs a fresh `layer`, whose quad
+tree member is default-constructed empty/dirty like any other new
+`layer`, then `clone_into()` deep-clones `"objects"` on top. The clone
+naturally rebuilds its own entries from its own (independently cloned)
+objects on first query — there is no shared-tree aliasing hazard to guard
+against, unlike the `userdata`-based design this replaced.
+
+**Open question flagged for review** (see §8, item 1): marking cells dirty
+needs a write hook on `pose_component`'s position/rotation/scale fields —
+and, per the propagation rule above, that hook must reach the owning
+`layer` (to add the changed object's own cells plus its subtree's cells to
+the dirty set), not just flip a bool on the component itself. If
+`bison::dynamic` has no generic field-change callback, the options are
+(a) a plain settable field plus best-effort dirty marking wherever code
+happens to write it, or (b) a dedicated `pose_component::set_position(x,
+y)`-style RMI method that both writes the field and walks up to mark the
+owning layer's affected mesh cells dirty — turning "must be a
+`bison::field` for persistence" into "field for persistence + dedicated
+setter for the dirty-tracking side effect." This is a deviation from the
+simplest field-only design and needs confirmation before implementation.
+
+### 7.4 Query + draw
 
 `render_viewport`:
 1. Computes the camera's world-space visible rect from `camera_x/y/zoom` and
@@ -612,7 +679,7 @@ confirmation before implementation.
 5. Layers are drawn back-to-front by `"order"`, reusing
    `refresh_children_order()`'s exact caching pattern from `Element`.
 
-### 7.4 Post-process + composite
+### 7.5 Post-process + composite
 
 Apply `gamma` to the resolved scene texture, then `ImGui::Image(resolved_tex,
 ...)` composites the final texture into the `Viewport`'s position in the UI,
@@ -631,19 +698,21 @@ scope increase) as future work, pending confirmation.
 
 1. **Quad-tree dirty-tracking mechanism** — plain settable field on
    `pose_component` vs. a dedicated RMI setter method that also marks the
-   owning layer's quad tree dirty (§7.2).
+   owning layer's quad tree dirty (§7.3).
 2. ~~**Web backend's offscreen scene rendering**~~ — **resolved** (Step 10):
    web is deprioritized/stubbed for this iteration; `web_renderer` uses the
    base `imgui_renderer::begin_render_target()`'s null-returning default
    rather than a CPU software rasterizer (§7.1).
 3. **SDL backend's gamma post-process** — `SDL_SetTextureColorMod`-level
    approximation vs. a scope increase to SDL3's GPU API for true per-pixel
-   gamma (§7.4).
+   gamma (§7.5).
 4. ~~**Quad-tree sharing across `layer::clone_ptr()`**~~ — **resolved**:
-   `clone_into()`'s shallow `userdata` copy would otherwise leave a cloned
-   layer pointing at its source's quad tree; `layer` needs its own
-   `clone_ptr()` override that resets the clone's quad tree to a fresh,
-   empty instance and marks it dirty (§5, §7.2).
+   storing the quad tree as `userdata` would have made `clone_into()`'s
+   shallow copy leave a cloned layer pointing at its source's quad tree;
+   storing it as a plain `layer` member instead sidesteps the hazard
+   entirely — `clone_into()` never touches it, so the clone's
+   default-constructed (empty/dirty) member is already correct with no
+   custom `clone_ptr()` override needed (§5, §7.3).
 
 (The namespace/inheritance question and the render-dispatch-table extension
 point that were open during design are resolved in §6, not left open here.)
