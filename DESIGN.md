@@ -313,12 +313,36 @@ register in the `"genie"` namespace.
     `int32_t grid_rows` (both default `1`; a value `>1` produces a grid of
     quads rather than a single quad), `float width`, `float height`
     (world-space size of the full mesh).
-  - `class material_component : public component` — field `dynamic_ptr
-    material` (direct reference to a `material_asset`, resolved by name via
-    `asset_manager` at load time). Held directly rather than through an
-    indirection table — acceptable for this iteration since materials are
-    not yet expected to be shared/mutated across many objects; flagged as a
-    candidate for a lighter reference scheme if that assumption changes.
+  - `class material_component : public component` — field `std::string
+    material_name` (the same lookup name passed as `path`/`name` to
+    `asset_manager::load()`/`find()` for the `"MaterialAsset"_key` class) —
+    **not** a `dynamic_ptr` to the `material_asset` itself. See "Referencing
+    assets from the scene tree" below for why. Resolution is a non-field
+    C++ member `material_asset_ptr resolved_material_`, lazily populated by
+    `material_asset* resolved_material()` on first access via
+    `asset_manager::find(material_name, "MaterialAsset"_key)` and cleared
+    whenever `material_name` is changed through its setter, so steady-state
+    per-frame access never calls `find()`.
+
+**Referencing assets from the scene tree.** Any field anywhere in the scene
+tree (`component`s, `object`, `layer`, `scene`) that refers to an asset
+(`material_asset`, and later `texture_asset`/`sound_asset`/`mesh_asset`
+references directly from a component, sprite components, etc.) must store
+only the asset's lookup name/id as a serialized field (a `std::string` or
+`bison::key_t`, matching whatever `asset_manager::load()`/`find()` takes),
+never a `dynamic_ptr`/direct pointer to the asset. `asset_manager` caches
+exactly one instance per (class, path) — that cache is the only reason two
+components referencing "the same material" actually share state (e.g. a
+tint change is visible everywhere it's used) instead of each getting an
+independent copy. A `dynamic_ptr` field would break that: bison's
+`dynamic_ptr` is owned by whatever `dynamic` holds it, so (de)serializing
+or `clone_ptr()`-ing a component with a `dynamic_ptr` asset field produces
+its own private copy of the asset instead of a shared reference, and two
+objects using "the same" material would silently diverge. The resolved
+pointer is still cached, but as a **non-serialized C++ member** set lazily
+on first use (and invalidated when the id field changes) purely so hot
+per-frame code doesn't call `asset_manager::find()` every frame — it is
+never itself the source of truth and never serialized/cloned.
 - `class object : public bison::cloneable_dynamic<object>` — the ECS entity.
   - `"components"` field: a `dynamic_ptr` map keyed by component class name
     (generic named collection, matching wish's `Element::"children"`

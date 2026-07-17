@@ -304,8 +304,15 @@ Step 1's bison fix).
   `transform2d local_transform() const`.
 - `src/scene/mesh_component.hpp/.cpp` — fields `grid_cols`, `grid_rows`
   (default 1 each), `width`, `height`.
-- `src/scene/material_component.hpp/.cpp` — field `material` (dynamic_ptr to
-  `material_asset`).
+- `src/scene/material_component.hpp/.cpp` — serialized field
+  `material_name` (`std::string`, the id `asset_manager::load()`/`find()`
+  takes for `"MaterialAsset"_key` — **not** a `dynamic_ptr` to the asset
+  itself, see [DESIGN.md §5, "Referencing assets from the scene
+  tree"](DESIGN.md#5-scene-graph-srcscene)). Plus a non-serialized C++
+  member caching the resolved `material_asset_ptr`, lazily populated via
+  `asset_manager::find()` on first access through a `resolved_material()`
+  accessor and invalidated by the `material_name` setter, so per-frame
+  render code never re-resolves it.
 - `src/scene/object.hpp/.cpp` — fields `components` (dynamic_ptr map keyed by
   component class name), `children` (dynamic_ptr map of nested `object`s),
   `name` (string). C++ helper `transform2d world_transform() const` using a
