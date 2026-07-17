@@ -4,13 +4,37 @@
 ///        collection and render-order cache.
 #include "src/scene/scene.hpp"
 
+#include <context/file_service.hpp>
+
+#include "src/bison/bison_serialization.hpp"
+
 #include <algorithm>
+#include <fstream>
+#include <memory>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 namespace bdg::genie {
 
 using namespace bdg::bison;
+
+namespace {
+
+/// @brief Resolve @p path against @p resource_dir with the same sandboxing
+///        `wish::file_service::resolve_path()` uses everywhere else, or
+///        throw. Mirrors `asset_manager::resolve_or_throw()`.
+std::filesystem::path resolve_or_throw(const std::string& path, const std::filesystem::path& resource_dir) {
+  auto resolved = wish::file_service::resolve_path(path, resource_dir, /*allow_absolute=*/false);
+  if (resolved.empty()) {
+    if (path.empty())
+      throw std::runtime_error("genie::scene: path must not be empty");
+    throw std::runtime_error("genie::scene: path escapes the resource directory: " + path);
+  }
+  return resolved;
+}
+
+} // namespace
 
 void scene::add_layer(key_t name, dynamic_ptr child_layer) {
   set_collection_entry(*this, "layers"_key, name, std::move(child_layer));
@@ -64,6 +88,53 @@ void scene::for_each_layer_ordered(const std::function<void(key_t, layer&)>& fn)
   }
 
   (*layers)->forEachChild<layer>(fn);
+}
+
+void scene::save(const std::string& path, const std::filesystem::path& resource_dir) const {
+  auto resolved = resolve_or_throw(path, resource_dir);
+
+  std::ofstream out(resolved, std::ios::binary | std::ios::trunc);
+  if (!out.is_open())
+    throw std::runtime_error("genie::scene: failed to open file for writing: " + path);
+
+  stream_serializer ser{out};
+  serialize(ser);
+}
+
+scene_ptr scene::load(const std::string& path, const std::filesystem::path& resource_dir) {
+  auto resolved = resolve_or_throw(path, resource_dir);
+
+  std::ifstream in(resolved, std::ios::binary);
+  if (!in.is_open())
+    throw std::runtime_error("genie::scene: failed to open file for reading: " + path);
+  // stream_deserializer's reads don't throw by themselves on a short read
+  // (in_.read() just sets failbit); ask the stream to throw instead so a
+  // truncated/corrupted file surfaces as an exception here rather than
+  // silently handing back a partially-built tree.
+  in.exceptions(std::ifstream::failbit | std::ifstream::badbit);
+
+  dynamic_ptr root;
+  try {
+    stream_deserializer deser{in};
+    root = dynamic::deserialize_instance(deser);
+  } catch (const std::exception&) {
+    throw std::runtime_error("genie::scene: failed to load scene file (corrupt or truncated): " + path);
+  }
+
+  auto loaded = std::dynamic_pointer_cast<scene>(root);
+  if (!loaded)
+    throw std::runtime_error("genie::scene: file does not contain a Scene root: " + path);
+
+  // link_parents() operates on one object subtree at a time -- run it for
+  // every layer's root objects so world_transform() works immediately.
+  loaded->for_each_layer_ordered([](key_t, layer& l) {
+    auto* objects = l.findField<dynamic_ptr>("objects"_key);
+    if (!objects || !*objects)
+      return;
+    (*objects)->forEachChild<object>([](key_t, object& root_obj) { link_parents(root_obj); });
+  });
+
+  return loaded;
 }
 
 void register_scene() {

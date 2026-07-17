@@ -372,7 +372,7 @@ appear as its own descendant, infinite-looping `link_parents()`. See
 
 ---
 
-## Step 7 — `scene::save`/`load` (depends on Step 1) `[PLANNED]`
+## Step 7 — `scene::save`/`load` (depends on Step 1) `[DONE]`
 
 **Goal:** A `scene` tree round-trips through a binary file on disk with
 every concrete C++ type preserved, using the Step 1 bison fix.
@@ -406,34 +406,43 @@ every concrete C++ type preserved, using the Step 1 bison fix.
 
 ## Step 8 — `genie::context` / `genie::server` `[PLANNED]`
 
-**Goal:** A genie session has `scenes` and a singleton `asset_manager`
-reachable exactly as [DESIGN.md §2](DESIGN.md#2-geniecontext--session-state)
-describes.
+**Goal:** A genie session has a singleton `scene_manager` (which centralizes
+all scene handling — scenes are not stored directly on the context) and a
+singleton `asset_manager`, reachable exactly as
+[DESIGN.md §2](DESIGN.md#2-geniecontext--session-state) describes.
 
 **Deliverables:**
+- `src/server/scene_manager.hpp/.cpp` — `class scene_manager : public
+  bison::dynamic`, session-scoped singleton (mirrors `asset_manager`) that
+  owns the `unordered_map<key_t, scene_ptr>` of currently loaded scenes and
+  centralizes all load/unload/lookup handling for them (RMI-callable, same
+  shape as `asset_manager::load`/`unload`/`find`).
 - `src/server/genie_context.hpp/.cpp` — `class context : public
-  wish::context`, adding `scenes` (`unordered_map<key_t, scene_ptr>`) and
-  `asset_manager_ptr asset_manager`.
+  wish::context`, adding `scene_manager_ptr scene_manager` and
+  `asset_manager_ptr asset_manager`. The context does **not** hold a
+  `scenes` map itself; all scene access goes through `scene_manager`.
 - `src/server/genie_registry.hpp/.cpp` — finalized `register_engine_classes()`
-  covering every class from Steps 4-6 plus `asset_manager`, called once at
-  server startup.
+  covering every class from Steps 4-6 plus `asset_manager` and
+  `scene_manager`, called once at server startup.
 - `src/server/genie_server.hpp/.cpp` — override `on_create_context()`,
   `on_session_created()`, `on_create_object()` per DESIGN.md §2 (the latter
-  extending `find_singleton_service`-style dispatch for `asset_manager`).
+  extending `find_singleton_service`-style dispatch for both
+  `asset_manager` and `scene_manager`).
 
 **Tests** (`src/server/tests/test_genie_context.cpp`):
 - Starting a `genie::server` and connecting a session produces a
   `genie::context` (verified via a test hook or by downcasting the context
   the server hands to `on_session_created`).
-- The session's `asset_manager` is non-null immediately after
-  `on_session_created` fires.
-- Two different sessions get two different `asset_manager` instances (no
-  cross-session sharing).
-- Within one session, requesting the `asset_manager`'s class key twice via
-  `on_create_object`-equivalent instantiation returns the *same* instance
-  both times (singleton semantics, mirroring the existing
-  `find_singleton_service` test pattern in wish if one exists — check
-  `extern/wish` test files for the precedent).
+- The session's `asset_manager` and `scene_manager` are both non-null
+  immediately after `on_session_created` fires.
+- Two different sessions get two different `asset_manager`/`scene_manager`
+  instances (no cross-session sharing).
+- Within one session, requesting the `asset_manager`'s (or
+  `scene_manager`'s) class key twice via `on_create_object`-equivalent
+  instantiation returns the *same* instance both times (singleton
+  semantics, mirroring the existing `find_singleton_service` test pattern
+  in wish if one exists — check `extern/wish` test files for the
+  precedent).
 - `register_engine_classes()` runs without throwing as part of server
   startup, and running it twice (e.g. two server instances in one process,
   if that's a realistic test scenario) doesn't double-register.

@@ -1,0 +1,203 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/scene/layer.hpp"
+#include "src/scene/material_component.hpp"
+#include "src/scene/mesh_component.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_registry.hpp"
+
+#include <context/context.hpp>
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+
+using namespace bdg::bison;
+
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace bison = bdg::bison;
+
+namespace {
+
+// One session's worth of state, providing a real sandboxed resource_dir --
+// mirrors src/assets/tests/test_asset_manager.cpp's asset_manager_fixture.
+struct SceneSerializationTest : public ::testing::Test {
+  wish::sync_context_ptr sync_sess;
+  std::filesystem::path resource_dir;
+
+  void SetUp() override {
+    genie::register_engine_classes();
+
+    static std::atomic<uint32_t> next_id{1};
+    sync_sess = std::make_shared<wish::sync_context>(
+        std::in_place, std::make_unique<wish::context>(bison::key_t{next_id.fetch_add(1)}));
+    resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
+  }
+
+  // Builds a scene with one layer containing a two-level object tree:
+  // a parent object (pose_component + mesh_component + material_component)
+  // and one child object (pose_component only).
+  genie::scene_ptr build_test_scene() {
+    auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+
+    auto parent = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+    auto parent_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    (*parent_pose)["position_x"_key] = 10.0f;
+    (*parent_pose)["position_y"_key] = 5.0f;
+    (*parent_pose)["rotation"_key] = 0.25f;
+    parent->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent_pose)});
+
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["grid_cols"_key] = int32_t{2};
+    (*mesh)["grid_rows"_key] = int32_t{3};
+    (*mesh)["width"_key] = 64.0f;
+    (*mesh)["height"_key] = 32.0f;
+    parent->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+
+    auto material = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+    material->set_material_name("materials/hero.mat");
+    parent->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(material)});
+
+    auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+    auto child_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    (*child_pose)["position_x"_key] = 1.0f;
+    (*child_pose)["position_y"_key] = 2.0f;
+    child->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child_pose)});
+
+    parent->add_child("child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+    game_layer->add_object("parent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent)});
+    s->add_layer("game"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(game_layer)});
+
+    genie::link_parents(*parent);
+    return s;
+  }
+};
+
+} // namespace
+
+TEST_F(SceneSerializationTest, RoundTripPreservesConcreteTypesAtEveryLevel) {
+  auto s = build_test_scene();
+  s->save("test.scene", resource_dir);
+
+  auto loaded = genie::scene::load("test.scene", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+
+  auto* layers = loaded->findField<dynamic_ptr>("layers"_key);
+  ASSERT_NE(layers, nullptr);
+  ASSERT_NE(*layers, nullptr);
+  auto* game_layer_field = (*layers)->findField<dynamic_ptr>("game"_key);
+  ASSERT_NE(game_layer_field, nullptr);
+  auto* loaded_layer = dynamic_cast<genie::layer*>(game_layer_field->get());
+  ASSERT_NE(loaded_layer, nullptr);
+
+  auto* objects = (*loaded_layer)["objects"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(objects, nullptr);
+  auto* parent_field = objects->findField<dynamic_ptr>("parent"_key);
+  ASSERT_NE(parent_field, nullptr);
+  auto* loaded_parent = dynamic_cast<genie::object*>(parent_field->get());
+  ASSERT_NE(loaded_parent, nullptr);
+
+  auto* loaded_pose = dynamic_cast<genie::pose_component*>(loaded_parent->find_component("PoseComponent"_key));
+  ASSERT_NE(loaded_pose, nullptr);
+  auto* loaded_mesh = dynamic_cast<genie::mesh_component*>(loaded_parent->find_component("MeshComponent"_key));
+  ASSERT_NE(loaded_mesh, nullptr);
+  auto* loaded_material =
+      dynamic_cast<genie::material_component*>(loaded_parent->find_component("MaterialComponent"_key));
+  ASSERT_NE(loaded_material, nullptr);
+
+  auto* children = (*loaded_parent)["children"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(children, nullptr);
+  auto* child_field = children->findField<dynamic_ptr>("child"_key);
+  ASSERT_NE(child_field, nullptr);
+  auto* loaded_child = dynamic_cast<genie::object*>(child_field->get());
+  ASSERT_NE(loaded_child, nullptr);
+  EXPECT_NE(dynamic_cast<genie::pose_component*>(loaded_child->find_component("PoseComponent"_key)), nullptr);
+}
+
+TEST_F(SceneSerializationTest, RoundTripPreservesFieldValues) {
+  auto s = build_test_scene();
+  s->save("test.scene", resource_dir);
+  auto loaded = genie::scene::load("test.scene", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+
+  auto* layers = (*loaded)["layers"_key].as<dynamic_ptr>().get();
+  auto* loaded_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
+  auto* objects = (*loaded_layer)["objects"_key].as<dynamic_ptr>().get();
+  auto* loaded_parent = dynamic_cast<genie::object*>(objects->findField<dynamic_ptr>("parent"_key)->get());
+
+  auto* pose = dynamic_cast<genie::pose_component*>(loaded_parent->find_component("PoseComponent"_key));
+  EXPECT_FLOAT_EQ((*pose)["position_x"_key].as<float>(), 10.0f);
+  EXPECT_FLOAT_EQ((*pose)["position_y"_key].as<float>(), 5.0f);
+  EXPECT_FLOAT_EQ((*pose)["rotation"_key].as<float>(), 0.25f);
+
+  auto* mesh = dynamic_cast<genie::mesh_component*>(loaded_parent->find_component("MeshComponent"_key));
+  EXPECT_EQ((*mesh)["grid_cols"_key].as<int32_t>(), 2);
+  EXPECT_EQ((*mesh)["grid_rows"_key].as<int32_t>(), 3);
+  EXPECT_FLOAT_EQ((*mesh)["width"_key].as<float>(), 64.0f);
+  EXPECT_FLOAT_EQ((*mesh)["height"_key].as<float>(), 32.0f);
+
+  auto* material = dynamic_cast<genie::material_component*>(loaded_parent->find_component("MaterialComponent"_key));
+  EXPECT_EQ((*material)["material_name"_key].as<std::string>(), "materials/hero.mat");
+}
+
+TEST_F(SceneSerializationTest, WorldTransformMatchesPreSaveValueAfterLoad) {
+  auto s = build_test_scene();
+
+  auto* layers = (*s)["layers"_key].as<dynamic_ptr>().get();
+  auto* pre_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
+  auto* pre_objects = (*pre_layer)["objects"_key].as<dynamic_ptr>().get();
+  auto* pre_parent = dynamic_cast<genie::object*>(pre_objects->findField<dynamic_ptr>("parent"_key)->get());
+  auto* pre_children = (*pre_parent)["children"_key].as<dynamic_ptr>().get();
+  auto* pre_child = dynamic_cast<genie::object*>(pre_children->findField<dynamic_ptr>("child"_key)->get());
+  auto expected = pre_child->world_transform();
+
+  s->save("test.scene", resource_dir);
+  auto loaded = genie::scene::load("test.scene", resource_dir);
+
+  auto* layers2 = (*loaded)["layers"_key].as<dynamic_ptr>().get();
+  auto* loaded_layer = dynamic_cast<genie::layer*>(layers2->findField<dynamic_ptr>("game"_key)->get());
+  auto* objects2 = (*loaded_layer)["objects"_key].as<dynamic_ptr>().get();
+  auto* loaded_parent = dynamic_cast<genie::object*>(objects2->findField<dynamic_ptr>("parent"_key)->get());
+  auto* children2 = (*loaded_parent)["children"_key].as<dynamic_ptr>().get();
+  auto* loaded_child = dynamic_cast<genie::object*>(children2->findField<dynamic_ptr>("child"_key)->get());
+
+  // link_parents() must have run post-load for this to work without an
+  // explicit caller-side call.
+  auto actual = loaded_child->world_transform();
+  EXPECT_FLOAT_EQ(actual.tx, expected.tx);
+  EXPECT_FLOAT_EQ(actual.ty, expected.ty);
+  EXPECT_FLOAT_EQ(actual.m00, expected.m00);
+  EXPECT_FLOAT_EQ(actual.m11, expected.m11);
+}
+
+TEST_F(SceneSerializationTest, LoadingCorruptedFileThrows) {
+  auto s = build_test_scene();
+  s->save("test.scene", resource_dir);
+
+  // Truncate the file so a deserializer read runs past EOF.
+  auto full_path = resource_dir / "test.scene";
+  auto size = std::filesystem::file_size(full_path);
+  std::filesystem::resize_file(full_path, size / 4);
+
+  EXPECT_THROW(genie::scene::load("test.scene", resource_dir), std::runtime_error);
+}
+
+TEST_F(SceneSerializationTest, LoadingMissingFileThrows) {
+  EXPECT_THROW(genie::scene::load("does_not_exist.scene", resource_dir), std::runtime_error);
+}
+
+TEST_F(SceneSerializationTest, SavePathOutsideSandboxIsRejected) {
+  auto s = build_test_scene();
+  EXPECT_THROW(s->save("../escape.scene", resource_dir), std::runtime_error);
+}
+
+TEST_F(SceneSerializationTest, LoadPathOutsideSandboxIsRejected) {
+  EXPECT_THROW(genie::scene::load("../escape.scene", resource_dir), std::runtime_error);
+}

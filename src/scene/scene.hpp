@@ -8,10 +8,15 @@
 
 #include "src/scene/layer.hpp"
 
+#include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 
 namespace bdg::genie {
+
+class scene;
+using scene_ptr = std::shared_ptr<scene>;
 
 /**
  * @brief The top-level scene graph root: a named, depth-ordered collection
@@ -21,9 +26,6 @@ namespace bdg::genie {
  *  - `"layers"` (`dynamic_ptr`) -- named collection of `layer`s, same
  *    collection pattern as `object::"children"`.
  *  - `"name"` (`std::string`) -- for lookup/debugging.
- *
- * `save()`/`load()` (binary (de)serialization to/from disk) land in a later
- * step -- this iteration only builds/manipulates a scene tree in memory.
  */
 class scene : public bison::cloneable_dynamic<scene> {
  public:
@@ -57,6 +59,41 @@ class scene : public bison::cloneable_dynamic<scene> {
    * @param fn  Called as `fn(key, layer)` for each layer in render order.
    */
   void for_each_layer_ordered(const std::function<void(bison::key_t, layer&)>& fn) const;
+
+  /**
+   * @brief Serialize this scene tree to a binary file, preserving every
+   *        node's concrete C++ type on a later `load()`.
+   *
+   * Uses `bison::stream_serializer` (self-describing mode, matching
+   * `dynamic::serialize()`'s default) writing to a binary `std::ofstream`.
+   * @param path          Resource-relative destination path, sandboxed the
+   *                      same way `wish::file_service::resolve_path()`
+   *                      sandboxes every other session file.
+   * @param resource_dir  Session sandbox directory @p path is resolved
+   *                      against.
+   * @throws std::runtime_error if @p path escapes @p resource_dir, or if
+   *         the file cannot be opened for writing.
+   */
+  void save(const std::string& path, const std::filesystem::path& resource_dir) const;
+
+  /**
+   * @brief Deserialize a scene tree previously written by `save()`.
+   *
+   * Uses `bison::dynamic::deserialize_instance()` so every node (down to
+   * component instances nested in `object::"components"`) comes back as its
+   * registered concrete C++ subtype, not a plain `bison::dynamic`. Calls
+   * `link_parents()` (see `object.hpp`) on every object subtree reachable
+   * from the loaded scene before returning, so `object::world_transform()`
+   * works immediately on the result.
+   * @param path          Resource-relative source path, sandboxed like
+   *                      `save()`.
+   * @param resource_dir  Session sandbox directory @p path is resolved
+   *                      against.
+   * @throws std::runtime_error if @p path escapes @p resource_dir, the file
+   *         cannot be opened, the file is truncated/corrupted, or the root
+   *         object deserializes to something other than a `scene`.
+   */
+  static scene_ptr load(const std::string& path, const std::filesystem::path& resource_dir);
 };
 
 /**

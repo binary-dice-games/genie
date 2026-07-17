@@ -1,1 +1,2 @@
 genie_add_test(genie_scene_tests test_scene_classes.cpp)
+genie_add_test(genie_scene_serialization_tests test_scene_serialization.cpp)

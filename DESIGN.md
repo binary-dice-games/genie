@@ -36,11 +36,13 @@ class context : public wish::context {
  public:
   using wish::context::context;
 
-  // All scenes currently loaded for this session. Scenes are isolated from
-  // each other -- multiple may be loaded at once (e.g. a menu scene and a
-  // gameplay scene) -- and are looked up by name, not nested inside one
-  // another. Loaded/unloaded explicitly via RMI, not implicitly by a Viewport.
-  std::unordered_map<bison::key_t, scene_ptr> scenes;
+  // Session-scoped singleton, mirrors file_service/style_service. Centralizes
+  // all handling of scenes -- loading, unloading, lookup by name -- so scenes
+  // are not stored directly on the context. Multiple scenes may be loaded at
+  // once (e.g. a menu scene and a gameplay scene); they are isolated from
+  // each other and looked up by name, not nested inside one another.
+  // Loaded/unloaded explicitly via RMI, not implicitly by a Viewport.
+  scene_manager_ptr scene_manager;
 
   // Session-scoped singleton, mirrors file_service/style_service.
   asset_manager_ptr asset_manager;
@@ -60,13 +62,15 @@ registry. It just holds a `scene` field naming which loaded scene to render
   alongside `resource_dir` -- the background decode thread needs it to take
   `context_wlock` when flipping an asset's `state` field and marking
   `context::dirty`; `asset_manager` holds it as a `sync_context_ptr` member
-  for its lifetime, exactly like `form::sync_ctx_`). No scenes are created
-  here; scenes are loaded explicitly by client/editor RMI calls once the
-  session exists.
+  for its lifetime, exactly like `form::sync_ctx_`), and similarly constructs
+  `s.scene_manager = scene_manager::instantiate(sync_ctx)`. No scenes are
+  created here; scenes are loaded explicitly by client/editor RMI calls
+  against `scene_manager` once the session exists.
 - `on_create_object()` override that extends wish's `find_singleton_service`-
   style dispatch ([context.cpp:29-41](extern/wish/src/context/context.cpp)) to
-  also special-case the `asset_manager`'s class key, returning the session's
-  existing instance instead of constructing a fresh one via `instantiate()`.
+  also special-case the `asset_manager`'s and `scene_manager`'s class keys,
+  returning the session's existing instance instead of constructing a fresh
+  one via `instantiate()`.
 
 A new free function `register_engine_classes()` (`src/server/genie_registry.hpp/.cpp`,
 mirroring wish's `register_all()` in [registry.cpp](extern/wish/src/server/registry.cpp))
@@ -385,14 +389,22 @@ never itself the source of truth and never serialized/cloned.
     type. `layer`/`object` have no equivalent ordering of their own
     (`object::"children"` and `layer::"objects"` are unordered collections);
     only `scene::"layers"` needs it.
-  - `scene::save(const std::string& path)` / `static scene_ptr scene::load(const
-    std::string& path)` — thin wrappers around `bison::stream_serializer` /
-    `stream_deserializer` plus the fixed `dynamic::deserialize_instance()`
-    (§9), opening a binary `std::ofstream`/`std::ifstream` the same way
-    [bison_example.cpp](../bison/examples/bison_example.cpp)'s examples 4/5/12
-    do. Paths are sandboxed via the same `file_service::resolve_path()`-style
-    logic used everywhere else in wish. **Not implemented yet** — lands with
-    Step 7.
+  - `scene::save(const std::string& path, const std::filesystem::path&
+    resource_dir) const` / `static scene_ptr scene::load(const std::string&
+    path, const std::filesystem::path& resource_dir)` — thin wrappers around
+    `bison::stream_serializer` / `stream_deserializer` plus the fixed
+    `dynamic::deserialize_instance()` (§9), opening a binary
+    `std::ofstream`/`std::ifstream`. `resource_dir` is the caller's session
+    sandbox (`wish::context::resource_dir`) — `scene` itself holds no session
+    reference, unlike `asset_manager`, so both calls take it explicitly
+    rather than storing it. Paths are resolved via
+    `wish::file_service::resolve_path()`, same as `asset_manager::resolve_or_throw()`.
+    `load()` opens the `ifstream` with exceptions enabled on
+    `failbit`/`badbit` (`stream_deserializer`'s reads don't throw on a short
+    read by themselves) so a truncated/corrupted file surfaces as a thrown
+    `std::runtime_error` instead of a partially-built tree, then calls
+    `link_parents()` (§5) on every layer's root objects before returning, so
+    `object::world_transform()` works immediately on the result.
 
 **Named-collection mutation pitfall.** Every collection-field mutator
 (`object::add_child()`, `object::set_component()`, `layer::add_object()`,
@@ -441,8 +453,8 @@ from a `"wish"`-namespace class.
 
 ### Fields
 
-- `"scene"` (`std::string`) — name of the scene to render, looked up in
-  `genie::context::scenes`.
+- `"scene"` (`std::string`) — name of the scene to render, looked up via
+  `genie::context::scene_manager`.
 - `"camera_x"`, `"camera_y"` (`float`) — world-space camera center.
 - `"camera_zoom"` (`float`, default `1.0`).
 - `"width"`, `"height"` (`int32_t`) — viewport size in pixels, same
