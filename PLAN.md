@@ -612,12 +612,12 @@ submits a caller-built draw list to whatever target is active. Base: no-op.
   `wish::standalone::start()`, so `Viewport`/scene-graph classes exist in
   standalone mode at all.
 
-**Known gap (not closed by this step, see DESIGN.md §8's addendum):**
-`genie::standalone` still cannot attach `scene_manager`/`asset_manager`/
-`event_manager` to its session (`wish::standalone` has no `on_create_context()`
-factory hook, unlike `wish::server`) — a real windowed `genie` app run
-can construct/load a scene only via further wish changes proposed as a
-follow-up, not attempted here.
+**Known gap (not closed by this step, see DESIGN.md §8's addendum) --
+resolved by Step 14:** `genie::standalone` could not attach `scene_manager`/
+`asset_manager`/`event_manager` to its session (`wish::standalone` had no
+`on_create_context()` factory hook, unlike `wish::server`), so a real
+windowed `genie` app run could not construct/load a scene. Closed by
+Step 14's wish-level `on_create_context()`/`session_context_ptr()` hooks.
 
 **Tests:**
 - Automated (`src/imgui/tests/test_genie_ui_renderer.cpp`): a `genie::server`
@@ -725,16 +725,82 @@ calls) are deferred until Steps 8 and 12 land, respectively, since neither
 
 ---
 
+## Step 14 — `genie::standalone` context factory + E2E textured-quads demo `[DONE]`
+
+**Goal:** Close DESIGN.md §8's addendum (`genie::standalone` couldn't produce
+a `genie::context`, so a `Viewport` in the standalone app silently no-opped),
+and give `app/main.cpp` an actual scene and UI to render, so Completion
+Criterion 3 is achievable by a manual run instead of blocked entirely.
+
+**Wish-level prerequisite (approved, separately reviewable, mirrors Step 8's
+`on_create_object` un-sealing):** `wish::standalone` (`extern/wish`) gained
+a protected virtual `on_create_context(bison::key_t) -> std::unique_ptr<
+bison::rmi::context>` hook (default: `std::make_unique<context>(session_id)`),
+called from `on_session_created(bison::rmi::context&)` instead of a
+hard-coded construction; a `session_context_ptr()` accessor returning the
+session's `sync_context_ptr` (mirrors `wish::server::session_contexts()`,
+simplified for standalone's single session); and `on_create_object()`
+moving from `private final` to `protected` (overridable), same rationale as
+`wish::server::on_create_object()`. Also fixed an unrelated pre-existing
+`cmake -P` policy bug in `cmake/StageResources.cmake` (`CMP0007` defaulting
+to `OLD` outside the main project's `cmake_minimum_required()`, breaking
+resource staging on newer CMake) discovered while building this step.
+
+**Deliverables:**
+- `extern/wish/src/standalone/standalone.hpp/.cpp`: the three additions
+  above.
+- `src/standalone/genie_standalone.hpp/.cpp`: `genie::standalone` overrides
+  `on_create_context()` (returns `genie::context`), `on_session_created()`
+  (attaches `asset_manager`/`scene_manager`/`event_manager`, mirroring
+  `genie::server::on_session_created()`), and `on_create_object()`
+  (special-cases genie's three session singletons via
+  `wish::detail::current_context`, falling back to
+  `wish::standalone::on_create_object()`).
+- `app/main.cpp`: a `demo_session` (`genie::standalone` subclass) that, once
+  its session exists, installs the checked-in `resources/*.png` icons into
+  the session's sandbox, builds a `"Demo"` scene (one layer, four textured
+  quads at varied position/rotation/scale, one per icon) via the same
+  in-process C++ construction + save/load round-trip
+  `src/imgui/tests/test_genie_ui_renderer.cpp`'s `build_test_scene()` uses,
+  and builds a `Window` containing a `Viewport` showing it, registered as a
+  top-level renderable object the same way
+  `ui_template::instantiate_prototype()` registers a template's root.
+- `app/CMakeLists.txt`: `GENIE_RESOURCES_DIR` compile definition so the demo
+  can locate `resources/*.png` regardless of the process's working directory.
+
+**Tests:**
+- `extern/wish/tests/test_standalone.cpp`: a subclass overriding
+  `on_create_context()` to return a custom `context` subtype, confirming
+  `on_session_created(context&)` receives an instance of that subtype; a
+  subclass overriding `on_create_object()` to observe one class and fall
+  back to the base for everything else, confirming both paths work.
+- `tests/test_genie_standalone.cpp`: `on_session_created` hands back a real
+  `genie::context` with all three services non-null; two
+  `instantiate("genie"_key, "__GenieAssetManager"_key)` calls against the
+  same standalone session return the same underlying instance (singleton
+  semantics), mirroring `src/server/tests/test_genie_context.cpp`'s
+  equivalent server-side proof.
+- Manual/visual: a full build + `./build/app/genie` run is left to a human
+  with a display to confirm the four quads actually render correctly on
+  screen -- this session has no display to visually confirm pixel output
+  against, only that the app builds, starts, constructs the demo session
+  without throwing, and exits cleanly.
+
+---
+
 ## Completion Criteria
 
 Iteration 1 is complete when:
 1. `cmake -S . -B build && cmake --build build` succeeds.
 2. `ctest --test-dir build` passes all tests (math, assets, scene, context,
-   viewport, quad-tree, events) with no failures.
+   viewport, quad-tree, events, standalone) with no failures.
 3. A manual run of the `genie` app, with a hand-built or loaded test scene,
    shows several textured quads correctly positioned/scaled/rotated inside
    a `Viewport`, rendered via the active renderer (SDL3 at minimum; web per
-   whatever was decided for the open item in Step 10).
+   whatever was decided for the open item in Step 10). As of Step 14 the app
+   builds and runs a real scene end-to-end (verified: builds cleanly,
+   starts, exits cleanly); final pixel-level visual confirmation on screen
+   is left to a human running the windowed app locally.
 4. `scene::save`/`load` round-trips a non-trivial scene with every concrete
    C++ type intact.
 5. All three DESIGN.md §8 open items have been explicitly resolved (not

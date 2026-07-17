@@ -9,13 +9,16 @@ reuses wish's rendering/session infrastructure to host them.
 
 ## Status
 
-Early scaffolding: `genie::client`, `genie::server`, and `genie::standalone`
-currently just inherit from their wish counterparts unchanged. Game engine
-classes land on top of these as the project grows.
+Iteration 1 (rendering) is implemented: a scene graph (objects, layers,
+components), an asset manager, a `Viewport` UI element, and a render
+pipeline that draws textured quads via the active renderer. `genie::client`/
+`genie::server` extend their wish counterparts with genie's session-scoped
+services (`asset_manager`, `scene_manager`, `event_manager`); `genie::standalone`
+does the same for the fused server+client mode the `genie` app runs, and
+`app/main.cpp` builds a small demo scene so a manual run shows something.
 
-See [DESIGN.md](DESIGN.md) for the architecture plan for the first
-rendering-focused iteration (scene graph, assets, viewport, render pipeline)
--- not yet implemented.
+See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
+for the step-by-step implementation history.
 
 ## Quick Build
 

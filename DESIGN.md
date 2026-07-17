@@ -783,24 +783,38 @@ correction (still future work if genie ever adopts SDL3's GPU API).
 (The namespace/inheritance question and the render-dispatch-table extension
 point that were open during design are resolved in §6, not left open here.)
 
-**Addendum (discovered during Step 12, not resolved): `genie::standalone`
-cannot produce a `genie::context`.** `render_viewport` reaches
+**Addendum (discovered during Step 12, resolved in Step 14): `genie::standalone`
+could not produce a `genie::context`.** `render_viewport` reaches
 `scene_manager`/`asset_manager`/`event_manager` through `genie::context`
-(§2), which only `genie::server` currently constructs — `genie::server::
+(§2), which only `genie::server` constructed — `genie::server::
 on_create_context()` overrides a virtual hook `wish::server` already
-exposed for this. `wish::standalone` has no equivalent hook: its private,
-`final` `on_session_created(bison::rmi::context&)` hard-constructs a plain
+exposed for this. `wish::standalone` had no equivalent hook: its private,
+`final` `on_session_created(bison::rmi::context&)` hard-constructed a plain
 `wish::context` with no factory seam, so `genie::standalone` (used by the
-`genie` app, `app/main.cpp`) cannot attach its own services to a standalone
-session today. `render_viewport` itself, and its automated test, don't
-depend on this — they're exercised directly against a `genie::server`
+`genie` app, `app/main.cpp`) couldn't attach its own services to a
+standalone session. `render_viewport` itself, and its automated test,
+don't depend on this — they're exercised directly against a `genie::server`
 session (mirroring `src/server/tests/test_genie_context.cpp`'s fixture) —
-but a real windowed `genie` app run with a loaded scene needs it fixed
-first. Closing this gap needs a further wish change (a virtual
-`on_create_context()` hook on `wish::standalone`, mirroring `wish::server`'s,
-plus loosening `on_create_object()`'s sealing the same way Step 8 did for
-`wish::server`) — out of scope for Step 12, proposed here for a follow-up
-step.
+but a real windowed `genie` app run with a loaded scene needed it fixed
+first.
+
+**Resolved** (Step 14): `wish::standalone` (`extern/wish`) gained a
+protected virtual `on_create_context(bison::key_t) -> std::unique_ptr<
+bison::rmi::context>` hook, called from `on_session_created(bison::rmi::
+context&)` instead of a hard-coded `std::make_unique<context>(...)`, plus a
+`session_context_ptr()` accessor (mirroring `wish::server::
+session_contexts()`, simplified for standalone's single session) and
+`on_create_object()` moving from `private final` to `protected`
+(overridable) — the same un-sealing Step 8 did for `wish::server::
+on_create_object()`. `genie::standalone` overrides all three: `
+on_create_context()` returns a `genie::context`; `on_session_created()`
+attaches `asset_manager`/`scene_manager`/`event_manager` via `
+session_context_ptr()`; `on_create_object()` special-cases genie's three
+session singletons via `wish::detail::current_context` (the same
+thread-local `wish::standalone::on_create_object()` already used
+internally), falling back to `wish::standalone::on_create_object()`.
+`app/main.cpp` now builds a real demo scene and a Window+Viewport showing
+it once the session exists, closing the loop end-to-end.
 
 ---
 
