@@ -52,7 +52,7 @@ command sequence.
 
 ---
 
-## Step 2 — wish render dispatch as an `imgui_renderer` construction parameter `[PLANNED]`
+## Step 2 — wish render dispatch as an `imgui_renderer` construction parameter `[DONE]`
 
 **Repo:** `c:\github\wish` (separate checkout — **requires explicit human
 approval before pushing**).
@@ -122,22 +122,46 @@ by others).
 
 ---
 
-## Step 3 — `genie_math` library `[PLANNED]`
+## Step 3 — `genie_math` library `[DONE]`
 
 **Goal:** `vec2`, `transform2d`, `rect` exist, are unit-tested, and have zero
 dependency on bison or wish (per [DESIGN.md §3](DESIGN.md#3-math-library-srcmath)).
 
 **Deliverables:**
+- `src/math/simd_config.hpp` — shared SIMD-availability detection
+  (`GENIE_MATH_SSE2`, compile-time only, no runtime CPU dispatch — see
+  [DESIGN.md §3](DESIGN.md#3-math-library-srcmath)) used by all three
+  headers below.
 - `src/math/vec2.hpp` — `struct vec2 { float x, y; };` with `+ - * /`
-  (scalar and component-wise), `dot`, `length`, `normalized`.
+  (scalar and component-wise), `dot`, `length`, `normalized`, plus batch
+  free functions `add_batch`/`sub_batch`/`scale_batch`/`dot_batch`/
+  `length_batch`/`normalize_batch` (SSE2 pairs two `vec2` per register,
+  scalar loop fallback elsewhere).
 - `src/math/transform2d.hpp` — `struct transform2d` (3x2 affine matrix) with
-  `compose(parent, local)`, `apply(vec2)`, `apply_vector(vec2)`, `inverse()`.
+  `compose(parent, local)`, `apply(vec2)`, `apply_vector(vec2)`, `inverse()`,
+  `apply_batch`/`apply_vector_batch` (mesh-vertex transform), and
+  `transform_rect`/`transform_rect_batch` (rotation-aware world AABB of a
+  rect via the Arvo center+half-extent trick, for `layer::rebuild_quad_tree()`
+  in Step 11).
 - `src/math/rect.hpp` — `struct rect { vec2 min, max; };` with
-  `intersects(const rect&) const`, `contains(vec2) const`.
+  `intersects(const rect&) const`, `contains(vec2) const`, and
+  `intersect_ray(vec2 origin, vec2 dir) -> ray_hit` (slab-method
+  segment/rect intersection for line-of-sight checks), plus batch free
+  functions `intersects_batch(query, rects[], out[], count)`,
+  `contains_batch(rect, points[], out[], count)`,
+  `contains_batch(rects[], point, out[], count)` (hit-testing — which
+  rect is under a click point; reuses `intersects_batch` via the
+  zero-size-rect identity rather than a new kernel), and
+  `intersect_ray_batch(origin, dir, rects[], ray_hit_out[], count)` (one
+  line-of-sight segment against every obstacle in a layer) — each testing
+  one fixed value against a list, matching the actual quad-tree-query/
+  hit-test/line-of-sight shape.
 - `src/CMakeLists.txt`: new `genie_math` INTERFACE library target
   (header-only, no deps), linked into `genie_server`.
 - `src/math/tests/CMakeLists.txt` + test sources, new `genie_math_tests`
-  GoogleTest target wired into the top-level test run.
+  GoogleTest target wired into the top-level test run, plus
+  `genie_math_tests_scalar_fallback` (same sources, `GENIE_MATH_FORCE_SCALAR`
+  defined) to cover the non-SIMD path in CI.
 
 **Tests** (`src/math/tests/test_vec2.cpp`, `test_transform2d.cpp`, `test_rect.cpp`):
 - `vec2` arithmetic operators produce expected component values.
@@ -152,7 +176,27 @@ dependency on bison or wish (per [DESIGN.md §3](DESIGN.md#3-math-library-srcmat
   back to itself (within float tolerance).
 - `rect::intersects` true/false cases (overlapping, touching-edge, disjoint).
 - `rect::contains` true/false cases including boundary points.
-- `cmake --build build --target genie_math_tests && ctest -R genie_math`
+- `transform2d::apply_batch`/`apply_vector_batch` match the scalar
+  `apply`/`apply_vector` loop across point counts 0/1/2/3/4/5/7/16 (even,
+  odd, and empty), and support in-place use (`in == out`).
+- `transform2d::transform_rect` matches the brute-force AABB of the four
+  transformed corners under a transform with rotation; `transform_rect_batch`
+  matches the scalar `transform_rect` loop across a range of rect counts.
+- `vec2`'s `add_batch`/`sub_batch`/`scale_batch`/`dot_batch`/`length_batch`/
+  `normalize_batch` and `rect`'s `intersects_batch`/both `contains_batch`
+  overloads each match their scalar-loop equivalent across a range of
+  counts.
+- `rect::intersect_ray` cases: a segment passing straight through, a
+  segment that misses entirely, a segment starting inside the rect (entry
+  clamps to the segment's own start), a segment too short to reach the
+  rect, and an axis-aligned segment (`dir.x == 0`). `intersect_ray_batch`
+  matches the scalar `intersect_ray` loop (hit flag and both points) across
+  a range of rect counts.
+- All batch-function assertions above re-run under
+  `genie_math_tests_scalar_fallback` to validate the non-SIMD fallback path
+  gives identical results to the SSE2 path.
+- `cmake --build build --target genie_math_tests genie_math_tests_scalar_fallback
+  && ctest -R "genie_math|Vec2Test|Transform2DTest|RectTest|VariousCounts"`
   passes.
 
 ---

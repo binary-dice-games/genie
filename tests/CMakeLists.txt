@@ -20,3 +20,7 @@ macro(genie_add_test TESTNAME)
 endmacro()
 
 genie_add_test(test_genie_standalone test_genie_standalone.cpp)
+
+# genie_math has no dependency on wish/bison, so its tests are wired in
+# directly (not through genie_add_test, which pulls in genie_engine).
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests" "${CMAKE_BINARY_DIR}/src/math/tests")

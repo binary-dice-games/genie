@@ -80,8 +80,34 @@ and reusable independent of the UI/render stack. Conversion to `ImVec2`
 happens only at the render boundary, inside `render_viewport` (§7) — never in
 the math headers themselves.
 
+### SIMD policy
+
+`src/math/simd_config.hpp` centralizes SIMD availability detection for all
+three headers below: on x86-64, SSE2 is part of the baseline ABI (both
+GCC/Clang via `__SSE2__` and MSVC via `_M_X64`/`_M_AMD64`), so it's used
+with zero extra build flags; every other target (ARM, wasm, 32-bit x86
+without `/arch:SSE2`) falls back to a plain scalar loop, selected entirely
+at **compile time** — there is no runtime CPU dispatch. Defining
+`GENIE_MATH_FORCE_SCALAR` forces the fallback path even on x86-64, which is
+how `genie_math_tests_scalar_fallback` (below) exercises it from ordinary
+dev/CI machines.
+
+Only **batch** operations (many `vec2`/`rect` at once) use SIMD. Single-value
+operations (`vec2::dot`, `::length`, `transform2d::apply`, ...) stay plain
+scalar code: at 2-4 floats per call, intrinsic load/shuffle overhead is more
+likely to lose to scalar code than beat it, and it would bloat every header
+for no real gain. The batch functions exist because genie's actual hot
+paths — transforming every vertex of a mesh by one world matrix, computing
+world AABBs for every mesh cell when a layer's quad-tree rebuilds,
+broad-phase culling one query rect against many candidates — operate on
+*lists* against one shared value, not on isolated pairs.
+
 - `src/math/vec2.hpp` — `struct vec2 { float x, y; };` with `+ - * /`
-  (scalar and component-wise), `dot`, `length`, `normalized`.
+  (scalar and component-wise), `dot`, `length`, `normalized`. Batch free
+  functions (`bdg::genie::`, not members, since there's no `this` to batch
+  against): `add_batch`, `sub_batch`, `scale_batch`, `dot_batch`,
+  `length_batch`, `normalize_batch` — each processes two `vec2` (4 floats)
+  per SSE2 register where available.
 - `src/math/transform2d.hpp` — `struct transform2d`, a 2D affine transform
   (translation, rotation, non-uniform scale, shear) stored as a 3x2 matrix.
   - `transform2d::compose(const transform2d& parent, const transform2d& local)`
@@ -90,14 +116,54 @@ the math headers themselves.
     uses when walking up the scene tree.
   - `apply(vec2 point)` — transforms a point (includes translation).
   - `apply_vector(vec2 dir)` — transforms a direction (ignores translation).
+  - `apply_batch(const vec2* in, vec2* out, size_t count)` /
+    `apply_vector_batch(...)` — the same two operations applied to many
+    points at once, for the mesh-vertex-transform hot path in
+    `render_viewport` (§7); two points per SIMD register.
+  - `transform_rect(const rect&)` — the rotation-aware world AABB of a rect
+    (transforms center + half-extent via the matrix's absolute value,
+    *not* a naive re-wrap of the transformed min/max corners, which would
+    be wrong under rotation — this is the standard Arvo AABB-transform
+    trick). `transform_rect_batch(...)` — the batched form used by
+    `layer::rebuild_quad_tree()` (§7.2) to recompute every mesh cell's
+    world AABB from the same world matrix in one pass; one rect (already
+    exactly 4 floats: center.x/y + half-extent.x/y) per SIMD register.
   - `inverse()`.
 - `src/math/rect.hpp` — `struct rect { vec2 min, max; };` with
   `intersects(const rect&)` / `contains(vec2)`, used for AABBs and the
-  quad-tree (§7).
+  quad-tree (§7), plus `intersect_ray(vec2 origin, vec2 dir) -> ray_hit`
+  (segment/rect intersection via the slab method, for line-of-sight checks
+  — `dir`'s length is the segment's reach, not a normalized direction;
+  `ray_hit{bool hit, vec2 in_point, vec2 out_point}`). Batch free functions
+  test a *fixed* value against a list (matching the actual query shape —
+  one viewport/quad-tree-node against many candidates, one line-of-sight
+  segment against many obstacles, or one click point against many
+  candidate rects — rather than zipping two arbitrary lists together):
+  - `intersects_batch(query, rects[], out_bool[], count)` vectorizes the
+    per-rect overlap test as `max(mins) <= min(maxes)` instead of four
+    scalar comparisons.
+  - `contains_batch(rect, points[], out_bool[], count)` — many points
+    against one rect (e.g. "which of these objects' positions are inside
+    the viewport"); packs two points per register.
+  - `contains_batch(rects[], point, out_bool[], count)` — the reverse: one
+    point against many rects (e.g. "which object is under the mouse
+    click"). A point is a zero-size rect, and a zero-size rect
+    intersecting `rects[i]` is exactly `rects[i].contains(point)`, so this
+    is implemented as `intersects_batch({point, point}, rects, ...)`
+    rather than a second hand-written SIMD kernel.
+  - `intersect_ray_batch(origin, dir, rects[], ray_hit_out[], count)` — the
+    batched form of `intersect_ray`, one rect's worth of slab-test algebra
+    (4 floats: two axes × near/far plane) per SIMD register.
 
-Unit tests in `src/math/tests/` (new `genie_math` GoogleTest target):
+Unit tests in `src/math/tests/` (`genie_math_tests` GoogleTest target):
 transform composition of a parent+child chain matches hand-computed expected
-points; rect intersection/containment edge cases.
+points; rect intersection/containment edge cases; every batch function's
+output matches its scalar-loop equivalent across a range of counts
+(0, odd, even, in-place where applicable), and `transform_rect` is checked
+against the brute-force corner-transform AABB. A second target,
+`genie_math_tests_scalar_fallback`, builds the identical test sources with
+`GENIE_MATH_FORCE_SCALAR` defined so the non-SIMD fallback path is verified
+by the same CI run, without needing real ARM/wasm hardware.
 
 ---
 
