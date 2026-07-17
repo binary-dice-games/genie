@@ -125,14 +125,10 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
   if (!loaded)
     throw std::runtime_error("genie::scene: file does not contain a Scene root: " + path);
 
-  // link_parents() operates on one object subtree at a time -- run it for
-  // every layer's root objects so world_transform() works immediately.
-  loaded->for_each_layer_ordered([](key_t, layer& l) {
-    auto* objects = l.findField<dynamic_ptr>("objects"_key);
-    if (!objects || !*objects)
-      return;
-    (*objects)->forEachChild<object>([](key_t, object& root_obj) { link_parents(root_obj); });
-  });
+  // link_objects() sets every root object's owning-layer back-pointer and
+  // runs link_parents() on its subtree, so both world_transform() and
+  // pose_component's dirty-tracking setters work immediately post-load.
+  loaded->for_each_layer_ordered([](key_t, layer& l) { l.link_objects(); });
 
   return loaded;
 }

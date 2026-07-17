@@ -23,6 +23,15 @@ add_library(genie_math_dynamic INTERFACE
 target_include_directories(genie_math_dynamic INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_math_dynamic INTERFACE genie_math bison)
 
+# Generic AABB-keyed spatial index (src/spatial/quad_tree.hpp, DESIGN.md
+# §7.2) -- header-only and bison-free like genie_math itself, but kept as
+# its own target since it isn't a math primitive.
+add_library(genie_spatial INTERFACE
+  spatial/quad_tree.hpp
+)
+target_include_directories(genie_spatial INTERFACE ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_spatial INTERFACE genie_math)
+
 add_library(genie_client STATIC
   client/genie_client.hpp
   client/genie_client.cpp
@@ -68,7 +77,7 @@ add_library(genie_server STATIC
   ui/viewport.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic)
+target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic genie_spatial)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture
 # does) -- only defined when WISH_ENABLE_IMGUI AND WISH_ENABLE_WEB are both

@@ -319,9 +319,10 @@ Step 1's bison fix).
   `userdata`-held non-serialized parent back-pointer (set by a tree-walk
   helper, see below — **not** a serialized field, per DESIGN.md §5).
 - `src/scene/layer.hpp/.cpp` — fields `objects`, `order` (int32), `visible`
-  (bool, default true). `userdata`-held quad-tree placeholder member
-  (structure itself built in Step 10 — for this step, just reserve the
-  member and leave it unpopulated/null).
+  (bool, default true). For this step, no quad-tree member yet (built in
+  Step 11, which ended up storing it as a plain C++ member rather than the
+  `userdata`-held placeholder originally sketched here — see DESIGN.md
+  §7.3/§8 item 4 for why).
 - `src/scene/scene.hpp/.cpp` — fields `layers`, `name`. No `save`/`load` yet
   (Step 7).
 - A tree-walk helper (e.g. `void link_parents(object& root)`, called after
@@ -530,28 +531,38 @@ the base class's null-returning default rather than a CPU rasterizer.
 
 ---
 
-## Step 11 — Quad-tree culling `[PLANNED]`
+## Step 11 — Quad-tree culling `[DONE]`
 
 **Goal:** A `layer`'s spatial index returns the correct set of mesh cells
 overlapping a query rect, and rebuilds when marked dirty, per
 [DESIGN.md §7.2](DESIGN.md#72-quad-tree-culling).
 
-**Note:** the dirty-tracking mechanism (plain field vs. dedicated RMI
-setter on `pose_component`) is an open item
-([DESIGN.md §8](DESIGN.md#8-open-items-flagged-for-explicit-review-beforewhile-implementing)
-item 1) — confirm with the user before implementing the write-hook half of
-this step; the query/build logic itself can proceed independently.
+**Resolved** (DESIGN.md §8 item 1): `pose_component` gains dedicated RMI
+setters (`set_position(x, y)`, `set_rotation(r)`, `set_scale(x, y)`) that
+write the field(s) and then walk up (via `component_owner`/`object_parent`
+userdata back-pointers) to the owning `layer`, marking the changed object's
+own mesh cells plus its full descendant subtree dirty. Plain field writes
+(deserialization, direct construction) do not dirty anything — a layer's
+quad tree is unbuilt/empty by construction and does a full lazy build on
+first `query()`, so this is safe.
 
 **Deliverables:**
-- `src/scene/quad_tree.hpp/.cpp` — a quad-tree (or comparable spatial index)
-  keyed by world-space AABB, one entry per mesh cell (not per object).
-- `layer::rebuild_quad_tree()` — walks all objects/mesh cells in the layer,
-  computing each cell's world AABB via `object::world_transform()`, and
-  rebuilds the index.
-- `layer::mark_dirty()` / dirty flag, and the write-hook wiring **pending
-  the open-item decision above**.
-- `layer::query(const rect& world_rect) -> std::vector<...>` returning the
-  overlapping cells.
+- `src/spatial/quad_tree.hpp` — a generic `quad_tree<T>` spatial index
+  (loose quadtree, AABB-keyed, id-keyed insert/remove) — its own
+  `genie_spatial` INTERFACE CMake target, bison-free like `genie_math`.
+- `layer.hpp/.cpp` — `mesh_cell_ref{object*, cell_index}`,
+  `layer::link_objects()` (owning-layer back-pointer wiring, called by
+  `add_object()` and `scene::load()`), `layer::mark_dirty(object&)`,
+  `layer::rebuild_quad_tree()` (lazy full build on first call, incremental
+  remove+reinsert of dirty objects thereafter), `layer::query(rect)`.
+- `mesh_component::cell_count()`/`local_cell_rect(int)` — per-cell local
+  rects for a `grid_cols` x `grid_rows` mesh, centered on the object's
+  local origin.
+- `component.hpp`'s new `component_owner` userdata (component → owning
+  object) and `object.hpp`'s `object_parent` extended with `owning_layer`
+  (object → owning layer, propagated down by `link_parents()`).
+- `pose_component::set_position()`/`set_rotation()`/`set_scale()`, each a
+  C++ method plus a registered RMI method.
 
 **Tests** (`src/scene/tests/test_quad_tree.cpp`):
 - A synthetic scene with several objects at known positions: querying a
@@ -565,7 +576,7 @@ this step; the query/build logic itself can proceed independently.
 
 ---
 
-## Step 12 — `render_viewport`: query, draw, post-process, composite `[BLOCKED]` — blocked on Steps 9, 10, 11
+## Step 12 — `render_viewport`: query, draw, post-process, composite `[PLANNED]`
 
 **Goal:** A `Viewport` with a loaded scene actually renders textured quads
 into the SDL3 window, end to end, per

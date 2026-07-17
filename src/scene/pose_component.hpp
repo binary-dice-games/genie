@@ -39,6 +39,36 @@ class pose_component : public component {
   /// @brief This component's local transform, built from its position/
   ///        rotation/scale fields via `transform2d::from_trs()`.
   transform2d local_transform() const;
+
+  /**
+   * @brief Sets local position, then marks the owning `layer`'s affected
+   * mesh cells dirty: this object's own mesh cells, plus every descendant's
+   * in its `"children"` subtree (DESIGN.md §7.3's dirty-propagation rule --
+   * a moved parent's world transform change invalidates every descendant's
+   * world AABB too).
+   *
+   * This is the resolution of DESIGN.md §8 item 1: a plain write to
+   * `"position_x"`/`"position_y"` (e.g. during deserialization or direct
+   * test construction) does **not** trigger dirty-tracking -- use this
+   * setter whenever a live scene's quad-tree culling index needs to stay
+   * in sync. A no-op (writes the fields, marks nothing dirty) if this
+   * component's owning object isn't yet linked to a `layer` (see
+   * `object::set_component()`/`layer::link_objects()`).
+   */
+  void set_position(float x, float y);
+
+  /// @brief Same dirty-tracking contract as `set_position()`, for rotation.
+  void set_rotation(float radians);
+
+  /// @brief Same dirty-tracking contract as `set_position()`, for scale.
+  void set_scale(float x, float y);
+
+ private:
+  /// @brief Looks up this component's owning object (via `component_owner`
+  ///        userdata) and its owning layer (via `object_parent` userdata),
+  ///        then calls `layer::mark_dirty()`. No-op if either link is
+  ///        missing.
+  void mark_owner_dirty() const;
 };
 
 /**

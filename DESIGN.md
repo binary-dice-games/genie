@@ -569,33 +569,44 @@ collision broad-phase). Physics/collision itself is still out of scope
 for this iteration (§1) — this section only commits to the index type
 being reusable when that lands, not to building the collision use yet.
 
-**Path-encoded entry ids, not pointers.** Each inserted entry is
-identified by a path-encoded location code, not a raw pointer/back-pointer
-into node storage — a raw pointer would dangle if the tree ever
-reallocates or rebalances its internal node storage, where a path id
-stays valid for the entry's lifetime regardless of storage layout. Each
-level of the tree splits a cell into four quadrants (A/B/C/D — upper-left,
-upper-right, lower-left, lower-right), encoded as 2 bits per level; the
-id for a cell is the concatenation of the quadrant choices from the root
-down (e.g. the path A, A, C reaches a third-level cell). Packed into a
-`uint64_t` with a leading sentinel `1` bit ahead of the path bits (so two
-ids of different depth, e.g. `AA` and `AAAA`, never collide in their low
-bits — the sentinel makes the integer's bit-length itself encode depth),
-this supports ~31 levels of subdivision in a single 64-bit integer, far
-deeper than any genie scene will need. Entries are stored keyed by this
-id (e.g. `std::unordered_map<uint64_t, entry>`), so insertion, removal,
-and dirty-marking are all id lookups, not tree walks.
+**Id-keyed entries, not pointers (implemented, simplified from the
+originally-sketched bit-packed path encoding below).** Each inserted entry
+is identified by an opaque monotonically-increasing `uint64_t` id, not a
+raw pointer/back-pointer into node storage — a raw pointer would dangle if
+a node were ever freed/reallocated. `quad_tree<T>` is a loose quadtree of
+actual heap-allocated nodes (`unique_ptr<node> children[4]`, lazily
+created); `insert()` descends from the root while the inserted AABB fits
+entirely within one child quadrant, stopping (and appending the entry to
+the current node's list) once it no longer fits a single quadrant or
+`max_depth` (default 8) is reached, and returns the new id. A side
+`unordered_map<id, node*>` records which node holds each id, so `remove(id)`
+erases the entry directly from that node's list — an id lookup, not a
+tree walk, matching this section's original goal even though the id
+itself is no longer the node's own path-encoded location.
 
-**Ancestor-prefix dirty short-circuiting.** Because a descendant's id
-always has its ancestor's id as a bit-prefix (after the sentinel), the
-tree can mark an entire subtree dirty in O(1) by recording just the
-ancestor's id, and a query/rebuild walk can test "is this id's prefix
-already in the dirty set" before descending further, skipping the rest of
-that subtree once it hits a dirty ancestor rather than checking every
-descendant individually. This is an optimization on top of the entry-level
-dirty tracking below, not a replacement for it — it only pays off when
-several dirtied entries happen to share a common quad-tree ancestor, which
-isn't guaranteed (a moved parent object's children can land in any
+The original design below sketched packing each entry's id as its
+quad-tree path (A/B/C/D per level, 2 bits/level, sentinel bit marking
+depth) instead of a plain counter, specifically to enable an
+ancestor-prefix dirty short-circuit. That scheme was **not** implemented:
+`layer`'s dirty-tracking granularity (§7.3) is per-*object*, not
+per-quad-tree-ancestor, so the O(1) whole-subtree dirty-marking the path
+encoding would have enabled doesn't come up in practice for this
+iteration's only consumer, and the plain-counter id is simpler to get
+right. `quad_tree<T>` remains generic and reusable if a future consumer's
+access pattern makes the path-encoding worthwhile; the sketch is kept
+below for that reference.
+
+**Ancestor-prefix dirty short-circuiting (not implemented — see above).**
+Because a descendant's id always has its ancestor's id as a bit-prefix
+(after the sentinel), the tree can mark an entire subtree dirty in O(1) by
+recording just the ancestor's id, and a query/rebuild walk can test "is
+this id's prefix already in the dirty set" before descending further,
+skipping the rest of that subtree once it hits a dirty ancestor rather
+than checking every descendant individually. This is an optimization on
+top of the entry-level dirty tracking below, not a replacement for it —
+it only pays off when several dirtied entries happen to share a common
+quad-tree ancestor, which isn't guaranteed (a moved parent object's
+children can land in any
 quadrant; scene-graph adjacency and quad-tree adjacency are unrelated).
 
 ### 7.3 Mesh-cell culling instantiation
@@ -648,19 +659,21 @@ naturally rebuilds its own entries from its own (independently cloned)
 objects on first query — there is no shared-tree aliasing hazard to guard
 against, unlike the `userdata`-based design this replaced.
 
-**Open question flagged for review** (see §8, item 1): marking cells dirty
-needs a write hook on `pose_component`'s position/rotation/scale fields —
-and, per the propagation rule above, that hook must reach the owning
-`layer` (to add the changed object's own cells plus its subtree's cells to
-the dirty set), not just flip a bool on the component itself. If
-`bison::dynamic` has no generic field-change callback, the options are
-(a) a plain settable field plus best-effort dirty marking wherever code
-happens to write it, or (b) a dedicated `pose_component::set_position(x,
-y)`-style RMI method that both writes the field and walks up to mark the
-owning layer's affected mesh cells dirty — turning "must be a
-`bison::field` for persistence" into "field for persistence + dedicated
-setter for the dirty-tracking side effect." This is a deviation from the
-simplest field-only design and needs confirmation before implementation.
+**Resolved** (see §8, item 1): marking cells dirty needs a write hook on
+`pose_component`'s position/rotation/scale fields — and, per the
+propagation rule above, that hook must reach the owning `layer` (to add
+the changed object's own cells plus its subtree's cells to the dirty
+set), not just flip a bool on the component itself. `bison::dynamic` has
+no generic field-change callback, so `pose_component` gains dedicated
+RMI setters (`set_position(x, y)`, `set_rotation(r)`, `set_scale(x, y)`)
+that write the field(s) and then walk up to the owning `layer` via the
+`userdata` parent back-pointer, marking the changed object's own mesh
+cells plus its subtree's dirty. The underlying fields remain plain
+`bison::field`s for persistence; callers that want dirty-tracking to fire
+use the setters instead of writing fields directly. Plain field writes
+(deserialization, direct test construction) don't dirty anything, but a
+freshly loaded/cloned/constructed `layer`'s quad tree starts empty/dirty
+and rebuilds lazily on first query, so this is safe.
 
 ### 7.4 Query + draw
 
@@ -696,9 +709,15 @@ scope increase) as future work, pending confirmation.
 
 ## 8. Open items (flagged for explicit review before/while implementing)
 
-1. **Quad-tree dirty-tracking mechanism** — plain settable field on
-   `pose_component` vs. a dedicated RMI setter method that also marks the
-   owning layer's quad tree dirty (§7.3).
+1. ~~**Quad-tree dirty-tracking mechanism**~~ — **resolved** (Step 11):
+   `pose_component` gains dedicated RMI setters (`set_position(x, y)`,
+   `set_rotation(r)`, `set_scale(x, y)`) that write the underlying
+   field(s) and then walk up via the `userdata` parent back-pointer to
+   mark the owning `layer`'s affected mesh cells dirty (the changed
+   object's own cells plus its subtree's, per §7.3's propagation rule).
+   Plain field writes (e.g. during deserialization/`scene::load`) do not
+   trigger dirtying — a freshly loaded/cloned `layer` is dirty by
+   construction and rebuilds lazily on first query, so this is safe (§7.3).
 2. ~~**Web backend's offscreen scene rendering**~~ — **resolved** (Step 10):
    web is deprioritized/stubbed for this iteration; `web_renderer` uses the
    base `imgui_renderer::begin_render_target()`'s null-returning default

@@ -6,6 +6,7 @@
 
 #include "src/scene/pose_component.hpp"
 
+#include <functional>
 #include <memory>
 
 namespace bdg::genie {
@@ -26,6 +27,11 @@ void set_collection_entry(dynamic& owner, key_t field_name, key_t entry_key, dyn
 }
 
 void object::set_component(key_t class_key, dynamic_ptr comp) {
+  if (comp) {
+    auto owner_ud = std::make_shared<component_owner>();
+    owner_ud->owner = this;
+    comp->setUserdata(std::move(owner_ud));
+  }
   set_collection_entry(*this, "components"_key, class_key, std::move(comp));
 }
 
@@ -54,15 +60,22 @@ transform2d object::world_transform() const {
 }
 
 void link_parents(object& root) {
-  auto* children = root.findField<dynamic_ptr>("children"_key);
-  if (!children || !*children)
-    return;
-  (*children)->forEachChild<object>([&root](key_t, object& child) {
-    auto parent_ud = std::make_shared<object_parent>();
-    parent_ud->parent = &root;
-    child.setUserdata(std::move(parent_ud));
-    link_parents(child);
-  });
+  auto root_ud = std::dynamic_pointer_cast<object_parent>(root.getUserdata());
+  layer* owning_layer = root_ud ? root_ud->owning_layer : nullptr;
+
+  std::function<void(object&)> recurse = [&](object& node) {
+    auto* children = node.findField<dynamic_ptr>("children"_key);
+    if (!children || !*children)
+      return;
+    (*children)->forEachChild<object>([&](key_t, object& child) {
+      auto parent_ud = std::make_shared<object_parent>();
+      parent_ud->parent = &node;
+      parent_ud->owning_layer = owning_layer;
+      child.setUserdata(std::move(parent_ud));
+      recurse(child);
+    });
+  };
+  recurse(root);
 }
 
 void register_object() {

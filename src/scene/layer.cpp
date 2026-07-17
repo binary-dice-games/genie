@@ -1,7 +1,10 @@
 // MIT License © 2026 Binary Dice Games
 /// @file layer.cpp
-/// @brief Registers the Layer prototype in the "genie" bison namespace.
+/// @brief Registers the Layer prototype in the "genie" bison namespace and
+///        implements its quad-tree culling index (DESIGN.md §7.2-7.3).
 #include "src/scene/layer.hpp"
+
+#include "src/scene/mesh_component.hpp"
 
 namespace bdg::genie {
 
@@ -9,6 +12,88 @@ using namespace bdg::bison;
 
 void layer::add_object(key_t name, dynamic_ptr obj) {
   set_collection_entry(*this, "objects"_key, name, std::move(obj));
+  link_objects();
+}
+
+void layer::link_objects() {
+  auto* objects = findField<dynamic_ptr>("objects"_key);
+  if (!objects || !*objects)
+    return;
+  (*objects)->forEachChild<object>([this](key_t, object& root_obj) {
+    auto ud = std::make_shared<object_parent>();
+    ud->parent = nullptr;
+    ud->owning_layer = this;
+    root_obj.setUserdata(std::move(ud));
+    link_parents(root_obj);
+  });
+}
+
+void layer::insert_object_cells(object& obj) {
+  auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key));
+  if (!mesh)
+    return;
+
+  transform2d world = obj.world_transform();
+  int count = mesh->cell_count();
+  auto& ids = object_entries_[&obj];
+  ids.reserve(static_cast<std::size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    rect world_aabb = world.transform_rect(mesh->local_cell_rect(i));
+    ids.push_back(quad_tree_.insert(world_aabb, mesh_cell_ref{&obj, static_cast<std::uint16_t>(i)}));
+  }
+}
+
+void layer::insert_subtree(object& obj) {
+  insert_object_cells(obj);
+  auto* children = obj.findField<dynamic_ptr>("children"_key);
+  if (!children || !*children)
+    return;
+  (*children)->forEachChild<object>([this](key_t, object& child) { insert_subtree(child); });
+}
+
+void layer::mark_subtree_dirty(object& obj) {
+  dirty_objects_.insert(&obj);
+  auto* children = obj.findField<dynamic_ptr>("children"_key);
+  if (!children || !*children)
+    return;
+  (*children)->forEachChild<object>([this](key_t, object& child) { mark_subtree_dirty(child); });
+}
+
+void layer::mark_dirty(object& obj) {
+  mark_subtree_dirty(obj);
+}
+
+void layer::rebuild_quad_tree() {
+  if (!built_) {
+    quad_tree_.clear();
+    object_entries_.clear();
+    dirty_objects_.clear();
+    auto* objects = findField<dynamic_ptr>("objects"_key);
+    if (objects && *objects)
+      (*objects)->forEachChild<object>([this](key_t, object& root_obj) { insert_subtree(root_obj); });
+    built_ = true;
+    return;
+  }
+
+  if (dirty_objects_.empty())
+    return;
+
+  for (object* obj : dirty_objects_) {
+    if (auto it = object_entries_.find(obj); it != object_entries_.end()) {
+      for (entry_id id : it->second)
+        quad_tree_.remove(id);
+      object_entries_.erase(it);
+    }
+    insert_object_cells(*obj);
+  }
+  dirty_objects_.clear();
+}
+
+std::vector<mesh_cell_ref> layer::query(const rect& world_rect) {
+  rebuild_quad_tree();
+  std::vector<mesh_cell_ref> out;
+  quad_tree_.query(world_rect, out);
+  return out;
 }
 
 void register_layer() {

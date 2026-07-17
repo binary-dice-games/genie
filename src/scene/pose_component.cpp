@@ -4,6 +4,9 @@
 ///        pose_component::local_transform().
 #include "src/scene/pose_component.hpp"
 
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
@@ -13,6 +16,33 @@ transform2d pose_component::local_transform() const {
   float rotation = (*this)["rotation"_key].as<float>();
   vec2 scale{(*this)["scale_x"_key].as<float>(1.0f), (*this)["scale_y"_key].as<float>(1.0f)};
   return transform2d::from_trs(position, rotation, scale);
+}
+
+void pose_component::set_position(float x, float y) {
+  (*this)["position_x"_key] = x;
+  (*this)["position_y"_key] = y;
+  mark_owner_dirty();
+}
+
+void pose_component::set_rotation(float radians) {
+  (*this)["rotation"_key] = radians;
+  mark_owner_dirty();
+}
+
+void pose_component::set_scale(float x, float y) {
+  (*this)["scale_x"_key] = x;
+  (*this)["scale_y"_key] = y;
+  mark_owner_dirty();
+}
+
+void pose_component::mark_owner_dirty() const {
+  auto owner_ud = std::dynamic_pointer_cast<component_owner>(getUserdata());
+  if (!owner_ud || !owner_ud->owner)
+    return;
+  object& obj = *owner_ud->owner;
+  auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+  if (parent_ud && parent_ud->owning_layer)
+    parent_ud->owning_layer->mark_dirty(obj);
 }
 
 void register_pose_component() {
@@ -52,6 +82,36 @@ void register_pose_component() {
           attr<DisplayName>("Scale Y"),
           attr<Description>("Local Y scale."),
           attr<Category>("Transform")});
+  proto->addMethod(
+      "set_position"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<pose_component&>(self).set_position(p.as<float>("x"_key), p.as<float>("y"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_position"),
+          attr<Description>("Set local position and mark the owning layer's affected mesh cells dirty. "
+                            "Params: \"x\" (float), \"y\" (float).")});
+  proto->addMethod(
+      "set_rotation"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<pose_component&>(self).set_rotation(p.as<float>("radians"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_rotation"),
+          attr<Description>("Set local rotation (radians) and mark the owning layer's affected mesh cells "
+                            "dirty. Params: \"radians\" (float).")});
+  proto->addMethod(
+      "set_scale"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<pose_component&>(self).set_scale(p.as<float>("x"_key), p.as<float>("y"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_scale"),
+          attr<Description>("Set local scale and mark the owning layer's affected mesh cells dirty. "
+                            "Params: \"x\" (float), \"y\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Pose Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Local position, rotation, and scale."));
   dynamic::addClass(

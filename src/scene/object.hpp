@@ -41,7 +41,9 @@ class object : public bison::cloneable_dynamic<object> {
   /// @brief Attach or replace a component, keyed by its own registered
   ///        class (e.g. `"PoseComponent"_key`). No-op if `"components"`
   ///        isn't a `dynamic_ptr` field (should not happen for a properly
-  ///        registered `object`).
+  ///        registered `object`). Sets @p comp's `component_owner` userdata
+  ///        to point back at `*this` (see `component.hpp`), so e.g.
+  ///        `pose_component::set_position()` can find its owning object.
   void set_component(bison::key_t class_key, bison::dynamic_ptr comp);
 
   /// @brief Look up a previously attached component by its registered
@@ -61,23 +63,34 @@ class object : public bison::cloneable_dynamic<object> {
   transform2d world_transform() const;
 };
 
+class layer;
+
 /**
  * @brief `bison::userdata` payload holding a non-owning parent
- * back-pointer, set by `link_parents()`.
+ * back-pointer, set by `link_parents()`, plus a non-owning back-pointer to
+ * the `layer` this object's subtree belongs to, set by `layer::link_objects()`
+ * and propagated down to every descendant by `link_parents()`.
  *
  * Never serialized and never meaningfully copied: `bison::dynamic`'s
  * `clone_into()`/copy constructor shallow-copy the `userdata` slot, so a
- * cloned tree's parent pointers still point into the *original* tree until
- * `link_parents()` is called again on the clone.
+ * cloned tree's parent/owning-layer pointers still point into the
+ * *original* tree until `link_parents()`/`layer::link_objects()` is called
+ * again on the clone.
  */
 class object_parent : public bison::userdata {
  public:
   object* parent = nullptr;
+  layer* owning_layer = nullptr;
 };
 
 /**
  * @brief Recursively sets every descendant's parent back-pointer (via the
  * `object_parent` userdata payload) to point at its direct parent.
+ *
+ * Also propagates @p root's own `object_parent::owning_layer` (if any --
+ * see `layer::link_objects()`, which sets it before calling this) down to
+ * every descendant's `object_parent`, so a moved descendant deep in the
+ * tree can still find its owning `layer` to mark cells dirty.
  *
  * Call once after building or deserializing a scene, and again after any
  * structural change to a `"children"` collection (a child added, removed,

@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/rect.hpp"
 #include "src/scene/component.hpp"
 
 #include <cstdint>
@@ -32,6 +33,19 @@ class mesh_component : public component {
     clone_into(*result);
     return result;
   }
+
+  /// @brief `"grid_cols" * "grid_rows"`, the number of mesh cells
+  ///        `layer`'s quad-tree culling index (DESIGN.md §7.3) inserts one
+  ///        entry per, for an `object` carrying this component.
+  int cell_count() const;
+
+  /// @brief Local-space rect of grid cell @p cell_index (row-major:
+  ///        `cell_index = row * grid_cols + col`). The full mesh spans
+  ///        `[-width/2, -height/2]` to `[width/2, height/2]` in the
+  ///        owning object's local space, split evenly into `grid_cols` x
+  ///        `grid_rows` equal cells. Composed with `object::world_transform()`
+  ///        (via `transform2d::transform_rect()`) to get a cell's world AABB.
+  rect local_cell_rect(int cell_index) const;
 };
 
 /**

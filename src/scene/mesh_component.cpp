@@ -8,6 +8,27 @@ namespace bdg::genie {
 
 using namespace bdg::bison;
 
+int mesh_component::cell_count() const {
+  int32_t cols = (*this)["grid_cols"_key].as<int32_t>(1);
+  int32_t rows = (*this)["grid_rows"_key].as<int32_t>(1);
+  return static_cast<int>(cols) * static_cast<int>(rows);
+}
+
+rect mesh_component::local_cell_rect(int cell_index) const {
+  int32_t cols = (*this)["grid_cols"_key].as<int32_t>(1);
+  int32_t rows = (*this)["grid_rows"_key].as<int32_t>(1);
+  float width = (*this)["width"_key].as<float>(0.0f);
+  float height = (*this)["height"_key].as<float>(0.0f);
+
+  int col = cell_index % cols;
+  int row = cell_index / cols;
+  float cell_w = width / static_cast<float>(cols);
+  float cell_h = height / static_cast<float>(rows);
+
+  vec2 origin{-width * 0.5f + static_cast<float>(col) * cell_w, -height * 0.5f + static_cast<float>(row) * cell_h};
+  return rect{origin, {origin.x + cell_w, origin.y + cell_h}};
+}
+
 void register_mesh_component() {
   auto proto = dynamic_ptr{"MeshComponent"_key, {}};
   proto->addField(
