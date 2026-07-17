@@ -23,6 +23,14 @@ target_link_libraries(genie_client PUBLIC wish_client)
 add_library(genie_server STATIC
   server/genie_server.hpp
   server/genie_server.cpp
+  server/genie_registry.hpp
+  server/genie_registry.cpp
+  assets/asset.hpp
+  assets/asset.cpp
+  assets/texture_asset.hpp
+  assets/texture_asset.cpp
+  assets/material_asset.hpp
+  assets/material_asset.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_server PUBLIC wish_server genie_math)

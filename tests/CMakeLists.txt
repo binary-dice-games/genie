@@ -24,3 +24,7 @@ genie_add_test(test_genie_standalone test_genie_standalone.cpp)
 # genie_math has no dependency on wish/bison, so its tests are wired in
 # directly (not through genie_add_test, which pulls in genie_engine).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests" "${CMAKE_BINARY_DIR}/src/math/tests")
+
+# Colocated with their source, like src/math/tests -- but these do need
+# genie_engine (bison classes), so they use genie_add_test (defined above).
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/assets/tests" "${CMAKE_BINARY_DIR}/src/assets/tests")

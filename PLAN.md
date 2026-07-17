@@ -201,7 +201,7 @@ dependency on bison or wish (per [DESIGN.md §3](DESIGN.md#3-math-library-srcmat
 
 ---
 
-## Step 4 — Asset classes (no async loading yet) `[PLANNED]`
+## Step 4 — Asset classes (no async loading yet) `[DONE]`
 
 **Goal:** `asset`, `texture_asset`, `material_asset` exist as registered
 bison classes with the fields from [DESIGN.md §4](DESIGN.md#4-assets-srcassets),

@@ -1,0 +1,1 @@
+genie_add_test(genie_assets_tests test_asset_classes.cpp)
