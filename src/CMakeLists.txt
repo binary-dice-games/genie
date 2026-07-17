@@ -13,6 +13,16 @@ add_library(genie_math INTERFACE
 )
 target_include_directories(genie_math INTERFACE ${CMAKE_SOURCE_DIR})
 
+# genie_math itself stays free of any wish/bison dependency (see
+# tests/CMakeLists.txt's comment on why its tests are wired in directly).
+# field_array_view.hpp bridges genie_math's types to bison::dynamic fields,
+# so it needs bison and lives in its own small interface target instead.
+add_library(genie_math_dynamic INTERFACE
+  math/field_array_view.hpp
+)
+target_include_directories(genie_math_dynamic INTERFACE ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_math_dynamic INTERFACE genie_math bison)
+
 add_library(genie_client STATIC
   client/genie_client.hpp
   client/genie_client.cpp
@@ -33,7 +43,7 @@ add_library(genie_server STATIC
   assets/material_asset.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_server PUBLIC wish_server genie_math)
+target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic)
 
 add_library(genie_standalone STATIC
   standalone/genie_standalone.hpp
