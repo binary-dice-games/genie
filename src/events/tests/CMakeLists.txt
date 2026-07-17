@@ -1,0 +1,1 @@
+genie_add_test(genie_events_tests test_event_manager.cpp)

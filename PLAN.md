@@ -407,8 +407,9 @@ every concrete C++ type preserved, using the Step 1 bison fix.
 ## Step 8 — `genie::context` / `genie::server` `[PLANNED]`
 
 **Goal:** A genie session has a singleton `scene_manager` (which centralizes
-all scene handling — scenes are not stored directly on the context) and a
-singleton `asset_manager`, reachable exactly as
+all scene handling — scenes are not stored directly on the context), a
+singleton `asset_manager`, and the already-implemented `event_manager`
+(Step 13), reachable exactly as
 [DESIGN.md §2](DESIGN.md#2-geniecontext--session-state) describes.
 
 **Deliverables:**
@@ -418,31 +419,34 @@ singleton `asset_manager`, reachable exactly as
   centralizes all load/unload/lookup handling for them (RMI-callable, same
   shape as `asset_manager::load`/`unload`/`find`).
 - `src/server/genie_context.hpp/.cpp` — `class context : public
-  wish::context`, adding `scene_manager_ptr scene_manager` and
-  `asset_manager_ptr asset_manager`. The context does **not** hold a
-  `scenes` map itself; all scene access goes through `scene_manager`.
+  wish::context`, adding `scene_manager_ptr scene_manager`,
+  `asset_manager_ptr asset_manager`, and `event_manager_ptr event_manager`
+  (constructed via `event_manager::instantiate()` — see Step 13, already
+  implemented). The context does **not** hold a `scenes` map itself; all
+  scene access goes through `scene_manager`.
 - `src/server/genie_registry.hpp/.cpp` — finalized `register_engine_classes()`
-  covering every class from Steps 4-6 plus `asset_manager` and
-  `scene_manager`, called once at server startup.
+  covering every class from Steps 4-6 plus `asset_manager`, `scene_manager`,
+  and `event_manager` (the latter already registered as of Step 13), called
+  once at server startup.
 - `src/server/genie_server.hpp/.cpp` — override `on_create_context()`,
   `on_session_created()`, `on_create_object()` per DESIGN.md §2 (the latter
-  extending `find_singleton_service`-style dispatch for both
-  `asset_manager` and `scene_manager`).
+  extending `find_singleton_service`-style dispatch for `asset_manager`,
+  `scene_manager`, and `event_manager`).
 
 **Tests** (`src/server/tests/test_genie_context.cpp`):
 - Starting a `genie::server` and connecting a session produces a
   `genie::context` (verified via a test hook or by downcasting the context
   the server hands to `on_session_created`).
-- The session's `asset_manager` and `scene_manager` are both non-null
-  immediately after `on_session_created` fires.
-- Two different sessions get two different `asset_manager`/`scene_manager`
-  instances (no cross-session sharing).
+- The session's `asset_manager`, `scene_manager`, and `event_manager` are
+  all non-null immediately after `on_session_created` fires.
+- Two different sessions get two different `asset_manager`/`scene_manager`/
+  `event_manager` instances (no cross-session sharing).
 - Within one session, requesting the `asset_manager`'s (or
-  `scene_manager`'s) class key twice via `on_create_object`-equivalent
-  instantiation returns the *same* instance both times (singleton
-  semantics, mirroring the existing `find_singleton_service` test pattern
-  in wish if one exists — check `extern/wish` test files for the
-  precedent).
+  `scene_manager`'s/`event_manager`'s) class key twice via
+  `on_create_object`-equivalent instantiation returns the *same* instance
+  both times (singleton semantics, mirroring the existing
+  `find_singleton_service` test pattern in wish if one exists — check
+  `extern/wish` test files for the precedent).
 - `register_engine_classes()` runs without throwing as part of server
   startup, and running it twice (e.g. two server instances in one process,
   if that's a realistic test scenario) doesn't double-register.
@@ -585,13 +589,22 @@ the user has confirmed otherwise by this point.
 
 ---
 
-## Step 13 — Event system (`src/events/`) `[PLANNED]`
+## Step 13 — Event system (`src/events/`) `[DONE]`
 
 **Goal:** `event_manager` exists as a session-scoped singleton per
 [DESIGN.md §11](DESIGN.md#11-event-system-srcevents), supporting
 channel-wide and channel+source subscriptions, a thread-safe `send()` that
 only enqueues, and a caller-driven `dispatch()` that delivers queued events
 synchronously on the calling thread.
+
+**Landed ahead of Step 8:** `event_manager` itself, its registration, and
+its full test suite are implemented and passing now, so later steps can
+already publish/subscribe to events. The two items that depend on
+`genie::context`/the render loop existing (adding `event_manager_ptr
+event_manager` to `genie::context`, and the per-frame
+`dispatch({"scene_will_render"_key})` / `dispatch({"scene_rendered"_key})`
+calls) are deferred until Steps 8 and 12 land, respectively, since neither
+`genie::context` nor `render_viewport` exists yet.
 
 **Deliverables:**
 - `src/events/event.hpp` — `struct event { bison::key_t channel;
@@ -607,21 +620,25 @@ synchronously on the calling thread.
   bison::dynamic`, registered `"__GenieEventManager"`. `send()`, two
   `subscribe()` overloads (channel-only, channel+`source_id`, matched by
   `bison::key_t` value equality), `unsubscribe()`,
-  `dispatch(const std::set<bison::key_t>& channels = {})` (empty = all
+  `dispatch(const channel_set& channels = {})` (`channel_set` =
+  `std::unordered_set<bison::key_t, bison::key_t, bison::key_t>`, since
+  `bison::key_t` has no `operator<` for a plain `std::set`; empty = all
   pending channels), per the two-lock (pending queue / subscriber table)
   partition-and-drain contract in DESIGN.md §11. Subscriber table entries
   store `std::optional<bison::key_t> source_filter` (`std::nullopt` = whole
   channel), never a pointer to the filtered object.
-- `genie::context` (§2, Step 8) gains `event_manager_ptr event_manager`;
-  `on_create_object` special-cases its class key exactly like
-  `asset_manager`/`scene_manager`.
 - `register_engine_classes()` registers `event_manager` alongside the other
-  session singletons.
-- genie's per-session frame tick (wherever the render loop walks that
-  session's `Viewport`s, from Step 12) calls
+  session singletons. **Done now.**
+- **Deferred to Step 8:** `genie::context` gains `event_manager_ptr
+  event_manager`; `on_create_object` special-cases its class key exactly
+  like `asset_manager`/`scene_manager`. Not yet possible -- `genie::context`
+  doesn't exist until Step 8 lands.
+- **Deferred to Step 12:** genie's per-session frame tick (wherever the
+  render loop walks that session's `Viewport`s) calls
   `dispatch({"scene_will_render"_key})` before `render_viewport` draws and
   `dispatch({"scene_rendered"_key})` right after, so other channels (e.g. a
-  future `"before_physics"`) aren't drained at either of those points.
+  future `"before_physics"`) aren't drained at either of those points. Not
+  yet possible -- `render_viewport` doesn't exist until Step 12 lands.
 
 **Tests** (`src/events/tests/test_event_manager.cpp`):
 - `send()` followed immediately by `dispatch()` (no filter) invokes a

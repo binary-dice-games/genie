@@ -7,6 +7,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/events/event_manager.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
@@ -32,6 +33,8 @@ void register_engine_classes() {
   register_object();
   register_layer();
   register_scene();
+
+  register_event_manager();
 }
 
 } // namespace bdg::genie

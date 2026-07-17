@@ -756,7 +756,11 @@ Session-scoped singleton, empty-fields prototype (like `asset_manager`/
   (plain value equality on `bison::key_t`, never object identity).
 - `void unsubscribe(subscription_id id)` — no-op if already unsubscribed;
   must be safe to call twice (see "Lifetime" below).
-- `void dispatch(const std::set<bison::key_t>& channels = {})` — under the
+- `void dispatch(const channel_set& channels = {})` — `channel_set` is
+  `std::unordered_set<bison::key_t, bison::key_t, bison::key_t>`, matching
+  the `Hash`/`KeyEqual` functor pair `asset_manager`'s per-class collections
+  already use `key_t` for (§4) -- `bison::key_t` has no `operator<`, so a
+  plain `std::set<bison::key_t>` will not compile. Under the
   pending queue's lock, **partitions** it in place into events whose
   `channel` is in `channels` (or, when `channels` is empty, every event) and
   everything else; the matched subset is taken out for delivery and the
