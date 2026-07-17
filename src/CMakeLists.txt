@@ -64,6 +64,8 @@ add_library(genie_server STATIC
   scene/layer.cpp
   scene/scene.hpp
   scene/scene.cpp
+  ui/viewport.hpp
+  ui/viewport.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic)

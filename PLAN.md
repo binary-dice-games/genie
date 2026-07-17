@@ -464,7 +464,7 @@ per DESIGN.md §2.
 
 ---
 
-## Step 9 — `Viewport` UI element registration (depends on Step 2) `[BLOCKED]` — blocked on Step 2
+## Step 9 — `Viewport` UI element registration (depends on Step 2) `[DONE]`
 
 **Goal:** `Viewport` exists as a `wish`-namespace class inheriting `Element`,
 with the fields from [DESIGN.md §6](DESIGN.md#6-viewport-ui-element-srcuiviewporthppcpp),

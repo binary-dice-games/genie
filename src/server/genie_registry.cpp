@@ -16,6 +16,9 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/scene_manager.hpp"
+#include "src/ui/viewport.hpp"
+
+#include <server/registry.hpp>
 
 namespace bdg::genie {
 
@@ -37,6 +40,13 @@ void register_engine_classes() {
   register_scene_manager();
 
   register_event_manager();
+
+  // Viewport is a "wish"-namespace class with parent "Element"_key, so
+  // Element must already be registered -- call register_all() ourselves
+  // rather than relying on wish::server::start()'s own call, since that
+  // runs *after* genie::server::start() calls register_engine_classes().
+  wish::register_all();
+  register_viewport();
 }
 
 } // namespace bdg::genie

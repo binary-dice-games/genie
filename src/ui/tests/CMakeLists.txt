@@ -1,0 +1,1 @@
+genie_add_test(genie_viewport_tests test_viewport.cpp)
