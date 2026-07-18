@@ -77,6 +77,7 @@ add_library(genie_server STATIC
   scene/scene.cpp
   ui/viewport.hpp
   ui/viewport.cpp
+  render/deferred_renderer.hpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
 )

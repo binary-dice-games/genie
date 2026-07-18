@@ -50,6 +50,15 @@ void register_viewport() {
       field{
           1.0f, attr<DisplayName>("Gamma"), attr<Description>("Post-process gamma applied to the rendered scene."),
           attr<Category>("Post-process")});
+  proto->addField(
+      "render_mode"_key,
+      field{
+          "Forward"_key,
+          attr<DisplayName>("Render Mode"),
+          attr<Description>("\"Forward\" (default, classic textured-quad draw list) or \"Deferred\" "
+                            "(G-buffer + lighting pass, requires a renderer implementing "
+                            "genie::deferred_capable_renderer -- see DESIGN.md §12)."),
+          attr<Category>("Rendering")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Viewport"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Renders a scene into the UI tree."));
   dynamic::addClass(
