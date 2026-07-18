@@ -545,11 +545,16 @@ returns null (headless-safe, "not supported"). Overridden per backend:
   the requested size changes) and freed in `teardown()`; the handle is
   reused as `ImTextureID` exactly like `get_or_load_texture()` already does
   (`reinterpret_cast<ImTextureID>(SDL_Texture*)`).
-- **`web_renderer`**: **deferred for this iteration** (see §8, item 2,
-  resolved) — the base class's null-returning default applies, so a
-  `Viewport` rendered through `web_renderer` simply does not composite a
-  scene yet. Revisit as its own explicit step if/when web-backend scene
-  rendering is prioritized.
+- **`web_renderer`**: implemented (no longer deferred, see §8) — since this
+  backend runs ImGui headlessly with no GPU to redirect draws to, the
+  offscreen target lives in the *browser* instead: a render target's color
+  attachment is assigned an id from the same space as normal texture ids, a
+  `target_id` field on the `FRAME` message tells the browser to render a
+  batch of draw commands into an offscreen WebGL framebuffer/texture
+  instead of the canvas, and that texture is then sampled like any other
+  texture by later compositing draw commands. See "Offscreen Render
+  Targets" in wish's `src/web/DESIGN.md` for the full design (wire format,
+  vertical-flip handling, synchronous vs. rAF-deferred rendering).
 
 **Addendum (Step 12): `flush_draw_list()`.** `begin_render_target()`/
 `end_render_target()` alone only redirect *raw* SDL draw calls — ImGui itself
@@ -763,10 +768,14 @@ correction (still future work if genie ever adopts SDL3's GPU API).
    Plain field writes (e.g. during deserialization/`scene::load`) do not
    trigger dirtying — a freshly loaded/cloned `layer` is dirty by
    construction and rebuilds lazily on first query, so this is safe (§7.3).
-2. ~~**Web backend's offscreen scene rendering**~~ — **resolved** (Step 10):
-   web is deprioritized/stubbed for this iteration; `web_renderer` uses the
-   base `imgui_renderer::begin_render_target()`'s null-returning default
-   rather than a CPU software rasterizer (§7.1).
+2. ~~**Web backend's offscreen scene rendering**~~ — deprioritized/stubbed
+   as of Step 10 (`web_renderer` used the base
+   `imgui_renderer::begin_render_target()`'s null-returning default rather
+   than a CPU software rasterizer); **actually implemented** in a follow-up
+   change to wish itself (see §7.1): the offscreen target is created and
+   owned by the browser (a WebGL framebuffer/texture keyed by a new
+   `target_id` field on the `FRAME` message), not a CPU rasterizer, so
+   `web_renderer` needed no software rendering path after all.
 3. ~~**SDL backend's gamma post-process**~~ — **resolved** (Step 12): a flat
    per-channel brightness multiply, applied as the composite `ImGui::Image()`
    call's tint color rather than a literal `SDL_SetTextureColorMod()` call

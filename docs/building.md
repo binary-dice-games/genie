@@ -4,7 +4,8 @@ genie inherits its platform support from wish: **Linux, MSYS2, and native
 Windows (MSVC)**. See [wish's own building guide](../extern/wish/docs/building.md)
 for prerequisites (CMake, a C++20 compiler, and the packages wish's SDL3/ImGui
 stack needs on each platform) -- genie only supports the standalone mode,
-which always requires `WISH_ENABLE_SDL3=ON` (the default).
+which needs at least one of `WISH_ENABLE_SDL3` (the default) or
+`WISH_ENABLE_WEB` on, so the `genie` app has a renderer backend to run.
 
 ## Getting the source
 

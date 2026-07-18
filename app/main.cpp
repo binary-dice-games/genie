@@ -25,6 +25,7 @@
 #include <sdl/sdl3_renderer.hpp>
 #include <ui/ui_importer.hpp>
 #include <ui/ui_root.hpp>
+#include <web/web_renderer.hpp>
 
 #include "src/bison/bison_object.hpp"
 
@@ -33,6 +34,8 @@
 #include <chrono>
 #include <filesystem>
 #include <iostream>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -44,6 +47,12 @@ DEFINE_string(title, "Genie", "Window title");
 DEFINE_int32(width, 1280, "Initial window width in pixels");
 DEFINE_int32(height, 720, "Initial window height in pixels");
 DEFINE_int32(font_size, 16, "Font size in pixels");
+DEFINE_string(renderer, "sdl3", "Rendering backend: sdl3 or web");
+// Deliberately separate flags from any future RMI transport port/address --
+// this is the web renderer's own HTTP/WebSocket endpoint (see wish's
+// src/web/DESIGN.md), an unrelated concept.
+DEFINE_int32(web_port, 8080, "HTTP/WebSocket port for --renderer web");
+DEFINE_string(web_bind, "127.0.0.1", "Bind address for --renderer web (localhost-only by default)");
 
 namespace {
 
@@ -205,19 +214,42 @@ class demo_session : public genie::standalone {
   }
 };
 
+// Selects the concrete renderer backend named by --renderer, mirroring
+// wish's own wish_server_app.cpp make_renderer(): throws if the requested
+// backend wasn't compiled into this binary or the value is unrecognized.
+// Both backends share the same render_fn_map construction parameter, so
+// the Viewport hookup itself is identical either way.
+std::unique_ptr<wish::renderer> make_renderer() {
+  wish::render_fn_map render_fns{{"Viewport"_key.id, genie::render_viewport}};
+
+  if (FLAGS_renderer == "sdl3") {
+#ifdef WISH_SDL3_ENABLED
+    return std::make_unique<wish::sdl3_renderer>(
+        FLAGS_title.c_str(), FLAGS_width, FLAGS_height, FLAGS_font_size, render_fns);
+#else
+    throw std::runtime_error("--renderer=sdl3 requested but this binary was built with WISH_ENABLE_SDL3=OFF");
+#endif
+  }
+  if (FLAGS_renderer == "web") {
+#ifdef WISH_WEB_ENABLED
+    return std::make_unique<wish::web_renderer>(FLAGS_web_bind, FLAGS_web_port, FLAGS_font_size, render_fns);
+#else
+    throw std::runtime_error("--renderer=web requested but this binary was built with WISH_ENABLE_WEB=OFF");
+#endif
+  }
+  throw std::runtime_error("unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3 or web)");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
   gflags::ParseCommandLineFlags(&argc, &argv, true);
 
-  auto renderer = std::make_unique<wish::sdl3_renderer>(
-      FLAGS_title.c_str(),
-      FLAGS_width,
-      FLAGS_height,
-      FLAGS_font_size,
-      wish::render_fn_map{{"Viewport"_key.id, genie::render_viewport}});
+  if (FLAGS_renderer == "web")
+    std::cout << "[genie] open http://" << FLAGS_web_bind << ':' << FLAGS_web_port << " in a browser\n"
+              << std::flush;
 
-  demo_session game{std::move(renderer)};
+  demo_session game{make_renderer()};
   game.start();
 
   while (!game.should_quit()) {
