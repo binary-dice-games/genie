@@ -1,8 +1,10 @@
 # genie app -- genie's equivalent of the wish app. Standalone mode only for
-# now: fuses server and client into one process with no transport, so it
-# always needs the SDL3 renderer (mirrors wish-cli's standalone subcommand,
-# which is SDL3-only for the same reason -- see wish_standalone_app.cpp).
-if(WISH_ENABLE_SDL3)
+# now: fuses server and client into one process with no transport, but the
+# renderer itself is just a constructor parameter (wish::standalone takes
+# any wish::renderer) -- so it builds against either backend, selected at
+# runtime via --renderer (see main.cpp's make_renderer()), same as wish's
+# own wish-cli (see src/web/DESIGN.md's "Runtime Renderer Selection").
+if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
   add_executable(genie main.cpp)
   target_include_directories(genie PRIVATE
       ${CMAKE_SOURCE_DIR}
