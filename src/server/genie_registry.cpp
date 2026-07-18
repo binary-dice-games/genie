@@ -10,6 +10,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
@@ -34,6 +35,7 @@ void register_engine_classes() {
   register_pose_component();
   register_mesh_component();
   register_material_component();
+  register_light_component();
   register_object();
   register_layer();
   register_scene();

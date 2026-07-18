@@ -18,6 +18,15 @@ namespace bdg::genie {
  *  - `"position_x"`/`"position_y"` (`float`, default `0`) -- local position.
  *  - `"rotation"` (`float`, default `0`) -- local rotation, radians.
  *  - `"scale_x"`/`"scale_y"` (`float`, default `1`) -- local scale.
+ *  - `"depth"` (`float`, default `0`) -- base depth for the deferred
+ *    rendering pipeline's geometry pass (DESIGN.md §12). The final
+ *    per-pixel depth is this value plus a per-pixel offset sampled from the
+ *    material's `depth_texture`, so overlapping quads interleave correctly
+ *    via a real depth test instead of draw order. Unlike position/rotation/
+ *    scale, this has no dedicated setter: it doesn't affect the XY culling
+ *    AABB `layer`'s quad-tree tracks, so there's nothing to mark dirty --
+ *    read/write it as a plain field, the same as `mesh_component`'s
+ *    `width`/`height`.
  *
  * bison's `field` has no `vec2` variant, so position/scale are stored as
  * separate `float` fields, consistently named `*_x`/`*_y` -- do not mix in a

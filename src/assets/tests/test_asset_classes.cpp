@@ -74,3 +74,24 @@ TEST_F(AssetClassesTest, MaterialAssetTextureFieldAcceptsTextureAsset) {
   auto* stored_tex = dynamic_cast<genie::texture_asset*>((*mat)["texture"_key].as<dynamic_ptr>().get());
   EXPECT_NE(stored_tex, nullptr);
 }
+
+TEST_F(AssetClassesTest, MaterialAssetNormalAndDepthTexturesDefaultToNull) {
+  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
+  ASSERT_NE(mat, nullptr);
+  EXPECT_EQ((*mat)["normal_texture"_key].as<dynamic_ptr>(), nullptr);
+  EXPECT_EQ((*mat)["depth_texture"_key].as<dynamic_ptr>(), nullptr);
+}
+
+TEST_F(AssetClassesTest, MaterialAssetNormalAndDepthTextureFieldsAcceptTextureAsset) {
+  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
+  auto normal_tex = dynamic::instantiate<genie::texture_asset>("genie"_key, "TextureAsset"_key);
+  auto depth_tex = dynamic::instantiate<genie::texture_asset>("genie"_key, "TextureAsset"_key);
+
+  (*mat)["normal_texture"_key] = normal_tex;
+  (*mat)["depth_texture"_key] = depth_tex;
+
+  auto* stored_normal = dynamic_cast<genie::texture_asset*>((*mat)["normal_texture"_key].as<dynamic_ptr>().get());
+  auto* stored_depth = dynamic_cast<genie::texture_asset*>((*mat)["depth_texture"_key].as<dynamic_ptr>().get());
+  EXPECT_NE(stored_normal, nullptr);
+  EXPECT_NE(stored_depth, nullptr);
+}

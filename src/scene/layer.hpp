@@ -10,6 +10,7 @@
 #include "src/spatial/quad_tree.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -89,6 +90,14 @@ class layer : public bison::cloneable_dynamic<layer> {
   /// @brief Overlapping mesh cells for @p world_rect. Lazily builds/
   ///        rebuilds the index first (see `rebuild_quad_tree()`).
   std::vector<mesh_cell_ref> query(const rect& world_rect);
+
+  /// @brief Visits every object in this layer's subtree (all root objects
+  ///        under `"objects"`, recursively through `"children"`),
+  ///        regardless of whether it carries a `mesh_component`. Used by
+  ///        the deferred lighting pass (DESIGN.md §12) to collect
+  ///        `light_component`s, which -- unlike mesh cells -- are never
+  ///        inserted into this layer's quad-tree culling index.
+  void for_each_descendant(const std::function<void(object&)>& fn) const;
 
  private:
   void insert_object_cells(object& obj);

@@ -67,6 +67,8 @@ add_library(genie_server STATIC
   scene/mesh_component.cpp
   scene/material_component.hpp
   scene/material_component.cpp
+  scene/light_component.hpp
+  scene/light_component.cpp
   scene/object.hpp
   scene/object.cpp
   scene/layer.hpp
