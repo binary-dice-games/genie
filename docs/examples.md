@@ -20,7 +20,16 @@ renderer backend is selected at runtime with `--renderer`:
 # -DWISH_ENABLE_WEB=ON at configure time)
 ./build/app/genie --renderer web
 # then open http://127.0.0.1:8080 in a browser
+
+# SDL_GPU deferred rendering demo (requires -DGENIE_ENABLE_SDL3_GPU=ON at
+# configure time, plus a Vulkan-capable device -- see docs/building.md)
+./build/app/genie --renderer sdl3_gpu
 ```
+
+`--renderer sdl3_gpu` additionally lights the demo scene with a point light
+and renders an overlapping "Tree"/"Character" quad pair whose per-pixel
+depth/normal textures resolve via a real depth test (DESIGN.md §12) rather
+than draw order.
 
 ### Flags
 
@@ -30,7 +39,7 @@ renderer backend is selected at runtime with `--renderer`:
 | `--width` | `1280` | Initial window width in pixels. |
 | `--height` | `720` | Initial window height in pixels. |
 | `--font_size` | `16` | Base font size in pixels. |
-| `--renderer` | `sdl3` | Rendering backend: `sdl3` or `web`. |
+| `--renderer` | `sdl3` | Rendering backend: `sdl3`, `sdl3_gpu`, or `web`. |
 | `--web_port` | `8080` | HTTP/WebSocket port for `--renderer web`. |
 | `--web_bind` | `127.0.0.1` | Bind address for `--renderer web`. |
 

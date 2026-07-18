@@ -240,10 +240,16 @@ by the same CI run, without needing real ARM/wasm hardware.
   via that same `get_or_load_texture()`-style cache re-decoding from the same
   path.
 - `class material_asset : public asset` — fields: `dynamic_ptr texture`
-  (reference to a `texture_asset`), `float r, g, b, a` (tint), `bison::key_t
-  shader` (placeholder for this iteration: there is no real shader system
-  yet, every material renders as an alpha-blended textured quad; `shader` is
-  reserved as the extension point for iteration 2).
+  (reference to a `texture_asset`), `dynamic_ptr normal_texture` /
+  `dynamic_ptr depth_texture` (optional, default null, same reference
+  pattern as `texture`; consumed by the deferred rendering pipeline's
+  geometry pass, §12 — null means a flat `(0,0,1)` normal / zero depth
+  offset respectively), `float r, g, b, a` (tint), `bison::key_t
+  shader` (placeholder: there is no real per-material shader system yet —
+  the forward path always draws an alpha-blended textured quad, and the
+  deferred path (§12) uses one fixed pair of geometry/lighting shaders for
+  everything; `shader` remains reserved as the extension point for a
+  future per-material shader variant system).
 - `class asset_manager : public bison::dynamic` — behavior-only singleton
   service (empty-fields prototype, like `file_service`/`style_service`),
   registered as `"__GenieAssetManager"` and special-cased in
@@ -311,7 +317,15 @@ register in the `"genie"` namespace.
   base, registered as `"Component"`.
   - `class pose_component : public component` — fields `float position_x`,
     `float position_y`, `float rotation` (radians), `float scale_x`,
-    `float scale_y` (default `1`). (bison's `field` has no `vec2` variant, so
+    `float scale_y` (default `1`), `float depth` (default `0`) — base depth
+    for the deferred rendering pipeline's geometry pass (§12): final
+    per-pixel depth is this value plus a per-pixel offset sampled from the
+    material's `depth_texture`, so overlapping quads interleave correctly
+    via a real depth test instead of draw order. Unlike position/rotation/
+    scale, `depth` has no dedicated setter — it doesn't affect the XY
+    culling AABB `layer`'s quad-tree tracks, so there's nothing to mark
+    dirty; read/write it as a plain field, like `mesh_component`'s
+    `width`/`height`. (bison's `field` has no `vec2` variant, so
     position/scale are stored as separate `float` fields, consistently named
     `*_x`/`*_y` — do not mix in a packed-vec2 scheme for a *single* field
     elsewhere in the engine. For *array*-shaped fields — a list of points,
@@ -334,6 +348,19 @@ register in the `"genie"` namespace.
     `asset_manager::find(material_name, "MaterialAsset"_key)` and cleared
     whenever `material_name` is changed through its setter, so steady-state
     per-frame access never calls `find()`.
+  - `class light_component : public component` — a light source for the
+    deferred rendering pipeline (§12). Fields: `key_t light_type` (default
+    `"Point"_key`, or `"Directional"_key`), `float color_r`/`color_g`/`color_b`
+    (default `1.0`, following `material_asset`'s `r`/`g`/`b` convention),
+    `float intensity` (default `1.0`), `float range` (default `200.0`,
+    meaningful only for `"Point"_key`). Deliberately no position/direction
+    fields: world position comes from the owning `object`'s
+    `world_transform()` like every other component, and a directional
+    light's direction is *derived* by applying that same transform to the
+    canonical local vector `{0, -1}` (`transform2d::apply_vector()`) rather
+    than stored redundantly. No spatial index of its own (unlike mesh
+    cells, lights are never inserted into `layer`'s quad-tree) — §12.2 has
+    the full rationale.
 
 **Referencing assets from the scene tree.** Any field anywhere in the scene
 tree (`component`s, `object`, `layer`, `scene`) that refers to an asset
@@ -485,6 +512,12 @@ from a `"wish"`-namespace class.
 - `"gamma"` (`float`, default `1.0`) — the one concrete post-process knob
   from the notes, included to prove the offscreen-target → post-process →
   composite pipeline end-to-end without building a general effects graph.
+- `"render_mode"` (`key_t`, default `"Forward"_key`) — `"Forward"_key`
+  (this section's classic textured-quad draw list) or `"Deferred"_key`
+  (§12's G-buffer + lighting pass). A `"Deferred"` viewport rendered by a
+  backend that doesn't implement `genie::deferred_capable_renderer` is a
+  safe no-op (reserves layout space, draws nothing) — the same contract
+  the forward path already has for a headless renderer.
 
 ### Render dispatch (resolved, requires a small wish-level change)
 
@@ -529,6 +562,12 @@ provides the construction-time mechanism, never a `Viewport`-specific hook.
 ## 7. Rendering pipeline
 
 Per the chosen scope ("build culling + offscreen render target now"):
+
+This section documents the **forward** rendering path specifically
+(`render_viewport_forward()`, the default and the only path when a
+`Viewport`'s `"render_mode"` is unset or `"Forward"_key`). §12 documents the
+alternative **deferred** path (`render_viewport_deferred()`); §12.3 covers
+the small dispatcher (`render_viewport()`) that picks between the two.
 
 ### 7.1 Offscreen render target
 
@@ -899,6 +938,14 @@ New CMake targets in `src/CMakeLists.txt`:
   across parent/child objects; quad-tree query returns expected cells for a
   small synthetic scene.
 - `genie_events_tests` (GoogleTest) — see §11 for coverage.
+- `GENIE_ENABLE_SDL3_GPU` (CMake option, default `OFF`, §12) — when on,
+  compiles `src/render/sdl3_gpu_renderer.*`, `src/imgui/genie_shaders.*`,
+  and wish's vendored-but-normally-unbuilt `imgui_impl_sdlgpu3.cpp`
+  (`extern/wish/extern/imgui/backends/`) into `genie_server`; compiles
+  `src/imgui/shaders/*.glsl` to embedded SPIR-V byte-array headers via
+  `cmake/CompileShader.cmake`/`cmake/bin2header.cmake` (requires `glslc`
+  on `PATH`); and registers `genie_ui_renderer_deferred_tests`
+  (GoogleTest) — see §12.9 for coverage.
 
 ---
 
@@ -1074,3 +1121,389 @@ s.event_manager->dispatch({"scene_rendered"_key});
 `register_engine_classes()` (§2) registers `event_manager` alongside
 `asset_manager`/`scene_manager`; `genie::context::on_create_object`
 special-cases its class key the same way.
+
+---
+
+## 12. Deferred rendering pipeline (SDL3 only)
+
+### 12.1 Motivation & scope
+
+§7's forward path draws each visible mesh cell as one alpha-blended
+textured quad via `ImDrawList::AddImageQuad`, into an offscreen target from
+`imgui_renderer::begin_render_target()`. That primitive — and the
+`sdl3_renderer` backend behind it — is built entirely on SDL3's classic,
+fixed-function `SDL_Renderer` 2D API: one render target at a time, no
+programmable shader stage, no multi-render-target (MRT) output, no depth
+test. It cannot express two things this iteration adds:
+
+- **Dynamic per-scene lighting** (`light_component`s combining with a
+  material's albedo/normal), which needs a shader actually computing
+  `N·L` per pixel — `AddImageQuad`'s per-vertex tint is a flat multiply,
+  not a lighting model.
+- **Real per-pixel depth-based overlap resolution** — two quads that
+  overlap in world XY (e.g. a character partly behind a tree) should
+  interleave correctly based on depth, not simply draw in scene-traversal
+  order. `SDL_Renderer` has no depth buffer/depth test at all.
+
+Both need a real GPU shader pipeline with a depth-stencil target and
+multiple simultaneous color outputs — i.e., an actual deferred-shading
+G-buffer (albedo, normal, depth) plus a lighting pass combining them. SDL3
+does have an API for this — `SDL_GPU`, its newer explicit graphics API
+(`SDL_GPUDevice`, `SDL_GPUShader`, MRT color attachments, a real
+depth-stencil target) — but nothing in wish exposes it.
+
+**Scope for this iteration**: SDL3 only, via a brand-new backend
+(`sdl3_gpu_renderer`, §12.5) built on `SDL_GPU`. The existing
+`sdl3_renderer` (forward, `SDL_Renderer`-based) is untouched and remains
+the default — deferred rendering is opt-in per `Viewport` (§12.3) and per
+process (`--renderer sdl3_gpu` instead of `--renderer sdl3`). The web
+renderer keeps forward rendering only; §12.4's `deferred_capable_renderer`
+interface is deliberately generic enough that a future WebGPU-based web
+backend could implement it later with no change to genie's own render
+code.
+
+**Non-goals**: shadows, physically-based shading, multi-pass post effects
+(bloom, SSAO, ...), a per-material shader-variant system (`material_asset`'s
+`"shader"` field stays an inert placeholder — every material still goes
+through one fixed pair of geometry/lighting shaders), and a real world-space
+near/far depth normalization (§12.8 has the concrete gap this leaves).
+
+### 12.2 Scene-graph additions
+
+- **`light_component`** (`src/scene/light_component.hpp/.cpp`) — see §5 for
+  the field list. World position/direction come from the owning `object`'s
+  pose, not stored redundantly — the same "derive, don't duplicate"
+  principle §5's `object::world_transform()` already establishes for every
+  other component. Lights are **not** inserted into `layer`'s
+  `quad_tree<mesh_cell_ref>` (that index is mesh-cell-shaped, and a light
+  has no mesh) and have no spatial index of their own: the lighting pass
+  (§12.6) walks every light in the scene's visible layers each frame via
+  the new `layer::for_each_descendant()` (below). A deliberate v1 scope
+  limit — the same "reusable but not yet needed" posture §7.2 already
+  takes toward `layer` someday holding a second `quad_tree` for collision.
+- **`material_asset::normal_texture` / `depth_texture`** (§4) — optional,
+  default-null `texture_asset` references, resolved by the geometry pass
+  (§12.6) exactly like the existing `texture` field. A material that
+  doesn't set them gets a shared flat-normal/zero-depth-offset placeholder
+  (`deferred_capable_renderer::create_solid_texture()`, §12.4) instead of a
+  shader branch, so the fragment shader always samples three textures
+  unconditionally.
+- **`pose_component::depth`** (§5) — the geometry pass's base depth for an
+  object's quad. No dedicated setter (see §5's rationale).
+- **`layer::for_each_descendant()`** (new) — visits every object in a
+  layer's subtree regardless of whether it carries a mesh cell, mirroring
+  `insert_subtree()`/`mark_subtree_dirty()`'s recursion shape but kept as
+  its own method rather than a shared refactor of those (existing, tested
+  code) — needed because `light_component` objects have no mesh cell to
+  hang a quad-tree entry off of.
+
+### 12.3 Viewport `render_mode` and the dispatch split
+
+`Viewport` gained `"render_mode"` (§6). `render_viewport()` — the one
+function actually registered in the `render_fn_map` (`{"Viewport"_key.id,
+render_viewport}}`, unchanged since §6) — is now a thin dispatcher:
+
+```cpp
+void render_viewport(imgui_renderer& r, const ui_element& node, const context& s) {
+  auto mode = node.get_as<key_t>("render_mode"_key, "Forward"_key);
+  if (mode.id == "Deferred"_key.id) {
+    render_viewport_deferred(r, node, s);
+    return;
+  }
+  render_viewport_forward(r, node, s);
+}
+```
+
+`render_viewport_forward()` is §7's function, renamed verbatim — no logic
+changes, confirmed by the existing `test_genie_ui_renderer.cpp` suite
+passing unmodified against it. `render_viewport_deferred()` is new (§12.6).
+Both are declared in `genie_ui_renderer.hpp` (not just reachable through
+the dispatcher) so tests can call either directly without depending on a
+`Viewport` node's field.
+
+### 12.4 `deferred_capable_renderer` — a genie-owned interface, not a wish change
+
+The obvious design would add generic GPU-pass primitives to wish's
+`imgui_renderer` (mirroring how `begin_render_target()`/`flush_draw_list()`
+were added there in §7.1) and build `sdl3_gpu_renderer` inside the wish
+submodule. That turned out to be unnecessary: direct inspection of wish's
+actual source shows `wish::renderer` (`src/server/renderer.hpp`) is already
+a genuinely abstract, fully public-virtual base — `imgui_renderer` is one
+concrete implementation of it, `sdl3_renderer`/`web_renderer` are ordinary
+subclasses with zero special-casing anywhere in `wish::server`/
+`wish::standalone` (both accept a plain `std::unique_ptr<renderer>`), the
+`imgui_renderer` constructor does no SDL-specific work at all (every
+backend's own `setup()` does that), SDL3 is linked `PUBLIC` in wish's CMake
+(so genie already gets it transitively), and wish's vendored ImGui
+submodule already ships `imgui_impl_sdlgpu3.h/.cpp` — just never compiled
+by wish, since no wish-level backend needs it. wish's own README documents
+implementing `wish::renderer`'s interface as the intended way to add a new
+backend.
+
+**Conclusion: the whole deferred backend is 100% genie-side code.** No
+changes to `extern/wish` were needed, and there is no separate wish-review/
+submodule-bump cycle for this feature (contrast with §9's bison change,
+which *did* need one).
+
+`src/render/deferred_renderer.hpp` defines a small, pure-abstract,
+genie-owned interface:
+
+```cpp
+using gpu_target_group = void*;   // opaque: a bound set of color+depth attachments
+using gpu_pipeline_id  = void*;   // opaque: a compiled graphics pipeline
+
+struct gpu_vertex_attr { enum class format { float2, float3, float4 } fmt; uint32_t offset; };
+struct gpu_shader_desc {
+  enum class shader_stage { vertex, fragment } stage;
+  std::vector<uint8_t> bytecode;      // SPIR-V, for sdl3_gpu_renderer (§12.7)
+  std::string entry_point = "main";
+  uint32_t sampler_count = 0;
+  uint32_t uniform_buffer_size = 0;
+};
+struct gpu_pipeline_desc {
+  gpu_shader_desc vertex_shader, fragment_shader;
+  std::vector<gpu_vertex_attr> vertex_layout;
+  uint32_t vertex_stride = 0;
+  int color_target_count = 1;
+  bool depth_test = false, depth_write = false;
+};
+struct gpu_pass_desc { int width, height, color_count = 1; bool depth_stencil = false; };
+
+class deferred_capable_renderer {
+ public:
+  virtual ~deferred_capable_renderer() = default;
+  virtual gpu_target_group begin_gpu_pass(const gpu_pass_desc&) = 0;
+  virtual void end_gpu_pass() = 0;
+  virtual gpu_pipeline_id create_gpu_pipeline(const gpu_pipeline_desc&) = 0;
+  virtual void draw_gpu(gpu_pipeline_id, const void* vertex_data, int vertex_count,
+      const uint16_t* indices, int index_count, const std::vector<ImTextureID>& textures,
+      const void* uniform_data = nullptr, size_t uniform_bytes = 0) = 0;
+  virtual ImTextureID gpu_target_texture(gpu_target_group, int color_index) = 0;
+  virtual ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) = 0;
+};
+```
+
+This mirrors the wish/genie split in spirit even though it's not a wish
+class: it knows nothing about "albedo," "normal," or "light" — only "N
+color attachments," "a compiled pipeline for these bytes/layout," "draw
+this vertex data." All scene-specific meaning lives in
+`render_viewport_deferred()` (§12.6). `render_viewport_deferred()`
+`dynamic_cast`s the `wish::imgui_renderer&` it's handed to this interface;
+a null result (the active renderer doesn't implement it) is the same
+safe-no-op §7's forward path already has for a headless renderer, per §6.
+This is genie's own extension seam for a future web/WebGPU deferred
+backend — that backend would implement this same interface alongside
+`wish::web_renderer`, with no change to this file.
+
+### 12.5 `sdl3_gpu_renderer` (`src/render/sdl3_gpu_renderer.hpp/.cpp`)
+
+`class sdl3_gpu_renderer : public wish::imgui_renderer, public
+deferred_capable_renderer` — a fully generic `wish::renderer` (constructible
+and handed to `wish::standalone`/`wish::server` exactly like
+`wish::sdl3_renderer`) that additionally implements the five GPU-pass
+primitives above. Implements the base `renderer`/`imgui_renderer` contract
+precisely (this needed real-build verification to get right — the
+constructor-time-authored version had several mismatches against the
+actual base signatures, since it was written before `extern/wish`'s
+submodules were available; see §12.8's "what a real build caught"):
+
+- `setup()`/`teardown()`: `SDL_Init`, `SDL_CreateWindow`,
+  `SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, ...)`,
+  `SDL_ClaimWindowForGPUDevice`, a default linear-filtering
+  `SDL_GPUSampler`, `ImGui::CreateContext()`, `ImGui_ImplSDL3_InitForSDLGPU()`,
+  `ImGui_ImplSDLGPU3_Init()`.
+- `bool should_quit() const` / `bool poll_events()`: track a `quit_` atomic
+  flag set on `SDL_EVENT_QUIT`, same shape as `sdl3_renderer`'s.
+- `begin_frame()`: acquires the frame's `SDL_GPUCommandBuffer`, then
+  forwards to `imgui_renderer::begin_frame()` for `ImGui::NewFrame()` —
+  matching `sdl3_renderer::begin_frame()`'s own "backend-specific
+  new-frame calls, then delegate to the base" pattern.
+- `end_frame()`: `ImGui::Render()`, `SDL_WaitAndAcquireGPUSwapchainTexture()`
+  (note: returns `bool`, writes the acquired texture through an
+  `SDL_GPUTexture**` out-parameter — not a direct return value),
+  `ImGui_ImplSDLGPU3_PrepareDrawData()`/`RenderDrawData()` into one
+  `SDL_GPURenderPass` targeting the swapchain texture, then submits the
+  command buffer once.
+- `get_or_load_texture()`: stb_image decode + `SDL_GPU` texture upload via
+  a transfer buffer (a different `ImTextureID` handle shape than
+  `sdl3_renderer`'s `SDL_Texture*`).
+- `begin_render_target()`/`end_render_target()`/`flush_draw_list()` (the
+  old forward-only virtuals): left at `imgui_renderer`'s base no-op —
+  not required for deferred rendering; only needed if a `Forward`-mode
+  `Viewport` is ever pointed at this backend.
+- The five `deferred_capable_renderer` methods: implemented against
+  `SDL_CreateGPUShader`/`SDL_CreateGPUGraphicsPipeline`/
+  `SDL_BeginGPURenderPass` (N `SDL_GPUColorTargetInfo` + an
+  `SDL_GPUDepthStencilTargetInfo`)/`SDL_DrawGPUIndexedPrimitives`, with
+  `create_gpu_pipeline()`/`begin_gpu_pass()` each keyed by an FNV-1a
+  content hash (of the shader bytecode + vertex layout, and of the pass
+  shape, respectively) so repeated per-frame calls reuse cached
+  `SDL_GPUGraphicsPipeline*`/render-target textures instead of recreating
+  them. G-buffer color targets use `SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM`;
+  the depth-stencil target uses `SDL_GPU_TEXTUREFORMAT_D32_FLOAT`.
+
+**Build wiring** (`src/CMakeLists.txt`, gated behind
+`GENIE_ENABLE_SDL3_GPU`, default `OFF`): compiles
+`src/render/sdl3_gpu_renderer.cpp` plus wish's vendored-but-normally-unbuilt
+`imgui_impl_sdlgpu3.cpp` directly from `extern/wish/extern/imgui/backends/`
+(its header is already reachable via `imgui_core`'s existing `PUBLIC`
+`backends/` include dir, transitively public through `wish_server` — only
+the `.cpp` needed adding as a source). `app/main.cpp`'s `make_renderer()`
+gains a `--renderer sdl3_gpu` branch constructing `genie::sdl3_gpu_renderer`
+directly (no `render_fn_map` change — `{"Viewport"_key.id,
+render_viewport}}` is identical across all three backends, since
+`render_viewport()` is the one dispatcher reading `render_mode` at draw
+time, §12.3).
+
+### 12.6 genie's deferred passes (`render_viewport_deferred()`, `genie_ui_renderer.cpp`)
+
+Shares §7's early-out checks (width/height, scene lookup) and the same
+`resolve_texture()`/`layer::query()`/`mesh_component::local_cell_rect()`/
+`material_component::resolved_material()` helpers the forward path uses —
+only the draw step differs.
+
+**Geometry pass**: `begin_gpu_pass({width, height, color_count=3,
+depth_stencil=true})` — three color attachments (albedo, normal,
+depth-as-color) plus a real depth-stencil target. For each visible mesh
+cell (same `layer::query(camera_rect)` traversal as §7.4): resolves
+`texture`/`normal_texture`/`depth_texture` (falling back to a shared flat-
+normal/zero-depth placeholder via `create_solid_texture()` when unset),
+reads `pose_component::"depth"` as the quad's base depth, builds 4
+`{clip_x, clip_y, u, v, base_depth}` vertices (world → screen, the same
+math `render_viewport_forward`'s `to_screen()` lambda uses, then screen →
+clip-space NDC), and issues one `draw_gpu()` call per cell (one draw call
+per quad in v1 — batching into one shared vertex buffer/draw call is a
+follow-on perf optimization, not required for correctness). The geometry
+fragment shader (§12.7) writes albedo·tint / normal / `base_depth +
+depth_offset` to the three color targets *and* that same summed value as
+the real fragment depth output (`gl_FragDepth`) — this is the mechanism
+that makes two overlapping quads interleave by actual depth instead of
+draw order (subject to §12.8's normalization caveat).
+
+**Lighting pass**: `begin_gpu_pass({width, height, color_count=1,
+depth_stencil=false})`. Lights are collected via
+`for_each_layer_ordered()` + the new `layer::for_each_descendant()`,
+picking out objects with a `LightComponent`; each light's world position
+comes from `object::world_transform()`, and a directional light's
+direction from applying that same transform to `{0, -1}`
+(`transform2d::apply_vector()`). Packed into a capped array (16 — same
+"don't build for hypothetical scale" reasoning as `light_component`'s own
+lack of a spatial index) inside a uniform struct also carrying the
+camera's position/zoom/viewport size (so the lighting fragment shader can
+reconstruct each pixel's world XY from screen UV — the inverse of the
+geometry pass's world→screen mapping). A full-screen quad
+(`draw_gpu()` with 4 hardcoded clip-space vertices) samples the geometry
+pass's three G-buffer textures (`gpu_target_texture(gbuffer, 0/1/2)`) plus
+this uniform buffer; the fragment shader (§12.7) sums each light's
+`N·L`-weighted, range-attenuated contribution.
+
+**Composite**: identical tail to the forward path —
+`ImGui::ImageWithBg(lit_tex, ..., tint_col=(gamma,gamma,gamma,1))`, reusing
+the existing gamma post-process unchanged. `"scene_will_render"` dispatches
+before the geometry pass; `"scene_rendered"` dispatches after *both* passes
+complete (not just geometry) — for a two-pass pipeline, "rendered" should
+mean fully lit, not just geometry-drawn.
+
+### 12.7 Shaders (`src/imgui/shaders/*.glsl`, `cmake/CompileShader.cmake`)
+
+Four GLSL sources, `#version 450`: `geometry.vert/frag.glsl` (the geometry
+pass above) and `lighting.vert/frag.glsl` (the lighting pass above).
+Compiled to SPIR-V at build time via `glslc` (Ubuntu/Debian: `apt-get
+install glslc`, part of the `shaderc` package — confirmed available and
+sufficient; no Vulkan SDK install needed) and embedded as C++ byte arrays
+via `cmake/bin2header.cmake` (a standalone `cmake -P` script using
+`file(READ ... HEX)` + a regex substitution, run as a build-time custom
+command since the `.spv` input doesn't exist at configure time).
+`genie_shaders.hpp/.cpp` wraps the generated headers as
+`std::vector<uint8_t>` accessors so `genie_ui_renderer.cpp` never
+references the generated headers' build-directory paths directly.
+
+**A real naming bug this caught**: `get_filename_component(... NAME_WE)`
+strips the *longest* extension, so `geometry.vert.glsl` and
+`geometry.frag.glsl` both collapsed to the intermediate name `geometry`,
+colliding on the same `.spv` output path (and likewise for the lighting
+pair) — `cmake/CompileShader.cmake`'s intermediate filenames now fold in
+the shader stage to stay unique.
+
+### 12.8 Open items
+
+- **No world-space near/far depth normalization.** The geometry fragment
+  shader writes `pose_component::depth + depth_texture offset` directly to
+  `gl_FragDepth`, with no remapping step. SDL_GPU's Vulkan backend clamps
+  an out-of-`[0,1]` depth output before the depth test runs — a value that
+  clamps to `1.0` (the depth-stencil target's clear value) fails a strict
+  `LESS` comparison against that same `1.0` and is silently discarded (this
+  was hit and diagnosed during manual verification, §12.9). Every
+  `pose_component::depth` feeding this pipeline must currently stay within
+  roughly `[0, 1]` minus the `depth_texture`'s own maximum sampled offset.
+  A real fix would normalize world/scene depth into `[0,1]` via a
+  configured near/far range (e.g. a per-`Viewport` or per-scene setting)
+  before the fragment shader's final write — not implemented yet.
+- **A flat surface's default normal effectively faces "away from the
+  camera" given the depth convention above.** The placeholder normal
+  `(0,0,1)` combines with "smaller depth = closer to camera" such that a
+  light needs a *larger* depth value than the surfaces it illuminates to
+  get a positive `N·L` at all (a light "level with" a flat, unlit surface
+  in the depth axis gets exactly `N·L ≈ 0`). This is mathematically
+  consistent with treating depth as a real spatial axis (which is what
+  makes real depth-varying relief via `depth_texture` meaningful) but is a
+  non-obvious authoring constraint for scene builders — worth revisiting
+  if it proves confusing in practice, but not changed here since it's a
+  legitimate consequence of §12.6's design, not a bug.
+- **Uniform buffer alignment.** `gpu_light_uniform`/`gpu_lighting_uniforms`
+  (`genie_ui_renderer.cpp`) are hand-packed into 16-byte groups to match
+  `lighting.frag.glsl`'s `std140` uniform block layout by construction
+  (verified via `static_assert(sizeof(gpu_light_uniform) == 64, ...)` and
+  the shaders' matching field comments) — this held up under the real
+  build in §12.9, but there's no automated cross-check between the two
+  independently-maintained layouts; keep them in sync by hand if either
+  changes.
+- **CI/build-machine GPU availability.** `sdl3_gpu_renderer` needs a real
+  Vulkan device (or a software one — `mesa-vulkan-drivers`/lavapipe worked
+  fine for §12.9's manual verification) to actually run; most CI runners
+  have neither by default. The mocked `test_genie_ui_renderer_deferred.cpp`
+  suite (§12.9) is the always-run correctness net and needs neither a GPU
+  nor even `sdl3_gpu_renderer` itself — only `GENIE_ENABLE_SDL3_GPU=ON`
+  (i.e. `glslc`) to compile the deferred code path it exercises.
+- **Batching.** One `draw_gpu()` call per visible mesh cell in the geometry
+  pass (§12.6) — fine for this iteration's scene sizes, but a real
+  performance pass would batch multiple cells sharing a pipeline into one
+  vertex/index buffer and draw call.
+- **Web/WebGPU deferred backend** — explicitly out of scope (§12.1), but
+  `deferred_capable_renderer` (§12.4) needs no change to support one later:
+  a future backend implements the same five methods alongside
+  `wish::web_renderer`.
+
+### 12.9 Verification
+
+Unlike most of this document's sections, this one was verified against a
+**real local build**, not just written and reviewed: `extern/wish`'s full
+submodule tree was initialized (including working around one unrelated,
+pre-existing bug — a stale `extern/asio` gitlink in the pinned `bison`
+commit with no matching `.gitmodules` entry, genuinely unreferenced by any
+bison source/CMake file, safely skipped), `glslc` and
+`mesa-vulkan-drivers` (a software Vulkan/lavapipe implementation) were
+installed, and:
+
+- The full test suite (314 tests, including the new
+  `test_genie_ui_renderer_deferred.cpp` mocked suite) passes with
+  `GENIE_ENABLE_SDL3_GPU=ON`.
+- `./build/app/genie --renderer sdl3_gpu`, run under Xvfb and screenshotted
+  via ImageMagick, actually renders: the demo's classic 2x2 texture grid is
+  visibly lit by the scene's point light, and a demo-only overlapping
+  "Tree"/"Character" quad pair (added to `app/main.cpp` specifically to
+  exercise this) renders as a smoothly-shaded, visibly domed surface —
+  direct visual proof the per-pixel `normal_texture` and `depth_texture`
+  are actually sampled and affect the output (a flat-quad overlap
+  resolved only by draw order would show a hard rectangular edge, not a
+  radial shading gradient).
+- This real-build pass caught and fixed several bugs no amount of
+  read-through review had: the `should_quit()`/`poll_events()` signature
+  mismatches against `wish::renderer`'s actual contract (§12.5), the
+  `SDL_WaitAndAcquireGPUSwapchainTexture()` return-value/out-parameter
+  mismatch (§12.5), a missing `create_gpu_transfer_buffer_and_fill()`
+  helper that was called but never implemented, the shader-filename
+  collision (§12.7), and the depth-clamping issue (§12.8's first item) —
+  underscoring why this section exists separately from the rest: a
+  deferred GPU pipeline authored without a working build against the real
+  headers is a plausible-looking sketch, not a verified design.
