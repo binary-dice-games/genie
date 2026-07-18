@@ -11,4 +11,7 @@ if(WISH_ENABLE_SDL3)
   )
   target_link_libraries(genie PRIVATE genie_engine gflags)
   set_target_properties(genie PROPERTIES FOLDER app)
+  # Lets the demo scene (main.cpp) locate the checked-in resources/*.png
+  # textures at runtime regardless of the process's working directory.
+  target_compile_definitions(genie PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
 endif()

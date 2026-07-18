@@ -3,7 +3,11 @@
 ## Running the genie app
 
 The `genie` app runs in standalone mode: server and client fused into one
-process, no transport, always windowed via SDL3.
+process, no transport, always windowed via SDL3. It builds a small demo
+scene on startup -- a `Window` containing a `Viewport` showing four textured
+quads (one per icon in [resources/](../resources), laid out in a 2x2 grid
+with varied position/rotation/scale) -- so a manual run has something to
+look at.
 
 ```sh
 # Linux / MSYS2
