@@ -86,7 +86,7 @@ constexpr SDL_GPUTextureFormat kDepthStencilFormat = SDL_GPU_TEXTUREFORMAT_D32_F
 } // namespace
 
 sdl3_gpu_renderer::sdl3_gpu_renderer(
-    const char* title, int width, int height, float font_size, const bdg::wish::render_fn_map& extra_render_fns)
+    const char* title, int width, int height, int font_size, const bdg::wish::render_fn_map& extra_render_fns)
     : imgui_renderer(extra_render_fns), title_(title), width_(width), height_(height), font_size_(font_size) {}
 
 sdl3_gpu_renderer::~sdl3_gpu_renderer() {
@@ -177,22 +177,28 @@ void sdl3_gpu_renderer::teardown() {
   window_ = nullptr;
 }
 
-bool sdl3_gpu_renderer::should_quit() {
-  return false; // set by poll_events() on SDL_EVENT_QUIT; see poll_events()
+bool sdl3_gpu_renderer::should_quit() const {
+  return quit_.load(std::memory_order_acquire);
 }
 
-void sdl3_gpu_renderer::poll_events() {
+bool sdl3_gpu_renderer::poll_events() {
+  bool activity = false;
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
     ImGui_ImplSDL3_ProcessEvent(&event);
+    if (event.type == SDL_EVENT_QUIT)
+      quit_.store(true, std::memory_order_release);
+    else
+      activity = true;
   }
+  return activity || quit_.load(std::memory_order_acquire);
 }
 
 void sdl3_gpu_renderer::begin_frame() {
   cmd_ = SDL_AcquireGPUCommandBuffer(device_);
   ImGui_ImplSDLGPU3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
-  ImGui::NewFrame();
+  imgui_renderer::begin_frame(); // -> ImGui::NewFrame()
 }
 
 void sdl3_gpu_renderer::end_frame() {
@@ -200,8 +206,9 @@ void sdl3_gpu_renderer::end_frame() {
   ImDrawData* draw_data = ImGui::GetDrawData();
 
   Uint32 sw = 0, sh = 0;
-  SDL_GPUTexture* swapchain_tex = SDL_WaitAndAcquireGPUSwapchainTexture(cmd_, window_, &sw, &sh);
-  if (swapchain_tex && cmd_) {
+  SDL_GPUTexture* swapchain_tex = nullptr;
+  bool acquired = SDL_WaitAndAcquireGPUSwapchainTexture(cmd_, window_, &swapchain_tex, &sw, &sh);
+  if (acquired && swapchain_tex && cmd_) {
     ImGui_ImplSDLGPU3_PrepareDrawData(draw_data, cmd_);
 
     SDL_GPUColorTargetInfo target{};

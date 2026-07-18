@@ -34,6 +34,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -56,15 +57,15 @@ namespace bdg::genie {
  */
 class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capable_renderer {
  public:
-  sdl3_gpu_renderer(const char* title, int width, int height, float font_size,
+  sdl3_gpu_renderer(const char* title, int width, int height, int font_size,
       const bdg::wish::render_fn_map& extra_render_fns = {});
   ~sdl3_gpu_renderer() override;
 
   // ── bdg::wish::renderer / imgui_renderer ────────────────────────────────
   void setup() override;
   void teardown() override;
-  bool should_quit() override;
-  void poll_events() override;
+  bool should_quit() const override;
+  bool poll_events() override;
   void begin_frame() override;
   void end_frame() override;
 
@@ -102,11 +103,12 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
   std::string title_;
   int width_ = 0;
   int height_ = 0;
-  float font_size_ = 16.0f;
+  int font_size_ = 16;
 
   SDL_Window* window_ = nullptr;
   SDL_GPUDevice* device_ = nullptr;
   SDL_GPUSampler* default_sampler_ = nullptr;
+  std::atomic<bool> quit_{false};
 
   // One command buffer per frame: begin_frame() acquires it, every
   // begin_gpu_pass()/end_gpu_pass() pair (the deferred passes) and finally

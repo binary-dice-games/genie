@@ -21,8 +21,12 @@ if(NOT GENIE_GLSLC)
 endif()
 
 function(genie_compile_shader_to_header GLSL_SOURCE STAGE VAR_NAME OUT_HEADER)
+  # NAME_WE strips the *longest* extension, so "geometry.vert.glsl" and
+  # "geometry.frag.glsl" (a vertex/fragment pair sharing one base name) both
+  # collapse to "geometry" -- appending STAGE (already distinct per call)
+  # keeps the two intermediate .spv paths from colliding.
   get_filename_component(shader_name "${GLSL_SOURCE}" NAME_WE)
-  set(spv_file "${CMAKE_CURRENT_BINARY_DIR}/${shader_name}.spv")
+  set(spv_file "${CMAKE_CURRENT_BINARY_DIR}/${shader_name}_${STAGE}.spv")
 
   add_custom_command(
     OUTPUT "${spv_file}"
