@@ -386,6 +386,13 @@ int main(int argc, char** argv) {
     hierarchy.set(std::move(params)).get();
   }
 
+  // The inspector window has no client-visible fields to set -- it reads
+  // whatever hierarchy_window's editor_manager::select() last selected
+  // directly from genie::context (see src/editor/DESIGN.md). Positioned
+  // (in inspector_window.cpp's own layout) below the hierarchy window so
+  // the two don't default to overlapping screen positions.
+  auto inspector = game.instantiate("genie"_key, "InspectorWindow"_key).get();
+
   while (!game.should_quit()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
   }

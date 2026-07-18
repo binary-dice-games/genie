@@ -2,8 +2,10 @@
 /**
  * @file editor_command.hpp
  * @brief The editor's undo/redo command primitives: create/remove an
- *        object, set a field, and call a method -- exactly the three kinds
- *        `bison::dynamic` supports (see `src/editor/DESIGN.md`).
+ *        object, attach/detach a component, set a field, and call a
+ *        method -- the three kinds `bison::dynamic` supports (see
+ *        `src/editor/DESIGN.md`), plus the component-attachment pair
+ *        needed to make components themselves addable/removable.
  */
 #pragma once
 
@@ -22,11 +24,14 @@ class context;
  * @brief Base type for the editor's undo/redo command queue
  * (`editor_manager`).
  *
- * Exactly three primitive kinds exist, per the editor's design contract:
- * `create_object_command`/`remove_object_command` (create/remove an
- * object), `set_field_command` (set a field), and `call_method_command`
- * (call a method). Every scene mutation the editor makes -- regardless of
- * which UI action triggered it -- goes through one of these four concrete
+ * Three primitive kinds exist, per the editor's design contract:
+ * create/remove (an object via `create_object_command`/
+ * `remove_object_command`, or a component via `add_component_command`/
+ * `remove_component_command` -- the same "create/remove" kind applied one
+ * level deeper in the object's tree), `set_field_command` (set a field, on
+ * an object or on one of its components), and `call_method_command` (call
+ * a method). Every scene mutation the editor makes -- regardless of which
+ * UI action triggered it -- goes through one of these six concrete
  * subclasses; there is no generic closure-based command type.
  */
 class editor_command {
@@ -135,23 +140,87 @@ class remove_object_command : public editor_command {
 };
 
 /**
- * @brief Sets a single field on an object to a new value, capturing the
- * prior value for undo.
+ * @brief Attaches a new default-constructed component to an object.
+ *
+ * The component class must already be registered in the `"genie"` namespace
+ * with `"Component"_key` as its parent (every real component class is --
+ * see `src/scene/component.hpp`); the Inspector's "Add Component" list is
+ * built by reflecting over the class registry for exactly this property,
+ * never by hardcoding a class name (see `src/editor/DESIGN.md`).
+ */
+class add_component_command : public editor_command {
+ public:
+  /**
+   * @param target           Object to attach the component to.
+   * @param component_class  Registered class key of the component to
+   *                         create (e.g. `"PoseComponent"_key`).
+   */
+  add_component_command(object_ref target, bison::key_t component_class);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  object_ref target_;
+  bison::key_t component_class_;
+};
+
+/**
+ * @brief Detaches a component from an object, capturing its field values
+ * (via a clone) for undo.
+ */
+class remove_component_command : public editor_command {
+ public:
+  /**
+   * @param target           Object to detach the component from.
+   * @param component_class  Registered class key of the component to
+   *                         remove.
+   */
+  remove_component_command(object_ref target, bison::key_t component_class);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  object_ref target_;
+  bison::key_t component_class_;
+  /// Captured by the first redo() call (a deep clone_ptr() of the removed
+  /// component, preserving any field edits made before removal) so undo()
+  /// can restore it exactly. Explicitly null-initialized -- see
+  /// `create_object_command::created_object_`'s doc comment on why
+  /// `bison::dynamic_ptr`'s default construction can't be relied on to be
+  /// null.
+  bison::dynamic_ptr removed_clone_{nullptr};
+};
+
+/**
+ * @brief Sets a single field on an object (or on one of its attached
+ * components) to a new value, capturing the prior value for undo.
  */
 class set_field_command : public editor_command {
  public:
   /**
-   * @param target      Object whose field to set.
-   * @param field_name  Field key to set.
-   * @param new_value   New value, held as a single-entry wrapper
-   *                    (`new_value[field_name] = ...`, set by the caller)
-   *                    so it can carry any of `bison::field`'s value types
-   *                    generically -- the same "carry one field value
-   *                    around as a whole `dynamic`" idiom already used for
-   *                    RMI method params/event payloads elsewhere in this
-   *                    codebase.
+   * @param target          Object whose field to set.
+   * @param field_name      Field key to set.
+   * @param new_value       New value, held as a single-entry wrapper
+   *                        (`new_value[field_name] = ...`, set by the
+   *                        caller) so it can carry any of `bison::field`'s
+   *                        value types generically -- the same "carry one
+   *                        field value around as a whole `dynamic`" idiom
+   *                        already used for RMI method params/event
+   *                        payloads elsewhere in this codebase.
+   * @param component_class If set, @p field_name is set on the attached
+   *                        component registered under this class key
+   *                        (via `object::find_component()`) instead of on
+   *                        @p target itself -- still conceptually "a field
+   *                        in the object's tree," just one level deeper, so
+   *                        this stays the same command kind rather than a
+   *                        separate one (see `src/editor/DESIGN.md`).
    */
-  set_field_command(object_ref target, bison::key_t field_name, bison::dynamic new_value);
+  set_field_command(object_ref target, bison::key_t field_name, bison::dynamic new_value,
+                     std::optional<bison::key_t> component_class = std::nullopt);
 
   void redo(context& ctx) override;
   void undo(context& ctx) override;
@@ -163,6 +232,7 @@ class set_field_command : public editor_command {
   bison::dynamic new_value_;
   bison::dynamic old_value_;
   bool captured_{false};
+  std::optional<bison::key_t> component_class_;
 };
 
 /**

@@ -1,13 +1,19 @@
-# src/editor — Architecture & Design (Iteration 1: Hierarchy Window)
+# src/editor — Architecture & Design
 
 ## 1. Overview
 
-`src/editor/` is the first slice of a Unity/Godot-style game editor for
-genie. This iteration adds exactly one UI component — a **Hierarchy
-window** that visualizes a scene's layer/object tree, lets the user select
-a node, and create/remove `object`s — plus the infrastructure every future
-editor component builds on: an undoable command queue and a stable
-object-addressing scheme.
+`src/editor/` is a Unity/Godot-style game editor for genie, built
+incrementally:
+
+- **Iteration 1** (§2-§7): a **Hierarchy window** that visualizes a scene's
+  layer/object tree, lets the user select a node, and create/remove
+  `object`s — plus the infrastructure every editor component builds on: an
+  undoable command queue and a stable object-addressing scheme.
+- **Iteration 2** (§9): an **Inspector window** that shows every component
+  attached to the selected object and its fields (name, description, type,
+  value — via reflection over `bison::dynamic`'s class registry, never
+  hardcoded), lets the user edit field values, and attach/detach
+  components.
 
 Two architectural rules apply to every editor component, present and
 future, and are enforced by this iteration's design rather than left as
@@ -26,12 +32,14 @@ to genie's normal single-root-`DESIGN.md` convention (see root
 [CLAUDE.md](../../CLAUDE.md)), because the editor is a distinct subsystem
 layered on top of the runtime engine rather than part of it.
 
-**Explicit non-goals for this iteration:**
+**Explicit non-goals (still open after iteration 2):**
 - Reparenting/drag-and-drop in the Hierarchy window (create/remove only).
-- An Inspector window (the `"on_editor_select_object"` channel exists so one
-  can subscribe later without any change here).
 - Multi-selection.
 - Prefabs, scene save/load from the editor itself.
+- An asset/object-reference picker for non-scalar component fields (§9
+  renders these read-only for now).
+- Per-component collapse/expand in the Inspector (§9 explains why this was
+  tried and reverted).
 
 ## 2. Object addressing — stable id, not a positional path
 
@@ -175,8 +183,10 @@ here rather than solved speculatively.
 
 ## 5. Command types
 
-`src/editor/editor_command.hpp/.cpp` — exactly the three primitive kinds
-plus method-call, matching what `bison::dynamic` can express:
+`src/editor/editor_command.hpp/.cpp` — three primitive kinds, matching what
+`bison::dynamic` can express, plus the component-attachment pair iteration
+2 added as the same "create/remove" kind applied one level deeper in an
+object's tree:
 
 ```cpp
 class editor_command {
@@ -185,16 +195,38 @@ class editor_command {
   virtual void undo(context&) = 0;
   virtual std::string description() const = 0;
 };
-class create_object_command;  // parent (layer key, optional parent object_ref), new object's name
-class remove_object_command;  // target object_ref; clones before removal for undo
-class set_field_command;      // target object_ref, field key, new value; captures old value on first redo
-class call_method_command;    // target object_ref, redo method+params, undo method+params (caller-supplied inverse)
+class create_object_command;      // parent (layer key, optional parent object_ref), new object's name
+class remove_object_command;      // target object_ref; clones before removal for undo
+class add_component_command;      // target object_ref, component class key
+class remove_component_command;   // target object_ref, component class key; clones before removal for undo
+class set_field_command;          // target object_ref [+ optional component class], field key, new value
+class call_method_command;        // target object_ref, redo method+params, undo method+params (caller-supplied inverse)
 ```
 
-`call_method_command` is not exercised by the Hierarchy window in this
-iteration — included now so the "three kinds" model is complete for
-whatever needs it next (e.g. a future Inspector editing a component field
-via a setter method rather than a raw field write).
+`call_method_command` is not exercised by any UI component yet — included
+so the "three kinds" model is complete for whatever needs it next (e.g. an
+Inspector action button that isn't a plain field edit).
+
+`add_component_command`/`remove_component_command` (§9) don't reuse
+`create_object_command`/`remove_object_command`'s bodies — components have
+no quad-tree presence, no stable id, no `scene::reindex_objects()` — but
+follow the exact same shape: `add_component_command::redo()` calls
+`dynamic::create_instance("genie"_key, component_class)` (the registered
+factory, same mechanism `dynamic::instantiate<T>()` uses, just resolved by
+key at runtime) then `object::set_component()`; `undo()` calls the
+already-existing `remove_collection_entry()` on the `"components"` field
+(the exact same collection primitive `remove_object_command` already used
+on `"children"`/`"objects"` — no new engine-level code needed).
+`remove_component_command::redo()` clones the found component (preserving
+any field edits) before removing, mirroring `remove_object_command`.
+
+`set_field_command` gained an optional `component_class` parameter in
+iteration 2 rather than becoming a fourth "set component field" command
+type — a component field is still conceptually "a field in the object's
+tree," just one level deeper. When set, `redo()`/`undo()` resolve through
+`object::find_component(component_class)` instead of operating on the
+object directly; the existing 3-argument constructor still works
+unchanged.
 
 Two helpers shared by the create/remove pair (`editor_command.cpp`,
 anonymous namespace):
@@ -334,3 +366,119 @@ dispatch event flow described in §4, with observed latency of a single
 `on_event()` call (well under the 0.2s poll interval used to confirm it),
 not the "up to one render frame" the original per-frame-pump design would
 have implied.
+
+## 9. `inspector_window` (Iteration 2) — a reflection-driven property panel
+
+`src/editor/inspector_window.hpp/.cpp`, registered as `"InspectorWindow"`
+in the `"genie"` namespace. Built the same way `hierarchy_window` is
+(`wish::form`, hardcoded JSON layout, reads `genie::context` directly
+in-process, subscribes to *both* `"on_editor_select_object"_key` and
+`"on_editor_scene_changed"_key` so field edits/undo from elsewhere or the
+selected object being removed by the Hierarchy window also refresh this
+window), mirroring its enqueue-then-dispatch event flow (§4) exactly —
+`on_event()` dispatches after releasing its own lock, never from inside a
+render function.
+
+### Reflection, not hardcoding
+
+Every field row (name, description, type, current value) and the list of
+attachable component classes are derived entirely from `bison::dynamic`'s
+existing reflection API at runtime — no component class name or field name
+appears anywhere in this file:
+
+- **Field metadata** comes from the **class prototype**, not the live
+  instance: an instance's own field map only contains explicitly-written
+  keys until first read (`dynamic`'s lazy prototype-chain caching), so a
+  freshly-attached component's untouched fields wouldn't enumerate via
+  `forEach()` on the instance. `find_class_prototype(ns, klass)` (a local
+  helper mirroring `dynamic::create_instance()`'s own registry lookup,
+  minus calling the factory) resolves the prototype; `proto->forEach(...)`
+  enumerates every registered field with its `attr<DisplayName>`/
+  `attr<Description>` attributes (skipping the `CLASS`/`PARENT`/`NAMESPACE`
+  bookkeeping keys) — the exact traversal `bison::build_display_dict()`
+  itself uses, applied to one component instead of the whole registry. The
+  *value* is then read from the live instance via `comp[field_key]`, which
+  *does* walk the prototype chain (unlike raw `forEach()`) and correctly
+  returns the instance's override or the prototype's default.
+- **Field type** is queried via `field::is<T>()` against `field_base`'s
+  fixed alternative list, mapped to a widget: `bool`→`Checkbox`,
+  `int32_t`→`InputInt`, `float`→`InputFloat`, `std::string`→`InputText`;
+  everything else (`key_t`, `hash_t`, `dynamic_ptr`, vector types) → a
+  read-only `Label` showing name/type/value as text (no picker UI this
+  iteration — e.g. `LightComponent::"light_type"`, a `key_t`, renders this
+  way today). Each editable widget's own `"label"` field is set to
+  `"<DisplayName> (<type>)"` so the type is visible without a second
+  widget; the field's `Description` (if any) renders as a small secondary
+  `Label` line beneath it.
+- **Attachable component classes** ("Add Component" list) come from
+  `dynamic::getRegistry()` (already public), filtered to the `"genie"`
+  namespace's collection where `proto->as<key_t>(dynamic::PARENT) ==
+  "Component"_key` — every real component class already sets this in its
+  own `addClass()` call (`register_pose_component()` etc.) — excluding
+  classes already attached to the current object, sorted alphabetically by
+  `DisplayName`. Widgets' own `"changed"` payloads carry the new value
+  directly (`{"value": ...}`), so `on_field_changed()` reads
+  `payload["value"_key]` without re-querying the widget.
+
+### Widget rebuild and automation visibility
+
+Component sections and field widgets are rebuilt from scratch on every
+refresh (mirrors `hierarchy_window::rebuild_table_rows()`). Every
+dynamically-created widget gets a fresh `__wish_id` *and* a synthetic
+`context::ui_objects` path (`stamp_widget()`), tracked and erased before
+the next rebuild — the same two-registration requirement discovered at the
+end of iteration 1 (§ "Automation observability" above): a `__wish_id`
+stamp alone does not make a dynamically-created element visible to
+`get_tree()`.
+
+### No collapse/expand for component sections
+
+Each component section is a plain `VerticalLayout` (title `Label` +
+"Remove Component" `Button` + field rows), **always fully shown** — not a
+`TreeNode`/`CollapsingHeader`. Both were tried first (matching Unity's own
+collapsible-per-component convention) and both produced a **self-sustaining
+open/close oscillation** under this render pipeline: direct instrumentation
+of `imgui_ui_renderer.cpp`'s `render_tree_node()`/`render_collapsing_header()`
+showed `is_open` flipping on nearly every render of a freshly-rebuilt
+element (even with no user interaction), which fired a spurious `"toggled"`
+event, which triggered another rebuild, which fired another spurious
+toggle — an infinite refresh loop that made the section's own widgets'
+hit-test rects perpetually stale to automation queries (though the actual
+*rendering* was visually correct per direct screenshot inspection — this
+was a hit-test/event-delivery instability, not a visual bug). Root-causing
+this fully would mean changing wish's own renderer, which is out of scope
+here (see root `CLAUDE.md` on the bison/wish modification-approval
+workflow) — always showing every field sidesteps the instability entirely
+and is not a real loss for a first iteration. Revisit if per-component
+collapse/expand becomes a real requirement; the fix would need to live in
+`extern/wish/src/imgui/imgui_ui_renderer.cpp`, not here.
+
+### Wiring
+
+`src/server/genie_registry.cpp`: `register_inspector_window();` next to
+`register_hierarchy_window();`. `app/main.cpp`: instantiates
+`"InspectorWindow"` after `"HierarchyWindow"` (no client-visible fields to
+set — it reads whatever `editor_manager::select()` last selected). Its
+layout is positioned (`kInspectorLayout`'s `pos_x`/`pos_y`) below the
+Hierarchy window so the three windows (demo viewport, Hierarchy, Inspector)
+don't default to overlapping.
+
+### Verified
+
+10 C++ unit tests (`src/editor/tests/test_inspector_window.cpp`, same
+`tracking_server` harness as `test_hierarchy_window.cpp`) cover: empty/
+populated section lists, correct field name/type/value display, field
+edits going through `set_field_command` and undoing correctly, the
+add-component list excluding already-attached classes, add/remove
+round-tripping through `editor_manager` with undo, and fields staying
+visible across a rebuild (the regression test for the collapse/expand
+instability above). End-to-end: multiple live browser sessions (wish
+automation module, `--renderer web`) and direct screenshots confirmed
+correct selection→field-display→add/remove-component behavior against the
+real running `genie` binary, though automation's `click()`-by-path
+reliability for this window was inconsistent enough (both from the
+tree-widget instability above and from a separate, unresolved headless
+canvas-keyboard-input limitation when driving `InputFloat` via synthetic
+typing) that screenshots, not scripted assertions, are the stronger
+evidence for the fully-manual verification pass; the C++ unit tests remain
+the authoritative, deterministic proof of correctness.

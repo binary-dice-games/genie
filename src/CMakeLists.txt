@@ -67,6 +67,8 @@ add_library(genie_server STATIC
   editor/editor_manager.cpp
   editor/hierarchy_window.hpp
   editor/hierarchy_window.cpp
+  editor/inspector_window.hpp
+  editor/inspector_window.cpp
   scene/component.hpp
   scene/component.cpp
   scene/pose_component.hpp

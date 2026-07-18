@@ -1,0 +1,378 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/editor/editor_command.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/editor/inspector_window.hpp"
+#include "src/editor/scene_path.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_context.hpp"
+#include "src/server/genie_server.hpp"
+
+#include "src/rmi/rmi.hpp"
+
+#include <algorithm>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace bdg::bison;
+using namespace bdg::bison::rmi;
+using namespace bdg::bison::rmi::transport;
+
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace bison = bdg::bison;
+
+namespace {
+
+// Mirrors src/editor/tests/test_hierarchy_window.cpp's tracking_server.
+class tracking_server : public genie::server {
+ public:
+  tracking_server(server_transport_iface& t, std::unique_ptr<wish::renderer> r) : genie::server(t, std::move(r)) {}
+
+  std::mutex mtx;
+  std::vector<genie::context*> sessions;
+
+ protected:
+  void on_session_created(wish::context& s) override {
+    genie::server::on_session_created(s);
+    std::lock_guard<std::mutex> lk(mtx);
+    sessions.push_back(&static_cast<genie::context&>(s));
+  }
+};
+
+// Finds the "__form_..." top-level root key in session.ui_objects (no dot --
+// mirrors wish's own tests/test_file_dialog.cpp helper).
+std::string find_form_root(const auto& objects) {
+  for (const auto& [k, _] : objects) {
+    if (k.rfind("__form_", 0) == 0 && k.find('.') == std::string::npos)
+      return k;
+  }
+  return {};
+}
+
+std::vector<std::string> split_lines(const std::string& s) {
+  std::vector<std::string> out;
+  std::stringstream ss(s);
+  std::string line;
+  while (std::getline(ss, line))
+    if (!line.empty())
+      out.push_back(line);
+  return out;
+}
+
+// Real RMI client + genie::server over an in-process transport, with a
+// "Demo" scene (one empty layer "L") loaded and an InspectorWindow
+// instantiated -- exercises the exact same instantiate()/init()/on_event()
+// path production code goes through, mirroring
+// test_hierarchy_window.cpp's HierarchyWindowTest fixture. Selection is
+// driven directly through editor_manager (no HierarchyWindow instantiated
+// here) since InspectorWindow only ever reads current_selection().
+class InspectorWindowTest : public ::testing::Test {
+  using proxy_t = bison::rmi::proxy::dynamic;
+
+ protected:
+  void SetUp() override {
+    srv_ = std::make_unique<tracking_server>(transport_, std::make_unique<wish::null_renderer>());
+    srv_->start();
+    client_ = std::make_unique<client>(transport_.connect());
+    client_->connect();
+    {
+      std::lock_guard<std::mutex> lk(srv_->mtx);
+      ASSERT_EQ(srv_->sessions.size(), 1u);
+      ctx_ = srv_->sessions[0];
+    }
+
+    auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    s->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+    s->save("scene.bin", ctx_->resource_dir);
+    ctx_->scene_manager->load("scene.bin", "Demo"_key);
+
+    proxy_.emplace(client_->instantiate("genie"_key, "InspectorWindow"_key).get());
+    ASSERT_TRUE(proxy_->valid());
+    root_ = find_form_root(ctx_->ui_objects);
+    ASSERT_FALSE(root_.empty());
+  }
+
+  void TearDown() override {
+    proxy_.reset();
+    client_->disconnect();
+    client_.reset();
+    srv_->stop();
+    srv_.reset();
+  }
+
+  // Creates an object in "Demo"/"L" via the same command a real UI action
+  // would use, returning its object_ref.
+  genie::object_ref create_object(const std::string& name) {
+    auto cmd = std::make_unique<genie::create_object_command>(
+        "Demo"_key, "L"_key, std::nullopt, bison::key_t{name}, name);
+    auto* raw = cmd.get();
+    ctx_->editor_manager->execute(*ctx_, std::move(cmd));
+    return genie::object_ref{"Demo"_key, raw->created_id()};
+  }
+
+  wish::ui_element_ptr find_element(const std::string& path) const {
+    auto it = ctx_->ui_objects.find(root_ + "." + path);
+    return it != ctx_->ui_objects.end() ? it->second : wish::ui_element_ptr{};
+  }
+
+  bison::key_t widget_id(const std::string& path) const {
+    auto e = find_element(path);
+    return e ? (*e)["__wish_id"_key].as<bison::key_t>() : bison::key_t{};
+  }
+
+  std::string header_text() const {
+    auto e = find_element("vbox.header");
+    return e ? e->get_as<std::string>("text"_key, "") : std::string{};
+  }
+
+  size_t section_count() const {
+    auto e = find_element("vbox.sections");
+    if (!e)
+      return 0;
+    auto* cf = e->findField<dynamic_ptr>("children"_key);
+    return (cf && *cf) ? (*cf)->size() : 0;
+  }
+
+  // Field widget order within a section follows fields_'s std::map<key_t,
+  // ...> key order (i.e. by hash), not declaration order, so tests must
+  // locate a specific field by its rendered label rather than assuming a
+  // fixed index.
+  std::string find_field_path(bison::key_t component_class, const std::string& expected_label) const {
+    std::string prefix = root_ + ".vbox.sections.c" + std::to_string(component_class.id) + ".field";
+    for (const auto& [path, elem] : ctx_->ui_objects) {
+      if (path.rfind(prefix, 0) != 0 || path.find(".desc") != std::string::npos || !elem)
+        continue;
+      if (elem->get_as<std::string>("label"_key, "") == expected_label)
+        return path.substr(root_.size() + 1);
+    }
+    return {};
+  }
+
+  std::vector<std::string> add_combo_items() const {
+    auto e = find_element("vbox.add_row.add_combo");
+    return e ? split_lines(e->get_as<std::string>("items"_key, "")) : std::vector<std::string>{};
+  }
+
+  void fire(const std::string& widget_path, bison::key_t event_name, dynamic payload = dynamic{}) {
+    auto id = widget_id(widget_path);
+    auto h = ctx_->top_level_handlers.find(root_);
+    ASSERT_NE(h, ctx_->top_level_handlers.end());
+    h->second->on_event(id, event_name, std::move(payload));
+  }
+
+  // Drains editor_manager's enqueued events through the window's own
+  // on_event()-triggered dispatch(), since (like hierarchy_window)
+  // InspectorWindow only dispatches as a side effect of one of its own
+  // widget events firing -- see src/editor/DESIGN.md's "Draining" section.
+  // The header Label's own widget_id with a bogus event name matches no
+  // routing branch, so this is a pure pump with no side effect of its own.
+  void pump() {
+    fire("vbox.header", "noop"_key);
+  }
+
+  memory_server_transport transport_;
+  std::unique_ptr<tracking_server> srv_;
+  std::unique_ptr<client> client_;
+  std::optional<proxy_t> proxy_;
+  std::string root_;
+  genie::context* ctx_ = nullptr;
+};
+
+} // namespace
+
+// ── Layout ────────────────────────────────────────────────────────────────────
+
+TEST_F(InspectorWindowTest, InstantiationBuildsExpectedWindowTree) {
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.header"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.sections"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.add_row.add_combo"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.add_row.btn_add"));
+}
+
+TEST_F(InspectorWindowTest, NoSelectionShowsPlaceholderHeaderAndEmptySections) {
+  EXPECT_EQ(header_text(), "No object selected.");
+  EXPECT_EQ(section_count(), 0u);
+}
+
+// ── Selection -> component sections ──────────────────────────────────────────
+
+TEST_F(InspectorWindowTest, SelectingAnObjectWithNoComponentsShowsAnEmptySectionList) {
+  auto ref = create_object("Empty");
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  EXPECT_EQ(header_text(), "Selected: Empty");
+  EXPECT_EQ(section_count(), 0u);
+}
+
+TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  ASSERT_EQ(section_count(), 1u);
+  auto title = find_element(
+      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".title");
+  ASSERT_TRUE(title);
+  EXPECT_EQ(title->get_as<std::string>("text"_key, ""), "Pose Component");
+
+  auto remove_btn = find_element(
+      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".remove");
+  ASSERT_TRUE(remove_btn);
+  EXPECT_EQ(remove_btn->get_as<std::string>("label"_key, ""), "Remove Component");
+
+  // "position_x" -- rendered as an InputFloat whose own label carries the
+  // DisplayName + type, initialized to the registered default (0.0f).
+  auto field_path = find_field_path("PoseComponent"_key, "Position X (float)");
+  ASSERT_FALSE(field_path.empty());
+  auto field = find_element(field_path);
+  ASSERT_TRUE(field);
+  EXPECT_FLOAT_EQ(field->get_as<float>("value"_key, -1.0f), 0.0f);
+}
+
+// ── Fields stay visible across a rebuild ─────────────────────────────────────
+
+TEST_F(InspectorWindowTest, FieldsStayVisibleAfterAFieldEditRebuild) {
+  // Component sections have no collapse/expand state (see
+  // src/editor/DESIGN.md's "No collapse/expand for component sections"
+  // section) -- every field is always shown, so a full sections rebuild
+  // (e.g. the one triggered by editing a field) must never make an
+  // unrelated field disappear.
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto field_path = find_field_path("PoseComponent"_key, "Position X (float)");
+  ASSERT_FALSE(field_path.empty());
+  dynamic value_payload;
+  value_payload["value"_key] = 3.0f;
+  fire(field_path, "changed"_key, std::move(value_payload));
+
+  EXPECT_FALSE(find_field_path("PoseComponent"_key, "Position X (float)").empty());
+  EXPECT_FALSE(find_field_path("PoseComponent"_key, "Rotation (float)").empty());
+  auto remove_btn = find_element(
+      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".remove");
+  EXPECT_TRUE(remove_btn);
+}
+
+// ── Editing a field ───────────────────────────────────────────────────────────
+
+TEST_F(InspectorWindowTest, EditingAFieldGoesThroughSetFieldCommandAndUpdatesTheLiveComponent) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto field_path = find_field_path("PoseComponent"_key, "Position X (float)");
+  ASSERT_FALSE(field_path.empty());
+
+  bool could_undo_before = ctx_->editor_manager->can_undo();
+  ASSERT_TRUE(could_undo_before); // create_object + add_component already pushed two entries.
+
+  dynamic payload;
+  payload["value"_key] = 5.0f;
+  fire(field_path, "changed"_key, std::move(payload));
+
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  auto* comp = obj->find_component("PoseComponent"_key);
+  ASSERT_NE(comp, nullptr);
+  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 5.0f);
+
+  // undo() reverses the field edit (the most recent command), not the
+  // add_component that preceded it.
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 0.0f);
+  EXPECT_NE(obj->find_component("PoseComponent"_key), nullptr); // add_component is still on the undo stack.
+}
+
+// ── Add/remove component ─────────────────────────────────────────────────────
+
+TEST_F(InspectorWindowTest, AddComponentComboExcludesAlreadyAttachedClasses) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto items = add_combo_items();
+  EXPECT_EQ(
+      std::find(items.begin(), items.end(), "Pose Component"), items.end());
+  EXPECT_NE(std::find(items.begin(), items.end(), "Mesh Component"), items.end());
+  EXPECT_NE(std::find(items.begin(), items.end(), "Material Component"), items.end());
+  EXPECT_NE(std::find(items.begin(), items.end(), "Light Component"), items.end());
+}
+
+TEST_F(InspectorWindowTest, ClickingAddComponentAttachesTheSelectedClassThroughEditorManager) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto items = add_combo_items();
+  ASSERT_FALSE(items.empty());
+  std::string expected_label = items.front();
+
+  auto combo = find_element("vbox.add_row.add_combo");
+  ASSERT_TRUE(combo);
+  (*combo)["value"_key] = int32_t{0};
+
+  ASSERT_EQ(section_count(), 0u);
+  fire("vbox.add_row.btn_add", "clicked"_key);
+  ASSERT_EQ(section_count(), 1u);
+
+  // Proves the add went through editor_manager's command queue (not a
+  // direct field write): undoing reverses just the add, leaving the object
+  // itself (created by an earlier, separate command) intact.
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  pump();
+  EXPECT_EQ(section_count(), 0u);
+  EXPECT_NE(genie::resolve_object(*ctx_, ref), nullptr);
+}
+
+TEST_F(InspectorWindowTest, RemoveComponentButtonDetachesItAndUndoRestoresIt) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  ASSERT_EQ(section_count(), 1u);
+
+  std::string remove_path =
+      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".remove";
+  fire(remove_path, "clicked"_key);
+
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  EXPECT_EQ(obj->find_component("PoseComponent"_key), nullptr);
+  EXPECT_EQ(section_count(), 0u);
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  pump();
+  EXPECT_NE(obj->find_component("PoseComponent"_key), nullptr);
+  EXPECT_EQ(section_count(), 1u);
+}
+
+// ── Selection tracking (deselect / removed-elsewhere) ────────────────────────
+
+TEST_F(InspectorWindowTest, ClearingSelectionResetsToThePlaceholder) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->select(ref);
+  pump();
+  EXPECT_EQ(header_text(), "Selected: A");
+
+  ctx_->editor_manager->clear_selection();
+  pump();
+  EXPECT_EQ(header_text(), "No object selected.");
+  EXPECT_EQ(section_count(), 0u);
+}

@@ -199,6 +199,71 @@ TEST_F(EditorManagerTest, RemoveObjectCommandEvictsAndUndoRestoresIt) {
   EXPECT_EQ((*restored)["name"_key].as<std::string>(), "A");
 }
 
+// ── add_component_command / remove_component_command ────────────────────────
+
+TEST_F(EditorManagerTest, AddComponentCommandAttachesADefaultInstanceAndUndoRemovesIt) {
+  auto cmd = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "obj"_key, "A");
+  auto* create_cmd = cmd.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd));
+  auto id = create_cmd->created_id();
+  auto* obj = genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, id});
+  ASSERT_NE(obj, nullptr);
+  EXPECT_EQ(obj->find_component("PoseComponent"_key), nullptr);
+
+  auto add_cmd =
+      std::make_unique<genie::add_component_command>(genie::object_ref{"Demo"_key, id}, "PoseComponent"_key);
+  ctx->editor_manager->execute(*ctx, std::move(add_cmd));
+  EXPECT_NE(obj->find_component("PoseComponent"_key), nullptr);
+
+  ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
+  EXPECT_EQ(obj->find_component("PoseComponent"_key), nullptr);
+}
+
+TEST_F(EditorManagerTest, RemoveComponentCommandDetachesAndUndoRestoresFieldEdits) {
+  auto cmd = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "obj"_key, "A");
+  auto* create_cmd = cmd.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd));
+  auto id = create_cmd->created_id();
+  auto* obj = genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, id});
+  ASSERT_NE(obj, nullptr);
+
+  ctx->editor_manager->execute(
+      *ctx, std::make_unique<genie::add_component_command>(genie::object_ref{"Demo"_key, id}, "PoseComponent"_key));
+
+  // Edit a field on the component directly (bypassing the command queue) so
+  // removal is proven to preserve it via a clone, not just recreate a
+  // default instance on undo.
+  auto* comp = obj->find_component("PoseComponent"_key);
+  ASSERT_NE(comp, nullptr);
+  (*comp)["position_x"_key] = 42.0f;
+
+  auto remove_cmd =
+      std::make_unique<genie::remove_component_command>(genie::object_ref{"Demo"_key, id}, "PoseComponent"_key);
+  ctx->editor_manager->execute(*ctx, std::move(remove_cmd));
+  EXPECT_EQ(obj->find_component("PoseComponent"_key), nullptr);
+
+  ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
+  auto* restored = obj->find_component("PoseComponent"_key);
+  ASSERT_NE(restored, nullptr);
+  EXPECT_FLOAT_EQ((*restored)["position_x"_key].as<float>(), 42.0f);
+}
+
+TEST_F(EditorManagerTest, RemoveComponentCommandWithNoSuchComponentIsANoOp) {
+  auto cmd = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "obj"_key, "A");
+  auto* create_cmd = cmd.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd));
+  auto id = create_cmd->created_id();
+
+  auto remove_cmd =
+      std::make_unique<genie::remove_component_command>(genie::object_ref{"Demo"_key, id}, "PoseComponent"_key);
+  ctx->editor_manager->execute(*ctx, std::move(remove_cmd));
+
+  // Nothing to undo -- redo() found no matching component and never
+  // captured a clone, so the command is inert both ways.
+  ASSERT_TRUE(ctx->editor_manager->can_undo());
+  EXPECT_TRUE(ctx->editor_manager->undo(*ctx));
+}
+
 // ── set_field_command ────────────────────────────────────────────────────────
 
 TEST_F(EditorManagerTest, SetFieldCommandSetsAndUndoRestoresTheOldValue) {
@@ -219,6 +284,32 @@ TEST_F(EditorManagerTest, SetFieldCommandSetsAndUndoRestoresTheOldValue) {
 
   ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
   EXPECT_EQ((*obj)["name"_key].as<std::string>(), "Old");
+}
+
+TEST_F(EditorManagerTest, SetFieldCommandOnAComponentTargetsTheComponentNotTheObject) {
+  auto cmd = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "obj"_key, "A");
+  auto* create_cmd = cmd.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd));
+  auto id = create_cmd->created_id();
+  ctx->editor_manager->execute(
+      *ctx, std::make_unique<genie::add_component_command>(genie::object_ref{"Demo"_key, id}, "PoseComponent"_key));
+
+  dynamic new_value;
+  new_value["position_x"_key] = 7.5f;
+  auto set_cmd = std::make_unique<genie::set_field_command>(
+      genie::object_ref{"Demo"_key, id}, "position_x"_key, new_value, "PoseComponent"_key);
+  ctx->editor_manager->execute(*ctx, std::move(set_cmd));
+
+  auto* obj = genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, id});
+  ASSERT_NE(obj, nullptr);
+  auto* comp = obj->find_component("PoseComponent"_key);
+  ASSERT_NE(comp, nullptr);
+  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 7.5f);
+  // The object itself must not have gained a stray top-level field.
+  EXPECT_EQ(obj->findField<float>("position_x"_key), nullptr);
+
+  ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
+  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 0.0f); // PoseComponent's registered default.
 }
 
 // ── call_method_command ──────────────────────────────────────────────────────

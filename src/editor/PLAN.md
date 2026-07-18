@@ -1,9 +1,11 @@
-# src/editor — Implementation Plan (Iteration 1: Hierarchy Window)
+# src/editor — Implementation Plan
 
 See [DESIGN.md](DESIGN.md) for the architecture this plan builds. All steps
 below are complete; this file is kept as the implementation record (see root
 [CLAUDE.md](../../CLAUDE.md) on `PLAN.md`'s purpose) and as the reference for
-extending this feature further (Inspector window, reparenting, etc.).
+extending this feature further (reparenting, asset-reference pickers, etc.).
+
+## Iteration 1: Hierarchy Window
 
 ## 1. Stable object ids + scene index
 
@@ -180,7 +182,7 @@ Status section).
 
 ---
 
-## Completion Criteria
+## Completion Criteria (Iteration 1)
 
 - [x] All `src/editor/tests/*` and the `src/scene/tests` additions pass
       (`ctest`: 349/349 passing as of this iteration).
@@ -194,3 +196,121 @@ Status section).
       `src/scene/` API, not editor-only).
 - [x] End-to-end verified against a real running `genie` process via
       wish's automation module, not just unit tests.
+
+## Iteration 2: Inspector Window
+
+See [DESIGN.md §9](DESIGN.md#9-inspector_window-iteration-2--a-reflection-driven-property-panel)
+for the architecture. All steps below are complete.
+
+### 1. `set_field_command`'s `component_class` parameter
+
+**Goal**: a field on an attached component can be set/undone through the
+same command class an object field already uses, without adding a fourth
+command kind.
+
+**Deliverables**: `src/editor/editor_command.hpp/.cpp` — `set_field_command`
+gains an `std::optional<bison::key_t> component_class` constructor
+parameter (defaulted, so existing 3-arg call sites are unaffected);
+`redo()`/`undo()` resolve through `object::find_component()` when set.
+
+**Tests** (`src/editor/tests/test_editor_manager.cpp`):
+`SetFieldCommandOnAComponentTargetsTheComponentNotTheObject` (also proves
+the object itself gains no stray top-level field). **Status: done, passing.**
+
+### 2. `add_component_command` / `remove_component_command`
+
+**Goal**: components can be attached/detached through the command queue,
+with undo restoring exactly the prior state (including any field edits
+made before removal).
+
+**Deliverables**: `src/editor/editor_command.hpp/.cpp` — two new
+`editor_command` subclasses, built entirely on already-existing primitives
+(`dynamic::create_instance()`, `object::set_component()`/`find_component()`,
+`remove_collection_entry()`) — no new `src/scene/` code needed, unlike
+iteration 1's create/remove-object pair.
+
+**Tests** (`src/editor/tests/test_editor_manager.cpp`):
+`AddComponentCommandAttachesADefaultInstanceAndUndoRemovesIt`,
+`RemoveComponentCommandDetachesAndUndoRestoresFieldEdits`,
+`RemoveComponentCommandWithNoSuchComponentIsANoOp`. **Status: done, passing.**
+
+### 3. `inspector_window` skeleton + reflection-driven field display
+
+**Goal**: selecting an object shows every attached component's fields with
+correct name/description/type/value, derived entirely from the class
+registry.
+
+**Deliverables**: `src/editor/inspector_window.hpp/.cpp` — layout, both
+event-channel subscriptions, `refresh_from_selection()`,
+`build_component_section()` (prototype `forEach()` for field metadata,
+live-instance reads for values, per-type widget mapping).
+
+**Tests** (`src/editor/tests/test_inspector_window.cpp`):
+`InstantiationBuildsExpectedWindowTree`,
+`NoSelectionShowsPlaceholderHeaderAndEmptySections`,
+`SelectingAnObjectWithNoComponentsShowsAnEmptySectionList`,
+`SelectingAnObjectWithAComponentShowsItsSection`,
+`FieldsStayVisibleAfterAFieldEditRebuild`,
+`ClearingSelectionResetsToThePlaceholder`. **Status: done, passing.**
+
+**Deviation discovered mid-implementation**: component sections were
+originally designed as collapsible `TreeNode`s (mirroring the Hierarchy
+window's own expand/collapse), including a first working version with
+server-tracked `collapsed_` state. Live browser verification via wish's
+automation module surfaced a real instability — direct instrumentation of
+wish's `render_tree_node()`/`render_collapsing_header()` showed `is_open`
+oscillating on nearly every render of a freshly-rebuilt element (both
+`TreeNode` and `CollapsingHeader` exhibit this), driving a self-sustaining
+refresh loop. Fixing it would require changing wish's own renderer, out of
+scope here — switched to always-visible plain `VerticalLayout` sections
+instead. See DESIGN.md §9's "No collapse/expand for component sections".
+
+### 4. Editing fields, adding/removing components through the UI
+
+**Goal**: the Inspector's widgets drive `editor_manager` exactly like the
+Hierarchy window's buttons do — no direct field writes.
+
+**Deliverables**: `on_field_changed()`, `on_remove_component_clicked()`,
+`on_add_component_clicked()`, the registry-driven "Add Component" combo
+(enumerates the `"genie"` namespace's registry, filtered to
+`PARENT == "Component"_key`, excluding already-attached classes).
+
+**Tests** (`src/editor/tests/test_inspector_window.cpp`):
+`EditingAFieldGoesThroughSetFieldCommandAndUpdatesTheLiveComponent`,
+`AddComponentComboExcludesAlreadyAttachedClasses`,
+`ClickingAddComponentAttachesTheSelectedClassThroughEditorManager`,
+`RemoveComponentButtonDetachesItAndUndoRestoresIt`. **Status: done, passing.**
+
+### 5. `app/main.cpp` integration + documentation
+
+**Goal**: the Inspector is visible in the real running app next to the
+Hierarchy window, and the docs reflect the as-built shape.
+
+**Deliverables**: `src/server/genie_registry.cpp`'s
+`register_inspector_window()` call; `app/main.cpp` instantiates
+`"InspectorWindow"` after `"HierarchyWindow"`; this file, `DESIGN.md`, and
+the root `README.md` updated.
+
+**Verification**: `ctest` full suite green (363/363). Live browser
+sessions and direct screenshots confirmed correct end-to-end behavior
+against the real running `genie` binary — see DESIGN.md §9's "Verified"
+subsection for the automation-reliability caveat encountered (screenshots,
+not scripted click assertions, were the stronger evidence for the final
+manual pass; the C++ unit tests remain the deterministic proof).
+**Status: done.**
+
+---
+
+## Completion Criteria (Iteration 2)
+
+- [x] All `src/editor/tests/*` pass (`ctest`: 363/363).
+- [x] `genie` builds and runs with the Inspector window visible alongside
+      the Hierarchy window and demo viewport.
+- [x] Every field's name/description/type/value is derived from
+      `bison::dynamic` reflection — no component or field name is
+      hardcoded anywhere in `inspector_window.cpp`.
+- [x] The "Add Component" list is derived from the class registry, not a
+      hardcoded list, and excludes already-attached classes.
+- [x] Set-field/add-component/remove-component all go through
+      `editor_manager` — no direct field writes from `inspector_window`.
+- [x] End-to-end verified against a real running `genie` process.

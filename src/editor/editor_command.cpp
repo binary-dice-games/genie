@@ -3,6 +3,7 @@
 /// @brief Implementation of the four editor_command subclasses.
 #include "src/editor/editor_command.hpp"
 
+#include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -188,20 +189,89 @@ std::string remove_object_command::description() const {
   return "Remove Object";
 }
 
+// ── add_component_command ────────────────────────────────────────────────────
+
+add_component_command::add_component_command(object_ref target, key_t component_class)
+    : target_(target), component_class_(component_class) {}
+
+void add_component_command::redo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  // Unlike create_object_command, no cached-identity handling is needed:
+  // components have no independent "id", are addressed by class key alone,
+  // and at most one exists per class per object -- a fresh default
+  // instance on every redo() (e.g. after an undo()) is correct.
+  auto created = dynamic::create_instance("genie"_key, component_class_);
+  if (!created || !dynamic_cast<component*>(created.get()))
+    return;
+  obj->set_component(component_class_, std::move(created));
+}
+
+void add_component_command::undo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  remove_collection_entry(*obj, "components"_key, component_class_);
+}
+
+std::string add_component_command::description() const {
+  return "Add Component";
+}
+
+// ── remove_component_command ─────────────────────────────────────────────────
+
+remove_component_command::remove_component_command(object_ref target, key_t component_class)
+    : target_(target), component_class_(component_class) {}
+
+void remove_component_command::redo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  auto* comp = obj->find_component(component_class_);
+  if (!comp)
+    return;
+  // Clone before detaching, preserving any field edits the user made
+  // before removing, so undo() restores the exact prior state.
+  removed_clone_ = comp->clone_ptr();
+  remove_collection_entry(*obj, "components"_key, component_class_);
+}
+
+void remove_component_command::undo(context& ctx) {
+  if (!removed_clone_)
+    return;
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  obj->set_component(component_class_, removed_clone_);
+}
+
+std::string remove_component_command::description() const {
+  return "Remove Component";
+}
+
 // ── set_field_command ────────────────────────────────────────────────────────
 
-set_field_command::set_field_command(object_ref target, key_t field_name, dynamic new_value)
-    : target_(target), field_name_(field_name), new_value_(std::move(new_value)) {}
+set_field_command::set_field_command(object_ref target, key_t field_name, dynamic new_value,
+                                      std::optional<key_t> component_class)
+    : target_(target), field_name_(field_name), new_value_(std::move(new_value)), component_class_(component_class) {
+}
 
 void set_field_command::redo(context& ctx) {
   auto* obj = resolve_object(ctx, target_);
   if (!obj)
     return;
+  dynamic* target_dyn = obj;
+  if (component_class_) {
+    target_dyn = obj->find_component(*component_class_);
+    if (!target_dyn)
+      return;
+  }
   if (!captured_) {
-    old_value_[field_name_] = (*obj)[field_name_];
+    old_value_[field_name_] = (*target_dyn)[field_name_];
     captured_ = true;
   }
-  (*obj)[field_name_] = new_value_[field_name_];
+  (*target_dyn)[field_name_] = new_value_[field_name_];
 }
 
 void set_field_command::undo(context& ctx) {
@@ -210,7 +280,13 @@ void set_field_command::undo(context& ctx) {
   auto* obj = resolve_object(ctx, target_);
   if (!obj)
     return;
-  (*obj)[field_name_] = old_value_[field_name_];
+  dynamic* target_dyn = obj;
+  if (component_class_) {
+    target_dyn = obj->find_component(*component_class_);
+    if (!target_dyn)
+      return;
+  }
+  (*target_dyn)[field_name_] = old_value_[field_name_];
 }
 
 std::string set_field_command::description() const {
