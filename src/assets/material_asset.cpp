@@ -17,6 +17,23 @@ void register_material_asset() {
           attr<Description>("Reference to the texture_asset this material draws."),
           attr<Category>("Content")});
   proto->addField(
+      "normal_texture"_key,
+      field{
+          dynamic_ptr{},
+          attr<DisplayName>("Normal Texture"),
+          attr<Description>("Optional reference to a texture_asset supplying per-pixel normals "
+                            "for the deferred lighting pass. Null means a flat (0,0,1) normal."),
+          attr<Category>("Content")});
+  proto->addField(
+      "depth_texture"_key,
+      field{
+          dynamic_ptr{},
+          attr<DisplayName>("Depth Texture"),
+          attr<Description>("Optional reference to a texture_asset supplying a per-pixel depth "
+                            "offset added to this quad's pose_component depth in the deferred "
+                            "geometry pass. Null means a zero offset."),
+          attr<Category>("Content")});
+  proto->addField(
       "r"_key,
       field{
           float{1.0f},

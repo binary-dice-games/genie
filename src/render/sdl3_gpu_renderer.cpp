@@ -1,0 +1,578 @@
+// MIT License © 2026 Binary Dice Games
+/// @file sdl3_gpu_renderer.cpp
+/// @brief Implements sdl3_gpu_renderer (DESIGN.md §12).
+///
+/// IMPORTANT: authored without a working local build against real SDL3/
+/// ImGui headers (extern/wish's SDL3 submodule was not available while
+/// this was written -- see DESIGN.md §12's open items). Function/struct
+/// names below are believed accurate from SDL3's public GPU API and the
+/// vendored ImGui version's imgui_impl_sdlgpu3 backend, cross-checked
+/// against SDL3's SDL_gpu.h where fetchable, but several details are
+/// explicitly flagged inline as needing verification against a real build:
+/// exact struct field names for a few less-common types (e.g.
+/// SDL_GPUGraphicsPipelineTargetInfo), the SPIR-V descriptor set
+/// convention (believed: vertex stage sets 0/1, fragment stage sets 2/3,
+/// matching this file's shaders), and ImGui's SDL3-platform-backend GPU
+/// entry point's exact name.
+#include "src/render/sdl3_gpu_renderer.hpp"
+
+#ifdef GENIE_SDL3_GPU_ENABLED
+
+#include <imgui_impl_sdl3.h>
+#include <imgui_impl_sdlgpu3.h>
+
+#include <stb_image.h>
+
+#include <cstring>
+#include <stdexcept>
+
+namespace bdg::genie {
+
+namespace {
+
+// FNV-1a over raw bytes -- used to key both the target-group cache (by
+// pass shape) and the pipeline cache (by shader bytecode + vertex layout),
+// mirroring create_gpu_pipeline()'s documented "content-hash cache" contract.
+uint64_t fnv1a(const void* data, size_t size, uint64_t seed = 1469598103934665603ull) {
+  const auto* bytes = static_cast<const uint8_t*>(data);
+  uint64_t hash = seed;
+  for (size_t i = 0; i < size; ++i) {
+    hash ^= bytes[i];
+    hash *= 1099511628211ull;
+  }
+  return hash;
+}
+
+uint64_t pass_shape_key(const gpu_pass_desc& desc) {
+  uint64_t hash = fnv1a(&desc.width, sizeof(desc.width));
+  hash = fnv1a(&desc.height, sizeof(desc.height), hash);
+  hash = fnv1a(&desc.color_count, sizeof(desc.color_count), hash);
+  bool ds = desc.depth_stencil;
+  hash = fnv1a(&ds, sizeof(ds), hash);
+  return hash;
+}
+
+uint64_t pipeline_desc_key(const gpu_pipeline_desc& desc) {
+  uint64_t hash = fnv1a(desc.vertex_shader.bytecode.data(), desc.vertex_shader.bytecode.size());
+  hash = fnv1a(desc.fragment_shader.bytecode.data(), desc.fragment_shader.bytecode.size(), hash);
+  hash = fnv1a(&desc.vertex_stride, sizeof(desc.vertex_stride), hash);
+  hash = fnv1a(&desc.color_target_count, sizeof(desc.color_target_count), hash);
+  hash = fnv1a(&desc.depth_test, sizeof(desc.depth_test), hash);
+  hash = fnv1a(&desc.depth_write, sizeof(desc.depth_write), hash);
+  return hash;
+}
+
+SDL_GPUVertexElementFormat to_sdl_format(gpu_vertex_attr::format fmt) {
+  switch (fmt) {
+    case gpu_vertex_attr::format::float2:
+      return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+    case gpu_vertex_attr::format::float3:
+      return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3;
+    case gpu_vertex_attr::format::float4:
+      return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
+  }
+  return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
+}
+
+// One shared color format for every G-buffer/lit-result target. A real
+// per-channel-precision G-buffer would want a floating-point format for
+// the depth-as-color target specifically (see genie_ui_renderer.cpp's
+// geometry pass writing depth as vec4(final_depth,final_depth,final_depth,1.0))
+// -- flagged as a follow-on precision improvement, not required for
+// correctness (the lighting shader only ever reads .r).
+constexpr SDL_GPUTextureFormat kColorTargetFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+constexpr SDL_GPUTextureFormat kDepthStencilFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+
+} // namespace
+
+sdl3_gpu_renderer::sdl3_gpu_renderer(
+    const char* title, int width, int height, int font_size, const bdg::wish::render_fn_map& extra_render_fns)
+    : imgui_renderer(extra_render_fns), title_(title), width_(width), height_(height), font_size_(font_size) {}
+
+sdl3_gpu_renderer::~sdl3_gpu_renderer() {
+  teardown();
+}
+
+void sdl3_gpu_renderer::setup() {
+  SDL_Init(SDL_INIT_VIDEO);
+  window_ = SDL_CreateWindow(title_.c_str(), width_, height_, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+  if (!window_)
+    throw std::runtime_error(std::string("sdl3_gpu_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
+
+  device_ = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, /*debug_mode=*/false, /*name=*/nullptr);
+  if (!device_)
+    throw std::runtime_error(std::string("sdl3_gpu_renderer: SDL_CreateGPUDevice failed: ") + SDL_GetError());
+
+  if (!SDL_ClaimWindowForGPUDevice(device_, window_))
+    throw std::runtime_error(
+        std::string("sdl3_gpu_renderer: SDL_ClaimWindowForGPUDevice failed: ") + SDL_GetError());
+
+  SDL_GPUSamplerCreateInfo sampler_info{};
+  sampler_info.min_filter = SDL_GPU_FILTER_LINEAR;
+  sampler_info.mag_filter = SDL_GPU_FILTER_LINEAR;
+  sampler_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+  sampler_info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  sampler_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+  default_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
+
+  ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  ImFontConfig font_cfg;
+  font_cfg.SizePixels = font_size_;
+  io.Fonts->AddFontDefault(&font_cfg);
+
+  // NOTE: ImGui's SDL3 platform backend historically exposes
+  // InitForSDLRenderer/InitForOpenGL/InitForVulkan/InitForOther entry
+  // points; the vendored ImGui version pinned by wish is expected to add
+  // an InitForSDLGPU (or an InitForOther-based path) for this backend --
+  // confirm the exact symbol against the real vendored imgui_impl_sdl3.h
+  // once buildable and adjust this call if it differs.
+  ImGui_ImplSDL3_InitForSDLGPU(window_);
+
+  ImGui_ImplSDLGPU3_InitInfo init_info{};
+  init_info.Device = device_;
+  init_info.ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(device_, window_);
+  init_info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
+  ImGui_ImplSDLGPU3_Init(&init_info);
+}
+
+void sdl3_gpu_renderer::teardown() {
+  for (auto& [key, group] : target_groups_)
+    destroy_target_group(group);
+  target_groups_.clear();
+
+  for (auto& [key, compiled] : pipeline_cache_) {
+    if (compiled.pipeline)
+      SDL_ReleaseGPUGraphicsPipeline(device_, compiled.pipeline);
+  }
+  pipeline_cache_.clear();
+
+  if (vertex_scratch_)
+    SDL_ReleaseGPUBuffer(device_, vertex_scratch_);
+  if (index_scratch_)
+    SDL_ReleaseGPUBuffer(device_, index_scratch_);
+  if (upload_transfer_)
+    SDL_ReleaseGPUTransferBuffer(device_, upload_transfer_);
+  vertex_scratch_ = index_scratch_ = nullptr;
+  upload_transfer_ = nullptr;
+
+  if (default_sampler_)
+    SDL_ReleaseGPUSampler(device_, default_sampler_);
+  default_sampler_ = nullptr;
+
+  ImGui_ImplSDLGPU3_Shutdown();
+  ImGui_ImplSDL3_Shutdown();
+  if (ImGui::GetCurrentContext())
+    ImGui::DestroyContext();
+
+  if (device_ && window_)
+    SDL_ReleaseWindowFromGPUDevice(device_, window_);
+  if (device_)
+    SDL_DestroyGPUDevice(device_);
+  if (window_)
+    SDL_DestroyWindow(window_);
+  device_ = nullptr;
+  window_ = nullptr;
+}
+
+bool sdl3_gpu_renderer::should_quit() const {
+  return quit_.load(std::memory_order_acquire);
+}
+
+bool sdl3_gpu_renderer::poll_events() {
+  bool activity = false;
+  SDL_Event event;
+  while (SDL_PollEvent(&event)) {
+    ImGui_ImplSDL3_ProcessEvent(&event);
+    if (event.type == SDL_EVENT_QUIT)
+      quit_.store(true, std::memory_order_release);
+    else
+      activity = true;
+  }
+  return activity || quit_.load(std::memory_order_acquire);
+}
+
+void sdl3_gpu_renderer::begin_frame() {
+  cmd_ = SDL_AcquireGPUCommandBuffer(device_);
+  ImGui_ImplSDLGPU3_NewFrame();
+  ImGui_ImplSDL3_NewFrame();
+  imgui_renderer::begin_frame(); // -> ImGui::NewFrame()
+}
+
+void sdl3_gpu_renderer::end_frame() {
+  ImGui::Render();
+  ImDrawData* draw_data = ImGui::GetDrawData();
+
+  Uint32 sw = 0, sh = 0;
+  SDL_GPUTexture* swapchain_tex = nullptr;
+  bool acquired = SDL_WaitAndAcquireGPUSwapchainTexture(cmd_, window_, &swapchain_tex, &sw, &sh);
+  if (acquired && swapchain_tex && cmd_) {
+    ImGui_ImplSDLGPU3_PrepareDrawData(draw_data, cmd_);
+
+    SDL_GPUColorTargetInfo target{};
+    target.texture = swapchain_tex;
+    target.load_op = SDL_GPU_LOADOP_CLEAR;
+    target.store_op = SDL_GPU_STOREOP_STORE;
+    target.clear_color = SDL_FColor{30.0f / 255.0f, 30.0f / 255.0f, 30.0f / 255.0f, 1.0f};
+
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd_, &target, 1, nullptr);
+    ImGui_ImplSDLGPU3_RenderDrawData(draw_data, cmd_, pass);
+    SDL_EndGPURenderPass(pass);
+  }
+
+  if (cmd_)
+    SDL_SubmitGPUCommandBuffer(cmd_);
+  cmd_ = nullptr;
+}
+
+ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const std::filesystem::path&,
+    const std::unordered_map<std::string, uint32_t>*) {
+  auto it = texture_cache_.find(src);
+  if (it != texture_cache_.end())
+    return it->second;
+
+  int w = 0, h = 0, channels = 0;
+  unsigned char* pixels = stbi_load(src.c_str(), &w, &h, &channels, 4);
+  if (!pixels)
+    return texture_cache_[src] = ImTextureID{};
+
+  SDL_GPUTextureCreateInfo tex_info{};
+  tex_info.type = SDL_GPU_TEXTURETYPE_2D;
+  tex_info.format = kColorTargetFormat;
+  tex_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+  tex_info.width = static_cast<Uint32>(w);
+  tex_info.height = static_cast<Uint32>(h);
+  tex_info.layer_count_or_depth = 1;
+  tex_info.num_levels = 1;
+  tex_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+  SDL_GPUTexture* tex = SDL_CreateGPUTexture(device_, &tex_info);
+
+  uint32_t byte_size = static_cast<uint32_t>(w) * static_cast<uint32_t>(h) * 4u;
+  SDL_GPUTransferBufferCreateInfo transfer_info{};
+  transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+  transfer_info.size = byte_size;
+  SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device_, &transfer_info);
+  void* mapped = SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false);
+  std::memcpy(mapped, pixels, byte_size);
+  SDL_UnmapGPUTransferBuffer(device_, transfer);
+  stbi_image_free(pixels);
+
+  SDL_GPUCommandBuffer* upload_cmd = SDL_AcquireGPUCommandBuffer(device_);
+  SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_cmd);
+  SDL_GPUTextureTransferInfo src_info{};
+  src_info.transfer_buffer = transfer;
+  src_info.offset = 0;
+  src_info.pixels_per_row = static_cast<Uint32>(w);
+  src_info.rows_per_layer = static_cast<Uint32>(h);
+  SDL_GPUTextureRegion dst_region{};
+  dst_region.texture = tex;
+  dst_region.w = static_cast<Uint32>(w);
+  dst_region.h = static_cast<Uint32>(h);
+  dst_region.d = 1;
+  SDL_UploadToGPUTexture(copy_pass, &src_info, &dst_region, /*cycle=*/false);
+  SDL_EndGPUCopyPass(copy_pass);
+  SDL_SubmitGPUCommandBuffer(upload_cmd);
+
+  SDL_ReleaseGPUTransferBuffer(device_, transfer);
+
+  ImTextureID id = reinterpret_cast<ImTextureID>(tex);
+  texture_cache_[src] = id;
+  return id;
+}
+
+sdl3_gpu_renderer::target_group_state& sdl3_gpu_renderer::target_group_for(const gpu_pass_desc& desc) {
+  uint64_t key = pass_shape_key(desc);
+  auto it = target_groups_.find(key);
+  if (it != target_groups_.end() && it->second.width == desc.width && it->second.height == desc.height)
+    return it->second;
+
+  target_group_state group;
+  group.width = desc.width;
+  group.height = desc.height;
+  group.color_textures.resize(static_cast<size_t>(desc.color_count));
+  for (int i = 0; i < desc.color_count; ++i) {
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = kColorTargetFormat;
+    info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = static_cast<Uint32>(desc.width);
+    info.height = static_cast<Uint32>(desc.height);
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    group.color_textures[static_cast<size_t>(i)] = SDL_CreateGPUTexture(device_, &info);
+  }
+  if (desc.depth_stencil) {
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = kDepthStencilFormat;
+    info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    info.width = static_cast<Uint32>(desc.width);
+    info.height = static_cast<Uint32>(desc.height);
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    group.depth_texture = SDL_CreateGPUTexture(device_, &info);
+  }
+
+  if (it != target_groups_.end())
+    destroy_target_group(it->second);
+  target_groups_[key] = std::move(group);
+  return target_groups_[key];
+}
+
+void sdl3_gpu_renderer::destroy_target_group(target_group_state& group) {
+  for (auto* tex : group.color_textures) {
+    if (tex)
+      SDL_ReleaseGPUTexture(device_, tex);
+  }
+  if (group.depth_texture)
+    SDL_ReleaseGPUTexture(device_, group.depth_texture);
+}
+
+gpu_target_group sdl3_gpu_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
+  target_group_state& group = target_group_for(desc);
+
+  std::vector<SDL_GPUColorTargetInfo> color_targets(group.color_textures.size());
+  for (size_t i = 0; i < color_targets.size(); ++i) {
+    color_targets[i] = SDL_GPUColorTargetInfo{};
+    color_targets[i].texture = group.color_textures[i];
+    color_targets[i].load_op = SDL_GPU_LOADOP_CLEAR;
+    color_targets[i].store_op = SDL_GPU_STOREOP_STORE;
+    color_targets[i].clear_color = SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f};
+  }
+
+  SDL_GPUDepthStencilTargetInfo depth_info{};
+  SDL_GPUDepthStencilTargetInfo* depth_ptr = nullptr;
+  if (group.depth_texture) {
+    depth_info.texture = group.depth_texture;
+    depth_info.load_op = SDL_GPU_LOADOP_CLEAR;
+    depth_info.store_op = SDL_GPU_STOREOP_STORE;
+    depth_info.clear_depth = 1.0f;
+    depth_ptr = &depth_info;
+  }
+
+  current_render_pass_ =
+      SDL_BeginGPURenderPass(cmd_, color_targets.data(), static_cast<Uint32>(color_targets.size()), depth_ptr);
+  return reinterpret_cast<gpu_target_group>(&group);
+}
+
+void sdl3_gpu_renderer::end_gpu_pass() {
+  if (current_render_pass_) {
+    SDL_EndGPURenderPass(current_render_pass_);
+    current_render_pass_ = nullptr;
+  }
+}
+
+gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& desc) {
+  uint64_t key = pipeline_desc_key(desc);
+  auto it = pipeline_cache_.find(key);
+  if (it != pipeline_cache_.end())
+    return reinterpret_cast<gpu_pipeline_id>(&it->second);
+
+  SDL_GPUShaderCreateInfo vs_info{};
+  vs_info.code_size = desc.vertex_shader.bytecode.size();
+  vs_info.code = desc.vertex_shader.bytecode.data();
+  vs_info.entrypoint = desc.vertex_shader.entry_point.c_str();
+  vs_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+  vs_info.stage = SDL_GPU_SHADERSTAGE_VERTEX;
+  vs_info.num_samplers = desc.vertex_shader.sampler_count;
+  vs_info.num_uniform_buffers = desc.vertex_shader.uniform_buffer_size > 0 ? 1 : 0;
+  SDL_GPUShader* vertex_shader = SDL_CreateGPUShader(device_, &vs_info);
+
+  SDL_GPUShaderCreateInfo fs_info{};
+  fs_info.code_size = desc.fragment_shader.bytecode.size();
+  fs_info.code = desc.fragment_shader.bytecode.data();
+  fs_info.entrypoint = desc.fragment_shader.entry_point.c_str();
+  fs_info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+  fs_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+  fs_info.num_samplers = desc.fragment_shader.sampler_count;
+  fs_info.num_uniform_buffers = desc.fragment_shader.uniform_buffer_size > 0 ? 1 : 0;
+  SDL_GPUShader* fragment_shader = SDL_CreateGPUShader(device_, &fs_info);
+
+  std::vector<SDL_GPUVertexAttribute> attrs(desc.vertex_layout.size());
+  for (size_t i = 0; i < attrs.size(); ++i) {
+    attrs[i] = SDL_GPUVertexAttribute{};
+    attrs[i].location = static_cast<Uint32>(i);
+    attrs[i].buffer_slot = 0;
+    attrs[i].format = to_sdl_format(desc.vertex_layout[i].fmt);
+    attrs[i].offset = desc.vertex_layout[i].offset;
+  }
+  SDL_GPUVertexBufferDescription vbuf_desc{};
+  vbuf_desc.slot = 0;
+  vbuf_desc.pitch = desc.vertex_stride;
+  vbuf_desc.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
+
+  std::vector<SDL_GPUColorTargetDescription> color_targets(static_cast<size_t>(desc.color_target_count));
+  for (auto& t : color_targets) {
+    t = SDL_GPUColorTargetDescription{};
+    t.format = kColorTargetFormat;
+  }
+
+  SDL_GPUGraphicsPipelineCreateInfo pipeline_info{};
+  pipeline_info.vertex_shader = vertex_shader;
+  pipeline_info.fragment_shader = fragment_shader;
+  pipeline_info.vertex_input_state.vertex_buffer_descriptions = &vbuf_desc;
+  pipeline_info.vertex_input_state.num_vertex_buffers = 1;
+  pipeline_info.vertex_input_state.vertex_attributes = attrs.data();
+  pipeline_info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attrs.size());
+  pipeline_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+  pipeline_info.depth_stencil_state.enable_depth_test = desc.depth_test;
+  pipeline_info.depth_stencil_state.enable_depth_write = desc.depth_write;
+  pipeline_info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
+  pipeline_info.target_info.color_target_descriptions = color_targets.data();
+  pipeline_info.target_info.num_color_targets = static_cast<Uint32>(color_targets.size());
+  pipeline_info.target_info.depth_stencil_format = kDepthStencilFormat;
+  pipeline_info.target_info.has_depth_stencil_target = desc.depth_test;
+
+  SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(device_, &pipeline_info);
+
+  SDL_ReleaseGPUShader(device_, vertex_shader);
+  SDL_ReleaseGPUShader(device_, fragment_shader);
+
+  compiled_pipeline compiled;
+  compiled.pipeline = pipeline;
+  compiled.vertex_stride = desc.vertex_stride;
+  auto [inserted_it, ok] = pipeline_cache_.emplace(key, compiled);
+  return reinterpret_cast<gpu_pipeline_id>(&inserted_it->second);
+}
+
+SDL_GPUBuffer* sdl3_gpu_renderer::upload_scratch_buffer(
+    SDL_GPUBufferUsageFlags usage, const void* data, uint32_t size_bytes, SDL_GPUBuffer*& scratch,
+    uint32_t& scratch_capacity) {
+  if (!scratch || scratch_capacity < size_bytes) {
+    if (scratch)
+      SDL_ReleaseGPUBuffer(device_, scratch);
+    SDL_GPUBufferCreateInfo buf_info{};
+    buf_info.usage = usage;
+    buf_info.size = size_bytes;
+    scratch = SDL_CreateGPUBuffer(device_, &buf_info);
+    scratch_capacity = size_bytes;
+  }
+
+  if (!upload_transfer_ || upload_transfer_capacity_ < size_bytes) {
+    if (upload_transfer_)
+      SDL_ReleaseGPUTransferBuffer(device_, upload_transfer_);
+    SDL_GPUTransferBufferCreateInfo transfer_info{};
+    transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    transfer_info.size = size_bytes;
+    upload_transfer_ = SDL_CreateGPUTransferBuffer(device_, &transfer_info);
+    upload_transfer_capacity_ = size_bytes;
+  }
+
+  void* mapped = SDL_MapGPUTransferBuffer(device_, upload_transfer_, /*cycle=*/true);
+  std::memcpy(mapped, data, size_bytes);
+  SDL_UnmapGPUTransferBuffer(device_, upload_transfer_);
+
+  SDL_GPUCommandBuffer* upload_cmd = SDL_AcquireGPUCommandBuffer(device_);
+  SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_cmd);
+  SDL_GPUTransferBufferLocation src{};
+  src.transfer_buffer = upload_transfer_;
+  src.offset = 0;
+  SDL_GPUBufferRegion dst{};
+  dst.buffer = scratch;
+  dst.offset = 0;
+  dst.size = size_bytes;
+  SDL_UploadToGPUBuffer(copy_pass, &src, &dst, /*cycle=*/true);
+  SDL_EndGPUCopyPass(copy_pass);
+  SDL_SubmitGPUCommandBuffer(upload_cmd);
+
+  return scratch;
+}
+
+void sdl3_gpu_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_data, int vertex_count,
+    const uint16_t* indices, int index_count, const std::vector<ImTextureID>& textures, const void* uniform_data,
+    size_t uniform_bytes) {
+  if (!current_render_pass_ || !pipeline)
+    return;
+
+  auto* compiled = reinterpret_cast<compiled_pipeline*>(pipeline);
+  SDL_BindGPUGraphicsPipeline(current_render_pass_, compiled->pipeline);
+
+  uint32_t vbytes = compiled->vertex_stride * static_cast<uint32_t>(vertex_count);
+  uint32_t ibytes = static_cast<uint32_t>(index_count) * sizeof(uint16_t);
+
+  SDL_GPUBuffer* vbuf = upload_scratch_buffer(
+      SDL_GPU_BUFFERUSAGE_VERTEX, vertex_data, vbytes, vertex_scratch_, vertex_scratch_capacity_);
+  SDL_GPUBuffer* ibuf =
+      upload_scratch_buffer(SDL_GPU_BUFFERUSAGE_INDEX, indices, ibytes, index_scratch_, index_scratch_capacity_);
+
+  SDL_GPUBufferBinding vbinding{vbuf, 0};
+  SDL_BindGPUVertexBuffers(current_render_pass_, 0, &vbinding, 1);
+  SDL_GPUBufferBinding ibinding{ibuf, 0};
+  SDL_BindGPUIndexBuffer(current_render_pass_, &ibinding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+
+  if (!textures.empty()) {
+    std::vector<SDL_GPUTextureSamplerBinding> samplers(textures.size());
+    for (size_t i = 0; i < textures.size(); ++i) {
+      samplers[i].texture = reinterpret_cast<SDL_GPUTexture*>(textures[i]);
+      samplers[i].sampler = default_sampler_;
+    }
+    SDL_BindGPUFragmentSamplers(current_render_pass_, 0, samplers.data(), static_cast<Uint32>(samplers.size()));
+  }
+
+  if (uniform_data && uniform_bytes > 0)
+    SDL_PushGPUFragmentUniformData(cmd_, 0, uniform_data, static_cast<Uint32>(uniform_bytes));
+
+  SDL_DrawGPUIndexedPrimitives(current_render_pass_, static_cast<Uint32>(index_count), 1, 0, 0, 0);
+}
+
+ImTextureID sdl3_gpu_renderer::gpu_target_texture(gpu_target_group targets, int color_index) {
+  auto* group = reinterpret_cast<target_group_state*>(targets);
+  if (!group || color_index < 0 || static_cast<size_t>(color_index) >= group->color_textures.size())
+    return ImTextureID{};
+  return reinterpret_cast<ImTextureID>(group->color_textures[static_cast<size_t>(color_index)]);
+}
+
+ImTextureID sdl3_gpu_renderer::create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+  uint32_t key = (uint32_t(r) << 24) | (uint32_t(g) << 16) | (uint32_t(b) << 8) | uint32_t(a);
+  auto it = solid_texture_cache_.find(key);
+  if (it != solid_texture_cache_.end())
+    return it->second;
+
+  SDL_GPUTextureCreateInfo tex_info{};
+  tex_info.type = SDL_GPU_TEXTURETYPE_2D;
+  tex_info.format = kColorTargetFormat;
+  tex_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+  tex_info.width = 1;
+  tex_info.height = 1;
+  tex_info.layer_count_or_depth = 1;
+  tex_info.num_levels = 1;
+  tex_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+  SDL_GPUTexture* tex = SDL_CreateGPUTexture(device_, &tex_info);
+
+  uint8_t pixel[4] = {r, g, b, a};
+  SDL_GPUTransferBufferCreateInfo transfer_info{};
+  transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+  transfer_info.size = sizeof(pixel);
+  SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device_, &transfer_info);
+  void* mapped = SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false);
+  std::memcpy(mapped, pixel, sizeof(pixel));
+  SDL_UnmapGPUTransferBuffer(device_, transfer);
+
+  SDL_GPUCommandBuffer* upload_cmd = SDL_AcquireGPUCommandBuffer(device_);
+  SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_cmd);
+  SDL_GPUTextureTransferInfo src{};
+  src.transfer_buffer = transfer;
+  src.pixels_per_row = 1;
+  src.rows_per_layer = 1;
+  SDL_GPUTextureRegion dst{};
+  dst.texture = tex;
+  dst.w = 1;
+  dst.h = 1;
+  dst.d = 1;
+  SDL_UploadToGPUTexture(copy_pass, &src, &dst, /*cycle=*/false);
+  SDL_EndGPUCopyPass(copy_pass);
+  SDL_SubmitGPUCommandBuffer(upload_cmd);
+  SDL_ReleaseGPUTransferBuffer(device_, transfer);
+
+  ImTextureID id = reinterpret_cast<ImTextureID>(tex);
+  solid_texture_cache_[key] = id;
+  return id;
+}
+
+} // namespace bdg::genie
+
+#endif // GENIE_SDL3_GPU_ENABLED

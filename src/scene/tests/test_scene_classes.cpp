@@ -3,6 +3,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
@@ -76,6 +77,19 @@ TEST_F(SceneClassesTest, PoseComponentClonePreservesConcreteType) {
   EXPECT_FLOAT_EQ((*cloned_pose)["position_x"_key].as<float>(), 3.0f);
 }
 
+TEST_F(SceneClassesTest, PoseComponentDepthDefaultsToZeroAndRoundTrips) {
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  ASSERT_NE(pose, nullptr);
+  EXPECT_FLOAT_EQ((*pose)["depth"_key].as<float>(), 0.0f);
+
+  // Plain field write, no dirty-tracking to assert here (unlike
+  // set_position()/set_rotation()/set_scale(): depth doesn't affect the XY
+  // culling AABB layer's quad-tree tracks, so there's no owner to mark
+  // dirty -- see pose_component.hpp's doc comment).
+  (*pose)["depth"_key] = 5.0f;
+  EXPECT_FLOAT_EQ((*pose)["depth"_key].as<float>(), 5.0f);
+}
+
 // ── mesh_component ───────────────────────────────────────────────────────────
 
 TEST_F(SceneClassesTest, MeshComponentGridDefaultsToOneByOne) {
@@ -130,6 +144,29 @@ TEST_F(MaterialComponentTest, SetMaterialNameInvalidatesTheCache) {
 
   mat_comp->set_material_name("materials/b.mat");
   EXPECT_EQ(mat_comp->resolved_material(*manager), second.get());
+}
+
+// ── light_component ──────────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, LightComponentDefaultsAreSensible) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  ASSERT_NE(light, nullptr);
+  EXPECT_EQ((*light)["light_type"_key].as<bison::key_t>().id, "Point"_key.id);
+  EXPECT_FLOAT_EQ((*light)["color_r"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*light)["color_g"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*light)["color_b"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*light)["intensity"_key].as<float>(), 1.0f);
+  EXPECT_GT((*light)["range"_key].as<float>(), 0.0f);
+}
+
+TEST_F(SceneClassesTest, LightComponentClonePreservesConcreteType) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  (*light)["intensity"_key] = 2.5f;
+
+  dynamic_ptr cloned = light->clone_ptr();
+  auto* cloned_light = dynamic_cast<genie::light_component*>(cloned.get());
+  ASSERT_NE(cloned_light, nullptr);
+  EXPECT_FLOAT_EQ((*cloned_light)["intensity"_key].as<float>(), 2.5f);
 }
 
 // ── object tree / world_transform ────────────────────────────────────────────
@@ -193,6 +230,26 @@ TEST_F(SceneClassesTest, LayerObjectsFieldHasNoOrderingOfItsOwn) {
   size_t count = 0;
   objects->forEachChild<genie::object>([&](bison::key_t, genie::object&) { ++count; });
   EXPECT_EQ(count, 2u);
+}
+
+TEST_F(SceneClassesTest, LayerForEachDescendantVisitsWholeSubtreeRegardlessOfMeshComponent) {
+  // Proves for_each_descendant() isn't mesh-cell-gated: light_component
+  // objects (with no mesh_component at all) still get visited, since
+  // they're never inserted into the quad-tree culling index.
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto parent = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  child->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
+
+  parent->add_child("child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  game_layer->add_object("parent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent)});
+
+  std::vector<genie::object*> visited;
+  game_layer->for_each_descendant([&](genie::object& obj) { visited.push_back(&obj); });
+
+  EXPECT_EQ(visited.size(), 2u);
 }
 
 TEST_F(SceneClassesTest, ScenesLayersRenderBackToFrontByOrder) {

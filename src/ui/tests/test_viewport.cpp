@@ -71,6 +71,13 @@ TEST_F(ViewportTest, HasGammaFieldDefaultingToOne) {
   EXPECT_FLOAT_EQ(obj.findField("gamma"_key)->as<float>(), 1.0f);
 }
 
+TEST_F(ViewportTest, HasRenderModeFieldDefaultingToForward) {
+  auto obj = dynamic::instantiate("wish"_key, "Viewport"_key);
+  auto* f = obj.findField("render_mode"_key);
+  ASSERT_NE(f, nullptr);
+  EXPECT_EQ(f->as<bdg::bison::key_t>().id, "Forward"_key.id);
+}
+
 // ── Composition with an existing wish widget ──────────────────────────────────
 
 TEST_F(ViewportTest, CanBeAddedAsChildOfWindow) {

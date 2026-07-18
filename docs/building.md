@@ -29,6 +29,7 @@ cmake -S . -B build
 | Option | Default | Description |
 |--------|---------|-------------|
 | `GENIE_BUILD_TESTS` | `ON` | Build and register genie's GoogleTest suite. |
+| `GENIE_ENABLE_SDL3_GPU` | `OFF` | Build `sdl3_gpu_renderer`, the SDL_GPU-based deferred rendering backend (DESIGN.md §12). Requires `glslc` (Ubuntu/Debian: `apt-get install glslc`, part of the `shaderc` package) on `PATH` to compile `src/imgui/shaders/*.glsl` to SPIR-V at build time. |
 
 wish's own CMake options (`WISH_ENABLE_SDL3`, `WISH_ENABLE_WEB`, etc.) are
 still available and forwarded through `add_subdirectory(extern/wish)` -- see
@@ -50,3 +51,13 @@ Windows).
 ```sh
 ctest --test-dir build
 ```
+
+## Deferred rendering (`--renderer sdl3_gpu`)
+
+Building the SDL_GPU backend (`-DGENIE_ENABLE_SDL3_GPU=ON`) needs `glslc` on
+`PATH` (see the CMake options table above). Actually *running* it needs a
+Vulkan-capable device -- on a machine/container with no GPU, install a
+software Vulkan implementation (Ubuntu/Debian: `apt-get install
+mesa-vulkan-drivers`, which provides the llvmpipe/lavapipe software
+rasterizer) so `SDL_CreateGPUDevice()` has something to bind to. See
+DESIGN.md §12 for the pipeline itself and its current limitations.

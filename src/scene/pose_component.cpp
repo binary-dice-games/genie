@@ -82,6 +82,16 @@ void register_pose_component() {
           attr<DisplayName>("Scale Y"),
           attr<Description>("Local Y scale."),
           attr<Category>("Transform")});
+  proto->addField(
+      "depth"_key,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Depth"),
+          attr<Description>("Base depth for the deferred geometry pass. Final per-pixel depth "
+                            "is this value plus a per-pixel offset sampled from the material's "
+                            "depth_texture, letting overlapping quads interleave correctly via "
+                            "a real depth test instead of draw order."),
+          attr<Category>("Transform")});
   proto->addMethod(
       "set_position"_key,
       method{

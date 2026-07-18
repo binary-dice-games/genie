@@ -16,22 +16,20 @@
 namespace bdg::genie {
 
 /**
- * @brief Renders a `Viewport` node: queries its scene's visible layers'
- * mesh cells, draws them as textured quads into an offscreen render target,
- * applies the `"gamma"` post-process, then composites the result into the
- * `Viewport`'s position in the UI (DESIGN.md §7.3-7.5).
+ * @brief Renders a `Viewport` node, dispatching on its `"render_mode"` field
+ * to `render_viewport_forward()` (default) or `render_viewport_deferred()`
+ * (DESIGN.md §12).
  *
  * Matches `bdg::wish::render_fn`'s uniform signature, so it is passed as an
  * `extra_render_fns` entry (`{"Viewport"_key.id, render_viewport}`) at
  * renderer construction time (DESIGN.md §6) -- never registered anywhere.
  *
  * A no-op that reserves the declared width/height via a `Dummy` item (same
- * convention as `wish::render_image`) if: `"width"`/`"height"` are
- * non-positive, the node's `"scene"` field is empty or doesn't name a scene
- * currently loaded in `genie::context::scene_manager`, or the renderer
- * doesn't support offscreen render targets (`begin_render_target()` returns
- * a null handle -- the base headless `imgui_renderer`/`web_renderer`,
- * DESIGN.md §7.1).
+ * convention as `wish::render_image`) if `"width"`/`"height"` are
+ * non-positive, or the node's `"scene"` field is empty or doesn't name a
+ * scene currently loaded in `genie::context::scene_manager`. The forward/
+ * deferred functions each apply their own further no-op contract on top of
+ * this shared check (see their own doc comments).
  *
  * @param s  Must actually be a `genie::context` (the session established by
  *           `genie::server`/`genie::standalone`) -- statically downcast
@@ -41,6 +39,49 @@ namespace bdg::genie {
  *           genie-specific render function would require.
  */
 void render_viewport(bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
+
+/**
+ * @brief The classic forward path (DESIGN.md §7.3-7.5): queries the
+ * scene's visible layers' mesh cells, draws them as alpha-blended textured
+ * quads into an offscreen render target obtained from
+ * `imgui_renderer::begin_render_target()`, applies the `"gamma"`
+ * post-process, then composites the result into the `Viewport`'s position
+ * in the UI.
+ *
+ * A no-op (on top of `render_viewport()`'s own checks) if the renderer
+ * doesn't support offscreen render targets (`begin_render_target()` returns
+ * a null handle -- the base headless `imgui_renderer`/`web_renderer`).
+ *
+ * Exposed directly (not just through `render_viewport()`'s dispatch) so
+ * tests can exercise it without depending on a `Viewport` node's
+ * `"render_mode"` field.
+ */
+void render_viewport_forward(
+    bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
+
+/**
+ * @brief The deferred path (DESIGN.md §12): a geometry pass writes albedo/
+ * normal/depth G-buffers (real per-pixel depth = the drawn object's
+ * `pose_component::"depth"` plus a per-pixel offset sampled from the
+ * material's `"depth_texture"`, so overlapping quads interleave correctly
+ * via a real depth test), then a lighting pass combines them using the
+ * scene's `light_component`s, and the lit result is composited into the
+ * `Viewport`'s position in the UI exactly like the forward path's single
+ * offscreen texture.
+ *
+ * A no-op (on top of `render_viewport()`'s own checks) if the active
+ * renderer doesn't implement `deferred_capable_renderer` -- i.e. every
+ * renderer except `sdl3_gpu_renderer` for now (DESIGN.md §12). Do not
+ * silently fall back to `render_viewport_forward()`: a visibly blank
+ * reserved space is less confusing during debugging than a silently
+ * different visual pipeline than what the scene author configured.
+ *
+ * Exposed directly (not just through `render_viewport()`'s dispatch) so
+ * tests can exercise it without depending on a `Viewport` node's
+ * `"render_mode"` field.
+ */
+void render_viewport_deferred(
+    bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
 
 } // namespace bdg::genie
 

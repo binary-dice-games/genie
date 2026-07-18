@@ -31,6 +31,13 @@ namespace bdg::genie {
  *    convention as `Image`.
  *  - `"gamma"` (`float`, default `1.0`) -- post-process knob applied by
  *    `render_viewport()` (Step 12).
+ *  - `"render_mode"` (`key_t`, default `"Forward"_key`) -- `"Forward"_key`
+ *    (classic textured-quad draw list) or `"Deferred"_key` (G-buffer +
+ *    lighting pass; requires a renderer implementing
+ *    `genie::deferred_capable_renderer`, see DESIGN.md §12). A `"Deferred"`
+ *    viewport rendered by a renderer that doesn't implement that interface
+ *    is a safe no-op (reserves layout space, draws nothing), the same
+ *    contract `render_viewport()` already has for a headless renderer.
  *
  * Must be called after `wish::registry::register_all()` so `"Element"_key`
  * already exists -- `register_engine_classes()` (`genie_registry.cpp`) calls

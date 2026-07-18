@@ -17,6 +17,12 @@ services (`asset_manager`, `scene_manager`, `event_manager`); `genie::standalone
 does the same for the fused server+client mode the `genie` app runs, and
 `app/main.cpp` builds a small demo scene so a manual run shows something.
 
+Iteration 2 adds an optional **deferred rendering** pipeline for the SDL3
+platform (`--renderer sdl3_gpu`, `GENIE_ENABLE_SDL3_GPU`): a `light_component`,
+per-material normal/depth textures, and a `pose_component` depth field feed a
+G-buffer geometry pass + lighting pass combo instead of the default forward
+draw. See [DESIGN.md §12](DESIGN.md#12-deferred-rendering-pipeline-sdl3-only).
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

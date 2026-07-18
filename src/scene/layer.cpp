@@ -96,6 +96,20 @@ std::vector<mesh_cell_ref> layer::query(const rect& world_rect) {
   return out;
 }
 
+void layer::for_each_descendant(const std::function<void(object&)>& fn) const {
+  auto* objects = findField<dynamic_ptr>("objects"_key);
+  if (!objects || !*objects)
+    return;
+  std::function<void(object&)> visit = [&fn, &visit](object& obj) {
+    fn(obj);
+    auto* children = obj.findField<dynamic_ptr>("children"_key);
+    if (!children || !*children)
+      return;
+    (*children)->forEachChild<object>([&visit](key_t, object& child) { visit(child); });
+  };
+  (*objects)->forEachChild<object>([&visit](key_t, object& root_obj) { visit(root_obj); });
+}
+
 void register_layer() {
   auto proto = dynamic_ptr{"Layer"_key, {}};
   proto->addField(

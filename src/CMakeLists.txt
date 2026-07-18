@@ -67,6 +67,8 @@ add_library(genie_server STATIC
   scene/mesh_component.cpp
   scene/material_component.hpp
   scene/material_component.cpp
+  scene/light_component.hpp
+  scene/light_component.cpp
   scene/object.hpp
   scene/object.cpp
   scene/layer.hpp
@@ -75,6 +77,7 @@ add_library(genie_server STATIC
   scene/scene.cpp
   ui/viewport.hpp
   ui/viewport.cpp
+  render/deferred_renderer.hpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
 )
@@ -86,6 +89,59 @@ target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dyna
 # ON (extern/wish/CMakeLists.txt), which is wish's own default and genie's
 # assumed baseline.
 target_link_libraries(genie_server PRIVATE stb_image)
+
+# Deferred rendering's SDL_GPU backend (DESIGN.md §12) -- off by default
+# (see GENIE_ENABLE_SDL3_GPU's definition in the top-level CMakeLists.txt).
+# render_viewport_deferred() (imgui/genie_ui_renderer.cpp) is only fully
+# compiled inside its own `#ifdef GENIE_SDL3_GPU_ENABLED` branch; without
+# this option it compiles to the same "no deferred-capable renderer" no-op
+# every other renderer already falls back to, so genie_server never needs a
+# shader compiler unless this is turned on.
+if(GENIE_ENABLE_SDL3_GPU)
+  include(${CMAKE_SOURCE_DIR}/cmake/CompileShader.cmake)
+
+  set(genie_shader_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/genie_shaders)
+  file(MAKE_DIRECTORY ${genie_shader_gen_dir})
+
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/geometry.vert.glsl vertex
+    geometry_vert_spv_bytes ${genie_shader_gen_dir}/geometry_vert_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/geometry.frag.glsl fragment
+    geometry_frag_spv_bytes ${genie_shader_gen_dir}/geometry_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.vert.glsl vertex
+    lighting_vert_spv_bytes ${genie_shader_gen_dir}/lighting_vert_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.frag.glsl fragment
+    lighting_frag_spv_bytes ${genie_shader_gen_dir}/lighting_frag_spv.h)
+
+  # wish's own imgui_core target only compiles imgui_impl_sdl3.cpp/
+  # imgui_impl_sdlrenderer3.cpp (extern/wish/CMakeLists.txt) -- the vendored
+  # ImGui submodule's imgui_impl_sdlgpu3.cpp exists (this ImGui version ships
+  # SDL_GPU backend sources alongside the SDL_Renderer ones) but wish never
+  # builds it, since no wish-level backend needs it. genie compiles it itself
+  # here, directly from wish's already-fetched imgui submodule checkout --
+  # its headers are already reachable via imgui_core's PUBLIC
+  # ${imgui_SOURCE_DIR}/backends include dir (transitively public through
+  # wish_server), so only the .cpp needs to be added as a source; no new
+  # include path is needed.
+  set(genie_wish_imgui_source_dir ${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui)
+
+  target_sources(genie_server PRIVATE
+    imgui/genie_shaders.hpp
+    imgui/genie_shaders.cpp
+    render/sdl3_gpu_renderer.hpp
+    render/sdl3_gpu_renderer.cpp
+    ${genie_wish_imgui_source_dir}/backends/imgui_impl_sdlgpu3.cpp
+    ${genie_shader_gen_dir}/geometry_vert_spv.h
+    ${genie_shader_gen_dir}/geometry_frag_spv.h
+    ${genie_shader_gen_dir}/lighting_vert_spv.h
+    ${genie_shader_gen_dir}/lighting_frag_spv.h
+  )
+  target_include_directories(genie_server PRIVATE ${genie_shader_gen_dir})
+  target_compile_definitions(genie_server PUBLIC GENIE_SDL3_GPU_ENABLED)
+endif()
 
 add_library(genie_standalone STATIC
   standalone/genie_standalone.hpp

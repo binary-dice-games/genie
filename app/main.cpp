@@ -13,7 +13,9 @@
 #include "src/assets/material_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
@@ -47,7 +49,7 @@ DEFINE_string(title, "Genie", "Window title");
 DEFINE_int32(width, 1280, "Initial window width in pixels");
 DEFINE_int32(height, 720, "Initial window height in pixels");
 DEFINE_int32(font_size, 16, "Font size in pixels");
-DEFINE_string(renderer, "sdl3", "Rendering backend: sdl3 or web");
+DEFINE_string(renderer, "sdl3", "Rendering backend: sdl3, sdl3_gpu, or web");
 // Deliberately separate flags from any future RMI transport port/address --
 // this is the web renderer's own HTTP/WebSocket endpoint (see wish's
 // src/web/DESIGN.md), an unrelated concept.
@@ -86,19 +88,113 @@ constexpr demo_quad kDemoQuads[] = {
 void install_demo_textures(const std::filesystem::path& resource_dir) {
   auto dest_dir = resource_dir / "textures";
   std::filesystem::create_directories(dest_dir);
-  for (const auto& q : kDemoQuads) {
-    std::filesystem::path src =
-        std::filesystem::path(GENIE_RESOURCES_DIR) / q.texture_file;
+  auto copy_one = [&](const char* filename) {
+    std::filesystem::path src = std::filesystem::path(GENIE_RESOURCES_DIR) / filename;
     std::error_code ec;
     std::filesystem::copy_file(
         src,
-        dest_dir / q.texture_file,
+        dest_dir / filename,
         std::filesystem::copy_options::overwrite_existing,
         ec);
     if (ec)
       std::cerr << "[genie] warning: failed to install demo texture " << src
                 << ": " << ec.message() << "\n";
-  }
+  };
+  for (const auto& q : kDemoQuads)
+    copy_one(q.texture_file);
+  // Deferred-rendering demo pair's normal/depth textures (DESIGN.md §12) --
+  // installed unconditionally like the rest; harmless if --renderer isn't
+  // sdl3_gpu, since a Forward-mode Viewport never reads these fields.
+  copy_one("character_normal.png");
+  copy_one("character_depth.png");
+}
+
+// Adds the deferred-rendering demo pair to `lyr` (DESIGN.md §12): a point
+// light, plus two overlapping quads at the same XY footprint but distinct
+// pose_component depths ("Tree", further/behind; "Character", closer/in
+// front), both carrying the placeholder normal_texture/depth_texture pair
+// installed by install_demo_textures(). Only meaningful under
+// --renderer sdl3_gpu with the Viewport's render_mode set to Deferred (see
+// make_renderer()/main()) -- under forward rendering, normal_texture/
+// depth_texture are simply never read, and the two quads just draw back-to-
+// front by scene traversal order like any other forward quad, which is a
+// harmless (if less interesting) fallback rather than a broken one.
+void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
+  auto normal_tex = std::dynamic_pointer_cast<genie::texture_asset>(
+      gs.asset_manager->load("textures/character_normal.png", "TextureAsset"_key));
+  auto depth_tex = std::dynamic_pointer_cast<genie::texture_asset>(
+      gs.asset_manager->load("textures/character_depth.png", "TextureAsset"_key));
+
+  auto make_overlap_quad = [&](const char* name, const char* texture_file, float depth, float width, float height) {
+    std::string tex_path = std::string("textures/") + texture_file;
+    std::string mat_path = std::string("materials/") + name + ".mat";
+
+    auto tex = std::dynamic_pointer_cast<genie::texture_asset>(gs.asset_manager->load(tex_path, "TextureAsset"_key));
+    auto mat =
+        std::dynamic_pointer_cast<genie::material_asset>(gs.asset_manager->load(mat_path, "MaterialAsset"_key));
+    (*mat)["texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(tex)};
+    (*mat)["normal_texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(normal_tex)};
+    (*mat)["depth_texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(depth_tex)};
+
+    auto obj = bison::dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+
+    auto pose = bison::dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    (*pose)["position_x"_key] = 0.0f;
+    (*pose)["position_y"_key] = -220.0f;
+    (*pose)["depth"_key] = depth;
+    obj->set_component("PoseComponent"_key, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(pose)});
+
+    auto mesh = bison::dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = width;
+    (*mesh)["height"_key] = height;
+    obj->set_component("MeshComponent"_key, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(mesh)});
+
+    auto matc = bison::dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+    matc->set_material_name(mat_path);
+    obj->set_component("MaterialComponent"_key, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(matc)});
+
+    lyr.add_object(bison::key_t{name}, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(obj)});
+  };
+
+  // "Tree": wider, further back (larger depth). "Character": narrower,
+  // closer to the camera (smaller depth), overlapping the tree's XY footprint
+  // -- the depth test (not draw order) is what makes it render in front.
+  //
+  // Depth values here are deliberately small fractions, not arbitrary world
+  // units: the geometry shader writes final_depth (pose depth + a
+  // depth_texture-sampled offset, itself already in [0,1] since it comes
+  // straight from an 8-bit texture channel) directly to gl_FragDepth with no
+  // near/far normalization step, and SDL_GPU's Vulkan backend clamps an
+  // out-of-[0,1] depth output before the depth test runs -- a value that
+  // clamps to 1.0 (the depth-stencil target's clear value) fails a strict
+  // "less than" test against that same 1.0 and is silently discarded. A real
+  // normalization step (world depth -> [0,1] via a configured near/far
+  // range) is future work (DESIGN.md §12); for now, every pose_component
+  // depth feeding the deferred pipeline must stay within roughly [0, 1]
+  // minus the depth_texture's own maximum offset.
+  make_overlap_quad("Tree", "Bison.png", /*depth=*/0.6f, /*width=*/140.0f, /*height=*/140.0f);
+  make_overlap_quad("Character", "Genie.png", /*depth=*/0.2f, /*width=*/70.0f, /*height=*/70.0f);
+
+  auto light_obj = bison::dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto light_pose = bison::dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  (*light_pose)["position_x"_key] = 0.0f;
+  (*light_pose)["position_y"_key] = -220.0f;
+  // A flat (no normal_texture) surface's placeholder normal decodes to
+  // (0,0,1) -- given final_depth's "smaller = closer to camera" convention
+  // (DESIGN.md §12), that normal faces the *larger*-depth direction, so a
+  // light needs a depth clearly larger than the surfaces it illuminates
+  // (here, 0-5) for their dot product to be positive instead of ~0/negative.
+  (*light_pose)["depth"_key] = 150.0f;
+  light_obj->set_component(
+      "PoseComponent"_key, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(light_pose)});
+  auto light = bison::dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  (*light)["color_r"_key] = 1.0f;
+  (*light)["color_g"_key] = 0.85f;
+  (*light)["color_b"_key] = 0.6f;
+  (*light)["intensity"_key] = 1.5f;
+  (*light)["range"_key] = 300.0f;
+  light_obj->set_component("LightComponent"_key, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(light)});
+  lyr.add_object("Light"_key, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(light_obj)});
 }
 
 // Builds a scene ("Demo") with one layer containing one textured quad per
@@ -162,6 +258,8 @@ void build_demo_scene(genie::context& gs) {
         bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(obj)});
   }
 
+  build_deferred_demo_pair(gs, *lyr);
+
   auto sc = bison::dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer(
       "L"_key,
@@ -190,6 +288,14 @@ void build_demo_window(wish::context& s) {
 
   auto tree = wish::import_json(kWindowDesc);
   auto root = tree[""];
+
+  // Deferred rendering (DESIGN.md §12) is opt-in per Viewport via
+  // "render_mode" -- only meaningful (and only set here) when the active
+  // backend can actually implement deferred_capable_renderer.
+  if (FLAGS_renderer == "sdl3_gpu") {
+    if (auto& view = tree["view"])
+      (*view)["render_mode"_key] = "Deferred"_key;
+  }
 
   const bison::key_t window_key{"__genie_demo_window"};
   s.top_level_objects[window_key] = root;
@@ -230,6 +336,15 @@ std::unique_ptr<wish::renderer> make_renderer() {
     throw std::runtime_error("--renderer=sdl3 requested but this binary was built with WISH_ENABLE_SDL3=OFF");
 #endif
   }
+  if (FLAGS_renderer == "sdl3_gpu") {
+#ifdef GENIE_SDL3_GPU_ENABLED
+    return std::make_unique<genie::sdl3_gpu_renderer>(
+        FLAGS_title.c_str(), FLAGS_width, FLAGS_height, FLAGS_font_size, render_fns);
+#else
+    throw std::runtime_error(
+        "--renderer=sdl3_gpu requested but this binary was built with GENIE_ENABLE_SDL3_GPU=OFF");
+#endif
+  }
   if (FLAGS_renderer == "web") {
 #ifdef WISH_WEB_ENABLED
     return std::make_unique<wish::web_renderer>(FLAGS_web_bind, FLAGS_web_port, FLAGS_font_size, render_fns);
@@ -237,7 +352,7 @@ std::unique_ptr<wish::renderer> make_renderer() {
     throw std::runtime_error("--renderer=web requested but this binary was built with WISH_ENABLE_WEB=OFF");
 #endif
   }
-  throw std::runtime_error("unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3 or web)");
+  throw std::runtime_error("unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3, sdl3_gpu, or web)");
 }
 
 } // namespace

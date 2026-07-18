@@ -17,12 +17,21 @@ namespace bdg::genie {
  *  - `"texture"` (`dynamic_ptr`) -- reference to a `texture_asset`, resolved
  *    by name via `asset_manager` at load time (Step 5). Defaults to null
  *    (no texture set).
+ *  - `"normal_texture"` (`dynamic_ptr`, default null) -- optional reference
+ *    to a `texture_asset` supplying per-pixel normals for the deferred
+ *    lighting pass (DESIGN.md §12). Null means a flat `(0,0,1)` normal.
+ *  - `"depth_texture"` (`dynamic_ptr`, default null) -- optional reference
+ *    to a `texture_asset` supplying a per-pixel depth offset added to this
+ *    quad's `pose_component::"depth"` in the deferred geometry pass. Null
+ *    means a zero offset.
  *  - `"r"`/`"g"`/`"b"`/`"a"` (`float`, default `1.0` each) -- tint applied
  *    over the texture.
  *  - `"shader"` (`key_t`) -- placeholder for this iteration: there is no
  *    real shader system yet, every material renders as an alpha-blended
- *    textured quad. Reserved as the extension point for iteration 2; unused
- *    this iteration.
+ *    textured quad in the forward path, or through one fixed pair of
+ *    geometry/lighting shaders in the deferred path (DESIGN.md §12).
+ *    Reserved as the extension point for a future per-material shader
+ *    variant system; unused this iteration.
  */
 class material_asset : public asset {
  public:
