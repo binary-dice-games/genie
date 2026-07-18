@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/assets/asset_manager.hpp"
+#include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -45,6 +46,11 @@ class context : public wish::context {
   /// Pub/sub notification hub decoupling publishers from subscribers --
   /// see DESIGN.md §11.
   event_manager_ptr event_manager;
+
+  /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
+  /// `event_manager`. Undo/redo command queue and transient selection
+  /// state for the editor -- see src/editor/DESIGN.md.
+  editor_manager_ptr editor_manager;
 };
 
 } // namespace bdg::genie

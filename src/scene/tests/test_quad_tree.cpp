@@ -164,3 +164,45 @@ TEST_F(QuadTreeTest, GridMeshProducesOneCellPerGridEntry) {
   ASSERT_EQ(quadrant_hits.size(), 1u);
   EXPECT_EQ(quadrant_hits[0].cell_index, 3u);
 }
+
+// ── remove_subtree() ─────────────────────────────────────────────────────────
+
+TEST_F(QuadTreeTest, RemoveSubtreeEvictsTheObjectsCellsFromSubsequentQueries) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_positioned_object(0.0f, 0.0f);
+  genie::object* obj_ptr = obj.get();
+  game_layer->add_object("obj"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  genie::rect near_query{{-5.0f, -5.0f}, {5.0f, 5.0f}};
+  ASSERT_EQ(game_layer->query(near_query).size(), 1u);
+
+  game_layer->remove_subtree(*obj_ptr);
+  EXPECT_EQ(game_layer->query(near_query).size(), 0u);
+}
+
+TEST_F(QuadTreeTest, RemoveSubtreeEvictsDescendantCellsToo) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto parent = make_unmeshed_object(0.0f, 0.0f);
+  genie::object* parent_ptr = parent.get();
+  auto child = make_positioned_object(0.0f, 0.0f);
+
+  parent->add_child("child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  game_layer->add_object("parent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent)});
+
+  genie::rect near_query{{-5.0f, -5.0f}, {5.0f, 5.0f}};
+  ASSERT_EQ(game_layer->query(near_query).size(), 1u);
+
+  game_layer->remove_subtree(*parent_ptr);
+  EXPECT_EQ(game_layer->query(near_query).size(), 0u);
+}
+
+TEST_F(QuadTreeTest, RemoveSubtreeIsANoOpForAnObjectNeverQueried) {
+  // No query()/rebuild_quad_tree() call happened yet, so object_entries_ is
+  // empty -- remove_subtree() must not crash when there's nothing to evict.
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_positioned_object(0.0f, 0.0f);
+  genie::object* obj_ptr = obj.get();
+  game_layer->add_object("obj"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  EXPECT_NO_THROW(game_layer->remove_subtree(*obj_ptr));
+}

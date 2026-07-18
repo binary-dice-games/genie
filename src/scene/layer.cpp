@@ -89,6 +89,23 @@ void layer::rebuild_quad_tree() {
   dirty_objects_.clear();
 }
 
+void layer::remove_subtree_cells(object& obj) {
+  if (auto it = object_entries_.find(&obj); it != object_entries_.end()) {
+    for (entry_id id : it->second)
+      quad_tree_.remove(id);
+    object_entries_.erase(it);
+  }
+  dirty_objects_.erase(&obj);
+  auto* children = obj.findField<dynamic_ptr>("children"_key);
+  if (!children || !*children)
+    return;
+  (*children)->forEachChild<object>([this](key_t, object& child) { remove_subtree_cells(child); });
+}
+
+void layer::remove_subtree(object& obj) {
+  remove_subtree_cells(obj);
+}
+
 std::vector<mesh_cell_ref> layer::query(const rect& world_rect) {
   rebuild_quad_tree();
   std::vector<mesh_cell_ref> out;

@@ -299,3 +299,111 @@ TEST_F(SceneClassesTest, ClonePreservesConcreteTypesAtEveryLevel) {
   auto* cloned_pose = dynamic_cast<genie::pose_component*>(cloned_obj->find_component("PoseComponent"_key));
   EXPECT_NE(cloned_pose, nullptr);
 }
+
+// ── object identity / addressing ─────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, CreateAssignsAUniqueNonZeroId) {
+  auto a = genie::object::create("A");
+  auto b = genie::object::create("B");
+  ASSERT_NE(a, nullptr);
+  ASSERT_NE(b, nullptr);
+  auto id_a = (*a)["id"_key].as<bison::key_t>();
+  auto id_b = (*b)["id"_key].as<bison::key_t>();
+  EXPECT_NE(id_a.id, 0u);
+  EXPECT_NE(id_b.id, 0u);
+  EXPECT_NE(id_a.id, id_b.id);
+  EXPECT_EQ((*a)["name"_key].as<std::string>(), "A");
+}
+
+// ── scene object index (find_object) ─────────────────────────────────────────
+
+TEST_F(SceneClassesTest, FindObjectResolvesAnIndexedObjectById) {
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = genie::object::create("Solo");
+  genie::object* obj_ptr = obj.get();
+  auto id = (*obj)["id"_key].as<bison::key_t>();
+
+  game_layer->add_object("obj"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  s->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(game_layer)});
+
+  s->reindex_objects();
+  EXPECT_EQ(s->find_object(id), obj_ptr);
+}
+
+TEST_F(SceneClassesTest, FindObjectReturnsNullForAnUnknownId) {
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  s->reindex_objects();
+  EXPECT_EQ(s->find_object(bison::key_t{12345u}), nullptr);
+}
+
+TEST_F(SceneClassesTest, FindObjectSurvivesReparentAfterReindexing) {
+  // The whole point of id-based addressing (vs. a positional "children"-chain
+  // path): a reference keeps resolving after the object moves to a
+  // different parent.
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto parent_a = genie::object::create("ParentA");
+  auto parent_b = genie::object::create("ParentB");
+  auto child = genie::object::create("Child");
+  genie::object* child_ptr = child.get();
+  auto child_id = (*child)["id"_key].as<bison::key_t>();
+
+  parent_a->add_child("child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  game_layer->add_object("a"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent_a)});
+  game_layer->add_object("b"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent_b)});
+  s->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(game_layer)});
+
+  s->reindex_objects();
+  ASSERT_EQ(s->find_object(child_id), child_ptr);
+
+  // Move "child" from parent_a to parent_b. parent_a/parent_b are the same
+  // live objects reachable through the scene (add_object()/add_child() store
+  // the dynamic_ptr directly, never a clone), so mutating through these
+  // local handles is equivalent to mutating through the scene tree.
+  dynamic_ptr moved = genie::remove_collection_entry(*parent_a, "children"_key, "child"_key);
+  ASSERT_NE(moved, nullptr);
+  parent_b->add_child("child"_key, moved);
+
+  s->reindex_objects();
+  EXPECT_EQ(s->find_object(child_id), child_ptr);
+  EXPECT_EQ((*s->find_object(child_id))["name"_key].as<std::string>(), "Child");
+}
+
+TEST_F(SceneClassesTest, ReindexDropsARemovedObjectFromTheIndex) {
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = genie::object::create("Solo");
+  auto id = (*obj)["id"_key].as<bison::key_t>();
+
+  game_layer->add_object("obj"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  s->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(game_layer)});
+
+  s->reindex_objects();
+  ASSERT_NE(s->find_object(id), nullptr);
+
+  genie::remove_collection_entry(*game_layer, "objects"_key, "obj"_key);
+  s->reindex_objects();
+  EXPECT_EQ(s->find_object(id), nullptr);
+}
+
+TEST_F(SceneClassesTest, LoadReindexesSoAFreshlyLoadedSceneIsImmediatelyQueryable) {
+  static std::atomic<uint32_t> next_id{1};
+  auto sync_sess = std::make_shared<wish::sync_context>(
+      std::in_place, std::make_unique<wish::context>(bison::key_t{next_id.fetch_add(1)}));
+  auto resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
+
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = genie::object::create("Solo");
+  auto id = (*obj)["id"_key].as<bison::key_t>();
+  game_layer->add_object("obj"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  s->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(game_layer)});
+  s->save("scene.bin", resource_dir);
+
+  auto loaded = genie::scene::load("scene.bin", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+  auto* found = loaded->find_object(id);
+  ASSERT_NE(found, nullptr);
+  EXPECT_EQ((*found)["name"_key].as<std::string>(), "Solo");
+}

@@ -1,0 +1,3 @@
+genie_add_test(genie_editor_scene_path_tests test_scene_path.cpp)
+genie_add_test(genie_editor_manager_tests test_editor_manager.cpp)
+genie_add_test(genie_editor_hierarchy_window_tests test_hierarchy_window.cpp)

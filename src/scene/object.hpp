@@ -9,6 +9,7 @@
 #include "src/math/transform2d.hpp"
 #include "src/scene/component.hpp"
 
+#include <memory>
 #include <string>
 
 namespace bdg::genie {
@@ -27,6 +28,14 @@ namespace bdg::genie {
  *    same collection pattern. A child object's `pose_component` is relative
  *    to its parent (see `world_transform()`).
  *  - `"name"` (`std::string`) -- for lookup/debugging.
+ *  - `"id"` (`bison::key_t`) -- stable identifier assigned once, at
+ *    creation, by `object::create()`. Unlike a `"children"`-collection key
+ *    (which can change if the object is moved to a different parent), the
+ *    id never changes for the object's lifetime -- it is how code outside
+ *    the scene graph (the editor, gameplay scripts) addresses "that
+ *    specific object" across frames without its reference breaking on a
+ *    reparent. Resolved via `scene::find_object()`, not by walking
+ *    `"children"` collections.
  *
  * `world_transform()` needs a parent back-reference to walk up the tree.
  * Per bison's `dynamic_ptr` tree-only (not graph) serialization, that
@@ -37,6 +46,21 @@ namespace bdg::genie {
 class object : public bison::cloneable_dynamic<object> {
  public:
   explicit object(bison::dynamic&& base) : cloneable_dynamic(std::move(base)) {}
+
+  /**
+   * @brief Instantiate a new `"genie"`/`"Object"` with a fresh, stable
+   * `"id"` and the given `"name"`.
+   *
+   * Every object-creating call site (demo scene construction, the editor's
+   * `create_object_command`, future gameplay spawn code) should go through
+   * this rather than calling `bison::dynamic::instantiate<object>()`
+   * directly, so nothing forgets to assign an id -- see `"id"`'s field doc
+   * comment above.
+   *
+   * @param name  Initial `"name"` field value.
+   * @return Newly created object, not yet attached to any parent.
+   */
+  static std::shared_ptr<object> create(const std::string& name);
 
   /// @brief Attach or replace a component, keyed by its own registered
   ///        class (e.g. `"PoseComponent"_key`). No-op if `"components"`
@@ -121,6 +145,30 @@ void link_parents(object& root);
  */
 void set_collection_entry(bison::dynamic& owner, bison::key_t field_name, bison::key_t entry_key,
                            bison::dynamic_ptr entry);
+
+/**
+ * @brief Inverse of `set_collection_entry()`: removes @p entry_key from
+ * @p owner's named-collection field @p field_name and returns the removed
+ * entry.
+ *
+ * Unlike `set_collection_entry()`, this mutates the collection's
+ * `dynamic_ptr` *in place* (via `bison::dynamic::erase()`) rather than
+ * rebuilding a wholly new one -- safe here because by the time there is
+ * something to remove, the collection field can only be non-empty because a
+ * prior `set_collection_entry()` call already replaced the class
+ * prototype's shared empty default with a per-instance-owned `dynamic_ptr`
+ * (see that function's doc comment on the aliasing hazard this avoids); an
+ * in-place erase at this point can no longer alias any other instance's
+ * collection.
+ *
+ * @param owner       Object whose collection field to mutate.
+ * @param field_name  Name of the collection field (e.g. `object::"children"`,
+ *                    `layer::"objects"`, `scene::"layers"`).
+ * @param entry_key   Key of the entry to remove.
+ * @return The removed entry, or an empty `dynamic_ptr` if @p field_name
+ *         isn't a populated collection or doesn't contain @p entry_key.
+ */
+bison::dynamic_ptr remove_collection_entry(bison::dynamic& owner, bison::key_t field_name, bison::key_t entry_key);
 
 /**
  * @brief Register `object` as `"Object"` in the `"genie"` bison namespace,

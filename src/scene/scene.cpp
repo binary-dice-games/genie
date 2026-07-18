@@ -129,8 +129,25 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
   // runs link_parents() on its subtree, so both world_transform() and
   // pose_component's dirty-tracking setters work immediately post-load.
   loaded->for_each_layer_ordered([](key_t, layer& l) { l.link_objects(); });
+  loaded->reindex_objects();
 
   return loaded;
+}
+
+void scene::reindex_objects() {
+  object_index_.clear();
+  for_each_layer_ordered([this](key_t, layer& lyr) {
+    lyr.for_each_descendant([this](object& obj) {
+      auto id = obj.get_as<key_t>("id"_key, key_t{0U});
+      if (id.id != 0U)
+        object_index_[id] = &obj;
+    });
+  });
+}
+
+object* scene::find_object(key_t id) const {
+  auto it = object_index_.find(id);
+  return it != object_index_.end() ? it->second : nullptr;
 }
 
 void register_scene() {

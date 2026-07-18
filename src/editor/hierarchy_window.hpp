@@ -1,0 +1,164 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file hierarchy_window.hpp
+ * @brief genie::hierarchy_window -- Unity/Godot-style scene hierarchy
+ *        window, registered as "HierarchyWindow" in the "genie" bison
+ *        namespace.
+ */
+#pragma once
+
+#include "src/editor/scene_path.hpp"
+#include "src/events/event.hpp"
+
+#include <ui/forms/form.hpp>
+#include <ui/ui_element.hpp>
+
+#include "src/bison/bison_object.hpp"
+
+#include <optional>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+namespace bdg::genie {
+
+class context;
+
+/**
+ * @brief Visualizes a scene's layer/object tree, lets the user select a
+ * node, and create/remove objects -- the first component of genie's editor
+ * (see `src/editor/DESIGN.md`).
+ *
+ * Built the same way `FileDialog` builds its UI (`wish::form`, a hardcoded
+ * JSON layout imported in `on_init()`), but unlike `FileDialog` it does not
+ * receive its data via a client-visible field pushed from outside -- it
+ * reads `genie::context::scene_manager` directly in-process, since genie's
+ * app runs `genie::standalone` (no RMI transport).
+ *
+ * ## Data flow: everything goes through editor_manager's events
+ *
+ * `refresh_from_scene()` rebuilds every row from the live scene. It is
+ * called from exactly two places: once, directly, at the end of `on_init()`
+ * (dispatch context), and from the `"on_editor_scene_changed"`/
+ * `"on_editor_select_object"` subscriptions registered there. Every
+ * mutating action this window itself performs (create, remove, select)
+ * goes through `editor_manager`, which only `send()`s -- never
+ * `dispatch()`s. `on_event()` calls `event_manager::dispatch()` itself,
+ * *after* releasing its own session lock, so the subscribed handler's
+ * `refresh_from_scene()` call runs in a safe, lock-free context (mirroring
+ * exactly where `FileDialog`'s own handlers mutate `ui_objects` -- see
+ * `on_event()`'s implementation comment for why dispatching from inside a
+ * render function, e.g. `render_viewport()`, would deadlock instead).
+ * There is deliberately no "I just mutated, let me refresh inline" branch
+ * anywhere -- every refresh, whether triggered by this window's own action
+ * or (in the future) some other component's, goes through the same
+ * subscription.
+ *
+ * ## Row addressing and expand/collapse
+ *
+ * Each visible row is either a layer (top-level, addressed by its own
+ * `scene::"layers"` collection key) or an object (addressed by its stable
+ * `"id"`, via `object_ref` -- see `scene_path.hpp`). `Table`'s per-row hit
+ * test is a single invisible `Selectable` spanning the whole row (see
+ * `render_table()`), so a *separate* interactive expand/collapse widget
+ * layered into the same row cannot be relied on to receive its own
+ * independent click distinctly from the row's -- this window instead uses
+ * `Table`'s already-reliable single/double-click distinction: single-click
+ * (`"row_selected"`) selects, double-click (`"row_activated"`) toggles
+ * expand/collapse on a non-leaf row. Collapsed state is server-side only
+ * (`collapsed_`, keyed by object id or layer key), never a client-visible
+ * field.
+ */
+class hierarchy_window : public wish::form {
+ public:
+  explicit hierarchy_window(bison::dynamic&& base);
+  ~hierarchy_window() override;
+
+  /// @brief Called from the `"__setter"_key` prototype method for every
+  ///        `set()` call. Intercepts `"scene"` to switch which scene this
+  ///        window visualizes and immediately refresh.
+  bison::dynamic on_set(const bison::dynamic& patch);
+
+ protected:
+  void on_init() override;
+  void on_event(bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload) override;
+
+ private:
+  /// @brief One visible row -- either a layer or an object -- with just
+  ///        enough addressing to act on it (select/create/remove) without
+  ///        re-deriving anything from `object_parent` userdata.
+  struct hierarchy_row {
+    bool is_layer = false;
+    /// This row's own layer key if `is_layer`; otherwise the *owning*
+    /// layer's key (needed to resolve_layer() for create/remove).
+    bison::key_t layer_key;
+    /// Collection key this row occupies in its immediate parent (this
+    /// layer's key within `scene::"layers"` for a layer row; the
+    /// `"objects"`/`"children"` key within its parent for an object row).
+    /// Only meaningful for object rows in this iteration (used by
+    /// `remove_object_command`'s `removed_key`) -- layers are never
+    /// removed here.
+    bison::key_t own_key;
+    /// Set iff `!is_layer`.
+    std::optional<object_ref> target;
+    /// Set iff `!is_layer` and this object's immediate parent is another
+    /// object (as opposed to being a top-level object of `layer_key`).
+    std::optional<object_ref> parent_object;
+    int depth = 0;
+    bool has_children = false;
+    bool collapsed = false;
+    /// Precomputed indent + expand-glyph + name, used directly as the
+    /// row's `Label` text.
+    std::string label;
+  };
+
+  void refresh_from_scene(context& gs);
+  void append_object_rows(std::vector<hierarchy_row>& rows, object& obj, bison::key_t own_key,
+                           bison::key_t layer_key, std::optional<object_ref> parent_object, int depth);
+  void rebuild_table_rows(context& gs, const std::optional<object_ref>& selection);
+
+  void on_row_selected(context& gs, const bison::dynamic& payload);
+  void on_row_activated(context& gs, const bison::dynamic& payload);
+  void on_btn_create_clicked(context& gs);
+  void on_btn_remove_clicked(context& gs);
+
+  wish::ui_element_ptr table_ptr_;
+  bison::key_t window_id_;
+  bison::key_t table_id_;
+  bison::key_t btn_create_id_;
+  bison::key_t btn_remove_id_;
+  /// Every `__wish_id` handed out to a row/label element by the last
+  /// `rebuild_table_rows()` call, so the next call can erase them from
+  /// `ctx().objects` before creating fresh ones -- an element needs a
+  /// registered `__wish_id` to be observable at all through wish's
+  /// automation module (it correlates hit-test entries by that id, not by
+  /// tree position), but nothing else ever destroys these on our behalf
+  /// since dynamically-rebuilt rows aren't part of `on_init()`'s one-time
+  /// registration.
+  std::vector<bison::key_t> row_wish_ids_;
+  /// Synthetic dot-paths handed out alongside `row_wish_ids_`, registered
+  /// into `context::ui_objects` so dynamically-rebuilt rows are also
+  /// visible to `automation::build_tree_snapshot()` (which walks
+  /// `ui_objects` by path -- see its doc comment -- not `ctx().objects`,
+  /// so the `__wish_id` stamp alone does not make a row observable via
+  /// `get_tree()`/`get_widget()`). Erased and repopulated every rebuild,
+  /// same lifecycle as `row_wish_ids_`.
+  std::vector<std::string> row_ui_paths_;
+
+  bison::key_t scene_name_;
+  std::vector<hierarchy_row> rows_;
+  std::unordered_set<bison::key_t, bison::key_t, bison::key_t> collapsed_;
+
+  subscription_id scene_changed_sub_{0};
+  subscription_id select_sub_{0};
+};
+
+/**
+ * @brief Register `hierarchy_window` as `"HierarchyWindow"` in the
+ *        `"genie"` bison namespace.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_hierarchy_window();
+
+} // namespace bdg::genie

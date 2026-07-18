@@ -7,6 +7,8 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/editor/hierarchy_window.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
@@ -42,6 +44,8 @@ void register_engine_classes() {
   register_scene_manager();
 
   register_event_manager();
+  register_editor_manager();
+  register_hierarchy_window();
 
   // Viewport is a "wish"-namespace class with parent "Element"_key, so
   // Element must already be registered -- call register_all() ourselves

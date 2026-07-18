@@ -23,6 +23,13 @@ per-material normal/depth textures, and a `pose_component` depth field feed a
 G-buffer geometry pass + lighting pass combo instead of the default forward
 draw. See [DESIGN.md §12](DESIGN.md#12-deferred-rendering-pipeline-sdl3-only).
 
+Iteration 3 starts a Unity/Godot-style **editor** (`src/editor/`): a
+Hierarchy window to visualize a scene's layer/object tree, select nodes,
+and create/remove objects, backed by an undo/redo command queue
+(`editor_manager`) and stable per-object ids that survive reparenting. See
+[src/editor/DESIGN.md](src/editor/DESIGN.md) and
+[src/editor/PLAN.md](src/editor/PLAN.md).
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

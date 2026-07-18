@@ -59,6 +59,14 @@ add_library(genie_server STATIC
   events/event.hpp
   events/event_manager.hpp
   events/event_manager.cpp
+  editor/scene_path.hpp
+  editor/scene_path.cpp
+  editor/editor_command.hpp
+  editor/editor_command.cpp
+  editor/editor_manager.hpp
+  editor/editor_manager.cpp
+  editor/hierarchy_window.hpp
+  editor/hierarchy_window.cpp
   scene/component.hpp
   scene/component.cpp
   scene/pose_component.hpp
