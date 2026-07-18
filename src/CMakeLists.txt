@@ -116,11 +116,24 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.frag.glsl fragment
     lighting_frag_spv_bytes ${genie_shader_gen_dir}/lighting_frag_spv.h)
 
+  # wish's own imgui_core target only compiles imgui_impl_sdl3.cpp/
+  # imgui_impl_sdlrenderer3.cpp (extern/wish/CMakeLists.txt) -- the vendored
+  # ImGui submodule's imgui_impl_sdlgpu3.cpp exists (this ImGui version ships
+  # SDL_GPU backend sources alongside the SDL_Renderer ones) but wish never
+  # builds it, since no wish-level backend needs it. genie compiles it itself
+  # here, directly from wish's already-fetched imgui submodule checkout --
+  # its headers are already reachable via imgui_core's PUBLIC
+  # ${imgui_SOURCE_DIR}/backends include dir (transitively public through
+  # wish_server), so only the .cpp needs to be added as a source; no new
+  # include path is needed.
+  set(genie_wish_imgui_source_dir ${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui)
+
   target_sources(genie_server PRIVATE
     imgui/genie_shaders.hpp
     imgui/genie_shaders.cpp
     render/sdl3_gpu_renderer.hpp
     render/sdl3_gpu_renderer.cpp
+    ${genie_wish_imgui_source_dir}/backends/imgui_impl_sdlgpu3.cpp
     ${genie_shader_gen_dir}/geometry_vert_spv.h
     ${genie_shader_gen_dir}/geometry_frag_spv.h
     ${genie_shader_gen_dir}/lighting_vert_spv.h
