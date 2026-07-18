@@ -12,6 +12,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 option(GENIE_BUILD_TESTS "Build the genie tests" ON)
 
+# The deferred-rendering SDL_GPU backend (DESIGN.md §12): off by default
+# while stabilizing -- it needs a shader compiler (glslc, from the
+# shaderc/glslc apt package) and SDL3's newer GPU API, neither of which
+# every build environment has yet. The data-model additions (light_component,
+# material depth/normal textures, pose depth) and the render_mode dispatch
+# split build and test unconditionally; only sdl3_gpu_renderer and its
+# shaders are gated behind this option.
+option(GENIE_ENABLE_SDL3_GPU "Build the SDL_GPU deferred rendering backend" OFF)
+
 # genie only needs wish's SDL3-backed standalone mode for now (no transport,
 # no web renderer, no bundled desktop apps/modules) -- keep wish's own test
 # suite out of genie's default build.

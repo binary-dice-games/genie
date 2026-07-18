@@ -90,6 +90,46 @@ target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dyna
 # assumed baseline.
 target_link_libraries(genie_server PRIVATE stb_image)
 
+# Deferred rendering's SDL_GPU backend (DESIGN.md §12) -- off by default
+# (see GENIE_ENABLE_SDL3_GPU's definition in the top-level CMakeLists.txt).
+# render_viewport_deferred() (imgui/genie_ui_renderer.cpp) is only fully
+# compiled inside its own `#ifdef GENIE_SDL3_GPU_ENABLED` branch; without
+# this option it compiles to the same "no deferred-capable renderer" no-op
+# every other renderer already falls back to, so genie_server never needs a
+# shader compiler unless this is turned on.
+if(GENIE_ENABLE_SDL3_GPU)
+  include(${CMAKE_SOURCE_DIR}/cmake/CompileShader.cmake)
+
+  set(genie_shader_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/genie_shaders)
+  file(MAKE_DIRECTORY ${genie_shader_gen_dir})
+
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/geometry.vert.glsl vertex
+    geometry_vert_spv_bytes ${genie_shader_gen_dir}/geometry_vert_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/geometry.frag.glsl fragment
+    geometry_frag_spv_bytes ${genie_shader_gen_dir}/geometry_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.vert.glsl vertex
+    lighting_vert_spv_bytes ${genie_shader_gen_dir}/lighting_vert_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.frag.glsl fragment
+    lighting_frag_spv_bytes ${genie_shader_gen_dir}/lighting_frag_spv.h)
+
+  target_sources(genie_server PRIVATE
+    imgui/genie_shaders.hpp
+    imgui/genie_shaders.cpp
+    render/sdl3_gpu_renderer.hpp
+    render/sdl3_gpu_renderer.cpp
+    ${genie_shader_gen_dir}/geometry_vert_spv.h
+    ${genie_shader_gen_dir}/geometry_frag_spv.h
+    ${genie_shader_gen_dir}/lighting_vert_spv.h
+    ${genie_shader_gen_dir}/lighting_frag_spv.h
+  )
+  target_include_directories(genie_server PRIVATE ${genie_shader_gen_dir})
+  target_compile_definitions(genie_server PUBLIC GENIE_SDL3_GPU_ENABLED)
+endif()
+
 add_library(genie_standalone STATIC
   standalone/genie_standalone.hpp
   standalone/genie_standalone.cpp

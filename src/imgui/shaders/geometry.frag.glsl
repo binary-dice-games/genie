@@ -1,0 +1,45 @@
+#version 450
+// MIT License © 2026 Binary Dice Games
+//
+// Deferred rendering geometry pass -- fragment shader (DESIGN.md §12).
+//
+// Writes three G-buffer color targets (albedo, normal, depth-as-color) and
+// the real fragment depth output, so overlapping quads interleave via a
+// genuine hardware depth test instead of draw order: final_depth is this
+// quad's pose_component base depth (v_base_depth, from the vertex shader)
+// plus a per-pixel offset sampled from the material's depth_texture. This
+// is the core mechanism the whole deferred pipeline exists for.
+//
+// See geometry.vert.glsl's note on unverified set/binding numbers.
+
+layout(location = 0) in vec2 v_uv;
+layout(location = 1) in float v_base_depth;
+
+layout(location = 0) out vec4 out_albedo;
+layout(location = 1) out vec4 out_normal;
+layout(location = 2) out vec4 out_depth;
+
+layout(set = 2, binding = 0) uniform sampler2D albedo_tex;
+layout(set = 2, binding = 1) uniform sampler2D normal_tex;
+layout(set = 2, binding = 2) uniform sampler2D depth_tex;
+
+void main() {
+  vec4 albedo = texture(albedo_tex, v_uv);
+  if (albedo.a < 0.001)
+    discard;
+
+  // normal_tex/depth_tex are always bound -- render_viewport_deferred()
+  // substitutes a shared flat-normal/zero-depth placeholder (via
+  // deferred_capable_renderer::create_solid_texture()) when a material
+  // doesn't set "normal_texture"/"depth_texture", so this shader never
+  // branches on their presence.
+  vec3 normal = texture(normal_tex, v_uv).xyz;
+  float depth_offset = texture(depth_tex, v_uv).r;
+  float final_depth = v_base_depth + depth_offset;
+
+  out_albedo = albedo;
+  out_normal = vec4(normal, 1.0);
+  out_depth = vec4(final_depth, final_depth, final_depth, 1.0);
+
+  gl_FragDepth = final_depth;
+}

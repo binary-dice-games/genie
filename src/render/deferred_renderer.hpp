@@ -32,7 +32,7 @@ struct gpu_vertex_attr {
 
 /// @brief One shader stage's bytecode and resource counts.
 struct gpu_shader_desc {
-  enum class stage { vertex, fragment } stage = stage::vertex;
+  enum class shader_stage { vertex, fragment } stage = shader_stage::vertex;
   std::vector<uint8_t> bytecode; ///< SPIR-V, for `sdl3_gpu_renderer` (DESIGN.md §12).
   std::string entry_point = "main";
   uint32_t sampler_count = 0;        ///< Bound textures this stage reads.
@@ -124,6 +124,16 @@ class deferred_capable_renderer {
   ///        G-buffer) or the final `ImGui::Image()`-style composite never
   ///        needs a second texture-id type.
   virtual ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) = 0;
+
+  /// @brief Returns a cached 1x1 solid-color texture for color
+  ///        @p r/@p g/@p b/@p a (each 0-255), creating it on first request.
+  ///        Used for the geometry pass's placeholder normal/depth textures
+  ///        when a material doesn't set `"normal_texture"`/`"depth_texture"`
+  ///        -- deliberately a raw-pixel primitive rather than a file-path
+  ///        load like `get_or_load_texture()`, so genie's engine-level
+  ///        fallback doesn't depend on a placeholder asset file being
+  ///        present in every embedding application's resource directory.
+  virtual ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) = 0;
 };
 
 } // namespace bdg::genie

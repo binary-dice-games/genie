@@ -1,0 +1,26 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file genie_shaders.hpp
+ * @brief Accessors for the deferred rendering pipeline's embedded SPIR-V
+ *        shader bytecode (DESIGN.md §12), compiled at build time from
+ *        src/imgui/shaders/*.glsl by cmake/CompileShader.cmake.
+ *
+ * Only compiled/linked when GENIE_ENABLE_SDL3_GPU is ON (requires `glslc`).
+ * `render_viewport_deferred()` (genie_ui_renderer.cpp) only calls these
+ * functions from within its own `#ifdef GENIE_SDL3_GPU_ENABLED` branch, so
+ * a default build (GENIE_ENABLE_SDL3_GPU=OFF) never needs a shader
+ * compiler at all.
+ */
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+namespace bdg::genie {
+
+const std::vector<uint8_t>& geometry_vert_spv();
+const std::vector<uint8_t>& geometry_frag_spv();
+const std::vector<uint8_t>& lighting_vert_spv();
+const std::vector<uint8_t>& lighting_frag_spv();
+
+} // namespace bdg::genie
