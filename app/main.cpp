@@ -59,6 +59,7 @@ DEFINE_string(web_bind, "127.0.0.1", "Bind address for --renderer web (localhost
 namespace {
 
 using bdg::bison::operator""_key;
+using bdg::bison::operator""_rkey;
 namespace bison = bdg::bison;
 namespace wish = bdg::wish;
 namespace genie = bdg::genie;
@@ -262,7 +263,11 @@ void build_demo_scene(genie::context& gs) {
 
   auto sc = bison::dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer(
-      "L"_key,
+      // "_rkey" (not "_key") registers "L" in bison's key-name registry, so
+      // the hierarchy window can display it (key_t's hash is one-way and
+      // otherwise unrecoverable) -- see hierarchy_window.cpp's
+      // build_display_dict() usage.
+      "L"_rkey,
       bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(lyr)});
 
   sc->save("demo_scene.bin", gs.resource_dir);
@@ -366,6 +371,27 @@ int main(int argc, char** argv) {
 
   demo_session game{make_renderer()};
   game.start();
+
+  // Instantiate the editor's hierarchy window as a second top-level window,
+  // pointed at the demo scene the Window/Viewport above already renders --
+  // genie::standalone::instantiate() is the same "client role" entry point
+  // wish's own standalone apps use to build UI after start() (there is no
+  // separate RMI transport to go through in standalone mode). The proxy
+  // must be kept alive for the window to stay open -- see the "premature
+  // destroy" gotcha in wish's own CLAUDE.md.
+  auto hierarchy = game.instantiate("genie"_key, "HierarchyWindow"_key).get();
+  {
+    bison::dynamic params;
+    params["scene"_key] = std::string{"Demo"};
+    hierarchy.set(std::move(params)).get();
+  }
+
+  // The inspector window has no client-visible fields to set -- it reads
+  // whatever hierarchy_window's editor_manager::select() last selected
+  // directly from genie::context (see src/editor/DESIGN.md). Positioned
+  // (in inspector_window.cpp's own layout) below the hierarchy window so
+  // the two don't default to overlapping screen positions.
+  auto inspector = game.instantiate("genie"_key, "InspectorWindow"_key).get();
 
   while (!game.should_quit()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(16));

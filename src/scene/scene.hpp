@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 
 namespace bdg::genie {
 
@@ -94,6 +95,38 @@ class scene : public bison::cloneable_dynamic<scene> {
    *         object deserializes to something other than a `scene`.
    */
   static scene_ptr load(const std::string& path, const std::filesystem::path& resource_dir);
+
+  /**
+   * @brief Rebuild the `"id"` -> `object*` lookup index (`find_object()`) by
+   * walking every layer's full object subtree.
+   *
+   * Call after any structural change to this scene's object tree (an object
+   * created, removed, or moved to a different parent) -- cheap relative to
+   * how rarely structure changes versus how often `find_object()` is
+   * expected to be called (every frame, potentially, from gameplay scripts
+   * or the editor). Called once automatically by `load()`, after
+   * `link_objects()`, so a freshly loaded scene is immediately queryable.
+   */
+  void reindex_objects();
+
+  /**
+   * @brief O(1) lookup of a previously-`reindex_objects()`-indexed object by
+   * its stable `"id"` field (see `object::"id"`'s doc comment).
+   *
+   * This is the addressing mechanism for anything outside the scene graph
+   * itself that needs to reference "that specific object" across frames --
+   * the editor's undo/redo commands, and (by the same API) gameplay scripts
+   * -- since an object's position in nested `"children"` collections is not
+   * stable across a reparent, but its `"id"` is.
+   *
+   * @param id  Value of the target object's `"id"` field.
+   * @return The object, or `nullptr` if @p id is unknown (never indexed, or
+   *         removed since the last `reindex_objects()` call).
+   */
+  object* find_object(bison::key_t id) const;
+
+ private:
+  std::unordered_map<bison::key_t, object*, bison::key_t, bison::key_t> object_index_;
 };
 
 /**

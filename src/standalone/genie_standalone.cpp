@@ -25,6 +25,7 @@ void standalone::on_session_created(wish::context& s) {
   gs.asset_manager = asset_manager::instantiate(gs.resource_dir, session_context_ptr());
   gs.scene_manager = scene_manager::instantiate(gs.resource_dir);
   gs.event_manager = event_manager::instantiate();
+  gs.editor_manager = editor_manager::instantiate(gs.scene_manager, gs.event_manager);
 }
 
 bison::dynamic_ptr standalone::on_create_object(bison::rmi::context& ctx, bison::key_t ns, bison::key_t klass) {
@@ -36,6 +37,8 @@ bison::dynamic_ptr standalone::on_create_object(bison::rmi::context& ctx, bison:
       return std::static_pointer_cast<dynamic>(s.scene_manager);
     if (klass == "__GenieEventManager"_key && s.event_manager)
       return std::static_pointer_cast<dynamic>(s.event_manager);
+    if (klass == "__GenieEditorManager"_key && s.editor_manager)
+      return std::static_pointer_cast<dynamic>(s.editor_manager);
   }
   return wish::standalone::on_create_object(ctx, ns, klass);
 }

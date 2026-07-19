@@ -1,0 +1,324 @@
+// MIT License © 2026 Binary Dice Games
+/// @file editor_command.cpp
+/// @brief Implementation of the four editor_command subclasses.
+#include "src/editor/editor_command.hpp"
+
+#include "src/scene/component.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_context.hpp"
+
+#include <utility>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+/// @brief Post-attach bookkeeping shared by `create_object_command::redo()`
+///        and `remove_object_command::undo()`: re-links parent/owning-layer
+///        back-pointers for @p owning_layer's whole subtree (cheap; needed
+///        because `object::add_child()` alone -- unlike
+///        `layer::add_object()` -- does not do this), marks @p obj dirty for
+///        the next quad-tree query, and reindexes @p sc's id lookup map.
+void attach_object(scene& sc, layer& owning_layer, object& obj) {
+  owning_layer.link_objects();
+  owning_layer.mark_dirty(obj);
+  sc.reindex_objects();
+}
+
+/// @brief Pre-detach bookkeeping shared by `create_object_command::undo()`
+///        and `remove_object_command::redo()`: evicts @p obj's (and its
+///        descendants') cells from @p owning_layer's quad-tree.
+///
+/// Deliberately does NOT also call `scene::reindex_objects()` -- unlike
+/// `attach_object()`'s single-call bundle, reindexing here must happen
+/// *after* the caller has actually removed @p obj from its parent's
+/// collection (via `remove_collection_entry()`), not before: `obj` is still
+/// reachable from the scene tree at the point this function runs, so
+/// reindexing now would just re-find and re-insert the very mapping that's
+/// about to be removed, leaving a dangling entry in the id index once
+/// `obj` is actually detached and (if this was its last owning reference)
+/// destroyed.
+void evict_from_quad_tree(layer& owning_layer, object& obj) {
+  owning_layer.remove_subtree(obj);
+}
+
+} // namespace
+
+// ── create_object_command ────────────────────────────────────────────────────
+
+create_object_command::create_object_command(key_t scene_name, key_t parent_layer,
+                                               std::optional<object_ref> parent_object, key_t new_key,
+                                               std::string name)
+    : scene_name_(scene_name),
+      parent_layer_(parent_layer),
+      parent_object_(parent_object),
+      new_key_(new_key),
+      name_(std::move(name)) {}
+
+void create_object_command::redo(context& ctx) {
+  auto* lyr = resolve_layer(ctx, scene_name_, parent_layer_);
+  if (!lyr)
+    return;
+
+  // Create once; every subsequent redo() (e.g. after an undo()) re-inserts
+  // this same object -- reusing its "id" -- rather than generating a fresh
+  // one each time.
+  if (!created_object_) {
+    auto obj = object::create(name_);
+    created_id_ = (*obj)["id"_key].as<key_t>();
+    created_object_ = dynamic_ptr{std::static_pointer_cast<dynamic>(obj)};
+  }
+
+  if (parent_object_) {
+    auto* parent_obj = resolve_object(ctx, *parent_object_);
+    if (!parent_obj)
+      return;
+    parent_obj->add_child(new_key_, created_object_);
+  } else {
+    lyr->add_object(new_key_, created_object_);
+  }
+
+  auto* obj_raw = dynamic_cast<object*>(created_object_.get());
+  if (!obj_raw)
+    return;
+
+  if (!ctx.scene_manager)
+    return;
+  auto sc = ctx.scene_manager->find(scene_name_);
+  if (sc)
+    attach_object(*sc, *lyr, *obj_raw);
+}
+
+void create_object_command::undo(context& ctx) {
+  auto* lyr = resolve_layer(ctx, scene_name_, parent_layer_);
+  if (!lyr)
+    return;
+  auto* obj = resolve_object(ctx, object_ref{scene_name_, created_id_});
+  if (!obj)
+    return;
+
+  evict_from_quad_tree(*lyr, *obj);
+
+  if (parent_object_) {
+    auto* parent_obj = resolve_object(ctx, *parent_object_);
+    if (parent_obj)
+      remove_collection_entry(*parent_obj, "children"_key, new_key_);
+  } else {
+    remove_collection_entry(*lyr, "objects"_key, new_key_);
+  }
+
+  if (ctx.scene_manager) {
+    auto sc = ctx.scene_manager->find(scene_name_);
+    if (sc)
+      sc->reindex_objects();
+  }
+}
+
+std::string create_object_command::description() const {
+  return "Create Object \"" + name_ + "\"";
+}
+
+// ── remove_object_command ────────────────────────────────────────────────────
+
+remove_object_command::remove_object_command(object_ref target, key_t parent_layer,
+                                              std::optional<object_ref> parent_object, key_t removed_key)
+    : target_(target), parent_layer_(parent_layer), parent_object_(parent_object), removed_key_(removed_key) {}
+
+void remove_object_command::redo(context& ctx) {
+  auto* lyr = resolve_layer(ctx, target_.scene_name, parent_layer_);
+  if (!lyr)
+    return;
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+
+  // Deep clone before detaching, preserving "id", so undo() can restore
+  // this exact object -- clone_ptr() only shallow-copies userdata, so the
+  // clone's own object_parent is stale until attach_object() relinks it on
+  // undo.
+  removed_clone_ = obj->clone_ptr();
+
+  evict_from_quad_tree(*lyr, *obj);
+
+  if (parent_object_) {
+    auto* parent_obj = resolve_object(ctx, *parent_object_);
+    if (parent_obj)
+      remove_collection_entry(*parent_obj, "children"_key, removed_key_);
+  } else {
+    remove_collection_entry(*lyr, "objects"_key, removed_key_);
+  }
+
+  if (ctx.scene_manager) {
+    auto sc = ctx.scene_manager->find(target_.scene_name);
+    if (sc)
+      sc->reindex_objects();
+  }
+}
+
+void remove_object_command::undo(context& ctx) {
+  if (!removed_clone_)
+    return;
+  auto* lyr = resolve_layer(ctx, target_.scene_name, parent_layer_);
+  if (!lyr)
+    return;
+  auto* restored = dynamic_cast<object*>(removed_clone_.get());
+  if (!restored)
+    return;
+
+  if (parent_object_) {
+    auto* parent_obj = resolve_object(ctx, *parent_object_);
+    if (!parent_obj)
+      return;
+    parent_obj->add_child(removed_key_, removed_clone_);
+  } else {
+    lyr->add_object(removed_key_, removed_clone_);
+  }
+
+  if (ctx.scene_manager) {
+    auto sc = ctx.scene_manager->find(target_.scene_name);
+    if (sc)
+      attach_object(*sc, *lyr, *restored);
+  }
+}
+
+std::string remove_object_command::description() const {
+  return "Remove Object";
+}
+
+// ── add_component_command ────────────────────────────────────────────────────
+
+add_component_command::add_component_command(object_ref target, key_t component_class)
+    : target_(target), component_class_(component_class) {}
+
+void add_component_command::redo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  // Unlike create_object_command, no cached-identity handling is needed:
+  // components have no independent "id", are addressed by class key alone,
+  // and at most one exists per class per object -- a fresh default
+  // instance on every redo() (e.g. after an undo()) is correct.
+  auto created = dynamic::create_instance("genie"_key, component_class_);
+  if (!created || !dynamic_cast<component*>(created.get()))
+    return;
+  obj->set_component(component_class_, std::move(created));
+}
+
+void add_component_command::undo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  remove_collection_entry(*obj, "components"_key, component_class_);
+}
+
+std::string add_component_command::description() const {
+  return "Add Component";
+}
+
+// ── remove_component_command ─────────────────────────────────────────────────
+
+remove_component_command::remove_component_command(object_ref target, key_t component_class)
+    : target_(target), component_class_(component_class) {}
+
+void remove_component_command::redo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  auto* comp = obj->find_component(component_class_);
+  if (!comp)
+    return;
+  // Clone before detaching, preserving any field edits the user made
+  // before removing, so undo() restores the exact prior state.
+  removed_clone_ = comp->clone_ptr();
+  remove_collection_entry(*obj, "components"_key, component_class_);
+}
+
+void remove_component_command::undo(context& ctx) {
+  if (!removed_clone_)
+    return;
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  obj->set_component(component_class_, removed_clone_);
+}
+
+std::string remove_component_command::description() const {
+  return "Remove Component";
+}
+
+// ── set_field_command ────────────────────────────────────────────────────────
+
+set_field_command::set_field_command(object_ref target, key_t field_name, dynamic new_value,
+                                      std::optional<key_t> component_class)
+    : target_(target), field_name_(field_name), new_value_(std::move(new_value)), component_class_(component_class) {
+}
+
+void set_field_command::redo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  dynamic* target_dyn = obj;
+  if (component_class_) {
+    target_dyn = obj->find_component(*component_class_);
+    if (!target_dyn)
+      return;
+  }
+  if (!captured_) {
+    old_value_[field_name_] = (*target_dyn)[field_name_];
+    captured_ = true;
+  }
+  (*target_dyn)[field_name_] = new_value_[field_name_];
+}
+
+void set_field_command::undo(context& ctx) {
+  if (!captured_)
+    return;
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  dynamic* target_dyn = obj;
+  if (component_class_) {
+    target_dyn = obj->find_component(*component_class_);
+    if (!target_dyn)
+      return;
+  }
+  (*target_dyn)[field_name_] = old_value_[field_name_];
+}
+
+std::string set_field_command::description() const {
+  return "Set Field";
+}
+
+// ── call_method_command ──────────────────────────────────────────────────────
+
+call_method_command::call_method_command(object_ref target, key_t redo_method, dynamic redo_params,
+                                          key_t undo_method, dynamic undo_params)
+    : target_(target),
+      redo_method_(redo_method),
+      redo_params_(std::move(redo_params)),
+      undo_method_(undo_method),
+      undo_params_(std::move(undo_params)) {}
+
+void call_method_command::redo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  obj->call(redo_method_, redo_params_);
+}
+
+void call_method_command::undo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return;
+  obj->call(undo_method_, undo_params_);
+}
+
+std::string call_method_command::description() const {
+  return "Call Method";
+}
+
+} // namespace bdg::genie

@@ -87,6 +87,16 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        automatically by `query()`; exposed separately for tests.
   void rebuild_quad_tree();
 
+  /// @brief Evicts @p obj's own mesh cells, plus every descendant's, from
+  ///        this layer's quad-tree culling index -- with no reinsert. The
+  ///        removal counterpart to `mark_dirty()`/`rebuild_quad_tree()`'s
+  ///        reinsert-only dirty loop, which was designed only for "object
+  ///        moved," never "object removed." Call this *before* erasing
+  ///        @p obj from its parent's `"children"`/this layer's `"objects"`
+  ///        collection, so `query()` never returns a dangling
+  ///        `mesh_cell_ref::obj` afterward.
+  void remove_subtree(object& obj);
+
   /// @brief Overlapping mesh cells for @p world_rect. Lazily builds/
   ///        rebuilds the index first (see `rebuild_quad_tree()`).
   std::vector<mesh_cell_ref> query(const rect& world_rect);
@@ -103,6 +113,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   void insert_object_cells(object& obj);
   void insert_subtree(object& obj);
   void mark_subtree_dirty(object& obj);
+  void remove_subtree_cells(object& obj);
 
   using entry_id = quad_tree<mesh_cell_ref>::id_t;
 

@@ -6,6 +6,8 @@
 
 #include "src/scene/pose_component.hpp"
 
+#include "src/rmi/shared/ids.hpp"
+
 #include <functional>
 #include <memory>
 
@@ -24,6 +26,23 @@ void set_collection_entry(dynamic& owner, key_t field_name, key_t entry_key, dyn
   }
   fresh[entry_key] = std::move(entry);
   owner[field_name] = fresh;
+}
+
+dynamic_ptr remove_collection_entry(dynamic& owner, key_t field_name, key_t entry_key) {
+  auto* existing = owner.findField<dynamic_ptr>(field_name);
+  if (!existing || !*existing)
+    return {};
+  auto* entry_field = (*existing)->findField<dynamic_ptr>(entry_key);
+  dynamic_ptr removed = entry_field ? *entry_field : dynamic_ptr{};
+  (*existing)->erase(entry_key);
+  return removed;
+}
+
+std::shared_ptr<object> object::create(const std::string& name) {
+  auto obj = dynamic::instantiate<object>("genie"_key, "Object"_key);
+  (*obj)["id"_key] = bison::rmi::shared::generate_id();
+  (*obj)["name"_key] = name;
+  return obj;
 }
 
 void object::set_component(key_t class_key, dynamic_ptr comp) {
@@ -100,6 +119,17 @@ void register_object() {
           std::string{""},
           attr<DisplayName>("Name"),
           attr<Description>("Name for lookup/debugging."),
+          attr<Category>("Identity")});
+  proto->addField(
+      "id"_key,
+      field{
+          key_t{0U},
+          attr<DisplayName>("ID"),
+          attr<Description>("Stable identifier assigned once, at creation, by object::create(). "
+                            "Addresses this object from outside the scene graph (the editor, "
+                            "gameplay scripts) even after it moves to a different parent -- unlike "
+                            "a \"children\"-collection key, which changes on reparent. Never "
+                            "reassigned; resolved via scene::find_object()."),
           attr<Category>("Identity")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Object"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A scene graph entity: components plus nested children."));

@@ -1,0 +1,264 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file editor_command.hpp
+ * @brief The editor's undo/redo command primitives: create/remove an
+ *        object, attach/detach a component, set a field, and call a
+ *        method -- the three kinds `bison::dynamic` supports (see
+ *        `src/editor/DESIGN.md`), plus the component-attachment pair
+ *        needed to make components themselves addable/removable.
+ */
+#pragma once
+
+#include "src/editor/scene_path.hpp"
+
+#include "src/bison/bison_object.hpp"
+
+#include <optional>
+#include <string>
+
+namespace bdg::genie {
+
+class context;
+
+/**
+ * @brief Base type for the editor's undo/redo command queue
+ * (`editor_manager`).
+ *
+ * Three primitive kinds exist, per the editor's design contract:
+ * create/remove (an object via `create_object_command`/
+ * `remove_object_command`, or a component via `add_component_command`/
+ * `remove_component_command` -- the same "create/remove" kind applied one
+ * level deeper in the object's tree), `set_field_command` (set a field, on
+ * an object or on one of its components), and `call_method_command` (call
+ * a method). Every scene mutation the editor makes -- regardless of which
+ * UI action triggered it -- goes through one of these six concrete
+ * subclasses; there is no generic closure-based command type.
+ */
+class editor_command {
+ public:
+  virtual ~editor_command() = default;
+
+  /// @brief Apply this command's forward action.
+  virtual void redo(context& ctx) = 0;
+
+  /// @brief Reverse this command's forward action, restoring prior state.
+  virtual void undo(context& ctx) = 0;
+
+  /// @brief Short human-readable label (e.g. for a future Edit-menu undo
+  ///        entry); not used for equality or dispatch.
+  virtual std::string description() const = 0;
+};
+
+/**
+ * @brief Creates a new `"genie"`/`"Object"` as a top-level object of a
+ * layer, or as a nested child of another object.
+ */
+class create_object_command : public editor_command {
+ public:
+  /**
+   * @param scene_name     Scene the new object belongs to.
+   * @param parent_layer   Layer the new object is created under (its own
+   *                       `scene::"layers"` collection key).
+   * @param parent_object  If set, the new object is nested under this
+   *                       existing object (a child of `parent_object`)
+   *                       rather than being a top-level object of
+   *                       `parent_layer` directly.
+   * @param new_key        Collection key the new object is stored under.
+   * @param name           Initial `"name"` field value.
+   */
+  create_object_command(bison::key_t scene_name, bison::key_t parent_layer,
+                         std::optional<object_ref> parent_object, bison::key_t new_key, std::string name);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+  /// @brief The id assigned to the created object -- valid after the first
+  ///        `redo()` call, so a caller (e.g. the hierarchy window) can
+  ///        select the newly created object immediately.
+  bison::key_t created_id() const {
+    return created_id_;
+  }
+
+ private:
+  bison::key_t scene_name_;
+  bison::key_t parent_layer_;
+  std::optional<object_ref> parent_object_;
+  bison::key_t new_key_;
+  std::string name_;
+  bison::key_t created_id_{0U};
+  /// The created object, cached by the first redo() call and reused by
+  /// every subsequent one (e.g. after an undo()) -- redo() must reproduce
+  /// the exact object it created the first time, not generate a fresh one
+  /// with a new "id" on every call. Explicitly null-initialized: unlike a
+  /// typical smart pointer, `bison::dynamic_ptr`'s own zero-argument
+  /// construction (`dynamic_ptr(key_t klass = 0U)`) allocates a real, empty
+  /// `dynamic` rather than being null, so leaving this default-initialized
+  /// would make the `if (!created_object_)` check in `redo()` below always
+  /// false.
+  bison::dynamic_ptr created_object_{nullptr};
+};
+
+/**
+ * @brief Removes an object (and its descendants) from the scene graph.
+ *
+ * The parent addressing (@p parent_layer / @p parent_object / @p removed_key)
+ * mirrors `create_object_command`'s constructor exactly -- the caller (which
+ * already walked the tree to display it) supplies it directly rather than
+ * this command reverse-engineering it from `object_parent` userdata.
+ */
+class remove_object_command : public editor_command {
+ public:
+  /**
+   * @param target         Object to remove.
+   * @param parent_layer   Layer @p target belongs to (its own
+   *                       `scene::"layers"` collection key).
+   * @param parent_object  If set, @p target's immediate parent is this
+   *                       object (a nested child) rather than
+   *                       @p parent_layer directly.
+   * @param removed_key    Collection key @p target is stored under in its
+   *                       immediate parent's collection.
+   */
+  remove_object_command(object_ref target, bison::key_t parent_layer, std::optional<object_ref> parent_object,
+                         bison::key_t removed_key);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  object_ref target_;
+  bison::key_t parent_layer_;
+  std::optional<object_ref> parent_object_;
+  bison::key_t removed_key_;
+  /// Captured by the first redo() call (a deep clone_ptr() of the removed
+  /// subtree, preserving its "id") so undo() can restore it exactly.
+  /// Explicitly null-initialized -- see create_object_command::created_object_'s
+  /// doc comment on why `bison::dynamic_ptr`'s default construction can't be
+  /// relied on to be null.
+  bison::dynamic_ptr removed_clone_{nullptr};
+};
+
+/**
+ * @brief Attaches a new default-constructed component to an object.
+ *
+ * The component class must already be registered in the `"genie"` namespace
+ * with `"Component"_key` as its parent (every real component class is --
+ * see `src/scene/component.hpp`); the Inspector's "Add Component" list is
+ * built by reflecting over the class registry for exactly this property,
+ * never by hardcoding a class name (see `src/editor/DESIGN.md`).
+ */
+class add_component_command : public editor_command {
+ public:
+  /**
+   * @param target           Object to attach the component to.
+   * @param component_class  Registered class key of the component to
+   *                         create (e.g. `"PoseComponent"_key`).
+   */
+  add_component_command(object_ref target, bison::key_t component_class);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  object_ref target_;
+  bison::key_t component_class_;
+};
+
+/**
+ * @brief Detaches a component from an object, capturing its field values
+ * (via a clone) for undo.
+ */
+class remove_component_command : public editor_command {
+ public:
+  /**
+   * @param target           Object to detach the component from.
+   * @param component_class  Registered class key of the component to
+   *                         remove.
+   */
+  remove_component_command(object_ref target, bison::key_t component_class);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  object_ref target_;
+  bison::key_t component_class_;
+  /// Captured by the first redo() call (a deep clone_ptr() of the removed
+  /// component, preserving any field edits made before removal) so undo()
+  /// can restore it exactly. Explicitly null-initialized -- see
+  /// `create_object_command::created_object_`'s doc comment on why
+  /// `bison::dynamic_ptr`'s default construction can't be relied on to be
+  /// null.
+  bison::dynamic_ptr removed_clone_{nullptr};
+};
+
+/**
+ * @brief Sets a single field on an object (or on one of its attached
+ * components) to a new value, capturing the prior value for undo.
+ */
+class set_field_command : public editor_command {
+ public:
+  /**
+   * @param target          Object whose field to set.
+   * @param field_name      Field key to set.
+   * @param new_value       New value, held as a single-entry wrapper
+   *                        (`new_value[field_name] = ...`, set by the
+   *                        caller) so it can carry any of `bison::field`'s
+   *                        value types generically -- the same "carry one
+   *                        field value around as a whole `dynamic`" idiom
+   *                        already used for RMI method params/event
+   *                        payloads elsewhere in this codebase.
+   * @param component_class If set, @p field_name is set on the attached
+   *                        component registered under this class key
+   *                        (via `object::find_component()`) instead of on
+   *                        @p target itself -- still conceptually "a field
+   *                        in the object's tree," just one level deeper, so
+   *                        this stays the same command kind rather than a
+   *                        separate one (see `src/editor/DESIGN.md`).
+   */
+  set_field_command(object_ref target, bison::key_t field_name, bison::dynamic new_value,
+                     std::optional<bison::key_t> component_class = std::nullopt);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  object_ref target_;
+  bison::key_t field_name_;
+  bison::dynamic new_value_;
+  bison::dynamic old_value_;
+  bool captured_{false};
+  std::optional<bison::key_t> component_class_;
+};
+
+/**
+ * @brief Calls a method on an object, with a caller-supplied inverse call
+ * for undo.
+ *
+ * `bison` has no automatic method inverse, so whoever registers this
+ * command is responsible for supplying one. Not exercised by the hierarchy
+ * window in this iteration -- included so the "three kinds" model is
+ * complete for whatever needs it next (e.g. a future Inspector).
+ */
+class call_method_command : public editor_command {
+ public:
+  call_method_command(object_ref target, bison::key_t redo_method, bison::dynamic redo_params,
+                       bison::key_t undo_method, bison::dynamic undo_params);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  object_ref target_;
+  bison::key_t redo_method_;
+  bison::dynamic redo_params_;
+  bison::key_t undo_method_;
+  bison::dynamic undo_params_;
+};
+
+} // namespace bdg::genie
