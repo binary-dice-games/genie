@@ -137,7 +137,10 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
     (*mat)["normal_texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(normal_tex)};
     (*mat)["depth_texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(depth_tex)};
 
-    auto obj = bison::dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+    // object::create(), not raw instantiate<object>() -- see build_demo_scene()'s
+    // identical comment on why an object needs a real "id" to ever be
+    // resolvable by the editor (select, click-to-select, etc.).
+    auto obj = genie::object::create(name);
 
     auto pose = bison::dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     (*pose)["position_x"_key] = 0.0f;
@@ -176,7 +179,7 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
   make_overlap_quad("Tree", "Bison.png", /*depth=*/0.6f, /*width=*/140.0f, /*height=*/140.0f);
   make_overlap_quad("Character", "Genie.png", /*depth=*/0.2f, /*width=*/70.0f, /*height=*/70.0f);
 
-  auto light_obj = bison::dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto light_obj = genie::object::create("Light");
   auto light_pose = bison::dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
   (*light_pose)["position_x"_key] = 0.0f;
   (*light_pose)["position_y"_key] = -220.0f;
@@ -225,8 +228,18 @@ void build_demo_scene(genie::context& gs) {
     (*mat)["b"_key] = 1.0f;
     (*mat)["a"_key] = 1.0f;
 
-    auto obj =
-        bison::dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+    // object::create() (not a raw dynamic::instantiate<object>()) so the
+    // demo objects get a real, stable "id" -- scene::reindex_objects()
+    // skips id 0 entirely (its "unassigned" sentinel), so an object built
+    // without going through create() is permanently unresolvable via
+    // resolve_object()/find_object() (by the editor's click-to-select, the
+    // Hierarchy window's own row selection, or anything else addressing it
+    // by object_ref) even though it renders and reports a real (empty)
+    // "id" field. See src/editor/DESIGN.md.
+    std::string obj_name = q.texture_file;
+    if (auto dot = obj_name.rfind('.'); dot != std::string::npos)
+      obj_name = obj_name.substr(0, dot);
+    auto obj = genie::object::create(obj_name);
 
     auto pose = bison::dynamic::instantiate<genie::pose_component>(
         "genie"_key, "PoseComponent"_key);
@@ -280,12 +293,28 @@ void build_demo_scene(genie::context& gs) {
 // root (src/ui/ui_template.cpp), simplified here since this demo needs
 // neither RMI ids nor remote-destroy cleanup for its one fixed window.
 void build_demo_window(wish::context& s) {
+  // pos_x/pos_y placed so the TransformToolbar window (transform_toolbar.cpp's
+  // kToolbarLayout, pos 20,20, ~70 tall) sits directly above this window's
+  // top edge, reading as "a toolbar at the top of the viewport" even though
+  // it is its own top-level Window (see src/editor/DESIGN.md).
+  //
+  // "flags": 4 is NoMove (window.cpp's EnumFlags table): without it, a
+  // click-drag inside the Viewport -- an ImGui item with no id
+  // (ImageWithBg(..., 0), see genie_ui_renderer.cpp) -- falls through to
+  // ImGui's own default "click on an id-less item drags the window"
+  // behavior, dragging this entire Window instead of (or on top of)
+  // whatever the click was actually for: camera pan, a gizmo drag, or
+  // click-to-select (src/editor/DESIGN.md §10/§11). Any window meant to
+  // host an interactively click-and-drag-driven Viewport needs this.
   static constexpr const char* kWindowDesc = R"({
     "type": "Window",
     "title": "genie -- textured quads demo",
     "width": 840,
     "height": 680,
+    "pos_x": 20,
+    "pos_y": 110,
     "closable": true,
+    "flags": 4,
     "children": {
       "view": { "type": "Viewport", "scene": "Demo", "width": 800, "height": 600 }
     }
@@ -392,6 +421,12 @@ int main(int argc, char** argv) {
   // (in inspector_window.cpp's own layout) below the hierarchy window so
   // the two don't default to overlapping screen positions.
   auto inspector = game.instantiate("genie"_key, "InspectorWindow"_key).get();
+
+  // The transform toolbar (iteration 3, src/editor/DESIGN.md): Pan/Move/
+  // Rotate/Scale radio buttons driving editor_manager::set_tool(), read by
+  // render_viewport() every frame to draw/drive the selected object's
+  // gizmo. No client-visible fields to set, same as the Inspector window.
+  auto transform_toolbar = game.instantiate("genie"_key, "TransformToolbar"_key).get();
 
   while (!game.should_quit()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(16));

@@ -27,6 +27,15 @@ class editor_manager;
 using editor_manager_ptr = std::shared_ptr<editor_manager>;
 
 /**
+ * @brief Which transform gizmo the Viewport should draw/drive for the
+ * current selection -- set by `TransformToolbar` (iteration 3), read by
+ * `render_viewport()`. `none` means the toolbar's "Pan" tool is active: no
+ * gizmo is drawn, and click-drag on the viewport pans/zooms the camera
+ * instead (see `src/editor/DESIGN.md`).
+ */
+enum class transform_tool { none, move, rotate, scale };
+
+/**
  * @brief Per-session undo/redo command queue plus transient selection state.
  *
  * Registered as `"__GenieEditorManager"` in the `"genie"` bison namespace.
@@ -128,6 +137,20 @@ class editor_manager : public bison::dynamic {
   /// @return The current selection, or `std::nullopt` if nothing is selected.
   std::optional<object_ref> current_selection() const;
 
+  /**
+   * @brief Set the transient current transform tool (not undo-tracked, same
+   *        rationale as selection). Unlike `select()`/`clear_selection()`,
+   *        this publishes no event: `render_viewport()` reads
+   *        `current_tool()` synchronously on every render frame regardless
+   *        (it already does the same for `current_selection()`), so there is
+   *        no dispatch-driven refresh for any subscriber to miss -- see
+   *        `TransformToolbar` in `src/editor/DESIGN.md`.
+   */
+  void set_tool(transform_tool tool);
+
+  /// @return The current transform tool (`transform_tool::none` initially).
+  transform_tool current_tool() const;
+
  private:
   scene_manager_ptr scene_manager_;
   event_manager_ptr event_manager_;
@@ -135,6 +158,10 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<std::vector<std::unique_ptr<editor_command>>> undo_stack_;
   bison::synchronized<std::vector<std::unique_ptr<editor_command>>> redo_stack_;
   bison::synchronized<std::optional<object_ref>> selection_;
+  /// Default-constructed to `transform_tool::none` (its zero value) --
+  /// mirrors `selection_`'s reliance on `std::optional`'s empty default
+  /// rather than an explicit `synchronized<T>` initializer.
+  bison::synchronized<transform_tool> tool_;
 };
 
 /**

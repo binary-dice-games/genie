@@ -69,6 +69,8 @@ add_library(genie_server STATIC
   editor/hierarchy_window.cpp
   editor/inspector_window.hpp
   editor/inspector_window.cpp
+  editor/transform_toolbar.hpp
+  editor/transform_toolbar.cpp
   scene/component.hpp
   scene/component.cpp
   scene/pose_component.hpp

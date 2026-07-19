@@ -14,6 +14,13 @@ incrementally:
   value — via reflection over `bison::dynamic`'s class registry, never
   hardcoded), lets the user edit field values, and attach/detach
   components.
+- **Iteration 3** (§10): a **transform gizmo** — a Unity-style Move/Rotate/
+  Scale toolbar (`transform_toolbar`) plus a click-and-drag gizmo overlay
+  drawn directly in the `Viewport` for the selected object, or (with no
+  transform tool active) click-and-drag camera pan/zoom. Also
+  **click-to-select** (§11): clicking an object directly in the `Viewport`
+  selects it through the same `editor_manager::select()` path the Hierarchy
+  window's own row click uses.
 
 Two architectural rules apply to every editor component, present and
 future, and are enforced by this iteration's design rather than left as
@@ -22,17 +29,28 @@ convention:
 1. **No direct field edits.** Every scene mutation goes through
    `bison::dynamic` operations (create/remove object, set a field, call a
    method) recorded as an undoable/redoable command in `editor_manager`.
+   **Iteration 3 refines this for continuous drag input** (§10.3): a gizmo
+   drag calls `pose_component`'s own setters directly, once per frame, for
+   live visual feedback, and defers the single undoable `editor_manager`
+   command to the drag's end — an undo entry per dragged *frame* would be
+   noise, not a meaningful edit boundary. The end state is still always
+   exactly what the command queue would have produced field-by-field; only
+   the granularity of what's undoable changes.
 2. **No direct component-to-component calls.** UI components talk only
    through `genie::event_manager` pub/sub channels, so e.g. a future
    Inspector can subscribe to selection changes without the Hierarchy
-   window knowing it exists.
+   window knowing it exists. **Iteration 3's `Viewport` is the first
+   exception, and a deliberate one**: it reads `editor_manager::
+   current_selection()`/`current_tool()` directly, every render frame,
+   rather than subscribing to a channel — see §10.1 for why a push
+   notification would be redundant here.
 
 This directory has its own `DESIGN.md`/`PLAN.md` as a deliberate exception
 to genie's normal single-root-`DESIGN.md` convention (see root
 [CLAUDE.md](../../CLAUDE.md)), because the editor is a distinct subsystem
 layered on top of the runtime engine rather than part of it.
 
-**Explicit non-goals (still open after iteration 2):**
+**Explicit non-goals (still open after iteration 3):**
 - Reparenting/drag-and-drop in the Hierarchy window (create/remove only).
 - Multi-selection.
 - Prefabs, scene save/load from the editor itself.
@@ -40,6 +58,12 @@ layered on top of the runtime engine rather than part of it.
   renders these read-only for now).
 - Per-component collapse/expand in the Inspector (§9 explains why this was
   tried and reverted).
+- Mouse-wheel camera zoom, and world-space (as opposed to local-space) move/
+  scale gizmo alignment (§10.2 explains both).
+- A 3D-style rotate gizmo affordance — genie is 2D, so "rotate" is always a
+  single Z-axis ring.
+- Marquee/rubber-band selection, and deselecting by clicking empty space in
+  the `Viewport` (§11 explains why a miss is a no-op, not a deselect).
 
 ## 2. Object addressing — stable id, not a positional path
 
@@ -482,3 +506,375 @@ canvas-keyboard-input limitation when driving `InputFloat` via synthetic
 typing) that screenshots, not scripted assertions, are the stronger
 evidence for the fully-manual verification pass; the C++ unit tests remain
 the authoritative, deterministic proof of correctness.
+
+## 10. Transform gizmo (Iteration 3) — Unity-style Move/Rotate/Scale
+
+Two pieces: `transform_toolbar` (`src/editor/transform_toolbar.hpp/.cpp`), a
+small window of exclusive tool-select buttons, and a gizmo overlay drawn and
+driven entirely inside `render_viewport()` (`src/imgui/genie_ui_renderer.cpp`)
+for whichever object is currently selected. Unlike iterations 1-2, there is
+no new `editor_command` subclass for the gizmo's own primitive — it reuses
+`call_method_command` (extended, see §10.3) and directly calls
+`pose_component`'s setters for live feedback.
+
+### 10.1 `editor_manager::transform_tool` — a second piece of transient state
+
+`enum class transform_tool { none, move, rotate, scale }`, stored exactly
+like `selection_` (`bison::synchronized<transform_tool>`, not undo-tracked,
+`set_tool()`/`current_tool()` mirroring `select()`/`current_selection()`).
+`transform_tool::none` is `transform_toolbar`'s "Pan" button — no gizmo, and
+click-drag pans/zooms the camera instead (§10.4).
+
+**Deliberately does not publish an event.** `select()`/`clear_selection()`
+publish `"on_editor_select_object"_key` because Hierarchy/Inspector only
+rebuild their displayed state *on* that dispatch — without it they'd never
+notice a selection change. `render_viewport()` has no such gap: it already
+re-derives everything it draws from scratch on **every** render frame
+(DESIGN.md's whole point for §7's query/draw pipeline), so it reads
+`current_tool()`/`current_selection()` synchronously each frame regardless of
+whether anything changed. A push notification would be a strictly redundant
+second delivery path for information the very next frame reads anyway — see
+§1 rule 2's note on why this is a deliberate, not accidental, exception to
+"components only talk through event channels."
+
+One real bug this state surfaced: `bison::synchronized<T>`'s default
+construction does **not** reliably value-initialize a bare `enum class` the
+way it does `std::optional`/`std::vector` (both of which are always safely
+"empty" by construction) — `TransformToolbarTest.PanStartsActiveAndOthersDoNot`
+caught `current_tool()` returning uninitialized garbage before
+`editor_manager`'s constructor was fixed to explicitly set
+`*tool_.wlock() = transform_tool::none;`. Any future `synchronized<T>` member
+whose `T` has no inherently-empty default must do the same — do not assume
+default construction zeroes it.
+
+### 10.2 `transform_toolbar` — the UI component
+
+Built the same way `hierarchy_window`/`transform_toolbar`'s siblings are
+(`wish::form`, hardcoded JSON layout imported in `on_init()`), but the
+simplest of the three: no scene reads, no `editor_manager` event
+subscriptions (per §10.1, nothing publishes one), so `on_event()` only needs
+its own lock scope — no `dispatch()` call.
+
+Four `RadioButton`s ("Pan"/"Move"/"Rotate"/"Scale") in one `HorizontalLayout`.
+`RadioButton`'s own contract (wish) is *"the server is responsible for
+maintaining mutual exclusivity within a group"* — `select_tool()` sets the
+clicked button's `"active"` true and the other three false, in the same
+locked scope, then calls `editor_manager::set_tool()`. Positioned (`pos_x:
+20, pos_y: 20`) directly above `app/main.cpp`'s demo `Viewport` window (which
+gained an explicit `pos_x: 20, pos_y: 110` for this — previously
+position-less, defaulting wherever ImGui's `ImGuiCond_FirstUseEver` placed
+it) so it reads as "a toolbar at the top of the viewport" even though,
+architecturally, it is its own independent top-level `Window` like
+Hierarchy/Inspector, not embedded inside the Viewport's own window — genie's
+demo window construction (`build_demo_window()`) is app-specific glue code,
+not an `src/editor/` component, and gizmo/toolbar code should not need to
+reach into it.
+
+Local-space, not world-space, gizmo alignment: the Move/Scale arms and the
+"current rotation" tick on the Rotate ring are drawn along the selected
+object's own `world_transform()`-derived axes (`apply_vector({1,0})`/
+`apply_vector({0,1})`, normalized — falls back to world axes if degenerate,
+e.g. zero scale), the same axes a drag directly edits. This was chosen over
+Unity's default "Global" alignment because it makes the drag math exactly
+solvable for the local field being edited (dragging the local-X arm always
+changes only `position_x`, regardless of the object's or its parent's
+rotation) rather than needing a separate alignment-mode toggle — a
+reasonable scope cut for a first iteration, not a fundamental limitation.
+
+### 10.3 Gizmo drawing + drag, inside `render_viewport()`
+
+All in `src/imgui/genie_ui_renderer.cpp`'s anonymous namespace, called as
+`draw_and_handle_gizmo(node, s, width, height, camera_x, camera_y,
+camera_zoom)` immediately after `ImGui::ImageWithBg()` in both
+`render_viewport_forward()` and the GPU-enabled `render_viewport_deferred()`
+— drawn via `ImGui::GetWindowDrawList()` (the real, screen-space window draw
+list), not baked into the offscreen render-target texture the scene itself
+draws into, so gizmo pixels are unaffected by the `"gamma"` post-process tint
+and never appear in anything that treats the render target as "the scene
+image" (e.g. a future screenshot/export feature).
+
+**Per-Viewport drag state lives as `userdata` on the `Viewport` node itself**
+(`gizmo_drag_state : bison::userdata`, fetched/lazily-attached by
+`gizmo_state_for()`). `render_viewport()` is a free function matching
+`wish::render_fn`'s signature, not a `wish::form` instance — there is no
+per-Viewport C++ object to hold this in otherwise. This mirrors
+`object_parent`/`component_owner`'s existing convention in `src/scene/`:
+transient, node-scoped, never a serialized field.
+
+**Three drag families**, dispatched on `gizmo_handle` (`move_x`/`move_y`/
+`move_free`/`rotate`/`scale_x`/`scale_y`/`scale_free`/`camera_pan`/
+`camera_zoom`):
+
+- **Move**: the free/center handle applies the full world-space mouse delta
+  since drag-start; an axis handle projects that delta onto the axis
+  (`dot()`) first. Either way, the resulting new world position is converted
+  back to a local position via `state.parent_world.inverse().apply(...)` —
+  `parent_world` is *cached at drag-start*, not re-read every frame, so a
+  hypothetically-moving parent mid-drag can't change the conversion out from
+  under an in-progress move (an accepted simplification; nothing in genie
+  currently animates a parent while the editor is also live, so this has no
+  observable effect today).
+- **Rotate**: `new_rotation = start_rotation + (current_mouse_angle -
+  start_mouse_angle)`, both angles measured via `atan2()` around the pivot.
+  Correct exactly when the parent chain has no shear (uniform scale/rotation
+  only) — a non-uniformly-scaled parent makes the visual rotation not quite
+  track the mouse 1:1; flagged rather than special-cased, since it's an
+  uncommon scene shape.
+- **Scale**: ratio-based, matching Unity's own scale handles — `ratio =
+  current_distance_from_pivot / distance_at_drag_start` (projected onto the
+  axis for `scale_x`/`scale_y`; radial for `scale_free`), multiplied onto the
+  scale value(s) captured at drag-start. `clamp_scale()` keeps the magnitude
+  away from zero (a collapsed object would break the next drag's own ratio
+  basis) while preserving sign, so dragging back past the pivot can still
+  flip the object negative, matching Unity.
+
+**Live feedback vs. the undo boundary** (§1 rule 1's iteration-3 refinement):
+`update_gizmo_drag()` calls `pose_component::set_position()`/`set_rotation()`/
+`set_scale()` directly, once per frame, for the whole duration of the drag —
+*not* through `editor_manager`, and deliberately not `set_field_command`
+either. `commit_gizmo_drag()`, on mouse-release, records exactly one
+`call_method_command` (extended with the same optional `component_class`
+parameter `set_field_command` already has — see its own doc comment) whose
+`redo`/`undo` params are the drag's start/end values, so the net effect is a
+single undo/redo-restorable step regardless of how many frames the drag
+spanned. A no-op drag (press-release with no net change) records nothing
+(`changed()` guards each commit).
+
+**Why `call_method_command`, not `set_field_command`, for the commit**: a raw
+field write (`set_field_command`'s mechanism) does not mark the owning
+`layer`'s quad-tree cells dirty — only `pose_component`'s own
+`set_position()`/`set_rotation()`/`set_scale()` setters do (see
+`pose_component.hpp`'s doc comment). The Inspector's field editor doesn't
+need to care about this (§9: fully generic, reflection-driven, no field name
+ever hardcoded), but the gizmo — which exists specifically to move things
+around a spatially-culled scene — must. `call_method_command` already existed
+for exactly "call a method with a caller-supplied inverse"; it only needed
+the same `component_class` parameter `set_field_command` gained in iteration
+2, for the identical reason (a component method call is still "an operation
+addressed into the object's tree," one level deeper — not a new command
+kind).
+
+**Hit-testing** only runs to *start* a new drag (`state.handle == none`, the
+viewport image hovered, a fresh click this frame). Once a drag is in
+progress, continuation/release checks `ImGui::IsMouseDown`/`IsMouseReleased`
+globally, independent of hover — the same "captured until release" feel any
+real click-drag UI has (the cursor can leave the viewport mid-drag without
+interrupting it). All screen-space handle sizes (arm length, hit radii,
+rotate-ring radius) are constants divided by `camera_zoom` before being
+converted to screen space, so the gizmo is the same pixel size at any zoom
+level, matching Unity's own gizmos.
+
+### 10.4 Camera pan/zoom (the "Pan" tool)
+
+When `current_tool() == transform_tool::none`, click-drag directly mutates
+the `Viewport` node's own `"camera_x"`/`"camera_y"`/`"camera_zoom"` fields
+(via the same `const_cast<ui_element&>(node)[...] = ...` pattern `DragFloat`'s
+render function already uses elsewhere in wish) — never through
+`editor_manager`, since camera position/zoom is transient UI state, not a
+scene mutation (same rationale as selection).
+
+- **Left-drag pans**: `camera -= mouse_delta / camera_zoom` each frame, using
+  `ImGuiIO::MouseDelta` directly (unlike the gizmo, no persisted start state
+  is needed — panning is a pure per-frame accumulation, and there's no undo
+  entry to compute a start/end value for).
+- **Right-drag zooms**: `camera_zoom *= exp(-mouse_delta.y *
+  kCameraZoomDragSpeed)`, clamped to `[kMinCameraZoom, kMaxCameraZoom]`.
+
+Both are gated strictly to `transform_tool::none` — with a transform tool
+active, click-drag off the gizmo is inert (§1's non-goal list: no
+click-to-select, and deliberately no camera fallback either, so a missed
+gizmo grab can't accidentally start panning). Mouse-wheel zoom was
+considered and deliberately left out: the spec this iteration implements
+calls for click-and-drag control of both camera position and scale, which
+left/right-drag alone already satisfies; adding a second, always-on zoom
+input would be a scope increase with its own interaction-with-active-drags
+questions, not a requirement.
+
+### Wiring
+
+`src/server/genie_registry.cpp`: `register_transform_toolbar();` next to
+`register_inspector_window();`. `app/main.cpp`: instantiates
+`"TransformToolbar"` after `"InspectorWindow"` (no client-visible fields —
+see §10.2's wiring note on why its layout, not its instantiation, is what
+positions it relative to the demo viewport).
+
+### Verified
+
+20 new C++ unit tests: `TransformToolbarTest` (5, `src/editor/tests/
+test_transform_toolbar.cpp`, same real-RMI-client harness as
+`HierarchyWindowTest`) covers instantiation, the "Pan" default, and mutual
+exclusivity across all four buttons; `EditorManagerTest` gained 4 covering
+`transform_tool` get/set/non-undo-tracking and `call_method_command`'s new
+`component_class` parameter; `GizmoTest` (11, `src/imgui/tests/
+test_transform_gizmo.cpp`, a new file mirroring `test_genie_ui_renderer.cpp`'s
+real-`ImGuiIO`-driven-`render_viewport()` technique across several simulated
+frames) exercises move/rotate/scale hit-testing and drag math, the
+no-op/miss/no-selection guards, undo/redo, and camera pan/zoom — all against
+the real `render_viewport_forward()` code path, not a reimplementation of its
+math.
+
+One test-harness-only gotcha worth flagging for future tests in this style:
+a click's very first frame needs a **prior** frame with the mouse already
+hovering the target (button still up) — `ImGui::IsItemHovered()` depends on
+`g.HoveredWindow`, computed from where the mouse was as of the *previous*
+frame's window layout, so jumping the mouse straight to a target in the same
+frame the button goes down does not reproduce how a real, continuously-moving
+mouse drives the same click. Every `GizmoTest` click sequence does an
+explicit hover-only frame first for this reason; it is a property of ImGui's
+own hover bookkeeping, not of anything in this codebase.
+
+End-to-end: a live browser session (wish automation module, `--renderer
+web`) confirmed the toolbar renders correctly positioned with the expected
+four buttons and correct mutual-exclusivity highlighting (screenshots,
+cross-checked pixel-for-pixel against the "active" fill color). The
+automation module could not drive Hierarchy row selection in this session
+(`HierarchyWindowTest`'s own `Table` rows report no hit-test rect via
+`get_widget()`/`get_tree()` even though the same rows render correctly on
+screen — a pre-existing gap unrelated to this iteration, not investigated
+further here) or query the demo `Viewport` at all (`app/main.cpp`'s
+`build_demo_window()` registers its root only in `top_level_objects`/
+`top_level_handlers`, never in `context::ui_objects`, so it was never
+automation-addressable even before this iteration — see §6's "Automation
+observability" note on why that second registration matters). Both are
+pre-existing gaps in code this iteration didn't add or touch; the C++ unit
+tests above, which exercise the real production `render_viewport_forward()`
+function directly, are the authoritative, deterministic proof of the gizmo's
+correctness, consistent with §9's own precedent.
+
+## 11. Click-to-select in the `Viewport`
+
+Clicking an object in the `Viewport` selects it, through the exact same
+`editor_manager::select()` call the Hierarchy window's own row click makes
+(`hierarchy_window.cpp`'s `on_row_selected()`). Because both paths converge
+on `select()`, the Hierarchy window's *existing* `"on_editor_select_object"_key`
+subscription (§4/§6 — registered in `on_init()`, refreshing row highlighting
+on dispatch) already picks up a Viewport click with **no new subscription
+needed anywhere**: this was true before this section's code was written and
+remains true after, since it was iteration 1's own design, not something
+iteration 3 added.
+
+### 11.1 `find_object_at_point()` — the hit-test
+
+`src/imgui/genie_ui_renderer.cpp`, called from `draw_and_handle_gizmo()`'s
+existing click-dispatch (§10.3's step 3) whenever a click doesn't grab a
+gizmo handle:
+
+```cpp
+object* find_object_at_point(scene& sc, vec2 world_point);
+```
+
+Walks every visible layer's mesh cells the quad-tree returns for a
+zero-size (point) query `rect{world_point, world_point}` — the established
+"a point is a zero-size rect" convention already used elsewhere
+(`src/math/rect.hpp`'s `contains_batch()` doc comment) — then, for each
+candidate, inverse-transforms `world_point` into the object's local space
+(`object::world_transform().inverse().apply(world_point)`) and tests it
+against the *exact* (rotated/scaled) cell rect via `mesh_component::
+local_cell_rect(cell_index)::contains()`, not just the quad-tree's
+conservative AABB (mirrors, inverted, the corner-by-corner `world.apply(...)`
+the scene draw loop already does to place each quad on screen). A degenerate
+(zero-determinant) transform is skipped defensively — `transform2d::inverse()`
+is documented undefined for one, and nothing upstream guards against a
+zero-scale object today.
+
+Only requires a `MeshComponent`, deliberately **not** a resolved
+`MaterialComponent`/texture (unlike the scene draw loop, which needs both to
+have anything to draw) — an untextured object is still selectable by its
+mesh footprint. Pulling texture resolution/`asset_manager` into a picker for
+a stricter "only pixel-visible" test wasn't judged worth the coupling for a
+first iteration.
+
+**Overlap tie-break**: `PoseComponent::"depth"` — smaller wins, matching the
+deferred pipeline's own "smaller depth = closer to camera" convention (§12
+of the root `DESIGN.md`), even though that convention is cosmetic-only in
+Forward mode (Forward draws in scene-traversal order, not by depth, so two
+overlapping objects' actual on-screen stacking there is unrelated to their
+`"depth"` field). Reusing it here anyway keeps "which object is on top"
+answerable the same way regardless of `render_mode`, rather than inventing a
+second, forward-only tie-break rule with no field to back it.
+
+### 11.2 Click dispatch and the "Pan" tool
+
+`try_select_object_at()` wraps the hit-test with the `editor_manager` call
+and a redundant-select guard (skips `select()` entirely if the hit object is
+already the current selection, to avoid enqueueing a useless duplicate
+`"on_editor_select_object"` event on every plain click). Slotted into
+`draw_and_handle_gizmo()`'s existing step 3 (§10.3):
+
+- If the click grabbed a gizmo handle (`try_begin_gizmo_drag()` set
+  `state.handle`), click-to-select does **not** run — grabbing a handle
+  takes priority, matching Unity's own behavior.
+- Otherwise — no gizmo was shown (no selection yet, or the "Pan" tool), or
+  one was shown but the click missed every handle — click-to-select runs
+  regardless of which tool is active, so clicking a *different* object while
+  a transform tool is active re-selects it (also matching Unity).
+- A miss (nothing under the cursor) is a deliberate no-op, not a deselect —
+  see the non-goals list in §1. A plain click is also how the "Pan" tool
+  arms a camera-drag (below), and an accidental deselect mid-pan-attempt
+  would be surprising.
+- With the "Pan" tool active (`transform_tool::none`), click-to-select still
+  runs on every click, and the click *also* still arms `camera_pan` for a
+  possible subsequent drag, same as before this section's change — a
+  zero-movement click only selects (a zero-delta "drag" never actually
+  moves the camera), so the two behaviors don't conflict.
+
+### 11.3 A real bug this surfaced: demo-scene objects had no stable id
+
+Live verification (below) initially failed silently: `find_object_at_point()`
+correctly found the clicked object, `editor_manager::select()` "succeeded,"
+but no gizmo ever appeared on the next frame. Root cause, found via a
+temporary debug trace in `draw_and_handle_gizmo()` (removed before landing):
+`app/main.cpp`'s `build_demo_scene()`/`build_deferred_demo_pair()` built
+every demo object with a raw `bison::dynamic::instantiate<genie::object>(...)`
+instead of `object::create(name)` — so none of them ever had `"id"` assigned
+(silently defaulting to `0`) or `"name"` set. `scene::reindex_objects()`
+*explicitly skips `id == 0`* (its own "unassigned" sentinel, `scene.cpp`),
+so `object_ref{scene_name, key_t{0}}` — what `select()` was actually being
+given for every demo object — could never resolve back to anything via
+`resolve_object()`/`find_object()`, even though the object itself rendered
+completely normally (the scene draw loop and quad-tree walk both address
+objects by live pointer, not by id, so this was invisible until something
+tried to address a demo object *by id*, which nothing had before). Fixed by
+switching both functions to `object::create(name)`, which also fixed a
+second, previously-unnoticed symptom: every demo object's Hierarchy row
+label was blank (`"name"` was likewise never set) — visible in `get_tree()`
+dumps as `"    "` rows once a Hierarchy screenshot issue (§Verified below)
+was worked around. This was a latent gap since iteration 1 — nothing before
+this iteration ever resolved a *pre-existing* scene object by `object_ref`
+(the Hierarchy window's own Create button only ever selects objects *it just
+created* via `create_object_command`, which does go through `object::create()`
+correctly) — flagged here rather than filed separately since the fix landed
+in the same commit as the feature that found it.
+
+### Verified
+
+8 new C++ unit tests in `src/imgui/tests/test_transform_gizmo.cpp` (extending
+`GizmoTest`, which now also gives its default object a `MeshComponent` since
+`find_object_at_point()` requires one): `ClickOnObjectSelectsIt`,
+`ClickOnEmptySpaceDoesNotChangeSelection`,
+`ClickPicksTopmostByDepthAmongOverlappingObjects` (two added, overlapping
+objects with different `"depth"`), `ClickPublishesTheSameEventChannelHierarchyWindowSubscribesTo`
+(subscribes directly and confirms the enqueue-then-dispatch contract §4
+already established), `ClickingTheAlreadySelectedObjectDoesNotPublishARedundantEvent`,
+`ClickMissingGizmoHandleStillSelectsADifferentObject`,
+`ClickMissingGizmoAndAllObjectsLeavesSelectionUnchanged`, and
+`ClickToSelectStillArmsCameraPanForASubsequentDrag`. All exercise the real
+`render_viewport_forward()` path with real `ImGuiIO`, per §10's own
+established technique.
+
+End-to-end, once the §11.3 bug was fixed: a live browser session confirmed
+clicking a demo quad with the Move tool active draws the gizmo on exactly
+that quad (screenshot), and that camera pan (the "Pan" tool) still works
+independently and correctly afterward. This also surfaced and fixed a
+second, unrelated pre-existing bug: `app/main.cpp`'s demo `Window` never set
+`"flags": 4` (`NoMove`), so a click-drag inside the `Viewport` — an ImGui
+item with no id (`ImageWithBg(..., 0)`) — fell through to ImGui's own
+default "click on an id-less item drags the window" behavior, dragging the
+entire window instead of (or on top of) panning the camera or dragging a
+gizmo handle. Both bugs predate this iteration (the `NoMove` gap since
+iteration 3's own camera-pan was added; the id/name gap since iteration 1)
+but were only surfaced by this session's live verification, since nothing
+before had driven a real click-and-drag inside the `Viewport` end-to-end in
+a browser. The Hierarchy window's own rows still do not render visibly or
+report hit-test rects in this environment (pre-existing, see §10's own
+"Verified" note) — unrelated to either fix, not investigated further here.

@@ -17,7 +17,18 @@ editor_manager_ptr editor_manager::instantiate(scene_manager_ptr scene_mgr, even
 }
 
 editor_manager::editor_manager(dynamic&& base, scene_manager_ptr scene_mgr, event_manager_ptr event_mgr)
-    : dynamic(std::move(base)), scene_manager_(std::move(scene_mgr)), event_manager_(std::move(event_mgr)) {}
+    : dynamic(std::move(base)), scene_manager_(std::move(scene_mgr)), event_manager_(std::move(event_mgr)) {
+  // Explicit, not relied on via tool_'s own default construction: unlike
+  // selection_ (std::optional, always safely "empty" by default) or the
+  // undo/redo stacks (std::vector, always safely empty), transform_tool is a
+  // plain enum with no inherent empty state -- synchronized<T>'s default
+  // construction of a bare enum leaves it value-initialized only if
+  // synchronized<T> itself value-initializes T, which is not guaranteed
+  // (and was observed not to happen: TransformToolbarTest.
+  // PanStartsActiveAndOthersDoNot caught current_tool() returning
+  // uninitialized garbage before this line was added).
+  *tool_.wlock() = transform_tool::none;
+}
 
 editor_manager::~editor_manager() = default;
 
@@ -87,6 +98,14 @@ void editor_manager::clear_selection() {
 
 std::optional<object_ref> editor_manager::current_selection() const {
   return *selection_.rlock();
+}
+
+void editor_manager::set_tool(transform_tool tool) {
+  *tool_.wlock() = tool;
+}
+
+transform_tool editor_manager::current_tool() const {
+  return *tool_.rlock();
 }
 
 void register_editor_manager() {

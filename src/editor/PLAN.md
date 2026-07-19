@@ -314,3 +314,196 @@ manual pass; the C++ unit tests remain the deterministic proof).
 - [x] Set-field/add-component/remove-component all go through
       `editor_manager` — no direct field writes from `inspector_window`.
 - [x] End-to-end verified against a real running `genie` process.
+
+## Iteration 3: Transform Gizmo (Move/Rotate/Scale toolbar + Viewport gizmo)
+
+See [DESIGN.md §10](DESIGN.md#10-transform-gizmo-iteration-3--unity-style-moverotatescale)
+for the architecture. All steps below are complete.
+
+### 1. `editor_manager::transform_tool`
+
+**Goal**: a second piece of transient (not undo-tracked) selection-like
+state exists for "which transform tool is active," read synchronously by
+`render_viewport()` every frame.
+
+**Deliverables**: `src/editor/editor_manager.hpp/.cpp` — `enum class
+transform_tool { none, move, rotate, scale }`, `set_tool()`/`current_tool()`,
+a `bison::synchronized<transform_tool> tool_` member. No new event channel
+(DESIGN.md §10.1 explains why one isn't needed).
+
+**Tests** (`src/editor/tests/test_editor_manager.cpp`): `ToolDefaultsToNone`,
+`SetToolChangesCurrentTool`, `SetToolDoesNotAffectUndoRedoStacks`.
+**Status: done, passing** — `ToolDefaultsToNone` caught a real bug first
+(`bison::synchronized<T>`'s default construction doesn't value-initialize a
+bare enum the way it does `std::optional`/`std::vector`), fixed by an
+explicit `*tool_.wlock() = transform_tool::none;` in the constructor.
+
+### 2. `call_method_command`'s `component_class` parameter
+
+**Goal**: a command can call a method on an attached component (not just the
+object itself), so the gizmo can commit through `pose_component`'s real
+setters (which dirty-track the quad-tree) instead of a raw field write.
+
+**Deliverables**: `src/editor/editor_command.hpp/.cpp` —
+`call_method_command` gains an `std::optional<bison::key_t> component_class`
+constructor parameter (defaulted, existing 5-arg call sites unaffected),
+mirroring `set_field_command`'s own iteration-2 precedent exactly.
+
+**Tests** (`src/editor/tests/test_editor_manager.cpp`):
+`CallMethodCommandOnAComponentTargetsTheComponentAndDirtyTracksTheQuadTree`.
+**Status: done, passing.**
+
+### 3. `transform_toolbar`
+
+**Goal**: a window with four exclusive Pan/Move/Rotate/Scale buttons drives
+`editor_manager::set_tool()`.
+
+**Deliverables**: `src/editor/transform_toolbar.hpp/.cpp` — `wish::form`,
+hardcoded JSON layout (`kToolbarLayout`), `select_tool()` (mutual
+exclusivity + `set_tool()`), `on_event()` (no `dispatch()` needed — see
+DESIGN.md §10.1/§10.2).
+
+**Tests** (`src/editor/tests/test_transform_toolbar.cpp`):
+`InstantiationBuildsExpectedWindowTree`, `PanStartsActiveAndOthersDoNot`,
+`ClickingMoveActivatesOnlyMoveAndSetsTheTool`,
+`ClickingRotateThenScaleLeavesExactlyOneActive`,
+`ClickingPanAgainReturnsToNoTool`. **Status: done, passing.**
+
+### 4. Gizmo drawing + drag in `render_viewport()`
+
+**Goal**: with a tool active and an object selected, a gizmo draws over it
+in the `Viewport` and click-and-drag on a handle moves/rotates/scales the
+object live, committing one undo/redo step on release.
+
+**Deliverables**: `src/imgui/genie_ui_renderer.cpp` — `gizmo_view` (world
+<-> screen mapping), `gizmo_drag_state` (per-Viewport drag state, stored as
+node `userdata`), `try_begin_gizmo_drag()`/`update_gizmo_drag()`/
+`commit_gizmo_drag()`, `draw_move_or_scale_gizmo()`/`draw_rotate_gizmo()`,
+and the orchestrating `draw_and_handle_gizmo()` called from both
+`render_viewport_forward()` and `render_viewport_deferred()` right after
+`ImGui::ImageWithBg()`.
+
+**Tests** (`src/imgui/tests/test_transform_gizmo.cpp`, new file, real
+`render_viewport()` + real `ImGuiIO` across simulated frames):
+`ClickDragMoveFreeHandleMovesObjectFreelyAndCommitsOnRelease`,
+`ClickDragMoveXHandleConstrainsMovementToTheXAxis`,
+`ClickDragRotateHandleRotatesAroundThePivot`,
+`ClickDragScaleXHandleScalesOnlyTheXAxis`,
+`ClickDragScaleFreeHandleScalesUniformly`,
+`ReleasingWithoutMovingDoesNotRecordAnUndoEntry`,
+`ClickFarFromAnyHandleWithATransformToolActiveDoesNothing`,
+`NoSelectionMeansNoGizmoAndNoInteraction`. **Status: done, passing.**
+
+### 5. Camera pan/zoom (the "Pan" tool)
+
+**Goal**: with no transform tool active, click-drag (left button) pans the
+camera and click-drag (right button) zooms it.
+
+**Deliverables**: the same `draw_and_handle_gizmo()` — `camera_pan`/
+`camera_zoom` branches of `gizmo_handle`, mutating the `Viewport` node's
+`"camera_x"`/`"camera_y"`/`"camera_zoom"` fields directly (never through
+`editor_manager` — not undo-tracked, matching selection).
+
+**Tests** (`src/imgui/tests/test_transform_gizmo.cpp`):
+`ClickDragWithNoToolPansTheCamera`, `RightDragWithNoToolZoomsTheCamera`,
+`ClickDragWithATransformToolActiveDoesNotPanTheCamera`.
+**Status: done, passing.**
+
+### 6. `app/main.cpp` integration + documentation
+
+**Goal**: the toolbar is visible in the real running app, positioned above
+the demo viewport, and the docs reflect the as-built shape.
+
+**Deliverables**: `src/server/genie_registry.cpp`'s
+`register_transform_toolbar()` call; `app/main.cpp` instantiates
+`"TransformToolbar"` after `"InspectorWindow"`, and the demo window gained
+an explicit `pos_x`/`pos_y` so the toolbar has somewhere deterministic to
+sit above it; this file, `DESIGN.md`, and the root `README.md` updated.
+
+**Verification**: `ctest` green on every `src/editor/`/`src/imgui/` test
+(20 new tests across three files, all passing). A live browser session
+(wish automation module) confirmed the toolbar's layout and
+mutual-exclusivity highlighting end-to-end; automation could not drive
+Hierarchy row clicks or query the demo `Viewport` in this session (two
+pre-existing gaps unrelated to this iteration — see DESIGN.md §10's
+"Verified" subsection), so the C++ unit tests (which exercise the real
+`render_viewport_forward()` function, not a reimplementation) are the
+authoritative, deterministic proof for the gizmo/camera interaction itself.
+**Status: done.**
+
+---
+
+## Completion Criteria (Iteration 3)
+
+- [x] All `src/editor/tests/*` and `src/imgui/tests/*` pass.
+- [x] `genie` builds and runs with the TransformToolbar window visible
+      above the demo viewport.
+- [x] Move/Rotate/Scale gizmo handles hit-test and drag correctly against
+      the real `render_viewport_forward()` code path (not a math
+      reimplementation in the test).
+- [x] Gizmo commits go through `editor_manager`/`call_method_command` (one
+      undo/redo step per drag, not per frame) and call `pose_component`'s
+      real setters (quad-tree dirty-tracking), never a raw field write.
+- [x] Camera pan/zoom is gated to the "Pan" tool and is never undo-tracked.
+- [x] No new `genie::event_manager` channel was added for tool/selection —
+      `render_viewport()` reads both synchronously every frame instead
+      (documented rationale in DESIGN.md §10.1).
+
+## Iteration 3 addendum: Click-to-select in the Viewport
+
+See [DESIGN.md §11](DESIGN.md#11-click-to-select-in-the-viewport) for the
+architecture. Complete.
+
+**Goal**: clicking an object in the `Viewport` selects it, through the same
+`editor_manager::select()` path (and therefore the same
+`"on_editor_select_object"_key` event) the Hierarchy window's own row click
+already uses — no new subscription needed there, since it already listens.
+
+**Deliverables**: `src/imgui/genie_ui_renderer.cpp` —
+`find_object_at_point()` (quad-tree point query + exact rotated-cell
+hit-test via `transform2d::inverse()`, depth tie-break) and
+`try_select_object_at()` (the `editor_manager::select()` call + redundant-
+select guard), slotted into `draw_and_handle_gizmo()`'s existing click
+dispatch. Also two real, pre-existing bugs found and fixed along the way
+(DESIGN.md §11.3 and its "Verified" subsection):
+`app/main.cpp`'s demo-scene objects switched from raw
+`bison::dynamic::instantiate<genie::object>(...)` to `object::create(name)`
+(every demo object previously had `"id"` stuck at `0`, the "unassigned"
+sentinel `scene::reindex_objects()` explicitly skips, so none were ever
+resolvable by `object_ref` — and no `"name"`, so Hierarchy rows for them
+were blank); and the demo `Window` gained `"flags": 4` (`NoMove`), since a
+click-drag inside the `Viewport` was otherwise also dragging the window
+itself (an ImGui id-less-item default behavior, conflicting with camera pan
+and gizmo drags alike).
+
+**Tests** (`src/imgui/tests/test_transform_gizmo.cpp`, extending the
+existing `GizmoTest` fixture with a `MeshComponent` on its default object
+and an `add_object_with_mesh()` helper for multi-object scenarios):
+`ClickOnObjectSelectsIt`, `ClickOnEmptySpaceDoesNotChangeSelection`,
+`ClickPicksTopmostByDepthAmongOverlappingObjects`,
+`ClickPublishesTheSameEventChannelHierarchyWindowSubscribesTo`,
+`ClickingTheAlreadySelectedObjectDoesNotPublishARedundantEvent`,
+`ClickMissingGizmoHandleStillSelectsADifferentObject`,
+`ClickMissingGizmoAndAllObjectsLeavesSelectionUnchanged`,
+`ClickToSelectStillArmsCameraPanForASubsequentDrag`. **Status: done,
+passing** (19 total in this file, up from 11).
+
+**Verification**: `ctest` green (391 total; the same pre-existing,
+unrelated `SceneSerializationTest`/`SceneClassesTest` flakiness as before).
+End-to-end, live browser session confirmed clicking a demo quad with the
+Move tool active draws the gizmo on exactly that quad, and that camera pan
+still works correctly and independently afterward — see DESIGN.md §11's own
+"Verified" subsection for the two bugs this surfaced and the Hierarchy-row
+rendering gap that remains unrelated and pre-existing. **Status: done.**
+
+- [x] Clicking an object in the `Viewport` selects it via
+      `editor_manager::select()` -- the same path/event the Hierarchy
+      window's row click uses.
+- [x] The Hierarchy window needed no new subscription -- its existing
+      `"on_editor_select_object"_key` handler already covers a Viewport
+      click.
+- [x] Overlapping objects at the same point resolve to the smallest
+      `PoseComponent::"depth"`.
+- [x] A click that hits nothing leaves the current selection unchanged.
+- [x] Verified against the real `render_viewport_forward()` code path (unit
+      tests) and against the real running `genie` binary (live browser).

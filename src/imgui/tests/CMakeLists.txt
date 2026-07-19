@@ -1,4 +1,5 @@
 genie_add_test(genie_ui_renderer_tests test_genie_ui_renderer.cpp)
+genie_add_test(genie_transform_gizmo_tests test_transform_gizmo.cpp)
 
 # Only meaningful with the SDL_GPU backend compiled in (see the top-level
 # CMakeLists.txt's GENIE_ENABLE_SDL3_GPU option): without it,
