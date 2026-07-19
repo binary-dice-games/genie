@@ -448,3 +448,62 @@ authoritative, deterministic proof for the gizmo/camera interaction itself.
 - [x] No new `genie::event_manager` channel was added for tool/selection —
       `render_viewport()` reads both synchronously every frame instead
       (documented rationale in DESIGN.md §10.1).
+
+## Iteration 3 addendum: Click-to-select in the Viewport
+
+See [DESIGN.md §11](DESIGN.md#11-click-to-select-in-the-viewport) for the
+architecture. Complete.
+
+**Goal**: clicking an object in the `Viewport` selects it, through the same
+`editor_manager::select()` path (and therefore the same
+`"on_editor_select_object"_key` event) the Hierarchy window's own row click
+already uses — no new subscription needed there, since it already listens.
+
+**Deliverables**: `src/imgui/genie_ui_renderer.cpp` —
+`find_object_at_point()` (quad-tree point query + exact rotated-cell
+hit-test via `transform2d::inverse()`, depth tie-break) and
+`try_select_object_at()` (the `editor_manager::select()` call + redundant-
+select guard), slotted into `draw_and_handle_gizmo()`'s existing click
+dispatch. Also two real, pre-existing bugs found and fixed along the way
+(DESIGN.md §11.3 and its "Verified" subsection):
+`app/main.cpp`'s demo-scene objects switched from raw
+`bison::dynamic::instantiate<genie::object>(...)` to `object::create(name)`
+(every demo object previously had `"id"` stuck at `0`, the "unassigned"
+sentinel `scene::reindex_objects()` explicitly skips, so none were ever
+resolvable by `object_ref` — and no `"name"`, so Hierarchy rows for them
+were blank); and the demo `Window` gained `"flags": 4` (`NoMove`), since a
+click-drag inside the `Viewport` was otherwise also dragging the window
+itself (an ImGui id-less-item default behavior, conflicting with camera pan
+and gizmo drags alike).
+
+**Tests** (`src/imgui/tests/test_transform_gizmo.cpp`, extending the
+existing `GizmoTest` fixture with a `MeshComponent` on its default object
+and an `add_object_with_mesh()` helper for multi-object scenarios):
+`ClickOnObjectSelectsIt`, `ClickOnEmptySpaceDoesNotChangeSelection`,
+`ClickPicksTopmostByDepthAmongOverlappingObjects`,
+`ClickPublishesTheSameEventChannelHierarchyWindowSubscribesTo`,
+`ClickingTheAlreadySelectedObjectDoesNotPublishARedundantEvent`,
+`ClickMissingGizmoHandleStillSelectsADifferentObject`,
+`ClickMissingGizmoAndAllObjectsLeavesSelectionUnchanged`,
+`ClickToSelectStillArmsCameraPanForASubsequentDrag`. **Status: done,
+passing** (19 total in this file, up from 11).
+
+**Verification**: `ctest` green (391 total; the same pre-existing,
+unrelated `SceneSerializationTest`/`SceneClassesTest` flakiness as before).
+End-to-end, live browser session confirmed clicking a demo quad with the
+Move tool active draws the gizmo on exactly that quad, and that camera pan
+still works correctly and independently afterward — see DESIGN.md §11's own
+"Verified" subsection for the two bugs this surfaced and the Hierarchy-row
+rendering gap that remains unrelated and pre-existing. **Status: done.**
+
+- [x] Clicking an object in the `Viewport` selects it via
+      `editor_manager::select()` -- the same path/event the Hierarchy
+      window's row click uses.
+- [x] The Hierarchy window needed no new subscription -- its existing
+      `"on_editor_select_object"_key` handler already covers a Viewport
+      click.
+- [x] Overlapping objects at the same point resolve to the smallest
+      `PoseComponent::"depth"`.
+- [x] A click that hits nothing leaves the current selection unchanged.
+- [x] Verified against the real `render_viewport_forward()` code path (unit
+      tests) and against the real running `genie` binary (live browser).

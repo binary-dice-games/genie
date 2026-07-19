@@ -11,6 +11,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
@@ -426,15 +427,107 @@ void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
   }
 }
 
+// ── Click-to-select ──────────────────────────────────────────────────────
+
+/// @brief Finds the object whose rendered mesh cell contains @p world_point,
+///        the same "which object is under the cursor" query a real editor's
+///        viewport click needs. Walks every visible layer's mesh cells the
+///        quad-tree returns for a zero-size (point) query rect -- the
+///        established "a point is a zero-size rect" convention
+///        (`src/math/rect.hpp`'s `contains_batch()` doc comment) -- then,
+///        for each candidate, inverse-transforms @p world_point into the
+///        object's local space and tests it against the exact (rotated/
+///        scaled) cell rect, not just the quad-tree's conservative AABB
+///        (mirrors the corner-by-corner `world.apply(...)` the scene draw
+///        loop above already does, just inverted).
+///
+///        Only requires a `MeshComponent` -- unlike the draw loop, does not
+///        require a resolved `MaterialComponent`/texture, so an untextured
+///        object is still selectable by its mesh footprint (pulling
+///        texture-resolution/`asset_manager` into a picker for a stricter
+///        "only pixel-visible" test wasn't judged worth the coupling here).
+///
+///        Ties (overlapping objects) are broken by `PoseComponent::"depth"`
+///        -- smaller wins, matching the deferred pipeline's own "smaller
+///        depth = closer to camera" convention (DESIGN.md §12) -- even
+///        though that convention is cosmetic-only in forward mode (Forward
+///        draws in scene-traversal order, not by depth); reusing it here
+///        keeps "which object is on top" answerable the same way regardless
+///        of `render_mode`, rather than inventing a second, forward-only
+///        tie-break rule.
+/// @return The winning object, or `nullptr` if nothing is under the point.
+object* find_object_at_point(scene& sc, vec2 world_point) {
+  object* best = nullptr;
+  float best_depth = 0.0f;
+  rect point_rect{world_point, world_point};
+
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.get_as<bool>("visible"_key, true))
+      return;
+    for (const mesh_cell_ref& cell : lyr.query(point_rect)) {
+      object* obj = cell.obj;
+      auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
+      if (!mesh)
+        continue;
+
+      transform2d world = obj->world_transform();
+      float det = world.m00 * world.m11 - world.m01 * world.m10;
+      if (std::abs(det) < 1e-8f)
+        continue; // Degenerate (zero-scale) transform -- nothing to hit-test against.
+      vec2 local_point = world.inverse().apply(world_point);
+      if (!mesh->local_cell_rect(cell.cell_index).contains(local_point))
+        continue;
+
+      float depth = 0.0f;
+      if (auto* pose = obj->find_component("PoseComponent"_key))
+        depth = pose->get_as<float>("depth"_key, 0.0f);
+      if (!best || depth < best_depth) {
+        best = obj;
+        best_depth = depth;
+      }
+    }
+  });
+  return best;
+}
+
+/// @brief Selects the object at @p world_point (see `find_object_at_point()`)
+///        through the same `editor_manager::select()` path the Hierarchy
+///        window's own row click uses -- so `hierarchy_window`'s existing
+///        `"on_editor_select_object"_key` subscription (DESIGN.md §4/§6)
+///        picks up a Viewport click exactly like it does a Hierarchy row
+///        click, with no new subscription needed anywhere (see DESIGN.md
+///        §10 for the enqueue-only-dispatch-elsewhere caveat this still
+///        inherits). A miss (nothing under the cursor) is a no-op -- it does
+///        not clear the current selection, since a plain click is also how
+///        the "Pan" tool starts a drag (`draw_and_handle_gizmo()`) and an
+///        accidental deselect mid-pan-attempt would be surprising.
+void try_select_object_at(context& gs, scene& sc, key_t scene_name, vec2 world_point) {
+  if (!gs.editor_manager)
+    return;
+  object* obj = find_object_at_point(sc, world_point);
+  if (!obj)
+    return;
+  object_ref ref{scene_name, obj->get_as<key_t>("id"_key, key_t{0U})};
+  auto current = gs.editor_manager->current_selection();
+  if (current && current->scene_name.id == ref.scene_name.id && current->object_id.id == ref.object_id.id)
+    return; // Already selected -- avoid a redundant select()/event churn.
+  gs.editor_manager->select(ref);
+}
+
 /// @brief Draws the current tool's gizmo for the current selection (if any)
 ///        and drives its click-and-drag interaction, plus the "Pan" tool's
-///        click-and-drag camera control -- called once per `Viewport`
-///        render, right after its `ImageWithBg()` composite so
-///        `ImGui::IsItemHovered()`/`GetItemRectMin()` refer to that image.
-///        See `src/editor/DESIGN.md` for the full design.
+///        click-and-drag camera control and viewport click-to-select --
+///        called once per `Viewport` render, right after its
+///        `ImageWithBg()` composite so `ImGui::IsItemHovered()`/
+///        `GetItemRectMin()` refer to that image. See `src/editor/DESIGN.md`
+///        for the full design.
+/// @param sc          The rendered scene, for click-to-select's object
+///                     lookup (the same one the caller already resolved).
+/// @param scene_name  @p sc's own lookup key, forwarded so a click-selected
+///                     object's `object_ref` doesn't need to re-resolve it.
 void draw_and_handle_gizmo(
     const wish::ui_element& node, const wish::context& s, float width, float height, float camera_x, float camera_y,
-    float camera_zoom) {
+    float camera_zoom, scene& sc, key_t scene_name) {
   const auto& gs = static_cast<const context&>(s);
   if (!gs.editor_manager)
     return;
@@ -522,16 +615,29 @@ void draw_and_handle_gizmo(
   //    (see IsItemHovered()'s doc comment on why step 1 above doesn't need
   //    this same check for an *ongoing* drag).
   if (state.handle == gizmo_handle::none && ImGui::IsItemHovered()) {
-    if (have_gizmo && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-      try_begin_gizmo_drag(state, tool, *obj, *selection, view, ImGui::GetMousePos(), pivot_world, pivot_screen,
-          axis_x, axis_y, x_tip, y_tip);
-    } else if (tool == transform_tool::none) {
-      // "Pan" tool (DESIGN.md): click-drag with no transform tool selected
-      // moves/scales the camera instead of any object.
-      if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      if (have_gizmo) {
+        try_begin_gizmo_drag(state, tool, *obj, *selection, view, ImGui::GetMousePos(), pivot_world, pivot_screen,
+            axis_x, axis_y, x_tip, y_tip);
+      }
+      // Click-to-select: whenever the click didn't grab a gizmo handle --
+      // either because there was no gizmo to grab (no selection, or the
+      // "Pan" tool), or because it missed every handle -- try selecting
+      // whatever object is under the cursor instead. Runs regardless of
+      // which tool is active, matching Unity's own "click a different
+      // object while a transform tool is active re-selects it" behavior.
+      if (state.handle == gizmo_handle::none)
+        try_select_object_at(mut_gs, sc, scene_name, view.to_world(ImGui::GetMousePos()));
+      if (tool == transform_tool::none) {
+        // "Pan" tool (DESIGN.md): click-drag with no transform tool
+        // selected moves/scales the camera instead of any object. Still
+        // armed after a click-to-select above -- a plain click (no
+        // subsequent movement) only selects, since a zero-delta "drag"
+        // never actually moves the camera.
         state.handle = gizmo_handle::camera_pan;
-      else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
-        state.handle = gizmo_handle::camera_zoom;
+      }
+    } else if (tool == transform_tool::none && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+      state.handle = gizmo_handle::camera_zoom;
     }
   }
 }
@@ -758,7 +864,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   ImGui::ImageWithBg(
       target_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
 
-  draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom);
+  draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }
 
 #ifdef GENIE_SDL3_GPU_ENABLED
@@ -970,7 +1076,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   ImGui::ImageWithBg(
       lit_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
 
-  draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom);
+  draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }
 
 #else // !GENIE_SDL3_GPU_ENABLED

@@ -12,8 +12,10 @@
 
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
+#include "src/events/event.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -96,14 +98,20 @@ class GizmoTest : public ::testing::Test {
     io.Fonts->SetTexID(ImTextureID{1});
     io.MousePos = ImVec2(-1.0f, -1.0f); // starts well outside the viewport
 
-    // A single object "A" at the world origin, PoseComponent only -- the
-    // gizmo only ever reads object::world_transform()/find_component(), it
-    // never needs a MeshComponent/MaterialComponent (those only matter to
-    // the scene's own quad draw loop, unrelated to gizmo drawing/dragging).
+    // A single object "A" at the world origin, with a 20x20 MeshComponent --
+    // click-to-select's find_object_at_point() requires one (it hit-tests
+    // mesh cells, the gizmo itself never needed one since it only reads
+    // object::world_transform()/find_component()). No MaterialComponent:
+    // find_object_at_point() deliberately doesn't require one either (see
+    // its own doc comment).
     auto obj = genie::object::create("A");
     object_id_ = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 20.0f;
+    (*mesh)["height"_key] = 20.0f;
+    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
@@ -163,6 +171,35 @@ class GizmoTest : public ::testing::Test {
 
   void select_object() {
     ctx_->editor_manager->select(genie::object_ref{"GizmoScene"_key, object_id_});
+  }
+
+  // Adds another 20x20-meshed object directly to the already-loaded scene's
+  // one layer -- click-to-select tests need more than one object (overlap/
+  // depth tie-break, "a different object under the cursor"). Must be called
+  // before the test's first frame() (i.e. before the layer's quad-tree is
+  // ever built) so the new object is picked up by the first rebuild -- see
+  // layer::rebuild_quad_tree()'s "!built_ -> full scan" path.
+  bison::key_t add_object_with_mesh(const std::string& name, float x, float y, float depth = 0.0f) {
+    auto obj = genie::object::create(name);
+    bison::key_t id = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    (*pose)["position_x"_key] = x;
+    (*pose)["position_y"_key] = y;
+    (*pose)["depth"_key] = depth;
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 20.0f;
+    (*mesh)["height"_key] = 20.0f;
+    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+
+    auto sc = ctx_->scene_manager->find("GizmoScene"_key);
+    genie::layer* lyr = nullptr;
+    sc->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
+      if (!lyr)
+        lyr = &l;
+    });
+    lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return id;
   }
 
   memory_server_transport transport_;
@@ -367,4 +404,126 @@ TEST_F(GizmoTest, ClickDragWithATransformToolActiveDoesNotPanTheCamera) {
 
   EXPECT_FLOAT_EQ(vp_->get_as<float>("camera_x"_key, 0.0f), 0.0f);
   EXPECT_FLOAT_EQ(vp_->get_as<float>("camera_y"_key, 0.0f), 0.0f);
+}
+
+// ── Click-to-select ──────────────────────────────────────────────────────────
+
+TEST_F(GizmoTest, ClickOnObjectSelectsIt) {
+  // "A" sits at the world origin under kPivotX/kPivotY -- no prior selection,
+  // no tool active ("Pan").
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, object_id_.id);
+  EXPECT_EQ(sel->scene_name.id, "GizmoScene"_key.id);
+
+  frame(local_to_screen(kPivotX, kPivotY), false); // release
+}
+
+TEST_F(GizmoTest, ClickOnEmptySpaceDoesNotChangeSelection) {
+  select_object(); // "A" is already selected.
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(5.0f, 5.0f), false); // far corner -- outside A's 20x20 mesh
+  frame(local_to_screen(5.0f, 5.0f), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, object_id_.id);
+}
+
+TEST_F(GizmoTest, ClickPicksTopmostByDepthAmongOverlappingObjects) {
+  // Both new objects overlap "A" (world origin); "C"'s smaller depth wins.
+  add_object_with_mesh("B", 0.0f, 0.0f, /*depth=*/5.0f);
+  bison::key_t c_id = add_object_with_mesh("C", 0.0f, 0.0f, /*depth=*/-5.0f);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, c_id.id);
+}
+
+TEST_F(GizmoTest, ClickPublishesTheSameEventChannelHierarchyWindowSubscribesTo) {
+  bool fired = false;
+  auto sub =
+      ctx_->event_manager->subscribe("on_editor_select_object"_key, [&](const genie::event&) { fired = true; });
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true);
+
+  // Enqueue-only, per editor_manager::select()'s own contract -- not
+  // delivered until an explicit dispatch(), same as a Hierarchy row click.
+  EXPECT_FALSE(fired);
+  ctx_->event_manager->dispatch({"on_editor_select_object"_key});
+  EXPECT_TRUE(fired);
+
+  ctx_->event_manager->unsubscribe(sub);
+}
+
+TEST_F(GizmoTest, ClickingTheAlreadySelectedObjectDoesNotPublishARedundantEvent) {
+  int fire_count = 0;
+  auto sub = ctx_->event_manager->subscribe(
+      "on_editor_select_object"_key, [&](const genie::event&) { ++fire_count; });
+
+  select_object(); // "A" selected -- fires once.
+  ctx_->event_manager->dispatch({"on_editor_select_object"_key});
+  ASSERT_EQ(fire_count, 1);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true); // click "A" again -- already selected
+  frame(local_to_screen(kPivotX, kPivotY), false);
+
+  ctx_->event_manager->dispatch({"on_editor_select_object"_key});
+  EXPECT_EQ(fire_count, 1); // unchanged -- the redundant select() call was skipped.
+
+  ctx_->event_manager->unsubscribe(sub);
+}
+
+TEST_F(GizmoTest, ClickMissingGizmoHandleStillSelectsADifferentObject) {
+  bison::key_t b_id = add_object_with_mesh("B", 85.0f, -85.0f); // far from A's gizmo handles
+  select_object(); // "A" selected
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(185.0f, 15.0f), false); // B's mesh, nowhere near A's gizmo
+  frame(local_to_screen(185.0f, 15.0f), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, b_id.id);
+}
+
+TEST_F(GizmoTest, ClickMissingGizmoAndAllObjectsLeavesSelectionUnchanged) {
+  select_object();
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(5.0f, 195.0f), false); // far from both A's gizmo and its mesh
+  frame(local_to_screen(5.0f, 195.0f), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, object_id_.id);
+}
+
+TEST_F(GizmoTest, ClickToSelectStillArmsCameraPanForASubsequentDrag) {
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true); // click selects "A"
+  frame(local_to_screen(kPivotX + 20.0f, kPivotY + 15.0f), /*left_down=*/true); // drag
+  frame(local_to_screen(kPivotX + 20.0f, kPivotY + 15.0f), /*left_down=*/false);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, object_id_.id);
+  EXPECT_NEAR(vp_->get_as<float>("camera_x"_key, 0.0f), -20.0f, 0.01f);
+  EXPECT_NEAR(vp_->get_as<float>("camera_y"_key, 0.0f), -15.0f, 0.01f);
 }

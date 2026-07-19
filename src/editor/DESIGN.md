@@ -17,7 +17,10 @@ incrementally:
 - **Iteration 3** (§10): a **transform gizmo** — a Unity-style Move/Rotate/
   Scale toolbar (`transform_toolbar`) plus a click-and-drag gizmo overlay
   drawn directly in the `Viewport` for the selected object, or (with no
-  transform tool active) click-and-drag camera pan/zoom.
+  transform tool active) click-and-drag camera pan/zoom. Also
+  **click-to-select** (§11): clicking an object directly in the `Viewport`
+  selects it through the same `editor_manager::select()` path the Hierarchy
+  window's own row click uses.
 
 Two architectural rules apply to every editor component, present and
 future, and are enforced by this iteration's design rather than left as
@@ -55,13 +58,12 @@ layered on top of the runtime engine rather than part of it.
   renders these read-only for now).
 - Per-component collapse/expand in the Inspector (§9 explains why this was
   tried and reverted).
-- Click-to-select an object directly in the `Viewport` (§10 only adds
-  gizmo/camera interaction; selection is still exclusively driven by the
-  Hierarchy window).
 - Mouse-wheel camera zoom, and world-space (as opposed to local-space) move/
   scale gizmo alignment (§10.2 explains both).
 - A 3D-style rotate gizmo affordance — genie is 2D, so "rotate" is always a
   single Z-axis ring.
+- Marquee/rubber-band selection, and deselecting by clicking empty space in
+  the `Viewport` (§11 explains why a miss is a no-op, not a deselect).
 
 ## 2. Object addressing — stable id, not a positional path
 
@@ -738,3 +740,141 @@ pre-existing gaps in code this iteration didn't add or touch; the C++ unit
 tests above, which exercise the real production `render_viewport_forward()`
 function directly, are the authoritative, deterministic proof of the gizmo's
 correctness, consistent with §9's own precedent.
+
+## 11. Click-to-select in the `Viewport`
+
+Clicking an object in the `Viewport` selects it, through the exact same
+`editor_manager::select()` call the Hierarchy window's own row click makes
+(`hierarchy_window.cpp`'s `on_row_selected()`). Because both paths converge
+on `select()`, the Hierarchy window's *existing* `"on_editor_select_object"_key`
+subscription (§4/§6 — registered in `on_init()`, refreshing row highlighting
+on dispatch) already picks up a Viewport click with **no new subscription
+needed anywhere**: this was true before this section's code was written and
+remains true after, since it was iteration 1's own design, not something
+iteration 3 added.
+
+### 11.1 `find_object_at_point()` — the hit-test
+
+`src/imgui/genie_ui_renderer.cpp`, called from `draw_and_handle_gizmo()`'s
+existing click-dispatch (§10.3's step 3) whenever a click doesn't grab a
+gizmo handle:
+
+```cpp
+object* find_object_at_point(scene& sc, vec2 world_point);
+```
+
+Walks every visible layer's mesh cells the quad-tree returns for a
+zero-size (point) query `rect{world_point, world_point}` — the established
+"a point is a zero-size rect" convention already used elsewhere
+(`src/math/rect.hpp`'s `contains_batch()` doc comment) — then, for each
+candidate, inverse-transforms `world_point` into the object's local space
+(`object::world_transform().inverse().apply(world_point)`) and tests it
+against the *exact* (rotated/scaled) cell rect via `mesh_component::
+local_cell_rect(cell_index)::contains()`, not just the quad-tree's
+conservative AABB (mirrors, inverted, the corner-by-corner `world.apply(...)`
+the scene draw loop already does to place each quad on screen). A degenerate
+(zero-determinant) transform is skipped defensively — `transform2d::inverse()`
+is documented undefined for one, and nothing upstream guards against a
+zero-scale object today.
+
+Only requires a `MeshComponent`, deliberately **not** a resolved
+`MaterialComponent`/texture (unlike the scene draw loop, which needs both to
+have anything to draw) — an untextured object is still selectable by its
+mesh footprint. Pulling texture resolution/`asset_manager` into a picker for
+a stricter "only pixel-visible" test wasn't judged worth the coupling for a
+first iteration.
+
+**Overlap tie-break**: `PoseComponent::"depth"` — smaller wins, matching the
+deferred pipeline's own "smaller depth = closer to camera" convention (§12
+of the root `DESIGN.md`), even though that convention is cosmetic-only in
+Forward mode (Forward draws in scene-traversal order, not by depth, so two
+overlapping objects' actual on-screen stacking there is unrelated to their
+`"depth"` field). Reusing it here anyway keeps "which object is on top"
+answerable the same way regardless of `render_mode`, rather than inventing a
+second, forward-only tie-break rule with no field to back it.
+
+### 11.2 Click dispatch and the "Pan" tool
+
+`try_select_object_at()` wraps the hit-test with the `editor_manager` call
+and a redundant-select guard (skips `select()` entirely if the hit object is
+already the current selection, to avoid enqueueing a useless duplicate
+`"on_editor_select_object"` event on every plain click). Slotted into
+`draw_and_handle_gizmo()`'s existing step 3 (§10.3):
+
+- If the click grabbed a gizmo handle (`try_begin_gizmo_drag()` set
+  `state.handle`), click-to-select does **not** run — grabbing a handle
+  takes priority, matching Unity's own behavior.
+- Otherwise — no gizmo was shown (no selection yet, or the "Pan" tool), or
+  one was shown but the click missed every handle — click-to-select runs
+  regardless of which tool is active, so clicking a *different* object while
+  a transform tool is active re-selects it (also matching Unity).
+- A miss (nothing under the cursor) is a deliberate no-op, not a deselect —
+  see the non-goals list in §1. A plain click is also how the "Pan" tool
+  arms a camera-drag (below), and an accidental deselect mid-pan-attempt
+  would be surprising.
+- With the "Pan" tool active (`transform_tool::none`), click-to-select still
+  runs on every click, and the click *also* still arms `camera_pan` for a
+  possible subsequent drag, same as before this section's change — a
+  zero-movement click only selects (a zero-delta "drag" never actually
+  moves the camera), so the two behaviors don't conflict.
+
+### 11.3 A real bug this surfaced: demo-scene objects had no stable id
+
+Live verification (below) initially failed silently: `find_object_at_point()`
+correctly found the clicked object, `editor_manager::select()` "succeeded,"
+but no gizmo ever appeared on the next frame. Root cause, found via a
+temporary debug trace in `draw_and_handle_gizmo()` (removed before landing):
+`app/main.cpp`'s `build_demo_scene()`/`build_deferred_demo_pair()` built
+every demo object with a raw `bison::dynamic::instantiate<genie::object>(...)`
+instead of `object::create(name)` — so none of them ever had `"id"` assigned
+(silently defaulting to `0`) or `"name"` set. `scene::reindex_objects()`
+*explicitly skips `id == 0`* (its own "unassigned" sentinel, `scene.cpp`),
+so `object_ref{scene_name, key_t{0}}` — what `select()` was actually being
+given for every demo object — could never resolve back to anything via
+`resolve_object()`/`find_object()`, even though the object itself rendered
+completely normally (the scene draw loop and quad-tree walk both address
+objects by live pointer, not by id, so this was invisible until something
+tried to address a demo object *by id*, which nothing had before). Fixed by
+switching both functions to `object::create(name)`, which also fixed a
+second, previously-unnoticed symptom: every demo object's Hierarchy row
+label was blank (`"name"` was likewise never set) — visible in `get_tree()`
+dumps as `"    "` rows once a Hierarchy screenshot issue (§Verified below)
+was worked around. This was a latent gap since iteration 1 — nothing before
+this iteration ever resolved a *pre-existing* scene object by `object_ref`
+(the Hierarchy window's own Create button only ever selects objects *it just
+created* via `create_object_command`, which does go through `object::create()`
+correctly) — flagged here rather than filed separately since the fix landed
+in the same commit as the feature that found it.
+
+### Verified
+
+8 new C++ unit tests in `src/imgui/tests/test_transform_gizmo.cpp` (extending
+`GizmoTest`, which now also gives its default object a `MeshComponent` since
+`find_object_at_point()` requires one): `ClickOnObjectSelectsIt`,
+`ClickOnEmptySpaceDoesNotChangeSelection`,
+`ClickPicksTopmostByDepthAmongOverlappingObjects` (two added, overlapping
+objects with different `"depth"`), `ClickPublishesTheSameEventChannelHierarchyWindowSubscribesTo`
+(subscribes directly and confirms the enqueue-then-dispatch contract §4
+already established), `ClickingTheAlreadySelectedObjectDoesNotPublishARedundantEvent`,
+`ClickMissingGizmoHandleStillSelectsADifferentObject`,
+`ClickMissingGizmoAndAllObjectsLeavesSelectionUnchanged`, and
+`ClickToSelectStillArmsCameraPanForASubsequentDrag`. All exercise the real
+`render_viewport_forward()` path with real `ImGuiIO`, per §10's own
+established technique.
+
+End-to-end, once the §11.3 bug was fixed: a live browser session confirmed
+clicking a demo quad with the Move tool active draws the gizmo on exactly
+that quad (screenshot), and that camera pan (the "Pan" tool) still works
+independently and correctly afterward. This also surfaced and fixed a
+second, unrelated pre-existing bug: `app/main.cpp`'s demo `Window` never set
+`"flags": 4` (`NoMove`), so a click-drag inside the `Viewport` — an ImGui
+item with no id (`ImageWithBg(..., 0)`) — fell through to ImGui's own
+default "click on an id-less item drags the window" behavior, dragging the
+entire window instead of (or on top of) panning the camera or dragging a
+gizmo handle. Both bugs predate this iteration (the `NoMove` gap since
+iteration 3's own camera-pan was added; the id/name gap since iteration 1)
+but were only surfaced by this session's live verification, since nothing
+before had driven a real click-and-drag inside the `Viewport` end-to-end in
+a browser. The Hierarchy window's own rows still do not render visibly or
+report hit-test rects in this environment (pre-existing, see §10's own
+"Verified" note) — unrelated to either fix, not investigated further here.
