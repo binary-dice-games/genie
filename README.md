@@ -30,8 +30,11 @@ component's fields (name/description/type/value, via reflection over
 `bison::dynamic`'s class registry) and lets the user edit them or
 attach/detach components, and a transform gizmo -- a Move/Rotate/Scale
 toolbar plus a click-and-drag gizmo overlay drawn in the `Viewport` for the
-selected object (or, with no tool selected, click-and-drag camera pan/zoom)
--- all backed by an undo/redo command queue (`editor_manager`) and stable
+selected object (or, with no tool selected, click-and-drag camera pan/zoom).
+Clicking an object directly in the `Viewport` also selects it, with
+alpha-aware picking -- a click on a textured object's transparent pixel
+falls through, in depth order, to whatever solid pixel is actually behind
+it -- all backed by an undo/redo command queue (`editor_manager`) and stable
 per-object ids that survive reparenting. See
 [src/editor/DESIGN.md](src/editor/DESIGN.md) and
 [src/editor/PLAN.md](src/editor/PLAN.md).

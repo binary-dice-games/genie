@@ -20,7 +20,9 @@ incrementally:
   transform tool active) click-and-drag camera pan/zoom. Also
   **click-to-select** (§11): clicking an object directly in the `Viewport`
   selects it through the same `editor_manager::select()` path the Hierarchy
-  window's own row click uses.
+  window's own row click uses, with **alpha-aware picking** (§11.4) seeing
+  through a textured object's transparent pixels to whatever solid object is
+  behind it.
 
 Two architectural rules apply to every editor component, present and
 future, and are enforced by this iteration's design rather than left as
@@ -777,21 +779,25 @@ the scene draw loop already does to place each quad on screen). A degenerate
 is documented undefined for one, and nothing upstream guards against a
 zero-scale object today.
 
-Only requires a `MeshComponent`, deliberately **not** a resolved
-`MaterialComponent`/texture (unlike the scene draw loop, which needs both to
-have anything to draw) — an untextured object is still selectable by its
-mesh footprint. Pulling texture resolution/`asset_manager` into a picker for
-a stricter "only pixel-visible" test wasn't judged worth the coupling for a
-first iteration.
+Only requires a `MeshComponent` for the geometric test — an untextured
+object is still selectable by its mesh footprint, since
+`object_passes_alpha_test()` (§11.4) treats "no resolved material/texture"
+as automatically solid rather than automatically excluding it. Unlike
+iteration 3's first cut, this **is** now pixel-accurate for textured
+objects: every geometric candidate under the point is tried in depth order
+until one's actual rendered pixel is non-transparent there — see §11.4.
 
-**Overlap tie-break**: `PoseComponent::"depth"` — smaller wins, matching the
-deferred pipeline's own "smaller depth = closer to camera" convention (§12
-of the root `DESIGN.md`), even though that convention is cosmetic-only in
-Forward mode (Forward draws in scene-traversal order, not by depth, so two
-overlapping objects' actual on-screen stacking there is unrelated to their
-`"depth"` field). Reusing it here anyway keeps "which object is on top"
-answerable the same way regardless of `render_mode`, rather than inventing a
-second, forward-only tie-break rule with no field to back it.
+**Overlap ordering**: candidates are sorted by `PoseComponent::"depth"` —
+smaller first, matching the deferred pipeline's own "smaller depth = closer
+to camera" convention (§12 of the root `DESIGN.md`), even though that
+convention is cosmetic-only in Forward mode (Forward draws in
+scene-traversal order, not by depth, so two overlapping objects' actual
+on-screen stacking there is unrelated to their `"depth"` field). Reusing it
+here anyway keeps "which object is on top" answerable the same way
+regardless of `render_mode`, rather than inventing a second, forward-only
+ordering rule with no field to back it. Before §11.4, the smallest-depth
+candidate always won outright; now it's just the first one tried — a
+transparent pixel there falls through to the next-smallest, and so on.
 
 ### 11.2 Click dispatch and the "Pan" tool
 
@@ -846,10 +852,84 @@ created* via `create_object_command`, which does go through `object::create()`
 correctly) — flagged here rather than filed separately since the fix landed
 in the same commit as the feature that found it.
 
+### 11.4 Alpha-aware picking — `object_passes_alpha_test()`
+
+`src/imgui/genie_ui_renderer.cpp`. `find_object_at_point()` no longer stops
+at the first (smallest-depth) geometric hit: it collects every candidate
+under the point, sorts by `"depth"`, and returns the first one for which
+`object_passes_alpha_test(gs, obj, mesh, cell_index, local_point)` is
+`true`. This is the standard "pixel-perfect picking" a 2D editor needs — a
+sprite's mesh footprint (its quad) is usually larger than its visible
+silhouette, and Unity/Godot-style click-to-select is expected to see
+through the transparent margin to whatever is actually behind it.
+
+```cpp
+bool object_passes_alpha_test(
+    context& gs, object& obj, mesh_component& mesh, int cell_index, vec2 local_point);
+```
+
+**Fallback-to-solid, not fallback-to-reject**: if `obj` has no
+`MaterialComponent`, no resolved `material_asset` (`resolved_material()`
+returns `nullptr`), or no `"texture"`, the function returns `true` —
+exactly §11.1's original "mesh-only" behavior. This was a deliberate carry-
+over, not an oversight: requiring a texture for *any* object to be
+selectable would silently break every untextured gizmo target already
+covered by §11's original tests. Alpha-testing only ever narrows an
+already-solid mesh-only result; it never has an opportunity to reject an
+untextured object.
+
+**UV math** mirrors the scene draw loop's own `AddImageQuad()` computation
+(`render_viewport_forward()`/`render_viewport_deferred()`), just inverted:
+given `local_point` inside `mesh.local_cell_rect(cell_index)`, the point's
+fractional position within that cell (`t_x`, `t_y`, each clamped to
+`[0, 1]`) is combined with the cell's `(col, row)` within the mesh's
+`grid_cols`/`grid_rows` grid to get a UV in `[0, 1]²`:
+`u = (col + t_x) / cols`, `v = (row + t_y) / rows` — the same convention the
+draw loop's `uv1`/`uv3` corners already encode, so a picked pixel is exactly
+the one that would be on screen at that point.
+
+**CPU-side decode, independent of the GPU texture cache**: `texture_asset`
+only ever holds a GPU handle (`ImTextureID texture_id_`) — every existing
+decode path (`texture_asset::load_contents()`'s stb_image validation step,
+`sdl3_gpu_renderer.cpp`'s upload, wish's `web_renderer.cpp`'s upload) decodes
+via stb_image and immediately frees the pixels once they've served their
+one purpose. None of them retain raw pixel data anywhere reachable. Picking
+therefore has its own tiny decode cache, `sample_texture_alpha()`, keyed by
+resolved file path:
+
+```cpp
+struct decoded_image { int width = 0; int height = 0; std::vector<unsigned char> pixels; };
+std::optional<float> sample_texture_alpha(const std::string& path, const wish::context& s, float u, float v);
+```
+
+Backed by `static bison::synchronized<std::unordered_map<std::string,
+decoded_image>>` — the entire "look up, decode-on-miss, sample" sequence
+runs inside one `wlock()` scope (never returning a pointer/reference that
+would need to outlive the lock), so concurrent callers can't double-decode
+the same path, and nothing here needs its own dedicated invalidation: a
+picking-only cache that's never invalidated is an acceptable tradeoff for a
+first iteration (a texture file changing on disk mid-session is not a
+supported workflow anywhere else in the editor either). A path that fails
+to resolve or decode is cached as a zero-size `decoded_image` so a bad path
+is only ever attempted once per session, not once per click.
+
+**Tint alpha**: the sampled texel alpha is multiplied by the material's own
+`"a"` tint field before the threshold comparison
+(`final_alpha = texture_alpha * tint_alpha > kAlphaPickThreshold`), mirroring
+the same `final_alpha = texture_alpha * tint_alpha` blend the draw loop's
+`AddImageQuad(..., tint)` call performs on screen — so an object made
+invisible purely by tint (`"a": 0`) is just as unselectable-through as one
+made invisible by its texture's own alpha channel, keeping "what you can
+click" and "what you can see" in sync for both mechanisms.
+`kAlphaPickThreshold` (`0.01f`) treats near-zero alpha (antialiased sprite
+edges) as transparent rather than requiring exact zero.
+
 ### Verified
 
-8 new C++ unit tests in `src/imgui/tests/test_transform_gizmo.cpp` (extending
-`GizmoTest`, which now also gives its default object a `MeshComponent` since
+8 C++ unit tests from iteration 3's original click-to-select work, plus 4
+more added for alpha-aware picking, all in
+`src/imgui/tests/test_transform_gizmo.cpp` (extending `GizmoTest`, which now
+also gives its default object a `MeshComponent` since
 `find_object_at_point()` requires one): `ClickOnObjectSelectsIt`,
 `ClickOnEmptySpaceDoesNotChangeSelection`,
 `ClickPicksTopmostByDepthAmongOverlappingObjects` (two added, overlapping
@@ -857,10 +937,21 @@ objects with different `"depth"`), `ClickPublishesTheSameEventChannelHierarchyWi
 (subscribes directly and confirms the enqueue-then-dispatch contract §4
 already established), `ClickingTheAlreadySelectedObjectDoesNotPublishARedundantEvent`,
 `ClickMissingGizmoHandleStillSelectsADifferentObject`,
-`ClickMissingGizmoAndAllObjectsLeavesSelectionUnchanged`, and
-`ClickToSelectStillArmsCameraPanForASubsequentDrag`. All exercise the real
-`render_viewport_forward()` path with real `ImGuiIO`, per §10's own
-established technique.
+`ClickMissingGizmoAndAllObjectsLeavesSelectionUnchanged`,
+`ClickToSelectStillArmsCameraPanForASubsequentDrag`,
+`ClickOnTransparentPixelSkipsThroughToObjectBehindIt` (a closer, transparent-
+at-that-pixel textured object falls through to a solid one behind it),
+`ClickOnOpaquePixelOfTexturedObjectSelectsIt`,
+`ClickOnTransparentPixelWithNothingSolidBehindLeavesSelectionUnchanged` (a
+transparent hit with no other candidate is a miss, same as empty space), and
+`MaterialTintAlphaMultipliesIntoTheAlphaTest` (an opaque texture pixel with
+`"a": 0` tint is still treated as transparent). The four alpha tests use a
+fixture-generated 2x1 32-bit TGA (`ensure_half_transparent_texture()`) — the
+left texel fully transparent, the right fully opaque — hand-encoded as raw
+bytes (18-byte header + BGRA pixel data) rather than a real asset file, since
+TGA needs no compression library and stb_image decodes it natively. All
+exercise the real `render_viewport_forward()` path with real `ImGuiIO`, per
+§10's own established technique.
 
 End-to-end, once the §11.3 bug was fixed: a live browser session confirmed
 clicking a demo quad with the Move tool active draws the gizmo on exactly

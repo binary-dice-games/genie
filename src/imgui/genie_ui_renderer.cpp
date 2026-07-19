@@ -24,13 +24,18 @@
 #include <context/file_service.hpp>
 
 #include <imgui.h>
+#include <stb_image.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <fstream>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #ifdef GENIE_SDL3_GPU_ENABLED
@@ -429,6 +434,124 @@ void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
 
 // ── Click-to-select ──────────────────────────────────────────────────────
 
+/// @brief Alpha below this (in [0,1], after multiplying by the material's
+///        tint alpha) counts as "transparent" for click-to-select purposes
+///        -- matching values are treated as fully see-through rather than
+///        requiring exact zero, so near-transparent antialiased edge texels
+///        don't register as a hit.
+constexpr float kAlphaPickThreshold = 0.01f;
+
+/// @brief CPU-side decode of one image, kept only for `sample_texture_alpha()`.
+///        Deliberately separate from the GPU texture cache
+///        (`texture_asset`/`imgui_renderer::get_or_load_texture()`): every
+///        existing decode path (`texture_asset::load_contents()`,
+///        `sdl3_gpu_renderer.cpp`, wish's `web_renderer.cpp`) decodes via
+///        stb_image and immediately frees the pixels once uploaded to the
+///        GPU, so no raw pixel data is reachable from any of those for an
+///        already-loaded texture -- picking needs its own decode.
+struct decoded_image {
+  int width = 0;
+  int height = 0;
+  std::vector<unsigned char> pixels; // RGBA8, row-major, top-left origin.
+};
+
+/// @brief Decodes (and caches, keyed by resolved path) the image at @p path
+///        and samples its alpha channel at normalized UV (@p u, @p v) --
+///        (0,0) is the top-left texel, the same convention the scene draw
+///        loop's `AddImageQuad()` UVs already use, so no Y-flip is needed.
+///        The whole lookup-or-decode-then-sample sequence runs under one
+///        `wlock()` so concurrent callers can't race on inserting the same
+///        path twice; nothing that outlives the lock (pointer/reference) is
+///        returned.
+/// @return The sampled alpha in [0,1], or `std::nullopt` if @p path doesn't
+///         resolve to a decodable image. A failed decode is cached as a
+///         zero-size `decoded_image` so a bad path isn't re-decoded on every
+///         click.
+std::optional<float> sample_texture_alpha(const std::string& path, const wish::context& s, float u, float v) {
+  static bison::synchronized<std::unordered_map<std::string, decoded_image>> cache;
+  auto lock = cache.wlock();
+  auto it = lock->find(path);
+  if (it == lock->end()) {
+    decoded_image img;
+    auto full_path =
+        wish::file_service::resolve_or_fetch(path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch,
+            image_extensions());
+    if (!full_path.empty()) {
+      std::ifstream file(full_path, std::ios::binary);
+      std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+      if (file && !bytes.empty()) {
+        int w = 0, h = 0, channels = 0;
+        unsigned char* pixels =
+            stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, 4);
+        if (pixels) {
+          img.width = w;
+          img.height = h;
+          img.pixels.assign(pixels, pixels + (static_cast<size_t>(w) * static_cast<size_t>(h) * 4));
+          stbi_image_free(pixels);
+        }
+      }
+    }
+    it = lock->emplace(path, std::move(img)).first;
+  }
+  const decoded_image& img = it->second;
+  if (img.width <= 0 || img.height <= 0)
+    return std::nullopt;
+  int px = std::clamp(static_cast<int>(u * static_cast<float>(img.width)), 0, img.width - 1);
+  int py = std::clamp(static_cast<int>(v * static_cast<float>(img.height)), 0, img.height - 1);
+  size_t idx = (static_cast<size_t>(py) * static_cast<size_t>(img.width) + static_cast<size_t>(px)) * 4;
+  return static_cast<float>(img.pixels[idx + 3]) / 255.0f;
+}
+
+/// @brief Whether @p obj's mesh cell counts as a "hit" at @p local_point for
+///        click-to-select purposes, factoring in the rendered pixel's
+///        transparency (DESIGN.md §11.4). If @p obj has no
+///        `MaterialComponent`, no resolved `material_asset`, or no texture,
+///        there's nothing to sample -- picking falls back to mesh-footprint-
+///        only behavior (`true`, i.e. solid) rather than rejecting the
+///        object, since requiring a texture would silently make every
+///        untextured object unselectable. Otherwise computes the same UV
+///        the draw loop would render at this cell/point, samples the
+///        decoded texture's alpha there, multiplies by the material's own
+///        tint alpha (mirrors the draw loop's alpha blend:
+///        `final_alpha = texture_alpha * tint_alpha`), and compares against
+///        `kAlphaPickThreshold`.
+bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, int cell_index, vec2 local_point) {
+  auto* mat_comp = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key));
+  if (!mat_comp || !gs.asset_manager)
+    return true;
+  material_asset* mat = mat_comp->resolved_material(*gs.asset_manager);
+  if (!mat)
+    return true;
+  auto* tex_field = mat->findField<dynamic_ptr>("texture"_key);
+  auto* tex = tex_field && *tex_field ? dynamic_cast<texture_asset*>(tex_field->get()) : nullptr;
+  if (!tex)
+    return true;
+  auto path = tex->get_as<std::string>("path"_key, "");
+  if (path.empty())
+    return true;
+
+  int32_t cols = mesh.get_as<int32_t>("grid_cols"_key, 1);
+  int32_t rows = mesh.get_as<int32_t>("grid_rows"_key, 1);
+  cols = cols > 0 ? cols : 1;
+  rows = rows > 0 ? rows : 1;
+  int col = cell_index % cols;
+  int row = cell_index / cols;
+
+  rect local = mesh.local_cell_rect(cell_index);
+  float cell_w = local.max.x - local.min.x;
+  float cell_h = local.max.y - local.min.y;
+  float t_x = cell_w != 0.0f ? std::clamp((local_point.x - local.min.x) / cell_w, 0.0f, 1.0f) : 0.0f;
+  float t_y = cell_h != 0.0f ? std::clamp((local_point.y - local.min.y) / cell_h, 0.0f, 1.0f) : 0.0f;
+  float u = (static_cast<float>(col) + t_x) / static_cast<float>(cols);
+  float v = (static_cast<float>(row) + t_y) / static_cast<float>(rows);
+
+  auto texel_alpha = sample_texture_alpha(path, gs, u, v);
+  if (!texel_alpha)
+    return true; // Unresolvable/undecodable texture -- fall back to mesh-only picking.
+  float tint_a = mat->get_as<float>("a"_key, 1.0f);
+  return (*texel_alpha) * tint_a > kAlphaPickThreshold;
+}
+
 /// @brief Finds the object whose rendered mesh cell contains @p world_point,
 ///        the same "which object is under the cursor" query a real editor's
 ///        viewport click needs. Walks every visible layer's mesh cells the
@@ -441,24 +564,34 @@ void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
 ///        (mirrors the corner-by-corner `world.apply(...)` the scene draw
 ///        loop above already does, just inverted).
 ///
-///        Only requires a `MeshComponent` -- unlike the draw loop, does not
-///        require a resolved `MaterialComponent`/texture, so an untextured
-///        object is still selectable by its mesh footprint (pulling
-///        texture-resolution/`asset_manager` into a picker for a stricter
-///        "only pixel-visible" test wasn't judged worth the coupling here).
+///        Requires only a `MeshComponent` for the geometric hit-test, so an
+///        untextured object is still selectable by its mesh footprint. Every
+///        geometric candidate under the point is then tried in depth order
+///        (closest first) against `object_passes_alpha_test()` -- an object
+///        whose rendered pixel is transparent at this point is skipped in
+///        favor of the next-closest candidate, so a click-through-the-gap of
+///        a sprite's alpha border reaches whatever is visibly behind it
+///        (DESIGN.md §11.4).
 ///
-///        Ties (overlapping objects) are broken by `PoseComponent::"depth"`
-///        -- smaller wins, matching the deferred pipeline's own "smaller
-///        depth = closer to camera" convention (DESIGN.md §12) -- even
-///        though that convention is cosmetic-only in forward mode (Forward
-///        draws in scene-traversal order, not by depth); reusing it here
-///        keeps "which object is on top" answerable the same way regardless
-///        of `render_mode`, rather than inventing a second, forward-only
-///        tie-break rule.
-/// @return The winning object, or `nullptr` if nothing is under the point.
-object* find_object_at_point(scene& sc, vec2 world_point) {
-  object* best = nullptr;
-  float best_depth = 0.0f;
+///        Ties/ordering (overlapping objects) are broken by
+///        `PoseComponent::"depth"` -- smaller wins, matching the deferred
+///        pipeline's own "smaller depth = closer to camera" convention
+///        (DESIGN.md §12) -- even though that convention is cosmetic-only in
+///        forward mode (Forward draws in scene-traversal order, not by
+///        depth); reusing it here keeps "which object is on top" answerable
+///        the same way regardless of `render_mode`, rather than inventing a
+///        second, forward-only tie-break rule.
+/// @return The winning object, or `nullptr` if nothing solid is under the
+///         point.
+object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
+  struct candidate {
+    object* obj;
+    mesh_component* mesh;
+    int cell_index;
+    vec2 local_point;
+    float depth;
+  };
+  std::vector<candidate> candidates;
   rect point_rect{world_point, world_point};
 
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
@@ -481,13 +614,18 @@ object* find_object_at_point(scene& sc, vec2 world_point) {
       float depth = 0.0f;
       if (auto* pose = obj->find_component("PoseComponent"_key))
         depth = pose->get_as<float>("depth"_key, 0.0f);
-      if (!best || depth < best_depth) {
-        best = obj;
-        best_depth = depth;
-      }
+      candidates.push_back({obj, mesh, cell.cell_index, local_point, depth});
     }
   });
-  return best;
+
+  std::sort(candidates.begin(), candidates.end(),
+      [](const candidate& a, const candidate& b) { return a.depth < b.depth; });
+
+  for (candidate& c : candidates) {
+    if (object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point))
+      return c.obj;
+  }
+  return nullptr;
 }
 
 /// @brief Selects the object at @p world_point (see `find_object_at_point()`)
@@ -504,7 +642,7 @@ object* find_object_at_point(scene& sc, vec2 world_point) {
 void try_select_object_at(context& gs, scene& sc, key_t scene_name, vec2 world_point) {
   if (!gs.editor_manager)
     return;
-  object* obj = find_object_at_point(sc, world_point);
+  object* obj = find_object_at_point(gs, sc, world_point);
   if (!obj)
     return;
   object_ref ref{scene_name, obj->get_as<key_t>("id"_key, key_t{0U})};

@@ -10,11 +10,14 @@
 // rather than extending test_genie_ui_renderer.cpp's suite.
 #include <gtest/gtest.h>
 
+#include "src/assets/material_asset.hpp"
+#include "src/assets/texture_asset.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -27,6 +30,8 @@
 #include <imgui.h>
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -191,6 +196,79 @@ class GizmoTest : public ::testing::Test {
     (*mesh)["width"_key] = 20.0f;
     (*mesh)["height"_key] = 20.0f;
     obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+
+    auto sc = ctx_->scene_manager->find("GizmoScene"_key);
+    genie::layer* lyr = nullptr;
+    sc->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
+      if (!lyr)
+        lyr = &l;
+    });
+    lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return id;
+  }
+
+  // Writes (once per test) a 2x1, 32-bit uncompressed TGA into the session's
+  // sandbox: texel 0 (left, u in [0, 0.5)) is fully transparent, texel 1
+  // (right, u in [0.5, 1]) is fully opaque white. TGA is hand-encodable as
+  // raw bytes (18-byte header + raw BGRA pixel data) -- unlike PNG, it needs
+  // no compression library -- and stb_image decodes it natively.
+  void ensure_half_transparent_texture() {
+    auto dir = ctx_->resource_dir / "textures";
+    std::filesystem::create_directories(dir);
+    auto path = dir / "half_transparent.tga";
+    if (std::filesystem::exists(path))
+      return;
+    std::ofstream file(path, std::ios::binary);
+    const unsigned char header[18] = {
+        0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        2, 0, // width = 2
+        1, 0, // height = 1
+        32,   // bits per pixel
+        8,    // 8 alpha bits, origin bottom-left, left-to-right
+    };
+    file.write(reinterpret_cast<const char*>(header), sizeof(header));
+    const unsigned char pixels[8] = {
+        0, 0, 0, 0,         // texel 0 (left): transparent (BGRA)
+        255, 255, 255, 255, // texel 1 (right): opaque white (BGRA)
+    };
+    file.write(reinterpret_cast<const char*>(pixels), sizeof(pixels));
+  }
+
+  // Adds an object with Pose+Mesh+Material components (a 20x20 single-cell
+  // mesh textured with ensure_half_transparent_texture()'s image) directly
+  // to the already-loaded scene's one layer -- mirrors add_object_with_mesh()
+  // but for alpha-aware picking tests, which need an object whose rendered
+  // pixel varies by which half of its mesh was clicked. @p tint_a sets the
+  // material's own tint alpha (default fully opaque, i.e. no extra effect).
+  bison::key_t add_textured_object_with_mesh(
+      const std::string& name, float x, float y, float depth = 0.0f, float tint_a = 1.0f) {
+    ensure_half_transparent_texture();
+
+    auto tex = std::dynamic_pointer_cast<genie::texture_asset>(
+        ctx_->asset_manager->load("textures/half_transparent.tga", "TextureAsset"_key));
+
+    std::string mat_name = "materials/" + name + ".mat";
+    auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+        ctx_->asset_manager->load(mat_name, "MaterialAsset"_key));
+    (*mat)["texture"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
+    (*mat)["a"_key] = tint_a;
+
+    auto obj = genie::object::create(name);
+    bison::key_t id = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    (*pose)["position_x"_key] = x;
+    (*pose)["position_y"_key] = y;
+    (*pose)["depth"_key] = depth;
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 20.0f;
+    (*mesh)["height"_key] = 20.0f;
+    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+
+    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+    matc->set_material_name(mat_name);
+    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
 
     auto sc = ctx_->scene_manager->find("GizmoScene"_key);
     genie::layer* lyr = nullptr;
@@ -526,4 +604,68 @@ TEST_F(GizmoTest, ClickToSelectStillArmsCameraPanForASubsequentDrag) {
   EXPECT_EQ(sel->object_id.id, object_id_.id);
   EXPECT_NEAR(vp_->get_as<float>("camera_x"_key, 0.0f), -20.0f, 0.01f);
   EXPECT_NEAR(vp_->get_as<float>("camera_y"_key, 0.0f), -15.0f, 0.01f);
+}
+
+// ── Alpha-aware click-to-select ─────────────────────────────────────────────
+
+TEST_F(GizmoTest, ClickOnTransparentPixelSkipsThroughToObjectBehindIt) {
+  // "T" sits on top of the default object "A" (both at the world origin) but
+  // is closer to the camera (smaller depth). Clicking T's transparent left
+  // texel must not select T -- it should fall through to A, the same as if T
+  // weren't there at all.
+  add_textured_object_with_mesh("T", 0.0f, 0.0f, /*depth=*/-5.0f);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX - 9.0f, kPivotY), false); // T's transparent texel
+  frame(local_to_screen(kPivotX - 9.0f, kPivotY), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, object_id_.id); // "A", not "T"
+}
+
+TEST_F(GizmoTest, ClickOnOpaquePixelOfTexturedObjectSelectsIt) {
+  // Same setup as above, but clicking T's opaque right texel: T is both
+  // closer and solid there, so it wins over "A".
+  bison::key_t t_id = add_textured_object_with_mesh("T", 0.0f, 0.0f, /*depth=*/-5.0f);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + 9.0f, kPivotY), false); // T's opaque texel
+  frame(local_to_screen(kPivotX + 9.0f, kPivotY), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, t_id.id);
+}
+
+TEST_F(GizmoTest, ClickOnTransparentPixelWithNothingSolidBehindLeavesSelectionUnchanged) {
+  // "T" is placed away from "A" this time, so its transparent texel has
+  // nothing behind it -- the click must be treated as a miss, exactly like
+  // clicking empty space (ClickOnEmptySpaceDoesNotChangeSelection).
+  add_textured_object_with_mesh("T", 50.0f, 50.0f, /*depth=*/-5.0f);
+  select_object(); // "A" selected beforehand
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + 41.0f, kPivotY + 50.0f), false); // T's transparent texel
+  frame(local_to_screen(kPivotX + 41.0f, kPivotY + 50.0f), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, object_id_.id); // unchanged
+}
+
+TEST_F(GizmoTest, MaterialTintAlphaMultipliesIntoTheAlphaTest) {
+  // T's texel is opaque in the texture itself, but the material's own tint
+  // alpha is 0 -- final_alpha = texture_alpha * tint_alpha must be treated
+  // as transparent, same as ClickOnTransparentPixelWithNothingSolidBehindIt.
+  add_textured_object_with_mesh("T", 50.0f, 50.0f, /*depth=*/-5.0f, /*tint_a=*/0.0f);
+  select_object();
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + 59.0f, kPivotY + 50.0f), false); // T's opaque-in-texture texel
+  frame(local_to_screen(kPivotX + 59.0f, kPivotY + 50.0f), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, object_id_.id); // unchanged -- tint made it transparent
 }
