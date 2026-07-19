@@ -236,18 +236,40 @@ class set_field_command : public editor_command {
 };
 
 /**
- * @brief Calls a method on an object, with a caller-supplied inverse call
- * for undo.
+ * @brief Calls a method on an object (or on one of its attached components),
+ * with a caller-supplied inverse call for undo.
  *
  * `bison` has no automatic method inverse, so whoever registers this
- * command is responsible for supplying one. Not exercised by the hierarchy
- * window in this iteration -- included so the "three kinds" model is
- * complete for whatever needs it next (e.g. a future Inspector).
+ * command is responsible for supplying one. First exercised by iteration 3's
+ * transform gizmo (`src/imgui/genie_ui_renderer.cpp`), which calls
+ * `PoseComponent::"set_position"`/`"set_rotation"`/`"set_scale"` rather than
+ * `set_field_command` specifically *because* those are real methods (not raw
+ * field writes) that also mark the owning `layer`'s quad-tree cells dirty --
+ * see `pose_component.hpp`'s doc comment on why a plain field write does not
+ * do this, and `src/editor/DESIGN.md` for why the Inspector's generic,
+ * field-name-agnostic `set_field_command` usage does not need to care.
  */
 class call_method_command : public editor_command {
  public:
+  /**
+   * @param target          Object the method is called on.
+   * @param redo_method     Method key to call on `redo()`.
+   * @param redo_params     Params for the `redo()` call.
+   * @param undo_method     Method key to call on `undo()`.
+   * @param undo_params     Params for the `undo()` call.
+   * @param component_class If set, both calls target the attached component
+   *                        registered under this class key (via
+   *                        `object::find_component()`) instead of `target`
+   *                        itself -- mirrors `set_field_command`'s own
+   *                        `component_class` parameter (see its doc
+   *                        comment): still conceptually "a method call
+   *                        addressed into the object's tree," just one
+   *                        level deeper, so this stays the same command
+   *                        kind rather than a new one.
+   */
   call_method_command(object_ref target, bison::key_t redo_method, bison::dynamic redo_params,
-                       bison::key_t undo_method, bison::dynamic undo_params);
+                       bison::key_t undo_method, bison::dynamic undo_params,
+                       std::optional<bison::key_t> component_class = std::nullopt);
 
   void redo(context& ctx) override;
   void undo(context& ctx) override;
@@ -259,6 +281,7 @@ class call_method_command : public editor_command {
   bison::dynamic redo_params_;
   bison::key_t undo_method_;
   bison::dynamic undo_params_;
+  std::optional<bison::key_t> component_class_;
 };
 
 } // namespace bdg::genie

@@ -10,6 +10,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/transform_toolbar.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
@@ -48,6 +49,7 @@ void register_engine_classes() {
   register_editor_manager();
   register_hierarchy_window();
   register_inspector_window();
+  register_transform_toolbar();
 
   // Viewport is a "wish"-namespace class with parent "Element"_key, so
   // Element must already be registered -- call register_all() ourselves

@@ -296,25 +296,39 @@ std::string set_field_command::description() const {
 // ── call_method_command ──────────────────────────────────────────────────────
 
 call_method_command::call_method_command(object_ref target, key_t redo_method, dynamic redo_params,
-                                          key_t undo_method, dynamic undo_params)
+                                          key_t undo_method, dynamic undo_params,
+                                          std::optional<key_t> component_class)
     : target_(target),
       redo_method_(redo_method),
       redo_params_(std::move(redo_params)),
       undo_method_(undo_method),
-      undo_params_(std::move(undo_params)) {}
+      undo_params_(std::move(undo_params)),
+      component_class_(component_class) {}
 
 void call_method_command::redo(context& ctx) {
   auto* obj = resolve_object(ctx, target_);
   if (!obj)
     return;
-  obj->call(redo_method_, redo_params_);
+  dynamic* target_dyn = obj;
+  if (component_class_) {
+    target_dyn = obj->find_component(*component_class_);
+    if (!target_dyn)
+      return;
+  }
+  target_dyn->call(redo_method_, redo_params_);
 }
 
 void call_method_command::undo(context& ctx) {
   auto* obj = resolve_object(ctx, target_);
   if (!obj)
     return;
-  obj->call(undo_method_, undo_params_);
+  dynamic* target_dyn = obj;
+  if (component_class_) {
+    target_dyn = obj->find_component(*component_class_);
+    if (!target_dyn)
+      return;
+  }
+  target_dyn->call(undo_method_, undo_params_);
 }
 
 std::string call_method_command::description() const {

@@ -7,6 +7,7 @@
 #include "src/events/event.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/genie_server.hpp"
@@ -348,6 +349,44 @@ TEST_F(EditorManagerTest, CallMethodCommandInvokesRedoAndUndoMethods) {
   EXPECT_EQ((*obj)["count"_key].as<int32_t>(), 0);
 }
 
+TEST_F(EditorManagerTest, CallMethodCommandOnAComponentTargetsTheComponentAndDirtyTracksTheQuadTree) {
+  // Iteration 3's transform gizmo (src/imgui/genie_ui_renderer.cpp) commits
+  // drags through call_method_command's component_class parameter rather
+  // than set_field_command, specifically so PoseComponent's real
+  // set_position() setter (which marks the owning layer's quad-tree cells
+  // dirty) runs -- not a raw field write. This test exercises that
+  // parameter directly, mirroring
+  // SetFieldCommandOnAComponentTargetsTheComponentNotTheObject.
+  auto cmd = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "obj"_key, "A");
+  auto* create_cmd = cmd.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd));
+  auto id = create_cmd->created_id();
+  ctx->editor_manager->execute(
+      *ctx, std::make_unique<genie::add_component_command>(genie::object_ref{"Demo"_key, id}, "PoseComponent"_key));
+
+  dynamic new_params, old_params;
+  new_params["x"_key] = 12.0f;
+  new_params["y"_key] = -4.0f;
+  old_params["x"_key] = 0.0f;
+  old_params["y"_key] = 0.0f;
+  auto move_cmd = std::make_unique<genie::call_method_command>(genie::object_ref{"Demo"_key, id}, "set_position"_key,
+      new_params, "set_position"_key, old_params, "PoseComponent"_key);
+  ctx->editor_manager->execute(*ctx, std::move(move_cmd));
+
+  auto* obj = genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, id});
+  ASSERT_NE(obj, nullptr);
+  auto* comp = obj->find_component("PoseComponent"_key);
+  ASSERT_NE(comp, nullptr);
+  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 12.0f);
+  EXPECT_FLOAT_EQ((*comp)["position_y"_key].as<float>(), -4.0f);
+  // The object itself must not have gained a stray top-level field.
+  EXPECT_EQ(obj->findField<float>("position_x"_key), nullptr);
+
+  ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
+  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 0.0f);
+  EXPECT_FLOAT_EQ((*comp)["position_y"_key].as<float>(), 0.0f);
+}
+
 // ── Selection (transient, not undo-tracked) ──────────────────────────────────
 
 TEST_F(EditorManagerTest, SelectSetsCurrentSelection) {
@@ -369,6 +408,25 @@ TEST_F(EditorManagerTest, ClearSelectionResetsCurrentSelection) {
 
 TEST_F(EditorManagerTest, SelectDoesNotAffectUndoRedoStacks) {
   ctx->editor_manager->select(genie::object_ref{"Demo"_key, bison::key_t{123u}});
+  EXPECT_FALSE(ctx->editor_manager->can_undo());
+  EXPECT_FALSE(ctx->editor_manager->can_redo());
+}
+
+// ── Transform tool (transient, not undo-tracked) ─────────────────────────────
+
+TEST_F(EditorManagerTest, ToolDefaultsToNone) {
+  EXPECT_EQ(ctx->editor_manager->current_tool(), genie::transform_tool::none);
+}
+
+TEST_F(EditorManagerTest, SetToolChangesCurrentTool) {
+  ctx->editor_manager->set_tool(genie::transform_tool::move);
+  EXPECT_EQ(ctx->editor_manager->current_tool(), genie::transform_tool::move);
+  ctx->editor_manager->set_tool(genie::transform_tool::scale);
+  EXPECT_EQ(ctx->editor_manager->current_tool(), genie::transform_tool::scale);
+}
+
+TEST_F(EditorManagerTest, SetToolDoesNotAffectUndoRedoStacks) {
+  ctx->editor_manager->set_tool(genie::transform_tool::rotate);
   EXPECT_FALSE(ctx->editor_manager->can_undo());
   EXPECT_FALSE(ctx->editor_manager->can_redo());
 }

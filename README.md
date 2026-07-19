@@ -25,11 +25,14 @@ draw. See [DESIGN.md §12](DESIGN.md#12-deferred-rendering-pipeline-sdl3-only).
 
 Iteration 3 builds a Unity/Godot-style **editor** (`src/editor/`): a
 Hierarchy window to visualize a scene's layer/object tree, select nodes,
-and create/remove objects, plus an Inspector window that shows every
-attached component's fields (name/description/type/value, via reflection
-over `bison::dynamic`'s class registry) and lets the user edit them or
-attach/detach components -- all backed by an undo/redo command queue
-(`editor_manager`) and stable per-object ids that survive reparenting. See
+and create/remove objects, an Inspector window that shows every attached
+component's fields (name/description/type/value, via reflection over
+`bison::dynamic`'s class registry) and lets the user edit them or
+attach/detach components, and a transform gizmo -- a Move/Rotate/Scale
+toolbar plus a click-and-drag gizmo overlay drawn in the `Viewport` for the
+selected object (or, with no tool selected, click-and-drag camera pan/zoom)
+-- all backed by an undo/redo command queue (`editor_manager`) and stable
+per-object ids that survive reparenting. See
 [src/editor/DESIGN.md](src/editor/DESIGN.md) and
 [src/editor/PLAN.md](src/editor/PLAN.md).
 

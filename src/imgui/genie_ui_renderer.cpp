@@ -7,18 +7,28 @@
 
 #include "src/assets/material_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/editor/editor_command.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/editor/scene_path.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
+
+#include "src/bison/bison_object.hpp"
 
 #include <context/file_service.hpp>
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -56,6 +66,474 @@ ImTextureID resolve_texture(wish::imgui_renderer& r, texture_asset& tex, const w
   ImTextureID id = r.get_or_load_texture(full_path.string(), s.resource_dir, &s.embedded_crc32s);
   tex.set_texture_id(id);
   return id;
+}
+
+// ── Transform gizmo (iteration 3, DESIGN.md) ─────────────────────────────
+//
+// Handle/ring sizes below are screen-space constants: a gizmo world-space
+// offset is always divided by camera_zoom before being handed to
+// gizmo_view::to_screen() (which re-multiplies by camera_zoom), so the drawn
+// gizmo is the same pixel size regardless of camera zoom, matching Unity's
+// own gizmos.
+constexpr float kGizmoArmLength = 60.0f;
+constexpr float kGizmoHandleHitRadius = 10.0f;
+constexpr float kGizmoTipSize = 6.0f;
+constexpr float kGizmoCenterSize = 6.0f;
+constexpr float kGizmoRotateRadius = 46.0f;
+constexpr float kGizmoRotateHitBand = 8.0f;
+constexpr float kCameraZoomDragSpeed = 0.004f;
+constexpr float kMinCameraZoom = 0.05f;
+constexpr float kMaxCameraZoom = 20.0f;
+constexpr float kMinAbsScale = 0.02f;
+
+constexpr ImU32 kGizmoAxisXColor = IM_COL32(220, 60, 60, 255);
+constexpr ImU32 kGizmoAxisYColor = IM_COL32(70, 200, 90, 255);
+constexpr ImU32 kGizmoFreeColor = IM_COL32(235, 215, 70, 255);
+constexpr ImU32 kGizmoRotateColor = IM_COL32(90, 170, 240, 255);
+constexpr ImU32 kGizmoActiveColor = IM_COL32(255, 255, 255, 255);
+
+/// @brief Bundles the world<->screen mapping `render_viewport_forward()`'s
+///        own `to_screen()` lambda already computes, so the gizmo's drawing
+///        and hit-testing code (which needs both directions, unlike the
+///        scene draw loop's world-to-screen-only `to_screen()`) doesn't
+///        thread five separate float parameters through every helper below.
+struct gizmo_view {
+  ImVec2 item_min;
+  float width = 0.0f;
+  float height = 0.0f;
+  float camera_x = 0.0f;
+  float camera_y = 0.0f;
+  float camera_zoom = 1.0f;
+
+  ImVec2 to_screen(vec2 world) const {
+    return ImVec2((world.x - camera_x) * camera_zoom + width * 0.5f + item_min.x,
+        (world.y - camera_y) * camera_zoom + height * 0.5f + item_min.y);
+  }
+
+  vec2 to_world(ImVec2 abs_mouse) const {
+    float lx = abs_mouse.x - item_min.x;
+    float ly = abs_mouse.y - item_min.y;
+    return vec2{(lx - width * 0.5f) / camera_zoom + camera_x, (ly - height * 0.5f) / camera_zoom + camera_y};
+  }
+};
+
+/// @brief Which drag (a specific gizmo handle, or a camera pan/zoom) is in
+///        progress, if any.
+enum class gizmo_handle {
+  none,
+  move_x,
+  move_y,
+  move_free,
+  rotate,
+  scale_x,
+  scale_y,
+  scale_free,
+  camera_pan,
+  camera_zoom,
+};
+
+/// @brief Persists a Viewport's in-progress drag across frames.
+///
+/// `render_viewport()` is a free function, not a `wish::form` instance, so
+/// it has no per-Viewport C++ object of its own to hold this in -- it is
+/// instead stashed as `userdata` directly on the `Viewport` node (see
+/// `gizmo_state_for()`), the same "transient, node-scoped, never a
+/// serialized field" convention `object_parent`/`component_owner` already
+/// use in `src/scene/`.
+class gizmo_drag_state : public bison::userdata {
+ public:
+  gizmo_handle handle = gizmo_handle::none;
+  object_ref target{};
+  /// World position under the cursor at the moment the drag began.
+  vec2 start_mouse_world{};
+  /// The object's world position at the moment the drag began (the gizmo's
+  /// pivot for move/rotate/scale).
+  vec2 pivot_world{};
+  /// Cached at drag start (not re-read every frame) so a moving parent
+  /// mid-drag can't change the local<->world conversion out from under an
+  /// in-progress move -- an accepted simplification, see DESIGN.md.
+  transform2d parent_world{};
+  /// World-space direction of the axis being dragged (move_x/scale_x use
+  /// the object's world +X; move_y/scale_y use world +Y; unused for the
+  /// free/rotate handles).
+  vec2 axis_dir_world{1.0f, 0.0f};
+  float start_position_x = 0.0f;
+  float start_position_y = 0.0f;
+  float start_rotation = 0.0f;
+  float start_scale_x = 1.0f;
+  float start_scale_y = 1.0f;
+  /// World-space angle from the pivot to the mouse at drag start (rotate).
+  float start_mouse_angle = 0.0f;
+  /// Signed distance from the pivot to the mouse, projected onto
+  /// axis_dir_world at drag start -- the ratio basis for scale_x/scale_y.
+  float start_axis_dist = 0.0f;
+  /// Distance from the pivot to the mouse at drag start -- the ratio basis
+  /// for scale_free.
+  float start_radial_dist = 0.0f;
+};
+
+gizmo_drag_state& gizmo_state_for(const wish::ui_element& node) {
+  auto state = std::dynamic_pointer_cast<gizmo_drag_state>(node.getUserdata());
+  if (!state) {
+    state = std::make_shared<gizmo_drag_state>();
+    const_cast<wish::ui_element&>(node).setUserdata(state);
+  }
+  return *state;
+}
+
+vec2 safe_normalized(vec2 v, vec2 fallback) {
+  float len = v.length();
+  return len > 1e-6f ? v * (1.0f / len) : fallback;
+}
+
+/// @brief Keeps a scale ratio's magnitude away from zero (which would
+///        collapse the object to a point and make future drags unable to
+///        recover a sensible ratio basis) while preserving its sign (so
+///        dragging a scale handle back past the pivot can still flip it
+///        negative, matching Unity's own scale-handle behavior).
+float clamp_scale(float v) {
+  if (std::abs(v) < kMinAbsScale)
+    return std::copysign(kMinAbsScale, v == 0.0f ? 1.0f : v);
+  return v;
+}
+
+bool changed(float a, float b) {
+  return std::abs(a - b) > 1e-5f;
+}
+
+// ── Drawing ────────────────────────────────────────────────────────────────
+
+void draw_axis_handle(ImDrawList* dl, ImVec2 pivot, ImVec2 tip, ImU32 axis_color, bool is_scale, bool active) {
+  ImU32 col = active ? kGizmoActiveColor : axis_color;
+  dl->AddLine(pivot, tip, col, 3.0f);
+  if (is_scale)
+    dl->AddRectFilled(ImVec2(tip.x - kGizmoTipSize, tip.y - kGizmoTipSize),
+        ImVec2(tip.x + kGizmoTipSize, tip.y + kGizmoTipSize), col);
+  else
+    dl->AddCircleFilled(tip, kGizmoTipSize, col);
+}
+
+void draw_move_or_scale_gizmo(
+    ImDrawList* dl, transform_tool tool, ImVec2 pivot, ImVec2 x_tip, ImVec2 y_tip, gizmo_handle active) {
+  bool is_scale = tool == transform_tool::scale;
+  draw_axis_handle(dl, pivot, x_tip, kGizmoAxisXColor, is_scale,
+      active == gizmo_handle::move_x || active == gizmo_handle::scale_x);
+  draw_axis_handle(dl, pivot, y_tip, kGizmoAxisYColor, is_scale,
+      active == gizmo_handle::move_y || active == gizmo_handle::scale_y);
+
+  bool free_active = active == gizmo_handle::move_free || active == gizmo_handle::scale_free;
+  ImU32 free_col = free_active ? kGizmoActiveColor : kGizmoFreeColor;
+  if (is_scale)
+    dl->AddRectFilled(ImVec2(pivot.x - kGizmoCenterSize, pivot.y - kGizmoCenterSize),
+        ImVec2(pivot.x + kGizmoCenterSize, pivot.y + kGizmoCenterSize), free_col);
+  else
+    dl->AddCircleFilled(pivot, kGizmoCenterSize, free_col);
+}
+
+void draw_rotate_gizmo(ImDrawList* dl, ImVec2 pivot, float radius, float current_angle, bool active) {
+  ImU32 col = active ? kGizmoActiveColor : kGizmoRotateColor;
+  dl->AddCircle(pivot, radius, col, 48, 2.5f);
+  ImVec2 tip(pivot.x + radius * std::cos(current_angle), pivot.y + radius * std::sin(current_angle));
+  dl->AddLine(pivot, tip, col, 2.0f);
+}
+
+// ── Hit-testing / drag lifecycle ─────────────────────────────────────────
+
+/// @brief Hit-tests @p tool's gizmo (already drawn at @p pivot_screen/
+///        @p x_tip/@p y_tip by the caller) against @p mouse, and -- if a
+///        handle was hit -- fills in @p state to begin dragging it.
+void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool, object& obj, const object_ref& target,
+    const gizmo_view& view, ImVec2 mouse, vec2 pivot_world, ImVec2 pivot_screen, vec2 axis_x, vec2 axis_y,
+    ImVec2 x_tip, ImVec2 y_tip) {
+  auto dist = [](ImVec2 a, ImVec2 b) {
+    float dx = a.x - b.x, dy = a.y - b.y;
+    return std::sqrt(dx * dx + dy * dy);
+  };
+
+  gizmo_handle picked = gizmo_handle::none;
+  vec2 picked_axis{1.0f, 0.0f};
+  if (tool == transform_tool::rotate) {
+    if (std::abs(dist(mouse, pivot_screen) - kGizmoRotateRadius) <= kGizmoRotateHitBand)
+      picked = gizmo_handle::rotate;
+  } else {
+    bool is_scale = tool == transform_tool::scale;
+    if (dist(mouse, pivot_screen) <= kGizmoHandleHitRadius) {
+      picked = is_scale ? gizmo_handle::scale_free : gizmo_handle::move_free;
+    } else if (dist(mouse, x_tip) <= kGizmoHandleHitRadius) {
+      picked = is_scale ? gizmo_handle::scale_x : gizmo_handle::move_x;
+      picked_axis = axis_x;
+    } else if (dist(mouse, y_tip) <= kGizmoHandleHitRadius) {
+      picked = is_scale ? gizmo_handle::scale_y : gizmo_handle::move_y;
+      picked_axis = axis_y;
+    }
+  }
+  if (picked == gizmo_handle::none)
+    return;
+
+  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  if (!pose)
+    return;
+
+  transform2d parent_wt; // identity if no parent (top-level object).
+  if (auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata()); parent_ud && parent_ud->parent)
+    parent_wt = parent_ud->parent->world_transform();
+
+  vec2 mouse_world = view.to_world(mouse);
+  vec2 d = mouse_world - pivot_world;
+
+  state.handle = picked;
+  state.target = target;
+  state.pivot_world = pivot_world;
+  state.parent_world = parent_wt;
+  state.axis_dir_world = picked_axis;
+  state.start_mouse_world = mouse_world;
+  state.start_position_x = pose->get_as<float>("position_x"_key, 0.0f);
+  state.start_position_y = pose->get_as<float>("position_y"_key, 0.0f);
+  state.start_rotation = pose->get_as<float>("rotation"_key, 0.0f);
+  state.start_scale_x = pose->get_as<float>("scale_x"_key, 1.0f);
+  state.start_scale_y = pose->get_as<float>("scale_y"_key, 1.0f);
+  state.start_mouse_angle = std::atan2(d.y, d.x);
+  state.start_axis_dist = d.dot(picked_axis);
+  state.start_radial_dist = d.length();
+}
+
+/// @brief Applies one frame of an in-progress gizmo drag's live visual
+///        feedback: calls the owning `pose_component`'s dedicated setters
+///        directly (not `set_field_command`) so the owning `layer`'s
+///        quad-tree stays correctly dirty-tracked on every frame of the drag
+///        -- see `pose_component.hpp`'s doc comment on why a raw field write
+///        wouldn't. This intentionally bypasses `editor_manager` for each
+///        individual frame (an undo entry per dragged frame would be
+///        useless noise); `commit_gizmo_drag()` records exactly one
+///        undo/redo step for the whole drag when the mouse is released.
+void update_gizmo_drag(gizmo_drag_state& state, context& gs, const gizmo_view& view) {
+  object* obj = resolve_object(gs, state.target);
+  auto* pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
+  if (!pose) {
+    // The dragged object vanished mid-drag (e.g. removed via the Hierarchy
+    // window in the same session) -- abort cleanly rather than dereference
+    // a dangling target.
+    state.handle = gizmo_handle::none;
+    return;
+  }
+
+  vec2 mouse_world = view.to_world(ImGui::GetMousePos());
+
+  switch (state.handle) {
+    case gizmo_handle::move_x:
+    case gizmo_handle::move_y:
+    case gizmo_handle::move_free: {
+      vec2 total = mouse_world - state.start_mouse_world;
+      vec2 world_delta =
+          state.handle == gizmo_handle::move_free ? total : state.axis_dir_world * total.dot(state.axis_dir_world);
+      vec2 new_world_pos = state.pivot_world + world_delta;
+      vec2 local_pos = state.parent_world.inverse().apply(new_world_pos);
+      pose->set_position(local_pos.x, local_pos.y);
+      break;
+    }
+    case gizmo_handle::rotate: {
+      vec2 d = mouse_world - state.pivot_world;
+      float angle = std::atan2(d.y, d.x);
+      pose->set_rotation(state.start_rotation + (angle - state.start_mouse_angle));
+      break;
+    }
+    case gizmo_handle::scale_x:
+    case gizmo_handle::scale_y:
+    case gizmo_handle::scale_free: {
+      vec2 d = mouse_world - state.pivot_world;
+      if (state.handle == gizmo_handle::scale_free) {
+        float ratio = d.length() / std::max(state.start_radial_dist, 1e-3f);
+        pose->set_scale(clamp_scale(state.start_scale_x * ratio), clamp_scale(state.start_scale_y * ratio));
+      } else {
+        float basis = std::abs(state.start_axis_dist) < 1e-3f ? 1e-3f : state.start_axis_dist;
+        float ratio = d.dot(state.axis_dir_world) / basis;
+        if (state.handle == gizmo_handle::scale_x)
+          pose->set_scale(clamp_scale(state.start_scale_x * ratio), state.start_scale_y);
+        else
+          pose->set_scale(state.start_scale_x, clamp_scale(state.start_scale_y * ratio));
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+/// @brief Records one undo/redo step for the drag that just ended, via
+///        `call_method_command` targeting `PoseComponent`'s own setters
+///        (not `set_field_command` -- see `update_gizmo_drag()`'s doc
+///        comment on why). A no-op if the live value never actually moved
+///        from its pre-drag value (e.g. a click-release with no drag in
+///        between), so a stray click doesn't add a useless undo entry.
+void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
+  gizmo_handle handle = state.handle;
+  state.handle = gizmo_handle::none; // reset first: an early return below must not wedge the drag open.
+  if (!gs.editor_manager)
+    return;
+  object* obj = resolve_object(gs, state.target);
+  auto* pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
+  if (!pose)
+    return;
+
+  auto make_cmd = [&](key_t method, dynamic new_params, dynamic old_params) {
+    return std::make_unique<call_method_command>(
+        state.target, method, std::move(new_params), method, std::move(old_params), "PoseComponent"_key);
+  };
+
+  switch (handle) {
+    case gizmo_handle::move_x:
+    case gizmo_handle::move_y:
+    case gizmo_handle::move_free: {
+      float nx = pose->get_as<float>("position_x"_key, 0.0f);
+      float ny = pose->get_as<float>("position_y"_key, 0.0f);
+      if (!changed(nx, state.start_position_x) && !changed(ny, state.start_position_y))
+        return;
+      dynamic new_p, old_p;
+      new_p["x"_key] = nx;
+      new_p["y"_key] = ny;
+      old_p["x"_key] = state.start_position_x;
+      old_p["y"_key] = state.start_position_y;
+      gs.editor_manager->execute(gs, make_cmd("set_position"_key, std::move(new_p), std::move(old_p)));
+      break;
+    }
+    case gizmo_handle::rotate: {
+      float nr = pose->get_as<float>("rotation"_key, 0.0f);
+      if (!changed(nr, state.start_rotation))
+        return;
+      dynamic new_p, old_p;
+      new_p["radians"_key] = nr;
+      old_p["radians"_key] = state.start_rotation;
+      gs.editor_manager->execute(gs, make_cmd("set_rotation"_key, std::move(new_p), std::move(old_p)));
+      break;
+    }
+    case gizmo_handle::scale_x:
+    case gizmo_handle::scale_y:
+    case gizmo_handle::scale_free: {
+      float nx = pose->get_as<float>("scale_x"_key, 1.0f);
+      float ny = pose->get_as<float>("scale_y"_key, 1.0f);
+      if (!changed(nx, state.start_scale_x) && !changed(ny, state.start_scale_y))
+        return;
+      dynamic new_p, old_p;
+      new_p["x"_key] = nx;
+      new_p["y"_key] = ny;
+      old_p["x"_key] = state.start_scale_x;
+      old_p["y"_key] = state.start_scale_y;
+      gs.editor_manager->execute(gs, make_cmd("set_scale"_key, std::move(new_p), std::move(old_p)));
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+/// @brief Draws the current tool's gizmo for the current selection (if any)
+///        and drives its click-and-drag interaction, plus the "Pan" tool's
+///        click-and-drag camera control -- called once per `Viewport`
+///        render, right after its `ImageWithBg()` composite so
+///        `ImGui::IsItemHovered()`/`GetItemRectMin()` refer to that image.
+///        See `src/editor/DESIGN.md` for the full design.
+void draw_and_handle_gizmo(
+    const wish::ui_element& node, const wish::context& s, float width, float height, float camera_x, float camera_y,
+    float camera_zoom) {
+  const auto& gs = static_cast<const context&>(s);
+  if (!gs.editor_manager)
+    return;
+  // render_viewport() is handed a `const wish::context&` by render_fn's
+  // uniform signature, but the underlying session object is the very same
+  // one the render loop already holds wlock'd for the whole render pass
+  // (src/editor/DESIGN.md) -- mutating it here (editor_manager::execute(),
+  // resolve_object()) is exactly as safe as this file's existing
+  // `const_cast<ui_element&>(node)[...] = ...` field writes (see
+  // DragFloat's identical pattern in wish's own imgui_ui_renderer.cpp).
+  auto& mut_gs = const_cast<context&>(gs);
+
+  gizmo_view view{ImGui::GetItemRectMin(), width, height, camera_x, camera_y, camera_zoom};
+  gizmo_drag_state& state = gizmo_state_for(node);
+  transform_tool tool = gs.editor_manager->current_tool();
+  auto selection = gs.editor_manager->current_selection();
+
+  // 1. Continue or end whatever drag (if any) is already in progress. This
+  //    runs before hit-testing a *new* interaction so a drag started last
+  //    frame keeps tracking the mouse even if it has since left the
+  //    viewport's bounds (ImGui::IsItemHovered() would go false) -- the
+  //    same "capture until release" feel every real click-drag UI has.
+  if (state.handle == gizmo_handle::camera_pan) {
+    ImGuiIO& io = ImGui::GetIO();
+    auto& mut_node = const_cast<wish::ui_element&>(node);
+    mut_node["camera_x"_key] = camera_x - io.MouseDelta.x / camera_zoom;
+    mut_node["camera_y"_key] = camera_y - io.MouseDelta.y / camera_zoom;
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+      state.handle = gizmo_handle::none;
+    return;
+  }
+  if (state.handle == gizmo_handle::camera_zoom) {
+    ImGuiIO& io = ImGui::GetIO();
+    float factor = std::exp(-io.MouseDelta.y * kCameraZoomDragSpeed);
+    float new_zoom = std::clamp(camera_zoom * factor, kMinCameraZoom, kMaxCameraZoom);
+    const_cast<wish::ui_element&>(node)["camera_zoom"_key] = new_zoom;
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+      state.handle = gizmo_handle::none;
+    return;
+  }
+  if (state.handle != gizmo_handle::none) {
+    update_gizmo_drag(state, mut_gs, view);
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+      commit_gizmo_drag(state, mut_gs);
+    // Fall through to redraw below at the position/rotation/scale just
+    // applied above -- no one-frame lag between dragging and redrawing.
+  }
+
+  // 2. Draw the gizmo for the current tool/selection, if any.
+  object* obj = nullptr;
+  pose_component* pose = nullptr;
+  vec2 pivot_world{};
+  vec2 axis_x{1.0f, 0.0f};
+  vec2 axis_y{0.0f, 1.0f};
+  ImVec2 pivot_screen{};
+  ImVec2 x_tip{};
+  ImVec2 y_tip{};
+  bool have_gizmo = false;
+
+  if (tool != transform_tool::none && selection) {
+    obj = resolve_object(mut_gs, *selection);
+    pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
+    if (pose) {
+      have_gizmo = true;
+      transform2d world = obj->world_transform();
+      pivot_world = world.apply({0.0f, 0.0f});
+      axis_x = safe_normalized(world.apply_vector({1.0f, 0.0f}), {1.0f, 0.0f});
+      axis_y = safe_normalized(world.apply_vector({0.0f, 1.0f}), {0.0f, 1.0f});
+      pivot_screen = view.to_screen(pivot_world);
+      x_tip = view.to_screen(pivot_world + axis_x * (kGizmoArmLength / camera_zoom));
+      y_tip = view.to_screen(pivot_world + axis_y * (kGizmoArmLength / camera_zoom));
+
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      if (tool == transform_tool::rotate) {
+        draw_rotate_gizmo(dl, pivot_screen, kGizmoRotateRadius, std::atan2(axis_x.y, axis_x.x),
+            state.handle == gizmo_handle::rotate);
+      } else {
+        draw_move_or_scale_gizmo(dl, tool, pivot_screen, x_tip, y_tip, state.handle);
+      }
+    }
+  }
+
+  // 3. Try to start a new interaction this frame -- only once nothing else
+  //    is being dragged, and only while hovering the viewport image itself
+  //    (see IsItemHovered()'s doc comment on why step 1 above doesn't need
+  //    this same check for an *ongoing* drag).
+  if (state.handle == gizmo_handle::none && ImGui::IsItemHovered()) {
+    if (have_gizmo && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      try_begin_gizmo_drag(state, tool, *obj, *selection, view, ImGui::GetMousePos(), pivot_world, pivot_screen,
+          axis_x, axis_y, x_tip, y_tip);
+    } else if (tool == transform_tool::none) {
+      // "Pan" tool (DESIGN.md): click-drag with no transform tool selected
+      // moves/scales the camera instead of any object.
+      if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        state.handle = gizmo_handle::camera_pan;
+      else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+        state.handle = gizmo_handle::camera_zoom;
+    }
+  }
 }
 
 #ifdef GENIE_SDL3_GPU_ENABLED
@@ -279,6 +757,8 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
   ImGui::ImageWithBg(
       target_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+
+  draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom);
 }
 
 #ifdef GENIE_SDL3_GPU_ENABLED
@@ -489,6 +969,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
   ImGui::ImageWithBg(
       lit_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+
+  draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom);
 }
 
 #else // !GENIE_SDL3_GPU_ENABLED

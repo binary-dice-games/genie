@@ -280,11 +280,17 @@ void build_demo_scene(genie::context& gs) {
 // root (src/ui/ui_template.cpp), simplified here since this demo needs
 // neither RMI ids nor remote-destroy cleanup for its one fixed window.
 void build_demo_window(wish::context& s) {
+  // pos_x/pos_y placed so the TransformToolbar window (transform_toolbar.cpp's
+  // kToolbarLayout, pos 20,20, ~70 tall) sits directly above this window's
+  // top edge, reading as "a toolbar at the top of the viewport" even though
+  // it is its own top-level Window (see src/editor/DESIGN.md).
   static constexpr const char* kWindowDesc = R"({
     "type": "Window",
     "title": "genie -- textured quads demo",
     "width": 840,
     "height": 680,
+    "pos_x": 20,
+    "pos_y": 110,
     "closable": true,
     "children": {
       "view": { "type": "Viewport", "scene": "Demo", "width": 800, "height": 600 }
@@ -392,6 +398,12 @@ int main(int argc, char** argv) {
   // (in inspector_window.cpp's own layout) below the hierarchy window so
   // the two don't default to overlapping screen positions.
   auto inspector = game.instantiate("genie"_key, "InspectorWindow"_key).get();
+
+  // The transform toolbar (iteration 3, src/editor/DESIGN.md): Pan/Move/
+  // Rotate/Scale radio buttons driving editor_manager::set_tool(), read by
+  // render_viewport() every frame to draw/drive the selected object's
+  // gizmo. No client-visible fields to set, same as the Inspector window.
+  auto transform_toolbar = game.instantiate("genie"_key, "TransformToolbar"_key).get();
 
   while (!game.should_quit()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
