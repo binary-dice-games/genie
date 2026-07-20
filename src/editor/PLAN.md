@@ -507,3 +507,54 @@ rendering gap that remains unrelated and pre-existing. **Status: done.**
 - [x] A click that hits nothing leaves the current selection unchanged.
 - [x] Verified against the real `render_viewport_forward()` code path (unit
       tests) and against the real running `genie` binary (live browser).
+
+## Iteration 3 addendum 2: Alpha-aware click-to-select
+
+See [DESIGN.md §11.4](DESIGN.md#114-alpha-aware-picking--object_passes_alpha_test)
+for the architecture. Complete.
+
+**Goal**: clicking a textured object's transparent pixel does not select it —
+the click falls through, in depth order, to whatever solid pixel (of another
+object, or of the same object's own opaque region) is actually under the
+cursor, matching Unity/Godot's own pixel-perfect 2D picking.
+
+**Deliverables**: `src/imgui/genie_ui_renderer.cpp` —
+- `decoded_image` + `sample_texture_alpha()`: a CPU-side stb_image decode
+  cache (`static bison::synchronized<std::unordered_map<std::string,
+  decoded_image>>`), independent of the GPU texture cache (which never
+  retains raw pixel data — every existing decode path frees pixels right
+  after upload/validation).
+- `object_passes_alpha_test()`: resolves `obj`'s `MaterialComponent` →
+  `material_asset` → `"texture"` (falling back to "solid" if any of those
+  are missing, preserving §11.1's original mesh-only behavior for untextured
+  objects), computes the UV at `local_point` via the same math the scene
+  draw loop uses to place `AddImageQuad()`'s UVs, and compares
+  `texture_alpha * tint_alpha` against `kAlphaPickThreshold`.
+- `find_object_at_point()` restructured: collects every geometric candidate
+  under the point (previously: kept only the single smallest-depth one),
+  sorts by `"depth"`, and returns the first one that passes
+  `object_passes_alpha_test()`.
+
+**Tests** (`src/imgui/tests/test_transform_gizmo.cpp`): a new fixture helper
+`ensure_half_transparent_texture()` (writes a hand-encoded 2x1 32-bit TGA —
+left texel transparent, right opaque — into the session sandbox) and
+`add_textured_object_with_mesh()` (builds an object with Pose+Mesh+Material
+components referencing it, mirroring `add_object_with_mesh()`). Four new
+tests: `ClickOnTransparentPixelSkipsThroughToObjectBehindIt`,
+`ClickOnOpaquePixelOfTexturedObjectSelectsIt`,
+`ClickOnTransparentPixelWithNothingSolidBehindLeavesSelectionUnchanged`,
+`MaterialTintAlphaMultipliesIntoTheAlphaTest`. **Status: done, passing** (23
+total in this file, up from 19).
+
+**Verification**: `ctest` green (395 total, 0 failing).
+
+- [x] A closer, textured object whose pixel is transparent at the click
+      point is skipped in favor of the next-closest solid candidate.
+- [x] A closer, textured object whose pixel is opaque at the click point is
+      selected (still wins over anything farther away).
+- [x] A transparent hit with nothing solid behind it is a miss — same
+      "leaves selection unchanged" contract as clicking empty space.
+- [x] Material tint alpha folds into the test the same way it folds into the
+      rendered blend (`texture_alpha * tint_alpha`).
+- [x] Untextured objects remain selectable by mesh footprint alone — no
+      regression to §11's original behavior.
