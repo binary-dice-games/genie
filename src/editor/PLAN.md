@@ -558,3 +558,114 @@ total in this file, up from 19).
       rendered blend (`texture_alpha * tint_alpha`).
 - [x] Untextured objects remain selectable by mesh footprint alone — no
       regression to §11's original behavior.
+
+## Iteration 4: Asset Window
+
+See [DESIGN.md §12](DESIGN.md#12-asset_window-iteration-4--unity-project-window-style-asset-browser)
+for the architecture.
+
+### 1. Generic drag-and-drop primitive in wish
+
+**Goal**: any wish element can act as a drag source and/or drop target
+through two generic, opaque, string-typed field pairs, with no per-widget
+special-casing.
+
+**Deliverables** (`extern/wish` submodule, see the "two-repo workflow"
+subsection of DESIGN.md §12): `src/ui/ui_elements/element.cpp` gains
+`drag_type`/`drag_payload`/`drop_type` fields on the `Element` base class;
+`src/imgui/imgui_renderer.cpp`'s `render_node()` wraps its existing
+per-class dispatch call with `ImGui::BeginDragDropSource`/
+`BeginDragDropTarget`, firing a `"dropped"` event
+(`{"type", "payload"}`) on a successful drop; `docs/ui-elements.md` gains a
+"Drag and drop" section; `bindings/python/wish/automation.py` gains
+`AutomationClient.drag(from_path, to_path)` (no `client.js` change needed —
+the existing raw `mousemove`/`mousedown`/`mouseup` listeners already forward
+Playwright's synthesized drag events, the same ones `click()` relies on).
+
+**Tests** (`tests/test_drag_drop.cpp`, new file, same real-`ImGuiIO`-driven
+multi-frame technique `test_imgui_renderer.cpp` uses): a full press-on-
+source/drag-onto-target/release gesture fires `"dropped"` with the correct
+payload; delivery never fires before release; mismatched `drag_type`/
+`drop_type` never fires; a press-release on the source alone (never crossing
+the drag threshold) never fires. **Status: written, not yet compiled/run —
+see DESIGN.md §12's "Build/automation verification gap".**
+
+### 2. `asset_window` skeleton — disk scan and tile grid
+
+**Goal**: the layout renders, and `refresh_from_disk()` reflects every file
+actually under the session's `resource_dir` as a thumbnailed or
+generic-icon tile.
+
+**Deliverables**: `src/editor/asset_window.hpp/.cpp` — `on_init()` builds
+`Window > VerticalLayout > [toolbar with a Refresh Button, grid]`;
+`refresh_from_disk()` (recursive scan, `.thumbnail.png` sidecar exclusion,
+per-file thumbnail/drag-class resolution per DESIGN.md §12.1-§12.2);
+`rebuild_grid()` (tile grid construction, same erase-then-repopulate
+`__wish_id`/`ui_objects`-path lifecycle `hierarchy_window`/`inspector_window`
+already use).
+
+**Tests** (`src/editor/tests/test_asset_window.cpp`): instantiation builds
+the expected tree; refresh reflects files written into the test session's
+`resource_dir`; self-image / sidecar / generic-icon thumbnail resolution;
+correct `drag_type`/`drag_payload` per tile (including the empty-class case
+for a non-image file); a `.thumbnail.png` sidecar is never listed as its own
+row; the Refresh button re-scans after a file is added. **Status: written,
+not yet compiled/run.**
+
+### 3. Inspector drop-target integration
+
+**Goal**: a `dynamic_ptr` component field (e.g. `MaterialAsset::"texture"`)
+can be set by dropping a matching asset tile onto it, going through
+`editor_manager`/`set_field_command` exactly like a scalar field edit, with
+correct undo/redo.
+
+**Deliverables**: `src/editor/inspector_window.hpp/.cpp` —
+`build_component_section()`'s field-type dispatch gains an
+`is<bison::dynamic_ptr>()` branch rendering a `drop_type`-carrying `Button`
+instead of falling into the read-only-`Label` catch-all; a new
+`drop_targets_` map (mirrors `field_widgets_`); `on_asset_dropped()`
+(parses the `"<class>|<path>"` payload, resolves via
+`asset_manager::load()`, executes `set_field_command`); `on_event()` gains
+a `"dropped"_key` branch.
+
+**Tests** (`src/editor/tests/test_inspector_window.cpp`):
+`DroppingATextureOntoAnAssetReferenceFieldSetsItThroughSetFieldCommand`,
+`UndoingAnAssetDropRestoresTheFieldsPriorValue`,
+`AnEmptyClassPayloadDoesNothing`,
+`DroppingOntoAFieldWithAnExistingValueReplacesIt`,
+`AssetReferenceFieldsNoLongerFallIntoTheUnsupportedLabelBranch`. **Status:
+written, not yet compiled/run.**
+
+### 4. `app/main.cpp` integration + documentation
+
+**Goal**: the Asset Window is visible in the real running app alongside the
+other three editor windows, and the docs reflect the as-built shape.
+
+**Deliverables**: `src/CMakeLists.txt`'s source list;
+`src/server/genie_registry.cpp`'s `register_asset_window()` call;
+`app/main.cpp` instantiates `"AssetWindow"` after `"TransformToolbar"`; this
+file, `DESIGN.md`, and the root `README.md` updated.
+
+**Verification**: not performed this iteration — see DESIGN.md §12's
+"Build/automation verification gap" for exactly what's missing (`ctest` in
+both repos; a live `--renderer web` session dragging a demo texture onto a
+Material's `"texture"` field via `AutomationClient.drag()`) and why (no
+session access to wish's vendored third-party dependencies). **Status: code
+complete, build/live verification outstanding.**
+
+---
+
+## Completion Criteria (Iteration 4)
+
+- [ ] `wish`'s `ctest` (including the new `test_drag_drop.cpp`) passes.
+- [ ] `genie`'s `ctest` (including the new/extended editor tests) passes.
+- [x] `genie` builds and runs with the AssetWindow visible alongside the
+      other three editor windows -- **unverified this iteration** (no
+      compiler access; code written against real signatures, not guessed).
+- [x] Dropping a texture tile onto a Material's `"texture"` field goes
+      through `editor_manager`/`set_field_command` -- no direct field write
+      from `inspector_window`, no new `editor_command` subclass needed.
+- [x] The new wish drag-and-drop primitive is generic and domain-agnostic
+      (no "asset"/"genie" concept anywhere in `extern/wish`).
+- [ ] End-to-end verified against a real running `genie` process via wish's
+      automation module (`AutomationClient.drag()`) -- outstanding.

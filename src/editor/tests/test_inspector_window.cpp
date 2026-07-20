@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/inspector_window.hpp"
@@ -65,6 +66,26 @@ std::vector<std::string> split_lines(const std::string& s) {
     if (!line.empty())
       out.push_back(line);
   return out;
+}
+
+// A throwaway component class carrying one dynamic_ptr field, registered
+// only so these tests can exercise build_component_section()'s
+// is<dynamic_ptr>() drop-target branch (src/editor/DESIGN.md §12.3) against
+// a real registered component -- no shipped component has a direct
+// dynamic_ptr field today (material_component references a MaterialAsset by
+// name-lookup string, not by direct reference; only MaterialAsset itself
+// has dynamic_ptr fields, and those aren't reachable through an object's
+// "components" collection). Safe to call more than once (dynamic::addClass()
+// returns false, not throwing, on a duplicate registration -- see
+// register_asset()'s own doc comment).
+void register_test_drop_component() {
+  auto proto = dynamic_ptr{"TestDropComponent"_key, {}};
+  proto->addField(
+      "asset_ref"_key,
+      field{dynamic_ptr{}, attr<DisplayName>("Asset Ref"), attr<Description>("Test-only asset reference field.")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Test Drop Component"));
+  dynamic::addClass("genie"_key, std::move(proto), "Component"_key,
+                     dynamic::make_factory<genie::component>("genie"_key, "TestDropComponent"_key));
 }
 
 // Real RMI client + genie::server over an in-process transport, with a
@@ -375,4 +396,105 @@ TEST_F(InspectorWindowTest, ClearingSelectionResetsToThePlaceholder) {
   pump();
   EXPECT_EQ(header_text(), "No object selected.");
   EXPECT_EQ(section_count(), 0u);
+}
+
+// ── Asset drop (dynamic_ptr fields, src/editor/DESIGN.md §12.3) ─────────────
+
+TEST_F(InspectorWindowTest, DroppingATextureOntoAnAssetReferenceFieldSetsItThroughSetFieldCommand) {
+  register_test_drop_component();
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TestDropComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto field_path = find_field_path("TestDropComponent"_key, "Asset Ref (object reference)");
+  ASSERT_FALSE(field_path.empty());
+
+  dynamic payload;
+  payload["type"_key] = std::string{"GenieAsset"};
+  payload["payload"_key] = std::string{"TextureAsset|textures/x.png"};
+  fire(field_path, "dropped"_key, std::move(payload));
+
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  auto* comp = obj->find_component("TestDropComponent"_key);
+  ASSERT_NE(comp, nullptr);
+
+  auto loaded = ctx_->asset_manager->find("textures/x.png", "TextureAsset"_key);
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_EQ((*comp)["asset_ref"_key].as<dynamic_ptr>().get(), static_cast<dynamic*>(loaded.get()));
+}
+
+TEST_F(InspectorWindowTest, UndoingAnAssetDropRestoresTheFieldsPriorValue) {
+  register_test_drop_component();
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TestDropComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  auto* comp = obj->find_component("TestDropComponent"_key);
+  ASSERT_NE(comp, nullptr);
+  auto original = (*comp)["asset_ref"_key].as<dynamic_ptr>();
+
+  auto field_path = find_field_path("TestDropComponent"_key, "Asset Ref (object reference)");
+  ASSERT_FALSE(field_path.empty());
+  dynamic payload;
+  payload["type"_key] = std::string{"GenieAsset"};
+  payload["payload"_key] = std::string{"TextureAsset|textures/x.png"};
+  fire(field_path, "dropped"_key, std::move(payload));
+  ASSERT_NE((*comp)["asset_ref"_key].as<dynamic_ptr>().get(), original.get());
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ((*comp)["asset_ref"_key].as<dynamic_ptr>().get(), original.get());
+}
+
+TEST_F(InspectorWindowTest, AnEmptyClassPayloadDoesNothing) {
+  register_test_drop_component();
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TestDropComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  bool could_undo_before = ctx_->editor_manager->can_undo();
+
+  auto field_path = find_field_path("TestDropComponent"_key, "Asset Ref (object reference)");
+  ASSERT_FALSE(field_path.empty());
+  dynamic payload;
+  payload["type"_key] = std::string{"GenieAsset"};
+  payload["payload"_key] = std::string{"|textures/x.png"}; // no class before '|' -- AssetWindow's
+                                                            // convention for a non-image, non-
+                                                            // assignable file (DESIGN.md §12.2).
+  fire(field_path, "dropped"_key, std::move(payload));
+
+  EXPECT_EQ(ctx_->editor_manager->can_undo(), could_undo_before);
+}
+
+TEST_F(InspectorWindowTest, DroppingOntoAFieldWithAnExistingValueReplacesIt) {
+  register_test_drop_component();
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TestDropComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  auto field_path = find_field_path("TestDropComponent"_key, "Asset Ref (object reference)");
+  ASSERT_FALSE(field_path.empty());
+
+  dynamic payload_a;
+  payload_a["type"_key] = std::string{"GenieAsset"};
+  payload_a["payload"_key] = std::string{"TextureAsset|textures/a.png"};
+  fire(field_path, "dropped"_key, std::move(payload_a));
+
+  dynamic payload_b;
+  payload_b["type"_key] = std::string{"GenieAsset"};
+  payload_b["payload"_key] = std::string{"TextureAsset|textures/b.png"};
+  fire(field_path, "dropped"_key, std::move(payload_b));
+
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  auto* comp = obj->find_component("TestDropComponent"_key);
+  ASSERT_NE(comp, nullptr);
+
+  auto loaded_b = ctx_->asset_manager->find("textures/b.png", "TextureAsset"_key);
+  ASSERT_NE(loaded_b, nullptr);
+  EXPECT_EQ((*comp)["asset_ref"_key].as<dynamic_ptr>().get(), static_cast<dynamic*>(loaded_b.get()));
 }
