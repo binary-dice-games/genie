@@ -157,6 +157,50 @@ if(GENIE_ENABLE_SDL3_GPU)
   target_compile_definitions(genie_server PUBLIC GENIE_SDL3_GPU_ENABLED)
 endif()
 
+# Deferred rendering's WebGL2 MRT web backend (DESIGN.md §12.10) -- off by
+# default (GENIE_ENABLE_WEB_DEFERRED, top-level CMakeLists.txt), mirroring
+# GENIE_ENABLE_SDL3_GPU's identical gating just above. render_viewport_
+# deferred() (imgui/genie_ui_renderer.cpp) is compiled whenever EITHER GPU
+# backend option is on (see that file's broadened #if guard) -- without
+# either, it stays the same no-op every other renderer already falls back to.
+if(GENIE_ENABLE_WEB_DEFERRED)
+  set(genie_web_deferred_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/genie_web_deferred_assets)
+  file(MAKE_DIRECTORY ${genie_web_deferred_gen_dir})
+
+  set(genie_web_deferred_assets_dir ${CMAKE_CURRENT_SOURCE_DIR}/../resources/embedded/web_deferred)
+
+  # bin2header.cmake is a standalone `cmake -P` script (see cmake/CompileShader.cmake's
+  # identical use), not a function to include() -- invoked once per asset file
+  # here rather than via a shared helper function, since (unlike the SPIR-V
+  # shader case) there's no compile step first: the source IS the file to embed.
+  foreach(asset_pair "index.html|web_deferred_index_html" "client.js|web_deferred_client_js" "style.css|web_deferred_style_css")
+    string(REPLACE "|" ";" asset_parts "${asset_pair}")
+    list(GET asset_parts 0 asset_file)
+    list(GET asset_parts 1 asset_var)
+    set(asset_header ${genie_web_deferred_gen_dir}/${asset_var}.h)
+    add_custom_command(
+      OUTPUT "${asset_header}"
+      COMMAND "${CMAKE_COMMAND}" -DIN_FILE=${genie_web_deferred_assets_dir}/${asset_file}
+              -DOUT_FILE=${asset_header} -DVAR_NAME=${asset_var}
+              -P "${CMAKE_SOURCE_DIR}/cmake/bin2header.cmake"
+      DEPENDS "${genie_web_deferred_assets_dir}/${asset_file}" "${CMAKE_SOURCE_DIR}/cmake/bin2header.cmake"
+      COMMENT "Embedding ${asset_file} as ${asset_header}"
+      VERBATIM)
+    list(APPEND genie_web_deferred_gen_headers "${asset_header}")
+  endforeach()
+
+  target_sources(genie_server PRIVATE
+    render/web_gbuffer_protocol.hpp
+    render/web_gbuffer_protocol.cpp
+    render/web_gbuffer_shaders.hpp
+    render/web_deferred_renderer.hpp
+    render/web_deferred_renderer.cpp
+    ${genie_web_deferred_gen_headers}
+  )
+  target_include_directories(genie_server PRIVATE ${genie_web_deferred_gen_dir})
+  target_compile_definitions(genie_server PUBLIC GENIE_WEB_DEFERRED_ENABLED)
+endif()
+
 add_library(genie_standalone STATIC
   standalone/genie_standalone.hpp
   standalone/genie_standalone.cpp

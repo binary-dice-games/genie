@@ -14,6 +14,7 @@
 #include "src/assets/texture_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
+#include "src/render/web_deferred_renderer.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
@@ -49,7 +50,7 @@ DEFINE_string(title, "Genie", "Window title");
 DEFINE_int32(width, 1280, "Initial window width in pixels");
 DEFINE_int32(height, 720, "Initial window height in pixels");
 DEFINE_int32(font_size, 16, "Font size in pixels");
-DEFINE_string(renderer, "sdl3", "Rendering backend: sdl3, sdl3_gpu, or web");
+DEFINE_string(renderer, "sdl3", "Rendering backend: sdl3, sdl3_gpu, web, or web_deferred");
 // Deliberately separate flags from any future RMI transport port/address --
 // this is the web renderer's own HTTP/WebSocket endpoint (see wish's
 // src/web/DESIGN.md), an unrelated concept.
@@ -323,10 +324,10 @@ void build_demo_window(wish::context& s) {
   auto tree = wish::import_json(kWindowDesc);
   auto root = tree[""];
 
-  // Deferred rendering (DESIGN.md §12) is opt-in per Viewport via
+  // Deferred rendering (DESIGN.md §12/§12.10) is opt-in per Viewport via
   // "render_mode" -- only meaningful (and only set here) when the active
   // backend can actually implement deferred_capable_renderer.
-  if (FLAGS_renderer == "sdl3_gpu") {
+  if (FLAGS_renderer == "sdl3_gpu" || FLAGS_renderer == "web_deferred") {
     if (auto& view = tree["view"])
       (*view)["render_mode"_key] = "Deferred"_key;
   }
@@ -386,7 +387,16 @@ std::unique_ptr<wish::renderer> make_renderer() {
     throw std::runtime_error("--renderer=web requested but this binary was built with WISH_ENABLE_WEB=OFF");
 #endif
   }
-  throw std::runtime_error("unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3, sdl3_gpu, or web)");
+  if (FLAGS_renderer == "web_deferred") {
+#ifdef GENIE_WEB_DEFERRED_ENABLED
+    return std::make_unique<genie::web_deferred_renderer>(FLAGS_web_bind, FLAGS_web_port, FLAGS_font_size, render_fns);
+#else
+    throw std::runtime_error(
+        "--renderer=web_deferred requested but this binary was built with GENIE_ENABLE_WEB_DEFERRED=OFF");
+#endif
+  }
+  throw std::runtime_error(
+      "unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3, sdl3_gpu, web, or web_deferred)");
 }
 
 } // namespace
@@ -394,7 +404,7 @@ std::unique_ptr<wish::renderer> make_renderer() {
 int main(int argc, char** argv) {
   gflags::ParseCommandLineFlags(&argc, &argv, true);
 
-  if (FLAGS_renderer == "web")
+  if (FLAGS_renderer == "web" || FLAGS_renderer == "web_deferred")
     std::cout << "[genie] open http://" << FLAGS_web_bind << ':' << FLAGS_web_port << " in a browser\n"
               << std::flush;
 
