@@ -3,6 +3,7 @@
 /// @brief Implementation of the InspectorWindow form.
 #include "src/editor/inspector_window.hpp"
 
+#include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/scene/component.hpp"
@@ -244,6 +245,23 @@ wish::ui_element_ptr inspector_window::build_component_section(
         widget = stamp_widget(gs, "InputText"_key, field_path);
         (*widget)["label"_key] = widget_label;
         (*widget)["value"_key] = comp[field_key].as<std::string>();
+      } else if (proto_field.is<dynamic_ptr>()) {
+        // Asset-reference field: a drop target (see CLAUDE.md's Asset
+        // Window / src/editor/DESIGN.md), not an editable widget in the
+        // field_widgets_ sense -- a drop resolves through
+        // on_asset_dropped()/asset_manager::load() instead of a "changed"
+        // event, so this branch registers into drop_targets_ directly and
+        // leaves editable false (skips the field_widgets_ registration below).
+        // The button's own "label" stays exactly "<DisplayName> (<type>)",
+        // matching every other field widget's contract (this file's own
+        // find_field_path()-style lookups match on it exactly) -- the
+        // currently-referenced asset's name is a separate secondary Label,
+        // the same shape as the field's optional Description line below.
+        editable = false;
+        widget = stamp_widget(gs, "Button"_key, field_path);
+        (*widget)["label"_key] = widget_label;
+        (*widget)["drop_type"_key] = std::string{"GenieAsset"};
+        drop_targets_[wish_id_of(widget)] = field_binding{component_class, field_key};
       } else {
         editable = false;
         std::string value_text;
@@ -260,6 +278,14 @@ wish::ui_element_ptr inspector_window::build_component_section(
       if (editable)
         field_widgets_[wish_id_of(widget)] = field_binding{component_class, field_key};
       (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+
+      if (proto_field.is<dynamic_ptr>()) {
+        auto current = comp[field_key].as<dynamic_ptr>();
+        std::string current_label = current ? current->get_as<std::string>("name"_key, "(unnamed)") : "(none)";
+        auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
+        (*value_label)["text"_key] = "  Current: " + current_label;
+        (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
+      }
 
       if (!description.empty()) {
         auto desc_label = stamp_widget(gs, "Label"_key, field_path + ".desc");
@@ -293,6 +319,7 @@ void inspector_window::refresh_from_selection(context& gs) {
     gs.ui_objects.erase(old_path);
   dynamic_widget_paths_.clear();
   field_widgets_.clear();
+  drop_targets_.clear();
   remove_buttons_.clear();
 
   auto* sections_children_p = sections_ptr_->findField<dynamic_ptr>("children"_key);
@@ -387,6 +414,45 @@ void inspector_window::on_field_changed(context& gs, key_t widget_id, const dyna
   gs.editor_manager->execute(gs, std::move(cmd));
 }
 
+void inspector_window::on_asset_dropped(context& gs, key_t widget_id, const dynamic& payload) {
+  auto it = drop_targets_.find(widget_id);
+  if (it == drop_targets_.end() || !gs.editor_manager || !gs.asset_manager)
+    return;
+  auto selection = gs.editor_manager->current_selection();
+  if (!selection)
+    return;
+  auto* obj = resolve_object(gs, *selection);
+  if (!obj)
+    return;
+  if (!obj->find_component(it->second.component_class))
+    return;
+
+  // AssetWindow's drag_payload convention (src/editor/DESIGN.md): "<asset
+  // class>|<sandboxed path>", with an empty class for a browsable-but-not-
+  // yet-assignable file type (no dynamic_ptr field to point at) -- a no-op
+  // here rather than an error, matching the rest of this file's "malformed
+  // input silently does nothing" handling (e.g. on_field_changed()'s own
+  // unrecognized-type return).
+  std::string raw = payload.as<std::string>("payload"_key);
+  auto sep = raw.find('|');
+  if (sep == std::string::npos || sep == 0)
+    return;
+  key_t asset_class{raw.substr(0, sep)};
+  std::string path = raw.substr(sep + 1);
+  if (path.empty())
+    return;
+
+  auto loaded = gs.asset_manager->load(path, asset_class);
+  if (!loaded)
+    return;
+
+  dynamic new_value;
+  new_value[it->second.field_name] = std::static_pointer_cast<dynamic>(loaded);
+  auto cmd = std::make_unique<set_field_command>(
+      *selection, it->second.field_name, std::move(new_value), it->second.component_class);
+  gs.editor_manager->execute(gs, std::move(cmd));
+}
+
 void inspector_window::on_remove_component_clicked(context& gs, key_t widget_id) {
   auto it = remove_buttons_.find(widget_id);
   if (it == remove_buttons_.end() || !gs.editor_manager)
@@ -424,6 +490,8 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
     }
     if (event_name == "changed"_key && field_widgets_.count(widget_id)) {
       on_field_changed(gs, widget_id, payload);
+    } else if (event_name == "dropped"_key && drop_targets_.count(widget_id)) {
+      on_asset_dropped(gs, widget_id, payload);
     } else if (event_name == "clicked"_key && remove_buttons_.count(widget_id)) {
       on_remove_component_clicked(gs, widget_id);
     } else if (widget_id == btn_add_id_ && event_name == "clicked"_key) {

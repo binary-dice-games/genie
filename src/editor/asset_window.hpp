@@ -1,0 +1,110 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file asset_window.hpp
+ * @brief genie::asset_window -- Unity-Project-Window-style asset browser,
+ *        registered as "AssetWindow" in the "genie" bison namespace.
+ */
+#pragma once
+
+#include "src/events/event.hpp"
+
+#include <ui/forms/form.hpp>
+#include <ui/ui_element.hpp>
+
+#include "src/bison/bison_object.hpp"
+
+#include <string>
+#include <vector>
+
+namespace bdg::genie {
+
+class context;
+
+/**
+ * @brief Browses every file under the session's sandboxed `resource_dir` as
+ * a thumbnailed tile, draggable onto a compatible Inspector field to set it
+ * -- the fourth component of genie's editor (see `src/editor/DESIGN.md`),
+ * built on the generic drag-and-drop primitive added to wish's `Element`
+ * base class for this iteration.
+ *
+ * Built the same way `hierarchy_window`/`inspector_window` are (`wish::form`,
+ * a hardcoded JSON layout imported in `on_init()`, reading `genie::context`
+ * directly in-process). Unlike them, it has no `editor_manager` event
+ * subscriptions -- what's on disk isn't scene state, so nothing in the
+ * enqueue-then-dispatch event flow (DESIGN.md §4) is relevant here. A
+ * "Refresh" button re-scans `resource_dir` on demand (there is no
+ * filesystem-watch mechanism), mirroring `hierarchy_window`'s own
+ * manual-trigger Create/Remove buttons.
+ *
+ * ## Thumbnail resolution
+ *
+ * For each on-disk file `xxx` (excluding `*.thumbnail.png` sidecars, which
+ * are never listed as their own row): (1) if `xxx` is itself an image file,
+ * it is its own thumbnail; else (2) if a sibling `xxx.thumbnail.png` exists,
+ * that is the thumbnail; else (3) a generic placeholder showing the file's
+ * extension is shown instead (no icon-image pipeline exists in genie).
+ *
+ * ## Drag payload and the Inspector's scope cut
+ *
+ * Only image files carry a non-empty asset class in their drag payload
+ * (`"TextureAsset|<path>"`) -- `texture_asset` is the only asset kind with a
+ * real on-disk representation today (`material_asset` has none). Other
+ * files still browse/thumbnail but carry an empty class, which
+ * `inspector_window::on_asset_dropped()` treats as a no-op drop.
+ */
+class asset_window : public wish::form {
+ public:
+  explicit asset_window(bison::dynamic&& base);
+  ~asset_window() override = default;
+
+ protected:
+  void on_init() override;
+  void on_event(bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload) override;
+
+ private:
+  /// @brief One on-disk file discovered by `refresh_from_disk()`.
+  struct asset_entry {
+    /// Sandbox-relative path (forward slashes), e.g. `"textures/x.png"`.
+    std::string relative_path;
+    /// Just the filename, e.g. `"x.png"` -- used as the tile's caption.
+    std::string filename;
+    /// Sandbox-relative path of the image to show as this tile's thumbnail
+    /// (either @ref relative_path itself, or a `.thumbnail.png` sidecar);
+    /// empty means "no thumbnail available -- show a generic icon".
+    std::string thumbnail_src;
+    /// Drag payload's asset class (e.g. `"TextureAsset"`), or empty if this
+    /// file has no assignable asset kind yet -- see the class doc comment's
+    /// "Drag payload" section.
+    std::string drag_class;
+  };
+
+  void refresh_from_disk(context& gs);
+  void rebuild_grid(context& gs);
+  /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
+  ///        fresh `__wish_id` (registered in both `ctx().objects` and
+  ///        `context::ui_objects`, tracked in `dynamic_widget_ids_`/
+  ///        `dynamic_widget_paths_`), and return it. Same helper shape as
+  ///        `inspector_window::stamp_widget()`.
+  wish::ui_element_ptr stamp_widget(context& gs, bison::key_t klass, const std::string& path);
+
+  wish::ui_element_ptr grid_ptr_;
+  bison::key_t window_id_;
+  bison::key_t btn_refresh_id_;
+
+  std::vector<asset_entry> entries_;
+
+  /// See `inspector_window::dynamic_widget_ids_`/`dynamic_widget_paths_`'s
+  /// doc comment -- same erase-then-repopulate lifecycle, every refresh.
+  std::vector<bison::key_t> dynamic_widget_ids_;
+  std::vector<std::string> dynamic_widget_paths_;
+};
+
+/**
+ * @brief Register `asset_window` as `"AssetWindow"` in the `"genie"` bison
+ *        namespace.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_asset_window();
+
+} // namespace bdg::genie

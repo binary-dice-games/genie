@@ -428,6 +428,14 @@ int main(int argc, char** argv) {
   // gizmo. No client-visible fields to set, same as the Inspector window.
   auto transform_toolbar = game.instantiate("genie"_key, "TransformToolbar"_key).get();
 
+  // The asset window (iteration 4, src/editor/DESIGN.md): browses every
+  // file under the session's resource_dir (install_demo_textures() above
+  // populates textures/ with the demo's own PNGs) as thumbnailed, draggable
+  // tiles. No client-visible fields to set, same as the Inspector/toolbar;
+  // positioned (in asset_window.cpp's own layout) below the demo
+  // viewport/toolbar so it doesn't default to overlapping them.
+  auto asset_window = game.instantiate("genie"_key, "AssetWindow"_key).get();
+
   while (!game.should_quit()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
   }

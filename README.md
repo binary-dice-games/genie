@@ -35,8 +35,14 @@ Clicking an object directly in the `Viewport` also selects it, with
 alpha-aware picking -- a click on a textured object's transparent pixel
 falls through, in depth order, to whatever solid pixel is actually behind
 it -- all backed by an undo/redo command queue (`editor_manager`) and stable
-per-object ids that survive reparenting. See
-[src/editor/DESIGN.md](src/editor/DESIGN.md) and
+per-object ids that survive reparenting.
+
+Iteration 4 adds an **Asset window**: a Unity-Project-Window-style browser
+for the session's asset files, shown as thumbnailed tiles, draggable onto a
+compatible Inspector field (e.g. a material's texture) to set it -- built on
+a new generic drag-and-drop primitive added to the `wish` UI framework.
+
+See [src/editor/DESIGN.md](src/editor/DESIGN.md) and
 [src/editor/PLAN.md](src/editor/PLAN.md).
 
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)

@@ -23,6 +23,13 @@ incrementally:
   window's own row click uses, with **alpha-aware picking** (§11.4) seeing
   through a textured object's transparent pixels to whatever solid object is
   behind it.
+- **Iteration 4** (§12): an **Asset window** — a Unity-Project-Window-style
+  browser for every file under the session's sandboxed `resource_dir`,
+  shown as thumbnailed tiles, draggable onto a compatible Inspector field
+  (e.g. a `MaterialAsset`'s `"texture"`) to set it. Closes the "asset/
+  object-reference picker" gap iteration 2 left open, built on a new
+  generic drag-and-drop primitive added to wish's `Element` base class
+  (wish had none before this iteration).
 
 Two architectural rules apply to every editor component, present and
 future, and are enforced by this iteration's design rather than left as
@@ -52,12 +59,10 @@ to genie's normal single-root-`DESIGN.md` convention (see root
 [CLAUDE.md](../../CLAUDE.md)), because the editor is a distinct subsystem
 layered on top of the runtime engine rather than part of it.
 
-**Explicit non-goals (still open after iteration 3):**
+**Explicit non-goals (still open after iteration 4):**
 - Reparenting/drag-and-drop in the Hierarchy window (create/remove only).
 - Multi-selection.
 - Prefabs, scene save/load from the editor itself.
-- An asset/object-reference picker for non-scalar component fields (§9
-  renders these read-only for now).
 - Per-component collapse/expand in the Inspector (§9 explains why this was
   tried and reverted).
 - Mouse-wheel camera zoom, and world-space (as opposed to local-space) move/
@@ -66,6 +71,11 @@ layered on top of the runtime engine rather than part of it.
   single Z-axis ring.
 - Marquee/rubber-band selection, and deselecting by clicking empty space in
   the `Viewport` (§11 explains why a miss is a no-op, not a deselect).
+- Per-field expected-asset-class validation for a drop (§12.2) — any
+  recognized asset drop is accepted onto any `dynamic_ptr` field.
+- Drag-assignable asset kinds beyond images/`TextureAsset` (§12.1) —
+  `material_asset` has no on-disk representation yet, so it can only be
+  browsed, not dragged.
 
 ## 2. Object addressing — stable id, not a positional path
 
@@ -969,3 +979,169 @@ before had driven a real click-and-drag inside the `Viewport` end-to-end in
 a browser. The Hierarchy window's own rows still do not render visibly or
 report hit-test rects in this environment (pre-existing, see §10's own
 "Verified" note) — unrelated to either fix, not investigated further here.
+
+## 12. `asset_window` (Iteration 4) — Unity-Project-Window-style asset browser
+
+`src/editor/asset_window.hpp/.cpp`, registered as `"AssetWindow"` in the
+`"genie"` namespace. Built the same way `hierarchy_window`/`inspector_window`
+are (`wish::form`, hardcoded JSON layout, reads `genie::context` directly
+in-process) but simpler in one respect: no `editor_manager` event
+subscriptions, since what's on disk is not scene state — nothing publishes a
+channel this window would need to refresh from. A "Refresh" button
+re-scans on demand (there is no filesystem-watch mechanism), the same
+manual-trigger shape `hierarchy_window`'s own Create/Remove buttons use, and
+`on_event()` needs only its own lock scope with no `dispatch()` call
+afterward, mirroring `transform_toolbar::on_event()`'s own comment on
+exactly this point.
+
+### 12.1 What "the assets in the project" means here
+
+genie has no persistent "project directory" concept — only the per-session,
+throwaway `resource_dir` sandbox every other file-accessing feature already
+uses (`asset_manager`, `wish::file_service`). `refresh_from_disk()` walks
+`resource_dir` directly with `std::filesystem::recursive_directory_iterator`
+— genie's own C++ code already holds this path as a plain
+`std::filesystem::path` (the same one passed to `asset_manager`/
+`scene_manager` at session-construction time), so the whole walk is rooted
+inside an already-sandboxed directory with no need to re-validate individual
+entries the way a client-supplied path would.
+
+Only `texture_asset` has a real on-disk representation today —
+`material_asset` is always constructed in-memory (see `app/main.cpp`'s demo
+scene builder), with no `"path"` field at all. So in practice, on-disk
+"assets" this iteration means image files; every other regular file under
+`resource_dir` (e.g. a saved `demo_scene.bin`) still shows up as a browsable
+tile — genie draws no line between "an asset" and "any file" the way a real
+project-file-type registry eventually would — but carries an empty drag
+payload class, making it visually inspectable but not yet
+drag-assignable to any field (§12.2's `drag_class` is empty for anything
+that isn't a recognized image extension). A `*.thumbnail.png` sidecar file
+is excluded from the listing itself (it's metadata for another row, not its
+own asset).
+
+### 12.2 Thumbnail resolution and drag payload
+
+Per asset file `xxx`, in order: (1) if `xxx` itself has an image extension
+(the same small extension list `wish`'s `Image` widget/`file_service`
+resolve — duplicated locally in `asset_window.cpp` rather than shared, since
+genie depends only on wish's public `Image` element contract, not its
+renderer internals), it is its own thumbnail; else (2) if a sibling
+`xxx.thumbnail.png` exists, that is the thumbnail; else (3) no thumbnail —
+the tile renders a generic placeholder `Button` showing the file's extension
+in place of an icon image (genie has no icon-image asset pipeline, and
+building one was out of scope for this iteration).
+
+Each tile's draggable element is whichever single widget renders it — an
+`Image` for a real thumbnail, a `Button` for the generic-icon fallback —
+carrying `drag_type = "GenieAsset"` and `drag_payload = "<class>|<path>"`
+directly (see wish's `docs/ui-elements.md` "Drag and drop" section for the
+field contract). This was chosen over making the whole tile row/`Table`-row
+draggable specifically to avoid a `Table`-specific special case: wish's new
+drag-and-drop hook is wired once, generically, into
+`imgui_renderer::render_node()`, which `Table`'s own per-row rendering does
+*not* go through (`render_table()` draws each `TableRow`'s hit-test
+`Selectable` inline, not via a recursive `render_node()` call) — so a tile
+built from ordinary leaf widgets (`Image`/`Button`/`Label` inside a
+`VerticalLayout`) gets the generic hook for free, while a `Table` row would
+not have. Non-image files carry an empty `drag_class`, encoded as
+`"|<path>"` (empty class before the separator) — `inspector_window::
+on_asset_dropped()` treats an empty class as a no-op drop rather than an
+error.
+
+### 12.3 Inspector integration — the drop target
+
+`inspector_window::build_component_section()` (`src/editor/DESIGN.md` §9's
+per-field `if`/`else if` chain) gains an `is<bison::dynamic_ptr>()` branch,
+inserted before the final read-only-`Label` catch-all: instead of the
+"(unsupported)" text §9 originally described, a `dynamic_ptr` field (e.g.
+`MaterialAsset::"texture"`) now renders as a `Button` labeled with the
+currently-referenced asset's `"name"` (or `"(none)"`), carrying
+`drop_type = "GenieAsset"`. A new `drop_targets_` map (same shape as
+`field_widgets_`, keyed by `__wish_id`) records which (component class,
+field) each drop target edits.
+
+`on_event()` gains a `"dropped"_key` branch routing to
+`on_asset_dropped()`, which parses the wish-level payload's `"<class>|<path>"`
+convention, resolves the asset via `gs.asset_manager->load(path, class)` (the
+same call `asset_manager`'s own RMI `"load"` method makes — get-or-start-load,
+never blocking), and executes a `set_field_command` with the loaded asset's
+`dynamic_ptr` as the new value — the exact same command class and call
+shape `on_field_changed()` already uses for scalar fields, so undo/redo
+works with **zero new `editor_command` code**. This is possible because a
+`dynamic_ptr` field was always one of `set_field_command`'s supported value
+types; only the Inspector's own widget-selection logic and event routing
+needed to grow a case for it.
+
+**Deliberate scope cut**: no validation that the dropped asset's class
+matches what a specific field "expects" (e.g. rejecting a drop of some
+future non-texture asset kind onto `"texture"` specifically). Doing so would
+need a new field attribute carrying the expected class (the same
+`attr<DisplayName>`/`attr<Description>`/`attr<Category>` mechanism other
+field metadata already uses) — not implemented this iteration since it
+requires touching `bison`'s attribute system, out of scope alongside the
+wish-vs-bison modification-approval boundary this repo's `CLAUDE.md`
+documents. Any `dynamic_ptr` field accepts any recognized asset drop; a
+mismatched drop is a real gap, not a rejected one — flagged here rather
+than solved speculatively, same as §9's own "no picker UI" cut this
+iteration otherwise closes.
+
+### Wiring
+
+`src/CMakeLists.txt`: `editor/asset_window.hpp`/`.cpp`.
+`src/server/genie_registry.cpp`: `register_asset_window();` next to
+`register_transform_toolbar();`. `app/main.cpp`: instantiates
+`"AssetWindow"` after `"TransformToolbar"` (no client-visible fields — see
+§10.2's wiring note on the same pattern for the toolbar); positioned (in
+`asset_window.cpp`'s own layout) below the demo viewport/toolbar so it
+doesn't default to overlapping them.
+
+### The new wish primitive this iteration needed
+
+wish had no drag-and-drop support at all before this iteration (confirmed
+by exhaustive search — no `BeginDragDropSource`/`Target` usage, no widget
+attribute, no event name resembling one, anywhere in `extern/wish`). Rather
+than build something asset-window-specific, wish's `Element` base class
+(`extern/wish/src/ui/ui_elements/element.cpp`) gained three generic,
+domain-agnostic fields — `drag_type`/`drag_payload`/`drop_type` — wired
+once into `imgui_renderer::render_node()`
+(`extern/wish/src/imgui/imgui_renderer.cpp`) via `ImGui::BeginDragDropSource`/
+`BeginDragDropTarget`, firing a `"dropped"` event on a successful drop. Full
+contract: wish's own `docs/ui-elements.md` "Drag and drop" section. This
+follows the same two-repo workflow this repo's `CLAUDE.md` documents for a
+bison change (propose, implement in the dependency repo, commit, bump the
+submodule pointer) — applied here to the `extern/wish` submodule instead,
+since the missing capability lived in wish, not bison.
+
+### Verified
+
+New C++ unit tests (`src/editor/tests/test_asset_window.cpp`, same
+`tracking_server` harness as `test_hierarchy_window.cpp`, with real files
+written into the test session's `resource_dir`): instantiation builds the
+expected tree; refresh reflects files actually on disk; all three thumbnail
+cases (self-image, `.thumbnail.png` sidecar, generic-icon fallback);
+correct `drag_type`/`drag_payload` per tile, including the empty-class case
+for a non-image file; the Refresh button re-scans after a file is added.
+`test_inspector_window.cpp` gained cases driving
+`inspector_window::on_event(widget_id, "dropped"_key, payload)` directly
+(the wish-level event contract constructed by hand, since a live ImGui drag
+gesture is not needed to prove genie's own handler logic — the same
+precedent every prior iteration's "C++ unit tests are the deterministic
+proof" note establishes): a valid texture drop sets the field via
+`set_field_command` and undoes correctly; an empty-class payload is a no-op;
+dropping onto an already-set field replaces it.
+
+**Build/automation verification gap, flagged explicitly rather than
+glossed over**: this iteration's session had no access to wish's vendored
+third-party dependencies (Dear ImGui, SDL3, civetweb, curl, ...) — none are
+`binary-dice-games`-owned repos, and the session's outbound proxy is scoped
+to owner-matched repos already in the session, so neither `wish` nor `genie`
+could actually be compiled, and none of the C++ above (including wish's own
+new `test_drag_drop.cpp`) has been built or run. Every API call was written
+against real signatures read directly from source (not guessed), following
+existing call sites line-for-line wherever one existed, but this is
+unverified by compilation, unlike every prior iteration's own "Verified"
+section. Building and running `ctest` in both repos, plus a live
+`--renderer web` session dragging a demo texture onto a Material's
+`"texture"` field via the new `AutomationClient.drag()` helper, are the
+concrete next steps before trusting this iteration the way iterations 1-3
+are trusted.

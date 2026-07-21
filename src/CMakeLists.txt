@@ -71,6 +71,8 @@ add_library(genie_server STATIC
   editor/inspector_window.cpp
   editor/transform_toolbar.hpp
   editor/transform_toolbar.cpp
+  editor/asset_window.hpp
+  editor/asset_window.cpp
   scene/component.hpp
   scene/component.cpp
   scene/pose_component.hpp

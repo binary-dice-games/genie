@@ -108,6 +108,7 @@ class inspector_window : public wish::form {
   wish::ui_element_ptr stamp_widget(context& gs, bison::key_t klass, const std::string& path);
 
   void on_field_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  void on_asset_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_remove_component_clicked(context& gs, bison::key_t widget_id);
   void on_add_component_clicked(context& gs);
 
@@ -127,6 +128,12 @@ class inspector_window : public wish::form {
   /// `__wish_id`, so `on_event()`'s `"changed"` handler knows which
   /// component/field a fired widget edits.
   std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> field_widgets_;
+  /// `dynamic_ptr` field drop targets created by the last refresh, keyed by
+  /// their `__wish_id` -- same shape as `field_widgets_`, but populated for
+  /// an asset-reference field's drop-target `Button` instead of a `changed`
+  /// editable widget (see `build_component_section()`'s
+  /// `is<bison::dynamic_ptr>()` branch and `on_asset_dropped()`).
+  std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> drop_targets_;
   /// Each component section's "Remove Component" button, keyed by its
   /// `__wish_id`, mapped to the component class it removes.
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> remove_buttons_;
