@@ -1130,18 +1130,68 @@ proof" note establishes): a valid texture drop sets the field via
 `set_field_command` and undoes correctly; an empty-class payload is a no-op;
 dropping onto an already-set field replaces it.
 
-**Build/automation verification gap, flagged explicitly rather than
-glossed over**: this iteration's session had no access to wish's vendored
-third-party dependencies (Dear ImGui, SDL3, civetweb, curl, ...) — none are
-`binary-dice-games`-owned repos, and the session's outbound proxy is scoped
-to owner-matched repos already in the session, so neither `wish` nor `genie`
-could actually be compiled, and none of the C++ above (including wish's own
-new `test_drag_drop.cpp`) has been built or run. Every API call was written
-against real signatures read directly from source (not guessed), following
-existing call sites line-for-line wherever one existed, but this is
-unverified by compilation, unlike every prior iteration's own "Verified"
-section. Building and running `ctest` in both repos, plus a live
-`--renderer web` session dragging a demo texture onto a Material's
-`"texture"` field via the new `AutomationClient.drag()` helper, are the
-concrete next steps before trusting this iteration the way iterations 1-3
-are trusted.
+**Build/automation verification gap — now closed.** A later session had
+full submodule/network access (all of `extern/bison`'s and `extern/wish`'s
+third-party dependencies, including its own nested `extern/bison`, were
+reachable and initialized) and actually built and ran both repos. Building
+surfaced two real bugs that had shipped unverified, both since fixed:
+
+- `asset_window::refresh_from_disk()` walked `resource_dir` with
+  `recursive_directory_iterator` and had no exclusion for wish's own
+  `resource_dir/"res"` subdirectory — `wish::context::populate_resource_dir()`
+  extracts wish's embedded icons/fonts/web assets there *unconditionally*,
+  for every session, whether or not an Asset window is even instantiated.
+  Before the fix, every fresh session's Asset window showed ~20 spurious
+  engine-internal tiles (icons, fonts, `client.js`, ...) ahead of any real
+  user asset — `AssetWindowTest.EmptyResourceDirShowsNoTiles` and four
+  siblings failed this way once actually run. Fixed by excluding
+  `"res"`/`"res/..."` from the scan (`asset_window.cpp`'s
+  `under_embedded_resource_dir()`), the same locally-duplicated-constant
+  pattern `image_extensions()` above it already uses for a different
+  wish-internal detail.
+- `inspector_window::build_component_section()`'s "Current: `<name>`" label
+  for a `dynamic_ptr` field called `current->get_as<std::string>("name"_key, ...)`.
+  `asset::"name"` is a `key_t` (a hash of the resolved lookup path, see
+  `src/assets/asset.hpp`), not a string — `bison::dynamic::get_as<T>()` only
+  substitutes its default for a field that's *entirely absent*; for a field
+  present with an incompatible stored type it throws `"Incompatible types"`
+  instead. This meant the Inspector threw (crashing the render pass) every
+  time a `dynamic_ptr` field actually held an assigned asset — i.e. exactly
+  the moment iteration 4's own drag-and-drop feature succeeded — caught by
+  `InspectorWindowTest.DroppingATextureOntoAnAssetReferenceFieldSetsItThroughSetFieldCommand`
+  and two siblings once actually run. Fixed by reading `asset::"path"`
+  instead (a real `std::string`, set alongside `"name"` by
+  `asset_manager::load()`).
+
+All 410 C++ tests across both repos pass after these fixes. Live
+verification followed: `genie --renderer web` plus wish's Python
+`AutomationClient` confirmed the Asset window renders real session assets
+only (demo textures, `demo_scene.bin`) with correct thumbnails and no
+`res/*` leakage, and that click-to-select/the transform gizmo/the
+Hierarchy-driven `editor_manager` dispatch cycle (§4) all work end-to-end
+against the real running binary, matching iterations 1-3's own "Verified"
+sections.
+
+**A further gap this live pass surfaced, not yet fixed**: the
+drag-onto-Inspector feature has **no reachable entry point in the actual
+shipped app today**. `inspector_window::build_component_section()` only
+ever enumerates fields declared directly on the *attached component's own*
+class prototype — and no real, registered component (`PoseComponent`,
+`MeshComponent`, `MaterialComponent`, `LightComponent`) declares a
+`dynamic_ptr` field. The only `dynamic_ptr` fields in genie today
+(`material_asset::"texture"`/`"normal_texture"`/`"depth_texture"`) live one
+level deeper, on the `MaterialAsset` object that `MaterialComponent`
+references indirectly by name (`material_component::"material_name"`, a
+plain `std::string`) — a level the Inspector never drills into. The C++
+tests above all pass because they exercise a synthetic,
+test-only `TestDropComponent` with an inline `dynamic_ptr` field
+(`test_inspector_window.cpp`'s `register_test_drop_component()`), which is
+correct as a unit test of `on_asset_dropped()`'s own logic but does not
+prove a user can drag a texture onto anything in a real running scene —
+confirmed live: selecting a demo object and inspecting its
+`MaterialComponent` section never renders a drop-target `Button` at all.
+Closing this needs either a `dynamic_ptr`-typed field added to
+`MaterialComponent` itself (replacing or alongside `"material_name"`), or
+the Inspector learning to reflect one level into a referenced asset's own
+fields — both are real design decisions, not a one-line fix, so left open
+here rather than solved speculatively.
