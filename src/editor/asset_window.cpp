@@ -39,6 +39,18 @@ constexpr const char* kThumbnailSuffix = ".thumbnail.png";
 constexpr int32_t kTilesPerRow = 4;
 constexpr int32_t kThumbnailSize = 48;
 
+// Mirrors wish's context.cpp: `populate_resource_dir()` always extracts
+// wish's own embedded assets (icons, fonts, the web renderer's static
+// files) to `resource_dir / "res"`, for every session, regardless of
+// whether this window is even instantiated. Without this exclusion every
+// fresh session's Asset window would show ~20 tiles of wish-internal
+// engine resources before the user ever adds a single asset of their own.
+// wish has no public constant for this reserved name (just the "res"
+// literal in context.cpp) -- duplicated here the same way image_extensions()
+// above duplicates wish's Image-widget extension list, since genie depends
+// only on wish's public contracts, not its internals.
+constexpr const char* kEmbeddedResourceDirName = "res";
+
 std::string lowercase(std::string s) {
   std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   return s;
@@ -46,6 +58,11 @@ std::string lowercase(std::string s) {
 
 bool has_suffix(const std::string& s, const std::string& suffix) {
   return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+bool under_embedded_resource_dir(const std::string& rel_path) {
+  return rel_path == kEmbeddedResourceDirName ||
+         rel_path.rfind(std::string(kEmbeddedResourceDirName) + "/", 0) == 0;
 }
 
 std::string extension_of(const std::string& filename) {
@@ -125,6 +142,8 @@ void asset_window::refresh_from_disk(context& gs) {
     std::string rel_path = rel.generic_string();
     if (has_suffix(rel_path, kThumbnailSuffix))
       continue; // a sidecar, not its own asset row
+    if (under_embedded_resource_dir(rel_path))
+      continue; // wish's own embedded icons/fonts/web assets, not a user asset
 
     asset_entry entry;
     entry.relative_path = rel_path;

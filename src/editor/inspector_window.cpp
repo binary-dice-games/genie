@@ -281,7 +281,13 @@ wish::ui_element_ptr inspector_window::build_component_section(
 
       if (proto_field.is<dynamic_ptr>()) {
         auto current = comp[field_key].as<dynamic_ptr>();
-        std::string current_label = current ? current->get_as<std::string>("name"_key, "(unnamed)") : "(none)";
+        // asset::"name" is a key_t (a hash of the resolved lookup path, see
+        // src/assets/asset.hpp) -- not convertible to std::string, and
+        // get_as() throws on an incompatible stored type rather than
+        // falling back to the default. asset_manager::load() also stores
+        // the original human-readable path string in "path", which is what
+        // this label actually wants to show.
+        std::string current_label = current ? current->get_as<std::string>("path"_key, "(unnamed)") : "(none)";
         auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
         (*value_label)["text"_key] = "  Current: " + current_label;
         (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
