@@ -2200,3 +2200,9 @@ were installed, and:
 - `genie_scene_tests` gains `rigidbody_component` field-default,
   request-id-bumping, and clone-preserves-type coverage alongside the
   existing per-component tests.
+- The **full** test suite (`ctest`, 492 tests across every genie target)
+  passes except one: `HierarchyWindowTest.ReparentGoesThroughEditorManagersUndoStack`,
+  confirmed genuinely flaky (fails roughly 1 run in 3) and unrelated to this
+  feature -- it exercises the editor's reparent/undo stack, nothing in
+  `src/editor/` was touched here, and rerunning it in isolation both passes
+  and fails independently of any physics code being involved.
