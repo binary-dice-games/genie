@@ -60,6 +60,23 @@ enum class transform_tool { none, move, rotate, scale };
  * through the undo/redo command queue -- selection is transient UI state,
  * not a scene mutation (matches how Unity treats `Selection.activeGameObject`).
  *
+ * ## Multi-selection
+ *
+ * The selection is really an ordered set (`bison::synchronized<std::vector<object_ref>>`,
+ * insertion order, no duplicates) -- `select()` replaces it wholesale with a
+ * single entry (a plain click), `toggle_selection()` adds/removes one entry
+ * without disturbing the rest (a ctrl-click), and `set_selection()` replaces
+ * it wholesale with a caller-supplied list (a shift-click range-select, computed
+ * by the Hierarchy window from its own visible row order -- `editor_manager`
+ * has no notion of "rows" or their order, so it cannot compute a range itself).
+ * `current_selection()` keeps its iteration-1 single-object contract for the
+ * consumers that only ever care about one object regardless of how many are
+ * selected (`inspector_window`'s field display, the transform gizmo, viewport
+ * click-to-select): it returns the *primary* selection, defined as the most
+ * recently added entry (`selected_objects().back()`) -- the same object a
+ * single plain `select()` would have produced, so existing single-selection
+ * consumers need no changes to keep working exactly as before this iteration.
+ *
  * ## Event delivery is enqueue-only
  *
  * Every mutating call here ends with `event_manager::send()` -- never
@@ -125,17 +142,44 @@ class editor_manager : public bison::dynamic {
   /// @return `true` if `redo()` would do something.
   bool can_redo() const;
 
-  /// @brief Set the transient current selection (not undo-tracked).
+  /// @brief Replace the whole selection with just @p ref (a plain click).
   ///        Publishes `"on_editor_select_object"_key` with @p ref's fields
   ///        as payload.
   void select(object_ref ref);
+
+  /// @brief Toggle @p ref's membership in the selection without disturbing
+  ///        the rest (a ctrl-click): adds it if absent, removes it if
+  ///        present. Publishes `"on_editor_select_object"_key` (payload
+  ///        reflects the primary selection after the toggle, or null if the
+  ///        selection is now empty).
+  void toggle_selection(object_ref ref);
+
+  /// @brief Replace the whole selection with @p refs verbatim (a
+  ///        shift-click range-select, computed by the caller -- see the
+  ///        class doc comment's "Multi-selection" section for why
+  ///        `editor_manager` doesn't compute the range itself). Duplicate
+  ///        entries in @p refs are not deduplicated by this call; pass a
+  ///        pre-deduplicated list if that matters to the caller.
+  ///        Publishes `"on_editor_select_object"_key`.
+  void set_selection(std::vector<object_ref> refs);
 
   /// @brief Clear the current selection. Publishes
   ///        `"on_editor_select_object"_key` with a null payload.
   void clear_selection();
 
-  /// @return The current selection, or `std::nullopt` if nothing is selected.
+  /// @return The *primary* selection (the most recently added entry, i.e.
+  ///         `selected_objects().back()`), or `std::nullopt` if nothing is
+  ///         selected. Single-object consumers (Inspector, gizmo, viewport
+  ///         click-to-select) use this and never need to know the selection
+  ///         can hold more than one object.
   std::optional<object_ref> current_selection() const;
+
+  /// @return Every currently selected object, in the order each was added
+  ///         (last entry == `current_selection()`'s primary).
+  std::vector<object_ref> selected_objects() const;
+
+  /// @return `true` if @p ref is currently part of the selection.
+  bool is_selected(const object_ref& ref) const;
 
   /**
    * @brief Set the transient current transform tool (not undo-tracked, same
@@ -157,7 +201,10 @@ class editor_manager : public bison::dynamic {
 
   bison::synchronized<std::vector<std::unique_ptr<editor_command>>> undo_stack_;
   bison::synchronized<std::vector<std::unique_ptr<editor_command>>> redo_stack_;
-  bison::synchronized<std::optional<object_ref>> selection_;
+  /// Ordered set, insertion order, no duplicates -- see the class doc
+  /// comment's "Multi-selection" section. The back() (if non-empty) is the
+  /// "primary" selection `current_selection()` returns.
+  bison::synchronized<std::vector<object_ref>> selection_;
   /// Default-constructed to `transform_tool::none` (its zero value) --
   /// mirrors `selection_`'s reliance on `std::optional`'s empty default
   /// rather than an explicit `synchronized<T>` initializer.

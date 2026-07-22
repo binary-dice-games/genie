@@ -676,7 +676,7 @@ void try_select_object_at(context& gs, scene& sc, key_t scene_name, vec2 world_p
     return;
   object_ref ref{scene_name, obj->get_as<key_t>("id"_key, key_t{0U})};
   auto current = gs.editor_manager->current_selection();
-  if (current && current->scene_name.id == ref.scene_name.id && current->object_id.id == ref.object_id.id)
+  if (current && *current == ref)
     return; // Already selected -- avoid a redundant select()/event churn.
   gs.editor_manager->select(ref);
 }

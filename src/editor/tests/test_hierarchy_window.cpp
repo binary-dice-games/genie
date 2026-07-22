@@ -167,6 +167,40 @@ class HierarchyWindowTest : public ::testing::Test {
     h->second->on_event(widget_id("vbox.tree_table"), "row_activated"_key, std::move(payload));
   }
 
+  // Clears the current selection so the next "Create" click adds a
+  // top-level sibling instead of nesting under whatever "Create" (which
+  // always selects what it just made) left selected. Goes straight through
+  // editor_manager rather than the UI -- there's no "clear selection" button
+  // to click, and this is just test setup, not the behavior under test.
+  void deselect() {
+    ctx_->editor_manager->clear_selection();
+  }
+
+  void select_row_with_mods(int32_t idx, bool ctrl, bool shift) {
+    dynamic payload;
+    payload["index"_key] = idx;
+    payload["ctrl"_key] = ctrl;
+    payload["shift"_key] = shift;
+    auto h = ctx_->top_level_handlers.find(root_);
+    ASSERT_NE(h, ctx_->top_level_handlers.end());
+    h->second->on_event(widget_id("vbox.tree_table"), "row_selected"_key, std::move(payload));
+  }
+
+  // Hand-constructs the wish-level "dropped" event contract (see wish's
+  // docs/ui-elements.md "Drag and drop" section) directly on a row's own
+  // widget id -- a live ImGui drag gesture isn't needed to prove this
+  // window's own handler logic, the same precedent test_inspector_window.cpp
+  // already established for iteration 4's asset-drop handling.
+  void drop_onto_row(int32_t target_row_idx, bison::key_t dragged_object_id) {
+    dynamic payload;
+    payload["type"_key] = std::string{"HierarchyObject"};
+    payload["payload"_key] = std::to_string(dragged_object_id.id);
+    auto h = ctx_->top_level_handlers.find(root_);
+    ASSERT_NE(h, ctx_->top_level_handlers.end());
+    h->second->on_event(
+        widget_id("vbox.tree_table.rows." + std::to_string(target_row_idx)), "dropped"_key, std::move(payload));
+  }
+
   memory_server_transport transport_;
   std::unique_ptr<tracking_server> srv_;
   std::unique_ptr<client> client_;
@@ -273,4 +307,191 @@ TEST_F(HierarchyWindowTest, UndoingACreateAndThenPumpingDispatchRefreshesTheRowL
   payload["index"_key] = int32_t{-1};
   fire("vbox.tree_table", "row_selected"_key, std::move(payload));
   EXPECT_EQ(table_row_count(), 1u);
+}
+
+// ── Multi-selection ───────────────────────────────────────────────────────────
+
+TEST_F(HierarchyWindowTest, PlainClickReplacesTheWholeSelectionWithOneRow) {
+  fire("vbox.toolbar.btn_create", "clicked"_key);
+  deselect(); // "Create" leaves what it just made selected; start clean
+  fire("vbox.toolbar.btn_create", "clicked"_key);
+  deselect();
+  ASSERT_EQ(table_row_count(), 3u); // layer + two top-level siblings
+
+  select_row_with_mods(1, /*ctrl=*/true, /*shift=*/false);
+  select_row_with_mods(2, /*ctrl=*/true, /*shift=*/false);
+  ASSERT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
+
+  select_row_with_mods(1, /*ctrl=*/false, /*shift=*/false);
+  EXPECT_EQ(ctx_->editor_manager->selected_objects().size(), 1u);
+}
+
+TEST_F(HierarchyWindowTest, CtrlClickTogglesARowIntoAndOutOfTheSelection) {
+  fire("vbox.toolbar.btn_create", "clicked"_key);
+  deselect();
+  fire("vbox.toolbar.btn_create", "clicked"_key);
+  deselect();
+  ASSERT_EQ(table_row_count(), 3u);
+
+  select_row_with_mods(1, /*ctrl=*/false, /*shift=*/false);
+  select_row_with_mods(2, /*ctrl=*/true, /*shift=*/false);
+  EXPECT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
+
+  // Ctrl-clicking row 2 again removes it, leaving only row 1.
+  select_row_with_mods(2, /*ctrl=*/true, /*shift=*/false);
+  auto selected = ctx_->editor_manager->selected_objects();
+  ASSERT_EQ(selected.size(), 1u);
+}
+
+TEST_F(HierarchyWindowTest, ShiftClickRangeSelectsFromTheAnchorRow) {
+  fire("vbox.toolbar.btn_create", "clicked"_key);
+  deselect();
+  fire("vbox.toolbar.btn_create", "clicked"_key);
+  deselect();
+  ASSERT_EQ(table_row_count(), 3u); // layer row (0) + two top-level objects (1, 2)
+
+  select_row_with_mods(1, /*ctrl=*/false, /*shift=*/false); // anchor = row 1
+  select_row_with_mods(2, /*ctrl=*/false, /*shift=*/true); // range-select 1..2
+  EXPECT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
+}
+
+// ── Reparenting via drag-and-drop ────────────────────────────────────────────
+
+TEST_F(HierarchyWindowTest, DroppingARowOntoAnotherObjectRowNestsItUnderTarget) {
+  fire("vbox.toolbar.btn_create", "clicked"_key); // A (top-level)
+  auto a_id = ctx_->editor_manager->current_selection()->object_id;
+  deselect(); // so the next create is also top-level, not nested under A
+  fire("vbox.toolbar.btn_create", "clicked"_key); // B (top-level)
+  auto b_id = ctx_->editor_manager->current_selection()->object_id;
+  ASSERT_EQ(table_row_count(), 3u);
+
+  // A and B are both top-level siblings of the same layer, so their row
+  // order (rows 1 and 2) isn't guaranteed to match creation order -- find
+  // out which row is actually A by selecting row 1 and checking what got
+  // selected, rather than assuming.
+  select_row(1);
+  bool row1_is_a = ctx_->editor_manager->current_selection()->object_id.id == a_id.id;
+  int32_t a_row = row1_is_a ? 1 : 2;
+
+  // Drag B onto A: B should become a child of A.
+  drop_onto_row(a_row, b_id);
+
+  ASSERT_EQ(table_row_count(), 3u); // still 3 rows -- moved, not removed
+
+  auto* b_obj = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, b_id});
+  ASSERT_NE(b_obj, nullptr);
+  auto parent_ud = std::dynamic_pointer_cast<genie::object_parent>(b_obj->getUserdata());
+  ASSERT_NE(parent_ud, nullptr);
+  auto* a_obj = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, a_id});
+  EXPECT_EQ(parent_ud->parent, a_obj);
+
+  // A is now the layer's only top-level object, so B (its only child) is
+  // deterministically at row 2, indented deeper than A at row 1 -- the same
+  // "nested child" indent signal CreateUnderASelectedObjectNestsTheNewObject
+  // checks (both objects are named "New Object" by "Create", so indent
+  // depth, not label text, is what actually proves nesting).
+  EXPECT_GT(row_label(2).find("New Object"), row_label(1).find("New Object"));
+}
+
+TEST_F(HierarchyWindowTest, DroppingANestedRowOntoTheLayerRowMovesItToTopLevel) {
+  fire("vbox.toolbar.btn_create", "clicked"_key); // row 1: "Parent" (top-level)
+  select_row(1);
+  fire("vbox.toolbar.btn_create", "clicked"_key); // row 2: nested under Parent
+  auto child_id = ctx_->editor_manager->current_selection()->object_id;
+  ASSERT_EQ(table_row_count(), 3u);
+
+  drop_onto_row(0, child_id); // drop the nested child onto the layer row
+
+  auto* child_obj = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, child_id});
+  ASSERT_NE(child_obj, nullptr);
+  auto parent_ud = std::dynamic_pointer_cast<genie::object_parent>(child_obj->getUserdata());
+  ASSERT_NE(parent_ud, nullptr);
+  EXPECT_EQ(parent_ud->parent, nullptr); // top-level of the layer now
+}
+
+TEST_F(HierarchyWindowTest, DroppingARowOntoItselfIsANoOp) {
+  fire("vbox.toolbar.btn_create", "clicked"_key);
+  auto a_id = ctx_->editor_manager->current_selection()->object_id;
+  ASSERT_EQ(table_row_count(), 2u);
+
+  bool could_undo_before = ctx_->editor_manager->can_undo();
+  drop_onto_row(1, a_id);
+
+  // A self-drop must be rejected before ever constructing a command --
+  // no new undo entry, no row-count change.
+  EXPECT_EQ(ctx_->editor_manager->can_undo(), could_undo_before);
+  EXPECT_EQ(table_row_count(), 2u);
+}
+
+TEST_F(HierarchyWindowTest, DroppingARowOntoItsOwnDescendantIsANoOp) {
+  fire("vbox.toolbar.btn_create", "clicked"_key); // row 1: "Parent"
+  auto parent_id = ctx_->editor_manager->current_selection()->object_id;
+  select_row(1);
+  fire("vbox.toolbar.btn_create", "clicked"_key); // row 2: nested "Child"
+  auto child_id = ctx_->editor_manager->current_selection()->object_id;
+  ASSERT_EQ(table_row_count(), 3u);
+
+  // Attempt to drop Parent (row 1) onto its own Child (row 2) -- must be
+  // rejected; Parent must keep its original (no) parent.
+  drop_onto_row(2, parent_id);
+
+  auto* parent_obj = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, parent_id});
+  ASSERT_NE(parent_obj, nullptr);
+  auto parent_ud = std::dynamic_pointer_cast<genie::object_parent>(parent_obj->getUserdata());
+  ASSERT_NE(parent_ud, nullptr);
+  EXPECT_EQ(parent_ud->parent, nullptr); // still top-level, drop was rejected
+
+  auto* child_obj = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, child_id});
+  ASSERT_NE(child_obj, nullptr); // child untouched
+}
+
+TEST_F(HierarchyWindowTest, ReparentGoesThroughEditorManagersUndoStack) {
+  fire("vbox.toolbar.btn_create", "clicked"_key); // row 1: A
+  deselect();
+  fire("vbox.toolbar.btn_create", "clicked"_key); // row 2: B
+  auto b_id = ctx_->editor_manager->current_selection()->object_id;
+  ASSERT_EQ(table_row_count(), 3u);
+
+  drop_onto_row(1, b_id); // B under A -- exactly one new undo entry
+  ASSERT_TRUE(ctx_->editor_manager->can_undo());
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  auto* b_obj = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, b_id});
+  ASSERT_NE(b_obj, nullptr);
+  auto parent_ud = std::dynamic_pointer_cast<genie::object_parent>(b_obj->getUserdata());
+  ASSERT_NE(parent_ud, nullptr);
+  EXPECT_EQ(parent_ud->parent, nullptr); // back to top-level after undo
+}
+
+// ── Remove with multiple selected rows ───────────────────────────────────────
+
+TEST_F(HierarchyWindowTest, RemoveWithMultipleSelectedRowsRemovesAllOfThem) {
+  fire("vbox.toolbar.btn_create", "clicked"_key); // row 1
+  deselect();
+  fire("vbox.toolbar.btn_create", "clicked"_key); // row 2
+  ASSERT_EQ(table_row_count(), 3u);
+
+  select_row_with_mods(1, /*ctrl=*/false, /*shift=*/false);
+  select_row_with_mods(2, /*ctrl=*/true, /*shift=*/false);
+  ASSERT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
+
+  fire("vbox.toolbar.btn_remove", "clicked"_key);
+  EXPECT_EQ(table_row_count(), 1u); // back to just the layer row
+}
+
+TEST_F(HierarchyWindowTest, RemoveWithAnAncestorAndDescendantBothSelectedRemovesOnce) {
+  fire("vbox.toolbar.btn_create", "clicked"_key); // row 1: Parent
+  select_row(1);
+  fire("vbox.toolbar.btn_create", "clicked"_key); // row 2: nested Child
+  ASSERT_EQ(table_row_count(), 3u);
+
+  // Select both Parent and its own Child -- removing must not try to
+  // resolve Child a second time after Parent's subtree removal already
+  // deleted it.
+  select_row_with_mods(1, /*ctrl=*/false, /*shift=*/false);
+  select_row_with_mods(2, /*ctrl=*/true, /*shift=*/false);
+  ASSERT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
+
+  fire("vbox.toolbar.btn_remove", "clicked"_key);
+  EXPECT_EQ(table_row_count(), 1u); // back to just the layer row, no crash
 }

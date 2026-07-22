@@ -387,6 +387,116 @@ TEST_F(EditorManagerTest, CallMethodCommandOnAComponentTargetsTheComponentAndDir
   EXPECT_FLOAT_EQ((*comp)["position_y"_key].as<float>(), 0.0f);
 }
 
+// ── reparent_object_command ──────────────────────────────────────────────────
+
+TEST_F(EditorManagerTest, ReparentObjectCommandMovesATopLevelObjectUnderAnotherObject) {
+  auto cmd_a = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "a"_key, "A");
+  auto* a_cmd = cmd_a.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd_a));
+  auto a_id = a_cmd->created_id();
+
+  auto cmd_b = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "b"_key, "B");
+  auto* b_cmd = cmd_b.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd_b));
+  auto b_id = b_cmd->created_id();
+
+  genie::object_ref a_ref{"Demo"_key, a_id};
+  genie::object_ref b_ref{"Demo"_key, b_id};
+
+  auto reparent_cmd = std::make_unique<genie::reparent_object_command>(
+      b_ref, "L"_key, std::nullopt, "b"_key, "L"_key, a_ref, "b_under_a"_key);
+  ctx->editor_manager->execute(*ctx, std::move(reparent_cmd));
+
+  auto* a = genie::resolve_object(*ctx, a_ref);
+  ASSERT_NE(a, nullptr);
+  auto* b = genie::resolve_object(*ctx, b_ref);
+  ASSERT_NE(b, nullptr);
+
+  auto parent_ud = std::dynamic_pointer_cast<genie::object_parent>(b->getUserdata());
+  ASSERT_NE(parent_ud, nullptr);
+  EXPECT_EQ(parent_ud->parent, a);
+
+  // b's collection entry under a's "children" holds the same object.
+  auto* children = a->findField<bison::dynamic_ptr>("children"_key);
+  ASSERT_NE(children, nullptr);
+  bool found = false;
+  (*children)->forEachChild<genie::object>([&](bison::key_t, genie::object& child) {
+    if (&child == b)
+      found = true;
+  });
+  EXPECT_TRUE(found);
+}
+
+TEST_F(EditorManagerTest, ReparentObjectCommandUndoRestoresTheOriginalParent) {
+  auto cmd_a = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "a"_key, "A");
+  auto* a_cmd = cmd_a.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd_a));
+  auto a_id = a_cmd->created_id();
+
+  auto cmd_b = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "b"_key, "B");
+  auto* b_cmd = cmd_b.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd_b));
+  auto b_id = b_cmd->created_id();
+
+  genie::object_ref a_ref{"Demo"_key, a_id};
+  genie::object_ref b_ref{"Demo"_key, b_id};
+
+  ctx->editor_manager->execute(*ctx,
+      std::make_unique<genie::reparent_object_command>(
+          b_ref, "L"_key, std::nullopt, "b"_key, "L"_key, a_ref, "b_under_a"_key));
+
+  ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
+
+  // b is a top-level object of L again, not a's child.
+  auto* a = genie::resolve_object(*ctx, a_ref);
+  ASSERT_NE(a, nullptr);
+  auto* b = genie::resolve_object(*ctx, b_ref);
+  ASSERT_NE(b, nullptr);
+  auto parent_ud = std::dynamic_pointer_cast<genie::object_parent>(b->getUserdata());
+  ASSERT_NE(parent_ud, nullptr);
+  EXPECT_EQ(parent_ud->parent, nullptr);
+}
+
+TEST_F(EditorManagerTest, ReparentObjectCommandPreservesTheMovedObjectsIdAndSubtree) {
+  auto cmd_parent =
+      std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "parent"_key, "Parent");
+  auto* parent_cmd = cmd_parent.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd_parent));
+  auto parent_id = parent_cmd->created_id();
+
+  auto cmd_child = std::make_unique<genie::create_object_command>(
+      "Demo"_key, "L"_key, genie::object_ref{"Demo"_key, parent_id}, "child"_key, "Child");
+  auto* child_cmd = cmd_child.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd_child));
+  auto child_id = child_cmd->created_id();
+
+  auto cmd_new_home =
+      std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "new_home"_key, "NewHome");
+  auto* new_home_cmd = cmd_new_home.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd_new_home));
+  auto new_home_id = new_home_cmd->created_id();
+
+  genie::object_ref parent_ref{"Demo"_key, parent_id};
+  genie::object_ref new_home_ref{"Demo"_key, new_home_id};
+
+  // Move "Parent" (with its "Child" subtree) under "NewHome".
+  ctx->editor_manager->execute(*ctx,
+      std::make_unique<genie::reparent_object_command>(
+          parent_ref, "L"_key, std::nullopt, "parent"_key, "L"_key, new_home_ref, "parent_under_new_home"_key));
+
+  // The moved object keeps its own id and is still findable by it.
+  auto* moved_parent = genie::resolve_object(*ctx, parent_ref);
+  ASSERT_NE(moved_parent, nullptr);
+  EXPECT_EQ((*moved_parent)["id"_key].as<bison::key_t>().id, parent_id.id);
+
+  // Its child subtree moved along with it and is still resolvable.
+  auto* child = genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, child_id});
+  ASSERT_NE(child, nullptr);
+  auto child_parent_ud = std::dynamic_pointer_cast<genie::object_parent>(child->getUserdata());
+  ASSERT_NE(child_parent_ud, nullptr);
+  EXPECT_EQ(child_parent_ud->parent, moved_parent);
+}
+
 // ── Selection (transient, not undo-tracked) ──────────────────────────────────
 
 TEST_F(EditorManagerTest, SelectSetsCurrentSelection) {
@@ -408,6 +518,79 @@ TEST_F(EditorManagerTest, ClearSelectionResetsCurrentSelection) {
 
 TEST_F(EditorManagerTest, SelectDoesNotAffectUndoRedoStacks) {
   ctx->editor_manager->select(genie::object_ref{"Demo"_key, bison::key_t{123u}});
+  EXPECT_FALSE(ctx->editor_manager->can_undo());
+  EXPECT_FALSE(ctx->editor_manager->can_redo());
+}
+
+// ── Multi-selection ───────────────────────────────────────────────────────────
+
+TEST_F(EditorManagerTest, SelectReplacesTheWholeSelectionWithOneEntry) {
+  genie::object_ref a{"Demo"_key, bison::key_t{1u}};
+  genie::object_ref b{"Demo"_key, bison::key_t{2u}};
+  ctx->editor_manager->toggle_selection(a);
+  ctx->editor_manager->toggle_selection(b);
+  ASSERT_EQ(ctx->editor_manager->selected_objects().size(), 2u);
+
+  ctx->editor_manager->select(a);
+  EXPECT_EQ(ctx->editor_manager->selected_objects().size(), 1u);
+  EXPECT_TRUE(ctx->editor_manager->is_selected(a));
+  EXPECT_FALSE(ctx->editor_manager->is_selected(b));
+}
+
+TEST_F(EditorManagerTest, ToggleSelectionAddsThenRemovesWithoutDisturbingOthers) {
+  genie::object_ref a{"Demo"_key, bison::key_t{1u}};
+  genie::object_ref b{"Demo"_key, bison::key_t{2u}};
+  ctx->editor_manager->select(a);
+  ctx->editor_manager->toggle_selection(b);
+  EXPECT_TRUE(ctx->editor_manager->is_selected(a));
+  EXPECT_TRUE(ctx->editor_manager->is_selected(b));
+
+  ctx->editor_manager->toggle_selection(b);
+  EXPECT_TRUE(ctx->editor_manager->is_selected(a));
+  EXPECT_FALSE(ctx->editor_manager->is_selected(b));
+}
+
+TEST_F(EditorManagerTest, SetSelectionReplacesWithACallerSuppliedList) {
+  genie::object_ref a{"Demo"_key, bison::key_t{1u}};
+  genie::object_ref b{"Demo"_key, bison::key_t{2u}};
+  genie::object_ref c{"Demo"_key, bison::key_t{3u}};
+  ctx->editor_manager->select(a);
+
+  ctx->editor_manager->set_selection({a, b, c});
+  auto selected = ctx->editor_manager->selected_objects();
+  ASSERT_EQ(selected.size(), 3u);
+  EXPECT_TRUE(ctx->editor_manager->is_selected(a));
+  EXPECT_TRUE(ctx->editor_manager->is_selected(b));
+  EXPECT_TRUE(ctx->editor_manager->is_selected(c));
+}
+
+TEST_F(EditorManagerTest, CurrentSelectionReturnsThePrimaryMostRecentlyAddedEntry) {
+  genie::object_ref a{"Demo"_key, bison::key_t{1u}};
+  genie::object_ref b{"Demo"_key, bison::key_t{2u}};
+  ctx->editor_manager->select(a);
+  ctx->editor_manager->toggle_selection(b);
+
+  auto primary = ctx->editor_manager->current_selection();
+  ASSERT_TRUE(primary.has_value());
+  EXPECT_EQ(*primary, b);
+
+  ctx->editor_manager->set_selection({b, a});
+  primary = ctx->editor_manager->current_selection();
+  ASSERT_TRUE(primary.has_value());
+  EXPECT_EQ(*primary, a);
+}
+
+TEST_F(EditorManagerTest, ClearSelectionEmptiesTheWholeSelectionSet) {
+  ctx->editor_manager->set_selection(
+      {genie::object_ref{"Demo"_key, bison::key_t{1u}}, genie::object_ref{"Demo"_key, bison::key_t{2u}}});
+  ctx->editor_manager->clear_selection();
+  EXPECT_TRUE(ctx->editor_manager->selected_objects().empty());
+  EXPECT_FALSE(ctx->editor_manager->current_selection().has_value());
+}
+
+TEST_F(EditorManagerTest, ToggleAndSetSelectionDoNotAffectUndoRedoStacks) {
+  ctx->editor_manager->toggle_selection(genie::object_ref{"Demo"_key, bison::key_t{1u}});
+  ctx->editor_manager->set_selection({genie::object_ref{"Demo"_key, bison::key_t{2u}}});
   EXPECT_FALSE(ctx->editor_manager->can_undo());
   EXPECT_FALSE(ctx->editor_manager->can_redo());
 }

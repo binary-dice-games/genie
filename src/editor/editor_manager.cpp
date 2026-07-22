@@ -5,6 +5,7 @@
 
 #include "src/editor/editor_command.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace bdg::genie {
@@ -80,24 +81,75 @@ bool editor_manager::can_redo() const {
   return !redo_stack_.rlock()->empty();
 }
 
-void editor_manager::select(object_ref ref) {
-  *selection_.wlock() = ref;
-  if (event_manager_) {
-    auto payload = dynamic_ptr{key_t{0U}, {}};
-    payload["scene_name"_key] = ref.scene_name;
-    payload["object_id"_key] = ref.object_id;
-    event_manager_->send("on_editor_select_object"_key, key_t{0U}, payload);
+namespace {
+
+/// @brief Publishes `"on_editor_select_object"_key` reflecting @p selection's
+///        primary (last) entry, or a null payload if empty -- the exact
+///        shape `select()`/`clear_selection()` always published, reused here
+///        for `toggle_selection()`/`set_selection()` too, since every
+///        subscriber does a full refresh regardless of payload content (see
+///        the class doc comment's "Event delivery is enqueue-only" section).
+void publish_selection_changed(event_manager& em, const std::vector<object_ref>& selection) {
+  if (selection.empty()) {
+    em.send("on_editor_select_object"_key, key_t{0U}, nullptr);
+    return;
   }
+  const object_ref& primary = selection.back();
+  auto payload = dynamic_ptr{key_t{0U}, {}};
+  payload["scene_name"_key] = primary.scene_name;
+  payload["object_id"_key] = primary.object_id;
+  em.send("on_editor_select_object"_key, key_t{0U}, payload);
+}
+
+} // namespace
+
+void editor_manager::select(object_ref ref) {
+  *selection_.wlock() = std::vector<object_ref>{ref};
+  if (event_manager_)
+    publish_selection_changed(*event_manager_, {ref});
+}
+
+void editor_manager::toggle_selection(object_ref ref) {
+  std::vector<object_ref> updated;
+  {
+    auto lp = selection_.wlock();
+    auto it = std::find(lp->begin(), lp->end(), ref);
+    if (it != lp->end())
+      lp->erase(it);
+    else
+      lp->push_back(ref);
+    updated = *lp;
+  }
+  if (event_manager_)
+    publish_selection_changed(*event_manager_, updated);
+}
+
+void editor_manager::set_selection(std::vector<object_ref> refs) {
+  *selection_.wlock() = refs;
+  if (event_manager_)
+    publish_selection_changed(*event_manager_, refs);
 }
 
 void editor_manager::clear_selection() {
-  selection_.wlock()->reset();
+  selection_.wlock()->clear();
   if (event_manager_)
     event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
 }
 
 std::optional<object_ref> editor_manager::current_selection() const {
+  auto lp = selection_.rlock();
+  if (lp->empty())
+    return std::nullopt;
+  return lp->back();
+}
+
+std::vector<object_ref> editor_manager::selected_objects() const {
   return *selection_.rlock();
+}
+
+bool editor_manager::is_selected(const object_ref& ref) const {
+  auto lp = selection_.rlock();
+  return std::find(lp->begin(), lp->end(), ref) != lp->end();
 }
 
 void editor_manager::set_tool(transform_tool tool) {
