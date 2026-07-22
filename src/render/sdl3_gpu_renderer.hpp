@@ -36,6 +36,8 @@
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -72,6 +74,24 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
   ImTextureID get_or_load_texture(const std::string& src, const std::filesystem::path& resource_dir,
       const std::unordered_map<std::string, uint32_t>* embedded_crc32s = nullptr) override;
 
+  /**
+   * @brief Fetch a cached font or load the TTF/OTF at @p path with @p size
+   *        pixels via `ImGui::GetIO().Fonts->AddFontFromFileTTF()`.
+   *
+   * Unlike `wish::sdl3_renderer::get_or_load_font()`, no `Clear()`/`Build()`/
+   * device-object-recreate cycle is needed here: the vendored
+   * `imgui_impl_sdlgpu3` backend already implements ImGui's dynamic-texture
+   * model (`ImGui_ImplSDLGPU3_Init()` sets `ImGuiBackendFlags_RendererHasTextures`
+   * itself), so `AddFontFromFileTTF()` is valid to call directly, and the new
+   * font atlas texture is uploaded automatically the next time `end_frame()`'s
+   * existing `ImGui_ImplSDLGPU3_PrepareDrawData()` call walks
+   * `ImDrawData::Textures` -- no extra call needed anywhere in this class.
+   * Still returns `nullptr` on the call that adds the font (matching
+   * `imgui_renderer::get_or_load_font()`'s documented "ready next frame"
+   * contract): the atlas texture isn't uploaded to the GPU yet this frame.
+   */
+  ImFont* get_or_load_font(const std::string& path, float size) override;
+
   // ── deferred_capable_renderer ────────────────────────────────────────────
   gpu_target_group begin_gpu_pass(const gpu_pass_desc& desc) override;
   void end_gpu_pass() override;
@@ -92,6 +112,14 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
   struct compiled_pipeline {
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
     uint32_t vertex_stride = 0;
+  };
+  /// @brief Mirrors `wish::sdl3_renderer::FontKey` -- (path, size) cache key.
+  struct FontKey {
+    std::string path;
+    float size{0.0f};
+    bool operator<(const FontKey& o) const {
+      return path != o.path ? path < o.path : size < o.size;
+    }
   };
 
   target_group_state& target_group_for(const gpu_pass_desc& desc);
@@ -130,6 +158,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
   std::unordered_map<uint64_t, compiled_pipeline> pipeline_cache_;
   std::unordered_map<std::string, ImTextureID> texture_cache_;
   std::unordered_map<uint32_t, ImTextureID> solid_texture_cache_;
+  std::map<FontKey, ImFont*> font_cache_;
 
   // Reused, grown-on-demand scratch buffers for draw_gpu()'s per-call
   // vertex/index/upload data -- created once and re-uploaded with

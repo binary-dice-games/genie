@@ -282,6 +282,18 @@ ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const
   return id;
 }
 
+ImFont* sdl3_gpu_renderer::get_or_load_font(const std::string& path, float size) {
+  FontKey key{path, size};
+  auto it = font_cache_.find(key);
+  if (it != font_cache_.end())
+    return it->second;
+
+  ImFont* loaded =
+      std::filesystem::exists(path) ? ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), size) : nullptr;
+  font_cache_[key] = loaded;
+  return nullptr; // Not uploaded to the GPU yet this frame -- ready next frame.
+}
+
 sdl3_gpu_renderer::target_group_state& sdl3_gpu_renderer::target_group_for(const gpu_pass_desc& desc) {
   uint64_t key = pass_shape_key(desc);
   auto it = target_groups_.find(key);

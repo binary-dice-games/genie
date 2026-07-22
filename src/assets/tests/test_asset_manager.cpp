@@ -22,6 +22,14 @@ namespace bison = bdg::bison;
 namespace {
 
 constexpr bison::key_t kTextureAsset = "TextureAsset"_key;
+constexpr bison::key_t kFontAsset = "FontAsset"_key;
+
+// A minimal, magic-number-valid TTF header -- font_asset::load_contents()
+// only checks the leading 4-byte SFNT signature, never parses real tables,
+// so this is enough to exercise the "valid" decode path.
+std::string make_ttf() {
+  return std::string("\x00\x01\x00\x00", 4) + std::string(8, '\0');
+}
 
 // Builds a binary PPM (P6) image of the given size -- the simplest format
 // stb_image decodes, so tests need no external image library or fixture
@@ -69,14 +77,15 @@ struct asset_manager_fixture : public ::testing::Test {
   // Polls find(name) until its state stops being "loading" or @p timeout
   // elapses -- background decode completion has no other observable signal
   // from the test's own thread.
-  genie::asset_ptr wait_until_settled(const std::string& name, std::chrono::milliseconds timeout) {
+  genie::asset_ptr wait_until_settled(
+      const std::string& name, std::chrono::milliseconds timeout, bison::key_t klass = kTextureAsset) {
     auto deadline = std::chrono::steady_clock::now() + timeout;
     while (std::chrono::steady_clock::now() < deadline) {
-      if (auto found = manager->find(name, kTextureAsset); found && state_of(found).id != "loading"_key.id)
+      if (auto found = manager->find(name, klass); found && state_of(found).id != "loading"_key.id)
         return found;
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    return manager->find(name, kTextureAsset);
+    return manager->find(name, klass);
   }
 };
 
@@ -171,4 +180,35 @@ TEST_F(asset_manager_fixture, FindWithADifferentClassDoesNotSeeAnotherClassesAss
   // Same resolved path, different (unregistered-for-this-purpose) class key:
   // must be treated as a distinct, empty collection, not the TextureAsset one.
   EXPECT_EQ(manager->find(path, "SoundAsset"_key), nullptr);
+}
+
+// ── font_asset load/find ─────────────────────────────────────────────────────
+
+TEST_F(asset_manager_fixture, FindEventuallyObservesLoadedForAValidFont) {
+  auto path = write_sandboxed_file("fonts/roboto.ttf", make_ttf());
+
+  manager->load(path, kFontAsset);
+  auto settled = wait_until_settled(path, std::chrono::seconds(5), kFontAsset);
+
+  ASSERT_NE(settled, nullptr);
+  EXPECT_EQ(state_of(settled).id, "loaded"_key.id);
+}
+
+TEST_F(asset_manager_fixture, FindEventuallyObservesFailedForAnInvalidFont) {
+  auto path = write_sandboxed_file("fonts/bad.ttf", std::string("not a font"));
+
+  manager->load(path, kFontAsset);
+  auto settled = wait_until_settled(path, std::chrono::seconds(5), kFontAsset);
+
+  ASSERT_NE(settled, nullptr);
+  EXPECT_EQ(state_of(settled).id, "failed"_key.id);
+}
+
+TEST_F(asset_manager_fixture, FontAssetGetsItsOwnCollectionSeparateFromTextureAsset) {
+  auto path = write_sandboxed_file("fonts/roboto.ttf", make_ttf());
+  manager->load(path, kFontAsset);
+  wait_until_settled(path, std::chrono::seconds(5), kFontAsset);
+
+  ASSERT_NE(manager->find(path, kFontAsset), nullptr);
+  EXPECT_EQ(manager->find(path, kTextureAsset), nullptr);
 }
