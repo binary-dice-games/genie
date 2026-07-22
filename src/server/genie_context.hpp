@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/assets/asset_manager.hpp"
+#include "src/audio/audio_manager.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/server/scene_manager.hpp"
@@ -51,6 +52,11 @@ class context : public wish::context {
   /// `event_manager`. Undo/redo command queue and transient selection
   /// state for the editor -- see src/editor/DESIGN.md.
   editor_manager_ptr editor_manager;
+
+  /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
+  /// `event_manager`/`editor_manager`. Owns the session's miniaudio engine
+  /// and drives all audio playback -- see DESIGN.md §13.
+  audio_manager_ptr audio_manager;
 };
 
 } // namespace bdg::genie

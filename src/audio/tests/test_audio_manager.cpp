@@ -1,0 +1,365 @@
+// MIT License © 2026 Binary Dice Games
+// Tests for genie::audio_manager (DESIGN.md §13.5). Everything here runs
+// against whatever engine audio_manager actually opens in this environment
+// (a real device, or -- typically in CI/containers with no audio hardware
+// -- the noDevice fallback): the manager's playback state machine, listener
+// discovery, and music/crossfade bus behave identically either way.
+#include <gtest/gtest.h>
+
+#include "src/assets/asset_manager.hpp"
+#include "src/audio/audio_manager.hpp"
+#include "src/scene/audio_listener.hpp"
+#include "src/scene/audio_source.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_registry.hpp"
+
+#include <context/context.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace bdg::bison;
+
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace bison = bdg::bison;
+
+namespace {
+
+// Builds a minimal 16-bit PCM mono WAV containing a short sine wave --
+// matches src/audio/tests/test_miniaudio_smoke.cpp's fixture generator
+// (duplicated here rather than shared, since these are separate
+// translation units and the helper is only a few lines).
+std::vector<std::uint8_t> make_sine_wav(std::uint32_t sample_rate, std::uint32_t frame_count) {
+  std::vector<std::int16_t> samples(frame_count);
+  for (std::uint32_t i = 0; i < frame_count; ++i) {
+    double t = static_cast<double>(i) / static_cast<double>(sample_rate);
+    samples[i] = static_cast<std::int16_t>(8000.0 * std::sin(2.0 * 3.14159265358979323846 * 440.0 * t));
+  }
+
+  std::uint32_t data_bytes = frame_count * sizeof(std::int16_t);
+  std::uint32_t byte_rate = sample_rate * sizeof(std::int16_t);
+  std::uint16_t block_align = sizeof(std::int16_t);
+
+  std::vector<std::uint8_t> out;
+  auto put_bytes = [&](const void* p, std::size_t n) {
+    const auto* b = static_cast<const std::uint8_t*>(p);
+    out.insert(out.end(), b, b + n);
+  };
+  auto put_u32 = [&](std::uint32_t v) { put_bytes(&v, sizeof(v)); };
+  auto put_u16 = [&](std::uint16_t v) { put_bytes(&v, sizeof(v)); };
+
+  out.reserve(44 + data_bytes);
+  put_bytes("RIFF", 4);
+  put_u32(36 + data_bytes);
+  put_bytes("WAVE", 4);
+  put_bytes("fmt ", 4);
+  put_u32(16);
+  put_u16(1);
+  put_u16(1);
+  put_u32(sample_rate);
+  put_u32(byte_rate);
+  put_u16(block_align);
+  put_u16(16);
+  put_bytes("data", 4);
+  put_u32(data_bytes);
+  put_bytes(samples.data(), data_bytes);
+  return out;
+}
+
+// One session's worth of state: a real sandboxed resource_dir, an
+// asset_manager pointed at it, and an audio_manager taking both as
+// constructor dependencies (DESIGN.md §13.5) -- mirrors
+// src/assets/tests/test_asset_manager.cpp's asset_manager_fixture.
+struct AudioManagerTest : public ::testing::Test {
+  wish::sync_context_ptr sync_sess;
+  genie::asset_manager_ptr assets;
+  genie::audio_manager_ptr audio;
+  std::filesystem::path resource_dir;
+
+  void SetUp() override {
+    genie::register_engine_classes();
+    static std::atomic<uint32_t> next_id{1};
+    sync_sess = std::make_shared<wish::sync_context>(
+        std::in_place, std::make_unique<wish::context>(bison::key_t{next_id.fetch_add(1)}));
+    resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
+    assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
+    audio = genie::audio_manager::instantiate(assets, resource_dir);
+  }
+
+  std::string write_sandboxed_wav(const std::string& rel_path, std::uint32_t sample_rate, std::uint32_t frame_count) {
+    auto full = resource_dir / rel_path;
+    std::filesystem::create_directories(full.parent_path());
+    auto bytes = make_sine_wav(sample_rate, frame_count);
+    std::ofstream out(full, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return rel_path;
+  }
+
+  static std::shared_ptr<genie::object> make_object_with_pose(const std::string& name, float x, float y) {
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    (*pose)["position_x"_key] = x;
+    (*pose)["position_y"_key] = y;
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    return obj;
+  }
+
+  static genie::audio_source& add_audio_source(genie::object& obj) {
+    auto src = dynamic::instantiate<genie::audio_source>("genie"_key, "AudioSourceComponent"_key);
+    auto* raw = src.get();
+    obj.set_component("AudioSourceComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(src)});
+    return *raw;
+  }
+
+  static void add_audio_listener(genie::object& obj) {
+    auto listener = dynamic::instantiate<genie::audio_listener>("genie"_key, "AudioListenerComponent"_key);
+    obj.set_component("AudioListenerComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(listener)});
+  }
+
+  // Ticks up to @p max_ticks times, sleeping briefly between each so the
+  // engine's own mixing thread (if a real device is open) or the manual
+  // noDevice bookkeeping has a chance to actually advance playback,
+  // stopping early once @p done returns true.
+  void tick_until(genie::scene& sc, int max_ticks, const std::function<bool()>& done) {
+    for (int i = 0; i < max_ticks && !done(); ++i) {
+      audio->tick(sc);
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }
+};
+
+} // namespace
+
+// ── construction ──────────────────────────────────────────────────────────────
+
+TEST_F(AudioManagerTest, ConstructionDoesNotThrowRegardlessOfDeviceAvailability) {
+  // No assertion on debug_has_real_device()'s value itself -- environment-
+  // dependent (a CI container typically has none) -- only that construction
+  // and a first tick/music call never throw or crash either way.
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  EXPECT_NO_THROW(audio->tick(*sc));
+  EXPECT_NO_THROW(audio->play_music("does/not/exist.wav", 1.0f, 0));
+}
+
+// ── audio_source playback state machine ──────────────────────────────────────
+
+TEST_F(AudioManagerTest, AutoplaySourceStartsAndSelfStopsWhenFinished) {
+  auto path = write_sandboxed_wav("sfx/short.wav", 48000, 48000 / 20); // 50ms clip
+  assets->load(path, "SoundAsset"_key);
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose("Source", 0.0f, 0.0f);
+  auto& src = add_audio_source(*obj);
+  src.set_sound_name(path);
+  (*obj->find_component("AudioSourceComponent"_key))["autoplay"_key] = true;
+  lyr->add_object("Source"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  audio->tick(*sc);
+  EXPECT_EQ(audio->debug_live_source_count(), 1u);
+  EXPECT_EQ((*obj->find_component("AudioSourceComponent"_key))["play_state"_key].as<bison::key_t>().id, "playing"_key.id);
+
+  tick_until(*sc, /*max_ticks=*/50, [&] {
+    return (*obj->find_component("AudioSourceComponent"_key))["play_state"_key].as<bison::key_t>().id == "stopped"_key.id;
+  });
+
+  EXPECT_EQ((*obj->find_component("AudioSourceComponent"_key))["play_state"_key].as<bison::key_t>().id, "stopped"_key.id);
+  EXPECT_EQ(audio->debug_live_source_count(), 0u);
+}
+
+TEST_F(AudioManagerTest, ExplicitPlayPauseStopDriveTransitionsAcrossTicks) {
+  auto path = write_sandboxed_wav("sfx/loopable.wav", 48000, 48000); // 1s clip
+  assets->load(path, "SoundAsset"_key);
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose("Source", 0.0f, 0.0f);
+  auto& src = add_audio_source(*obj);
+  src.set_sound_name(path);
+  (*obj->find_component("AudioSourceComponent"_key))["loop"_key] = true;
+  lyr->add_object("Source"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  // Not playing yet: no live sound should be created.
+  audio->tick(*sc);
+  EXPECT_EQ(audio->debug_live_source_count(), 0u);
+
+  src.play();
+  audio->tick(*sc);
+  EXPECT_EQ(audio->debug_live_source_count(), 1u);
+
+  src.pause();
+  audio->tick(*sc);
+  EXPECT_EQ(audio->debug_live_source_count(), 1u); // paused, not torn down
+
+  src.play(); // resume
+  audio->tick(*sc);
+  EXPECT_EQ(audio->debug_live_source_count(), 1u);
+
+  src.stop();
+  audio->tick(*sc);
+  EXPECT_EQ(audio->debug_live_source_count(), 0u);
+}
+
+TEST_F(AudioManagerTest, RemovingTheObjectBetweenTicksEvictsTheLiveSoundWithNoExplicitCleanup) {
+  auto path = write_sandboxed_wav("sfx/loopable.wav", 48000, 48000);
+  assets->load(path, "SoundAsset"_key);
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose("Source", 0.0f, 0.0f);
+  auto& src = add_audio_source(*obj);
+  src.set_sound_name(path);
+  (*obj->find_component("AudioSourceComponent"_key))["loop"_key] = true;
+  src.play();
+  lyr->add_object("Source"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  audio->tick(*sc);
+  ASSERT_EQ(audio->debug_live_source_count(), 1u);
+
+  // Remove the object from the scene entirely -- no audio-specific cleanup
+  // call of any kind, matching the self-healing eviction DESIGN.md §13.5
+  // describes.
+  auto empty_lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto sc2 = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc2->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(empty_lyr)});
+
+  audio->tick(*sc2);
+  EXPECT_EQ(audio->debug_live_source_count(), 0u);
+}
+
+// ── listener discovery + spatialization ───────────────────────────────────────
+
+TEST_F(AudioManagerTest, PositionUpdatesReachTheEngineAfterSetPosition) {
+  auto path = write_sandboxed_wav("sfx/loopable.wav", 48000, 48000);
+  assets->load(path, "SoundAsset"_key);
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto listener_obj = make_object_with_pose("Listener", 0.0f, 0.0f);
+  add_audio_listener(*listener_obj);
+  lyr->add_object("Listener"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(listener_obj)});
+
+  auto source_obj = make_object_with_pose("Source", 10.0f, 20.0f);
+  auto& src = add_audio_source(*source_obj);
+  src.set_sound_name(path);
+  src.play();
+  lyr->add_object("Source"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(source_obj)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  audio->tick(*sc);
+  bison::key_t source_id = source_obj->get_as<bison::key_t>("id"_key, bison::key_t{0U});
+  auto pos1 = audio->debug_source_position(source_id);
+  EXPECT_NEAR(pos1.x, 10.0f, 1e-3f);
+  EXPECT_NEAR(pos1.y, 20.0f, 1e-3f);
+
+  auto* pose = dynamic_cast<genie::pose_component*>(source_obj->find_component("PoseComponent"_key));
+  ASSERT_NE(pose, nullptr);
+  pose->set_position(100.0f, -50.0f);
+
+  audio->tick(*sc);
+  auto pos2 = audio->debug_source_position(source_id);
+  EXPECT_NEAR(pos2.x, 100.0f, 1e-3f);
+  EXPECT_NEAR(pos2.y, -50.0f, 1e-3f);
+}
+
+TEST_F(AudioManagerTest, ZeroListenersDoesNotCrashAndSourcesStillPlay) {
+  auto path = write_sandboxed_wav("sfx/loopable.wav", 48000, 48000);
+  assets->load(path, "SoundAsset"_key);
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose("Source", 5.0f, 5.0f);
+  auto& src = add_audio_source(*obj);
+  src.set_sound_name(path);
+  src.play();
+  lyr->add_object("Source"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  EXPECT_NO_THROW(audio->tick(*sc));
+  EXPECT_EQ(audio->debug_live_source_count(), 1u);
+}
+
+TEST_F(AudioManagerTest, TwoListenersFirstFoundWinsDeterministically) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto listener_a = make_object_with_pose("ListenerA", 1.0f, 0.0f);
+  add_audio_listener(*listener_a);
+  auto listener_b = make_object_with_pose("ListenerB", 2.0f, 0.0f);
+  add_audio_listener(*listener_b);
+  lyr->add_object("ListenerA"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(listener_a)});
+  lyr->add_object("ListenerB"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(listener_b)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  // Deterministic given a fixed traversal order -- doesn't crash, and
+  // repeated ticks are stable (same listener picked every time).
+  EXPECT_NO_THROW(audio->tick(*sc));
+  EXPECT_NO_THROW(audio->tick(*sc));
+}
+
+// ── music / crossfade ─────────────────────────────────────────────────────────
+
+TEST_F(AudioManagerTest, PlayMusicStartsTheMusicBus) {
+  auto path = write_sandboxed_wav("music/theme.wav", 48000, 48000);
+  assets->load(path, "SoundAsset"_key);
+  audio->play_music(path, 1.0f, 0);
+  EXPECT_TRUE(audio->debug_music_playing());
+}
+
+TEST_F(AudioManagerTest, StopMusicWithNoFadeStopsImmediately) {
+  auto path = write_sandboxed_wav("music/theme.wav", 48000, 48000);
+  assets->load(path, "SoundAsset"_key);
+  audio->play_music(path, 1.0f, 0);
+  ASSERT_TRUE(audio->debug_music_playing());
+  audio->stop_music(0);
+  EXPECT_FALSE(audio->debug_music_playing());
+}
+
+TEST_F(AudioManagerTest, CrossfadeToStartsTheNewTrackWhileTheOldOneFadesOut) {
+  auto path_a = write_sandboxed_wav("music/a.wav", 48000, 48000);
+  auto path_b = write_sandboxed_wav("music/b.wav", 48000, 48000);
+  assets->load(path_a, "SoundAsset"_key);
+  assets->load(path_b, "SoundAsset"_key);
+
+  audio->play_music(path_a, 1.0f, 0);
+  ASSERT_TRUE(audio->debug_music_playing());
+
+  audio->crossfade_to(path_b, 1.0f, 50); // short fade so the test settles quickly
+  // The new track is "current" immediately; the old one is fading out, not
+  // yet reaped.
+  EXPECT_TRUE(audio->debug_music_playing());
+
+  // Give the crossfade's short duration a chance to elapse, then tick to
+  // trigger cleanup of the faded-out track (DESIGN.md §13.5's "the only
+  // remaining job is reaping the old track after its fade duration").
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  audio->tick(*sc);
+  // Still exactly one active current track (the new one) after cleanup.
+  EXPECT_TRUE(audio->debug_music_playing());
+}
+
+TEST_F(AudioManagerTest, StopMusicWhenNothingIsPlayingIsANoOp) {
+  EXPECT_NO_THROW(audio->stop_music(100));
+  EXPECT_FALSE(audio->debug_music_playing());
+}

@@ -1,3 +1,6 @@
 [submodule "extern/wish"]
 	path = extern/wish
 	url = https://github.com/binary-dice-games/wish.git
+[submodule "extern/miniaudio"]
+	path = extern/miniaudio
+	url = https://github.com/mackron/miniaudio.git
