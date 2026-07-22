@@ -31,6 +31,16 @@ namespace bdg::genie {
  * deferred functions each apply their own further no-op contract on top of
  * this shared check (see their own doc comments).
  *
+ * Both `render_viewport_forward()` and `render_viewport_deferred()` draw
+ * any `TextComponent`s in the scene via the same shared, mode-agnostic text
+ * overlay pass (`render_text_overlay()`, `genie_ui_renderer.cpp`), called
+ * right after each one's own composite. This is a deliberate structural
+ * choice, not an implementation detail: DESIGN.md §1's render-mode parity
+ * policy requires every renderable scene-graph capability to work under
+ * every `"render_mode"`, and a single shared implementation is how that's
+ * enforced here rather than by remembering to duplicate logic in both
+ * functions.
+ *
  * @param s  Must actually be a `genie::context` (the session established by
  *           `genie::server`/`genie::standalone`) -- statically downcast
  *           internally to reach `scene_manager`/`asset_manager`/

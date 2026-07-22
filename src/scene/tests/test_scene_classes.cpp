@@ -9,6 +9,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <context/context.hpp>
@@ -33,6 +34,22 @@ class SceneClassesTest : public ::testing::Test {
 // asset_manager_fixture -- needed only by the material_component tests below,
 // which resolve a real asset_manager cache entry.
 struct MaterialComponentTest : public ::testing::Test {
+  wish::sync_context_ptr sync_sess;
+  genie::asset_manager_ptr manager;
+
+  void SetUp() override {
+    genie::register_engine_classes();
+    static std::atomic<uint32_t> next_id{1};
+    sync_sess = std::make_shared<wish::sync_context>(
+        std::in_place, std::make_unique<wish::context>(bison::key_t{next_id.fetch_add(1)}));
+    auto resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
+    manager = genie::asset_manager::instantiate(resource_dir, sync_sess);
+  }
+};
+
+// Mirrors MaterialComponentTest exactly, for text_component's identical
+// lazy-by-name font resolution.
+struct TextComponentTest : public ::testing::Test {
   wish::sync_context_ptr sync_sess;
   genie::asset_manager_ptr manager;
 
@@ -144,6 +161,92 @@ TEST_F(MaterialComponentTest, SetMaterialNameInvalidatesTheCache) {
 
   mat_comp->set_material_name("materials/b.mat");
   EXPECT_EQ(mat_comp->resolved_material(*manager), second.get());
+}
+
+// ── text_component ───────────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, TextComponentBoxDefaultsToZeroCenteredOnOrigin) {
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  ASSERT_NE(text, nullptr);
+  auto local = text->local_rect();
+  EXPECT_FLOAT_EQ(local.min.x, 0.0f);
+  EXPECT_FLOAT_EQ(local.min.y, 0.0f);
+  EXPECT_FLOAT_EQ(local.max.x, 0.0f);
+  EXPECT_FLOAT_EQ(local.max.y, 0.0f);
+}
+
+TEST_F(SceneClassesTest, TextComponentLocalRectIsCenteredOnOrigin) {
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  (*text)["width"_key] = 20.0f;
+  (*text)["height"_key] = 10.0f;
+
+  auto local = text->local_rect();
+  EXPECT_FLOAT_EQ(local.min.x, -10.0f);
+  EXPECT_FLOAT_EQ(local.min.y, -5.0f);
+  EXPECT_FLOAT_EQ(local.max.x, 10.0f);
+  EXPECT_FLOAT_EQ(local.max.y, 5.0f);
+}
+
+TEST_F(SceneClassesTest, TextComponentTintDefaultsToOne) {
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  ASSERT_NE(text, nullptr);
+  EXPECT_FLOAT_EQ((*text)["r"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*text)["g"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*text)["b"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*text)["a"_key].as<float>(), 1.0f);
+}
+
+TEST_F(SceneClassesTest, TextComponentClonePreservesConcreteType) {
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  (*text)["text"_key] = std::string{"Score: 0"};
+
+  dynamic_ptr cloned = text->clone_ptr();
+  auto* cloned_text = dynamic_cast<genie::text_component*>(cloned.get());
+  ASSERT_NE(cloned_text, nullptr);
+  EXPECT_EQ((*cloned_text)["text"_key].as<std::string>(), "Score: 0");
+}
+
+TEST_F(SceneClassesTest, TextComponentStoresANameNotAPointer) {
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  ASSERT_NE(text, nullptr);
+  EXPECT_TRUE((*text)["font_name"_key].is<std::string>());
+}
+
+TEST_F(TextComponentTest, ResolvedFontIsNullWhenNameIsEmpty) {
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  ASSERT_NE(text, nullptr);
+  // Never calls asset_manager::find(): resolved_font() must short-circuit
+  // on an empty name before touching manager.
+  EXPECT_EQ(text->resolved_font(*manager), nullptr);
+}
+
+TEST_F(TextComponentTest, TwoComponentsWithTheSameNameShareTheResolvedFont) {
+  auto font = manager->load("fonts/roboto.ttf", "FontAsset"_key);
+  ASSERT_NE(font, nullptr);
+
+  auto comp_a = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  auto comp_b = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  comp_a->set_font_name("fonts/roboto.ttf");
+  comp_b->set_font_name("fonts/roboto.ttf");
+
+  auto* resolved_a = comp_a->resolved_font(*manager);
+  auto* resolved_b = comp_b->resolved_font(*manager);
+  ASSERT_NE(resolved_a, nullptr);
+  // Same asset_manager cache entry -- not two independent copies.
+  EXPECT_EQ(resolved_a, resolved_b);
+  EXPECT_EQ(resolved_a, font.get());
+}
+
+TEST_F(TextComponentTest, SetFontNameInvalidatesTheCache) {
+  manager->load("fonts/a.ttf", "FontAsset"_key);
+  auto second = manager->load("fonts/b.ttf", "FontAsset"_key);
+
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  text->set_font_name("fonts/a.ttf");
+  ASSERT_NE(text->resolved_font(*manager), nullptr);
+
+  text->set_font_name("fonts/b.ttf");
+  EXPECT_EQ(text->resolved_font(*manager), second.get());
 }
 
 // ── light_component ──────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@
 
 #include "src/assets/asset.hpp"
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/editor/asset_window.hpp"
@@ -21,6 +22,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/ui/viewport.hpp"
 
@@ -33,6 +35,7 @@ void register_engine_classes() {
   register_asset();
   register_texture_asset();
   register_material_asset();
+  register_font_asset();
   register_asset_manager();
 
   // component before its subclasses, then object, layer, scene.
@@ -41,6 +44,7 @@ void register_engine_classes() {
   register_mesh_component();
   register_material_component();
   register_light_component();
+  register_text_component();
   register_object();
   register_layer();
   register_scene();
