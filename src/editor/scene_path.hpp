@@ -27,6 +27,10 @@ struct object_ref {
   bison::key_t object_id;
 };
 
+/// @brief Same scene and same object id -- the only notion of equality
+///        `object_ref` needs (never compared across different scenes).
+bool operator==(const object_ref& a, const object_ref& b);
+
 /**
  * @brief Resolve @p ref against the session's `scene_manager`.
  * @return The object, or `nullptr` if the named scene isn't loaded or

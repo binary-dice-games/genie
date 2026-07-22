@@ -30,6 +30,14 @@ incrementally:
   object-reference picker" gap iteration 2 left open, built on a new
   generic drag-and-drop primitive added to wish's `Element` base class
   (wish had none before this iteration).
+- **Iteration 5** (§13): **reparenting via drag-and-drop** in the Hierarchy
+  window (`reparent_object_command`) and **multi-selection**
+  (`editor_manager`'s selection becomes an ordered set; ctrl-click
+  toggles, shift-click range-selects). Needed a small wish-side change
+  (§13.1) since `Table`/`TableRow` — chosen back in iteration 1 because
+  `TreeNode` has no click signal — bypasses `render_node()`'s per-element
+  dispatch entirely, so iteration 4's generic drag-and-drop mechanism never
+  got a chance to run for a row.
 
 Two architectural rules apply to every editor component, present and
 future, and are enforced by this iteration's design rather than left as
@@ -59,9 +67,7 @@ to genie's normal single-root-`DESIGN.md` convention (see root
 [CLAUDE.md](../../CLAUDE.md)), because the editor is a distinct subsystem
 layered on top of the runtime engine rather than part of it.
 
-**Explicit non-goals (still open after iteration 4):**
-- Reparenting/drag-and-drop in the Hierarchy window (create/remove only).
-- Multi-selection.
+**Explicit non-goals (still open after iteration 5):**
 - Prefabs, scene save/load from the editor itself.
 - Per-component collapse/expand in the Inspector (§9 explains why this was
   tried and reverted).
@@ -1195,3 +1201,156 @@ Closing this needs either a `dynamic_ptr`-typed field added to
 the Inspector learning to reflect one level into a referenced asset's own
 fields — both are real design decisions, not a one-line fix, so left open
 here rather than solved speculatively.
+
+## 13. Reparenting via drag-and-drop + Multi-selection (Iteration 5)
+
+Closes the two non-goals iteration 1 originally called out. Two mostly
+independent pieces sharing one wish-side prerequisite.
+
+### 13.1 The wish prerequisite — `TableRow` couldn't drag or drop
+
+Iteration 4's generic drag-and-drop mechanism (`drag_type`/`drag_payload`/
+`drop_type`, §12's "new wish primitive") is wired into
+`imgui_renderer::render_node()` — called once per element, for *every*
+element. But `Table`'s own render function (`render_table()`,
+`imgui_ui_renderer.cpp`) never calls `render_node()` for its `TableRow`
+children — it draws each row's hit-test `Selectable()` and cell content
+directly, inline (§6's own explanation for why `Table` was chosen over
+`TreeNode` in the first place: real `row_selected`/`row_activated` events).
+A row's own `drag_type`/`drop_type` fields, even if set, were therefore
+silently never checked — the exact same class of gap iteration 4 closed for
+every *other* element type, just one level of indirection deeper.
+
+Fixed in `extern/wish` (see that repo's own commit): the drag/drop block was
+extracted out of `render_node()` into a standalone `handle_drag_drop(node, s)`
+free function (`imgui_renderer.hpp`/`.cpp`), called both from `render_node()`
+(unchanged behavior for every other element) and directly from
+`render_table()`'s row loop, right after each row's own `Selectable()` call
+— exactly mirroring where `render_node()` itself calls it (immediately after
+the per-element dispatch that draws the node's one top-level ImGui item).
+`TableRow` gained no new fields for this — it already inherits
+`drag_type`/`drag_payload`/`drop_type` from `Element` like every other
+element; only the *call site* was missing.
+
+The same commit also added `ctrl`/`shift` booleans to `Table`'s
+`row_selected`/`row_activated` payload (`{index, ctrl, shift}`), captured
+from `ImGui::GetIO()` at the exact frame the click happens — necessary
+because the click is only *enqueued* then (`enqueue_event()`), and by the
+time it's drained (a later frame/message), `ImGuiIO`'s own key state has
+moved on. Needed for multi-selection (§13.3) — a Table-backed list has no
+other way to distinguish a plain click from a ctrl/shift one.
+
+### 13.2 `reparent_object_command` — moving an object, not cloning it
+
+`src/editor/editor_command.hpp/.cpp`. Unlike `remove_object_command`
+(clones before detaching, since the original is being destroyed),
+`reparent_object_command` never clones: the same `dynamic_ptr`
+`remove_collection_entry()` returns from the old parent's collection is the
+exact one `add_child()`/`add_object()` inserts under the new parent, so the
+moved object's own `"id"` and full subtree survive untouched — the property
+§2 exists to guarantee. Built entirely from primitives the create/remove
+pair already established: `remove_collection_entry()`, `object::add_child()`/
+`layer::add_object()`, and the same `attach_object()`/`evict_from_quad_tree()`
+helper pair, called symmetrically in both `redo()` (old → new) and `undo()`
+(new → old).
+
+Deliberately does no validation of its own — self-drop, dropping onto a
+descendant, or a no-op (dropping onto the current parent) are all rejected
+by the caller (`hierarchy_window::on_row_dropped()`, §13.3) *before*
+constructing the command, the same trust boundary `remove_object_command`
+already has with its caller-supplied parent addressing.
+
+### 13.3 `editor_manager` — selection becomes an ordered set
+
+`select()`/`clear_selection()` keep their exact iteration-1 behavior
+(replace-with-one / empty). New: `toggle_selection()` (ctrl-click: add if
+absent, remove if present) and `set_selection()` (shift-click range-select,
+a wholesale replace with a caller-supplied list). Backing storage changed
+from `synchronized<optional<object_ref>>` to
+`synchronized<vector<object_ref>>` (insertion order, no dedup enforced by
+the manager itself). `current_selection()` keeps returning a single
+`optional<object_ref>` — the *primary* selection, defined as the most
+recently added entry (`selected_objects().back()`) — so `inspector_window`,
+the transform gizmo, and viewport click-to-select all keep working exactly
+as before with zero changes: none of them are selection-set-aware, and none
+of them need to be, since "the last thing you clicked" is the same object a
+single `select()` call would have produced pre-iteration-5.
+
+`object_ref` gained `operator==` (`scene_path.hpp`/`.cpp` — same scene, same
+object id) so the selection set and `hierarchy_window`'s own
+`same_object()`/`is_selected()` checks aren't each hand-rolling field
+comparisons.
+
+### 13.4 `hierarchy_window` — driving both from the UI
+
+**Multi-select** (`on_row_selected()`): `row_selected`'s `ctrl`/`shift`
+payload fields (§13.1) route to `toggle_selection()`/`select()` directly. A
+shift-click range-selects from `last_selected_row_` — the last row acted on
+by a plain or ctrl click, *not* moved by a shift-click itself (matching
+Explorer/Finder's own anchor convention) — to the clicked row, via
+`set_selection()`. This has to live here, not in `editor_manager`: computing
+a "range" requires knowing visible row *order*, which only this window (via
+`rows_`) has — `editor_manager` intentionally has no notion of rows.
+`rebuild_table_rows()` now marks every currently-selected row
+(`editor_manager::is_selected()`), not just the primary one.
+
+**Drag-and-drop** (`on_row_dropped()`): every object row carries
+`drag_type`/`drag_payload` (the dragged object's stable id, as a decimal
+string — `scene_name_` is already fixed for this window, so it doesn't need
+to ride along); every row, object *or* layer, carries `drop_type` (dropping
+onto an object row nests under it, onto a layer row makes the object
+top-level of that layer). `row_id_to_index_` maps each row's own
+`TableRow` `__wish_id` to its `rows_` index — the *only* widget-id-driven
+event this window routes to a dynamic set of ids, since every other
+`on_event()` branch matches one of a handful of fixed member ids
+(`window_id_`, `table_id_`, the two button ids). Before constructing a
+`reparent_object_command`, `on_row_dropped()` rejects:
+- a self-drop (`target_idx == src_idx`);
+- a drop onto the dragged object's own descendant — `rows_` is a DFS
+  pre-order walk (§6), so a row's subtree is exactly the contiguous run of
+  rows after it with strictly greater depth, the same property
+  `on_btn_remove_clicked()` (below) reuses;
+- a no-op (the target is already the object's current immediate parent).
+
+**Remove, extended to the whole selection** (`on_btn_remove_clicked()`):
+iterates every selected object, but skips one if *another selected object*
+is its ancestor — that ancestor's own `remove_object_command` already
+deletes the whole subtree (§8's "Remove deletes the selected row and its
+subtree"), so removing a selected descendant separately would try to
+resolve an object that's already gone. Uses the same DFS-contiguous-subtree
+property `on_row_dropped()`'s descendant guard does.
+
+### Verified
+
+9 new `EditorManagerTest` cases (`test_editor_manager.cpp`):
+`reparent_object_command` redo/undo/subtree-and-id-preservation, plus the
+full selection-set API (`select`/`toggle_selection`/`set_selection`/
+`clear_selection`/`current_selection`/`selected_objects`/`is_selected`,
+including that none of it touches the undo/redo stacks). 10 new
+`HierarchyWindowTest` cases (`test_hierarchy_window.cpp`, same
+`tracking_server` + real RMI client harness as every other editor test):
+plain/ctrl/shift-click selection behavior; dropping a row onto another
+object row (nests it, indent proves it) and onto the layer row (promotes to
+top-level); self-drop, own-descendant-drop, and undo/redo for a reparent;
+multi-row remove, including the ancestor-and-descendant-both-selected case
+that exercises the double-removal guard. All 20 `HierarchyWindowTest` cases
+and all 32 `EditorManagerTest` cases pass, and the full `genie` `ctest` suite
+(446 tests) is green.
+
+The wish-side drag/drop and modifier-payload changes were verified against
+`wish`'s own test suite (`test_imgui_renderer.cpp`, all 28 cases;
+`test_drag_drop.cpp`, its pre-existing 4 cases — one of which,
+`DraggingSourceOntoMatchingTargetEmitsDroppedWithPayload`, was already
+failing *before* this iteration in this environment, for a plain `Button`,
+with no `TableRow` involved at all — a pre-existing headless-ImGui-harness
+gap in the underlying `BeginDragDropSource()`/`AcceptDragDropPayload()`
+gesture simulation, not something this iteration introduced or could
+practically root-cause further; flagged here rather than silently left
+unmentioned). A reliable, real-click-simulation test for the row-level
+mechanics this iteration added was not achievable in that same harness for
+the same underlying reason; the `handle_drag_drop()` extraction and its two
+call sites were instead verified by code review and by the fact that
+`hierarchy_window`'s own tests exercise the production `on_row_dropped()`
+logic end-to-end via hand-constructed `"dropped"` events — the same
+established precedent `inspector_window`'s own asset-drop tests (§12) set
+for exactly this class of interaction.

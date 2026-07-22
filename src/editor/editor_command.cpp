@@ -189,6 +189,104 @@ std::string remove_object_command::description() const {
   return "Remove Object";
 }
 
+// ── reparent_object_command ──────────────────────────────────────────────────
+
+reparent_object_command::reparent_object_command(object_ref target, key_t old_parent_layer,
+                                                   std::optional<object_ref> old_parent_object, key_t old_key,
+                                                   key_t new_parent_layer,
+                                                   std::optional<object_ref> new_parent_object, key_t new_key)
+    : target_(target),
+      old_parent_layer_(old_parent_layer),
+      old_parent_object_(old_parent_object),
+      old_key_(old_key),
+      new_parent_layer_(new_parent_layer),
+      new_parent_object_(new_parent_object),
+      new_key_(new_key) {}
+
+void reparent_object_command::redo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  auto* old_lyr = resolve_layer(ctx, target_.scene_name, old_parent_layer_);
+  if (!obj || !old_lyr)
+    return;
+
+  evict_from_quad_tree(*old_lyr, *obj);
+
+  dynamic_ptr moved;
+  if (old_parent_object_) {
+    auto* old_parent_obj = resolve_object(ctx, *old_parent_object_);
+    if (!old_parent_obj)
+      return;
+    moved = remove_collection_entry(*old_parent_obj, "children"_key, old_key_);
+  } else {
+    moved = remove_collection_entry(*old_lyr, "objects"_key, old_key_);
+  }
+  if (!moved)
+    return;
+
+  auto* new_lyr = resolve_layer(ctx, target_.scene_name, new_parent_layer_);
+  if (!new_lyr)
+    return;
+
+  if (new_parent_object_) {
+    auto* new_parent_obj = resolve_object(ctx, *new_parent_object_);
+    if (!new_parent_obj)
+      return;
+    new_parent_obj->add_child(new_key_, moved);
+  } else {
+    new_lyr->add_object(new_key_, moved);
+  }
+
+  if (ctx.scene_manager) {
+    auto sc = ctx.scene_manager->find(target_.scene_name);
+    if (sc)
+      attach_object(*sc, *new_lyr, *obj);
+  }
+}
+
+void reparent_object_command::undo(context& ctx) {
+  auto* obj = resolve_object(ctx, target_);
+  auto* new_lyr = resolve_layer(ctx, target_.scene_name, new_parent_layer_);
+  if (!obj || !new_lyr)
+    return;
+
+  evict_from_quad_tree(*new_lyr, *obj);
+
+  dynamic_ptr moved;
+  if (new_parent_object_) {
+    auto* new_parent_obj = resolve_object(ctx, *new_parent_object_);
+    if (!new_parent_obj)
+      return;
+    moved = remove_collection_entry(*new_parent_obj, "children"_key, new_key_);
+  } else {
+    moved = remove_collection_entry(*new_lyr, "objects"_key, new_key_);
+  }
+  if (!moved)
+    return;
+
+  auto* old_lyr = resolve_layer(ctx, target_.scene_name, old_parent_layer_);
+  if (!old_lyr)
+    return;
+
+  if (old_parent_object_) {
+    auto* old_parent_obj = resolve_object(ctx, *old_parent_object_);
+    if (!old_parent_obj)
+      return;
+    old_parent_obj->add_child(old_key_, moved);
+  } else {
+    old_lyr->add_object(old_key_, moved);
+  }
+
+  if (ctx.scene_manager) {
+    auto sc = ctx.scene_manager->find(target_.scene_name);
+    if (sc)
+      attach_object(*sc, *old_lyr, *obj);
+  }
+}
+
+std::string reparent_object_command::description() const {
+  return "Reparent Object";
+}
+
 // ── add_component_command ────────────────────────────────────────────────────
 
 add_component_command::add_component_command(object_ref target, key_t component_class)

@@ -17,6 +17,7 @@
 
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -68,6 +69,36 @@ class context;
  * expand/collapse on a non-leaf row. Collapsed state is server-side only
  * (`collapsed_`, keyed by object id or layer key), never a client-visible
  * field.
+ *
+ * ## Multi-selection
+ *
+ * `row_selected`'s payload now carries `ctrl`/`shift` (wish's `Table`, see
+ * its own DESIGN.md-adjacent doc comment). A plain click calls
+ * `editor_manager::select()` (replace-with-one, as before); ctrl-click calls
+ * `toggle_selection()`; shift-click range-selects from `last_selected_row_`
+ * (the last row acted on by a plain or ctrl click -- not moved by a
+ * shift-click itself, matching Explorer/Finder's own anchor convention) to
+ * the clicked row, via `set_selection()` -- `editor_manager` has no notion
+ * of row order, so only this window (which owns `rows_`) can compute the
+ * range. `rebuild_table_rows()` marks every currently-selected row
+ * (`editor_manager::is_selected()`), not just the primary one.
+ *
+ * ## Reparenting via drag-and-drop
+ *
+ * Every object row is a drag source (`drag_type`/`drag_payload` carrying its
+ * `object_ref::object_id` as a decimal string -- `scene_name_` is already
+ * fixed for this window, so it doesn't need to ride along); every row
+ * (object or layer) is a drop target (`drop_type`) -- dropping onto an
+ * object row nests the dragged object under it, dropping onto a layer row
+ * makes it a top-level object of that layer. `row_id_to_index_` maps each
+ * row's own `__wish_id` to its `rows_` index so `on_event()`'s `"dropped"_key`
+ * branch can find the target row by widget id (the *only* widget-id-driven
+ * event this window routes to a *dynamic* set of ids, unlike the fixed
+ * `window_id_`/`table_id_`/button ids). `on_row_dropped()` rejects a
+ * self-drop and a drop onto the dragged object's own descendant (`rows_` is
+ * a DFS pre-order walk, so a subtree is always a contiguous index range) and
+ * is a no-op if the drop wouldn't actually change the object's parent,
+ * before building a `reparent_object_command`.
  */
 class hierarchy_window : public wish::form {
  public:
@@ -115,10 +146,11 @@ class hierarchy_window : public wish::form {
   void refresh_from_scene(context& gs);
   void append_object_rows(std::vector<hierarchy_row>& rows, object& obj, bison::key_t own_key,
                            bison::key_t layer_key, std::optional<object_ref> parent_object, int depth);
-  void rebuild_table_rows(context& gs, const std::optional<object_ref>& selection);
+  void rebuild_table_rows(context& gs, const std::vector<object_ref>& selected);
 
   void on_row_selected(context& gs, const bison::dynamic& payload);
   void on_row_activated(context& gs, const bison::dynamic& payload);
+  void on_row_dropped(context& gs, bison::key_t target_widget_id, const bison::dynamic& payload);
   void on_btn_create_clicked(context& gs);
   void on_btn_remove_clicked(context& gs);
 
@@ -144,10 +176,21 @@ class hierarchy_window : public wish::form {
   /// `get_tree()`/`get_widget()`). Erased and repopulated every rebuild,
   /// same lifecycle as `row_wish_ids_`.
   std::vector<std::string> row_ui_paths_;
+  /// Maps each row's own `TableRow` `__wish_id` (from `row_wish_ids_`) to its
+  /// index in `rows_`, so `on_event()`'s `"dropped"_key` branch can resolve
+  /// the drop's target row -- see the class doc comment's "Reparenting via
+  /// drag-and-drop" section. Erased and repopulated every rebuild, same
+  /// lifecycle as `row_wish_ids_`.
+  std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> row_id_to_index_;
 
   bison::key_t scene_name_;
   std::vector<hierarchy_row> rows_;
   std::unordered_set<bison::key_t, bison::key_t, bison::key_t> collapsed_;
+  /// Anchor row for shift-click range-select -- the last row acted on by a
+  /// plain or ctrl click (never moved by a shift-click itself). `-1` means
+  /// no anchor yet (a shift-click before any other click is treated as a
+  /// plain select of just the clicked row).
+  int32_t last_selected_row_ = -1;
 
   subscription_id scene_changed_sub_{0};
   subscription_id select_sub_{0};
