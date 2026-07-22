@@ -54,6 +54,8 @@ add_library(genie_server STATIC
   assets/texture_asset.cpp
   assets/material_asset.hpp
   assets/material_asset.cpp
+  assets/font_asset.hpp
+  assets/font_asset.cpp
   assets/asset_manager.hpp
   assets/asset_manager.cpp
   events/event.hpp
@@ -83,6 +85,8 @@ add_library(genie_server STATIC
   scene/material_component.cpp
   scene/light_component.hpp
   scene/light_component.cpp
+  scene/text_component.hpp
+  scene/text_component.cpp
   scene/object.hpp
   scene/object.cpp
   scene/layer.hpp

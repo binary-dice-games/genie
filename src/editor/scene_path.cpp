@@ -13,6 +13,10 @@ namespace bdg::genie {
 
 using namespace bdg::bison;
 
+bool operator==(const object_ref& a, const object_ref& b) {
+  return a.scene_name.id == b.scene_name.id && a.object_id.id == b.object_id.id;
+}
+
 object* resolve_object(context& ctx, const object_ref& ref) {
   if (!ctx.scene_manager)
     return nullptr;

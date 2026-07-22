@@ -25,6 +25,20 @@ render target for post-processing.
 - Networked multiplayer beyond what wish's RMI transport already gives for
   free (a single client driving a single session is the target topology).
 
+**Render-mode parity policy** (project-wide, not tied to this or any single
+iteration): a `Viewport` picks a `"render_mode"` (§6) -- `Forward` (§7) and
+`Deferred` (§12) today, whatever gets added later -- and any renderable
+scene-graph capability genie adds (text, a future particle/effects
+component, ...) must work under **every** `render_mode`, not just whichever
+one was easiest to prototype against. "Forward first, deferred later" is not
+an acceptable end state for a shipped feature. In practice this means
+preferring a single, mode-agnostic implementation over duplicating draw
+logic separately inside `render_viewport_forward()`/`render_viewport_deferred()`
+whenever the feature doesn't inherently need per-pass GPU work -- §7.6's text
+overlay is the concrete example: one function, called from both, so a third
+render mode added later gets text for free instead of needing someone to
+remember to wire it up twice.
+
 ---
 
 ## 2. `genie::context` — session state
@@ -250,6 +264,20 @@ by the same CI run, without needing real ARM/wasm hardware.
   deferred path (§12) uses one fixed pair of geometry/lighting shaders for
   everything; `shader` remains reserved as the extension point for a
   future per-material shader variant system).
+- `class font_asset : public asset` — field `std::string path` (relative
+  TTF/OTF path, sandboxed the same way `texture_asset::path` is) and `float
+  size` (default `16.0`, the base pixel size to rasterize at, before any
+  camera/object-transform scaling a consumer applies on top — see
+  `text_component`, §5, and §7.6's scaling formula). The resolved `ImFont*`
+  is, like `texture_asset::texture_id_`, a plain C++ member, never a bison
+  field — font handles are per-renderer/per-atlas state, meaningless to
+  serialize. `load_contents()` validates the file's leading bytes against
+  the known SFNT/OpenType signatures (`0x00010000`, `"OTTO"`, `"true"`,
+  `"typ1"`, `"ttcf"`) rather than a full parse — deliberately avoids adding
+  a font-parsing dependency, since real glyph rasterization can only happen
+  later anyway, on the render thread, through a renderer's own
+  `wish::imgui_renderer::get_or_load_font()` (§7.6), never on
+  `asset_manager`'s background worker.
 - `class asset_manager : public bison::dynamic` — behavior-only singleton
   service (empty-fields prototype, like `file_service`/`style_service`),
   registered as `"__GenieAssetManager"` and special-cased in
@@ -361,6 +389,27 @@ register in the `"genie"` namespace.
     than stored redundantly. No spatial index of its own (unlike mesh
     cells, lights are never inserted into `layer`'s quad-tree) — §12.2 has
     the full rationale.
+  - `class text_component : public component` — a world-space text label:
+    a box, a string, a tint, and a font reference, drawn by §7.6's shared
+    text overlay pass. Fields: `float width`/`height` (default `0`,
+    world-space size of the text box, **centered on the owning object's
+    local origin** — same convention as `mesh_component::width`/`height`;
+    position/rotation/scale come from `pose_component`, not a separate
+    offset field), `std::string text` (default `""`), `std::string
+    font_name` (default `""` — the same lookup name passed to
+    `asset_manager::load()`/`find()` for the `"FontAsset"_key` class), and
+    `float r`/`g`/`b`/`a` (default `1.0` each, mirroring `material_asset`'s
+    tint). Like `material_component::material_name`, `font_name` is a name,
+    not a `dynamic_ptr` — the same asset_manager-caching-is-the-only-sharing-
+    mechanism rule the paragraph below states applies here too.
+    `resolved_font(asset_manager&)` resolves and caches the referenced
+    `font_asset` lazily in a non-serialized `resolved_font_` member,
+    invalidated by `set_font_name()` — line-for-line
+    `material_component::resolved_material()`'s pattern. No spatial index
+    of its own, for the same reason `light_component` has none: a text
+    label has no mesh-cell shape to hang a quad-tree entry off of; §7.6's
+    overlay pass walks `layer::for_each_descendant()` and culls each text
+    object's world AABB against the camera rect directly instead.
 
 **Referencing assets from the scene tree.** Any field anywhere in the scene
 tree (`component`s, `object`, `layer`, `scene`) that refers to an asset
@@ -793,6 +842,92 @@ This keeps `render_viewport` backend-agnostic (no SDL dependency) while
 still landing on the same "flat per-channel brightness multiply"
 approximation the open item accepted, rather than true per-pixel gamma
 correction (still future work if genie ever adopts SDL3's GPU API).
+
+### 7.6 Text overlay (shared, mode-agnostic — all render modes)
+
+`text_component`s (§5) are drawn by one function,
+`render_text_overlay()` (`genie_ui_renderer.cpp`), called from **both**
+`render_viewport_forward()` and `render_viewport_deferred()` right after
+each one's own composite `ImGui::Image()`/`ImGui::ImageWithBg()` call — not
+from `render_viewport()`'s dispatcher itself, since neither mode function
+has any other way to report back where its composite landed on screen
+except by the caller reading `ImGui::GetItemRectMin()` immediately
+afterward (the same thing `draw_and_handle_gizmo()`, called right after
+text in both functions, already does for its own gizmo overlay). This one-
+function-called-twice shape is the concrete instance of §1's render-mode
+parity policy: there is no separate "deferred text" implementation to keep
+in sync, and a third render mode added later only needs the same one call
+added after its own composite.
+
+**Why an overlay, not baked into either path's offscreen texture.** The
+forward path's mesh quads and the deferred path's lit result are each
+their own offscreen render — genie's own manually-built `ImDrawList` (via
+`imgui_renderer::begin_render_target()`/`flush_draw_list()`) for forward,
+raw `SDL_GPU` passes through `deferred_capable_renderer` for deferred.
+Baking text into *either* would mean either building a whole new font-
+atlas-sampling GPU shader pipeline for the deferred path (glyph rendering
+fundamentally needs ImGui's own font atlas, which the deferred path's
+custom pipelines have no access to) or adding brand-new
+`begin_render_target()`/`flush_draw_list()` support to `sdl3_gpu_renderer`
+(§12.5) just for this. Instead, `render_text_overlay()` draws directly onto
+the *current window's* draw list via `ImGui::GetWindowDrawList()` — the
+same draw list every other wish widget already flows through at
+`end_frame()` on every backend — so it needs no new render-target/flush
+support anywhere and no new shader.
+
+**Deliberate trade-off**: text drawn this way lands *after* each path's
+composite, so it is not affected by the `"gamma"` post-process tint (§7.5)
+and is never lit by the deferred lighting pass (§12.6) — it is effectively
+an unlit, always-crisp overlay in both modes alike. This is a consistent
+simplification (identical in both modes, not an asymmetry between them),
+accepted for the same reason §7.5's gamma approximation was: it avoids a
+disproportionate amount of new GPU work for a cosmetic difference. Revisit
+if a scene ever specifically wants text affected by scene lighting/post-
+process.
+
+**Per-object algorithm**, run once per visible layer via
+`layer::for_each_descendant()` (no quad-tree — see §5's `text_component`
+entry for why):
+1. Skip if the object has no `TextComponent`, or its `"text"` field is
+   empty.
+2. `resolved_font(asset_manager&)` (§5) → skip if null (no `font_name`, or
+   the name doesn't resolve to a loaded `font_asset`).
+3. `resolve_font()` (mirrors §7.4's `resolve_texture()` exactly) → calls
+   `imgui_renderer::get_or_load_font(path, size)` → skip if null (not
+   uploaded to the GPU yet this frame — the same first-load contract
+   `resolve_texture()` already has for images, and every `get_or_load_font()`
+   implementation documents explicitly).
+4. `text_component::local_rect()` (§5) → `object::world_transform()` →
+   `transform2d::transform_rect()` for a rotation-aware world AABB, exactly
+   like `layer::rebuild_quad_tree()` uses for mesh cells (§7.3).
+5. **Cull**: skip if that world AABB doesn't intersect the viewport's
+   current camera rect (a direct per-object `rect::intersects()` call — no
+   spatial index, since layers only index mesh cells).
+6. Convert the AABB's corners to screen space via the same `to_screen()`
+   math the mesh loop uses, then offset by `ImGui::GetItemRectMin()` (the
+   composited image's on-screen position) to get absolute screen
+   coordinates.
+7. **Font pixel size**: `font_asset::size` (its base pixel size) times the
+   ratio of the box's on-screen height to its local height. This single
+   ratio folds in camera zoom, the object's own `pose_component` scale, and
+   rotation-driven AABB growth all at once — text visually scales with the
+   camera and the object's transform, per the chosen design (as opposed to
+   a fixed on-screen pixel size).
+8. Tint via `ImGui::ColorConvertFloat4ToU32` from the component's
+   `r`/`g`/`b`/`a` fields, same call `material_asset`'s tint already uses.
+9. `ImDrawList::PushClipRect()` to the box's absolute screen rect
+   (**not** intersected with whatever clip rect the enclosing window/layout
+   currently has active — passing `intersect_with_current_clip_rect=false`
+   is required, not cosmetic: an ancestor's unrelated, possibly much
+   smaller or differently-positioned clip rect would otherwise silently AND
+   away this box and discard the text entirely, which is exactly what
+   happened during development until this was caught by a vertex-count
+   assertion in `test_genie_ui_renderer.cpp`), then `AddText(font, px,
+   abs_min, tint, text, nullptr, wrap_width)` with `wrap_width` = the box's
+   screen width, then `PopClipRect()`. `AddText`'s `wrap_width` handles
+   horizontal word-wrap; the pushed clip rect is what keeps text inside the
+   box on the height axis, since ImGui has no built-in vertical
+   line-count cutoff.
 
 ---
 
@@ -1334,6 +1469,19 @@ submodules were available; see §12.8's "what a real build caught"):
 - `get_or_load_texture()`: stb_image decode + `SDL_GPU` texture upload via
   a transfer buffer (a different `ImTextureID` handle shape than
   `sdl3_renderer`'s `SDL_Texture*`).
+- `get_or_load_font()` (added for §7.6's text overlay): unlike
+  `sdl3_renderer::get_or_load_font()`, needs **no** `Clear()`/`Build()`/
+  device-object-recreate cycle. The vendored `imgui_impl_sdlgpu3` backend
+  already implements ImGui's dynamic-texture model —
+  `ImGui_ImplSDLGPU3_Init()` sets `ImGuiBackendFlags_RendererHasTextures`
+  itself, and the older `ImGui_ImplSDLGPU3_CreateFontsTexture()`/
+  `DestroyFontsTexture()` functions were removed when that support was
+  added — so `io.Fonts->AddFontFromFileTTF()` is valid to call directly at
+  any time, and the new font atlas texture is uploaded automatically the
+  next time `end_frame()`'s existing `ImGui_ImplSDLGPU3_PrepareDrawData()`
+  call walks `ImDrawData::Textures`; no extra call needed anywhere in this
+  class. Still returns `nullptr` on the call that adds the font, matching
+  every other backend's "ready next frame" contract.
 - `begin_render_target()`/`end_render_target()`/`flush_draw_list()` (the
   old forward-only virtuals): left at `imgui_renderer`'s base no-op —
   not required for deferred rendering; only needed if a `Forward`-mode
@@ -1482,6 +1630,12 @@ the shader stage to stay unique.
   out to need one small, additive extension to a *different* genie-owned
   struct (`gpu_shader_desc::glsl_es300_source`, §12.10) that this note didn't
   anticipate, and WebGL2 MRT instead of WebGPU (§12.10 explains why).
+- **Text is never lit, and ignores `"gamma"`, under `Deferred` too** —
+  §7.6's text overlay draws after this pipeline's lit-result composite, so
+  it never goes through the lighting pass. Deliberate (§7.6 has the
+  rationale) and identical to the forward path's own text handling, not a
+  deferred-specific gap — listed here only because someone debugging
+  "why doesn't my light affect this label" would otherwise look here first.
 
 ### 12.9 Verification
 

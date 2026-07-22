@@ -5,6 +5,7 @@
 
 #ifdef WISH_IMGUI_ENABLED
 
+#include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/editor/editor_command.hpp"
@@ -17,6 +18,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/server/genie_context.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -75,6 +77,33 @@ ImTextureID resolve_texture(wish::imgui_renderer& r, texture_asset& tex, const w
   ImTextureID id = r.get_or_load_texture(full_path.string(), s.resource_dir, &s.embedded_crc32s);
   tex.set_texture_id(id);
   return id;
+}
+
+const std::vector<std::string>& font_extensions() {
+  static const std::vector<std::string> kExtensions{"ttf", "otf"};
+  return kExtensions;
+}
+
+/// @brief Resolves and loads @p fa's font if it isn't already cached on the
+///        instance, mirroring `resolve_texture()`'s exact shape. A null
+///        return means "not ready this frame" -- the first call for a new
+///        (path, size) pair on any backend schedules the load and returns
+///        null; the caller must skip drawing that frame, same as
+///        `resolve_texture()`'s `if (!quad_tex) continue;` convention.
+ImFont* resolve_font(wish::imgui_renderer& r, font_asset& fa, const wish::context& s) {
+  if (fa.font())
+    return fa.font();
+  auto path = fa.get_as<std::string>("path"_key, "");
+  if (path.empty())
+    return nullptr;
+  auto full_path = wish::file_service::resolve_or_fetch(
+      path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, font_extensions());
+  if (full_path.empty())
+    return nullptr;
+  ImFont* font = r.get_or_load_font(full_path.string(), fa.get_as<float>("size"_key, 16.0f));
+  if (font)
+    fa.set_font(font);
+  return font;
 }
 
 // ── Transform gizmo (iteration 3, DESIGN.md) ─────────────────────────────
@@ -650,7 +679,7 @@ void try_select_object_at(context& gs, scene& sc, key_t scene_name, vec2 world_p
     return;
   object_ref ref{scene_name, obj->get_as<key_t>("id"_key, key_t{0U})};
   auto current = gs.editor_manager->current_selection();
-  if (current && current->scene_name.id == ref.scene_name.id && current->object_id.id == ref.object_id.id)
+  if (current && *current == ref)
     return; // Already selected -- avoid a redundant select()/event churn.
   gs.editor_manager->select(ref);
 }
@@ -781,6 +810,105 @@ void draw_and_handle_gizmo(
       state.handle = gizmo_handle::camera_zoom;
     }
   }
+}
+
+// ── Text overlay (shared, mode-agnostic -- DESIGN.md §7.6) ───────────────
+//
+// Called from *both* render_viewport_forward() and render_viewport_deferred()
+// right after each one's own composite ImGui::ImageWithBg() call, so text
+// rendering has exactly one implementation instead of two that could drift
+// out of sync -- see DESIGN.md §1's render-mode parity policy. Draws
+// directly onto the current window's draw list (the same one every other
+// wish widget already flows through at end_frame()), rather than baking
+// into either path's pre-composite offscreen texture, so it needs no new
+// render-target/flush support on any backend, at the deliberate cost of
+// text being unaffected by the `"gamma"` post-process and never lit by the
+// deferred pass's lighting -- see the doc comment on render_viewport() for
+// the full rationale.
+
+/// @brief Draws every visible `TextComponent` in @p sc, culled against the
+///        current camera rect, on top of whatever the caller already
+///        composited into the Viewport's on-screen rect.
+///
+/// Must be called immediately after the caller's own `ImGui::ImageWithBg()`/
+/// `ImGui::Image()` composite call (before any other widget call) -- like
+/// `draw_and_handle_gizmo()`, it reads `ImGui::GetItemRectMin()` to find
+/// that image's on-screen position, since neither `render_viewport_forward()`
+/// nor `render_viewport_deferred()` has any other way to report it back
+/// through their `void` return type.
+void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float width, float height, float camera_x,
+    float camera_y, float camera_zoom, scene& sc) {
+  const auto& gs = static_cast<const context&>(s);
+  asset_manager* am = gs.asset_manager.get();
+  if (!am)
+    return;
+
+  ImVec2 origin = ImGui::GetItemRectMin();
+  float half_w = (width * 0.5f) / camera_zoom;
+  float half_h = (height * 0.5f) / camera_zoom;
+  rect camera_rect{{camera_x - half_w, camera_y - half_h}, {camera_x + half_w, camera_y + half_h}};
+
+  auto to_screen = [&](vec2 world) {
+    return ImVec2(
+        origin.x + (world.x - camera_x) * camera_zoom + width * 0.5f,
+        origin.y + (world.y - camera_y) * camera_zoom + height * 0.5f);
+  };
+
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.get_as<bool>("visible"_key, true))
+      return;
+    lyr.for_each_descendant([&](object& obj) {
+      auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key));
+      if (!text)
+        return;
+      const auto& str = text->get_as<std::string>("text"_key, "");
+      if (str.empty())
+        return;
+
+      font_asset* fa = text->resolved_font(*am);
+      if (!fa)
+        return;
+      ImFont* font = resolve_font(r, *fa, s);
+      if (!font)
+        return;
+
+      rect local_box = text->local_rect();
+      transform2d world = obj.world_transform();
+      rect world_box = world.transform_rect(local_box);
+      if (!camera_rect.intersects(world_box))
+        return;
+
+      ImVec2 abs_min = to_screen(world_box.min);
+      ImVec2 abs_max = to_screen(world_box.max);
+
+      // Folds camera zoom, the object's own pose_component scale, and
+      // rotation-driven AABB growth into one ratio: how much the box grew
+      // on screen vs. its local size.
+      float local_h = local_box.max.y - local_box.min.y;
+      float scale = local_h > 0.0f ? (abs_max.y - abs_min.y) / local_h : camera_zoom;
+      float px = fa->get_as<float>("size"_key, 16.0f) * scale;
+
+      float tint_r = text->get_as<float>("r"_key, 1.0f);
+      float tint_g = text->get_as<float>("g"_key, 1.0f);
+      float tint_b = text->get_as<float>("b"_key, 1.0f);
+      float tint_a = text->get_as<float>("a"_key, 1.0f);
+      ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(tint_r, tint_g, tint_b, tint_a));
+
+      // Word-wraps at the box width (AddText's wrap_width); the pushed clip
+      // rect is what keeps text inside the box on the height axis, since
+      // ImGui has no built-in vertical line-count cutoff. Not intersected
+      // with whatever clip rect the enclosing window/layout happens to have
+      // active (`intersect_with_current_clip_rect=false`) -- this box is
+      // itself the entire desired clip region, computed from the object's
+      // own world position/size, and must not be silently narrowed by an
+      // unrelated ancestor's clip rect (e.g. a scrolled/undersized parent).
+      dl->PushClipRect(abs_min, abs_max, false);
+      dl->AddText(font, px, abs_min, tint, str.c_str(), nullptr, abs_max.x - abs_min.x);
+      dl->PopClipRect();
+    });
+  });
 }
 
 #if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED)
@@ -1022,6 +1150,8 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   ImGui::ImageWithBg(
       target_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
 
+  render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }
 
@@ -1233,6 +1363,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
   ImGui::ImageWithBg(
       lit_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+
+  render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
 
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }

@@ -12,6 +12,7 @@
 // nothing deferred-specific to assert.
 #include <gtest/gtest.h>
 
+#include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
@@ -22,6 +23,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/genie_server.hpp"
 
@@ -177,6 +179,29 @@ class mock_deferred_renderer : public wish::imgui_renderer, public genie::deferr
     return id;
   }
 
+  // Real, already-`Build()`'d font from the test's own ImGui context --
+  // same role as mock_scene_renderer's identical override in
+  // test_genie_ui_renderer.cpp, so render_text_overlay()'s AddText() call
+  // produces real glyph vertices under the deferred path too.
+  ImFont* get_or_load_font(const std::string&, float) override {
+    auto& fonts = ImGui::GetIO().Fonts->Fonts;
+    return fonts.empty() ? nullptr : fonts[0];
+  }
+
+  // Not overridden by the rest of this mock (deferred rendering never calls
+  // these), but needed for the parity test below, which exercises the SAME
+  // renderer instance under render_mode: Forward too -- mirrors
+  // mock_scene_renderer's implementation exactly; the offscreen target
+  // itself is discarded (flush_draw_list() is a no-op) since these tests
+  // only care that the shared text overlay pass ran, not mesh-quad output.
+  ImTextureID begin_render_target(int w, int h) override {
+    (void)w;
+    (void)h;
+    return ImTextureID{0xBEEF};
+  }
+  void end_render_target() override {}
+  void flush_draw_list(ImDrawList&, int, int) override {}
+
   std::vector<genie::gpu_pass_desc> pass_descs;
   std::vector<draw_record> draws;
   std::unordered_map<std::string, ImTextureID> texture_ids;
@@ -199,6 +224,10 @@ class RenderViewportDeferredTest : public ::testing::Test {
     io.IniFilename = nullptr;
     io.DisplaySize = ImVec2(800.0f, 600.0f);
     io.DeltaTime = 1.0f / 60.0f;
+    // See test_genie_ui_renderer.cpp's identical comment: explicit, rather
+    // than relying on GetTexDataAsRGBA32()/Build() to implicitly add a
+    // default font.
+    io.Fonts->AddFontDefault();
     unsigned char* pixels;
     int fw, fh;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &fw, &fh);
@@ -294,6 +323,40 @@ std::shared_ptr<wish::ui_element> make_deferred_viewport(
   (*vp)["height"_key] = height;
   (*vp)["scene"_key] = scene;
   (*vp)["render_mode"_key] = "Deferred"_key;
+  return vp;
+}
+
+// Mirrors test_genie_ui_renderer.cpp's build_text_test_scene() -- a single
+// TextComponent object referencing a FontAsset, saved/reloaded as
+// "TextScene". Used by the forward/deferred parity test below.
+void build_text_test_scene(genie::context& gs) {
+  gs.asset_manager->load("fonts/test.ttf", "FontAsset"_key);
+
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  (*text)["width"_key] = 40.0f;
+  (*text)["height"_key] = 20.0f;
+  (*text)["text"_key] = std::string{"Hello"};
+  text->set_font_name("fonts/test.ttf");
+  obj->set_component("TextComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(text)});
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Label"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  sc->save("text_scene.bin", gs.resource_dir);
+  ASSERT_NE(gs.scene_manager->load("text_scene.bin", "TextScene"_key), nullptr);
+}
+
+std::shared_ptr<wish::ui_element> make_text_viewport(bison::key_t render_mode) {
+  auto vp = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
+  (*vp)["width"_key] = int32_t{200};
+  (*vp)["height"_key] = int32_t{200};
+  (*vp)["scene"_key] = std::string{"TextScene"};
+  (*vp)["render_mode"_key] = render_mode;
   return vp;
 }
 
@@ -479,6 +542,55 @@ TEST_F(RenderViewportDeferredTest, ForwardModeIgnoresDeferredCapabilityEvenIfRen
   EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
   EXPECT_TRUE(renderer.pass_descs.empty());
   EXPECT_TRUE(renderer.draws.empty());
+
+  c.disconnect();
+  srv.stop();
+}
+
+// ── Text overlay parity (DESIGN.md §1's render-mode parity policy) ───────────
+
+// The structural proof that text rendering is NOT forward-only: the exact
+// same scene, rendered through the exact same renderer instance, produces
+// a text draw under both render_mode values -- because both dispatch paths
+// call the one shared render_text_overlay() implementation, not two
+// separately-maintained ones that could drift out of sync.
+TEST_F(RenderViewportDeferredTest, TextOverlayRendersUnderBothForwardAndDeferredRenderMode) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_text_test_scene(*gs);
+
+  mock_deferred_renderer renderer;
+
+  int vtx_before = 0, vtx_forward = 0, vtx_deferred = 0;
+
+  // Both paths' composite (ImGui::ImageWithBg()) always adds exactly one
+  // quad (4 vertices) to the window draw list on its own, regardless of
+  // text -- assert strictly more than that baseline so this proves the
+  // text glyphs themselves drew under both modes, not just each composite.
+  auto vp_forward = make_text_viewport("Forward"_key);
+  in_frame([&] {
+    vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    genie::render_viewport(renderer, *vp_forward, *gs);
+    vtx_forward = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+  });
+  EXPECT_GT(vtx_forward - vtx_before, 4);
+
+  auto vp_deferred = make_text_viewport("Deferred"_key);
+  in_frame([&] {
+    vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    genie::render_viewport(renderer, *vp_deferred, *gs);
+    vtx_deferred = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+  });
+  EXPECT_GT(vtx_deferred - vtx_before, 4);
 
   c.disconnect();
   srv.stop();

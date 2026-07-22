@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/events/event.hpp"
@@ -11,6 +12,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/genie_server.hpp"
 
@@ -84,6 +86,16 @@ class mock_scene_renderer : public wish::imgui_renderer {
     idx_count = draw_list.IdxBuffer.Size;
   }
 
+  // Returns a real, already-`Build()`'d font from the test's own ImGui
+  // context (RenderViewportTest::SetUp() builds the default atlas via
+  // GetTexDataAsRGBA32()) regardless of path/size, so render_text_overlay()'s
+  // ImDrawList::AddText() call produces real glyph vertices instead of
+  // dereferencing a dangling fake ImFont*.
+  ImFont* get_or_load_font(const std::string&, float) override {
+    auto& fonts = ImGui::GetIO().Fonts->Fonts;
+    return fonts.empty() ? nullptr : fonts[0];
+  }
+
   std::unordered_map<std::string, ImTextureID> texture_ids;
   uint64_t next_texture_id = 1;
   bool flushed = false;
@@ -129,6 +141,13 @@ class RenderViewportTest : public ::testing::Test {
     io.IniFilename = nullptr;
     io.DisplaySize = ImVec2(800.0f, 600.0f);
     io.DeltaTime = 1.0f / 60.0f;
+    // Explicit, rather than relying on GetTexDataAsRGBA32()/Build() to
+    // implicitly add a default font -- mock_scene_renderer::get_or_load_font()
+    // needs a real, non-empty io.Fonts->Fonts to hand back to
+    // render_text_overlay(), same as every real backend's own setup()
+    // explicitly calls AddFontDefault()/AddFontFromFileTTF() rather than
+    // assuming one materializes on its own.
+    io.Fonts->AddFontDefault();
     unsigned char* pixels;
     int fw, fh;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &fw, &fh);
@@ -203,6 +222,32 @@ void build_test_scene(genie::context& gs) {
 
   sc->save("scene.bin", gs.resource_dir);
   ASSERT_NE(gs.scene_manager->load("scene.bin", "TestScene"_key), nullptr);
+}
+
+// Builds a scene with one layer and one object at the world origin carrying
+// a TextComponent (a 40x20 box, string @p text_value) referencing a
+// FontAsset, saved and reloaded as "TextScene" -- mirrors build_test_scene()'s
+// save/load-through-scene_manager convention.
+void build_text_test_scene(genie::context& gs, const std::string& text_value = "Hello") {
+  gs.asset_manager->load("fonts/test.ttf", "FontAsset"_key);
+
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  (*text)["width"_key] = 40.0f;
+  (*text)["height"_key] = 20.0f;
+  (*text)["text"_key] = text_value;
+  text->set_font_name("fonts/test.ttf");
+  obj->set_component("TextComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(text)});
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Label"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  sc->save("text_scene.bin", gs.resource_dir);
+  ASSERT_NE(gs.scene_manager->load("text_scene.bin", "TextScene"_key), nullptr);
 }
 
 std::shared_ptr<wish::ui_element> make_viewport(int32_t width = 200, int32_t height = 200, float camera_x = 0.0f,
@@ -422,6 +467,107 @@ TEST_F(RenderViewportTest, DispatchesSceneWillRenderAndSceneRenderedAroundTheDra
   ASSERT_EQ(order.size(), 2u);
   EXPECT_EQ(order[0], "will"_key);
   EXPECT_EQ(order[1], "done"_key);
+
+  c.disconnect();
+  srv.stop();
+}
+
+// ── Text overlay (shared, mode-agnostic -- DESIGN.md §7.6) ───────────────────
+
+TEST_F(RenderViewportTest, TextComponentDrawsIntoWindowDrawListWhenOnScreen) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_text_test_scene(*gs);
+
+  auto vp = make_viewport(200, 200, 0.0f, 0.0f, 1.0f, 1.0f, "TextScene");
+  mock_scene_renderer renderer;
+
+  int vtx_before = 0, vtx_after = 0;
+  in_frame([&] {
+    vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    genie::render_viewport(renderer, *vp, *gs);
+    vtx_after = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+  });
+
+  // render_viewport()'s composite (ImGui::ImageWithBg()) always adds exactly
+  // one quad (4 vertices) to the window draw list on its own, regardless of
+  // text -- assert strictly more than that baseline so this test actually
+  // proves the text glyphs themselves drew, not just the composite image.
+  EXPECT_GT(vtx_after - vtx_before, 4);
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportTest, TextComponentIsCulledWhenOutsideCameraRect) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_text_test_scene(*gs);
+
+  // The label sits at the world origin; a camera centered far away never
+  // overlaps its box, so it must be culled -- same contract as
+  // layer::query()'s mesh-cell culling, just via a direct rect test.
+  auto vp = make_viewport(200, 200, 10000.0f, 10000.0f, 1.0f, 1.0f, "TextScene");
+  mock_scene_renderer renderer;
+
+  int vtx_before = 0, vtx_after = 0;
+  in_frame([&] {
+    vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    genie::render_viewport(renderer, *vp, *gs);
+    vtx_after = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+  });
+
+  // Only the composite's own quad (4 vertices) should land -- no glyphs.
+  EXPECT_EQ(vtx_after - vtx_before, 4);
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportTest, TextComponentWithEmptyTextDrawsNothing) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_text_test_scene(*gs, /*text_value=*/"");
+
+  auto vp = make_viewport(200, 200, 0.0f, 0.0f, 1.0f, 1.0f, "TextScene");
+  mock_scene_renderer renderer;
+
+  int vtx_before = 0, vtx_after = 0;
+  in_frame([&] {
+    vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    genie::render_viewport(renderer, *vp, *gs);
+    vtx_after = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+  });
+
+  // Only the composite's own quad (4 vertices) should land -- no glyphs.
+  EXPECT_EQ(vtx_after - vtx_before, 4);
 
   c.disconnect();
   srv.stop();

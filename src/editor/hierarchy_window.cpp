@@ -17,6 +17,7 @@
 #include <ui/ui_importer.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <utility>
 
 namespace bdg::genie {
@@ -34,7 +35,24 @@ key_t wish_id_of(const Element& element) {
 bool same_object(const std::optional<object_ref>& a, const std::optional<object_ref>& b) {
   if (!a || !b)
     return false;
-  return a->scene_name.id == b->scene_name.id && a->object_id.id == b->object_id.id;
+  return *a == *b;
+}
+
+// wish drag_type/drop_type tag for reparenting via the Hierarchy window's own
+// rows (see hierarchy_window.hpp's "Reparenting via drag-and-drop" section).
+// Never leaves this file -- purely an internal convention between this
+// window's own drag sources and drop targets.
+constexpr const char* kRowDragType = "HierarchyObject";
+
+// Decodes a row's own drag_payload (an object's stable id, encoded as a
+// decimal string by rebuild_table_rows()) back into a key_t. Returns
+// nullopt for anything that isn't a clean, fully-consumed unsigned integer.
+std::optional<key_t> decode_dragged_object_id(const std::string& payload) {
+  uint32_t id = 0;
+  auto [ptr, ec] = std::from_chars(payload.data(), payload.data() + payload.size(), id);
+  if (ec != std::errc{} || ptr != payload.data() + payload.size())
+    return std::nullopt;
+  return key_t{id};
 }
 
 // TableColumns are stored as NAMED children so dynamic::clear() on the
@@ -220,18 +238,24 @@ void hierarchy_window::refresh_from_scene(context& gs) {
   }
   rows_ = std::move(rows);
 
-  std::optional<object_ref> selection;
+  std::vector<object_ref> selected;
   if (gs.editor_manager)
-    selection = gs.editor_manager->current_selection();
-  rebuild_table_rows(gs, selection);
+    selected = gs.editor_manager->selected_objects();
+  rebuild_table_rows(gs, selected);
 }
 
-void hierarchy_window::rebuild_table_rows(context& gs, const std::optional<object_ref>& selection) {
+void hierarchy_window::rebuild_table_rows(context& gs, const std::vector<object_ref>& selected) {
   auto* children_p = table_ptr_->findField<dynamic_ptr>("children"_key);
   if (!children_p)
     return;
   auto& children = *children_p;
   children->clear();
+
+  auto is_selected = [&](const std::optional<object_ref>& target) {
+    if (!target)
+      return false;
+    return std::find(selected.begin(), selected.end(), *target) != selected.end();
+  };
 
   // Erase the previous rebuild's row/label ids and ui_objects paths before
   // handing out fresh ones -- see row_wish_ids_/row_ui_paths_'s doc
@@ -245,6 +269,7 @@ void hierarchy_window::rebuild_table_rows(context& gs, const std::optional<objec
   for (const auto& old_path : row_ui_paths_)
     gs.ui_objects.erase(old_path);
   row_ui_paths_.clear();
+  row_id_to_index_.clear();
 
   auto stamp_id = [&](wish::ui_element_ptr& elem, const std::string& path) {
     key_t id = rmi::shared::generate_id();
@@ -253,6 +278,7 @@ void hierarchy_window::rebuild_table_rows(context& gs, const std::optional<objec
     row_wish_ids_.push_back(id);
     gs.ui_objects[path] = elem;
     row_ui_paths_.push_back(path);
+    return id;
   };
 
   int32_t row_idx = 0;
@@ -261,8 +287,19 @@ void hierarchy_window::rebuild_table_rows(context& gs, const std::optional<objec
 
     wish::ui_element_ptr table_row{dynamic::instantiate("wish"_key, "TableRow"_key)};
     table_row["order"_key] = row_idx;
-    table_row["selected"_key] = same_object(row.target, selection);
-    stamp_id(table_row, row_path);
+    table_row["selected"_key] = is_selected(row.target);
+    // Every row is a drop target -- an object row nests the dragged object
+    // under it, a layer row makes it a top-level object of that layer (see
+    // on_row_dropped()). Only object rows are drag sources: layers aren't
+    // reparentable. See hierarchy_window.hpp's "Reparenting via
+    // drag-and-drop" section for the wish drag_type/drop_type contract.
+    table_row["drop_type"_key] = std::string{kRowDragType};
+    if (!row.is_layer && row.target) {
+      table_row["drag_type"_key] = std::string{kRowDragType};
+      table_row["drag_payload"_key] = std::to_string(row.target->object_id.id);
+    }
+    key_t row_wish_id = stamp_id(table_row, row_path);
+    row_id_to_index_[row_wish_id] = row_idx;
 
     wish::ui_element_ptr label{dynamic::instantiate("wish"_key, "Label"_key)};
     label["text"_key] = row.label;
@@ -300,6 +337,11 @@ void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic
       on_btn_create_clicked(gs);
     } else if (widget_id == btn_remove_id_ && event_name == "clicked"_key) {
       on_btn_remove_clicked(gs);
+    } else if (event_name == "dropped"_key && row_id_to_index_.count(widget_id)) {
+      // The only widget-id-driven event routed to a *dynamic* set of ids
+      // (every row, not a fixed member) -- see hierarchy_window.hpp's
+      // "Reparenting via drag-and-drop" section.
+      on_row_dropped(gs, widget_id, payload);
     }
   }
   // Lock released above -- safe to dispatch now (mirrors FileDialog's own
@@ -317,8 +359,29 @@ void hierarchy_window::on_row_selected(context& gs, const dynamic& payload) {
   if (idx < 0 || static_cast<size_t>(idx) >= rows_.size() || !gs.editor_manager)
     return;
   const auto& row = rows_[static_cast<size_t>(idx)];
-  if (row.target)
+  if (!row.target)
+    return; // layer rows aren't selectable objects
+
+  bool ctrl = payload.get_as<bool>("ctrl"_key, false);
+  bool shift = payload.get_as<bool>("shift"_key, false);
+
+  if (shift && last_selected_row_ >= 0 && static_cast<size_t>(last_selected_row_) < rows_.size()) {
+    int32_t lo = std::min(last_selected_row_, idx);
+    int32_t hi = std::max(last_selected_row_, idx);
+    std::vector<object_ref> range;
+    for (int32_t i = lo; i <= hi; ++i)
+      if (rows_[static_cast<size_t>(i)].target)
+        range.push_back(*rows_[static_cast<size_t>(i)].target);
+    gs.editor_manager->set_selection(std::move(range));
+    // Deliberately does not move last_selected_row_ -- the anchor stays put
+    // across a run of shift-clicks, matching Explorer/Finder's convention.
+  } else if (ctrl) {
+    gs.editor_manager->toggle_selection(*row.target);
+    last_selected_row_ = idx;
+  } else {
     gs.editor_manager->select(*row.target);
+    last_selected_row_ = idx;
+  }
 }
 
 void hierarchy_window::on_row_activated(context& gs, const dynamic& payload) {
@@ -332,6 +395,62 @@ void hierarchy_window::on_row_activated(context& gs, const dynamic& payload) {
   if (!collapsed_.insert(toggle_key).second)
     collapsed_.erase(toggle_key);
   refresh_from_scene(gs);
+}
+
+void hierarchy_window::on_row_dropped(context& gs, key_t target_widget_id, const dynamic& payload) {
+  if (!gs.editor_manager)
+    return;
+  auto idx_it = row_id_to_index_.find(target_widget_id);
+  if (idx_it == row_id_to_index_.end())
+    return;
+  auto target_idx = static_cast<size_t>(idx_it->second);
+  if (target_idx >= rows_.size())
+    return;
+  const hierarchy_row& target_row = rows_[target_idx];
+
+  auto* type_f = payload.findField<std::string>("type"_key);
+  auto* payload_f = payload.findField<std::string>("payload"_key);
+  if (!type_f || *type_f != kRowDragType || !payload_f)
+    return;
+  auto dragged_id = decode_dragged_object_id(*payload_f);
+  if (!dragged_id)
+    return;
+
+  auto src_it = std::find_if(rows_.begin(), rows_.end(), [&](const hierarchy_row& r) {
+    return !r.is_layer && r.target && r.target->object_id.id == dragged_id->id;
+  });
+  if (src_it == rows_.end())
+    return;
+  auto src_idx = static_cast<size_t>(src_it - rows_.begin());
+
+  if (target_idx == src_idx)
+    return; // dropped onto itself
+
+  // Cannot reparent an object under its own descendant: rows_ is a DFS
+  // pre-order walk, so src's subtree is exactly the contiguous run of rows
+  // after it whose depth is greater than its own.
+  size_t subtree_end = src_idx + 1;
+  while (subtree_end < rows_.size() && rows_[subtree_end].depth > src_it->depth)
+    ++subtree_end;
+  if (target_idx > src_idx && target_idx < subtree_end)
+    return;
+
+  object_ref dragged_ref = *src_it->target;
+  key_t new_parent_layer = target_row.layer_key;
+  std::optional<object_ref> new_parent_object = target_row.is_layer ? std::nullopt : target_row.target;
+
+  // No-op if this wouldn't actually change the object's parent.
+  bool same_parent = src_it->parent_object.has_value() == new_parent_object.has_value() &&
+      (src_it->parent_object ? *src_it->parent_object == *new_parent_object
+                              : src_it->layer_key.id == new_parent_layer.id);
+  if (same_parent)
+    return;
+
+  key_t new_key = rmi::shared::generate_id();
+  auto cmd = std::make_unique<reparent_object_command>(
+      dragged_ref, src_it->layer_key, src_it->parent_object, src_it->own_key, new_parent_layer, new_parent_object,
+      new_key);
+  gs.editor_manager->execute(gs, std::move(cmd));
 }
 
 void hierarchy_window::on_btn_create_clicked(context& gs) {
@@ -380,18 +499,46 @@ void hierarchy_window::on_btn_create_clicked(context& gs) {
 void hierarchy_window::on_btn_remove_clicked(context& gs) {
   if (!gs.editor_manager)
     return;
-  auto selection = gs.editor_manager->current_selection();
-  if (!selection)
+  auto selected = gs.editor_manager->selected_objects();
+  if (selected.empty())
     return;
 
-  auto it = std::find_if(
-      rows_.begin(), rows_.end(), [&](const hierarchy_row& r) { return same_object(r.target, selection); });
-  if (it == rows_.end())
-    return;
+  std::vector<size_t> selected_indices;
+  for (const auto& ref : selected) {
+    auto it = std::find_if(
+        rows_.begin(), rows_.end(), [&](const hierarchy_row& r) { return same_object(r.target, ref); });
+    if (it != rows_.end())
+      selected_indices.push_back(static_cast<size_t>(it - rows_.begin()));
+  }
 
-  auto cmd = std::make_unique<remove_object_command>(*selection, it->layer_key, it->parent_object, it->own_key);
   gs.editor_manager->clear_selection();
-  gs.editor_manager->execute(gs, std::move(cmd));
+
+  // Skip a selected row that's a descendant of another *selected* row: its
+  // ancestor's own remove_object_command already deletes the whole subtree
+  // (DESIGN.md: "Remove deletes the selected row and its subtree"), so
+  // removing it again separately would try to resolve an object that's
+  // already gone. rows_ is a DFS pre-order walk, so a row's subtree is
+  // exactly the contiguous run after it with greater depth -- same property
+  // on_row_dropped() uses for its own descendant guard.
+  for (size_t idx : selected_indices) {
+    bool covered_by_another_selected_ancestor = false;
+    for (size_t other : selected_indices) {
+      if (other == idx)
+        continue;
+      size_t subtree_end = other + 1;
+      while (subtree_end < rows_.size() && rows_[subtree_end].depth > rows_[other].depth)
+        ++subtree_end;
+      if (idx > other && idx < subtree_end) {
+        covered_by_another_selected_ancestor = true;
+        break;
+      }
+    }
+    if (covered_by_another_selected_ancestor)
+      continue;
+    const auto& row = rows_[idx];
+    gs.editor_manager->execute(
+        gs, std::make_unique<remove_object_command>(*row.target, row.layer_key, row.parent_object, row.own_key));
+  }
 }
 
 // ── registration ──────────────────────────────────────────────────────────────

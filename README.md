@@ -42,6 +42,21 @@ for the session's asset files, shown as thumbnailed tiles, draggable onto a
 compatible Inspector field (e.g. a material's texture) to set it -- built on
 a new generic drag-and-drop primitive added to the `wish` UI framework.
 
+Iteration 5 adds **text rendering**: a `font_asset` (a TTF/OTF file plus a
+base pixel size) and a `text_component` (a box, a string, a tint, and a
+font reference) render via Dear ImGui's own font atlas, drawn by one shared
+overlay pass used by *both* the forward and deferred render paths -- see
+[DESIGN.md §7.6](DESIGN.md#76-text-overlay-shared-mode-agnostic--all-render-modes).
+
+Iteration 6 closes two of the editor's original non-goals: **reparenting
+via drag-and-drop** in the Hierarchy window (drag a row onto another object
+row to nest it, or onto a layer row to make it top-level) and
+**multi-selection** (ctrl-click toggles, shift-click range-selects) --
+backed by a new `reparent_object_command` and an `editor_manager` selection
+that's now an ordered set, with every existing single-selection consumer
+(Inspector, gizmo, viewport click-to-select) unchanged. See
+[src/editor/DESIGN.md §13](src/editor/DESIGN.md#13-reparenting-via-drag-and-drop--multi-selection-iteration-5).
+
 See [src/editor/DESIGN.md](src/editor/DESIGN.md) and
 [src/editor/PLAN.md](src/editor/PLAN.md).
 
