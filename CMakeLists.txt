@@ -42,6 +42,18 @@ set(MINIAUDIO_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(extern/miniaudio)
 set_target_properties(miniaudio PROPERTIES FOLDER extern)
 
+# box2d (DESIGN.md §14): genie's own submodule, like miniaudio -- wish has
+# no use for it either. Box2D ships a real upstream CMakeLists.txt (same
+# integration shape as miniaudio/sdl3/civetweb), so it's added via
+# add_subdirectory() rather than a hand-rolled INTERFACE target. Unlike
+# miniaudio, its own CMakeLists.txt already guards BOX2D_SAMPLES/
+# BOX2D_UNIT_TESTS/BOX2D_BENCHMARKS/BOX2D_DOCS (and the subdirectories they
+# gate) behind `if(PROJECT_IS_TOP_LEVEL)` -- false here, since genie pulls it
+# in via add_subdirectory() -- so no CACHE FORCE overrides are needed to keep
+# those out of genie's build.
+add_subdirectory(extern/box2d)
+set_target_properties(box2d PROPERTIES FOLDER extern)
+
 # genie registers no out-of-tree wish modules of its own yet, but wish
 # requires every add_subdirectory(wish) consumer to finalize app module
 # registration itself (see wish/CMakeLists.txt's wish_finalize_app_modules()

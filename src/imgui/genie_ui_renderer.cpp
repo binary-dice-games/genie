@@ -1131,6 +1131,13 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   ImGui::ImageWithBg(
       target_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
 
+  // Physics (DESIGN.md §14.3): stepped before audio so a body that moved
+  // this frame is already at its post-step position by the time audio
+  // reads world_transform() for spatialization. Same "one function, called
+  // from both render modes" shape as every other per-frame hook here.
+  if (gs.physics_manager)
+    gs.physics_manager->tick(*sc);
+
   // Audio (DESIGN.md §13.5): genie's only real per-frame hook, mirroring
   // render_text_overlay()/draw_and_handle_gizmo()'s identical call-site
   // shape ("one function, called from both" render modes -- §1's render-
@@ -1353,6 +1360,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
   ImGui::ImageWithBg(
       lit_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+
+  // Physics (DESIGN.md §14.3): see render_viewport_forward()'s identical
+  // call site for the full rationale -- stepped before audio so a moved
+  // body is at its post-step position by the time audio reads
+  // world_transform().
+  if (gs.physics_manager)
+    gs.physics_manager->tick(*sc);
 
   // Audio (DESIGN.md §13.5): see render_viewport_forward()'s identical call
   // site for the full rationale -- "one function, called from both" render

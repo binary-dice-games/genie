@@ -16,6 +16,7 @@
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/transform_toolbar.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/physics/physics_manager.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
 #include "src/scene/component.hpp"
@@ -25,6 +26,7 @@
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/scene_manager.hpp"
@@ -52,6 +54,7 @@ void register_engine_classes() {
   register_text_component();
   register_audio_source();
   register_audio_listener();
+  register_rigidbody_component();
   register_object();
   register_layer();
   register_scene();
@@ -59,6 +62,7 @@ void register_engine_classes() {
 
   register_event_manager();
   register_audio_manager();
+  register_physics_manager();
   register_editor_manager();
   register_hierarchy_window();
   register_inspector_window();

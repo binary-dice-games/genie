@@ -73,6 +73,16 @@ drives an independent music-playback path with crossfade control
 renderer backends; `--renderer web` is a safe no-op this iteration
 (DESIGN.md §13.1).
 
+Iteration 8 adds **physics/collision** built on
+[Box2D v3](https://box2d.org) (vendored as `extern/box2d`): a
+`rigidbody_component` scene component (body type, box/circle shape,
+material properties, velocity/impulse commands, DESIGN.md §14.2) and a
+per-session `physics_manager` (DESIGN.md §14.3) that steps each scene's own
+Box2D world in fixed sub-steps, syncs body transforms back into
+`pose_component`, and publishes `collision_begin`/`collision_end` events
+through `event_manager` (DESIGN.md §14.5) so collisions are a
+script-visible feature, not just an internal solver detail.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

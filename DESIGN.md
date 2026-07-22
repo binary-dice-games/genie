@@ -15,7 +15,7 @@ renderer is active (SDL3 or web) — including basic culling and an offscreen
 render target for post-processing.
 
 **Explicit non-goals for this iteration** (deferred to later iterations):
-- Physics / collision.
+- ~~Physics / collision.~~ Resolved by Iteration 8 — see §14.
 - Gameplay logic, scripting, input handling.
 - Animation.
 - Audio.
@@ -1942,3 +1942,261 @@ With those resolved:
   `volumeBeg` having no "negative means current volume" behavior (unlike
   the lower-level fader API) -- both are the kind of thing a plausible-
   looking read of the header alone would not have surfaced.
+
+---
+
+## 14. Physics (`src/physics/`, plus `rigidbody_component`)
+
+### 14.1 Scope and library choice
+
+genie's physics is built on [Box2D v3](https://box2d.org)
+(`extern/box2d`, genie's own submodule -- like miniaudio, wish has no use
+for it). Box2D v3 replaced v2's pointer-based `b2World`/`b2Body*` C++ API
+with an id-based C API (`b2WorldId`/`b2BodyId`/`b2ShapeId` opaque handles),
+which is what every reference in this section means by "Box2D." Box2D ships
+a real upstream `CMakeLists.txt` (the same integration shape wish uses for
+`sdl3`/`civetweb`, and genie itself already uses for `miniaudio`), vendored
+via `add_subdirectory(extern/box2d)` in the root `CMakeLists.txt`. Unlike
+miniaudio, no `CACHE FORCE` overrides are needed to keep Box2D's own
+samples/unit-tests/benchmarks/docs out of genie's build: its own
+`CMakeLists.txt` already guards all four behind `if(PROJECT_IS_TOP_LEVEL)`,
+which is false here since genie pulls it in via `add_subdirectory()`.
+
+**Every genie CMake target** touching Box2D links it `PRIVATE` — no
+`<box2d/...>` header is ever included outside `src/physics/physics_manager.cpp`
+(the pimpl discipline `audio_manager` established for miniaudio, §13.5).
+
+### 14.2 `rigidbody_component` (`src/scene/rigidbody_component.hpp/.cpp`)
+
+Configures a Box2D body + shape for the owning `object`: `"body_type"`
+(`"Static"`/`"Dynamic"`/`"Kinematic"`, mapped to `b2BodyType`), `"shape"`
+(`"Box"`/`"Circle"`), box `"width"`/`"height"` or `"radius"`, material
+fields `"density"`/`"friction"`/`"restitution"` (defaulted to match Box2D's
+own `b2DefaultShapeDef()` values -- `1.0`/`0.6`/`0.0` -- rather than
+inventing new defaults), `"fixed_rotation"`, `"gravity_scale"`,
+`"linear_damping"`/`"angular_damping"`.
+
+**Holds zero live engine state**, the same principle `audio_source`
+established for its live `ma_sound` (§13.3): no `b2BodyId` is ever stored
+on the component. `physics_manager` owns the id-keyed (`object::"id"`) map
+from object to live body, exactly like `audio_manager::engine_impl::live_sources`.
+This also sidesteps §13.7 open item 1's clone-id hazard for the same reason
+it doesn't affect audio: a component holding no handle has nothing for a
+duplicated id to corrupt.
+
+**Commands, not direct calls.** `set_linear_velocity(x, y)`/
+`apply_linear_impulse(x, y)` only write plain fields
+(`"pending_velocity_x"/"pending_velocity_y"` + `"velocity_request_id"`,
+`"pending_impulse_x"/"pending_impulse_y"` + `"impulse_request_id"`) and bump
+a monotonic request id -- mirroring `audio_source::"play_request_id"`
+exactly -- rather than touching Box2D directly. This is a hard requirement
+here, not just style consistency: **Box2D is not internally thread-safe**
+(unlike miniaudio, which `audio_manager` relies on for genuinely concurrent
+render-thread/RMI-dispatch-thread access, §13.5's "Threading" section), so
+no `b2*` call may ever happen outside `physics_manager`'s own stepping.
+`"velocity_x"/"velocity_y"` are the read-only counterpart: overwritten every
+tick from `b2Body_GetLinearVelocity()`, for observability/scripting, not a
+command path.
+
+### 14.3 `physics_manager` (`src/physics/physics_manager.hpp/.cpp`)
+
+Per-session singleton (mirrors `asset_manager`/`scene_manager`/
+`event_manager`/`editor_manager`/`audio_manager`), registered
+`"__GeniePhysicsManager"`, reachable as `genie::context::physics_manager`.
+Constructed via `physics_manager::instantiate(event_manager_ptr)` --
+taking the session's `event_manager` as a constructor dependency (mirroring
+`editor_manager::instantiate(scene_manager, event_manager)`'s
+sibling-manager-dependency shape) so collision-touch events can be
+published as they're discovered (14.5).
+
+**One `b2WorldId` per scene, not per session.** `scene_manager` can hold
+several independent scenes at once; unlike audio's single mixed output,
+there's no reason to co-simulate unrelated scenes in one Box2D world. Each
+scene gets its own world, created lazily on first `tick()`/`debug_step()`
+for that scene name. A scene never rendered by any `Viewport` is simply
+never simulated, consistent with the rest of the render-loop-driven engine;
+a scene rendered by two `Viewport`s is stepped twice per frame, the same
+accepted per-Viewport-per-frame limitation `audio_manager` already has
+(§13.5/§13.7 item 3) -- see 14.7 item 2.
+
+**Fixed timestep, decoupled from the render framerate.** Like audio,
+tracing the render loop confirms there is no separate per-session tick
+outside rendering (§13.5), so `physics_manager` keeps its own
+`std::chrono::steady_clock`-based accumulator per scene and steps Box2D in
+fixed `1/60s` sub-steps (`b2World_Step(world, 1.0f/60.0f, 4)`, matching
+[hello.html](https://box2d.org/documentation/hello.html)'s own recommended
+`timeStep`/`subStepCount`), capped at 5 steps per `tick()` call to avoid a
+stall turning into a catch-up spiral. `tick()` is the real per-frame hook,
+called from both `render_viewport_forward()`/`render_viewport_deferred()`
+right before `audio_manager->tick()` (so a body that moved this frame is
+already at its post-step position by the time audio reads
+`world_transform()` for spatialization) -- the identical "one function,
+called from both render modes" shape every other per-frame hook here uses.
+`debug_step(scene&, float dt_seconds)` is a test-only entry point that
+steps once, immediately, by an exact `dt_seconds`, bypassing the
+accumulator entirely -- every behavioral test in `genie_physics_tests` uses
+this instead of real sleeping, the same motivation `audio_manager`'s
+`debug_*` introspection hooks have.
+
+**Body lifecycle**, once per fixed sub-step, mirroring
+`audio_manager::tick()`'s shape almost exactly:
+1. Walk the scene (`for_each_layer_ordered()` + `for_each_descendant()`,
+   skipping invisible layers) looking for `RigidbodyComponent`. A
+   newly-seen object gets a body created from its **current world
+   transform** (position + rotation extracted from `world_transform()`,
+   not `pose_component`'s local fields -- Box2D bodies are top-level, not
+   parented) and its `rigidbody_component` fields; an already-tracked one
+   gets its material/body fields re-applied unconditionally (cheap and
+   simple -- 14.7 item 4) and any new velocity/impulse command applied via
+   the request-id comparison (14.2).
+2. Dispatch `"before_physics"_key` (§11's already-anticipated channel) --
+   immediately before stepping, giving other systems a defined checkpoint
+   to react right before this exact sub-step.
+3. `b2World_Step()`.
+4. Walk the scene again (same traversal, mirroring `audio_manager::tick()`'s
+   own two-walks-per-tick shape for listener discovery vs. sources) writing
+   each **non-Static** body's post-step position/rotation back into
+   `pose_component` via its dirty-tracking setters (so quad-tree culling
+   stays correct) and velocity into `rigidbody_component::"velocity_x"/"velocity_y"`.
+   Deliberately *not* resolved via `scene::find_object()` -- that index is
+   only populated by an explicit `reindex_objects()` call a hand-built
+   scene may never have made, so this walks the tree directly instead, the
+   same way step 1 does.
+5. Evict any previously-tracked object this walk's step-1 pass didn't
+   visit -- self-healing, mirroring `audio_manager`'s identical eviction of
+   stale `live_sources`, no cooperation needed from any object-removal code
+   path.
+6. Publish collision events (14.5).
+
+**Coordinate conventions.** genie's world is Y-down, matching screen space
+(`render_viewport_forward()`'s `to_screen()` comment,
+`src/imgui/genie_ui_renderer.cpp`) -- the opposite of Box2D's own
+`b2DefaultWorldDef()` gravity assumption, `{0, -10}` (Y-up: "down" is `-y`
+in Box2D's own hello-world example). `physics_manager` overrides this to
+`{0, +10}` per world so a `Dynamic` body actually falls down the screen.
+Rotation needs no such correction: both `transform2d::from_trs()`/`compose()`
+and Box2D's `b2Rot`/`b2MakeRot` build the same standard `[[c,-s],[s,c]]`
+matrix, so `b2Body_GetRotation()` → `b2Rot_GetAngle()` (radians) feeds
+directly into `pose_component::set_rotation()` with no sign flip. A body's
+initial rotation is recovered from its world transform the same way:
+`atan2(m10, m00)`.
+
+**Scale is baked into the shape at body-creation time, not tracked live.**
+Box2D bodies are rigid (position + rotation only, no live non-uniform
+scale). At creation, `physics_manager` extracts the object's current world
+scale as the two composite-matrix column lengths
+(`sqrt(m00² + m10²)`, `sqrt(m01² + m11²)`) -- exact for the rotation+scale
+compositions `from_trs()`/`compose()` ever produce -- and pre-multiplies it
+into the box half-extents / circle radius passed to `b2MakeBox()`/
+`b2CreateCircleShape()`. See 14.7 item 1.
+
+**Body → object-id resolution via Box2D's own `userData`.** Both
+`b2BodyDef`/`b2ShapeDef` carry a `void* userData`, expressly for this
+purpose. `object::"id"` (a `bison::key_t`, i.e. a `uint32_t` hash) is
+packed directly into that pointer at creation
+(`reinterpret_cast<void*>(static_cast<std::uintptr_t>(id.id))`) -- safe on
+every genie target (all 64-bit) -- giving contact-event resolution (14.5)
+an O(1) lookup with no separate reverse map to maintain.
+
+### 14.4 Test-only introspection
+
+`debug_live_body_count(scene&)`, `debug_body_position(scene&, key_t)`,
+`debug_body_rotation(scene&, key_t)` -- mirror `audio_manager`'s `debug_*`
+hooks exactly, same "test-only, not part of the real gameplay API"
+contract.
+
+### 14.5 Collision events
+
+Box2D computes contact begin/end-touch events internally
+(`b2ShapeDef::enableContactEvents`, set unconditionally `true` for every
+shape this iteration creates -- there is no per-rigidbody opt-out field
+yet). After each `b2World_Step()`, `physics_manager` drains
+`b2World_GetContactEvents()`'s begin/end arrays and, for each, resolves
+both shapes' object ids (14.3's `userData` mechanism) and publishes a
+`"collision_begin"_key`/`"collision_end"_key` event **per side** through
+`event_manager::send()` -- `source_id` = one object's id,
+`params["other_id"]` = the other's -- so each object's own subscribers see
+the collision from their own point of view. This is what makes collision
+detection a genie-level, script-visible feature rather than an internal
+solver detail, and is the whole reason to integrate a physics *engine*
+here rather than just a bare broad-phase query.
+
+`event_manager::dispatch()` is caller-driven and never invoked implicitly
+by `send()` (§11) -- and no other genie call site dispatches a
+physics-specific channel -- so `physics_manager` also dispatches
+`{"collision_begin"_key, "collision_end"_key}` itself, immediately after
+sending, right within the same `tick()`/`debug_step()` call. Without this,
+a queued collision event would sit undelivered forever.
+
+### 14.6 Wiring
+
+`genie::context` gains `physics_manager_ptr physics_manager`; both
+`genie::server::on_session_created()`/`on_create_object()` **and**
+`genie::standalone`'s equivalents (genie maintains these as two parallel,
+hand-duplicated call sites for every session service today, §13.6) construct/
+special-case it exactly like the other five services, right after
+`audio_manager` (so it can take the already-constructed `event_manager` as
+a dependency). `register_engine_classes()` registers `rigidbody_component`
+in the component block (after the other components, before `object`) and
+`physics_manager` in the manager block (after `audio_manager`).
+
+### 14.7 Open items
+
+1. **Runtime `pose_component` scale changes after body creation don't
+   affect an already-created collider.** Scale is baked into the shape
+   once, at creation (14.3) -- Box2D has no live non-uniform-scale concept
+   for a rigid body. A script that rescales an object with an existing
+   live body will see its render quad resize but its collider stay the
+   original size. Flagged for human review, not silently patched.
+2. **A scene rendered by more than one `Viewport` is stepped once per
+   `Viewport` per frame** (simulated faster than real time), the same
+   accepted limitation `audio_manager` already has for a multi-viewport
+   session ticking audio multiple times per frame.
+3. **Only `"Box"`/`"Circle"` shapes this iteration** -- Box2D's polygon/
+   capsule/segment/chain shapes are real capabilities not exposed yet.
+4. **`rigidbody_component`'s material fields are re-applied unconditionally
+   every sub-step rather than change-detected.** Cheap and simple, but
+   means a script mutating `"friction"` (etc.) takes effect on the very
+   next sub-step, not necessarily the same render frame it was written in
+   -- the same category of latency `audio_source`'s field-driven design
+   already accepts elsewhere.
+5. **Runtime `"body_type"` changes are not applied to an existing body.**
+   Changing `"Static"`↔`"Dynamic"`↔`"Kinematic"` after a body already
+   exists has no effect until the object is removed and re-added to the
+   scene (which recreates the body from scratch).
+6. **`bison::key_t`'s width vs. `void*`** for the `userData`-packing trick
+   (14.3) was confirmed against the real definition (`hash_t = uint32_t`)
+   during implementation -- safe on every current genie target, but a
+   future 64-bit-hash `key_t` would need a fallback (an explicit reverse
+   map) to keep working.
+
+### 14.8 Verification
+
+Like §12.9/§13.8, this section was verified against a **real local build**,
+not just written and reviewed. In addition to the pre-existing, unrelated
+submodule gaps those sections already document, this pass also hit (and
+fixed the same way -- `git reset --hard HEAD` inside the affected
+submodule checkout) three of wish's nested submodules
+(`extern/miniz`/`extern/stb`/`extern/implot`) whose *index* had been
+cleared while `HEAD` still pointed at a real commit, leaving an empty
+working tree despite `git submodule status` reporting them as checked out
+-- a variant of the same "registered but not actually present" class of
+gap, just with a different underlying cause than a missing `.gitmodules`
+entry. `libx11-dev`/`libxext-dev`/`libxrandr-dev`/`libxcursor-dev`/
+`libxi-dev`/`libwayland-dev`/`libxkbcommon-dev`/`libgl1-mesa-dev`/
+`libgles2-mesa-dev` (wish's own documented SDL3 Linux build dependencies)
+were installed, and:
+
+- `genie_physics_tests` passes: `test_box2d_smoke.cpp` reproduces
+  [hello.html](https://box2d.org/documentation/hello.html)'s ground +
+  falling box example directly against the vendored headers (Box2D's own
+  Y-up convention, unmodified); `test_physics_manager.cpp` covers a dynamic
+  box falling onto a static ground and converging to its expected resting
+  position, a static body's `pose_component` position never being
+  overwritten, `set_linear_velocity()`/`apply_linear_impulse()` visibly
+  countering gravity within a single `debug_step()`, `"collision_begin"`
+  firing for both sides of a contact with the correct `"other_id"`, and
+  self-healing eviction when an object is removed between ticks.
+- `genie_scene_tests` gains `rigidbody_component` field-default,
+  request-id-bumping, and clone-preserves-type coverage alongside the
+  existing per-component tests.
