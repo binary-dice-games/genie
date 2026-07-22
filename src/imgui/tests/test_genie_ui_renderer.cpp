@@ -3,10 +3,14 @@
 
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
+#include "src/assets/sound_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/audio/audio_manager.hpp"
 #include "src/events/event.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/scene/audio_listener.hpp"
+#include "src/scene/audio_source.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
@@ -21,6 +25,8 @@
 #include <imgui.h>
 
 #include <cmath>
+#include <cstdint>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -250,6 +256,91 @@ void build_text_test_scene(genie::context& gs, const std::string& text_value = "
   ASSERT_NE(gs.scene_manager->load("text_scene.bin", "TextScene"_key), nullptr);
 }
 
+// Minimal 16-bit PCM mono WAV -- content doesn't matter (this exercises
+// audio_manager's playback/position wiring, not decode correctness, which
+// src/audio/tests/test_audio_classes.cpp already covers), only that it's a
+// file miniaudio can actually open and mix.
+std::string make_wav_bytes() {
+  constexpr std::uint32_t kSampleRate = 48000;
+  constexpr std::uint32_t kFrameCount = kSampleRate; // 1s, long enough to
+                                                      // outlive this test.
+  std::string out;
+  auto put = [&](const void* p, std::size_t n) { out.append(static_cast<const char*>(p), n); };
+  auto put_u32 = [&](std::uint32_t v) { put(&v, sizeof(v)); };
+  auto put_u16 = [&](std::uint16_t v) { put(&v, sizeof(v)); };
+  std::uint32_t data_bytes = kFrameCount * sizeof(std::int16_t);
+  std::uint32_t byte_rate = kSampleRate * sizeof(std::int16_t);
+  out.reserve(44 + data_bytes);
+  put("RIFF", 4);
+  put_u32(36 + data_bytes);
+  put("WAVE", 4);
+  put("fmt ", 4);
+  put_u32(16);
+  put_u16(1);
+  put_u16(1);
+  put_u32(kSampleRate);
+  put_u32(byte_rate);
+  put_u16(static_cast<std::uint16_t>(sizeof(std::int16_t)));
+  put_u16(16);
+  put("data", 4);
+  put_u32(data_bytes);
+  out.append(data_bytes, '\0'); // silence -- only playback/position wiring is under test
+  return out;
+}
+
+// Builds a scene with one layer holding an AudioListenerComponent object at
+// the origin and an AudioSourceComponent object at (@p source_x, @p
+// source_y), looping so it stays playing across more than one
+// render_viewport() call -- saved and reloaded as "AudioTestScene", mirroring
+// build_test_scene()'s save/load-through-scene_manager convention. Returns
+// the loaded scene (so a test can look the source object back up by id via
+// scene::find_object()) and writes the source object's id to @p out_source_id.
+genie::scene_ptr build_audio_test_scene(
+    genie::context& gs, float source_x, float source_y, bison::key_t& out_source_id) {
+  auto full_path = gs.resource_dir / "sfx/tone.wav";
+  std::filesystem::create_directories(full_path.parent_path());
+  {
+    std::ofstream out(full_path, std::ios::binary);
+    auto bytes = make_wav_bytes();
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  }
+  gs.asset_manager->load("sfx/tone.wav", "SoundAsset"_key);
+
+  auto listener_obj = genie::object::create("Listener");
+  {
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    listener_obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto listener = dynamic::instantiate<genie::audio_listener>("genie"_key, "AudioListenerComponent"_key);
+    listener_obj->set_component(
+        "AudioListenerComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(listener)});
+  }
+
+  auto source_obj = genie::object::create("Source");
+  out_source_id = source_obj->get_as<bison::key_t>("id"_key, bison::key_t{0U});
+  {
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    (*pose)["position_x"_key] = source_x;
+    (*pose)["position_y"_key] = source_y;
+    source_obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+
+    auto src = dynamic::instantiate<genie::audio_source>("genie"_key, "AudioSourceComponent"_key);
+    (*src)["sound_name"_key] = std::string{"sfx/tone.wav"};
+    (*src)["loop"_key] = true;
+    (*src)["autoplay"_key] = true;
+    source_obj->set_component("AudioSourceComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(src)});
+  }
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Listener"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(listener_obj)});
+  lyr->add_object("Source"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(source_obj)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  sc->save("audio_scene.bin", gs.resource_dir);
+  return gs.scene_manager->load("audio_scene.bin", "AudioTestScene"_key);
+}
+
 std::shared_ptr<wish::ui_element> make_viewport(int32_t width = 200, int32_t height = 200, float camera_x = 0.0f,
     float camera_y = 0.0f, float camera_zoom = 1.0f, float gamma = 1.0f, const std::string& scene = "TestScene") {
   auto vp = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
@@ -334,6 +425,58 @@ TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) 
 
   // Both quads share one material's texture -> the same resolved ImTextureID.
   ASSERT_EQ(renderer.texture_ids.size(), 1u);
+
+  c.disconnect();
+  srv.stop();
+}
+
+// ── Audio: render_viewport() actually drives audio_manager::tick() ───────────
+//
+// Complements src/audio/tests/test_audio_manager.cpp (which calls tick()
+// directly) by proving the real call site added to render_viewport_forward()
+// (DESIGN.md §13.5) actually runs during a real render_viewport() call --
+// two consecutive renders, with the source object's position changed via
+// pose_component::set_position() between them, must produce two different
+// engine-reported positions.
+
+TEST_F(RenderViewportTest, RenderViewportDrivesAudioManagerTickAndPushesPositionUpdates) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    ASSERT_EQ(srv.sessions.size(), 1u);
+    gs = srv.sessions[0];
+  }
+  ASSERT_NE(gs->audio_manager, nullptr);
+
+  bison::key_t source_id{0U};
+  auto sc = build_audio_test_scene(*gs, 10.0f, 20.0f, source_id);
+  ASSERT_NE(sc, nullptr);
+
+  auto vp = make_viewport(200, 200, 0.0f, 0.0f, 1.0f, 1.0f, "AudioTestScene");
+  mock_scene_renderer renderer;
+
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  auto pos1 = gs->audio_manager->debug_source_position(source_id);
+  EXPECT_NEAR(pos1.x, 10.0f, 0.01f);
+  EXPECT_NEAR(pos1.y, 20.0f, 0.01f);
+
+  auto* source_obj = sc->find_object(source_id);
+  ASSERT_NE(source_obj, nullptr);
+  auto* pose = dynamic_cast<genie::pose_component*>(source_obj->find_component("PoseComponent"_key));
+  ASSERT_NE(pose, nullptr);
+  pose->set_position(70.0f, -30.0f);
+
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  auto pos2 = gs->audio_manager->debug_source_position(source_id);
+  EXPECT_NEAR(pos2.x, 70.0f, 0.01f);
+  EXPECT_NEAR(pos2.y, -30.0f, 0.01f);
 
   c.disconnect();
   srv.stop();

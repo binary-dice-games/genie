@@ -80,6 +80,7 @@ TEST(GenieContextTest, ServicesNonNullAfterSessionCreated) {
     EXPECT_NE(ctx->asset_manager, nullptr);
     EXPECT_NE(ctx->scene_manager, nullptr);
     EXPECT_NE(ctx->event_manager, nullptr);
+    EXPECT_NE(ctx->audio_manager, nullptr);
 
     c.disconnect();
   }
@@ -103,9 +104,50 @@ TEST(GenieContextTest, TwoSessionsGetDifferentManagerInstances) {
     EXPECT_NE(srv.sessions[0]->asset_manager, srv.sessions[1]->asset_manager);
     EXPECT_NE(srv.sessions[0]->scene_manager, srv.sessions[1]->scene_manager);
     EXPECT_NE(srv.sessions[0]->event_manager, srv.sessions[1]->event_manager);
+    EXPECT_NE(srv.sessions[0]->audio_manager, srv.sessions[1]->audio_manager);
 
     c1.disconnect();
     c2.disconnect();
+  }
+
+  srv.stop();
+}
+
+// ── __GenieAudioManager reachable and functional over RMI ────────────────────
+//
+// audio_manager exposes no RMI method that observes shared state as
+// directly as asset_manager's load/unload/find (its own debug_* hooks are
+// deliberately C++-only, not bison methods), so unlike
+// RepeatedInstantiateReturnsSameAssetManager below this doesn't prove
+// singleton identity behaviorally -- that's already covered directly by
+// ServicesNonNullAfterSessionCreated (non-null) and
+// TwoSessionsGetDifferentManagerInstances (distinct per session) above.
+// This test's job is narrower: confirm register_audio_manager()'s
+// play_music/stop_music RMI methods are reachable end-to-end through a real
+// client connection without throwing.
+
+TEST(GenieContextTest, AudioManagerPlayMusicAndStopMusicAreReachableOverRmi) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+
+  {
+    client c{transport.connect()};
+    c.connect();
+
+    auto proxy = c.instantiate("genie"_key, "__GenieAudioManager"_key).get();
+
+    dynamic play_args;
+    play_args["sound_name"_key] = std::string{"does/not/exist.wav"};
+    play_args["volume"_key] = 1.0f;
+    play_args["fade_in_ms"_key] = std::int32_t{0};
+    EXPECT_NO_THROW(proxy.call("play_music"_key, std::move(play_args)).get());
+
+    dynamic stop_args;
+    stop_args["fade_out_ms"_key] = std::int32_t{0};
+    EXPECT_NO_THROW(proxy.call("stop_music"_key, std::move(stop_args)).get());
+
+    c.disconnect();
   }
 
   srv.stop();

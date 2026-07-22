@@ -56,8 +56,12 @@ add_library(genie_server STATIC
   assets/material_asset.cpp
   assets/font_asset.hpp
   assets/font_asset.cpp
+  assets/sound_asset.hpp
+  assets/sound_asset.cpp
   assets/asset_manager.hpp
   assets/asset_manager.cpp
+  audio/audio_manager.hpp
+  audio/audio_manager.cpp
   events/event.hpp
   events/event_manager.hpp
   events/event_manager.cpp
@@ -87,6 +91,10 @@ add_library(genie_server STATIC
   scene/light_component.cpp
   scene/text_component.hpp
   scene/text_component.cpp
+  scene/audio_source.hpp
+  scene/audio_source.cpp
+  scene/audio_listener.hpp
+  scene/audio_listener.cpp
   scene/object.hpp
   scene/object.cpp
   scene/layer.hpp
@@ -107,6 +115,19 @@ target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dyna
 # ON (extern/wish/CMakeLists.txt), which is wish's own default and genie's
 # assumed baseline.
 target_link_libraries(genie_server PRIVATE stb_image)
+
+# miniaudio (DESIGN.md §13) -- private: audio_manager.hpp is pimpl'd
+# specifically so no miniaudio type/macro ever needs to be visible outside
+# audio/audio_manager.cpp, the only translation unit that includes
+# <miniaudio.h> directly.
+target_link_libraries(genie_server PRIVATE miniaudio)
+if(WIN32)
+  # miniaudio's WASAPI/WinMM backends need these on native Windows (not
+  # linked automatically the way extern/miniaudio/CMakeLists.txt's own
+  # add_library(miniaudio ...) already handles pthread/m/dl on UNIX) --
+  # flagged in DESIGN.md §13.7 as unverified against a real MSVC/MSYS2 build.
+  target_link_libraries(genie_server PRIVATE ole32 user32 winmm)
+endif()
 
 # Deferred rendering's SDL_GPU backend (DESIGN.md §12) -- off by default
 # (see GENIE_ENABLE_SDL3_GPU's definition in the top-level CMakeLists.txt).

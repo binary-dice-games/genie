@@ -41,6 +41,7 @@ void server::on_session_created(wish::context& s) {
   gs.scene_manager = scene_manager::instantiate(gs.resource_dir);
   gs.event_manager = event_manager::instantiate();
   gs.editor_manager = editor_manager::instantiate(gs.scene_manager, gs.event_manager);
+  gs.audio_manager = audio_manager::instantiate(gs.asset_manager, gs.resource_dir);
 }
 
 bison::dynamic_ptr server::on_create_object(bison::rmi::context& ctx, bison::key_t ns, bison::key_t klass) {
@@ -53,6 +54,8 @@ bison::dynamic_ptr server::on_create_object(bison::rmi::context& ctx, bison::key
     return std::static_pointer_cast<dynamic>(s.event_manager);
   if (klass == "__GenieEditorManager"_key && s.editor_manager)
     return std::static_pointer_cast<dynamic>(s.editor_manager);
+  if (klass == "__GenieAudioManager"_key && s.audio_manager)
+    return std::static_pointer_cast<dynamic>(s.audio_manager);
   return wish::server::on_create_object(ctx, ns, klass);
 }
 

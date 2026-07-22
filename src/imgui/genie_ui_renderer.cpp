@@ -8,6 +8,7 @@
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/audio/audio_manager.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
@@ -1130,6 +1131,15 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   ImGui::ImageWithBg(
       target_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
 
+  // Audio (DESIGN.md §13.5): genie's only real per-frame hook, mirroring
+  // render_text_overlay()/draw_and_handle_gizmo()'s identical call-site
+  // shape ("one function, called from both" render modes -- §1's render-
+  // mode-parity policy). A session with more than one Viewport ticks audio
+  // once per Viewport per frame, the same accepted limitation the
+  // scene_will_render/scene_rendered dispatch calls above already have.
+  if (gs.audio_manager)
+    gs.audio_manager->tick(*sc);
+
   render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
 
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
@@ -1343,6 +1353,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
   ImGui::ImageWithBg(
       lit_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+
+  // Audio (DESIGN.md §13.5): see render_viewport_forward()'s identical call
+  // site for the full rationale -- "one function, called from both" render
+  // modes, genie's only real per-frame hook.
+  if (gs.audio_manager)
+    gs.audio_manager->tick(*sc);
 
   render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
 
