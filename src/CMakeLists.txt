@@ -62,6 +62,8 @@ add_library(genie_server STATIC
   assets/asset_manager.cpp
   audio/audio_manager.hpp
   audio/audio_manager.cpp
+  physics/physics_manager.hpp
+  physics/physics_manager.cpp
   events/event.hpp
   events/event_manager.hpp
   events/event_manager.cpp
@@ -95,6 +97,8 @@ add_library(genie_server STATIC
   scene/audio_source.cpp
   scene/audio_listener.hpp
   scene/audio_listener.cpp
+  scene/rigidbody_component.hpp
+  scene/rigidbody_component.cpp
   scene/object.hpp
   scene/object.cpp
   scene/layer.hpp
@@ -128,6 +132,12 @@ if(WIN32)
   # flagged in DESIGN.md §13.7 as unverified against a real MSVC/MSYS2 build.
   target_link_libraries(genie_server PRIVATE ole32 user32 winmm)
 endif()
+
+# box2d (DESIGN.md §14) -- private: physics_manager.hpp is pimpl'd
+# specifically so no Box2D type ever needs to be visible outside
+# physics/physics_manager.cpp, the only translation unit that includes
+# <box2d/box2d.h>.
+target_link_libraries(genie_server PRIVATE box2d)
 
 # Deferred rendering's SDL_GPU backend (DESIGN.md §12) -- off by default
 # (see GENIE_ENABLE_SDL3_GPU's definition in the top-level CMakeLists.txt).

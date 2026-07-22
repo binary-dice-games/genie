@@ -8,6 +8,7 @@
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
@@ -270,6 +271,56 @@ TEST_F(SceneClassesTest, LightComponentClonePreservesConcreteType) {
   auto* cloned_light = dynamic_cast<genie::light_component*>(cloned.get());
   ASSERT_NE(cloned_light, nullptr);
   EXPECT_FLOAT_EQ((*cloned_light)["intensity"_key].as<float>(), 2.5f);
+}
+
+// ── rigidbody_component ──────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, RigidbodyComponentDefaultsMatchBox2DsOwnDefaults) {
+  auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  ASSERT_NE(rb, nullptr);
+  EXPECT_EQ((*rb)["body_type"_key].as<bison::key_t>().id, "Static"_key.id);
+  EXPECT_EQ((*rb)["shape"_key].as<bison::key_t>().id, "Box"_key.id);
+  EXPECT_FLOAT_EQ((*rb)["width"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*rb)["height"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*rb)["radius"_key].as<float>(), 0.5f);
+  EXPECT_FLOAT_EQ((*rb)["density"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*rb)["friction"_key].as<float>(), 0.6f);
+  EXPECT_FLOAT_EQ((*rb)["restitution"_key].as<float>(), 0.0f);
+  EXPECT_FALSE((*rb)["fixed_rotation"_key].as<bool>());
+  EXPECT_FLOAT_EQ((*rb)["gravity_scale"_key].as<float>(), 1.0f);
+  EXPECT_EQ((*rb)["velocity_request_id"_key].as<std::int32_t>(), 0);
+  EXPECT_EQ((*rb)["impulse_request_id"_key].as<std::int32_t>(), 0);
+}
+
+TEST_F(SceneClassesTest, RigidbodyComponentSetLinearVelocityWritesPendingFieldsAndBumpsRequestId) {
+  auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  rb->set_linear_velocity(3.0f, -4.0f);
+  EXPECT_FLOAT_EQ((*rb)["pending_velocity_x"_key].as<float>(), 3.0f);
+  EXPECT_FLOAT_EQ((*rb)["pending_velocity_y"_key].as<float>(), -4.0f);
+  EXPECT_EQ((*rb)["velocity_request_id"_key].as<std::int32_t>(), 1);
+
+  rb->set_linear_velocity(0.0f, 0.0f);
+  EXPECT_EQ((*rb)["velocity_request_id"_key].as<std::int32_t>(), 2);
+}
+
+TEST_F(SceneClassesTest, RigidbodyComponentApplyLinearImpulseWritesPendingFieldsAndBumpsRequestId) {
+  auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  rb->apply_linear_impulse(1.0f, 2.0f);
+  EXPECT_FLOAT_EQ((*rb)["pending_impulse_x"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*rb)["pending_impulse_y"_key].as<float>(), 2.0f);
+  EXPECT_EQ((*rb)["impulse_request_id"_key].as<std::int32_t>(), 1);
+}
+
+TEST_F(SceneClassesTest, RigidbodyComponentClonePreservesConcreteType) {
+  auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*rb)["body_type"_key] = "Dynamic"_key;
+  (*rb)["density"_key] = 2.5f;
+
+  dynamic_ptr cloned = rb->clone_ptr();
+  auto* cloned_rb = dynamic_cast<genie::rigidbody_component*>(cloned.get());
+  ASSERT_NE(cloned_rb, nullptr);
+  EXPECT_EQ((*cloned_rb)["body_type"_key].as<bison::key_t>().id, "Dynamic"_key.id);
+  EXPECT_FLOAT_EQ((*cloned_rb)["density"_key].as<float>(), 2.5f);
 }
 
 // ── object tree / world_transform ────────────────────────────────────────────

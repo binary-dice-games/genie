@@ -1,0 +1,139 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file physics_manager.hpp
+ * @brief genie::physics_manager -- per-session Box2D simulation driver,
+ *        registered as "__GeniePhysicsManager" in the "genie" bison
+ *        namespace.
+ */
+#pragma once
+
+#include "src/events/event_manager.hpp"
+#include "src/math/vec2.hpp"
+
+#include "src/bison/bison_object.hpp"
+
+#include <cstddef>
+#include <memory>
+
+namespace bdg::genie {
+
+class scene;
+
+class physics_manager;
+using physics_manager_ptr = std::shared_ptr<physics_manager>;
+
+/**
+ * @brief Per-session singleton that simulates every `rigidbody_component`
+ * in a scene using Box2D (DESIGN.md §14.3).
+ *
+ * Registered as `"__GeniePhysicsManager"` in the `"genie"` bison namespace.
+ * One instance is created per session (mirrors `asset_manager`/
+ * `scene_manager`/`event_manager`/`editor_manager`/`audio_manager`) and
+ * reachable as `genie::context::physics_manager`. Takes the session's
+ * `event_manager` as a constructor dependency (mirroring
+ * `editor_manager::instantiate(scene_manager, event_manager)`'s
+ * sibling-manager-dependency shape) so collision-touch events can be
+ * published as they're discovered (DESIGN.md §14.5).
+ *
+ * **Pimpl.** No Box2D type is ever named in this header -- `impl` is an
+ * opaque, forward-declared struct defined only in `physics_manager.cpp`,
+ * the sole translation unit that includes `<box2d/box2d.h>`. Nothing
+ * downstream of `genie_server` needs Box2D visible.
+ *
+ * **One `b2WorldId` per scene, not per session.** `scene_manager` can hold
+ * several independent scenes at once; each gets its own Box2D world,
+ * created lazily on first `tick()`/`debug_step()` for that scene, keyed by
+ * scene name. A scene never rendered by any `Viewport` is simply never
+ * simulated, consistent with the rest of the render-loop-driven engine.
+ *
+ * **`rigidbody_component` holds zero live engine state** -- no `b2BodyId`
+ * is ever stored on a component. This manager owns the id-keyed
+ * (`object::"id"`) map from object to live body, exactly like
+ * `audio_manager::engine_impl::live_sources`.
+ *
+ * **Box2D is not internally thread-safe** (unlike miniaudio, which
+ * `audio_manager` relies on for concurrent access -- see its "Threading"
+ * doc comment). So, unlike `audio_manager`, no method here may call any
+ * `b2*` function except from inside `tick()`/`debug_step()`. A
+ * `rigidbody_component`'s `set_linear_velocity()`/`apply_linear_impulse()`
+ * only writes plain bison fields with a monotonic request id; `tick()`
+ * detects a new request id since it last looked and applies it then.
+ *
+ * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
+ * both `render_viewport_forward()`/`render_viewport_deferred()`
+ * (`src/imgui/genie_ui_renderer.cpp`), the identical call-site shape
+ * `audio_manager::tick()` already uses. Each call advances a
+ * `std::chrono::steady_clock`-based accumulator kept per scene and steps
+ * Box2D in fixed `1/60s` sub-steps (capped per call to avoid a
+ * spiral-of-death after a stall), decoupling the simulation rate from the
+ * render framerate. `debug_step()` is a test-only entry point that steps
+ * once, immediately, by an exact `dt_seconds`, bypassing the accumulator --
+ * so tests are deterministic with no real sleeping.
+ */
+class physics_manager : public bison::dynamic {
+ public:
+  /// @brief Construct a new instance (RMI methods, if any are ever added,
+  ///        are registered once on the prototype by
+  ///        `register_physics_manager()`, not here).
+  static physics_manager_ptr instantiate(event_manager_ptr events);
+
+  /// @brief Construct from a bison base object and the session's event
+  ///        manager.
+  physics_manager(bison::dynamic&& base, event_manager_ptr events);
+
+  ~physics_manager();
+
+  physics_manager(const physics_manager&) = delete;
+  physics_manager& operator=(const physics_manager&) = delete;
+
+  /**
+   * @brief Advance @p sc's physics world by however much wall-clock time
+   *        has elapsed since this scene was last ticked, in fixed `1/60s`
+   *        sub-steps -- called once per `Viewport` render (see the class
+   *        doc comment).
+   * @param sc  The scene the calling `Viewport` is rendering.
+   */
+  void tick(scene& sc);
+
+  /**
+   * @brief Test-only: step @p sc's physics world once, immediately, by
+   *        exactly @p dt_seconds, bypassing the wall-clock accumulator
+   *        `tick()` otherwise uses.
+   * @param sc          The scene to step.
+   * @param dt_seconds  Exact time step to advance by.
+   */
+  void debug_step(scene& sc, float dt_seconds);
+
+  /// @brief Number of `rigidbody_component`s @p sc currently has a live
+  ///        Box2D body for. Test-only introspection hook, mirroring
+  ///        `audio_manager::debug_live_source_count()`.
+  std::size_t debug_live_body_count(scene& sc) const;
+
+  /// @brief The engine-reported world position of the live body tracked
+  ///        for @p object_id in @p sc, or `{0, 0}` if none exists.
+  ///        Test-only introspection hook.
+  vec2 debug_body_position(scene& sc, bison::key_t object_id) const;
+
+  /// @brief The engine-reported world rotation (radians) of the live body
+  ///        tracked for @p object_id in @p sc, or `0` if none exists.
+  ///        Test-only introspection hook.
+  float debug_body_rotation(scene& sc, bison::key_t object_id) const;
+
+ private:
+  event_manager_ptr events_;
+
+  struct impl;
+  std::unique_ptr<impl> impl_;
+
+  void step_scene(scene& sc, float total_dt);
+};
+
+/**
+ * @brief Register `"__GeniePhysicsManager"` in the `"genie"` bison
+ *        namespace.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_physics_manager();
+
+} // namespace bdg::genie
