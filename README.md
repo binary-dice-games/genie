@@ -83,6 +83,16 @@ Box2D world in fixed sub-steps, syncs body transforms back into
 through `event_manager` (DESIGN.md §14.5) so collisions are a
 script-visible feature, not just an internal solver detail.
 
+Iteration 9 adds `web_deferred_renderer` (DESIGN.md §12.10): a WebGL2
+multi-render-target backend bringing deferred rendering to the browser
+(`--renderer web_deferred`, `GENIE_ENABLE_WEB_DEFERRED`), alongside the
+existing SDL3 one (`sdl3_gpu_renderer`). With both platforms now covered by
+a renderer genie owns outright, `sdl3_gpu`/`web_deferred` became genie's two
+**main**, tested renderers (default `ON`, default `--renderer`); wish's
+forward-only `sdl3_renderer`/`web_renderer` remain available via
+`--renderer sdl3`/`web` for compatibility, but new code is no longer
+required to be tested against them (DESIGN.md §1).
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

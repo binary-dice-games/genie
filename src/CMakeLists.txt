@@ -139,13 +139,14 @@ endif()
 # <box2d/box2d.h>.
 target_link_libraries(genie_server PRIVATE box2d)
 
-# Deferred rendering's SDL_GPU backend (DESIGN.md §12) -- off by default
-# (see GENIE_ENABLE_SDL3_GPU's definition in the top-level CMakeLists.txt).
+# Deferred rendering's SDL_GPU backend (DESIGN.md §1, §12) -- genie's main
+# SDL3 renderer, ON by default (see GENIE_ENABLE_SDL3_GPU's definition in the
+# top-level CMakeLists.txt, and docs/building.md if `glslc` isn't available).
 # render_viewport_deferred() (imgui/genie_ui_renderer.cpp) is only fully
-# compiled inside its own `#ifdef GENIE_SDL3_GPU_ENABLED` branch; without
-# this option it compiles to the same "no deferred-capable renderer" no-op
-# every other renderer already falls back to, so genie_server never needs a
-# shader compiler unless this is turned on.
+# compiled inside its own `#ifdef GENIE_SDL3_GPU_ENABLED` branch; turning
+# this option off compiles it to the same "no deferred-capable renderer"
+# no-op every other renderer already falls back to, so genie_server only
+# needs a shader compiler while this stays on.
 if(GENIE_ENABLE_SDL3_GPU)
   include(${CMAKE_SOURCE_DIR}/cmake/CompileShader.cmake)
 
@@ -192,12 +193,13 @@ if(GENIE_ENABLE_SDL3_GPU)
   target_compile_definitions(genie_server PUBLIC GENIE_SDL3_GPU_ENABLED)
 endif()
 
-# Deferred rendering's WebGL2 MRT web backend (DESIGN.md §12.10) -- off by
-# default (GENIE_ENABLE_WEB_DEFERRED, top-level CMakeLists.txt), mirroring
-# GENIE_ENABLE_SDL3_GPU's identical gating just above. render_viewport_
-# deferred() (imgui/genie_ui_renderer.cpp) is compiled whenever EITHER GPU
-# backend option is on (see that file's broadened #if guard) -- without
-# either, it stays the same no-op every other renderer already falls back to.
+# Deferred rendering's WebGL2 MRT web backend (DESIGN.md §1, §12.10) --
+# genie's main web renderer, ON by default (GENIE_ENABLE_WEB_DEFERRED,
+# top-level CMakeLists.txt), mirroring GENIE_ENABLE_SDL3_GPU's identical
+# gating just above. render_viewport_deferred() (imgui/genie_ui_renderer.cpp)
+# is compiled whenever EITHER GPU backend option is on (see that file's
+# broadened #if guard) -- without either, it stays the same no-op every
+# other renderer already falls back to.
 if(GENIE_ENABLE_WEB_DEFERRED)
   set(genie_web_deferred_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/genie_web_deferred_assets)
   file(MAKE_DIRECTORY ${genie_web_deferred_gen_dir})

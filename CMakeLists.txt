@@ -12,22 +12,33 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 option(GENIE_BUILD_TESTS "Build the genie tests" ON)
 
-# The deferred-rendering SDL_GPU backend (DESIGN.md §12): off by default
-# while stabilizing -- it needs a shader compiler (glslc, from the
-# shaderc/glslc apt package) and SDL3's newer GPU API, neither of which
-# every build environment has yet. The data-model additions (light_component,
-# material depth/normal textures, pose depth) and the render_mode dispatch
-# split build and test unconditionally; only sdl3_gpu_renderer and its
-# shaders are gated behind this option.
-option(GENIE_ENABLE_SDL3_GPU "Build the SDL_GPU deferred rendering backend" OFF)
+# sdl3_gpu_renderer (DESIGN.md §12) is genie's own SDL3 backend and, per §1's
+# render-mode parity policy, one of genie's two *main* renderers -- ON by
+# default. It needs a shader compiler (glslc, from the shaderc/glslc apt
+# package) and SDL3's newer GPU API; see docs/building.md if either is
+# missing. The data-model additions (light_component, material depth/normal
+# textures, pose depth) and the render_mode dispatch build and test
+# unconditionally regardless of this option; only sdl3_gpu_renderer itself
+# and its shaders are gated behind it.
+option(GENIE_ENABLE_SDL3_GPU "Build the SDL_GPU deferred rendering backend" ON)
 
-# The deferred-rendering web backend (DESIGN.md §12.10): off by default like
-# GENIE_ENABLE_SDL3_GPU above, while stabilizing. Needs WISH_ENABLE_WEB=ON
-# (wish's own web renderer plumbing -- civetweb_server, draw_protocol -- this
-# backend reuses directly); WISH_ENABLE_AUTOMATION=ON additionally enables
-# this backend's automation (get_tree/screenshot) support, mirroring
-# wish::web_renderer's own automation gating.
-option(GENIE_ENABLE_WEB_DEFERRED "Build the WebGL2 MRT deferred rendering web backend" OFF)
+# web_deferred_renderer (DESIGN.md §12.10) is genie's own web backend and,
+# like GENIE_ENABLE_SDL3_GPU above, one of genie's two main renderers -- ON
+# by default. Needs WISH_ENABLE_WEB=ON (wish's own web renderer plumbing --
+# civetweb_server, draw_protocol -- this backend reuses directly), seeded
+# below since wish's own default is OFF; WISH_ENABLE_AUTOMATION=ON
+# additionally enables this backend's automation (get_tree/screenshot)
+# support, mirroring wish::web_renderer's own automation gating.
+option(GENIE_ENABLE_WEB_DEFERRED "Build the WebGL2 MRT deferred rendering web backend" ON)
+
+# wish's own web renderer defaults OFF (extern/wish/CMakeLists.txt) --
+# genie needs it ON by default now that GENIE_ENABLE_WEB_DEFERRED defaults ON
+# too (web_deferred_renderer reuses wish's civetweb_server/draw_protocol
+# machinery directly, DESIGN.md §12.10). A plain `set(... CACHE ...)` here
+# (no FORCE) only seeds the *default* -- an explicit
+# `-DWISH_ENABLE_WEB=OFF` still wins, in which case the FATAL_ERROR check
+# below tells the user to also turn GENIE_ENABLE_WEB_DEFERRED off.
+set(WISH_ENABLE_WEB ON CACHE BOOL "Build wish's web renderer")
 
 # genie only needs wish's SDL3-backed standalone mode for now (no transport,
 # no web renderer, no bundled desktop apps/modules) -- keep wish's own test
