@@ -2715,5 +2715,55 @@ one frame late.
 
 ### 15.8 Verification
 
-TBD -- filled in once the accompanying build/test run completes (§14.8's
-identical "verified against a real local build" bar applies here too).
+Like §12.9/§13.8/§14.8, verified against a **real local build**, not just
+written and reviewed -- and it hit its own version of §14.8's "missing
+Linux build deps" gap: `libxcursor-dev`/`libxi-dev`/`libxrandr-dev`/
+`libxfixes-dev`/`libxinerama-dev`/`libxss-dev`/`libxkbcommon-dev`/
+`libwayland-dev` (SDL3's X11 build deps) needed installing, and several of
+`extern/wish`'s own nested submodules (`extern/bison`, and within it
+`extern/googletest`/`extern/json`/`extern/yaml`/`extern/libuv`/`extern/gflags`)
+needed `git submodule update --init` beyond the top-level
+`--recursive` pass this session's environment could reach unauthenticated.
+
+This pass also caught two real bugs a plain code-review pass had missed:
+
+1. **`disable_action_map()` didn't drop the disabled map's resolved-state
+   baseline** -- re-enabling a map with a control still physically held
+   would diff against the stale pre-disable `resolved_state` and see "no
+   change," silently swallowing the button's `"started"` phase. Fixed by
+   clearing every `"<map>/<action>"` entry in `last_resolved` on disable
+   (15.5's "Disable/re-enable while held" paragraph documents the fixed
+   behavior).
+2. **`input_action::channels()`/`add_channel()` miscounted entries** --
+   both were written using `forEach()` + `f.is<key_t>()` filtering (the
+   pattern `scene::refresh_layers_order()`'s `"__layers_order__"` cache
+   uses for its own bare-`int32_t`-valued collection), but every `dynamic`
+   auto-carries a `CLASS` field whose *value* also happens to be a
+   `key_t` -- so the type-only filter wrongly counted it as a channel
+   entry too. Fixed by switching to numeric-index-only access
+   (`dynamic::size()`/`operator[](size_t)`, scoped to the numeric-index
+   subset of `fields_` by bison's own documented contract, which a named
+   key like `CLASS` is never part of) -- `scene.cpp`'s own pattern happened
+   to dodge this by filtering on `int32_t` instead, a type `CLASS` never
+   holds, not because forEach+type-filter is safe in general.
+
+`genie_input_tests` (28 tests) passes: `test_sdl_input_smoke.cpp` confirms
+SDL3's keyboard/mouse/gamepad global-query APIs work headlessly with no
+real device attached; `test_input_config.cpp` covers valid JSON/YAML
+parsing (a Button and a composite Axis2D action, multiple maps in one
+file) and every validation error path (missing/wrong-typed required
+fields, unknown `kind`/`device`/`control`/`axis_role`, malformed JSON);
+`test_input_manager.cpp` covers button edge detection (press/no-change/
+release), the WASD Axis2D composite's Y-down resolution and its
+undocumented-until-tested diagonal non-normalization, the same control
+driving different actions in different concurrently-enabled maps, one
+action fanning out to multiple channels, several maps enabled at once
+resolving independently, the polling API, disable/re-enable-while-held,
+and an end-to-end `load_action_maps()` run against a real file.
+
+The full project (`genie_server`, `genie_client`, `genie_standalone`, and
+every other test target) builds clean against real `sdl3_gpu`-disabled/
+`web_deferred`-disabled config (`GENIE_ENABLE_SDL3_GPU=OFF`,
+`GENIE_ENABLE_WEB_DEFERRED=OFF` -- avoiding this pass's need for a
+`glslc`/Vulkan software-rasterizer setup, since verifying those two
+renderer backends' own build path is orthogonal to this feature).

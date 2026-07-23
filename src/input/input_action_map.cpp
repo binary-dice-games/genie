@@ -19,16 +19,20 @@ void input_action::add_channel(key_t channel) {
     if (existing.id == channel.id)
       return;
 
+  // Numeric-index-only access (dynamic::size()/operator[](size_t)), not
+  // forEach()+is<key_t>() filtering: every dynamic auto-carries a CLASS
+  // field (a named, MSB-set key) whose *value* also happens to be a
+  // key_t, so a type-only filter would wrongly count it as a channel
+  // entry. size()/operator[](size_t) is scoped to the numeric-index
+  // subset of fields_ (bison_object.hpp's own documented contract),
+  // which a named key -- CLASS included -- is never part of.
   auto* channels_field = findField<dynamic_ptr>("channels"_key);
   dynamic_ptr fresh{key_t{0U}, {}};
   std::size_t next_index = 0;
   if (channels_field && *channels_field) {
-    (*channels_field)->forEach([&](key_t, const field& f) {
-      if (f.is<key_t>()) {
-        fresh[next_index] = f.as<key_t>();
-        ++next_index;
-      }
-    });
+    const dynamic& existing_coll = **channels_field;
+    for (std::size_t i = 0; i < existing_coll.size(); ++i)
+      fresh[next_index++] = existing_coll[i].as<key_t>();
   }
   fresh[next_index] = channel;
   (*this)["channels"_key] = fresh;
@@ -39,10 +43,10 @@ std::vector<key_t> input_action::channels() const {
   auto* channels_field = findField<dynamic_ptr>("channels"_key);
   if (!channels_field || !*channels_field)
     return out;
-  (*channels_field)->forEach([&](key_t, const field& f) {
-    if (f.is<key_t>())
-      out.push_back(f.as<key_t>());
-  });
+  const dynamic& coll = **channels_field;
+  out.reserve(coll.size());
+  for (std::size_t i = 0; i < coll.size(); ++i)
+    out.push_back(coll[i].as<key_t>());
   return out;
 }
 
