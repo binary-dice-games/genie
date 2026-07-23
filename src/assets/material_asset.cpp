@@ -1,11 +1,100 @@
 // MIT License © 2026 Binary Dice Games
 /// @file material_asset.cpp
-/// @brief Registers the MaterialAsset prototype in the "genie" bison namespace.
+/// @brief Registers the MaterialAsset prototype in the "genie" bison
+///        namespace, and implements material_asset's shader resolution/
+///        parameter-and-texture-binding rebuild (DESIGN.md's material/
+///        shader system section).
 #include "src/assets/material_asset.hpp"
 
 namespace bdg::genie {
 
 using namespace bdg::bison;
+
+void material_asset::set_shader_name(const std::string& name, asset_manager& manager) {
+  (*this)["shader_name"_key] = name;
+  resolved_shader_.reset();
+  resolved_shader(manager);
+}
+
+shader_asset* material_asset::resolved_shader(asset_manager& manager) {
+  const auto& name = (*this)["shader_name"_key].as<std::string>();
+  shader_asset* shader = nullptr;
+  if (name.empty()) {
+    resolved_shader_.reset();
+  } else {
+    if (!resolved_shader_)
+      resolved_shader_ = std::dynamic_pointer_cast<shader_asset>(manager.find(name, "ShaderAsset"_key));
+    shader = resolved_shader_.get();
+  }
+
+  key_t state = shader ? shader->get_as<key_t>("state"_key, key_t{0U}) : key_t{0U};
+  if (shader != last_bound_shader_ || state.id != last_bound_shader_state_.id) {
+    rebuild_shader_bindings(shader);
+    last_bound_shader_ = shader;
+    last_bound_shader_state_ = state;
+  }
+  return shader;
+}
+
+void material_asset::rebuild_shader_bindings(shader_asset* shader) {
+  dynamic_ptr old_params = (*this)["shader_params"_key].as<dynamic_ptr>();
+  dynamic_ptr old_textures = (*this)["shader_textures"_key].as<dynamic_ptr>();
+
+  auto new_params = dynamic_ptr{key_t{0U}, {}};
+  for (size_t i = 0; shader && i < shader->param_count(); ++i) {
+    shader_param_desc* desc = shader->param_at(i);
+    if (!desc)
+      continue;
+    auto usage = static_cast<ShaderParamUsage>(desc->get_as<int32_t>("usage"_key, 0));
+    if (usage != ShaderParamUsage::Custom)
+      continue; // Engine-auto-bound each frame by the renderer -- no material field.
+    std::string slot_name = desc->get_as<std::string>("name"_key, "");
+    if (slot_name.empty())
+      continue;
+    key_t field_key{slot_name};
+
+    std::vector<float> value = desc->get_as<std::vector<float>>("default_value"_key, {});
+    if (old_params) {
+      if (const auto* old_value = old_params->findField<std::vector<float>>(field_key)) {
+        if (old_value->size() == value.size())
+          value = *old_value;
+      }
+    }
+    new_params->addField(
+        field_key,
+        field{
+            std::move(value),
+            attr<ShaderParam>(),
+            attr<DisplayName>(slot_name),
+            attr<Category>("Shader Parameters")});
+  }
+  (*this)["shader_params"_key] = new_params;
+
+  auto new_textures = dynamic_ptr{key_t{0U}, {}};
+  for (size_t i = 0; shader && i < shader->texture_count(); ++i) {
+    shader_texture_desc* desc = shader->texture_at(i);
+    if (!desc)
+      continue;
+    std::string slot_name = desc->get_as<std::string>("name"_key, "");
+    if (slot_name.empty())
+      continue;
+    key_t field_key{slot_name};
+
+    dynamic_ptr value{};
+    if (old_textures) {
+      if (const auto* old_value = old_textures->findField<dynamic_ptr>(field_key))
+        value = *old_value;
+    }
+    new_textures->addField(
+        field_key,
+        field{
+            std::move(value),
+            attr<ShaderTexture>(),
+            attr<DisplayName>(slot_name),
+            attr<Category>("Shader Textures")});
+  }
+  (*this)["shader_textures"_key] = new_textures;
+}
 
 void register_material_asset() {
   auto proto = dynamic_ptr{"MaterialAsset"_key, {}};
@@ -62,13 +151,13 @@ void register_material_asset() {
           attr<Description>("Tint alpha channel, multiplied over the texture."),
           attr<Category>("Appearance")});
   proto->addField(
-      "shader"_key,
+      "shader_name"_key,
       field{
-          key_t{0U},
+          std::string{""},
           attr<DisplayName>("Shader"),
-          attr<Description>("Placeholder shader selector; unused this iteration -- every "
-                            "material renders as an alpha-blended textured quad. Reserved "
-                            "as the extension point for iteration 2."),
+          attr<Description>("Lookup name of an optional shader_asset customizing the deferred "
+                            "geometry pass's fragment stage for this material. Empty means the "
+                            "built-in fixed geometry shader."),
           attr<Category>("Advanced")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Material Asset"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A texture reference plus a tint."));

@@ -2,11 +2,13 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/material_asset.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/material_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
@@ -176,6 +178,54 @@ class InspectorWindowTest : public ::testing::Test {
         return path.substr(root_.size() + 1);
     }
     return {};
+  }
+
+  // Same shape as find_field_path(), for a MaterialComponent section's
+  // nested material fields (build_material_fields()'s ".matfieldN"/
+  // ".matparamN"/".mattexN" paths, distinct from a component's own
+  // ".fieldN" paths) -- see DESIGN.md §16.7.
+  std::string find_material_field_path(bison::key_t component_class, const std::string& expected_label) const {
+    std::string prefix = root_ + ".vbox.sections.c" + std::to_string(component_class.id) + ".mat";
+    for (const auto& [path, elem] : ctx_->ui_objects) {
+      if (path.rfind(prefix, 0) != 0 || path.find(".desc") != std::string::npos ||
+          path.find(".value") != std::string::npos || !elem)
+        continue;
+      if (elem->get_as<std::string>("label"_key, "") == expected_label)
+        return path.substr(root_.size() + 1);
+    }
+    return {};
+  }
+
+  // Creates an object named @p name with a MaterialComponent pointing at a
+  // freshly `asset_manager->load()`-ed material_asset named @p material_name
+  // (never waited-on -- material_asset::load_contents() is the base no-op
+  // "false" default, per asset::load_contents()'s doc comment, so its
+  // "state" never leaves "loading"; MaterialComponent::resolved_material()/
+  // this feature's own resolved_shader() don't care about "state", only
+  // find()-ability, matching test_transform_gizmo.cpp's identical setup
+  // pattern). Returns the loaded material_asset for direct field setup.
+  struct material_object {
+    genie::object_ref ref;
+    genie::material_asset* material = nullptr;
+  };
+
+  // Creates an object named @p name with a MaterialComponent pointing at a
+  // freshly `asset_manager->load()`-ed material_asset named @p material_name
+  // (never waited-on -- material_asset::load_contents() is the base no-op
+  // "false" default, per asset::load_contents()'s doc comment, so its
+  // "state" never leaves "loading"; MaterialComponent::resolved_material()/
+  // this feature's own resolved_shader() don't care about "state", only
+  // find()-ability, matching test_transform_gizmo.cpp's identical setup
+  // pattern).
+  material_object create_object_with_material(const std::string& name, const std::string& material_name) {
+    auto ref = create_object(name);
+    ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MaterialComponent"_key));
+    auto* obj = genie::resolve_object(*ctx_, ref);
+    auto* comp = dynamic_cast<genie::material_component*>(obj->find_component("MaterialComponent"_key));
+    comp->set_material_name(material_name);
+    auto* mat =
+        dynamic_cast<genie::material_asset*>(ctx_->asset_manager->load(material_name, "MaterialAsset"_key).get());
+    return {ref, mat};
   }
 
   std::vector<std::string> add_combo_items() const {
@@ -497,4 +547,81 @@ TEST_F(InspectorWindowTest, DroppingOntoAFieldWithAnExistingValueReplacesIt) {
   auto loaded_b = ctx_->asset_manager->find("textures/b.png", "TextureAsset"_key);
   ASSERT_NE(loaded_b, nullptr);
   EXPECT_EQ((*comp)["asset_ref"_key].as<dynamic_ptr>().get(), static_cast<dynamic*>(loaded_b.get()));
+}
+
+// ── Material drilling (DESIGN.md §16.7 / src/editor/DESIGN.md §12.3's
+//    previously-open "Inspector never drills into a referenced asset" gap)
+
+TEST_F(InspectorWindowTest, SelectingAnObjectWithAMaterialShowsTheMaterialsOwnFields) {
+  auto created = create_object_with_material("A", "materials/hero.mat");
+  ctx_->editor_manager->select(created.ref);
+  pump();
+
+  auto separator = find_element(
+      "vbox.sections.c" + std::to_string(bison::key_t{"MaterialComponent"_key}.id) + ".matsep");
+  ASSERT_TRUE(separator);
+  EXPECT_NE(separator->get_as<std::string>("text"_key, "").find("materials/hero.mat"), std::string::npos);
+
+  auto field_path = find_material_field_path("MaterialComponent"_key, "  Alpha (float)");
+  ASSERT_FALSE(field_path.empty());
+  auto field = find_element(field_path);
+  ASSERT_TRUE(field);
+  EXPECT_FLOAT_EQ(field->get_as<float>("value"_key, -1.0f), 1.0f);
+}
+
+TEST_F(InspectorWindowTest, EditingAMaterialFieldGoesThroughSetAssetFieldCommandAndUndoes) {
+  auto created = create_object_with_material("A", "materials/hero.mat");
+  ASSERT_NE(created.material, nullptr);
+  ctx_->editor_manager->select(created.ref);
+  pump();
+
+  auto field_path = find_material_field_path("MaterialComponent"_key, "  Alpha (float)");
+  ASSERT_FALSE(field_path.empty());
+
+  dynamic payload;
+  payload["value"_key] = 0.25f;
+  fire(field_path, "changed"_key, std::move(payload));
+
+  EXPECT_FLOAT_EQ((*created.material)["a"_key].as<float>(), 0.25f);
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_FLOAT_EQ((*created.material)["a"_key].as<float>(), 1.0f);
+}
+
+TEST_F(InspectorWindowTest, EditingTheShaderNameFieldGoesThroughSetMaterialShaderCommand) {
+  auto created = create_object_with_material("A", "materials/hero.mat");
+  ASSERT_NE(created.material, nullptr);
+  ctx_->editor_manager->select(created.ref);
+  pump();
+
+  auto field_path = find_material_field_path("MaterialComponent"_key, "  Shader (string)");
+  ASSERT_FALSE(field_path.empty());
+
+  dynamic payload;
+  payload["value"_key] = std::string{"shaders/toon.shader"};
+  fire(field_path, "changed"_key, std::move(payload));
+
+  EXPECT_EQ((*created.material)["shader_name"_key].as<std::string>(), "shaders/toon.shader");
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ((*created.material)["shader_name"_key].as<std::string>(), "");
+}
+
+TEST_F(InspectorWindowTest, DroppingATextureOntoTheMaterialsTextureFieldGoesThroughSetAssetFieldCommand) {
+  auto created = create_object_with_material("A", "materials/hero.mat");
+  ASSERT_NE(created.material, nullptr);
+  ctx_->editor_manager->select(created.ref);
+  pump();
+
+  auto field_path = find_material_field_path("MaterialComponent"_key, "  Texture (object reference)");
+  ASSERT_FALSE(field_path.empty());
+
+  dynamic payload;
+  payload["type"_key] = std::string{"GenieAsset"};
+  payload["payload"_key] = std::string{"TextureAsset|textures/hero.png"};
+  fire(field_path, "dropped"_key, std::move(payload));
+
+  auto loaded = ctx_->asset_manager->find("textures/hero.png", "TextureAsset"_key);
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_EQ((*created.material)["texture"_key].as<dynamic_ptr>().get(), static_cast<dynamic*>(loaded.get()));
 }

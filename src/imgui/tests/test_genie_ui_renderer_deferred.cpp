@@ -14,6 +14,7 @@
 
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
+#include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/deferred_renderer.hpp"
@@ -31,12 +32,16 @@
 
 #include <imgui.h>
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -316,6 +321,83 @@ void build_test_scene(genie::context& gs) {
   ASSERT_NE(gs.scene_manager->load("deferred_scene.bin", "DeferredTestScene"_key), nullptr);
 }
 
+// Builds a scene (DESIGN.md §16) with two objects sharing the same mesh/
+// texture: "Plain" has no shader (the existing fixed-pipeline path), and
+// "Shaded" references a shader_asset declaring one Custom-usage scalar
+// param ("rim", set to a known non-default value) and one Custom-usage
+// texture ("mask", pointed at the same texture "Plain" uses) -- so a test
+// can assert both objects' geometry-pass draws in one render_viewport()
+// call and compare them directly.
+void build_shader_test_scene(genie::context& gs) {
+  auto tex = std::dynamic_pointer_cast<genie::texture_asset>(
+      gs.asset_manager->load("textures/test.png", "TextureAsset"_key));
+  ASSERT_NE(tex, nullptr);
+
+  auto shader_dir = gs.resource_dir / "shaders";
+  std::filesystem::create_directories(shader_dir);
+  {
+    std::ofstream spv(shader_dir / "toon.spv", std::ios::binary);
+    spv << "SPVBYTES";
+  }
+  {
+    std::ofstream manifest(shader_dir / "toon.json");
+    manifest << R"({
+      "fragment_spv": "toon.spv",
+      "params": [{"name": "rim", "component_count": 1, "default_value": [1], "usage": "Custom"}],
+      "textures": [{"name": "mask"}]
+    })";
+  }
+  auto shader = std::dynamic_pointer_cast<genie::shader_asset>(
+      gs.asset_manager->load("shaders/toon.json", "ShaderAsset"_key));
+  ASSERT_NE(shader, nullptr);
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while ((*shader)["state"_key].as<bison::key_t>().id == "loading"_key.id &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  ASSERT_EQ((*shader)["state"_key].as<bison::key_t>().id, "loaded"_key.id);
+
+  auto plain_mat = std::dynamic_pointer_cast<genie::material_asset>(
+      gs.asset_manager->load("materials/plain.mat", "MaterialAsset"_key));
+  ASSERT_NE(plain_mat, nullptr);
+  (*plain_mat)["texture"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
+
+  auto shaded_mat = std::dynamic_pointer_cast<genie::material_asset>(
+      gs.asset_manager->load("materials/shaded.mat", "MaterialAsset"_key));
+  ASSERT_NE(shaded_mat, nullptr);
+  (*shaded_mat)["texture"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
+  shaded_mat->set_shader_name("shaders/toon.json", *gs.asset_manager);
+  ASSERT_NE(shaded_mat->resolved_shader(*gs.asset_manager), nullptr);
+  auto* textures_obj = (*shaded_mat)["shader_textures"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(textures_obj, nullptr);
+  (*textures_obj)["mask"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
+  auto* params_obj = (*shaded_mat)["shader_params"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(params_obj, nullptr);
+  (*params_obj)["rim"_key] = std::vector<float>{7.5f};
+
+  auto make_object = [](const std::string& material_name) {
+    auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 10.0f;
+    (*mesh)["height"_key] = 10.0f;
+    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+    matc->set_material_name(material_name);
+    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+    return obj;
+  };
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Plain"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object("materials/plain.mat"))});
+  lyr->add_object("Shaded"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object("materials/shaded.mat"))});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("shader_scene.bin", gs.resource_dir);
+  ASSERT_NE(gs.scene_manager->load("shader_scene.bin", "ShaderTestScene"_key), nullptr);
+}
+
 std::shared_ptr<wish::ui_element> make_deferred_viewport(
     int32_t width = 200, int32_t height = 200, const std::string& scene = "DeferredTestScene") {
   auto vp = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
@@ -488,6 +570,99 @@ TEST_F(RenderViewportDeferredTest, LightingPassUniformReflectsLightComponentColo
   EXPECT_NEAR(light.intensity, 2.5f, 0.01f);
   EXPECT_NEAR(light.range, 123.0f, 0.01f);
   EXPECT_EQ(light.light_type, 0); // Point
+
+  c.disconnect();
+  srv.stop();
+}
+
+// ── Per-material shader binding (DESIGN.md §16) ──────────────────────────────
+
+TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureAfterFixedThree) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_shader_test_scene(*gs);
+
+  auto vp = make_deferred_viewport(200, 200, "ShaderTestScene");
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  const mock_deferred_renderer::draw_record* plain_draw = nullptr;
+  const mock_deferred_renderer::draw_record* shaded_draw = nullptr;
+  int geometry_draw_count = 0;
+  for (const auto& draw : renderer.draws) {
+    if (draw.pass_index != 0)
+      continue;
+    ++geometry_draw_count;
+    if (draw.textures.size() == 3)
+      plain_draw = &draw;
+    else
+      shaded_draw = &draw;
+  }
+  ASSERT_EQ(geometry_draw_count, 2);
+  ASSERT_NE(plain_draw, nullptr);
+  ASSERT_NE(shaded_draw, nullptr);
+
+  // "Plain" (no shader): the fixed pipeline/3-texture/no-uniform path,
+  // completely unaffected by this feature.
+  EXPECT_EQ(plain_draw->textures.size(), 3u);
+  EXPECT_TRUE(plain_draw->uniform_bytes.empty());
+
+  // "Shaded": fixed albedo/normal/depth first (bindings 0-2, same as
+  // "Plain"'s), then the shader's one declared Custom texture ("mask")
+  // appended at binding 3 -- never reordered (shader_texture_desc's doc
+  // comment).
+  ASSERT_EQ(shaded_draw->textures.size(), 4u);
+  EXPECT_EQ(shaded_draw->textures[0], plain_draw->textures[0]); // same albedo texture id
+  EXPECT_EQ(shaded_draw->textures[3], shaded_draw->textures[0]); // "mask" points at the same loaded texture too
+
+  // A different (real, content-hashed) pipeline than the shared built-in one.
+  EXPECT_NE(shaded_draw->pipeline, plain_draw->pipeline);
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderPacksCustomParamValueIntoUniformBytes) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_shader_test_scene(*gs);
+
+  auto vp = make_deferred_viewport(200, 200, "ShaderTestScene");
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  const mock_deferred_renderer::draw_record* shaded_draw = nullptr;
+  for (const auto& draw : renderer.draws) {
+    if (draw.pass_index == 0 && draw.textures.size() == 4)
+      shaded_draw = &draw;
+  }
+  ASSERT_NE(shaded_draw, nullptr);
+
+  // One declared float param ("rim") -> std140-packs to a single 4-byte
+  // float at offset 0, holding the material-authored value (7.5, set by
+  // build_shader_test_scene()), not the shader's declared default (1).
+  ASSERT_GE(shaded_draw->uniform_bytes.size(), sizeof(float));
+  float rim_value = 0.0f;
+  std::memcpy(&rim_value, shaded_draw->uniform_bytes.data(), sizeof(float));
+  EXPECT_FLOAT_EQ(rim_value, 7.5f);
 
   c.disconnect();
   srv.stop();

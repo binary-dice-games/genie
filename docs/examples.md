@@ -49,3 +49,47 @@ rather than draw order.
 
 With `--renderer sdl3`/`sdl3_gpu`, close the window to stop the app. With
 `--renderer web`/`web_deferred`, stop it with Ctrl+C.
+
+## Authoring a material shader
+
+A `material_asset` can reference a `shader_asset` (DESIGN.md §16) that
+customizes the deferred geometry pass's fragment stage, with declared
+parameters/textures reflected onto the material for editing. A shader
+asset is a small JSON manifest, loaded via
+`asset_manager->load(path, "ShaderAsset"_key)`:
+
+```json
+{
+  "fragment_spv": "toon.frag.spv",
+  "fragment_es300": "toon.frag.es300.glsl",
+  "params": [
+    {"name": "rim_power", "component_count": 1, "default_value": [2.0], "usage": "Custom"},
+    {"name": "light_pos", "component_count": 3, "default_value": [0, 0, 0], "usage": "PrimaryLightPosition"}
+  ],
+  "textures": [
+    {"name": "mask_tex"}
+  ]
+}
+```
+
+- `fragment_spv`/`fragment_es300`, paths relative to the manifest's own
+  directory: pre-compiled SPIR-V for `sdl3_gpu` (compile offline with
+  `glslc toon.frag.glsl -fshader-stage=fragment -o toon.frag.spv`, the same
+  tool genie's own build already requires) and hand-authored GLSL ES 300
+  source for `web_deferred`. Either may be omitted; the shader simply has
+  no effect on the backend it doesn't cover.
+- `params`: declared uniform parameters, in the exact order/types the
+  fragment shader's `std140` uniform block must declare them. `usage:
+  "Custom"` is author-set on the material (edited in the Inspector as a
+  comma-separated float list); any other `usage`
+  (`Time`/`CameraPosition`/`ViewportSize`/`PrimaryLightPosition`/
+  `PrimaryLightColor`/`PrimaryLightIntensity`) is computed fresh every
+  frame by the renderer -- no material field is created for it.
+- `textures`: additional samplers, bound *after* the material's fixed
+  albedo/normal/depth (always samplers 0-2, regardless of whether a shader
+  is assigned -- see DESIGN.md §16.6 for why).
+
+Assign it to a material via `material_asset::set_shader_name()` (or, in the
+running editor, by typing the shader's lookup name into a selected object's
+Material section in the Inspector) -- the material's own `"shader_params"`/
+`"shader_textures"` fields are then synthesized automatically to match.

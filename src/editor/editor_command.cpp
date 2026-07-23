@@ -3,6 +3,8 @@
 /// @brief Implementation of the four editor_command subclasses.
 #include "src/editor/editor_command.hpp"
 
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/material_asset.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -389,6 +391,97 @@ void set_field_command::undo(context& ctx) {
 
 std::string set_field_command::description() const {
   return "Set Field";
+}
+
+// ── set_asset_field_command ──────────────────────────────────────────────────
+
+namespace {
+
+/// @brief Resolves @p asset_class/@p asset_name through @p ctx's
+///        `asset_manager`, then drills into @p nested_field (if set) --
+///        shared by `set_asset_field_command::redo()`/`undo()`, which both
+///        need to re-resolve fresh each call (mirrors `resolve_object()`'s
+///        role for `set_field_command`).
+dynamic* resolve_asset_field_target(
+    context& ctx, key_t asset_class, const std::string& asset_name, std::optional<key_t> nested_field) {
+  if (!ctx.asset_manager)
+    return nullptr;
+  asset_ptr a = ctx.asset_manager->find(asset_name, asset_class);
+  if (!a)
+    return nullptr;
+  dynamic* target = a.get();
+  if (nested_field) {
+    auto* nested = target->findField<dynamic_ptr>(*nested_field);
+    if (!nested || !*nested)
+      return nullptr;
+    target = nested->get();
+  }
+  return target;
+}
+
+} // namespace
+
+set_asset_field_command::set_asset_field_command(key_t asset_class, std::string asset_name, key_t field_name,
+    dynamic new_value, std::optional<key_t> nested_field)
+    : asset_class_(asset_class),
+      asset_name_(std::move(asset_name)),
+      field_name_(field_name),
+      new_value_(std::move(new_value)),
+      nested_field_(nested_field) {}
+
+void set_asset_field_command::redo(context& ctx) {
+  dynamic* target = resolve_asset_field_target(ctx, asset_class_, asset_name_, nested_field_);
+  if (!target)
+    return;
+  if (!captured_) {
+    old_value_[field_name_] = (*target)[field_name_];
+    captured_ = true;
+  }
+  (*target)[field_name_] = new_value_[field_name_];
+}
+
+void set_asset_field_command::undo(context& ctx) {
+  if (!captured_)
+    return;
+  dynamic* target = resolve_asset_field_target(ctx, asset_class_, asset_name_, nested_field_);
+  if (!target)
+    return;
+  (*target)[field_name_] = old_value_[field_name_];
+}
+
+std::string set_asset_field_command::description() const {
+  return "Set Asset Field";
+}
+
+// ── set_material_shader_command ──────────────────────────────────────────────
+
+set_material_shader_command::set_material_shader_command(std::string material_name, std::string new_shader_name)
+    : material_name_(std::move(material_name)), new_shader_name_(std::move(new_shader_name)) {}
+
+void set_material_shader_command::redo(context& ctx) {
+  if (!ctx.asset_manager)
+    return;
+  auto* mat = dynamic_cast<material_asset*>(ctx.asset_manager->find(material_name_, "MaterialAsset"_key).get());
+  if (!mat)
+    return;
+  if (!captured_) {
+    old_shader_name_ = mat->get_as<std::string>("shader_name"_key, "");
+    captured_ = true;
+  }
+  mat->set_shader_name(new_shader_name_, *ctx.asset_manager);
+}
+
+void set_material_shader_command::undo(context& ctx) {
+  if (!captured_ || !ctx.asset_manager)
+    return;
+  auto* mat = dynamic_cast<material_asset*>(ctx.asset_manager->find(material_name_, "MaterialAsset"_key).get());
+  if (!mat)
+    return;
+  mat->set_shader_name(old_shader_name_, *ctx.asset_manager);
+}
+
+std::string set_material_shader_command::description() const {
+  return "Set Material Shader";
 }
 
 // ── call_method_command ──────────────────────────────────────────────────────
