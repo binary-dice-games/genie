@@ -21,12 +21,28 @@ option(GENIE_BUILD_TESTS "Build the genie tests" ON)
 # shaders are gated behind this option.
 option(GENIE_ENABLE_SDL3_GPU "Build the SDL_GPU deferred rendering backend" OFF)
 
+# The deferred-rendering web backend (DESIGN.md §12.10): off by default like
+# GENIE_ENABLE_SDL3_GPU above, while stabilizing. Needs WISH_ENABLE_WEB=ON
+# (wish's own web renderer plumbing -- civetweb_server, draw_protocol -- this
+# backend reuses directly); WISH_ENABLE_AUTOMATION=ON additionally enables
+# this backend's automation (get_tree/screenshot) support, mirroring
+# wish::web_renderer's own automation gating.
+option(GENIE_ENABLE_WEB_DEFERRED "Build the WebGL2 MRT deferred rendering web backend" OFF)
+
 # genie only needs wish's SDL3-backed standalone mode for now (no transport,
 # no web renderer, no bundled desktop apps/modules) -- keep wish's own test
 # suite out of genie's default build.
 set(WISH_BUILD_TESTS OFF CACHE BOOL "Build the wish tests" FORCE)
 
 add_subdirectory(extern/wish)
+
+# WISH_ENABLE_WEB is wish's own option (extern/wish/CMakeLists.txt), only
+# defined once add_subdirectory(extern/wish) above has run -- this check
+# must come after that call, unlike GENIE_ENABLE_SDL3_GPU (which has no such
+# cross-project dependency).
+if(GENIE_ENABLE_WEB_DEFERRED AND NOT WISH_ENABLE_WEB)
+  message(FATAL_ERROR "GENIE_ENABLE_WEB_DEFERRED requires WISH_ENABLE_WEB=ON")
+endif()
 
 # miniaudio (DESIGN.md §13): genie's own submodule -- wish has no use for it,
 # so it is vendored directly here rather than through extern/wish, unlike

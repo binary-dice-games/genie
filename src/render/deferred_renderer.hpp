@@ -34,6 +34,14 @@ struct gpu_vertex_attr {
 struct gpu_shader_desc {
   enum class shader_stage { vertex, fragment } stage = shader_stage::vertex;
   std::vector<uint8_t> bytecode; ///< SPIR-V, for `sdl3_gpu_renderer` (DESIGN.md §12).
+  /// GLSL ES 300 source, for `web_deferred_renderer` (DESIGN.md §12.10).
+  /// Empty for a backend that doesn't need it (e.g. `sdl3_gpu_renderer`
+  /// reads only `bytecode`). A caller building one `gpu_pipeline_desc` for
+  /// use across multiple backends -- see `geometry_pipeline_desc()`/
+  /// `lighting_pipeline_desc()` in genie_ui_renderer.cpp -- populates
+  /// whichever of `bytecode`/`glsl_es300_source` each enabled backend needs;
+  /// each backend's `create_gpu_pipeline()` reads only its own field.
+  std::string glsl_es300_source;
   std::string entry_point = "main";
   uint32_t sampler_count = 0;        ///< Bound textures this stage reads.
   uint32_t uniform_buffer_size = 0;  ///< Bytes; 0 if this stage has no uniform buffer.

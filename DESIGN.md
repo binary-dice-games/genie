@@ -1259,7 +1259,12 @@ special-cases its class key the same way.
 
 ---
 
-## 12. Deferred rendering pipeline (SDL3 only)
+## 12. Deferred rendering pipeline
+
+Originally SDL3-only (§12.1-§12.9); §12.10 adds a second backend,
+`web_deferred_renderer`, bringing deferred rendering to `--renderer
+web_deferred` (and, by extension, to the automation module -- see that
+subsection).
 
 ### 12.1 Motivation & scope
 
@@ -1291,11 +1296,13 @@ depth-stencil target) — but nothing in wish exposes it.
 (`sdl3_gpu_renderer`, §12.5) built on `SDL_GPU`. The existing
 `sdl3_renderer` (forward, `SDL_Renderer`-based) is untouched and remains
 the default — deferred rendering is opt-in per `Viewport` (§12.3) and per
-process (`--renderer sdl3_gpu` instead of `--renderer sdl3`). The web
-renderer keeps forward rendering only; §12.4's `deferred_capable_renderer`
-interface is deliberately generic enough that a future WebGPU-based web
-backend could implement it later with no change to genie's own render
-code.
+process (`--renderer sdl3_gpu` instead of `--renderer sdl3`). wish's own
+`web_renderer` (forward rendering only) is likewise untouched and remains
+the default `--renderer web` backend; §12.4's `deferred_capable_renderer`
+interface was deliberately kept generic enough that a second backend could
+implement it later with no change to genie's own render code — §12.10
+does exactly that: `web_deferred_renderer`, a WebGL2-MRT-based backend
+(not WebGPU, as this section originally speculated — see §12.10 for why).
 
 **Non-goals**: shadows, physically-based shading, multi-pass post effects
 (bloom, SSAO, ...), a per-material shader-variant system (`material_asset`'s
@@ -1617,10 +1624,12 @@ the shader stage to stay unique.
   pass (§12.6) — fine for this iteration's scene sizes, but a real
   performance pass would batch multiple cells sharing a pipeline into one
   vertex/index buffer and draw call.
-- **Web/WebGPU deferred backend** — explicitly out of scope (§12.1), but
-  `deferred_capable_renderer` (§12.4) needs no change to support one later:
-  a future backend implements the same five methods alongside
-  `wish::web_renderer`.
+- **Web deferred backend** — done, see §12.10. As predicted here,
+  `deferred_capable_renderer` (§12.4) needed no change: `web_deferred_renderer`
+  implements the same five methods alongside `wish::web_renderer`. It turned
+  out to need one small, additive extension to a *different* genie-owned
+  struct (`gpu_shader_desc::glsl_es300_source`, §12.10) that this note didn't
+  anticipate, and WebGL2 MRT instead of WebGPU (§12.10 explains why).
 - **Text is never lit, and ignores `"gamma"`, under `Deferred` too** —
   §7.6's text overlay draws after this pipeline's lit-result composite, so
   it never goes through the lighting pass. Deliberate (§7.6 has the
@@ -1661,6 +1670,196 @@ installed, and:
   underscoring why this section exists separately from the rest: a
   deferred GPU pipeline authored without a working build against the real
   headers is a plausible-looking sketch, not a verified design.
+
+### 12.10 Web backend: `web_deferred_renderer` (WebGL2 MRT, not WebGPU)
+
+**Motivation.** wish's web renderer — the backend the automation module
+(`AutomationClient`, `wish/src/automation/DESIGN.md`) talks to — only ever
+implements forward rendering (§12.1). A `Deferred`-mode `Viewport` driven or
+screenshotted through automation therefore renders nothing: `dynamic_cast<
+deferred_capable_renderer*>` on `wish::web_renderer` is always null, and
+`render_viewport_deferred()`'s documented safe-no-op contract (§12.3/§12.4)
+kicks in. This closes that gap with a second backend, `web_deferred_renderer`
+(`src/render/web_deferred_renderer.hpp/.cpp`), selected via
+`--renderer web_deferred`, so automation can exercise deferred `Viewport`s
+the same way it already exercises forward ones.
+
+**WebGL2 MRT instead of WebGPU.** §12.1 originally speculated a "future
+WebGPU-based web backend." WebGL2 turned out to already have everything
+needed — real multiple render targets (`gl.drawBuffers`) and a real
+depth-stencil renderbuffer — `resources/embedded/web/client.js` simply never
+exercises that path (it explicitly `gl.disable(gl.DEPTH_TEST)`s and only
+ever binds one `COLOR_ATTACHMENT0`). Given a choice, WebGL2 was preferred
+over WebGPU: it's the same API family the existing forward/ordinary-widget
+path already depends on (no second browser GPU API to support side by side),
+and it needs no verification that the target browser (the pre-installed
+headless Chromium automation drives) actually exposes WebGPU with hardware
+or software acceleration.
+
+**Lives entirely in genie, mirroring `sdl3_gpu_renderer`'s precedent.**
+`web_deferred_renderer` subclasses `wish::imgui_renderer` (not
+`wish::web_renderer` — that class's frame/texture-streaming orchestration is
+private to `web_renderer.cpp`, with no protected/virtual seam to extend) and
+`deferred_capable_renderer`. It reuses two of wish's ordinary *public*
+headers directly, unmodified: `web/civetweb_server.hpp` (generic HTTP/
+WebSocket wrapper) for its own listener, and `web/draw_protocol.hpp` for
+ordinary widget frame/texture streaming (so buttons, labels, etc. inside the
+same session still render normally). No wish-level change was needed for
+either — same conclusion §12.4 already reached for `sdl3_gpu_renderer`.
+
+**New protocol extension, not a wish change.** Deferred G-buffer passes need
+messages wish's `draw_protocol` has no concept of. `src/render/
+web_gbuffer_protocol.hpp/.cpp` adds two, in a disjoint byte range (`0x30`+,
+wish's own `web_msg_type` uses `0x01`-`0x22`) layered on the *same*
+WebSocket connection: `GEOMETRY_DRAW` and `LIGHTING_DRAW`. Deliberately no
+"begin pass" message — mirrors `draw_protocol`'s own existing "id + shape
+carried on every message, lazily created/resized client-side" idiom already
+established by `begin_render_target()`/`flush_draw_list()` (`FRAME`'s
+`target_id`): each `GEOMETRY_DRAW`/`LIGHTING_DRAW` carries its target
+group's id, width, and height; the browser (`resources/embedded/
+web_deferred/client.js`) allocates or resizes that group's framebuffer on
+first reference or a shape change, generalizing `renderToTarget()`'s
+existing single-target FBO lazy-create to N color attachments (`gl.drawBuffers`)
+plus an optional depth-stencil renderbuffer.
+
+**No shader source ever crosses the wire.** Only two pipelines ever exist
+(§12.1's "one fixed pair of geometry/lighting shaders" scope limit, shared
+with `sdl3_gpu_renderer`), so `web_deferred_renderer::create_gpu_pipeline()`
+does no real compilation — it just returns a stable id tagged `geometry` or
+`lighting` (disambiguated by `desc.color_target_count`), and `draw_gpu()`
+picks the matching wire message type. `client.js` hardcodes both GLSL ES 300
+programs directly (mirroring how it already hardcodes the ordinary-widget
+shader pair) rather than receiving them from the server.
+
+**One small, additive interface extension.** `create_gpu_pipeline()`'s
+`gpu_pipeline_desc`/`gpu_shader_desc` (`deferred_renderer.hpp`) previously
+carried only `bytecode` (SPIR-V, for `sdl3_gpu_renderer`). It gained one new
+field, `glsl_es300_source` — empty for `sdl3_gpu_renderer`, populated for
+`web_deferred_renderer`. `genie_ui_renderer.cpp`'s `geometry_pipeline_desc()`/
+`lighting_pipeline_desc()` now populate whichever field(s) the enabled
+backend(s) need (each guarded by its own `#ifdef`), so **one** function still
+serves every backend — `render_viewport_deferred()` itself needed zero
+logic changes, only its compile guard widened from `GENIE_SDL3_GPU_ENABLED`
+alone to `GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED`.
+
+**Texture id spaces share one 32-bit namespace.** `gpu_target_texture()`
+(exposing a G-buffer color attachment as an ordinary `ImTextureID`, so the
+lighting pass — and the final `ImGui::ImageWithBg(lit_tex, ...)` composite,
+an *ordinary* draw command, not a `GEOMETRY_DRAW`/`LIGHTING_DRAW`) can
+sample it like any other texture — encodes `(group_id, color_index)` into a
+synthetic id with the top bit set (`0x80000000 | (group_id << 8) |
+color_index`), disambiguating it from an ordinary uploaded texture id
+(always small, from `next_texture_id_`, which never remotely approaches
+2^31). `client.js` registers each G-buffer color attachment into its
+*ordinary* `textures` map under this same synthetic id at creation time, so
+`_drawCmdLists()`'s existing `this.textures.get(cmd.textureId)` lookup
+resolves it identically to any other texture, no special-casing needed —
+the same "register the render target under the id an ordinary draw command
+already samples it by" idea `renderToTarget()` already established for a
+single offscreen target, generalized to N attachments.
+
+**Deliberate scope cuts relative to `wish::web_renderer`** (this is a
+debugging/automation-focused backend, not a production interactive one —
+see `web_deferred_renderer.hpp`'s doc comment for the full rationale):
+- No persistent browser resource cache (`TEX_CHECK`/`CACHE_RESPONSE`) — every
+  texture is always fully (re)uploaded. Pure performance optimization, not
+  correctness.
+- No OS clipboard bridging — ImGui falls back to its own session-local
+  clipboard.
+- No ordinary (`begin_render_target`/`end_render_target`/`flush_draw_list`)
+  offscreen-target support — left at `imgui_renderer`'s base no-op, mirroring
+  `sdl3_gpu_renderer`'s identical choice ("only needed if a Forward-mode
+  `Viewport` is ever pointed at this backend").
+
+**Automation parity.** `web_deferred_renderer` carries the same
+`#ifdef WISH_AUTOMATION_ENABLED`-gated hooks `wish::web_renderer` has —
+`render_node()` capturing hit-test rects, `service_automation_queries()`
+answering `QUERY_TREE`/pushing `LOG_EVENT` — reusing wish's public, pure
+`automation::build_tree_snapshot()`/`hit_test_map` (`automation_query.hpp`)
+unmodified. `AutomationClient.get_tree()`/`screenshot()`/`click()` work
+against a `Deferred`-mode `Viewport` exactly as they already do against a
+`Forward`-mode one.
+
+**Build integration** mirrors `GENIE_ENABLE_SDL3_GPU` exactly: a new
+`GENIE_ENABLE_WEB_DEFERRED` option (default `OFF`, top-level `CMakeLists.txt`,
+requires `WISH_ENABLE_WEB=ON`), a gated block in `src/CMakeLists.txt` adding
+`render/web_gbuffer_protocol.*`, `render/web_deferred_renderer.*`,
+`render/web_gbuffer_shaders.hpp` (inline GLSL ES 300 source constants —
+`client.js` must be kept byte-identical to these by hand, no automated
+cross-check, the same caveat §12.8 already notes for the SPIR-V/
+`gpu_light_uniform` pairing), and three `cmake/bin2header.cmake`-embedded
+headers for `resources/embedded/web_deferred/{index.html,client.js,style.css}`
+(no `glslc`/shader-compile step needed here, unlike `GENIE_ENABLE_SDL3_GPU`
+— the browser compiles GLSL ES 300 source text itself at runtime). A new
+`--renderer web_deferred` branch in `app/main.cpp`'s `make_renderer()`, and
+`build_demo_window()`'s `render_mode: Deferred` opt-in now also triggers for
+`--renderer web_deferred`, not just `sdl3_gpu`.
+
+**Tests:** `src/render/tests/test_web_gbuffer_protocol.cpp` (pure codec
+round-trips, no networking) and `src/render/tests/test_web_deferred_renderer.cpp`
+(lifecycle tests against a real `civetweb_server` listener, plus
+`deferred_capable_renderer` interface tests — pass shape reuse, pipeline
+kind disambiguation, texture id encoding — against a manually-created ImGui
+context with no live server). Deliberately not covered by a raw-socket unit
+test (unlike wish's own `tests/test_web_renderer.cpp`, which duplicates a
+minimal WS handshake/frame helper for exactly this): actually receiving and
+decoding a `GEOMETRY_DRAW`/`LIGHTING_DRAW` client-side is instead covered by
+the manual `--renderer web_deferred` + `AutomationClient` verification pass
+below, matching §12.9's own "a real build/run is the actual verification"
+philosophy for the parts a mock can't reach.
+
+#### 12.10.1 Verification
+
+Like §12.9, this was verified against a real local build, not just written
+and reviewed:
+
+- `cmake -DGENIE_ENABLE_WEB_DEFERRED=ON -DWISH_ENABLE_AUTOMATION=ON
+  -DWISH_ENABLE_SDL3=OFF` (SDL3 skipped here only because this environment
+  lacked its X11/xcursor system dependency — unrelated to this backend)
+  configures and builds cleanly. The real build caught two bugs no
+  read-through review had: `web_deferred_renderer.hpp` used
+  `bdg::wish::web_input_event`/`web_resize_event` without including
+  `web/draw_protocol.hpp` (only `civetweb_server.hpp`, which doesn't declare
+  them), and `draw_gpu()`'s texture-id narrowing used
+  `reinterpret_cast<uintptr_t>(ImTextureID)` — ill-formed, since this
+  vendored ImGui's `ImTextureID` is already a 64-bit integer (`ImU64`), not
+  a pointer type; fixed to a plain `static_cast<uint32_t>`.
+- The full test suite passes, including the 16 new tests here (9 in
+  `test_web_gbuffer_protocol.cpp`, 7 in `test_web_deferred_renderer.cpp`);
+  4 unrelated, pre-existing tests (`SceneSerializationTest`,
+  `asset_manager_fixture`) fail only under `ctest -j4`'s parallel ordering
+  and pass individually — a pre-existing test-isolation issue, not a
+  regression from this work.
+- `./build/app/genie --renderer web_deferred`, driven by
+  `wish.automation.AutomationClient` (Playwright/headless Chromium, the
+  `--use-gl=angle --use-angle=swiftshader` software-rasterizer flags
+  `AutomationClient.launch()` already passes for exactly this reason) against
+  the same demo scene §12.9 used:
+  - `get_tree()` returns all 63 ordinary widgets (Hierarchy/Inspector/
+    TransformToolbar/AssetWindow forms), and `click()` on a real button
+    (`AssetWindow`'s Refresh) round-trips a real DOM mouse event through
+    `web_deferred_renderer`'s `draw_protocol`-based input path exactly like
+    `wish::web_renderer` — confirming the ordinary-widget half of this class
+    (ImGui dispatch, texture streaming, input, automation hit-testing) works
+    end-to-end, not just compiles.
+  - A `screenshot()` of the deferred `Viewport` shows real per-pixel lit
+    output, not a blank canvas or flat forward-mode textures: the demo's 2x2
+    texture grid renders visibly dim and warm-tinted (matching the scene's
+    warm point light color, `(1.0, 0.85, 0.6)`) rather than at flat full
+    brightness — direct visual evidence the G-buffer geometry pass and
+    lighting pass are both actually executing in the browser's WebGL2
+    context and producing real shading, the same category of evidence
+    §12.9's SDL3 screenshot gave for its backend.
+  - One known gap surfaced by this pass: `__genie_demo_window` (the
+    `Window`/`Viewport` pair `app/main.cpp`'s `build_demo_window()` inserts
+    directly into `s.top_level_objects`, bypassing the normal `wish::form`/
+    RMI instantiation path every other demo window goes through) never gets
+    a `__wish_id` assigned, so it — unlike the Hierarchy/Inspector/
+    TransformToolbar/AssetWindow forms — never appears in `get_tree()` at
+    all, under either `--renderer web` or `--renderer web_deferred`. This is
+    a pre-existing property of how `app/main.cpp`'s demo scaffolds its main
+    window, not something introduced by this backend; the screenshot above
+    is how its content was verified instead.
 
 ---
 

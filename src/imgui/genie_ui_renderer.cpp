@@ -44,6 +44,9 @@
 #ifdef GENIE_SDL3_GPU_ENABLED
 #include "src/imgui/genie_shaders.hpp"
 #endif
+#ifdef GENIE_WEB_DEFERRED_ENABLED
+#include "src/render/web_gbuffer_shaders.hpp"
+#endif
 
 namespace bdg::genie {
 
@@ -909,7 +912,7 @@ void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float 
   });
 }
 
-#ifdef GENIE_SDL3_GPU_ENABLED
+#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED)
 
 constexpr int kMaxLights = 16;
 
@@ -950,12 +953,23 @@ struct gpu_lighting_uniforms {
   gpu_light_uniform lights[kMaxLights];
 };
 
+// Populates whichever of gpu_shader_desc::bytecode (SPIR-V, sdl3_gpu_renderer)
+// / glsl_es300_source (web_deferred_renderer) each enabled GPU backend
+// needs, so this one function serves every backend without render_viewport_
+// deferred() itself needing to know which concrete backend is active --
+// see deferred_renderer.hpp's doc comment on gpu_shader_desc::glsl_es300_source.
 gpu_pipeline_desc geometry_pipeline_desc() {
   gpu_pipeline_desc desc;
   desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
-  desc.vertex_shader.bytecode = geometry_vert_spv();
   desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
+#ifdef GENIE_SDL3_GPU_ENABLED
+  desc.vertex_shader.bytecode = geometry_vert_spv();
   desc.fragment_shader.bytecode = geometry_frag_spv();
+#endif
+#ifdef GENIE_WEB_DEFERRED_ENABLED
+  desc.vertex_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kGeometryVertSrc);
+  desc.fragment_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kGeometryFragSrc);
+#endif
   desc.fragment_shader.sampler_count = 3; // albedo, normal, depth
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, x))},
@@ -971,9 +985,15 @@ gpu_pipeline_desc geometry_pipeline_desc() {
 gpu_pipeline_desc lighting_pipeline_desc() {
   gpu_pipeline_desc desc;
   desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
-  desc.vertex_shader.bytecode = lighting_vert_spv();
   desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
+#ifdef GENIE_SDL3_GPU_ENABLED
+  desc.vertex_shader.bytecode = lighting_vert_spv();
   desc.fragment_shader.bytecode = lighting_frag_spv();
+#endif
+#ifdef GENIE_WEB_DEFERRED_ENABLED
+  desc.vertex_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kLightingVertSrc);
+  desc.fragment_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kLightingFragSrc);
+#endif
   desc.fragment_shader.sampler_count = 3; // albedo, normal, depth G-buffers
   desc.fragment_shader.uniform_buffer_size = sizeof(gpu_lighting_uniforms);
   desc.vertex_layout = {
@@ -987,7 +1007,7 @@ gpu_pipeline_desc lighting_pipeline_desc() {
   return desc;
 }
 
-#endif // GENIE_SDL3_GPU_ENABLED
+#endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED
 
 } // namespace
 
@@ -1152,7 +1172,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }
 
-#ifdef GENIE_SDL3_GPU_ENABLED
+#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED)
 
 void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   int32_t width = node.get_as<int32_t>("width"_key, 0);
@@ -1379,13 +1399,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }
 
-#else // !GENIE_SDL3_GPU_ENABLED
+#else // !(GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED)
 
-// Without GENIE_SDL3_GPU_ENABLED, no backend can ever implement
-// deferred_capable_renderer (sdl3_gpu_renderer isn't compiled in), so this
-// reproduces the same reserve-space no-op contract directly rather than
-// pulling in genie_shaders.hpp -- keeps glslc off the default build's
-// dependency list entirely (DESIGN.md §12).
+// With neither GPU backend compiled in, no backend can ever implement
+// deferred_capable_renderer, so this reproduces the same reserve-space
+// no-op contract directly rather than pulling in genie_shaders.hpp/
+// web_gbuffer_shaders.hpp -- keeps glslc off the default build's dependency
+// list entirely (DESIGN.md §12).
 void render_viewport_deferred(wish::imgui_renderer&, const wish::ui_element& node, const wish::context&) {
   int32_t width = node.get_as<int32_t>("width"_key, 0);
   int32_t height = node.get_as<int32_t>("height"_key, 0);
@@ -1393,7 +1413,7 @@ void render_viewport_deferred(wish::imgui_renderer&, const wish::ui_element& nod
     ImGui::Dummy(ImVec2(float(width), float(height)));
 }
 
-#endif // GENIE_SDL3_GPU_ENABLED
+#endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED
 
 } // namespace bdg::genie
 
