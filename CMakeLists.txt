@@ -89,6 +89,25 @@ set_target_properties(box2d PROPERTIES FOLDER extern)
 wish_finalize_app_modules()
 
 add_subdirectory(src)
+add_subdirectory(tools)
+
+# Bakes assets/ (source shaders, etc.) into resources/ (DESIGN.md §17) on
+# every default build -- an ALL target so a plain `cmake --build .` always
+# leaves resources/ up to date before app/'s genie binary can be run (see
+# app/CMakeLists.txt's add_dependencies() below). Cheap on a clean rebuild:
+# genie_asset_processor itself skips anything whose .meta/source timestamps
+# haven't changed since its last run (persisted cache under
+# resources/.genie_asset_cache.json), so this doesn't turn every build into
+# a full re-bake.
+add_custom_target(genie_assets ALL
+  COMMAND $<TARGET_FILE:genie_asset_processor>
+          --assets_dir=${CMAKE_SOURCE_DIR}/assets
+          --output_dir=${CMAKE_SOURCE_DIR}/resources
+  DEPENDS genie_asset_processor
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  COMMENT "Baking source assets (assets/) into resources/"
+  VERBATIM)
+
 add_subdirectory(app)
 
 if(GENIE_BUILD_TESTS)

@@ -54,6 +54,22 @@ cmake --build build
 The `genie` app binary lands at `build/app/genie` (`build/app/genie.exe` on
 Windows).
 
+`cmake --build build` also bakes `assets/` into `resources/` (DESIGN.md
+§17) via the `genie_assets` target, which `genie` depends on -- no extra
+step needed, and cheap on an unchanged tree (the baker skips anything
+already up to date). The shader toolchain (its only toolchain so far, used
+to bake the checked-in demo shader) needs `glslc` on `PATH` -- the same
+prerequisite `GENIE_ENABLE_SDL3_GPU` already documents, but required
+*unconditionally* here, independent of that option: `genie_asset_processor`
+exits non-zero if any asset fails to bake, which fails the whole
+`cmake --build` (by design -- a broken/missing shader shouldn't silently
+ship a stale or missing `resources/`). Run the baker by hand while
+iterating on asset content, without a full rebuild:
+
+```sh
+./build/tools/asset_processor/genie_asset_processor --help
+```
+
 ## Running the tests
 
 ```sh

@@ -1,0 +1,75 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file asset_processor.hpp
+ * @brief genie::toolchains::asset_processor -- scans a source-asset tree
+ *        for `.meta` files and bakes whichever are stale, in parallel, via
+ *        a `thread_pool` (DESIGN.md §17).
+ */
+#pragma once
+
+#include "src/toolchains/toolchain_registry.hpp"
+
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace bdg::genie::toolchains {
+
+/// @brief Configuration for one `asset_processor::run()` pass.
+struct asset_processor_options {
+  /// Root of the source-asset tree to scan recursively for `*.meta` files.
+  std::filesystem::path assets_dir;
+
+  /// Root directory baked outputs are written into, mirroring each
+  /// `.meta` file's position under `assets_dir`.
+  std::filesystem::path output_dir;
+
+  /// Worker thread count; clamped to at least 1.
+  size_t worker_count = std::thread::hardware_concurrency()
+      ? std::thread::hardware_concurrency()
+      : 1;
+
+  /// Reprocess every asset, ignoring the persisted up-to-date cache.
+  bool force = false;
+};
+
+/// @brief Outcome of processing one `.meta` file.
+struct asset_process_result {
+  std::filesystem::path meta_path;
+  bool processed = false; // false => skipped, already up to date
+  bool success = false;
+  std::string error; // populated when !success
+};
+
+/**
+ * @brief Scans `options.assets_dir` for `.meta` files and bakes whichever
+ *        are stale (per a persisted timestamp/size signature covering the
+ *        `.meta` file and every source it declares) into
+ *        `options.output_dir`, dispatching the actual `toolchain::process()`
+ *        calls onto a `thread_pool` so independent assets bake in parallel.
+ *
+ * See DESIGN.md §17 for the full design: the `.meta` schema, the
+ * `<output_dir>/.genie_asset_cache.json` staleness cache format, and why
+ * both are arrays-of-objects rather than JSON objects keyed by path.
+ */
+class asset_processor {
+ public:
+  asset_processor(
+      asset_processor_options options,
+      const toolchain_registry& registry);
+
+  /// @brief Runs one full scan/bake pass. Safe to call more than once on
+  ///        the same instance (each call re-scans and re-derives
+  ///        staleness from the cache the previous call persisted).
+  /// @return One result per discovered `.meta` file, in a stable
+  ///         (lexicographically sorted by path) order.
+  std::vector<asset_process_result> run();
+
+ private:
+  asset_processor_options options_;
+  const toolchain_registry& registry_;
+};
+
+} // namespace bdg::genie::toolchains

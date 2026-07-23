@@ -1,0 +1,328 @@
+// MIT License © 2026 Binary Dice Games
+/// @file asset_processor.cpp
+#include "src/toolchains/asset_processor.hpp"
+
+#include "src/toolchains/asset_meta.hpp"
+#include "src/toolchains/json_write.hpp"
+#include "src/toolchains/thread_pool.hpp"
+
+#include "src/bison/bison_sync.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace bdg::genie::toolchains {
+
+using namespace bdg::bison;
+
+namespace {
+
+constexpr const char* kCacheFileName = ".genie_asset_cache.json";
+
+/// @brief One `<output_dir>/.genie_asset_cache.json` entry: the signature
+///        the asset was last successfully baked from, and the output files
+///        that bake produced (relative to `output_dir`) -- see
+///        `asset_processor.hpp`'s class doc comment for the schema.
+struct cache_entry {
+  std::string signature;
+  std::vector<std::string> outputs;
+};
+using cache_map = std::unordered_map<std::string, cache_entry>;
+
+/// @brief Rejects a `.meta`-declared source path that could escape the
+///        `.meta` file's own directory (an absolute path, or one
+///        containing a `".."` component) -- mirrors `shader_asset.cpp`'s
+///        identical `is_safe_relative_path()` guard (that file has no
+///        access to this one's resolved-path context, and vice versa, so
+///        each keeps its own small copy rather than sharing one for two
+///        call sites).
+bool is_safe_relative_path(const std::string& rel) {
+  std::filesystem::path p{rel};
+  if (p.is_absolute())
+    return false;
+  for (const auto& part : p) {
+    if (part == "..")
+      return false;
+  }
+  return true;
+}
+
+uint64_t fnv_combine(uint64_t h, uint64_t v) {
+  h ^= v;
+  h *= 1099511628211ull; // FNV-1a prime
+  return h;
+}
+
+/// @brief A change-detection signature over @p files: combines each file's
+///        last-write time and size via FNV-1a. Order matters (callers
+///        always pass the `.meta` file first, then its declared sources in
+///        declaration order) so the same asset hashes identically run to
+///        run.
+/// @throws std::filesystem::filesystem_error if any file is missing.
+std::string compute_signature(const std::vector<std::filesystem::path>& files) {
+  uint64_t h = 1469598103934665603ull; // FNV-1a offset basis
+  for (const auto& f : files) {
+    auto wt = std::filesystem::last_write_time(f);
+    h = fnv_combine(h, static_cast<uint64_t>(wt.time_since_epoch().count()));
+    h = fnv_combine(h, static_cast<uint64_t>(std::filesystem::file_size(f)));
+  }
+  std::ostringstream oss;
+  oss << std::hex << h;
+  return oss.str();
+}
+
+/// @brief Loads the persisted cache at @p cache_path. A missing or corrupt
+///        cache is silently treated as empty -- safe, it just means every
+///        asset reprocesses once.
+cache_map load_cache(const std::filesystem::path& cache_path) {
+  cache_map cache;
+  std::ifstream file(cache_path);
+  std::string text(
+      (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  if (!file || text.empty())
+    return cache;
+
+  dynamic_ptr root;
+  try {
+    root = extensions::from_json(text);
+  } catch (const std::exception&) {
+    return cache;
+  }
+  if (!root)
+    return cache;
+
+  const auto* entries_field = root->findField<dynamic_ptr>("entries"_key);
+  if (!entries_field || !*entries_field)
+    return cache;
+  const dynamic_ptr& entries = *entries_field;
+  for (size_t i = 0; i < entries->size(); ++i) {
+    field& f = (*entries)[i];
+    if (!f.is<dynamic_ptr>())
+      continue;
+    dynamic_ptr entry = f.as<dynamic_ptr>();
+    if (!entry)
+      continue;
+    std::string meta_rel = entry->get_as<std::string>("meta_path"_key, "");
+    if (meta_rel.empty())
+      continue;
+
+    cache_entry ce;
+    ce.signature = entry->get_as<std::string>("signature"_key, "");
+    if (const auto* outs = entry->findField<dynamic_ptr>("outputs"_key)) {
+      for (size_t j = 0; j < (*outs)->size(); ++j) {
+        field& of = (**outs)[j];
+        if (of.is<std::string>())
+          ce.outputs.push_back(of.as<std::string>());
+      }
+    }
+    cache[meta_rel] = std::move(ce);
+  }
+  return cache;
+}
+
+/// @brief Persists @p cache to @p cache_path as `{"entries": [...]}`, one
+///        `{meta_path, signature, outputs}` object per entry. Hand-written
+///        rather than through `bison::extensions::to_json()` -- see
+///        `json_write.hpp`'s doc comment for why.
+void save_cache(
+    const std::filesystem::path& cache_path,
+    const cache_map& cache) {
+  std::ostringstream oss;
+  oss << "{\n  \"entries\": [\n";
+  bool first_entry = true;
+  for (const auto& [meta_rel, entry] : cache) {
+    if (!first_entry)
+      oss << ",\n";
+    first_entry = false;
+    oss << "    {\"meta_path\": " << json_string(meta_rel)
+        << ", \"signature\": " << json_string(entry.signature)
+        << ", \"outputs\": [";
+    for (size_t i = 0; i < entry.outputs.size(); ++i) {
+      if (i)
+        oss << ", ";
+      oss << json_string(entry.outputs[i]);
+    }
+    oss << "]}";
+  }
+  oss << "\n  ]\n}\n";
+
+  std::ofstream file(cache_path, std::ios::trunc);
+  file << oss.str();
+}
+
+} // namespace
+
+asset_processor::asset_processor(
+    asset_processor_options options,
+    const toolchain_registry& registry)
+    : options_(std::move(options)), registry_(registry) {}
+
+std::vector<asset_process_result> asset_processor::run() {
+  std::filesystem::create_directories(options_.output_dir);
+  std::filesystem::path cache_path = options_.output_dir / kCacheFileName;
+
+  // Concurrently accessed once dispatch starts below -- see thread_pool.hpp's
+  // doc comment on why bison::synchronized<T> is used here rather than a raw
+  // mutex.
+  synchronized<cache_map> cache(load_cache(cache_path));
+
+  std::vector<std::filesystem::path> meta_files;
+  if (std::filesystem::exists(options_.assets_dir)) {
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator(options_.assets_dir)) {
+      if (entry.is_regular_file() && entry.path().extension() == ".meta")
+        meta_files.push_back(entry.path());
+    }
+    std::sort(meta_files.begin(), meta_files.end());
+  }
+
+  // One slot per discovered .meta file, written by at most one thread each
+  // (the task dispatched for that index, if any) -- safe without its own
+  // lock since `results` is never resized after this point and no two
+  // tasks ever touch the same index.
+  std::vector<asset_process_result> results(meta_files.size());
+
+  thread_pool pool(std::max<size_t>(1, options_.worker_count));
+
+  for (size_t i = 0; i < meta_files.size(); ++i) {
+    const std::filesystem::path& meta_path = meta_files[i];
+    std::string meta_rel =
+        std::filesystem::relative(meta_path, options_.assets_dir)
+            .generic_string();
+    results[i].meta_path = meta_path;
+
+    std::string parse_error;
+    auto parsed = parse_asset_meta(meta_path, parse_error);
+    if (!parsed) {
+      results[i].success = false;
+      results[i].error = parse_error;
+      continue;
+    }
+
+    std::vector<std::filesystem::path> signature_files{meta_path};
+    std::unordered_map<std::string, std::filesystem::path> resolved_sources;
+    bool sources_ok = true;
+    for (const auto& src : parsed->sources) {
+      if (!is_safe_relative_path(src.relative_path)) {
+        results[i].error = meta_rel + ": source \"" + src.relative_path +
+            "\" escapes its asset's directory";
+        sources_ok = false;
+        break;
+      }
+      std::filesystem::path abs = meta_path.parent_path() / src.relative_path;
+      if (!std::filesystem::exists(abs)) {
+        results[i].error =
+            meta_rel + ": missing source file " + src.relative_path;
+        sources_ok = false;
+        break;
+      }
+      resolved_sources[src.role] = abs;
+      signature_files.push_back(abs);
+    }
+    if (!sources_ok) {
+      results[i].success = false;
+      continue;
+    }
+
+    std::string signature;
+    try {
+      signature = compute_signature(signature_files);
+    } catch (const std::filesystem::filesystem_error& e) {
+      results[i].success = false;
+      results[i].error = meta_rel + ": " + e.what();
+      continue;
+    }
+
+    bool needs_process = options_.force;
+    if (!needs_process) {
+      auto lp = cache.rlock();
+      auto it = lp->find(meta_rel);
+      if (it == lp->end() || it->second.signature != signature) {
+        needs_process = true;
+      } else {
+        for (const auto& out_rel : it->second.outputs) {
+          if (!std::filesystem::exists(options_.output_dir / out_rel)) {
+            needs_process = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!needs_process) {
+      results[i].processed = false;
+      results[i].success = true;
+      continue;
+    }
+
+    toolchain_ptr tc = registry_.find(parsed->toolchain);
+    if (!tc) {
+      results[i].success = false;
+      results[i].error =
+          meta_rel + ": unknown toolchain \"" + parsed->toolchain + "\"";
+      continue;
+    }
+
+    std::filesystem::path meta_rel_dir =
+        std::filesystem::relative(meta_path.parent_path(), options_.assets_dir);
+    std::filesystem::path asset_output_dir = options_.output_dir / meta_rel_dir;
+    std::filesystem::create_directories(asset_output_dir);
+
+    pool.enqueue([this,
+                  i,
+                  &results,
+                  &cache,
+                  meta_rel,
+                  meta = std::move(*parsed),
+                  resolved_sources,
+                  asset_output_dir,
+                  tc,
+                  signature]() {
+      toolchain_input input{
+          meta.output_name, meta.raw, resolved_sources, asset_output_dir};
+      std::vector<std::filesystem::path> outputs;
+      std::string error;
+      bool ok = tc->process(input, outputs, error);
+
+      results[i].processed = true;
+      results[i].success = ok;
+      results[i].error = error;
+
+      if (ok) {
+        cache_entry ce;
+        ce.signature = signature;
+        for (const auto& out : outputs)
+          ce.outputs.push_back(
+              std::filesystem::relative(out, options_.output_dir)
+                  .generic_string());
+        cache.withWLock([&](cache_map& c) { c[meta_rel] = std::move(ce); });
+      } else {
+        cache.withWLock([&](cache_map& c) { c.erase(meta_rel); });
+      }
+    });
+  }
+
+  pool.wait_idle();
+
+  std::unordered_set<std::string> current_meta_rels;
+  for (const auto& mp : meta_files)
+    current_meta_rels.insert(
+        std::filesystem::relative(mp, options_.assets_dir).generic_string());
+  cache.withWLock([&](cache_map& c) {
+    for (auto it = c.begin(); it != c.end();) {
+      if (!current_meta_rels.count(it->first))
+        it = c.erase(it);
+      else
+        ++it;
+    }
+  });
+
+  save_cache(cache_path, cache.copy());
+  return results;
+}
+
+} // namespace bdg::genie::toolchains

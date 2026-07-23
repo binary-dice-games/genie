@@ -32,6 +32,44 @@ add_library(genie_spatial INTERFACE
 target_include_directories(genie_spatial INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_spatial INTERFACE genie_math)
 
+# Build-time asset baking pipeline (DESIGN.md §17): scans a source-asset
+# tree (assets/) for .meta files and bakes each stale one via a named
+# toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.
+# Deliberately independent of wish/genie_server -- it's linked into the
+# genie_asset_processor CLI tool (tools/asset_processor), which runs at
+# build time (see the top-level CMakeLists.txt's genie_assets target) and
+# has no business pulling in SDL3/civetweb/box2d/miniaudio -- only bison,
+# for parsing .meta JSON the same way shader_asset.cpp already does.
+add_library(genie_toolchains STATIC
+  toolchains/asset_meta.hpp
+  toolchains/asset_meta.cpp
+  toolchains/toolchain.hpp
+  toolchains/toolchain_registry.hpp
+  toolchains/toolchain_registry.cpp
+  toolchains/thread_pool.hpp
+  toolchains/thread_pool.cpp
+  toolchains/json_write.hpp
+  toolchains/shader_toolchain.hpp
+  toolchains/shader_toolchain.cpp
+  toolchains/asset_processor.hpp
+  toolchains/asset_processor.cpp
+)
+# genie_toolchains compiles its own sources directly (unlike genie_math_dynamic,
+# an INTERFACE-only library whose field_array_view.hpp is only ever actually
+# compiled from within a genie_server translation unit that already has this
+# path via wish_server) -- so unlike that target, it needs bison's own repo
+# root on its *own* include path for "src/bison/bison_object.hpp"-style
+# includes to resolve, since genie_toolchains deliberately never links
+# wish_server/wish_client (see this target's block comment above). PUBLIC:
+# genie_toolchains' own public headers (toolchain.hpp, asset_meta.hpp, ...)
+# include bison_object.hpp too, so consumers (genie_asset_processor, its
+# tests) need this path as well.
+target_include_directories(genie_toolchains PUBLIC
+  ${CMAKE_SOURCE_DIR}
+  ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison
+)
+target_link_libraries(genie_toolchains PUBLIC bison)
+
 add_library(genie_client STATIC
   client/genie_client.hpp
   client/genie_client.cpp
