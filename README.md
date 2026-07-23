@@ -125,6 +125,20 @@ the Inspector now drills one level into a selected object's referenced
 `material_asset`, making its fields -- including shader parameters --
 actually editable.
 
+Iteration 12 adds a build-time **asset toolchain pipeline** (DESIGN.md
+§17): source content lives under a new top-level `assets/` directory, each
+asset carries a `.meta` JSON file naming which registered `toolchain`
+bakes it, and the new `genie_asset_processor` CLI tool (`src/toolchains/`,
+`tools/asset_processor/`) scans that tree, bakes anything stale -- judged
+by a persisted timestamp/size signature over the `.meta` file and every
+source it references -- via a thread pool, and writes the result into
+`resources/`, unchanged from the engine's own point of view. CMake runs it
+automatically on every build (the `genie` app depends on a `genie_assets`
+target); it's equally runnable by hand. As a proof of concept, this
+replaces Iteration 11's manual `glslc` step: the `"shader"` toolchain now
+compiles `assets/shaders/demo_tint.frag.glsl` into
+`resources/shaders/demo_tint.frag.spv`/`demo_tint.shader.json` itself.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

@@ -13,6 +13,10 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
   )
   target_link_libraries(genie PRIVATE genie_engine gflags)
   set_target_properties(genie PROPERTIES FOLDER app)
+  # Keeps resources/ freshly baked from assets/ before genie can be run
+  # (DESIGN.md §17) -- see the top-level CMakeLists.txt's genie_assets
+  # target.
+  add_dependencies(genie genie_assets)
   # Lets the demo scene (main.cpp) locate the checked-in resources/*.png
   # textures at runtime regardless of the process's working directory.
   target_compile_definitions(genie PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")

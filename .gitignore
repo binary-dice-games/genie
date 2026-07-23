@@ -9,6 +9,11 @@ __pycache__/
 # Runtime-generated files
 imgui.ini
 wish_logs/
+# Baked by genie_asset_processor (DESIGN.md §17) from assets/ -- not source.
+resources/shaders/*.spv
+resources/shaders/*.frag.es300
+resources/shaders/*.shader.json
+resources/.genie_asset_cache.json
 # .NET build artifacts
 bindings/csharp/obj/
 bindings/csharp/bin/

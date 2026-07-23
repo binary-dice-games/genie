@@ -1,0 +1,199 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/toolchains/asset_processor.hpp"
+#include "src/toolchains/tests/test_support.hpp"
+
+#include <chrono>
+#include <fstream>
+
+namespace toolchains = bdg::genie::toolchains;
+
+namespace {
+
+struct AssetProcessorTest : public ::testing::Test {
+  std::filesystem::path assets_dir;
+  std::filesystem::path output_dir;
+  toolchains::toolchain_registry registry;
+  std::shared_ptr<toolchains::test::fake_toolchain> fake;
+
+  void SetUp() override {
+    std::string label =
+        ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    assets_dir = toolchains::test::make_temp_dir(label + "_assets");
+    output_dir = toolchains::test::make_temp_dir(label + "_output");
+    fake = std::make_shared<toolchains::test::fake_toolchain>("fake");
+    registry.register_toolchain(fake);
+  }
+
+  void TearDown() override {
+    std::error_code ec;
+    std::filesystem::remove_all(assets_dir, ec);
+    std::filesystem::remove_all(output_dir, ec);
+  }
+
+  // Writes assets_dir/[subdir/]<name>.meta + a same-named ".src" source
+  // file, wired to the "fake" toolchain via a single "fragment" role.
+  void write_asset(const std::string& name, const std::string& subdir = "") {
+    std::filesystem::path dir =
+        subdir.empty() ? assets_dir : assets_dir / subdir;
+    std::filesystem::create_directories(dir);
+
+    std::ofstream src(dir / (name + ".src"), std::ios::trunc);
+    src << "source contents";
+    src.close();
+
+    std::ofstream meta(dir / (name + ".meta"), std::ios::trunc);
+    meta
+        << "{\"toolchain\": \"fake\", \"sources\": [{\"role\": \"fragment\", \"path\": \""
+        << name << ".src\"}]}";
+  }
+
+  toolchains::asset_processor make_processor(bool force = false) {
+    toolchains::asset_processor_options options;
+    options.assets_dir = assets_dir;
+    options.output_dir = output_dir;
+    options.worker_count = 4;
+    options.force = force;
+    return toolchains::asset_processor(std::move(options), registry);
+  }
+
+  // Advances @p path's mtime well into the future, guaranteeing a change
+  // regardless of the filesystem's timestamp resolution.
+  static void bump_mtime(const std::filesystem::path& path) {
+    std::filesystem::last_write_time(
+        path,
+        std::filesystem::file_time_type::clock::now() +
+            std::chrono::seconds(5));
+  }
+};
+
+} // namespace
+
+TEST_F(AssetProcessorTest, FreshAssetGetsProcessed) {
+  write_asset("a");
+
+  auto results = make_processor().run();
+  ASSERT_EQ(results.size(), 1u);
+  EXPECT_TRUE(results[0].processed);
+  EXPECT_TRUE(results[0].success) << results[0].error;
+  EXPECT_EQ(fake->call_count(), 1);
+  EXPECT_TRUE(std::filesystem::exists(output_dir / "a.fake"));
+}
+
+TEST_F(AssetProcessorTest, SecondRunSkipsUpToDateAsset) {
+  write_asset("a");
+  ASSERT_TRUE(make_processor().run()[0].success);
+  ASSERT_EQ(fake->call_count(), 1);
+
+  auto results = make_processor().run();
+  ASSERT_EQ(results.size(), 1u);
+  EXPECT_FALSE(results[0].processed);
+  EXPECT_TRUE(results[0].success);
+  EXPECT_EQ(fake->call_count(), 1); // not called again
+}
+
+TEST_F(AssetProcessorTest, TouchingSourceTriggersReprocess) {
+  write_asset("a");
+  make_processor().run();
+  ASSERT_EQ(fake->call_count(), 1);
+
+  bump_mtime(assets_dir / "a.src");
+
+  auto results = make_processor().run();
+  ASSERT_EQ(results.size(), 1u);
+  EXPECT_TRUE(results[0].processed);
+  EXPECT_EQ(fake->call_count(), 2);
+}
+
+TEST_F(AssetProcessorTest, TouchingMetaFileTriggersReprocess) {
+  write_asset("a");
+  make_processor().run();
+  ASSERT_EQ(fake->call_count(), 1);
+
+  bump_mtime(assets_dir / "a.meta");
+
+  auto results = make_processor().run();
+  EXPECT_TRUE(results[0].processed);
+  EXPECT_EQ(fake->call_count(), 2);
+}
+
+TEST_F(
+    AssetProcessorTest,
+    DeletingOutputTriggersReprocessEvenWithUnchangedSignature) {
+  write_asset("a");
+  make_processor().run();
+  ASSERT_EQ(fake->call_count(), 1);
+  ASSERT_TRUE(std::filesystem::remove(output_dir / "a.fake"));
+
+  auto results = make_processor().run();
+  EXPECT_TRUE(results[0].processed);
+  EXPECT_EQ(fake->call_count(), 2);
+  EXPECT_TRUE(std::filesystem::exists(output_dir / "a.fake"));
+}
+
+TEST_F(AssetProcessorTest, ForceReprocessesEvenWhenUpToDate) {
+  write_asset("a");
+  make_processor().run();
+  ASSERT_EQ(fake->call_count(), 1);
+
+  auto results = make_processor(/*force=*/true).run();
+  EXPECT_TRUE(results[0].processed);
+  EXPECT_EQ(fake->call_count(), 2);
+}
+
+TEST_F(AssetProcessorTest, UnknownToolchainProducesCleanFailure) {
+  std::filesystem::create_directories(assets_dir);
+  std::ofstream src(assets_dir / "a.src", std::ios::trunc);
+  src << "x";
+  src.close();
+  std::ofstream meta(assets_dir / "a.meta", std::ios::trunc);
+  meta
+      << R"({"toolchain": "does_not_exist", "sources": [{"role": "fragment", "path": "a.src"}]})";
+  meta.close();
+
+  auto results = make_processor().run();
+  ASSERT_EQ(results.size(), 1u);
+  EXPECT_FALSE(results[0].success);
+  EXPECT_FALSE(results[0].error.empty());
+  EXPECT_EQ(fake->call_count(), 0);
+}
+
+TEST_F(AssetProcessorTest, MissingSourceFileProducesCleanFailure) {
+  std::filesystem::create_directories(assets_dir);
+  std::ofstream meta(assets_dir / "a.meta", std::ios::trunc);
+  meta
+      << R"({"toolchain": "fake", "sources": [{"role": "fragment", "path": "missing.src"}]})";
+  meta.close();
+
+  auto results = make_processor().run();
+  ASSERT_EQ(results.size(), 1u);
+  EXPECT_FALSE(results[0].success);
+  EXPECT_FALSE(results[0].error.empty());
+  EXPECT_EQ(fake->call_count(), 0);
+}
+
+TEST_F(AssetProcessorTest, TwoIndependentAssetsBothProcessSuccessfully) {
+  write_asset("a", "sub_a");
+  write_asset("b", "sub_b");
+
+  auto results = make_processor().run();
+  ASSERT_EQ(results.size(), 2u);
+  for (const auto& r : results) {
+    EXPECT_TRUE(r.success) << r.error;
+    EXPECT_TRUE(r.processed);
+  }
+  EXPECT_EQ(fake->call_count(), 2);
+  EXPECT_TRUE(std::filesystem::exists(output_dir / "sub_a" / "a.fake"));
+  EXPECT_TRUE(std::filesystem::exists(output_dir / "sub_b" / "b.fake"));
+}
+
+TEST_F(AssetProcessorTest, NoMetaFilesReturnsEmptyResults) {
+  std::filesystem::create_directories(assets_dir);
+  EXPECT_TRUE(make_processor().run().empty());
+}
+
+TEST_F(AssetProcessorTest, MissingAssetsDirReturnsEmptyResultsWithoutThrowing) {
+  std::filesystem::remove_all(assets_dir);
+  EXPECT_TRUE(make_processor().run().empty());
+}
