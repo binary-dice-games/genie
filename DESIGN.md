@@ -39,6 +39,32 @@ overlay is the concrete example: one function, called from both, so a third
 render mode added later gets text for free instead of needing someone to
 remember to wire it up twice.
 
+**Main renderers vs. compatibility renderers** (renderer consolidation,
+project-wide policy, see also §12.10's closing note): genie's own
+`sdl3_gpu_renderer` (§12.5, SDL3) and `web_deferred_renderer` (§12.10, web)
+are genie's two **main** renderer backends -- built by default
+(`GENIE_ENABLE_SDL3_GPU`/`GENIE_ENABLE_WEB_DEFERRED`, both `ON`) and the
+only ones new code is required to be tested against. wish's own
+`sdl3_renderer`/`web_renderer` (forward-only, §7/§12.1) remain in the tree
+and selectable via `--renderer sdl3`/`web` for compatibility, but are no
+longer a testing requirement for new scene-graph features -- carrying every
+new capability through wish's two forward renderers *and* genie's two
+deferred ones was the maintenance cost this consolidation removes.
+
+This narrows the render-mode parity policy above in practice, since neither
+main renderer implements the ordinary offscreen-target virtuals
+(`begin_render_target()`/`flush_draw_list()`) -- both leave them at
+`imgui_renderer`'s base no-op (§12.5's, §12.10's own doc comments), the same
+contract a headless renderer gets. `render_viewport_forward()` is therefore
+a no-op under *both* main renderers: a `Forward`-mode `Viewport` only
+actually draws today under a demoted, compatibility-only wish renderer. New
+scene-graph features are still written to work correctly under both
+`render_viewport_forward()` and `render_viewport_deferred()` (§7.6's shared
+text overlay stays the model to follow), but the tested, required-to-pass
+verification is `Deferred` mode against `sdl3_gpu_renderer`/
+`web_deferred_renderer` -- Forward-path correctness against a wish renderer
+is best-effort, not gated.
+
 ---
 
 ## 2. `genie::context` — session state
@@ -1073,14 +1099,21 @@ New CMake targets in `src/CMakeLists.txt`:
   across parent/child objects; quad-tree query returns expected cells for a
   small synthetic scene.
 - `genie_events_tests` (GoogleTest) — see §11 for coverage.
-- `GENIE_ENABLE_SDL3_GPU` (CMake option, default `OFF`, §12) — when on,
-  compiles `src/render/sdl3_gpu_renderer.*`, `src/imgui/genie_shaders.*`,
-  and wish's vendored-but-normally-unbuilt `imgui_impl_sdlgpu3.cpp`
-  (`extern/wish/extern/imgui/backends/`) into `genie_server`; compiles
-  `src/imgui/shaders/*.glsl` to embedded SPIR-V byte-array headers via
-  `cmake/CompileShader.cmake`/`cmake/bin2header.cmake` (requires `glslc`
-  on `PATH`); and registers `genie_ui_renderer_deferred_tests`
+- `GENIE_ENABLE_SDL3_GPU` (CMake option, default `ON`, §1, §12) — genie's
+  main SDL3 renderer; when on, compiles `src/render/sdl3_gpu_renderer.*`,
+  `src/imgui/genie_shaders.*`, and wish's vendored-but-normally-unbuilt
+  `imgui_impl_sdlgpu3.cpp` (`extern/wish/extern/imgui/backends/`) into
+  `genie_server`; compiles `src/imgui/shaders/*.glsl` to embedded SPIR-V
+  byte-array headers via `cmake/CompileShader.cmake`/`cmake/bin2header.cmake`
+  (requires `glslc` on `PATH`); and registers `genie_ui_renderer_deferred_tests`
   (GoogleTest) — see §12.9 for coverage.
+- `GENIE_ENABLE_WEB_DEFERRED` (CMake option, default `ON`, §1, §12.10) —
+  genie's main web renderer; when on, compiles `src/render/web_deferred_renderer.*`,
+  `src/render/web_gbuffer_protocol.*`, embeds `resources/embedded/web_deferred/*`
+  as byte-array headers, and registers `genie_web_gbuffer_protocol_tests`/
+  `genie_web_deferred_renderer_tests` (GoogleTest, `src/render/tests/`).
+  Requires `WISH_ENABLE_WEB=ON`, which this project's top-level
+  `CMakeLists.txt` seeds to `ON` by default (wish's own default is `OFF`).
 
 ---
 
@@ -1304,6 +1337,12 @@ implement it later with no change to genie's own render code — §12.10
 does exactly that: `web_deferred_renderer`, a WebGL2-MRT-based backend
 (not WebGPU, as this section originally speculated — see §12.10 for why).
 
+*(Historical note, superseded by §1's renderer consolidation policy: once
+both `sdl3_gpu_renderer` and `web_deferred_renderer` existed and stabilized,
+they were promoted to genie's default/main renderers and wish's
+`sdl3_renderer`/`web_renderer` demoted to compatibility-only — see §1 and
+§12.10's closing note for the current policy and defaults.)*
+
 **Non-goals**: shadows, physically-based shading, multi-pass post effects
 (bloom, SSAO, ...), a per-material shader-variant system (`material_asset`'s
 `"shader"` field stays an inert placeholder — every material still goes
@@ -1498,7 +1537,7 @@ submodules were available; see §12.8's "what a real build caught"):
   the depth-stencil target uses `SDL_GPU_TEXTUREFORMAT_D32_FLOAT`.
 
 **Build wiring** (`src/CMakeLists.txt`, gated behind
-`GENIE_ENABLE_SDL3_GPU`, default `OFF`): compiles
+`GENIE_ENABLE_SDL3_GPU`, default `ON` -- §1): compiles
 `src/render/sdl3_gpu_renderer.cpp` plus wish's vendored-but-normally-unbuilt
 `imgui_impl_sdlgpu3.cpp` directly from `extern/wish/extern/imgui/backends/`
 (its header is already reachable via `imgui_core`'s existing `PUBLIC`
@@ -1781,8 +1820,9 @@ against a `Deferred`-mode `Viewport` exactly as they already do against a
 `Forward`-mode one.
 
 **Build integration** mirrors `GENIE_ENABLE_SDL3_GPU` exactly: a new
-`GENIE_ENABLE_WEB_DEFERRED` option (default `OFF`, top-level `CMakeLists.txt`,
-requires `WISH_ENABLE_WEB=ON`), a gated block in `src/CMakeLists.txt` adding
+`GENIE_ENABLE_WEB_DEFERRED` option (default `ON` -- §1 --, top-level
+`CMakeLists.txt`, requires `WISH_ENABLE_WEB=ON`, which genie now seeds to
+`ON` by default itself), a gated block in `src/CMakeLists.txt` adding
 `render/web_gbuffer_protocol.*`, `render/web_deferred_renderer.*`,
 `render/web_gbuffer_shaders.hpp` (inline GLSL ES 300 source constants —
 `client.js` must be kept byte-identical to these by hand, no automated
@@ -1860,6 +1900,19 @@ and reviewed:
     a pre-existing property of how `app/main.cpp`'s demo scaffolds its main
     window, not something introduced by this backend; the screenshot above
     is how its content was verified instead.
+
+**Renderer consolidation (closing note).** With this backend verified
+alongside `sdl3_gpu_renderer`, genie now has one main renderer per platform
+family (SDL3, web) that is entirely genie's own code, rather than depending
+on wish's forward-only `sdl3_renderer`/`web_renderer` for either. Per §1's
+renderer consolidation policy, `sdl3_gpu_renderer` and `web_deferred_renderer`
+became genie's default/main renderers (`GENIE_ENABLE_SDL3_GPU`/
+`GENIE_ENABLE_WEB_DEFERRED` flipped `ON`, `--renderer` defaults to
+`sdl3_gpu`), and wish's two renderers were demoted to compatibility-only,
+still selectable but no longer a testing requirement for new scene-graph
+features. This is what the consolidation was for: one render-mode
+(`Deferred`) and two backends (SDL3, web) to keep in parity, not two
+render-modes across four backends.
 
 ---
 

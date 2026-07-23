@@ -50,7 +50,11 @@ DEFINE_string(title, "Genie", "Window title");
 DEFINE_int32(width, 1280, "Initial window width in pixels");
 DEFINE_int32(height, 720, "Initial window height in pixels");
 DEFINE_int32(font_size, 16, "Font size in pixels");
-DEFINE_string(renderer, "sdl3", "Rendering backend: sdl3, sdl3_gpu, web, or web_deferred");
+// sdl3_gpu/web_deferred are genie's own renderers and, per DESIGN.md §1's
+// render-mode parity policy, the two backends new code is expected to be
+// tested against; sdl3/web (wish's forward-only renderers) remain available
+// for compatibility but are no longer a testing requirement for new features.
+DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu or web_deferred (genie's own, main); sdl3 or web (wish's, compatibility only)");
 // Deliberately separate flags from any future RMI transport port/address --
 // this is the web renderer's own HTTP/WebSocket endpoint (see wish's
 // src/web/DESIGN.md), an unrelated concept.
@@ -358,19 +362,13 @@ class demo_session : public genie::standalone {
 // Selects the concrete renderer backend named by --renderer, mirroring
 // wish's own wish_server_app.cpp make_renderer(): throws if the requested
 // backend wasn't compiled into this binary or the value is unrecognized.
-// Both backends share the same render_fn_map construction parameter, so
-// the Viewport hookup itself is identical either way.
+// All four backends share the same render_fn_map construction parameter, so
+// the Viewport hookup itself is identical across them. Checked in
+// main-first order (DESIGN.md §1): genie's own sdl3_gpu/web_deferred before
+// wish's compatibility-only sdl3/web.
 std::unique_ptr<wish::renderer> make_renderer() {
   wish::render_fn_map render_fns{{"Viewport"_key.id, genie::render_viewport}};
 
-  if (FLAGS_renderer == "sdl3") {
-#ifdef WISH_SDL3_ENABLED
-    return std::make_unique<wish::sdl3_renderer>(
-        FLAGS_title.c_str(), FLAGS_width, FLAGS_height, FLAGS_font_size, render_fns);
-#else
-    throw std::runtime_error("--renderer=sdl3 requested but this binary was built with WISH_ENABLE_SDL3=OFF");
-#endif
-  }
   if (FLAGS_renderer == "sdl3_gpu") {
 #ifdef GENIE_SDL3_GPU_ENABLED
     return std::make_unique<genie::sdl3_gpu_renderer>(
@@ -378,13 +376,6 @@ std::unique_ptr<wish::renderer> make_renderer() {
 #else
     throw std::runtime_error(
         "--renderer=sdl3_gpu requested but this binary was built with GENIE_ENABLE_SDL3_GPU=OFF");
-#endif
-  }
-  if (FLAGS_renderer == "web") {
-#ifdef WISH_WEB_ENABLED
-    return std::make_unique<wish::web_renderer>(FLAGS_web_bind, FLAGS_web_port, FLAGS_font_size, render_fns);
-#else
-    throw std::runtime_error("--renderer=web requested but this binary was built with WISH_ENABLE_WEB=OFF");
 #endif
   }
   if (FLAGS_renderer == "web_deferred") {
@@ -395,8 +386,23 @@ std::unique_ptr<wish::renderer> make_renderer() {
         "--renderer=web_deferred requested but this binary was built with GENIE_ENABLE_WEB_DEFERRED=OFF");
 #endif
   }
+  if (FLAGS_renderer == "sdl3") {
+#ifdef WISH_SDL3_ENABLED
+    return std::make_unique<wish::sdl3_renderer>(
+        FLAGS_title.c_str(), FLAGS_width, FLAGS_height, FLAGS_font_size, render_fns);
+#else
+    throw std::runtime_error("--renderer=sdl3 requested but this binary was built with WISH_ENABLE_SDL3=OFF");
+#endif
+  }
+  if (FLAGS_renderer == "web") {
+#ifdef WISH_WEB_ENABLED
+    return std::make_unique<wish::web_renderer>(FLAGS_web_bind, FLAGS_web_port, FLAGS_font_size, render_fns);
+#else
+    throw std::runtime_error("--renderer=web requested but this binary was built with WISH_ENABLE_WEB=OFF");
+#endif
+  }
   throw std::runtime_error(
-      "unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3, sdl3_gpu, web, or web_deferred)");
+      "unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3_gpu, web_deferred, sdl3, or web)");
 }
 
 } // namespace
