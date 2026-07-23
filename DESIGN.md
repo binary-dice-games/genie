@@ -2761,9 +2761,15 @@ action fanning out to multiple channels, several maps enabled at once
 resolving independently, the polling API, disable/re-enable-while-held,
 and an end-to-end `load_action_maps()` run against a real file.
 
-The full project (`genie_server`, `genie_client`, `genie_standalone`, and
-every other test target) builds clean against real `sdl3_gpu`-disabled/
-`web_deferred`-disabled config (`GENIE_ENABLE_SDL3_GPU=OFF`,
-`GENIE_ENABLE_WEB_DEFERRED=OFF` -- avoiding this pass's need for a
-`glslc`/Vulkan software-rasterizer setup, since verifying those two
-renderer backends' own build path is orthogonal to this feature).
+The full project (`genie_server`, `genie_client`, `genie_standalone`, the
+`genie` app, and every other test target) builds clean against real
+`sdl3_gpu`-disabled/`web_deferred`-disabled config
+(`GENIE_ENABLE_SDL3_GPU=OFF`, `GENIE_ENABLE_WEB_DEFERRED=OFF` -- avoiding
+this pass's need for a `glslc`/Vulkan software-rasterizer setup, since
+verifying those two renderer backends' own build path is orthogonal to
+this feature). The **full** test suite (`ctest`, 520 tests -- 492 from
+§14.8's run plus this iteration's 28) passes except the same one §14.8
+already documents: `HierarchyWindowTest.ReparentGoesThroughEditorManagersUndoStack`,
+reconfirmed genuinely flaky here too (3 of 4 isolated re-runs passed) and
+unrelated to input -- nothing in `src/editor/` was touched by this
+iteration either.
