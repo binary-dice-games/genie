@@ -93,6 +93,22 @@ forward-only `sdl3_renderer`/`web_renderer` remain available via
 `--renderer sdl3`/`web` for compatibility, but new code is no longer
 required to be tested against them (DESIGN.md §1).
 
+Iteration 10 adds an **input system** modeled on Unity's Input System
+(`src/input/`): hand-authored JSON/YAML action-map assets bind device
+controls (keyboard, mouse, gamepad, via SDL3's polling APIs) to named,
+typed actions -- `Button` (discrete press/release) or `Axis1D`/`Axis2D`
+(continuous, composite-capable, e.g. WASD driving a single 2D `Move`
+action) -- each fanning out to one or more `event_manager` channels
+(DESIGN.md §15.5). A per-session `input_manager` (DESIGN.md §15.4)
+alongside `scene_manager`/`asset_manager`/`event_manager`/`editor_manager`/
+`audio_manager`/`physics_manager` loads any number of named action maps
+and lets several stay enabled concurrently (e.g. a player map and a menu
+map at once), resolving and dispatching every enabled map's actions once
+per frame, before physics steps so a script reacting to input this frame
+can still influence this frame's simulation. Scoped to the `sdl3`/
+`sdl3_gpu` renderer backends; `--renderer web` is a safe no-op this
+iteration (DESIGN.md §15.1).
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

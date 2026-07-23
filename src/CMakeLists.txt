@@ -64,6 +64,14 @@ add_library(genie_server STATIC
   audio/audio_manager.cpp
   physics/physics_manager.hpp
   physics/physics_manager.cpp
+  input/input_action_map.hpp
+  input/input_action_map.cpp
+  input/input_config.hpp
+  input/input_config.cpp
+  input/input_controls.hpp
+  input/input_controls.cpp
+  input/input_manager.hpp
+  input/input_manager.cpp
   events/event.hpp
   events/event_manager.hpp
   events/event_manager.cpp
@@ -132,6 +140,17 @@ if(WIN32)
   # flagged in DESIGN.md §13.7 as unverified against a real MSVC/MSYS2 build.
   target_link_libraries(genie_server PRIVATE ole32 user32 winmm)
 endif()
+
+# input_manager (DESIGN.md §15) needs no extra link directive here: unlike
+# miniaudio/box2d, SDL3 is already a PUBLIC dependency of wish_server
+# (extern/wish/CMakeLists.txt links SDL3::SDL3 PUBLIC for its own
+# sdl3_renderer, WISH_ENABLE_SDL3's default-ON baseline), so SDL3::SDL3 is
+# already transitively reachable from genie_server without a new
+# target_link_libraries call. input_manager.hpp is still pimpl'd the same
+# way as audio/physics -- no SDL type is visible outside
+# input/input_manager.cpp, the only translation unit that includes
+# <SDL3/SDL.h> directly -- that's purely an isolation choice here, not a
+# new-dependency one.
 
 # box2d (DESIGN.md §14) -- private: physics_manager.hpp is pimpl'd
 # specifically so no Box2D type ever needs to be visible outside

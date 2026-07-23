@@ -1151,6 +1151,16 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   ImGui::ImageWithBg(
       target_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
 
+  // Input (DESIGN.md §15): unlike physics/audio, sampled once per session,
+  // not per scene -- tick() takes no scene&. Ticked before physics so a
+  // script reacting to input this frame (e.g. set_linear_velocity() from
+  // an "on_player_jump" handler) still lands before physics steps this
+  // same frame. Naturally idempotent if a session has multiple Viewports
+  // each calling this once per frame -- see input_manager::tick()'s doc
+  // comment.
+  if (gs.input_manager)
+    gs.input_manager->tick();
+
   // Physics (DESIGN.md §14.3): stepped before audio so a body that moved
   // this frame is already at its post-step position by the time audio
   // reads world_transform() for spatialization. Same "one function, called
@@ -1380,6 +1390,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
   ImGui::ImageWithBg(
       lit_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+
+  // Input (DESIGN.md §15): see render_viewport_forward()'s identical call
+  // site for the full rationale -- session-global (no scene&), ticked
+  // before physics so a script reacting to input this frame can still
+  // influence this frame's physics step.
+  if (gs.input_manager)
+    gs.input_manager->tick();
 
   // Physics (DESIGN.md §14.3): see render_viewport_forward()'s identical
   // call site for the full rationale -- stepped before audio so a moved
