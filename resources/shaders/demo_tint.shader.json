@@ -1,0 +1,7 @@
+{
+  "fragment_spv": "demo_tint.frag.spv",
+  "params": [
+    {"name": "rim_power", "component_count": 1, "default_value": [0.6], "usage": "Custom"}
+  ],
+  "textures": []
+}

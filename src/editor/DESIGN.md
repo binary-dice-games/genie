@@ -1202,6 +1202,18 @@ the Inspector learning to reflect one level into a referenced asset's own
 fields — both are real design decisions, not a one-line fix, so left open
 here rather than solved speculatively.
 
+**Closed** (DESIGN.md §16.7, the material shader system iteration): the
+Inspector learned to drill one level in, not `MaterialComponent` growing a
+`dynamic_ptr` field. `build_component_section()` now special-cases a
+`MaterialComponent` section: after its `"material_name"` field, if the name
+resolves to a `material_asset`, `build_material_fields()` renders that
+asset's own fields (including its shader-driven `"shader_params"`/
+`"shader_textures"`) inline, routed through a new `set_asset_field_command`
+(addresses its target by `(asset_class, asset_name)` via `asset_manager`,
+not by `object_ref`, since an asset isn't part of any one object's tree)
+instead of `set_field_command`. Drag-and-drop onto a material's texture
+fields now has a real, reachable entry point.
+
 ## 13. Reparenting via drag-and-drop + Multi-selection (Iteration 5)
 
 Closes the two non-goals iteration 1 originally called out. Two mostly

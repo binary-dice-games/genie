@@ -54,6 +54,8 @@ add_library(genie_server STATIC
   assets/texture_asset.cpp
   assets/material_asset.hpp
   assets/material_asset.cpp
+  assets/shader_asset.hpp
+  assets/shader_asset.cpp
   assets/font_asset.hpp
   assets/font_asset.cpp
   assets/sound_asset.hpp

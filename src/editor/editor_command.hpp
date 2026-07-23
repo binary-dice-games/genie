@@ -294,6 +294,85 @@ class set_field_command : public editor_command {
 };
 
 /**
+ * @brief Sets a single field on a loaded asset (e.g. a `material_asset`, or
+ * one of its `"shader_params"`/`"shader_textures"` nested sub-objects) to a
+ * new value, capturing the prior value for undo.
+ *
+ * Parallels `set_field_command`, but addresses its target by `(asset_class,
+ * asset_name)` resolved through `context::asset_manager::find()` each time,
+ * not by `object_ref` -- an asset is not part of any one object's tree (it
+ * may be referenced by several `material_component`s at once, per
+ * `asset_manager`'s single-cache-per-class-and-path contract), so there is
+ * no scene-tree path to re-resolve it from. This is the Inspector's own
+ * mechanism for editing a referenced asset's fields one level in (DESIGN.md
+ * material/shader system section / `src/editor/DESIGN.md`'s previously-open
+ * "Inspector never drills into a referenced asset" gap).
+ */
+class set_asset_field_command : public editor_command {
+ public:
+  /**
+   * @param asset_class   The asset's registered class key, e.g.
+   *                      `"MaterialAsset"_key`.
+   * @param asset_name    The asset's lookup name (the same string passed to
+   *                      `asset_manager::load()`/`find()`).
+   * @param field_name    Field key to set.
+   * @param new_value     New value, held as a single-entry wrapper (same
+   *                      idiom as `set_field_command::new_value`).
+   * @param nested_field  If set, @p field_name is set on the `dynamic_ptr`
+   *                      sub-object found at this field of the resolved
+   *                      asset (e.g. `"shader_params"_key`) instead of on
+   *                      the asset itself.
+   */
+  set_asset_field_command(bison::key_t asset_class, std::string asset_name, bison::key_t field_name,
+                           bison::dynamic new_value, std::optional<bison::key_t> nested_field = std::nullopt);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  bison::key_t asset_class_;
+  std::string asset_name_;
+  bison::key_t field_name_;
+  bison::dynamic new_value_;
+  bison::dynamic old_value_;
+  bool captured_{false};
+  std::optional<bison::key_t> nested_field_;
+};
+
+/**
+ * @brief Sets a `material_asset`'s `"shader_name"` field, through
+ * `material_asset::set_shader_name()` rather than a raw field write.
+ *
+ * Mirrors `call_method_command`'s own rationale (see its doc comment): a
+ * raw `set_asset_field_command` write to `"shader_name"` would leave
+ * `material_asset::resolved_shader_`'s cache pointed at the *old* shader
+ * (only `set_shader_name()` invalidates it) and would never rebuild
+ * `"shader_params"`/`"shader_textures"` for the newly assigned shader.
+ * `redo()`/`undo()` each re-resolve the material via `asset_manager::find()`
+ * fresh (same reasoning as `set_asset_field_command`) and call
+ * `set_shader_name()` with the new/old name respectively.
+ */
+class set_material_shader_command : public editor_command {
+ public:
+  /**
+   * @param material_name  The material's lookup name.
+   * @param new_shader_name New `"shader_name"` value.
+   */
+  set_material_shader_command(std::string material_name, std::string new_shader_name);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  std::string material_name_;
+  std::string new_shader_name_;
+  std::string old_shader_name_;
+  bool captured_{false};
+};
+
+/**
  * @brief Calls a method on an object (or on one of its attached components),
  * with a caller-supplied inverse call for undo.
  *

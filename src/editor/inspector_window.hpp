@@ -98,9 +98,40 @@ class inspector_window : public wish::form {
     bison::key_t field_name;
   };
 
+  /// @brief Which asset (and, optionally, which of its nested
+  ///        `dynamic_ptr` sub-objects -- e.g. a `material_asset`'s
+  ///        `"shader_params"`/`"shader_textures"`) a dynamically-created
+  ///        editable widget edits. See `build_material_fields()` and
+  ///        `set_asset_field_command`.
+  struct asset_field_binding {
+    bison::key_t asset_class;
+    std::string asset_name;
+    std::optional<bison::key_t> nested_field;
+    bison::key_t field_name;
+  };
+
   void refresh_from_selection(context& gs);
   wish::ui_element_ptr build_component_section(context& gs, bison::key_t component_class, component& comp,
                                                 const std::unordered_map<bison::hash_t, std::string>& names);
+  /// @brief Appends field rows for the resolved `material_asset` @p mat's
+  ///        own fixed fields (`"texture"`/`"r"`/.../`"shader_name"`) plus
+  ///        its `"shader_params"`/`"shader_textures"` instance fields, into
+  ///        @p section_children (continuing @p idx) -- called from
+  ///        `build_component_section()` for a `MaterialComponent` section,
+  ///        drilling one level into the material it references by name
+  ///        (DESIGN.md material/shader system section; closes
+  ///        `src/editor/DESIGN.md`'s previously-open "Inspector never
+  ///        drills into a referenced asset" gap).
+  void build_material_fields(context& gs, const std::string& base_path, const std::string& material_name,
+                              class material_asset& mat, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief Resolves @p binding's target dynamic (an asset, or -- if
+  ///        `nested_field` is set -- the `dynamic_ptr` sub-object found at
+  ///        that field of the asset) via @p gs.asset_manager, or `nullptr`
+  ///        if unresolvable. Used by `on_asset_field_changed()` to read the
+  ///        *current* value/type before deciding how to interpret the
+  ///        incoming payload, mirroring how `on_field_changed()` reads
+  ///        `(*comp)[field_name]` first.
+  bison::dynamic* resolve_asset_field_target(context& gs, const asset_field_binding& binding);
   /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
   ///        fresh `__wish_id` (registered in both `ctx().objects` and
   ///        `context::ui_objects`, tracked in `dynamic_widget_ids_`/
@@ -109,6 +140,9 @@ class inspector_window : public wish::form {
 
   void on_field_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_asset_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  void on_asset_field_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  void on_asset_field_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  void on_material_shader_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_remove_component_clicked(context& gs, bison::key_t widget_id);
   void on_add_component_clicked(context& gs);
 
@@ -134,6 +168,22 @@ class inspector_window : public wish::form {
   /// editable widget (see `build_component_section()`'s
   /// `is<bison::dynamic_ptr>()` branch and `on_asset_dropped()`).
   std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> drop_targets_;
+  /// Editable widgets built by `build_material_fields()` for a resolved
+  /// material's own (or nested `"shader_params"`/`"shader_textures"`)
+  /// fields, routed through `set_asset_field_command` instead of
+  /// `set_field_command` -- see `on_asset_field_changed()`.
+  std::unordered_map<bison::key_t, asset_field_binding, bison::key_t, bison::key_t> asset_field_widgets_;
+  /// Same shape as `drop_targets_`, for a material's own (or
+  /// `"shader_textures"`) `dynamic_ptr` fields -- see
+  /// `on_asset_field_dropped()`.
+  std::unordered_map<bison::key_t, asset_field_binding, bison::key_t, bison::key_t> asset_drop_targets_;
+  /// A material's `"shader_name"` text widget, keyed by `__wish_id`,
+  /// mapped to the material's lookup name -- routed through
+  /// `set_material_shader_command` (not `set_asset_field_command`): only
+  /// `material_asset::set_shader_name()` invalidates the resolved-shader
+  /// cache and rebuilds `"shader_params"`/`"shader_textures"` for the newly
+  /// assigned shader (see `on_material_shader_changed()`).
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_shader_widgets_;
   /// Each component section's "Remove Component" button, keyed by its
   /// `__wish_id`, mapped to the component class it removes.
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> remove_buttons_;

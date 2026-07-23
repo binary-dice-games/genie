@@ -109,6 +109,22 @@ can still influence this frame's simulation. Scoped to the `sdl3`/
 `sdl3_gpu` renderer backends; `--renderer web` is a safe no-op this
 iteration (DESIGN.md §15.1).
 
+Iteration 11 adds a **material shader system** (DESIGN.md §16): a
+`material_asset` can reference a `shader_asset` (pre-compiled SPIR-V for
+`sdl3_gpu`, GLSL ES 300 source for `web_deferred`) that customizes the
+deferred geometry pass's fragment stage, with declared parameters/textures
+bound to material fields via reflection -- two new bison attributes,
+`ShaderParam`/`ShaderTexture`, mark which fields on a material instance are
+shader inputs. A parameter can be author-set or auto-bound each frame
+(`Time`/`CameraPosition`/`PrimaryLightPosition`/...); a texture is always
+sampled after the material's fixed albedo/normal/depth (`web_deferred`'s
+browser client has no dynamic shader compilation yet, DESIGN.md §16.6, so
+this keeps every material's baseline appearance correct on both backends).
+Also closes a previously-open editor gap (`src/editor/DESIGN.md` §12.3):
+the Inspector now drills one level into a selected object's referenced
+`material_asset`, making its fields -- including shader parameters --
+actually editable.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

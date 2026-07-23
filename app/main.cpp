@@ -11,6 +11,7 @@
  * actually shows something (PLAN.md's Completion Criterion 3).
  */
 #include "src/assets/material_asset.hpp"
+#include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
@@ -115,6 +116,27 @@ void install_demo_textures(const std::filesystem::path& resource_dir) {
   copy_one("character_depth.png");
 }
 
+// Installs the demo material shader (DESIGN.md §16) into resource_dir the
+// same way install_demo_textures() installs its own resources -- a manifest
+// plus its pre-compiled fragment_spv sibling, both under resource_dir/shaders/
+// (shader_asset::load_contents() resolves the manifest's own relative paths
+// against its containing directory, so both files must land in the same
+// destination directory together).
+void install_demo_shaders(const std::filesystem::path& resource_dir) {
+  auto dest_dir = resource_dir / "shaders";
+  std::filesystem::create_directories(dest_dir);
+  auto copy_one = [&](const char* filename) {
+    std::filesystem::path src = std::filesystem::path(GENIE_RESOURCES_DIR) / "shaders" / filename;
+    std::error_code ec;
+    std::filesystem::copy_file(
+        src, dest_dir / filename, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec)
+      std::cerr << "[genie] warning: failed to install demo shader " << src << ": " << ec.message() << "\n";
+  };
+  copy_one("demo_tint.frag.spv");
+  copy_one("demo_tint.shader.json");
+}
+
 // Adds the deferred-rendering demo pair to `lyr` (DESIGN.md §12): a point
 // light, plus two overlapping quads at the same XY footprint but distinct
 // pose_component depths ("Tree", further/behind; "Character", closer/in
@@ -131,7 +153,8 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
   auto depth_tex = std::dynamic_pointer_cast<genie::texture_asset>(
       gs.asset_manager->load("textures/character_depth.png", "TextureAsset"_key));
 
-  auto make_overlap_quad = [&](const char* name, const char* texture_file, float depth, float width, float height) {
+  auto make_overlap_quad = [&](const char* name, const char* texture_file, float depth, float width, float height,
+                                float position_x = 0.0f, const char* shader_path = "") {
     std::string tex_path = std::string("textures/") + texture_file;
     std::string mat_path = std::string("materials/") + name + ".mat";
 
@@ -141,6 +164,21 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
     (*mat)["texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(tex)};
     (*mat)["normal_texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(normal_tex)};
     (*mat)["depth_texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(depth_tex)};
+    // DESIGN.md §16: a material shader customizes only the deferred geometry
+    // pass's fragment stage; harmless (silently ignored) under any other
+    // --renderer, exactly like normal_texture/depth_texture above.
+    //
+    // material_asset::resolved_shader() resolves by find(), not load() (it
+    // mirrors material_component::resolved_material()'s contract: the
+    // referenced asset is expected to already be known via a prior load()
+    // elsewhere, e.g. a drag-and-drop assignment in the editor) -- so the
+    // shader must be load()-ed here first, or set_shader_name() below would
+    // silently find nothing and this material would render through the
+    // built-in fixed shader instead.
+    if (*shader_path != '\0') {
+      gs.asset_manager->load(shader_path, "ShaderAsset"_key);
+      mat->set_shader_name(shader_path, *gs.asset_manager);
+    }
 
     // object::create(), not raw instantiate<object>() -- see build_demo_scene()'s
     // identical comment on why an object needs a real "id" to ever be
@@ -148,7 +186,7 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
     auto obj = genie::object::create(name);
 
     auto pose = bison::dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = 0.0f;
+    (*pose)["position_x"_key] = position_x;
     (*pose)["position_y"_key] = -220.0f;
     (*pose)["depth"_key] = depth;
     obj->set_component("PoseComponent"_key, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(pose)});
@@ -183,6 +221,15 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
   // minus the depth_texture's own maximum offset.
   make_overlap_quad("Tree", "Bison.png", /*depth=*/0.6f, /*width=*/140.0f, /*height=*/140.0f);
   make_overlap_quad("Character", "Genie.png", /*depth=*/0.2f, /*width=*/70.0f, /*height=*/70.0f);
+  // "Shaded": off to the side (no XY overlap with Tree/Character, so it
+  // doesn't interfere with their depth-test demo), using demo_tint's custom
+  // fragment shader (installed by install_demo_shaders()) -- a real,
+  // manually-verifiable proof that a material's assigned shader actually
+  // drives the geometry pass's rendered output (DESIGN.md §16), not just
+  // that it compiles: this quad renders visibly tinted toward magenta,
+  // every other quad in the scene doesn't.
+  make_overlap_quad("Shaded", "Wish.png", /*depth=*/0.4f, /*width=*/90.0f, /*height=*/90.0f, /*position_x=*/110.0f,
+      "shaders/demo_tint.shader.json");
 
   auto light_obj = genie::object::create("Light");
   auto light_pose = bison::dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
@@ -354,6 +401,7 @@ class demo_session : public genie::standalone {
         s); // attaches asset/scene/event managers
     auto& gs = static_cast<genie::context&>(s);
     install_demo_textures(gs.resource_dir);
+    install_demo_shaders(gs.resource_dir);
     build_demo_scene(gs);
     build_demo_window(gs);
   }

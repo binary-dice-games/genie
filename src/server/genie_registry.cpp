@@ -7,6 +7,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
+#include "src/assets/shader_asset.hpp"
 #include "src/assets/sound_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/audio/audio_manager.hpp"
@@ -42,6 +43,7 @@ void register_engine_classes() {
   // Dependency order: asset before its subclasses.
   register_asset();
   register_texture_asset();
+  register_shader_asset();
   register_material_asset();
   register_font_asset();
   register_sound_asset();

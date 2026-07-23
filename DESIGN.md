@@ -2773,3 +2773,232 @@ already documents: `HierarchyWindowTest.ReparentGoesThroughEditorManagersUndoSta
 reconfirmed genuinely flaky here too (3 of 4 isolated re-runs passed) and
 unrelated to input -- nothing in `src/editor/` was touched by this
 iteration either.
+
+## 16. Material shader system
+
+### 16.1 Motivation & scope
+
+`material_asset`'s `"shader"` field was an explicitly-documented inert
+placeholder (§4/§12.1): every material rendered as an alpha-blended
+textured quad in the forward path, or through one fixed pair of geometry/
+lighting shaders in the deferred path, with no way to customize either.
+This section wires up a real per-material shader system: a material can
+reference a `shader_asset` whose declared parameters and textures are
+bound to the material's own fields via **reflection** -- two new bison
+attributes (`ShaderParam`/`ShaderTexture`) mark which fields on a
+`material_asset` instance are shader inputs, the same `bison::attribute`/
+`attr<T>()` extension point `DisplayName`/`Description`/`Category` already
+use (no `extern/bison`/`extern/wish` change needed).
+
+**Scope**: customizes only the deferred geometry pass's **fragment**
+stage (§12) -- the vertex shader, vertex layout, and 3-color-target +
+depth-stencil output contract stay fixed and shared by every material, so
+a material shader's fragment source is compiled against (and must match
+the varying interface of) the same built-in vertex shader every material
+already uses. The shared lighting pass is unchanged. The forward render
+path is unaffected (texture + tint only, same as today) -- `SDL_Renderer`'s
+classic 2D API has no programmable shader stage at all (§12.1), the same
+reason `normal_texture`/`depth_texture` were already deferred-only.
+
+SDL3 GPU backend shaders ship as **pre-compiled SPIR-V** (the content
+author runs `glslc` offline, exactly like the built-in geometry/lighting
+shaders are compiled -- just per-asset instead of baked into the binary).
+`web_deferred` backend shaders are hand-authored GLSL ES 300 source,
+matching how the built-in `web_gbuffer_shaders.hpp` sources already work.
+Neither path adds a new runtime dependency: genie never invokes a shader
+compiler itself, at any point.
+
+### 16.2 New bison attributes (`src/assets/shader_asset.hpp`)
+
+`ShaderParam`/`ShaderTexture` -- pure-marker `bison::attribute` subclasses,
+attached (`attr<ShaderParam>()`/`attr<ShaderTexture>()`) to every field
+`material_asset::set_shader_name()` synthesizes onto a material instance
+for the currently assigned shader's declared slots. Let render/tooling
+code reflect "which fields on this object are shader inputs" without
+hardcoding field names.
+
+### 16.3 `shader_asset` + descriptors (`src/assets/shader_asset.hpp/.cpp`)
+
+- `shader_param_desc` (`"ShaderParamDesc"`, no parent -- a plain data
+  record, not an `asset`): `"name"` (string, also the field key synthesized
+  on a material's `"shader_params"`), `"component_count"` (int32, 1-4 ->
+  float/vec2/vec3/vec4), `"default_value"` (`vector<float>`, sized
+  `component_count`), `"usage"` (int32 `ShaderParamUsage`, with an
+  `attr<Enum>()` for display): `Custom` (authored on the material) or one
+  of `Time`/`CameraPosition`/`ViewportSize`/`PrimaryLightPosition`/
+  `PrimaryLightColor`/`PrimaryLightIntensity` (computed fresh each frame by
+  the renderer from current scene/render state -- no material field is
+  synthesized for these).
+- `shader_texture_desc` (`"ShaderTextureDesc"`, no parent): `"name"` only.
+  Every declared texture slot is an *additional* sampler, appended after a
+  material's fixed `"texture"`/`"normal_texture"`/`"depth_texture"`
+  (bindings 0-2, always sampled first, unconditionally -- see §16.6 for
+  why this fixed-then-custom split is not just simplicity).
+- `shader_asset` (`"ShaderAsset"`, parent `"Asset"_key`):
+  `"fragment_spv_path"`/`"fragment_es300_path"` (string, paths relative to
+  the manifest's own directory) plus `"params"`/`"textures"` (numeric-
+  indexed arrays of the descriptors above, in binding order).
+  `load_contents()` parses a small JSON manifest via bison's
+  `extensions::from_json()`, resolving each referenced sub-path relative to
+  the manifest's own containing directory (this asset kind has no access to
+  the session's `wish::file_service`/resource_dir from within
+  `load_contents()`'s single-resolved-path contract -- a local `".."`/
+  absolute-path rejection substitutes for the full sandbox resolver other
+  asset kinds get from `asset_manager`).
+
+Example manifest:
+```json
+{
+  "fragment_spv": "shaders/toon.frag.spv",
+  "fragment_es300": "shaders/toon.frag.es300.glsl",
+  "params": [
+    {"name": "rim_power", "component_count": 1, "default_value": [2.0], "usage": "Custom"},
+    {"name": "light_pos", "component_count": 3, "default_value": [0,0,0], "usage": "PrimaryLightPosition"}
+  ],
+  "textures": [
+    {"name": "mask_tex"}
+  ]
+}
+```
+
+### 16.4 `material_asset` changes
+
+`"shader"` (the inert `key_t` placeholder) became `"shader_name"` (string,
+default `""`), resolved the same way `material_component::"material_name"`
+resolves to a `material_asset` (`resolved_shader(asset_manager&)`,
+find()-based, cached). `set_shader_name(name, asset_manager&)` -- unlike
+`material_component::set_material_name()` -- resolves and rebuilds
+synchronously, since the Inspector needs the new field shape immediately,
+not lazily next frame.
+
+Two further instance-only fields, deliberately **not** declared on the
+registered class prototype, are synthesized/kept in sync by
+`resolved_shader()`/`set_shader_name()` -> `rebuild_shader_bindings()`:
+- `"shader_params"` (`dynamic_ptr` to an anonymous `dynamic`) -- one field
+  per `Custom`-usage `shader_param_desc` slot, tagged `attr<ShaderParam>()`.
+- `"shader_textures"` (`dynamic_ptr` to an anonymous `dynamic`) -- one
+  `dynamic_ptr` field per declared `shader_texture_desc` slot, tagged
+  `attr<ShaderTexture>()`.
+
+`rebuild_shader_bindings()` replaces both **wholesale** on every shader
+change (or when a still-loading shader's `"state"` transitions to
+`"loaded"`, picking up its now-parsed `"params"`/`"textures"`) rather than
+patching individual fields -- bison has no named-field erase (`dynamic`
+only exposes numeric-index `erase(size_t)`), so removing stale fields from
+a previous shader isn't otherwise possible. Same-named, same-shaped values
+are carried forward from the old sub-object into the new one, so both a
+user picking a different shader in the editor and a scene freshly
+deserialized from disk (whose `"shader_params"` already holds saved
+authored values) land on the same code path.
+
+### 16.5 Rendering (`src/imgui/genie_ui_renderer.cpp`)
+
+`render_viewport_deferred()`'s light-collection walk (`gpu_lighting_uniforms`)
+moved earlier, before the geometry pass, so a `PrimaryLight*`-usage shader
+parameter can read the scene's first light while building each object's
+uniform buffer -- the same walk still feeds the lighting pass afterward
+unchanged, just computed once instead of twice.
+
+Per mesh cell: `material_asset::resolved_shader()` resolves the material's
+shader (`nullptr` falls straight back to the untouched built-in fixed
+pipeline/3-texture binding, zero behavior change for every scene predating
+this feature). If present:
+- `material_geometry_pipeline_desc(shader)` = `geometry_pipeline_desc()`
+  with its fragment stage swapped for the shader's (only for whichever
+  backend the shader actually supplies a usable stage for -- a web-only or
+  sdl3-only shader falls back to the built-in fragment shader on the
+  backend it doesn't cover), plus `sampler_count`/`uniform_buffer_size` set
+  from the shader's declared textures/params. `create_gpu_pipeline()` on
+  both `sdl3_gpu_renderer`/`web_deferred_renderer` already content-hashes
+  the shader bytecode for its cache key (§12.5) -- no cache-layer change
+  needed on either backend.
+- `build_geometry_textures()` builds `draw_gpu()`'s `textures` vector:
+  albedo/normal/depth first (bindings 0-2, always, identical to the
+  no-shader path), then one entry per declared `shader_texture_desc`
+  (bindings 3+), resolved from `"shader_textures"`.
+- `pack_geometry_uniforms()` packs the shader's declared `"params"` into a
+  std140-layout byte buffer (`Custom` reads `"shader_params"`; every other
+  usage computed fresh from camera/viewport/the collected primary light) --
+  a material's fragment shader source is expected to declare its uniform
+  block members in the same order/types as this list, the same hand-kept-
+  in-sync std140 contract §12.8 already documents for the existing
+  lighting uniform struct.
+
+**No interface changes** to `deferred_renderer.hpp`, `sdl3_gpu_renderer.*`,
+or `web_deferred_renderer.*` -- `create_gpu_pipeline()`/`draw_gpu()`
+already accepted arbitrary per-call shader bytecode/source and uniform
+bytes; only `genie_ui_renderer.cpp`'s call sites changed.
+
+### 16.6 `web_deferred_renderer` is fixed-function -- a real, documented limit
+
+Direct inspection of `web_deferred_renderer.cpp` and its browser client
+(`resources/embedded/web_deferred/client.js`) found that `create_gpu_pipeline()`
+there disambiguates pipelines only by `pipeline_kind` (`geometry` vs
+`lighting`, from `color_target_count`), **ignoring the actual shader
+bytecode/source entirely** -- the JS client compiles exactly one
+`geometryProgram`/`lightingProgram` at startup and always uses it,
+regardless of what `gpu_shader_desc` a given `create_gpu_pipeline()` call
+carried. There is no dynamic per-material shader compilation on the web
+backend today.
+
+Consequence: **a material's custom fragment logic (and any `"params"`
+values -- the wire protocol doesn't even carry uniform bytes for a
+`GEOMETRY_DRAW` message, only `LIGHTING_DRAW`) has no visual effect on
+`web_deferred`**; it always renders through the built-in fixed geometry
+shader there. This is why §16.3's texture model is "fixed three, then
+appended" rather than letting a shader freely reorder/omit
+albedo/normal/depth: the JS client always binds `texture_ids[0..2]` as
+albedo/normal/depth no matter what a pipeline was created with, so
+reordering or dropping them would silently corrupt rendering on web,
+whereas appending strictly after them keeps every material's baseline
+appearance correct on both backends even where the shader itself only
+takes effect on `sdl3_gpu_renderer`. Bringing genuine per-material shaders
+to `web_deferred` needs real JS-side work (dynamic WebGL2 program
+compilation, a wire-protocol extension to carry shader source and geometry-
+pass uniform bytes) -- not implemented this iteration, flagged here rather
+than silently shipping a backend-inconsistent feature.
+
+### 16.7 Editor: materials become actually editable
+
+Closes a gap §12.3 left open: "the Inspector never drills into a
+referenced asset" -- `material_asset::"texture"` (and everything else on a
+material) had no reachable editing UI in the shipped app, confirmed there
+by a real build/run pass, because `inspector_window::build_component_section()`
+only ever enumerated fields on the *attached component's own* class
+prototype, and `MaterialComponent` itself only has a plain string
+`"material_name"` field (no `dynamic_ptr` for the existing drag-and-drop
+machinery to hang off of).
+
+`build_component_section()` now special-cases a `MaterialComponent`
+section: after its `"material_name"` field, if the name resolves to a
+`material_asset` via `asset_manager`, `build_material_fields()` renders
+that asset's own fields inline -- its fixed `MaterialAsset`-prototype
+fields (`texture`/`normal_texture`/`depth_texture`/`r`/`g`/`b`/`a`/
+`shader_name`, via the same `proto->forEach` pattern components use) *and*
+its `"shader_params"`/`"shader_textures"` instance fields (instance-level
+`forEach`, since those are anonymous non-schema objects with no
+prototype). A `shader_params` entry (`std::vector<float>`) has no
+dedicated `wish` widget, so it's edited as a comma-separated string
+(`floats_to_text()`/`text_to_floats()`) in a plain `InputText`.
+
+Two new `editor_command` subclasses back these edits:
+- `set_asset_field_command` -- parallels `set_field_command`, but
+  addresses its target by `(asset_class, asset_name)` resolved through
+  `asset_manager::find()` each time, not by `object_ref` (an asset is not
+  part of any one object's tree -- it may be referenced by several
+  `material_component`s at once). An optional `nested_field` drills into
+  `"shader_params"`/`"shader_textures"` for a param/texture edit.
+- `set_material_shader_command` -- specifically for `"shader_name"`: a raw
+  `set_asset_field_command` write would leave `material_asset`'s resolved-
+  shader cache pointed at the old shader and never rebuild
+  `"shader_params"`/`"shader_textures"`, so this calls
+  `material_asset::set_shader_name()` instead (mirrors why the transform
+  gizmo's own drag commands call `PoseComponent`'s dedicated setters rather
+  than `set_field_command`, §11).
+
+Both are exercised through the same undo/redo `editor_manager::execute()`
+path every other command uses; drag-and-drop asset assignment onto a
+material's texture fields (and its shader's custom texture slots) reuses
+the existing `"GenieAsset"` drag/drop convention (§12's Asset window work)
+unchanged, just routed to `set_asset_field_command` instead of
+`set_field_command`.

@@ -2,6 +2,8 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/material_asset.hpp"
+#include "src/assets/shader_asset.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <context/context.hpp>
@@ -12,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace bdg::bison;
 
@@ -23,6 +26,8 @@ namespace {
 
 constexpr bison::key_t kTextureAsset = "TextureAsset"_key;
 constexpr bison::key_t kFontAsset = "FontAsset"_key;
+constexpr bison::key_t kShaderAsset = "ShaderAsset"_key;
+constexpr bison::key_t kMaterialAsset = "MaterialAsset"_key;
 
 // A minimal, magic-number-valid TTF header -- font_asset::load_contents()
 // only checks the leading 4-byte SFNT signature, never parses real tables,
@@ -72,6 +77,31 @@ struct asset_manager_fixture : public ::testing::Test {
 
   bison::key_t state_of(const genie::asset_ptr& asset) {
     return (*asset)["state"_key].as<bison::key_t>();
+  }
+
+  // Writes a shader_asset JSON manifest (plus whichever of a dummy
+  // fragment_spv/fragment_es300 sibling file @p with_spv/@p with_es300
+  // request -- content doesn't matter, shader_asset::load_contents() just
+  // checks the file is non-empty) under @p dir, and returns the manifest's
+  // own sandboxed path (what gets passed to manager->load()). @p params_json/
+  // @p textures_json are the raw JSON array bodies (comma-separated object
+  // literals, caller-supplied so each test can declare exactly the slots it
+  // needs).
+  std::string write_shader_manifest(const std::string& dir, bool with_spv, bool with_es300,
+      const std::string& params_json = "", const std::string& textures_json = "") {
+    std::string manifest = "{";
+    if (with_spv) {
+      write_sandboxed_file(dir + "/frag.spv", std::string("\x01\x02\x03\x04", 4));
+      manifest += "\"fragment_spv\": \"frag.spv\",";
+    }
+    if (with_es300) {
+      write_sandboxed_file(dir + "/frag.es300.glsl", std::string("#version 300 es\nvoid main() {}\n"));
+      manifest += "\"fragment_es300\": \"frag.es300.glsl\",";
+    }
+    manifest += "\"params\": [" + params_json + "],";
+    manifest += "\"textures\": [" + textures_json + "]";
+    manifest += "}";
+    return write_sandboxed_file(dir + "/shader.json", manifest);
   }
 
   // Polls find(name) until its state stops being "loading" or @p timeout
@@ -211,4 +241,161 @@ TEST_F(asset_manager_fixture, FontAssetGetsItsOwnCollectionSeparateFromTextureAs
 
   ASSERT_NE(manager->find(path, kFontAsset), nullptr);
   EXPECT_EQ(manager->find(path, kTextureAsset), nullptr);
+}
+
+// ── shader_asset load ────────────────────────────────────────────────────────
+
+TEST_F(asset_manager_fixture, ShaderAssetLoadsSpvAndEs300AndParsesParamsAndTextures) {
+  auto path = write_shader_manifest("shaders/a", /*with_spv=*/true, /*with_es300=*/true,
+      R"({"name": "tint", "component_count": 3, "default_value": [1, 2, 3], "usage": "Custom"},)"
+      R"({"name": "light_pos", "component_count": 3, "usage": "PrimaryLightPosition"})",
+      R"({"name": "mask_tex"})");
+
+  manager->load(path, kShaderAsset);
+  auto settled = wait_until_settled(path, std::chrono::seconds(5), kShaderAsset);
+
+  ASSERT_NE(settled, nullptr);
+  EXPECT_EQ(state_of(settled).id, "loaded"_key.id);
+  auto* shader = dynamic_cast<genie::shader_asset*>(settled.get());
+  ASSERT_NE(shader, nullptr);
+  EXPECT_FALSE(shader->fragment_spv().empty());
+  EXPECT_FALSE(shader->fragment_es300_source().empty());
+
+  ASSERT_EQ(shader->param_count(), 2u);
+  auto* tint = shader->param_at(0);
+  ASSERT_NE(tint, nullptr);
+  EXPECT_EQ(tint->get_as<std::string>("name"_key, ""), "tint");
+  EXPECT_EQ(tint->get_as<int32_t>("component_count"_key, 0), 3);
+  EXPECT_EQ(tint->get_as<int32_t>("usage"_key, -1), static_cast<int32_t>(genie::ShaderParamUsage::Custom));
+  auto default_value = tint->get_as<std::vector<float>>("default_value"_key, {});
+  ASSERT_EQ(default_value.size(), 3u);
+  EXPECT_FLOAT_EQ(default_value[0], 1.0f);
+  EXPECT_FLOAT_EQ(default_value[2], 3.0f);
+
+  auto* light_pos = shader->param_at(1);
+  ASSERT_NE(light_pos, nullptr);
+  EXPECT_EQ(
+      light_pos->get_as<int32_t>("usage"_key, -1), static_cast<int32_t>(genie::ShaderParamUsage::PrimaryLightPosition));
+
+  ASSERT_EQ(shader->texture_count(), 1u);
+  auto* mask = shader->texture_at(0);
+  ASSERT_NE(mask, nullptr);
+  EXPECT_EQ(mask->get_as<std::string>("name"_key, ""), "mask_tex");
+}
+
+TEST_F(asset_manager_fixture, ShaderAssetWithOnlyEs300SourceHasEmptySpv) {
+  auto path = write_shader_manifest("shaders/web_only", /*with_spv=*/false, /*with_es300=*/true);
+
+  manager->load(path, kShaderAsset);
+  auto settled = wait_until_settled(path, std::chrono::seconds(5), kShaderAsset);
+
+  ASSERT_NE(settled, nullptr);
+  EXPECT_EQ(state_of(settled).id, "loaded"_key.id);
+  auto* shader = dynamic_cast<genie::shader_asset*>(settled.get());
+  ASSERT_NE(shader, nullptr);
+  EXPECT_TRUE(shader->fragment_spv().empty());
+  EXPECT_FALSE(shader->fragment_es300_source().empty());
+}
+
+TEST_F(asset_manager_fixture, ShaderAssetFailsWhenNeitherStageProvided) {
+  auto path = write_shader_manifest("shaders/empty", /*with_spv=*/false, /*with_es300=*/false);
+
+  manager->load(path, kShaderAsset);
+  auto settled = wait_until_settled(path, std::chrono::seconds(5), kShaderAsset);
+
+  ASSERT_NE(settled, nullptr);
+  EXPECT_EQ(state_of(settled).id, "failed"_key.id);
+}
+
+TEST_F(asset_manager_fixture, ShaderAssetRejectsFragmentPathEscapingManifestDirectory) {
+  std::string path = write_sandboxed_file(
+      "shaders/escape/shader.json", R"({"fragment_spv": "../../outside.spv", "params": [], "textures": []})");
+
+  manager->load(path, kShaderAsset);
+  auto settled = wait_until_settled(path, std::chrono::seconds(5), kShaderAsset);
+
+  ASSERT_NE(settled, nullptr);
+  EXPECT_EQ(state_of(settled).id, "failed"_key.id);
+}
+
+// ── material_asset shader binding ────────────────────────────────────────────
+
+TEST_F(asset_manager_fixture, MaterialSetShaderNameSynthesizesCustomParamAndTextureFields) {
+  auto shader_path = write_shader_manifest("shaders/mat_a", /*with_spv=*/true, /*with_es300=*/false,
+      R"({"name": "tint", "component_count": 2, "default_value": [5, 6], "usage": "Custom"})",
+      R"({"name": "mask"})");
+  manager->load(shader_path, kShaderAsset);
+  wait_until_settled(shader_path, std::chrono::seconds(5), kShaderAsset);
+
+  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, kMaterialAsset);
+  ASSERT_NE(mat, nullptr);
+  mat->set_shader_name(shader_path, *manager);
+
+  auto* shader = mat->resolved_shader(*manager);
+  ASSERT_NE(shader, nullptr);
+  EXPECT_EQ((*mat)["shader_name"_key].as<std::string>(), shader_path);
+
+  auto* params = (*mat)["shader_params"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(params, nullptr);
+  auto* tint = params->findField<std::vector<float>>("tint"_key);
+  ASSERT_NE(tint, nullptr);
+  ASSERT_EQ(tint->size(), 2u);
+  EXPECT_FLOAT_EQ((*tint)[0], 5.0f);
+  EXPECT_FLOAT_EQ((*tint)[1], 6.0f);
+
+  auto* textures = (*mat)["shader_textures"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(textures, nullptr);
+  EXPECT_NE(textures->findField<dynamic_ptr>("mask"_key), nullptr);
+}
+
+TEST_F(asset_manager_fixture, MaterialShaderParamsCarryForwardAcrossReassignment) {
+  auto shader_path = write_shader_manifest("shaders/mat_b", /*with_spv=*/true, /*with_es300=*/false,
+      R"({"name": "tint", "component_count": 3, "default_value": [1, 1, 1], "usage": "Custom"})");
+  manager->load(shader_path, kShaderAsset);
+  wait_until_settled(shader_path, std::chrono::seconds(5), kShaderAsset);
+
+  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, kMaterialAsset);
+  mat->set_shader_name(shader_path, *manager);
+  ASSERT_NE(mat->resolved_shader(*manager), nullptr);
+
+  auto* params = (*mat)["shader_params"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(params, nullptr);
+  (*params)["tint"_key] = std::vector<float>{9.0f, 9.0f, 9.0f};
+
+  // Re-assigning the same shader (e.g. the user re-picks it in the editor)
+  // must carry the edited value forward, not reset it to the shader's
+  // declared default.
+  mat->set_shader_name(shader_path, *manager);
+  auto* params_after = (*mat)["shader_params"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(params_after, nullptr);
+  auto* tint_after = params_after->findField<std::vector<float>>("tint"_key);
+  ASSERT_NE(tint_after, nullptr);
+  EXPECT_FLOAT_EQ((*tint_after)[0], 9.0f);
+  EXPECT_FLOAT_EQ((*tint_after)[1], 9.0f);
+  EXPECT_FLOAT_EQ((*tint_after)[2], 9.0f);
+}
+
+TEST_F(asset_manager_fixture, MaterialShaderParamsAreClearedWhenShaderNameIsUnset) {
+  auto shader_path = write_shader_manifest("shaders/mat_c", /*with_spv=*/true, /*with_es300=*/false,
+      R"({"name": "tint", "component_count": 1, "default_value": [1], "usage": "Custom"})");
+  manager->load(shader_path, kShaderAsset);
+  wait_until_settled(shader_path, std::chrono::seconds(5), kShaderAsset);
+
+  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, kMaterialAsset);
+  mat->set_shader_name(shader_path, *manager);
+  ASSERT_NE(mat->resolved_shader(*manager), nullptr);
+  auto* params = (*mat)["shader_params"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(params->findField<std::vector<float>>("tint"_key), nullptr);
+
+  mat->set_shader_name("", *manager);
+  EXPECT_EQ(mat->resolved_shader(*manager), nullptr);
+  auto* params_after = (*mat)["shader_params"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(params_after, nullptr);
+  EXPECT_EQ(params_after->findField<std::vector<float>>("tint"_key), nullptr);
+}
+
+TEST_F(asset_manager_fixture, MaterialWithNoShaderNameResolvesToNullptr) {
+  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, kMaterialAsset);
+  ASSERT_NE(mat, nullptr);
+  EXPECT_EQ(mat->resolved_shader(*manager), nullptr);
 }

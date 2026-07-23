@@ -7,6 +7,7 @@
 
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
+#include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/audio/audio_manager.hpp"
 #include "src/editor/editor_command.hpp"
@@ -30,9 +31,12 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -982,6 +986,200 @@ gpu_pipeline_desc geometry_pipeline_desc() {
   return desc;
 }
 
+// ── Per-material shader binding (DESIGN.md's material/shader system
+// section) ────────────────────────────────────────────────────────────────
+//
+// Customizes only geometry_pipeline_desc()'s fragment stage/sampler count/
+// uniform size, per the resolved material_asset's shader_asset (if any) --
+// the vertex shader, vertex layout, and 3-color-target + depth-stencil
+// contract above stay fixed and shared by every material.
+
+/// @brief Seconds since this process's first deferred-mode frame -- the
+///        value bound to a `Time`-usage shader parameter. A plain
+///        monotonic clock, not scene/simulation time (genie has no single
+///        authoritative "scene clock" elsewhere to reuse instead).
+float current_time_seconds() {
+  using clock = std::chrono::steady_clock;
+  static const clock::time_point start = clock::now();
+  return std::chrono::duration<float>(clock::now() - start).count();
+}
+
+/// @brief std140 base alignment (bytes) for a 1-4 component scalar/vector:
+///        float=4, vec2=8, vec3/vec4=16 (vec3 aligns like vec4 in std140,
+///        with 4 bytes of trailing padding).
+size_t std140_align(int32_t component_count) {
+  switch (std::clamp(component_count, 1, 4)) {
+    case 1:
+      return 4;
+    case 2:
+      return 8;
+    default:
+      return 16;
+  }
+}
+
+/// @brief std140 storage size (bytes, unpadded) for a 1-4 component
+///        scalar/vector.
+size_t std140_size(int32_t component_count) {
+  return static_cast<size_t>(std::clamp(component_count, 1, 4)) * 4;
+}
+
+size_t align_up(size_t offset, size_t alignment) {
+  return (offset + alignment - 1) / alignment * alignment;
+}
+
+/// @brief Total std140-packed byte size of @p shader's declared `"params"`
+///        list -- shared by `material_geometry_pipeline_desc()` (pipeline
+///        creation, needs the size up front) and `pack_geometry_uniforms()`
+///        (needs the identical layout when actually writing values), so the
+///        two can never drift apart.
+size_t geometry_uniform_buffer_size(shader_asset& shader) {
+  size_t offset = 0;
+  for (size_t i = 0; i < shader.param_count(); ++i) {
+    shader_param_desc* desc = shader.param_at(i);
+    if (!desc)
+      continue;
+    int32_t comp = desc->get_as<int32_t>("component_count"_key, 1);
+    offset = align_up(offset, std140_align(comp));
+    offset += std140_size(comp);
+  }
+  return align_up(offset, 16); // Whole-block size rounded to a 16-byte group, matching gpu_lighting_uniforms.
+}
+
+/// @brief `geometry_pipeline_desc()`, with its fragment stage swapped for
+///        @p shader's (if non-null and it has a usable stage for whichever
+///        backend is compiled in -- each backend's own field is only
+///        overwritten when @p shader actually supplies one, so a
+///        web-only or sdl3-only material shader still falls back to the
+///        built-in fragment shader on the backend it doesn't cover).
+///        `nullptr` (no shader assigned/resolved) returns the untouched
+///        built-in pipeline -- zero behavior change from before this
+///        feature existed.
+gpu_pipeline_desc material_geometry_pipeline_desc(shader_asset* shader) {
+  gpu_pipeline_desc desc = geometry_pipeline_desc();
+  if (!shader)
+    return desc;
+#ifdef GENIE_SDL3_GPU_ENABLED
+  if (!shader->fragment_spv().empty())
+    desc.fragment_shader.bytecode = shader->fragment_spv();
+#endif
+#ifdef GENIE_WEB_DEFERRED_ENABLED
+  if (!shader->fragment_es300_source().empty())
+    desc.fragment_shader.glsl_es300_source = shader->fragment_es300_source();
+#endif
+  // 3 fixed (albedo/normal/depth, bindings 0-2) + this shader's own
+  // declared additional textures (bindings 3+) -- see build_geometry_
+  // textures()/shader_texture_desc's doc comment on why the fixed three
+  // are never reordered or omitted.
+  desc.fragment_shader.sampler_count = 3 + static_cast<uint32_t>(shader->texture_count());
+  desc.fragment_shader.uniform_buffer_size = static_cast<uint32_t>(geometry_uniform_buffer_size(*shader));
+  return desc;
+}
+
+/// @brief Packs @p shader's declared `"params"` list into a std140-layout
+///        byte buffer for `draw_gpu()`'s geometry-pass fragment uniform
+///        data. `Custom`-usage slots read their current value from @p
+///        mat's `"shader_params"`; every other usage is computed fresh
+///        from current render state (camera/viewport/@p primary_light,
+///        the first `LightComponent` the lighting pass itself collected --
+///        `nullptr` if the scene has none). A material's authoring shader
+///        source is expected to declare its uniform block members in the
+///        same order/types as this list -- the same hand-kept-in-sync
+///        std140 contract DESIGN.md §12.8 already documents for the
+///        existing lighting uniform struct.
+std::vector<uint8_t> pack_geometry_uniforms(shader_asset& shader, material_asset& mat, float camera_x,
+    float camera_y, float viewport_w, float viewport_h, const gpu_light_uniform* primary_light) {
+  std::vector<uint8_t> buf(geometry_uniform_buffer_size(shader), 0);
+  size_t offset = 0;
+  for (size_t i = 0; i < shader.param_count(); ++i) {
+    shader_param_desc* desc = shader.param_at(i);
+    if (!desc)
+      continue;
+    int32_t comp = std::clamp(desc->get_as<int32_t>("component_count"_key, 1), 1, 4);
+    size_t size = std140_size(comp);
+    offset = align_up(offset, std140_align(comp));
+
+    std::array<float, 4> value{0.0f, 0.0f, 0.0f, 0.0f};
+    auto usage = static_cast<ShaderParamUsage>(desc->get_as<int32_t>("usage"_key, 0));
+    switch (usage) {
+      case ShaderParamUsage::Time:
+        value[0] = current_time_seconds();
+        break;
+      case ShaderParamUsage::CameraPosition:
+        value[0] = camera_x;
+        value[1] = camera_y;
+        break;
+      case ShaderParamUsage::ViewportSize:
+        value[0] = viewport_w;
+        value[1] = viewport_h;
+        break;
+      case ShaderParamUsage::PrimaryLightPosition:
+        if (primary_light) {
+          value[0] = primary_light->pos_x;
+          value[1] = primary_light->pos_y;
+          value[2] = primary_light->pos_z;
+        }
+        break;
+      case ShaderParamUsage::PrimaryLightColor:
+        if (primary_light) {
+          value[0] = primary_light->color_r;
+          value[1] = primary_light->color_g;
+          value[2] = primary_light->color_b;
+        }
+        break;
+      case ShaderParamUsage::PrimaryLightIntensity:
+        if (primary_light)
+          value[0] = primary_light->intensity;
+        break;
+      case ShaderParamUsage::Custom:
+      default: {
+        std::string slot_name = desc->get_as<std::string>("name"_key, "");
+        if (auto* params_obj = mat.findField<dynamic_ptr>("shader_params"_key); params_obj && *params_obj) {
+          if (auto* pf = (*params_obj)->findField<std::vector<float>>(key_t{slot_name})) {
+            for (int32_t c = 0; c < comp && static_cast<size_t>(c) < pf->size(); ++c)
+              value[static_cast<size_t>(c)] = (*pf)[static_cast<size_t>(c)];
+          }
+        }
+        break;
+      }
+    }
+    std::memcpy(buf.data() + offset, value.data(), size);
+    offset += size;
+  }
+  return buf;
+}
+
+/// @brief Builds the ordered `textures` vector `draw_gpu()`'s geometry-pass
+///        call needs: @p albedo_tex/@p normal_tex/@p depth_tex first
+///        (bindings 0-2, identical to the no-shader path, always -- see
+///        `shader_texture_desc`'s doc comment on why this order is never
+///        reshuffled), then one entry per @p shader's declared
+///        `"textures"` list (bindings 3+), resolved from @p mat's
+///        `"shader_textures"` and falling back to @p white_tex when unset.
+std::vector<ImTextureID> build_geometry_textures(wish::imgui_renderer& r, shader_asset& shader, material_asset& mat,
+    const wish::context& s, ImTextureID albedo_tex, ImTextureID normal_tex, ImTextureID depth_tex,
+    ImTextureID white_tex) {
+  std::vector<ImTextureID> textures{albedo_tex, normal_tex, depth_tex};
+  textures.reserve(3 + shader.texture_count());
+  for (size_t i = 0; i < shader.texture_count(); ++i) {
+    shader_texture_desc* desc = shader.texture_at(i);
+    std::string slot_name = desc ? desc->get_as<std::string>("name"_key, "") : "";
+
+    ImTextureID tex{};
+    if (auto* textures_obj = mat.findField<dynamic_ptr>("shader_textures"_key); textures_obj && *textures_obj) {
+      if (auto* tf = (*textures_obj)->findField<dynamic_ptr>(key_t{slot_name})) {
+        auto* tex_asset = *tf ? dynamic_cast<texture_asset*>(tf->get()) : nullptr;
+        if (tex_asset)
+          tex = resolve_texture(r, *tex_asset, s);
+      }
+    }
+    if (!tex)
+      tex = white_tex;
+    textures.push_back(tex);
+  }
+  return textures;
+}
+
 gpu_pipeline_desc lighting_pipeline_desc() {
   gpu_pipeline_desc desc;
   desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
@@ -1240,87 +1438,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     return ImVec2(sx / float(width) * 2.0f - 1.0f, 1.0f - sy / float(height) * 2.0f);
   };
 
-  gpu_pipeline_id geom_pipeline = gpu->create_gpu_pipeline(geometry_pipeline_desc());
-  ImTextureID flat_normal = gpu->create_solid_texture(128, 128, 255, 255);
-  ImTextureID zero_depth = gpu->create_solid_texture(0, 0, 0, 255);
-
-  asset_manager* am = gs.asset_manager.get();
-  sc->for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
-      return;
-    if (!am)
-      return;
-
-    for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
-      object* obj = cell.obj;
-      auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
-      auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
-      if (!mesh || !mat_comp)
-        continue;
-
-      material_asset* mat = mat_comp->resolved_material(*am);
-      if (!mat)
-        continue;
-
-      auto* tex_field = mat->findField<dynamic_ptr>("texture"_key);
-      auto* tex = tex_field && *tex_field ? dynamic_cast<texture_asset*>(tex_field->get()) : nullptr;
-      if (!tex)
-        continue;
-
-      ImTextureID albedo_tex = resolve_texture(r, *tex, s);
-      if (!albedo_tex)
-        continue;
-
-      auto* normal_field = mat->findField<dynamic_ptr>("normal_texture"_key);
-      auto* normal_asset = normal_field && *normal_field ? dynamic_cast<texture_asset*>(normal_field->get()) : nullptr;
-      ImTextureID normal_tex = normal_asset ? resolve_texture(r, *normal_asset, s) : ImTextureID{};
-      if (!normal_tex)
-        normal_tex = flat_normal;
-
-      auto* depth_field = mat->findField<dynamic_ptr>("depth_texture"_key);
-      auto* depth_asset = depth_field && *depth_field ? dynamic_cast<texture_asset*>(depth_field->get()) : nullptr;
-      ImTextureID depth_tex = depth_asset ? resolve_texture(r, *depth_asset, s) : ImTextureID{};
-      if (!depth_tex)
-        depth_tex = zero_depth;
-
-      component* pose_comp = obj->find_component("PoseComponent"_key);
-      float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
-
-      rect local = mesh->local_cell_rect(cell.cell_index);
-      transform2d world = obj->world_transform();
-      ImVec2 c1 = to_clip(world.apply({local.min.x, local.min.y}));
-      ImVec2 c2 = to_clip(world.apply({local.max.x, local.min.y}));
-      ImVec2 c3 = to_clip(world.apply({local.max.x, local.max.y}));
-      ImVec2 c4 = to_clip(world.apply({local.min.x, local.max.y}));
-
-      // Same grid-cell UV partition as render_viewport_forward.
-      int32_t cols = mesh->get_as<int32_t>("grid_cols"_key, 1);
-      int32_t rows = mesh->get_as<int32_t>("grid_rows"_key, 1);
-      cols = cols > 0 ? cols : 1;
-      rows = rows > 0 ? rows : 1;
-      int col = cell.cell_index % cols;
-      int row = cell.cell_index / cols;
-      float u0 = float(col) / float(cols);
-      float v0 = float(row) / float(rows);
-      float u1 = float(col + 1) / float(cols);
-      float v1 = float(row + 1) / float(rows);
-
-      geometry_vertex verts[4] = {
-          {c1.x, c1.y, u0, v0, base_depth},
-          {c2.x, c2.y, u1, v0, base_depth},
-          {c3.x, c3.y, u1, v1, base_depth},
-          {c4.x, c4.y, u0, v1, base_depth},
-      };
-      static constexpr uint16_t kQuadIndices[6] = {0, 1, 2, 0, 2, 3};
-      gpu->draw_gpu(geom_pipeline, verts, 4, kQuadIndices, 6, {albedo_tex, normal_tex, depth_tex});
-    }
-  });
-
-  gpu->end_gpu_pass();
-
-  gpu_target_group lit_targets =
-      gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1, /*depth_stencil=*/false});
-
+  // Lights are collected before the geometry pass (moved earlier than the
+  // lighting pass that actually consumes gpu_lighting_uniforms) so a
+  // Custom-usage-adjacent PrimaryLight* shader parameter (DESIGN.md's
+  // material/shader system section) can read the scene's first light while
+  // building each material's per-object uniform buffer below -- the same
+  // walk also still feeds the lighting pass's own uniforms unchanged, just
+  // done once instead of twice.
   gpu_lighting_uniforms uniforms{};
   uniforms.camera_x = camera_x;
   uniforms.camera_y = camera_y;
@@ -1364,6 +1488,112 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       ++uniforms.light_count;
     });
   });
+  const gpu_light_uniform* primary_light = uniforms.light_count > 0 ? &uniforms.lights[0] : nullptr;
+
+  gpu_pipeline_id default_geom_pipeline = gpu->create_gpu_pipeline(geometry_pipeline_desc());
+  ImTextureID flat_normal = gpu->create_solid_texture(128, 128, 255, 255);
+  ImTextureID zero_depth = gpu->create_solid_texture(0, 0, 0, 255);
+  ImTextureID white_tex = gpu->create_solid_texture(255, 255, 255, 255);
+
+  asset_manager* am = gs.asset_manager.get();
+  sc->for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.get_as<bool>("visible"_key, true))
+      return;
+    if (!am)
+      return;
+
+    for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
+      object* obj = cell.obj;
+      auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
+      auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
+      if (!mesh || !mat_comp)
+        continue;
+
+      material_asset* mat = mat_comp->resolved_material(*am);
+      if (!mat)
+        continue;
+
+      auto* tex_field = mat->findField<dynamic_ptr>("texture"_key);
+      auto* tex = tex_field && *tex_field ? dynamic_cast<texture_asset*>(tex_field->get()) : nullptr;
+      if (!tex)
+        continue;
+
+      ImTextureID albedo_tex = resolve_texture(r, *tex, s);
+      if (!albedo_tex)
+        continue;
+
+      // Fixed albedo/normal/depth resolution -- identical whether or not a
+      // shader is assigned (DESIGN.md's material/shader system section):
+      // these three always occupy sampler bindings 0-2, never reordered or
+      // dropped by a material shader's own declared textures.
+      auto* normal_field = mat->findField<dynamic_ptr>("normal_texture"_key);
+      auto* normal_asset = normal_field && *normal_field ? dynamic_cast<texture_asset*>(normal_field->get()) : nullptr;
+      ImTextureID normal_tex = normal_asset ? resolve_texture(r, *normal_asset, s) : ImTextureID{};
+      if (!normal_tex)
+        normal_tex = flat_normal;
+
+      auto* depth_field = mat->findField<dynamic_ptr>("depth_texture"_key);
+      auto* depth_asset = depth_field && *depth_field ? dynamic_cast<texture_asset*>(depth_field->get()) : nullptr;
+      ImTextureID depth_tex = depth_asset ? resolve_texture(r, *depth_asset, s) : ImTextureID{};
+      if (!depth_tex)
+        depth_tex = zero_depth;
+
+      // Per-material shader (DESIGN.md's material/shader system section):
+      // a resolved shader_asset swaps the geometry pass's fragment stage
+      // and appends its declared textures/params to the draw_gpu() call
+      // below; no shader (the common case, and every scene predating this
+      // feature) falls straight back to the fixed 3-texture pipeline,
+      // unchanged from before.
+      shader_asset* shader = mat->resolved_shader(*am);
+
+      gpu_pipeline_id pipeline = default_geom_pipeline;
+      std::vector<ImTextureID> textures{albedo_tex, normal_tex, depth_tex};
+      std::vector<uint8_t> uniform_bytes;
+      if (shader) {
+        pipeline = gpu->create_gpu_pipeline(material_geometry_pipeline_desc(shader));
+        textures = build_geometry_textures(r, *shader, *mat, s, albedo_tex, normal_tex, depth_tex, white_tex);
+        uniform_bytes =
+            pack_geometry_uniforms(*shader, *mat, camera_x, camera_y, float(width), float(height), primary_light);
+      }
+
+      component* pose_comp = obj->find_component("PoseComponent"_key);
+      float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+
+      rect local = mesh->local_cell_rect(cell.cell_index);
+      transform2d world = obj->world_transform();
+      ImVec2 c1 = to_clip(world.apply({local.min.x, local.min.y}));
+      ImVec2 c2 = to_clip(world.apply({local.max.x, local.min.y}));
+      ImVec2 c3 = to_clip(world.apply({local.max.x, local.max.y}));
+      ImVec2 c4 = to_clip(world.apply({local.min.x, local.max.y}));
+
+      // Same grid-cell UV partition as render_viewport_forward.
+      int32_t cols = mesh->get_as<int32_t>("grid_cols"_key, 1);
+      int32_t rows = mesh->get_as<int32_t>("grid_rows"_key, 1);
+      cols = cols > 0 ? cols : 1;
+      rows = rows > 0 ? rows : 1;
+      int col = cell.cell_index % cols;
+      int row = cell.cell_index / cols;
+      float u0 = float(col) / float(cols);
+      float v0 = float(row) / float(rows);
+      float u1 = float(col + 1) / float(cols);
+      float v1 = float(row + 1) / float(rows);
+
+      geometry_vertex verts[4] = {
+          {c1.x, c1.y, u0, v0, base_depth},
+          {c2.x, c2.y, u1, v0, base_depth},
+          {c3.x, c3.y, u1, v1, base_depth},
+          {c4.x, c4.y, u0, v1, base_depth},
+      };
+      static constexpr uint16_t kQuadIndices[6] = {0, 1, 2, 0, 2, 3};
+      gpu->draw_gpu(pipeline, verts, 4, kQuadIndices, 6, textures,
+          uniform_bytes.empty() ? nullptr : uniform_bytes.data(), uniform_bytes.size());
+    }
+  });
+
+  gpu->end_gpu_pass();
+
+  gpu_target_group lit_targets =
+      gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1, /*depth_stencil=*/false});
 
   gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc());
   ImTextureID albedo_g = gpu->gpu_target_texture(gbuffer, 0);
