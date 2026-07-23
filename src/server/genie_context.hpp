@@ -10,6 +10,7 @@
 #include "src/audio/audio_manager.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/input/input_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -64,6 +65,12 @@ class context : public wish::context {
   /// Box2D world and syncs `rigidbody_component` bodies with their owning
   /// objects' `pose_component` -- see DESIGN.md §14.
   physics_manager_ptr physics_manager;
+
+  /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
+  /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`.
+  /// Resolves device input into named actions, fanned out through
+  /// `event_manager` -- see DESIGN.md §15.
+  input_manager_ptr input_manager;
 };
 
 } // namespace bdg::genie

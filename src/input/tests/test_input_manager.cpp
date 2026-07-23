@@ -1,0 +1,342 @@
+// MIT License © 2026 Binary Dice Games
+// Tests for genie::input_manager (DESIGN.md §15). Every behavioral
+// assertion below is driven entirely through debug_set_key_down()/
+// debug_set_axis_value() + debug_tick() -- never real SDL -- mirroring
+// physics_manager::debug_step()'s "bypass the real driver" precedent
+// (test_physics_manager.cpp), so these tests are deterministic and
+// headless-safe. Action maps are built procedurally (bypassing file I/O)
+// except for the one end-to-end load_action_maps() test at the bottom;
+// config parsing/validation itself is covered separately by
+// test_input_config.cpp.
+#include <gtest/gtest.h>
+
+#include "src/events/event_manager.hpp"
+#include "src/input/input_manager.hpp"
+#include "src/server/genie_registry.hpp"
+
+#include <context/context.hpp>
+
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace bdg::bison;
+
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace bison = bdg::bison;
+
+namespace {
+
+// One session's worth of state, providing a real sandboxed resource_dir --
+// mirrors src/scene/tests/test_scene_serialization.cpp's
+// SceneSerializationTest fixture.
+struct InputManagerTest : public ::testing::Test {
+  wish::sync_context_ptr sync_sess;
+  std::filesystem::path resource_dir;
+  genie::event_manager_ptr events;
+  genie::input_manager_ptr input;
+
+  void SetUp() override {
+    genie::register_engine_classes();
+
+    static std::atomic<uint32_t> next_id{1};
+    sync_sess = std::make_shared<wish::sync_context>(
+        std::in_place, std::make_unique<wish::context>(bison::key_t{next_id.fetch_add(1)}));
+    resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
+
+    events = genie::event_manager::instantiate();
+    input = genie::input_manager::instantiate(events, resource_dir);
+  }
+
+  static genie::input_action_map_ptr make_map(const std::string& name) {
+    auto map = dynamic::instantiate<genie::input_action_map>("genie"_key, "InputActionMap"_key);
+    (*map)["name"_key] = name;
+    return map;
+  }
+
+  static dynamic_ptr make_binding(bison::key_t control, bison::key_t axis_role = "none"_key, float scale = 1.0f) {
+    auto binding = dynamic::instantiate<genie::input_binding>("genie"_key, "InputBinding"_key);
+    (*binding)["device"_key] = "keyboard"_key;
+    (*binding)["control"_key] = control;
+    (*binding)["axis_role"_key] = axis_role;
+    (*binding)["scale"_key] = scale;
+    return binding;
+  }
+
+  static dynamic_ptr make_button_action(const std::string& name, bison::key_t control, const std::vector<bison::key_t>& channels) {
+    auto action = dynamic::instantiate<genie::input_action>("genie"_key, "InputAction"_key);
+    (*action)["name"_key] = name;
+    (*action)["kind"_key] = "button"_key;
+    action->add_binding(bison::key_t{0U}, make_binding(control));
+    for (bison::key_t ch : channels)
+      action->add_channel(ch);
+    return action;
+  }
+
+  static dynamic_ptr make_axis2d_action(
+      const std::string& name, const std::vector<bison::key_t>& channels, float deadzone = 0.15f) {
+    auto action = dynamic::instantiate<genie::input_action>("genie"_key, "InputAction"_key);
+    (*action)["name"_key] = name;
+    (*action)["kind"_key] = "axis2d"_key;
+    (*action)["deadzone"_key] = deadzone;
+    hash_t idx = 0;
+    // WASD composite, using genie's Y-down convention (DESIGN.md §14.4):
+    // "up" (W) is negative_y.
+    action->add_binding(idx++, make_binding(bison::key_t{"w"}, "negative_y"_key));
+    action->add_binding(idx++, make_binding(bison::key_t{"s"}, "positive_y"_key));
+    action->add_binding(idx++, make_binding(bison::key_t{"a"}, "negative_x"_key));
+    action->add_binding(idx++, make_binding(bison::key_t{"d"}, "positive_x"_key));
+    for (bison::key_t ch : channels)
+      action->add_channel(ch);
+    return action;
+  }
+};
+
+} // namespace
+
+// ── button edge detection ────────────────────────────────────────────────
+
+TEST_F(InputManagerTest, ButtonPressEmitsStartedThenNoChangeThenReleaseEmitsCanceled) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  std::vector<genie::event> received;
+  events->subscribe("on_player_jump"_key, [&](const genie::event& e) { received.push_back(e); });
+
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_tick();
+  ASSERT_EQ(received.size(), 1u);
+  EXPECT_EQ((*received[0].params)["action"_key].as<std::string>(), "Jump");
+  EXPECT_EQ((*received[0].params)["phase"_key].as<bison::key_t>().id, "started"_key.id);
+  EXPECT_TRUE((*received[0].params)["pressed"_key].as<bool>());
+
+  // No state change -- a second debug_tick() with space still held emits
+  // nothing (proves resolution diffs against the last resolved state, not
+  // just "is currently pressed").
+  input->debug_tick();
+  EXPECT_EQ(received.size(), 1u);
+
+  input->debug_set_key_down(bison::key_t{"space"}, false);
+  input->debug_tick();
+  ASSERT_EQ(received.size(), 2u);
+  EXPECT_EQ((*received[1].params)["phase"_key].as<bison::key_t>().id, "canceled"_key.id);
+  EXPECT_FALSE((*received[1].params)["pressed"_key].as<bool>());
+}
+
+TEST_F(InputManagerTest, DisabledMapDoesNotEmit) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  input->add_action_map(map);
+  // Deliberately not enabled.
+
+  std::vector<genie::event> received;
+  events->subscribe("on_player_jump"_key, [&](const genie::event& e) { received.push_back(e); });
+
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_tick();
+  EXPECT_TRUE(received.empty());
+}
+
+// ── axis2d composite resolution ──────────────────────────────────────────
+
+TEST_F(InputManagerTest, WasdComposite2DAxisResolvesWithYDownConvention) {
+  auto map = make_map("Player");
+  map->add_action(make_axis2d_action("Move", {"on_player_movement"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  // W = "up" = negative_y under genie's Y-down convention.
+  input->debug_set_key_down(bison::key_t{"w"}, true);
+  input->debug_tick();
+  auto v = input->action_value2d("Move");
+  EXPECT_FLOAT_EQ(v.x, 0.0f);
+  EXPECT_FLOAT_EQ(v.y, -1.0f);
+
+  input->debug_set_key_down(bison::key_t{"w"}, false);
+  input->debug_set_key_down(bison::key_t{"d"}, true);
+  input->debug_tick();
+  v = input->action_value2d("Move");
+  EXPECT_FLOAT_EQ(v.x, 1.0f);
+  EXPECT_FLOAT_EQ(v.y, 0.0f);
+}
+
+TEST_F(InputManagerTest, DiagonalDoesNotNormalizeInV1) {
+  auto map = make_map("Player");
+  map->add_action(make_axis2d_action("Move", {"on_player_movement"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  input->debug_set_key_down(bison::key_t{"w"}, true); // negative_y
+  input->debug_set_key_down(bison::key_t{"d"}, true); // positive_x
+  input->debug_tick();
+
+  auto v = input->action_value2d("Move");
+  // Documented v1 behavior (DESIGN.md §15.7 open item): a diagonal press
+  // resolves to (1, -1), length ~1.41, not a normalized unit vector.
+  EXPECT_FLOAT_EQ(v.x, 1.0f);
+  EXPECT_FLOAT_EQ(v.y, -1.0f);
+  EXPECT_NEAR(v.length(), std::sqrt(2.0f), 1e-4f);
+}
+
+// ── the user's core scenarios ────────────────────────────────────────────
+
+TEST_F(InputManagerTest, SameControlDrivesDifferentActionsInDifferentEnabledMaps) {
+  auto player = make_map("Player");
+  player->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  auto menu = make_map("Menu");
+  menu->add_action(make_button_action("Pause", bison::key_t{"space"}, {"on_ui_pause"_key}));
+
+  input->add_action_map(player);
+  input->add_action_map(menu);
+  input->enable_action_map("Player");
+  input->enable_action_map("Menu");
+
+  std::vector<genie::event> jump_events, pause_events;
+  events->subscribe("on_player_jump"_key, [&](const genie::event& e) { jump_events.push_back(e); });
+  events->subscribe("on_ui_pause"_key, [&](const genie::event& e) { pause_events.push_back(e); });
+
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_tick();
+
+  EXPECT_EQ(jump_events.size(), 1u);
+  EXPECT_EQ(pause_events.size(), 1u);
+}
+
+TEST_F(InputManagerTest, OneActionFansOutToMultipleChannels) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key, "on_ui_sound"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  std::vector<genie::event> jump_events, sound_events;
+  events->subscribe("on_player_jump"_key, [&](const genie::event& e) { jump_events.push_back(e); });
+  events->subscribe("on_ui_sound"_key, [&](const genie::event& e) { sound_events.push_back(e); });
+
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_tick();
+
+  EXPECT_EQ(jump_events.size(), 1u);
+  EXPECT_EQ(sound_events.size(), 1u);
+}
+
+TEST_F(InputManagerTest, MultipleActionMapsEnabledConcurrentlyResolveIndependently) {
+  auto player = make_map("Player");
+  player->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  auto vehicle = make_map("Vehicle");
+  vehicle->add_action(make_button_action("Honk", bison::key_t{"h"}, {"on_vehicle_honk"_key}));
+
+  input->add_action_map(player);
+  input->add_action_map(vehicle);
+  input->enable_action_map("Player");
+  input->enable_action_map("Vehicle");
+
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_set_key_down(bison::key_t{"h"}, true);
+  input->debug_tick();
+
+  EXPECT_TRUE(input->action_pressed("Jump"));
+  EXPECT_TRUE(input->action_pressed("Honk"));
+}
+
+// ── polling API ──────────────────────────────────────────────────────────
+
+TEST_F(InputManagerTest, PollingApiReflectsMostRecentDebugTick) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  map->add_action(make_axis2d_action("Move", {"on_player_movement"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  EXPECT_FALSE(input->action_pressed("Jump"));
+
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_set_key_down(bison::key_t{"a"}, true);
+  input->debug_tick();
+
+  EXPECT_TRUE(input->action_pressed("Jump"));
+  auto v = input->action_value2d("Move");
+  EXPECT_FLOAT_EQ(v.x, -1.0f);
+
+  // Unknown action name / unenabled map: safe defaults, no throw.
+  EXPECT_FALSE(input->action_pressed("NoSuchAction"));
+  EXPECT_FLOAT_EQ(input->action_value("NoSuchAction"), 0.0f);
+}
+
+// ── enable/disable lifecycle ─────────────────────────────────────────────
+
+TEST_F(InputManagerTest, DisableWhileHeldThenReenableEmitsFreshStarted) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  std::vector<genie::event> received;
+  events->subscribe("on_player_jump"_key, [&](const genie::event& e) { received.push_back(e); });
+
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_tick();
+  ASSERT_EQ(received.size(), 1u);
+
+  input->disable_action_map("Player");
+  EXPECT_FALSE(input->is_action_map_enabled("Player"));
+  input->debug_tick(); // disabled -- no release synthesized, no new event
+  EXPECT_EQ(received.size(), 1u);
+
+  input->enable_action_map("Player");
+  input->debug_tick(); // still held -- a fresh "started" fires
+  ASSERT_EQ(received.size(), 2u);
+  EXPECT_EQ((*received[1].params)["phase"_key].as<bison::key_t>().id, "started"_key.id);
+}
+
+TEST_F(InputManagerTest, EnablingUnknownMapNameIsANoOp) {
+  input->enable_action_map("DoesNotExist");
+  EXPECT_FALSE(input->is_action_map_enabled("DoesNotExist"));
+}
+
+// ── end-to-end file loading ──────────────────────────────────────────────
+
+TEST_F(InputManagerTest, LoadActionMapsFromRealJsonFileEndToEnd) {
+  const char* json = R"({
+    "action_maps": [
+      {
+        "name": "Player",
+        "actions": [
+          {
+            "name": "Jump",
+            "kind": "button",
+            "bindings": [{"device": "keyboard", "control": "space"}],
+            "channels": ["on_player_jump"]
+          }
+        ]
+      }
+    ]
+  })";
+  std::filesystem::create_directories(resource_dir);
+  std::ofstream out(resource_dir / "player_actions.json");
+  out << json;
+  out.close();
+
+  auto names = input->load_action_maps("player_actions.json");
+  ASSERT_EQ(names.size(), 1u);
+  EXPECT_EQ(names[0], "Player");
+
+  input->enable_action_map("Player");
+  std::vector<genie::event> received;
+  events->subscribe("on_player_jump"_key, [&](const genie::event& e) { received.push_back(e); });
+
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_tick();
+  EXPECT_EQ(received.size(), 1u);
+}
+
+TEST_F(InputManagerTest, LoadActionMapsWithEscapingPathThrows) {
+  EXPECT_THROW(input->load_action_maps("../outside.json"), std::runtime_error);
+}

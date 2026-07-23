@@ -16,6 +16,8 @@
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/transform_toolbar.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/input/input_action_map.hpp"
+#include "src/input/input_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
@@ -61,6 +63,10 @@ void register_engine_classes() {
   register_scene_manager();
 
   register_event_manager();
+  register_input_binding();
+  register_input_action();
+  register_input_action_map();
+  register_input_manager();
   register_audio_manager();
   register_physics_manager();
   register_editor_manager();
