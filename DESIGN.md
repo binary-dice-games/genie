@@ -15,7 +15,7 @@ renderer is active (SDL3 or web) — including basic culling and an offscreen
 render target for post-processing.
 
 **Explicit non-goals for this iteration** (deferred to later iterations):
-- Physics / collision.
+- ~~Physics / collision.~~ Resolved by Iteration 8 — see §14.
 - Gameplay logic, scripting, input handling.
 - Animation.
 - Audio.
@@ -1860,3 +1860,548 @@ and reviewed:
     a pre-existing property of how `app/main.cpp`'s demo scaffolds its main
     window, not something introduced by this backend; the screenshot above
     is how its content was verified instead.
+
+---
+
+## 13. Audio (`src/audio/`, plus `sound_asset`/`audio_source`/`audio_listener`)
+
+### 13.1 Scope and library choice
+
+genie's audio is built on [miniaudio](https://github.com/mackron/miniaudio)
+(`extern/miniaudio`, genie's own submodule — genie has no other third-party
+dependency of its own; it otherwise only reuses wish's targets, e.g.
+`stb_image`), a single-header, public-domain/MIT-0 C library. Unlike
+`stb_image`, miniaudio ships a real upstream `CMakeLists.txt` (the same
+integration shape wish uses for `sdl3`/`civetweb`), so it is vendored via
+`add_subdirectory(extern/miniaudio)` in the root `CMakeLists.txt` — not a
+hand-rolled header-only `INTERFACE` target — which also picks up that
+build's own Linux `pthread`/`m`/`dl` linking for free; `ole32`/`user32`/
+`winmm` are linked explicitly for native Windows (`src/CMakeLists.txt`,
+unverified against a real MSVC/MSYS2 build — flagged in §13.7). Its
+high-level `ma_engine`/`ma_sound` API supplies everything this iteration
+needs directly: 3D spatialization (position, direction, attenuation model,
+distance range), a mixing graph with bus-style `ma_sound_group`s, built-in
+WAV/MP3/FLAC decoding (no extra codec dependency), and time-based volume
+fades (`ma_sound_set_fade_in_milliseconds`) applied continuously by
+miniaudio's own internal mixing thread — genie's own code never manually
+interpolates a fade.
+
+**Scope for this iteration**: the `sdl3`/`sdl3_gpu` renderer backends only.
+`--renderer web` is an explicit non-goal (mirroring how this root DESIGN.md
+originally listed "Audio" itself as an Iteration-1 non-goal, §1) —
+`audio_manager` is constructed identically regardless of renderer, but is
+never wired to a browser client's own speakers; see 13.5's device-less
+degradation, which happens to also cover this case with no renderer-specific
+code at all.
+
+### 13.2 `sound_asset` (`src/assets/sound_asset.hpp/.cpp`)
+
+Follows `texture_asset`'s exact two-phase load shape (§4): a `"path"`
+field, and a background-thread `load_contents()` that does a **cheap
+magic-bytes validation only** (`"RIFF"`/`"WAVE"`, an MP3 frame-sync/`"ID3"`
+tag, or `"fLaC"`) — not a real miniaudio decode, for the same reason
+`font_asset::load_contents()` only checks SFNT signatures rather than a full
+parse: the real, expensive resource (an actual `ma_sound`) is created later,
+lazily, by whichever thread actually plays it (`audio_manager`'s tick),
+never on `asset_manager`'s background worker. Deliberately **no**
+`is_music`/default-volume fields: whether a given `sound_asset` is played
+spatially (`audio_source`) or as background music (`audio_manager::
+play_music()`) is determined purely by which API plays it, not an
+asset-level property — the same sound can be used either way.
+
+### 13.3 `audio_source` (`src/scene/audio_source.hpp/.cpp`)
+
+References a `sound_asset` by name (`"sound_name"`, resolved/cached via
+`resolved_sound(asset_manager&)` — line-for-line `material_component::
+resolved_material()`'s pattern, never a `dynamic_ptr`, per §5's
+asset-reference rule). Fields: `volume`, `loop`, `autoplay`,
+`attenuation_model` (`"None"`/`"Inverse"`/`"Linear"`/`"Exponential"`,
+mapping to `ma_attenuation_model`), `min_distance`/`max_distance`. No
+position/orientation fields -- world position comes from the owning
+`object`'s `world_transform()`, the same rule every other component follows
+(§5).
+
+**Holds zero engine state.** Playback is driven entirely through two
+fields, `"play_state"` (`stopped`/`playing`/`paused`) and
+`"play_request_id"` (a monotonic counter bumped by every `play()` call),
+written only by this component's own `play()`/`pause()`/`stop()` RMI
+methods (mirroring `pose_component`'s `set_position`/`set_rotation`/
+`set_scale`, §7.3) or by `audio_manager`'s tick itself when a non-looping
+sound naturally finishes. `audio_manager` -- not the component -- owns the
+map from a scene object to its live `ma_sound`, keyed by the owning
+`object`'s stable `"id"` field (§5): a live `ma_sound` is mutable,
+time-varying, per-session runtime state, not a re-derivable cache like
+`resolved_material_`, so it cannot safely live as a component member the
+way that pattern works for read-only asset lookups -- storing it on the
+manager instead means cloning an object never has to think about engine
+state at all (the clone simply isn't in the manager's map until it's first
+ticked and, if `play_state` says so, played fresh).
+
+### 13.4 `audio_listener` (`src/scene/audio_listener.hpp/.cpp`)
+
+Near-empty: one field, `"master_volume"`, applied to the "spatial"
+`ma_sound_group` (13.5) so it scales every `audio_source`-driven sound at
+once without affecting the independent music/crossfade bus. Like
+`light_component`'s direction, "forward" (needed for stereo panning) is
+derived, not stored: the owning object's `world_transform()` applied to the
+canonical local vector `{0, -1}` (`audio_listener::forward()`, a `static`
+helper taking a `transform2d` directly so it's independently unit-testable
+without a live scene).
+
+**Discovery.** `audio_manager`'s tick walks the ticked scene's layers
+(`for_each_layer_ordered()` + `layer::for_each_descendant()`, the same
+traversal `light_component` discovery already uses, §12.2) looking for
+`AudioListenerComponent`; the first one found is the tick's listener.
+Genie has no prior "one scene-graph component acts as a session-relevant
+singleton" precedent to build on here -- `Viewport`'s camera is a plain
+field on the UI element, entirely outside the scene graph, not a
+scene-graph object -- so this is a new pattern, not a reuse of an existing
+one. A second `AudioListenerComponent` in the same scene is silently
+ignored (extras are simply skipped -- genie has no established
+server-internal diagnostic-logging convention to hook a warning into, so
+none was invented for this); zero means sources still play, positioned
+relative to the engine's own default listener at the origin, rather than
+being silenced.
+
+### 13.5 `audio_manager` (`src/audio/audio_manager.hpp/.cpp`)
+
+Per-session singleton (mirrors `asset_manager`/`scene_manager`/
+`event_manager`/`editor_manager`), registered `"__GenieAudioManager"`,
+reachable as `genie::context::audio_manager`. Constructed via
+`audio_manager::instantiate(asset_manager_ptr, resource_dir)` -- taking the
+session's `asset_manager` and sandbox directory as constructor dependencies
+(mirroring `editor_manager::instantiate(scene_manager, event_manager)`'s
+sibling-manager-dependency shape), since resolving a sound by name needs
+`asset_manager::find()` and resolving its `"path"` field to a real
+filesystem path needs `resource_dir`, the same way `resolve_texture()`
+re-resolves `texture_asset::"path"`. Needs no `sync_context_ptr` -- unlike
+`asset_manager`, its only background-thread-adjacent work is miniaudio's
+own internal engine/job-queue threads, which never touch genie's bison
+object tree; this makes it architecturally closer to `event_manager` than
+to `asset_manager`.
+
+Owns exactly one `ma_engine` and two `ma_sound_group`s (a "spatial" bus for
+every `audio_source`, a "music" bus for `play_music`/`crossfade_to`, below)
+-- kept as an opaque `engine_impl` behind a `unique_ptr` (pimpl): no
+miniaudio type is ever named in `audio_manager.hpp`, so nothing downstream
+of `genie_server` needs miniaudio visible. `audio_manager.cpp` is the sole
+translation unit that includes `<miniaudio.h>` -- since miniaudio is linked
+as a real upstream-built static library (13.1), this file does **not**
+define `MINIAUDIO_IMPLEMENTATION` (that already lives inside
+`extern/miniaudio/miniaudio.c`, built by the vendored `CMakeLists.txt`);
+defining it a second time here was tried and immediately produced duplicate-
+symbol link errors, confirming the two libraries must stay mutually
+exclusive.
+
+**Address stability.** A live `ma_sound`'s address is wired into miniaudio's
+own engine node graph at `ma_sound_init_from_file()` time -- relocating the
+struct afterward (a move, a copy, or reallocating its owning container)
+corrupts that wiring. Every live sound is therefore constructed **in
+place**, directly inside its final, permanent storage, never in a local
+temporary later moved in: per-`audio_source` sounds live inside
+`std::unordered_map<key_t, live_sound>` nodes (node-based, so `try_emplace()`
+followed by `ma_sound_init_from_file(..., &node.sound)` never relocates
+across a rehash), and the music bus's current/fading-out tracks are each a
+separately heap-allocated `music_slot` behind its own `std::unique_ptr` --
+"handing off" the old track during a crossfade is a pointer move
+(`std::move` of the `unique_ptr`), never a move of the `ma_sound` struct
+itself.
+
+**Device-less degradation.** If opening a real playback device fails,
+`audio_manager` re-initializes the engine with `ma_engine_config::
+noDevice = MA_TRUE` instead of throwing -- mixing still runs internally
+(every `ma_sound`/`ma_engine` call still succeeds), it's simply never
+audible. This one mechanism is deliberately both genie's headless-CI test
+fixture and its `--renderer web`/no-audio-hardware safe-no-op contract:
+`audio_manager` never inspects which renderer is active at all, it just
+degrades automatically whenever no real device is available, which is the
+condition that actually matters.
+
+**Per-frame tick.** `render_viewport_forward()`/`render_viewport_deferred()`
+each call `gs.audio_manager->tick(*sc)` right after resolving their own
+`scene_ptr` -- the identical call-site shape `render_text_overlay()`/
+`draw_and_handle_gizmo()` already use, "one function called from both,"
+per §1's render-mode-parity policy. This is genie's only real per-frame
+hook: tracing `wish::server::render_loop()`/`wish::standalone::render_loop()`
+confirms there is no separate per-session tick outside rendering, and
+`event_manager`'s `"scene_will_render"`/`"scene_rendered"` channels are not
+usable as a substitute -- nothing in this codebase currently `send()`s an
+event on either channel; `render_viewport` only ever `dispatch()`es them (a
+drain point, not a data-carrying event), so subscribing `audio_manager`
+there would never fire. Same accepted per-Viewport-per-frame limitation as
+that dispatch call already has for a multi-viewport session (§7.4) -- out
+of scope this iteration (single-viewport target topology, §1).
+
+Each tick: discovers the listener (13.4) and pushes its position/direction/
+`master_volume`; walks every `AudioSourceComponent`, driving a
+`{stopped, playing, paused} x {request-id-changed}` state machine against
+its own id-keyed live-`ma_sound` map (13.3) -- creating, restarting,
+pausing/resuming, or tearing down sounds as needed, and evicting any
+previously-tracked id absent from this tick's fresh walk (self-healing:
+requires zero cooperation from any object-removal code path anywhere in
+genie, unlike `layer::remove_subtree()`'s pattern). `ma_sound_init_from_file`
+is always called with `MA_SOUND_FLAG_ASYNC | MA_SOUND_FLAG_STREAM`, since it
+loads synchronously by default and `tick()` runs on the shared render thread
+-- loading it any other way would stall every session's rendering, not just
+the one playing the sound.
+
+**Music/crossfade bus.** `play_music`/`crossfade_to`/`stop_music` are RMI
+methods (mirroring `asset_manager::load`/`unload`/`find`'s registration
+shape) resolving the same `sound_asset` class as `audio_source` -- not a
+separate asset kind -- via `MA_SOUND_FLAG_NO_SPATIALIZATION`. Volume fades
+are applied once, at call time, via `ma_sound_set_fade_in_milliseconds()`;
+miniaudio's own mixing thread ramps the volume continuously and
+sample-accurately with no further per-frame work from genie. One correction
+worth recording: `ma_sound_set_fade_in_milliseconds()` has **no** "negative
+`volumeBeg` means use the current volume" special case -- that shorthand
+only exists in the lower-level `ma_fader_set_fade_ex()` miniaudio uses
+internally; a fade-out must read the actual current volume explicitly via
+`ma_sound_get_current_fade_volume()` first. The only thing `tick()` still
+has to do for an in-progress crossfade is **cleanup**: once a fading-out
+track's duration has elapsed, stop and free it (`ma_sound_uninit()`), since
+miniaudio does not auto-free a sound just because its volume reached zero.
+A crossfade started while a previous one's fade-out is still in progress
+tears down the still-fading track immediately rather than queuing it -- a
+deliberate simplification, not a limitation this design couldn't otherwise
+meet.
+
+**Threading.** `tick()` always runs on the single render thread every
+session's rendering shares. `play_music()`/`crossfade_to()`/`stop_music()`
+may run concurrently on the RMI dispatch thread instead (they're registered
+RMI methods) -- this needs no additional locking of genie's own: miniaudio's
+own "7.2. Thread Safety and Locking" section (`extern/miniaudio/miniaudio.h`)
+documents that attaching/detaching/uninitializing a node (which is what
+starting/stopping/reconfiguring a sound ultimately does under the hood) is
+protected by an internal spinlock specifically so it's safe concurrently
+with the audio thread's own lock-free read path -- every miniaudio call
+`audio_manager` makes falls into that already-thread-safe category.
+
+### 13.6 Wiring
+
+`genie::context` gains `audio_manager_ptr audio_manager`; both
+`genie::server::on_session_created()`/`on_create_object()` **and**
+`genie::standalone`'s equivalents (genie maintains these as two parallel,
+hand-duplicated call sites for every session service today) construct/
+special-case it exactly like the other four services; `register_engine_classes()`
+registers `sound_asset` in the asset block, `audio_source`/`audio_listener`
+in the component block, and `audio_manager` in the manager block, each in
+the same dependency order the existing registrations already establish.
+
+### 13.7 Open items
+
+1. **`object::clone_ptr()`'s interaction with an id-keyed live-sound map is
+   unresolved.** `object` has no custom `clone_ptr()` override (unlike
+   `layer`/`pose_component`/every asset subclass), so it inherits
+   `cloneable_dynamic<object>::clone_ptr()`'s default, which copies the
+   `"id"` field verbatim -- cloning an object currently duplicates its
+   stable id. This predates audio and is not fixed here, but it means
+   `audio_manager`'s id-keyed live-sound map (13.3) could theoretically
+   collide across an object and a clone of it that both carry an
+   `AudioSourceComponent` and are simultaneously loaded. Flagged for human
+   review, not silently patched as a side effect of this feature.
+2. **Native Windows/MSYS2 link flags are unverified.** `ole32`/`user32`/
+   `winmm` (§13.1) are the commonly-documented requirement for miniaudio's
+   WASAPI/WinMM backends on native Windows, added defensively, but this
+   iteration was built and tested on Linux only (see 13.8) -- confirm on a
+   real MSVC/MSYS2 build before relying on it.
+3. **Zero vs. multiple `audio_listener`s and multiple simultaneous sessions
+   each opening a real playback device** are both given a defined,
+   non-crashing default behavior (13.4, 13.5) but are product-level
+   decisions, not purely technical ones -- flagged for explicit confirmation
+   rather than treated as settled by this document alone.
+
+### 13.8 Verification
+
+Like §12.9, this section was verified against a **real local build**, not
+just written and reviewed -- the same pre-existing, unrelated submodule
+gaps §12.9 already documents (a stale `extern/asio` gitlink with no
+`.gitmodules` entry; several of wish's own nested submodules, e.g.
+`extern/stb`/`extern/miniz`/`extern/implot`, registered but never actually
+checked out in this environment) had to be worked around the same way
+before any build -- genuinely pre-existing, not introduced by this feature.
+With those resolved:
+
+- The full test suite passes, including `genie_audio_tests` (miniaudio
+  smoke tests against a `noDevice` engine; `sound_asset`/`audio_source`/
+  `audio_listener` registration, defaults, cloning, and magic-bytes
+  validation; `audio_manager` behavioral tests covering autoplay/self-stop,
+  explicit play/pause/stop/restart, position updates, self-healing eviction
+  on object removal, zero/two-listener degenerate cases, and music
+  play/stop/crossfade), the extended `genie_context_tests` (service
+  non-null/per-session-distinct/RMI-reachable), and the extended
+  `genie_ui_renderer_tests` (a real `render_viewport()` call, not just a
+  direct `tick()` call, actually pushes a moved object's new position into
+  the engine).
+- This real-build pass caught two bugs no amount of read-through review
+  had: linking `miniaudio`'s own upstream-built static library *and*
+  separately defining `MINIAUDIO_IMPLEMENTATION` in `audio_manager.cpp`
+  (duplicate-symbol link errors across every `ma_dr_wav_*`/`ma_dr_flac_*`/
+  `ma_dr_mp3_*` decoder symbol -- resolved by keeping the implementation in
+  exactly one place, §13.5), and `ma_sound_set_fade_in_milliseconds()`'s
+  `volumeBeg` having no "negative means current volume" behavior (unlike
+  the lower-level fader API) -- both are the kind of thing a plausible-
+  looking read of the header alone would not have surfaced.
+
+---
+
+## 14. Physics (`src/physics/`, plus `rigidbody_component`)
+
+### 14.1 Scope and library choice
+
+genie's physics is built on [Box2D v3](https://box2d.org)
+(`extern/box2d`, genie's own submodule -- like miniaudio, wish has no use
+for it). Box2D v3 replaced v2's pointer-based `b2World`/`b2Body*` C++ API
+with an id-based C API (`b2WorldId`/`b2BodyId`/`b2ShapeId` opaque handles),
+which is what every reference in this section means by "Box2D." Box2D ships
+a real upstream `CMakeLists.txt` (the same integration shape wish uses for
+`sdl3`/`civetweb`, and genie itself already uses for `miniaudio`), vendored
+via `add_subdirectory(extern/box2d)` in the root `CMakeLists.txt`. Unlike
+miniaudio, no `CACHE FORCE` overrides are needed to keep Box2D's own
+samples/unit-tests/benchmarks/docs out of genie's build: its own
+`CMakeLists.txt` already guards all four behind `if(PROJECT_IS_TOP_LEVEL)`,
+which is false here since genie pulls it in via `add_subdirectory()`.
+
+**Every genie CMake target** touching Box2D links it `PRIVATE` — no
+`<box2d/...>` header is ever included outside `src/physics/physics_manager.cpp`
+(the pimpl discipline `audio_manager` established for miniaudio, §13.5).
+
+### 14.2 `rigidbody_component` (`src/scene/rigidbody_component.hpp/.cpp`)
+
+Configures a Box2D body + shape for the owning `object`: `"body_type"`
+(`"Static"`/`"Dynamic"`/`"Kinematic"`, mapped to `b2BodyType`), `"shape"`
+(`"Box"`/`"Circle"`), box `"width"`/`"height"` or `"radius"`, material
+fields `"density"`/`"friction"`/`"restitution"` (defaulted to match Box2D's
+own `b2DefaultShapeDef()` values -- `1.0`/`0.6`/`0.0` -- rather than
+inventing new defaults), `"fixed_rotation"`, `"gravity_scale"`,
+`"linear_damping"`/`"angular_damping"`.
+
+**Holds zero live engine state**, the same principle `audio_source`
+established for its live `ma_sound` (§13.3): no `b2BodyId` is ever stored
+on the component. `physics_manager` owns the id-keyed (`object::"id"`) map
+from object to live body, exactly like `audio_manager::engine_impl::live_sources`.
+This also sidesteps §13.7 open item 1's clone-id hazard for the same reason
+it doesn't affect audio: a component holding no handle has nothing for a
+duplicated id to corrupt.
+
+**Commands, not direct calls.** `set_linear_velocity(x, y)`/
+`apply_linear_impulse(x, y)` only write plain fields
+(`"pending_velocity_x"/"pending_velocity_y"` + `"velocity_request_id"`,
+`"pending_impulse_x"/"pending_impulse_y"` + `"impulse_request_id"`) and bump
+a monotonic request id -- mirroring `audio_source::"play_request_id"`
+exactly -- rather than touching Box2D directly. This is a hard requirement
+here, not just style consistency: **Box2D is not internally thread-safe**
+(unlike miniaudio, which `audio_manager` relies on for genuinely concurrent
+render-thread/RMI-dispatch-thread access, §13.5's "Threading" section), so
+no `b2*` call may ever happen outside `physics_manager`'s own stepping.
+`"velocity_x"/"velocity_y"` are the read-only counterpart: overwritten every
+tick from `b2Body_GetLinearVelocity()`, for observability/scripting, not a
+command path.
+
+### 14.3 `physics_manager` (`src/physics/physics_manager.hpp/.cpp`)
+
+Per-session singleton (mirrors `asset_manager`/`scene_manager`/
+`event_manager`/`editor_manager`/`audio_manager`), registered
+`"__GeniePhysicsManager"`, reachable as `genie::context::physics_manager`.
+Constructed via `physics_manager::instantiate(event_manager_ptr)` --
+taking the session's `event_manager` as a constructor dependency (mirroring
+`editor_manager::instantiate(scene_manager, event_manager)`'s
+sibling-manager-dependency shape) so collision-touch events can be
+published as they're discovered (14.5).
+
+**One `b2WorldId` per scene, not per session.** `scene_manager` can hold
+several independent scenes at once; unlike audio's single mixed output,
+there's no reason to co-simulate unrelated scenes in one Box2D world. Each
+scene gets its own world, created lazily on first `tick()`/`debug_step()`
+for that scene name. A scene never rendered by any `Viewport` is simply
+never simulated, consistent with the rest of the render-loop-driven engine;
+a scene rendered by two `Viewport`s is stepped twice per frame, the same
+accepted per-Viewport-per-frame limitation `audio_manager` already has
+(§13.5/§13.7 item 3) -- see 14.7 item 2.
+
+**Fixed timestep, decoupled from the render framerate.** Like audio,
+tracing the render loop confirms there is no separate per-session tick
+outside rendering (§13.5), so `physics_manager` keeps its own
+`std::chrono::steady_clock`-based accumulator per scene and steps Box2D in
+fixed `1/60s` sub-steps (`b2World_Step(world, 1.0f/60.0f, 4)`, matching
+[hello.html](https://box2d.org/documentation/hello.html)'s own recommended
+`timeStep`/`subStepCount`), capped at 5 steps per `tick()` call to avoid a
+stall turning into a catch-up spiral. `tick()` is the real per-frame hook,
+called from both `render_viewport_forward()`/`render_viewport_deferred()`
+right before `audio_manager->tick()` (so a body that moved this frame is
+already at its post-step position by the time audio reads
+`world_transform()` for spatialization) -- the identical "one function,
+called from both render modes" shape every other per-frame hook here uses.
+`debug_step(scene&, float dt_seconds)` is a test-only entry point that
+steps once, immediately, by an exact `dt_seconds`, bypassing the
+accumulator entirely -- every behavioral test in `genie_physics_tests` uses
+this instead of real sleeping, the same motivation `audio_manager`'s
+`debug_*` introspection hooks have.
+
+**Body lifecycle**, once per fixed sub-step, mirroring
+`audio_manager::tick()`'s shape almost exactly:
+1. Walk the scene (`for_each_layer_ordered()` + `for_each_descendant()`,
+   skipping invisible layers) looking for `RigidbodyComponent`. A
+   newly-seen object gets a body created from its **current world
+   transform** (position + rotation extracted from `world_transform()`,
+   not `pose_component`'s local fields -- Box2D bodies are top-level, not
+   parented) and its `rigidbody_component` fields; an already-tracked one
+   gets its material/body fields re-applied unconditionally (cheap and
+   simple -- 14.7 item 4) and any new velocity/impulse command applied via
+   the request-id comparison (14.2).
+2. Dispatch `"before_physics"_key` (§11's already-anticipated channel) --
+   immediately before stepping, giving other systems a defined checkpoint
+   to react right before this exact sub-step.
+3. `b2World_Step()`.
+4. Walk the scene again (same traversal, mirroring `audio_manager::tick()`'s
+   own two-walks-per-tick shape for listener discovery vs. sources) writing
+   each **non-Static** body's post-step position/rotation back into
+   `pose_component` via its dirty-tracking setters (so quad-tree culling
+   stays correct) and velocity into `rigidbody_component::"velocity_x"/"velocity_y"`.
+   Deliberately *not* resolved via `scene::find_object()` -- that index is
+   only populated by an explicit `reindex_objects()` call a hand-built
+   scene may never have made, so this walks the tree directly instead, the
+   same way step 1 does.
+5. Evict any previously-tracked object this walk's step-1 pass didn't
+   visit -- self-healing, mirroring `audio_manager`'s identical eviction of
+   stale `live_sources`, no cooperation needed from any object-removal code
+   path.
+6. Publish collision events (14.5).
+
+**Coordinate conventions.** genie's world is Y-down, matching screen space
+(`render_viewport_forward()`'s `to_screen()` comment,
+`src/imgui/genie_ui_renderer.cpp`) -- the opposite of Box2D's own
+`b2DefaultWorldDef()` gravity assumption, `{0, -10}` (Y-up: "down" is `-y`
+in Box2D's own hello-world example). `physics_manager` overrides this to
+`{0, +10}` per world so a `Dynamic` body actually falls down the screen.
+Rotation needs no such correction: both `transform2d::from_trs()`/`compose()`
+and Box2D's `b2Rot`/`b2MakeRot` build the same standard `[[c,-s],[s,c]]`
+matrix, so `b2Body_GetRotation()` → `b2Rot_GetAngle()` (radians) feeds
+directly into `pose_component::set_rotation()` with no sign flip. A body's
+initial rotation is recovered from its world transform the same way:
+`atan2(m10, m00)`.
+
+**Scale is baked into the shape at body-creation time, not tracked live.**
+Box2D bodies are rigid (position + rotation only, no live non-uniform
+scale). At creation, `physics_manager` extracts the object's current world
+scale as the two composite-matrix column lengths
+(`sqrt(m00² + m10²)`, `sqrt(m01² + m11²)`) -- exact for the rotation+scale
+compositions `from_trs()`/`compose()` ever produce -- and pre-multiplies it
+into the box half-extents / circle radius passed to `b2MakeBox()`/
+`b2CreateCircleShape()`. See 14.7 item 1.
+
+**Body → object-id resolution via Box2D's own `userData`.** Both
+`b2BodyDef`/`b2ShapeDef` carry a `void* userData`, expressly for this
+purpose. `object::"id"` (a `bison::key_t`, i.e. a `uint32_t` hash) is
+packed directly into that pointer at creation
+(`reinterpret_cast<void*>(static_cast<std::uintptr_t>(id.id))`) -- safe on
+every genie target (all 64-bit) -- giving contact-event resolution (14.5)
+an O(1) lookup with no separate reverse map to maintain.
+
+### 14.4 Test-only introspection
+
+`debug_live_body_count(scene&)`, `debug_body_position(scene&, key_t)`,
+`debug_body_rotation(scene&, key_t)` -- mirror `audio_manager`'s `debug_*`
+hooks exactly, same "test-only, not part of the real gameplay API"
+contract.
+
+### 14.5 Collision events
+
+Box2D computes contact begin/end-touch events internally
+(`b2ShapeDef::enableContactEvents`, set unconditionally `true` for every
+shape this iteration creates -- there is no per-rigidbody opt-out field
+yet). After each `b2World_Step()`, `physics_manager` drains
+`b2World_GetContactEvents()`'s begin/end arrays and, for each, resolves
+both shapes' object ids (14.3's `userData` mechanism) and publishes a
+`"collision_begin"_key`/`"collision_end"_key` event **per side** through
+`event_manager::send()` -- `source_id` = one object's id,
+`params["other_id"]` = the other's -- so each object's own subscribers see
+the collision from their own point of view. This is what makes collision
+detection a genie-level, script-visible feature rather than an internal
+solver detail, and is the whole reason to integrate a physics *engine*
+here rather than just a bare broad-phase query.
+
+`event_manager::dispatch()` is caller-driven and never invoked implicitly
+by `send()` (§11) -- and no other genie call site dispatches a
+physics-specific channel -- so `physics_manager` also dispatches
+`{"collision_begin"_key, "collision_end"_key}` itself, immediately after
+sending, right within the same `tick()`/`debug_step()` call. Without this,
+a queued collision event would sit undelivered forever.
+
+### 14.6 Wiring
+
+`genie::context` gains `physics_manager_ptr physics_manager`; both
+`genie::server::on_session_created()`/`on_create_object()` **and**
+`genie::standalone`'s equivalents (genie maintains these as two parallel,
+hand-duplicated call sites for every session service today, §13.6) construct/
+special-case it exactly like the other five services, right after
+`audio_manager` (so it can take the already-constructed `event_manager` as
+a dependency). `register_engine_classes()` registers `rigidbody_component`
+in the component block (after the other components, before `object`) and
+`physics_manager` in the manager block (after `audio_manager`).
+
+### 14.7 Open items
+
+1. **Runtime `pose_component` scale changes after body creation don't
+   affect an already-created collider.** Scale is baked into the shape
+   once, at creation (14.3) -- Box2D has no live non-uniform-scale concept
+   for a rigid body. A script that rescales an object with an existing
+   live body will see its render quad resize but its collider stay the
+   original size. Flagged for human review, not silently patched.
+2. **A scene rendered by more than one `Viewport` is stepped once per
+   `Viewport` per frame** (simulated faster than real time), the same
+   accepted limitation `audio_manager` already has for a multi-viewport
+   session ticking audio multiple times per frame.
+3. **Only `"Box"`/`"Circle"` shapes this iteration** -- Box2D's polygon/
+   capsule/segment/chain shapes are real capabilities not exposed yet.
+4. **`rigidbody_component`'s material fields are re-applied unconditionally
+   every sub-step rather than change-detected.** Cheap and simple, but
+   means a script mutating `"friction"` (etc.) takes effect on the very
+   next sub-step, not necessarily the same render frame it was written in
+   -- the same category of latency `audio_source`'s field-driven design
+   already accepts elsewhere.
+5. **Runtime `"body_type"` changes are not applied to an existing body.**
+   Changing `"Static"`↔`"Dynamic"`↔`"Kinematic"` after a body already
+   exists has no effect until the object is removed and re-added to the
+   scene (which recreates the body from scratch).
+6. **`bison::key_t`'s width vs. `void*`** for the `userData`-packing trick
+   (14.3) was confirmed against the real definition (`hash_t = uint32_t`)
+   during implementation -- safe on every current genie target, but a
+   future 64-bit-hash `key_t` would need a fallback (an explicit reverse
+   map) to keep working.
+
+### 14.8 Verification
+
+Like §12.9/§13.8, this section was verified against a **real local build**,
+not just written and reviewed. In addition to the pre-existing, unrelated
+submodule gaps those sections already document, this pass also hit (and
+fixed the same way -- `git reset --hard HEAD` inside the affected
+submodule checkout) three of wish's nested submodules
+(`extern/miniz`/`extern/stb`/`extern/implot`) whose *index* had been
+cleared while `HEAD` still pointed at a real commit, leaving an empty
+working tree despite `git submodule status` reporting them as checked out
+-- a variant of the same "registered but not actually present" class of
+gap, just with a different underlying cause than a missing `.gitmodules`
+entry. `libx11-dev`/`libxext-dev`/`libxrandr-dev`/`libxcursor-dev`/
+`libxi-dev`/`libwayland-dev`/`libxkbcommon-dev`/`libgl1-mesa-dev`/
+`libgles2-mesa-dev` (wish's own documented SDL3 Linux build dependencies)
+were installed, and:
+
+- `genie_physics_tests` passes: `test_box2d_smoke.cpp` reproduces
+  [hello.html](https://box2d.org/documentation/hello.html)'s ground +
+  falling box example directly against the vendored headers (Box2D's own
+  Y-up convention, unmodified); `test_physics_manager.cpp` covers a dynamic
+  box falling onto a static ground and converging to its expected resting
+  position, a static body's `pose_component` position never being
+  overwritten, `set_linear_velocity()`/`apply_linear_impulse()` visibly
+  countering gravity within a single `debug_step()`, `"collision_begin"`
+  firing for both sides of a contact with the correct `"other_id"`, and
+  self-healing eviction when an object is removed between ticks.
+- `genie_scene_tests` gains `rigidbody_component` field-default,
+  request-id-bumping, and clone-preserves-type coverage alongside the
+  existing per-component tests.
+- The **full** test suite (`ctest`, 492 tests across every genie target)
+  passes except one: `HierarchyWindowTest.ReparentGoesThroughEditorManagersUndoStack`,
+  confirmed genuinely flaky (fails roughly 1 run in 3) and unrelated to this
+  feature -- it exercises the editor's reparent/undo stack, nothing in
+  `src/editor/` was touched here, and rerunning it in isolation both passes
+  and fails independently of any physics code being involved.

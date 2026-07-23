@@ -1,0 +1,145 @@
+// MIT License © 2026 Binary Dice Games
+/// @file audio_source.cpp
+/// @brief Registers the AudioSourceComponent prototype and implements
+///        audio_source's cached asset resolution and play/pause/stop.
+#include "src/scene/audio_source.hpp"
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+void audio_source::set_sound_name(const std::string& name) {
+  (*this)["sound_name"_key] = name;
+  resolved_sound_.reset();
+}
+
+sound_asset* audio_source::resolved_sound(asset_manager& manager) {
+  if (!resolved_sound_) {
+    const auto& name = (*this)["sound_name"_key].as<std::string>();
+    if (name.empty())
+      return nullptr;
+    resolved_sound_ = std::dynamic_pointer_cast<sound_asset>(manager.find(name, "SoundAsset"_key));
+  }
+  return resolved_sound_.get();
+}
+
+void audio_source::play() {
+  (*this)["play_state"_key] = "playing"_key;
+  (*this)["play_request_id"_key] = (*this)["play_request_id"_key].as<std::int32_t>() + 1;
+}
+
+void audio_source::pause() {
+  (*this)["play_state"_key] = "paused"_key;
+}
+
+void audio_source::stop() {
+  (*this)["play_state"_key] = "stopped"_key;
+}
+
+void register_audio_source() {
+  auto proto = dynamic_ptr{"AudioSourceComponent"_key, {}};
+  proto->addField(
+      "sound_name"_key,
+      field{
+          std::string{""},
+          attr<DisplayName>("Sound"),
+          attr<Description>("Lookup name of the sound_asset this source plays."),
+          attr<Category>("Content")});
+  proto->addField(
+      "volume"_key,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Volume"),
+          attr<Description>("Per-source volume multiplier."),
+          attr<Category>("Playback")});
+  proto->addField(
+      "loop"_key,
+      field{
+          false,
+          attr<DisplayName>("Loop"),
+          attr<Description>("Whether playback repeats when it reaches the end."),
+          attr<Category>("Playback")});
+  proto->addField(
+      "autoplay"_key,
+      field{
+          false,
+          attr<DisplayName>("Autoplay"),
+          attr<Description>("Start playing the first tick this source is discovered, with no "
+                            "explicit play() call."),
+          attr<Category>("Playback")});
+  proto->addField(
+      "attenuation_model"_key,
+      field{
+          "Inverse"_key,
+          attr<DisplayName>("Attenuation Model"),
+          attr<Description>("One of \"None\", \"Inverse\", \"Linear\", \"Exponential\" -- how "
+                            "volume falls off with distance from the listener."),
+          attr<Category>("Spatialization")});
+  proto->addField(
+      "min_distance"_key,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Min Distance"),
+          attr<Description>("Distance at which attenuation begins."),
+          attr<Category>("Spatialization")});
+  proto->addField(
+      "max_distance"_key,
+      field{
+          float{1000.0f},
+          attr<DisplayName>("Max Distance"),
+          attr<Description>("Distance beyond which volume no longer attenuates further."),
+          attr<Category>("Spatialization")});
+  proto->addField(
+      "play_state"_key,
+      field{
+          "stopped"_key,
+          attr<DisplayName>("Play State"),
+          attr<Description>("One of \"stopped\"/\"playing\"/\"paused\". Written by play()/pause()/"
+                            "stop(), or by audio_manager when a non-looping sound finishes."),
+          attr<Category>("Behavior")});
+  proto->addField(
+      "play_request_id"_key,
+      field{
+          std::int32_t{0},
+          attr<DisplayName>("Play Request ID"),
+          attr<Description>("Bumped by every play() call -- lets audio_manager distinguish a "
+                            "restart of an already-playing sound from leaving it alone."),
+          attr<Category>("Behavior")});
+  proto->addMethod(
+      "play"_key,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            static_cast<audio_source&>(self).play();
+            return dynamic{};
+          },
+          attr<DisplayName>("play"),
+          attr<Description>("Start (or restart) playback.")});
+  proto->addMethod(
+      "pause"_key,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            static_cast<audio_source&>(self).pause();
+            return dynamic{};
+          },
+          attr<DisplayName>("pause"),
+          attr<Description>("Pause playback in place.")});
+  proto->addMethod(
+      "stop"_key,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            static_cast<audio_source&>(self).stop();
+            return dynamic{};
+          },
+          attr<DisplayName>("stop"),
+          attr<Description>("Stop playback.")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Audio Source Component"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("Plays a sound_asset spatialized at the owning object's world position."));
+  dynamic::addClass(
+      "genie"_key,
+      std::move(proto),
+      "Component"_key,
+      dynamic::make_factory<audio_source>("genie"_key, "AudioSourceComponent"_key));
+}
+
+} // namespace bdg::genie

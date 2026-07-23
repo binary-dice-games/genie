@@ -60,6 +60,29 @@ that's now an ordered set, with every existing single-selection consumer
 See [src/editor/DESIGN.md](src/editor/DESIGN.md) and
 [src/editor/PLAN.md](src/editor/PLAN.md).
 
+Iteration 7 adds an **audio subsystem** built on
+[miniaudio](https://github.com/mackron/miniaudio) (vendored as
+`extern/miniaudio`): an `audio_source` scene component (spatialized
+playback positioned at its owning object, DESIGN.md §13.3), an
+`audio_listener` component (the session's "ears," DESIGN.md §13.4), and a
+per-session `audio_manager` (DESIGN.md §13.5) alongside `scene_manager`/
+`asset_manager`/`event_manager` that mixes every `audio_source` relative to
+the scene's `audio_listener` (distance attenuation, stereo panning) and
+drives an independent music-playback path with crossfade control
+(`play_music`/`crossfade_to`/`stop_music`). Scoped to the `sdl3`/`sdl3_gpu`
+renderer backends; `--renderer web` is a safe no-op this iteration
+(DESIGN.md §13.1).
+
+Iteration 8 adds **physics/collision** built on
+[Box2D v3](https://box2d.org) (vendored as `extern/box2d`): a
+`rigidbody_component` scene component (body type, box/circle shape,
+material properties, velocity/impulse commands, DESIGN.md §14.2) and a
+per-session `physics_manager` (DESIGN.md §14.3) that steps each scene's own
+Box2D world in fixed sub-steps, syncs body transforms back into
+`pose_component`, and publishes `collision_begin`/`collision_end` events
+through `event_manager` (DESIGN.md §14.5) so collisions are a
+script-visible feature, not just an internal solver detail.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

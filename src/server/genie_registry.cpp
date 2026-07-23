@@ -7,13 +7,18 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
+#include "src/assets/sound_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/audio/audio_manager.hpp"
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/transform_toolbar.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/physics/physics_manager.hpp"
+#include "src/scene/audio_listener.hpp"
+#include "src/scene/audio_source.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
@@ -21,6 +26,7 @@
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/scene_manager.hpp"
@@ -36,6 +42,7 @@ void register_engine_classes() {
   register_texture_asset();
   register_material_asset();
   register_font_asset();
+  register_sound_asset();
   register_asset_manager();
 
   // component before its subclasses, then object, layer, scene.
@@ -45,12 +52,17 @@ void register_engine_classes() {
   register_material_component();
   register_light_component();
   register_text_component();
+  register_audio_source();
+  register_audio_listener();
+  register_rigidbody_component();
   register_object();
   register_layer();
   register_scene();
   register_scene_manager();
 
   register_event_manager();
+  register_audio_manager();
+  register_physics_manager();
   register_editor_manager();
   register_hierarchy_window();
   register_inspector_window();

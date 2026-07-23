@@ -28,6 +28,8 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests" "${CMAKE_BINARY_DIR}/src/m
 # Colocated with their source, like src/math/tests -- but these do need
 # genie_engine (bison classes), so they use genie_add_test (defined above).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/assets/tests" "${CMAKE_BINARY_DIR}/src/assets/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/audio/tests" "${CMAKE_BINARY_DIR}/src/audio/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/physics/tests" "${CMAKE_BINARY_DIR}/src/physics/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/scene/tests" "${CMAKE_BINARY_DIR}/src/scene/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/events/tests" "${CMAKE_BINARY_DIR}/src/events/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/editor/tests" "${CMAKE_BINARY_DIR}/src/editor/tests")

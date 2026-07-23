@@ -44,6 +44,32 @@ if(GENIE_ENABLE_WEB_DEFERRED AND NOT WISH_ENABLE_WEB)
   message(FATAL_ERROR "GENIE_ENABLE_WEB_DEFERRED requires WISH_ENABLE_WEB=ON")
 endif()
 
+# miniaudio (DESIGN.md §13): genie's own submodule -- wish has no use for it,
+# so it is vendored directly here rather than through extern/wish, unlike
+# stb_image (reused from wish's own target). Unlike stb, miniaudio ships a
+# real upstream CMakeLists.txt (same integration shape as sdl3/civetweb in
+# extern/wish/CMakeLists.txt), so it's added via add_subdirectory() rather
+# than a hand-rolled INTERFACE target -- this also picks up the upstream
+# build's own Linux pthread/m/dl linking for the `miniaudio` target for free.
+set(MINIAUDIO_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(MINIAUDIO_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(MINIAUDIO_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(MINIAUDIO_INSTALL OFF CACHE BOOL "" FORCE)
+add_subdirectory(extern/miniaudio)
+set_target_properties(miniaudio PROPERTIES FOLDER extern)
+
+# box2d (DESIGN.md §14): genie's own submodule, like miniaudio -- wish has
+# no use for it either. Box2D ships a real upstream CMakeLists.txt (same
+# integration shape as miniaudio/sdl3/civetweb), so it's added via
+# add_subdirectory() rather than a hand-rolled INTERFACE target. Unlike
+# miniaudio, its own CMakeLists.txt already guards BOX2D_SAMPLES/
+# BOX2D_UNIT_TESTS/BOX2D_BENCHMARKS/BOX2D_DOCS (and the subdirectories they
+# gate) behind `if(PROJECT_IS_TOP_LEVEL)` -- false here, since genie pulls it
+# in via add_subdirectory() -- so no CACHE FORCE overrides are needed to keep
+# those out of genie's build.
+add_subdirectory(extern/box2d)
+set_target_properties(box2d PROPERTIES FOLDER extern)
+
 # genie registers no out-of-tree wish modules of its own yet, but wish
 # requires every add_subdirectory(wish) consumer to finalize app module
 # registration itself (see wish/CMakeLists.txt's wish_finalize_app_modules()
