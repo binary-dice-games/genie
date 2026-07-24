@@ -614,6 +614,42 @@ TEST_F(EditorManagerTest, SetToolDoesNotAffectUndoRedoStacks) {
   EXPECT_FALSE(ctx->editor_manager->can_redo());
 }
 
+// ── Debug view + grid overlay (transient, not undo-tracked) ─────────────────
+
+TEST_F(EditorManagerTest, DebugViewDefaultsToNormal) {
+  EXPECT_EQ(ctx->editor_manager->current_debug_view(), genie::viewport_debug_view::normal);
+}
+
+TEST_F(EditorManagerTest, SetDebugViewChangesCurrentDebugView) {
+  ctx->editor_manager->set_debug_view(genie::viewport_debug_view::wireframe);
+  EXPECT_EQ(ctx->editor_manager->current_debug_view(), genie::viewport_debug_view::wireframe);
+  ctx->editor_manager->set_debug_view(genie::viewport_debug_view::depth_buffer);
+  EXPECT_EQ(ctx->editor_manager->current_debug_view(), genie::viewport_debug_view::depth_buffer);
+}
+
+TEST_F(EditorManagerTest, SetDebugViewDoesNotAffectUndoRedoStacks) {
+  ctx->editor_manager->set_debug_view(genie::viewport_debug_view::color_buffer);
+  EXPECT_FALSE(ctx->editor_manager->can_undo());
+  EXPECT_FALSE(ctx->editor_manager->can_redo());
+}
+
+TEST_F(EditorManagerTest, ShowGridDefaultsToFalse) {
+  EXPECT_FALSE(ctx->editor_manager->show_grid());
+}
+
+TEST_F(EditorManagerTest, SetShowGridChangesShowGrid) {
+  ctx->editor_manager->set_show_grid(true);
+  EXPECT_TRUE(ctx->editor_manager->show_grid());
+  ctx->editor_manager->set_show_grid(false);
+  EXPECT_FALSE(ctx->editor_manager->show_grid());
+}
+
+TEST_F(EditorManagerTest, SetShowGridDoesNotAffectUndoRedoStacks) {
+  ctx->editor_manager->set_show_grid(true);
+  EXPECT_FALSE(ctx->editor_manager->can_undo());
+  EXPECT_FALSE(ctx->editor_manager->can_redo());
+}
+
 // ── Event delivery is enqueue-only ───────────────────────────────────────────
 
 TEST_F(EditorManagerTest, SceneChangedEventIsEnqueuedNotDeliveredUntilAnExplicitDispatch) {

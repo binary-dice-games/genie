@@ -6,6 +6,7 @@
 #include "src/assets/material_asset.hpp"
 #include "src/assets/sound_asset.hpp"
 #include "src/audio/audio_manager.hpp"
+#include "src/editor/editor_manager.hpp"
 #include "src/events/event.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
@@ -460,6 +461,113 @@ TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) 
 
   // Both quads share one material's texture -> the same resolved ImTextureID.
   ASSERT_EQ(renderer.texture_ids.size(), 1u);
+
+  c.disconnect();
+  srv.stop();
+}
+
+// ── Grid + wireframe overlays (editor_manager::show_grid()/current_debug_view()) ──
+
+TEST_F(RenderViewportTest, ShowGridDrawsExtraOverlayGeometryOnTheWindowDrawList) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+
+  int vtx_without_grid = 0;
+  in_frame([&] {
+    genie::render_viewport(renderer, *vp, *gs);
+    vtx_without_grid = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+  });
+
+  gs->editor_manager->set_show_grid(true);
+  int vtx_with_grid = 0;
+  in_frame([&] {
+    genie::render_viewport(renderer, *vp, *gs);
+    vtx_with_grid = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+  });
+
+  EXPECT_GT(vtx_with_grid, vtx_without_grid);
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportTest, WireframeDebugViewDrawsExtraOverlayGeometryOnTheWindowDrawList) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+
+  int vtx_normal = 0;
+  in_frame([&] {
+    genie::render_viewport(renderer, *vp, *gs);
+    vtx_normal = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+  });
+
+  gs->editor_manager->set_debug_view(genie::viewport_debug_view::wireframe);
+  int vtx_wireframe = 0;
+  in_frame([&] {
+    genie::render_viewport(renderer, *vp, *gs);
+    vtx_wireframe = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+  });
+
+  EXPECT_GT(vtx_wireframe, vtx_normal);
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRenderMode) {
+  // Forward has no G-buffer to show -- editor_manager::viewport_debug_view's
+  // doc comment documents color_buffer/normal_buffer/depth_buffer as a
+  // no-op degrade to "normal" here, the same safe-degrade contract
+  // "render_mode" itself already has for a non-deferred-capable renderer.
+  // Proven by re-running DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates'
+  // own assertions with color_buffer selected: the forward quads must still
+  // draw exactly as if debug view were "normal".
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+  gs->editor_manager->set_debug_view(genie::viewport_debug_view::color_buffer);
+
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ASSERT_TRUE(renderer.flushed);
+  ASSERT_EQ(renderer.idx_count, 12); // 6 indices/quad * 2 quads, same as the "normal" debug view.
 
   c.disconnect();
   srv.stop();

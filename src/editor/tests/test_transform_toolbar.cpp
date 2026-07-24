@@ -163,3 +163,51 @@ TEST_F(TransformToolbarTest, ClickingPanAgainReturnsToNoTool) {
   EXPECT_FALSE(widget_active("toolbar.tool_move"));
   EXPECT_EQ(ctx_->editor_manager->current_tool(), genie::transform_tool::none);
 }
+
+// ── Render mode combo + grid checkbox ────────────────────────────────────────
+
+TEST_F(TransformToolbarTest, InstantiationBuildsRenderModeAndShowGridWidgets) {
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".render_mode"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".show_grid"));
+}
+
+TEST_F(TransformToolbarTest, DebugViewDefaultsToNormal) {
+  EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::normal);
+}
+
+TEST_F(TransformToolbarTest, ChangingRenderModeComboSetsDebugView) {
+  dynamic payload;
+  payload["value"_key] = int32_t{1}; // "Wireframe", kToolbarLayout's item order.
+  fire("render_mode", "changed"_key, payload);
+  EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::wireframe);
+
+  payload["value"_key] = int32_t{3}; // "Normal Buffer"
+  fire("render_mode", "changed"_key, payload);
+  EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::normal_buffer);
+}
+
+TEST_F(TransformToolbarTest, OutOfRangeRenderModeIndexFallsBackToNormal) {
+  dynamic payload;
+  payload["value"_key] = int32_t{2}; // "Color Buffer" first, to prove the fallback below actually changes it.
+  fire("render_mode", "changed"_key, payload);
+  ASSERT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::color_buffer);
+
+  payload["value"_key] = int32_t{99};
+  fire("render_mode", "changed"_key, payload);
+  EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::normal);
+}
+
+TEST_F(TransformToolbarTest, ShowGridDefaultsToFalse) {
+  EXPECT_FALSE(ctx_->editor_manager->show_grid());
+}
+
+TEST_F(TransformToolbarTest, TogglingShowGridCheckboxSetsShowGrid) {
+  dynamic payload;
+  payload["value"_key] = true;
+  fire("show_grid", "changed"_key, payload);
+  EXPECT_TRUE(ctx_->editor_manager->show_grid());
+
+  payload["value"_key] = false;
+  fire("show_grid", "changed"_key, payload);
+  EXPECT_FALSE(ctx_->editor_manager->show_grid());
+}

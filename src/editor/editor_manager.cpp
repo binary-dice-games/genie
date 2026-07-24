@@ -29,6 +29,9 @@ editor_manager::editor_manager(dynamic&& base, scene_manager_ptr scene_mgr, even
   // PanStartsActiveAndOthersDoNot caught current_tool() returning
   // uninitialized garbage before this line was added).
   *tool_.wlock() = transform_tool::none;
+  // Same explicit-initialization rationale as tool_ above.
+  *debug_view_.wlock() = viewport_debug_view::normal;
+  *show_grid_.wlock() = false;
 }
 
 editor_manager::~editor_manager() = default;
@@ -158,6 +161,22 @@ void editor_manager::set_tool(transform_tool tool) {
 
 transform_tool editor_manager::current_tool() const {
   return *tool_.rlock();
+}
+
+void editor_manager::set_debug_view(viewport_debug_view view) {
+  *debug_view_.wlock() = view;
+}
+
+viewport_debug_view editor_manager::current_debug_view() const {
+  return *debug_view_.rlock();
+}
+
+void editor_manager::set_show_grid(bool show) {
+  *show_grid_.wlock() = show;
+}
+
+bool editor_manager::show_grid() const {
+  return *show_grid_.rlock();
 }
 
 void register_editor_manager() {

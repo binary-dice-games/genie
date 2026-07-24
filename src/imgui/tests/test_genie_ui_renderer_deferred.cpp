@@ -434,6 +434,21 @@ void build_shader_test_scene(genie::context& gs) {
   ASSERT_NE(gs.scene_manager->load("shader_scene.bin", "ShaderTestScene"_key), nullptr);
 }
 
+// Finds a draw command in the current window's draw list referencing
+// @p tex -- more robust than asserting CmdBuffer.back() specifically, since
+// ImGui::ImageWithBg() may internally split into more than one ImDrawCmd
+// (e.g. a background fill plus the image itself) and the debug-view tests
+// below only care that the composite step used @p tex somewhere, not
+// exactly which command index it landed at.
+bool window_draw_list_references_texture(ImTextureID tex) {
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  for (int i = 0; i < dl->CmdBuffer.Size; ++i) {
+    if (dl->CmdBuffer[i].TextureId == tex)
+      return true;
+  }
+  return false;
+}
+
 std::shared_ptr<wish::ui_element> make_deferred_viewport(
     int32_t width = 200, int32_t height = 200, const std::string& scene = "DeferredTestScene") {
   auto vp = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
@@ -505,6 +520,122 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesThreeColorTargetsPlusDepthThe
   EXPECT_TRUE(renderer.pass_descs[0].depth_stencil);
   EXPECT_EQ(renderer.pass_descs[1].color_count, 1);
   EXPECT_FALSE(renderer.pass_descs[1].depth_stencil);
+
+  c.disconnect();
+  srv.stop();
+}
+
+// ── Debug view (editor_manager::viewport_debug_view) ─────────────────────────
+//
+// Relies on the pass ordering the test above just proved: group 1 (the
+// first begin_gpu_pass() call) is the geometry pass's gbuffer, group 2 (the
+// second call) is the lighting pass's lit_targets -- mock_deferred_renderer::
+// gpu_target_texture() packs (group_id << 8) | color_index, so these two
+// group ids let a test compute the exact ImTextureID render_viewport_deferred()
+// should have handed to the final ImGui::ImageWithBg() composite without
+// needing to inspect any private state.
+
+TEST_F(RenderViewportDeferredTest, DebugViewNormalCompositesTheLightingPassResult) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  // Default debug view -- editor_manager::viewport_debug_view::normal.
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ImTextureID expected_lit = renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{2}), 0);
+  EXPECT_TRUE(window_draw_list_references_texture(expected_lit));
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, DebugViewColorBufferCompositesGeometryPassAlbedoInsteadOfTheLitResult) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  gs->editor_manager->set_debug_view(genie::viewport_debug_view::color_buffer);
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ImTextureID expected_albedo =
+      renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{1}), 0);
+  EXPECT_TRUE(window_draw_list_references_texture(expected_albedo));
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNormalChannel) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  gs->editor_manager->set_debug_view(genie::viewport_debug_view::normal_buffer);
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ImTextureID expected_normal =
+      renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{1}), 1);
+  EXPECT_TRUE(window_draw_list_references_texture(expected_normal));
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, DebugViewDepthBufferCompositesGeometryPassDepthChannel) {
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  gs->editor_manager->set_debug_view(genie::viewport_debug_view::depth_buffer);
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ImTextureID expected_depth = renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{1}), 2);
+  EXPECT_TRUE(window_draw_list_references_texture(expected_depth));
 
   c.disconnect();
   srv.stop();

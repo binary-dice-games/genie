@@ -1438,3 +1438,165 @@ undo restoring the prior (empty) value — mirroring the adjacent
 flakes reproduce only under `ctest`'s default parallel scheduling and pass
 individually in isolation — unrelated to this iteration, not chased
 further here).
+
+## 15. Render-mode debug view + viewport grid (Iteration 14)
+
+Two additions to the Transform Tools window (§10.2): a render-mode `Combo`
+(Normal/Wireframe/Color Buffer/Normal Buffer/Depth Buffer) and a "Show Grid"
+`Checkbox`, plus grid-snap for the transform gizmo (holding Ctrl while
+dragging a Move/Rotate/Scale handle). Both new toolbar controls follow
+§10.1's `transform_tool` precedent exactly: transient `editor_manager`
+state, read synchronously by `render_viewport_forward()`/
+`render_viewport_deferred()` every frame, with no event published (there is
+nothing for a push notification to usefully shortcut — see §10.1).
+
+### 15.1 `editor_manager::viewport_debug_view` + `show_grid`
+
+`enum class viewport_debug_view { normal, wireframe, color_buffer,
+normal_buffer, depth_buffer }`, stored and accessed exactly like
+`transform_tool` (`synchronized<viewport_debug_view>`, explicitly
+initialized in the constructor per §10.1's documented `synchronized<T>`
+gotcha for a bare `enum class`). `show_grid_` is a plain
+`synchronized<bool>`, same pattern. `set_debug_view()`/`current_debug_view()`
+and `set_show_grid()`/`show_grid()` mirror `set_tool()`/`current_tool()`
+precisely, including publishing no event.
+
+### 15.2 `transform_toolbar`: a `Combo` and a `Checkbox`
+
+Two new top-level children of the toolbar's `Window` (siblings of the
+existing `"toolbar"` `HorizontalLayout`, not nested inside it): a `Combo`
+(`"items"` a newline-separated string, `"value"` a 0-based `int32_t`
+index — the same shape `inspector_window`'s "Add Component" combo already
+established) and a `Checkbox` (`"value"` a `bool` — the same shape every
+reflected `bool` component field in the Inspector already uses). Both are
+ordinary value widgets, not an exclusive-group like the four
+`RadioButton`s: `on_event()` handles their `"changed"_key` event, trusting
+`payload["value"]` as already applied client-side (exactly like
+`on_field_changed()`'s handling of a Checkbox/InputFloat/InputInt/InputText
+field in the Inspector), and calls the matching `editor_manager` setter —
+no widget-side field write-back needed, unlike `select_tool()`'s
+`RadioButton` mutual-exclusion bookkeeping.
+
+The `Combo`'s "Color Buffer"/"Normal Buffer"/"Depth Buffer" items are
+offered unconditionally, even though they only mean anything for a
+`"Deferred"` Viewport (§15.3) — `transform_toolbar` has no reference to any
+particular `Viewport` node (it drives whichever one is currently rendering,
+via `editor_manager`, the same "single toolbar, no Viewport reference"
+shape §10.2 already established for `transform_tool`), so there is no
+Viewport-specific `"render_mode"` to gate the item list on without a larger
+redesign. A `"Forward"` Viewport just degrades those three choices to
+`normal` (§15.3) — a deliberate, documented no-op, not a bug — rather than
+this iteration adding a second, Viewport-aware widget set.
+
+### 15.3 Render dispatch: wireframe + G-buffer debug views
+
+Both `render_viewport_forward()` and `render_viewport_deferred()` read
+`editor_manager::show_grid()`/`current_debug_view()` right after their own
+composite `ImGui::ImageWithBg()` call and, if applicable, call two new
+shared, mode-agnostic overlay functions in `genie_ui_renderer.cpp`
+(`render_grid_overlay()`/`render_wireframe_overlay()`) — the exact same
+"one function, called from both render modes, drawn via
+`ImGui::GetWindowDrawList()`" shape §7.6's text overlay and §10.3's gizmo
+already established (root `DESIGN.md`'s render-mode parity policy, §1).
+
+**Grid**: `render_grid_overlay()` draws lines every `kGridSize` (50) world
+units across the camera's visible rect. `kGridSize` is the single source of
+truth shared with the gizmo's own move-snap (§15.4) — the constant lives
+once, in `genie_ui_renderer.cpp`'s anonymous namespace, read by both.
+
+**Wireframe**: deliberately implemented as an overlay (`render_wireframe_overlay()`
+dims the composited image with a scrim rect, then draws every visible mesh
+cell's outline via `ImDrawList::AddQuad()`), not a real GPU polygon-mode
+switch. A true wireframe fill mode would require a new field on the
+genie-owned `deferred_capable_renderer`/`gpu_pipeline_desc` interface
+(root `DESIGN.md` §12.4), an `SDL_GPU_FILLMODE_LINE`-based implementation
+in `sdl3_gpu_renderer`, *and* a client-side line-emulation rewrite in
+`web_deferred_renderer`'s `client.js` (WebGL2 has no polygon-mode primitive
+at all) — real work on both of genie's two "main" renderers (root
+`DESIGN.md` §1) for what this iteration scopes as a mesh-cell-outline debug
+view, not a render-pipeline feature. The overlay approach gets a
+mode-agnostic wireframe view for free: zero GPU-pipeline changes, identical
+under Forward and Deferred, and just as useful for inspecting a mesh
+cell's actual bounds. Needs only `MeshComponent`'s cell rect and
+`object::world_transform()` — no material/texture resolution, the same
+"requires only a mesh" contract §11.1's `find_object_at_point()` already
+established for click-to-select.
+
+**G-buffer debug views**: `color_buffer`/`normal_buffer`/`depth_buffer`
+only apply inside `render_viewport_deferred()`, at the final composite
+step — instead of `gpu->gpu_target_texture(lit_targets, 0)` (the lighting
+pass's result), the composite uses `gpu->gpu_target_texture(gbuffer, N)`
+(`N` = 0/1/2 for albedo/normal/depth), sampling the geometry pass's own
+G-buffer attachment directly and skipping what the lighting pass computed.
+The lighting pass still runs unconditionally either way — this is a
+single-branch change at the composite step, not a pipeline restructure,
+keeping the change minimal and avoiding a second control-flow path through
+the function. Under `render_viewport_forward()` these three have no
+G-buffer to read from, so they degrade to the ordinary composite — the
+same safe-degrade contract root `DESIGN.md` §12.3 already documents for
+`"render_mode": "Deferred"` itself, applied one level deeper.
+
+### 15.4 Grid snap (Ctrl held)
+
+`update_gizmo_drag()` (§10.3) reads `ImGui::GetIO().KeyCtrl` directly, the
+same "poll raw ImGui state every frame" pattern that function already uses
+for the mouse itself — no new wish-level event payload field needed,
+unlike the Hierarchy window's Table-row Ctrl/Shift-click (§13.1), which
+*did* need a wish PR because that information only exists inside a
+discrete click event wish's `Table` widget fires.
+
+Move snaps the computed `new_world_pos` — **before** `parent_world.inverse()`
+converts it to the object's local position — to the nearest `kGridSize`
+multiple, matching `render_grid_overlay()`'s grid lines being drawn in
+world space: snapping the already-converted local position instead would
+only visually line up for an unparented (top-level) object, since a
+rotated/scaled parent's local grid and the drawn world grid aren't the same
+lattice. Rotate and scale have no "grid" of their own, so their Ctrl-snap
+instead rounds to a fixed step (`kRotationSnapDegrees` = 15°,
+`kScaleSnapStep` = 0.1) — the same Unity/Blender "hold Ctrl to snap"
+convention applied to the one gizmo concept each tool actually edits.
+Snapping happens on the *live* per-frame value inside `update_gizmo_drag()`;
+`commit_gizmo_drag()` needs no snap-awareness of its own, since it already
+just reads back whatever the live value currently is (§10.3).
+
+### Wiring
+
+`src/editor/transform_toolbar.cpp`'s `kToolbarLayout` gains the `"render_mode"`
+`Combo` and `"show_grid"` `Checkbox` as new top-level children; the
+`Window`'s `"height"` grows from 70 to 150 to fit them. No changes to
+`src/server/genie_registry.cpp`/`app/main.cpp` — `editor_manager` already
+exists, and neither new render-time function needed its own registration
+(both are called directly from `render_viewport_forward()`/
+`render_viewport_deferred()`, not dispatched through any registry).
+
+### Verified
+
+New C++ unit tests: `EditorManagerTest` gained 6 covering
+`current_debug_view()`/`show_grid()`'s defaults, `set_debug_view()`/
+`set_show_grid()`, and non-undo-tracking (mirrors §10.1's `transform_tool`
+tests). `TransformToolbarTest` gained 6 covering the new widgets' tree
+shape, the render-mode combo's index-to-enum mapping (including an
+out-of-range fallback to `normal`), and the grid checkbox toggling
+`editor_manager::show_grid()`. `GizmoTest` gained 3 (`ClickDragMoveFreeHandleWithCtrlHeldSnapsToGrid`,
+`ClickDragRotateHandleWithCtrlHeldSnapsToFixedAngleIncrement`,
+`ClickDragScaleXHandleWithCtrlHeldSnapsToStepIncrement`), each dragging to
+an intentionally-unsnapped raw value and asserting the live pose lands on
+the nearest grid/step increment, against the real `render_viewport_forward()`
+code path. `RenderViewportTest` (forward) gained 3: `show_grid()`/
+`wireframe` each produce extra window-draw-list geometry versus a baseline
+render, and the three G-buffer debug views degrade to an unchanged forward
+draw. `RenderViewportDeferredTest` gained 4: `normal` still composites the
+lighting pass's own result, and `color_buffer`/`normal_buffer`/`depth_buffer`
+each composite the expected G-buffer attachment instead — computed via the
+same `(group_id << 8) | color_index` `mock_deferred_renderer::gpu_target_texture()`
+packing the pre-existing pass-sequencing test already relies on, asserted
+against any `ImDrawCmd` in the window draw list referencing that texture
+(robust against `ImGui::ImageWithBg()`'s exact internal command count).
+
+Not attempted this iteration, consistent with every prior iteration's own
+documented precedent for interaction-heavy features (§10's "Verified"
+section): a live browser/`sdl3_gpu` run actually eyeballing the grid lines,
+wireframe overlay, or a real G-buffer's visual content — the C++ unit tests
+above exercise the real production code paths and are the deterministic
+proof; a real `SDL_GPU`/WebGL2 device was not available in this sandbox
+(same environment constraint root `DESIGN.md` §12.9 already documents).

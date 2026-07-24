@@ -9,6 +9,9 @@
 
 #include <ui/ui_importer.hpp>
 
+#include <cstdint>
+#include <iterator>
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
@@ -26,10 +29,19 @@ key_t wish_id_of(const Element& element) {
 // it is, architecturally, its own top-level Window like Hierarchy/Inspector
 // (see src/editor/DESIGN.md) rather than embedded inside the demo window's
 // own layout.
+// "Color Buffer"/"Normal Buffer"/"Depth Buffer" only actually do anything
+// under a "Deferred" Viewport (editor_manager::viewport_debug_view's doc
+// comment) -- offered here unconditionally anyway (this toolbar has no
+// reference to any particular Viewport's own "render_mode" field to gate
+// on, DESIGN.md's single-toolbar-drives-whichever-Viewport-is-rendering
+// convention) rather than needing a second, Viewport-aware widget set; a
+// Forward Viewport just degrades to "Normal" for those three, same as
+// render_viewport_deferred()'s own contract for a non-deferred-capable
+// renderer.
 constexpr const char* kToolbarLayout = R"({
   "type": "Window",
   "title": "Transform Tools",
-  "width": 300, "height": 70,
+  "width": 300, "height": 150,
   "pos_x": 20, "pos_y": 20,
   "children": {
     "toolbar": {
@@ -41,6 +53,17 @@ constexpr const char* kToolbarLayout = R"({
         "tool_rotate": { "type": "RadioButton", "label": "Rotate", "active": false },
         "tool_scale": { "type": "RadioButton", "label": "Scale", "active": false }
       }
+    },
+    "render_mode": {
+      "type": "Combo",
+      "label": "Render Mode",
+      "items": "Normal\nWireframe\nColor Buffer\nNormal Buffer\nDepth Buffer\n",
+      "value": 0
+    },
+    "show_grid": {
+      "type": "Checkbox",
+      "label": "Show Grid",
+      "value": false
     }
   }
 })";
@@ -83,6 +106,8 @@ void transform_toolbar::on_init() {
     tool_scale_ptr_ = e;
     tool_scale_id_ = wish_id_of(e);
   });
+  tree.with("render_mode", [&](const auto& e) { render_mode_id_ = wish_id_of(e); });
+  tree.with("show_grid", [&](const auto& e) { show_grid_id_ = wish_id_of(e); });
 
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
 }
@@ -99,12 +124,34 @@ void transform_toolbar::select_tool(context& gs, transform_tool tool) {
     gs.editor_manager->set_tool(tool);
 }
 
-void transform_toolbar::on_event(key_t widget_id, key_t event_name, const dynamic&) {
+// Maps the render-mode Combo's 0-based selected index (its "items" order,
+// kToolbarLayout above) onto viewport_debug_view -- an out-of-range index
+// (shouldn't happen: the client can only select an actual "items" entry)
+// falls back to "Normal" rather than leaving the prior mode in place, so a
+// malformed payload can't silently wedge the Viewport into a stale debug
+// view.
+void transform_toolbar::select_debug_view(context& gs, int32_t combo_index) {
+  static constexpr viewport_debug_view kViews[] = {
+      viewport_debug_view::normal,
+      viewport_debug_view::wireframe,
+      viewport_debug_view::color_buffer,
+      viewport_debug_view::normal_buffer,
+      viewport_debug_view::depth_buffer,
+  };
+  viewport_debug_view view = viewport_debug_view::normal;
+  if (combo_index >= 0 && static_cast<size_t>(combo_index) < std::size(kViews))
+    view = kViews[combo_index];
+  if (gs.editor_manager)
+    gs.editor_manager->set_debug_view(view);
+}
+
+void transform_toolbar::on_event(key_t widget_id, key_t event_name, const dynamic& payload) {
   // Mirrors hierarchy_window::on_event()'s locked-scope pattern -- required
   // here too, since select_tool() mutates the RadioButtons' own "active"
   // fields in ctx().objects. Unlike hierarchy_window/inspector_window, no
-  // dispatch() call follows: set_tool() publishes no event to drain (see
-  // editor_manager.hpp's doc comment on why a Viewport doesn't need one).
+  // dispatch() call follows: none of set_tool()/set_debug_view()/
+  // set_show_grid() publishes an event to drain (see editor_manager.hpp's
+  // doc comment on why a Viewport doesn't need one).
   auto sess = wish::context_wlock{*sync_ctx_};
   auto& gs = static_cast<context&>(*sess);
 
@@ -112,16 +159,23 @@ void transform_toolbar::on_event(key_t widget_id, key_t event_name, const dynami
     remove_internal_objects();
     return;
   }
-  if (event_name != "clicked"_key)
+  if (event_name == "clicked"_key) {
+    if (widget_id == tool_pan_id_)
+      select_tool(gs, transform_tool::none);
+    else if (widget_id == tool_move_id_)
+      select_tool(gs, transform_tool::move);
+    else if (widget_id == tool_rotate_id_)
+      select_tool(gs, transform_tool::rotate);
+    else if (widget_id == tool_scale_id_)
+      select_tool(gs, transform_tool::scale);
     return;
-  if (widget_id == tool_pan_id_)
-    select_tool(gs, transform_tool::none);
-  else if (widget_id == tool_move_id_)
-    select_tool(gs, transform_tool::move);
-  else if (widget_id == tool_rotate_id_)
-    select_tool(gs, transform_tool::rotate);
-  else if (widget_id == tool_scale_id_)
-    select_tool(gs, transform_tool::scale);
+  }
+  if (event_name != "changed"_key)
+    return;
+  if (widget_id == render_mode_id_)
+    select_debug_view(gs, payload.as<int32_t>("value"_key));
+  else if (widget_id == show_grid_id_ && gs.editor_manager)
+    gs.editor_manager->set_show_grid(payload.as<bool>("value"_key));
 }
 
 // ── registration ──────────────────────────────────────────────────────────────
@@ -129,10 +183,11 @@ void transform_toolbar::on_event(key_t widget_id, key_t event_name, const dynami
 void register_transform_toolbar() {
   auto proto = dynamic_ptr{"TransformToolbar"_key, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("TransformToolbar"));
-  (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("Unity-style Move/Rotate/Scale toolbar: drives editor_manager::set_tool(), "
-                        "read by render_viewport() to draw/drive the selected object's transform "
-                        "gizmo. See src/editor/DESIGN.md."));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
+      "Unity-style Move/Rotate/Scale toolbar: drives editor_manager::set_tool(), read by "
+      "render_viewport() to draw/drive the selected object's transform gizmo. Also drives "
+      "set_debug_view() (render mode: Normal/Wireframe/Color/Normal/Depth buffer) and "
+      "set_show_grid() (viewport grid overlay + gizmo Ctrl-snap). See src/editor/DESIGN.md."));
   dynamic::addClass(
       "genie"_key,
       std::move(proto),
