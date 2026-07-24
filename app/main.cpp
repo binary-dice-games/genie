@@ -12,7 +12,6 @@
  */
 #include "src/assets/material_asset.hpp"
 #include "src/assets/shader_asset.hpp"
-#include "src/assets/texture_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/render/web_deferred_renderer.hpp"
@@ -73,47 +72,57 @@ namespace genie = bdg::genie;
 // One entry in the demo's 2x2 grid of textured quads -- varied rotation/
 // scale on a couple of them proves those aren't just always identity.
 struct demo_quad {
-  const char* texture_file; // filename under GENIE_RESOURCES_DIR
+  const char* image_name; // logical image name inside demo.atlas (see kDemoAtlasPath)
   float x, y; // world-space position
   float rotation; // radians
   float scale_x, scale_y;
 };
 
 constexpr demo_quad kDemoQuads[] = {
-    {"Genie.png", -80.0f, -80.0f, 0.0f, 1.0f, 1.0f},
-    {"Bison.png", 80.0f, -80.0f, 0.3f, 1.0f, 1.0f},
-    {"Wish.png", -80.0f, 80.0f, 0.0f, 1.3f, 0.8f},
-    {"BinaryDice.png", 80.0f, 80.0f, -0.2f, 1.0f, 1.0f},
+    {"Genie", -80.0f, -80.0f, 0.0f, 1.0f, 1.0f},
+    {"Bison", 80.0f, -80.0f, 0.3f, 1.0f, 1.0f},
+    {"Wish", -80.0f, 80.0f, 0.0f, 1.3f, 0.8f},
+    {"BinaryDice", 80.0f, 80.0f, -0.2f, 1.0f, 1.0f},
 };
+
+// Resource-relative path of the demo's baked texture atlas (assets/textures/
+// demo.meta -> resources/textures/demo.{atlas,albedo.*.png,normal.*.png,
+// depth.*.png,thumbnails/} via the "texture_atlas" build-time toolchain,
+// DESIGN.md's rendering-pipeline-optimization section) -- every demo
+// material's "image" field is "<kDemoAtlasPath>#<image name>".
+constexpr const char* kDemoAtlasPath = "textures/demo.atlas";
 
 // asset_manager only ever resolves paths relative to the session's sandboxed
 // resource_dir (src/assets/asset_manager.cpp's resolve_or_throw() always
 // passes allow_absolute=false, regardless of the session's
-// allow_absolute_paths setting) -- so the demo's textures must actually live
-// under resource_dir. Copies them in fresh every run (resource_dir is a new
-// temp directory per session).
+// allow_absolute_paths setting) -- so the demo's baked atlas files must
+// actually live under resource_dir. Copies them in fresh every run
+// (resource_dir is a new temp directory per session). Copies every
+// "demo.*" file/directory under GENIE_RESOURCES_DIR/textures/ (the manifest,
+// each channel's page(s), and the thumbnails/ directory) rather than
+// hardcoding page count/channel names, so this keeps working unchanged if
+// the demo atlas ever grows enough source images to need a second page.
 void install_demo_textures(const std::filesystem::path& resource_dir) {
+  auto src_dir = std::filesystem::path(GENIE_RESOURCES_DIR) / "textures";
   auto dest_dir = resource_dir / "textures";
   std::filesystem::create_directories(dest_dir);
-  auto copy_one = [&](const char* filename) {
-    std::filesystem::path src = std::filesystem::path(GENIE_RESOURCES_DIR) / filename;
-    std::error_code ec;
-    std::filesystem::copy_file(
-        src,
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(src_dir, ec)) {
+    const std::string filename = entry.path().filename().string();
+    if (filename.rfind("demo", 0) != 0)
+      continue; // Not one of this demo's own baked atlas files.
+    std::error_code copy_ec;
+    std::filesystem::copy(
+        entry.path(),
         dest_dir / filename,
-        std::filesystem::copy_options::overwrite_existing,
-        ec);
-    if (ec)
-      std::cerr << "[genie] warning: failed to install demo texture " << src
-                << ": " << ec.message() << "\n";
-  };
-  for (const auto& q : kDemoQuads)
-    copy_one(q.texture_file);
-  // Deferred-rendering demo pair's normal/depth textures (DESIGN.md §12) --
-  // installed unconditionally like the rest; harmless if --renderer isn't
-  // sdl3_gpu, since a Forward-mode Viewport never reads these fields.
-  copy_one("character_normal.png");
-  copy_one("character_depth.png");
+        std::filesystem::copy_options::overwrite_existing | std::filesystem::copy_options::recursive,
+        copy_ec);
+    if (copy_ec)
+      std::cerr << "[genie] warning: failed to install demo texture " << entry.path() << ": " << copy_ec.message()
+                << "\n";
+  }
+  if (ec)
+    std::cerr << "[genie] warning: failed to scan " << src_dir << ": " << ec.message() << "\n";
 }
 
 // Installs the demo material shader (DESIGN.md §16) into resource_dir the
@@ -140,30 +149,27 @@ void install_demo_shaders(const std::filesystem::path& resource_dir) {
 // Adds the deferred-rendering demo pair to `lyr` (DESIGN.md §12): a point
 // light, plus two overlapping quads at the same XY footprint but distinct
 // pose_component depths ("Tree", further/behind; "Character", closer/in
-// front), both carrying the placeholder normal_texture/depth_texture pair
-// installed by install_demo_textures(). Only meaningful under
+// front), each referencing a demo.atlas image that was packed with its own
+// normal/depth channels (see assets/textures/demo/). Only meaningful under
 // --renderer sdl3_gpu with the Viewport's render_mode set to Deferred (see
-// make_renderer()/main()) -- under forward rendering, normal_texture/
-// depth_texture are simply never read, and the two quads just draw back-to-
-// front by scene traversal order like any other forward quad, which is a
-// harmless (if less interesting) fallback rather than a broken one.
+// make_renderer()/main()) -- under forward rendering, the normal/depth
+// channels are simply never read, and the two quads just draw back-to-front
+// by scene traversal order like any other forward quad, which is a harmless
+// (if less interesting) fallback rather than a broken one.
 void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
-  auto normal_tex = std::dynamic_pointer_cast<genie::texture_asset>(
-      gs.asset_manager->load("textures/character_normal.png", "TextureAsset"_key));
-  auto depth_tex = std::dynamic_pointer_cast<genie::texture_asset>(
-      gs.asset_manager->load("textures/character_depth.png", "TextureAsset"_key));
-
-  auto make_overlap_quad = [&](const char* name, const char* texture_file, float depth, float width, float height,
+  auto make_overlap_quad = [&](const char* name, const char* image_name, float depth, float width, float height,
                                 float position_x = 0.0f, const char* shader_path = "") {
-    std::string tex_path = std::string("textures/") + texture_file;
     std::string mat_path = std::string("materials/") + name + ".mat";
 
-    auto tex = std::dynamic_pointer_cast<genie::texture_asset>(gs.asset_manager->load(tex_path, "TextureAsset"_key));
     auto mat =
         std::dynamic_pointer_cast<genie::material_asset>(gs.asset_manager->load(mat_path, "MaterialAsset"_key));
-    (*mat)["texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(tex)};
-    (*mat)["normal_texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(normal_tex)};
-    (*mat)["depth_texture"_key] = bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(depth_tex)};
+    // Every demo image in demo.atlas was packed with normal/depth channels
+    // (see assets/textures/demo/), so referencing it by name alone pulls in
+    // all three -- no separate normal_texture/depth_texture wiring needed
+    // now that a material's fixed albedo/normal/depth textures are always
+    // one atlas image reference (DESIGN.md's rendering-pipeline-optimization
+    // section).
+    mat->set_image(std::string(kDemoAtlasPath) + "#" + image_name, *gs.asset_manager);
     // DESIGN.md §16: a material shader customizes only the deferred geometry
     // pass's fragment stage; harmless (silently ignored) under any other
     // --renderer, exactly like normal_texture/depth_texture above.
@@ -219,8 +225,19 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
   // range) is future work (DESIGN.md §12); for now, every pose_component
   // depth feeding the deferred pipeline must stay within roughly [0, 1]
   // minus the depth_texture's own maximum offset.
-  make_overlap_quad("Tree", "Bison.png", /*depth=*/0.6f, /*width=*/140.0f, /*height=*/140.0f);
-  make_overlap_quad("Character", "Genie.png", /*depth=*/0.2f, /*width=*/70.0f, /*height=*/70.0f);
+  // Note: Tree/Character/Shaded reference their own dedicated atlas images
+  // (Tree/Character/Shaded -- copies of Bison/Genie/Wish's albedo content,
+  // assets/textures/demo/), not the grid's own "Bison"/"Genie"/"Wish"
+  // entries: an atlas image's normal/depth channels are baked once and
+  // shared by every reference to that name (this material system's whole
+  // point), and this demo's one placeholder normal map (character_normal.
+  // png's content) only produces a lit result for objects near the light's
+  // own position/angle -- reusing the grid's image names here would silently
+  // pull that same lighting-specific normal data onto the flat grid icons
+  // too, which sit at very different world positions and would render
+  // unlit (black) for whichever ones face away from the light.
+  make_overlap_quad("Tree", "Tree", /*depth=*/0.6f, /*width=*/140.0f, /*height=*/140.0f);
+  make_overlap_quad("Character", "Character", /*depth=*/0.2f, /*width=*/70.0f, /*height=*/70.0f);
   // "Shaded": off to the side (no XY overlap with Tree/Character, so it
   // doesn't interfere with their depth-test demo), using demo_tint's custom
   // fragment shader (installed by install_demo_shaders()) -- a real,
@@ -228,7 +245,7 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
   // drives the geometry pass's rendered output (DESIGN.md §16), not just
   // that it compiles: this quad renders visibly tinted toward magenta,
   // every other quad in the scene doesn't.
-  make_overlap_quad("Shaded", "Wish.png", /*depth=*/0.4f, /*width=*/90.0f, /*height=*/90.0f, /*position_x=*/110.0f,
+  make_overlap_quad("Shaded", "Shaded", /*depth=*/0.4f, /*width=*/90.0f, /*height=*/90.0f, /*position_x=*/110.0f,
       "shaders/demo_tint.shader.json");
 
   auto light_obj = genie::object::create("Light");
@@ -265,16 +282,11 @@ void build_demo_scene(genie::context& gs) {
 
   int index = 0;
   for (const auto& q : kDemoQuads) {
-    std::string tex_path = std::string("textures/") + q.texture_file;
-    std::string mat_path = std::string("materials/") + q.texture_file + ".mat";
-
-    auto tex = std::dynamic_pointer_cast<genie::texture_asset>(
-        gs.asset_manager->load(tex_path, "TextureAsset"_key));
+    std::string mat_path = std::string("materials/") + q.image_name + ".mat";
 
     auto mat = std::dynamic_pointer_cast<genie::material_asset>(
         gs.asset_manager->load(mat_path, "MaterialAsset"_key));
-    (*mat)["texture"_key] =
-        bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(tex)};
+    mat->set_image(std::string(kDemoAtlasPath) + "#" + q.image_name, *gs.asset_manager);
     (*mat)["r"_key] = 1.0f;
     (*mat)["g"_key] = 1.0f;
     (*mat)["b"_key] = 1.0f;
@@ -288,10 +300,7 @@ void build_demo_scene(genie::context& gs) {
     // Hierarchy window's own row selection, or anything else addressing it
     // by object_ref) even though it renders and reports a real (empty)
     // "id" field. See src/editor/DESIGN.md.
-    std::string obj_name = q.texture_file;
-    if (auto dot = obj_name.rfind('.'); dot != std::string::npos)
-      obj_name = obj_name.substr(0, dot);
-    auto obj = genie::object::create(obj_name);
+    auto obj = genie::object::create(q.image_name);
 
     auto pose = bison::dynamic::instantiate<genie::pose_component>(
         "genie"_key, "PoseComponent"_key);
@@ -494,8 +503,8 @@ int main(int argc, char** argv) {
 
   // The asset window (iteration 4, src/editor/DESIGN.md): browses every
   // file under the session's resource_dir (install_demo_textures() above
-  // populates textures/ with the demo's own PNGs) as thumbnailed, draggable
-  // tiles. No client-visible fields to set, same as the Inspector/toolbar;
+  // populates textures/ with the demo's own baked atlas) as thumbnailed,
+  // draggable tiles. No client-visible fields to set, same as the Inspector/toolbar;
   // positioned (in asset_window.cpp's own layout) below the demo
   // viewport/toolbar so it doesn't default to overlapping them.
   auto asset_window = game.instantiate("genie"_key, "AssetWindow"_key).get();

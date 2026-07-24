@@ -12,6 +12,7 @@
 // nothing deferred-specific to assert.
 #include <gtest/gtest.h>
 
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/shader_asset.hpp"
@@ -257,19 +258,47 @@ class RenderViewportDeferredTest : public ::testing::Test {
   ImGuiContext* ctx_ = nullptr;
 };
 
+// Writes a minimal valid .atlas manifest (one logical image, "chair",
+// spanning the whole page) directly under gs.resource_dir -- mock_deferred_renderer
+// never touches disk for GPU texture handles, but atlas_asset::load_contents()
+// does real file I/O + JSON parsing, so this one file must actually exist.
+std::string write_test_atlas(const genie::context& gs, const std::string& rel_path, const std::string& image_name) {
+  auto full = gs.resource_dir / rel_path;
+  std::filesystem::create_directories(full.parent_path());
+  std::ofstream out(full, std::ios::trunc);
+  out << "{\"page_size\": 64, \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
+         "\"images\": [{\"name\": \""
+      << image_name << "\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 64, \"h\": 64}]}";
+  return rel_path;
+}
+
+// Polls until asset_manager->find(path, "AtlasAsset"_key) settles out of
+// "loading" -- atlas_asset::load_contents() runs for real on the background
+// worker (unlike GPU texture resolution, which mock_deferred_renderer
+// bypasses entirely), so callers must wait for it before
+// material_asset::resolved_atlas() can find a populated atlas_asset.
+void wait_for_atlas_loaded(genie::context& gs, const std::string& path) {
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (std::chrono::steady_clock::now() < deadline) {
+    auto found = gs.asset_manager->find(path, "AtlasAsset"_key);
+    if (found && found->get_as<bison::key_t>("state"_key, bison::key_t{0U}).id != "loading"_key.id)
+      return;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+}
+
 // Builds a scene with one layer: two objects sharing the same XY footprint
 // (10x10 mesh at world origin) but distinct pose depths, proving the
 // geometry pass carries each quad's own base depth -- plus one light-only
 // object (no mesh) at a known position/color/intensity/range.
 void build_test_scene(genie::context& gs) {
-  auto tex = std::dynamic_pointer_cast<genie::texture_asset>(
-      gs.asset_manager->load("textures/test.png", "TextureAsset"_key));
-  ASSERT_NE(tex, nullptr);
+  write_test_atlas(gs, "textures/test.atlas", "chair");
 
   auto mat = std::dynamic_pointer_cast<genie::material_asset>(
       gs.asset_manager->load("materials/test.mat", "MaterialAsset"_key));
   ASSERT_NE(mat, nullptr);
-  (*mat)["texture"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
+  mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
+  wait_for_atlas_loaded(gs, "textures/test.atlas");
 
   auto make_quad = [](float depth) {
     auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
@@ -329,9 +358,15 @@ void build_test_scene(genie::context& gs) {
 // can assert both objects' geometry-pass draws in one render_viewport()
 // call and compare them directly.
 void build_shader_test_scene(genie::context& gs) {
+  // Still a real texture_asset (not an atlas reference): shader-declared
+  // custom texture slots ("mask" below) are out of scope for the atlas
+  // refactor and keep referencing plain texture_asset dynamic_ptrs, exactly
+  // as before (DESIGN.md's material/shader system section).
   auto tex = std::dynamic_pointer_cast<genie::texture_asset>(
       gs.asset_manager->load("textures/test.png", "TextureAsset"_key));
   ASSERT_NE(tex, nullptr);
+
+  write_test_atlas(gs, "textures/test.atlas", "chair");
 
   auto shader_dir = gs.resource_dir / "shaders";
   std::filesystem::create_directories(shader_dir);
@@ -359,12 +394,13 @@ void build_shader_test_scene(genie::context& gs) {
   auto plain_mat = std::dynamic_pointer_cast<genie::material_asset>(
       gs.asset_manager->load("materials/plain.mat", "MaterialAsset"_key));
   ASSERT_NE(plain_mat, nullptr);
-  (*plain_mat)["texture"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
+  plain_mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
 
   auto shaded_mat = std::dynamic_pointer_cast<genie::material_asset>(
       gs.asset_manager->load("materials/shaded.mat", "MaterialAsset"_key));
   ASSERT_NE(shaded_mat, nullptr);
-  (*shaded_mat)["texture"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
+  shaded_mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
+  wait_for_atlas_loaded(gs, "textures/test.atlas");
   shaded_mat->set_shader_name("shaders/toon.json", *gs.asset_manager);
   ASSERT_NE(shaded_mat->resolved_shader(*gs.asset_manager), nullptr);
   auto* textures_obj = (*shaded_mat)["shader_textures"_key].as<dynamic_ptr>().get();
@@ -501,13 +537,20 @@ TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDe
   mock_deferred_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
+  // Both quads share the same fixed pipeline + atlas page textures, so the
+  // batching change (DESIGN.md's rendering-pipeline-optimization section)
+  // now accumulates them into one geometry_batch and submits a single
+  // draw_gpu() call carrying both quads' 8 vertices, rather than one call
+  // of 4 vertices each -- extract every vertex from every geometry-pass
+  // draw instead of assuming exactly 4 per draw.
   std::vector<float> depths;
   for (const auto& draw : renderer.draws) {
     if (draw.pass_index != 0)
       continue; // geometry pass only
-    ASSERT_EQ(draw.vertex_bytes.size(), sizeof(captured_geometry_vertex) * 4u);
-    captured_geometry_vertex verts[4];
-    std::memcpy(verts, draw.vertex_bytes.data(), sizeof(verts));
+    ASSERT_EQ(draw.vertex_bytes.size() % sizeof(captured_geometry_vertex), 0u);
+    size_t count = draw.vertex_bytes.size() / sizeof(captured_geometry_vertex);
+    std::vector<captured_geometry_vertex> verts(count);
+    std::memcpy(verts.data(), draw.vertex_bytes.data(), draw.vertex_bytes.size());
     for (const auto& v : verts)
       depths.push_back(v.depth);
   }
@@ -524,6 +567,40 @@ TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDe
   }
   EXPECT_EQ(near_count, 4);
   EXPECT_EQ(far_count, 4);
+
+  c.disconnect();
+  srv.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTexturesIntoOneDrawCall) {
+  // The whole point of the batching change (DESIGN.md's
+  // rendering-pipeline-optimization section): build_test_scene()'s "Near"
+  // and "Far" quads share the same fixed pipeline and the same atlas page
+  // textures (both reference "textures/test.atlas#chair"), so they must
+  // collapse into a single draw_gpu() call instead of one each.
+  memory_server_transport transport;
+  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  client c{transport.connect()};
+  c.connect();
+
+  genie::context* gs = nullptr;
+  {
+    std::lock_guard<std::mutex> lk(srv.mtx);
+    gs = srv.sessions[0];
+  }
+  build_test_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  int geometry_draw_count = 0;
+  for (const auto& draw : renderer.draws) {
+    if (draw.pass_index == 0)
+      ++geometry_draw_count;
+  }
+  EXPECT_EQ(geometry_draw_count, 1);
 
   c.disconnect();
   srv.stop();
@@ -619,10 +696,15 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureA
   // "Shaded": fixed albedo/normal/depth first (bindings 0-2, same as
   // "Plain"'s), then the shader's one declared Custom texture ("mask")
   // appended at binding 3 -- never reordered (shader_texture_desc's doc
-  // comment).
+  // comment). "mask" is a plain texture_asset (shader-declared custom
+  // texture slots are out of scope for the atlas refactor, DESIGN.md's
+  // rendering-pipeline-optimization section), a genuinely different
+  // resolved texture than the atlas page "Plain"/"Shaded" share as their
+  // fixed albedo -- so it's asserted as present-and-distinct here, not
+  // equal to the albedo id the way both once coincidentally were.
   ASSERT_EQ(shaded_draw->textures.size(), 4u);
-  EXPECT_EQ(shaded_draw->textures[0], plain_draw->textures[0]); // same albedo texture id
-  EXPECT_EQ(shaded_draw->textures[3], shaded_draw->textures[0]); // "mask" points at the same loaded texture too
+  EXPECT_EQ(shaded_draw->textures[0], plain_draw->textures[0]); // same atlas page as albedo
+  EXPECT_NE(shaded_draw->textures[3], shaded_draw->textures[0]); // "mask" is its own distinct texture
 
   // A different (real, content-hashed) pipeline than the shared built-in one.
   EXPECT_NE(shaded_draw->pipeline, plain_draw->pipeline);

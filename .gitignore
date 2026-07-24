@@ -14,6 +14,11 @@ resources/shaders/*.spv
 resources/shaders/*.frag.es300
 resources/shaders/*.shader.json
 resources/.genie_asset_cache.json
+resources/textures/*.atlas
+resources/textures/*.albedo.*.png
+resources/textures/*.normal.*.png
+resources/textures/*.depth.*.png
+resources/textures/*.thumbnails/
 # .NET build artifacts
 bindings/csharp/obj/
 bindings/csharp/bin/

@@ -107,6 +107,8 @@ add_library(genie_server STATIC
   assets/texture_asset.cpp
   assets/material_asset.hpp
   assets/material_asset.cpp
+  assets/atlas_asset.hpp
+  assets/atlas_asset.cpp
   assets/shader_asset.hpp
   assets/shader_asset.cpp
   assets/font_asset.hpp

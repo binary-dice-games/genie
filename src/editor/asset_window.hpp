@@ -46,11 +46,19 @@ class context;
  *
  * ## Drag payload and the Inspector's scope cut
  *
- * Only image files carry a non-empty asset class in their drag payload
- * (`"TextureAsset|<path>"`) -- `texture_asset` is the only asset kind with a
- * real on-disk representation today (`material_asset` has none). Other
- * files still browse/thumbnail but carry an empty class, which
- * `inspector_window::on_asset_dropped()` treats as a no-op drop.
+ * Image files carry `"TextureAsset|<path>"`. A `"*.atlas"` texture-atlas
+ * manifest (`src/toolchains/texture_atlas_toolchain.hpp`) is never shown as
+ * a row of its own -- instead, `refresh_from_disk()` parses it and shows
+ * one tile per contained logical image, captioned `"<image name>
+ * (<atlas name>)"`, carrying `"AtlasImage|<atlas path>#<image name>"`
+ * (`atlas_asset.hpp`'s `split_atlas_reference()` reference form) -- dropped
+ * onto a `MaterialComponent`'s material's `"image"` field
+ * (`inspector_window::on_material_image_dropped()`). The atlas's own packed
+ * pages (`<stem>.albedo.<n>.png`/...) and per-image thumbnail crops
+ * (`<stem>.thumbnails/*.png`) are excluded from the flat listing -- they're
+ * atlas-internal data, not their own browsable assets. Other, non-image,
+ * non-atlas files still browse/thumbnail but carry an empty drag class,
+ * which `inspector_window::on_asset_dropped()` treats as a no-op drop.
  */
 class asset_window : public wish::form {
  public:

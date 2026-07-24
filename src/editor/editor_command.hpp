@@ -373,6 +373,39 @@ class set_material_shader_command : public editor_command {
 };
 
 /**
+ * @brief Sets a `material_asset`'s `"image"` field, through
+ * `material_asset::set_image()` rather than a raw field write.
+ *
+ * Same rationale as `set_material_shader_command`: a raw
+ * `set_asset_field_command` write to `"image"` would leave
+ * `material_asset::resolved_atlas_`'s cache pointed at the *old* atlas, so a
+ * user dragging a different atlas image onto an already-resolved material
+ * would see no visible change until the scene reloaded. `redo()`/`undo()`
+ * each re-resolve the material via `asset_manager::find()` fresh and call
+ * `set_image()` with the new/old reference respectively.
+ */
+class set_material_image_command : public editor_command {
+ public:
+  /**
+   * @param material_name  The material's lookup name.
+   * @param new_image      New `"image"` value (a `"<atlas path>#<image
+   *                       name>"` reference, `atlas_asset.hpp`'s
+   *                       `split_atlas_reference()`).
+   */
+  set_material_image_command(std::string material_name, std::string new_image);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  std::string material_name_;
+  std::string new_image_;
+  std::string old_image_;
+  bool captured_{false};
+};
+
+/**
  * @brief Calls a method on an object (or on one of its attached components),
  * with a caller-supplied inverse call for undo.
  *

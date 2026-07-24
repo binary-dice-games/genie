@@ -5,6 +5,7 @@
 
 #include "src/assets/asset.hpp"
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/shader_asset.hpp"
@@ -44,6 +45,7 @@ void register_engine_classes() {
   register_asset();
   register_texture_asset();
   register_shader_asset();
+  register_atlas_asset();
   register_material_asset();
   register_font_asset();
   register_sound_asset();

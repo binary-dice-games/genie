@@ -220,6 +220,43 @@ TEST_F(TextureAtlasToolchainTest, SharesLayoutAcrossAlbedoNormalDepthChannels) {
   stbi_image_free(depth);
 }
 
+TEST_F(TextureAtlasToolchainTest, MismatchedChannelResolutionIsResampledNotRejected) {
+  // A normal/depth source doesn't need to be authored at its logical
+  // image's exact albedo resolution -- content authors realistically won't
+  // always match pixel-for-pixel, so a mismatch is resampled to fit rather
+  // than a toolchain error.
+  write_solid_png(images_dir / "chair_color.png", 32, 32, 200, 0, 0, 255);
+  write_solid_png(images_dir / "chair_normal.png", 4, 4, 10, 20, 30, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+  ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.normal.0.png"));
+
+  std::ifstream manifest_file(output_dir / "atlas.atlas");
+  std::string manifest_text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  auto manifest = extensions::from_json(manifest_text);
+  auto* images = manifest->findField<dynamic_ptr>("images"_key);
+  ASSERT_NE(images, nullptr);
+  ASSERT_EQ((*images)->size(), 1u);
+  field& first = (**images)[0];
+  auto chair = first.as<dynamic_ptr>();
+  // Sample the rect's center, well clear of its 1px clamped padding border.
+  int cx = chair->get_as<int32_t>("x"_key, 0) + chair->get_as<int32_t>("w"_key, 0) / 2;
+  int cy = chair->get_as<int32_t>("y"_key, 0) + chair->get_as<int32_t>("h"_key, 0) / 2;
+
+  int w = 0, h = 0, comp = 0;
+  unsigned char* normal = stbi_load((output_dir / "atlas.normal.0.png").string().c_str(), &w, &h, &comp, 4);
+  ASSERT_NE(normal, nullptr);
+  // A uniform-color source resampled to any size stays that same color, so
+  // the packed rect's resampled content is still checkable exactly.
+  size_t idx = (static_cast<size_t>(cy) * static_cast<size_t>(w) + static_cast<size_t>(cx)) * 4;
+  EXPECT_EQ(normal[idx + 0], 10);
+  EXPECT_EQ(normal[idx + 1], 20);
+  EXPECT_EQ(normal[idx + 2], 30);
+  stbi_image_free(normal);
+}
+
 TEST_F(TextureAtlasToolchainTest, OpensAdditionalPageWhenFirstPageFills) {
   // Four 200x200 images can't all fit on one 256x256 page -- forces a
   // second page to be opened.

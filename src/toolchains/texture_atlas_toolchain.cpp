@@ -366,15 +366,25 @@ bool texture_atlas_toolchain::process(
         error = "texture_atlas toolchain: failed decoding " + file_it->second.string();
         return false;
       }
-      if (dw != img.width || dh != img.height) {
+      if (dw == img.width && dh == img.height) {
+        blit_padded(*target, page_size, x_of[i], y_of[i], img.width, img.height, pixels, kPad);
         stbi_image_free(pixels);
-        error = "texture_atlas toolchain: \"" + file_it->second.string() + "\" (" + std::to_string(dw) + "x" +
-            std::to_string(dh) + ") doesn't match its image's albedo size (" + std::to_string(img.width) + "x" +
-            std::to_string(img.height) + ")";
-        return false;
+      } else {
+        // A channel image doesn't need to be authored at its logical
+        // image's exact albedo resolution -- only the *packed rect* (and
+        // therefore the UV sub-rect every channel shares) needs to match,
+        // so resample to fit rather than requiring pixel-perfect source
+        // dimensions from content authors.
+        unsigned char* resized = stbir_resize_uint8_linear(
+            pixels, dw, dh, 0, nullptr, img.width, img.height, 0, STBIR_RGBA);
+        stbi_image_free(pixels);
+        if (!resized) {
+          error = "texture_atlas toolchain: failed resampling " + file_it->second.string();
+          return false;
+        }
+        blit_padded(*target, page_size, x_of[i], y_of[i], img.width, img.height, resized, kPad);
+        free(resized);
       }
-      blit_padded(*target, page_size, x_of[i], y_of[i], img.width, img.height, pixels, kPad);
-      stbi_image_free(pixels);
     }
   }
 

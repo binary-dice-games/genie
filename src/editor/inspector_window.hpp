@@ -143,6 +143,7 @@ class inspector_window : public wish::form {
   void on_asset_field_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_asset_field_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_material_shader_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  void on_material_image_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_remove_component_clicked(context& gs, bison::key_t widget_id);
   void on_add_component_clicked(context& gs);
 
@@ -184,6 +185,12 @@ class inspector_window : public wish::form {
   /// cache and rebuilds `"shader_params"`/`"shader_textures"` for the newly
   /// assigned shader (see `on_material_shader_changed()`).
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_shader_widgets_;
+  /// A material's `"image"` drop-target `Button`, keyed by `__wish_id`,
+  /// mapped to the material's lookup name -- routed through
+  /// `set_material_image_command` (not `set_asset_field_command`): only
+  /// `material_asset::set_image()` invalidates the resolved-atlas cache
+  /// (see `on_material_image_dropped()`).
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_image_widgets_;
   /// Each component section's "Remove Component" button, keyed by its
   /// `__wish_id`, mapped to the component class it removes.
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> remove_buttons_;

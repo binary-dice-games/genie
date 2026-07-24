@@ -607,21 +607,22 @@ TEST_F(InspectorWindowTest, EditingTheShaderNameFieldGoesThroughSetMaterialShade
   EXPECT_EQ((*created.material)["shader_name"_key].as<std::string>(), "");
 }
 
-TEST_F(InspectorWindowTest, DroppingATextureOntoTheMaterialsTextureFieldGoesThroughSetAssetFieldCommand) {
+TEST_F(InspectorWindowTest, DroppingAnAtlasImageOntoTheMaterialsImageFieldGoesThroughSetMaterialImageCommand) {
   auto created = create_object_with_material("A", "materials/hero.mat");
   ASSERT_NE(created.material, nullptr);
   ctx_->editor_manager->select(created.ref);
   pump();
 
-  auto field_path = find_material_field_path("MaterialComponent"_key, "  Texture (object reference)");
+  auto field_path = find_material_field_path("MaterialComponent"_key, "  Image (string)");
   ASSERT_FALSE(field_path.empty());
 
   dynamic payload;
   payload["type"_key] = std::string{"GenieAsset"};
-  payload["payload"_key] = std::string{"TextureAsset|textures/hero.png"};
+  payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
   fire(field_path, "dropped"_key, std::move(payload));
 
-  auto loaded = ctx_->asset_manager->find("textures/hero.png", "TextureAsset"_key);
-  ASSERT_NE(loaded, nullptr);
-  EXPECT_EQ((*created.material)["texture"_key].as<dynamic_ptr>().get(), static_cast<dynamic*>(loaded.get()));
+  EXPECT_EQ((*created.material)["image"_key].as<std::string>(), "textures/hero.atlas#chair");
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ((*created.material)["image"_key].as<std::string>(), "");
 }
