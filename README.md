@@ -1,4 +1,4 @@
-<img src="resources/Genie.png" alt="Genie" height="200"/>
+<img src="assets/textures/demo/Genie_color.png" alt="Genie" height="200"/>
 
 # genie
 
@@ -138,6 +138,17 @@ target); it's equally runnable by hand. As a proof of concept, this
 replaces Iteration 11's manual `glslc` step: the `"shader"` toolchain now
 compiles `assets/shaders/demo_tint.frag.glsl` into
 `resources/shaders/demo_tint.frag.spv`/`demo_tint.shader.json` itself.
+
+Iteration 13 adds **texture atlases + draw-call batching** (DESIGN.md §18):
+a new `"texture_atlas"` toolchain packs a directory of per-image
+albedo/normal/depth PNGs into a handful of large pages plus a `.atlas` JSON
+manifest, and `material_asset` now references one atlas image
+(`"path/to.atlas#name"`) instead of three separate texture fields. The
+Asset window expands an atlas into its per-image tiles, draggable onto the
+Inspector's material Image field. `render_viewport_forward()`/
+`render_viewport_deferred()` group quads by resolved GPU state (shared
+atlas pages, pipeline, params) and emit one draw call per group instead of
+one per quad.
 
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
