@@ -13,6 +13,7 @@
  */
 #include "src/toolchains/asset_processor.hpp"
 #include "src/toolchains/shader_toolchain.hpp"
+#include "src/toolchains/texture_atlas_toolchain.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
 #include <gflags/gflags.h>
@@ -51,6 +52,7 @@ int main(int argc, char** argv) {
 
   toolchains::toolchain_registry registry;
   toolchains::register_shader_toolchain(registry, FLAGS_glslc);
+  toolchains::register_texture_atlas_toolchain(registry);
 
   toolchains::asset_processor_options options;
   options.assets_dir = std::filesystem::absolute(FLAGS_assets_dir);

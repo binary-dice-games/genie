@@ -57,15 +57,48 @@ uint64_t fnv_combine(uint64_t h, uint64_t v) {
   return h;
 }
 
+/// @brief Folds every byte of @p s into @p h via FNV-1a.
+uint64_t fnv_combine_string(uint64_t h, const std::string& s) {
+  for (unsigned char c : s)
+    h = fnv_combine(h, static_cast<uint64_t>(c));
+  return h;
+}
+
 /// @brief A change-detection signature over @p files: combines each file's
 ///        last-write time and size via FNV-1a. Order matters (callers
 ///        always pass the `.meta` file first, then its declared sources in
 ///        declaration order) so the same asset hashes identically run to
 ///        run.
-/// @throws std::filesystem::filesystem_error if any file is missing.
+///
+/// A directory entry (a `.meta` source role naming a whole folder rather
+/// than a single file -- e.g. `texture_atlas_toolchain`'s `"images"` role)
+/// is handled specially: `std::filesystem::file_size()` on a directory is
+/// undefined/throwing on most implementations, so instead of hashing the
+/// directory's own metadata, this hashes a sorted listing of every
+/// contained regular file's (filename, mtime, size) -- this is what makes
+/// adding, removing, or editing a file *inside* a declared source directory
+/// correctly invalidate the cache, not just editing the `.meta` itself.
+/// Non-recursive, matching `texture_atlas_toolchain`'s own directory scan.
+/// @throws std::filesystem::filesystem_error if any file/directory is missing.
 std::string compute_signature(const std::vector<std::filesystem::path>& files) {
   uint64_t h = 1469598103934665603ull; // FNV-1a offset basis
   for (const auto& f : files) {
+    if (std::filesystem::is_directory(f)) {
+      std::vector<std::filesystem::directory_entry> entries;
+      for (const auto& e : std::filesystem::directory_iterator(f)) {
+        if (e.is_regular_file())
+          entries.push_back(e);
+      }
+      std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
+        return a.path().filename() < b.path().filename();
+      });
+      for (const auto& e : entries) {
+        h = fnv_combine_string(h, e.path().filename().string());
+        h = fnv_combine(h, static_cast<uint64_t>(e.last_write_time().time_since_epoch().count()));
+        h = fnv_combine(h, static_cast<uint64_t>(e.file_size()));
+      }
+      continue;
+    }
     auto wt = std::filesystem::last_write_time(f);
     h = fnv_combine(h, static_cast<uint64_t>(wt.time_since_epoch().count()));
     h = fnv_combine(h, static_cast<uint64_t>(std::filesystem::file_size(f)));

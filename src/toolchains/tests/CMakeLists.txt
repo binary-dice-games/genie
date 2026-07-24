@@ -9,9 +9,18 @@ add_executable(genie_toolchains_tests
   test_toolchain_registry.cpp
   test_asset_processor.cpp
   test_shader_toolchain.cpp
+  test_texture_atlas_toolchain.cpp
   test_support.hpp
 )
-target_include_directories(genie_toolchains_tests PRIVATE ${CMAKE_SOURCE_DIR})
+target_include_directories(genie_toolchains_tests PRIVATE
+  ${CMAKE_SOURCE_DIR}
+  # test_texture_atlas_toolchain.cpp writes tiny synthetic PNG fixtures via
+  # stbi_write_png()/reads pages back via stbi_load() -- declarations only
+  # (the implementation is already compiled once into genie_toolchains via
+  # stb_impl.cpp; see src/CMakeLists.txt's comment on that target's stb
+  # include path).
+  ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
+)
 target_link_libraries(genie_toolchains_tests PRIVATE genie_toolchains gtest gmock gtest_main)
 gtest_discover_tests(genie_toolchains_tests)
 set_target_properties(genie_toolchains_tests PROPERTIES FOLDER tests)

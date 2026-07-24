@@ -188,6 +188,43 @@ TEST_F(AssetProcessorTest, TwoIndependentAssetsBothProcessSuccessfully) {
   EXPECT_TRUE(std::filesystem::exists(output_dir / "sub_b" / "b.fake"));
 }
 
+TEST_F(AssetProcessorTest, DirectorySourceTriggersReprocessWhenContentsChange) {
+  // A .meta source role naming a whole directory (texture_atlas_toolchain's
+  // "images" role shape) rather than a single file -- compute_signature()
+  // must hash the directory's *contents*, not the directory itself
+  // (std::filesystem::file_size() on a directory is undefined/throwing).
+  std::filesystem::create_directories(assets_dir / "images");
+  std::ofstream img1(assets_dir / "images" / "a.png", std::ios::trunc);
+  img1 << "fake image bytes";
+  img1.close();
+
+  std::ofstream meta(assets_dir / "a.meta", std::ios::trunc);
+  meta << R"({"toolchain": "fake", "sources": [{"role": "images", "path": "images"}]})";
+  meta.close();
+
+  auto first = make_processor().run();
+  ASSERT_EQ(first.size(), 1u);
+  EXPECT_TRUE(first[0].success) << first[0].error;
+  ASSERT_EQ(fake->call_count(), 1);
+
+  // Re-running with no change to the directory's contents is up to date.
+  auto second = make_processor().run();
+  EXPECT_TRUE(second[0].success) << second[0].error;
+  EXPECT_FALSE(second[0].processed);
+  EXPECT_EQ(fake->call_count(), 1);
+
+  // Adding a new file inside the source directory (the .meta itself is
+  // untouched) must still invalidate the cache.
+  std::ofstream img2(assets_dir / "images" / "b.png", std::ios::trunc);
+  img2 << "another fake image";
+  img2.close();
+
+  auto third = make_processor().run();
+  EXPECT_TRUE(third[0].success) << third[0].error;
+  EXPECT_TRUE(third[0].processed);
+  EXPECT_EQ(fake->call_count(), 2);
+}
+
 TEST_F(AssetProcessorTest, NoMetaFilesReturnsEmptyResults) {
   std::filesystem::create_directories(assets_dir);
   EXPECT_TRUE(make_processor().run().empty());
