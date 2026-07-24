@@ -51,6 +51,9 @@ add_library(genie_toolchains STATIC
   toolchains/json_write.hpp
   toolchains/shader_toolchain.hpp
   toolchains/shader_toolchain.cpp
+  toolchains/texture_atlas_toolchain.hpp
+  toolchains/texture_atlas_toolchain.cpp
+  toolchains/stb_impl.cpp
   toolchains/asset_processor.hpp
   toolchains/asset_processor.cpp
 )
@@ -69,6 +72,18 @@ target_include_directories(genie_toolchains PUBLIC
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison
 )
 target_link_libraries(genie_toolchains PUBLIC bison)
+# texture_atlas_toolchain.cpp/stb_impl.cpp need stb_image/stb_image_write/
+# stb_rect_pack/stb_image_resize2 (image decode, page-PNG encode, rect
+# packing, thumbnail downscale respectively) to pack source images into
+# atlas pages at build time. wish already vendors these single-header libs
+# at extern/wish/extern/stb -- reused here as a bare include path (no
+# wish_client/wish_server link, same "borrow a header-only vendored dep from
+# wish's extern/ without linking wish" pattern already used for bison above)
+# rather than vendoring a second copy. PRIVATE: only genie_toolchains' own
+# .cpp files include stb headers, never its public headers.
+target_include_directories(genie_toolchains PRIVATE
+  ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
+)
 
 add_library(genie_client STATIC
   client/genie_client.hpp
