@@ -5,6 +5,7 @@
 
 #ifdef WISH_IMGUI_ENABLED
 
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/shader_asset.hpp"
@@ -83,6 +84,82 @@ ImTextureID resolve_texture(wish::imgui_renderer& r, texture_asset& tex, const w
   tex.set_texture_id(id);
   return id;
 }
+
+/// @brief Resolves and GPU-uploads one atlas page's texture if it isn't
+///        already cached on @p atlas, mirroring `resolve_texture()`'s exact
+///        shape -- keyed by (channel, page) instead of a single
+///        `texture_asset::"path"`, and deriving the page's resource-relative
+///        path purely by naming convention (`atlas_page_relative_path()`)
+///        from @p atlas_relative_path rather than any per-instance state.
+ImTextureID resolve_atlas_page_texture(wish::imgui_renderer& r, atlas_asset& atlas,
+    const std::string& atlas_relative_path, atlas_channel channel, int32_t page_index, const wish::context& s) {
+  ImTextureID cached = atlas.cached_page_texture(channel, page_index);
+  if (cached)
+    return cached;
+  std::string page_path = atlas_page_relative_path(atlas_relative_path, channel, page_index);
+  auto full_path = wish::file_service::resolve_or_fetch(
+      page_path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, image_extensions());
+  if (full_path.empty())
+    return ImTextureID{};
+  ImTextureID id = r.get_or_load_texture(full_path.string(), s.resource_dir, &s.embedded_crc32s);
+  atlas.set_cached_page_texture(channel, page_index, id);
+  return id;
+}
+
+/// @brief A material's fully resolved atlas image: the GPU handle for each
+///        present channel's page (0 if that channel is unused anywhere in
+///        the atlas -- callers substitute the usual flat-normal/zero-depth
+///        placeholder, same as an unset `normal_texture`/`depth_texture`
+///        did before this material system's atlas refactor) plus the
+///        normalized UV sub-rect every channel shares.
+struct resolved_material_image {
+  ImTextureID albedo = ImTextureID{};
+  ImTextureID normal = ImTextureID{};
+  ImTextureID depth = ImTextureID{};
+  rect uv{};
+};
+
+/// @brief Resolves @p mat's `"image"` reference end to end: the referenced
+///        `atlas_asset` (via `material_asset::resolved_atlas()`), the named
+///        logical image's page/UV rect within it, and each present
+///        channel's page texture. Shared by both `render_viewport_forward()`
+///        and `render_viewport_deferred()`'s per-cell loops -- only what
+///        each does with the result differs.
+/// @return `std::nullopt` if `"image"` is empty/malformed, the atlas
+///         doesn't resolve, the atlas has no image with that name, or the
+///         albedo page itself fails to load.
+std::optional<resolved_material_image> resolve_material_image(
+    wish::imgui_renderer& r, material_asset& mat, asset_manager& am, const wish::context& s) {
+  atlas_asset* atlas = mat.resolved_atlas(am);
+  if (!atlas)
+    return std::nullopt;
+  auto entry = atlas->find_image(mat.image_name());
+  if (!entry)
+    return std::nullopt;
+
+  const std::string atlas_path = mat.atlas_path();
+  resolved_material_image result;
+  result.uv = entry->uv;
+  result.albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+  if (!result.albedo)
+    return std::nullopt;
+  if (atlas->page_count(atlas_channel::Normal) > 0)
+    result.normal = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s);
+  if (atlas->page_count(atlas_channel::Depth) > 0)
+    result.depth = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Depth, entry->page, s);
+  return result;
+}
+
+/// @brief One forward-path quad's fully computed draw data, accumulated
+///        per-layer so the layer's quads can be sorted by texture before
+///        being emitted (see `render_viewport_forward()`'s per-layer
+///        batching comment).
+struct forward_quad_draw {
+  ImTextureID tex;
+  ImVec2 p1, p2, p3, p4;
+  ImVec2 uv1, uv2, uv3, uv4;
+  ImU32 tint;
+};
 
 const std::vector<std::string>& font_extensions() {
   static const std::vector<std::string> kExtensions{"ttf", "otf"};
@@ -557,13 +634,15 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
   if (!mat_comp || !gs.asset_manager)
     return true;
   material_asset* mat = mat_comp->resolved_material(*gs.asset_manager);
-  if (!mat)
+  if (!mat || !gs.asset_manager)
     return true;
-  auto* tex_field = mat->findField<dynamic_ptr>("texture"_key);
-  auto* tex = tex_field && *tex_field ? dynamic_cast<texture_asset*>(tex_field->get()) : nullptr;
-  if (!tex)
+  atlas_asset* atlas = mat->resolved_atlas(*gs.asset_manager);
+  if (!atlas)
     return true;
-  auto path = tex->get_as<std::string>("path"_key, "");
+  auto entry = atlas->find_image(mat->image_name());
+  if (!entry)
+    return true;
+  std::string path = atlas_page_relative_path(mat->atlas_path(), atlas_channel::Albedo, entry->page);
   if (path.empty())
     return true;
 
@@ -579,8 +658,12 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
   float cell_h = local.max.y - local.min.y;
   float t_x = cell_w != 0.0f ? std::clamp((local_point.x - local.min.x) / cell_w, 0.0f, 1.0f) : 0.0f;
   float t_y = cell_h != 0.0f ? std::clamp((local_point.y - local.min.y) / cell_h, 0.0f, 1.0f) : 0.0f;
-  float u = (static_cast<float>(col) + t_x) / static_cast<float>(cols);
-  float v = (static_cast<float>(row) + t_y) / static_cast<float>(rows);
+  float cell_u = (static_cast<float>(col) + t_x) / static_cast<float>(cols);
+  float cell_v = (static_cast<float>(row) + t_y) / static_cast<float>(rows);
+  // Grid cells subdivide *within* the atlas image's own UV sub-rect, not
+  // the full [0,1] page range -- same lerp the draw loops use.
+  float u = entry->uv.min.x + cell_u * (entry->uv.max.x - entry->uv.min.x);
+  float v = entry->uv.min.y + cell_v * (entry->uv.max.y - entry->uv.min.y);
 
   auto texel_alpha = sample_texture_alpha(path, gs, u, v);
   if (!texel_alpha)
@@ -935,6 +1018,74 @@ struct fullscreen_vertex {
   float x, y, u, v;
 };
 
+/// @brief Everything about a deferred geometry-pass draw that must match
+///        exactly for two quads to share one draw_gpu() call: pipeline,
+///        bound textures (in order), and uniform bytes. Quads with a
+///        material shader whose declared "Custom" params differ naturally
+///        land in different batches (different uniform_bytes) -- batching
+///        never changes what gets drawn, only how many draw_gpu() calls it
+///        takes.
+struct geometry_batch_key {
+  gpu_pipeline_id pipeline = nullptr;
+  std::vector<ImTextureID> textures;
+  std::vector<uint8_t> uniform_bytes;
+
+  bool operator==(const geometry_batch_key& o) const {
+    return pipeline == o.pipeline && textures == o.textures && uniform_bytes == o.uniform_bytes;
+  }
+};
+
+struct geometry_batch_key_hash {
+  size_t operator()(const geometry_batch_key& k) const {
+    uint64_t h = 1469598103934665603ull; // FNV-1a offset basis, mirrors sdl3_gpu_renderer.cpp's own pipeline-cache hash.
+    auto mix = [&](uint64_t v) {
+      h ^= v;
+      h *= 1099511628211ull;
+    };
+    mix(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(k.pipeline)));
+    for (ImTextureID t : k.textures)
+      mix(static_cast<uint64_t>(t));
+    for (uint8_t b : k.uniform_bytes)
+      mix(static_cast<uint64_t>(b));
+    return static_cast<size_t>(h);
+  }
+};
+
+/// @brief One draw_gpu() call's worth of accumulated quads for a given
+///        `geometry_batch_key`. A key may span more than one `geometry_batch`
+///        (see `kMaxQuadsPerBatch`) once its quad count would overflow
+///        `draw_gpu()`'s 16-bit vertex index space.
+struct geometry_batch {
+  std::vector<geometry_vertex> vertices;
+  std::vector<uint16_t> indices;
+};
+
+/// @brief Max quads per `geometry_batch`: each quad contributes 4 unique
+///        vertices, and `draw_gpu()`'s index buffer is `uint16_t` (max
+///        value 65535), so this stays comfortably under `65536 / 4`.
+constexpr size_t kMaxQuadsPerBatch = 16000;
+
+/// @brief Appends one quad's 4 vertices + 6 indices into whichever chunk of
+///        `batches[key]` still has room, starting a fresh chunk first if
+///        needed. This is the accumulation step
+///        `render_viewport_deferred()`'s geometry pass uses instead of
+///        calling `draw_gpu()` per quad -- see that function's own comment
+///        on why deferred quads can batch across the whole scene, not just
+///        within one layer.
+void append_geometry_quad(std::unordered_map<geometry_batch_key, std::vector<geometry_batch>, geometry_batch_key_hash>&
+        batches,
+    geometry_batch_key key, const geometry_vertex (&verts)[4]) {
+  std::vector<geometry_batch>& chunks = batches[std::move(key)];
+  if (chunks.empty() || chunks.back().vertices.size() + 4 > kMaxQuadsPerBatch * 4)
+    chunks.emplace_back();
+  geometry_batch& batch = chunks.back();
+  auto base = static_cast<uint16_t>(batch.vertices.size());
+  batch.vertices.insert(batch.vertices.end(), std::begin(verts), std::end(verts));
+  static constexpr uint16_t kQuadIndexOffsets[6] = {0, 1, 2, 0, 2, 3};
+  for (uint16_t offset : kQuadIndexOffsets)
+    batch.indices.push_back(static_cast<uint16_t>(base + offset));
+}
+
 // Mirrors lighting.frag.glsl's `gpu_light` struct field-for-field. Packed as
 // four 16-byte (4-float) groups throughout so std140 uniform-block layout
 // rules can't introduce implicit padding surprises -- verify against the
@@ -1272,12 +1423,18 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   draw_list.PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(float(width), float(height)));
 
   asset_manager* am = gs.asset_manager.get();
+  // Accumulated per-cell draw data for the *current* layer only, sorted by
+  // texture and emitted after the layer's own quad-tree walk finishes (see
+  // below) -- reused across layer iterations to avoid a fresh allocation
+  // per layer.
+  std::vector<forward_quad_draw> layer_quads;
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.get_as<bool>("visible"_key, true))
       return;
     if (!am)
       return;
 
+    layer_quads.clear();
     for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
       object* obj = cell.obj;
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
@@ -1289,13 +1446,8 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
       if (!mat)
         continue;
 
-      auto* tex_field = mat->findField<dynamic_ptr>("texture"_key);
-      auto* tex = tex_field && *tex_field ? dynamic_cast<texture_asset*>(tex_field->get()) : nullptr;
-      if (!tex)
-        continue;
-
-      ImTextureID quad_tex = resolve_texture(r, *tex, s);
-      if (!quad_tex)
+      auto image = resolve_material_image(r, *mat, *am, s);
+      if (!image)
         continue;
 
       rect local = mesh->local_cell_rect(cell.cell_index);
@@ -1305,17 +1457,24 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
       ImVec2 p3 = to_screen(world.apply({local.max.x, local.max.y}));
       ImVec2 p4 = to_screen(world.apply({local.min.x, local.max.y}));
 
-      // Grid cells share one material texture, subdivided proportionally
-      // to their (col, row) position -- see mesh_component::local_cell_rect()'s
-      // doc comment for the matching world-space partition.
+      // Grid cells share one material image, subdivided proportionally to
+      // their (col, row) position -- see mesh_component::local_cell_rect()'s
+      // doc comment for the matching world-space partition. The cell's UV
+      // range is a lerp *within* the atlas image's own UV sub-rect
+      // (image->uv), not the full [0,1] page range: a non-atlased texture
+      // used to occupy a whole page, but now every material samples some
+      // sub-rect of a shared page.
       int32_t cols = mesh->get_as<int32_t>("grid_cols"_key, 1);
       int32_t rows = mesh->get_as<int32_t>("grid_rows"_key, 1);
       cols = cols > 0 ? cols : 1;
       rows = rows > 0 ? rows : 1;
       int col = cell.cell_index % cols;
       int row = cell.cell_index / cols;
-      ImVec2 uv1(float(col) / float(cols), float(row) / float(rows));
-      ImVec2 uv3(float(col + 1) / float(cols), float(row + 1) / float(rows));
+      float uv_w = image->uv.max.x - image->uv.min.x;
+      float uv_h = image->uv.max.y - image->uv.min.y;
+      ImVec2 uv1(image->uv.min.x + uv_w * float(col) / float(cols), image->uv.min.y + uv_h * float(row) / float(rows));
+      ImVec2 uv3(image->uv.min.x + uv_w * float(col + 1) / float(cols),
+          image->uv.min.y + uv_h * float(row + 1) / float(rows));
       ImVec2 uv2(uv3.x, uv1.y);
       ImVec2 uv4(uv1.x, uv3.y);
 
@@ -1325,8 +1484,25 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
       float tint_a = mat->get_as<float>("a"_key, 1.0f);
       ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(tint_r, tint_g, tint_b, tint_a));
 
-      draw_list.AddImageQuad(quad_tex, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint);
+      layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint});
     }
+
+    // Group by texture within this layer before emitting: ImGui's own
+    // ImDrawList already merges consecutive AddImageQuad calls sharing one
+    // texture into a single ImDrawCmd, but the quad-tree query above
+    // returns cells in an order arbitrary with respect to texture. With
+    // atlases in place, most objects legitimately share a handful of page
+    // textures, so a deliberate sort here collapses this layer's draw
+    // commands to roughly its distinct page count instead of leaving that
+    // to incidental traversal order. Safe across the *whole* layer, not
+    // just adjacent cells: DESIGN.md §5 already documents "objects within
+    // one layer render in no particular guaranteed order" -- only layer
+    // order itself (untouched by this sort) is a real compositing
+    // guarantee in the forward path, which has no depth buffer.
+    std::stable_sort(layer_quads.begin(), layer_quads.end(),
+        [](const forward_quad_draw& a, const forward_quad_draw& b) { return a.tex < b.tex; });
+    for (const auto& q : layer_quads)
+      draw_list.AddImageQuad(q.tex, q.p1, q.p2, q.p3, q.p4, q.uv1, q.uv2, q.uv3, q.uv4, q.tint);
   });
 
   draw_list.PopClipRect();
@@ -1495,6 +1671,15 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   ImTextureID zero_depth = gpu->create_solid_texture(0, 0, 0, 255);
   ImTextureID white_tex = gpu->create_solid_texture(255, 255, 255, 255);
 
+  // Accumulated across the *whole* scene (every visible layer), not
+  // per-layer like the forward path's texture sort: the geometry pass's
+  // overlap correctness comes from a real depth test on gl_FragDepth
+  // (DESIGN.md §12.6), not draw order, so quads never need to stay in
+  // layer-relative submission order here -- a strictly larger batching
+  // opportunity than the forward path gets. Flushed to draw_gpu() once per
+  // batch after the walk below finishes.
+  std::unordered_map<geometry_batch_key, std::vector<geometry_batch>, geometry_batch_key_hash> batches;
+
   asset_manager* am = gs.asset_manager.get();
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.get_as<bool>("visible"_key, true))
@@ -1513,30 +1698,21 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       if (!mat)
         continue;
 
-      auto* tex_field = mat->findField<dynamic_ptr>("texture"_key);
-      auto* tex = tex_field && *tex_field ? dynamic_cast<texture_asset*>(tex_field->get()) : nullptr;
-      if (!tex)
-        continue;
-
-      ImTextureID albedo_tex = resolve_texture(r, *tex, s);
-      if (!albedo_tex)
+      auto image = resolve_material_image(r, *mat, *am, s);
+      if (!image)
         continue;
 
       // Fixed albedo/normal/depth resolution -- identical whether or not a
       // shader is assigned (DESIGN.md's material/shader system section):
       // these three always occupy sampler bindings 0-2, never reordered or
-      // dropped by a material shader's own declared textures.
-      auto* normal_field = mat->findField<dynamic_ptr>("normal_texture"_key);
-      auto* normal_asset = normal_field && *normal_field ? dynamic_cast<texture_asset*>(normal_field->get()) : nullptr;
-      ImTextureID normal_tex = normal_asset ? resolve_texture(r, *normal_asset, s) : ImTextureID{};
-      if (!normal_tex)
-        normal_tex = flat_normal;
-
-      auto* depth_field = mat->findField<dynamic_ptr>("depth_texture"_key);
-      auto* depth_asset = depth_field && *depth_field ? dynamic_cast<texture_asset*>(depth_field->get()) : nullptr;
-      ImTextureID depth_tex = depth_asset ? resolve_texture(r, *depth_asset, s) : ImTextureID{};
-      if (!depth_tex)
-        depth_tex = zero_depth;
+      // dropped by a material shader's own declared textures. A channel
+      // this atlas doesn't have (image->normal/image->depth left at 0)
+      // falls back to the same flat-normal/zero-depth placeholder an
+      // unset normal_texture/depth_texture used before this material
+      // system's atlas refactor.
+      ImTextureID albedo_tex = image->albedo;
+      ImTextureID normal_tex = image->normal ? image->normal : flat_normal;
+      ImTextureID depth_tex = image->depth ? image->depth : zero_depth;
 
       // Per-material shader (DESIGN.md's material/shader system section):
       // a resolved shader_asset swaps the geometry pass's fragment stage
@@ -1566,17 +1742,20 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       ImVec2 c3 = to_clip(world.apply({local.max.x, local.max.y}));
       ImVec2 c4 = to_clip(world.apply({local.min.x, local.max.y}));
 
-      // Same grid-cell UV partition as render_viewport_forward.
+      // Same grid-cell UV partition as render_viewport_forward, lerped
+      // within the atlas image's own UV sub-rect rather than [0,1].
       int32_t cols = mesh->get_as<int32_t>("grid_cols"_key, 1);
       int32_t rows = mesh->get_as<int32_t>("grid_rows"_key, 1);
       cols = cols > 0 ? cols : 1;
       rows = rows > 0 ? rows : 1;
       int col = cell.cell_index % cols;
       int row = cell.cell_index / cols;
-      float u0 = float(col) / float(cols);
-      float v0 = float(row) / float(rows);
-      float u1 = float(col + 1) / float(cols);
-      float v1 = float(row + 1) / float(rows);
+      float uv_w = image->uv.max.x - image->uv.min.x;
+      float uv_h = image->uv.max.y - image->uv.min.y;
+      float u0 = image->uv.min.x + uv_w * float(col) / float(cols);
+      float v0 = image->uv.min.y + uv_h * float(row) / float(rows);
+      float u1 = image->uv.min.x + uv_w * float(col + 1) / float(cols);
+      float v1 = image->uv.min.y + uv_h * float(row + 1) / float(rows);
 
       geometry_vertex verts[4] = {
           {c1.x, c1.y, u0, v0, base_depth},
@@ -1584,11 +1763,23 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           {c3.x, c3.y, u1, v1, base_depth},
           {c4.x, c4.y, u0, v1, base_depth},
       };
-      static constexpr uint16_t kQuadIndices[6] = {0, 1, 2, 0, 2, 3};
-      gpu->draw_gpu(pipeline, verts, 4, kQuadIndices, 6, textures,
-          uniform_bytes.empty() ? nullptr : uniform_bytes.data(), uniform_bytes.size());
+      append_geometry_quad(batches, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
     }
   });
+
+  // One draw_gpu() call per accumulated batch (chunk) instead of one per
+  // quad -- see append_geometry_quad()'s and geometry_batch_key's doc
+  // comments. On web_deferred_renderer, this collapses what used to be one
+  // GEOMETRY_DRAW WebSocket message per quad into one per batch too, with
+  // no wire-protocol change needed (gbuffer_geometry_draw::vertices/indices
+  // are already generically-sized vectors).
+  for (auto& [key, chunks] : batches) {
+    for (auto& batch : chunks) {
+      gpu->draw_gpu(key.pipeline, batch.vertices.data(), static_cast<int>(batch.vertices.size()), batch.indices.data(),
+          static_cast<int>(batch.indices.size()), key.textures,
+          key.uniform_bytes.empty() ? nullptr : key.uniform_bytes.data(), key.uniform_bytes.size());
+    }
+  }
 
   gpu->end_gpu_pass();
 

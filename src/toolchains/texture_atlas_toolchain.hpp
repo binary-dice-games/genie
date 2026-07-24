@@ -1,0 +1,104 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file texture_atlas_toolchain.hpp
+ * @brief genie::toolchains::texture_atlas_toolchain -- packs a directory of
+ *        loose per-image-per-channel source PNGs into a small number of
+ *        texture atlas pages (DESIGN.md's rendering-pipeline-optimization
+ *        section), registered under the name `"texture_atlas"`.
+ */
+#pragma once
+
+#include "src/toolchains/toolchain.hpp"
+#include "src/toolchains/toolchain_registry.hpp"
+
+#include <optional>
+#include <string>
+
+namespace bdg::genie::toolchains {
+
+/// @brief Which texture channel a source image supplies. `Color` and
+///        `Albedo` are the same channel spelled two ways in a source
+///        filename (`chair_color.png`/`chair_albedo.png` both mean the same
+///        thing) -- `parse_atlas_image_name()` normalizes both to `Albedo`.
+enum class atlas_channel { Albedo, Normal, Depth };
+
+/// @brief One source filename, decoded per the naming convention
+///        `<base_name>_<channel>[_<anim_name>_<frame>]` (e.g. `chair_color`,
+///        `chair_normal`, `enemy_color_attack_01`).
+struct parsed_atlas_image_name {
+  std::string base_name;
+  atlas_channel channel = atlas_channel::Albedo;
+  /// Empty for a non-animated image.
+  std::string anim_name;
+  /// -1 for a non-animated image (no trailing all-digit token after the
+  /// channel token, or nothing follows the channel token at all).
+  int frame = -1;
+};
+
+/**
+ * @brief Parses @p file_stem (a filename with its extension already
+ *        stripped) per the convention above.
+ *
+ * The channel token is the first token (splitting @p file_stem on `_`,
+ * scanning left to right) matching `color`/`albedo`/`normal`/`depth`;
+ * everything before it joins back into `base_name` (with `_`). A channel
+ * token at position 0 (no base name) is invalid. If further tokens follow
+ * the channel token, the last one is treated as `frame` if it is entirely
+ * digits (and everything between the channel and that last token joins into
+ * `anim_name`); otherwise every trailing token joins into `anim_name` and
+ * `frame` stays -1 (not a strict error -- an image with a descriptive
+ * suffix but no numeric frame is still a valid, distinctly-named logical
+ * image, just not an animation frame).
+ *
+ * @return `std::nullopt` if no token in @p file_stem matches a known
+ *         channel name, or the channel token is the first token (empty
+ *         `base_name`).
+ */
+std::optional<parsed_atlas_image_name> parse_atlas_image_name(const std::string& file_stem);
+
+/// @brief The manifest/thumbnail-file name for a logical image: `base_name`
+///        alone for a non-animated image, or
+///        `base_name_anim_name_<frame, zero-padded to 2 digits>` for an
+///        animation frame (matching the spec's own `enemy_color_attack_01`
+///        example's suffix shape).
+std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
+
+/**
+ * @brief Packs every source image in a `.meta`-declared directory source
+ *        into the smallest number of fixed-size pages, one page set per
+ *        channel (albedo always; normal/depth only if any source image
+ *        supplies them), all channels of one logical image sharing the same
+ *        packed rect across their respective pages.
+ *
+ * Registered as `"texture_atlas"`. Expects an `"images"` source role naming
+ * a directory (not a file -- see `asset_processor.cpp`'s directory-source
+ * handling) of loose PNGs following `parse_atlas_image_name()`'s
+ * convention, and reads an optional `"page_size"` field (`int32_t`, default
+ * 4096) off the `.meta` document directly. Writes:
+ *  - `<output_name>.albedo.<n>.png` / `.normal.<n>.png` / `.depth.<n>.png`
+ *    for each page `<n>` and each channel actually used anywhere in this
+ *    atlas.
+ *  - `<output_name>.thumbnails/<image name>.png` -- a small, standalone,
+ *    downscaled crop per logical image, referenced directly by the editor's
+ *    Asset window (no cropped-subrect `Image` widget support needed).
+ *  - `<output_name>.atlas` -- a hand-written JSON manifest (`page_size`,
+ *    which channels are present, and each logical image's page index +
+ *    pixel rect -- see this toolchain's `.cpp` for the exact shape).
+ */
+class texture_atlas_toolchain : public toolchain {
+ public:
+  std::string name() const override {
+    return "texture_atlas";
+  }
+
+  bool process(
+      const toolchain_input& input,
+      std::vector<std::filesystem::path>& outputs,
+      std::string& error) const override;
+};
+
+/// @brief Registers a `texture_atlas_toolchain` under the name
+///        `"texture_atlas"` into @p registry.
+void register_texture_atlas_toolchain(toolchain_registry& registry);
+
+} // namespace bdg::genie::toolchains

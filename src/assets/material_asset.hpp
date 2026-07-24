@@ -8,6 +8,7 @@
 
 #include "src/assets/asset.hpp"
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 
 #include <memory>
@@ -15,19 +16,21 @@
 namespace bdg::genie {
 
 /**
- * @brief A material: a texture reference plus a tint.
+ * @brief A material: a texture-atlas image reference plus a tint.
  *
  * Fields (registered by `register_material_asset()`):
- *  - `"texture"` (`dynamic_ptr`) -- reference to a `texture_asset`, resolved
- *    by name via `asset_manager` at load time (Step 5). Defaults to null
- *    (no texture set).
- *  - `"normal_texture"` (`dynamic_ptr`, default null) -- optional reference
- *    to a `texture_asset` supplying per-pixel normals for the deferred
- *    lighting pass (DESIGN.md §12). Null means a flat `(0,0,1)` normal.
- *  - `"depth_texture"` (`dynamic_ptr`, default null) -- optional reference
- *    to a `texture_asset` supplying a per-pixel depth offset added to this
- *    quad's `pose_component::"depth"` in the deferred geometry pass. Null
- *    means a zero offset.
+ *  - `"image"` (`std::string`, default `""`) -- a `"<atlas path>#<image
+ *    name>"` reference (`atlas_asset.hpp`'s `split_atlas_reference()`),
+ *    naming one logical image inside a texture atlas. Every present channel
+ *    of that image (albedo always; normal/depth only if the atlas has them)
+ *    shares this one reference -- there is no separate normal/depth
+ *    reference field, unlike before this material system's atlas refactor:
+ *    an atlas image's normal/depth variants (if any) always live at the
+ *    same UV rect as its albedo, on their own channel pages, so one name
+ *    resolves all three. A name, not a `dynamic_ptr`, for the same reason
+ *    `material_component::"material_name"` is (DESIGN.md §5) -- two
+ *    materials referencing "the same atlas image" share the *atlas asset's*
+ *    one cached instance, not independent copies.
  *  - `"r"`/`"g"`/`"b"`/`"a"` (`float`, default `1.0` each) -- tint applied
  *    over the texture.
  *  - `"shader_name"` (`std::string`, default `""`) -- lookup name of an
@@ -58,10 +61,11 @@ class material_asset : public asset {
 
   /// @brief Manual `clone_ptr()` override so a `material_asset` clone stays
   ///        a `material_asset` (see `texture_asset::clone_ptr()`'s comment).
-  ///        `resolved_shader_`/`last_bound_shader_`/`last_bound_shader_state_`
-  ///        are intentionally not copied: they're a lazy cache, not part of
-  ///        the material's data (the clone naturally re-resolves and
-  ///        re-binds on its own first `resolved_shader()` call).
+  ///        `resolved_shader_`/`last_bound_shader_`/`last_bound_shader_state_`/
+  ///        `resolved_atlas_` are intentionally not copied: they're a lazy
+  ///        cache, not part of the material's data (the clone naturally
+  ///        re-resolves and re-binds on its own first `resolved_shader()`/
+  ///        `resolved_atlas()` call).
   bison::dynamic_ptr clone_ptr() const override {
     bison::dynamic_ptr result{std::make_shared<material_asset>(bison::dynamic{})};
     clone_into(*result);
@@ -93,6 +97,48 @@ class material_asset : public asset {
    */
   shader_asset* resolved_shader(asset_manager& manager);
 
+  /// @brief Set the `"image"` reference and invalidate the cached
+  ///        `atlas_asset` pointer. A raw field write to `"image"` (e.g. a
+  ///        naive `set_asset_field_command` on the field directly) would
+  ///        leave `resolved_atlas_` pointed at the *old* atlas -- mirrors
+  ///        `set_shader_name()`'s exact rationale, and is why the editor
+  ///        commits an `"image"` edit through `set_material_image_command`
+  ///        rather than `set_asset_field_command` (`src/editor/
+  ///        editor_command.hpp`).
+  void set_image(const std::string& reference, asset_manager& manager);
+
+  /**
+   * @brief The `atlas_asset` named by the part of `"image"` before `#`,
+   *        resolving and caching it via @p manager on first access (or
+   *        after `set_image()` changes `"image"`).
+   *
+   * Unlike `resolved_shader()`/`material_component::resolved_material()`,
+   * this resolves via `asset_manager::load()`, not `find()`: those two
+   * expect the referenced asset to already be cached via a prior explicit
+   * `load()` elsewhere (a scene builder loading a `material_asset` by path,
+   * or a dynamic_ptr-field drag-and-drop that itself calls `load()` before
+   * assigning). An atlas reference is set by writing a plain string (the
+   * editor's Asset window drag payload for an atlas image never calls
+   * `load()` itself -- see `inspector_window.cpp`'s `"AtlasImage"`-class
+   * drop handling), so nothing else would ever prime the cache; `load()`
+   * here is what makes a freshly-dragged reference actually resolve without
+   * requiring some other code path to load the atlas first.
+   * @return The resolved asset, or `nullptr` if `"image"` is empty, has no
+   *         `#`, or the atlas path doesn't resolve.
+   */
+  atlas_asset* resolved_atlas(asset_manager& manager);
+
+  /// @brief The image name (the part of `"image"` after `#`), the key to
+  ///        pass to `resolved_atlas()->find_image()`. Empty if `"image"` is
+  ///        unset or malformed.
+  std::string image_name() const;
+
+  /// @brief The atlas path (the part of `"image"` before `#`) -- also the
+  ///        sandboxed base path `atlas_page_relative_path()` derives each
+  ///        channel page's path from. Empty if `"image"` is unset or
+  ///        malformed.
+  std::string atlas_path() const;
+
  private:
   /// @brief Rebuilds `"shader_params"`/`"shader_textures"` wholesale from
   ///        @p shader's declared `Custom`-usage slots (or clears both to
@@ -107,6 +153,8 @@ class material_asset : public asset {
   std::shared_ptr<shader_asset> resolved_shader_;
   shader_asset* last_bound_shader_ = nullptr;
   bison::key_t last_bound_shader_state_{0U};
+
+  std::shared_ptr<atlas_asset> resolved_atlas_;
 };
 
 /**

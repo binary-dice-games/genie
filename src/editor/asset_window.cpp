@@ -12,7 +12,10 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <system_error>
+#include <unordered_set>
 
 namespace bdg::genie {
 
@@ -69,6 +72,46 @@ std::string extension_of(const std::string& filename) {
   auto dot = filename.find_last_of('.');
   return dot == std::string::npos ? std::string{} : filename.substr(dot + 1);
 }
+
+// True if any path component of @p rel_path ends in ".thumbnails" -- the
+// texture_atlas toolchain's per-image thumbnail crop directory
+// (<output_name>.thumbnails/, src/toolchains/texture_atlas_toolchain.hpp),
+// atlas-internal data rather than its own browsable asset. Checked
+// generically (not tied to a specific known atlas stem) since a stray
+// directory named this way is just as clearly generated/internal by
+// convention.
+bool under_thumbnails_dir(const std::string& rel_path) {
+  std::filesystem::path p{rel_path};
+  for (const auto& part : p.parent_path())
+    if (has_suffix(part.string(), ".thumbnails"))
+      return true;
+  return false;
+}
+
+// If @p filename matches "<stem>.<channel>.<page>.png" for one of the
+// texture_atlas toolchain's three channel suffixes and <stem> is a known
+// atlas (@p atlas_stems, populated from every "*.atlas" manifest found this
+// scan), returns <stem> -- i.e. "this file is a packed page belonging to
+// that atlas, exclude it from the flat listing." Returns empty otherwise.
+std::string atlas_owning_stem(const std::string& filename, const std::unordered_set<std::string>& atlas_stems) {
+  static const char* kChannelMarkers[] = {".albedo.", ".normal.", ".depth."};
+  for (const char* marker : kChannelMarkers) {
+    auto pos = filename.find(marker);
+    if (pos == std::string::npos)
+      continue;
+    std::string stem = filename.substr(0, pos);
+    if (!atlas_stems.count(stem))
+      continue;
+    std::string rest = filename.substr(pos + std::string(marker).size());
+    if (!has_suffix(rest, ".png"))
+      continue;
+    std::string digits = rest.substr(0, rest.size() - 4);
+    if (!digits.empty() && std::all_of(digits.begin(), digits.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
+      return stem;
+  }
+  return {};
+}
+
 
 // pos_x/pos_y placed below app/main.cpp's demo viewport + TransformToolbar
 // (20,20 / 20,110) so the three don't default to overlapping (see
@@ -128,6 +171,73 @@ void asset_window::on_init() {
 void asset_window::refresh_from_disk(context& gs) {
   entries_.clear();
 
+  // First pass: every "*.atlas" manifest becomes, not a tile of its own,
+  // but one tile per contained logical image (src/editor/DESIGN.md §9's
+  // "no collapse/expand" precedent -- flattened into the same grid rather
+  // than a real expandable tree node, with the atlas name folded into each
+  // tile's caption to keep the grouping visible). atlas_stems collects
+  // every manifest's own resource-relative stem (path without ".atlas") so
+  // the second pass below can recognize and skip that atlas's packed pages
+  // and thumbnail crops -- they're atlas-internal data, not their own
+  // browsable assets.
+  std::vector<asset_entry> atlas_entries;
+  std::unordered_set<std::string> atlas_stems;
+  {
+    std::error_code ec;
+    auto it = std::filesystem::recursive_directory_iterator(
+        gs.resource_dir, std::filesystem::directory_options::skip_permission_denied, ec);
+    const auto end = std::filesystem::recursive_directory_iterator();
+    for (; !ec && it != end; it.increment(ec)) {
+      if (!it->is_regular_file(ec) || it->path().extension() != ".atlas")
+        continue;
+      auto rel = std::filesystem::relative(it->path(), gs.resource_dir, ec);
+      if (ec)
+        continue;
+      std::string atlas_rel = rel.generic_string();
+      std::string stem = atlas_rel.substr(0, atlas_rel.size() - std::string(".atlas").size());
+      atlas_stems.insert(stem);
+
+      std::ifstream file(it->path());
+      std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+      if (!file || text.empty())
+        continue;
+      dynamic_ptr manifest;
+      try {
+        manifest = extensions::from_json(text);
+      } catch (const std::exception&) {
+        continue;
+      }
+      if (!manifest)
+        continue;
+      auto* images_field = manifest->findField<dynamic_ptr>("images"_key);
+      if (!images_field || !*images_field)
+        continue;
+      const dynamic_ptr& images = *images_field;
+      std::string atlas_label = std::filesystem::path(atlas_rel).stem().string();
+
+      for (size_t i = 0; i < images->size(); ++i) {
+        field& f = (*images)[i];
+        if (!f.is<dynamic_ptr>())
+          continue;
+        dynamic_ptr image_entry = f.as<dynamic_ptr>();
+        if (!image_entry)
+          continue;
+        std::string name = image_entry->get_as<std::string>("name"_key, "");
+        if (name.empty())
+          continue;
+
+        asset_entry entry;
+        entry.relative_path = atlas_rel + "#" + name;
+        entry.filename = name + " (" + atlas_label + ")";
+        std::string thumb = stem + ".thumbnails/" + name + ".png";
+        if (std::filesystem::exists(gs.resource_dir / thumb))
+          entry.thumbnail_src = thumb;
+        entry.drag_class = "AtlasImage";
+        atlas_entries.push_back(std::move(entry));
+      }
+    }
+  }
+
   std::error_code ec;
   auto it = std::filesystem::recursive_directory_iterator(
       gs.resource_dir, std::filesystem::directory_options::skip_permission_denied, ec);
@@ -144,6 +254,12 @@ void asset_window::refresh_from_disk(context& gs) {
       continue; // a sidecar, not its own asset row
     if (under_embedded_resource_dir(rel_path))
       continue; // wish's own embedded icons/fonts/web assets, not a user asset
+    if (it->path().extension() == ".atlas")
+      continue; // replaced by its own images' tiles, gathered above
+    if (under_thumbnails_dir(rel_path))
+      continue; // an atlas's per-image thumbnail crop, not its own asset
+    if (!atlas_owning_stem(rel_path, atlas_stems).empty())
+      continue; // a packed atlas page, not its own asset
 
     asset_entry entry;
     entry.relative_path = rel_path;
@@ -163,6 +279,9 @@ void asset_window::refresh_from_disk(context& gs) {
     }
     entries_.push_back(std::move(entry));
   }
+
+  entries_.insert(entries_.end(), std::make_move_iterator(atlas_entries.begin()),
+      std::make_move_iterator(atlas_entries.end()));
 
   std::sort(entries_.begin(), entries_.end(),
             [](const asset_entry& a, const asset_entry& b) { return a.relative_path < b.relative_path; });

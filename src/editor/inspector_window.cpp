@@ -390,6 +390,7 @@ void inspector_window::build_material_fields(context& gs, const std::string& bas
     std::string widget_label = "  " + display_name + " (" + field_type_name(proto_field) + ")";
     std::string field_path = base_path + ".matfield" + std::to_string(field_idx++);
     bool is_shader_name = field_key.id == "shader_name"_key.id;
+    bool is_image_field = field_key.id == "image"_key.id;
 
     wish::ui_element_ptr widget;
     bool editable = true;
@@ -405,6 +406,20 @@ void inspector_window::build_material_fields(context& gs, const std::string& bas
       widget = stamp_widget(gs, "InputFloat"_key, field_path);
       (*widget)["label"_key] = widget_label;
       (*widget)["value"_key] = mat[field_key].as<float>();
+    } else if (is_image_field) {
+      // A "<atlas path>#<image name>" reference should be drag-assigned
+      // from the Asset window's atlas-image tiles (drag_class
+      // "AtlasImage"), not hand-typed -- a drop-target Button, same shape
+      // as the dynamic_ptr branch below, not the plain InputText the
+      // generic is<std::string>() branch would otherwise give it. Routed
+      // through set_material_image_command (on_material_image_dropped()),
+      // not set_asset_field_command: only material_asset::set_image()
+      // invalidates the resolved-atlas cache.
+      editable = false;
+      widget = stamp_widget(gs, "Button"_key, field_path);
+      (*widget)["label"_key] = widget_label;
+      (*widget)["drop_type"_key] = std::string{"GenieAsset"};
+      material_image_widgets_[wish_id_of(widget)] = material_name;
     } else if (proto_field.is<std::string>()) {
       widget = stamp_widget(gs, "InputText"_key, field_path);
       (*widget)["label"_key] = widget_label;
@@ -438,6 +453,11 @@ void inspector_window::build_material_fields(context& gs, const std::string& bas
       std::string current_label = current ? current->get_as<std::string>("path"_key, "(unnamed)") : "(none)";
       auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
       (*value_label)["text"_key] = "    Current: " + current_label;
+      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
+    } else if (is_image_field) {
+      std::string current_ref = mat[field_key].as<std::string>();
+      auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
+      (*value_label)["text"_key] = "    Current: " + (current_ref.empty() ? "(none)" : current_ref);
       (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
     }
 
@@ -529,6 +549,7 @@ void inspector_window::refresh_from_selection(context& gs) {
   asset_field_widgets_.clear();
   asset_drop_targets_.clear();
   material_shader_widgets_.clear();
+  material_image_widgets_.clear();
   remove_buttons_.clear();
 
   auto* sections_children_p = sections_ptr_->findField<dynamic_ptr>("children"_key);
@@ -742,6 +763,33 @@ void inspector_window::on_material_shader_changed(context& gs, key_t widget_id, 
   gs.editor_manager->execute(gs, std::move(cmd));
 }
 
+void inspector_window::on_material_image_dropped(context& gs, key_t widget_id, const dynamic& payload) {
+  auto it = material_image_widgets_.find(widget_id);
+  if (it == material_image_widgets_.end() || !gs.editor_manager)
+    return;
+
+  // Same "<class>|<path>" drag_payload convention every other drop target
+  // in this file uses (see on_asset_dropped()'s comment), but the class
+  // here is "AtlasImage" (asset_window.cpp's drag_class for one atlas
+  // image tile) and <path> is already the full "<atlas path>#<image name>"
+  // reference material_asset::"image" stores directly -- unlike
+  // on_asset_dropped()/on_asset_field_dropped(), this never calls
+  // asset_manager->load(): there is no dynamic_ptr to eagerly resolve, the
+  // reference is a lazily-resolved name just like material_name/shader_name
+  // (material_asset::resolved_atlas()'s own doc comment explains why it
+  // uses load() itself instead of expecting a prior eager load here).
+  std::string raw = payload.as<std::string>("payload"_key);
+  auto sep = raw.find('|');
+  if (sep == std::string::npos || sep == 0)
+    return;
+  std::string path = raw.substr(sep + 1);
+  if (path.empty())
+    return;
+
+  auto cmd = std::make_unique<set_material_image_command>(it->second, path);
+  gs.editor_manager->execute(gs, std::move(cmd));
+}
+
 void inspector_window::on_remove_component_clicked(context& gs, key_t widget_id) {
   auto it = remove_buttons_.find(widget_id);
   if (it == remove_buttons_.end() || !gs.editor_manager)
@@ -787,6 +835,8 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       on_asset_dropped(gs, widget_id, payload);
     } else if (event_name == "dropped"_key && asset_drop_targets_.count(widget_id)) {
       on_asset_field_dropped(gs, widget_id, payload);
+    } else if (event_name == "dropped"_key && material_image_widgets_.count(widget_id)) {
+      on_material_image_dropped(gs, widget_id, payload);
     } else if (event_name == "clicked"_key && remove_buttons_.count(widget_id)) {
       on_remove_component_clicked(gs, widget_id);
     } else if (widget_id == btn_add_id_ && event_name == "clicked"_key) {

@@ -36,6 +36,35 @@ shader_asset* material_asset::resolved_shader(asset_manager& manager) {
   return shader;
 }
 
+void material_asset::set_image(const std::string& reference, asset_manager& manager) {
+  (*this)["image"_key] = reference;
+  resolved_atlas_.reset();
+  resolved_atlas(manager);
+}
+
+atlas_asset* material_asset::resolved_atlas(asset_manager& manager) {
+  if (resolved_atlas_)
+    return resolved_atlas_.get();
+  const auto& reference = (*this)["image"_key].as<std::string>();
+  auto split = split_atlas_reference(reference);
+  if (!split)
+    return nullptr;
+  resolved_atlas_ = std::dynamic_pointer_cast<atlas_asset>(manager.load(split->first, "AtlasAsset"_key));
+  return resolved_atlas_.get();
+}
+
+std::string material_asset::image_name() const {
+  const auto& reference = (*this)["image"_key].as<std::string>();
+  auto split = split_atlas_reference(reference);
+  return split ? split->second : std::string{};
+}
+
+std::string material_asset::atlas_path() const {
+  const auto& reference = (*this)["image"_key].as<std::string>();
+  auto split = split_atlas_reference(reference);
+  return split ? split->first : std::string{};
+}
+
 void material_asset::rebuild_shader_bindings(shader_asset* shader) {
   dynamic_ptr old_params = (*this)["shader_params"_key].as<dynamic_ptr>();
   dynamic_ptr old_textures = (*this)["shader_textures"_key].as<dynamic_ptr>();
@@ -99,28 +128,12 @@ void material_asset::rebuild_shader_bindings(shader_asset* shader) {
 void register_material_asset() {
   auto proto = dynamic_ptr{"MaterialAsset"_key, {}};
   proto->addField(
-      "texture"_key,
+      "image"_key,
       field{
-          dynamic_ptr{},
-          attr<DisplayName>("Texture"),
-          attr<Description>("Reference to the texture_asset this material draws."),
-          attr<Category>("Content")});
-  proto->addField(
-      "normal_texture"_key,
-      field{
-          dynamic_ptr{},
-          attr<DisplayName>("Normal Texture"),
-          attr<Description>("Optional reference to a texture_asset supplying per-pixel normals "
-                            "for the deferred lighting pass. Null means a flat (0,0,1) normal."),
-          attr<Category>("Content")});
-  proto->addField(
-      "depth_texture"_key,
-      field{
-          dynamic_ptr{},
-          attr<DisplayName>("Depth Texture"),
-          attr<Description>("Optional reference to a texture_asset supplying a per-pixel depth "
-                            "offset added to this quad's pose_component depth in the deferred "
-                            "geometry pass. Null means a zero offset."),
+          std::string{""},
+          attr<DisplayName>("Image"),
+          attr<Description>("\"<atlas path>#<image name>\" reference to one logical image inside a "
+                            "texture atlas -- its albedo (and, if present, normal/depth) channels."),
           attr<Category>("Content")});
   proto->addField(
       "r"_key,

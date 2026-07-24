@@ -1,0 +1,138 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file atlas_asset.hpp
+ * @brief genie::atlas_asset -- a parsed `.atlas` texture-atlas manifest
+ *        (baked by the `"texture_atlas"` build-time toolchain,
+ *        `src/toolchains/texture_atlas_toolchain.hpp`), registered as
+ *        "AtlasAsset" in the "genie" bison namespace.
+ */
+#pragma once
+
+#include "src/assets/asset.hpp"
+#include "src/math/rect.hpp"
+
+#include <imgui.h>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <utility>
+
+namespace bdg::genie {
+
+/// @brief Which page set a sampled channel comes from. Mirrors
+///        `toolchains::atlas_channel` (`texture_atlas_toolchain.hpp`) in
+///        spirit only, not by shared type -- the two live in independent
+///        targets (`genie_toolchains` has no `wish`/`genie_server`
+///        dependency) and, like the shader-manifest toolchain/runtime pair
+///        before this, only share a JSON text contract, never a C++ type.
+enum class atlas_channel { Albedo, Normal, Depth };
+
+/// @brief One logical image's location within its atlas: which page (per
+///        channel -- every channel of one logical image shares the same
+///        page index and rect, see `texture_atlas_toolchain.hpp`) and its
+///        normalized `[0,1]` UV sub-rect within that page.
+struct atlas_image_entry {
+  int32_t page = -1;
+  rect uv;
+};
+
+/// @brief Splits a `"<atlas path>#<image name>"` reference (the form the
+///        editor's Asset window drags onto a material's `"image"` field,
+///        and the form `material_asset::"image"` stores) into its two
+///        parts. Splits on the **first** `#` before any sandbox path
+///        resolution is attempted -- mirrors the existing
+///        `"<class>|<path>"` drag-payload split precedent
+///        (`inspector_window.cpp`'s `on_asset_dropped()`), never asking
+///        `wish::file_service::resolve_path()` to understand `#` itself.
+/// @return `{atlas_path, image_name}`, or `std::nullopt` if @p reference
+///         has no `#`, or either half would be empty.
+std::optional<std::pair<std::string, std::string>> split_atlas_reference(const std::string& reference);
+
+/// @brief The resource-relative path of one packed page image, derived
+///        purely from @p atlas_relative_path's own stem -- no data from a
+///        loaded `atlas_asset` is needed, since `texture_atlas_toolchain`'s
+///        page-naming convention (`<atlas stem>.<channel>.<page>.png`,
+///        sibling to the `.atlas` file) is fixed. E.g.
+///        `atlas_page_relative_path("textures/demo.atlas",
+///        atlas_channel::Albedo, 0)` -> `"textures/demo.albedo.0.png"`.
+std::string atlas_page_relative_path(const std::string& atlas_relative_path, atlas_channel channel, int32_t page_index);
+
+/**
+ * @brief A parsed `.atlas` manifest: page size, which channels are present,
+ *        and each logical image's page/UV-rect -- see
+ *        `texture_atlas_toolchain.hpp`'s doc comment for the exact JSON
+ *        shape this parses.
+ *
+ * Like `shader_asset`, `load_contents()` only parses/indexes the manifest
+ * text -- it never touches page pixel data or GPU state, and runs on
+ * `asset_manager`'s background worker with no `wish::file_service`/
+ * `asset_manager` access of its own. Unlike `shader_asset`, it needs no
+ * sibling-path safety check of its own: page paths are derived purely by
+ * naming convention (`atlas_page_relative_path()` above) from the *caller's*
+ * already-sandboxed atlas path, not from anything read out of the manifest
+ * itself.
+ */
+class atlas_asset : public asset {
+ public:
+  explicit atlas_asset(bison::dynamic&& base) : asset(std::move(base)) {}
+
+  /// @brief Manual `clone_ptr()` override so an `atlas_asset` clone stays
+  ///        an `atlas_asset` (see `texture_asset::clone_ptr()`'s comment).
+  bison::dynamic_ptr clone_ptr() const override {
+    bison::dynamic_ptr result{std::make_shared<atlas_asset>(bison::dynamic{})};
+    clone_into(*result);
+    return result;
+  }
+
+  bool load_contents(const std::filesystem::path& resolved_path) override;
+
+  /// @return The page/UV entry for logical image @p name, or `std::nullopt`
+  ///         if this atlas has no image with that name.
+  std::optional<atlas_image_entry> find_image(const std::string& name) const;
+
+  /// @brief The page's edge length in pixels (both dimensions -- pages are
+  ///        always square), or 0 if this atlas hasn't loaded successfully.
+  int32_t page_size() const {
+    return page_size_;
+  }
+
+  /// @brief Number of pages @p channel has (0 if no source image in this
+  ///        atlas supplied that channel -- matches
+  ///        `texture_atlas_toolchain`'s "only emit pages a channel actually
+  ///        uses" behavior).
+  int32_t page_count(atlas_channel channel) const;
+
+  /// @brief The resolved GPU texture handle previously cached via
+  ///        `set_cached_page_texture()` for (@p channel, @p page_index), or
+  ///        0 if not yet resolved this session -- mirrors
+  ///        `texture_asset::texture_id()`'s per-instance cache, just keyed
+  ///        by (channel, page) instead of there being only one texture.
+  ImTextureID cached_page_texture(atlas_channel channel, int32_t page_index) const;
+
+  /// @brief Caches @p id as the resolved GPU handle for (@p channel,
+  ///        @p page_index).
+  void set_cached_page_texture(atlas_channel channel, int32_t page_index, ImTextureID id);
+
+ private:
+  int32_t page_size_ = 0;
+  int32_t albedo_pages_ = 0;
+  int32_t normal_pages_ = 0;
+  int32_t depth_pages_ = 0;
+  std::unordered_map<std::string, atlas_image_entry> images_;
+  // Per-renderer/per-session GPU handles -- like texture_asset::texture_id_,
+  // deliberately not a bison field (never serialized/cloned; see clone_ptr()
+  // above, which leaves this default-constructed empty on a clone).
+  std::unordered_map<uint64_t, ImTextureID> page_texture_cache_;
+};
+
+/**
+ * @brief Register `atlas_asset` as `"AtlasAsset"` in the `"genie"` bison
+ *        namespace, with parent `"Asset"_key`.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_atlas_asset();
+
+} // namespace bdg::genie

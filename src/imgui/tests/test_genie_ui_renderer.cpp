@@ -1,10 +1,10 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/sound_asset.hpp"
-#include "src/assets/texture_asset.hpp"
 #include "src/audio/audio_manager.hpp"
 #include "src/events/event.hpp"
 #include "src/events/event_manager.hpp"
@@ -24,6 +24,7 @@
 
 #include <imgui.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -31,6 +32,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -180,20 +182,53 @@ class RenderViewportTest : public ::testing::Test {
   ImGuiContext* ctx_ = nullptr;
 };
 
+// Writes a minimal valid .atlas manifest (one logical image, "chair",
+// spanning the whole page) directly under gs.resource_dir -- mock_scene_renderer's
+// get_or_load_texture() never touches disk (keyed purely by path string), so
+// no real page PNG is needed, but atlas_asset::load_contents() does real
+// file I/O + JSON parsing, unlike texture_asset's render-time resolution, so
+// this one file must actually exist for material_asset::resolved_atlas() to
+// find anything.
+std::string write_test_atlas(const genie::context& gs, const std::string& rel_path, const std::string& image_name) {
+  auto full = gs.resource_dir / rel_path;
+  std::filesystem::create_directories(full.parent_path());
+  std::ofstream out(full, std::ios::trunc);
+  out << "{\"page_size\": 64, \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
+         "\"images\": [{\"name\": \""
+      << image_name << "\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 64, \"h\": 64}]}";
+  return rel_path;
+}
+
+// atlas_asset::load_contents() (unlike texture_asset's render-time
+// resolution, which mock_scene_renderer's get_or_load_texture() bypasses
+// entirely) runs for real on asset_manager's background worker -- polls
+// until it settles so callers can rely on material_asset::resolved_atlas()
+// finding a fully-populated atlas_asset on the very next call, rather than
+// racing the very first render_viewport_forward()/_deferred() call after
+// build_test_scene().
+void wait_for_atlas_loaded(genie::context& gs, const std::string& path) {
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (std::chrono::steady_clock::now() < deadline) {
+    auto found = gs.asset_manager->find(path, "AtlasAsset"_key);
+    if (found && found->get_as<bison::key_t>("state"_key, bison::key_t{0U}).id != "loading"_key.id)
+      return;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+}
+
 // Builds a scene with one layer and two objects at distinct positions
 // (0,0) and (60,0), each a 10x10 single-cell mesh sharing one material
 // (texture + a distinct tint), saves it and reloads it through
 // scene_manager (exercising the real Step 7 save/load path, not a
 // hand-wired in-memory tree) under the name "TestScene".
 void build_test_scene(genie::context& gs) {
-  auto tex = std::dynamic_pointer_cast<genie::texture_asset>(
-      gs.asset_manager->load("textures/test.png", "TextureAsset"_key));
-  ASSERT_NE(tex, nullptr);
+  write_test_atlas(gs, "textures/test.atlas", "chair");
 
   auto mat = std::dynamic_pointer_cast<genie::material_asset>(
       gs.asset_manager->load("materials/test.mat", "MaterialAsset"_key));
   ASSERT_NE(mat, nullptr);
-  (*mat)["texture"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
+  mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
+  wait_for_atlas_loaded(gs, "textures/test.atlas");
   (*mat)["r"_key] = 0.5f;
   (*mat)["g"_key] = 0.25f;
   (*mat)["b"_key] = 0.75f;

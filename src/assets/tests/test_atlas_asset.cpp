@@ -1,0 +1,212 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_asset.hpp"
+#include "src/assets/material_asset.hpp"
+#include "src/server/genie_registry.hpp"
+
+#include <context/context.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <fstream>
+#include <thread>
+
+using namespace bdg::bison;
+
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+
+// ── split_atlas_reference() ─────────────────────────────────────────────────
+
+TEST(SplitAtlasReference, SplitsPathAndImageName) {
+  auto split = genie::split_atlas_reference("textures/props.atlas#chair");
+  ASSERT_TRUE(split.has_value());
+  EXPECT_EQ(split->first, "textures/props.atlas");
+  EXPECT_EQ(split->second, "chair");
+}
+
+TEST(SplitAtlasReference, NoHashReturnsNullopt) {
+  EXPECT_FALSE(genie::split_atlas_reference("textures/props.atlas").has_value());
+}
+
+TEST(SplitAtlasReference, EmptyStringReturnsNullopt) {
+  EXPECT_FALSE(genie::split_atlas_reference("").has_value());
+}
+
+TEST(SplitAtlasReference, HashAtStartOrEndReturnsNullopt) {
+  EXPECT_FALSE(genie::split_atlas_reference("#chair").has_value());
+  EXPECT_FALSE(genie::split_atlas_reference("textures/props.atlas#").has_value());
+}
+
+// ── atlas_page_relative_path() ──────────────────────────────────────────────
+
+TEST(AtlasPageRelativePath, DerivesFromAtlasStem) {
+  EXPECT_EQ(
+      genie::atlas_page_relative_path("textures/demo.atlas", genie::atlas_channel::Albedo, 0),
+      "textures/demo.albedo.0.png");
+  EXPECT_EQ(
+      genie::atlas_page_relative_path("textures/demo.atlas", genie::atlas_channel::Normal, 2),
+      "textures/demo.normal.2.png");
+  EXPECT_EQ(
+      genie::atlas_page_relative_path("demo.atlas", genie::atlas_channel::Depth, 0), "demo.depth.0.png");
+}
+
+// ── atlas_asset::load_contents() ────────────────────────────────────────────
+
+namespace {
+
+std::filesystem::path write_temp_atlas(const std::string& contents) {
+  static std::atomic<uint32_t> counter{0};
+  auto path = std::filesystem::temp_directory_path() /
+      ("genie_atlas_asset_test_" + std::to_string(counter.fetch_add(1)) + ".atlas");
+  std::ofstream out(path, std::ios::trunc);
+  out << contents;
+  return path;
+}
+
+constexpr const char* kValidManifest = R"({
+  "page_size": 4096,
+  "channels": {"albedo": 1, "normal": 1, "depth": 0},
+  "images": [
+    {"name": "chair", "page": 0, "x": 0, "y": 0, "w": 128, "h": 256},
+    {"name": "enemy_attack_01", "page": 0, "x": 128, "y": 0, "w": 64, "h": 64, "anim": "enemy_attack", "frame": 1}
+  ]
+})";
+
+} // namespace
+
+TEST(AtlasAssetLoadContents, ParsesPageSizeChannelsAndImages) {
+  auto path = write_temp_atlas(kValidManifest);
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+
+  EXPECT_EQ(atlas->page_size(), 4096);
+  EXPECT_EQ(atlas->page_count(genie::atlas_channel::Albedo), 1);
+  EXPECT_EQ(atlas->page_count(genie::atlas_channel::Normal), 1);
+  EXPECT_EQ(atlas->page_count(genie::atlas_channel::Depth), 0);
+
+  auto chair = atlas->find_image("chair");
+  ASSERT_TRUE(chair.has_value());
+  EXPECT_EQ(chair->page, 0);
+  EXPECT_FLOAT_EQ(chair->uv.min.x, 0.0f);
+  EXPECT_FLOAT_EQ(chair->uv.min.y, 0.0f);
+  EXPECT_NEAR(chair->uv.max.x, 128.0f / 4096.0f, 1e-6f);
+  EXPECT_NEAR(chair->uv.max.y, 256.0f / 4096.0f, 1e-6f);
+
+  EXPECT_FALSE(atlas->find_image("does_not_exist").has_value());
+}
+
+TEST(AtlasAssetLoadContents, MissingFileFails) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  EXPECT_FALSE(atlas->load_contents("/does/not/exist.atlas"));
+}
+
+TEST(AtlasAssetLoadContents, InvalidJsonFails) {
+  auto path = write_temp_atlas("not json at all {{{");
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  EXPECT_FALSE(atlas->load_contents(path));
+}
+
+TEST(AtlasAssetLoadContents, MissingChannelsFails) {
+  auto path = write_temp_atlas(R"({"page_size": 4096, "images": [{"name": "a", "page": 0, "x": 0, "y": 0, "w": 8, "h": 8}]})");
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  EXPECT_FALSE(atlas->load_contents(path));
+}
+
+// ── material_asset::resolved_atlas()/set_image() end-to-end ────────────────
+
+namespace {
+
+// Mirrors test_asset_manager.cpp's asset_manager_fixture: a real
+// wish::context (sandboxed resource_dir) + asset_manager, so
+// material_asset::resolved_atlas() exercises its real asset_manager::load()
+// path, not a hand-constructed dynamic_ptr.
+struct MaterialAtlasResolutionTest : public ::testing::Test {
+  wish::sync_context_ptr sync_sess;
+  genie::asset_manager_ptr manager;
+  std::filesystem::path resource_dir;
+
+  void SetUp() override {
+    genie::register_engine_classes();
+    static std::atomic<uint32_t> next_id{1};
+    sync_sess = std::make_shared<wish::sync_context>(
+        std::in_place, std::make_unique<wish::context>(bdg::bison::key_t{next_id.fetch_add(1)}));
+    resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
+    manager = genie::asset_manager::instantiate(resource_dir, sync_sess);
+  }
+
+  std::string write_atlas(const std::string& rel_path, const std::string& contents) {
+    auto full = resource_dir / rel_path;
+    std::filesystem::create_directories(full.parent_path());
+    std::ofstream out(full, std::ios::trunc);
+    out << contents;
+    return rel_path;
+  }
+
+  genie::atlas_asset* wait_for_atlas(const std::string& path, std::chrono::milliseconds timeout) {
+    auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+      auto found = manager->find(path, "AtlasAsset"_key);
+      if (found && found->get_as<bdg::bison::key_t>("state"_key, bdg::bison::key_t{0U}).id != "loading"_key.id)
+        return dynamic_cast<genie::atlas_asset*>(found.get());
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return dynamic_cast<genie::atlas_asset*>(manager->find(path, "AtlasAsset"_key).get());
+  }
+};
+
+} // namespace
+
+TEST_F(MaterialAtlasResolutionTest, ResolvedAtlasLoadsAndCachesReferencedAtlas) {
+  write_atlas("textures/props.atlas", kValidManifest);
+
+  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
+  mat->set_image("textures/props.atlas#chair", *manager);
+
+  genie::atlas_asset* resolved = nullptr;
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (std::chrono::steady_clock::now() < deadline) {
+    resolved = mat->resolved_atlas(*manager);
+    if (resolved && resolved->get_as<bdg::bison::key_t>("state"_key, bdg::bison::key_t{0U}).id == "loaded"_key.id)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_NE(resolved, nullptr);
+  EXPECT_EQ(resolved->get_as<bdg::bison::key_t>("state"_key, bdg::bison::key_t{0U}).id, "loaded"_key.id);
+  EXPECT_TRUE(resolved->find_image("chair").has_value());
+  EXPECT_EQ(mat->image_name(), "chair");
+}
+
+TEST_F(MaterialAtlasResolutionTest, SetImageInvalidatesPreviouslyResolvedAtlas) {
+  write_atlas("textures/a.atlas", kValidManifest);
+  write_atlas("textures/b.atlas", kValidManifest);
+
+  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
+  mat->set_image("textures/a.atlas#chair", *manager);
+  wait_for_atlas("textures/a.atlas", std::chrono::seconds(2));
+  genie::atlas_asset* first = mat->resolved_atlas(*manager);
+  ASSERT_NE(first, nullptr);
+
+  mat->set_image("textures/b.atlas#chair", *manager);
+  wait_for_atlas("textures/b.atlas", std::chrono::seconds(2));
+  genie::atlas_asset* second = mat->resolved_atlas(*manager);
+  ASSERT_NE(second, nullptr);
+
+  // A raw set_asset_field_command-style field write would have left
+  // resolved_atlas_ pointed at the first atlas forever -- set_image() must
+  // invalidate the cache so the material actually picks up the new atlas.
+  EXPECT_NE(first, second);
+}
+
+TEST_F(MaterialAtlasResolutionTest, UnresolvableImageNameReturnsNullopt) {
+  write_atlas("textures/props.atlas", kValidManifest);
+  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
+  mat->set_image("textures/props.atlas#does_not_exist", *manager);
+  wait_for_atlas("textures/props.atlas", std::chrono::seconds(2));
+
+  genie::atlas_asset* atlas = mat->resolved_atlas(*manager);
+  ASSERT_NE(atlas, nullptr);
+  EXPECT_FALSE(atlas->find_image(mat->image_name()).has_value());
+}

@@ -279,17 +279,16 @@ by the same CI run, without needing real ARM/wasm hardware.
   purely a validity check; GPU upload happens later, on the render thread,
   via that same `get_or_load_texture()`-style cache re-decoding from the same
   path.
-- `class material_asset : public asset` — fields: `dynamic_ptr texture`
-  (reference to a `texture_asset`), `dynamic_ptr normal_texture` /
-  `dynamic_ptr depth_texture` (optional, default null, same reference
-  pattern as `texture`; consumed by the deferred rendering pipeline's
-  geometry pass, §12 — null means a flat `(0,0,1)` normal / zero depth
-  offset respectively), `float r, g, b, a` (tint), `bison::key_t
-  shader` (placeholder: there is no real per-material shader system yet —
-  the forward path always draws an alpha-blended textured quad, and the
-  deferred path (§12) uses one fixed pair of geometry/lighting shaders for
-  everything; `shader` remains reserved as the extension point for a
-  future per-material shader variant system).
+- `class material_asset : public asset` — fields: `std::string image`
+  (a `"<atlas path>#<image name>"` reference, §18.3; resolves to up to
+  three textures — albedo always, normal/depth only if the atlas image has
+  those channels, consumed by the deferred rendering pipeline's geometry
+  pass, §12 — a missing channel means a flat `(0,0,1)` normal / zero depth
+  offset respectively), `float r, g, b, a` (tint), `std::string
+  shader_name` (§16: an optional `shader_asset` reference customizing the
+  deferred geometry pass's fragment stage; unset means the forward path
+  always draws an alpha-blended textured quad and the deferred path uses
+  one fixed pair of geometry/lighting shaders).
 - `class font_asset : public asset` — field `std::string path` (relative
   TTF/OTF path, sandboxed the same way `texture_asset::path` is) and `float
   size` (default `16.0`, the base pixel size to rasterize at, before any
@@ -374,8 +373,8 @@ register in the `"genie"` namespace.
     `float scale_y` (default `1`), `float depth` (default `0`) — base depth
     for the deferred rendering pipeline's geometry pass (§12): final
     per-pixel depth is this value plus a per-pixel offset sampled from the
-    material's `depth_texture`, so overlapping quads interleave correctly
-    via a real depth test instead of draw order. Unlike position/rotation/
+    material's atlas image's depth channel (§18.3), so overlapping quads
+    interleave correctly via a real depth test instead of draw order. Unlike position/rotation/
     scale, `depth` has no dedicated setter — it doesn't affect the XY
     culling AABB `layer`'s quad-tree tracks, so there's nothing to mark
     dirty; read/write it as a plain field, like `mesh_component`'s
@@ -1369,13 +1368,13 @@ near/far depth normalization (§12.8 has the concrete gap this leaves).
   the new `layer::for_each_descendant()` (below). A deliberate v1 scope
   limit — the same "reusable but not yet needed" posture §7.2 already
   takes toward `layer` someday holding a second `quad_tree` for collision.
-- **`material_asset::normal_texture` / `depth_texture`** (§4) — optional,
-  default-null `texture_asset` references, resolved by the geometry pass
-  (§12.6) exactly like the existing `texture` field. A material that
-  doesn't set them gets a shared flat-normal/zero-depth-offset placeholder
-  (`deferred_capable_renderer::create_solid_texture()`, §12.4) instead of a
-  shader branch, so the fragment shader always samples three textures
-  unconditionally.
+- **`material_asset::"image"`** (§18.3) — a single atlas-image reference
+  resolving to up to three textures (albedo/normal/depth), resolved by the
+  geometry pass (§12.6). A material whose image (or atlas) has no
+  normal/depth channel gets a shared flat-normal/zero-depth-offset
+  placeholder (`deferred_capable_renderer::create_solid_texture()`, §12.4)
+  instead of a shader branch, so the fragment shader always samples three
+  textures unconditionally.
 - **`pose_component::depth`** (§5) — the geometry pass's base depth for an
   object's quad. No dedicated setter (see §5's rationale).
 - **`layer::for_each_descendant()`** (new) — visits every object in a
@@ -1566,16 +1565,16 @@ only the draw step differs.
 **Geometry pass**: `begin_gpu_pass({width, height, color_count=3,
 depth_stencil=true})` — three color attachments (albedo, normal,
 depth-as-color) plus a real depth-stencil target. For each visible mesh
-cell (same `layer::query(camera_rect)` traversal as §7.4): resolves
-`texture`/`normal_texture`/`depth_texture` (falling back to a shared flat-
-normal/zero-depth placeholder via `create_solid_texture()` when unset),
-reads `pose_component::"depth"` as the quad's base depth, builds 4
-`{clip_x, clip_y, u, v, base_depth}` vertices (world → screen, the same
-math `render_viewport_forward`'s `to_screen()` lambda uses, then screen →
-clip-space NDC), and issues one `draw_gpu()` call per cell (one draw call
-per quad in v1 — batching into one shared vertex buffer/draw call is a
-follow-on perf optimization, not required for correctness). The geometry
-fragment shader (§12.7) writes albedo·tint / normal / `base_depth +
+cell (same `layer::query(camera_rect)` traversal as §7.4): resolves the
+material's atlas image (§18.3, falling back to a shared flat-normal/zero-
+depth placeholder via `create_solid_texture()` for a channel the image
+doesn't have), reads `pose_component::"depth"` as the quad's base depth,
+builds 4 `{clip_x, clip_y, u, v, base_depth}` vertices (world → screen, the
+same math `render_viewport_forward`'s `to_screen()` lambda uses, then
+screen → clip-space NDC, with `u`/`v` lerped within the resolved image's
+atlas sub-rect), and appends them into a batch grouped by GPU state instead
+of issuing `draw_gpu()` per cell — §18.5 covers the batching itself. The
+geometry fragment shader (§12.7) writes albedo·tint / normal / `base_depth +
 depth_offset` to the three color targets *and* that same summed value as
 the real fragment depth output (`gl_FragDepth`) — this is the mechanism
 that makes two overlapping quads interleave by actual depth instead of
@@ -1629,14 +1628,14 @@ the shader stage to stay unique.
 ### 12.8 Open items
 
 - **No world-space near/far depth normalization.** The geometry fragment
-  shader writes `pose_component::depth + depth_texture offset` directly to
+  shader writes `pose_component::depth + depth-channel offset` directly to
   `gl_FragDepth`, with no remapping step. SDL_GPU's Vulkan backend clamps
   an out-of-`[0,1]` depth output before the depth test runs — a value that
   clamps to `1.0` (the depth-stencil target's clear value) fails a strict
   `LESS` comparison against that same `1.0` and is silently discarded (this
   was hit and diagnosed during manual verification, §12.9). Every
   `pose_component::depth` feeding this pipeline must currently stay within
-  roughly `[0, 1]` minus the `depth_texture`'s own maximum sampled offset.
+  roughly `[0, 1]` minus the depth channel's own maximum sampled offset.
   A real fix would normalize world/scene depth into `[0,1]` via a
   configured near/far range (e.g. a per-`Viewport` or per-scene setting)
   before the fragment shader's final write — not implemented yet.
@@ -1647,7 +1646,7 @@ the shader stage to stay unique.
   get a positive `N·L` at all (a light "level with" a flat, unlit surface
   in the depth axis gets exactly `N·L ≈ 0`). This is mathematically
   consistent with treating depth as a real spatial axis (which is what
-  makes real depth-varying relief via `depth_texture` meaningful) but is a
+  makes real depth-varying relief via the depth channel meaningful) but is a
   non-obvious authoring constraint for scene builders — worth revisiting
   if it proves confusing in practice, but not changed here since it's a
   legitimate consequence of §12.6's design, not a bug.
@@ -1666,10 +1665,9 @@ the shader stage to stay unique.
   suite (§12.9) is the always-run correctness net and needs neither a GPU
   nor even `sdl3_gpu_renderer` itself — only `GENIE_ENABLE_SDL3_GPU=ON`
   (i.e. `glslc`) to compile the deferred code path it exercises.
-- **Batching.** One `draw_gpu()` call per visible mesh cell in the geometry
-  pass (§12.6) — fine for this iteration's scene sizes, but a real
-  performance pass would batch multiple cells sharing a pipeline into one
-  vertex/index buffer and draw call.
+- **Batching** — done, see §18.5. Cells sharing a pipeline/texture-set/
+  uniform state now accumulate into one shared vertex/index buffer and one
+  `draw_gpu()` call per batch instead of per cell.
 - **Web deferred backend** — done, see §12.10. As predicted here,
   `deferred_capable_renderer` (§12.4) needed no change: `web_deferred_renderer`
   implements the same five methods alongside `wish::web_renderer`. It turned
@@ -3307,3 +3305,206 @@ processed, empty/missing `assets_dir`); and the shader toolchain itself
 against a real `glslc` (valid compile + manifest round-trip through the
 same JSON parsing `shader_asset` uses, ES300 passthrough, missing-role and
 invalid-GLSL failure paths leaving no partial `.spv` behind).
+
+## 18. Texture atlases & draw-call batching
+
+### 18.1 Motivation & scope
+
+§12.6 flagged the deferred geometry pass's per-quad `draw_gpu()` call as "one
+draw call per quad in v1 -- batching ... is a follow-on perf optimization,"
+and the forward path has the same problem for a different reason: every
+object with its own PNG forces its own texture-sampler bind, which also
+defeats ImGui's own same-texture `ImDrawCmd` merging. Both are addressed
+together, because the second only pays off once the first exists -- there's
+nothing to batch across if every object legitimately uses a different
+texture. This section adds a second toolchain (§17's pipeline, now proven
+out by the shader toolchain) that packs many small per-object images into a
+few large **texture atlas** pages, and changes both render paths to group
+quads by resolved GPU state and submit one draw per group.
+
+### 18.2 `"texture_atlas"` toolchain (`src/toolchains/texture_atlas_toolchain.hpp/.cpp`)
+
+Registered alongside `"shader"`, same `toolchain::process()` shape. Its one
+`"sources"` entry names a **directory** of loose source PNGs, not a single
+file -- the one place this section extends the toolchain framework itself:
+`asset_processor.cpp`'s `compute_signature()` now special-cases a tracked
+path that `is_directory()`, hashing a sorted `(relative name, mtime, size)`
+listing of everything inside instead of calling `file_size()` on the
+directory itself (undefined behavior there) -- a generic extension any
+future whole-folder-baking toolchain benefits from, not an atlas-specific
+special case.
+
+**Naming convention.** Each source file is named
+`<base>_<channel>[_<anim>_<frame>]`, where `channel` is the first token
+matching `{color, albedo, normal, depth}` (`color`/`albedo` are the same
+channel) scanning left to right -- e.g. `chair_color.png`,
+`chair_normal.png`, `enemy_color_attack_01.png`. `parse_atlas_image_name()`
+is a small, independently unit-tested pure function; every source file
+sharing a `(base, anim, frame)` tuple is one **logical image**, and only its
+albedo/color file is required -- a logical image with no albedo is a
+toolchain error, matching how a `material_asset` with no image behaves
+already. `anim`/`frame` are recorded in the manifest but not yet played back
+-- this section only needed the naming/manifest shape to not have to be
+revisited when animated-texture playback is eventually built.
+
+**Packing.** Vendors `stb_rect_pack.h`/`stb_image.h`/`stb_image_write.h`/
+`stb_image_resize2.h` from `extern/wish/extern/stb` (no duplicate copy) via
+one `src/toolchains/stb_impl.cpp` translation unit defining every
+`STB_*_IMPLEMENTATION` macro once, linked `PRIVATE` into `genie_toolchains`.
+`stbrp_pack_rects()` packs every logical image's pixel size (from its
+albedo file) largest-first, opening additional `page_size × page_size`
+pages as needed. **The same packed rect is reused for every channel of a
+logical image** -- this is what makes albedo/normal/depth UV-identical per
+material, and is the actual point of packing against albedo sizes once
+rather than per-channel: a channel image whose own pixel dimensions don't
+match its logical image's albedo size is resampled into that rect via
+`stbir_resize_uint8_linear()` rather than rejected (the real demo content
+this shipped with -- large albedo textures paired with small hand-authored
+normal maps -- needed this; an exact-match requirement would have blocked
+migrating it). A channel with no contributing image anywhere in the atlas
+gets no page file at all.
+
+Outputs, all `.gitignore`d like the shader toolchain's `.spv`s: `<name>
+.albedo.<n>.png`/`.normal.<n>.png`/`.depth.<n>.png` (packed pages),
+`<name>.thumbnails/<image>.png` (a small downscaled crop per logical image,
+so the Asset window (§18.4) never has to sample a sub-rect out of a shared
+page for a preview), and `<name>.atlas` -- hand-written JSON (not routed
+through `bison::extensions::to_json()`, same rationale as §17.2's `.meta`
+schema: pixel rects, not pre-divided UVs, so no float-precision choice gets
+baked into the file format):
+
+```json
+{
+  "page_size": 4096,
+  "channels": { "albedo": 1, "normal": 1, "depth": 0 },
+  "images": {
+    "chair": { "page": 0, "x": 0, "y": 0, "w": 128, "h": 128 }
+  }
+}
+```
+
+### 18.3 Runtime: `atlas_asset` + `material_asset::"image"`
+
+`atlas_asset` (`src/assets/atlas_asset.hpp/.cpp`) is a new `asset` subclass,
+registered `"AtlasAsset"`. `load_contents()` parses the `.atlas` JSON on
+`asset_manager`'s background worker (same "index only, no pixels touched
+here" discipline `texture_asset::load_contents()` follows) into
+`page_size`, a per-channel page count, and a `name -> {page, normalized uv}`
+map -- UVs computed once at parse time from the manifest's pixel rects.
+Page *textures* are resolved lazily on the render thread, exactly like
+`resolve_texture()` already resolves a `texture_asset`'s single texture,
+but keyed by `(channel, page index)` via a small per-instance cache on the
+`atlas_asset` itself (`resolve_atlas_page_texture()`,
+`genie_ui_renderer.cpp`) rather than through another `texture_asset`
+wrapper -- an atlas page has no standalone on-disk asset identity a
+material would reference directly.
+
+`material_asset` (`src/assets/material_asset.hpp/.cpp`) had its
+`"texture"`/`"normal_texture"`/`"depth_texture"` `dynamic_ptr` fields
+**removed outright** (no backward-compat shim -- every construction site,
+including `app/main.cpp`'s demo scene, was migrated in the same change) and
+replaced with a single `"image"` `std::string` field:
+`"<sandbox-relative atlas path>#<image name>"`
+(`split_atlas_reference()`), the same "name, not a `dynamic_ptr`" shape
+`"material_name"`/`"shader_name"` already use so that two materials
+referencing the same atlas image share the *atlas's* one cached instance.
+`resolved_atlas(asset_manager&)` follows `resolved_shader()`'s existing
+lazy-cache-invalidate-on-name-change pattern (cache keyed by the `"image"`
+string, torn down and re-`load()`ed when `set_image()` changes it); unlike
+`resolved_shader()`, it calls `asset_manager::load()` rather than `find()`,
+since (unlike a shader, which the material's own containing scene has
+almost always already triggered a load for by the time a material needs
+it) an atlas may never have been referenced by anything else yet.
+`shader_textures`/`shader_params` (§16's per-shader custom slots) are
+untouched -- they still reference plain `texture_asset`s; this section only
+touches the fixed albedo/normal/depth path.
+
+### 18.4 Editor integration
+
+**Asset window** (`src/editor/asset_window.hpp/.cpp`): `refresh_from_disk()`
+now runs a first pass that finds every `*.atlas` file, parses it, and turns
+each contained logical image into its own tile -- `drag_class = "AtlasImage"`
+(distinct from `"TextureAsset"`, so the Inspector's drop handler can tell
+"assign a whole `texture_asset`" apart from "write an `atlas#name`
+string"), payload `"<atlas path>#<image name>"`, thumbnail pointed at the
+toolchain's own per-image crop (§18.2) rather than a shared page. The
+atlas's own page/thumbnail files are excluded from the ordinary flat
+listing -- they're atlas-internal data, not independently browsable assets.
+No collapse/expand tree widget, mirroring §9's "flat list, not a real
+tree" choice for component sections: a `Label` header row per atlas
+followed inline by its image tiles in the same flat grid.
+
+**Inspector** (`src/editor/inspector_window.hpp/.cpp`):
+`build_material_fields()`'s three `is<dynamic_ptr>()` texture branches
+disappeared for free (those fields no longer exist on the prototype). A new
+`is_image_field` special case, parallel to the existing `is_shader_name`
+one, renders the `"image"` field as a drop-target `Button` (not a plain
+`InputText` -- a `#`-composite reference should be drag-assigned, not
+hand-typed) showing `"Current: <ref or (none)>"`, tracked in
+`material_image_widgets_`. Dropping an `"AtlasImage"`-class payload commits
+through a new `set_material_image_command` (`editor_command.hpp/.cpp`,
+mirrors `set_material_shader_command`) rather than the generic
+`set_asset_field_command` used for other asset fields -- only
+`material_asset::set_image()` invalidates the resolved-atlas cache, the
+same reason `"shader_name"` gets its own dedicated command instead of the
+generic one.
+
+### 18.5 Draw-call batching (`genie_ui_renderer.cpp`)
+
+**Forward path** (`render_viewport_forward()`). ImGui already merges
+consecutive `AddImageQuad()` calls sharing one texture into a single
+`ImDrawCmd` -- not a new assumption, confirmed existing behavior. Today's
+per-layer quad-tree query order is arbitrary with respect to texture, so
+merging rarely spanned more than a couple of adjacent cells. Fix: **within
+each layer** (layer order itself stays back-to-front -- layers are still
+the real compositing boundary here, no depth buffer exists in forward
+mode), collect the query result into resolved per-cell draw data, UV
+computed as a lerp *within* the resolved atlas image's sub-rect rather than
+against the full `0..1` range, `std::stable_sort` by resolved albedo
+texture id, then emit the existing `AddImageQuad()` calls in that order.
+Objects within one layer already have "no particular guaranteed order" per
+§5 -- reordering by texture is consistent with that existing contract.
+
+**Deferred path** (`render_viewport_deferred()`) -- the real batching win,
+and the one §12.6 called out by name, needing **no interface change**:
+`deferred_capable_renderer::draw_gpu()` already accepted an arbitrary
+vertex/index count, it was only ever *called* one quad at a time. A
+`geometry_batch_key` (pipeline id + resolved texture ids + uniform bytes,
+FNV-1a hashed the same way `sdl3_gpu_renderer.cpp`'s own pipeline cache
+already hashes content) accumulates every visible quad's 4 vertices/6
+indices into a shared `geometry_batch` instead of calling `draw_gpu()`
+per-quad; `append_geometry_quad()` starts a new chunk of the same key once
+appending would exceed the 16-bit index limit (`kMaxQuadsPerBatch =
+16000`). Because the deferred path's overlap correctness comes from a real
+depth test (`gl_FragDepth`, §12.6) rather than draw order, quads can be
+freely reordered and merged **across layers**, not just within one -- a
+strictly larger batching opportunity than the forward path gets. After the
+full scene walk, one `draw_gpu()` call is issued per accumulated batch
+instead of per quad. Since `web_deferred_renderer`'s `draw_gpu()` override
+already forwards the same generic `vertices`/`indices` vectors straight
+into `encode_geometry_draw()`, this collapses the web backend's per-quad
+`GEOMETRY_DRAW` WebSocket messages into one-per-batch too, with no changes
+needed in `web_deferred_renderer.cpp`/`web_gbuffer_protocol.*`.
+
+Per-vertex tint in the deferred path and true GPU instancing
+(`instance_count` stays `1`) remain out of scope, same as before this
+section -- a shared vertex buffer per batch already collapses the
+bottleneck this section targeted (draw-call count, i.e. distinct GPU
+states), not per-vertex bandwidth.
+
+### 18.6 Demo content migration
+
+`app/main.cpp`'s demo scene builder moved its source images into
+`assets/textures/demo/` (`_color`/`_normal`/`_depth` suffixes) plus a
+`demo.meta` (`"toolchain": "texture_atlas"`), and now calls
+`material_asset::set_image("textures/demo.atlas#<name>", ...)` instead of
+constructing `texture_asset` instances by hand. The deferred-lighting demo
+pair (tint/normal/depth showcase) was given its own dedicated atlas images
+(`Tree`/`Character`/`Shaded`), decoupled from the flat grid icons
+(`Genie`/`Bison`/`Wish`/`BinaryDice`, albedo-only) -- reusing one set of
+images for both was tried first and produced a visually-black quad for one
+grid icon, root-caused (via direct atlas-page pixel inspection and
+per-quad-vs-batched A/B testing, ruling out both the atlas UV math and the
+batching change itself) to the grid icon inheriting lighting-oriented
+normal-map data never designed for its own world position, not a bug in
+this section's atlas/batching code.

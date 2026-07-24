@@ -10,8 +10,8 @@
 // rather than extending test_genie_ui_renderer.cpp's suite.
 #include <gtest/gtest.h>
 
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/material_asset.hpp"
-#include "src/assets/texture_asset.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
@@ -29,6 +29,7 @@
 
 #include <imgui.h>
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -36,6 +37,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace bdg::bison;
@@ -207,31 +209,61 @@ class GizmoTest : public ::testing::Test {
     return id;
   }
 
-  // Writes (once per test) a 2x1, 32-bit uncompressed TGA into the session's
-  // sandbox: texel 0 (left, u in [0, 0.5)) is fully transparent, texel 1
-  // (right, u in [0.5, 1]) is fully opaque white. TGA is hand-encodable as
-  // raw bytes (18-byte header + raw BGRA pixel data) -- unlike PNG, it needs
-  // no compression library -- and stb_image decodes it natively.
+  // Writes (once per test) a 2x2, 32-bit uncompressed TGA directly at this
+  // atlas's own "albedo" page path (atlas_page_relative_path(), so it's
+  // exactly what resolve_atlas_page_texture() looks up -- no separate
+  // packing step needed, this test IS the whole page) into the session's
+  // sandbox: the left column (u in [0, 0.5)) is fully transparent, the
+  // right column (u in [0.5, 1]) is fully opaque white, both rows alike.
+  // TGA is hand-encodable as raw bytes (18-byte header + raw BGRA pixel
+  // data) -- unlike PNG, it needs no compression library -- and stb_image
+  // decodes it natively regardless of the ".png" filename this atlas
+  // convention requires (format is sniffed from content, not the
+  // extension). Also writes the matching .atlas manifest (one image,
+  // "obj", spanning the whole 2x2 page) required for
+  // material_asset::resolved_atlas()/atlas_asset::find_image() to resolve
+  // it at all.
   void ensure_half_transparent_texture() {
     auto dir = ctx_->resource_dir / "textures";
     std::filesystem::create_directories(dir);
-    auto path = dir / "half_transparent.tga";
-    if (std::filesystem::exists(path))
-      return;
-    std::ofstream file(path, std::ios::binary);
-    const unsigned char header[18] = {
-        0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        2, 0, // width = 2
-        1, 0, // height = 1
-        32,   // bits per pixel
-        8,    // 8 alpha bits, origin bottom-left, left-to-right
-    };
-    file.write(reinterpret_cast<const char*>(header), sizeof(header));
-    const unsigned char pixels[8] = {
-        0, 0, 0, 0,         // texel 0 (left): transparent (BGRA)
-        255, 255, 255, 255, // texel 1 (right): opaque white (BGRA)
-    };
-    file.write(reinterpret_cast<const char*>(pixels), sizeof(pixels));
+    auto path = dir / "half_transparent.albedo.0.png";
+    if (!std::filesystem::exists(path)) {
+      std::ofstream file(path, std::ios::binary);
+      const unsigned char header[18] = {
+          0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          2, 0, // width = 2
+          2, 0, // height = 2
+          32,   // bits per pixel
+          8,    // 8 alpha bits, origin bottom-left, left-to-right
+      };
+      file.write(reinterpret_cast<const char*>(header), sizeof(header));
+      const unsigned char pixels[16] = {
+          0, 0, 0, 0,         // row 0, col 0 (left): transparent (BGRA)
+          255, 255, 255, 255, // row 0, col 1 (right): opaque white (BGRA)
+          0, 0, 0, 0,         // row 1, col 0 (left): transparent (BGRA)
+          255, 255, 255, 255, // row 1, col 1 (right): opaque white (BGRA)
+      };
+      file.write(reinterpret_cast<const char*>(pixels), sizeof(pixels));
+    }
+
+    auto atlas_path = dir / "half_transparent.atlas";
+    if (!std::filesystem::exists(atlas_path)) {
+      std::ofstream atlas_file(atlas_path, std::ios::trunc);
+      atlas_file << "{\"page_size\": 2, \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
+                    "\"images\": [{\"name\": \"obj\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 2, \"h\": 2}]}";
+    }
+
+    // atlas_asset::load_contents() runs for real on asset_manager's
+    // background worker (unlike GPU texture resolution) -- wait for it so
+    // every caller's first resolved_atlas() call already finds it loaded.
+    ctx_->asset_manager->load("textures/half_transparent.atlas", "AtlasAsset"_key);
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline) {
+      auto found = ctx_->asset_manager->find("textures/half_transparent.atlas", "AtlasAsset"_key);
+      if (found && found->get_as<bison::key_t>("state"_key, bison::key_t{0U}).id != "loading"_key.id)
+        return;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
   }
 
   // Adds an object with Pose+Mesh+Material components (a 20x20 single-cell
@@ -244,13 +276,10 @@ class GizmoTest : public ::testing::Test {
       const std::string& name, float x, float y, float depth = 0.0f, float tint_a = 1.0f) {
     ensure_half_transparent_texture();
 
-    auto tex = std::dynamic_pointer_cast<genie::texture_asset>(
-        ctx_->asset_manager->load("textures/half_transparent.tga", "TextureAsset"_key));
-
     std::string mat_name = "materials/" + name + ".mat";
     auto mat = std::dynamic_pointer_cast<genie::material_asset>(
         ctx_->asset_manager->load(mat_name, "MaterialAsset"_key));
-    (*mat)["texture"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
+    mat->set_image("textures/half_transparent.atlas#obj", *ctx_->asset_manager);
     (*mat)["a"_key] = tint_a;
 
     auto obj = genie::object::create(name);

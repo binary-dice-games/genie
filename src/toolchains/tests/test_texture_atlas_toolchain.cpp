@@ -1,0 +1,314 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/toolchains/asset_meta.hpp"
+#include "src/toolchains/tests/test_support.hpp"
+#include "src/toolchains/texture_atlas_toolchain.hpp"
+
+#include <stb_image.h>
+#include <stb_image_write.h>
+
+#include <fstream>
+#include <vector>
+
+namespace toolchains = bdg::genie::toolchains;
+using namespace bdg::bison;
+
+// ── Naming convention parser ──────────────────────────────────────────────
+
+TEST(ParseAtlasImageName, PlainAlbedo) {
+  auto p = toolchains::parse_atlas_image_name("chair_color");
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(p->base_name, "chair");
+  EXPECT_EQ(p->channel, toolchains::atlas_channel::Albedo);
+  EXPECT_TRUE(p->anim_name.empty());
+  EXPECT_EQ(p->frame, -1);
+}
+
+TEST(ParseAtlasImageName, AlbedoSpelledOut) {
+  auto p = toolchains::parse_atlas_image_name("chair_albedo");
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(p->channel, toolchains::atlas_channel::Albedo);
+}
+
+TEST(ParseAtlasImageName, Normal) {
+  auto p = toolchains::parse_atlas_image_name("chair_normal");
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(p->base_name, "chair");
+  EXPECT_EQ(p->channel, toolchains::atlas_channel::Normal);
+}
+
+TEST(ParseAtlasImageName, Depth) {
+  auto p = toolchains::parse_atlas_image_name("chair_depth");
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(p->channel, toolchains::atlas_channel::Depth);
+}
+
+TEST(ParseAtlasImageName, BaseNameWithUnderscore) {
+  auto p = toolchains::parse_atlas_image_name("big_chair_color");
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(p->base_name, "big_chair");
+  EXPECT_EQ(p->channel, toolchains::atlas_channel::Albedo);
+}
+
+TEST(ParseAtlasImageName, AnimationFrame) {
+  auto p = toolchains::parse_atlas_image_name("enemy_color_attack_01");
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(p->base_name, "enemy");
+  EXPECT_EQ(p->channel, toolchains::atlas_channel::Albedo);
+  EXPECT_EQ(p->anim_name, "attack");
+  EXPECT_EQ(p->frame, 1);
+  EXPECT_EQ(toolchains::atlas_logical_image_name(*p), "enemy_attack_01");
+}
+
+TEST(ParseAtlasImageName, AnimationFrameNormalChannel) {
+  auto p = toolchains::parse_atlas_image_name("enemy_normal_attack_01");
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(p->channel, toolchains::atlas_channel::Normal);
+  EXPECT_EQ(p->anim_name, "attack");
+  EXPECT_EQ(p->frame, 1);
+}
+
+TEST(ParseAtlasImageName, NoChannelTokenIsRejected) {
+  EXPECT_FALSE(toolchains::parse_atlas_image_name("chair").has_value());
+}
+
+TEST(ParseAtlasImageName, ChannelTokenAloneIsRejected) {
+  EXPECT_FALSE(toolchains::parse_atlas_image_name("color").has_value());
+}
+
+TEST(ParseAtlasImageName, NonNumericSuffixFoldsIntoAnimNameWithNoFrame) {
+  auto p = toolchains::parse_atlas_image_name("door_color_open");
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(p->base_name, "door");
+  EXPECT_EQ(p->anim_name, "open");
+  EXPECT_EQ(p->frame, -1);
+}
+
+// ── End-to-end packing ─────────────────────────────────────────────────────
+
+namespace {
+
+void write_solid_png(const std::filesystem::path& path, int w, int h, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+  std::vector<uint8_t> pixels(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+  for (size_t i = 0; i < pixels.size(); i += 4) {
+    pixels[i + 0] = r;
+    pixels[i + 1] = g;
+    pixels[i + 2] = b;
+    pixels[i + 3] = a;
+  }
+  ASSERT_TRUE(stbi_write_png(path.string().c_str(), w, h, 4, pixels.data(), w * 4));
+}
+
+struct TextureAtlasToolchainTest : public ::testing::Test {
+  std::filesystem::path images_dir;
+  std::filesystem::path output_dir;
+  toolchains::texture_atlas_toolchain toolchain;
+
+  void SetUp() override {
+    std::string label = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    images_dir = toolchains::test::make_temp_dir(label + "_images");
+    output_dir = toolchains::test::make_temp_dir(label + "_out");
+  }
+
+  void TearDown() override {
+    std::error_code ec;
+    std::filesystem::remove_all(images_dir, ec);
+    std::filesystem::remove_all(output_dir, ec);
+  }
+
+  // Mirrors ShaderToolchainTest::make_input() (test_shader_toolchain.cpp):
+  // builds a real .meta file and parses it via parse_asset_meta() rather
+  // than hand-constructing a bison::dynamic_ptr, so this test exercises the
+  // same "toolchain-specific fields read straight out of the parsed .meta"
+  // path process() actually runs in production.
+  toolchains::toolchain_input make_input(int32_t page_size = 256) {
+    std::filesystem::path meta_path = output_dir / "atlas.meta";
+    std::ofstream meta_file(meta_path, std::ios::trunc);
+    meta_file << "{\"toolchain\": \"texture_atlas\", \"sources\": [{\"role\": \"images\", \"path\": \""
+              << images_dir.string() << "\"}], \"output_name\": \"atlas\", \"page_size\": " << page_size << "}";
+    meta_file.close();
+    std::string error;
+    auto meta = toolchains::parse_asset_meta(meta_path, error);
+    EXPECT_TRUE(meta.has_value()) << error;
+    return toolchains::toolchain_input{meta->output_name, meta->raw, {{"images", images_dir}}, output_dir};
+  }
+};
+
+} // namespace
+
+TEST_F(TextureAtlasToolchainTest, PacksAlbedoOnlyImagesAndWritesManifest) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  write_solid_png(images_dir / "table_color.png", 8, 8, 0, 255, 0, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+
+  EXPECT_TRUE(std::filesystem::exists(output_dir / "atlas.albedo.0.png"));
+  EXPECT_FALSE(std::filesystem::exists(output_dir / "atlas.normal.0.png"));
+  EXPECT_FALSE(std::filesystem::exists(output_dir / "atlas.depth.0.png"));
+  EXPECT_TRUE(std::filesystem::exists(output_dir / "atlas.thumbnails" / "chair.png"));
+  EXPECT_TRUE(std::filesystem::exists(output_dir / "atlas.thumbnails" / "table.png"));
+  ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.atlas"));
+
+  std::ifstream manifest_file(output_dir / "atlas.atlas");
+  std::string manifest_text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  auto manifest = extensions::from_json(manifest_text);
+  ASSERT_NE(manifest, nullptr);
+  EXPECT_EQ(manifest->get_as<int32_t>("page_size"_key, 0), 256);
+
+  auto* channels = manifest->findField<dynamic_ptr>("channels"_key);
+  ASSERT_NE(channels, nullptr);
+  EXPECT_EQ((*channels)->get_as<int32_t>("albedo"_key, -1), 1);
+  EXPECT_EQ((*channels)->get_as<int32_t>("normal"_key, -1), 0);
+  EXPECT_EQ((*channels)->get_as<int32_t>("depth"_key, -1), 0);
+
+  auto* images = manifest->findField<dynamic_ptr>("images"_key);
+  ASSERT_NE(images, nullptr);
+  ASSERT_EQ((*images)->size(), 2u);
+}
+
+TEST_F(TextureAtlasToolchainTest, SharesLayoutAcrossAlbedoNormalDepthChannels) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  write_solid_png(images_dir / "chair_normal.png", 8, 8, 10, 20, 30, 255);
+  write_solid_png(images_dir / "chair_depth.png", 8, 8, 40, 40, 40, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+
+  ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.normal.0.png"));
+  ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.depth.0.png"));
+
+  std::ifstream manifest_file(output_dir / "atlas.atlas");
+  std::string manifest_text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  auto manifest = extensions::from_json(manifest_text);
+  auto* images = manifest->findField<dynamic_ptr>("images"_key);
+  ASSERT_NE(images, nullptr);
+  ASSERT_EQ((*images)->size(), 1u);
+  field& first = (**images)[0];
+  ASSERT_TRUE(first.is<dynamic_ptr>());
+  auto chair = first.as<dynamic_ptr>();
+  int page = chair->get_as<int32_t>("page"_key, -1);
+  int x = chair->get_as<int32_t>("x"_key, -1);
+  int y = chair->get_as<int32_t>("y"_key, -1);
+  ASSERT_GE(page, 0);
+
+  // The albedo/normal/depth pages must agree on the packed rect: sample the
+  // recorded (page, x, y) from each page image and confirm it matches the
+  // corresponding solid source color.
+  int w = 0, h = 0, comp = 0;
+  unsigned char* albedo = stbi_load((output_dir / "atlas.albedo.0.png").string().c_str(), &w, &h, &comp, 4);
+  ASSERT_NE(albedo, nullptr);
+  size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4;
+  EXPECT_EQ(albedo[idx + 0], 255);
+  EXPECT_EQ(albedo[idx + 1], 0);
+  EXPECT_EQ(albedo[idx + 2], 0);
+  stbi_image_free(albedo);
+
+  unsigned char* normal = stbi_load((output_dir / "atlas.normal.0.png").string().c_str(), &w, &h, &comp, 4);
+  ASSERT_NE(normal, nullptr);
+  EXPECT_EQ(normal[idx + 0], 10);
+  EXPECT_EQ(normal[idx + 1], 20);
+  EXPECT_EQ(normal[idx + 2], 30);
+  stbi_image_free(normal);
+
+  unsigned char* depth = stbi_load((output_dir / "atlas.depth.0.png").string().c_str(), &w, &h, &comp, 4);
+  ASSERT_NE(depth, nullptr);
+  EXPECT_EQ(depth[idx + 0], 40);
+  stbi_image_free(depth);
+}
+
+TEST_F(TextureAtlasToolchainTest, MismatchedChannelResolutionIsResampledNotRejected) {
+  // A normal/depth source doesn't need to be authored at its logical
+  // image's exact albedo resolution -- content authors realistically won't
+  // always match pixel-for-pixel, so a mismatch is resampled to fit rather
+  // than a toolchain error.
+  write_solid_png(images_dir / "chair_color.png", 32, 32, 200, 0, 0, 255);
+  write_solid_png(images_dir / "chair_normal.png", 4, 4, 10, 20, 30, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+  ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.normal.0.png"));
+
+  std::ifstream manifest_file(output_dir / "atlas.atlas");
+  std::string manifest_text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  auto manifest = extensions::from_json(manifest_text);
+  auto* images = manifest->findField<dynamic_ptr>("images"_key);
+  ASSERT_NE(images, nullptr);
+  ASSERT_EQ((*images)->size(), 1u);
+  field& first = (**images)[0];
+  auto chair = first.as<dynamic_ptr>();
+  // Sample the rect's center, well clear of its 1px clamped padding border.
+  int cx = chair->get_as<int32_t>("x"_key, 0) + chair->get_as<int32_t>("w"_key, 0) / 2;
+  int cy = chair->get_as<int32_t>("y"_key, 0) + chair->get_as<int32_t>("h"_key, 0) / 2;
+
+  int w = 0, h = 0, comp = 0;
+  unsigned char* normal = stbi_load((output_dir / "atlas.normal.0.png").string().c_str(), &w, &h, &comp, 4);
+  ASSERT_NE(normal, nullptr);
+  // A uniform-color source resampled to any size stays that same color, so
+  // the packed rect's resampled content is still checkable exactly.
+  size_t idx = (static_cast<size_t>(cy) * static_cast<size_t>(w) + static_cast<size_t>(cx)) * 4;
+  EXPECT_EQ(normal[idx + 0], 10);
+  EXPECT_EQ(normal[idx + 1], 20);
+  EXPECT_EQ(normal[idx + 2], 30);
+  stbi_image_free(normal);
+}
+
+TEST_F(TextureAtlasToolchainTest, OpensAdditionalPageWhenFirstPageFills) {
+  // Four 200x200 images can't all fit on one 256x256 page -- forces a
+  // second page to be opened.
+  write_solid_png(images_dir / "a_color.png", 200, 200, 255, 0, 0, 255);
+  write_solid_png(images_dir / "b_color.png", 200, 200, 0, 255, 0, 255);
+  write_solid_png(images_dir / "c_color.png", 200, 200, 0, 0, 255, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256), outputs, error)) << error;
+
+  EXPECT_TRUE(std::filesystem::exists(output_dir / "atlas.albedo.0.png"));
+  EXPECT_TRUE(std::filesystem::exists(output_dir / "atlas.albedo.1.png"));
+}
+
+TEST_F(TextureAtlasToolchainTest, ImageTooLargeForPageFailsCleanly) {
+  write_solid_png(images_dir / "huge_color.png", 300, 300, 255, 0, 0, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(make_input(256), outputs, error));
+  EXPECT_FALSE(error.empty());
+}
+
+TEST_F(TextureAtlasToolchainTest, MissingAlbedoFailsCleanly) {
+  write_solid_png(images_dir / "chair_normal.png", 8, 8, 10, 20, 30, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(make_input(), outputs, error));
+  EXPECT_FALSE(error.empty());
+}
+
+TEST_F(TextureAtlasToolchainTest, UnrecognizedFileNameFailsCleanly) {
+  write_solid_png(images_dir / "mystery.png", 8, 8, 1, 2, 3, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(make_input(), outputs, error));
+  EXPECT_FALSE(error.empty());
+}
+
+TEST_F(TextureAtlasToolchainTest, NotADirectorySourceFailsCleanly) {
+  auto file_path = toolchains::test::make_temp_dir("not_a_dir_holder") / "x";
+  std::ofstream f(file_path, std::ios::trunc);
+  f << "not a directory";
+  f.close();
+
+  toolchains::toolchain_input input{"atlas", {}, {{"images", file_path}}, output_dir};
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(input, outputs, error));
+  EXPECT_FALSE(error.empty());
+}

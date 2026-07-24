@@ -1366,3 +1366,75 @@ call sites were instead verified by code review and by the fact that
 logic end-to-end via hand-constructed `"dropped"` events — the same
 established precedent `inspector_window`'s own asset-drop tests (§12) set
 for exactly this class of interaction.
+
+## 14. Texture atlases in the Asset window + Inspector (Iteration 13)
+
+§18 (root `DESIGN.md`) replaces `material_asset`'s three fixed texture
+fields with a single `"image"` string referencing an image packed inside a
+build-time-baked `*.atlas` manifest, and adds draw-call batching to the
+render loop. This section covers the two editor-side pieces that change:
+what the Asset window shows for an atlas, and how the Inspector's Image
+field accepts a drop. Both build directly on §12's original drag-and-drop
+plumbing — no new wish primitive was needed this time (unlike §12.4's
+`TableRow`-drop fix or §13.1's own wish prerequisite).
+
+### 14.1 Asset window: an atlas becomes a row of tiles, not a file
+
+`refresh_from_disk()` (§12.1/§12.2) still lists `resource_dir` flatly with
+no real tree widget — that "flat list, not a tree" choice (§9's own
+component-section rationale, referenced again here) extends to atlases
+rather than getting a new expand/collapse mechanism. Concretely: a first
+pass over `resource_dir` finds every `*.atlas` file, parses its JSON
+manifest, and for each contained logical image appends one `asset_entry`
+with `drag_class = "AtlasImage"` (a new class, distinct from `"TextureAsset"`
+— §12.2's `"<class>|<path>"` payload convention already supported an
+arbitrary class string, so this needed no payload-format change) and
+`relative_path = "<atlas path>#<image name>"` (`atlas_asset.hpp`'s
+`split_atlas_reference()` form). The atlas's own packed page images and
+per-image thumbnail crops (the texture-atlas toolchain's own outputs, root
+`DESIGN.md` §18.2) are excluded from the ordinary flat listing in the same
+pass — they're atlas-internal data, not independently meaningful assets a
+user would ever want to drag on their own. §12.1's "only `texture_asset`
+has a real on-disk representation" is no longer quite true — atlases are a
+second kind — but the practical consequence §12.1 flagged (assets without a
+recognized shape get an empty, non-draggable `drag_class`) is unchanged.
+
+### 14.2 Inspector: the Image field is a drop target, not a dynamic_ptr button
+
+§12.3's `is<bison::dynamic_ptr>()` branch (rendering `MaterialAsset::
+"texture"` as a drop-target `Button`) no longer applies to the image
+field — `"image"` is a `std::string`, not a `dynamic_ptr`, per root
+`DESIGN.md` §18.3's rationale (the same "name, not an eagerly-resolved
+reference" shape `"material_name"`/`"shader_name"` already use). A new
+`is_image_field` special case in `build_material_fields()` renders it the
+same way regardless — a `Button` showing `"Current: <ref or (none)>"`,
+`drop_type = "GenieAsset"` — so the drop *gesture* is identical to §12.3's;
+what differs is what happens on drop. `on_asset_field_dropped()`'s existing
+path (§12.3's "Inspector integration" onward) always eagerly
+`asset_manager->load()`s the dropped reference before committing it,
+correct for a `dynamic_ptr` field that must hold a live pointer — but
+wrong here, since `"image"` only ever stores the string, resolved lazily on
+first use exactly like `"material_name"`/`"shader_name"` already are. So an
+`"AtlasImage"`-class drop is routed to a *different* handler,
+`on_material_image_dropped()`, which skips the eager load and commits
+through a new `set_material_image_command` instead of the generic
+`set_asset_field_command` §12.3 introduced — the same reasoning
+`"shader_name"` already established for needing its own dedicated command
+(only `material_asset::set_shader_name()`/`set_image()` invalidate their
+respective resolved-asset caches; the generic command has no way to know
+that).
+
+### Verified
+
+`genie_editor_asset_window_tests`: atlas-file discovery producing one tile
+per contained image with the `"AtlasImage"` drag class and `atlas#name`
+payload, and exclusion of the atlas's own page/thumbnail files from the
+flat listing. `genie_editor_inspector_window_tests`: dropping an
+`"AtlasImage"`-class payload onto the material's Image field writes
+`material_asset::"image"` through `set_material_image_command`, with
+undo restoring the prior (empty) value — mirroring the adjacent
+`shader_name` undo test §12's own pattern already established. Full
+`ctest` suite green (a handful of pre-existing, order-dependent test
+flakes reproduce only under `ctest`'s default parallel scheduling and pass
+individually in isolation — unrelated to this iteration, not chased
+further here).

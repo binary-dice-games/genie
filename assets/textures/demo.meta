@@ -1,0 +1,6 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [ { "role": "images", "path": "demo" } ],
+  "output_name": "demo",
+  "page_size": 4096
+}

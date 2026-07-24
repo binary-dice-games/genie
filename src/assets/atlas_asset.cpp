@@ -1,0 +1,165 @@
+// MIT License © 2026 Binary Dice Games
+/// @file atlas_asset.cpp
+#include "src/assets/atlas_asset.hpp"
+
+#include <fstream>
+#include <iterator>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+const char* channel_suffix(atlas_channel c) {
+  switch (c) {
+    case atlas_channel::Albedo:
+      return "albedo";
+    case atlas_channel::Normal:
+      return "normal";
+    case atlas_channel::Depth:
+      return "depth";
+  }
+  return "albedo";
+}
+
+key_t channel_field_key(atlas_channel c) {
+  return key_t{std::string(channel_suffix(c))};
+}
+
+/// @brief Combines (channel, page) into one lookup key for
+///        `page_texture_cache_` -- page indices never approach 2^32, so
+///        packing them into the high bits alongside the channel leaves no
+///        realistic collision.
+uint64_t page_cache_key(atlas_channel channel, int32_t page_index) {
+  return (static_cast<uint64_t>(channel) << 32) | static_cast<uint32_t>(page_index);
+}
+
+} // namespace
+
+std::optional<std::pair<std::string, std::string>> split_atlas_reference(const std::string& reference) {
+  auto pos = reference.find('#');
+  if (pos == std::string::npos || pos == 0 || pos + 1 == reference.size())
+    return std::nullopt;
+  return std::make_pair(reference.substr(0, pos), reference.substr(pos + 1));
+}
+
+std::string atlas_page_relative_path(
+    const std::string& atlas_relative_path, atlas_channel channel, int32_t page_index) {
+  std::filesystem::path p{atlas_relative_path};
+  std::string stem = (p.parent_path() / p.stem()).generic_string();
+  return stem + "." + channel_suffix(channel) + "." + std::to_string(page_index) + ".png";
+}
+
+bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
+  std::ifstream file(resolved_path);
+  std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  if (!file || text.empty())
+    return false;
+
+  dynamic_ptr manifest;
+  try {
+    manifest = extensions::from_json(text);
+  } catch (const std::exception&) {
+    return false;
+  }
+  if (!manifest)
+    return false;
+
+  int32_t page_size = manifest->get_as<int32_t>("page_size"_key, 0);
+  if (page_size <= 0)
+    return false;
+
+  auto* channels_field = manifest->findField<dynamic_ptr>("channels"_key);
+  if (!channels_field || !*channels_field)
+    return false;
+  const dynamic_ptr& channels = *channels_field;
+  int32_t albedo_pages = channels->get_as<int32_t>(channel_field_key(atlas_channel::Albedo), 0);
+  int32_t normal_pages = channels->get_as<int32_t>(channel_field_key(atlas_channel::Normal), 0);
+  int32_t depth_pages = channels->get_as<int32_t>(channel_field_key(atlas_channel::Depth), 0);
+  if (albedo_pages <= 0)
+    return false; // Every atlas has at least an albedo page set.
+
+  auto* images_field = manifest->findField<dynamic_ptr>("images"_key);
+  if (!images_field || !*images_field)
+    return false;
+  const dynamic_ptr& images_array = *images_field;
+
+  std::unordered_map<std::string, atlas_image_entry> images;
+  for (size_t i = 0; i < images_array->size(); ++i) {
+    field& entry_field = (*images_array)[i];
+    if (!entry_field.is<dynamic_ptr>())
+      continue;
+    dynamic_ptr entry = entry_field.as<dynamic_ptr>();
+    if (!entry)
+      continue;
+
+    std::string name = entry->get_as<std::string>("name"_key, "");
+    if (name.empty())
+      continue;
+    int32_t page = entry->get_as<int32_t>("page"_key, -1);
+    int32_t x = entry->get_as<int32_t>("x"_key, 0);
+    int32_t y = entry->get_as<int32_t>("y"_key, 0);
+    int32_t w = entry->get_as<int32_t>("w"_key, 0);
+    int32_t h = entry->get_as<int32_t>("h"_key, 0);
+    if (page < 0 || w <= 0 || h <= 0)
+      continue;
+
+    atlas_image_entry image;
+    image.page = page;
+    float inv = 1.0f / static_cast<float>(page_size);
+    image.uv = rect{
+        {static_cast<float>(x) * inv, static_cast<float>(y) * inv},
+        {static_cast<float>(x + w) * inv, static_cast<float>(y + h) * inv}};
+    images[name] = image;
+  }
+  if (images.empty())
+    return false;
+
+  page_size_ = page_size;
+  albedo_pages_ = albedo_pages;
+  normal_pages_ = normal_pages;
+  depth_pages_ = depth_pages;
+  images_ = std::move(images);
+  return true;
+}
+
+std::optional<atlas_image_entry> atlas_asset::find_image(const std::string& name) const {
+  auto it = images_.find(name);
+  if (it == images_.end())
+    return std::nullopt;
+  return it->second;
+}
+
+int32_t atlas_asset::page_count(atlas_channel channel) const {
+  switch (channel) {
+    case atlas_channel::Albedo:
+      return albedo_pages_;
+    case atlas_channel::Normal:
+      return normal_pages_;
+    case atlas_channel::Depth:
+      return depth_pages_;
+  }
+  return 0;
+}
+
+ImTextureID atlas_asset::cached_page_texture(atlas_channel channel, int32_t page_index) const {
+  auto it = page_texture_cache_.find(page_cache_key(channel, page_index));
+  return it == page_texture_cache_.end() ? ImTextureID{} : it->second;
+}
+
+void atlas_asset::set_cached_page_texture(atlas_channel channel, int32_t page_index, ImTextureID id) {
+  page_texture_cache_[page_cache_key(channel, page_index)] = id;
+}
+
+void register_atlas_asset() {
+  auto proto = dynamic_ptr{"AtlasAsset"_key, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Atlas Asset"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("A parsed .atlas texture-atlas manifest -- page size, channels present, and "
+                        "each packed image's page/UV rect."));
+  dynamic::addClass(
+      "genie"_key, std::move(proto), "Asset"_key, dynamic::make_factory<atlas_asset>("genie"_key, "AtlasAsset"_key));
+}
+
+} // namespace bdg::genie

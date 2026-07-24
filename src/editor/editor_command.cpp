@@ -484,6 +484,37 @@ std::string set_material_shader_command::description() const {
   return "Set Material Shader";
 }
 
+// ── set_material_image_command ───────────────────────────────────────────────
+
+set_material_image_command::set_material_image_command(std::string material_name, std::string new_image)
+    : material_name_(std::move(material_name)), new_image_(std::move(new_image)) {}
+
+void set_material_image_command::redo(context& ctx) {
+  if (!ctx.asset_manager)
+    return;
+  auto* mat = dynamic_cast<material_asset*>(ctx.asset_manager->find(material_name_, "MaterialAsset"_key).get());
+  if (!mat)
+    return;
+  if (!captured_) {
+    old_image_ = mat->get_as<std::string>("image"_key, "");
+    captured_ = true;
+  }
+  mat->set_image(new_image_, *ctx.asset_manager);
+}
+
+void set_material_image_command::undo(context& ctx) {
+  if (!captured_ || !ctx.asset_manager)
+    return;
+  auto* mat = dynamic_cast<material_asset*>(ctx.asset_manager->find(material_name_, "MaterialAsset"_key).get());
+  if (!mat)
+    return;
+  mat->set_image(old_image_, *ctx.asset_manager);
+}
+
+std::string set_material_image_command::description() const {
+  return "Set Material Image";
+}
+
 // ── call_method_command ──────────────────────────────────────────────────────
 
 call_method_command::call_method_command(object_ref target, key_t redo_method, dynamic redo_params,
