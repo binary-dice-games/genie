@@ -233,7 +233,7 @@ TEST_F(EditorManagerTest, UndoRedoOfACreateWithAnExplicitObjectClassPreservesIts
 
 TEST_F(EditorManagerTest, CreateWithAnUnregisteredObjectClassFallsBackToAPlainObject) {
   auto cmd = std::make_unique<genie::create_object_command>(
-      "Demo"_key, "L"_key, std::nullopt, "obj"_key, "Ghost", key_t{"NoSuchClass"});
+      "Demo"_key, "L"_key, std::nullopt, "obj"_key, "Ghost", bison::key_t{"NoSuchClass"});
   auto* create_cmd = cmd.get();
   ctx->editor_manager->execute(*ctx, std::move(cmd));
   auto id = create_cmd->created_id();
