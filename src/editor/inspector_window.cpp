@@ -210,6 +210,166 @@ wish::ui_element_ptr inspector_window::stamp_widget(context& gs, key_t klass, co
   return elem;
 }
 
+void inspector_window::build_field_widget(context& gs, const std::string& base_path, int32_t& field_idx,
+    key_t field_key, const field& proto_field, dynamic& target, std::optional<key_t> component_class,
+    dynamic_ptr& section_children, int32_t& idx) {
+  std::string display_name;
+  if (const auto* dn = proto_field.findAttribute<DisplayName>())
+    display_name = dn->name();
+  else
+    display_name = "#" + std::to_string(field_key.id);
+
+  std::string description;
+  if (const auto* desc = proto_field.findAttribute<Description>())
+    description = desc->text();
+
+  std::string widget_label = display_name + " (" + field_type_name(proto_field) + ")";
+  std::string field_path = base_path + ".field" + std::to_string(field_idx++);
+
+  wish::ui_element_ptr widget;
+  bool editable = true;
+  if (proto_field.is<bool>()) {
+    widget = stamp_widget(gs, "Checkbox"_key, field_path);
+    (*widget)["label"_key] = widget_label;
+    (*widget)["value"_key] = target[field_key].as<bool>();
+  } else if (proto_field.is<int32_t>()) {
+    widget = stamp_widget(gs, "InputInt"_key, field_path);
+    (*widget)["label"_key] = widget_label;
+    (*widget)["value"_key] = target[field_key].as<int32_t>();
+  } else if (proto_field.is<float>()) {
+    widget = stamp_widget(gs, "InputFloat"_key, field_path);
+    (*widget)["label"_key] = widget_label;
+    (*widget)["value"_key] = target[field_key].as<float>();
+  } else if (proto_field.is<std::string>()) {
+    widget = stamp_widget(gs, "InputText"_key, field_path);
+    (*widget)["label"_key] = widget_label;
+    (*widget)["value"_key] = target[field_key].as<std::string>();
+  } else if (proto_field.is<dynamic_ptr>()) {
+    // Asset-reference field: a drop target (see CLAUDE.md's Asset Window /
+    // src/editor/DESIGN.md), not an editable widget in the field_widgets_
+    // sense -- a drop resolves through on_asset_dropped()/asset_manager::
+    // load() instead of a "changed" event, so this branch registers into
+    // drop_targets_ directly and leaves editable false (skips the
+    // field_widgets_ registration below). The button's own "label" stays
+    // exactly "<DisplayName> (<type>)", matching every other field
+    // widget's contract -- the currently-referenced asset's name is a
+    // separate secondary Label, the same shape as the field's optional
+    // Description line below.
+    editable = false;
+    widget = stamp_widget(gs, "Button"_key, field_path);
+    (*widget)["label"_key] = widget_label;
+    (*widget)["drop_type"_key] = std::string{"GenieAsset"};
+    drop_targets_[wish_id_of(widget)] = field_binding{component_class, field_key};
+  } else {
+    editable = false;
+    std::string value_text;
+    if (proto_field.is<key_t>())
+      value_text = "#" + std::to_string(target[field_key].as<key_t>().id);
+    else if (proto_field.is<hash_t>())
+      value_text = "#" + std::to_string(target[field_key].as<hash_t>());
+    else
+      value_text = "(unsupported)";
+    widget = stamp_widget(gs, "Label"_key, field_path);
+    (*widget)["text"_key] = widget_label + ": " + value_text;
+  }
+
+  if (editable)
+    field_widgets_[wish_id_of(widget)] = field_binding{component_class, field_key};
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+
+  if (proto_field.is<dynamic_ptr>()) {
+    auto current = target[field_key].as<dynamic_ptr>();
+    // asset::"name" is a key_t (a hash of the resolved lookup path, see
+    // src/assets/asset.hpp) -- not convertible to std::string, and get_as()
+    // throws on an incompatible stored type rather than falling back to
+    // the default. asset_manager::load() also stores the original human-
+    // readable path string in "path", which is what this label wants.
+    std::string current_label = current ? current->get_as<std::string>("path"_key, "(unnamed)") : "(none)";
+    auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
+    (*value_label)["text"_key] = "  Current: " + current_label;
+    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
+  }
+
+  if (!description.empty()) {
+    auto desc_label = stamp_widget(gs, "Label"_key, field_path + ".desc");
+    (*desc_label)["text"_key] = "  " + description;
+    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{desc_label};
+  }
+}
+
+wish::ui_element_ptr inspector_window::build_object_section(context& gs, object& obj) {
+  key_t obj_class = obj.as<key_t>(dynamic::CLASS);
+
+  // Walk the instance's own class up through PARENT to the root, collecting
+  // each level's prototype -- base_to_derived order after the reverse
+  // below. See build_field_widget()'s caller-side comment on why this
+  // walk exists (proto->forEach() alone only sees one class node's own
+  // directly-registered fields).
+  std::vector<dynamic_ptr> chain;
+  {
+    key_t cur = obj_class;
+    while (cur.id != 0U) {
+      auto proto = find_class_prototype("genie"_key, cur);
+      if (!proto)
+        break;
+      chain.push_back(proto);
+      cur = proto->as<key_t>(dynamic::PARENT);
+    }
+  }
+  std::reverse(chain.begin(), chain.end());
+
+  std::string header_label;
+  if (!chain.empty()) {
+    if (const auto* dn = (*chain.back())[dynamic::CLASS].findAttribute<DisplayName>())
+      header_label = dn->name();
+  }
+  if (header_label.empty()) {
+    auto names = build_display_dict();
+    auto it = names.find(obj_class.id);
+    header_label = it != names.end() ? it->second : ("#" + std::to_string(obj_class.id));
+  }
+
+  std::string base_path = internal_root_key_ + ".vbox.sections.object";
+  auto header = stamp_widget(gs, "VerticalLayout"_key, base_path);
+
+  auto section_children = dynamic_ptr{key_t{0U}, {}};
+  int32_t idx = 0;
+
+  auto title = stamp_widget(gs, "Label"_key, base_path + ".title");
+  (*title)["text"_key] = "Class: " + header_label;
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{title};
+
+  // "components"/"children" are structural -- already represented by the
+  // per-component sections built below (refresh_from_selection()) and by
+  // the Hierarchy window's own tree, not raw editable fields here.
+  static const std::unordered_set<key_t, key_t, key_t> kStructuralFields{"components"_key, "children"_key};
+
+  // Merge every chain level's own fields by key, base-to-derived (a
+  // derived level's field description wins on a collision, matching
+  // bison's own override semantics), preserving first-seen order.
+  std::vector<key_t> field_order;
+  std::unordered_map<key_t, const field*, key_t, key_t> field_by_key;
+  for (auto& proto : chain) {
+    proto->forEach([&](key_t field_key, const field& f) {
+      if (field_key == dynamic::CLASS || field_key == dynamic::PARENT || field_key == dynamic::NAMESPACE)
+        return;
+      if (kStructuralFields.count(field_key))
+        return;
+      if (!field_by_key.count(field_key))
+        field_order.push_back(field_key);
+      field_by_key[field_key] = &f;
+    });
+  }
+
+  int32_t field_idx = 0;
+  for (key_t field_key : field_order)
+    build_field_widget(
+        gs, base_path, field_idx, field_key, *field_by_key[field_key], obj, std::nullopt, section_children, idx);
+
+  (*header)["children"_key] = section_children;
+  return header;
+}
+
 wish::ui_element_ptr inspector_window::build_component_section(
     context& gs, key_t component_class, component& comp, const std::unordered_map<hash_t, std::string>& names) {
   auto proto = find_class_prototype("genie"_key, component_class);
@@ -255,91 +415,7 @@ wish::ui_element_ptr inspector_window::build_component_section(
     proto->forEach([&](key_t field_key, const field& proto_field) {
       if (field_key == dynamic::CLASS || field_key == dynamic::PARENT || field_key == dynamic::NAMESPACE)
         return;
-
-      std::string display_name;
-      if (const auto* dn = proto_field.findAttribute<DisplayName>())
-        display_name = dn->name();
-      else
-        display_name = "#" + std::to_string(field_key.id);
-
-      std::string description;
-      if (const auto* desc = proto_field.findAttribute<Description>())
-        description = desc->text();
-
-      std::string widget_label = display_name + " (" + field_type_name(proto_field) + ")";
-      std::string field_path = base_path + ".field" + std::to_string(field_idx++);
-
-      wish::ui_element_ptr widget;
-      bool editable = true;
-      if (proto_field.is<bool>()) {
-        widget = stamp_widget(gs, "Checkbox"_key, field_path);
-        (*widget)["label"_key] = widget_label;
-        (*widget)["value"_key] = comp[field_key].as<bool>();
-      } else if (proto_field.is<int32_t>()) {
-        widget = stamp_widget(gs, "InputInt"_key, field_path);
-        (*widget)["label"_key] = widget_label;
-        (*widget)["value"_key] = comp[field_key].as<int32_t>();
-      } else if (proto_field.is<float>()) {
-        widget = stamp_widget(gs, "InputFloat"_key, field_path);
-        (*widget)["label"_key] = widget_label;
-        (*widget)["value"_key] = comp[field_key].as<float>();
-      } else if (proto_field.is<std::string>()) {
-        widget = stamp_widget(gs, "InputText"_key, field_path);
-        (*widget)["label"_key] = widget_label;
-        (*widget)["value"_key] = comp[field_key].as<std::string>();
-      } else if (proto_field.is<dynamic_ptr>()) {
-        // Asset-reference field: a drop target (see CLAUDE.md's Asset
-        // Window / src/editor/DESIGN.md), not an editable widget in the
-        // field_widgets_ sense -- a drop resolves through
-        // on_asset_dropped()/asset_manager::load() instead of a "changed"
-        // event, so this branch registers into drop_targets_ directly and
-        // leaves editable false (skips the field_widgets_ registration below).
-        // The button's own "label" stays exactly "<DisplayName> (<type>)",
-        // matching every other field widget's contract (this file's own
-        // find_field_path()-style lookups match on it exactly) -- the
-        // currently-referenced asset's name is a separate secondary Label,
-        // the same shape as the field's optional Description line below.
-        editable = false;
-        widget = stamp_widget(gs, "Button"_key, field_path);
-        (*widget)["label"_key] = widget_label;
-        (*widget)["drop_type"_key] = std::string{"GenieAsset"};
-        drop_targets_[wish_id_of(widget)] = field_binding{component_class, field_key};
-      } else {
-        editable = false;
-        std::string value_text;
-        if (proto_field.is<key_t>())
-          value_text = "#" + std::to_string(comp[field_key].as<key_t>().id);
-        else if (proto_field.is<hash_t>())
-          value_text = "#" + std::to_string(comp[field_key].as<hash_t>());
-        else
-          value_text = "(unsupported)";
-        widget = stamp_widget(gs, "Label"_key, field_path);
-        (*widget)["text"_key] = widget_label + ": " + value_text;
-      }
-
-      if (editable)
-        field_widgets_[wish_id_of(widget)] = field_binding{component_class, field_key};
-      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
-
-      if (proto_field.is<dynamic_ptr>()) {
-        auto current = comp[field_key].as<dynamic_ptr>();
-        // asset::"name" is a key_t (a hash of the resolved lookup path, see
-        // src/assets/asset.hpp) -- not convertible to std::string, and
-        // get_as() throws on an incompatible stored type rather than
-        // falling back to the default. asset_manager::load() also stores
-        // the original human-readable path string in "path", which is what
-        // this label actually wants to show.
-        std::string current_label = current ? current->get_as<std::string>("path"_key, "(unnamed)") : "(none)";
-        auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
-        (*value_label)["text"_key] = "  Current: " + current_label;
-        (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
-      }
-
-      if (!description.empty()) {
-        auto desc_label = stamp_widget(gs, "Label"_key, field_path + ".desc");
-        (*desc_label)["text"_key] = "  " + description;
-        (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{desc_label};
-      }
+      build_field_widget(gs, base_path, field_idx, field_key, proto_field, comp, component_class, section_children, idx);
     });
   }
 
@@ -562,6 +638,12 @@ void inspector_window::refresh_from_selection(context& gs) {
   std::unordered_set<key_t, key_t, key_t> attached_classes;
   int32_t section_idx = 0;
   if (obj) {
+    // Object's own class + fields section, shown first, above the
+    // per-component sections -- see build_object_section()'s doc comment.
+    auto object_header = build_object_section(gs, *obj);
+    (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{object_header};
+    ++section_idx;
+
     auto* comps = obj->findField<dynamic_ptr>("components"_key);
     if (comps && *comps) {
       (*comps)->forEachChild<component>([&](key_t class_key, component& comp) {
@@ -622,11 +704,15 @@ void inspector_window::on_field_changed(context& gs, key_t widget_id, const dyna
   auto* obj = resolve_object(gs, *selection);
   if (!obj)
     return;
-  auto* comp = obj->find_component(it->second.component_class);
-  if (!comp)
-    return;
+  dynamic* target = obj;
+  if (it->second.component_class) {
+    auto* comp = obj->find_component(*it->second.component_class);
+    if (!comp)
+      return;
+    target = comp;
+  }
 
-  const auto& current = (*comp)[it->second.field_name];
+  const auto& current = (*target)[it->second.field_name];
   dynamic new_value;
   if (current.is<bool>())
     new_value[it->second.field_name] = payload.as<bool>("value"_key);
@@ -654,7 +740,7 @@ void inspector_window::on_asset_dropped(context& gs, key_t widget_id, const dyna
   auto* obj = resolve_object(gs, *selection);
   if (!obj)
     return;
-  if (!obj->find_component(it->second.component_class))
+  if (it->second.component_class && !obj->find_component(*it->second.component_class))
     return;
 
   // AssetWindow's drag_payload convention (src/editor/DESIGN.md): "<asset

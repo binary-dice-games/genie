@@ -65,9 +65,18 @@ class create_object_command : public editor_command {
    *                       `parent_layer` directly.
    * @param new_key        Collection key the new object is stored under.
    * @param name           Initial `"name"` field value.
+   * @param object_class   Registered `"genie"`-namespace class to
+   *                       instantiate -- `"Object"_key` (the default) for a
+   *                       plain `object`, or any registered `object`
+   *                       descendant's class key (see `object.hpp`'s
+   *                       "Subclassing for scripting/extension" doc
+   *                       comment) to create that concrete subclass
+   *                       instead. Falls back to a plain `object` if
+   *                       `object_class` isn't registered or doesn't
+   *                       descend from `object`.
    */
-  create_object_command(bison::key_t scene_name, bison::key_t parent_layer,
-                         std::optional<object_ref> parent_object, bison::key_t new_key, std::string name);
+  create_object_command(bison::key_t scene_name, bison::key_t parent_layer, std::optional<object_ref> parent_object,
+                         bison::key_t new_key, std::string name, bison::key_t object_class = bison::key_t{"Object"});
 
   void redo(context& ctx) override;
   void undo(context& ctx) override;
@@ -86,6 +95,7 @@ class create_object_command : public editor_command {
   std::optional<object_ref> parent_object_;
   bison::key_t new_key_;
   std::string name_;
+  bison::key_t object_class_;
   bison::key_t created_id_{0U};
   /// The created object, cached by the first redo() call and reused by
   /// every subsequent one (e.g. after an undo()) -- redo() must reproduce

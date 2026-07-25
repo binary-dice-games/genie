@@ -151,6 +151,15 @@ class HierarchyWindowTest : public ::testing::Test {
     h->second->on_event(id, event_name, std::move(payload));
   }
 
+  // "Create" is a MenuButton (see hierarchy_window.hpp's "Create-by-class
+  // picker" section): the create action fires as a "clicked" event on a
+  // specific MenuItem child, not on btn_create's own id. Only "Object"
+  // (category "General") is registered as an Object descendant in this
+  // test binary, so it's always the sole entry, at "cat0.item0".
+  void click_create() {
+    fire("vbox.toolbar.btn_create.cat0.item0", "clicked"_key);
+  }
+
   void select_row(int32_t idx) {
     dynamic payload;
     payload["index"_key] = idx;
@@ -209,7 +218,45 @@ class HierarchyWindowTest : public ::testing::Test {
   genie::context* ctx_ = nullptr;
 };
 
+// A throwaway Object subclass, registered only so tests can exercise the
+// create menu's category grouping and "create by class" flow (see
+// object.hpp's "Subclassing for scripting/extension" doc comment) against
+// a real registered class beyond the shipped base "Object". Category
+// "ZZZ Test" deliberately sorts after "General" (Object's own category)
+// alphabetically, so it never displaces "Object" from being cat0/item0 --
+// protecting click_create()'s hardcoded path for every other test in this
+// file, regardless of gtest execution order within this binary's process
+// (dynamic::addClass() registration is process-global, not per-test).
+// Safe to call more than once (dynamic::addClass() returns false, not
+// throwing, on a duplicate registration -- see register_asset()'s own doc
+// comment).
+class test_npc_object : public genie::object {
+ public:
+  explicit test_npc_object(dynamic&& base) : object(std::move(base)) {}
+};
+
+void register_test_npc_object() {
+  auto proto = dynamic_ptr{"TestNpcObject"_key, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Test NPC"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("ZZZ Test"));
+  dynamic::addClass(
+      "genie"_key, std::move(proto), "Object"_key, dynamic::make_factory<test_npc_object>("genie"_key, "TestNpcObject"_key));
+}
+
 } // namespace
+
+// Registers the extra Object subclass *before* HierarchyWindowTest::SetUp()
+// builds the window, so populate_create_choices() (called once from
+// on_init()) picks it up -- avoids destroying and re-instantiating a
+// second HierarchyWindow mid-test, which would leave two "__form_..." roots
+// in ctx_->ui_objects and make find_form_root() ambiguous.
+class HierarchyWindowWithSubclassTest : public HierarchyWindowTest {
+ protected:
+  void SetUp() override {
+    register_test_npc_object();
+    HierarchyWindowTest::SetUp();
+  }
+};
 
 // ── Tree construction ────────────────────────────────────────────────────────
 
@@ -227,16 +274,16 @@ TEST_F(HierarchyWindowTest, SettingSceneShowsTheLayerRow) {
 // ── Create ────────────────────────────────────────────────────────────────────
 
 TEST_F(HierarchyWindowTest, CreateWithNoSelectionAddsATopLevelObjectUnderTheFirstLayer) {
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   EXPECT_EQ(table_row_count(), 2u);
 }
 
 TEST_F(HierarchyWindowTest, CreateUnderASelectedObjectNestsTheNewObject) {
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   ASSERT_EQ(table_row_count(), 2u);
 
   select_row(1);
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   ASSERT_EQ(table_row_count(), 3u);
 
   // Row 2 (the nested child) is indented deeper than row 1 (its parent) --
@@ -247,9 +294,9 @@ TEST_F(HierarchyWindowTest, CreateUnderASelectedObjectNestsTheNewObject) {
 // ── Remove ────────────────────────────────────────────────────────────────────
 
 TEST_F(HierarchyWindowTest, RemoveDeletesTheSelectedObjectAndItsSubtree) {
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   select_row(1);
-  fire("vbox.toolbar.btn_create", "clicked"_key); // nested child
+  click_create(); // nested child
   ASSERT_EQ(table_row_count(), 3u);
 
   select_row(1); // re-select the top-level object (owns the nested child)
@@ -265,9 +312,9 @@ TEST_F(HierarchyWindowTest, RemoveWithNoSelectionIsANoOp) {
 // ── Expand/collapse via double-click ─────────────────────────────────────────
 
 TEST_F(HierarchyWindowTest, DoubleClickCollapsesAndExpandsANonLeafRow) {
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   select_row(1);
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   ASSERT_EQ(table_row_count(), 3u);
 
   activate_row(1); // collapse the parent object -- hides its child row
@@ -278,7 +325,7 @@ TEST_F(HierarchyWindowTest, DoubleClickCollapsesAndExpandsANonLeafRow) {
 }
 
 TEST_F(HierarchyWindowTest, DoubleClickOnALeafRowIsANoOp) {
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   ASSERT_EQ(table_row_count(), 2u);
   activate_row(1); // the created object has no children -- nothing to toggle
   EXPECT_EQ(table_row_count(), 2u);
@@ -288,12 +335,12 @@ TEST_F(HierarchyWindowTest, DoubleClickOnALeafRowIsANoOp) {
 
 TEST_F(HierarchyWindowTest, CreateGoesThroughEditorManagersUndoStack) {
   EXPECT_FALSE(ctx_->editor_manager->can_undo());
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   EXPECT_TRUE(ctx_->editor_manager->can_undo());
 }
 
 TEST_F(HierarchyWindowTest, UndoingACreateAndThenPumpingDispatchRefreshesTheRowList) {
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   ASSERT_EQ(table_row_count(), 2u);
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
@@ -312,9 +359,9 @@ TEST_F(HierarchyWindowTest, UndoingACreateAndThenPumpingDispatchRefreshesTheRowL
 // ── Multi-selection ───────────────────────────────────────────────────────────
 
 TEST_F(HierarchyWindowTest, PlainClickReplacesTheWholeSelectionWithOneRow) {
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   deselect(); // "Create" leaves what it just made selected; start clean
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   deselect();
   ASSERT_EQ(table_row_count(), 3u); // layer + two top-level siblings
 
@@ -327,9 +374,9 @@ TEST_F(HierarchyWindowTest, PlainClickReplacesTheWholeSelectionWithOneRow) {
 }
 
 TEST_F(HierarchyWindowTest, CtrlClickTogglesARowIntoAndOutOfTheSelection) {
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   deselect();
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   deselect();
   ASSERT_EQ(table_row_count(), 3u);
 
@@ -344,9 +391,9 @@ TEST_F(HierarchyWindowTest, CtrlClickTogglesARowIntoAndOutOfTheSelection) {
 }
 
 TEST_F(HierarchyWindowTest, ShiftClickRangeSelectsFromTheAnchorRow) {
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   deselect();
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   deselect();
   ASSERT_EQ(table_row_count(), 3u); // layer row (0) + two top-level objects (1, 2)
 
@@ -358,10 +405,10 @@ TEST_F(HierarchyWindowTest, ShiftClickRangeSelectsFromTheAnchorRow) {
 // ── Reparenting via drag-and-drop ────────────────────────────────────────────
 
 TEST_F(HierarchyWindowTest, DroppingARowOntoAnotherObjectRowNestsItUnderTarget) {
-  fire("vbox.toolbar.btn_create", "clicked"_key); // A (top-level)
+  click_create(); // A (top-level)
   auto a_id = ctx_->editor_manager->current_selection()->object_id;
   deselect(); // so the next create is also top-level, not nested under A
-  fire("vbox.toolbar.btn_create", "clicked"_key); // B (top-level)
+  click_create(); // B (top-level)
   auto b_id = ctx_->editor_manager->current_selection()->object_id;
   ASSERT_EQ(table_row_count(), 3u);
 
@@ -394,9 +441,9 @@ TEST_F(HierarchyWindowTest, DroppingARowOntoAnotherObjectRowNestsItUnderTarget) 
 }
 
 TEST_F(HierarchyWindowTest, DroppingANestedRowOntoTheLayerRowMovesItToTopLevel) {
-  fire("vbox.toolbar.btn_create", "clicked"_key); // row 1: "Parent" (top-level)
+  click_create(); // row 1: "Parent" (top-level)
   select_row(1);
-  fire("vbox.toolbar.btn_create", "clicked"_key); // row 2: nested under Parent
+  click_create(); // row 2: nested under Parent
   auto child_id = ctx_->editor_manager->current_selection()->object_id;
   ASSERT_EQ(table_row_count(), 3u);
 
@@ -410,7 +457,7 @@ TEST_F(HierarchyWindowTest, DroppingANestedRowOntoTheLayerRowMovesItToTopLevel) 
 }
 
 TEST_F(HierarchyWindowTest, DroppingARowOntoItselfIsANoOp) {
-  fire("vbox.toolbar.btn_create", "clicked"_key);
+  click_create();
   auto a_id = ctx_->editor_manager->current_selection()->object_id;
   ASSERT_EQ(table_row_count(), 2u);
 
@@ -424,10 +471,10 @@ TEST_F(HierarchyWindowTest, DroppingARowOntoItselfIsANoOp) {
 }
 
 TEST_F(HierarchyWindowTest, DroppingARowOntoItsOwnDescendantIsANoOp) {
-  fire("vbox.toolbar.btn_create", "clicked"_key); // row 1: "Parent"
+  click_create(); // row 1: "Parent"
   auto parent_id = ctx_->editor_manager->current_selection()->object_id;
   select_row(1);
-  fire("vbox.toolbar.btn_create", "clicked"_key); // row 2: nested "Child"
+  click_create(); // row 2: nested "Child"
   auto child_id = ctx_->editor_manager->current_selection()->object_id;
   ASSERT_EQ(table_row_count(), 3u);
 
@@ -446,9 +493,9 @@ TEST_F(HierarchyWindowTest, DroppingARowOntoItsOwnDescendantIsANoOp) {
 }
 
 TEST_F(HierarchyWindowTest, ReparentGoesThroughEditorManagersUndoStack) {
-  fire("vbox.toolbar.btn_create", "clicked"_key); // row 1: A
+  click_create(); // row 1: A
   deselect();
-  fire("vbox.toolbar.btn_create", "clicked"_key); // row 2: B
+  click_create(); // row 2: B
   auto b_id = ctx_->editor_manager->current_selection()->object_id;
   ASSERT_EQ(table_row_count(), 3u);
 
@@ -466,9 +513,9 @@ TEST_F(HierarchyWindowTest, ReparentGoesThroughEditorManagersUndoStack) {
 // ── Remove with multiple selected rows ───────────────────────────────────────
 
 TEST_F(HierarchyWindowTest, RemoveWithMultipleSelectedRowsRemovesAllOfThem) {
-  fire("vbox.toolbar.btn_create", "clicked"_key); // row 1
+  click_create(); // row 1
   deselect();
-  fire("vbox.toolbar.btn_create", "clicked"_key); // row 2
+  click_create(); // row 2
   ASSERT_EQ(table_row_count(), 3u);
 
   select_row_with_mods(1, /*ctrl=*/false, /*shift=*/false);
@@ -480,9 +527,9 @@ TEST_F(HierarchyWindowTest, RemoveWithMultipleSelectedRowsRemovesAllOfThem) {
 }
 
 TEST_F(HierarchyWindowTest, RemoveWithAnAncestorAndDescendantBothSelectedRemovesOnce) {
-  fire("vbox.toolbar.btn_create", "clicked"_key); // row 1: Parent
+  click_create(); // row 1: Parent
   select_row(1);
-  fire("vbox.toolbar.btn_create", "clicked"_key); // row 2: nested Child
+  click_create(); // row 2: nested Child
   ASSERT_EQ(table_row_count(), 3u);
 
   // Select both Parent and its own Child -- removing must not try to
@@ -494,4 +541,44 @@ TEST_F(HierarchyWindowTest, RemoveWithAnAncestorAndDescendantBothSelectedRemoves
 
   fire("vbox.toolbar.btn_remove", "clicked"_key);
   EXPECT_EQ(table_row_count(), 1u); // back to just the layer row, no crash
+}
+
+// ── Create-by-class picker ───────────────────────────────────────────────────
+
+TEST_F(HierarchyWindowTest, CreateMenuListsObjectByDefault) {
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat0"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat0.item0"));
+}
+
+TEST_F(HierarchyWindowWithSubclassTest, CreateMenuGroupsARegisteredSubclassIntoItsOwnCategory) {
+  // "General" (Object) sorts before "ZZZ Test" (TestNpcObject) -- two
+  // distinct category submenus, each with exactly one item.
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat0.item0"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat1.item0"));
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat1.item1"));
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat2"));
+}
+
+TEST_F(HierarchyWindowWithSubclassTest, PickingARegisteredSubclassCreatesThatConcreteType) {
+  fire("vbox.toolbar.btn_create.cat1.item0", "clicked"_key); // the TestNpcObject entry
+  ASSERT_EQ(table_row_count(), 2u);
+
+  auto selection = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(selection.has_value());
+  auto* obj = genie::resolve_object(*ctx_, *selection);
+  ASSERT_NE(obj, nullptr);
+  EXPECT_NE(dynamic_cast<test_npc_object*>(obj), nullptr);
+  EXPECT_EQ(obj->get_as<std::string>("name"_key, std::string{}), "New Test NPC");
+}
+
+TEST_F(HierarchyWindowWithSubclassTest, PickingTheBaseObjectEntryStillCreatesAPlainObject) {
+  click_create(); // cat0.item0 -- still the plain "Object" entry
+  ASSERT_EQ(table_row_count(), 2u);
+
+  auto selection = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(selection.has_value());
+  auto* obj = genie::resolve_object(*ctx_, *selection);
+  ASSERT_NE(obj, nullptr);
+  EXPECT_EQ(dynamic_cast<test_npc_object*>(obj), nullptr);
+  EXPECT_EQ(obj->get_as<std::string>("name"_key, std::string{}), "New Object");
 }

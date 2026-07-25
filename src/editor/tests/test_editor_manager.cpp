@@ -82,6 +82,25 @@ struct EditorManagerTest : public ::testing::Test {
   }
 };
 
+// A throwaway Object subclass, registered only so tests can exercise
+// create_object_command's object_class parameter against a real registered
+// class beyond the shipped base "Object" (see object.hpp's "Subclassing
+// for scripting/extension" doc comment). Safe to call more than once
+// (dynamic::addClass() returns false, not throwing, on a duplicate
+// registration -- see register_asset()'s own doc comment).
+class test_widget_object : public genie::object {
+ public:
+  explicit test_widget_object(dynamic&& base) : object(std::move(base)) {}
+};
+
+void register_test_widget_object() {
+  auto proto = dynamic_ptr{"TestWidgetObject"_key, {}};
+  proto->addField("power"_key, field{int32_t{7}, attr<DisplayName>("Power")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Test Widget"));
+  dynamic::addClass("genie"_key, std::move(proto), "Object"_key,
+                     dynamic::make_factory<test_widget_object>("genie"_key, "TestWidgetObject"_key));
+}
+
 } // namespace
 
 // ── Undo/redo stack mechanics ────────────────────────────────────────────────
@@ -179,6 +198,49 @@ TEST_F(EditorManagerTest, UndoOfANestedCreateRemovesOnlyTheChild) {
   ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
   EXPECT_EQ(genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, child_id}), nullptr);
   EXPECT_NE(genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, parent_id}), nullptr);
+}
+
+TEST_F(EditorManagerTest, CreateWithAnExplicitObjectClassInstantiatesThatConcreteType) {
+  register_test_widget_object();
+  auto cmd = std::make_unique<genie::create_object_command>(
+      "Demo"_key, "L"_key, std::nullopt, "obj"_key, "Widget", "TestWidgetObject"_key);
+  auto* create_cmd = cmd.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd));
+  auto id = create_cmd->created_id();
+
+  auto* obj = genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, id});
+  ASSERT_NE(obj, nullptr);
+  EXPECT_NE(dynamic_cast<test_widget_object*>(obj), nullptr);
+  EXPECT_EQ((*obj)["power"_key].as<int32_t>(), 7); // inherited default from the registered class
+}
+
+TEST_F(EditorManagerTest, UndoRedoOfACreateWithAnExplicitObjectClassPreservesItsConcreteType) {
+  register_test_widget_object();
+  auto cmd = std::make_unique<genie::create_object_command>(
+      "Demo"_key, "L"_key, std::nullopt, "obj"_key, "Widget", "TestWidgetObject"_key);
+  auto* create_cmd = cmd.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd));
+  auto id = create_cmd->created_id();
+
+  ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
+  EXPECT_EQ(genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, id}), nullptr);
+
+  ASSERT_TRUE(ctx->editor_manager->redo(*ctx));
+  auto* obj = genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, id});
+  ASSERT_NE(obj, nullptr);
+  EXPECT_NE(dynamic_cast<test_widget_object*>(obj), nullptr);
+}
+
+TEST_F(EditorManagerTest, CreateWithAnUnregisteredObjectClassFallsBackToAPlainObject) {
+  auto cmd = std::make_unique<genie::create_object_command>(
+      "Demo"_key, "L"_key, std::nullopt, "obj"_key, "Ghost", key_t{"NoSuchClass"});
+  auto* create_cmd = cmd.get();
+  ctx->editor_manager->execute(*ctx, std::move(cmd));
+  auto id = create_cmd->created_id();
+
+  auto* obj = genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, id});
+  ASSERT_NE(obj, nullptr);
+  EXPECT_EQ((*obj)["name"_key].as<std::string>(), "Ghost");
 }
 
 // ── remove_object_command ────────────────────────────────────────────────────

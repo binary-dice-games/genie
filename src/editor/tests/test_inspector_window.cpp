@@ -90,6 +90,24 @@ void register_test_drop_component() {
                      dynamic::make_factory<genie::component>("genie"_key, "TestDropComponent"_key));
 }
 
+// A throwaway Object (not Component) subclass, registered only so tests can
+// exercise build_object_section()'s "show the object's own concrete class
+// and its full inherited field chain" behavior against a real registered
+// class beyond the shipped base "Object" (see object.hpp's "Subclassing
+// for scripting/extension" doc comment). Safe to call more than once.
+class test_widget_object : public genie::object {
+ public:
+  explicit test_widget_object(dynamic&& base) : object(std::move(base)) {}
+};
+
+void register_test_widget_object() {
+  auto proto = dynamic_ptr{"TestWidgetObject"_key, {}};
+  proto->addField("charge"_key, field{int32_t{5}, attr<DisplayName>("Charge")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Test Widget"));
+  dynamic::addClass("genie"_key, std::move(proto), "Object"_key,
+                     dynamic::make_factory<test_widget_object>("genie"_key, "TestWidgetObject"_key));
+}
+
 // Real RMI client + genie::server over an in-process transport, with a
 // "Demo" scene (one empty layer "L") loaded and an InspectorWindow
 // instantiated -- exercises the exact same instantiate()/init()/on_event()
@@ -165,12 +183,38 @@ class InspectorWindowTest : public ::testing::Test {
     return (cf && *cf) ? (*cf)->size() : 0;
   }
 
+  // section_count() minus the object's own class/fields section
+  // (build_object_section(), always first/section index 0 whenever an
+  // object is selected) -- what most of this file's existing assertions
+  // actually mean by "how many sections": how many *components* are
+  // attached, not the object's own always-present section.
+  size_t component_section_count() const {
+    size_t total = section_count();
+    if (ctx_->ui_objects.count(root_ + ".vbox.sections.object"))
+      return total - 1;
+    return total;
+  }
+
   // Field widget order within a section follows fields_'s std::map<key_t,
   // ...> key order (i.e. by hash), not declaration order, so tests must
   // locate a specific field by its rendered label rather than assuming a
   // fixed index.
   std::string find_field_path(bison::key_t component_class, const std::string& expected_label) const {
     std::string prefix = root_ + ".vbox.sections.c" + std::to_string(component_class.id) + ".field";
+    for (const auto& [path, elem] : ctx_->ui_objects) {
+      if (path.rfind(prefix, 0) != 0 || path.find(".desc") != std::string::npos || !elem)
+        continue;
+      if (elem->get_as<std::string>("label"_key, "") == expected_label)
+        return path.substr(root_.size() + 1);
+    }
+    return {};
+  }
+
+  // Same shape as find_field_path(), for the object's own section
+  // (build_object_section()) -- ".vbox.sections.object.fieldN", distinct
+  // from a component's ".vbox.sections.c<hash>.fieldN" paths.
+  std::string find_object_field_path(const std::string& expected_label) const {
+    std::string prefix = root_ + ".vbox.sections.object.field";
     for (const auto& [path, elem] : ctx_->ui_objects) {
       if (path.rfind(prefix, 0) != 0 || path.find(".desc") != std::string::npos || !elem)
         continue;
@@ -282,7 +326,7 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithNoComponentsShowsAnEmptySection
   pump();
 
   EXPECT_EQ(header_text(), "Selected: Empty");
-  EXPECT_EQ(section_count(), 0u);
+  EXPECT_EQ(component_section_count(), 0u);
 }
 
 TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
@@ -291,7 +335,7 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
   ctx_->editor_manager->select(ref);
   pump();
 
-  ASSERT_EQ(section_count(), 1u);
+  ASSERT_EQ(component_section_count(), 1u);
   auto title = find_element(
       "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".title");
   ASSERT_TRUE(title);
@@ -309,6 +353,71 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
   auto field = find_element(field_path);
   ASSERT_TRUE(field);
   EXPECT_FLOAT_EQ(field->get_as<float>("value"_key, -1.0f), 0.0f);
+}
+
+// ── Object's own class + fields section ──────────────────────────────────────
+
+TEST_F(InspectorWindowTest, ObjectSectionShowsTheBaseObjectClassAndItsOwnFields) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto title = find_element("vbox.sections.object.title");
+  ASSERT_TRUE(title);
+  EXPECT_EQ(title->get_as<std::string>("text"_key, ""), "Class: Object");
+
+  // "name" is a base object field, editable as an InputText -- the part of
+  // the Inspector's contract ("show the object class and the fields of the
+  // class, so they can be edited") that was previously entirely missing.
+  auto name_path = find_object_field_path("Name (string)");
+  ASSERT_FALSE(name_path.empty());
+  auto name_field = find_element(name_path);
+  ASSERT_TRUE(name_field);
+  EXPECT_EQ(name_field->get_as<std::string>("value"_key, ""), "A");
+}
+
+TEST_F(InspectorWindowTest, ObjectSectionShowsARegisteredSubclassesOwnClassAndInheritedPlusOwnFields) {
+  register_test_widget_object();
+  auto cmd = std::make_unique<genie::create_object_command>(
+      "Demo"_key, "L"_key, std::nullopt, bison::key_t{"w"}, "Widget", "TestWidgetObject"_key);
+  auto* raw = cmd.get();
+  ctx_->editor_manager->execute(*ctx_, std::move(cmd));
+  ctx_->editor_manager->select(genie::object_ref{"Demo"_key, raw->created_id()});
+  pump();
+
+  auto title = find_element("vbox.sections.object.title");
+  ASSERT_TRUE(title);
+  EXPECT_EQ(title->get_as<std::string>("text"_key, ""), "Class: Test Widget");
+
+  // Base object field, inherited through the PARENT chain...
+  EXPECT_FALSE(find_object_field_path("Name (string)").empty());
+
+  // ...alongside the subclass's own added field.
+  auto charge_path = find_object_field_path("Charge (int)");
+  ASSERT_FALSE(charge_path.empty());
+  auto charge_field = find_element(charge_path);
+  ASSERT_TRUE(charge_field);
+  EXPECT_EQ(charge_field->get_as<int32_t>("value"_key, -1), 5);
+}
+
+TEST_F(InspectorWindowTest, EditingTheObjectsOwnNameFieldGoesThroughSetFieldCommandWithNoComponent) {
+  auto ref = create_object("Old");
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto name_path = find_object_field_path("Name (string)");
+  ASSERT_FALSE(name_path.empty());
+
+  dynamic payload;
+  payload["value"_key] = std::string{"New"};
+  fire(name_path, "changed"_key, std::move(payload));
+
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  EXPECT_EQ(obj->get_as<std::string>("name"_key, ""), "New");
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(obj->get_as<std::string>("name"_key, ""), "Old");
 }
 
 // ── Fields stay visible across a rebuild ─────────────────────────────────────
@@ -397,9 +506,9 @@ TEST_F(InspectorWindowTest, ClickingAddComponentAttachesTheSelectedClassThroughE
   ASSERT_TRUE(combo);
   (*combo)["value"_key] = int32_t{0};
 
-  ASSERT_EQ(section_count(), 0u);
+  ASSERT_EQ(component_section_count(), 0u);
   fire("vbox.add_row.btn_add", "clicked"_key);
-  ASSERT_EQ(section_count(), 1u);
+  ASSERT_EQ(component_section_count(), 1u);
 
   // Proves the add went through editor_manager's command queue (not a
   // direct field write): undoing reverses just the add, leaving the object
@@ -408,7 +517,7 @@ TEST_F(InspectorWindowTest, ClickingAddComponentAttachesTheSelectedClassThroughE
   ASSERT_NE(obj, nullptr);
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
   pump();
-  EXPECT_EQ(section_count(), 0u);
+  EXPECT_EQ(component_section_count(), 0u);
   EXPECT_NE(genie::resolve_object(*ctx_, ref), nullptr);
 }
 
@@ -417,7 +526,7 @@ TEST_F(InspectorWindowTest, RemoveComponentButtonDetachesItAndUndoRestoresIt) {
   ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
   ctx_->editor_manager->select(ref);
   pump();
-  ASSERT_EQ(section_count(), 1u);
+  ASSERT_EQ(component_section_count(), 1u);
 
   std::string remove_path =
       "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".remove";
@@ -426,12 +535,12 @@ TEST_F(InspectorWindowTest, RemoveComponentButtonDetachesItAndUndoRestoresIt) {
   auto* obj = genie::resolve_object(*ctx_, ref);
   ASSERT_NE(obj, nullptr);
   EXPECT_EQ(obj->find_component("PoseComponent"_key), nullptr);
-  EXPECT_EQ(section_count(), 0u);
+  EXPECT_EQ(component_section_count(), 0u);
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
   pump();
   EXPECT_NE(obj->find_component("PoseComponent"_key), nullptr);
-  EXPECT_EQ(section_count(), 1u);
+  EXPECT_EQ(component_section_count(), 1u);
 }
 
 // ── Selection tracking (deselect / removed-elsewhere) ────────────────────────

@@ -133,6 +133,11 @@ void register_object() {
           attr<Category>("Identity")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Object"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A scene graph entity: components plus nested children."));
+  // "Object" is itself one of the Hierarchy window's "Create" picker
+  // entries (the plain base type) -- every entry needs a Category to sort
+  // into, same as any registered subclass (see object.hpp's "Subclassing
+  // for scripting/extension" doc comment).
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("General"));
   dynamic::addClass(
       "genie"_key, std::move(proto), key_t{0U}, dynamic::make_factory<object>("genie"_key, "Object"_key));
 }
