@@ -1600,3 +1600,146 @@ wireframe overlay, or a real G-buffer's visual content — the C++ unit tests
 above exercise the real production code paths and are the deterministic
 proof; a real `SDL_GPU`/WebGL2 device was not available in this sandbox
 (same environment constraint root `DESIGN.md` §12.9 already documents).
+
+## 16. Object subclass creation, Create-menu picker, and Inspector class/fields section
+
+Registering a bison subclass of `object` already worked exactly the way a
+`component` subclass does (`dynamic::addClass("genie"_key, proto,
+"Object"_key, make_factory<T>(...))`, and polymorphic scene serialization
+was already fixed — root `DESIGN.md` §9/`PLAN.md` Step 1) — but nothing in
+the editor let a user *reach* one: the Hierarchy window's "Create" always
+built a plain `object::create(name)`, and the Inspector never showed the
+selected object's own class or its own fields (`"name"`, `"id"`, anything a
+subclass adds) at all, only sections for attached components. No bison
+change was needed anywhere; the registry/factory/attribute machinery was
+already public and sufficient — see `object.hpp`'s new "Subclassing for
+scripting/extension" doc comment for the registration pattern itself
+(mirrors `texture_asset` extending `asset`).
+
+### 16.1 The wish prerequisite — `MenuButton`
+
+wish had `Menu`/`MenuItem`/`MenuBar` (a real popup/submenu with categories)
+but no way to *open* one outside a `Window`'s reserved menu-bar strip or an
+already-open `Menu` — no button-triggered popup existed, so there was no
+way to put a categorized class picker on an ordinary toolbar. Fixed in
+`extern/wish` (see that repo's own commit, branch
+`claude/genie-object-subclass-instantiation-d7x3ki`): a new `MenuButton`
+element (`src/ui/ui_elements/menu.cpp`, registered in `"wish"` alongside
+`Menu`/`MenuItem`; render function `render_menu_button()`,
+`imgui_ui_renderer.cpp`) renders an ordinary `Button` and, on click, calls
+`ImGui::OpenPopup()`/`BeginPopup()` around its own children — reusing
+`Menu`/`MenuItem`'s existing render/event logic entirely, the same
+"minimal, reuse what already exists" shape §13.1's `handle_drag_drop()`
+extraction took for its own wish prerequisite. `with_id()` (already used by
+`render_window()`'s modal-popup handling) supplies one stable id shared by
+both the trigger `Button` and the popup, mirroring that function's own
+`iml` reuse.
+
+### 16.2 `create_object_command` gains an `object_class`
+
+`src/editor/editor_command.hpp/.cpp`: a new `bison::key_t object_class =
+key_t{"Object"}` constructor parameter. `redo()` now always resolves via
+`dynamic::create_instance("genie"_key, object_class_)` — which already
+resolves `"Object"_key` itself to a plain `object` through its own
+registered factory, so one call path covers both the default case and any
+registered descendant — falling back to `object::create(name_)` only if the
+class is unregistered or isn't an `object` descendant (defensive; the
+Create picker below never offers such a class).
+
+### 16.3 Hierarchy window: the Create-by-class picker
+
+`btn_create` is now a `MenuButton` (§16.1) instead of a plain `Button`.
+`populate_create_choices()` (`hierarchy_window.cpp`, called once from
+`on_init()` — the class registry is fully populated by
+`register_engine_classes()` before any window exists and never changes
+afterward, unlike the Inspector's own per-refresh "Add Component" `Combo`)
+reflects `dynamic::getRegistry()`'s `"genie"` namespace, walking each
+class's `PARENT` chain *transitively* (`class_inherits_from_object()`, a
+local helper — not the one-level check `inspector_window.cpp`'s own "Add
+Component" list uses for direct `Component` subclasses, since an `object`
+descendant may itself be subclassed further) to find every class that is
+`"Object"_key` or descends from it. Builds one `Menu` child per distinct
+`Category` (sorted), each holding one `MenuItem` per class in that category
+(labeled by `DisplayName`, also sorted) directly under `btn_create`'s own
+`"children"` field — the same "dynamically build a subtree, stamp fresh
+`__wish_id`s and `context::ui_objects` paths" idiom `rebuild_table_rows()`
+uses for table rows. Each `MenuItem`'s own `__wish_id` maps to its class
+key in `create_menu_items_`, so `on_event()` routes a `MenuItem`'s
+`"clicked"` straight to `on_create_menu_item_clicked()` by that specific
+widget's id — no shared "selected index" state to read back, unlike a
+`Combo`. `register_object()` gained a class-level `attr<Category>("General")`
+so "Object" itself sorts correctly as one of the picker's own entries.
+
+### 16.4 Inspector: the object's own class + fields section
+
+`build_object_section()` (`inspector_window.cpp`), built first in
+`refresh_from_selection()`, above the per-component sections. Header shows
+the *instance's own runtime class*'s `DisplayName` (`obj.as<key_t>(
+dynamic::CLASS)`, the same accessor `test_asset_window.cpp` already uses to
+read a live instance's concrete class) — directly satisfies "show the
+object class." Unlike `build_component_section()`'s single
+`find_class_prototype()` lookup (which only enumerates one class node's own
+directly-registered fields — confirmed by `MaterialAsset`'s registration
+never re-declaring `Asset`'s inherited `"name"`/`"state"` fields, so its own
+section never shows them), the object section needs the *full* inherited
+field set (base `object` fields like `"name"`/`"id"` plus anything a
+subclass adds), so it walks the whole `PARENT` chain and merges every
+level's fields by key (a derived level wins on a collision), skipping
+`"components"`/`"children"` (structural, already shown by the component
+sections and the Hierarchy tree itself).
+
+The per-field widget-dispatch logic (bool→`Checkbox`, int32_t→`InputInt`,
+float→`InputFloat`, string→`InputText`, `dynamic_ptr`→drop-target `Button`,
+else→read-only `Label`) was factored out of `build_component_section()`
+into a new shared `build_field_widget()`, called from both places, rather
+than becoming a third copy. `field_binding::component_class` widened from
+`bison::key_t` to `std::optional<bison::key_t>` (mirrors
+`asset_field_binding::nested_field`'s existing optional shape) so a field
+widget can route to the object itself (`component_class` unset) instead of
+one of its components — `on_field_changed()`/`on_asset_dropped()` branch on
+it. `set_field_command` already accepted an optional `component_class`
+(added for a different reason originally — see §5); only the Inspector's
+widget-building and event-routing were missing this path.
+
+### Wiring
+
+No new registration needed in `src/server/genie_registry.cpp`/`app/main.cpp`
+— `hierarchy_window`/`inspector_window` already exist; `MenuButton` is
+registered by wish's own `register_menu()`, already called from
+`register_all()`.
+
+### Verified
+
+New C++ unit tests: `test_scene_serialization.cpp` gained a round-trip test
+registering a throwaway `object` subclass with an extra field, confirming
+`dynamic::deserialize_instance()` reconstructs the concrete subclass (not
+just a plain `object`, the only shape every *other* test in that file
+exercises) after `scene::save()`/`load()`. `test_editor_manager.cpp` gained
+3 covering `create_object_command`'s new parameter (concrete-type creation,
+undo/redo preserving it, and the unregistered-class fallback).
+`test_hierarchy_window.cpp` gained 3 covering the create picker's category
+grouping and per-class creation, plus a `HierarchyWindowWithSubclassTest`
+fixture registering an extra class deliberately categorized to sort after
+`"General"` so it can never disturb any other test's assumption that
+`"Object"` is the picker's first entry, regardless of gtest execution
+order within the binary (`dynamic::addClass()` registration is
+process-global). `test_inspector_window.cpp` gained 3 covering the new
+object section's header/fields for both the base class and a registered
+subclass, plus editing the object's own `"name"` field end-to-end through
+`set_field_command` with no `component_class`; its pre-existing
+`section_count()`-based assertions were split into a new
+`component_section_count()` (excludes the now-always-present object
+section) so their original "how many components are attached" meaning
+stayed intact.
+
+Not attempted this iteration: an actual `cmake --build` / `ctest` run.
+`extern/wish`'s own submodule tree (`imgui`, `sdl3`, `implot`, `civetweb`,
+`curl`, ...) was uninitialized and not feasible to fully fetch and compile
+in this sandbox in the time available — every change above was instead
+verified by reading the real, current `bison`/`wish` source (both repos
+were cloned read-only/read-write respectively to confirm exact APIs: `key_t`'s
+`const char*` constructor, `dynamic_ptr`'s `shared_ptr<dynamic>` base,
+`Category::name()`, `Combo`/`Menu`/`MenuItem`'s exact registration and
+render-function shape) and by mirroring already-proven call patterns
+line-for-line. **A real build and the full `ctest` suite should be run
+before merging either the `wish` or `genie` branch.**
