@@ -11,6 +11,7 @@
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
+#include "src/scene/trigger_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <context/context.hpp>
@@ -321,6 +322,29 @@ TEST_F(SceneClassesTest, RigidbodyComponentClonePreservesConcreteType) {
   ASSERT_NE(cloned_rb, nullptr);
   EXPECT_EQ((*cloned_rb)["body_type"_key].as<bison::key_t>().id, "Dynamic"_key.id);
   EXPECT_FLOAT_EQ((*cloned_rb)["density"_key].as<float>(), 2.5f);
+}
+
+// ── trigger_component ────────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, TriggerComponentDefaults) {
+  auto tr = dynamic::instantiate<genie::trigger_component>("genie"_key, "TriggerComponent"_key);
+  ASSERT_NE(tr, nullptr);
+  EXPECT_EQ((*tr)["shape"_key].as<bison::key_t>().id, "Box"_key.id);
+  EXPECT_FLOAT_EQ((*tr)["width"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*tr)["height"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*tr)["radius"_key].as<float>(), 0.5f);
+}
+
+TEST_F(SceneClassesTest, TriggerComponentClonePreservesConcreteType) {
+  auto tr = dynamic::instantiate<genie::trigger_component>("genie"_key, "TriggerComponent"_key);
+  (*tr)["shape"_key] = "Circle"_key;
+  (*tr)["radius"_key] = 3.5f;
+
+  dynamic_ptr cloned = tr->clone_ptr();
+  auto* cloned_tr = dynamic_cast<genie::trigger_component*>(cloned.get());
+  ASSERT_NE(cloned_tr, nullptr);
+  EXPECT_EQ((*cloned_tr)["shape"_key].as<bison::key_t>().id, "Circle"_key.id);
+  EXPECT_FLOAT_EQ((*cloned_tr)["radius"_key].as<float>(), 3.5f);
 }
 
 // ── object tree / world_transform ────────────────────────────────────────────

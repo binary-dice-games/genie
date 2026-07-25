@@ -2464,6 +2464,128 @@ were installed, and:
   `src/editor/` was touched here, and rerunning it in isolation both passes
   and fails independently of any physics code being involved.
 
+### 14.9 Trigger volumes (`trigger_component`)
+
+**Goal.** A trigger is a shape that detects overlap without ever producing
+a collision *response* -- the classic "invisible pickup zone" / "damage
+hitbox" / "level-transition volume" pattern every 2D engine has. Box2D v3
+already has the primitive this needs: a **sensor shape**
+(`b2ShapeDef::isSensor`), which generates its own begin/end-touch overlap
+events (`b2World_GetSensorEvents()`) completely separate from the ordinary
+contact/collision-response system §14.5 already wires up. This section adds
+`trigger_component` (`src/scene/trigger_component.hpp/.cpp`) and teaches
+`physics_manager` to create/track/simulate a dedicated sensor body for it,
+alongside (not instead of) `rigidbody_component`'s existing bodies.
+
+**`trigger_component` fields**, mirroring `rigidbody_component`'s own
+shape fields exactly (`"shape"` -- `"Box"_key`/`"Circle"_key`,
+`"width"`/`"height"`, `"radius"`) but with no `"body_type"` or material
+fields: a trigger is always a sensor, never something the solver applies
+forces to, so density/friction/restitution/gravity_scale/damping are all
+meaningless for it. Like `rigidbody_component`, it holds zero live engine
+state -- no `b2BodyId` on the component itself.
+
+**A trigger's dedicated body is always `b2_staticBody`, and position sync
+runs the *opposite* direction from a rigidbody's.** A `Dynamic`/`Kinematic`
+rigidbody's body is simulated by Box2D and synced *back* into
+`pose_component` every sub-step (§14.3 step 4). A trigger has no mass and
+is never something Box2D computes a position for -- its owning object's
+`pose_component` (itself possibly script/animation-driven, not
+physics-driven) is always the authority, so `physics_manager` instead calls
+`b2Body_SetTransform()` to push the object's *current*
+`object::world_transform()` onto the trigger's Box2D body, every sub-step.
+`b2Body_SetTransform()` is documented as "fairly expensive" (a teleport,
+re-scanning the broad-phase), so this is skipped whenever the transform
+hasn't changed since the last sub-step (a plain float comparison, no Box2D
+call) -- most triggers in a typical scene are stationary zones, not moving
+objects, unlike `rigidbody_component`'s material fields, which
+unconditionally reapply every sub-step regardless of whether they changed
+(§14.7 item 4's accepted cost -- cheap Box2D setters, not a documented-expensive
+teleport, so that tradeoff doesn't carry over here).
+
+**An object needs no `RigidbodyComponent` to have a trigger** -- the two
+are tracked in physics_manager's own independent maps
+(`world_state::bodies`/`::triggers`), both keyed by `object::"id"`, so a
+pure "zone" object with only a `TriggerComponent` works exactly like the
+common "pickup/level-transition volume with nothing to physically collide
+with" case, and an object may carry *both* components at once (their own
+independent bodies, e.g. a player's solid rigidbody plus a separate
+"hurtbox" trigger) without either interfering with the other.
+
+**Both sides of an overlap are notified through two independent,
+complementary paths** -- this is what makes a trigger different from a
+plain `"collision_begin"`/`"collision_end"` contact (§14.5), which only
+ever goes through `event_manager`:
+
+1. **Direct bison method calls**, in-process, no RMI/event_manager
+   involved: `physics_manager` calls `on_enter"_key`/`"on_exit"_key`
+   (params: `"other_id"` (`key_t`)) on *both* the object carrying the
+   `TriggerComponent` and the object whose shape entered/exited it, via
+   plain `bison::dynamic::call()`. Neither object is required to define
+   these methods -- `physics_manager` checks `findMethod()` first and
+   silently skips the call if absent, so this is opt-in per object, not a
+   contract every `object` must implement. An object "registers" for the
+   callback the same way any bison object gains a method: a scripted
+   `object` subclass adding `on_enter`/`on_exit` via `addMethod()` in its
+   own `register_*()` function (the class-level pattern `object.hpp`'s
+   "Subclassing for scripting/extension" section already documents), or a
+   one-off per-instance `obj.addMethod("on_enter"_key, method{...})` call
+   with no subclass at all.
+2. **`event_manager` channels** -- `"trigger_enter"_key`/`"trigger_exit"_key`,
+   one event per side (`source_id` = one object's id, `params["other_id"]`
+   = the other's), published and dispatched by `physics_manager` the same
+   way (and at the same point) `"collision_begin"`/`"collision_end"` are
+   (§14.5). For code that isn't either object itself (a HUD, a quest
+   tracker) but still wants to react to one specific object entering/exiting
+   a trigger.
+
+Both paths fire from the same resolved pair of object ids, computed once
+per overlap -- neither is "the" source of truth over the other; an object
+can use either, both, or neither.
+
+**Both shapes of an overlap must have `enableSensorEvents` set**, Box2D's
+own requirement (not just the sensor side) -- so `create_body()`'s
+rigidbody shapes now set `shape_def.enableSensorEvents = true`
+unconditionally, the same way `enableContactEvents` is already always on
+(§14.3): otherwise an ordinary rigidbody shape would be invisible to any
+trigger's sensor query, silently.
+
+**Resolving a sensor/visitor shape id back to an `object&`** (needed for
+the bison method call, not just the event's `source_id`/`other_id` key_t
+values) reuses the exact pattern §14.3's `sync_pre_step()`/
+`sync_post_step()` already established for avoiding a `scene::find_object()`
+dependency: `world_state` gained a `current_objects` map (`key_t ->
+object*`), rebuilt every `sync_pre_step()` call from the same tree walk
+that creates/resyncs bodies and triggers, and consulted once, later in the
+same step, when sensor events are drained. This sidesteps the same
+`reindex_objects()`-may-never-have-been-called hazard §14.3 already
+documents for the direct-tree-walk choice there.
+
+**Sensor-vs-sensor overlap deduplication.** Box2D's sensor system runs
+each registered sensor shape's own independent query
+(`sensor.c`'s "sensors don't detect shapes on the same body" comment, and
+the query loop's lack of any `otherShape->isSensor` check) -- so two
+overlapping `TriggerComponent`s each report the *same* physical overlap
+from their own side: one `b2SensorBeginTouchEvent` with
+`(sensor=A, visitor=B)`, a second with `(sensor=B, visitor=A)`. Naively
+processing both would call `on_enter`/send `"trigger_enter"` **twice** per
+side instead of once. `publish_sensor_events()` deduplicates by unordered
+object-id pair (a combined `uint64_t` key, min id in the low 32 bits, max
+in the high 32) within one step's batch, separately for begin and end, so
+each overlap -- trigger-vs-trigger or trigger-vs-ordinary-rigidbody alike
+-- notifies each side exactly once. A trigger overlapping an ordinary
+(non-sensor) shape only ever produces the one event Box2D's sensor system
+generates for it in the first place, so the dedup set is a no-op there;
+it only actually collapses anything in the trigger-vs-trigger case.
+
+**Not covered by this iteration**: no per-trigger opt-out for which
+specific shapes it should notice (Box2D's collision filter fields exist on
+`b2ShapeDef` but aren't exposed as `trigger_component` fields yet, mirroring
+§14.7 item 3's "not every Box2D capability is exposed" acknowledgment for
+rigidbody shapes); the same runtime-scale-change limitation §14.7 item 1
+already documents for rigidbody colliders applies identically to a
+trigger's shape (baked in at creation).
+
 ---
 
 ## 15. Input (`src/input/`)

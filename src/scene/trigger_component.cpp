@@ -1,0 +1,52 @@
+// MIT License © 2026 Binary Dice Games
+/// @file trigger_component.cpp
+/// @brief Registers the TriggerComponent prototype.
+#include "src/scene/trigger_component.hpp"
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+void register_trigger_component() {
+  auto proto = dynamic_ptr{"TriggerComponent"_key, {}};
+  proto->addField(
+      "shape"_key,
+      field{
+          "Box"_key,
+          attr<DisplayName>("Shape"),
+          attr<Description>("One of \"Box\", \"Circle\"."),
+          attr<Category>("Trigger")});
+  proto->addField(
+      "width"_key,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Width"),
+          attr<Description>("Box full width. Ignored unless shape is \"Box\"."),
+          attr<Category>("Trigger")});
+  proto->addField(
+      "height"_key,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Height"),
+          attr<Description>("Box full height. Ignored unless shape is \"Box\"."),
+          attr<Category>("Trigger")});
+  proto->addField(
+      "radius"_key,
+      field{
+          float{0.5f},
+          attr<DisplayName>("Radius"),
+          attr<Description>("Circle radius. Ignored unless shape is \"Circle\"."),
+          attr<Category>("Trigger")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Trigger Component"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("Configures a Box2D sensor shape for the owning object. On enter/exit, "
+                        "physics_manager calls on_enter/on_exit on both objects (bison method "
+                        "calling) and publishes trigger_enter/trigger_exit through event_manager."));
+  dynamic::addClass(
+      "genie"_key,
+      std::move(proto),
+      "Component"_key,
+      dynamic::make_factory<trigger_component>("genie"_key, "TriggerComponent"_key));
+}
+
+} // namespace bdg::genie

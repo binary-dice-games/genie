@@ -164,6 +164,8 @@ add_library(genie_server STATIC
   scene/audio_listener.cpp
   scene/rigidbody_component.hpp
   scene/rigidbody_component.cpp
+  scene/trigger_component.hpp
+  scene/trigger_component.cpp
   scene/object.hpp
   scene/object.cpp
   scene/layer.hpp

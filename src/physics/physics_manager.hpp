@@ -46,10 +46,14 @@ using physics_manager_ptr = std::shared_ptr<physics_manager>;
  * scene name. A scene never rendered by any `Viewport` is simply never
  * simulated, consistent with the rest of the render-loop-driven engine.
  *
- * **`rigidbody_component` holds zero live engine state** -- no `b2BodyId`
- * is ever stored on a component. This manager owns the id-keyed
- * (`object::"id"`) map from object to live body, exactly like
- * `audio_manager::engine_impl::live_sources`.
+ * **`rigidbody_component`/`trigger_component` hold zero live engine
+ * state** -- no `b2BodyId` is ever stored on a component. This manager owns
+ * the id-keyed (`object::"id"`) maps from object to live body/live trigger
+ * body, exactly like `audio_manager::engine_impl::live_sources`. A
+ * `trigger_component`'s dedicated sensor body is synced the opposite
+ * direction from a rigidbody's -- from the scene graph *into* Box2D, never
+ * back -- since a trigger volume has no mass and is never something Box2D's
+ * own solver moves (DESIGN.md §14.9).
  *
  * **Box2D is not internally thread-safe** (unlike miniaudio, which
  * `audio_manager` relies on for concurrent access -- see its "Threading"
@@ -108,6 +112,11 @@ class physics_manager : public bison::dynamic {
   ///        Box2D body for. Test-only introspection hook, mirroring
   ///        `audio_manager::debug_live_source_count()`.
   std::size_t debug_live_body_count(scene& sc) const;
+
+  /// @brief Number of `trigger_component`s @p sc currently has a live
+  ///        Box2D sensor body for (DESIGN.md §14.9). Test-only
+  ///        introspection hook, mirroring `debug_live_body_count()`.
+  std::size_t debug_live_trigger_count(scene& sc) const;
 
   /// @brief The engine-reported world position of the live body tracked
   ///        for @p object_id in @p sc, or `{0, 0}` if none exists.
