@@ -33,6 +33,7 @@
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
+#include "src/scene/trigger_component.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/ui/viewport.hpp"
 
@@ -61,6 +62,7 @@ void register_engine_classes() {
   register_audio_source();
   register_audio_listener();
   register_rigidbody_component();
+  register_trigger_component();
   register_object();
   register_layer();
   register_scene();

@@ -163,6 +163,15 @@ is now a category-grouped class picker (a new `MenuButton` wish widget),
 and the Inspector shows the selected object's own concrete class plus its
 full inherited field set, editable like any component's fields.
 
+Iteration 16 adds **trigger volumes** (DESIGN.md §14.9): a
+`trigger_component` -- a Box2D sensor shape, independent of
+`rigidbody_component` (an object needs no rigidbody to have a trigger, and
+may have both) -- that fires `on_enter`/`on_exit` directly on both the
+trigger's object and the object entering/exiting it (bison method calling,
+opt-in per object), and also publishes `trigger_enter`/`trigger_exit`
+through `event_manager`, mirroring `rigidbody_component`'s own
+`collision_begin`/`collision_end` events.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

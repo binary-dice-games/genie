@@ -13,6 +13,7 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/trigger_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <cstdint>
@@ -56,6 +57,30 @@ struct PhysicsManagerTest : public ::testing::Test {
     (*rb)["body_type"_key] = body_type;
     obj.set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
     return rb;
+  }
+
+  // width/height default to a generous 10x10 box, big enough that a visitor
+  // placed anywhere near the trigger's own object position overlaps it.
+  static std::shared_ptr<genie::trigger_component> add_trigger(genie::object& obj, float width = 10.0f,
+                                                                 float height = 10.0f) {
+    auto tr = dynamic::instantiate<genie::trigger_component>("genie"_key, "TriggerComponent"_key);
+    (*tr)["width"_key] = width;
+    (*tr)["height"_key] = height;
+    obj.set_component("TriggerComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(tr)});
+    return tr;
+  }
+
+  // Attaches a per-instance "on_enter"/"on_exit" bison method to @p obj that
+  // appends the event's "other_id" param to @p out -- the test-side half of
+  // the "registering a callback in the object" contract DESIGN.md §14.9
+  // describes (obj.addMethod(), not a class-level subclass, since a test has
+  // no reason to register a whole new bison class).
+  static void record_calls_on(genie::object& obj, bison::key_t method_name, std::vector<bison::key_t>& out) {
+    obj.addMethod(
+        method_name, method{[&out](dynamic&, const dynamic& p) -> dynamic {
+          out.push_back(p.as<bison::key_t>("other_id"_key));
+          return dynamic{};
+        }});
   }
 
   static float position_y(genie::object& obj) {
@@ -200,6 +225,169 @@ TEST_F(PhysicsManagerTest, CollisionBeginFiresForBothObjectsWhenBodiesTouch) {
   EXPECT_TRUE(box_saw_ground);
 }
 
+// ── trigger events (DESIGN.md §14.9) ─────────────────────────────────────────
+
+TEST_F(PhysicsManagerTest, TriggerEnterFiresOnEnterMethodAndEventOnBothSidesWhenAlreadyOverlapping) {
+  auto [sc, lyr] = make_scene();
+
+  // Trigger-only "Zone" object -- no RigidbodyComponent -- proves a trigger
+  // volume needs no physical collider on the same object.
+  auto zone = make_object_with_pose("Zone", 0.0f, 0.0f);
+  add_trigger(*zone);
+  lyr->add_object("Zone"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(zone)});
+
+  // Visitor starts already inside the zone (Static, no movement needed).
+  auto visitor = make_object_with_pose("Visitor", 0.0f, 0.0f);
+  add_rigidbody(*visitor, "Static"_key);
+  lyr->add_object("Visitor"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(visitor)});
+
+  bison::key_t zone_id = zone->get_as<bison::key_t>("id"_key, bison::key_t{0U});
+  bison::key_t visitor_id = visitor->get_as<bison::key_t>("id"_key, bison::key_t{0U});
+
+  std::vector<bison::key_t> zone_saw, visitor_saw;
+  record_calls_on(*zone, "on_enter"_key, zone_saw);
+  record_calls_on(*visitor, "on_enter"_key, visitor_saw);
+
+  std::vector<genie::event> enter_events;
+  events->subscribe("trigger_enter"_key, [&](const genie::event& e) { enter_events.push_back(e); });
+
+  physics->debug_step(*sc, kFixedDt);
+
+  // Bison method calling: both objects got called with the other's id.
+  ASSERT_EQ(zone_saw.size(), 1u);
+  EXPECT_EQ(zone_saw[0].id, visitor_id.id);
+  ASSERT_EQ(visitor_saw.size(), 1u);
+  EXPECT_EQ(visitor_saw[0].id, zone_id.id);
+
+  // event_manager channel: one "trigger_enter" per side.
+  bool zone_saw_event = false, visitor_saw_event = false;
+  for (const auto& e : enter_events) {
+    if (e.source_id.id == zone_id.id && e.params && (*e.params)["other_id"_key].as<bison::key_t>().id == visitor_id.id)
+      zone_saw_event = true;
+    if (e.source_id.id == visitor_id.id && e.params &&
+        (*e.params)["other_id"_key].as<bison::key_t>().id == zone_id.id)
+      visitor_saw_event = true;
+  }
+  EXPECT_TRUE(zone_saw_event);
+  EXPECT_TRUE(visitor_saw_event);
+}
+
+TEST_F(PhysicsManagerTest, TriggerExitFiresOnExitMethodAndEventWhenVisitorLeaves) {
+  auto [sc, lyr] = make_scene();
+
+  auto zone = make_object_with_pose("Zone", 0.0f, 0.0f);
+  add_trigger(*zone);
+  lyr->add_object("Zone"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(zone)});
+
+  auto visitor = make_object_with_pose("Visitor", 0.0f, 0.0f);
+  auto rb = add_rigidbody(*visitor, "Kinematic"_key);
+  lyr->add_object("Visitor"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(visitor)});
+
+  bison::key_t zone_id = zone->get_as<bison::key_t>("id"_key, bison::key_t{0U});
+  bison::key_t visitor_id = visitor->get_as<bison::key_t>("id"_key, bison::key_t{0U});
+
+  std::vector<bison::key_t> zone_exit_saw, visitor_exit_saw;
+  record_calls_on(*zone, "on_exit"_key, zone_exit_saw);
+  record_calls_on(*visitor, "on_exit"_key, visitor_exit_saw);
+
+  // First step: creates both bodies, still overlapping (enter, not tested
+  // here -- see the dedicated enter test above).
+  physics->debug_step(*sc, kFixedDt);
+
+  // Drive the visitor far away from the zone.
+  rb->set_linear_velocity(200.0f, 0.0f);
+
+  bool saw_exit = false;
+  for (int i = 0; i < 60 && !saw_exit; ++i) {
+    physics->debug_step(*sc, kFixedDt);
+    saw_exit = !zone_exit_saw.empty();
+  }
+
+  ASSERT_TRUE(saw_exit);
+  EXPECT_EQ(zone_exit_saw[0].id, visitor_id.id);
+  ASSERT_EQ(visitor_exit_saw.size(), 1u);
+  EXPECT_EQ(visitor_exit_saw[0].id, zone_id.id);
+}
+
+TEST_F(PhysicsManagerTest, TriggerVsTriggerOverlapNotifiesEachSideExactlyOnce) {
+  auto [sc, lyr] = make_scene();
+
+  // Two trigger-only objects overlapping each other: Box2D's sensor system
+  // runs each sensor's own query independently, so this produces *two* raw
+  // b2SensorBeginTouchEvent entries for the same overlap (DESIGN.md §14.9) --
+  // physics_manager must still only call on_enter/send "trigger_enter" once
+  // per side, not twice.
+  auto a = make_object_with_pose("A", 0.0f, 0.0f);
+  add_trigger(*a);
+  lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(a)});
+
+  auto b = make_object_with_pose("B", 0.0f, 0.0f);
+  add_trigger(*b);
+  lyr->add_object("B"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(b)});
+
+  std::vector<bison::key_t> a_saw, b_saw;
+  record_calls_on(*a, "on_enter"_key, a_saw);
+  record_calls_on(*b, "on_enter"_key, b_saw);
+
+  int enter_event_count = 0;
+  events->subscribe("trigger_enter"_key, [&](const genie::event&) { ++enter_event_count; });
+
+  physics->debug_step(*sc, kFixedDt);
+
+  EXPECT_EQ(a_saw.size(), 1u);
+  EXPECT_EQ(b_saw.size(), 1u);
+  EXPECT_EQ(enter_event_count, 2); // one per side, not four
+}
+
+TEST_F(PhysicsManagerTest, TriggerBodyTracksOwningObjectsPoseAfterItMoves) {
+  auto [sc, lyr] = make_scene();
+
+  // Zone starts far away from the visitor -- no overlap yet.
+  auto zone = make_object_with_pose("Zone", 1000.0f, 1000.0f);
+  add_trigger(*zone);
+  lyr->add_object("Zone"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(zone)});
+
+  auto visitor = make_object_with_pose("Visitor", 0.0f, 0.0f);
+  add_rigidbody(*visitor, "Static"_key);
+  lyr->add_object("Visitor"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(visitor)});
+
+  std::vector<bison::key_t> zone_saw;
+  record_calls_on(*zone, "on_enter"_key, zone_saw);
+
+  physics->debug_step(*sc, kFixedDt); // creates both bodies, far apart
+  EXPECT_TRUE(zone_saw.empty());
+
+  // Move the trigger's owning object on top of the visitor via the ordinary
+  // scene-graph API (pose_component::set_position()), the same one a
+  // script/animation system would use -- not any physics_manager-specific
+  // API. If the trigger's dedicated Box2D body didn't re-sync from this new
+  // world_transform() on the next sub-step, no overlap would ever be
+  // detected.
+  auto* zone_pose = dynamic_cast<genie::pose_component*>(zone->find_component("PoseComponent"_key));
+  zone_pose->set_position(0.0f, 0.0f);
+
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(zone_saw.size(), 1u);
+}
+
+TEST_F(PhysicsManagerTest, TriggerOverlapWithNoRegisteredMethodsStillPublishesEventWithoutThrowing) {
+  auto [sc, lyr] = make_scene();
+
+  auto zone = make_object_with_pose("Zone", 0.0f, 0.0f);
+  add_trigger(*zone);
+  lyr->add_object("Zone"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(zone)});
+
+  auto visitor = make_object_with_pose("Visitor", 0.0f, 0.0f);
+  add_rigidbody(*visitor, "Static"_key);
+  lyr->add_object("Visitor"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(visitor)});
+
+  bool saw_event = false;
+  events->subscribe("trigger_enter"_key, [&](const genie::event&) { saw_event = true; });
+
+  EXPECT_NO_THROW(physics->debug_step(*sc, kFixedDt));
+  EXPECT_TRUE(saw_event);
+}
+
 // ── eviction ──────────────────────────────────────────────────────────────────
 
 TEST_F(PhysicsManagerTest, RemovingTheObjectBetweenTicksEvictsTheLiveBodyWithNoCrash) {
@@ -219,4 +407,20 @@ TEST_F(PhysicsManagerTest, RemovingTheObjectBetweenTicksEvictsTheLiveBodyWithNoC
 
   EXPECT_NO_THROW(physics->debug_step(*sc2, kFixedDt));
   EXPECT_EQ(physics->debug_live_body_count(*sc2), 0u);
+}
+
+TEST_F(PhysicsManagerTest, RemovingTheTriggerObjectBetweenTicksEvictsItWithNoCrash) {
+  auto [sc, lyr] = make_scene();
+  auto zone = make_object_with_pose("Zone", 0.0f, 0.0f);
+  add_trigger(*zone);
+  lyr->add_object("Zone"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(zone)});
+
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_live_trigger_count(*sc), 1u);
+
+  auto [sc2, empty_lyr] = make_scene();
+  (void)empty_lyr;
+
+  EXPECT_NO_THROW(physics->debug_step(*sc2, kFixedDt));
+  EXPECT_EQ(physics->debug_live_trigger_count(*sc2), 0u);
 }
