@@ -55,7 +55,7 @@ bool class_inherits_from_object(const auto& genie_classes, key_t klass) {
     auto it = genie_classes.find(cur);
     if (it == genie_classes.end() || !it->second)
       return false;
-    cur = it->second->as<key_t>(dynamic::PARENT);
+    cur = it->second->template as<key_t>(dynamic::PARENT);
   }
   return false;
 }

@@ -147,16 +147,21 @@ class GizmoTest : public ::testing::Test {
 
   // Runs one simulated ImGui frame with the given mouse state, then renders
   // the Viewport -- mirrors test_genie_ui_renderer.cpp's in_frame(), plus
-  // the mouse plumbing this file's tests all need. @p ctrl sets io.KeyCtrl,
+  // the mouse plumbing this file's tests all need. @p ctrl drives io.KeyCtrl
   // for grid/angle/scale-snap tests (update_gizmo_drag() reads it directly
   // off ImGui::GetIO(), the same raw-ImGui-state pattern this file's mouse
   // plumbing already uses -- no wish-level event payload change needed).
+  // Must go through io.AddKeyEvent(ImGuiMod_Ctrl, ...) (the same call
+  // backends like imgui_impl_sdl3.cpp make), not a direct io.KeyCtrl
+  // assignment: NewFrame() recomputes io.KeyCtrl from io.KeyMods each frame
+  // (UpdateKeyboardInputs(), imgui.cpp), which silently clobbers a directly
+  // assigned io.KeyCtrl back to false since KeyMods never saw the change.
   void frame(ImVec2 mouse_pos, bool left_down = false, bool right_down = false, bool ctrl = false) {
     ImGuiIO& io = ImGui::GetIO();
     io.MousePos = mouse_pos;
     io.MouseDown[ImGuiMouseButton_Left] = left_down;
     io.MouseDown[ImGuiMouseButton_Right] = right_down;
-    io.KeyCtrl = ctrl;
+    io.AddKeyEvent(ImGuiMod_Ctrl, ctrl);
 
     ImGui::NewFrame();
     ImGui::Begin(

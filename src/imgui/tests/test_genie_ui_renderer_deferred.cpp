@@ -443,7 +443,7 @@ void build_shader_test_scene(genie::context& gs) {
 bool window_draw_list_references_texture(ImTextureID tex) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   for (int i = 0; i < dl->CmdBuffer.Size; ++i) {
-    if (dl->CmdBuffer[i].TextureId == tex)
+    if (dl->CmdBuffer[i].GetTexID() == tex)
       return true;
   }
   return false;
@@ -551,11 +551,18 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalCompositesTheLightingPassResul
 
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
-  // Default debug view -- editor_manager::viewport_debug_view::normal.
-  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-
   ImTextureID expected_lit = renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{2}), 0);
-  EXPECT_TRUE(window_draw_list_references_texture(expected_lit));
+  // window_draw_list_references_texture() calls ImGui::GetWindowDrawList(),
+  // which requires an active window scope -- checked from inside in_frame()
+  // rather than after it closes "TestWindow"/ends the frame.
+  bool composited_lit = false;
+  // Default debug view -- editor_manager::viewport_debug_view::normal.
+  in_frame([&] {
+    genie::render_viewport(renderer, *vp, *gs);
+    composited_lit = window_draw_list_references_texture(expected_lit);
+  });
+
+  EXPECT_TRUE(composited_lit);
 
   c.disconnect();
   srv.stop();
@@ -578,11 +585,17 @@ TEST_F(RenderViewportDeferredTest, DebugViewColorBufferCompositesGeometryPassAlb
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
   gs->editor_manager->set_debug_view(genie::viewport_debug_view::color_buffer);
-  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-
   ImTextureID expected_albedo =
       renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{1}), 0);
-  EXPECT_TRUE(window_draw_list_references_texture(expected_albedo));
+  // See DebugViewNormalCompositesTheLightingPassResult above for why this
+  // check runs inside in_frame() rather than after it.
+  bool composited_albedo = false;
+  in_frame([&] {
+    genie::render_viewport(renderer, *vp, *gs);
+    composited_albedo = window_draw_list_references_texture(expected_albedo);
+  });
+
+  EXPECT_TRUE(composited_albedo);
 
   c.disconnect();
   srv.stop();
@@ -605,11 +618,17 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNo
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
   gs->editor_manager->set_debug_view(genie::viewport_debug_view::normal_buffer);
-  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-
   ImTextureID expected_normal =
       renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{1}), 1);
-  EXPECT_TRUE(window_draw_list_references_texture(expected_normal));
+  // See DebugViewNormalCompositesTheLightingPassResult above for why this
+  // check runs inside in_frame() rather than after it.
+  bool composited_normal = false;
+  in_frame([&] {
+    genie::render_viewport(renderer, *vp, *gs);
+    composited_normal = window_draw_list_references_texture(expected_normal);
+  });
+
+  EXPECT_TRUE(composited_normal);
 
   c.disconnect();
   srv.stop();
@@ -632,10 +651,16 @@ TEST_F(RenderViewportDeferredTest, DebugViewDepthBufferCompositesGeometryPassDep
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
   gs->editor_manager->set_debug_view(genie::viewport_debug_view::depth_buffer);
-  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-
   ImTextureID expected_depth = renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{1}), 2);
-  EXPECT_TRUE(window_draw_list_references_texture(expected_depth));
+  // See DebugViewNormalCompositesTheLightingPassResult above for why this
+  // check runs inside in_frame() rather than after it.
+  bool composited_depth = false;
+  in_frame([&] {
+    genie::render_viewport(renderer, *vp, *gs);
+    composited_depth = window_draw_list_references_texture(expected_depth);
+  });
+
+  EXPECT_TRUE(composited_depth);
 
   c.disconnect();
   srv.stop();
