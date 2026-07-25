@@ -5,6 +5,7 @@
 
 #ifdef WISH_IMGUI_ENABLED
 
+#include "src/animation/animation_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
@@ -15,6 +16,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
@@ -147,6 +149,42 @@ std::optional<resolved_material_image> resolve_material_image(
     result.normal = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s);
   if (atlas->page_count(atlas_channel::Depth) > 0)
     result.depth = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Depth, entry->page, s);
+  return result;
+}
+
+/// @brief Resolves @p anim's currently-playing frame end to end: the
+///        referenced `atlas_asset` (`animated_mesh_component::
+///        resolved_atlas()`), @p anim_mgr's cached current frame's page/UV
+///        rect within it, and the albedo page texture -- mirrors
+///        `resolve_material_image()`'s exact shape and is shared the same
+///        way between both render paths. Unlike `resolve_material_image()`,
+///        `normal`/`depth` are always left unset: an animated mesh has no
+///        material/shader-system integration (DESIGN.md §19.5), so callers
+///        fall back to the same flat-normal/zero-depth placeholder an unset
+///        `normal_texture`/`depth_texture` already used.
+/// @return `std::nullopt` if the atlas doesn't resolve, `animation_manager`
+///         has no current frame recorded for @p object_id (not yet ticked,
+///         or no animation selected/resolved), or the frame's albedo page
+///         fails to load.
+std::optional<resolved_material_image> resolve_animated_mesh_image(wish::imgui_renderer& r,
+    animated_mesh_component& anim, animation_manager& anim_mgr, key_t object_id, asset_manager& am,
+    const wish::context& s) {
+  atlas_asset* atlas = anim.resolved_atlas(am);
+  if (!atlas)
+    return std::nullopt;
+  std::string frame_name = anim_mgr.current_frame_image_name(object_id);
+  if (frame_name.empty())
+    return std::nullopt;
+  auto entry = atlas->find_image(frame_name);
+  if (!entry)
+    return std::nullopt;
+
+  const std::string atlas_path = anim.atlas_path();
+  resolved_material_image result;
+  result.uv = entry->uv;
+  result.albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+  if (!result.albedo)
+    return std::nullopt;
   return result;
 }
 
@@ -682,31 +720,55 @@ std::optional<float> sample_texture_alpha(const std::string& path, const wish::c
 
 /// @brief Whether @p obj's mesh cell counts as a "hit" at @p local_point for
 ///        click-to-select purposes, factoring in the rendered pixel's
-///        transparency (DESIGN.md §11.4). If @p obj has no
-///        `MaterialComponent`, no resolved `material_asset`, or no texture,
-///        there's nothing to sample -- picking falls back to mesh-footprint-
-///        only behavior (`true`, i.e. solid) rather than rejecting the
-///        object, since requiring a texture would silently make every
-///        untextured object unselectable. Otherwise computes the same UV
-///        the draw loop would render at this cell/point, samples the
-///        decoded texture's alpha there, multiplies by the material's own
-///        tint alpha (mirrors the draw loop's alpha blend:
-///        `final_alpha = texture_alpha * tint_alpha`), and compares against
-///        `kAlphaPickThreshold`.
+///        transparency (DESIGN.md §11.4). If @p obj has neither a resolved
+///        `material_asset` (via `MaterialComponent`) nor a resolved current
+///        animation frame (via `AnimatedMeshComponent`), there's nothing to
+///        sample -- picking falls back to mesh-footprint-only behavior
+///        (`true`, i.e. solid) rather than rejecting the object, since
+///        requiring a texture would silently make every untextured object
+///        unselectable. Otherwise computes the same UV the draw loop would
+///        render at this cell/point, samples the decoded texture's alpha
+///        there, multiplies by the tint alpha (mirrors the draw loop's
+///        alpha blend: `final_alpha = texture_alpha * tint_alpha`), and
+///        compares against `kAlphaPickThreshold`.
 bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, int cell_index, vec2 local_point) {
-  auto* mat_comp = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key));
-  if (!mat_comp || !gs.asset_manager)
+  if (!gs.asset_manager)
     return true;
-  material_asset* mat = mat_comp->resolved_material(*gs.asset_manager);
-  if (!mat || !gs.asset_manager)
-    return true;
-  atlas_asset* atlas = mat->resolved_atlas(*gs.asset_manager);
-  if (!atlas)
-    return true;
-  auto entry = atlas->find_image(mat->image_name());
+
+  // An AnimatedMeshComponent's currently-playing frame takes precedence
+  // over a MaterialComponent, mirroring the draw loops' own resolution
+  // order (see render_viewport_forward()'s identical branch) -- picking
+  // must sample whatever frame is actually on screen this frame, not a
+  // stale material image.
+  std::optional<atlas_image_entry> entry;
+  std::string atlas_path;
+  float tint_a = 1.0f;
+  auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key));
+  if (anim_comp && gs.animation_manager) {
+    atlas_asset* atlas = anim_comp->resolved_atlas(*gs.asset_manager);
+    std::string frame_name = gs.animation_manager->current_frame_image_name(obj.get_as<key_t>("id"_key, key_t{0U}));
+    if (!atlas || frame_name.empty())
+      return true;
+    entry = atlas->find_image(frame_name);
+    atlas_path = anim_comp->atlas_path();
+    tint_a = anim_comp->get_as<float>("a"_key, 1.0f);
+  } else {
+    auto* mat_comp = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key));
+    if (!mat_comp)
+      return true;
+    material_asset* mat = mat_comp->resolved_material(*gs.asset_manager);
+    if (!mat)
+      return true;
+    atlas_asset* atlas = mat->resolved_atlas(*gs.asset_manager);
+    if (!atlas)
+      return true;
+    entry = atlas->find_image(mat->image_name());
+    atlas_path = mat->atlas_path();
+    tint_a = mat->get_as<float>("a"_key, 1.0f);
+  }
   if (!entry)
     return true;
-  std::string path = atlas_page_relative_path(mat->atlas_path(), atlas_channel::Albedo, entry->page);
+  std::string path = atlas_page_relative_path(atlas_path, atlas_channel::Albedo, entry->page);
   if (path.empty())
     return true;
 
@@ -732,7 +794,6 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
   auto texel_alpha = sample_texture_alpha(path, gs, u, v);
   if (!texel_alpha)
     return true; // Unresolvable/undecodable texture -- fall back to mesh-only picking.
-  float tint_a = mat->get_as<float>("a"_key, 1.0f);
   return (*texel_alpha) * tint_a > kAlphaPickThreshold;
 }
 
@@ -1581,6 +1642,16 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   draw_list.PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(float(width), float(height)));
 
   asset_manager* am = gs.asset_manager.get();
+
+  // Animation (DESIGN.md §19.3): ticked before the draw walk below, unlike
+  // physics/audio/input's own tick() calls further down (which apply with
+  // an accepted one-frame lag) -- an animated sprite's current frame is
+  // read back the very same frame it's computed, via
+  // current_frame_image_name(), so it must already be current by the time
+  // drawing happens.
+  if (gs.animation_manager)
+    gs.animation_manager->tick(*sc);
+
   // Accumulated per-cell draw data for the *current* layer only, sorted by
   // texture and emitted after the layer's own quad-tree walk finishes (see
   // below) -- reused across layer iterations to avoid a fresh allocation
@@ -1596,15 +1667,38 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
     for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
       object* obj = cell.obj;
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
-      auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
-      if (!mesh || !mat_comp)
+      if (!mesh)
         continue;
 
-      material_asset* mat = mat_comp->resolved_material(*am);
-      if (!mat)
-        continue;
-
-      auto image = resolve_material_image(r, *mat, *am, s);
+      // An AnimatedMeshComponent takes precedence over a MaterialComponent
+      // for texture/tint resolution -- an object with both is unusual but
+      // not rejected; the animated frame simply wins (mirrors
+      // object_passes_alpha_test()'s identical resolution order).
+      std::optional<resolved_material_image> image;
+      float tint_r = 1.0f, tint_g = 1.0f, tint_b = 1.0f, tint_a = 1.0f;
+      auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj->find_component("AnimatedMeshComponent"_key));
+      if (anim_comp && gs.animation_manager) {
+        image = resolve_animated_mesh_image(
+            r, *anim_comp, *gs.animation_manager, obj->get_as<key_t>("id"_key, key_t{0U}), *am, s);
+        tint_r = anim_comp->get_as<float>("r"_key, 1.0f);
+        tint_g = anim_comp->get_as<float>("g"_key, 1.0f);
+        tint_b = anim_comp->get_as<float>("b"_key, 1.0f);
+        tint_a = anim_comp->get_as<float>("a"_key, 1.0f);
+      } else {
+        auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
+        if (!mat_comp)
+          continue;
+        material_asset* mat = mat_comp->resolved_material(*am);
+        if (!mat)
+          continue;
+        image = resolve_material_image(r, *mat, *am, s);
+        if (image) {
+          tint_r = mat->get_as<float>("r"_key, 1.0f);
+          tint_g = mat->get_as<float>("g"_key, 1.0f);
+          tint_b = mat->get_as<float>("b"_key, 1.0f);
+          tint_a = mat->get_as<float>("a"_key, 1.0f);
+        }
+      }
       if (!image)
         continue;
 
@@ -1636,10 +1730,6 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
       ImVec2 uv2(uv3.x, uv1.y);
       ImVec2 uv4(uv1.x, uv3.y);
 
-      float tint_r = mat->get_as<float>("r"_key, 1.0f);
-      float tint_g = mat->get_as<float>("g"_key, 1.0f);
-      float tint_b = mat->get_as<float>("b"_key, 1.0f);
-      float tint_a = mat->get_as<float>("a"_key, 1.0f);
       ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(tint_r, tint_g, tint_b, tint_a));
 
       layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint});
@@ -1849,6 +1939,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   std::unordered_map<geometry_batch_key, std::vector<geometry_batch>, geometry_batch_key_hash> batches;
 
   asset_manager* am = gs.asset_manager.get();
+
+  // Animation (DESIGN.md §19.3): see render_viewport_forward()'s identical
+  // call for why this ticks before the draw walk rather than after, unlike
+  // physics/audio/input below.
+  if (gs.animation_manager)
+    gs.animation_manager->tick(*sc);
+
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.get_as<bool>("visible"_key, true))
       return;
@@ -1858,15 +1955,29 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
       object* obj = cell.obj;
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
-      auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
-      if (!mesh || !mat_comp)
+      if (!mesh)
         continue;
 
-      material_asset* mat = mat_comp->resolved_material(*am);
-      if (!mat)
-        continue;
-
-      auto image = resolve_material_image(r, *mat, *am, s);
+      // An AnimatedMeshComponent takes precedence over a MaterialComponent,
+      // mirroring render_viewport_forward()'s identical resolution order.
+      // Animated sprites don't integrate with the material shader system
+      // (DESIGN.md §19.5) -- `mat` stays null for them, so the shader
+      // lookup below is skipped and they always use the fixed pipeline.
+      material_asset* mat = nullptr;
+      std::optional<resolved_material_image> image;
+      auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj->find_component("AnimatedMeshComponent"_key));
+      if (anim_comp && gs.animation_manager) {
+        image = resolve_animated_mesh_image(
+            r, *anim_comp, *gs.animation_manager, obj->get_as<key_t>("id"_key, key_t{0U}), *am, s);
+      } else {
+        auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
+        if (!mat_comp)
+          continue;
+        mat = mat_comp->resolved_material(*am);
+        if (!mat)
+          continue;
+        image = resolve_material_image(r, *mat, *am, s);
+      }
       if (!image)
         continue;
 
@@ -1886,14 +1997,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // a resolved shader_asset swaps the geometry pass's fragment stage
       // and appends its declared textures/params to the draw_gpu() call
       // below; no shader (the common case, and every scene predating this
-      // feature) falls straight back to the fixed 3-texture pipeline,
-      // unchanged from before.
-      shader_asset* shader = mat->resolved_shader(*am);
+      // feature, plus every animated mesh -- see above) falls straight back
+      // to the fixed 3-texture pipeline, unchanged from before.
+      shader_asset* shader = mat ? mat->resolved_shader(*am) : nullptr;
 
       gpu_pipeline_id pipeline = default_geom_pipeline;
       std::vector<ImTextureID> textures{albedo_tex, normal_tex, depth_tex};
       std::vector<uint8_t> uniform_bytes;
-      if (shader) {
+      if (shader && mat) {
         pipeline = gpu->create_gpu_pipeline(material_geometry_pipeline_desc(shader));
         textures = build_geometry_textures(r, *shader, *mat, s, albedo_tex, normal_tex, depth_tex, white_tex);
         uniform_bytes =

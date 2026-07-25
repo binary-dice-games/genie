@@ -4,9 +4,11 @@
 #include "src/editor/inspector_window.hpp"
 
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
+#include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/object.hpp"
@@ -226,9 +228,39 @@ void inspector_window::build_field_widget(context& gs, const std::string& base_p
   std::string widget_label = display_name + " (" + field_type_name(proto_field) + ")";
   std::string field_path = base_path + ".field" + std::to_string(field_idx++);
 
+  // animated_mesh_component::"animation" (DESIGN.md §19.4): a dropdown of
+  // the animations actually available in the referenced atlas image,
+  // instead of the plain InputText the generic is<std::string>() branch
+  // below would otherwise give it -- free-typing an animation name would
+  // silently do nothing (animation_manager treats an unresolvable selection
+  // as "no frames", DESIGN.md §19.3) with no feedback as to why.
+  bool is_animation_field =
+      component_class && component_class->id == "AnimatedMeshComponent"_key.id && field_key.id == "animation"_key.id;
+
   wish::ui_element_ptr widget;
   bool editable = true;
-  if (proto_field.is<bool>()) {
+  if (is_animation_field) {
+    std::vector<std::string> names;
+    if (auto* anim_comp = dynamic_cast<animated_mesh_component*>(&target); anim_comp && gs.asset_manager) {
+      if (atlas_asset* atlas = anim_comp->resolved_atlas(*gs.asset_manager))
+        names = atlas->animation_names(anim_comp->base_name());
+    }
+    std::string current = target[field_key].as<std::string>();
+    std::string items;
+    int32_t selected_index = 0;
+    for (size_t i = 0; i < names.size(); ++i) {
+      items += names[i];
+      items += '\n';
+      if (names[i] == current)
+        selected_index = static_cast<int32_t>(i);
+    }
+    widget = stamp_widget(gs, "Combo"_key, field_path);
+    (*widget)["label"_key] = widget_label;
+    (*widget)["items"_key] = items;
+    (*widget)["value"_key] = selected_index;
+    editable = false; // Routed through animation_combo_widgets_/on_animation_combo_changed() below instead.
+    animation_combo_widgets_[wish_id_of(widget)] = field_binding{component_class, field_key};
+  } else if (proto_field.is<bool>()) {
     widget = stamp_widget(gs, "Checkbox"_key, field_path);
     (*widget)["label"_key] = widget_label;
     (*widget)["value"_key] = target[field_key].as<bool>();
@@ -626,6 +658,7 @@ void inspector_window::refresh_from_selection(context& gs) {
   asset_drop_targets_.clear();
   material_shader_widgets_.clear();
   material_image_widgets_.clear();
+  animation_combo_widgets_.clear();
   remove_buttons_.clear();
 
   auto* sections_children_p = sections_ptr_->findField<dynamic_ptr>("children"_key);
@@ -876,6 +909,24 @@ void inspector_window::on_material_image_dropped(context& gs, key_t widget_id, c
   gs.editor_manager->execute(gs, std::move(cmd));
 }
 
+void inspector_window::on_animation_combo_changed(context& gs, key_t widget_id, const dynamic& payload) {
+  auto it = animation_combo_widgets_.find(widget_id);
+  if (it == animation_combo_widgets_.end() || !gs.editor_manager)
+    return;
+  auto selection = gs.editor_manager->current_selection();
+  if (!selection)
+    return;
+
+  // Combo's "changed" payload is {value: index, text: string} -- "text" is
+  // the selected animation name directly, no index->name lookup needed on
+  // this side (see animation_combo_widgets_'s doc comment).
+  dynamic new_value;
+  new_value[it->second.field_name] = payload.as<std::string>("text"_key);
+  auto cmd = std::make_unique<set_field_command>(
+      *selection, it->second.field_name, std::move(new_value), it->second.component_class);
+  gs.editor_manager->execute(gs, std::move(cmd));
+}
+
 void inspector_window::on_remove_component_clicked(context& gs, key_t widget_id) {
   auto it = remove_buttons_.find(widget_id);
   if (it == remove_buttons_.end() || !gs.editor_manager)
@@ -917,6 +968,8 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       on_material_shader_changed(gs, widget_id, payload);
     } else if (event_name == "changed"_key && asset_field_widgets_.count(widget_id)) {
       on_asset_field_changed(gs, widget_id, payload);
+    } else if (event_name == "changed"_key && animation_combo_widgets_.count(widget_id)) {
+      on_animation_combo_changed(gs, widget_id, payload);
     } else if (event_name == "dropped"_key && drop_targets_.count(widget_id)) {
       on_asset_dropped(gs, widget_id, payload);
     } else if (event_name == "dropped"_key && asset_drop_targets_.count(widget_id)) {

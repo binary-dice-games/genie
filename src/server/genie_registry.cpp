@@ -3,6 +3,7 @@
 /// @brief Implementation of register_engine_classes().
 #include "src/server/genie_registry.hpp"
 
+#include "src/animation/animation_manager.hpp"
 #include "src/assets/asset.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
@@ -21,6 +22,7 @@
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/physics/physics_manager.hpp"
+#include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
 #include "src/scene/component.hpp"
@@ -57,6 +59,7 @@ void register_engine_classes() {
   register_pose_component();
   register_mesh_component();
   register_material_component();
+  register_animated_mesh_component();
   register_light_component();
   register_text_component();
   register_audio_source();
@@ -75,6 +78,7 @@ void register_engine_classes() {
   register_input_manager();
   register_audio_manager();
   register_physics_manager();
+  register_animation_manager();
   register_editor_manager();
   register_hierarchy_window();
   register_inspector_window();

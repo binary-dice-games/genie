@@ -1,0 +1,199 @@
+// MIT License © 2026 Binary Dice Games
+/// @file animation_manager.cpp
+/// @brief Registers and implements the per-session animation playback
+///        driver.
+#include "src/animation/animation_manager.hpp"
+
+#include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
+
+#include <algorithm>
+#include <unordered_set>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+// Caps how much wall-clock time one tick() call advances by, so a long
+// stall (a debugger pause, a slow frame) doesn't fast-forward playback --
+// mirrors physics_manager's kMaxStepsPerTick spiral-of-death guard, just
+// expressed as a flat dt clamp since animation has no fixed sub-step of its
+// own to bound.
+constexpr float kMaxDtSeconds = 0.25f;
+
+} // namespace
+
+animation_manager_ptr animation_manager::instantiate(event_manager_ptr events, asset_manager_ptr assets) {
+  return std::make_shared<animation_manager>(
+      dynamic::instantiate("genie"_key, "__GenieAnimationManager"_key), std::move(events), std::move(assets));
+}
+
+animation_manager::animation_manager(dynamic&& base, event_manager_ptr events, asset_manager_ptr assets)
+    : dynamic(std::move(base)), events_(std::move(events)), assets_(std::move(assets)) {}
+
+void animation_manager::fire_event(object& obj, key_t id, const std::string& animation, bool is_start) {
+  key_t method_name = is_start ? "on_animation_start"_key : "on_animation_end"_key;
+  key_t channel = is_start ? "animation_start"_key : "animation_end"_key;
+
+  // Direct bison method call -- an object "registers" for this purely by
+  // having a method of that name reachable through findMethod(), the same
+  // convention trigger_component's on_enter/on_exit follows (see
+  // physics_manager.cpp's call_trigger_method()).
+  if (obj.findMethod(method_name)) {
+    dynamic params;
+    params["animation"_key] = animation;
+    obj.call(method_name, params);
+  }
+
+  if (events_)
+    events_->send(channel, id, dynamic_ptr{key_t{0U}, {{"animation"_key, field{animation}}}});
+}
+
+void animation_manager::advance(key_t id, object& obj, animated_mesh_component& anim, float dt) {
+  std::string animation = anim.get_as<std::string>("animation"_key, "");
+
+  auto [it, inserted] = tracks_.try_emplace(id);
+  anim_track& track = it->second;
+
+  if (animation.empty()) {
+    // Nothing selected -- reset so a later selection starts from frame 0.
+    track = anim_track{};
+    return;
+  }
+
+  bool restarted = inserted || track.animation != animation;
+  if (restarted) {
+    track = anim_track{};
+    track.animation = animation;
+  }
+
+  atlas_asset* atlas = assets_ ? anim.resolved_atlas(*assets_) : nullptr;
+  std::vector<std::string> frames =
+      atlas ? atlas->animation_frame_names(anim.base_name(), animation) : std::vector<std::string>{};
+  auto frame_count = static_cast<int32_t>(frames.size());
+
+  if (restarted)
+    fire_event(obj, id, animation, /*is_start=*/true);
+
+  if (frame_count == 0) {
+    track.current_frame_name.clear();
+    return; // Atlas not resolved yet, or the animation has no frames.
+  }
+
+  bool playing = anim.get_as<bool>("playing"_key, true);
+  if (playing && !track.finished) {
+    bool loop = anim.get_as<bool>("loop"_key, true);
+    int32_t iterations = std::max(anim.get_as<int32_t>("iterations"_key, 1), 1);
+    float frame_rate = anim.get_as<float>("frame_rate"_key, 5.0f);
+    frame_rate = frame_rate > 0.0f ? frame_rate : 5.0f;
+    float frame_period = 1.0f / frame_rate;
+
+    track.elapsed += dt;
+    while (track.elapsed >= frame_period && !track.finished) {
+      track.elapsed -= frame_period;
+      track.frame_index += 1;
+      if (track.frame_index < frame_count)
+        continue;
+
+      if (loop) {
+        track.frame_index = 0;
+        continue;
+      }
+
+      track.iterations_completed += 1;
+      if (track.iterations_completed >= iterations) {
+        track.frame_index = frame_count - 1; // Hold the last frame.
+        track.finished = true;
+        fire_event(obj, id, animation, /*is_start=*/false);
+      } else {
+        track.frame_index = 0;
+      }
+    }
+  }
+
+  track.frame_index = std::clamp(track.frame_index, 0, frame_count - 1);
+  track.current_frame_name = frames[static_cast<size_t>(track.frame_index)];
+}
+
+void animation_manager::step_scene(scene& sc, float dt) {
+  std::unordered_set<key_t, key_t, key_t> seen_ids;
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.get_as<bool>("visible"_key, true))
+      return;
+    lyr.for_each_descendant([&](object& obj) {
+      auto* anim = dynamic_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key));
+      if (!anim)
+        return;
+      key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+      seen_ids.insert(id);
+      advance(id, obj, *anim, dt);
+    });
+  });
+
+  // Evict anything tracked from a previous tick that this tick's fresh walk
+  // didn't visit (object removed from the scene, or its
+  // AnimatedMeshComponent detached) -- mirrors audio_manager::tick()'s
+  // identical self-healing eviction.
+  for (auto it = tracks_.begin(); it != tracks_.end();) {
+    if (!seen_ids.count(it->first))
+      it = tracks_.erase(it);
+    else
+      ++it;
+  }
+
+  if (events_)
+    events_->dispatch({"animation_start"_key, "animation_end"_key});
+}
+
+void animation_manager::tick(scene& sc) {
+  auto now = std::chrono::steady_clock::now();
+  float dt = 0.0f;
+  if (has_last_tick_)
+    dt = std::chrono::duration<float>(now - last_tick_).count();
+  last_tick_ = now;
+  has_last_tick_ = true;
+  dt = std::clamp(dt, 0.0f, kMaxDtSeconds);
+
+  step_scene(sc, dt);
+}
+
+void animation_manager::debug_step(scene& sc, float dt_seconds) {
+  step_scene(sc, dt_seconds);
+}
+
+std::string animation_manager::current_frame_image_name(key_t object_id) const {
+  auto it = tracks_.find(object_id);
+  return it == tracks_.end() ? std::string{} : it->second.current_frame_name;
+}
+
+int32_t animation_manager::debug_current_frame_index(key_t object_id) const {
+  auto it = tracks_.find(object_id);
+  return it == tracks_.end() ? 0 : it->second.frame_index;
+}
+
+int32_t animation_manager::debug_iterations_completed(key_t object_id) const {
+  auto it = tracks_.find(object_id);
+  return it == tracks_.end() ? 0 : it->second.iterations_completed;
+}
+
+bool animation_manager::debug_is_finished(key_t object_id) const {
+  auto it = tracks_.find(object_id);
+  return it == tracks_.end() ? false : it->second.finished;
+}
+
+void register_animation_manager() {
+  auto proto = dynamic_ptr{"__GenieAnimationManager"_key, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animation Manager"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("Per-session driver of every animated_mesh_component's playback state: "
+                        "advances the current frame, loops or stops per its iterations setting, and "
+                        "fires on_animation_start/on_animation_end (bison method calling) plus "
+                        "animation_start/animation_end (event_manager) as playback starts and ends."));
+  dynamic::addClass("genie"_key, std::move(proto));
+}
+
+} // namespace bdg::genie

@@ -18,6 +18,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace bdg::genie {
 
@@ -36,6 +37,14 @@ enum class atlas_channel { Albedo, Normal, Depth };
 struct atlas_image_entry {
   int32_t page = -1;
   rect uv;
+  /// `"<base_name>_<anim_name>"` (e.g. `"enemy_attack"`), or empty if this
+  /// logical image is not part of an animation -- mirrors the manifest's
+  /// own optional `"anim"` field (`texture_atlas_toolchain.hpp`'s
+  /// `serialize_images()`).
+  std::string anim;
+  /// Frame number within `anim`, or -1 if `anim` is empty or the source
+  /// image had no numeric frame suffix.
+  int32_t frame = -1;
 };
 
 /// @brief Splits a `"<atlas path>#<image name>"` reference (the form the
@@ -91,6 +100,23 @@ class atlas_asset : public asset {
   /// @return The page/UV entry for logical image @p name, or `std::nullopt`
   ///         if this atlas has no image with that name.
   std::optional<atlas_image_entry> find_image(const std::string& name) const;
+
+  /// @brief Every distinct animation name found for @p base_name -- i.e.
+  ///        every image entry whose `anim` field is `"<base_name>_<X>"`,
+  ///        with the `"<base_name>_"` prefix stripped, deduplicated and
+  ///        sorted. Used by `animated_mesh_component`'s Inspector dropdown
+  ///        (DESIGN.md §19) to list the animations available for a given
+  ///        referenced image.
+  /// @param base_name  The image's base name, e.g. `"enemy"` for source
+  ///                    files named `enemy_color_attack_01.png` etc.
+  std::vector<std::string> animation_names(const std::string& base_name) const;
+
+  /// @brief Every frame of animation `"<base_name>_<animation_name>"`,
+  ///        sorted by frame number ascending -- the exact sequence
+  ///        `animated_mesh_component` plays back.
+  /// @return Logical image names (pass to `find_image()`), or empty if no
+  ///         image entry matches.
+  std::vector<std::string> animation_frame_names(const std::string& base_name, const std::string& animation_name) const;
 
   /// @brief The page's edge length in pixels (both dimensions -- pages are
   ///        always square), or 0 if this atlas hasn't loaded successfully.

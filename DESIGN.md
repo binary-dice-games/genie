@@ -3630,3 +3630,116 @@ per-quad-vs-batched A/B testing, ruling out both the atlas UV math and the
 batching change itself) to the grid icon inheriting lighting-oriented
 normal-map data never designed for its own world position, not a bug in
 this section's atlas/batching code.
+
+## 19. Animated mesh components (animated textures)
+
+### 19.1 Motivation & scope
+
+§18.2 already introduced the `<base>_<channel>[_<anim>_<frame>]` naming
+convention and recorded each frame's `"anim"`/`"frame"` metadata in the
+`.atlas` manifest, "not yet played back." This section closes that gap:
+`animated_mesh_component` selects one of an atlas's animations and plays it
+back frame-by-frame at an authored rate, looping or for a fixed number of
+iterations, notifying both the owning object and `event_manager` when
+playback starts and ends.
+
+### 19.2 `atlas_asset` animation queries
+
+`atlas_image_entry` gained two fields, populated from the manifest's
+optional `"anim"`/`"frame"` per-image keys: `anim` (`"<base_name>_<anim
+name>"`, e.g. `"enemy_attack"`) and `frame` (its numeric suffix). Two new
+read-only queries built on top: `animation_names(base_name)` (every
+distinct animation suffix found for a base image, e.g. `{"attack",
+"walk"}`) and `animation_frame_names(base_name, animation_name)` (that
+animation's frames, sorted by frame number ascending) -- the exact sequence
+`animation_manager` plays back and the Inspector's dropdown lists.
+
+### 19.3 `animated_mesh_component` + `animation_manager`
+
+`animated_mesh_component` (`src/scene/animated_mesh_component.hpp/.cpp`)
+attaches alongside a plain `mesh_component` the same way `material_component`
+does (`"MeshComponent"` still supplies the quad/grid geometry), but is
+otherwise self-contained: an `"image"` reference (`"<atlas path>#<base
+name>"`, `atlas_asset.hpp`'s `split_atlas_reference()`), a selected
+`"animation"`, `"frame_rate"`, `"loop"`/`"iterations"`, a `"playing"`
+toggle, and its own `"r"`/`"g"`/`"b"`/`"a"` tint -- it resolves its own
+`atlas_asset` (mirrors `material_asset::resolved_atlas()`) rather than
+going through a shared, name-cached `material_asset`, since per-object
+animation playback state can't be a property of an asset two unrelated
+objects might legitimately share.
+
+Following `physics_manager`/`trigger_component`'s "component holds zero
+live engine state" convention, `animated_mesh_component` stores no current
+frame index or elapsed time. `animation_manager` (`src/animation/
+animation_manager.hpp/.cpp`, a new per-session singleton alongside
+`asset_manager`/.../`physics_manager`, reachable as
+`genie::context::animation_manager`) owns that live state instead, in an
+id-keyed map exactly like `physics_manager`'s tracked bodies or
+`audio_manager`'s live sources. `tick(scene&)` walks every
+`AnimatedMeshComponent` in the scene once per `Viewport` render and, for
+each: detects an `"animation"` change (or a freshly-tracked object) and
+restarts from frame 0; if `"playing"`, advances an elapsed-time accumulator
+by wall-clock dt and steps the frame index by however many
+`1/"frame_rate"` periods elapsed, wrapping (loop) or counting towards
+`"iterations"` (non-loop) each time it overruns the frame count. A
+non-looping animation that completes its iterations holds its last frame
+(`"finished"`) and stops advancing until `"animation"` changes again.
+`debug_step(scene&, float dt_seconds)` bypasses the wall-clock accumulator
+for deterministic tests, mirroring `physics_manager::debug_step()`.
+
+**Notifications.** On both a (re)start and a non-looping finish,
+`animation_manager` calls `on_animation_start`/`on_animation_end` directly
+on the owning object (`params["animation"]`, plain `bison::dynamic::call()`,
+an object "registers" purely by having a method of that name reachable
+through `findMethod()`) *and* publishes `"animation_start"`/`"animation_end"`
+through `event_manager` (`source_id` = the object's id, same
+`params["animation"]`) -- mirroring `trigger_component`'s
+`on_enter`/`on_exit` + `"trigger_enter"`/`"trigger_exit"` dual-notification
+shape exactly (DESIGN.md §14.9).
+
+**Tick ordering.** Unlike `physics_manager`/`audio_manager`/`input_manager`
+(ticked *after* each frame's draw calls, applying with an accepted
+one-frame lag -- §14.3/§13.5/§15.5), `animation_manager::tick()` is called
+*before* the quad-drawing walk in both `render_viewport_forward()`/
+`render_viewport_deferred()`: the current frame is read back the very same
+frame it's computed (`current_frame_image_name()`), so it must already be
+current by the time drawing happens, not one frame later.
+
+### 19.4 Editor integration
+
+The Inspector's generic per-field widget builder special-cases
+`animated_mesh_component::"animation"`: instead of the plain `InputText`
+every other `std::string` field gets, it renders a `Combo` populated from
+`resolved_atlas()->animation_names(base_name())` (empty if the atlas hasn't
+resolved yet), selecting whichever entry matches the field's current value.
+A `Combo`'s `"changed"` event payload is `{value: index, text: string}`
+(`wish::Combo`'s own doc comment) rather than the plain `{value: <field's
+type>}` shape `on_field_changed()` expects, so it's routed through a
+dedicated `animation_combo_widgets_`/`on_animation_combo_changed()` pair
+instead -- `"text"` is the selected animation name directly, no
+index-to-name lookup needed on the editor side.
+
+### 19.5 Rendering integration & scope
+
+`render_viewport_forward()`/`render_viewport_deferred()`'s per-cell texture
+resolution now checks for an `AnimatedMeshComponent` before falling back to
+the existing `MaterialComponent` path: if present (and `animation_manager`
+is available), the quad's albedo texture/UV comes from a new
+`resolve_animated_mesh_image()` helper (mirrors `resolve_material_image()`'s
+exact shape -- resolves the component's own atlas, looks up
+`animation_manager::current_frame_image_name()`'s frame by name) instead,
+and forward-path tint comes from the component's own
+`"r"`/`"g"`/`"b"`/`"a"` fields. `object_passes_alpha_test()`
+(click-to-select picking, §11.4) gets the identical resolution-order
+change, so picking always samples whatever frame is actually on screen.
+
+An animated mesh has **no material/shader-system integration** (§16): the
+deferred path's per-cell shader resolution (`material_asset::
+resolved_shader()`, custom params/textures) only ever runs when a
+`MaterialComponent` is what resolved the quad's image -- an
+`AnimatedMeshComponent` always renders through the fixed 3-texture geometry
+pipeline, with placeholder flat-normal/zero-depth channels (an atlas image
+has no per-frame normal/depth channel requirement of its own). This also
+means, like every other object today (§18.6), an animated mesh's tint isn't
+applied in the deferred path's fixed pipeline -- only the forward path's
+per-vertex tint uses it.

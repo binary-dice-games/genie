@@ -119,6 +119,8 @@ add_library(genie_server STATIC
   assets/asset_manager.cpp
   audio/audio_manager.hpp
   audio/audio_manager.cpp
+  animation/animation_manager.hpp
+  animation/animation_manager.cpp
   physics/physics_manager.hpp
   physics/physics_manager.cpp
   input/input_action_map.hpp
@@ -154,6 +156,8 @@ add_library(genie_server STATIC
   scene/mesh_component.cpp
   scene/material_component.hpp
   scene/material_component.cpp
+  scene/animated_mesh_component.hpp
+  scene/animated_mesh_component.cpp
   scene/light_component.hpp
   scene/light_component.cpp
   scene/text_component.hpp

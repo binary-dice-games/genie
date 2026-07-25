@@ -183,6 +183,7 @@ class inspector_window : public wish::form {
   void on_asset_field_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_material_shader_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_material_image_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  void on_animation_combo_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_remove_component_clicked(context& gs, bison::key_t widget_id);
   void on_add_component_clicked(context& gs);
 
@@ -230,6 +231,14 @@ class inspector_window : public wish::form {
   /// `material_asset::set_image()` invalidates the resolved-atlas cache
   /// (see `on_material_image_dropped()`).
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_image_widgets_;
+  /// `animated_mesh_component::"animation"`'s dropdown `Combo`, keyed by
+  /// `__wish_id`, mapped to its `field_binding` -- routed through
+  /// `on_animation_combo_changed()` rather than `on_field_changed()`: a
+  /// `Combo`'s `"changed"` event payload is `{value: index, text: string}`
+  /// (`wish::Combo`'s own doc comment), not the plain `{value: <field's
+  /// type>}` shape `on_field_changed()` expects, so its `"text"` needs its
+  /// own dedicated read.
+  std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> animation_combo_widgets_;
   /// Each component section's "Remove Component" button, keyed by its
   /// `__wish_id`, mapped to the component class it removes.
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> remove_buttons_;

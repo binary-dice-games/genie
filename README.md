@@ -172,6 +172,18 @@ opt-in per object), and also publishes `trigger_enter`/`trigger_exit`
 through `event_manager`, mirroring `rigidbody_component`'s own
 `collision_begin`/`collision_end` events.
 
+Iteration 17 adds **animated mesh components** (DESIGN.md §19): an
+`animated_mesh_component` selects one of a texture atlas's animations
+(`enemy_attack_01`, `enemy_attack_02`, ... -- §18.2's naming convention,
+picked from a dropdown in the Inspector) and plays it back at an authored
+frame rate, looping or for a fixed number of iterations. A new
+`animation_manager` (alongside `asset_manager`/`scene_manager`/.../
+`physics_manager`) drives every scene's playback state and fires
+`on_animation_start`/`on_animation_end` (bison method calling) plus
+`animation_start`/`animation_end` (`event_manager`) as playback starts and
+ends, mirroring `trigger_component`'s `on_enter`/`on_exit` notification
+shape.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 
