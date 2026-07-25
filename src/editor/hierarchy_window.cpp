@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <tuple>
 #include <utility>
 
 namespace bdg::genie {
@@ -36,6 +37,27 @@ bool same_object(const std::optional<object_ref>& a, const std::optional<object_
   if (!a || !b)
     return false;
   return *a == *b;
+}
+
+// Walks a registered "genie"-namespace class's PARENT chain, transitively,
+// to determine whether @p klass *is* "Object"_key or descends from it
+// (directly or indirectly) -- unlike inspector_window.cpp's single-level
+// PARENT check for direct Component subclasses, an Object descendant may
+// itself be subclassed further (see object.hpp's "Subclassing for
+// scripting/extension" doc comment), so a one-level check isn't enough to
+// find every entry the Hierarchy window's "Create" picker should offer.
+bool class_inherits_from_object(const auto& genie_classes, key_t klass) {
+  static const key_t kObjectClass{"Object"};
+  key_t cur = klass;
+  while (cur.id != 0U) {
+    if (cur.id == kObjectClass.id)
+      return true;
+    auto it = genie_classes.find(cur);
+    if (it == genie_classes.end() || !it->second)
+      return false;
+    cur = it->second->as<key_t>(dynamic::PARENT);
+  }
+  return false;
 }
 
 // wish drag_type/drop_type tag for reparenting via the Hierarchy window's own
@@ -77,7 +99,7 @@ constexpr const char* kHierarchyLayout = R"({
           "type": "HorizontalLayout",
           "spacing": 8.0,
           "children": {
-            "btn_create": { "type": "Button", "label": "Create", "width": 90 },
+            "btn_create": { "type": "MenuButton", "label": "Create" },
             "btn_remove": { "type": "Button", "label": "Remove", "width": 90 }
           }
         },
@@ -137,7 +159,7 @@ void hierarchy_window::on_init() {
   }
 
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
-  tree.with("vbox.toolbar.btn_create", [&](const auto& e) { btn_create_id_ = wish_id_of(e); });
+  tree.with("vbox.toolbar.btn_create", [&](const auto& e) { btn_create_ptr_ = e; });
   tree.with("vbox.toolbar.btn_remove", [&](const auto& e) { btn_remove_id_ = wish_id_of(e); });
   tree.with("vbox.tree_table", [&](const auto& e) {
     table_ptr_ = e;
@@ -149,6 +171,18 @@ void hierarchy_window::on_init() {
   auto& gs = static_cast<context&>(sess());
   auto* scene_f = findField<std::string>("scene"_key);
   scene_name_ = scene_f ? key_t{*scene_f} : key_t{};
+
+  // The class registry is fully populated by register_engine_classes()
+  // before any window is instantiated and never changes afterward, so a
+  // one-time build here (unlike the Inspector's per-refresh "Add
+  // Component" combo, which also depends on which classes are already
+  // attached to the current selection) is sufficient. Must run after the
+  // merge above: it appends MenuButton/MenuItem children directly into
+  // gs.ui_objects under paths nested below btn_create's own path, the same
+  // "merge the static template first, then grow more structure into
+  // gs.ui_objects on top of it" order rebuild_table_rows() uses for
+  // dynamically-created rows.
+  populate_create_choices(gs);
 
   if (gs.event_manager) {
     scene_changed_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, [this](const event&) {
@@ -333,8 +367,6 @@ void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic
         on_row_selected(gs, payload);
       else if (event_name == "row_activated"_key)
         on_row_activated(gs, payload);
-    } else if (widget_id == btn_create_id_ && event_name == "clicked"_key) {
-      on_btn_create_clicked(gs);
     } else if (widget_id == btn_remove_id_ && event_name == "clicked"_key) {
       on_btn_remove_clicked(gs);
     } else if (event_name == "dropped"_key && row_id_to_index_.count(widget_id)) {
@@ -342,6 +374,12 @@ void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic
       // (every row, not a fixed member) -- see hierarchy_window.hpp's
       // "Reparenting via drag-and-drop" section.
       on_row_dropped(gs, widget_id, payload);
+    } else if (event_name == "clicked"_key && create_menu_items_.count(widget_id)) {
+      // Every registered Object-descendant class gets its own MenuItem
+      // widget (see populate_create_choices()) -- routed by that specific
+      // item's own id, the same "dynamic set of ids" shape row_dropped
+      // uses above, rather than a single fixed button id.
+      on_create_menu_item_clicked(gs, widget_id);
     }
   }
   // Lock released above -- safe to dispatch now (mirrors FileDialog's own
@@ -453,20 +491,24 @@ void hierarchy_window::on_row_dropped(context& gs, key_t target_widget_id, const
   gs.editor_manager->execute(gs, std::move(cmd));
 }
 
-void hierarchy_window::on_btn_create_clicked(context& gs) {
-  if (!gs.editor_manager)
+void hierarchy_window::on_create_menu_item_clicked(context& gs, key_t widget_id) {
+  auto it = create_menu_items_.find(widget_id);
+  if (it == create_menu_items_.end() || !gs.editor_manager)
     return;
+  key_t object_class = it->second.first;
+  const std::string& display_name = it->second.second;
+
   auto selection = gs.editor_manager->current_selection();
 
   key_t parent_layer{0U};
   std::optional<object_ref> parent_object;
 
   if (selection) {
-    auto it = std::find_if(
+    auto row_it = std::find_if(
         rows_.begin(), rows_.end(), [&](const hierarchy_row& r) { return same_object(r.target, selection); });
-    if (it != rows_.end()) {
-      parent_layer = it->layer_key;
-      parent_object = it->target; // new object becomes a child of the selected object
+    if (row_it != rows_.end()) {
+      parent_layer = row_it->layer_key;
+      parent_object = row_it->target; // new object becomes a child of the selected object
     }
   }
 
@@ -490,10 +532,103 @@ void hierarchy_window::on_btn_create_clicked(context& gs) {
   }
 
   key_t new_key = rmi::shared::generate_id();
-  auto cmd = std::make_unique<create_object_command>(scene_name_, parent_layer, parent_object, new_key, "New Object");
+  auto cmd = std::make_unique<create_object_command>(
+      scene_name_, parent_layer, parent_object, new_key, "New " + display_name, object_class);
   auto* raw = cmd.get();
   gs.editor_manager->execute(gs, std::move(cmd));
   gs.editor_manager->select(object_ref{scene_name_, raw->created_id()});
+}
+
+void hierarchy_window::populate_create_choices(context& gs) {
+  create_menu_items_.clear();
+  if (!btn_create_ptr_)
+    return;
+
+  // (category, display name, class key) for every registered "genie" class
+  // that is "Object"_key or descends from it (class_inherits_from_object()).
+  std::vector<std::tuple<std::string, std::string, key_t>> choices;
+  {
+    auto lp = dynamic::getRegistry().rlock();
+    auto ns_it = lp->find("genie"_key);
+    if (ns_it != lp->end()) {
+      auto names = build_display_dict();
+      for (auto& [klass_key, proto] : ns_it->second) {
+        if (!proto || !class_inherits_from_object(ns_it->second, klass_key))
+          continue;
+
+        std::string display;
+        if (const auto* dn = (*proto)[dynamic::CLASS].findAttribute<DisplayName>())
+          display = dn->name();
+        if (display.empty()) {
+          auto it = names.find(klass_key.id);
+          display = it != names.end() ? it->second : ("#" + std::to_string(klass_key.id));
+        }
+
+        std::string category = "General";
+        if (const auto* cat = (*proto)[dynamic::CLASS].findAttribute<Category>())
+          category = cat->name();
+
+        choices.emplace_back(category, display, klass_key);
+      }
+    }
+  }
+  std::sort(choices.begin(), choices.end(), [](const auto& a, const auto& b) {
+    if (std::get<0>(a) != std::get<0>(b))
+      return std::get<0>(a) < std::get<0>(b);
+    return std::get<1>(a) < std::get<1>(b);
+  });
+
+  // One Menu child per distinct category (sorted order), each containing
+  // one MenuItem per class in that category -- built directly into
+  // btn_create_ptr_'s "children" field the same way rebuild_table_rows()
+  // dynamically builds table_ptr_'s rows: instantiate via the "wish"
+  // registry, stamp a fresh __wish_id (ctx().objects, for event routing)
+  // and a synthetic context::ui_objects path (automation visibility), then
+  // assign a wholly new dynamic_ptr into the parent's "children" field
+  // (never mutate a freshly-instantiated element's own default collection
+  // in place -- see object.hpp's set_collection_entry() doc comment on why).
+  auto& c = ctx();
+  std::string base_path = internal_root_key_ + ".vbox.toolbar.btn_create";
+  auto stamp = [&](key_t klass, const std::string& path) {
+    wish::ui_element_ptr elem{dynamic::instantiate("wish"_key, klass)};
+    key_t id = rmi::shared::generate_id();
+    c.put_object(id, elem);
+    elem["__wish_id"_key] = id;
+    gs.ui_objects[path] = elem;
+    return elem;
+  };
+
+  auto menu_children = dynamic_ptr{key_t{0U}, {}};
+  int32_t menu_idx = 0;
+  int32_t category_idx = 0;
+  std::string current_category;
+  wish::ui_element_ptr current_menu;
+  dynamic_ptr current_menu_children;
+  int32_t item_idx = 0;
+
+  for (auto& [category, display, klass_key] : choices) {
+    if (!current_menu || category != current_category) {
+      current_category = category;
+      current_menu = stamp("Menu"_key, base_path + ".cat" + std::to_string(category_idx));
+      (*current_menu)["label"_key] = category;
+      current_menu_children = dynamic_ptr{key_t{0U}, {}};
+      (*current_menu)["children"_key] = current_menu_children;
+      item_idx = 0;
+      (*menu_children)[static_cast<size_t>(menu_idx++)] = dynamic_ptr{current_menu};
+      ++category_idx;
+    }
+
+    std::string item_path =
+        base_path + ".cat" + std::to_string(category_idx - 1) + ".item" + std::to_string(item_idx);
+    auto item = stamp("MenuItem"_key, item_path);
+    (*item)["label"_key] = display;
+    create_menu_items_[wish_id_of(item)] = std::make_pair(klass_key, display);
+    (*current_menu_children)[static_cast<size_t>(item_idx++)] = dynamic_ptr{item};
+    current_menu->refresh_children_order();
+  }
+
+  (*btn_create_ptr_)["children"_key] = menu_children;
+  btn_create_ptr_->refresh_children_order();
 }
 
 void hierarchy_window::on_btn_remove_clicked(context& gs) {

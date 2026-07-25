@@ -25,6 +25,37 @@ namespace bison = bdg::bison;
 
 namespace {
 
+// A throwaway Object subclass, registered only so a test below can exercise
+// dynamic::deserialize_instance() against a new, previously-unexercised
+// Object descendant -- every other test in this file only round-trips
+// component descendants (pose_component, mesh_component, ...) nested
+// inside a plain "Object", never a concrete object subclass itself (see
+// object.hpp's "Subclassing for scripting/extension" doc comment). Safe to
+// call more than once (dynamic::addClass() returns false, not throwing, on
+// a duplicate registration -- see register_asset()'s own doc comment).
+class test_gadget_object : public genie::object {
+ public:
+  explicit test_gadget_object(dynamic&& base) : object(std::move(base)) {}
+
+  // Multi-level cloneable_dynamic override, same as texture_asset's own
+  // (object's own mixin only covers `object` itself) -- not exercised by
+  // the round-trip test below, but part of the documented subclassing
+  // pattern this test class otherwise follows.
+  dynamic_ptr clone_ptr() const override {
+    dynamic_ptr result{std::make_shared<test_gadget_object>(dynamic{})};
+    clone_into(*result);
+    return result;
+  }
+};
+
+void register_test_gadget_object() {
+  auto proto = dynamic_ptr{"TestGadgetObject"_key, {}};
+  proto->addField("charge"_key, field{int32_t{0}, attr<DisplayName>("Charge")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Test Gadget"));
+  dynamic::addClass("genie"_key, std::move(proto), "Object"_key,
+                     dynamic::make_factory<test_gadget_object>("genie"_key, "TestGadgetObject"_key));
+}
+
 // One session's worth of state, providing a real sandboxed resource_dir --
 // mirrors src/assets/tests/test_asset_manager.cpp's asset_manager_fixture.
 struct SceneSerializationTest : public ::testing::Test {
@@ -200,4 +231,42 @@ TEST_F(SceneSerializationTest, SavePathOutsideSandboxIsRejected) {
 
 TEST_F(SceneSerializationTest, LoadPathOutsideSandboxIsRejected) {
   EXPECT_THROW(genie::scene::load("../escape.scene", resource_dir), std::runtime_error);
+}
+
+TEST_F(SceneSerializationTest, ObjectSubclassRoundTripsWithConcreteTypeAndFields) {
+  register_test_gadget_object();
+
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+
+  auto gadget = dynamic::create_instance("genie"_key, "TestGadgetObject"_key);
+  ASSERT_NE(dynamic_cast<genie::object*>(gadget.get()), nullptr);
+  (*gadget)["name"_key] = std::string{"Gadget"};
+  (*gadget)["charge"_key] = int32_t{42};
+
+  lyr->add_object("gadget"_key, gadget);
+  s->add_layer("game"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  s->save("test_subclass.scene", resource_dir);
+
+  auto loaded = genie::scene::load("test_subclass.scene", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+
+  auto* layers = loaded->findField<dynamic_ptr>("layers"_key);
+  ASSERT_NE(layers, nullptr);
+  auto* game_layer_field = (*layers)->findField<dynamic_ptr>("game"_key);
+  ASSERT_NE(game_layer_field, nullptr);
+  auto* loaded_layer = dynamic_cast<genie::layer*>(game_layer_field->get());
+  ASSERT_NE(loaded_layer, nullptr);
+
+  auto* objects = (*loaded_layer)["objects"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(objects, nullptr);
+  auto* gadget_field = objects->findField<dynamic_ptr>("gadget"_key);
+  ASSERT_NE(gadget_field, nullptr);
+
+  // The key assertion: deserialize_instance() must reconstruct the
+  // registered subclass by its factory, not a plain object/dynamic.
+  auto* loaded_gadget = dynamic_cast<test_gadget_object*>(gadget_field->get());
+  ASSERT_NE(loaded_gadget, nullptr);
+  EXPECT_EQ(loaded_gadget->get_as<std::string>("name"_key, std::string{}), "Gadget");
+  EXPECT_EQ((*loaded_gadget)["charge"_key].as<int32_t>(), 42);
 }

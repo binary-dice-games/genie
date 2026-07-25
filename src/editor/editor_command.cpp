@@ -11,6 +11,8 @@
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 
+#include "src/rmi/shared/ids.hpp"
+
 #include <utility>
 
 namespace bdg::genie {
@@ -54,12 +56,13 @@ void evict_from_quad_tree(layer& owning_layer, object& obj) {
 
 create_object_command::create_object_command(key_t scene_name, key_t parent_layer,
                                                std::optional<object_ref> parent_object, key_t new_key,
-                                               std::string name)
+                                               std::string name, key_t object_class)
     : scene_name_(scene_name),
       parent_layer_(parent_layer),
       parent_object_(parent_object),
       new_key_(new_key),
-      name_(std::move(name)) {}
+      name_(std::move(name)),
+      object_class_(object_class) {}
 
 void create_object_command::redo(context& ctx) {
   auto* lyr = resolve_layer(ctx, scene_name_, parent_layer_);
@@ -70,9 +73,22 @@ void create_object_command::redo(context& ctx) {
   // this same object -- reusing its "id" -- rather than generating a fresh
   // one each time.
   if (!created_object_) {
-    auto obj = object::create(name_);
-    created_id_ = (*obj)["id"_key].as<key_t>();
-    created_object_ = dynamic_ptr{std::static_pointer_cast<dynamic>(obj)};
+    // dynamic::create_instance() already resolves "Object"_key itself to a
+    // plain object via its own registered factory (object.cpp:136-137), so
+    // this single call covers both the default case and any registered
+    // object descendant (see object.hpp's "Subclassing for scripting/
+    // extension" doc comment).
+    dynamic_ptr created = dynamic::create_instance("genie"_key, object_class_);
+    if (!created || !dynamic_cast<object*>(created.get())) {
+      // Unregistered class or not an object descendant -- fall back to a
+      // plain object, same as before this parameter existed.
+      created = dynamic_ptr{std::static_pointer_cast<dynamic>(object::create(name_))};
+    } else {
+      (*created)["id"_key] = bison::rmi::shared::generate_id();
+      (*created)["name"_key] = name_;
+    }
+    created_id_ = (*created)["id"_key].as<key_t>();
+    created_object_ = std::move(created);
   }
 
   if (parent_object_) {

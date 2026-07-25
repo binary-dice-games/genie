@@ -99,6 +99,34 @@ class context;
  * a DFS pre-order walk, so a subtree is always a contiguous index range) and
  * is a no-op if the drop wouldn't actually change the object's parent,
  * before building a `reparent_object_command`.
+ *
+ * ## Create-by-class picker
+ *
+ * `btn_create` is a `MenuButton` (`extern/wish`'s button that opens a popup
+ * menu on click, added alongside this feature): clicking it shows a
+ * category-grouped menu of every registered `genie::object` descendant
+ * (see `object.hpp`'s "Subclassing for scripting/extension" doc comment
+ * for how a subclass registers), and picking one creates that concrete
+ * type. `populate_create_choices()` (called once from `on_init()` -- the
+ * class registry is fully populated by `register_engine_classes()` before
+ * any window exists and never changes afterward, unlike the Inspector's
+ * own per-refresh "Add Component" combo, which also depends on which
+ * classes are already attached to the current selection) reflects
+ * `dynamic::getRegistry()`'s `"genie"` namespace, walking each class's
+ * `PARENT` chain *transitively* (`class_inherits_from_object()`, not the
+ * one-level check `inspector_window.cpp` uses for direct `Component`
+ * subclasses -- an `object` descendant may itself be subclassed further)
+ * to find every class that is `"Object"_key` or descends from it, and
+ * builds one `Menu` child per distinct `Category` (sorted), each holding
+ * one `MenuItem` per class in that category (labeled by `DisplayName`,
+ * also sorted) -- directly under `btn_create`'s own `"children"` field,
+ * the same "dynamically build a subtree, stamp fresh `__wish_id`s and
+ * `context::ui_objects` paths" idiom `rebuild_table_rows()` uses for table
+ * rows. Each `MenuItem`'s own `__wish_id` maps to its class key in
+ * `create_menu_items_`, so `on_event()` routes a `MenuItem`'s `"clicked"`
+ * straight to `on_create_menu_item_clicked()` by that specific widget's id
+ * -- there is no shared "selected index" state to read back, unlike a
+ * `Combo`.
  */
 class hierarchy_window : public wish::form {
  public:
@@ -147,18 +175,27 @@ class hierarchy_window : public wish::form {
   void append_object_rows(std::vector<hierarchy_row>& rows, object& obj, bison::key_t own_key,
                            bison::key_t layer_key, std::optional<object_ref> parent_object, int depth);
   void rebuild_table_rows(context& gs, const std::vector<object_ref>& selected);
+  /// @brief Builds `btn_create_ptr_`'s Menu/MenuItem children and
+  ///        `create_menu_items_` -- see the class doc comment's
+  ///        "Create-by-class picker" section.
+  void populate_create_choices(context& gs);
 
   void on_row_selected(context& gs, const bison::dynamic& payload);
   void on_row_activated(context& gs, const bison::dynamic& payload);
   void on_row_dropped(context& gs, bison::key_t target_widget_id, const bison::dynamic& payload);
-  void on_btn_create_clicked(context& gs);
+  void on_create_menu_item_clicked(context& gs, bison::key_t widget_id);
   void on_btn_remove_clicked(context& gs);
 
   wish::ui_element_ptr table_ptr_;
+  wish::ui_element_ptr btn_create_ptr_;
   bison::key_t window_id_;
   bison::key_t table_id_;
-  bison::key_t btn_create_id_;
   bison::key_t btn_remove_id_;
+  /// Every MenuItem `__wish_id` built by `populate_create_choices()`,
+  /// mapped to the (registered object-descendant class key, its
+  /// DisplayName) that item creates -- see `on_create_menu_item_clicked()`.
+  std::unordered_map<bison::key_t, std::pair<bison::key_t, std::string>, bison::key_t, bison::key_t>
+      create_menu_items_;
   /// Every `__wish_id` handed out to a row/label element by the last
   /// `rebuild_table_rows()` call, so the next call can erase them from
   /// `ctx().objects` before creating fresh ones -- an element needs a

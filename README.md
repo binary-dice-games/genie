@@ -157,6 +157,12 @@ one G-buffer channel directly under deferred rendering), a "Show Grid"
 toggle, and grid/angle/scale snapping for the Move/Rotate/Scale gizmo while
 holding Ctrl.
 
+Iteration 15 lets the editor create, pick, and inspect **`genie::object`
+subclasses** (`src/editor/DESIGN.md` §16): the Hierarchy window's "Create"
+is now a category-grouped class picker (a new `MenuButton` wish widget),
+and the Inspector shows the selected object's own concrete class plus its
+full inherited field set, editable like any component's fields.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

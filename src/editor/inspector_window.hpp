@@ -14,6 +14,7 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -22,6 +23,7 @@ namespace bdg::genie {
 
 class context;
 class component;
+class object;
 
 /**
  * @brief Shows every component attached to the currently selected object
@@ -92,9 +94,13 @@ class inspector_window : public wish::form {
 
  private:
   /// @brief Which (component class, field) a dynamically-created editable
-  ///        widget edits.
+  ///        widget edits. `component_class` unset means the field lives
+  ///        directly on the selected object itself (see
+  ///        `build_object_section()`), not on one of its attached
+  ///        components -- matches `set_field_command`'s own
+  ///        `component_class` parameter shape.
   struct field_binding {
-    bison::key_t component_class;
+    std::optional<bison::key_t> component_class;
     bison::key_t field_name;
   };
 
@@ -111,8 +117,41 @@ class inspector_window : public wish::form {
   };
 
   void refresh_from_selection(context& gs);
+  /// @brief Builds the selected object's own top-level section: a header
+  ///        showing its concrete registered class's `DisplayName` (the
+  ///        "show the object class" part of the Inspector's contract) plus
+  ///        every field across its full inheritance chain -- base `object`
+  ///        fields (`"name"`, `"id"`) and anything a subclass adds (see
+  ///        `object.hpp`'s "Subclassing for scripting/extension" doc
+  ///        comment) -- editable the same way a component's own fields are.
+  ///        Unlike `build_component_section()`'s single `find_class_prototype()`
+  ///        lookup (which only enumerates one class node's own directly-
+  ///        registered fields, confirmed by `MaterialAsset` never
+  ///        re-declaring `Asset`'s inherited fields), this walks the whole
+  ///        `PARENT` chain and merges every level's fields, since an
+  ///        object's base fields matter here in a way a component's
+  ///        (parentless) fields never need to.
+  wish::ui_element_ptr build_object_section(context& gs, object& obj);
   wish::ui_element_ptr build_component_section(context& gs, bison::key_t component_class, component& comp,
                                                 const std::unordered_map<bison::hash_t, std::string>& names);
+  /// @brief Builds and registers the single widget for one field (editable
+  ///        Checkbox/InputInt/InputFloat/InputText, a `dynamic_ptr`
+  ///        drop-target Button, or a read-only Label for anything else),
+  ///        plus its optional `dynamic_ptr` "Current: ..." label and
+  ///        `Description` line -- appended to @p section_children
+  ///        (continuing @p idx). @p target is the live instance the
+  ///        field's current value is read from (`target[field_key]`);
+  ///        @p component_class is forwarded into the resulting
+  ///        `field_binding`/`asset_field_binding`-style routing (unset for
+  ///        an object's own field). Shared by `build_component_section()`'s
+  ///        `proto->forEach()` loop and `build_object_section()`'s merged
+  ///        per-field-chain loop, so the exact same widget-dispatch logic
+  ///        (and `field_widgets_`/`drop_targets_` routing) isn't
+  ///        duplicated between the two.
+  void build_field_widget(context& gs, const std::string& base_path, int32_t& field_idx, bison::key_t field_key,
+                           const bison::field& proto_field, bison::dynamic& target,
+                           std::optional<bison::key_t> component_class, bison::dynamic_ptr& section_children,
+                           int32_t& idx);
   /// @brief Appends field rows for the resolved `material_asset` @p mat's
   ///        own fixed fields (`"texture"`/`"r"`/.../`"shader_name"`) plus
   ///        its `"shader_params"`/`"shader_textures"` instance fields, into

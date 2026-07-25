@@ -42,6 +42,48 @@ namespace bdg::genie {
  * back-reference must not itself be a serialized field -- it is held via
  * the `object_parent` `bison::userdata` payload, set by `link_parents()`
  * after a scene tree is built/deserialized (see that function's comment).
+ *
+ * ## Subclassing for scripting/extension
+ *
+ * `object` can be subclassed like any other `bison::cloneable_dynamic`
+ * hierarchy in this codebase -- the same pattern `texture_asset` already
+ * uses to extend `asset` (`src/assets/texture_asset.hpp/.cpp`):
+ *
+ * @code
+ * class my_object : public object {
+ *  public:
+ *   explicit my_object(bison::dynamic&& base) : object(std::move(base)) {}
+ *
+ *   // Multi-level cloneable_dynamic override, same as texture_asset's own
+ *   // (object's own mixin only covers `object` itself).
+ *   bison::dynamic_ptr clone_ptr() const override {
+ *     bison::dynamic_ptr result{std::make_shared<my_object>(bison::dynamic{})};
+ *     clone_into(*result);
+ *     return result;
+ *   }
+ * };
+ *
+ * void register_my_object() {
+ *   auto proto = dynamic_ptr{"MyObject"_key, {}};
+ *   proto->addField("health"_key, field{int32_t{100}, attr<DisplayName>("Health"), attr<Category>("Gameplay")});
+ *   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("My Object"));
+ *   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Gameplay"));
+ *   dynamic::addClass("genie"_key, std::move(proto), "Object"_key,
+ *                      dynamic::make_factory<my_object>("genie"_key, "MyObject"_key));
+ * }
+ * @endcode
+ *
+ * Registering with parent `"Object"_key` (instead of `key_t{0U}`) makes the
+ * subclass inherit `"components"`/`"children"`/`"name"`/`"id"` through
+ * bison's prototype chain, and is what the Hierarchy window's "Create"
+ * picker and the Inspector's own-class section (`src/editor/
+ * hierarchy_window.cpp`, `src/editor/inspector_window.cpp`) use to find
+ * every registered `object` descendant (walking `PARENT` transitively, not
+ * just one level) -- the class-level `DisplayName`/`Category` attributes
+ * above are exactly what populates and organizes that picker. No engine or
+ * `object` code needs to change to add a new subclass: `dynamic::
+ * create_instance()`/`dynamic::deserialize_instance()` already construct
+ * the right concrete type by registered class name.
  */
 class object : public bison::cloneable_dynamic<object> {
  public:
