@@ -39,7 +39,16 @@ namespace bdg::genie {
  * policy requires every renderable scene-graph capability to work under
  * every `"render_mode"`, and a single shared implementation is how that's
  * enforced here rather than by remembering to duplicate logic in both
- * functions.
+ * functions. `render_grid_overlay()`/`render_wireframe_overlay()` (also
+ * `genie_ui_renderer.cpp`, driven by `editor_manager::show_grid()`/
+ * `current_debug_view()`, `src/editor/DESIGN.md`) follow the exact same
+ * shared-overlay shape. `render_viewport_deferred()` additionally composites
+ * a raw G-buffer channel instead of the lit result for
+ * `viewport_debug_view::color_buffer`/`normal_buffer`/`depth_buffer` --
+ * meaningless under `render_viewport_forward()` (no G-buffer exists there),
+ * so those three degrade to the ordinary composite there, same as
+ * `"render_mode": "Deferred"` itself degrading for a non-deferred-capable
+ * renderer.
  *
  * @param s  Must actually be a `genie::context` (the session established by
  *           `genie::server`/`genie::standalone`) -- statically downcast

@@ -205,6 +205,23 @@ constexpr float kCameraZoomDragSpeed = 0.004f;
 constexpr float kMinCameraZoom = 0.05f;
 constexpr float kMaxCameraZoom = 20.0f;
 constexpr float kMinAbsScale = 0.02f;
+constexpr float kPi = 3.14159265358979323846f;
+
+// Grid overlay + gizmo Ctrl-snap (editor_manager::viewport_debug_view's
+// "show_grid" sibling, src/editor/DESIGN.md): one constant shared by both
+// render_grid_overlay()'s drawn line spacing and update_gizmo_drag()'s move
+// snap increment below, so a moved object visibly lands on a drawn grid
+// line rather than the two drifting out of sync. Position is in world
+// units; rotation/scale have no "grid" of their own, so Ctrl-snap for those
+// two tools instead rounds to a fixed angle/ratio step -- the same
+// Unity/Blender convention ("hold Ctrl to snap") applied to the one gizmo
+// concept each tool actually has.
+constexpr float kGridSize = 50.0f;
+constexpr float kRotationSnapDegrees = 15.0f;
+constexpr float kScaleSnapStep = 0.1f;
+constexpr ImU32 kGridLineColor = IM_COL32(255, 255, 255, 40);
+constexpr ImU32 kWireframeScrimColor = IM_COL32(0, 0, 0, 140);
+constexpr ImU32 kWireframeLineColor = IM_COL32(255, 235, 60, 255);
 
 constexpr ImU32 kGizmoAxisXColor = IM_COL32(220, 60, 60, 255);
 constexpr ImU32 kGizmoAxisYColor = IM_COL32(70, 200, 90, 255);
@@ -321,6 +338,24 @@ bool changed(float a, float b) {
   return std::abs(a - b) > 1e-5f;
 }
 
+/// @brief Rounds @p v to the nearest multiple of @p step (`step <= 0` is a
+///        no-op, guarding against a degenerate/zero grid size).
+float snap_to_step(float v, float step) {
+  if (step <= 0.0f)
+    return v;
+  return std::round(v / step) * step;
+}
+
+/// @brief `snap_to_step()` for a scale value, going back through
+///        `clamp_scale()` afterward -- rounding a small scale down to
+///        exactly `0.0` would collapse the object (see `clamp_scale()`'s own
+///        doc comment), so the snap result gets the same zero-avoiding,
+///        sign-preserving floor `update_gizmo_drag()`'s un-snapped path
+///        already applies.
+float snap_scale(float v) {
+  return clamp_scale(snap_to_step(v, kScaleSnapStep));
+}
+
 // ── Drawing ────────────────────────────────────────────────────────────────
 
 void draw_axis_handle(ImDrawList* dl, ImVec2 pivot, ImVec2 tip, ImU32 axis_color, bool is_scale, bool active) {
@@ -426,6 +461,18 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool, object& 
 ///        individual frame (an undo entry per dragged frame would be
 ///        useless noise); `commit_gizmo_drag()` records exactly one
 ///        undo/redo step for the whole drag when the mouse is released.
+///
+/// Holding Ctrl while dragging snaps the live result to a grid/step
+/// (`kGridSize`/`kRotationSnapDegrees`/`kScaleSnapStep` above) -- read
+/// directly off `ImGui::GetIO().KeyCtrl` each frame (no new event payload
+/// field needed; unlike the Hierarchy window's Table row clicks, this drag
+/// already polls raw ImGui mouse state every frame, so a modifier key reads
+/// exactly the same way). Move snaps `new_world_pos` (world space, matching
+/// `render_grid_overlay()`'s world-space grid lines) *before* converting to
+/// the object's local position, so a snapped child of a rotated/scaled
+/// parent still visibly lands on a drawn grid line -- snapping the already-
+/// converted local position instead would only line up for a top-level
+/// (unparented) object.
 void update_gizmo_drag(gizmo_drag_state& state, context& gs, const gizmo_view& view) {
   object* obj = resolve_object(gs, state.target);
   auto* pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
@@ -438,6 +485,7 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const gizmo_view& v
   }
 
   vec2 mouse_world = view.to_world(ImGui::GetMousePos());
+  bool snap = ImGui::GetIO().KeyCtrl;
 
   switch (state.handle) {
     case gizmo_handle::move_x:
@@ -447,6 +495,10 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const gizmo_view& v
       vec2 world_delta =
           state.handle == gizmo_handle::move_free ? total : state.axis_dir_world * total.dot(state.axis_dir_world);
       vec2 new_world_pos = state.pivot_world + world_delta;
+      if (snap) {
+        new_world_pos.x = snap_to_step(new_world_pos.x, kGridSize);
+        new_world_pos.y = snap_to_step(new_world_pos.y, kGridSize);
+      }
       vec2 local_pos = state.parent_world.inverse().apply(new_world_pos);
       pose->set_position(local_pos.x, local_pos.y);
       break;
@@ -454,7 +506,10 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const gizmo_view& v
     case gizmo_handle::rotate: {
       vec2 d = mouse_world - state.pivot_world;
       float angle = std::atan2(d.y, d.x);
-      pose->set_rotation(state.start_rotation + (angle - state.start_mouse_angle));
+      float new_rotation = state.start_rotation + (angle - state.start_mouse_angle);
+      if (snap)
+        new_rotation = snap_to_step(new_rotation, kRotationSnapDegrees * (kPi / 180.0f));
+      pose->set_rotation(new_rotation);
       break;
     }
     case gizmo_handle::scale_x:
@@ -463,14 +518,23 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const gizmo_view& v
       vec2 d = mouse_world - state.pivot_world;
       if (state.handle == gizmo_handle::scale_free) {
         float ratio = d.length() / std::max(state.start_radial_dist, 1e-3f);
-        pose->set_scale(clamp_scale(state.start_scale_x * ratio), clamp_scale(state.start_scale_y * ratio));
+        float nsx = clamp_scale(state.start_scale_x * ratio);
+        float nsy = clamp_scale(state.start_scale_y * ratio);
+        if (snap) {
+          nsx = snap_scale(nsx);
+          nsy = snap_scale(nsy);
+        }
+        pose->set_scale(nsx, nsy);
       } else {
         float basis = std::abs(state.start_axis_dist) < 1e-3f ? 1e-3f : state.start_axis_dist;
         float ratio = d.dot(state.axis_dir_world) / basis;
-        if (state.handle == gizmo_handle::scale_x)
-          pose->set_scale(clamp_scale(state.start_scale_x * ratio), state.start_scale_y);
-        else
-          pose->set_scale(state.start_scale_x, clamp_scale(state.start_scale_y * ratio));
+        if (state.handle == gizmo_handle::scale_x) {
+          float nsx = clamp_scale(state.start_scale_x * ratio);
+          pose->set_scale(snap ? snap_scale(nsx) : nsx, state.start_scale_y);
+        } else {
+          float nsy = clamp_scale(state.start_scale_y * ratio);
+          pose->set_scale(state.start_scale_x, snap ? snap_scale(nsy) : nsy);
+        }
       }
       break;
     }
@@ -898,6 +962,100 @@ void draw_and_handle_gizmo(
       state.handle = gizmo_handle::camera_zoom;
     }
   }
+}
+
+// ── Grid + wireframe overlays (shared, mode-agnostic) ────────────────────
+//
+// Both driven by editor_manager (show_grid()/current_debug_view(), src/
+// editor/DESIGN.md), and both, like render_text_overlay() below, called
+// from *both* render_viewport_forward() and render_viewport_deferred()
+// right after each one's own composite ImGui::ImageWithBg() call -- one
+// shared implementation instead of two that could drift apart (DESIGN.md
+// §1's render-mode parity policy), drawn directly onto the window's real
+// draw list rather than baked into either path's offscreen render target.
+//
+// Wireframe is deliberately an overlay, not a real GPU polygon-mode switch:
+// a true wireframe fill mode would need a new field on the genie-owned
+// deferred_capable_renderer/gpu_pipeline_desc interface, an
+// SDL_GPU_FILLMODE_LINE-based implementation in sdl3_gpu_renderer, *and* a
+// client-side line-emulation rewrite in web_deferred_renderer's client.js
+// (WebGL2 has no polygon-mode primitive at all) -- real work, on both of
+// genie's two "main" renderers (DESIGN.md §1), for a debug visualization
+// this iteration's scope is a mesh-cell outline view, not a render-pipeline
+// feature. Drawing outlines the same way the gizmo/grid already do gets a
+// mode-agnostic wireframe view "for free": zero GPU-pipeline changes,
+// works identically under Forward and Deferred, and is exactly as useful
+// for spotting a mesh cell's actual bounds. The composited image is dimmed
+// first (a scrim rect) so the outlines read clearly against it, rather than
+// competing with full-brightness shading underneath.
+
+/// @brief Draws reference grid lines, spaced `kGridSize` world units apart,
+///        across whatever of the world the camera currently sees --
+///        `editor_manager::show_grid()`'s visual half; `update_gizmo_drag()`'s
+///        Ctrl-held move-snap is the other half, snapping to the same
+///        `kGridSize` so a moved object visibly lands on a drawn line.
+void render_grid_overlay(float width, float height, float camera_x, float camera_y, float camera_zoom) {
+  ImVec2 origin = ImGui::GetItemRectMin();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  auto to_screen = [&](vec2 world) {
+    return ImVec2(
+        origin.x + (world.x - camera_x) * camera_zoom + width * 0.5f,
+        origin.y + (world.y - camera_y) * camera_zoom + height * 0.5f);
+  };
+
+  float half_w = (width * 0.5f) / camera_zoom;
+  float half_h = (height * 0.5f) / camera_zoom;
+  float min_x = std::floor((camera_x - half_w) / kGridSize) * kGridSize;
+  float min_y = std::floor((camera_y - half_h) / kGridSize) * kGridSize;
+
+  dl->PushClipRect(origin, ImVec2(origin.x + width, origin.y + height), true);
+  for (float x = min_x; x <= camera_x + half_w; x += kGridSize)
+    dl->AddLine(to_screen({x, camera_y - half_h}), to_screen({x, camera_y + half_h}), kGridLineColor, 1.0f);
+  for (float y = min_y; y <= camera_y + half_h; y += kGridSize)
+    dl->AddLine(to_screen({camera_x - half_w, y}), to_screen({camera_x + half_w, y}), kGridLineColor, 1.0f);
+  dl->PopClipRect();
+}
+
+/// @brief Dims the already-composited image, then draws every visible mesh
+///        cell's outline on top -- `editor_manager::viewport_debug_view::wireframe`'s
+///        implementation (see the section comment above for why this is an
+///        overlay rather than a real GPU fill-mode change). No texture/
+///        material resolution needed: only `MeshComponent`'s own cell rect
+///        and the object's `world_transform()` matter for an outline, the
+///        same "requires only a mesh, not a material" contract
+///        `find_object_at_point()` already established for picking.
+void render_wireframe_overlay(scene& sc, float width, float height, float camera_x, float camera_y, float camera_zoom) {
+  ImVec2 origin = ImGui::GetItemRectMin();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  auto to_screen = [&](vec2 world) {
+    return ImVec2(
+        origin.x + (world.x - camera_x) * camera_zoom + width * 0.5f,
+        origin.y + (world.y - camera_y) * camera_zoom + height * 0.5f);
+  };
+
+  float half_w = (width * 0.5f) / camera_zoom;
+  float half_h = (height * 0.5f) / camera_zoom;
+  rect camera_rect{{camera_x - half_w, camera_y - half_h}, {camera_x + half_w, camera_y + half_h}};
+
+  dl->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), kWireframeScrimColor);
+
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.get_as<bool>("visible"_key, true))
+      return;
+    for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
+      object* obj = cell.obj;
+      auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
+      if (!mesh)
+        continue;
+      rect local = mesh->local_cell_rect(cell.cell_index);
+      transform2d world = obj->world_transform();
+      ImVec2 p1 = to_screen(world.apply({local.min.x, local.min.y}));
+      ImVec2 p2 = to_screen(world.apply({local.max.x, local.min.y}));
+      ImVec2 p3 = to_screen(world.apply({local.max.x, local.max.y}));
+      ImVec2 p4 = to_screen(world.apply({local.min.x, local.max.y}));
+      dl->AddQuad(p1, p2, p3, p4, kWireframeLineColor, 1.5f);
+    }
+  });
 }
 
 // ── Text overlay (shared, mode-agnostic -- DESIGN.md §7.6) ───────────────
@@ -1525,6 +1683,16 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   ImGui::ImageWithBg(
       target_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
 
+  // Grid + wireframe overlays (see their own doc comments) -- "Color/Normal/
+  // Depth buffer" debug views have no meaning here (no G-buffer under
+  // Forward) and degrade to this same normal composite, matching
+  // render_viewport_deferred()'s own contract for a non-deferred-capable
+  // renderer.
+  if (gs.editor_manager && gs.editor_manager->show_grid())
+    render_grid_overlay(float(width), float(height), camera_x, camera_y, camera_zoom);
+  if (gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
+    render_wireframe_overlay(*sc, float(width), float(height), camera_x, camera_y, camera_zoom);
+
   // Input (DESIGN.md §15): unlike physics/audio, sampled once per session,
   // not per scene -- tick() takes no scene&. Ticked before physics so a
   // script reacting to input this frame (e.g. set_linear_velocity() from
@@ -1806,11 +1974,43 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_rendered"_key});
 
-  ImTextureID lit_tex = gpu->gpu_target_texture(lit_targets, 0);
+  // Debug view (editor_manager::viewport_debug_view, src/editor/DESIGN.md):
+  // "Color/Normal/Depth buffer" skip the lighting pass's result entirely
+  // and composite one of the geometry pass's own three G-buffer attachments
+  // instead -- gbuffer's textures are still valid to sample here (its own
+  // render pass already ended above; gpu_target_texture() has the same
+  // "read the finished pass's result" contract the lighting pass itself
+  // just used for albedo_g/normal_g/depth_g). The lighting pass still runs
+  // unconditionally either way -- this only changes which already-computed
+  // texture gets shown, not the pipeline itself, keeping this a
+  // single-branch change at the composite step rather than a restructure.
+  ImTextureID composite_tex = gpu->gpu_target_texture(lit_targets, 0);
+  if (gs.editor_manager) {
+    switch (gs.editor_manager->current_debug_view()) {
+      case viewport_debug_view::color_buffer:
+        composite_tex = gpu->gpu_target_texture(gbuffer, 0);
+        break;
+      case viewport_debug_view::normal_buffer:
+        composite_tex = gpu->gpu_target_texture(gbuffer, 1);
+        break;
+      case viewport_debug_view::depth_buffer:
+        composite_tex = gpu->gpu_target_texture(gbuffer, 2);
+        break;
+      default:
+        break;
+    }
+  }
   float gamma = node.get_as<float>("gamma"_key, 1.0f);
   ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
   ImGui::ImageWithBg(
-      lit_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+      composite_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+
+  // Grid + wireframe overlays -- see render_viewport_forward()'s identical
+  // call site (right after its own composite) for the shared rationale.
+  if (gs.editor_manager && gs.editor_manager->show_grid())
+    render_grid_overlay(float(width), float(height), camera_x, camera_y, camera_zoom);
+  if (gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
+    render_wireframe_overlay(*sc, float(width), float(height), camera_x, camera_y, camera_zoom);
 
   // Input (DESIGN.md §15): see render_viewport_forward()'s identical call
   // site for the full rationale -- session-global (no scene&), ticked

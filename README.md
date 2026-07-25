@@ -150,6 +150,13 @@ Inspector's material Image field. `render_viewport_forward()`/
 atlas pages, pipeline, params) and emit one draw call per group instead of
 one per quad.
 
+Iteration 14 adds a **render-mode debug view + viewport grid** to the
+editor's Transform Tools window (`src/editor/DESIGN.md` §15): a dropdown
+for Normal/Wireframe/Color/Normal/Depth Buffer (the last three visualizing
+one G-buffer channel directly under deferred rendering), a "Show Grid"
+toggle, and grid/angle/scale snapping for the Move/Rotate/Scale gizmo while
+holding Ctrl.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

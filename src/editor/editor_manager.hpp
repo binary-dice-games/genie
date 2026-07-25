@@ -36,6 +36,28 @@ using editor_manager_ptr = std::shared_ptr<editor_manager>;
 enum class transform_tool { none, move, rotate, scale };
 
 /**
+ * @brief Which visualization the Viewport's render pass should composite,
+ * driven by `TransformToolbar`'s render-mode dropdown (added alongside the
+ * Move/Rotate/Scale tool buttons) and read by `render_viewport_forward()`/
+ * `render_viewport_deferred()` every frame -- the same "transient toolbar
+ * state, no event needed" contract `transform_tool` already established
+ * (see its own doc comment).
+ *
+ * `normal` is the ordinary lit/textured draw, unchanged from before this
+ * field existed. `wireframe` draws every visible mesh cell's outline as an
+ * overlay on top of the normal composite, identically under both render
+ * modes (`src/imgui/genie_ui_renderer.cpp`'s shared `render_wireframe_overlay()`
+ * -- see its doc comment for why an overlay, not a real GPU polygon-mode
+ * change, was chosen). `color_buffer`/`normal_buffer`/`depth_buffer`
+ * composite one of the deferred G-buffer's three attachments directly,
+ * skipping the lighting pass -- meaningful only for a `"Deferred"` Viewport;
+ * a `"Forward"` Viewport has no G-buffer to show, so it degrades to
+ * `normal` for these three, the same safe-degrade contract `"render_mode"`
+ * itself already has for a non-deferred-capable renderer (DESIGN.md §12.3).
+ */
+enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer, depth_buffer };
+
+/**
  * @brief Per-session undo/redo command queue plus transient selection state.
  *
  * Registered as `"__GenieEditorManager"` in the `"genie"` bison namespace.
@@ -195,6 +217,24 @@ class editor_manager : public bison::dynamic {
   /// @return The current transform tool (`transform_tool::none` initially).
   transform_tool current_tool() const;
 
+  /// @brief Set the transient current debug view (not undo-tracked, same
+  ///        rationale as `set_tool()` -- no event published, since the
+  ///        Viewport re-derives everything from `current_debug_view()` on
+  ///        every render frame regardless).
+  void set_debug_view(viewport_debug_view view);
+
+  /// @return The current debug view (`viewport_debug_view::normal` initially).
+  viewport_debug_view current_debug_view() const;
+
+  /// @brief Toggle the transient "draw a reference grid in the Viewport"
+  ///        state (not undo-tracked; no event published, same rationale as
+  ///        `set_tool()`/`set_debug_view()`).
+  void set_show_grid(bool show);
+
+  /// @return `true` if the Viewport should draw its grid overlay (`false`
+  ///         initially).
+  bool show_grid() const;
+
  private:
   scene_manager_ptr scene_manager_;
   event_manager_ptr event_manager_;
@@ -209,6 +249,16 @@ class editor_manager : public bison::dynamic {
   /// mirrors `selection_`'s reliance on `std::optional`'s empty default
   /// rather than an explicit `synchronized<T>` initializer.
   bison::synchronized<transform_tool> tool_;
+  /// Explicitly initialized in the constructor, same reasoning as `tool_`
+  /// (a bare `enum class` has no reliably-zeroed default under
+  /// `synchronized<T>` -- see `editor_manager.cpp`).
+  bison::synchronized<viewport_debug_view> debug_view_;
+  /// Explicitly initialized in the constructor too, purely for consistency
+  /// with `tool_`/`debug_view_` above -- `bool`'s default is reliably
+  /// `false` even under the same uncertainty, but this keeps every
+  /// transient-state member's initialization visible in one place rather
+  /// than half implicit, half explicit.
+  bison::synchronized<bool> show_grid_;
 };
 
 /**

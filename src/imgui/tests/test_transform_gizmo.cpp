@@ -147,12 +147,16 @@ class GizmoTest : public ::testing::Test {
 
   // Runs one simulated ImGui frame with the given mouse state, then renders
   // the Viewport -- mirrors test_genie_ui_renderer.cpp's in_frame(), plus
-  // the mouse plumbing this file's tests all need.
-  void frame(ImVec2 mouse_pos, bool left_down = false, bool right_down = false) {
+  // the mouse plumbing this file's tests all need. @p ctrl sets io.KeyCtrl,
+  // for grid/angle/scale-snap tests (update_gizmo_drag() reads it directly
+  // off ImGui::GetIO(), the same raw-ImGui-state pattern this file's mouse
+  // plumbing already uses -- no wish-level event payload change needed).
+  void frame(ImVec2 mouse_pos, bool left_down = false, bool right_down = false, bool ctrl = false) {
     ImGuiIO& io = ImGui::GetIO();
     io.MousePos = mouse_pos;
     io.MouseDown[ImGuiMouseButton_Left] = left_down;
     io.MouseDown[ImGuiMouseButton_Right] = right_down;
+    io.KeyCtrl = ctrl;
 
     ImGui::NewFrame();
     ImGui::Begin(
@@ -324,6 +328,9 @@ constexpr float kPivotX = 100.0f; // viewport is 200x200, camera at origin, zoom
 constexpr float kPivotY = 100.0f;
 constexpr float kArmLen = 60.0f; // must match genie_ui_renderer.cpp's kGizmoArmLength
 constexpr float kRotateRadius = 46.0f; // must match kGizmoRotateRadius
+constexpr float kGridSize = 50.0f; // must match genie_ui_renderer.cpp's kGridSize
+constexpr float kRotationSnapDegrees = 15.0f; // must match kRotationSnapDegrees
+constexpr float kScaleSnapStep = 0.1f; // must match kScaleSnapStep
 
 } // namespace
 
@@ -374,6 +381,26 @@ TEST_F(GizmoTest, ClickDragMoveXHandleConstrainsMovementToTheXAxis) {
   EXPECT_TRUE(ctx_->editor_manager->can_undo());
 }
 
+// ── Grid snap (Ctrl held) ────────────────────────────────────────────────────
+
+TEST_F(GizmoTest, ClickDragMoveFreeHandleWithCtrlHeldSnapsToGrid) {
+  select_object();
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false); // hover the center handle
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true); // click it
+  // Drag to world (37, 12) -- with Ctrl held, snaps to the nearest kGridSize
+  // (50) multiple: (50, 0).
+  frame(local_to_screen(kPivotX + 37.0f, kPivotY + 12.0f), /*left_down=*/true, /*right_down=*/false, /*ctrl=*/true);
+  EXPECT_NEAR(pose()->get_as<float>("position_x"_key, 0.0f), kGridSize, 0.01f);
+  EXPECT_NEAR(pose()->get_as<float>("position_y"_key, 0.0f), 0.0f, 0.01f);
+
+  frame(local_to_screen(kPivotX + 37.0f, kPivotY + 12.0f), /*left_down=*/false, /*right_down=*/false, /*ctrl=*/true);
+  EXPECT_NEAR(pose()->get_as<float>("position_x"_key, 0.0f), kGridSize, 0.01f);
+  EXPECT_TRUE(ctx_->editor_manager->can_undo());
+}
+
 // ── Rotate ────────────────────────────────────────────────────────────────────
 
 TEST_F(GizmoTest, ClickDragRotateHandleRotatesAroundThePivot) {
@@ -394,6 +421,25 @@ TEST_F(GizmoTest, ClickDragRotateHandleRotatesAroundThePivot) {
   EXPECT_NEAR(pose()->get_as<float>("rotation"_key, 0.0f), 0.0f, 0.01f);
 }
 
+TEST_F(GizmoTest, ClickDragRotateHandleWithCtrlHeldSnapsToFixedAngleIncrement) {
+  select_object();
+  ctx_->editor_manager->set_tool(genie::transform_tool::rotate);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + kRotateRadius, kPivotY), false);
+  frame(local_to_screen(kPivotX + kRotateRadius, kPivotY), /*left_down=*/true);
+  // Drag to an unsnapped 40-degree angle -- expected result is 40 rounded to
+  // the nearest kRotationSnapDegrees (15) increment, i.e. 45 degrees.
+  float raw_degrees = 40.0f;
+  float raw_angle = raw_degrees * static_cast<float>(M_PI) / 180.0f;
+  float drag_x = kPivotX + kRotateRadius * std::cos(raw_angle);
+  float drag_y = kPivotY + kRotateRadius * std::sin(raw_angle);
+  frame(local_to_screen(drag_x, drag_y), /*left_down=*/true, /*right_down=*/false, /*ctrl=*/true);
+  float expected_degrees = std::round(raw_degrees / kRotationSnapDegrees) * kRotationSnapDegrees;
+  float expected = expected_degrees * static_cast<float>(M_PI) / 180.0f;
+  EXPECT_NEAR(pose()->get_as<float>("rotation"_key, 0.0f), expected, 0.01f);
+}
+
 // ── Scale ─────────────────────────────────────────────────────────────────────
 
 TEST_F(GizmoTest, ClickDragScaleXHandleScalesOnlyTheXAxis) {
@@ -411,6 +457,22 @@ TEST_F(GizmoTest, ClickDragScaleXHandleScalesOnlyTheXAxis) {
   ASSERT_TRUE(ctx_->editor_manager->can_undo());
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_NEAR(pose()->get_as<float>("scale_x"_key, 1.0f), 1.0f, 0.01f);
+}
+
+TEST_F(GizmoTest, ClickDragScaleXHandleWithCtrlHeldSnapsToStepIncrement) {
+  select_object();
+  ctx_->editor_manager->set_tool(genie::transform_tool::scale);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + kArmLen, kPivotY), false);
+  frame(local_to_screen(kPivotX + kArmLen, kPivotY), /*left_down=*/true); // start_axis_dist == kArmLen (60)
+  // ratio 2.03 (unsnapped) -- nearest kScaleSnapStep (0.1) increment is 2.0.
+  float raw_ratio = 2.03f;
+  frame(local_to_screen(kPivotX + kArmLen * raw_ratio, kPivotY), /*left_down=*/true, /*right_down=*/false,
+      /*ctrl=*/true);
+  float expected = std::round(raw_ratio / kScaleSnapStep) * kScaleSnapStep;
+  EXPECT_NEAR(pose()->get_as<float>("scale_x"_key, 1.0f), expected, 0.01f);
+  EXPECT_NEAR(pose()->get_as<float>("scale_y"_key, 1.0f), 1.0f, 0.01f);
 }
 
 TEST_F(GizmoTest, ClickDragScaleFreeHandleScalesUniformly) {
