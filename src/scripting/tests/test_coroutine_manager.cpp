@@ -234,15 +234,19 @@ TEST_F(CoroutineManagerTest, ComposesNestedCoroutinesInOrder) {
   ASSERT_EQ(log.size(), 2U);
   EXPECT_EQ(log[1], "inner-start");
 
-  // Tick 2: inner's wait_frames(2) is satisfied on its second tick.
+  // Tick 2: inner's wait_frames(2) counts its first tick -- not satisfied
+  // yet, so nothing new is logged.
   mgr->debug_step(0.0f);
-  mgr->debug_step(0.0f);
-  ASSERT_EQ(log.size(), 3U);
-  EXPECT_EQ(log[2], "inner-end");
+  ASSERT_EQ(log.size(), 2U);
 
-  // One more tick: inner is done, so the outer resumes past co_await.
+  // Tick 3: inner's wait_frames(2) is now satisfied, so inner resumes to
+  // completion ("inner-end") *and* the outer immediately resumes past its
+  // co_await in this same tick ("outer-after-inner") -- resuming a
+  // just-finished nested coroutine costs no extra tick, the same as any
+  // other yield_instruction becoming satisfied.
   mgr->debug_step(0.0f);
   ASSERT_EQ(log.size(), 4U);
+  EXPECT_EQ(log[2], "inner-end");
   EXPECT_EQ(log[3], "outer-after-inner");
   EXPECT_EQ(mgr->running_count(), 0U);
 }
