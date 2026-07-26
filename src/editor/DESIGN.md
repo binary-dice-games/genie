@@ -1743,3 +1743,48 @@ were cloned read-only/read-write respectively to confirm exact APIs: `key_t`'s
 render-function shape) and by mirroring already-proven call patterns
 line-for-line. **A real build and the full `ctest` suite should be run
 before merging either the `wish` or `genie` branch.**
+
+## 17. Animated mesh component Inspector dropdown (Iteration 17)
+
+Root `DESIGN.md` §19 adds `animated_mesh_component`, whose `"animation"`
+field selects one of the atlas animations available for its referenced
+image. The editor-side change is confined to `build_field_widget()`, the
+per-field widget builder shared by every component/object field
+(`refresh_from_selection()`'s single dispatch point, §5/§9): a new
+`is_animation_field` special case (checked before the generic
+`is<std::string>()` branch that would otherwise give it a plain
+`InputText`) renders a `Combo` populated from
+`animated_mesh_component::resolved_atlas()->animation_names(base_name())`,
+pre-selecting whichever entry matches the field's current value.
+
+Unlike §14.2's `"image"` field (still routed through the generic
+`field_widgets_`/`on_field_changed()` path, just with a different widget
+shape), the animation `Combo` needs its *own* dedicated routing:
+`wish::Combo`'s `"changed"` event payload is `{value: index, text:
+string}`, not the plain `{value: <field's type>}` shape
+`on_field_changed()` reads. A new `animation_combo_widgets_` map (keyed by
+`__wish_id`, same `field_binding` value type `field_widgets_` already uses)
+plus `on_animation_combo_changed()` read `payload["text"]` directly and
+commit through the existing `set_field_command` — no new command type
+needed, since (unlike `"shader_name"`/`"image"`) writing `"animation"`
+invalidates no cache of its own; `animation_manager` picks up the change on
+its next `tick()`.
+
+### Verified
+
+New C++ unit tests: `test_atlas_asset.cpp` gained coverage for
+`animation_names()`/`animation_frame_names()` (root `DESIGN.md` §19.2).
+`test_animated_mesh_component.cpp` (new) covers the component's field
+defaults and its `resolved_atlas()`/`set_image()` cache-invalidation
+contract, mirroring `test_atlas_asset.cpp`'s existing
+`MaterialAtlasResolutionTest` fixture. `test_animation_manager.cpp` (new)
+covers frame advancement/looping, non-looping iteration counts holding the
+last frame, `on_animation_start`/`on_animation_end` firing exactly once per
+transition (both the bison method call and the `event_manager` channel),
+restart-on-animation-change, `"playing"` pausing advancement, and track
+eviction when the component is detached — all via `debug_step()`, no real
+sleeping. No dedicated `inspector_window` test was added for the `Combo`
+widget's population/routing this iteration; the change was verified by
+mirroring `on_material_shader_changed()`'s already-tested dedicated-routing
+shape line-for-line (§12.3's own precedent) rather than by a new
+Inspector-level fixture.

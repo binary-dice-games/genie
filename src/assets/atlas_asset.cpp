@@ -2,8 +2,10 @@
 /// @file atlas_asset.cpp
 #include "src/assets/atlas_asset.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <unordered_set>
 
 namespace bdg::genie {
 
@@ -111,6 +113,8 @@ bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
     image.uv = rect{
         {static_cast<float>(x) * inv, static_cast<float>(y) * inv},
         {static_cast<float>(x + w) * inv, static_cast<float>(y + h) * inv}};
+    image.anim = entry->get_as<std::string>("anim"_key, "");
+    image.frame = entry->get_as<int32_t>("frame"_key, -1);
     images[name] = image;
   }
   if (images.empty())
@@ -129,6 +133,35 @@ std::optional<atlas_image_entry> atlas_asset::find_image(const std::string& name
   if (it == images_.end())
     return std::nullopt;
   return it->second;
+}
+
+std::vector<std::string> atlas_asset::animation_names(const std::string& base_name) const {
+  std::string prefix = base_name + "_";
+  std::unordered_set<std::string> seen;
+  for (const auto& [name, entry] : images_) {
+    if (entry.anim.empty() || entry.anim.compare(0, prefix.size(), prefix) != 0)
+      continue;
+    seen.insert(entry.anim.substr(prefix.size()));
+  }
+  std::vector<std::string> result(seen.begin(), seen.end());
+  std::sort(result.begin(), result.end());
+  return result;
+}
+
+std::vector<std::string> atlas_asset::animation_frame_names(
+    const std::string& base_name, const std::string& animation_name) const {
+  std::string full_anim = base_name + "_" + animation_name;
+  std::vector<std::pair<int32_t, std::string>> frames;
+  for (const auto& [name, entry] : images_) {
+    if (entry.anim == full_anim)
+      frames.emplace_back(entry.frame, name);
+  }
+  std::sort(frames.begin(), frames.end());
+  std::vector<std::string> result;
+  result.reserve(frames.size());
+  for (auto& [frame, name] : frames)
+    result.push_back(std::move(name));
+  return result;
 }
 
 int32_t atlas_asset::page_count(atlas_channel channel) const {

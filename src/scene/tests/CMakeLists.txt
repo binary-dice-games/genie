@@ -1,3 +1,4 @@
 genie_add_test(genie_scene_tests test_scene_classes.cpp)
+genie_add_test(genie_animated_mesh_component_tests test_animated_mesh_component.cpp)
 genie_add_test(genie_scene_serialization_tests test_scene_serialization.cpp)
 genie_add_test(genie_quad_tree_tests test_quad_tree.cpp)

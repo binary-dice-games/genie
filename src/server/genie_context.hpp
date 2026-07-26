@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/animation/animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/audio/audio_manager.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -71,6 +72,12 @@ class context : public wish::context {
   /// Resolves device input into named actions, fanned out through
   /// `event_manager` -- see DESIGN.md §15.
   input_manager_ptr input_manager;
+
+  /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
+  /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
+  /// `input_manager`. Advances every `animated_mesh_component`'s playback
+  /// state -- see DESIGN.md §19.
+  animation_manager_ptr animation_manager;
 };
 
 } // namespace bdg::genie

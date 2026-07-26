@@ -1,0 +1,1 @@
+genie_add_test(genie_animation_tests test_animation_manager.cpp)

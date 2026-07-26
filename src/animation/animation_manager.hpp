@@ -1,0 +1,151 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file animation_manager.hpp
+ * @brief genie::animation_manager -- per-session driver of every
+ *        `animated_mesh_component`'s playback state, registered as
+ *        "__GenieAnimationManager" in the "genie" bison namespace.
+ */
+#pragma once
+
+#include "src/assets/asset_manager.hpp"
+#include "src/events/event_manager.hpp"
+
+#include "src/bison/bison_object.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <unordered_map>
+
+namespace bdg::genie {
+
+class scene;
+class object;
+class animated_mesh_component;
+
+class animation_manager;
+using animation_manager_ptr = std::shared_ptr<animation_manager>;
+
+/**
+ * @brief Per-session singleton that advances every `animated_mesh_component`
+ * in a scene (DESIGN.md §19.3), owning the live playback progress that
+ * component deliberately holds none of -- mirrors `physics_manager`/
+ * `audio_manager`'s own "component holds zero live engine state, this
+ * manager owns the id-keyed map" convention.
+ *
+ * Registered as `"__GenieAnimationManager"` in the `"genie"` bison
+ * namespace. One instance is created per session (mirrors `asset_manager`/
+ * `scene_manager`/`event_manager`/.../`physics_manager`) and reachable as
+ * `genie::context::animation_manager`. Takes the session's `event_manager`
+ * (to publish `"animation_start"`/`"animation_end"`) and `asset_manager`
+ * (to resolve each component's `atlas_asset` and its animation's frame
+ * list) as constructor dependencies, mirroring `audio_manager::instantiate(
+ * assets, resource_dir)`'s sibling-manager-dependency shape.
+ *
+ * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
+ * both `render_viewport_forward()`/`render_viewport_deferred()`
+ * (`src/imgui/genie_ui_renderer.cpp`) -- the same call-site shape
+ * `audio_manager`/`physics_manager` already use, but placed *before* the
+ * quad-drawing walk rather than after (DESIGN.md §19.3 explains why: unlike
+ * physics/audio's accepted one-frame lag, an animated sprite's current
+ * frame is read back the very same frame it's computed, via
+ * `current_frame_image_name()`, so it must be current by the time drawing
+ * happens).
+ *
+ * **Object ids are session-global**, not scoped to one scene
+ * (`bison::rmi::shared::generate_id()`), so this manager keeps one flat
+ * id-keyed track map rather than `physics_manager`'s per-scene
+ * `world_state` map -- animation playback has no per-scene engine state
+ * (no Box2D world, no miniaudio engine) to bucket by.
+ */
+class animation_manager : public bison::dynamic {
+ public:
+  /// @brief Construct a new instance (no RMI methods to register on the
+  ///        prototype).
+  static animation_manager_ptr instantiate(event_manager_ptr events, asset_manager_ptr assets);
+
+  /// @brief Construct from a bison base object, the session's event
+  ///        manager, and its asset manager.
+  animation_manager(bison::dynamic&& base, event_manager_ptr events, asset_manager_ptr assets);
+
+  /**
+   * @brief Advance every `animated_mesh_component` in @p sc by however much
+   *        wall-clock time has elapsed since this manager was last ticked,
+   *        firing `on_animation_start`/`on_animation_end` (bison method
+   *        calls) and publishing `"animation_start"`/`"animation_end"`
+   *        through `event_manager` as playback starts/restarts or finishes
+   *        -- called once per `Viewport` render (see the class doc
+   *        comment).
+   * @param sc  The scene the calling `Viewport` is rendering.
+   */
+  void tick(scene& sc);
+
+  /**
+   * @brief Test-only: advance every `animated_mesh_component` in @p sc by
+   *        exactly @p dt_seconds, immediately, bypassing the wall-clock
+   *        accumulator `tick()` otherwise uses -- mirrors
+   *        `physics_manager::debug_step()`.
+   */
+  void debug_step(scene& sc, float dt_seconds);
+
+  /**
+   * @brief The atlas image name of the frame currently being displayed for
+   *        @p object_id's `animated_mesh_component` (e.g.
+   *        `"enemy_attack_03"`), refreshed by the most recent `tick()`/
+   *        `debug_step()` call. `render_viewport_forward()`/
+   *        `render_viewport_deferred()` pass this to
+   *        `atlas_asset::find_image()` to resolve the quad's UV rect, in
+   *        place of `material_asset::image_name()`.
+   * @return Empty if @p object_id isn't currently tracked, has no
+   *         `"animation"` selected, or the selected animation resolves to
+   *         no frames.
+   */
+  std::string current_frame_image_name(bison::key_t object_id) const;
+
+  /// @brief 0-based index into the current animation's frame list for
+  ///        @p object_id. Test-only introspection hook.
+  int32_t debug_current_frame_index(bison::key_t object_id) const;
+
+  /// @brief Number of full play-throughs completed so far for
+  ///        @p object_id's current (non-looping) animation. Test-only
+  ///        introspection hook.
+  int32_t debug_iterations_completed(bison::key_t object_id) const;
+
+  /// @brief Whether @p object_id's current animation has finished (only
+  ///        ever true for a non-looping animation that reached its
+  ///        `"iterations"` count -- it then holds its last frame). Test-only
+  ///        introspection hook.
+  bool debug_is_finished(bison::key_t object_id) const;
+
+ private:
+  struct anim_track {
+    std::string animation; // Last-seen "animation" field value.
+    int32_t frame_index = 0;
+    int32_t iterations_completed = 0;
+    float elapsed = 0.0f;
+    bool finished = false;
+    std::string current_frame_name;
+  };
+
+  event_manager_ptr events_;
+  asset_manager_ptr assets_;
+
+  std::unordered_map<bison::key_t, anim_track, bison::key_t, bison::key_t> tracks_;
+  std::chrono::steady_clock::time_point last_tick_;
+  bool has_last_tick_ = false;
+
+  void step_scene(scene& sc, float dt);
+  void advance(bison::key_t id, object& obj, animated_mesh_component& anim, float dt);
+  void fire_event(object& obj, bison::key_t id, const std::string& animation, bool is_start);
+};
+
+/**
+ * @brief Register `"__GenieAnimationManager"` in the `"genie"` bison
+ *        namespace.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_animation_manager();
+
+} // namespace bdg::genie

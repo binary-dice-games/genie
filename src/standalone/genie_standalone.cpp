@@ -29,6 +29,7 @@ void standalone::on_session_created(wish::context& s) {
   gs.audio_manager = audio_manager::instantiate(gs.asset_manager, gs.resource_dir);
   gs.physics_manager = physics_manager::instantiate(gs.event_manager);
   gs.input_manager = input_manager::instantiate(gs.event_manager, gs.resource_dir);
+  gs.animation_manager = animation_manager::instantiate(gs.event_manager, gs.asset_manager);
 }
 
 bison::dynamic_ptr standalone::on_create_object(bison::rmi::context& ctx, bison::key_t ns, bison::key_t klass) {
@@ -48,6 +49,8 @@ bison::dynamic_ptr standalone::on_create_object(bison::rmi::context& ctx, bison:
       return std::static_pointer_cast<dynamic>(s.physics_manager);
     if (klass == "__GenieInputManager"_key && s.input_manager)
       return std::static_pointer_cast<dynamic>(s.input_manager);
+    if (klass == "__GenieAnimationManager"_key && s.animation_manager)
+      return std::static_pointer_cast<dynamic>(s.animation_manager);
   }
   return wish::standalone::on_create_object(ctx, ns, klass);
 }

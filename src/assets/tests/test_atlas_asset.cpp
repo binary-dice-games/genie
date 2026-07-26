@@ -75,6 +75,22 @@ constexpr const char* kValidManifest = R"({
   ]
 })";
 
+// A richer manifest with two full animations ("attack": 3 frames, "walk": 2
+// frames) on the same base image, used by the animation_names()/
+// animation_frame_names() tests below.
+constexpr const char* kAnimatedManifest = R"({
+  "page_size": 4096,
+  "channels": {"albedo": 1, "normal": 0, "depth": 0},
+  "images": [
+    {"name": "enemy_attack_01", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32, "anim": "enemy_attack", "frame": 1},
+    {"name": "enemy_attack_03", "page": 0, "x": 64, "y": 0, "w": 32, "h": 32, "anim": "enemy_attack", "frame": 3},
+    {"name": "enemy_attack_02", "page": 0, "x": 32, "y": 0, "w": 32, "h": 32, "anim": "enemy_attack", "frame": 2},
+    {"name": "enemy_walk_01", "page": 0, "x": 0, "y": 32, "w": 32, "h": 32, "anim": "enemy_walk", "frame": 1},
+    {"name": "enemy_walk_02", "page": 0, "x": 32, "y": 32, "w": 32, "h": 32, "anim": "enemy_walk", "frame": 2},
+    {"name": "chair", "page": 0, "x": 0, "y": 64, "w": 32, "h": 32}
+  ]
+})";
+
 } // namespace
 
 TEST(AtlasAssetLoadContents, ParsesPageSizeChannelsAndImages) {
@@ -113,6 +129,63 @@ TEST(AtlasAssetLoadContents, MissingChannelsFails) {
   auto path = write_temp_atlas(R"({"page_size": 4096, "images": [{"name": "a", "page": 0, "x": 0, "y": 0, "w": 8, "h": 8}]})");
   auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
   EXPECT_FALSE(atlas->load_contents(path));
+}
+
+TEST(AtlasAssetLoadContents, ParsesAnimAndFrameFields) {
+  auto path = write_temp_atlas(kValidManifest);
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+
+  auto frame = atlas->find_image("enemy_attack_01");
+  ASSERT_TRUE(frame.has_value());
+  EXPECT_EQ(frame->anim, "enemy_attack");
+  EXPECT_EQ(frame->frame, 1);
+
+  auto chair = atlas->find_image("chair");
+  ASSERT_TRUE(chair.has_value());
+  EXPECT_TRUE(chair->anim.empty());
+  EXPECT_EQ(chair->frame, -1);
+}
+
+// ── atlas_asset::animation_names()/animation_frame_names() ─────────────────
+
+TEST(AtlasAssetAnimations, AnimationNamesListsDistinctSuffixesForBaseName) {
+  auto path = write_temp_atlas(kAnimatedManifest);
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+
+  auto names = atlas->animation_names("enemy");
+  EXPECT_EQ(names, (std::vector<std::string>{"attack", "walk"}));
+}
+
+TEST(AtlasAssetAnimations, AnimationNamesEmptyForUnknownBaseName) {
+  auto path = write_temp_atlas(kAnimatedManifest);
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+
+  EXPECT_TRUE(atlas->animation_names("chair").empty());
+  EXPECT_TRUE(atlas->animation_names("does_not_exist").empty());
+}
+
+TEST(AtlasAssetAnimations, AnimationFrameNamesSortedByFrameNumber) {
+  auto path = write_temp_atlas(kAnimatedManifest);
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+
+  auto attack_frames = atlas->animation_frame_names("enemy", "attack");
+  EXPECT_EQ(attack_frames, (std::vector<std::string>{"enemy_attack_01", "enemy_attack_02", "enemy_attack_03"}));
+
+  auto walk_frames = atlas->animation_frame_names("enemy", "walk");
+  EXPECT_EQ(walk_frames, (std::vector<std::string>{"enemy_walk_01", "enemy_walk_02"}));
+}
+
+TEST(AtlasAssetAnimations, AnimationFrameNamesEmptyForUnknownAnimation) {
+  auto path = write_temp_atlas(kAnimatedManifest);
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+
+  EXPECT_TRUE(atlas->animation_frame_names("enemy", "does_not_exist").empty());
+  EXPECT_TRUE(atlas->animation_frame_names("does_not_exist", "attack").empty());
 }
 
 // ── material_asset::resolved_atlas()/set_image() end-to-end ────────────────
