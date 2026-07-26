@@ -184,6 +184,18 @@ frame rate, looping or for a fixed number of iterations. A new
 ends, mirroring `trigger_component`'s `on_enter`/`on_exit` notification
 shape.
 
+Iteration 18 adds **coroutines** (DESIGN.md §20): `genie::coroutine`
+(`src/scripting/coroutine.hpp`), a C++20-coroutine-backed primitive for
+writing multi-frame game logic -- move to a position, then play an
+animation, then wait for a condition -- as one straight-line function
+instead of a hand-rolled state machine, modeled on Unity's `IEnumerator`
+coroutines. `co_await wait_seconds(...)`/`wait_frames(...)`/`wait_until(...)`
+suspend until their condition is met; `co_await` on another
+coroutine-returning call composes it directly. A new `coroutine_manager`
+(alongside `asset_manager`/`scene_manager`/.../`animation_manager`)
+resumes every running coroutine once per `Viewport` render, cooperatively
+on the main thread -- no OS thread or fiber involved.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

@@ -93,3 +93,47 @@ Assign it to a material via `material_asset::set_shader_name()` (or, in the
 running editor, by typing the shader's lookup name into a selected object's
 Material section in the Inspector) -- the material's own `"shader_params"`/
 `"shader_textures"` fields are then synthesized automatically to match.
+
+## Writing multi-frame game logic with coroutines
+
+`genie::coroutine` (DESIGN.md §20) lets a game script span many frames as
+one straight-line C++ function -- move to a position, then play an
+animation -- instead of a hand-rolled state machine:
+
+```cpp
+#include "src/scripting/coroutine_manager.hpp"
+
+genie::coroutine move_to(genie::pose_component& pose, float target_x, float target_y, float step) {
+  while (true) {
+    float x = pose.get_as<float>("position_x"_key, 0.0f);
+    float y = pose.get_as<float>("position_y"_key, 0.0f);
+    float dx = target_x - x, dy = target_y - y;
+    float dist = std::sqrt(dx * dx + dy * dy);
+    if (dist <= 0.01f) {
+      pose.set_position(target_x, target_y);
+      co_return;
+    }
+    float t = std::min(1.0f, step / dist);
+    pose.set_position(x + dx * t, y + dy * t);
+    co_await genie::wait_frames(1); // resume next frame
+  }
+}
+
+genie::coroutine attack_sequence(genie::pose_component& pose, genie::animated_mesh_component& anim, float tx, float ty) {
+  co_await move_to(pose, tx, ty, /*step=*/5.0f);       // nested coroutine, awaited directly
+  anim.as<std::string>("animation"_key) = "attack";
+  co_await genie::wait_seconds(0.5f);                  // let the animation play out
+}
+
+// gs is the genie::context reachable from wish::detail::current_context
+// during RMI dispatch (see object.hpp's "Subclassing for scripting"):
+gs.coroutine_manager->start(attack_sequence(*pose, *anim, 10.0f, 0.0f));
+```
+
+`start()` runs the coroutine immediately, up to its first `co_await`;
+`coroutine_manager::tick()` (wired into `render_viewport_forward()`/
+`render_viewport_deferred()`, after `input_manager::tick()` and before
+`physics_manager::tick()`) resumes it further, once per frame, until it
+finishes -- entirely on the main thread, no OS thread or fiber involved.
+`wait_seconds`/`wait_frames`/`wait_until` cover "resume after N seconds,"
+"resume next frame," and "resume once a condition holds," respectively.

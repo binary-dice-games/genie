@@ -123,6 +123,9 @@ add_library(genie_server STATIC
   animation/animation_manager.cpp
   physics/physics_manager.hpp
   physics/physics_manager.cpp
+  scripting/coroutine.hpp
+  scripting/coroutine_manager.hpp
+  scripting/coroutine_manager.cpp
   input/input_action_map.hpp
   input/input_action_map.cpp
   input/input_config.hpp
