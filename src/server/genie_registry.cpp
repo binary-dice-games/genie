@@ -36,6 +36,7 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/scene/trigger_component.hpp"
+#include "src/scripting/coroutine_manager.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/ui/viewport.hpp"
 
@@ -79,6 +80,7 @@ void register_engine_classes() {
   register_audio_manager();
   register_physics_manager();
   register_animation_manager();
+  register_coroutine_manager();
   register_editor_manager();
   register_hierarchy_window();
   register_inspector_window();

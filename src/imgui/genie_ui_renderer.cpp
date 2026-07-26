@@ -1793,6 +1793,16 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   if (gs.input_manager)
     gs.input_manager->tick();
 
+  // Coroutines (DESIGN.md §20): genie's cooperative multi-frame script
+  // scheduler -- ticked after input so a coroutine reacting to this frame's
+  // resolved input (input_manager::action_pressed()) sees current state,
+  // and before physics so anything a coroutine sets this frame (e.g. a
+  // position via pose_component::set_position()) is already in place for
+  // this same frame's physics step -- same rationale as input_manager's
+  // own placement.
+  if (gs.coroutine_manager)
+    gs.coroutine_manager->tick();
+
   // Physics (DESIGN.md §14.3): stepped before audio so a body that moved
   // this frame is already at its post-step position by the time audio
   // reads world_transform() for spatialization. Same "one function, called
@@ -2129,6 +2139,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // influence this frame's physics step.
   if (gs.input_manager)
     gs.input_manager->tick();
+
+  // Coroutines (DESIGN.md §20): see render_viewport_forward()'s identical
+  // call site for the full rationale -- ticked after input, before
+  // physics.
+  if (gs.coroutine_manager)
+    gs.coroutine_manager->tick();
 
   // Physics (DESIGN.md §14.3): see render_viewport_forward()'s identical
   // call site for the full rationale -- stepped before audio so a moved
