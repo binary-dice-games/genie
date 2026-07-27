@@ -31,6 +31,8 @@
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
+#include "src/scene/nav_blocking_component.hpp"
+#include "src/scene/nav_terrain_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
@@ -75,6 +77,8 @@ void register_engine_classes() {
   register_video_component();
   register_rigidbody_component();
   register_trigger_component();
+  register_nav_blocking_component();
+  register_nav_terrain_component();
   register_object();
   register_layer();
   register_scene();

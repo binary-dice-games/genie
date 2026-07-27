@@ -191,6 +191,10 @@ add_library(genie_server STATIC
   scene/rigidbody_component.cpp
   scene/trigger_component.hpp
   scene/trigger_component.cpp
+  scene/nav_blocking_component.hpp
+  scene/nav_blocking_component.cpp
+  scene/nav_terrain_component.hpp
+  scene/nav_terrain_component.cpp
   scene/object.hpp
   scene/object.cpp
   scene/layer.hpp

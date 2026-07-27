@@ -1,0 +1,62 @@
+// MIT License © 2026 Binary Dice Games
+/// @file nav_terrain_component.cpp
+/// @brief Registers the NavTerrainComponent prototype.
+#include "src/scene/nav_terrain_component.hpp"
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+void register_nav_terrain_component() {
+  auto proto = dynamic_ptr{"NavTerrainComponent"_key, {}};
+  proto->addField(
+      "shape"_key,
+      field{
+          "Box"_key,
+          attr<DisplayName>("Shape"),
+          attr<Description>("One of \"Box\", \"Circle\"."),
+          attr<Category>("Terrain")});
+  proto->addField(
+      "width"_key,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Width"),
+          attr<Description>("Box full width. Ignored unless shape is \"Box\"."),
+          attr<Category>("Terrain")});
+  proto->addField(
+      "height"_key,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Height"),
+          attr<Description>("Box full height. Ignored unless shape is \"Box\"."),
+          attr<Category>("Terrain")});
+  proto->addField(
+      "radius"_key,
+      field{
+          float{0.5f},
+          attr<DisplayName>("Radius"),
+          attr<Description>("Circle radius. Ignored unless shape is \"Circle\"."),
+          attr<Category>("Terrain")});
+  proto->addField(
+      "cost_multiplier"_key,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Cost Multiplier"),
+          attr<Description>("Multiplies traversal cost of every grid cell this shape covers, "
+                            "applied at bake time. <1.0 = cheaper (\"road\"), >1.0 = pricier "
+                            "(\"rough terrain\"). Overlapping zones take the max, not the product."),
+          attr<Category>("Terrain")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Terrain Component"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("Authors a navigation terrain-cost zone (road vs. rough terrain) by "
+                        "placing a shaped object -- rasterized by nav_manager::bake() into the "
+                        "grid cells' terrain_cost, the same way rigidbody_component shapes are "
+                        "rasterized into blocked cells."));
+  dynamic::addClass(
+      "genie"_key,
+      std::move(proto),
+      "Component"_key,
+      dynamic::make_factory<nav_terrain_component>("genie"_key, "NavTerrainComponent"_key));
+}
+
+} // namespace bdg::genie
