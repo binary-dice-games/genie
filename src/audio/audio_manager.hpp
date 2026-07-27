@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace bdg::genie {
@@ -152,6 +153,106 @@ class audio_manager : public bison::dynamic {
   ///        hook proving `tick()` actually pushes `pose_component` position
   ///        changes into the underlying engine.
   vec2 debug_source_position(bison::key_t id) const;
+
+  // ── Video playback support (DESIGN.md §21) ─────────────────────────────
+  //
+  // video_manager decodes a video's audio track on its own decode thread
+  // and needs it played back spatialized, in sync with the video's decoded
+  // frames -- audio_source's file-based ma_sound_init_from_file() has
+  // nothing to load from here, so this is a second, push-PCM-based sound
+  // lifecycle living alongside AudioSourceComponent's. video_manager -- not
+  // this class -- reads VideoComponent's fields and owns the decision of
+  // when a track starts/stops/loops; audio_manager only owns the resulting
+  // ma_sound/miniaudio state, exactly as it already owns AudioSourceComponent's.
+
+  /// @brief Sample format for a push-PCM audio track, decoupled from any
+  ///        miniaudio type per this header's pimpl rule (see the class doc
+  ///        comment).
+  enum class pcm_sample_format { s16, f32 };
+
+  /// @brief Opaque handle to a live push-PCM audio track created by
+  ///        `start_video_audio()`. Never dereferenced by callers -- passed
+  ///        back into `push_video_audio_frames()`/`video_audio_cursor_pcm_frames()`.
+  using video_audio_handle = void*;
+
+  /**
+   * @brief Create (or replace, if one already exists for @p id) a
+   * spatialized audio track sourced from a live PCM push stream rather than
+   * a file -- used by `video_manager` to play a video's audio track in
+   * sync with its decoded frames.
+   *
+   * Position/volume/attenuation/play-state are *not* set here --
+   * `sync_video_audio()` applies those every tick from `video_manager`,
+   * which reads `VideoComponent`'s fields and the owning object's
+   * `world_transform()` itself (this class deliberately stays unaware of
+   * `VideoComponent`, mirroring the existing separation of concerns: this
+   * class owns miniaudio state, `video_manager` owns video playback
+   * decisions).
+   *
+   * @param id           The owning object's stable `"id"` field.
+   * @param format       Sample format of the frames that will be pushed.
+   * @param channels     Channel count (e.g. 1 or 2).
+   * @param sample_rate  Sample rate in Hz.
+   * @return A handle for `push_video_audio_frames()`/
+   *         `video_audio_cursor_pcm_frames()`, or `nullptr` on failure
+   *         (engine/ring-buffer init error).
+   */
+  video_audio_handle start_video_audio(bison::key_t id, pcm_sample_format format, std::uint32_t channels,
+      std::uint32_t sample_rate);
+
+  /**
+   * @brief Push @p frame_count interleaved PCM frames (in the format passed
+   * to `start_video_audio()`) into @p handle's ring buffer.
+   *
+   * Safe to call from the decode thread that owns @p handle: the
+   * underlying ring buffer is miniaudio's own `ma_pcm_rb`, lock-free for
+   * single-producer/single-consumer use (one decode thread writing, the
+   * engine's mixer thread reading) -- no additional locking is needed on
+   * genie's side. **Caller contract**: do not call this after
+   * `stop_video_audio()` has been called for the same id -- join/stop the
+   * decode thread first (see `stop_video_audio()`'s doc comment).
+   *
+   * @return The number of frames actually written; less than
+   *         @p frame_count if the ring buffer doesn't have room (the
+   *         decode thread should back off/retry rather than block, since
+   *         it must keep decoding video frames too).
+   */
+  std::size_t push_video_audio_frames(video_audio_handle handle, const void* interleaved_frames,
+      std::size_t frame_count);
+
+  /**
+   * @brief The number of PCM frames the mixer has consumed so far from
+   *        @p handle's stream -- the master clock `video_manager`'s AV-sync
+   *        algorithm reads.
+   * @return `std::nullopt` if @p handle is `nullptr`.
+   */
+  std::optional<std::uint64_t> video_audio_cursor_pcm_frames(video_audio_handle handle) const;
+
+  /**
+   * @brief Apply this tick's position/volume/attenuation/play-state to the
+   *        push-PCM track for @p id created by `start_video_audio()`. A
+   *        no-op if no track exists for @p id (e.g. the video has no audio
+   *        stream, or hasn't started playing yet). Looping is intentionally
+   *        never applied here -- `video_manager` loops by re-seeking its
+   *        decoder and continuing to push PCM into the same track, not
+   *        through miniaudio's own data-source loop range.
+   * @param playing  Whether the track should currently be audible/advancing
+   *                 (`false` freezes its cursor in place, mirroring
+   *                 `audio_source`'s own paused handling).
+   */
+  void sync_video_audio(bison::key_t id, bool playing, float world_x, float world_y, float volume, bool muted,
+      bison::key_t attenuation_model, float min_distance, float max_distance);
+
+  /**
+   * @brief Tear down the push-PCM track created by `start_video_audio()`
+   *        for @p id, if one exists. A no-op if none exists.
+   *
+   * **Caller contract**: `video_manager` must join/stop the decode thread
+   * that owns this track's handle *before* calling this -- once this
+   * returns, the handle returned by the original `start_video_audio()` call
+   * is dangling.
+   */
+  void stop_video_audio(bison::key_t id);
 
  private:
   asset_manager_ptr assets_;

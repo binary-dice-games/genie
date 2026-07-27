@@ -46,6 +46,13 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/ui/tests" "${CMAKE_BINARY_DIR}/src/ui/
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/imgui/tests" "${CMAKE_BINARY_DIR}/src/imgui/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/render/tests" "${CMAKE_BINARY_DIR}/src/render/tests")
 
+# Only meaningful (and only buildable, since video_manager.cpp needs libav*
+# headers) when GENIE_ENABLE_VIDEO actually found FFmpeg -- see
+# src/CMakeLists.txt's GENIE_ENABLE_VIDEO block.
+if(GENIE_ENABLE_VIDEO)
+  add_subdirectory("${CMAKE_SOURCE_DIR}/src/video/tests" "${CMAKE_BINARY_DIR}/src/video/tests")
+endif()
+
 # field_array_view.hpp bridges genie_math to bison::dynamic, so (unlike
 # src/math/tests above) it needs bison and is wired in via genie_add_test.
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests_dynamic" "${CMAKE_BINARY_DIR}/src/math/tests_dynamic")

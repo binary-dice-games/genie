@@ -122,6 +122,10 @@ class web_deferred_renderer : public bdg::wish::imgui_renderer, public deferred_
       size_t uniform_bytes = 0) override;
   ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) override;
   ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) override;
+  gpu_dynamic_texture create_dynamic_texture(int width, int height) override;
+  void update_dynamic_texture(gpu_dynamic_texture tex, const uint8_t* rgba_pixels) override;
+  ImTextureID dynamic_texture_handle(gpu_dynamic_texture tex) override;
+  void destroy_dynamic_texture(gpu_dynamic_texture tex) override;
 
  private:
   // ── ordinary widget streaming state (mirrors wish::web_renderer) ────────
@@ -200,6 +204,13 @@ class web_deferred_renderer : public bdg::wish::imgui_renderer, public deferred_
   std::map<pipeline_kind, compiled_pipeline> pipeline_cache_;
 
   std::unordered_map<uint32_t, ImTextureData*> solid_textures_;
+
+  // Unlike loaded_textures_/solid_textures_ (both cached forever, never
+  // destroyed), a dynamic texture's lifetime is tied to one video_component
+  // instance's playback -- destroy_dynamic_texture() erases its entry here,
+  // freeing the ImTextureData once the browser has been told to release the
+  // matching GPU resource.
+  std::vector<std::unique_ptr<ImTextureData>> dynamic_textures_;
 
 #ifdef WISH_AUTOMATION_ENABLED
   bdg::wish::automation::hit_test_map hit_test_map_;

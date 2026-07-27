@@ -1,0 +1,166 @@
+// MIT License © 2026 Binary Dice Games
+/// @file video_component.cpp
+/// @brief Registers the VideoComponent prototype and implements
+///        video_component's cached asset resolution and play/pause/stop.
+#include "src/scene/video_component.hpp"
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+void video_component::set_video_name(const std::string& name) {
+  (*this)["video_name"_key] = name;
+  resolved_video_.reset();
+}
+
+video_asset* video_component::resolved_video(asset_manager& manager) {
+  if (!resolved_video_) {
+    const auto& name = (*this)["video_name"_key].as<std::string>();
+    if (name.empty())
+      return nullptr;
+    resolved_video_ = std::dynamic_pointer_cast<video_asset>(manager.find(name, "VideoAsset"_key));
+  }
+  return resolved_video_.get();
+}
+
+void video_component::play() {
+  (*this)["play_state"_key] = "playing"_key;
+  (*this)["play_request_id"_key] = (*this)["play_request_id"_key].as<std::int32_t>() + 1;
+}
+
+void video_component::pause() {
+  (*this)["play_state"_key] = "paused"_key;
+}
+
+void video_component::stop() {
+  (*this)["play_state"_key] = "stopped"_key;
+}
+
+void register_video_component() {
+  auto proto = dynamic_ptr{"VideoComponent"_key, {}};
+  proto->addField(
+      "video_name"_key,
+      field{
+          std::string{""},
+          attr<DisplayName>("Video"),
+          attr<Description>("Lookup name of the video_asset this component plays."),
+          attr<Category>("Content")});
+  proto->addField(
+      "loop"_key,
+      field{
+          false,
+          attr<DisplayName>("Loop"),
+          attr<Description>("Whether playback repeats when it reaches the end. When false, the "
+                            "last decoded frame is held and playback stops."),
+          attr<Category>("Playback")});
+  proto->addField(
+      "autoplay"_key,
+      field{
+          false,
+          attr<DisplayName>("Autoplay"),
+          attr<Description>("Start playing the first tick this component is discovered, with no "
+                            "explicit play() call."),
+          attr<Category>("Playback")});
+  proto->addField(
+      "volume"_key,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Volume"),
+          attr<Description>("Audio track volume multiplier."),
+          attr<Category>("Audio")});
+  proto->addField(
+      "muted"_key,
+      field{
+          false,
+          attr<DisplayName>("Muted"),
+          attr<Description>("Suppress the audio track entirely; the video still decodes and "
+                            "renders normally."),
+          attr<Category>("Audio")});
+  proto->addField(
+      "attenuation_model"_key,
+      field{
+          "Inverse"_key,
+          attr<DisplayName>("Attenuation Model"),
+          attr<Description>("One of \"None\", \"Inverse\", \"Linear\", \"Exponential\" -- how the "
+                            "audio track's volume falls off with distance from the listener."),
+          attr<Category>("Spatialization")});
+  proto->addField(
+      "min_distance"_key,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Min Distance"),
+          attr<Description>("Distance at which attenuation begins."),
+          attr<Category>("Spatialization")});
+  proto->addField(
+      "max_distance"_key,
+      field{
+          float{1000.0f},
+          attr<DisplayName>("Max Distance"),
+          attr<Description>("Distance beyond which volume no longer attenuates further."),
+          attr<Category>("Spatialization")});
+  proto->addField(
+      "alpha_mode"_key,
+      field{
+          "None"_key,
+          attr<DisplayName>("Alpha Mode"),
+          attr<Description>("How to derive transparency from the decoded frame: \"None\" (opaque), "
+                            "\"SideBySideRightIsMask\" (left half color, right half a grayscale "
+                            "alpha mask), or \"StackedBottomIsMask\" (top half color, bottom half "
+                            "a grayscale alpha mask). Most video codecs carry no alpha channel, "
+                            "so this packed convention is how transparent video is authored."),
+          attr<Category>("Content")});
+  proto->addField(
+      "play_state"_key,
+      field{
+          "stopped"_key,
+          attr<DisplayName>("Play State"),
+          attr<Description>("One of \"stopped\"/\"playing\"/\"paused\". Written by play()/pause()/"
+                            "stop(), or by video_manager when a non-looping video finishes."),
+          attr<Category>("Behavior")});
+  proto->addField(
+      "play_request_id"_key,
+      field{
+          std::int32_t{0},
+          attr<DisplayName>("Play Request ID"),
+          attr<Description>("Bumped by every play() call -- lets video_manager distinguish a "
+                            "restart of an already-playing video from leaving it alone."),
+          attr<Category>("Behavior")});
+  proto->addMethod(
+      "play"_key,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            static_cast<video_component&>(self).play();
+            return dynamic{};
+          },
+          attr<DisplayName>("play"),
+          attr<Description>("Start (or restart) playback.")});
+  proto->addMethod(
+      "pause"_key,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            static_cast<video_component&>(self).pause();
+            return dynamic{};
+          },
+          attr<DisplayName>("pause"),
+          attr<Description>("Pause playback in place.")});
+  proto->addMethod(
+      "stop"_key,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            static_cast<video_component&>(self).stop();
+            return dynamic{};
+          },
+          attr<DisplayName>("stop"),
+          attr<Description>("Stop playback.")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Video Component"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("Decodes a video_asset frame-by-frame onto the owning object's mesh, "
+                        "with its audio track played spatialized at the object's world position."));
+  dynamic::addClass(
+      "genie"_key,
+      std::move(proto),
+      "Component"_key,
+      dynamic::make_factory<video_component>("genie"_key, "VideoComponent"_key));
+}
+
+} // namespace bdg::genie

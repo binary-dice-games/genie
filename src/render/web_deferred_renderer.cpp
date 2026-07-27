@@ -22,6 +22,8 @@
 #include <imgui.h>
 #include <imgui_internal.h> // ImGui::RegisterUserTexture/UnregisterUserTexture
 
+#include <algorithm>
+
 // Declarations only -- the implementation (STB_IMAGE_IMPLEMENTATION) is
 // compiled exactly once elsewhere in the final link (wish's web_renderer.cpp
 // requires WISH_ENABLE_WEB=ON, this class's own prerequisite), mirroring
@@ -542,6 +544,65 @@ ImTextureID web_deferred_renderer::create_solid_texture(uint8_t r, uint8_t g, ui
   // Null on this call -- real id assigned by the next end_frame()'s texture
   // walk, matching get_or_load_texture()'s identical first-call contract.
   return raw->TexID;
+}
+
+gpu_dynamic_texture web_deferred_renderer::create_dynamic_texture(int width, int height) {
+  auto tex = std::make_unique<ImTextureData>();
+  tex->Create(ImTextureFormat_RGBA32, width, height);
+  tex->UseColors = true;
+
+  ImTextureData* raw = tex.get();
+  ImGui::RegisterUserTexture(raw);
+  dynamic_textures_.push_back(std::move(tex));
+  return raw;
+}
+
+void web_deferred_renderer::update_dynamic_texture(gpu_dynamic_texture tex, const uint8_t* rgba_pixels) {
+  auto* t = static_cast<ImTextureData*>(tex);
+  if (!t)
+    return;
+  std::memcpy(t->GetPixels(), rgba_pixels, static_cast<size_t>(t->GetSizeInBytes()));
+  // Only flip to WantUpdates once the texture actually exists on the
+  // browser side (Status == OK) -- if it's still WantCreate (this is the
+  // first update, before any end_frame() has processed it yet), leave the
+  // status alone: WantCreate already means "upload this texture's full
+  // current pixel content" once end_frame() gets to it.
+  if (t->Status == ImTextureStatus_OK)
+    t->Status = ImTextureStatus_WantUpdates;
+}
+
+ImTextureID web_deferred_renderer::dynamic_texture_handle(gpu_dynamic_texture tex) {
+  auto* t = static_cast<ImTextureData*>(tex);
+  return t ? t->TexID : ImTextureID{};
+}
+
+void web_deferred_renderer::destroy_dynamic_texture(gpu_dynamic_texture tex) {
+  auto* t = static_cast<ImTextureData*>(tex);
+  if (!t)
+    return;
+
+  // Unlike loaded_textures_/solid_textures_' textures (which live forever,
+  // so end_frame()'s WantDestroy handling is effectively dead code for
+  // them), a dynamic texture must actually be torn down here: unregistering
+  // a texture removes it from ImGui's own tracked list immediately (see
+  // ImGui::UnregisterUserTexture()), so it would never again appear in
+  // end_frame()'s draw_data->Textures walk for a WantDestroy status to be
+  // observed there -- the browser-side release message must be sent now,
+  // synchronously, instead.
+  auto id_it = texture_ids_.find(t);
+  if (id_it != texture_ids_.end()) {
+    if (server_)
+      server_->broadcast(wish::draw_protocol::encode_texture_destroy(id_it->second));
+    textures_by_id_.erase(id_it->second);
+    texture_ids_.erase(id_it);
+  }
+
+  ImGui::UnregisterUserTexture(t);
+
+  auto owner_it = std::find_if(dynamic_textures_.begin(), dynamic_textures_.end(),
+      [t](const std::unique_ptr<ImTextureData>& p) { return p.get() == t; });
+  if (owner_it != dynamic_textures_.end())
+    dynamic_textures_.erase(owner_it);
 }
 
 } // namespace bdg::genie

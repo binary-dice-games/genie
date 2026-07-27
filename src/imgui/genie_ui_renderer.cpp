@@ -24,7 +24,12 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
+#include "src/scene/video_component.hpp"
 #include "src/server/genie_context.hpp"
+
+#ifdef GENIE_VIDEO_ENABLED
+#include "src/video/video_manager.hpp"
+#endif
 
 #include "src/bison/bison_object.hpp"
 
@@ -187,6 +192,51 @@ std::optional<resolved_material_image> resolve_animated_mesh_image(wish::imgui_r
     return std::nullopt;
   return result;
 }
+
+#ifdef GENIE_VIDEO_ENABLED
+/// @brief Resolves @p object_id's currently-decoded video frame
+///        (`video_manager::current_frame()`) into a live GPU texture,
+///        creating it once via `deferred_capable_renderer::create_dynamic_texture()`
+///        and rewriting its pixels every call thereafter via
+///        `update_dynamic_texture()` -- mirrors `resolve_animated_mesh_image()`'s
+///        shape (`normal`/`depth` always left unset, same reasoning: a
+///        video has no material/shader-system integration), but the
+///        "atlas page" this pulls from is a runtime-decoded frame instead
+///        of a baked one. Takes precedence over both `AnimatedMeshComponent`
+///        and `MaterialComponent` when present (DESIGN.md §21.2) -- an
+///        object with more than one image-producing component is unusual
+///        but not rejected; the video always wins.
+/// @return `std::nullopt` if @p gpu is null (the active renderer backend
+///         doesn't implement `deferred_capable_renderer` -- video only
+///         renders on genie's own `sdl3_gpu`/`web_deferred` backends, never
+///         wish's plain `sdl3`/`web` ones), `video_manager` has no decoded
+///         frame yet for @p object_id, or the texture handle hasn't
+///         resolved to a real `ImTextureID` yet this frame (the same
+///         "not ready, skip" contract `resolve_texture()`/`resolve_font()`
+///         use).
+std::optional<resolved_material_image> resolve_video_image(
+    deferred_capable_renderer* gpu, video_manager& video_mgr, key_t object_id) {
+  if (!gpu)
+    return std::nullopt;
+  video_manager::frame_view frame = video_mgr.current_frame(object_id);
+  if (!frame.rgba_pixels)
+    return std::nullopt;
+
+  void* handle = video_mgr.cached_gpu_texture(object_id);
+  if (!handle) {
+    handle = gpu->create_dynamic_texture(frame.width, frame.height);
+    video_mgr.set_cached_gpu_texture(object_id, handle);
+  }
+  gpu->update_dynamic_texture(handle, frame.rgba_pixels);
+
+  resolved_material_image result;
+  result.uv = rect{{0.0f, 0.0f}, {1.0f, 1.0f}};
+  result.albedo = gpu->dynamic_texture_handle(handle);
+  if (!result.albedo)
+    return std::nullopt;
+  return result;
+}
+#endif // GENIE_VIDEO_ENABLED
 
 /// @brief One forward-path quad's fully computed draw data, accumulated
 ///        per-layer so the layer's quads can be sorted by texture before
@@ -1652,6 +1702,25 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   if (gs.animation_manager)
     gs.animation_manager->tick(*sc);
 
+#ifdef GENIE_VIDEO_ENABLED
+  // Video (DESIGN.md §21.2): ticked before the draw walk for the same
+  // reason as animation above -- a video's current decoded frame must be
+  // current by the time drawing happens. video only produces a texture on
+  // a deferred_capable_renderer backend (sdl3_gpu/web_deferred) -- see
+  // resolve_video_image()'s doc comment -- so this cast is checked again
+  // per-object below rather than bailing out of the whole viewport here,
+  // matching this function's existing "keep drawing whatever else the
+  // scene has" tolerance for a single missing capability.
+  auto* video_gpu = dynamic_cast<deferred_capable_renderer*>(&r);
+  if (gs.video_manager) {
+    gs.video_manager->tick(*sc);
+    if (video_gpu) {
+      for (void* handle : gs.video_manager->take_orphaned_gpu_textures())
+        video_gpu->destroy_dynamic_texture(handle);
+    }
+  }
+#endif
+
   // Accumulated per-cell draw data for the *current* layer only, sorted by
   // texture and emitted after the layer's own quad-tree walk finishes (see
   // below) -- reused across layer iterations to avoid a fresh allocation
@@ -1670,14 +1739,23 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
       if (!mesh)
         continue;
 
-      // An AnimatedMeshComponent takes precedence over a MaterialComponent
-      // for texture/tint resolution -- an object with both is unusual but
-      // not rejected; the animated frame simply wins (mirrors
+      // A VideoComponent takes precedence over an AnimatedMeshComponent,
+      // which in turn takes precedence over a MaterialComponent, for
+      // texture/tint resolution -- an object with more than one is unusual
+      // but not rejected; the highest-precedence one simply wins (mirrors
       // object_passes_alpha_test()'s identical resolution order).
       std::optional<resolved_material_image> image;
       float tint_r = 1.0f, tint_g = 1.0f, tint_b = 1.0f, tint_a = 1.0f;
+      auto* video_comp = dynamic_cast<video_component*>(obj->find_component("VideoComponent"_key));
       auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj->find_component("AnimatedMeshComponent"_key));
+#ifdef GENIE_VIDEO_ENABLED
+      if (video_comp && gs.video_manager) {
+        image = resolve_video_image(video_gpu, *gs.video_manager, obj->get_as<key_t>("id"_key, key_t{0U}));
+      } else if (anim_comp && gs.animation_manager) {
+#else
+      (void)video_comp;
       if (anim_comp && gs.animation_manager) {
+#endif
         image = resolve_animated_mesh_image(
             r, *anim_comp, *gs.animation_manager, obj->get_as<key_t>("id"_key, key_t{0U}), *am, s);
         tint_r = anim_comp->get_as<float>("r"_key, 1.0f);
@@ -1956,6 +2034,18 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (gs.animation_manager)
     gs.animation_manager->tick(*sc);
 
+#ifdef GENIE_VIDEO_ENABLED
+  // Video (DESIGN.md §21.2): see render_viewport_forward()'s identical call.
+  // `gpu` is already known non-null here (checked above, right after this
+  // function's own dynamic_cast), unlike the forward path where it's
+  // re-checked per-object.
+  if (gs.video_manager) {
+    gs.video_manager->tick(*sc);
+    for (void* handle : gs.video_manager->take_orphaned_gpu_textures())
+      gpu->destroy_dynamic_texture(handle);
+  }
+#endif
+
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.get_as<bool>("visible"_key, true))
       return;
@@ -1968,15 +2058,24 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       if (!mesh)
         continue;
 
-      // An AnimatedMeshComponent takes precedence over a MaterialComponent,
-      // mirroring render_viewport_forward()'s identical resolution order.
-      // Animated sprites don't integrate with the material shader system
-      // (DESIGN.md §19.5) -- `mat` stays null for them, so the shader
-      // lookup below is skipped and they always use the fixed pipeline.
+      // A VideoComponent takes precedence over an AnimatedMeshComponent,
+      // which in turn takes precedence over a MaterialComponent, mirroring
+      // render_viewport_forward()'s identical resolution order. Neither
+      // integrates with the material shader system (DESIGN.md §19.5) --
+      // `mat` stays null for them, so the shader lookup below is skipped
+      // and they always use the fixed pipeline.
       material_asset* mat = nullptr;
       std::optional<resolved_material_image> image;
+      auto* video_comp = dynamic_cast<video_component*>(obj->find_component("VideoComponent"_key));
       auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj->find_component("AnimatedMeshComponent"_key));
+#ifdef GENIE_VIDEO_ENABLED
+      if (video_comp && gs.video_manager) {
+        image = resolve_video_image(gpu, *gs.video_manager, obj->get_as<key_t>("id"_key, key_t{0U}));
+      } else if (anim_comp && gs.animation_manager) {
+#else
+      (void)video_comp;
       if (anim_comp && gs.animation_manager) {
+#endif
         image = resolve_animated_mesh_image(
             r, *anim_comp, *gs.animation_manager, obj->get_as<key_t>("id"_key, key_t{0U}), *am, s);
       } else {

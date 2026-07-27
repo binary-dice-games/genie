@@ -185,6 +185,24 @@ class mock_deferred_renderer : public wish::imgui_renderer, public genie::deferr
     return id;
   }
 
+  // video_component's GPU texture primitive (DESIGN.md §21.5) -- these
+  // tests don't exercise VideoComponent, but deferred_capable_renderer is
+  // pure-virtual, so this mock must implement every method regardless. A
+  // trivial fake handle/id (never touching a real GPU) is enough, mirroring
+  // create_solid_texture()'s identical fake-id approach just above.
+  genie::gpu_dynamic_texture create_dynamic_texture(int width, int height) override {
+    auto handle = reinterpret_cast<genie::gpu_dynamic_texture>(static_cast<uintptr_t>(++next_dynamic_texture_id_));
+    dynamic_texture_dims[handle] = {width, height};
+    return handle;
+  }
+  void update_dynamic_texture(genie::gpu_dynamic_texture tex, const uint8_t*) override {
+    ASSERT_TRUE(dynamic_texture_dims.count(tex));
+  }
+  ImTextureID dynamic_texture_handle(genie::gpu_dynamic_texture tex) override {
+    return ImTextureID{0x60000000u + static_cast<uint32_t>(reinterpret_cast<uintptr_t>(tex))};
+  }
+  void destroy_dynamic_texture(genie::gpu_dynamic_texture tex) override { dynamic_texture_dims.erase(tex); }
+
   // Real, already-`Build()`'d font from the test's own ImGui context --
   // same role as mock_scene_renderer's identical override in
   // test_genie_ui_renderer.cpp, so render_text_overlay()'s AddText() call
@@ -219,6 +237,8 @@ class mock_deferred_renderer : public wish::imgui_renderer, public genie::deferr
   std::unordered_map<genie::gpu_pipeline_id, genie::gpu_pipeline_desc> pipeline_descs_by_id;
   uint64_t next_pipeline_id = 0;
   std::unordered_map<uint32_t, ImTextureID> solid_textures;
+  std::unordered_map<genie::gpu_dynamic_texture, std::pair<int, int>> dynamic_texture_dims;
+  uint64_t next_dynamic_texture_id_ = 0;
 };
 
 class RenderViewportDeferredTest : public ::testing::Test {

@@ -101,6 +101,10 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
       size_t uniform_bytes = 0) override;
   ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) override;
   ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) override;
+  gpu_dynamic_texture create_dynamic_texture(int width, int height) override;
+  void update_dynamic_texture(gpu_dynamic_texture tex, const uint8_t* rgba_pixels) override;
+  ImTextureID dynamic_texture_handle(gpu_dynamic_texture tex) override;
+  void destroy_dynamic_texture(gpu_dynamic_texture tex) override;
 
  private:
   struct target_group_state {
@@ -123,6 +127,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
   };
 
   target_group_state& target_group_for(const gpu_pass_desc& desc);
+  void upload_pixels_to_texture(SDL_GPUTexture* tex, uint32_t width, uint32_t height, const void* pixels);
   SDL_GPUBuffer* upload_scratch_buffer(
       SDL_GPUBufferUsageFlags usage, const void* data, uint32_t size_bytes, SDL_GPUBuffer*& scratch,
       uint32_t& scratch_capacity);
@@ -159,6 +164,12 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
   std::unordered_map<std::string, ImTextureID> texture_cache_;
   std::unordered_map<uint32_t, ImTextureID> solid_texture_cache_;
   std::map<FontKey, ImFont*> font_cache_;
+
+  // create_dynamic_texture() doesn't carry its own dimensions the way a
+  // gpu_pass_desc/target_group_state does -- update_dynamic_texture() needs
+  // them again for its transfer-buffer upload, so they're kept here rather
+  // than re-queried from SDL (SDL_GPU has no "get texture info" query).
+  std::unordered_map<SDL_GPUTexture*, std::pair<uint32_t, uint32_t>> dynamic_texture_dims_;
 
   // Reused, grown-on-demand scratch buffers for draw_gpu()'s per-call
   // vertex/index/upload data -- created once and re-uploaded with
