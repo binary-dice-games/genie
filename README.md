@@ -211,6 +211,16 @@ owns each playing video's decode thread, mirroring `animation_manager`'s
 dynamic-texture primitive); requires FFmpeg dev packages at build time
 (docs/building.md), gracefully absent otherwise.
 
+Iteration 20 adds a **navigation mesh** (DESIGN.md §22): `nav_manager`
+bakes a cost-weighted grid per scene from `Static` `rigidbody_component`
+geometry (plus `nav_terrain_component` cost zones for road/rough terrain),
+and `find_path()` runs weighted A* over it between two arbitrary world
+points. Supports both a Topdown (omnidirectional) and a Sideview
+(ground/jump/fall-aware platformer) mode, and dynamic obstacles
+(`nav_blocking_component`, e.g. doors/enemies) that mark/unmark cells
+without a full rebake. `NavMeshEditorWindow` configures and bakes a
+scene's grid and lets you query/visualize a test path in the `Viewport`.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 
