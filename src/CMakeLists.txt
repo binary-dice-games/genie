@@ -32,6 +32,20 @@ add_library(genie_spatial INTERFACE
 target_include_directories(genie_spatial INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_spatial INTERFACE genie_math)
 
+# Sparse cost-weighted grid + A* pathfinder backing genie's navigation mesh
+# (src/navigation/nav_grid.hpp, DESIGN.md's navigation section) --
+# header-only and bison-free like genie_math/genie_spatial, so it is
+# unit-testable without pulling in the scene graph. nav_manager.hpp/.cpp
+# (the bison-facing integration layer that rasterizes rigidbody_component/
+# nav_terrain_component/nav_blocking_component into a nav_grid) is NOT part
+# of this target -- it lives directly in genie_server below, alongside
+# physics_manager and the other session-scoped managers.
+add_library(genie_navigation INTERFACE
+  navigation/nav_grid.hpp
+)
+target_include_directories(genie_navigation INTERFACE ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_navigation INTERFACE genie_math)
+
 # Build-time asset baking pipeline (DESIGN.md §17): scans a source-asset
 # tree (assets/) for .meta files and bakes each stale one via a named
 # toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.
@@ -125,6 +139,8 @@ add_library(genie_server STATIC
   animation/animation_manager.cpp
   physics/physics_manager.hpp
   physics/physics_manager.cpp
+  navigation/nav_manager.hpp
+  navigation/nav_manager.cpp
   scripting/coroutine.hpp
   scripting/coroutine_manager.hpp
   scripting/coroutine_manager.cpp
@@ -153,6 +169,8 @@ add_library(genie_server STATIC
   editor/transform_toolbar.cpp
   editor/asset_window.hpp
   editor/asset_window.cpp
+  editor/nav_mesh_editor_window.hpp
+  editor/nav_mesh_editor_window.cpp
   scene/component.hpp
   scene/component.cpp
   scene/pose_component.hpp
@@ -177,6 +195,10 @@ add_library(genie_server STATIC
   scene/rigidbody_component.cpp
   scene/trigger_component.hpp
   scene/trigger_component.cpp
+  scene/nav_blocking_component.hpp
+  scene/nav_blocking_component.cpp
+  scene/nav_terrain_component.hpp
+  scene/nav_terrain_component.cpp
   scene/object.hpp
   scene/object.cpp
   scene/layer.hpp
@@ -190,7 +212,7 @@ add_library(genie_server STATIC
   imgui/genie_ui_renderer.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic genie_spatial)
+target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture
 # does) -- only defined when WISH_ENABLE_IMGUI AND WISH_ENABLE_WEB are both

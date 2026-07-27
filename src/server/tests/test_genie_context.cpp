@@ -81,6 +81,8 @@ TEST(GenieContextTest, ServicesNonNullAfterSessionCreated) {
     EXPECT_NE(ctx->scene_manager, nullptr);
     EXPECT_NE(ctx->event_manager, nullptr);
     EXPECT_NE(ctx->audio_manager, nullptr);
+    EXPECT_NE(ctx->physics_manager, nullptr);
+    EXPECT_NE(ctx->nav_manager, nullptr);
 
     c.disconnect();
   }
@@ -105,6 +107,7 @@ TEST(GenieContextTest, TwoSessionsGetDifferentManagerInstances) {
     EXPECT_NE(srv.sessions[0]->scene_manager, srv.sessions[1]->scene_manager);
     EXPECT_NE(srv.sessions[0]->event_manager, srv.sessions[1]->event_manager);
     EXPECT_NE(srv.sessions[0]->audio_manager, srv.sessions[1]->audio_manager);
+    EXPECT_NE(srv.sessions[0]->nav_manager, srv.sessions[1]->nav_manager);
 
     c1.disconnect();
     c2.disconnect();

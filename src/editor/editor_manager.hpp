@@ -9,6 +9,7 @@
 
 #include "src/editor/scene_path.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/math/vec2.hpp"
 #include "src/server/scene_manager.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -235,6 +236,32 @@ class editor_manager : public bison::dynamic {
   ///         initially).
   bool show_grid() const;
 
+  /// @brief Toggle the transient "draw the baked navigation grid (walkable/
+  ///        blocked/cost-tinted cells, plus the last queried test path) in
+  ///        the Viewport" state -- same independent-toggle contract as
+  ///        `set_show_grid()` (not undo-tracked, no event published), driven
+  ///        by `NavMeshEditorWindow` rather than `TransformToolbar`. Kept
+  ///        independent of `show_grid()`/`current_debug_view()` (not folded
+  ///        into either) so the reference grid and the nav mesh can be shown
+  ///        together, e.g. to sanity-check nav grid cell size against it.
+  void set_show_nav_overlay(bool show);
+
+  /// @return `true` if the Viewport should draw its nav mesh overlay
+  ///         (`false` initially).
+  bool show_nav_overlay() const;
+
+  /// @brief Sets the world-space waypoints of `NavMeshEditorWindow`'s last
+  ///        test-path query, drawn as a polyline by `render_nav_overlay()`
+  ///        (`src/imgui/genie_ui_renderer.cpp`) whenever `show_nav_overlay()`
+  ///        is true -- same independent transient-state contract as
+  ///        `set_show_grid()` (not undo-tracked, no event published). Pass
+  ///        an empty vector to clear it (e.g. no path was found).
+  void set_nav_test_path(std::vector<vec2> path);
+
+  /// @return A copy of the last `set_nav_test_path()` waypoints (empty if
+  ///         none was ever set, or it was cleared).
+  std::vector<vec2> nav_test_path() const;
+
  private:
   scene_manager_ptr scene_manager_;
   event_manager_ptr event_manager_;
@@ -259,6 +286,13 @@ class editor_manager : public bison::dynamic {
   /// transient-state member's initialization visible in one place rather
   /// than half implicit, half explicit.
   bison::synchronized<bool> show_grid_;
+  /// Explicitly initialized in the constructor, same reasoning as
+  /// `show_grid_`.
+  bison::synchronized<bool> show_nav_overlay_;
+  /// Empty by default (`std::vector`'s own safe default) -- no explicit
+  /// constructor initialization needed, unlike `tool_`/`debug_view_`/
+  /// `show_grid_`/`show_nav_overlay_` above.
+  bison::synchronized<std::vector<vec2>> nav_test_path_;
 };
 
 /**

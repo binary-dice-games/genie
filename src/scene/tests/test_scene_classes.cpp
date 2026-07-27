@@ -6,6 +6,8 @@
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
+#include "src/scene/nav_blocking_component.hpp"
+#include "src/scene/nav_terrain_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
@@ -345,6 +347,71 @@ TEST_F(SceneClassesTest, TriggerComponentClonePreservesConcreteType) {
   ASSERT_NE(cloned_tr, nullptr);
   EXPECT_EQ((*cloned_tr)["shape"_key].as<bison::key_t>().id, "Circle"_key.id);
   EXPECT_FLOAT_EQ((*cloned_tr)["radius"_key].as<float>(), 3.5f);
+}
+
+// ── nav_blocking_component ───────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, NavBlockingComponentDefaults) {
+  auto nb = dynamic::instantiate<genie::nav_blocking_component>("genie"_key, "NavBlockingComponent"_key);
+  ASSERT_NE(nb, nullptr);
+  EXPECT_EQ((*nb)["shape"_key].as<bison::key_t>().id, "Box"_key.id);
+  EXPECT_FLOAT_EQ((*nb)["width"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*nb)["height"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*nb)["radius"_key].as<float>(), 0.5f);
+  EXPECT_TRUE((*nb)["blocking"_key].as<bool>());
+}
+
+TEST_F(SceneClassesTest, NavBlockingComponentBlockingFlagIsAPlainWritableField) {
+  auto nb = dynamic::instantiate<genie::nav_blocking_component>("genie"_key, "NavBlockingComponent"_key);
+  (*nb)["blocking"_key] = false;
+  EXPECT_FALSE((*nb)["blocking"_key].as<bool>());
+}
+
+TEST_F(SceneClassesTest, NavBlockingComponentClonePreservesConcreteType) {
+  auto nb = dynamic::instantiate<genie::nav_blocking_component>("genie"_key, "NavBlockingComponent"_key);
+  (*nb)["shape"_key] = "Circle"_key;
+  (*nb)["blocking"_key] = false;
+
+  dynamic_ptr cloned = nb->clone_ptr();
+  auto* cloned_nb = dynamic_cast<genie::nav_blocking_component*>(cloned.get());
+  ASSERT_NE(cloned_nb, nullptr);
+  EXPECT_EQ((*cloned_nb)["shape"_key].as<bison::key_t>().id, "Circle"_key.id);
+  EXPECT_FALSE((*cloned_nb)["blocking"_key].as<bool>());
+}
+
+// ── nav_terrain_component ────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, NavTerrainComponentDefaults) {
+  auto nt = dynamic::instantiate<genie::nav_terrain_component>("genie"_key, "NavTerrainComponent"_key);
+  ASSERT_NE(nt, nullptr);
+  EXPECT_EQ((*nt)["shape"_key].as<bison::key_t>().id, "Box"_key.id);
+  EXPECT_FLOAT_EQ((*nt)["width"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*nt)["height"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ((*nt)["radius"_key].as<float>(), 0.5f);
+  EXPECT_FLOAT_EQ((*nt)["cost_multiplier"_key].as<float>(), 1.0f);
+}
+
+TEST_F(SceneClassesTest, NavTerrainComponentClonePreservesConcreteType) {
+  auto nt = dynamic::instantiate<genie::nav_terrain_component>("genie"_key, "NavTerrainComponent"_key);
+  (*nt)["cost_multiplier"_key] = 2.0f;
+
+  dynamic_ptr cloned = nt->clone_ptr();
+  auto* cloned_nt = dynamic_cast<genie::nav_terrain_component*>(cloned.get());
+  ASSERT_NE(cloned_nt, nullptr);
+  EXPECT_FLOAT_EQ((*cloned_nt)["cost_multiplier"_key].as<float>(), 2.0f);
+}
+
+// ── scene nav_* config fields ────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, SceneNavFieldsHaveSensibleDefaults) {
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  ASSERT_NE(s, nullptr);
+  EXPECT_FLOAT_EQ((*s)["nav_grid_cell_size"_key].as<float>(), 32.0f);
+  EXPECT_EQ((*s)["nav_mode"_key].as<bison::key_t>().id, "Topdown"_key.id);
+  EXPECT_FLOAT_EQ((*s)["nav_jump_height"_key].as<float>(), 0.0f);
+  EXPECT_FLOAT_EQ((*s)["nav_jump_distance"_key].as<float>(), 0.0f);
+  EXPECT_FLOAT_EQ((*s)["nav_agent_radius"_key].as<float>(), 0.0f);
+  EXPECT_FLOAT_EQ((*s)["nav_bounds_margin"_key].as<float>(), 64.0f);
 }
 
 // ── object tree / world_transform ────────────────────────────────────────────

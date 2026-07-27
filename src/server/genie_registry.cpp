@@ -18,10 +18,12 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/editor/transform_toolbar.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
+#include "src/navigation/nav_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/audio_listener.hpp"
@@ -31,6 +33,8 @@
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
+#include "src/scene/nav_blocking_component.hpp"
+#include "src/scene/nav_terrain_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
@@ -75,6 +79,8 @@ void register_engine_classes() {
   register_video_component();
   register_rigidbody_component();
   register_trigger_component();
+  register_nav_blocking_component();
+  register_nav_terrain_component();
   register_object();
   register_layer();
   register_scene();
@@ -87,6 +93,7 @@ void register_engine_classes() {
   register_input_manager();
   register_audio_manager();
   register_physics_manager();
+  register_nav_manager();
   register_animation_manager();
 #ifdef GENIE_VIDEO_ENABLED
   register_video_manager();
@@ -97,6 +104,7 @@ void register_engine_classes() {
   register_inspector_window();
   register_transform_toolbar();
   register_asset_window();
+  register_nav_mesh_editor_window();
 
   // Viewport is a "wish"-namespace class with parent "Element"_key, so
   // Element must already be registered -- call register_all() ourselves

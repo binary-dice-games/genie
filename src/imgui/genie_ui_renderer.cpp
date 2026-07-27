@@ -333,6 +333,19 @@ constexpr float kScaleSnapStep = 0.1f;
 constexpr ImU32 kGridLineColor = IM_COL32(255, 255, 255, 40);
 constexpr ImU32 kWireframeScrimColor = IM_COL32(0, 0, 0, 140);
 constexpr ImU32 kWireframeLineColor = IM_COL32(255, 235, 60, 255);
+// NavMeshEditorWindow's overlay (render_nav_overlay(), navigation section):
+// walkable cells tint green, a non-neutral terrain_cost tints amber instead
+// (regardless of whether the cost is cheaper or pricier than 1.0 -- this is
+// a "cost zone here" indicator, not a cost magnitude readout), static-blocked
+// cells tint red, and cells currently blocked by a NavBlockingComponent
+// (e.g. a closed door) tint magenta so the two blocking sources read as
+// visibly distinct. The test-path polyline uses a bright cyan unlikely to
+// be confused with any of the four cell tints.
+constexpr ImU32 kNavWalkableColor = IM_COL32(60, 200, 90, 70);
+constexpr ImU32 kNavCostColor = IM_COL32(230, 180, 40, 90);
+constexpr ImU32 kNavBlockedColor = IM_COL32(220, 60, 60, 90);
+constexpr ImU32 kNavDynamicBlockedColor = IM_COL32(210, 60, 220, 110);
+constexpr ImU32 kNavPathColor = IM_COL32(40, 220, 255, 255);
 
 constexpr ImU32 kGizmoAxisXColor = IM_COL32(220, 60, 60, 255);
 constexpr ImU32 kGizmoAxisYColor = IM_COL32(70, 200, 90, 255);
@@ -1192,6 +1205,54 @@ void render_wireframe_overlay(scene& sc, float width, float height, float camera
   });
 }
 
+/// @brief Draws `NavMeshEditorWindow`'s baked navigation grid -- every
+///        visible cell tinted by walkable/blocked/dynamically-blocked/cost
+///        state (see `kNavWalkableColor`'s doc comment for the color
+///        legend) via `nav_manager::for_each_cell_in_view()`, plus
+///        `editor_manager::nav_test_path()`'s last queried path as a
+///        polyline -- gated by `editor_manager::show_nav_overlay()`, same
+///        call-site shape as `render_grid_overlay()`/`render_wireframe_overlay()`
+///        above (right after each render mode's own composite).
+void render_nav_overlay(const context& gs, scene& sc, float width, float height, float camera_x, float camera_y,
+                         float camera_zoom) {
+  if (!gs.nav_manager)
+    return;
+  ImVec2 origin = ImGui::GetItemRectMin();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  auto to_screen = [&](vec2 world) {
+    return ImVec2(
+        origin.x + (world.x - camera_x) * camera_zoom + width * 0.5f,
+        origin.y + (world.y - camera_y) * camera_zoom + height * 0.5f);
+  };
+
+  float half_w = (width * 0.5f) / camera_zoom;
+  float half_h = (height * 0.5f) / camera_zoom;
+  rect camera_rect{{camera_x - half_w, camera_y - half_h}, {camera_x + half_w, camera_y + half_h}};
+
+  dl->PushClipRect(origin, ImVec2(origin.x + width, origin.y + height), true);
+  gs.nav_manager->for_each_cell_in_view(sc, camera_rect, [&](const nav_overlay_cell& cell) {
+    ImU32 color;
+    if (cell.dynamically_blocked)
+      color = kNavDynamicBlockedColor;
+    else if (!cell.walkable)
+      color = kNavBlockedColor;
+    else if (cell.terrain_cost != 1.0f)
+      color = kNavCostColor;
+    else
+      color = kNavWalkableColor;
+    dl->AddRectFilled(to_screen(cell.world_rect.min), to_screen(cell.world_rect.max), color);
+  });
+
+  if (gs.editor_manager) {
+    std::vector<vec2> path = gs.editor_manager->nav_test_path();
+    for (std::size_t i = 1; i < path.size(); ++i)
+      dl->AddLine(to_screen(path[i - 1]), to_screen(path[i]), kNavPathColor, 2.5f);
+    for (const vec2& p : path)
+      dl->AddCircleFilled(to_screen(p), 4.0f, kNavPathColor);
+  }
+  dl->PopClipRect();
+}
+
 // ── Text overlay (shared, mode-agnostic -- DESIGN.md §7.6) ───────────────
 //
 // Called from *both* render_viewport_forward() and render_viewport_deferred()
@@ -1883,6 +1944,8 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
     render_grid_overlay(float(width), float(height), camera_x, camera_y, camera_zoom);
   if (gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
     render_wireframe_overlay(*sc, float(width), float(height), camera_x, camera_y, camera_zoom);
+  if (gs.editor_manager && gs.editor_manager->show_nav_overlay())
+    render_nav_overlay(gs, *sc, float(width), float(height), camera_x, camera_y, camera_zoom);
 
   // Input (DESIGN.md §15): unlike physics/audio, sampled once per session,
   // not per scene -- tick() takes no scene&. Ticked before physics so a
@@ -1910,6 +1973,14 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // from both render modes" shape as every other per-frame hook here.
   if (gs.physics_manager)
     gs.physics_manager->tick(*sc);
+
+  // Nav mesh dynamic obstacles (navigation section): ticked right after
+  // physics so a physics-driven door/enemy has already moved this frame
+  // before nav_manager evaluates which cells it currently blocks. Only
+  // syncs the dynamic-obstacle overlay onto whatever grid bake() last
+  // produced -- never bakes/rebakes on its own.
+  if (gs.nav_manager)
+    gs.nav_manager->tick(*sc);
 
   // Audio (DESIGN.md §13.5): genie's only real per-frame hook, mirroring
   // render_text_overlay()/draw_and_handle_gizmo()'s identical call-site
@@ -2254,6 +2325,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     render_grid_overlay(float(width), float(height), camera_x, camera_y, camera_zoom);
   if (gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
     render_wireframe_overlay(*sc, float(width), float(height), camera_x, camera_y, camera_zoom);
+  if (gs.editor_manager && gs.editor_manager->show_nav_overlay())
+    render_nav_overlay(gs, *sc, float(width), float(height), camera_x, camera_y, camera_zoom);
 
   // Input (DESIGN.md §15): see render_viewport_forward()'s identical call
   // site for the full rationale -- session-global (no scene&), ticked
@@ -2274,6 +2347,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // world_transform().
   if (gs.physics_manager)
     gs.physics_manager->tick(*sc);
+
+  // Nav mesh dynamic obstacles: see render_viewport_forward()'s identical
+  // call site for the full rationale -- ticked right after physics.
+  if (gs.nav_manager)
+    gs.nav_manager->tick(*sc);
 
   // Audio (DESIGN.md §13.5): see render_viewport_forward()'s identical call
   // site for the full rationale -- "one function, called from both" render

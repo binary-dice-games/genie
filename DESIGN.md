@@ -4204,3 +4204,254 @@ non-null `normal_pixels`/`depth_pixels`, while the default `"None"` layout
 (§21.3.1): a non-null handle, cursor `std::nullopt` for a null handle,
 no-op teardown/sync on an untracked id, and pushed frames' cursor
 eventually advancing once the mixer consumes them.
+
+## 22. Navigation mesh (`src/navigation/`, plus `nav_blocking_component`/`nav_terrain_component`/`NavMeshEditorWindow`)
+
+### 22.1 Motivation & scope
+
+genie had no way to path an agent from one point to another -- Box2D (§14)
+only ever answers "is this colliding right now," never "how do I get from
+A to B." This iteration adds a grid-based navigation mesh built from the
+same collision geometry: `nav_manager::bake()` rasterizes every `Static`
+`RigidbodyComponent` shape into a cost-weighted grid, `find_path()` runs
+weighted A* over it, and dynamic obstacles (doors, enemies) can mark/
+unmark cells blocked without a full rebake. Both of genie's two view
+conventions are supported: an omnidirectional "Topdown" mode and a
+ground/jump/fall-aware "Sideview" mode for platformer-style movement.
+
+**Algorithm: custom grid-based A*, not a vendored navmesh library**
+(Recast/Detour). The request is explicitly grid-based with per-edge
+cost and cheap dynamic-obstacle toggling -- a polygon-mesh library built
+around 3D-voxelized walkable surfaces is the wrong shape for a uniform
+2D grid, and genie's own idiom (`quad_tree`, §7.2) already favors small,
+dependency-free in-house spatial code over vendored geometry libraries.
+Not Jump Point Search either -- JPS assumes uniform edge cost and prunes
+based on that assumption, incompatible with weighted terrain.
+
+### 22.2 `nav_grid` (`src/navigation/nav_grid.hpp`)
+
+A sparse, cost-weighted grid + weighted-A* pathfinder, header-only and
+entirely dependency-free (no bison/scene includes) -- mirrors
+`quad_tree.hpp`'s own self-contained design so it is unit-testable in
+isolation. **Sparse, not dense**: genie's world extent is effectively
+unbounded (`layer::kWorldExtent`, §7.2), so a dense 2D array sized to the
+whole world is never safe -- cells live in a hash map keyed by integer
+coordinate (`nav_cell_coord`), and an absent entry is equivalent to
+`walkable == false`.
+
+**Cost model**: no separate edge-cost table -- the cost of moving into a
+cell is `distance * destination_cell.terrain_cost` (1.0 orthogonal,
+sqrt(2) diagonal, or the actual cell-space Euclidean distance for a
+Sideview jump/fall edge). `topdown_neighbors()` is 8-way with
+corner-cutting prevention (a diagonal move is excluded unless both
+orthogonal cells adjacent to it are also walkable).
+
+**Sideview movement** (`platformer_neighbors()`) classifies a walkable
+cell as **standable** iff the cell directly below it is blocked
+(`recompute_standable()`), then generates three edge kinds between
+standable cells only: **walk** (left/right, same height or a one-cell
+step up -- a step *down* is deliberately not a separate offset, since
+it's exactly what a 1-cell-deep fall edge already produces), **fall**
+(stepping into an open, non-standable adjacent cell and scanning straight
+down for the first standable landing cell), and **jump** (any other
+standable cell within `jump_distance`/`jump_height` reach whose straight
+line isn't geometrically obstructed). This is a simplified *reachability*
+rule, not a physically simulated parabolic arc derived from the scene's
+actual Box2D gravity -- a stated follow-up, not implemented here. Flight
+is a per-query override (`allow_flight`), not a separate bake: a flying
+agent's connectivity is exactly the Topdown omnidirectional rule, so
+`find_path()` swaps in `topdown_neighbors()` even on a Sideview-baked
+grid rather than needing its own bake or mode.
+
+**`find_path()`**: snaps arbitrary world-space start/end points to the
+nearest walkable cell (`nearest_walkable()`, expanding-ring search --
+needed since a point can legally be flush against a wall), runs weighted
+A* (binary heap, octile heuristic), then **cost-aware string-pulls** the
+raw cell-center waypoints via `segment_clear()` (a bounded, `rect::
+intersect_ray()`-based obstruction check). The cost-awareness matters: on
+a fully open but unevenly costed grid (a "rough terrain" patch with
+nothing physically blocking it), every point is in line of sight of every
+other one, so a *purely geometric* string-pull would collapse a
+cost-avoiding detour straight back through the expensive patch it was
+built to avoid -- `string_pull()` only takes a shortcut when its sampled
+terrain cost (`estimate_segment_cost()`) isn't meaningfully worse than
+what the search itself already found for that span.
+
+**Caller contract**: `segment_clear()` treats an *absent* cell exactly
+like an explicitly blocked one, so any caller relying on it (jump-edge
+feasibility, string-pulling) must have pre-filled its whole navigable
+bounds before relying on it -- correct once `bake()`'s two-pass "mark the
+whole bounds open, then block the obstacle-covered cells" order has run,
+but a caller that only opens a handful of specific cells (a sparse test
+grid) will see false obstructions from cells nobody ever opened.
+
+### 22.3 `nav_manager` (`src/navigation/nav_manager.hpp/.cpp`)
+
+Session-scoped singleton mirroring `physics_manager`'s exact shape: one
+`nav_grid` per *scene* (not per session, same reasoning as one `b2WorldId`
+per scene, §14.3), constructor-injected `event_manager`, no pimpl (unlike
+`physics_manager`'s Box2D isolation, `nav_grid.hpp` has no heavy
+third-party dependency to hide).
+
+**Rasterizes scene geometry directly, not through `physics_manager`.**
+`physics_manager` deliberately keeps every Box2D type behind its own
+pimpl with no public shape accessor -- `bake()` instead reads
+`RigidbodyComponent`/`NavTerrainComponent` fields and
+`object::world_transform()` directly, the same information
+`physics_manager::sync_pre_step()` itself reads to build Box2D shapes,
+with no dependency on `physics_manager` at all. Point-in-shape tests are
+exact and rotation-aware (`world.inverse()` maps a candidate cell's world
+center into the shape's own local space), not just an AABB overlap.
+
+**`bake(scene&, nav_bake_params)`** -- explicit only, never automatic:
+1. Auto-derives bounds as the union of every `Static` `RigidbodyComponent`
+   and `NavTerrainComponent` shape's world AABB, expanded by
+   `bounds_margin` (a scene with open ground past its placed geometry
+   needs the margin to have any walkable area there at all). No geometry
+   at all leaves the scene un-baked.
+2. Marks every cell within bounds open.
+3. Rasterizes every `Static` body's shape as blocked. **Only `Static`
+   bodies ever bake as blocking** -- a `Dynamic` body's position isn't
+   stable authoring data (re-baking every physics step would be far too
+   expensive), and `Kinematic` bodies (the natural fit for a door) are
+   the intended use case for `NavBlockingComponent` instead, so a door's
+   state can flip without touching the baked grid at all.
+4. Grows every blocked cell outward by `ceil(agent_radius / cell_size)`
+   cells (Minkowski-sum padding), so a point-based A* still respects
+   agent size without a per-agent-size grid.
+5. Applies `NavTerrainComponent`'s `cost_multiplier` to still-walkable
+   cells via `max(existing, new)`, so overlapping cost zones don't stack
+   multiplicatively.
+6. `recompute_standable()` in Sideview mode.
+
+**`tick(scene&)`** keeps an *already-baked* grid's cells in sync with
+every currently-blocking `NavBlockingComponent`, every frame -- no
+separate dynamic-overlay layer `find_path()` needs to know about. A cell
+newly covered by an obstacle has its prior state saved
+(`nav_grid::cell_state()`) and is marked blocked; a cell no longer
+covered has its state restored exactly (`nav_grid::set_cell_state()`).
+Rebuilding the full "currently blocked" set from scratch every tick
+(rather than incremental ref-counting) is simpler and correct: presence
+in this tick's set vs. last tick's is exactly the "became blocked"/
+"became unblocked" transition, and multiple overlapping obstacles over
+the same cell naturally can't prematurely unblock it (the cell only
+leaves the set once *no* currently-blocking component covers it).
+Publishes `"nav_grid_changed"_key` (dispatched immediately, mirroring
+`physics_manager`'s own collision/trigger event pattern) only when the
+overlay actually changed.
+
+**In-flight replanning is explicitly out of scope.** `find_path()` is a
+point-in-time query; an agent already mid-path is not automatically
+notified or re-routed when a cell along its remaining path becomes
+blocked. `"nav_grid_changed"` gives calling code a hook to react and
+decide to re-query -- no automatic replanning is implemented.
+
+### 22.4 Persistence
+
+Only *authoring* data is serialized, never the baked grid itself -- the
+same principle `RigidbodyComponent` already established for Box2D bodies
+(zero live engine state, rebuilt each session). `scene` gained six plain
+fields (`"nav_grid_cell_size"`, `"nav_mode"`, `"nav_jump_height"`,
+`"nav_jump_distance"`, `"nav_agent_radius"`, `"nav_bounds_margin"`) that
+ride along in `scene::save()`/`load()`'s existing binary serialization
+automatically; `nav_bake_params_from_scene()` converts them back into a
+`nav_bake_params` for `bake()`. `NavBlockingComponent`/
+`NavTerrainComponent` are ordinary components on ordinary objects, so
+they persist through the existing object graph the same way
+`RigidbodyComponent`/`TriggerComponent` do. Baking is never automatic on
+scene load -- a scene must be explicitly `bake()`-d (e.g. via
+`NavMeshEditorWindow`'s Bake button) before `find_path()`/`tick()` do
+anything.
+
+### 22.5 New components
+
+`NavBlockingComponent` (`src/scene/nav_blocking_component.hpp/.cpp`) and
+`NavTerrainComponent` (`src/scene/nav_terrain_component.hpp/.cpp`) both
+mirror `RigidbodyComponent`/`TriggerComponent`'s exact shape
+(`"shape"`/`"width"`/`"height"`/`"radius"` fields, zero live engine
+state, manual `clone_ptr()` override). `NavBlockingComponent` adds a
+plain `"blocking"` bool a script flips directly (a door sets it `false`
+on open) -- no command/request-id indirection needed, since (unlike
+Box2D) nothing here is single-threaded-native-only; it's simply read once
+per `nav_manager::tick()`. `NavTerrainComponent` adds `"cost_multiplier"`
+(road: `<1.0`; rough terrain: `>1.0`), authored by placing/resizing an
+object with this component -- reusing genie's existing object-placement/
+gizmo-resize editor UX wholesale instead of a dedicated cell-painting
+tool (a real click-drag paint brush is a stated follow-up if this proves
+too coarse in practice).
+
+### 22.6 `NavMeshEditorWindow`
+
+`wish::form`-based editor panel (`src/editor/nav_mesh_editor_window.hpp/.cpp`),
+structurally the simplest of genie's editor windows -- mirrors
+`transform_toolbar`'s shape (no `editor_manager` event subscription, no
+scene-tree refresh) rather than `hierarchy_window`'s more elaborate one.
+Reads a `"scene"` field (set externally, e.g. `app/main.cpp`) like
+`hierarchy_window` does. **Bake**: reads every control's current value
+directly off its own `wish::ui_element` (the same "trusted, already
+applied client-side" convention `inspector_window`'s field editors use),
+writes those values back onto the scene's own persisted `nav_*` fields,
+then calls `bake()`. **Find Path**: start/end are typed-in `InputFloat`
+x/y pairs, not a click-to-pick-in-the-Viewport flow -- that would need to
+hook into the Viewport's existing click-routing/gizmo state machine
+(§10/§11), out of scope for this panel and left as a follow-up. A found
+path's waypoints go to `editor_manager::set_nav_test_path()`.
+
+`editor_manager` gained `set_show_nav_overlay()`/`show_nav_overlay()`
+(the same independent-toggle contract as `set_show_grid()` -- not
+undo-tracked, no event published, since the Viewport re-derives
+everything from it every render frame regardless) and
+`set_nav_test_path()`/`nav_test_path()`. Kept independent of
+`show_grid()`/`current_debug_view()` (not folded into either) rather than
+becoming a new `viewport_debug_view` value, so the reference grid and the
+nav mesh overlay can be shown together, e.g. to sanity-check the nav
+grid's cell size against the reference grid.
+
+`render_nav_overlay()` (`src/imgui/genie_ui_renderer.cpp`, same call-site
+shape as `render_grid_overlay()`/`render_wireframe_overlay()` -- §7.4-7.5
+-- right after each render mode's own composite) tints every visible
+baked cell (green walkable, amber a non-neutral terrain cost, red
+static-blocked, magenta dynamically-blocked) via
+`nav_manager::for_each_cell_in_view()`, and draws the last test path as a
+polyline.
+
+### 22.7 Testing
+
+`genie_navigation_tests` (header-only, wired in directly like
+`src/math/tests`, no bison dependency): `nav_grid`'s algorithm in
+isolation -- 4-way/8-way/corner-cutting neighbor correctness, nearest-
+walkable snapping, cost-aware string-pulling (including the "a purely
+geometric string-pull would undo cost-weighted routing" case), Sideview
+walk/fall/jump edge generation (including jump-distance/-height
+rejection), and flight bypassing standable-ness.
+
+`genie_nav_manager_tests` (full-engine, like `genie_physics_tests`):
+bake rasterization correctness (`Static` only, never `Dynamic`),
+routing around static obstacles, terrain-cost detours, dynamic-obstacle
+block/unblock timing (only after `tick()`, never immediately),
+overlapping-obstacle correctness, `"nav_grid_changed"` firing only on
+actual change, `agent_radius` dilation, and `nav_bake_params_from_scene()`
+end-to-end (baking a Sideview scene entirely from scene fields, with a
+gap only reachable via a jump edge within the scene's own configured
+`jump_height`/`jump_distance`).
+
+`genie_editor_nav_mesh_editor_window_tests` (real in-process RMI client +
+server, mirroring `test_hierarchy_window.cpp`/`test_transform_toolbar.cpp`):
+widget tree construction, controls repopulating from a scene's persisted
+`nav_*` fields, Bake producing cells and persisting config back onto the
+scene, Find Path before/after baking, and the overlay checkbox tracking
+`editor_manager` state.
+
+### 22.8 Explicit non-goals (this iteration)
+
+- **In-flight path replanning** -- `find_path()` is query-only; no
+  per-agent tracking or automatic re-route on obstacle change.
+- **Arbitrary-polygon collider support** -- rasterization only
+  understands `RigidbodyComponent`'s existing Box/Circle shapes.
+- **A literal click-drag cell-cost paint brush** -- terrain cost is
+  authored via placed `NavTerrainComponent` objects instead.
+- **Physically accurate jump arcs** -- Sideview jump edges use a
+  simplified straight-line reachability rule, not a Box2D-gravity-derived
+  parabola.
+- **Click-to-pick test-path points in the Viewport** -- `NavMeshEditorWindow`
+  takes typed-in coordinates instead.

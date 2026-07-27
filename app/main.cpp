@@ -509,6 +509,17 @@ int main(int argc, char** argv) {
   // viewport/toolbar so it doesn't default to overlapping them.
   auto asset_window = game.instantiate("genie"_key, "AssetWindow"_key).get();
 
+  // The nav mesh editor window (navigation section): bakes/queries the
+  // demo scene's navigation grid. Positioned (nav_mesh_editor_window.cpp's
+  // own layout) to the right of the Hierarchy/Inspector column so it
+  // doesn't default to overlapping them.
+  auto nav_mesh_editor = game.instantiate("genie"_key, "NavMeshEditorWindow"_key).get();
+  {
+    bison::dynamic params;
+    params["scene"_key] = std::string{"Demo"};
+    nav_mesh_editor.set(std::move(params)).get();
+  }
+
   while (!game.should_quit()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
   }

@@ -32,6 +32,7 @@ editor_manager::editor_manager(dynamic&& base, scene_manager_ptr scene_mgr, even
   // Same explicit-initialization rationale as tool_ above.
   *debug_view_.wlock() = viewport_debug_view::normal;
   *show_grid_.wlock() = false;
+  *show_nav_overlay_.wlock() = false;
 }
 
 editor_manager::~editor_manager() = default;
@@ -177,6 +178,22 @@ void editor_manager::set_show_grid(bool show) {
 
 bool editor_manager::show_grid() const {
   return *show_grid_.rlock();
+}
+
+void editor_manager::set_show_nav_overlay(bool show) {
+  *show_nav_overlay_.wlock() = show;
+}
+
+bool editor_manager::show_nav_overlay() const {
+  return *show_nav_overlay_.rlock();
+}
+
+void editor_manager::set_nav_test_path(std::vector<vec2> path) {
+  *nav_test_path_.wlock() = std::move(path);
+}
+
+std::vector<vec2> editor_manager::nav_test_path() const {
+  return *nav_test_path_.rlock();
 }
 
 void register_editor_manager() {

@@ -27,6 +27,16 @@ using scene_ptr = std::shared_ptr<scene>;
  *  - `"layers"` (`dynamic_ptr`) -- named collection of `layer`s, same
  *    collection pattern as `object::"children"`.
  *  - `"name"` (`std::string`) -- for lookup/debugging.
+ *  - `"nav_grid_cell_size"` (`float`, default `32.0`), `"nav_mode"`
+ *    (`key_t`, default `"Topdown"_key` -- `"Topdown"_key`/`"Sideview"_key`),
+ *    `"nav_jump_height"`/`"nav_jump_distance"` (`float`, default `0.0`,
+ *    Sideview only), `"nav_agent_radius"` (`float`, default `0.0`),
+ *    `"nav_bounds_margin"` (`float`, default `64.0`) -- persisted
+ *    `nav_manager::bake()` parameters (top-level DESIGN.md's navigation
+ *    section), so a saved scene remembers what grid config last baked it
+ *    (e.g. for the navmesh editor window to re-populate its controls from
+ *    and re-bake identically) even though the baked grid itself is never
+ *    serialized -- see `nav_bake_params_from_scene()`.
  */
 class scene : public bison::cloneable_dynamic<scene> {
  public:
