@@ -22,6 +22,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
+#include "src/navigation/nav_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/audio_listener.hpp"
@@ -91,6 +92,7 @@ void register_engine_classes() {
   register_input_manager();
   register_audio_manager();
   register_physics_manager();
+  register_nav_manager();
   register_animation_manager();
 #ifdef GENIE_VIDEO_ENABLED
   register_video_manager();

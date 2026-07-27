@@ -175,6 +175,14 @@ class nav_grid {
     return it != cells_.end() && it->second.walkable;
   }
 
+  /// @brief Directly overwrites @p c's full state (including `standable`),
+  ///        bypassing the `mark_open()`/`mark_blocked()`/
+  ///        `apply_terrain_cost()` bake-time API and without a full
+  ///        `recompute_standable()` pass. Used by `nav_manager`'s dynamic-
+  ///        obstacle overlay to restore a cell to exactly what `find_cell()`
+  ///        previously returned, once every obstacle covering it clears.
+  void set_cell_state(nav_cell_coord c, const nav_cell& state) { cells_[c] = state; }
+
   /// @brief One neighbor-expansion result: the cell reached and the cost of
   ///        entering it from the cell `topdown_neighbors()`/
   ///        `platformer_neighbors()` was called with.

@@ -1,0 +1,171 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file nav_manager.hpp
+ * @brief genie::nav_manager -- per-session navigation-mesh driver, builds
+ *        and queries a `nav_grid` per scene from Box2D-adjacent collision
+ *        geometry, registered as "__GenieNavManager" in the "genie" bison
+ *        namespace.
+ */
+#pragma once
+
+#include "src/events/event_manager.hpp"
+#include "src/math/vec2.hpp"
+#include "src/navigation/nav_grid.hpp"
+
+#include "src/bison/bison_object.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace bdg::genie {
+
+class scene;
+
+class nav_manager;
+using nav_manager_ptr = std::shared_ptr<nav_manager>;
+
+/**
+ * @brief Parameters for one `nav_manager::bake()` call -- everything needed
+ * to rebuild a scene's grid is passed explicitly rather than read from a
+ * fixed set of hardcoded constants, so both a test and (from a later step)
+ * `scene`-level persisted config / the navmesh editor window's own controls
+ * can drive the same call.
+ */
+struct nav_bake_params {
+  /// World-unit size of one grid cell.
+  float cell_size = 32.0f;
+  /// Topdown (omnidirectional) or Sideview (ground/jump/fall-aware).
+  nav_mode mode = nav_mode::topdown;
+  /// Sideview only -- see `nav_grid::platformer_neighbors()`.
+  float jump_height = 0.0f;
+  /// Sideview only -- see `nav_grid::platformer_neighbors()`.
+  float jump_distance = 0.0f;
+  /// Grows every blocked cell outward by `ceil(agent_radius / cell_size)`
+  /// cells (Minkowski-sum padding), so a point-based A* still respects
+  /// agent size without a per-agent-size grid.
+  float agent_radius = 0.0f;
+  /// World units added around the auto-derived bounds (the union of every
+  /// candidate blocking/terrain shape's AABB) before rasterizing -- a scene
+  /// with open ground extending past its placed geometry needs some margin
+  /// to have any walkable area there at all.
+  float bounds_margin = 64.0f;
+};
+
+/**
+ * @brief Per-session singleton that bakes and queries a `nav_grid` per
+ * scene, mirroring `physics_manager`'s own shape (DESIGN.md's navigation
+ * section).
+ *
+ * Registered as `"__GenieNavManager"` in the `"genie"` bison namespace. One
+ * instance per session, reachable as `genie::context::nav_manager`. Takes
+ * the session's `event_manager` as a constructor dependency, mirroring
+ * `physics_manager::instantiate(event_manager)`, so dynamic-obstacle
+ * changes can be published as `"nav_grid_changed"_key` events.
+ *
+ * **One `nav_grid` per scene, not per session** -- same reasoning as
+ * `physics_manager`'s one-`b2WorldId`-per-scene design: a scene never
+ * baked is simply never pathable, consistent with the render-loop-driven
+ * rest of the engine.
+ *
+ * **Rasterizes scene geometry directly, not through `physics_manager`.**
+ * `physics_manager` deliberately keeps every Box2D type behind its own
+ * pimpl boundary with no public shape accessor -- `bake()` instead reads
+ * `rigidbody_component`/`nav_terrain_component` fields and
+ * `object::world_transform()` directly, the same information
+ * `physics_manager::sync_pre_step()` itself reads to build Box2D shapes,
+ * without depending on `physics_manager` at all.
+ *
+ * **Static bake, mutable dynamic overlay, no separate query-time layering.**
+ * `bake()` rasterizes every `Static` `rigidbody_component` and
+ * `nav_terrain_component` into the grid. `tick()` then keeps the *same*
+ * grid's cells in sync with every currently-blocking `nav_blocking_component`
+ * every frame: a cell newly covered by an obstacle has its prior state
+ * saved and is marked blocked; a cell no longer covered by any obstacle has
+ * its saved state restored exactly. This means `find_path()` itself needs
+ * no separate overlay-aware logic -- the grid it queries is always already
+ * the union of static and current dynamic blocking.
+ *
+ * **In-flight replanning is out of scope.** `find_path()` is a
+ * point-in-time query; an agent already mid-path is not automatically
+ * notified or re-routed when a cell along its remaining path becomes
+ * blocked. `tick()` publishes `"nav_grid_changed"_key` (source id unset --
+ * a scene-wide event, not tied to one object) whenever the dynamic overlay
+ * actually changes, so calling code that wants to react can subscribe and
+ * decide to re-query -- no automatic replanning is implemented.
+ */
+class nav_manager : public bison::dynamic {
+ public:
+  /// @brief Construct a new instance.
+  static nav_manager_ptr instantiate(event_manager_ptr events);
+
+  /// @brief Construct from a bison base object and the session's event
+  ///        manager.
+  nav_manager(bison::dynamic&& base, event_manager_ptr events);
+
+  ~nav_manager();
+
+  nav_manager(const nav_manager&) = delete;
+  nav_manager& operator=(const nav_manager&) = delete;
+
+  /**
+   * @brief Rebuilds @p sc's grid from scratch using @p params, rasterizing
+   *        every `Static` `rigidbody_component` and `nav_terrain_component`
+   *        currently in the scene. Explicit only -- never called
+   *        automatically on a timer or from `tick()`; static geometry only
+   *        changes in the editor, not at runtime, so continuous re-baking
+   *        would be pure waste.
+   *
+   *        Discards this scene's previous bake (including its dynamic
+   *        overlay -- `tick()` will rebuild it from the current
+   *        `nav_blocking_component` set on its next call).
+   */
+  void bake(scene& sc, const nav_bake_params& params = {});
+
+  /**
+   * @brief Keeps @p sc's already-baked grid in sync with every currently-
+   *        blocking `nav_blocking_component` (see the class doc comment's
+   *        "Static bake, mutable dynamic overlay" section). A no-op if
+   *        @p sc has never been `bake()`-d.
+   */
+  void tick(scene& sc);
+
+  /// @brief Finds a cost-weighted path between two arbitrary world points
+  ///        in @p sc's already-baked grid (`nav_grid::find_path()`).
+  /// @return `std::nullopt` if @p sc has never been `bake()`-d, or if no
+  ///         path exists between @p start and @p end.
+  std::optional<std::vector<vec2>> find_path(scene& sc, vec2 start, vec2 end, bool allow_flight = false) const;
+
+  /// @brief True iff `bake()` has been called for @p sc at least once.
+  bool debug_is_baked(scene& sc) const;
+
+  /// @brief Number of cells in @p sc's baked grid (0 if never baked).
+  std::size_t debug_cell_count(scene& sc) const;
+
+  /// @brief Whether the cell containing @p world_point is currently
+  ///        walkable (static geometry and dynamic obstacles both
+  ///        considered). False if @p sc has never been baked.
+  bool debug_cell_walkable(scene& sc, vec2 world_point) const;
+
+  /// @brief Whether the cell containing @p world_point is *currently*
+  ///        blocked by a `nav_blocking_component` (as opposed to static
+  ///        geometry) -- distinguishes the two blocking sources for tests.
+  bool debug_cell_dynamically_blocked(scene& sc, vec2 world_point) const;
+
+ private:
+  event_manager_ptr events_;
+
+  struct impl;
+  std::unique_ptr<impl> impl_;
+};
+
+/**
+ * @brief Register `"__GenieNavManager"` in the `"genie"` bison namespace.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_nav_manager();
+
+} // namespace bdg::genie

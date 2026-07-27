@@ -1911,6 +1911,14 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   if (gs.physics_manager)
     gs.physics_manager->tick(*sc);
 
+  // Nav mesh dynamic obstacles (navigation section): ticked right after
+  // physics so a physics-driven door/enemy has already moved this frame
+  // before nav_manager evaluates which cells it currently blocks. Only
+  // syncs the dynamic-obstacle overlay onto whatever grid bake() last
+  // produced -- never bakes/rebakes on its own.
+  if (gs.nav_manager)
+    gs.nav_manager->tick(*sc);
+
   // Audio (DESIGN.md §13.5): genie's only real per-frame hook, mirroring
   // render_text_overlay()/draw_and_handle_gizmo()'s identical call-site
   // shape ("one function, called from both" render modes -- §1's render-
@@ -2274,6 +2282,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // world_transform().
   if (gs.physics_manager)
     gs.physics_manager->tick(*sc);
+
+  // Nav mesh dynamic obstacles: see render_viewport_forward()'s identical
+  // call site for the full rationale -- ticked right after physics.
+  if (gs.nav_manager)
+    gs.nav_manager->tick(*sc);
 
   // Audio (DESIGN.md §13.5): see render_viewport_forward()'s identical call
   // site for the full rationale -- "one function, called from both" render

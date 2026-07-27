@@ -139,6 +139,8 @@ add_library(genie_server STATIC
   animation/animation_manager.cpp
   physics/physics_manager.hpp
   physics/physics_manager.cpp
+  navigation/nav_manager.hpp
+  navigation/nav_manager.cpp
   scripting/coroutine.hpp
   scripting/coroutine_manager.hpp
   scripting/coroutine_manager.cpp
@@ -208,7 +210,7 @@ add_library(genie_server STATIC
   imgui/genie_ui_renderer.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic genie_spatial)
+target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture
 # does) -- only defined when WISH_ENABLE_IMGUI AND WISH_ENABLE_WEB are both

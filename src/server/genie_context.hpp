@@ -12,6 +12,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/input/input_manager.hpp"
+#include "src/navigation/nav_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/server/scene_manager.hpp"
@@ -74,30 +75,39 @@ class context : public wish::context {
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`.
-  /// Resolves device input into named actions, fanned out through
-  /// `event_manager` -- see DESIGN.md §15.
+  /// Bakes and queries a navigation grid per scene from Static
+  /// RigidbodyComponent/NavTerrainComponent geometry, keeping it in sync
+  /// with NavBlockingComponent dynamic obstacles every tick -- see
+  /// top-level DESIGN.md's navigation section.
+  nav_manager_ptr nav_manager;
+
+  /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
+  /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
+  /// `nav_manager`. Resolves device input into named actions, fanned out
+  /// through `event_manager` -- see DESIGN.md §15.
   input_manager_ptr input_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
-  /// `input_manager`. Advances every `animated_mesh_component`'s playback
-  /// state -- see DESIGN.md §19.
+  /// `nav_manager`/`input_manager`. Advances every `animated_mesh_component`'s
+  /// playback state -- see DESIGN.md §19.
   animation_manager_ptr animation_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
-  /// `input_manager`/`animation_manager`. Decodes every `video_component`'s
-  /// video file and plays its audio track through `audio_manager` -- see
-  /// DESIGN.md §21. Only present when `GENIE_ENABLE_VIDEO`'s FFmpeg
-  /// prerequisite is available (docs/building.md); null otherwise.
+  /// `nav_manager`/`input_manager`/`animation_manager`. Decodes every
+  /// `video_component`'s video file and plays its audio track through
+  /// `audio_manager` -- see DESIGN.md §21. Only present when
+  /// `GENIE_ENABLE_VIDEO`'s FFmpeg prerequisite is available
+  /// (docs/building.md); null otherwise.
 #ifdef GENIE_VIDEO_ENABLED
   video_manager_ptr video_manager;
 #endif
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
-  /// `input_manager`/`animation_manager`. Resumes every running
-  /// `genie::coroutine` -- see DESIGN.md §20.
+  /// `nav_manager`/`input_manager`/`animation_manager`. Resumes every
+  /// running `genie::coroutine` -- see DESIGN.md §20.
   coroutine_manager_ptr coroutine_manager;
 };
 
