@@ -310,6 +310,24 @@ bool nav_manager::debug_cell_dynamically_blocked(scene& sc, vec2 world_point) co
   return state->dynamic_blocked_cells.count(state->grid->world_to_cell(world_point)) > 0;
 }
 
+void nav_manager::for_each_cell_in_view(scene& sc, const rect& view_bounds,
+                                         const std::function<void(const nav_overlay_cell&)>& fn) const {
+  scene_nav_state* state = impl_->find(scene_key(sc));
+  if (!state || !state->grid)
+    return;
+  state->grid->for_each_cell([&](nav_cell_coord c, const nav_cell& cell) {
+    rect cell_rect = state->grid->cell_rect(c);
+    if (!cell_rect.intersects(view_bounds))
+      return;
+    nav_overlay_cell info;
+    info.world_rect = cell_rect;
+    info.walkable = cell.walkable;
+    info.dynamically_blocked = state->dynamic_blocked_cells.count(c) > 0;
+    info.terrain_cost = cell.terrain_cost;
+    fn(info);
+  });
+}
+
 // ── registration ────────────────────────────────────────────────────────
 
 void register_nav_manager() {

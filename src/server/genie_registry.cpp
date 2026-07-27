@@ -18,6 +18,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/editor/transform_toolbar.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/input/input_action_map.hpp"
@@ -103,6 +104,7 @@ void register_engine_classes() {
   register_inspector_window();
   register_transform_toolbar();
   register_asset_window();
+  register_nav_mesh_editor_window();
 
   // Viewport is a "wish"-namespace class with parent "Element"_key, so
   // Element must already be registered -- call register_all() ourselves

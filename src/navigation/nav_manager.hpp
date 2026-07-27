@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -63,6 +64,17 @@ struct nav_bake_params {
  * instance since it only reads plain scene fields.
  */
 nav_bake_params nav_bake_params_from_scene(const scene& sc);
+
+/// @brief One baked cell's state, for editor visualization only
+/// (`NavMeshEditorWindow`'s overlay) -- see `nav_manager::for_each_cell_in_view()`.
+struct nav_overlay_cell {
+  rect world_rect;
+  bool walkable = false;
+  /// True iff currently blocked by a `nav_blocking_component`, as opposed
+  /// to static geometry -- lets the overlay tint the two differently.
+  bool dynamically_blocked = false;
+  float terrain_cost = 1.0f;
+};
 
 /**
  * @brief Per-session singleton that bakes and queries a `nav_grid` per
@@ -163,6 +175,14 @@ class nav_manager : public bison::dynamic {
   ///        blocked by a `nav_blocking_component` (as opposed to static
   ///        geometry) -- distinguishes the two blocking sources for tests.
   bool debug_cell_dynamically_blocked(scene& sc, vec2 world_point) const;
+
+  /// @brief Calls @p fn once per baked cell in @p sc whose rect overlaps
+  ///        @p view_bounds -- for editor visualization only
+  ///        (`NavMeshEditorWindow`'s overlay, drawn via
+  ///        `render_nav_overlay()` in `src/imgui/genie_ui_renderer.cpp`).
+  ///        No-op if @p sc has never been `bake()`-d.
+  void for_each_cell_in_view(scene& sc, const rect& view_bounds,
+                              const std::function<void(const nav_overlay_cell&)>& fn) const;
 
  private:
   event_manager_ptr events_;

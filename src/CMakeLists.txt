@@ -169,6 +169,8 @@ add_library(genie_server STATIC
   editor/transform_toolbar.cpp
   editor/asset_window.hpp
   editor/asset_window.cpp
+  editor/nav_mesh_editor_window.hpp
+  editor/nav_mesh_editor_window.cpp
   scene/component.hpp
   scene/component.cpp
   scene/pose_component.hpp

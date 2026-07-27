@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <queue>
 #include <unordered_map>
@@ -164,6 +165,15 @@ class nav_grid {
   }
 
   // ── Queries ───────────────────────────────────────────────────────
+
+  /// @brief Calls @p fn once per baked cell, in unspecified order --
+  ///        for editor visualization (e.g. an overlay drawing walkable/
+  ///        blocked/cost-tinted cells) or other whole-grid introspection.
+  ///        Never called by pathfinding itself.
+  void for_each_cell(const std::function<void(nav_cell_coord, const nav_cell&)>& fn) const {
+    for (const auto& [coord, cell] : cells_)
+      fn(coord, cell);
+  }
 
   const nav_cell* find_cell(nav_cell_coord c) const {
     auto it = cells_.find(c);
