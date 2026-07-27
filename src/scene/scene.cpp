@@ -166,6 +166,49 @@ void register_scene() {
           attr<DisplayName>("Name"),
           attr<Description>("Name for lookup/debugging."),
           attr<Category>("Identity")});
+  proto->addField(
+      "nav_grid_cell_size"_key,
+      field{
+          float{32.0f},
+          attr<DisplayName>("Nav Grid Cell Size"),
+          attr<Description>("World-unit size of one navigation-mesh grid cell (nav_manager::bake())."),
+          attr<Category>("Navigation")});
+  proto->addField(
+      "nav_mode"_key,
+      field{
+          "Topdown"_key,
+          attr<DisplayName>("Nav Mode"),
+          attr<Description>("One of \"Topdown\" (omnidirectional) or \"Sideview\" (ground/jump/fall-aware)."),
+          attr<Category>("Navigation")});
+  proto->addField(
+      "nav_jump_height"_key,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Nav Jump Height"),
+          attr<Description>("Sideview only: maximum vertical rise a jump edge may cover, world units."),
+          attr<Category>("Navigation")});
+  proto->addField(
+      "nav_jump_distance"_key,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Nav Jump Distance"),
+          attr<Description>("Sideview only: maximum horizontal reach a jump edge may cover, world units."),
+          attr<Category>("Navigation")});
+  proto->addField(
+      "nav_agent_radius"_key,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Nav Agent Radius"),
+          attr<Description>("Grows every blocked cell outward by this many world units at bake time."),
+          attr<Category>("Navigation")});
+  proto->addField(
+      "nav_bounds_margin"_key,
+      field{
+          float{64.0f},
+          attr<DisplayName>("Nav Bounds Margin"),
+          attr<Description>("World units added around the auto-derived bake bounds (the union of every "
+                            "blocking/terrain shape's AABB)."),
+          attr<Category>("Navigation")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Scene"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("The top-level scene graph root."));
   dynamic::addClass("genie"_key, std::move(proto), key_t{0U}, dynamic::make_factory<scene>("genie"_key, "Scene"_key));

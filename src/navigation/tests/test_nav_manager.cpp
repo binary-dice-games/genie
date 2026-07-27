@@ -328,3 +328,60 @@ TEST_F(NavManagerTest, AgentRadiusGrowsBlockedCellsOutward) {
   EXPECT_FALSE(nav->debug_cell_walkable(*sc, {0.0f, 0.0f}));
   EXPECT_FALSE(nav->debug_cell_walkable(*sc, {15.0f, 0.0f})) << "one cell over, should be dilated blocked too";
 }
+
+// ── nav_bake_params_from_scene() ─────────────────────────────────────────
+
+TEST_F(NavManagerTest, BakeParamsFromSceneReadsPersistedFields) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["nav_grid_cell_size"_key] = 8.0f;
+  (*sc)["nav_mode"_key] = "Sideview"_key;
+  (*sc)["nav_jump_height"_key] = 3.0f;
+  (*sc)["nav_jump_distance"_key] = 4.0f;
+  (*sc)["nav_agent_radius"_key] = 1.5f;
+  (*sc)["nav_bounds_margin"_key] = 20.0f;
+
+  genie::nav_bake_params params = genie::nav_bake_params_from_scene(*sc);
+  EXPECT_FLOAT_EQ(params.cell_size, 8.0f);
+  EXPECT_EQ(params.mode, genie::nav_mode::sideview);
+  EXPECT_FLOAT_EQ(params.jump_height, 3.0f);
+  EXPECT_FLOAT_EQ(params.jump_distance, 4.0f);
+  EXPECT_FLOAT_EQ(params.agent_radius, 1.5f);
+  EXPECT_FLOAT_EQ(params.bounds_margin, 20.0f);
+}
+
+TEST_F(NavManagerTest, BakeParamsFromSceneDefaultsToTopdownWhenFieldIsUnset) {
+  auto [sc, lyr] = make_scene();
+  genie::nav_bake_params params = genie::nav_bake_params_from_scene(*sc);
+  EXPECT_EQ(params.mode, genie::nav_mode::topdown);
+}
+
+// ── end-to-end Sideview bake driven entirely by scene fields ─────────────
+
+TEST_F(NavManagerTest, BakeUsingSceneFieldsProducesAJumpableSideviewGrid) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["nav_mode"_key] = "Sideview"_key;
+  (*sc)["nav_grid_cell_size"_key] = 10.0f;
+  (*sc)["nav_jump_height"_key] = 5.0f;
+  (*sc)["nav_jump_distance"_key] = 30.0f;
+  (*sc)["nav_bounds_margin"_key] = 20.0f;
+
+  // Two separate ground platforms with a gap between them -- a Topdown bake
+  // (or Sideview with too-small jump params) could never path across; a
+  // Sideview bake with enough jump reach can.
+  auto platform_a = make_object_with_pose("PlatformA", -30.0f, 0.0f);
+  add_static_box(*platform_a, 40.0f, 10.0f); // spans x in [-50,-10].
+  lyr->add_object("PlatformA"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(platform_a)});
+  auto platform_b = make_object_with_pose("PlatformB", 30.0f, 0.0f);
+  add_static_box(*platform_b, 40.0f, 10.0f); // spans x in [10,50].
+  lyr->add_object("PlatformB"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(platform_b)});
+
+  nav->bake(*sc, genie::nav_bake_params_from_scene(*sc));
+  ASSERT_TRUE(nav->debug_is_baked(*sc));
+
+  // Standable ground is the cell row directly above each platform's top
+  // surface (platforms are centered at y=0 with half-height 5, so their top
+  // surface is y=-5; standable cells sit in the row just above that).
+  auto path = nav->find_path(*sc, {-30.0f, -10.0f}, {30.0f, -10.0f});
+  ASSERT_TRUE(path.has_value());
+  EXPECT_GE(path->size(), 2u);
+}

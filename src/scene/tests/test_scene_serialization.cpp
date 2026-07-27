@@ -178,6 +178,26 @@ TEST_F(SceneSerializationTest, RoundTripPreservesFieldValues) {
   EXPECT_EQ((*material)["material_name"_key].as<std::string>(), "materials/hero.mat");
 }
 
+TEST_F(SceneSerializationTest, RoundTripPreservesNavConfigFields) {
+  auto s = build_test_scene();
+  (*s)["nav_grid_cell_size"_key] = 16.0f;
+  (*s)["nav_mode"_key] = "Sideview"_key;
+  (*s)["nav_jump_height"_key] = 3.5f;
+  (*s)["nav_jump_distance"_key] = 5.0f;
+  (*s)["nav_agent_radius"_key] = 2.0f;
+  (*s)["nav_bounds_margin"_key] = 100.0f;
+  s->save("test.scene", resource_dir);
+
+  auto loaded = genie::scene::load("test.scene", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_FLOAT_EQ((*loaded)["nav_grid_cell_size"_key].as<float>(), 16.0f);
+  EXPECT_EQ((*loaded)["nav_mode"_key].as<bison::key_t>().id, "Sideview"_key.id);
+  EXPECT_FLOAT_EQ((*loaded)["nav_jump_height"_key].as<float>(), 3.5f);
+  EXPECT_FLOAT_EQ((*loaded)["nav_jump_distance"_key].as<float>(), 5.0f);
+  EXPECT_FLOAT_EQ((*loaded)["nav_agent_radius"_key].as<float>(), 2.0f);
+  EXPECT_FLOAT_EQ((*loaded)["nav_bounds_margin"_key].as<float>(), 100.0f);
+}
+
 TEST_F(SceneSerializationTest, WorldTransformMatchesPreSaveValueAfterLoad) {
   auto s = build_test_scene();
 

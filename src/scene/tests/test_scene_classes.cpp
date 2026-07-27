@@ -401,6 +401,19 @@ TEST_F(SceneClassesTest, NavTerrainComponentClonePreservesConcreteType) {
   EXPECT_FLOAT_EQ((*cloned_nt)["cost_multiplier"_key].as<float>(), 2.0f);
 }
 
+// ── scene nav_* config fields ────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, SceneNavFieldsHaveSensibleDefaults) {
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  ASSERT_NE(s, nullptr);
+  EXPECT_FLOAT_EQ((*s)["nav_grid_cell_size"_key].as<float>(), 32.0f);
+  EXPECT_EQ((*s)["nav_mode"_key].as<bison::key_t>().id, "Topdown"_key.id);
+  EXPECT_FLOAT_EQ((*s)["nav_jump_height"_key].as<float>(), 0.0f);
+  EXPECT_FLOAT_EQ((*s)["nav_jump_distance"_key].as<float>(), 0.0f);
+  EXPECT_FLOAT_EQ((*s)["nav_agent_radius"_key].as<float>(), 0.0f);
+  EXPECT_FLOAT_EQ((*s)["nav_bounds_margin"_key].as<float>(), 64.0f);
+}
+
 // ── object tree / world_transform ────────────────────────────────────────────
 
 TEST_F(SceneClassesTest, ChildWorldTransformComposesParentAndChildPose) {

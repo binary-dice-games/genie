@@ -103,6 +103,18 @@ struct nav_manager::impl {
   }
 };
 
+nav_bake_params nav_bake_params_from_scene(const scene& sc) {
+  nav_bake_params params;
+  params.cell_size = sc.get_as<float>("nav_grid_cell_size"_key, params.cell_size);
+  params.mode =
+      sc.get_as<key_t>("nav_mode"_key, "Topdown"_key).id == "Sideview"_key.id ? nav_mode::sideview : nav_mode::topdown;
+  params.jump_height = sc.get_as<float>("nav_jump_height"_key, params.jump_height);
+  params.jump_distance = sc.get_as<float>("nav_jump_distance"_key, params.jump_distance);
+  params.agent_radius = sc.get_as<float>("nav_agent_radius"_key, params.agent_radius);
+  params.bounds_margin = sc.get_as<float>("nav_bounds_margin"_key, params.bounds_margin);
+  return params;
+}
+
 // ── construction ────────────────────────────────────────────────────────
 
 nav_manager_ptr nav_manager::instantiate(event_manager_ptr events) {

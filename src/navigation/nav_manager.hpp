@@ -55,6 +55,16 @@ struct nav_bake_params {
 };
 
 /**
+ * @brief Builds a `nav_bake_params` from @p sc's own persisted `"nav_*"`
+ * fields (`scene.hpp`'s doc comment) -- so a scene remembers what grid
+ * config it was last baked with (e.g. for the navmesh editor window's
+ * controls, or to re-bake identically after a scene load) even though the
+ * baked grid itself is never serialized. Doesn't require a `nav_manager`
+ * instance since it only reads plain scene fields.
+ */
+nav_bake_params nav_bake_params_from_scene(const scene& sc);
+
+/**
  * @brief Per-session singleton that bakes and queries a `nav_grid` per
  * scene, mirroring `physics_manager`'s own shape (DESIGN.md's navigation
  * section).
