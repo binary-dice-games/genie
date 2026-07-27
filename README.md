@@ -196,6 +196,21 @@ coroutine-returning call composes it directly. A new `coroutine_manager`
 resumes every running coroutine once per `Viewport` render, cooperatively
 on the main thread -- no OS thread or fiber involved.
 
+Iteration 19 adds **video playback** (DESIGN.md §21): a `video_component`
+decodes a video file (via [FFmpeg](https://ffmpeg.org), `GENIE_ENABLE_VIDEO`)
+frame-by-frame onto its owning object's mesh, with its audio track played
+spatialized through `audio_manager` in sync with the decoded frames. Loops
+or holds its last frame at end-of-stream; supports transparency and even a
+normal/depth channel via a packed-grid video convention (no codec ships
+those channels) -- a 1x2 grid for color+mask, or a 2x2 grid for
+color+mask+normal+depth, matching `material_asset`'s own channel trio.
+A new `video_manager` (alongside `asset_manager`/.../`animation_manager`)
+owns each playing video's decode thread, mirroring `animation_manager`'s
+"component holds no live state" pattern. Only renders on genie's own
+`sdl3_gpu`/`web_deferred` backends (needs `deferred_capable_renderer`'s new
+dynamic-texture primitive); requires FFmpeg dev packages at build time
+(docs/building.md), gracefully absent otherwise.
+
 See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
 for the step-by-step implementation history.
 

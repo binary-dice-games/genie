@@ -23,6 +23,18 @@ using gpu_target_group = void*;
 ///        `create_gpu_pipeline()`.
 using gpu_pipeline_id = void*;
 
+/// @brief Opaque handle to a persistent, CPU-rewritable GPU texture created
+///        by `create_dynamic_texture()`, distinct from `ImTextureID` the
+///        same way `gpu_target_group` is distinct from it -- see
+///        `dynamic_texture_handle()`'s bridging role, mirroring
+///        `gpu_target_texture()`'s. A plain `ImTextureID` doesn't work here:
+///        `sdl3_gpu_renderer`'s `ImTextureID` is pointer-stable from the
+///        moment a texture is created, but `web_deferred_renderer`'s isn't
+///        assigned until the *next* `end_frame()`'s texture walk resolves
+///        it -- a texture that's updated every frame from the moment it's
+///        created needs a handle stable before that first resolution.
+using gpu_dynamic_texture = void*;
+
 /// @brief One vertex attribute's shape within a `gpu_pipeline_desc`'s vertex
 ///        layout.
 struct gpu_vertex_attr {
@@ -142,6 +154,40 @@ class deferred_capable_renderer {
   ///        fallback doesn't depend on a placeholder asset file being
   ///        present in every embedding application's resource directory.
   virtual ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) = 0;
+
+  /**
+   * @brief Allocates a new, persistent @p width x @p height RGBA8 texture
+   *        for repeated CPU-side updates -- video_manager's decoded video
+   *        frames (DESIGN.md §21) are this primitive's motivating use case:
+   *        created once per playing video, then rewritten every frame via
+   *        `update_dynamic_texture()` rather than recreated. Deliberately a
+   *        raw-pixel primitive distinct from both `get_or_load_texture()`
+   *        (file-path-keyed, immutable once loaded) and
+   *        `create_solid_texture()` (also raw-pixel, but 1x1 and
+   *        content-keyed/cached forever, never updated after creation).
+   * @return An opaque handle for `update_dynamic_texture()`/
+   *         `dynamic_texture_handle()`/`destroy_dynamic_texture()`.
+   */
+  virtual gpu_dynamic_texture create_dynamic_texture(int width, int height) = 0;
+
+  /// @brief Overwrites @p tex's entire contents with @p rgba_pixels
+  ///        (tightly packed, `width * height * 4` bytes, in the dimensions
+  ///        passed to `create_dynamic_texture()`).
+  virtual void update_dynamic_texture(gpu_dynamic_texture tex, const uint8_t* rgba_pixels) = 0;
+
+  /// @brief Exposes @p tex as an ordinary `ImTextureID` for use in
+  ///        `draw_gpu()`'s texture list, unifying with
+  ///        `get_or_load_texture()`'s/`gpu_target_texture()`'s texture-handle
+  ///        space. May return a null `ImTextureID` for a few frames after
+  ///        creation on a backend whose texture-id assignment is deferred to
+  ///        its own end-of-frame processing (see `gpu_dynamic_texture`'s doc
+  ///        comment) -- callers already treat a null texture id as "not
+  ///        ready this frame, skip" (the same contract `resolve_texture()`/
+  ///        `resolve_font()` use).
+  virtual ImTextureID dynamic_texture_handle(gpu_dynamic_texture tex) = 0;
+
+  /// @brief Releases @p tex. @p tex must not be used again after this call.
+  virtual void destroy_dynamic_texture(gpu_dynamic_texture tex) = 0;
 };
 
 } // namespace bdg::genie

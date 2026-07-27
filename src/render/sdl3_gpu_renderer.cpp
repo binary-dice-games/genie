@@ -248,8 +248,17 @@ ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const
   tex_info.num_levels = 1;
   tex_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
   SDL_GPUTexture* tex = SDL_CreateGPUTexture(device_, &tex_info);
+  upload_pixels_to_texture(tex, static_cast<uint32_t>(w), static_cast<uint32_t>(h), pixels);
+  stbi_image_free(pixels);
 
-  uint32_t byte_size = static_cast<uint32_t>(w) * static_cast<uint32_t>(h) * 4u;
+  ImTextureID id = reinterpret_cast<ImTextureID>(tex);
+  texture_cache_[src] = id;
+  return id;
+}
+
+void sdl3_gpu_renderer::upload_pixels_to_texture(SDL_GPUTexture* tex, uint32_t width, uint32_t height,
+    const void* pixels) {
+  uint32_t byte_size = width * height * 4u;
   SDL_GPUTransferBufferCreateInfo transfer_info{};
   transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
   transfer_info.size = byte_size;
@@ -257,29 +266,29 @@ ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const
   void* mapped = SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false);
   std::memcpy(mapped, pixels, byte_size);
   SDL_UnmapGPUTransferBuffer(device_, transfer);
-  stbi_image_free(pixels);
 
   SDL_GPUCommandBuffer* upload_cmd = SDL_AcquireGPUCommandBuffer(device_);
   SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_cmd);
   SDL_GPUTextureTransferInfo src_info{};
   src_info.transfer_buffer = transfer;
   src_info.offset = 0;
-  src_info.pixels_per_row = static_cast<Uint32>(w);
-  src_info.rows_per_layer = static_cast<Uint32>(h);
+  src_info.pixels_per_row = width;
+  src_info.rows_per_layer = height;
   SDL_GPUTextureRegion dst_region{};
   dst_region.texture = tex;
-  dst_region.w = static_cast<Uint32>(w);
-  dst_region.h = static_cast<Uint32>(h);
+  dst_region.w = width;
+  dst_region.h = height;
   dst_region.d = 1;
-  SDL_UploadToGPUTexture(copy_pass, &src_info, &dst_region, /*cycle=*/false);
+  // cycle=true: SDL_GPU internally versions the backing memory instead of
+  // stalling on any GPU work still reading the texture's previous contents
+  // -- important for update_dynamic_texture(), which re-uploads to the same
+  // texture every frame while it may still be bound as a sampler in a
+  // draw_gpu() call from an earlier, not-yet-retired frame.
+  SDL_UploadToGPUTexture(copy_pass, &src_info, &dst_region, /*cycle=*/true);
   SDL_EndGPUCopyPass(copy_pass);
   SDL_SubmitGPUCommandBuffer(upload_cmd);
 
   SDL_ReleaseGPUTransferBuffer(device_, transfer);
-
-  ImTextureID id = reinterpret_cast<ImTextureID>(tex);
-  texture_cache_[src] = id;
-  return id;
 }
 
 ImFont* sdl3_gpu_renderer::get_or_load_font(const std::string& path, float size) {
@@ -583,6 +592,43 @@ ImTextureID sdl3_gpu_renderer::create_solid_texture(uint8_t r, uint8_t g, uint8_
   ImTextureID id = reinterpret_cast<ImTextureID>(tex);
   solid_texture_cache_[key] = id;
   return id;
+}
+
+gpu_dynamic_texture sdl3_gpu_renderer::create_dynamic_texture(int width, int height) {
+  SDL_GPUTextureCreateInfo tex_info{};
+  tex_info.type = SDL_GPU_TEXTURETYPE_2D;
+  tex_info.format = kColorTargetFormat;
+  tex_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+  tex_info.width = static_cast<Uint32>(width);
+  tex_info.height = static_cast<Uint32>(height);
+  tex_info.layer_count_or_depth = 1;
+  tex_info.num_levels = 1;
+  tex_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+  SDL_GPUTexture* tex = SDL_CreateGPUTexture(device_, &tex_info);
+  dynamic_texture_dims_[tex] = {static_cast<uint32_t>(width), static_cast<uint32_t>(height)};
+  return tex;
+}
+
+void sdl3_gpu_renderer::update_dynamic_texture(gpu_dynamic_texture tex, const uint8_t* rgba_pixels) {
+  auto* sdl_tex = static_cast<SDL_GPUTexture*>(tex);
+  auto it = dynamic_texture_dims_.find(sdl_tex);
+  if (!sdl_tex || it == dynamic_texture_dims_.end())
+    return;
+  upload_pixels_to_texture(sdl_tex, it->second.first, it->second.second, rgba_pixels);
+}
+
+ImTextureID sdl3_gpu_renderer::dynamic_texture_handle(gpu_dynamic_texture tex) {
+  // Pointer-stable from the moment it's created -- see gpu_dynamic_texture's
+  // doc comment.
+  return reinterpret_cast<ImTextureID>(tex);
+}
+
+void sdl3_gpu_renderer::destroy_dynamic_texture(gpu_dynamic_texture tex) {
+  auto* sdl_tex = static_cast<SDL_GPUTexture*>(tex);
+  if (!sdl_tex)
+    return;
+  dynamic_texture_dims_.erase(sdl_tex);
+  SDL_ReleaseGPUTexture(device_, sdl_tex);
 }
 
 } // namespace bdg::genie

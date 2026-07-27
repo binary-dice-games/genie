@@ -25,6 +25,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -362,4 +363,67 @@ TEST_F(AudioManagerTest, CrossfadeToStartsTheNewTrackWhileTheOldOneFadesOut) {
 TEST_F(AudioManagerTest, StopMusicWhenNothingIsPlayingIsANoOp) {
   EXPECT_NO_THROW(audio->stop_music(100));
   EXPECT_FALSE(audio->debug_music_playing());
+}
+
+// ── video playback support (DESIGN.md §21) ───────────────────────────────────
+//
+// video_manager is the real caller of these in production, driving a
+// video's audio track from its own decode thread -- these tests exercise
+// the push-PCM API directly, standing in for that decode thread, the same
+// way the tests above exercise audio_source's file-based path directly
+// standing in for a real game object.
+
+TEST_F(AudioManagerTest, StartVideoAudioReturnsANonNullHandle) {
+  bison::key_t id{12345U};
+  auto handle = audio->start_video_audio(id, genie::audio_manager::pcm_sample_format::f32, 2, 48000);
+  EXPECT_NE(handle, nullptr);
+  audio->stop_video_audio(id);
+}
+
+TEST_F(AudioManagerTest, VideoAudioCursorIsNulloptForANullHandle) {
+  EXPECT_EQ(audio->video_audio_cursor_pcm_frames(nullptr), std::nullopt);
+}
+
+TEST_F(AudioManagerTest, StopVideoAudioOnAnUntrackedIdIsANoOp) {
+  EXPECT_NO_THROW(audio->stop_video_audio(bison::key_t{99999U}));
+}
+
+TEST_F(AudioManagerTest, SyncVideoAudioOnAnUntrackedIdIsANoOp) {
+  EXPECT_NO_THROW(
+      audio->sync_video_audio(bison::key_t{99999U}, true, 0.0f, 0.0f, 1.0f, false, "Inverse"_key, 1.0f, 1000.0f));
+}
+
+TEST_F(AudioManagerTest, PushedVideoAudioFramesAreEventuallyConsumedByTheMixer) {
+  bison::key_t id{54321U};
+  constexpr std::uint32_t kSampleRate = 48000;
+  constexpr std::uint32_t kChannels = 2;
+  auto handle = audio->start_video_audio(id, genie::audio_manager::pcm_sample_format::f32, kChannels, kSampleRate);
+  ASSERT_NE(handle, nullptr);
+  audio->sync_video_audio(id, /*playing=*/true, 0.0f, 0.0f, 1.0f, false, "Inverse"_key, 1.0f, 1000.0f);
+
+  // Continuously push silence (content doesn't matter -- only that frames
+  // flow through and the mixer's cursor advances) while sleeping, mirroring
+  // how video_manager's decode thread would keep a track fed in production.
+  std::vector<float> silence(1024 * kChannels, 0.0f);
+  bool cursor_advanced = false;
+  for (int i = 0; i < 100 && !cursor_advanced; ++i) {
+    audio->push_video_audio_frames(handle, silence.data(), 1024);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    auto cursor = audio->video_audio_cursor_pcm_frames(handle);
+    ASSERT_TRUE(cursor.has_value());
+    if (*cursor > 0)
+      cursor_advanced = true;
+  }
+  EXPECT_TRUE(cursor_advanced);
+
+  audio->stop_video_audio(id);
+}
+
+TEST_F(AudioManagerTest, StartVideoAudioReplacesAnyExistingTrackForTheSameId) {
+  bison::key_t id{11111U};
+  auto first = audio->start_video_audio(id, genie::audio_manager::pcm_sample_format::f32, 2, 48000);
+  ASSERT_NE(first, nullptr);
+  auto second = audio->start_video_audio(id, genie::audio_manager::pcm_sample_format::f32, 2, 48000);
+  EXPECT_NE(second, nullptr);
+  audio->stop_video_audio(id);
 }

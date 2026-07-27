@@ -25,7 +25,10 @@
 
 #include <context/file_service.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstring>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -54,6 +57,114 @@ ma_attenuation_model attenuation_model_of(key_t model) {
 constexpr ma_uint32 kSpatialSoundFlags = MA_SOUND_FLAG_ASYNC | MA_SOUND_FLAG_STREAM;
 constexpr ma_uint32 kMusicSoundFlags = MA_SOUND_FLAG_ASYNC | MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION;
 
+ma_format ma_format_of(audio_manager::pcm_sample_format format) {
+  switch (format) {
+    case audio_manager::pcm_sample_format::s16:
+      return ma_format_s16;
+    case audio_manager::pcm_sample_format::f32:
+      return ma_format_f32;
+  }
+  return ma_format_f32;
+}
+
+// ── video_pcm_data_source: a custom miniaudio data source fed by
+// video_manager's decode thread ──────────────────────────────────────────
+//
+// Per miniaudio's "4.1. Custom Data Sources" documentation, a custom data
+// source's struct must have ma_data_source_base as its first member. The
+// actual sample storage is miniaudio's own ma_pcm_rb -- a ring buffer
+// designed for exactly this single-producer (the decode thread, via
+// push_video_audio_frames()) / single-consumer (the engine's internal mixer
+// thread, via the onRead vtable function below) handoff, with no locking of
+// genie's own needed on either side.
+struct video_pcm_data_source {
+  ma_data_source_base base{};
+  ma_pcm_rb rb{};
+  ma_format format = ma_format_f32;
+  ma_uint32 channels = 2;
+  ma_uint32 sample_rate = 48000;
+  // Total frames handed to the mixer so far -- video_manager's AV-sync
+  // algorithm reads this as its master clock (audio, when present, is
+  // authoritative over a wall-clock fallback). Relaxed ordering is enough:
+  // this is a monotonically-increasing progress counter read for rough
+  // frame-selection timing, not for any correctness-critical ordering with
+  // the PCM data itself (that's the ring buffer's job).
+  std::atomic<std::uint64_t> cursor_frames{0};
+};
+
+ma_result video_pcm_ds_read(ma_data_source* data_source, void* frames_out, ma_uint64 frame_count,
+    ma_uint64* frames_read) {
+  auto* ds = static_cast<video_pcm_data_source*>(data_source);
+  ma_uint32 bytes_per_frame = ma_get_bytes_per_frame(ds->format, ds->channels);
+  auto* out = static_cast<uint8_t*>(frames_out);
+  ma_uint64 remaining = frame_count;
+
+  while (remaining > 0) {
+    ma_uint32 chunk = static_cast<ma_uint32>(std::min<ma_uint64>(remaining, 0xFFFFFFFFu));
+    void* read_buf = nullptr;
+    if (ma_pcm_rb_acquire_read(&ds->rb, &chunk, &read_buf) != MA_SUCCESS || chunk == 0)
+      break; // Underrun -- the decode thread hasn't produced enough yet.
+    std::memcpy(out, read_buf, static_cast<std::size_t>(chunk) * bytes_per_frame);
+    ma_pcm_rb_commit_read(&ds->rb, chunk);
+    out += static_cast<std::size_t>(chunk) * bytes_per_frame;
+    remaining -= chunk;
+  }
+
+  // Fill any shortfall with silence rather than reporting fewer frames read:
+  // this is a live, never-ending stream, and a short read would be
+  // interpreted by the engine as end-of-stream, stopping playback entirely
+  // just because the decode thread briefly fell behind.
+  if (remaining > 0)
+    std::memset(out, 0, static_cast<std::size_t>(remaining) * bytes_per_frame);
+
+  ds->cursor_frames.fetch_add(frame_count, std::memory_order_relaxed);
+  *frames_read = frame_count;
+  return MA_SUCCESS;
+}
+
+ma_result video_pcm_ds_seek(ma_data_source*, ma_uint64) {
+  // Arbitrary seeking isn't meaningful for a live push stream -- looping is
+  // handled by video_manager re-seeking its own decoder and continuing to
+  // push PCM into this same track, not by seeking the data source itself.
+  return MA_NOT_IMPLEMENTED;
+}
+
+ma_result video_pcm_ds_get_data_format(ma_data_source* data_source, ma_format* format, ma_uint32* channels,
+    ma_uint32* sample_rate, ma_channel* channel_map, std::size_t channel_map_cap) {
+  auto* ds = static_cast<video_pcm_data_source*>(data_source);
+  if (format)
+    *format = ds->format;
+  if (channels)
+    *channels = ds->channels;
+  if (sample_rate)
+    *sample_rate = ds->sample_rate;
+  if (channel_map)
+    ma_channel_map_init_standard(ma_standard_channel_map_default, channel_map, channel_map_cap, ds->channels);
+  return MA_SUCCESS;
+}
+
+ma_result video_pcm_ds_get_cursor(ma_data_source* data_source, ma_uint64* cursor) {
+  auto* ds = static_cast<video_pcm_data_source*>(data_source);
+  *cursor = ds->cursor_frames.load(std::memory_order_relaxed);
+  return MA_SUCCESS;
+}
+
+ma_result video_pcm_ds_get_length(ma_data_source*, ma_uint64* length) {
+  // Unknown/unbounded -- this is a live stream, not a fixed-length clip.
+  *length = 0;
+  return MA_NOT_IMPLEMENTED;
+}
+
+ma_result video_pcm_ds_set_looping(ma_data_source*, ma_bool32) {
+  // Looping is handled at the video level (see video_pcm_ds_seek's doc
+  // comment), never through miniaudio's own data-source loop range.
+  return MA_NOT_IMPLEMENTED;
+}
+
+constexpr ma_data_source_vtable kVideoPcmDataSourceVtable{
+    video_pcm_ds_read, video_pcm_ds_seek, video_pcm_ds_get_data_format, video_pcm_ds_get_cursor,
+    video_pcm_ds_get_length, video_pcm_ds_set_looping, /*flags=*/0};
+
 } // namespace
 
 // ── engine_impl ───────────────────────────────────────────────────────────────
@@ -79,6 +190,19 @@ struct audio_manager::engine_impl {
   };
   std::unordered_map<key_t, live_sound, key_t, key_t> live_sources;
 
+  // One live ma_sound + custom push-PCM data source per video_manager
+  // track, keyed the same way as live_sources -- see start_video_audio()'s
+  // doc comment. Like live_sound, constructed in place inside the map
+  // node's own storage and never relocated after ma_data_source_init()/
+  // ma_sound_init_from_data_source() wire its address into the engine's
+  // node graph and the data source's own vtable calls.
+  struct live_video_sound {
+    ma_sound sound{};
+    video_pcm_data_source data_source{};
+    bool playing = false; // Last play/pause state applied, to avoid redundant start()/stop() calls.
+  };
+  std::unordered_map<key_t, live_video_sound, key_t, key_t> video_sources;
+
   // The music bus's current and (if crossfading) previous track. Each is a
   // separately heap-allocated music_slot so "handing off" the old track to
   // music_fading_out is a pointer move (std::unique_ptr), never a move of
@@ -94,6 +218,11 @@ struct audio_manager::engine_impl {
   ~engine_impl() {
     for (auto& [id, live] : live_sources)
       ma_sound_uninit(&live.sound);
+    for (auto& [id, live] : video_sources) {
+      ma_sound_uninit(&live.sound);
+      ma_pcm_rb_uninit(&live.data_source.rb);
+      ma_data_source_uninit(&live.data_source.base);
+    }
     if (music_current)
       ma_sound_uninit(&music_current->sound);
     if (music_fading_out)
@@ -333,6 +462,117 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
     impl_->live_sources.erase(it);
     src["play_state"_key] = "stopped"_key;
   }
+}
+
+// ── video playback support (DESIGN.md §21) ─────────────────────────────────────
+
+audio_manager::video_audio_handle audio_manager::start_video_audio(
+    key_t id, pcm_sample_format format, std::uint32_t channels, std::uint32_t sample_rate) {
+  // Guard against a stale entry from a previous instance of this id (should
+  // not normally happen -- video_manager calls this once per decode-thread
+  // lifetime -- but mirrors start_or_update_source()'s general carefulness
+  // about not leaking a live_sound).
+  stop_video_audio(id);
+
+  // Constructed directly inside the map node's own storage (see
+  // engine_impl::live_video_sound's doc comment) -- never in a local
+  // temporary.
+  auto [it, inserted] = impl_->video_sources.try_emplace(id);
+  engine_impl::live_video_sound& live = it->second;
+  live.data_source.format = ma_format_of(format);
+  live.data_source.channels = channels;
+  live.data_source.sample_rate = sample_rate;
+
+  ma_data_source_config ds_config = ma_data_source_config_init();
+  ds_config.vtable = &kVideoPcmDataSourceVtable;
+  if (ma_data_source_init(&ds_config, &live.data_source.base) != MA_SUCCESS) {
+    impl_->video_sources.erase(it);
+    return nullptr;
+  }
+
+  // ~500ms of buffering: enough to smooth over decode-thread jitter without
+  // adding much audible latency relative to the video frame it's paired
+  // with.
+  ma_uint32 ring_frames = std::max<ma_uint32>(sample_rate / 2, 1);
+  if (ma_pcm_rb_init(live.data_source.format, channels, ring_frames, nullptr, nullptr, &live.data_source.rb) !=
+      MA_SUCCESS) {
+    ma_data_source_uninit(&live.data_source.base);
+    impl_->video_sources.erase(it);
+    return nullptr;
+  }
+
+  ma_result result =
+      ma_sound_init_from_data_source(&impl_->engine, &live.data_source.base, 0, &impl_->spatial_group, &live.sound);
+  if (result != MA_SUCCESS) {
+    ma_pcm_rb_uninit(&live.data_source.rb);
+    ma_data_source_uninit(&live.data_source.base);
+    impl_->video_sources.erase(it);
+    return nullptr;
+  }
+
+  return &live.data_source;
+}
+
+std::size_t audio_manager::push_video_audio_frames(
+    video_audio_handle handle, const void* interleaved_frames, std::size_t frame_count) {
+  if (!handle || frame_count == 0)
+    return 0;
+
+  auto* ds = static_cast<video_pcm_data_source*>(handle);
+  ma_uint32 bytes_per_frame = ma_get_bytes_per_frame(ds->format, ds->channels);
+  const auto* in = static_cast<const uint8_t*>(interleaved_frames);
+  std::size_t written = 0;
+
+  while (written < frame_count) {
+    ma_uint32 chunk = static_cast<ma_uint32>(std::min<std::size_t>(frame_count - written, 0xFFFFFFFFu));
+    void* write_buf = nullptr;
+    if (ma_pcm_rb_acquire_write(&ds->rb, &chunk, &write_buf) != MA_SUCCESS || chunk == 0)
+      break; // Ring buffer full -- the decode thread should back off/retry.
+    std::memcpy(write_buf, in + written * bytes_per_frame, static_cast<std::size_t>(chunk) * bytes_per_frame);
+    ma_pcm_rb_commit_write(&ds->rb, chunk);
+    written += chunk;
+  }
+
+  return written;
+}
+
+std::optional<std::uint64_t> audio_manager::video_audio_cursor_pcm_frames(video_audio_handle handle) const {
+  if (!handle)
+    return std::nullopt;
+  auto* ds = static_cast<video_pcm_data_source*>(handle);
+  return ds->cursor_frames.load(std::memory_order_relaxed);
+}
+
+void audio_manager::sync_video_audio(key_t id, bool playing, float world_x, float world_y, float volume, bool muted,
+    key_t attenuation_model, float min_distance, float max_distance) {
+  auto it = impl_->video_sources.find(id);
+  if (it == impl_->video_sources.end())
+    return;
+  engine_impl::live_video_sound& live = it->second;
+
+  ma_sound_set_attenuation_model(&live.sound, attenuation_model_of(attenuation_model));
+  ma_sound_set_min_distance(&live.sound, min_distance);
+  ma_sound_set_max_distance(&live.sound, max_distance);
+  ma_sound_set_volume(&live.sound, muted ? 0.0f : volume);
+  ma_sound_set_position(&live.sound, world_x, world_y, 0.0f);
+
+  if (playing != live.playing) {
+    if (playing)
+      ma_sound_start(&live.sound);
+    else
+      ma_sound_stop(&live.sound);
+    live.playing = playing;
+  }
+}
+
+void audio_manager::stop_video_audio(key_t id) {
+  auto it = impl_->video_sources.find(id);
+  if (it == impl_->video_sources.end())
+    return;
+  ma_sound_uninit(&it->second.sound);
+  ma_pcm_rb_uninit(&it->second.data_source.rb);
+  ma_data_source_uninit(&it->second.data_source.base);
+  impl_->video_sources.erase(it);
 }
 
 // ── music / crossfade ─────────────────────────────────────────────────────────

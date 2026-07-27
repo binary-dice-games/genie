@@ -16,6 +16,10 @@
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/server/scene_manager.hpp"
 
+#ifdef GENIE_VIDEO_ENABLED
+#include "src/video/video_manager.hpp"
+#endif
+
 #include <context/context.hpp>
 
 namespace bdg::genie {
@@ -79,6 +83,16 @@ class context : public wish::context {
   /// `input_manager`. Advances every `animated_mesh_component`'s playback
   /// state -- see DESIGN.md §19.
   animation_manager_ptr animation_manager;
+
+  /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
+  /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
+  /// `input_manager`/`animation_manager`. Decodes every `video_component`'s
+  /// video file and plays its audio track through `audio_manager` -- see
+  /// DESIGN.md §21. Only present when `GENIE_ENABLE_VIDEO`'s FFmpeg
+  /// prerequisite is available (docs/building.md); null otherwise.
+#ifdef GENIE_VIDEO_ENABLED
+  video_manager_ptr video_manager;
+#endif
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/

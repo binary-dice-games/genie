@@ -115,6 +115,8 @@ add_library(genie_server STATIC
   assets/font_asset.cpp
   assets/sound_asset.hpp
   assets/sound_asset.cpp
+  assets/video_asset.hpp
+  assets/video_asset.cpp
   assets/asset_manager.hpp
   assets/asset_manager.cpp
   audio/audio_manager.hpp
@@ -169,6 +171,8 @@ add_library(genie_server STATIC
   scene/audio_source.cpp
   scene/audio_listener.hpp
   scene/audio_listener.cpp
+  scene/video_component.hpp
+  scene/video_component.cpp
   scene/rigidbody_component.hpp
   scene/rigidbody_component.cpp
   scene/trigger_component.hpp
@@ -321,6 +325,59 @@ if(GENIE_ENABLE_WEB_DEFERRED)
   )
   target_include_directories(genie_server PRIVATE ${genie_web_deferred_gen_dir})
   target_compile_definitions(genie_server PUBLIC GENIE_WEB_DEFERRED_ENABLED)
+endif()
+
+# Video playback (DESIGN.md §21) -- decodes video_component's files via
+# FFmpeg (libavformat/avcodec/avutil/swscale/swresample) directly, chosen
+# over libmpv/libvlc for licensing (libvlc is GPL, incompatible with linking
+# into this MIT-licensed binary; libmpv's LGPL build is overly restrictive,
+# its full build GPLv2+) and because both of those wrap a whole player/OSD
+# layer this feature doesn't need. Unlike miniaudio/box2d, FFmpeg ships no
+# CMake build of its own, so it isn't vendored as a extern/ submodule the
+# same way -- found instead as a system-installed dependency via
+# pkg-config, mirroring the Vulkan/glslc external-tool-prerequisite
+# precedent already documented in docs/building.md rather than
+# GENIE_ENABLE_SDL3_GPU/GENIE_ENABLE_WEB_DEFERRED's own add_subdirectory()
+# pattern. Gracefully downgrades to OFF (not a hard FATAL_ERROR) when the
+# dev packages aren't installed, since -- unlike a missing renderer backend
+# -- the rest of the engine builds and runs completely fine without video
+# support.
+option(GENIE_ENABLE_VIDEO "Build FFmpeg-backed video_component playback" ON)
+if(GENIE_ENABLE_VIDEO)
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    # GLOBAL: src/video/tests (tests/CMakeLists.txt, a *sibling* of this
+    # directory under the root CMakeLists.txt, not a descendant) also links
+    # PkgConfig::FFMPEG directly for its own libav*-including smoke test --
+    # without GLOBAL, pkg_check_modules()'s imported target is only visible
+    # in this directory and its own subdirectories.
+    pkg_check_modules(FFMPEG QUIET GLOBAL IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)
+  endif()
+  if(NOT FFMPEG_FOUND)
+    message(STATUS "GENIE_ENABLE_VIDEO requested but FFmpeg dev packages "
+                    "(libavformat/libavcodec/libavutil/libswscale/libswresample) were not found via "
+                    "pkg-config -- disabling video playback. See docs/building.md for the packages to install.")
+    # PARENT_SCOPE: this directory's GENIE_ENABLE_VIDEO is checked again by
+    # the sibling tests/ subdirectory (tests/CMakeLists.txt, added from the
+    # root CMakeLists.txt) to decide whether to build src/video/tests --
+    # without PARENT_SCOPE, that downgrade would stay local to this
+    # directory and tests/ would still see the original ON cache value.
+    set(GENIE_ENABLE_VIDEO OFF PARENT_SCOPE)
+    set(GENIE_ENABLE_VIDEO OFF)
+  endif()
+endif()
+
+if(GENIE_ENABLE_VIDEO)
+  target_sources(genie_server PRIVATE
+    video/video_manager.hpp
+    video/video_manager.cpp
+  )
+  # video_manager.hpp is pimpl'd specifically so no libav* type ever needs to
+  # be visible outside video/video_manager.cpp, the only translation unit
+  # that includes FFmpeg's headers directly -- mirrors audio_manager's
+  # identical isolation of <miniaudio.h>.
+  target_link_libraries(genie_server PRIVATE PkgConfig::FFMPEG)
+  target_compile_definitions(genie_server PUBLIC GENIE_VIDEO_ENABLED)
 endif()
 
 add_library(genie_standalone STATIC

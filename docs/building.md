@@ -37,6 +37,7 @@ cmake -S . -B build
 | `GENIE_BUILD_TESTS` | `ON` | Build and register genie's GoogleTest suite. |
 | `GENIE_ENABLE_SDL3_GPU` | `ON` | Build `sdl3_gpu_renderer`, genie's own SDL_GPU-based deferred rendering backend and one of genie's two main renderers (DESIGN.md §1, §12). Requires `glslc` (Ubuntu/Debian: `apt-get install glslc`, part of the `shaderc` package) on `PATH` to compile `src/imgui/shaders/*.glsl` to SPIR-V at build time. |
 | `GENIE_ENABLE_WEB_DEFERRED` | `ON` | Build `web_deferred_renderer`, genie's own WebGL2 MRT deferred rendering web backend and the other of genie's two main renderers (DESIGN.md §1, §12.10). Requires `WISH_ENABLE_WEB=ON` (genie seeds this default to `ON` itself, overriding wish's own default, so this "just works" unless explicitly overridden). |
+| `GENIE_ENABLE_VIDEO` | `ON` | Build `video_component`/`video_manager` (DESIGN.md §21), decoding video via FFmpeg. Requires `libavformat`/`libavcodec`/`libavutil`/`libswscale`/`libswresample` dev packages discoverable via `pkg-config` -- see "Video playback" below. Automatically downgrades to `OFF` (not a configure error) when they aren't found, since the rest of the engine builds and runs fine without video support. |
 
 wish's own CMake options (`WISH_ENABLE_SDL3`, `WISH_ENABLE_WEB`, etc.) are
 still available and forwarded through `add_subdirectory(extern/wish)` -- see
@@ -101,3 +102,30 @@ See DESIGN.md §12.10 for the protocol and browser client. If
 `-DWISH_ENABLE_WEB=OFF` is passed explicitly, also pass
 `-DGENIE_ENABLE_WEB_DEFERRED=OFF` (its prerequisite) to fall back to
 `--renderer web` (wish's forward-only renderer, compatibility only).
+
+## Video playback
+
+Building `video_component`/`video_manager` (`GENIE_ENABLE_VIDEO`, `ON` by
+default, DESIGN.md §21) needs FFmpeg's decode libraries discoverable via
+`pkg-config`:
+
+- Ubuntu/Debian: `apt-get install libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev pkg-config`
+- MSYS2: `pacman -S mingw-w64-x86_64-ffmpeg mingw-w64-x86_64-pkgconf`
+- Native MSVC: install an FFmpeg "dev"/"shared" SDK build (e.g. via vcpkg's
+  `ffmpeg` port) and ensure its `.pc` files are on `PKG_CONFIG_PATH`.
+
+If these aren't found, configuring still succeeds -- `GENIE_ENABLE_VIDEO`
+is silently downgraded to `OFF` and the rest of the engine builds normally,
+just without `VideoComponent` support. Video only renders on genie's own
+`sdl3_gpu`/`web_deferred` backends (it needs
+`deferred_capable_renderer::create_dynamic_texture()`); wish's plain
+`sdl3`/`web` renderers never show a `VideoComponent`'s frames.
+
+FFmpeg is used directly (libavformat/libavcodec/libavutil/libswscale/
+libswresample) rather than libmpv or libvlc: libvlc is GPL-licensed,
+incompatible with linking into this MIT-licensed engine; libmpv's LGPL
+build is overly restrictive on available codecs and its full build is
+GPLv2+. FFmpeg's own LGPL build (no `--enable-gpl`, no nonfree codecs) is
+compatible via dynamic linking, and both libmpv/libvlc are themselves built
+on FFmpeg -- using it directly avoids a whole player/OSD/scripting layer
+this feature doesn't need.

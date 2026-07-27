@@ -12,6 +12,7 @@
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/sound_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/assets/video_asset.hpp"
 #include "src/audio/audio_manager.hpp"
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -36,9 +37,14 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/scene/trigger_component.hpp"
+#include "src/scene/video_component.hpp"
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/ui/viewport.hpp"
+
+#ifdef GENIE_VIDEO_ENABLED
+#include "src/video/video_manager.hpp"
+#endif
 
 #include <server/registry.hpp>
 
@@ -53,6 +59,7 @@ void register_engine_classes() {
   register_material_asset();
   register_font_asset();
   register_sound_asset();
+  register_video_asset();
   register_asset_manager();
 
   // component before its subclasses, then object, layer, scene.
@@ -65,6 +72,7 @@ void register_engine_classes() {
   register_text_component();
   register_audio_source();
   register_audio_listener();
+  register_video_component();
   register_rigidbody_component();
   register_trigger_component();
   register_object();
@@ -80,6 +88,9 @@ void register_engine_classes() {
   register_audio_manager();
   register_physics_manager();
   register_animation_manager();
+#ifdef GENIE_VIDEO_ENABLED
+  register_video_manager();
+#endif
   register_coroutine_manager();
   register_editor_manager();
   register_hierarchy_window();
