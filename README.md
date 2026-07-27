@@ -21,7 +21,7 @@ Iteration 2 adds an optional **deferred rendering** pipeline for the SDL3
 platform (`--renderer sdl3_gpu`, `GENIE_ENABLE_SDL3_GPU`): a `light_component`,
 per-material normal/depth textures, and a `pose_component` depth field feed a
 G-buffer geometry pass + lighting pass combo instead of the default forward
-draw. See [DESIGN.md §12](DESIGN.md#12-deferred-rendering-pipeline-sdl3-only).
+draw. See [src/render/DESIGN.md](src/render/DESIGN.md).
 
 Iteration 3 builds a Unity/Godot-style **editor** (`src/editor/`): a
 Hierarchy window to visualize a scene's layer/object tree, select nodes,
@@ -46,7 +46,7 @@ Iteration 5 adds **text rendering**: a `font_asset` (a TTF/OTF file plus a
 base pixel size) and a `text_component` (a box, a string, a tint, and a
 font reference) render via Dear ImGui's own font atlas, drawn by one shared
 overlay pass used by *both* the forward and deferred render paths -- see
-[DESIGN.md §7.6](DESIGN.md#76-text-overlay-shared-mode-agnostic--all-render-modes).
+[src/render/DESIGN.md](src/render/DESIGN.md) ("Text overlay").
 
 Iteration 6 closes two of the editor's original non-goals: **reparenting
 via drag-and-drop** in the Hierarchy window (drag a row onto another object
@@ -54,8 +54,7 @@ row to nest it, or onto a layer row to make it top-level) and
 **multi-selection** (ctrl-click toggles, shift-click range-selects) --
 backed by a new `reparent_object_command` and an `editor_manager` selection
 that's now an ordered set, with every existing single-selection consumer
-(Inspector, gizmo, viewport click-to-select) unchanged. See
-[src/editor/DESIGN.md §13](src/editor/DESIGN.md#13-reparenting-via-drag-and-drop--multi-selection-iteration-5).
+(Inspector, gizmo, viewport click-to-select) unchanged.
 
 See [src/editor/DESIGN.md](src/editor/DESIGN.md) and
 [src/editor/PLAN.md](src/editor/PLAN.md).
@@ -63,27 +62,28 @@ See [src/editor/DESIGN.md](src/editor/DESIGN.md) and
 Iteration 7 adds an **audio subsystem** built on
 [miniaudio](https://github.com/mackron/miniaudio) (vendored as
 `extern/miniaudio`): an `audio_source` scene component (spatialized
-playback positioned at its owning object, DESIGN.md §13.3), an
-`audio_listener` component (the session's "ears," DESIGN.md §13.4), and a
-per-session `audio_manager` (DESIGN.md §13.5) alongside `scene_manager`/
+playback positioned at its owning object), an
+`audio_listener` component (the session's "ears"), and a
+per-session `audio_manager` alongside `scene_manager`/
 `asset_manager`/`event_manager` that mixes every `audio_source` relative to
 the scene's `audio_listener` (distance attenuation, stereo panning) and
 drives an independent music-playback path with crossfade control
 (`play_music`/`crossfade_to`/`stop_music`). Scoped to the `sdl3`/`sdl3_gpu`
-renderer backends; `--renderer web` is a safe no-op this iteration
-(DESIGN.md §13.1).
+renderer backends; `--renderer web` is a safe no-op. See
+[src/audio/DESIGN.md](src/audio/DESIGN.md).
 
 Iteration 8 adds **physics/collision** built on
 [Box2D v3](https://box2d.org) (vendored as `extern/box2d`): a
 `rigidbody_component` scene component (body type, box/circle shape,
-material properties, velocity/impulse commands, DESIGN.md §14.2) and a
-per-session `physics_manager` (DESIGN.md §14.3) that steps each scene's own
+material properties, velocity/impulse commands) and a
+per-session `physics_manager` that steps each scene's own
 Box2D world in fixed sub-steps, syncs body transforms back into
 `pose_component`, and publishes `collision_begin`/`collision_end` events
-through `event_manager` (DESIGN.md §14.5) so collisions are a
-script-visible feature, not just an internal solver detail.
+through `event_manager` so collisions are a
+script-visible feature, not just an internal solver detail. See
+[src/physics/DESIGN.md](src/physics/DESIGN.md).
 
-Iteration 9 adds `web_deferred_renderer` (DESIGN.md §12.10): a WebGL2
+Iteration 9 adds `web_deferred_renderer`: a WebGL2
 multi-render-target backend bringing deferred rendering to the browser
 (`--renderer web_deferred`, `GENIE_ENABLE_WEB_DEFERRED`), alongside the
 existing SDL3 one (`sdl3_gpu_renderer`). With both platforms now covered by
@@ -91,25 +91,25 @@ a renderer genie owns outright, `sdl3_gpu`/`web_deferred` became genie's two
 **main**, tested renderers (default `ON`, default `--renderer`); wish's
 forward-only `sdl3_renderer`/`web_renderer` remain available via
 `--renderer sdl3`/`web` for compatibility, but new code is no longer
-required to be tested against them (DESIGN.md §1).
+required to be tested against them. See [src/render/DESIGN.md](src/render/DESIGN.md).
 
 Iteration 10 adds an **input system** modeled on Unity's Input System
 (`src/input/`): hand-authored JSON/YAML action-map assets bind device
 controls (keyboard, mouse, gamepad, via SDL3's polling APIs) to named,
 typed actions -- `Button` (discrete press/release) or `Axis1D`/`Axis2D`
 (continuous, composite-capable, e.g. WASD driving a single 2D `Move`
-action) -- each fanning out to one or more `event_manager` channels
-(DESIGN.md §15.5). A per-session `input_manager` (DESIGN.md §15.4)
+action) -- each fanning out to one or more `event_manager` channels.
+A per-session `input_manager`
 alongside `scene_manager`/`asset_manager`/`event_manager`/`editor_manager`/
 `audio_manager`/`physics_manager` loads any number of named action maps
 and lets several stay enabled concurrently (e.g. a player map and a menu
 map at once), resolving and dispatching every enabled map's actions once
 per frame, before physics steps so a script reacting to input this frame
 can still influence this frame's simulation. Scoped to the `sdl3`/
-`sdl3_gpu` renderer backends; `--renderer web` is a safe no-op this
-iteration (DESIGN.md §15.1).
+`sdl3_gpu` renderer backends; `--renderer web` is a safe no-op. See
+[src/input/DESIGN.md](src/input/DESIGN.md).
 
-Iteration 11 adds a **material shader system** (DESIGN.md §16): a
+Iteration 11 adds a **material shader system**: a
 `material_asset` can reference a `shader_asset` (pre-compiled SPIR-V for
 `sdl3_gpu`, GLSL ES 300 source for `web_deferred`) that customizes the
 deferred geometry pass's fragment stage, with declared parameters/textures
@@ -118,15 +118,18 @@ bound to material fields via reflection -- two new bison attributes,
 shader inputs. A parameter can be author-set or auto-bound each frame
 (`Time`/`CameraPosition`/`PrimaryLightPosition`/...); a texture is always
 sampled after the material's fixed albedo/normal/depth (`web_deferred`'s
-browser client has no dynamic shader compilation yet, DESIGN.md §16.6, so
+browser client has no dynamic shader compilation yet, so
 this keeps every material's baseline appearance correct on both backends).
-Also closes a previously-open editor gap (`src/editor/DESIGN.md` §12.3):
-the Inspector now drills one level into a selected object's referenced
-`material_asset`, making its fields -- including shader parameters --
-actually editable.
+See [src/assets/DESIGN.md](src/assets/DESIGN.md) and
+[src/render/DESIGN.md](src/render/DESIGN.md). Also closes a previously-open
+editor gap: the Inspector now drills one level into a selected object's
+referenced `material_asset`, making its fields -- including shader
+parameters -- actually editable (see
+[src/editor/DESIGN.md](src/editor/DESIGN.md)).
 
-Iteration 12 adds a build-time **asset toolchain pipeline** (DESIGN.md
-§17): source content lives under a new top-level `assets/` directory, each
+Iteration 12 adds a build-time **asset toolchain pipeline**
+(see [src/toolchains/DESIGN.md](src/toolchains/DESIGN.md)): source content
+lives under a new top-level `assets/` directory, each
 asset carries a `.meta` JSON file naming which registered `toolchain`
 bakes it, and the new `genie_asset_processor` CLI tool (`src/toolchains/`,
 `tools/asset_processor/`) scans that tree, bakes anything stale -- judged
@@ -139,7 +142,7 @@ replaces Iteration 11's manual `glslc` step: the `"shader"` toolchain now
 compiles `assets/shaders/demo_tint.frag.glsl` into
 `resources/shaders/demo_tint.frag.spv`/`demo_tint.shader.json` itself.
 
-Iteration 13 adds **texture atlases + draw-call batching** (DESIGN.md §18):
+Iteration 13 adds **texture atlases + draw-call batching**:
 a new `"texture_atlas"` toolchain packs a directory of per-image
 albedo/normal/depth PNGs into a handful of large pages plus a `.atlas` JSON
 manifest, and `material_asset` now references one atlas image
@@ -148,43 +151,46 @@ Asset window expands an atlas into its per-image tiles, draggable onto the
 Inspector's material Image field. `render_viewport_forward()`/
 `render_viewport_deferred()` group quads by resolved GPU state (shared
 atlas pages, pipeline, params) and emit one draw call per group instead of
-one per quad.
+one per quad. See [src/toolchains/DESIGN.md](src/toolchains/DESIGN.md) and
+[src/render/DESIGN.md](src/render/DESIGN.md).
 
 Iteration 14 adds a **render-mode debug view + viewport grid** to the
-editor's Transform Tools window (`src/editor/DESIGN.md` §15): a dropdown
+editor's Transform Tools window (see [src/editor/DESIGN.md](src/editor/DESIGN.md)): a dropdown
 for Normal/Wireframe/Color/Normal/Depth Buffer (the last three visualizing
 one G-buffer channel directly under deferred rendering), a "Show Grid"
 toggle, and grid/angle/scale snapping for the Move/Rotate/Scale gizmo while
 holding Ctrl.
 
 Iteration 15 lets the editor create, pick, and inspect **`genie::object`
-subclasses** (`src/editor/DESIGN.md` §16): the Hierarchy window's "Create"
+subclasses** (see [src/editor/DESIGN.md](src/editor/DESIGN.md)): the Hierarchy window's "Create"
 is now a category-grouped class picker (a new `MenuButton` wish widget),
 and the Inspector shows the selected object's own concrete class plus its
 full inherited field set, editable like any component's fields.
 
-Iteration 16 adds **trigger volumes** (DESIGN.md §14.9): a
+Iteration 16 adds **trigger volumes**: a
 `trigger_component` -- a Box2D sensor shape, independent of
 `rigidbody_component` (an object needs no rigidbody to have a trigger, and
 may have both) -- that fires `on_enter`/`on_exit` directly on both the
 trigger's object and the object entering/exiting it (bison method calling,
 opt-in per object), and also publishes `trigger_enter`/`trigger_exit`
 through `event_manager`, mirroring `rigidbody_component`'s own
-`collision_begin`/`collision_end` events.
+`collision_begin`/`collision_end` events. See
+[src/physics/DESIGN.md](src/physics/DESIGN.md).
 
-Iteration 17 adds **animated mesh components** (DESIGN.md §19): an
+Iteration 17 adds **animated mesh components**: an
 `animated_mesh_component` selects one of a texture atlas's animations
-(`enemy_attack_01`, `enemy_attack_02`, ... -- §18.2's naming convention,
-picked from a dropdown in the Inspector) and plays it back at an authored
+(`enemy_attack_01`, `enemy_attack_02`, ... -- see
+[src/toolchains/DESIGN.md](src/toolchains/DESIGN.md) for the naming
+convention, picked from a dropdown in the Inspector) and plays it back at an authored
 frame rate, looping or for a fixed number of iterations. A new
 `animation_manager` (alongside `asset_manager`/`scene_manager`/.../
 `physics_manager`) drives every scene's playback state and fires
 `on_animation_start`/`on_animation_end` (bison method calling) plus
 `animation_start`/`animation_end` (`event_manager`) as playback starts and
 ends, mirroring `trigger_component`'s `on_enter`/`on_exit` notification
-shape.
+shape. See [src/animation/DESIGN.md](src/animation/DESIGN.md).
 
-Iteration 18 adds **coroutines** (DESIGN.md §20): `genie::coroutine`
+Iteration 18 adds **coroutines**: `genie::coroutine`
 (`src/scripting/coroutine.hpp`), a C++20-coroutine-backed primitive for
 writing multi-frame game logic -- move to a position, then play an
 animation, then wait for a condition -- as one straight-line function
@@ -194,9 +200,10 @@ suspend until their condition is met; `co_await` on another
 coroutine-returning call composes it directly. A new `coroutine_manager`
 (alongside `asset_manager`/`scene_manager`/.../`animation_manager`)
 resumes every running coroutine once per `Viewport` render, cooperatively
-on the main thread -- no OS thread or fiber involved.
+on the main thread -- no OS thread or fiber involved. See
+[src/scripting/DESIGN.md](src/scripting/DESIGN.md).
 
-Iteration 19 adds **video playback** (DESIGN.md §21): a `video_component`
+Iteration 19 adds **video playback**: a `video_component`
 decodes a video file (via [FFmpeg](https://ffmpeg.org), `GENIE_ENABLE_VIDEO`)
 frame-by-frame onto its owning object's mesh, with its audio track played
 spatialized through `audio_manager` in sync with the decoded frames. Loops
@@ -209,9 +216,10 @@ owns each playing video's decode thread, mirroring `animation_manager`'s
 "component holds no live state" pattern. Only renders on genie's own
 `sdl3_gpu`/`web_deferred` backends (needs `deferred_capable_renderer`'s new
 dynamic-texture primitive); requires FFmpeg dev packages at build time
-(docs/building.md), gracefully absent otherwise.
+(docs/building.md), gracefully absent otherwise. See
+[src/video/DESIGN.md](src/video/DESIGN.md).
 
-Iteration 20 adds a **navigation mesh** (DESIGN.md §22): `nav_manager`
+Iteration 20 adds a **navigation mesh**: `nav_manager`
 bakes a cost-weighted grid per scene from `Static` `rigidbody_component`
 geometry (plus `nav_terrain_component` cost zones for road/rough terrain),
 and `find_path()` runs weighted A* over it between two arbitrary world
@@ -220,9 +228,11 @@ points. Supports both a Topdown (omnidirectional) and a Sideview
 (`nav_blocking_component`, e.g. doors/enemies) that mark/unmark cells
 without a full rebake. `NavMeshEditorWindow` configures and bakes a
 scene's grid and lets you query/visualize a test path in the `Viewport`.
+See [src/navigation/DESIGN.md](src/navigation/DESIGN.md).
 
-See [DESIGN.md](DESIGN.md) for the full architecture and [PLAN.md](PLAN.md)
-for the step-by-step implementation history.
+See [DESIGN.md](DESIGN.md) for the full architecture (with links to each
+subsystem's own `DESIGN.md`) and [PLAN.md](PLAN.md) for the step-by-step
+implementation history.
 
 ## Quick Build
 

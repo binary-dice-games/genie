@@ -1,0 +1,343 @@
+# src/toolchains — build-time asset baking pipeline
+
+See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+
+`src/toolchains/` (namespace `bdg::genie::toolchains`, linked into the
+`genie_asset_processor` CLI tool at `tools/asset_processor/`) is genie's
+build-time asset pipeline: source content lives under a top-level `assets/`
+directory (sibling of `resources/`/`src/` — *not* `src/assets`, which is the
+engine's runtime asset-*loading* system, `asset.hpp`/`asset_manager.cpp`/
+`shader_asset.cpp`). Each asset carries a `.meta` JSON file naming which
+**toolchain** bakes its source file(s); `asset_processor` scans that tree,
+bakes anything stale via a thread pool, and writes the result into
+`resources/` — the same directory the engine already reads from at runtime,
+unchanged from its point of view.
+
+CMake runs the processor on every `cmake --build` (a `genie_assets` `ALL`
+target the `genie` target depends on, cheap on an unchanged tree since the
+cache below skips up-to-date assets); it's equally usable by hand
+(`genie_asset_processor --assets_dir=assets --output_dir=resources`) while
+iterating on content without a full engine rebuild. Two toolchains are
+registered today — `"shader"` and `"texture_atlas"` — but the interface is
+asset-kind-agnostic; a future texture/mesh/audio toolchain is just another
+registered `toolchain` implementation.
+
+## `.meta` schema (`asset_meta.hpp/.cpp`)
+
+Plain JSON, parsed via `bison::extensions::from_json` — the same helper
+`shader_asset.cpp` uses, so this pipeline adds no new JSON dependency:
+
+```json
+{
+  "toolchain": "shader",
+  "sources": [
+    { "role": "fragment", "path": "demo_tint.frag.glsl" }
+  ],
+  "output_name": "demo_tint",
+  "shader_params": [
+    { "name": "rim_power", "component_count": 1, "default_value": [0.6], "usage": "Custom" }
+  ],
+  "shader_textures": []
+}
+```
+
+- `"toolchain"` (string, required) — the registered `toolchain::name()` that
+  bakes this asset.
+- `"sources"` (array of `{"role", "path"}` objects, required, >=1 entry) —
+  `path` is relative to the `.meta` file's own directory. Deliberately an
+  array of role-tagged objects, not a JSON object keyed by role name:
+  `bison::key_t` is a one-way FNV hash, so a JSON *object key* read at parse
+  time can't be turned back into a string later without registering it via
+  the `_rkey` literal — but a JSON *string value* (`"role": "fragment"`)
+  round-trips through a bison field exactly, no registration needed. This
+  mirrors `shader_asset.cpp`'s own `"params"`/`"textures"`
+  arrays-of-descriptor-objects, and the same reasoning drives the cache
+  format below.
+- `"output_name"` (string, optional) — base filename baked outputs are named
+  after; defaults to the `.meta` file's own stem (`demo_tint.meta` ->
+  `demo_tint`).
+- Everything else is toolchain-specific and passed through untouched as the
+  full parsed `bison::dynamic_ptr` (`asset_meta::raw`) — e.g. the shader
+  toolchain's own `"shader_params"`/`"shader_textures"`, read directly by
+  `get_as<T>()`/`findField<T>()` the same way `shader_asset.cpp` reads
+  arbitrary named fields off a parsed manifest. No generic schema is needed
+  for toolchain-specific data.
+
+## `toolchain` interface (`toolchain.hpp`)
+
+```cpp
+struct toolchain_input {
+  std::string output_name;
+  bison::dynamic_ptr meta;                                        // full parsed .meta
+  std::unordered_map<std::string, std::filesystem::path> sources; // role -> resolved absolute path
+  std::filesystem::path output_dir;                               // already exists
+};
+
+class toolchain {
+ public:
+  virtual std::string name() const = 0;
+  virtual bool process(const toolchain_input&, std::vector<std::filesystem::path>& outputs,
+                        std::string& error) const = 0;
+};
+```
+
+`asset_processor` resolves and validates every declared source path (the
+same absolute/`".."` sandboxing `shader_asset.cpp`'s own
+`is_safe_relative_path()` does) *before* building `toolchain_input`, so a
+`toolchain` only ever sees existing, already-safe paths — it never touches
+`.meta` parsing or path resolution itself. `process()` is `const` and must
+be safe to call concurrently on the same instance from multiple threads:
+`asset_processor` dispatches every stale asset's `process()` call onto its
+own `thread_pool`, and two unrelated assets naming the same toolchain (e.g.
+two `.meta` files both naming `"shader"`) run genuinely in parallel.
+`toolchain_registry` (`toolchain_registry.hpp/.cpp`) is a plain
+`std::unordered_map<std::string, toolchain_ptr>` — registration happens
+once, single-threaded, at startup (CLI `main()`, or a test) before
+`asset_processor::run()`'s single-threaded scanning loop ever calls
+`find()`, so it needs no lock of its own.
+
+## `asset_processor` (`asset_processor.hpp/.cpp`) — staleness & caching
+
+Whether an asset needs reprocessing is decided by considering *both* the
+`.meta` file and every source file it references, via a persisted,
+per-`.meta` **signature**: an FNV-1a hash combining every tracked file's
+`last_write_time` + size, the `.meta` file first then each declared source
+in declaration order. A tracked source that `is_directory()` (the texture
+atlas toolchain's directory-of-loose-PNGs source, see below) hashes a
+sorted `(relative name, mtime, size)` listing of everything inside instead
+of calling `file_size()` on the directory itself (undefined behavior
+there) — a generic extension any whole-folder-baking toolchain benefits
+from, not an atlas-specific special case. The signature (plus the list of
+output files that bake produced) is persisted at
+`<output_dir>/.genie_asset_cache.json`:
+
+```json
+{
+  "entries": [
+    {"meta_path": "shaders/demo_tint.meta", "signature": "b2aaed31bcd5796e",
+     "outputs": ["shaders/demo_tint.frag.spv", "shaders/demo_tint.shader.json"]}
+  ]
+}
+```
+
+Two deliberate departures from "just serialize a `dynamic` with
+`bison::extensions::to_json()`":
+
+- **Array of objects, not an object keyed by path** — same reasoning as
+  `"sources"` above: a cache key is an arbitrary file path string, so it has
+  to be a field *value* (`"meta_path"`), not a *key*.
+- **`signature` is a string, not a JSON number** — `bison.cpp`'s
+  `from_json_object()` always narrows a JSON integer to `int32_t` regardless
+  of the source value's actual width, so a 64-bit signature would silently
+  truncate on read-back if stored as a number. Encoding it as a hex string
+  sidesteps the truncation.
+- A third, related point: `bison::extensions::to_json()` **always** renders
+  a `dynamic` as a JSON *object*, even one built numeric-indexed like an
+  array, and resolves field names through the global `_rkey`/`DisplayName`
+  registry — entirely wrong for a fixed on-disk schema a later run needs to
+  parse back byte-for-byte the same way. Both the cache file and the shader
+  toolchain's manifest and the texture atlas's `.atlas` manifest are
+  therefore **hand-written JSON text** (`json_write.hpp`'s
+  `json_escape()`/`json_string()`, shared by all three), with values still
+  read out of the parsed `.meta`'s `bison::dynamic` via ordinary hash-keyed
+  `get_as<T>()`/`findField<T>()` — reading was never the problem, only
+  writing back out as JSON *text* was.
+
+A cached entry is stale (and the asset reprocessed) when: no entry exists
+for this `.meta`, the signature differs, `--force` was passed, or any of the
+entry's own previously-recorded output files no longer exists on disk
+(covers a baked file being deleted or edited by hand out from under the
+cache).
+
+`run()`: create `output_dir`, load the cache (a missing/corrupt cache is
+silently treated as empty — safe, everything just reprocesses once),
+recursively scan `assets_dir` for `*.meta` files (sorted, for a
+deterministic result order), then for each one: parse + resolve + validate
+sources on the calling thread, decide staleness against a
+`bison::synchronized<cache_map>` (see `thread_pool` below for why
+`synchronized<T>` here, not a raw mutex), and either record an immediate
+result (parse/validation error, or already up to date — no thread dispatch
+needed) or `thread_pool::enqueue()` a task that calls `toolchain::process()`
+and updates the shared cache. `results` (one `asset_process_result` slot per
+discovered `.meta`, pre-sized before any dispatch) needs no lock at all:
+each index is written by at most one task, so there is no shared memory
+location for two threads to race on — the same reasoning `asset_manager.hpp`'s
+own comments use for its lock-free-by-construction members. After
+`thread_pool::wait_idle()`, cache entries for `.meta` files that no longer
+exist are pruned and the cache is persisted.
+
+## `thread_pool` (`thread_pool.hpp/.cpp`)
+
+A fixed-size worker pool draining a shared task queue. Uses
+`bison::synchronized<T>` for its shared state (task queue, pending-task
+count, stop flag) rather than a raw `std::mutex`/`std::condition_variable`
+pair — `synchronized<T>` makes every read/write of that state go through an
+explicit `.rlock()`/`.wlock()`/`wait()`/`withWLock()`, so the lock scope
+can't be accidentally widened or forgotten the way it can with a bare mutex,
+and it comes with its own condition variable (`wait(pred)`/`notify_one()`/
+`notify_all()`), so no separate one is needed. The same choice covers
+`asset_processor`'s staleness cache above, the other genuinely-concurrently-
+mutated state in this pipeline; `toolchain_registry`'s map is
+genuinely single-threaded-access and needs no synchronization at all.
+
+A worker's dequeue is folded directly into `synchronized::wait()`'s
+predicate, so "check for a task" and "take it" are one atomic step (the
+predicate always runs under `state_`'s lock):
+
+```cpp
+state_.wait([&](state& s) {
+  if (!s.tasks.empty()) { task = std::move(s.tasks.front()); s.tasks.pop(); return true; }
+  return s.stop; // only stop once the queue is drained -- queued work still runs first
+});
+```
+
+`wait_idle()` (`asset_processor`'s dispatch barrier) is
+`state_.wait([](state& s) { return s.pending == 0; })` — workers and
+`wait_idle()` callers share one `synchronized`'s condition variable, so each
+side's own predicate is simply re-checked (and, if false, re-slept)
+independently on every wake, the standard `wait(pred)` idiom for coexisting
+predicates on one cv.
+
+## `shader_toolchain` (`shader_toolchain.hpp/.cpp`)
+
+Registered as `"shader"`. Requires a `"fragment"` source role (GLSL source,
+compiled via `glslc -fshader-stage=fragment ... -o <output_name>.frag.spv`
+— `std::system()`, quoted arguments, checked for a nonzero exit code or a
+missing/empty output file); an optional `"fragment_es300"` role
+(hand-authored GLSL ES 300 source for `web_deferred_renderer`) is copied
+through verbatim — genie never compiles that stage itself, at any point.
+Writes `<output_name>.shader.json` in precisely the shape
+`shader_asset::load_contents()` expects (`"fragment_spv"`/
+`"fragment_es300"`/`"params"`/`"textures"`, the last two copied straight
+from the `.meta`'s own `"shader_params"`/`"shader_textures"` — both already
+the same field shape `shader_asset.cpp`'s `populate_params()`/
+`populate_textures()` parse, since both are produced by the same generic
+`from_json` machinery). See the cache section above for why this manifest
+is hand-written JSON text rather than routed through
+`bison::extensions::to_json()`.
+
+`resources/shaders/demo_tint.*` is this toolchain's worked example:
+`assets/shaders/demo_tint.frag.glsl` plus `assets/shaders/demo_tint.meta`
+produce the build-generated (`.gitignore`d), no-longer-committed
+`demo_tint.frag.spv`/`demo_tint.shader.json` pair that `app/main.cpp`'s
+`install_demo_shaders()` reads, unchanged.
+
+## `texture_atlas_toolchain` (`texture_atlas_toolchain.hpp/.cpp`)
+
+Registered as `"texture_atlas"`, same `toolchain::process()` shape. Its one
+`"sources"` entry names a **directory** of loose source PNGs, not a single
+file — the directory-source handling in the staleness section above exists
+for this toolchain.
+
+**Naming convention.** Each source file is named
+`<base>_<channel>[_<anim>_<frame>]`, where `channel` is the first token
+matching `{color, albedo, normal, depth}` (`color`/`albedo` are the same
+channel) scanning left to right — e.g. `chair_color.png`,
+`chair_normal.png`, `enemy_color_attack_01.png`. `parse_atlas_image_name()`
+is a small, independently unit-tested pure function; every source file
+sharing a `(base, anim, frame)` tuple is one **logical image**, and only its
+albedo/color file is required — a logical image with no albedo is a
+toolchain error, matching how a `material_asset` with no image behaves
+already. `anim`/`frame` are recorded in the manifest but not yet played
+back — the naming/manifest shape doesn't need to be revisited when
+animated-texture playback is eventually built.
+
+**Packing.** Vendors `stb_rect_pack.h`/`stb_image.h`/`stb_image_write.h`/
+`stb_image_resize2.h` from `extern/wish/extern/stb` (no duplicate copy) via
+one `stb_impl.cpp` translation unit defining every `STB_*_IMPLEMENTATION`
+macro once, linked `PRIVATE` into `genie_toolchains`. `stbrp_pack_rects()`
+packs every logical image's pixel size (from its albedo file) largest-first,
+opening additional `page_size × page_size` pages as needed. **The same
+packed rect is reused for every channel of a logical image** — this is what
+makes albedo/normal/depth UV-identical per material, and is the actual
+point of packing against albedo sizes once rather than per-channel: a
+channel image whose own pixel dimensions don't match its logical image's
+albedo size is resampled into that rect via `stbir_resize_uint8_linear()`
+rather than rejected (real demo content — large albedo textures paired with
+small hand-authored normal maps — needs this; an exact-match requirement
+would block it). A channel with no contributing image anywhere in the atlas
+gets no page file at all.
+
+Outputs, all `.gitignore`d like the shader toolchain's `.spv`s:
+`<name>.albedo.<n>.png`/`.normal.<n>.png`/`.depth.<n>.png` (packed pages),
+`<name>.thumbnails/<image>.png` (a small downscaled crop per logical image,
+so an asset browser never has to sample a sub-rect out of a shared page for
+a preview), and `<name>.atlas` — hand-written JSON (not routed through
+`bison::extensions::to_json()`, same rationale as the `.meta` schema above:
+pixel rects, not pre-divided UVs, so no float-precision choice gets baked
+into the file format):
+
+```json
+{
+  "page_size": 4096,
+  "channels": { "albedo": 1, "normal": 1, "depth": 0 },
+  "images": {
+    "chair": { "page": 0, "x": 0, "y": 0, "w": 128, "h": 128 }
+  }
+}
+```
+
+## CLI & CMake integration
+
+`genie_asset_processor` (`tools/asset_processor/main.cpp`, gflags-based like
+`app/main.cpp`): `--assets_dir`/`--output_dir` (default `assets`/
+`resources`), `--jobs` (default hardware concurrency), `--force`, `--glslc`
+(defaults to a `GENIE_GLSLC_PATH` compile definition baked in from CMake's
+own `find_program(glslc)`, mirroring `cmake/CompileShader.cmake`'s identical
+call — soft/optional here, unlike that file's `FATAL_ERROR`, since this tool
+must still build on a machine with no shader assets and no `glslc`). Prints
+one line per baked/failed asset plus a final summary and exits nonzero on
+any failure, so a broken shader/atlas fails the build loudly instead of
+silently shipping stale/missing `resources/`.
+
+`genie_toolchains` (`src/CMakeLists.txt`) is a `STATIC` library deliberately
+independent of `wish`/`genie_server` — only linking `bison` (for
+`.meta`/cache JSON, exactly like `shader_asset.cpp`'s own dependency) plus a
+bare, unlinked include path onto `extern/wish/extern/stb` for the atlas
+toolchain's vendored stb headers, matching how `genie_math`/
+`genie_math_dynamic` are already their own small independent targets in the
+same file. Since it compiles real `.cpp` files of its own (unlike
+`genie_math_dynamic`, an *interface*-only library), it needs
+`extern/wish/extern/bison` on its own public include path for
+`"src/bison/bison_object.hpp"`-style includes to resolve, since it never
+links `wish_server`/`wish_client` to inherit that path transitively. The
+top-level `CMakeLists.txt` adds an always-run `genie_assets` `ALL` target
+(`genie_asset_processor --assets_dir=assets --output_dir=resources`) that
+`app/CMakeLists.txt`'s `genie` target depends on.
+
+## Testing (`tests/`, `genie_toolchains_tests`)
+
+Wired in directly against `genie_toolchains` (like
+`src/math/tests/CMakeLists.txt`'s `genie_math_tests`), not through
+`tests/CMakeLists.txt`'s `genie_add_test` macro (which links `genie_engine`,
+pulling in all of wish/SDL3/box2d/miniaudio — unnecessary and undesired for
+a target that deliberately avoids that dependency). `test_support.hpp`'s
+`fake_toolchain` (records a call count, optionally configurable to fail,
+writes a marker file) lets `asset_processor`/`toolchain_registry` tests
+exercise real scanning/caching/thread-pool dispatch without needing `glslc`
+installed; `test_shader_toolchain.cpp` is the one file that does need it,
+and `GTEST_SKIP()`s cleanly when it isn't found on `PATH` rather than
+failing CI on an environment without it. Coverage: `.meta` parsing
+(valid/every required-field-missing shape); the thread pool (every task
+runs exactly once, `wait_idle()` genuinely blocks until work is *done* not
+just dequeued, the destructor drains a still-queued task before joining);
+the registry (register/find/replace); the processor's full staleness
+matrix (fresh asset, up-to-date skip, source-touch reprocess, meta-touch
+reprocess, deleted-output reprocess despite an unchanged signature,
+`--force`, unknown toolchain, missing source, two independent assets both
+processed, empty/missing `assets_dir`, directory-source hashing); the
+shader toolchain against a real `glslc` (valid compile + manifest
+round-trip through the same JSON parsing `shader_asset` uses, ES300
+passthrough, missing-role and invalid-GLSL failure paths leaving no partial
+`.spv` behind); and the texture atlas toolchain (`parse_atlas_image_name()`'s
+naming-convention edge cases, packing/resampling, per-channel page
+omission, and manifest round-trip).
+
+## See also
+
+- [../assets/DESIGN.md](../assets/DESIGN.md) — `atlas_asset` and
+  `material_asset::"image"` consume this toolchain's `.atlas` manifest and
+  packed pages at runtime.
+- [../render/DESIGN.md](../render/DESIGN.md) — the draw-call batching that
+  atlas-packed textures make possible (grouping quads by resolved GPU
+  state, one draw per group).

@@ -1,0 +1,58 @@
+# src/ui — `Viewport` UI element
+
+See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+
+`Viewport` (`viewport.hpp/.cpp`) is the UI element that renders a `scene`
+(`src/scene/DESIGN.md`) into the app via whichever renderer backend is
+active (`src/render/DESIGN.md`).
+
+## Namespace
+
+bison's class registry is strictly single-namespace: `addClass`'s cycle
+detection and `findMethod`/`findClass`'s prototype-chain walk only ever
+search within the same namespace's collection. A class registered with a
+parent from a *different* namespace does not error — it silently fails to
+inherit that parent's fields/methods.
+
+Therefore **`Viewport` is registered in the `"wish"` namespace with parent
+`"Element"_key`**, exactly like every built-in wish widget — it cannot live
+in `"genie"` and still inherit `children`/`order` from `Element`. Every
+other genie class lives in `"genie"` since none of them need to inherit
+from a `"wish"`-namespace class.
+
+## Fields
+
+- `"scene"` (`std::string`) — name of the scene to render, looked up via
+  `genie::context::scene_manager`.
+- `"camera_x"`, `"camera_y"` (`float`) — world-space camera center.
+- `"camera_zoom"` (`float`, default `1.0`).
+- `"width"`, `"height"` (`int32_t`) — viewport size in pixels, same
+  convention as `Image`.
+- `"gamma"` (`float`, default `1.0`) — a flat per-channel brightness
+  post-process multiply applied at composite time (`src/render/DESIGN.md`).
+- `"render_mode"` (`key_t`, default `"Forward"_key`) — `"Forward"_key` or
+  `"Deferred"_key` (`src/render/DESIGN.md`). A `"Deferred"` viewport
+  rendered by a backend that doesn't implement `genie::deferred_capable_renderer`
+  is a safe no-op (reserves layout space, draws nothing) — the same
+  contract the forward path has for a headless renderer.
+
+## Render dispatch
+
+wish's `imgui_renderer::render_node` uses a class → render-function lookup
+that is a **construction-time parameter** of `imgui_renderer`
+(`render_fn_map`, merged over the base class's built-in entries into an
+instance member), not a closed table wish owns exclusively — this lets any
+project embedding wish, genie included, supply `render_*` functions for its
+own `ui_element` subclasses without forking or patching wish, and without a
+mutable global registry that could race with rendering.
+
+genie's server setup constructs its concrete renderer with
+`{{"Viewport"_key.id, render_viewport}}` as `extra_render_fns`, then passes
+that renderer instance into `wish::server`'s construction — no registration
+call exists anywhere, and the mapping is fixed for the renderer's lifetime.
+The `render_viewport` function body lives in genie's own
+`src/imgui/genie_ui_renderer.cpp`, linked into `genie_server` — wish only
+provides the construction-time mechanism, never a `Viewport`-specific hook.
+`render_viewport()` itself is a thin dispatcher that reads `"render_mode"`
+and calls `render_viewport_forward()` or `render_viewport_deferred()`; see
+[../render/DESIGN.md](../render/DESIGN.md) for both.

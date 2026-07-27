@@ -1,0 +1,394 @@
+# src/render — rendering pipelines
+
+See [../../DESIGN.md](../../DESIGN.md) for the overall architecture and its
+render-mode parity policy. `Viewport` (`src/ui/DESIGN.md`) picks a
+`"render_mode"`, dispatched by `render_viewport()`
+(`src/imgui/genie_ui_renderer.cpp`) to one of the two pipelines below.
+Renderer backends (`sdl3_gpu_renderer`, `web_deferred_renderer`) live in this
+directory; the actual per-frame draw logic lives in
+`src/imgui/genie_ui_renderer.cpp`, linked into `genie_server`.
+
+## Forward pipeline (`render_viewport_forward()`)
+
+The default path, used when `"render_mode"` is unset or `"Forward"`. Draws
+each visible mesh cell as one alpha-blended textured quad.
+
+**Offscreen render target.** `imgui_renderer` exposes `begin_render_target(w,
+h)`/`end_render_target()` (a wish-level primitive with no knowledge of
+genie's scene concept) plus `flush_draw_list(draw_list, w, h)` — needed
+because ImGui normally accumulates one draw list per window and flushes it
+once per frame, so draws issued between `begin_render_target()`/
+`end_render_target()` would otherwise land on the window backbuffer instead
+of the offscreen texture. `render_viewport_forward()` builds its own
+`ImDrawList` via `ImGui::GetDrawListSharedData()`, populates it with
+`AddImageQuad()` calls, and flushes it directly while the offscreen target
+is active. `sdl3_renderer` implements this via `SDL_CreateTexture(...,
+SDL_TEXTUREACCESS_TARGET, ...)`; `web_renderer`'s equivalent lives entirely
+in the browser (see wish's `src/web/DESIGN.md`, "Offscreen Render Targets").
+Base `imgui_renderer` implementation is a no-op (headless-safe) — this is
+also the state `sdl3_gpu_renderer`/`web_deferred_renderer` leave it at,
+since forward mode isn't required to work on genie's main renderers (see
+the parity-policy note in the main [DESIGN.md](../../DESIGN.md)).
+
+**Query + draw** (`render_viewport`):
+1. Computes the camera's world-space visible rect from `camera_x/y/zoom`
+   and the viewport's size.
+2. Queries each visible layer's quad-tree (below) for overlapping mesh
+   cells.
+3. For each hit, builds the cell's four world-space corners from
+   `object::world_transform()` applied to `mesh_component::local_cell_rect()`
+   (rotation-aware), converts to screen space, and calls
+   `ImDrawList::AddImageQuad(tex, p1..p4, uv1..uv4, tint)` — `uv1..uv4` are
+   the cell's proportional slice of the resolved atlas image for a >1x1
+   mesh grid; `tint` is the resolved `material_asset`'s `r/g/b/a`.
+4. Draws happen into the manually-built `ImDrawList`, clipped to the
+   viewport rect, then submitted via `flush_draw_list()` while the offscreen
+   target is still active.
+5. Layers are drawn back-to-front by `"order"`, via
+   `scene::for_each_layer_ordered()` (`src/scene/DESIGN.md`).
+
+Each hit's texture is resolved/GPU-uploaded lazily via
+`imgui_renderer::get_or_load_texture()`, cached on the `texture_asset`
+instance so later frames skip the lookup.
+
+**Post-process.** `"gamma"` is applied as the composite's
+`ImGui::Image()`/`ImageWithBg()` tint color (`ImVec4(gamma, gamma, gamma,
+1.0)`) rather than a backend-specific texture-color-mod call — ImGui's tint
+parameter is itself a per-vertex color multiply over the sampled texture,
+giving the identical effect while keeping `render_viewport` backend-
+agnostic. This is a flat per-channel brightness approximation, not true
+per-pixel gamma correction.
+
+**Frame events.** `render_viewport` dispatches
+`event_manager->send("scene_will_render"_key, ...)` right after
+`begin_render_target()` succeeds, before the draw loop, and
+`"scene_rendered"_key` right after `end_render_target()` (see
+`src/events/DESIGN.md`). A session with more than one `Viewport` fires both
+channels once per `Viewport` per frame, not once per frame session-wide.
+
+## Deferred pipeline (`render_viewport_deferred()`)
+
+Used when `"render_mode"` is `"Deferred"`. Adds two things the forward
+path's fixed-function `SDL_Renderer`/`web_renderer` APIs cannot express:
+dynamic per-scene lighting (needs a real per-pixel `N·L` shader) and real
+depth-based overlap resolution (needs an actual depth buffer/depth test,
+so two quads overlapping in world XY, e.g. a character partly behind a
+tree, interleave correctly regardless of scene-traversal draw order).
+
+### `deferred_capable_renderer` — a genie-owned interface
+
+`src/render/deferred_renderer.hpp` defines a small, pure-abstract interface
+implemented by both `sdl3_gpu_renderer` and `web_deferred_renderer`
+alongside `wish::imgui_renderer`. It is genie-owned, not a wish change:
+`wish::renderer` is already a fully public-virtual abstract base with no
+special-casing anywhere in `wish::server`/`wish::standalone` (both accept a
+plain `std::unique_ptr<renderer>`), so a new backend is just an ordinary
+subclass — no changes to `extern/wish` were needed for either backend.
+
+```cpp
+using gpu_target_group = void*;   // opaque: a bound set of color+depth attachments
+using gpu_pipeline_id  = void*;   // opaque: a compiled graphics pipeline
+
+class deferred_capable_renderer {
+ public:
+  virtual ~deferred_capable_renderer() = default;
+  virtual gpu_target_group begin_gpu_pass(const gpu_pass_desc&) = 0;
+  virtual void end_gpu_pass() = 0;
+  virtual gpu_pipeline_id create_gpu_pipeline(const gpu_pipeline_desc&) = 0;
+  virtual void draw_gpu(gpu_pipeline_id, const void* vertex_data, int vertex_count,
+      const uint16_t* indices, int index_count, const std::vector<ImTextureID>& textures,
+      const void* uniform_data = nullptr, size_t uniform_bytes = 0) = 0;
+  virtual ImTextureID gpu_target_texture(gpu_target_group, int color_index) = 0;
+  virtual ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) = 0;
+};
+```
+
+Also declares a small dynamic-texture extension (`create_dynamic_texture()`/
+`update_dynamic_texture()`/`dynamic_texture_handle()`/
+`destroy_dynamic_texture()`) used by video playback to upload a per-frame
+CPU RGBA buffer each tick — see [../video/DESIGN.md](../video/DESIGN.md) for
+why its handle type is distinct from `ImTextureID` and how it's driven.
+
+It knows nothing about "albedo," "normal," or "light" — only "N color
+attachments," "a compiled pipeline for these bytes/layout," "draw this
+vertex data." All scene-specific meaning lives in
+`render_viewport_deferred()`, which `dynamic_cast`s the active
+`wish::imgui_renderer&` to this interface; a null result (the active
+renderer doesn't implement it) is the same safe-no-op the forward path has
+for a headless renderer.
+
+### Scene-graph inputs
+
+- **`light_component`** (`src/scene/DESIGN.md`) — world position/direction
+  derived from the owning `object`'s pose, never stored redundantly. Not
+  inserted into any spatial index (a light has no mesh cell); the lighting
+  pass below walks every light in the scene's visible layers each frame via
+  `layer::for_each_descendant()` (visits every object regardless of whether
+  it carries a mesh cell — needed since light objects have none).
+- **`material_asset::"image"`** (`src/assets/DESIGN.md`) — resolves to up
+  to three textures (albedo/normal/depth); a missing channel gets a shared
+  flat-normal/zero-depth placeholder via `create_solid_texture()` instead of
+  a shader branch, so the fragment shader always samples three textures
+  unconditionally.
+- **`pose_component::"depth"`** — the geometry pass's base depth for an
+  object's quad.
+
+### Geometry pass
+
+`begin_gpu_pass({width, height, color_count=3, depth_stencil=true})` — three
+color attachments (albedo, normal, depth-as-color) plus a real depth-stencil
+target. For each visible mesh cell: resolves the material's atlas image,
+reads `pose_component::"depth"` as the quad's base depth, builds 4 vertices
+(world → screen → clip-space NDC, `u`/`v` lerped within the resolved atlas
+sub-rect) and appends them into a batch grouped by GPU state (see
+"Draw-call batching" below) instead of issuing `draw_gpu()` per cell. The
+geometry fragment shader writes albedo·tint / normal / `base_depth +
+depth_offset` to the three color targets *and* that summed value as the
+real fragment depth output (`gl_FragDepth`) — the mechanism that makes
+overlapping quads interleave by actual depth instead of draw order.
+
+**Known limit: no world-space near/far depth normalization.** Depth is
+written directly to `gl_FragDepth` with no remapping step; an
+out-of-`[0,1]` value clamps and can fail the depth test against the clear
+value. Every `pose_component::"depth"` feeding this pipeline must currently
+stay within roughly `[0, 1]` minus the depth channel's own maximum sampled
+offset. A real fix would normalize world/scene depth into `[0,1]` via a
+configured near/far range before the final write.
+
+### Lighting pass
+
+`begin_gpu_pass({width, height, color_count=1, depth_stencil=false})`.
+Collected lights (capped array of 16 — scoped the same way
+`light_component` itself has no spatial index, since dynamic per-scene
+lighting at this scale doesn't need one) are packed into a uniform struct
+alongside the camera's position/zoom/viewport size (so the lighting
+fragment shader can reconstruct each pixel's world XY from screen UV). A
+full-screen quad samples the geometry pass's three G-buffer textures plus
+this uniform buffer; the fragment shader sums each light's `N·L`-weighted,
+range-attenuated contribution.
+
+**Composite**: identical tail to the forward path —
+`ImGui::ImageWithBg(lit_tex, ..., tint_col=(gamma,gamma,gamma,1))`, the same
+gamma post-process. `"scene_will_render"` dispatches before the geometry
+pass; `"scene_rendered"` dispatches after *both* passes complete.
+
+### Shaders
+
+Four GLSL `#version 450` sources (`src/imgui/shaders/*.glsl`):
+`geometry.vert/frag.glsl`, `lighting.vert/frag.glsl`. Compiled to SPIR-V at
+build time via `glslc` and embedded as C++ byte arrays
+(`cmake/CompileShader.cmake`/`cmake/bin2header.cmake`); `genie_shaders.hpp/.cpp`
+wraps the generated headers so `genie_ui_renderer.cpp` never references
+build-directory paths directly. Uniform structs (`gpu_light_uniform`, etc.)
+are hand-packed to match each shader's `std140` layout by construction
+(verified via `static_assert` on struct size) — there is no automated
+cross-check between the two independently-maintained layouts; keep them in
+sync by hand if either changes.
+
+## Renderer backends
+
+### `sdl3_gpu_renderer` (`sdl3_gpu_renderer.hpp/.cpp`)
+
+`class sdl3_gpu_renderer : public wish::imgui_renderer, public
+deferred_capable_renderer` — a fully generic `wish::renderer` built on
+`SDL_GPU` (SDL3's explicit graphics API: `SDL_GPUDevice`, MRT color
+attachments, a real depth-stencil target). Implements the ordinary
+`renderer`/`imgui_renderer` contract (`setup()`/`teardown()`,
+`should_quit()`/`poll_events()`, `begin_frame()`/`end_frame()`,
+`get_or_load_texture()`, `get_or_load_font()`) plus the five
+`deferred_capable_renderer` methods against
+`SDL_CreateGPUShader`/`SDL_CreateGPUGraphicsPipeline`/
+`SDL_BeginGPURenderPass`/`SDL_DrawGPUIndexedPrimitives`, with pipeline/pass
+creation keyed by an FNV-1a content hash so repeated per-frame calls reuse
+cached objects instead of recreating them. G-buffer color targets use
+`R8G8B8A8_UNORM`; the depth-stencil target uses `D32_FLOAT`.
+`begin_render_target()`/`end_render_target()`/`flush_draw_list()` (the
+forward-only virtuals) are left at the base no-op — not required for
+deferred rendering. Gated behind `GENIE_ENABLE_SDL3_GPU` (default `ON`).
+
+### `web_deferred_renderer` (`web_deferred_renderer.hpp/.cpp`)
+
+Brings deferred rendering to the browser (`--renderer web_deferred`) via
+WebGL2 multiple-render-targets (`gl.drawBuffers`) and a real depth-stencil
+renderbuffer — preferred over WebGPU since it's the same API family the
+existing forward/ordinary-widget path already depends on, with no need to
+verify WebGPU availability in the automation module's headless Chromium.
+Subclasses `wish::imgui_renderer` directly (not `wish::web_renderer`, whose
+frame/texture-streaming orchestration has no protected/virtual extension
+seam) and `deferred_capable_renderer`; reuses wish's public
+`web/civetweb_server.hpp` and `web/draw_protocol.hpp` unmodified for its
+HTTP/WebSocket listener and ordinary-widget streaming.
+
+Adds two new wire message types (`GEOMETRY_DRAW`, `LIGHTING_DRAW`,
+`src/render/web_gbuffer_protocol.hpp/.cpp`) in a disjoint byte range on the
+same WebSocket connection, each carrying its target group's id/width/height
+so the browser client (`resources/embedded/web_deferred/client.js`)
+lazily allocates/resizes that group's framebuffer.
+
+**Fixed-function, not dynamically compiled.** Only two pipelines ever exist
+(geometry, lighting), so `create_gpu_pipeline()` doesn't compile anything —
+it returns a stable id tagged by pipeline kind, and the JS client hardcodes
+both GLSL ES 300 programs at startup, always using them regardless of what
+`gpu_shader_desc` a call carried. **Consequence: a material's custom
+fragment logic has no visual effect on `web_deferred`** — it always renders
+through the built-in fixed geometry shader on this backend (see "Material
+shaders" below). This is why the texture binding order is "fixed three,
+then appended" rather than freely reorderable: the JS client always binds
+`texture_ids[0..2]` as albedo/normal/depth no matter what a pipeline was
+created with.
+
+Texture ids share one 32-bit namespace: `gpu_target_texture()` encodes
+`(group_id, color_index)` with the top bit set, disambiguating a G-buffer
+attachment from an ordinary uploaded texture id (always small). No
+persistent browser resource cache, no OS clipboard bridging, and no ordinary
+offscreen-target support (mirroring `sdl3_gpu_renderer`'s identical choice).
+Carries the same `#ifdef WISH_AUTOMATION_ENABLED`-gated hooks
+`wish::web_renderer` has, so `AutomationClient` works against a
+`Deferred`-mode `Viewport` exactly as it does against a `Forward`-mode one.
+Gated behind `GENIE_ENABLE_WEB_DEFERRED` (default `ON`, requires
+`WISH_ENABLE_WEB=ON`).
+
+## Per-cell image resolution order
+
+Both draw loops resolve a mesh cell's albedo/normal/depth texture through a
+fixed precedence chain, highest first: `video_component` (see
+[../video/DESIGN.md](../video/DESIGN.md)) → `animated_mesh_component` (see
+[../animation/DESIGN.md](../animation/DESIGN.md)) → `material_component`
+(the baked-atlas path documented above). Whichever image-producing component
+is present on an object wins; click-to-select picking uses the identical
+order so picking always samples whatever image is actually on screen.
+
+## Quad-tree culling (`src/spatial/quad_tree.hpp`)
+
+`template <typename T> class quad_tree` — a generic, reusable AABB-keyed
+spatial index (not mesh-cell-specific; also usable for future collision
+broad-phase). A loose quadtree of heap-allocated nodes; each inserted entry
+is identified by an opaque monotonically-increasing `uint64_t` id (not a
+raw pointer, which would dangle if a node were freed/reallocated) — a side
+`unordered_map<id, node*>` makes `remove(id)` an id lookup rather than a
+tree walk.
+
+**`layer`'s render-culling instantiation** (`src/scene/DESIGN.md`) is a
+`quad_tree<mesh_cell_ref>` (`{object*, cell_index}`) indexing one entry per
+**mesh cell** (not per object — an object with a >1x1 `mesh_component` grid
+gets one AABB per cell), keyed by world-space AABB.
+
+Rebuild is lazy and **incremental**:
+- **Dirty unit is a mesh cell, not a layer** — a stale cell's id is removed
+  and reinserted at its new AABB; everything else is untouched.
+- **Dirty propagates down the subtree** — since `pose_component` transforms
+  compose down the tree, moving a parent invalidates every descendant's
+  mesh-cell AABBs too. Marking dirty means: the changed object's own cells,
+  plus a walk down its `"children"` subtree marking every descendant's
+  cells dirty as well. A leaf object touches only its own cells (the common
+  case — most moving objects are leaves); an object near the scene root
+  degrades toward a full rebuild in the worst case, but never worse than an
+  always-rebuild baseline.
+- **Rebuild pass** runs lazily on next query: walk the dirty set, remove-
+  and-reinsert each cell at its current AABB, then clear the dirty set. A
+  layer with no dirty cells since its last query is a no-op.
+
+Because the quad tree is a plain `layer` member (not `userdata`),
+`clone_into()` never touches it — a cloned `layer`'s quad tree starts
+empty/dirty like any freshly-constructed one and rebuilds from the clone's
+own (already deep-cloned) objects on first query, with no aliasing hazard
+and no custom `clone_ptr()` override needed.
+
+## Text overlay (shared, mode-agnostic — `render_text_overlay()`)
+
+`text_component`s are drawn by one function, called from **both**
+`render_viewport_forward()` and `render_viewport_deferred()` right after
+each mode's own composite call — the concrete instance of the render-mode
+parity policy: there is no separate "deferred text" implementation to keep
+in sync, and a third render mode added later only needs the same call added
+after its own composite.
+
+**Why an overlay, not baked into either path's offscreen texture.** Baking
+text into either path would mean building a whole new font-atlas-sampling
+GPU shader pipeline for the deferred path (glyph rendering needs ImGui's own
+font atlas, inaccessible to the deferred path's custom pipelines) or adding
+brand-new render-target/flush support to `sdl3_gpu_renderer` just for this.
+Instead, `render_text_overlay()` draws directly onto the current window's
+draw list via `ImGui::GetWindowDrawList()` — the same draw list every other
+wish widget already flows through — so it needs no new GPU support anywhere.
+
+**Deliberate trade-off**: text lands *after* each path's composite, so it is
+never affected by `"gamma"` and never lit by the deferred lighting pass —
+an unlit, always-crisp overlay in both modes alike, consistently (not an
+asymmetry between them). This avoids a disproportionate amount of new GPU
+work for a cosmetic difference; revisit if a scene ever specifically wants
+text affected by scene lighting/post-process.
+
+Per-object algorithm, run once per visible layer via
+`layer::for_each_descendant()` (no quad-tree — a text label has no mesh-cell
+shape to hang an entry off of): skip if no `TextComponent` or empty text;
+resolve font (skip if unresolved or not yet GPU-uploaded); compute world AABB
+via `text_component::local_rect()` → `object::world_transform()` →
+`transform2d::transform_rect()`; cull against the camera rect; convert to
+screen space and offset by the composite image's on-screen position
+(`ImGui::GetItemRectMin()`); font pixel size = `font_asset::size` times the
+ratio of the box's on-screen height to its local height (folding in camera
+zoom, object scale, and rotation-driven AABB growth all at once — text
+visually scales with the camera and the object's transform); tint via the
+component's `r/g/b/a`; `PushClipRect()` to the box's absolute screen rect
+with `intersect_with_current_clip_rect=false` (**required, not cosmetic** —
+an ancestor's unrelated clip rect would otherwise silently discard the text
+entirely), then `AddText(..., wrap_width=box width)`, then `PopClipRect()`.
+
+## Material shaders — rendering side
+
+See [../assets/DESIGN.md](../assets/DESIGN.md) for `shader_asset`/
+`material_asset::"shader_name"`'s data model. On the rendering side, per
+mesh cell in the geometry pass: `material_asset::resolved_shader()`
+resolves the material's shader (`nullptr` falls straight back to the
+untouched built-in fixed pipeline/3-texture binding — zero behavior change
+for scenes with no shader). If present, the geometry pipeline's fragment
+stage is swapped for the shader's (only for whichever backend the shader
+supplies a usable stage for — a web-only or sdl3-only shader falls back to
+the built-in fragment shader on the backend it doesn't cover);
+`create_gpu_pipeline()` on both backends already content-hashes shader
+bytecode for its cache key, so no cache-layer change was needed. Texture
+bindings are albedo/normal/depth first (0-2, always, identical to the
+no-shader path), then one entry per declared shader texture (3+). Declared
+params are packed into a std140-layout uniform buffer — `Custom` reads the
+material's `"shader_params"`; every other usage is computed fresh from
+camera/viewport/the scene's primary light.
+
+**`web_deferred_renderer` is fixed-function** (see above) — a material's
+custom fragment logic and `"params"` have no visual effect there today; the
+web wire protocol doesn't even carry uniform bytes for a `GEOMETRY_DRAW`
+message. This is a real, current limitation, not an oversight — bringing
+genuine per-material shaders to `web_deferred` needs dynamic WebGL2 program
+compilation and a wire-protocol extension, not yet implemented.
+
+## Draw-call batching
+
+**Forward path.** ImGui already merges consecutive `AddImageQuad()` calls
+sharing one texture into a single `ImDrawCmd`. Within each layer (layer
+order itself stays back-to-front — layers are still the real compositing
+boundary in forward mode, which has no depth buffer), the query result is
+collected into resolved per-cell draw data, `std::stable_sort`ed by resolved
+albedo texture id, then emitted in that order — consistent with the
+existing "no particular guaranteed order" contract for objects within one
+layer.
+
+**Deferred path** — the larger win, needing no interface change:
+`draw_gpu()` already accepted an arbitrary vertex/index count, it was only
+ever *called* one quad at a time. A `geometry_batch_key` (pipeline id +
+resolved texture ids + uniform bytes, FNV-1a hashed) accumulates every
+visible quad's vertices/indices into a shared batch instead of calling
+`draw_gpu()` per quad, starting a new chunk of the same key once appending
+would exceed the 16-bit index limit (`kMaxQuadsPerBatch = 16000`). Because
+the deferred path's overlap correctness comes from a real depth test rather
+than draw order, quads can be freely reordered and merged **across layers**,
+not just within one — a strictly larger batching opportunity than forward
+gets. One `draw_gpu()` call is issued per accumulated batch after the full
+scene walk. `web_deferred_renderer`'s `draw_gpu()` override already forwards
+the same generic vertex/index vectors into its wire encoder, so this
+collapses per-quad `GEOMETRY_DRAW` messages into one-per-batch with no
+changes needed on that backend.
+
+Per-vertex tint in the deferred path and true GPU instancing remain out of
+scope — a shared vertex buffer per batch already collapses the bottleneck
+this targeted (draw-call count / distinct GPU states), not per-vertex
+bandwidth.

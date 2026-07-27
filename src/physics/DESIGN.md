@@ -1,0 +1,331 @@
+# src/physics — physics & collision
+
+See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+
+## Scope and library choice
+
+genie's physics is built on [Box2D v3](https://box2d.org) (`extern/box2d`,
+genie's own submodule — like miniaudio, wish has no use for it). Box2D v3's
+id-based C API (`b2WorldId`/`b2BodyId`/`b2ShapeId` opaque handles) is what
+every reference below means by "Box2D." It is vendored via
+`add_subdirectory(extern/box2d)` in the root `CMakeLists.txt`; its own
+`CMakeLists.txt` already guards its samples/unit-tests/benchmarks/docs behind
+`if(PROJECT_IS_TOP_LEVEL)`, which is false here, so no `CACHE FORCE`
+overrides are needed (unlike miniaudio).
+
+**Every genie CMake target touching Box2D links it `PRIVATE`.** No
+`<box2d/...>` header is included outside `src/physics/physics_manager.cpp` —
+the same pimpl discipline `audio_manager` established for miniaudio
+(`src/audio/DESIGN.md`). `physics_manager::impl` is an opaque, forward-declared
+struct defined only in that translation unit.
+
+## `rigidbody_component` (`src/scene/rigidbody_component.hpp/.cpp`)
+
+A `component` (`src/scene/DESIGN.md` for the base pattern) that configures a
+Box2D body + shape for the owning `object`. Fields: `"body_type"` (`key_t`,
+`"Static"_key`/`"Dynamic"_key`/`"Kinematic"_key`, mapped to `b2BodyType`),
+`"shape"` (`key_t`, `"Box"_key`/`"Circle"_key`), box `"width"`/`"height"` or
+circle `"radius"`, material fields `"density"`/`"friction"`/`"restitution"`
+(defaulted to match Box2D's own `b2DefaultShapeDef()` values — `1.0`/`0.6`/
+`0.0` — rather than inventing new defaults), `"fixed_rotation"`,
+`"gravity_scale"`, `"linear_damping"`/`"angular_damping"`.
+
+**Holds zero live engine state** — no `b2BodyId` is ever stored on the
+component, the same principle `audio_source` follows for its live `ma_sound`.
+`physics_manager` owns the id-keyed (`object::"id"`) map from object to live
+body. A component holding no handle also has nothing for a duplicated clone
+id to corrupt.
+
+**Commands, not direct calls.** `set_linear_velocity(x, y)`/
+`apply_linear_impulse(x, y)` only write plain fields
+(`"pending_velocity_x"/"pending_velocity_y"` + `"velocity_request_id"`,
+`"pending_impulse_x"/"pending_impulse_y"` + `"impulse_request_id"`) and bump a
+monotonic request id — mirroring `audio_source::"play_request_id"` — rather
+than touching Box2D directly. This is a hard requirement, not just style
+consistency: **Box2D is not internally thread-safe** (unlike miniaudio, which
+`audio_manager` relies on for genuine concurrent access), so no `b2*` call may
+ever happen outside `physics_manager`'s own stepping.
+`"velocity_x"/"velocity_y"` are the read-only counterpart, overwritten every
+tick from `b2Body_GetLinearVelocity()` for observability/scripting — a plain
+write to them is inert.
+
+## `physics_manager` (`src/physics/physics_manager.hpp/.cpp`)
+
+Per-session singleton (mirrors `asset_manager`/`scene_manager`/
+`event_manager`/`editor_manager`/`audio_manager`), registered
+`"__GeniePhysicsManager"`, reachable as `genie::context::physics_manager`.
+Constructed via `physics_manager::instantiate(event_manager_ptr)`, taking the
+session's `event_manager` as a constructor dependency so collision/trigger
+events can be published as they're discovered.
+
+**One `b2WorldId` per scene, not per session.** `scene_manager` can hold
+several independent scenes at once; unlike audio's single mixed output,
+there's no reason to co-simulate unrelated scenes in one Box2D world. Each
+scene gets its own world, created lazily on first `tick()`/`debug_step()` for
+that scene name. A scene never rendered by any `Viewport` is simply never
+simulated. A scene rendered by two `Viewport`s is stepped twice per frame —
+the same accepted per-`Viewport`-per-frame limitation `audio_manager` already
+has (see Known limitations).
+
+**Fixed timestep, decoupled from the render framerate.** As with audio, there
+is no separate per-session tick outside rendering, so `physics_manager` keeps
+its own `std::chrono::steady_clock`-based accumulator per scene and steps
+Box2D in fixed `1/60s` sub-steps (`b2World_Step(world, 1.0f/60.0f, 4)`,
+matching [hello.html](https://box2d.org/documentation/hello.html)'s own
+recommended `timeStep`/`subStepCount`), capped at 5 steps per `tick()` call to
+avoid a stall turning into a catch-up spiral. `tick()` is the real per-frame
+hook, called from both `render_viewport_forward()`/`render_viewport_deferred()`
+right before `audio_manager->tick()` (so a body that moved this frame is
+already at its post-step position by the time audio reads
+`world_transform()` for spatialization) — the same "one function, called from
+both render modes" shape every other per-frame hook uses. `debug_step(scene&,
+float dt_seconds)` is a test-only entry point that steps once, immediately,
+by an exact `dt_seconds`, bypassing the accumulator entirely — every
+behavioral test in `genie_physics_tests` uses this instead of real sleeping.
+
+**Body lifecycle**, once per fixed sub-step (`run_one_step()`), mirroring
+`audio_manager::tick()`'s shape:
+1. `sync_pre_step()` walks the scene (`for_each_layer_ordered()` +
+   `for_each_descendant()`, skipping invisible layers) looking for
+   `RigidbodyComponent`/`TriggerComponent`. A newly-seen rigidbody object gets
+   a body created from its **current world transform** (position + rotation
+   from `world_transform()`, not `pose_component`'s local fields — Box2D
+   bodies are top-level, not parented) and its `rigidbody_component` fields;
+   an already-tracked one gets its material/body fields re-applied
+   unconditionally (cheap and simple — see Known limitations) and any new
+   velocity/impulse command applied via the request-id comparison. This same
+   walk rebuilds `world_state::current_objects` (`key_t -> object*`), used
+   later the same step to resolve a sensor event back to an `object&` (see
+   Trigger volumes).
+2. `event_manager::dispatch({"before_physics"_key})` — immediately before
+   stepping, giving other systems a defined checkpoint to react right before
+   this exact sub-step.
+3. `b2World_Step()`.
+4. `sync_post_step()` walks the scene again, writing each **non-Static**
+   body's post-step position/rotation back into `pose_component` via its
+   dirty-tracking setters (so quad-tree culling stays correct,
+   `src/render/DESIGN.md`) and velocity into
+   `rigidbody_component::"velocity_x"/"velocity_y"`. Deliberately *not*
+   resolved via `scene::find_object()` — that index is only populated by an
+   explicit `reindex_objects()` call a hand-built scene may never have made —
+   so both walks traverse the tree directly instead.
+5. Any previously-tracked object this step's walk didn't visit is evicted —
+   self-healing, mirroring `audio_manager`'s identical eviction of stale
+   `live_sources`, no cooperation needed from any object-removal code path.
+6. `publish_contact_events()` / `publish_sensor_events()` (see Collision
+   events, Trigger volumes).
+
+**Coordinate conventions.** genie's world is Y-down, matching screen space —
+the opposite of Box2D's own `b2DefaultWorldDef()` gravity assumption, `{0,
+-10}` (Y-up). `physics_manager` overrides this to `{0, +10}` per world so a
+`Dynamic` body actually falls down the screen. Rotation needs no such
+correction: both `transform2d::from_trs()`/`compose()` and Box2D's
+`b2Rot`/`b2MakeRot` build the same standard `[[c,-s],[s,c]]` matrix, so
+`b2Body_GetRotation()` → `b2Rot_GetAngle()` (radians) feeds directly into
+`pose_component::set_rotation()` with no sign flip. A body's initial rotation
+is recovered from its world transform the same way: `atan2(m10, m00)`.
+
+**Scale is baked into the shape at body-creation time, not tracked live.**
+Box2D bodies are rigid (position + rotation only, no live non-uniform
+scale). At creation, `physics_manager` extracts the object's current world
+scale as the two composite-matrix column lengths (`sqrt(m00² + m10²)`,
+`sqrt(m01² + m11²)`) — exact for the rotation+scale compositions
+`from_trs()`/`compose()` ever produce — and pre-multiplies it into the box
+half-extents / circle radius passed to `b2MakeBox()`/`b2CreateCircleShape()`.
+See Known limitations.
+
+**Body → object-id resolution via Box2D's own `userData`.** Both
+`b2BodyDef`/`b2ShapeDef` carry a `void* userData`, expressly for this
+purpose. `object::"id"` (a `bison::key_t`, i.e. a `uint32_t` hash) is packed
+directly into that pointer at creation
+(`reinterpret_cast<void*>(static_cast<std::uintptr_t>(id.id))`) — safe on
+every genie target (all 64-bit) — giving contact/sensor-event resolution an
+O(1) lookup with no separate reverse map to maintain.
+
+### Test-only introspection
+
+`debug_live_body_count(scene&)`, `debug_live_trigger_count(scene&)`,
+`debug_body_position(scene&, key_t)`, `debug_body_rotation(scene&, key_t)` —
+mirror `audio_manager`'s `debug_*` hooks exactly, same "test-only, not part
+of the real gameplay API" contract.
+
+## Collision events
+
+Box2D computes contact begin/end-touch events internally
+(`b2ShapeDef::enableContactEvents`, set unconditionally `true` for every
+rigidbody shape — there is no per-rigidbody opt-out field). After each
+`b2World_Step()`, `physics_manager` drains `b2World_GetContactEvents()`'s
+begin/end arrays and, for each, resolves both shapes' object ids (via
+`userData`) and publishes a `"collision_begin"_key`/`"collision_end"_key`
+event **per side** through `event_manager::send()` — `source_id` = one
+object's id, `params["other_id"]` = the other's — so each object's own
+subscribers see the collision from their own point of view (generic pub/sub
+mechanism: `src/events/DESIGN.md`). This is what makes collision detection a
+genie-level, script-visible feature rather than an internal solver detail.
+
+`event_manager::dispatch()` is caller-driven and never invoked implicitly by
+`send()`, and no other genie call site dispatches a physics-specific
+channel, so `physics_manager` also dispatches
+`{"collision_begin"_key, "collision_end"_key}` itself, immediately after
+sending, right within the same `tick()`/`debug_step()` call. Without this, a
+queued collision event would sit undelivered forever.
+
+## Wiring
+
+`genie::context` holds `physics_manager_ptr physics_manager`; both
+`genie::server::on_session_created()`/`on_create_object()` and
+`genie::standalone`'s equivalents construct/special-case it exactly like the
+other session services, right after `audio_manager` (so it can take the
+already-constructed `event_manager` as a dependency). `register_engine_classes()`
+registers `rigidbody_component`/`trigger_component` in the component block
+and `physics_manager` in the manager block, after `audio_manager`.
+
+## Known limitations
+
+- **Runtime `pose_component` scale changes after body creation don't affect
+  an already-created collider.** Scale is baked into the shape once, at
+  creation — Box2D has no live non-uniform-scale concept for a rigid body. A
+  script that rescales an object with an existing live body will see its
+  render quad resize but its collider stay the original size. This applies
+  identically to a trigger's sensor shape.
+- **A scene rendered by more than one `Viewport` is stepped once per
+  `Viewport` per frame** (simulated faster than real time), the same
+  accepted limitation `audio_manager` has for a multi-viewport session
+  ticking audio multiple times per frame.
+- **Only `"Box"`/`"Circle"` shapes.** Box2D's polygon/capsule/segment/chain
+  shapes, and per-shape collision filtering (`b2ShapeDef`'s filter fields),
+  are real capabilities not exposed as component fields yet.
+- **`rigidbody_component`'s material fields are re-applied unconditionally
+  every sub-step rather than change-detected.** Cheap and simple, but means a
+  script mutating `"friction"` (etc.) takes effect on the very next sub-step,
+  not necessarily the same render frame it was written in.
+- **Runtime `"body_type"` changes are not applied to an existing body.**
+  Changing `"Static"`↔`"Dynamic"`↔`"Kinematic"` after a body already exists
+  has no effect until the object is removed and re-added to the scene (which
+  recreates the body from scratch).
+- **`bison::key_t`'s width vs. `void*`** — the `userData`-packing trick is
+  safe on every current genie target (`hash_t = uint32_t`), but a future
+  64-bit-hash `key_t` would need a fallback (an explicit reverse map) to keep
+  working.
+
+## Trigger volumes (`trigger_component`)
+
+A trigger is a shape that detects overlap without ever producing a collision
+*response* — the "invisible pickup zone" / "damage hitbox" /
+"level-transition volume" pattern. Box2D v3's primitive for this is a
+**sensor shape** (`b2ShapeDef::isSensor`), which generates its own begin/
+end-touch overlap events (`b2World_GetSensorEvents()`) completely separate
+from the ordinary contact/collision-response system. `trigger_component`
+(`src/scene/trigger_component.hpp/.cpp`, a `component` per
+`src/scene/DESIGN.md`) and `physics_manager` create/track/simulate a
+dedicated sensor body for it, alongside — not instead of — a
+`rigidbody_component`'s ordinary body.
+
+**Fields**, mirroring `rigidbody_component`'s own shape fields (`"shape"` —
+`"Box"_key`/`"Circle"_key`, `"width"`/`"height"`, `"radius"`) but with no
+`"body_type"` or material fields: a trigger is always a sensor, never
+something the solver applies forces to, so density/friction/restitution/
+gravity_scale/damping are all meaningless for it. Like `rigidbody_component`,
+it holds zero live engine state — no `b2BodyId` on the component itself;
+`physics_manager` tracks live trigger bodies in their own map
+(`world_state::triggers`), independent of `world_state::bodies`.
+
+**A trigger's dedicated body is always `b2_staticBody`, and position sync
+runs the *opposite* direction from a rigidbody's.** A `Dynamic`/`Kinematic`
+rigidbody's body is simulated by Box2D and synced *back* into
+`pose_component` every sub-step. A trigger has no mass and is never something
+Box2D computes a position for — its owning object's `pose_component` (itself
+possibly script/animation-driven, not physics-driven) is always the
+authority, so `physics_manager` instead calls `b2Body_SetTransform()` to push
+the object's *current* `world_transform()` onto the trigger's body, every
+sub-step. `b2Body_SetTransform()` is documented as "fairly expensive" (a
+teleport, re-scanning the broad-phase), so this is skipped whenever the
+transform hasn't changed since the last sub-step (a plain float comparison,
+no Box2D call) — most triggers in a typical scene are stationary zones, not
+moving objects, unlike `rigidbody_component`'s material fields, which
+unconditionally reapply every sub-step regardless of change (an accepted
+cost there because those are cheap setters, not a documented-expensive
+teleport).
+
+**An object needs no `RigidbodyComponent` to have a trigger** — the two are
+tracked in `physics_manager`'s own independent maps
+(`world_state::bodies`/`::triggers`), both keyed by `object::"id"`, so a pure
+"zone" object with only a `TriggerComponent` works exactly like the common
+pickup/level-transition-volume case, and an object may carry *both*
+components at once (their own independent bodies, e.g. a player's solid
+rigidbody plus a separate "hurtbox" trigger) without either interfering with
+the other.
+
+**Both sides of an overlap are notified through two independent,
+complementary paths** — this is what makes a trigger different from a plain
+`"collision_begin"`/`"collision_end"` contact, which only ever goes through
+`event_manager`:
+
+1. **Direct bison method calls**, in-process, no RMI/event_manager involved:
+   `physics_manager` calls `"on_enter"_key`/`"on_exit"_key` (params:
+   `"other_id"` (`key_t`)) on *both* the object carrying the
+   `TriggerComponent` and the object whose shape entered/exited it, via
+   plain `bison::dynamic::call()`. Neither object is required to define
+   these methods — `physics_manager` checks `findMethod()` first and
+   silently skips the call if absent, so this is opt-in per object, not a
+   contract every `object` must implement. An object "registers" for the
+   callback the same way any bison object gains a method: a scripted
+   `object` subclass adding `on_enter`/`on_exit` via `addMethod()` in its own
+   `register_*()` function (`object.hpp`'s "Subclassing for
+   scripting/extension" section), or a one-off per-instance
+   `obj.addMethod("on_enter"_key, method{...})` call with no subclass at
+   all.
+2. **`event_manager` channels** — `"trigger_enter"_key`/`"trigger_exit"_key`,
+   one event per side (`source_id` = one object's id, `params["other_id"]` =
+   the other's), published and dispatched by `physics_manager` the same way
+   (and at the same point) `"collision_begin"`/`"collision_end"` are. For
+   code that isn't either object itself (a HUD, a quest tracker) but still
+   wants to react to one specific object entering/exiting a trigger, via
+   `event_manager::subscribe()` (`src/events/DESIGN.md`).
+
+Both paths fire from the same resolved pair of object ids, computed once per
+overlap — neither is "the" source of truth over the other; an object can use
+either, both, or neither.
+
+**Both shapes of an overlap must have `enableSensorEvents` set** — Box2D's
+own requirement (not just the sensor side) — so `create_body()`'s rigidbody
+shapes also set `shape_def.enableSensorEvents = true` unconditionally, the
+same way `enableContactEvents` is always on: otherwise an ordinary rigidbody
+shape would be invisible to any trigger's sensor query, silently.
+
+**Resolving a sensor/visitor shape id back to an `object&`** (needed for the
+bison method call, not just the event's `source_id`/`other_id` `key_t`
+values) reuses the same pattern `sync_pre_step()`/`sync_post_step()` use to
+avoid a `scene::find_object()` dependency: `world_state` holds a
+`current_objects` map (`key_t -> object*`), rebuilt every `sync_pre_step()`
+call from the same tree walk that creates/resyncs bodies and triggers, and
+consulted later in the same step when sensor events are drained.
+
+**Sensor-vs-sensor overlap deduplication.** Box2D's sensor system runs each
+registered sensor shape's own independent query, so two overlapping
+`TriggerComponent`s each report the *same* physical overlap from their own
+side: one `b2SensorBeginTouchEvent` with `(sensor=A, visitor=B)`, a second
+with `(sensor=B, visitor=A)`. Naively processing both would call
+`on_enter`/send `"trigger_enter"` **twice** per side instead of once.
+`publish_sensor_events()` deduplicates by unordered object-id pair (a
+combined `uint64_t` key, min id in the low 32 bits, max in the high 32)
+within one step's batch, separately for begin and end, so each overlap —
+trigger-vs-trigger or trigger-vs-ordinary-rigidbody alike — notifies each
+side exactly once. A trigger overlapping an ordinary (non-sensor) shape only
+ever produces the one event Box2D's sensor system generates for it in the
+first place, so the dedup set is a no-op there; it only actually collapses
+anything in the trigger-vs-trigger case.
+
+**Not covered yet**: no per-trigger opt-out for which specific shapes it
+should notice (Box2D's collision filter fields exist on `b2ShapeDef` but
+aren't exposed as `trigger_component` fields); the same runtime-scale-change
+limitation documented above for rigidbody colliders applies identically to a
+trigger's shape (baked in at creation).
+
+## See also
+
+- [../scene/DESIGN.md](../scene/DESIGN.md) — the `component`/`object` pattern
+  `rigidbody_component`/`trigger_component` follow, and `pose_component`'s
+  dirty-tracking setters used to sync simulated positions back to the scene.
+- [../events/DESIGN.md](../events/DESIGN.md) — the `event_manager` pub/sub
+  mechanism used to publish collision and trigger events.
