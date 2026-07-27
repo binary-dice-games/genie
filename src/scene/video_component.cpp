@@ -99,15 +99,18 @@ void register_video_component() {
           attr<Description>("Distance beyond which volume no longer attenuates further."),
           attr<Category>("Spatialization")});
   proto->addField(
-      "alpha_mode"_key,
+      "channel_layout"_key,
       field{
           "None"_key,
-          attr<DisplayName>("Alpha Mode"),
-          attr<Description>("How to derive transparency from the decoded frame: \"None\" (opaque), "
-                            "\"SideBySideRightIsMask\" (left half color, right half a grayscale "
-                            "alpha mask), or \"StackedBottomIsMask\" (top half color, bottom half "
-                            "a grayscale alpha mask). Most video codecs carry no alpha channel, "
-                            "so this packed convention is how transparent video is authored."),
+          attr<DisplayName>("Channel Layout"),
+          attr<Description>("How the decoded frame is split into a grid of cells feeding the "
+                            "material system's albedo/alpha/normal/depth channels: \"None\" (1x1, "
+                            "opaque color only), \"SideBySideRightIsMask\" (1x2, left color/right "
+                            "alpha mask), \"StackedBottomIsMask\" (1x2, top color/bottom alpha "
+                            "mask), or \"Grid2x2\" (2x2: top-left color, top-right alpha mask, "
+                            "bottom-left normal map, bottom-right depth). Most video codecs carry "
+                            "none of these channels natively, so this packed convention is how "
+                            "they're authored for video."),
           attr<Category>("Content")});
   proto->addField(
       "play_state"_key,

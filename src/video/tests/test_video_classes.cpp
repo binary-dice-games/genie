@@ -164,7 +164,7 @@ TEST_F(VideoClassesTest, VideoComponentFieldDefaults) {
   EXPECT_EQ((*comp)["attenuation_model"_key].as<bison::key_t>().id, "Inverse"_key.id);
   EXPECT_FLOAT_EQ((*comp)["min_distance"_key].as<float>(), 1.0f);
   EXPECT_FLOAT_EQ((*comp)["max_distance"_key].as<float>(), 1000.0f);
-  EXPECT_EQ((*comp)["alpha_mode"_key].as<bison::key_t>().id, "None"_key.id);
+  EXPECT_EQ((*comp)["channel_layout"_key].as<bison::key_t>().id, "None"_key.id);
   EXPECT_EQ((*comp)["play_state"_key].as<bison::key_t>().id, "stopped"_key.id);
   EXPECT_EQ((*comp)["play_request_id"_key].as<std::int32_t>(), 0);
 }
@@ -173,14 +173,14 @@ TEST_F(VideoClassesTest, VideoComponentClonePreservesConcreteTypeAndFields) {
   auto comp = dynamic::instantiate<genie::video_component>("genie"_key, "VideoComponent"_key);
   comp->set_video_name("clips/intro.mp4");
   (*comp)["loop"_key] = true;
-  (*comp)["alpha_mode"_key] = "SideBySideRightIsMask"_key;
+  (*comp)["channel_layout"_key] = "Grid2x2"_key;
 
   dynamic_ptr cloned = comp->clone_ptr();
   auto* cloned_comp = dynamic_cast<genie::video_component*>(cloned.get());
   ASSERT_NE(cloned_comp, nullptr);
   EXPECT_EQ((*cloned_comp)["video_name"_key].as<std::string>(), "clips/intro.mp4");
   EXPECT_TRUE((*cloned_comp)["loop"_key].as<bool>());
-  EXPECT_EQ((*cloned_comp)["alpha_mode"_key].as<bison::key_t>().id, "SideBySideRightIsMask"_key.id);
+  EXPECT_EQ((*cloned_comp)["channel_layout"_key].as<bison::key_t>().id, "Grid2x2"_key.id);
 }
 
 TEST_F(VideoClassesTest, PlayPauseStopDriveExpectedPlayState) {

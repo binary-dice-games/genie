@@ -194,23 +194,48 @@ std::optional<resolved_material_image> resolve_animated_mesh_image(wish::imgui_r
 }
 
 #ifdef GENIE_VIDEO_ENABLED
+/// @brief Creates (once, via `create_dynamic_texture()`) and updates (every
+///        call, via `update_dynamic_texture()`) the GPU texture backing
+///        @p object_id's @p channel -- the shared plumbing
+///        `resolve_video_image()` uses for each of its up to three channels
+///        (albedo always; normal/depth only when @p pixels is non-null,
+///        i.e. the track's `"channel_layout"` is `"Grid2x2"_key`).
+/// @return A null `ImTextureID` if @p pixels is null (this channel is
+///         absent for the current layout) or the handle hasn't resolved to
+///         a real `ImTextureID` yet this frame (see `resolve_video_image()`'s
+///         "not ready, skip" contract).
+ImTextureID resolve_video_channel_texture(deferred_capable_renderer& gpu, video_manager& video_mgr, key_t object_id,
+    video_manager::texture_channel channel, const std::uint8_t* pixels, int width, int height) {
+  if (!pixels)
+    return ImTextureID{};
+  void* handle = video_mgr.cached_gpu_texture(object_id, channel);
+  if (!handle) {
+    handle = gpu.create_dynamic_texture(width, height);
+    video_mgr.set_cached_gpu_texture(object_id, channel, handle);
+  }
+  gpu.update_dynamic_texture(handle, pixels);
+  return gpu.dynamic_texture_handle(handle);
+}
+
 /// @brief Resolves @p object_id's currently-decoded video frame
-///        (`video_manager::current_frame()`) into a live GPU texture,
-///        creating it once via `deferred_capable_renderer::create_dynamic_texture()`
-///        and rewriting its pixels every call thereafter via
-///        `update_dynamic_texture()` -- mirrors `resolve_animated_mesh_image()`'s
-///        shape (`normal`/`depth` always left unset, same reasoning: a
-///        video has no material/shader-system integration), but the
-///        "atlas page" this pulls from is a runtime-decoded frame instead
-///        of a baked one. Takes precedence over both `AnimatedMeshComponent`
-///        and `MaterialComponent` when present (DESIGN.md §21.2) -- an
-///        object with more than one image-producing component is unusual
-///        but not rejected; the video always wins.
+///        (`video_manager::current_frame()`) into up to three live GPU
+///        textures (albedo always; normal/depth only when the track's
+///        `"channel_layout"` is `"Grid2x2"_key`, DESIGN.md §21.4) via
+///        `resolve_video_channel_texture()` -- mirrors
+///        `resolve_animated_mesh_image()`'s shape, but the "atlas page"
+///        this pulls from is runtime-decoded rather than baked, and (unlike
+///        an animated mesh) a video genuinely can supply its own
+///        normal/depth channels, the same trio `resolve_material_image()`
+///        resolves from a baked atlas. Takes precedence over both
+///        `AnimatedMeshComponent` and `MaterialComponent` when present
+///        (DESIGN.md §21.2) -- an object with more than one
+///        image-producing component is unusual but not rejected; the video
+///        always wins.
 /// @return `std::nullopt` if @p gpu is null (the active renderer backend
 ///         doesn't implement `deferred_capable_renderer` -- video only
 ///         renders on genie's own `sdl3_gpu`/`web_deferred` backends, never
 ///         wish's plain `sdl3`/`web` ones), `video_manager` has no decoded
-///         frame yet for @p object_id, or the texture handle hasn't
+///         frame yet for @p object_id, or the albedo texture handle hasn't
 ///         resolved to a real `ImTextureID` yet this frame (the same
 ///         "not ready, skip" contract `resolve_texture()`/`resolve_font()`
 ///         use).
@@ -222,18 +247,16 @@ std::optional<resolved_material_image> resolve_video_image(
   if (!frame.rgba_pixels)
     return std::nullopt;
 
-  void* handle = video_mgr.cached_gpu_texture(object_id);
-  if (!handle) {
-    handle = gpu->create_dynamic_texture(frame.width, frame.height);
-    video_mgr.set_cached_gpu_texture(object_id, handle);
-  }
-  gpu->update_dynamic_texture(handle, frame.rgba_pixels);
-
   resolved_material_image result;
   result.uv = rect{{0.0f, 0.0f}, {1.0f, 1.0f}};
-  result.albedo = gpu->dynamic_texture_handle(handle);
+  result.albedo = resolve_video_channel_texture(*gpu, video_mgr, object_id, video_manager::texture_channel::Albedo,
+      frame.rgba_pixels, frame.width, frame.height);
   if (!result.albedo)
     return std::nullopt;
+  result.normal = resolve_video_channel_texture(*gpu, video_mgr, object_id, video_manager::texture_channel::Normal,
+      frame.normal_pixels, frame.width, frame.height);
+  result.depth = resolve_video_channel_texture(*gpu, video_mgr, object_id, video_manager::texture_channel::Depth,
+      frame.depth_pixels, frame.width, frame.height);
   return result;
 }
 #endif // GENIE_VIDEO_ENABLED

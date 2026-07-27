@@ -54,57 +54,95 @@ namespace {
 // naturally throttling itself to roughly playback rate once steady-state.
 constexpr std::size_t kMaxQueuedFrames = 4;
 
-/// @brief One decoded, alpha-composited video frame handed from the decode
-///        thread to `tick()`'s AV-sync frame selection.
+/// @brief One decoded, channel-composited video frame handed from the
+///        decode thread to `tick()`'s AV-sync frame selection. `normal`/
+///        `depth` are only ever populated (and `has_normal`/`has_depth`
+///        set) for `"Grid2x2"_key`'s channel_layout -- every other layout
+///        leaves them empty, since videos don't need those channels.
 struct decoded_frame {
-  std::vector<std::uint8_t> rgba;
+  std::vector<std::uint8_t> rgba; // Albedo, with real alpha when a mask cell exists (else opaque).
   int width = 0;
   int height = 0;
+  bool has_normal = false;
+  std::vector<std::uint8_t> normal_rgba;
+  bool has_depth = false;
+  std::vector<std::uint8_t> depth_rgba;
   // Monotonically increasing across loop restarts (DESIGN.md §21.3) --
   // never resets to 0 after the first loop, so it stays directly comparable
   // to the audio cursor's own ever-increasing "frames delivered" count.
   double pts_seconds = 0.0;
 };
 
-/// @brief Splits a decoded native-resolution RGBA frame into a smaller
-///        visible-color + alpha-mask composite per @p alpha_mode
-///        (DESIGN.md §21.4), or copies it through unchanged for `"None"`.
-void composite_alpha(const std::uint8_t* native_rgba, int native_w, int native_h, key_t alpha_mode,
+// Copies the `cell_w` x `cell_h` block starting at pixel (@p x0, @p y0) out
+// of @p native (@p native_w wide) into @p out (resized to fit) -- the
+// building block composite_channels() uses to pull one grid cell out of a
+// packed video frame, whichever channel that cell will end up feeding.
+void extract_cell(const std::uint8_t* native, int native_w, int cell_w, int cell_h, int x0, int y0,
+    std::vector<std::uint8_t>& out) {
+  out.resize(static_cast<std::size_t>(cell_w) * static_cast<std::size_t>(cell_h) * 4);
+  for (int y = 0; y < cell_h; ++y) {
+    const std::uint8_t* src_row = native + (static_cast<std::size_t>(y0 + y) * native_w + x0) * 4;
+    std::uint8_t* dst_row = out.data() + static_cast<std::size_t>(y) * cell_w * 4;
+    std::memcpy(dst_row, src_row, static_cast<std::size_t>(cell_w) * 4);
+  }
+}
+
+// Combines @p color's RGB with @p mask's luma (used as alpha -- mask is
+// grayscale, so any channel works) into one real RGBA buffer.
+void combine_color_and_mask(const std::vector<std::uint8_t>& color, const std::vector<std::uint8_t>& mask,
+    int cell_w, int cell_h, std::vector<std::uint8_t>& out) {
+  out.resize(static_cast<std::size_t>(cell_w) * static_cast<std::size_t>(cell_h) * 4);
+  for (std::size_t i = 0, n = static_cast<std::size_t>(cell_w) * static_cast<std::size_t>(cell_h); i < n; ++i) {
+    out[i * 4 + 0] = color[i * 4 + 0];
+    out[i * 4 + 1] = color[i * 4 + 1];
+    out[i * 4 + 2] = color[i * 4 + 2];
+    out[i * 4 + 3] = mask[i * 4 + 0];
+  }
+}
+
+/// @brief Splits a decoded native-resolution RGBA frame into @p out's
+///        albedo(+alpha)/normal/depth channel buffers per
+///        @p channel_layout (DESIGN.md §21.4, video_component::"channel_layout"'s
+///        doc comment for the exact grid each layout describes): a 1x1
+///        pass-through for `"None"_key`, a 1x2 color+mask split for the two
+///        `"...IsMask"_key` layouts, or a 2x2 color/mask/normal/depth split
+///        for `"Grid2x2"_key`.
+void composite_channels(const std::uint8_t* native_rgba, int native_w, int native_h, key_t channel_layout,
     decoded_frame& out) {
-  if (alpha_mode.id == "SideBySideRightIsMask"_key.id && native_w >= 2) {
+  out.has_normal = false;
+  out.has_depth = false;
+
+  if (channel_layout.id == "SideBySideRightIsMask"_key.id && native_w >= 2) {
     int w = native_w / 2;
     int h = native_h;
-    out.rgba.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
-    for (int y = 0; y < h; ++y) {
-      const std::uint8_t* color_row = native_rgba + static_cast<std::size_t>(y) * native_w * 4;
-      const std::uint8_t* mask_row = color_row + static_cast<std::size_t>(w) * 4;
-      std::uint8_t* dst_row = out.rgba.data() + static_cast<std::size_t>(y) * w * 4;
-      for (int x = 0; x < w; ++x) {
-        dst_row[x * 4 + 0] = color_row[x * 4 + 0];
-        dst_row[x * 4 + 1] = color_row[x * 4 + 1];
-        dst_row[x * 4 + 2] = color_row[x * 4 + 2];
-        dst_row[x * 4 + 3] = mask_row[x * 4 + 0]; // Mask is grayscale -- any channel works.
-      }
-    }
+    std::vector<std::uint8_t> color, mask;
+    extract_cell(native_rgba, native_w, w, h, 0, 0, color);
+    extract_cell(native_rgba, native_w, w, h, w, 0, mask);
+    combine_color_and_mask(color, mask, w, h, out.rgba);
     out.width = w;
     out.height = h;
-  } else if (alpha_mode.id == "StackedBottomIsMask"_key.id && native_h >= 2) {
+  } else if (channel_layout.id == "StackedBottomIsMask"_key.id && native_h >= 2) {
     int w = native_w;
     int h = native_h / 2;
-    out.rgba.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
-    for (int y = 0; y < h; ++y) {
-      const std::uint8_t* color_row = native_rgba + static_cast<std::size_t>(y) * native_w * 4;
-      const std::uint8_t* mask_row = native_rgba + static_cast<std::size_t>(y + h) * native_w * 4;
-      std::uint8_t* dst_row = out.rgba.data() + static_cast<std::size_t>(y) * w * 4;
-      for (int x = 0; x < w; ++x) {
-        dst_row[x * 4 + 0] = color_row[x * 4 + 0];
-        dst_row[x * 4 + 1] = color_row[x * 4 + 1];
-        dst_row[x * 4 + 2] = color_row[x * 4 + 2];
-        dst_row[x * 4 + 3] = mask_row[x * 4 + 0];
-      }
-    }
+    std::vector<std::uint8_t> color, mask;
+    extract_cell(native_rgba, native_w, w, h, 0, 0, color);
+    extract_cell(native_rgba, native_w, w, h, 0, h, mask);
+    combine_color_and_mask(color, mask, w, h, out.rgba);
     out.width = w;
     out.height = h;
+  } else if (channel_layout.id == "Grid2x2"_key.id && native_w >= 2 && native_h >= 2) {
+    int w = native_w / 2;
+    int h = native_h / 2;
+    std::vector<std::uint8_t> color, mask;
+    extract_cell(native_rgba, native_w, w, h, 0, 0, color);            // Top-left.
+    extract_cell(native_rgba, native_w, w, h, w, 0, mask);              // Top-right.
+    extract_cell(native_rgba, native_w, w, h, 0, h, out.normal_rgba);   // Bottom-left.
+    extract_cell(native_rgba, native_w, w, h, w, h, out.depth_rgba);    // Bottom-right.
+    combine_color_and_mask(color, mask, w, h, out.rgba);
+    out.width = w;
+    out.height = h;
+    out.has_normal = true;
+    out.has_depth = true;
   } else {
     out.rgba.assign(native_rgba, native_rgba + static_cast<std::size_t>(native_w) * native_h * 4);
     out.width = native_w;
@@ -157,16 +195,28 @@ struct video_track {
 
   // Render-thread-owned "currently displayed" frame -- current_frame()
   // reads this; only tick()'s frame-selection step ever writes it.
+  // front_normal_rgba/front_depth_rgba share front_width/front_height with
+  // front_rgba (every layout's grid cells are equal-sized) and are only
+  // ever populated when front_has_normal/front_has_depth is true (i.e. this
+  // track's channel_layout is "Grid2x2"_key).
   std::vector<std::uint8_t> front_rgba;
   int front_width = 0;
   int front_height = 0;
   std::uint64_t front_version = 0;
+  bool front_has_normal = false;
+  std::vector<std::uint8_t> front_normal_rgba;
+  bool front_has_depth = false;
+  std::vector<std::uint8_t> front_depth_rgba;
 
   bool finished = false; // True once a non-looping video has held its last frame.
   key_t last_play_state{0U};
   std::int32_t last_request_id = 0;
 
-  void* cached_gpu_texture = nullptr;
+  // One GPU texture handle per material channel this track feeds -- opaque
+  // to this class, see video_manager.hpp's cached_gpu_texture() doc comment.
+  void* cached_gpu_texture_albedo = nullptr;
+  void* cached_gpu_texture_normal = nullptr;
+  void* cached_gpu_texture_depth = nullptr;
 };
 
 // ── decode thread ─────────────────────────────────────────────────────────────
@@ -203,7 +253,7 @@ open_codec_result open_best_stream(AVFormatContext* fmt_ctx, AVMediaType type) {
 // for the thread's lifetime because video_manager's destructor joins every
 // track's decode thread before its own members (including audio_) are torn
 // down.
-void decode_thread_main(video_track* track, std::filesystem::path path, key_t alpha_mode, audio_manager* audio) {
+void decode_thread_main(video_track* track, std::filesystem::path path, key_t channel_layout, audio_manager* audio) {
   AVFormatContext* fmt_ctx = nullptr;
   if (avformat_open_input(&fmt_ctx, path.string().c_str(), nullptr, nullptr) != 0) {
     track->decode_thread_done.store(true, std::memory_order_release);
@@ -305,7 +355,7 @@ void decode_thread_main(video_track* track, std::filesystem::path path, key_t al
 
       decoded_frame out;
       out.pts_seconds = pts_seconds + loop_pts_offset;
-      composite_alpha(native_rgba.data(), video.codec_ctx->width, video.codec_ctx->height, alpha_mode, out);
+      composite_channels(native_rgba.data(), video.codec_ctx->width, video.codec_ctx->height, channel_layout, out);
 
       track->pending_frames.withWLock([&](std::deque<decoded_frame>& q) { q.push_back(std::move(out)); });
       av_frame_unref(frame);
@@ -457,6 +507,19 @@ std::filesystem::path video_manager::resolve_video_path(video_asset& va) {
 
 namespace {
 
+// Queues every non-null cached GPU texture handle this track currently
+// holds (one per material channel it fed) onto @p orphaned, for the
+// renderer to destroy_dynamic_texture() each one -- called wherever a
+// track is torn down (request_id-bumped restart, scene eviction).
+void orphan_cached_textures(video_track& track, std::vector<void*>& orphaned) {
+  if (track.cached_gpu_texture_albedo)
+    orphaned.push_back(track.cached_gpu_texture_albedo);
+  if (track.cached_gpu_texture_normal)
+    orphaned.push_back(track.cached_gpu_texture_normal);
+  if (track.cached_gpu_texture_depth)
+    orphaned.push_back(track.cached_gpu_texture_depth);
+}
+
 void stop_decode_and_audio(key_t id, video_track& track, audio_manager& audio) {
   if (!track.decode_thread_join_requested) {
     track.stop_requested.store(true, std::memory_order_relaxed);
@@ -498,6 +561,10 @@ void select_display_frame(video_track& track, double t) {
     track.front_rgba = std::move(best.rgba);
     track.front_width = best.width;
     track.front_height = best.height;
+    track.front_has_normal = best.has_normal;
+    track.front_normal_rgba = std::move(best.normal_rgba);
+    track.front_has_depth = best.has_depth;
+    track.front_depth_rgba = std::move(best.depth_rgba);
     ++track.front_version;
   }
 }
@@ -520,7 +587,7 @@ void video_manager::start_or_update_track(key_t id, object& obj, video_component
   key_t attenuation_model = comp.get_as<key_t>("attenuation_model"_key, "Inverse"_key);
   float min_distance = comp.get_as<float>("min_distance"_key, 1.0f);
   float max_distance = comp.get_as<float>("max_distance"_key, 1000.0f);
-  key_t alpha_mode = comp.get_as<key_t>("alpha_mode"_key, "None"_key);
+  key_t channel_layout = comp.get_as<key_t>("channel_layout"_key, "None"_key);
 
   auto it = impl_->tracks.find(id);
 
@@ -545,8 +612,8 @@ void video_manager::start_or_update_track(key_t id, object& obj, video_component
 
     video_track* raw = track.get();
     audio_manager* audio_raw = audio_.get();
-    track->decode_thread = std::thread([raw, path, alpha_mode, audio_raw]() {
-      decode_thread_main(raw, path, alpha_mode, audio_raw);
+    track->decode_thread = std::thread([raw, path, channel_layout, audio_raw]() {
+      decode_thread_main(raw, path, channel_layout, audio_raw);
     });
     impl_->tracks.emplace(id, std::move(track));
 
@@ -567,8 +634,7 @@ void video_manager::start_or_update_track(key_t id, object& obj, video_component
   bool request_changed = request_id != track.last_request_id;
   if (request_changed) {
     stop_decode_and_audio(id, track, *audio_);
-    if (track.cached_gpu_texture)
-      impl_->orphaned_textures.push_back(track.cached_gpu_texture);
+    orphan_cached_textures(track, impl_->orphaned_textures);
     impl_->tracks.erase(it);
     start_or_update_track(id, obj, comp);
     return;
@@ -640,8 +706,7 @@ void video_manager::tick(scene& sc) {
   for (auto it = impl_->tracks.begin(); it != impl_->tracks.end();) {
     if (!seen_ids.count(it->first)) {
       stop_decode_and_audio(it->first, *it->second, *audio_);
-      if (it->second->cached_gpu_texture)
-        impl_->orphaned_textures.push_back(it->second->cached_gpu_texture);
+      orphan_cached_textures(*it->second, impl_->orphaned_textures);
       it = impl_->tracks.erase(it);
     } else {
       ++it;
@@ -656,18 +721,37 @@ video_manager::frame_view video_manager::current_frame(key_t object_id) const {
   if (it == impl_->tracks.end() || it->second->front_width == 0)
     return {};
   video_track& track = *it->second;
-  return frame_view{track.front_rgba.data(), track.front_width, track.front_height, track.front_version};
+  frame_view view{track.front_rgba.data(), track.front_width, track.front_height, track.front_version};
+  if (track.front_has_normal)
+    view.normal_pixels = track.front_normal_rgba.data();
+  if (track.front_has_depth)
+    view.depth_pixels = track.front_depth_rgba.data();
+  return view;
 }
 
-void* video_manager::cached_gpu_texture(key_t object_id) const {
+namespace {
+void*& cached_texture_slot(video_track& track, video_manager::texture_channel channel) {
+  switch (channel) {
+    case video_manager::texture_channel::Normal:
+      return track.cached_gpu_texture_normal;
+    case video_manager::texture_channel::Depth:
+      return track.cached_gpu_texture_depth;
+    case video_manager::texture_channel::Albedo:
+    default:
+      return track.cached_gpu_texture_albedo;
+  }
+}
+} // namespace
+
+void* video_manager::cached_gpu_texture(key_t object_id, texture_channel channel) const {
   auto it = impl_->tracks.find(object_id);
-  return it == impl_->tracks.end() ? nullptr : it->second->cached_gpu_texture;
+  return it == impl_->tracks.end() ? nullptr : cached_texture_slot(*it->second, channel);
 }
 
-void video_manager::set_cached_gpu_texture(key_t object_id, void* handle) {
+void video_manager::set_cached_gpu_texture(key_t object_id, texture_channel channel, void* handle) {
   auto it = impl_->tracks.find(object_id);
   if (it != impl_->tracks.end())
-    it->second->cached_gpu_texture = handle;
+    cached_texture_slot(*it->second, channel) = handle;
 }
 
 std::vector<void*> video_manager::take_orphaned_gpu_textures() {

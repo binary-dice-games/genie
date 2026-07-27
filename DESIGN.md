@@ -3978,8 +3978,8 @@ runtime from decoded frames, never resolved through a baked atlas. Fields:
 `"video_name"` (lookup name, `audio_source::"sound_name"`'s convention),
 `"loop"`/`"autoplay"`, `"volume"`/`"muted"`/`"attenuation_model"`/
 `"min_distance"`/`"max_distance"` (audio track spatialization, identical
-enum/defaults to `audio_source`'s own), `"alpha_mode"` (`"None"`/
-`"SideBySideRightIsMask"`/`"StackedBottomIsMask"`, §21.4), and
+enum/defaults to `audio_source`'s own), `"channel_layout"` (`"None"`/
+`"SideBySideRightIsMask"`/`"StackedBottomIsMask"`/`"Grid2x2"`, §21.4), and
 `"play_state"`/`"play_request_id"` (identical stopped/playing/paused
 state machine and bump-to-restart pattern as `audio_source`). `play()`/
 `pause()`/`stop()` are line-for-line `audio_source`'s. **Holds zero engine
@@ -4088,20 +4088,38 @@ track down. **Never loops via `ma_data_source`'s own range/loop-point
 mechanism** -- looping is entirely `video_manager`'s job, continuing to
 push PCM from a re-seeked demuxer into the same, never-recreated track.
 
-### 21.4 Packed-alpha compositing
+### 21.4 Packed-channel compositing (alpha, normal, depth)
 
-Mainstream video codecs carry no alpha channel, so transparent video is
-authored as a single ordinary video with color and a grayscale mask packed
-into one frame -- `"alpha_mode"`'s `"SideBySideRightIsMask"` (left half
-color, right half mask, doubling width) or `"StackedBottomIsMask"` (top
-half color, bottom half mask, doubling height). Compositing happens **on
-the decode thread**, immediately after `sws_scale()` converts the native
-decoded frame to RGBA and before it reaches the render-thread queue --
-never on the render thread, keeping `tick()` cheap. The mask half's red
-channel becomes the output alpha channel (the mask is grayscale, so any
-channel works); `"None"` copies the decoded RGBA straight through. No
-renderer/shader change was needed for this -- the composited buffer is
-already real, straight RGBA by the time it reaches the GPU-upload step.
+Mainstream video codecs carry no alpha/normal/depth channel, so a video
+that needs any of them is authored as a single ordinary video with the
+extra channel(s) packed into the same frame as extra grid cells --
+`"channel_layout"` names the grid and what each cell feeds, mirroring
+`material_asset`'s own albedo/normal/depth atlas-channel trio (§18) plus
+alpha:
+
+- `"None"` (1x1): the whole decoded frame is color, opaque -- no split.
+- `"SideBySideRightIsMask"` (1x2, split left/right, doubling width) /
+  `"StackedBottomIsMask"` (1x2, split top/bottom, doubling height): one
+  half is color, the other a grayscale alpha mask.
+- `"Grid2x2"` (2x2, four equal quadrants, doubling both dimensions):
+  top-left is color, top-right a grayscale alpha mask, bottom-left a
+  tangent-space normal map, bottom-right grayscale depth.
+
+Compositing happens **on the decode thread** (`composite_channels()`),
+immediately after `sws_scale()` converts the native decoded frame to RGBA
+and before it reaches the render-thread queue -- never on the render
+thread, keeping `tick()` cheap. Each grid cell is extracted via one shared
+`extract_cell()` helper; the color and mask cells (whenever a mask cell
+exists) are then combined via `combine_color_and_mask()` into one real RGBA
+albedo buffer -- the mask cell's red channel becomes the output alpha
+channel (the mask is grayscale, so any channel works). `"Grid2x2"`'s
+normal/depth cells are copied through as their own plain RGBA buffers,
+unmodified (no special encoding: the deferred lighting shader already
+treats an unset normal/depth texture's placeholder the same way for every
+other component type, and only ever reads normal's `.rgb`/depth's `.r`).
+No renderer/shader change was needed for any of this -- every buffer
+`video_manager` produces is already real, straight RGBA by the time it
+reaches the GPU-upload step (§21.5).
 
 ### 21.5 Renderer integration: `deferred_capable_renderer::create_dynamic_texture()`
 
@@ -4132,13 +4150,20 @@ needs a handle stable *before* that first resolution -- a plain
 here.
 
 `video_manager` never creates/destroys this handle itself -- it's a stable,
-opaque, per-track storage slot (`cached_gpu_texture()`/
-`set_cached_gpu_texture()`) plus an orphan-notification queue
+opaque, per-track storage slot, one per material channel
+(`cached_gpu_texture(id, texture_channel)`/`set_cached_gpu_texture(id,
+texture_channel, handle)`, `texture_channel` being `Albedo`/`Normal`/
+`Depth`) plus a flat orphan-notification queue across all three
 (`take_orphaned_gpu_textures()`, drained once per tick) so
-`resolve_video_image()` (mirrors `resolve_animated_mesh_image()`'s exact
-shape) can create the texture once, `update_dynamic_texture()` it every
-call thereafter, and `destroy_dynamic_texture()` it once its owning track
-is torn down. `VideoComponent` takes **top precedence** in both draw loops'
+`resolve_video_image()` (mirrors `resolve_material_image()`'s
+albedo/normal/depth shape, via a shared `resolve_video_channel_texture()`
+helper called once per channel) can create each channel's texture once,
+`update_dynamic_texture()` it every call thereafter, and
+`destroy_dynamic_texture()` it once its owning track is torn down --
+normal/depth are skipped (left at a null `ImTextureID`, falling back to the
+usual flat-normal/zero-depth placeholder) whenever `current_frame()`'s
+`normal_pixels`/`depth_pixels` are null, i.e. every `channel_layout` except
+`"Grid2x2"`. `VideoComponent` takes **top precedence** in both draw loops'
 existing resolution chain (`VideoComponent` > `AnimatedMeshComponent` >
 `MaterialComponent`) -- an object's own generated texture always wins when
 present, mirroring the chain's existing "highest-precedence one wins" rule.
@@ -4169,7 +4194,13 @@ transitions, scene-eviction cleanup, and both end-of-stream behaviors
 its last frame and stops) -- all polled with a `tick_until()` helper
 identical in shape to `test_audio_manager.cpp`'s, since video's decode
 thread is genuinely asynchronous the same way real audio device playback
-is. `test_audio_manager.cpp` gained cases for the push-PCM extension
+is. `test_video_manager.cpp` also covers the `"Grid2x2"` channel layout:
+`Grid2x2LayoutProducesNormalAndDepthChannelsAtHalfNativeResolution` decodes
+a clip with `channel_layout = "Grid2x2"_key` and asserts the resulting
+`frame_view` is cropped to half the native decoded resolution and carries
+non-null `normal_pixels`/`depth_pixels`, while the default `"None"` layout
+(covered by the autoplay test) asserts those pointers stay null.
+`test_audio_manager.cpp` gained cases for the push-PCM extension
 (§21.3.1): a non-null handle, cursor `std::nullopt` for a null handle,
 no-op teardown/sync on an untracked id, and pushed frames' cursor
 eventually advancing once the mixer consumes them.

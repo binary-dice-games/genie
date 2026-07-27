@@ -200,8 +200,10 @@ Iteration 19 adds **video playback** (DESIGN.md §21): a `video_component`
 decodes a video file (via [FFmpeg](https://ffmpeg.org), `GENIE_ENABLE_VIDEO`)
 frame-by-frame onto its owning object's mesh, with its audio track played
 spatialized through `audio_manager` in sync with the decoded frames. Loops
-or holds its last frame at end-of-stream; supports transparency via a
-packed color+grayscale-mask video convention (no codec ships real alpha).
+or holds its last frame at end-of-stream; supports transparency and even a
+normal/depth channel via a packed-grid video convention (no codec ships
+those channels) -- a 1x2 grid for color+mask, or a 2x2 grid for
+color+mask+normal+depth, matching `material_asset`'s own channel trio.
 A new `video_manager` (alongside `asset_manager`/.../`animation_manager`)
 owns each playing video's decode thread, mirroring `animation_manager`'s
 "component holds no live state" pattern. Only renders on genie's own

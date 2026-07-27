@@ -231,6 +231,38 @@ TEST_F(VideoManagerTest, AutoplayVideoStartsAndProducesADecodedFrame) {
   ASSERT_NE(frame.rgba_pixels, nullptr);
   EXPECT_GT(frame.width, 0);
   EXPECT_GT(frame.height, 0);
+  // Default channel_layout ("None") has no normal/depth channel.
+  EXPECT_EQ(frame.normal_pixels, nullptr);
+  EXPECT_EQ(frame.depth_pixels, nullptr);
+}
+
+TEST_F(VideoManagerTest, Grid2x2LayoutProducesNormalAndDepthChannelsAtHalfNativeResolution) {
+  auto path = write_sandboxed_clip("clips/grid2x2.avi");
+  assets->load(path, "VideoAsset"_key);
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose("Clip", 0.0f, 0.0f);
+  auto& comp = add_video_component(*obj);
+  comp.set_video_name(path);
+  (*obj->find_component("VideoComponent"_key))["channel_layout"_key] = "Grid2x2"_key;
+  comp.play();
+  lyr->add_object("Clip"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  bison::key_t id = obj->get_as<bison::key_t>("id"_key, bison::key_t{0U});
+  tick_until(*sc, /*max_ticks=*/250, [&] { return video->current_frame(id).rgba_pixels != nullptr; });
+
+  auto frame = video->current_frame(id);
+  ASSERT_NE(frame.rgba_pixels, nullptr);
+  // write_sandboxed_clip() encodes a 32x32 native frame -- a 2x2 grid
+  // layout's cells (color/mask/normal/depth) are each half that in both
+  // dimensions.
+  EXPECT_EQ(frame.width, 16);
+  EXPECT_EQ(frame.height, 16);
+  EXPECT_NE(frame.normal_pixels, nullptr);
+  EXPECT_NE(frame.depth_pixels, nullptr);
 }
 
 TEST_F(VideoManagerTest, ExplicitPlayPauseStopDriveTransitionsAcrossTicks) {

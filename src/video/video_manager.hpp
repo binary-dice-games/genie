@@ -107,6 +107,15 @@ class video_manager : public bison::dynamic {
     /// frame after finishing. Callers compare against their own
     /// last-uploaded version to skip a redundant GPU upload.
     std::uint64_t version = 0;
+    /// Non-null only when this track's `"channel_layout"` is
+    /// `"Grid2x2"_key` (video_component.hpp's doc comment) -- the decoded
+    /// normal-map channel, sharing `width`/`height` with `rgba_pixels`
+    /// (every channel_layout's grid cells are equal-sized).
+    const std::uint8_t* normal_pixels = nullptr;
+    /// Non-null only when this track's `"channel_layout"` is
+    /// `"Grid2x2"_key` -- the decoded depth channel, sharing
+    /// `width`/`height` with `rgba_pixels`.
+    const std::uint8_t* depth_pixels = nullptr;
   };
 
   /// @brief The frame most recently selected by `tick()`'s AV-sync
@@ -116,30 +125,37 @@ class video_manager : public bison::dynamic {
   ///         first frame yet.
   frame_view current_frame(bison::key_t object_id) const;
 
+  /// @brief Which material-system texture channel (DESIGN.md §18's
+  ///        `atlas_channel`) a cached GPU texture handle feeds --
+  ///        `cached_gpu_texture()`/`set_cached_gpu_texture()`'s selector.
+  enum class texture_channel { Albedo, Normal, Depth };
+
   /// @brief The renderer-created GPU texture handle previously cached for
-  ///        @p object_id's track via `set_cached_gpu_texture()` -- this
-  ///        class never creates, dereferences, or destroys it; it is purely
-  ///        a stable per-object storage slot so the renderer can call
+  ///        @p object_id's track's @p channel via `set_cached_gpu_texture()`
+  ///        -- this class never creates, dereferences, or destroys it; it
+  ///        is purely a stable per-object, per-channel storage slot so the
+  ///        renderer can call
   ///        `deferred_capable_renderer::update_dynamic_texture()` on an
   ///        existing texture instead of recreating one every frame,
   ///        mirroring `texture_asset::texture_id()`'s own cached-handle
   ///        pattern.
-  /// @return `nullptr` if no texture has been cached yet for @p object_id.
-  void* cached_gpu_texture(bison::key_t object_id) const;
+  /// @return `nullptr` if no texture has been cached yet for @p object_id's
+  ///         @p channel.
+  void* cached_gpu_texture(bison::key_t object_id, texture_channel channel) const;
 
   /// @brief Cache the renderer-created GPU texture handle for @p object_id's
-  ///        track. Call once, immediately after
+  ///        track's @p channel. Call once, immediately after
   ///        `deferred_capable_renderer::create_dynamic_texture()` returns.
   ///        A no-op if @p object_id isn't currently tracked.
-  void set_cached_gpu_texture(bison::key_t object_id, void* handle);
+  void set_cached_gpu_texture(bison::key_t object_id, texture_channel channel, void* handle);
 
   /// @brief GPU texture handles (previously cached via
-  ///        `set_cached_gpu_texture()`) whose owning track was torn down
-  ///        since the last call to this method -- the caller must
-  ///        `deferred_capable_renderer::destroy_dynamic_texture()` each one.
-  ///        Draining this list clears it; a handle that was never cached
-  ///        (`set_cached_gpu_texture()` was never called for that track) is
-  ///        never included.
+  ///        `set_cached_gpu_texture()`, any channel) whose owning track was
+  ///        torn down since the last call to this method -- the caller
+  ///        must `deferred_capable_renderer::destroy_dynamic_texture()`
+  ///        each one. Draining this list clears it; a handle that was never
+  ///        cached (`set_cached_gpu_texture()` was never called for that
+  ///        track/channel) is never included.
   std::vector<void*> take_orphaned_gpu_textures();
 
   /// @brief Whether @p object_id's track is currently decoding/advancing.

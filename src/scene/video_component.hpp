@@ -48,14 +48,25 @@ namespace bdg::genie {
  *    same enum `audio_source` uses, applied to the video's audio track.
  *  - `"min_distance"`/`"max_distance"` (`float`, default `1.0`/`1000.0`) --
  *    the distance range attenuation is computed over.
- *  - `"alpha_mode"` (`key_t`, default `"None"_key`) -- one of
- *    `"None"_key` (opaque RGB, most common), `"SideBySideRightIsMask"_key`
- *    (left half of the decoded frame is color, right half is a grayscale
- *    alpha mask), or `"StackedBottomIsMask"_key` (top half is color, bottom
- *    half is a grayscale alpha mask). Mainstream video codecs carry no
- *    alpha channel, so this packed convention is genie's supported
- *    transparency mechanism for video (DESIGN.md §21.4) -- `video_manager`
- *    composites the real RGBA texture on its decode thread.
+ *  - `"channel_layout"` (`key_t`, default `"None"_key`) -- how the decoded
+ *    video frame is split into a grid of cells, each cell feeding one of
+ *    the material system's own texture channels (`atlas_channel::Albedo`/
+ *    `Normal`/`Depth`, DESIGN.md §18) plus an alpha mask -- mainstream video
+ *    codecs carry none of those, so this packed-grid convention is genie's
+ *    supported way to author them for video (DESIGN.md §21.4);
+ *    `video_manager` splits the grid and composites each channel's real
+ *    texture on its decode thread. One of:
+ *      - `"None"_key` (1x1 grid: the whole decoded frame is color, opaque,
+ *        no mask/normal/depth -- the common case).
+ *      - `"SideBySideRightIsMask"_key` (1x2 grid, split left/right: left
+ *        half is color, right half is a grayscale alpha mask).
+ *      - `"StackedBottomIsMask"_key` (1x2 grid, split top/bottom: top half
+ *        is color, bottom half is a grayscale alpha mask).
+ *      - `"Grid2x2"_key` (2x2 grid, four equal quadrants: top-left is
+ *        color, top-right is a grayscale alpha mask, bottom-left is a
+ *        tangent-space normal map, bottom-right is grayscale depth --
+ *        matching `material_asset`'s own albedo/normal/depth channel
+ *        trio plus alpha).
  *  - `"play_state"` (`key_t`, default `"stopped"_key`) -- one of
  *    `"stopped"_key`/`"playing"_key`/`"paused"_key`, identical contract to
  *    `audio_source::"play_state"`.
