@@ -32,6 +32,20 @@ add_library(genie_spatial INTERFACE
 target_include_directories(genie_spatial INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_spatial INTERFACE genie_math)
 
+# Sparse cost-weighted grid + A* pathfinder backing genie's navigation mesh
+# (src/navigation/nav_grid.hpp, DESIGN.md's navigation section) --
+# header-only and bison-free like genie_math/genie_spatial, so it is
+# unit-testable without pulling in the scene graph. nav_manager.hpp/.cpp
+# (the bison-facing integration layer that rasterizes rigidbody_component/
+# nav_terrain_component/nav_blocking_component into a nav_grid) is NOT part
+# of this target -- it lives directly in genie_server below, alongside
+# physics_manager and the other session-scoped managers.
+add_library(genie_navigation INTERFACE
+  navigation/nav_grid.hpp
+)
+target_include_directories(genie_navigation INTERFACE ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_navigation INTERFACE genie_math)
+
 # Build-time asset baking pipeline (DESIGN.md §17): scans a source-asset
 # tree (assets/) for .meta files and bakes each stale one via a named
 # toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.

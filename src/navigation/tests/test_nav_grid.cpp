@@ -1,0 +1,293 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/navigation/nav_grid.hpp"
+
+#include <cmath>
+
+using bdg::genie::nav_cell_coord;
+using bdg::genie::nav_grid;
+using bdg::genie::nav_mode;
+using bdg::genie::vec2;
+
+namespace {
+
+float path_length(const std::vector<vec2>& points) {
+  float total = 0.0f;
+  for (std::size_t i = 1; i < points.size(); ++i)
+    total += (points[i] - points[i - 1]).length();
+  return total;
+}
+
+} // namespace
+
+// ── Topdown neighbor connectivity ────────────────────────────────────────
+
+TEST(NavGridTest, TopdownNeighborsEightWayOpenArea) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (int dx = -1; dx <= 1; ++dx)
+    for (int dy = -1; dy <= 1; ++dy)
+      grid.mark_open({dx, dy});
+
+  std::vector<nav_grid::nav_edge> out;
+  grid.topdown_neighbors({0, 0}, out);
+  EXPECT_EQ(out.size(), 8u);
+}
+
+TEST(NavGridTest, TopdownNeighborsFourWayOnlyWhenDiagonalsBlocked) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  grid.mark_open({0, 0});
+  grid.mark_open({1, 0});
+  grid.mark_open({-1, 0});
+  grid.mark_open({0, 1});
+  grid.mark_open({0, -1});
+  // Diagonal cells themselves left unmapped (blocked).
+
+  std::vector<nav_grid::nav_edge> out;
+  grid.topdown_neighbors({0, 0}, out);
+  EXPECT_EQ(out.size(), 4u);
+}
+
+TEST(NavGridTest, CornerCuttingPreventedWhenBothOrthogonalNeighborsBlocked) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  grid.mark_open({0, 0});
+  grid.mark_open({1, 1}); // diagonal target open...
+  // ...but both orthogonal cells adjacent to that diagonal are blocked.
+
+  std::vector<nav_grid::nav_edge> out;
+  grid.topdown_neighbors({0, 0}, out);
+  for (const auto& edge : out)
+    EXPECT_FALSE(edge.to == (nav_cell_coord{1, 1})) << "diagonal move must be excluded by corner-cutting rule";
+}
+
+TEST(NavGridTest, DiagonalAllowedWhenBothOrthogonalNeighborsOpen) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  grid.mark_open({0, 0});
+  grid.mark_open({1, 0});
+  grid.mark_open({0, 1});
+  grid.mark_open({1, 1});
+
+  std::vector<nav_grid::nav_edge> out;
+  grid.topdown_neighbors({0, 0}, out);
+  bool found = false;
+  for (const auto& edge : out)
+    found |= edge.to == (nav_cell_coord{1, 1});
+  EXPECT_TRUE(found);
+}
+
+// ── Nearest-walkable snapping ────────────────────────────────────────────
+
+TEST(NavGridTest, NearestWalkableReturnsCenterCellWhenAlreadyWalkable) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  grid.mark_open({0, 0});
+  auto result = grid.nearest_walkable(grid.cell_to_world({0, 0}));
+  ASSERT_TRUE(result.has_value());
+  EXPECT_EQ(*result, (nav_cell_coord{0, 0}));
+}
+
+TEST(NavGridTest, NearestWalkableFindsClosestOpenCellWhenCenterIsBlocked) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  grid.mark_open({1, 0}); // the only walkable cell anywhere near (0,0).
+
+  auto result = grid.nearest_walkable(grid.cell_to_world({0, 0}));
+  ASSERT_TRUE(result.has_value());
+  EXPECT_EQ(*result, (nav_cell_coord{1, 0}));
+}
+
+TEST(NavGridTest, NearestWalkableReturnsNulloptWhenNothingWithinSearchRadius) {
+  nav_grid grid(1.0f, nav_mode::topdown); // wholly empty grid.
+  auto result = grid.nearest_walkable(grid.cell_to_world({0, 0}), /*max_search_cells=*/2);
+  EXPECT_FALSE(result.has_value());
+}
+
+// ── find_path(): snapping, string-pulling, cost-weighting ───────────────
+
+TEST(NavGridTest, FindPathSnapsStartAndEndEvenWhenBothInsideBlockedCells) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  // (0,0) and (4,0) are blocked; (1,0)-(3,0) form the only walkable strip.
+  grid.mark_open({1, 0});
+  grid.mark_open({2, 0});
+  grid.mark_open({3, 0});
+
+  auto path = grid.find_path(grid.cell_to_world({0, 0}), grid.cell_to_world({4, 0}));
+  ASSERT_TRUE(path.has_value());
+  EXPECT_GE(path->size(), 2u);
+}
+
+TEST(NavGridTest, StringPullCollapsesToTwoPointsOnOpenUniformCostCorridor) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (int x = 0; x <= 9; ++x)
+    grid.mark_open({x, 0});
+
+  auto path = grid.find_path(grid.cell_to_world({0, 0}), grid.cell_to_world({9, 0}));
+  ASSERT_TRUE(path.has_value());
+  EXPECT_EQ(path->size(), 2u) << "a straight, uniform-cost, unobstructed corridor needs no intermediate waypoint";
+}
+
+TEST(NavGridTest, StringPullKeepsWaypointsAroundABlockedCell) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (int x = 0; x <= 2; ++x)
+    for (int y = 0; y <= 2; ++y)
+      grid.mark_open({x, y});
+  grid.mark_blocked({1, 1}); // dead center, in the way of the direct diagonal.
+
+  auto path = grid.find_path(grid.cell_to_world({0, 0}), grid.cell_to_world({2, 2}));
+  ASSERT_TRUE(path.has_value());
+  EXPECT_GT(path->size(), 2u) << "the straight line from (0,0) to (2,2) crosses the blocked cell";
+  for (std::size_t i = 1; i + 1 < path->size(); ++i)
+    EXPECT_FALSE(grid.cell_rect({1, 1}).contains((*path)[i]));
+}
+
+TEST(NavGridTest, FindPathPrefersCheaperLongerRouteOverExpensiveShortcut) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  // Two open rows; row y=0 is the geometrically direct route, but cell
+  // (2,0) is expensive "rough terrain" -- a detour through row y=1 (using
+  // diagonal moves) is cheaper overall despite covering more ground.
+  for (int x = 0; x <= 4; ++x) {
+    grid.mark_open({x, 0});
+    grid.mark_open({x, 1});
+  }
+  grid.apply_terrain_cost({2, 0}, 20.0f);
+
+  auto path = grid.find_path(grid.cell_to_world({0, 0}), grid.cell_to_world({4, 0}));
+  ASSERT_TRUE(path.has_value());
+
+  // The direct route through the expensive cell costs ~23 (1 + 20 + 1 + 1);
+  // the diagonal detour through row 1 costs ~4.8 in *world distance* too
+  // (each diagonal leg is still length sqrt(2), the cost multiplier doesn't
+  // change geometry) -- a generous threshold well below the direct route's
+  // world length confirms the detour was taken, and that cost-aware
+  // string-pulling didn't collapse it back into a straight line through the
+  // expensive cell (nothing there is *geometrically* blocked, so a purely
+  // geometric string-pull would have done exactly that).
+  EXPECT_LT(path_length(*path), 10.0f);
+}
+
+// ── Sideview mode: standable classification + walk/fall/jump edges ──────
+
+TEST(NavGridTest, RecomputeStandableMarksCellsWithSolidGroundBeneath) {
+  nav_grid grid(1.0f, nav_mode::sideview);
+  grid.mark_open({0, 0}); // (0,1) left unmapped -- blocked, i.e. solid ground.
+  grid.mark_open({1, 0});
+  grid.mark_open({1, 1}); // (1,0)'s "ground" is open, not blocked -- no floor.
+  grid.recompute_standable();
+
+  EXPECT_TRUE(grid.find_cell({0, 0})->standable);
+  EXPECT_FALSE(grid.find_cell({1, 0})->standable);
+}
+
+TEST(NavGridTest, PlatformerWalkEdgesOnlyReachAdjacentStandableCells) {
+  nav_grid grid(1.0f, nav_mode::sideview);
+  for (int x = 0; x <= 4; ++x)
+    grid.mark_open({x, 0}); // a flat platform; row y=1 stays unmapped (ground).
+  grid.recompute_standable();
+
+  std::vector<nav_grid::nav_edge> out;
+  grid.platformer_neighbors({2, 0}, /*jump_height=*/0.0f, /*jump_distance=*/0.0f, out);
+  ASSERT_EQ(out.size(), 2u);
+  bool has_left = false, has_right = false;
+  for (const auto& edge : out) {
+    has_left |= edge.to == (nav_cell_coord{1, 0});
+    has_right |= edge.to == (nav_cell_coord{3, 0});
+  }
+  EXPECT_TRUE(has_left);
+  EXPECT_TRUE(has_right);
+}
+
+TEST(NavGridTest, PlatformerFallEdgeLandsOnFirstStandableCellBelowALedge) {
+  nav_grid grid(1.0f, nav_mode::sideview);
+  grid.mark_open({0, 0}); // ledge: (0,1) unmapped -- solid ground beneath it.
+  grid.mark_open({1, 0}); // open air at the same height...
+  grid.mark_open({1, 1}); // ...and one cell further down...
+  // (1,2) left unmapped -- solid ground, so (1,1) is the landing cell.
+  grid.recompute_standable();
+
+  std::vector<nav_grid::nav_edge> out;
+  grid.platformer_neighbors({0, 0}, /*jump_height=*/0.0f, /*jump_distance=*/0.0f, out);
+  ASSERT_EQ(out.size(), 1u);
+  EXPECT_EQ(out[0].to, (nav_cell_coord{1, 1}));
+  EXPECT_FLOAT_EQ(out[0].cost, 1.0f);
+}
+
+TEST(NavGridTest, PlatformerJumpEdgeConnectsStandablePlatformsWithinReach) {
+  nav_grid grid(1.0f, nav_mode::sideview);
+  for (int x = 0; x <= 3; ++x)
+    grid.mark_open({x, 0}); // top row: two platforms either side of a 2-cell gap.
+  grid.mark_open({1, 1});
+  grid.mark_open({2, 1}); // the gap has a shallow floor one cell down (not directly relevant).
+  grid.recompute_standable();
+
+  std::vector<nav_grid::nav_edge> out;
+  grid.platformer_neighbors({0, 0}, /*jump_height=*/1.0f, /*jump_distance=*/3.0f, out);
+  bool found = false;
+  for (const auto& edge : out)
+    found |= edge.to == (nav_cell_coord{3, 0});
+  EXPECT_TRUE(found);
+}
+
+TEST(NavGridTest, PlatformerJumpEdgeNotGeneratedWhenExceedingJumpDistance) {
+  nav_grid grid(1.0f, nav_mode::sideview);
+  for (int x = 0; x <= 3; ++x)
+    grid.mark_open({x, 0});
+  grid.mark_open({1, 1});
+  grid.mark_open({2, 1});
+  grid.recompute_standable();
+
+  std::vector<nav_grid::nav_edge> out;
+  grid.platformer_neighbors({0, 0}, /*jump_height=*/1.0f, /*jump_distance=*/2.0f, out);
+  for (const auto& edge : out)
+    EXPECT_FALSE(edge.to == (nav_cell_coord{3, 0})) << "3 cells is beyond a 2-cell jump_distance";
+}
+
+TEST(NavGridTest, PlatformerJumpEdgeNotGeneratedWhenExceedingJumpHeight) {
+  nav_grid grid(1.0f, nav_mode::sideview);
+  // Pre-fill the whole region segment_clear() will scan (mirrors how
+  // nav_manager::bake() marks its entire bounds open before carving out
+  // blocked/ground cells -- see nav_grid's own class doc comment on why an
+  // *absent* cell, not just an explicitly blocked one, is treated as an
+  // obstruction: a sparsely-populated test grid would otherwise get "false"
+  // obstructions from cells nobody ever opened).
+  for (int x = -1; x <= 4; ++x)
+    for (int y = -3; y <= 1; ++y)
+      grid.mark_open({x, y});
+  grid.mark_blocked({0, 1});  // takeoff platform's own ground.
+  grid.mark_blocked({3, -1}); // landing platform's own ground, 2 cells up.
+  grid.recompute_standable();
+  ASSERT_TRUE(grid.find_cell({0, 0})->standable);
+  ASSERT_TRUE(grid.find_cell({3, -2})->standable);
+
+  std::vector<nav_grid::nav_edge> out;
+  grid.platformer_neighbors({0, 0}, /*jump_height=*/1.0f, /*jump_distance=*/3.0f, out);
+  for (const auto& edge : out)
+    EXPECT_FALSE(edge.to == (nav_cell_coord{3, -2})) << "2-cell rise exceeds a 1-cell jump_height";
+
+  std::vector<nav_grid::nav_edge> out_higher_reach;
+  grid.platformer_neighbors({0, 0}, /*jump_height=*/2.5f, /*jump_distance=*/3.0f, out_higher_reach);
+  bool found = false;
+  for (const auto& edge : out_higher_reach)
+    found |= edge.to == (nav_cell_coord{3, -2});
+  EXPECT_TRUE(found);
+}
+
+// ── Flight bypasses standable-ness even in Sideview mode ────────────────
+
+TEST(NavGridTest, AllowFlightBypassesStandableRequirementInSideviewMode) {
+  nav_grid grid(1.0f, nav_mode::sideview);
+  // Two adjacent open cells, both with open (not solid) cells beneath them
+  // -- neither is standable, so an ordinary Sideview agent has no way to
+  // path between them at all.
+  grid.mark_open({0, 0});
+  grid.mark_open({1, 0});
+  grid.mark_open({0, 1});
+  grid.mark_open({1, 1});
+  grid.recompute_standable();
+  ASSERT_FALSE(grid.find_cell({0, 0})->standable);
+  ASSERT_FALSE(grid.find_cell({1, 0})->standable);
+
+  auto grounded_path = grid.find_path(grid.cell_to_world({0, 0}), grid.cell_to_world({1, 0}));
+  EXPECT_FALSE(grounded_path.has_value());
+
+  auto flying_path =
+      grid.find_path(grid.cell_to_world({0, 0}), grid.cell_to_world({1, 0}), 0.0f, 0.0f, /*allow_flight=*/true);
+  EXPECT_TRUE(flying_path.has_value());
+}

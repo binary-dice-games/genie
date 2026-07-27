@@ -30,6 +30,11 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests" "${CMAKE_BINARY_DIR}/src/m
 # src/math/tests above (see src/toolchains/tests/CMakeLists.txt).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/toolchains/tests" "${CMAKE_BINARY_DIR}/src/toolchains/tests")
 
+# genie_navigation (nav_grid.hpp) has no wish/bison dependency either, so
+# its tests are wired in directly too, like src/math/tests above (see
+# src/navigation/tests/CMakeLists.txt).
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/navigation/tests" "${CMAKE_BINARY_DIR}/src/navigation/tests")
+
 # Colocated with their source, like src/math/tests -- but these do need
 # genie_engine (bison classes), so they use genie_add_test (defined above).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/assets/tests" "${CMAKE_BINARY_DIR}/src/assets/tests")
