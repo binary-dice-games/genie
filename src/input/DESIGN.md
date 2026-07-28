@@ -113,6 +113,12 @@ reads each action's most-recently-resolved state without needing a
 subscription — useful for per-frame gameplay code that doesn't want to
 round-trip through `event_manager` every tick.
 
+`add_action_map()`/`enable_action_map()`/`disable_action_map()`/
+`is_action_map_enabled()`/`action_pressed()`/`action_value()`/
+`action_value2d()` are each also exposed as bison methods (MIGRATION_PLAN.md
+step 7's public-API-surface audit); `action_value2d()`'s `vec2` result comes
+back as `"x"`/`"y"` fields.
+
 ## Runtime resolution algorithm
 
 **Sampling** (`tick()` only, never `debug_tick()`, below): `SDL_GetKeyboardState()`,

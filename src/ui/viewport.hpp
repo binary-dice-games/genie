@@ -24,20 +24,20 @@ namespace bdg::genie {
  * Fields (beyond those inherited from `Element`):
  *  - `"scene"` (`std::string`) -- name of the scene to render, looked up via
  *    `genie::context::scene_manager`.
- *  - `"camera_x"`/`"camera_y"` (`float`, default `0`) -- world-space camera
- *    center.
+ *  - `"camera_position"` (`vec2`, a single vector field -- see
+ *    `src/math/DESIGN.md`, default `{0, 0}`) -- world-space camera center.
  *  - `"camera_zoom"` (`float`, default `1.0`).
  *  - `"width"`/`"height"` (`int32_t`) -- viewport size in pixels, same
  *    convention as `Image`.
  *  - `"gamma"` (`float`, default `1.0`) -- post-process knob applied by
  *    `render_viewport()` (Step 12).
- *  - `"render_mode"` (`key_t`, default `"Forward"_key`) -- `"Forward"_key`
- *    (classic textured-quad draw list) or `"Deferred"_key` (G-buffer +
- *    lighting pass; requires a renderer implementing
- *    `genie::deferred_capable_renderer`, see DESIGN.md §12). A `"Deferred"`
- *    viewport rendered by a renderer that doesn't implement that interface
- *    is a safe no-op (reserves layout space, draws nothing), the same
- *    contract `render_viewport()` already has for a headless renderer.
+ *  - `"render_mode"` (`key_t`, default `"Deferred"_key`) -- `"Deferred"_key`
+ *    (G-buffer + lighting pass; requires a renderer implementing
+ *    `genie::deferred_capable_renderer`, see DESIGN.md §12) or `"Forward"_key`
+ *    (classic textured-quad draw list). A `"Deferred"` viewport rendered by
+ *    a renderer that doesn't implement that interface is a safe no-op
+ *    (reserves layout space, draws nothing), the same contract
+ *    `render_viewport()` already has for a headless renderer.
  *
  * Must be called after `wish::registry::register_all()` so `"Element"_key`
  * already exists -- `register_engine_classes()` (`genie_registry.cpp`) calls

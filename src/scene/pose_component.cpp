@@ -4,6 +4,7 @@
 ///        pose_component::local_transform().
 #include "src/scene/pose_component.hpp"
 
+#include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 
@@ -11,16 +12,15 @@ namespace bdg::genie {
 
 using namespace bdg::bison;
 
-transform2d pose_component::local_transform() const {
-  vec2 position{(*this)["position_x"_key].as<float>(), (*this)["position_y"_key].as<float>()};
+transform2d pose_component::local_transform() {
+  vec2 position = static_cast<vec2>(vec2_field_view((*this)["position"_key]));
   float rotation = (*this)["rotation"_key].as<float>();
-  vec2 scale{(*this)["scale_x"_key].as<float>(1.0f), (*this)["scale_y"_key].as<float>(1.0f)};
+  vec2 scale = static_cast<vec2>(vec2_field_view((*this)["scale"_key]));
   return transform2d::from_trs(position, rotation, scale);
 }
 
 void pose_component::set_position(float x, float y) {
-  (*this)["position_x"_key] = x;
-  (*this)["position_y"_key] = y;
+  vec2_field_view((*this)["position"_key]) = vec2{x, y};
   mark_owner_dirty();
 }
 
@@ -30,8 +30,7 @@ void pose_component::set_rotation(float radians) {
 }
 
 void pose_component::set_scale(float x, float y) {
-  (*this)["scale_x"_key] = x;
-  (*this)["scale_y"_key] = y;
+  vec2_field_view((*this)["scale"_key]) = vec2{x, y};
   mark_owner_dirty();
 }
 
@@ -48,18 +47,11 @@ void pose_component::mark_owner_dirty() const {
 void register_pose_component() {
   auto proto = dynamic_ptr{"PoseComponent"_key, {}};
   proto->addField(
-      "position_x"_key,
+      "position"_key,
       field{
-          float{0.0f},
-          attr<DisplayName>("Position X"),
-          attr<Description>("Local X position."),
-          attr<Category>("Transform")});
-  proto->addField(
-      "position_y"_key,
-      field{
-          float{0.0f},
-          attr<DisplayName>("Position Y"),
-          attr<Description>("Local Y position."),
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Position"),
+          attr<Description>("Local position."),
           attr<Category>("Transform")});
   proto->addField(
       "rotation"_key,
@@ -69,18 +61,11 @@ void register_pose_component() {
           attr<Description>("Local rotation, in radians."),
           attr<Category>("Transform")});
   proto->addField(
-      "scale_x"_key,
+      "scale"_key,
       field{
-          float{1.0f},
-          attr<DisplayName>("Scale X"),
-          attr<Description>("Local X scale."),
-          attr<Category>("Transform")});
-  proto->addField(
-      "scale_y"_key,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Scale Y"),
-          attr<Description>("Local Y scale."),
+          std::vector<float>{1.0f, 1.0f},
+          attr<DisplayName>("Scale"),
+          attr<Description>("Local scale."),
           attr<Category>("Transform")});
   proto->addField(
       "depth"_key,

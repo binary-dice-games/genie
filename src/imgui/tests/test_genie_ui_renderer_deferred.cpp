@@ -18,6 +18,7 @@
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
@@ -343,14 +344,12 @@ void build_test_scene(genie::context& gs) {
     auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
 
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = x;
-    (*pose)["position_y"_key] = y;
+    pose->set_position(x, y);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
     auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
-    (*light)["color_r"_key] = 0.2f;
-    (*light)["color_g"_key] = 0.4f;
-    (*light)["color_b"_key] = 0.6f;
+    genie::color3_field_view light_color((*light)["color"_key]);
+    light_color = genie::color3{0.2f, 0.4f, 0.6f};
     (*light)["intensity"_key] = 2.5f;
     (*light)["range"_key] = 123.0f;
     obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});

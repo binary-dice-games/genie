@@ -3,6 +3,7 @@
 
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/server/genie_registry.hpp"
 
@@ -59,10 +60,11 @@ TEST_F(AssetClassesTest, TextureAssetClonePreservesConcreteType) {
 TEST_F(AssetClassesTest, MaterialAssetTintDefaultsToOne) {
   auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
   ASSERT_NE(mat, nullptr);
-  EXPECT_FLOAT_EQ((*mat)["r"_key].as<float>(), 1.0f);
-  EXPECT_FLOAT_EQ((*mat)["g"_key].as<float>(), 1.0f);
-  EXPECT_FLOAT_EQ((*mat)["b"_key].as<float>(), 1.0f);
-  EXPECT_FLOAT_EQ((*mat)["a"_key].as<float>(), 1.0f);
+  genie::color4 tint = static_cast<genie::color4>(genie::color4_field_view((*mat)["color"_key]));
+  EXPECT_FLOAT_EQ(tint.r, 1.0f);
+  EXPECT_FLOAT_EQ(tint.g, 1.0f);
+  EXPECT_FLOAT_EQ(tint.b, 1.0f);
+  EXPECT_FLOAT_EQ(tint.a, 1.0f);
 }
 
 TEST_F(AssetClassesTest, MaterialAssetImageFieldDefaultsToEmpty) {

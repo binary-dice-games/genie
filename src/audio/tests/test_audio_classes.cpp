@@ -245,6 +245,22 @@ TEST_F(AudioSourceTest, SetSoundNameInvalidatesTheCache) {
   EXPECT_EQ(src->resolved_sound(*manager), second.get());
 }
 
+// Drives set_sound_name() purely through dynamic::call() -- the same
+// generic path a future C ABI (step 12) will use (MIGRATION_PLAN.md step 7).
+TEST_F(AudioSourceTest, SetSoundNameReachableViaGenericBisonDispatch) {
+  auto path_a = write_sandboxed_file("sfx/a.wav", make_wav());
+  manager->load(path_a, "SoundAsset"_key);
+
+  auto src = dynamic::instantiate<genie::audio_source>("genie"_key, "AudioSourceComponent"_key);
+  dynamic& src_dyn = *src;
+  dynamic params;
+  params["name"_key] = path_a;
+  src_dyn.call("set_sound_name"_key, params);
+
+  EXPECT_EQ((*src)["sound_name"_key].as<std::string>(), path_a);
+  EXPECT_NE(src->resolved_sound(*manager), nullptr);
+}
+
 // ── audio_listener ────────────────────────────────────────────────────────────
 
 TEST_F(AudioClassesTest, AudioListenerMasterVolumeDefaultsToOne) {

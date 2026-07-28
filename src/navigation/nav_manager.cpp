@@ -332,6 +332,53 @@ void nav_manager::for_each_cell_in_view(scene& sc, const rect& view_bounds,
 
 void register_nav_manager() {
   auto proto = dynamic_ptr{"__GenieNavManager"_key, {}};
+  proto->addMethod(
+      "bake"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            auto* sc = dynamic_cast<scene*>(p.as<dynamic_ptr>("scene"_key).get());
+            if (!sc)
+              return dynamic{};
+            static_cast<nav_manager&>(self).bake(*sc, nav_bake_params_from_scene(*sc));
+            return dynamic{};
+          },
+          attr<DisplayName>("bake"),
+          attr<Description>("Rebuilds a scene's navigation grid from scratch using its own nav_* "
+                            "configuration fields (nav_bake_params_from_scene()), rasterizing every "
+                            "Static RigidbodyComponent and NavTerrainComponent currently in the scene. "
+                            "Params: \"scene\" (object).")});
+  proto->addMethod(
+      "find_path"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["found"_key] = false;
+            auto* sc = dynamic_cast<scene*>(p.as<dynamic_ptr>("scene"_key).get());
+            if (!sc)
+              return result;
+            vec2 start{p.as<float>("start_x"_key), p.as<float>("start_y"_key)};
+            vec2 end{p.as<float>("end_x"_key), p.as<float>("end_y"_key)};
+            bool allow_flight = p.get_as<bool>("allow_flight"_key, false);
+            auto path = static_cast<nav_manager&>(self).find_path(*sc, start, end, allow_flight);
+            result["found"_key] = path.has_value();
+            if (path) {
+              dynamic points{key_t{0U}};
+              for (std::size_t i = 0; i < path->size(); ++i) {
+                dynamic pt;
+                pt["x"_key] = (*path)[i].x;
+                pt["y"_key] = (*path)[i].y;
+                points[i] = std::make_shared<dynamic>(std::move(pt));
+              }
+              result["points"_key] = std::make_shared<dynamic>(std::move(points));
+            }
+            return result;
+          },
+          attr<DisplayName>("find_path"),
+          attr<Description>("Finds a cost-weighted path between two arbitrary world points in a "
+                            "scene's already-baked grid. Params: \"scene\" (object), \"start_x\"/"
+                            "\"start_y\" (float), \"end_x\"/\"end_y\" (float), \"allow_flight\" (bool, "
+                            "optional, default false). Returns \"found\" (bool) and, if found, "
+                            "\"points\" (array of {\"x\", \"y\"}).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session navigation-mesh driver: bakes a cost-weighted grid per scene from "

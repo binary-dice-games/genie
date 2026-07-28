@@ -10,6 +10,7 @@
 #include "src/events/event.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
 #include "src/scene/material_component.hpp"
@@ -230,17 +231,14 @@ void build_test_scene(genie::context& gs) {
   ASSERT_NE(mat, nullptr);
   mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
   wait_for_atlas_loaded(gs, "textures/test.atlas");
-  (*mat)["r"_key] = 0.5f;
-  (*mat)["g"_key] = 0.25f;
-  (*mat)["b"_key] = 0.75f;
-  (*mat)["a"_key] = 1.0f;
+  genie::color4_field_view mat_color((*mat)["color"_key]);
+  mat_color = genie::color4{0.5f, 0.25f, 0.75f, 1.0f};
 
   auto make_object = [](float x, float y) {
     auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
 
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = x;
-    (*pose)["position_y"_key] = y;
+    pose->set_position(x, y);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
     auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
@@ -355,8 +353,7 @@ genie::scene_ptr build_audio_test_scene(
   out_source_id = source_obj->get_as<bison::key_t>("id"_key, bison::key_t{0U});
   {
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = source_x;
-    (*pose)["position_y"_key] = source_y;
+    pose->set_position(source_x, source_y);
     source_obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
     auto src = dynamic::instantiate<genie::audio_source>("genie"_key, "AudioSourceComponent"_key);
@@ -382,11 +379,16 @@ std::shared_ptr<wish::ui_element> make_viewport(int32_t width = 200, int32_t hei
   auto vp = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
   (*vp)["width"_key] = width;
   (*vp)["height"_key] = height;
-  (*vp)["camera_x"_key] = camera_x;
-  (*vp)["camera_y"_key] = camera_y;
+  genie::vec2_field_view camera_position_view((*vp)["camera_position"_key]);
+  camera_position_view = genie::vec2{camera_x, camera_y};
   (*vp)["camera_zoom"_key] = camera_zoom;
   (*vp)["gamma"_key] = gamma;
   (*vp)["scene"_key] = scene;
+  // This file exercises the forward pipeline specifically (its deferred
+  // counterpart is test_genie_ui_renderer_deferred.cpp) -- set explicitly
+  // now that "render_mode" defaults to "Deferred"_key (MIGRATION_PLAN.md
+  // step 2).
+  (*vp)["render_mode"_key] = "Forward"_key;
   return vp;
 }
 

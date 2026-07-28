@@ -78,6 +78,20 @@ class field_vector_view {
   std::vector<float>& floats_;
 };
 
+/// @brief Read-only read of `f`'s float-array field as `T`, for call sites
+/// that only have a `const bison::field&` (e.g. a `const bison::dynamic&`
+/// render-path parameter) and so cannot bind a mutable `field_vector_view` --
+/// the single-vector counterpart to `field_array_view.hpp`'s `as_array<T>()`.
+/// Throws `std::runtime_error` (via `field::as`) if `f` does not already hold
+/// a `std::vector<float>`; unlike `field_vector_view`'s constructor, an unset
+/// field is not coerced to a zero value, since the field can't be written
+/// back through a `const` reference.
+template <typename T>
+  requires detail::vector_field_type<T>
+T as_vector(const bison::field& f) {
+  return *reinterpret_cast<const T*>(f.as<std::vector<float>>().data());
+}
+
 using vec2_field_view = field_vector_view<vec2>;
 using color3_field_view = field_vector_view<color3>;
 using color4_field_view = field_vector_view<color4>;

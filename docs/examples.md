@@ -8,9 +8,9 @@ process, no transport. It builds a small demo scene on startup -- a
 in [resources/](../resources), laid out in a 2x2 grid with varied
 position/rotation/scale) -- so a manual run has something to look at. The
 renderer backend is selected at runtime with `--renderer`. genie's own
-`sdl3_gpu`/`web_deferred` backends are the two **main**, tested renderers
-(DESIGN.md §1) and are the default (`sdl3_gpu`) and default web choice
-(`web_deferred`); wish's forward-only `sdl3`/`web` remain for compatibility:
+`sdl3_gpu`/`web_deferred` backends (DESIGN.md §1) are the only two
+`--renderer` values the app accepts -- wish's forward-only `sdl3`/`web`
+renderers are no longer offered here (MIGRATION_PLAN.md step 2):
 
 ```sh
 # Linux / MSYS2 -- SDL_GPU deferred rendering window (default; needs a
@@ -20,17 +20,12 @@ renderer backend is selected at runtime with `--renderer`. genie's own
 # native Windows (Visual Studio generator)
 ./build/app/Release/genie.exe
 
-# browser via WebSocket, deferred (genie's own, main web renderer)
+# browser via WebSocket, deferred (genie's own web renderer)
 ./build/app/genie --renderer web_deferred
 # then open http://127.0.0.1:8080 in a browser
-
-# wish's forward-only renderers (compatibility only, not required for new
-# feature testing)
-./build/app/genie --renderer sdl3
-./build/app/genie --renderer web
 ```
 
-`--renderer sdl3_gpu`/`web_deferred` additionally light the demo scene with a
+Both backends additionally light the demo scene with a
 point light and render an overlapping "Tree"/"Character" quad pair whose
 per-pixel depth/normal textures resolve via a real depth test (DESIGN.md §12)
 rather than draw order.
@@ -43,13 +38,13 @@ rather than draw order.
 | `--width` | `1280` | Initial window width in pixels. |
 | `--height` | `720` | Initial window height in pixels. |
 | `--font_size` | `16` | Base font size in pixels. |
-| `--renderer` | `sdl3_gpu` | Rendering backend: `sdl3_gpu` or `web_deferred` (genie's own, main); `sdl3` or `web` (wish's, compatibility only). |
-| `--web_port` | `8080` | HTTP/WebSocket port for `--renderer web`/`web_deferred`. |
-| `--web_bind` | `127.0.0.1` | Bind address for `--renderer web`/`web_deferred`. |
+| `--renderer` | `sdl3_gpu` | Rendering backend: `sdl3_gpu` or `web_deferred` (genie's own). |
+| `--web_port` | `8080` | HTTP/WebSocket port for `--renderer web_deferred`. |
+| `--web_bind` | `127.0.0.1` | Bind address for `--renderer web_deferred`. |
 | `--config` | `./genie.json` | Path to a JSON file of global runtime config parameters (see below). |
 
-With `--renderer sdl3`/`sdl3_gpu`, close the window to stop the app. With
-`--renderer web`/`web_deferred`, stop it with Ctrl+C.
+With `--renderer sdl3_gpu`, close the window to stop the app. With
+`--renderer web_deferred`, stop it with Ctrl+C.
 
 ## Global runtime configuration
 

@@ -6,6 +6,7 @@
 // tests are deterministic.
 #include <gtest/gtest.h>
 
+#include "src/math/field_vector_view.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -82,8 +83,9 @@ genie::coroutine throws_after_yield() {
 // multiple frames" logic, matching object.hpp's subclassing example.
 genie::coroutine move_to(genie::pose_component& pose, float target_x, float target_y, float step) {
   while (true) {
-    float x = pose.get_as<float>("position_x"_key, 0.0f);
-    float y = pose.get_as<float>("position_y"_key, 0.0f);
+    genie::vec2 current = static_cast<genie::vec2>(genie::vec2_field_view(pose["position"_key]));
+    float x = current.x;
+    float y = current.y;
     float dx = target_x - x;
     float dy = target_y - y;
     float dist = std::sqrt(dx * dx + dy * dy);
@@ -277,9 +279,8 @@ TEST_F(CoroutineManagerTest, MoveThenPlayAnimationExample) {
 
   bool reached = false;
   for (int i = 0; i < 10 && !reached; ++i) {
-    float x = pose->get_as<float>("position_x"_key, 0.0f);
-    float y = pose->get_as<float>("position_y"_key, 0.0f);
-    reached = std::abs(x - 10.0f) < 0.01f && std::abs(y) < 0.01f;
+    genie::vec2 current = static_cast<genie::vec2>(genie::vec2_field_view((*pose)["position"_key]));
+    reached = std::abs(current.x - 10.0f) < 0.01f && std::abs(current.y) < 0.01f;
     if (!reached)
       mgr->debug_step(0.0f);
   }

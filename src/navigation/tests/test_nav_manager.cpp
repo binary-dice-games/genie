@@ -39,8 +39,7 @@ struct NavManagerTest : public ::testing::Test {
   static std::shared_ptr<genie::object> make_object_with_pose(const std::string& name, float x, float y) {
     auto obj = genie::object::create(name);
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = x;
-    (*pose)["position_y"_key] = y;
+    pose->set_position(x, y);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     return obj;
   }
@@ -384,4 +383,31 @@ TEST_F(NavManagerTest, BakeUsingSceneFieldsProducesAJumpableSideviewGrid) {
   auto path = nav->find_path(*sc, {-30.0f, -10.0f}, {30.0f, -10.0f});
   ASSERT_TRUE(path.has_value());
   EXPECT_GE(path->size(), 2u);
+}
+
+// Drives bake()/find_path() purely through dynamic::call() -- the same
+// generic path a future C ABI (step 12) will use -- rather than
+// nav_manager's own typed C++ API (MIGRATION_PLAN.md step 7).
+TEST_F(NavManagerTest, BakeAndFindPathReachableViaGenericBisonDispatch) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["nav_grid_cell_size"_key] = 10.0f;
+  auto ground = make_object_with_pose("Ground", 0.0f, 50.0f);
+  add_static_box(*ground, 200.0f, 20.0f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+
+  dynamic& nav_dyn = static_cast<dynamic&>(*nav);
+
+  dynamic bake_params;
+  bake_params["scene"_key] = std::static_pointer_cast<dynamic>(sc);
+  nav_dyn.call("bake"_key, bake_params);
+  ASSERT_TRUE(nav->debug_is_baked(*sc));
+
+  dynamic find_params;
+  find_params["scene"_key] = std::static_pointer_cast<dynamic>(sc);
+  find_params["start_x"_key] = -40.0f;
+  find_params["start_y"_key] = 30.0f;
+  find_params["end_x"_key] = 40.0f;
+  find_params["end_y"_key] = 30.0f;
+  dynamic result = nav_dyn.call("find_path"_key, find_params);
+  EXPECT_TRUE(result.get_as<bool>("found"_key, false));
 }

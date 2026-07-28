@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "src/events/event_manager.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -46,8 +47,7 @@ struct PhysicsManagerTest : public ::testing::Test {
   static std::shared_ptr<genie::object> make_object_with_pose(const std::string& name, float x, float y) {
     auto obj = genie::object::create(name);
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = x;
-    (*pose)["position_y"_key] = y;
+    pose->set_position(x, y);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     return obj;
   }
@@ -85,7 +85,7 @@ struct PhysicsManagerTest : public ::testing::Test {
 
   static float position_y(genie::object& obj) {
     auto* pose = dynamic_cast<genie::pose_component*>(obj.find_component("PoseComponent"_key));
-    return (*pose)["position_y"_key].as<float>();
+    return static_cast<genie::vec2>(genie::vec2_field_view((*pose)["position"_key])).y;
   }
 
   // Builds a single-layer scene, reused by most tests below.
@@ -136,7 +136,8 @@ TEST_F(PhysicsManagerTest, DynamicBoxFallsOntoStaticGroundAndComesToRest) {
   EXPECT_NEAR(position_y(*box), -0.5f, 0.5f);
 
   auto* rb = dynamic_cast<genie::rigidbody_component*>(box->find_component("RigidbodyComponent"_key));
-  EXPECT_NEAR((*rb)["velocity_y"_key].as<float>(), 0.0f, 1.0f); // settled, not still falling
+  genie::vec2 velocity = static_cast<genie::vec2>(genie::vec2_field_view((*rb)["velocity"_key]));
+  EXPECT_NEAR(velocity.y, 0.0f, 1.0f); // settled, not still falling
 }
 
 TEST_F(PhysicsManagerTest, StaticBodyPositionIsNeverOverwritten) {
@@ -149,8 +150,9 @@ TEST_F(PhysicsManagerTest, StaticBodyPositionIsNeverOverwritten) {
     physics->debug_step(*sc, kFixedDt);
 
   auto* pose = dynamic_cast<genie::pose_component*>(ground->find_component("PoseComponent"_key));
-  EXPECT_FLOAT_EQ((*pose)["position_x"_key].as<float>(), 3.0f);
-  EXPECT_FLOAT_EQ((*pose)["position_y"_key].as<float>(), 7.0f);
+  genie::vec2 position = static_cast<genie::vec2>(genie::vec2_field_view((*pose)["position"_key]));
+  EXPECT_FLOAT_EQ(position.x, 3.0f);
+  EXPECT_FLOAT_EQ(position.y, 7.0f);
 }
 
 // ── velocity / impulse commands ──────────────────────────────────────────────

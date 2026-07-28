@@ -60,17 +60,22 @@ void register_text_component() {
           attr<Description>("Lookup name of the font_asset this component references."),
           attr<Category>("Content")});
   proto->addField(
-      "r"_key, field{float{1.0f}, attr<DisplayName>("Red"), attr<Description>("Tint red channel."),
-                     attr<Category>("Appearance")});
-  proto->addField(
-      "g"_key, field{float{1.0f}, attr<DisplayName>("Green"), attr<Description>("Tint green channel."),
-                     attr<Category>("Appearance")});
-  proto->addField(
-      "b"_key, field{float{1.0f}, attr<DisplayName>("Blue"), attr<Description>("Tint blue channel."),
-                     attr<Category>("Appearance")});
-  proto->addField(
-      "a"_key, field{float{1.0f}, attr<DisplayName>("Alpha"), attr<Description>("Tint alpha channel."),
-                     attr<Category>("Appearance")});
+      "color"_key,
+      field{
+          std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
+          attr<DisplayName>("Color"),
+          attr<Description>("Tint."),
+          attr<Category>("Appearance")});
+  proto->addMethod(
+      "set_font_name"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<text_component&>(self).set_font_name(p.as<std::string>("name"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_font_name"),
+          attr<Description>("Set the font lookup name and invalidate the cached resolved font. Params: "
+                            "\"name\" (string).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Text Component"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A world-space text label: a box, a string, a tint, and a font reference."));

@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/math/field_vector_view.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <ui/ui_element.hpp>
@@ -55,8 +56,10 @@ TEST_F(ViewportTest, HasSceneField) {
 
 TEST_F(ViewportTest, HasCameraFieldsDefaultingCorrectly) {
   auto obj = dynamic::instantiate("wish"_key, "Viewport"_key);
-  EXPECT_FLOAT_EQ(obj.findField("camera_x"_key)->as<float>(), 0.0f);
-  EXPECT_FLOAT_EQ(obj.findField("camera_y"_key)->as<float>(), 0.0f);
+  auto* camera_position_field = obj.findField("camera_position"_key);
+  ASSERT_NE(camera_position_field, nullptr);
+  genie::vec2 camera_position = static_cast<genie::vec2>(genie::vec2_field_view(*camera_position_field));
+  EXPECT_EQ(camera_position, (genie::vec2{0.0f, 0.0f}));
   EXPECT_FLOAT_EQ(obj.findField("camera_zoom"_key)->as<float>(), 1.0f);
 }
 
@@ -71,11 +74,11 @@ TEST_F(ViewportTest, HasGammaFieldDefaultingToOne) {
   EXPECT_FLOAT_EQ(obj.findField("gamma"_key)->as<float>(), 1.0f);
 }
 
-TEST_F(ViewportTest, HasRenderModeFieldDefaultingToForward) {
+TEST_F(ViewportTest, HasRenderModeFieldDefaultingToDeferred) {
   auto obj = dynamic::instantiate("wish"_key, "Viewport"_key);
   auto* f = obj.findField("render_mode"_key);
   ASSERT_NE(f, nullptr);
-  EXPECT_EQ(f->as<bdg::bison::key_t>().id, "Forward"_key.id);
+  EXPECT_EQ(f->as<bdg::bison::key_t>().id, "Deferred"_key.id);
 }
 
 // ── Composition with an existing wish widget ──────────────────────────────────

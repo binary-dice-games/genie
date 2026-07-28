@@ -70,8 +70,8 @@ per-session `audio_manager` alongside `scene_manager`/
 `asset_manager`/`event_manager` that mixes every `audio_source` relative to
 the scene's `audio_listener` (distance attenuation, stereo panning) and
 drives an independent music-playback path with crossfade control
-(`play_music`/`crossfade_to`/`stop_music`). Scoped to the `sdl3`/`sdl3_gpu`
-renderer backends; `--renderer web` is a safe no-op. See
+(`play_music`/`crossfade_to`/`stop_music`). Scoped to the `sdl3_gpu`
+renderer backend; `--renderer web_deferred` is a safe no-op. See
 [src/audio/DESIGN.md](src/audio/DESIGN.md).
 
 Iteration 8 adds **physics/collision** built on
@@ -105,8 +105,8 @@ alongside `scene_manager`/`asset_manager`/`event_manager`/`editor_manager`/
 and lets several stay enabled concurrently (e.g. a player map and a menu
 map at once), resolving and dispatching every enabled map's actions once
 per frame, before physics steps so a script reacting to input this frame
-can still influence this frame's simulation. Scoped to the `sdl3`/
-`sdl3_gpu` renderer backends; `--renderer web` is a safe no-op. See
+can still influence this frame's simulation. Scoped to the `sdl3_gpu`
+renderer backend; `--renderer web_deferred` is a safe no-op. See
 [src/input/DESIGN.md](src/input/DESIGN.md).
 
 Iteration 11 adds a **material shader system**: a

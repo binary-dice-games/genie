@@ -503,6 +503,65 @@ void register_input_manager() {
           },
           attr<DisplayName>("disable_action_map"),
           attr<Description>("Stop resolving an action map's actions. Params: \"name\" (string).")});
+  proto->addMethod(
+      "add_action_map"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<input_manager&>(self).add_action_map(p.as<dynamic_ptr>("map"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("add_action_map"),
+          attr<Description>("Register an action map directly, bypassing file loading, replacing any "
+                            "existing map with the same name. Newly added maps start disabled. Params: "
+                            "\"map\" (object).")});
+  proto->addMethod(
+      "is_action_map_enabled"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["value"_key] = static_cast<input_manager&>(self).is_action_map_enabled(p.as<std::string>("name"_key));
+            return result;
+          },
+          attr<DisplayName>("is_action_map_enabled"),
+          attr<Description>("Whether an action map is currently enabled. Params: \"name\" (string). "
+                            "Returns \"value\" (bool).")});
+  proto->addMethod(
+      "action_pressed"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["value"_key] =
+                static_cast<input_manager&>(self).action_pressed(p.as<std::string>("action_name"_key));
+            return result;
+          },
+          attr<DisplayName>("action_pressed"),
+          attr<Description>("Resolved pressed state of a \"button\" action, as of the most recent tick(). "
+                            "Params: \"action_name\" (string). Returns \"value\" (bool).")});
+  proto->addMethod(
+      "action_value"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["value"_key] =
+                static_cast<input_manager&>(self).action_value(p.as<std::string>("action_name"_key));
+            return result;
+          },
+          attr<DisplayName>("action_value"),
+          attr<Description>("Resolved value of an \"axis1d\" action, as of the most recent tick(). Params: "
+                            "\"action_name\" (string). Returns \"value\" (float).")});
+  proto->addMethod(
+      "action_value2d"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            vec2 v = static_cast<input_manager&>(self).action_value2d(p.as<std::string>("action_name"_key));
+            dynamic result;
+            result["x"_key] = v.x;
+            result["y"_key] = v.y;
+            return result;
+          },
+          attr<DisplayName>("action_value2d"),
+          attr<Description>("Resolved value of an \"axis2d\" action, as of the most recent tick(). Params: "
+                            "\"action_name\" (string). Returns \"x\"/\"y\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Input Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session input resolution engine: resolves device input into named actions and "

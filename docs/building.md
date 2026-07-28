@@ -8,10 +8,10 @@ which needs at least one of `WISH_ENABLE_SDL3` (the default) or
 `WISH_ENABLE_WEB` on, so the `genie` app has a renderer backend to run.
 
 genie's own renderers -- `sdl3_gpu` and `web_deferred` (DESIGN.md §1, §12) --
-are the two **main**, tested renderer backends, and are ON by default
-(`GENIE_ENABLE_SDL3_GPU`, `GENIE_ENABLE_WEB_DEFERRED` below). wish's
-forward-only `sdl3`/`web` renderers remain available for compatibility but
-new genie features only need to be tested against `sdl3_gpu`/`web_deferred`.
+are the only two `--renderer` backends the `genie` app offers (ON by default,
+`GENIE_ENABLE_SDL3_GPU`/`GENIE_ENABLE_WEB_DEFERRED` below). wish's
+forward-only `sdl3`/`web` renderers are no longer a runtime option here
+(MIGRATION_PLAN.md step 2).
 
 ## Getting the source
 
@@ -90,8 +90,8 @@ rasterizer) so `SDL_CreateGPUDevice()` has something to bind to. See
 DESIGN.md §12 for the pipeline itself and its current limitations.
 
 If a build environment has neither `glslc` nor a way to install it, configure
-with `-DGENIE_ENABLE_SDL3_GPU=OFF` to fall back to `--renderer sdl3` (wish's
-forward-only renderer, compatibility only).
+with `-DGENIE_ENABLE_SDL3_GPU=OFF` -- `--renderer web_deferred` is the only
+other backend the `genie` app offers.
 
 ### `--renderer web_deferred`
 
@@ -100,8 +100,8 @@ default) needs no extra tools -- open `http://<web_bind>:<web_port>` in any
 WebGL2-capable browser (including headless Chromium, e.g. via automation).
 See DESIGN.md §12.10 for the protocol and browser client. If
 `-DWISH_ENABLE_WEB=OFF` is passed explicitly, also pass
-`-DGENIE_ENABLE_WEB_DEFERRED=OFF` (its prerequisite) to fall back to
-`--renderer web` (wish's forward-only renderer, compatibility only).
+`-DGENIE_ENABLE_WEB_DEFERRED=OFF` (its prerequisite) -- `--renderer sdl3_gpu`
+is the only other backend the `genie` app offers.
 
 ## Video playback
 

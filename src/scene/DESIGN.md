@@ -37,7 +37,8 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     (deserialization, direct construction) don't dirty anything, which is
     safe because a freshly loaded/cloned `layer`'s quad-tree starts
     empty/dirty and rebuilds lazily on first query. Exposes a non-field C++
-    helper `transform2d local_transform() const`.
+    helper `transform2d local_transform()` (not `const` -- `vec2_field_view`
+    needs a mutable `bison::field&`).
   - **`mesh_component`** — `grid_cols`/`grid_rows` (`int32_t`, default `1`;
     `>1` produces a grid of quads rather than a single quad), `width`/
     `height` (world-space size of the full mesh).
@@ -85,6 +86,14 @@ diverge. The resolved pointer is still cached, but only as a
 the id field changes, purely so hot per-frame code doesn't call
 `asset_manager::find()` every frame.
 
+Each of these name-setting setters (`material_component::set_material_name()`,
+`text_component::set_font_name()`, `audio_source::set_sound_name()`,
+`video_component::set_video_name()`) is also exposed as a bison method
+(MIGRATION_PLAN.md step 7) -- unlike `animated_mesh_component::set_image()`/
+`material_asset::set_image()`, which eagerly resolve via an `asset_manager&`
+parameter not obtainable from within a generic bison method call, so those
+two remain C++-only.
+
 - **`class object : public bison::cloneable_dynamic<object>`** — the ECS
   entity. `"components"` field: a `dynamic_ptr` map keyed by component class
   name (generic named collection, matching wish's `Element::"children"`
@@ -96,7 +105,11 @@ the id field changes, purely so hot per-frame code doesn't call
   back-reference which, per bison's `dynamic_ptr` tree-only (not graph)
   serialization, **must not** be a serialized field — it is a `userdata`-held
   raw pointer, set during a post-load tree walk (`link_parents()`) when the
-  scene is constructed/deserialized.
+  scene is constructed/deserialized. `set_component()`/`find_component()`/
+  `add_child()`/`world_transform()` are each also exposed as bison methods
+  (MIGRATION_PLAN.md step 7's public-API-surface audit) — `find_component()`
+  returns the live component (shared ownership); `world_transform()` returns
+  its `transform2d` as `"m00"`/`"m01"`/`"m10"`/`"m11"`/`"tx"`/`"ty"`.
 - **`class layer : public bison::cloneable_dynamic<layer>`** — `"objects"`
   field (nested `object` children; objects within one layer render in no
   particular guaranteed order — only layers themselves are depth-sorted),
@@ -110,7 +123,12 @@ the id field changes, purely so hot per-frame code doesn't call
   tree. As plain members, they're simply left at their default-constructed
   (empty, dirty) state on clone, and lazily rebuild from the clone's own
   deep-cloned `"objects"` on first query — no custom `clone_ptr()` override
-  needed. See `src/render/DESIGN.md` for the quad-tree itself.
+  needed. See `src/render/DESIGN.md` for the quad-tree itself. `add_object()`/
+  `query()`/`remove_subtree()` are each also exposed as bison methods
+  (MIGRATION_PLAN.md step 7); `query()`'s `mesh_cell_ref::obj` (a raw
+  pointer) is returned as the object's own `"id"` field, not a `dynamic_ptr`
+  — the same id-not-pointer rule `src/events/DESIGN.md` documents for
+  `event_manager::source_id`.
 - **`class scene : public bison::cloneable_dynamic<scene>`** — `"layers"`
   field, `"name"` field. `refresh_layers_order()`/`for_each_layer_ordered()`
   depth-sort `"layers"` by each layer's `"order"` field, caching the sorted
@@ -125,7 +143,15 @@ the id field changes, purely so hot per-frame code doesn't call
   opens the stream with exceptions enabled on `failbit`/`badbit` so a
   truncated/corrupted file surfaces as a thrown `std::runtime_error` instead
   of a partially-built tree, then calls `link_parents()` on every layer's
-  root objects before returning.
+  root objects before returning. `add_layer()`/`reindex_objects()`/
+  `find_object()` are each also exposed as bison methods (MIGRATION_PLAN.md
+  step 7) — `save()`/`load()` are deliberately *not*: both need a raw
+  `resource_dir` filesystem path, which would bypass the session's own
+  sandboxing if taken as a bison method parameter (the sandboxed equivalent,
+  `scene_manager::load()`, is exposed instead). `find_object()`'s bison
+  method wraps the returned raw `object*` in a non-owning (no-op-deleter)
+  `dynamic_ptr`, matching `src/editor/scene_path.hpp`'s `resolve_object()`
+  contract: resolve, use immediately, never retain past the current call.
 
 ## Named-collection mutation pitfall
 

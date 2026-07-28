@@ -187,6 +187,20 @@ bool animation_manager::debug_is_finished(key_t object_id) const {
 
 void register_animation_manager() {
   auto proto = dynamic_ptr{"__GenieAnimationManager"_key, {}};
+  proto->addMethod(
+      "current_frame_image_name"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["value"_key] =
+                static_cast<animation_manager&>(self).current_frame_image_name(p.as<key_t>("object_id"_key));
+            return result;
+          },
+          attr<DisplayName>("current_frame_image_name"),
+          attr<Description>("Atlas image name of the frame currently displayed for an object's "
+                            "animated_mesh_component, as of the most recent tick(). Params: "
+                            "\"object_id\" (key_t). Returns \"value\" (string), empty if not tracked or "
+                            "no frames resolve.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animation Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session driver of every animated_mesh_component's playback state: "

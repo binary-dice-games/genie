@@ -340,3 +340,46 @@ TEST_F(InputManagerTest, LoadActionMapsFromRealJsonFileEndToEnd) {
 TEST_F(InputManagerTest, LoadActionMapsWithEscapingPathThrows) {
   EXPECT_THROW(input->load_action_maps("../outside.json"), std::runtime_error);
 }
+
+// ── generic bison-dispatch smoke test (MIGRATION_PLAN.md step 7) ────────
+//
+// Drives add_action_map/enable_action_map/is_action_map_enabled/
+// action_pressed/action_value/action_value2d purely through dynamic::call(),
+// the same generic path a future C ABI (step 12) will use -- not
+// input_manager's own typed C++ API -- proving the bison method surface is
+// actually reachable generically.
+TEST_F(InputManagerTest, CoreCapabilityReachableViaGenericBisonDispatch) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  map->add_action(make_axis2d_action("Move", {"on_player_movement"_key}));
+
+  dynamic& input_dyn = *input;
+
+  dynamic add_params;
+  add_params["map"_key] = std::static_pointer_cast<dynamic>(map);
+  input_dyn.call("add_action_map"_key, add_params);
+
+  dynamic enable_params;
+  enable_params["name"_key] = std::string{"Player"};
+  input_dyn.call("enable_action_map"_key, enable_params);
+
+  EXPECT_TRUE(input_dyn.call("is_action_map_enabled"_key, enable_params).get_as<bool>("value"_key, false));
+
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_set_key_down(bison::key_t{"w"}, true);
+  input->debug_tick();
+
+  dynamic action_params;
+  action_params["action_name"_key] = std::string{"Jump"};
+  EXPECT_TRUE(input_dyn.call("action_pressed"_key, action_params).get_as<bool>("value"_key, false));
+
+  action_params["action_name"_key] = std::string{"Move"};
+  dynamic v2d = input_dyn.call("action_value2d"_key, action_params);
+  EXPECT_FLOAT_EQ(v2d.get_as<float>("x"_key, -999.0f), 0.0f);
+  EXPECT_FLOAT_EQ(v2d.get_as<float>("y"_key, -999.0f), -1.0f);
+
+  dynamic disable_params;
+  disable_params["name"_key] = std::string{"Player"};
+  input_dyn.call("disable_action_map"_key, disable_params);
+  EXPECT_FALSE(input_dyn.call("is_action_map_enabled"_key, enable_params).get_as<bool>("value"_key, false));
+}

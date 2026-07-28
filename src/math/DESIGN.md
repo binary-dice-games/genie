@@ -107,17 +107,21 @@ list:
   N>` plus `operator T() const`/`operator=(const T&)` conversions so call
   sites can read/write it as an ordinary `vec2`/color value without manually
   indexing the span. Same zero-copy reinterpret as the array adaptor.
+- `as_vector<T>(const bison::field&)` — read-only `T` for call sites that
+  only have a `const bison::field&` (e.g. a `const bison::dynamic&`
+  render-path parameter) and so cannot bind a mutable `field_vector_view`;
+  the single-vector counterpart to `as_array<T>()` above. Unlike
+  `field_vector_view`'s constructor, does not coerce an unset field to zero
+  (there is nothing to write the coerced value back into through a `const`
+  reference) — throws if the field isn't already populated.
 - Aliased per concrete type as it's needed at each call site (e.g.
   `vec2_field_view`, mirroring `vec2_array_view`'s naming).
 
-**Color has no dedicated genie math type yet.** `src/math/` currently only
-defines `vec2`/`rect`/`transform2d` (all 2D); a 3- or 4-float color value
-(`light_component::"color"`, `material_asset::"color"`) needs a
-plain, standard-layout `color3`/`color4` struct (or a `vec3`/`vec4`, if
-genie later needs those for other reasons too) added alongside `vec2.hpp`
-before its first field migrates to a single vector field — not yet added,
-since no color field has been converted yet. Follow `vec2.hpp`'s existing
-shape (a bare struct of `float`s, no bison/wish dependency) when adding it.
+`color3`/`color4` (`src/math/color.hpp`) are plain, standard-layout structs
+of `float`s, no bison/wish dependency, following `vec2.hpp`'s own shape --
+used for every color-shaped single-vector field (`light_component::"color"`
+is `color3`; `text_component`/`material_asset`/`animated_mesh_component`'s
+`"color"` tint fields are `color4`).
 
 ## Testing
 

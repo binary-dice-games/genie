@@ -21,15 +21,10 @@ void register_viewport() {
           attr<Description>("Name of the scene to render, looked up via the session's scene_manager."),
           attr<Category>("Content")});
   proto->addField(
-      "camera_x"_key,
+      "camera_position"_key,
       field{
-          0.0f, attr<DisplayName>("Camera X"), attr<Description>("World-space camera center X."),
-          attr<Category>("Camera")});
-  proto->addField(
-      "camera_y"_key,
-      field{
-          0.0f, attr<DisplayName>("Camera Y"), attr<Description>("World-space camera center Y."),
-          attr<Category>("Camera")});
+          std::vector<float>{0.0f, 0.0f}, attr<DisplayName>("Camera Position"),
+          attr<Description>("World-space camera center."), attr<Category>("Camera")});
   proto->addField(
       "camera_zoom"_key,
       field{
@@ -53,11 +48,11 @@ void register_viewport() {
   proto->addField(
       "render_mode"_key,
       field{
-          "Forward"_key,
+          "Deferred"_key,
           attr<DisplayName>("Render Mode"),
-          attr<Description>("\"Forward\" (default, classic textured-quad draw list) or \"Deferred\" "
-                            "(G-buffer + lighting pass, requires a renderer implementing "
-                            "genie::deferred_capable_renderer -- see DESIGN.md §12)."),
+          attr<Description>("\"Deferred\" (default, G-buffer + lighting pass, requires a renderer "
+                            "implementing genie::deferred_capable_renderer -- see DESIGN.md §12) or "
+                            "\"Forward\" (classic textured-quad draw list)."),
           attr<Category>("Rendering")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Viewport"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Renders a scene into the UI tree."));

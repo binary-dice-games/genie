@@ -150,6 +150,49 @@ void register_layer() {
           attr<DisplayName>("Visible"),
           attr<Description>("Whether this layer is rendered."),
           attr<Category>("Behavior")});
+  proto->addMethod(
+      "add_object"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<layer&>(self).add_object(p.as<key_t>("name"_key), p.as<dynamic_ptr>("object"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("add_object"),
+          attr<Description>("Attach or replace a named top-level object. Params: \"name\" (key_t), "
+                            "\"object\" (object).")});
+  proto->addMethod(
+      "remove_subtree"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            if (auto* obj = dynamic_cast<object*>(p.as<dynamic_ptr>("object"_key).get()))
+              static_cast<layer&>(self).remove_subtree(*obj);
+            return dynamic{};
+          },
+          attr<DisplayName>("remove_subtree"),
+          attr<Description>("Evict an object's own mesh cells, plus every descendant's, from this "
+                            "layer's culling index. Call before erasing the object from its parent's "
+                            "collection. Params: \"object\" (object).")});
+  proto->addMethod(
+      "query"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            rect world_rect{{p.as<float>("min_x"_key), p.as<float>("min_y"_key)},
+                {p.as<float>("max_x"_key), p.as<float>("max_y"_key)}};
+            auto cells = static_cast<layer&>(self).query(world_rect);
+            dynamic result{key_t{0U}};
+            for (std::size_t i = 0; i < cells.size(); ++i) {
+              dynamic entry;
+              entry["object_id"_key] = cells[i].obj ? cells[i].obj->get_as<key_t>("id"_key, key_t{0U}) : key_t{0U};
+              entry["cell_index"_key] = int32_t{cells[i].cell_index};
+              result[i] = std::make_shared<dynamic>(std::move(entry));
+            }
+            return result;
+          },
+          attr<DisplayName>("query"),
+          attr<Description>("Overlapping mesh cells for a world-space rect, lazily building/rebuilding "
+                            "the culling index first. Params: \"min_x\"/\"min_y\"/\"max_x\"/\"max_y\" "
+                            "(float). Returns an array of {\"object_id\" (key_t), \"cell_index\" "
+                            "(int32_t)}.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Layer"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A depth-ordered group of objects."));
   dynamic::addClass("genie"_key, std::move(proto), key_t{0U}, dynamic::make_factory<layer>("genie"_key, "Layer"_key));

@@ -34,16 +34,15 @@ namespace bdg::genie {
  *    `b2BodyDef::motionLocks.angularZ`.
  *  - `"gravity_scale"` (`float`, default `1.0`).
  *  - `"linear_damping"`/`"angular_damping"` (`float`, default `0.0`).
- *  - `"velocity_x"`/`"velocity_y"` (`float`, default `0.0`) --
+ *  - `"velocity"` (`vec2`, a single vector field -- see
+ *    `src/math/DESIGN.md`, default `{0, 0}`) --
  *    **read-only observability**: overwritten every `physics_manager` tick
  *    from `b2Body_GetLinearVelocity()`. A plain write here is inert (see
  *    `set_linear_velocity()` below for the actual command path).
- *  - `"pending_velocity_x"`/`"pending_velocity_y"` (`float`, default `0.0`)
- *    + `"velocity_request_id"` (`int32_t`, default `0`) -- written by
- *    `set_linear_velocity()`.
- *  - `"pending_impulse_x"`/`"pending_impulse_y"` (`float`, default `0.0`)
- *    + `"impulse_request_id"` (`int32_t`, default `0`) -- written by
- *    `apply_linear_impulse()`.
+ *  - `"pending_velocity"` (`vec2`, default `{0, 0}`) + `"velocity_request_id"`
+ *    (`int32_t`, default `0`) -- written by `set_linear_velocity()`.
+ *  - `"pending_impulse"` (`vec2`, default `{0, 0}`) + `"impulse_request_id"`
+ *    (`int32_t`, default `0`) -- written by `apply_linear_impulse()`.
  *
  * **Holds zero live engine state** -- no `b2BodyId` is ever stored here.
  * `physics_manager` owns the id-keyed map from owning object to live body,
@@ -74,14 +73,12 @@ class rigidbody_component : public component {
 
   /// @brief Request an authoritative linear velocity override, applied by
   ///        `physics_manager` on its next tick via `b2Body_SetLinearVelocity()`.
-  ///        Writes `"pending_velocity_x"/"pending_velocity_y"` and bumps
-  ///        `"velocity_request_id"`.
+  ///        Writes `"pending_velocity"` and bumps `"velocity_request_id"`.
   void set_linear_velocity(float x, float y);
 
   /// @brief Request a one-shot linear impulse, applied by `physics_manager`
   ///        on its next tick via `b2Body_ApplyLinearImpulseToCenter()`.
-  ///        Writes `"pending_impulse_x"/"pending_impulse_y"` and bumps
-  ///        `"impulse_request_id"`.
+  ///        Writes `"pending_impulse"` and bumps `"impulse_request_id"`.
   void apply_linear_impulse(float x, float y);
 };
 

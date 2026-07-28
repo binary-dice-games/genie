@@ -15,6 +15,7 @@
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/layer.hpp"
@@ -566,11 +567,13 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool, object& 
   state.parent_world = parent_wt;
   state.axis_dir_world = picked_axis;
   state.start_mouse_world = mouse_world;
-  state.start_position_x = pose->get_as<float>("position_x"_key, 0.0f);
-  state.start_position_y = pose->get_as<float>("position_y"_key, 0.0f);
+  vec2 start_position = static_cast<vec2>(vec2_field_view((*pose)["position"_key]));
+  state.start_position_x = start_position.x;
+  state.start_position_y = start_position.y;
   state.start_rotation = pose->get_as<float>("rotation"_key, 0.0f);
-  state.start_scale_x = pose->get_as<float>("scale_x"_key, 1.0f);
-  state.start_scale_y = pose->get_as<float>("scale_y"_key, 1.0f);
+  vec2 start_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
+  state.start_scale_x = start_scale.x;
+  state.start_scale_y = start_scale.y;
   state.start_mouse_angle = std::atan2(d.y, d.x);
   state.start_axis_dist = d.dot(picked_axis);
   state.start_radial_dist = d.length();
@@ -692,8 +695,9 @@ void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
     case gizmo_handle::move_x:
     case gizmo_handle::move_y:
     case gizmo_handle::move_free: {
-      float nx = pose->get_as<float>("position_x"_key, 0.0f);
-      float ny = pose->get_as<float>("position_y"_key, 0.0f);
+      vec2 new_position = static_cast<vec2>(vec2_field_view((*pose)["position"_key]));
+      float nx = new_position.x;
+      float ny = new_position.y;
       if (!changed(nx, state.start_position_x) && !changed(ny, state.start_position_y))
         return;
       dynamic new_p, old_p;
@@ -717,8 +721,9 @@ void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
     case gizmo_handle::scale_x:
     case gizmo_handle::scale_y:
     case gizmo_handle::scale_free: {
-      float nx = pose->get_as<float>("scale_x"_key, 1.0f);
-      float ny = pose->get_as<float>("scale_y"_key, 1.0f);
+      vec2 new_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
+      float nx = new_scale.x;
+      float ny = new_scale.y;
       if (!changed(nx, state.start_scale_x) && !changed(ny, state.start_scale_y))
         return;
       dynamic new_p, old_p;
@@ -837,7 +842,7 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
       return true;
     entry = atlas->find_image(frame_name);
     atlas_path = anim_comp->atlas_path();
-    tint_a = anim_comp->get_as<float>("a"_key, 1.0f);
+    tint_a = static_cast<color4>(color4_field_view((*anim_comp)["color"_key])).a;
   } else {
     auto* mat_comp = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key));
     if (!mat_comp)
@@ -850,7 +855,7 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
       return true;
     entry = atlas->find_image(mat->image_name());
     atlas_path = mat->atlas_path();
-    tint_a = mat->get_as<float>("a"_key, 1.0f);
+    tint_a = static_cast<color4>(color4_field_view((*mat)["color"_key])).a;
   }
   if (!entry)
     return true;
@@ -1022,8 +1027,9 @@ void draw_and_handle_gizmo(
   if (state.handle == gizmo_handle::camera_pan) {
     ImGuiIO& io = ImGui::GetIO();
     auto& mut_node = const_cast<wish::ui_element&>(node);
-    mut_node["camera_x"_key] = camera_x - io.MouseDelta.x / camera_zoom;
-    mut_node["camera_y"_key] = camera_y - io.MouseDelta.y / camera_zoom;
+    vec2_field_view camera_position_view(mut_node["camera_position"_key]);
+    camera_position_view =
+        vec2{camera_x - io.MouseDelta.x / camera_zoom, camera_y - io.MouseDelta.y / camera_zoom};
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       state.handle = gizmo_handle::none;
     return;
@@ -1331,11 +1337,8 @@ void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float 
       float scale = local_h > 0.0f ? (abs_max.y - abs_min.y) / local_h : camera_zoom;
       float px = fa->get_as<float>("size"_key, 16.0f) * scale;
 
-      float tint_r = text->get_as<float>("r"_key, 1.0f);
-      float tint_g = text->get_as<float>("g"_key, 1.0f);
-      float tint_b = text->get_as<float>("b"_key, 1.0f);
-      float tint_a = text->get_as<float>("a"_key, 1.0f);
-      ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(tint_r, tint_g, tint_b, tint_a));
+      color4 text_tint = static_cast<color4>(color4_field_view((*text)["color"_key]));
+      ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(text_tint.r, text_tint.g, text_tint.b, text_tint.a));
 
       // Word-wraps at the box width (AddText's wrap_width); the pushed clip
       // rect is what keeps text inside the box on the height axis, since
@@ -1754,8 +1757,9 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_will_render"_key});
 
-  float camera_x = node.get_as<float>("camera_x"_key, 0.0f);
-  float camera_y = node.get_as<float>("camera_y"_key, 0.0f);
+  vec2 camera_pos = as_vector<vec2>(node["camera_position"_key]);
+  float camera_x = camera_pos.x;
+  float camera_y = camera_pos.y;
   float camera_zoom = node.get_as<float>("camera_zoom"_key, 1.0f);
   if (camera_zoom <= 0.0f)
     camera_zoom = 1.0f;
@@ -1842,10 +1846,11 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
 #endif
         image = resolve_animated_mesh_image(
             r, *anim_comp, *gs.animation_manager, obj->get_as<key_t>("id"_key, key_t{0U}), *am, s);
-        tint_r = anim_comp->get_as<float>("r"_key, 1.0f);
-        tint_g = anim_comp->get_as<float>("g"_key, 1.0f);
-        tint_b = anim_comp->get_as<float>("b"_key, 1.0f);
-        tint_a = anim_comp->get_as<float>("a"_key, 1.0f);
+        color4 anim_tint = static_cast<color4>(color4_field_view((*anim_comp)["color"_key]));
+        tint_r = anim_tint.r;
+        tint_g = anim_tint.g;
+        tint_b = anim_tint.b;
+        tint_a = anim_tint.a;
       } else {
         auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
         if (!mat_comp)
@@ -1855,10 +1860,11 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
           continue;
         image = resolve_material_image(r, *mat, *am, s);
         if (image) {
-          tint_r = mat->get_as<float>("r"_key, 1.0f);
-          tint_g = mat->get_as<float>("g"_key, 1.0f);
-          tint_b = mat->get_as<float>("b"_key, 1.0f);
-          tint_a = mat->get_as<float>("a"_key, 1.0f);
+          color4 mat_tint = static_cast<color4>(color4_field_view((*mat)["color"_key]));
+          tint_r = mat_tint.r;
+          tint_g = mat_tint.g;
+          tint_b = mat_tint.b;
+          tint_a = mat_tint.a;
         }
       }
       if (!image)
@@ -2032,8 +2038,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_will_render"_key});
 
-  float camera_x = node.get_as<float>("camera_x"_key, 0.0f);
-  float camera_y = node.get_as<float>("camera_y"_key, 0.0f);
+  vec2 camera_pos = as_vector<vec2>(node["camera_position"_key]);
+  float camera_x = camera_pos.x;
+  float camera_y = camera_pos.y;
   float camera_zoom = node.get_as<float>("camera_zoom"_key, 1.0f);
   if (camera_zoom <= 0.0f)
     camera_zoom = 1.0f;
@@ -2095,9 +2102,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       u.pos_z = depth;
       u.dir_x = dir.x;
       u.dir_y = dir.y;
-      u.color_r = light->get_as<float>("color_r"_key, 1.0f);
-      u.color_g = light->get_as<float>("color_g"_key, 1.0f);
-      u.color_b = light->get_as<float>("color_b"_key, 1.0f);
+      color3 light_color = static_cast<color3>(color3_field_view((*light)["color"_key]));
+      u.color_r = light_color.r;
+      u.color_g = light_color.g;
+      u.color_b = light_color.b;
       u.intensity = light->get_as<float>("intensity"_key, 1.0f);
       u.range = light->get_as<float>("range"_key, 200.0f);
       u.light_type = directional ? 1 : 0;

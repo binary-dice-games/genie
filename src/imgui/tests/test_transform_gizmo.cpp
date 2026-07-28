@@ -16,6 +16,7 @@
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
@@ -130,10 +131,14 @@ class GizmoTest : public ::testing::Test {
     vp_ = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
     (*vp_)["width"_key] = int32_t{200};
     (*vp_)["height"_key] = int32_t{200};
-    (*vp_)["camera_x"_key] = 0.0f;
-    (*vp_)["camera_y"_key] = 0.0f;
     (*vp_)["camera_zoom"_key] = 1.0f;
     (*vp_)["scene"_key] = std::string{"GizmoScene"};
+    // mock_scene_renderer above doesn't implement deferred_capable_renderer,
+    // so it must be driven via the forward path explicitly now that
+    // "render_mode" defaults to "Deferred"_key (MIGRATION_PLAN.md step 2) --
+    // a Deferred viewport rendered by a non-deferred-capable renderer is a
+    // safe no-op, which would silently break this file's gizmo hit-testing.
+    (*vp_)["render_mode"_key] = "Forward"_key;
   }
 
   void TearDown() override {
@@ -185,6 +190,18 @@ class GizmoTest : public ::testing::Test {
     return obj ? dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
   }
 
+  genie::vec2 pose_position() const {
+    return static_cast<genie::vec2>(genie::vec2_field_view((*pose())["position"_key]));
+  }
+
+  genie::vec2 pose_scale() const {
+    return static_cast<genie::vec2>(genie::vec2_field_view((*pose())["scale"_key]));
+  }
+
+  genie::vec2 vp_camera_position() const {
+    return genie::as_vector<genie::vec2>((*vp_)["camera_position"_key]);
+  }
+
   void select_object() {
     ctx_->editor_manager->select(genie::object_ref{"GizmoScene"_key, object_id_});
   }
@@ -199,8 +216,7 @@ class GizmoTest : public ::testing::Test {
     auto obj = genie::object::create(name);
     bison::key_t id = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = x;
-    (*pose)["position_y"_key] = y;
+    pose->set_position(x, y);
     (*pose)["depth"_key] = depth;
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
@@ -289,13 +305,13 @@ class GizmoTest : public ::testing::Test {
     auto mat = std::dynamic_pointer_cast<genie::material_asset>(
         ctx_->asset_manager->load(mat_name, "MaterialAsset"_key));
     mat->set_image("textures/half_transparent.atlas#obj", *ctx_->asset_manager);
-    (*mat)["a"_key] = tint_a;
+    genie::color4_field_view mat_color((*mat)["color"_key]);
+    mat_color = genie::color4{1.0f, 1.0f, 1.0f, tint_a};
 
     auto obj = genie::object::create(name);
     bison::key_t id = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = x;
-    (*pose)["position_y"_key] = y;
+    pose->set_position(x, y);
     (*pose)["depth"_key] = depth;
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
@@ -357,17 +373,17 @@ TEST_F(GizmoTest, ClickDragMoveFreeHandleMovesObjectFreelyAndCommitsOnRelease) {
   frame(local_to_screen(kPivotX, kPivotY), false); // hover the center handle
   frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true); // click it
   frame(local_to_screen(kPivotX + 30.0f, kPivotY + 10.0f), /*left_down=*/true); // drag
-  EXPECT_FLOAT_EQ(pose()->get_as<float>("position_x"_key, 0.0f), 30.0f);
-  EXPECT_FLOAT_EQ(pose()->get_as<float>("position_y"_key, 0.0f), 10.0f);
+  EXPECT_FLOAT_EQ(pose_position().x, 30.0f);
+  EXPECT_FLOAT_EQ(pose_position().y, 10.0f);
 
   frame(local_to_screen(kPivotX + 30.0f, kPivotY + 10.0f), /*left_down=*/false); // release
-  EXPECT_FLOAT_EQ(pose()->get_as<float>("position_x"_key, 0.0f), 30.0f);
-  EXPECT_FLOAT_EQ(pose()->get_as<float>("position_y"_key, 0.0f), 10.0f);
+  EXPECT_FLOAT_EQ(pose_position().x, 30.0f);
+  EXPECT_FLOAT_EQ(pose_position().y, 10.0f);
   EXPECT_TRUE(ctx_->editor_manager->can_undo());
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_FLOAT_EQ(pose()->get_as<float>("position_x"_key, 0.0f), 0.0f);
-  EXPECT_FLOAT_EQ(pose()->get_as<float>("position_y"_key, 0.0f), 0.0f);
+  EXPECT_FLOAT_EQ(pose_position().x, 0.0f);
+  EXPECT_FLOAT_EQ(pose_position().y, 0.0f);
 }
 
 TEST_F(GizmoTest, ClickDragMoveXHandleConstrainsMovementToTheXAxis) {
@@ -379,8 +395,8 @@ TEST_F(GizmoTest, ClickDragMoveXHandleConstrainsMovementToTheXAxis) {
   frame(local_to_screen(kPivotX + kArmLen, kPivotY), /*left_down=*/true); // click it
   // Drag diagonally -- only the X component should apply.
   frame(local_to_screen(kPivotX + kArmLen + 40.0f, kPivotY + 40.0f), /*left_down=*/true);
-  EXPECT_NEAR(pose()->get_as<float>("position_x"_key, 0.0f), 40.0f, 0.01f);
-  EXPECT_NEAR(pose()->get_as<float>("position_y"_key, 0.0f), 0.0f, 0.01f);
+  EXPECT_NEAR(pose_position().x, 40.0f, 0.01f);
+  EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
 
   frame(local_to_screen(kPivotX + kArmLen + 40.0f, kPivotY + 40.0f), /*left_down=*/false);
   EXPECT_TRUE(ctx_->editor_manager->can_undo());
@@ -398,11 +414,11 @@ TEST_F(GizmoTest, ClickDragMoveFreeHandleWithCtrlHeldSnapsToGrid) {
   // Drag to world (37, 12) -- with Ctrl held, snaps to the nearest kGridSize
   // (50) multiple: (50, 0).
   frame(local_to_screen(kPivotX + 37.0f, kPivotY + 12.0f), /*left_down=*/true, /*right_down=*/false, /*ctrl=*/true);
-  EXPECT_NEAR(pose()->get_as<float>("position_x"_key, 0.0f), kGridSize, 0.01f);
-  EXPECT_NEAR(pose()->get_as<float>("position_y"_key, 0.0f), 0.0f, 0.01f);
+  EXPECT_NEAR(pose_position().x, kGridSize, 0.01f);
+  EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
 
   frame(local_to_screen(kPivotX + 37.0f, kPivotY + 12.0f), /*left_down=*/false, /*right_down=*/false, /*ctrl=*/true);
-  EXPECT_NEAR(pose()->get_as<float>("position_x"_key, 0.0f), kGridSize, 0.01f);
+  EXPECT_NEAR(pose_position().x, kGridSize, 0.01f);
   EXPECT_TRUE(ctx_->editor_manager->can_undo());
 }
 
@@ -455,13 +471,13 @@ TEST_F(GizmoTest, ClickDragScaleXHandleScalesOnlyTheXAxis) {
   frame(local_to_screen(kPivotX + kArmLen, kPivotY), false);
   frame(local_to_screen(kPivotX + kArmLen, kPivotY), /*left_down=*/true); // start_axis_dist == kArmLen (60)
   frame(local_to_screen(kPivotX + kArmLen * 2.0f, kPivotY), /*left_down=*/true); // twice as far -> ratio 2.0
-  EXPECT_NEAR(pose()->get_as<float>("scale_x"_key, 1.0f), 2.0f, 0.01f);
-  EXPECT_NEAR(pose()->get_as<float>("scale_y"_key, 1.0f), 1.0f, 0.01f);
+  EXPECT_NEAR(pose_scale().x, 2.0f, 0.01f);
+  EXPECT_NEAR(pose_scale().y, 1.0f, 0.01f);
 
   frame(local_to_screen(kPivotX + kArmLen * 2.0f, kPivotY), /*left_down=*/false);
   ASSERT_TRUE(ctx_->editor_manager->can_undo());
   ctx_->editor_manager->undo(*ctx_);
-  EXPECT_NEAR(pose()->get_as<float>("scale_x"_key, 1.0f), 1.0f, 0.01f);
+  EXPECT_NEAR(pose_scale().x, 1.0f, 0.01f);
 }
 
 TEST_F(GizmoTest, ClickDragScaleXHandleWithCtrlHeldSnapsToStepIncrement) {
@@ -476,8 +492,8 @@ TEST_F(GizmoTest, ClickDragScaleXHandleWithCtrlHeldSnapsToStepIncrement) {
   frame(local_to_screen(kPivotX + kArmLen * raw_ratio, kPivotY), /*left_down=*/true, /*right_down=*/false,
       /*ctrl=*/true);
   float expected = std::round(raw_ratio / kScaleSnapStep) * kScaleSnapStep;
-  EXPECT_NEAR(pose()->get_as<float>("scale_x"_key, 1.0f), expected, 0.01f);
-  EXPECT_NEAR(pose()->get_as<float>("scale_y"_key, 1.0f), 1.0f, 0.01f);
+  EXPECT_NEAR(pose_scale().x, expected, 0.01f);
+  EXPECT_NEAR(pose_scale().y, 1.0f, 0.01f);
 }
 
 TEST_F(GizmoTest, ClickDragScaleFreeHandleScalesUniformly) {
@@ -490,8 +506,8 @@ TEST_F(GizmoTest, ClickDragScaleFreeHandleScalesUniformly) {
   frame(local_to_screen(kPivotX + 5.0f, kPivotY), false);
   frame(local_to_screen(kPivotX + 5.0f, kPivotY), /*left_down=*/true);
   frame(local_to_screen(kPivotX + 15.0f, kPivotY), /*left_down=*/true); // 3x as far from the pivot
-  EXPECT_NEAR(pose()->get_as<float>("scale_x"_key, 1.0f), 3.0f, 0.05f);
-  EXPECT_NEAR(pose()->get_as<float>("scale_y"_key, 1.0f), 3.0f, 0.05f);
+  EXPECT_NEAR(pose_scale().x, 3.0f, 0.05f);
+  EXPECT_NEAR(pose_scale().y, 3.0f, 0.05f);
 }
 
 // ── No-op / miss guards ───────────────────────────────────────────────────────
@@ -516,12 +532,12 @@ TEST_F(GizmoTest, ClickFarFromAnyHandleWithATransformToolActiveDoesNothing) {
   frame(local_to_screen(5.0f, 5.0f), /*left_down=*/true);
   frame(local_to_screen(60.0f, 60.0f), /*left_down=*/true); // "drag" -- should be inert
   frame(local_to_screen(60.0f, 60.0f), /*left_down=*/false);
-  EXPECT_FLOAT_EQ(pose()->get_as<float>("position_x"_key, 0.0f), 0.0f);
-  EXPECT_FLOAT_EQ(pose()->get_as<float>("position_y"_key, 0.0f), 0.0f);
+  EXPECT_FLOAT_EQ(pose_position().x, 0.0f);
+  EXPECT_FLOAT_EQ(pose_position().y, 0.0f);
   EXPECT_FALSE(ctx_->editor_manager->can_undo());
   // A miss must not fall through to camera panning either -- that's
   // exclusively the "Pan" tool's behavior (transform_tool::none).
-  EXPECT_FLOAT_EQ(vp_->get_as<float>("camera_x"_key, 0.0f), 0.0f);
+  EXPECT_EQ(vp_camera_position(), (genie::vec2{0.0f, 0.0f}));
 }
 
 TEST_F(GizmoTest, NoSelectionMeansNoGizmoAndNoInteraction) {
@@ -532,7 +548,7 @@ TEST_F(GizmoTest, NoSelectionMeansNoGizmoAndNoInteraction) {
   frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true);
   frame(local_to_screen(kPivotX + 30.0f, kPivotY), /*left_down=*/true);
   frame(local_to_screen(kPivotX + 30.0f, kPivotY), /*left_down=*/false);
-  EXPECT_FLOAT_EQ(pose()->get_as<float>("position_x"_key, 0.0f), 0.0f);
+  EXPECT_FLOAT_EQ(pose_position().x, 0.0f);
   EXPECT_FALSE(ctx_->editor_manager->can_undo());
 }
 
@@ -546,8 +562,9 @@ TEST_F(GizmoTest, ClickDragWithNoToolPansTheCamera) {
   frame(local_to_screen(70.0f, 80.0f), /*left_down=*/true); // delta (20, 30)
   frame(local_to_screen(70.0f, 80.0f), /*left_down=*/false);
 
-  EXPECT_NEAR(vp_->get_as<float>("camera_x"_key, 0.0f), -20.0f, 0.01f);
-  EXPECT_NEAR(vp_->get_as<float>("camera_y"_key, 0.0f), -30.0f, 0.01f);
+  genie::vec2 camera_position = vp_camera_position();
+  EXPECT_NEAR(camera_position.x, -20.0f, 0.01f);
+  EXPECT_NEAR(camera_position.y, -30.0f, 0.01f);
   // Camera panning is never undo-tracked (matches selection).
   EXPECT_FALSE(ctx_->editor_manager->can_undo());
 }
@@ -576,8 +593,7 @@ TEST_F(GizmoTest, ClickDragWithATransformToolActiveDoesNotPanTheCamera) {
   frame(local_to_screen(10.0f, 190.0f), /*left_down=*/true);
   frame(local_to_screen(10.0f, 190.0f), /*left_down=*/false);
 
-  EXPECT_FLOAT_EQ(vp_->get_as<float>("camera_x"_key, 0.0f), 0.0f);
-  EXPECT_FLOAT_EQ(vp_->get_as<float>("camera_y"_key, 0.0f), 0.0f);
+  EXPECT_EQ(vp_camera_position(), (genie::vec2{0.0f, 0.0f}));
 }
 
 // ── Click-to-select ──────────────────────────────────────────────────────────
@@ -698,8 +714,9 @@ TEST_F(GizmoTest, ClickToSelectStillArmsCameraPanForASubsequentDrag) {
   auto sel = ctx_->editor_manager->current_selection();
   ASSERT_TRUE(sel.has_value());
   EXPECT_EQ(sel->object_id.id, object_id_.id);
-  EXPECT_NEAR(vp_->get_as<float>("camera_x"_key, 0.0f), -20.0f, 0.01f);
-  EXPECT_NEAR(vp_->get_as<float>("camera_y"_key, 0.0f), -15.0f, 0.01f);
+  genie::vec2 camera_position = vp_camera_position();
+  EXPECT_NEAR(camera_position.x, -20.0f, 0.01f);
+  EXPECT_NEAR(camera_position.y, -15.0f, 0.01f);
 }
 
 // ── Alpha-aware click-to-select ─────────────────────────────────────────────

@@ -5,6 +5,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -298,7 +299,7 @@ TEST_F(EditorManagerTest, RemoveComponentCommandDetachesAndUndoRestoresFieldEdit
   // default instance on undo.
   auto* comp = obj->find_component("PoseComponent"_key);
   ASSERT_NE(comp, nullptr);
-  (*comp)["position_x"_key] = 42.0f;
+  (*comp)["rotation"_key] = 42.0f;
 
   auto remove_cmd =
       std::make_unique<genie::remove_component_command>(genie::object_ref{"Demo"_key, id}, "PoseComponent"_key);
@@ -308,7 +309,7 @@ TEST_F(EditorManagerTest, RemoveComponentCommandDetachesAndUndoRestoresFieldEdit
   ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
   auto* restored = obj->find_component("PoseComponent"_key);
   ASSERT_NE(restored, nullptr);
-  EXPECT_FLOAT_EQ((*restored)["position_x"_key].as<float>(), 42.0f);
+  EXPECT_FLOAT_EQ((*restored)["rotation"_key].as<float>(), 42.0f);
 }
 
 TEST_F(EditorManagerTest, RemoveComponentCommandWithNoSuchComponentIsANoOp) {
@@ -358,21 +359,21 @@ TEST_F(EditorManagerTest, SetFieldCommandOnAComponentTargetsTheComponentNotTheOb
       *ctx, std::make_unique<genie::add_component_command>(genie::object_ref{"Demo"_key, id}, "PoseComponent"_key));
 
   dynamic new_value;
-  new_value["position_x"_key] = 7.5f;
+  new_value["rotation"_key] = 7.5f;
   auto set_cmd = std::make_unique<genie::set_field_command>(
-      genie::object_ref{"Demo"_key, id}, "position_x"_key, new_value, "PoseComponent"_key);
+      genie::object_ref{"Demo"_key, id}, "rotation"_key, new_value, "PoseComponent"_key);
   ctx->editor_manager->execute(*ctx, std::move(set_cmd));
 
   auto* obj = genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, id});
   ASSERT_NE(obj, nullptr);
   auto* comp = obj->find_component("PoseComponent"_key);
   ASSERT_NE(comp, nullptr);
-  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 7.5f);
+  EXPECT_FLOAT_EQ((*comp)["rotation"_key].as<float>(), 7.5f);
   // The object itself must not have gained a stray top-level field.
-  EXPECT_EQ(obj->findField<float>("position_x"_key), nullptr);
+  EXPECT_EQ(obj->findField<float>("rotation"_key), nullptr);
 
   ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
-  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 0.0f); // PoseComponent's registered default.
+  EXPECT_FLOAT_EQ((*comp)["rotation"_key].as<float>(), 0.0f); // PoseComponent's registered default.
 }
 
 // ── call_method_command ──────────────────────────────────────────────────────
@@ -437,16 +438,18 @@ TEST_F(EditorManagerTest, CallMethodCommandOnAComponentTargetsTheComponentAndDir
 
   auto* obj = genie::resolve_object(*ctx, genie::object_ref{"Demo"_key, id});
   ASSERT_NE(obj, nullptr);
-  auto* comp = obj->find_component("PoseComponent"_key);
+  auto* comp = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
   ASSERT_NE(comp, nullptr);
-  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 12.0f);
-  EXPECT_FLOAT_EQ((*comp)["position_y"_key].as<float>(), -4.0f);
+  genie::vec2 position = static_cast<genie::vec2>(genie::vec2_field_view((*comp)["position"_key]));
+  EXPECT_FLOAT_EQ(position.x, 12.0f);
+  EXPECT_FLOAT_EQ(position.y, -4.0f);
   // The object itself must not have gained a stray top-level field.
-  EXPECT_EQ(obj->findField<float>("position_x"_key), nullptr);
+  EXPECT_EQ(obj->findField<std::vector<float>>("position"_key), nullptr);
 
   ASSERT_TRUE(ctx->editor_manager->undo(*ctx));
-  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 0.0f);
-  EXPECT_FLOAT_EQ((*comp)["position_y"_key].as<float>(), 0.0f);
+  position = static_cast<genie::vec2>(genie::vec2_field_view((*comp)["position"_key]));
+  EXPECT_FLOAT_EQ(position.x, 0.0f);
+  EXPECT_FLOAT_EQ(position.y, 0.0f);
 }
 
 // ── reparent_object_command ──────────────────────────────────────────────────

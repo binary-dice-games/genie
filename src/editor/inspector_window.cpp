@@ -292,6 +292,16 @@ void inspector_window::build_field_widget(context& gs, const std::string& base_p
     (*widget)["label"_key] = widget_label;
     (*widget)["drop_type"_key] = std::string{"GenieAsset"};
     drop_targets_[wish_id_of(widget)] = field_binding{component_class, field_key};
+  } else if (proto_field.is<std::vector<float>>()) {
+    // A single-vector field (`vec2`/`color3`/`color4`, e.g. pose_component::
+    // "position"/"scale" -- src/math/DESIGN.md) is stored as a flat
+    // `std::vector<float>` the same as a shader parameter (see
+    // build_material_fields()'s own "shader_params" handling below), so it
+    // gets the same comma-separated-text-field editor -- wish has no
+    // dedicated multi-component-vector widget.
+    widget = stamp_widget(gs, "InputText"_key, field_path);
+    (*widget)["label"_key] = widget_label;
+    (*widget)["value"_key] = floats_to_text(target[field_key].get_as<std::vector<float>>());
   } else {
     editable = false;
     std::string value_text;
@@ -541,6 +551,13 @@ void inspector_window::build_material_fields(context& gs, const std::string& bas
       (*widget)["drop_type"_key] = std::string{"GenieAsset"};
       asset_drop_targets_[wish_id_of(widget)] =
           asset_field_binding{"MaterialAsset"_key, material_name, std::nullopt, field_key};
+    } else if (proto_field.is<std::vector<float>>()) {
+      // A single-vector field (material_asset::"color", a color4) -- same
+      // comma-separated-text-field editor as build_field_widget()'s own
+      // std::vector<float> branch; see its comment.
+      widget = stamp_widget(gs, "InputText"_key, field_path);
+      (*widget)["label"_key] = widget_label;
+      (*widget)["value"_key] = floats_to_text(mat[field_key].get_as<std::vector<float>>());
     } else {
       editable = false;
       widget = stamp_widget(gs, "Label"_key, field_path);
@@ -755,6 +772,9 @@ void inspector_window::on_field_changed(context& gs, key_t widget_id, const dyna
     new_value[it->second.field_name] = payload.as<float>("value"_key);
   else if (current.is<std::string>())
     new_value[it->second.field_name] = payload.as<std::string>("value"_key);
+  else if (current.is<std::vector<float>>())
+    new_value[it->second.field_name] =
+        text_to_floats(payload.as<std::string>("value"_key), current.get_as<std::vector<float>>().size());
   else
     return;
 

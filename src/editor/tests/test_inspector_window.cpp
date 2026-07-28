@@ -7,9 +7,11 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/scene_path.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/genie_server.hpp"
@@ -346,13 +348,15 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
   ASSERT_TRUE(remove_btn);
   EXPECT_EQ(remove_btn->get_as<std::string>("label"_key, ""), "Remove Component");
 
-  // "position_x" -- rendered as an InputFloat whose own label carries the
-  // DisplayName + type, initialized to the registered default (0.0f).
-  auto field_path = find_field_path("PoseComponent"_key, "Position X (float)");
+  // "position" -- a single-vector field (vec2), rendered as an InputText of
+  // comma-separated floats whose own label carries the DisplayName + type
+  // (wish has no dedicated multi-component-vector widget), initialized to
+  // the registered default ({0, 0}).
+  auto field_path = find_field_path("PoseComponent"_key, "Position (array)");
   ASSERT_FALSE(field_path.empty());
   auto field = find_element(field_path);
   ASSERT_TRUE(field);
-  EXPECT_FLOAT_EQ(field->get_as<float>("value"_key, -1.0f), 0.0f);
+  EXPECT_EQ(field->get_as<std::string>("value"_key, ""), "0.000000, 0.000000");
 }
 
 // ── Object's own class + fields section ──────────────────────────────────────
@@ -433,13 +437,13 @@ TEST_F(InspectorWindowTest, FieldsStayVisibleAfterAFieldEditRebuild) {
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto field_path = find_field_path("PoseComponent"_key, "Position X (float)");
+  auto field_path = find_field_path("PoseComponent"_key, "Position (array)");
   ASSERT_FALSE(field_path.empty());
   dynamic value_payload;
-  value_payload["value"_key] = 3.0f;
+  value_payload["value"_key] = std::string{"3.0, 4.0"};
   fire(field_path, "changed"_key, std::move(value_payload));
 
-  EXPECT_FALSE(find_field_path("PoseComponent"_key, "Position X (float)").empty());
+  EXPECT_FALSE(find_field_path("PoseComponent"_key, "Position (array)").empty());
   EXPECT_FALSE(find_field_path("PoseComponent"_key, "Rotation (float)").empty());
   auto remove_btn = find_element(
       "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".remove");
@@ -454,26 +458,28 @@ TEST_F(InspectorWindowTest, EditingAFieldGoesThroughSetFieldCommandAndUpdatesThe
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto field_path = find_field_path("PoseComponent"_key, "Position X (float)");
+  auto field_path = find_field_path("PoseComponent"_key, "Position (array)");
   ASSERT_FALSE(field_path.empty());
 
   bool could_undo_before = ctx_->editor_manager->can_undo();
   ASSERT_TRUE(could_undo_before); // create_object + add_component already pushed two entries.
 
   dynamic payload;
-  payload["value"_key] = 5.0f;
+  payload["value"_key] = std::string{"5.0, 0.0"};
   fire(field_path, "changed"_key, std::move(payload));
 
   auto* obj = genie::resolve_object(*ctx_, ref);
   ASSERT_NE(obj, nullptr);
-  auto* comp = obj->find_component("PoseComponent"_key);
+  auto* comp = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
   ASSERT_NE(comp, nullptr);
-  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 5.0f);
+  genie::vec2 position = static_cast<genie::vec2>(genie::vec2_field_view((*comp)["position"_key]));
+  EXPECT_FLOAT_EQ(position.x, 5.0f);
 
   // undo() reverses the field edit (the most recent command), not the
   // add_component that preceded it.
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_FLOAT_EQ((*comp)["position_x"_key].as<float>(), 0.0f);
+  position = static_cast<genie::vec2>(genie::vec2_field_view((*comp)["position"_key]));
+  EXPECT_FLOAT_EQ(position.x, 0.0f);
   EXPECT_NE(obj->find_component("PoseComponent"_key), nullptr); // add_component is still on the undo stack.
 }
 
@@ -671,11 +677,11 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAMaterialShowsTheMaterialsOwnFi
   ASSERT_TRUE(separator);
   EXPECT_NE(separator->get_as<std::string>("text"_key, "").find("materials/hero.mat"), std::string::npos);
 
-  auto field_path = find_material_field_path("MaterialComponent"_key, "  Alpha (float)");
+  auto field_path = find_material_field_path("MaterialComponent"_key, "  Color (array)");
   ASSERT_FALSE(field_path.empty());
   auto field = find_element(field_path);
   ASSERT_TRUE(field);
-  EXPECT_FLOAT_EQ(field->get_as<float>("value"_key, -1.0f), 1.0f);
+  EXPECT_EQ(field->get_as<std::string>("value"_key, ""), "1.000000, 1.000000, 1.000000, 1.000000");
 }
 
 TEST_F(InspectorWindowTest, EditingAMaterialFieldGoesThroughSetAssetFieldCommandAndUndoes) {
@@ -684,17 +690,19 @@ TEST_F(InspectorWindowTest, EditingAMaterialFieldGoesThroughSetAssetFieldCommand
   ctx_->editor_manager->select(created.ref);
   pump();
 
-  auto field_path = find_material_field_path("MaterialComponent"_key, "  Alpha (float)");
+  auto field_path = find_material_field_path("MaterialComponent"_key, "  Color (array)");
   ASSERT_FALSE(field_path.empty());
 
   dynamic payload;
-  payload["value"_key] = 0.25f;
+  payload["value"_key] = std::string{"1.0, 1.0, 1.0, 0.25"};
   fire(field_path, "changed"_key, std::move(payload));
 
-  EXPECT_FLOAT_EQ((*created.material)["a"_key].as<float>(), 0.25f);
+  genie::color4 color = static_cast<genie::color4>(genie::color4_field_view((*created.material)["color"_key]));
+  EXPECT_FLOAT_EQ(color.a, 0.25f);
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_FLOAT_EQ((*created.material)["a"_key].as<float>(), 1.0f);
+  color = static_cast<genie::color4>(genie::color4_field_view((*created.material)["color"_key]));
+  EXPECT_FLOAT_EQ(color.a, 1.0f);
 }
 
 TEST_F(InspectorWindowTest, EditingTheShaderNameFieldGoesThroughSetMaterialShaderCommand) {

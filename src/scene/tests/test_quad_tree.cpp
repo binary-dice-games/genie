@@ -29,8 +29,7 @@ std::shared_ptr<genie::object> make_positioned_object(float x, float y, float wi
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
 
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  (*pose)["position_x"_key] = x;
-  (*pose)["position_y"_key] = y;
+  pose->set_position(x, y);
   obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
   auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
@@ -50,8 +49,7 @@ std::shared_ptr<genie::object> make_positioned_object(float x, float y, float wi
 std::shared_ptr<genie::object> make_unmeshed_object(float x, float y) {
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  (*pose)["position_x"_key] = x;
-  (*pose)["position_y"_key] = y;
+  pose->set_position(x, y);
   obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
   return obj;
 }

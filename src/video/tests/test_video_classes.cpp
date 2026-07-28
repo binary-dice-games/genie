@@ -244,3 +244,19 @@ TEST_F(VideoComponentTest, SetVideoNameInvalidatesTheCache) {
   comp->set_video_name(path_b);
   EXPECT_EQ(comp->resolved_video(*manager), second.get());
 }
+
+// Drives set_video_name() purely through dynamic::call() -- the same
+// generic path a future C ABI (step 12) will use (MIGRATION_PLAN.md step 7).
+TEST_F(VideoComponentTest, SetVideoNameReachableViaGenericBisonDispatch) {
+  auto path_a = write_sandboxed_file("clips/a.mp4", make_mp4());
+  manager->load(path_a, "VideoAsset"_key);
+
+  auto comp = dynamic::instantiate<genie::video_component>("genie"_key, "VideoComponent"_key);
+  dynamic& comp_dyn = *comp;
+  dynamic params;
+  params["name"_key] = path_a;
+  comp_dyn.call("set_video_name"_key, params);
+
+  EXPECT_EQ((*comp)["video_name"_key].as<std::string>(), path_a);
+  EXPECT_NE(comp->resolved_video(*manager), nullptr);
+}

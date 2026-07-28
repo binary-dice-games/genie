@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
@@ -90,12 +91,12 @@ TEST_F(SceneClassesTest, PoseComponentDefaultsToIdentityTransform) {
 
 TEST_F(SceneClassesTest, PoseComponentClonePreservesConcreteType) {
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  (*pose)["position_x"_key] = 3.0f;
+  pose->set_position(3.0f, 0.0f);
 
   dynamic_ptr cloned = pose->clone_ptr();
   auto* cloned_pose = dynamic_cast<genie::pose_component*>(cloned.get());
   ASSERT_NE(cloned_pose, nullptr);
-  EXPECT_FLOAT_EQ((*cloned_pose)["position_x"_key].as<float>(), 3.0f);
+  EXPECT_FLOAT_EQ(static_cast<genie::vec2>(genie::vec2_field_view((*cloned_pose)["position"_key])).x, 3.0f);
 }
 
 TEST_F(SceneClassesTest, PoseComponentDepthDefaultsToZeroAndRoundTrips) {
@@ -167,6 +168,21 @@ TEST_F(MaterialComponentTest, SetMaterialNameInvalidatesTheCache) {
   EXPECT_EQ(mat_comp->resolved_material(*manager), second.get());
 }
 
+// Drives set_material_name() purely through dynamic::call() -- the same
+// generic path a future C ABI (step 12) will use (MIGRATION_PLAN.md step 7).
+TEST_F(MaterialComponentTest, SetMaterialNameReachableViaGenericBisonDispatch) {
+  manager->load("materials/a.mat", "MaterialAsset"_key);
+
+  auto mat_comp = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+  dynamic& mat_comp_dyn = *mat_comp;
+  dynamic params;
+  params["name"_key] = std::string{"materials/a.mat"};
+  mat_comp_dyn.call("set_material_name"_key, params);
+
+  EXPECT_EQ((*mat_comp)["material_name"_key].as<std::string>(), "materials/a.mat");
+  EXPECT_NE(mat_comp->resolved_material(*manager), nullptr);
+}
+
 // ── text_component ───────────────────────────────────────────────────────────
 
 TEST_F(SceneClassesTest, TextComponentBoxDefaultsToZeroCenteredOnOrigin) {
@@ -194,10 +210,11 @@ TEST_F(SceneClassesTest, TextComponentLocalRectIsCenteredOnOrigin) {
 TEST_F(SceneClassesTest, TextComponentTintDefaultsToOne) {
   auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
   ASSERT_NE(text, nullptr);
-  EXPECT_FLOAT_EQ((*text)["r"_key].as<float>(), 1.0f);
-  EXPECT_FLOAT_EQ((*text)["g"_key].as<float>(), 1.0f);
-  EXPECT_FLOAT_EQ((*text)["b"_key].as<float>(), 1.0f);
-  EXPECT_FLOAT_EQ((*text)["a"_key].as<float>(), 1.0f);
+  genie::color4 tint = static_cast<genie::color4>(genie::color4_field_view((*text)["color"_key]));
+  EXPECT_FLOAT_EQ(tint.r, 1.0f);
+  EXPECT_FLOAT_EQ(tint.g, 1.0f);
+  EXPECT_FLOAT_EQ(tint.b, 1.0f);
+  EXPECT_FLOAT_EQ(tint.a, 1.0f);
 }
 
 TEST_F(SceneClassesTest, TextComponentClonePreservesConcreteType) {
@@ -253,15 +270,31 @@ TEST_F(TextComponentTest, SetFontNameInvalidatesTheCache) {
   EXPECT_EQ(text->resolved_font(*manager), second.get());
 }
 
+// Drives set_font_name() purely through dynamic::call() -- the same generic
+// path a future C ABI (step 12) will use (MIGRATION_PLAN.md step 7).
+TEST_F(TextComponentTest, SetFontNameReachableViaGenericBisonDispatch) {
+  manager->load("fonts/a.ttf", "FontAsset"_key);
+
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  dynamic& text_dyn = *text;
+  dynamic params;
+  params["name"_key] = std::string{"fonts/a.ttf"};
+  text_dyn.call("set_font_name"_key, params);
+
+  EXPECT_EQ((*text)["font_name"_key].as<std::string>(), "fonts/a.ttf");
+  EXPECT_NE(text->resolved_font(*manager), nullptr);
+}
+
 // ── light_component ──────────────────────────────────────────────────────────
 
 TEST_F(SceneClassesTest, LightComponentDefaultsAreSensible) {
   auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
   ASSERT_NE(light, nullptr);
   EXPECT_EQ((*light)["light_type"_key].as<bison::key_t>().id, "Point"_key.id);
-  EXPECT_FLOAT_EQ((*light)["color_r"_key].as<float>(), 1.0f);
-  EXPECT_FLOAT_EQ((*light)["color_g"_key].as<float>(), 1.0f);
-  EXPECT_FLOAT_EQ((*light)["color_b"_key].as<float>(), 1.0f);
+  genie::color3 color = static_cast<genie::color3>(genie::color3_field_view((*light)["color"_key]));
+  EXPECT_FLOAT_EQ(color.r, 1.0f);
+  EXPECT_FLOAT_EQ(color.g, 1.0f);
+  EXPECT_FLOAT_EQ(color.b, 1.0f);
   EXPECT_FLOAT_EQ((*light)["intensity"_key].as<float>(), 1.0f);
   EXPECT_GT((*light)["range"_key].as<float>(), 0.0f);
 }
@@ -298,8 +331,9 @@ TEST_F(SceneClassesTest, RigidbodyComponentDefaultsMatchBox2DsOwnDefaults) {
 TEST_F(SceneClassesTest, RigidbodyComponentSetLinearVelocityWritesPendingFieldsAndBumpsRequestId) {
   auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
   rb->set_linear_velocity(3.0f, -4.0f);
-  EXPECT_FLOAT_EQ((*rb)["pending_velocity_x"_key].as<float>(), 3.0f);
-  EXPECT_FLOAT_EQ((*rb)["pending_velocity_y"_key].as<float>(), -4.0f);
+  genie::vec2 pending_velocity = static_cast<genie::vec2>(genie::vec2_field_view((*rb)["pending_velocity"_key]));
+  EXPECT_FLOAT_EQ(pending_velocity.x, 3.0f);
+  EXPECT_FLOAT_EQ(pending_velocity.y, -4.0f);
   EXPECT_EQ((*rb)["velocity_request_id"_key].as<std::int32_t>(), 1);
 
   rb->set_linear_velocity(0.0f, 0.0f);
@@ -309,8 +343,9 @@ TEST_F(SceneClassesTest, RigidbodyComponentSetLinearVelocityWritesPendingFieldsA
 TEST_F(SceneClassesTest, RigidbodyComponentApplyLinearImpulseWritesPendingFieldsAndBumpsRequestId) {
   auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
   rb->apply_linear_impulse(1.0f, 2.0f);
-  EXPECT_FLOAT_EQ((*rb)["pending_impulse_x"_key].as<float>(), 1.0f);
-  EXPECT_FLOAT_EQ((*rb)["pending_impulse_y"_key].as<float>(), 2.0f);
+  genie::vec2 pending_impulse = static_cast<genie::vec2>(genie::vec2_field_view((*rb)["pending_impulse"_key]));
+  EXPECT_FLOAT_EQ(pending_impulse.x, 1.0f);
+  EXPECT_FLOAT_EQ(pending_impulse.y, 2.0f);
   EXPECT_EQ((*rb)["impulse_request_id"_key].as<std::int32_t>(), 1);
 }
 
@@ -423,13 +458,11 @@ TEST_F(SceneClassesTest, ChildWorldTransformComposesParentAndChildPose) {
   auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
 
   auto parent_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  (*parent_pose)["position_x"_key] = 10.0f;
-  (*parent_pose)["position_y"_key] = 5.0f;
+  parent_pose->set_position(10.0f, 5.0f);
   parent->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent_pose)});
 
   auto child_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  (*child_pose)["position_x"_key] = 1.0f;
-  (*child_pose)["position_y"_key] = 2.0f;
+  child_pose->set_position(1.0f, 2.0f);
   child->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child_pose)});
 
   parent->add_child("child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
@@ -449,7 +482,7 @@ TEST_F(SceneClassesTest, ChildWorldTransformComposesParentAndChildPose) {
 TEST_F(SceneClassesTest, RootObjectWorldTransformIsItsOwnLocalTransform) {
   auto root = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  (*pose)["position_x"_key] = 7.0f;
+  pose->set_position(7.0f, 0.0f);
   root->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
   auto world = root->world_transform();
@@ -651,4 +684,76 @@ TEST_F(SceneClassesTest, LoadReindexesSoAFreshlyLoadedSceneIsImmediatelyQueryabl
   auto* found = loaded->find_object(id);
   ASSERT_NE(found, nullptr);
   EXPECT_EQ((*found)["name"_key].as<std::string>(), "Solo");
+}
+
+// ── generic bison-dispatch smoke test (MIGRATION_PLAN.md step 7) ────────
+//
+// Drives object::set_component()/find_component()/add_child()/
+// world_transform(), layer::add_object()/query()/remove_subtree(), and
+// scene::add_layer()/reindex_objects()/find_object() purely through
+// dynamic::call() -- the same generic path a future C ABI (step 12) will
+// use -- rather than each type's own typed C++ API.
+TEST_F(SceneClassesTest, CoreSceneGraphCapabilitiesReachableViaGenericBisonDispatch) {
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+
+  dynamic& sc_dyn = *sc;
+  dynamic add_layer_params;
+  add_layer_params["name"_key] = "L"_key;
+  add_layer_params["layer"_key] = std::static_pointer_cast<dynamic>(lyr);
+  sc_dyn.call("add_layer"_key, add_layer_params);
+
+  auto parent = genie::object::create("Parent");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(10.0f, 5.0f);
+
+  dynamic& parent_dyn = *parent;
+  dynamic set_component_params;
+  set_component_params["class"_key] = "PoseComponent"_key;
+  set_component_params["component"_key] = std::static_pointer_cast<dynamic>(pose);
+  parent_dyn.call("set_component"_key, set_component_params);
+
+  dynamic find_component_params;
+  find_component_params["class"_key] = "PoseComponent"_key;
+  dynamic found_component = parent_dyn.call("find_component"_key, find_component_params);
+  ASSERT_NE(found_component.findField<dynamic_ptr>("component"_key), nullptr);
+
+  auto child = genie::object::create("Child");
+  dynamic add_child_params;
+  add_child_params["name"_key] = "child"_key;
+  add_child_params["child"_key] = std::static_pointer_cast<dynamic>(child);
+  parent_dyn.call("add_child"_key, add_child_params);
+
+  dynamic& lyr_dyn = *lyr;
+  dynamic add_object_params;
+  add_object_params["name"_key] = "parent"_key;
+  add_object_params["object"_key] = std::static_pointer_cast<dynamic>(parent);
+  lyr_dyn.call("add_object"_key, add_object_params);
+
+  genie::link_parents(*parent);
+
+  dynamic world_transform_result = parent_dyn.call("world_transform"_key, dynamic{});
+  EXPECT_FLOAT_EQ(world_transform_result.get_as<float>("tx"_key, 0.0f), 10.0f);
+  EXPECT_FLOAT_EQ(world_transform_result.get_as<float>("ty"_key, 0.0f), 5.0f);
+
+  dynamic query_params;
+  query_params["min_x"_key] = -1'000'000.0f;
+  query_params["min_y"_key] = -1'000'000.0f;
+  query_params["max_x"_key] = 1'000'000.0f;
+  query_params["max_y"_key] = 1'000'000.0f;
+  dynamic query_result = lyr_dyn.call("query"_key, query_params);
+  (void)query_result; // No mesh_component attached, so this legitimately finds nothing --
+                       // this call's purpose is proving it's reachable and doesn't throw.
+
+  sc_dyn.call("reindex_objects"_key, dynamic{});
+  dynamic find_object_params;
+  find_object_params["id"_key] = parent->get_as<bison::key_t>("id"_key, bison::key_t{0U});
+  dynamic find_object_result = sc_dyn.call("find_object"_key, find_object_params);
+  auto* found_object = find_object_result.findField<dynamic_ptr>("object"_key);
+  ASSERT_NE(found_object, nullptr);
+  EXPECT_EQ((*found_object)->get_as<std::string>("name"_key, ""), "Parent");
+
+  dynamic remove_subtree_params;
+  remove_subtree_params["object"_key] = std::static_pointer_cast<dynamic>(parent);
+  lyr_dyn.call("remove_subtree"_key, remove_subtree_params);
 }
