@@ -9,10 +9,11 @@ window (scene tree, create/remove, drag-and-drop reparenting, multi-select),
 an Inspector window (reflection-driven component/field editor, including
 drilling into a referenced material's shader fields), a transform-gizmo
 toolbar plus viewport click-to-select and camera pan/zoom, an asset browser,
-and a navigation-mesh bake/test panel. It runs entirely in-process alongside
-`genie::client`/`genie::server` (genie's app runs `genie::standalone`, so
-editor windows read `genie::context` directly rather than receiving data
-pushed over RMI).
+and a navigation-mesh bake/test panel. It runs entirely in-process, as part
+of the same `genie::standalone` instance the application itself runs (see
+the root [DESIGN.md](../../DESIGN.md#architectural-decisions)'s
+standalone-only decision) — editor windows read `genie::context` directly,
+never through an RMI proxy.
 
 This directory has its own `DESIGN.md`/`PLAN.md` as a deliberate exception to
 genie's normal single-root-`DESIGN.md` convention (see root
@@ -269,7 +270,8 @@ editor UI component's own event fires (e.g. a button click), not on every
 render frame. In practice this is invisible — the same click that mutates
 the scene is what triggers the dispatch that refreshes it — but a
 component that mutates state from somewhere other than its own
-`on_event()` (a timer, an external RMI call) would need either to trigger
+`on_event()` (a timer, a call from the host application through the C ABI)
+would need either to trigger
 its own `dispatch()` after releasing its lock, or a genuine
 per-session-per-frame hook independent of any single widget's event.
 
@@ -374,8 +376,10 @@ state to read back, unlike a `Combo`.
 Every dynamically-created row/label/menu-item element needs **both**:
 
 1. `ctx().put_object(id, elem)` + `elem["__wish_id"] = id` — makes it
-   resolvable by RMI id, which widget click routing and wish's hit-test
-   capture key on.
+   resolvable by wish's own object id, which widget click routing and
+   wish's hit-test capture key on (an in-process object registry lookup,
+   not RMI — genie has no RMI transport, see the root DESIGN.md's
+   standalone-only decision).
 2. `context::ui_objects[path] = elem` — makes it resolvable by dot-path,
    which is what `automation::build_tree_snapshot()` (wish's `get_tree()`)
    walks. It does **not** consult `ctx().objects`; a `__wish_id` stamp alone
@@ -551,7 +555,8 @@ object. Per-Viewport drag state lives as `userdata` on the `Viewport` node
 Gizmo alignment is **local-space**, not world-space: the Move/Scale arms and
 the Rotate ring's tick are drawn along the selected object's own
 `world_transform()`-derived axes, so dragging the local-X arm always changes
-only `position_x` regardless of the object's or its parent's rotation — no
+only `"position"`'s X component regardless of the object's or its parent's
+rotation — no
 separate alignment-mode toggle needed. Three drag families:
 
 - **Move**: the free/center handle applies the full world-space mouse delta
@@ -634,9 +639,9 @@ currently no marquee/rubber-band selection and no deselect-by-clicking-empty-spa
 ### Camera pan/zoom (the "Pan" tool)
 
 When `current_tool() == transform_tool::none`, click-drag directly mutates
-the `Viewport` node's own `"camera_x"`/`"camera_y"`/`"camera_zoom"` fields —
-never through `editor_manager`, since camera position/zoom is transient UI
-state. Left-drag pans (`camera -= mouse_delta / camera_zoom` per frame,
+the `Viewport` node's own `"camera_position"`/`"camera_zoom"` fields (see
+`src/ui/DESIGN.md`) — never through `editor_manager`, since camera
+position/zoom is transient UI state. Left-drag pans (`camera -= mouse_delta / camera_zoom` per frame,
 using `ImGuiIO::MouseDelta` directly — no persisted start state needed,
 unlike the gizmo, since panning has no undo entry to compute a start/end
 value for); right-drag zooms (`camera_zoom *= exp(-mouse_delta.y *
@@ -804,7 +809,7 @@ worked around in genie). Full field/event contracts live in wish's own
 ## 8. Wiring
 
 - `genie::context` (`src/server/genie_context.hpp`): `editor_manager_ptr editor_manager;`.
-- `genie::standalone`/`genie::server` construct `editor_manager::instantiate(scene_manager, event_manager)`
+- `genie::standalone` constructs `editor_manager::instantiate(scene_manager, event_manager)`
   after both dependencies exist, with an `"__GenieEditorManager"_key` branch
   in `on_create_object()`.
 - `src/server/genie_registry.cpp`: `register_editor_manager()`,

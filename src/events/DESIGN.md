@@ -13,7 +13,7 @@ session-scoped singleton, reachable as `genie::context::event_manager`
 - `bison::key_t channel` identifies a channel (e.g. `"scene_will_render"_key`).
   There is no central channel registry — a channel exists purely by
   convention between whoever calls `send()` and whoever `subscribe()`s, the
-  same way RMI method names aren't centrally registered either.
+  same way bison method names aren't centrally registered either.
 - `struct event { bison::key_t channel; bison::key_t source_id; dynamic_ptr params; };`
   `params` is a free-form payload `dynamic`, with its field layout agreed by
   convention between that specific publisher and its subscribers.
@@ -85,10 +85,17 @@ channel" (`std::optional` rather than a sentinel value, since every
 `bison::key_t` value, including a default-constructed one, is a legitimate
 id some publisher might use).
 
-**Not exposed over RMI.** `event_handler` is a `std::function`; neither it
-nor a live C++ subscription can cross the wire. `event_manager` is a pure
-server-side C++ service. A future iteration could add an RMI-facing "forward
-this channel's events to my client" method if a concrete use case needs it.
+**Not reachable through the bison field/method ABI.** `event_handler` is a
+`std::function`; neither it nor a live C++ subscription can cross the
+bison-ABI boundary the host application uses (see the root
+[DESIGN.md](../../DESIGN.md#architectural-decisions)'s API-surface
+decision). `subscribe()` is therefore a pure C++ API for genie-internal code
+(other managers, components), not something the host application calls
+directly — a host application instead reacts to genie state through
+whatever bison fields/methods the subscribing component itself exposes. A
+future addition could expose a bison-callable "poll pending events on this
+channel" method if a concrete use case needs the host application to
+observe a channel directly, without needing a C++ callback at all.
 
 **Lifetime.** A subscriber's `handler` closure often captures `this` of the
 subscribing object. Subscribers **must** call `unsubscribe()` in their

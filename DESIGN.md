@@ -4,10 +4,12 @@
 
 genie is a 2D game engine built as a set of [bison](https://github.com/binary-dice-games/bison)
 classes layered on top of [wish](https://github.com/binary-dice-games/wish)'s
-session, RMI, and rendering infrastructure. wish already provides a
-transport-agnostic remote-object tree, a renderer abstraction (SDL3 windowed,
-web via browser WebGL2), and Dear ImGui draw-command plumbing; genie reuses
-all of it rather than inventing a parallel rendering stack.
+session and rendering infrastructure, run exclusively through
+`wish::standalone` (see "Architectural decisions" below — genie does not
+use wish's RMI/transport layer or its client-server split). wish already
+provides a renderer abstraction (SDL3 windowed, web via browser WebGL2) and
+Dear ImGui draw-command plumbing; genie reuses that rendering plumbing
+rather than inventing a parallel stack.
 
 A genie application hosts a `Viewport` UI element that renders a `scene`
 (a tree of `layer`s containing `object`s built from `component`s — pose,
@@ -19,20 +21,86 @@ reaches `file_service`/`style_service`.
 See [PLAN.md](PLAN.md) for the chronological implementation history (useful
 for archaeology; not required reading to work in the codebase).
 
+## Architectural decisions
+
+These are settled, project-wide decisions that narrow genie's scope
+specifically to keep the design and its maintenance simple. They apply to
+every subsystem doc below; where current code hasn't fully caught up to one
+of them yet, that subsystem's own `DESIGN.md` says so explicitly (as a
+"Known limitation," not as an open design question).
+
+- **Standalone only — no client/server split, no RMI.** genie only ever
+  runs as `genie::standalone`: a single in-process fusion of server-side
+  game state and application code, with no separate server/client processes
+  and no transport between them. wish's RMI layer (proxies, wire
+  serialization, session/transport plumbing) is out of scope for genie
+  entirely — every bison object genie creates is a real, directly-held C++
+  object, never reached through a proxy. `genie::client`/`genie::server`
+  (wish's split-process types) are not part of genie's supported
+  architecture; do not add code that assumes a remote client or a wire
+  boundary between "server" and "client" state. (Existing `genie_server`/
+  `genie_client` CMake target names mirror wish's own structure and may
+  still exist as build-organization artifacts, but genie code only ever
+  runs through `genie::standalone`.)
+- **Distributed as a dynamic library, with a bison-ABI-based interface.**
+  genie is bundled as a dynamic library for a host application to embed,
+  mirroring wish's own `wish_client_dll`/`wish_client_c.h` pattern. Its
+  public interface is a small C ABI built on bison's own object model:
+  instantiate/destroy a bison object, get/set a field by key, call a method
+  by key — never a bespoke per-feature C export. A handful of plain C
+  functions cover what the generic bison model doesn't: loading/unloading/
+  saving a scene, and finding an object/manager within a scene by name/id.
+- **Every public capability is a bison field or method.** Because the host
+  application only ever reaches genie through that bison-ABI surface, an
+  object/component/manager's complete public contract — not just its
+  persisted state — must be reachable as a bison field or method. A
+  capability implemented only as a private/protected C++ member function is
+  invisible to the host application. Internal helpers with no reason to be
+  host-reachable stay plain C++; the requirement is about the *public* API
+  surface of each class, not every line of implementation.
+- **Fields for persisted/app-visible state; C++ members for the rest.** Any
+  value that should be persisted (`scene::save()`/`load()`) or that a host
+  application may need to read/write must be a bison field. Purely
+  transient, derived, or implementation-private state (a resolved-asset
+  pointer cache, a live engine handle, a spatial index) stays a plain C++
+  member — the split already used throughout (e.g.
+  `material_component::resolved_material_`, `layer`'s quad-tree,
+  `physics_manager`'s `b2BodyId` map) is now a general rule, not a
+  case-by-case judgment call.
+- **Vector-valued fields, not one scalar field per component.** A logically
+  vector-shaped value (a 2D position, a color, a scale) is a single
+  vector-typed field, never split into separate per-component scalar
+  fields (no `position_x`/`position_y`, no `r`/`g`/`b`/`a` as four fields).
+  bison has no native `vec2`/`vec3`/`vec4`/color field type, so a vector
+  field is stored as its underlying flat numeric array field and accessed
+  through a thin `std::span`-based adaptor — the same approach
+  `src/math/field_array_view.hpp` already established for *array*-of-vector
+  fields, extended to a *single* vector value; see `src/math/DESIGN.md`.
+  This supersedes this codebase's earlier per-iteration convention of
+  storing position/scale/tint as separate `*_x`/`*_y`/`r`/`g`/`b`/`a`
+  fields — new and updated fields follow the vector-field convention.
+- **Only genie's own renderers are supported; `Deferred` is the primary
+  mode.** genie targets exactly the renderers it implements itself,
+  `sdl3_gpu_renderer` and `web_deferred_renderer` (`src/render/DESIGN.md`).
+  wish's own forward-only `sdl3_renderer`/`web_renderer` are not a supported
+  configuration — no feature, test, or code path needs to remain compatible
+  with them. `Deferred` is the primary, default render mode; `Forward`
+  exists only as a fallback for a renderer that cannot support the deferred
+  G-buffer pipeline, not as a wish-compatibility path.
+
 ## Core abstractions
 
 - **`genie::context`** (`src/server/genie_context.hpp/.cpp`, extends
-  `wish::context`) — session-scoped state: `scene_manager`, `asset_manager`,
+  `wish::context`) — in-process game state: `scene_manager`, `asset_manager`,
   `event_manager`, and one manager per gameplay subsystem
   (`physics_manager`, `audio_manager`, `input_manager`, `animation_manager`,
   `video_manager`, `coroutine_manager`, `nav_manager`, `editor_manager`).
-  Every manager is a session-scoped singleton service, special-cased in
-  `genie::server`/`genie::standalone`'s `on_create_object()` override the
+  Every manager is a singleton service, special-cased in
+  `genie::standalone`'s `on_create_object()` override the
   same way wish special-cases `file_service`/`style_service`.
-- **`genie::server`** (extends `wish::server`) and **`genie::standalone`**
-  (extends `wish::standalone`, used by the `genie` app) both override
-  `on_create_context()` to construct a `genie::context` and attach its
-  managers in `on_session_created()`. `register_engine_classes()`
+- **`genie::standalone`** (extends `wish::standalone`, used by the `genie`
+  app) overrides `on_create_context()` to construct a `genie::context` and
+  attach its managers in `on_session_created()`. `register_engine_classes()`
   (`src/server/genie_registry.hpp/.cpp`) registers every genie bison class
   into a `"genie"` namespace, kept separate from wish's `"wish"` namespace —
   the one exception is `Viewport`, which must register in `"wish"` with
@@ -41,8 +109,9 @@ for archaeology; not required reading to work in the codebase).
 - **Scene graph** (`src/scene/`) — `scene` → `layer` → `object` →
   `component`, all `bison::cloneable_dynamic<T>`. See `src/scene/DESIGN.md`.
 - **Managers** — each gameplay subsystem (physics, audio, input, animation,
-  video, navigation, coroutines) owns a per-session manager that steps its
-  own simulation once per frame/tick and exposes RMI methods; components
+  video, navigation, coroutines) owns a manager that steps its own
+  simulation once per frame/tick and exposes bison methods callable
+  in-process (and, through the C ABI, by the host application); components
   hold only data, never live subsystem state. See each subsystem's own
   `DESIGN.md` for details.
 
@@ -52,19 +121,9 @@ A `Viewport` picks a `"render_mode"`: `Forward` or `Deferred` (see
 `src/render/DESIGN.md`). Any renderable scene-graph capability genie adds
 (text, particles, ...) must work under **every** render mode — prefer a
 single mode-agnostic implementation (e.g. the shared text overlay) over
-duplicating draw logic per mode.
-
-**Main renderers vs. compatibility renderers.** genie's own
-`sdl3_gpu_renderer` and `web_deferred_renderer` (`src/render/`) are genie's
-two main renderer backends — built by default and the only ones new code is
-required to be tested against. wish's own `sdl3_renderer`/`web_renderer`
-(forward-only) remain selectable via `--renderer sdl3`/`web` for
-compatibility but are not a testing requirement for new scene-graph
-features. Neither main renderer implements the forward path's offscreen-
-target primitives, so a `Forward`-mode `Viewport` only actually draws today
-under a demoted, compatibility-only wish renderer — `Deferred` mode against
-`sdl3_gpu_renderer`/`web_deferred_renderer` is the tested, required-to-pass
-configuration.
+duplicating draw logic per mode. See "Architectural decisions" above for
+why `Deferred` is the primary mode and wish's own renderers are out of
+scope.
 
 ## Directory / build layout
 
@@ -98,7 +157,7 @@ before making changes in that directory.
 
 | Directory | Subsystem |
 |---|---|
-| [src/server/DESIGN.md](src/server/DESIGN.md) | `genie::context`, server/standalone wiring, class registration |
+| [src/server/DESIGN.md](src/server/DESIGN.md) | `genie::context`, `genie::standalone` wiring, class registration, the host-application C ABI |
 | [src/math/DESIGN.md](src/math/DESIGN.md) | 2D math library, SIMD batch ops, `bison::dynamic` field bridging |
 | [src/assets/DESIGN.md](src/assets/DESIGN.md) | Asset base class, `asset_manager`, texture/material/font/shader/atlas/sound/video assets |
 | [src/scene/DESIGN.md](src/scene/DESIGN.md) | Scene graph core: `component`/`object`/`layer`/`scene` |

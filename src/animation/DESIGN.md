@@ -47,8 +47,9 @@ geometry (`"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`), the same way
   stopping when not looping; ignored while looping.
 - `"playing"` (`bool`, default `true`) — pauses on the current frame when
   `false`.
-- `"r"`/`"g"`/`"b"`/`"a"` (`float`, default `1.0`) — tint applied over the
-  current frame's texture, mirroring `material_asset`'s own tint fields.
+- `color4 color` (a single vector field, default `{1, 1, 1, 1}`) — tint
+  applied over the current frame's texture, mirroring `material_asset`'s
+  own tint field (`src/assets/DESIGN.md`).
 
 It resolves its own `atlas_asset` (`resolved_atlas()`, mirroring
 `material_asset::resolved_atlas()`) rather than going through a shared,
@@ -128,7 +129,7 @@ texture/UV comes from `resolve_animated_mesh_image()` (mirrors
 `resolve_material_image()`'s shape — resolves the component's own atlas,
 looks up `animation_manager::current_frame_image_name()`'s frame by name)
 instead, and forward-path tint comes from the component's own
-`"r"`/`"g"`/`"b"`/`"a"` fields. Click-to-select picking gets the identical
+`"color"` field. Click-to-select picking gets the identical
 resolution-order change, so picking always samples whatever frame is
 actually on screen.
 

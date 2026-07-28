@@ -3,18 +3,20 @@
 # genie
 
 A 2D game engine built on top of the [wish](https://github.com/binary-dice-games/wish)
-remote UI framework. genie extends `wish::client`/`wish::server` with
-game-specific server-side classes (scene graph, sprites, physics, ...), and
-reuses wish's rendering/session infrastructure to host them.
+remote UI framework. genie extends `wish::standalone` with game-specific
+classes (scene graph, sprites, physics, ...), and reuses wish's
+rendering/session infrastructure to host them entirely in-process -- see
+[DESIGN.md](DESIGN.md#architectural-decisions) for why genie is
+standalone-only, with no RMI/client-server split.
 
 ## Status
 
 Iteration 1 (rendering) is implemented: a scene graph (objects, layers,
 components), an asset manager, a `Viewport` UI element, and a render
-pipeline that draws textured quads via the active renderer. `genie::client`/
-`genie::server` extend their wish counterparts with genie's session-scoped
-services (`asset_manager`, `scene_manager`, `event_manager`); `genie::standalone`
-does the same for the fused server+client mode the `genie` app runs, and
+pipeline that draws textured quads via the active renderer. `genie::standalone`
+extends its wish counterpart with genie's own session-scoped
+services (`asset_manager`, `scene_manager`, `event_manager`) for the fused,
+in-process mode the `genie` app runs, and
 `app/main.cpp` builds a small demo scene so a manual run shows something.
 
 Iteration 2 adds an optional **deferred rendering** pipeline for the SDL3
@@ -86,12 +88,10 @@ script-visible feature, not just an internal solver detail. See
 Iteration 9 adds `web_deferred_renderer`: a WebGL2
 multi-render-target backend bringing deferred rendering to the browser
 (`--renderer web_deferred`, `GENIE_ENABLE_WEB_DEFERRED`), alongside the
-existing SDL3 one (`sdl3_gpu_renderer`). With both platforms now covered by
-a renderer genie owns outright, `sdl3_gpu`/`web_deferred` became genie's two
-**main**, tested renderers (default `ON`, default `--renderer`); wish's
-forward-only `sdl3_renderer`/`web_renderer` remain available via
-`--renderer sdl3`/`web` for compatibility, but new code is no longer
-required to be tested against them. See [src/render/DESIGN.md](src/render/DESIGN.md).
+existing SDL3 one (`sdl3_gpu_renderer`). genie now only targets renderers
+it implements itself; wish's forward-only `sdl3_renderer`/`web_renderer`
+are not a supported genie configuration. See
+[src/render/DESIGN.md](src/render/DESIGN.md).
 
 Iteration 10 adds an **input system** modeled on Unity's Input System
 (`src/input/`): hand-authored JSON/YAML action-map assets bind device
@@ -246,9 +246,10 @@ See [docs/building.md](docs/building.md) for prerequisites and CMake options.
 
 ## Quick Start
 
-genie only supports **standalone mode** for now: the `genie` app fuses
-server and client into a single process with no transport between them
-(mirroring `wish standalone`).
+genie only ever runs in **standalone mode**: a single in-process fusion of
+game state and application code, with no separate server/client processes
+and no RMI transport between them (mirroring `wish standalone`) -- see
+[DESIGN.md](DESIGN.md#architectural-decisions) for the full rationale.
 
 ```sh
 ./build/app/genie
@@ -260,9 +261,8 @@ See [docs/examples.md](docs/examples.md) for run instructions and flags.
 
 | Concept | Description |
 |---------|-------------|
-| **`genie::client`** | Extends `wish::client`; the entry point for game-side application logic. |
-| **`genie::server`** | Extends `wish::server`; hosts genie's server-side game classes alongside wish's UI element registry. |
-| **`genie::standalone`** | Extends `wish::standalone`; fuses client and server into one process with no transport -- what the `genie` app runs today. |
+| **`genie::standalone`** | Extends `wish::standalone`; genie's only supported entry point -- game state and application code fused into one process, reached directly as C++ objects, never through an RMI proxy. |
+| **`genie::context`** | The in-process game state a running `genie::standalone` instance owns: the scene graph plus one manager per gameplay subsystem. |
 
 See wish's own [README.md](extern/wish/README.md) for the underlying
 object hierarchy, transports, and rendering model genie builds on.

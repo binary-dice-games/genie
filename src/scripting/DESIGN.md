@@ -24,9 +24,9 @@ stackless coroutines (`co_await`/`co_return`) instead of an interpreted
 bytecode/iterator protocol. `std::coroutine` is part of the C++20 standard
 library genie already requires, so no new vendored dependency or bison
 capability was needed. `coroutine` itself is never a `bison::dynamic` — it's
-a pure C++ control-flow primitive, not scene-graph or RMI-visible state —
-only `coroutine_manager`, the thing that *drives* coroutines, is one, for
-the same reason every other per-session driver is.
+a pure C++ control-flow primitive, not scene-graph or host-application-
+reachable state — only `coroutine_manager`, the thing that *drives*
+coroutines, is one, for the same reason every other per-session driver is.
 
 ## `coroutine` (`coroutine.hpp`)
 
@@ -142,16 +142,15 @@ frame.
 ```cpp
 genie::coroutine move_to(genie::pose_component& pose, float target_x, float target_y, float step) {
   while (true) {
-    float x = pose.get_as<float>("position_x"_key, 0.0f);
-    float y = pose.get_as<float>("position_y"_key, 0.0f);
-    float dx = target_x - x, dy = target_y - y;
+    genie::vec2 pos = pose.get_as<genie::vec2>("position"_key, {});
+    float dx = target_x - pos.x, dy = target_y - pos.y;
     float dist = std::sqrt(dx * dx + dy * dy);
     if (dist <= 0.01f) {
       pose.set_position(target_x, target_y);
       co_return;
     }
     float t = std::min(1.0f, step / dist);
-    pose.set_position(x + dx * t, y + dy * t);
+    pose.set_position(pos.x + dx * t, pos.y + dy * t);
     co_await genie::wait_frames(1); // resume next tick
   }
 }
@@ -167,9 +166,8 @@ genie::coroutine attack_sequence(genie::pose_component& pose, genie::animated_me
   co_await play_animation(anim, "attack", /*duration=*/0.5f);
 }
 
-// Somewhere with access to the session's coroutine_manager (e.g. an object
-// subclass method, reachable via wish::detail::current_context during RMI
-// dispatch):
+// Somewhere with access to the running instance's coroutine_manager (e.g.
+// an object subclass method, reachable via genie::context in-process):
 gs.coroutine_manager->start(attack_sequence(*pose, *anim, 10.0f, 0.0f));
 ```
 

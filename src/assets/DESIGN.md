@@ -5,8 +5,9 @@ See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
 ## `class asset : public bison::cloneable_dynamic<asset>`
 
 Base for loadable resources. Fields: `key_t name`, `bison::key_t state`
-(one of `unloaded`/`loading`/`loaded`/`failed`, stored as a field so remote
-callers can poll it). Registered `"Asset"` in the `"genie"` namespace.
+(one of `unloaded`/`loading`/`loaded`/`failed`, stored as a field so the
+host application can poll it through the bison ABI). Registered `"Asset"`
+in the `"genie"` namespace.
 Declares `virtual bool load_contents(const std::filesystem::path&
 resolved_path)` (default: returns `false`) — each concrete subclass
 implements its own decode/validation here; `asset_manager` calls it from a
@@ -16,9 +17,11 @@ background worker but has no per-type loading knowledge itself.
 
 ## `class asset_manager : public bison::dynamic`
 
-Behavior-only session-scoped singleton (empty-fields prototype, like
+Behavior-only singleton (empty-fields prototype, like
 `file_service`/`style_service`), registered `"__GenieAssetManager"` and
-special-cased in `on_create_object` (`src/server/DESIGN.md`). RMI methods:
+special-cased in `on_create_object` (`src/server/DESIGN.md`). Bison methods
+(callable in-process by any other genie code, and by the host application
+through the C ABI):
 
 - `load(path, class) -> asset_ref` — resolves `path` through the same
   sandboxing `file_service::resolve_path()` uses, and **returns immediately**
@@ -28,12 +31,15 @@ special-cased in `on_create_object` (`src/server/DESIGN.md`). RMI methods:
   `dynamic::create_instance()`, so the returned object is the correct
   concrete C++ subtype — it's that object's own `load_contents()` that does
   the actual loading; `asset_manager` itself has no per-type loading
-  knowledge. The C++ API (not exposed over RMI) also accepts an optional
-  `on_complete(asset, success)` callback, invoked exactly once **from the
-  background worker** once `state` has settled — callers touching shared
-  state from it must synchronize themselves. Only fires for the `load()`
-  call that actually started the work, never for a concurrent/later call
-  that instead hit the cache.
+  knowledge. A separate, pure-C++ `load()` overload (not a bison method —
+  a `std::function` callback can't cross the bison field/method ABI, the
+  same reason `event_manager::subscribe()`'s handler is C++-only, see
+  `src/events/DESIGN.md`) also accepts an optional `on_complete(asset,
+  success)` callback, invoked exactly once **from the background worker** once
+  `state` has settled — callers touching shared state from it must
+  synchronize themselves. Only fires for the `load()` call that actually
+  started the work, never for a concurrent/later call that instead hit the
+  cache.
 - `unload(name, class)`.
 - `find(name, class) -> asset_ref | null`.
 
@@ -72,7 +78,9 @@ deadlock; this was hit and reproduced during implementation before the fix.
   `"<atlas path>#<image name>"`, see "Texture atlases" below; resolves to
   up to three textures — albedo always, normal/depth only if present, a
   missing channel meaning a flat `(0,0,1)` normal / zero depth offset),
-  `r/g/b/a` (tint), `std::string shader_name` (see "Material shaders"
+  `color4 color` (tint, a single vector field — see `src/math/DESIGN.md`'s
+  note on adding a `color4` math type — not separate `r`/`g`/`b`/`a`
+  fields), `std::string shader_name` (see "Material shaders"
   below). See `src/render/DESIGN.md` for how these feed the deferred
   geometry pass.
 - **`font_asset`** — `std::string path` (relative TTF/OTF, sandboxed),

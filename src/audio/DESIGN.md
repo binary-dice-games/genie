@@ -63,8 +63,8 @@ same rule every other component follows.
 **Holds zero engine state.** Playback is driven entirely through two
 fields: `"play_state"` (`"stopped"`/`"playing"`/`"paused"`) and
 `"play_request_id"` (a monotonic counter bumped by every `play()` call),
-written only by this component's own `play()`/`pause()`/`stop()` RMI methods
-or by `audio_manager`'s tick itself when a non-looping sound naturally
+written only by this component's own `play()`/`pause()`/`stop()` bison
+methods or by `audio_manager`'s tick itself when a non-looping sound naturally
 finishes (the one place a plain field write happens outside those methods).
 `audio_manager` — not the component — owns the map from a scene object's
 stable `"id"` field to its live `ma_sound`: a live `ma_sound` is mutable,
@@ -168,7 +168,7 @@ by default and `tick()` runs on the shared render thread — loading any other
 way would stall every session's rendering, not just the one playing the
 sound.
 
-**Music/crossfade bus.** `play_music`/`crossfade_to`/`stop_music` are RMI
+**Music/crossfade bus.** `play_music`/`crossfade_to`/`stop_music` are bison
 methods resolving the same `sound_asset` class `audio_source` uses (not a
 separate asset kind), played via `MA_SOUND_FLAG_NO_SPATIALIZATION`. Volume
 fades are applied once, at call time, via
@@ -189,8 +189,10 @@ deliberate simplification.
 
 **Threading.** `tick()` always runs on the single render thread every
 session's rendering shares. `play_music()`/`crossfade_to()`/`stop_music()`
-may run concurrently on the RMI dispatch thread instead (they're registered
-RMI methods) — this needs no additional locking of genie's own: miniaudio's
+may be called concurrently from a different thread (the host application is
+free to call any bison method from whatever thread it chooses, since these
+are ordinary in-process calls, not RMI-dispatched) — this needs no
+additional locking of genie's own: miniaudio's
 own "7.2. Thread Safety and Locking" section (`extern/miniaudio/miniaudio.h`)
 documents that attaching/detaching/uninitializing a node (what
 starting/stopping/reconfiguring a sound ultimately does) is protected by an
@@ -225,10 +227,10 @@ after.
 
 ## Wiring
 
-`genie::context` gains `audio_manager_ptr audio_manager`; both
-`genie::server::on_session_created()`/`on_create_object()` and
-`genie::standalone`'s equivalents construct/special-case it exactly like the
-other session services. `register_engine_classes()` registers `sound_asset`
+`genie::context` gains `audio_manager_ptr audio_manager`;
+`genie::standalone::on_session_created()`/`on_create_object()` construct/
+special-case it exactly like the other session services (`src/server/DESIGN.md`).
+`register_engine_classes()` registers `sound_asset`
 in the asset block, `audio_source`/`audio_listener` in the component block,
 and `audio_manager` in the manager block, in the same dependency order the
 other registrations already establish.

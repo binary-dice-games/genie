@@ -14,20 +14,25 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
   audio, animation, video, navigation — see each subsystem's own
   `DESIGN.md`) derives from this and lives in `src/scene/` alongside the
   core ones below, following the same field/registration pattern.
-  - **`pose_component`** — `float position_x/y`, `rotation` (radians),
-    `scale_x/scale_y` (default `1`), `depth` (default `0` — base depth for
-    the deferred rendering pipeline's geometry pass, see
-    `src/render/DESIGN.md`; has no dedicated setter since it doesn't affect
-    the XY culling AABB). bison's `field` has no `vec2` variant, so
-    position/scale are stored as separate `float` fields, consistently
-    named `*_x`/`*_y` — do not mix in a packed-vec2 scheme for a *single*
-    field. For *array*-shaped fields (a list of points/AABBs/transforms),
-    use `field_array_view`/`as_array` instead (`src/math/DESIGN.md`).
-    Position/rotation/scale are written through dedicated RMI setters
-    (`set_position(x, y)`, `set_rotation(r)`, `set_scale(x, y)`) rather than
-    plain field writes — the setters walk up to the owning `layer` via the
-    `userdata` parent back-pointer and mark the changed object's mesh cells
-    (plus its subtree's) dirty in the render culling quad-tree (see
+  - **`pose_component`** — `vec2 position` (a single vector field, accessed
+    via `field_vector_view`/`vec2_field_view`, `src/math/DESIGN.md`; *not*
+    `position_x`/`position_y` — per the root
+    [DESIGN.md](../../DESIGN.md#architectural-decisions)'s vector-field
+    decision, a vector-shaped value is always one field), `rotation`
+    (`float`, radians), `vec2 scale` (default `{1, 1}`), `depth` (`float`,
+    default `0` — base depth for the deferred rendering pipeline's geometry
+    pass, see `src/render/DESIGN.md`; has no dedicated setter since it
+    doesn't affect the XY culling AABB). For *array*-shaped fields (a list
+    of points/AABBs/transforms), use `field_array_view`/`as_array` instead
+    (`src/math/DESIGN.md`) — that is a different adaptor from the
+    single-vector one `position`/`scale` use.
+    Position/rotation/scale are written through dedicated bison-method
+    setters (`set_position(x, y)`, `set_rotation(r)`, `set_scale(x, y)`,
+    each still taking separate numeric arguments over the bison method-call
+    boundary even though the underlying field is a single vector) rather
+    than plain field writes — the setters walk up to the owning `layer` via
+    the `userdata` parent back-pointer and mark the changed object's mesh
+    cells (plus its subtree's) dirty in the render culling quad-tree (see
     `src/render/DESIGN.md`'s "Mesh-cell culling"). Plain field writes
     (deserialization, direct construction) don't dirty anything, which is
     safe because a freshly loaded/cloned `layer`'s quad-tree starts
@@ -42,21 +47,24 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     member, invalidated when `material_name` changes. See "Referencing
     assets from the scene tree" below.
   - **`light_component`** — a light source for the deferred rendering
-    pipeline. `key_t light_type` (`"Point"` or `"Directional"`),
-    `color_r/g/b` (default `1.0`), `intensity` (default `1.0`), `range`
-    (default `200.0`, meaningful only for `"Point"`). Deliberately no
-    position/direction fields — world position comes from the owning
-    `object`'s `world_transform()`; a directional light's direction is
-    *derived* by applying that transform to the canonical local vector
-    `{0, -1}`. No spatial index of its own — see `src/render/DESIGN.md`.
+    pipeline. `key_t light_type` (`"Point"` or `"Directional"`), `color3
+    color` (a single vector field, default `{1, 1, 1}`; see
+    `src/math/DESIGN.md`'s note on adding a `color3` math type), `intensity`
+    (`float`, default `1.0`), `range` (`float`, default `200.0`, meaningful
+    only for `"Point"`). Deliberately no position/direction fields — world
+    position comes from the owning `object`'s `world_transform()`; a
+    directional light's direction is *derived* by applying that transform to
+    the canonical local vector `{0, -1}`. No spatial index of its own — see
+    `src/render/DESIGN.md`.
   - **`text_component`** — a world-space text label drawn by the shared text
     overlay pass (`src/render/DESIGN.md`). `width`/`height` (default `0`,
     world-space box size, centered on the owning object's local origin —
     same convention as `mesh_component`), `std::string text`, `std::string
-    font_name` (lookup name, same pattern as `material_name`), `r/g/b/a`
-    (default `1.0`, mirroring `material_asset`'s tint). `resolved_font()`
-    lazily resolves and caches the referenced `font_asset`, invalidated by
-    `set_font_name()`.
+    font_name` (lookup name, same pattern as `material_name`), `color4
+    color` (a single vector field, default `{1, 1, 1, 1}`, mirroring
+    `material_asset`'s tint field — see `src/assets/DESIGN.md`).
+    `resolved_font()` lazily resolves and caches the referenced `font_asset`,
+    invalidated by `set_font_name()`.
 
 ### Referencing assets from the scene tree
 

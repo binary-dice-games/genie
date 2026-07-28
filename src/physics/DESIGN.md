@@ -38,16 +38,17 @@ id to corrupt.
 
 **Commands, not direct calls.** `set_linear_velocity(x, y)`/
 `apply_linear_impulse(x, y)` only write plain fields
-(`"pending_velocity_x"/"pending_velocity_y"` + `"velocity_request_id"`,
-`"pending_impulse_x"/"pending_impulse_y"` + `"impulse_request_id"`) and bump a
-monotonic request id — mirroring `audio_source::"play_request_id"` — rather
-than touching Box2D directly. This is a hard requirement, not just style
-consistency: **Box2D is not internally thread-safe** (unlike miniaudio, which
-`audio_manager` relies on for genuine concurrent access), so no `b2*` call may
-ever happen outside `physics_manager`'s own stepping.
-`"velocity_x"/"velocity_y"` are the read-only counterpart, overwritten every
-tick from `b2Body_GetLinearVelocity()` for observability/scripting — a plain
-write to them is inert.
+(`vec2 pending_velocity` + `"velocity_request_id"`, `vec2 pending_impulse` +
+`"impulse_request_id"` — each a single vector field, per the root
+DESIGN.md's vector-field decision, not separate `*_x`/`*_y` fields) and bump
+a monotonic request id — mirroring `audio_source::"play_request_id"` —
+rather than touching Box2D directly. This is a hard requirement, not just
+style consistency: **Box2D is not internally thread-safe** (unlike
+miniaudio, which `audio_manager` relies on for genuine concurrent access),
+so no `b2*` call may ever happen outside `physics_manager`'s own stepping.
+`vec2 velocity` is the read-only counterpart, overwritten every tick from
+`b2Body_GetLinearVelocity()` for observability/scripting — a plain write to
+it is inert.
 
 ## `physics_manager` (`src/physics/physics_manager.hpp/.cpp`)
 
@@ -105,7 +106,7 @@ behavioral test in `genie_physics_tests` uses this instead of real sleeping.
    body's post-step position/rotation back into `pose_component` via its
    dirty-tracking setters (so quad-tree culling stays correct,
    `src/render/DESIGN.md`) and velocity into
-   `rigidbody_component::"velocity_x"/"velocity_y"`. Deliberately *not*
+   `rigidbody_component::"velocity"`. Deliberately *not*
    resolved via `scene::find_object()` — that index is only populated by an
    explicit `reindex_objects()` call a hand-built scene may never have made —
    so both walks traverse the tree directly instead.
@@ -172,10 +173,10 @@ queued collision event would sit undelivered forever.
 
 ## Wiring
 
-`genie::context` holds `physics_manager_ptr physics_manager`; both
-`genie::server::on_session_created()`/`on_create_object()` and
-`genie::standalone`'s equivalents construct/special-case it exactly like the
-other session services, right after `audio_manager` (so it can take the
+`genie::context` holds `physics_manager_ptr physics_manager`;
+`genie::standalone::on_session_created()`/`on_create_object()` construct/
+special-case it exactly like the other session services (`src/server/DESIGN.md`),
+right after `audio_manager` (so it can take the
 already-constructed `event_manager` as a dependency). `register_engine_classes()`
 registers `rigidbody_component`/`trigger_component` in the component block
 and `physics_manager` in the manager block, after `audio_manager`.

@@ -56,19 +56,23 @@ zipping two arbitrary lists together; e.g. "one point against many rects"
 many rects" kernel with the point as a zero-size rect, instead of a second
 hand-written SIMD kernel.
 
-## Bridging to `bison::dynamic` fields (`field_array_view.hpp`)
+## Bridging to `bison::dynamic` fields
 
-`bison::dynamic` has no native `vec2`/`rect`/`transform2d` field type — only
-flat `std::vector<float>`. A *single* `vec2`-shaped field (e.g.
-`pose_component::position_x/y`) is still stored as separate `*_x`/`*_y`
-floats — that convention is unchanged and is **not** what this header
-addresses.
+`bison::dynamic` has no native `vec2`/`vec3`/`vec4`/`rect`/`transform2d`/
+color field type — only flat numeric fields (`float`) and flat numeric
+*array* fields (`std::vector<float>`). Two adaptor layers bridge genie's
+math types onto those two underlying field shapes, both living in their own
+`genie_math_dynamic` CMake target (depends on both `genie_math` and
+`bison`, kept separate so `genie_math` itself stays bison-free), with tests
+in `src/math/tests_dynamic/` (kept separate from the bison-free
+`src/math/tests/`).
 
-What `field_array_view.hpp` addresses is the *array* case — a field that
-logically holds a list of points, AABBs, or transforms — where the
-underlying `std::vector<float>` can be reinterpreted as `T*` with zero copy,
-since every genie math type is a standard-layout, padding-free struct of
-`float`s (the same layout the SIMD batch helpers above already
+### Array fields (`field_array_view.hpp`)
+
+For a field that logically holds a *list* of points, AABBs, or transforms,
+the underlying `std::vector<float>` is reinterpreted as `T*` with zero
+copy, since every genie math type is a standard-layout, padding-free struct
+of `float`s (the same layout the SIMD batch helpers above already
 reinterpret-cast to/from):
 
 - `field_array_view<T>` (`T` = `vec2`/`rect`/`transform2d`) binds to a
@@ -80,13 +84,40 @@ reinterpret-cast to/from):
   call sites that only need to read an already-populated field without
   binding a mutable view.
 
-Deliberately kept out of `genie_math` itself (which stays bison-free) —
-this header lives in its own `genie_math_dynamic` CMake target, depending on
-both `genie_math` and `bison`, with its own test directory
-(`src/math/tests_dynamic/`, kept separate from the bison-free
-`src/math/tests/`). Any future array-shaped `bison::dynamic` field in the
-scene graph should use this wrapper rather than hand-rolling another
-`std::vector<float>` reinterpret_cast at the call site.
+Any array-shaped `bison::dynamic` field in the scene graph should use this
+wrapper rather than hand-rolling another `std::vector<float>`
+reinterpret_cast at the call site.
+
+### Single-vector fields (`field_vector_view.hpp`)
+
+Per the root [DESIGN.md](../../DESIGN.md#architectural-decisions)'s
+vector-field decision, a *single* vector-shaped value (`pose_component`'s
+position/scale, `material_asset`'s tint color, `light_component`'s color)
+is one field, not one field per component — this is the single-value
+counterpart to `field_array_view` above, over the same
+`std::vector<float>`-as-flat-numeric-field shape bison already exposes, just
+constrained to always hold exactly `N` elements instead of a variable-length
+list:
+
+- `field_vector_view<T>` binds to a `bison::field&`, coerces an unset field
+  to `N` zero-initialized elements (`N = sizeof(T) / sizeof(float)`) on
+  first access rather than leaving it empty (unlike the array adaptor, a
+  vector field is never legitimately "absent," so there is no meaningful
+  empty state to preserve), and exposes it as a mutable `std::span<float,
+  N>` plus `operator T() const`/`operator=(const T&)` conversions so call
+  sites can read/write it as an ordinary `vec2`/color value without manually
+  indexing the span. Same zero-copy reinterpret as the array adaptor.
+- Aliased per concrete type as it's needed at each call site (e.g.
+  `vec2_field_view`, mirroring `vec2_array_view`'s naming).
+
+**Color has no dedicated genie math type yet.** `src/math/` currently only
+defines `vec2`/`rect`/`transform2d` (all 2D); a 3- or 4-float color value
+(`light_component::"color"`, `material_asset::"color"`) needs a
+plain, standard-layout `color3`/`color4` struct (or a `vec3`/`vec4`, if
+genie later needs those for other reasons too) added alongside `vec2.hpp`
+before its first field migrates to a single vector field — not yet added,
+since no color field has been converted yet. Follow `vec2.hpp`'s existing
+shape (a bare struct of `float`s, no bison/wish dependency) when adding it.
 
 ## Testing
 

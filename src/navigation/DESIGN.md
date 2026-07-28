@@ -267,9 +267,13 @@ correctness, `"nav_grid_changed"` firing only on actual change,
 reachable via a jump edge within the scene's own configured
 `jump_height`/`jump_distance`).
 
-`genie_editor_nav_mesh_editor_window_tests` (real in-process RMI client +
-server, mirroring `test_hierarchy_window.cpp`/`test_transform_toolbar.cpp`):
-widget tree construction, controls repopulating from a scene's persisted
+`genie_editor_nav_mesh_editor_window_tests` (mirroring
+`test_hierarchy_window.cpp`/`test_transform_toolbar.cpp`; currently built on
+wish's RMI test harness — a real `client`/`proxy` pair over an in-process
+transport against `genie::server` — predating the root DESIGN.md's
+standalone-only decision, and a candidate to migrate to a direct
+`genie::standalone` fixture with no RMI/proxy involved): widget tree
+construction, controls repopulating from a scene's persisted
 `nav_*` fields, Bake producing cells and persisting config back onto the
 scene, Find Path before/after baking, and the overlay checkbox tracking
 `editor_manager` state.

@@ -119,8 +119,8 @@ round-trip through `event_manager` every tick.
 `SDL_GetMouseState()`, `SDL_GetGamepads()`/`SDL_GetGamepadButton()`/
 `SDL_GetGamepadAxis()` — SDL3's *global-query* APIs, not push-based
 `SDL_Event` forwarding. This needs no renderer-level plumbing change:
-`sdl3_gpu_renderer::poll_events()` (and wish's own `sdl3_renderer::poll_events()`)
-already calls `SDL_PollEvent()` in a loop once per frame, which pumps the
+`sdl3_gpu_renderer::poll_events()` already calls `SDL_PollEvent()` in a
+loop once per frame, which pumps the
 queue these global-query functions read from — `input_manager` simply reads
 state that already exists by the time it ticks. Only the **first connected
 gamepad** is sampled (no per-device `source_id`/local-multiplayer scoping,
@@ -186,10 +186,10 @@ resolves + emits against only that injected state, never touching SDL.
 
 ## Wiring
 
-`genie::context` holds `input_manager_ptr input_manager`. Both
-`genie::server::on_session_created()`/`on_create_object()` and
-`genie::standalone`'s equivalents construct/special-case it exactly like the
-other services, right after `physics_manager`. `register_engine_classes()`
+`genie::context` holds `input_manager_ptr input_manager`.
+`genie::standalone::on_session_created()`/`on_create_object()` construct/
+special-case it exactly like the other services (`src/server/DESIGN.md`),
+right after `physics_manager`. `register_engine_classes()`
 registers `input_binding`/`input_action`/`input_action_map`/`input_manager`
 right after `event_manager` (input's classes depend on nothing
 scene-related, unlike audio/physics's component dependencies, so placement

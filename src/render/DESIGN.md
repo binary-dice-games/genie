@@ -1,79 +1,25 @@
 # src/render — rendering pipelines
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture and its
-render-mode parity policy. `Viewport` (`src/ui/DESIGN.md`) picks a
+See [../../DESIGN.md](../../DESIGN.md) for the overall architecture, its
+render-mode parity policy, and the "Architectural decisions" establishing
+that genie targets only its own renderer backends (`sdl3_gpu_renderer`,
+`web_deferred_renderer`, both in this directory) with `Deferred` as the
+primary render mode — wish's own `sdl3_renderer`/`web_renderer` are not a
+supported genie configuration. `Viewport` (`src/ui/DESIGN.md`) picks a
 `"render_mode"`, dispatched by `render_viewport()`
-(`src/imgui/genie_ui_renderer.cpp`) to one of the two pipelines below.
-Renderer backends (`sdl3_gpu_renderer`, `web_deferred_renderer`) live in this
-directory; the actual per-frame draw logic lives in
-`src/imgui/genie_ui_renderer.cpp`, linked into `genie_server`.
+(`src/imgui/genie_ui_renderer.cpp`) to one of the two pipelines below. The
+actual per-frame draw logic lives in `src/imgui/genie_ui_renderer.cpp`,
+linked into `genie_server`.
 
-## Forward pipeline (`render_viewport_forward()`)
+## Deferred pipeline (`render_viewport_deferred()`) — primary
 
-The default path, used when `"render_mode"` is unset or `"Forward"`. Draws
-each visible mesh cell as one alpha-blended textured quad.
-
-**Offscreen render target.** `imgui_renderer` exposes `begin_render_target(w,
-h)`/`end_render_target()` (a wish-level primitive with no knowledge of
-genie's scene concept) plus `flush_draw_list(draw_list, w, h)` — needed
-because ImGui normally accumulates one draw list per window and flushes it
-once per frame, so draws issued between `begin_render_target()`/
-`end_render_target()` would otherwise land on the window backbuffer instead
-of the offscreen texture. `render_viewport_forward()` builds its own
-`ImDrawList` via `ImGui::GetDrawListSharedData()`, populates it with
-`AddImageQuad()` calls, and flushes it directly while the offscreen target
-is active. `sdl3_renderer` implements this via `SDL_CreateTexture(...,
-SDL_TEXTUREACCESS_TARGET, ...)`; `web_renderer`'s equivalent lives entirely
-in the browser (see wish's `src/web/DESIGN.md`, "Offscreen Render Targets").
-Base `imgui_renderer` implementation is a no-op (headless-safe) — this is
-also the state `sdl3_gpu_renderer`/`web_deferred_renderer` leave it at,
-since forward mode isn't required to work on genie's main renderers (see
-the parity-policy note in the main [DESIGN.md](../../DESIGN.md)).
-
-**Query + draw** (`render_viewport`):
-1. Computes the camera's world-space visible rect from `camera_x/y/zoom`
-   and the viewport's size.
-2. Queries each visible layer's quad-tree (below) for overlapping mesh
-   cells.
-3. For each hit, builds the cell's four world-space corners from
-   `object::world_transform()` applied to `mesh_component::local_cell_rect()`
-   (rotation-aware), converts to screen space, and calls
-   `ImDrawList::AddImageQuad(tex, p1..p4, uv1..uv4, tint)` — `uv1..uv4` are
-   the cell's proportional slice of the resolved atlas image for a >1x1
-   mesh grid; `tint` is the resolved `material_asset`'s `r/g/b/a`.
-4. Draws happen into the manually-built `ImDrawList`, clipped to the
-   viewport rect, then submitted via `flush_draw_list()` while the offscreen
-   target is still active.
-5. Layers are drawn back-to-front by `"order"`, via
-   `scene::for_each_layer_ordered()` (`src/scene/DESIGN.md`).
-
-Each hit's texture is resolved/GPU-uploaded lazily via
-`imgui_renderer::get_or_load_texture()`, cached on the `texture_asset`
-instance so later frames skip the lookup.
-
-**Post-process.** `"gamma"` is applied as the composite's
-`ImGui::Image()`/`ImageWithBg()` tint color (`ImVec4(gamma, gamma, gamma,
-1.0)`) rather than a backend-specific texture-color-mod call — ImGui's tint
-parameter is itself a per-vertex color multiply over the sampled texture,
-giving the identical effect while keeping `render_viewport` backend-
-agnostic. This is a flat per-channel brightness approximation, not true
-per-pixel gamma correction.
-
-**Frame events.** `render_viewport` dispatches
-`event_manager->send("scene_will_render"_key, ...)` right after
-`begin_render_target()` succeeds, before the draw loop, and
-`"scene_rendered"_key` right after `end_render_target()` (see
-`src/events/DESIGN.md`). A session with more than one `Viewport` fires both
-channels once per `Viewport` per frame, not once per frame session-wide.
-
-## Deferred pipeline (`render_viewport_deferred()`)
-
-Used when `"render_mode"` is `"Deferred"`. Adds two things the forward
-path's fixed-function `SDL_Renderer`/`web_renderer` APIs cannot express:
-dynamic per-scene lighting (needs a real per-pixel `N·L` shader) and real
-depth-based overlap resolution (needs an actual depth buffer/depth test,
-so two quads overlapping in world XY, e.g. a character partly behind a
-tree, interleave correctly regardless of scene-traversal draw order).
+Used when `"render_mode"` is `"Deferred"` — genie's primary, default render
+mode, run against `sdl3_gpu_renderer`/`web_deferred_renderer`. Needs two
+things the simpler Forward pipeline below cannot express: dynamic
+per-scene lighting (a real per-pixel `N·L` shader) and real depth-based
+overlap resolution (an actual depth buffer/depth test, so two quads
+overlapping in world XY, e.g. a character partly behind a tree, interleave
+correctly regardless of scene-traversal draw order).
 
 ### `deferred_capable_renderer` — a genie-owned interface
 
@@ -114,8 +60,8 @@ attachments," "a compiled pipeline for these bytes/layout," "draw this
 vertex data." All scene-specific meaning lives in
 `render_viewport_deferred()`, which `dynamic_cast`s the active
 `wish::imgui_renderer&` to this interface; a null result (the active
-renderer doesn't implement it) is the same safe-no-op the forward path has
-for a headless renderer.
+renderer doesn't implement it) is the same safe-no-op the Forward pipeline
+below falls back to.
 
 ### Scene-graph inputs
 
@@ -167,9 +113,10 @@ full-screen quad samples the geometry pass's three G-buffer textures plus
 this uniform buffer; the fragment shader sums each light's `N·L`-weighted,
 range-attenuated contribution.
 
-**Composite**: identical tail to the forward path —
-`ImGui::ImageWithBg(lit_tex, ..., tint_col=(gamma,gamma,gamma,1))`, the same
-gamma post-process. `"scene_will_render"` dispatches before the geometry
+**Composite**: `ImGui::ImageWithBg(lit_tex, ..., tint_col=(gamma,gamma,gamma,1))`
+— `"gamma"` applied as a flat per-channel brightness multiply (see
+"Post-process" under the Forward pipeline below for why this approximation
+was chosen). `"scene_will_render"` dispatches before the geometry
 pass; `"scene_rendered"` dispatches after *both* passes complete.
 
 ### Shaders
@@ -184,6 +131,68 @@ are hand-packed to match each shader's `std140` layout by construction
 (verified via `static_assert` on struct size) — there is no automated
 cross-check between the two independently-maintained layouts; keep them in
 sync by hand if either changes.
+
+## Forward pipeline (`render_viewport_forward()`) — fallback only
+
+Used when `"render_mode"` is `"Forward"`. Draws each visible mesh cell as
+one alpha-blended textured quad, with no lighting and no real depth test —
+overlap is resolved purely by scene-traversal draw order. This path exists
+as a fallback for a renderer that cannot support the deferred G-buffer
+pipeline; it is **not exercised by either of genie's own renderers today**
+(see below) and carries no testing requirement. New scene-graph rendering
+features are not required to implement a Forward-mode code path.
+
+**Offscreen render target.** `imgui_renderer` exposes `begin_render_target(w,
+h)`/`end_render_target()` (a wish-level primitive with no knowledge of
+genie's scene concept) plus `flush_draw_list(draw_list, w, h)` — needed
+because ImGui normally accumulates one draw list per window and flushes it
+once per frame, so draws issued between `begin_render_target()`/
+`end_render_target()` would otherwise land on the window backbuffer instead
+of the offscreen texture. `render_viewport_forward()` builds its own
+`ImDrawList` via `ImGui::GetDrawListSharedData()`, populates it with
+`AddImageQuad()` calls, and flushes it directly while the offscreen target
+is active. Base `imgui_renderer` implementation of both primitives is a
+no-op (headless-safe) — this is the state both `sdl3_gpu_renderer` and
+`web_deferred_renderer` leave it at, since neither implements the Forward
+path today. A renderer that needs Forward mode to actually draw would have
+to implement these two primitives itself; no such renderer exists in genie
+currently.
+
+**Query + draw** (`render_viewport`):
+1. Computes the camera's world-space visible rect from `camera_position`/
+   `camera_zoom` and the viewport's size.
+2. Queries each visible layer's quad-tree (below) for overlapping mesh
+   cells.
+3. For each hit, builds the cell's four world-space corners from
+   `object::world_transform()` applied to `mesh_component::local_cell_rect()`
+   (rotation-aware), converts to screen space, and calls
+   `ImDrawList::AddImageQuad(tex, p1..p4, uv1..uv4, tint)` — `uv1..uv4` are
+   the cell's proportional slice of the resolved atlas image for a >1x1
+   mesh grid; `tint` is the resolved `material_asset`'s `color` field.
+4. Draws happen into the manually-built `ImDrawList`, clipped to the
+   viewport rect, then submitted via `flush_draw_list()` while the offscreen
+   target is still active.
+5. Layers are drawn back-to-front by `"order"`, via
+   `scene::for_each_layer_ordered()` (`src/scene/DESIGN.md`).
+
+Each hit's texture is resolved/GPU-uploaded lazily via
+`imgui_renderer::get_or_load_texture()`, cached on the `texture_asset`
+instance so later frames skip the lookup.
+
+**Post-process.** `"gamma"` is applied as the composite's
+`ImGui::Image()`/`ImageWithBg()` tint color (`ImVec4(gamma, gamma, gamma,
+1.0)`) rather than a backend-specific texture-color-mod call — ImGui's tint
+parameter is itself a per-vertex color multiply over the sampled texture,
+giving the identical effect while keeping `render_viewport` backend-
+agnostic. This is a flat per-channel brightness approximation, not true
+per-pixel gamma correction.
+
+**Frame events.** `render_viewport` dispatches
+`event_manager->send("scene_will_render"_key, ...)` right after
+`begin_render_target()` succeeds, before the draw loop, and
+`"scene_rendered"_key` right after `end_render_target()` (see
+`src/events/DESIGN.md`). A session with more than one `Viewport` fires both
+channels once per `Viewport` per frame, not once per frame session-wide.
 
 ## Renderer backends
 
@@ -211,7 +220,7 @@ deferred rendering. Gated behind `GENIE_ENABLE_SDL3_GPU` (default `ON`).
 Brings deferred rendering to the browser (`--renderer web_deferred`) via
 WebGL2 multiple-render-targets (`gl.drawBuffers`) and a real depth-stencil
 renderbuffer — preferred over WebGPU since it's the same API family the
-existing forward/ordinary-widget path already depends on, with no need to
+existing ordinary-widget path already depends on, with no need to
 verify WebGPU availability in the automation module's headless Chromium.
 Subclasses `wish::imgui_renderer` directly (not `wish::web_renderer`, whose
 frame/texture-streaming orchestration has no protected/virtual extension
@@ -330,7 +339,7 @@ screen space and offset by the composite image's on-screen position
 ratio of the box's on-screen height to its local height (folding in camera
 zoom, object scale, and rotation-driven AABB growth all at once — text
 visually scales with the camera and the object's transform); tint via the
-component's `r/g/b/a`; `PushClipRect()` to the box's absolute screen rect
+component's `color` field; `PushClipRect()` to the box's absolute screen rect
 with `intersect_with_current_clip_rect=false` (**required, not cosmetic** —
 an ancestor's unrelated clip rect would otherwise silently discard the text
 entirely), then `AddText(..., wrap_width=box width)`, then `PopClipRect()`.
