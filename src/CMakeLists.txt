@@ -8,6 +8,7 @@
 
 add_library(genie_math INTERFACE
   math/vec2.hpp
+  math/color.hpp
   math/transform2d.hpp
   math/rect.hpp
 )
@@ -15,10 +16,12 @@ target_include_directories(genie_math INTERFACE ${CMAKE_SOURCE_DIR})
 
 # genie_math itself stays free of any wish/bison dependency (see
 # tests/CMakeLists.txt's comment on why its tests are wired in directly).
-# field_array_view.hpp bridges genie_math's types to bison::dynamic fields,
-# so it needs bison and lives in its own small interface target instead.
+# field_array_view.hpp/field_vector_view.hpp bridge genie_math's types to
+# bison::dynamic fields, so they need bison and live in their own small
+# interface target instead.
 add_library(genie_math_dynamic INTERFACE
   math/field_array_view.hpp
+  math/field_vector_view.hpp
 )
 target_include_directories(genie_math_dynamic INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_math_dynamic INTERFACE genie_math bison)

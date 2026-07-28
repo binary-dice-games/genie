@@ -1,5 +1,6 @@
 add_executable(genie_math_tests
   test_vec2.cpp
+  test_color.cpp
   test_transform2d.cpp
   test_rect.cpp
 )
@@ -13,6 +14,7 @@ set_target_properties(genie_math_tests PROPERTIES FOLDER tests)
 # without needing actual ARM/wasm hardware.
 add_executable(genie_math_tests_scalar_fallback
   test_vec2.cpp
+  test_color.cpp
   test_transform2d.cpp
   test_rect.cpp
 )

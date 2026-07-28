@@ -1,2 +1,5 @@
-genie_add_test(genie_math_dynamic_tests test_field_array_view.cpp)
+genie_add_test(genie_math_dynamic_tests
+  test_field_array_view.cpp
+  test_field_vector_view.cpp
+)
 target_link_libraries(genie_math_dynamic_tests PRIVATE genie_math_dynamic)
