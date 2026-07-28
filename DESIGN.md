@@ -27,7 +27,9 @@ These are settled, project-wide decisions that narrow genie's scope
 specifically to keep the design and its maintenance simple. They apply to
 every subsystem doc below; where current code hasn't fully caught up to one
 of them yet, that subsystem's own `DESIGN.md` says so explicitly (as a
-"Known limitation," not as an open design question).
+"Known limitation," not as an open design question). See
+[MIGRATION_PLAN.md](MIGRATION_PLAN.md) for the ordered steps to bring the
+code the rest of the way to this target architecture.
 
 - **Standalone only — no client/server split, no RMI.** genie only ever
   runs as `genie::standalone`: a single in-process fusion of server-side
