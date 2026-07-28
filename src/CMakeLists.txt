@@ -107,6 +107,8 @@ target_include_directories(genie_client PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_client PUBLIC wish_client)
 
 add_library(genie_server STATIC
+  config/config.hpp
+  config/config.cpp
   server/genie_server.hpp
   server/genie_server.cpp
   server/genie_registry.hpp

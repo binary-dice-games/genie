@@ -92,6 +92,17 @@ code the rest of the way to this target architecture.
 
 ## Core abstractions
 
+- **`genie::config`** (`src/config/config.hpp/.cpp`) — the one deliberate
+  exception to "state lives on `genie::context`": a process-wide, read-only
+  runtime configuration tree, not a session-scoped manager. `load()` parses
+  a JSON file (`--config`, default `./genie.json`, via
+  `bison::extensions::from_json()`) into a `bison::dynamic` once at startup,
+  before any other thread starts; `get_as<T>("a.b.c", dflt)` then reads any
+  dotted-path parameter from anywhere in the engine, on any thread, with no
+  locking, because the tree is never mutated again after `load()` returns.
+  It exists specifically for code that has no `genie::context`/session in
+  scope yet (e.g. renderer setup in `main()`), and for values that are
+  process-wide by nature (video resolution) rather than per-session.
 - **`genie::context`** (`src/server/genie_context.hpp/.cpp`, extends
   `wish::context`) — in-process game state: `scene_manager`, `asset_manager`,
   `event_manager`, and one manager per gameplay subsystem

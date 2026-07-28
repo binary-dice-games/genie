@@ -46,9 +46,41 @@ rather than draw order.
 | `--renderer` | `sdl3_gpu` | Rendering backend: `sdl3_gpu` or `web_deferred` (genie's own, main); `sdl3` or `web` (wish's, compatibility only). |
 | `--web_port` | `8080` | HTTP/WebSocket port for `--renderer web`/`web_deferred`. |
 | `--web_bind` | `127.0.0.1` | Bind address for `--renderer web`/`web_deferred`. |
+| `--config` | `./genie.json` | Path to a JSON file of global runtime config parameters (see below). |
 
 With `--renderer sdl3`/`sdl3_gpu`, close the window to stop the app. With
 `--renderer web`/`web_deferred`, stop it with Ctrl+C.
+
+## Global runtime configuration
+
+`src/config/config.hpp` reads a JSON file (`--config`, default `./genie.json`)
+once at startup into a process-wide, read-only `bison::dynamic` tree, so any
+part of the engine can read a runtime parameter without needing a
+`genie::context`/session in scope. The file's structure isn't rigid --
+unknown keys are simply never looked up, and any parameter that isn't set
+falls back to the caller-supplied default:
+
+```json
+{
+  "video": {
+    "width": 1920,
+    "height": 1080
+  }
+}
+```
+
+```cpp
+#include "src/config/config.hpp"
+
+int width = bdg::genie::config::get_as<int32_t>("video.width", 1280);
+```
+
+The `genie` app itself uses this for its own `--width`/`--height` defaults
+(an explicit `--width`/`--height` flag still wins over the config file).
+`load()` must run before any other thread starts reading config values
+(`main()` calls it right after parsing flags); after that, `get_as()` is
+safe to call concurrently from any thread with no locking, since the loaded
+tree is never mutated again.
 
 ## Authoring a material shader
 

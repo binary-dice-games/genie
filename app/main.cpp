@@ -12,6 +12,7 @@
  */
 #include "src/assets/material_asset.hpp"
 #include "src/assets/shader_asset.hpp"
+#include "src/config/config.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/render/web_deferred_renderer.hpp"
@@ -50,6 +51,10 @@ DEFINE_string(title, "Genie", "Window title");
 DEFINE_int32(width, 1280, "Initial window width in pixels");
 DEFINE_int32(height, 720, "Initial window height in pixels");
 DEFINE_int32(font_size, 16, "Font size in pixels");
+// Global read-only runtime config (src/config/config.hpp): --width/--height
+// above stay the effective defaults when this file doesn't set "video.width"/
+// "video.height" (or doesn't exist at all, the common case).
+DEFINE_string(config, "./genie.json", "Path to a JSON file of global runtime config parameters (e.g. { \"video\": { \"width\": 1920, \"height\": 1080 } })");
 // sdl3_gpu/web_deferred are genie's own renderers and, per DESIGN.md §1's
 // render-mode parity policy, the two backends new code is expected to be
 // tested against; sdl3/web (wish's forward-only renderers) remain available
@@ -466,6 +471,17 @@ std::unique_ptr<wish::renderer> make_renderer() {
 
 int main(int argc, char** argv) {
   gflags::ParseCommandLineFlags(&argc, &argv, true);
+
+  // Loaded before any other thread starts (see config.hpp's threading
+  // contract). A "video.width"/"video.height" config value overrides
+  // --width/--height's own default, but an explicit --width/--height on the
+  // command line still wins over both (gflags has already parsed argv by
+  // this point, so is_default tells the two cases apart).
+  genie::config::load(FLAGS_config);
+  if (gflags::GetCommandLineFlagInfoOrDie("width").is_default)
+    FLAGS_width = genie::config::get_as<int32_t>("video.width", FLAGS_width);
+  if (gflags::GetCommandLineFlagInfoOrDie("height").is_default)
+    FLAGS_height = genie::config::get_as<int32_t>("video.height", FLAGS_height);
 
   if (FLAGS_renderer == "web" || FLAGS_renderer == "web_deferred")
     std::cout << "[genie] open http://" << FLAGS_web_bind << ':' << FLAGS_web_port << " in a browser\n"
