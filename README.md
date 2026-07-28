@@ -230,6 +230,15 @@ without a full rebake. `NavMeshEditorWindow` configures and bakes a
 scene's grid and lets you query/visualize a test path in the `Viewport`.
 See [src/navigation/DESIGN.md](src/navigation/DESIGN.md).
 
+Iteration 21 adds a **global read-only runtime configuration system**
+(`src/config/`): `genie::config::load()` reads a JSON file (`--config`,
+default `./genie.json`) once at startup into a process-wide `bison::dynamic`
+tree; `genie::config::get_as<T>("video.width", 1280)` reads any dotted-path
+parameter from anywhere in the engine, on any thread, with no locking --
+the tree is never mutated after `load()` returns, and an unset or unknown
+parameter simply yields the caller's default. See
+[docs/examples.md](docs/examples.md#global-runtime-configuration).
+
 See [DESIGN.md](DESIGN.md) for the full architecture (with links to each
 subsystem's own `DESIGN.md`) and [PLAN.md](PLAN.md) for the step-by-step
 implementation history.

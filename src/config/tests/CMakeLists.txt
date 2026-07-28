@@ -1,0 +1,1 @@
+genie_add_test(genie_config_tests test_config.cpp)
