@@ -4,19 +4,19 @@
 ///        rigidbody_component's velocity/impulse command setters.
 #include "src/scene/rigidbody_component.hpp"
 
+#include "src/math/field_vector_view.hpp"
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
 void rigidbody_component::set_linear_velocity(float x, float y) {
-  (*this)["pending_velocity_x"_key] = x;
-  (*this)["pending_velocity_y"_key] = y;
+  vec2_field_view((*this)["pending_velocity"_key]) = vec2{x, y};
   (*this)["velocity_request_id"_key] = (*this)["velocity_request_id"_key].as<std::int32_t>() + 1;
 }
 
 void rigidbody_component::apply_linear_impulse(float x, float y) {
-  (*this)["pending_impulse_x"_key] = x;
-  (*this)["pending_impulse_y"_key] = y;
+  vec2_field_view((*this)["pending_impulse"_key]) = vec2{x, y};
   (*this)["impulse_request_id"_key] = (*this)["impulse_request_id"_key].as<std::int32_t>() + 1;
 }
 
@@ -108,33 +108,18 @@ void register_rigidbody_component() {
           attr<Description>("Reduces angular velocity over time."),
           attr<Category>("Body")});
   proto->addField(
-      "velocity_x"_key,
+      "velocity"_key,
       field{
-          float{0.0f},
-          attr<DisplayName>("Velocity X (read-only)"),
-          attr<Description>("Last-synced linear velocity X, written by physics_manager every tick. "
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Velocity (read-only)"),
+          attr<Description>("Last-synced linear velocity, written by physics_manager every tick. "
                             "Hand-editing this field has no effect -- use set_linear_velocity()."),
           attr<Category>("Runtime")});
   proto->addField(
-      "velocity_y"_key,
+      "pending_velocity"_key,
       field{
-          float{0.0f},
-          attr<DisplayName>("Velocity Y (read-only)"),
-          attr<Description>("Last-synced linear velocity Y, written by physics_manager every tick. "
-                            "Hand-editing this field has no effect -- use set_linear_velocity()."),
-          attr<Category>("Runtime")});
-  proto->addField(
-      "pending_velocity_x"_key,
-      field{
-          float{0.0f},
-          attr<DisplayName>("Pending Velocity X"),
-          attr<Description>("Set by set_linear_velocity(); consumed by physics_manager's next tick."),
-          attr<Category>("Runtime")});
-  proto->addField(
-      "pending_velocity_y"_key,
-      field{
-          float{0.0f},
-          attr<DisplayName>("Pending Velocity Y"),
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Pending Velocity"),
           attr<Description>("Set by set_linear_velocity(); consumed by physics_manager's next tick."),
           attr<Category>("Runtime")});
   proto->addField(
@@ -146,17 +131,10 @@ void register_rigidbody_component() {
                             "detect a new command since it last looked."),
           attr<Category>("Runtime")});
   proto->addField(
-      "pending_impulse_x"_key,
+      "pending_impulse"_key,
       field{
-          float{0.0f},
-          attr<DisplayName>("Pending Impulse X"),
-          attr<Description>("Set by apply_linear_impulse(); consumed by physics_manager's next tick."),
-          attr<Category>("Runtime")});
-  proto->addField(
-      "pending_impulse_y"_key,
-      field{
-          float{0.0f},
-          attr<DisplayName>("Pending Impulse Y"),
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Pending Impulse"),
           attr<Description>("Set by apply_linear_impulse(); consumed by physics_manager's next tick."),
           attr<Category>("Runtime")});
   proto->addField(

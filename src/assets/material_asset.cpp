@@ -136,32 +136,11 @@ void register_material_asset() {
                             "texture atlas -- its albedo (and, if present, normal/depth) channels."),
           attr<Category>("Content")});
   proto->addField(
-      "r"_key,
+      "color"_key,
       field{
-          float{1.0f},
-          attr<DisplayName>("Red"),
-          attr<Description>("Tint red channel, multiplied over the texture."),
-          attr<Category>("Appearance")});
-  proto->addField(
-      "g"_key,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Green"),
-          attr<Description>("Tint green channel, multiplied over the texture."),
-          attr<Category>("Appearance")});
-  proto->addField(
-      "b"_key,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Blue"),
-          attr<Description>("Tint blue channel, multiplied over the texture."),
-          attr<Category>("Appearance")});
-  proto->addField(
-      "a"_key,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Alpha"),
-          attr<Description>("Tint alpha channel, multiplied over the texture."),
+          std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
+          attr<DisplayName>("Color"),
+          attr<Description>("Tint, multiplied over the texture."),
           attr<Category>("Appearance")});
   proto->addField(
       "shader_name"_key,

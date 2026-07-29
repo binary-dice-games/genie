@@ -32,6 +32,16 @@ void register_material_component() {
           attr<DisplayName>("Material"),
           attr<Description>("Lookup name of the material_asset this component references."),
           attr<Category>("Content")});
+  proto->addMethod(
+      "set_material_name"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<material_component&>(self).set_material_name(p.as<std::string>("name"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_material_name"),
+          attr<Description>("Set the material lookup name and invalidate the cached resolved material. "
+                            "Params: \"name\" (string).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Material Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("References a material_asset by name."));
   dynamic::addClass(

@@ -129,6 +129,16 @@ void register_video_component() {
                             "restart of an already-playing video from leaving it alone."),
           attr<Category>("Behavior")});
   proto->addMethod(
+      "set_video_name"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<video_component&>(self).set_video_name(p.as<std::string>("name"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_video_name"),
+          attr<Description>("Set the video lookup name and invalidate the cached resolved video. "
+                            "Params: \"name\" (string).")});
+  proto->addMethod(
       "play"_key,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {

@@ -258,3 +258,22 @@ TEST_F(AnimationManagerTest, EvictsTrackedStateWhenComponentRemoved) {
   anim_mgr->debug_step(*sc, 0.0f);
   EXPECT_EQ(anim_mgr->current_frame_image_name(id), "");
 }
+
+// Drives current_frame_image_name() purely through dynamic::call() -- the
+// same generic path a future C ABI (step 12) will use -- rather than
+// animation_manager's own typed C++ API (MIGRATION_PLAN.md step 7).
+TEST_F(AnimationManagerTest, CurrentFrameImageNameReachableViaGenericBisonDispatch) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Enemy");
+  add_anim(*obj, "attack");
+  lyr->add_object("Enemy"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
+
+  anim_mgr->debug_step(*sc, 0.0f);
+
+  dynamic params;
+  params["object_id"_key] = id;
+  dynamic result = static_cast<dynamic&>(*anim_mgr).call("current_frame_image_name"_key, params);
+  EXPECT_EQ(result.get_as<std::string>("value"_key, ""), "enemy_attack_01");
+}

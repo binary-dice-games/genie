@@ -19,25 +19,11 @@ void register_light_component() {
                             "(direction derived from the owning object's world rotation)."),
           attr<Category>("Light")});
   proto->addField(
-      "color_r"_key,
+      "color"_key,
       field{
-          float{1.0f},
-          attr<DisplayName>("Color Red"),
-          attr<Description>("Light color red channel."),
-          attr<Category>("Light")});
-  proto->addField(
-      "color_g"_key,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Color Green"),
-          attr<Description>("Light color green channel."),
-          attr<Category>("Light")});
-  proto->addField(
-      "color_b"_key,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Color Blue"),
-          attr<Description>("Light color blue channel."),
+          std::vector<float>{1.0f, 1.0f, 1.0f},
+          attr<DisplayName>("Color"),
+          attr<Description>("Light color."),
           attr<Category>("Light")});
   proto->addField(
       "intensity"_key,

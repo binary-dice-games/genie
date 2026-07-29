@@ -7,6 +7,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/server/genie_registry.hpp"
 
@@ -77,8 +78,9 @@ TEST_F(AnimatedMeshComponentTest, DefaultsAreSensible) {
   EXPECT_TRUE(comp->get_as<bool>("loop"_key, false));
   EXPECT_EQ(comp->get_as<int32_t>("iterations"_key, -1), 1);
   EXPECT_TRUE(comp->get_as<bool>("playing"_key, false));
-  EXPECT_FLOAT_EQ(comp->get_as<float>("r"_key, -1.0f), 1.0f);
-  EXPECT_FLOAT_EQ(comp->get_as<float>("a"_key, -1.0f), 1.0f);
+  genie::color4 tint = static_cast<genie::color4>(genie::color4_field_view((*comp)["color"_key]));
+  EXPECT_FLOAT_EQ(tint.r, 1.0f);
+  EXPECT_FLOAT_EQ(tint.a, 1.0f);
 }
 
 TEST_F(AnimatedMeshComponentTest, BaseNameAndAtlasPathSplitImageReference) {

@@ -15,9 +15,11 @@ namespace bdg::genie {
  * @brief Local position, rotation, and scale of an `object`.
  *
  * Fields (registered by `register_pose_component()`):
- *  - `"position_x"`/`"position_y"` (`float`, default `0`) -- local position.
+ *  - `"position"` (`vec2`, a single vector field -- see
+ *    `src/math/DESIGN.md`, default `{0, 0}`) -- local position.
  *  - `"rotation"` (`float`, default `0`) -- local rotation, radians.
- *  - `"scale_x"`/`"scale_y"` (`float`, default `1`) -- local scale.
+ *  - `"scale"` (`vec2`, a single vector field, default `{1, 1}`) -- local
+ *    scale.
  *  - `"depth"` (`float`, default `0`) -- base depth for the deferred
  *    rendering pipeline's geometry pass (DESIGN.md §12). The final
  *    per-pixel depth is this value plus a per-pixel offset sampled from the
@@ -28,10 +30,10 @@ namespace bdg::genie {
  *    read/write it as a plain field, the same as `mesh_component`'s
  *    `width`/`height`.
  *
- * bison's `field` has no `vec2` variant, so position/scale are stored as
- * separate `float` fields, consistently named `*_x`/`*_y` -- do not mix in a
- * packed-vec2 scheme for this (or any other) single-vec2 field elsewhere in
- * the engine (see DESIGN.md §5).
+ * Per the root [DESIGN.md](../../DESIGN.md#architectural-decisions)'s
+ * vector-field decision, a vector-shaped value is always one field, not one
+ * field per component -- `position`/`scale` are accessed via
+ * `field_vector_view`/`vec2_field_view` (`src/math/field_vector_view.hpp`).
  */
 class pose_component : public component {
  public:
@@ -46,8 +48,11 @@ class pose_component : public component {
   }
 
   /// @brief This component's local transform, built from its position/
-  ///        rotation/scale fields via `transform2d::from_trs()`.
-  transform2d local_transform() const;
+  ///        rotation/scale fields via `transform2d::from_trs()`. Not `const`:
+  ///        `vec2_field_view` needs a mutable `bison::field&` to coerce an
+  ///        unset "position"/"scale" field to a zero-initialized vec2 on
+  ///        first access (see `src/math/DESIGN.md`).
+  transform2d local_transform();
 
   /**
    * @brief Sets local position, then marks the owning `layer`'s affected
@@ -57,8 +62,8 @@ class pose_component : public component {
    * world AABB too).
    *
    * This is the resolution of DESIGN.md §8 item 1: a plain write to
-   * `"position_x"`/`"position_y"` (e.g. during deserialization or direct
-   * test construction) does **not** trigger dirty-tracking -- use this
+   * `"position"` (e.g. during deserialization or direct test construction)
+   * does **not** trigger dirty-tracking -- use this
    * setter whenever a live scene's quad-tree culling index needs to stay
    * in sync. A no-op (writes the fields, marks nothing dirty) if this
    * component's owning object isn't yet linked to a `layer` (see

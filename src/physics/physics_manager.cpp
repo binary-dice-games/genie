@@ -9,6 +9,7 @@
 
 #include "src/physics/physics_manager.hpp"
 
+#include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -267,17 +268,15 @@ void resync_body(tracked_body& tb, rigidbody_component& rb) {
 
   auto velocity_request_id = rb.get_as<std::int32_t>("velocity_request_id"_key, 0);
   if (velocity_request_id != tb.last_velocity_request_id) {
-    float vx = rb.get_as<float>("pending_velocity_x"_key, 0.0f);
-    float vy = rb.get_as<float>("pending_velocity_y"_key, 0.0f);
-    b2Body_SetLinearVelocity(tb.body, {vx, vy});
+    vec2 pending_velocity = static_cast<vec2>(vec2_field_view(rb["pending_velocity"_key]));
+    b2Body_SetLinearVelocity(tb.body, {pending_velocity.x, pending_velocity.y});
     tb.last_velocity_request_id = velocity_request_id;
   }
 
   auto impulse_request_id = rb.get_as<std::int32_t>("impulse_request_id"_key, 0);
   if (impulse_request_id != tb.last_impulse_request_id) {
-    float ix = rb.get_as<float>("pending_impulse_x"_key, 0.0f);
-    float iy = rb.get_as<float>("pending_impulse_y"_key, 0.0f);
-    b2Body_ApplyLinearImpulseToCenter(tb.body, {ix, iy}, /*wake=*/true);
+    vec2 pending_impulse = static_cast<vec2>(vec2_field_view(rb["pending_impulse"_key]));
+    b2Body_ApplyLinearImpulseToCenter(tb.body, {pending_impulse.x, pending_impulse.y}, /*wake=*/true);
     tb.last_impulse_request_id = impulse_request_id;
   }
 }
@@ -348,7 +347,7 @@ void sync_pre_step(scene& sc, world_state& state) {
 // into its owning object's pose_component (via the same dirty-tracking
 // setters the editor/gizmo use, so quad-tree culling stays correct) and
 // its observed velocity into the rigidbody_component's read-only
-// "velocity_x"/"velocity_y" fields. Static bodies never move in Box2D, so
+// "velocity" field. Static bodies never move in Box2D, so
 // they're skipped -- a static body's pose_component position is never
 // overwritten by physics_manager (DESIGN.md §14.7 open item).
 //
@@ -376,8 +375,8 @@ void sync_post_step(scene& sc, world_state& state) {
         return;
 
       b2Vec2 velocity = b2Body_GetLinearVelocity(tb.body);
-      (*rb)["velocity_x"_key] = velocity.x;
-      (*rb)["velocity_y"_key] = velocity.y;
+      vec2_field_view velocity_view((*rb)["velocity"_key]);
+      velocity_view = vec2{velocity.x, velocity.y};
 
       if (auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key))) {
         b2Vec2 position = b2Body_GetPosition(tb.body);

@@ -81,8 +81,7 @@ class NavMeshEditorWindowTest : public ::testing::Test {
 
     auto wall = genie::object::create("Wall");
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = 0.0f;
-    (*pose)["position_y"_key] = 0.0f;
+    pose->set_position(0.0f, 0.0f);
     wall->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
     (*rb)["body_type"_key] = "Static"_key;

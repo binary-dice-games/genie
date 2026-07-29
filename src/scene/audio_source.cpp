@@ -106,6 +106,16 @@ void register_audio_source() {
                             "restart of an already-playing sound from leaving it alone."),
           attr<Category>("Behavior")});
   proto->addMethod(
+      "set_sound_name"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<audio_source&>(self).set_sound_name(p.as<std::string>("name"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_sound_name"),
+          attr<Description>("Set the sound lookup name and invalidate the cached resolved sound. "
+                            "Params: \"name\" (string).")});
+  proto->addMethod(
       "play"_key,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {

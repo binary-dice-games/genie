@@ -131,6 +131,62 @@ void register_object() {
                             "a \"children\"-collection key, which changes on reparent. Never "
                             "reassigned; resolved via scene::find_object()."),
           attr<Category>("Identity")});
+  proto->addMethod(
+      "set_component"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<object&>(self).set_component(p.as<key_t>("class"_key), p.as<dynamic_ptr>("component"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_component"),
+          attr<Description>("Attach or replace a component, keyed by its own registered class. Params: "
+                            "\"class\" (key_t, e.g. \"PoseComponent\"), \"component\" (object).")});
+  proto->addMethod(
+      "find_component"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            if (auto* comps = self.findField<dynamic_ptr>("components"_key); comps && *comps) {
+              if (auto* comp_field = (*comps)->findField<dynamic_ptr>(p.as<key_t>("class"_key));
+                  comp_field && *comp_field)
+                result["component"_key] = *comp_field;
+            }
+            return result;
+          },
+          attr<DisplayName>("find_component"),
+          attr<Description>("Look up a previously attached component by its registered class. Params: "
+                            "\"class\" (key_t). Returns \"component\" (object, the live instance), "
+                            "absent if none is attached.")});
+  proto->addMethod(
+      "add_child"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<object&>(self).add_child(p.as<key_t>("name"_key), p.as<dynamic_ptr>("child"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("add_child"),
+          attr<Description>("Attach or replace a named child object. Params: \"name\" (key_t), \"child\" "
+                            "(object).")});
+  proto->addMethod(
+      "world_transform"_key,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            transform2d t = static_cast<object&>(self).world_transform();
+            dynamic result;
+            result["m00"_key] = t.m00;
+            result["m01"_key] = t.m01;
+            result["m10"_key] = t.m10;
+            result["m11"_key] = t.m11;
+            result["tx"_key] = t.tx;
+            result["ty"_key] = t.ty;
+            return result;
+          },
+          attr<DisplayName>("world_transform"),
+          attr<Description>("This object's world transform: its own PoseComponent's local transform "
+                            "(identity if none) composed with every ancestor's, up to the root. "
+                            "Requires link_parents() to have run since the tree was last structurally "
+                            "changed. Returns the 3x2 matrix as \"m00\"/\"m01\"/\"m10\"/\"m11\"/\"tx\"/"
+                            "\"ty\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Object"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A scene graph entity: components plus nested children."));
   // "Object" is itself one of the Hierarchy window's "Create" picker

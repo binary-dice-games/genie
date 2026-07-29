@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
@@ -80,8 +81,7 @@ struct SceneSerializationTest : public ::testing::Test {
 
     auto parent = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
     auto parent_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*parent_pose)["position_x"_key] = 10.0f;
-    (*parent_pose)["position_y"_key] = 5.0f;
+    parent_pose->set_position(10.0f, 5.0f);
     (*parent_pose)["rotation"_key] = 0.25f;
     parent->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent_pose)});
 
@@ -98,8 +98,7 @@ struct SceneSerializationTest : public ::testing::Test {
 
     auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
     auto child_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*child_pose)["position_x"_key] = 1.0f;
-    (*child_pose)["position_y"_key] = 2.0f;
+    child_pose->set_position(1.0f, 2.0f);
     child->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child_pose)});
 
     parent->add_child("child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
@@ -164,8 +163,9 @@ TEST_F(SceneSerializationTest, RoundTripPreservesFieldValues) {
   auto* loaded_parent = dynamic_cast<genie::object*>(objects->findField<dynamic_ptr>("parent"_key)->get());
 
   auto* pose = dynamic_cast<genie::pose_component*>(loaded_parent->find_component("PoseComponent"_key));
-  EXPECT_FLOAT_EQ((*pose)["position_x"_key].as<float>(), 10.0f);
-  EXPECT_FLOAT_EQ((*pose)["position_y"_key].as<float>(), 5.0f);
+  genie::vec2 position = static_cast<genie::vec2>(genie::vec2_field_view((*pose)["position"_key]));
+  EXPECT_FLOAT_EQ(position.x, 10.0f);
+  EXPECT_FLOAT_EQ(position.y, 5.0f);
   EXPECT_FLOAT_EQ((*pose)["rotation"_key].as<float>(), 0.25f);
 
   auto* mesh = dynamic_cast<genie::mesh_component*>(loaded_parent->find_component("MeshComponent"_key));

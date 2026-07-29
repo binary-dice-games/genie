@@ -209,6 +209,47 @@ void register_scene() {
           attr<Description>("World units added around the auto-derived bake bounds (the union of every "
                             "blocking/terrain shape's AABB)."),
           attr<Category>("Navigation")});
+  proto->addMethod(
+      "add_layer"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<scene&>(self).add_layer(p.as<key_t>("name"_key), p.as<dynamic_ptr>("layer"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("add_layer"),
+          attr<Description>("Attach or replace a named layer. Params: \"name\" (key_t), \"layer\" "
+                            "(object).")});
+  proto->addMethod(
+      "reindex_objects"_key,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            static_cast<scene&>(self).reindex_objects();
+            return dynamic{};
+          },
+          attr<DisplayName>("reindex_objects"),
+          attr<Description>("Rebuild the \"id\" -> object lookup index (find_object()) by walking every "
+                            "layer's full object subtree. Call after any structural change to this "
+                            "scene's object tree (an object created, removed, or moved to a different "
+                            "parent).")});
+  proto->addMethod(
+      "find_object"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            if (auto* found = static_cast<scene&>(self).find_object(p.as<key_t>("id"_key))) {
+              // Non-owning: found is a raw pointer into this scene's own
+              // tree, wrapped in a no-op-deleter dynamic_ptr purely so it
+              // fits the method-return convention -- matches
+              // scene_path.hpp's resolve_object() contract (resolve, use
+              // immediately, never retain past the current call).
+              result["object"_key] = dynamic_ptr{std::shared_ptr<dynamic>(static_cast<dynamic*>(found), [](dynamic*) {})};
+            }
+            return result;
+          },
+          attr<DisplayName>("find_object"),
+          attr<Description>("O(1) lookup of a previously-reindex_objects()-indexed object by its stable "
+                            "\"id\" field. Params: \"id\" (key_t). Returns \"object\" (object, a "
+                            "non-owning reference -- do not retain past this call), absent if unknown.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Scene"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("The top-level scene graph root."));
   dynamic::addClass("genie"_key, std::move(proto), key_t{0U}, dynamic::make_factory<scene>("genie"_key, "Scene"_key));

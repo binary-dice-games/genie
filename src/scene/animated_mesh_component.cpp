@@ -86,32 +86,11 @@ void register_animated_mesh_component() {
                             "current frame."),
           attr<Category>("Animation")});
   proto->addField(
-      "r"_key,
+      "color"_key,
       field{
-          float{1.0f},
-          attr<DisplayName>("Red"),
-          attr<Description>("Tint red channel, multiplied over the current frame's texture."),
-          attr<Category>("Appearance")});
-  proto->addField(
-      "g"_key,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Green"),
-          attr<Description>("Tint green channel, multiplied over the current frame's texture."),
-          attr<Category>("Appearance")});
-  proto->addField(
-      "b"_key,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Blue"),
-          attr<Description>("Tint blue channel, multiplied over the current frame's texture."),
-          attr<Category>("Appearance")});
-  proto->addField(
-      "a"_key,
-      field{
-          float{1.0f},
-          attr<DisplayName>("Alpha"),
-          attr<Description>("Tint alpha channel, multiplied over the current frame's texture."),
+          std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
+          attr<DisplayName>("Color"),
+          attr<Description>("Tint, multiplied over the current frame's texture."),
           attr<Category>("Appearance")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animated Mesh Component"));
   (*proto)[dynamic::CLASS].addAttribute(

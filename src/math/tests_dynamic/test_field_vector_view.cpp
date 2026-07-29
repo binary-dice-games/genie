@@ -5,6 +5,7 @@
 #include "src/math/field_vector_view.hpp"
 
 using namespace bdg::bison;
+using bdg::genie::as_vector;
 using bdg::genie::color4;
 using bdg::genie::color4_field_view;
 using bdg::genie::field_vector_view;
@@ -69,4 +70,19 @@ TEST(FieldVectorViewTest, DoesNotInterfereWithFieldArrayViewOfSameType) {
   const auto& points_floats = obj["points"_key].as<std::vector<float>>();
   EXPECT_EQ(position_floats.size(), 2U);
   EXPECT_EQ(points_floats.size(), 4U);
+}
+
+TEST(FieldVectorViewTest, AsVectorGivesReadOnlyValueFromConstField) {
+  dynamic obj;
+  vec2_field_view position(obj["position"_key]);
+  position = vec2{7.0f, 8.0f};
+
+  const dynamic& const_obj = obj;
+  EXPECT_EQ(as_vector<vec2>(const_obj["position"_key]), (vec2{7.0f, 8.0f}));
+}
+
+TEST(FieldVectorViewTest, AsVectorThrowsIfFieldIsUnset) {
+  dynamic obj;
+  const dynamic& const_obj = obj;
+  EXPECT_THROW(as_vector<vec2>(const_obj["position"_key]), std::runtime_error);
 }

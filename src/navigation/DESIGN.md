@@ -73,6 +73,14 @@ detour straight back through the expensive patch it was built to avoid —
 (`estimate_segment_cost()`) isn't meaningfully worse than what the search
 itself already found for that span.
 
+`bake()`/`find_path()` are each also exposed as bison methods
+(MIGRATION_PLAN.md step 7's public-API-surface audit), taking the target
+`scene` as a `dynamic_ptr` param (`nav_manager` has no `scene_manager`
+dependency of its own to resolve one by name) -- `bake()`'s bison method
+always uses `nav_bake_params_from_scene()`, matching `NavMeshEditorWindow`'s
+own calling convention, since a scene's `nav_*` fields are already the
+single source of truth for its bake params.
+
 **Caller contract**: `segment_clear()` treats an *absent* cell exactly like
 an explicitly blocked one, so any caller relying on it (jump-edge
 feasibility, string-pulling) must have pre-filled its whole navigable bounds

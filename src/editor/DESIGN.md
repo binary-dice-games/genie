@@ -431,7 +431,12 @@ returns the instance's override or the prototype's default.
 Field type is queried via `field::is<T>()` and mapped to a widget:
 `bool`→`Checkbox`, `int32_t`→`InputInt`, `float`→`InputFloat`,
 `std::string`→`InputText`, `dynamic_ptr`→a drop-target `Button` (§4's asset
-section below); anything else → a read-only `Label`. This dispatch is
+section below), `std::vector<float>` (a single-vector field -- `vec2`/
+`color3`/`color4`, e.g. `pose_component::"position"`/`"scale"` -- see
+`src/math/DESIGN.md`) → an `InputText` of comma-separated floats, the same
+shape material shader parameters already use below (wish has no dedicated
+multi-component-vector widget); anything else → a read-only `Label`. This
+dispatch is
 factored into one shared `build_field_widget()`, called both for a
 component's own fields and for the object's own "Object class + fields
 section" above — not

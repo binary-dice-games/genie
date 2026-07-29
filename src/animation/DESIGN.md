@@ -107,7 +107,8 @@ mirroring `trigger_component`'s `on_enter`/`on_exit` +
 `render_viewport_forward()`/`render_viewport_deferred()`: the current frame
 (`current_frame_image_name()`) is read back the very same frame it's
 computed, so it must already be current by the time drawing happens, not one
-frame later.
+frame later. `current_frame_image_name()` is also exposed as a bison method
+(MIGRATION_PLAN.md step 7's public-API-surface audit).
 
 ## Editor integration
 

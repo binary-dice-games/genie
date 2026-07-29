@@ -14,6 +14,7 @@
 #include "src/assets/shader_asset.hpp"
 #include "src/config/config.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/render/web_deferred_renderer.hpp"
 #include "src/scene/layer.hpp"
@@ -26,10 +27,8 @@
 #include "src/server/genie_context.hpp"
 #include "src/standalone/genie_standalone.hpp"
 
-#include <sdl/sdl3_renderer.hpp>
 #include <ui/ui_importer.hpp>
 #include <ui/ui_root.hpp>
-#include <web/web_renderer.hpp>
 
 #include "src/bison/bison_object.hpp"
 
@@ -55,16 +54,15 @@ DEFINE_int32(font_size, 16, "Font size in pixels");
 // above stay the effective defaults when this file doesn't set "video.width"/
 // "video.height" (or doesn't exist at all, the common case).
 DEFINE_string(config, "./genie.json", "Path to a JSON file of global runtime config parameters (e.g. { \"video\": { \"width\": 1920, \"height\": 1080 } })");
-// sdl3_gpu/web_deferred are genie's own renderers and, per DESIGN.md §1's
-// render-mode parity policy, the two backends new code is expected to be
-// tested against; sdl3/web (wish's forward-only renderers) remain available
-// for compatibility but are no longer a testing requirement for new features.
-DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu or web_deferred (genie's own, main); sdl3 or web (wish's, compatibility only)");
+// sdl3_gpu/web_deferred are genie's own renderers (DESIGN.md §1) -- wish's
+// forward-only sdl3/web renderers are no longer offered here (MIGRATION_PLAN.md
+// step 2): genie targets its own deferred-rendering backends exclusively.
+DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu or web_deferred (genie's own)");
 // Deliberately separate flags from any future RMI transport port/address --
 // this is the web renderer's own HTTP/WebSocket endpoint (see wish's
 // src/web/DESIGN.md), an unrelated concept.
-DEFINE_int32(web_port, 8080, "HTTP/WebSocket port for --renderer web");
-DEFINE_string(web_bind, "127.0.0.1", "Bind address for --renderer web (localhost-only by default)");
+DEFINE_int32(web_port, 8080, "HTTP/WebSocket port for --renderer web_deferred");
+DEFINE_string(web_bind, "127.0.0.1", "Bind address for --renderer web_deferred (localhost-only by default)");
 
 namespace {
 
@@ -197,8 +195,7 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
     auto obj = genie::object::create(name);
 
     auto pose = bison::dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = position_x;
-    (*pose)["position_y"_key] = -220.0f;
+    pose->set_position(position_x, -220.0f);
     (*pose)["depth"_key] = depth;
     obj->set_component("PoseComponent"_key, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(pose)});
 
@@ -255,8 +252,7 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
 
   auto light_obj = genie::object::create("Light");
   auto light_pose = bison::dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  (*light_pose)["position_x"_key] = 0.0f;
-  (*light_pose)["position_y"_key] = -220.0f;
+  light_pose->set_position(0.0f, -220.0f);
   // A flat (no normal_texture) surface's placeholder normal decodes to
   // (0,0,1) -- given final_depth's "smaller = closer to camera" convention
   // (DESIGN.md §12), that normal faces the *larger*-depth direction, so a
@@ -266,9 +262,8 @@ void build_deferred_demo_pair(genie::context& gs, genie::layer& lyr) {
   light_obj->set_component(
       "PoseComponent"_key, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(light_pose)});
   auto light = bison::dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
-  (*light)["color_r"_key] = 1.0f;
-  (*light)["color_g"_key] = 0.85f;
-  (*light)["color_b"_key] = 0.6f;
+  genie::color3_field_view light_color((*light)["color"_key]);
+  light_color = genie::color3{1.0f, 0.85f, 0.6f};
   (*light)["intensity"_key] = 1.5f;
   (*light)["range"_key] = 300.0f;
   light_obj->set_component("LightComponent"_key, bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(light)});
@@ -292,10 +287,8 @@ void build_demo_scene(genie::context& gs) {
     auto mat = std::dynamic_pointer_cast<genie::material_asset>(
         gs.asset_manager->load(mat_path, "MaterialAsset"_key));
     mat->set_image(std::string(kDemoAtlasPath) + "#" + q.image_name, *gs.asset_manager);
-    (*mat)["r"_key] = 1.0f;
-    (*mat)["g"_key] = 1.0f;
-    (*mat)["b"_key] = 1.0f;
-    (*mat)["a"_key] = 1.0f;
+    genie::color4_field_view mat_color((*mat)["color"_key]);
+    mat_color = genie::color4{1.0f, 1.0f, 1.0f, 1.0f};
 
     // object::create() (not a raw dynamic::instantiate<object>()) so the
     // demo objects get a real, stable "id" -- scene::reindex_objects()
@@ -309,11 +302,9 @@ void build_demo_scene(genie::context& gs) {
 
     auto pose = bison::dynamic::instantiate<genie::pose_component>(
         "genie"_key, "PoseComponent"_key);
-    (*pose)["position_x"_key] = q.x;
-    (*pose)["position_y"_key] = q.y;
+    pose->set_position(q.x, q.y);
     (*pose)["rotation"_key] = q.rotation;
-    (*pose)["scale_x"_key] = q.scale_x;
-    (*pose)["scale_y"_key] = q.scale_y;
+    pose->set_scale(q.scale_x, q.scale_y);
     obj->set_component(
         "PoseComponent"_key,
         bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(pose)});
@@ -386,16 +377,12 @@ void build_demo_window(wish::context& s) {
     }
   })";
 
+  // Deferred rendering (DESIGN.md §12/§12.10) is now Viewport's default
+  // "render_mode" (both remaining --renderer backends implement
+  // deferred_capable_renderer, MIGRATION_PLAN.md step 2), so no override is
+  // needed here.
   auto tree = wish::import_json(kWindowDesc);
   auto root = tree[""];
-
-  // Deferred rendering (DESIGN.md §12/§12.10) is opt-in per Viewport via
-  // "render_mode" -- only meaningful (and only set here) when the active
-  // backend can actually implement deferred_capable_renderer.
-  if (FLAGS_renderer == "sdl3_gpu" || FLAGS_renderer == "web_deferred") {
-    if (auto& view = tree["view"])
-      (*view)["render_mode"_key] = "Deferred"_key;
-  }
 
   const bison::key_t window_key{"__genie_demo_window"};
   s.top_level_objects[window_key] = root;
@@ -421,13 +408,13 @@ class demo_session : public genie::standalone {
   }
 };
 
-// Selects the concrete renderer backend named by --renderer, mirroring
-// wish's own wish_server_app.cpp make_renderer(): throws if the requested
-// backend wasn't compiled into this binary or the value is unrecognized.
-// All four backends share the same render_fn_map construction parameter, so
-// the Viewport hookup itself is identical across them. Checked in
-// main-first order (DESIGN.md §1): genie's own sdl3_gpu/web_deferred before
-// wish's compatibility-only sdl3/web.
+// Selects the concrete renderer backend named by --renderer: throws if the
+// requested backend wasn't compiled into this binary or the value is
+// unrecognized. Both backends share the same render_fn_map construction
+// parameter, so the Viewport hookup itself is identical across them.
+// Per MIGRATION_PLAN.md step 2, only genie's own sdl3_gpu/web_deferred
+// (deferred-rendering) backends are offered -- wish's forward-only sdl3/web
+// renderers are no longer a supported runtime option.
 std::unique_ptr<wish::renderer> make_renderer() {
   wish::render_fn_map render_fns{{"Viewport"_key.id, genie::render_viewport}};
 
@@ -448,23 +435,8 @@ std::unique_ptr<wish::renderer> make_renderer() {
         "--renderer=web_deferred requested but this binary was built with GENIE_ENABLE_WEB_DEFERRED=OFF");
 #endif
   }
-  if (FLAGS_renderer == "sdl3") {
-#ifdef WISH_SDL3_ENABLED
-    return std::make_unique<wish::sdl3_renderer>(
-        FLAGS_title.c_str(), FLAGS_width, FLAGS_height, FLAGS_font_size, render_fns);
-#else
-    throw std::runtime_error("--renderer=sdl3 requested but this binary was built with WISH_ENABLE_SDL3=OFF");
-#endif
-  }
-  if (FLAGS_renderer == "web") {
-#ifdef WISH_WEB_ENABLED
-    return std::make_unique<wish::web_renderer>(FLAGS_web_bind, FLAGS_web_port, FLAGS_font_size, render_fns);
-#else
-    throw std::runtime_error("--renderer=web requested but this binary was built with WISH_ENABLE_WEB=OFF");
-#endif
-  }
   throw std::runtime_error(
-      "unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3_gpu, web_deferred, sdl3, or web)");
+      "unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3_gpu or web_deferred)");
 }
 
 } // namespace
