@@ -149,6 +149,25 @@ class particle_manager : public bison::dynamic {
     seeded_rng rng;
   };
 
+  // A particle_attractor_component's world-space state for one tick, read
+  // fresh every step_scene() call (not tracked across ticks -- attractors
+  // carry no live state of their own, see that component's doc comment).
+  struct live_attractor {
+    bool is_line = false;
+    vec2 point;    // Point shape: the attractor's position. Line shape: the segment's start.
+    vec2 line_end; // Line shape only.
+    float strength = 0.0f;
+    float falloff_radius = 0.0f;
+  };
+
+  // A particle_force_field_component's state for one tick -- same
+  // no-live-state principle as live_attractor.
+  struct live_wind {
+    vec2 direction;
+    float strength = 0.0f;
+    float turbulence = 0.0f;
+  };
+
   event_manager_ptr events_;
   asset_manager_ptr assets_;
 
@@ -157,7 +176,8 @@ class particle_manager : public bison::dynamic {
   bool has_last_tick_ = false;
 
   void step_scene(scene& sc, float dt);
-  void advance(bison::key_t id, object& obj, particle_emitter_component& emitter, float dt);
+  void advance(bison::key_t id, object& obj, particle_emitter_component& emitter, float dt,
+      const std::vector<live_attractor>& attractors, const std::vector<live_wind>& winds);
   void fire_drained_event(object& obj, bison::key_t id);
 };
 

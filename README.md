@@ -247,9 +247,11 @@ opaque-batching quad paths, with per-spawn randomness (a new `seeded_rng`,
 `src/math/random.hpp`) over life/size/tint/speed/direction ranges, plus
 tint/sprite-over-lifetime curves (a new `float_curve`/`color4_curve`,
 `src/math/curve.hpp`) -- e.g. a particle can start as one atlas sprite and
-fade/shift to a different tint or sprite by a given age. Point/line
-attractors and wind, world bounds/collision, real alpha-blended rendering,
-and Inspector curve editing land in later milestones. See
+fade/shift to a different tint or sprite by a given age -- plus point/line
+`ParticleAttractorComponent`s and a `ParticleForceFieldComponent` (wind,
+with optional per-tick turbulence) that pull, push, and blow every live
+particle in the scene. World bounds/collision, real alpha-blended
+rendering, and Inspector curve editing land in later milestones. See
 [src/particle/DESIGN.md](src/particle/DESIGN.md).
 
 See [DESIGN.md](DESIGN.md) for the full architecture (with links to each

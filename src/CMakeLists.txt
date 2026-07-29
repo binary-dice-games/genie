@@ -143,6 +143,10 @@ add_library(genie_core STATIC
   particle/particle_manager.cpp
   particle/particle_emitter_component.hpp
   particle/particle_emitter_component.cpp
+  particle/particle_attractor_component.hpp
+  particle/particle_attractor_component.cpp
+  particle/particle_force_field_component.hpp
+  particle/particle_force_field_component.cpp
   physics/physics_manager.hpp
   physics/physics_manager.cpp
   navigation/nav_manager.hpp

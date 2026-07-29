@@ -9,20 +9,22 @@ elements (sparks, smoke, magic effects, ...) from a single authored emitter,
 each varying in appearance and moving under simple forces. This directory
 adds that capability to genie as a gameplay subsystem in the usual shape:
 `particle_manager` (a per-session singleton, mirroring `animation_manager`/
-`physics_manager`) owns every live particle pool; `particle_emitter_component`
-(and later, attractor/force-field components) are pure bison-field config
-attached to scene objects.
+`physics_manager`) owns every live particle pool; `particle_emitter_component`,
+`particle_attractor_component`, and `particle_force_field_component` are pure
+bison-field config attached to scene objects.
 
-**Status: milestones (a)-(c).** (a) added fixed (non-random) spawning,
+**Status: milestones (a)-(d).** (a) added fixed (non-random) spawning,
 straight-line motion, fixed lifetime, rendered by reusing the existing
 opaque quad-batching paths. (b) adds per-spawn randomness (`seeded_rng`,
 `src/math/random.hpp`) over life/size/tint/speed/direction. (c) adds
 tint/sprite-over-lifetime curves (`float_curve`/`color4_curve`,
-`src/math/curve.hpp`). Remaining milestones: point/line attractors and
-wind, world bounds and Box2D collision, and finally a real alpha-blended,
-depth-sorted rendering pass plus Inspector curve-editing UI. Each is a
-self-contained addition to the same manager/component shape established
-here — this document is extended alongside them rather than rewritten.
+`src/math/curve.hpp`). (d) adds point/line attractors and wind
+(`particle_attractor_component`/`particle_force_field_component`). Remaining
+milestones: world bounds and Box2D collision, and finally a real
+alpha-blended, depth-sorted rendering pass plus Inspector curve-editing UI.
+Each is a self-contained addition to the same manager/component shape
+established here — this document is extended alongside them rather than
+rewritten.
 
 ## `particle_emitter_component`
 
@@ -99,6 +101,77 @@ are stored here, the same "component is pure config, manager owns live
 state" principle `animated_mesh_component`/`rigidbody_component` follow.
 `particle_manager` owns the per-emitter `seeded_rng` these ranges are
 sampled through, alongside the live particle pool.
+
+## `particle_attractor_component` / `particle_force_field_component`
+
+Both follow the standard `component` pattern and, like `particle_manager`'s
+other components, **hold zero live state** — each is a pure, stateless
+force source re-evaluated fresh every tick from its own fields and (for the
+attractor) world transform; neither is tracked across ticks in
+`particle_manager::tracks_` the way emitters are, since there is nothing
+to track.
+
+`particle_attractor_component` (class `"ParticleAttractorComponent"`):
+- `"shape"` (`key_t`, default `"Point"_key`) — `"Point"_key` (this object's
+  own world position) or `"Line"_key` (a segment starting there, extending
+  `"length"` world units along local +X).
+- `"strength"` (`float`, default `100.0`) — force magnitude at zero
+  distance. Positive attracts; negative repels.
+- `"falloff_radius"` (`float`, default `200.0`) — linear falloff to zero
+  force at this distance (inverse-square falloff is flagged as future work,
+  not built — linear keeps the force law simple and easy to reason about
+  for a first version).
+- `"length"` (`float`, default `200.0`) — `"Line"_key` shape only.
+
+Uses this object's own `pose_component`/`world_transform()` for
+position — no duplicate position fields, mirroring `rigidbody_component`'s
+identical "reuse `pose_component`, don't duplicate position" convention
+already established elsewhere in the scene graph.
+
+`particle_force_field_component` (class `"ParticleForceFieldComponent"`) is
+a small, deliberately separate third component rather than a degenerate
+attractor shape: an attractor is inherently positional (falloff from a
+point/line), while wind is global and position-independent, so forcing it
+through the attractor's shape system would mean inventing a fake "infinite
+line at infinity."
+- `"direction"` (`vec2`, default `{1, 0}`) — normalized by `particle_manager`
+  each tick (not required to be pre-normalized).
+- `"strength"` (`float`, default `50.0`) — acceleration magnitude along
+  `"direction"`.
+- `"turbulence"` (`float`, default `0.0`) — optional per-tick random jitter,
+  sampled from the *affected particle's own emitter's* `seeded_rng` (the
+  same deterministic source spawn variance already uses — no new RNG
+  plumbing needed).
+
+### Force application (`particle_manager::step_scene()`/`advance()`)
+
+`step_scene()` is now a two-pass walk. **Pass 1** (new in milestone (d), runs
+before any emitter is touched) walks the whole scene once collecting every
+live `ParticleAttractorComponent`/`ParticleForceFieldComponent` into local,
+non-persisted vectors (`live_attractor`/`live_wind`, private nested types
+alongside `live_particle`/`emitter_track`) — an attractor/force field may
+live on any object, not necessarily an emitter's own object, so this must be
+a separate scene-wide walk rather than something read off each emitter.
+**Pass 2** is the existing emitter walk, now threading both vectors into
+`advance()`.
+
+Inside `advance()`'s per-particle aging loop, immediately before integrating
+position, every particle sums one acceleration from all attractors and wind
+fields, then integrates velocity first (semi-implicit Euler, `v += a*dt`
+before `p += v*dt`):
+- **Point attractor**: `dir = normalize(point - particle.position)`,
+  `mag = strength * clamp(1 - dist/falloff_radius, 0, 1)`.
+- **Line attractor**: identical, but `point` is replaced by the closest
+  point on the `[point, line_end]` segment to the particle (a small local
+  `closest_point_on_segment()` helper, standard clamped-projection formula).
+- **Wind**: `direction * strength`, plus (if `turbulence != 0`) an
+  independent `(rng.next_float(-1,1), rng.next_float(-1,1)) * turbulence`
+  jitter per particle per tick — this is why two particles under identical
+  wind end up at different positions when turbulence is nonzero (each
+  particle draws its own pair of random numbers from the emitter's shared,
+  deterministic `seeded_rng` sequence, the same "consume from a shared,
+  per-emitter RNG" pattern spawn-time variance already established in
+  milestone (b)).
 
 ## Curve primitives (`src/math/curve.hpp`)
 

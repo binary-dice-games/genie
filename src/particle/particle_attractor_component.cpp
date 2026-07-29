@@ -1,0 +1,53 @@
+// MIT License © 2026 Binary Dice Games
+/// @file particle_attractor_component.cpp
+/// @brief Registers the ParticleAttractorComponent prototype.
+#include "src/particle/particle_attractor_component.hpp"
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+void register_particle_attractor_component() {
+  auto proto = dynamic_ptr{"ParticleAttractorComponent"_key, {}};
+  proto->addField(
+      "shape"_key,
+      field{
+          "Point"_key,
+          attr<DisplayName>("Shape"),
+          attr<Description>("\"Point\" (this object's own world position) or \"Line\" (a segment "
+                            "starting there, extending Length along local +X)."),
+          attr<Category>("Attraction")});
+  proto->addField(
+      "strength"_key,
+      field{
+          float{100.0f},
+          attr<DisplayName>("Strength"),
+          attr<Description>("Force magnitude at zero distance. Positive attracts; negative repels."),
+          attr<Category>("Attraction")});
+  proto->addField(
+      "falloff_radius"_key,
+      field{
+          float{200.0f},
+          attr<DisplayName>("Falloff Radius"),
+          attr<Description>("Linear falloff to zero force at this distance from the point/segment."),
+          attr<Category>("Attraction")});
+  proto->addField(
+      "length"_key,
+      field{
+          float{200.0f},
+          attr<DisplayName>("Length"),
+          attr<Description>("\"Line\" shape only: how far the segment extends along local +X. "
+                            "Ignored for \"Point\"."),
+          attr<Category>("Attraction")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Attractor Component"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("Attracts or repels every live particle within its falloff radius, applied "
+                        "by particle_manager each tick."));
+  dynamic::addClass(
+      "genie"_key,
+      std::move(proto),
+      "Component"_key,
+      dynamic::make_factory<particle_attractor_component>("genie"_key, "ParticleAttractorComponent"_key));
+}
+
+} // namespace bdg::genie

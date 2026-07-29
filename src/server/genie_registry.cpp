@@ -24,7 +24,9 @@
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/particle/particle_attractor_component.hpp"
 #include "src/particle/particle_emitter_component.hpp"
+#include "src/particle/particle_force_field_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/animated_mesh_component.hpp"
@@ -75,6 +77,8 @@ void register_engine_classes() {
   register_material_component();
   register_animated_mesh_component();
   register_particle_emitter_component();
+  register_particle_attractor_component();
+  register_particle_force_field_component();
   register_light_component();
   register_text_component();
   register_audio_source();
