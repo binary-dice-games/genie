@@ -244,10 +244,12 @@ Iteration 22 starts a **particle system** (`src/particle/`): a
 `animation_manager`) spawns and simulates every `ParticleEmitterComponent`'s
 live particle pool, rendered by reusing the existing forward/deferred
 opaque-batching quad paths, with per-spawn randomness (a new `seeded_rng`,
-`src/math/random.hpp`) over life/size/tint/speed/direction ranges --
-tint/sprite-over-lifetime curves, point/line attractors and wind, world
-bounds/collision, real alpha-blended rendering, and Inspector curve editing
-land in later milestones. See
+`src/math/random.hpp`) over life/size/tint/speed/direction ranges, plus
+tint/sprite-over-lifetime curves (a new `float_curve`/`color4_curve`,
+`src/math/curve.hpp`) -- e.g. a particle can start as one atlas sprite and
+fade/shift to a different tint or sprite by a given age. Point/line
+attractors and wind, world bounds/collision, real alpha-blended rendering,
+and Inspector curve editing land in later milestones. See
 [src/particle/DESIGN.md](src/particle/DESIGN.md).
 
 See [DESIGN.md](DESIGN.md) for the full architecture (with links to each

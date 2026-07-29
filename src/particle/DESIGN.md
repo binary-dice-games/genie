@@ -13,11 +13,12 @@ adds that capability to genie as a gameplay subsystem in the usual shape:
 (and later, attractor/force-field components) are pure bison-field config
 attached to scene objects.
 
-**Status: milestones (a)-(b).** (a) added fixed (non-random) spawning,
+**Status: milestones (a)-(c).** (a) added fixed (non-random) spawning,
 straight-line motion, fixed lifetime, rendered by reusing the existing
 opaque quad-batching paths. (b) adds per-spawn randomness (`seeded_rng`,
-`src/math/random.hpp`) over life/size/tint/speed/direction. Remaining
-milestones: tint/sprite-over-lifetime curves, point/line attractors and
+`src/math/random.hpp`) over life/size/tint/speed/direction. (c) adds
+tint/sprite-over-lifetime curves (`float_curve`/`color4_curve`,
+`src/math/curve.hpp`). Remaining milestones: point/line attractors and
 wind, world bounds and Box2D collision, and finally a real alpha-blended,
 depth-sorted rendering pass plus Inspector curve-editing UI. Each is a
 self-contained addition to the same manager/component shape established
@@ -41,13 +42,29 @@ than a pair of separate scalar fields — `min == max` (every such field's
 default) reproduces milestone (a)'s exact fixed behavior:
 
 - `"image"` (`std::string`) — a `"<atlas path>#<image name>"` reference,
-  naming a single static atlas image. Unlike `animated_mesh_component`,
-  milestone (a) has no animation/frame-over-lifetime selection yet — the
-  image name is looked up directly, once, not stepped through a frame
-  sequence. A later milestone adds a `frame_curve` (time → frame index) that
-  reuses the same atlas animation-naming convention
-  (`atlas_asset::animation_frame_names()`) for the "sprite changes over a
-  particle's lifetime" case (e.g. a star becoming a heart).
+  naming the base atlas image. When `"sprite_animation"` (below) is empty,
+  this base name is looked up directly as one static image, as in
+  milestones (a)/(b).
+- `"sprite_animation"` (`std::string`) — an atlas animation name under
+  `"image"`'s base name whose frame list `"frame_curve"` indexes into,
+  reusing `atlas_asset::animation_frame_names()` exactly the way
+  `animated_mesh_component` does — the "sprite changes over a particle's
+  lifetime" case (e.g. a star becoming a heart) is an ordinary atlas
+  animation, not a new manifest concept. Empty means no per-particle frame
+  stepping.
+- `"frame_curve"` (flat `(time, frame_index)` keyframe pairs via
+  `vec2_array_view`, **Step** interpolation) — at a given particle age, the
+  frame shown is `"sprite_animation"`'s `floor(evaluate(age))`-th frame,
+  clamped to the animation's actual frame count. Empty (the default) always
+  evaluates to frame `0` — `float_curve::evaluate()`'s own "empty curve
+  returns 0" contract already produces exactly this, no special-casing
+  needed.
+- `"tint_curve"` (flat `(time, r, g, b, a)` keyframe pairs via
+  `color_curve_array_view`, **Linear** interpolation) — multiplied over the
+  particle's already-sampled `tint_min`/`tint_max` base tint at its current
+  age. Empty (the default) evaluates to identity `{1,1,1,1}`, **not**
+  black — see `color4_curve::evaluate_or_identity()`'s doc comment: an
+  unauthored curve must never darken every particle.
 - `"size"` (`vec2` min/max) — world-space edge length range of the (square)
   particle quad, sampled once per spawn.
 - `"tint_min"` / `"tint_max"` (`color4` each) — per-particle tint range. A
@@ -83,13 +100,46 @@ state" principle `animated_mesh_component`/`rigidbody_component` follow.
 `particle_manager` owns the per-emitter `seeded_rng` these ranges are
 sampled through, alongside the live particle pool.
 
+## Curve primitives (`src/math/curve.hpp`)
+
+`float_curve` and `color4_curve` are genie's first curve/keyframe
+primitive — like `seeded_rng` (`src/math/random.hpp`), no such type existed
+anywhere in genie/bison before milestone (c). Both are non-owning,
+read-only *views* over an already-stored keyframe list (`std::span`), not
+owning containers — the keyframes themselves live in a bison field
+(`"frame_curve"`/`"tint_curve"`), read via `field_array_view.hpp`'s
+`as_array<T>()`. `curve_interpolation` (`linear`/`step`) is fixed per curve
+instance, not per keyframe — no particle use case needs mixed segments
+within one curve, and this keeps keyframe storage a plain flat
+`(time, value)` list, simplest to author and to drag in a future
+curve-editor Inspector widget.
+
+`color_curve_key` (`{time, r, g, b, a}`, 5 floats) satisfies
+`field_array_view.hpp`'s `float_packed_type` concept the same way `vec2`/
+`rect`/`transform2d` already do, so `field_array_view<color_curve_key>`
+(aliased `color_curve_array_view`) works with zero template changes to
+`field_array_view.hpp` itself.
+
+`float_curve::evaluate()` clamps extrapolation (a time before the first
+keyframe returns the first keyframe's value, after the last returns the
+last) and returns `0` for an empty span. `color4_curve::evaluate_or_identity()`
+does the same, except an empty span returns **identity** (`{1,1,1,1}`) —
+deliberately different from `float_curve`'s `0` default, since a color
+curve's result is always *multiplied* over a base value (never assigned
+directly), so its empty-curve default must be a no-op, not black.
+
 ## `particle_manager`
 
 `particle_manager` (`src/particle/particle_manager.hpp/.cpp`) is a
 `bison::dynamic` singleton, registered as `"__GenieParticleManager"`, reached
 as `genie::context::particle_manager` — the exact shape
 `animation_manager.hpp`'s own class doc comment describes (no pimpl needed;
-particle simulation is pure genie math, no third-party dependency).
+particle simulation is pure genie math, no third-party dependency). Takes
+`event_manager` and, as of milestone (c), `asset_manager` (to resolve
+`"sprite_animation"`'s atlas frame list) as constructor dependencies,
+mirroring `animation_manager::instantiate(events, assets)`'s identical
+shape — `physics_manager` is added as a third dependency in a later
+milestone (Box2D collision).
 
 - **Live state**: `tracks_`, an `unordered_map<key_t, emitter_track>` keyed
   by the emitter object's `"id"` field — the same flat, session-global
@@ -97,7 +147,19 @@ particle simulation is pure genie math, no third-party dependency).
   (object ids are session-global, and particle simulation has no per-scene
   engine state — no Box2D world, no miniaudio engine — to bucket by).
   `emitter_track` holds a `std::vector<live_particle>` (position, velocity,
-  age, life, size, tint) plus a spawn accumulator and a `seeded_rng`.
+  age, life, size, sampled base tint, this-tick display tint, this-tick
+  resolved sprite frame name) plus a spawn accumulator and a `seeded_rng`.
+- **Per-tick curve evaluation**: inside `advance()`'s aging loop (which
+  already visits every live particle every tick), each particle's
+  `display_tint` is recomputed as `base_tint * tint_curve.evaluate_or_
+  identity(age)`, and its `sprite_frame_name` is recomputed from
+  `frame_curve.evaluate(age)` clamped into `"sprite_animation"`'s frame
+  list — both pure functions of the particle's own `age`, so nothing is
+  cached across ticks beyond `age` itself. The `"sprite_animation"` frame
+  list itself (`atlas_asset::animation_frame_names()`) is resolved **once
+  per emitter per tick**, not once per particle — it depends only on the
+  emitter's static config, not on any particle's age, so hoisting it out of
+  the per-particle loop avoids a redundant atlas lookup per particle.
 - **Determinism**: `emitter_track::rng` (`src/math/random.hpp`) is seeded
   once, from the emitter object's own stable `"id"`, the first time a track
   is created (`advance()`'s `inserted` branch) — never reseeded afterward.
@@ -132,8 +194,8 @@ particle simulation is pure genie math, no third-party dependency).
   `render_viewport_forward()` and `render_viewport_deferred()`
   (`src/imgui/genie_ui_renderer.cpp`), immediately after
   `animation_manager::tick()` and *before* the draw walk — a particle's
-  position/size/tint must be current the very same frame it is drawn, the
-  same reasoning `animation_manager`'s own doc comment gives for its
+  position/size/tint/sprite frame must be current the very same frame it is
+  drawn, the same reasoning `animation_manager`'s own doc comment gives for its
   identical placement (unlike physics/audio/input's accepted one-frame lag).
   `debug_step(scene&, float dt_seconds)` is the deterministic,
   wall-clock-bypassing test entry point every behavioral test in
@@ -150,14 +212,12 @@ second per-layer walk:
 - `append_particle_quads_forward()` — called from `render_viewport_forward()`
   right after its per-layer mesh-cell loop, before that layer's
   texture-sort/emit step. Walks the layer's `for_each_descendant()` for
-  `ParticleEmitterComponent`s, resolves each emitter's atlas image once via
-  the new `resolve_particle_image()` (mirrors `resolve_animated_mesh_image()`'s
-  shape, minus the `animation_manager` indirection), then builds one
-  `forward_quad_draw` per live particle (with a per-particle camera-rect AABB
-  cull, since particles have no spatial index of their own to query) and
-  appends it into the same `layer_quads` vector the mesh-cell loop already
-  fills — so particles are swept up by the existing texture sort and
-  `AddImageQuad` emission unchanged.
+  `ParticleEmitterComponent`s, then for each live particle builds one
+  `forward_quad_draw` (with a per-particle camera-rect AABB cull, since
+  particles have no spatial index of their own to query) and appends it
+  into the same `layer_quads` vector the mesh-cell loop already fills — so
+  particles are swept up by the existing texture sort and `AddImageQuad`
+  emission unchanged.
 - `append_particle_quads_deferred()` — the deferred-path counterpart, called
   from `render_viewport_deferred()` right after its per-layer mesh-cell loop.
   Builds one `geometry_vertex` quad per live particle through the fixed
@@ -165,6 +225,18 @@ second per-layer walk:
   mesh-cell loop already fills, via the existing `append_geometry_quad()` —
   so particles ride the same one-draw-call-per-batch machinery proven at up
   to 16000 quads/batch (`src/render/DESIGN.md`).
+
+Both call `resolve_particle_image()` (mirrors `resolve_animated_mesh_image()`'s
+shape, minus the `animation_manager` indirection) **per particle**, not once
+per emitter, as of milestone (c): each `particle_manager::particle_draw_info`
+carries its own `sprite_frame_name` (empty unless `"sprite_animation"`/
+`"frame_curve"` are set), which can differ particle to particle within one
+emitter since each has its own age — falling back to the emitter's plain
+`base_name()` when empty (milestones (a)/(b)'s behavior). This trades a
+small amount of per-particle atlas-lookup cost for correctness; the
+alternative (resolving once per emitter, as milestones (a)/(b) did) would
+force every particle from one emitter to show the identical frame,
+defeating the point of a per-particle frame curve.
 
 **Known limitation, accepted through the "reuse existing opaque batching"
 milestones**: `geometry_vertex` has no per-vertex color, so a particle's

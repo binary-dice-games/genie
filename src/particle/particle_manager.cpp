@@ -4,6 +4,9 @@
 ///        driver.
 #include "src/particle/particle_manager.hpp"
 
+#include "src/assets/atlas_asset.hpp"
+#include "src/math/curve.hpp"
+#include "src/math/field_array_view.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/scene/layer.hpp"
@@ -12,7 +15,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <unordered_set>
+#include <vector>
 
 namespace bdg::genie {
 
@@ -40,13 +45,13 @@ vec2 rotate_direction(vec2 dir, float angle_degrees) {
 
 } // namespace
 
-particle_manager_ptr particle_manager::instantiate(event_manager_ptr events) {
+particle_manager_ptr particle_manager::instantiate(event_manager_ptr events, asset_manager_ptr assets) {
   return std::make_shared<particle_manager>(
-      dynamic::instantiate("genie"_key, "__GenieParticleManager"_key), std::move(events));
+      dynamic::instantiate("genie"_key, "__GenieParticleManager"_key), std::move(events), std::move(assets));
 }
 
-particle_manager::particle_manager(dynamic&& base, event_manager_ptr events)
-    : dynamic(std::move(base)), events_(std::move(events)) {}
+particle_manager::particle_manager(dynamic&& base, event_manager_ptr events, asset_manager_ptr assets)
+    : dynamic(std::move(base)), events_(std::move(events)), assets_(std::move(assets)) {}
 
 void particle_manager::fire_drained_event(object& obj, key_t id) {
   // Direct bison method call -- an object "registers" for this purely by
@@ -99,10 +104,24 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
       p.age = 0.0f;
       p.life = std::max(track.rng.next(as_vector<vec2>(emitter["life"_key])), 0.0f);
       p.size = track.rng.next(as_vector<vec2>(emitter["size"_key]));
-      p.tint = tint_min + (tint_max - tint_min) * tint_f;
+      p.base_tint = tint_min + (tint_max - tint_min) * tint_f;
+      p.display_tint = p.base_tint; // Refined below by tint_curve once age advances.
       track.particles.push_back(p);
     }
   }
+
+  // Resolved once per emitter per tick (not per particle): the frame-name
+  // list a non-empty "sprite_animation" indexes into. Doesn't depend on any
+  // particle's own age, only on the emitter's static config, so hoisting it
+  // out of the aging loop below avoids a redundant atlas lookup per particle.
+  std::vector<std::string> frames;
+  std::string sprite_animation = emitter.get_as<std::string>("sprite_animation"_key, "");
+  if (!sprite_animation.empty() && assets_) {
+    if (atlas_asset* atlas = emitter.resolved_atlas(*assets_))
+      frames = atlas->animation_frame_names(emitter.base_name(), sprite_animation);
+  }
+  float_curve frame_curve(as_array<vec2>(emitter["frame_curve"_key]), curve_interpolation::step);
+  color4_curve tint_curve(as_array<color_curve_key>(emitter["tint_curve"_key]), curve_interpolation::linear);
 
   for (size_t i = 0; i < track.particles.size();) {
     live_particle& p = track.particles[i];
@@ -113,6 +132,14 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
       continue;
     }
     p.position += p.velocity * dt;
+    p.display_tint = p.base_tint * tint_curve.evaluate_or_identity(p.age);
+    if (frames.empty()) {
+      p.sprite_frame_name.clear();
+    } else {
+      auto frame_count = static_cast<int32_t>(frames.size());
+      int32_t idx = std::clamp(static_cast<int32_t>(std::floor(frame_curve.evaluate(p.age))), 0, frame_count - 1);
+      p.sprite_frame_name = frames[static_cast<size_t>(idx)];
+    }
     ++i;
   }
 
@@ -175,7 +202,7 @@ void particle_manager::for_each_live_particle(
   if (it == tracks_.end())
     return;
   for (const live_particle& p : it->second.particles)
-    fn(particle_draw_info{p.position, p.size, p.tint});
+    fn(particle_draw_info{p.position, p.size, p.display_tint, p.sprite_frame_name});
 }
 
 std::size_t particle_manager::debug_live_particle_count(key_t emitter_object_id) const {

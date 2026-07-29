@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/assets/asset_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/math/color.hpp"
 #include "src/math/random.hpp"
@@ -19,6 +20,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -42,9 +44,10 @@ using particle_manager_ptr = std::shared_ptr<particle_manager>;
  * One instance is created per session (mirrors `asset_manager`/
  * `scene_manager`/.../`animation_manager`) and reachable as
  * `genie::context::particle_manager`. Takes the session's `event_manager`
- * (to publish `"particle_burst_complete"`) as a constructor dependency,
- * mirroring `animation_manager::instantiate(events, assets)`'s
- * sibling-manager-dependency shape.
+ * (to publish `"particle_burst_complete"`) and `asset_manager` (to resolve
+ * `"sprite_animation"`'s atlas frame list, milestone (c)) as constructor
+ * dependencies, mirroring `animation_manager::instantiate(events, assets)`'s
+ * identical sibling-manager-dependency shape.
  *
  * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
  * both `render_viewport_forward()`/`render_viewport_deferred()`
@@ -62,11 +65,11 @@ class particle_manager : public bison::dynamic {
  public:
   /// @brief Construct a new instance (no RMI methods to register on the
   ///        prototype).
-  static particle_manager_ptr instantiate(event_manager_ptr events);
+  static particle_manager_ptr instantiate(event_manager_ptr events, asset_manager_ptr assets);
 
-  /// @brief Construct from a bison base object and the session's event
-  ///        manager.
-  particle_manager(bison::dynamic&& base, event_manager_ptr events);
+  /// @brief Construct from a bison base object, the session's event
+  ///        manager, and its asset manager.
+  particle_manager(bison::dynamic&& base, event_manager_ptr events, asset_manager_ptr assets);
 
   /**
    * @brief Spawn and advance every `particle_emitter_component` in @p sc by
@@ -92,7 +95,15 @@ class particle_manager : public bison::dynamic {
   struct particle_draw_info {
     vec2 world_position;
     float size = 0.0f;
+    /// This tick's tint: the particle's sampled base tint (milestone (b))
+    /// multiplied by `"tint_curve"`'s value at its current age.
     color4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+    /// This tick's resolved atlas image name (from `"sprite_animation"` +
+    /// `"frame_curve"`, milestone (c)), or empty if the emitter has no
+    /// `"sprite_animation"` set -- in which case the renderer falls back to
+    /// the emitter's plain `"image"` base name (milestones (a)/(b)'s
+    /// behavior).
+    std::string sprite_frame_name;
   };
 
   /// @brief Invokes @p fn once per live particle currently tracked for
@@ -114,7 +125,12 @@ class particle_manager : public bison::dynamic {
     float age = 0.0f;
     float life = 0.0f;
     float size = 0.0f;
-    color4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+    // Sampled once at spawn from tint_min/tint_max (milestone (b)) -- never
+    // changes afterward. display_tint below is recomputed from this every
+    // tick as tint_curve is evaluated at the particle's current age.
+    color4 base_tint{1.0f, 1.0f, 1.0f, 1.0f};
+    color4 display_tint{1.0f, 1.0f, 1.0f, 1.0f};
+    std::string sprite_frame_name;
   };
 
   struct emitter_track {
@@ -134,6 +150,7 @@ class particle_manager : public bison::dynamic {
   };
 
   event_manager_ptr events_;
+  asset_manager_ptr assets_;
 
   std::unordered_map<bison::key_t, emitter_track, bison::key_t, bison::key_t> tracks_;
   std::chrono::steady_clock::time_point last_tick_;

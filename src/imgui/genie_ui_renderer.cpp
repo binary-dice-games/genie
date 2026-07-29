@@ -197,22 +197,25 @@ std::optional<resolved_material_image> resolve_animated_mesh_image(wish::imgui_r
   return result;
 }
 
-/// @brief Resolves @p emitter's referenced atlas image directly by name --
-///        mirrors `resolve_animated_mesh_image()`'s shape, minus the
-///        `animation_manager` indirection: milestone (a) has no
-///        animation/frame-over-lifetime selection yet (that's
-///        `particle_manager`'s `frame_curve`, added in a later milestone),
-///        so `"image"`'s base name is looked up directly as one static
-///        atlas image.
-/// @return `std::nullopt` if `"image"` is empty/malformed, the atlas
+/// @brief Resolves @p emitter's atlas image named @p image_name -- mirrors
+///        `resolve_animated_mesh_image()`'s shape, minus the
+///        `animation_manager` indirection. @p image_name is an explicit
+///        parameter (not always `emitter.base_name()`) because milestone (c)
+///        resolves a *different* frame per particle when `"sprite_animation"`/
+///        `"frame_curve"` are set (`particle_manager::particle_draw_info::
+///        sprite_frame_name`, each live particle's own current age evaluated
+///        against the emitter's shared `frame_curve`) -- callers pass that
+///        per-particle name when non-empty, or `emitter.base_name()` as the
+///        milestones (a)/(b) fallback otherwise.
+/// @return `std::nullopt` if @p image_name is empty/malformed, the atlas
 ///         doesn't resolve, the atlas has no image with that name, or the
 ///         albedo page itself fails to load.
-std::optional<resolved_material_image> resolve_particle_image(
-    wish::imgui_renderer& r, particle_emitter_component& emitter, asset_manager& am, const wish::context& s) {
+std::optional<resolved_material_image> resolve_particle_image(wish::imgui_renderer& r,
+    particle_emitter_component& emitter, const std::string& image_name, asset_manager& am, const wish::context& s) {
   atlas_asset* atlas = emitter.resolved_atlas(am);
   if (!atlas)
     return std::nullopt;
-  auto entry = atlas->find_image(emitter.base_name());
+  auto entry = atlas->find_image(image_name);
   if (!entry)
     return std::nullopt;
 
@@ -313,6 +316,13 @@ struct forward_quad_draw {
 ///        one emitter can produce many quads (one per live particle), so
 ///        this walks `for_each_descendant()` (no quad-tree entry exists per
 ///        particle) rather than `lyr.query()`.
+///
+///        Resolves the atlas image **per particle**, not once per emitter,
+///        as of milestone (c): each live particle carries its own
+///        `sprite_frame_name` (empty unless `"sprite_animation"`/
+///        `"frame_curve"` are set), which can differ particle to particle
+///        since each has its own age -- see `resolve_particle_image()`'s
+///        doc comment.
 /// @param to_screen  Same world-to-screen-pixel lambda
 ///                    `render_viewport_forward()` builds for its own mesh
 ///                    quads, threaded through so both draw the same frame
@@ -324,12 +334,14 @@ void append_particle_quads_forward(wish::imgui_renderer& r, layer& lyr, asset_ma
     auto* emitter = dynamic_cast<particle_emitter_component*>(obj.find_component("ParticleEmitterComponent"_key));
     if (!emitter)
       return;
-    auto image = resolve_particle_image(r, *emitter, am, s);
-    if (!image)
-      return;
 
     key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
     pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
+      std::string image_name = p.sprite_frame_name.empty() ? emitter->base_name() : p.sprite_frame_name;
+      auto image = resolve_particle_image(r, *emitter, image_name, am, s);
+      if (!image)
+        return;
+
       float half = p.size * 0.5f;
       rect world_rect{{p.world_position.x - half, p.world_position.y - half},
           {p.world_position.x + half, p.world_position.y + half}};
@@ -1529,12 +1541,14 @@ void append_geometry_quad(std::unordered_map<geometry_batch_key, std::vector<geo
 ///        same `batches` map the ordinary mesh walk already builds, via the
 ///        fixed (unshaded) geometry pipeline -- milestone (a)'s "reuse
 ///        existing opaque batching" strategy (`src/particle/DESIGN.md`).
+///        Resolves the atlas image **per particle**, as of milestone (c) --
+///        see `resolve_particle_image()`'s doc comment.
 ///        **Known limitation, accepted through milestone (a)-(e):**
 ///        `geometry_vertex` has no per-vertex color, so a particle's
-///        `"tint"` field has no visual effect here (only in the forward
-///        path's `ImU32`-tinted `AddImageQuad`) -- per-vertex tint is added
-///        in the milestone that also adds real alpha blending, since both
-///        need the same vertex-format change.
+///        sampled/curved tint has no visual effect here (only in the
+///        forward path's `ImU32`-tinted `AddImageQuad`) -- per-vertex tint
+///        is added in the milestone that also adds real alpha blending,
+///        since both need the same vertex-format change.
 /// @param base_depth  This particle's quad depth (the owning emitter
 ///                     object's own `PoseComponent::"depth"`, or 0 if it has
 ///                     none) -- every particle from one emitter shares one
@@ -1554,15 +1568,17 @@ void append_particle_quads_deferred(wish::imgui_renderer& r, layer& lyr, asset_m
     auto* emitter = dynamic_cast<particle_emitter_component*>(obj.find_component("ParticleEmitterComponent"_key));
     if (!emitter)
       return;
-    auto image = resolve_particle_image(r, *emitter, am, s);
-    if (!image)
-      return;
 
     component* pose_comp = obj.find_component("PoseComponent"_key);
     float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
     key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
 
     pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
+      std::string image_name = p.sprite_frame_name.empty() ? emitter->base_name() : p.sprite_frame_name;
+      auto image = resolve_particle_image(r, *emitter, image_name, am, s);
+      if (!image)
+        return;
+
       float half = p.size * 0.5f;
       rect world_rect{{p.world_position.x - half, p.world_position.y - half},
           {p.world_position.x + half, p.world_position.y + half}};

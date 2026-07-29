@@ -48,6 +48,32 @@ void register_particle_emitter_component() {
                             "particles render as."),
           attr<Category>("Content")});
   proto->addField(
+      "sprite_animation"_key,
+      field{
+          std::string{""},
+          attr<DisplayName>("Sprite Animation"),
+          attr<Description>("Atlas animation name under Image's base name whose frame list "
+                            "Frame Curve indexes into. Empty means no per-particle frame stepping."),
+          attr<Category>("Content")});
+  proto->addField(
+      "frame_curve"_key,
+      field{
+          std::vector<float>{},
+          attr<DisplayName>("Frame Curve"),
+          attr<Description>("Flat (time, frame_index) keyframe pairs, step interpolation, selecting "
+                            "which frame of Sprite Animation shows at a given particle age. Empty "
+                            "always shows frame 0."),
+          attr<Category>("Content")});
+  proto->addField(
+      "tint_curve"_key,
+      field{
+          std::vector<float>{},
+          attr<DisplayName>("Tint Curve"),
+          attr<Description>("Flat (time, r, g, b, a) keyframe pairs, linear interpolation, multiplied "
+                            "over the particle's sampled base tint at its current age. Empty means "
+                            "identity (no effect), not black."),
+          attr<Category>("Appearance")});
+  proto->addField(
       "size"_key,
       field{
           std::vector<float>{8.0f, 8.0f},

@@ -20,16 +20,41 @@ namespace bdg::genie {
  * @brief Spawns particles at this object's world position, simulated by
  * `particle_manager` (DESIGN.md -- particle subsystem).
  *
- * **Milestone (b) field set** -- adds per-spawn randomness on top of
- * milestone (a)'s fixed spawning. Later milestones extend this schema
- * (lifetime curves, attractors, bounds/collision) without removing anything
- * below. Every "value + variance" field below is a `vec2` packing
- * `(min, max)` -- one call to `particle_manager`'s `seeded_rng` per spawned
- * particle picks a value uniformly within that range (`min == max`, every
- * field's default, reproduces milestone (a)'s fixed behavior exactly):
+ * **Milestone (c) field set** -- adds tint/sprite-over-lifetime curves on
+ * top of milestone (b)'s spawn randomness. Later milestones extend this
+ * schema (attractors, bounds/collision) without removing anything below.
+ * Every "value + variance" field below is a `vec2` packing `(min, max)` --
+ * one call to `particle_manager`'s `seeded_rng` per spawned particle picks a
+ * value uniformly within that range (`min == max`, every field's default,
+ * reproduces milestone (a)'s fixed behavior exactly):
  *  - `"image"` (`std::string`, default `""`) -- a `"<atlas path>#<image
  *    name>"` reference (`atlas_asset.hpp`'s `split_atlas_reference()`),
- *    naming a single static atlas image (no animation/frame selection yet).
+ *    naming the base atlas image. When `"sprite_animation"` is empty (the
+ *    default), this base name is looked up directly as one static image, as
+ *    in milestones (a)/(b).
+ *  - `"sprite_animation"` (`std::string`, default `""`) -- an atlas
+ *    animation name under `"image"`'s base name (e.g. `"life"`, from source
+ *    files named `<base>_<channel>_life_01`, `<base>_<channel>_life_02`,
+ *    ...) whose ordered frame list `"frame_curve"` indexes into, reusing
+ *    `atlas_asset::animation_frame_names()` exactly the way
+ *    `animated_mesh_component` does -- the discrete "sprite changes over a
+ *    particle's lifetime" case (e.g. a star becoming a heart) is an ordinary
+ *    atlas animation, not a new manifest concept. Empty means no per-particle
+ *    frame stepping; every particle just shows `"image"`'s base name.
+ *  - `"frame_curve"` (flat `(time, frame_index)` `vec2` pairs via
+ *    `vec2_array_view`, default empty) -- **Step** interpolation: at a given
+ *    particle age, the frame shown is `"sprite_animation"`'s
+ *    `floor(evaluate(age))`-th frame, clamped to the animation's actual
+ *    frame count. Empty (the default) always evaluates to frame `0` --
+ *    `float_curve::evaluate()`'s own "empty curve returns 0" contract
+ *    already produces exactly this without special-casing.
+ *  - `"tint_curve"` (flat `(time, r, g, b, a)` `color_curve_key` pairs via
+ *    `color_curve_array_view`, default empty) -- **Linear** interpolation,
+ *    multiplied over the particle's already-sampled `tint_min`/`tint_max`
+ *    base tint at its current age. Empty (the default) evaluates to
+ *    identity `{1,1,1,1}`, **not** black -- see
+ *    `color4_curve::evaluate_or_identity()`'s doc comment for why: an
+ *    unauthored curve must never darken every particle.
  *  - `"size"` (`vec2` min/max, default `{8, 8}`) -- world-space edge length
  *    range of the (square) particle quad, sampled once per spawn.
  *  - `"tint_min"` / `"tint_max"` (`color4`, default `{1,1,1,1}` each) --

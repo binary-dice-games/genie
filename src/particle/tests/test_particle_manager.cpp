@@ -1,12 +1,15 @@
 // MIT License © 2026 Binary Dice Games
 // Tests for genie::particle_manager. Milestone (a): fixed (non-random)
 // spawning, straight-line motion, fixed lifetime. Milestone (b): per-spawn
-// variance (life/size/tint/speed/direction ranges) via a seeded_rng. Uses
-// debug_step() for every deterministic behavioral assertion (fixed dt, no
-// real sleeping), mirroring test_animation_manager.cpp's
-// AnimationManagerTest fixture shape.
+// variance (life/size/tint/speed/direction ranges) via a seeded_rng.
+// Milestone (c): tint/sprite-over-lifetime curves. Uses debug_step() for
+// every deterministic behavioral assertion (fixed dt, no real sleeping),
+// mirroring test_animation_manager.cpp's AnimationManagerTest fixture
+// shape -- including its atlas-loading wait, needed here for the
+// frame_curve/sprite_animation tests.
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/math/vec2.hpp"
@@ -17,24 +20,66 @@
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
 
+#include <context/context.hpp>
+
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <fstream>
+#include <thread>
 #include <vector>
 
 using namespace bdg::bison;
 
 namespace genie = bdg::genie;
+namespace wish = bdg::wish;
 
 namespace {
 
+constexpr const char* kParticleAtlasManifest = R"({
+  "page_size": 4096,
+  "channels": {"albedo": 1, "normal": 0, "depth": 0},
+  "images": [
+    {"name": "particle_life_01", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32, "anim": "particle_life", "frame": 1},
+    {"name": "particle_life_02", "page": 0, "x": 32, "y": 0, "w": 32, "h": 32, "anim": "particle_life", "frame": 2}
+  ]
+})";
+
 struct ParticleManagerTest : public ::testing::Test {
+  wish::sync_context_ptr sync_sess;
+  genie::asset_manager_ptr assets;
   genie::event_manager_ptr events;
   genie::particle_manager_ptr particle_mgr;
+  std::filesystem::path resource_dir;
 
   void SetUp() override {
     genie::register_engine_classes();
+    static std::atomic<uint32_t> next_id{1};
+    sync_sess = std::make_shared<wish::sync_context>(
+        std::in_place, std::make_unique<wish::context>(bdg::bison::key_t{next_id.fetch_add(1)}));
+    resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
+    assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
     events = genie::event_manager::instantiate();
-    particle_mgr = genie::particle_manager::instantiate(events);
+    particle_mgr = genie::particle_manager::instantiate(events, assets);
+  }
+
+  void write_particle_atlas() {
+    auto full = resource_dir / "textures/particles.atlas";
+    std::filesystem::create_directories(full.parent_path());
+    std::ofstream out(full, std::ios::trunc);
+    out << kParticleAtlasManifest;
+  }
+
+  void wait_for_atlas_loaded() {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline) {
+      auto found = assets->find("textures/particles.atlas", "AtlasAsset"_key);
+      if (found && found->get_as<bdg::bison::key_t>("state"_key, bdg::bison::key_t{0U}).id == "loaded"_key.id)
+        return;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    FAIL() << "textures/particles.atlas never finished loading";
   }
 
   static std::pair<genie::scene_ptr, std::shared_ptr<genie::layer>> make_scene() {
@@ -309,8 +354,8 @@ TEST_F(ParticleManagerTest, SameEmitterIdProducesIdenticalSpawnSequence) {
   lyr_b->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj_b)});
   (*obj_b)["id"_key] = bdg::bison::key_t{777U}; // Same id as obj_a.
 
-  auto mgr_a = genie::particle_manager::instantiate(events);
-  auto mgr_b = genie::particle_manager::instantiate(events);
+  auto mgr_a = genie::particle_manager::instantiate(events, assets);
+  auto mgr_b = genie::particle_manager::instantiate(events, assets);
   mgr_a->debug_step(*sc_a, 1.0f);
   mgr_b->debug_step(*sc_b, 1.0f);
 
@@ -323,4 +368,106 @@ TEST_F(ParticleManagerTest, SameEmitterIdProducesIdenticalSpawnSequence) {
     EXPECT_FLOAT_EQ(particles_a[i].world_position.y, particles_b[i].world_position.y);
     EXPECT_FLOAT_EQ(particles_a[i].size, particles_b[i].size);
   }
+}
+
+// ── Milestone (c): tint/sprite-over-lifetime curves ─────────────────────
+
+TEST_F(ParticleManagerTest, TintCurveInterpolatesOverParticleAge) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Emitter");
+  // tint_min/tint_max default to identity {1,1,1,1}, so the displayed tint
+  // is exactly tint_curve's own value -- isolates the curve's effect from
+  // milestone (b)'s spawn-time range sampling.
+  auto comp = add_emitter(*obj, /*spawn_rate=*/1000.0f, /*life_min=*/10.0f, /*life_max=*/10.0f);
+  (*comp)["tint_curve"_key] = std::vector<float>{
+      0.0f, 1.0f, 0.0f, 0.0f, 1.0f, // t=0: red
+      2.0f, 0.0f, 0.0f, 1.0f, 1.0f, // t=2: blue
+  };
+  lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
+  particle_mgr->debug_step(*sc, 0.001f); // Spawns one particle, aged 0.001s (near-red).
+  ASSERT_EQ(particle_mgr->debug_live_particle_count(id), 1u);
+
+  (*comp)["playing"_key] = false; // No further spawns from here on.
+  particle_mgr->debug_step(*sc, 0.999f); // Age ~1.0s -- curve midpoint.
+  auto particles = live_particles(*particle_mgr, id);
+  ASSERT_EQ(particles.size(), 1u);
+  EXPECT_NEAR(particles[0].tint.r, 0.5f, 1e-4f);
+  EXPECT_NEAR(particles[0].tint.g, 0.0f, 1e-4f);
+  EXPECT_NEAR(particles[0].tint.b, 0.5f, 1e-4f);
+  EXPECT_NEAR(particles[0].tint.a, 1.0f, 1e-4f);
+
+  particle_mgr->debug_step(*sc, 1.0f); // Age 2.0s -- at/past the curve's last keyframe: holds blue.
+  particles = live_particles(*particle_mgr, id);
+  ASSERT_EQ(particles.size(), 1u);
+  EXPECT_FLOAT_EQ(particles[0].tint.r, 0.0f);
+  EXPECT_FLOAT_EQ(particles[0].tint.g, 0.0f);
+  EXPECT_FLOAT_EQ(particles[0].tint.b, 1.0f);
+  EXPECT_FLOAT_EQ(particles[0].tint.a, 1.0f);
+}
+
+TEST_F(ParticleManagerTest, EmptyTintCurveLeavesBaseTintUnchanged) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Emitter");
+  auto comp = add_emitter(*obj, /*spawn_rate=*/1000.0f, /*life_min=*/10.0f, /*life_max=*/10.0f);
+  (*comp)["tint_min"_key] = std::vector<float>{0.2f, 0.4f, 0.6f, 1.0f};
+  (*comp)["tint_max"_key] = std::vector<float>{0.2f, 0.4f, 0.6f, 1.0f}; // No spawn-time variance either.
+  lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
+  particle_mgr->debug_step(*sc, 1.0f); // "tint_curve" left at its empty default.
+
+  auto particles = live_particles(*particle_mgr, id);
+  ASSERT_FALSE(particles.empty());
+  // Identity multiplier (not black) -- see color4_curve::evaluate_or_identity()'s doc comment.
+  EXPECT_FLOAT_EQ(particles[0].tint.r, 0.2f);
+  EXPECT_FLOAT_EQ(particles[0].tint.g, 0.4f);
+  EXPECT_FLOAT_EQ(particles[0].tint.b, 0.6f);
+  EXPECT_FLOAT_EQ(particles[0].tint.a, 1.0f);
+}
+
+TEST_F(ParticleManagerTest, FrameCurveSelectsSpriteFrameOverParticleAge) {
+  write_particle_atlas();
+
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Emitter");
+  auto comp = add_emitter(*obj, /*spawn_rate=*/1000.0f, /*life_min=*/10.0f, /*life_max=*/10.0f);
+  comp->set_image("textures/particles.atlas#particle", *assets); // Triggers the atlas load.
+  (*comp)["sprite_animation"_key] = std::string{"life"};
+  (*comp)["frame_curve"_key] = std::vector<float>{0.0f, 0.0f, 3.0f, 1.0f}; // frame 0 until t=3, then frame 1.
+  lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
+  particle_mgr->debug_step(*sc, 0.001f); // Spawns one particle, aged 0.001s.
+  ASSERT_EQ(particle_mgr->debug_live_particle_count(id), 1u);
+
+  (*comp)["playing"_key] = false; // No further spawns from here on.
+  particle_mgr->debug_step(*sc, 2.898f); // Age ~2.899s -- still before the t=3 keyframe.
+  auto particles = live_particles(*particle_mgr, id);
+  ASSERT_EQ(particles.size(), 1u);
+  EXPECT_EQ(particles[0].sprite_frame_name, "particle_life_01");
+
+  particle_mgr->debug_step(*sc, 0.2f); // Age ~3.099s -- past the t=3 keyframe.
+  particles = live_particles(*particle_mgr, id);
+  ASSERT_EQ(particles.size(), 1u);
+  EXPECT_EQ(particles[0].sprite_frame_name, "particle_life_02");
+}
+
+TEST_F(ParticleManagerTest, NoSpriteAnimationLeavesFrameNameEmpty) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Emitter");
+  add_emitter(*obj, /*spawn_rate=*/1.0f, /*life_min=*/5.0f, /*life_max=*/5.0f);
+  lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
+  particle_mgr->debug_step(*sc, 1.0f); // "sprite_animation"/"frame_curve" left at their empty defaults.
+
+  auto particles = live_particles(*particle_mgr, id);
+  ASSERT_FALSE(particles.empty());
+  // Empty means "fall back to the emitter's plain image" -- resolved by the
+  // renderer, not particle_manager (see resolve_particle_image()'s doc
+  // comment in genie_ui_renderer.cpp).
+  EXPECT_TRUE(particles[0].sprite_frame_name.empty());
 }
