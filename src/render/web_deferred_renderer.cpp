@@ -448,6 +448,8 @@ gpu_target_group web_deferred_renderer::begin_gpu_pass(const gpu_pass_desc& desc
   current_group_ = &it->second;
   current_width_ = desc.width;
   current_height_ = desc.height;
+  current_depth_source_group_id_ =
+      desc.depth_source ? reinterpret_cast<target_group_state*>(desc.depth_source)->group_id : 0;
   return reinterpret_cast<gpu_target_group>(&it->second);
 }
 
@@ -457,10 +459,13 @@ void web_deferred_renderer::end_gpu_pass() {
 
 gpu_pipeline_id web_deferred_renderer::create_gpu_pipeline(const gpu_pipeline_desc& desc) {
   // No shader compilation happens server-side -- see this class's field
-  // comment on pipeline_cache_. color_target_count alone disambiguates
-  // geometry (3) from lighting (1), matching genie_ui_renderer.cpp's two
-  // fixed pipeline_desc shapes.
-  pipeline_kind kind = desc.color_target_count >= 3 ? pipeline_kind::geometry : pipeline_kind::lighting;
+  // comment on pipeline_cache_. blend_enabled disambiguates particle from
+  // lighting (both use color_target_count == 1); color_target_count alone
+  // still disambiguates geometry (3) from lighting (1), matching
+  // genie_ui_renderer.cpp's three fixed pipeline_desc shapes.
+  pipeline_kind kind = desc.blend_enabled
+      ? pipeline_kind::particle
+      : (desc.color_target_count >= 3 ? pipeline_kind::geometry : pipeline_kind::lighting);
   auto it = pipeline_cache_.find(kind);
   if (it == pipeline_cache_.end())
     it = pipeline_cache_.emplace(kind, compiled_pipeline{kind, desc.vertex_stride}).first;
@@ -490,6 +495,17 @@ void web_deferred_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* verte
     std::memcpy(draw.vertices.data(), vertex_data, static_cast<size_t>(vertex_count) * sizeof(gbuffer_geometry_vertex));
     draw.indices.assign(indices, indices + index_count);
     server_->broadcast(web_gbuffer_protocol::encode_geometry_draw(draw));
+  } else if (compiled->kind == pipeline_kind::particle) {
+    gbuffer_particle_draw draw;
+    draw.target_group_id = current_group_->group_id;
+    draw.width = static_cast<uint32_t>(current_width_);
+    draw.height = static_cast<uint32_t>(current_height_);
+    draw.depth_source_group_id = current_depth_source_group_id_;
+    draw.texture_ids = std::move(texture_ids);
+    draw.vertices.resize(static_cast<size_t>(vertex_count));
+    std::memcpy(draw.vertices.data(), vertex_data, static_cast<size_t>(vertex_count) * sizeof(gbuffer_particle_vertex));
+    draw.indices.assign(indices, indices + index_count);
+    server_->broadcast(web_gbuffer_protocol::encode_particle_draw(draw));
   } else {
     gbuffer_lighting_draw draw;
     draw.target_group_id = current_group_->group_id;

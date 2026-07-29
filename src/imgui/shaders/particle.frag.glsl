@@ -1,0 +1,28 @@
+#version 450
+// MIT License © 2026 Binary Dice Games
+//
+// Deferred rendering particle pass -- fragment shader (DESIGN.md §12,
+// src/particle/DESIGN.md's rendering integration section).
+//
+// Unlike geometry.frag.glsl, this writes exactly one color target (the
+// already-lit composite the lighting pass wrote, loaded not cleared -- see
+// gpu_pass_desc::load_existing_color) and never gl_FragDepth: the particle
+// pipeline is depth-test-on/depth-write-off (occluded by opaque scene
+// geometry via the geometry pass's reused depth attachment,
+// gpu_pass_desc::depth_source, but never itself occluding). Particles are
+// therefore unlit here -- tint * sampled texture only, no per-pixel scene
+// lighting -- the accepted trade-off for real alpha blending after a
+// deferred lighting composite (see src/particle/DESIGN.md).
+//
+// See geometry.vert.glsl's note on unverified set/binding numbers.
+
+layout(location = 0) in vec2 v_uv;
+layout(location = 1) in vec4 v_color;
+
+layout(location = 0) out vec4 out_color;
+
+layout(set = 2, binding = 0) uniform sampler2D albedo_tex;
+
+void main() {
+  out_color = v_color * texture(albedo_tex, v_uv);
+}

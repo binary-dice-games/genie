@@ -126,6 +126,29 @@ TEST_F(WebDeferredRendererTest, CreateGpuPipeline_GeometryAndLightingGetDistinct
   EXPECT_NE(geom_a, lit_a);
 }
 
+TEST_F(WebDeferredRendererTest, CreateGpuPipeline_ParticleGetsADistinctStableIdFromGeometryAndLighting) {
+  // color_target_count == 1 alone can't distinguish particle from lighting
+  // (both use 1 color target) -- blend_enabled is the extra discriminator
+  // (see web_deferred_renderer.cpp's create_gpu_pipeline() doc comment).
+  genie::web_deferred_renderer renderer;
+  genie::gpu_pipeline_desc geom_desc;
+  geom_desc.color_target_count = 3;
+  genie::gpu_pipeline_desc lit_desc;
+  lit_desc.color_target_count = 1;
+  genie::gpu_pipeline_desc particle_desc;
+  particle_desc.color_target_count = 1;
+  particle_desc.blend_enabled = true;
+
+  auto geom_id = renderer.create_gpu_pipeline(geom_desc);
+  auto lit_id = renderer.create_gpu_pipeline(lit_desc);
+  auto particle_a = renderer.create_gpu_pipeline(particle_desc);
+  auto particle_b = renderer.create_gpu_pipeline(particle_desc);
+
+  EXPECT_EQ(particle_a, particle_b);
+  EXPECT_NE(particle_a, geom_id);
+  EXPECT_NE(particle_a, lit_id);
+}
+
 TEST_F(WebDeferredRendererTest, GpuTargetTexture_EncodesGroupAndColorIndexDistinctly) {
   genie::web_deferred_renderer renderer;
   auto group = renderer.begin_gpu_pass(genie::gpu_pass_desc{200, 200, 3, true});

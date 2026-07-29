@@ -242,8 +242,7 @@ parameter simply yields the caller's default. See
 Iteration 22 starts a **particle system** (`src/particle/`): a
 `particle_manager` (alongside `asset_manager`/`scene_manager`/.../
 `animation_manager`) spawns and simulates every `ParticleEmitterComponent`'s
-live particle pool, rendered by reusing the existing forward/deferred
-opaque-batching quad paths, with per-spawn randomness (a new `seeded_rng`,
+live particle pool, with per-spawn randomness (a new `seeded_rng`,
 `src/math/random.hpp`) over life/size/tint/speed/direction ranges, plus
 tint/sprite-over-lifetime curves (a new `float_curve`/`color4_curve`,
 `src/math/curve.hpp`) -- e.g. a particle can start as one atlas sprite and
@@ -253,8 +252,11 @@ with optional per-tick turbulence) that pull, push, and blow every live
 particle in the scene, world-space bounds (kill or clamp a particle that
 leaves the play area), and optional Box2D collision (a new
 `physics_manager::query_static_overlap()`) that bounces particles off
-static/dynamic bodies in the scene. Real alpha-blended rendering and
-Inspector curve editing land in later milestones. See
+static/dynamic bodies in the scene. Particles now render through a real
+alpha-blended, depth-sorted pass in both Forward and Deferred `Viewport`
+modes (a new blend-enabled GPU pipeline in both backends, a `PARTICLE_DRAW`
+wire message for the web backend, and a CPU back-to-front sort) -- Inspector
+curve editing lands in a later milestone. See
 [src/particle/DESIGN.md](src/particle/DESIGN.md).
 
 See [DESIGN.md](DESIGN.md) for the full architecture (with links to each

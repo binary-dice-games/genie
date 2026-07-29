@@ -286,6 +286,12 @@ if(GENIE_ENABLE_SDL3_GPU)
   genie_compile_shader_to_header(
     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.frag.glsl fragment
     lighting_frag_spv_bytes ${genie_shader_gen_dir}/lighting_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/particle.vert.glsl vertex
+    particle_vert_spv_bytes ${genie_shader_gen_dir}/particle_vert_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/particle.frag.glsl fragment
+    particle_frag_spv_bytes ${genie_shader_gen_dir}/particle_frag_spv.h)
 
   # wish's own imgui_core target only compiles imgui_impl_sdl3.cpp/
   # imgui_impl_sdlrenderer3.cpp (extern/wish/CMakeLists.txt) -- the vendored
@@ -309,6 +315,8 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${genie_shader_gen_dir}/geometry_frag_spv.h
     ${genie_shader_gen_dir}/lighting_vert_spv.h
     ${genie_shader_gen_dir}/lighting_frag_spv.h
+    ${genie_shader_gen_dir}/particle_vert_spv.h
+    ${genie_shader_gen_dir}/particle_frag_spv.h
   )
   target_include_directories(genie_core PRIVATE ${genie_shader_gen_dir})
   target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GPU_ENABLED)

@@ -59,6 +59,7 @@ uint64_t pipeline_desc_key(const gpu_pipeline_desc& desc) {
   hash = fnv1a(&desc.color_target_count, sizeof(desc.color_target_count), hash);
   hash = fnv1a(&desc.depth_test, sizeof(desc.depth_test), hash);
   hash = fnv1a(&desc.depth_write, sizeof(desc.depth_write), hash);
+  hash = fnv1a(&desc.blend_enabled, sizeof(desc.blend_enabled), hash);
   return hash;
 }
 
@@ -360,14 +361,26 @@ gpu_target_group sdl3_gpu_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
   for (size_t i = 0; i < color_targets.size(); ++i) {
     color_targets[i] = SDL_GPUColorTargetInfo{};
     color_targets[i].texture = group.color_textures[i];
-    color_targets[i].load_op = SDL_GPU_LOADOP_CLEAR;
+    color_targets[i].load_op = desc.load_existing_color ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
     color_targets[i].store_op = SDL_GPU_STOREOP_STORE;
     color_targets[i].clear_color = SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f};
   }
 
   SDL_GPUDepthStencilTargetInfo depth_info{};
   SDL_GPUDepthStencilTargetInfo* depth_ptr = nullptr;
-  if (group.depth_texture) {
+  if (desc.depth_source) {
+    // Reuse a foreign group's already-written depth-stencil attachment (the
+    // geometry pass's, for the particle pass's occlusion test) instead of
+    // this pass's own -- absent here since depth_stencil is false for a
+    // pass that borrows its depth this way.
+    auto* source_group = reinterpret_cast<target_group_state*>(desc.depth_source);
+    if (source_group->depth_texture) {
+      depth_info.texture = source_group->depth_texture;
+      depth_info.load_op = SDL_GPU_LOADOP_LOAD; // Preserve the geometry pass's written values.
+      depth_info.store_op = SDL_GPU_STOREOP_STORE;
+      depth_ptr = &depth_info;
+    }
+  } else if (group.depth_texture) {
     depth_info.texture = group.depth_texture;
     depth_info.load_op = SDL_GPU_LOADOP_CLEAR;
     depth_info.store_op = SDL_GPU_STOREOP_STORE;
@@ -430,6 +443,18 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
   for (auto& t : color_targets) {
     t = SDL_GPUColorTargetDescription{};
     t.format = kColorTargetFormat;
+    if (desc.blend_enabled) {
+      // Standard alpha blending, matching the proven blendFuncSeparate() the
+      // wish base client already uses for widget compositing
+      // (extern/wish/resources/embedded/web/client.js).
+      t.blend_state.enable_blend = true;
+      t.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+      t.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+      t.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+      t.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+      t.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+      t.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    }
   }
 
   SDL_GPUGraphicsPipelineCreateInfo pipeline_info{};

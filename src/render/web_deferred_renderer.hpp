@@ -189,18 +189,23 @@ class web_deferred_renderer : public bdg::wish::imgui_renderer, public deferred_
   target_group_state* current_group_ = nullptr;
   int current_width_ = 0;
   int current_height_ = 0;
+  // gpu_pass_desc::depth_source's group id, or 0 if unset this pass --
+  // milestone (f)'s particle pass carries this on the wire so the browser
+  // knows which group's depth-stencil renderbuffer to borrow for occlusion.
+  uint32_t current_depth_source_group_id_ = 0;
 
-  enum class pipeline_kind { geometry, lighting };
+  enum class pipeline_kind { geometry, lighting, particle };
   struct compiled_pipeline {
     pipeline_kind kind = pipeline_kind::geometry;
     uint32_t vertex_stride = 0;
   };
-  // Keyed by pipeline_kind -- only two fixed pipelines ever exist (DESIGN.md
-  // §12.1's "one fixed pair of geometry/lighting shaders" scope limit,
-  // shared with sdl3_gpu_renderer), so shader source is never transmitted:
-  // resources/embedded/web_deferred/client.js hardcodes both programs,
-  // selecting between them purely by wire message type (GEOMETRY_DRAW vs
-  // LIGHTING_DRAW) -- see web_gbuffer_shaders.hpp's doc comment.
+  // Keyed by pipeline_kind -- only three fixed pipelines ever exist (DESIGN.md
+  // §12.1's "one fixed set of geometry/lighting/particle shaders" scope
+  // limit, shared with sdl3_gpu_renderer), so shader source is never
+  // transmitted: resources/embedded/web_deferred/client.js hardcodes all
+  // three programs, selecting between them purely by wire message type
+  // (GEOMETRY_DRAW / LIGHTING_DRAW / PARTICLE_DRAW) -- see
+  // web_gbuffer_shaders.hpp's doc comment.
   std::map<pipeline_kind, compiled_pipeline> pipeline_cache_;
 
   std::unordered_map<uint32_t, ImTextureData*> solid_textures_;

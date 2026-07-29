@@ -305,6 +305,14 @@ struct forward_quad_draw {
   ImVec2 p1, p2, p3, p4;
   ImVec2 uv1, uv2, uv3, uv4;
   ImU32 tint;
+  // PoseComponent::"depth" (0 if the object has none) -- milestone (f)'s
+  // primary sort key, ahead of texture (see render_viewport_forward()'s
+  // sort comment). The forward path already alpha-blends correctly via
+  // ImDrawList's own compositing; this only adds correct back-to-front
+  // *ordering* for overlapping transparent quads (particles, in practice --
+  // opaque mesh quads don't care about draw order within one layer, same as
+  // before this field existed).
+  float depth = 0.0f;
 };
 
 /// @brief Appends one `forward_quad_draw` per live particle of every
@@ -335,6 +343,8 @@ void append_particle_quads_forward(wish::imgui_renderer& r, layer& lyr, asset_ma
     if (!emitter)
       return;
 
+    component* pose_comp = obj.find_component("PoseComponent"_key);
+    float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
     key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
     pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
       std::string image_name = p.sprite_frame_name.empty() ? emitter->base_name() : p.sprite_frame_name;
@@ -362,7 +372,7 @@ void append_particle_quads_forward(wish::imgui_renderer& r, layer& lyr, asset_ma
       ImVec2 uv4(image->uv.min.x, image->uv.max.y);
       ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(p.tint.r, p.tint.g, p.tint.b, p.tint.a));
 
-      layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint});
+      layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint, base_depth});
     });
   });
 }
@@ -1468,6 +1478,19 @@ struct fullscreen_vertex {
   float x, y, u, v;
 };
 
+// Deferred particle pass vertex (milestone (f)): like geometry_vertex, plus
+// a per-vertex RGBA tint -- the deferred path's first vertex color, letting
+// a particle's sampled/curved tint (particle_manager::particle_draw_info::
+// tint) finally reach this path. `depth` is carried only for the CPU
+// painter's-algorithm sort in append_particle_quads_transparent()'s caller,
+// never written to the depth buffer (the particle pipeline is
+// depth-test-on/depth-write-off -- see particle_pipeline_desc()).
+struct particle_vertex {
+  float x, y;
+  float u, v, depth;
+  float r, g, b, a;
+};
+
 /// @brief Everything about a deferred geometry-pass draw that must match
 ///        exactly for two quads to share one draw_gpu() call: pipeline,
 ///        bound textures (in order), and uniform bytes. Quads with a
@@ -1536,28 +1559,39 @@ void append_geometry_quad(std::unordered_map<geometry_batch_key, std::vector<geo
     batch.indices.push_back(static_cast<uint16_t>(base + offset));
 }
 
-/// @brief Deferred-path counterpart to `append_particle_quads_forward()`:
-///        one `geometry_vertex` quad per live particle, appended into the
-///        same `batches` map the ordinary mesh walk already builds, via the
-///        fixed (unshaded) geometry pipeline -- milestone (a)'s "reuse
-///        existing opaque batching" strategy (`src/particle/DESIGN.md`).
-///        Resolves the atlas image **per particle**, as of milestone (c) --
-///        see `resolve_particle_image()`'s doc comment.
-///        **Known limitation, accepted through milestone (a)-(e):**
-///        `geometry_vertex` has no per-vertex color, so a particle's
-///        sampled/curved tint has no visual effect here (only in the
-///        forward path's `ImU32`-tinted `AddImageQuad`) -- per-vertex tint
-///        is added in the milestone that also adds real alpha blending,
-///        since both need the same vertex-format change.
-/// @param base_depth  This particle's quad depth (the owning emitter
+/// @brief One live particle's alpha-blended quad, collected by
+///        `append_particle_quads_transparent()` for
+///        `render_viewport_deferred()`'s caller to depth-sort and batch
+///        after the lighting pass (milestone (f)) -- unlike
+///        `append_geometry_quad()`'s free-reorder opaque batching, order
+///        matters here (painter's algorithm for particle-vs-particle
+///        blending), so entries are collected into a flat, sortable vector
+///        rather than an unordered batch map.
+struct transparent_particle_entry {
+  float depth = 0.0f;
+  ImTextureID tex = ImTextureID{};
+  particle_vertex verts[4];
+};
+
+/// @brief Deferred-path counterpart to `append_particle_quads_forward()`, as
+///        of milestone (f): collects one `particle_vertex` quad per live
+///        particle into @p out, for the caller to depth-sort across the
+///        *whole* scene (not just this layer) and batch into the
+///        alpha-blended particle pass that runs after the lighting
+///        composite -- see `render_viewport_deferred()`'s particle-pass call
+///        site for that sort/batch step. Resolves the atlas image **per
+///        particle**, as of milestone (c) -- see `resolve_particle_image()`'s
+///        doc comment.
+/// @param base_depth  Used both as this quad's CPU depth-sort key and its
+///                     `particle_vertex::depth` field: the owning emitter
 ///                     object's own `PoseComponent::"depth"`, or 0 if it has
-///                     none) -- every particle from one emitter shares one
-///                     depth for now; genuine per-particle depth sorting is
-///                     also deferred to that same later milestone.
-void append_particle_quads_deferred(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
+///                     none -- every particle from one emitter shares one
+///                     depth for now; genuine per-particle depth is future
+///                     work, same v1 scope cut milestones (a)-(e) already
+///                     accepted for this same value.
+void append_particle_quads_transparent(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
     particle_manager& pm, const rect& camera_rect, float camera_x, float camera_y, float camera_zoom, int32_t width,
-    int32_t height, gpu_pipeline_id pipeline, ImTextureID flat_normal, ImTextureID zero_depth,
-    std::unordered_map<geometry_batch_key, std::vector<geometry_batch>, geometry_batch_key_hash>& batches) {
+    int32_t height, std::vector<transparent_particle_entry>& out) {
   auto to_clip = [&](vec2 world) {
     float sx = (world.x - camera_x) * camera_zoom + float(width) * 0.5f;
     float sy = (world.y - camera_y) * camera_zoom + float(height) * 0.5f;
@@ -1591,14 +1625,14 @@ void append_particle_quads_deferred(wish::imgui_renderer& r, layer& lyr, asset_m
       ImVec2 c3 = to_clip({world_rect.max.x, world_rect.max.y});
       ImVec2 c4 = to_clip({world_rect.min.x, world_rect.max.y});
 
-      geometry_vertex verts[4] = {
-          {c1.x, c1.y, image->uv.min.x, image->uv.min.y, base_depth},
-          {c2.x, c2.y, image->uv.max.x, image->uv.min.y, base_depth},
-          {c3.x, c3.y, image->uv.max.x, image->uv.max.y, base_depth},
-          {c4.x, c4.y, image->uv.min.x, image->uv.max.y, base_depth},
-      };
-      std::vector<ImTextureID> textures{image->albedo, flat_normal, zero_depth};
-      append_geometry_quad(batches, geometry_batch_key{pipeline, std::move(textures), {}}, verts);
+      transparent_particle_entry entry;
+      entry.depth = base_depth;
+      entry.tex = image->albedo;
+      entry.verts[0] = {c1.x, c1.y, image->uv.min.x, image->uv.min.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+      entry.verts[1] = {c2.x, c2.y, image->uv.max.x, image->uv.min.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+      entry.verts[2] = {c3.x, c3.y, image->uv.max.x, image->uv.max.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+      entry.verts[3] = {c4.x, c4.y, image->uv.min.x, image->uv.max.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+      out.push_back(entry);
     });
   });
 }
@@ -1873,6 +1907,38 @@ gpu_pipeline_desc lighting_pipeline_desc() {
   return desc;
 }
 
+// Milestone (f)'s alpha-blended particle pass: depth-tests (not writes)
+// against the geometry pass's reused depth attachment (occluded by opaque
+// scene geometry) and blends onto the lighting pass's already-composited
+// 1-color target (loaded, not cleared) -- see render_viewport_deferred()'s
+// particle-pass call site for the begin_gpu_pass()/gpu_pass_desc wiring
+// that makes this depth/color reuse work.
+gpu_pipeline_desc particle_pipeline_desc() {
+  gpu_pipeline_desc desc;
+  desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
+  desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
+#ifdef GENIE_SDL3_GPU_ENABLED
+  desc.vertex_shader.bytecode = particle_vert_spv();
+  desc.fragment_shader.bytecode = particle_frag_spv();
+#endif
+#ifdef GENIE_WEB_DEFERRED_ENABLED
+  desc.vertex_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kParticleVertSrc);
+  desc.fragment_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kParticleFragSrc);
+#endif
+  desc.fragment_shader.sampler_count = 1; // albedo only -- unlit (src/particle/DESIGN.md).
+  desc.vertex_layout = {
+      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(particle_vertex, x))},
+      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(particle_vertex, u))},
+      {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(particle_vertex, r))},
+  };
+  desc.vertex_stride = sizeof(particle_vertex);
+  desc.color_target_count = 1;
+  desc.depth_test = true;
+  desc.depth_write = false;
+  desc.blend_enabled = true;
+  return desc;
+}
+
 #endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED
 
 } // namespace
@@ -2067,26 +2133,36 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
 
       ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(tint_r, tint_g, tint_b, tint_a));
 
-      layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint});
+      // Same "read the object's own PoseComponent::depth, 0 if absent"
+      // source render_viewport_deferred() already uses for its own quads --
+      // see forward_quad_draw::depth's doc comment.
+      component* pose_comp = obj->find_component("PoseComponent"_key);
+      float depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+
+      layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint, depth});
     }
 
     if (gs.particle_manager)
       append_particle_quads_forward(r, lyr, *am, s, *gs.particle_manager, camera_rect, to_screen, layer_quads);
 
-    // Group by texture within this layer before emitting: ImGui's own
-    // ImDrawList already merges consecutive AddImageQuad calls sharing one
-    // texture into a single ImDrawCmd, but the quad-tree query above
-    // returns cells in an order arbitrary with respect to texture. With
-    // atlases in place, most objects legitimately share a handful of page
-    // textures, so a deliberate sort here collapses this layer's draw
-    // commands to roughly its distinct page count instead of leaving that
-    // to incidental traversal order. Safe across the *whole* layer, not
-    // just adjacent cells: DESIGN.md §5 already documents "objects within
-    // one layer render in no particular guaranteed order" -- only layer
-    // order itself (untouched by this sort) is a real compositing
-    // guarantee in the forward path, which has no depth buffer.
-    std::stable_sort(layer_quads.begin(), layer_quads.end(),
-        [](const forward_quad_draw& a, const forward_quad_draw& b) { return a.tex < b.tex; });
+    // Primary sort: back-to-front by depth (descending), so overlapping
+    // transparent quads within this layer -- particles, in practice, since
+    // ordinary opaque mesh quads don't care about draw order -- composite
+    // correctly via ImDrawList's own alpha blending (milestone (f);
+    // src/particle/DESIGN.md). Secondary sort (ties only, the common case
+    // for same-depth opaque mesh quads sharing a page): by texture, so
+    // ImGui's own ImDrawList still merges consecutive AddImageQuad calls
+    // sharing one texture into a single ImDrawCmd -- preserves the batching
+    // benefit the texture-only sort used to provide, without breaking
+    // painter's-algorithm correctness for overlapping transparent ones.
+    // Safe across the *whole* layer, not just adjacent cells: DESIGN.md §5
+    // already documents "objects within one layer render in no particular
+    // guaranteed order" beyond what this sort now imposes -- only layer
+    // order itself (untouched by this sort) is a real compositing guarantee
+    // otherwise, in the forward path's ImDrawList-based compositing.
+    std::stable_sort(layer_quads.begin(), layer_quads.end(), [](const forward_quad_draw& a, const forward_quad_draw& b) {
+      return a.depth != b.depth ? a.depth > b.depth : a.tex < b.tex;
+    });
     for (const auto& q : layer_quads)
       draw_list.AddImageQuad(q.tex, q.p1, q.p2, q.p3, q.p4, q.uv1, q.uv2, q.uv3, q.uv4, q.tint);
   });
@@ -2298,6 +2374,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // batch after the walk below finishes.
   std::unordered_map<geometry_batch_key, std::vector<geometry_batch>, geometry_batch_key_hash> batches;
 
+  // Milestone (f): collected across the *whole* scene like `batches` above,
+  // but kept as a flat, order-preserving vector rather than folded into
+  // `batches` -- particles render in a separate, later, alpha-blended pass
+  // (after the lighting composite, see this function's particle-pass call
+  // site below), not the opaque geometry pass `batches` feeds.
+  std::vector<transparent_particle_entry> transparent_particles;
+
   asset_manager* am = gs.asset_manager.get();
 
   // Animation (DESIGN.md §19.3): see render_viewport_forward()'s identical
@@ -2432,8 +2515,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
 
     if (gs.particle_manager) {
-      append_particle_quads_deferred(r, lyr, *am, s, *gs.particle_manager, camera_rect, camera_x, camera_y,
-          camera_zoom, width, height, default_geom_pipeline, flat_normal, zero_depth, batches);
+      append_particle_quads_transparent(r, lyr, *am, s, *gs.particle_manager, camera_rect, camera_x, camera_y,
+          camera_zoom, width, height, transparent_particles);
     }
   });
 
@@ -2472,6 +2555,63 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       sizeof(uniforms));
 
   gpu->end_gpu_pass();
+
+  // Milestone (f): alpha-blended particle pass, after the lighting
+  // composite -- see particle_pipeline_desc()'s doc comment for why
+  // (occluded by, but never occluding, opaque scene geometry) and
+  // gpu_pass_desc::load_existing_color/depth_source for how this composites
+  // onto lit_targets (the *same* cached target group the lighting pass just
+  // wrote into, per pass_shape_key()'s shape-only cache key) while
+  // depth-testing against gbuffer's already-populated depth attachment.
+  // This call's position -- after the lighting pass's end_gpu_pass(), before
+  // "scene_rendered" -- is itself the only thing guaranteeing correct
+  // layering on the web backend too; see web_gbuffer_protocol.hpp's
+  // message-order doc comment.
+  if (!transparent_particles.empty()) {
+    // Painter's algorithm, farthest first: particle-vs-particle blending
+    // order comes from this CPU sort; particle-vs-opaque-geometry occlusion
+    // comes independently from the real depth test above, regardless of
+    // draw order.
+    std::stable_sort(transparent_particles.begin(), transparent_particles.end(),
+        [](const transparent_particle_entry& a, const transparent_particle_entry& b) { return a.depth > b.depth; });
+
+    gpu_target_group particle_targets = gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1,
+        /*depth_stencil=*/false, /*load_existing_color=*/true, /*depth_source=*/gbuffer});
+    (void)particle_targets; // Same cached group as lit_targets -- composite_tex below needs no change.
+    gpu_pipeline_id particle_pipeline = gpu->create_gpu_pipeline(particle_pipeline_desc());
+
+    // One draw_gpu() call per maximal run of consecutive same-texture
+    // entries -- never reordered across a depth-sort boundary, unlike
+    // append_geometry_quad()'s free-reorder assumption (not applicable
+    // here, see transparent_particle_entry's doc comment). Same
+    // kMaxQuadsPerBatch limit as append_geometry_quad() (16-bit index
+    // buffer) also starts a fresh run.
+    std::vector<particle_vertex> run_verts;
+    std::vector<uint16_t> run_indices;
+    static constexpr uint16_t kQuadIndexOffsets[6] = {0, 1, 2, 0, 2, 3};
+    ImTextureID run_tex = ImTextureID{};
+    auto flush_run = [&] {
+      if (run_verts.empty())
+        return;
+      gpu->draw_gpu(particle_pipeline, run_verts.data(), static_cast<int>(run_verts.size()), run_indices.data(),
+          static_cast<int>(run_indices.size()), {run_tex});
+      run_verts.clear();
+      run_indices.clear();
+    };
+    for (const transparent_particle_entry& entry : transparent_particles) {
+      if (entry.tex != run_tex || run_verts.size() + 4 > kMaxQuadsPerBatch * 4) {
+        flush_run();
+        run_tex = entry.tex;
+      }
+      auto base = static_cast<uint16_t>(run_verts.size());
+      run_verts.insert(run_verts.end(), std::begin(entry.verts), std::end(entry.verts));
+      for (uint16_t offset : kQuadIndexOffsets)
+        run_indices.push_back(static_cast<uint16_t>(base + offset));
+    }
+    flush_run();
+
+    gpu->end_gpu_pass();
+  }
 
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_rendered"_key});

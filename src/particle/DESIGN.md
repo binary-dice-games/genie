@@ -13,7 +13,7 @@ adds that capability to genie as a gameplay subsystem in the usual shape:
 `particle_attractor_component`, and `particle_force_field_component` are pure
 bison-field config attached to scene objects.
 
-**Status: milestones (a)-(e).** (a) added fixed (non-random) spawning,
+**Status: milestones (a)-(f).** (a) added fixed (non-random) spawning,
 straight-line motion, fixed lifetime, rendered by reusing the existing
 opaque quad-batching paths. (b) adds per-spawn randomness (`seeded_rng`,
 `src/math/random.hpp`) over life/size/tint/speed/direction. (c) adds
@@ -22,11 +22,13 @@ tint/sprite-over-lifetime curves (`float_curve`/`color4_curve`,
 (`particle_attractor_component`/`particle_force_field_component`). (e) adds
 world-space bounds (`"bounds"`/`"bounds_mode"`) and optional Box2D collision
 (`"collide_with_geometry"`/`"collision_bounce"`, via a new
-`physics_manager::query_static_overlap()`). Remaining milestones: a real
-alpha-blended, depth-sorted rendering pass, and Inspector curve-editing UI.
-Each is a self-contained addition to the same manager/component shape
-established here — this document is extended alongside them rather than
-rewritten.
+`physics_manager::query_static_overlap()`). (f) replaces the opaque-batching
+rendering stopgap with a real alpha-blended, depth-sorted pass in both
+render modes — see "Rendering integration & scope" below, now describing
+the real pass rather than flagging it as future work. Remaining milestone:
+Inspector curve-editing UI. Each is a self-contained addition to the same
+manager/component shape established here — this document is extended
+alongside them rather than rewritten.
 
 ## `particle_emitter_component`
 
@@ -345,25 +347,51 @@ dependency in this engine already uses.
 Unlike every other renderable component, one `particle_emitter_component`
 produces *many* draw quads (one per live particle), not one quad per mesh
 cell — so particles are not inserted into `layer`'s quad-tree culling index
-the way `MeshComponent` cells are. Instead, `genie_ui_renderer.cpp` adds a
-second per-layer walk:
+the way `MeshComponent` cells are. `genie_ui_renderer.cpp` collects them via
+a second per-layer walk, but — as of milestone (f) — renders them through a
+**separate, real alpha-blended pass**, not folded into the opaque mesh-quad
+batching milestones (a)-(e) rode as a stopgap:
 
-- `append_particle_quads_forward()` — called from `render_viewport_forward()`
-  right after its per-layer mesh-cell loop, before that layer's
-  texture-sort/emit step. Walks the layer's `for_each_descendant()` for
-  `ParticleEmitterComponent`s, then for each live particle builds one
-  `forward_quad_draw` (with a per-particle camera-rect AABB cull, since
-  particles have no spatial index of their own to query) and appends it
-  into the same `layer_quads` vector the mesh-cell loop already fills — so
-  particles are swept up by the existing texture sort and `AddImageQuad`
-  emission unchanged.
-- `append_particle_quads_deferred()` — the deferred-path counterpart, called
-  from `render_viewport_deferred()` right after its per-layer mesh-cell loop.
-  Builds one `geometry_vertex` quad per live particle through the fixed
-  (unshaded) geometry pipeline and appends it into the same `batches` map the
-  mesh-cell loop already fills, via the existing `append_geometry_quad()` —
-  so particles ride the same one-draw-call-per-batch machinery proven at up
-  to 16000 quads/batch (`src/render/DESIGN.md`).
+- **Forward path**: `append_particle_quads_forward()`, called from
+  `render_viewport_forward()` right after its per-layer mesh-cell loop,
+  before that layer's sort/emit step. Walks the layer's
+  `for_each_descendant()` for `ParticleEmitterComponent`s, then for each
+  live particle builds one `forward_quad_draw` (with a per-particle
+  camera-rect AABB cull, since particles have no spatial index of their own
+  to query) and appends it into the same `layer_quads` vector the mesh-cell
+  loop already fills. `forward_quad_draw` now also carries a `depth`
+  (`PoseComponent::"depth"`, populated for mesh quads too as of milestone
+  (f)); the per-layer sort primary-sorts descending by depth (secondary,
+  ties-only, by texture — preserving the old texture-batching benefit for
+  same-depth opaque quads) before emitting via `AddImageQuad`, which already
+  alpha-blends correctly via `ImDrawList`'s own compositing — the forward
+  path only needed this depth *sort*, not a rendering-model change.
+- **Deferred path**: `append_particle_quads_transparent()`, called from the
+  same per-layer position, collects one `particle_vertex` quad (`x,y,u,v,
+  depth,r,g,b,a` — the deferred path's first vertex-color field, finally
+  carrying `particle_draw_info::tint`) per live particle into a flat,
+  scene-wide `std::vector<transparent_particle_entry>` — order-preserving,
+  unlike the opaque-quad `batches` map, since particle-vs-particle blending
+  needs a real sort, not free reordering. After the whole scene's layers are
+  walked (and the opaque geometry + lighting passes both run and end
+  unchanged), `render_viewport_deferred()`:
+  1. `std::stable_sort`s the collected particles descending by depth
+     (painter's algorithm, farthest first).
+  2. Opens a new GPU pass via `begin_gpu_pass(gpu_pass_desc{width, height,
+     /*color_count=*/1, /*depth_stencil=*/false, /*load_existing_color=*/
+     true, /*depth_source=*/gbuffer})` — `load_existing_color`/`depth_source`
+     are new `gpu_pass_desc` fields (milestone (f)): the pass composites onto
+     (not clears) the lighting pass's already-written 1-color target — the
+     *same* cached target group, since the shape matches — while
+     depth-testing against the geometry pass's already-populated
+     depth-stencil attachment instead of allocating its own.
+  3. Draws one `draw_gpu()` call per maximal run of consecutive same-texture
+     particles (never reordered across a depth-sort boundary, unlike
+     `append_geometry_quad()`'s free-reorder assumption), through
+     `particle_pipeline_desc()`'s pipeline (`depth_test=true,
+     depth_write=false, blend_enabled=true` — occluded by opaque scene
+     geometry, never occluding it or writing over the depth buffer other
+     particles/geometry still need).
 
 Both call `resolve_particle_image()` (mirrors `resolve_animated_mesh_image()`'s
 shape, minus the `animation_manager` indirection) **per particle**, not once
@@ -377,20 +405,37 @@ alternative (resolving once per emitter, as milestones (a)/(b) did) would
 force every particle from one emitter to show the identical frame,
 defeating the point of a per-particle frame curve.
 
-**Known limitation, accepted through the "reuse existing opaque batching"
-milestones**: `geometry_vertex` has no per-vertex color, so a particle's
-sampled tint has no visual effect in the *deferred* path (only the forward
-path's per-vertex `ImU32` tint applies it). Every particle from one emitter
-also shares one depth (`PoseComponent::"depth"` of the *emitter* object, not
-a genuine per-particle depth), and there is no back-to-front alpha blending
-in the deferred geometry pass at all — overlap correctness there still comes
-entirely from the real depth test, exactly as it does for ordinary opaque
-mesh quads (`src/render/DESIGN.md`). A later milestone replaces this with a
-dedicated alpha-blended pass (new blend-pipeline support in both GPU
-backends, per-vertex tint, and a CPU back-to-front sort) — deliberately kept
-separate from the spawn/simulation milestones above so simulation behavior
-can be built and tested independently of that larger, riskier rendering
-change.
+**Accepted trade-off, confirmed with the user before implementing**:
+deferred-mode particles render **unlit** (tint × sampled texture only, no
+per-pixel scene lighting) — `particle_pipeline_desc()`'s fragment shader
+never samples the lighting pass's light data. Pre-(f), particles
+accidentally looked lit by riding the opaque G-buffer; real alpha blending
+after a deferred lighting composite is the standard trade-off for
+transparency in any deferred renderer (lit transparency needs forward+-style
+extra work, out of scope here). The forward path is unaffected (it was
+never deferred-lit to begin with).
+
+**Remaining known limitation**: every particle from one emitter still shares
+one depth (`PoseComponent::"depth"` of the *emitter* object, not a genuine
+per-particle depth) — an accepted v1 approximation for the CPU sort in both
+paths, same scope cut milestones (a)-(e) already made for this same value.
+Genuine per-particle depth is future work, not scoped to any milestone yet.
+
+The wire protocol (`src/render/web_gbuffer_protocol.hpp`) gained a third
+message type, `PARTICLE_DRAW = 0x32` (`gbuffer_particle_vertex`/
+`gbuffer_particle_draw`, encode/decode mirroring `GEOMETRY_DRAW`'s exact
+shape plus a `depth_source_group_id` field), and `web_deferred_renderer`
+gained a third `pipeline_kind::particle`, disambiguated from `lighting` (both
+use `color_target_count == 1`) by the new `gpu_pipeline_desc::blend_enabled`
+field. `resources/embedded/web_deferred/client.js`'s `renderParticleDraw()`
+temporarily reattaches the geometry pass's depth-stencil renderbuffer to the
+lit-result group's FBO for the occlusion test (a renderbuffer object can be
+bound to more than one FBO in WebGL2), detaching it again afterward so a
+later, unrelated draw into that FBO isn't surprised by a dangling
+attachment. Message send order alone (`PARTICLE_DRAW` sent after
+`LIGHTING_DRAW` for the same frame, both handled synchronously, not
+rAF-deferred) is what guarantees correct layering on the web backend — see
+that file's dispatch-switch comment.
 
 ## See also
 
