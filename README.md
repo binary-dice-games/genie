@@ -250,8 +250,11 @@ tint/sprite-over-lifetime curves (a new `float_curve`/`color4_curve`,
 fade/shift to a different tint or sprite by a given age -- plus point/line
 `ParticleAttractorComponent`s and a `ParticleForceFieldComponent` (wind,
 with optional per-tick turbulence) that pull, push, and blow every live
-particle in the scene. World bounds/collision, real alpha-blended
-rendering, and Inspector curve editing land in later milestones. See
+particle in the scene, world-space bounds (kill or clamp a particle that
+leaves the play area), and optional Box2D collision (a new
+`physics_manager::query_static_overlap()`) that bounces particles off
+static/dynamic bodies in the scene. Real alpha-blended rendering and
+Inspector curve editing land in later milestones. See
 [src/particle/DESIGN.md](src/particle/DESIGN.md).
 
 See [DESIGN.md](DESIGN.md) for the full architecture (with links to each

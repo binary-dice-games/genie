@@ -12,6 +12,7 @@
 #include "src/math/color.hpp"
 #include "src/math/random.hpp"
 #include "src/math/vec2.hpp"
+#include "src/physics/physics_manager.hpp"
 
 #include "src/bison/bison_object.hpp"
 
@@ -44,10 +45,15 @@ using particle_manager_ptr = std::shared_ptr<particle_manager>;
  * One instance is created per session (mirrors `asset_manager`/
  * `scene_manager`/.../`animation_manager`) and reachable as
  * `genie::context::particle_manager`. Takes the session's `event_manager`
- * (to publish `"particle_burst_complete"`) and `asset_manager` (to resolve
- * `"sprite_animation"`'s atlas frame list, milestone (c)) as constructor
- * dependencies, mirroring `animation_manager::instantiate(events, assets)`'s
- * identical sibling-manager-dependency shape.
+ * (to publish `"particle_burst_complete"`), `asset_manager` (to resolve
+ * `"sprite_animation"`'s atlas frame list, milestone (c)), and
+ * `physics_manager` (to resolve `"collide_with_geometry"` bounces against
+ * Box2D, milestone (e)) as constructor dependencies, mirroring
+ * `animation_manager::instantiate(events, assets)`'s identical
+ * sibling-manager-dependency shape. `physics_manager` is nullable --
+ * `"collide_with_geometry"` silently no-ops without it, the same
+ * guarded-absence convention every cross-manager dependency in this engine
+ * already uses.
  *
  * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
  * both `render_viewport_forward()`/`render_viewport_deferred()`
@@ -64,12 +70,15 @@ using particle_manager_ptr = std::shared_ptr<particle_manager>;
 class particle_manager : public bison::dynamic {
  public:
   /// @brief Construct a new instance (no RMI methods to register on the
-  ///        prototype).
-  static particle_manager_ptr instantiate(event_manager_ptr events, asset_manager_ptr assets);
+  ///        prototype). @p physics may be null (see the class doc comment).
+  static particle_manager_ptr instantiate(
+      event_manager_ptr events, asset_manager_ptr assets, physics_manager_ptr physics);
 
   /// @brief Construct from a bison base object, the session's event
-  ///        manager, and its asset manager.
-  particle_manager(bison::dynamic&& base, event_manager_ptr events, asset_manager_ptr assets);
+  ///        manager, its asset manager, and its physics manager (may be
+  ///        null -- see the class doc comment).
+  particle_manager(
+      bison::dynamic&& base, event_manager_ptr events, asset_manager_ptr assets, physics_manager_ptr physics);
 
   /**
    * @brief Spawn and advance every `particle_emitter_component` in @p sc by
@@ -170,13 +179,14 @@ class particle_manager : public bison::dynamic {
 
   event_manager_ptr events_;
   asset_manager_ptr assets_;
+  physics_manager_ptr physics_;
 
   std::unordered_map<bison::key_t, emitter_track, bison::key_t, bison::key_t> tracks_;
   std::chrono::steady_clock::time_point last_tick_;
   bool has_last_tick_ = false;
 
   void step_scene(scene& sc, float dt);
-  void advance(bison::key_t id, object& obj, particle_emitter_component& emitter, float dt,
+  void advance(bison::key_t id, object& obj, particle_emitter_component& emitter, float dt, scene& sc,
       const std::vector<live_attractor>& attractors, const std::vector<live_wind>& winds);
   void fire_drained_event(object& obj, bison::key_t id);
 };

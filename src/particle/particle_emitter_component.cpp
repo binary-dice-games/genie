@@ -142,6 +142,40 @@ void register_particle_emitter_component() {
           attr<Description>("Whether spawning is active. False stops new spawns; already-live "
                             "particles keep simulating until they expire."),
           attr<Category>("Spawning")});
+  proto->addField(
+      "bounds"_key,
+      field{
+          std::vector<float>{-1000.0f, -1000.0f, 1000.0f, 1000.0f},
+          attr<DisplayName>("Bounds"),
+          attr<Description>("World-space play area a particle's position is checked against every "
+                            "tick; see Bounds Mode for what happens on exit."),
+          attr<Category>("Bounds")});
+  proto->addField(
+      "bounds_mode"_key,
+      field{
+          "Kill"_key,
+          attr<DisplayName>("Bounds Mode"),
+          attr<Description>("\"Kill\" removes a particle the tick it leaves Bounds. \"Clamp\" keeps "
+                            "it at the boundary instead, zeroing the outward component of its "
+                            "velocity."),
+          attr<Category>("Bounds")});
+  proto->addField(
+      "collide_with_geometry"_key,
+      field{
+          false,
+          attr<DisplayName>("Collide With Geometry"),
+          attr<Description>("When true, each live particle is checked every tick against the "
+                            "scene's Box2D physics world and bounces off any overlapping body. "
+                            "Opt-in due to the extra per-particle query cost."),
+          attr<Category>("Collision")});
+  proto->addField(
+      "collision_bounce"_key,
+      field{
+          float{0.5f},
+          attr<DisplayName>("Collision Bounce"),
+          attr<Description>("Restitution multiplier applied to a particle's reflected velocity on "
+                            "collision."),
+          attr<Category>("Collision")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Emitter Component"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Spawns particles at this object's world position, simulated by "

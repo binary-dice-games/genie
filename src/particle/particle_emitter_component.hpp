@@ -9,6 +9,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
+#include "src/math/rect.hpp"
 #include "src/scene/component.hpp"
 
 #include <memory>
@@ -20,9 +21,10 @@ namespace bdg::genie {
  * @brief Spawns particles at this object's world position, simulated by
  * `particle_manager` (DESIGN.md -- particle subsystem).
  *
- * **Milestone (c) field set** -- adds tint/sprite-over-lifetime curves on
- * top of milestone (b)'s spawn randomness. Later milestones extend this
- * schema (attractors, bounds/collision) without removing anything below.
+ * **Milestone (e) field set** -- adds world-space bounds and optional
+ * Box2D collision on top of milestone (d)'s attractors/wind. Later
+ * milestones extend this schema (Inspector curve editing) without removing
+ * anything below.
  * Every "value + variance" field below is a `vec2` packing `(min, max)` --
  * one call to `particle_manager`'s `seeded_rng` per spawned particle picks a
  * value uniformly within that range (`min == max`, every field's default,
@@ -81,6 +83,21 @@ namespace bdg::genie {
  *  - `"playing"` (`bool`, default `true`) -- whether spawning is active.
  *    Setting to `false` stops new spawns; already-live particles keep
  *    simulating until they expire.
+ *  - `"bounds"` (`rect` via `rect_field_view`, default
+ *    `{{-1000,-1000},{1000,1000}}`) -- world-space play area a particle's
+ *    position is checked against every tick (`"bounds_mode"` decides what
+ *    happens on exit). A generous default, not the engine's own unrelated
+ *    `layer.hpp` world extent.
+ *  - `"bounds_mode"` (`key_t`, default `"Kill"_key`) -- `"Kill"_key` removes
+ *    a particle the tick it leaves `"bounds"`; `"Clamp"_key` keeps it at the
+ *    boundary instead, zeroing the outward component of its velocity.
+ *  - `"collide_with_geometry"` (`bool`, default `false`) -- when true, each
+ *    live particle is checked every tick against `physics_manager`'s Box2D
+ *    world (`query_static_overlap()`) and bounces off any overlapping body.
+ *    Opt-in: the extra query is only worth paying for emitters that need
+ *    it.
+ *  - `"collision_bounce"` (`float`, default `0.5`) -- restitution
+ *    multiplier applied to a particle's reflected velocity on collision.
  *
  * **Holds zero live particle state** -- no particle positions/velocities/
  * ages are stored here, the same "component is pure config, manager owns

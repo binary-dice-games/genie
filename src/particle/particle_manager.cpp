@@ -58,13 +58,18 @@ vec2 closest_point_on_segment(vec2 a, vec2 b, vec2 p) {
 
 } // namespace
 
-particle_manager_ptr particle_manager::instantiate(event_manager_ptr events, asset_manager_ptr assets) {
-  return std::make_shared<particle_manager>(
-      dynamic::instantiate("genie"_key, "__GenieParticleManager"_key), std::move(events), std::move(assets));
+particle_manager_ptr particle_manager::instantiate(
+    event_manager_ptr events, asset_manager_ptr assets, physics_manager_ptr physics) {
+  return std::make_shared<particle_manager>(dynamic::instantiate("genie"_key, "__GenieParticleManager"_key),
+      std::move(events), std::move(assets), std::move(physics));
 }
 
-particle_manager::particle_manager(dynamic&& base, event_manager_ptr events, asset_manager_ptr assets)
-    : dynamic(std::move(base)), events_(std::move(events)), assets_(std::move(assets)) {}
+particle_manager::particle_manager(
+    dynamic&& base, event_manager_ptr events, asset_manager_ptr assets, physics_manager_ptr physics)
+    : dynamic(std::move(base)),
+      events_(std::move(events)),
+      assets_(std::move(assets)),
+      physics_(std::move(physics)) {}
 
 void particle_manager::fire_drained_event(object& obj, key_t id) {
   // Direct bison method call -- an object "registers" for this purely by
@@ -77,7 +82,7 @@ void particle_manager::fire_drained_event(object& obj, key_t id) {
     events_->send("particle_burst_complete"_key, id, dynamic_ptr{key_t{0U}, {}});
 }
 
-void particle_manager::advance(key_t id, object& obj, particle_emitter_component& emitter, float dt,
+void particle_manager::advance(key_t id, object& obj, particle_emitter_component& emitter, float dt, scene& sc,
     const std::vector<live_attractor>& attractors, const std::vector<live_wind>& winds) {
   auto [it, inserted] = tracks_.try_emplace(id);
   emitter_track& track = it->second;
@@ -137,6 +142,13 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
   float_curve frame_curve(as_array<vec2>(emitter["frame_curve"_key]), curve_interpolation::step);
   color4_curve tint_curve(as_array<color_curve_key>(emitter["tint_curve"_key]), curve_interpolation::linear);
 
+  // Bounds/collision config, read once per emitter per tick like the curves
+  // above, not per particle.
+  rect bounds = as_vector<rect>(emitter["bounds"_key]);
+  key_t bounds_mode = emitter.get_as<key_t>("bounds_mode"_key, "Kill"_key);
+  bool collide_with_geometry = emitter.get_as<bool>("collide_with_geometry"_key, false);
+  float collision_bounce = emitter.get_as<float>("collision_bounce"_key, 0.5f);
+
   for (size_t i = 0; i < track.particles.size();) {
     live_particle& p = track.particles[i];
     p.age += dt;
@@ -166,6 +178,50 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
     p.velocity += accel * dt;
 
     p.position += p.velocity * dt;
+
+    // Collision runs before bounds so a bounce this tick still gets
+    // clamped/killed the same tick if it also crosses the bounds edge.
+    // Query radius uses the particle's own half-size as a reasonable
+    // visual-footprint approximation. See physics_manager::
+    // query_static_overlap()'s doc comment for the one-frame-lag caveat
+    // (this tick's query reads last tick's Box2D state).
+    if (collide_with_geometry && physics_) {
+      vec2 body_center;
+      if (physics_->query_static_overlap(sc, p.position, p.size * 0.5f, body_center)) {
+        vec2 n = p.position - body_center;
+        float len = n.length();
+        if (len > 1e-6f) {
+          n = n / len;
+          p.velocity = (p.velocity - n * (2.0f * p.velocity.dot(n))) * collision_bounce;
+        }
+      }
+    }
+
+    if (bounds_mode.id == "Kill"_key.id) {
+      if (!bounds.contains(p.position)) {
+        track.particles[i] = track.particles.back();
+        track.particles.pop_back();
+        continue;
+      }
+    } else { // "Clamp"_key
+      if (p.position.x < bounds.min.x) {
+        p.position.x = bounds.min.x;
+        p.velocity.x = std::max(p.velocity.x, 0.0f);
+      }
+      if (p.position.x > bounds.max.x) {
+        p.position.x = bounds.max.x;
+        p.velocity.x = std::min(p.velocity.x, 0.0f);
+      }
+      if (p.position.y < bounds.min.y) {
+        p.position.y = bounds.min.y;
+        p.velocity.y = std::max(p.velocity.y, 0.0f);
+      }
+      if (p.position.y > bounds.max.y) {
+        p.position.y = bounds.max.y;
+        p.velocity.y = std::min(p.velocity.y, 0.0f);
+      }
+    }
+
     p.display_tint = p.base_tint * tint_curve.evaluate_or_identity(p.age);
     if (frames.empty()) {
       p.sprite_frame_name.clear();
@@ -232,7 +288,7 @@ void particle_manager::step_scene(scene& sc, float dt) {
         return;
       key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
       seen_ids.insert(id);
-      advance(id, obj, *emitter, dt, attractors, winds);
+      advance(id, obj, *emitter, dt, sc, attractors, winds);
     });
   });
 

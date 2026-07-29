@@ -13,15 +13,17 @@ adds that capability to genie as a gameplay subsystem in the usual shape:
 `particle_attractor_component`, and `particle_force_field_component` are pure
 bison-field config attached to scene objects.
 
-**Status: milestones (a)-(d).** (a) added fixed (non-random) spawning,
+**Status: milestones (a)-(e).** (a) added fixed (non-random) spawning,
 straight-line motion, fixed lifetime, rendered by reusing the existing
 opaque quad-batching paths. (b) adds per-spawn randomness (`seeded_rng`,
 `src/math/random.hpp`) over life/size/tint/speed/direction. (c) adds
 tint/sprite-over-lifetime curves (`float_curve`/`color4_curve`,
 `src/math/curve.hpp`). (d) adds point/line attractors and wind
-(`particle_attractor_component`/`particle_force_field_component`). Remaining
-milestones: world bounds and Box2D collision, and finally a real
-alpha-blended, depth-sorted rendering pass plus Inspector curve-editing UI.
+(`particle_attractor_component`/`particle_force_field_component`). (e) adds
+world-space bounds (`"bounds"`/`"bounds_mode"`) and optional Box2D collision
+(`"collide_with_geometry"`/`"collision_bounce"`, via a new
+`physics_manager::query_static_overlap()`). Remaining milestones: a real
+alpha-blended, depth-sorted rendering pass, and Inspector curve-editing UI.
 Each is a self-contained addition to the same manager/component shape
 established here — this document is extended alongside them rather than
 rewritten.
@@ -95,6 +97,23 @@ default) reproduces milestone (a)'s exact fixed behavior:
   unchanged; spread is opt-in.
 - `"playing"` (`bool`) — whether spawning is active. `false` stops new
   spawns; already-live particles keep simulating until they expire.
+- `"bounds"` (`rect` via the new `rect_field_view`, default
+  `{{-1000,-1000},{1000,1000}}`) — world-space play area a particle's
+  position is checked against every tick; a generous default "play area",
+  not the engine's own unrelated `layer.hpp` world extent.
+- `"bounds_mode"` (`key_t`, default `"Kill"_key`) — `"Kill"_key` removes a
+  particle the tick it leaves `"bounds"`; `"Clamp"_key` keeps it at the
+  boundary instead, zeroing the outward component of its velocity. `Wrap`/
+  `Bounce` bounds modes are flagged as straightforward future values, not
+  built — both need no extra state, but weren't part of the requested v1
+  scope.
+- `"collide_with_geometry"` (`bool`, default `false`) — when true, each live
+  particle is checked every tick against the scene's Box2D physics world
+  (`physics_manager::query_static_overlap()`) and bounces off any
+  overlapping body. Opt-in: the extra per-particle query is only worth
+  paying for emitters that actually need it.
+- `"collision_bounce"` (`float`, default `0.5`) — restitution multiplier
+  applied to a particle's reflected velocity on collision.
 
 **Holds zero live particle state** — no particle positions/velocities/ages
 are stored here, the same "component is pure config, manager owns live
@@ -173,6 +192,50 @@ before `p += v*dt`):
   per-emitter RNG" pattern spawn-time variance already established in
   milestone (b)).
 
+### Bounds & collision (`particle_manager::advance()`)
+
+Inside `advance()`'s per-particle aging loop, immediately after integrating
+position (`p.position += p.velocity * dt`) and before evaluating the
+tint/frame curves, each particle is checked against collision, then bounds —
+in that order, so a bounce that also crosses the bounds edge this same tick
+still gets clamped/killed rather than surviving one extra tick outside
+`"bounds"`:
+
+- **Collision** (only if `"collide_with_geometry"` is true and
+  `particle_manager` was constructed with a non-null `physics_manager`):
+  `physics_manager::query_static_overlap(sc, p.position, p.size * 0.5f,
+  body_center)` — the particle's own half-size is used as the query radius,
+  a reasonable visual-footprint approximation. On a hit, velocity reflects
+  around the approximate surface normal `normalize(p.position -
+  body_center)`: `v' = (v - n * (2 * dot(v, n))) * collision_bounce`. This
+  reads *last* tick's Box2D state (`particle_manager::tick()` runs before
+  `physics_manager::tick()` in the real per-frame call order) — the same
+  one-frame lag `physics_manager`'s own class doc comment already calls out
+  for cross-manager reads, not a new problem this milestone introduces.
+- **Bounds**: `"bounds_mode" == "Kill"_key` removes the particle
+  (`rect::contains()` false) via the same swap-with-back removal the
+  lifetime-expiry check above it already uses. `"Clamp"_key` instead clamps
+  each axis independently to `"bounds"`'s edge and zeroes only the *outward*
+  component of velocity on that axis (`std::max`/`std::min` against `0`, not
+  a full zero) — so a particle sliding along a clamped edge under an
+  attractor/wind force can still move tangentially, only the component that
+  would carry it further outside is stopped.
+
+`"bounds"`/`"bounds_mode"`/`"collide_with_geometry"`/`"collision_bounce"`
+are read once per emitter per tick, hoisted alongside `frame_curve`/
+`tint_curve`/`frames` above the aging loop — not per particle, since none of
+them depend on any individual particle's state.
+
+`physics_manager::query_static_overlap()` (`src/physics/physics_manager.hpp/
+.cpp`) is a new, `const`, read-only introspection method mirroring
+`debug_live_body_count()`/`debug_body_position()`'s exact
+`impl_->worlds.find(scene_key(sc))` lookup shape, implemented via Box2D's
+`b2World_OverlapAABB()` against a small AABB (`point +/- radius` per axis).
+It matches *any* body — static or dynamic, not filtered to `Static` only —
+and stops at the first hit ("any overlap", not "every overlap"); a v1
+simplification the doc comment flags as upgradeable later (a `Static`-only
+filter, a true surface-normal query) without an API change.
+
 ## Curve primitives (`src/math/curve.hpp`)
 
 `float_curve` and `color4_curve` are genie's first curve/keyframe
@@ -208,11 +271,14 @@ directly), so its empty-curve default must be a no-op, not black.
 as `genie::context::particle_manager` — the exact shape
 `animation_manager.hpp`'s own class doc comment describes (no pimpl needed;
 particle simulation is pure genie math, no third-party dependency). Takes
-`event_manager` and, as of milestone (c), `asset_manager` (to resolve
-`"sprite_animation"`'s atlas frame list) as constructor dependencies,
-mirroring `animation_manager::instantiate(events, assets)`'s identical
-shape — `physics_manager` is added as a third dependency in a later
-milestone (Box2D collision).
+`event_manager`, `asset_manager` (as of milestone (c), to resolve
+`"sprite_animation"`'s atlas frame list), and, as of milestone (e),
+`physics_manager` (to resolve `"collide_with_geometry"` bounces against
+Box2D) as constructor dependencies, mirroring
+`animation_manager::instantiate(events, assets)`'s identical shape.
+`physics_manager` is nullable — `"collide_with_geometry"` silently no-ops
+without it, the same guarded-absence convention every cross-manager
+dependency in this engine already uses.
 
 - **Live state**: `tracks_`, an `unordered_map<key_t, emitter_track>` keyed
   by the emitter object's `"id"` field — the same flat, session-global

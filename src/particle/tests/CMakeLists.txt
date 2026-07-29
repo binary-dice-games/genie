@@ -1,1 +1,1 @@
-genie_add_test(genie_particle_tests test_particle_manager.cpp test_particle_attractor.cpp)
+genie_add_test(genie_particle_tests test_particle_manager.cpp test_particle_attractor.cpp test_particle_bounds.cpp)

@@ -48,7 +48,7 @@ struct ParticleAttractorTest : public ::testing::Test {
     auto resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
     assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
     events = genie::event_manager::instantiate();
-    particle_mgr = genie::particle_manager::instantiate(events, assets);
+    particle_mgr = genie::particle_manager::instantiate(events, assets, nullptr);
   }
 
   static std::pair<genie::scene_ptr, std::shared_ptr<genie::layer>> make_scene() {

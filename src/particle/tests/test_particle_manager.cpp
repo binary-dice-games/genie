@@ -61,7 +61,7 @@ struct ParticleManagerTest : public ::testing::Test {
     resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
     assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
     events = genie::event_manager::instantiate();
-    particle_mgr = genie::particle_manager::instantiate(events, assets);
+    particle_mgr = genie::particle_manager::instantiate(events, assets, nullptr);
   }
 
   void write_particle_atlas() {
@@ -354,8 +354,8 @@ TEST_F(ParticleManagerTest, SameEmitterIdProducesIdenticalSpawnSequence) {
   lyr_b->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj_b)});
   (*obj_b)["id"_key] = bdg::bison::key_t{777U}; // Same id as obj_a.
 
-  auto mgr_a = genie::particle_manager::instantiate(events, assets);
-  auto mgr_b = genie::particle_manager::instantiate(events, assets);
+  auto mgr_a = genie::particle_manager::instantiate(events, assets, nullptr);
+  auto mgr_b = genie::particle_manager::instantiate(events, assets, nullptr);
   mgr_a->debug_step(*sc_a, 1.0f);
   mgr_b->debug_step(*sc_b, 1.0f);
 

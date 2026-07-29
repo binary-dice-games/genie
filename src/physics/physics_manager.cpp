@@ -72,6 +72,20 @@ key_t scene_key(const scene& sc) {
   return key_t{sc.get_as<std::string>("name"_key, "")};
 }
 
+// query_static_overlap()'s b2World_OverlapAABB callback state -- stops at
+// the first hit ("any overlap", not "every overlap").
+struct overlap_query_result {
+  bool found = false;
+  b2BodyId body{};
+};
+
+bool overlap_callback(b2ShapeId shape_id, void* context) {
+  auto* result = static_cast<overlap_query_result*>(context);
+  result->found = true;
+  result->body = b2Shape_GetBody(shape_id);
+  return false;
+}
+
 // atan2(m10, m00) recovers the rotation angle from a transform2d built by
 // from_trs()/compose() (both only ever combine rotation + scale, never an
 // independent shear) -- see extract_scale()'s sibling doc note.
@@ -627,6 +641,24 @@ float physics_manager::debug_body_rotation(scene& sc, key_t object_id) const {
   if (body_it == world_it->second.bodies.end())
     return 0.0f;
   return b2Rot_GetAngle(b2Body_GetRotation(body_it->second.body));
+}
+
+bool physics_manager::query_static_overlap(scene& sc, vec2 point, float radius, vec2& out_body_center) const {
+  auto world_it = impl_->worlds.find(scene_key(sc));
+  if (world_it == impl_->worlds.end())
+    return false;
+
+  b2AABB aabb{{point.x - radius, point.y - radius}, {point.x + radius, point.y + radius}};
+  overlap_query_result result;
+  // b2Pos origin (large-world coordinate offsetting) -- unused elsewhere in
+  // this codebase, so always {0, 0}.
+  b2World_OverlapAABB(world_it->second.world, b2Vec2{0.0f, 0.0f}, aabb, b2DefaultQueryFilter(), overlap_callback,
+      &result);
+  if (!result.found)
+    return false;
+  b2Vec2 pos = b2Body_GetPosition(result.body);
+  out_body_center = {pos.x, pos.y};
+  return true;
 }
 
 // ── registration ──────────────────────────────────────────────────────────────
