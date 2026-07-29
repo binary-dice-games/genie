@@ -25,6 +25,7 @@
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
 #include "src/particle/particle_attractor_component.hpp"
+#include "src/particle/curve_editor_element.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_force_field_component.hpp"
 #include "src/particle/particle_manager.hpp"
@@ -120,6 +121,7 @@ void register_engine_classes() {
   // runs *after* genie::standalone::start() calls register_engine_classes().
   wish::register_all();
   register_viewport();
+  register_curve_editor_element();
 }
 
 } // namespace bdg::genie

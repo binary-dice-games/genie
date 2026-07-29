@@ -8,6 +8,7 @@
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/particle/particle_emitter_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/object.hpp"
@@ -315,6 +316,63 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
   auto field = find_element(field_path);
   ASSERT_TRUE(field);
   EXPECT_EQ(field->get_as<std::string>("value"_key, ""), "0.000000, 0.000000");
+}
+
+// ── ParticleCurve-tagged fields (milestone (g), src/particle/DESIGN.md) ───────
+
+TEST_F(InspectorWindowTest, ParticleCurveFieldsGetStampedAsCurveEditorNotInputText) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::add_component_command>(ref, "ParticleEmitterComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto frame_curve_path = find_field_path("ParticleEmitterComponent"_key, "Frame Curve (array)");
+  ASSERT_FALSE(frame_curve_path.empty());
+  auto frame_curve_widget = find_element(frame_curve_path);
+  ASSERT_TRUE(frame_curve_widget);
+  EXPECT_EQ(frame_curve_widget->get_as<bison::key_t>(dynamic::CLASS, bison::key_t{}), "CurveEditor"_key);
+  EXPECT_EQ(frame_curve_widget->get_as<int32_t>("value_components"_key, 0), 1);
+  EXPECT_EQ(frame_curve_widget->get_as<int32_t>("stride"_key, 0), 2);
+  EXPECT_EQ(frame_curve_widget->get_as<bison::key_t>("interpolation"_key, bison::key_t{}), "Step"_key);
+  EXPECT_FLOAT_EQ(frame_curve_widget->get_as<float>("domain_max"_key, 0.0f), 5.0f);
+  EXPECT_FLOAT_EQ(frame_curve_widget->get_as<float>("value_min"_key, -1.0f), 0.0f);
+  EXPECT_FLOAT_EQ(frame_curve_widget->get_as<float>("value_max"_key, 0.0f), 16.0f);
+  EXPECT_EQ(
+      frame_curve_widget->get_as<bison::key_t>("target_component_class"_key, bison::key_t{}),
+      "ParticleEmitterComponent"_key);
+  EXPECT_EQ(frame_curve_widget->get_as<bison::key_t>("target_field"_key, bison::key_t{}), "frame_curve"_key);
+  EXPECT_TRUE(frame_curve_widget->get_as<std::vector<float>>("keyframes"_key, {}).empty()); // default is empty.
+
+  auto tint_curve_path = find_field_path("ParticleEmitterComponent"_key, "Tint Curve (array)");
+  ASSERT_FALSE(tint_curve_path.empty());
+  auto tint_curve_widget = find_element(tint_curve_path);
+  ASSERT_TRUE(tint_curve_widget);
+  EXPECT_EQ(tint_curve_widget->get_as<bison::key_t>(dynamic::CLASS, bison::key_t{}), "CurveEditor"_key);
+  EXPECT_EQ(tint_curve_widget->get_as<int32_t>("value_components"_key, 0), 4);
+  EXPECT_EQ(tint_curve_widget->get_as<int32_t>("stride"_key, 0), 5);
+  EXPECT_EQ(tint_curve_widget->get_as<bison::key_t>("interpolation"_key, bison::key_t{}), "Linear"_key);
+  EXPECT_FLOAT_EQ(tint_curve_widget->get_as<float>("value_max"_key, 0.0f), 1.0f);
+}
+
+TEST_F(InspectorWindowTest, ParticleCurveFieldReflectsTheComponentsCurrentKeyframes) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::add_component_command>(ref, "ParticleEmitterComponent"_key));
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  auto* comp = dynamic_cast<genie::particle_emitter_component*>(obj->find_component("ParticleEmitterComponent"_key));
+  ASSERT_NE(comp, nullptr);
+  (*comp)["frame_curve"_key] = std::vector<float>{0.0f, 1.0f, 2.0f, 3.0f};
+
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto frame_curve_path = find_field_path("ParticleEmitterComponent"_key, "Frame Curve (array)");
+  ASSERT_FALSE(frame_curve_path.empty());
+  auto widget = find_element(frame_curve_path);
+  ASSERT_TRUE(widget);
+  EXPECT_EQ(widget->get_as<std::vector<float>>("keyframes"_key, {}), (std::vector<float>{0.0f, 1.0f, 2.0f, 3.0f}));
 }
 
 // ── Object's own class + fields section ──────────────────────────────────────

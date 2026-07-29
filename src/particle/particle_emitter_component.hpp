@@ -9,6 +9,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
+#include "src/math/curve.hpp"
 #include "src/math/rect.hpp"
 #include "src/scene/component.hpp"
 
@@ -18,13 +19,61 @@
 namespace bdg::genie {
 
 /**
+ * @brief Marks a `std::vector<float>` field as a flat `(time, value...)`
+ * keyframe curve the Inspector should stamp a `"CurveEditor"` widget for
+ * (milestone (g)) instead of the generic comma-text editor every other
+ * `std::vector<float>` field gets.
+ *
+ * Carries every display/interaction hint the widget needs, set once per
+ * field at registration time (not auto-derived from the field's current
+ * keyframes -- auto-fit would rescale the plot while a user is actively
+ * dragging, which reads as broken). `domain_max`/`value_min`/`value_max`
+ * bound the widget's visible plot area only, not the underlying data: a
+ * keyframe authored outside this range (e.g. by editing the field some
+ * other way) simply isn't reachable by dragging in the visible area --
+ * accepted as a known v1 limitation, not fixed here.
+ */
+class ParticleCurve : public bison::attribute {
+ public:
+  ParticleCurve(curve_interpolation mode, int32_t value_components, float domain_max, float value_min, float value_max)
+      : mode_(mode),
+        value_components_(value_components),
+        domain_max_(domain_max),
+        value_min_(value_min),
+        value_max_(value_max) {}
+
+  /// @brief Matches the interpolation the field is actually evaluated with
+  ///        at runtime (`particle_manager.cpp`'s hardcoded per-field choice)
+  ///        -- kept here too so the drawn curve visually matches it.
+  curve_interpolation mode() const { return mode_; }
+
+  /// @brief Value channels per keyframe, excluding time -- 1 for
+  ///        `"frame_curve"`, 4 for `"tint_curve"` (r,g,b,a).
+  int32_t value_components() const { return value_components_; }
+
+  /// @brief The widget's visible time-axis range, `[0, domain_max]`.
+  float domain_max() const { return domain_max_; }
+
+  /// @brief The widget's visible value-axis range.
+  float value_min() const { return value_min_; }
+  float value_max() const { return value_max_; }
+
+ private:
+  curve_interpolation mode_;
+  int32_t value_components_;
+  float domain_max_;
+  float value_min_;
+  float value_max_;
+};
+
+/**
  * @brief Spawns particles at this object's world position, simulated by
  * `particle_manager` (DESIGN.md -- particle subsystem).
  *
- * **Milestone (e) field set** -- adds world-space bounds and optional
- * Box2D collision on top of milestone (d)'s attractors/wind. Later
- * milestones extend this schema (Inspector curve editing) without removing
- * anything below.
+ * **Milestone (g) field set** -- adds `ParticleCurve` attributes to
+ * `"frame_curve"`/`"tint_curve"` so the Inspector can stamp a drag-editable
+ * curve widget for them (see that attribute's doc comment). No new fields
+ * beyond milestone (e)'s.
  * Every "value + variance" field below is a `vec2` packing `(min, max)` --
  * one call to `particle_manager`'s `seeded_rng` per spawned particle picks a
  * value uniformly within that range (`min == max`, every field's default,

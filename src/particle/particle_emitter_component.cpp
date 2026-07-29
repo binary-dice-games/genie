@@ -63,7 +63,9 @@ void register_particle_emitter_component() {
           attr<Description>("Flat (time, frame_index) keyframe pairs, step interpolation, selecting "
                             "which frame of Sprite Animation shows at a given particle age. Empty "
                             "always shows frame 0."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          attr<ParticleCurve>(curve_interpolation::step, /*value_components=*/1, /*domain_max=*/5.0f,
+              /*value_min=*/0.0f, /*value_max=*/16.0f)});
   proto->addField(
       "tint_curve"_key,
       field{
@@ -72,7 +74,9 @@ void register_particle_emitter_component() {
           attr<Description>("Flat (time, r, g, b, a) keyframe pairs, linear interpolation, multiplied "
                             "over the particle's sampled base tint at its current age. Empty means "
                             "identity (no effect), not black."),
-          attr<Category>("Appearance")});
+          attr<Category>("Appearance"),
+          attr<ParticleCurve>(curve_interpolation::linear, /*value_components=*/4, /*domain_max=*/5.0f,
+              /*value_min=*/0.0f, /*value_max=*/1.0f)});
   proto->addField(
       "size"_key,
       field{

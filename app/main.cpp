@@ -416,7 +416,8 @@ class demo_session : public genie::standalone {
 // (deferred-rendering) backends are offered -- wish's forward-only sdl3/web
 // renderers are no longer a supported runtime option.
 std::unique_ptr<wish::renderer> make_renderer() {
-  wish::render_fn_map render_fns{{"Viewport"_key.id, genie::render_viewport}};
+  wish::render_fn_map render_fns{
+      {"Viewport"_key.id, genie::render_viewport}, {"CurveEditor"_key.id, genie::render_curve_editor}};
 
   if (FLAGS_renderer == "sdl3_gpu") {
 #ifdef GENIE_SDL3_GPU_ENABLED

@@ -13,20 +13,23 @@ adds that capability to genie as a gameplay subsystem in the usual shape:
 `particle_attractor_component`, and `particle_force_field_component` are pure
 bison-field config attached to scene objects.
 
-**Status: milestones (a)-(f).** (a) added fixed (non-random) spawning,
-straight-line motion, fixed lifetime, rendered by reusing the existing
-opaque quad-batching paths. (b) adds per-spawn randomness (`seeded_rng`,
-`src/math/random.hpp`) over life/size/tint/speed/direction. (c) adds
-tint/sprite-over-lifetime curves (`float_curve`/`color4_curve`,
-`src/math/curve.hpp`). (d) adds point/line attractors and wind
-(`particle_attractor_component`/`particle_force_field_component`). (e) adds
-world-space bounds (`"bounds"`/`"bounds_mode"`) and optional Box2D collision
+**Status: milestones (a)-(g), feature complete.** (a) added fixed
+(non-random) spawning, straight-line motion, fixed lifetime, rendered by
+reusing the existing opaque quad-batching paths. (b) adds per-spawn
+randomness (`seeded_rng`, `src/math/random.hpp`) over
+life/size/tint/speed/direction. (c) adds tint/sprite-over-lifetime curves
+(`float_curve`/`color4_curve`, `src/math/curve.hpp`). (d) adds point/line
+attractors and wind (`particle_attractor_component`/
+`particle_force_field_component`). (e) adds world-space bounds
+(`"bounds"`/`"bounds_mode"`) and optional Box2D collision
 (`"collide_with_geometry"`/`"collision_bounce"`, via a new
 `physics_manager::query_static_overlap()`). (f) replaces the opaque-batching
 rendering stopgap with a real alpha-blended, depth-sorted pass in both
 render modes — see "Rendering integration & scope" below, now describing
-the real pass rather than flagging it as future work. Remaining milestone:
-Inspector curve-editing UI. Each is a self-contained addition to the same
+the real pass rather than flagging it as future work. (g) adds the
+Inspector curve-editor widget (`ParticleCurve`/`CurveEditor`, below) so
+`"frame_curve"`/`"tint_curve"` are drag-editable, not just hand-editable as
+comma-separated text. Each is a self-contained addition to the same
 manager/component shape established here — this document is extended
 alongside them rather than rewritten.
 
@@ -59,18 +62,20 @@ default) reproduces milestone (a)'s exact fixed behavior:
   animation, not a new manifest concept. Empty means no per-particle frame
   stepping.
 - `"frame_curve"` (flat `(time, frame_index)` keyframe pairs via
-  `vec2_array_view`, **Step** interpolation) — at a given particle age, the
-  frame shown is `"sprite_animation"`'s `floor(evaluate(age))`-th frame,
-  clamped to the animation's actual frame count. Empty (the default) always
-  evaluates to frame `0` — `float_curve::evaluate()`'s own "empty curve
-  returns 0" contract already produces exactly this, no special-casing
-  needed.
+  `vec2_array_view`, **Step** interpolation, tagged `ParticleCurve` —
+  drag-editable in the Inspector as of milestone (g), see "Inspector curve
+  editing" below) — at a given particle age, the frame shown is
+  `"sprite_animation"`'s `floor(evaluate(age))`-th frame, clamped to the
+  animation's actual frame count. Empty (the default) always evaluates to
+  frame `0` — `float_curve::evaluate()`'s own "empty curve returns 0"
+  contract already produces exactly this, no special-casing needed.
 - `"tint_curve"` (flat `(time, r, g, b, a)` keyframe pairs via
-  `color_curve_array_view`, **Linear** interpolation) — multiplied over the
-  particle's already-sampled `tint_min`/`tint_max` base tint at its current
-  age. Empty (the default) evaluates to identity `{1,1,1,1}`, **not**
-  black — see `color4_curve::evaluate_or_identity()`'s doc comment: an
-  unauthored curve must never darken every particle.
+  `color_curve_array_view`, **Linear** interpolation, tagged `ParticleCurve`
+  — drag-editable in the Inspector as of milestone (g)) — multiplied over
+  the particle's already-sampled `tint_min`/`tint_max` base tint at its
+  current age. Empty (the default) evaluates to identity `{1,1,1,1}`,
+  **not** black — see `color4_curve::evaluate_or_identity()`'s doc comment:
+  an unauthored curve must never darken every particle.
 - `"size"` (`vec2` min/max) — world-space edge length range of the (square)
   particle quad, sampled once per spawn.
 - `"tint_min"` / `"tint_max"` (`color4` each) — per-particle tint range. A
@@ -237,6 +242,76 @@ It matches *any* body — static or dynamic, not filtered to `Static` only —
 and stops at the first hit ("any overlap", not "every overlap"); a v1
 simplification the doc comment flags as upgradeable later (a `Static`-only
 filter, a true surface-normal query) without an API change.
+
+### Inspector curve editing (`ParticleCurve` / `CurveEditor`, milestone (g))
+
+Before this milestone, `"frame_curve"`/`"tint_curve"` rendered in the
+Inspector as the generic `std::vector<float>` fallback — a single
+comma-separated-text `InputText` (`floats_to_text()`/`text_to_floats()`,
+`src/editor/inspector_window.cpp`), workable but not visual. `ParticleCurve`
+(`bison::attribute`, `particle_emitter_component.hpp` — kept out of
+`src/math/curve.hpp`, which is deliberately bison-free per milestone (c))
+tags a field as a keyframe curve and carries every display/interaction hint
+a widget needs, fixed per field at registration time (not auto-fit from the
+field's live data — auto-fit would rescale the plot mid-drag, which reads
+as broken): `mode()` (matches the field's actual runtime interpolation,
+`curve_interpolation::step` for `"frame_curve"`, `::linear` for
+`"tint_curve"`), `value_components()` (value channels per keyframe,
+excluding time — `1`/`4` respectively), and `domain_max()`/`value_min()`/
+`value_max()` (the widget's visible plot bounds only, not a clamp on the
+underlying data — a keyframe authored outside this range via some other
+path simply isn't reachable by dragging).
+
+`Inspector::build_field_widget()` gets a new branch,
+`proto_field.findAttribute<ParticleCurve>()`, checked **before** the
+existing `is<std::vector<float>>()` fallback (same ordering reason the
+pre-existing `AnimatedMeshComponent::"animation"` special case runs before
+`is<std::string>()`) — the Inspector's first attribute-driven widget
+dispatch; no such mechanism existed before this milestone (`ShaderParam`/
+`ShaderTexture`, the only other custom `bison::attribute`s in the codebase,
+are markers consulted elsewhere, never through `findAttribute()` in
+`inspector_window.cpp`). It stamps a new `"CurveEditor"` wish element (a
+`"wish"`-namespace class with parent `"Element"_key`, registered in
+`src/particle/curve_editor_element.hpp/.cpp` mirroring `Viewport`'s own
+registration split from its render function), copying the field's current
+raw floats into the widget's own `"keyframes"` field and every
+`ParticleCurve` hint into matching widget fields, plus
+`"target_component_class"`/`"target_field"` — the commit target's
+structural address. `editable` stays `false` for this branch, skipping the
+generic `field_widgets_`/`on_field_changed()` registration: `CurveEditor`
+never fires a `"changed"` event through that path, it commits directly (see
+below), the same choice the transform gizmo already makes.
+
+`render_curve_editor()` (`genie_ui_renderer.cpp`, wired into
+`app/main.cpp`'s `render_fn_map` alongside `render_viewport`) draws each
+keyframe as a hand-rolled `ImGui::GetWindowDrawList()` node (one per
+`(keyframe, channel)` pair — a single gray/white node for a 1-channel curve,
+R/G/B/A-tinted nodes for a 4-channel one) connected by straight (`Linear`)
+or stepped (`Step`) segments matching `float_curve`/`color4_curve`'s own
+evaluation exactly, so the drawn curve visually matches what the particle
+system actually evaluates at runtime. Drag handling structurally mirrors the
+transform gizmo (`draw_and_handle_gizmo()`/`gizmo_drag_state`) exactly: a
+per-node `curve_drag_state : bison::userdata` (stored via
+`node.getUserdata()`/`setUserdata()`, never a serialized field) tracks which
+`(keyframe_index, channel_index)` is being dragged and the `object_ref`
+captured from `editor_manager::current_selection()` at drag-begin; while
+dragging, the new value is written directly into the widget's own
+`"keyframes"` field each frame for immediate visual feedback with no undo
+entry; on release, exactly one `set_field_command` commits the whole drag
+(a no-op if the value didn't actually change), resolved against the
+captured `object_ref` plus the widget's own `"target_component_class"`/
+`"target_field"`.
+
+**v1 scope, deliberately cut (confirmed with the user before implementing):
+only a keyframe's VALUE is drag-editable, its TIME stays fixed as
+authored, and keyframes can't be added or removed through this widget.**
+`"tint_curve"`'s keyframes are flat `(time, r,g,b,a)` tuples — every value
+channel shares one time position, so independently time-dragging one
+channel's node would desync the others; value-only dragging sidesteps this
+cleanly while still delivering real "drag a keyframe, see the scene update,
+undo/redo" functionality. Time-dragging and add/remove-keyframe are
+flagged as future work, not built here — the same kind of accepted v1 cut
+milestone (e) already made for Wrap/Bounce bounds modes.
 
 ## Curve primitives (`src/math/curve.hpp`)
 
@@ -443,3 +518,5 @@ that file's dispatch-switch comment.
   mirrors its manager/component shape throughout.
 - `src/render/DESIGN.md` — the forward/deferred rendering pipelines and
   batching machinery particle rendering reuses.
+- `src/editor/DESIGN.md` — the Inspector's field-widget/attribute system and
+  the transform gizmo's drag-then-commit pattern `CurveEditor` mirrors.

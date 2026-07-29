@@ -428,20 +428,31 @@ instance. `find_class_prototype(ns, klass)` resolves the prototype;
 instance via `comp[field_key]`, which does walk the prototype chain and
 returns the instance's override or the prototype's default.
 
-Field type is queried via `field::is<T>()` and mapped to a widget:
-`bool`→`Checkbox`, `int32_t`→`InputInt`, `float`→`InputFloat`,
-`std::string`→`InputText`, `dynamic_ptr`→a drop-target `Button` (§4's asset
-section below), `std::vector<float>` (a single-vector field -- `vec2`/
-`color3`/`color4`, e.g. `pose_component::"position"`/`"scale"` -- see
-`src/math/DESIGN.md`) → an `InputText` of comma-separated floats, the same
-shape material shader parameters already use below (wish has no dedicated
-multi-component-vector widget); anything else → a read-only `Label`. This
-dispatch is
-factored into one shared `build_field_widget()`, called both for a
-component's own fields and for the object's own "Object class + fields
-section" above — not
-duplicated. Each editable widget's `"label"` is `"<DisplayName> (<type>)"`;
-`Description` (if any) renders as a secondary `Label` line beneath it.
+Dispatch checks two kinds of signal, in order: first, whether the field
+carries a widget-selecting `bison::attribute` (currently one case:
+`genie::ParticleCurve`, `src/particle/particle_emitter_component.hpp` --
+`proto_field.findAttribute<ParticleCurve>()` stamps a `CurveEditor` instead
+of falling through to the generic dispatch below, see
+`src/particle/DESIGN.md`'s "Inspector curve editing" section); only then
+does plain `field::is<T>()` (raw C++ storage type) decide: `bool`→`Checkbox`,
+`int32_t`→`InputInt`, `float`→`InputFloat`, `std::string`→`InputText`,
+`dynamic_ptr`→a drop-target `Button` (§4's asset section below),
+`std::vector<float>` (a single-vector field -- `vec2`/`color3`/`color4`,
+e.g. `pose_component::"position"`/`"scale"` -- see `src/math/DESIGN.md`) →
+an `InputText` of comma-separated floats, the same shape material shader
+parameters already use below (wish has no dedicated multi-component-vector
+widget); anything else → a read-only `Label`. An attribute check must run
+first for any field type it can apply to (`ParticleCurve` only ever tags a
+`std::vector<float>` field) or its widget would never be reached. This
+dispatch is factored into one shared `build_field_widget()`, called both
+for a component's own fields and for the object's own "Object class +
+fields section" above — not duplicated. Each editable widget's `"label"`
+is `"<DisplayName> (<type>)"`; `Description` (if any) renders as a
+secondary `Label` line beneath it. A widget stamped by the attribute branch
+may opt out of the generic edit-commit path (`editable = false`, skipping
+`field_widgets_`/`on_field_changed()`) if it commits changes directly
+instead -- `CurveEditor` does, mirroring the transform gizmo's own direct
+`set_field_command`/`call_method_command` commits (`genie_ui_renderer.cpp`).
 
 The "Add Component" list comes from `dynamic::getRegistry()`, filtered to
 the `"genie"` namespace's classes whose `PARENT` is `"Component"_key`

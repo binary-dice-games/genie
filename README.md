@@ -255,8 +255,11 @@ leaves the play area), and optional Box2D collision (a new
 static/dynamic bodies in the scene. Particles now render through a real
 alpha-blended, depth-sorted pass in both Forward and Deferred `Viewport`
 modes (a new blend-enabled GPU pipeline in both backends, a `PARTICLE_DRAW`
-wire message for the web backend, and a CPU back-to-front sort) -- Inspector
-curve editing lands in a later milestone. See
+wire message for the web backend, and a CPU back-to-front sort). Curve
+fields (`"frame_curve"`/`"tint_curve"`) are now drag-editable directly in
+the Inspector via a new `CurveEditor` widget, instead of hand-edited as
+comma-separated text -- the particle system's feature set is now complete.
+See
 [src/particle/DESIGN.md](src/particle/DESIGN.md).
 
 See [DESIGN.md](DESIGN.md) for the full architecture (with links to each

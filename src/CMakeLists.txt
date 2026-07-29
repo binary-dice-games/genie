@@ -147,6 +147,8 @@ add_library(genie_core STATIC
   particle/particle_attractor_component.cpp
   particle/particle_force_field_component.hpp
   particle/particle_force_field_component.cpp
+  particle/curve_editor_element.hpp
+  particle/curve_editor_element.cpp
   physics/physics_manager.hpp
   physics/physics_manager.cpp
   navigation/nav_manager.hpp

@@ -8,6 +8,7 @@
 #include "src/assets/material_asset.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
+#include "src/particle/particle_emitter_component.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/material_component.hpp"
@@ -292,6 +293,28 @@ void inspector_window::build_field_widget(context& gs, const std::string& base_p
     (*widget)["label"_key] = widget_label;
     (*widget)["drop_type"_key] = std::string{"GenieAsset"};
     drop_targets_[wish_id_of(widget)] = field_binding{component_class, field_key};
+  } else if (const auto* pc = proto_field.findAttribute<ParticleCurve>()) {
+    // A ParticleCurve-tagged std::vector<float> field (milestone (g),
+    // src/particle/DESIGN.md) -- checked before the generic
+    // is<std::vector<float>>() branch below, the same ordering reason
+    // is_animation_field is checked before is<std::string>() above: the
+    // attribute must intercept before the field's raw C++ type falls
+    // through to its default widget.
+    widget = stamp_widget(gs, "CurveEditor"_key, field_path);
+    (*widget)["keyframes"_key] = target[field_key].get_as<std::vector<float>>();
+    (*widget)["value_components"_key] = pc->value_components();
+    (*widget)["stride"_key] = 1 + pc->value_components();
+    (*widget)["interpolation"_key] = pc->mode() == curve_interpolation::step ? "Step"_key : "Linear"_key;
+    (*widget)["domain_max"_key] = pc->domain_max();
+    (*widget)["value_min"_key] = pc->value_min();
+    (*widget)["value_max"_key] = pc->value_max();
+    (*widget)["target_component_class"_key] = component_class ? *component_class : key_t{0U};
+    (*widget)["target_field"_key] = field_key;
+    (*widget)["label"_key] = widget_label;
+    // Commits directly via set_field_command in render_curve_editor()
+    // (genie_ui_renderer.cpp), not through field_widgets_/on_field_changed()
+    // -- mirrors the transform gizmo's identical direct-commit choice.
+    editable = false;
   } else if (proto_field.is<std::vector<float>>()) {
     // A single-vector field (`vec2`/`color3`/`color4`, e.g. pose_component::
     // "position"/"scale" -- src/math/DESIGN.md) is stored as a flat
