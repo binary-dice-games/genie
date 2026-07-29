@@ -426,3 +426,41 @@ TEST_F(PhysicsManagerTest, RemovingTheTriggerObjectBetweenTicksEvictsItWithNoCra
   EXPECT_NO_THROW(physics->debug_step(*sc2, kFixedDt));
   EXPECT_EQ(physics->debug_live_trigger_count(*sc2), 0u);
 }
+
+// ── query_static_overlap() ───────────────────────────────────────────────────
+// Milestone (e): particle_manager's "collide_with_geometry" bounce depends
+// on this query. Bodies are created lazily on the first debug_step() for a
+// scene (see PhysicsManagerTest's other tests), so every case here steps
+// once before querying.
+
+TEST_F(PhysicsManagerTest, QueryStaticOverlapFindsBodyNearItsPosition) {
+  auto [sc, lyr] = make_scene();
+  auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+  add_rigidbody(*ground, "Static"_key); // Default 1x1 box (half-extents 0.5).
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+
+  physics->debug_step(*sc, kFixedDt);
+
+  genie::vec2 body_center{};
+  EXPECT_TRUE(physics->query_static_overlap(*sc, {0.0f, 0.0f}, 1.0f, body_center));
+  EXPECT_FLOAT_EQ(body_center.x, 0.0f);
+  EXPECT_FLOAT_EQ(body_center.y, 0.0f);
+}
+
+TEST_F(PhysicsManagerTest, QueryStaticOverlapMissesBodyFarFromItsPosition) {
+  auto [sc, lyr] = make_scene();
+  auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+  add_rigidbody(*ground, "Static"_key);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+
+  physics->debug_step(*sc, kFixedDt);
+
+  genie::vec2 body_center{};
+  EXPECT_FALSE(physics->query_static_overlap(*sc, {1000.0f, 1000.0f}, 1.0f, body_center));
+}
+
+TEST_F(PhysicsManagerTest, QueryStaticOverlapOnUnknownSceneReturnsFalse) {
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  genie::vec2 body_center{};
+  EXPECT_FALSE(physics->query_static_overlap(*sc, {0.0f, 0.0f}, 1.0f, body_center));
+}

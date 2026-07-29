@@ -128,6 +128,24 @@ class physics_manager : public bison::dynamic {
   ///        Test-only introspection hook.
   float debug_body_rotation(scene& sc, bison::key_t object_id) const;
 
+  /// @brief True if any body's shape in @p sc overlaps a small AABB
+  ///        (`point` +/- `radius` on each axis) -- used by
+  ///        `particle_manager`'s optional "collide_with_geometry" bounce
+  ///        (DESIGN.md's particle subsystem). @p out_body_center is set to
+  ///        the overlapping body's own position, giving the caller an
+  ///        approximate bounce normal (`point - out_body_center`) -- a v1
+  ///        simplification, not a true surface-normal query, upgradeable
+  ///        later without an API change. Matches any body (static or
+  ///        dynamic); not filtered to `Static` bodies only.
+  /// @param sc               The scene to query.
+  /// @param point            World-space query center.
+  /// @param radius           Half-extent of the query AABB on each axis.
+  /// @param out_body_center  Set to the overlapping body's world position
+  ///                         when this returns `true`; left unchanged
+  ///                         otherwise.
+  /// @return `true` if a body was found overlapping the query AABB.
+  bool query_static_overlap(scene& sc, vec2 point, float radius, vec2& out_body_center) const;
+
  private:
   event_manager_ptr events_;
 

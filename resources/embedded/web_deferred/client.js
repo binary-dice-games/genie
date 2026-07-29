@@ -15,11 +15,11 @@
 // resource cache (TEX_CHECK/CACHE_RESPONSE) -- web_deferred_renderer.cpp
 // never sends those message types, so decoding them here would be dead code.
 //
-// The two new fragment/vertex shader pairs below (geometryProgram,
-// lightingProgram) MUST stay byte-identical in behavior to
+// The three fragment/vertex shader pairs below (geometryProgram,
+// lightingProgram, particleProgram) MUST stay byte-identical in behavior to
 // src/render/web_gbuffer_shaders.hpp's kGeometryVertSrc/kGeometryFragSrc/
-// kLightingVertSrc/kLightingFragSrc -- see that header's doc comment on why
-// there is no automated cross-check.
+// kLightingVertSrc/kLightingFragSrc/kParticleVertSrc/kParticleFragSrc -- see
+// that header's doc comment on why there is no automated cross-check.
 
 (function () {
   "use strict";
@@ -40,6 +40,7 @@
     // genie's own G-buffer pass extension (web_gbuffer_protocol.hpp).
     GEOMETRY_DRAW: 0x30,
     LIGHTING_DRAW: 0x31,
+    PARTICLE_DRAW: 0x32,
   };
 
   const INPUT_KIND = {
@@ -295,6 +296,30 @@
       outColor = vec4(albedo.rgb * lit, albedo.a);
     }`;
 
+  // Mirrors web_gbuffer_shaders.hpp's kParticleVertSrc/kParticleFragSrc.
+  const PARTICLE_VERTEX_SHADER_SRC = `#version 300 es
+    precision highp float;
+    in vec2 aPos;
+    in vec3 aUVDepth;
+    in vec4 aColor;
+    out vec2 vUV;
+    out vec4 vColor;
+    void main() {
+      vUV = aUVDepth.xy;
+      vColor = aColor;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }`;
+
+  const PARTICLE_FRAGMENT_SHADER_SRC = `#version 300 es
+    precision mediump float;
+    in vec2 vUV;
+    in vec4 vColor;
+    uniform sampler2D uAlbedo;
+    out vec4 outColor;
+    void main() {
+      outColor = vColor * texture(uAlbedo, vUV);
+    }`;
+
   function compileShader(gl, type, src) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, src);
@@ -362,6 +387,7 @@
       // ── deferred G-buffer pass state (DESIGN.md §12.10) ──────────────────
       this._initGeometryPipeline(gl);
       this._initLightingPipeline(gl);
+      this._initParticlePipeline(gl);
       // groupId -> { fbo, colorTextures: WebGLTexture[], depthRenderbuffer,
       //              width, height, colorCount, clearedThisPass }
       this.gbufferGroups = new Map();
@@ -415,6 +441,29 @@
       gl.enableVertexAttribArray(this.litLocUV);
       gl.vertexAttribPointer(this.litLocUV, 2, gl.FLOAT, false, STRIDE, 8);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.litEbo);
+      gl.bindVertexArray(null);
+    }
+
+    _initParticlePipeline(gl) {
+      this.particleProgram = createProgram(gl, PARTICLE_VERTEX_SHADER_SRC, PARTICLE_FRAGMENT_SHADER_SRC);
+      this.particleLocPos = gl.getAttribLocation(this.particleProgram, "aPos");
+      this.particleLocUVDepth = gl.getAttribLocation(this.particleProgram, "aUVDepth");
+      this.particleLocColor = gl.getAttribLocation(this.particleProgram, "aColor");
+      this.particleLocAlbedo = gl.getUniformLocation(this.particleProgram, "uAlbedo");
+
+      this.particleVao = gl.createVertexArray();
+      this.particleVbo = gl.createBuffer();
+      this.particleEbo = gl.createBuffer();
+      gl.bindVertexArray(this.particleVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.particleVbo);
+      const STRIDE = 36; // gbuffer_particle_vertex: x,y,u,v,depth,r,g,b,a (9 floats)
+      gl.enableVertexAttribArray(this.particleLocPos);
+      gl.vertexAttribPointer(this.particleLocPos, 2, gl.FLOAT, false, STRIDE, 0);
+      gl.enableVertexAttribArray(this.particleLocUVDepth);
+      gl.vertexAttribPointer(this.particleLocUVDepth, 3, gl.FLOAT, false, STRIDE, 8);
+      gl.enableVertexAttribArray(this.particleLocColor);
+      gl.vertexAttribPointer(this.particleLocColor, 4, gl.FLOAT, false, STRIDE, 20);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.particleEbo);
       gl.bindVertexArray(null);
     }
 
@@ -741,6 +790,53 @@
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
+
+    // One PARTICLE_DRAW (milestone (f)): draw one alpha-blended,
+    // depth-tested-but-not-depth-written particle batch into
+    // `draw.groupId`'s target -- the *same* already-populated 1-color group
+    // renderLightingDraw() just wrote into (same shape, so
+    // _getOrCreateGroup() returns it unchanged, no clear), composited on
+    // top. Depth-tests against `draw.depthSourceGroupId`'s (the geometry
+    // pass's) depth-stencil renderbuffer, temporarily reattached here since
+    // a renderbuffer object can be bound to more than one FBO -- detached
+    // again afterward so a later, unrelated draw into this FBO (e.g. next
+    // frame's renderLightingDraw(), which expects no depth attachment and
+    // unconditionally clears) isn't surprised by a dangling one.
+    renderParticleDraw(draw) {
+      const gl = this.gl;
+      const group = this._getOrCreateGroup(draw.groupId, draw.width, draw.height, /*colorCount=*/1, /*depthStencil=*/false);
+      const depthGroup = this.gbufferGroups.get(draw.depthSourceGroupId);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, group.fbo);
+      if (depthGroup && depthGroup.depthRenderbuffer) {
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depthGroup.depthRenderbuffer);
+      }
+      gl.viewport(0, 0, draw.width, draw.height);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendEquation(gl.FUNC_ADD);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LESS);
+      gl.depthMask(false);
+
+      gl.useProgram(this.particleProgram);
+      gl.uniform1i(this.particleLocAlbedo, 0);
+      gl.activeTexture(gl.TEXTURE0);
+      const entry = this.textures.get(draw.textureIds[0]) || this.whiteTexture;
+      gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+
+      gl.bindVertexArray(this.particleVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.particleVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, draw.vtx, gl.DYNAMIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.particleEbo);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, draw.idx, gl.DYNAMIC_DRAW);
+      gl.drawElements(gl.TRIANGLES, draw.idxCount, gl.UNSIGNED_SHORT, 0);
+      gl.bindVertexArray(null);
+
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
   }
 
   // Mirrors web_deferred_renderer.cpp's gpu_target_texture(): top bit tags a
@@ -891,6 +987,26 @@
     return { groupId, width, height, textureIds, vtxCount, vtx, idxCount, idx, uniformView };
   }
 
+  // Mirrors web_gbuffer_protocol.hpp's PARTICLE_DRAW payload layout: group
+  // header, an extra depthSourceGroupId (unlike GEOMETRY_DRAW/LIGHTING_DRAW),
+  // then vertex data (9 floats/vertex: x,y,u,v,depth,r,g,b,a) and indices.
+  function decodeParticleDraw(view, offset) {
+    let o = offset;
+    const groupId = view.getUint32(o, true); o += 4;
+    const width = view.getUint32(o, true); o += 4;
+    const height = view.getUint32(o, true); o += 4;
+    const texCount = view.getUint32(o, true); o += 4;
+    const textureIds = [];
+    for (let i = 0; i < texCount; ++i) { textureIds.push(view.getUint32(o, true)); o += 4; }
+    const depthSourceGroupId = view.getUint32(o, true); o += 4;
+    const vtxCount = view.getUint32(o, true); o += 4;
+    const vtx = new Float32Array(view.buffer, view.byteOffset + o, vtxCount * 9);
+    o += vtxCount * 9 * 4;
+    const idxCount = view.getUint32(o, true); o += 4;
+    const idx = new Uint16Array(view.buffer, view.byteOffset + o, idxCount);
+    return { groupId, width, height, textureIds, depthSourceGroupId, vtxCount, vtx, idxCount, idx };
+  }
+
   // ── wiring: WebSocket + input capture ────────────────────────────────────
 
   const canvas = document.getElementById("wish-canvas");
@@ -1010,6 +1126,9 @@
         break;
       case MSG.LIGHTING_DRAW:
         renderer.renderLightingDraw(decodeLightingDraw(view, offset));
+        break;
+      case MSG.PARTICLE_DRAW:
+        renderer.renderParticleDraw(decodeParticleDraw(view, offset));
         break;
       case MSG.TREE_SNAPSHOT: {
         const jsonBytes = new Uint8Array(view.buffer, view.byteOffset + offset, payloadLen);

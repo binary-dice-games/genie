@@ -53,6 +53,23 @@ genie::gbuffer_lighting_draw make_lighting_draw() {
   return draw;
 }
 
+genie::gbuffer_particle_draw make_particle_draw() {
+  genie::gbuffer_particle_draw draw;
+  draw.target_group_id = 5;
+  draw.width = 256;
+  draw.height = 128;
+  draw.depth_source_group_id = 3;
+  draw.texture_ids = {44};
+  draw.vertices = {
+      {-1.0f, -1.0f, 0.0f, 0.0f, 0.25f, 1.0f, 0.5f, 0.25f, 0.75f},
+      {1.0f, -1.0f, 1.0f, 0.0f, 0.25f, 1.0f, 0.5f, 0.25f, 0.75f},
+      {1.0f, 1.0f, 1.0f, 1.0f, 0.25f, 1.0f, 0.5f, 0.25f, 0.75f},
+      {-1.0f, 1.0f, 0.0f, 1.0f, 0.25f, 1.0f, 0.5f, 0.25f, 0.75f},
+  };
+  draw.indices = {0, 1, 2, 0, 2, 3};
+  return draw;
+}
+
 } // namespace
 
 // ── GEOMETRY_DRAW ────────────────────────────────────────────────────────────
@@ -157,6 +174,66 @@ TEST(WebGBufferProtocolTest, LightingDraw_EmptyUniformDataRoundTrips) {
   EXPECT_TRUE(decoded->uniform_data.empty());
 }
 
+// ── PARTICLE_DRAW ────────────────────────────────────────────────────────────
+
+TEST(WebGBufferProtocolTest, ParticleDraw_RoundTripsAllFields) {
+  auto draw = make_particle_draw();
+  auto bytes = genie::web_gbuffer_protocol::encode_particle_draw(draw);
+
+  auto decoded = genie::web_gbuffer_protocol::decode_particle_draw(bytes);
+  ASSERT_TRUE(decoded.has_value());
+  EXPECT_EQ(decoded->target_group_id, draw.target_group_id);
+  EXPECT_EQ(decoded->width, draw.width);
+  EXPECT_EQ(decoded->height, draw.height);
+  EXPECT_EQ(decoded->depth_source_group_id, draw.depth_source_group_id);
+  EXPECT_EQ(decoded->texture_ids, draw.texture_ids);
+  ASSERT_EQ(decoded->vertices.size(), draw.vertices.size());
+  for (size_t i = 0; i < draw.vertices.size(); ++i) {
+    EXPECT_FLOAT_EQ(decoded->vertices[i].x, draw.vertices[i].x);
+    EXPECT_FLOAT_EQ(decoded->vertices[i].y, draw.vertices[i].y);
+    EXPECT_FLOAT_EQ(decoded->vertices[i].u, draw.vertices[i].u);
+    EXPECT_FLOAT_EQ(decoded->vertices[i].v, draw.vertices[i].v);
+    EXPECT_FLOAT_EQ(decoded->vertices[i].depth, draw.vertices[i].depth);
+    EXPECT_FLOAT_EQ(decoded->vertices[i].r, draw.vertices[i].r);
+    EXPECT_FLOAT_EQ(decoded->vertices[i].g, draw.vertices[i].g);
+    EXPECT_FLOAT_EQ(decoded->vertices[i].b, draw.vertices[i].b);
+    EXPECT_FLOAT_EQ(decoded->vertices[i].a, draw.vertices[i].a);
+  }
+  EXPECT_EQ(decoded->indices, draw.indices);
+}
+
+TEST(WebGBufferProtocolTest, ParticleDraw_EnvelopeUsesExpectedMsgType) {
+  auto bytes = genie::web_gbuffer_protocol::encode_particle_draw(make_particle_draw());
+  ASSERT_FALSE(bytes.empty());
+  EXPECT_EQ(std::to_integer<uint8_t>(bytes[0]), static_cast<uint8_t>(genie::web_gbuffer_msg_type::particle_draw));
+}
+
+TEST(WebGBufferProtocolTest, ParticleDraw_DecodeRejectsWrongMsgType) {
+  auto bytes = genie::web_gbuffer_protocol::encode_geometry_draw(make_geometry_draw());
+  EXPECT_FALSE(genie::web_gbuffer_protocol::decode_particle_draw(bytes).has_value());
+}
+
+TEST(WebGBufferProtocolTest, ParticleDraw_DecodeRejectsTruncatedMessage) {
+  auto bytes = genie::web_gbuffer_protocol::encode_particle_draw(make_particle_draw());
+  bytes.resize(bytes.size() / 2);
+  EXPECT_FALSE(genie::web_gbuffer_protocol::decode_particle_draw(bytes).has_value());
+}
+
+TEST(WebGBufferProtocolTest, ParticleDraw_EmptyIndicesAndVerticesRoundTrip) {
+  genie::gbuffer_particle_draw draw;
+  draw.target_group_id = 1;
+  draw.width = 1;
+  draw.height = 1;
+  draw.depth_source_group_id = 2;
+  auto bytes = genie::web_gbuffer_protocol::encode_particle_draw(draw);
+  auto decoded = genie::web_gbuffer_protocol::decode_particle_draw(bytes);
+  ASSERT_TRUE(decoded.has_value());
+  EXPECT_TRUE(decoded->texture_ids.empty());
+  EXPECT_TRUE(decoded->vertices.empty());
+  EXPECT_TRUE(decoded->indices.empty());
+  EXPECT_EQ(decoded->depth_source_group_id, 2u);
+}
+
 // ── message-type disjointness with bdg::wish::draw_protocol ────────────────
 
 TEST(WebGBufferProtocolTest, MessageTypesDoNotCollideWithDrawProtocolRange) {
@@ -164,4 +241,5 @@ TEST(WebGBufferProtocolTest, MessageTypesDoNotCollideWithDrawProtocolRange) {
   // web_gbuffer_protocol.hpp's doc comment on why this range was chosen.
   EXPECT_GE(static_cast<uint8_t>(genie::web_gbuffer_msg_type::geometry_draw), 0x30);
   EXPECT_GE(static_cast<uint8_t>(genie::web_gbuffer_msg_type::lighting_draw), 0x30);
+  EXPECT_GE(static_cast<uint8_t>(genie::web_gbuffer_msg_type::particle_draw), 0x30);
 }

@@ -170,4 +170,43 @@ void main() {
 }
 )GLSL";
 
+// ── particle pass (DESIGN.md §12.6 / particle.vert.glsl+particle.frag.glsl) ──
+//
+// Content unused for actual compilation server-side -- client.js's own
+// PARTICLE_VERTEX/FRAGMENT_SHADER_SRC constants are what the browser
+// actually compiles (see that file's header comment) -- kept here only for
+// content-hash/documentation parity with the geometry/lighting constants
+// above, matching this header's own stated purpose.
+
+// Vertex layout matches genie_ui_renderer.cpp's particle_vertex: aPos
+// (clip-space x,y) + aUVDepth (texture u,v, unused quad depth -- CPU sort
+// only) + aColor (per-particle RGBA tint).
+inline constexpr std::string_view kParticleVertSrc = R"GLSL(#version 300 es
+precision highp float;
+in vec2 aPos;
+in vec3 aUVDepth;
+in vec4 aColor;
+out vec2 vUV;
+out vec4 vColor;
+void main() {
+  vUV = aUVDepth.xy;
+  vColor = aColor;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+)GLSL";
+
+// Unlit: tint * sampled texture, no per-pixel scene lighting -- the
+// accepted trade-off for real alpha blending after the deferred lighting
+// composite (see src/particle/DESIGN.md's rendering integration section).
+inline constexpr std::string_view kParticleFragSrc = R"GLSL(#version 300 es
+precision mediump float;
+in vec2 vUV;
+in vec4 vColor;
+uniform sampler2D uAlbedo;
+out vec4 outColor;
+void main() {
+  outColor = vColor * texture(uAlbedo, vUV);
+}
+)GLSL";
+
 } // namespace bdg::genie::web_gbuffer_shaders

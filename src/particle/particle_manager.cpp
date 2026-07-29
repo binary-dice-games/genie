@@ -1,0 +1,352 @@
+// MIT License © 2026 Binary Dice Games
+/// @file particle_manager.cpp
+/// @brief Registers and implements the per-session particle spawn/simulate
+///        driver.
+#include "src/particle/particle_manager.hpp"
+
+#include "src/assets/atlas_asset.hpp"
+#include "src/math/curve.hpp"
+#include "src/math/field_array_view.hpp"
+#include "src/math/field_vector_view.hpp"
+#include "src/particle/particle_attractor_component.hpp"
+#include "src/particle/particle_emitter_component.hpp"
+#include "src/particle/particle_force_field_component.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+// Caps how much wall-clock time one tick() call advances by -- mirrors
+// animation_manager's identical kMaxDtSeconds guard.
+constexpr float kMaxDtSeconds = 0.25f;
+
+constexpr float kPi = 3.14159265358979323846f;
+
+// Rotates a (unit or non-unit) direction vector by angle_degrees, used to
+// spread a spawned particle's direction around the emitter's local +X --
+// deliberately kept as a small local helper rather than a general-purpose
+// vec2::rotated() method, since nothing else in genie_math needs vector
+// rotation yet.
+vec2 rotate_direction(vec2 dir, float angle_degrees) {
+  float angle_rad = angle_degrees * (kPi / 180.0f);
+  float cos_a = std::cos(angle_rad);
+  float sin_a = std::sin(angle_rad);
+  return {dir.x * cos_a - dir.y * sin_a, dir.x * sin_a + dir.y * cos_a};
+}
+
+// The closest point to p on segment [a, b] -- used to find a Line-shape
+// attractor's pull target, which is the segment, not just its start point.
+vec2 closest_point_on_segment(vec2 a, vec2 b, vec2 p) {
+  vec2 ab = b - a;
+  float len_sq = ab.dot(ab);
+  if (len_sq < 1e-9f)
+    return a;
+  float t = std::clamp((p - a).dot(ab) / len_sq, 0.0f, 1.0f);
+  return a + ab * t;
+}
+
+} // namespace
+
+particle_manager_ptr particle_manager::instantiate(
+    event_manager_ptr events, asset_manager_ptr assets, physics_manager_ptr physics) {
+  return std::make_shared<particle_manager>(dynamic::instantiate("genie"_key, "__GenieParticleManager"_key),
+      std::move(events), std::move(assets), std::move(physics));
+}
+
+particle_manager::particle_manager(
+    dynamic&& base, event_manager_ptr events, asset_manager_ptr assets, physics_manager_ptr physics)
+    : dynamic(std::move(base)),
+      events_(std::move(events)),
+      assets_(std::move(assets)),
+      physics_(std::move(physics)) {}
+
+void particle_manager::fire_drained_event(object& obj, key_t id) {
+  // Direct bison method call -- an object "registers" for this purely by
+  // having a method of that name reachable through findMethod(), the same
+  // convention animation_manager::fire_event() follows.
+  if (obj.findMethod("on_particle_burst_complete"_key))
+    obj.call("on_particle_burst_complete"_key, dynamic{});
+
+  if (events_)
+    events_->send("particle_burst_complete"_key, id, dynamic_ptr{key_t{0U}, {}});
+}
+
+void particle_manager::advance(key_t id, object& obj, particle_emitter_component& emitter, float dt, scene& sc,
+    const std::vector<live_attractor>& attractors, const std::vector<live_wind>& winds) {
+  auto [it, inserted] = tracks_.try_emplace(id);
+  emitter_track& track = it->second;
+  if (inserted) {
+    // Seeded from the emitter object's own stable id, so repeated
+    // debug_step() runs against the same object id reproduce the identical
+    // spawn sequence -- see emitter_track::rng's doc comment.
+    track.rng = seeded_rng(id.id);
+  }
+
+  bool playing = emitter.get_as<bool>("playing"_key, true);
+  if (playing) {
+    track.drained_event_fired = false;
+
+    float spawn_rate = std::max(emitter.get_as<float>("spawn_rate"_key, 10.0f), 0.0f);
+    int32_t max_particles = std::max(emitter.get_as<int32_t>("max_particles"_key, 500), 0);
+    track.spawn_accumulator += spawn_rate * dt;
+    while (track.spawn_accumulator >= 1.0f && static_cast<int32_t>(track.particles.size()) < max_particles) {
+      track.spawn_accumulator -= 1.0f;
+
+      transform2d world = obj.world_transform();
+      vec2 base_dir = world.apply_vector({1.0f, 0.0f}).normalized();
+      float spread = emitter.get_as<float>("initial_direction_spread_degrees"_key, 0.0f);
+      vec2 dir = spread != 0.0f ? rotate_direction(base_dir, track.rng.next_float(-spread * 0.5f, spread * 0.5f))
+                                 : base_dir;
+      float speed = track.rng.next(as_vector<vec2>(emitter["initial_speed"_key]));
+
+      // One shared f interpolates all four tint channels together, rather
+      // than four independent draws -- keeps tint_min/tint_max a meaningful
+      // line through color space (see the field's doc comment).
+      float tint_f = track.rng.next_float(0.0f, 1.0f);
+      color4 tint_min = as_vector<color4>(emitter["tint_min"_key]);
+      color4 tint_max = as_vector<color4>(emitter["tint_max"_key]);
+
+      live_particle p;
+      p.position = {world.tx, world.ty};
+      p.velocity = dir * speed;
+      p.age = 0.0f;
+      p.life = std::max(track.rng.next(as_vector<vec2>(emitter["life"_key])), 0.0f);
+      p.size = track.rng.next(as_vector<vec2>(emitter["size"_key]));
+      p.base_tint = tint_min + (tint_max - tint_min) * tint_f;
+      p.display_tint = p.base_tint; // Refined below by tint_curve once age advances.
+      track.particles.push_back(p);
+    }
+  }
+
+  // Resolved once per emitter per tick (not per particle): the frame-name
+  // list a non-empty "sprite_animation" indexes into. Doesn't depend on any
+  // particle's own age, only on the emitter's static config, so hoisting it
+  // out of the aging loop below avoids a redundant atlas lookup per particle.
+  std::vector<std::string> frames;
+  std::string sprite_animation = emitter.get_as<std::string>("sprite_animation"_key, "");
+  if (!sprite_animation.empty() && assets_) {
+    if (atlas_asset* atlas = emitter.resolved_atlas(*assets_))
+      frames = atlas->animation_frame_names(emitter.base_name(), sprite_animation);
+  }
+  float_curve frame_curve(as_array<vec2>(emitter["frame_curve"_key]), curve_interpolation::step);
+  color4_curve tint_curve(as_array<color_curve_key>(emitter["tint_curve"_key]), curve_interpolation::linear);
+
+  // Bounds/collision config, read once per emitter per tick like the curves
+  // above, not per particle.
+  rect bounds = as_vector<rect>(emitter["bounds"_key]);
+  key_t bounds_mode = emitter.get_as<key_t>("bounds_mode"_key, "Kill"_key);
+  bool collide_with_geometry = emitter.get_as<bool>("collide_with_geometry"_key, false);
+  float collision_bounce = emitter.get_as<float>("collision_bounce"_key, 0.5f);
+
+  for (size_t i = 0; i < track.particles.size();) {
+    live_particle& p = track.particles[i];
+    p.age += dt;
+    if (p.age >= p.life) {
+      track.particles[i] = track.particles.back();
+      track.particles.pop_back();
+      continue;
+    }
+    // Attractor/wind forces (DESIGN.md's particle_manager section): summed
+    // into one acceleration, then integrated into velocity before position,
+    // exactly the semi-implicit Euler order rigidbody_component's own
+    // Box2D-driven motion already uses elsewhere in the engine.
+    vec2 accel{0.0f, 0.0f};
+    for (const live_attractor& a : attractors) {
+      vec2 target = a.is_line ? closest_point_on_segment(a.point, a.line_end, p.position) : a.point;
+      vec2 to_target = target - p.position;
+      float dist = to_target.length();
+      if (dist > 1e-6f && a.falloff_radius > 0.0f)
+        accel += (to_target / dist) * (a.strength * std::clamp(1.0f - dist / a.falloff_radius, 0.0f, 1.0f));
+    }
+    for (const live_wind& w : winds) {
+      vec2 jitter = w.turbulence != 0.0f
+          ? vec2{track.rng.next_float(-1.0f, 1.0f), track.rng.next_float(-1.0f, 1.0f)} * w.turbulence
+          : vec2{0.0f, 0.0f};
+      accel += w.direction * w.strength + jitter;
+    }
+    p.velocity += accel * dt;
+
+    p.position += p.velocity * dt;
+
+    // Collision runs before bounds so a bounce this tick still gets
+    // clamped/killed the same tick if it also crosses the bounds edge.
+    // Query radius uses the particle's own half-size as a reasonable
+    // visual-footprint approximation. See physics_manager::
+    // query_static_overlap()'s doc comment for the one-frame-lag caveat
+    // (this tick's query reads last tick's Box2D state).
+    if (collide_with_geometry && physics_) {
+      vec2 body_center;
+      if (physics_->query_static_overlap(sc, p.position, p.size * 0.5f, body_center)) {
+        vec2 n = p.position - body_center;
+        float len = n.length();
+        if (len > 1e-6f) {
+          n = n / len;
+          p.velocity = (p.velocity - n * (2.0f * p.velocity.dot(n))) * collision_bounce;
+        }
+      }
+    }
+
+    if (bounds_mode.id == "Kill"_key.id) {
+      if (!bounds.contains(p.position)) {
+        track.particles[i] = track.particles.back();
+        track.particles.pop_back();
+        continue;
+      }
+    } else { // "Clamp"_key
+      if (p.position.x < bounds.min.x) {
+        p.position.x = bounds.min.x;
+        p.velocity.x = std::max(p.velocity.x, 0.0f);
+      }
+      if (p.position.x > bounds.max.x) {
+        p.position.x = bounds.max.x;
+        p.velocity.x = std::min(p.velocity.x, 0.0f);
+      }
+      if (p.position.y < bounds.min.y) {
+        p.position.y = bounds.min.y;
+        p.velocity.y = std::max(p.velocity.y, 0.0f);
+      }
+      if (p.position.y > bounds.max.y) {
+        p.position.y = bounds.max.y;
+        p.velocity.y = std::min(p.velocity.y, 0.0f);
+      }
+    }
+
+    p.display_tint = p.base_tint * tint_curve.evaluate_or_identity(p.age);
+    if (frames.empty()) {
+      p.sprite_frame_name.clear();
+    } else {
+      auto frame_count = static_cast<int32_t>(frames.size());
+      int32_t idx = std::clamp(static_cast<int32_t>(std::floor(frame_curve.evaluate(p.age))), 0, frame_count - 1);
+      p.sprite_frame_name = frames[static_cast<size_t>(idx)];
+    }
+    ++i;
+  }
+
+  if (!playing && track.particles.empty() && !track.drained_event_fired) {
+    track.drained_event_fired = true;
+    fire_drained_event(obj, id);
+  }
+}
+
+void particle_manager::step_scene(scene& sc, float dt) {
+  // Pass 1: collect every live attractor/force-field in the scene, once,
+  // before touching any emitter -- these components carry no state of
+  // their own (see their doc comments), so nothing needs tracking across
+  // ticks; a plain local vector, rebuilt fresh every step_scene() call, is
+  // enough. An attractor/force field may live on any object, not
+  // necessarily an emitter's own object, so this must be a separate,
+  // scene-wide walk rather than something read off each emitter's object.
+  std::vector<live_attractor> attractors;
+  std::vector<live_wind> winds;
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.get_as<bool>("visible"_key, true))
+      return;
+    lyr.for_each_descendant([&](object& obj) {
+      if (auto* att = dynamic_cast<particle_attractor_component*>(obj.find_component("ParticleAttractorComponent"_key))) {
+        transform2d world = obj.world_transform();
+        live_attractor a;
+        a.point = {world.tx, world.ty};
+        a.strength = att->get_as<float>("strength"_key, 100.0f);
+        a.falloff_radius = std::max(att->get_as<float>("falloff_radius"_key, 200.0f), 0.0f);
+        a.is_line = att->get_as<key_t>("shape"_key, "Point"_key).id == "Line"_key.id;
+        if (a.is_line) {
+          float length = att->get_as<float>("length"_key, 200.0f);
+          a.line_end = a.point + world.apply_vector({1.0f, 0.0f}).normalized() * length;
+        }
+        attractors.push_back(a);
+      }
+      if (auto* wind =
+              dynamic_cast<particle_force_field_component*>(obj.find_component("ParticleForceFieldComponent"_key))) {
+        live_wind w;
+        w.direction = as_vector<vec2>((*wind)["direction"_key]).normalized();
+        w.strength = wind->get_as<float>("strength"_key, 50.0f);
+        w.turbulence = wind->get_as<float>("turbulence"_key, 0.0f);
+        winds.push_back(w);
+      }
+    });
+  });
+
+  std::unordered_set<key_t, key_t, key_t> seen_ids;
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.get_as<bool>("visible"_key, true))
+      return;
+    lyr.for_each_descendant([&](object& obj) {
+      auto* emitter =
+          dynamic_cast<particle_emitter_component*>(obj.find_component("ParticleEmitterComponent"_key));
+      if (!emitter)
+        return;
+      key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+      seen_ids.insert(id);
+      advance(id, obj, *emitter, dt, sc, attractors, winds);
+    });
+  });
+
+  // Evict anything tracked from a previous tick that this tick's fresh walk
+  // didn't visit (object removed from the scene, or its
+  // ParticleEmitterComponent detached) -- mirrors
+  // animation_manager::step_scene()'s identical self-healing eviction.
+  for (auto it = tracks_.begin(); it != tracks_.end();) {
+    if (!seen_ids.count(it->first))
+      it = tracks_.erase(it);
+    else
+      ++it;
+  }
+
+  if (events_)
+    events_->dispatch({"particle_burst_complete"_key});
+}
+
+void particle_manager::tick(scene& sc) {
+  auto now = std::chrono::steady_clock::now();
+  float dt = 0.0f;
+  if (has_last_tick_)
+    dt = std::chrono::duration<float>(now - last_tick_).count();
+  last_tick_ = now;
+  has_last_tick_ = true;
+  dt = std::clamp(dt, 0.0f, kMaxDtSeconds);
+
+  step_scene(sc, dt);
+}
+
+void particle_manager::debug_step(scene& sc, float dt_seconds) {
+  step_scene(sc, dt_seconds);
+}
+
+void particle_manager::for_each_live_particle(
+    key_t emitter_object_id, const std::function<void(const particle_draw_info&)>& fn) const {
+  auto it = tracks_.find(emitter_object_id);
+  if (it == tracks_.end())
+    return;
+  for (const live_particle& p : it->second.particles)
+    fn(particle_draw_info{p.position, p.size, p.display_tint, p.sprite_frame_name});
+}
+
+std::size_t particle_manager::debug_live_particle_count(key_t emitter_object_id) const {
+  auto it = tracks_.find(emitter_object_id);
+  return it == tracks_.end() ? 0 : it->second.particles.size();
+}
+
+void register_particle_manager() {
+  auto proto = dynamic_ptr{"__GenieParticleManager"_key, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Manager"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("Per-session driver of every particle_emitter_component's live particle pool: "
+                        "spawns particles at each emitter's spawn rate, simulates their motion, and "
+                        "publishes particle_burst_complete (event_manager) plus "
+                        "on_particle_burst_complete (bison method calling) when a paused emitter's "
+                        "pool fully drains."));
+  dynamic::addClass("genie"_key, std::move(proto));
+}
+
+} // namespace bdg::genie

@@ -111,7 +111,8 @@ code the rest of the way to this target architecture.
   `wish::context`) — in-process game state: `scene_manager`, `asset_manager`,
   `event_manager`, and one manager per gameplay subsystem
   (`physics_manager`, `audio_manager`, `input_manager`, `animation_manager`,
-  `video_manager`, `coroutine_manager`, `nav_manager`, `editor_manager`).
+  `particle_manager`, `video_manager`, `coroutine_manager`, `nav_manager`,
+  `editor_manager`).
   Every manager is a singleton service, special-cased in
   `genie::standalone`'s `on_create_object()` override the
   same way wish special-cases `file_service`/`style_service`.
@@ -186,6 +187,7 @@ before making changes in that directory.
 | [src/input/DESIGN.md](src/input/DESIGN.md) | Action-map input system |
 | [src/toolchains/DESIGN.md](src/toolchains/DESIGN.md) | Build-time asset baking pipeline (shaders, texture atlases) |
 | [src/animation/DESIGN.md](src/animation/DESIGN.md) | Animated mesh (texture-atlas sprite animation) |
+| [src/particle/DESIGN.md](src/particle/DESIGN.md) | Particle system: emitters, attractors, simulation, rendering |
 | [src/scripting/DESIGN.md](src/scripting/DESIGN.md) | Coroutines for multi-frame game logic |
 | [src/video/DESIGN.md](src/video/DESIGN.md) | Video playback |
 | [src/navigation/DESIGN.md](src/navigation/DESIGN.md) | Navigation mesh / pathfinding |

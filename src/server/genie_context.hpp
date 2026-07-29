@@ -13,6 +13,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/particle/particle_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/server/scene_manager.hpp"
@@ -92,6 +93,13 @@ class context : public wish::context {
   /// `nav_manager`/`input_manager`. Advances every `animated_mesh_component`'s
   /// playback state -- see DESIGN.md §19.
   animation_manager_ptr animation_manager;
+
+  /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
+  /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
+  /// `nav_manager`/`input_manager`/`animation_manager`. Spawns and
+  /// simulates every `particle_emitter_component`'s live particle pool --
+  /// see `src/particle/DESIGN.md`.
+  particle_manager_ptr particle_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/

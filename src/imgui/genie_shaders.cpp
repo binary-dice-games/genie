@@ -10,6 +10,8 @@
 #include "geometry_vert_spv.h"
 #include "lighting_frag_spv.h"
 #include "lighting_vert_spv.h"
+#include "particle_frag_spv.h"
+#include "particle_vert_spv.h"
 
 namespace bdg::genie {
 
@@ -30,6 +32,16 @@ const std::vector<uint8_t>& lighting_vert_spv() {
 
 const std::vector<uint8_t>& lighting_frag_spv() {
   static const std::vector<uint8_t> kBytes(lighting_frag_spv_bytes, lighting_frag_spv_bytes + lighting_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& particle_vert_spv() {
+  static const std::vector<uint8_t> kBytes(particle_vert_spv_bytes, particle_vert_spv_bytes + particle_vert_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& particle_frag_spv() {
+  static const std::vector<uint8_t> kBytes(particle_frag_spv_bytes, particle_frag_spv_bytes + particle_frag_spv_bytes_size);
   return kBytes;
 }
 

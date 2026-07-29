@@ -1,0 +1,202 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file particle_manager.hpp
+ * @brief genie::particle_manager -- per-session driver of every
+ *        `particle_emitter_component`'s live particle pool, registered as
+ *        "__GenieParticleManager" in the "genie" bison namespace.
+ */
+#pragma once
+
+#include "src/assets/asset_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/math/color.hpp"
+#include "src/math/random.hpp"
+#include "src/math/vec2.hpp"
+#include "src/physics/physics_manager.hpp"
+
+#include "src/bison/bison_object.hpp"
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace bdg::genie {
+
+class scene;
+class object;
+class particle_emitter_component;
+
+class particle_manager;
+using particle_manager_ptr = std::shared_ptr<particle_manager>;
+
+/**
+ * @brief Per-session singleton that spawns and simulates every
+ * `particle_emitter_component`'s particles, owning the live particle pools
+ * that component deliberately holds none of -- mirrors `animation_manager`/
+ * `physics_manager`'s own "component holds zero live engine state, this
+ * manager owns the id-keyed map" convention.
+ *
+ * Registered as `"__GenieParticleManager"` in the `"genie"` bison namespace.
+ * One instance is created per session (mirrors `asset_manager`/
+ * `scene_manager`/.../`animation_manager`) and reachable as
+ * `genie::context::particle_manager`. Takes the session's `event_manager`
+ * (to publish `"particle_burst_complete"`), `asset_manager` (to resolve
+ * `"sprite_animation"`'s atlas frame list, milestone (c)), and
+ * `physics_manager` (to resolve `"collide_with_geometry"` bounces against
+ * Box2D, milestone (e)) as constructor dependencies, mirroring
+ * `animation_manager::instantiate(events, assets)`'s identical
+ * sibling-manager-dependency shape. `physics_manager` is nullable --
+ * `"collide_with_geometry"` silently no-ops without it, the same
+ * guarded-absence convention every cross-manager dependency in this engine
+ * already uses.
+ *
+ * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
+ * both `render_viewport_forward()`/`render_viewport_deferred()`
+ * (`src/imgui/genie_ui_renderer.cpp`), immediately after
+ * `animation_manager::tick()` and *before* the quad-drawing walk -- a
+ * particle's position/size/tint must be current the very same frame it is
+ * drawn, the same reasoning `animation_manager`'s own doc comment gives for
+ * its identical placement.
+ *
+ * **Object ids are session-global**, not scoped to one scene, so this
+ * manager keeps one flat id-keyed track map, mirroring
+ * `animation_manager::tracks_`.
+ */
+class particle_manager : public bison::dynamic {
+ public:
+  /// @brief Construct a new instance (no RMI methods to register on the
+  ///        prototype). @p physics may be null (see the class doc comment).
+  static particle_manager_ptr instantiate(
+      event_manager_ptr events, asset_manager_ptr assets, physics_manager_ptr physics);
+
+  /// @brief Construct from a bison base object, the session's event
+  ///        manager, its asset manager, and its physics manager (may be
+  ///        null -- see the class doc comment).
+  particle_manager(
+      bison::dynamic&& base, event_manager_ptr events, asset_manager_ptr assets, physics_manager_ptr physics);
+
+  /**
+   * @brief Spawn and advance every `particle_emitter_component` in @p sc by
+   *        however much wall-clock time has elapsed since this manager was
+   *        last ticked, firing `on_particle_burst_complete` (bison method
+   *        call) and publishing `"particle_burst_complete"` through
+   *        `event_manager` when a paused emitter's pool fully drains --
+   *        called once per `Viewport` render (see the class doc comment).
+   * @param sc  The scene the calling `Viewport` is rendering.
+   */
+  void tick(scene& sc);
+
+  /**
+   * @brief Test-only: advance every `particle_emitter_component` in @p sc by
+   *        exactly @p dt_seconds, immediately, bypassing the wall-clock
+   *        accumulator `tick()` otherwise uses -- mirrors
+   *        `animation_manager::debug_step()`.
+   */
+  void debug_step(scene& sc, float dt_seconds);
+
+  /// @brief One live particle's renderer-facing display state, as of the
+  ///        most recent `tick()`/`debug_step()` call.
+  struct particle_draw_info {
+    vec2 world_position;
+    float size = 0.0f;
+    /// This tick's tint: the particle's sampled base tint (milestone (b))
+    /// multiplied by `"tint_curve"`'s value at its current age.
+    color4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+    /// This tick's resolved atlas image name (from `"sprite_animation"` +
+    /// `"frame_curve"`, milestone (c)), or empty if the emitter has no
+    /// `"sprite_animation"` set -- in which case the renderer falls back to
+    /// the emitter's plain `"image"` base name (milestones (a)/(b)'s
+    /// behavior).
+    std::string sprite_frame_name;
+  };
+
+  /// @brief Invokes @p fn once per live particle currently tracked for
+  ///        @p emitter_object_id, in no particular order. `render_viewport_
+  ///        forward()`/`render_viewport_deferred()` use this to build one
+  ///        draw quad per particle. A no-op if @p emitter_object_id isn't
+  ///        currently tracked.
+  void for_each_live_particle(bison::key_t emitter_object_id,
+      const std::function<void(const particle_draw_info&)>& fn) const;
+
+  /// @brief Number of particles currently live for @p emitter_object_id.
+  ///        Test-only introspection hook.
+  std::size_t debug_live_particle_count(bison::key_t emitter_object_id) const;
+
+ private:
+  struct live_particle {
+    vec2 position;
+    vec2 velocity;
+    float age = 0.0f;
+    float life = 0.0f;
+    float size = 0.0f;
+    // Sampled once at spawn from tint_min/tint_max (milestone (b)) -- never
+    // changes afterward. display_tint below is recomputed from this every
+    // tick as tint_curve is evaluated at the particle's current age.
+    color4 base_tint{1.0f, 1.0f, 1.0f, 1.0f};
+    color4 display_tint{1.0f, 1.0f, 1.0f, 1.0f};
+    std::string sprite_frame_name;
+  };
+
+  struct emitter_track {
+    std::vector<live_particle> particles;
+    float spawn_accumulator = 0.0f;
+    // Set once "playing" goes false and the pool fully drains, so the
+    // drain event fires exactly once per drain rather than every tick the
+    // pool happens to be empty. Reset to false as soon as "playing"
+    // becomes true again.
+    bool drained_event_fired = true;
+    // Seeded from the emitter object's own id the first time this track is
+    // created (see advance()) -- deterministic and reproducible across
+    // debug_step() calls with the same object id, so tests never need real
+    // randomness to assert on spawn variance. Default-constructed here with
+    // seeded_rng's fixed placeholder seed; immediately reseeded on first use.
+    seeded_rng rng;
+  };
+
+  // A particle_attractor_component's world-space state for one tick, read
+  // fresh every step_scene() call (not tracked across ticks -- attractors
+  // carry no live state of their own, see that component's doc comment).
+  struct live_attractor {
+    bool is_line = false;
+    vec2 point;    // Point shape: the attractor's position. Line shape: the segment's start.
+    vec2 line_end; // Line shape only.
+    float strength = 0.0f;
+    float falloff_radius = 0.0f;
+  };
+
+  // A particle_force_field_component's state for one tick -- same
+  // no-live-state principle as live_attractor.
+  struct live_wind {
+    vec2 direction;
+    float strength = 0.0f;
+    float turbulence = 0.0f;
+  };
+
+  event_manager_ptr events_;
+  asset_manager_ptr assets_;
+  physics_manager_ptr physics_;
+
+  std::unordered_map<bison::key_t, emitter_track, bison::key_t, bison::key_t> tracks_;
+  std::chrono::steady_clock::time_point last_tick_;
+  bool has_last_tick_ = false;
+
+  void step_scene(scene& sc, float dt);
+  void advance(bison::key_t id, object& obj, particle_emitter_component& emitter, float dt, scene& sc,
+      const std::vector<live_attractor>& attractors, const std::vector<live_wind>& winds);
+  void fire_drained_event(object& obj, bison::key_t id);
+};
+
+/**
+ * @brief Register `"__GenieParticleManager"` in the `"genie"` bison
+ *        namespace.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_particle_manager();
+
+} // namespace bdg::genie

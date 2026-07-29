@@ -1,0 +1,194 @@
+// MIT License © 2026 Binary Dice Games
+/// @file particle_emitter_component.cpp
+/// @brief Registers the ParticleEmitterComponent prototype and implements
+///        its cached atlas resolution.
+#include "src/particle/particle_emitter_component.hpp"
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+void particle_emitter_component::set_image(const std::string& reference, asset_manager& manager) {
+  (*this)["image"_key] = reference;
+  resolved_atlas_.reset();
+  resolved_atlas(manager);
+}
+
+atlas_asset* particle_emitter_component::resolved_atlas(asset_manager& manager) {
+  if (resolved_atlas_)
+    return resolved_atlas_.get();
+  const auto& reference = (*this)["image"_key].as<std::string>();
+  auto split = split_atlas_reference(reference);
+  if (!split)
+    return nullptr;
+  resolved_atlas_ = std::dynamic_pointer_cast<atlas_asset>(manager.load(split->first, "AtlasAsset"_key));
+  return resolved_atlas_.get();
+}
+
+std::string particle_emitter_component::base_name() const {
+  const auto& reference = (*this)["image"_key].as<std::string>();
+  auto split = split_atlas_reference(reference);
+  return split ? split->second : std::string{};
+}
+
+std::string particle_emitter_component::atlas_path() const {
+  const auto& reference = (*this)["image"_key].as<std::string>();
+  auto split = split_atlas_reference(reference);
+  return split ? split->first : std::string{};
+}
+
+void register_particle_emitter_component() {
+  auto proto = dynamic_ptr{"ParticleEmitterComponent"_key, {}};
+  proto->addField(
+      "image"_key,
+      field{
+          std::string{""},
+          attr<DisplayName>("Image"),
+          attr<Description>("\"<atlas path>#<image name>\" reference naming the atlas image spawned "
+                            "particles render as."),
+          attr<Category>("Content")});
+  proto->addField(
+      "sprite_animation"_key,
+      field{
+          std::string{""},
+          attr<DisplayName>("Sprite Animation"),
+          attr<Description>("Atlas animation name under Image's base name whose frame list "
+                            "Frame Curve indexes into. Empty means no per-particle frame stepping."),
+          attr<Category>("Content")});
+  proto->addField(
+      "frame_curve"_key,
+      field{
+          std::vector<float>{},
+          attr<DisplayName>("Frame Curve"),
+          attr<Description>("Flat (time, frame_index) keyframe pairs, step interpolation, selecting "
+                            "which frame of Sprite Animation shows at a given particle age. Empty "
+                            "always shows frame 0."),
+          attr<Category>("Content"),
+          attr<ParticleCurve>(curve_interpolation::step, /*value_components=*/1, /*domain_max=*/5.0f,
+              /*value_min=*/0.0f, /*value_max=*/16.0f)});
+  proto->addField(
+      "tint_curve"_key,
+      field{
+          std::vector<float>{},
+          attr<DisplayName>("Tint Curve"),
+          attr<Description>("Flat (time, r, g, b, a) keyframe pairs, linear interpolation, multiplied "
+                            "over the particle's sampled base tint at its current age. Empty means "
+                            "identity (no effect), not black."),
+          attr<Category>("Appearance"),
+          attr<ParticleCurve>(curve_interpolation::linear, /*value_components=*/4, /*domain_max=*/5.0f,
+              /*value_min=*/0.0f, /*value_max=*/1.0f)});
+  proto->addField(
+      "size"_key,
+      field{
+          std::vector<float>{8.0f, 8.0f},
+          attr<DisplayName>("Size"),
+          attr<Description>("World-space edge length (min, max) range of the (square) particle quad, "
+                            "sampled once per spawn."),
+          attr<Category>("Appearance")});
+  proto->addField(
+      "tint_min"_key,
+      field{
+          std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
+          attr<DisplayName>("Tint Min"),
+          attr<Description>("Low end of the per-particle tint range."),
+          attr<Category>("Appearance")});
+  proto->addField(
+      "tint_max"_key,
+      field{
+          std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
+          attr<DisplayName>("Tint Max"),
+          attr<Description>("High end of the per-particle tint range."),
+          attr<Category>("Appearance")});
+  proto->addField(
+      "life"_key,
+      field{
+          std::vector<float>{2.0f, 2.0f},
+          attr<DisplayName>("Life"),
+          attr<Description>("Seconds (min, max) range a particle survives after spawning."),
+          attr<Category>("Spawning")});
+  proto->addField(
+      "spawn_rate"_key,
+      field{
+          float{10.0f},
+          attr<DisplayName>("Spawn Rate"),
+          attr<Description>("Particles spawned per second while Playing is true."),
+          attr<Category>("Spawning")});
+  proto->addField(
+      "max_particles"_key,
+      field{
+          int32_t{500},
+          attr<DisplayName>("Max Particles"),
+          attr<Description>("Hard cap on this emitter's live particle count; spawns beyond it are "
+                            "dropped silently."),
+          attr<Category>("Spawning")});
+  proto->addField(
+      "initial_speed"_key,
+      field{
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Initial Speed"),
+          attr<Description>("Speed (min, max) range a spawned particle moves at, along its spawn "
+                            "direction."),
+          attr<Category>("Spawning")});
+  proto->addField(
+      "initial_direction_spread_degrees"_key,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Initial Direction Spread (Degrees)"),
+          attr<Description>("Spawn direction is picked uniformly within this many degrees, centered "
+                            "on the emitter's own local +X direction. 0 means always exactly +X; 360 "
+                            "means fully random."),
+          attr<Category>("Spawning")});
+  proto->addField(
+      "playing"_key,
+      field{
+          true,
+          attr<DisplayName>("Playing"),
+          attr<Description>("Whether spawning is active. False stops new spawns; already-live "
+                            "particles keep simulating until they expire."),
+          attr<Category>("Spawning")});
+  proto->addField(
+      "bounds"_key,
+      field{
+          std::vector<float>{-1000.0f, -1000.0f, 1000.0f, 1000.0f},
+          attr<DisplayName>("Bounds"),
+          attr<Description>("World-space play area a particle's position is checked against every "
+                            "tick; see Bounds Mode for what happens on exit."),
+          attr<Category>("Bounds")});
+  proto->addField(
+      "bounds_mode"_key,
+      field{
+          "Kill"_key,
+          attr<DisplayName>("Bounds Mode"),
+          attr<Description>("\"Kill\" removes a particle the tick it leaves Bounds. \"Clamp\" keeps "
+                            "it at the boundary instead, zeroing the outward component of its "
+                            "velocity."),
+          attr<Category>("Bounds")});
+  proto->addField(
+      "collide_with_geometry"_key,
+      field{
+          false,
+          attr<DisplayName>("Collide With Geometry"),
+          attr<Description>("When true, each live particle is checked every tick against the "
+                            "scene's Box2D physics world and bounces off any overlapping body. "
+                            "Opt-in due to the extra per-particle query cost."),
+          attr<Category>("Collision")});
+  proto->addField(
+      "collision_bounce"_key,
+      field{
+          float{0.5f},
+          attr<DisplayName>("Collision Bounce"),
+          attr<Description>("Restitution multiplier applied to a particle's reflected velocity on "
+                            "collision."),
+          attr<Category>("Collision")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Emitter Component"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("Spawns particles at this object's world position, simulated by "
+                        "particle_manager."));
+  dynamic::addClass(
+      "genie"_key,
+      std::move(proto),
+      "Component"_key,
+      dynamic::make_factory<particle_emitter_component>("genie"_key, "ParticleEmitterComponent"_key));
+}
+
+} // namespace bdg::genie

@@ -117,13 +117,33 @@ range-attenuated contribution.
 — `"gamma"` applied as a flat per-channel brightness multiply (see
 "Post-process" under the Forward pipeline below for why this approximation
 was chosen). `"scene_will_render"` dispatches before the geometry
-pass; `"scene_rendered"` dispatches after *both* passes complete.
+pass; `"scene_rendered"` dispatches after the geometry, lighting, *and*
+particle passes all complete.
+
+### Particle pass
+
+A third pass, only opened when the scene has any live particles, run after
+the lighting pass ends: `begin_gpu_pass({width, height, color_count=1,
+depth_stencil=false, load_existing_color=true, depth_source=gbuffer})` —
+`load_existing_color`/`depth_source` are `gpu_pass_desc` fields this pass is
+the only caller of, letting it composite onto the lighting pass's own
+1-color target (same cached group, same shape) while depth-testing against
+the geometry pass's depth-stencil attachment instead of allocating its own.
+Particles are collected scene-wide (not per-cell/per-layer like the passes
+above), CPU-sorted back-to-front by depth, and drawn through a
+`blend_enabled` pipeline (`depth_test=true, depth_write=false`) — real alpha
+blending, unlike the geometry/lighting passes above, which need none (an
+opaque G-buffer and a full-screen composite respectively). Full detail
+(vertex format, batching, the web backend's wire message and depth-
+attachment reuse) lives in [../particle/DESIGN.md](../particle/DESIGN.md)'s
+"Rendering integration & scope" section, since it's driven entirely by that
+subsystem, not a general-purpose rendering primitive other features use yet.
 
 ### Shaders
 
-Four GLSL `#version 450` sources (`src/imgui/shaders/*.glsl`):
-`geometry.vert/frag.glsl`, `lighting.vert/frag.glsl`. Compiled to SPIR-V at
-build time via `glslc` and embedded as C++ byte arrays
+Six GLSL `#version 450` sources (`src/imgui/shaders/*.glsl`):
+`geometry.vert/frag.glsl`, `lighting.vert/frag.glsl`, `particle.vert/frag.glsl`.
+Compiled to SPIR-V at build time via `glslc` and embedded as C++ byte arrays
 (`cmake/CompileShader.cmake`/`cmake/bin2header.cmake`); `genie_shaders.hpp/.cpp`
 wraps the generated headers so `genie_ui_renderer.cpp` never references
 build-directory paths directly. Uniform structs (`gpu_light_uniform`, etc.)
@@ -228,20 +248,29 @@ seam) and `deferred_capable_renderer`; reuses wish's public
 `web/civetweb_server.hpp` and `web/draw_protocol.hpp` unmodified for its
 HTTP/WebSocket listener and ordinary-widget streaming.
 
-Adds two new wire message types (`GEOMETRY_DRAW`, `LIGHTING_DRAW`,
-`src/render/web_gbuffer_protocol.hpp/.cpp`) in a disjoint byte range on the
-same WebSocket connection, each carrying its target group's id/width/height
-so the browser client (`resources/embedded/web_deferred/client.js`)
-lazily allocates/resizes that group's framebuffer.
+Adds three new wire message types (`GEOMETRY_DRAW`, `LIGHTING_DRAW`,
+`PARTICLE_DRAW` — the last added in the particle system's alpha-blended
+rendering milestone, `src/particle/DESIGN.md`, `src/render/web_gbuffer_protocol.hpp/.cpp`)
+in a disjoint byte range on the same WebSocket connection, each carrying its
+target group's id/width/height so the browser client
+(`resources/embedded/web_deferred/client.js`) lazily allocates/resizes that
+group's framebuffer. `PARTICLE_DRAW` additionally carries a
+`depth_source_group_id`, since it borrows another group's depth-stencil
+attachment for occlusion rather than allocating its own — the browser
+temporarily reattaches that renderbuffer to the target FBO for the draw,
+detaching it again afterward.
 
-**Fixed-function, not dynamically compiled.** Only two pipelines ever exist
-(geometry, lighting), so `create_gpu_pipeline()` doesn't compile anything —
-it returns a stable id tagged by pipeline kind, and the JS client hardcodes
-both GLSL ES 300 programs at startup, always using them regardless of what
-`gpu_shader_desc` a call carried. **Consequence: a material's custom
-fragment logic has no visual effect on `web_deferred`** — it always renders
-through the built-in fixed geometry shader on this backend (see "Material
-shaders" below). This is why the texture binding order is "fixed three,
+**Fixed-function, not dynamically compiled.** Only three pipelines ever
+exist (geometry, lighting, particle — the last two both use one color
+target, disambiguated by `gpu_pipeline_desc::blend_enabled`, which only the
+particle pipeline sets), so `create_gpu_pipeline()` doesn't compile
+anything — it returns a stable id tagged by pipeline kind, and the JS client
+hardcodes all three GLSL ES 300 programs at startup, always using them
+regardless of what `gpu_shader_desc` a call carried. **Consequence: a
+material's custom fragment logic has no visual effect on `web_deferred`** —
+it always renders through the built-in fixed geometry shader on this
+backend (see "Material shaders" below). This is why the texture binding
+order is "fixed three,
 then appended" rather than freely reorderable: the JS client always binds
 `texture_ids[0..2]` as albedo/normal/depth no matter what a pipeline was
 created with.

@@ -1,0 +1,45 @@
+// MIT License © 2026 Binary Dice Games
+/// @file particle_force_field_component.cpp
+/// @brief Registers the ParticleForceFieldComponent prototype.
+#include "src/particle/particle_force_field_component.hpp"
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+void register_particle_force_field_component() {
+  auto proto = dynamic_ptr{"ParticleForceFieldComponent"_key, {}};
+  proto->addField(
+      "direction"_key,
+      field{
+          std::vector<float>{1.0f, 0.0f},
+          attr<DisplayName>("Direction"),
+          attr<Description>("Wind direction, normalized each tick (not required to be pre-normalized)."),
+          attr<Category>("Wind")});
+  proto->addField(
+      "strength"_key,
+      field{
+          float{50.0f},
+          attr<DisplayName>("Strength"),
+          attr<Description>("Acceleration magnitude along Direction."),
+          attr<Category>("Wind")});
+  proto->addField(
+      "turbulence"_key,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Turbulence"),
+          attr<Description>("Optional per-tick random jitter added on top of the steady directional "
+                            "force."),
+          attr<Category>("Wind")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Force Field Component"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("A global, position-independent 'wind' applied to every live particle every "
+                        "tick, regardless of distance."));
+  dynamic::addClass(
+      "genie"_key,
+      std::move(proto),
+      "Component"_key,
+      dynamic::make_factory<particle_force_field_component>("genie"_key, "ParticleForceFieldComponent"_key));
+}
+
+} // namespace bdg::genie

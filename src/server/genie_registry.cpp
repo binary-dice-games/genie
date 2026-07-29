@@ -24,6 +24,11 @@
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/particle/particle_attractor_component.hpp"
+#include "src/particle/curve_editor_element.hpp"
+#include "src/particle/particle_emitter_component.hpp"
+#include "src/particle/particle_force_field_component.hpp"
+#include "src/particle/particle_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/audio_listener.hpp"
@@ -72,6 +77,9 @@ void register_engine_classes() {
   register_mesh_component();
   register_material_component();
   register_animated_mesh_component();
+  register_particle_emitter_component();
+  register_particle_attractor_component();
+  register_particle_force_field_component();
   register_light_component();
   register_text_component();
   register_audio_source();
@@ -95,6 +103,7 @@ void register_engine_classes() {
   register_physics_manager();
   register_nav_manager();
   register_animation_manager();
+  register_particle_manager();
 #ifdef GENIE_VIDEO_ENABLED
   register_video_manager();
 #endif
@@ -112,6 +121,7 @@ void register_engine_classes() {
   // runs *after* genie::standalone::start() calls register_engine_classes().
   wish::register_all();
   register_viewport();
+  register_curve_editor_element();
 }
 
 } // namespace bdg::genie

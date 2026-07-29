@@ -294,6 +294,89 @@ std::optional<gbuffer_lighting_draw> decode_lighting_draw(std::span<const std::b
   return draw;
 }
 
+// ── PARTICLE_DRAW ────────────────────────────────────────────────────────────
+
+std::vector<std::byte> encode_particle_draw(const gbuffer_particle_draw& draw) {
+  std::vector<std::byte> payload;
+  put_group_header(payload, draw.target_group_id, draw.width, draw.height, draw.texture_ids);
+  put_u32(payload, draw.depth_source_group_id);
+
+  put_u32(payload, static_cast<uint32_t>(draw.vertices.size()));
+  for (const auto& v : draw.vertices) {
+    put_f32(payload, v.x);
+    put_f32(payload, v.y);
+    put_f32(payload, v.u);
+    put_f32(payload, v.v);
+    put_f32(payload, v.depth);
+    put_f32(payload, v.r);
+    put_f32(payload, v.g);
+    put_f32(payload, v.b);
+    put_f32(payload, v.a);
+  }
+
+  put_u32(payload, static_cast<uint32_t>(draw.indices.size()));
+  for (uint16_t idx : draw.indices)
+    put_u16(payload, idx);
+
+  return wrap_envelope(web_gbuffer_msg_type::particle_draw, std::move(payload));
+}
+
+std::optional<gbuffer_particle_draw> decode_particle_draw(std::span<const std::byte> message) {
+  auto payload = unwrap_envelope(message, web_gbuffer_msg_type::particle_draw);
+  if (!payload)
+    return std::nullopt;
+
+  reader r{*payload};
+  gbuffer_particle_draw draw;
+
+  auto group_id = r.u32();
+  auto width = r.u32();
+  auto height = r.u32();
+  auto tex_count = r.u32();
+  if (!group_id || !width || !height || !tex_count)
+    return std::nullopt;
+  draw.target_group_id = *group_id;
+  draw.width = *width;
+  draw.height = *height;
+  draw.texture_ids.reserve(*tex_count);
+  for (uint32_t i = 0; i < *tex_count; ++i) {
+    auto id = r.u32();
+    if (!id)
+      return std::nullopt;
+    draw.texture_ids.push_back(*id);
+  }
+
+  auto depth_source_group_id = r.u32();
+  if (!depth_source_group_id)
+    return std::nullopt;
+  draw.depth_source_group_id = *depth_source_group_id;
+
+  auto vtx_count = r.u32();
+  if (!vtx_count)
+    return std::nullopt;
+  draw.vertices.reserve(*vtx_count);
+  for (uint32_t i = 0; i < *vtx_count; ++i) {
+    auto x = r.f32(), y = r.f32(), u = r.f32(), v = r.f32(), depth = r.f32();
+    auto red = r.f32(), green = r.f32(), blue = r.f32(), alpha = r.f32();
+    if (!x || !y || !u || !v || !depth || !red || !green || !blue || !alpha)
+      return std::nullopt;
+    draw.vertices.push_back({*x, *y, *u, *v, *depth, *red, *green, *blue, *alpha});
+  }
+
+  auto idx_count = r.u32();
+  if (!idx_count)
+    return std::nullopt;
+  draw.indices.reserve(*idx_count);
+  for (uint32_t i = 0; i < *idx_count; ++i) {
+    auto idx = r.u16();
+    if (!idx)
+      return std::nullopt;
+    draw.indices.push_back(*idx);
+  }
+
+  return draw;
+}
+
 } // namespace bdg::genie::web_gbuffer_protocol
 
 #endif // GENIE_WEB_DEFERRED_ENABLED

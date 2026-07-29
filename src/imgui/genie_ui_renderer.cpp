@@ -16,6 +16,8 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/particle/particle_emitter_component.hpp"
+#include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/layer.hpp"
@@ -47,6 +49,7 @@
 #include <cstddef>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -194,6 +197,37 @@ std::optional<resolved_material_image> resolve_animated_mesh_image(wish::imgui_r
   return result;
 }
 
+/// @brief Resolves @p emitter's atlas image named @p image_name -- mirrors
+///        `resolve_animated_mesh_image()`'s shape, minus the
+///        `animation_manager` indirection. @p image_name is an explicit
+///        parameter (not always `emitter.base_name()`) because milestone (c)
+///        resolves a *different* frame per particle when `"sprite_animation"`/
+///        `"frame_curve"` are set (`particle_manager::particle_draw_info::
+///        sprite_frame_name`, each live particle's own current age evaluated
+///        against the emitter's shared `frame_curve`) -- callers pass that
+///        per-particle name when non-empty, or `emitter.base_name()` as the
+///        milestones (a)/(b) fallback otherwise.
+/// @return `std::nullopt` if @p image_name is empty/malformed, the atlas
+///         doesn't resolve, the atlas has no image with that name, or the
+///         albedo page itself fails to load.
+std::optional<resolved_material_image> resolve_particle_image(wish::imgui_renderer& r,
+    particle_emitter_component& emitter, const std::string& image_name, asset_manager& am, const wish::context& s) {
+  atlas_asset* atlas = emitter.resolved_atlas(am);
+  if (!atlas)
+    return std::nullopt;
+  auto entry = atlas->find_image(image_name);
+  if (!entry)
+    return std::nullopt;
+
+  const std::string atlas_path = emitter.atlas_path();
+  resolved_material_image result;
+  result.uv = entry->uv;
+  result.albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+  if (!result.albedo)
+    return std::nullopt;
+  return result;
+}
+
 #ifdef GENIE_VIDEO_ENABLED
 /// @brief Creates (once, via `create_dynamic_texture()`) and updates (every
 ///        call, via `update_dynamic_texture()`) the GPU texture backing
@@ -271,7 +305,77 @@ struct forward_quad_draw {
   ImVec2 p1, p2, p3, p4;
   ImVec2 uv1, uv2, uv3, uv4;
   ImU32 tint;
+  // PoseComponent::"depth" (0 if the object has none) -- milestone (f)'s
+  // primary sort key, ahead of texture (see render_viewport_forward()'s
+  // sort comment). The forward path already alpha-blends correctly via
+  // ImDrawList's own compositing; this only adds correct back-to-front
+  // *ordering* for overlapping transparent quads (particles, in practice --
+  // opaque mesh quads don't care about draw order within one layer, same as
+  // before this field existed).
+  float depth = 0.0f;
 };
+
+/// @brief Appends one `forward_quad_draw` per live particle of every
+///        `ParticleEmitterComponent` in @p lyr's subtree into @p layer_quads,
+///        so they get swept up by `render_viewport_forward()`'s existing
+///        per-layer texture sort/emit right alongside ordinary mesh quads --
+///        milestone (a)'s "reuse existing opaque batching" rendering
+///        strategy (see `src/particle/DESIGN.md`). Unlike a `MeshComponent`,
+///        one emitter can produce many quads (one per live particle), so
+///        this walks `for_each_descendant()` (no quad-tree entry exists per
+///        particle) rather than `lyr.query()`.
+///
+///        Resolves the atlas image **per particle**, not once per emitter,
+///        as of milestone (c): each live particle carries its own
+///        `sprite_frame_name` (empty unless `"sprite_animation"`/
+///        `"frame_curve"` are set), which can differ particle to particle
+///        since each has its own age -- see `resolve_particle_image()`'s
+///        doc comment.
+/// @param to_screen  Same world-to-screen-pixel lambda
+///                    `render_viewport_forward()` builds for its own mesh
+///                    quads, threaded through so both draw the same frame
+///                    with one shared camera mapping.
+void append_particle_quads_forward(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
+    particle_manager& pm, const rect& camera_rect, const std::function<ImVec2(vec2)>& to_screen,
+    std::vector<forward_quad_draw>& layer_quads) {
+  lyr.for_each_descendant([&](object& obj) {
+    auto* emitter = dynamic_cast<particle_emitter_component*>(obj.find_component("ParticleEmitterComponent"_key));
+    if (!emitter)
+      return;
+
+    component* pose_comp = obj.find_component("PoseComponent"_key);
+    float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+    key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+    pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
+      std::string image_name = p.sprite_frame_name.empty() ? emitter->base_name() : p.sprite_frame_name;
+      auto image = resolve_particle_image(r, *emitter, image_name, am, s);
+      if (!image)
+        return;
+
+      float half = p.size * 0.5f;
+      rect world_rect{{p.world_position.x - half, p.world_position.y - half},
+          {p.world_position.x + half, p.world_position.y + half}};
+      // Camera-rect AABB cull, mirroring the quad-tree's own culling for
+      // ordinary mesh cells -- particles have no spatial index of their
+      // own to query, so this per-particle check is the direct substitute.
+      if (world_rect.max.x < camera_rect.min.x || world_rect.min.x > camera_rect.max.x ||
+          world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
+        return;
+
+      ImVec2 p1 = to_screen({world_rect.min.x, world_rect.min.y});
+      ImVec2 p2 = to_screen({world_rect.max.x, world_rect.min.y});
+      ImVec2 p3 = to_screen({world_rect.max.x, world_rect.max.y});
+      ImVec2 p4 = to_screen({world_rect.min.x, world_rect.max.y});
+      ImVec2 uv1(image->uv.min.x, image->uv.min.y);
+      ImVec2 uv2(image->uv.max.x, image->uv.min.y);
+      ImVec2 uv3(image->uv.max.x, image->uv.max.y);
+      ImVec2 uv4(image->uv.min.x, image->uv.max.y);
+      ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(p.tint.r, p.tint.g, p.tint.b, p.tint.a));
+
+      layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint, base_depth});
+    });
+  });
+}
 
 const std::vector<std::string>& font_extensions() {
   static const std::vector<std::string> kExtensions{"ttf", "otf"};
@@ -1117,6 +1221,183 @@ void draw_and_handle_gizmo(
   }
 }
 
+// ── Curve editor (Inspector's ParticleCurve-tagged field widget, milestone
+// (g), src/particle/DESIGN.md) ───────────────────────────────────────────
+//
+// Structurally mirrors the transform gizmo just above: a per-node
+// bison::userdata drag state, live no-undo feedback while dragging, one
+// set_field_command commit on release. v1 scope is value-only dragging (a
+// keyframe's time stays fixed as authored) -- see render_curve_editor()'s
+// own doc comment (genie_ui_renderer.hpp) for why.
+
+constexpr float kCurveNodeRadius = 4.0f;
+constexpr float kCurveNodeHitRadius = 6.0f;
+
+/// @brief Per-node drag state for one CurveEditor -- mirrors
+///        gizmo_drag_state/gizmo_state_for()'s exact "transient, node-scoped,
+///        never a serialized field" convention.
+class curve_drag_state : public bison::userdata {
+ public:
+  bool dragging = false;
+  int32_t keyframe_index = -1;
+  int32_t channel_index = -1; ///< Which value channel (0-based, excludes time).
+  object_ref target{};        ///< Captured at drag-begin from current_selection().
+  key_t component_class{};
+  key_t field_name{};
+  float start_value = 0.0f; ///< This channel's value at drag start.
+};
+
+curve_drag_state& curve_state_for(const wish::ui_element& node) {
+  auto state = std::dynamic_pointer_cast<curve_drag_state>(node.getUserdata());
+  if (!state) {
+    state = std::make_shared<curve_drag_state>();
+    const_cast<wish::ui_element&>(node).setUserdata(state);
+  }
+  return *state;
+}
+
+/// @brief A small, fixed per-channel color palette: a single-channel curve
+///        (`"frame_curve"`) gets a neutral gray/white node; a 4-channel
+///        curve (`"tint_curve"`) gets R/G/B/A-tinted nodes so its 4
+///        overlaid curves stay visually distinguishable.
+ImU32 curve_channel_color(int32_t value_components, int32_t channel) {
+  if (value_components <= 1)
+    return IM_COL32(220, 220, 220, 255);
+  static constexpr ImU32 kPalette[4] = {
+      IM_COL32(230, 80, 80, 255),   // r
+      IM_COL32(80, 200, 100, 255),  // g
+      IM_COL32(100, 140, 230, 255), // b
+      IM_COL32(220, 220, 220, 255), // a
+  };
+  return kPalette[std::clamp(channel, 0, 3)];
+}
+
+} // namespace
+
+void render_curve_editor(wish::imgui_renderer&, const wish::ui_element& node, const wish::context& s) {
+  const auto& gs = static_cast<const context&>(s);
+  auto& mut_gs = const_cast<context&>(gs);
+
+  float width = node.get_as<float>("width"_key, 240.0f);
+  float height = node.get_as<float>("height"_key, 120.0f);
+  if (width <= 0.0f || height <= 0.0f) {
+    ImGui::Dummy(ImVec2(width, height));
+    return;
+  }
+
+  int32_t value_components = std::max(node.get_as<int32_t>("value_components"_key, 1), 1);
+  auto stride = static_cast<size_t>(std::max(node.get_as<int32_t>("stride"_key, value_components + 1), value_components + 1));
+  key_t interpolation = node.get_as<key_t>("interpolation"_key, "Linear"_key);
+  float domain_max = std::max(node.get_as<float>("domain_max"_key, 5.0f), 1e-3f);
+  float value_min = node.get_as<float>("value_min"_key, 0.0f);
+  float value_max = node.get_as<float>("value_max"_key, 1.0f);
+  if (value_max <= value_min)
+    value_max = value_min + 1.0f;
+
+  ImGui::Dummy(ImVec2(width, height));
+  ImVec2 origin = ImGui::GetItemRectMin();
+
+  auto time_to_x = [&](float t) { return origin.x + (t / domain_max) * width; };
+  auto value_to_y = [&](float v) { return origin.y + height - ((v - value_min) / (value_max - value_min)) * height; };
+  auto y_to_value = [&](float y) {
+    float f = (origin.y + height - y) / height;
+    return value_min + std::clamp(f, 0.0f, 1.0f) * (value_max - value_min);
+  };
+
+  std::vector<float> keyframes = node.get_as<std::vector<float>>("keyframes"_key, {});
+  size_t count = keyframes.size() / stride;
+
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(origin, ImVec2(origin.x + width, origin.y + height), true);
+  dl->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), IM_COL32(30, 30, 30, 200));
+
+  for (int32_t c = 0; c < value_components; ++c) {
+    ImU32 color = curve_channel_color(value_components, c);
+    ImVec2 prev{};
+    bool have_prev = false;
+    for (size_t i = 0; i < count; ++i) {
+      float t = keyframes[i * stride];
+      float v = keyframes[i * stride + 1 + static_cast<size_t>(c)];
+      ImVec2 p{time_to_x(t), value_to_y(v)};
+      if (have_prev) {
+        if (interpolation.id == "Step"_key.id) {
+          ImVec2 corner{p.x, prev.y};
+          dl->AddLine(prev, corner, color, 1.5f);
+          dl->AddLine(corner, p, color, 1.5f);
+        } else {
+          dl->AddLine(prev, p, color, 1.5f);
+        }
+      }
+      dl->AddCircleFilled(p, kCurveNodeRadius, color);
+      prev = p;
+      have_prev = true;
+    }
+  }
+  dl->PopClipRect();
+
+  curve_drag_state& state = curve_state_for(node);
+
+  // Continue (or end) an in-progress drag before hit-testing a new one --
+  // same ordering reason draw_and_handle_gizmo()'s own step 1/3 split gives.
+  if (state.dragging) {
+    size_t idx = static_cast<size_t>(state.keyframe_index) * stride + 1 + static_cast<size_t>(state.channel_index);
+    if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+      if (idx < keyframes.size()) {
+        keyframes[idx] = y_to_value(ImGui::GetMousePos().y);
+        const_cast<wish::ui_element&>(node)["keyframes"_key] = keyframes;
+      }
+    }
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+      state.dragging = false; // Reset first -- an early return below must not wedge the drag open.
+      float final_value = idx < keyframes.size() ? keyframes[idx] : state.start_value;
+      if (changed(final_value, state.start_value) && gs.editor_manager) {
+        object* obj = resolve_object(mut_gs, state.target);
+        bool target_exists = obj != nullptr;
+        if (obj && state.component_class.id != 0)
+          target_exists = obj->find_component(state.component_class) != nullptr;
+        if (target_exists) {
+          dynamic new_value;
+          new_value[state.field_name] = keyframes;
+          auto component_class =
+              state.component_class.id != 0 ? std::optional<key_t>(state.component_class) : std::nullopt;
+          auto cmd = std::make_unique<set_field_command>(
+              state.target, state.field_name, std::move(new_value), component_class);
+          mut_gs.editor_manager->execute(mut_gs, std::move(cmd));
+        }
+      }
+    }
+    return;
+  }
+
+  if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && gs.editor_manager) {
+    ImVec2 mouse = ImGui::GetMousePos();
+    for (int32_t c = 0; c < value_components && !state.dragging; ++c) {
+      for (size_t i = 0; i < count; ++i) {
+        float t = keyframes[i * stride];
+        float v = keyframes[i * stride + 1 + static_cast<size_t>(c)];
+        ImVec2 p{time_to_x(t), value_to_y(v)};
+        float dx = mouse.x - p.x;
+        float dy = mouse.y - p.y;
+        if (dx * dx + dy * dy > kCurveNodeHitRadius * kCurveNodeHitRadius)
+          continue;
+        auto selection = gs.editor_manager->current_selection();
+        if (!selection)
+          break;
+        state.dragging = true;
+        state.keyframe_index = static_cast<int32_t>(i);
+        state.channel_index = c;
+        state.target = *selection;
+        state.component_class = node.get_as<key_t>("target_component_class"_key, key_t{0U});
+        state.field_name = node.get_as<key_t>("target_field"_key, key_t{0U});
+        state.start_value = v;
+        break;
+      }
+    }
+  }
+}
+
+namespace {
+
 // ── Grid + wireframe overlays (shared, mode-agnostic) ────────────────────
 //
 // Both driven by editor_manager (show_grid()/current_debug_view(), src/
@@ -1374,6 +1655,19 @@ struct fullscreen_vertex {
   float x, y, u, v;
 };
 
+// Deferred particle pass vertex (milestone (f)): like geometry_vertex, plus
+// a per-vertex RGBA tint -- the deferred path's first vertex color, letting
+// a particle's sampled/curved tint (particle_manager::particle_draw_info::
+// tint) finally reach this path. `depth` is carried only for the CPU
+// painter's-algorithm sort in append_particle_quads_transparent()'s caller,
+// never written to the depth buffer (the particle pipeline is
+// depth-test-on/depth-write-off -- see particle_pipeline_desc()).
+struct particle_vertex {
+  float x, y;
+  float u, v, depth;
+  float r, g, b, a;
+};
+
 /// @brief Everything about a deferred geometry-pass draw that must match
 ///        exactly for two quads to share one draw_gpu() call: pipeline,
 ///        bound textures (in order), and uniform bytes. Quads with a
@@ -1440,6 +1734,84 @@ void append_geometry_quad(std::unordered_map<geometry_batch_key, std::vector<geo
   static constexpr uint16_t kQuadIndexOffsets[6] = {0, 1, 2, 0, 2, 3};
   for (uint16_t offset : kQuadIndexOffsets)
     batch.indices.push_back(static_cast<uint16_t>(base + offset));
+}
+
+/// @brief One live particle's alpha-blended quad, collected by
+///        `append_particle_quads_transparent()` for
+///        `render_viewport_deferred()`'s caller to depth-sort and batch
+///        after the lighting pass (milestone (f)) -- unlike
+///        `append_geometry_quad()`'s free-reorder opaque batching, order
+///        matters here (painter's algorithm for particle-vs-particle
+///        blending), so entries are collected into a flat, sortable vector
+///        rather than an unordered batch map.
+struct transparent_particle_entry {
+  float depth = 0.0f;
+  ImTextureID tex = ImTextureID{};
+  particle_vertex verts[4];
+};
+
+/// @brief Deferred-path counterpart to `append_particle_quads_forward()`, as
+///        of milestone (f): collects one `particle_vertex` quad per live
+///        particle into @p out, for the caller to depth-sort across the
+///        *whole* scene (not just this layer) and batch into the
+///        alpha-blended particle pass that runs after the lighting
+///        composite -- see `render_viewport_deferred()`'s particle-pass call
+///        site for that sort/batch step. Resolves the atlas image **per
+///        particle**, as of milestone (c) -- see `resolve_particle_image()`'s
+///        doc comment.
+/// @param base_depth  Used both as this quad's CPU depth-sort key and its
+///                     `particle_vertex::depth` field: the owning emitter
+///                     object's own `PoseComponent::"depth"`, or 0 if it has
+///                     none -- every particle from one emitter shares one
+///                     depth for now; genuine per-particle depth is future
+///                     work, same v1 scope cut milestones (a)-(e) already
+///                     accepted for this same value.
+void append_particle_quads_transparent(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
+    particle_manager& pm, const rect& camera_rect, float camera_x, float camera_y, float camera_zoom, int32_t width,
+    int32_t height, std::vector<transparent_particle_entry>& out) {
+  auto to_clip = [&](vec2 world) {
+    float sx = (world.x - camera_x) * camera_zoom + float(width) * 0.5f;
+    float sy = (world.y - camera_y) * camera_zoom + float(height) * 0.5f;
+    return ImVec2(sx / float(width) * 2.0f - 1.0f, 1.0f - sy / float(height) * 2.0f);
+  };
+
+  lyr.for_each_descendant([&](object& obj) {
+    auto* emitter = dynamic_cast<particle_emitter_component*>(obj.find_component("ParticleEmitterComponent"_key));
+    if (!emitter)
+      return;
+
+    component* pose_comp = obj.find_component("PoseComponent"_key);
+    float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+    key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+
+    pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
+      std::string image_name = p.sprite_frame_name.empty() ? emitter->base_name() : p.sprite_frame_name;
+      auto image = resolve_particle_image(r, *emitter, image_name, am, s);
+      if (!image)
+        return;
+
+      float half = p.size * 0.5f;
+      rect world_rect{{p.world_position.x - half, p.world_position.y - half},
+          {p.world_position.x + half, p.world_position.y + half}};
+      if (world_rect.max.x < camera_rect.min.x || world_rect.min.x > camera_rect.max.x ||
+          world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
+        return;
+
+      ImVec2 c1 = to_clip({world_rect.min.x, world_rect.min.y});
+      ImVec2 c2 = to_clip({world_rect.max.x, world_rect.min.y});
+      ImVec2 c3 = to_clip({world_rect.max.x, world_rect.max.y});
+      ImVec2 c4 = to_clip({world_rect.min.x, world_rect.max.y});
+
+      transparent_particle_entry entry;
+      entry.depth = base_depth;
+      entry.tex = image->albedo;
+      entry.verts[0] = {c1.x, c1.y, image->uv.min.x, image->uv.min.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+      entry.verts[1] = {c2.x, c2.y, image->uv.max.x, image->uv.min.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+      entry.verts[2] = {c3.x, c3.y, image->uv.max.x, image->uv.max.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+      entry.verts[3] = {c4.x, c4.y, image->uv.min.x, image->uv.max.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+      out.push_back(entry);
+    });
+  });
 }
 
 // Mirrors lighting.frag.glsl's `gpu_light` struct field-for-field. Packed as
@@ -1712,6 +2084,38 @@ gpu_pipeline_desc lighting_pipeline_desc() {
   return desc;
 }
 
+// Milestone (f)'s alpha-blended particle pass: depth-tests (not writes)
+// against the geometry pass's reused depth attachment (occluded by opaque
+// scene geometry) and blends onto the lighting pass's already-composited
+// 1-color target (loaded, not cleared) -- see render_viewport_deferred()'s
+// particle-pass call site for the begin_gpu_pass()/gpu_pass_desc wiring
+// that makes this depth/color reuse work.
+gpu_pipeline_desc particle_pipeline_desc() {
+  gpu_pipeline_desc desc;
+  desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
+  desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
+#ifdef GENIE_SDL3_GPU_ENABLED
+  desc.vertex_shader.bytecode = particle_vert_spv();
+  desc.fragment_shader.bytecode = particle_frag_spv();
+#endif
+#ifdef GENIE_WEB_DEFERRED_ENABLED
+  desc.vertex_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kParticleVertSrc);
+  desc.fragment_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kParticleFragSrc);
+#endif
+  desc.fragment_shader.sampler_count = 1; // albedo only -- unlit (src/particle/DESIGN.md).
+  desc.vertex_layout = {
+      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(particle_vertex, x))},
+      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(particle_vertex, u))},
+      {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(particle_vertex, r))},
+  };
+  desc.vertex_stride = sizeof(particle_vertex);
+  desc.color_target_count = 1;
+  desc.depth_test = true;
+  desc.depth_write = false;
+  desc.blend_enabled = true;
+  return desc;
+}
+
 #endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED
 
 } // namespace
@@ -1789,6 +2193,12 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // drawing happens.
   if (gs.animation_manager)
     gs.animation_manager->tick(*sc);
+
+  // Particles (src/particle/DESIGN.md): ticked before the draw walk for the
+  // same reason as animation above -- a particle's position/size/tint must
+  // already be current by the time drawing happens.
+  if (gs.particle_manager)
+    gs.particle_manager->tick(*sc);
 
 #ifdef GENIE_VIDEO_ENABLED
   // Video (DESIGN.md §21.2): ticked before the draw walk for the same
@@ -1900,23 +2310,36 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
 
       ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(tint_r, tint_g, tint_b, tint_a));
 
-      layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint});
+      // Same "read the object's own PoseComponent::depth, 0 if absent"
+      // source render_viewport_deferred() already uses for its own quads --
+      // see forward_quad_draw::depth's doc comment.
+      component* pose_comp = obj->find_component("PoseComponent"_key);
+      float depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+
+      layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint, depth});
     }
 
-    // Group by texture within this layer before emitting: ImGui's own
-    // ImDrawList already merges consecutive AddImageQuad calls sharing one
-    // texture into a single ImDrawCmd, but the quad-tree query above
-    // returns cells in an order arbitrary with respect to texture. With
-    // atlases in place, most objects legitimately share a handful of page
-    // textures, so a deliberate sort here collapses this layer's draw
-    // commands to roughly its distinct page count instead of leaving that
-    // to incidental traversal order. Safe across the *whole* layer, not
-    // just adjacent cells: DESIGN.md §5 already documents "objects within
-    // one layer render in no particular guaranteed order" -- only layer
-    // order itself (untouched by this sort) is a real compositing
-    // guarantee in the forward path, which has no depth buffer.
-    std::stable_sort(layer_quads.begin(), layer_quads.end(),
-        [](const forward_quad_draw& a, const forward_quad_draw& b) { return a.tex < b.tex; });
+    if (gs.particle_manager)
+      append_particle_quads_forward(r, lyr, *am, s, *gs.particle_manager, camera_rect, to_screen, layer_quads);
+
+    // Primary sort: back-to-front by depth (descending), so overlapping
+    // transparent quads within this layer -- particles, in practice, since
+    // ordinary opaque mesh quads don't care about draw order -- composite
+    // correctly via ImDrawList's own alpha blending (milestone (f);
+    // src/particle/DESIGN.md). Secondary sort (ties only, the common case
+    // for same-depth opaque mesh quads sharing a page): by texture, so
+    // ImGui's own ImDrawList still merges consecutive AddImageQuad calls
+    // sharing one texture into a single ImDrawCmd -- preserves the batching
+    // benefit the texture-only sort used to provide, without breaking
+    // painter's-algorithm correctness for overlapping transparent ones.
+    // Safe across the *whole* layer, not just adjacent cells: DESIGN.md §5
+    // already documents "objects within one layer render in no particular
+    // guaranteed order" beyond what this sort now imposes -- only layer
+    // order itself (untouched by this sort) is a real compositing guarantee
+    // otherwise, in the forward path's ImDrawList-based compositing.
+    std::stable_sort(layer_quads.begin(), layer_quads.end(), [](const forward_quad_draw& a, const forward_quad_draw& b) {
+      return a.depth != b.depth ? a.depth > b.depth : a.tex < b.tex;
+    });
     for (const auto& q : layer_quads)
       draw_list.AddImageQuad(q.tex, q.p1, q.p2, q.p3, q.p4, q.uv1, q.uv2, q.uv3, q.uv4, q.tint);
   });
@@ -2128,6 +2551,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // batch after the walk below finishes.
   std::unordered_map<geometry_batch_key, std::vector<geometry_batch>, geometry_batch_key_hash> batches;
 
+  // Milestone (f): collected across the *whole* scene like `batches` above,
+  // but kept as a flat, order-preserving vector rather than folded into
+  // `batches` -- particles render in a separate, later, alpha-blended pass
+  // (after the lighting composite, see this function's particle-pass call
+  // site below), not the opaque geometry pass `batches` feeds.
+  std::vector<transparent_particle_entry> transparent_particles;
+
   asset_manager* am = gs.asset_manager.get();
 
   // Animation (DESIGN.md §19.3): see render_viewport_forward()'s identical
@@ -2135,6 +2565,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // physics/audio/input below.
   if (gs.animation_manager)
     gs.animation_manager->tick(*sc);
+
+  // Particles (src/particle/DESIGN.md): see render_viewport_forward()'s
+  // identical call for why this ticks before the draw walk.
+  if (gs.particle_manager)
+    gs.particle_manager->tick(*sc);
 
 #ifdef GENIE_VIDEO_ENABLED
   // Video (DESIGN.md §21.2): see render_viewport_forward()'s identical call.
@@ -2255,6 +2690,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       };
       append_geometry_quad(batches, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
     }
+
+    if (gs.particle_manager) {
+      append_particle_quads_transparent(r, lyr, *am, s, *gs.particle_manager, camera_rect, camera_x, camera_y,
+          camera_zoom, width, height, transparent_particles);
+    }
   });
 
   // One draw_gpu() call per accumulated batch (chunk) instead of one per
@@ -2292,6 +2732,63 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       sizeof(uniforms));
 
   gpu->end_gpu_pass();
+
+  // Milestone (f): alpha-blended particle pass, after the lighting
+  // composite -- see particle_pipeline_desc()'s doc comment for why
+  // (occluded by, but never occluding, opaque scene geometry) and
+  // gpu_pass_desc::load_existing_color/depth_source for how this composites
+  // onto lit_targets (the *same* cached target group the lighting pass just
+  // wrote into, per pass_shape_key()'s shape-only cache key) while
+  // depth-testing against gbuffer's already-populated depth attachment.
+  // This call's position -- after the lighting pass's end_gpu_pass(), before
+  // "scene_rendered" -- is itself the only thing guaranteeing correct
+  // layering on the web backend too; see web_gbuffer_protocol.hpp's
+  // message-order doc comment.
+  if (!transparent_particles.empty()) {
+    // Painter's algorithm, farthest first: particle-vs-particle blending
+    // order comes from this CPU sort; particle-vs-opaque-geometry occlusion
+    // comes independently from the real depth test above, regardless of
+    // draw order.
+    std::stable_sort(transparent_particles.begin(), transparent_particles.end(),
+        [](const transparent_particle_entry& a, const transparent_particle_entry& b) { return a.depth > b.depth; });
+
+    gpu_target_group particle_targets = gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1,
+        /*depth_stencil=*/false, /*load_existing_color=*/true, /*depth_source=*/gbuffer});
+    (void)particle_targets; // Same cached group as lit_targets -- composite_tex below needs no change.
+    gpu_pipeline_id particle_pipeline = gpu->create_gpu_pipeline(particle_pipeline_desc());
+
+    // One draw_gpu() call per maximal run of consecutive same-texture
+    // entries -- never reordered across a depth-sort boundary, unlike
+    // append_geometry_quad()'s free-reorder assumption (not applicable
+    // here, see transparent_particle_entry's doc comment). Same
+    // kMaxQuadsPerBatch limit as append_geometry_quad() (16-bit index
+    // buffer) also starts a fresh run.
+    std::vector<particle_vertex> run_verts;
+    std::vector<uint16_t> run_indices;
+    static constexpr uint16_t kQuadIndexOffsets[6] = {0, 1, 2, 0, 2, 3};
+    ImTextureID run_tex = ImTextureID{};
+    auto flush_run = [&] {
+      if (run_verts.empty())
+        return;
+      gpu->draw_gpu(particle_pipeline, run_verts.data(), static_cast<int>(run_verts.size()), run_indices.data(),
+          static_cast<int>(run_indices.size()), {run_tex});
+      run_verts.clear();
+      run_indices.clear();
+    };
+    for (const transparent_particle_entry& entry : transparent_particles) {
+      if (entry.tex != run_tex || run_verts.size() + 4 > kMaxQuadsPerBatch * 4) {
+        flush_run();
+        run_tex = entry.tex;
+      }
+      auto base = static_cast<uint16_t>(run_verts.size());
+      run_verts.insert(run_verts.end(), std::begin(entry.verts), std::end(entry.verts));
+      for (uint16_t offset : kQuadIndexOffsets)
+        run_indices.push_back(static_cast<uint16_t>(base + offset));
+    }
+    flush_run();
+
+    gpu->end_gpu_pass();
+  }
 
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_rendered"_key});

@@ -102,6 +102,36 @@ void render_viewport_forward(
 void render_viewport_deferred(
     bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
 
+/**
+ * @brief Renders a `CurveEditor` node (milestone (g), `src/particle/DESIGN.md`):
+ * a drag-editable keyframe plot for a `ParticleCurve`-tagged bison field
+ * (currently `particle_emitter_component::"frame_curve"`/`"tint_curve"`),
+ * stamped by the Inspector (`src/editor/inspector_window.cpp`).
+ *
+ * Mirrors the transform gizmo's (`genie_ui_renderer.cpp`) live-drag-then-
+ * commit-once shape: while a keyframe node is being dragged, its new value
+ * is written directly into this node's own `"keyframes"` field for
+ * immediate visual feedback (no undo entry); on mouse release, the change
+ * commits exactly once via `editor_command::set_field_command`, resolving
+ * the target object through `editor_manager::current_selection()` captured
+ * at drag-begin (see `curve_drag_state`, `genie_ui_renderer.cpp`) --
+ * `"target_component_class"`/`"target_field"` (the widget's own fields)
+ * supply the rest of the commit address.
+ *
+ * v1 scope: only an existing keyframe's *value* is drag-editable; its time
+ * stays fixed as authored, and keyframes can't be added/removed through
+ * this widget yet (`src/particle/DESIGN.md` flags both as future work).
+ *
+ * Matches `bdg::wish::render_fn`'s uniform signature, passed as an
+ * `extra_render_fns` entry (`{"CurveEditor"_key.id, render_curve_editor}`)
+ * at renderer construction time, alongside `render_viewport`'s own entry.
+ *
+ * @param s  Must actually be a `genie::context` -- statically downcast
+ *           internally to reach `editor_manager`, same requirement
+ *           `render_viewport()` documents.
+ */
+void render_curve_editor(bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
+
 } // namespace bdg::genie
 
 #endif // WISH_IMGUI_ENABLED

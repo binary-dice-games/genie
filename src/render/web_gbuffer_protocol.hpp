@@ -43,6 +43,7 @@ namespace bdg::genie {
 enum class web_gbuffer_msg_type : uint8_t {
   geometry_draw = 0x30, ///< Server -> browser: one deferred geometry-pass draw.
   lighting_draw = 0x31, ///< Server -> browser: one deferred lighting-pass draw.
+  particle_draw = 0x32, ///< Server -> browser: one alpha-blended particle-pass draw.
 };
 
 /// @brief One vertex of the deferred geometry pass: clip-space (NDC)
@@ -99,6 +100,38 @@ struct gbuffer_lighting_draw {
   std::vector<std::byte> uniform_data;
 };
 
+/// @brief One vertex of the alpha-blended particle pass: clip-space
+///        position, texture uv, this quad's depth (used only for the CPU
+///        painter's-algorithm sort upstream, never written to the depth
+///        buffer -- the particle pipeline is depth-test-on/depth-write-off),
+///        and a per-vertex RGBA tint -- the deferred path's first vertex
+///        color, finally letting a particle's sampled/curved tint
+///        (`particle_manager::particle_draw_info::tint`) reach this path.
+struct gbuffer_particle_vertex {
+  float x = 0.0f, y = 0.0f;
+  float u = 0.0f, v = 0.0f, depth = 0.0f;
+  float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
+};
+
+/**
+ * @brief One decoded PARTICLE_DRAW message: draw one alpha-blended,
+ *        depth-tested-but-not-depth-written particle batch into
+ *        `target_group_id`'s target group, loading (not clearing) its
+ *        existing contents -- the same 1-color group the lighting pass just
+ *        wrote into, composited on top of -- and depth-testing against
+ *        `depth_source_group_id`'s geometry-pass depth-stencil attachment
+ *        for occlusion against opaque scene geometry.
+ */
+struct gbuffer_particle_draw {
+  uint32_t target_group_id = 0;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t depth_source_group_id = 0; ///< The geometry pass's group id.
+  std::vector<uint32_t> texture_ids;  ///< Always exactly {albedo}.
+  std::vector<gbuffer_particle_vertex> vertices;
+  std::vector<uint16_t> indices;
+};
+
 namespace web_gbuffer_protocol {
 
 /// @brief Encode one GEOMETRY_DRAW message.
@@ -106,6 +139,9 @@ std::vector<std::byte> encode_geometry_draw(const gbuffer_geometry_draw& draw);
 
 /// @brief Encode one LIGHTING_DRAW message.
 std::vector<std::byte> encode_lighting_draw(const gbuffer_lighting_draw& draw);
+
+/// @brief Encode one PARTICLE_DRAW message.
+std::vector<std::byte> encode_particle_draw(const gbuffer_particle_draw& draw);
 
 /**
  * @brief Decode one browser-bound WebSocket binary message as a GEOMETRY_DRAW.
@@ -122,6 +158,14 @@ std::optional<gbuffer_geometry_draw> decode_geometry_draw(std::span<const std::b
  *         (wrong msg_type, or truncated/malformed payload).
  */
 std::optional<gbuffer_lighting_draw> decode_lighting_draw(std::span<const std::byte> message);
+
+/**
+ * @brief Decode one browser-bound WebSocket binary message as a PARTICLE_DRAW.
+ * @param message  The full envelope-wrapped message bytes.
+ * @return `std::nullopt` if `message` isn't a well-formed PARTICLE_DRAW
+ *         (wrong msg_type, or truncated/malformed payload).
+ */
+std::optional<gbuffer_particle_draw> decode_particle_draw(std::span<const std::byte> message);
 
 } // namespace web_gbuffer_protocol
 } // namespace bdg::genie

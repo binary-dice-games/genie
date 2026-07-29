@@ -13,6 +13,7 @@
 
 #include "src/bison/bison_object.hpp"
 #include "src/math/color.hpp"
+#include "src/math/rect.hpp"
 #include "src/math/vec2.hpp"
 
 namespace bdg::genie {
@@ -95,5 +96,6 @@ T as_vector(const bison::field& f) {
 using vec2_field_view = field_vector_view<vec2>;
 using color3_field_view = field_vector_view<color3>;
 using color4_field_view = field_vector_view<color4>;
+using rect_field_view = field_vector_view<rect>;
 
 } // namespace bdg::genie

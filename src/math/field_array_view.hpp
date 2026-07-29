@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "src/bison/bison_object.hpp"
+#include "src/math/curve.hpp"
 #include "src/math/rect.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/math/vec2.hpp"
@@ -99,5 +100,6 @@ std::span<const T> as_array(const bison::field& f) {
 using vec2_array_view = field_array_view<vec2>;
 using rect_array_view = field_array_view<rect>;
 using transform2d_array_view = field_array_view<transform2d>;
+using color_curve_array_view = field_array_view<color_curve_key>;
 
 } // namespace bdg::genie
