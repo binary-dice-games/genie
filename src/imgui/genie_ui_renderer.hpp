@@ -51,7 +51,7 @@ namespace bdg::genie {
  * renderer.
  *
  * @param s  Must actually be a `genie::context` (the session established by
- *           `genie::server`/`genie::standalone`) -- statically downcast
+ *           `genie::standalone`) -- statically downcast
  *           internally to reach `scene_manager`/`asset_manager`/
  *           `event_manager`. A plain `wish::context` (no genie services
  *           attached) is undefined behavior here, same as any other

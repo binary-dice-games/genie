@@ -1,8 +1,11 @@
-# genie_engine — genie's 2D game engine layer on top of wish's client/server.
+# genie_engine — genie's 2D game engine layer, built on wish_server.
 #
-# Split the same way wish itself is split (wish_client / wish_server): the
-# client half stays lightweight (no renderer, no UI elements), the server
-# half pulls in the full wish_server stack. genie_standalone additionally
+# genie only ever runs standalone (MIGRATION_PLAN.md steps 8-10 removed the
+# genie::server/genie::client classes and their genie_client CMake target --
+# there is no client/server split left to mirror). genie_server (a
+# build-organization-artifact name, not a genie::server class -- it holds
+# nearly all of genie's engine sources) needs wish_server for the UI element
+# classes it registers alongside its own; genie_standalone additionally
 # needs wish_server for wish::standalone (src/standalone/standalone.hpp),
 # which itself lives in the wish_server target.
 
@@ -102,18 +105,9 @@ target_include_directories(genie_toolchains PRIVATE
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
 )
 
-add_library(genie_client STATIC
-  client/genie_client.hpp
-  client/genie_client.cpp
-)
-target_include_directories(genie_client PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_client PUBLIC wish_client)
-
 add_library(genie_server STATIC
   config/config.hpp
   config/config.cpp
-  server/genie_server.hpp
-  server/genie_server.cpp
   server/genie_registry.hpp
   server/genie_registry.cpp
   server/genie_context.hpp
@@ -413,10 +407,9 @@ add_library(genie_standalone STATIC
 )
 target_include_directories(genie_standalone PUBLIC ${CMAKE_SOURCE_DIR})
 # genie_standalone::start() calls register_engine_classes() (genie_registry,
-# part of genie_server) before delegating to wish::standalone::start(),
-# mirroring genie::server::start()'s identical call.
+# part of genie_server) before delegating to wish::standalone::start().
 target_link_libraries(genie_standalone PUBLIC wish_server genie_server)
 
-# ── genie_engine — convenience interface target (client + server + standalone) ──
+# ── genie_engine — convenience interface target (server + standalone) ────────
 add_library(genie_engine INTERFACE)
-target_link_libraries(genie_engine INTERFACE genie_client genie_server genie_standalone)
+target_link_libraries(genie_engine INTERFACE genie_server genie_standalone)

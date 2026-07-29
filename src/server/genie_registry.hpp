@@ -11,8 +11,9 @@ namespace bdg::genie {
  * @brief Register every genie class (assets, scene graph, ...) in the
  *        `"genie"` bison namespace, plus `Viewport` in `"wish"`.
  *
- * Mirrors `wish::registry::register_all()`. Called once from `genie::server`
- * construction, before delegating to `wish::server::start()`. Safe to call
+ * Mirrors `wish::registry::register_all()`. Called once from
+ * `genie::standalone::start()`, before delegating to `wish::standalone::start()`.
+ * Safe to call
  * more than once: each individual `register_*()` it delegates to is itself
  * idempotent (`bison::dynamic::addClass` returns `false`, not an exception,
  * on a duplicate registration).

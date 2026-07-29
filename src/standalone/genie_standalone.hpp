@@ -36,7 +36,7 @@ namespace bdg::genie {
  * `wish::standalone` itself exposes -- genie::standalone overrides it to
  * attach its three services, so a further subclass overriding it again must
  * call `genie::standalone::on_session_created(s)` first to keep that
- * attachment (mirrors `genie::server`'s identical usage pattern):
+ * attachment:
  *
  * ```cpp
  * class my_game_session : public genie::standalone {
@@ -62,8 +62,7 @@ class standalone : public wish::standalone {
    *        own UI classes and starts the render thread).
    *
    * Hides (rather than overrides -- `wish::standalone::start()` isn't
-   * virtual) the base class's `start()`, mirroring `genie::server::start()`'s
-   * identical non-virtual-hiding pattern.
+   * virtual) the base class's `start()`.
    */
   void start();
 
@@ -71,9 +70,8 @@ class standalone : public wish::standalone {
   /**
    * @brief Returns session-aware objects for genie's own session-scoped
    *        singleton services (`asset_manager`, `scene_manager`,
-   *        `event_manager`), mirroring `genie::server::on_create_object()`.
-   *        Falls back to `wish::standalone::on_create_object()` for every
-   *        other class.
+   *        `event_manager`). Falls back to `wish::standalone::on_create_object()`
+   *        for every other class.
    */
   bison::dynamic_ptr on_create_object(bison::rmi::context& ctx, bison::key_t ns, bison::key_t klass) override;
 

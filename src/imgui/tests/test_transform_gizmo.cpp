@@ -24,7 +24,7 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
-#include "src/server/genie_server.hpp"
+#include "src/server/tests/genie_standalone_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -36,36 +36,18 @@
 #include <fstream>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 using namespace bdg::bison;
 using namespace bdg::bison::rmi;
-using namespace bdg::bison::rmi::transport;
 namespace bison = bdg::bison;
 namespace wish = bdg::wish;
 namespace genie = bdg::genie;
+namespace test = bdg::genie::test;
 
 namespace {
-
-// Mirrors test_genie_ui_renderer.cpp's tracking_server -- duplicated rather
-// than shared, per this file's own header comment.
-class tracking_server : public genie::server {
- public:
-  tracking_server(server_transport_iface& t, std::unique_ptr<wish::renderer> r) : genie::server(t, std::move(r)) {}
-
-  std::mutex mtx;
-  std::vector<genie::context*> sessions;
-
- protected:
-  void on_session_created(wish::context& s) override {
-    genie::server::on_session_created(s);
-    std::lock_guard<std::mutex> lk(mtx);
-    sessions.push_back(&static_cast<genie::context&>(s));
-  }
-};
 
 // A minimal test seam: the gizmo overlay never touches begin_render_target()/
 // flush_draw_list() (it draws via ImGui::GetWindowDrawList() directly), so
@@ -81,19 +63,10 @@ class mock_scene_renderer : public wish::imgui_renderer {
   void flush_draw_list(ImDrawList&, int, int) override {}
 };
 
-class GizmoTest : public ::testing::Test {
+class GizmoTest : public test::GenieStandaloneTest {
  protected:
   void SetUp() override {
-    ctx_ = nullptr;
-    srv_ = std::make_unique<tracking_server>(transport_, std::make_unique<wish::null_renderer>());
-    srv_->start();
-    client_ = std::make_unique<client>(transport_.connect());
-    client_->connect();
-    {
-      std::lock_guard<std::mutex> lk(srv_->mtx);
-      ASSERT_EQ(srv_->sessions.size(), 1u);
-      ctx_ = srv_->sessions[0];
-    }
+    test::GenieStandaloneTest::SetUp();
 
     imgui_ctx_ = ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -144,10 +117,7 @@ class GizmoTest : public ::testing::Test {
   void TearDown() override {
     ImGui::DestroyContext(imgui_ctx_);
     imgui_ctx_ = nullptr;
-    client_->disconnect();
-    client_.reset();
-    srv_->stop();
-    srv_.reset();
+    test::GenieStandaloneTest::TearDown();
   }
 
   // Runs one simulated ImGui frame with the given mouse state, then renders
@@ -334,10 +304,6 @@ class GizmoTest : public ::testing::Test {
     return id;
   }
 
-  memory_server_transport transport_;
-  std::unique_ptr<tracking_server> srv_;
-  std::unique_ptr<client> client_;
-  genie::context* ctx_ = nullptr;
   ImGuiContext* imgui_ctx_ = nullptr;
   mock_scene_renderer renderer_;
   std::shared_ptr<wish::ui_element> vp_;

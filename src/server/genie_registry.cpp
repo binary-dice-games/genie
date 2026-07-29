@@ -108,8 +108,8 @@ void register_engine_classes() {
 
   // Viewport is a "wish"-namespace class with parent "Element"_key, so
   // Element must already be registered -- call register_all() ourselves
-  // rather than relying on wish::server::start()'s own call, since that
-  // runs *after* genie::server::start() calls register_engine_classes().
+  // rather than relying on wish::standalone::start()'s own call, since that
+  // runs *after* genie::standalone::start() calls register_engine_classes().
   wish::register_all();
   register_viewport();
 }

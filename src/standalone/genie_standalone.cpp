@@ -28,8 +28,12 @@ void standalone::on_session_created(wish::context& s) {
   gs.editor_manager = editor_manager::instantiate(gs.scene_manager, gs.event_manager);
   gs.audio_manager = audio_manager::instantiate(gs.asset_manager, gs.resource_dir);
   gs.physics_manager = physics_manager::instantiate(gs.event_manager);
+  gs.nav_manager = nav_manager::instantiate(gs.event_manager);
   gs.input_manager = input_manager::instantiate(gs.event_manager, gs.resource_dir);
   gs.animation_manager = animation_manager::instantiate(gs.event_manager, gs.asset_manager);
+#ifdef GENIE_VIDEO_ENABLED
+  gs.video_manager = video_manager::instantiate(gs.asset_manager, gs.audio_manager, gs.resource_dir);
+#endif
   gs.coroutine_manager = coroutine_manager::instantiate();
 }
 
@@ -48,10 +52,16 @@ bison::dynamic_ptr standalone::on_create_object(bison::rmi::context& ctx, bison:
       return std::static_pointer_cast<dynamic>(s.audio_manager);
     if (klass == "__GeniePhysicsManager"_key && s.physics_manager)
       return std::static_pointer_cast<dynamic>(s.physics_manager);
+    if (klass == "__GenieNavManager"_key && s.nav_manager)
+      return std::static_pointer_cast<dynamic>(s.nav_manager);
     if (klass == "__GenieInputManager"_key && s.input_manager)
       return std::static_pointer_cast<dynamic>(s.input_manager);
     if (klass == "__GenieAnimationManager"_key && s.animation_manager)
       return std::static_pointer_cast<dynamic>(s.animation_manager);
+#ifdef GENIE_VIDEO_ENABLED
+    if (klass == "__GenieVideoManager"_key && s.video_manager)
+      return std::static_pointer_cast<dynamic>(s.video_manager);
+#endif
     if (klass == "__GenieCoroutineManager"_key && s.coroutine_manager)
       return std::static_pointer_cast<dynamic>(s.coroutine_manager);
   }

@@ -20,7 +20,7 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
-#include "src/server/genie_server.hpp"
+#include "src/server/tests/genie_standalone_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -32,7 +32,6 @@
 #include <fstream>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -40,29 +39,12 @@
 
 using namespace bdg::bison;
 using namespace bdg::bison::rmi;
-using namespace bdg::bison::rmi::transport;
 namespace bison = bdg::bison;
 namespace wish = bdg::wish;
 namespace genie = bdg::genie;
+namespace test = bdg::genie::test;
 
 namespace {
-
-// Records every genie::context handed to on_session_created -- see
-// src/server/tests/test_genie_context.cpp's identical fixture.
-class tracking_server : public genie::server {
- public:
-  tracking_server(server_transport_iface& t, std::unique_ptr<wish::renderer> r) : genie::server(t, std::move(r)) {}
-
-  std::mutex mtx;
-  std::vector<genie::context*> sessions;
-
- protected:
-  void on_session_created(wish::context& s) override {
-    genie::server::on_session_created(s);
-    std::lock_guard<std::mutex> lk(mtx);
-    sessions.push_back(&static_cast<genie::context&>(s));
-  }
-};
 
 // A test seam: captures render_viewport()'s output instead of requiring a
 // real GPU backend (matches PLAN.md Step 12's "test seam/mock draw list"
@@ -397,19 +379,9 @@ std::shared_ptr<wish::ui_element> make_viewport(int32_t width = 200, int32_t hei
 // ── Draw pass: correct quad count and world-to-screen coordinates ────────────
 
 TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    ASSERT_EQ(srv.sessions.size(), 1u);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_viewport();
@@ -464,24 +436,15 @@ TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) 
   // Both quads share one material's texture -> the same resolved ImTextureID.
   ASSERT_EQ(renderer.texture_ids.size(), 1u);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── Grid + wireframe overlays (editor_manager::show_grid()/current_debug_view()) ──
 
 TEST_F(RenderViewportTest, ShowGridDrawsExtraOverlayGeometryOnTheWindowDrawList) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_viewport();
@@ -502,22 +465,13 @@ TEST_F(RenderViewportTest, ShowGridDrawsExtraOverlayGeometryOnTheWindowDrawList)
 
   EXPECT_GT(vtx_with_grid, vtx_without_grid);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportTest, WireframeDebugViewDrawsExtraOverlayGeometryOnTheWindowDrawList) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_viewport();
@@ -538,8 +492,7 @@ TEST_F(RenderViewportTest, WireframeDebugViewDrawsExtraOverlayGeometryOnTheWindo
 
   EXPECT_GT(vtx_wireframe, vtx_normal);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRenderMode) {
@@ -550,17 +503,9 @@ TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRende
   // Proven by re-running DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates'
   // own assertions with color_buffer selected: the forward quads must still
   // draw exactly as if debug view were "normal".
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
   gs->editor_manager->set_debug_view(genie::viewport_debug_view::color_buffer);
 
@@ -571,8 +516,7 @@ TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRende
   ASSERT_TRUE(renderer.flushed);
   ASSERT_EQ(renderer.idx_count, 12); // 6 indices/quad * 2 quads, same as the "normal" debug view.
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── Audio: render_viewport() actually drives audio_manager::tick() ───────────
@@ -585,19 +529,9 @@ TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRende
 // engine-reported positions.
 
 TEST_F(RenderViewportTest, RenderViewportDrivesAudioManagerTickAndPushesPositionUpdates) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    ASSERT_EQ(srv.sessions.size(), 1u);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   ASSERT_NE(gs->audio_manager, nullptr);
 
   bison::key_t source_id{0U};
@@ -623,68 +557,41 @@ TEST_F(RenderViewportTest, RenderViewportDrivesAudioManagerTickAndPushesPosition
   EXPECT_NEAR(pos2.x, 70.0f, 0.01f);
   EXPECT_NEAR(pos2.y, -30.0f, 0.01f);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── No-op / early-out paths ───────────────────────────────────────────────────
 
 TEST_F(RenderViewportTest, EmptySceneFieldReservesSpaceWithoutThrowing) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
 
   auto vp = make_viewport(200, 200, 0, 0, 1.0f, 1.0f, /*scene=*/"");
   mock_scene_renderer renderer;
   EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
   EXPECT_FALSE(renderer.flushed);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportTest, UnknownSceneNameIsSafeNoOp) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
 
   auto vp = make_viewport(200, 200, 0, 0, 1.0f, 1.0f, "NoSuchScene");
   mock_scene_renderer renderer;
   EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
   EXPECT_FALSE(renderer.flushed);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportTest, NonPositiveSizeIsSafeNoOp) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_viewport(0, 0);
@@ -692,49 +599,31 @@ TEST_F(RenderViewportTest, NonPositiveSizeIsSafeNoOp) {
   EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
   EXPECT_FALSE(renderer.flushed);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // A renderer with no offscreen-render-target support (the real headless
 // imgui_renderer base, matching what web_renderer's DESIGN.md §7.1 stub
 // gets too) must degrade to the reserve-space no-op, never throw.
 TEST_F(RenderViewportTest, RendererWithoutOffscreenSupportIsSafeNoOp) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_viewport();
   wish::imgui_renderer renderer; // base class: begin_render_target() returns null
   EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── Event dispatch (Step 13's deferred piece) ─────────────────────────────────
 
 TEST_F(RenderViewportTest, DispatchesSceneWillRenderAndSceneRenderedAroundTheDraw) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   std::vector<bison::key_t> order;
@@ -756,24 +645,15 @@ TEST_F(RenderViewportTest, DispatchesSceneWillRenderAndSceneRenderedAroundTheDra
   EXPECT_EQ(order[0], "will"_key);
   EXPECT_EQ(order[1], "done"_key);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── Text overlay (shared, mode-agnostic -- DESIGN.md §7.6) ───────────────────
 
 TEST_F(RenderViewportTest, TextComponentDrawsIntoWindowDrawListWhenOnScreen) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_text_test_scene(*gs);
 
   auto vp = make_viewport(200, 200, 0.0f, 0.0f, 1.0f, 1.0f, "TextScene");
@@ -792,22 +672,13 @@ TEST_F(RenderViewportTest, TextComponentDrawsIntoWindowDrawListWhenOnScreen) {
   // proves the text glyphs themselves drew, not just the composite image.
   EXPECT_GT(vtx_after - vtx_before, 4);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportTest, TextComponentIsCulledWhenOutsideCameraRect) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_text_test_scene(*gs);
 
   // The label sits at the world origin; a camera centered far away never
@@ -826,22 +697,13 @@ TEST_F(RenderViewportTest, TextComponentIsCulledWhenOutsideCameraRect) {
   // Only the composite's own quad (4 vertices) should land -- no glyphs.
   EXPECT_EQ(vtx_after - vtx_before, 4);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportTest, TextComponentWithEmptyTextDrawsNothing) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_text_test_scene(*gs, /*text_value=*/"");
 
   auto vp = make_viewport(200, 200, 0.0f, 0.0f, 1.0f, 1.0f, "TextScene");
@@ -857,6 +719,5 @@ TEST_F(RenderViewportTest, TextComponentWithEmptyTextDrawsNothing) {
   // Only the composite's own quad (4 vertices) should land -- no glyphs.
   EXPECT_EQ(vtx_after - vtx_before, 4);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }

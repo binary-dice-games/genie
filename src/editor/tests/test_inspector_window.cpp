@@ -14,13 +14,12 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
-#include "src/server/genie_server.hpp"
+#include "src/server/tests/genie_standalone_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
 #include <algorithm>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -28,39 +27,13 @@
 
 using namespace bdg::bison;
 using namespace bdg::bison::rmi;
-using namespace bdg::bison::rmi::transport;
 
 namespace genie = bdg::genie;
 namespace wish = bdg::wish;
 namespace bison = bdg::bison;
+namespace test = bdg::genie::test;
 
 namespace {
-
-// Mirrors src/editor/tests/test_hierarchy_window.cpp's tracking_server.
-class tracking_server : public genie::server {
- public:
-  tracking_server(server_transport_iface& t, std::unique_ptr<wish::renderer> r) : genie::server(t, std::move(r)) {}
-
-  std::mutex mtx;
-  std::vector<genie::context*> sessions;
-
- protected:
-  void on_session_created(wish::context& s) override {
-    genie::server::on_session_created(s);
-    std::lock_guard<std::mutex> lk(mtx);
-    sessions.push_back(&static_cast<genie::context&>(s));
-  }
-};
-
-// Finds the "__form_..." top-level root key in session.ui_objects (no dot --
-// mirrors wish's own tests/test_file_dialog.cpp helper).
-std::string find_form_root(const auto& objects) {
-  for (const auto& [k, _] : objects) {
-    if (k.rfind("__form_", 0) == 0 && k.find('.') == std::string::npos)
-      return k;
-  }
-  return {};
-}
 
 std::vector<std::string> split_lines(const std::string& s) {
   std::vector<std::string> out;
@@ -110,27 +83,19 @@ void register_test_widget_object() {
                      dynamic::make_factory<test_widget_object>("genie"_key, "TestWidgetObject"_key));
 }
 
-// Real RMI client + genie::server over an in-process transport, with a
-// "Demo" scene (one empty layer "L") loaded and an InspectorWindow
+// A "Demo" scene (one empty layer "L") loaded and an InspectorWindow
 // instantiated -- exercises the exact same instantiate()/init()/on_event()
-// path production code goes through, mirroring
+// path production code goes through, entirely in-process through
+// genie::standalone (MIGRATION_PLAN.md step 9), mirroring
 // test_hierarchy_window.cpp's HierarchyWindowTest fixture. Selection is
 // driven directly through editor_manager (no HierarchyWindow instantiated
 // here) since InspectorWindow only ever reads current_selection().
-class InspectorWindowTest : public ::testing::Test {
+class InspectorWindowTest : public test::GenieStandaloneTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 
  protected:
   void SetUp() override {
-    srv_ = std::make_unique<tracking_server>(transport_, std::make_unique<wish::null_renderer>());
-    srv_->start();
-    client_ = std::make_unique<client>(transport_.connect());
-    client_->connect();
-    {
-      std::lock_guard<std::mutex> lk(srv_->mtx);
-      ASSERT_EQ(srv_->sessions.size(), 1u);
-      ctx_ = srv_->sessions[0];
-    }
+    test::GenieStandaloneTest::SetUp();
 
     auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -138,18 +103,15 @@ class InspectorWindowTest : public ::testing::Test {
     s->save("scene.bin", ctx_->resource_dir);
     ctx_->scene_manager->load("scene.bin", "Demo"_key);
 
-    proxy_.emplace(client_->instantiate("genie"_key, "InspectorWindow"_key).get());
+    proxy_.emplace(sa_->instantiate("genie"_key, "InspectorWindow"_key).get());
     ASSERT_TRUE(proxy_->valid());
-    root_ = find_form_root(ctx_->ui_objects);
+    root_ = test::find_form_root(ctx_->ui_objects);
     ASSERT_FALSE(root_.empty());
   }
 
   void TearDown() override {
     proxy_.reset();
-    client_->disconnect();
-    client_.reset();
-    srv_->stop();
-    srv_.reset();
+    test::GenieStandaloneTest::TearDown();
   }
 
   // Creates an object in "Demo"/"L" via the same command a real UI action
@@ -296,12 +258,8 @@ class InspectorWindowTest : public ::testing::Test {
     fire("vbox.header", "noop"_key);
   }
 
-  memory_server_transport transport_;
-  std::unique_ptr<tracking_server> srv_;
-  std::unique_ptr<client> client_;
   std::optional<proxy_t> proxy_;
   std::string root_;
-  genie::context* ctx_ = nullptr;
 };
 
 } // namespace

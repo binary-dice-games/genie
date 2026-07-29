@@ -276,15 +276,13 @@ reachable via a jump edge within the scene's own configured
 `jump_height`/`jump_distance`).
 
 `genie_editor_nav_mesh_editor_window_tests` (mirroring
-`test_hierarchy_window.cpp`/`test_transform_toolbar.cpp`; currently built on
-wish's RMI test harness — a real `client`/`proxy` pair over an in-process
-transport against `genie::server` — predating the root DESIGN.md's
-standalone-only decision, and a candidate to migrate to a direct
-`genie::standalone` fixture with no RMI/proxy involved): widget tree
-construction, controls repopulating from a scene's persisted
-`nav_*` fields, Bake producing cells and persisting config back onto the
-scene, Find Path before/after baking, and the overlay checkbox tracking
-`editor_manager` state.
+`test_hierarchy_window.cpp`/`test_transform_toolbar.cpp`; built on the
+shared `genie_standalone_test_fixture.hpp` in-process fixture, no RMI/proxy
+pair involved — MIGRATION_PLAN.md step 9): widget tree construction,
+controls repopulating from a scene's persisted `nav_*` fields, Bake
+producing cells and persisting config back onto the scene, Find Path
+before/after baking, and the overlay checkbox tracking `editor_manager`
+state.
 
 ## Out of scope
 
