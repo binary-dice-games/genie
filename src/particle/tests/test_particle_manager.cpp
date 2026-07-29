@@ -66,7 +66,7 @@ TEST_F(ParticleManagerTest, SpawnAccumulatorProducesExactCount) {
   add_emitter(*obj, /*spawn_rate=*/2.0f);
   lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
-  key_t id = obj->get_as<key_t>("id"_key);
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
   particle_mgr->debug_step(*sc, 1.0f);
   EXPECT_EQ(particle_mgr->debug_live_particle_count(id), 2u);
 }
@@ -78,7 +78,7 @@ TEST_F(ParticleManagerTest, NoSpawnWhenNotPlaying) {
       /*playing=*/false);
   lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
-  key_t id = obj->get_as<key_t>("id"_key);
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
   particle_mgr->debug_step(*sc, 1.0f);
   EXPECT_EQ(particle_mgr->debug_live_particle_count(id), 0u);
 }
@@ -89,7 +89,7 @@ TEST_F(ParticleManagerTest, SpawnRespectsMaxParticles) {
   add_emitter(*obj, /*spawn_rate=*/10.0f, /*life=*/2.0f, /*initial_speed=*/0.0f, /*max_particles=*/3);
   lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
-  key_t id = obj->get_as<key_t>("id"_key);
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
   particle_mgr->debug_step(*sc, 1.0f);
   EXPECT_EQ(particle_mgr->debug_live_particle_count(id), 3u);
 }
@@ -100,7 +100,7 @@ TEST_F(ParticleManagerTest, ParticleExpiresAfterItsLifetime) {
   add_emitter(*obj, /*spawn_rate=*/1.0f, /*life=*/1.0f);
   lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
-  key_t id = obj->get_as<key_t>("id"_key);
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
   particle_mgr->debug_step(*sc, 0.1f); // Spawns one particle, aged 0.1s.
   ASSERT_EQ(particle_mgr->debug_live_particle_count(id), 1u);
 
@@ -117,7 +117,7 @@ TEST_F(ParticleManagerTest, ParticleMovesInStraightLineAtInitialSpeed) {
   add_emitter(*obj, /*spawn_rate=*/1.0f, /*life=*/5.0f, /*initial_speed=*/10.0f);
   lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
-  key_t id = obj->get_as<key_t>("id"_key);
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
   particle_mgr->debug_step(*sc, 1.0f); // Spawns at (0,0), moving +X at 10 units/s.
 
   std::vector<genie::particle_manager::particle_draw_info> particles;
@@ -149,7 +149,7 @@ TEST_F(ParticleManagerTest, DrainEventFiresOnceWhenPausedPoolEmpties) {
   std::vector<std::string> calls;
   record_calls_on(*obj, calls);
 
-  key_t id = obj->get_as<key_t>("id"_key);
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
   particle_mgr->debug_step(*sc, 0.1f);
   ASSERT_EQ(particle_mgr->debug_live_particle_count(id), 1u);
 
@@ -171,7 +171,7 @@ TEST_F(ParticleManagerTest, EmitterEvictedWhenComponentDetached) {
   add_emitter(*obj, /*spawn_rate=*/1.0f, /*life=*/5.0f);
   lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
-  key_t id = obj->get_as<key_t>("id"_key);
+  bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
   particle_mgr->debug_step(*sc, 1.0f);
   ASSERT_EQ(particle_mgr->debug_live_particle_count(id), 1u);
 
