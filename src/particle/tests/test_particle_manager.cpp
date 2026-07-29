@@ -97,24 +97,29 @@ TEST_F(ParticleManagerTest, SpawnRespectsMaxParticles) {
 TEST_F(ParticleManagerTest, ParticleExpiresAfterItsLifetime) {
   auto [sc, lyr] = make_scene();
   auto obj = genie::object::create("Emitter");
-  add_emitter(*obj, /*spawn_rate=*/1.0f, /*life=*/1.0f);
+  // spawn_rate/dt chosen so the very first debug_step() accumulates exactly
+  // one spawn's worth (100 * 0.01 == 1.0) without also aging it past its
+  // 1.0s life in that same call (spawn-then-integrate happen in one
+  // advance() call -- see particle_manager::advance()'s doc comment).
+  auto comp = add_emitter(*obj, /*spawn_rate=*/100.0f, /*life=*/1.0f);
   lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
   bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
-  particle_mgr->debug_step(*sc, 0.1f); // Spawns one particle, aged 0.1s.
+  particle_mgr->debug_step(*sc, 0.01f); // Spawns one particle, aged 0.01s.
   ASSERT_EQ(particle_mgr->debug_live_particle_count(id), 1u);
 
-  particle_mgr->debug_step(*sc, 0.0f); // No further spawn (accumulator < 1).
+  (*comp)["playing"_key] = false; // No further spawns from here on.
+  particle_mgr->debug_step(*sc, 0.5f); // Age 0.51s < life 1.0s -- still alive.
   ASSERT_EQ(particle_mgr->debug_live_particle_count(id), 1u);
 
-  particle_mgr->debug_step(*sc, 1.0f); // Total age 1.1s >= life 1.0s.
+  particle_mgr->debug_step(*sc, 1.0f); // Age 1.51s >= life 1.0s -- expires.
   EXPECT_EQ(particle_mgr->debug_live_particle_count(id), 0u);
 }
 
 TEST_F(ParticleManagerTest, ParticleMovesInStraightLineAtInitialSpeed) {
   auto [sc, lyr] = make_scene();
   auto obj = genie::object::create("Emitter");
-  add_emitter(*obj, /*spawn_rate=*/1.0f, /*life=*/5.0f, /*initial_speed=*/10.0f);
+  auto comp = add_emitter(*obj, /*spawn_rate=*/1.0f, /*life=*/5.0f, /*initial_speed=*/10.0f);
   lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
   bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
@@ -131,7 +136,8 @@ TEST_F(ParticleManagerTest, ParticleMovesInStraightLineAtInitialSpeed) {
   EXPECT_FLOAT_EQ(particles[0].world_position.x, 10.0f);
   EXPECT_FLOAT_EQ(particles[0].world_position.y, 0.0f);
 
-  particle_mgr->debug_step(*sc, 1.0f); // No further spawn (accumulator < 1); existing particle keeps moving.
+  (*comp)["playing"_key] = false; // No further spawns; existing particle keeps moving.
+  particle_mgr->debug_step(*sc, 1.0f);
   particles.clear();
   particle_mgr->for_each_live_particle(id, [&](const genie::particle_manager::particle_draw_info& p) {
     particles.push_back(p);
@@ -143,7 +149,10 @@ TEST_F(ParticleManagerTest, ParticleMovesInStraightLineAtInitialSpeed) {
 TEST_F(ParticleManagerTest, DrainEventFiresOnceWhenPausedPoolEmpties) {
   auto [sc, lyr] = make_scene();
   auto obj = genie::object::create("Emitter");
-  add_emitter(*obj, /*spawn_rate=*/1.0f, /*life=*/1.0f);
+  // spawn_rate/dt chosen so the first debug_step() accumulates exactly one
+  // spawn (10 * 0.1 == 1.0) -- see ParticleExpiresAfterItsLifetime's
+  // identical reasoning.
+  add_emitter(*obj, /*spawn_rate=*/10.0f, /*life=*/1.0f);
   lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
   std::vector<std::string> calls;
