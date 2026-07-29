@@ -9,7 +9,7 @@ supported genie configuration. `Viewport` (`src/ui/DESIGN.md`) picks a
 `"render_mode"`, dispatched by `render_viewport()`
 (`src/imgui/genie_ui_renderer.cpp`) to one of the two pipelines below. The
 actual per-frame draw logic lives in `src/imgui/genie_ui_renderer.cpp`,
-linked into `genie_server`.
+linked into `genie_core`.
 
 ## Deferred pipeline (`render_viewport_deferred()`) — primary
 

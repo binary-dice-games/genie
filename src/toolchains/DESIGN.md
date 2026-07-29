@@ -291,7 +291,7 @@ any failure, so a broken shader/atlas fails the build loudly instead of
 silently shipping stale/missing `resources/`.
 
 `genie_toolchains` (`src/CMakeLists.txt`) is a `STATIC` library deliberately
-independent of `wish`/`genie_server` — only linking `bison` (for
+independent of `wish`/`genie_core` — only linking `bison` (for
 `.meta`/cache JSON, exactly like `shader_asset.cpp`'s own dependency) plus a
 bare, unlinked include path onto `extern/wish/extern/stb` for the atlas
 toolchain's vendored stb headers, matching how `genie_math`/

@@ -66,10 +66,10 @@ split-process types, `wish::server`/`wish::client`) — they were removed
 once every test that depended on a real RMI client/proxy pair had migrated
 to a direct `genie::standalone` fixture (MIGRATION_PLAN.md steps 8-10); do
 not add code that assumes a remote client or a wire boundary between
-"server" and "client" state. The `genie_server` CMake target name is a
-build-organization artifact predating that removal (it holds nearly all of
-genie's engine sources, not a `genie::server` class) and keeps its name per
-MIGRATION_PLAN.md's step 11 (optional, not yet done).
+"server" and "client" state. The CMake target that holds nearly all of
+genie's engine sources was itself named `genie_server` until
+MIGRATION_PLAN.md's step 11 renamed it to `genie_core`, once it no longer
+had a `genie::server` class to name itself after.
 
 ## Class registration
 

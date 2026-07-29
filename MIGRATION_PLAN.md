@@ -240,9 +240,9 @@ reference the `genie::server` type in passing):
 - `src/CMakeLists.txt` — the `genie_client` CMake target (holds only
   `genie_client.hpp/.cpp`) is removed in step 10; the `genie_server` target
   is a much larger build-organization artifact (nearly all of genie's engine
-  sources, not just `genie_server.hpp/.cpp`) and keeps its name per this
-  plan's step 11 (optional, out of scope here) — only the two
-  `genie_server.hpp/.cpp` lines are removed from its source list.
+  sources, not just `genie_server.hpp/.cpp`) — step 10 only removes the two
+  `genie_server.hpp/.cpp` lines from its source list; step 11 renames the
+  target itself to `genie_core`.
 - `src/navigation/DESIGN.md`'s `genie_editor_nav_mesh_editor_window_tests`
   "Known limitation" note and `src/editor/PLAN.md`'s historical mentions —
   left alone; the former is explicitly step 13's job (it predates this
@@ -305,18 +305,32 @@ tree.
 
 ---
 
-## 11. (Optional, do last) Rename client/server-flavored CMake targets
+## 11. (Optional, do last) Rename client/server-flavored CMake targets — done
 
 **Goal:** build target names stop implying a client/server split that no
 longer exists.
 
-**Deliverables:** consider renaming the `genie_server` CMake target
-(e.g. to `genie_engine`) — purely mechanical, but touches every
-`CMakeLists.txt` that links it. Flagged optional and lowest priority:
-land only once steps 1–10 are stable and merged, and only if the team
-wants the naming cleanup — it has no behavioral effect.
+**Deliverables:** the `genie_server` CMake target is renamed to
+`genie_core` (not `genie_engine` as originally sketched — that name was
+already taken by the INTERFACE convenience target linking `genie_core` +
+`genie_standalone`; `genie_core` reflects what the target actually is,
+nearly all of genie's engine sources). Purely mechanical: every reference
+in `src/CMakeLists.txt` (the target definition plus every
+`target_include_directories`/`target_link_libraries`/`target_sources`/
+`target_compile_definitions` call and comment naming it), the sibling
+comment-only mentions in `src/navigation/tests/CMakeLists.txt`,
+`src/audio/tests/CMakeLists.txt`, `src/physics/tests/CMakeLists.txt`,
+`src/video/tests/CMakeLists.txt`, and every `DESIGN.md` documenting current
+build structure (root `DESIGN.md`, `src/server/DESIGN.md`,
+`src/ui/DESIGN.md`, `src/audio/DESIGN.md`, `src/toolchains/DESIGN.md`,
+`src/render/DESIGN.md`, `src/input/DESIGN.md`) were updated to
+`genie_core`. `PLAN.md`/`src/editor/PLAN.md` (historical implementation
+logs, not current-state documentation) were left referencing the old name,
+since they describe what was true at the time.
 
-**Tests:** full build + test suite passes after the rename.
+**Tests:** full build + test suite passes after the rename — verified with
+a full clean `cmake --build build` (including the `genie` app target) and
+`ctest` (781/781 tests pass).
 
 ---
 

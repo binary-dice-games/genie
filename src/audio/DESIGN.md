@@ -114,7 +114,7 @@ Owns exactly one `ma_engine` and two `ma_sound_group`s (a "spatial" bus for
 every `audio_source`, a "music" bus for `play_music`/`crossfade_to`, below)
 kept as an opaque `engine_impl` behind a `unique_ptr` (pimpl) — no miniaudio
 type or macro is ever named in `audio_manager.hpp`, so nothing downstream of
-`genie_server` needs miniaudio visible. `audio_manager.cpp` is the sole
+`genie_core` needs miniaudio visible. `audio_manager.cpp` is the sole
 translation unit that includes `<miniaudio.h>`; since miniaudio links as a
 real upstream-built static library, this file does **not** also define
 `MINIAUDIO_IMPLEMENTATION` (that already lives inside
