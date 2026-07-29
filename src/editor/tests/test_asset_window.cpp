@@ -3,80 +3,37 @@
 
 #include "src/editor/asset_window.hpp"
 #include "src/server/genie_context.hpp"
-#include "src/server/genie_server.hpp"
+#include "src/server/tests/genie_standalone_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
-#include <vector>
 
 using namespace bdg::bison;
 using namespace bdg::bison::rmi;
-using namespace bdg::bison::rmi::transport;
 
 namespace genie = bdg::genie;
 namespace wish = bdg::wish;
 namespace bison = bdg::bison;
+namespace test = bdg::genie::test;
 
 namespace {
 
-// Mirrors src/editor/tests/test_hierarchy_window.cpp's tracking_server.
-class tracking_server : public genie::server {
- public:
-  tracking_server(server_transport_iface& t, std::unique_ptr<wish::renderer> r) : genie::server(t, std::move(r)) {}
-
-  std::mutex mtx;
-  std::vector<genie::context*> sessions;
-
- protected:
-  void on_session_created(wish::context& s) override {
-    genie::server::on_session_created(s);
-    std::lock_guard<std::mutex> lk(mtx);
-    sessions.push_back(&static_cast<genie::context&>(s));
-  }
-};
-
-// Finds the "__form_..." top-level root key in session.ui_objects (no dot --
-// mirrors wish's own tests/test_file_dialog.cpp helper).
-std::string find_form_root(const auto& objects) {
-  for (const auto& [k, _] : objects) {
-    if (k.rfind("__form_", 0) == 0 && k.find('.') == std::string::npos)
-      return k;
-  }
-  return {};
-}
-
-// Real RMI client + genie::server over an in-process transport, with an
-// AssetWindow instantiated -- mirrors HierarchyWindowTest/InspectorWindowTest.
-// No scene is loaded (AssetWindow reads only the filesystem, never
-// scene_manager/editor_manager).
-class AssetWindowTest : public ::testing::Test {
+// An AssetWindow instantiated -- mirrors HierarchyWindowTest/
+// InspectorWindowTest, entirely in-process through genie::standalone
+// (MIGRATION_PLAN.md step 9). No scene is loaded (AssetWindow reads only
+// the filesystem, never scene_manager/editor_manager).
+class AssetWindowTest : public test::GenieStandaloneTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 
  protected:
-  void SetUp() override {
-    srv_ = std::make_unique<tracking_server>(transport_, std::make_unique<wish::null_renderer>());
-    srv_->start();
-    client_ = std::make_unique<client>(transport_.connect());
-    client_->connect();
-    {
-      std::lock_guard<std::mutex> lk(srv_->mtx);
-      ASSERT_EQ(srv_->sessions.size(), 1u);
-      ctx_ = srv_->sessions[0];
-    }
-  }
-
   void TearDown() override {
     proxy_.reset();
-    client_->disconnect();
-    client_.reset();
-    srv_->stop();
-    srv_.reset();
+    test::GenieStandaloneTest::TearDown();
   }
 
   // Writes a file directly into the test session's sandboxed resource_dir --
@@ -92,9 +49,9 @@ class AssetWindowTest : public ::testing::Test {
   // synchronously) -- called after any fixture files a test wants present
   // from the start are already written.
   void instantiate_window() {
-    proxy_.emplace(client_->instantiate("genie"_key, "AssetWindow"_key).get());
+    proxy_.emplace(sa_->instantiate("genie"_key, "AssetWindow"_key).get());
     ASSERT_TRUE(proxy_->valid());
-    root_ = find_form_root(ctx_->ui_objects);
+    root_ = test::find_form_root(ctx_->ui_objects);
     ASSERT_FALSE(root_.empty());
   }
 
@@ -147,12 +104,8 @@ class AssetWindowTest : public ::testing::Test {
     return {};
   }
 
-  memory_server_transport transport_;
-  std::unique_ptr<tracking_server> srv_;
-  std::unique_ptr<client> client_;
   std::optional<proxy_t> proxy_;
   std::string root_;
-  genie::context* ctx_ = nullptr;
 };
 
 } // namespace

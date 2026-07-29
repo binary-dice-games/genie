@@ -7,6 +7,6 @@ namespace bdg::genie {
 
 // genie::context has no out-of-line members yet -- every field is a plain
 // shared_ptr default-constructed to null and populated by
-// genie::server::on_session_created().
+// genie::standalone::on_session_created().
 
 } // namespace bdg::genie

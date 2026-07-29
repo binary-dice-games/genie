@@ -216,24 +216,43 @@ touching any of them.
 
 **Deliverables:** a checklist (can live in this plan or a scratch note) built
 from `grep -rl "genie::server\|genie::client\|rmi::proxy\|rmi::client" src/`.
-As of this plan's writing that is:
-- `src/server/genie_server.hpp`/`.cpp` (the class itself).
-- `src/client/genie_client.hpp`/`.cpp` (the class itself).
-- `src/server/tests/test_genie_context.cpp`.
+Verified against the actual repository state (all 11 test files below
+construct a real `tracking_server : genie::server` + `memory_server_transport`
++ real `bison::rmi::client`/`proxy::dynamic` pair — none of them merely
+reference the `genie::server` type in passing):
+- `src/server/genie_server.hpp`/`.cpp` (the class itself) — deleted in step 10.
+- `src/client/genie_client.hpp`/`.cpp` (the class itself; no overrides, only
+  ever referenced from its own two files) — deleted in step 10.
+- `src/server/tests/test_genie_context.cpp` — migrated in step 9.
 - `src/imgui/tests/test_genie_ui_renderer.cpp`,
-  `test_genie_ui_renderer_deferred.cpp`, `test_transform_gizmo.cpp`.
+  `test_genie_ui_renderer_deferred.cpp`, `test_transform_gizmo.cpp` —
+  migrated in step 9.
 - `src/editor/tests/test_hierarchy_window.cpp`,
   `test_inspector_window.cpp`, `test_transform_toolbar.cpp`,
   `test_asset_window.cpp`, `test_nav_mesh_editor_window.cpp`,
-  `test_editor_manager.cpp`, `test_scene_path.cpp` (confirm which of these
-  actually construct a real RMI client/proxy vs. just referencing the
-  `genie::server` type to construct a session — not every hit needs the
-  same treatment).
+  `test_editor_manager.cpp`, `test_scene_path.cpp` — all seven construct the
+  same real RMI client/proxy pair as the others above and are migrated in
+  step 9 (the plan's original "confirm which of these actually need it"
+  question resolved to: all of them).
 - `src/server/genie_registry.hpp`/`.cpp`, `src/standalone/genie_standalone.hpp`,
-  `src/imgui/genie_ui_renderer.hpp` (likely shared wiring/doc-comment
-  mentions, not RMI usage — confirm during the inventory, not assumed).
+  `src/imgui/genie_ui_renderer.hpp` — doc-comment-only mentions (no RMI
+  usage), corrected in step 10 to reference only `genie::standalone`.
+- `src/CMakeLists.txt` — the `genie_client` CMake target (holds only
+  `genie_client.hpp/.cpp`) is removed in step 10; the `genie_server` target
+  is a much larger build-organization artifact (nearly all of genie's engine
+  sources, not just `genie_server.hpp/.cpp`) — step 10 only removes the two
+  `genie_server.hpp/.cpp` lines from its source list; step 11 renames the
+  target itself to `genie_core`.
+- `src/navigation/DESIGN.md`'s `genie_editor_nav_mesh_editor_window_tests`
+  "Known limitation" note and `src/editor/PLAN.md`'s historical mentions —
+  left alone; the former is explicitly step 13's job (it predates this
+  plan's reorganization and stays accurate about the *pre-migration* state
+  until step 13 revisits it), the latter is an append-only implementation
+  history, not current-state documentation (see root `CLAUDE.md`).
 
-Re-run the grep after step 9/10 land to confirm the list is empty.
+Re-run the grep after step 9/10 land to confirm the list is empty (excluding
+the two now-historical doc mentions above, which intentionally still name
+`genie::server` when describing what predated this migration).
 
 **Tests:** none — this is an audit step; its output is the checklist
 above, corrected against the actual repository state.
@@ -286,18 +305,32 @@ tree.
 
 ---
 
-## 11. (Optional, do last) Rename client/server-flavored CMake targets
+## 11. (Optional, do last) Rename client/server-flavored CMake targets — done
 
 **Goal:** build target names stop implying a client/server split that no
 longer exists.
 
-**Deliverables:** consider renaming the `genie_server` CMake target
-(e.g. to `genie_engine`) — purely mechanical, but touches every
-`CMakeLists.txt` that links it. Flagged optional and lowest priority:
-land only once steps 1–10 are stable and merged, and only if the team
-wants the naming cleanup — it has no behavioral effect.
+**Deliverables:** the `genie_server` CMake target is renamed to
+`genie_core` (not `genie_engine` as originally sketched — that name was
+already taken by the INTERFACE convenience target linking `genie_core` +
+`genie_standalone`; `genie_core` reflects what the target actually is,
+nearly all of genie's engine sources). Purely mechanical: every reference
+in `src/CMakeLists.txt` (the target definition plus every
+`target_include_directories`/`target_link_libraries`/`target_sources`/
+`target_compile_definitions` call and comment naming it), the sibling
+comment-only mentions in `src/navigation/tests/CMakeLists.txt`,
+`src/audio/tests/CMakeLists.txt`, `src/physics/tests/CMakeLists.txt`,
+`src/video/tests/CMakeLists.txt`, and every `DESIGN.md` documenting current
+build structure (root `DESIGN.md`, `src/server/DESIGN.md`,
+`src/ui/DESIGN.md`, `src/audio/DESIGN.md`, `src/toolchains/DESIGN.md`,
+`src/render/DESIGN.md`, `src/input/DESIGN.md`) were updated to
+`genie_core`. `PLAN.md`/`src/editor/PLAN.md` (historical implementation
+logs, not current-state documentation) were left referencing the old name,
+since they describe what was true at the time.
 
-**Tests:** full build + test suite passes after the rename.
+**Tests:** full build + test suite passes after the rename — verified with
+a full clean `cmake --build build` (including the `genie` app target) and
+`ctest` (781/781 tests pass).
 
 ---
 

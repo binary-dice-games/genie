@@ -7,7 +7,7 @@ into named, semantic **actions** — modeled on Unity's Input System (Action
 Maps → Actions → Bindings). Raw device state is read via SDL3's
 global-query APIs (`SDL_GetKeyboardState()`, `SDL_GetMouseState()`,
 `SDL_GetGamepad*()`); no new vendored dependency, since SDL3 is already a
-`genie_server` dependency (transitively via `wish_server`, directly via
+`genie_core` dependency (transitively via `wish_server`, directly via
 `sdl3_gpu_renderer`). Scoped to the `sdl3`/`sdl3_gpu` renderer backends —
 under `--renderer web`/`web_deferred` there is no SDL events subsystem, so
 `input_manager` still exists and ticks without error, but every control

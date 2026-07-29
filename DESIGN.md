@@ -37,13 +37,17 @@ code the rest of the way to this target architecture.
   and no transport between them. wish's RMI layer (proxies, wire
   serialization, session/transport plumbing) is out of scope for genie
   entirely — every bison object genie creates is a real, directly-held C++
-  object, never reached through a proxy. `genie::client`/`genie::server`
-  (wish's split-process types) are not part of genie's supported
-  architecture; do not add code that assumes a remote client or a wire
-  boundary between "server" and "client" state. (Existing `genie_server`/
-  `genie_client` CMake target names mirror wish's own structure and may
-  still exist as build-organization artifacts, but genie code only ever
-  runs through `genie::standalone`.)
+  object, never reached through a proxy. genie has no `genie::client`/
+  `genie::server` types of its own (wish's split-process types,
+  `wish::client`/`wish::server`, were briefly subclassed as thin
+  `genie::client`/`genie::server` wrappers early on, then removed once every
+  test that depended on a real RMI client/proxy pair had migrated to a
+  direct `genie::standalone` fixture — see MIGRATION_PLAN.md steps 8-10); do
+  not add code that assumes a remote client or a wire boundary between
+  "server" and "client" state. (The CMake target that holds nearly all of
+  genie's engine sources was itself named `genie_server` until
+  MIGRATION_PLAN.md's step 11 renamed it to `genie_core`, once it no longer
+  had a `genie::server` class to name itself after.)
 - **Distributed as a dynamic library, with a bison-ABI-based interface.**
   genie is bundled as a dynamic library for a host application to embed,
   mirroring wish's own `wish_client_dll`/`wish_client_c.h` pattern. Its
@@ -144,8 +148,8 @@ New CMake targets in `src/CMakeLists.txt`:
 - `genie_math` — header-only, no dependencies (`src/math/DESIGN.md`).
 - `genie_math_dynamic` — header-only, depends on `genie_math` + `bison`
   (the `bison::dynamic` field-bridging helpers).
-- Core sources folded into `genie_server` (not `genie_client` — it compiles
-  bison classes, mirroring how wish's `ui_elements` live in `wish_server`):
+- Core sources folded into `genie_core` — it compiles bison classes,
+  mirroring how wish's `ui_elements` live in `wish_server`:
   `src/assets/*`, `src/scene/*`, `src/ui/viewport.*`,
   `src/imgui/genie_ui_renderer.*`, `src/server/genie_context.*`,
   `src/server/genie_registry.*`, `src/events/*`, and each gameplay

@@ -1,10 +1,14 @@
-# genie_engine — genie's 2D game engine layer on top of wish's client/server.
+# genie_engine — genie's 2D game engine layer, built on wish_server.
 #
-# Split the same way wish itself is split (wish_client / wish_server): the
-# client half stays lightweight (no renderer, no UI elements), the server
-# half pulls in the full wish_server stack. genie_standalone additionally
-# needs wish_server for wish::standalone (src/standalone/standalone.hpp),
-# which itself lives in the wish_server target.
+# genie only ever runs standalone (MIGRATION_PLAN.md steps 8-10 removed the
+# genie::server/genie::client classes and their genie_client CMake target;
+# step 11 then renamed the genie_server target itself to genie_core, since
+# it holds nearly all of genie's engine sources, not a genie::server class --
+# there is no client/server split left to mirror). genie_core needs
+# wish_server for the UI element classes it registers alongside its own;
+# genie_standalone additionally needs wish_server for wish::standalone
+# (src/standalone/standalone.hpp), which itself lives in the wish_server
+# target.
 
 add_library(genie_math INTERFACE
   math/vec2.hpp
@@ -41,7 +45,7 @@ target_link_libraries(genie_spatial INTERFACE genie_math)
 # unit-testable without pulling in the scene graph. nav_manager.hpp/.cpp
 # (the bison-facing integration layer that rasterizes rigidbody_component/
 # nav_terrain_component/nav_blocking_component into a nav_grid) is NOT part
-# of this target -- it lives directly in genie_server below, alongside
+# of this target -- it lives directly in genie_core below, alongside
 # physics_manager and the other session-scoped managers.
 add_library(genie_navigation INTERFACE
   navigation/nav_grid.hpp
@@ -52,7 +56,7 @@ target_link_libraries(genie_navigation INTERFACE genie_math)
 # Build-time asset baking pipeline (DESIGN.md §17): scans a source-asset
 # tree (assets/) for .meta files and bakes each stale one via a named
 # toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.
-# Deliberately independent of wish/genie_server -- it's linked into the
+# Deliberately independent of wish/genie_core -- it's linked into the
 # genie_asset_processor CLI tool (tools/asset_processor), which runs at
 # build time (see the top-level CMakeLists.txt's genie_assets target) and
 # has no business pulling in SDL3/civetweb/box2d/miniaudio -- only bison,
@@ -76,7 +80,7 @@ add_library(genie_toolchains STATIC
 )
 # genie_toolchains compiles its own sources directly (unlike genie_math_dynamic,
 # an INTERFACE-only library whose field_array_view.hpp is only ever actually
-# compiled from within a genie_server translation unit that already has this
+# compiled from within a genie_core translation unit that already has this
 # path via wish_server) -- so unlike that target, it needs bison's own repo
 # root on its *own* include path for "src/bison/bison_object.hpp"-style
 # includes to resolve, since genie_toolchains deliberately never links
@@ -102,18 +106,9 @@ target_include_directories(genie_toolchains PRIVATE
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
 )
 
-add_library(genie_client STATIC
-  client/genie_client.hpp
-  client/genie_client.cpp
-)
-target_include_directories(genie_client PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_client PUBLIC wish_client)
-
-add_library(genie_server STATIC
+add_library(genie_core STATIC
   config/config.hpp
   config/config.cpp
-  server/genie_server.hpp
-  server/genie_server.cpp
   server/genie_registry.hpp
   server/genie_registry.cpp
   server/genie_context.hpp
@@ -216,33 +211,33 @@ add_library(genie_server STATIC
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
 )
-target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_server PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation)
+target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture
 # does) -- only defined when WISH_ENABLE_IMGUI AND WISH_ENABLE_WEB are both
 # ON (extern/wish/CMakeLists.txt), which is wish's own default and genie's
 # assumed baseline.
-target_link_libraries(genie_server PRIVATE stb_image)
+target_link_libraries(genie_core PRIVATE stb_image)
 
 # miniaudio (DESIGN.md §13) -- private: audio_manager.hpp is pimpl'd
 # specifically so no miniaudio type/macro ever needs to be visible outside
 # audio/audio_manager.cpp, the only translation unit that includes
 # <miniaudio.h> directly.
-target_link_libraries(genie_server PRIVATE miniaudio)
+target_link_libraries(genie_core PRIVATE miniaudio)
 if(WIN32)
   # miniaudio's WASAPI/WinMM backends need these on native Windows (not
   # linked automatically the way extern/miniaudio/CMakeLists.txt's own
   # add_library(miniaudio ...) already handles pthread/m/dl on UNIX) --
   # flagged in DESIGN.md §13.7 as unverified against a real MSVC/MSYS2 build.
-  target_link_libraries(genie_server PRIVATE ole32 user32 winmm)
+  target_link_libraries(genie_core PRIVATE ole32 user32 winmm)
 endif()
 
 # input_manager (DESIGN.md §15) needs no extra link directive here: unlike
 # miniaudio/box2d, SDL3 is already a PUBLIC dependency of wish_server
 # (extern/wish/CMakeLists.txt links SDL3::SDL3 PUBLIC for its own
 # sdl3_renderer, WISH_ENABLE_SDL3's default-ON baseline), so SDL3::SDL3 is
-# already transitively reachable from genie_server without a new
+# already transitively reachable from genie_core without a new
 # target_link_libraries call. input_manager.hpp is still pimpl'd the same
 # way as audio/physics -- no SDL type is visible outside
 # input/input_manager.cpp, the only translation unit that includes
@@ -253,7 +248,7 @@ endif()
 # specifically so no Box2D type ever needs to be visible outside
 # physics/physics_manager.cpp, the only translation unit that includes
 # <box2d/box2d.h>.
-target_link_libraries(genie_server PRIVATE box2d)
+target_link_libraries(genie_core PRIVATE box2d)
 
 # Deferred rendering's SDL_GPU backend (DESIGN.md §1, §12) -- genie's main
 # SDL3 renderer, ON by default (see GENIE_ENABLE_SDL3_GPU's definition in the
@@ -261,7 +256,7 @@ target_link_libraries(genie_server PRIVATE box2d)
 # render_viewport_deferred() (imgui/genie_ui_renderer.cpp) is only fully
 # compiled inside its own `#ifdef GENIE_SDL3_GPU_ENABLED` branch; turning
 # this option off compiles it to the same "no deferred-capable renderer"
-# no-op every other renderer already falls back to, so genie_server only
+# no-op every other renderer already falls back to, so genie_core only
 # needs a shader compiler while this stays on.
 if(GENIE_ENABLE_SDL3_GPU)
   include(${CMAKE_SOURCE_DIR}/cmake/CompileShader.cmake)
@@ -294,7 +289,7 @@ if(GENIE_ENABLE_SDL3_GPU)
   # include path is needed.
   set(genie_wish_imgui_source_dir ${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui)
 
-  target_sources(genie_server PRIVATE
+  target_sources(genie_core PRIVATE
     imgui/genie_shaders.hpp
     imgui/genie_shaders.cpp
     render/sdl3_gpu_renderer.hpp
@@ -305,8 +300,8 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${genie_shader_gen_dir}/lighting_vert_spv.h
     ${genie_shader_gen_dir}/lighting_frag_spv.h
   )
-  target_include_directories(genie_server PRIVATE ${genie_shader_gen_dir})
-  target_compile_definitions(genie_server PUBLIC GENIE_SDL3_GPU_ENABLED)
+  target_include_directories(genie_core PRIVATE ${genie_shader_gen_dir})
+  target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GPU_ENABLED)
 endif()
 
 # Deferred rendering's WebGL2 MRT web backend (DESIGN.md §1, §12.10) --
@@ -342,7 +337,7 @@ if(GENIE_ENABLE_WEB_DEFERRED)
     list(APPEND genie_web_deferred_gen_headers "${asset_header}")
   endforeach()
 
-  target_sources(genie_server PRIVATE
+  target_sources(genie_core PRIVATE
     render/web_gbuffer_protocol.hpp
     render/web_gbuffer_protocol.cpp
     render/web_gbuffer_shaders.hpp
@@ -350,8 +345,8 @@ if(GENIE_ENABLE_WEB_DEFERRED)
     render/web_deferred_renderer.cpp
     ${genie_web_deferred_gen_headers}
   )
-  target_include_directories(genie_server PRIVATE ${genie_web_deferred_gen_dir})
-  target_compile_definitions(genie_server PUBLIC GENIE_WEB_DEFERRED_ENABLED)
+  target_include_directories(genie_core PRIVATE ${genie_web_deferred_gen_dir})
+  target_compile_definitions(genie_core PUBLIC GENIE_WEB_DEFERRED_ENABLED)
 endif()
 
 # Video playback (DESIGN.md §21) -- decodes video_component's files via
@@ -395,7 +390,7 @@ if(GENIE_ENABLE_VIDEO)
 endif()
 
 if(GENIE_ENABLE_VIDEO)
-  target_sources(genie_server PRIVATE
+  target_sources(genie_core PRIVATE
     video/video_manager.hpp
     video/video_manager.cpp
   )
@@ -403,8 +398,8 @@ if(GENIE_ENABLE_VIDEO)
   # be visible outside video/video_manager.cpp, the only translation unit
   # that includes FFmpeg's headers directly -- mirrors audio_manager's
   # identical isolation of <miniaudio.h>.
-  target_link_libraries(genie_server PRIVATE PkgConfig::FFMPEG)
-  target_compile_definitions(genie_server PUBLIC GENIE_VIDEO_ENABLED)
+  target_link_libraries(genie_core PRIVATE PkgConfig::FFMPEG)
+  target_compile_definitions(genie_core PUBLIC GENIE_VIDEO_ENABLED)
 endif()
 
 add_library(genie_standalone STATIC
@@ -413,10 +408,9 @@ add_library(genie_standalone STATIC
 )
 target_include_directories(genie_standalone PUBLIC ${CMAKE_SOURCE_DIR})
 # genie_standalone::start() calls register_engine_classes() (genie_registry,
-# part of genie_server) before delegating to wish::standalone::start(),
-# mirroring genie::server::start()'s identical call.
-target_link_libraries(genie_standalone PUBLIC wish_server genie_server)
+# part of genie_core) before delegating to wish::standalone::start().
+target_link_libraries(genie_standalone PUBLIC wish_server genie_core)
 
-# ── genie_engine — convenience interface target (client + server + standalone) ──
+# ── genie_engine — convenience interface target (server + standalone) ────────
 add_library(genie_engine INTERFACE)
-target_link_libraries(genie_engine INTERFACE genie_client genie_server genie_standalone)
+target_link_libraries(genie_engine INTERFACE genie_core genie_standalone)

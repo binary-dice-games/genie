@@ -4,83 +4,44 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/transform_toolbar.hpp"
 #include "src/server/genie_context.hpp"
-#include "src/server/genie_server.hpp"
+#include "src/server/tests/genie_standalone_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
-#include <vector>
 
 using namespace bdg::bison;
 using namespace bdg::bison::rmi;
-using namespace bdg::bison::rmi::transport;
 
 namespace genie = bdg::genie;
 namespace wish = bdg::wish;
 namespace bison = bdg::bison;
+namespace test = bdg::genie::test;
 
 namespace {
 
-// Mirrors src/server/tests/test_genie_context.cpp's tracking_server.
-class tracking_server : public genie::server {
- public:
-  tracking_server(server_transport_iface& t, std::unique_ptr<wish::renderer> r) : genie::server(t, std::move(r)) {}
-
-  std::mutex mtx;
-  std::vector<genie::context*> sessions;
-
- protected:
-  void on_session_created(wish::context& s) override {
-    genie::server::on_session_created(s);
-    std::lock_guard<std::mutex> lk(mtx);
-    sessions.push_back(&static_cast<genie::context&>(s));
-  }
-};
-
-// Finds the "__form_..." top-level root key in session.ui_objects (no dot --
-// mirrors test_hierarchy_window.cpp's identical helper).
-std::string find_form_root(const auto& objects) {
-  for (const auto& [k, _] : objects) {
-    if (k.rfind("__form_", 0) == 0 && k.find('.') == std::string::npos)
-      return k;
-  }
-  return {};
-}
-
-// Real RMI client + genie::server over an in-process transport, with a
-// TransformToolbar instantiated -- exercises the exact same instantiate()/
-// init()/on_event() path production code goes through (mirrors
-// HierarchyWindowTest).
-class TransformToolbarTest : public ::testing::Test {
+// A TransformToolbar instantiated -- exercises the exact same
+// instantiate()/init()/on_event() path production code goes through,
+// entirely in-process through genie::standalone (MIGRATION_PLAN.md step 9,
+// mirrors HierarchyWindowTest).
+class TransformToolbarTest : public test::GenieStandaloneTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 
  protected:
   void SetUp() override {
-    srv_ = std::make_unique<tracking_server>(transport_, std::make_unique<wish::null_renderer>());
-    srv_->start();
-    client_ = std::make_unique<client>(transport_.connect());
-    client_->connect();
-    {
-      std::lock_guard<std::mutex> lk(srv_->mtx);
-      ASSERT_EQ(srv_->sessions.size(), 1u);
-      ctx_ = srv_->sessions[0];
-    }
+    test::GenieStandaloneTest::SetUp();
 
-    proxy_.emplace(client_->instantiate("genie"_key, "TransformToolbar"_key).get());
+    proxy_.emplace(sa_->instantiate("genie"_key, "TransformToolbar"_key).get());
     ASSERT_TRUE(proxy_->valid());
-    root_ = find_form_root(ctx_->ui_objects);
+    root_ = test::find_form_root(ctx_->ui_objects);
     ASSERT_FALSE(root_.empty());
   }
 
   void TearDown() override {
     proxy_.reset();
-    client_->disconnect();
-    client_.reset();
-    srv_->stop();
-    srv_.reset();
+    test::GenieStandaloneTest::TearDown();
   }
 
   bison::key_t widget_id(const std::string& path) const {
@@ -104,12 +65,8 @@ class TransformToolbarTest : public ::testing::Test {
     h->second->on_event(id, event_name, std::move(payload));
   }
 
-  memory_server_transport transport_;
-  std::unique_ptr<tracking_server> srv_;
-  std::unique_ptr<client> client_;
   std::optional<proxy_t> proxy_;
   std::string root_;
-  genie::context* ctx_ = nullptr;
 };
 
 } // namespace

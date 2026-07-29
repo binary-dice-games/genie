@@ -2,7 +2,7 @@ genie_add_test(genie_audio_tests test_miniaudio_smoke.cpp test_audio_classes.cpp
 
 # test_miniaudio_smoke.cpp includes <miniaudio.h> directly to test the
 # vendored dependency itself, ahead of audio_manager existing to wrap it.
-# miniaudio is linked PRIVATE into genie_server (audio_manager.hpp is
-# pimpl'd, so no other consumer of genie_server needs the header) -- this
+# miniaudio is linked PRIVATE into genie_core (audio_manager.hpp is
+# pimpl'd, so no other consumer of genie_core needs the header) -- this
 # test needs its own explicit link to see miniaudio's include directory.
 target_link_libraries(genie_audio_tests PRIVATE miniaudio)

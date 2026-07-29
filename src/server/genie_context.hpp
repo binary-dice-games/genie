@@ -29,8 +29,8 @@ namespace bdg::genie {
  * @brief Holds genie's session-scoped singleton services, on top of
  * everything `wish::context` already provides.
  *
- * Constructed by `genie::server::on_create_context()`; its three services
- * are attached by `genie::server::on_session_created()` once the session
+ * Constructed by `genie::standalone::on_create_context()`; its three services
+ * are attached by `genie::standalone::on_session_created()` once the session
  * exists (DESIGN.md §2). A `Viewport` is an ordinary `wish::ui_element`
  * living in `wish::context::ui_objects`/`top_level_objects` like any other
  * widget -- it does not need its own registry entry here. It just holds a

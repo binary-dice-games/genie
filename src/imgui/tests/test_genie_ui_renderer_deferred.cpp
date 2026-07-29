@@ -28,7 +28,7 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
-#include "src/server/genie_server.hpp"
+#include "src/server/tests/genie_standalone_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -41,7 +41,6 @@
 #include <fstream>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -49,29 +48,12 @@
 
 using namespace bdg::bison;
 using namespace bdg::bison::rmi;
-using namespace bdg::bison::rmi::transport;
 namespace bison = bdg::bison;
 namespace wish = bdg::wish;
 namespace genie = bdg::genie;
+namespace test = bdg::genie::test;
 
 namespace {
-
-// Same tracking fixture as test_genie_ui_renderer.cpp -- duplicated rather
-// than shared, since the two test files are deliberately independent.
-class tracking_server : public genie::server {
- public:
-  tracking_server(server_transport_iface& t, std::unique_ptr<wish::renderer> r) : genie::server(t, std::move(r)) {}
-
-  std::mutex mtx;
-  std::vector<genie::context*> sessions;
-
- protected:
-  void on_session_created(wish::context& s) override {
-    genie::server::on_session_created(s);
-    std::lock_guard<std::mutex> lk(mtx);
-    sessions.push_back(&static_cast<genie::context&>(s));
-  }
-};
 
 // Mirrors genie_ui_renderer.cpp's anonymous-namespace `geometry_vertex`
 // layout byte-for-byte (not shared -- that struct is private to its
@@ -517,17 +499,9 @@ std::shared_ptr<wish::ui_element> make_text_viewport(bison::key_t render_mode) {
 // ── Pass sequencing ───────────────────────────────────────────────────────────
 
 TEST_F(RenderViewportDeferredTest, GeometryPassUsesThreeColorTargetsPlusDepthThenLightingUsesOne) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_deferred_viewport();
@@ -540,8 +514,7 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesThreeColorTargetsPlusDepthThe
   EXPECT_EQ(renderer.pass_descs[1].color_count, 1);
   EXPECT_FALSE(renderer.pass_descs[1].depth_stencil);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── Debug view (editor_manager::viewport_debug_view) ─────────────────────────
@@ -555,17 +528,9 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesThreeColorTargetsPlusDepthThe
 // needing to inspect any private state.
 
 TEST_F(RenderViewportDeferredTest, DebugViewNormalCompositesTheLightingPassResult) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_deferred_viewport();
@@ -583,22 +548,13 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalCompositesTheLightingPassResul
 
   EXPECT_TRUE(composited_lit);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportDeferredTest, DebugViewColorBufferCompositesGeometryPassAlbedoInsteadOfTheLitResult) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_deferred_viewport();
@@ -616,22 +572,13 @@ TEST_F(RenderViewportDeferredTest, DebugViewColorBufferCompositesGeometryPassAlb
 
   EXPECT_TRUE(composited_albedo);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNormalChannel) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_deferred_viewport();
@@ -649,22 +596,13 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNo
 
   EXPECT_TRUE(composited_normal);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportDeferredTest, DebugViewDepthBufferCompositesGeometryPassDepthChannel) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_deferred_viewport();
@@ -681,8 +619,7 @@ TEST_F(RenderViewportDeferredTest, DebugViewDepthBufferCompositesGeometryPassDep
 
   EXPECT_TRUE(composited_depth);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── Geometry pass depth ───────────────────────────────────────────────────────
@@ -695,17 +632,9 @@ TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDe
   // depth test -- executes inside the real fragment shader, which this
   // CPU-only mock cannot run; that half is verified by a manual
   // `--renderer sdl3_gpu` run instead (DESIGN.md §12).
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_deferred_viewport();
@@ -743,8 +672,7 @@ TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDe
   EXPECT_EQ(near_count, 4);
   EXPECT_EQ(far_count, 4);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTexturesIntoOneDrawCall) {
@@ -753,17 +681,9 @@ TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTex
   // and "Far" quads share the same fixed pipeline and the same atlas page
   // textures (both reference "textures/test.atlas#chair"), so they must
   // collapse into a single draw_gpu() call instead of one each.
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_deferred_viewport();
@@ -777,24 +697,15 @@ TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTex
   }
   EXPECT_EQ(geometry_draw_count, 1);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── Lighting pass uniforms ────────────────────────────────────────────────────
 
 TEST_F(RenderViewportDeferredTest, LightingPassUniformReflectsLightComponentColorIntensityRange) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_deferred_viewport();
@@ -823,24 +734,15 @@ TEST_F(RenderViewportDeferredTest, LightingPassUniformReflectsLightComponentColo
   EXPECT_NEAR(light.range, 123.0f, 0.01f);
   EXPECT_EQ(light.light_type, 0); // Point
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── Per-material shader binding (DESIGN.md §16) ──────────────────────────────
 
 TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureAfterFixedThree) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_shader_test_scene(*gs);
 
   auto vp = make_deferred_viewport(200, 200, "ShaderTestScene");
@@ -884,22 +786,13 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureA
   // A different (real, content-hashed) pipeline than the shared built-in one.
   EXPECT_NE(shaded_draw->pipeline, plain_draw->pipeline);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderPacksCustomParamValueIntoUniformBytes) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_shader_test_scene(*gs);
 
   auto vp = make_deferred_viewport(200, 200, "ShaderTestScene");
@@ -921,32 +814,22 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderPacksCustomParamValue
   std::memcpy(&rim_value, shaded_draw->uniform_bytes.data(), sizeof(float));
   EXPECT_FLOAT_EQ(rim_value, 7.5f);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── No-op / dispatch guards ───────────────────────────────────────────────────
 
 TEST_F(RenderViewportDeferredTest, DeferredModeIsSafeNoOpWhenRendererLacksGpuPassSupport) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_deferred_viewport();
   wish::imgui_renderer renderer; // base class: no deferred_capable_renderer
   EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 TEST_F(RenderViewportDeferredTest, ForwardModeIgnoresDeferredCapabilityEvenIfRendererHasIt) {
@@ -954,17 +837,9 @@ TEST_F(RenderViewportDeferredTest, ForwardModeIgnoresDeferredCapabilityEvenIfRen
   // any other renderer when render_viewport_forward() is called directly
   // (e.g. a Forward-mode Viewport pointed at sdl3_gpu_renderer) -- it must
   // never touch the gpu_* interface.
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_deferred_viewport();
@@ -975,8 +850,7 @@ TEST_F(RenderViewportDeferredTest, ForwardModeIgnoresDeferredCapabilityEvenIfRen
   EXPECT_TRUE(renderer.pass_descs.empty());
   EXPECT_TRUE(renderer.draws.empty());
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }
 
 // ── Text overlay parity (DESIGN.md §1's render-mode parity policy) ───────────
@@ -987,17 +861,9 @@ TEST_F(RenderViewportDeferredTest, ForwardModeIgnoresDeferredCapabilityEvenIfRen
 // call the one shared render_text_overlay() implementation, not two
 // separately-maintained ones that could drift out of sync.
 TEST_F(RenderViewportDeferredTest, TextOverlayRendersUnderBothForwardAndDeferredRenderMode) {
-  memory_server_transport transport;
-  tracking_server srv{transport, std::make_unique<wish::null_renderer>()};
-  srv.start();
-  client c{transport.connect()};
-  c.connect();
-
-  genie::context* gs = nullptr;
-  {
-    std::lock_guard<std::mutex> lk(srv.mtx);
-    gs = srv.sessions[0];
-  }
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
   build_text_test_scene(*gs);
 
   mock_deferred_renderer renderer;
@@ -1024,6 +890,5 @@ TEST_F(RenderViewportDeferredTest, TextOverlayRendersUnderBothForwardAndDeferred
   });
   EXPECT_GT(vtx_deferred - vtx_before, 4);
 
-  c.disconnect();
-  srv.stop();
+  sa.stop();
 }

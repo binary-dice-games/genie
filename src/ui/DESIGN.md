@@ -57,7 +57,7 @@ that renderer instance into `wish::standalone`'s construction — no
 registration call exists anywhere, and the mapping is fixed for the
 renderer's lifetime.
 The `render_viewport` function body lives in genie's own
-`src/imgui/genie_ui_renderer.cpp`, linked into `genie_server` — wish only
+`src/imgui/genie_ui_renderer.cpp`, linked into `genie_core` — wish only
 provides the construction-time mechanism, never a `Viewport`-specific hook.
 `render_viewport()` itself is a thin dispatcher that reads `"render_mode"`
 and calls `render_viewport_forward()` or `render_viewport_deferred()`; see

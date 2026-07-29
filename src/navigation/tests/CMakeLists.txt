@@ -11,7 +11,7 @@ gtest_discover_tests(genie_navigation_tests)
 set_target_properties(genie_navigation_tests PROPERTIES FOLDER tests)
 
 # nav_manager.hpp/.cpp, unlike nav_grid.hpp, is bison/scene-graph-facing (it
-# lives directly in genie_server, not the header-only genie_navigation
+# lives directly in genie_core, not the header-only genie_navigation
 # target above) -- its tests need the full engine, so they use
 # genie_add_test (defined in the top-level tests/CMakeLists.txt) like
 # src/physics/tests/CMakeLists.txt's genie_physics_tests.
