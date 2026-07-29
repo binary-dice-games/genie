@@ -20,25 +20,39 @@ namespace bdg::genie {
  * @brief Spawns particles at this object's world position, simulated by
  * `particle_manager` (DESIGN.md -- particle subsystem).
  *
- * **Milestone (a) field set** -- fixed (non-random) spawning only. Later
- * milestones extend this schema (variance ranges, lifetime curves,
- * bounds/collision) without removing anything below:
+ * **Milestone (b) field set** -- adds per-spawn randomness on top of
+ * milestone (a)'s fixed spawning. Later milestones extend this schema
+ * (lifetime curves, attractors, bounds/collision) without removing anything
+ * below. Every "value + variance" field below is a `vec2` packing
+ * `(min, max)` -- one call to `particle_manager`'s `seeded_rng` per spawned
+ * particle picks a value uniformly within that range (`min == max`, every
+ * field's default, reproduces milestone (a)'s fixed behavior exactly):
  *  - `"image"` (`std::string`, default `""`) -- a `"<atlas path>#<image
  *    name>"` reference (`atlas_asset.hpp`'s `split_atlas_reference()`),
  *    naming a single static atlas image (no animation/frame selection yet).
- *  - `"size"` (`float`, default `8.0`) -- world-space edge length of the
- *    (square) particle quad.
- *  - `"tint"` (`color4`, a single vector field, default `{1,1,1,1}`) --
- *    fixed per-particle tint.
- *  - `"life"` (`float`, default `2.0`) -- seconds a particle survives after
- *    spawning.
+ *  - `"size"` (`vec2` min/max, default `{8, 8}`) -- world-space edge length
+ *    range of the (square) particle quad, sampled once per spawn.
+ *  - `"tint_min"` / `"tint_max"` (`color4`, default `{1,1,1,1}` each) --
+ *    per-particle tint range. A spawned particle's tint is
+ *    `lerp(tint_min, tint_max, f)` with one shared `f` sampled per spawn
+ *    (not four independent per-channel draws), so the range stays a
+ *    meaningful line through color space rather than an unpredictable
+ *    per-channel scatter.
+ *  - `"life"` (`vec2` min/max, default `{2, 2}`) -- seconds range a
+ *    particle survives after spawning.
  *  - `"spawn_rate"` (`float`, default `10.0`) -- particles spawned per
  *    second while `"playing"` is true.
  *  - `"max_particles"` (`int32_t`, default `500`) -- hard cap on this
  *    emitter's live particle count; spawns beyond it are dropped silently.
- *  - `"initial_speed"` (`float`, default `0.0`) -- fixed speed a spawned
- *    particle moves at, along the emitter's own local +X direction (world
- *    space, via `object::world_transform()`).
+ *  - `"initial_speed"` (`vec2` min/max, default `{0, 0}`) -- speed range a
+ *    spawned particle moves at, along its spawn direction (see
+ *    `"initial_direction_spread_degrees"` below).
+ *  - `"initial_direction_spread_degrees"` (`float`, default `0.0`) -- the
+ *    spawn direction is picked uniformly within this many degrees, centered
+ *    on the emitter's own local +X direction (world space, via
+ *    `object::world_transform()`). `0` (the default) reproduces
+ *    milestone (a)'s exact straight-line-along-local-+X behavior; `360`
+ *    spawns in a fully random direction (an omnidirectional "explosion").
  *  - `"playing"` (`bool`, default `true`) -- whether spawning is active.
  *    Setting to `false` stops new spawns; already-live particles keep
  *    simulating until they expire.
@@ -47,7 +61,8 @@ namespace bdg::genie {
  * ages are stored here, the same "component is pure config, manager owns
  * live state" principle `animated_mesh_component`/`rigidbody_component`
  * follow. `particle_manager` owns the id-keyed map from owning object to
- * live particle pool.
+ * live particle pool, including the per-emitter `seeded_rng` these range
+ * fields are sampled through.
  */
 class particle_emitter_component : public component {
  public:

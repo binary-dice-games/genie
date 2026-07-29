@@ -13,15 +13,15 @@ adds that capability to genie as a gameplay subsystem in the usual shape:
 (and later, attractor/force-field components) are pure bison-field config
 attached to scene objects.
 
-**Status: milestone (a) only** — fixed (non-random) spawning, straight-line
-motion, fixed lifetime, rendered by reusing the existing opaque quad-batching
-paths. This is the foundation later milestones build on without reworking:
-spawn/lifetime randomness, tint/sprite-over-lifetime curves, point/line
-attractors and wind, world bounds and Box2D collision, and finally a real
-alpha-blended, depth-sorted rendering pass plus Inspector curve-editing UI.
-Each is a self-contained addition to the same manager/component shape
-established here — this document will be extended alongside them rather than
-rewritten.
+**Status: milestones (a)-(b).** (a) added fixed (non-random) spawning,
+straight-line motion, fixed lifetime, rendered by reusing the existing
+opaque quad-batching paths. (b) adds per-spawn randomness (`seeded_rng`,
+`src/math/random.hpp`) over life/size/tint/speed/direction. Remaining
+milestones: tint/sprite-over-lifetime curves, point/line attractors and
+wind, world bounds and Box2D collision, and finally a real alpha-blended,
+depth-sorted rendering pass plus Inspector curve-editing UI. Each is a
+self-contained addition to the same manager/component shape established
+here — this document is extended alongside them rather than rewritten.
 
 ## `particle_emitter_component`
 
@@ -34,7 +34,11 @@ than going through a shared `material_asset` — mirrors
 applies: per-emitter simulation state can't ride on an `asset_manager`-cached,
 name-shared asset).
 
-Current fields:
+Current fields. Every "value + variance" field is a `vec2` packing
+`(min, max)`, following the vector-field convention (root `DESIGN.md`'s
+"Vector-valued fields, not one scalar field per component" decision) rather
+than a pair of separate scalar fields — `min == max` (every such field's
+default) reproduces milestone (a)'s exact fixed behavior:
 
 - `"image"` (`std::string`) — a `"<atlas path>#<image name>"` reference,
   naming a single static atlas image. Unlike `animated_mesh_component`,
@@ -44,27 +48,40 @@ Current fields:
   reuses the same atlas animation-naming convention
   (`atlas_asset::animation_frame_names()`) for the "sprite changes over a
   particle's lifetime" case (e.g. a star becoming a heart).
-- `"size"` (`float`) — world-space edge length of the (square) particle
-  quad.
-- `"tint"` (`color4`, a single vector field) — fixed per-particle tint.
-- `"life"` (`float`) — seconds a particle survives after spawning.
+- `"size"` (`vec2` min/max) — world-space edge length range of the (square)
+  particle quad, sampled once per spawn.
+- `"tint_min"` / `"tint_max"` (`color4` each) — per-particle tint range. A
+  spawned particle's tint is `lerp(tint_min, tint_max, f)` with one shared
+  `f` sampled per spawn (not four independent per-channel draws), so the
+  range stays a meaningful line through color space.
+- `"life"` (`vec2` min/max) — seconds range a particle survives after
+  spawning.
 - `"spawn_rate"` (`float`) — particles spawned per second while `"playing"`
   is true, accumulator-driven exactly like `animation_manager`'s own
   frame-period accumulator (a fractional carry-over between ticks, not a
   per-tick round).
 - `"max_particles"` (`int32_t`) — hard cap on this emitter's live particle
   count; spawns beyond it are dropped silently.
-- `"initial_speed"` (`float`) — fixed speed a spawned particle moves at,
-  along the emitter object's own local +X direction (world space, via
-  `object::world_transform()`). No spawn-direction spread yet — that is a
-  form of randomness, deferred to the variance milestone alongside
-  `seeded_rng` (`src/math/random.hpp`, not yet added).
+- `"initial_speed"` (`vec2` min/max) — speed range a spawned particle moves
+  at, along its spawn direction.
+- `"initial_direction_spread_degrees"` (`float`, default `0.0`) — the spawn
+  direction is picked uniformly within this many degrees, centered on the
+  emitter object's own local +X direction (world space, via
+  `object::world_transform()`). `0` reproduces milestone (a)'s exact
+  straight-line behavior; `360` is a fully random, omnidirectional spawn.
+  **Deliberately defaults to `0`, not the fully-random `360` an emitter
+  intuitively "should" default to** — every other range field already
+  defaults to zero variance (`min == max`), and matching that convention
+  here keeps every milestone (a) demo/test's straight-line assumption valid
+  unchanged; spread is opt-in.
 - `"playing"` (`bool`) — whether spawning is active. `false` stops new
   spawns; already-live particles keep simulating until they expire.
 
 **Holds zero live particle state** — no particle positions/velocities/ages
 are stored here, the same "component is pure config, manager owns live
 state" principle `animated_mesh_component`/`rigidbody_component` follow.
+`particle_manager` owns the per-emitter `seeded_rng` these ranges are
+sampled through, alongside the live particle pool.
 
 ## `particle_manager`
 
@@ -80,7 +97,17 @@ particle simulation is pure genie math, no third-party dependency).
   (object ids are session-global, and particle simulation has no per-scene
   engine state — no Box2D world, no miniaudio engine — to bucket by).
   `emitter_track` holds a `std::vector<live_particle>` (position, velocity,
-  age, life, size, tint) plus a spawn accumulator.
+  age, life, size, tint) plus a spawn accumulator and a `seeded_rng`.
+- **Determinism**: `emitter_track::rng` (`src/math/random.hpp`) is seeded
+  once, from the emitter object's own stable `"id"`, the first time a track
+  is created (`advance()`'s `inserted` branch) — never reseeded afterward.
+  Two `debug_step()` runs against an object with the same id therefore
+  sample the identical spawn sequence, so every variance-related test in
+  `tests/test_particle_manager.cpp` asserts on real (not merely
+  range-bounded) values without needing to fake or inject a shared RNG.
+  `src/math/random.hpp` is itself new, minimal, greenfield surface — no
+  random-range or curve/keyframe primitive existed anywhere in genie/bison
+  before this milestone.
 - **Self-healing eviction**: `step_scene()` walks the whole scene fresh every
   tick (`scene::for_each_layer_ordered()` + `layer::for_each_descendant()`,
   skipping invisible layers), creating a track on first-seen and evicting
@@ -141,7 +168,7 @@ second per-layer walk:
 
 **Known limitation, accepted through the "reuse existing opaque batching"
 milestones**: `geometry_vertex` has no per-vertex color, so a particle's
-`"tint"` field has no visual effect in the *deferred* path (only the forward
+sampled tint has no visual effect in the *deferred* path (only the forward
 path's per-vertex `ImU32` tint applies it). Every particle from one emitter
 also shares one depth (`PoseComponent::"depth"` of the *emitter* object, not
 a genuine per-particle depth), and there is no back-to-front alpha blending

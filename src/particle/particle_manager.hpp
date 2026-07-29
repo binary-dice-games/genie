@@ -9,6 +9,7 @@
 
 #include "src/events/event_manager.hpp"
 #include "src/math/color.hpp"
+#include "src/math/random.hpp"
 #include "src/math/vec2.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -124,6 +125,12 @@ class particle_manager : public bison::dynamic {
     // pool happens to be empty. Reset to false as soon as "playing"
     // becomes true again.
     bool drained_event_fired = true;
+    // Seeded from the emitter object's own id the first time this track is
+    // created (see advance()) -- deterministic and reproducible across
+    // debug_step() calls with the same object id, so tests never need real
+    // randomness to assert on spawn variance. Default-constructed here with
+    // seeded_rng's fixed placeholder seed; immediately reseeded on first use.
+    seeded_rng rng;
   };
 
   event_manager_ptr events_;

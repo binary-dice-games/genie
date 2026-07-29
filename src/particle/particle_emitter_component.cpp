@@ -50,23 +50,31 @@ void register_particle_emitter_component() {
   proto->addField(
       "size"_key,
       field{
-          float{8.0f},
+          std::vector<float>{8.0f, 8.0f},
           attr<DisplayName>("Size"),
-          attr<Description>("World-space edge length of the (square) particle quad."),
+          attr<Description>("World-space edge length (min, max) range of the (square) particle quad, "
+                            "sampled once per spawn."),
           attr<Category>("Appearance")});
   proto->addField(
-      "tint"_key,
+      "tint_min"_key,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
-          attr<DisplayName>("Tint"),
-          attr<Description>("Fixed per-particle tint."),
+          attr<DisplayName>("Tint Min"),
+          attr<Description>("Low end of the per-particle tint range."),
+          attr<Category>("Appearance")});
+  proto->addField(
+      "tint_max"_key,
+      field{
+          std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
+          attr<DisplayName>("Tint Max"),
+          attr<Description>("High end of the per-particle tint range."),
           attr<Category>("Appearance")});
   proto->addField(
       "life"_key,
       field{
-          float{2.0f},
+          std::vector<float>{2.0f, 2.0f},
           attr<DisplayName>("Life"),
-          attr<Description>("Seconds a particle survives after spawning."),
+          attr<Description>("Seconds (min, max) range a particle survives after spawning."),
           attr<Category>("Spawning")});
   proto->addField(
       "spawn_rate"_key,
@@ -86,10 +94,19 @@ void register_particle_emitter_component() {
   proto->addField(
       "initial_speed"_key,
       field{
-          float{0.0f},
+          std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Initial Speed"),
-          attr<Description>("Fixed speed a spawned particle moves at, along the emitter's own local "
-                            "+X direction."),
+          attr<Description>("Speed (min, max) range a spawned particle moves at, along its spawn "
+                            "direction."),
+          attr<Category>("Spawning")});
+  proto->addField(
+      "initial_direction_spread_degrees"_key,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Initial Direction Spread (Degrees)"),
+          attr<Description>("Spawn direction is picked uniformly within this many degrees, centered "
+                            "on the emitter's own local +X direction. 0 means always exactly +X; 360 "
+                            "means fully random."),
           attr<Category>("Spawning")});
   proto->addField(
       "playing"_key,

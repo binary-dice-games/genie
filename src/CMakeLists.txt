@@ -15,6 +15,7 @@ add_library(genie_math INTERFACE
   math/color.hpp
   math/transform2d.hpp
   math/rect.hpp
+  math/random.hpp
 )
 target_include_directories(genie_math INTERFACE ${CMAKE_SOURCE_DIR})
 

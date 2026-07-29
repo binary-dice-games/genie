@@ -11,6 +11,7 @@
 #include "src/scene/scene.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_set>
 
 namespace bdg::genie {
@@ -22,6 +23,20 @@ namespace {
 // Caps how much wall-clock time one tick() call advances by -- mirrors
 // animation_manager's identical kMaxDtSeconds guard.
 constexpr float kMaxDtSeconds = 0.25f;
+
+constexpr float kPi = 3.14159265358979323846f;
+
+// Rotates a (unit or non-unit) direction vector by angle_degrees, used to
+// spread a spawned particle's direction around the emitter's local +X --
+// deliberately kept as a small local helper rather than a general-purpose
+// vec2::rotated() method, since nothing else in genie_math needs vector
+// rotation yet.
+vec2 rotate_direction(vec2 dir, float angle_degrees) {
+  float angle_rad = angle_degrees * (kPi / 180.0f);
+  float cos_a = std::cos(angle_rad);
+  float sin_a = std::sin(angle_rad);
+  return {dir.x * cos_a - dir.y * sin_a, dir.x * sin_a + dir.y * cos_a};
+}
 
 } // namespace
 
@@ -47,7 +62,12 @@ void particle_manager::fire_drained_event(object& obj, key_t id) {
 void particle_manager::advance(key_t id, object& obj, particle_emitter_component& emitter, float dt) {
   auto [it, inserted] = tracks_.try_emplace(id);
   emitter_track& track = it->second;
-  (void)inserted;
+  if (inserted) {
+    // Seeded from the emitter object's own stable id, so repeated
+    // debug_step() runs against the same object id reproduce the identical
+    // spawn sequence -- see emitter_track::rng's doc comment.
+    track.rng = seeded_rng(id.id);
+  }
 
   bool playing = emitter.get_as<bool>("playing"_key, true);
   if (playing) {
@@ -60,13 +80,26 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
       track.spawn_accumulator -= 1.0f;
 
       transform2d world = obj.world_transform();
+      vec2 base_dir = world.apply_vector({1.0f, 0.0f}).normalized();
+      float spread = emitter.get_as<float>("initial_direction_spread_degrees"_key, 0.0f);
+      vec2 dir = spread != 0.0f ? rotate_direction(base_dir, track.rng.next_float(-spread * 0.5f, spread * 0.5f))
+                                 : base_dir;
+      float speed = track.rng.next(as_vector<vec2>(emitter["initial_speed"_key]));
+
+      // One shared f interpolates all four tint channels together, rather
+      // than four independent draws -- keeps tint_min/tint_max a meaningful
+      // line through color space (see the field's doc comment).
+      float tint_f = track.rng.next_float(0.0f, 1.0f);
+      color4 tint_min = as_vector<color4>(emitter["tint_min"_key]);
+      color4 tint_max = as_vector<color4>(emitter["tint_max"_key]);
+
       live_particle p;
       p.position = {world.tx, world.ty};
-      p.velocity = world.apply_vector({1.0f, 0.0f}).normalized() * emitter.get_as<float>("initial_speed"_key, 0.0f);
+      p.velocity = dir * speed;
       p.age = 0.0f;
-      p.life = std::max(emitter.get_as<float>("life"_key, 2.0f), 0.0f);
-      p.size = emitter.get_as<float>("size"_key, 8.0f);
-      p.tint = as_vector<color4>(emitter["tint"_key]);
+      p.life = std::max(track.rng.next(as_vector<vec2>(emitter["life"_key])), 0.0f);
+      p.size = track.rng.next(as_vector<vec2>(emitter["size"_key]));
+      p.tint = tint_min + (tint_max - tint_min) * tint_f;
       track.particles.push_back(p);
     }
   }
