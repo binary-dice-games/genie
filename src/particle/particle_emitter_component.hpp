@@ -1,0 +1,95 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file particle_emitter_component.hpp
+ * @brief genie::particle_emitter_component -- spawns particles simulated by
+ *        `particle_manager`, registered as "ParticleEmitterComponent" in the
+ *        "genie" bison namespace.
+ */
+#pragma once
+
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_asset.hpp"
+#include "src/scene/component.hpp"
+
+#include <memory>
+#include <string>
+
+namespace bdg::genie {
+
+/**
+ * @brief Spawns particles at this object's world position, simulated by
+ * `particle_manager` (DESIGN.md -- particle subsystem).
+ *
+ * **Milestone (a) field set** -- fixed (non-random) spawning only. Later
+ * milestones extend this schema (variance ranges, lifetime curves,
+ * bounds/collision) without removing anything below:
+ *  - `"image"` (`std::string`, default `""`) -- a `"<atlas path>#<image
+ *    name>"` reference (`atlas_asset.hpp`'s `split_atlas_reference()`),
+ *    naming a single static atlas image (no animation/frame selection yet).
+ *  - `"size"` (`float`, default `8.0`) -- world-space edge length of the
+ *    (square) particle quad.
+ *  - `"tint"` (`color4`, a single vector field, default `{1,1,1,1}`) --
+ *    fixed per-particle tint.
+ *  - `"life"` (`float`, default `2.0`) -- seconds a particle survives after
+ *    spawning.
+ *  - `"spawn_rate"` (`float`, default `10.0`) -- particles spawned per
+ *    second while `"playing"` is true.
+ *  - `"max_particles"` (`int32_t`, default `500`) -- hard cap on this
+ *    emitter's live particle count; spawns beyond it are dropped silently.
+ *  - `"initial_speed"` (`float`, default `0.0`) -- fixed speed a spawned
+ *    particle moves at, along the emitter's own local +X direction (world
+ *    space, via `object::world_transform()`).
+ *  - `"playing"` (`bool`, default `true`) -- whether spawning is active.
+ *    Setting to `false` stops new spawns; already-live particles keep
+ *    simulating until they expire.
+ *
+ * **Holds zero live particle state** -- no particle positions/velocities/
+ * ages are stored here, the same "component is pure config, manager owns
+ * live state" principle `animated_mesh_component`/`rigidbody_component`
+ * follow. `particle_manager` owns the id-keyed map from owning object to
+ * live particle pool.
+ */
+class particle_emitter_component : public component {
+ public:
+  explicit particle_emitter_component(bison::dynamic&& base) : component(std::move(base)) {}
+
+  /// @brief Manual `clone_ptr()` override so a `particle_emitter_component`
+  ///        clone stays a `particle_emitter_component` (see `component`'s
+  ///        doc comment).
+  bison::dynamic_ptr clone_ptr() const override {
+    bison::dynamic_ptr result{std::make_shared<particle_emitter_component>(bison::dynamic{})};
+    clone_into(*result);
+    return result;
+  }
+
+  /// @brief Set the `"image"` reference and invalidate the cached
+  ///        `atlas_asset` pointer -- mirrors
+  ///        `animated_mesh_component::set_image()`.
+  void set_image(const std::string& reference, asset_manager& manager);
+
+  /// @brief The `atlas_asset` named by the part of `"image"` before `#`,
+  ///        resolving and caching it via @p manager on first access --
+  ///        mirrors `animated_mesh_component::resolved_atlas()` exactly.
+  /// @return The resolved asset, or `nullptr` if `"image"` is empty, has no
+  ///         `#`, or the atlas path doesn't resolve.
+  atlas_asset* resolved_atlas(asset_manager& manager);
+
+  /// @brief The base image name (the part of `"image"` after `#`).
+  std::string base_name() const;
+
+  /// @brief The atlas path (the part of `"image"` before `#`).
+  std::string atlas_path() const;
+
+ private:
+  std::shared_ptr<atlas_asset> resolved_atlas_;
+};
+
+/**
+ * @brief Register `particle_emitter_component` as `"ParticleEmitterComponent"`
+ *        in the `"genie"` bison namespace, with parent `"Component"_key`.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_particle_emitter_component();
+
+} // namespace bdg::genie

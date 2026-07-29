@@ -1,0 +1,148 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file particle_manager.hpp
+ * @brief genie::particle_manager -- per-session driver of every
+ *        `particle_emitter_component`'s live particle pool, registered as
+ *        "__GenieParticleManager" in the "genie" bison namespace.
+ */
+#pragma once
+
+#include "src/events/event_manager.hpp"
+#include "src/math/color.hpp"
+#include "src/math/vec2.hpp"
+
+#include "src/bison/bison_object.hpp"
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace bdg::genie {
+
+class scene;
+class object;
+class particle_emitter_component;
+
+class particle_manager;
+using particle_manager_ptr = std::shared_ptr<particle_manager>;
+
+/**
+ * @brief Per-session singleton that spawns and simulates every
+ * `particle_emitter_component`'s particles, owning the live particle pools
+ * that component deliberately holds none of -- mirrors `animation_manager`/
+ * `physics_manager`'s own "component holds zero live engine state, this
+ * manager owns the id-keyed map" convention.
+ *
+ * Registered as `"__GenieParticleManager"` in the `"genie"` bison namespace.
+ * One instance is created per session (mirrors `asset_manager`/
+ * `scene_manager`/.../`animation_manager`) and reachable as
+ * `genie::context::particle_manager`. Takes the session's `event_manager`
+ * (to publish `"particle_burst_complete"`) as a constructor dependency,
+ * mirroring `animation_manager::instantiate(events, assets)`'s
+ * sibling-manager-dependency shape.
+ *
+ * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
+ * both `render_viewport_forward()`/`render_viewport_deferred()`
+ * (`src/imgui/genie_ui_renderer.cpp`), immediately after
+ * `animation_manager::tick()` and *before* the quad-drawing walk -- a
+ * particle's position/size/tint must be current the very same frame it is
+ * drawn, the same reasoning `animation_manager`'s own doc comment gives for
+ * its identical placement.
+ *
+ * **Object ids are session-global**, not scoped to one scene, so this
+ * manager keeps one flat id-keyed track map, mirroring
+ * `animation_manager::tracks_`.
+ */
+class particle_manager : public bison::dynamic {
+ public:
+  /// @brief Construct a new instance (no RMI methods to register on the
+  ///        prototype).
+  static particle_manager_ptr instantiate(event_manager_ptr events);
+
+  /// @brief Construct from a bison base object and the session's event
+  ///        manager.
+  particle_manager(bison::dynamic&& base, event_manager_ptr events);
+
+  /**
+   * @brief Spawn and advance every `particle_emitter_component` in @p sc by
+   *        however much wall-clock time has elapsed since this manager was
+   *        last ticked, firing `on_particle_burst_complete` (bison method
+   *        call) and publishing `"particle_burst_complete"` through
+   *        `event_manager` when a paused emitter's pool fully drains --
+   *        called once per `Viewport` render (see the class doc comment).
+   * @param sc  The scene the calling `Viewport` is rendering.
+   */
+  void tick(scene& sc);
+
+  /**
+   * @brief Test-only: advance every `particle_emitter_component` in @p sc by
+   *        exactly @p dt_seconds, immediately, bypassing the wall-clock
+   *        accumulator `tick()` otherwise uses -- mirrors
+   *        `animation_manager::debug_step()`.
+   */
+  void debug_step(scene& sc, float dt_seconds);
+
+  /// @brief One live particle's renderer-facing display state, as of the
+  ///        most recent `tick()`/`debug_step()` call.
+  struct particle_draw_info {
+    vec2 world_position;
+    float size = 0.0f;
+    color4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+  };
+
+  /// @brief Invokes @p fn once per live particle currently tracked for
+  ///        @p emitter_object_id, in no particular order. `render_viewport_
+  ///        forward()`/`render_viewport_deferred()` use this to build one
+  ///        draw quad per particle. A no-op if @p emitter_object_id isn't
+  ///        currently tracked.
+  void for_each_live_particle(bison::key_t emitter_object_id,
+      const std::function<void(const particle_draw_info&)>& fn) const;
+
+  /// @brief Number of particles currently live for @p emitter_object_id.
+  ///        Test-only introspection hook.
+  std::size_t debug_live_particle_count(bison::key_t emitter_object_id) const;
+
+ private:
+  struct live_particle {
+    vec2 position;
+    vec2 velocity;
+    float age = 0.0f;
+    float life = 0.0f;
+    float size = 0.0f;
+    color4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+  };
+
+  struct emitter_track {
+    std::vector<live_particle> particles;
+    float spawn_accumulator = 0.0f;
+    // Set once "playing" goes false and the pool fully drains, so the
+    // drain event fires exactly once per drain rather than every tick the
+    // pool happens to be empty. Reset to false as soon as "playing"
+    // becomes true again.
+    bool drained_event_fired = true;
+  };
+
+  event_manager_ptr events_;
+
+  std::unordered_map<bison::key_t, emitter_track, bison::key_t, bison::key_t> tracks_;
+  std::chrono::steady_clock::time_point last_tick_;
+  bool has_last_tick_ = false;
+
+  void step_scene(scene& sc, float dt);
+  void advance(bison::key_t id, object& obj, particle_emitter_component& emitter, float dt);
+  void fire_drained_event(object& obj, bison::key_t id);
+};
+
+/**
+ * @brief Register `"__GenieParticleManager"` in the `"genie"` bison
+ *        namespace.
+ *
+ * Safe to call more than once (see `register_asset()`).
+ */
+void register_particle_manager();
+
+} // namespace bdg::genie

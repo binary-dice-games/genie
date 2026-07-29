@@ -42,6 +42,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/assets/tests" "${CMAKE_BINARY_DIR}/src
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/audio/tests" "${CMAKE_BINARY_DIR}/src/audio/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/physics/tests" "${CMAKE_BINARY_DIR}/src/physics/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/animation/tests" "${CMAKE_BINARY_DIR}/src/animation/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/particle/tests" "${CMAKE_BINARY_DIR}/src/particle/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/scripting/tests" "${CMAKE_BINARY_DIR}/src/scripting/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/input/tests" "${CMAKE_BINARY_DIR}/src/input/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/scene/tests" "${CMAKE_BINARY_DIR}/src/scene/tests")

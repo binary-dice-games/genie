@@ -137,6 +137,10 @@ add_library(genie_core STATIC
   audio/audio_manager.cpp
   animation/animation_manager.hpp
   animation/animation_manager.cpp
+  particle/particle_manager.hpp
+  particle/particle_manager.cpp
+  particle/particle_emitter_component.hpp
+  particle/particle_emitter_component.cpp
   physics/physics_manager.hpp
   physics/physics_manager.cpp
   navigation/nav_manager.hpp

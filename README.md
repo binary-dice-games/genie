@@ -239,6 +239,16 @@ the tree is never mutated after `load()` returns, and an unset or unknown
 parameter simply yields the caller's default. See
 [docs/examples.md](docs/examples.md#global-runtime-configuration).
 
+Iteration 22 starts a **particle system** (`src/particle/`): a
+`particle_manager` (alongside `asset_manager`/`scene_manager`/.../
+`animation_manager`) spawns and simulates every `ParticleEmitterComponent`'s
+live particle pool, rendered by reusing the existing forward/deferred
+opaque-batching quad paths. Current milestone: fixed spawn rate, straight-line
+motion, fixed lifetime -- variance, tint/sprite-over-lifetime curves,
+point/line attractors and wind, world bounds/collision, real alpha-blended
+rendering, and Inspector curve editing land in later milestones. See
+[src/particle/DESIGN.md](src/particle/DESIGN.md).
+
 See [DESIGN.md](DESIGN.md) for the full architecture (with links to each
 subsystem's own `DESIGN.md`) and [PLAN.md](PLAN.md) for the step-by-step
 implementation history.

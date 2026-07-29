@@ -31,6 +31,7 @@ void standalone::on_session_created(wish::context& s) {
   gs.nav_manager = nav_manager::instantiate(gs.event_manager);
   gs.input_manager = input_manager::instantiate(gs.event_manager, gs.resource_dir);
   gs.animation_manager = animation_manager::instantiate(gs.event_manager, gs.asset_manager);
+  gs.particle_manager = particle_manager::instantiate(gs.event_manager);
 #ifdef GENIE_VIDEO_ENABLED
   gs.video_manager = video_manager::instantiate(gs.asset_manager, gs.audio_manager, gs.resource_dir);
 #endif
@@ -58,6 +59,8 @@ bison::dynamic_ptr standalone::on_create_object(bison::rmi::context& ctx, bison:
       return std::static_pointer_cast<dynamic>(s.input_manager);
     if (klass == "__GenieAnimationManager"_key && s.animation_manager)
       return std::static_pointer_cast<dynamic>(s.animation_manager);
+    if (klass == "__GenieParticleManager"_key && s.particle_manager)
+      return std::static_pointer_cast<dynamic>(s.particle_manager);
 #ifdef GENIE_VIDEO_ENABLED
     if (klass == "__GenieVideoManager"_key && s.video_manager)
       return std::static_pointer_cast<dynamic>(s.video_manager);
