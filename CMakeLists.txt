@@ -12,6 +12,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 option(GENIE_BUILD_TESTS "Build the genie tests" ON)
 
+# genie_client_dll (src/CMakeLists.txt): the bison-ABI dynamic library a host
+# application embeds genie through -- see the root DESIGN.md's "Distributed
+# as a dynamic library" architectural decision and src/server/DESIGN.md.
+option(GENIE_BUILD_SHARED "Build genie_client shared library with C ABI" ON)
+
 # sdl3_gpu_renderer (DESIGN.md §12) is genie's own SDL3 backend and, per §1's
 # render-mode parity policy, one of genie's two *main* renderers -- ON by
 # default. It needs a shader compiler (glslc, from the shaderc/glslc apt

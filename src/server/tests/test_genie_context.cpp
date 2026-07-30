@@ -1,12 +1,14 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/tests/genie_standalone_test_fixture.hpp"
 #include "src/standalone/genie_standalone.hpp"
 
 #include <memory>
+#include <string>
 
 using namespace bdg::bison;
 namespace wish = bdg::wish;
@@ -123,6 +125,67 @@ TEST_F(GenieContextTest, RepeatedInstantiateReturnsSameAssetManager) {
   find_args["class"_key] = bdg::bison::key_t{"TextureAsset"};
   auto find_result = proxy1.call("find"_key, std::move(find_args)).get();
   EXPECT_EQ(find_result.findField<dynamic_ptr>("asset"_key), nullptr);
+}
+
+// ── __GenieSceneManager "save" reachable and functional ──────────────────────
+//
+// scene_manager::save() has no other bison-method coverage (unlike
+// load()/unload()/find(), it isn't exercised by any editor-window test's
+// scene-loading setup) -- prove it round-trips a real file: save a freshly
+// built scene under one name, save() it to a second path through the
+// generic dispatch surface, then load() that second path back under a new
+// name and confirm the "name" field survived the round trip.
+
+TEST_F(GenieContextTest, CreateMethodRegistersAnEmptyFindableScene) {
+  auto proxy = sa_->instantiate("genie"_key, "__GenieSceneManager"_key).get();
+
+  dynamic create_args;
+  create_args["name"_key] = bdg::bison::key_t{"Fresh"};
+  auto create_result = proxy.call("create"_key, std::move(create_args)).get();
+  auto created = create_result.as<dynamic_ptr>("scene"_key);
+  ASSERT_NE(created, nullptr);
+
+  dynamic find_args;
+  find_args["name"_key] = bdg::bison::key_t{"Fresh"};
+  auto find_result = proxy.call("find"_key, std::move(find_args)).get();
+  auto found = find_result.as<dynamic_ptr>("scene"_key);
+  EXPECT_EQ(found, created);
+}
+
+TEST_F(GenieContextTest, SaveMethodWritesLoadableSceneFile) {
+  auto proxy = sa_->instantiate("genie"_key, "__GenieSceneManager"_key).get();
+
+  auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  (*s)["name"_key] = std::string{"MyScene"};
+  s->save("__save_test_source.bin", ctx_->resource_dir);
+
+  dynamic load_args;
+  load_args["path"_key] = std::string{"__save_test_source.bin"};
+  load_args["name"_key] = bdg::bison::key_t{"SaveSrc"};
+  proxy.call("load"_key, std::move(load_args)).get();
+
+  dynamic save_args;
+  save_args["name"_key] = bdg::bison::key_t{"SaveSrc"};
+  save_args["path"_key] = std::string{"__save_test_dest.bin"};
+  proxy.call("save"_key, std::move(save_args)).get();
+
+  dynamic reload_args;
+  reload_args["path"_key] = std::string{"__save_test_dest.bin"};
+  reload_args["name"_key] = bdg::bison::key_t{"SaveDst"};
+  auto reload_result = proxy.call("load"_key, std::move(reload_args)).get();
+
+  auto reloaded = reload_result.as<dynamic_ptr>("scene"_key);
+  ASSERT_NE(reloaded, nullptr);
+  EXPECT_EQ(reloaded->as<std::string>("name"_key), "MyScene");
+}
+
+TEST_F(GenieContextTest, SaveMethodThrowsForUnknownSceneName) {
+  auto proxy = sa_->instantiate("genie"_key, "__GenieSceneManager"_key).get();
+
+  dynamic save_args;
+  save_args["name"_key] = bdg::bison::key_t{"NeverLoaded"};
+  save_args["path"_key] = std::string{"__save_test_never.bin"};
+  EXPECT_THROW(proxy.call("save"_key, std::move(save_args)).get(), std::exception);
 }
 
 // ── register_engine_classes() at startup ─────────────────────────────────────

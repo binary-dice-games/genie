@@ -3,6 +3,7 @@
 /// @brief Registers and implements the per-session scene manager.
 #include "src/server/scene_manager.hpp"
 
+#include <stdexcept>
 #include <utility>
 
 namespace bdg::genie {
@@ -25,6 +26,12 @@ scene_ptr scene_manager::load(const std::string& path, key_t name) {
   return loaded;
 }
 
+scene_ptr scene_manager::create(key_t name) {
+  auto sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
+  (*scenes_.wlock())[name] = sc;
+  return sc;
+}
+
 void scene_manager::unload(key_t name) {
   scenes_.wlock()->erase(name);
 }
@@ -33,6 +40,13 @@ scene_ptr scene_manager::find(key_t name) const {
   auto lk = scenes_.rlock();
   auto it = lk->find(name);
   return it != lk->end() ? it->second : nullptr;
+}
+
+void scene_manager::save(key_t name, const std::string& path) const {
+  auto sc = find(name);
+  if (!sc)
+    throw std::runtime_error("genie::scene_manager: no scene loaded under the given name to save");
+  sc->save(path, resource_dir_);
 }
 
 // ── registration ──────────────────────────────────────────────────────────────
@@ -52,6 +66,19 @@ void register_scene_manager() {
           attr<Description>("Load a scene from a sandboxed path and register it under a lookup name, "
                             "replacing any scene already registered under that name. Params: \"path\" "
                             "(string), \"name\" (key_t).")});
+  proto->addMethod(
+      "create"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["scene"_key] =
+                std::static_pointer_cast<dynamic>(static_cast<scene_manager&>(self).create(p.as<key_t>("name"_key)));
+            return result;
+          },
+          attr<DisplayName>("create"),
+          attr<Description>("Create a fresh empty scene and register it under a lookup name, replacing "
+                            "any scene already registered under that name. Params: \"name\" (key_t). "
+                            "Returns \"scene\" (object, the new scene).")});
   proto->addMethod(
       "unload"_key,
       method{
@@ -74,6 +101,16 @@ void register_scene_manager() {
           attr<DisplayName>("find"),
           attr<Description>("Look up a previously loaded scene by its load() name. Params: \"name\" "
                             "(key_t). Returns null if not currently loaded.")});
+  proto->addMethod(
+      "save"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<scene_manager&>(self).save(p.as<key_t>("name"_key), p.as<std::string>("path"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("save"),
+          attr<Description>("Save a previously loaded scene to a sandboxed path. Params: \"name\" "
+                            "(key_t, its load() name), \"path\" (string).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Scene Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session scene load/unload/lookup service. Scenes are not stored directly "

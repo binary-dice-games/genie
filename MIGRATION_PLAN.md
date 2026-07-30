@@ -334,34 +334,71 @@ a full clean `cmake --build build` (including the `genie` app target) and
 
 ---
 
-## 12. Design and build the bison-ABI dynamic library
+## 12. Design and build the bison-ABI dynamic library — done
 
 **Goal:** a host application can embed genie exactly as described in the
 root DESIGN.md's "Distributed as a dynamic library" decision.
 
-**Deliverables:**
-- Study `extern/wish/include/wish_client_c.h` and the `wish_client_dll`
-  CMake target as the template to mirror.
-- New `include/genie_client_c.h` (or similar) exposing: instantiate/destroy
-  a bison object by class key, get/set a field by key, call a method by
-  key — plus plain C functions for load/unload/save a scene and find an
-  object/manager by name/id within a scene.
-- A new `genie_client_dll` (or similar) CMake target building the shared
-  library, with exception-to-error-code/null-handle translation at every
-  ABI entry point (matching wish's own convention).
-- `src/server/DESIGN.md` already documents the intended shape of this
-  surface — implement against that, updating the doc only if
-  implementation reveals a needed adjustment.
+**Deliverables (as built — see `src/server/DESIGN.md`'s "The
+host-application interface" section for the full contract):**
+- `include/genie_client_c.h` + `src/genie_client_c.cpp`, mirroring
+  `wish_client_c.h`/`wish_client_c.cpp` closely enough that the `.cpp`
+  `#include`s `bison_c.cpp`/`rmi_c.cpp` directly to reuse their internal
+  handle-wrapping helpers, exactly as `wish_client_c.cpp` does.
+- `genie_client_dll` CMake target (`src/CMakeLists.txt`, gated on the new
+  `GENIE_BUILD_SHARED` option, `ON` by default), building
+  `libgenie_client.so`/`genie_client.dll` with exception-to-error-code/
+  null-handle translation at every ABI entry point.
+- Generic surface: `genie_instantiate()`/`genie_find_manager()` (a
+  `genie_object_handle` — a thin genie-owned wrapper around `rmi_c.h`'s
+  `rmi_proxy_handle`/`rmi_proxy_*()`, so the name "RMI" never leaks into
+  genie's own public API even though the session-tracked queue underneath
+  reuses that machinery) plus `genie_object_get()`/`_set()`/`_call()`/
+  `_release()`; `bison_instantiate()`/`bison_call()`/`bison_get_*`/
+  `bison_set_*` (from `bison_c.h`, unchanged) for everything reached via a
+  plain `bison_handle` instead (scene content nested inside a tree you
+  already hold — see `genie_client_c.h`'s doc comment on which handle kind
+  applies where).
+- Plain C bootstrap functions: `genie_load_scene()`/`genie_unload_scene()`/
+  `genie_save_scene()`/`genie_find_scene()` (reach `scene_manager`'s
+  `"load"`/`"unload"`/`"save"`/`"find"` bison methods) and
+  `genie_find_object()` (a convenience wrapper around `Scene`'s
+  `"find_object"` method).
+- Two `scene_manager` bison methods added along the way, not anticipated
+  by the original plan: `"save"` (previously only `scene::save()` existed,
+  C++-only, since it needs a `resource_dir` no bison method signature can
+  supply generically — `scene_manager` already holds one) and `"create"`
+  (build a scene programmatically, without reading anything from disk,
+  then use `"save"` once it's complete — needed so the step's own smoke
+  test can build content instead of requiring a pre-shipped fixture file).
+- Two bison-side fixes, approved before implementing (per bison's own
+  `CLAUDE.md`), discovered by building and testing this surface
+  end-to-end: `bison_set_key`/`bison_get_key`/`bison_add_field_key` added
+  to `bison_c.h` (no way existed to read/write a `bison::key_t`-valued
+  field — e.g. every `object`'s `"id"` — through the C ABI at all), and
+  `bison_instantiate()` fixed to respect a class's registered factory
+  (it previously called the non-templated `dynamic::instantiate()`, never
+  invoking a factory registered via `addClass(..., factory)` — every
+  genie content class has one, so `bison_instantiate()` was silently
+  handing back a sliced plain `dynamic` that any `dynamic_cast<T*>` a
+  caller performed on it would never recognize as the registered
+  subclass).
 
-**Tests:** a small C (or C-compatible C++) smoke test that links *only*
-against the built dynamic library (no genie C++ headers) and: loads a
-scene, walks its object tree via find-by-name, reads and writes a field,
-calls a method, and confirms the resulting effect (e.g. a moved object's
-new position, or a fired event's side effect) — proving the ABI surface
-alone is sufficient to drive real gameplay behavior, not just compiles.
-
-**Note:** gated on steps 1–10. Building this before the field shapes and
-object model settle would mean redoing the ABI surface later.
+**Tests:** `tests/c_abi/smoke_test.c` — plain C, linking only against
+`genie_client_dll` (no genie C++ headers): creates a scene via
+`scene_manager`'s `"create"` method, builds a `Layer`+`Object` tree on it
+via `bison_instantiate()`/`bison_call()`, saves it to disk, unloads it,
+reloads it back under a new name (a genuine persistence round trip through
+the ABI alone), walks the reloaded tree by name, reads/writes fields
+(`bison_get_string`/`bison_get_key`/`bison_set_key`), calls a mutating
+method (`add_child`) and confirms its effect only becomes queryable once
+`reindex_objects` runs — registered as a ctest (`genie_c_abi_smoke_test`).
+Also: `SaveMethodWritesLoadableSceneFile`/`SaveMethodThrowsForUnknownSceneName`/
+`CreateMethodRegistersAnEmptyFindableScene` in
+`src/server/tests/test_genie_context.cpp` cover the two new
+`scene_manager` methods generically; `bison`'s own test suite gained
+`SetGetTests.KeyRoundTrip`/`KeyDoesNotAliasInt`/`KeyNullHandleReturnsNullError`
+and `LifecycleTests.InstantiateHonorsRegisteredFactory`.
 
 ---
 
