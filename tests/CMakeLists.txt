@@ -63,3 +63,8 @@ endif()
 # field_array_view.hpp bridges genie_math to bison::dynamic, so (unlike
 # src/math/tests above) it needs bison and is wired in via genie_add_test.
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests_dynamic" "${CMAKE_BINARY_DIR}/src/math/tests_dynamic")
+
+# Plain-C smoke test for genie_client_dll's C ABI (MIGRATION_PLAN.md step
+# 12) -- deliberately not wired through genie_add_test, since it must link
+# only against genie_client_dll, never genie_engine/gtest.
+add_subdirectory("${CMAKE_SOURCE_DIR}/tests/c_abi" "${CMAKE_BINARY_DIR}/tests/c_abi")

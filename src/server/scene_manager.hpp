@@ -58,6 +58,20 @@ class scene_manager : public bison::dynamic {
    */
   scene_ptr load(const std::string& path, bison::key_t name);
 
+  /**
+   * @brief Create a fresh, empty scene and register it under @p name for
+   *        later `find()`/`save()`/`unload()` calls, replacing any scene
+   *        already registered under that name.
+   *
+   * Unlike `load()`, this reads nothing from disk -- the entry point for
+   * building a scene programmatically (e.g. a host application driving
+   * genie purely through its C ABI, see `src/server/DESIGN.md`) and saving
+   * it once complete.
+   * @param name  Lookup key for this scene, same convention as `load()`.
+   * @return The newly created, empty scene.
+   */
+  scene_ptr create(bison::key_t name);
+
   /// @brief Remove a previously loaded scene so subsequent `find()` calls
   ///        for @p name return `nullptr`. No-op if @p name was never loaded.
   void unload(bison::key_t name);
@@ -65,6 +79,15 @@ class scene_manager : public bison::dynamic {
   /// @brief Look up a previously loaded scene by the @p name passed to `load()`.
   /// @return The scene, or `nullptr` if no scene is registered under @p name.
   scene_ptr find(bison::key_t name) const;
+
+  /**
+   * @brief Save a previously loaded scene to @p path.
+   * @param name  Lookup key passed to `load()`.
+   * @param path  Resource-relative destination path, sandboxed like `scene::save()`.
+   * @throws std::runtime_error if no scene is registered under @p name, or
+   *         under the same conditions as `scene::save()`.
+   */
+  void save(bison::key_t name, const std::string& path) const;
 
  private:
   std::filesystem::path resource_dir_;
