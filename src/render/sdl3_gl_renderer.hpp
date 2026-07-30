@@ -1,0 +1,222 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file sdl3_gl_renderer.hpp
+ * @brief genie::sdl3_gl_renderer -- an SDL3 renderer backend built on a
+ *        plain desktop OpenGL 3.3 core context, implementing
+ *        genie::deferred_capable_renderer (DESIGN.md §12).
+ *
+ * Sibling to `sdl3_gpu_renderer` (SDL3's newer explicit `SDL_GPU` API,
+ * Vulkan-backed on Linux): `SDL_GPU` has no OpenGL driver at all on Linux,
+ * so environments with a working OpenGL stack but no Vulkan ICD (e.g. WSL
+ * without a passthrough driver) cannot run `sdl3_gpu_renderer`. This backend
+ * targets the same `deferred_capable_renderer` interface against a plain
+ * `SDL_GL_CreateContext()` instead, selected via `--renderer sdl3_gl`.
+ *
+ * Unlike `sdl3_gpu_renderer`'s `imgui_impl_sdlgpu3` (whose exact API shape
+ * that file's own doc comment flags as unverified), this backend's two
+ * ImGui backends -- `imgui_impl_sdl3`'s `InitForOpenGL` entry point and
+ * `imgui_impl_opengl3` -- are stable, long-established upstream ImGui APIs.
+ *
+ * Only compiled when GENIE_SDL3_GL_ENABLED is ON (src/CMakeLists.txt).
+ */
+#pragma once
+
+#ifdef GENIE_SDL3_GL_ENABLED
+
+#include "src/render/deferred_renderer.hpp"
+
+#include <imgui/imgui_renderer.hpp>
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_opengl.h>
+#include <SDL3/SDL_opengl_glext.h>
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace bdg::genie {
+
+/**
+ * @brief Desktop-OpenGL-based renderer backend. Implements both
+ * `bdg::wish::imgui_renderer`'s virtuals (so it's a fully generic renderer
+ * `app/main.cpp` can hand to `wish::standalone`/`wish::server` like any
+ * other) and `deferred_capable_renderer`'s GPU-pass primitives (so
+ * `render_viewport_deferred()` can drive it), targeting OpenGL 3.3 core --
+ * broadly supported by Mesa's software (llvmpipe/softpipe) rasterizer as
+ * well as real drivers, unlike `SDL_GPU`'s Vulkan-only Linux backend.
+ *
+ * The old forward-only virtuals (`begin_render_target()`/
+ * `end_render_target()`/`flush_draw_list()`) are deliberately left at
+ * `imgui_renderer`'s base no-op implementations for v1, mirroring
+ * `sdl3_gpu_renderer`'s identical choice -- only needed if a `Forward`-mode
+ * `Viewport` is ever pointed at this backend; not required for deferred
+ * rendering to work.
+ */
+class sdl3_gl_renderer : public bdg::wish::imgui_renderer, public deferred_capable_renderer {
+ public:
+  sdl3_gl_renderer(const char* title, int width, int height, int font_size,
+      const bdg::wish::render_fn_map& extra_render_fns = {});
+  ~sdl3_gl_renderer() override;
+
+  // ── bdg::wish::renderer / imgui_renderer ────────────────────────────────
+  void setup() override;
+  void teardown() override;
+  bool should_quit() const override;
+  bool poll_events() override;
+  void begin_frame() override;
+  void end_frame() override;
+
+  ImTextureID get_or_load_texture(const std::string& src, const std::filesystem::path& resource_dir,
+      const std::unordered_map<std::string, uint32_t>* embedded_crc32s = nullptr) override;
+
+  /**
+   * @brief Fetch a cached font or load the TTF/OTF at @p path with @p size
+   *        pixels via `ImGui::GetIO().Fonts->AddFontFromFileTTF()`.
+   *
+   * Mirrors `sdl3_gpu_renderer::get_or_load_font()`'s contract exactly: no
+   * `Clear()`/`Build()`/device-object-recreate cycle needed here either --
+   * the vendored `imgui_impl_opengl3` backend also implements ImGui's
+   * dynamic-texture model (`ImGuiBackendFlags_RendererHasTextures`), so the
+   * new font atlas texture uploads automatically the next frame. Always
+   * returns `nullptr` on the call that adds the font (ready next frame).
+   */
+  ImFont* get_or_load_font(const std::string& path, float size) override;
+
+  // ── deferred_capable_renderer ────────────────────────────────────────────
+  gpu_target_group begin_gpu_pass(const gpu_pass_desc& desc) override;
+  void end_gpu_pass() override;
+  gpu_pipeline_id create_gpu_pipeline(const gpu_pipeline_desc& desc) override;
+  void draw_gpu(gpu_pipeline_id pipeline, const void* vertex_data, int vertex_count, const uint16_t* indices,
+      int index_count, const std::vector<ImTextureID>& textures, const void* uniform_data = nullptr,
+      size_t uniform_bytes = 0) override;
+  ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) override;
+  ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) override;
+  gpu_dynamic_texture create_dynamic_texture(int width, int height) override;
+  void update_dynamic_texture(gpu_dynamic_texture tex, const uint8_t* rgba_pixels) override;
+  ImTextureID dynamic_texture_handle(gpu_dynamic_texture tex) override;
+  void destroy_dynamic_texture(gpu_dynamic_texture tex) override;
+
+ private:
+  struct target_group_state {
+    int width = 0;
+    int height = 0;
+    GLuint fbo = 0;
+    std::vector<GLuint> color_textures;
+    GLuint depth_texture = 0;
+  };
+  struct compiled_pipeline {
+    GLuint program = 0;
+    GLuint vao = 0;
+    GLuint vbo = 0;
+    GLuint ebo = 0;
+    uint32_t vertex_stride = 0;
+    std::vector<GLint> sampler_locations;
+    GLuint uniform_block_index = GL_INVALID_INDEX;
+    bool depth_test = false;
+    bool depth_write = false;
+    bool blend_enabled = false;
+  };
+  /// @brief Mirrors `sdl3_gpu_renderer::FontKey` -- (path, size) cache key.
+  struct FontKey {
+    std::string path;
+    float size{0.0f};
+    bool operator<(const FontKey& o) const {
+      return path != o.path ? path < o.path : size < o.size;
+    }
+  };
+
+  /// @brief Function pointers for GL 3.3-core entry points (FBO/VAO/VBO/
+  ///        shader/UBO calls) beyond what a system GL 1.1 header declares
+  ///        directly -- loaded once via `SDL_GL_GetProcAddress()` in
+  ///        `setup()`. A small, self-contained loader scoped to exactly what
+  ///        this backend needs, kept separate from `imgui_impl_opengl3`'s
+  ///        own bundled loader (`imgui_impl_opengl3_loader.h`, which that
+  ///        file's own header comment says not to include a second time
+  ///        elsewhere -- "THE REST OF YOUR APP SHOULD USE A DIFFERENT GL
+  ///        LOADER").
+  struct gl_functions {
+    PFNGLGENFRAMEBUFFERSPROC GenFramebuffers = nullptr;
+    PFNGLBINDFRAMEBUFFERPROC BindFramebuffer = nullptr;
+    PFNGLDELETEFRAMEBUFFERSPROC DeleteFramebuffers = nullptr;
+    PFNGLFRAMEBUFFERTEXTURE2DPROC FramebufferTexture2D = nullptr;
+    PFNGLDRAWBUFFERSPROC DrawBuffers = nullptr;
+    PFNGLCHECKFRAMEBUFFERSTATUSPROC CheckFramebufferStatus = nullptr;
+    PFNGLGENVERTEXARRAYSPROC GenVertexArrays = nullptr;
+    PFNGLBINDVERTEXARRAYPROC BindVertexArray = nullptr;
+    PFNGLDELETEVERTEXARRAYSPROC DeleteVertexArrays = nullptr;
+    PFNGLGENBUFFERSPROC GenBuffers = nullptr;
+    PFNGLBINDBUFFERPROC BindBuffer = nullptr;
+    PFNGLBUFFERDATAPROC BufferData = nullptr;
+    PFNGLDELETEBUFFERSPROC DeleteBuffers = nullptr;
+    PFNGLBINDBUFFERBASEPROC BindBufferBase = nullptr;
+    PFNGLVERTEXATTRIBPOINTERPROC VertexAttribPointer = nullptr;
+    PFNGLENABLEVERTEXATTRIBARRAYPROC EnableVertexAttribArray = nullptr;
+    PFNGLCREATESHADERPROC CreateShader = nullptr;
+    PFNGLSHADERSOURCEPROC ShaderSource = nullptr;
+    PFNGLCOMPILESHADERPROC CompileShader = nullptr;
+    PFNGLGETSHADERIVPROC GetShaderiv = nullptr;
+    PFNGLGETSHADERINFOLOGPROC GetShaderInfoLog = nullptr;
+    PFNGLDELETESHADERPROC DeleteShader = nullptr;
+    PFNGLCREATEPROGRAMPROC CreateProgram = nullptr;
+    PFNGLATTACHSHADERPROC AttachShader = nullptr;
+    PFNGLLINKPROGRAMPROC LinkProgram = nullptr;
+    PFNGLGETPROGRAMIVPROC GetProgramiv = nullptr;
+    PFNGLGETPROGRAMINFOLOGPROC GetProgramInfoLog = nullptr;
+    PFNGLDELETEPROGRAMPROC DeleteProgram = nullptr;
+    PFNGLUSEPROGRAMPROC UseProgram = nullptr;
+    PFNGLGETUNIFORMLOCATIONPROC GetUniformLocation = nullptr;
+    PFNGLUNIFORM1IPROC Uniform1i = nullptr;
+    PFNGLGETUNIFORMBLOCKINDEXPROC GetUniformBlockIndex = nullptr;
+    PFNGLUNIFORMBLOCKBINDINGPROC UniformBlockBinding = nullptr;
+    PFNGLACTIVETEXTUREPROC ActiveTexture = nullptr;
+    PFNGLBLENDFUNCSEPARATEPROC BlendFuncSeparate = nullptr;
+  };
+
+  void load_gl_functions();
+
+  target_group_state& target_group_for(const gpu_pass_desc& desc);
+  void destroy_target_group(target_group_state& group);
+  void upload_pixels_to_texture(GLuint tex, uint32_t width, uint32_t height, const void* pixels);
+  GLuint create_rgba8_texture(uint32_t width, uint32_t height, const void* pixels);
+
+  std::string title_;
+  int width_ = 0;
+  int height_ = 0;
+  int font_size_ = 16;
+
+  SDL_Window* window_ = nullptr;
+  SDL_GLContext gl_context_ = nullptr;
+  std::atomic<bool> quit_{false};
+  gl_functions gl_;
+
+  // Keyed by a content hash of (width, height, color_count, depth_stencil),
+  // mirroring sdl3_gpu_renderer's target_groups_ cache -- repeated
+  // begin_gpu_pass() calls with the same shape/size reuse the same FBO
+  // across frames (recreated only on an actual size/shape change).
+  std::unordered_map<uint64_t, target_group_state> target_groups_;
+  target_group_state* current_group_ = nullptr;
+
+  std::unordered_map<uint64_t, compiled_pipeline> pipeline_cache_;
+  std::unordered_map<std::string, ImTextureID> texture_cache_;
+  std::unordered_map<uint32_t, ImTextureID> solid_texture_cache_;
+  std::map<FontKey, ImFont*> font_cache_;
+
+  // Mirrors sdl3_gpu_renderer's dynamic_texture_dims_ -- GL has no "query
+  // texture info" call convenient enough to prefer over just tracking
+  // dimensions ourselves at creation time.
+  std::unordered_map<GLuint, std::pair<uint32_t, uint32_t>> dynamic_texture_dims_;
+
+  // Reused uniform buffer for draw_gpu()'s uniform_data uploads -- created
+  // once, orphan-and-respecified via glBufferData(..., GL_DYNAMIC_DRAW)
+  // every call rather than allocated/destroyed per draw call.
+  GLuint uniform_buffer_ = 0;
+};
+
+} // namespace bdg::genie
+
+#endif // GENIE_SDL3_GL_ENABLED

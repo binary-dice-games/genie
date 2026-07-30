@@ -327,13 +327,45 @@ if(GENIE_ENABLE_SDL3_GPU)
   target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GPU_ENABLED)
 endif()
 
+# Deferred rendering's desktop OpenGL backend (DESIGN.md §12) -- a sibling to
+# sdl3_gpu_renderer above for environments with a working OpenGL stack but no
+# Vulkan driver (e.g. WSL), ON by default (GENIE_ENABLE_SDL3_GL, top-level
+# CMakeLists.txt). Unlike GENIE_ENABLE_SDL3_GPU, no shader-compile step is
+# needed: its GLSL (src/render/gl_gbuffer_shaders.hpp) is hand-authored text
+# compiled at runtime, mirroring GENIE_ENABLE_WEB_DEFERRED's
+# web_gbuffer_shaders.hpp -- so this block needs no glslc dependency.
+if(GENIE_ENABLE_SDL3_GL)
+  find_package(OpenGL REQUIRED)
+
+  # wish's own imgui_core target only compiles imgui_impl_sdl3.cpp/
+  # imgui_impl_sdlrenderer3.cpp (extern/wish/CMakeLists.txt) -- the vendored
+  # ImGui submodule's imgui_impl_opengl3.cpp/.h exist but wish never builds
+  # them, since no wish-level backend needs it. genie compiles it itself
+  # here, directly from wish's already-fetched imgui submodule checkout,
+  # mirroring the GENIE_ENABLE_SDL3_GPU block's identical treatment of
+  # imgui_impl_sdlgpu3.cpp just above -- imgui_impl_sdl3.cpp itself (the
+  # platform backend, shared by every SDL-based genie/wish renderer) is
+  # already built by imgui_core, so only imgui_impl_opengl3.cpp needs adding.
+  set(genie_wish_imgui_source_dir ${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui)
+
+  target_sources(genie_core PRIVATE
+    render/gl_gbuffer_shaders.hpp
+    render/sdl3_gl_renderer.hpp
+    render/sdl3_gl_renderer.cpp
+    ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.h
+    ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.cpp
+  )
+  target_link_libraries(genie_core PRIVATE OpenGL::GL)
+  target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GL_ENABLED)
+endif()
+
 # Deferred rendering's WebGL2 MRT web backend (DESIGN.md §1, §12.10) --
 # genie's main web renderer, ON by default (GENIE_ENABLE_WEB_DEFERRED,
 # top-level CMakeLists.txt), mirroring GENIE_ENABLE_SDL3_GPU's identical
 # gating just above. render_viewport_deferred() (imgui/genie_ui_renderer.cpp)
-# is compiled whenever EITHER GPU backend option is on (see that file's
-# broadened #if guard) -- without either, it stays the same no-op every
-# other renderer already falls back to.
+# is compiled whenever ANY of the three GPU backend options is on (see that
+# file's broadened #if guard) -- without any of them, it stays the same
+# no-op every other renderer already falls back to.
 if(GENIE_ENABLE_WEB_DEFERRED)
   set(genie_web_deferred_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/genie_web_deferred_assets)
   file(MAKE_DIRECTORY ${genie_web_deferred_gen_dir})

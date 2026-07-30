@@ -7,11 +7,11 @@ stack needs on each platform) -- genie only supports the standalone mode,
 which needs at least one of `WISH_ENABLE_SDL3` (the default) or
 `WISH_ENABLE_WEB` on, so the `genie` app has a renderer backend to run.
 
-genie's own renderers -- `sdl3_gpu` and `web_deferred` (DESIGN.md §1, §12) --
-are the only two `--renderer` backends the `genie` app offers (ON by default,
-`GENIE_ENABLE_SDL3_GPU`/`GENIE_ENABLE_WEB_DEFERRED` below). wish's
-forward-only `sdl3`/`web` renderers are no longer a runtime option here
-(MIGRATION_PLAN.md step 2).
+genie's own renderers -- `sdl3_gpu`, `sdl3_gl`, and `web_deferred` (DESIGN.md
+§1, §12) -- are the only `--renderer` backends the `genie` app offers (ON by
+default, `GENIE_ENABLE_SDL3_GPU`/`GENIE_ENABLE_SDL3_GL`/
+`GENIE_ENABLE_WEB_DEFERRED` below). wish's forward-only `sdl3`/`web`
+renderers are no longer a runtime option here (MIGRATION_PLAN.md step 2).
 
 ## Getting the source
 
@@ -35,8 +35,9 @@ cmake -S . -B build
 | Option | Default | Description |
 |--------|---------|-------------|
 | `GENIE_BUILD_TESTS` | `ON` | Build and register genie's GoogleTest suite. |
-| `GENIE_ENABLE_SDL3_GPU` | `ON` | Build `sdl3_gpu_renderer`, genie's own SDL_GPU-based deferred rendering backend and one of genie's two main renderers (DESIGN.md §1, §12). Requires `glslc` (Ubuntu/Debian: `apt-get install glslc`, part of the `shaderc` package) on `PATH` to compile `src/imgui/shaders/*.glsl` to SPIR-V at build time. |
-| `GENIE_ENABLE_WEB_DEFERRED` | `ON` | Build `web_deferred_renderer`, genie's own WebGL2 MRT deferred rendering web backend and the other of genie's two main renderers (DESIGN.md §1, §12.10). Requires `WISH_ENABLE_WEB=ON` (genie seeds this default to `ON` itself, overriding wish's own default, so this "just works" unless explicitly overridden). |
+| `GENIE_ENABLE_SDL3_GPU` | `ON` | Build `sdl3_gpu_renderer`, genie's own SDL_GPU-based deferred rendering backend (DESIGN.md §1, §12). Requires `glslc` (Ubuntu/Debian: `apt-get install glslc`, part of the `shaderc` package) on `PATH` to compile `src/imgui/shaders/*.glsl` to SPIR-V at build time, and a Vulkan-capable device to actually run (see "Deferred rendering" below). |
+| `GENIE_ENABLE_SDL3_GL` | `ON` | Build `sdl3_gl_renderer`, a desktop OpenGL 3.3 core sibling to `sdl3_gpu_renderer` (DESIGN.md §12), for environments with a working OpenGL stack but no Vulkan driver (e.g. WSL without a passthrough driver). Requires OpenGL dev headers/libs (`find_package(OpenGL)`); no shader compiler needed -- its GLSL is hand-authored text compiled at runtime. |
+| `GENIE_ENABLE_WEB_DEFERRED` | `ON` | Build `web_deferred_renderer`, genie's own WebGL2 MRT deferred rendering web backend (DESIGN.md §1, §12.10). Requires `WISH_ENABLE_WEB=ON` (genie seeds this default to `ON` itself, overriding wish's own default, so this "just works" unless explicitly overridden). |
 | `GENIE_ENABLE_VIDEO` | `ON` | Build `video_component`/`video_manager` (DESIGN.md §21), decoding video via FFmpeg. Requires `libavformat`/`libavcodec`/`libavutil`/`libswscale`/`libswresample` dev packages discoverable via `pkg-config` -- see "Video playback" below. Automatically downgrades to `OFF` (not a configure error) when they aren't found, since the rest of the engine builds and runs fine without video support. |
 | `GENIE_BUILD_SHARED` | `ON` | Build `genie_client_dll` (`libgenie_client.so`/`genie_client.dll`), the bison-ABI dynamic library a host application embeds genie through -- see [src/server/DESIGN.md](../src/server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library) and `include/genie_client_c.h`. |
 
@@ -78,7 +79,7 @@ iterating on asset content, without a full rebuild:
 ctest --test-dir build
 ```
 
-## Deferred rendering -- genie's main renderers
+## Deferred rendering -- genie's renderers
 
 ### `--renderer sdl3_gpu`
 
@@ -91,8 +92,25 @@ rasterizer) so `SDL_CreateGPUDevice()` has something to bind to. See
 DESIGN.md §12 for the pipeline itself and its current limitations.
 
 If a build environment has neither `glslc` nor a way to install it, configure
-with `-DGENIE_ENABLE_SDL3_GPU=OFF` -- `--renderer web_deferred` is the only
-other backend the `genie` app offers.
+with `-DGENIE_ENABLE_SDL3_GPU=OFF` -- `--renderer sdl3_gl`/`--renderer
+web_deferred` are the other backends the `genie` app offers.
+
+**No working Vulkan driver (e.g. WSL without a passthrough driver)?** Use
+`--renderer sdl3_gl` instead of installing `mesa-vulkan-drivers` -- it needs
+only an OpenGL 3.3+ context, which Mesa's software (llvmpipe/softpipe)
+rasterizer provides out of the box on most Linux/WSL setups with no extra
+package.
+
+### `--renderer sdl3_gl`
+
+Building the desktop OpenGL backend (`GENIE_ENABLE_SDL3_GL`, `ON` by default)
+needs only OpenGL dev headers/libs (near-universally available; no `glslc` or
+other shader compiler required -- its GLSL is hand-authored text compiled at
+runtime, see `src/render/gl_gbuffer_shaders.hpp`). Actually *running* it needs
+an OpenGL 3.3+ context; on Linux/WSL, Mesa's software rasterizer
+(llvmpipe/softpipe, part of most distributions' default Mesa install) is
+usually sufficient with no extra package -- this is the backend to use when
+`--renderer sdl3_gpu` fails for lack of a Vulkan driver.
 
 ### `--renderer web_deferred`
 
@@ -101,8 +119,8 @@ default) needs no extra tools -- open `http://<web_bind>:<web_port>` in any
 WebGL2-capable browser (including headless Chromium, e.g. via automation).
 See DESIGN.md §12.10 for the protocol and browser client. If
 `-DWISH_ENABLE_WEB=OFF` is passed explicitly, also pass
-`-DGENIE_ENABLE_WEB_DEFERRED=OFF` (its prerequisite) -- `--renderer sdl3_gpu`
-is the only other backend the `genie` app offers.
+`-DGENIE_ENABLE_WEB_DEFERRED=OFF` (its prerequisite) -- `--renderer
+sdl3_gpu`/`--renderer sdl3_gl` are the other backends the `genie` app offers.
 
 ## Video playback
 
@@ -118,7 +136,7 @@ default, DESIGN.md §21) needs FFmpeg's decode libraries discoverable via
 If these aren't found, configuring still succeeds -- `GENIE_ENABLE_VIDEO`
 is silently downgraded to `OFF` and the rest of the engine builds normally,
 just without `VideoComponent` support. Video only renders on genie's own
-`sdl3_gpu`/`web_deferred` backends (it needs
+`sdl3_gpu`/`sdl3_gl`/`web_deferred` backends (it needs
 `deferred_capable_renderer::create_dynamic_texture()`); wish's plain
 `sdl3`/`web` renderers never show a `VideoComponent`'s frames.
 

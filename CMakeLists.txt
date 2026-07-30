@@ -18,22 +18,34 @@ option(GENIE_BUILD_TESTS "Build the genie tests" ON)
 option(GENIE_BUILD_SHARED "Build genie_client shared library with C ABI" ON)
 
 # sdl3_gpu_renderer (DESIGN.md §12) is genie's own SDL3 backend and, per §1's
-# render-mode parity policy, one of genie's two *main* renderers -- ON by
-# default. It needs a shader compiler (glslc, from the shaderc/glslc apt
-# package) and SDL3's newer GPU API; see docs/building.md if either is
-# missing. The data-model additions (light_component, material depth/normal
-# textures, pose depth) and the render_mode dispatch build and test
-# unconditionally regardless of this option; only sdl3_gpu_renderer itself
-# and its shaders are gated behind it.
+# render-mode parity policy, one of genie's three deferred-rendering-capable
+# renderers -- ON by default. It needs a shader compiler (glslc, from the
+# shaderc/glslc apt package) and SDL3's newer GPU API (Vulkan-backed on
+# Linux -- see GENIE_ENABLE_SDL3_GL below for environments without a working
+# Vulkan driver); see docs/building.md if either is missing. The data-model
+# additions (light_component, material depth/normal textures, pose depth)
+# and the render_mode dispatch build and test unconditionally regardless of
+# this option; only sdl3_gpu_renderer itself and its shaders are gated
+# behind it.
 option(GENIE_ENABLE_SDL3_GPU "Build the SDL_GPU deferred rendering backend" ON)
 
+# sdl3_gl_renderer (DESIGN.md §12) is a desktop-OpenGL 3.3 core sibling to
+# sdl3_gpu_renderer, for environments with a working OpenGL stack but no
+# Vulkan ICD (e.g. WSL without a passthrough driver) -- ON by default like
+# the other two backends. No wish-side dependency, like GENIE_ENABLE_SDL3_GPU
+# above; needs only OpenGL dev headers/libs (find_package(OpenGL), near-
+# universally available) -- no shader compiler required, its GLSL is hand-
+# authored text compiled at runtime (src/render/gl_gbuffer_shaders.hpp).
+option(GENIE_ENABLE_SDL3_GL "Build the desktop OpenGL deferred rendering backend" ON)
+
 # web_deferred_renderer (DESIGN.md §12.10) is genie's own web backend and,
-# like GENIE_ENABLE_SDL3_GPU above, one of genie's two main renderers -- ON
-# by default. Needs WISH_ENABLE_WEB=ON (wish's own web renderer plumbing --
-# civetweb_server, draw_protocol -- this backend reuses directly), seeded
-# below since wish's own default is OFF; WISH_ENABLE_AUTOMATION=ON
-# additionally enables this backend's automation (get_tree/screenshot)
-# support, mirroring wish::web_renderer's own automation gating.
+# like the two SDL3 backends above, one of genie's deferred-rendering-capable
+# renderers -- ON by default. Needs WISH_ENABLE_WEB=ON (wish's own web
+# renderer plumbing -- civetweb_server, draw_protocol -- this backend reuses
+# directly), seeded below since wish's own default is OFF;
+# WISH_ENABLE_AUTOMATION=ON additionally enables this backend's automation
+# (get_tree/screenshot) support, mirroring wish::web_renderer's own
+# automation gating.
 option(GENIE_ENABLE_WEB_DEFERRED "Build the WebGL2 MRT deferred rendering web backend" ON)
 
 # wish's own web renderer defaults OFF (extern/wish/CMakeLists.txt) --

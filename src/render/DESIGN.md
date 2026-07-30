@@ -3,10 +3,10 @@
 See [../../DESIGN.md](../../DESIGN.md) for the overall architecture, its
 render-mode parity policy, and the "Architectural decisions" establishing
 that genie targets only its own renderer backends (`sdl3_gpu_renderer`,
-`web_deferred_renderer`, both in this directory) with `Deferred` as the
-primary render mode — wish's own `sdl3_renderer`/`web_renderer` are not a
-supported genie configuration. `Viewport` (`src/ui/DESIGN.md`) picks a
-`"render_mode"`, dispatched by `render_viewport()`
+`sdl3_gl_renderer`, `web_deferred_renderer`, all in this directory) with
+`Deferred` as the primary render mode — wish's own `sdl3_renderer`/
+`web_renderer` are not a supported genie configuration. `Viewport`
+(`src/ui/DESIGN.md`) picks a `"render_mode"`, dispatched by `render_viewport()`
 (`src/imgui/genie_ui_renderer.cpp`) to one of the two pipelines below. The
 actual per-frame draw logic lives in `src/imgui/genie_ui_renderer.cpp`,
 linked into `genie_core`.
@@ -14,10 +14,11 @@ linked into `genie_core`.
 ## Deferred pipeline (`render_viewport_deferred()`) — primary
 
 Used when `"render_mode"` is `"Deferred"` — genie's primary, default render
-mode, run against `sdl3_gpu_renderer`/`web_deferred_renderer`. Needs two
-things the simpler Forward pipeline below cannot express: dynamic
-per-scene lighting (a real per-pixel `N·L` shader) and real depth-based
-overlap resolution (an actual depth buffer/depth test, so two quads
+mode, run against any of `sdl3_gpu_renderer`/`sdl3_gl_renderer`/
+`web_deferred_renderer`. Needs two things the simpler Forward pipeline below
+cannot express: dynamic per-scene lighting (a real per-pixel `N·L` shader)
+and real depth-based overlap resolution (an actual depth buffer/depth test,
+so two quads
 overlapping in world XY, e.g. a character partly behind a tree, interleave
 correctly regardless of scene-traversal draw order).
 
@@ -146,11 +147,14 @@ Six GLSL `#version 450` sources (`src/imgui/shaders/*.glsl`):
 Compiled to SPIR-V at build time via `glslc` and embedded as C++ byte arrays
 (`cmake/CompileShader.cmake`/`cmake/bin2header.cmake`); `genie_shaders.hpp/.cpp`
 wraps the generated headers so `genie_ui_renderer.cpp` never references
-build-directory paths directly. Uniform structs (`gpu_light_uniform`, etc.)
-are hand-packed to match each shader's `std140` layout by construction
-(verified via `static_assert` on struct size) — there is no automated
-cross-check between the two independently-maintained layouts; keep them in
-sync by hand if either changes.
+build-directory paths directly. `web_gbuffer_shaders.hpp` (GLSL ES 300) and
+`gl_gbuffer_shaders.hpp` (desktop `#version 330 core`) hand-port the same six
+shaders as runtime-compiled string constants for `web_deferred_renderer`/
+`sdl3_gl_renderer` respectively — no build step for either. Uniform structs
+(`gpu_light_uniform`, etc.) are hand-packed to match each shader's `std140`
+layout by construction (verified via `static_assert` on struct size) — there
+is no automated cross-check between the three independently-maintained
+shader sources; keep them in sync by hand if any changes.
 
 ## Forward pipeline (`render_viewport_forward()`) — fallback only
 
@@ -172,11 +176,11 @@ of the offscreen texture. `render_viewport_forward()` builds its own
 `ImDrawList` via `ImGui::GetDrawListSharedData()`, populates it with
 `AddImageQuad()` calls, and flushes it directly while the offscreen target
 is active. Base `imgui_renderer` implementation of both primitives is a
-no-op (headless-safe) — this is the state both `sdl3_gpu_renderer` and
-`web_deferred_renderer` leave it at, since neither implements the Forward
-path today. A renderer that needs Forward mode to actually draw would have
-to implement these two primitives itself; no such renderer exists in genie
-currently.
+no-op (headless-safe) — this is the state all three of `sdl3_gpu_renderer`,
+`sdl3_gl_renderer`, and `web_deferred_renderer` leave it at, since none
+implements the Forward path today. A renderer that needs Forward mode to
+actually draw would have to implement these two primitives itself; no such
+renderer exists in genie currently.
 
 **Query + draw** (`render_viewport`):
 1. Computes the camera's world-space visible rect from `camera_position`/
@@ -234,6 +238,54 @@ cached objects instead of recreating them. G-buffer color targets use
 `begin_render_target()`/`end_render_target()`/`flush_draw_list()` (the
 forward-only virtuals) are left at the base no-op — not required for
 deferred rendering. Gated behind `GENIE_ENABLE_SDL3_GPU` (default `ON`).
+
+### `sdl3_gl_renderer` (`sdl3_gl_renderer.hpp/.cpp`)
+
+`class sdl3_gl_renderer : public wish::imgui_renderer, public
+deferred_capable_renderer` — a desktop OpenGL 3.3 core sibling to
+`sdl3_gpu_renderer`, for environments with a working OpenGL stack but no
+Vulkan driver (`SDL_GPU` has no OpenGL driver on Linux at all — Vulkan-only
+there — so this backend goes through a plain `SDL_GL_CreateContext()`
+instead). Same structural shape as `sdl3_gpu_renderer`: an FNV-1a
+content-hash-cached `target_groups_` (one GL FBO + N `RGBA8` color textures +
+an optional `DEPTH_COMPONENT32F` depth texture per shape) and
+`pipeline_cache_` (one linked GL program + VAO/VBO/EBO per compiled
+`gpu_pipeline_desc`, cache-keyed by GLSL source text instead of bytecode). A
+small self-contained set of GL 3.3-core function pointers
+(`sdl3_gl_renderer::gl_functions`), loaded once via `SDL_GL_GetProcAddress()`
+in `setup()`, covers everything beyond what a system GL 1.1 header declares
+directly (FBO/VAO/VBO/shader/UBO calls) — deliberately *not* reusing
+`imgui_impl_opengl3`'s own bundled loader (`imgui_impl_opengl3_loader.h`),
+whose own header comment says not to include it a second time elsewhere.
+
+**Shaders.** Unlike `sdl3_gpu_renderer`'s build-time SPIR-V compile,
+`src/render/gl_gbuffer_shaders.hpp` hand-authors the six geometry/lighting/
+particle shaders as `#version 330 core` string constants, compiled at
+runtime via `glCompileShader()`/`glLinkProgram()` — the same no-build-step
+model `web_gbuffer_shaders.hpp` already established for its GLSL ES 300
+variant, and populated into a new `gpu_shader_desc::glsl_desktop_source`
+field alongside the existing `bytecode`/`glsl_es300_source` ones. One
+deliberate deviation from `src/imgui/shaders/lighting.frag.glsl`: the
+`LightingUniforms` block's `range`/`light_type` pair is declared as separate
+`float`/`int` scalars, not a single `vec4` with `.y` reinterpreted as a
+float — `gpu_light_uniform::light_type` is written as a raw `int32_t`
+(`genie_ui_renderer.cpp`), so reading it back as a `vec4` component would
+reinterpret its bit pattern as a near-zero subnormal float instead of the
+intended 0/1 value; declaring it `int` reads the same raw bytes correctly,
+at identical std140 offsets/size.
+
+**No per-material custom shader support (yet).** `shader_asset` only carries
+`fragment_spv()`/`fragment_es300_source()`, no desktop-GLSL equivalent, so
+`material_geometry_pipeline_desc()` never overrides this backend's fragment
+source — every material falls back to the built-in geometry fragment shader
+here, the same documented fallback an sdl3-only or web-only material shader
+already takes on whichever backend it doesn't cover (see "Material shaders"
+below).
+
+`begin_render_target()`/`end_render_target()`/`flush_draw_list()` are left
+at the base no-op, mirroring `sdl3_gpu_renderer`'s identical choice. Gated
+behind `GENIE_ENABLE_SDL3_GL` (default `ON`); needs only OpenGL dev
+headers/libs (`find_package(OpenGL)`), no shader compiler.
 
 ### `web_deferred_renderer` (`web_deferred_renderer.hpp/.cpp`)
 
@@ -391,13 +443,13 @@ for scenes with no shader). If present, the geometry pipeline's fragment
 stage is swapped for the shader's (only for whichever backend the shader
 supplies a usable stage for — a web-only or sdl3-only shader falls back to
 the built-in fragment shader on the backend it doesn't cover);
-`create_gpu_pipeline()` on both backends already content-hashes shader
-bytecode for its cache key, so no cache-layer change was needed. Texture
-bindings are albedo/normal/depth first (0-2, always, identical to the
-no-shader path), then one entry per declared shader texture (3+). Declared
-params are packed into a std140-layout uniform buffer — `Custom` reads the
-material's `"shader_params"`; every other usage is computed fresh from
-camera/viewport/the scene's primary light.
+`create_gpu_pipeline()` on both dynamic-pipeline-compiling backends already
+content-hashes shader source for its cache key, so no cache-layer change was
+needed. Texture bindings are albedo/normal/depth first (0-2, always,
+identical to the no-shader path), then one entry per declared shader texture
+(3+). Declared params are packed into a std140-layout uniform buffer —
+`Custom` reads the material's `"shader_params"`; every other usage is
+computed fresh from camera/viewport/the scene's primary light.
 
 **`web_deferred_renderer` is fixed-function** (see above) — a material's
 custom fragment logic and `"params"` have no visual effect there today; the
@@ -405,6 +457,15 @@ web wire protocol doesn't even carry uniform bytes for a `GEOMETRY_DRAW`
 message. This is a real, current limitation, not an oversight — bringing
 genuine per-material shaders to `web_deferred` needs dynamic WebGL2 program
 compilation and a wire-protocol extension, not yet implemented.
+
+**`sdl3_gl_renderer` has no custom-shader support either** (see its own
+subsection above), for a different reason than `web_deferred`: it's a real
+dynamic GL program compiler, but `shader_asset` has no desktop-GLSL source
+field yet (only `fragment_spv()`/`fragment_es300_source()`), so it always
+takes the same "backend this shader doesn't cover" fallback path a web-only
+or sdl3-only shader already takes on the backend it doesn't supply a stage
+for — no wire-protocol limitation, just a missing source field, addable
+later the same way `glsl_es300_source` was.
 
 ## Draw-call batching
 

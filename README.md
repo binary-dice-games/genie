@@ -266,6 +266,15 @@ comma-separated text -- the particle system's feature set is now complete.
 See
 [src/particle/DESIGN.md](src/particle/DESIGN.md).
 
+Iteration 23 adds `sdl3_gl_renderer`: a desktop OpenGL 3.3 core sibling to
+`sdl3_gpu_renderer` (`--renderer sdl3_gl`, `GENIE_ENABLE_SDL3_GL`), for
+environments with a working OpenGL stack but no Vulkan driver (e.g. WSL
+without a passthrough driver). Implements the same `deferred_capable_renderer`
+interface against a plain `SDL_GL_CreateContext()` instead of `SDL_GPU`, with
+hand-authored desktop GLSL (`src/render/gl_gbuffer_shaders.hpp`, no `glslc`
+step) mirroring the existing SPIR-V/GLSL ES 300 shader pairs. See
+[src/render/DESIGN.md](src/render/DESIGN.md).
+
 See [DESIGN.md](DESIGN.md) for the full architecture (with links to each
 subsystem's own `DESIGN.md`) and [PLAN.md](PLAN.md) for the step-by-step
 implementation history.

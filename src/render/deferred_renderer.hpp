@@ -51,9 +51,15 @@ struct gpu_shader_desc {
   /// reads only `bytecode`). A caller building one `gpu_pipeline_desc` for
   /// use across multiple backends -- see `geometry_pipeline_desc()`/
   /// `lighting_pipeline_desc()` in genie_ui_renderer.cpp -- populates
-  /// whichever of `bytecode`/`glsl_es300_source` each enabled backend needs;
-  /// each backend's `create_gpu_pipeline()` reads only its own field.
+  /// whichever of `bytecode`/`glsl_es300_source`/`glsl_desktop_source` each
+  /// enabled backend needs; each backend's `create_gpu_pipeline()` reads
+  /// only its own field.
   std::string glsl_es300_source;
+  /// Desktop GLSL (`#version 330 core`) source, for `sdl3_gl_renderer`
+  /// (DESIGN.md §12). Empty for a backend that doesn't need it. See
+  /// `glsl_es300_source`'s doc comment above for the shared multi-backend
+  /// population pattern.
+  std::string glsl_desktop_source;
   std::string entry_point = "main";
   uint32_t sampler_count = 0;        ///< Bound textures this stage reads.
   uint32_t uniform_buffer_size = 0;  ///< Bytes; 0 if this stage has no uniform buffer.

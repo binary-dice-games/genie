@@ -5,3 +5,12 @@ if(GENIE_ENABLE_WEB_DEFERRED)
   genie_add_test(genie_web_gbuffer_protocol_tests test_web_gbuffer_protocol.cpp)
   genie_add_test(genie_web_deferred_renderer_tests test_web_deferred_renderer.cpp)
 endif()
+
+# Only meaningful with the desktop OpenGL deferred backend compiled in (see
+# the top-level CMakeLists.txt's GENIE_ENABLE_SDL3_GL option) -- lifecycle-
+# only smoke tests (see test_sdl3_gl_renderer.cpp's header comment for why
+# this backend has no context-free unit-test tier the way
+# web_deferred_renderer's tests do).
+if(GENIE_ENABLE_SDL3_GL)
+  genie_add_test(genie_sdl3_gl_renderer_tests test_sdl3_gl_renderer.cpp)
+endif()

@@ -15,6 +15,7 @@
 #include "src/config/config.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/render/web_deferred_renderer.hpp"
 #include "src/scene/layer.hpp"
@@ -54,10 +55,13 @@ DEFINE_int32(font_size, 16, "Font size in pixels");
 // above stay the effective defaults when this file doesn't set "video.width"/
 // "video.height" (or doesn't exist at all, the common case).
 DEFINE_string(config, "./genie.json", "Path to a JSON file of global runtime config parameters (e.g. { \"video\": { \"width\": 1920, \"height\": 1080 } })");
-// sdl3_gpu/web_deferred are genie's own renderers (DESIGN.md §1) -- wish's
-// forward-only sdl3/web renderers are no longer offered here (MIGRATION_PLAN.md
-// step 2): genie targets its own deferred-rendering backends exclusively.
-DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu or web_deferred (genie's own)");
+// sdl3_gpu/web_deferred/sdl3_gl are genie's own renderers (DESIGN.md §1) --
+// wish's forward-only sdl3/web renderers are no longer offered here
+// (MIGRATION_PLAN.md step 2): genie targets its own deferred-rendering
+// backends exclusively. sdl3_gl is a desktop-OpenGL alternative to sdl3_gpu
+// for environments with no working Vulkan driver (e.g. WSL without a
+// passthrough driver) but a working OpenGL stack.
+DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu, sdl3_gl, or web_deferred (genie's own)");
 // Deliberately separate flags from any future RMI transport port/address --
 // this is the web renderer's own HTTP/WebSocket endpoint (see wish's
 // src/web/DESIGN.md), an unrelated concept.
@@ -410,9 +414,9 @@ class demo_session : public genie::standalone {
 
 // Selects the concrete renderer backend named by --renderer: throws if the
 // requested backend wasn't compiled into this binary or the value is
-// unrecognized. Both backends share the same render_fn_map construction
+// unrecognized. All three backends share the same render_fn_map construction
 // parameter, so the Viewport hookup itself is identical across them.
-// Per MIGRATION_PLAN.md step 2, only genie's own sdl3_gpu/web_deferred
+// Per MIGRATION_PLAN.md step 2, only genie's own sdl3_gpu/sdl3_gl/web_deferred
 // (deferred-rendering) backends are offered -- wish's forward-only sdl3/web
 // renderers are no longer a supported runtime option.
 std::unique_ptr<wish::renderer> make_renderer() {
@@ -436,8 +440,17 @@ std::unique_ptr<wish::renderer> make_renderer() {
         "--renderer=web_deferred requested but this binary was built with GENIE_ENABLE_WEB_DEFERRED=OFF");
 #endif
   }
+  if (FLAGS_renderer == "sdl3_gl") {
+#ifdef GENIE_SDL3_GL_ENABLED
+    return std::make_unique<genie::sdl3_gl_renderer>(
+        FLAGS_title.c_str(), FLAGS_width, FLAGS_height, FLAGS_font_size, render_fns);
+#else
+    throw std::runtime_error(
+        "--renderer=sdl3_gl requested but this binary was built with GENIE_ENABLE_SDL3_GL=OFF");
+#endif
+  }
   throw std::runtime_error(
-      "unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3_gpu or web_deferred)");
+      "unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3_gpu, sdl3_gl, or web_deferred)");
 }
 
 } // namespace

@@ -64,6 +64,9 @@
 #ifdef GENIE_WEB_DEFERRED_ENABLED
 #include "src/render/web_gbuffer_shaders.hpp"
 #endif
+#ifdef GENIE_SDL3_GL_ENABLED
+#include "src/render/gl_gbuffer_shaders.hpp"
+#endif
 
 namespace bdg::genie {
 
@@ -1637,7 +1640,7 @@ void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float 
   });
 }
 
-#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED)
+#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
 
 constexpr int kMaxLights = 16;
 
@@ -1853,6 +1856,10 @@ gpu_pipeline_desc geometry_pipeline_desc() {
 #ifdef GENIE_WEB_DEFERRED_ENABLED
   desc.vertex_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kGeometryVertSrc);
   desc.fragment_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kGeometryFragSrc);
+#endif
+#ifdef GENIE_SDL3_GL_ENABLED
+  desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kGeometryVertSrc);
+  desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kGeometryFragSrc);
 #endif
   desc.fragment_shader.sampler_count = 3; // albedo, normal, depth
   desc.vertex_layout = {
@@ -2072,6 +2079,10 @@ gpu_pipeline_desc lighting_pipeline_desc() {
   desc.vertex_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kLightingVertSrc);
   desc.fragment_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kLightingFragSrc);
 #endif
+#ifdef GENIE_SDL3_GL_ENABLED
+  desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingVertSrc);
+  desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingFragSrc);
+#endif
   desc.fragment_shader.sampler_count = 3; // albedo, normal, depth G-buffers
   desc.fragment_shader.uniform_buffer_size = sizeof(gpu_lighting_uniforms);
   desc.vertex_layout = {
@@ -2103,6 +2114,10 @@ gpu_pipeline_desc particle_pipeline_desc() {
   desc.vertex_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kParticleVertSrc);
   desc.fragment_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kParticleFragSrc);
 #endif
+#ifdef GENIE_SDL3_GL_ENABLED
+  desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kParticleVertSrc);
+  desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kParticleFragSrc);
+#endif
   desc.fragment_shader.sampler_count = 1; // albedo only -- unlit (src/particle/DESIGN.md).
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(particle_vertex, x))},
@@ -2117,7 +2132,7 @@ gpu_pipeline_desc particle_pipeline_desc() {
   return desc;
 }
 
-#endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED
+#endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED || GENIE_SDL3_GL_ENABLED
 
 // Input (DESIGN.md §15's multitouch/gesture/accelerometer section): bridges
 // a web_input_source-capable renderer's browser-reported touch/motion
@@ -2445,7 +2460,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }
 
-#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED)
+#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
 
 void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   int32_t width = node.get_as<int32_t>("width"_key, 0);
@@ -2896,7 +2911,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }
 
-#else // !(GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED)
+#else // !(GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED || GENIE_SDL3_GL_ENABLED)
 
 // With neither GPU backend compiled in, no backend can ever implement
 // deferred_capable_renderer, so this reproduces the same reserve-space
@@ -2910,7 +2925,7 @@ void render_viewport_deferred(wish::imgui_renderer&, const wish::ui_element& nod
     ImGui::Dummy(ImVec2(float(width), float(height)));
 }
 
-#endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED
+#endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED || GENIE_SDL3_GL_ENABLED
 
 } // namespace bdg::genie
 
