@@ -120,3 +120,10 @@ if(GENIE_BUILD_TESTS)
   include(GoogleTest)
   add_subdirectory(tests)
 endif()
+
+# bindings/cpp — header-only C++ binding to genie's C ABI + its example/tests.
+# Needs genie_client_dll (built above) and, for its test executable, the
+# gtest targets tests/CMakeLists.txt adds -- both must already exist.
+if(GENIE_BUILD_SHARED)
+  add_subdirectory(bindings/cpp)
+endif()
