@@ -222,6 +222,28 @@ void web_deferred_renderer::begin_frame() {
       case web_input_kind::char_input:
         io.AddInputCharacter(ev.codepoint);
         break;
+      case web_input_kind::touch_down:
+      case web_input_kind::touch_move:
+      case web_input_kind::touch_up:
+      case web_input_kind::touch_cancel: {
+        // Not ImGui io concepts -- queued for input_manager instead (see
+        // poll_touch_samples() and genie_ui_renderer.cpp's bridge).
+        web_touch_event out;
+        out.touch_id = ev.touch_id;
+        out.x = ev.x;
+        out.y = ev.y;
+        out.down = ev.kind == web_input_kind::touch_down || ev.kind == web_input_kind::touch_move;
+        pending_touch_events_.wlock()->push_back(out);
+        break;
+      }
+      case web_input_kind::motion: {
+        web_motion_sample sample;
+        sample.accel_x = ev.accel_x;
+        sample.accel_y = ev.accel_y;
+        sample.accel_z = ev.accel_z;
+        *pending_motion_sample_.wlock() = sample;
+        break;
+      }
     }
   }
 
@@ -619,6 +641,22 @@ void web_deferred_renderer::destroy_dynamic_texture(gpu_dynamic_texture tex) {
       [t](const std::unique_ptr<ImTextureData>& p) { return p.get() == t; });
   if (owner_it != dynamic_textures_.end())
     dynamic_textures_.erase(owner_it);
+}
+
+// ── web_input_source ─────────────────────────────────────────────────────────
+
+std::vector<web_touch_event> web_deferred_renderer::poll_touch_samples() {
+  auto lock = pending_touch_events_.wlock();
+  std::vector<web_touch_event> out = std::move(*lock);
+  lock->clear();
+  return out;
+}
+
+std::optional<web_motion_sample> web_deferred_renderer::poll_motion_sample() {
+  auto lock = pending_motion_sample_.wlock();
+  std::optional<web_motion_sample> out = *lock;
+  lock->reset();
+  return out;
 }
 
 } // namespace bdg::genie

@@ -95,18 +95,22 @@ are not a supported genie configuration. See
 
 Iteration 10 adds an **input system** modeled on Unity's Input System
 (`src/input/`): hand-authored JSON/YAML action-map assets bind device
-controls (keyboard, mouse, gamepad, via SDL3's polling APIs) to named,
-typed actions -- `Button` (discrete press/release) or `Axis1D`/`Axis2D`
+controls (keyboard, mouse, gamepad, multitouch, accelerometer) to named,
+typed actions -- `Button` (discrete press/release), `Axis1D`/`Axis2D`
 (continuous, composite-capable, e.g. WASD driving a single 2D `Move`
-action) -- each fanning out to one or more `event_manager` channels.
-A per-session `input_manager`
-alongside `scene_manager`/`asset_manager`/`event_manager`/`editor_manager`/
+action), or `Gesture` (tap/long_press/pan/swipe/pinch/rotate, recognized
+from multitouch) -- each fanning out to one or more `event_manager`
+channels. A per-session `input_manager` alongside
+`scene_manager`/`asset_manager`/`event_manager`/`editor_manager`/
 `audio_manager`/`physics_manager` loads any number of named action maps
 and lets several stay enabled concurrently (e.g. a player map and a menu
 map at once), resolving and dispatching every enabled map's actions once
 per frame, before physics steps so a script reacting to input this frame
-can still influence this frame's simulation. Scoped to the `sdl3_gpu`
-renderer backend; `--renderer web_deferred` is a safe no-op. See
+can still influence this frame's simulation. Keyboard/mouse/gamepad are
+sampled via SDL3's polling APIs and scoped to the `sdl3_gpu` renderer
+backend (`--renderer web_deferred` is a safe no-op for those); touch/
+gesture/accelerometer work on both backends, via SDL3 on `sdl3_gpu` and
+via the browser's touch/`devicemotion` events on `web_deferred`. See
 [src/input/DESIGN.md](src/input/DESIGN.md).
 
 Iteration 11 adds a **material shader system**: a

@@ -244,9 +244,16 @@ existing ordinary-widget path already depends on, with no need to
 verify WebGPU availability in the automation module's headless Chromium.
 Subclasses `wish::imgui_renderer` directly (not `wish::web_renderer`, whose
 frame/texture-streaming orchestration has no protected/virtual extension
-seam) and `deferred_capable_renderer`; reuses wish's public
-`web/civetweb_server.hpp` and `web/draw_protocol.hpp` unmodified for its
-HTTP/WebSocket listener and ordinary-widget streaming.
+seam), `deferred_capable_renderer`, and `web_input_source`
+(`src/input/DESIGN.md`'s multitouch/gesture/accelerometer section); reuses
+wish's public `web/civetweb_server.hpp` and `web/draw_protocol.hpp`
+unmodified for its HTTP/WebSocket listener, ordinary-widget streaming, and
+(as of that feature) touch/`devicemotion` decoding — `begin_frame()`'s
+existing input-message switch routes `touch_down`/`touch_move`/`touch_up`/
+`touch_cancel`/`motion` into two small buffers instead of ImGui `io`
+(they aren't ImGui input concepts), drained by `poll_touch_samples()`/
+`poll_motion_sample()` once per frame from `genie_ui_renderer.cpp`'s
+`input_manager` bridge.
 
 Adds three new wire message types (`GEOMETRY_DRAW`, `LIGHTING_DRAW`,
 `PARTICLE_DRAW` — the last added in the particle system's alpha-blended

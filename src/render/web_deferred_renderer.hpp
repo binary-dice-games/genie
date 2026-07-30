@@ -44,6 +44,7 @@
 #ifdef GENIE_WEB_DEFERRED_ENABLED
 
 #include "src/render/deferred_renderer.hpp"
+#include "src/render/web_input_source.hpp"
 
 #include <imgui/imgui_renderer.hpp>
 #include <web/civetweb_server.hpp>
@@ -79,7 +80,9 @@ namespace bdg::genie {
  * from (private to web_renderer.cpp), so this class reimplements it, the
  * same relationship `sdl3_gpu_renderer` has to `wish::sdl3_renderer`.
  */
-class web_deferred_renderer : public bdg::wish::imgui_renderer, public deferred_capable_renderer {
+class web_deferred_renderer : public bdg::wish::imgui_renderer,
+                               public deferred_capable_renderer,
+                               public web_input_source {
  public:
   explicit web_deferred_renderer(std::string bind_addr = "127.0.0.1", int port = 8081, int font_size = 16,
       bdg::wish::render_fn_map extra_render_fns = {});
@@ -127,6 +130,10 @@ class web_deferred_renderer : public bdg::wish::imgui_renderer, public deferred_
   ImTextureID dynamic_texture_handle(gpu_dynamic_texture tex) override;
   void destroy_dynamic_texture(gpu_dynamic_texture tex) override;
 
+  // ── web_input_source ─────────────────────────────────────────────────────
+  std::vector<web_touch_event> poll_touch_samples() override;
+  std::optional<web_motion_sample> poll_motion_sample() override;
+
  private:
   // ── ordinary widget streaming state (mirrors wish::web_renderer) ────────
 
@@ -143,6 +150,17 @@ class web_deferred_renderer : public bdg::wish::imgui_renderer, public deferred_
   bison::synchronized<std::vector<bdg::wish::ws_connection_id>> pending_sync_;
   bison::synchronized<std::deque<bdg::wish::web_input_event>> input_queue_;
   bison::synchronized<std::optional<bdg::wish::web_resize_event>> pending_resize_;
+
+  // Populated by begin_frame()'s input_queue_ drain (touch_down/move/up/
+  // cancel and motion cases, which aren't ImGui io concepts -- see that
+  // function), drained in turn by poll_touch_samples()/poll_motion_sample()
+  // (web_input_source) once per frame from genie_ui_renderer.cpp's
+  // input_manager bridge. A second, small buffer rather than reusing
+  // input_queue_ itself: that queue is drained (and its wish::web_input_event
+  // entries fully consumed) inside begin_frame(), before genie_ui_renderer.cpp
+  // ever runs input_manager->tick() for this frame.
+  bison::synchronized<std::vector<web_touch_event>> pending_touch_events_;
+  bison::synchronized<std::optional<web_motion_sample>> pending_motion_sample_;
 
   struct modifier_state {
     bool left = false;

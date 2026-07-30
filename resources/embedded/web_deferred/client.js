@@ -49,6 +49,11 @@
     MOUSE_WHEEL: 2,
     KEY: 3,
     CHAR: 4,
+    TOUCH_DOWN: 5,
+    TOUCH_MOVE: 6,
+    TOUCH_UP: 7,
+    TOUCH_CANCEL: 8,
+    MOTION: 9,
   };
 
   const TEX_FORMAT = {
@@ -160,6 +165,31 @@
     const v = new DataView(buf);
     v.setUint8(0, INPUT_KIND.CHAR);
     v.setUint32(1, codepoint, true);
+    return encodeEnvelope(MSG.INPUT, new Uint8Array(buf));
+  }
+
+  // @param x, y  Canvas-relative, normalized [0, 1] -- matches SDL3's own
+  //              SDL_Finger convention server-side (see input_manager.hpp's
+  //              web_touch_event doc comment), computed here from the
+  //              canvas's own bounding rect so input_manager never needs
+  //              pixel dimensions.
+  function encodeTouch(kind, id, x, y) {
+    const buf = new ArrayBuffer(13);
+    const v = new DataView(buf);
+    v.setUint8(0, kind);
+    v.setUint32(1, id, true);
+    v.setFloat32(5, x, true);
+    v.setFloat32(9, y, true);
+    return encodeEnvelope(MSG.INPUT, new Uint8Array(buf));
+  }
+
+  function encodeMotion(ax, ay, az) {
+    const buf = new ArrayBuffer(13);
+    const v = new DataView(buf);
+    v.setUint8(0, INPUT_KIND.MOTION);
+    v.setFloat32(1, ax, true);
+    v.setFloat32(5, ay, true);
+    v.setFloat32(9, az, true);
     return encodeEnvelope(MSG.INPUT, new Uint8Array(buf));
   }
 
@@ -1202,4 +1232,78 @@
       e.preventDefault();
     }
   });
+
+  // ── multitouch (genie's input_manager: raw touch0..touch3 controls + the
+  // gesture recognizer -- see src/input/DESIGN.md) ──────────────────────────
+
+  function touchNormalizedPos(touch) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (touch.clientX - rect.left) / rect.width,
+      y: (touch.clientY - rect.top) / rect.height,
+    };
+  }
+
+  function sendTouches(kind, touchList) {
+    for (const t of touchList) {
+      const p = touchNormalizedPos(t);
+      send(encodeTouch(kind, t.identifier, p.x, p.y));
+    }
+  }
+
+  canvas.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    canvas.focus();
+    sendTouches(INPUT_KIND.TOUCH_DOWN, e.changedTouches);
+  }, { passive: false });
+  canvas.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    sendTouches(INPUT_KIND.TOUCH_MOVE, e.changedTouches);
+  }, { passive: false });
+  canvas.addEventListener("touchend", (e) => {
+    e.preventDefault();
+    sendTouches(INPUT_KIND.TOUCH_UP, e.changedTouches);
+  }, { passive: false });
+  canvas.addEventListener("touchcancel", (e) => {
+    e.preventDefault();
+    sendTouches(INPUT_KIND.TOUCH_CANCEL, e.changedTouches);
+  }, { passive: false });
+
+  // ── accelerometer (genie's input_manager: accel_x/accel_y/accel_z
+  // controls) ────────────────────────────────────────────────────────────────
+  //
+  // iOS Safari requires DeviceMotionEvent.requestPermission(), which must be
+  // called from a user-gesture handler -- best-effort: request it on the
+  // first touch/click after load, then attach the real listener once
+  // granted (or immediately on platforms with no such API, e.g. desktop/
+  // Android Chrome). See src/input/DESIGN.md's "iOS motion permission" note.
+  let motionListenerAttached = false;
+  function attachMotionListener() {
+    if (motionListenerAttached)
+      return;
+    motionListenerAttached = true;
+    window.addEventListener("devicemotion", (e) => {
+      const a = e.acceleration;
+      if (a && (a.x !== null || a.y !== null || a.z !== null))
+        send(encodeMotion(a.x || 0, a.y || 0, a.z || 0));
+    });
+  }
+
+  function requestMotionPermissionThenAttach() {
+    if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+      DeviceMotionEvent.requestPermission().then((state) => {
+        if (state === "granted")
+          attachMotionListener();
+      }).catch(() => {
+        // Permission denied or the call itself failed (e.g. not actually
+        // iOS Safari despite feature-detecting the API) -- silently no-op,
+        // same as client.js's existing clipboard-write failure handling.
+      });
+    } else {
+      attachMotionListener();
+    }
+  }
+
+  window.addEventListener("touchstart", requestMotionPermissionThenAttach, { once: true, passive: true });
+  window.addEventListener("pointerdown", requestMotionPermissionThenAttach, { once: true, passive: true });
 })();

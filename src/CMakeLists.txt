@@ -162,6 +162,8 @@ add_library(genie_core STATIC
   input/input_config.cpp
   input/input_controls.hpp
   input/input_controls.cpp
+  input/input_gesture_recognizer.hpp
+  input/input_gesture_recognizer.cpp
   input/input_manager.hpp
   input/input_manager.cpp
   events/event.hpp
@@ -220,6 +222,7 @@ add_library(genie_core STATIC
   ui/viewport.hpp
   ui/viewport.cpp
   render/deferred_renderer.hpp
+  render/web_input_source.hpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
 )
