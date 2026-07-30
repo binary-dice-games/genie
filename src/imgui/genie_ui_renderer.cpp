@@ -19,6 +19,7 @@
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/render/web_input_source.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
@@ -2118,6 +2119,23 @@ gpu_pipeline_desc particle_pipeline_desc() {
 
 #endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED
 
+// Input (DESIGN.md §15's multitouch/gesture/accelerometer section): bridges
+// a web_input_source-capable renderer's browser-reported touch/motion
+// samples into input_manager before tick() resolves this frame's actions.
+// dynamic_cast<web_input_source*>(&r) mirrors the existing
+// dynamic_cast<deferred_capable_renderer*>(&r) capability check elsewhere
+// in this file -- sdl3_gpu_renderer doesn't implement the interface, so
+// this naturally no-ops there (it feeds input_manager by sampling SDL3's
+// own touch/sensor APIs directly instead).
+void ingest_web_input_if_available(wish::imgui_renderer& r, input_manager& mgr) {
+  auto* web_input = dynamic_cast<web_input_source*>(&r);
+  if (!web_input)
+    return;
+  mgr.ingest_web_touch_samples(web_input->poll_touch_samples());
+  if (auto motion = web_input->poll_motion_sample())
+    mgr.ingest_web_motion_sample(*motion);
+}
+
 } // namespace
 
 void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
@@ -2383,8 +2401,10 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // same frame. Naturally idempotent if a session has multiple Viewports
   // each calling this once per frame -- see input_manager::tick()'s doc
   // comment.
-  if (gs.input_manager)
+  if (gs.input_manager) {
+    ingest_web_input_if_available(r, *gs.input_manager);
     gs.input_manager->tick();
+  }
 
   // Coroutines (DESIGN.md §20): genie's cooperative multi-frame script
   // scheduler -- ticked after input so a coroutine reacting to this frame's
@@ -2837,8 +2857,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // site for the full rationale -- session-global (no scene&), ticked
   // before physics so a script reacting to input this frame can still
   // influence this frame's physics step.
-  if (gs.input_manager)
+  if (gs.input_manager) {
+    ingest_web_input_if_available(r, *gs.input_manager);
     gs.input_manager->tick();
+  }
 
   // Coroutines (DESIGN.md §20): see render_viewport_forward()'s identical
   // call site for the full rationale -- ticked after input, before

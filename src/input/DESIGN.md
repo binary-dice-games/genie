@@ -2,20 +2,31 @@
 
 See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
 
-genie's input system resolves raw device state (keyboard, mouse, gamepad)
-into named, semantic **actions** — modeled on Unity's Input System (Action
-Maps → Actions → Bindings). Raw device state is read via SDL3's
-global-query APIs (`SDL_GetKeyboardState()`, `SDL_GetMouseState()`,
-`SDL_GetGamepad*()`); no new vendored dependency, since SDL3 is already a
-`genie_core` dependency (transitively via `wish_server`, directly via
-`sdl3_gpu_renderer`). Scoped to the `sdl3`/`sdl3_gpu` renderer backends —
-under `--renderer web`/`web_deferred` there is no SDL events subsystem, so
-`input_manager` still exists and ticks without error, but every control
-samples as false/zero (a safe no-op, not a crash).
+genie's input system resolves raw device state (keyboard, mouse, gamepad,
+touch, accelerometer) into named, semantic **actions** — modeled on
+Unity's Input System (Action Maps → Actions → Bindings), plus a
+**gesture** action kind that recognizes tap/long_press/pan/swipe/pinch/
+rotate from multitouch. Raw device state is read via SDL3's global-query
+APIs (`SDL_GetKeyboardState()`, `SDL_GetMouseState()`, `SDL_GetGamepad*()`,
+`SDL_GetTouchFingers()`, `SDL_GetSensorData()`); no new vendored
+dependency, since SDL3 is already a `genie_core` dependency (transitively
+via `wish_server`, directly via `sdl3_gpu_renderer`).
 
-**Known limitation: web input is a no-op.** Wiring `web_deferred_renderer`'s
-own `web_input_event` queue through to a session's `input_manager` (renderer
-→ per-session manager) is real, unbuilt plumbing.
+**Keyboard/mouse/gamepad are scoped to `sdl3`/`sdl3_gpu`** — under
+`--renderer web_deferred` there is no SDL events subsystem receiving real
+input (no window exists to receive it), so those controls sample as
+false/zero (a safe no-op, not a crash). **Touch, gesture, and
+accelerometer work under both backends**: `web_deferred_renderer`
+(`src/render/`) decodes browser-reported touch/`devicemotion` samples from
+the wire protocol (`wish::draw_protocol`'s `touch_down`/`touch_move`/
+`touch_up`/`touch_cancel`/`motion` message kinds) and exposes them via the
+`genie::web_input_source` interface; `genie_ui_renderer.cpp`'s
+`input_manager->tick()` call sites bridge them in via
+`input_manager::ingest_web_touch_samples()`/`ingest_web_motion_sample()`
+before every tick, the same way `sdl3_gpu` samples SDL3's touch/sensor
+APIs directly. Either source ends up in the same bindable controls and
+gesture recognizer — `resolve_action()` and the recognizer never know
+which source a given tick's samples came from.
 
 ## Data model (`input_action_map.hpp/.cpp`)
 
@@ -26,26 +37,30 @@ outside a config asset):
 
 - **`input_binding`** (`"InputBinding"`) — one device control feeding an
   action: `"device"` (`key_t`, default `"keyboard"_key`:
-  `"keyboard"`/`"mouse"`/`"gamepad"`), `"control"` (`key_t`, e.g. `"w"_key`,
-  `"space"_key`, `"mouse_left"_key`, `"left_stick_x"_key`,
-  `"button_south"_key` — validated against `input_controls.hpp`'s canonical
-  per-device name tables, resolved to real SDL scancode/button/axis values
-  only inside `input_manager.cpp`'s pimpl'd backend), `"axis_role"` (`key_t`,
-  default `"none"_key`: `"none"` for a Button or a whole analog axis passed
-  straight through, `"positive"`/`"negative"` for an Axis1D composite half,
-  `"positive_x"`/`"negative_x"`/`"positive_y"`/`"negative_y"` for an Axis2D
-  4-way composite half, e.g. WASD, or `"x"`/`"y"` for a whole analog axis
-  feeding one Axis2D component, e.g. a gamepad stick), `"scale"` (`float`,
-  default `1.0f`).
+  `"keyboard"`/`"mouse"`/`"gamepad"`/`"touch"`/`"accelerometer"`/
+  `"gesture"`), `"control"` (`key_t`, e.g. `"w"_key`, `"space"_key`,
+  `"mouse_left"_key`, `"left_stick_x"_key`, `"button_south"_key`,
+  `"touch0_x"_key`, `"accel_x"_key`, or (for the `"gesture"` device only) a
+  gesture type like `"pinch"_key` — validated against `input_controls.hpp`'s
+  canonical per-device name tables, resolved to real SDL scancode/button/
+  axis/finger/sensor values only inside `input_manager.cpp`'s pimpl'd
+  backend), `"axis_role"` (`key_t`, default `"none"_key`: `"none"` for a
+  Button or a whole analog axis passed straight through, `"positive"`/
+  `"negative"` for an Axis1D composite half, `"positive_x"`/`"negative_x"`/
+  `"positive_y"`/`"negative_y"` for an Axis2D 4-way composite half, e.g.
+  WASD, or `"x"`/`"y"` for a whole analog axis feeding one Axis2D
+  component, e.g. a gamepad stick or a touch slot's position), `"scale"`
+  (`float`, default `1.0f`).
 - **`input_action`** (`"InputAction"`) — a named, semantic action:
   `"name"` (`std::string`), `"kind"` (`key_t`, default `"button"_key`:
-  `"button"`/`"axis1d"`/`"axis2d"`), `"bindings"` (`dynamic_ptr` named
-  collection of `input_binding`, via `add_binding()`), `"channels"`
-  (`dynamic_ptr` index-keyed collection of plain `key_t` values, mirroring
-  `scene`'s `"__layers_order__"` cache pattern of storing bare `key_t`s at
-  numeric indices, via `add_channel()` — the `event_manager` channels this
+  `"button"`/`"axis1d"`/`"axis2d"`/`"gesture"` — see "Gestures" below for
+  the last), `"bindings"` (`dynamic_ptr` named collection of
+  `input_binding`, via `add_binding()`), `"channels"` (`dynamic_ptr`
+  index-keyed collection of plain `key_t` values, mirroring `scene`'s
+  `"__layers_order__"` cache pattern of storing bare `key_t`s at numeric
+  indices, via `add_channel()` — the `event_manager` channels this
   action's resolved-state changes are sent to), `"deadzone"` (`float`,
-  default `0.15f`, axis kinds only).
+  default `0.15f`, axis kinds only; unused for `"gesture"`).
 - **`input_action_map`** (`"InputActionMap"`) — a named group of actions
   enabled/disabled as a unit: `"name"` (`std::string`), `"actions"`
   (`dynamic_ptr` named collection of `input_action`, keyed by the action's
@@ -57,6 +72,80 @@ mutation pitfall" applies here too — always replace the field wholesale, never
 fetch-and-mutate in place). Nothing tracks or limits reuse: the same control
 name may appear in bindings across as many actions/maps as needed, and one
 action can fan out to many channels via its `"channels"` collection.
+
+## Multitouch, accelerometer, and gestures
+
+Two new device families slot into the existing binding model with **no new
+fields** — `resolve_action()`'s button/axis1d/axis2d branches are unchanged;
+touch/accelerometer controls are just more entries in the same
+control-name → sampled-value maps mouse/gamepad already populate:
+
+- **`"touch"`** — up to `input_controls::kMaxTouchSlots` (4) simultaneous
+  fingers, each a stable `touch0`.."touch3" slot: `"touchN_down"` (digital),
+  `"touchN_x"`/`"touchN_y"` (analog, normalized `[0, 1]`, matching SDL3's
+  own `SDL_Finger` convention — *not* `mouse_x`/`mouse_y`'s raw-pixel
+  convention, since normalized coordinates need no window/canvas size on
+  either sampling path). A slot's OS/browser touch id is assigned on first
+  contact and released the tick that id disappears (`input_manager.cpp`'s
+  `apply_touch_points()`), so a binding to e.g. `"touch0_x"` tracks one
+  finger for its whole lifetime regardless of the real touch id's own
+  (large, unstable) value.
+- **`"accelerometer"`** — `"accel_x"`/`"accel_y"`/`"accel_z"` (analog,
+  meters/second², matching SDL3's `SDL_SENSOR_ACCEL` and the browser's
+  `DeviceMotionEvent.acceleration` convention).
+
+**Gestures are a third action `"kind"`: `"gesture"`.** A gesture action has
+exactly one binding: `device: "gesture"`, `control` naming one of the
+recognized gesture types (`"tap"`, `"long_press"`, `"pan"`, `"swipe"`,
+`"pinch"`, `"rotate"`) — reusing `input_binding`/`input_action` completely
+unchanged. `resolve_action()`'s one new `kind == "gesture"` branch reads
+`gesture_recognizer::state(gesture_type)` for whichever type the action's
+binding names, instead of sampling `digital`/`analog` directly.
+
+### `input_gesture_recognizer.hpp/.cpp`
+
+A stateful, SDL/web-free recognizer (`bdg::genie::gesture_recognizer`,
+same isolation principle as `input_controls.hpp`) consuming a per-tick list
+of active `touch_point{id, x, y}` (any source, up to 4) plus an explicit
+timestamp, producing each gesture type's current `gesture_result`
+(`changed`, `phase`, and whichever payload fields that type documents —
+mirrors `resolved_state`'s own "one struct, kind-dependent fields"
+convention). `input_manager::impl` owns one instance, `update()`d once per
+`tick()`/`debug_tick()` — never per-action, since several actions could
+bind the same gesture type.
+
+**Single-finger** (tap, long_press, swipe, pan) vs. **two-finger**
+(pinch, rotate) recognition run independently: a second finger arriving
+aborts whatever single-finger candidate was in progress (canceling an
+in-progress pan; a not-yet-resolved tap/swipe/long_press candidate is
+simply dropped, never synthesized). **Pan and tap/swipe are not mutually
+exclusive** — pan is real-time drag feedback (fires continuously past a
+1%-of-screen movement threshold); tap/swipe are a separate judgment made
+only at release, from the gesture's total displacement and duration
+(mirrors Android's `GestureDetector` firing both `onScroll` and `onFling`
+from the same drag). Pinch/rotate report both a value cumulative since the
+two-finger `"started"` tick (`scale`, `rotation`) and a this-tick delta
+(`delta_scale`, `delta_rotation`), for callers that want to apply a
+per-frame multiplicative zoom/rotation without recomputing from the
+cumulative value.
+
+Fixed v1 thresholds (not user-configurable, unlike `deadzone`): tap ≤300ms
+& <2% movement; long_press ≥500ms stationary; swipe ≤500ms & ≥15%
+distance; pan engages past a 1% drag threshold. Normalized-`[0, 1]`
+distances make these resolution/DPI-independent but not
+aspect-ratio-aware — an accepted v1 simplification, same spirit as
+Axis2D's own undocumented diagonal-normalization gap (see "Known
+limitations" below).
+
+**Emission payload** (in addition to `"action"`/`"phase"`, same as every
+other kind): `"gesture"` (`key_t`, which type fired — useful when several
+gesture-bound actions share a channel), `"x"`/`"y"` (tap, long_press),
+`"delta_x"`/`"delta_y"`/`"value_x"`/`"value_y"` (pan: this-tick delta,
+cumulative since start), `"direction"`/`"speed"` (swipe), `"scale"`/
+`"delta_scale"` (pinch), `"rotation"`/`"delta_rotation"` (rotate, radians).
+Every field is always present, mirroring `wish::web_input_event`'s own
+"flat, not a tagged union" convention — only the ones documented for the
+actual bound gesture type are meaningful.
 
 ## Config format and loading (`input_config.hpp/.cpp`)
 
@@ -117,20 +206,48 @@ round-trip through `event_manager` every tick.
 `is_action_map_enabled()`/`action_pressed()`/`action_value()`/
 `action_value2d()` are each also exposed as bison methods (MIGRATION_PLAN.md
 step 7's public-API-surface audit); `action_value2d()`'s `vec2` result comes
-back as `"x"`/`"y"` fields.
+back as `"x"`/`"y"` fields. **`"gesture"`-kind actions have no polling
+equivalent** — a gesture is a momentary or continuously-changing recognizer
+event, not a value that stays meaningfully "current" between ticks the way
+a button/axis does, so gesture results are reachable only through the
+event-driven path (`"channels"`), never `action_pressed()`/`action_value()`/
+`action_value2d()`.
+
+`ingest_web_touch_samples()`/`ingest_web_motion_sample()` are plain C++
+methods, not bison methods -- they're renderer-internal plumbing
+(`genie_ui_renderer.cpp`'s bridge calls them directly on the
+`input_manager_ptr` it already holds), not part of the app-facing action
+API `load_action_maps()` and friends expose.
 
 ## Runtime resolution algorithm
 
 **Sampling** (`tick()` only, never `debug_tick()`, below): `SDL_GetKeyboardState()`,
 `SDL_GetMouseState()`, `SDL_GetGamepads()`/`SDL_GetGamepadButton()`/
-`SDL_GetGamepadAxis()` — SDL3's *global-query* APIs, not push-based
-`SDL_Event` forwarding. This needs no renderer-level plumbing change:
-`sdl3_gpu_renderer::poll_events()` already calls `SDL_PollEvent()` in a
-loop once per frame, which pumps the
+`SDL_GetGamepadAxis()`, `SDL_GetTouchDevices()`/`SDL_GetTouchFingers()`,
+`SDL_GetSensorData()` — SDL3's *global-query* APIs, not push-based
+`SDL_Event` forwarding, for every device family including touch/sensor.
+This needs no renderer-level plumbing change: `sdl3_gpu_renderer::poll_events()`
+already calls `SDL_PollEvent()` in a loop once per frame, which pumps the
 queue these global-query functions read from — `input_manager` simply reads
 state that already exists by the time it ticks. Only the **first connected
-gamepad** is sampled (no per-device `source_id`/local-multiplayer scoping,
-see "Known limitations" below).
+gamepad** and the **first `SDL_SENSOR_ACCEL` device** are sampled (no
+per-device `source_id`/local-multiplayer scoping, see "Known limitations"
+below).
+
+**Web ingestion runs after SDL sampling, every real `tick()`, regardless of
+`sdl_available`.** `sample_real_sdl()` clears `digital`/`analog` and
+repopulates them from SDL (a no-op under `web_deferred`, where no window
+ever receives real input), then unconditionally applies whatever
+`ingest_web_touch_samples()`/`ingest_web_motion_sample()` most recently
+staged into `impl`'s own persistent `web_active_touches`/
+`pending_web_motion` state — applying this *after* the clear (not writing
+into `digital`/`analog` directly from the ingest methods themselves) is
+what keeps a web-ingested touch from being wiped out by the very next
+tick's clear-and-resample. Touch samples from either source funnel through
+the same `apply_touch_points()` helper (slot assignment +
+`touchN_down`/`x`/`y` control writes + stashing the raw list for
+`gesture_recognizer::update()`), so resolution never needs to know which
+source populated them.
 
 **Resolution**, once per `tick()`/`debug_tick()`, over every enabled map's
 every action:
@@ -151,13 +268,22 @@ every action:
   `≈1.41`, not a unit vector (see "Known limitations").
 - Y-sign convention: genie's world is Y-down (`src/scene/DESIGN.md`), so
   "W = up" must bind `"axis_role": "negative_y"`.
+- **Gesture**: reads `gesture_recognizer::state(gesture_type)` for the
+  binding's named type (see "Multitouch, accelerometer, and gestures"
+  above) instead of sampling `digital`/`analog` — `changed`/`phase` come
+  straight from the recognizer's own result, bypassing the value-diff
+  logic every other kind uses to decide whether to emit.
 
 **Emission** payload fields: `"action"` (string, the action's own name),
 `"phase"` (`key_t`: `"started"`/`"canceled"`/`"performed"`, vocabulary
 borrowed from Unity's `InputAction.CallbackContext.phase`), `"pressed"`
 (`bool`, Button only), `"value"` (`float`, Axis1D only), `"value_x"`/
-`"value_y"` (`float`, Axis2D only). `source_id` is always `key_t{0U}`
-(global — no per-entity scoping, see "Known limitations").
+`"value_y"` (`float`, Axis2D only), or (Gesture only) `"gesture"`/`"x"`/
+`"y"`/`"delta_x"`/`"delta_y"`/`"value_x"`/`"value_y"`/`"direction"`/
+`"speed"`/`"scale"`/`"delta_scale"`/`"rotation"`/`"delta_rotation"` (see
+the gesture section above for which are meaningful per type). `source_id`
+is always `key_t{0U}` (global — no per-entity scoping, see "Known
+limitations").
 
 **Self-dispatch, with a dynamic channel set.** `event_manager::send()` only
 enqueues; `dispatch()` is never invoked implicitly (`src/events/DESIGN.md`)
@@ -187,8 +313,13 @@ default-constructed state, so a still-held button correctly reports a new
 **Test-only bypass**, mirroring `physics_manager::debug_step()`:
 `debug_set_key_down(key_t, bool)`/`debug_set_axis_value(key_t, float)` inject
 digital/analog control state directly (control names are unique across
-every device family, so no device qualifier is needed); `debug_tick()`
-resolves + emits against only that injected state, never touching SDL.
+every device family, so no device qualifier is needed); `debug_inject_touch_points()`
+replaces the full active-touch set (a snapshot, not an incremental event);
+`debug_advance_time(milliseconds)` moves `debug_tick()`'s own fake clock,
+which starts at the epoch and never reads the real `steady_clock` --
+gesture tests (tap/long_press/swipe's elapsed-time thresholds) stay fully
+deterministic this way. `debug_tick()` resolves + emits against only that
+injected state, never touching SDL.
 
 ## Wiring
 
@@ -214,37 +345,82 @@ scoped to any one scene, it's session-global. It is still called from both
 handler) needs that call to land before physics steps this same frame, not
 one frame late.
 
+**The web renderer → `input_manager` bridge** (`genie::web_input_source`,
+`src/render/web_input_source.hpp`): a small interface, mirroring
+`deferred_capable_renderer`'s own "genie-owned interface,
+`dynamic_cast` at the call site" pattern (see that file's doc comment).
+`web_deferred_renderer` implements it, decoding
+`wish::draw_protocol`'s `touch_down`/`touch_move`/`touch_up`/
+`touch_cancel`/`motion` message kinds in `begin_frame()`'s existing input
+switch into two small `bison::synchronized` buffers (not ImGui `io`
+events, unlike mouse/keyboard) and draining them via
+`poll_touch_samples()`/`poll_motion_sample()`. `sdl3_gpu_renderer` does
+*not* implement the interface (it feeds `input_manager` by sampling SDL3's
+own touch/sensor APIs directly instead), so both
+`render_viewport_forward()`/`render_viewport_deferred()`'s
+`dynamic_cast<web_input_source*>(&r)` naturally no-ops there. Both
+call sites run this bridge immediately before `tick()`:
+```cpp
+if (auto* web_input = dynamic_cast<web_input_source*>(&r)) {
+  mgr.ingest_web_touch_samples(web_input->poll_touch_samples());
+  if (auto motion = web_input->poll_motion_sample())
+    mgr.ingest_web_motion_sample(*motion);
+}
+```
+`web_input_source`'s methods return genie's own plain `web_touch_event`/
+`web_motion_sample` (`input_manager.hpp`), not `wish::web_input_event` --
+the implementing renderer (which already depends on the wish type to
+decode the wire protocol) does that translation, so `input_manager.hpp`
+itself never needs `WISH_ENABLE_WEB`.
+
 ## Known limitations
 
-1. **Web input is a no-op** — wiring `web_deferred_renderer`'s
-   `web_input_event` queue through to a session's `input_manager` is real,
-   unbuilt plumbing (renderer → per-session manager).
-2. **No per-entity/local-multiplayer scoping** — `source_id` is always
+1. **No per-entity/local-multiplayer scoping** — `source_id` is always
    `key_t{0U}` (global). Split-screen/local co-op (per-gamepad `source_id`,
    or N independent `input_manager` instances) is unimplemented.
-3. **Only the first connected gamepad is sampled** — no multi-gamepad
-   support.
-4. **No mouse relative/locked mode.** Mouse position/delta as a plain analog
+2. **Only the first connected gamepad, and the first accelerometer, are
+   sampled** — no multi-gamepad or multi-sensor support.
+3. **No mouse relative/locked mode.** Mouse position/delta as a plain analog
    control is in scope; window-relative capture is not — no per-session
    manager currently has access to the renderer's `SDL_Window*` (owned by
-   the renderer, not session state).
-5. **No diagonal-magnitude normalization for Axis2D** — a WASD diagonal
+   the renderer, not session state). Keyboard/mouse/gamepad also remain a
+   no-op under `web_deferred` (unlike touch/gesture/accelerometer, which
+   this feature wired up) — no window ever receives real input there for
+   SDL to sample.
+4. **No diagonal-magnitude normalization for Axis2D** — a WASD diagonal
    press resolves to `(±1,±1)`, not a unit vector.
-6. **Cross-map action-name collisions**: the polling API's "first enabled
+5. **Cross-map action-name collisions**: the polling API's "first enabled
    map wins" behavior is an accepted ambiguity, not resolved by enforcing
    global name uniqueness.
-7. **No runtime rebinding/persistence API** — plausible later via
+6. **Gesture thresholds are fixed, not user-configurable** — tap/long_press/
+   swipe/pan's timing and distance constants (`input_gesture_recognizer.cpp`)
+   have no equivalent of `deadzone`'s per-action tunability.
+7. **No gyroscope** — only `SDL_SENSOR_ACCEL`/`DeviceMotionEvent.acceleration`
+   are wired up; `SDL_SENSOR_GYRO`/`DeviceOrientationEvent` would need the
+   same treatment if a future feature needs rotation-rate input.
+8. **No aspect-ratio correction for gesture thresholds** — normalized
+   `[0, 1]` touch coordinates make tap/swipe/pan thresholds
+   resolution/DPI-independent but not aspect-ratio-aware, the same
+   simplification Axis2D's own diagonal-normalization gap already accepts.
+9. **No runtime rebinding/persistence API** — plausible later via
    `to_json()`/`to_yaml()` round-tripping a live `input_action_map`
    (`extensions::to_json`/`to_yaml` already exist), not built now.
-8. Inherited, not new: like audio/physics, input only ticks while at least
-   one `Viewport` is actively rendering a valid scene — genie still has no
-   separate game-tick hook independent of `Viewport` rendering.
+10. Inherited, not new: like audio/physics, input only ticks while at least
+    one `Viewport` is actively rendering a valid scene — genie still has no
+    separate game-tick hook independent of `Viewport` rendering.
+11. **No automated end-to-end coverage of the browser side** — Playwright/
+    the automation module can't reliably synthesize real `TouchEvent`/
+    `DeviceMotionEvent`s, so `client.js`'s touch/devicemotion listeners and
+    the iOS permission-request flow need a real touch device (or manual
+    DevTools sensor overrides) to verify live; only the wire
+    protocol/`input_manager`/`gesture_recognizer` layers have automated
+    tests.
 
 ## Testing
 
 `genie_input_tests`: `test_sdl_input_smoke.cpp` confirms SDL3's
-keyboard/mouse/gamepad global-query APIs work headlessly with no real device
-attached; `test_input_config.cpp` covers valid JSON/YAML parsing (a Button
+keyboard/mouse/gamepad/touch/sensor global-query APIs work headlessly with
+no real device attached; `test_input_config.cpp` covers valid JSON/YAML parsing (a Button
 and a composite Axis2D action, multiple maps in one file) and every
 validation error path (missing/wrong-typed required fields, unknown
 `kind`/`device`/`control`/`axis_role`, malformed JSON); `test_input_manager.cpp`
@@ -252,8 +428,20 @@ covers button edge detection (press/no-change/release), the WASD Axis2D
 composite's Y-down resolution and its diagonal non-normalization, the same
 control driving different actions in different concurrently-enabled maps,
 one action fanning out to multiple channels, several maps enabled at once
-resolving independently, the polling API, disable/re-enable-while-held, and
-an end-to-end `load_action_maps()` run against a real file.
+resolving independently, the polling API, disable/re-enable-while-held, an
+end-to-end `load_action_maps()` run against a real file, raw touch/
+accelerometer controls driving button/axis actions (via
+`debug_inject_touch_points()`/`debug_set_axis_value()`), a "gesture"-kind
+action resolved end-to-end through `debug_tick()`, and
+`ingest_web_touch_samples()`/`ingest_web_motion_sample()` round-tripping
+into resolved actions through a real `tick()` (the only tests in this file
+that don't use `debug_tick()`, since web ingestion is deliberately
+independent of `sdl_available` — see "Web ingestion runs after SDL
+sampling" above). `test_input_gesture_recognizer.cpp` covers the
+recognizer standalone (no `input_manager`, no SDL): tap/long_press timing
+thresholds, pan's started/performed/canceled lifecycle, swipe's four
+directions, pinch scale and rotate angle from synthetic two-finger
+sequences, and a second finger aborting single-finger candidacy.
 
 ## See also
 
@@ -263,3 +451,9 @@ an end-to-end `load_action_maps()` run against a real file.
 - [../scene/DESIGN.md](../scene/DESIGN.md) — the Y-down world convention and
   the named-collection mutation pitfall shared by `input_action`/
   `input_action_map`'s `"bindings"`/`"actions"` fields.
+- [../render/DESIGN.md](../render/DESIGN.md) — `web_deferred_renderer`'s
+  frame lifecycle and `deferred_capable_renderer`'s "small genie-owned
+  interface" pattern, which `web_input_source` mirrors.
+- `wish`'s own `src/web/DESIGN.md` (sibling repo, `extern/wish/src/web/DESIGN.md`
+  in this checkout) — the wire protocol's `touch_down`/`touch_move`/
+  `touch_up`/`touch_cancel`/`motion` message kinds this feature added.

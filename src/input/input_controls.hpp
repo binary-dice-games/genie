@@ -14,8 +14,14 @@
 
 namespace bdg::genie::input_controls {
 
+/// @brief Maximum number of simultaneous touch points tracked as raw
+///        bindable controls (`touch0`.."touch3") and fed to the gesture
+///        recognizer -- see DESIGN.md's multitouch section.
+inline constexpr int kMaxTouchSlots = 4;
+
 /// @brief Whether @p device is one of the recognized device families
-///        (`"keyboard"`, `"mouse"`, `"gamepad"`).
+///        (`"keyboard"`, `"mouse"`, `"gamepad"`, `"touch"`,
+///        `"accelerometer"`, `"gesture"`).
 bool is_valid_device(const std::string& device);
 
 /// @brief Whether @p control is a recognized control name for @p device.
@@ -30,7 +36,15 @@ bool is_valid_control(const std::string& device, const std::string& control);
 bool is_valid_axis_role(const std::string& axis_role);
 
 /// @brief Whether @p kind is one of the recognized action kinds
-///        (`"button"`, `"axis1d"`, `"axis2d"`).
+///        (`"button"`, `"axis1d"`, `"axis2d"`, `"gesture"`).
 bool is_valid_action_kind(const std::string& kind);
+
+/// @brief Whether @p gesture_type is one of the recognized gesture control
+///        names for the `"gesture"` device (`"tap"`, `"long_press"`,
+///        `"pan"`, `"swipe"`, `"pinch"`, `"rotate"`) -- a convenience
+///        wrapper over `is_valid_control("gesture", gesture_type)`, named
+///        separately since a `"gesture"`-kind action's single binding reads
+///        more clearly as "gesture type" than "control".
+bool is_valid_gesture_type(const std::string& gesture_type);
 
 } // namespace bdg::genie::input_controls

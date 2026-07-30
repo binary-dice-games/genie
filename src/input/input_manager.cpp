@@ -9,14 +9,18 @@
 #include "src/input/input_manager.hpp"
 
 #include "src/input/input_config.hpp"
+#include "src/input/input_controls.hpp"
 
 #include <context/file_service.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cctype>
+#include <chrono>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -83,6 +87,28 @@ std::string lowercase(std::string s) {
   return s;
 }
 
+// A "gesture"-kind action's single binding's "control" field names one of
+// input_controls.hpp's fixed gesture types -- resolved back to a plain
+// string here (not a general key_t -> string reverse lookup, which bison
+// doesn't provide) the same way resolve_action() already compares kind/
+// axis_role key_t values against literal "..."_key constants throughout
+// this file. Returns an empty string for anything else.
+std::string gesture_type_name(key_t control) {
+  if (control.id == "tap"_key.id)
+    return "tap";
+  if (control.id == "long_press"_key.id)
+    return "long_press";
+  if (control.id == "pan"_key.id)
+    return "pan";
+  if (control.id == "swipe"_key.id)
+    return "swipe";
+  if (control.id == "pinch"_key.id)
+    return "pinch";
+  if (control.id == "rotate"_key.id)
+    return "rotate";
+  return {};
+}
+
 } // namespace
 
 // ── impl ─────────────────────────────────────────────────────────────────
@@ -103,6 +129,22 @@ struct input_manager::impl {
     float value = 0.0f;
     float value_x = 0.0f;
     float value_y = 0.0f;
+
+    // "gesture" kind only (see resolve_action()'s "gesture" branch and
+    // resolve_and_emit()'s emission block) -- gesture_changed drives the
+    // emit-on-change decision directly (not a value diff, since a repeated
+    // identical gesture, e.g. two taps at the same spot, must still emit;
+    // see gesture_result::changed's doc comment).
+    bool gesture_changed = false;
+    key_t gesture_control{};
+    key_t gesture_phase{};
+    float gesture_x = 0.0f, gesture_y = 0.0f;
+    float gesture_delta_x = 0.0f, gesture_delta_y = 0.0f;
+    float gesture_value_x = 0.0f, gesture_value_y = 0.0f;
+    key_t gesture_direction{};
+    float gesture_speed = 0.0f;
+    float gesture_scale = 1.0f, gesture_delta_scale = 0.0f;
+    float gesture_rotation = 0.0f, gesture_delta_rotation = 0.0f;
   };
   // Keyed by "<map_name>/<action_name>" -- an action's resolved state as
   // of the most recent tick()/debug_tick() call, diffed against on the
@@ -111,14 +153,49 @@ struct input_manager::impl {
 
   bool sdl_available = false;
   std::unordered_map<SDL_JoystickID, SDL_Gamepad*> open_gamepads;
+  SDL_Sensor* accel_sensor = nullptr; // opened lazily once found; see sample_accelerometer().
+
+  // touch0..touch3 slot assignment: slot index -> the OS/browser touch id
+  // currently occupying it (nullopt = free). Stable across ticks so a
+  // binding to e.g. "touch0_x" tracks one finger for its whole lifetime,
+  // regardless of the real touch id's own value (an SDL_FingerID or a
+  // browser Touch.identifier, neither of which is a small/stable number).
+  std::array<std::optional<uint64_t>, input_controls::kMaxTouchSlots> touch_slot_ids;
+
+  // Persistent web-ingested state, applied by sample_real_sdl() after its
+  // own clear()+SDL-repopulate block -- see ingest_web_touch_samples()'s
+  // doc comment for why this can't just write into digital/analog
+  // directly. Empty/nullopt on sdl3, where nothing ever calls
+  // ingest_web_*().
+  std::unordered_map<uint64_t, touch_point> web_active_touches;
+  std::optional<web_motion_sample> pending_web_motion;
+
+  // The full set of active touch points as of the most recent apply_
+  // touch_points() call (real SDL + web-ingested merged, or the debug-
+  // injected snapshot) -- gesture_recognizer's input, independent of the
+  // touch0..touch3 slot assignment above (gestures don't care which
+  // bindable slot a finger landed in).
+  std::vector<touch_point> current_touches;
+
+  gesture_recognizer gestures;
+
+  // debug_tick()'s fake clock -- starts at the epoch and only moves via
+  // debug_advance_time(), never reads the real steady_clock, so gesture
+  // tests stay deterministic (see input_manager.hpp's debug_advance_time()
+  // doc comment).
+  std::chrono::steady_clock::time_point debug_clock{};
 
   impl() {
     // SDL_InitSubSystem is ref-counted and safe to call even if the active
     // renderer (or no renderer at all, e.g. a headless test) already
     // initialized these subsystems -- mirrors audio_manager's device-less
     // degradation rather than throwing when no real input hardware/display
-    // is available (DESIGN.md §13.1's precedent).
-    sdl_available = SDL_InitSubSystem(SDL_INIT_EVENTS | SDL_INIT_GAMEPAD);
+    // is available (DESIGN.md §13.1's precedent). SDL_INIT_SENSOR is
+    // folded into the same combined flag as SDL_INIT_GAMEPAD already was
+    // -- if it fails on some CI image while events/gamepad would have
+    // succeeded alone, sdl_available degrades everything to the safe
+    // no-op path together, the same risk already accepted for gamepad.
+    sdl_available = SDL_InitSubSystem(SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR);
   }
 
   ~impl() {
@@ -127,8 +204,10 @@ struct input_manager::impl {
       if (gp)
         SDL_CloseGamepad(gp);
     }
+    if (accel_sensor)
+      SDL_CloseSensor(accel_sensor);
     if (sdl_available)
-      SDL_QuitSubSystem(SDL_INIT_EVENTS | SDL_INIT_GAMEPAD);
+      SDL_QuitSubSystem(SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR);
   }
 
   bool is_digital_active(key_t control) const {
@@ -151,15 +230,43 @@ struct input_manager::impl {
     return 0.0f;
   }
 
-  // Re-samples digital/analog from real SDL state. A no-op (state stays
-  // all-false/all-zero) if sdl_available is false, e.g. under --renderer
-  // web -- see the class doc comment's "web is a safe no-op."
+  // Re-samples digital/analog from real SDL state, then applies whatever
+  // touch/accelerometer state the web renderer has ingested (see
+  // ingest_web_touch_samples()/ingest_web_motion_sample()'s doc comments)
+  // -- keyboard/mouse/gamepad stay all-false/all-zero if sdl_available is
+  // false, e.g. under --renderer web_deferred (see the class doc comment's
+  // "keyboard/mouse/gamepad stay a safe no-op"), but touch/gesture/
+  // accelerometer still work there via the web-ingested path below, which
+  // runs unconditionally.
   void sample_real_sdl() {
     digital.clear();
     analog.clear();
-    if (!sdl_available)
-      return;
 
+    std::vector<touch_point> touches;
+    if (sdl_available) {
+      sample_keyboard_mouse_gamepad();
+      sample_touch_from_sdl(touches);
+      sample_accelerometer_from_sdl();
+    }
+
+    // Merge in whatever the web renderer has ingested -- empty on sdl3,
+    // where nothing ever calls ingest_web_*(). Applied after the SDL
+    // sampling above (and after this function's own clear() at the top)
+    // so it can never be clobbered by either; harmless/additive when both
+    // happen to be populated, which shouldn't occur in practice (one
+    // renderer backend is active at a time).
+    for (const auto& [id, tp] : web_active_touches)
+      touches.push_back(tp);
+    apply_touch_points(touches);
+
+    if (pending_web_motion) {
+      analog[key_t{"accel_x"}] = pending_web_motion->accel_x;
+      analog[key_t{"accel_y"}] = pending_web_motion->accel_y;
+      analog[key_t{"accel_z"}] = pending_web_motion->accel_z;
+    }
+  }
+
+  void sample_keyboard_mouse_gamepad() {
     int num_keys = 0;
     const bool* keys = SDL_GetKeyboardState(&num_keys);
     if (keys) {
@@ -201,6 +308,105 @@ struct input_manager::impl {
       analog[key_t{name}] = gp ? static_cast<float>(SDL_GetGamepadAxis(gp, axis)) / 32767.0f : 0.0f;
   }
 
+  // Appends every currently active finger (any touch device) to @p out, in
+  // SDL3's own normalized [0, 1] SDL_Finger coordinate space -- a genuine
+  // global query (SDL_GetTouchFingers(), fed by whatever poll_events()
+  // already pumped this frame), same "sampling, not event forwarding"
+  // principle as keyboard/mouse/gamepad above.
+  void sample_touch_from_sdl(std::vector<touch_point>& out) {
+    int device_count = 0;
+    SDL_TouchID* devices = SDL_GetTouchDevices(&device_count);
+    if (!devices)
+      return;
+    for (int d = 0; d < device_count; ++d) {
+      int finger_count = 0;
+      SDL_Finger** fingers = SDL_GetTouchFingers(devices[d], &finger_count);
+      if (!fingers)
+        continue;
+      for (int f = 0; f < finger_count; ++f)
+        out.push_back(touch_point{static_cast<uint64_t>(fingers[f]->id), fingers[f]->x, fingers[f]->y});
+      SDL_free(fingers);
+    }
+    SDL_free(devices);
+  }
+
+  // Samples the first SDL_SENSOR_ACCEL device found into analog["accel_x"/
+  // "accel_y"/"accel_z"] -- a global query (SDL_GetSensorData() reads the
+  // sensor's latest cached sample, updated by the same event pump
+  // poll_events() already drives), same principle as touch/keyboard/mouse/
+  // gamepad. Opens the sensor once and keeps it open for the input_
+  // manager's lifetime (mirrors open_gamepads' "open once, reuse" choice).
+  void sample_accelerometer_from_sdl() {
+    if (!accel_sensor) {
+      int count = 0;
+      SDL_SensorID* sensors = SDL_GetSensors(&count);
+      if (sensors) {
+        for (int i = 0; i < count; ++i) {
+          if (SDL_GetSensorTypeForID(sensors[i]) == SDL_SENSOR_ACCEL) {
+            accel_sensor = SDL_OpenSensor(sensors[i]);
+            break;
+          }
+        }
+        SDL_free(sensors);
+      }
+    }
+    if (!accel_sensor)
+      return;
+    float data[3] = {0.0f, 0.0f, 0.0f};
+    if (SDL_GetSensorData(accel_sensor, data, 3)) {
+      analog[key_t{"accel_x"}] = data[0];
+      analog[key_t{"accel_y"}] = data[1];
+      analog[key_t{"accel_z"}] = data[2];
+    }
+  }
+
+  // Shared tail for both the real-SDL and debug/web-ingestion paths:
+  // assigns each touch in @p touches a stable touch0..touch3 slot (first-
+  // seen-first-slot; a slot's id is released the tick its touch disappears
+  // from @p touches), writes the resulting touchN_down/x/y controls, and
+  // stashes @p touches itself for the gesture recognizer (DESIGN.md's
+  // multitouch section) -- unfiltered by slot availability, since pinch/
+  // rotate only ever need 2 fingers, comfortably under kMaxTouchSlots.
+  void apply_touch_points(const std::vector<touch_point>& touches) {
+    current_touches = touches;
+
+    std::unordered_set<uint64_t> active_ids;
+    for (const auto& t : touches)
+      active_ids.insert(t.id);
+
+    for (auto& slot : touch_slot_ids) {
+      if (slot && active_ids.find(*slot) == active_ids.end())
+        slot.reset();
+    }
+
+    for (const auto& t : touches) {
+      bool already_assigned = std::any_of(
+          touch_slot_ids.begin(), touch_slot_ids.end(), [&](const auto& slot) { return slot && *slot == t.id; });
+      if (already_assigned)
+        continue;
+      for (auto& slot : touch_slot_ids) {
+        if (!slot) {
+          slot = t.id;
+          break;
+        }
+      }
+    }
+
+    for (std::size_t i = 0; i < touch_slot_ids.size(); ++i) {
+      std::string prefix = "touch" + std::to_string(i);
+      const touch_point* tp = nullptr;
+      if (touch_slot_ids[i]) {
+        auto it = std::find_if(
+            touches.begin(), touches.end(), [&](const touch_point& t) { return t.id == *touch_slot_ids[i]; });
+        if (it != touches.end())
+          tp = &*it;
+      }
+      digital[key_t{prefix + "_down"}] = tp != nullptr;
+      analog[key_t{prefix + "_x"}] = tp ? tp->x : 0.0f;
+      analog[key_t{prefix + "_y"}] = tp ? tp->y : 0.0f;
+    }
+  }
+
   resolved_state resolve_action(const input_action& action) const {
     resolved_state out;
     key_t kind = action.get_as<key_t>("kind"_key, "button"_key);
@@ -233,6 +439,37 @@ struct input_manager::impl {
       if (std::fabs(value) < deadzone)
         value = 0.0f;
       out.value = value;
+      return out;
+    }
+
+    if (kind.id == "gesture"_key.id) {
+      // Exactly one binding is expected: device="gesture",
+      // control=<gesture type> -- the first one found wins if more than
+      // one is present (mirrors resolve_action()'s existing "first
+      // binding wins" tolerance elsewhere, e.g. Button's "any" OR over
+      // bindings has no real equivalent notion of ordering to violate
+      // here since only one binding makes sense for a gesture action).
+      key_t gesture_control{0U};
+      action.for_each_binding([&](key_t, input_binding& b) {
+        if (gesture_control.id == 0U)
+          gesture_control = b.get_as<key_t>("control"_key, key_t{0U});
+      });
+      const gesture_result& g = gestures.state(gesture_type_name(gesture_control));
+      out.gesture_changed = g.changed;
+      out.gesture_control = gesture_control;
+      out.gesture_phase = g.phase;
+      out.gesture_x = g.x;
+      out.gesture_y = g.y;
+      out.gesture_delta_x = g.delta_x;
+      out.gesture_delta_y = g.delta_y;
+      out.gesture_value_x = g.value_x;
+      out.gesture_value_y = g.value_y;
+      out.gesture_direction = g.direction;
+      out.gesture_speed = g.speed;
+      out.gesture_scale = g.scale;
+      out.gesture_delta_scale = g.delta_scale;
+      out.gesture_rotation = g.rotation;
+      out.gesture_delta_rotation = g.delta_rotation;
       return out;
     }
 
@@ -388,12 +625,33 @@ void input_manager::tick() {
   resolve_and_emit(/*use_real_sdl=*/true);
 }
 
+void input_manager::ingest_web_touch_samples(const std::vector<web_touch_event>& events) {
+  for (const web_touch_event& e : events) {
+    if (e.down)
+      impl_->web_active_touches[e.touch_id] = touch_point{e.touch_id, e.x, e.y};
+    else
+      impl_->web_active_touches.erase(e.touch_id);
+  }
+}
+
+void input_manager::ingest_web_motion_sample(const web_motion_sample& sample) {
+  impl_->pending_web_motion = sample;
+}
+
 void input_manager::debug_set_key_down(key_t control, bool down) {
   impl_->digital[control] = down;
 }
 
 void input_manager::debug_set_axis_value(key_t control, float value) {
   impl_->analog[control] = value;
+}
+
+void input_manager::debug_inject_touch_points(const std::vector<touch_point>& touches) {
+  impl_->apply_touch_points(touches);
+}
+
+void input_manager::debug_advance_time(std::chrono::milliseconds delta) {
+  impl_->debug_clock += delta;
 }
 
 void input_manager::debug_tick() {
@@ -403,6 +661,14 @@ void input_manager::debug_tick() {
 void input_manager::resolve_and_emit(bool use_real_sdl) {
   if (use_real_sdl)
     impl_->sample_real_sdl();
+
+  // Real ticks read the wall clock; debug_tick() reads only the fake
+  // clock debug_advance_time() moves -- see input_manager.hpp's doc
+  // comment on why debug_tick() must never touch the real steady_clock.
+  // Harmless to call every tick even when nothing touch-related is in
+  // play: an empty current_touches resolves to "no gesture activity".
+  auto now = use_real_sdl ? std::chrono::steady_clock::now() : impl_->debug_clock;
+  impl_->gestures.update(impl_->current_touches, now);
 
   channel_set touched;
 
@@ -434,6 +700,13 @@ void input_manager::resolve_and_emit(bool use_real_sdl) {
       } else if (kind.id == "axis1d"_key.id) {
         changed = std::fabs(resolved.value - prev.value) >= kAxisChangeEpsilon;
         phase = "performed"_key;
+      } else if (kind.id == "gesture"_key.id) {
+        // Diffs a flag the recognizer set explicitly this tick, not the
+        // payload fields -- see resolved_state::gesture_changed's doc
+        // comment (an unchanged-value repeat, e.g. two taps at the same
+        // spot, must still emit).
+        changed = resolved.gesture_changed;
+        phase = resolved.gesture_phase;
       } else {
         float dx = resolved.value_x - prev.value_x;
         float dy = resolved.value_y - prev.value_y;
@@ -450,6 +723,26 @@ void input_manager::resolve_and_emit(bool use_real_sdl) {
             payload["pressed"_key] = resolved.pressed;
           } else if (kind.id == "axis1d"_key.id) {
             payload["value"_key] = resolved.value;
+          } else if (kind.id == "gesture"_key.id) {
+            // Every field is always present (mirrors web_input_event's own
+            // "flat, not a tagged union" convention) -- only the ones
+            // documented for the bound gesture type are meaningful, see
+            // gesture_result's doc comment. "gesture" names which type
+            // fired, for a channel fed by more than one gesture-bound
+            // action.
+            payload["gesture"_key] = resolved.gesture_control;
+            payload["x"_key] = resolved.gesture_x;
+            payload["y"_key] = resolved.gesture_y;
+            payload["delta_x"_key] = resolved.gesture_delta_x;
+            payload["delta_y"_key] = resolved.gesture_delta_y;
+            payload["value_x"_key] = resolved.gesture_value_x;
+            payload["value_y"_key] = resolved.gesture_value_y;
+            payload["direction"_key] = resolved.gesture_direction;
+            payload["speed"_key] = resolved.gesture_speed;
+            payload["scale"_key] = resolved.gesture_scale;
+            payload["delta_scale"_key] = resolved.gesture_delta_scale;
+            payload["rotation"_key] = resolved.gesture_rotation;
+            payload["delta_rotation"_key] = resolved.gesture_delta_rotation;
           } else {
             payload["value_x"_key] = resolved.value_x;
             payload["value_y"_key] = resolved.value_y;

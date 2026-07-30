@@ -17,6 +17,7 @@
 #include <context/context.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -61,12 +62,30 @@ struct InputManagerTest : public ::testing::Test {
   }
 
   static dynamic_ptr make_binding(bison::key_t control, bison::key_t axis_role = "none"_key, float scale = 1.0f) {
+    return make_device_binding("keyboard"_key, control, axis_role, scale);
+  }
+
+  static dynamic_ptr make_device_binding(
+      bison::key_t device, bison::key_t control, bison::key_t axis_role = "none"_key, float scale = 1.0f) {
     auto binding = dynamic::instantiate<genie::input_binding>("genie"_key, "InputBinding"_key);
-    (*binding)["device"_key] = "keyboard"_key;
+    (*binding)["device"_key] = device;
     (*binding)["control"_key] = control;
     (*binding)["axis_role"_key] = axis_role;
     (*binding)["scale"_key] = scale;
     return binding;
+  }
+
+  // A "gesture"-kind action: one binding, device="gesture",
+  // control=<gesture_type> -- see input_gesture_recognizer.hpp/DESIGN.md.
+  static dynamic_ptr make_gesture_action(
+      const std::string& name, bison::key_t gesture_type, const std::vector<bison::key_t>& channels) {
+    auto action = dynamic::instantiate<genie::input_action>("genie"_key, "InputAction"_key);
+    (*action)["name"_key] = name;
+    (*action)["kind"_key] = "gesture"_key;
+    action->add_binding(bison::key_t{0U}, make_device_binding("gesture"_key, gesture_type));
+    for (bison::key_t ch : channels)
+      action->add_channel(ch);
+    return action;
   }
 
   static dynamic_ptr make_button_action(const std::string& name, bison::key_t control, const std::vector<bison::key_t>& channels) {
@@ -382,4 +401,153 @@ TEST_F(InputManagerTest, CoreCapabilityReachableViaGenericBisonDispatch) {
   disable_params["name"_key] = std::string{"Player"};
   input_dyn.call("disable_action_map"_key, disable_params);
   EXPECT_FALSE(input_dyn.call("is_action_map_enabled"_key, enable_params).get_as<bool>("value"_key, false));
+}
+
+// ── multitouch: raw touch0..touch3 controls ─────────────────────────────
+
+TEST_F(InputManagerTest, RawTouchControlsDriveButtonAndAxis2DActions) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Touch0Down", bison::key_t{"touch0_down"}, {"on_touch0_down"_key}));
+  auto move = dynamic::instantiate<genie::input_action>("genie"_key, "InputAction"_key);
+  (*move)["name"_key] = "TouchDrag";
+  (*move)["kind"_key] = "axis2d"_key;
+  move->add_binding(bison::key_t{0U}, make_device_binding("touch"_key, bison::key_t{"touch0_x"}, "x"_key));
+  move->add_binding(bison::key_t{1U}, make_device_binding("touch"_key, bison::key_t{"touch0_y"}, "y"_key));
+  move->add_channel("on_touch_drag"_key);
+  map->add_action(move);
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  std::vector<genie::event> down_events, drag_events;
+  events->subscribe("on_touch0_down"_key, [&](const genie::event& e) { down_events.push_back(e); });
+  events->subscribe("on_touch_drag"_key, [&](const genie::event& e) { drag_events.push_back(e); });
+
+  input->debug_inject_touch_points({{42, 0.25f, 0.75f}});
+  input->debug_tick();
+
+  ASSERT_EQ(down_events.size(), 1u);
+  EXPECT_TRUE((*down_events[0].params)["pressed"_key].as<bool>());
+  ASSERT_EQ(drag_events.size(), 1u);
+  EXPECT_FLOAT_EQ((*drag_events[0].params)["value_x"_key].as<float>(), 0.25f);
+  EXPECT_FLOAT_EQ((*drag_events[0].params)["value_y"_key].as<float>(), 0.75f);
+
+  input->debug_inject_touch_points({});
+  input->debug_tick();
+  ASSERT_EQ(down_events.size(), 2u);
+  EXPECT_FALSE((*down_events[1].params)["pressed"_key].as<bool>());
+}
+
+TEST_F(InputManagerTest, SecondTouchGetsIndependentSlot) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Touch1Down", bison::key_t{"touch1_down"}, {"on_touch1_down"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  input->debug_inject_touch_points({{1, 0.1f, 0.1f}, {2, 0.9f, 0.9f}});
+  input->debug_tick();
+  EXPECT_TRUE(input->action_pressed("Touch1Down"));
+}
+
+// ── accelerometer ────────────────────────────────────────────────────────
+
+TEST_F(InputManagerTest, AccelerometerControlsDriveAnAxis1DAction) {
+  auto map = make_map("Player");
+  auto action = dynamic::instantiate<genie::input_action>("genie"_key, "InputAction"_key);
+  (*action)["name"_key] = "TiltForward";
+  (*action)["kind"_key] = "axis1d"_key;
+  (*action)["deadzone"_key] = 0.0f;
+  action->add_binding(bison::key_t{0U}, make_device_binding("accelerometer"_key, bison::key_t{"accel_y"}));
+  action->add_channel("on_tilt"_key);
+  map->add_action(action);
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  input->debug_set_axis_value(bison::key_t{"accel_y"}, 0.6f);
+  input->debug_tick();
+  EXPECT_FLOAT_EQ(input->action_value("TiltForward"), 0.6f);
+}
+
+// ── web ingestion ────────────────────────────────────────────────────────
+
+TEST_F(InputManagerTest, IngestWebTouchSamplesDriveButtonControlOnRealTick) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Touch0Down", bison::key_t{"touch0_down"}, {"on_touch0_down"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  std::vector<genie::event> received;
+  events->subscribe("on_touch0_down"_key, [&](const genie::event& e) { received.push_back(e); });
+
+  input->ingest_web_touch_samples({{7, 0.2f, 0.3f, /*down=*/true}});
+  input->tick(); // a real tick -- exercises sample_real_sdl()'s web-merge path
+  ASSERT_EQ(received.size(), 1u);
+  EXPECT_TRUE((*received[0].params)["pressed"_key].as<bool>());
+
+  input->ingest_web_touch_samples({{7, 0.2f, 0.3f, /*down=*/false}});
+  input->tick();
+  ASSERT_EQ(received.size(), 2u);
+  EXPECT_FALSE((*received[1].params)["pressed"_key].as<bool>());
+}
+
+TEST_F(InputManagerTest, IngestWebMotionSampleDrivesAccelerometerControlOnRealTick) {
+  auto map = make_map("Player");
+  auto action = dynamic::instantiate<genie::input_action>("genie"_key, "InputAction"_key);
+  (*action)["name"_key] = "TiltForward";
+  (*action)["kind"_key] = "axis1d"_key;
+  (*action)["deadzone"_key] = 0.0f;
+  action->add_binding(bison::key_t{0U}, make_device_binding("accelerometer"_key, bison::key_t{"accel_x"}));
+  action->add_channel("on_tilt"_key);
+  map->add_action(action);
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  input->ingest_web_motion_sample({0.42f, -0.1f, 9.8f});
+  input->tick();
+  EXPECT_FLOAT_EQ(input->action_value("TiltForward"), 0.42f);
+}
+
+// ── gestures ─────────────────────────────────────────────────────────────
+
+TEST_F(InputManagerTest, TapGestureActionEmitsOnQuickShortTouch) {
+  auto map = make_map("Player");
+  map->add_action(make_gesture_action("TapAction", bison::key_t{"tap"}, {"on_tap"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  std::vector<genie::event> received;
+  events->subscribe("on_tap"_key, [&](const genie::event& e) { received.push_back(e); });
+
+  input->debug_inject_touch_points({{1, 0.5f, 0.5f}});
+  input->debug_tick();
+  EXPECT_TRUE(received.empty());
+
+  input->debug_advance_time(std::chrono::milliseconds(100));
+  input->debug_inject_touch_points({});
+  input->debug_tick();
+
+  ASSERT_EQ(received.size(), 1u);
+  EXPECT_EQ((*received[0].params)["phase"_key].as<bison::key_t>().id, "performed"_key.id);
+  EXPECT_FLOAT_EQ((*received[0].params)["x"_key].as<float>(), 0.5f);
+}
+
+TEST_F(InputManagerTest, PinchGestureActionEmitsScaleAsFingersSeparate) {
+  auto map = make_map("Player");
+  map->add_action(make_gesture_action("PinchAction", bison::key_t{"pinch"}, {"on_pinch"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+
+  std::vector<genie::event> received;
+  events->subscribe("on_pinch"_key, [&](const genie::event& e) { received.push_back(e); });
+
+  input->debug_inject_touch_points({{1, 0.4f, 0.5f}, {2, 0.6f, 0.5f}});
+  input->debug_tick();
+  ASSERT_EQ(received.size(), 1u);
+  EXPECT_EQ((*received[0].params)["phase"_key].as<bison::key_t>().id, "started"_key.id);
+
+  input->debug_advance_time(std::chrono::milliseconds(20));
+  input->debug_inject_touch_points({{1, 0.3f, 0.5f}, {2, 0.7f, 0.5f}});
+  input->debug_tick();
+  ASSERT_EQ(received.size(), 2u);
+  EXPECT_EQ((*received[1].params)["phase"_key].as<bison::key_t>().id, "performed"_key.id);
+  EXPECT_NEAR((*received[1].params)["scale"_key].as<float>(), 2.0f, 1e-4f);
 }

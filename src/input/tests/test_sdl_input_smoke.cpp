@@ -45,3 +45,31 @@ TEST(SDLInputSmokeTest, GamepadEnumerationReportsSaneCountOnACIBox) {
     SDL_free(ids);
   SDL_QuitSubSystem(SDL_INIT_EVENTS | SDL_INIT_GAMEPAD);
 }
+
+TEST(SDLInputSmokeTest, TouchDeviceEnumerationReportsSaneCountOnACIBox) {
+  ASSERT_TRUE(SDL_InitSubSystem(SDL_INIT_EVENTS));
+  int count = 0;
+  SDL_TouchID* devices = SDL_GetTouchDevices(&count);
+  // No real touchscreen attached in CI -- 0 is expected, but any
+  // non-negative count (and no crash) is what this test actually pins
+  // down; input_manager.cpp's sample_touch_from_sdl() relies on this
+  // never crashing headlessly.
+  EXPECT_GE(count, 0);
+  if (devices)
+    SDL_free(devices);
+  SDL_QuitSubSystem(SDL_INIT_EVENTS);
+}
+
+TEST(SDLInputSmokeTest, SensorSubsystemInitsAndEnumeratesHeadlessly) {
+  ASSERT_TRUE(SDL_InitSubSystem(SDL_INIT_EVENTS | SDL_INIT_SENSOR));
+  int count = 0;
+  SDL_SensorID* sensors = SDL_GetSensors(&count);
+  // No real accelerometer attached in CI -- 0 is expected, but any
+  // non-negative count (and no crash) is what this test actually pins
+  // down; input_manager.cpp's sample_accelerometer_from_sdl() relies on
+  // this never crashing headlessly.
+  EXPECT_GE(count, 0);
+  if (sensors)
+    SDL_free(sensors);
+  SDL_QuitSubSystem(SDL_INIT_EVENTS | SDL_INIT_SENSOR);
+}
