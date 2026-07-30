@@ -136,6 +136,68 @@ git -C d:/github/wish commit -m "..."
 Step 1 must come before step 2 so the new SHA is available on the remote when wish is
 eventually pushed.
 
+## Automation: debugging and testing genie's UI/rendering
+
+genie reuses wish's optional automation module (`extern/wish/src/automation/`,
+gated by `WISH_ENABLE_AUTOMATION`, requires `WISH_ENABLE_WEB=ON`) through its
+own `web_deferred_renderer` backend (`--renderer web_deferred`, DESIGN.md
+§12.10). It lets an agent *see and drive* the running genie app instead of
+reasoning about render code and guessing at runtime state: query the live
+widget tree, take a real screenshot of exactly what the GPU/WebGL2 pipeline
+produced, and inject mouse/keyboard input. Full protocol/architecture:
+`extern/wish/src/automation/DESIGN.md`; the agent-facing usage patterns
+(gotchas, workflows, Python API table) are in `extern/wish/CLAUDE.md`'s own
+"Automation" section — read that first, this section only covers what's
+genie-specific.
+
+**Use this whenever you are debugging a visual/rendering bug (e.g. a flip,
+wrong color, misplaced widget), verifying a render fix, or writing an e2e
+regression test** — a screenshot of the real WebGL2 output is much stronger
+evidence than re-reading `genie_ui_renderer.cpp` and reasoning about clip-space
+math by hand.
+
+### Key difference from a generic wish app
+
+genie fuses server and client into one process (`genie::standalone`,
+`app/main.cpp`) — there is no separate RMI client to instantiate a form.
+Launching the binary itself already builds and renders the demo scene, so
+`AutomationClient.launch(server_cmd=[...])` is enough on its own; skip the
+"second RMI client" workflow described in `extern/wish/CLAUDE.md`.
+
+### Build and run
+
+```sh
+cmake -S . -B build -DWISH_ENABLE_AUTOMATION=ON   # GENIE_ENABLE_WEB_DEFERRED
+                                                    # and WISH_ENABLE_WEB already
+                                                    # default ON (see CMakeLists.txt)
+cmake --build build --target genie
+```
+
+```python
+from wish.automation import AutomationClient   # extern/wish/bindings/python on sys.path
+
+with AutomationClient.launch(server_cmd=[
+        "build/app/genie", "--renderer", "web_deferred", "--web_port", "8099"]) as ui:
+    tree = ui.get_tree()
+    png = ui.screenshot()                 # exactly what web_deferred_renderer produced
+    ui.click("some.dot.path")             # e.g. the "Render Mode" combo, "Wireframe" toggle
+```
+
+`--renderer web_deferred`'s `render_mode` dispatch (`render_viewport()`,
+`src/imgui/genie_ui_renderer.cpp`) is the same Forward/Deferred switch exposed
+in the SDL3 GPU window's own "Render Mode" dropdown — toggle it the same way
+via `click()` to reproduce a bug reported against either backend, since both
+paths share `render_viewport_forward()`/`render_viewport_deferred()`.
+
+### Playwright/browser setup in this environment
+
+`playwright` (Python package) is already installed; a headless Chromium is
+already configured. Screenshotting genie's window does **not** need a real X
+server, Xvfb, or ImageMagick's `import` — those were dead ends tried before
+finding this section (Xvfb's unix-socket dir is read-only in this container,
+and `import` hangs/mis-parses `-window root` here). Always prefer
+`AutomationClient.screenshot()` over any of those for this repo.
+
 ## Claude Code Assist Behavioral Rules for This Repo
 
 - Do not introduce broad stylistic rewrites.

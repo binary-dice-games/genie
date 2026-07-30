@@ -2841,8 +2841,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   }
   float gamma = node.get_as<float>("gamma"_key, 1.0f);
   ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
+  // to_clip() above flips world Y into GL/Vulkan's Y-up clip-space convention
+  // for the GPU passes, but ImGui's Image draws in Y-down screen space with
+  // UV (0,0) at the top-left -- undo that flip here (the one place the
+  // composited texture actually reaches the screen) so this is the single
+  // flip in the chain instead of zero.
   ImGui::ImageWithBg(
-      composite_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+      composite_tex, ImVec2(float(width), float(height)), ImVec2(0, 1), ImVec2(1, 0), ImVec4(0, 0, 0, 0), tint_col);
 
   // Grid + wireframe overlays -- see render_viewport_forward()'s identical
   // call site (right after its own composite) for the shared rationale.
