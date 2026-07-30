@@ -2,7 +2,9 @@
 
 Layered on bison's own Python bindings (vendored at
 ``extern/wish/extern/bison/bindings/python``): scenes and everything inside
-them are plain ``bison.Dynamic`` instances -- see :mod:`bison` for their API.
+them are plain ``bison.Dynamic`` instances -- see :mod:`bison` for their API,
+including ``bison::key_t``-typed fields (e.g. every scene object's ``"id"``)
+via ``Dynamic.set_key()``/plain item access.
 
 Quick start::
 
@@ -15,14 +17,12 @@ Quick start::
         print(scene.size())   # 0 -- an empty, freshly-created scene
 """
 
-from .session import GenieError, GenieObject, Session, find_object, get_key_field, key, set_key_field
+from .session import GenieError, GenieObject, Session, find_object, key
 
 __all__ = [
     "Session",
     "GenieObject",
     "GenieError",
     "key",
-    "set_key_field",
-    "get_key_field",
     "find_object",
 ]

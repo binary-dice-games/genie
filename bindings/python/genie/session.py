@@ -4,8 +4,10 @@ Layered on bison's own Python bindings (vendored at
 ``extern/wish/extern/bison/bindings/python``): scenes and everything inside
 them (layers, objects, components) are returned here as plain
 ``bison.Dynamic`` instances (``__getitem__``/``__setitem__``/``call()`` all
-work unchanged), since genie's shared library re-exports the bison C ABI
-alongside its own -- see :mod:`genie._native`.
+work unchanged, including ``bison::key_t``-typed fields such as every scene
+object's ``"id"`` -- see :meth:`bison.Dynamic.set_key`), since genie's shared
+library re-exports the bison C ABI alongside its own -- see
+:mod:`genie._native`.
 
 Quick start::
 
@@ -23,10 +25,10 @@ from typing import Any, Optional
 
 from . import _native as _n
 from bison import Dynamic
-from bison.dynamic import BisonError, key
+from bison.dynamic import key
 from bison.rmi import _as_params
 
-__all__ = ["GenieError", "Session", "GenieObject", "key", "set_key_field", "get_key_field", "find_object"]
+__all__ = ["GenieError", "Session", "GenieObject", "key", "find_object"]
 
 
 class GenieError(RuntimeError):
@@ -50,41 +52,6 @@ def _check(rc: int, context: str = "", last_error=None) -> None:
         raise GenieError(rc, context, last_error() if last_error else "")
 
 
-# ─── bison::key_t-typed field access ─────────────────────────────────────────
-#
-# bison.Dynamic's __setitem__/__getitem__ (bindings/python/bison/dynamic.py in
-# the bison repo) has no case for a field the C++ side declares as
-# `bison::key_t` (e.g. every scene object's "id") -- a plain Python `int`
-# there is always written/read as an int32 field (bison_set_int/get_int), a
-# different bison field-variant type than key_t. Use these two module-level
-# helpers instead wherever a key_t-typed field is involved, built on the
-# bison_set_key/bison_get_key signatures genie._native supplements bison's
-# own binding with (see that module's docstring).
-
-
-def set_key_field(obj: Dynamic, name: str, value: Any) -> None:
-    """Set a ``bison::key_t``-valued field on *obj* (e.g. an object's ``"id"``).
-
-    *value* is either an already-hashed int (e.g. from :func:`key` or a
-    previous :func:`get_key_field`) or a name string to hash.
-    """
-    lib = _n.get_lib()
-    v = value if isinstance(value, int) else key(str(value))
-    rc = lib.bison_set_key(obj._handle, key(name), v)
-    if rc != 0:  # bison_error's BISON_OK
-        raise BisonError(rc, f"set_key_field[{name}]")
-
-
-def get_key_field(obj: Dynamic, name: str) -> Optional[int]:
-    """Read a ``bison::key_t``-valued field on *obj*, as its raw hash, or
-    ``None`` if the field isn't key_t-typed (or isn't set)."""
-    lib = _n.get_lib()
-    out = _n.Hash(0)
-    if lib.bison_get_key(obj._handle, key(name), ctypes.byref(out)) != 0:  # bison_error's BISON_OK
-        return None
-    return out.value
-
-
 def find_object(scene: Dynamic, obj_id: Any) -> Optional[Dynamic]:
     """O(1) lookup of an object inside *scene* by its stable ``"id"`` field.
 
@@ -94,8 +61,9 @@ def find_object(scene: Dynamic, obj_id: Any) -> Optional[Dynamic]:
     after :meth:`Session.load_scene`/:meth:`Session.find_scene` -- loading
     reindexes automatically).
 
-    *obj_id* is either an already-hashed int (e.g. from :func:`key` or
-    :func:`get_key_field`) or a name string to hash.
+    *obj_id* is either an already-hashed int (e.g. from :func:`key`, or read
+    back from an object's own ``"id"`` field via plain item access -- see
+    :meth:`bison.Dynamic.set_key`) or a name string to hash.
     """
     lib = _n.get_lib()
     hashed = obj_id if isinstance(obj_id, int) else key(str(obj_id))

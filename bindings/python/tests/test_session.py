@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from bison import Dynamic
 from bison import instantiate as bison_instantiate
-from genie import GenieError, Session, find_object, get_key_field, key, set_key_field
+from genie import GenieError, Session, find_object, key
 from genie.session import _n
 
 
@@ -49,6 +49,21 @@ class TestKeyHashing(unittest.TestCase):
         from bison.dynamic import key as bison_dynamic_key
 
         self.assertIs(key, bison_dynamic_key)
+
+    def test_key_typed_fields_work_via_plain_bison_dynamic(self):
+        # bison_set_key/get_key/add_field_key are core bison_c.h entry
+        # points, not something genie's own binding has to add on top --
+        # any bison.Dynamic instantiated through genie (e.g. via
+        # bison.instantiate()) already has Dynamic.set_key()/item-access
+        # fallback for free, once genie._native.get_lib() has bound the
+        # shared library (see genie/_native.py's module docstring).
+        with Session():  # ensures the shared library is loaded
+            d = Dynamic()
+            try:
+                d.set_key("id", "hero")
+                self.assertEqual(d["id"], key("hero"))
+            finally:
+                d.release()
 
 
 class TestSessionLifecycle(unittest.TestCase):
@@ -112,7 +127,7 @@ class TestSceneRoundTrip(unittest.TestCase):
             hero = bison_instantiate("Object", "genie")
             hero["name"] = "Hero"
             hero_id = key("hero")
-            set_key_field(hero, "id", hero_id)
+            hero.set_key("id", hero_id)
 
             layer.call("add_object", _params(name="Hero", object=hero))
             scene.call("add_layer", _params(name="L", layer=layer))
@@ -127,7 +142,7 @@ class TestSceneRoundTrip(unittest.TestCase):
 
             found_hero = reloaded["layers"]["L"]["objects"]["Hero"]
             self.assertEqual(found_hero["name"], "Hero")
-            self.assertEqual(get_key_field(found_hero, "id"), hero_id)
+            self.assertEqual(found_hero["id"], hero_id)
 
             found_by_id = find_object(reloaded, hero_id)
             self.assertIsNotNone(found_by_id)
@@ -148,7 +163,7 @@ class TestSceneRoundTrip(unittest.TestCase):
             obj = bison_instantiate("Object", "genie")
             obj["name"] = "Solo"
             obj_id = key("solo")
-            set_key_field(obj, "id", obj_id)
+            obj.set_key("id", obj_id)
 
             layer = bison_instantiate("Layer", "genie")
             layer.call("add_object", _params(name="Solo", object=obj))

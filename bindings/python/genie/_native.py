@@ -6,26 +6,16 @@ genie's ABI is layered directly on bison's, the same way wish's is: the
 src/server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library),
 so this module locates that one library and reuses
 :func:`bison._native._setup_signatures` to bind every ``bison_*``/``rmi_*``
-entry point, then layers the ``genie_*`` entry points on top of the same
-handle. This is also why ``bison.Dynamic`` works unmodified against genie's
-``bison_handle`` values -- they are the exact same C ABI type, exported from
-the exact same library (see :mod:`genie.session` for how
+entry point (including ``bison_set_key``/``bison_get_key``/
+``bison_add_field_key``, bison's own support for ``bison::key_t``-typed
+fields such as every scene object's ``"id"`` -- see
+:meth:`bison.Dynamic.set_key`), then layers the ``genie_*`` entry points on
+top of the same handle. This is also why ``bison.Dynamic`` works unmodified
+against genie's ``bison_handle`` values -- they are the exact same C ABI
+type, exported from the exact same library (see :mod:`genie.session` for how
 ``genie_object_handle`` -- a plain ``rmi_proxy_handle`` reused for its
 thread-safe, session-queued dispatch, never anything remote/serialized --
 is wrapped instead).
-
-One supplement beyond what :func:`bison._native._setup_signatures` already
-provides: ``bison_set_key``/``bison_get_key``/``bison_add_field_key`` were
-added to ``bison_c.h`` specifically to support genie's ``bison::key_t``-typed
-fields (e.g. every scene object's ``"id"``, see src/server/DESIGN.md's "Two
-bison-side fixes this surface depends on"), after bison's own Python binding
-last had its signature table updated -- so bison's ``_native.py`` doesn't
-declare them yet. Rather than reimplement (or wait to patch) bison's own
-binding, this module declares the three missing signatures directly on the
-shared ``lib`` object here, exactly the way ``_setup_genie_signatures``
-already layers ``genie_*`` entries on top of the same object -- see
-:mod:`genie.session`'s ``set_key_field``/``get_key_field`` for the Python
-surface built on them.
 """
 
 import ctypes
@@ -118,25 +108,9 @@ def get_lib() -> ctypes.CDLL:
                 path = _find_library()
                 os.environ.setdefault("BISON_LIB", path)
                 lib = _bison_native.get_lib()  # binds every bison_*/rmi_* signature
-                _setup_key_field_signatures(lib)
                 _setup_genie_signatures(lib)
                 _lib = lib
     return _lib
-
-
-def _setup_key_field_signatures(lib: ctypes.CDLL) -> None:
-    """Declare the ``bison_*_key`` signatures bison's own binding doesn't
-    provide yet -- see the module docstring."""
-    P = ctypes.POINTER
-
-    lib.bison_set_key.restype = _bison_native.Error
-    lib.bison_set_key.argtypes = [Handle, Hash, Hash]
-
-    lib.bison_get_key.restype = _bison_native.Error
-    lib.bison_get_key.argtypes = [Handle, Hash, P(Hash)]
-
-    lib.bison_add_field_key.restype = _bison_native.Error
-    lib.bison_add_field_key.argtypes = [Handle, Hash, Hash, P(_bison_native.CAttributes)]
 
 
 def _setup_genie_signatures(lib: ctypes.CDLL) -> None:

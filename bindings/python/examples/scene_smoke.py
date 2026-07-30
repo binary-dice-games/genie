@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from bison import Dynamic
 from bison import instantiate as bison_instantiate
-from genie import Session, find_object, get_key_field, key, set_key_field
+from genie import Session, find_object, key
 
 
 def _params(**fields) -> Dynamic:
@@ -48,7 +48,7 @@ def main() -> None:
         hero = bison_instantiate("Object", "genie")
         hero["name"] = "Hero"
         hero_id = key("hero")
-        set_key_field(hero, "id", hero_id)
+        hero.set_key("id", hero_id)
 
         layer.call("add_object", _params(name="Hero", object=hero))
         scene.call("add_layer", _params(name="L", layer=layer))
@@ -64,7 +64,7 @@ def main() -> None:
         # ── Walk the reloaded tree by name: layers -> "L" -> objects -> "Hero" ──
         found_hero = reloaded["layers"]["L"]["objects"]["Hero"]
         assert found_hero["name"] == "Hero", "Hero name round-tripped"
-        assert get_key_field(found_hero, "id") == hero_id, "Hero id round-tripped"
+        assert found_hero["id"] == hero_id, "Hero id round-tripped"
 
         # find_object() (id-based, O(1) index lookup) resolves to the same object.
         found_by_id = find_object(reloaded, hero_id)
@@ -74,7 +74,7 @@ def main() -> None:
         sidekick = bison_instantiate("Object", "genie")
         sidekick["name"] = "Sidekick"
         sidekick_id = key("sidekick")
-        set_key_field(sidekick, "id", sidekick_id)
+        sidekick.set_key("id", sidekick_id)
 
         found_hero.call("add_child", _params(name="Sidekick", child=sidekick))
 

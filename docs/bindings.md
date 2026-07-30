@@ -125,19 +125,17 @@ also why scenes and everything inside them come back as plain
 [extern/wish/extern/bison/docs/bindings.md](../extern/wish/extern/bison/docs/bindings.md)
 for their API.
 
-One supplement: `bison_set_key`/`bison_get_key`/`bison_add_field_key` were
-added to `bison_c.h` specifically for genie's `bison::key_t`-typed fields
-(an object's `"id"`, see [src/server/DESIGN.md](../src/server/DESIGN.md)'s
-"Two bison-side fixes this surface depends on"), after bison's own Python
-binding's signature table was last updated, so `bison.Dynamic` doesn't
-expose them yet. `genie/_native.py` declares the three missing signatures
-directly on the shared library object (the same way it layers `genie_*`
-signatures on top), and `genie.set_key_field()`/`get_key_field()`
-(`bindings/python/genie/session.py`) are the Python surface built on them --
-use these instead of plain item access (`obj["id"] = ...`) for any
-`key_t`-typed field, since a plain Python `int` there would otherwise be
-written as a different bison field-variant type (`int32`, via
-`bison_set_int`).
+`bison_set_key`/`bison_get_key`/`bison_add_field_key` -- bison's C ABI
+support for `bison::key_t`-typed fields (an object's `"id"`, see
+[src/server/DESIGN.md](../src/server/DESIGN.md)'s "Two bison-side fixes this
+surface depends on") -- come along for free as part of reusing bison's own
+Python binding: `Dynamic.set_key(name, value)` writes one (a plain Python
+`int` handed to `obj["id"] = ...` is always written as a different bison
+field-variant type, `int32`, since there's no way to tell the two apart from
+the value alone), and plain item access (`obj["id"]`) reads one back
+automatically once the other field types have all failed by type mismatch --
+see [extern/wish/extern/bison/docs/bindings.md](../extern/wish/extern/bison/docs/bindings.md)
+for the full `Dynamic` API.
 
 Field/method names are hashed through `genie.key()`, which *is*
 `bison.dynamic.key()` (the same `functools.lru_cache`-memoized function, not
