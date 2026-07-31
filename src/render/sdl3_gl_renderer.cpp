@@ -380,6 +380,18 @@ gpu_target_group sdl3_gl_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
 
   GLbitfield clear_mask = desc.load_existing_color ? 0 : GL_COLOR_BUFFER_BIT;
   if (!desc.depth_source && group.depth_texture) {
+    // glClear(GL_DEPTH_BUFFER_BIT) is a silent no-op whenever GL_DEPTH_WRITEMASK
+    // is currently false -- and draw_gpu() leaves it false as global GL state
+    // after any depth_write=false pipeline draws (the lighting/particle
+    // passes both set one). Without this, the *next* frame's geometry pass
+    // clear here would be swallowed, leaving the depth buffer holding the
+    // previous frame's already-written values: new geometry then depth-tests
+    // (GL_LESS) against stale-but-often-identical depth, failing outright for
+    // an unchanged scene (nothing redrawn -> black) or against spatially
+    // stale values once the camera moves (partially-failing tests -> the
+    // "corrupted meshes" artifact). glDepthMask only needs to be true for the
+    // clear itself; draw_gpu() sets the correct mask again before every draw.
+    glDepthMask(GL_TRUE);
     glClearDepth(1.0);
     clear_mask |= GL_DEPTH_BUFFER_BIT;
   }
