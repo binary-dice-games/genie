@@ -559,8 +559,16 @@ int main(int argc, char** argv) {
     nav_mesh_editor.set(std::move(params)).get();
   }
 
+  // Drains any editor_manager selection/scene-changed event not already
+  // picked up by some editor widget's own on_event() -- e.g. Viewport
+  // click-to-select, which has no widget event of its own to piggyback a
+  // dispatch() on (see genie::standalone::pump_editor_events()'s doc
+  // comment). Without this, clicking an object directly in the Viewport
+  // would select it, but the Hierarchy window/Inspector wouldn't show that
+  // selection until the user separately interacted with one of them.
   while (!game.should_quit()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    game.pump_editor_events();
   }
 
   game.stop();

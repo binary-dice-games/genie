@@ -66,6 +66,31 @@ class standalone : public wish::standalone {
    */
   void start();
 
+  /**
+   * @brief Drain and deliver any pending `editor_manager` events
+   *        (`"on_editor_scene_changed"_key`/`"on_editor_select_object"_key`).
+   *
+   * `editor_manager::select()`/`execute()` (etc.) only *enqueue* an event
+   * (`event_manager::send()`) -- delivery normally happens only when some
+   * editor UI component's own `on_event()` runs and calls `dispatch()`
+   * afterward (see `src/editor/DESIGN.md` §2's "Known limitation"). A
+   * mutation triggered from outside any editor widget's own event -- e.g.
+   * `Viewport` click-to-select (`genie_ui_renderer.cpp`'s
+   * `try_select_object_at()`) -- has no such widget event of its own, so
+   * without this, its selection change would sit undelivered until the user
+   * happened to click something in the Hierarchy window.
+   *
+   * Safe to call from outside any render/dispatch context (e.g. the host
+   * app's own idle loop, once per iteration): briefly acquires the session's
+   * write lock to read `event_manager`, then calls `dispatch()` after
+   * releasing it -- the same "lock only long enough to grab the pointer,
+   * dispatch outside the lock" pattern `hierarchy_window::on_event()` uses,
+   * so a subscriber (e.g. `hierarchy_window::refresh_from_scene()`)
+   * re-acquiring the write lock for its own update never deadlocks.
+   * A no-op before the session exists or if no event is pending.
+   */
+  void pump_editor_events();
+
  protected:
   /**
    * @brief Returns session-aware objects for genie's own session-scoped

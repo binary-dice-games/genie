@@ -314,6 +314,36 @@ TEST_F(HierarchyWindowTest, UndoingACreateAndThenPumpingDispatchRefreshesTheRowL
   EXPECT_EQ(table_row_count(), 1u);
 }
 
+// ── External (non-widget-triggered) selection changes ───────────────────────
+
+// Mirrors the Viewport's click-to-select path (genie_ui_renderer.cpp's
+// try_select_object_at()): a selection change made directly through
+// editor_manager, not via any Hierarchy window widget event, so nothing
+// calls hierarchy_window::on_event()'s own dispatch(). Without
+// genie::standalone::pump_editor_events() (called from app/main.cpp's idle
+// loop in production), this change would sit undelivered until the user
+// separately interacted with the Hierarchy window.
+TEST_F(HierarchyWindowTest, ExternalSelectionChangeIsSyncedByPumpEditorEvents) {
+  click_create(); // row 1, selected via its own on_event()-driven dispatch
+  ASSERT_EQ(table_row_count(), 2u);
+
+  auto it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.1");
+  ASSERT_NE(it, ctx_->ui_objects.end());
+  EXPECT_TRUE((*it->second)["selected"_key].as<bool>());
+
+  // Clear the selection directly through editor_manager -- enqueues
+  // "on_editor_select_object" but dispatches nothing.
+  ctx_->editor_manager->clear_selection();
+  it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.1");
+  ASSERT_NE(it, ctx_->ui_objects.end());
+  EXPECT_TRUE((*it->second)["selected"_key].as<bool>()); // stale -- not yet delivered
+
+  sa_->pump_editor_events();
+  it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.1");
+  ASSERT_NE(it, ctx_->ui_objects.end());
+  EXPECT_FALSE((*it->second)["selected"_key].as<bool>()); // now synced
+}
+
 // ── Multi-selection ───────────────────────────────────────────────────────────
 
 TEST_F(HierarchyWindowTest, PlainClickReplacesTheWholeSelectionWithOneRow) {

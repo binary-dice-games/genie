@@ -20,6 +20,19 @@ std::unique_ptr<bison::rmi::context> standalone::on_create_context(bison::key_t 
   return std::make_unique<genie::context>(session_id);
 }
 
+void standalone::pump_editor_events() {
+  auto sync_ctx = session_context_ptr();
+  if (!sync_ctx)
+    return;
+  event_manager_ptr em;
+  {
+    auto sess = wish::context_wlock{*sync_ctx};
+    em = static_cast<context&>(*sess).event_manager;
+  }
+  if (em)
+    em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key});
+}
+
 void standalone::on_session_created(wish::context& s) {
   auto& gs = static_cast<context&>(s);
   gs.asset_manager = asset_manager::instantiate(gs.resource_dir, session_context_ptr());

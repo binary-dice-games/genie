@@ -319,3 +319,4 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/building.md](docs/building.md) | Prerequisites, CMake options, platform notes. |
 | [docs/examples.md](docs/examples.md) | Running the `genie` app. |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
+| [docs/known-issues.md](docs/known-issues.md) | Confirmed but unresolved bugs, with reproduction notes. |

@@ -253,27 +253,32 @@ subscriber does a full refresh rather than interpreting a diff) after
 `{scene_name, object_id}`, or a null payload meaning "selection cleared")
 after `select()`/`toggle_selection()`/`set_selection()`/`clear_selection()`.
 
-**Dispatch is driven by `hierarchy_window::on_event()`**, not by any
-per-frame render pump: `render_viewport()` runs *inside* `render_session()`'s
-`context_wlock`, and the handler both editor channels ultimately drive
-(`refresh_from_scene()`) needs to acquire that same lock to rebuild
-`ui_objects`/`children` — dispatching from inside a render function would
-be a same-thread re-lock of a non-recursive `std::shared_mutex`. Instead,
-`hierarchy_window::on_event()` calls `dispatch()` itself, *after* releasing
-its own session-lock scope (mirrors how `FileDialog`'s own handlers mutate
-`ui_objects` only after a scoped lock ends). Every other editor window's
-`on_event()` follows the identical pattern.
+**Dispatch has two drivers.** `hierarchy_window::on_event()` calls
+`dispatch()` itself, *after* releasing its own session-lock scope (mirrors
+how `FileDialog`'s own handlers mutate `ui_objects` only after a scoped lock
+ends) — every other editor window's `on_event()` follows the identical
+pattern, and this is still what delivers an event triggered by an editor
+widget's own click. But a mutation triggered from *outside* any editor
+widget's own event — e.g. `Viewport` click-to-select
+(`try_select_object_at()`, `genie_ui_renderer.cpp`) — has no widget click of
+its own to piggyback a `dispatch()` on. `render_viewport()` runs *inside*
+`render_session()`'s `context_wlock`, and the handler both editor channels
+ultimately drive (`refresh_from_scene()`) needs to acquire that same lock to
+rebuild `ui_objects`/`children` — dispatching from inside a render function
+would be a same-thread re-lock of a non-recursive `std::shared_mutex`, so
+`render_viewport()` cannot dispatch its own selection change either.
 
-**Known limitation**: because dispatch is driven only from
-`hierarchy_window::on_event()`, editor events drain only when *some*
-editor UI component's own event fires (e.g. a button click), not on every
-render frame. In practice this is invisible — the same click that mutates
-the scene is what triggers the dispatch that refreshes it — but a
-component that mutates state from somewhere other than its own
-`on_event()` (a timer, a call from the host application through the C ABI)
-would need either to trigger
-its own `dispatch()` after releasing its lock, or a genuine
-per-session-per-frame hook independent of any single widget's event.
+This is what `genie::standalone::pump_editor_events()` (`src/standalone/`)
+is for: a genuine per-session-per-frame hook, independent of any single
+widget's event, callable from outside any render/dispatch context. It
+acquires the write lock only long enough to read `event_manager`, then
+calls `dispatch()` after releasing it — the same pattern
+`hierarchy_window::on_event()` uses. `app/main.cpp`'s own idle loop calls it
+once per iteration (~60 Hz), so a Viewport click-to-select reaches the
+Hierarchy window/Inspector within a frame or two, the same as a Hierarchy
+row click does. Any future non-widget-triggered mutation (a timer, a call
+from the host application through the C ABI) is covered by the same hook —
+it does not need its own dispatch path.
 
 ## 3. Hierarchy window
 
