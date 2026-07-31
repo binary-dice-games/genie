@@ -348,6 +348,36 @@ void build_demo_scene(genie::context& gs) {
   gs.scene_manager->load("demo_scene.bin", "Demo"_key);
 }
 
+// Registers a full-viewport DockSpaceViewport (wish's own docking host
+// element, src/ui/ui_elements/docking.cpp) as its own top-level object, so
+// every other top-level Window this app creates -- the demo viewport window
+// below, plus HierarchyWindow/InspectorWindow/TransformToolbar/AssetWindow/
+// NavMeshEditorWindow (main(), further down) -- can be dragged onto it and
+// docked. ImGui's docking system keys off each Window's own ImGui ID and a
+// DockSpace node existing somewhere in the frame, not off any parent/child
+// relationship in wish's UI tree (see src/editor/DESIGN.md §8), so this
+// dockspace doesn't need those windows nested as its children the way
+// wish's own examples/demo/main.cpp nests them -- it only needs to exist,
+// once, for the app to have a docking target at all. "passthru": true keeps
+// the central node's own background unrendered and click-through, so any
+// area nothing is currently docked into doesn't occlude/block whatever is
+// visually behind it.
+void build_dock_container(wish::context& s) {
+  static constexpr const char* kDockDesc = R"({
+    "type": "DockSpaceViewport",
+    "id": "genie_dockspace",
+    "passthru": true
+  })";
+
+  auto tree = wish::import_json(kDockDesc);
+  auto root = tree[""];
+
+  const bison::key_t dock_key{"__genie_dockspace"};
+  s.top_level_objects[dock_key] = root;
+  if (auto* root_iface = dynamic_cast<wish::ui_root*>(root.get()))
+    s.top_level_handlers[dock_key] = root_iface;
+}
+
 // Builds a Window containing a Viewport showing the "Demo" scene and
 // registers it as a top-level renderable object -- the same thing
 // wish::ui_template::instantiate_prototype() does for a template's cloned
@@ -359,14 +389,21 @@ void build_demo_window(wish::context& s) {
   // top edge, reading as "a toolbar at the top of the viewport" even though
   // it is its own top-level Window (see src/editor/DESIGN.md).
   //
-  // "flags": 4 is NoMove (window.cpp's EnumFlags table): without it, a
-  // click-drag inside the Viewport -- an ImGui item with no id
-  // (ImageWithBg(..., 0), see genie_ui_renderer.cpp) -- falls through to
-  // ImGui's own default "click on an id-less item drags the window"
-  // behavior, dragging this entire Window instead of (or on top of)
-  // whatever the click was actually for: camera pan, a gizmo drag, or
-  // click-to-select (src/editor/DESIGN.md §10/§11). Any window meant to
-  // host an interactively click-and-drag-driven Viewport needs this.
+  // No "flags" override here: a click-drag inside the Viewport -- an ImGui
+  // item with no id (ImageWithBg(..., 0), see genie_ui_renderer.cpp) --
+  // would otherwise fall through to ImGui's own default "click on an
+  // id-less item drags the window" behavior, dragging this entire Window
+  // instead of (or on top of) whatever the click was actually for: camera
+  // pan, a gizmo drag, or click-to-select (src/editor/DESIGN.md §5). This
+  // used to be worked around with "flags": 4 (NoMove), which also made the
+  // window impossible to move by its title bar. The three genie renderers
+  // (sdl3_gpu_renderer.cpp/sdl3_gl_renderer.cpp/web_deferred_renderer.cpp)
+  // instead set `io.ConfigWindowsMoveFromTitleBarOnly = true` at setup, so
+  // only a title-bar drag moves any window in genie -- a body click-drag
+  // (the Viewport's own content) never does, without disabling move
+  // entirely. Border-hover resize is unaffected either way, so this window
+  // (title bar drag to move, edge drag to resize) behaves exactly like
+  // every other editor window.
   static constexpr const char* kWindowDesc = R"({
     "type": "Window",
     "title": "genie -- textured quads demo",
@@ -375,7 +412,6 @@ void build_demo_window(wish::context& s) {
     "pos_x": 20,
     "pos_y": 110,
     "closable": true,
-    "flags": 4,
     "children": {
       "view": { "type": "Viewport", "scene": "Demo", "width": 800, "height": 600 }
     }
@@ -408,6 +444,7 @@ class demo_session : public genie::standalone {
     install_demo_textures(gs.resource_dir);
     install_demo_shaders(gs.resource_dir);
     build_demo_scene(gs);
+    build_dock_container(gs);
     build_demo_window(gs);
   }
 };

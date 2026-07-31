@@ -835,5 +835,39 @@ worked around in genie). Full field/event contracts live in wish's own
   `MenuButton` is registered by wish's own `register_menu()`.
 - `app/main.cpp` instantiates each window after `game.start()`, positioning
   their layouts (`pos_x`/`pos_y`) so the demo viewport, Hierarchy, Inspector,
-  Transform Tools toolbar, and Asset window don't default to overlapping —
-  there is no window docking.
+  Transform Tools toolbar, and Asset window don't default to overlapping.
+  `build_dock_container()` additionally registers a full-viewport
+  `DockSpaceViewport` (wish's own docking host, `src/ui/ui_elements/
+  docking.cpp`) as its own top-level object, giving every window above a
+  target it can be dragged onto and docked into — see "Window move/resize
+  vs. Viewport input" below for the renderer-level setup docking needs.
+
+### Window move/resize vs. Viewport input
+
+Every editor window is an ordinary wish `Window`; ImGui's own title-bar
+drag (move) and edge-hover drag (resize) work on all of them unmodified,
+*except* that the demo window's `Viewport` content is itself a
+click-and-drag surface (camera pan/zoom, the transform gizmo,
+click-to-select — §5 above). `Viewport`'s composited scene image
+(`ImageWithBg(..., 0)`, `genie_ui_renderer.cpp`) is an ImGui item with no
+id, so without countermeasures a click-drag on it falls through to ImGui's
+own default "click-drag empty window body moves the window" behavior,
+dragging the whole demo window instead of (or on top of) whatever the
+click was actually for.
+
+The fix lives at the renderer level, not on any one `Window` descriptor:
+all three of genie's own renderers (`sdl3_gpu_renderer.cpp`/
+`sdl3_gl_renderer.cpp`/`web_deferred_renderer.cpp`) set
+`io.ConfigWindowsMoveFromTitleBarOnly = true` at ImGui setup, so a
+click-drag only moves a window when it starts on the title bar —
+never from a body click, `Viewport` or otherwise. Border-hover resize is
+unaffected by this flag either way. This replaced an earlier
+per-`Window` `"flags": 4` (`NoMove`) workaround on the demo window, which
+worked but also made that one window impossible to move by its title bar;
+`ConfigWindowsMoveFromTitleBarOnly` fixes the actual conflict (body clicks
+vs. title-bar clicks) instead of disabling window movement outright.
+
+The same three renderer setup blocks also add
+`io.ConfigFlags |= ImGuiConfigFlags_DockingEnable` — off by default for
+genie's own renderers since they don't share wish's `sdl3_renderer.cpp`/
+`web_renderer.cpp` setup code, unlike a generic wish app.
