@@ -175,6 +175,12 @@ convention) — a bison method's `std::runtime_error` (or similar) must never
 propagate across the library boundary into the host application's own
 exception-handling (or exception-free) code.
 
+C++ and Python applications don't need to touch this C ABI directly —
+`bindings/cpp`/`bindings/python` wrap it in idiomatic, header-only/`ctypes`
+bindings layered on bison's own C++/Python bindings (never reimplementing
+them), mirroring wish's own `bindings/cpp`/`bindings/python`. See
+[docs/bindings.md](../../docs/bindings.md).
+
 ### Two bison-side fixes this surface depends on
 
 Building and testing this surface end-to-end (`tests/c_abi/smoke_test.c`)
