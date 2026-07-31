@@ -134,6 +134,46 @@ immediately reads the returned asset's fields/members (mirroring the
 `write_lock()` into their own accessors (following the `shader_asset`
 pattern) is the natural next step.
 
+#### 3. (Follow-up audit, real, fixed) Two more places aliased a class-level
+   `dynamic_ptr` the same way `findField()` did
+
+A follow-up audit of `bison` for other "instance shares state that should be
+independent" bugs of the same shape as #1 turned up two more real instances,
+both in `extern/bison/src/bison/bison_object.hpp`:
+
+- **`dynamic`'s copy constructor** did a shallow `fields_(that.fields_)` map
+  copy, so a `dynamic_ptr`-valued field aliased the original's nested object
+  instead of getting an independent copy — the same hazard as #1, but via
+  direct object copy-construction rather than prototype inheritance.
+  Genuinely reachable via `bison_handle_to_dynamic()`
+  (`extern/bison/src/rmi/rmi_c.cpp`), which every C-ABI binding (C#, Python
+  via ctypes, etc.) goes through to convert a caller-owned `bison_handle`
+  into a `dynamic` for an RMI call's `params`/`fields`/`projection`
+  argument — the caller keeps the original handle and is free to keep
+  mutating it after the call. **Fix:** the copy constructor now clones
+  `dynamic_ptr` fields via `clone_ptr()`, matching the class's own
+  `clone()`/`clone_into()` contract. Regression test: `bison_tests.cpp`'s
+  `DynamicTests.CopyConstructorClonesDynamicPtrField`.
+
+- **`findMethod()`'s inheritance cache** — the literal method-caching analog
+  of #1's `findField()` bug: the "slow path" caches an inherited `method`
+  into the instance's own `methods_` map, and a `method`'s `input_`/`output_`
+  parameter specs are `dynamic_ptr`, so a naive copy aliased the class
+  prototype's spec objects across every instance. Currently latent rather
+  than exploited (only the const `inputSpec()`/`outputSpec()` accessors are
+  used anywhere in bison/wish/genie today, so nothing mutates the aliased
+  spec in practice), but it is exactly the "other method that caches the
+  class value" pattern and would silently reintroduce #1's bug class the
+  moment any caller obtains a mutable reference to a method's spec. **Fix:**
+  `findMethod()` now clones `input_`/`output_` the same way `findField()`
+  clones an inherited `dynamic_ptr` field. Regression test: `bison_tests.cpp`'s
+  `InheritanceTest.InheritedMethodSpecIsClonedPerInstance`.
+
+Vector-typed fields (`std::vector<bool/int32_t/float/uint8_t>`, the other
+shape the audit specifically checked) were ruled out: unlike `dynamic_ptr`,
+`std::vector` deep-copies by value under `field`'s default copy semantics, so
+there is no aliasing mechanism there.
+
 ### How to reproduce / verify
 
 Build with ThreadSanitizer instead of (or alongside) the automation-module
