@@ -4,6 +4,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/shader_asset.hpp"
+#include "src/math/color.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <context/context.hpp>
@@ -187,6 +188,27 @@ TEST_F(asset_manager_fixture, ConcurrentLoadOfSamePathStartsOnlyOneDecode) {
   ASSERT_NE(a, nullptr);
   EXPECT_EQ(a, b);
   EXPECT_EQ(manager->debug_decode_count(), 1);
+}
+
+// Regression test for the data race confirmed via ThreadSanitizer while
+// investigating docs/known-issues.md: asset_manager::load()'s background
+// task flips "state" (under asset::write_lock()) even for a MaterialAsset,
+// whose own load_contents() is a no-op -- while the *calling* thread is
+// expected to immediately configure the freshly-returned, possibly
+// still-loading asset (e.g. app/main.cpp's set_image()/set_color() calls
+// right after load(), matching material_asset::resolved_shader()'s own
+// "still-loading" handling). Both sides must go through
+// asset::write_lock()/read_lock(); this only fails to catch a regression
+// under a non-instrumented build, but reliably flags one under
+// ThreadSanitizer (see docs/known-issues.md's repro notes).
+TEST_F(asset_manager_fixture, ConcurrentLoadAndFieldWriteOnMaterialAssetDoesNotRace) {
+  for (int i = 0; i < 50; ++i) {
+    auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+        manager->load("materials/m" + std::to_string(i) + ".mat", kMaterialAsset));
+    ASSERT_NE(mat, nullptr);
+    mat->set_image("atlas.atlas#icon", *manager);
+    mat->set_color(genie::color4{1.0f, 0.5f, 0.25f, 1.0f});
+  }
 }
 
 // ── unload() ──────────────────────────────────────────────────────────────────

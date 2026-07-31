@@ -80,26 +80,31 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
          on_complete = std::move(on_complete)] {
           decode_count->fetch_add(1, std::memory_order_relaxed);
 
-          // asset_to_update knows how to load its own kind of content
-          // (image decode for texture_asset, ...); asset_manager only
-          // orchestrates caching, scheduling, and session state.
-          bool ok = asset_to_update->load_contents(resolved_path);
-
-          key_t new_state = ok ? "loaded"_key : "failed"_key;
+          // asset_to_update->write_lock() covers load_contents() (asset_to_update
+          // knows how to load its own kind of content -- image decode for
+          // texture_asset, ...; asset_manager only orchestrates caching,
+          // scheduling, and session state) and the "state" flip below: the
+          // calling thread that got this asset back from load() is free to
+          // read its fields/members (e.g. material_asset::resolved_shader()
+          // reading a still-loading shader's "state") at any point, so every
+          // write here must run under the same lock those reads take -- see
+          // asset::write_lock()'s doc comment.
+          bool ok;
+          key_t new_state;
+          {
+            auto asset_lock = asset_to_update->write_lock();
+            ok = asset_to_update->load_contents(resolved_path);
+            new_state = ok ? "loaded"_key : "failed"_key;
+            (*asset_to_update)["state"_key] = new_state;
+          }
           if (auto sess = weak_session.lock()) {
             auto lock = wish::context_wlock{*sess};
-            (*asset_to_update)["state"_key] = new_state;
             lock->dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
-          } else {
-            // Session already torn down -- no render loop left to wake, but
-            // still record the outcome for anyone still holding this
-            // asset_ptr directly.
-            (*asset_to_update)["state"_key] = new_state;
           }
 
           // Invoked from this background worker, after `state` has settled
-          // and outside of context_wlock -- never on the thread that called
-          // load().
+          // and outside of both locks above -- never on the thread that
+          // called load().
           if (on_complete)
             on_complete(asset_to_update, ok);
 

@@ -180,11 +180,13 @@ bool shader_asset::load_contents(const std::filesystem::path& resolved_path) {
 }
 
 size_t shader_asset::param_count() const {
+  auto lk = read_lock();
   const auto* arr = findField<dynamic_ptr>("params"_key);
   return (arr && *arr) ? (*arr)->size() : 0;
 }
 
 shader_param_desc* shader_asset::param_at(size_t i) const {
+  auto lk = read_lock();
   const auto* arr = findField<dynamic_ptr>("params"_key);
   if (!arr || !*arr || i >= (*arr)->size())
     return nullptr;
@@ -195,11 +197,13 @@ shader_param_desc* shader_asset::param_at(size_t i) const {
 }
 
 size_t shader_asset::texture_count() const {
+  auto lk = read_lock();
   const auto* arr = findField<dynamic_ptr>("textures"_key);
   return (arr && *arr) ? (*arr)->size() : 0;
 }
 
 shader_texture_desc* shader_asset::texture_at(size_t i) const {
+  auto lk = read_lock();
   const auto* arr = findField<dynamic_ptr>("textures"_key);
   if (!arr || !*arr || i >= (*arr)->size())
     return nullptr;

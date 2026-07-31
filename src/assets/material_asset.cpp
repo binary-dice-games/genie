@@ -6,18 +6,27 @@
 ///        shader system section).
 #include "src/assets/material_asset.hpp"
 
+#include "src/math/field_vector_view.hpp"
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
 void material_asset::set_shader_name(const std::string& name, asset_manager& manager) {
-  (*this)["shader_name"_key] = name;
+  {
+    auto lk = write_lock();
+    (*this)["shader_name"_key] = name;
+  }
   resolved_shader_.reset();
   resolved_shader(manager);
 }
 
 shader_asset* material_asset::resolved_shader(asset_manager& manager) {
-  const auto& name = (*this)["shader_name"_key].as<std::string>();
+  std::string name;
+  {
+    auto lk = read_lock();
+    name = (*this)["shader_name"_key].as<std::string>();
+  }
   shader_asset* shader = nullptr;
   if (name.empty()) {
     resolved_shader_.reset();
@@ -27,7 +36,7 @@ shader_asset* material_asset::resolved_shader(asset_manager& manager) {
     shader = resolved_shader_.get();
   }
 
-  key_t state = shader ? shader->get_as<key_t>("state"_key, key_t{0U}) : key_t{0U};
+  key_t state = shader ? shader->state() : key_t{0U};
   if (shader != last_bound_shader_ || state.id != last_bound_shader_state_.id) {
     rebuild_shader_bindings(shader);
     last_bound_shader_ = shader;
@@ -36,8 +45,16 @@ shader_asset* material_asset::resolved_shader(asset_manager& manager) {
   return shader;
 }
 
+void material_asset::set_color(const color4& value) {
+  auto lk = write_lock();
+  color4_field_view((*this)["color"_key]) = value;
+}
+
 void material_asset::set_image(const std::string& reference, asset_manager& manager) {
-  (*this)["image"_key] = reference;
+  {
+    auto lk = write_lock();
+    (*this)["image"_key] = reference;
+  }
   resolved_atlas_.reset();
   resolved_atlas(manager);
 }
@@ -45,7 +62,11 @@ void material_asset::set_image(const std::string& reference, asset_manager& mana
 atlas_asset* material_asset::resolved_atlas(asset_manager& manager) {
   if (resolved_atlas_)
     return resolved_atlas_.get();
-  const auto& reference = (*this)["image"_key].as<std::string>();
+  std::string reference;
+  {
+    auto lk = read_lock();
+    reference = (*this)["image"_key].as<std::string>();
+  }
   auto split = split_atlas_reference(reference);
   if (!split)
     return nullptr;
@@ -54,18 +75,32 @@ atlas_asset* material_asset::resolved_atlas(asset_manager& manager) {
 }
 
 std::string material_asset::image_name() const {
-  const auto& reference = (*this)["image"_key].as<std::string>();
+  std::string reference;
+  {
+    auto lk = read_lock();
+    reference = (*this)["image"_key].as<std::string>();
+  }
   auto split = split_atlas_reference(reference);
   return split ? split->second : std::string{};
 }
 
 std::string material_asset::atlas_path() const {
-  const auto& reference = (*this)["image"_key].as<std::string>();
+  std::string reference;
+  {
+    auto lk = read_lock();
+    reference = (*this)["image"_key].as<std::string>();
+  }
   auto split = split_atlas_reference(reference);
   return split ? split->first : std::string{};
 }
 
 void material_asset::rebuild_shader_bindings(shader_asset* shader) {
+  // Covers the whole read-old/build-new/write-new sequence on *this* asset's
+  // own fields -- shader's fields are separately protected by its own
+  // param_count()/param_at()/texture_count()/texture_at() (a different
+  // asset, so no self-recursion on this lock) -- see asset::write_lock()'s
+  // doc comment.
+  auto lk = write_lock();
   dynamic_ptr old_params = (*this)["shader_params"_key].as<dynamic_ptr>();
   dynamic_ptr old_textures = (*this)["shader_textures"_key].as<dynamic_ptr>();
 

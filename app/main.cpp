@@ -291,8 +291,7 @@ void build_demo_scene(genie::context& gs) {
     auto mat = std::dynamic_pointer_cast<genie::material_asset>(
         gs.asset_manager->load(mat_path, "MaterialAsset"_key));
     mat->set_image(std::string(kDemoAtlasPath) + "#" + q.image_name, *gs.asset_manager);
-    genie::color4_field_view mat_color((*mat)["color"_key]);
-    mat_color = genie::color4{1.0f, 1.0f, 1.0f, 1.0f};
+    mat->set_color(genie::color4{1.0f, 1.0f, 1.0f, 1.0f});
 
     // object::create() (not a raw dynamic::instantiate<object>()) so the
     // demo objects get a real, stable "id" -- scene::reindex_objects()
