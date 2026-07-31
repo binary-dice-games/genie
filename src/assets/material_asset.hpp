@@ -10,6 +10,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/shader_asset.hpp"
+#include "src/math/color.hpp"
 
 #include <memory>
 
@@ -106,6 +107,12 @@ class material_asset : public asset {
   ///        rather than `set_asset_field_command` (`src/editor/
   ///        editor_command.hpp`).
   void set_image(const std::string& reference, asset_manager& manager);
+
+  /// @brief Set the `"color"` tint field. A dedicated setter (rather than a
+  ///        raw `(*this)["color"_key]` field write at each call site) so
+  ///        every write goes through `write_lock()` -- see `asset`'s
+  ///        "Thread safety" doc comment.
+  void set_color(const color4& value);
 
   /**
    * @brief The `atlas_asset` named by the part of `"image"` before `#`,

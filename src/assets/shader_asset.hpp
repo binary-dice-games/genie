@@ -196,12 +196,22 @@ class shader_asset : public asset {
   bool load_contents(const std::filesystem::path& resolved_path) override;
 
   /// @brief Pre-compiled SPIR-V bytecode for the SDL3 GPU backend's
-  ///        fragment stage, or empty if this shader has no effect there.
-  const std::vector<uint8_t>& fragment_spv() const { return fragment_spv_; }
+  ///        fragment stage, or empty if this shader has no effect there (or
+  ///        it hasn't finished loading yet -- see `asset`'s "Thread safety"
+  ///        doc comment). Returned by value (not reference) since the
+  ///        underlying member may only safely be read under `read_lock()`.
+  std::vector<uint8_t> fragment_spv() const {
+    auto lk = read_lock();
+    return fragment_spv_;
+  }
 
   /// @brief GLSL ES 300 source for the WebGL2 backend's fragment stage, or
-  ///        empty if this shader has no effect there.
-  const std::string& fragment_es300_source() const { return fragment_es300_source_; }
+  ///        empty if this shader has no effect there (or it hasn't finished
+  ///        loading yet). Returned by value -- see `fragment_spv()`.
+  std::string fragment_es300_source() const {
+    auto lk = read_lock();
+    return fragment_es300_source_;
+  }
 
   /// @brief Number of declared parameter slots in `"params"`.
   size_t param_count() const;

@@ -11,6 +11,8 @@
 
 #include <filesystem>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 
 namespace bdg::genie {
 
@@ -28,6 +30,24 @@ namespace bdg::genie {
  * `material_asset`) provide their own `clone_ptr()` override so cloning
  * preserves *their* concrete type too -- see `bison::cloneable_dynamic`'s
  * doc comment on multi-level hierarchies.
+ *
+ * ## Thread safety
+ *
+ * `asset_manager::load()` returns an asset immediately and populates it (via
+ * `load_contents()`) on a background worker while the calling thread keeps
+ * running -- by design, a caller is expected to read a just-requested
+ * asset's fields (and any concrete subclass's own C++-member state, e.g.
+ * `shader_asset::fragment_spv()`) before that background load finishes (see
+ * `material_asset::resolved_shader()`'s "still-loading" handling). `fields_`
+ * (bison's field map, mutated even by notionally-const lookups -- see
+ * `bison::dynamic::findField()`'s mutable cache) and any subclass's own
+ * plain C++ members are otherwise unsynchronized, so this expected
+ * read/write overlap is a genuine data race without `mutex()`: every
+ * `load_contents()` override must be run under `write_lock()` (done once,
+ * by `asset_manager::load()`'s background task -- individual overrides do
+ * not need to lock themselves), and every accessor that can observe a
+ * still-loading asset (a subclass's own field/member getters, and `state()`
+ * below) must take `read_lock()` first.
  */
 class asset : public bison::cloneable_dynamic<asset> {
  public:
@@ -39,11 +59,13 @@ class asset : public bison::cloneable_dynamic<asset> {
    *
    * Called by `asset_manager` from a background worker (dispatched via
    * `std::async`) -- never from the thread that called
-   * `asset_manager::load()`. Each concrete asset kind implements whatever
-   * decode/validation work is appropriate for itself here (`texture_asset`
-   * decodes the image via `stb_image`; a future `sound_asset`/
-   * `shader_asset`/`mesh_asset` would decode its own format) --
-   * `asset_manager` itself has no per-type loading knowledge.
+   * `asset_manager::load()` -- with `write_lock()` already held for the
+   * duration of the call (see this class's "Thread safety" doc comment).
+   * Each concrete asset kind implements whatever decode/validation work is
+   * appropriate for itself here (`texture_asset` decodes the image via
+   * `stb_image`; a future `sound_asset`/`shader_asset`/`mesh_asset` would
+   * decode its own format) -- `asset_manager` itself has no per-type
+   * loading knowledge.
    *
    * @param resolved_path  Absolute, already sandbox-resolved path to load
    *                       from (see `wish::file_service::resolve_path()`).
@@ -52,6 +74,40 @@ class asset : public bison::cloneable_dynamic<asset> {
   virtual bool load_contents(const std::filesystem::path& resolved_path) {
     return false;
   }
+
+  /**
+   * @brief Acquire a shared (read) lock over this asset's fields and any
+   *        subclass-owned C++ members, for the duration of one read.
+   *
+   * Hold this for every read that must observe a consistent snapshot (e.g.
+   * `material_asset::rebuild_shader_bindings()`'s `state`/`param_count()`/
+   * `texture_count()` sequence) -- see this class's "Thread safety" doc
+   * comment.
+   */
+  std::shared_lock<std::shared_mutex> read_lock() const {
+    return std::shared_lock<std::shared_mutex>{mutex_};
+  }
+
+  /**
+   * @brief Acquire an exclusive (write) lock, held by `asset_manager::load()`'s
+   *        background task for the entire `load_contents()` call (including
+   *        the field writes concrete overrides make) -- see this class's
+   *        "Thread safety" doc comment.
+   */
+  std::unique_lock<std::shared_mutex> write_lock() const {
+    return std::unique_lock<std::shared_mutex>{mutex_};
+  }
+
+  /// @brief Read the `"state"` field under `read_lock()` -- see this
+  ///        class's "Thread safety" doc comment. Prefer this over reading
+  ///        `"state"_key` directly whenever the asset may still be loading.
+  bison::key_t state() const {
+    auto lk = read_lock();
+    return get_as<bison::key_t>(bison::key_t{"state"}, bison::key_t{0U});
+  }
+
+ private:
+  mutable std::shared_mutex mutex_;
 };
 
 /// @brief Convenience alias, mirroring `file_service_ptr`/`style_service_ptr`.
