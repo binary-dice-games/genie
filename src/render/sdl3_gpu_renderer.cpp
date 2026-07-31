@@ -120,6 +120,17 @@ void sdl3_gpu_renderer::setup() {
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
+  // Docking (wish's DockSpaceViewport/DockSpace elements, already registered
+  // via wish::registry::register_all(), src/ui/ui_elements/docking.cpp) is
+  // otherwise off by default -- genie's own renderers don't share wish's
+  // sdl3_renderer.cpp/web_renderer.cpp setup, so it needs enabling here too.
+  // MoveFromTitleBarOnly keeps a click-drag over a Window's *body* -- e.g.
+  // the Viewport's borderless scene image -- from also dragging the window
+  // (ImGui's default without this flag), while a title-bar drag still moves
+  // it and edge-hover resize is unaffected either way (see app/main.cpp's
+  // build_demo_window() comment).
+  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+  io.ConfigWindowsMoveFromTitleBarOnly = true;
   ImFontConfig font_cfg;
   font_cfg.SizePixels = font_size_;
   io.Fonts->AddFontDefault(&font_cfg);

@@ -156,6 +156,11 @@ void sdl3_gl_renderer::setup() {
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
+  // See sdl3_gpu_renderer.cpp's identical setup lines for why both of these
+  // are needed here (docking off by default; body click-drag over a Window
+  // -- e.g. the Viewport's scene image -- would otherwise also drag it).
+  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+  io.ConfigWindowsMoveFromTitleBarOnly = true;
   ImFontConfig font_cfg;
   font_cfg.SizePixels = font_size_;
   io.Fonts->AddFontDefault(&font_cfg);

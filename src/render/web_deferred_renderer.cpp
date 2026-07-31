@@ -72,6 +72,12 @@ void web_deferred_renderer::setup() {
   ini_path_ = (ec ? std::filesystem::path("imgui.ini") : abs_cwd / "imgui.ini").string();
   io.IniFilename = ini_path_.c_str();
 
+  // See sdl3_gpu_renderer.cpp's identical setup lines for why both of these
+  // are needed here (docking off by default; body click-drag over a Window
+  // -- e.g. the Viewport's scene image -- would otherwise also drag it).
+  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+  io.ConfigWindowsMoveFromTitleBarOnly = true;
+
   io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
   io.DisplaySize = ImVec2(1280.0f, 720.0f);
 
