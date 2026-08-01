@@ -310,20 +310,19 @@ std::filesystem::path audio_manager::resolve_sound_path(sound_asset& sa) {
 
 void audio_manager::tick(scene& sc) {
   object* listener_obj = nullptr;
+  audio_listener* listener_comp = nullptr;
   int listener_count = 0;
-  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
-      return;
-    lyr.for_each_descendant([&](object& obj) {
-      if (obj.find_component("AudioListenerComponent"_key)) {
-        ++listener_count;
-        if (!listener_obj)
-          listener_obj = &obj;
-      }
-    });
+  sc.for_each_component<audio_listener>("AudioListenerComponent"_key, [&](layer&, object& obj, audio_listener& al) {
+    ++listener_count;
+    if (!listener_obj) {
+      listener_obj = &obj;
+      listener_comp = &al;
+    }
   });
-  // listener_count > 1: the first one found (in layer/traversal order)
-  // wins; extras are silently ignored -- see DESIGN.md §13.4.
+  // listener_count > 1: the first one found (in layer/traversal order --
+  // scene::for_each_component() preserves the same order the old
+  // for_each_layer_ordered()/for_each_descendant() walk produced) wins;
+  // extras are silently ignored -- see DESIGN.md §13.4.
   (void)listener_count;
 
   if (listener_obj) {
@@ -331,23 +330,15 @@ void audio_manager::tick(scene& sc) {
     vec2 fwd = audio_listener::forward(world);
     ma_engine_listener_set_position(&impl_->engine, 0, world.tx, world.ty, 0.0f);
     ma_engine_listener_set_direction(&impl_->engine, 0, fwd.x, fwd.y, 0.0f);
-    auto* listener_comp = listener_obj->find_component("AudioListenerComponent"_key);
     float master_volume = listener_comp->get_as<float>("master_volume"_key, 1.0f);
     ma_sound_group_set_volume(&impl_->spatial_group, master_volume);
   }
 
   std::unordered_set<key_t, key_t, key_t> seen_ids;
-  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
-      return;
-    lyr.for_each_descendant([&](object& obj) {
-      auto* src = dynamic_cast<audio_source*>(obj.find_component("AudioSourceComponent"_key));
-      if (!src)
-        return;
-      key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
-      seen_ids.insert(id);
-      start_or_update_source(id, obj, *src);
-    });
+  sc.for_each_component<audio_source>("AudioSourceComponent"_key, [&](layer&, object& obj, audio_source& src) {
+    key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+    seen_ids.insert(id);
+    start_or_update_source(id, obj, src);
   });
 
   // Evict anything tracked from a previous tick that this tick's fresh walk
