@@ -72,6 +72,34 @@ class scene : public bison::cloneable_dynamic<scene> {
   void for_each_layer_ordered(const std::function<void(bison::key_t, layer&)>& fn) const;
 
   /**
+   * @brief Visit every currently-attached instance of `Comp` across every
+   * *visible* layer, in render order -- the direct replacement for the
+   * `for_each_layer_ordered()` + `layer::for_each_descendant()` +
+   * `object::find_component()` + `dynamic_cast` pattern every per-frame
+   * manager (physics, audio, particle, animation, video, navigation) used
+   * to hand-roll (DESIGN.md's "Component index" section). Delegates to
+   * each visible layer's own `layer::for_each_component()`, so results and
+   * iteration order are identical to what the old hand-rolled walk
+   * produced -- just computed over each layer's pre-filtered index instead
+   * of its whole object subtree.
+   *
+   * @tparam Comp  Concrete `component` subclass to visit.
+   * @param class_key  The component's registered class key (e.g.
+   *        `"RigidbodyComponent"_key`).
+   * @param fn  Called as `fn(layer&, object&, Comp&)` for each match. A
+   *        caller that doesn't need the owning `layer&` can ignore it.
+   */
+  template <typename Comp>
+  void for_each_component(bison::key_t class_key, const std::function<void(layer&, object&, Comp&)>& fn) const {
+    using namespace bdg::bison;
+    for_each_layer_ordered([&](bison::key_t, layer& lyr) {
+      if (!lyr.get_as<bool>("visible"_key, true))
+        return;
+      lyr.for_each_component<Comp>(class_key, [&](object& obj, Comp& comp) { fn(lyr, obj, comp); });
+    });
+  }
+
+  /**
    * @brief Serialize this scene tree to a binary file, preserving every
    *        node's concrete C++ type on a later `load()`.
    *

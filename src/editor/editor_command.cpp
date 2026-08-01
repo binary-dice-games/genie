@@ -328,7 +328,7 @@ void add_component_command::undo(context& ctx) {
   auto* obj = resolve_object(ctx, target_);
   if (!obj)
     return;
-  remove_collection_entry(*obj, "components"_key, component_class_);
+  obj->remove_component(component_class_);
 }
 
 std::string add_component_command::description() const {
@@ -350,7 +350,7 @@ void remove_component_command::redo(context& ctx) {
   // Clone before detaching, preserving any field edits the user made
   // before removing, so undo() restores the exact prior state.
   removed_clone_ = comp->clone_ptr();
-  remove_collection_entry(*obj, "components"_key, component_class_);
+  obj->remove_component(component_class_);
 }
 
 void remove_component_command::undo(context& ctx) {

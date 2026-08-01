@@ -292,6 +292,49 @@ TEST_F(EditorManagerTest, RemoveComponentCommandWithNoSuchComponentIsANoOp) {
   EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
 }
 
+TEST_F(EditorManagerTest, RemoveComponentCommandKeepsTheLayerComponentIndexConsistent) {
+  // add_component_command::undo() and remove_component_command::redo() both
+  // detach a component -- exercised through the real undo/redo path (rather
+  // than calling object::remove_component() directly) to prove neither
+  // still bypasses it via a raw remove_collection_entry() call, which would
+  // leave the owning layer's component index (src/scene/DESIGN.md) stale.
+  auto cmd = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "obj"_key, "A");
+  auto* create_cmd = cmd.get();
+  ctx_->editor_manager->execute(*ctx_, std::move(cmd));
+  auto id = create_cmd->created_id();
+
+  auto* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
+  ASSERT_NE(lyr, nullptr);
+  auto count_pose_components = [&] {
+    int count = 0;
+    lyr->for_each_component<genie::pose_component>(
+        "PoseComponent"_key, [&](genie::object&, genie::pose_component&) { ++count; });
+    return count;
+  };
+
+  EXPECT_EQ(count_pose_components(), 0);
+
+  ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::add_component_command>(genie::object_ref{"Demo"_key, id}, "PoseComponent"_key));
+  EXPECT_EQ(count_pose_components(), 1);
+
+  ctx_->editor_manager->execute(
+      *ctx_,
+      std::make_unique<genie::remove_component_command>(genie::object_ref{"Demo"_key, id}, "PoseComponent"_key));
+  EXPECT_EQ(count_pose_components(), 0);
+
+  // remove_component_command::undo() restores via object::set_component(),
+  // already covered by SetComponentOnAnAttachedObjectIsPickedUpByTheNextQuery
+  // in test_component_index.cpp -- round-trip it here too for full coverage
+  // of this command pair specifically.
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(count_pose_components(), 1);
+
+  // add_component_command::undo() is the other detach path.
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(count_pose_components(), 0);
+}
+
 // ── set_field_command ────────────────────────────────────────────────────────
 
 TEST_F(EditorManagerTest, SetFieldCommandSetsAndUndoRestoresTheOldValue) {

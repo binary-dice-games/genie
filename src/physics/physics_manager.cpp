@@ -295,48 +295,47 @@ void resync_body(tracked_body& tb, rigidbody_component& rb) {
   }
 }
 
-// Walks every RigidbodyComponent/TriggerComponent in the scene (skipping
-// invisible layers, mirroring audio_manager::tick()'s identical traversal/
-// visibility rule), creating or resyncing each one's live body, then evicts
-// any previously-tracked object this walk didn't visit (self-healing,
-// mirrors audio_manager::tick()'s eviction of stale live_sources -- no
-// cooperation needed from object-removal code anywhere in genie). An object
-// may carry both components at once -- they're tracked in separate maps, so
-// neither creation/eviction path short-circuits the other. Also rebuilds
-// state.current_objects (DESIGN.md §14.9) so publish_sensor_events() can
-// resolve a sensor/visitor shape's object id back to a real object& later
-// this same step.
+// Visits every RigidbodyComponent/TriggerComponent in the scene (via
+// scene::for_each_component(), which already skips invisible layers --
+// mirroring audio_manager::tick()'s identical visibility rule, but sourced
+// from each layer's component index instead of a full-tree walk), creating
+// or resyncing each one's live body, then evicts any previously-tracked
+// object neither pass visited this step (self-healing, mirrors
+// audio_manager::tick()'s eviction of stale live_sources -- no cooperation
+// needed from object-removal code anywhere in genie). An object may carry
+// both components at once -- they're tracked in separate maps via two
+// independent for_each_component() passes, so neither creation/eviction
+// path short-circuits the other. Also rebuilds state.current_objects
+// (DESIGN.md §14.9) so publish_sensor_events() can resolve a sensor/visitor
+// shape's object id back to a real object& later this same step.
 void sync_pre_step(scene& sc, world_state& state) {
   state.current_objects.clear();
   std::unordered_set<key_t, key_t, key_t> seen_body_ids;
   std::unordered_set<key_t, key_t, key_t> seen_trigger_ids;
-  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
-      return;
-    lyr.for_each_descendant([&](object& obj) {
-      key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
 
-      if (auto* rb = dynamic_cast<rigidbody_component*>(obj.find_component("RigidbodyComponent"_key))) {
+  sc.for_each_component<rigidbody_component>(
+      "RigidbodyComponent"_key, [&](layer&, object& obj, rigidbody_component& rb) {
+        key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
         seen_body_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.bodies.find(obj_id);
         if (it == state.bodies.end())
-          create_body(state, obj, *rb, obj_id);
+          create_body(state, obj, rb, obj_id);
         else
-          resync_body(it->second, *rb);
-      }
+          resync_body(it->second, rb);
+      });
 
-      if (auto* tr = dynamic_cast<trigger_component*>(obj.find_component("TriggerComponent"_key))) {
+  sc.for_each_component<trigger_component>(
+      "TriggerComponent"_key, [&](layer&, object& obj, trigger_component& tr) {
+        key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
         seen_trigger_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.triggers.find(obj_id);
         if (it == state.triggers.end())
-          create_trigger_body(state, obj, *tr, obj_id);
+          create_trigger_body(state, obj, tr, obj_id);
         else
           resync_trigger_body(it->second, obj);
-      }
-    });
-  });
+      });
 
   for (auto it = state.bodies.begin(); it != state.bodies.end();) {
     if (!seen_body_ids.count(it->first)) {
@@ -365,41 +364,38 @@ void sync_pre_step(scene& sc, world_state& state) {
 // they're skipped -- a static body's pose_component position is never
 // overwritten by physics_manager (DESIGN.md §14.7 open item).
 //
-// Walks the scene tree directly (the same for_each_layer_ordered() +
-// for_each_descendant() traversal sync_pre_step() uses -- mirrors
-// audio_manager::tick() doing two full scene walks per tick, one for
+// Visits every RigidbodyComponent via scene::for_each_component() (the
+// same per-layer component index sync_pre_step() queries -- mirrors
+// audio_manager::tick() doing two scene-wide passes per tick, one for
 // listener discovery and one for sources) rather than resolving
 // state.bodies' object ids via scene::find_object(), since that index is
 // only populated by an explicit reindex_objects() call a hand-built (not
-// scene::load()-deserialized) scene may never have made.
+// scene::load()-deserialized) scene may never have made -- the component
+// index has no such caveat (DESIGN.md), but this function still queries
+// fresh rather than reusing sync_pre_step()'s state.current_objects, to
+// keep pre/post-step traversal independent and symmetric.
 void sync_post_step(scene& sc, world_state& state) {
-  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
-      return;
-    lyr.for_each_descendant([&](object& obj) {
-      auto* rb = dynamic_cast<rigidbody_component*>(obj.find_component("RigidbodyComponent"_key));
-      if (!rb)
-        return;
-      key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
-      auto it = state.bodies.find(obj_id);
-      if (it == state.bodies.end())
-        return;
-      tracked_body& tb = it->second;
-      if (tb.type == b2_staticBody)
-        return;
+  sc.for_each_component<rigidbody_component>(
+      "RigidbodyComponent"_key, [&](layer&, object& obj, rigidbody_component& rb) {
+        key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
+        auto it = state.bodies.find(obj_id);
+        if (it == state.bodies.end())
+          return;
+        tracked_body& tb = it->second;
+        if (tb.type == b2_staticBody)
+          return;
 
-      b2Vec2 velocity = b2Body_GetLinearVelocity(tb.body);
-      vec2_field_view velocity_view((*rb)["velocity"_key]);
-      velocity_view = vec2{velocity.x, velocity.y};
+        b2Vec2 velocity = b2Body_GetLinearVelocity(tb.body);
+        vec2_field_view velocity_view(rb["velocity"_key]);
+        velocity_view = vec2{velocity.x, velocity.y};
 
-      if (auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key))) {
-        b2Vec2 position = b2Body_GetPosition(tb.body);
-        b2Rot rotation = b2Body_GetRotation(tb.body);
-        pose->set_position(position.x, position.y);
-        pose->set_rotation(b2Rot_GetAngle(rotation));
-      }
-    });
-  });
+        if (auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key))) {
+          b2Vec2 position = b2Body_GetPosition(tb.body);
+          b2Rot rotation = b2Body_GetRotation(tb.body);
+          pose->set_position(position.x, position.y);
+          pose->set_rotation(b2Rot_GetAngle(rotation));
+        }
+      });
 }
 
 // Drains this step's begin/end-touch contact events (DESIGN.md §14.5) and

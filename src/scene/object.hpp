@@ -118,6 +118,14 @@ class object : public bison::cloneable_dynamic<object> {
   ///         @p class_key.
   component* find_component(bison::key_t class_key) const;
 
+  /// @brief Detach a previously attached component, keyed by its own
+  ///        registered class. No-op if none is attached under
+  ///        @p class_key. This is the only supported way to detach a
+  ///        single component (as opposed to removing the whole object) --
+  ///        mutating the `"components"` collection directly instead would
+  ///        leave the owning `layer`'s component index (DESIGN.md) stale.
+  void remove_component(bison::key_t class_key);
+
   /// @brief Attach or replace a named child object.
   void add_child(bison::key_t name, bison::dynamic_ptr child);
 

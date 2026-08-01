@@ -4,6 +4,7 @@
 ///        component/child helpers, world_transform(), and link_parents().
 #include "src/scene/object.hpp"
 
+#include "src/scene/layer.hpp"
 #include "src/scene/pose_component.hpp"
 
 #include "src/rmi/shared/ids.hpp"
@@ -14,6 +15,20 @@
 namespace bdg::genie {
 
 using namespace bdg::bison;
+
+namespace {
+
+// Shared by set_component()/remove_component() to invalidate the owning
+// layer's component index (DESIGN.md's "Component index" section) -- a
+// no-op if the object isn't attached to a layer yet, since
+// layer::link_objects() covers that case with its own coarse invalidate
+// once it is.
+layer* find_owning_layer(const dynamic& obj) {
+  auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+  return parent_ud ? parent_ud->owning_layer : nullptr;
+}
+
+} // namespace
 
 void set_collection_entry(dynamic& owner, key_t field_name, key_t entry_key, dynamic_ptr entry) {
   auto* existing = owner.findField<dynamic_ptr>(field_name);
@@ -52,6 +67,8 @@ void object::set_component(key_t class_key, dynamic_ptr comp) {
     comp->setUserdata(std::move(owner_ud));
   }
   set_collection_entry(*this, "components"_key, class_key, std::move(comp));
+  if (auto* owning_layer = find_owning_layer(*this))
+    owning_layer->invalidate_component_index();
 }
 
 component* object::find_component(key_t class_key) const {
@@ -62,6 +79,12 @@ component* object::find_component(key_t class_key) const {
   if (!comp_field || !*comp_field)
     return nullptr;
   return dynamic_cast<component*>(comp_field->get());
+}
+
+void object::remove_component(key_t class_key) {
+  remove_collection_entry(*this, "components"_key, class_key);
+  if (auto* owning_layer = find_owning_layer(*this))
+    owning_layer->invalidate_component_index();
 }
 
 void object::add_child(key_t name, dynamic_ptr child) {
@@ -157,6 +180,16 @@ void register_object() {
           attr<Description>("Look up a previously attached component by its registered class. Params: "
                             "\"class\" (key_t). Returns \"component\" (object, the live instance), "
                             "absent if none is attached.")});
+  proto->addMethod(
+      "remove_component"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<object&>(self).remove_component(p.as<key_t>("class"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("remove_component"),
+          attr<Description>("Detach a previously attached component, keyed by its own registered "
+                            "class. No-op if none is attached. Params: \"class\" (key_t).")});
   proto->addMethod(
       "add_child"_key,
       method{

@@ -171,3 +171,65 @@ freshly-built `object` appear as its own descendant, infinite-looping
 `link_parents()`. Always replace the field wholesale, matching wish's own
 convention for `"children"`-style fields, rather than mutating a fetched
 `dynamic_ptr` collection in place.
+
+## Component index
+
+Per-frame subsystems (physics, audio, particle, animation, video,
+navigation, plus the renderer's own component-scanning passes) each need to
+find the small subset of objects carrying one particular component class,
+out of a scene that can have thousands of objects that are purely static
+level geometry. Doing that by walking every object every frame
+(`layer::for_each_descendant()` + `object::find_component()` +
+`dynamic_cast`, repeated once per manager) is the same "spend O(scene) to
+find O(matches)" problem the quad tree above already solves for *spatial*
+queries — this section solves it for *component-type* queries, at the same
+granularity and with the same clone-safety story: a plain, non-`userdata`,
+non-serialized `layer` member (`component_index_`, a `key_t` → `component*`
+map) that starts unbuilt on every fresh/cloned `layer` and rebuilds lazily
+on first use.
+
+It lives on `layer`, not `scene`, for the same reason the quad tree does:
+`"visible"` is a per-layer field, and `layer` is already the granularity
+every manager's visibility check operates at. `scene::for_each_component()`
+is a thin wrapper that walks layers in render order (same as
+`for_each_layer_ordered()`), skips invisible ones, and delegates into each
+visited layer's own index — so a manager migrated from the old walk to this
+API sees identical results and order, just computed over each layer's
+pre-filtered index instead of its whole object subtree.
+
+**Invalidation is deliberately asymmetric**: coarse on attach, precise on
+detach.
+
+- *Attach* (`layer::link_objects()`, the one function every structural
+  attach path already calls — `layer::add_object()`, `scene::load()`
+  deserializing straight into `"objects"`, an editor reparent-in) just
+  marks the whole index stale (`component_index_built_ = false`) rather
+  than trying to update it precisely. Attach paths are too varied to hook
+  precisely without risking one being missed — the same reasoning the quad
+  tree's own `built_` flag already relies on. `object::set_component()`
+  does the same coarse invalidate when it can find its object's owning
+  layer, purely as a steady-state optimization (so editing an
+  already-attached object doesn't force a full-layer rebuild on every
+  other component's next query too) — it is not load-bearing for
+  correctness, since a component very commonly gets attached *before* an
+  object is ever added to a layer (`owning_layer` is null at that point),
+  and `link_objects()`'s coarse invalidate is what actually covers that
+  case once the object is attached.
+- *Detach* (`layer::remove_subtree()`, called by every object-removal/
+  reparent path *before* the object is erased from its collection) is
+  precise: it walks just the removed subtree and prunes exactly those
+  component pointers from `component_index_`. This has to be precise, not
+  lazy, because a stale entry here is an actual dangling `component*`, not
+  just an out-of-date cache — the object may be destroyed moments later.
+  `object::remove_component()` is the *only* supported way to detach a
+  single component (as opposed to removing the whole object); the editor's
+  `add_component_command::undo()`/`remove_component_command::redo()` both
+  route through it rather than calling `remove_collection_entry()` on
+  `"components"` directly, which is what makes this the one path that can
+  ever detach a component.
+
+Net guarantee: the index is never wrong for longer than until the next
+`for_each_component()` call on that layer. Every mutation path either
+updates it precisely (`layer::remove_subtree()`) or forces a full rebuild
+on next use (`layer::link_objects()`, `object::set_component()`) — there is
+no path that leaves it silently stale indefinitely.
