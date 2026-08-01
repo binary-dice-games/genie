@@ -6,6 +6,8 @@
 
 #include "src/scene/mesh_component.hpp"
 
+#include <algorithm>
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
@@ -26,6 +28,11 @@ void layer::link_objects() {
     root_obj.setUserdata(std::move(ud));
     link_parents(root_obj);
   });
+  // Every structural attach (new top-level object, scene::load()
+  // deserializing straight into "objects", an editor reparent-in) funnels
+  // through this function, so it's the one hook that safely catches
+  // component-index staleness on the attach side -- see DESIGN.md.
+  invalidate_component_index();
 }
 
 void layer::insert_object_cells(object& obj) {
@@ -104,6 +111,59 @@ void layer::remove_subtree_cells(object& obj) {
 
 void layer::remove_subtree(object& obj) {
   remove_subtree_cells(obj);
+  remove_subtree_components(obj);
+}
+
+void layer::remove_subtree_components(object& obj) {
+  // Nothing has been queried (and therefore indexed) yet -- the eventual
+  // first rebuild_component_index() call will already be correct since it
+  // walks whatever is attached at that time, which no longer includes obj.
+  if (!component_index_built_)
+    return;
+
+  auto* comps = obj.findField<dynamic_ptr>("components"_key);
+  if (comps && *comps) {
+    (*comps)->forEach([this](key_t class_key, const field& f) {
+      if (!f.is<dynamic_ptr>())
+        return;
+      auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get());
+      if (!c)
+        return;
+      auto it = component_index_.find(class_key);
+      if (it == component_index_.end())
+        return;
+      auto& vec = it->second;
+      vec.erase(std::remove_if(vec.begin(), vec.end(), [c](const component_entry& e) { return e.comp == c; }),
+          vec.end());
+    });
+  }
+
+  auto* children = obj.findField<dynamic_ptr>("children"_key);
+  if (!children || !*children)
+    return;
+  (*children)->forEachChild<object>([this](key_t, object& child) { remove_subtree_components(child); });
+}
+
+void layer::invalidate_component_index() {
+  component_index_built_ = false;
+}
+
+void layer::rebuild_component_index() {
+  if (component_index_built_)
+    return;
+  component_index_.clear();
+  for_each_descendant([this](object& obj) {
+    auto* comps = obj.findField<dynamic_ptr>("components"_key);
+    if (!comps || !*comps)
+      return;
+    (*comps)->forEach([this, &obj](key_t class_key, const field& f) {
+      if (!f.is<dynamic_ptr>())
+        return;
+      if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get()))
+        component_index_[class_key].push_back(component_entry{&obj, c});
+    });
+  });
+  component_index_built_ = true;
 }
 
 std::vector<mesh_cell_ref> layer::query(const rect& world_rect) {

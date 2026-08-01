@@ -232,16 +232,12 @@ void nav_manager::tick(scene& sc) {
     return;
 
   std::unordered_set<nav_cell_coord, nav_cell_coord_hash> new_blocked;
-  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
-      return;
-    lyr.for_each_descendant([&](object& obj) {
-      auto* nb = dynamic_cast<nav_blocking_component*>(obj.find_component("NavBlockingComponent"_key));
-      if (!nb || !nb->get_as<bool>("blocking"_key, true))
-        return;
-      for_each_cell_in_shape(*state->grid, obj, *nb, [&](nav_cell_coord c) { new_blocked.insert(c); });
-    });
-  });
+  sc.for_each_component<nav_blocking_component>(
+      "NavBlockingComponent"_key, [&](layer&, object& obj, nav_blocking_component& nb) {
+        if (!nb.get_as<bool>("blocking"_key, true))
+          return;
+        for_each_cell_in_shape(*state->grid, obj, nb, [&](nav_cell_coord c) { new_blocked.insert(c); });
+      });
 
   bool changed = false;
   for (const nav_cell_coord& c : new_blocked) {

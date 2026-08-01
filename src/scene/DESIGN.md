@@ -171,3 +171,90 @@ freshly-built `object` appear as its own descendant, infinite-looping
 `link_parents()`. Always replace the field wholesale, matching wish's own
 convention for `"children"`-style fields, rather than mutating a fetched
 `dynamic_ptr` collection in place.
+
+## Component index
+
+Per-frame subsystems (physics, audio, particle, animation, video,
+navigation, plus the renderer's own component-scanning passes) each need to
+find the small subset of objects carrying one particular component class,
+out of a scene that can have thousands of objects that are purely static
+level geometry. Doing that by walking every object every frame
+(`layer::for_each_descendant()` + `object::find_component()` +
+`dynamic_cast`, repeated once per manager) is the same "spend O(scene) to
+find O(matches)" problem the quad tree above already solves for *spatial*
+queries — this section solves it for *component-type* queries, at the same
+granularity and with the same clone-safety story: a plain, non-`userdata`,
+non-serialized `layer` member (`component_index_`, a `key_t` → vector of
+`{object*, component*}` entries) that starts unbuilt on every fresh/cloned
+`layer` and rebuilds lazily on first use.
+
+Each entry captures its owning `object*` directly at
+`rebuild_component_index()` time, rather than recovering it later via a
+component's `component_owner` userdata (the mechanism `object::find_component()`-style
+code has no need for, since it already starts from the object). That
+userdata is deliberately never serialized (`component.hpp`'s doc comment),
+so it is null for any component freshly loaded from disk until something
+calls `set_component()` on it again — which, for a loaded scene, may never
+happen. Recovering the owner from userdata at query time would silently
+skip every such component; storing it in the index entry instead sidesteps
+the whole issue.
+
+It lives on `layer`, not `scene`, for the same reason the quad tree does:
+`"visible"` is a per-layer field, and `layer` is already the granularity
+every manager's visibility check operates at. `scene::for_each_component()`
+is a thin wrapper that walks layers in render order (same as
+`for_each_layer_ordered()`), skips invisible ones, and delegates into each
+visited layer's own index — so a manager migrated from the old walk to this
+API sees identical results and order, just computed over each layer's
+pre-filtered index instead of its whole object subtree.
+
+**Invalidation is deliberately asymmetric**: coarse on attach, precise on
+detach.
+
+- *Attach* (`layer::link_objects()`, the one function every structural
+  attach path already calls — `layer::add_object()`, `scene::load()`
+  deserializing straight into `"objects"`, an editor reparent-in) just
+  marks the whole index stale (`component_index_built_ = false`) rather
+  than trying to update it precisely. Attach paths are too varied to hook
+  precisely without risking one being missed — the same reasoning the quad
+  tree's own `built_` flag already relies on. `object::set_component()`
+  does the same coarse invalidate when it can find its object's owning
+  layer, purely as a steady-state optimization (so editing an
+  already-attached object doesn't force a full-layer rebuild on every
+  other component's next query too) — it is not load-bearing for
+  correctness, since a component very commonly gets attached *before* an
+  object is ever added to a layer (`owning_layer` is null at that point),
+  and `link_objects()`'s coarse invalidate is what actually covers that
+  case once the object is attached.
+- *Detach* (`layer::remove_subtree()`, called by every object-removal/
+  reparent path *before* the object is erased from its collection) is
+  precise: it walks just the removed subtree and prunes exactly those
+  component pointers from `component_index_`. This has to be precise, not
+  lazy, because a stale entry here is an actual dangling `component*`, not
+  just an out-of-date cache — the object may be destroyed moments later.
+  `object::remove_component()` is the *only* supported way to detach a
+  single component (as opposed to removing the whole object); the editor's
+  `add_component_command::undo()`/`remove_component_command::redo()` both
+  route through it rather than calling `remove_collection_entry()` on
+  `"components"` directly, which is what makes this the one path that can
+  ever detach a component.
+
+Net guarantee: the index is never wrong for longer than until the next
+`for_each_component()` call on that layer. Every mutation path either
+updates it precisely (`layer::remove_subtree()`) or forces a full rebuild
+on next use (`layer::link_objects()`, `object::set_component()`) — there is
+no path that leaves it silently stale indefinitely.
+
+Migrated onto this index: `physics_manager`, `audio_manager`,
+`particle_manager`, `animation_manager`, `video_manager`, `nav_manager`'s
+per-frame walk, and `genie_ui_renderer.cpp`'s `TextComponent`/
+`ParticleEmitterComponent`/`LightComponent` collection passes.
+**Deliberately left as full-tree/`for_each_descendant()` walks**: every
+`genie_ui_renderer.cpp` pass whose primary lookup is already driven by
+`layer::query()` (the mesh quad-tree above) — `find_object_at_point()`,
+`render_wireframe_overlay()`, and both render modes' geometry passes. Those
+already run in O(matches) via the spatial index; a `MeshComponent`,
+`VideoComponent`, `AnimatedMeshComponent`, `MaterialComponent` lookup on an
+already-culled candidate object is a single `find_component()` map lookup,
+not a tree walk, so routing it through `component_index_` too would add a
+second index with no matching win.

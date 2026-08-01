@@ -686,17 +686,10 @@ void video_manager::start_or_update_track(key_t id, object& obj, video_component
 
 void video_manager::tick(scene& sc) {
   std::unordered_set<key_t, key_t, key_t> seen_ids;
-  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
-      return;
-    lyr.for_each_descendant([&](object& obj) {
-      auto* comp = dynamic_cast<video_component*>(obj.find_component("VideoComponent"_key));
-      if (!comp)
-        return;
-      key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
-      seen_ids.insert(id);
-      start_or_update_track(id, obj, *comp);
-    });
+  sc.for_each_component<video_component>("VideoComponent"_key, [&](layer&, object& obj, video_component& comp) {
+    key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+    seen_ids.insert(id);
+    start_or_update_track(id, obj, comp);
   });
 
   // Evict anything tracked from a previous tick that this tick's fresh walk
