@@ -184,9 +184,20 @@ level geometry. Doing that by walking every object every frame
 find O(matches)" problem the quad tree above already solves for *spatial*
 queries — this section solves it for *component-type* queries, at the same
 granularity and with the same clone-safety story: a plain, non-`userdata`,
-non-serialized `layer` member (`component_index_`, a `key_t` → `component*`
-map) that starts unbuilt on every fresh/cloned `layer` and rebuilds lazily
-on first use.
+non-serialized `layer` member (`component_index_`, a `key_t` → vector of
+`{object*, component*}` entries) that starts unbuilt on every fresh/cloned
+`layer` and rebuilds lazily on first use.
+
+Each entry captures its owning `object*` directly at
+`rebuild_component_index()` time, rather than recovering it later via a
+component's `component_owner` userdata (the mechanism `object::find_component()`-style
+code has no need for, since it already starts from the object). That
+userdata is deliberately never serialized (`component.hpp`'s doc comment),
+so it is null for any component freshly loaded from disk until something
+calls `set_component()` on it again — which, for a loaded scene, may never
+happen. Recovering the owner from userdata at query time would silently
+skip every such component; storing it in the index entry instead sidesteps
+the whole issue.
 
 It lives on `layer`, not `scene`, for the same reason the quad tree does:
 `"visible"` is a per-layer field, and `layer` is already the granularity

@@ -125,6 +125,14 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        every object via `for_each_descendant()` + `find_component()`.
   ///        Lazily rebuilds the index first if it has been invalidated
   ///        since the last visit (see `invalidate_component_index()`).
+  ///
+  ///        Recovers each match's owning `object&` from the index entry
+  ///        itself (captured directly during `rebuild_component_index()`'s
+  ///        walk), not via a component's `component_owner` userdata --
+  ///        that userdata is deliberately never serialized (`component.hpp`),
+  ///        so it is null for any component loaded from disk that hasn't
+  ///        had `set_component()` called on it again since; relying on it
+  ///        here would silently skip every such component.
   /// @tparam Comp  Concrete `component` subclass to visit.
   /// @param class_key  The component's registered class key (e.g.
   ///        `"RigidbodyComponent"_key`).
@@ -135,13 +143,9 @@ class layer : public bison::cloneable_dynamic<layer> {
     auto it = component_index_.find(class_key);
     if (it == component_index_.end())
       return;
-    for (component* c : it->second) {
-      auto* typed = dynamic_cast<Comp*>(c);
-      if (!typed)
-        continue;
-      auto owner_ud = std::dynamic_pointer_cast<component_owner>(c->getUserdata());
-      if (owner_ud && owner_ud->owner)
-        fn(*owner_ud->owner, *typed);
+    for (const component_entry& entry : it->second) {
+      if (auto* typed = dynamic_cast<Comp*>(entry.comp))
+        fn(*entry.obj, *typed);
     }
   }
 
@@ -176,13 +180,22 @@ class layer : public bison::cloneable_dynamic<layer> {
   std::unordered_set<object*> dirty_objects_;
   bool built_ = false;
 
+  // One component_index_ entry: the component instance plus its owning
+  // object, captured together at rebuild_component_index() time -- not
+  // recovered later via component_owner userdata, which is deliberately
+  // never serialized (see for_each_component()'s doc comment).
+  struct component_entry {
+    object* obj = nullptr;
+    component* comp = nullptr;
+  };
+
   // Component-type index (DESIGN.md's "Component index" section): class key
   // -> every currently-attached instance of that class in this layer's
   // subtree. Unlike the quad tree above, invalidation is wholesale, not
   // per-object -- a component add/remove is a much rarer, coarser-grained
   // event than the per-frame position edits the quad tree's dirty-object
   // set is tuned for.
-  std::unordered_map<bison::key_t, std::vector<component*>, bison::key_t, bison::key_t> component_index_;
+  std::unordered_map<bison::key_t, std::vector<component_entry>, bison::key_t, bison::key_t> component_index_;
   bool component_index_built_ = false;
 };
 

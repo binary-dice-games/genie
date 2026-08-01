@@ -133,7 +133,8 @@ void layer::remove_subtree_components(object& obj) {
       if (it == component_index_.end())
         return;
       auto& vec = it->second;
-      vec.erase(std::remove(vec.begin(), vec.end(), c), vec.end());
+      vec.erase(std::remove_if(vec.begin(), vec.end(), [c](const component_entry& e) { return e.comp == c; }),
+          vec.end());
     });
   }
 
@@ -155,11 +156,11 @@ void layer::rebuild_component_index() {
     auto* comps = obj.findField<dynamic_ptr>("components"_key);
     if (!comps || !*comps)
       return;
-    (*comps)->forEach([this](key_t class_key, const field& f) {
+    (*comps)->forEach([this, &obj](key_t class_key, const field& f) {
       if (!f.is<dynamic_ptr>())
         return;
       if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get()))
-        component_index_[class_key].push_back(c);
+        component_index_[class_key].push_back(component_entry{&obj, c});
     });
   });
   component_index_built_ = true;
