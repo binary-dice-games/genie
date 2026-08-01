@@ -246,51 +246,40 @@ void particle_manager::step_scene(scene& sc, float dt) {
   // ticks; a plain local vector, rebuilt fresh every step_scene() call, is
   // enough. An attractor/force field may live on any object, not
   // necessarily an emitter's own object, so this must be a separate,
-  // scene-wide walk rather than something read off each emitter's object.
+  // scene-wide query (one scene::for_each_component() call per type) rather
+  // than something read off each emitter's object.
   std::vector<live_attractor> attractors;
   std::vector<live_wind> winds;
-  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
-      return;
-    lyr.for_each_descendant([&](object& obj) {
-      if (auto* att = dynamic_cast<particle_attractor_component*>(obj.find_component("ParticleAttractorComponent"_key))) {
+  sc.for_each_component<particle_attractor_component>(
+      "ParticleAttractorComponent"_key, [&](layer&, object& obj, particle_attractor_component& att) {
         transform2d world = obj.world_transform();
         live_attractor a;
         a.point = {world.tx, world.ty};
-        a.strength = att->get_as<float>("strength"_key, 100.0f);
-        a.falloff_radius = std::max(att->get_as<float>("falloff_radius"_key, 200.0f), 0.0f);
-        a.is_line = att->get_as<key_t>("shape"_key, "Point"_key).id == "Line"_key.id;
+        a.strength = att.get_as<float>("strength"_key, 100.0f);
+        a.falloff_radius = std::max(att.get_as<float>("falloff_radius"_key, 200.0f), 0.0f);
+        a.is_line = att.get_as<key_t>("shape"_key, "Point"_key).id == "Line"_key.id;
         if (a.is_line) {
-          float length = att->get_as<float>("length"_key, 200.0f);
+          float length = att.get_as<float>("length"_key, 200.0f);
           a.line_end = a.point + world.apply_vector({1.0f, 0.0f}).normalized() * length;
         }
         attractors.push_back(a);
-      }
-      if (auto* wind =
-              dynamic_cast<particle_force_field_component*>(obj.find_component("ParticleForceFieldComponent"_key))) {
+      });
+  sc.for_each_component<particle_force_field_component>(
+      "ParticleForceFieldComponent"_key, [&](layer&, object&, particle_force_field_component& wind) {
         live_wind w;
-        w.direction = as_vector<vec2>((*wind)["direction"_key]).normalized();
-        w.strength = wind->get_as<float>("strength"_key, 50.0f);
-        w.turbulence = wind->get_as<float>("turbulence"_key, 0.0f);
+        w.direction = as_vector<vec2>(wind["direction"_key]).normalized();
+        w.strength = wind.get_as<float>("strength"_key, 50.0f);
+        w.turbulence = wind.get_as<float>("turbulence"_key, 0.0f);
         winds.push_back(w);
-      }
-    });
-  });
+      });
 
   std::unordered_set<key_t, key_t, key_t> seen_ids;
-  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
-      return;
-    lyr.for_each_descendant([&](object& obj) {
-      auto* emitter =
-          dynamic_cast<particle_emitter_component*>(obj.find_component("ParticleEmitterComponent"_key));
-      if (!emitter)
-        return;
-      key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
-      seen_ids.insert(id);
-      advance(id, obj, *emitter, dt, sc, attractors, winds);
-    });
-  });
+  sc.for_each_component<particle_emitter_component>(
+      "ParticleEmitterComponent"_key, [&](layer&, object& obj, particle_emitter_component& emitter) {
+        key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+        seen_ids.insert(id);
+        advance(id, obj, emitter, dt, sc, attractors, winds);
+      });
 
   // Evict anything tracked from a previous tick that this tick's fresh walk
   // didn't visit (object removed from the scene, or its
