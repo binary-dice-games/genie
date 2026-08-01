@@ -22,6 +22,7 @@
 #include "src/render/web_input_source.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
@@ -326,8 +327,9 @@ struct forward_quad_draw {
 ///        milestone (a)'s "reuse existing opaque batching" rendering
 ///        strategy (see `src/particle/DESIGN.md`). Unlike a `MeshComponent`,
 ///        one emitter can produce many quads (one per live particle), so
-///        this walks `for_each_descendant()` (no quad-tree entry exists per
-///        particle) rather than `lyr.query()`.
+///        this walks @p lyr's own component index (`layer::for_each_component()`,
+///        `src/scene/DESIGN.md`'s "Component index" section) rather than
+///        `lyr.query()` -- no quad-tree entry exists per particle.
 ///
 ///        Resolves the atlas image **per particle**, not once per emitter,
 ///        as of milestone (c): each live particle carries its own
@@ -342,43 +344,40 @@ struct forward_quad_draw {
 void append_particle_quads_forward(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
     particle_manager& pm, const rect& camera_rect, const std::function<ImVec2(vec2)>& to_screen,
     std::vector<forward_quad_draw>& layer_quads) {
-  lyr.for_each_descendant([&](object& obj) {
-    auto* emitter = dynamic_cast<particle_emitter_component*>(obj.find_component("ParticleEmitterComponent"_key));
-    if (!emitter)
-      return;
+  lyr.for_each_component<particle_emitter_component>(
+      "ParticleEmitterComponent"_key, [&](object& obj, particle_emitter_component& emitter) {
+        component* pose_comp = obj.find_component("PoseComponent"_key);
+        float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+        key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+        pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
+          std::string image_name = p.sprite_frame_name.empty() ? emitter.base_name() : p.sprite_frame_name;
+          auto image = resolve_particle_image(r, emitter, image_name, am, s);
+          if (!image)
+            return;
 
-    component* pose_comp = obj.find_component("PoseComponent"_key);
-    float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
-    key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
-    pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
-      std::string image_name = p.sprite_frame_name.empty() ? emitter->base_name() : p.sprite_frame_name;
-      auto image = resolve_particle_image(r, *emitter, image_name, am, s);
-      if (!image)
-        return;
+          float half = p.size * 0.5f;
+          rect world_rect{{p.world_position.x - half, p.world_position.y - half},
+              {p.world_position.x + half, p.world_position.y + half}};
+          // Camera-rect AABB cull, mirroring the quad-tree's own culling for
+          // ordinary mesh cells -- particles have no spatial index of their
+          // own to query, so this per-particle check is the direct substitute.
+          if (world_rect.max.x < camera_rect.min.x || world_rect.min.x > camera_rect.max.x ||
+              world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
+            return;
 
-      float half = p.size * 0.5f;
-      rect world_rect{{p.world_position.x - half, p.world_position.y - half},
-          {p.world_position.x + half, p.world_position.y + half}};
-      // Camera-rect AABB cull, mirroring the quad-tree's own culling for
-      // ordinary mesh cells -- particles have no spatial index of their
-      // own to query, so this per-particle check is the direct substitute.
-      if (world_rect.max.x < camera_rect.min.x || world_rect.min.x > camera_rect.max.x ||
-          world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
-        return;
+          ImVec2 p1 = to_screen({world_rect.min.x, world_rect.min.y});
+          ImVec2 p2 = to_screen({world_rect.max.x, world_rect.min.y});
+          ImVec2 p3 = to_screen({world_rect.max.x, world_rect.max.y});
+          ImVec2 p4 = to_screen({world_rect.min.x, world_rect.max.y});
+          ImVec2 uv1(image->uv.min.x, image->uv.min.y);
+          ImVec2 uv2(image->uv.max.x, image->uv.min.y);
+          ImVec2 uv3(image->uv.max.x, image->uv.max.y);
+          ImVec2 uv4(image->uv.min.x, image->uv.max.y);
+          ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(p.tint.r, p.tint.g, p.tint.b, p.tint.a));
 
-      ImVec2 p1 = to_screen({world_rect.min.x, world_rect.min.y});
-      ImVec2 p2 = to_screen({world_rect.max.x, world_rect.min.y});
-      ImVec2 p3 = to_screen({world_rect.max.x, world_rect.max.y});
-      ImVec2 p4 = to_screen({world_rect.min.x, world_rect.max.y});
-      ImVec2 uv1(image->uv.min.x, image->uv.min.y);
-      ImVec2 uv2(image->uv.max.x, image->uv.min.y);
-      ImVec2 uv3(image->uv.max.x, image->uv.max.y);
-      ImVec2 uv4(image->uv.min.x, image->uv.max.y);
-      ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(p.tint.r, p.tint.g, p.tint.b, p.tint.a));
-
-      layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint, base_depth});
-    });
-  });
+          layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint, base_depth});
+        });
+      });
 }
 
 const std::vector<std::string>& font_extensions() {
@@ -1588,55 +1587,48 @@ void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float 
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
 
-  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
+  sc.for_each_component<text_component>("TextComponent"_key, [&](layer&, object& obj, text_component& text) {
+    const auto& str = text.get_as<std::string>("text"_key, "");
+    if (str.empty())
       return;
-    lyr.for_each_descendant([&](object& obj) {
-      auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key));
-      if (!text)
-        return;
-      const auto& str = text->get_as<std::string>("text"_key, "");
-      if (str.empty())
-        return;
 
-      font_asset* fa = text->resolved_font(*am);
-      if (!fa)
-        return;
-      ImFont* font = resolve_font(r, *fa, s);
-      if (!font)
-        return;
+    font_asset* fa = text.resolved_font(*am);
+    if (!fa)
+      return;
+    ImFont* font = resolve_font(r, *fa, s);
+    if (!font)
+      return;
 
-      rect local_box = text->local_rect();
-      transform2d world = obj.world_transform();
-      rect world_box = world.transform_rect(local_box);
-      if (!camera_rect.intersects(world_box))
-        return;
+    rect local_box = text.local_rect();
+    transform2d world = obj.world_transform();
+    rect world_box = world.transform_rect(local_box);
+    if (!camera_rect.intersects(world_box))
+      return;
 
-      ImVec2 abs_min = to_screen(world_box.min);
-      ImVec2 abs_max = to_screen(world_box.max);
+    ImVec2 abs_min = to_screen(world_box.min);
+    ImVec2 abs_max = to_screen(world_box.max);
 
-      // Folds camera zoom, the object's own pose_component scale, and
-      // rotation-driven AABB growth into one ratio: how much the box grew
-      // on screen vs. its local size.
-      float local_h = local_box.max.y - local_box.min.y;
-      float scale = local_h > 0.0f ? (abs_max.y - abs_min.y) / local_h : camera_zoom;
-      float px = fa->get_as<float>("size"_key, 16.0f) * scale;
+    // Folds camera zoom, the object's own pose_component scale, and
+    // rotation-driven AABB growth into one ratio: how much the box grew
+    // on screen vs. its local size.
+    float local_h = local_box.max.y - local_box.min.y;
+    float scale = local_h > 0.0f ? (abs_max.y - abs_min.y) / local_h : camera_zoom;
+    float px = fa->get_as<float>("size"_key, 16.0f) * scale;
 
-      color4 text_tint = static_cast<color4>(color4_field_view((*text)["color"_key]));
-      ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(text_tint.r, text_tint.g, text_tint.b, text_tint.a));
+    color4 text_tint = static_cast<color4>(color4_field_view(text["color"_key]));
+    ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(text_tint.r, text_tint.g, text_tint.b, text_tint.a));
 
-      // Word-wraps at the box width (AddText's wrap_width); the pushed clip
-      // rect is what keeps text inside the box on the height axis, since
-      // ImGui has no built-in vertical line-count cutoff. Not intersected
-      // with whatever clip rect the enclosing window/layout happens to have
-      // active (`intersect_with_current_clip_rect=false`) -- this box is
-      // itself the entire desired clip region, computed from the object's
-      // own world position/size, and must not be silently narrowed by an
-      // unrelated ancestor's clip rect (e.g. a scrolled/undersized parent).
-      dl->PushClipRect(abs_min, abs_max, false);
-      dl->AddText(font, px, abs_min, tint, str.c_str(), nullptr, abs_max.x - abs_min.x);
-      dl->PopClipRect();
-    });
+    // Word-wraps at the box width (AddText's wrap_width); the pushed clip
+    // rect is what keeps text inside the box on the height axis, since
+    // ImGui has no built-in vertical line-count cutoff. Not intersected
+    // with whatever clip rect the enclosing window/layout happens to have
+    // active (`intersect_with_current_clip_rect=false`) -- this box is
+    // itself the entire desired clip region, computed from the object's
+    // own world position/size, and must not be silently narrowed by an
+    // unrelated ancestor's clip rect (e.g. a scrolled/undersized parent).
+    dl->PushClipRect(abs_min, abs_max, false);
+    dl->AddText(font, px, abs_min, tint, str.c_str(), nullptr, abs_max.x - abs_min.x);
+    dl->PopClipRect();
   });
 }
 
@@ -1779,43 +1771,44 @@ void append_particle_quads_transparent(wish::imgui_renderer& r, layer& lyr, asse
     return ImVec2(sx / float(width) * 2.0f - 1.0f, 1.0f - sy / float(height) * 2.0f);
   };
 
-  lyr.for_each_descendant([&](object& obj) {
-    auto* emitter = dynamic_cast<particle_emitter_component*>(obj.find_component("ParticleEmitterComponent"_key));
-    if (!emitter)
-      return;
+  lyr.for_each_component<particle_emitter_component>(
+      "ParticleEmitterComponent"_key, [&](object& obj, particle_emitter_component& emitter) {
+        component* pose_comp = obj.find_component("PoseComponent"_key);
+        float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+        key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
 
-    component* pose_comp = obj.find_component("PoseComponent"_key);
-    float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
-    key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+        pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
+          std::string image_name = p.sprite_frame_name.empty() ? emitter.base_name() : p.sprite_frame_name;
+          auto image = resolve_particle_image(r, emitter, image_name, am, s);
+          if (!image)
+            return;
 
-    pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
-      std::string image_name = p.sprite_frame_name.empty() ? emitter->base_name() : p.sprite_frame_name;
-      auto image = resolve_particle_image(r, *emitter, image_name, am, s);
-      if (!image)
-        return;
+          float half = p.size * 0.5f;
+          rect world_rect{{p.world_position.x - half, p.world_position.y - half},
+              {p.world_position.x + half, p.world_position.y + half}};
+          if (world_rect.max.x < camera_rect.min.x || world_rect.min.x > camera_rect.max.x ||
+              world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
+            return;
 
-      float half = p.size * 0.5f;
-      rect world_rect{{p.world_position.x - half, p.world_position.y - half},
-          {p.world_position.x + half, p.world_position.y + half}};
-      if (world_rect.max.x < camera_rect.min.x || world_rect.min.x > camera_rect.max.x ||
-          world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
-        return;
+          ImVec2 c1 = to_clip({world_rect.min.x, world_rect.min.y});
+          ImVec2 c2 = to_clip({world_rect.max.x, world_rect.min.y});
+          ImVec2 c3 = to_clip({world_rect.max.x, world_rect.max.y});
+          ImVec2 c4 = to_clip({world_rect.min.x, world_rect.max.y});
 
-      ImVec2 c1 = to_clip({world_rect.min.x, world_rect.min.y});
-      ImVec2 c2 = to_clip({world_rect.max.x, world_rect.min.y});
-      ImVec2 c3 = to_clip({world_rect.max.x, world_rect.max.y});
-      ImVec2 c4 = to_clip({world_rect.min.x, world_rect.max.y});
-
-      transparent_particle_entry entry;
-      entry.depth = base_depth;
-      entry.tex = image->albedo;
-      entry.verts[0] = {c1.x, c1.y, image->uv.min.x, image->uv.min.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-      entry.verts[1] = {c2.x, c2.y, image->uv.max.x, image->uv.min.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-      entry.verts[2] = {c3.x, c3.y, image->uv.max.x, image->uv.max.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-      entry.verts[3] = {c4.x, c4.y, image->uv.min.x, image->uv.max.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-      out.push_back(entry);
-    });
-  });
+          transparent_particle_entry entry;
+          entry.depth = base_depth;
+          entry.tex = image->albedo;
+          entry.verts[0] = {
+              c1.x, c1.y, image->uv.min.x, image->uv.min.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+          entry.verts[1] = {
+              c2.x, c2.y, image->uv.max.x, image->uv.min.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+          entry.verts[2] = {
+              c3.x, c3.y, image->uv.max.x, image->uv.max.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+          entry.verts[3] = {
+              c4.x, c4.y, image->uv.min.x, image->uv.max.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+          out.push_back(entry);
+        });
+      });
 }
 
 // Mirrors lighting.frag.glsl's `gpu_light` struct field-for-field. Packed as
@@ -2534,41 +2527,34 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.viewport_height = float(height);
   uniforms.light_count = 0;
 
-  sc->for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
+  sc->for_each_component<light_component>("LightComponent"_key, [&](layer&, object& obj, light_component& light) {
+    if (uniforms.light_count >= kMaxLights)
       return;
-    lyr.for_each_descendant([&](object& obj) {
-      if (uniforms.light_count >= kMaxLights)
-        return;
-      component* light = obj.find_component("LightComponent"_key);
-      if (!light)
-        return;
 
-      transform2d world = obj.world_transform();
-      component* pose_comp = obj.find_component("PoseComponent"_key);
-      float depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+    transform2d world = obj.world_transform();
+    component* pose_comp = obj.find_component("PoseComponent"_key);
+    float depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
 
-      auto light_type = light->get_as<key_t>("light_type"_key, "Point"_key);
-      bool directional = light_type.id == "Directional"_key.id;
-      vec2 dir{0.0f, -1.0f};
-      if (directional)
-        dir = world.apply_vector({0.0f, -1.0f});
+    auto light_type = light.get_as<key_t>("light_type"_key, "Point"_key);
+    bool directional = light_type.id == "Directional"_key.id;
+    vec2 dir{0.0f, -1.0f};
+    if (directional)
+      dir = world.apply_vector({0.0f, -1.0f});
 
-      gpu_light_uniform& u = uniforms.lights[uniforms.light_count];
-      u.pos_x = world.tx;
-      u.pos_y = world.ty;
-      u.pos_z = depth;
-      u.dir_x = dir.x;
-      u.dir_y = dir.y;
-      color3 light_color = static_cast<color3>(color3_field_view((*light)["color"_key]));
-      u.color_r = light_color.r;
-      u.color_g = light_color.g;
-      u.color_b = light_color.b;
-      u.intensity = light->get_as<float>("intensity"_key, 1.0f);
-      u.range = light->get_as<float>("range"_key, 200.0f);
-      u.light_type = directional ? 1 : 0;
-      ++uniforms.light_count;
-    });
+    gpu_light_uniform& u = uniforms.lights[uniforms.light_count];
+    u.pos_x = world.tx;
+    u.pos_y = world.ty;
+    u.pos_z = depth;
+    u.dir_x = dir.x;
+    u.dir_y = dir.y;
+    color3 light_color = static_cast<color3>(color3_field_view(light["color"_key]));
+    u.color_r = light_color.r;
+    u.color_g = light_color.g;
+    u.color_b = light_color.b;
+    u.intensity = light.get_as<float>("intensity"_key, 1.0f);
+    u.range = light.get_as<float>("range"_key, 200.0f);
+    u.light_type = directional ? 1 : 0;
+    ++uniforms.light_count;
   });
   const gpu_light_uniform* primary_light = uniforms.light_count > 0 ? &uniforms.lights[0] : nullptr;
 

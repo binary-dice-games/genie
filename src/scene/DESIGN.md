@@ -244,3 +244,17 @@ Net guarantee: the index is never wrong for longer than until the next
 updates it precisely (`layer::remove_subtree()`) or forces a full rebuild
 on next use (`layer::link_objects()`, `object::set_component()`) — there is
 no path that leaves it silently stale indefinitely.
+
+Migrated onto this index: `physics_manager`, `audio_manager`,
+`particle_manager`, `animation_manager`, `video_manager`, `nav_manager`'s
+per-frame walk, and `genie_ui_renderer.cpp`'s `TextComponent`/
+`ParticleEmitterComponent`/`LightComponent` collection passes.
+**Deliberately left as full-tree/`for_each_descendant()` walks**: every
+`genie_ui_renderer.cpp` pass whose primary lookup is already driven by
+`layer::query()` (the mesh quad-tree above) — `find_object_at_point()`,
+`render_wireframe_overlay()`, and both render modes' geometry passes. Those
+already run in O(matches) via the spatial index; a `MeshComponent`,
+`VideoComponent`, `AnimatedMeshComponent`, `MaterialComponent` lookup on an
+already-culled candidate object is a single `find_component()` map lookup,
+not a tree walk, so routing it through `component_index_` too would add a
+second index with no matching win.
