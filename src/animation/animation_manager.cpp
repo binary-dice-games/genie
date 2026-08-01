@@ -121,18 +121,12 @@ void animation_manager::advance(key_t id, object& obj, animated_mesh_component& 
 
 void animation_manager::step_scene(scene& sc, float dt) {
   std::unordered_set<key_t, key_t, key_t> seen_ids;
-  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
-      return;
-    lyr.for_each_descendant([&](object& obj) {
-      auto* anim = dynamic_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key));
-      if (!anim)
-        return;
-      key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
-      seen_ids.insert(id);
-      advance(id, obj, *anim, dt);
-    });
-  });
+  sc.for_each_component<animated_mesh_component>(
+      "AnimatedMeshComponent"_key, [&](layer&, object& obj, animated_mesh_component& anim) {
+        key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+        seen_ids.insert(id);
+        advance(id, obj, anim, dt);
+      });
 
   // Evict anything tracked from a previous tick that this tick's fresh walk
   // didn't visit (object removed from the scene, or its
