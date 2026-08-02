@@ -108,10 +108,10 @@ immediately" contract for the top-level case: `co_await move_to(...)`
 should start moving the same tick the outer coroutine reaches that line,
 not one tick later.
 
-**Tick ordering** (`src/imgui/genie_ui_renderer.cpp`'s
-`render_viewport_forward()`/`render_viewport_deferred()`): session-global,
-not per-scene (`tick()` takes no `scene&`), mirroring `input_manager`'s own
-"not inherently tied to any one scene" reasoning. Ticked after
+**Tick ordering** (`update_session()`, `src/imgui/genie_ui_renderer.cpp`):
+session-global, not per-scene (`tick()` takes no `scene&`), mirroring
+`input_manager`'s own "not inherently tied to any one scene" reasoning.
+Ticked once per frame, after
 `input_manager::tick()` (so a coroutine reacting to this frame's resolved
 input via `action_pressed()` sees current state) and before
 `physics_manager::tick()` (so anything a coroutine sets this frame — e.g. a
@@ -121,7 +121,8 @@ this same frame's physics step) — the same placement rationale
 
 **Threading & exceptions.** Single-threaded, cooperative, no OS thread or
 fiber: every resume runs synchronously to the next suspension point on the
-calling thread (the same thread `render_viewport_*` runs on). A coroutine
+calling thread (the same render thread `update_session()`/`render_viewport_*`
+run on). A coroutine
 body's exception is captured by `promise_type::unhandled_exception()` and
 rethrown from whichever `resume_step()` call resumed it
 (`start()`/`tick()`/`debug_step()`) — mirroring

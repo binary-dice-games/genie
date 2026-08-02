@@ -101,14 +101,14 @@ mirroring `trigger_component`'s `on_enter`/`on_exit` +
 `"trigger_enter"`/`"trigger_exit"` dual-notification shape exactly. See
 `src/events/DESIGN.md` for the generic pub/sub mechanism.
 
-**Tick ordering.** Unlike `physics_manager`/`audio_manager`/`input_manager`
-(ticked *after* each frame's draw calls, with an accepted one-frame lag),
-`animation_manager::tick()` is called *before* the quad-drawing walk in both
-`render_viewport_forward()`/`render_viewport_deferred()`: the current frame
+**Tick ordering.** `animation_manager::tick()` is called once per loaded
+scene per frame by `update_session()` (`src/imgui/genie_ui_renderer.cpp`),
+*before* any `Viewport` draws that frame: the current frame
 (`current_frame_image_name()`) is read back the very same frame it's
-computed, so it must already be current by the time drawing happens, not one
-frame later. `current_frame_image_name()` is also exposed as a bison method
-(MIGRATION_PLAN.md step 7's public-API-surface audit).
+computed, so it must already be current by the time
+`render_viewport_forward()`/`render_viewport_deferred()`'s quad-drawing walk
+runs, not one frame later. `current_frame_image_name()` is also exposed as a
+bison method (MIGRATION_PLAN.md step 7's public-API-surface audit).
 
 ## Editor integration
 

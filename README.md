@@ -203,8 +203,8 @@ coroutines. `co_await wait_seconds(...)`/`wait_frames(...)`/`wait_until(...)`
 suspend until their condition is met; `co_await` on another
 coroutine-returning call composes it directly. A new `coroutine_manager`
 (alongside `asset_manager`/`scene_manager`/.../`animation_manager`)
-resumes every running coroutine once per `Viewport` render, cooperatively
-on the main thread -- no OS thread or fiber involved. See
+resumes every running coroutine once per frame, cooperatively
+on the render thread -- no OS thread or fiber involved. See
 [src/scripting/DESIGN.md](src/scripting/DESIGN.md).
 
 Iteration 19 adds **video playback**: a `video_component`

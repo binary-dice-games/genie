@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <string>
+#include <unordered_map>
 
 using namespace bdg::bison;
 namespace wish = bdg::wish;
@@ -186,6 +187,29 @@ TEST_F(GenieContextTest, SaveMethodThrowsForUnknownSceneName) {
   save_args["name"_key] = bdg::bison::key_t{"NeverLoaded"};
   save_args["path"_key] = std::string{"__save_test_never.bin"};
   EXPECT_THROW(proxy.call("save"_key, std::move(save_args)).get(), std::exception);
+}
+
+// ── __GenieSceneManager "for_each_scene" (C++-only, no RMI method) ───────────
+//
+// update_session() (src/imgui/genie_ui_renderer.cpp) relies on this to tick
+// every loaded scene exactly once per frame regardless of Viewport count --
+// prove it visits every currently loaded scene exactly once, and skips a
+// scene unload()d before the walk.
+
+TEST_F(GenieContextTest, ForEachSceneVisitsEveryLoadedSceneExactlyOnce) {
+  ctx_->scene_manager->create(bdg::bison::key_t{"A"});
+  ctx_->scene_manager->create(bdg::bison::key_t{"B"});
+  ctx_->scene_manager->create(bdg::bison::key_t{"C"});
+  ctx_->scene_manager->unload(bdg::bison::key_t{"B"});
+
+  std::unordered_map<bdg::bison::key_t, int, bdg::bison::key_t, bdg::bison::key_t> visit_counts;
+  ctx_->scene_manager->for_each_scene(
+      [&](bdg::bison::key_t name, genie::scene&) { visit_counts[name]++; });
+
+  EXPECT_EQ(visit_counts.size(), 2u);
+  EXPECT_EQ(visit_counts[bdg::bison::key_t{"A"}], 1);
+  EXPECT_EQ(visit_counts[bdg::bison::key_t{"C"}], 1);
+  EXPECT_EQ(visit_counts.count(bdg::bison::key_t{"B"}), 0u);
 }
 
 // ── register_engine_classes() at startup ─────────────────────────────────────

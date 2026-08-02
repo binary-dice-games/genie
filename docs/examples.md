@@ -158,9 +158,9 @@ gs.coroutine_manager->start(attack_sequence(*pose, *anim, 10.0f, 0.0f));
 ```
 
 `start()` runs the coroutine immediately, up to its first `co_await`;
-`coroutine_manager::tick()` (wired into `render_viewport_forward()`/
-`render_viewport_deferred()`, after `input_manager::tick()` and before
-`physics_manager::tick()`) resumes it further, once per frame, until it
-finishes -- entirely on the main thread, no OS thread or fiber involved.
+`coroutine_manager::tick()` (wired into `update_session()`, after
+`input_manager::tick()` and before every scene-scoped manager's own
+`tick()`) resumes it further, once per frame, until it finishes -- entirely
+on the render thread, no OS thread or fiber involved.
 `wait_seconds`/`wait_frames`/`wait_until` cover "resume after N seconds,"
 "resume next frame," and "resume once a condition holds," respectively.

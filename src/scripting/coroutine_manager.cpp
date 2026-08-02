@@ -127,7 +127,7 @@ void register_coroutine_manager() {
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "Per-session driver of every running genie::coroutine: resumes each one whose pending "
       "yield instruction (wait_seconds/wait_frames/wait_until, or a nested coroutine) is "
-      "satisfied, once per Viewport render."));
+      "satisfied, once per frame."));
   dynamic::addClass("genie"_key, std::move(proto));
 }
 

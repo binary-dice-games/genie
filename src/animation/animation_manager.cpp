@@ -145,11 +145,12 @@ void animation_manager::step_scene(scene& sc, float dt) {
 
 void animation_manager::tick(scene& sc) {
   auto now = std::chrono::steady_clock::now();
+  scene_tick_state& state = scene_tick_state_[key_t{sc.get_as<std::string>("name"_key, "")}];
   float dt = 0.0f;
-  if (has_last_tick_)
-    dt = std::chrono::duration<float>(now - last_tick_).count();
-  last_tick_ = now;
-  has_last_tick_ = true;
+  if (state.has_last_tick)
+    dt = std::chrono::duration<float>(now - state.last_tick).count();
+  state.last_tick = now;
+  state.has_last_tick = true;
   dt = std::clamp(dt, 0.0f, kMaxDtSeconds);
 
   step_scene(sc, dt);

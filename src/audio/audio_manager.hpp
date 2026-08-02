@@ -59,11 +59,11 @@ using audio_manager_ptr = std::shared_ptr<audio_manager>;
  * renderer is active, it just degrades automatically whenever no real
  * device is available.
  *
- * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
- * both `render_viewport_forward()`/`render_viewport_deferred()`
- * (`src/imgui/genie_ui_renderer.cpp`) -- genie's only real per-frame hook
- * (DESIGN.md §13.5 explains why `event_manager`'s `"scene_will_render"`/
- * `"scene_rendered"` channels cannot substitute). It discovers the scene's
+ * **Per-frame tick.** `tick()` is called once per loaded scene per frame,
+ * from `update_session()` (`src/imgui/genie_ui_renderer.cpp`) -- genie's
+ * only real per-frame hook (DESIGN.md §13.5 explains why `event_manager`'s
+ * `"scene_will_render"`/`"scene_rendered"` channels cannot substitute). It
+ * discovers the scene's
  * `audio_listener` (if any), pushes its position/direction/volume, walks
  * every `audio_source`, drives each one's play/pause/stop/restart state
  * machine against this manager's own id-keyed live-sound map, and evicts
@@ -99,8 +99,8 @@ class audio_manager : public bison::dynamic {
   /**
    * @brief Discover the active listener, update every `audio_source`'s
    *        playback state, and reap any finished/removed sounds -- called
-   *        once per `Viewport` render (see the class doc comment).
-   * @param sc  The scene the calling `Viewport` is rendering.
+   *        once per loaded scene per frame (see the class doc comment).
+   * @param sc  The scene to advance.
    */
   void tick(scene& sc);
 

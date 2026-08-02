@@ -55,13 +55,13 @@ using particle_manager_ptr = std::shared_ptr<particle_manager>;
  * guarded-absence convention every cross-manager dependency in this engine
  * already uses.
  *
- * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
- * both `render_viewport_forward()`/`render_viewport_deferred()`
- * (`src/imgui/genie_ui_renderer.cpp`), immediately after
- * `animation_manager::tick()` and *before* the quad-drawing walk -- a
- * particle's position/size/tint must be current the very same frame it is
- * drawn, the same reasoning `animation_manager`'s own doc comment gives for
- * its identical placement.
+ * **Per-frame tick.** `tick()` is called once per loaded scene per frame,
+ * from `genie::update_session()` (`src/imgui/genie_ui_renderer.cpp`),
+ * immediately after `animation_manager::tick()` and *before*
+ * `render_viewport_forward()`/`render_viewport_deferred()` draw anything
+ * this frame -- a particle's position/size/tint must be current the very
+ * same frame it is drawn, the same reasoning `animation_manager`'s own doc
+ * comment gives for its identical placement.
  *
  * **Object ids are session-global**, not scoped to one scene, so this
  * manager keeps one flat id-keyed track map, mirroring
@@ -82,12 +82,13 @@ class particle_manager : public bison::dynamic {
 
   /**
    * @brief Spawn and advance every `particle_emitter_component` in @p sc by
-   *        however much wall-clock time has elapsed since this manager was
-   *        last ticked, firing `on_particle_burst_complete` (bison method
-   *        call) and publishing `"particle_burst_complete"` through
+   *        however much wall-clock time has elapsed since @p sc was last
+   *        ticked, firing `on_particle_burst_complete` (bison method call)
+   *        and publishing `"particle_burst_complete"` through
    *        `event_manager` when a paused emitter's pool fully drains --
-   *        called once per `Viewport` render (see the class doc comment).
-   * @param sc  The scene the calling `Viewport` is rendering.
+   *        called once per loaded scene per frame (see the class doc
+   *        comment).
+   * @param sc  The scene to advance.
    */
   void tick(scene& sc);
 
@@ -181,9 +182,16 @@ class particle_manager : public bison::dynamic {
   asset_manager_ptr assets_;
   physics_manager_ptr physics_;
 
+  struct scene_tick_state {
+    std::chrono::steady_clock::time_point last_tick;
+    bool has_last_tick = false;
+  };
+
   std::unordered_map<bison::key_t, emitter_track, bison::key_t, bison::key_t> tracks_;
-  std::chrono::steady_clock::time_point last_tick_;
-  bool has_last_tick_ = false;
+  // Keyed by scene name -- see animation_manager::scene_tick_state_'s
+  // identical field comment for why a single shared cursor is wrong once a
+  // session may have more than one loaded scene ticked per frame.
+  std::unordered_map<bison::key_t, scene_tick_state, bison::key_t, bison::key_t> scene_tick_state_;
 
   void step_scene(scene& sc, float dt);
   void advance(bison::key_t id, object& obj, particle_emitter_component& emitter, float dt, scene& sc,

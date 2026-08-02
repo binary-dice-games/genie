@@ -52,11 +52,11 @@ using video_manager_ptr = std::shared_ptr<video_manager>;
  * `take_orphaned_gpu_textures()` trio below purely as an opaque, per-object
  * storage slot -- this class never dereferences the handle it stores.
  *
- * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
- * both `render_viewport_forward()`/`render_viewport_deferred()`
- * (`src/imgui/genie_ui_renderer.cpp`) -- placed *before* the draw walk,
- * exactly like `animation_manager::tick()`, since a video's current frame is
- * read back the very same frame it's computed.
+ * **Per-frame tick.** `tick()` is called once per loaded scene per frame,
+ * from `update_session()` (`src/imgui/genie_ui_renderer.cpp`) -- before
+ * `render_viewport_forward()`/`render_viewport_deferred()` draw anything
+ * this frame, exactly like `animation_manager::tick()`, since a video's
+ * current frame is read back the very same frame it's computed.
  *
  * **Threading.** `tick()` always runs on the single render thread every
  * session's rendering shares. Each active track additionally owns one
@@ -89,9 +89,9 @@ class video_manager : public bison::dynamic {
    *        thread per its current `"play_state"`/`"play_request_id"`, apply
    *        this tick's AV-sync frame selection (DESIGN.md §21.3) into each
    *        active track's displayable frame, and reap any finished/removed
-   *        tracks -- called once per `Viewport` render (see the class doc
-   *        comment).
-   * @param sc  The scene the calling `Viewport` is rendering.
+   *        tracks -- called once per loaded scene per frame (see the class
+   *        doc comment).
+   * @param sc  The scene to advance.
    */
   void tick(scene& sc);
 

@@ -5,6 +5,7 @@
 
 #ifdef GENIE_WEB_DEFERRED_ENABLED
 
+#include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/web_gbuffer_protocol.hpp"
 
 #ifdef WISH_AUTOMATION_ENABLED
@@ -254,6 +255,21 @@ void web_deferred_renderer::begin_frame() {
   }
 
   imgui_renderer::begin_frame();
+}
+
+void web_deferred_renderer::render_server_frame(const std::vector<bdg::wish::sync_context_ptr>& sessions) {
+  // See sdl3_gpu_renderer::render_server_frame()'s identical implementation
+  // and update_session()'s doc comment (genie_ui_renderer.hpp) for the
+  // rationale. update_session()'s ingest_web_input_if_available() call
+  // dynamic_casts *this to web_input_source, draining pending_touch_events_/
+  // pending_motion_sample_ -- populated by begin_frame() above, earlier this
+  // same frame -- before input_manager::tick() resolves this frame's actions.
+  for (const auto& sc : sessions) {
+    if (!sc)
+      continue;
+    bdg::wish::context_wlock lock{*sc};
+    update_session(*this, *lock);
+  }
 }
 
 void web_deferred_renderer::end_frame() {

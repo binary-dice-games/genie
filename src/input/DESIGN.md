@@ -335,15 +335,14 @@ together).
 
 `input_manager::tick()` — unlike `physics_manager::tick(scene&)`/
 `audio_manager::tick(scene&)` — takes **no `scene&`**: device input isn't
-scoped to any one scene, it's session-global. It is still called from both
-`render_viewport_forward()`/`render_viewport_deferred()`
-(`src/imgui/genie_ui_renderer.cpp`), the only per-frame hook genie has today,
-**before** `physics_manager->tick(*sc)` (not after, unlike audio) —
-`input_manager::tick()`'s `dispatch()` runs subscriber handlers
-*synchronously*, so a script reacting to input this frame (e.g. calling
-`rigidbody_component::set_linear_velocity()` from an `"on_player_jump"`
-handler) needs that call to land before physics steps this same frame, not
-one frame late.
+scoped to any one scene, it's session-global. It is called once per frame by
+`update_session()` (`src/imgui/genie_ui_renderer.cpp`), the only per-frame
+hook genie has today, **before** every scene-scoped manager's own `tick()`
+(not after, unlike audio) — `input_manager::tick()`'s `dispatch()` runs
+subscriber handlers *synchronously*, so a script reacting to input this
+frame (e.g. calling `rigidbody_component::set_linear_velocity()` from an
+`"on_player_jump"` handler) needs that call to land before physics steps
+this same frame, not one frame late.
 
 **The web renderer → `input_manager` bridge** (`genie::web_input_source`,
 `src/render/web_input_source.hpp`): a small interface, mirroring
@@ -356,10 +355,9 @@ switch into two small `bison::synchronized` buffers (not ImGui `io`
 events, unlike mouse/keyboard) and draining them via
 `poll_touch_samples()`/`poll_motion_sample()`. `sdl3_gpu_renderer` does
 *not* implement the interface (it feeds `input_manager` by sampling SDL3's
-own touch/sensor APIs directly instead), so both
-`render_viewport_forward()`/`render_viewport_deferred()`'s
-`dynamic_cast<web_input_source*>(&r)` naturally no-ops there. Both
-call sites run this bridge immediately before `tick()`:
+own touch/sensor APIs directly instead), so `update_session()`'s
+`dynamic_cast<web_input_source*>(&r)` naturally no-ops there. `update_session()`
+runs this bridge immediately before `tick()`:
 ```cpp
 if (auto* web_input = dynamic_cast<web_input_source*>(&r)) {
   mgr.ingest_web_touch_samples(web_input->poll_touch_samples());

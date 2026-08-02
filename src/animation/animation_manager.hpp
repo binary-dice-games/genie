@@ -43,15 +43,14 @@ using animation_manager_ptr = std::shared_ptr<animation_manager>;
  * list) as constructor dependencies, mirroring `audio_manager::instantiate(
  * assets, resource_dir)`'s sibling-manager-dependency shape.
  *
- * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
- * both `render_viewport_forward()`/`render_viewport_deferred()`
- * (`src/imgui/genie_ui_renderer.cpp`) -- the same call-site shape
- * `audio_manager`/`physics_manager` already use, but placed *before* the
- * quad-drawing walk rather than after (DESIGN.md §19.3 explains why: unlike
- * physics/audio's accepted one-frame lag, an animated sprite's current
- * frame is read back the very same frame it's computed, via
- * `current_frame_image_name()`, so it must be current by the time drawing
- * happens).
+ * **Per-frame tick.** `tick()` is called once per loaded scene per frame,
+ * from `genie::update_session()` (`src/imgui/genie_ui_renderer.cpp`) --
+ * the same call-site shape `audio_manager`/`physics_manager` already use --
+ * *before* `render_viewport_forward()`/`render_viewport_deferred()` draw
+ * anything this frame (DESIGN.md §19.3 explains why: unlike physics/audio's
+ * accepted one-frame lag, an animated sprite's current frame is read back
+ * the very same frame it's computed, via `current_frame_image_name()`, so
+ * it must already be current by the time drawing happens).
  *
  * **Object ids are session-global**, not scoped to one scene
  * (`bison::rmi::shared::generate_id()`), so this manager keeps one flat
@@ -71,13 +70,13 @@ class animation_manager : public bison::dynamic {
 
   /**
    * @brief Advance every `animated_mesh_component` in @p sc by however much
-   *        wall-clock time has elapsed since this manager was last ticked,
-   *        firing `on_animation_start`/`on_animation_end` (bison method
-   *        calls) and publishing `"animation_start"`/`"animation_end"`
-   *        through `event_manager` as playback starts/restarts or finishes
-   *        -- called once per `Viewport` render (see the class doc
+   *        wall-clock time has elapsed since @p sc was last ticked, firing
+   *        `on_animation_start`/`on_animation_end` (bison method calls) and
+   *        publishing `"animation_start"`/`"animation_end"` through
+   *        `event_manager` as playback starts/restarts or finishes --
+   *        called once per loaded scene per frame (see the class doc
    *        comment).
-   * @param sc  The scene the calling `Viewport` is rendering.
+   * @param sc  The scene to advance.
    */
   void tick(scene& sc);
 
@@ -131,9 +130,19 @@ class animation_manager : public bison::dynamic {
   event_manager_ptr events_;
   asset_manager_ptr assets_;
 
+  struct scene_tick_state {
+    std::chrono::steady_clock::time_point last_tick;
+    bool has_last_tick = false;
+  };
+
   std::unordered_map<bison::key_t, anim_track, bison::key_t, bison::key_t> tracks_;
-  std::chrono::steady_clock::time_point last_tick_;
-  bool has_last_tick_ = false;
+  // Keyed by scene name (mirrors physics_manager::world_state's per-scene
+  // bucketing): a shared, single last-tick cursor would starve every scene
+  // but the most-recently-ticked one whenever a session has more than one
+  // loaded scene, since each tick() call after the first would measure only
+  // the near-zero wall-clock time elapsed since the previous scene's tick()
+  // moments earlier in the same frame.
+  std::unordered_map<bison::key_t, scene_tick_state, bison::key_t, bison::key_t> scene_tick_state_;
 
   void step_scene(scene& sc, float dt);
   void advance(bison::key_t id, object& obj, animated_mesh_component& anim, float dt);

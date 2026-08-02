@@ -43,8 +43,10 @@ using physics_manager_ptr = std::shared_ptr<physics_manager>;
  * **One `b2WorldId` per scene, not per session.** `scene_manager` can hold
  * several independent scenes at once; each gets its own Box2D world,
  * created lazily on first `tick()`/`debug_step()` for that scene, keyed by
- * scene name. A scene never rendered by any `Viewport` is simply never
- * simulated, consistent with the rest of the render-loop-driven engine.
+ * scene name. Every scene `scene_manager` currently has loaded is simulated
+ * every frame -- see `update_session()`'s doc comment
+ * (`src/imgui/genie_ui_renderer.cpp`) -- regardless of whether any
+ * `Viewport` currently displays it.
  *
  * **`rigidbody_component`/`trigger_component` hold zero live engine
  * state** -- no `b2BodyId` is ever stored on a component. This manager owns
@@ -63,10 +65,10 @@ using physics_manager_ptr = std::shared_ptr<physics_manager>;
  * only writes plain bison fields with a monotonic request id; `tick()`
  * detects a new request id since it last looked and applies it then.
  *
- * **Per-frame tick.** `tick()` is called once per `Viewport` render, from
- * both `render_viewport_forward()`/`render_viewport_deferred()`
- * (`src/imgui/genie_ui_renderer.cpp`), the identical call-site shape
- * `audio_manager::tick()` already uses. Each call advances a
+ * **Per-frame tick.** `tick()` is called once per loaded scene per frame,
+ * from `update_session()` (`src/imgui/genie_ui_renderer.cpp`), the
+ * identical call-site shape `audio_manager::tick()` already uses. Each call
+ * advances a
  * `std::chrono::steady_clock`-based accumulator kept per scene and steps
  * Box2D in fixed `1/60s` sub-steps (capped per call to avoid a
  * spiral-of-death after a stall), decoupling the simulation rate from the
@@ -93,9 +95,9 @@ class physics_manager : public bison::dynamic {
   /**
    * @brief Advance @p sc's physics world by however much wall-clock time
    *        has elapsed since this scene was last ticked, in fixed `1/60s`
-   *        sub-steps -- called once per `Viewport` render (see the class
-   *        doc comment).
-   * @param sc  The scene the calling `Viewport` is rendering.
+   *        sub-steps -- called once per loaded scene per frame (see the
+   *        class doc comment).
+   * @param sc  The scene to advance.
    */
   void tick(scene& sc);
 

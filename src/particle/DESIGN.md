@@ -406,13 +406,12 @@ dependency in this engine already uses.
   when `"playing"` goes false and an emitter's pool fully drains — tracked
   per-emitter via `emitter_track::drained_event_fired`, reset as soon as
   `"playing"` becomes true again so a later drain can refire.
-- **Tick placement**: `tick(scene&)` is called from both
-  `render_viewport_forward()` and `render_viewport_deferred()`
-  (`src/imgui/genie_ui_renderer.cpp`), immediately after
-  `animation_manager::tick()` and *before* the draw walk — a particle's
-  position/size/tint/sprite frame must be current the very same frame it is
-  drawn, the same reasoning `animation_manager`'s own doc comment gives for its
-  identical placement (unlike physics/audio/input's accepted one-frame lag).
+- **Tick placement**: `tick(scene&)` is called once per loaded scene per
+  frame by `update_session()` (`src/imgui/genie_ui_renderer.cpp`),
+  immediately after `animation_manager::tick()` and *before* any `Viewport`
+  draws that frame — a particle's position/size/tint/sprite frame must be
+  current the very same frame it is drawn, the same reasoning
+  `animation_manager`'s own doc comment gives for its identical placement.
   `debug_step(scene&, float dt_seconds)` is the deterministic,
   wall-clock-bypassing test entry point every behavioral test in
   `tests/test_particle_manager.cpp` uses exclusively.

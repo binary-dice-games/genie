@@ -145,10 +145,14 @@ one mechanism is deliberately both genie's headless-CI test fixture and its
 inspects which renderer is active, it just degrades automatically whenever
 no real device is available.
 
-**Per-frame tick.** `render_viewport_forward()`/`render_viewport_deferred()`
-each call `gs.audio_manager->tick(*sc)` right after resolving their own
-`scene` pointer — genie's only real per-frame hook outside rendering itself.
-`event_manager`'s `"scene_will_render"`/`"scene_rendered"` channels
+**Per-frame tick.** `update_session()` (`src/imgui/genie_ui_renderer.cpp`)
+calls `gs.audio_manager->tick(sc)` once for every scene `scene_manager`
+currently has loaded, before any `Viewport` renders — genie's only real
+per-frame hook outside rendering itself. Ticking lives in `update_session()`
+rather than `render_viewport_forward()`/`render_viewport_deferred()`
+specifically so a scene shown by more than one `Viewport` in the same frame
+is still only ticked once (see that function's doc comment). `event_manager`'s
+`"scene_will_render"`/`"scene_rendered"` channels
 ([../events/DESIGN.md](../events/DESIGN.md)) are not a usable substitute:
 nothing in the codebase actually `send()`s an event on either channel —
 `render_viewport` only `dispatch()`es them (a drain point for

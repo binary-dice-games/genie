@@ -16,6 +16,35 @@
 namespace bdg::genie {
 
 /**
+ * @brief Ticks every session-scoped manager exactly once for this frame:
+ * `input_manager`/`coroutine_manager` once each (session-global, no scene),
+ * then `animation_manager`/`particle_manager`/`video_manager`/
+ * `physics_manager`/`nav_manager`/`audio_manager` once each for every scene
+ * currently loaded in `genie::context::scene_manager` -- regardless of how
+ * many (if any) `Viewport` widgets currently display each scene.
+ *
+ * Must be called exactly once per frame, before any `Viewport` in the
+ * session's UI tree renders -- each of `sdl3_gpu_renderer`/
+ * `sdl3_gl_renderer`/`web_deferred_renderer`'s `render_server_frame()`
+ * override calls this once per session, since `wish::renderer::
+ * render_server_frame()` is itself already called exactly once per frame,
+ * before any session's UI tree is rendered (see `wish::standalone::
+ * render_loop()`). `render_viewport()`/`render_viewport_forward()`/
+ * `render_viewport_deferred()` (below) only ever draw whatever state this
+ * call left the scene in -- they never advance simulation themselves, so a
+ * scene shown by zero, one, or several `Viewport`s in the same frame is
+ * simulated exactly once either way.
+ *
+ * @param r  The active renderer -- forwarded to `input_manager` for
+ *           `web_input_source`-capable backends (`web_deferred_renderer`)
+ *           to bridge browser-reported touch/motion samples in before
+ *           `input_manager::tick()` resolves this frame's actions.
+ * @param s  Must actually be a `genie::context`, same requirement
+ *           `render_viewport()` documents below.
+ */
+void update_session(bdg::wish::imgui_renderer& r, const bdg::wish::context& s);
+
+/**
  * @brief Renders a `Viewport` node, dispatching on its `"render_mode"` field
  * to `render_viewport_forward()` (default) or `render_viewport_deferred()`
  * (DESIGN.md §12).

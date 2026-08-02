@@ -277,3 +277,48 @@ TEST_F(AnimationManagerTest, CurrentFrameImageNameReachableViaGenericBisonDispat
   dynamic result = static_cast<dynamic&>(*anim_mgr).call("current_frame_image_name"_key, params);
   EXPECT_EQ(result.get_as<std::string>("value"_key, ""), "enemy_attack_01");
 }
+
+// ── Per-scene tick() isolation (real wall-clock, no debug_step) ──────────────
+//
+// update_session() (src/imgui/genie_ui_renderer.cpp) ticks every loaded scene
+// once per frame via scene_manager::for_each_scene() -- a session with more
+// than one loaded scene now reaches tick() for a scene that previously never
+// got ticked at all (a scene with zero Viewports was never simulated). That
+// only works correctly if tick()'s wall-clock cursor is tracked per scene,
+// not as a single field shared across every scene this manager ever ticks:
+// a shared cursor would make the *second* scene ticked in a frame measure
+// only the near-zero time since the *first* scene's tick moments earlier,
+// permanently starving every scene but the most-recently-ticked one.
+TEST_F(AnimationManagerTest, TwoScenesTickIndependentlyNotSharingOneWallClockCursor) {
+  auto [scene_a, layer_a] = make_scene();
+  (*scene_a)["name"_key] = std::string{"SceneA"};
+  auto obj_a = genie::object::create("EnemyA");
+  add_anim(*obj_a, "attack", /*frame_rate=*/20.0f); // 50ms per frame.
+  layer_a->add_object("EnemyA"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj_a)});
+  bdg::bison::key_t id_a = obj_a->get_as<bdg::bison::key_t>("id"_key);
+
+  auto [scene_b, layer_b] = make_scene();
+  (*scene_b)["name"_key] = std::string{"SceneB"};
+  auto obj_b = genie::object::create("EnemyB");
+  add_anim(*obj_b, "attack", /*frame_rate=*/20.0f);
+  layer_b->add_object("EnemyB"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj_b)});
+  bdg::bison::key_t id_b = obj_b->get_as<bdg::bison::key_t>("id"_key);
+
+  wait_for_atlas_loaded();
+
+  anim_mgr->tick(*scene_a); // A's first tick: always dt=0, frame stays 0.
+  std::this_thread::sleep_for(std::chrono::milliseconds(70));
+
+  // B's first tick, ~70ms after A's -- must also measure dt=0 (its own
+  // first tick), not ~70ms inherited from a shared cursor A already
+  // advanced.
+  anim_mgr->tick(*scene_b);
+  EXPECT_EQ(anim_mgr->debug_current_frame_index(id_b), 0);
+
+  // A's second tick, immediately after B's (no sleep) -- must measure the
+  // real ~70ms elapsed since A's *own* prior tick, not the near-zero time
+  // since B's tick moments ago. A shared cursor would leave A stuck at
+  // frame 0 here too.
+  anim_mgr->tick(*scene_a);
+  EXPECT_GE(anim_mgr->debug_current_frame_index(id_a), 1);
+}
