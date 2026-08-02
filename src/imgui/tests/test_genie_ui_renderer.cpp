@@ -519,16 +519,20 @@ TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRende
   sa.stop();
 }
 
-// ── Audio: render_viewport() actually drives audio_manager::tick() ───────────
+// ── Audio: update_session() actually drives audio_manager::tick() ────────────
 //
 // Complements src/audio/tests/test_audio_manager.cpp (which calls tick()
-// directly) by proving the real call site added to render_viewport_forward()
-// (DESIGN.md §13.5) actually runs during a real render_viewport() call --
-// two consecutive renders, with the source object's position changed via
+// directly) by proving the real call site added to update_session()
+// (DESIGN.md §13.5) actually runs during a real update_session() call -- two
+// consecutive calls, with the source object's position changed via
 // pose_component::set_position() between them, must produce two different
-// engine-reported positions.
+// engine-reported positions. update_session() -- not render_viewport() -- is
+// what ticks managers now (see that function's doc comment): manager ticking
+// was moved out of render_viewport_forward()/render_viewport_deferred() so a
+// scene shown by more than one Viewport in the same frame is still only
+// simulated once (the bug this whole call-site move fixes).
 
-TEST_F(RenderViewportTest, RenderViewportDrivesAudioManagerTickAndPushesPositionUpdates) {
+TEST_F(RenderViewportTest, UpdateSessionDrivesAudioManagerTickAndPushesPositionUpdates) {
   test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -541,6 +545,7 @@ TEST_F(RenderViewportTest, RenderViewportDrivesAudioManagerTickAndPushesPosition
   auto vp = make_viewport(200, 200, 0.0f, 0.0f, 1.0f, 1.0f, "AudioTestScene");
   mock_scene_renderer renderer;
 
+  genie::update_session(renderer, *gs);
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
   auto pos1 = gs->audio_manager->debug_source_position(source_id);
   EXPECT_NEAR(pos1.x, 10.0f, 0.01f);
@@ -552,10 +557,82 @@ TEST_F(RenderViewportTest, RenderViewportDrivesAudioManagerTickAndPushesPosition
   ASSERT_NE(pose, nullptr);
   pose->set_position(70.0f, -30.0f);
 
+  genie::update_session(renderer, *gs);
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
   auto pos2 = gs->audio_manager->debug_source_position(source_id);
   EXPECT_NEAR(pos2.x, 70.0f, 0.01f);
   EXPECT_NEAR(pos2.y, -30.0f, 0.01f);
+
+  sa.stop();
+}
+
+// ── The manager-duplication fix itself: render_viewport() never ticks ────────
+//
+// Direct regression test for the reported bug: previously, ticking managers
+// inside render_viewport_forward()/render_viewport_deferred() meant a scene
+// shown by more than one Viewport was simulated once per Viewport per frame.
+// Proves the fix two ways: (1) render_viewport() alone, called repeatedly,
+// never advances audio state (nothing ticks without an update_session() call
+// first); (2) two distinct Viewport nodes pointing at the *same* scene,
+// rendered after a single update_session() call, both observe the exact same
+// (single) tick's result -- not two different results from two ticks.
+
+TEST_F(RenderViewportTest, RenderViewportAloneNeverTicksManagers) {
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(gs->audio_manager, nullptr);
+
+  bison::key_t source_id{0U};
+  auto sc = build_audio_test_scene(*gs, 10.0f, 20.0f, source_id);
+  ASSERT_NE(sc, nullptr);
+
+  auto vp = make_viewport(200, 200, 0.0f, 0.0f, 1.0f, 1.0f, "AudioTestScene");
+  mock_scene_renderer renderer;
+
+  // No update_session() call: audio_manager never discovers the source, so
+  // its position query returns the manager's not-tracked default rather than
+  // the object's real (10, 20) position -- proving render_viewport() itself
+  // did not tick anything, however many times it's called.
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto pos = gs->audio_manager->debug_source_position(source_id);
+  EXPECT_NE(pos.x, 10.0f);
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportTest, TwoViewportsOnTheSameSceneObserveOneTickNotTwo) {
+  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(gs->audio_manager, nullptr);
+
+  bison::key_t source_id{0U};
+  auto sc = build_audio_test_scene(*gs, 10.0f, 20.0f, source_id);
+  ASSERT_NE(sc, nullptr);
+
+  // Two independent Viewport widgets, as if the same scene were docked into
+  // both a "Scene" and a "Game" panel in the same frame.
+  auto vp1 = make_viewport(200, 200, 0.0f, 0.0f, 1.0f, 1.0f, "AudioTestScene");
+  auto vp2 = make_viewport(320, 240, 0.0f, 0.0f, 1.0f, 1.0f, "AudioTestScene");
+  mock_scene_renderer renderer;
+
+  genie::update_session(renderer, *gs);
+  in_frame([&] { genie::render_viewport(renderer, *vp1, *gs); });
+  auto pos_from_vp1 = gs->audio_manager->debug_source_position(source_id);
+  in_frame([&] { genie::render_viewport(renderer, *vp2, *gs); });
+  auto pos_from_vp2 = gs->audio_manager->debug_source_position(source_id);
+
+  // Both widgets observe the exact same, single tick's result -- rendering
+  // a second Viewport over the same already-ticked scene must not advance
+  // (or otherwise change) anything.
+  EXPECT_NEAR(pos_from_vp1.x, 10.0f, 0.01f);
+  EXPECT_NEAR(pos_from_vp1.y, 20.0f, 0.01f);
+  EXPECT_NEAR(pos_from_vp2.x, pos_from_vp1.x, 0.001f);
+  EXPECT_NEAR(pos_from_vp2.y, pos_from_vp1.y, 0.001f);
 
   sa.stop();
 }

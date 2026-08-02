@@ -80,10 +80,11 @@ includes FFmpeg's headers) is a per-session singleton, taking the session's
 `tick(scene&)` walks every `video_component`, starting/stopping a decode
 thread per its `"play_state"`/`"play_request_id"` (mirroring
 `audio_manager`'s own "create on first playing observation" logic), and is
-called *before* the draw walk in both `render_viewport_forward()`/
-`render_viewport_deferred()` (see [../render/DESIGN.md](../render/DESIGN.md))
--- same reasoning as `animation_manager::tick()`: this tick's chosen frame
-must be visible this same frame.
+called once per loaded scene per frame by `update_session()`
+(`src/imgui/genie_ui_renderer.cpp`), before any `Viewport` draws that frame
+(see [../render/DESIGN.md](../render/DESIGN.md)) -- same reasoning as
+`animation_manager::tick()`: this tick's chosen frame must be visible this
+same frame.
 
 **One decode thread per active track**, produced continuously via demux →
 decode → `sws_scale` (video) or decode → `swr_convert` (audio, converted to

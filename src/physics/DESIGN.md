@@ -63,23 +63,24 @@ events can be published as they're discovered.
 several independent scenes at once; unlike audio's single mixed output,
 there's no reason to co-simulate unrelated scenes in one Box2D world. Each
 scene gets its own world, created lazily on first `tick()`/`debug_step()` for
-that scene name. A scene never rendered by any `Viewport` is simply never
-simulated. A scene rendered by two `Viewport`s is stepped twice per frame —
-the same accepted per-`Viewport`-per-frame limitation `audio_manager` already
-has (see Known limitations).
+that scene name. Every scene `scene_manager` currently has loaded is
+simulated exactly once per frame — see `update_session()`'s doc comment
+(`src/imgui/genie_ui_renderer.cpp`) — regardless of whether zero, one, or
+several `Viewport`s currently display it.
 
-**Fixed timestep, decoupled from the render framerate.** As with audio, there
-is no separate per-session tick outside rendering, so `physics_manager` keeps
-its own `std::chrono::steady_clock`-based accumulator per scene and steps
-Box2D in fixed `1/60s` sub-steps (`b2World_Step(world, 1.0f/60.0f, 4)`,
+**Fixed timestep, decoupled from the render framerate.** `physics_manager`
+keeps its own `std::chrono::steady_clock`-based accumulator per scene and
+steps Box2D in fixed `1/60s` sub-steps (`b2World_Step(world, 1.0f/60.0f, 4)`,
 matching [hello.html](https://box2d.org/documentation/hello.html)'s own
 recommended `timeStep`/`subStepCount`), capped at 5 steps per `tick()` call to
 avoid a stall turning into a catch-up spiral. `tick()` is the real per-frame
-hook, called from both `render_viewport_forward()`/`render_viewport_deferred()`
-right before `audio_manager->tick()` (so a body that moved this frame is
-already at its post-step position by the time audio reads
-`world_transform()` for spatialization) — the same "one function, called from
-both render modes" shape every other per-frame hook uses. `debug_step(scene&,
+hook, called once per loaded scene from `update_session()`
+(`src/imgui/genie_ui_renderer.cpp`), right before `audio_manager->tick()` (so
+a body that moved this frame is already at its post-step position by the time
+audio reads `world_transform()` for spatialization) — `update_session()` is
+called once per frame regardless of render mode, so every scene-scoped
+manager's relative tick order is identical under both Forward and Deferred.
+`debug_step(scene&,
 float dt_seconds)` is a test-only entry point that steps once, immediately,
 by an exact `dt_seconds`, bypassing the accumulator entirely — every
 behavioral test in `genie_physics_tests` uses this instead of real sleeping.
@@ -189,10 +190,6 @@ and `physics_manager` in the manager block, after `audio_manager`.
   script that rescales an object with an existing live body will see its
   render quad resize but its collider stay the original size. This applies
   identically to a trigger's sensor shape.
-- **A scene rendered by more than one `Viewport` is stepped once per
-  `Viewport` per frame** (simulated faster than real time), the same
-  accepted limitation `audio_manager` has for a multi-viewport session
-  ticking audio multiple times per frame.
 - **Only `"Box"`/`"Circle"` shapes.** Box2D's polygon/capsule/segment/chain
   shapes, and per-shape collision filtering (`b2ShapeDef`'s filter fields),
   are real capabilities not exposed as component fields yet.

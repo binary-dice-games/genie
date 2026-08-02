@@ -2146,6 +2146,90 @@ void ingest_web_input_if_available(wish::imgui_renderer& r, input_manager& mgr) 
 
 } // namespace
 
+void update_session(wish::imgui_renderer& r, const wish::context& s) {
+  const auto& gs = static_cast<const context&>(s);
+
+  // Input (DESIGN.md §15): session-global (no scene&), ticked before
+  // physics so a script reacting to input this frame (e.g.
+  // set_linear_velocity() from an "on_player_jump" handler) still lands
+  // before physics steps this same frame. Ticked exactly once per frame
+  // here, unlike every scene-scoped manager below -- there is only ever one
+  // input_manager per session, not one per scene.
+  if (gs.input_manager) {
+    ingest_web_input_if_available(r, *gs.input_manager);
+    gs.input_manager->tick();
+  }
+
+  // Coroutines (DESIGN.md §20): ticked after input so a coroutine reacting
+  // to this frame's resolved input (input_manager::action_pressed()) sees
+  // current state, and before physics so anything a coroutine sets this
+  // frame (e.g. a position via pose_component::set_position()) is already
+  // in place for this same frame's physics step -- same rationale as
+  // input_manager's own placement.
+  if (gs.coroutine_manager)
+    gs.coroutine_manager->tick();
+
+  if (!gs.scene_manager)
+    return;
+
+#ifdef GENIE_VIDEO_ENABLED
+  auto* video_gpu = dynamic_cast<deferred_capable_renderer*>(&r);
+#endif
+
+  // Every loaded scene is ticked exactly once per frame here, regardless of
+  // how many (if any) Viewport widgets currently display it -- render_viewport()
+  // /render_viewport_forward()/render_viewport_deferred() (below) only draw
+  // whatever state the scene is already in; they never advance simulation
+  // themselves. A scene with zero Viewports is still simulated (unlike the
+  // old per-Viewport-tick design), consistent with an ordinary game loop
+  // decoupling simulation from rendering.
+  gs.scene_manager->for_each_scene([&](key_t, scene& sc) {
+    // Animation (DESIGN.md §19.3): ticked before physics/audio below, same
+    // relative order render_viewport_forward()/_deferred() used to apply --
+    // an animated sprite's current frame must already be current by the
+    // time render_viewport_forward()/_deferred() draw it later this frame.
+    if (gs.animation_manager)
+      gs.animation_manager->tick(sc);
+
+    // Particles (src/particle/DESIGN.md): same reasoning as animation above.
+    if (gs.particle_manager)
+      gs.particle_manager->tick(sc);
+
+#ifdef GENIE_VIDEO_ENABLED
+    // Video (DESIGN.md §21.2): same reasoning as animation above. video only
+    // produces a texture on a deferred_capable_renderer backend (sdl3_gpu/
+    // web_deferred) -- see resolve_video_image()'s doc comment -- so a null
+    // video_gpu here just means take_orphaned_gpu_textures() below has
+    // nothing to hand off to; tick() itself still runs regardless.
+    if (gs.video_manager) {
+      gs.video_manager->tick(sc);
+      if (video_gpu) {
+        for (void* handle : gs.video_manager->take_orphaned_gpu_textures())
+          video_gpu->destroy_dynamic_texture(handle);
+      }
+    }
+#endif
+
+    // Physics (DESIGN.md §14.3): stepped before audio so a body that moved
+    // this frame is already at its post-step position by the time audio
+    // reads world_transform() for spatialization.
+    if (gs.physics_manager)
+      gs.physics_manager->tick(sc);
+
+    // Nav mesh dynamic obstacles (navigation section): ticked right after
+    // physics so a physics-driven door/enemy has already moved this frame
+    // before nav_manager evaluates which cells it currently blocks. Only
+    // syncs the dynamic-obstacle overlay onto whatever grid bake() last
+    // produced -- never bakes/rebakes on its own.
+    if (gs.nav_manager)
+      gs.nav_manager->tick(sc);
+
+    // Audio (DESIGN.md §13.5).
+    if (gs.audio_manager)
+      gs.audio_manager->tick(sc);
+  });
+}
+
 void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   auto mode = node.get_as<key_t>("render_mode"_key, "Forward"_key);
   if (mode.id == "Deferred"_key.id) {
@@ -2211,38 +2295,20 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
 
   asset_manager* am = gs.asset_manager.get();
 
-  // Animation (DESIGN.md §19.3): ticked before the draw walk below, unlike
-  // physics/audio/input's own tick() calls further down (which apply with
-  // an accepted one-frame lag) -- an animated sprite's current frame is
-  // read back the very same frame it's computed, via
-  // current_frame_image_name(), so it must already be current by the time
-  // drawing happens.
-  if (gs.animation_manager)
-    gs.animation_manager->tick(*sc);
-
-  // Particles (src/particle/DESIGN.md): ticked before the draw walk for the
-  // same reason as animation above -- a particle's position/size/tint must
-  // already be current by the time drawing happens.
-  if (gs.particle_manager)
-    gs.particle_manager->tick(*sc);
+  // Animation/particle/video/physics/nav/audio are all ticked once per
+  // frame per loaded scene by update_session() (called from each renderer
+  // backend's render_server_frame(), before any Viewport renders) rather
+  // than here -- see that function's doc comment. render_viewport_forward()
+  // only draws whatever state the scene is already in.
 
 #ifdef GENIE_VIDEO_ENABLED
-  // Video (DESIGN.md §21.2): ticked before the draw walk for the same
-  // reason as animation above -- a video's current decoded frame must be
-  // current by the time drawing happens. video only produces a texture on
-  // a deferred_capable_renderer backend (sdl3_gpu/web_deferred) -- see
-  // resolve_video_image()'s doc comment -- so this cast is checked again
-  // per-object below rather than bailing out of the whole viewport here,
-  // matching this function's existing "keep drawing whatever else the
-  // scene has" tolerance for a single missing capability.
+  // video only produces a texture on a deferred_capable_renderer backend
+  // (sdl3_gpu/web_deferred) -- see resolve_video_image()'s doc comment --
+  // so this cast is checked again per-object below rather than bailing out
+  // of the whole viewport here, matching this function's existing "keep
+  // drawing whatever else the scene has" tolerance for a single missing
+  // capability.
   auto* video_gpu = dynamic_cast<deferred_capable_renderer*>(&r);
-  if (gs.video_manager) {
-    gs.video_manager->tick(*sc);
-    if (video_gpu) {
-      for (void* handle : gs.video_manager->take_orphaned_gpu_textures())
-        video_gpu->destroy_dynamic_texture(handle);
-    }
-  }
 #endif
 
   // Accumulated per-cell draw data for the *current* layer only, sorted by
@@ -2402,51 +2468,11 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   if (gs.editor_manager && gs.editor_manager->show_nav_overlay())
     render_nav_overlay(gs, *sc, float(width), float(height), camera_x, camera_y, camera_zoom);
 
-  // Input (DESIGN.md §15): unlike physics/audio, sampled once per session,
-  // not per scene -- tick() takes no scene&. Ticked before physics so a
-  // script reacting to input this frame (e.g. set_linear_velocity() from
-  // an "on_player_jump" handler) still lands before physics steps this
-  // same frame. Naturally idempotent if a session has multiple Viewports
-  // each calling this once per frame -- see input_manager::tick()'s doc
-  // comment.
-  if (gs.input_manager) {
-    ingest_web_input_if_available(r, *gs.input_manager);
-    gs.input_manager->tick();
-  }
-
-  // Coroutines (DESIGN.md §20): genie's cooperative multi-frame script
-  // scheduler -- ticked after input so a coroutine reacting to this frame's
-  // resolved input (input_manager::action_pressed()) sees current state,
-  // and before physics so anything a coroutine sets this frame (e.g. a
-  // position via pose_component::set_position()) is already in place for
-  // this same frame's physics step -- same rationale as input_manager's
-  // own placement.
-  if (gs.coroutine_manager)
-    gs.coroutine_manager->tick();
-
-  // Physics (DESIGN.md §14.3): stepped before audio so a body that moved
-  // this frame is already at its post-step position by the time audio
-  // reads world_transform() for spatialization. Same "one function, called
-  // from both render modes" shape as every other per-frame hook here.
-  if (gs.physics_manager)
-    gs.physics_manager->tick(*sc);
-
-  // Nav mesh dynamic obstacles (navigation section): ticked right after
-  // physics so a physics-driven door/enemy has already moved this frame
-  // before nav_manager evaluates which cells it currently blocks. Only
-  // syncs the dynamic-obstacle overlay onto whatever grid bake() last
-  // produced -- never bakes/rebakes on its own.
-  if (gs.nav_manager)
-    gs.nav_manager->tick(*sc);
-
-  // Audio (DESIGN.md §13.5): genie's only real per-frame hook, mirroring
-  // render_text_overlay()/draw_and_handle_gizmo()'s identical call-site
-  // shape ("one function, called from both" render modes -- §1's render-
-  // mode-parity policy). A session with more than one Viewport ticks audio
-  // once per Viewport per frame, the same accepted limitation the
-  // scene_will_render/scene_rendered dispatch calls above already have.
-  if (gs.audio_manager)
-    gs.audio_manager->tick(*sc);
+  // Input/coroutines/physics/nav/audio are all ticked once per frame by
+  // update_session() (see that function's doc comment), not here -- this
+  // draw walk always reflects whatever state the most recent update_session()
+  // call left the scene in, the same accepted one-frame-relative-to-input
+  // lag the old per-Viewport tick already had for physics/audio.
 
   render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
 
@@ -2581,28 +2607,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   asset_manager* am = gs.asset_manager.get();
 
-  // Animation (DESIGN.md §19.3): see render_viewport_forward()'s identical
-  // call for why this ticks before the draw walk rather than after, unlike
-  // physics/audio/input below.
-  if (gs.animation_manager)
-    gs.animation_manager->tick(*sc);
-
-  // Particles (src/particle/DESIGN.md): see render_viewport_forward()'s
-  // identical call for why this ticks before the draw walk.
-  if (gs.particle_manager)
-    gs.particle_manager->tick(*sc);
-
-#ifdef GENIE_VIDEO_ENABLED
-  // Video (DESIGN.md §21.2): see render_viewport_forward()'s identical call.
-  // `gpu` is already known non-null here (checked above, right after this
-  // function's own dynamic_cast), unlike the forward path where it's
-  // re-checked per-object.
-  if (gs.video_manager) {
-    gs.video_manager->tick(*sc);
-    for (void* handle : gs.video_manager->take_orphaned_gpu_textures())
-      gpu->destroy_dynamic_texture(handle);
-  }
-#endif
+  // Animation/particle/video are ticked once per frame per loaded scene by
+  // update_session() (see that function's doc comment; same rationale as
+  // render_viewport_forward()'s identical note), not here.
 
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.get_as<bool>("visible"_key, true))
@@ -2859,38 +2866,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (gs.editor_manager && gs.editor_manager->show_nav_overlay())
     render_nav_overlay(gs, *sc, float(width), float(height), camera_x, camera_y, camera_zoom);
 
-  // Input (DESIGN.md §15): see render_viewport_forward()'s identical call
-  // site for the full rationale -- session-global (no scene&), ticked
-  // before physics so a script reacting to input this frame can still
-  // influence this frame's physics step.
-  if (gs.input_manager) {
-    ingest_web_input_if_available(r, *gs.input_manager);
-    gs.input_manager->tick();
-  }
-
-  // Coroutines (DESIGN.md §20): see render_viewport_forward()'s identical
-  // call site for the full rationale -- ticked after input, before
-  // physics.
-  if (gs.coroutine_manager)
-    gs.coroutine_manager->tick();
-
-  // Physics (DESIGN.md §14.3): see render_viewport_forward()'s identical
-  // call site for the full rationale -- stepped before audio so a moved
-  // body is at its post-step position by the time audio reads
-  // world_transform().
-  if (gs.physics_manager)
-    gs.physics_manager->tick(*sc);
-
-  // Nav mesh dynamic obstacles: see render_viewport_forward()'s identical
-  // call site for the full rationale -- ticked right after physics.
-  if (gs.nav_manager)
-    gs.nav_manager->tick(*sc);
-
-  // Audio (DESIGN.md §13.5): see render_viewport_forward()'s identical call
-  // site for the full rationale -- "one function, called from both" render
-  // modes, genie's only real per-frame hook.
-  if (gs.audio_manager)
-    gs.audio_manager->tick(*sc);
+  // Input/coroutines/physics/nav/audio are ticked once per frame by
+  // update_session() -- see render_viewport_forward()'s identical note.
 
   render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
 

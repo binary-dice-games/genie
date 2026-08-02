@@ -69,6 +69,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
   bool should_quit() const override;
   bool poll_events() override;
   void begin_frame() override;
+  void render_server_frame(const std::vector<bdg::wish::sync_context_ptr>& sessions) override;
   void end_frame() override;
 
   ImTextureID get_or_load_texture(const std::string& src, const std::filesystem::path& resource_dir,

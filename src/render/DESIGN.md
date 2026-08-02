@@ -220,6 +220,17 @@ channels once per `Viewport` per frame, not once per frame session-wide.
 
 ## Renderer backends
 
+**Per-frame manager tick.** All three backends below override
+`wish::renderer::render_server_frame()` (called once per frame by
+`wish::standalone::render_loop()`, before any session's UI tree renders) to
+call `genie::update_session()` (`src/imgui/genie_ui_renderer.cpp`) once per
+session, under that session's write lock. This is what ticks every
+session-scoped manager exactly once per frame -- `render_viewport_forward()`/
+`render_viewport_deferred()` themselves only ever draw whatever state
+`update_session()` left the scene in, so a scene shown by zero, one, or
+several `Viewport`s in the same frame is simulated exactly once either way.
+See `update_session()`'s own doc comment for the full manager tick order.
+
 ### `sdl3_gpu_renderer` (`sdl3_gpu_renderer.hpp/.cpp`)
 
 `class sdl3_gpu_renderer : public wish::imgui_renderer, public

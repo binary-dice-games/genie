@@ -13,6 +13,7 @@
 #include "src/bison/bison_sync.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <unordered_map>
 
@@ -79,6 +80,21 @@ class scene_manager : public bison::dynamic {
   /// @brief Look up a previously loaded scene by the @p name passed to `load()`.
   /// @return The scene, or `nullptr` if no scene is registered under @p name.
   scene_ptr find(bison::key_t name) const;
+
+  /**
+   * @brief Invoke @p fn once for every currently loaded scene, in
+   *        unspecified order.
+   *
+   * Used by `genie::update_session()` (`src/imgui/genie_ui_renderer.cpp`) to
+   * tick every session-scoped manager for every loaded scene exactly once
+   * per frame, independent of how many (if any) `Viewport` widgets currently
+   * display each one.
+   * @param fn  Called with each scene's lookup name and a reference to the
+   *            scene itself. Must not call back into `load()`/`create()`/
+   *            `unload()` on this manager (would deadlock on `scenes_`'s
+   *            own lock).
+   */
+  void for_each_scene(const std::function<void(bison::key_t, scene&)>& fn) const;
 
   /**
    * @brief Save a previously loaded scene to @p path.

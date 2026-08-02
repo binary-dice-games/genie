@@ -42,6 +42,14 @@ scene_ptr scene_manager::find(key_t name) const {
   return it != lk->end() ? it->second : nullptr;
 }
 
+void scene_manager::for_each_scene(const std::function<void(key_t, scene&)>& fn) const {
+  auto lk = scenes_.rlock();
+  for (const auto& [name, sc] : *lk) {
+    if (sc)
+      fn(name, *sc);
+  }
+}
+
 void scene_manager::save(key_t name, const std::string& path) const {
   auto sc = find(name);
   if (!sc)

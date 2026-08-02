@@ -18,6 +18,8 @@
 
 #ifdef GENIE_SDL3_GPU_ENABLED
 
+#include "src/imgui/genie_ui_renderer.hpp"
+
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlgpu3.h>
 
@@ -211,6 +213,19 @@ void sdl3_gpu_renderer::begin_frame() {
   ImGui_ImplSDLGPU3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
   imgui_renderer::begin_frame(); // -> ImGui::NewFrame()
+}
+
+void sdl3_gpu_renderer::render_server_frame(const std::vector<bdg::wish::sync_context_ptr>& sessions) {
+  // Ticks every session's managers exactly once per frame, before any
+  // Viewport renders below -- see update_session()'s doc comment
+  // (genie_ui_renderer.hpp) for why this must live here rather than in
+  // render_viewport_forward()/render_viewport_deferred().
+  for (const auto& sc : sessions) {
+    if (!sc)
+      continue;
+    bdg::wish::context_wlock lock{*sc};
+    update_session(*this, *lock);
+  }
 }
 
 void sdl3_gpu_renderer::end_frame() {

@@ -38,19 +38,19 @@ using coroutine_id = std::uint64_t;
  *
  * **Session-global, not per-scene**, like `input_manager` -- a coroutine is
  * arbitrary game logic, not inherently tied to any one scene. `tick()` is
- * called once per `Viewport` render (genie's only per-frame hook), after
- * `input_manager::tick()` (so a coroutine reacting to this frame's resolved
- * input sees current state) and before `physics_manager::tick()` (so
- * anything a coroutine sets this frame -- e.g. a position via
- * `pose_component::set_position()` -- is already in place for this same
- * frame's physics step) -- mirrors `input_manager`'s own placement
- * rationale exactly (`src/imgui/genie_ui_renderer.cpp`).
+ * called once per frame by `update_session()` (`src/imgui/genie_ui_renderer.cpp`),
+ * after `input_manager::tick()` (so a coroutine reacting to this frame's
+ * resolved input sees current state) and before every scene-scoped
+ * manager's own `tick()` (so anything a coroutine sets this frame -- e.g. a
+ * position via `pose_component::set_position()` -- is already in place for
+ * this same frame's physics step) -- mirrors `input_manager`'s own
+ * placement rationale exactly.
  *
  * **Cooperative, single-threaded, no OS thread/fiber involved.** Each
  * `tick()` resumes every running coroutine whose pending
  * `yield_instruction` (`coroutine.hpp`) is satisfied, synchronously, one at
- * a time, on the calling thread -- the same thread `render_viewport_*`
- * already runs on. A coroutine body that never yields runs to completion
+ * a time, on the calling thread -- the same thread `update_session()`/
+ * `render_viewport_*` already run on. A coroutine body that never yields runs to completion
  * (or loops forever) inside a single `tick()`/`resume_step()` call, exactly
  * like an ordinary function call; game code is expected to `co_await` a
  * `wait_*` instruction inside any loop meant to span multiple frames.

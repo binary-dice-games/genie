@@ -93,6 +93,7 @@ class web_deferred_renderer : public bdg::wish::imgui_renderer,
   void teardown() override;
   bool poll_events() override;
   void begin_frame() override;
+  void render_server_frame(const std::vector<bdg::wish::sync_context_ptr>& sessions) override;
   void end_frame() override;
   bool should_quit() const override;
   void request_quit();
@@ -155,10 +156,11 @@ class web_deferred_renderer : public bdg::wish::imgui_renderer,
   // cancel and motion cases, which aren't ImGui io concepts -- see that
   // function), drained in turn by poll_touch_samples()/poll_motion_sample()
   // (web_input_source) once per frame from genie_ui_renderer.cpp's
-  // input_manager bridge. A second, small buffer rather than reusing
-  // input_queue_ itself: that queue is drained (and its wish::web_input_event
-  // entries fully consumed) inside begin_frame(), before genie_ui_renderer.cpp
-  // ever runs input_manager->tick() for this frame.
+  // update_session()'s input_manager bridge. A second, small buffer rather
+  // than reusing input_queue_ itself: that queue is drained (and its
+  // wish::web_input_event entries fully consumed) inside begin_frame(),
+  // before render_server_frame() -> update_session() ever runs
+  // input_manager->tick() for this frame.
   bison::synchronized<std::vector<web_touch_event>> pending_touch_events_;
   bison::synchronized<std::optional<web_motion_sample>> pending_motion_sample_;
 
