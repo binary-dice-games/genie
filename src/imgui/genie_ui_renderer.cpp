@@ -1765,10 +1765,12 @@ struct transparent_particle_entry {
 void append_particle_quads_transparent(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
     particle_manager& pm, const rect& camera_rect, float camera_x, float camera_y, float camera_zoom, int32_t width,
     int32_t height, std::vector<transparent_particle_entry>& out) {
+  // Same SDL_GPU Y-down clip-space convention as render_viewport_deferred()'s
+  // own to_clip() -- see that function's doc comment.
   auto to_clip = [&](vec2 world) {
     float sx = (world.x - camera_x) * camera_zoom + float(width) * 0.5f;
     float sy = (world.y - camera_y) * camera_zoom + float(height) * 0.5f;
-    return ImVec2(sx / float(width) * 2.0f - 1.0f, 1.0f - sy / float(height) * 2.0f);
+    return ImVec2(sx / float(width) * 2.0f - 1.0f, sy / float(height) * 2.0f - 1.0f);
   };
 
   lyr.for_each_component<particle_emitter_component>(
@@ -2527,15 +2529,17 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   rect camera_rect{{camera_x - half_w, camera_y - half_h}, {camera_x + half_w, camera_y + half_h}};
 
   // World -> screen pixels (same convention as render_viewport_forward's
-  // to_screen()) -> clip space (NDC in [-1,1], Y flipped since screen space
-  // is Y-down but this shader pipeline's clip space follows the standard
-  // Y-up GL/Vulkan convention). Verify against the real SDL_GPU backend's
-  // actual clip-space convention once buildable -- see geometry.vert.glsl's
-  // note.
+  // to_screen()) -> clip space (NDC in [-1,1]). SDL_GPU's clip space is
+  // Y-down (matching Vulkan/D3D12/Metal, unlike legacy OpenGL's Y-up), so
+  // screen-space Y (already Y-down) maps straight through with no flip --
+  // see the matching note on the final composite's ImageWithBg() call below
+  // and web_gbuffer_shaders.hpp's kGeometryVertSrc/kLightingVertSrc, which
+  // negate Y to convert this same convention into WebGL2's native Y-up
+  // gl_Position.
   auto to_clip = [&](vec2 world) {
     float sx = (world.x - camera_x) * camera_zoom + float(width) * 0.5f;
     float sy = (world.y - camera_y) * camera_zoom + float(height) * 0.5f;
-    return ImVec2(sx / float(width) * 2.0f - 1.0f, 1.0f - sy / float(height) * 2.0f);
+    return ImVec2(sx / float(width) * 2.0f - 1.0f, sy / float(height) * 2.0f - 1.0f);
   };
 
   // Lights are collected before the geometry pass (moved earlier than the
@@ -2849,13 +2853,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   }
   float gamma = node.get_as<float>("gamma"_key, 1.0f);
   ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
-  // to_clip() above flips world Y into GL/Vulkan's Y-up clip-space convention
-  // for the GPU passes, but ImGui's Image draws in Y-down screen space with
-  // UV (0,0) at the top-left -- undo that flip here (the one place the
-  // composited texture actually reaches the screen) so this is the single
-  // flip in the chain instead of zero.
+  // to_clip() above maps screen-space Y (Y-down) straight through into
+  // SDL_GPU's own Y-down clip space, so the composited texture's rows are
+  // already in the same top-to-bottom order ImGui's Image expects -- no UV
+  // flip needed here, matching render_viewport_forward()'s zero-flip
+  // ImageWithBg() call.
   ImGui::ImageWithBg(
-      composite_tex, ImVec2(float(width), float(height)), ImVec2(0, 1), ImVec2(1, 0), ImVec4(0, 0, 0, 0), tint_col);
+      composite_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
 
   // Grid + wireframe overlays -- see render_viewport_forward()'s identical
   // call site (right after its own composite) for the shared rationale.

@@ -132,6 +132,7 @@ void sdl3_gpu_renderer::setup() {
   // it and edge-hover resize is unaffected either way (see app/main.cpp's
   // build_demo_window() comment).
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+  io.ConfigDockingWithShift = true; // Matches wish's own sdl3_renderer.cpp/web_renderer.cpp setup.
   io.ConfigWindowsMoveFromTitleBarOnly = true;
   ImFontConfig font_cfg;
   font_cfg.SizePixels = font_size_;
