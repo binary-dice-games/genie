@@ -139,16 +139,20 @@ eventually pushed.
 ## Automation: debugging and testing genie's UI/rendering
 
 genie reuses wish's optional automation module (`extern/wish/src/automation/`,
-gated by `WISH_ENABLE_AUTOMATION`, requires `WISH_ENABLE_WEB=ON`) through its
-own `web_deferred_renderer` backend (`--renderer web_deferred`, DESIGN.md
-§12.10). It lets an agent *see and drive* the running genie app instead of
-reasoning about render code and guessing at runtime state: query the live
-widget tree, take a real screenshot of exactly what the GPU/WebGL2 pipeline
-produced, and inject mouse/keyboard input. Full protocol/architecture:
+gated by `WISH_ENABLE_AUTOMATION`, requires `WISH_ENABLE_WEB=ON` and/or
+`WISH_ENABLE_SDL3=ON`/genie's own SDL3 backends) through **two** independent
+implementations, one per renderer family: the browser-based path below
+(`--renderer web_deferred`, DESIGN.md §12.10), and native (in-process, no
+transport) automation on `sdl3_gpu_renderer`/`sdl3_gl_renderer` via
+`genie_create_windowed()` — see "SDL3 native automation" further down. Both
+let an agent *see and drive* the running genie app instead of reasoning
+about render code and guessing at runtime state: query the live widget
+tree, take a real screenshot of exactly what the renderer produced, and
+inject mouse/keyboard input. Full protocol/architecture:
 `extern/wish/src/automation/DESIGN.md`; the agent-facing usage patterns
-(gotchas, workflows, Python API table) are in `extern/wish/CLAUDE.md`'s own
-"Automation" section — read that first, this section only covers what's
-genie-specific.
+(gotchas, workflows, Python API table) for the *browser* path are in
+`extern/wish/CLAUDE.md`'s own "Automation" section — read that first, this
+section only covers what's genie-specific.
 
 **Use this whenever you are debugging a visual/rendering bug (e.g. a flip,
 wrong color, misplaced widget), verifying a render fix, or writing an e2e
@@ -197,6 +201,38 @@ server, Xvfb, or ImageMagick's `import` — those were dead ends tried before
 finding this section (Xvfb's unix-socket dir is read-only in this container,
 and `import` hangs/mis-parses `-window root` here). Always prefer
 `AutomationClient.screenshot()` over any of those for this repo.
+
+### SDL3 native automation
+
+Unlike the browser path above, `sdl3_gpu_renderer`/`sdl3_gl_renderer` have no
+WebSocket/RMI connection to ride — automation is exposed directly on
+`genie_client_c.h`'s C ABI (`genie_automation_*`) and, in Python, as methods
+on `genie.Session` itself, reached via a **windowed** session
+(`Session(renderer="sdl3_gpu", ...)`) instead of the default headless one.
+Since genie fuses scene-building and rendering into one process with no
+transport between them, there's no "second client" step at all here (unlike
+both the browser path above and wish's own native SDL3 automation, which
+rides its pre-existing RMI client↔server connection) — the same `Session`
+object builds the scene and drives/inspects the window:
+
+```python
+from genie import Session
+
+with Session(renderer="sdl3_gpu", title="genie automation demo") as s:
+    scene_mgr = s.find_manager("scene_manager")
+    # ... build/load a scene as usual ...
+    tree = s.get_tree()
+    png = s.screenshot()          # exactly what sdl3_gpu_renderer produced
+    s.click("some.dot.path")
+```
+
+See `docs/building.md`'s "Running native automation (SDL3)" section for the
+build flags, and `src/render/DESIGN.md`'s "Automation" notes under
+`sdl3_gpu_renderer`/`sdl3_gl_renderer` for how the screenshot readback works
+on each backend. `sdl3_gpu_renderer` needs a real (or software, e.g.
+`mesa-vulkan-drivers`' lavapipe) Vulkan device to open a window at all —
+same prerequisite as running that backend normally, see "Build and run"
+above.
 
 ## Claude Code Assist Behavioral Rules for This Repo
 

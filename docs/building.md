@@ -122,6 +122,40 @@ See DESIGN.md §12.10 for the protocol and browser client. If
 `-DGENIE_ENABLE_WEB_DEFERRED=OFF` (its prerequisite) -- `--renderer
 sdl3_gpu`/`--renderer sdl3_gl` are the other backends the `genie` app offers.
 
+## Running native automation (SDL3)
+
+`sdl3_gpu_renderer`/`sdl3_gl_renderer` implement the same automation
+capability set `web_deferred_renderer` already has (query the widget tree,
+screenshot, inject input) -- see `src/render/DESIGN.md`'s "Automation"
+notes on each backend's own section, and `include/genie_client_c.h`'s
+"Automation" section for the C ABI. Requires `-DWISH_ENABLE_AUTOMATION=ON`
+in addition to whichever SDL3 backend is enabled (both `ON` by default):
+
+```sh
+cmake -S . -B build -DWISH_ENABLE_AUTOMATION=ON
+cmake --build build --target genie_client_dll
+```
+
+```python
+from genie import Session
+
+with Session(renderer="sdl3_gpu", title="genie automation demo") as s:
+    scene_mgr = s.find_manager("scene_manager")
+    # ... build a scene, as with a headless Session() ...
+    tree = s.get_tree()
+    s.click("some.dot.path")
+    png_bytes = s.screenshot()
+```
+
+Unlike `web_deferred_renderer`'s automation (reached over its WebSocket port
+by a separate `wish.automation.AutomationClient` process) or wish's own
+native SDL3 automation (reached over an existing RMI connection by a
+separate `wish.Client` process), genie has no transport of any kind between
+"the script" and "the render loop" -- `Session` *is* the process that owns
+both, so the automation methods above are ordinary calls on the same
+`Session` object already used to build the scene, no second client/process
+involved.
+
 ## Video playback
 
 Building `video_component`/`video_manager` (`GENIE_ENABLE_VIDEO`, `ON` by

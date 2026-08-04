@@ -31,6 +31,12 @@
 #include <SDL3/SDL_opengl.h>
 #include <SDL3/SDL_opengl_glext.h>
 
+#ifdef WISH_AUTOMATION_ENABLED
+#include <automation/automation_backend.hpp>
+#include <automation/automation_query.hpp>
+#include "src/bison/bison_sync.hpp"
+#endif
+
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -38,6 +44,11 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#ifdef WISH_AUTOMATION_ENABLED
+#include <deque>
+#include <future>
+#endif
 
 namespace bdg::genie {
 
@@ -57,7 +68,13 @@ namespace bdg::genie {
  * `Viewport` is ever pointed at this backend; not required for deferred
  * rendering to work.
  */
-class sdl3_gl_renderer : public bdg::wish::imgui_renderer, public deferred_capable_renderer {
+class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
+                          public deferred_capable_renderer
+#ifdef WISH_AUTOMATION_ENABLED
+    ,
+                          public bdg::wish::automation::automation_backend
+#endif
+{
  public:
   sdl3_gl_renderer(const char* title, int width, int height, int font_size,
       const bdg::wish::render_fn_map& extra_render_fns = {});
@@ -87,6 +104,31 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer, public deferred_capab
    * returns `nullptr` on the call that adds the font (ready next frame).
    */
   ImFont* get_or_load_font(const std::string& path, float size) override;
+
+#ifdef WISH_AUTOMATION_ENABLED
+  // ── automation ────────────────────────────────────────────────────────────
+  //
+  // Mirrors sdl3_gpu_renderer's identical hooks -- see that class's doc
+  // comments and wish::sdl3_renderer's own automation section
+  // (extern/wish/src/sdl/sdl3_renderer.hpp) for the shared promise/future
+  // contract. capture_frame_png() here is the simple case: a plain
+  // glReadPixels() readback, no GPU copy pass/fence round trip needed.
+
+  void render_node(const bdg::wish::ui_element& node, const bdg::wish::context& s) override;
+  void service_automation_queries(const bdg::wish::context& s) override;
+
+  bdg::wish::automation::automation_backend* as_automation_backend() override {
+    return this;
+  }
+
+  // ── automation::automation_backend ──────────────────────────────────────
+  std::future<std::string> query_tree(uint32_t request_id, const std::string& root) override;
+  std::future<std::vector<uint8_t>> capture_screenshot() override;
+  void inject_mouse_move(float x, float y) override;
+  void inject_mouse_button(int button, bool down) override;
+  void inject_key(int keycode, bool down) override;
+  void inject_text(const std::string& utf8) override;
+#endif
 
   // ── deferred_capable_renderer ────────────────────────────────────────────
   gpu_target_group begin_gpu_pass(const gpu_pass_desc& desc) override;
@@ -216,6 +258,31 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer, public deferred_capab
   // once, orphan-and-respecified via glBufferData(..., GL_DYNAMIC_DRAW)
   // every call rather than allocated/destroyed per draw call.
   GLuint uniform_buffer_ = 0;
+
+#ifdef WISH_AUTOMATION_ENABLED
+  // ── automation ────────────────────────────────────────────────────────────
+  //
+  // Mirrors sdl3_gpu_renderer's identical fields -- see that class's own
+  // doc comments for the promise/future hand-off contract.
+
+  bdg::wish::automation::hit_test_map hit_test_map_;
+
+  struct pending_tree_query {
+    uint32_t request_id;
+    std::string root;
+    std::promise<std::string> reply;
+  };
+
+  bison::synchronized<std::deque<pending_tree_query>> pending_tree_queries_;
+  bison::synchronized<std::deque<std::promise<std::vector<uint8_t>>>> pending_screenshots_;
+  bison::synchronized<std::deque<std::string>> pending_text_inputs_;
+
+  /// @brief Read back the default framebuffer (bound and just drawn to by
+  ///        end_frame()) via glReadPixels(), flip vertically (GL's
+  ///        bottom-left origin vs. PNG's top-down), and PNG-encode.
+  ///        Render-thread only; called from end_frame().
+  std::vector<uint8_t> capture_frame_png(int width, int height);
+#endif
 };
 
 } // namespace bdg::genie

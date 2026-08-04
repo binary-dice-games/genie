@@ -11,6 +11,9 @@
 #include <imgui_impl_sdl3.h>
 
 #include <stb_image.h>
+#ifdef WISH_AUTOMATION_ENABLED
+#include <stb_image_write.h>
+#endif
 
 #include <cstring>
 #include <stdexcept>
@@ -238,6 +241,29 @@ bool sdl3_gl_renderer::poll_events() {
 }
 
 void sdl3_gl_renderer::begin_frame() {
+#ifdef WISH_AUTOMATION_ENABLED
+  // hit_test_map_ is cleared here (not in end_frame()) so a query answers
+  // against a complete frame -- mirrors wish::sdl3_renderer::begin_frame().
+  hit_test_map_.clear();
+
+  // Drain synthetic text input queued by inject_text() and feed it to ImGui
+  // directly, before NewFrame() -- see pending_text_inputs_'s doc comment on
+  // wish::sdl3_renderer.
+  {
+    std::deque<std::string> texts;
+    {
+      auto lock = pending_text_inputs_.wlock();
+      texts = std::move(*lock);
+      lock->clear();
+    }
+    if (!texts.empty()) {
+      ImGuiIO& io = ImGui::GetIO();
+      for (const auto& t : texts)
+        io.AddInputCharactersUTF8(t.c_str());
+    }
+  }
+#endif
+
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
   imgui_renderer::begin_frame(); // -> ImGui::NewFrame()
@@ -267,6 +293,26 @@ void sdl3_gl_renderer::end_frame() {
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
   ImGui_ImplOpenGL3_RenderDrawData(draw_data);
+
+#ifdef WISH_AUTOMATION_ENABLED
+  // Service any pending screenshot requests here -- after draw data has been
+  // submitted to the default framebuffer but before SDL_GL_SwapWindow(), the
+  // last point at which glReadPixels() still sees this frame's pixels.
+  {
+    std::deque<std::promise<std::vector<uint8_t>>> pending;
+    {
+      auto lock = pending_screenshots_.wlock();
+      pending = std::move(*lock);
+      lock->clear();
+    }
+    if (!pending.empty()) {
+      auto png = capture_frame_png(draw_w, draw_h);
+      for (auto& p : pending)
+        p.set_value(png);
+    }
+  }
+#endif
+
   SDL_GL_SwapWindow(window_);
 }
 
@@ -627,6 +673,128 @@ void sdl3_gl_renderer::destroy_dynamic_texture(gpu_dynamic_texture tex) {
   dynamic_texture_dims_.erase(gl_tex);
   glDeleteTextures(1, &gl_tex);
 }
+
+// ── automation ───────────────────────────────────────────────────────────────
+
+#ifdef WISH_AUTOMATION_ENABLED
+
+void sdl3_gl_renderer::render_node(const bdg::wish::ui_element& node, const bdg::wish::context& s) {
+  imgui_renderer::render_node(node, s); // unchanged dispatch/recursion
+
+  // imgui_renderer::render_node() itself early-returns (draws nothing) for a
+  // node with visible=false, before reaching the class dispatch table --
+  // capturing GetItemRect*()/IsItem*() here would then read a stale,
+  // unrelated item's state left over from whatever widget rendered before
+  // this one. Mirrors wish::sdl3_renderer::render_node()'s identical guard.
+  if (!node.get_as<bool>(bison::key_t{"visible"}, true))
+    return;
+
+  auto id = node.get_as<bison::key_t>(bison::key_t{"__wish_id"}, bison::key_t{});
+  if (id.id == 0)
+    return; // node was never assigned an id (e.g. a manually built test tree)
+
+  // last_resolved_rect_min_/max_ is the same rect imgui_renderer::render_node()
+  // just resolved for this node -- see that function's own comments.
+  hit_test_map_[id] = bdg::wish::automation::hit_test_entry{
+      last_resolved_rect_min_.x,
+      last_resolved_rect_min_.y,
+      last_resolved_rect_max_.x,
+      last_resolved_rect_max_.y,
+      ImGui::IsItemHovered(),
+      ImGui::IsItemActive(),
+      ImGui::IsItemVisible(),
+  };
+}
+
+void sdl3_gl_renderer::service_automation_queries(const bdg::wish::context& s) {
+  std::deque<pending_tree_query> queries;
+  {
+    auto lock = pending_tree_queries_.wlock();
+    queries = std::move(*lock);
+    lock->clear();
+  }
+  for (auto& q : queries) {
+    auto json = bdg::wish::automation::build_tree_snapshot(q.request_id, q.root, s.ui_objects, hit_test_map_);
+    q.reply.set_value(std::move(json));
+  }
+}
+
+std::future<std::string> sdl3_gl_renderer::query_tree(uint32_t request_id, const std::string& root) {
+  pending_tree_query q{request_id, root, {}};
+  auto fut = q.reply.get_future();
+  pending_tree_queries_.wlock()->push_back(std::move(q));
+  return fut;
+}
+
+std::future<std::vector<uint8_t>> sdl3_gl_renderer::capture_screenshot() {
+  std::promise<std::vector<uint8_t>> promise;
+  auto fut = promise.get_future();
+  pending_screenshots_.wlock()->push_back(std::move(promise));
+  return fut;
+}
+
+std::vector<uint8_t> sdl3_gl_renderer::capture_frame_png(int width, int height) {
+  if (width <= 0 || height <= 0)
+    return {};
+
+  std::vector<uint8_t> bottom_up(static_cast<size_t>(width) * height * 4);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, bottom_up.data());
+
+  // glReadPixels' origin is bottom-left; PNG rows are top-down -- flip.
+  std::vector<uint8_t> top_down(bottom_up.size());
+  size_t row_bytes = static_cast<size_t>(width) * 4;
+  for (int row = 0; row < height; ++row)
+    std::memcpy(
+        top_down.data() + row * row_bytes, bottom_up.data() + (height - 1 - row) * row_bytes, row_bytes);
+
+  std::vector<uint8_t> png_bytes;
+  auto write_cb = [](void* ctx, void* data, int size) {
+    auto* out = static_cast<std::vector<uint8_t>*>(ctx);
+    const auto* bytes = static_cast<uint8_t*>(data);
+    out->insert(out->end(), bytes, bytes + size);
+  };
+  stbi_write_png_to_func(write_cb, &png_bytes, width, height, 4, top_down.data(), static_cast<int>(row_bytes));
+  return png_bytes;
+}
+
+void sdl3_gl_renderer::inject_mouse_move(float x, float y) {
+  SDL_Event event{};
+  event.type = SDL_EVENT_MOUSE_MOTION;
+  event.motion.windowID = window_ ? SDL_GetWindowID(window_) : 0;
+  event.motion.x = x;
+  event.motion.y = y;
+  SDL_PushEvent(&event);
+}
+
+void sdl3_gl_renderer::inject_mouse_button(int button, bool down) {
+  SDL_Event event{};
+  event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+  event.button.windowID = window_ ? SDL_GetWindowID(window_) : 0;
+  // 0 = left, 1 = right, 2 = middle -- mirrors SDL_BUTTON_LEFT/RIGHT/MIDDLE's
+  // own numbering (see automation::automation_backend::inject_mouse_button's
+  // doc comment).
+  event.button.button =
+      static_cast<Uint8>(button == 0 ? SDL_BUTTON_LEFT : (button == 1 ? SDL_BUTTON_RIGHT : SDL_BUTTON_MIDDLE));
+  event.button.down = down;
+  event.button.clicks = 1;
+  SDL_PushEvent(&event);
+}
+
+void sdl3_gl_renderer::inject_key(int keycode, bool down) {
+  SDL_Event event{};
+  event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+  event.key.windowID = window_ ? SDL_GetWindowID(window_) : 0;
+  event.key.key = static_cast<SDL_Keycode>(keycode);
+  event.key.down = down;
+  SDL_PushEvent(&event);
+}
+
+void sdl3_gl_renderer::inject_text(const std::string& utf8) {
+  pending_text_inputs_.wlock()->push_back(utf8);
+}
+
+#endif // WISH_AUTOMATION_ENABLED
 
 } // namespace bdg::genie
 

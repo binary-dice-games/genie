@@ -91,6 +91,24 @@ class standalone : public wish::standalone {
    */
   void pump_editor_events();
 
+  /**
+   * @brief Mark the session dirty so the render loop draws a few more
+   *        frames, even though nothing about the UI tree itself changed.
+   *
+   * Ordinary RMI dispatch (`instantiate`/`object.set`/`object.call`) marks
+   * the session dirty as a side effect of `on_after_dispatch()` -- but
+   * `genie_client_c.cpp`'s automation functions deliberately bypass that
+   * dispatch path entirely (see their own "Automation" section comment for
+   * why: it would otherwise deadlock, since automation's `get_tree`/
+   * `screenshot` handlers block waiting for a render-thread-serviced future
+   * while `on_after_dispatch()`'s wlock is held for the *entire* call). A
+   * `query_tree()`/`capture_screenshot()` request queued that way needs some
+   * other way to guarantee the (otherwise possibly idle) render loop
+   * actually renders a frame to service it -- this is that other way. Safe
+   * to call from any thread; a no-op before the session exists.
+   */
+  void request_render();
+
  protected:
   /**
    * @brief Returns session-aware objects for genie's own session-scoped
