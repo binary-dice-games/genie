@@ -17,6 +17,9 @@
 #ifdef GENIE_SDL3_GL_ENABLED
 #include "src/render/sdl3_gl_renderer.hpp"
 #endif
+#ifdef WISH_AUTOMATION_ENABLED
+#include <automation/automation_backend.hpp>
+#endif
 
 // bison_c.cpp's and rmi_c.cpp's handle-wrapping helpers (sp_dyn/as_handle/dyn,
 // proxy_ptr/as_proxy_handle, bison_handle_to_dynamic, ...) are file-local
@@ -30,6 +33,7 @@
 #include "src/bison/bison_c.cpp"
 #include "src/rmi/rmi_c.cpp"
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -47,6 +51,18 @@ namespace wish = bdg::wish;
 struct genie_handle_ {
   std::unique_ptr<genie::standalone> sa;
   std::string last_error;
+#ifdef WISH_AUTOMATION_ENABLED
+  // Non-owning pointer to the windowed session's renderer, captured (via
+  // renderer::as_automation_backend()) *before* ownership of the renderer
+  // transfers into `sa` below -- see the "Automation" section further down:
+  // this is a deliberate bypass of genie::standalone's inherited
+  // automation_supported()/get_automation_tree()/take_screenshot()/inject_*()
+  // methods (wish::standalone, riding automation_proxy_'s in-process RMI
+  // dispatch), which deadlock when actually exercised end-to-end. Null for a
+  // headless genie_create() session, or when the renderer doesn't implement
+  // automation::automation_backend.
+  wish::automation::automation_backend* automation_backend = nullptr;
+#endif
 };
 
 // ── genie_key ─────────────────────────────────────────────────────────────────
@@ -92,6 +108,12 @@ genie_create_windowed(const char* renderer, const char* title, int width, int he
     }
 
     auto state = std::make_unique<genie_handle_>();
+#ifdef WISH_AUTOMATION_ENABLED
+    // Captured before std::move(r) below transfers ownership into `sa` --
+    // r.get() stays valid for the handle's lifetime either way (the
+    // standalone owns the renderer until genie_destroy()/~standalone()).
+    state->automation_backend = r->as_automation_backend();
+#endif
     state->sa = std::make_unique<genie::standalone>(std::move(r));
     state->sa->start();
     return state.release();
@@ -332,19 +354,47 @@ extern "C" genie_error genie_find_object(bison_handle scene, genie_hash id, biso
 //
 // Thin wrappers over genie::standalone's automation methods (inherited
 // unmodified from wish::standalone -- see extern/wish/src/standalone/standalone.hpp),
-// mirroring wish_client_c.cpp's wish_automation_* section 1:1 in shape. No
-// RMI proxy/network hop involved: genie::standalone's own automation_proxy_
-// already dispatches through bison's in-process RMI machinery purely for
-// thread-safe hand-off to the render thread (see genie_client_c.h's own top
-// comment on why genie_object_handle reuses the same mechanism).
+// mirroring wish_client_c.cpp's wish_automation_* section in shape, but --
+// unlike wish_client_c.cpp, which routes through wish::client's/wish::standalone's
+// automation_proxy_ (bison's in-process RMI dispatch) -- these call
+// g->automation_backend directly, bypassing that RMI/wlock machinery
+// entirely. That bypass is required, not just an optimization: wish::standalone's
+// dispatch hooks (on_before_dispatch()/on_after_dispatch()) hold the
+// session's context wlock for an RMI call's *entire* duration, but
+// automation_service's get_tree/screenshot handlers block synchronously
+// waiting on a future that only resolves once the render thread's own
+// per-frame code -- which needs that *same* wlock -- runs. Going through
+// genie::standalone's inherited get_automation_tree()/take_screenshot()/
+// inject_*() (as wish_client_c.cpp's own wish_automation_get_tree/etc. do
+// for wish::client) deadlocks the first time a real frame needs to render
+// while a query is pending, since the calling thread is left holding the
+// wlock the render thread needs in order to ever service that query. Calling
+// automation_backend's methods directly here, with no RMI dispatch/wlock
+// held by the calling thread at all, avoids that deadlock -- the render
+// thread's own per-frame wlock acquisition/release proceeds independently,
+// eventually draining the pending request queue via service_automation_queries().
+//
+// get_logs() is the one exception, still routed through the inherited
+// genie::standalone method: automation_service's "get_logs" RMI handler
+// reads logger_->recent_logs() directly with no backend future/render-thread
+// wait involved, so it returns immediately without the deadlock above.
 
 extern "C" genie_error genie_automation_get_tree(genie_handle g, const char* root, char** out_json) {
   if (!g || !out_json)
     return GENIE_ERR_NULL;
-  if (!g->sa->automation_supported())
+#ifdef WISH_AUTOMATION_ENABLED
+  if (!g->automation_backend)
     return GENIE_ERR_NOT_FOUND;
   try {
-    std::string json_str = g->sa->get_automation_tree(root ? std::string{root} : std::string{}).get();
+    static std::atomic<uint32_t> next_request_id{1};
+    auto fut = g->automation_backend->query_tree(
+        next_request_id.fetch_add(1, std::memory_order_relaxed), root ? std::string{root} : std::string{});
+    // Bypassing RMI dispatch (see this section's header comment) also
+    // bypasses on_after_dispatch()'s usual dirty-marking -- without this,
+    // an otherwise-idle render loop would never wake up to service the
+    // request the line above just queued.
+    g->sa->request_render();
+    std::string json_str = fut.get();
     char* buf = new char[json_str.size() + 1];
     std::memcpy(buf, json_str.c_str(), json_str.size() + 1);
     *out_json = buf;
@@ -353,6 +403,9 @@ extern "C" genie_error genie_automation_get_tree(genie_handle g, const char* roo
     g->last_error = e.what();
     return GENIE_ERR_EXCEPTION;
   }
+#else
+  return GENIE_ERR_NOT_FOUND;
+#endif
 }
 
 extern "C" genie_error genie_automation_get_logs(genie_handle g, char** out_json) {
@@ -375,10 +428,13 @@ extern "C" genie_error genie_automation_get_logs(genie_handle g, char** out_json
 extern "C" genie_error genie_automation_screenshot(genie_handle g, char** out_png_data, size_t* out_len) {
   if (!g || !out_png_data || !out_len)
     return GENIE_ERR_NULL;
-  if (!g->sa->automation_supported())
+#ifdef WISH_AUTOMATION_ENABLED
+  if (!g->automation_backend)
     return GENIE_ERR_NOT_FOUND;
   try {
-    std::vector<uint8_t> png = g->sa->take_screenshot().get();
+    auto fut = g->automation_backend->capture_screenshot();
+    g->sa->request_render(); // see genie_automation_get_tree()'s identical comment
+    std::vector<uint8_t> png = fut.get();
     char* buf = new char[png.size()];
     if (!png.empty())
       std::memcpy(buf, png.data(), png.size());
@@ -389,60 +445,85 @@ extern "C" genie_error genie_automation_screenshot(genie_handle g, char** out_pn
     g->last_error = e.what();
     return GENIE_ERR_EXCEPTION;
   }
+#else
+  return GENIE_ERR_NOT_FOUND;
+#endif
 }
 
 extern "C" genie_error genie_automation_mouse_move(genie_handle g, float x, float y) {
   if (!g)
     return GENIE_ERR_NULL;
-  if (!g->sa->automation_supported())
+#ifdef WISH_AUTOMATION_ENABLED
+  if (!g->automation_backend)
     return GENIE_ERR_NOT_FOUND;
   try {
-    g->sa->inject_mouse_move(x, y).get();
+    g->automation_backend->inject_mouse_move(x, y);
     return GENIE_OK;
   } catch (const std::exception& e) {
     g->last_error = e.what();
     return GENIE_ERR_EXCEPTION;
   }
+#else
+  return GENIE_ERR_NOT_FOUND;
+#endif
 }
 
 extern "C" genie_error genie_automation_mouse_button(genie_handle g, int button, int down) {
   if (!g)
     return GENIE_ERR_NULL;
-  if (!g->sa->automation_supported())
+#ifdef WISH_AUTOMATION_ENABLED
+  if (!g->automation_backend)
     return GENIE_ERR_NOT_FOUND;
   try {
-    g->sa->inject_mouse_button(button, down != 0).get();
+    g->automation_backend->inject_mouse_button(button, down != 0);
     return GENIE_OK;
   } catch (const std::exception& e) {
     g->last_error = e.what();
     return GENIE_ERR_EXCEPTION;
   }
+#else
+  return GENIE_ERR_NOT_FOUND;
+#endif
 }
 
 extern "C" genie_error genie_automation_key_event(genie_handle g, int keycode, int down) {
   if (!g)
     return GENIE_ERR_NULL;
-  if (!g->sa->automation_supported())
+#ifdef WISH_AUTOMATION_ENABLED
+  if (!g->automation_backend)
     return GENIE_ERR_NOT_FOUND;
   try {
-    g->sa->inject_key(keycode, down != 0).get();
+    g->automation_backend->inject_key(keycode, down != 0);
     return GENIE_OK;
   } catch (const std::exception& e) {
     g->last_error = e.what();
     return GENIE_ERR_EXCEPTION;
   }
+#else
+  return GENIE_ERR_NOT_FOUND;
+#endif
 }
 
 extern "C" genie_error genie_automation_text_input(genie_handle g, const char* utf8_text) {
   if (!g || !utf8_text)
     return GENIE_ERR_NULL;
-  if (!g->sa->automation_supported())
+#ifdef WISH_AUTOMATION_ENABLED
+  if (!g->automation_backend)
     return GENIE_ERR_NOT_FOUND;
   try {
-    g->sa->inject_text(std::string{utf8_text}).get();
+    g->automation_backend->inject_text(std::string{utf8_text});
+    // Unlike inject_mouse_move/button/key (real SDL events, picked up by
+    // poll_events()'s own activity check every render_loop iteration),
+    // inject_text() queues into pending_text_inputs_, drained only at the
+    // top of the *next* begin_frame() -- which never runs at all while the
+    // loop is otherwise idle. See genie_automation_get_tree()'s comment.
+    g->sa->request_render();
     return GENIE_OK;
   } catch (const std::exception& e) {
     g->last_error = e.what();
     return GENIE_ERR_EXCEPTION;
   }
+#else
+  return GENIE_ERR_NOT_FOUND;
+#endif
 }

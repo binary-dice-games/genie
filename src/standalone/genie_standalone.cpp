@@ -20,6 +20,13 @@ std::unique_ptr<bison::rmi::context> standalone::on_create_context(bison::key_t 
   return std::make_unique<genie::context>(session_id);
 }
 
+void standalone::request_render() {
+  auto sync_ctx = session_context_ptr();
+  if (!sync_ctx)
+    return;
+  wish::context_wlock{*sync_ctx}->dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+}
+
 void standalone::pump_editor_events() {
   auto sync_ctx = session_context_ptr();
   if (!sync_ctx)
