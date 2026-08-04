@@ -34,6 +34,12 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 
+#ifdef WISH_AUTOMATION_ENABLED
+#include <automation/automation_backend.hpp>
+#include <automation/automation_query.hpp>
+#include "src/bison/bison_sync.hpp"
+#endif
+
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -41,6 +47,11 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#ifdef WISH_AUTOMATION_ENABLED
+#include <deque>
+#include <future>
+#endif
 
 namespace bdg::genie {
 
@@ -57,7 +68,13 @@ namespace bdg::genie {
  * `Forward`-mode `Viewport` is ever pointed at this backend; not required
  * for deferred rendering to work.
  */
-class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capable_renderer {
+class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
+                           public deferred_capable_renderer
+#ifdef WISH_AUTOMATION_ENABLED
+    ,
+                           public bdg::wish::automation::automation_backend
+#endif
+{
  public:
   sdl3_gpu_renderer(const char* title, int width, int height, int font_size,
       const bdg::wish::render_fn_map& extra_render_fns = {});
@@ -92,6 +109,37 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
    * contract): the atlas texture isn't uploaded to the GPU yet this frame.
    */
   ImFont* get_or_load_font(const std::string& path, float size) override;
+
+#ifdef WISH_AUTOMATION_ENABLED
+  // ── automation ────────────────────────────────────────────────────────────
+  //
+  // Mirrors wish::sdl3_renderer's identical hooks/promise-future pattern
+  // (see that class's own doc comments, extern/wish/src/sdl/sdl3_renderer.hpp) --
+  // the only genuinely new piece here is capture_frame_png()'s readback,
+  // which has no wish precedent since wish::sdl3_renderer targets the older
+  // SDL_Renderer 2D API, not SDL_GPU.
+
+  /// @brief Draw @p node, then (in addition to the base dispatch) capture its
+  ///        resolved screen rect and interaction flags into `hit_test_map_`.
+  void render_node(const bdg::wish::ui_element& node, const bdg::wish::context& s) override;
+
+  /// @brief Answer any tree/hit-test queries queued by `query_tree()` for @p s.
+  void service_automation_queries(const bdg::wish::context& s) override;
+
+  /// @brief Returns `this` -- `sdl3_gpu_renderer` implements
+  ///        `automation::automation_backend`.
+  bdg::wish::automation::automation_backend* as_automation_backend() override {
+    return this;
+  }
+
+  // ── automation::automation_backend ──────────────────────────────────────
+  std::future<std::string> query_tree(uint32_t request_id, const std::string& root) override;
+  std::future<std::vector<uint8_t>> capture_screenshot() override;
+  void inject_mouse_move(float x, float y) override;
+  void inject_mouse_button(int button, bool down) override;
+  void inject_key(int keycode, bool down) override;
+  void inject_text(const std::string& utf8) override;
+#endif
 
   // ── deferred_capable_renderer ────────────────────────────────────────────
   gpu_target_group begin_gpu_pass(const gpu_pass_desc& desc) override;
@@ -143,6 +191,10 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
   SDL_GPUDevice* device_ = nullptr;
   SDL_GPUSampler* default_sampler_ = nullptr;
   std::atomic<bool> quit_{false};
+  // Queried once in setup() -- SDL_GPU's swapchain format is platform/driver
+  // dependent (commonly B8G8R8A8 on Linux/Vulkan); capture_frame_png() reads
+  // this to swizzle to RGBA if needed.
+  SDL_GPUTextureFormat swapchain_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
 
   // One command buffer per frame: begin_frame() acquires it, every
   // begin_gpu_pass()/end_gpu_pass() pair (the deferred passes) and finally
@@ -183,6 +235,44 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer, public deferred_capa
   uint32_t index_scratch_capacity_ = 0;
   SDL_GPUTransferBuffer* upload_transfer_ = nullptr;
   uint32_t upload_transfer_capacity_ = 0;
+
+#ifdef WISH_AUTOMATION_ENABLED
+  // ── automation ────────────────────────────────────────────────────────────
+  //
+  // Mirrors wish::sdl3_renderer's identical hit_test_map_/pending_tree_queries_/
+  // pending_screenshots_/pending_text_inputs_ fields -- see that class's own
+  // doc comments for the promise/future hand-off contract.
+
+  bdg::wish::automation::hit_test_map hit_test_map_;
+
+  struct pending_tree_query {
+    uint32_t request_id;
+    std::string root;
+    std::promise<std::string> reply;
+  };
+
+  bison::synchronized<std::deque<pending_tree_query>> pending_tree_queries_;
+
+  /// capture_screenshot() pushes here; end_frame() drains it once the
+  /// swapchain texture's readback (a GPU copy-to-transfer-buffer + fence
+  /// wait, see capture_frame_png()) has completed for the frame just
+  /// submitted.
+  bison::synchronized<std::deque<std::promise<std::vector<uint8_t>>>> pending_screenshots_;
+
+  /// @brief Download @p texture (the swapchain texture just presented this
+  ///        frame, sized @p width x @p height) from the GPU via a transfer
+  ///        buffer + fence wait, convert to tightly-packed RGBA8888 (the
+  ///        swapchain's actual channel order, queried once via
+  ///        `SDL_GetGPUSwapchainTextureFormat()`, may be BGRA), and
+  ///        PNG-encode. Render-thread only; called from `end_frame()`.
+  std::vector<uint8_t> capture_frame_png(SDL_GPUTexture* texture, uint32_t width, uint32_t height);
+
+  /// Reused, grown-on-demand download transfer buffer for capture_frame_png().
+  SDL_GPUTransferBuffer* download_transfer_ = nullptr;
+  uint32_t download_transfer_capacity_ = 0;
+
+  bison::synchronized<std::deque<std::string>> pending_text_inputs_;
+#endif
 };
 
 } // namespace bdg::genie

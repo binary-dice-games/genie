@@ -10,6 +10,18 @@ project(
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
+# genie_client_dll (below) is a shared library that -- since
+# genie_create_windowed() constructs a real sdl3_gpu_renderer/sdl3_gl_renderer
+# in-process (see include/genie_client_c.h's "Automation" section) -- now
+# statically links SDL3 and everything else genie_core/wish_server pull in.
+# A static library built without -fPIC can't be linked into a shared object
+# ("relocation ... can not be used when making a shared object; recompile
+# with -fPIC"); set this globally, before any add_subdirectory() below, so
+# every static dependency (SDL3, imgui_core, box2d, miniaudio, bison, ...) is
+# built PIC-safe regardless of which final target (the genie executable, or
+# genie_client_dll) ends up linking it.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 option(GENIE_BUILD_TESTS "Build the genie tests" ON)
 
 # genie_client_dll (src/CMakeLists.txt): the bison-ABI dynamic library a host
@@ -56,6 +68,15 @@ option(GENIE_ENABLE_WEB_DEFERRED "Build the WebGL2 MRT deferred rendering web ba
 # `-DWISH_ENABLE_WEB=OFF` still wins, in which case the FATAL_ERROR check
 # below tells the user to also turn GENIE_ENABLE_WEB_DEFERRED off.
 set(WISH_ENABLE_WEB ON CACHE BOOL "Build wish's web renderer")
+
+# genie's own sdl3_gpu_renderer/sdl3_gl_renderer (below) don't use
+# wish::sdl3_renderer itself (see MIGRATION_PLAN.md step 2: wish's
+# forward-only sdl3/web renderers are no longer offered by the genie app),
+# but they DO build directly against extern/wish's vendored SDL3 target
+# (SDL3::SDL3, e.g. src/input/input_manager.cpp's `#include <SDL3/SDL.h>`),
+# which wish's own CMakeLists.txt only add_subdirectory()s when
+# WISH_ENABLE_SDL3 is on -- so this stays at wish's own ON default rather
+# than being turned off here.
 
 # genie only needs wish's SDL3-backed standalone mode for now (no transport,
 # no web renderer, no bundled desktop apps/modules) -- keep wish's own test

@@ -187,6 +187,10 @@ with Session() as s:
     scene["description"] = "A fresh, empty scene"
 ```
 
+`Session()` above is headless (no window). Pass `renderer="sdl3_gpu"`/`"sdl3_gl"`
+to open a real window and unlock `get_tree()`/`screenshot()`/`click()`/...
+-- see [docs/building.md](building.md#running-native-automation-sdl3).
+
 ### Tests
 
 ```bash

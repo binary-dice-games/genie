@@ -10,7 +10,14 @@ endif()
 # the top-level CMakeLists.txt's GENIE_ENABLE_SDL3_GL option) -- lifecycle-
 # only smoke tests (see test_sdl3_gl_renderer.cpp's header comment for why
 # this backend has no context-free unit-test tier the way
-# web_deferred_renderer's tests do).
+# web_deferred_renderer's tests do). Also carries that file's automation
+# tests (query_tree/screenshot/input injection), gated internally on
+# WISH_ENABLE_AUTOMATION via #ifdef WISH_AUTOMATION_ENABLED.
 if(GENIE_ENABLE_SDL3_GL)
   genie_add_test(genie_sdl3_gl_renderer_tests test_sdl3_gl_renderer.cpp)
+endif()
+
+# Mirrors the GENIE_ENABLE_SDL3_GL block above for the SDL_GPU backend.
+if(GENIE_ENABLE_SDL3_GPU)
+  genie_add_test(genie_sdl3_gpu_renderer_tests test_sdl3_gpu_renderer.cpp)
 endif()

@@ -24,6 +24,9 @@
 #include <imgui_impl_sdlgpu3.h>
 
 #include <stb_image.h>
+#ifdef WISH_AUTOMATION_ENABLED
+#include <stb_image_write.h>
+#endif
 
 #include <cstring>
 #include <stdexcept>
@@ -146,9 +149,11 @@ void sdl3_gpu_renderer::setup() {
   // once buildable and adjust this call if it differs.
   ImGui_ImplSDL3_InitForSDLGPU(window_);
 
+  swapchain_format_ = SDL_GetGPUSwapchainTextureFormat(device_, window_);
+
   ImGui_ImplSDLGPU3_InitInfo init_info{};
   init_info.Device = device_;
-  init_info.ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(device_, window_);
+  init_info.ColorTargetFormat = swapchain_format_;
   init_info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
   ImGui_ImplSDLGPU3_Init(&init_info);
 }
@@ -172,6 +177,13 @@ void sdl3_gpu_renderer::teardown() {
     SDL_ReleaseGPUTransferBuffer(device_, upload_transfer_);
   vertex_scratch_ = index_scratch_ = nullptr;
   upload_transfer_ = nullptr;
+
+#ifdef WISH_AUTOMATION_ENABLED
+  if (download_transfer_)
+    SDL_ReleaseGPUTransferBuffer(device_, download_transfer_);
+  download_transfer_ = nullptr;
+  download_transfer_capacity_ = 0;
+#endif
 
   if (default_sampler_)
     SDL_ReleaseGPUSampler(device_, default_sampler_);
@@ -210,6 +222,29 @@ bool sdl3_gpu_renderer::poll_events() {
 }
 
 void sdl3_gpu_renderer::begin_frame() {
+#ifdef WISH_AUTOMATION_ENABLED
+  // hit_test_map_ is cleared here (not in end_frame()) so a query answers
+  // against a complete frame -- mirrors wish::sdl3_renderer::begin_frame().
+  hit_test_map_.clear();
+
+  // Drain synthetic text input queued by inject_text() and feed it to ImGui
+  // directly, before NewFrame() -- see pending_text_inputs_'s doc comment on
+  // wish::sdl3_renderer.
+  {
+    std::deque<std::string> texts;
+    {
+      auto lock = pending_text_inputs_.wlock();
+      texts = std::move(*lock);
+      lock->clear();
+    }
+    if (!texts.empty()) {
+      ImGuiIO& io = ImGui::GetIO();
+      for (const auto& t : texts)
+        io.AddInputCharactersUTF8(t.c_str());
+    }
+  }
+#endif
+
   cmd_ = SDL_AcquireGPUCommandBuffer(device_);
   ImGui_ImplSDLGPU3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
@@ -248,6 +283,61 @@ void sdl3_gpu_renderer::end_frame() {
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd_, &target, 1, nullptr);
     ImGui_ImplSDLGPU3_RenderDrawData(draw_data, cmd_, pass);
     SDL_EndGPURenderPass(pass);
+
+#ifdef WISH_AUTOMATION_ENABLED
+    // Service any pending screenshot requests -- record a GPU copy of the
+    // just-drawn swapchain texture into a download transfer buffer in this
+    // same command buffer, then (unlike the plain submit below) submit with
+    // a fence and wait on it, since the transfer buffer's contents are only
+    // valid to read back once the GPU has actually executed the copy.
+    std::deque<std::promise<std::vector<uint8_t>>> pending;
+    {
+      auto lock = pending_screenshots_.wlock();
+      pending = std::move(*lock);
+      lock->clear();
+    }
+    if (!pending.empty()) {
+      uint32_t needed = sw * sh * 4;
+      if (!download_transfer_ || download_transfer_capacity_ < needed) {
+        if (download_transfer_)
+          SDL_ReleaseGPUTransferBuffer(device_, download_transfer_);
+        SDL_GPUTransferBufferCreateInfo info{};
+        info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+        info.size = needed;
+        download_transfer_ = SDL_CreateGPUTransferBuffer(device_, &info);
+        download_transfer_capacity_ = download_transfer_ ? needed : 0;
+      }
+
+      if (download_transfer_) {
+        SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd_);
+        SDL_GPUTextureRegion src{};
+        src.texture = swapchain_tex;
+        src.w = sw;
+        src.h = sh;
+        src.d = 1;
+        SDL_GPUTextureTransferInfo dst{};
+        dst.transfer_buffer = download_transfer_;
+        SDL_DownloadFromGPUTexture(copy_pass, &src, &dst);
+        SDL_EndGPUCopyPass(copy_pass);
+
+        SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd_);
+        cmd_ = nullptr;
+        if (fence) {
+          SDL_WaitForGPUFences(device_, true, &fence, 1);
+          SDL_ReleaseGPUFence(device_, fence);
+          auto png = capture_frame_png(swapchain_tex, sw, sh);
+          for (auto& p : pending)
+            p.set_value(png);
+        } else {
+          for (auto& p : pending)
+            p.set_value({});
+        }
+      } else {
+        for (auto& p : pending)
+          p.set_value({});
+      }
+    }
+#endif
   }
 
   if (cmd_)
@@ -682,6 +772,143 @@ void sdl3_gpu_renderer::destroy_dynamic_texture(gpu_dynamic_texture tex) {
   dynamic_texture_dims_.erase(sdl_tex);
   SDL_ReleaseGPUTexture(device_, sdl_tex);
 }
+
+// ── automation ───────────────────────────────────────────────────────────────
+
+#ifdef WISH_AUTOMATION_ENABLED
+
+void sdl3_gpu_renderer::render_node(const bdg::wish::ui_element& node, const bdg::wish::context& s) {
+  imgui_renderer::render_node(node, s); // unchanged dispatch/recursion
+
+  // imgui_renderer::render_node() itself early-returns (draws nothing) for a
+  // node with visible=false, before reaching the class dispatch table --
+  // capturing GetItemRect*()/IsItem*() here would then read a stale,
+  // unrelated item's state left over from whatever widget rendered before
+  // this one. Mirrors wish::sdl3_renderer::render_node()'s identical guard.
+  if (!node.get_as<bool>(bison::key_t{"visible"}, true))
+    return;
+
+  auto id = node.get_as<bison::key_t>(bison::key_t{"__wish_id"}, bison::key_t{});
+  if (id.id == 0)
+    return; // node was never assigned an id (e.g. a manually built test tree)
+
+  // last_resolved_rect_min_/max_ is the same rect imgui_renderer::render_node()
+  // just resolved for this node (BeginGroup()/EndGroup()-wrapped containers,
+  // self-reported Window/DockSpaceViewport rects, or the plain post-dispatch
+  // item rect for a leaf) -- see that function's own comments.
+  hit_test_map_[id] = bdg::wish::automation::hit_test_entry{
+      last_resolved_rect_min_.x,
+      last_resolved_rect_min_.y,
+      last_resolved_rect_max_.x,
+      last_resolved_rect_max_.y,
+      ImGui::IsItemHovered(),
+      ImGui::IsItemActive(),
+      ImGui::IsItemVisible(),
+  };
+}
+
+void sdl3_gpu_renderer::service_automation_queries(const bdg::wish::context& s) {
+  std::deque<pending_tree_query> queries;
+  {
+    auto lock = pending_tree_queries_.wlock();
+    queries = std::move(*lock);
+    lock->clear();
+  }
+  for (auto& q : queries) {
+    auto json = bdg::wish::automation::build_tree_snapshot(q.request_id, q.root, s.ui_objects, hit_test_map_);
+    q.reply.set_value(std::move(json));
+  }
+}
+
+std::future<std::string> sdl3_gpu_renderer::query_tree(uint32_t request_id, const std::string& root) {
+  pending_tree_query q{request_id, root, {}};
+  auto fut = q.reply.get_future();
+  pending_tree_queries_.wlock()->push_back(std::move(q));
+  return fut;
+}
+
+std::future<std::vector<uint8_t>> sdl3_gpu_renderer::capture_screenshot() {
+  std::promise<std::vector<uint8_t>> promise;
+  auto fut = promise.get_future();
+  pending_screenshots_.wlock()->push_back(std::move(promise));
+  return fut;
+}
+
+std::vector<uint8_t> sdl3_gpu_renderer::capture_frame_png(SDL_GPUTexture*, uint32_t width, uint32_t height) {
+  // Called only once download_transfer_'s copy has already been submitted
+  // and its fence waited on (end_frame()) -- the transfer buffer's mapped
+  // memory is guaranteed valid to read at this point.
+  void* mapped = SDL_MapGPUTransferBuffer(device_, download_transfer_, /*cycle=*/false);
+  if (!mapped)
+    return {};
+
+  // Normalize to tightly-packed RGBA8888 regardless of the swapchain's
+  // actual channel order (commonly B8G8R8A8 on Linux/Vulkan) so
+  // stbi_write_png_to_func can be called with a fixed comp/stride.
+  std::vector<uint8_t> rgba(static_cast<size_t>(width) * height * 4);
+  const auto* src = static_cast<const uint8_t*>(mapped);
+  bool swap_rb = swapchain_format_ == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ||
+                 swapchain_format_ == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB;
+  if (swap_rb) {
+    for (size_t i = 0; i < rgba.size(); i += 4) {
+      rgba[i + 0] = src[i + 2];
+      rgba[i + 1] = src[i + 1];
+      rgba[i + 2] = src[i + 0];
+      rgba[i + 3] = src[i + 3];
+    }
+  } else {
+    std::memcpy(rgba.data(), src, rgba.size());
+  }
+  SDL_UnmapGPUTransferBuffer(device_, download_transfer_);
+
+  std::vector<uint8_t> png_bytes;
+  auto write_cb = [](void* ctx, void* data, int size) {
+    auto* out = static_cast<std::vector<uint8_t>*>(ctx);
+    const auto* bytes = static_cast<uint8_t*>(data);
+    out->insert(out->end(), bytes, bytes + size);
+  };
+  stbi_write_png_to_func(
+      write_cb, &png_bytes, static_cast<int>(width), static_cast<int>(height), 4, rgba.data(), width * 4);
+  return png_bytes;
+}
+
+void sdl3_gpu_renderer::inject_mouse_move(float x, float y) {
+  SDL_Event event{};
+  event.type = SDL_EVENT_MOUSE_MOTION;
+  event.motion.windowID = window_ ? SDL_GetWindowID(window_) : 0;
+  event.motion.x = x;
+  event.motion.y = y;
+  SDL_PushEvent(&event);
+}
+
+void sdl3_gpu_renderer::inject_mouse_button(int button, bool down) {
+  SDL_Event event{};
+  event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+  event.button.windowID = window_ ? SDL_GetWindowID(window_) : 0;
+  // 0 = left, 1 = right, 2 = middle -- mirrors SDL_BUTTON_LEFT/RIGHT/MIDDLE's
+  // own numbering (see automation::automation_backend::inject_mouse_button's
+  // doc comment).
+  event.button.button =
+      static_cast<Uint8>(button == 0 ? SDL_BUTTON_LEFT : (button == 1 ? SDL_BUTTON_RIGHT : SDL_BUTTON_MIDDLE));
+  event.button.down = down;
+  event.button.clicks = 1;
+  SDL_PushEvent(&event);
+}
+
+void sdl3_gpu_renderer::inject_key(int keycode, bool down) {
+  SDL_Event event{};
+  event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+  event.key.windowID = window_ ? SDL_GetWindowID(window_) : 0;
+  event.key.key = static_cast<SDL_Keycode>(keycode);
+  event.key.down = down;
+  SDL_PushEvent(&event);
+}
+
+void sdl3_gpu_renderer::inject_text(const std::string& utf8) {
+  pending_text_inputs_.wlock()->push_back(utf8);
+}
+
+#endif // WISH_AUTOMATION_ENABLED
 
 } // namespace bdg::genie
 

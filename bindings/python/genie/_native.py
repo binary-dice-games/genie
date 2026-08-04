@@ -123,6 +123,15 @@ def _setup_genie_signatures(lib: ctypes.CDLL) -> None:
     lib.genie_create.restype = SessionHandle
     lib.genie_create.argtypes = []
 
+    lib.genie_create_windowed.restype = SessionHandle
+    lib.genie_create_windowed.argtypes = [
+        ctypes.c_char_p,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+    ]
+
     lib.genie_destroy.restype = None
     lib.genie_destroy.argtypes = [SessionHandle]
 
@@ -163,3 +172,25 @@ def _setup_genie_signatures(lib: ctypes.CDLL) -> None:
 
     lib.genie_find_object.restype = Error
     lib.genie_find_object.argtypes = [Handle, Hash, P(Handle)]
+
+    # ── Automation ───────────────────────────────────────────────────────────
+    lib.genie_automation_get_tree.restype = Error
+    lib.genie_automation_get_tree.argtypes = [SessionHandle, ctypes.c_char_p, P(ctypes.c_char_p)]
+
+    lib.genie_automation_get_logs.restype = Error
+    lib.genie_automation_get_logs.argtypes = [SessionHandle, P(ctypes.c_char_p)]
+
+    lib.genie_automation_screenshot.restype = Error
+    lib.genie_automation_screenshot.argtypes = [SessionHandle, P(ctypes.c_char_p), P(ctypes.c_size_t)]
+
+    lib.genie_automation_mouse_move.restype = Error
+    lib.genie_automation_mouse_move.argtypes = [SessionHandle, ctypes.c_float, ctypes.c_float]
+
+    lib.genie_automation_mouse_button.restype = Error
+    lib.genie_automation_mouse_button.argtypes = [SessionHandle, ctypes.c_int, ctypes.c_int]
+
+    lib.genie_automation_key_event.restype = Error
+    lib.genie_automation_key_event.argtypes = [SessionHandle, ctypes.c_int, ctypes.c_int]
+
+    lib.genie_automation_text_input.restype = Error
+    lib.genie_automation_text_input.argtypes = [SessionHandle, ctypes.c_char_p]

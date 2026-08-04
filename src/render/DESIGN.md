@@ -250,6 +250,20 @@ cached objects instead of recreating them. G-buffer color targets use
 forward-only virtuals) are left at the base no-op — not required for
 deferred rendering. Gated behind `GENIE_ENABLE_SDL3_GPU` (default `ON`).
 
+**Automation.** Implements `wish::automation::automation_backend` (same
+`#ifdef WISH_AUTOMATION_ENABLED`-gated interface `wish::sdl3_renderer`
+implements) so a windowed session (`genie_create_windowed()`, see
+`include/genie_client_c.h`'s "Automation" section) can be introspected/driven
+purely in-process — no RMI proxy, no transport, unlike wish's own SDL3
+automation (which rides its pre-existing client<->server connection): every
+`genie_automation_*` C ABI call reaches directly into
+`genie::standalone`'s active renderer. `capture_screenshot()`'s readback has
+no wish precedent to reuse (`wish::sdl3_renderer` targets the older
+`SDL_Renderer` 2D API) — it downloads the swapchain texture to a transfer
+buffer via a GPU copy pass, submits with a fence, waits on it, then
+PNG-encodes (swizzling B/R first if the swapchain's queried format is
+`B8G8R8A8`, common on Linux/Vulkan).
+
 ### `sdl3_gl_renderer` (`sdl3_gl_renderer.hpp/.cpp`)
 
 `class sdl3_gl_renderer : public wish::imgui_renderer, public
@@ -297,6 +311,13 @@ below).
 at the base no-op, mirroring `sdl3_gpu_renderer`'s identical choice. Gated
 behind `GENIE_ENABLE_SDL3_GL` (default `ON`); needs only OpenGL dev
 headers/libs (`find_package(OpenGL)`), no shader compiler.
+
+**Automation.** Same `automation::automation_backend` implementation as
+`sdl3_gpu_renderer` (see that section) — the only real difference is
+`capture_frame_png()`'s readback, a plain `glReadPixels()` against the
+default framebuffer right after `ImGui_ImplOpenGL3_RenderDrawData()`, with a
+manual row flip (GL's bottom-left origin vs. PNG's top-down), no GPU
+copy-pass/fence round trip needed.
 
 ### `web_deferred_renderer` (`web_deferred_renderer.hpp/.cpp`)
 

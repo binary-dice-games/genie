@@ -149,6 +149,40 @@ typedef int genie_error;
 GENIE_API genie_handle genie_create(void);
 
 /**
+ * @brief Create and start an in-process genie session with a real, visible
+ *        rendering window -- the windowed counterpart to `genie_create()`.
+ *
+ * Builds a `genie::standalone` with a live `sdl3_gpu_renderer` or
+ * `sdl3_gl_renderer` (see `src/render/DESIGN.md` §12) instead of
+ * `genie_create()`'s `wish::null_renderer`, and starts its render thread
+ * (`genie::standalone::start()`) the same way `genie_create()` does. No demo
+ * scene is built -- use the ordinary object-model functions above
+ * (`genie_load_scene()`/`genie_instantiate()`/`genie_find_manager()`/...) on
+ * the returned handle to populate the window, then the `genie_automation_*`
+ * functions below to inspect/drive it -- both operate on the same handle, in
+ * the same process, since there is no transport between them (see
+ * `genie::standalone`'s own doc comment).
+ *
+ * Requires this library to have been built with `WISH_ENABLE_AUTOMATION=ON`
+ * and the requested @p renderer compiled in (`GENIE_ENABLE_SDL3_GPU`/
+ * `GENIE_ENABLE_SDL3_GL`, both ON by default) for the `genie_automation_*`
+ * functions below to do anything useful -- the window itself opens either
+ * way, but every `genie_automation_*` call returns `GENIE_ERR_NOT_FOUND`
+ * without automation support compiled in.
+ *
+ * @param renderer   Renderer backend name: `"sdl3_gpu"` or `"sdl3_gl"`.
+ * @param title      Window title string.
+ * @param width      Initial window width in pixels.
+ * @param height     Initial window height in pixels.
+ * @param font_size  Base UI font size in pixels.
+ * @return Non-null handle on success; NULL on an unrecognized @p renderer
+ *         name, a renderer not compiled into this library, or an
+ *         allocation/startup failure (see `genie_last_error()`).
+ */
+GENIE_API genie_handle genie_create_windowed(
+    const char* renderer, const char* title, int width, int height, int font_size);
+
+/**
  * @brief Stop the session and free every resource associated with @p g.
  *
  * Any `genie_object_handle`/`bison_handle` obtained from @p g must be
@@ -367,6 +401,96 @@ GENIE_API genie_error genie_find_scene(genie_handle g, const char* name, bison_h
  *         `GENIE_ERR_NULL`/`GENIE_ERR_EXCEPTION`.
  */
 GENIE_API genie_error genie_find_object(bison_handle scene, genie_hash id, bison_handle* out_object);
+
+/* ── Automation ────────────────────────────────────────────────────────────
+ *
+ * Lets a host application (typically a Python script driving `genie_create_windowed()`,
+ * see `bindings/python/genie/session.py`'s automation methods) see and drive
+ * a genie window's rendered UI: query the live widget tree, take a
+ * screenshot of exactly what the renderer produced, and inject mouse/
+ * keyboard input -- mirrors wish's own `wish_automation_*` C ABI
+ * (`wish_client_c.h`), adapted for genie's in-process/no-transport
+ * architecture: every call below reaches straight into the session's active
+ * renderer (via `bdg::wish::automation::automation_backend`, see
+ * `extern/wish/src/automation/automation_backend.hpp`) with no RMI proxy or
+ * network hop involved, unlike wish's client/server equivalents.
+ *
+ * Only meaningful for a handle from `genie_create_windowed()` whose renderer
+ * implements native automation (`sdl3_gpu_renderer`/`sdl3_gl_renderer`, both
+ * gated behind `WISH_ENABLE_AUTOMATION`) -- every function here returns
+ * `GENIE_ERR_NOT_FOUND` against a `genie_create()` (headless) handle, or a
+ * build without automation support compiled in. Each blocks the calling
+ * thread until the render thread has serviced the request against a
+ * complete frame (the same promise/future hand-off wish's native SDL3
+ * automation uses -- see that feature's `src/automation/DESIGN.md` section).
+ */
+
+/**
+ * @brief Snapshot the current widget tree (and each widget's hit-test rect/
+ *        hover/active/visible state) as JSON.
+ *
+ * @param g         Session handle from `genie_create_windowed()`.
+ * @param root      Dot-path filter restricting the snapshot to one subtree,
+ *                  or `NULL`/empty for the whole tree.
+ * @param out_json  Receives a heap-allocated, null-terminated JSON string on
+ *                  success. Release with `bison_free_string()`.
+ * @return `GENIE_OK`, `GENIE_ERR_NULL`, `GENIE_ERR_NOT_FOUND` (automation
+ *         unsupported), or `GENIE_ERR_EXCEPTION`.
+ */
+GENIE_API genie_error genie_automation_get_tree(genie_handle g, const char* root, char** out_json);
+
+/**
+ * @brief Fetch every application log message recorded so far, oldest first,
+ *        as JSON (`{seq, timestamp, level, message}` per entry).
+ *
+ * @param g         Session handle from `genie_create_windowed()`.
+ * @param out_json  Receives a heap-allocated, null-terminated JSON string on
+ *                  success. Release with `bison_free_string()`.
+ * @return `GENIE_OK`, `GENIE_ERR_NULL`, `GENIE_ERR_NOT_FOUND`, or `GENIE_ERR_EXCEPTION`.
+ */
+GENIE_API genie_error genie_automation_get_logs(genie_handle g, char** out_json);
+
+/**
+ * @brief Capture a PNG-encoded screenshot of exactly what the renderer
+ *        produced this frame.
+ *
+ * @param g             Session handle from `genie_create_windowed()`.
+ * @param out_png_data  Receives heap-allocated PNG bytes (not
+ *                       null-terminated -- use @p out_len). Release with
+ *                       `bison_free_string()`.
+ * @param out_len       Receives the byte length of `*out_png_data`.
+ * @return `GENIE_OK`, `GENIE_ERR_NULL`, `GENIE_ERR_NOT_FOUND`, or `GENIE_ERR_EXCEPTION`.
+ */
+GENIE_API genie_error genie_automation_screenshot(genie_handle g, char** out_png_data, size_t* out_len);
+
+/**
+ * @brief Inject a synthetic mouse-move event at window-relative coordinates.
+ * @return `GENIE_OK`, `GENIE_ERR_NULL`, `GENIE_ERR_NOT_FOUND`, or `GENIE_ERR_EXCEPTION`.
+ */
+GENIE_API genie_error genie_automation_mouse_move(genie_handle g, float x, float y);
+
+/**
+ * @brief Inject a synthetic mouse-button press/release.
+ * @param button  0 = left, 1 = right, 2 = middle.
+ * @param down    Non-zero for press, zero for release.
+ * @return `GENIE_OK`, `GENIE_ERR_NULL`, `GENIE_ERR_NOT_FOUND`, or `GENIE_ERR_EXCEPTION`.
+ */
+GENIE_API genie_error genie_automation_mouse_button(genie_handle g, int button, int down);
+
+/**
+ * @brief Inject a synthetic key press/release.
+ * @param keycode  Platform keycode (`SDL_Keycode`).
+ * @param down     Non-zero for press, zero for release.
+ * @return `GENIE_OK`, `GENIE_ERR_NULL`, `GENIE_ERR_NOT_FOUND`, or `GENIE_ERR_EXCEPTION`.
+ */
+GENIE_API genie_error genie_automation_key_event(genie_handle g, int keycode, int down);
+
+/**
+ * @brief Inject synthetic UTF-8 text input (e.g. for typing into an
+ *        `InputText`).
+ * @return `GENIE_OK`, `GENIE_ERR_NULL`, `GENIE_ERR_NOT_FOUND`, or `GENIE_ERR_EXCEPTION`.
+ */
+GENIE_API genie_error genie_automation_text_input(genie_handle g, const char* utf8_text);
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -11,6 +11,13 @@
 
 #include <server/renderer.hpp>
 
+#ifdef GENIE_SDL3_GPU_ENABLED
+#include "src/render/sdl3_gpu_renderer.hpp"
+#endif
+#ifdef GENIE_SDL3_GL_ENABLED
+#include "src/render/sdl3_gl_renderer.hpp"
+#endif
+
 // bison_c.cpp's and rmi_c.cpp's handle-wrapping helpers (sp_dyn/as_handle/dyn,
 // proxy_ptr/as_proxy_handle, bison_handle_to_dynamic, ...) are file-local
 // statics -- bison_handle and rmi_proxy_handle are otherwise fully opaque
@@ -23,10 +30,13 @@
 #include "src/bison/bison_c.cpp"
 #include "src/rmi/rmi_c.cpp"
 
+#include <cstdint>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 using namespace bdg::bison;
 namespace genie = bdg::genie;
@@ -51,6 +61,38 @@ extern "C" genie_handle genie_create(void) {
   try {
     auto state = std::make_unique<genie_handle_>();
     state->sa = std::make_unique<genie::standalone>(std::make_unique<wish::null_renderer>());
+    state->sa->start();
+    return state.release();
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+extern "C" genie_handle
+genie_create_windowed(const char* renderer, const char* title, int width, int height, int font_size) {
+  if (!renderer || !title)
+    return nullptr;
+  try {
+    std::unique_ptr<wish::renderer> r;
+    std::string name{renderer};
+    if (name == "sdl3_gpu") {
+#ifdef GENIE_SDL3_GPU_ENABLED
+      r = std::make_unique<genie::sdl3_gpu_renderer>(title, width, height, font_size);
+#else
+      return nullptr;
+#endif
+    } else if (name == "sdl3_gl") {
+#ifdef GENIE_SDL3_GL_ENABLED
+      r = std::make_unique<genie::sdl3_gl_renderer>(title, width, height, font_size);
+#else
+      return nullptr;
+#endif
+    } else {
+      return nullptr;
+    }
+
+    auto state = std::make_unique<genie_handle_>();
+    state->sa = std::make_unique<genie::standalone>(std::move(r));
     state->sa->start();
     return state.release();
   } catch (...) {
@@ -282,6 +324,125 @@ extern "C" genie_error genie_find_object(bison_handle scene, genie_hash id, biso
     *out_object = (obj && *obj) ? as_handle(new sp_dyn(*obj)) : nullptr;
     return GENIE_OK;
   } catch (const std::exception&) {
+    return GENIE_ERR_EXCEPTION;
+  }
+}
+
+// ── Automation ────────────────────────────────────────────────────────────────
+//
+// Thin wrappers over genie::standalone's automation methods (inherited
+// unmodified from wish::standalone -- see extern/wish/src/standalone/standalone.hpp),
+// mirroring wish_client_c.cpp's wish_automation_* section 1:1 in shape. No
+// RMI proxy/network hop involved: genie::standalone's own automation_proxy_
+// already dispatches through bison's in-process RMI machinery purely for
+// thread-safe hand-off to the render thread (see genie_client_c.h's own top
+// comment on why genie_object_handle reuses the same mechanism).
+
+extern "C" genie_error genie_automation_get_tree(genie_handle g, const char* root, char** out_json) {
+  if (!g || !out_json)
+    return GENIE_ERR_NULL;
+  if (!g->sa->automation_supported())
+    return GENIE_ERR_NOT_FOUND;
+  try {
+    std::string json_str = g->sa->get_automation_tree(root ? std::string{root} : std::string{}).get();
+    char* buf = new char[json_str.size() + 1];
+    std::memcpy(buf, json_str.c_str(), json_str.size() + 1);
+    *out_json = buf;
+    return GENIE_OK;
+  } catch (const std::exception& e) {
+    g->last_error = e.what();
+    return GENIE_ERR_EXCEPTION;
+  }
+}
+
+extern "C" genie_error genie_automation_get_logs(genie_handle g, char** out_json) {
+  if (!g || !out_json)
+    return GENIE_ERR_NULL;
+  if (!g->sa->automation_supported())
+    return GENIE_ERR_NOT_FOUND;
+  try {
+    std::string json_str = g->sa->get_automation_logs().get();
+    char* buf = new char[json_str.size() + 1];
+    std::memcpy(buf, json_str.c_str(), json_str.size() + 1);
+    *out_json = buf;
+    return GENIE_OK;
+  } catch (const std::exception& e) {
+    g->last_error = e.what();
+    return GENIE_ERR_EXCEPTION;
+  }
+}
+
+extern "C" genie_error genie_automation_screenshot(genie_handle g, char** out_png_data, size_t* out_len) {
+  if (!g || !out_png_data || !out_len)
+    return GENIE_ERR_NULL;
+  if (!g->sa->automation_supported())
+    return GENIE_ERR_NOT_FOUND;
+  try {
+    std::vector<uint8_t> png = g->sa->take_screenshot().get();
+    char* buf = new char[png.size()];
+    if (!png.empty())
+      std::memcpy(buf, png.data(), png.size());
+    *out_png_data = buf;
+    *out_len = png.size();
+    return GENIE_OK;
+  } catch (const std::exception& e) {
+    g->last_error = e.what();
+    return GENIE_ERR_EXCEPTION;
+  }
+}
+
+extern "C" genie_error genie_automation_mouse_move(genie_handle g, float x, float y) {
+  if (!g)
+    return GENIE_ERR_NULL;
+  if (!g->sa->automation_supported())
+    return GENIE_ERR_NOT_FOUND;
+  try {
+    g->sa->inject_mouse_move(x, y).get();
+    return GENIE_OK;
+  } catch (const std::exception& e) {
+    g->last_error = e.what();
+    return GENIE_ERR_EXCEPTION;
+  }
+}
+
+extern "C" genie_error genie_automation_mouse_button(genie_handle g, int button, int down) {
+  if (!g)
+    return GENIE_ERR_NULL;
+  if (!g->sa->automation_supported())
+    return GENIE_ERR_NOT_FOUND;
+  try {
+    g->sa->inject_mouse_button(button, down != 0).get();
+    return GENIE_OK;
+  } catch (const std::exception& e) {
+    g->last_error = e.what();
+    return GENIE_ERR_EXCEPTION;
+  }
+}
+
+extern "C" genie_error genie_automation_key_event(genie_handle g, int keycode, int down) {
+  if (!g)
+    return GENIE_ERR_NULL;
+  if (!g->sa->automation_supported())
+    return GENIE_ERR_NOT_FOUND;
+  try {
+    g->sa->inject_key(keycode, down != 0).get();
+    return GENIE_OK;
+  } catch (const std::exception& e) {
+    g->last_error = e.what();
+    return GENIE_ERR_EXCEPTION;
+  }
+}
+
+extern "C" genie_error genie_automation_text_input(genie_handle g, const char* utf8_text) {
+  if (!g || !utf8_text)
+    return GENIE_ERR_NULL;
+  if (!g->sa->automation_supported())
+    return GENIE_ERR_NOT_FOUND;
+  try {
+    g->sa->inject_text(std::string{utf8_text}).get();
+    return GENIE_OK;
+  } catch (const std::exception& e) {
+    g->last_error = e.what();
     return GENIE_ERR_EXCEPTION;
   }
 }
