@@ -65,7 +65,8 @@ void register_text_component() {
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Color"),
           attr<Description>("Tint."),
-          attr<Category>("Appearance")});
+          attr<Category>("Appearance"),
+          attr<ColorField>()});
   proto->addMethod(
       "set_font_name"_key,
       method{

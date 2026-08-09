@@ -128,14 +128,20 @@ void register_object() {
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Components"),
           attr<Description>("Attached components, keyed by their registered class name."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          // Structural -- already represented by the Inspector's per-component
+          // sections, not a raw editable field (see inspector_window.cpp).
+          attr<Hidden>()});
   proto->addField(
       "children"_key,
       field{
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Children"),
           attr<Description>("Nested child objects."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          // Structural -- already represented by the Hierarchy window's own
+          // tree, not a raw editable field (see inspector_window.cpp).
+          attr<Hidden>()});
   proto->addField(
       "name"_key,
       field{

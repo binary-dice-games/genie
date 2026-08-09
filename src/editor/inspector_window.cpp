@@ -39,9 +39,8 @@ key_t wish_id_of(const Element& element) {
 
 /// @brief Look up a registered class's prototype directly (the same lookup
 ///        `dynamic::create_instance()` does internally, minus calling the
-///        factory) -- used to enumerate a component class's fields, since
-///        a live instance's own field map only contains explicitly-written
-///        keys until first read (see `refresh_from_selection()`'s comment).
+///        factory) -- used to enumerate a component class's fields, and to
+///        resolve `DisplayName`s for section headers.
 dynamic_ptr find_class_prototype(key_t ns, key_t klass) {
   auto lp = dynamic::getRegistry().rlock();
   auto ns_it = lp->find(ns);
@@ -51,31 +50,25 @@ dynamic_ptr find_class_prototype(key_t ns, key_t klass) {
   return cls_it != ns_it->second.end() ? cls_it->second : dynamic_ptr{};
 }
 
-/// @brief Short type label shown next to each field's display name.
-const char* field_type_name(const field& f) {
-  if (f.is<bool>())
-    return "bool";
-  if (f.is<int32_t>())
-    return "int";
-  if (f.is<float>())
-    return "float";
-  if (f.is<std::string>())
-    return "string";
-  if (f.is<key_t>())
-    return "key";
-  if (f.is<hash_t>())
-    return "hash";
-  if (f.is<dynamic_ptr>())
-    return "object reference";
-  return "array";
+/// @brief `wish::object_inspector::set_target()` takes a `dynamic_ptr`, but
+///        every object this file reflects over is only ever alive for the
+///        duration of the current refresh cycle -- every `object_inspector`
+///        instance is torn down and rebuilt on the very next
+///        `refresh_from_selection()` (see `inspector_window`'s own doc
+///        comment's "Widget rebuild" section), so a real *owning*
+///        `dynamic_ptr` isn't needed. Alias the live reference instead,
+///        matching how this file's field-building code always just took a
+///        plain `dynamic&` before `object_inspector` existed.
+dynamic_ptr alias_ptr(dynamic* raw) {
+  return dynamic_ptr{std::shared_ptr<dynamic>(raw, [](dynamic*) {})};
 }
 
 /// @brief Renders a shader parameter's `std::vector<float>` value as a
 ///        comma-separated string for editing in a plain `InputText` widget
-///        -- `wish` has no dedicated multi-component-vector widget, and a
-///        parameter is at most 4 floats (DESIGN.md material/shader system
-///        section), so a single text field round-trips it without needing
-///        N separate numeric widgets per parameter.
+///        -- `shader_params`/`shader_textures` are per-instance, not
+///        declared on `MaterialAsset`'s own prototype, so `object_inspector`
+///        can never discover them via reflection; they stay fully
+///        hand-built here, unchanged from before.
 std::string floats_to_text(const std::vector<float>& values) {
   std::string out;
   for (size_t i = 0; i < values.size(); ++i) {
@@ -89,8 +82,7 @@ std::string floats_to_text(const std::vector<float>& values) {
 /// @brief Inverse of `floats_to_text()`: parses up to @p count comma-
 ///        separated floats from @p text, left-padding missing/unparsable
 ///        trailing components with `0.0f` rather than rejecting the whole
-///        edit -- matches this file's existing "malformed input is a no-op
-///        for the affected part, not an error" convention.
+///        edit.
 std::vector<float> text_to_floats(const std::string& text, size_t count) {
   std::vector<float> out(count, 0.0f);
   size_t pos = 0;
@@ -151,15 +143,26 @@ inspector_window::~inspector_window() {
       gs.event_manager->unsubscribe(select_sub_);
     }
   };
+  auto release_inspectors = [&](context& gs) {
+    for (auto& sec : sections_)
+      if (sec.inspector)
+        sec.inspector->release(gs);
+    if (material_ && material_->inspector)
+      material_->inspector->release(gs);
+  };
   // Same dispatch/non-dispatch branching as ~hierarchy_window() -- a
   // destructor is not always "outside dispatch" (bison::rmi::server's
   // disconnect-cleanup path destroys session objects while the session's
   // wlock is already held and detail::current_context is already set).
   if (wish::detail::current_context) {
-    do_unsubscribe(static_cast<const context&>(*wish::detail::current_context));
+    auto& gs = static_cast<context&>(*wish::detail::current_context);
+    release_inspectors(gs);
+    do_unsubscribe(gs);
   } else {
-    auto sess = wish::context_rlock{*sync_ctx_};
-    do_unsubscribe(static_cast<const context&>(*sess));
+    auto sess = wish::context_wlock{*sync_ctx_};
+    auto& gs = static_cast<context&>(*sess);
+    release_inspectors(gs);
+    do_unsubscribe(gs);
   }
 }
 
@@ -213,179 +216,124 @@ wish::ui_element_ptr inspector_window::stamp_widget(context& gs, key_t klass, co
   return elem;
 }
 
-void inspector_window::build_field_widget(context& gs, const std::string& base_path, int32_t& field_idx,
-    key_t field_key, const field& proto_field, dynamic& target, std::optional<key_t> component_class,
-    dynamic_ptr& section_children, int32_t& idx) {
+std::shared_ptr<wish::object_inspector> inspector_window::stamp_object_inspector(
+    context& gs, const std::string& path) {
+  auto oi = dynamic::instantiate<wish::object_inspector>("wish"_key, "ObjectInspector"_key);
+  oi->init(ctx(), sync_ctx_);
+  auto& c = ctx();
+  key_t id = rmi::shared::generate_id();
+  c.put_object(id, dynamic_ptr{oi});
+  (*oi)["__wish_id"_key] = id;
+  dynamic_widget_ids_.push_back(id);
+  gs.ui_objects[path] = wish::ui_element_ptr{std::static_pointer_cast<wish::ui_element>(oi)};
+  dynamic_widget_paths_.push_back(path);
+  return oi;
+}
+
+void inspector_window::build_animation_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
+    key_t component_class, animated_mesh_component& comp, dynamic_ptr& section_children, int32_t& idx) {
+  auto proto = find_class_prototype("genie"_key, component_class);
+  const field* proto_field = proto ? proto->findField("animation"_key) : nullptr;
+
+  std::string display_name = "Animation";
+  if (proto_field) {
+    if (const auto* dn = proto_field->findAttribute<DisplayName>())
+      display_name = dn->name();
+  }
+
+  std::vector<std::string> names;
+  if (gs.asset_manager) {
+    if (atlas_asset* atlas = comp.resolved_atlas(*gs.asset_manager))
+      names = atlas->animation_names(comp.base_name());
+  }
+  std::string current = comp["animation"_key].as<std::string>();
+  std::string items;
+  int32_t selected_index = 0;
+  for (size_t i = 0; i < names.size(); ++i) {
+    items += names[i];
+    items += '\n';
+    if (names[i] == current)
+      selected_index = static_cast<int32_t>(i);
+  }
+
+  std::string field_path = base_path + ".field" + std::to_string(field_idx++);
+  auto widget = stamp_widget(gs, "Combo"_key, field_path);
+  (*widget)["label"_key] = display_name;
+  (*widget)["items"_key] = items;
+  (*widget)["value"_key] = selected_index;
+  animation_combo_widgets_[wish_id_of(widget)] = field_binding{component_class, "animation"_key};
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+}
+
+void inspector_window::build_particle_curve_row(context& gs, const std::string& base_path, int32_t& field_idx,
+    key_t field_key, key_t component_class, particle_emitter_component& comp, dynamic_ptr& section_children,
+    int32_t& idx) {
+  auto proto = find_class_prototype("genie"_key, component_class);
+  const field* proto_field = proto ? proto->findField(field_key) : nullptr;
+  const ParticleCurve* pc = proto_field ? proto_field->findAttribute<ParticleCurve>() : nullptr;
+  if (!pc)
+    return;
+
   std::string display_name;
-  if (const auto* dn = proto_field.findAttribute<DisplayName>())
-    display_name = dn->name();
-  else
+  if (proto_field) {
+    if (const auto* dn = proto_field->findAttribute<DisplayName>())
+      display_name = dn->name();
+  }
+  if (display_name.empty())
     display_name = "#" + std::to_string(field_key.id);
 
-  std::string description;
-  if (const auto* desc = proto_field.findAttribute<Description>())
-    description = desc->text();
-
-  std::string widget_label = display_name + " (" + field_type_name(proto_field) + ")";
   std::string field_path = base_path + ".field" + std::to_string(field_idx++);
+  auto widget = stamp_widget(gs, "CurveEditor"_key, field_path);
+  (*widget)["keyframes"_key] = comp[field_key].get_as<std::vector<float>>();
+  (*widget)["value_components"_key] = pc->value_components();
+  (*widget)["stride"_key] = 1 + pc->value_components();
+  (*widget)["interpolation"_key] = pc->mode() == curve_interpolation::step ? "Step"_key : "Linear"_key;
+  (*widget)["domain_max"_key] = pc->domain_max();
+  (*widget)["value_min"_key] = pc->value_min();
+  (*widget)["value_max"_key] = pc->value_max();
+  (*widget)["target_component_class"_key] = component_class;
+  (*widget)["target_field"_key] = field_key;
+  (*widget)["label"_key] = display_name;
+  // Commits directly via set_field_command in render_curve_editor()
+  // (genie_ui_renderer.cpp), not through on_event() -- mirrors the
+  // transform gizmo's identical direct-commit choice.
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+}
 
-  // animated_mesh_component::"animation" (DESIGN.md §19.4): a dropdown of
-  // the animations actually available in the referenced atlas image,
-  // instead of the plain InputText the generic is<std::string>() branch
-  // below would otherwise give it -- free-typing an animation name would
-  // silently do nothing (animation_manager treats an unresolvable selection
-  // as "no frames", DESIGN.md §19.3) with no feedback as to why.
-  bool is_animation_field =
-      component_class && component_class->id == "AnimatedMeshComponent"_key.id && field_key.id == "animation"_key.id;
+void inspector_window::build_material_image_row(context& gs, const std::string& base_path, int32_t& field_idx,
+    const std::string& material_name, material_asset& mat, dynamic_ptr& section_children, int32_t& idx) {
+  auto proto = find_class_prototype("genie"_key, "MaterialAsset"_key);
+  const field* proto_field = proto ? proto->findField("image"_key) : nullptr;
 
-  wish::ui_element_ptr widget;
-  bool editable = true;
-  if (is_animation_field) {
-    std::vector<std::string> names;
-    if (auto* anim_comp = dynamic_cast<animated_mesh_component*>(&target); anim_comp && gs.asset_manager) {
-      if (atlas_asset* atlas = anim_comp->resolved_atlas(*gs.asset_manager))
-        names = atlas->animation_names(anim_comp->base_name());
-    }
-    std::string current = target[field_key].as<std::string>();
-    std::string items;
-    int32_t selected_index = 0;
-    for (size_t i = 0; i < names.size(); ++i) {
-      items += names[i];
-      items += '\n';
-      if (names[i] == current)
-        selected_index = static_cast<int32_t>(i);
-    }
-    widget = stamp_widget(gs, "Combo"_key, field_path);
-    (*widget)["label"_key] = widget_label;
-    (*widget)["items"_key] = items;
-    (*widget)["value"_key] = selected_index;
-    editable = false; // Routed through animation_combo_widgets_/on_animation_combo_changed() below instead.
-    animation_combo_widgets_[wish_id_of(widget)] = field_binding{component_class, field_key};
-  } else if (proto_field.is<bool>()) {
-    widget = stamp_widget(gs, "Checkbox"_key, field_path);
-    (*widget)["label"_key] = widget_label;
-    (*widget)["value"_key] = target[field_key].as<bool>();
-  } else if (proto_field.is<int32_t>()) {
-    widget = stamp_widget(gs, "InputInt"_key, field_path);
-    (*widget)["label"_key] = widget_label;
-    (*widget)["value"_key] = target[field_key].as<int32_t>();
-  } else if (proto_field.is<float>()) {
-    widget = stamp_widget(gs, "InputFloat"_key, field_path);
-    (*widget)["label"_key] = widget_label;
-    (*widget)["value"_key] = target[field_key].as<float>();
-  } else if (proto_field.is<std::string>()) {
-    widget = stamp_widget(gs, "InputText"_key, field_path);
-    (*widget)["label"_key] = widget_label;
-    (*widget)["value"_key] = target[field_key].as<std::string>();
-  } else if (proto_field.is<dynamic_ptr>()) {
-    // Asset-reference field: a drop target (see CLAUDE.md's Asset Window /
-    // src/editor/DESIGN.md), not an editable widget in the field_widgets_
-    // sense -- a drop resolves through on_asset_dropped()/asset_manager::
-    // load() instead of a "changed" event, so this branch registers into
-    // drop_targets_ directly and leaves editable false (skips the
-    // field_widgets_ registration below). The button's own "label" stays
-    // exactly "<DisplayName> (<type>)", matching every other field
-    // widget's contract -- the currently-referenced asset's name is a
-    // separate secondary Label, the same shape as the field's optional
-    // Description line below.
-    editable = false;
-    widget = stamp_widget(gs, "Button"_key, field_path);
-    (*widget)["label"_key] = widget_label;
-    (*widget)["drop_type"_key] = std::string{"GenieAsset"};
-    drop_targets_[wish_id_of(widget)] = field_binding{component_class, field_key};
-  } else if (const auto* pc = proto_field.findAttribute<ParticleCurve>()) {
-    // A ParticleCurve-tagged std::vector<float> field (milestone (g),
-    // src/particle/DESIGN.md) -- checked before the generic
-    // is<std::vector<float>>() branch below, the same ordering reason
-    // is_animation_field is checked before is<std::string>() above: the
-    // attribute must intercept before the field's raw C++ type falls
-    // through to its default widget.
-    widget = stamp_widget(gs, "CurveEditor"_key, field_path);
-    (*widget)["keyframes"_key] = target[field_key].get_as<std::vector<float>>();
-    (*widget)["value_components"_key] = pc->value_components();
-    (*widget)["stride"_key] = 1 + pc->value_components();
-    (*widget)["interpolation"_key] = pc->mode() == curve_interpolation::step ? "Step"_key : "Linear"_key;
-    (*widget)["domain_max"_key] = pc->domain_max();
-    (*widget)["value_min"_key] = pc->value_min();
-    (*widget)["value_max"_key] = pc->value_max();
-    (*widget)["target_component_class"_key] = component_class ? *component_class : key_t{0U};
-    (*widget)["target_field"_key] = field_key;
-    (*widget)["label"_key] = widget_label;
-    // Commits directly via set_field_command in render_curve_editor()
-    // (genie_ui_renderer.cpp), not through field_widgets_/on_field_changed()
-    // -- mirrors the transform gizmo's identical direct-commit choice.
-    editable = false;
-  } else if (proto_field.is<std::vector<float>>()) {
-    // A single-vector field (`vec2`/`color3`/`color4`, e.g. pose_component::
-    // "position"/"scale" -- src/math/DESIGN.md) is stored as a flat
-    // `std::vector<float>` the same as a shader parameter (see
-    // build_material_fields()'s own "shader_params" handling below), so it
-    // gets the same comma-separated-text-field editor -- wish has no
-    // dedicated multi-component-vector widget.
-    widget = stamp_widget(gs, "InputText"_key, field_path);
-    (*widget)["label"_key] = widget_label;
-    (*widget)["value"_key] = floats_to_text(target[field_key].get_as<std::vector<float>>());
-  } else {
-    editable = false;
-    std::string value_text;
-    if (proto_field.is<key_t>())
-      value_text = "#" + std::to_string(target[field_key].as<key_t>().id);
-    else if (proto_field.is<hash_t>())
-      value_text = "#" + std::to_string(target[field_key].as<hash_t>());
-    else
-      value_text = "(unsupported)";
-    widget = stamp_widget(gs, "Label"_key, field_path);
-    (*widget)["text"_key] = widget_label + ": " + value_text;
+  std::string display_name = "Image";
+  if (proto_field) {
+    if (const auto* dn = proto_field->findAttribute<DisplayName>())
+      display_name = dn->name();
   }
 
-  if (editable)
-    field_widgets_[wish_id_of(widget)] = field_binding{component_class, field_key};
+  std::string field_path = base_path + ".field" + std::to_string(field_idx++);
+  auto widget = stamp_widget(gs, "Button"_key, field_path);
+  (*widget)["label"_key] = display_name;
+  (*widget)["drag_type"_key] = std::string{};
+  (*widget)["drop_type"_key] = std::string{"GenieAsset"};
+  material_image_widgets_[wish_id_of(widget)] = material_name;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
 
-  if (proto_field.is<dynamic_ptr>()) {
-    auto current = target[field_key].as<dynamic_ptr>();
-    // asset::"name" is a key_t (a hash of the resolved lookup path, see
-    // src/assets/asset.hpp) -- not convertible to std::string, and get_as()
-    // throws on an incompatible stored type rather than falling back to
-    // the default. asset_manager::load() also stores the original human-
-    // readable path string in "path", which is what this label wants.
-    std::string current_label = current ? current->get_as<std::string>("path"_key, "(unnamed)") : "(none)";
-    auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
-    (*value_label)["text"_key] = "  Current: " + current_label;
-    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
-  }
-
-  if (!description.empty()) {
-    auto desc_label = stamp_widget(gs, "Label"_key, field_path + ".desc");
-    (*desc_label)["text"_key] = "  " + description;
-    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{desc_label};
-  }
+  std::string current_ref = mat["image"_key].as<std::string>();
+  auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
+  (*value_label)["text"_key] = "  Current: " + (current_ref.empty() ? "(none)" : current_ref);
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
 }
 
 wish::ui_element_ptr inspector_window::build_object_section(context& gs, object& obj) {
   key_t obj_class = obj.as<key_t>(dynamic::CLASS);
 
-  // Walk the instance's own class up through PARENT to the root, collecting
-  // each level's prototype -- base_to_derived order after the reverse
-  // below. See build_field_widget()'s caller-side comment on why this
-  // walk exists (proto->forEach() alone only sees one class node's own
-  // directly-registered fields).
-  std::vector<dynamic_ptr> chain;
-  {
-    key_t cur = obj_class;
-    while (cur.id != 0U) {
-      auto proto = find_class_prototype("genie"_key, cur);
-      if (!proto)
-        break;
-      chain.push_back(proto);
-      cur = proto->as<key_t>(dynamic::PARENT);
-    }
-  }
-  std::reverse(chain.begin(), chain.end());
-
+  // Resolve the header's DisplayName from the object's own concrete class
+  // (object_inspector's own set_target() does the full PARENT-chain field
+  // walk internally, so this file no longer needs to).
   std::string header_label;
-  if (!chain.empty()) {
-    if (const auto* dn = (*chain.back())[dynamic::CLASS].findAttribute<DisplayName>())
+  if (auto proto = find_class_prototype("genie"_key, obj_class)) {
+    if (const auto* dn = (*proto)[dynamic::CLASS].findAttribute<DisplayName>())
       header_label = dn->name();
   }
   if (header_label.empty()) {
@@ -404,32 +352,10 @@ wish::ui_element_ptr inspector_window::build_object_section(context& gs, object&
   (*title)["text"_key] = "Class: " + header_label;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{title};
 
-  // "components"/"children" are structural -- already represented by the
-  // per-component sections built below (refresh_from_selection()) and by
-  // the Hierarchy window's own tree, not raw editable fields here.
-  static const std::unordered_set<key_t, key_t, key_t> kStructuralFields{"components"_key, "children"_key};
-
-  // Merge every chain level's own fields by key, base-to-derived (a
-  // derived level's field description wins on a collision, matching
-  // bison's own override semantics), preserving first-seen order.
-  std::vector<key_t> field_order;
-  std::unordered_map<key_t, const field*, key_t, key_t> field_by_key;
-  for (auto& proto : chain) {
-    proto->forEach([&](key_t field_key, const field& f) {
-      if (field_key == dynamic::CLASS || field_key == dynamic::PARENT || field_key == dynamic::NAMESPACE)
-        return;
-      if (kStructuralFields.count(field_key))
-        return;
-      if (!field_by_key.count(field_key))
-        field_order.push_back(field_key);
-      field_by_key[field_key] = &f;
-    });
-  }
-
-  int32_t field_idx = 0;
-  for (key_t field_key : field_order)
-    build_field_widget(
-        gs, base_path, field_idx, field_key, *field_by_key[field_key], obj, std::nullopt, section_children, idx);
+  auto oi = stamp_object_inspector(gs, base_path + ".fields");
+  oi->set_target(gs, alias_ptr(&obj));
+  sections_.push_back(inspector_section{std::nullopt, oi});
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
 
   (*header)["children"_key] = section_children;
   return header;
@@ -449,18 +375,10 @@ wish::ui_element_ptr inspector_window::build_component_section(
     header_label = it != names.end() ? it->second : ("#" + std::to_string(component_class.id));
   }
 
-  std::string base_path =
-      internal_root_key_ + ".vbox.sections.c" + std::to_string(component_class.id);
+  std::string base_path = internal_root_key_ + ".vbox.sections.c" + std::to_string(component_class.id);
 
-  // A plain VerticalLayout, not a TreeNode/CollapsingHeader: both were
-  // tried and both produce a self-sustaining open/close oscillation under
-  // this render pipeline (ImGui::TreeNodeEx()/CollapsingHeader() reporting
-  // a spurious state flip on nearly every render of a freshly-rebuilt
-  // element, confirmed via direct instrumentation -- not something fixable
-  // from genie's side without changing wish's own renderer, which is out
-  // of scope here). Every component's fields are always shown; no
-  // collapse/expand for component sections in this iteration -- see
-  // src/editor/DESIGN.md.
+  // A plain VerticalLayout, not a TreeNode/CollapsingHeader -- see the class
+  // doc comment's "No collapse/expand" section.
   auto header = stamp_widget(gs, "VerticalLayout"_key, base_path);
 
   auto section_children = dynamic_ptr{key_t{0U}, {}};
@@ -475,25 +393,35 @@ wish::ui_element_ptr inspector_window::build_component_section(
   remove_buttons_[wish_id_of(remove_btn)] = component_class;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{remove_btn};
 
-  if (proto) {
-    int32_t field_idx = 0;
-    proto->forEach([&](key_t field_key, const field& proto_field) {
-      if (field_key == dynamic::CLASS || field_key == dynamic::PARENT || field_key == dynamic::NAMESPACE)
-        return;
-      build_field_widget(gs, base_path, field_idx, field_key, proto_field, comp, component_class, section_children, idx);
-    });
+  auto oi = stamp_object_inspector(gs, base_path + ".fields");
+  oi->set_target(gs, alias_ptr(&comp));
+  sections_.push_back(inspector_section{component_class, oi});
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
+
+  // Hand-built rows for fields object_inspector can't produce generically
+  // (see each builder's own doc comment for why).
+  int32_t field_idx = 0;
+  if (component_class.id == "AnimatedMeshComponent"_key.id) {
+    if (auto* anim_comp = dynamic_cast<animated_mesh_component*>(&comp))
+      build_animation_combo_row(gs, base_path, field_idx, component_class, *anim_comp, section_children, idx);
+  } else if (component_class.id == "ParticleEmitterComponent"_key.id) {
+    if (auto* particle_comp = dynamic_cast<particle_emitter_component*>(&comp)) {
+      build_particle_curve_row(
+          gs, base_path, field_idx, "frame_curve"_key, component_class, *particle_comp, section_children, idx);
+      build_particle_curve_row(
+          gs, base_path, field_idx, "tint_curve"_key, component_class, *particle_comp, section_children, idx);
+    }
   }
 
   // Drill one level into the resolved material_asset (DESIGN.md material/
-  // shader system section; closes src/editor/DESIGN.md's previously-open
-  // "Inspector never drills into a referenced asset" gap): MaterialComponent
-  // itself only has a plain string "material_name" field above, with no
-  // dynamic_ptr for the generic drop-target machinery to hang off of.
+  // shader system section): MaterialComponent itself only has a plain
+  // string "material_name" field above, with no dynamic_ptr for the
+  // generic drop-target machinery to hang off of.
   if (component_class.id == "MaterialComponent"_key.id && gs.asset_manager) {
     if (auto* mat_comp = dynamic_cast<material_component*>(&comp)) {
       if (material_asset* mat = mat_comp->resolved_material(*gs.asset_manager)) {
         std::string material_name = mat_comp->get_as<std::string>("material_name"_key, "");
-        build_material_fields(gs, base_path, material_name, *mat, section_children, idx);
+        build_material_section(gs, base_path, material_name, *mat, section_children, idx);
       }
     }
   }
@@ -502,125 +430,25 @@ wish::ui_element_ptr inspector_window::build_component_section(
   return header;
 }
 
-void inspector_window::build_material_fields(context& gs, const std::string& base_path,
+void inspector_window::build_material_section(context& gs, const std::string& base_path,
     const std::string& material_name, material_asset& mat, dynamic_ptr& section_children, int32_t& idx) {
-  auto proto = find_class_prototype("genie"_key, "MaterialAsset"_key);
-  if (!proto)
-    return;
-
   auto separator = stamp_widget(gs, "Label"_key, base_path + ".matsep");
   (*separator)["text"_key] = "-- Material: " + material_name + " --";
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{separator};
 
+  auto oi = stamp_object_inspector(gs, base_path + ".matfields");
+  oi->set_target(gs, alias_ptr(&mat));
+  material_ = material_section{"MaterialAsset"_key, material_name, oi};
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
+
   int32_t field_idx = 0;
-
-  proto->forEach([&](key_t field_key, const field& proto_field) {
-    if (field_key == dynamic::CLASS || field_key == dynamic::PARENT || field_key == dynamic::NAMESPACE)
-      return;
-
-    std::string display_name;
-    if (const auto* dn = proto_field.findAttribute<DisplayName>())
-      display_name = dn->name();
-    else
-      display_name = "#" + std::to_string(field_key.id);
-
-    std::string description;
-    if (const auto* desc = proto_field.findAttribute<Description>())
-      description = desc->text();
-
-    std::string widget_label = "  " + display_name + " (" + field_type_name(proto_field) + ")";
-    std::string field_path = base_path + ".matfield" + std::to_string(field_idx++);
-    bool is_shader_name = field_key.id == "shader_name"_key.id;
-    bool is_image_field = field_key.id == "image"_key.id;
-
-    wish::ui_element_ptr widget;
-    bool editable = true;
-    if (proto_field.is<bool>()) {
-      widget = stamp_widget(gs, "Checkbox"_key, field_path);
-      (*widget)["label"_key] = widget_label;
-      (*widget)["value"_key] = mat[field_key].as<bool>();
-    } else if (proto_field.is<int32_t>()) {
-      widget = stamp_widget(gs, "InputInt"_key, field_path);
-      (*widget)["label"_key] = widget_label;
-      (*widget)["value"_key] = mat[field_key].as<int32_t>();
-    } else if (proto_field.is<float>()) {
-      widget = stamp_widget(gs, "InputFloat"_key, field_path);
-      (*widget)["label"_key] = widget_label;
-      (*widget)["value"_key] = mat[field_key].as<float>();
-    } else if (is_image_field) {
-      // A "<atlas path>#<image name>" reference should be drag-assigned
-      // from the Asset window's atlas-image tiles (drag_class
-      // "AtlasImage"), not hand-typed -- a drop-target Button, same shape
-      // as the dynamic_ptr branch below, not the plain InputText the
-      // generic is<std::string>() branch would otherwise give it. Routed
-      // through set_material_image_command (on_material_image_dropped()),
-      // not set_asset_field_command: only material_asset::set_image()
-      // invalidates the resolved-atlas cache.
-      editable = false;
-      widget = stamp_widget(gs, "Button"_key, field_path);
-      (*widget)["label"_key] = widget_label;
-      (*widget)["drop_type"_key] = std::string{"GenieAsset"};
-      material_image_widgets_[wish_id_of(widget)] = material_name;
-    } else if (proto_field.is<std::string>()) {
-      widget = stamp_widget(gs, "InputText"_key, field_path);
-      (*widget)["label"_key] = widget_label;
-      (*widget)["value"_key] = mat[field_key].as<std::string>();
-    } else if (proto_field.is<dynamic_ptr>()) {
-      // Same drop-target shape as build_component_section()'s own
-      // is<dynamic_ptr>() branch -- see its comment.
-      editable = false;
-      widget = stamp_widget(gs, "Button"_key, field_path);
-      (*widget)["label"_key] = widget_label;
-      (*widget)["drop_type"_key] = std::string{"GenieAsset"};
-      asset_drop_targets_[wish_id_of(widget)] =
-          asset_field_binding{"MaterialAsset"_key, material_name, std::nullopt, field_key};
-    } else if (proto_field.is<std::vector<float>>()) {
-      // A single-vector field (material_asset::"color", a color4) -- same
-      // comma-separated-text-field editor as build_field_widget()'s own
-      // std::vector<float> branch; see its comment.
-      widget = stamp_widget(gs, "InputText"_key, field_path);
-      (*widget)["label"_key] = widget_label;
-      (*widget)["value"_key] = floats_to_text(mat[field_key].get_as<std::vector<float>>());
-    } else {
-      editable = false;
-      widget = stamp_widget(gs, "Label"_key, field_path);
-      (*widget)["text"_key] = widget_label + ": (unsupported)";
-    }
-
-    if (editable) {
-      if (is_shader_name)
-        material_shader_widgets_[wish_id_of(widget)] = material_name;
-      else
-        asset_field_widgets_[wish_id_of(widget)] =
-            asset_field_binding{"MaterialAsset"_key, material_name, std::nullopt, field_key};
-    }
-    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
-
-    if (proto_field.is<dynamic_ptr>()) {
-      auto current = mat[field_key].as<dynamic_ptr>();
-      std::string current_label = current ? current->get_as<std::string>("path"_key, "(unnamed)") : "(none)";
-      auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
-      (*value_label)["text"_key] = "    Current: " + current_label;
-      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
-    } else if (is_image_field) {
-      std::string current_ref = mat[field_key].as<std::string>();
-      auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
-      (*value_label)["text"_key] = "    Current: " + (current_ref.empty() ? "(none)" : current_ref);
-      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
-    }
-
-    if (!description.empty()) {
-      auto desc_label = stamp_widget(gs, "Label"_key, field_path + ".desc");
-      (*desc_label)["text"_key] = "    " + description;
-      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{desc_label};
-    }
-  });
+  build_material_image_row(gs, base_path, field_idx, material_name, mat, section_children, idx);
 
   // "shader_params": one InputText per Custom-usage shader_param_desc slot
   // the currently assigned shader declares (material_asset::
-  // rebuild_shader_bindings()), edited as a comma-separated float list
-  // (floats_to_text()/text_to_floats()) since wish has no dedicated
-  // multi-component-vector widget.
+  // rebuild_shader_bindings()), edited as a comma-separated float list --
+  // per-instance, not declared on MaterialAsset's own prototype, so
+  // object_inspector can never discover these via reflection.
   if (auto* params_obj = mat.findField<dynamic_ptr>("shader_params"_key); params_obj && *params_obj) {
     (*params_obj)->forEach([&](key_t field_key, const field& f) {
       if (!f.is<std::vector<float>>())
@@ -633,18 +461,17 @@ void inspector_window::build_material_fields(context& gs, const std::string& bas
 
       std::string field_path = base_path + ".matparam" + std::to_string(field_idx++);
       auto widget = stamp_widget(gs, "InputText"_key, field_path);
-      (*widget)["label"_key] = "  " + display_name + " (param)";
+      (*widget)["label"_key] = display_name + " (param)";
       (*widget)["value"_key] = floats_to_text(f.get_as<std::vector<float>>());
-      asset_field_widgets_[wish_id_of(widget)] =
-          asset_field_binding{"MaterialAsset"_key, material_name, "shader_params"_key, field_key};
+      shader_param_widgets_[wish_id_of(widget)] =
+          nested_asset_field_binding{material_name, "shader_params"_key, field_key};
       (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
     });
   }
 
   // "shader_textures": one drop-target Button per additional
   // shader_texture_desc slot the currently assigned shader declares,
-  // appended after this material's own fixed albedo/normal/depth textures
-  // (see shader_texture_desc's doc comment).
+  // appended after this material's own fixed albedo/normal/depth textures.
   if (auto* textures_obj = mat.findField<dynamic_ptr>("shader_textures"_key); textures_obj && *textures_obj) {
     (*textures_obj)->forEach([&](key_t field_key, const field& f) {
       if (!f.is<dynamic_ptr>())
@@ -656,12 +483,12 @@ void inspector_window::build_material_fields(context& gs, const std::string& bas
         display_name = "#" + std::to_string(field_key.id);
 
       std::string field_path = base_path + ".mattex" + std::to_string(field_idx++);
-      std::string widget_label = "  " + display_name + " (texture)";
       auto widget = stamp_widget(gs, "Button"_key, field_path);
-      (*widget)["label"_key] = widget_label;
+      (*widget)["label"_key] = display_name + " (texture)";
+      (*widget)["drag_type"_key] = std::string{};
       (*widget)["drop_type"_key] = std::string{"GenieAsset"};
-      asset_drop_targets_[wish_id_of(widget)] =
-          asset_field_binding{"MaterialAsset"_key, material_name, "shader_textures"_key, field_key};
+      shader_texture_drop_widgets_[wish_id_of(widget)] =
+          nested_asset_field_binding{material_name, "shader_textures"_key, field_key};
       (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
 
       auto current = f.get_as<dynamic_ptr>();
@@ -683,6 +510,17 @@ void inspector_window::refresh_from_selection(context& gs) {
   (*header_ptr_)["text"_key] =
       obj ? ("Selected: " + obj->get_as<std::string>("name"_key, std::string{})) : std::string{"No object selected."};
 
+  // Release every object_inspector instance's own built children before
+  // erasing the instances themselves (see the class doc comment's "Widget
+  // rebuild" section -- object_inspector::release() is not automatic).
+  for (auto& sec : sections_)
+    if (sec.inspector)
+      sec.inspector->release(gs);
+  sections_.clear();
+  if (material_ && material_->inspector)
+    material_->inspector->release(gs);
+  material_.reset();
+
   // Erase the previous rebuild's dynamic widgets before creating fresh ones
   // -- see dynamic_widget_ids_/dynamic_widget_paths_'s doc comments.
   auto& c = ctx();
@@ -692,13 +530,10 @@ void inspector_window::refresh_from_selection(context& gs) {
   for (const auto& old_path : dynamic_widget_paths_)
     gs.ui_objects.erase(old_path);
   dynamic_widget_paths_.clear();
-  field_widgets_.clear();
-  drop_targets_.clear();
-  asset_field_widgets_.clear();
-  asset_drop_targets_.clear();
-  material_shader_widgets_.clear();
-  material_image_widgets_.clear();
   animation_combo_widgets_.clear();
+  material_image_widgets_.clear();
+  shader_param_widgets_.clear();
+  shader_texture_drop_widgets_.clear();
   remove_buttons_.clear();
 
   auto* sections_children_p = sections_ptr_->findField<dynamic_ptr>("children"_key);
@@ -767,48 +602,20 @@ void inspector_window::refresh_from_selection(context& gs) {
 
 // ── Event routing ─────────────────────────────────────────────────────────────
 
-void inspector_window::on_field_changed(context& gs, key_t widget_id, const dynamic& payload) {
-  auto it = field_widgets_.find(widget_id);
-  if (it == field_widgets_.end() || !gs.editor_manager)
+void inspector_window::on_field_changed(
+    context& gs, const wish::object_inspector::field_edit& edit, std::optional<key_t> component_class) {
+  if (!gs.editor_manager)
     return;
   auto selection = gs.editor_manager->current_selection();
   if (!selection)
     return;
-  auto* obj = resolve_object(gs, *selection);
-  if (!obj)
-    return;
-  dynamic* target = obj;
-  if (it->second.component_class) {
-    auto* comp = obj->find_component(*it->second.component_class);
-    if (!comp)
-      return;
-    target = comp;
-  }
-
-  const auto& current = (*target)[it->second.field_name];
-  dynamic new_value;
-  if (current.is<bool>())
-    new_value[it->second.field_name] = payload.as<bool>("value"_key);
-  else if (current.is<int32_t>())
-    new_value[it->second.field_name] = payload.as<int32_t>("value"_key);
-  else if (current.is<float>())
-    new_value[it->second.field_name] = payload.as<float>("value"_key);
-  else if (current.is<std::string>())
-    new_value[it->second.field_name] = payload.as<std::string>("value"_key);
-  else if (current.is<std::vector<float>>())
-    new_value[it->second.field_name] =
-        text_to_floats(payload.as<std::string>("value"_key), current.get_as<std::vector<float>>().size());
-  else
-    return;
-
-  auto cmd = std::make_unique<set_field_command>(
-      *selection, it->second.field_name, std::move(new_value), it->second.component_class);
+  auto cmd = std::make_unique<set_field_command>(*selection, edit.field_name, edit.new_value, component_class);
   gs.editor_manager->execute(gs, std::move(cmd));
 }
 
-void inspector_window::on_asset_dropped(context& gs, key_t widget_id, const dynamic& payload) {
-  auto it = drop_targets_.find(widget_id);
-  if (it == drop_targets_.end() || !gs.editor_manager || !gs.asset_manager)
+void inspector_window::on_field_dropped(
+    context& gs, const wish::object_inspector::field_drop& drop, std::optional<key_t> component_class) {
+  if (!gs.editor_manager || !gs.asset_manager)
     return;
   auto selection = gs.editor_manager->current_selection();
   if (!selection)
@@ -816,21 +623,18 @@ void inspector_window::on_asset_dropped(context& gs, key_t widget_id, const dyna
   auto* obj = resolve_object(gs, *selection);
   if (!obj)
     return;
-  if (it->second.component_class && !obj->find_component(*it->second.component_class))
+  if (component_class && !obj->find_component(*component_class))
     return;
 
   // AssetWindow's drag_payload convention (src/editor/DESIGN.md): "<asset
   // class>|<sandboxed path>", with an empty class for a browsable-but-not-
   // yet-assignable file type (no dynamic_ptr field to point at) -- a no-op
-  // here rather than an error, matching the rest of this file's "malformed
-  // input silently does nothing" handling (e.g. on_field_changed()'s own
-  // unrecognized-type return).
-  std::string raw = payload.as<std::string>("payload"_key);
-  auto sep = raw.find('|');
+  // here rather than an error.
+  auto sep = drop.payload.find('|');
   if (sep == std::string::npos || sep == 0)
     return;
-  key_t asset_class{raw.substr(0, sep)};
-  std::string path = raw.substr(sep + 1);
+  key_t asset_class{drop.payload.substr(0, sep)};
+  std::string path = drop.payload.substr(sep + 1);
   if (path.empty())
     return;
 
@@ -839,64 +643,107 @@ void inspector_window::on_asset_dropped(context& gs, key_t widget_id, const dyna
     return;
 
   dynamic new_value;
-  new_value[it->second.field_name] = std::static_pointer_cast<dynamic>(loaded);
-  auto cmd = std::make_unique<set_field_command>(
-      *selection, it->second.field_name, std::move(new_value), it->second.component_class);
+  new_value[drop.field_name] = std::static_pointer_cast<dynamic>(loaded);
+  auto cmd = std::make_unique<set_field_command>(*selection, drop.field_name, std::move(new_value), component_class);
   gs.editor_manager->execute(gs, std::move(cmd));
 }
 
-dynamic* inspector_window::resolve_asset_field_target(context& gs, const asset_field_binding& binding) {
-  if (!gs.asset_manager)
-    return nullptr;
-  asset_ptr a = gs.asset_manager->find(binding.asset_name, binding.asset_class);
-  if (!a)
-    return nullptr;
-  dynamic* target = a.get();
-  if (binding.nested_field) {
-    auto* nested = target->findField<dynamic_ptr>(*binding.nested_field);
-    if (!nested || !*nested)
-      return nullptr;
-    target = nested->get();
+void inspector_window::on_material_field_changed(
+    context& gs, const std::string& material_name, const wish::object_inspector::field_edit& edit) {
+  if (!gs.editor_manager)
+    return;
+  // Only material_asset::set_shader_name() invalidates the resolved-shader
+  // cache and rebuilds "shader_params"/"shader_textures" for the newly
+  // assigned shader -- route "shader_name" through its own dedicated
+  // command instead of a raw field write.
+  if (edit.field_name.id == "shader_name"_key.id) {
+    auto cmd = std::make_unique<set_material_shader_command>(
+        material_name, edit.new_value.as<std::string>("shader_name"_key));
+    gs.editor_manager->execute(gs, std::move(cmd));
+    return;
   }
-  return target;
-}
-
-void inspector_window::on_asset_field_changed(context& gs, key_t widget_id, const dynamic& payload) {
-  auto it = asset_field_widgets_.find(widget_id);
-  if (it == asset_field_widgets_.end() || !gs.editor_manager)
-    return;
-  dynamic* target_dyn = resolve_asset_field_target(gs, it->second);
-  if (!target_dyn)
-    return;
-
-  const auto& current = (*target_dyn)[it->second.field_name];
-  dynamic new_value;
-  if (current.is<bool>())
-    new_value[it->second.field_name] = payload.as<bool>("value"_key);
-  else if (current.is<int32_t>())
-    new_value[it->second.field_name] = payload.as<int32_t>("value"_key);
-  else if (current.is<float>())
-    new_value[it->second.field_name] = payload.as<float>("value"_key);
-  else if (current.is<std::string>())
-    new_value[it->second.field_name] = payload.as<std::string>("value"_key);
-  else if (current.is<std::vector<float>>())
-    new_value[it->second.field_name] =
-        text_to_floats(payload.as<std::string>("value"_key), current.get_as<std::vector<float>>().size());
-  else
-    return;
-
-  auto cmd = std::make_unique<set_asset_field_command>(it->second.asset_class, it->second.asset_name,
-      it->second.field_name, std::move(new_value), it->second.nested_field);
+  auto cmd = std::make_unique<set_asset_field_command>(
+      "MaterialAsset"_key, material_name, edit.field_name, edit.new_value, std::nullopt);
   gs.editor_manager->execute(gs, std::move(cmd));
 }
 
-void inspector_window::on_asset_field_dropped(context& gs, key_t widget_id, const dynamic& payload) {
-  auto it = asset_drop_targets_.find(widget_id);
-  if (it == asset_drop_targets_.end() || !gs.editor_manager || !gs.asset_manager)
+void inspector_window::on_material_field_dropped(
+    context& gs, const std::string& material_name, const wish::object_inspector::field_drop& drop) {
+  if (!gs.editor_manager || !gs.asset_manager)
+    return;
+  auto sep = drop.payload.find('|');
+  if (sep == std::string::npos || sep == 0)
+    return;
+  key_t dropped_class{drop.payload.substr(0, sep)};
+  std::string path = drop.payload.substr(sep + 1);
+  if (path.empty())
     return;
 
-  // Same drag_payload convention/malformed-input handling as
-  // on_asset_dropped() -- see its comment.
+  auto loaded = gs.asset_manager->load(path, dropped_class);
+  if (!loaded)
+    return;
+
+  dynamic new_value;
+  new_value[drop.field_name] = std::static_pointer_cast<dynamic>(loaded);
+  auto cmd = std::make_unique<set_asset_field_command>(
+      "MaterialAsset"_key, material_name, drop.field_name, std::move(new_value), std::nullopt);
+  gs.editor_manager->execute(gs, std::move(cmd));
+}
+
+void inspector_window::on_material_image_dropped(context& gs, key_t widget_id, const dynamic& payload) {
+  auto it = material_image_widgets_.find(widget_id);
+  if (it == material_image_widgets_.end() || !gs.editor_manager)
+    return;
+
+  // Same "<class>|<path>" drag_payload convention every other drop target
+  // in this file uses, but the class here is "AtlasImage" (asset_window.
+  // cpp's drag_class for one atlas image tile) and <path> is already the
+  // full "<atlas path>#<image name>" reference material_asset::"image"
+  // stores directly -- unlike on_field_dropped()/on_material_field_dropped(),
+  // this never calls asset_manager->load(): there is no dynamic_ptr to
+  // eagerly resolve, the reference is a lazily-resolved name just like
+  // material_name/shader_name (material_asset::resolved_atlas()'s own doc
+  // comment explains why it uses load() itself instead of expecting a
+  // prior eager load here).
+  std::string raw = payload.as<std::string>("payload"_key);
+  auto sep = raw.find('|');
+  if (sep == std::string::npos || sep == 0)
+    return;
+  std::string path = raw.substr(sep + 1);
+  if (path.empty())
+    return;
+
+  auto cmd = std::make_unique<set_material_image_command>(it->second, path);
+  gs.editor_manager->execute(gs, std::move(cmd));
+}
+
+void inspector_window::on_shader_param_changed(context& gs, key_t widget_id, const dynamic& payload) {
+  auto it = shader_param_widgets_.find(widget_id);
+  if (it == shader_param_widgets_.end() || !gs.editor_manager || !gs.asset_manager)
+    return;
+  auto asset = gs.asset_manager->find(it->second.asset_name, "MaterialAsset"_key);
+  if (!asset)
+    return;
+  auto* nested = asset->findField<dynamic_ptr>(it->second.nested_field);
+  if (!nested || !*nested)
+    return;
+  const auto& current = (**nested)[it->second.field_name];
+  if (!current.is<std::vector<float>>())
+    return;
+
+  dynamic new_value;
+  new_value[it->second.field_name] =
+      text_to_floats(payload.as<std::string>("value"_key), current.get_as<std::vector<float>>().size());
+  auto cmd = std::make_unique<set_asset_field_command>(
+      "MaterialAsset"_key, it->second.asset_name, it->second.field_name, std::move(new_value), it->second.nested_field);
+  gs.editor_manager->execute(gs, std::move(cmd));
+}
+
+void inspector_window::on_shader_texture_dropped(context& gs, key_t widget_id, const dynamic& payload) {
+  auto it = shader_texture_drop_widgets_.find(widget_id);
+  if (it == shader_texture_drop_widgets_.end() || !gs.editor_manager || !gs.asset_manager)
+    return;
+
   std::string raw = payload.as<std::string>("payload"_key);
   auto sep = raw.find('|');
   if (sep == std::string::npos || sep == 0)
@@ -912,43 +759,8 @@ void inspector_window::on_asset_field_dropped(context& gs, key_t widget_id, cons
 
   dynamic new_value;
   new_value[it->second.field_name] = std::static_pointer_cast<dynamic>(loaded);
-  auto cmd = std::make_unique<set_asset_field_command>(it->second.asset_class, it->second.asset_name,
-      it->second.field_name, std::move(new_value), it->second.nested_field);
-  gs.editor_manager->execute(gs, std::move(cmd));
-}
-
-void inspector_window::on_material_shader_changed(context& gs, key_t widget_id, const dynamic& payload) {
-  auto it = material_shader_widgets_.find(widget_id);
-  if (it == material_shader_widgets_.end() || !gs.editor_manager)
-    return;
-  auto cmd = std::make_unique<set_material_shader_command>(it->second, payload.as<std::string>("value"_key));
-  gs.editor_manager->execute(gs, std::move(cmd));
-}
-
-void inspector_window::on_material_image_dropped(context& gs, key_t widget_id, const dynamic& payload) {
-  auto it = material_image_widgets_.find(widget_id);
-  if (it == material_image_widgets_.end() || !gs.editor_manager)
-    return;
-
-  // Same "<class>|<path>" drag_payload convention every other drop target
-  // in this file uses (see on_asset_dropped()'s comment), but the class
-  // here is "AtlasImage" (asset_window.cpp's drag_class for one atlas
-  // image tile) and <path> is already the full "<atlas path>#<image name>"
-  // reference material_asset::"image" stores directly -- unlike
-  // on_asset_dropped()/on_asset_field_dropped(), this never calls
-  // asset_manager->load(): there is no dynamic_ptr to eagerly resolve, the
-  // reference is a lazily-resolved name just like material_name/shader_name
-  // (material_asset::resolved_atlas()'s own doc comment explains why it
-  // uses load() itself instead of expecting a prior eager load here).
-  std::string raw = payload.as<std::string>("payload"_key);
-  auto sep = raw.find('|');
-  if (sep == std::string::npos || sep == 0)
-    return;
-  std::string path = raw.substr(sep + 1);
-  if (path.empty())
-    return;
-
-  auto cmd = std::make_unique<set_material_image_command>(it->second, path);
+  auto cmd = std::make_unique<set_asset_field_command>(
+      "MaterialAsset"_key, it->second.asset_name, it->second.field_name, std::move(new_value), it->second.nested_field);
   gs.editor_manager->execute(gs, std::move(cmd));
 }
 
@@ -1005,20 +817,55 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       remove_internal_objects();
       return;
     }
-    if (event_name == "changed"_key && field_widgets_.count(widget_id)) {
-      on_field_changed(gs, widget_id, payload);
-    } else if (event_name == "changed"_key && material_shader_widgets_.count(widget_id)) {
-      on_material_shader_changed(gs, widget_id, payload);
-    } else if (event_name == "changed"_key && asset_field_widgets_.count(widget_id)) {
-      on_asset_field_changed(gs, widget_id, payload);
-    } else if (event_name == "changed"_key && animation_combo_widgets_.count(widget_id)) {
-      on_animation_combo_changed(gs, widget_id, payload);
-    } else if (event_name == "dropped"_key && drop_targets_.count(widget_id)) {
-      on_asset_dropped(gs, widget_id, payload);
-    } else if (event_name == "dropped"_key && asset_drop_targets_.count(widget_id)) {
-      on_asset_field_dropped(gs, widget_id, payload);
-    } else if (event_name == "dropped"_key && material_image_widgets_.count(widget_id)) {
-      on_material_image_dropped(gs, widget_id, payload);
+
+    if (event_name == "row_selected"_key || event_name == "row_activated"_key) {
+      for (auto& sec : sections_)
+        if (sec.inspector)
+          sec.inspector->handle_row_event(widget_id, event_name, payload);
+      if (material_ && material_->inspector)
+        material_->inspector->handle_row_event(widget_id, event_name, payload);
+    } else if (event_name == "changed"_key) {
+      bool handled = false;
+      for (auto& sec : sections_) {
+        if (!sec.inspector)
+          continue;
+        if (auto edit = sec.inspector->handle_changed(widget_id, payload)) {
+          on_field_changed(gs, *edit, sec.component_class);
+          handled = true;
+          break;
+        }
+      }
+      if (!handled && material_ && material_->inspector) {
+        if (auto edit = material_->inspector->handle_changed(widget_id, payload)) {
+          on_material_field_changed(gs, material_->asset_name, *edit);
+          handled = true;
+        }
+      }
+      if (!handled && animation_combo_widgets_.count(widget_id))
+        on_animation_combo_changed(gs, widget_id, payload);
+      else if (!handled && shader_param_widgets_.count(widget_id))
+        on_shader_param_changed(gs, widget_id, payload);
+    } else if (event_name == "dropped"_key) {
+      bool handled = false;
+      for (auto& sec : sections_) {
+        if (!sec.inspector)
+          continue;
+        if (auto drop = sec.inspector->handle_dropped(widget_id, payload)) {
+          on_field_dropped(gs, *drop, sec.component_class);
+          handled = true;
+          break;
+        }
+      }
+      if (!handled && material_ && material_->inspector) {
+        if (auto drop = material_->inspector->handle_dropped(widget_id, payload)) {
+          on_material_field_dropped(gs, material_->asset_name, *drop);
+          handled = true;
+        }
+      }
+      if (!handled && material_image_widgets_.count(widget_id))
+        on_material_image_dropped(gs, widget_id, payload);
+      else if (!handled && shader_texture_drop_widgets_.count(widget_id))
+        on_shader_texture_dropped(gs, widget_id, payload);
     } else if (event_name == "clicked"_key && remove_buttons_.count(widget_id)) {
       on_remove_component_clicked(gs, widget_id);
     } else if (widget_id == btn_add_id_ && event_name == "clicked"_key) {
@@ -1040,8 +887,8 @@ void register_inspector_window() {
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Unity-style property inspector: shows every component attached to the "
                         "currently selected object and its fields (via reflection over the class "
-                        "registry, never hardcoded), and lets the user add/remove components. "
-                        "See src/editor/DESIGN.md."));
+                        "registry, never hardcoded, delegated to wish::object_inspector), and lets "
+                        "the user add/remove components. See src/editor/DESIGN.md."));
   dynamic::addClass(
       "genie"_key,
       std::move(proto),

@@ -53,7 +53,13 @@ void register_animated_mesh_component() {
           std::string{""},
           attr<DisplayName>("Animation"),
           attr<Description>("Selected animation name, e.g. \"attack\". Empty means nothing plays."),
-          attr<Category>("Animation")});
+          attr<Category>("Animation"),
+          // The choice list is computed at Inspector-build time from the
+          // currently-resolved atlas (see inspector_window.cpp), which
+          // ObjectInspector's static reflection can't discover -- the
+          // Inspector keeps its own dedicated animation-name Combo row for
+          // this field instead of the generic InputText dispatch.
+          attr<Hidden>()});
   proto->addField(
       "frame_rate"_key,
       field{
@@ -91,7 +97,8 @@ void register_animated_mesh_component() {
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Color"),
           attr<Description>("Tint, multiplied over the current frame's texture."),
-          attr<Category>("Appearance")});
+          attr<Category>("Appearance"),
+          attr<ColorField>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animated Mesh Component"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Plays back a texture-atlas animation (selected animation + frame rate + "

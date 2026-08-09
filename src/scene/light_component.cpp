@@ -24,7 +24,8 @@ void register_light_component() {
           std::vector<float>{1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Color"),
           attr<Description>("Light color."),
-          attr<Category>("Light")});
+          attr<Category>("Light"),
+          attr<ColorField>()});
   proto->addField(
       "intensity"_key,
       field{

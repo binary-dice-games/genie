@@ -36,6 +36,18 @@ namespace test = bdg::genie::test;
 
 namespace {
 
+// The Nth numeric-indexed child of @p parent's own "children" dynamic_ptr
+// field, or null if out of range / parent has no children.
+dynamic_ptr nth_child(const dynamic_ptr& parent, size_t n) {
+  if (!parent)
+    return {};
+  auto* cf = parent->findField<dynamic_ptr>("children"_key);
+  if (!cf || !*cf)
+    return {};
+  auto& f = (**cf)[n];
+  return f.is<dynamic_ptr>() ? f.as<dynamic_ptr>() : dynamic_ptr{};
+}
+
 std::vector<std::string> split_lines(const std::string& s) {
   std::vector<std::string> out;
   std::stringstream ss(s);
@@ -47,20 +59,26 @@ std::vector<std::string> split_lines(const std::string& s) {
 }
 
 // A throwaway component class carrying one dynamic_ptr field, registered
-// only so these tests can exercise build_component_section()'s
-// is<dynamic_ptr>() drop-target branch (src/editor/DESIGN.md §12.3) against
-// a real registered component -- no shipped component has a direct
-// dynamic_ptr field today (material_component references a MaterialAsset by
-// name-lookup string, not by direct reference; only MaterialAsset itself
-// has dynamic_ptr fields, and those aren't reachable through an object's
-// "components" collection). Safe to call more than once (dynamic::addClass()
-// returns false, not throwing, on a duplicate registration -- see
-// register_asset()'s own doc comment).
+// only so these tests can exercise wish::object_inspector's DropTarget
+// dispatch branch (src/editor/DESIGN.md §12.3) against a real registered
+// component -- no shipped component has a direct dynamic_ptr field today
+// (material_component references a MaterialAsset by name-lookup string, not
+// by direct reference). Tagged DropTarget("GenieAsset") to match what a
+// real genie asset-reference field declaration now needs (see
+// material_asset.hpp's own texture-field tagging) -- without it,
+// object_inspector renders a read-only reference Button, not a drop
+// target. Safe to call more than once (dynamic::addClass() returns false,
+// not throwing, on a duplicate registration -- see register_asset()'s own
+// doc comment).
 void register_test_drop_component() {
   auto proto = dynamic_ptr{"TestDropComponent"_key, {}};
   proto->addField(
       "asset_ref"_key,
-      field{dynamic_ptr{}, attr<DisplayName>("Asset Ref"), attr<Description>("Test-only asset reference field.")});
+      field{
+          dynamic_ptr{},
+          attr<DisplayName>("Asset Ref"),
+          attr<Description>("Test-only asset reference field."),
+          attr<DropTarget>("GenieAsset")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Test Drop Component"));
   dynamic::addClass("genie"_key, std::move(proto), "Component"_key,
                      dynamic::make_factory<genie::component>("genie"_key, "TestDropComponent"_key));
@@ -160,44 +178,67 @@ class InspectorWindowTest : public test::GenieStandaloneTest {
     return total;
   }
 
-  // Field widget order within a section follows fields_'s std::map<key_t,
-  // ...> key order (i.e. by hash), not declaration order, so tests must
-  // locate a specific field by its rendered label rather than assuming a
-  // fixed index.
-  std::string find_field_path(bison::key_t component_class, const std::string& expected_label) const {
+  // A component/object/material section's fields now live inside a
+  // wish::object_inspector-built Table (see inspector_window.cpp's
+  // build_object_section()/build_component_section()/
+  // build_material_section()): the object_inspector's own "children" field
+  // is [Table, description Label], and the Table's own "children" are its
+  // TableRow entries, each [name Label, value widget]. object_inspector
+  // builds its *own* children under a synthetic, globally-incrementing
+  // path unrelated to wherever the instance itself is registered (see
+  // object_inspector.hpp's set_target() doc comment), so this navigates
+  // the live widget tree via "children" fields rather than guessing a
+  // nested path string -- robust to that internal naming scheme, and finds
+  // a field by the DisplayName shown in its name cell (row order follows
+  // object_inspector's own Order-then-declaration sort, not any index a
+  // test could assume).
+  wish::ui_element_ptr find_table_value_widget(const wish::ui_element_ptr& object_inspector_elem,
+      const std::string& display_name) const {
+    if (!object_inspector_elem)
+      return {};
+    dynamic_ptr table = nth_child(dynamic_ptr{object_inspector_elem}, 0);
+    if (!table || table->as<bison::key_t>(dynamic::CLASS) != "Table"_key)
+      return {};
+    auto* rows_f = table->findField<dynamic_ptr>("children"_key);
+    if (!rows_f || !*rows_f)
+      return {};
+    dynamic_ptr result{nullptr};
+    (*rows_f)->forEach([&](bison::key_t k, const field& f) {
+      if (result || !f.is<dynamic_ptr>())
+        return;
+      auto row = f.as<dynamic_ptr>();
+      if (!row || row->as<bison::key_t>(dynamic::CLASS) != "TableRow"_key)
+        return;
+      auto name = nth_child(row, 0);
+      if (name && name->get_as<std::string>("text"_key, "") == display_name)
+        result = nth_child(row, 1);
+    });
+    return result ? wish::ui_element_ptr{std::static_pointer_cast<wish::ui_element>(result)} : wish::ui_element_ptr{};
+  }
+
+  wish::ui_element_ptr find_object_field_widget(const std::string& display_name) const {
+    return find_table_value_widget(find_element("vbox.sections.object.fields"), display_name);
+  }
+
+  wish::ui_element_ptr find_component_field_widget(bison::key_t component_class, const std::string& display_name) const {
+    return find_table_value_widget(
+        find_element("vbox.sections.c" + std::to_string(component_class.id) + ".fields"), display_name);
+  }
+
+  wish::ui_element_ptr find_material_field_widget(bison::key_t component_class, const std::string& display_name) const {
+    return find_table_value_widget(
+        find_element("vbox.sections.c" + std::to_string(component_class.id) + ".matfields"), display_name);
+  }
+
+  // Hand-built rows object_inspector can't produce generically (animation
+  // combo, ParticleCurve fields, the material "image" drop row) keep the
+  // pre-existing ".fieldN"/".matparamN"/".mattexN" convention -- located by
+  // their own "label" field (not a Table Name cell), matching how they were
+  // always found before object_inspector existed.
+  std::string find_hand_built_field_path(bison::key_t component_class, const std::string& expected_label) const {
     std::string prefix = root_ + ".vbox.sections.c" + std::to_string(component_class.id) + ".field";
     for (const auto& [path, elem] : ctx_->ui_objects) {
-      if (path.rfind(prefix, 0) != 0 || path.find(".desc") != std::string::npos || !elem)
-        continue;
-      if (elem->get_as<std::string>("label"_key, "") == expected_label)
-        return path.substr(root_.size() + 1);
-    }
-    return {};
-  }
-
-  // Same shape as find_field_path(), for the object's own section
-  // (build_object_section()) -- ".vbox.sections.object.fieldN", distinct
-  // from a component's ".vbox.sections.c<hash>.fieldN" paths.
-  std::string find_object_field_path(const std::string& expected_label) const {
-    std::string prefix = root_ + ".vbox.sections.object.field";
-    for (const auto& [path, elem] : ctx_->ui_objects) {
-      if (path.rfind(prefix, 0) != 0 || path.find(".desc") != std::string::npos || !elem)
-        continue;
-      if (elem->get_as<std::string>("label"_key, "") == expected_label)
-        return path.substr(root_.size() + 1);
-    }
-    return {};
-  }
-
-  // Same shape as find_field_path(), for a MaterialComponent section's
-  // nested material fields (build_material_fields()'s ".matfieldN"/
-  // ".matparamN"/".mattexN" paths, distinct from a component's own
-  // ".fieldN" paths) -- see DESIGN.md §16.7.
-  std::string find_material_field_path(bison::key_t component_class, const std::string& expected_label) const {
-    std::string prefix = root_ + ".vbox.sections.c" + std::to_string(component_class.id) + ".mat";
-    for (const auto& [path, elem] : ctx_->ui_objects) {
-      if (path.rfind(prefix, 0) != 0 || path.find(".desc") != std::string::npos ||
-          path.find(".value") != std::string::npos || !elem)
+      if (path.rfind(prefix, 0) != 0 || path.find(".value") != std::string::npos || !elem)
         continue;
       if (elem->get_as<std::string>("label"_key, "") == expected_label)
         return path.substr(root_.size() + 1);
@@ -218,14 +259,6 @@ class InspectorWindowTest : public test::GenieStandaloneTest {
     genie::material_asset* material = nullptr;
   };
 
-  // Creates an object named @p name with a MaterialComponent pointing at a
-  // freshly `asset_manager->load()`-ed material_asset named @p material_name
-  // (never waited-on -- material_asset::load_contents() is the base no-op
-  // "false" default, per asset::load_contents()'s doc comment, so its
-  // "state" never leaves "loading"; MaterialComponent::resolved_material()/
-  // this feature's own resolved_shader() don't care about "state", only
-  // find()-ability, matching test_transform_gizmo.cpp's identical setup
-  // pattern).
   material_object create_object_with_material(const std::string& name, const std::string& material_name) {
     auto ref = create_object(name);
     ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MaterialComponent"_key));
@@ -243,7 +276,15 @@ class InspectorWindowTest : public test::GenieStandaloneTest {
   }
 
   void fire(const std::string& widget_path, bison::key_t event_name, dynamic payload = dynamic{}) {
-    auto id = widget_id(widget_path);
+    fire_id(widget_id(widget_path), event_name, std::move(payload));
+  }
+
+  void fire_on(const wish::ui_element_ptr& elem, bison::key_t event_name, dynamic payload = dynamic{}) {
+    ASSERT_TRUE(elem);
+    fire_id(elem->as<bison::key_t>("__wish_id"_key), event_name, std::move(payload));
+  }
+
+  void fire_id(bison::key_t id, bison::key_t event_name, dynamic payload) {
     auto h = ctx_->top_level_handlers.find(root_);
     ASSERT_NE(h, ctx_->top_level_handlers.end());
     h->second->on_event(id, event_name, std::move(payload));
@@ -308,17 +349,22 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
   EXPECT_EQ(remove_btn->get_as<std::string>("label"_key, ""), "Remove Component");
 
   // "position" -- a single-vector field (vec2), rendered as an InputText of
-  // comma-separated floats whose own label carries the DisplayName + type
-  // (wish has no dedicated multi-component-vector widget), initialized to
-  // the registered default ({0, 0}).
-  auto field_path = find_field_path("PoseComponent"_key, "Position (array)");
-  ASSERT_FALSE(field_path.empty());
-  auto field = find_element(field_path);
+  // comma-separated floats (wish has no dedicated multi-component-vector
+  // widget), initialized to the registered default ({0, 0}). Its name is
+  // shown in the Table's own Name cell now, not baked into the widget's
+  // own "label" (which object_inspector leaves empty for table cells).
+  auto field = find_component_field_widget("PoseComponent"_key, "Position");
   ASSERT_TRUE(field);
+  EXPECT_EQ(field->as<bison::key_t>(dynamic::CLASS), "InputText"_key);
   EXPECT_EQ(field->get_as<std::string>("value"_key, ""), "0.000000, 0.000000");
 }
 
 // ── ParticleCurve-tagged fields (milestone (g), src/particle/DESIGN.md) ───────
+//
+// frame_curve/tint_curve are tagged Hidden (particle_emitter_component.cpp)
+// so object_inspector skips them; the Inspector still hand-builds a
+// CurveEditor row for each (build_particle_curve_row()), at the same
+// ".fieldN" paths these tests always used.
 
 TEST_F(InspectorWindowTest, ParticleCurveFieldsGetStampedAsCurveEditorNotInputText) {
   auto ref = create_object("A");
@@ -327,7 +373,7 @@ TEST_F(InspectorWindowTest, ParticleCurveFieldsGetStampedAsCurveEditorNotInputTe
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto frame_curve_path = find_field_path("ParticleEmitterComponent"_key, "Frame Curve (array)");
+  auto frame_curve_path = find_hand_built_field_path("ParticleEmitterComponent"_key, "Frame Curve");
   ASSERT_FALSE(frame_curve_path.empty());
   auto frame_curve_widget = find_element(frame_curve_path);
   ASSERT_TRUE(frame_curve_widget);
@@ -344,7 +390,7 @@ TEST_F(InspectorWindowTest, ParticleCurveFieldsGetStampedAsCurveEditorNotInputTe
   EXPECT_EQ(frame_curve_widget->get_as<bison::key_t>("target_field"_key, bison::key_t{}), "frame_curve"_key);
   EXPECT_TRUE(frame_curve_widget->get_as<std::vector<float>>("keyframes"_key, {}).empty()); // default is empty.
 
-  auto tint_curve_path = find_field_path("ParticleEmitterComponent"_key, "Tint Curve (array)");
+  auto tint_curve_path = find_hand_built_field_path("ParticleEmitterComponent"_key, "Tint Curve");
   ASSERT_FALSE(tint_curve_path.empty());
   auto tint_curve_widget = find_element(tint_curve_path);
   ASSERT_TRUE(tint_curve_widget);
@@ -368,7 +414,7 @@ TEST_F(InspectorWindowTest, ParticleCurveFieldReflectsTheComponentsCurrentKeyfra
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto frame_curve_path = find_field_path("ParticleEmitterComponent"_key, "Frame Curve (array)");
+  auto frame_curve_path = find_hand_built_field_path("ParticleEmitterComponent"_key, "Frame Curve");
   ASSERT_FALSE(frame_curve_path.empty());
   auto widget = find_element(frame_curve_path);
   ASSERT_TRUE(widget);
@@ -389,9 +435,7 @@ TEST_F(InspectorWindowTest, ObjectSectionShowsTheBaseObjectClassAndItsOwnFields)
   // "name" is a base object field, editable as an InputText -- the part of
   // the Inspector's contract ("show the object class and the fields of the
   // class, so they can be edited") that was previously entirely missing.
-  auto name_path = find_object_field_path("Name (string)");
-  ASSERT_FALSE(name_path.empty());
-  auto name_field = find_element(name_path);
+  auto name_field = find_object_field_widget("Name");
   ASSERT_TRUE(name_field);
   EXPECT_EQ(name_field->get_as<std::string>("value"_key, ""), "A");
 }
@@ -410,12 +454,10 @@ TEST_F(InspectorWindowTest, ObjectSectionShowsARegisteredSubclassesOwnClassAndIn
   EXPECT_EQ(title->get_as<std::string>("text"_key, ""), "Class: Test Widget");
 
   // Base object field, inherited through the PARENT chain...
-  EXPECT_FALSE(find_object_field_path("Name (string)").empty());
+  EXPECT_TRUE(find_object_field_widget("Name"));
 
   // ...alongside the subclass's own added field.
-  auto charge_path = find_object_field_path("Charge (int)");
-  ASSERT_FALSE(charge_path.empty());
-  auto charge_field = find_element(charge_path);
+  auto charge_field = find_object_field_widget("Charge");
   ASSERT_TRUE(charge_field);
   EXPECT_EQ(charge_field->get_as<int32_t>("value"_key, -1), 5);
 }
@@ -425,12 +467,12 @@ TEST_F(InspectorWindowTest, EditingTheObjectsOwnNameFieldGoesThroughSetFieldComm
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto name_path = find_object_field_path("Name (string)");
-  ASSERT_FALSE(name_path.empty());
+  auto name_field = find_object_field_widget("Name");
+  ASSERT_TRUE(name_field);
 
   dynamic payload;
   payload["value"_key] = std::string{"New"};
-  fire(name_path, "changed"_key, std::move(payload));
+  fire_on(name_field, "changed"_key, std::move(payload));
 
   auto* obj = genie::resolve_object(*ctx_, ref);
   ASSERT_NE(obj, nullptr);
@@ -453,14 +495,14 @@ TEST_F(InspectorWindowTest, FieldsStayVisibleAfterAFieldEditRebuild) {
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto field_path = find_field_path("PoseComponent"_key, "Position (array)");
-  ASSERT_FALSE(field_path.empty());
+  auto field = find_component_field_widget("PoseComponent"_key, "Position");
+  ASSERT_TRUE(field);
   dynamic value_payload;
   value_payload["value"_key] = std::string{"3.0, 4.0"};
-  fire(field_path, "changed"_key, std::move(value_payload));
+  fire_on(field, "changed"_key, std::move(value_payload));
 
-  EXPECT_FALSE(find_field_path("PoseComponent"_key, "Position (array)").empty());
-  EXPECT_FALSE(find_field_path("PoseComponent"_key, "Rotation (float)").empty());
+  EXPECT_TRUE(find_component_field_widget("PoseComponent"_key, "Position"));
+  EXPECT_TRUE(find_component_field_widget("PoseComponent"_key, "Rotation"));
   auto remove_btn = find_element(
       "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".remove");
   EXPECT_TRUE(remove_btn);
@@ -474,15 +516,15 @@ TEST_F(InspectorWindowTest, EditingAFieldGoesThroughSetFieldCommandAndUpdatesThe
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto field_path = find_field_path("PoseComponent"_key, "Position (array)");
-  ASSERT_FALSE(field_path.empty());
+  auto field = find_component_field_widget("PoseComponent"_key, "Position");
+  ASSERT_TRUE(field);
 
   bool could_undo_before = ctx_->editor_manager->can_undo();
   ASSERT_TRUE(could_undo_before); // create_object + add_component already pushed two entries.
 
   dynamic payload;
   payload["value"_key] = std::string{"5.0, 0.0"};
-  fire(field_path, "changed"_key, std::move(payload));
+  fire_on(field, "changed"_key, std::move(payload));
 
   auto* obj = genie::resolve_object(*ctx_, ref);
   ASSERT_NE(obj, nullptr);
@@ -579,7 +621,7 @@ TEST_F(InspectorWindowTest, ClearingSelectionResetsToThePlaceholder) {
   EXPECT_EQ(section_count(), 0u);
 }
 
-// ── Asset drop (dynamic_ptr fields, src/editor/DESIGN.md §12.3) ─────────────
+// ── Asset drop (dynamic_ptr fields + DropTarget attribute) ───────────────────
 
 TEST_F(InspectorWindowTest, DroppingATextureOntoAnAssetReferenceFieldSetsItThroughSetFieldCommand) {
   register_test_drop_component();
@@ -588,13 +630,13 @@ TEST_F(InspectorWindowTest, DroppingATextureOntoAnAssetReferenceFieldSetsItThrou
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto field_path = find_field_path("TestDropComponent"_key, "Asset Ref (object reference)");
-  ASSERT_FALSE(field_path.empty());
+  auto field = find_component_field_widget("TestDropComponent"_key, "Asset Ref");
+  ASSERT_TRUE(field);
+  EXPECT_EQ(field->as<bison::key_t>(dynamic::CLASS), "Button"_key);
 
   dynamic payload;
-  payload["type"_key] = std::string{"GenieAsset"};
   payload["payload"_key] = std::string{"TextureAsset|textures/x.png"};
-  fire(field_path, "dropped"_key, std::move(payload));
+  fire_on(field, "dropped"_key, std::move(payload));
 
   auto* obj = genie::resolve_object(*ctx_, ref);
   ASSERT_NE(obj, nullptr);
@@ -619,12 +661,11 @@ TEST_F(InspectorWindowTest, UndoingAnAssetDropRestoresTheFieldsPriorValue) {
   ASSERT_NE(comp, nullptr);
   auto original = (*comp)["asset_ref"_key].as<dynamic_ptr>();
 
-  auto field_path = find_field_path("TestDropComponent"_key, "Asset Ref (object reference)");
-  ASSERT_FALSE(field_path.empty());
+  auto field = find_component_field_widget("TestDropComponent"_key, "Asset Ref");
+  ASSERT_TRUE(field);
   dynamic payload;
-  payload["type"_key] = std::string{"GenieAsset"};
   payload["payload"_key] = std::string{"TextureAsset|textures/x.png"};
-  fire(field_path, "dropped"_key, std::move(payload));
+  fire_on(field, "dropped"_key, std::move(payload));
   ASSERT_NE((*comp)["asset_ref"_key].as<dynamic_ptr>().get(), original.get());
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
@@ -639,14 +680,13 @@ TEST_F(InspectorWindowTest, AnEmptyClassPayloadDoesNothing) {
   pump();
   bool could_undo_before = ctx_->editor_manager->can_undo();
 
-  auto field_path = find_field_path("TestDropComponent"_key, "Asset Ref (object reference)");
-  ASSERT_FALSE(field_path.empty());
+  auto field = find_component_field_widget("TestDropComponent"_key, "Asset Ref");
+  ASSERT_TRUE(field);
   dynamic payload;
-  payload["type"_key] = std::string{"GenieAsset"};
   payload["payload"_key] = std::string{"|textures/x.png"}; // no class before '|' -- AssetWindow's
                                                             // convention for a non-image, non-
                                                             // assignable file (DESIGN.md §12.2).
-  fire(field_path, "dropped"_key, std::move(payload));
+  fire_on(field, "dropped"_key, std::move(payload));
 
   EXPECT_EQ(ctx_->editor_manager->can_undo(), could_undo_before);
 }
@@ -657,18 +697,24 @@ TEST_F(InspectorWindowTest, DroppingOntoAFieldWithAnExistingValueReplacesIt) {
   ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TestDropComponent"_key));
   ctx_->editor_manager->select(ref);
   pump();
-  auto field_path = find_field_path("TestDropComponent"_key, "Asset Ref (object reference)");
-  ASSERT_FALSE(field_path.empty());
+  auto field = find_component_field_widget("TestDropComponent"_key, "Asset Ref");
+  ASSERT_TRUE(field);
 
   dynamic payload_a;
-  payload_a["type"_key] = std::string{"GenieAsset"};
   payload_a["payload"_key] = std::string{"TextureAsset|textures/a.png"};
-  fire(field_path, "dropped"_key, std::move(payload_a));
+  fire_on(field, "dropped"_key, std::move(payload_a));
+
+  // The drop commits through editor_manager, which fires
+  // "on_editor_scene_changed" and triggers a full section rebuild (see
+  // FieldsStayVisibleAfterAFieldEditRebuild) -- object_inspector tears
+  // down and re-stamps every row on each commit, so the widget captured
+  // above is stale now. Re-resolve it before the second drop.
+  field = find_component_field_widget("TestDropComponent"_key, "Asset Ref");
+  ASSERT_TRUE(field);
 
   dynamic payload_b;
-  payload_b["type"_key] = std::string{"GenieAsset"};
   payload_b["payload"_key] = std::string{"TextureAsset|textures/b.png"};
-  fire(field_path, "dropped"_key, std::move(payload_b));
+  fire_on(field, "dropped"_key, std::move(payload_b));
 
   auto* obj = genie::resolve_object(*ctx_, ref);
   ASSERT_NE(obj, nullptr);
@@ -693,11 +739,13 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAMaterialShowsTheMaterialsOwnFi
   ASSERT_TRUE(separator);
   EXPECT_NE(separator->get_as<std::string>("text"_key, "").find("materials/hero.mat"), std::string::npos);
 
-  auto field_path = find_material_field_path("MaterialComponent"_key, "  Color (array)");
-  ASSERT_FALSE(field_path.empty());
-  auto field = find_element(field_path);
+  // "color" is tagged ColorField (material_asset.cpp) -- object_inspector
+  // renders it as a ColorEdit, not a comma-text InputText.
+  auto field = find_material_field_widget("MaterialComponent"_key, "Color");
   ASSERT_TRUE(field);
-  EXPECT_EQ(field->get_as<std::string>("value"_key, ""), "1.000000, 1.000000, 1.000000, 1.000000");
+  EXPECT_EQ(field->as<bison::key_t>(dynamic::CLASS), "ColorEdit"_key);
+  EXPECT_EQ(
+      field->get_as<std::vector<float>>("value"_key, {}), (std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f}));
 }
 
 TEST_F(InspectorWindowTest, EditingAMaterialFieldGoesThroughSetAssetFieldCommandAndUndoes) {
@@ -706,12 +754,12 @@ TEST_F(InspectorWindowTest, EditingAMaterialFieldGoesThroughSetAssetFieldCommand
   ctx_->editor_manager->select(created.ref);
   pump();
 
-  auto field_path = find_material_field_path("MaterialComponent"_key, "  Color (array)");
-  ASSERT_FALSE(field_path.empty());
+  auto field = find_material_field_widget("MaterialComponent"_key, "Color");
+  ASSERT_TRUE(field);
 
   dynamic payload;
-  payload["value"_key] = std::string{"1.0, 1.0, 1.0, 0.25"};
-  fire(field_path, "changed"_key, std::move(payload));
+  payload["value"_key] = std::vector<float>{1.0f, 1.0f, 1.0f, 0.25f};
+  fire_on(field, "changed"_key, std::move(payload));
 
   genie::color4 color = static_cast<genie::color4>(genie::color4_field_view((*created.material)["color"_key]));
   EXPECT_FLOAT_EQ(color.a, 0.25f);
@@ -727,12 +775,12 @@ TEST_F(InspectorWindowTest, EditingTheShaderNameFieldGoesThroughSetMaterialShade
   ctx_->editor_manager->select(created.ref);
   pump();
 
-  auto field_path = find_material_field_path("MaterialComponent"_key, "  Shader (string)");
-  ASSERT_FALSE(field_path.empty());
+  auto field = find_material_field_widget("MaterialComponent"_key, "Shader");
+  ASSERT_TRUE(field);
 
   dynamic payload;
   payload["value"_key] = std::string{"shaders/toon.shader"};
-  fire(field_path, "changed"_key, std::move(payload));
+  fire_on(field, "changed"_key, std::move(payload));
 
   EXPECT_EQ((*created.material)["shader_name"_key].as<std::string>(), "shaders/toon.shader");
 
@@ -746,11 +794,13 @@ TEST_F(InspectorWindowTest, DroppingAnAtlasImageOntoTheMaterialsImageFieldGoesTh
   ctx_->editor_manager->select(created.ref);
   pump();
 
-  auto field_path = find_material_field_path("MaterialComponent"_key, "  Image (string)");
+  // "image" is tagged Hidden (material_asset.cpp) -- object_inspector skips
+  // it; the Inspector hand-builds its own drop-target row instead (see
+  // build_material_image_row()).
+  auto field_path = find_hand_built_field_path("MaterialComponent"_key, "Image");
   ASSERT_FALSE(field_path.empty());
 
   dynamic payload;
-  payload["type"_key] = std::string{"GenieAsset"};
   payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
   fire(field_path, "dropped"_key, std::move(payload));
 
