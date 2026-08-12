@@ -420,44 +420,81 @@ subscribes to both `"on_editor_select_object"_key` and
 elsewhere, or the selected object being removed, also refresh this window),
 mirroring the enqueue-then-dispatch flow (§2) exactly.
 
-### Reflection, not hardcoding
+### Delegated to `wish::object_inspector`
 
-Field metadata comes from the **class prototype**, not the live instance —
-an instance's own field map only contains explicitly-written keys until
-first read (`dynamic`'s lazy prototype-chain caching), so a freshly-attached
-component's untouched fields wouldn't enumerate via `forEach()` on the
-instance. `find_class_prototype(ns, klass)` resolves the prototype;
-`proto->forEach(...)` enumerates every registered field with its
-`attr<DisplayName>`/`attr<Description>` (the same traversal
-`bison::build_display_dict()` uses). The *value* is read from the live
-instance via `comp[field_key]`, which does walk the prototype chain and
-returns the instance's override or the prototype's default.
+Every field row (name, description, type-appropriate value widget) is built
+by `wish::object_inspector` (`extern/wish/src/ui/ui_elements/
+object_inspector.{hpp,cpp}`, `extern/wish/docs/object-inspector.md`) — a
+reusable, wish-level reflection-driven field-table widget: point it at a
+`bison::dynamic_ptr` and it walks the target's class prototype chain
+(most-derived field wins on a name collision), reads each field's
+`DisplayName`/`Description`/`Order`/`Range`/`Enum`/`EnumFlags`/`ColorField`/
+`Multiline`/`DropTarget` attributes, and stamps a `Table` (Field | Value
+columns, matching a Unity/Visual-Studio-style inspector) plus a description
+`Label` below it that shows the selected row's field description. This
+file used to hand-roll one `Label` + editor-widget pair per field with no
+column alignment and no description panel at all — a wish-side gap (wish
+had no widget for "table of named fields"), not a genie bug; fixing it
+generically in wish benefits every app doing this, not just genie's
+Inspector.
 
-Dispatch checks two kinds of signal, in order: first, whether the field
-carries a widget-selecting `bison::attribute` (currently one case:
-`genie::ParticleCurve`, `src/particle/particle_emitter_component.hpp` --
-`proto_field.findAttribute<ParticleCurve>()` stamps a `CurveEditor` instead
-of falling through to the generic dispatch below, see
-`src/particle/DESIGN.md`'s "Inspector curve editing" section); only then
-does plain `field::is<T>()` (raw C++ storage type) decide: `bool`→`Checkbox`,
-`int32_t`→`InputInt`, `float`→`InputFloat`, `std::string`→`InputText`,
-`dynamic_ptr`→a drop-target `Button` (§4's asset section below),
-`std::vector<float>` (a single-vector field -- `vec2`/`color3`/`color4`,
-e.g. `pose_component::"position"`/`"scale"` -- see `src/math/DESIGN.md`) →
-an `InputText` of comma-separated floats, the same shape material shader
-parameters already use below (wish has no dedicated multi-component-vector
-widget); anything else → a read-only `Label`. An attribute check must run
-first for any field type it can apply to (`ParticleCurve` only ever tags a
-`std::vector<float>` field) or its widget would never be reached. This
-dispatch is factored into one shared `build_field_widget()`, called both
-for a component's own fields and for the object's own "Object class +
-fields section" above — not duplicated. Each editable widget's `"label"`
-is `"<DisplayName> (<type>)"`; `Description` (if any) renders as a
-secondary `Label` line beneath it. A widget stamped by the attribute branch
-may opt out of the generic edit-commit path (`editable = false`, skipping
-`field_widgets_`/`on_field_changed()`) if it commits changes directly
-instead -- `CurveEditor` does, mirroring the transform gizmo's own direct
-`set_field_command`/`call_method_command` commits (`genie_ui_renderer.cpp`).
+This file's job shrank to genie's own policy, which `object_inspector`
+cannot know: **which sections exist** (the object's own fields, one per
+attached component, plus the material drill-down —
+`build_object_section()`/`build_component_section()`/
+`build_material_section()`, each calling `stamp_object_inspector()` then
+`object_inspector::set_target()`), and **routing** the `field_edit`/
+`field_drop` results `object_inspector::handle_changed()`/`handle_dropped()`
+hand back (via `on_event()`) through genie's undo/redo commands
+(`editor_command.hpp`) and asset-manager resolution.
+
+`object_inspector::handle_row_event()` is also forwarded every event
+unconditionally (a no-op unless it belongs to that instance's own `Table`)
+so the description panel updates on row selection — behavior this file gets
+for free, not something it implements itself.
+
+### A field needing a bespoke widget is tagged `Hidden`
+
+`object_inspector`'s generic dispatch handles "one value in, one value out"
+fields; a handful of genie's own fields need a populate/commit contract it
+can't produce generically, so their declarations carry `attr<Hidden>()`
+(`bison::Hidden`, `bison_object.hpp`) to exclude them from the reflected
+table, and this file appends its own hand-built row for each after the
+`object_inspector`'s table, exactly as it always did:
+
+- `animated_mesh_component::"animation"` — an atlas-driven `Combo`
+  (`build_animation_combo_row()`): the choice list depends on which atlas is
+  *currently* referenced elsewhere on the object, not statically knowable
+  from the field's attributes.
+- `particle_emitter_component::"frame_curve"`/`"tint_curve"` — a
+  `ParticleCurve`-tagged `CurveEditor` (`build_particle_curve_row()`,
+  milestone (g), `src/particle/DESIGN.md`'s "Inspector curve editing"
+  section): `CurveEditor`'s populate contract
+  (`value_components`/`domain_max`/...) comes from the `ParticleCurve`
+  attribute directly, not `object_inspector`'s "one value in, one value
+  out" shape. Commits directly via `render_curve_editor()`
+  (`genie_ui_renderer.cpp`), not through `on_event()`.
+- `material_asset::"image"` — a drag-drop row (`build_material_image_row()`):
+  `object_inspector`'s generic `DropTarget` dispatch only covers
+  `dynamic_ptr` fields, but `"image"` is a plain `std::string` resolved
+  lazily on first use. Routed through `set_material_image_command`
+  (`on_material_image_dropped()`), not a generic field set — only
+  `material_asset::set_image()` invalidates the resolved-atlas cache.
+- `object::"components"`/`"children"` — structural, already shown elsewhere
+  in the tree, not a value a user edits here.
+
+`object::"components"`/`"children"` and `material_asset::"color"` (an RGBA
+tint) additionally show the two other new attributes in use:
+`ColorField` (`attr<ColorField>()`) makes a `std::vector<float>` field
+render as `wish::ColorEdit`'s color-picker swatch instead of a raw
+comma-separated-float `InputText` — the concrete "color picker for a
+`vector<float>` named color" case the widget was built for — and every
+`dynamic_ptr` asset-reference field genie declares (`material_asset`'s
+image/texture references, the atlas reference on
+`animated_mesh_component`, `TestDropComponent::"asset_ref"` in the test
+suite) carries `attr<DropTarget>("GenieAsset")` so `object_inspector`
+renders it as a drop-target reference `Button` instead of a plain read-only
+one.
 
 The "Add Component" list comes from `dynamic::getRegistry()`, filtered to
 the `"genie"` namespace's classes whose `PARENT` is `"Component"_key`
@@ -468,20 +505,18 @@ sorted alphabetically by `DisplayName`.
 
 `build_object_section()`, built first in `refresh_from_selection()`, above
 the per-component sections. The header shows the *instance's own runtime
-class*'s `DisplayName` (`obj.as<key_t>(dynamic::CLASS)`). Unlike a
-component section's single-prototype lookup (a component class never
-re-declares an ancestor's fields), the object section walks the *whole*
-`PARENT` chain and merges every level's fields by key (a derived level wins
-on collision) — base `object` fields (`"name"`, `"id"`) plus anything a
-registered subclass adds — skipping `"components"`/`"children"` (structural,
-already shown elsewhere). A field here routes through `set_field_command`
-with `component_class` left unset, the same command class used everywhere
-else.
+class*'s `DisplayName` (`obj.as<key_t>(dynamic::CLASS)`). The
+`object_inspector` it stamps reflects over the object's *whole* `PARENT`
+chain (base `object` fields — `"name"`, `"id"` — plus anything a registered
+subclass adds), since `object_inspector::reflect_fields()` already merges
+fields across the prototype chain by key with the most-derived level
+winning. A field edit here routes through `set_field_command` with
+`component_class` left unset, the same command class used everywhere else.
 
 ### Component sections have no collapse/expand
 
 Each component section is a plain `VerticalLayout` (title `Label` + "Remove
-Component" `Button` + field rows), always fully shown — not a
+Component" `Button` + an `object_inspector`), always fully shown — not a
 `TreeNode`/`CollapsingHeader`. Both were tried (matching Unity's collapsible
 convention) and both produced a self-sustaining open/close oscillation under
 this render pipeline: `ImGui::TreeNodeEx()`/`CollapsingHeader()` flipped
@@ -493,53 +528,68 @@ correct. Root-causing this would mean changing wish's own renderer, out of
 scope here; always showing every field sidesteps it entirely. The fix, if
 ever needed, belongs in `extern/wish/src/imgui/imgui_ui_renderer.cpp`.
 
-### Widget rebuild and automation visibility
+### Widget rebuild, automation visibility, and `object_inspector` lifetime
 
 Component sections and field widgets are rebuilt from scratch on every
-refresh (mirrors `hierarchy_window::rebuild_table_rows()`). Every
-dynamically-created widget gets both registrations described in §3's
-"Automation observability" — tracked and erased before the next rebuild.
+refresh (mirrors `hierarchy_window::rebuild_table_rows()`) — including on
+every single field commit, since a commit goes through `editor_manager` and
+comes back around as `"on_editor_scene_changed"`. Every dynamically-created
+widget — including each section's `object_inspector` instance itself — gets
+both registrations described in §3's "Automation observability", tracked in
+`dynamic_widget_ids_`/`dynamic_widget_paths_` and erased before the next
+rebuild. An `object_inspector` instance additionally owns its *own* built
+children (the `Table`/rows/description `Label` it constructs internally,
+under a synthetic path unrelated to wherever the instance itself is
+registered — see `object_inspector.hpp`'s doc comment on why): the
+`sections_`/`material_` vectors hold every live instance from the last
+refresh, and `object_inspector::release()` is called explicitly on each one
+before it's dropped or replaced, since that cleanup is deliberately not
+automatic on destruction (destroying it from a destructor during whole-session
+teardown is undefined behavior — see `release()`'s doc comment). A caller
+that captures a field widget returned by an `object_inspector`'s table
+across a commit is holding a pointer that the *next* commit's rebuild can
+invalidate — the test suite (`test_inspector_window.cpp`,
+`DroppingOntoAFieldWithAnExistingValueReplacesIt`) re-resolves the widget
+between two drops for exactly this reason.
 
 ### Asset/material field editing
 
-A `dynamic_ptr` field (e.g. a hypothetical asset-reference field) renders
-as a `Button` labeled with the referenced asset's `"name"` (or `"(none)"`),
-carrying `drop_type = "GenieAsset"`; dropping an asset tile from the Asset
-window (§6) onto it resolves the asset via `asset_manager->load(path, class)`
-and commits a plain `set_field_command` with the loaded `dynamic_ptr` as the
+A `dynamic_ptr` field tagged `DropTarget` renders as a `Button` labeled
+with the referenced asset's `"name"` (or `"(none)"`), carrying
+`drop_type = "GenieAsset"`; dropping an asset tile from the Asset window
+(§6) onto it resolves the asset via `asset_manager->load(path, class)` and
+commits a plain `set_field_command` with the loaded `dynamic_ptr` as the
 new value — no new command type needed, since `dynamic_ptr` was already one
 of `set_field_command`'s supported value types.
 
 `MaterialComponent`'s section goes one step further: after its
 `"material_name"` field, if the name resolves to a `material_asset`,
-`build_material_fields()` renders that asset's own fields inline —
-including its shader-driven `"shader_params"`/`"shader_textures"` instance
-fields (see `src/assets/DESIGN.md` for the shader/material field model) —
-routed through `set_asset_field_command` (addressed by `(asset_class,
+`build_material_section()` stamps an `object_inspector` over that asset's
+own fields inline, then appends its shader-driven `"shader_params"`/
+`"shader_textures"` instance fields by hand (see `src/assets/DESIGN.md` for
+the shader/material field model) — these are per-instance fields never
+declared on `MaterialAsset`'s own prototype, so `object_inspector` has
+nothing to reflect over for them regardless of any attribute; routed
+through `set_asset_field_command` (addressed by `(asset_class,
 asset_name)`, not `object_ref`, since a material isn't part of any one
-object's tree). The material's `"shader_name"` and `"image"` fields get
-their own dedicated commands (`set_material_shader_command`/
-`set_material_image_command`) and routing
-(`on_material_shader_changed()`/`on_material_image_dropped()`) rather than
-the generic asset-field path, because only `material_asset::
+object's tree) via `on_shader_param_changed()`/`on_shader_texture_dropped()`.
+The material's `"shader_name"` and `"image"` fields get their own dedicated
+commands (`set_material_shader_command`/`set_material_image_command`) and
+routing (`on_material_field_changed()`'s shader-name special case /
+`build_material_image_row()`+`on_material_image_dropped()`) rather than the
+generic asset-field path, because only `material_asset::
 set_shader_name()`/`set_image()` invalidate the corresponding resolved
 caches — a generic field write would leave a stale shader/atlas resolved
-underneath the new name. The `"image"` field itself is a plain
-`std::string` (not a `dynamic_ptr`) resolved lazily on first use, same as
-`"material_name"`/`"shader_name"` — its Inspector widget is still a
-drop-target `Button` (`is_image_field` special case in
-`build_material_fields()`), but a drop of an `"AtlasImage"`-class payload
-skips the eager `asset_manager->load()` a `dynamic_ptr` field would need
-and commits through `set_material_image_command` directly.
+underneath the new name.
 
 An `animated_mesh_component::"animation"` field is a further special case
-(`is_animation_field`, checked before the generic `std::string` branch): a
-`Combo` populated from the referenced atlas's `animation_names()`, routed
-through its own `on_animation_combo_changed()` (a `Combo`'s `"changed"`
-payload is `{value: index, text: string}`, not the plain `{value: ...}`
-shape the generic field handler expects) but still committing through the
-ordinary `set_field_command` — writing `"animation"` invalidates no cache of
-its own.
+(tagged `Hidden`, hand-built by `build_animation_combo_row()`): a `Combo`
+populated from the referenced atlas's `animation_names()`, routed through
+its own `on_animation_combo_changed()` (a `Combo`'s `"changed"` payload is
+`{value: index, text: string}`, not the plain `{value: ...}` shape
+`object_inspector::handle_changed()` expects) but still committing through
+the ordinary `set_field_command` — writing `"animation"` invalidates no
+cache of its own.
 
 **No per-field expected-asset-class validation.** Any recognized asset drop
 is accepted onto any drop target; a mismatched drop (e.g. some future
@@ -795,7 +845,7 @@ independently browsable assets.
 
 ## 7. wish-level UI primitives added for the editor
 
-Three capabilities the editor needed didn't exist in wish before and were
+Four capabilities the editor needed didn't exist in wish before and were
 added there (see root `CLAUDE.md`'s bison/wish modification-approval
 workflow — each was proposed and implemented in `extern/wish` directly, not
 worked around in genie). Full field/event contracts live in wish's own
@@ -826,6 +876,26 @@ worked around in genie). Full field/event contracts live in wish's own
   renders an ordinary `Button` and, on click, opens a popup around its own
   children, reusing `Menu`/`MenuItem`'s existing render/event logic
   entirely.
+- **`wish::object_inspector` + `ColorEdit` + `InputText.multiline`**: wish
+  had no widget for "show/edit a reflection-driven table of named fields"
+  at all — this Inspector used to hand-roll one `Label` + editor pair per
+  field (§4's old "Reflection, not hardcoding" text, now superseded), with
+  no column alignment and no per-field description panel. `object_inspector`
+  (§4 above, `extern/wish/docs/object-inspector.md`) is a genuine
+  `ui_element` subclass, built via an explicit `set_target()` call (not
+  self-populating on `set()`) because building its child rows means
+  creating new elements, which — per wish's session locking model
+  (`extern/wish/CLAUDE.md`'s "Session threading model") — only the write
+  lock permits; a render function only ever holds the read lock. `ColorEdit`
+  (new leaf widget, `ColorEdit3`/`4`) and `InputText`'s new
+  `multiline`/`height` fields back two of `object_inspector`'s dispatch
+  cases (`ColorField`-tagged `vector<float>` fields, `Multiline`-tagged
+  `string` fields) but are ordinary standalone widgets any wish app can use
+  directly. Backed by five new bison attributes (`Hidden`, `Order`,
+  `ColorField`, `Multiline`, `DropTarget`, `bison/src/bison/
+  bison_object.hpp`) that `object_inspector`'s dispatch reads — all
+  advisory, UI-agnostic hints, the same shape as bison's pre-existing
+  `DisplayName`/`Range`/`Enum`/etc.
 
 ## 8. Wiring
 

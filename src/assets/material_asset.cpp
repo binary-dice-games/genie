@@ -169,14 +169,23 @@ void register_material_asset() {
           attr<DisplayName>("Image"),
           attr<Description>("\"<atlas path>#<image name>\" reference to one logical image inside a "
                             "texture atlas -- its albedo (and, if present, normal/depth) channels."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          // A plain string (not dynamic_ptr), drag-assigned via the Asset
+          // window's atlas-image tiles and committed through
+          // set_material_image_command (invalidates the resolved-atlas
+          // cache) -- ObjectInspector's generic DropTarget dispatch only
+          // covers dynamic_ptr fields, so the Inspector keeps its own
+          // dedicated drop-target row for this field (see
+          // inspector_window.cpp's build_material_fields()).
+          attr<Hidden>()});
   proto->addField(
       "color"_key,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Color"),
           attr<Description>("Tint, multiplied over the texture."),
-          attr<Category>("Appearance")});
+          attr<Category>("Appearance"),
+          attr<ColorField>()});
   proto->addField(
       "shader_name"_key,
       field{

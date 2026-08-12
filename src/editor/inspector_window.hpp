@@ -11,6 +11,7 @@
 
 #include <ui/forms/form.hpp>
 #include <ui/ui_element.hpp>
+#include <ui/ui_elements/object_inspector.hpp>
 
 #include "src/bison/bison_object.hpp"
 
@@ -24,6 +25,9 @@ namespace bdg::genie {
 class context;
 class component;
 class object;
+class material_asset;
+class animated_mesh_component;
+class particle_emitter_component;
 
 /**
  * @brief Shows every component attached to the currently selected object
@@ -38,11 +42,30 @@ class object;
  *
  * ## Reflection, not hardcoding
  *
- * Every field row (name, description, type, current value) and the list of
- * attachable component classes are derived entirely from `bison::dynamic`'s
- * class registry and attribute system at runtime -- see
- * `refresh_from_selection()`'s implementation. No component class name or
- * field name appears anywhere in this file.
+ * Every field row (name, description, type, current value) is now built by
+ * `wish::object_inspector` (`extern/wish/src/ui/ui_elements/
+ * object_inspector.hpp`) -- a reusable, wish-side reflection-driven
+ * field-table widget added specifically because this file used to hand-roll
+ * one `Label` + editor pair per field with no column alignment or per-field
+ * description panel (a wish limitation, not a genie bug -- see
+ * `object_inspector.hpp`'s own doc comment). This file's job shrinks to:
+ * decide *which sections* exist (the object's own fields, one per attached
+ * component, plus the material drill-down), stamp one `object_inspector`
+ * per section, and route the `field_edit`/`field_drop` results it hands
+ * back through genie's own undo/redo commands (`editor_command.hpp`) and
+ * asset-manager resolution -- the parts that are genuinely genie's own
+ * policy, not generic reflection.
+ *
+ * A handful of fields need a genuinely bespoke widget `object_inspector`'s
+ * generic dispatch can't produce (their populate/commit contract doesn't
+ * fit "one value in, one value out") -- these are tagged `attr<Hidden>()`
+ * on their field declarations so `object_inspector` skips them, and this
+ * file appends its own hand-built row for each, exactly as it always did:
+ * `AnimatedMeshComponent::"animation"` (atlas-driven `Combo`,
+ * `build_animation_combo_row()`), `particle_emitter_component::
+ * "frame_curve"`/`"tint_curve"` (`ParticleCurve` -> `CurveEditor`,
+ * `build_particle_curve_row()`), and `MaterialAsset::"image"` (asset
+ * drag-drop, `build_material_image_row()`).
  *
  * ## Data flow
  *
@@ -61,18 +84,22 @@ class object;
  *
  * Component sections and field widgets are rebuilt from scratch on every
  * refresh (mirrors `hierarchy_window::rebuild_table_rows()`). Every
- * dynamically created widget gets a fresh `__wish_id` *and* a synthetic
+ * dynamically created widget -- including each section's `object_inspector`
+ * instance itself -- gets a fresh `__wish_id` *and* a synthetic
  * `context::ui_objects` path, tracked in `dynamic_widget_ids_`/
- * `dynamic_widget_paths_` and erased before the next rebuild -- both
- * registrations are required (id for click routing, path for wish
- * automation's `get_tree()`), the exact gap discovered and fixed at the
- * end of `hierarchy_window`'s own iteration.
+ * `dynamic_widget_paths_` and erased before the next rebuild, same as
+ * before. An `object_inspector` instance additionally owns its *own*
+ * built children (the `Table`/rows/description `Label` it constructs) --
+ * `object_inspector::release()` is called explicitly on every outgoing
+ * instance before it's dropped, since that cleanup is deliberately not
+ * automatic on destruction (see `object_inspector.hpp`'s `release()` doc
+ * comment for why).
  *
  * ## No collapse/expand for component sections (this iteration)
  *
  * Each component section is a plain `VerticalLayout` (title `Label` +
- * "Remove Component" `Button` + field rows), always fully shown -- not a
- * `TreeNode`/`CollapsingHeader`. Both were tried; both produced a
+ * "Remove Component" `Button` + an `object_inspector`), always fully shown
+ * -- not a `TreeNode`/`CollapsingHeader`. Both were tried; both produced a
  * self-sustaining open/close oscillation under this render pipeline
  * (`ImGui::TreeNodeEx()`/`CollapsingHeader()` reporting a spurious state
  * flip on nearly every render of a freshly-rebuilt element, confirmed via
@@ -93,96 +120,110 @@ class inspector_window : public wish::form {
   void on_event(bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload) override;
 
  private:
-  /// @brief Which (component class, field) a dynamically-created editable
-  ///        widget edits. `component_class` unset means the field lives
-  ///        directly on the selected object itself (see
-  ///        `build_object_section()`), not on one of its attached
-  ///        components -- matches `set_field_command`'s own
-  ///        `component_class` parameter shape.
-  struct field_binding {
+  /// @brief One `object_inspector`-backed section for the object's own
+  ///        fields (`component_class` unset) or one attached component's
+  ///        fields (`component_class` set) -- edits/drops route through
+  ///        `set_field_command`/a plain asset load, with `component_class`
+  ///        forwarded, matching `set_field_command`'s own contract.
+  struct inspector_section {
     std::optional<bison::key_t> component_class;
-    bison::key_t field_name;
+    std::shared_ptr<wish::object_inspector> inspector;
   };
 
-  /// @brief Which asset (and, optionally, which of its nested
-  ///        `dynamic_ptr` sub-objects -- e.g. a `material_asset`'s
-  ///        `"shader_params"`/`"shader_textures"`) a dynamically-created
-  ///        editable widget edits. See `build_material_fields()` and
-  ///        `set_asset_field_command`.
-  struct asset_field_binding {
+  /// @brief The material drill-down section (`build_material_section()`),
+  ///        at most one at a time -- edits/drops route through
+  ///        `set_asset_field_command` (or `set_material_shader_command` for
+  ///        `"shader_name"` specifically, since only
+  ///        `material_asset::set_shader_name()` invalidates the
+  ///        resolved-shader cache) addressed by `(asset_class, asset_name)`
+  ///        rather than `object_ref`.
+  struct material_section {
     bison::key_t asset_class;
     std::string asset_name;
-    std::optional<bison::key_t> nested_field;
-    bison::key_t field_name;
+    std::shared_ptr<wish::object_inspector> inspector;
   };
 
   void refresh_from_selection(context& gs);
   /// @brief Builds the selected object's own top-level section: a header
   ///        showing its concrete registered class's `DisplayName` (the
   ///        "show the object class" part of the Inspector's contract) plus
-  ///        every field across its full inheritance chain -- base `object`
-  ///        fields (`"name"`, `"id"`) and anything a subclass adds (see
-  ///        `object.hpp`'s "Subclassing for scripting/extension" doc
-  ///        comment) -- editable the same way a component's own fields are.
-  ///        Unlike `build_component_section()`'s single `find_class_prototype()`
-  ///        lookup (which only enumerates one class node's own directly-
-  ///        registered fields, confirmed by `MaterialAsset` never
-  ///        re-declaring `Asset`'s inherited fields), this walks the whole
-  ///        `PARENT` chain and merges every level's fields, since an
-  ///        object's base fields matter here in a way a component's
-  ///        (parentless) fields never need to.
+  ///        an `object_inspector` reflecting over every field across its
+  ///        full inheritance chain -- base `object` fields (`"name"`,
+  ///        `"id"`) and anything a subclass adds (see `object.hpp`'s
+  ///        "Subclassing for scripting/extension" doc comment).
   wish::ui_element_ptr build_object_section(context& gs, object& obj);
   wish::ui_element_ptr build_component_section(context& gs, bison::key_t component_class, component& comp,
                                                 const std::unordered_map<bison::hash_t, std::string>& names);
-  /// @brief Builds and registers the single widget for one field (editable
-  ///        Checkbox/InputInt/InputFloat/InputText, a `dynamic_ptr`
-  ///        drop-target Button, or a read-only Label for anything else),
-  ///        plus its optional `dynamic_ptr` "Current: ..." label and
-  ///        `Description` line -- appended to @p section_children
-  ///        (continuing @p idx). @p target is the live instance the
-  ///        field's current value is read from (`target[field_key]`);
-  ///        @p component_class is forwarded into the resulting
-  ///        `field_binding`/`asset_field_binding`-style routing (unset for
-  ///        an object's own field). Shared by `build_component_section()`'s
-  ///        `proto->forEach()` loop and `build_object_section()`'s merged
-  ///        per-field-chain loop, so the exact same widget-dispatch logic
-  ///        (and `field_widgets_`/`drop_targets_` routing) isn't
-  ///        duplicated between the two.
-  void build_field_widget(context& gs, const std::string& base_path, int32_t& field_idx, bison::key_t field_key,
-                           const bison::field& proto_field, bison::dynamic& target,
-                           std::optional<bison::key_t> component_class, bison::dynamic_ptr& section_children,
-                           int32_t& idx);
-  /// @brief Appends field rows for the resolved `material_asset` @p mat's
-  ///        own fixed fields (`"texture"`/`"r"`/.../`"shader_name"`) plus
-  ///        its `"shader_params"`/`"shader_textures"` instance fields, into
-  ///        @p section_children (continuing @p idx) -- called from
+  /// @brief Appends the material drill-down section's own row (a separator
+  ///        `Label` plus an `object_inspector` over the resolved material's
+  ///        fixed fields) to @p section_children, plus the hand-built
+  ///        `"image"`/`"shader_params"`/`"shader_textures"` rows
+  ///        `object_inspector` can't produce generically -- called from
   ///        `build_component_section()` for a `MaterialComponent` section,
-  ///        drilling one level into the material it references by name
-  ///        (DESIGN.md material/shader system section; closes
-  ///        `src/editor/DESIGN.md`'s previously-open "Inspector never
-  ///        drills into a referenced asset" gap).
-  void build_material_fields(context& gs, const std::string& base_path, const std::string& material_name,
-                              class material_asset& mat, bison::dynamic_ptr& section_children, int32_t& idx);
-  /// @brief Resolves @p binding's target dynamic (an asset, or -- if
-  ///        `nested_field` is set -- the `dynamic_ptr` sub-object found at
-  ///        that field of the asset) via @p gs.asset_manager, or `nullptr`
-  ///        if unresolvable. Used by `on_asset_field_changed()` to read the
-  ///        *current* value/type before deciding how to interpret the
-  ///        incoming payload, mirroring how `on_field_changed()` reads
-  ///        `(*comp)[field_name]` first.
-  bison::dynamic* resolve_asset_field_target(context& gs, const asset_field_binding& binding);
+  ///        drilling one level into the material it references by name.
+  void build_material_section(context& gs, const std::string& base_path, const std::string& material_name,
+                               material_asset& mat, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief `AnimatedMeshComponent::"animation"`'s hand-built row: a
+  ///        dropdown of the animations actually available in the
+  ///        referenced atlas image (DESIGN.md), instead of the plain
+  ///        `InputText` the generic string dispatch would otherwise give
+  ///        it. `object_inspector` skips this field (tagged `Hidden`) since
+  ///        the choice list depends on which atlas is *currently*
+  ///        referenced elsewhere on the object -- not statically knowable
+  ///        from the field's attributes.
+  void build_animation_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
+                                  bison::key_t component_class, animated_mesh_component& comp,
+                                  bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief One `ParticleCurve`-tagged field's hand-built `CurveEditor` row
+  ///        (milestone (g), `src/particle/DESIGN.md`). `object_inspector`
+  ///        skips these fields (tagged `Hidden`) since `CurveEditor`'s
+  ///        populate contract (`value_components`/`domain_max`/...) comes
+  ///        from the `ParticleCurve` attribute directly, not a generic
+  ///        "one value in, one value out" shape. Commits directly via
+  ///        `render_curve_editor()` (`genie_ui_renderer.cpp`), not through
+  ///        `on_event()` -- this file only needs to build it once, correctly.
+  void build_particle_curve_row(context& gs, const std::string& base_path, int32_t& field_idx,
+                                 bison::key_t field_key, bison::key_t component_class,
+                                 particle_emitter_component& comp, bison::dynamic_ptr& section_children,
+                                 int32_t& idx);
+  /// @brief `MaterialAsset::"image"`'s hand-built drop-target row: a
+  ///        `"<atlas path>#<image name>"` reference should be drag-assigned
+  ///        from the Asset window's atlas-image tiles (drag_class
+  ///        "AtlasImage"), not hand-typed. `object_inspector` skips this
+  ///        field (tagged `Hidden`) since it's a plain `std::string`, not a
+  ///        `dynamic_ptr` -- its generic `DropTarget` dispatch only covers
+  ///        `dynamic_ptr` fields. Routed through
+  ///        `set_material_image_command` (`on_material_image_dropped()`),
+  ///        not a generic field set: only `material_asset::set_image()`
+  ///        invalidates the resolved-atlas cache.
+  void build_material_image_row(context& gs, const std::string& base_path, int32_t& field_idx,
+                                 const std::string& material_name, material_asset& mat,
+                                 bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
   ///        fresh `__wish_id` (registered in both `ctx().objects` and
   ///        `context::ui_objects`, tracked in `dynamic_widget_ids_`/
   ///        `dynamic_widget_paths_`), and return it.
   wish::ui_element_ptr stamp_widget(context& gs, bison::key_t klass, const std::string& path);
+  /// @brief Same contract as `stamp_widget()`, but for an `ObjectInspector`
+  ///        specifically: constructs the typed `wish::object_inspector` C++
+  ///        object directly (bypassing RMI's `__construct` dance, matching
+  ///        `stamp_widget()`'s own "server-authored, no RMI ceremony"
+  ///        convention) and injects session context via `init()` -- the
+  ///        step `wish::server::on_create_object()` would otherwise do for
+  ///        an RMI-instantiated instance.
+  std::shared_ptr<wish::object_inspector> stamp_object_inspector(context& gs, const std::string& path);
 
-  void on_field_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
-  void on_asset_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
-  void on_asset_field_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
-  void on_asset_field_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
-  void on_material_shader_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  void on_field_changed(
+      context& gs, const wish::object_inspector::field_edit& edit, std::optional<bison::key_t> component_class);
+  void on_field_dropped(
+      context& gs, const wish::object_inspector::field_drop& drop, std::optional<bison::key_t> component_class);
+  void on_material_field_changed(
+      context& gs, const std::string& material_name, const wish::object_inspector::field_edit& edit);
+  void on_material_field_dropped(
+      context& gs, const std::string& material_name, const wish::object_inspector::field_drop& drop);
   void on_material_image_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  void on_shader_param_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  void on_shader_texture_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_animation_combo_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_remove_component_clicked(context& gs, bison::key_t widget_id);
   void on_add_component_clicked(context& gs);
@@ -199,46 +240,43 @@ class inspector_window : public wish::form {
   std::vector<bison::key_t> dynamic_widget_ids_;
   std::vector<std::string> dynamic_widget_paths_;
 
-  /// Editable field widgets created by the last refresh, keyed by their
-  /// `__wish_id`, so `on_event()`'s `"changed"` handler knows which
-  /// component/field a fired widget edits.
-  std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> field_widgets_;
-  /// `dynamic_ptr` field drop targets created by the last refresh, keyed by
-  /// their `__wish_id` -- same shape as `field_widgets_`, but populated for
-  /// an asset-reference field's drop-target `Button` instead of a `changed`
-  /// editable widget (see `build_component_section()`'s
-  /// `is<bison::dynamic_ptr>()` branch and `on_asset_dropped()`).
-  std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> drop_targets_;
-  /// Editable widgets built by `build_material_fields()` for a resolved
-  /// material's own (or nested `"shader_params"`/`"shader_textures"`)
-  /// fields, routed through `set_asset_field_command` instead of
-  /// `set_field_command` -- see `on_asset_field_changed()`.
-  std::unordered_map<bison::key_t, asset_field_binding, bison::key_t, bison::key_t> asset_field_widgets_;
-  /// Same shape as `drop_targets_`, for a material's own (or
-  /// `"shader_textures"`) `dynamic_ptr` fields -- see
-  /// `on_asset_field_dropped()`.
-  std::unordered_map<bison::key_t, asset_field_binding, bison::key_t, bison::key_t> asset_drop_targets_;
-  /// A material's `"shader_name"` text widget, keyed by `__wish_id`,
-  /// mapped to the material's lookup name -- routed through
-  /// `set_material_shader_command` (not `set_asset_field_command`): only
-  /// `material_asset::set_shader_name()` invalidates the resolved-shader
-  /// cache and rebuilds `"shader_params"`/`"shader_textures"` for the newly
-  /// assigned shader (see `on_material_shader_changed()`).
-  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_shader_widgets_;
+  /// Every `object_inspector` instance stamped by the last refresh --
+  /// released (`object_inspector::release()`) and cleared before the next
+  /// one, in addition to being torn down via `dynamic_widget_ids_`/
+  /// `dynamic_widget_paths_` like any other widget (see the class doc
+  /// comment's "Widget rebuild" section).
+  std::vector<inspector_section> sections_;
+  std::optional<material_section> material_;
+
+  /// `animated_mesh_component::"animation"`'s dropdown `Combo`, keyed by
+  /// `__wish_id`, mapped to which (component, field) it edits -- routed
+  /// through `on_animation_combo_changed()` rather than the generic
+  /// `object_inspector` edit path: a `Combo`'s `"changed"` event payload is
+  /// `{value: index, text: string}`, and the item list itself is rebuilt
+  /// per-refresh from the currently-resolved atlas.
+  struct field_binding {
+    std::optional<bison::key_t> component_class;
+    bison::key_t field_name;
+  };
+  std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> animation_combo_widgets_;
   /// A material's `"image"` drop-target `Button`, keyed by `__wish_id`,
   /// mapped to the material's lookup name -- routed through
-  /// `set_material_image_command` (not `set_asset_field_command`): only
-  /// `material_asset::set_image()` invalidates the resolved-atlas cache
-  /// (see `on_material_image_dropped()`).
+  /// `set_material_image_command` (see `build_material_image_row()`'s doc
+  /// comment).
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_image_widgets_;
-  /// `animated_mesh_component::"animation"`'s dropdown `Combo`, keyed by
-  /// `__wish_id`, mapped to its `field_binding` -- routed through
-  /// `on_animation_combo_changed()` rather than `on_field_changed()`: a
-  /// `Combo`'s `"changed"` event payload is `{value: index, text: string}`
-  /// (`wish::Combo`'s own doc comment), not the plain `{value: <field's
-  /// type>}` shape `on_field_changed()` expects, so its `"text"` needs its
-  /// own dedicated read.
-  std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> animation_combo_widgets_;
+  /// Which material + nested sub-object field a hand-built
+  /// `"shader_params"`/`"shader_textures"` widget (see
+  /// `build_material_section()`) edits -- these are per-instance fields
+  /// (not declared on `MaterialAsset`'s own prototype), so they're outside
+  /// anything an `object_inspector` could ever discover via reflection.
+  struct nested_asset_field_binding {
+    std::string asset_name;
+    bison::key_t nested_field; ///< `"shader_params"_key` or `"shader_textures"_key`.
+    bison::key_t field_name;
+  };
+  std::unordered_map<bison::key_t, nested_asset_field_binding, bison::key_t, bison::key_t> shader_param_widgets_;
+  std::unordered_map<bison::key_t, nested_asset_field_binding, bison::key_t, bison::key_t>
+      shader_texture_drop_widgets_;
   /// Each component section's "Remove Component" button, keyed by its
   /// `__wish_id`, mapped to the component class it removes.
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> remove_buttons_;
