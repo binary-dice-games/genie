@@ -9,8 +9,8 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 rect text_component::local_rect() const {
-  float width = (*this)["width"_key].as<float>(0.0f);
-  float height = (*this)["height"_key].as<float>(0.0f);
+  float width = get_as<float>("width"_key, 0.0f);
+  float height = get_as<float>("height"_key, 0.0f);
   return rect{{-width * 0.5f, -height * 0.5f}, {width * 0.5f, height * 0.5f}};
 }
 

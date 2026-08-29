@@ -68,8 +68,8 @@ std::string serialize_default_value(const dynamic_ptr& entry) {
 /// doc comment -- "numeric-indexed fields are keyed by their resolved
 /// index name, not rendered as a JSON array"), and resolves field *names*
 /// through the global `_rkey`/`DisplayName` registry
-/// (`build_display_dict()`), which is unrelated to -- and would silently
-/// rename -- this manifest's fixed on-disk schema. Neither behavior is
+/// (`lookup_registered_key_name()`), which is unrelated to -- and would
+/// silently rename -- this manifest's fixed on-disk schema. Neither behavior is
 /// what a machine-readable manifest round-tripped by
 /// `shader_asset::load_contents()` needs.
 std::string serialize_params(const dynamic_ptr& arr) {

@@ -15,7 +15,7 @@
 #include "src/scene/object.hpp"
 #include "src/server/genie_context.hpp"
 
-#include "src/bison/bison_print.hpp"
+#include "src/bison/bison_common.hpp"
 #include "src/rmi/shared/ids.hpp"
 
 #include <ui/ui_importer.hpp>
@@ -337,9 +337,8 @@ wish::ui_element_ptr inspector_window::build_object_section(context& gs, object&
       header_label = dn->name();
   }
   if (header_label.empty()) {
-    auto names = build_display_dict();
-    auto it = names.find(obj_class.id);
-    header_label = it != names.end() ? it->second : ("#" + std::to_string(obj_class.id));
+    auto name = lookup_registered_key_name(obj_class.id);
+    header_label = name ? *name : ("#" + std::to_string(obj_class.id));
   }
 
   std::string base_path = internal_root_key_ + ".vbox.sections.object";
@@ -362,7 +361,7 @@ wish::ui_element_ptr inspector_window::build_object_section(context& gs, object&
 }
 
 wish::ui_element_ptr inspector_window::build_component_section(
-    context& gs, key_t component_class, component& comp, const std::unordered_map<hash_t, std::string>& names) {
+    context& gs, key_t component_class, component& comp) {
   auto proto = find_class_prototype("genie"_key, component_class);
 
   std::string header_label;
@@ -371,8 +370,8 @@ wish::ui_element_ptr inspector_window::build_component_section(
       header_label = dn->name();
   }
   if (header_label.empty()) {
-    auto it = names.find(component_class.id);
-    header_label = it != names.end() ? it->second : ("#" + std::to_string(component_class.id));
+    auto name = lookup_registered_key_name(component_class.id);
+    header_label = name ? *name : ("#" + std::to_string(component_class.id));
   }
 
   std::string base_path = internal_root_key_ + ".vbox.sections.c" + std::to_string(component_class.id);
@@ -542,7 +541,6 @@ void inspector_window::refresh_from_selection(context& gs) {
   auto& sections_children = *sections_children_p;
   sections_children->clear();
 
-  auto names = build_display_dict();
   std::unordered_set<key_t, key_t, key_t> attached_classes;
   int32_t section_idx = 0;
   if (obj) {
@@ -556,7 +554,7 @@ void inspector_window::refresh_from_selection(context& gs) {
     if (comps && *comps) {
       (*comps)->forEachChild<component>([&](key_t class_key, component& comp) {
         attached_classes.insert(class_key);
-        auto header = build_component_section(gs, class_key, comp, names);
+        auto header = build_component_section(gs, class_key, comp);
         (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{header};
         ++section_idx;
       });
@@ -583,8 +581,8 @@ void inspector_window::refresh_from_selection(context& gs) {
         if (const auto* dn = (*proto)[dynamic::CLASS].findAttribute<DisplayName>())
           label = dn->name();
         if (label.empty()) {
-          auto it = names.find(klass_key.id);
-          label = it != names.end() ? it->second : ("#" + std::to_string(klass_key.id));
+          auto name = lookup_registered_key_name(klass_key.id);
+          label = name ? *name : ("#" + std::to_string(klass_key.id));
         }
         choices.emplace_back(std::move(label), klass_key);
       }

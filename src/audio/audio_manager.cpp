@@ -660,8 +660,8 @@ void register_audio_manager() {
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<audio_manager&>(self).play_music(
-                p.as<std::string>("sound_name"_key), p.as<float>("volume"_key, 1.0f),
-                static_cast<std::uint32_t>(p.as<std::int32_t>("fade_in_ms"_key, 0)));
+                p.as<std::string>("sound_name"_key), p.get_as<float>("volume"_key, 1.0f),
+                static_cast<std::uint32_t>(p.get_as<std::int32_t>("fade_in_ms"_key, 0)));
             return dynamic{};
           },
           attr<DisplayName>("play_music"),
@@ -673,8 +673,8 @@ void register_audio_manager() {
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<audio_manager&>(self).crossfade_to(
-                p.as<std::string>("sound_name"_key), p.as<float>("volume"_key, 1.0f),
-                static_cast<std::uint32_t>(p.as<std::int32_t>("duration_ms"_key, 1000)));
+                p.as<std::string>("sound_name"_key), p.get_as<float>("volume"_key, 1.0f),
+                static_cast<std::uint32_t>(p.get_as<std::int32_t>("duration_ms"_key, 1000)));
             return dynamic{};
           },
           attr<DisplayName>("crossfade_to"),
@@ -686,7 +686,7 @@ void register_audio_manager() {
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<audio_manager&>(self).stop_music(
-                static_cast<std::uint32_t>(p.as<std::int32_t>("fade_out_ms"_key, 0)));
+                static_cast<std::uint32_t>(p.get_as<std::int32_t>("fade_out_ms"_key, 0)));
             return dynamic{};
           },
           attr<DisplayName>("stop_music"),

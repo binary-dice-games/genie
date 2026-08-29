@@ -339,7 +339,7 @@ void build_demo_scene(genie::context& gs) {
       // "_rkey" (not "_key") registers "L" in bison's key-name registry, so
       // the hierarchy window can display it (key_t's hash is one-way and
       // otherwise unrecoverable) -- see hierarchy_window.cpp's
-      // build_display_dict() usage.
+      // lookup_registered_key_name() usage.
       "L"_rkey,
       bison::dynamic_ptr{std::static_pointer_cast<bison::dynamic>(lyr)});
 
