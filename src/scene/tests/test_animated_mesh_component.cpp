@@ -81,6 +81,41 @@ TEST_F(AnimatedMeshComponentTest, DefaultsAreSensible) {
   genie::color4 tint = static_cast<genie::color4>(genie::color4_field_view((*comp)["color"_key]));
   EXPECT_FLOAT_EQ(tint.r, 1.0f);
   EXPECT_FLOAT_EQ(tint.a, 1.0f);
+
+  EXPECT_EQ(comp->animation(), "");
+  EXPECT_FLOAT_EQ(comp->frame_rate(), 5.0f);
+  EXPECT_TRUE(comp->loop());
+  EXPECT_EQ(comp->iterations(), 1);
+  EXPECT_TRUE(comp->playing());
+  EXPECT_FLOAT_EQ(comp->color().r, 1.0f);
+  EXPECT_FLOAT_EQ(comp->color().a, 1.0f);
+}
+
+TEST_F(AnimatedMeshComponentTest, CachedAccessorsSurviveWritesAfterFirstRead) {
+  auto comp = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+  // Warm every cached field* before writing through it.
+  EXPECT_EQ(comp->animation(), "");
+  EXPECT_FLOAT_EQ(comp->frame_rate(), 5.0f);
+  EXPECT_TRUE(comp->loop());
+  EXPECT_EQ(comp->iterations(), 1);
+  EXPECT_TRUE(comp->playing());
+  (void)comp->color();
+
+  (*comp)["animation"_key] = std::string{"attack"};
+  (*comp)["frame_rate"_key] = 12.0f;
+  (*comp)["loop"_key] = false;
+  (*comp)["iterations"_key] = int32_t{3};
+  (*comp)["playing"_key] = false;
+  (*comp)["color"_key] = std::vector<float>{0.25f, 0.5f, 0.75f, 1.0f};
+
+  EXPECT_EQ(comp->animation(), "attack");
+  EXPECT_FLOAT_EQ(comp->frame_rate(), 12.0f);
+  EXPECT_FALSE(comp->loop());
+  EXPECT_EQ(comp->iterations(), 3);
+  EXPECT_FALSE(comp->playing());
+  EXPECT_FLOAT_EQ(comp->color().r, 0.25f);
+  EXPECT_FLOAT_EQ(comp->color().g, 0.5f);
+  EXPECT_FLOAT_EQ(comp->color().b, 0.75f);
 }
 
 TEST_F(AnimatedMeshComponentTest, BaseNameAndAtlasPathSplitImageReference) {

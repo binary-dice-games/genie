@@ -165,6 +165,41 @@ TEST_F(AudioClassesTest, AudioSourceFieldDefaults) {
   EXPECT_FLOAT_EQ((*src)["max_distance"_key].as<float>(), 1000.0f);
   EXPECT_EQ((*src)["play_state"_key].as<bison::key_t>().id, "stopped"_key.id);
   EXPECT_EQ((*src)["play_request_id"_key].as<std::int32_t>(), 0);
+
+  EXPECT_FLOAT_EQ(src->volume(), 1.0f);
+  EXPECT_FALSE(src->loop());
+  EXPECT_FALSE(src->autoplay());
+  EXPECT_EQ(src->attenuation_model().id, "Inverse"_key.id);
+  EXPECT_FLOAT_EQ(src->min_distance(), 1.0f);
+  EXPECT_FLOAT_EQ(src->max_distance(), 1000.0f);
+  EXPECT_EQ(src->play_state().id, "stopped"_key.id);
+  EXPECT_EQ(src->play_request_id(), 0);
+}
+
+TEST_F(AudioClassesTest, AudioSourceCachedAccessorsSurviveWritesAfterFirstRead) {
+  auto src = dynamic::instantiate<genie::audio_source>("genie"_key, "AudioSourceComponent"_key);
+  // Warm every cached field* -- mirrors audio_manager::start_or_update_source()'s
+  // own read order -- before writing through a plain field.
+  EXPECT_FLOAT_EQ(src->volume(), 1.0f);
+  EXPECT_FALSE(src->loop());
+  EXPECT_FALSE(src->autoplay());
+  EXPECT_EQ(src->attenuation_model().id, "Inverse"_key.id);
+  EXPECT_FLOAT_EQ(src->min_distance(), 1.0f);
+  EXPECT_FLOAT_EQ(src->max_distance(), 1000.0f);
+
+  (*src)["volume"_key] = 0.3f;
+  (*src)["loop"_key] = true;
+  (*src)["autoplay"_key] = true;
+  (*src)["attenuation_model"_key] = "Linear"_key;
+  (*src)["min_distance"_key] = 5.0f;
+  (*src)["max_distance"_key] = 50.0f;
+
+  EXPECT_FLOAT_EQ(src->volume(), 0.3f);
+  EXPECT_TRUE(src->loop());
+  EXPECT_TRUE(src->autoplay());
+  EXPECT_EQ(src->attenuation_model().id, "Linear"_key.id);
+  EXPECT_FLOAT_EQ(src->min_distance(), 5.0f);
+  EXPECT_FLOAT_EQ(src->max_distance(), 50.0f);
 }
 
 TEST_F(AudioClassesTest, AudioSourceClonePreservesConcreteTypeAndFields) {
@@ -267,6 +302,15 @@ TEST_F(AudioClassesTest, AudioListenerMasterVolumeDefaultsToOne) {
   auto listener = dynamic::instantiate<genie::audio_listener>("genie"_key, "AudioListenerComponent"_key);
   ASSERT_NE(listener, nullptr);
   EXPECT_FLOAT_EQ((*listener)["master_volume"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ(listener->master_volume(), 1.0f);
+}
+
+TEST_F(AudioClassesTest, AudioListenerMasterVolumeCachedAccessorSurvivesAWriteAfterFirstRead) {
+  auto listener = dynamic::instantiate<genie::audio_listener>("genie"_key, "AudioListenerComponent"_key);
+  ASSERT_NE(listener, nullptr);
+  EXPECT_FLOAT_EQ(listener->master_volume(), 1.0f); // Warm the cached field* before writing through it.
+  (*listener)["master_volume"_key] = 0.5f;
+  EXPECT_FLOAT_EQ(listener->master_volume(), 0.5f);
 }
 
 TEST_F(AudioClassesTest, AudioListenerClonePreservesConcreteTypeAndFields) {

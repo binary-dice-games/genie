@@ -9,11 +9,15 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
+#include "src/math/color.hpp"
 #include "src/math/curve.hpp"
+#include "src/math/field_array_view.hpp"
 #include "src/math/rect.hpp"
+#include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
 
 #include <memory>
+#include <span>
 #include <string>
 
 namespace bdg::genie {
@@ -154,6 +158,18 @@ class ParticleCurve : public bison::attribute {
  * follow. `particle_manager` owns the id-keyed map from owning object to
  * live particle pool, including the per-emitter `seeded_rng` these range
  * fields are sampled through.
+ *
+ * `playing()`/`spawn_rate()`/`max_particles()`/
+ * `initial_direction_spread_degrees()`/`initial_speed()`/`tint_min()`/
+ * `tint_max()`/`life()`/`size()`/`sprite_animation()`/`frame_curve()`/
+ * `tint_curve()`/`bounds()`/`bounds_mode()`/`collide_with_geometry()`/
+ * `collision_bounce()` are cached read accessors (`component.hpp`'s "Hot
+ * field pointer cache" section) -- `particle_manager::advance()` re-reads
+ * the per-emitter ones (`playing()` through `collision_bounce()`) once per
+ * emitter every tick, and the per-spawn ones (`initial_direction_spread_
+ * degrees()`/`initial_speed()`/`tint_min()`/`tint_max()`/`life()`/`size()`)
+ * once per *particle spawned* -- easily hundreds of calls per second for a
+ * high spawn-rate emitter.
  */
 class particle_emitter_component : public component {
  public:
@@ -186,8 +202,74 @@ class particle_emitter_component : public component {
   /// @brief The atlas path (the part of `"image"` before `#`).
   std::string atlas_path() const;
 
+  /// @brief Cached `get_as<bool>("playing"_key, true)`.
+  bool playing() const { return cached_field_or<bool>(*this, playing_field_, bison::key_t{"playing"}, true); }
+  /// @brief Cached `get_as<float>("spawn_rate"_key, 10.0f)`.
+  float spawn_rate() const {
+    return cached_field_or<float>(*this, spawn_rate_field_, bison::key_t{"spawn_rate"}, 10.0f);
+  }
+  /// @brief Cached `get_as<int32_t>("max_particles"_key, 500)`.
+  std::int32_t max_particles() const {
+    return cached_field_or<std::int32_t>(*this, max_particles_field_, bison::key_t{"max_particles"}, 500);
+  }
+  /// @brief Cached `get_as<float>("initial_direction_spread_degrees"_key, 0.0f)`.
+  float initial_direction_spread_degrees() const {
+    return cached_field_or<float>(
+        *this, initial_direction_spread_degrees_field_, bison::key_t{"initial_direction_spread_degrees"}, 0.0f);
+  }
+  /// @brief Cached `(min, max)` read of `"initial_speed"` via `as_vector<vec2>`.
+  vec2 initial_speed() const;
+  /// @brief Cached `(min, max)` read of `"life"` via `as_vector<vec2>`.
+  vec2 life() const;
+  /// @brief Cached `(min, max)` read of `"size"` via `as_vector<vec2>`.
+  vec2 size() const;
+  /// @brief Cached read of `"tint_min"` via `as_vector<color4>`.
+  color4 tint_min() const;
+  /// @brief Cached read of `"tint_max"` via `as_vector<color4>`.
+  color4 tint_max() const;
+  /// @brief Cached `get_as<std::string>("sprite_animation"_key, "")`.
+  const std::string& sprite_animation() const {
+    return cached_field(*this, sprite_animation_field_, bison::key_t{"sprite_animation"})->as<std::string>();
+  }
+  /// @brief Cached read of `"frame_curve"` via `as_array<vec2>`.
+  std::span<const vec2> frame_curve() const;
+  /// @brief Cached read of `"tint_curve"` via `as_array<color_curve_key>`.
+  std::span<const color_curve_key> tint_curve() const;
+  /// @brief Cached read of `"bounds"` via `as_vector<rect>`.
+  rect bounds() const;
+  /// @brief Cached `get_as<key_t>("bounds_mode"_key, "Kill"_key)`.
+  bison::key_t bounds_mode() const {
+    return cached_field_or<bison::key_t>(*this, bounds_mode_field_, bison::key_t{"bounds_mode"}, bison::key_t{"Kill"});
+  }
+  /// @brief Cached `get_as<bool>("collide_with_geometry"_key, false)`.
+  bool collide_with_geometry() const {
+    return cached_field_or<bool>(*this, collide_with_geometry_field_, bison::key_t{"collide_with_geometry"}, false);
+  }
+  /// @brief Cached `get_as<float>("collision_bounce"_key, 0.5f)`.
+  float collision_bounce() const {
+    return cached_field_or<float>(*this, collision_bounce_field_, bison::key_t{"collision_bounce"}, 0.5f);
+  }
+
  private:
   std::shared_ptr<atlas_asset> resolved_atlas_;
+
+  mutable bison::field* image_field_ = nullptr;
+  mutable bison::field* playing_field_ = nullptr;
+  mutable bison::field* spawn_rate_field_ = nullptr;
+  mutable bison::field* max_particles_field_ = nullptr;
+  mutable bison::field* initial_direction_spread_degrees_field_ = nullptr;
+  mutable bison::field* initial_speed_field_ = nullptr;
+  mutable bison::field* life_field_ = nullptr;
+  mutable bison::field* size_field_ = nullptr;
+  mutable bison::field* tint_min_field_ = nullptr;
+  mutable bison::field* tint_max_field_ = nullptr;
+  mutable bison::field* sprite_animation_field_ = nullptr;
+  mutable bison::field* frame_curve_field_ = nullptr;
+  mutable bison::field* tint_curve_field_ = nullptr;
+  mutable bison::field* bounds_field_ = nullptr;
+  mutable bison::field* bounds_mode_field_ = nullptr;
+  mutable bison::field* collide_with_geometry_field_ = nullptr;
+  mutable bison::field* collision_bounce_field_ = nullptr;
 };
 
 /**

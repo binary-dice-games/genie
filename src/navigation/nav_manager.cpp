@@ -150,7 +150,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
 
   auto for_each_static_and_terrain = [&](const std::function<void(object&, dynamic&, bool /*is_blocking*/)>& fn) {
     sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-      if (!lyr.get_as<bool>("visible"_key, true))
+      if (!lyr.visible())
         return;
       lyr.for_each_descendant([&](object& obj) {
         if (auto* rb = dynamic_cast<rigidbody_component*>(obj.find_component("RigidbodyComponent"_key))) {
@@ -234,7 +234,7 @@ void nav_manager::tick(scene& sc) {
   std::unordered_set<nav_cell_coord, nav_cell_coord_hash> new_blocked;
   sc.for_each_component<nav_blocking_component>(
       "NavBlockingComponent"_key, [&](layer&, object& obj, nav_blocking_component& nb) {
-        if (!nb.get_as<bool>("blocking"_key, true))
+        if (!nb.blocking())
           return;
         for_each_cell_in_shape(*state->grid, obj, nb, [&](nav_cell_coord c) { new_blocked.insert(c); });
       });

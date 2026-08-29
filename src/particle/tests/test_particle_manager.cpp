@@ -13,7 +13,9 @@
 #include "src/events/event_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/math/vec2.hpp"
+#include "src/particle/particle_attractor_component.hpp"
 #include "src/particle/particle_emitter_component.hpp"
+#include "src/particle/particle_force_field_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -470,4 +472,128 @@ TEST_F(ParticleManagerTest, NoSpriteAnimationLeavesFrameNameEmpty) {
   // renderer, not particle_manager (see resolve_particle_image()'s doc
   // comment in genie_ui_renderer.cpp).
   EXPECT_TRUE(particles[0].sprite_frame_name.empty());
+}
+
+// ── particle_emitter_component cached accessors ──────────────────────────────
+//
+// Component-level unit tests for the cached read accessors particle_manager's
+// advance() reads through (component.hpp's "Hot field pointer cache" section)
+// -- direct field read/write, no scene/manager plumbing needed.
+
+TEST_F(ParticleManagerTest, EmitterCachedAccessorsMatchTheirRegisteredDefaults) {
+  auto comp =
+      dynamic::instantiate<genie::particle_emitter_component>("genie"_key, "ParticleEmitterComponent"_key);
+  ASSERT_NE(comp, nullptr);
+  EXPECT_TRUE(comp->playing());
+  EXPECT_FLOAT_EQ(comp->spawn_rate(), 10.0f);
+  EXPECT_EQ(comp->max_particles(), 500);
+  EXPECT_FLOAT_EQ(comp->initial_direction_spread_degrees(), 0.0f);
+  EXPECT_FLOAT_EQ(comp->initial_speed().x, 0.0f);
+  EXPECT_FLOAT_EQ(comp->life().x, 2.0f);
+  EXPECT_FLOAT_EQ(comp->size().x, 8.0f);
+  EXPECT_FLOAT_EQ(comp->tint_min().r, 1.0f);
+  EXPECT_FLOAT_EQ(comp->tint_max().a, 1.0f);
+  EXPECT_EQ(comp->sprite_animation(), "");
+  EXPECT_TRUE(comp->frame_curve().empty());
+  EXPECT_TRUE(comp->tint_curve().empty());
+  EXPECT_FLOAT_EQ(comp->bounds().min.x, -1000.0f);
+  EXPECT_EQ(comp->bounds_mode().id, "Kill"_key.id);
+  EXPECT_FALSE(comp->collide_with_geometry());
+  EXPECT_FLOAT_EQ(comp->collision_bounce(), 0.5f);
+}
+
+TEST_F(ParticleManagerTest, EmitterCachedAccessorsSurviveWritesAfterFirstRead) {
+  auto comp =
+      dynamic::instantiate<genie::particle_emitter_component>("genie"_key, "ParticleEmitterComponent"_key);
+  // Warm every cached field* -- mirrors particle_manager::advance()'s own
+  // read order -- before writing through a plain field.
+  EXPECT_TRUE(comp->playing());
+  EXPECT_FLOAT_EQ(comp->spawn_rate(), 10.0f);
+  EXPECT_EQ(comp->max_particles(), 500);
+  EXPECT_FLOAT_EQ(comp->initial_direction_spread_degrees(), 0.0f);
+  (void)comp->initial_speed();
+  (void)comp->life();
+  (void)comp->size();
+  (void)comp->tint_min();
+  (void)comp->tint_max();
+  EXPECT_EQ(comp->sprite_animation(), "");
+  (void)comp->frame_curve();
+  (void)comp->tint_curve();
+  (void)comp->bounds();
+  EXPECT_EQ(comp->bounds_mode().id, "Kill"_key.id);
+  EXPECT_FALSE(comp->collide_with_geometry());
+  EXPECT_FLOAT_EQ(comp->collision_bounce(), 0.5f);
+
+  (*comp)["playing"_key] = false;
+  (*comp)["spawn_rate"_key] = 20.0f;
+  (*comp)["max_particles"_key] = int32_t{50};
+  (*comp)["initial_direction_spread_degrees"_key] = 45.0f;
+  (*comp)["initial_speed"_key] = std::vector<float>{1.0f, 2.0f};
+  (*comp)["life"_key] = std::vector<float>{3.0f, 4.0f};
+  (*comp)["size"_key] = std::vector<float>{16.0f, 32.0f};
+  (*comp)["tint_min"_key] = std::vector<float>{0.1f, 0.2f, 0.3f, 0.4f};
+  (*comp)["tint_max"_key] = std::vector<float>{0.5f, 0.6f, 0.7f, 0.8f};
+  (*comp)["sprite_animation"_key] = std::string{"life"};
+  (*comp)["frame_curve"_key] = std::vector<float>{0.0f, 0.0f, 1.0f, 1.0f};
+  (*comp)["tint_curve"_key] = std::vector<float>{0.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+  (*comp)["bounds"_key] = std::vector<float>{-1.0f, -2.0f, 3.0f, 4.0f};
+  (*comp)["bounds_mode"_key] = "Clamp"_key;
+  (*comp)["collide_with_geometry"_key] = true;
+  (*comp)["collision_bounce"_key] = 0.9f;
+
+  EXPECT_FALSE(comp->playing());
+  EXPECT_FLOAT_EQ(comp->spawn_rate(), 20.0f);
+  EXPECT_EQ(comp->max_particles(), 50);
+  EXPECT_FLOAT_EQ(comp->initial_direction_spread_degrees(), 45.0f);
+  EXPECT_FLOAT_EQ(comp->initial_speed().x, 1.0f);
+  EXPECT_FLOAT_EQ(comp->initial_speed().y, 2.0f);
+  EXPECT_FLOAT_EQ(comp->life().x, 3.0f);
+  EXPECT_FLOAT_EQ(comp->life().y, 4.0f);
+  EXPECT_FLOAT_EQ(comp->size().x, 16.0f);
+  EXPECT_FLOAT_EQ(comp->size().y, 32.0f);
+  EXPECT_FLOAT_EQ(comp->tint_min().r, 0.1f);
+  EXPECT_FLOAT_EQ(comp->tint_max().a, 0.8f);
+  EXPECT_EQ(comp->sprite_animation(), "life");
+  EXPECT_EQ(comp->frame_curve().size(), 2u);
+  EXPECT_EQ(comp->tint_curve().size(), 1u);
+  EXPECT_FLOAT_EQ(comp->bounds().min.x, -1.0f);
+  EXPECT_FLOAT_EQ(comp->bounds().max.y, 4.0f);
+  EXPECT_EQ(comp->bounds_mode().id, "Clamp"_key.id);
+  EXPECT_TRUE(comp->collide_with_geometry());
+  EXPECT_FLOAT_EQ(comp->collision_bounce(), 0.9f);
+}
+
+// ── particle_attractor_component / particle_force_field_component ───────────
+
+TEST_F(ParticleManagerTest, AttractorAndForceFieldCachedAccessorsSurviveWritesAfterFirstRead) {
+  auto att =
+      dynamic::instantiate<genie::particle_attractor_component>("genie"_key, "ParticleAttractorComponent"_key);
+  EXPECT_EQ(att->shape().id, "Point"_key.id); // Warm every cached field*.
+  EXPECT_FLOAT_EQ(att->strength(), 100.0f);
+  EXPECT_FLOAT_EQ(att->falloff_radius(), 200.0f);
+  EXPECT_FLOAT_EQ(att->length(), 200.0f);
+
+  (*att)["shape"_key] = "Line"_key;
+  (*att)["strength"_key] = -50.0f;
+  (*att)["falloff_radius"_key] = 10.0f;
+  (*att)["length"_key] = 5.0f;
+
+  EXPECT_EQ(att->shape().id, "Line"_key.id);
+  EXPECT_FLOAT_EQ(att->strength(), -50.0f);
+  EXPECT_FLOAT_EQ(att->falloff_radius(), 10.0f);
+  EXPECT_FLOAT_EQ(att->length(), 5.0f);
+
+  auto wind = dynamic::instantiate<genie::particle_force_field_component>(
+      "genie"_key, "ParticleForceFieldComponent"_key);
+  EXPECT_FLOAT_EQ(wind->direction().x, 1.0f); // Warm every cached field*.
+  EXPECT_FLOAT_EQ(wind->strength(), 50.0f);
+  EXPECT_FLOAT_EQ(wind->turbulence(), 0.0f);
+
+  (*wind)["direction"_key] = std::vector<float>{0.0f, 1.0f};
+  (*wind)["strength"_key] = 5.0f;
+  (*wind)["turbulence"_key] = 2.0f;
+
+  EXPECT_FLOAT_EQ(wind->direction().y, 1.0f);
+  EXPECT_FLOAT_EQ(wind->strength(), 5.0f);
+  EXPECT_FLOAT_EQ(wind->turbulence(), 2.0f);
 }

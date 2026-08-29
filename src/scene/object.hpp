@@ -113,7 +113,12 @@ class object : public bison::cloneable_dynamic<object> {
   void set_component(bison::key_t class_key, bison::dynamic_ptr comp);
 
   /// @brief Look up a previously attached component by its registered
-  ///        class.
+  ///        class. Caches this object's own `"components"` field pointer
+  ///        (`component.hpp`'s "Hot field pointer cache" section) -- called
+  ///        at least once per ancestor per object per frame via
+  ///        `world_transform()`'s recursive walk, on top of every direct
+  ///        `find_component()` call site across the render passes and
+  ///        per-frame managers.
   /// @return The component, or `nullptr` if none is attached under
   ///         @p class_key.
   component* find_component(bison::key_t class_key) const;
@@ -145,6 +150,7 @@ class object : public bison::cloneable_dynamic<object> {
 
  private:
   mutable bison::field* id_field_ = nullptr;
+  mutable bison::field* components_field_ = nullptr;
 };
 
 class layer;

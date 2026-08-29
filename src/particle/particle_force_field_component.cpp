@@ -3,9 +3,15 @@
 /// @brief Registers the ParticleForceFieldComponent prototype.
 #include "src/particle/particle_force_field_component.hpp"
 
+#include "src/math/field_vector_view.hpp"
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
+
+vec2 particle_force_field_component::direction() const {
+  return as_vector<vec2>(*cached_field(*this, direction_field_, "direction"_key));
+}
 
 void register_particle_force_field_component() {
   auto proto = dynamic_ptr{"ParticleForceFieldComponent"_key, {}};

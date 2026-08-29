@@ -4,12 +4,14 @@
 ///        cached atlas resolution.
 #include "src/scene/animated_mesh_component.hpp"
 
+#include "src/math/field_vector_view.hpp"
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
 void animated_mesh_component::set_image(const std::string& reference, asset_manager& manager) {
-  (*this)["image"_key] = reference;
+  *ensured_field(*this, image_field_, "image"_key) = reference;
   resolved_atlas_.reset();
   resolved_atlas(manager);
 }
@@ -17,7 +19,7 @@ void animated_mesh_component::set_image(const std::string& reference, asset_mana
 atlas_asset* animated_mesh_component::resolved_atlas(asset_manager& manager) {
   if (resolved_atlas_)
     return resolved_atlas_.get();
-  const auto& reference = (*this)["image"_key].as<std::string>();
+  const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
   auto split = split_atlas_reference(reference);
   if (!split)
     return nullptr;
@@ -26,15 +28,19 @@ atlas_asset* animated_mesh_component::resolved_atlas(asset_manager& manager) {
 }
 
 std::string animated_mesh_component::base_name() const {
-  const auto& reference = (*this)["image"_key].as<std::string>();
+  const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
   auto split = split_atlas_reference(reference);
   return split ? split->second : std::string{};
 }
 
 std::string animated_mesh_component::atlas_path() const {
-  const auto& reference = (*this)["image"_key].as<std::string>();
+  const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
   auto split = split_atlas_reference(reference);
   return split ? split->first : std::string{};
+}
+
+color4 animated_mesh_component::color() const {
+  return static_cast<color4>(color4_field_view(*cached_field(*this, color_field_, "color"_key)));
 }
 
 void register_animated_mesh_component() {

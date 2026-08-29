@@ -9,13 +9,13 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void audio_source::set_sound_name(const std::string& name) {
-  (*this)["sound_name"_key] = name;
+  *ensured_field(*this, sound_name_field_, "sound_name"_key) = name;
   resolved_sound_.reset();
 }
 
 sound_asset* audio_source::resolved_sound(asset_manager& manager) {
   if (!resolved_sound_) {
-    const auto& name = (*this)["sound_name"_key].as<std::string>();
+    const auto& name = cached_field(*this, sound_name_field_, "sound_name"_key)->as<std::string>();
     if (name.empty())
       return nullptr;
     resolved_sound_ = std::dynamic_pointer_cast<sound_asset>(manager.find(name, "SoundAsset"_key));
@@ -23,17 +23,21 @@ sound_asset* audio_source::resolved_sound(asset_manager& manager) {
   return resolved_sound_.get();
 }
 
+void audio_source::set_play_state(key_t state) {
+  *ensured_field(*this, play_state_field_, "play_state"_key) = state;
+}
+
 void audio_source::play() {
-  (*this)["play_state"_key] = "playing"_key;
-  (*this)["play_request_id"_key] = (*this)["play_request_id"_key].as<std::int32_t>() + 1;
+  set_play_state("playing"_key);
+  *ensured_field(*this, play_request_id_field_, "play_request_id"_key) = play_request_id() + 1;
 }
 
 void audio_source::pause() {
-  (*this)["play_state"_key] = "paused"_key;
+  set_play_state("paused"_key);
 }
 
 void audio_source::stop() {
-  (*this)["play_state"_key] = "stopped"_key;
+  set_play_state("stopped"_key);
 }
 
 void register_audio_source() {

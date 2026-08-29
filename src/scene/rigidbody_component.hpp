@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
 
 #include <cstdint>
@@ -44,6 +45,18 @@ namespace bdg::genie {
  *  - `"pending_impulse"` (`vec2`, default `{0, 0}`) + `"impulse_request_id"`
  *    (`int32_t`, default `0`) -- written by `apply_linear_impulse()`.
  *
+ * `density()`/`friction()`/`restitution()`/`gravity_scale()`/
+ * `linear_damping()`/`angular_damping()`/`fixed_rotation()`/
+ * `velocity_request_id()`/`impulse_request_id()`/`pending_velocity()`/
+ * `pending_impulse()` are cached read accessors (`component.hpp`'s "Hot
+ * field pointer cache" section) -- `physics_manager::resync_body()` re-reads
+ * all nine scalar ones from every RigidbodyComponent on every fixed Box2D
+ * sub-step (up to `kSubStepCount` per tick), not just once at body creation.
+ * `observe_velocity()` is the cached-write counterpart for `"velocity"`,
+ * called once per Dynamic/Kinematic body every step. `"body_type"`/
+ * `"shape"`/`"width"`/`"height"`/`"radius"` are read only once, at body
+ * creation, so they stay plain `get_as()` calls in `physics_manager.cpp`.
+ *
  * **Holds zero live engine state** -- no `b2BodyId` is ever stored here.
  * `physics_manager` owns the id-keyed map from owning object to live body,
  * the same principle `audio_source` established for its live `ma_sound`
@@ -80,6 +93,63 @@ class rigidbody_component : public component {
   ///        on its next tick via `b2Body_ApplyLinearImpulseToCenter()`.
   ///        Writes `"pending_impulse"` and bumps `"impulse_request_id"`.
   void apply_linear_impulse(float x, float y);
+
+  /// @brief Writes the last-synced linear velocity `physics_manager`
+  ///        observed via `b2Body_GetLinearVelocity()`, once per Dynamic/
+  ///        Kinematic body every physics step. The cached-write counterpart
+  ///        to `set_linear_velocity()`'s own writes to `"pending_velocity"`.
+  void observe_velocity(float x, float y);
+
+  /// @brief Cached `get_as<float>("density"_key, 1.0f)`.
+  float density() const { return cached_field_or<float>(*this, density_field_, bison::key_t{"density"}, 1.0f); }
+  /// @brief Cached `get_as<float>("friction"_key, 0.6f)`.
+  float friction() const { return cached_field_or<float>(*this, friction_field_, bison::key_t{"friction"}, 0.6f); }
+  /// @brief Cached `get_as<float>("restitution"_key, 0.0f)`.
+  float restitution() const {
+    return cached_field_or<float>(*this, restitution_field_, bison::key_t{"restitution"}, 0.0f);
+  }
+  /// @brief Cached `get_as<float>("gravity_scale"_key, 1.0f)`.
+  float gravity_scale() const {
+    return cached_field_or<float>(*this, gravity_scale_field_, bison::key_t{"gravity_scale"}, 1.0f);
+  }
+  /// @brief Cached `get_as<float>("linear_damping"_key, 0.0f)`.
+  float linear_damping() const {
+    return cached_field_or<float>(*this, linear_damping_field_, bison::key_t{"linear_damping"}, 0.0f);
+  }
+  /// @brief Cached `get_as<float>("angular_damping"_key, 0.0f)`.
+  float angular_damping() const {
+    return cached_field_or<float>(*this, angular_damping_field_, bison::key_t{"angular_damping"}, 0.0f);
+  }
+  /// @brief Cached `get_as<bool>("fixed_rotation"_key, false)`.
+  bool fixed_rotation() const {
+    return cached_field_or<bool>(*this, fixed_rotation_field_, bison::key_t{"fixed_rotation"}, false);
+  }
+  /// @brief Cached `get_as<int32_t>("velocity_request_id"_key, 0)`.
+  std::int32_t velocity_request_id() const {
+    return cached_field_or<std::int32_t>(*this, velocity_request_id_field_, bison::key_t{"velocity_request_id"}, 0);
+  }
+  /// @brief Cached `get_as<int32_t>("impulse_request_id"_key, 0)`.
+  std::int32_t impulse_request_id() const {
+    return cached_field_or<std::int32_t>(*this, impulse_request_id_field_, bison::key_t{"impulse_request_id"}, 0);
+  }
+  /// @brief Cached read of `"pending_velocity"` via `vec2_field_view`.
+  vec2 pending_velocity() const;
+  /// @brief Cached read of `"pending_impulse"` via `vec2_field_view`.
+  vec2 pending_impulse() const;
+
+ private:
+  mutable bison::field* density_field_ = nullptr;
+  mutable bison::field* friction_field_ = nullptr;
+  mutable bison::field* restitution_field_ = nullptr;
+  mutable bison::field* gravity_scale_field_ = nullptr;
+  mutable bison::field* linear_damping_field_ = nullptr;
+  mutable bison::field* angular_damping_field_ = nullptr;
+  mutable bison::field* fixed_rotation_field_ = nullptr;
+  mutable bison::field* velocity_field_ = nullptr;
+  mutable bison::field* pending_velocity_field_ = nullptr;
+  mutable bison::field* velocity_request_id_field_ = nullptr;
+  mutable bison::field* pending_impulse_field_ = nullptr;
+  mutable bison::field* impulse_request_id_field_ = nullptr;
 };
 
 /**

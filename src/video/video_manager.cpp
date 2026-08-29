@@ -578,16 +578,16 @@ bool pending_frames_empty(video_track& track) {
 // ── tick() ────────────────────────────────────────────────────────────────────
 
 void video_manager::start_or_update_track(key_t id, object& obj, video_component& comp) {
-  key_t play_state = comp.get_as<key_t>("play_state"_key, "stopped"_key);
-  auto request_id = comp.get_as<std::int32_t>("play_request_id"_key, 0);
-  bool autoplay = comp.get_as<bool>("autoplay"_key, false);
-  bool loop = comp.get_as<bool>("loop"_key, false);
-  float volume = comp.get_as<float>("volume"_key, 1.0f);
-  bool muted = comp.get_as<bool>("muted"_key, false);
-  key_t attenuation_model = comp.get_as<key_t>("attenuation_model"_key, "Inverse"_key);
-  float min_distance = comp.get_as<float>("min_distance"_key, 1.0f);
-  float max_distance = comp.get_as<float>("max_distance"_key, 1000.0f);
-  key_t channel_layout = comp.get_as<key_t>("channel_layout"_key, "None"_key);
+  key_t play_state = comp.play_state();
+  auto request_id = comp.play_request_id();
+  bool autoplay = comp.autoplay();
+  bool loop = comp.loop();
+  float volume = comp.volume();
+  bool muted = comp.muted();
+  key_t attenuation_model = comp.attenuation_model();
+  float min_distance = comp.min_distance();
+  float max_distance = comp.max_distance();
+  key_t channel_layout = comp.channel_layout();
 
   auto it = impl_->tracks.find(id);
 
@@ -618,7 +618,7 @@ void video_manager::start_or_update_track(key_t id, object& obj, video_component
     impl_->tracks.emplace(id, std::move(track));
 
     if (never_seen_autoplay)
-      comp["play_state"_key] = "playing"_key;
+      comp.set_play_state("playing"_key);
     return;
   }
 
@@ -677,7 +677,7 @@ void video_manager::start_or_update_track(key_t id, object& obj, video_component
       !track.finished) {
     track.finished = true;
     stop_decode_and_audio(id, track, *audio_);
-    comp["play_state"_key] = "stopped"_key;
+    comp.set_play_state("stopped"_key);
   }
 
   track.last_play_state = play_state;

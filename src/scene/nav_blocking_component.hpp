@@ -41,6 +41,16 @@ namespace bdg::genie {
  * overlapping obstacles covering the same cell must not have one's removal
  * (or `"blocking"` flip to `false`) unblock a cell the other still
  * occupies -- see `nav_manager::tick()`'s doc comment.
+ *
+ * `blocking()` is a cached read accessor (`component.hpp`'s "Hot field
+ * pointer cache" section) -- `nav_manager::tick()` re-reads it from every
+ * NavBlockingComponent every tick. `"shape"`/`"width"`/`"height"`/`"radius"`
+ * stay plain `get_as()` calls: `nav_manager.cpp`'s `shape_world_aabb()`/
+ * `point_in_shape_local()` read them generically off a `const bison::
+ * dynamic&`, shared across this class, `nav_terrain_component`, and
+ * `rigidbody_component` (whose shape config is otherwise cold, read only at
+ * Box2D body creation) -- not worth a three-way typed split for one hot
+ * caller.
  */
 class nav_blocking_component : public component {
  public:
@@ -54,6 +64,12 @@ class nav_blocking_component : public component {
     clone_into(*result);
     return result;
   }
+
+  /// @brief Cached `get_as<bool>("blocking"_key, true)`.
+  bool blocking() const { return cached_field_or<bool>(*this, blocking_field_, bison::key_t{"blocking"}, true); }
+
+ private:
+  mutable bison::field* blocking_field_ = nullptr;
 };
 
 /**

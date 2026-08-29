@@ -269,6 +269,24 @@ TEST_F(SceneClassesTest, TextComponentTintDefaultsToOne) {
   EXPECT_FLOAT_EQ(tint.g, 1.0f);
   EXPECT_FLOAT_EQ(tint.b, 1.0f);
   EXPECT_FLOAT_EQ(tint.a, 1.0f);
+  EXPECT_FLOAT_EQ(text->color().r, 1.0f);
+  EXPECT_FLOAT_EQ(text->color().a, 1.0f);
+}
+
+TEST_F(SceneClassesTest, TextComponentTextAndColorCachedAccessorsSurviveWritesAfterFirstRead) {
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  ASSERT_NE(text, nullptr);
+  EXPECT_EQ(text->text(), ""); // Warm both cached field*s before writing through them.
+  (void)text->color();
+
+  (*text)["text"_key] = std::string{"Score: 42"};
+  (*text)["color"_key] = std::vector<float>{0.1f, 0.2f, 0.3f, 0.4f};
+
+  EXPECT_EQ(text->text(), "Score: 42");
+  EXPECT_FLOAT_EQ(text->color().r, 0.1f);
+  EXPECT_FLOAT_EQ(text->color().g, 0.2f);
+  EXPECT_FLOAT_EQ(text->color().b, 0.3f);
+  EXPECT_FLOAT_EQ(text->color().a, 0.4f);
 }
 
 TEST_F(SceneClassesTest, TextComponentClonePreservesConcreteType) {
@@ -345,12 +363,38 @@ TEST_F(SceneClassesTest, LightComponentDefaultsAreSensible) {
   auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
   ASSERT_NE(light, nullptr);
   EXPECT_EQ((*light)["light_type"_key].as<bison::key_t>().id, "Point"_key.id);
+  EXPECT_EQ(light->light_type().id, "Point"_key.id);
   genie::color3 color = static_cast<genie::color3>(genie::color3_field_view((*light)["color"_key]));
   EXPECT_FLOAT_EQ(color.r, 1.0f);
   EXPECT_FLOAT_EQ(color.g, 1.0f);
   EXPECT_FLOAT_EQ(color.b, 1.0f);
+  EXPECT_FLOAT_EQ(light->color().r, 1.0f);
   EXPECT_FLOAT_EQ((*light)["intensity"_key].as<float>(), 1.0f);
+  EXPECT_FLOAT_EQ(light->intensity(), 1.0f);
   EXPECT_GT((*light)["range"_key].as<float>(), 0.0f);
+  EXPECT_GT(light->range(), 0.0f);
+}
+
+TEST_F(SceneClassesTest, LightComponentCachedAccessorsSurviveWritesAfterFirstRead) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  ASSERT_NE(light, nullptr);
+  // Warm every cached field* before writing through it.
+  EXPECT_EQ(light->light_type().id, "Point"_key.id);
+  (void)light->color();
+  (void)light->intensity();
+  (void)light->range();
+
+  (*light)["light_type"_key] = "Directional"_key;
+  (*light)["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f};
+  (*light)["intensity"_key] = 3.0f;
+  (*light)["range"_key] = 42.0f;
+
+  EXPECT_EQ(light->light_type().id, "Directional"_key.id);
+  EXPECT_FLOAT_EQ(light->color().r, 0.5f);
+  EXPECT_FLOAT_EQ(light->color().g, 0.25f);
+  EXPECT_FLOAT_EQ(light->color().b, 0.75f);
+  EXPECT_FLOAT_EQ(light->intensity(), 3.0f);
+  EXPECT_FLOAT_EQ(light->range(), 42.0f);
 }
 
 TEST_F(SceneClassesTest, LightComponentClonePreservesConcreteType) {
@@ -389,9 +433,13 @@ TEST_F(SceneClassesTest, RigidbodyComponentSetLinearVelocityWritesPendingFieldsA
   EXPECT_FLOAT_EQ(pending_velocity.x, 3.0f);
   EXPECT_FLOAT_EQ(pending_velocity.y, -4.0f);
   EXPECT_EQ((*rb)["velocity_request_id"_key].as<std::int32_t>(), 1);
+  EXPECT_EQ(rb->velocity_request_id(), 1);
+  EXPECT_FLOAT_EQ(rb->pending_velocity().x, 3.0f);
+  EXPECT_FLOAT_EQ(rb->pending_velocity().y, -4.0f);
 
   rb->set_linear_velocity(0.0f, 0.0f);
   EXPECT_EQ((*rb)["velocity_request_id"_key].as<std::int32_t>(), 2);
+  EXPECT_EQ(rb->velocity_request_id(), 2);
 }
 
 TEST_F(SceneClassesTest, RigidbodyComponentApplyLinearImpulseWritesPendingFieldsAndBumpsRequestId) {
@@ -401,6 +449,44 @@ TEST_F(SceneClassesTest, RigidbodyComponentApplyLinearImpulseWritesPendingFields
   EXPECT_FLOAT_EQ(pending_impulse.x, 1.0f);
   EXPECT_FLOAT_EQ(pending_impulse.y, 2.0f);
   EXPECT_EQ((*rb)["impulse_request_id"_key].as<std::int32_t>(), 1);
+  EXPECT_EQ(rb->impulse_request_id(), 1);
+  EXPECT_FLOAT_EQ(rb->pending_impulse().x, 1.0f);
+  EXPECT_FLOAT_EQ(rb->pending_impulse().y, 2.0f);
+}
+
+TEST_F(SceneClassesTest, RigidbodyComponentObserveVelocityWritesTheReadOnlyVelocityField) {
+  auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  // Warm every cached scalar field* (mirrors physics_manager::resync_body()'s
+  // own read order) before writing through a plain field, proving the cache
+  // observes later writes rather than going stale.
+  EXPECT_FLOAT_EQ(rb->density(), 1.0f);
+  EXPECT_FLOAT_EQ(rb->friction(), 0.6f);
+  EXPECT_FLOAT_EQ(rb->restitution(), 0.0f);
+  EXPECT_FLOAT_EQ(rb->gravity_scale(), 1.0f);
+  EXPECT_FLOAT_EQ(rb->linear_damping(), 0.0f);
+  EXPECT_FLOAT_EQ(rb->angular_damping(), 0.0f);
+  EXPECT_FALSE(rb->fixed_rotation());
+
+  (*rb)["density"_key] = 2.0f;
+  (*rb)["friction"_key] = 0.1f;
+  (*rb)["restitution"_key] = 0.9f;
+  (*rb)["gravity_scale"_key] = 0.0f;
+  (*rb)["linear_damping"_key] = 0.5f;
+  (*rb)["angular_damping"_key] = 0.25f;
+  (*rb)["fixed_rotation"_key] = true;
+
+  EXPECT_FLOAT_EQ(rb->density(), 2.0f);
+  EXPECT_FLOAT_EQ(rb->friction(), 0.1f);
+  EXPECT_FLOAT_EQ(rb->restitution(), 0.9f);
+  EXPECT_FLOAT_EQ(rb->gravity_scale(), 0.0f);
+  EXPECT_FLOAT_EQ(rb->linear_damping(), 0.5f);
+  EXPECT_FLOAT_EQ(rb->angular_damping(), 0.25f);
+  EXPECT_TRUE(rb->fixed_rotation());
+
+  rb->observe_velocity(5.0f, -6.0f);
+  genie::vec2 velocity = static_cast<genie::vec2>(genie::vec2_field_view((*rb)["velocity"_key]));
+  EXPECT_FLOAT_EQ(velocity.x, 5.0f);
+  EXPECT_FLOAT_EQ(velocity.y, -6.0f);
 }
 
 TEST_F(SceneClassesTest, RigidbodyComponentClonePreservesConcreteType) {
@@ -452,8 +538,10 @@ TEST_F(SceneClassesTest, NavBlockingComponentDefaults) {
 
 TEST_F(SceneClassesTest, NavBlockingComponentBlockingFlagIsAPlainWritableField) {
   auto nb = dynamic::instantiate<genie::nav_blocking_component>("genie"_key, "NavBlockingComponent"_key);
+  EXPECT_TRUE(nb->blocking()); // Warm the cached field* before writing through it.
   (*nb)["blocking"_key] = false;
   EXPECT_FALSE((*nb)["blocking"_key].as<bool>());
+  EXPECT_FALSE(nb->blocking());
 }
 
 TEST_F(SceneClassesTest, NavBlockingComponentClonePreservesConcreteType) {
@@ -543,7 +631,38 @@ TEST_F(SceneClassesTest, RootObjectWorldTransformIsItsOwnLocalTransform) {
   EXPECT_FLOAT_EQ(world.tx, 7.0f);
 }
 
+TEST_F(SceneClassesTest, FindComponentCachedComponentsFieldSurvivesAttachAfterFirstLookup) {
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  // Warm object::find_component()'s cached "components" field* on an object
+  // with no components attached yet, before attaching one -- proves the
+  // cache observes the later structural write rather than going stale
+  // (component.hpp's "Hot field pointer cache" section).
+  EXPECT_EQ(obj->find_component("PoseComponent"_key), nullptr);
+
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(3.0f, 4.0f);
+  auto* pose_raw = pose.get();
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+
+  auto* found = obj->find_component("PoseComponent"_key);
+  ASSERT_NE(found, nullptr);
+  EXPECT_EQ(found, static_cast<genie::component*>(pose_raw));
+  EXPECT_EQ(obj->find_component("LightComponent"_key), nullptr);
+
+  obj->remove_component("PoseComponent"_key);
+  EXPECT_EQ(obj->find_component("PoseComponent"_key), nullptr);
+}
+
 // ── layer / scene ─────────────────────────────────────────────────────────────
+
+TEST_F(SceneClassesTest, LayerVisibleCachedAccessorSurvivesAWriteAfterFirstRead) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  ASSERT_NE(game_layer, nullptr);
+  EXPECT_TRUE(game_layer->visible()); // Warm the cached field* before writing through it.
+  (*game_layer)["visible"_key] = false;
+  EXPECT_FALSE((*game_layer)["visible"_key].as<bool>());
+  EXPECT_FALSE(game_layer->visible());
+}
 
 TEST_F(SceneClassesTest, LayerObjectsFieldHasNoOrderingOfItsOwn) {
   // Only layers within a scene are depth-sorted (via "order"); objects

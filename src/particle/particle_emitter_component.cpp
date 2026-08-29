@@ -4,12 +4,14 @@
 ///        its cached atlas resolution.
 #include "src/particle/particle_emitter_component.hpp"
 
+#include "src/math/field_vector_view.hpp"
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
 void particle_emitter_component::set_image(const std::string& reference, asset_manager& manager) {
-  (*this)["image"_key] = reference;
+  *ensured_field(*this, image_field_, "image"_key) = reference;
   resolved_atlas_.reset();
   resolved_atlas(manager);
 }
@@ -17,7 +19,7 @@ void particle_emitter_component::set_image(const std::string& reference, asset_m
 atlas_asset* particle_emitter_component::resolved_atlas(asset_manager& manager) {
   if (resolved_atlas_)
     return resolved_atlas_.get();
-  const auto& reference = (*this)["image"_key].as<std::string>();
+  const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
   auto split = split_atlas_reference(reference);
   if (!split)
     return nullptr;
@@ -26,15 +28,47 @@ atlas_asset* particle_emitter_component::resolved_atlas(asset_manager& manager) 
 }
 
 std::string particle_emitter_component::base_name() const {
-  const auto& reference = (*this)["image"_key].as<std::string>();
+  const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
   auto split = split_atlas_reference(reference);
   return split ? split->second : std::string{};
 }
 
 std::string particle_emitter_component::atlas_path() const {
-  const auto& reference = (*this)["image"_key].as<std::string>();
+  const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
   auto split = split_atlas_reference(reference);
   return split ? split->first : std::string{};
+}
+
+vec2 particle_emitter_component::initial_speed() const {
+  return as_vector<vec2>(*cached_field(*this, initial_speed_field_, "initial_speed"_key));
+}
+
+vec2 particle_emitter_component::life() const {
+  return as_vector<vec2>(*cached_field(*this, life_field_, "life"_key));
+}
+
+vec2 particle_emitter_component::size() const {
+  return as_vector<vec2>(*cached_field(*this, size_field_, "size"_key));
+}
+
+color4 particle_emitter_component::tint_min() const {
+  return as_vector<color4>(*cached_field(*this, tint_min_field_, "tint_min"_key));
+}
+
+color4 particle_emitter_component::tint_max() const {
+  return as_vector<color4>(*cached_field(*this, tint_max_field_, "tint_max"_key));
+}
+
+std::span<const vec2> particle_emitter_component::frame_curve() const {
+  return as_array<vec2>(*cached_field(*this, frame_curve_field_, "frame_curve"_key));
+}
+
+std::span<const color_curve_key> particle_emitter_component::tint_curve() const {
+  return as_array<color_curve_key>(*cached_field(*this, tint_curve_field_, "tint_curve"_key));
+}
+
+rect particle_emitter_component::bounds() const {
+  return as_vector<rect>(*cached_field(*this, bounds_field_, "bounds"_key));
 }
 
 void register_particle_emitter_component() {

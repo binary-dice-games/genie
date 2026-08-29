@@ -4,9 +4,15 @@
 ///        namespace.
 #include "src/scene/light_component.hpp"
 
+#include "src/math/field_vector_view.hpp"
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
+
+color3 light_component::color() const {
+  return static_cast<color3>(color3_field_view(*cached_field(*this, color_field_, "color"_key)));
+}
 
 void register_light_component() {
   auto proto = dynamic_ptr{"LightComponent"_key, {}};

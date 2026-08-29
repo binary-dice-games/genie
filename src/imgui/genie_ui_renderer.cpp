@@ -949,7 +949,7 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
       return true;
     entry = atlas->find_image(frame_name);
     atlas_path = anim_comp->atlas_path();
-    tint_a = static_cast<color4>(color4_field_view((*anim_comp)["color"_key])).a;
+    tint_a = anim_comp->color().a;
   } else {
     auto* mat_comp = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key));
     if (!mat_comp)
@@ -1038,7 +1038,7 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
   rect point_rect{world_point, world_point};
 
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
+    if (!lyr.visible())
       return;
     for (const mesh_cell_ref& cell : lyr.query(point_rect)) {
       object* obj = cell.obj;
@@ -1477,7 +1477,7 @@ void render_wireframe_overlay(scene& sc, float width, float height, float camera
   dl->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), kWireframeScrimColor);
 
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
+    if (!lyr.visible())
       return;
     for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
       object* obj = cell.obj;
@@ -1588,7 +1588,7 @@ void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float 
   ImDrawList* dl = ImGui::GetWindowDrawList();
 
   sc.for_each_component<text_component>("TextComponent"_key, [&](layer&, object& obj, text_component& text) {
-    const auto& str = text.get_as<std::string>("text"_key, "");
+    const auto& str = text.text();
     if (str.empty())
       return;
 
@@ -1615,7 +1615,7 @@ void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float 
     float scale = local_h > 0.0f ? (abs_max.y - abs_min.y) / local_h : camera_zoom;
     float px = fa->get_as<float>("size"_key, 16.0f) * scale;
 
-    color4 text_tint = static_cast<color4>(color4_field_view(text["color"_key]));
+    color4 text_tint = text.color();
     ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(text_tint.r, text_tint.g, text_tint.b, text_tint.a));
 
     // Word-wraps at the box width (AddText's wrap_width); the pushed clip
@@ -2319,7 +2319,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // per layer.
   std::vector<forward_quad_draw> layer_quads;
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
+    if (!lyr.visible())
       return;
     if (!am)
       return;
@@ -2350,7 +2350,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
 #endif
         image = resolve_animated_mesh_image(
             r, *anim_comp, *gs.animation_manager, obj->id(), *am, s);
-        color4 anim_tint = static_cast<color4>(color4_field_view((*anim_comp)["color"_key]));
+        color4 anim_tint = anim_comp->color();
         tint_r = anim_tint.r;
         tint_g = anim_tint.g;
         tint_b = anim_tint.b;
@@ -2565,7 +2565,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
     float depth = pose_comp ? pose_comp->depth() : 0.0f;
 
-    auto light_type = light.get_as<key_t>("light_type"_key, "Point"_key);
+    auto light_type = light.light_type();
     bool directional = light_type.id == "Directional"_key.id;
     vec2 dir{0.0f, -1.0f};
     if (directional)
@@ -2577,12 +2577,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     u.pos_z = depth;
     u.dir_x = dir.x;
     u.dir_y = dir.y;
-    color3 light_color = static_cast<color3>(color3_field_view(light["color"_key]));
+    color3 light_color = light.color();
     u.color_r = light_color.r;
     u.color_g = light_color.g;
     u.color_b = light_color.b;
-    u.intensity = light.get_as<float>("intensity"_key, 1.0f);
-    u.range = light.get_as<float>("range"_key, 200.0f);
+    u.intensity = light.intensity();
+    u.range = light.range();
     u.light_type = directional ? 1 : 0;
     ++uniforms.light_count;
   });
@@ -2616,7 +2616,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // render_viewport_forward()'s identical note), not here.
 
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
+    if (!lyr.visible())
       return;
     if (!am)
       return;

@@ -9,13 +9,13 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void video_component::set_video_name(const std::string& name) {
-  (*this)["video_name"_key] = name;
+  *ensured_field(*this, video_name_field_, "video_name"_key) = name;
   resolved_video_.reset();
 }
 
 video_asset* video_component::resolved_video(asset_manager& manager) {
   if (!resolved_video_) {
-    const auto& name = (*this)["video_name"_key].as<std::string>();
+    const auto& name = cached_field(*this, video_name_field_, "video_name"_key)->as<std::string>();
     if (name.empty())
       return nullptr;
     resolved_video_ = std::dynamic_pointer_cast<video_asset>(manager.find(name, "VideoAsset"_key));
@@ -23,17 +23,21 @@ video_asset* video_component::resolved_video(asset_manager& manager) {
   return resolved_video_.get();
 }
 
+void video_component::set_play_state(key_t state) {
+  *ensured_field(*this, play_state_field_, "play_state"_key) = state;
+}
+
 void video_component::play() {
-  (*this)["play_state"_key] = "playing"_key;
-  (*this)["play_request_id"_key] = (*this)["play_request_id"_key].as<std::int32_t>() + 1;
+  set_play_state("playing"_key);
+  *ensured_field(*this, play_request_id_field_, "play_request_id"_key) = play_request_id() + 1;
 }
 
 void video_component::pause() {
-  (*this)["play_state"_key] = "paused"_key;
+  set_play_state("paused"_key);
 }
 
 void video_component::stop() {
-  (*this)["play_state"_key] = "stopped"_key;
+  set_play_state("stopped"_key);
 }
 
 void register_video_component() {

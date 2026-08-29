@@ -4,24 +4,30 @@
 ///        text_component's local box and cached font resolution.
 #include "src/scene/text_component.hpp"
 
+#include "src/math/field_vector_view.hpp"
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
 rect text_component::local_rect() const {
-  float width = get_as<float>("width"_key, 0.0f);
-  float height = get_as<float>("height"_key, 0.0f);
+  float width = cached_field_or<float>(*this, width_field_, "width"_key, 0.0f);
+  float height = cached_field_or<float>(*this, height_field_, "height"_key, 0.0f);
   return rect{{-width * 0.5f, -height * 0.5f}, {width * 0.5f, height * 0.5f}};
 }
 
+color4 text_component::color() const {
+  return static_cast<color4>(color4_field_view(*cached_field(*this, color_field_, "color"_key)));
+}
+
 void text_component::set_font_name(const std::string& name) {
-  (*this)["font_name"_key] = name;
+  *ensured_field(*this, font_name_field_, "font_name"_key) = name;
   resolved_font_.reset();
 }
 
 font_asset* text_component::resolved_font(asset_manager& manager) {
   if (!resolved_font_) {
-    const auto& name = (*this)["font_name"_key].as<std::string>();
+    const auto& name = cached_field(*this, font_name_field_, "font_name"_key)->as<std::string>();
     if (name.empty())
       return nullptr;
     resolved_font_ = std::dynamic_pointer_cast<font_asset>(manager.find(name, "FontAsset"_key));

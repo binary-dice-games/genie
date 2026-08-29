@@ -72,7 +72,8 @@ void object::set_component(key_t class_key, dynamic_ptr comp) {
 }
 
 component* object::find_component(key_t class_key) const {
-  auto* comps = findField<dynamic_ptr>("components"_key);
+  field* comps_field = cached_field(*this, components_field_, "components"_key);
+  auto* comps = (comps_field && comps_field->is<dynamic_ptr>()) ? &comps_field->as<dynamic_ptr>() : nullptr;
   if (!comps || !*comps)
     return nullptr;
   auto* comp_field = (*comps)->findField<dynamic_ptr>(class_key);

@@ -66,6 +66,8 @@ class material_component : public component {
 
  private:
   std::shared_ptr<material_asset> resolved_material_;
+
+  mutable bison::field* material_name_field_ = nullptr;
 };
 
 /**
