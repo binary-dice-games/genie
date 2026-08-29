@@ -276,7 +276,7 @@ void particle_manager::step_scene(scene& sc, float dt) {
   std::unordered_set<key_t, key_t, key_t> seen_ids;
   sc.for_each_component<particle_emitter_component>(
       "ParticleEmitterComponent"_key, [&](layer&, object& obj, particle_emitter_component& emitter) {
-        key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+        key_t id = obj.id();
         seen_ids.insert(id);
         advance(id, obj, emitter, dt, sc, attractors, winds);
       });

@@ -210,7 +210,7 @@ dynamic hierarchy_window::on_set(const dynamic& patch) {
 
 void hierarchy_window::append_object_rows(std::vector<hierarchy_row>& rows, object& obj, key_t own_key,
                                            key_t layer_key, std::optional<object_ref> parent_object, int depth) {
-  auto id = obj.get_as<key_t>("id"_key, key_t{0U});
+  auto id = obj.id();
   auto name = obj.get_as<std::string>("name"_key, std::string{});
 
   std::vector<std::pair<key_t, object*>> children;

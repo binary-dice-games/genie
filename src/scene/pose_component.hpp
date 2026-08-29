@@ -27,8 +27,9 @@ namespace bdg::genie {
  *    via a real depth test instead of draw order. Unlike position/rotation/
  *    scale, this has no dedicated setter: it doesn't affect the XY culling
  *    AABB `layer`'s quad-tree tracks, so there's nothing to mark dirty --
- *    read/write it as a plain field, the same as `mesh_component`'s
- *    `width`/`height`.
+ *    write it as a plain field, the same as `mesh_component`'s
+ *    `width`/`height`; read it via the cached `depth()` accessor below,
+ *    which every render pass calls once per object per frame.
  *
  * Per the root [DESIGN.md](../../DESIGN.md#architectural-decisions)'s
  * vector-field decision, a vector-shaped value is always one field, not one
@@ -77,12 +78,25 @@ class pose_component : public component {
   /// @brief Same dirty-tracking contract as `set_position()`, for scale.
   void set_scale(float x, float y);
 
+  /// @brief Cached `get_as<float>("depth"_key, 0.0f)`. Read for every object
+  ///        carrying a `PoseComponent` on (nearly) every render pass -- see
+  ///        `component.hpp`'s "Hot field pointer cache" section.
+  float depth() const { return cached_field_or<float>(*this, depth_field_, bison::key_t{"depth"}, 0.0f); }
+
  private:
   /// @brief Looks up this component's owning object (via `component_owner`
   ///        userdata) and its owning layer (via `object_parent` userdata),
   ///        then calls `layer::mark_dirty()`. No-op if either link is
   ///        missing.
   void mark_owner_dirty() const;
+
+  // Hot field pointer cache (component.hpp) for local_transform()/depth()/
+  // the set_*() setters -- position/rotation/scale/depth are read or
+  // written on (nearly) every frame for every object in the scene.
+  mutable bison::field* position_field_ = nullptr;
+  mutable bison::field* rotation_field_ = nullptr;
+  mutable bison::field* scale_field_ = nullptr;
+  mutable bison::field* depth_field_ = nullptr;
 };
 
 /**

@@ -135,6 +135,16 @@ class object : public bison::cloneable_dynamic<object> {
   ///        `link_parents()` to have been called since the tree was last
   ///        structurally changed, or every object is treated as a root.
   transform2d world_transform() const;
+
+  /// @brief Cached `get_as<key_t>("id"_key, key_t{0U})`. Every per-frame
+  ///        manager (render, physics, particles, audio, animation, video)
+  ///        reads an object's stable id at least once per object per tick to
+  ///        key its own live-state map -- see `component.hpp`'s "Hot field
+  ///        pointer cache" section.
+  bison::key_t id() const { return cached_field_or<bison::key_t>(*this, id_field_, bison::key_t{"id"}, bison::key_t{}); }
+
+ private:
+  mutable bison::field* id_field_ = nullptr;
 };
 
 class layer;

@@ -103,6 +103,7 @@ TEST_F(SceneClassesTest, PoseComponentDepthDefaultsToZeroAndRoundTrips) {
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
   ASSERT_NE(pose, nullptr);
   EXPECT_FLOAT_EQ((*pose)["depth"_key].as<float>(), 0.0f);
+  EXPECT_FLOAT_EQ(pose->depth(), 0.0f);
 
   // Plain field write, no dirty-tracking to assert here (unlike
   // set_position()/set_rotation()/set_scale(): depth doesn't affect the XY
@@ -110,6 +111,30 @@ TEST_F(SceneClassesTest, PoseComponentDepthDefaultsToZeroAndRoundTrips) {
   // dirty -- see pose_component.hpp's doc comment).
   (*pose)["depth"_key] = 5.0f;
   EXPECT_FLOAT_EQ((*pose)["depth"_key].as<float>(), 5.0f);
+  // depth()'s cached field* was already resolved by the call above; a plain
+  // field write must still be visible through it (component.hpp's "Hot
+  // field pointer cache" -- the pointer, not the value, is what's cached).
+  EXPECT_FLOAT_EQ(pose->depth(), 5.0f);
+}
+
+TEST_F(SceneClassesTest, PoseComponentPositionRotationScaleCachedAccessorsSurviveWrites) {
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  ASSERT_NE(pose, nullptr);
+
+  // Warm the cached field* for each hot field before writing through it, so
+  // this actually exercises "the cache observes a later write" rather than
+  // "the first read happens to see the write."
+  (void)pose->local_transform();
+
+  pose->set_position(2.0f, -3.0f);
+  pose->set_rotation(1.5f);
+  pose->set_scale(4.0f, 0.5f);
+
+  auto t = pose->local_transform();
+  EXPECT_FLOAT_EQ(t.tx, 2.0f);
+  EXPECT_FLOAT_EQ(t.ty, -3.0f);
+  EXPECT_FLOAT_EQ(static_cast<genie::vec2>(genie::vec2_field_view((*pose)["scale"_key])).x, 4.0f);
+  EXPECT_FLOAT_EQ(static_cast<genie::vec2>(genie::vec2_field_view((*pose)["scale"_key])).y, 0.5f);
 }
 
 // ── mesh_component ───────────────────────────────────────────────────────────
@@ -119,6 +144,35 @@ TEST_F(SceneClassesTest, MeshComponentGridDefaultsToOneByOne) {
   ASSERT_NE(mesh, nullptr);
   EXPECT_EQ((*mesh)["grid_cols"_key].as<int32_t>(), 1);
   EXPECT_EQ((*mesh)["grid_rows"_key].as<int32_t>(), 1);
+  EXPECT_EQ(mesh->grid_cols(), 1);
+  EXPECT_EQ(mesh->grid_rows(), 1);
+  EXPECT_EQ(mesh->cell_count(), 1);
+}
+
+TEST_F(SceneClassesTest, MeshComponentCachedAccessorsSurviveWritesAfterFirstRead) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  ASSERT_NE(mesh, nullptr);
+
+  // Warm every cached field* before writing through it (see the identical
+  // pose_component test above for why).
+  EXPECT_EQ(mesh->cell_count(), 1);
+
+  (*mesh)["grid_cols"_key] = int32_t{2};
+  (*mesh)["grid_rows"_key] = int32_t{3};
+  (*mesh)["width"_key] = 4.0f;
+  (*mesh)["height"_key] = 6.0f;
+
+  EXPECT_EQ(mesh->grid_cols(), 2);
+  EXPECT_EQ(mesh->grid_rows(), 3);
+  EXPECT_FLOAT_EQ(mesh->width(), 4.0f);
+  EXPECT_FLOAT_EQ(mesh->height(), 6.0f);
+  EXPECT_EQ(mesh->cell_count(), 6);
+
+  genie::rect cell0 = mesh->local_cell_rect(0);
+  EXPECT_FLOAT_EQ(cell0.min.x, -2.0f);
+  EXPECT_FLOAT_EQ(cell0.min.y, -3.0f);
+  EXPECT_FLOAT_EQ(cell0.max.x, 0.0f);
+  EXPECT_FLOAT_EQ(cell0.max.y, -1.0f);
 }
 
 // ── material_component ───────────────────────────────────────────────────────
@@ -591,6 +645,23 @@ TEST_F(SceneClassesTest, CreateAssignsAUniqueNonZeroId) {
   EXPECT_NE(id_b.id, 0u);
   EXPECT_NE(id_a.id, id_b.id);
   EXPECT_EQ((*a)["name"_key].as<std::string>(), "A");
+  EXPECT_EQ(a->id(), id_a);
+  EXPECT_EQ(b->id(), id_b);
+}
+
+TEST_F(SceneClassesTest, ObjectIdCachedAccessorSurvivesAWriteAfterFirstRead) {
+  auto obj = genie::object::create("Solo");
+  ASSERT_NE(obj, nullptr);
+
+  // Warm object::id()'s cached field* before overwriting "id" through the
+  // plain field -- proves the cache stores the field*, not the value read
+  // the first time (component.hpp's "Hot field pointer cache").
+  bison::key_t original = obj->id();
+  EXPECT_NE(original.id, 0u);
+
+  bison::key_t replacement{original.id + 1};
+  (*obj)["id"_key] = replacement;
+  EXPECT_EQ(obj->id(), replacement);
 }
 
 // ── scene object index (find_object) ─────────────────────────────────────────

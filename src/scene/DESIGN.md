@@ -38,10 +38,14 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     safe because a freshly loaded/cloned `layer`'s quad-tree starts
     empty/dirty and rebuilds lazily on first query. Exposes a non-field C++
     helper `transform2d local_transform()` (not `const` -- `vec2_field_view`
-    needs a mutable `bison::field&`).
+    needs a mutable `bison::field&`). `depth()` is a cached read accessor
+    (see "Hot field pointer cache" below).
   - **`mesh_component`** — `grid_cols`/`grid_rows` (`int32_t`, default `1`;
     `>1` produces a grid of quads rather than a single quad), `width`/
-    `height` (world-space size of the full mesh).
+    `height` (world-space size of the full mesh). `cell_count()`/
+    `local_cell_rect()` read all four through cached accessors (`grid_cols()`/
+    `grid_rows()`/`width()`/`height()`) -- see "Hot field pointer cache"
+    below.
   - **`material_component`** — `std::string material_name`, a lookup name
     (not a `dynamic_ptr`) resolved lazily to a `material_asset*` via
     `asset_manager::find()` on first access and cached in a non-field C++
@@ -109,7 +113,30 @@ two remain C++-only.
   `add_child()`/`world_transform()` are each also exposed as bison methods
   (MIGRATION_PLAN.md step 7's public-API-surface audit) — `find_component()`
   returns the live component (shared ownership); `world_transform()` returns
-  its `transform2d` as `"m00"`/`"m01"`/`"m10"`/`"m11"`/`"tx"`/`"ty"`.
+  its `transform2d` as `"m00"`/`"m01"`/`"m10"`/`"m11"`/`"tx"`/`"ty"`. `id()`
+  is a cached read accessor for `"id"` (see "Hot field pointer cache" below)
+  -- every per-frame manager keys its own live-state map off it.
+
+### Hot field pointer cache
+
+`object`/every `component` subclass is walked once or more per frame by the
+render passes, `physics_manager`, `particle_manager`, etc. Fields read on
+(nearly) every visit -- `pose_component::"position"/"rotation"/"scale"/
+"depth"`, `mesh_component::"grid_cols"/"grid_rows"/"width"/"height"`,
+`object::"id"` -- go through `cached_field()`/`cached_field_or<T>()`/
+`ensured_field()` (`src/scene/component.hpp`), which cache the resolved
+`field*` in a `mutable bison::field*` member instead of re-resolving it via
+`findField()`/`get_as()`/`operator[]` on every call. Safe because
+`bison::dynamic` never erases a named-key field once created and its
+`fields_` map never invalidates existing entries' addresses on insert/erase
+of other keys, so a field's pointer is stable for its owning instance's
+lifetime once resolved -- mirrors `wish::ui_element`'s identical hot-field
+caching (`extern/wish/CLAUDE.md`'s "Performance: hot-path bison::dynamic
+field access" section), as free functions rather than members since both
+`component` and `object` need them and neither derives from the other. Only
+worth adding for a field genuinely read at real per-frame volume across
+(nearly) every instance of a class -- not for a field read once per call or
+from a cold/debug path.
 - **`class layer : public bison::cloneable_dynamic<layer>`** — `"objects"`
   field (nested `object` children; objects within one layer render in no
   particular guaranteed order — only layers themselves are depth-sorted),

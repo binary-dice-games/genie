@@ -13,24 +13,24 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 transform2d pose_component::local_transform() {
-  vec2 position = static_cast<vec2>(vec2_field_view((*this)["position"_key]));
-  float rotation = (*this)["rotation"_key].as<float>();
-  vec2 scale = static_cast<vec2>(vec2_field_view((*this)["scale"_key]));
+  vec2 position = static_cast<vec2>(vec2_field_view(*ensured_field(*this, position_field_, "position"_key)));
+  float rotation = ensured_field(*this, rotation_field_, "rotation"_key)->as<float>();
+  vec2 scale = static_cast<vec2>(vec2_field_view(*ensured_field(*this, scale_field_, "scale"_key)));
   return transform2d::from_trs(position, rotation, scale);
 }
 
 void pose_component::set_position(float x, float y) {
-  vec2_field_view((*this)["position"_key]) = vec2{x, y};
+  vec2_field_view(*ensured_field(*this, position_field_, "position"_key)) = vec2{x, y};
   mark_owner_dirty();
 }
 
 void pose_component::set_rotation(float radians) {
-  (*this)["rotation"_key] = radians;
+  *ensured_field(*this, rotation_field_, "rotation"_key) = radians;
   mark_owner_dirty();
 }
 
 void pose_component::set_scale(float x, float y) {
-  vec2_field_view((*this)["scale"_key]) = vec2{x, y};
+  vec2_field_view(*ensured_field(*this, scale_field_, "scale"_key)) = vec2{x, y};
   mark_owner_dirty();
 }
 

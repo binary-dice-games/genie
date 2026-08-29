@@ -315,7 +315,7 @@ void sync_pre_step(scene& sc, world_state& state) {
 
   sc.for_each_component<rigidbody_component>(
       "RigidbodyComponent"_key, [&](layer&, object& obj, rigidbody_component& rb) {
-        key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
+        key_t obj_id = obj.id();
         seen_body_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.bodies.find(obj_id);
@@ -327,7 +327,7 @@ void sync_pre_step(scene& sc, world_state& state) {
 
   sc.for_each_component<trigger_component>(
       "TriggerComponent"_key, [&](layer&, object& obj, trigger_component& tr) {
-        key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
+        key_t obj_id = obj.id();
         seen_trigger_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.triggers.find(obj_id);
@@ -377,7 +377,7 @@ void sync_pre_step(scene& sc, world_state& state) {
 void sync_post_step(scene& sc, world_state& state) {
   sc.for_each_component<rigidbody_component>(
       "RigidbodyComponent"_key, [&](layer&, object& obj, rigidbody_component& rb) {
-        key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
+        key_t obj_id = obj.id();
         auto it = state.bodies.find(obj_id);
         if (it == state.bodies.end())
           return;

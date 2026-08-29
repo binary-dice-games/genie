@@ -336,7 +336,7 @@ void audio_manager::tick(scene& sc) {
 
   std::unordered_set<key_t, key_t, key_t> seen_ids;
   sc.for_each_component<audio_source>("AudioSourceComponent"_key, [&](layer&, object& obj, audio_source& src) {
-    key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+    key_t id = obj.id();
     seen_ids.insert(id);
     start_or_update_source(id, obj, src);
   });

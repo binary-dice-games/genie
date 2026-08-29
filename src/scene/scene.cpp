@@ -138,7 +138,7 @@ void scene::reindex_objects() {
   object_index_.clear();
   for_each_layer_ordered([this](key_t, layer& lyr) {
     lyr.for_each_descendant([this](object& obj) {
-      auto id = obj.get_as<key_t>("id"_key, key_t{0U});
+      auto id = obj.id();
       if (id.id != 0U)
         object_index_[id] = &obj;
     });

@@ -21,6 +21,12 @@ namespace bdg::genie {
  *    produces a grid of quads rather than a single quad.
  *  - `"width"`/`"height"` (`float`, default `0`) -- world-space size of the
  *    full mesh.
+ *
+ * `grid_cols()`/`grid_rows()`/`width()`/`height()` below are cached
+ * accessors (`component.hpp`'s "Hot field pointer cache" section) -- every
+ * mesh cell of every object is read via `cell_count()`/`local_cell_rect()`
+ * on (nearly) every render/picking pass, so both route through them rather
+ * than `get_as()`.
  */
 class mesh_component : public component {
  public:
@@ -34,7 +40,19 @@ class mesh_component : public component {
     return result;
   }
 
-  /// @brief `"grid_cols" * "grid_rows"`, the number of mesh cells
+  /// @brief Cached `get_as<int32_t>("grid_cols"_key, 1)`.
+  int32_t grid_cols() const { return cached_field_or<int32_t>(*this, grid_cols_field_, bison::key_t{"grid_cols"}, 1); }
+
+  /// @brief Cached `get_as<int32_t>("grid_rows"_key, 1)`.
+  int32_t grid_rows() const { return cached_field_or<int32_t>(*this, grid_rows_field_, bison::key_t{"grid_rows"}, 1); }
+
+  /// @brief Cached `get_as<float>("width"_key, 0.0f)`.
+  float width() const { return cached_field_or<float>(*this, width_field_, bison::key_t{"width"}, 0.0f); }
+
+  /// @brief Cached `get_as<float>("height"_key, 0.0f)`.
+  float height() const { return cached_field_or<float>(*this, height_field_, bison::key_t{"height"}, 0.0f); }
+
+  /// @brief `grid_cols() * grid_rows()`, the number of mesh cells
   ///        `layer`'s quad-tree culling index (DESIGN.md §7.3) inserts one
   ///        entry per, for an `object` carrying this component.
   int cell_count() const;
@@ -46,6 +64,12 @@ class mesh_component : public component {
   ///        `grid_rows` equal cells. Composed with `object::world_transform()`
   ///        (via `transform2d::transform_rect()`) to get a cell's world AABB.
   rect local_cell_rect(int cell_index) const;
+
+ private:
+  mutable bison::field* grid_cols_field_ = nullptr;
+  mutable bison::field* grid_rows_field_ = nullptr;
+  mutable bison::field* width_field_ = nullptr;
+  mutable bison::field* height_field_ = nullptr;
 };
 
 /**
