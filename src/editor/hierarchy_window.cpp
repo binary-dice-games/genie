@@ -11,7 +11,7 @@
 #include "src/server/genie_context.hpp"
 #include "src/server/scene_manager.hpp"
 
-#include "src/bison/bison_print.hpp"
+#include "src/bison/bison_common.hpp"
 #include "src/rmi/shared/ids.hpp"
 
 #include <ui/ui_importer.hpp>
@@ -245,7 +245,6 @@ void hierarchy_window::refresh_from_scene(context& gs) {
   std::vector<hierarchy_row> rows;
   scene_ptr sc = gs.scene_manager ? gs.scene_manager->find(scene_name_) : nullptr;
   if (sc) {
-    auto names = build_display_dict();
     sc->for_each_layer_ordered([&](key_t layer_key, layer& lyr) {
       bool collapsed = collapsed_.count(layer_key) != 0;
       std::vector<std::pair<key_t, object*>> top_objects;
@@ -259,8 +258,8 @@ void hierarchy_window::refresh_from_scene(context& gs) {
       layer_row.depth = 0;
       layer_row.has_children = !top_objects.empty();
       layer_row.collapsed = collapsed;
-      auto name_it = names.find(layer_key.id);
-      std::string layer_name = name_it != names.end() ? name_it->second : ("Layer #" + std::to_string(layer_key.id));
+      auto layer_name_opt = lookup_registered_key_name(layer_key.id);
+      std::string layer_name = layer_name_opt ? *layer_name_opt : ("Layer #" + std::to_string(layer_key.id));
       layer_row.label = (layer_row.has_children ? (collapsed ? "> " : "v ") : "  ") + layer_name;
       rows.push_back(layer_row);
 
@@ -551,7 +550,6 @@ void hierarchy_window::populate_create_choices(context& gs) {
     auto lp = dynamic::getRegistry().rlock();
     auto ns_it = lp->find("genie"_key);
     if (ns_it != lp->end()) {
-      auto names = build_display_dict();
       for (auto& [klass_key, proto] : ns_it->second) {
         if (!proto || !class_inherits_from_object(ns_it->second, klass_key))
           continue;
@@ -560,8 +558,8 @@ void hierarchy_window::populate_create_choices(context& gs) {
         if (const auto* dn = (*proto)[dynamic::CLASS].findAttribute<DisplayName>())
           display = dn->name();
         if (display.empty()) {
-          auto it = names.find(klass_key.id);
-          display = it != names.end() ? it->second : ("#" + std::to_string(klass_key.id));
+          auto name = lookup_registered_key_name(klass_key.id);
+          display = name ? *name : ("#" + std::to_string(klass_key.id));
         }
 
         std::string category = "General";

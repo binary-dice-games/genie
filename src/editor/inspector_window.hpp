@@ -152,8 +152,7 @@ class inspector_window : public wish::form {
   ///        `"id"`) and anything a subclass adds (see `object.hpp`'s
   ///        "Subclassing for scripting/extension" doc comment).
   wish::ui_element_ptr build_object_section(context& gs, object& obj);
-  wish::ui_element_ptr build_component_section(context& gs, bison::key_t component_class, component& comp,
-                                                const std::unordered_map<bison::hash_t, std::string>& names);
+  wish::ui_element_ptr build_component_section(context& gs, bison::key_t component_class, component& comp);
   /// @brief Appends the material drill-down section's own row (a separator
   ///        `Label` plus an `object_inspector` over the resolved material's
   ///        fixed fields) to @p section_children, plus the hand-built

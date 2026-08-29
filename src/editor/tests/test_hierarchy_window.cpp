@@ -481,13 +481,21 @@ TEST_F(HierarchyWindowTest, DroppingARowOntoItsOwnDescendantIsANoOp) {
 }
 
 TEST_F(HierarchyWindowTest, ReparentGoesThroughEditorManagersUndoStack) {
-  click_create(); // row 1: A
-  deselect();
-  click_create(); // row 2: B
+  click_create(); // A (top-level)
+  auto a_id = ctx_->editor_manager->current_selection()->object_id;
+  deselect(); // so the next create is also top-level, not nested under A
+  click_create(); // B (top-level)
   auto b_id = ctx_->editor_manager->current_selection()->object_id;
   ASSERT_EQ(table_row_count(), 3u);
 
-  drop_onto_row(1, b_id); // B under A -- exactly one new undo entry
+  // A and B are both top-level siblings of the same layer, so their row
+  // order (rows 1 and 2) isn't guaranteed to match creation order -- see
+  // DroppingARowOntoAnotherObjectRowNestsItUnderTarget's own comment on why.
+  select_row(1);
+  bool row1_is_a = ctx_->editor_manager->current_selection()->object_id.id == a_id.id;
+  int32_t a_row = row1_is_a ? 1 : 2;
+
+  drop_onto_row(a_row, b_id); // B under A -- exactly one new undo entry
   ASSERT_TRUE(ctx_->editor_manager->can_undo());
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));

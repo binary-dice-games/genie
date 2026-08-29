@@ -9,16 +9,16 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 int mesh_component::cell_count() const {
-  int32_t cols = (*this)["grid_cols"_key].as<int32_t>(1);
-  int32_t rows = (*this)["grid_rows"_key].as<int32_t>(1);
+  int32_t cols = get_as<int32_t>("grid_cols"_key, 1);
+  int32_t rows = get_as<int32_t>("grid_rows"_key, 1);
   return static_cast<int>(cols) * static_cast<int>(rows);
 }
 
 rect mesh_component::local_cell_rect(int cell_index) const {
-  int32_t cols = (*this)["grid_cols"_key].as<int32_t>(1);
-  int32_t rows = (*this)["grid_rows"_key].as<int32_t>(1);
-  float width = (*this)["width"_key].as<float>(0.0f);
-  float height = (*this)["height"_key].as<float>(0.0f);
+  int32_t cols = get_as<int32_t>("grid_cols"_key, 1);
+  int32_t rows = get_as<int32_t>("grid_rows"_key, 1);
+  float width = get_as<float>("width"_key, 0.0f);
+  float height = get_as<float>("height"_key, 0.0f);
 
   int col = cell_index % cols;
   int row = cell_index / cols;

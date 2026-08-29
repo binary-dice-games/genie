@@ -79,8 +79,12 @@ TEST(GenieCppSessionTest, CreateAndDestroy) {
 
 TEST(GenieCppSessionTest, MoveConstructionTransfersOwnership) {
   genie::session s1;
+  // Declared before mgr so it is destroyed *after* mgr (C++ destroys
+  // locals in reverse declaration order): s2 ends up owning the live
+  // session handle below, and mgr's proxy must not outlive it.
+  genie::session s2;
   genie::object mgr = s1.find_manager("scene_manager");
-  genie::session s2 = std::move(s1);
+  s2 = std::move(s1);
   // The manager instance still belongs to the moved-to session; a further
   // operation on it must still succeed.
   genie::value snap = mgr.get();
@@ -119,7 +123,7 @@ TEST(GenieCppSessionTest, SceneRoundTrip) {
   genie::object scene_mgr = s.find_manager("scene_manager");
 
   genie::value create_params;
-  create_params["name"_key] = std::string{"Fixture"};
+  create_params.set_key("name"_key, "Fixture"_key);
   genie::value create_result = scene_mgr.call("create"_key, create_params);
   auto scene = create_result.get_object("scene"_key);
   ASSERT_TRUE(scene.has_value());
@@ -131,12 +135,12 @@ TEST(GenieCppSessionTest, SceneRoundTrip) {
   hero.set_key("id"_key, hero_id);
 
   genie::value add_object_params;
-  add_object_params["name"_key] = std::string{"Hero"};
+  add_object_params.set_key("name"_key, "Hero"_key);
   add_object_params.set_object("object"_key, hero);
   layer.call("add_object"_key, add_object_params);
 
   genie::value add_layer_params;
-  add_layer_params["name"_key] = std::string{"L"};
+  add_layer_params.set_key("name"_key, "L"_key);
   add_layer_params.set_object("layer"_key, layer);
   scene->call("add_layer"_key, add_layer_params);
   scene->call("reindex_objects"_key);
