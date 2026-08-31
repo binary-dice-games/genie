@@ -242,7 +242,7 @@ void register_layer() {
             dynamic result{key_t{0U}};
             for (std::size_t i = 0; i < cells.size(); ++i) {
               dynamic entry;
-              entry["object_id"_key] = cells[i].obj ? cells[i].obj->get_as<key_t>("id"_key, key_t{0U}) : key_t{0U};
+              entry["object_id"_key] = cells[i].obj ? cells[i].obj->id() : key_t{0U};
               entry["cell_index"_key] = int32_t{cells[i].cell_index};
               result[i] = std::make_shared<dynamic>(std::move(entry));
             }

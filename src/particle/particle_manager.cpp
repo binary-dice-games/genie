@@ -93,36 +93,36 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
     track.rng = seeded_rng(id.id);
   }
 
-  bool playing = emitter.get_as<bool>("playing"_key, true);
+  bool playing = emitter.playing();
   if (playing) {
     track.drained_event_fired = false;
 
-    float spawn_rate = std::max(emitter.get_as<float>("spawn_rate"_key, 10.0f), 0.0f);
-    int32_t max_particles = std::max(emitter.get_as<int32_t>("max_particles"_key, 500), 0);
+    float spawn_rate = std::max(emitter.spawn_rate(), 0.0f);
+    int32_t max_particles = std::max(emitter.max_particles(), 0);
     track.spawn_accumulator += spawn_rate * dt;
     while (track.spawn_accumulator >= 1.0f && static_cast<int32_t>(track.particles.size()) < max_particles) {
       track.spawn_accumulator -= 1.0f;
 
       transform2d world = obj.world_transform();
       vec2 base_dir = world.apply_vector({1.0f, 0.0f}).normalized();
-      float spread = emitter.get_as<float>("initial_direction_spread_degrees"_key, 0.0f);
+      float spread = emitter.initial_direction_spread_degrees();
       vec2 dir = spread != 0.0f ? rotate_direction(base_dir, track.rng.next_float(-spread * 0.5f, spread * 0.5f))
                                  : base_dir;
-      float speed = track.rng.next(as_vector<vec2>(emitter["initial_speed"_key]));
+      float speed = track.rng.next(emitter.initial_speed());
 
       // One shared f interpolates all four tint channels together, rather
       // than four independent draws -- keeps tint_min/tint_max a meaningful
       // line through color space (see the field's doc comment).
       float tint_f = track.rng.next_float(0.0f, 1.0f);
-      color4 tint_min = as_vector<color4>(emitter["tint_min"_key]);
-      color4 tint_max = as_vector<color4>(emitter["tint_max"_key]);
+      color4 tint_min = emitter.tint_min();
+      color4 tint_max = emitter.tint_max();
 
       live_particle p;
       p.position = {world.tx, world.ty};
       p.velocity = dir * speed;
       p.age = 0.0f;
-      p.life = std::max(track.rng.next(as_vector<vec2>(emitter["life"_key])), 0.0f);
-      p.size = track.rng.next(as_vector<vec2>(emitter["size"_key]));
+      p.life = std::max(track.rng.next(emitter.life()), 0.0f);
+      p.size = track.rng.next(emitter.size());
       p.base_tint = tint_min + (tint_max - tint_min) * tint_f;
       p.display_tint = p.base_tint; // Refined below by tint_curve once age advances.
       track.particles.push_back(p);
@@ -134,20 +134,20 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
   // particle's own age, only on the emitter's static config, so hoisting it
   // out of the aging loop below avoids a redundant atlas lookup per particle.
   std::vector<std::string> frames;
-  std::string sprite_animation = emitter.get_as<std::string>("sprite_animation"_key, "");
+  const std::string& sprite_animation = emitter.sprite_animation();
   if (!sprite_animation.empty() && assets_) {
     if (atlas_asset* atlas = emitter.resolved_atlas(*assets_))
       frames = atlas->animation_frame_names(emitter.base_name(), sprite_animation);
   }
-  float_curve frame_curve(as_array<vec2>(emitter["frame_curve"_key]), curve_interpolation::step);
-  color4_curve tint_curve(as_array<color_curve_key>(emitter["tint_curve"_key]), curve_interpolation::linear);
+  float_curve frame_curve(emitter.frame_curve(), curve_interpolation::step);
+  color4_curve tint_curve(emitter.tint_curve(), curve_interpolation::linear);
 
   // Bounds/collision config, read once per emitter per tick like the curves
   // above, not per particle.
-  rect bounds = as_vector<rect>(emitter["bounds"_key]);
-  key_t bounds_mode = emitter.get_as<key_t>("bounds_mode"_key, "Kill"_key);
-  bool collide_with_geometry = emitter.get_as<bool>("collide_with_geometry"_key, false);
-  float collision_bounce = emitter.get_as<float>("collision_bounce"_key, 0.5f);
+  rect bounds = emitter.bounds();
+  key_t bounds_mode = emitter.bounds_mode();
+  bool collide_with_geometry = emitter.collide_with_geometry();
+  float collision_bounce = emitter.collision_bounce();
 
   for (size_t i = 0; i < track.particles.size();) {
     live_particle& p = track.particles[i];
@@ -255,11 +255,11 @@ void particle_manager::step_scene(scene& sc, float dt) {
         transform2d world = obj.world_transform();
         live_attractor a;
         a.point = {world.tx, world.ty};
-        a.strength = att.get_as<float>("strength"_key, 100.0f);
-        a.falloff_radius = std::max(att.get_as<float>("falloff_radius"_key, 200.0f), 0.0f);
-        a.is_line = att.get_as<key_t>("shape"_key, "Point"_key).id == "Line"_key.id;
+        a.strength = att.strength();
+        a.falloff_radius = std::max(att.falloff_radius(), 0.0f);
+        a.is_line = att.shape().id == "Line"_key.id;
         if (a.is_line) {
-          float length = att.get_as<float>("length"_key, 200.0f);
+          float length = att.length();
           a.line_end = a.point + world.apply_vector({1.0f, 0.0f}).normalized() * length;
         }
         attractors.push_back(a);
@@ -267,16 +267,16 @@ void particle_manager::step_scene(scene& sc, float dt) {
   sc.for_each_component<particle_force_field_component>(
       "ParticleForceFieldComponent"_key, [&](layer&, object&, particle_force_field_component& wind) {
         live_wind w;
-        w.direction = as_vector<vec2>(wind["direction"_key]).normalized();
-        w.strength = wind.get_as<float>("strength"_key, 50.0f);
-        w.turbulence = wind.get_as<float>("turbulence"_key, 0.0f);
+        w.direction = wind.direction().normalized();
+        w.strength = wind.strength();
+        w.turbulence = wind.turbulence();
         winds.push_back(w);
       });
 
   std::unordered_set<key_t, key_t, key_t> seen_ids;
   sc.for_each_component<particle_emitter_component>(
       "ParticleEmitterComponent"_key, [&](layer&, object& obj, particle_emitter_component& emitter) {
-        key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+        key_t id = obj.id();
         seen_ids.insert(id);
         advance(id, obj, emitter, dt, sc, attractors, winds);
       });

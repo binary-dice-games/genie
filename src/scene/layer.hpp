@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/scene/component.hpp"
 #include "src/scene/object.hpp"
 #include "src/spatial/quad_tree.hpp"
 
@@ -63,6 +64,12 @@ struct mesh_cell_ref {
 class layer : public bison::cloneable_dynamic<layer> {
  public:
   explicit layer(bison::dynamic&& base) : cloneable_dynamic(std::move(base)) {}
+
+  /// @brief Cached `get_as<bool>("visible"_key, true)`. Every render pass
+  ///        (forward, deferred, picking, text/particle overlays) and
+  ///        `nav_manager::bake()` check this once per layer per frame --
+  ///        see `component.hpp`'s "Hot field pointer cache" section.
+  bool visible() const { return cached_field_or<bool>(*this, visible_field_, bison::key_t{"visible"}, true); }
 
   /// @brief Attach or replace a named child object, then re-run
   ///        `link_objects()` so the new subtree knows this layer as its
@@ -179,6 +186,8 @@ class layer : public bison::cloneable_dynamic<layer> {
   std::unordered_map<object*, std::vector<entry_id>> object_entries_;
   std::unordered_set<object*> dirty_objects_;
   bool built_ = false;
+
+  mutable bison::field* visible_field_ = nullptr;
 
   // One component_index_ entry: the component instance plus its owning
   // object, captured together at rebuild_component_index() time -- not

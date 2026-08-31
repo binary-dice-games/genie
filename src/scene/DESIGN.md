@@ -38,10 +38,14 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     safe because a freshly loaded/cloned `layer`'s quad-tree starts
     empty/dirty and rebuilds lazily on first query. Exposes a non-field C++
     helper `transform2d local_transform()` (not `const` -- `vec2_field_view`
-    needs a mutable `bison::field&`).
+    needs a mutable `bison::field&`). `depth()` is a cached read accessor
+    (see "Hot field pointer cache" below).
   - **`mesh_component`** — `grid_cols`/`grid_rows` (`int32_t`, default `1`;
     `>1` produces a grid of quads rather than a single quad), `width`/
-    `height` (world-space size of the full mesh).
+    `height` (world-space size of the full mesh). `cell_count()`/
+    `local_cell_rect()` read all four through cached accessors (`grid_cols()`/
+    `grid_rows()`/`width()`/`height()`) -- see "Hot field pointer cache"
+    below.
   - **`material_component`** — `std::string material_name`, a lookup name
     (not a `dynamic_ptr`) resolved lazily to a `material_asset*` via
     `asset_manager::find()` on first access and cached in a non-field C++
@@ -109,7 +113,61 @@ two remain C++-only.
   `add_child()`/`world_transform()` are each also exposed as bison methods
   (MIGRATION_PLAN.md step 7's public-API-surface audit) — `find_component()`
   returns the live component (shared ownership); `world_transform()` returns
-  its `transform2d` as `"m00"`/`"m01"`/`"m10"`/`"m11"`/`"tx"`/`"ty"`.
+  its `transform2d` as `"m00"`/`"m01"`/`"m10"`/`"m11"`/`"tx"`/`"ty"`. `id()`
+  is a cached read accessor for `"id"` (see "Hot field pointer cache" below)
+  -- every per-frame manager keys its own live-state map off it.
+
+### Hot field pointer cache
+
+`object`/every `component` subclass is walked once or more per frame by the
+render passes and the per-frame managers (`physics_manager`, `audio_manager`,
+`animation_manager`, `video_manager`, `particle_manager`, `nav_manager`).
+Fields read on (nearly) every visit go through `cached_field()`/
+`cached_field_or<T>()`/`ensured_field()` (`src/scene/component.hpp`), which
+cache the resolved `field*` in a `mutable bison::field*` member instead of
+re-resolving it via `findField()`/`get_as()`/`operator[]` on every call.
+Covered so far: `object::"id"` and its `"components"` collection field (the
+latter cached inside `find_component()`, called at least once per ancestor
+per object per frame via `world_transform()`'s recursive walk);
+`layer::"visible"`; `pose_component::"position"/"rotation"/"scale"/"depth"`;
+`mesh_component::"grid_cols"/"grid_rows"/"width"/"height"`;
+`rigidbody_component`'s Box2D material/body fields plus `"velocity"`/
+`"pending_velocity"`/`"velocity_request_id"`/`"pending_impulse"`/
+`"impulse_request_id"` (re-read/written every fixed physics sub-step, not
+just at body creation -- `"body_type"`/`"shape"`/`"width"`/`"height"`/
+`"radius"` stay plain `get_as()`, read only once at creation);
+`audio_source`/`audio_listener`/`video_component`'s per-tick playback/
+spatialization fields (mirroring each other's `set_play_state()` pattern);
+`animated_mesh_component`/`light_component`/`text_component`'s per-frame
+render fields (`"color"`, `"animation"`/`"playing"`/`"loop"`/`"iterations"`/
+`"frame_rate"`, `"light_type"`/`"intensity"`/`"range"`, `"text"`); every
+`*_component::"material_name"/"sound_name"/"font_name"/"video_name"/"image"`
+lookup-name field feeding a `resolved_*()` cache; `particle_emitter_component`'s
+per-emitter-per-tick fields plus its per-*spawn* range fields (`"initial_
+speed"`/`"tint_min"`/`"tint_max"`/`"life"`/`"size"`/`"initial_direction_
+spread_degrees"` -- read once per particle spawned, not just once per tick);
+`particle_attractor_component`/`particle_force_field_component`'s per-tick
+force fields; `nav_blocking_component::"blocking"` (read every `nav_manager`
+tick, unlike its sibling `"shape"`/`"width"`/`"height"`/`"radius"` fields,
+which `nav_manager.cpp`'s `shape_world_aabb()`/`point_in_shape_local()` read
+generically off a `const bison::dynamic&` shared with `nav_terrain_component`/
+`rigidbody_component` -- not worth a typed split for that one hot caller).
+
+Safe because `bison::dynamic` never erases a named-key field once created and
+its `fields_` map never invalidates existing entries' addresses on insert/
+erase of other keys, so a field's pointer is stable for its owning instance's
+lifetime once resolved -- mirrors `wish::ui_element`'s identical hot-field
+caching (`extern/wish/CLAUDE.md`'s "Performance: hot-path bison::dynamic
+field access" section), as free functions rather than members since more
+than one unrelated class hierarchy here needs them (every `component`
+subclass, `object`, `layer`), none of which derive from each other. Only
+worth adding for a field genuinely read at real per-frame (or per-spawn)
+volume across (nearly) every instance of a class -- not for a field read
+once per call, from a cold/debug or editor-interaction path (e.g. the
+transform gizmo's drag-start/drag-commit handlers in `genie_ui_renderer.cpp`,
+each a one-shot read per user action), or for a field resolved generically
+off a `const bison::dynamic&` shared across component types with only one
+hot caller.
 - **`class layer : public bison::cloneable_dynamic<layer>`** — `"objects"`
   field (nested `object` children; objects within one layer render in no
   particular guaranteed order — only layers themselves are depth-sorted),

@@ -9,6 +9,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/font_asset.hpp"
+#include "src/math/color.hpp"
 #include "src/math/rect.hpp"
 #include "src/scene/component.hpp"
 
@@ -44,6 +45,13 @@ namespace bdg::genie {
  * caching the result in a non-serialized, non-cloned C++ member
  * (`resolved_font_`), invalidated by `set_font_name()` -- mirrors
  * `material_component::resolved_material()` exactly.
+ *
+ * `text()`/`color()` are cached read accessors (`component.hpp`'s "Hot
+ * field pointer cache" section), as are `"width"`/`"height"` internally for
+ * `local_rect()` -- the text overlay render pass reads all of them from
+ * every visible TextComponent every frame. `"font_name"` stays a plain
+ * field access in `resolved_font()`/`set_font_name()`: it's read once per
+ * name change, not once per frame.
  */
 class text_component : public component {
  public:
@@ -74,8 +82,22 @@ class text_component : public component {
   ///         `manager` has no matching entry.
   font_asset* resolved_font(asset_manager& manager);
 
+  /// @brief Cached `get_as<std::string>("text"_key, "")`. Returns a
+  ///        reference into the cached field's own storage -- no copy, same
+  ///        as `animated_mesh_component::base_name()`'s pattern -- since
+  ///        `"text"` is always a registered default and thus never absent.
+  const std::string& text() const { return cached_field(*this, text_field_, bison::key_t{"text"})->as<std::string>(); }
+  /// @brief Cached read of `"color"` via `color4_field_view`.
+  color4 color() const;
+
  private:
   std::shared_ptr<font_asset> resolved_font_;
+
+  mutable bison::field* font_name_field_ = nullptr;
+  mutable bison::field* width_field_ = nullptr;
+  mutable bison::field* height_field_ = nullptr;
+  mutable bison::field* text_field_ = nullptr;
+  mutable bison::field* color_field_ = nullptr;
 };
 
 /**

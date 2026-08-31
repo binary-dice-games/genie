@@ -113,7 +113,12 @@ class object : public bison::cloneable_dynamic<object> {
   void set_component(bison::key_t class_key, bison::dynamic_ptr comp);
 
   /// @brief Look up a previously attached component by its registered
-  ///        class.
+  ///        class. Caches this object's own `"components"` field pointer
+  ///        (`component.hpp`'s "Hot field pointer cache" section) -- called
+  ///        at least once per ancestor per object per frame via
+  ///        `world_transform()`'s recursive walk, on top of every direct
+  ///        `find_component()` call site across the render passes and
+  ///        per-frame managers.
   /// @return The component, or `nullptr` if none is attached under
   ///         @p class_key.
   component* find_component(bison::key_t class_key) const;
@@ -135,6 +140,17 @@ class object : public bison::cloneable_dynamic<object> {
   ///        `link_parents()` to have been called since the tree was last
   ///        structurally changed, or every object is treated as a root.
   transform2d world_transform() const;
+
+  /// @brief Cached `get_as<key_t>("id"_key, key_t{0U})`. Every per-frame
+  ///        manager (render, physics, particles, audio, animation, video)
+  ///        reads an object's stable id at least once per object per tick to
+  ///        key its own live-state map -- see `component.hpp`'s "Hot field
+  ///        pointer cache" section.
+  bison::key_t id() const { return cached_field_or<bison::key_t>(*this, id_field_, bison::key_t{"id"}, bison::key_t{}); }
+
+ private:
+  mutable bison::field* id_field_ = nullptr;
+  mutable bison::field* components_field_ = nullptr;
 };
 
 class layer;

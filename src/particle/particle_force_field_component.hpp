@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
 
 namespace bdg::genie {
@@ -32,6 +33,11 @@ namespace bdg::genie {
  * source re-evaluated fresh every tick from its own fields, the same
  * "stateless, not tracked across ticks" principle
  * `particle_attractor_component` follows.
+ *
+ * `direction()`/`strength()`/`turbulence()` are cached read accessors
+ * (`component.hpp`'s "Hot field pointer cache" section) --
+ * `particle_manager::step_scene()` re-reads all of them from every
+ * ParticleForceFieldComponent every tick.
  */
 class particle_force_field_component : public component {
  public:
@@ -46,6 +52,20 @@ class particle_force_field_component : public component {
     clone_into(*result);
     return result;
   }
+
+  /// @brief Cached read of `"direction"` via `as_vector<vec2>`.
+  vec2 direction() const;
+  /// @brief Cached `get_as<float>("strength"_key, 50.0f)`.
+  float strength() const { return cached_field_or<float>(*this, strength_field_, bison::key_t{"strength"}, 50.0f); }
+  /// @brief Cached `get_as<float>("turbulence"_key, 0.0f)`.
+  float turbulence() const {
+    return cached_field_or<float>(*this, turbulence_field_, bison::key_t{"turbulence"}, 0.0f);
+  }
+
+ private:
+  mutable bison::field* direction_field_ = nullptr;
+  mutable bison::field* strength_field_ = nullptr;
+  mutable bison::field* turbulence_field_ = nullptr;
 };
 
 /**

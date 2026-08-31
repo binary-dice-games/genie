@@ -9,23 +9,21 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 int mesh_component::cell_count() const {
-  int32_t cols = get_as<int32_t>("grid_cols"_key, 1);
-  int32_t rows = get_as<int32_t>("grid_rows"_key, 1);
-  return static_cast<int>(cols) * static_cast<int>(rows);
+  return static_cast<int>(grid_cols()) * static_cast<int>(grid_rows());
 }
 
 rect mesh_component::local_cell_rect(int cell_index) const {
-  int32_t cols = get_as<int32_t>("grid_cols"_key, 1);
-  int32_t rows = get_as<int32_t>("grid_rows"_key, 1);
-  float width = get_as<float>("width"_key, 0.0f);
-  float height = get_as<float>("height"_key, 0.0f);
+  int32_t cols = grid_cols();
+  int32_t rows = grid_rows();
+  float w = width();
+  float h = height();
 
   int col = cell_index % cols;
   int row = cell_index / cols;
-  float cell_w = width / static_cast<float>(cols);
-  float cell_h = height / static_cast<float>(rows);
+  float cell_w = w / static_cast<float>(cols);
+  float cell_h = h / static_cast<float>(rows);
 
-  vec2 origin{-width * 0.5f + static_cast<float>(col) * cell_w, -height * 0.5f + static_cast<float>(row) * cell_h};
+  vec2 origin{-w * 0.5f + static_cast<float>(col) * cell_w, -h * 0.5f + static_cast<float>(row) * cell_h};
   return rect{origin, {origin.x + cell_w, origin.y + cell_h}};
 }
 

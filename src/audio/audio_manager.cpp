@@ -330,13 +330,12 @@ void audio_manager::tick(scene& sc) {
     vec2 fwd = audio_listener::forward(world);
     ma_engine_listener_set_position(&impl_->engine, 0, world.tx, world.ty, 0.0f);
     ma_engine_listener_set_direction(&impl_->engine, 0, fwd.x, fwd.y, 0.0f);
-    float master_volume = listener_comp->get_as<float>("master_volume"_key, 1.0f);
-    ma_sound_group_set_volume(&impl_->spatial_group, master_volume);
+    ma_sound_group_set_volume(&impl_->spatial_group, listener_comp->master_volume());
   }
 
   std::unordered_set<key_t, key_t, key_t> seen_ids;
   sc.for_each_component<audio_source>("AudioSourceComponent"_key, [&](layer&, object& obj, audio_source& src) {
-    key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+    key_t id = obj.id();
     seen_ids.insert(id);
     start_or_update_source(id, obj, src);
   });
@@ -363,11 +362,11 @@ void audio_manager::tick(scene& sc) {
 }
 
 void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& src) {
-  key_t play_state = src.get_as<key_t>("play_state"_key, "stopped"_key);
-  auto request_id = src.get_as<std::int32_t>("play_request_id"_key, 0);
-  bool autoplay = src.get_as<bool>("autoplay"_key, false);
-  bool loop = src.get_as<bool>("loop"_key, false);
-  float volume = src.get_as<float>("volume"_key, 1.0f);
+  key_t play_state = src.play_state();
+  auto request_id = src.play_request_id();
+  bool autoplay = src.autoplay();
+  bool loop = src.loop();
+  float volume = src.volume();
 
   auto it = impl_->live_sources.find(id);
 
@@ -394,9 +393,9 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
       return;
     }
 
-    ma_sound_set_attenuation_model(&live.sound, attenuation_model_of(src.get_as<key_t>("attenuation_model"_key, "Inverse"_key)));
-    ma_sound_set_min_distance(&live.sound, src.get_as<float>("min_distance"_key, 1.0f));
-    ma_sound_set_max_distance(&live.sound, src.get_as<float>("max_distance"_key, 1000.0f));
+    ma_sound_set_attenuation_model(&live.sound, attenuation_model_of(src.attenuation_model()));
+    ma_sound_set_min_distance(&live.sound, src.min_distance());
+    ma_sound_set_max_distance(&live.sound, src.max_distance());
     ma_sound_set_volume(&live.sound, volume);
     ma_sound_set_looping(&live.sound, loop);
     transform2d world = obj.world_transform();
@@ -407,7 +406,7 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
     live.last_request_id = request_id;
 
     if (never_seen_autoplay)
-      src["play_state"_key] = "playing"_key;
+      src.set_play_state("playing"_key);
     return;
   }
 
@@ -439,9 +438,9 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
 
   ma_sound_set_volume(&live.sound, volume);
   ma_sound_set_looping(&live.sound, loop);
-  ma_sound_set_attenuation_model(&live.sound, attenuation_model_of(src.get_as<key_t>("attenuation_model"_key, "Inverse"_key)));
-  ma_sound_set_min_distance(&live.sound, src.get_as<float>("min_distance"_key, 1.0f));
-  ma_sound_set_max_distance(&live.sound, src.get_as<float>("max_distance"_key, 1000.0f));
+  ma_sound_set_attenuation_model(&live.sound, attenuation_model_of(src.attenuation_model()));
+  ma_sound_set_min_distance(&live.sound, src.min_distance());
+  ma_sound_set_max_distance(&live.sound, src.max_distance());
   transform2d world = obj.world_transform();
   ma_sound_set_position(&live.sound, world.tx, world.ty, 0.0f);
 
@@ -451,7 +450,7 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
   if (!loop && ma_sound_at_end(&live.sound)) {
     ma_sound_uninit(&live.sound);
     impl_->live_sources.erase(it);
-    src["play_state"_key] = "stopped"_key;
+    src.set_play_state("stopped"_key);
   }
 }
 

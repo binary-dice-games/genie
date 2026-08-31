@@ -11,13 +11,25 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void rigidbody_component::set_linear_velocity(float x, float y) {
-  vec2_field_view((*this)["pending_velocity"_key]) = vec2{x, y};
-  (*this)["velocity_request_id"_key] = (*this)["velocity_request_id"_key].as<std::int32_t>() + 1;
+  vec2_field_view(*ensured_field(*this, pending_velocity_field_, "pending_velocity"_key)) = vec2{x, y};
+  *ensured_field(*this, velocity_request_id_field_, "velocity_request_id"_key) = velocity_request_id() + 1;
 }
 
 void rigidbody_component::apply_linear_impulse(float x, float y) {
-  vec2_field_view((*this)["pending_impulse"_key]) = vec2{x, y};
-  (*this)["impulse_request_id"_key] = (*this)["impulse_request_id"_key].as<std::int32_t>() + 1;
+  vec2_field_view(*ensured_field(*this, pending_impulse_field_, "pending_impulse"_key)) = vec2{x, y};
+  *ensured_field(*this, impulse_request_id_field_, "impulse_request_id"_key) = impulse_request_id() + 1;
+}
+
+void rigidbody_component::observe_velocity(float x, float y) {
+  vec2_field_view(*ensured_field(*this, velocity_field_, "velocity"_key)) = vec2{x, y};
+}
+
+vec2 rigidbody_component::pending_velocity() const {
+  return static_cast<vec2>(vec2_field_view(*cached_field(*this, pending_velocity_field_, "pending_velocity"_key)));
+}
+
+vec2 rigidbody_component::pending_impulse() const {
+  return static_cast<vec2>(vec2_field_view(*cached_field(*this, pending_impulse_field_, "pending_impulse"_key)));
 }
 
 void register_rigidbody_component() {

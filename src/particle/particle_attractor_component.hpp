@@ -36,6 +36,11 @@ namespace bdg::genie {
  * source re-evaluated fresh every tick from its own fields and world
  * transform; `particle_manager` never tracks attractors across ticks the
  * way it tracks emitters' live particle pools.
+ *
+ * `shape()`/`strength()`/`falloff_radius()`/`length()` are cached read
+ * accessors (`component.hpp`'s "Hot field pointer cache" section) --
+ * `particle_manager::step_scene()` re-reads all of them from every
+ * ParticleAttractorComponent every tick.
  */
 class particle_attractor_component : public component {
  public:
@@ -49,6 +54,25 @@ class particle_attractor_component : public component {
     clone_into(*result);
     return result;
   }
+
+  /// @brief Cached `get_as<key_t>("shape"_key, "Point"_key)`.
+  bison::key_t shape() const {
+    return cached_field_or<bison::key_t>(*this, shape_field_, bison::key_t{"shape"}, bison::key_t{"Point"});
+  }
+  /// @brief Cached `get_as<float>("strength"_key, 100.0f)`.
+  float strength() const { return cached_field_or<float>(*this, strength_field_, bison::key_t{"strength"}, 100.0f); }
+  /// @brief Cached `get_as<float>("falloff_radius"_key, 200.0f)`.
+  float falloff_radius() const {
+    return cached_field_or<float>(*this, falloff_radius_field_, bison::key_t{"falloff_radius"}, 200.0f);
+  }
+  /// @brief Cached `get_as<float>("length"_key, 200.0f)`.
+  float length() const { return cached_field_or<float>(*this, length_field_, bison::key_t{"length"}, 200.0f); }
+
+ private:
+  mutable bison::field* shape_field_ = nullptr;
+  mutable bison::field* strength_field_ = nullptr;
+  mutable bison::field* falloff_radius_field_ = nullptr;
+  mutable bison::field* length_field_ = nullptr;
 };
 
 /**

@@ -11,6 +11,8 @@
 #include "src/assets/video_asset.hpp"
 #include "src/scene/component.hpp"
 
+#include <cstdint>
+
 #include <memory>
 #include <string>
 
@@ -78,6 +80,12 @@ namespace bdg::genie {
  * thread, decoded-frame queue, and GPU texture (DESIGN.md §21's rationale,
  * identical to `audio_source`'s/`animated_mesh_component`'s own "component
  * holds zero live engine state" convention).
+ *
+ * `play_state()`/`play_request_id()`/`autoplay()`/`loop()`/`volume()`/
+ * `muted()`/`attenuation_model()`/`min_distance()`/`max_distance()`/
+ * `channel_layout()` are cached read accessors (`component.hpp`'s "Hot
+ * field pointer cache" section) -- `video_manager::start_or_update_track()`
+ * re-reads all ten from every VideoComponent on every tick.
  */
 class video_component : public component {
  public:
@@ -116,8 +124,61 @@ class video_component : public component {
   /// @brief Stop playback: sets `"play_state"` to `"stopped"_key`.
   void stop();
 
+  /// @brief Cached write of `"play_state"`, shared by `play()`/`pause()`/
+  ///        `stop()` and by `video_manager`'s own tick (the one place a
+  ///        plain field write happens outside those methods -- mirrors
+  ///        `audio_source::set_play_state()`).
+  void set_play_state(bison::key_t state);
+
+  /// @brief Cached `get_as<key_t>("play_state"_key, "stopped"_key)`.
+  bison::key_t play_state() const {
+    return cached_field_or<bison::key_t>(*this, play_state_field_, bison::key_t{"play_state"}, bison::key_t{"stopped"});
+  }
+  /// @brief Cached `get_as<int32_t>("play_request_id"_key, 0)`.
+  std::int32_t play_request_id() const {
+    return cached_field_or<std::int32_t>(*this, play_request_id_field_, bison::key_t{"play_request_id"}, 0);
+  }
+  /// @brief Cached `get_as<bool>("autoplay"_key, false)`.
+  bool autoplay() const { return cached_field_or<bool>(*this, autoplay_field_, bison::key_t{"autoplay"}, false); }
+  /// @brief Cached `get_as<bool>("loop"_key, false)`.
+  bool loop() const { return cached_field_or<bool>(*this, loop_field_, bison::key_t{"loop"}, false); }
+  /// @brief Cached `get_as<float>("volume"_key, 1.0f)`.
+  float volume() const { return cached_field_or<float>(*this, volume_field_, bison::key_t{"volume"}, 1.0f); }
+  /// @brief Cached `get_as<bool>("muted"_key, false)`.
+  bool muted() const { return cached_field_or<bool>(*this, muted_field_, bison::key_t{"muted"}, false); }
+  /// @brief Cached `get_as<key_t>("attenuation_model"_key, "Inverse"_key)`.
+  bison::key_t attenuation_model() const {
+    return cached_field_or<bison::key_t>(
+        *this, attenuation_model_field_, bison::key_t{"attenuation_model"}, bison::key_t{"Inverse"});
+  }
+  /// @brief Cached `get_as<float>("min_distance"_key, 1.0f)`.
+  float min_distance() const {
+    return cached_field_or<float>(*this, min_distance_field_, bison::key_t{"min_distance"}, 1.0f);
+  }
+  /// @brief Cached `get_as<float>("max_distance"_key, 1000.0f)`.
+  float max_distance() const {
+    return cached_field_or<float>(*this, max_distance_field_, bison::key_t{"max_distance"}, 1000.0f);
+  }
+  /// @brief Cached `get_as<key_t>("channel_layout"_key, "None"_key)`.
+  bison::key_t channel_layout() const {
+    return cached_field_or<bison::key_t>(
+        *this, channel_layout_field_, bison::key_t{"channel_layout"}, bison::key_t{"None"});
+  }
+
  private:
   std::shared_ptr<video_asset> resolved_video_;
+
+  mutable bison::field* video_name_field_ = nullptr;
+  mutable bison::field* play_state_field_ = nullptr;
+  mutable bison::field* play_request_id_field_ = nullptr;
+  mutable bison::field* autoplay_field_ = nullptr;
+  mutable bison::field* loop_field_ = nullptr;
+  mutable bison::field* volume_field_ = nullptr;
+  mutable bison::field* muted_field_ = nullptr;
+  mutable bison::field* attenuation_model_field_ = nullptr;
+  mutable bison::field* min_distance_field_ = nullptr;
+  mutable bison::field* max_distance_field_ = nullptr;
+  mutable bison::field* channel_layout_field_ = nullptr;
 };
 
 /**

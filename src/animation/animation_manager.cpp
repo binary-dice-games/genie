@@ -54,7 +54,7 @@ void animation_manager::fire_event(object& obj, key_t id, const std::string& ani
 }
 
 void animation_manager::advance(key_t id, object& obj, animated_mesh_component& anim, float dt) {
-  std::string animation = anim.get_as<std::string>("animation"_key, "");
+  std::string animation = anim.animation();
 
   auto [it, inserted] = tracks_.try_emplace(id);
   anim_track& track = it->second;
@@ -84,11 +84,11 @@ void animation_manager::advance(key_t id, object& obj, animated_mesh_component& 
     return; // Atlas not resolved yet, or the animation has no frames.
   }
 
-  bool playing = anim.get_as<bool>("playing"_key, true);
+  bool playing = anim.playing();
   if (playing && !track.finished) {
-    bool loop = anim.get_as<bool>("loop"_key, true);
-    int32_t iterations = std::max(anim.get_as<int32_t>("iterations"_key, 1), 1);
-    float frame_rate = anim.get_as<float>("frame_rate"_key, 5.0f);
+    bool loop = anim.loop();
+    int32_t iterations = std::max(anim.iterations(), 1);
+    float frame_rate = anim.frame_rate();
     frame_rate = frame_rate > 0.0f ? frame_rate : 5.0f;
     float frame_period = 1.0f / frame_rate;
 
@@ -123,7 +123,7 @@ void animation_manager::step_scene(scene& sc, float dt) {
   std::unordered_set<key_t, key_t, key_t> seen_ids;
   sc.for_each_component<animated_mesh_component>(
       "AnimatedMeshComponent"_key, [&](layer&, object& obj, animated_mesh_component& anim) {
-        key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+        key_t id = obj.id();
         seen_ids.insert(id);
         advance(id, obj, anim, dt);
       });

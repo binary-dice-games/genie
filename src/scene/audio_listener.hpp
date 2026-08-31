@@ -50,6 +50,16 @@ class audio_listener : public component {
   static vec2 forward(const transform2d& world_transform) {
     return world_transform.apply_vector({0.0f, -1.0f});
   }
+
+  /// @brief Cached `get_as<float>("master_volume"_key, 1.0f)`. Read every
+  ///        `audio_manager` tick (`component.hpp`'s "Hot field pointer
+  ///        cache" section).
+  float master_volume() const {
+    return cached_field_or<float>(*this, master_volume_field_, bison::key_t{"master_volume"}, 1.0f);
+  }
+
+ private:
+  mutable bison::field* master_volume_field_ = nullptr;
 };
 
 /**

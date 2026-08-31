@@ -167,6 +167,49 @@ TEST_F(VideoClassesTest, VideoComponentFieldDefaults) {
   EXPECT_EQ((*comp)["channel_layout"_key].as<bison::key_t>().id, "None"_key.id);
   EXPECT_EQ((*comp)["play_state"_key].as<bison::key_t>().id, "stopped"_key.id);
   EXPECT_EQ((*comp)["play_request_id"_key].as<std::int32_t>(), 0);
+
+  EXPECT_FALSE(comp->loop());
+  EXPECT_FALSE(comp->autoplay());
+  EXPECT_FLOAT_EQ(comp->volume(), 1.0f);
+  EXPECT_FALSE(comp->muted());
+  EXPECT_EQ(comp->attenuation_model().id, "Inverse"_key.id);
+  EXPECT_FLOAT_EQ(comp->min_distance(), 1.0f);
+  EXPECT_FLOAT_EQ(comp->max_distance(), 1000.0f);
+  EXPECT_EQ(comp->channel_layout().id, "None"_key.id);
+  EXPECT_EQ(comp->play_state().id, "stopped"_key.id);
+  EXPECT_EQ(comp->play_request_id(), 0);
+}
+
+TEST_F(VideoClassesTest, VideoComponentCachedAccessorsSurviveWritesAfterFirstRead) {
+  auto comp = dynamic::instantiate<genie::video_component>("genie"_key, "VideoComponent"_key);
+  // Warm every cached field* -- mirrors video_manager::start_or_update_track()'s
+  // own read order -- before writing through a plain field.
+  EXPECT_FALSE(comp->loop());
+  EXPECT_FALSE(comp->autoplay());
+  EXPECT_FLOAT_EQ(comp->volume(), 1.0f);
+  EXPECT_FALSE(comp->muted());
+  EXPECT_EQ(comp->attenuation_model().id, "Inverse"_key.id);
+  EXPECT_FLOAT_EQ(comp->min_distance(), 1.0f);
+  EXPECT_FLOAT_EQ(comp->max_distance(), 1000.0f);
+  EXPECT_EQ(comp->channel_layout().id, "None"_key.id);
+
+  (*comp)["loop"_key] = true;
+  (*comp)["autoplay"_key] = true;
+  (*comp)["volume"_key] = 0.2f;
+  (*comp)["muted"_key] = true;
+  (*comp)["attenuation_model"_key] = "Exponential"_key;
+  (*comp)["min_distance"_key] = 2.0f;
+  (*comp)["max_distance"_key] = 20.0f;
+  (*comp)["channel_layout"_key] = "Grid2x2"_key;
+
+  EXPECT_TRUE(comp->loop());
+  EXPECT_TRUE(comp->autoplay());
+  EXPECT_FLOAT_EQ(comp->volume(), 0.2f);
+  EXPECT_TRUE(comp->muted());
+  EXPECT_EQ(comp->attenuation_model().id, "Exponential"_key.id);
+  EXPECT_FLOAT_EQ(comp->min_distance(), 2.0f);
+  EXPECT_FLOAT_EQ(comp->max_distance(), 20.0f);
+  EXPECT_EQ(comp->channel_layout().id, "Grid2x2"_key.id);
 }
 
 TEST_F(VideoClassesTest, VideoComponentClonePreservesConcreteTypeAndFields) {

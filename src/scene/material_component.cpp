@@ -9,13 +9,13 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void material_component::set_material_name(const std::string& name) {
-  (*this)["material_name"_key] = name;
+  *ensured_field(*this, material_name_field_, "material_name"_key) = name;
   resolved_material_.reset();
 }
 
 material_asset* material_component::resolved_material(asset_manager& manager) {
   if (!resolved_material_) {
-    const auto& name = (*this)["material_name"_key].as<std::string>();
+    const auto& name = cached_field(*this, material_name_field_, "material_name"_key)->as<std::string>();
     if (name.empty())
       return nullptr;
     resolved_material_ = std::dynamic_pointer_cast<material_asset>(manager.find(name, "MaterialAsset"_key));

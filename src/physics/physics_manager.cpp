@@ -9,7 +9,6 @@
 
 #include "src/physics/physics_manager.hpp"
 
-#include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -146,18 +145,18 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   body_def.type = body_type_of(rb.get_as<key_t>("body_type"_key, "Static"_key));
   body_def.position = {world.tx, world.ty};
   body_def.rotation = b2MakeRot(extract_rotation_radians(world));
-  body_def.gravityScale = rb.get_as<float>("gravity_scale"_key, 1.0f);
-  body_def.linearDamping = rb.get_as<float>("linear_damping"_key, 0.0f);
-  body_def.angularDamping = rb.get_as<float>("angular_damping"_key, 0.0f);
-  body_def.motionLocks.angularZ = rb.get_as<bool>("fixed_rotation"_key, false);
+  body_def.gravityScale = rb.gravity_scale();
+  body_def.linearDamping = rb.linear_damping();
+  body_def.angularDamping = rb.angular_damping();
+  body_def.motionLocks.angularZ = rb.fixed_rotation();
   body_def.userData = pack_id(obj_id);
 
   b2BodyId body = b2CreateBody(state.world, &body_def);
 
   b2ShapeDef shape_def = b2DefaultShapeDef();
-  shape_def.density = rb.get_as<float>("density"_key, 1.0f);
-  shape_def.material.friction = rb.get_as<float>("friction"_key, 0.6f);
-  shape_def.material.restitution = rb.get_as<float>("restitution"_key, 0.0f);
+  shape_def.density = rb.density();
+  shape_def.material.friction = rb.friction();
+  shape_def.material.restitution = rb.restitution();
   // Always on: collision detection is the point of this integration (DESIGN.md
   // §14.5) -- there's no per-rigidbody opt-out field in this iteration.
   shape_def.enableContactEvents = true;
@@ -175,8 +174,8 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   // pending command written before this body existed isn't immediately
   // (re-)applied the instant it's created -- only a genuinely new command
   // (bumped after creation) triggers resync_body()'s apply-once branch.
-  tb.last_velocity_request_id = rb.get_as<std::int32_t>("velocity_request_id"_key, 0);
-  tb.last_impulse_request_id = rb.get_as<std::int32_t>("impulse_request_id"_key, 0);
+  tb.last_velocity_request_id = rb.velocity_request_id();
+  tb.last_impulse_request_id = rb.impulse_request_id();
 
   if (rb.get_as<key_t>("shape"_key, "Box"_key).id == "Circle"_key.id) {
     float radius = rb.get_as<float>("radius"_key, 0.5f) * std::max(scale.x, scale.y);
@@ -270,26 +269,26 @@ void resync_trigger_body(tracked_trigger& tt, object& obj) {
 // called outside physics_manager's own stepping -- Box2D is not internally
 // thread-safe.
 void resync_body(tracked_body& tb, rigidbody_component& rb) {
-  b2Shape_SetDensity(tb.shape, rb.get_as<float>("density"_key, 1.0f), /*updateBodyMass=*/true);
-  b2Shape_SetFriction(tb.shape, rb.get_as<float>("friction"_key, 0.6f));
-  b2Shape_SetRestitution(tb.shape, rb.get_as<float>("restitution"_key, 0.0f));
+  b2Shape_SetDensity(tb.shape, rb.density(), /*updateBodyMass=*/true);
+  b2Shape_SetFriction(tb.shape, rb.friction());
+  b2Shape_SetRestitution(tb.shape, rb.restitution());
 
-  b2Body_SetGravityScale(tb.body, rb.get_as<float>("gravity_scale"_key, 1.0f));
-  b2Body_SetLinearDamping(tb.body, rb.get_as<float>("linear_damping"_key, 0.0f));
-  b2Body_SetAngularDamping(tb.body, rb.get_as<float>("angular_damping"_key, 0.0f));
-  b2MotionLocks locks{false, false, rb.get_as<bool>("fixed_rotation"_key, false)};
+  b2Body_SetGravityScale(tb.body, rb.gravity_scale());
+  b2Body_SetLinearDamping(tb.body, rb.linear_damping());
+  b2Body_SetAngularDamping(tb.body, rb.angular_damping());
+  b2MotionLocks locks{false, false, rb.fixed_rotation()};
   b2Body_SetMotionLocks(tb.body, locks);
 
-  auto velocity_request_id = rb.get_as<std::int32_t>("velocity_request_id"_key, 0);
+  auto velocity_request_id = rb.velocity_request_id();
   if (velocity_request_id != tb.last_velocity_request_id) {
-    vec2 pending_velocity = static_cast<vec2>(vec2_field_view(rb["pending_velocity"_key]));
+    vec2 pending_velocity = rb.pending_velocity();
     b2Body_SetLinearVelocity(tb.body, {pending_velocity.x, pending_velocity.y});
     tb.last_velocity_request_id = velocity_request_id;
   }
 
-  auto impulse_request_id = rb.get_as<std::int32_t>("impulse_request_id"_key, 0);
+  auto impulse_request_id = rb.impulse_request_id();
   if (impulse_request_id != tb.last_impulse_request_id) {
-    vec2 pending_impulse = static_cast<vec2>(vec2_field_view(rb["pending_impulse"_key]));
+    vec2 pending_impulse = rb.pending_impulse();
     b2Body_ApplyLinearImpulseToCenter(tb.body, {pending_impulse.x, pending_impulse.y}, /*wake=*/true);
     tb.last_impulse_request_id = impulse_request_id;
   }
@@ -315,7 +314,7 @@ void sync_pre_step(scene& sc, world_state& state) {
 
   sc.for_each_component<rigidbody_component>(
       "RigidbodyComponent"_key, [&](layer&, object& obj, rigidbody_component& rb) {
-        key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
+        key_t obj_id = obj.id();
         seen_body_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.bodies.find(obj_id);
@@ -327,7 +326,7 @@ void sync_pre_step(scene& sc, world_state& state) {
 
   sc.for_each_component<trigger_component>(
       "TriggerComponent"_key, [&](layer&, object& obj, trigger_component& tr) {
-        key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
+        key_t obj_id = obj.id();
         seen_trigger_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.triggers.find(obj_id);
@@ -377,7 +376,7 @@ void sync_pre_step(scene& sc, world_state& state) {
 void sync_post_step(scene& sc, world_state& state) {
   sc.for_each_component<rigidbody_component>(
       "RigidbodyComponent"_key, [&](layer&, object& obj, rigidbody_component& rb) {
-        key_t obj_id = obj.get_as<key_t>("id"_key, key_t{0U});
+        key_t obj_id = obj.id();
         auto it = state.bodies.find(obj_id);
         if (it == state.bodies.end())
           return;
@@ -386,8 +385,7 @@ void sync_post_step(scene& sc, world_state& state) {
           return;
 
         b2Vec2 velocity = b2Body_GetLinearVelocity(tb.body);
-        vec2_field_view velocity_view(rb["velocity"_key]);
-        velocity_view = vec2{velocity.x, velocity.y};
+        rb.observe_velocity(velocity.x, velocity.y);
 
         if (auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key))) {
           b2Vec2 position = b2Body_GetPosition(tb.body);

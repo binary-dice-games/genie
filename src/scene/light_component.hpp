@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/color.hpp"
 #include "src/scene/component.hpp"
 
 namespace bdg::genie {
@@ -36,6 +37,11 @@ namespace bdg::genie {
  * deferred lighting pass walks every light in the visible layers each frame
  * via `layer::for_each_descendant()`. A deliberate v1 scope limit, revisited
  * if a scene's light count ever makes that walk a bottleneck.
+ *
+ * `light_type()`/`color()`/`intensity()`/`range()` are cached read
+ * accessors (`component.hpp`'s "Hot field pointer cache" section) --
+ * `render_viewport_deferred()`'s lighting-uniform pack reads all four from
+ * every visible LightComponent every frame.
  */
 class light_component : public component {
  public:
@@ -48,6 +54,25 @@ class light_component : public component {
     clone_into(*result);
     return result;
   }
+
+  /// @brief Cached `get_as<key_t>("light_type"_key, "Point"_key)`.
+  bison::key_t light_type() const {
+    return cached_field_or<bison::key_t>(*this, light_type_field_, bison::key_t{"light_type"}, bison::key_t{"Point"});
+  }
+  /// @brief Cached read of `"color"` via `color3_field_view`.
+  color3 color() const;
+  /// @brief Cached `get_as<float>("intensity"_key, 1.0f)`.
+  float intensity() const {
+    return cached_field_or<float>(*this, intensity_field_, bison::key_t{"intensity"}, 1.0f);
+  }
+  /// @brief Cached `get_as<float>("range"_key, 200.0f)`.
+  float range() const { return cached_field_or<float>(*this, range_field_, bison::key_t{"range"}, 200.0f); }
+
+ private:
+  mutable bison::field* light_type_field_ = nullptr;
+  mutable bison::field* color_field_ = nullptr;
+  mutable bison::field* intensity_field_ = nullptr;
+  mutable bison::field* range_field_ = nullptr;
 };
 
 /**

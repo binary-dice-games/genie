@@ -346,9 +346,9 @@ void append_particle_quads_forward(wish::imgui_renderer& r, layer& lyr, asset_ma
     std::vector<forward_quad_draw>& layer_quads) {
   lyr.for_each_component<particle_emitter_component>(
       "ParticleEmitterComponent"_key, [&](object& obj, particle_emitter_component& emitter) {
-        component* pose_comp = obj.find_component("PoseComponent"_key);
-        float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
-        key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+        auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+        float base_depth = pose_comp ? pose_comp->depth() : 0.0f;
+        key_t id = obj.id();
         pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
           std::string image_name = p.sprite_frame_name.empty() ? emitter.base_name() : p.sprite_frame_name;
           auto image = resolve_particle_image(r, emitter, image_name, am, s);
@@ -944,12 +944,12 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
   auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key));
   if (anim_comp && gs.animation_manager) {
     atlas_asset* atlas = anim_comp->resolved_atlas(*gs.asset_manager);
-    std::string frame_name = gs.animation_manager->current_frame_image_name(obj.get_as<key_t>("id"_key, key_t{0U}));
+    std::string frame_name = gs.animation_manager->current_frame_image_name(obj.id());
     if (!atlas || frame_name.empty())
       return true;
     entry = atlas->find_image(frame_name);
     atlas_path = anim_comp->atlas_path();
-    tint_a = static_cast<color4>(color4_field_view((*anim_comp)["color"_key])).a;
+    tint_a = anim_comp->color().a;
   } else {
     auto* mat_comp = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key));
     if (!mat_comp)
@@ -970,8 +970,8 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
   if (path.empty())
     return true;
 
-  int32_t cols = mesh.get_as<int32_t>("grid_cols"_key, 1);
-  int32_t rows = mesh.get_as<int32_t>("grid_rows"_key, 1);
+  int32_t cols = mesh.grid_cols();
+  int32_t rows = mesh.grid_rows();
   cols = cols > 0 ? cols : 1;
   rows = rows > 0 ? rows : 1;
   int col = cell_index % cols;
@@ -1038,7 +1038,7 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
   rect point_rect{world_point, world_point};
 
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
+    if (!lyr.visible())
       return;
     for (const mesh_cell_ref& cell : lyr.query(point_rect)) {
       object* obj = cell.obj;
@@ -1055,8 +1055,8 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
         continue;
 
       float depth = 0.0f;
-      if (auto* pose = obj->find_component("PoseComponent"_key))
-        depth = pose->get_as<float>("depth"_key, 0.0f);
+      if (auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)))
+        depth = pose->depth();
       candidates.push_back({obj, mesh, cell.cell_index, local_point, depth});
     }
   });
@@ -1088,7 +1088,7 @@ void try_select_object_at(context& gs, scene& sc, key_t scene_name, vec2 world_p
   object* obj = find_object_at_point(gs, sc, world_point);
   if (!obj)
     return;
-  object_ref ref{scene_name, obj->get_as<key_t>("id"_key, key_t{0U})};
+  object_ref ref{scene_name, obj->id()};
   auto current = gs.editor_manager->current_selection();
   if (current && *current == ref)
     return; // Already selected -- avoid a redundant select()/event churn.
@@ -1477,7 +1477,7 @@ void render_wireframe_overlay(scene& sc, float width, float height, float camera
   dl->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), kWireframeScrimColor);
 
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
+    if (!lyr.visible())
       return;
     for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
       object* obj = cell.obj;
@@ -1588,7 +1588,7 @@ void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float 
   ImDrawList* dl = ImGui::GetWindowDrawList();
 
   sc.for_each_component<text_component>("TextComponent"_key, [&](layer&, object& obj, text_component& text) {
-    const auto& str = text.get_as<std::string>("text"_key, "");
+    const auto& str = text.text();
     if (str.empty())
       return;
 
@@ -1615,7 +1615,7 @@ void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float 
     float scale = local_h > 0.0f ? (abs_max.y - abs_min.y) / local_h : camera_zoom;
     float px = fa->get_as<float>("size"_key, 16.0f) * scale;
 
-    color4 text_tint = static_cast<color4>(color4_field_view(text["color"_key]));
+    color4 text_tint = text.color();
     ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(text_tint.r, text_tint.g, text_tint.b, text_tint.a));
 
     // Word-wraps at the box width (AddText's wrap_width); the pushed clip
@@ -1775,9 +1775,9 @@ void append_particle_quads_transparent(wish::imgui_renderer& r, layer& lyr, asse
 
   lyr.for_each_component<particle_emitter_component>(
       "ParticleEmitterComponent"_key, [&](object& obj, particle_emitter_component& emitter) {
-        component* pose_comp = obj.find_component("PoseComponent"_key);
-        float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
-        key_t id = obj.get_as<key_t>("id"_key, key_t{0U});
+        auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+        float base_depth = pose_comp ? pose_comp->depth() : 0.0f;
+        key_t id = obj.id();
 
         pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
           std::string image_name = p.sprite_frame_name.empty() ? emitter.base_name() : p.sprite_frame_name;
@@ -2319,7 +2319,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // per layer.
   std::vector<forward_quad_draw> layer_quads;
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
+    if (!lyr.visible())
       return;
     if (!am)
       return;
@@ -2342,15 +2342,15 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
       auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj->find_component("AnimatedMeshComponent"_key));
 #ifdef GENIE_VIDEO_ENABLED
       if (video_comp && gs.video_manager) {
-        image = resolve_video_image(video_gpu, *gs.video_manager, obj->get_as<key_t>("id"_key, key_t{0U}));
+        image = resolve_video_image(video_gpu, *gs.video_manager, obj->id());
       } else if (anim_comp && gs.animation_manager) {
 #else
       (void)video_comp;
       if (anim_comp && gs.animation_manager) {
 #endif
         image = resolve_animated_mesh_image(
-            r, *anim_comp, *gs.animation_manager, obj->get_as<key_t>("id"_key, key_t{0U}), *am, s);
-        color4 anim_tint = static_cast<color4>(color4_field_view((*anim_comp)["color"_key]));
+            r, *anim_comp, *gs.animation_manager, obj->id(), *am, s);
+        color4 anim_tint = anim_comp->color();
         tint_r = anim_tint.r;
         tint_g = anim_tint.g;
         tint_b = anim_tint.b;
@@ -2388,8 +2388,8 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
       // (image->uv), not the full [0,1] page range: a non-atlased texture
       // used to occupy a whole page, but now every material samples some
       // sub-rect of a shared page.
-      int32_t cols = mesh->get_as<int32_t>("grid_cols"_key, 1);
-      int32_t rows = mesh->get_as<int32_t>("grid_rows"_key, 1);
+      int32_t cols = mesh->grid_cols();
+      int32_t rows = mesh->grid_rows();
       cols = cols > 0 ? cols : 1;
       rows = rows > 0 ? rows : 1;
       int col = cell.cell_index % cols;
@@ -2407,8 +2407,8 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
       // Same "read the object's own PoseComponent::depth, 0 if absent"
       // source render_viewport_deferred() already uses for its own quads --
       // see forward_quad_draw::depth's doc comment.
-      component* pose_comp = obj->find_component("PoseComponent"_key);
-      float depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+      auto* pose_comp = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key));
+      float depth = pose_comp ? pose_comp->depth() : 0.0f;
 
       layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint, depth});
     }
@@ -2562,10 +2562,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       return;
 
     transform2d world = obj.world_transform();
-    component* pose_comp = obj.find_component("PoseComponent"_key);
-    float depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+    auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+    float depth = pose_comp ? pose_comp->depth() : 0.0f;
 
-    auto light_type = light.get_as<key_t>("light_type"_key, "Point"_key);
+    auto light_type = light.light_type();
     bool directional = light_type.id == "Directional"_key.id;
     vec2 dir{0.0f, -1.0f};
     if (directional)
@@ -2577,12 +2577,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     u.pos_z = depth;
     u.dir_x = dir.x;
     u.dir_y = dir.y;
-    color3 light_color = static_cast<color3>(color3_field_view(light["color"_key]));
+    color3 light_color = light.color();
     u.color_r = light_color.r;
     u.color_g = light_color.g;
     u.color_b = light_color.b;
-    u.intensity = light.get_as<float>("intensity"_key, 1.0f);
-    u.range = light.get_as<float>("range"_key, 200.0f);
+    u.intensity = light.intensity();
+    u.range = light.range();
     u.light_type = directional ? 1 : 0;
     ++uniforms.light_count;
   });
@@ -2616,7 +2616,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // render_viewport_forward()'s identical note), not here.
 
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.get_as<bool>("visible"_key, true))
+    if (!lyr.visible())
       return;
     if (!am)
       return;
@@ -2639,14 +2639,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj->find_component("AnimatedMeshComponent"_key));
 #ifdef GENIE_VIDEO_ENABLED
       if (video_comp && gs.video_manager) {
-        image = resolve_video_image(gpu, *gs.video_manager, obj->get_as<key_t>("id"_key, key_t{0U}));
+        image = resolve_video_image(gpu, *gs.video_manager, obj->id());
       } else if (anim_comp && gs.animation_manager) {
 #else
       (void)video_comp;
       if (anim_comp && gs.animation_manager) {
 #endif
         image = resolve_animated_mesh_image(
-            r, *anim_comp, *gs.animation_manager, obj->get_as<key_t>("id"_key, key_t{0U}), *am, s);
+            r, *anim_comp, *gs.animation_manager, obj->id(), *am, s);
       } else {
         auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
         if (!mat_comp)
@@ -2689,8 +2689,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             pack_geometry_uniforms(*shader, *mat, camera_x, camera_y, float(width), float(height), primary_light);
       }
 
-      component* pose_comp = obj->find_component("PoseComponent"_key);
-      float base_depth = pose_comp ? pose_comp->get_as<float>("depth"_key, 0.0f) : 0.0f;
+      auto* pose_comp = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key));
+      float base_depth = pose_comp ? pose_comp->depth() : 0.0f;
 
       rect local = mesh->local_cell_rect(cell.cell_index);
       transform2d world = obj->world_transform();
@@ -2701,8 +2701,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
       // Same grid-cell UV partition as render_viewport_forward, lerped
       // within the atlas image's own UV sub-rect rather than [0,1].
-      int32_t cols = mesh->get_as<int32_t>("grid_cols"_key, 1);
-      int32_t rows = mesh->get_as<int32_t>("grid_rows"_key, 1);
+      int32_t cols = mesh->grid_cols();
+      int32_t rows = mesh->grid_rows();
       cols = cols > 0 ? cols : 1;
       rows = rows > 0 ? rows : 1;
       int col = cell.cell_index % cols;
