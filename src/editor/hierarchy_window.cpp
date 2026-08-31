@@ -318,7 +318,11 @@ void hierarchy_window::rebuild_table_rows(context& gs, const std::vector<object_
   for (auto& row : rows_) {
     std::string row_path = internal_root_key_ + ".vbox.tree_table.rows." + std::to_string(row_idx);
 
-    wish::ui_element_ptr table_row{dynamic::instantiate("wish"_key, "TableRow"_key)};
+    // ui_element_ptr::create() (not the `dynamic&&` ctor) so the node is the
+    // actual registered type (ui_table_row) -- render_table static_casts each
+    // row to ui_table_row and reads typed members off it, out-of-bounds on a
+    // type-sliced plain ui_element.
+    wish::ui_element_ptr table_row = wish::ui_element_ptr::create("wish"_key, "TableRow"_key);
     table_row["order"_key] = row_idx;
     table_row["selected"_key] = is_selected(row.target);
     // Every row is a drop target -- an object row nests the dragged object
@@ -334,7 +338,7 @@ void hierarchy_window::rebuild_table_rows(context& gs, const std::vector<object_
     key_t row_wish_id = stamp_id(table_row, row_path);
     row_id_to_index_[row_wish_id] = row_idx;
 
-    wish::ui_element_ptr label{dynamic::instantiate("wish"_key, "Label"_key)};
+    wish::ui_element_ptr label = wish::ui_element_ptr::create("wish"_key, "Label"_key);
     label["text"_key] = row.label;
     stamp_id(label, row_path + ".label");
 
@@ -588,7 +592,10 @@ void hierarchy_window::populate_create_choices(context& gs) {
   auto& c = ctx();
   std::string base_path = internal_root_key_ + ".vbox.toolbar.btn_create";
   auto stamp = [&](key_t klass, const std::string& path) {
-    wish::ui_element_ptr elem{dynamic::instantiate("wish"_key, klass)};
+    // ui_element_ptr::create() (not the `dynamic&&` ctor): see rebuild_table_rows()'s
+    // TableRow comment -- wish render_* code static_casts nodes to their
+    // registered subclass, which a type-sliced plain ui_element isn't.
+    wish::ui_element_ptr elem = wish::ui_element_ptr::create("wish"_key, klass);
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;

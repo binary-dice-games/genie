@@ -290,7 +290,12 @@ void asset_window::refresh_from_disk(context& gs) {
 }
 
 wish::ui_element_ptr asset_window::stamp_widget(context& gs, key_t klass, const std::string& path) {
-  wish::ui_element_ptr elem{dynamic::instantiate("wish"_key, klass)};
+  // ui_element_ptr::create() (not the `dynamic&&` ctor) so the node is the
+  // actual registered C++ type (e.g. ui_horizontal_layout for
+  // "HorizontalLayout", ui_image for "Image") -- wish's per-class render_*
+  // functions static_cast the node to that subclass and read typed members
+  // off it, which is out-of-bounds on a type-sliced plain ui_element.
+  wish::ui_element_ptr elem = wish::ui_element_ptr::create("wish"_key, klass);
   auto& c = ctx();
   key_t id = rmi::shared::generate_id();
   c.put_object(id, elem);

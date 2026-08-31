@@ -12,6 +12,8 @@
 
 #include "src/rmi/rmi.hpp"
 
+#include <ui/ui_element.hpp>
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -227,6 +229,22 @@ TEST_F(HierarchyWindowTest, InstantiationBuildsExpectedWindowTree) {
 
 TEST_F(HierarchyWindowTest, SettingSceneShowsTheLayerRow) {
   EXPECT_EQ(table_row_count(), 1u);
+}
+
+// A dynamically stamped row must be a real wish::ui_table_row / ui_label,
+// not a type-sliced plain ui_element carrying only the CLASS field: wish's
+// render_table()/render_label() static_cast the node to that subclass and
+// read members off it, an out-of-bounds read on a plain ui_element.
+TEST_F(HierarchyWindowTest, StampedRowsAreTheirRealConcreteTypes) {
+  auto row_it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.0");
+  ASSERT_NE(row_it, ctx_->ui_objects.end());
+  ASSERT_TRUE(row_it->second);
+  EXPECT_NE(dynamic_cast<wish::ui_table_row*>(row_it->second.get()), nullptr);
+
+  auto label_it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.0.label");
+  ASSERT_NE(label_it, ctx_->ui_objects.end());
+  ASSERT_TRUE(label_it->second);
+  EXPECT_NE(dynamic_cast<wish::ui_label*>(label_it->second.get()), nullptr);
 }
 
 // ── Create ────────────────────────────────────────────────────────────────────

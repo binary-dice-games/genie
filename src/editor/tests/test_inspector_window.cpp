@@ -19,6 +19,8 @@
 
 #include "src/rmi/rmi.hpp"
 
+#include <ui/ui_element.hpp>
+
 #include <algorithm>
 #include <memory>
 #include <optional>
@@ -347,6 +349,10 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
       "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".remove");
   ASSERT_TRUE(remove_btn);
   EXPECT_EQ(remove_btn->get_as<std::string>("label"_key, ""), "Remove Component");
+  // Must be a real wish::ui_button, not a type-sliced plain ui_element:
+  // render_button() static_casts the node to ui_button and reads members
+  // off it, an out-of-bounds read on a plain ui_element.
+  EXPECT_NE(dynamic_cast<wish::ui_button*>(remove_btn.get()), nullptr);
 
   // "position" -- a single-vector field (vec2), rendered as an InputText of
   // comma-separated floats (wish has no dedicated multi-component-vector

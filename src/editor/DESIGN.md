@@ -395,6 +395,22 @@ This was discovered the hard way (rows were clickable but invisible to
 every editor window's rebuild follows: register both, and erase the
 previous rebuild's ids *and* paths before handing out fresh ones.
 
+### Stamped elements must be their real concrete C++ type
+
+Create dynamically-stamped elements with `wish::ui_element_ptr::create(ns,
+klass)`, **not** the `ui_element_ptr{dynamic&&}` constructor. The latter
+always yields a plain `ui_element` carrying only the right `CLASS` field
+(its doc comment calls this out), but nearly every wish widget class is
+registered with a *typed* factory (`HorizontalLayout` → `ui_horizontal_layout`,
+`TableRow` → `ui_table_row`, `Label` → `ui_label`, `Button` → `ui_button`,
+…). wish's per-class `render_*` functions `static_cast` the node to that
+subclass and read members off it (e.g. `render_horizontal_layout()` reads
+`ui_horizontal_layout`'s cached-`field*` member for `"align"`), which is an
+out-of-bounds read — and a hard crash on the first frame — when the object
+is a type-sliced plain `ui_element`. `create()` routes through the registered
+factory and falls back to a plain `ui_element` only for classes that really
+are registered that way (`VerticalLayout`, `Spring`, `Separator`, …).
+
 ### Destructor: dispatch-context-aware unsubscribe
 
 `~hierarchy_window()` must unsubscribe from both event channels but cannot

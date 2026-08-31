@@ -5,6 +5,8 @@
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_standalone_test_fixture.hpp"
 
+#include <ui/ui_element.hpp>
+
 #include "src/rmi/rmi.hpp"
 
 #include <filesystem>
@@ -209,4 +211,23 @@ TEST_F(AssetWindowTest, NonImageFileTileCarriesNoDragType) {
   auto thumb = find_thumb_for("data.bin");
   ASSERT_TRUE(thumb);
   EXPECT_EQ(thumb->get_as<std::string>("drag_type"_key, ""), "");
+}
+
+// ── Stamped-widget concrete type ─────────────────────────────────────────────
+
+// A dynamically stamped "HorizontalLayout" row must be a real
+// wish::ui_horizontal_layout, not a type-sliced plain ui_element carrying
+// only the CLASS field: wish's render_horizontal_layout() static_casts the
+// node to ui_horizontal_layout and reads a member off it (align_field_),
+// which is an out-of-bounds read -- and a hard crash -- on a plain
+// ui_element. Regression test for that segfault on the first frame.
+TEST_F(AssetWindowTest, StampedRowIsARealHorizontalLayout) {
+  write_file("tex.png");
+  instantiate_window();
+
+  auto it = ctx_->ui_objects.find(root_ + ".vbox.grid.row0");
+  ASSERT_NE(it, ctx_->ui_objects.end());
+  ASSERT_TRUE(it->second);
+  EXPECT_EQ(it->second->as<bison::key_t>(dynamic::CLASS), "HorizontalLayout"_key);
+  EXPECT_NE(dynamic_cast<wish::ui_horizontal_layout*>(it->second.get()), nullptr);
 }
