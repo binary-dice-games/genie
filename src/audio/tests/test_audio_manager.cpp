@@ -8,6 +8,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/audio/audio_manager.hpp"
+#include "src/audio/tests/test_support.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
 #include "src/scene/layer.hpp"
@@ -18,7 +19,6 @@
 
 #include <context/context.hpp>
 
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -91,9 +91,10 @@ struct AudioManagerTest : public ::testing::Test {
 
   void SetUp() override {
     genie::register_engine_classes();
-    static std::atomic<uint32_t> next_id{1};
+    // Process-unique id, so parallel ctest processes never share (and
+    // delete) the same resource_dir -- see audio_test::unique_session_id().
     sync_sess = std::make_shared<wish::sync_context>(
-        std::in_place, std::make_unique<wish::context>(bison::key_t{next_id.fetch_add(1)}));
+        std::in_place, std::make_unique<wish::context>(bison::key_t{genie::audio_test::unique_session_id()}));
     resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
     assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
     audio = genie::audio_manager::instantiate(assets, resource_dir);
@@ -106,6 +107,13 @@ struct AudioManagerTest : public ::testing::Test {
     std::ofstream out(full, std::ios::binary);
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     return rel_path;
+  }
+
+  // Loads @p path as a SoundAsset and waits (bounded) for the background
+  // load to settle, so no test depends on how far the worker got before
+  // its first tick()/play_music() call.
+  ::testing::AssertionResult load_sound(const std::string& path) {
+    return genie::audio_test::wait_until_loaded(assets->load(path, "SoundAsset"_key));
   }
 
   static std::shared_ptr<genie::object> make_object_with_pose(const std::string& name, float x, float y) {
@@ -157,7 +165,7 @@ TEST_F(AudioManagerTest, ConstructionDoesNotThrowRegardlessOfDeviceAvailability)
 
 TEST_F(AudioManagerTest, AutoplaySourceStartsAndSelfStopsWhenFinished) {
   auto path = write_sandboxed_wav("sfx/short.wav", 48000, 48000 / 20); // 50ms clip
-  assets->load(path, "SoundAsset"_key);
+  ASSERT_TRUE(load_sound(path));
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = make_object_with_pose("Source", 0.0f, 0.0f);
@@ -183,7 +191,7 @@ TEST_F(AudioManagerTest, AutoplaySourceStartsAndSelfStopsWhenFinished) {
 
 TEST_F(AudioManagerTest, ExplicitPlayPauseStopDriveTransitionsAcrossTicks) {
   auto path = write_sandboxed_wav("sfx/loopable.wav", 48000, 48000); // 1s clip
-  assets->load(path, "SoundAsset"_key);
+  ASSERT_TRUE(load_sound(path));
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = make_object_with_pose("Source", 0.0f, 0.0f);
@@ -218,7 +226,7 @@ TEST_F(AudioManagerTest, ExplicitPlayPauseStopDriveTransitionsAcrossTicks) {
 
 TEST_F(AudioManagerTest, RemovingTheObjectBetweenTicksEvictsTheLiveSoundWithNoExplicitCleanup) {
   auto path = write_sandboxed_wav("sfx/loopable.wav", 48000, 48000);
-  assets->load(path, "SoundAsset"_key);
+  ASSERT_TRUE(load_sound(path));
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = make_object_with_pose("Source", 0.0f, 0.0f);
@@ -249,7 +257,7 @@ TEST_F(AudioManagerTest, RemovingTheObjectBetweenTicksEvictsTheLiveSoundWithNoEx
 
 TEST_F(AudioManagerTest, PositionUpdatesReachTheEngineAfterSetPosition) {
   auto path = write_sandboxed_wav("sfx/loopable.wav", 48000, 48000);
-  assets->load(path, "SoundAsset"_key);
+  ASSERT_TRUE(load_sound(path));
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto listener_obj = make_object_with_pose("Listener", 0.0f, 0.0f);
@@ -283,7 +291,7 @@ TEST_F(AudioManagerTest, PositionUpdatesReachTheEngineAfterSetPosition) {
 
 TEST_F(AudioManagerTest, ZeroListenersDoesNotCrashAndSourcesStillPlay) {
   auto path = write_sandboxed_wav("sfx/loopable.wav", 48000, 48000);
-  assets->load(path, "SoundAsset"_key);
+  ASSERT_TRUE(load_sound(path));
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = make_object_with_pose("Source", 5.0f, 5.0f);
@@ -321,14 +329,14 @@ TEST_F(AudioManagerTest, TwoListenersFirstFoundWinsDeterministically) {
 
 TEST_F(AudioManagerTest, PlayMusicStartsTheMusicBus) {
   auto path = write_sandboxed_wav("music/theme.wav", 48000, 48000);
-  assets->load(path, "SoundAsset"_key);
+  ASSERT_TRUE(load_sound(path));
   audio->play_music(path, 1.0f, 0);
   EXPECT_TRUE(audio->debug_music_playing());
 }
 
 TEST_F(AudioManagerTest, StopMusicWithNoFadeStopsImmediately) {
   auto path = write_sandboxed_wav("music/theme.wav", 48000, 48000);
-  assets->load(path, "SoundAsset"_key);
+  ASSERT_TRUE(load_sound(path));
   audio->play_music(path, 1.0f, 0);
   ASSERT_TRUE(audio->debug_music_playing());
   audio->stop_music(0);
@@ -338,8 +346,8 @@ TEST_F(AudioManagerTest, StopMusicWithNoFadeStopsImmediately) {
 TEST_F(AudioManagerTest, CrossfadeToStartsTheNewTrackWhileTheOldOneFadesOut) {
   auto path_a = write_sandboxed_wav("music/a.wav", 48000, 48000);
   auto path_b = write_sandboxed_wav("music/b.wav", 48000, 48000);
-  assets->load(path_a, "SoundAsset"_key);
-  assets->load(path_b, "SoundAsset"_key);
+  ASSERT_TRUE(load_sound(path_a));
+  ASSERT_TRUE(load_sound(path_b));
 
   audio->play_music(path_a, 1.0f, 0);
   ASSERT_TRUE(audio->debug_music_playing());
