@@ -24,20 +24,19 @@ key_t wish_id_of(const Element& element) {
   return element->template as<key_t>("__wish_id"_key);
 }
 
-// Positioned above app/main.cpp's demo Viewport window (pos_x=20, pos_y=110)
-// so the toolbar reads as sitting "at the top of the viewport" even though
-// it is, architecturally, its own top-level Window like Hierarchy/Inspector
-// (see src/editor/DESIGN.md) rather than embedded inside the demo window's
-// own layout.
-// "Color Buffer"/"Normal Buffer"/"Depth Buffer" only actually do anything
-// under a "Deferred" Viewport (editor_manager::viewport_debug_view's doc
-// comment) -- offered here unconditionally anyway (this toolbar has no
-// reference to any particular Viewport's own "render_mode" field to gate
-// on, DESIGN.md's single-toolbar-drives-whichever-Viewport-is-rendering
-// convention) rather than needing a second, Viewport-aware widget set; a
-// Forward Viewport just degrades to "Normal" for those three, same as
-// render_viewport_deferred()'s own contract for a non-deferred-capable
-// renderer.
+// Positioned above app/demo_client.cpp's demo Viewport window (pos_x=20,
+// pos_y=110) so the toolbar reads as sitting "at the top of the viewport" even
+// though it is, architecturally, its own top-level Window like
+// Hierarchy/Inspector (see src/editor/DESIGN.md) rather than embedded inside
+// the demo window's own layout. "Color Buffer"/"Normal Buffer"/"Depth Buffer"
+// only actually do anything under a "Deferred" Viewport
+// (editor_manager::viewport_debug_view's doc comment) -- offered here
+// unconditionally anyway (this toolbar has no reference to any particular
+// Viewport's own "render_mode" field to gate on, DESIGN.md's
+// single-toolbar-drives-whichever-Viewport-is-rendering convention) rather than
+// needing a second, Viewport-aware widget set; a Forward Viewport just degrades
+// to "Normal" for those three, same as render_viewport_deferred()'s own
+// contract for a non-deferred-capable renderer.
 constexpr const char* kToolbarLayout = R"({
   "type": "Window",
   "title": "Transform Tools",
@@ -57,7 +56,7 @@ constexpr const char* kToolbarLayout = R"({
     "render_mode": {
       "type": "Combo",
       "label": "Render Mode",
-      "items": "Normal\nWireframe\nColor Buffer\nNormal Buffer\nDepth Buffer\n",
+      "items": "Normal\nWireframe\nColor Buffer\nNormal Buffer\nDepth Buffer",
       "value": 0
     },
     "show_grid": {

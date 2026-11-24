@@ -20,7 +20,7 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
-#include "src/server/tests/genie_standalone_test_fixture.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -379,7 +379,7 @@ std::shared_ptr<wish::ui_element> make_viewport(int32_t width = 200, int32_t hei
 // ── Draw pass: correct quad count and world-to-screen coordinates ────────────
 
 TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -442,7 +442,7 @@ TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) 
 // ── Grid + wireframe overlays (editor_manager::show_grid()/current_debug_view()) ──
 
 TEST_F(RenderViewportTest, ShowGridDrawsExtraOverlayGeometryOnTheWindowDrawList) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -469,7 +469,7 @@ TEST_F(RenderViewportTest, ShowGridDrawsExtraOverlayGeometryOnTheWindowDrawList)
 }
 
 TEST_F(RenderViewportTest, WireframeDebugViewDrawsExtraOverlayGeometryOnTheWindowDrawList) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -503,7 +503,7 @@ TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRende
   // Proven by re-running DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates'
   // own assertions with color_buffer selected: the forward quads must still
   // draw exactly as if debug view were "normal".
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -533,7 +533,7 @@ TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRende
 // simulated once (the bug this whole call-site move fixes).
 
 TEST_F(RenderViewportTest, UpdateSessionDrivesAudioManagerTickAndPushesPositionUpdates) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   ASSERT_NE(gs->audio_manager, nullptr);
@@ -578,7 +578,7 @@ TEST_F(RenderViewportTest, UpdateSessionDrivesAudioManagerTickAndPushesPositionU
 // (single) tick's result -- not two different results from two ticks.
 
 TEST_F(RenderViewportTest, RenderViewportAloneNeverTicksManagers) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   ASSERT_NE(gs->audio_manager, nullptr);
@@ -605,7 +605,7 @@ TEST_F(RenderViewportTest, RenderViewportAloneNeverTicksManagers) {
 }
 
 TEST_F(RenderViewportTest, TwoViewportsOnTheSameSceneObserveOneTickNotTwo) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   ASSERT_NE(gs->audio_manager, nullptr);
@@ -640,7 +640,7 @@ TEST_F(RenderViewportTest, TwoViewportsOnTheSameSceneObserveOneTickNotTwo) {
 // ── No-op / early-out paths ───────────────────────────────────────────────────
 
 TEST_F(RenderViewportTest, EmptySceneFieldReservesSpaceWithoutThrowing) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
 
@@ -653,7 +653,7 @@ TEST_F(RenderViewportTest, EmptySceneFieldReservesSpaceWithoutThrowing) {
 }
 
 TEST_F(RenderViewportTest, UnknownSceneNameIsSafeNoOp) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
 
@@ -666,7 +666,7 @@ TEST_F(RenderViewportTest, UnknownSceneNameIsSafeNoOp) {
 }
 
 TEST_F(RenderViewportTest, NonPositiveSizeIsSafeNoOp) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -683,7 +683,7 @@ TEST_F(RenderViewportTest, NonPositiveSizeIsSafeNoOp) {
 // imgui_renderer base, matching what web_renderer's DESIGN.md §7.1 stub
 // gets too) must degrade to the reserve-space no-op, never throw.
 TEST_F(RenderViewportTest, RendererWithoutOffscreenSupportIsSafeNoOp) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -698,7 +698,7 @@ TEST_F(RenderViewportTest, RendererWithoutOffscreenSupportIsSafeNoOp) {
 // ── Event dispatch (Step 13's deferred piece) ─────────────────────────────────
 
 TEST_F(RenderViewportTest, DispatchesSceneWillRenderAndSceneRenderedAroundTheDraw) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -728,7 +728,7 @@ TEST_F(RenderViewportTest, DispatchesSceneWillRenderAndSceneRenderedAroundTheDra
 // ── Text overlay (shared, mode-agnostic -- DESIGN.md §7.6) ───────────────────
 
 TEST_F(RenderViewportTest, TextComponentDrawsIntoWindowDrawListWhenOnScreen) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_text_test_scene(*gs);
@@ -753,7 +753,7 @@ TEST_F(RenderViewportTest, TextComponentDrawsIntoWindowDrawListWhenOnScreen) {
 }
 
 TEST_F(RenderViewportTest, TextComponentIsCulledWhenOutsideCameraRect) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_text_test_scene(*gs);
@@ -778,7 +778,7 @@ TEST_F(RenderViewportTest, TextComponentIsCulledWhenOutsideCameraRect) {
 }
 
 TEST_F(RenderViewportTest, TextComponentWithEmptyTextDrawsNothing) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_text_test_scene(*gs, /*text_value=*/"");

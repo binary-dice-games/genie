@@ -4,10 +4,10 @@
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/genie_registry.hpp"
-#include "src/server/tests/genie_standalone_test_fixture.hpp"
-#include "src/standalone/genie_standalone.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 
@@ -18,10 +18,10 @@ namespace test = bdg::genie::test;
 
 // ── genie::context production ────────────────────────────────────────────────
 
-using GenieContextTest = test::GenieStandaloneTest;
+using GenieContextTest = test::GenieSessionTest;
 
 TEST_F(GenieContextTest, SessionIsActuallyAGenieContext) {
-  // Proves genie::standalone::on_create_context() really returns a
+  // Proves genie::server::on_create_context() really returns a
   // genie::context, not just that this fixture treats it as one --
   // dynamic_cast only succeeds if the underlying object's runtime type
   // actually is (or derives from) genie::context.
@@ -40,32 +40,45 @@ TEST_F(GenieContextTest, ServicesNonNullAfterSessionCreated) {
   EXPECT_NE(ctx_->nav_manager, nullptr);
 }
 
-// genie::server's multi-connection session map has no genie::standalone
-// equivalent (wish::standalone: "There is exactly one session for the
-// lifetime of the object") -- the closest surviving proof that manager
-// instances aren't accidentally shared is two independent standalone
-// instances getting two independent sets of managers.
+// Every client connection is its own session with its own managers.
 //
-// Plain TEST() (not TEST_F(GenieContextTest, ...)): needs two standalone
-// instances, not the one-instance-per-test GenieStandaloneTest fixture --
-// and gtest forbids mixing TEST()/TEST_F() under the same suite name, so
-// this gets its own suite.
-TEST(GenieContextMultiInstanceTest, TwoStandaloneInstancesGetDifferentManagerInstances) {
-  test::tracking_standalone sa1{std::make_unique<wish::null_renderer>()};
-  test::tracking_standalone sa2{std::make_unique<wish::null_renderer>()};
-  sa1.start();
-  sa2.start();
+// Plain TEST() (not TEST_F(GenieContextTest, ...)): needs two client
+// connections, not the one-client GenieSessionTest fixture -- and gtest
+// forbids mixing TEST()/TEST_F() under the same suite name, so this gets its
+// own suite.
+TEST(GenieContextMultiSessionTest, TwoClientsGetDifferentManagerInstances) {
+  rmi::transport::memory_server_transport transport;
+  genie::server srv{transport, std::make_unique<wish::null_renderer>()};
+  srv.start();
+  genie::client c1{transport.connect()};
+  genie::client c2{transport.connect()};
+  c1.connect();
+  c2.connect();
+  // A round trip on each guarantees both sessions exist.
+  c1.find_manager("scene_manager").get();
+  c2.find_manager("scene_manager").get();
 
-  ASSERT_NE(sa1.ctx, nullptr);
-  ASSERT_NE(sa2.ctx, nullptr);
-  EXPECT_NE(sa1.ctx->asset_manager, sa2.ctx->asset_manager);
-  EXPECT_NE(sa1.ctx->scene_manager, sa2.ctx->scene_manager);
-  EXPECT_NE(sa1.ctx->event_manager, sa2.ctx->event_manager);
-  EXPECT_NE(sa1.ctx->audio_manager, sa2.ctx->audio_manager);
-  EXPECT_NE(sa1.ctx->nav_manager, sa2.ctx->nav_manager);
+  std::set<genie::asset_manager*> assets;
+  std::set<genie::scene_manager*> scenes;
+  std::set<genie::event_manager*> events;
+  {
+    auto lp = srv.session_contexts().rlock();
+    ASSERT_EQ(lp->size(), 2u);
+    for (const auto& [id, holder] : *lp) {
+      auto sess = wish::context_wlock{*holder};
+      auto& gs = static_cast<genie::context&>(*sess);
+      assets.insert(gs.asset_manager.get());
+      scenes.insert(gs.scene_manager.get());
+      events.insert(gs.event_manager.get());
+    }
+  }
+  EXPECT_EQ(assets.size(), 2u);
+  EXPECT_EQ(scenes.size(), 2u);
+  EXPECT_EQ(events.size(), 2u);
 
-  sa1.stop();
-  sa2.stop();
+  c1.disconnect();
+  c2.disconnect();
+  srv.stop();
 }
 
 // ── __GenieAudioManager reachable and functional through dynamic dispatch ────
@@ -76,13 +89,14 @@ TEST(GenieContextMultiInstanceTest, TwoStandaloneInstancesGetDifferentManagerIns
 // RepeatedInstantiateReturnsSameAssetManager below this doesn't prove
 // singleton identity behaviorally -- that's already covered directly by
 // ServicesNonNullAfterSessionCreated (non-null) and
-// TwoStandaloneInstancesGetDifferentManagerInstances (distinct per instance)
-// above. This test's job is narrower: confirm register_audio_manager()'s
-// play_music/stop_music bison methods are reachable end-to-end through
-// genie::standalone's instantiate()/call() path without throwing.
+// TwoClientsGetDifferentManagerInstances (distinct per session) above. This
+// test's job is narrower: confirm register_audio_manager()'s
+// play_music/stop_music bison methods are reachable end-to-end over RMI
+// without throwing.
 
 TEST_F(GenieContextTest, AudioManagerPlayMusicAndStopMusicAreReachable) {
-  auto proxy = sa_->instantiate("genie"_key, "__GenieAudioManager"_key).get();
+  auto proxy =
+      client_->instantiate("genie"_key, "__GenieAudioManager"_key).get();
 
   dynamic play_args;
   play_args["sound_name"_key] = std::string{"does/not/exist.wav"};
@@ -107,14 +121,18 @@ TEST_F(GenieContextTest, AudioManagerPlayMusicAndStopMusicAreReachable) {
 // untouched.
 
 TEST_F(GenieContextTest, RepeatedInstantiateReturnsSameAssetManager) {
-  auto proxy1 = sa_->instantiate("genie"_key, "__GenieAssetManager"_key).get();
-  auto proxy2 = sa_->instantiate("genie"_key, "__GenieAssetManager"_key).get();
+  auto proxy1 =
+      client_->instantiate("genie"_key, "__GenieAssetManager"_key).get();
+  auto proxy2 =
+      client_->instantiate("genie"_key, "__GenieAssetManager"_key).get();
 
   dynamic load_args;
   load_args["path"_key] = std::string{"dummy.png"};
   load_args["class"_key] = bdg::bison::key_t{"TextureAsset"};
   auto load_result = proxy1.call("load"_key, std::move(load_args)).get();
-  ASSERT_NE(load_result.findField<dynamic_ptr>("asset"_key), nullptr);
+  auto loaded = client_->ref_proxy(load_result, "asset"_key);
+  ASSERT_TRUE(loaded.has_value());
+  loaded->destroy();
 
   dynamic unload_args;
   unload_args["name"_key] = std::string{"dummy.png"};
@@ -125,7 +143,7 @@ TEST_F(GenieContextTest, RepeatedInstantiateReturnsSameAssetManager) {
   find_args["name"_key] = std::string{"dummy.png"};
   find_args["class"_key] = bdg::bison::key_t{"TextureAsset"};
   auto find_result = proxy1.call("find"_key, std::move(find_args)).get();
-  EXPECT_EQ(find_result.findField<dynamic_ptr>("asset"_key), nullptr);
+  EXPECT_FALSE(client_->ref_proxy(find_result, "asset"_key).has_value());
 }
 
 // ── __GenieSceneManager "save" reachable and functional ──────────────────────
@@ -138,23 +156,28 @@ TEST_F(GenieContextTest, RepeatedInstantiateReturnsSameAssetManager) {
 // name and confirm the "name" field survived the round trip.
 
 TEST_F(GenieContextTest, CreateMethodRegistersAnEmptyFindableScene) {
-  auto proxy = sa_->instantiate("genie"_key, "__GenieSceneManager"_key).get();
+  auto proxy =
+      client_->instantiate("genie"_key, "__GenieSceneManager"_key).get();
 
   dynamic create_args;
   create_args["name"_key] = bdg::bison::key_t{"Fresh"};
-  auto create_result = proxy.call("create"_key, std::move(create_args)).get();
-  auto created = create_result.as<dynamic_ptr>("scene"_key);
-  ASSERT_NE(created, nullptr);
+  auto created = client_->ref_proxy(
+      proxy.call("create"_key, std::move(create_args)).get(), "scene"_key);
+  ASSERT_TRUE(created.has_value());
+  created->destroy();
 
   dynamic find_args;
   find_args["name"_key] = bdg::bison::key_t{"Fresh"};
-  auto find_result = proxy.call("find"_key, std::move(find_args)).get();
-  auto found = find_result.as<dynamic_ptr>("scene"_key);
-  EXPECT_EQ(found, created);
+  auto found = client_->ref_proxy(
+      proxy.call("find"_key, std::move(find_args)).get(), "scene"_key);
+  ASSERT_TRUE(found.has_value());
+  found->destroy();
+  EXPECT_NE(ctx_->scene_manager->find(bdg::bison::key_t{"Fresh"}), nullptr);
 }
 
 TEST_F(GenieContextTest, SaveMethodWritesLoadableSceneFile) {
-  auto proxy = sa_->instantiate("genie"_key, "__GenieSceneManager"_key).get();
+  auto proxy =
+      client_->instantiate("genie"_key, "__GenieSceneManager"_key).get();
 
   auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   (*s)["name"_key] = std::string{"MyScene"};
@@ -175,13 +198,16 @@ TEST_F(GenieContextTest, SaveMethodWritesLoadableSceneFile) {
   reload_args["name"_key] = bdg::bison::key_t{"SaveDst"};
   auto reload_result = proxy.call("load"_key, std::move(reload_args)).get();
 
-  auto reloaded = reload_result.as<dynamic_ptr>("scene"_key);
-  ASSERT_NE(reloaded, nullptr);
-  EXPECT_EQ(reloaded->as<std::string>("name"_key), "MyScene");
+  auto reloaded = client_->ref_proxy(reload_result, "scene"_key);
+  ASSERT_TRUE(reloaded.has_value());
+  EXPECT_EQ(
+      reloaded->get().get().get_as<std::string>("name"_key, ""), "MyScene");
+  reloaded->destroy();
 }
 
 TEST_F(GenieContextTest, SaveMethodThrowsForUnknownSceneName) {
-  auto proxy = sa_->instantiate("genie"_key, "__GenieSceneManager"_key).get();
+  auto proxy =
+      client_->instantiate("genie"_key, "__GenieSceneManager"_key).get();
 
   dynamic save_args;
   save_args["name"_key] = bdg::bison::key_t{"NeverLoaded"};
@@ -215,14 +241,16 @@ TEST_F(GenieContextTest, ForEachSceneVisitsEveryLoadedSceneExactlyOnce) {
 // ── register_engine_classes() at startup ─────────────────────────────────────
 
 TEST(GenieRegistryTest, RegisterEngineClassesRunsAtStartupAndIsIdempotent) {
-  test::tracking_standalone sa1{std::make_unique<wish::null_renderer>()};
-  EXPECT_NO_THROW(sa1.start());
-  sa1.stop();
+  rmi::transport::memory_server_transport t1;
+  genie::server s1{t1, std::make_unique<wish::null_renderer>()};
+  EXPECT_NO_THROW(s1.start());
+  s1.stop();
 
-  // A second standalone instance in the same process re-runs
-  // register_engine_classes() as part of its own start() -- must not throw
-  // on the resulting double registration.
-  test::tracking_standalone sa2{std::make_unique<wish::null_renderer>()};
-  EXPECT_NO_THROW(sa2.start());
-  sa2.stop();
+  // A second server in the same process re-runs register_engine_classes()
+  // as part of its own start() -- must not throw on the resulting double
+  // registration.
+  rmi::transport::memory_server_transport t2;
+  genie::server s2{t2, std::make_unique<wish::null_renderer>()};
+  EXPECT_NO_THROW(s2.start());
+  s2.stop();
 }

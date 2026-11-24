@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 
 #include "src/input/input_manager.hpp"
+#include "src/scene/ref_param.hpp"
 
 #include "src/input/input_config.hpp"
 #include "src/input/input_controls.hpp"
@@ -800,13 +801,15 @@ void register_input_manager() {
       "add_action_map"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<input_manager&>(self).add_action_map(p.as<dynamic_ptr>("map"_key));
+            static_cast<input_manager&>(self).add_action_map(
+                resolve_ref_param(p, "map"_key));
             return dynamic{};
           },
           attr<DisplayName>("add_action_map"),
-          attr<Description>("Register an action map directly, bypassing file loading, replacing any "
-                            "existing map with the same name. Newly added maps start disabled. Params: "
-                            "\"map\" (object).")});
+          attr<Description>(
+              "Register an action map directly, bypassing file loading, replacing any "
+              "existing map with the same name. Newly added maps start disabled. Params: "
+              "\"map\" (object).")});
   proto->addMethod(
       "is_action_map_enabled"_key,
       method{

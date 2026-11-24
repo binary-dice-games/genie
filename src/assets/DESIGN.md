@@ -40,8 +40,16 @@ through the C ABI):
   synchronize themselves. Only fires for the `load()` call that actually
   started the work, never for a concurrent/later call that instead hit the
   cache.
+- `add(path, asset)` — register an already-built asset (e.g. a
+  `MaterialAsset` a client instantiated and filled over RMI) under a
+  sandboxed lookup path in its own class's cache, marking an `unloaded` one
+  `loaded`; no file needs to exist. `asset` is the object or, over RMI, its
+  object id (`src/server/DESIGN.md`, "Object references over RMI").
 - `unload(name, class)`.
 - `find(name, class) -> asset_ref | null`.
+
+Over RMI, `load`/`find` return the asset by reference (an object id the
+client wraps in a proxy), not a copy.
 
 Every asset class has its own independent cache, keyed by resolved path
 within that class — the same path requested under two different classes
@@ -82,7 +90,16 @@ deadlock; this was hit and reproduced during implementation before the fix.
   note on adding a `color4` math type — not separate `r`/`g`/`b`/`a`
   fields), `std::string shader_name` (see "Material shaders"
   below). See `src/render/DESIGN.md` for how these feed the deferred
-  geometry pass.
+  geometry pass. A `genie::client` builds a material over RMI: it
+  `instantiate()`s a `MaterialAsset`, `set()`s these fields (a registered
+  `"__setter"` hook invalidates the resolved atlas/shader caches, as
+  `set_image()`/`set_shader_name()` do in-process), and registers it with
+  `asset_manager.add` (load the shader first: `"shader_name"` resolves with
+  `find()`). A material can also come from a `.mat` JSON file --
+  `{"image": "<atlas>#<name>", "color": [r, g, b, a], "shader_name": "..."}`,
+  every key optional -- read by `load_contents()` when it is
+  `asset_manager.load`ed; it writes the fields directly, since
+  `asset_manager` already holds `write_lock()`.
 - **`font_asset`** — `std::string path` (relative TTF/OTF, sandboxed),
   `float size` (default `16.0`, base pixel size before any camera/object
   scaling). `load_contents()` validates the file's leading bytes against

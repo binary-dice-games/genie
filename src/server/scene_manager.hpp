@@ -73,6 +73,18 @@ class scene_manager : public bison::dynamic {
    */
   scene_ptr create(bison::key_t name);
 
+  /**
+   * @brief Register an existing scene under @p name, replacing any scene
+   *        already registered under that name.
+   *
+   * The entry point for a client that assembles a scene over RMI
+   * (instantiate a `Scene`, `Layer`s, `Object`s and components, link them
+   * with their bison methods, then `add` it). Links every layer's objects
+   * and rebuilds the id index, as `load()` does.
+   * @throws std::runtime_error if @p sc is null.
+   */
+  scene_ptr add(bison::key_t name, scene_ptr sc);
+
   /// @brief Remove a previously loaded scene so subsequent `find()` calls
   ///        for @p name return `nullptr`. No-op if @p name was never loaded.
   void unload(bison::key_t name);

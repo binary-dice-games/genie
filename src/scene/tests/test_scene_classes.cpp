@@ -621,6 +621,37 @@ TEST_F(SceneClassesTest, ChildWorldTransformComposesParentAndChildPose) {
   EXPECT_FLOAT_EQ(actual.m11, expected.m11);
 }
 
+TEST_F(SceneClassesTest, AddChildToALinkedObjectLinksTheChild) {
+  // No explicit link_parents(): add_child() must link the child itself, so
+  // a caller that can't run link_parents() (an RMI client) still gets a
+  // correct world transform.
+  auto game_layer =
+      dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto parent = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto parent_pose = dynamic::instantiate<genie::pose_component>(
+      "genie"_key, "PoseComponent"_key);
+  parent_pose->set_position(10.0f, 5.0f);
+  parent->set_component(
+      "PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(parent_pose)});
+  game_layer->add_object(
+      "parent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent)});
+
+  auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto child_pose = dynamic::instantiate<genie::pose_component>(
+      "genie"_key, "PoseComponent"_key);
+  child_pose->set_position(1.0f, 2.0f);
+  child->set_component(
+      "PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(child_pose)});
+  parent->add_child(
+      "child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+
+  auto actual = child->world_transform();
+  EXPECT_FLOAT_EQ(actual.tx, 11.0f);
+  EXPECT_FLOAT_EQ(actual.ty, 7.0f);
+}
+
 TEST_F(SceneClassesTest, RootObjectWorldTransformIsItsOwnLocalTransform) {
   auto root = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);

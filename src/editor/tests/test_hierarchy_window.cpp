@@ -8,7 +8,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
-#include "src/server/tests/genie_standalone_test_fixture.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -31,16 +31,14 @@ namespace {
 // A "Demo" scene (one empty layer "L") loaded and a HierarchyWindow
 // instantiated and pointed at it -- exercises the exact same
 // instantiate()/init()/on_event() path production code goes through,
-// entirely in-process through genie::standalone (MIGRATION_PLAN.md step 9;
-// this used to go through a real bison::rmi::client/proxy pair over an
-// in-process transport against genie::server, per wish's own
-// test_file_dialog.cpp pattern -- genie only ever runs standalone).
-class HierarchyWindowTest : public test::GenieStandaloneTest {
+// a genie::client instantiating it over RMI against a headless genie::server
+// (GenieSessionTest), per wish's own test_file_dialog.cpp pattern.
+class HierarchyWindowTest : public test::GenieSessionTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 
  protected:
   void SetUp() override {
-    test::GenieStandaloneTest::SetUp();
+    test::GenieSessionTest::SetUp();
 
     auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -48,7 +46,8 @@ class HierarchyWindowTest : public test::GenieStandaloneTest {
     s->save("scene.bin", ctx_->resource_dir);
     ctx_->scene_manager->load("scene.bin", "Demo"_key);
 
-    proxy_.emplace(sa_->instantiate("genie"_key, "HierarchyWindow"_key).get());
+    proxy_.emplace(
+        client_->instantiate("genie"_key, "HierarchyWindow"_key).get());
     ASSERT_TRUE(proxy_->valid());
     root_ = test::find_form_root(ctx_->ui_objects);
     ASSERT_FALSE(root_.empty());
@@ -60,7 +59,7 @@ class HierarchyWindowTest : public test::GenieStandaloneTest {
 
   void TearDown() override {
     proxy_.reset();
-    test::GenieStandaloneTest::TearDown();
+    test::GenieSessionTest::TearDown();
   }
 
   bison::key_t widget_id(const std::string& path) const {
@@ -338,8 +337,8 @@ TEST_F(HierarchyWindowTest, UndoingACreateAndThenPumpingDispatchRefreshesTheRowL
 // try_select_object_at()): a selection change made directly through
 // editor_manager, not via any Hierarchy window widget event, so nothing
 // calls hierarchy_window::on_event()'s own dispatch(). Without
-// genie::standalone::pump_editor_events() (called from app/main.cpp's idle
-// loop in production), this change would sit undelivered until the user
+// pump_editor_events() (run by genie::server's own event-pump thread
+// in production), this change would sit undelivered until the user
 // separately interacted with the Hierarchy window.
 TEST_F(HierarchyWindowTest, ExternalSelectionChangeIsSyncedByPumpEditorEvents) {
   click_create(); // row 1, selected via its own on_event()-driven dispatch
@@ -356,7 +355,7 @@ TEST_F(HierarchyWindowTest, ExternalSelectionChangeIsSyncedByPumpEditorEvents) {
   ASSERT_NE(it, ctx_->ui_objects.end());
   EXPECT_TRUE((*it->second)["selected"_key].as<bool>()); // stale -- not yet delivered
 
-  sa_->pump_editor_events();
+  server_->pump_editor_events();
   it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.1");
   ASSERT_NE(it, ctx_->ui_objects.end());
   EXPECT_FALSE((*it->second)["selected"_key].as<bool>()); // now synced

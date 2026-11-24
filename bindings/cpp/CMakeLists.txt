@@ -28,10 +28,9 @@ if(WIN32 OR MSYS OR CYGWIN)
 endif()
 
 if(GENIE_BUILD_TESTS)
-  # Unlike wish_cpp's own binding tests (which spin up a real wish::server as
-  # a counterpart process), a genie_cpp::session boots a full in-process
-  # genie::standalone synchronously -- so this target only needs genie_cpp
-  # (the C ABI) + gtest, never genie_engine.
+  # A genie_cpp::session starts its own in-process genie::server (inside
+  # genie_client_dll) and connects to it -- so this target only needs
+  # genie_cpp (the C ABI) + gtest, never genie_engine.
   add_executable(genie_cpp_binding_tests tests/test_session.cpp)
   target_link_libraries(genie_cpp_binding_tests PRIVATE genie_cpp gtest gtest_main)
   set_target_properties(genie_cpp_binding_tests PROPERTIES FOLDER "bindings/cpp/tests")

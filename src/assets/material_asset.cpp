@@ -8,9 +8,59 @@
 
 #include "src/math/field_vector_view.hpp"
 
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
+
+bool material_asset::load_contents(const std::filesystem::path& resolved_path) {
+  std::ifstream file(resolved_path, std::ios::binary);
+  std::string text(
+      (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  if (!file || text.empty())
+    return false;
+
+  dynamic_ptr parsed;
+  try {
+    parsed = extensions::from_json(text);
+  } catch (const std::exception&) {
+    return false;
+  }
+  if (!parsed)
+    return false;
+
+  // A JSON array of all-integer literals ("[1, 1, 1, 1]") parses as
+  // std::vector<int32_t>, any float literal makes it std::vector<float>.
+  std::vector<float> color;
+  if (const auto* f = parsed->findField<std::vector<float>>("color"_key)) {
+    color = *f;
+  } else if (
+      const auto* fi = parsed->findField<std::vector<int32_t>>("color"_key)) {
+    for (int32_t v : *fi)
+      color.push_back(static_cast<float>(v));
+  } else if (parsed->findField("color"_key)) {
+    return false;
+  }
+  if (!color.empty() && color.size() != 4)
+    return false;
+
+  // write_lock() is already held by asset_manager's loader (see
+  // asset::load_contents()), so write the fields directly rather than going
+  // through set_image()/set_color()/set_shader_name(), which lock.
+  if (const auto* image = parsed->findField<std::string>("image"_key))
+    (*this)["image"_key] = *image;
+  if (const auto* shader = parsed->findField<std::string>("shader_name"_key))
+    (*this)["shader_name"_key] = *shader;
+  if (!color.empty()) {
+    color4_field_view tint{(*this)["color"_key]};
+    tint = color4{color[0], color[1], color[2], color[3]};
+  }
+  return true;
+}
 
 void material_asset::set_shader_name(const std::string& name, asset_manager& manager) {
   {
@@ -195,6 +245,16 @@ void register_material_asset() {
                             "geometry pass's fragment stage for this material. Empty means the "
                             "built-in fixed geometry shader."),
           attr<Category>("Advanced")});
+  // An RMI set of "image"/"shader_name" (a client filling a material it
+  // instantiated) must invalidate the resolved caches, as set_image()/
+  // set_shader_name() do in-process.
+  proto->addMethod(
+      "__setter"_key,
+      method{[](dynamic& self, const dynamic& patch) -> dynamic {
+        if (patch.findField("image"_key) || patch.findField("shader_name"_key))
+          static_cast<material_asset&>(self).invalidate_resolved_caches();
+        return patch;
+      }});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Material Asset"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A texture reference plus a tint."));
   dynamic::addClass(

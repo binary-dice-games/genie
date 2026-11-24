@@ -73,6 +73,24 @@ class material_asset : public asset {
     return result;
   }
 
+  /**
+   * @brief Load this material's fields from a `.mat` JSON file.
+   *
+   * The file is a JSON object with any of `"image"` (atlas image reference,
+   * see `set_image()`), `"color"` (`[r, g, b, a]`, see `set_color()`) and
+   * `"shader_name"` (see `set_shader_name()`); a missing key keeps the
+   * field's default. This is how a client process authors materials: it
+   * uploads `.mat` files into the session sandbox and `asset_manager::load()`s
+   * them, since the in-process setters above aren't reachable over RMI.
+   *
+   * Runs under `write_lock()` (see `asset::load_contents()`); the lazily
+   * resolved atlas/shader caches stay empty until their first
+   * `resolved_atlas()`/`resolved_shader()` call after loading.
+   * @return `false` if the file is missing, empty, not a JSON object, or
+   *         `"color"` isn't a 4-element array.
+   */
+  bool load_contents(const std::filesystem::path& resolved_path) override;
+
   /// @brief Set the shader lookup name and invalidate the cached pointer.
   ///        Unlike `material_component::set_material_name()`, this resolves
   ///        (and rebuilds `"shader_params"`/`"shader_textures"`) right away
@@ -107,6 +125,21 @@ class material_asset : public asset {
   ///        rather than `set_asset_field_command` (`src/editor/
   ///        editor_command.hpp`).
   void set_image(const std::string& reference, asset_manager& manager);
+
+  /**
+   * @brief Drop the lazily resolved atlas/shader so the next
+   *        `resolved_atlas()`/`resolved_shader()` re-resolves them.
+   *
+   * Called by the registered `"__setter"` hook when an RMI `set` changes
+   * `"image"` or `"shader_name"` directly (a client has no
+   * `asset_manager&` to call `set_image()`/`set_shader_name()` with). Runs
+   * under the dispatching session's write lock, which the render thread's
+   * readers of these caches also take.
+   */
+  void invalidate_resolved_caches() {
+    resolved_atlas_.reset();
+    resolved_shader_.reset();
+  }
 
   /// @brief Set the `"color"` tint field. A dedicated setter (rather than a
   ///        raw `(*this)["color"_key]` field write at each call site) so

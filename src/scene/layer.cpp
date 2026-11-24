@@ -3,6 +3,7 @@
 /// @brief Registers the Layer prototype in the "genie" bison namespace and
 ///        implements its quad-tree culling index (DESIGN.md §7.2-7.3).
 #include "src/scene/layer.hpp"
+#include "src/scene/ref_param.hpp"
 
 #include "src/scene/mesh_component.hpp"
 
@@ -214,24 +215,28 @@ void register_layer() {
       "add_object"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<layer&>(self).add_object(p.as<key_t>("name"_key), p.as<dynamic_ptr>("object"_key));
+            static_cast<layer&>(self).add_object(
+                key_param(p, "name"_key), resolve_ref_param(p, "object"_key));
             return dynamic{};
           },
           attr<DisplayName>("add_object"),
-          attr<Description>("Attach or replace a named top-level object. Params: \"name\" (key_t), "
-                            "\"object\" (object).")});
+          attr<Description>(
+              "Attach or replace a named top-level object. Params: \"name\" (key_t), "
+              "\"object\" (object).")});
   proto->addMethod(
       "remove_subtree"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            if (auto* obj = dynamic_cast<object*>(p.as<dynamic_ptr>("object"_key).get()))
+            if (auto* obj = dynamic_cast<object*>(
+                    resolve_ref_param(p, "object"_key).get()))
               static_cast<layer&>(self).remove_subtree(*obj);
             return dynamic{};
           },
           attr<DisplayName>("remove_subtree"),
-          attr<Description>("Evict an object's own mesh cells, plus every descendant's, from this "
-                            "layer's culling index. Call before erasing the object from its parent's "
-                            "collection. Params: \"object\" (object).")});
+          attr<Description>(
+              "Evict an object's own mesh cells, plus every descendant's, from this "
+              "layer's culling index. Call before erasing the object from its parent's "
+              "collection. Params: \"object\" (object).")});
   proto->addMethod(
       "query"_key,
       method{

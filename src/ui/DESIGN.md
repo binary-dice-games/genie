@@ -51,9 +51,10 @@ project embedding wish, genie included, supply `render_*` functions for its
 own `ui_element` subclasses without forking or patching wish, and without a
 mutable global registry that could race with rendering.
 
-`genie::standalone`'s setup constructs its concrete renderer with
-`{{"Viewport"_key.id, render_viewport}}` as `extra_render_fns`, then passes
-that renderer instance into `wish::standalone`'s construction — no
+The `genie` app (`app/main.cpp`'s `make_renderer()`) constructs its
+concrete renderer with `{{"Viewport"_key.id, render_viewport}}` as
+`extra_render_fns`, then passes that renderer instance into
+`genie::server`'s construction — no
 registration call exists anywhere, and the mapping is fixed for the
 renderer's lifetime.
 The `render_viewport` function body lives in genie's own

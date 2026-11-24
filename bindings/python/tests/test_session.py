@@ -1,8 +1,7 @@
 """Tests for genie.Session -- the genie Python binding.
 
-Unlike wish's own Python binding tests (client-only, no standalone/in-process
-mode on that ABI), constructing a genie.Session boots a full in-process
-genie::standalone synchronously, so these tests exercise the binding
+Constructing a genie.Session starts an in-process genie server and connects
+to it as an RMI client, synchronously, so these tests exercise the binding
 end-to-end against only genie_client_dll's C ABI -- the same surface a real
 host application would use -- with no extra server fixture needed.
 
@@ -20,16 +19,22 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from bison import Dynamic
-from bison import instantiate as bison_instantiate
-from genie import GenieError, Session, find_object, key
+from genie import GenieError, Session, key
 from genie.session import _n
 
 
-def _params(**fields) -> Dynamic:
-    d = Dynamic()
-    for k, v in fields.items():
-        d[k] = v
-    return d
+def _make_object(s: Session, name: str, obj_id: int):
+    """Instantiate a genie Object on the server with the given name and id.
+
+    "id" is a ``bison::key_t`` field, so it goes in a ``Dynamic`` patch with
+    ``set_key()`` rather than a plain dict (which would send an int).
+    """
+    obj = s.instantiate("Object", params={"name": name})
+    patch = Dynamic()
+    patch.set_key("id", obj_id)
+    obj.set(patch)
+    patch.release()
+    return obj
 
 
 class TestKeyHashing(unittest.TestCase):
@@ -119,18 +124,16 @@ class TestSceneRoundTrip(unittest.TestCase):
     def test_build_save_reload_walk_mutate(self):
         with Session() as s:
             scene_mgr = s.find_manager("scene_manager")
-            result = scene_mgr.call("create", {"name": "Fixture"})
-            scene = result["scene"]
+            scene = s.ref(scene_mgr.call("create", {"name": "Fixture"}), "scene")
             self.assertIsNotNone(scene)
 
-            layer = bison_instantiate("Layer", "genie")
-            hero = bison_instantiate("Object", "genie")
-            hero["name"] = "Hero"
+            # Built on the server: instantiate, then link by passing the
+            # GenieObjects themselves (sent as object ids).
+            layer = s.instantiate("Layer")
             hero_id = key("hero")
-            hero.set_key("id", hero_id)
-
-            layer.call("add_object", _params(name="Hero", object=hero))
-            scene.call("add_layer", _params(name="L", layer=layer))
+            hero = _make_object(s, "Hero", hero_id)
+            layer.call("add_object", {"name": "Hero", "object": hero})
+            scene.call("add_layer", {"name": "L", "layer": layer})
             scene.call("reindex_objects")
 
             fixture_path = "genie_python_binding_test_fixture.bin"
@@ -140,13 +143,18 @@ class TestSceneRoundTrip(unittest.TestCase):
 
             reloaded = s.load_scene(fixture_path, "Fixture2")
 
-            found_hero = reloaded["layers"]["L"]["objects"]["Hero"]
-            self.assertEqual(found_hero["name"], "Hero")
-            self.assertEqual(found_hero["id"], hero_id)
+            # A get() snapshot walks like any bison.Dynamic tree.
+            snap_hero = reloaded.get()["layers"]["L"]["objects"]["Hero"]
+            self.assertEqual(snap_hero["name"], "Hero")
+            self.assertEqual(snap_hero["id"], hero_id)
 
-            found_by_id = find_object(reloaded, hero_id)
+            found_by_id = s.find_object(reloaded, hero_id)
             self.assertIsNotNone(found_by_id)
             self.assertEqual(found_by_id["name"], "Hero")
+
+            # The handle is the live server object: a write through it sticks.
+            found_by_id["name"] = "Renamed"
+            self.assertEqual(s.find_object(reloaded, hero_id)["name"], "Renamed")
 
     def test_save_unknown_scene_name_is_not_found(self):
         with Session() as s:
@@ -158,24 +166,26 @@ class TestSceneRoundTrip(unittest.TestCase):
     def test_find_object_before_reindex_is_none(self):
         with Session() as s:
             result = s.find_manager("scene_manager").call("create", {"name": "ReindexFixture"})
-            scene = result["scene"]
+            scene = s.ref(result, "scene")
 
-            obj = bison_instantiate("Object", "genie")
-            obj["name"] = "Solo"
             obj_id = key("solo")
-            obj.set_key("id", obj_id)
-
-            layer = bison_instantiate("Layer", "genie")
-            layer.call("add_object", _params(name="Solo", object=obj))
-            scene.call("add_layer", _params(name="L", layer=layer))
+            obj = _make_object(s, "Solo", obj_id)
+            layer = s.instantiate("Layer")
+            layer.call("add_object", {"name": "Solo", "object": obj})
+            scene.call("add_layer", {"name": "L", "layer": layer})
 
             # Not yet indexed -- reindex_objects() hasn't run.
-            self.assertIsNone(find_object(scene, obj_id))
+            self.assertIsNone(s.find_object(scene, obj_id))
 
             scene.call("reindex_objects")
-            found = find_object(scene, obj_id)
+            found = s.find_object(scene, obj_id)
             self.assertIsNotNone(found)
             self.assertEqual(found["name"], "Solo")
+
+    def test_object_param_is_sent_as_its_id(self):
+        with Session() as s:
+            layer = s.instantiate("Layer")
+            self.assertNotEqual(layer.id, 0)
 
 
 if __name__ == "__main__":

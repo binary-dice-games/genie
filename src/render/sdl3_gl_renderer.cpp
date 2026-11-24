@@ -6,14 +6,12 @@
 #ifdef GENIE_SDL3_GL_ENABLED
 
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/render/png_encode.hpp"
 
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
 
 #include <stb_image.h>
-#ifdef WISH_AUTOMATION_ENABLED
-#include <stb_image_write.h>
-#endif
 
 #include <cstring>
 #include <stdexcept>
@@ -143,17 +141,18 @@ void sdl3_gl_renderer::setup() {
 
   if (!SDL_GL_MakeCurrent(window_, gl_context_))
     throw std::runtime_error(std::string("sdl3_gl_renderer: SDL_GL_MakeCurrent failed: ") + SDL_GetError());
-  // Vsync off: standalone::render_loop() already paces frames independent
+  // Vsync off: wish::server::render_loop() already paces frames independent
   // of vsync (its kMinFrameInterval cap, ~60 FPS) precisely because vsync
   // "may be unavailable or a no-op on some drivers" -- on some OpenGL
   // stacks (e.g. a software/passthrough driver under WSL with no real
-  // display refresh signal), SDL_GL_SwapWindow() under SDL_GL_SetSwapInterval(1)
-  // can block indefinitely waiting for a vblank that never arrives, which
-  // freezes the render thread (and, since it never returns to poll_events(),
-  // makes the whole window appear unresponsive -- it stops pumping the
-  // window manager's close/redraw events too). SDL_GL_SetSwapInterval(0)
-  // makes every swap return immediately, matching sdl3_gpu_renderer's own
-  // reliance on the render loop's sleep-based cap rather than driver vsync.
+  // display refresh signal), SDL_GL_SwapWindow() under
+  // SDL_GL_SetSwapInterval(1) can block indefinitely waiting for a vblank that
+  // never arrives, which freezes the render thread (and, since it never returns
+  // to poll_events(), makes the whole window appear unresponsive -- it stops
+  // pumping the window manager's close/redraw events too).
+  // SDL_GL_SetSwapInterval(0) makes every swap return immediately, matching
+  // sdl3_gpu_renderer's own reliance on the render loop's sleep-based cap
+  // rather than driver vsync.
   SDL_GL_SetSwapInterval(0);
 
   load_gl_functions();
@@ -748,14 +747,8 @@ std::vector<uint8_t> sdl3_gl_renderer::capture_frame_png(int width, int height) 
     std::memcpy(
         top_down.data() + row * row_bytes, bottom_up.data() + (height - 1 - row) * row_bytes, row_bytes);
 
-  std::vector<uint8_t> png_bytes;
-  auto write_cb = [](void* ctx, void* data, int size) {
-    auto* out = static_cast<std::vector<uint8_t>*>(ctx);
-    const auto* bytes = static_cast<uint8_t*>(data);
-    out->insert(out->end(), bytes, bytes + size);
-  };
-  stbi_write_png_to_func(write_cb, &png_bytes, width, height, 4, top_down.data(), static_cast<int>(row_bytes));
-  return png_bytes;
+  return encode_png_rgba(
+      top_down.data(), width, height, static_cast<int>(row_bytes));
 }
 
 void sdl3_gl_renderer::inject_mouse_move(float x, float y) {

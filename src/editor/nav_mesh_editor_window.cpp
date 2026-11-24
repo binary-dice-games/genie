@@ -47,7 +47,7 @@ constexpr const char* kNavMeshEditorLayout = R"NAVMESH({
       "type": "VerticalLayout",
       "children": {
         "cell_size": { "type": "InputFloat", "label": "Cell Size", "value": 32.0 },
-        "mode": { "type": "Combo", "label": "Mode", "items": "Topdown\nSideview\n", "value": 0 },
+        "mode": { "type": "Combo", "label": "Mode", "items": "Topdown\nSideview", "value": 0 },
         "jump_height": { "type": "InputFloat", "label": "Jump Height (Sideview)", "value": 0.0 },
         "jump_distance": { "type": "InputFloat", "label": "Jump Distance (Sideview)", "value": 0.0 },
         "agent_radius": { "type": "InputFloat", "label": "Agent Radius", "value": 0.0 },

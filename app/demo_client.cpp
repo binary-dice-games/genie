@@ -1,0 +1,430 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file demo_client.cpp
+ * @brief Implementation of the genie app's client half (demo_client.hpp).
+ *
+ * The demo scene: four textured quads in a 2x2 grid (one per demo.atlas
+ * icon, with varied rotation/scale), plus a deferred-rendering showcase -- a
+ * point light and three quads with distinct depths, one of them using the
+ * demo_tint material shader -- shown in a Window containing a Viewport.
+ *
+ * Like any wish client, this file links no engine code: every scene object,
+ * component and material is created on the server with instantiate(),
+ * configured with set()/call(), and linked by passing object ids
+ * (proxy::dynamic::object_id()) to the scene graph's bison methods.
+ */
+#include "app/demo_client.hpp"
+
+#include "src/bison/bison_object.hpp"
+
+#include <chrono>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace bdg::genie::app {
+
+namespace {
+
+using bdg::bison::operator""_key;
+using bdg::bison::operator""_rkey;
+namespace bison = bdg::bison;
+
+// ── Demo content ──────────────────────────────────────────────────────────
+
+// Sandbox-relative path of the demo's baked texture atlas (assets/textures/
+// demo.meta -> resources/textures/demo.{atlas,albedo.*.png,normal.*.png,
+// depth.*.png,thumbnails/} via the "texture_atlas" toolchain). Every demo
+// material's "image" is "<kDemoAtlasPath>#<image name>".
+constexpr const char* kDemoAtlasPath = "textures/demo.atlas";
+
+// Sandbox-relative path of the demo material shader manifest (DESIGN.md §16).
+constexpr const char* kDemoShaderPath = "shaders/demo_tint.shader.json";
+
+// One entry in the demo's 2x2 grid of textured quads -- varied rotation/
+// scale on a couple of them proves those aren't just always identity.
+struct demo_quad {
+  const char* image_name; // logical image name inside demo.atlas
+  float x, y; // world-space position
+  float rotation; // radians
+  float scale_x, scale_y;
+};
+
+constexpr demo_quad kDemoQuads[] = {
+    {"Genie", -80.0f, -80.0f, 0.0f, 1.0f, 1.0f},
+    {"Bison", 80.0f, -80.0f, 0.3f, 1.0f, 1.0f},
+    {"Wish", -80.0f, 80.0f, 0.0f, 1.3f, 0.8f},
+    {"BinaryDice", 80.0f, 80.0f, -0.2f, 1.0f, 1.0f},
+};
+
+// The deferred-rendering pair plus the shaded quad (DESIGN.md §12/§16).
+// Each references its own dedicated atlas image (copies of Bison/Genie/
+// Wish's albedo, assets/textures/demo/): an atlas image's normal/depth
+// channels are shared by every reference to that name, and this demo's one
+// placeholder normal map only lights objects near the light -- reusing the
+// grid's image names would pull that lighting-specific normal data onto the
+// grid icons too.
+//
+// Depths stay within roughly [0, 1]: the geometry shader writes pose depth
+// plus a depth-texture offset straight to gl_FragDepth with no near/far
+// normalization, and anything clamped to the 1.0 clear value is discarded
+// by the depth test (DESIGN.md §12).
+struct overlap_quad {
+  const char* name; // object name and atlas image name
+  float depth;
+  float width, height;
+  float x;
+  const char* shader; // "" for the built-in geometry shader
+};
+
+constexpr overlap_quad kOverlapQuads[] = {
+    // Wider, further back.
+    {"Tree", 0.6f, 140.0f, 140.0f, 0.0f, ""},
+    // Narrower, in front of Tree: the depth test (not draw order) puts it
+    // there.
+    {"Character", 0.2f, 70.0f, 70.0f, 0.0f, ""},
+    // Off to the side, tinted toward magenta by demo_tint's fragment shader.
+    {"Shaded", 0.4f, 90.0f, 90.0f, 110.0f, kDemoShaderPath},
+};
+
+// Lookup path a demo material is registered under in asset_manager (a
+// cache key only: the material is built over RMI, not read from a file).
+std::string material_path(const char* name) {
+  return std::string("materials/") + name + ".mat";
+}
+
+std::string read_file(const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in)
+    throw std::runtime_error("genie: cannot read " + path.string());
+  return std::string(
+      (std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+bison::dynamic params_xy(float x, float y) {
+  bison::dynamic p;
+  p["x"_key] = x;
+  p["y"_key] = y;
+  return p;
+}
+
+// ── UI templates ──────────────────────────────────────────────────────────
+
+// A full-viewport docking host, so every other top-level Window can be
+// docked onto it. ImGui docking keys off each Window's own id, not off the
+// UI tree, so the windows don't need to be its children. "passthru" keeps
+// the empty central node click-through.
+constexpr const char* kDockTemplate = R"({
+  "type": "DockSpaceViewport",
+  "id": "genie_dockspace",
+  "passthru": true
+})";
+
+// The Viewport window, placed so the Transform Tools window (pos 20,20,
+// ~70 tall) sits right above it. No "flags": genie's renderers set
+// io.ConfigWindowsMoveFromTitleBarOnly, so a click-drag inside the Viewport
+// (camera pan, gizmo, click-to-select) never moves the window.
+constexpr const char* kDemoWindowTemplate = R"({
+  "type": "Window",
+  "title": "genie -- textured quads demo",
+  "width": 840,
+  "height": 680,
+  "pos_x": 20,
+  "pos_y": 110,
+  "closable": true,
+  "children": {
+    "view": { "type": "Viewport", "scene": "Demo", "width": 800, "height": 600 }
+  }
+})";
+
+} // namespace
+
+// ── demo_client ───────────────────────────────────────────────────────────
+
+size_t demo_client::object_count() {
+  return std::size(kDemoQuads) + std::size(kOverlapQuads) + 1; // + the light
+}
+
+void demo_client::on_session() {
+  setup();
+  while (!should_quit_ || !should_quit_())
+    std::this_thread::sleep_for(std::chrono::milliseconds{16});
+}
+
+void demo_client::setup() {
+  upload_resources();
+  load_shader();
+  build_materials();
+  build_scene();
+  build_ui();
+}
+
+void demo_client::upload_resources() {
+  // Every "demo*" entry under textures/ (manifest, channel pages,
+  // thumbnails/), so this keeps working if the atlas grows a second page.
+  const auto textures = resources_dir_ / "textures";
+  for (const auto& entry : std::filesystem::directory_iterator(textures)) {
+    if (entry.path().filename().string().rfind("demo", 0) != 0)
+      continue;
+    auto upload_one = [&](const std::filesystem::path& file) {
+      auto rel =
+          std::filesystem::relative(file, resources_dir_).generic_string();
+      upload_file(rel, read_file(file)).get();
+    };
+    if (entry.is_directory()) {
+      for (const auto& sub :
+           std::filesystem::recursive_directory_iterator(entry.path()))
+        if (sub.is_regular_file())
+          upload_one(sub.path());
+    } else if (entry.is_regular_file()) {
+      upload_one(entry.path());
+    }
+  }
+  // shader_asset resolves the manifest's relative paths against its own
+  // directory, so both files land in shaders/ together.
+  for (const char* name : {"demo_tint.frag.spv", "demo_tint.shader.json"})
+    upload_file(
+        std::string("shaders/") + name,
+        read_file(resources_dir_ / "shaders" / name))
+        .get();
+}
+
+// ── Server objects over RMI ───────────────────────────────────────────────
+
+demo_client::remote_id demo_client::create(
+    const char* klass,
+    bison::dynamic params) {
+  auto px =
+      instantiate("genie"_key, bison::key_t{klass}, std::move(params)).get();
+  bison::key_t id = px.object_id();
+  scratch_.push_back(std::move(px));
+  return id;
+}
+
+void demo_client::call(
+    remote_id target,
+    bison::key_t method,
+    bison::dynamic params) {
+  find_scratch(target).call(method, std::move(params)).get();
+}
+
+void demo_client::set(remote_id target, bison::dynamic fields) {
+  find_scratch(target).set(std::move(fields)).get();
+}
+
+void demo_client::attach(
+    remote_id owner,
+    bison::key_t method,
+    const char* name_param,
+    bison::key_t name,
+    const char* ref_param,
+    remote_id ref) {
+  bison::dynamic p;
+  p[bison::key_t{name_param}] = name;
+  p[bison::key_t{ref_param}] = ref; // an object id: the server resolves it
+  call(owner, method, std::move(p));
+}
+
+bison::rmi::proxy::dynamic& demo_client::find_scratch(remote_id id) {
+  for (auto& px : scratch_)
+    if (px.object_id() == id)
+      return px;
+  throw std::logic_error("genie demo: unknown proxy");
+}
+
+void demo_client::release_scratch() {
+  // Once linked into the scene graph (or registered with a manager), the
+  // server-side objects are kept alive by their owners; drop them from the
+  // session's RMI object table.
+  for (auto& px : scratch_)
+    px.destroy();
+  scratch_.clear();
+}
+
+// ── Content ───────────────────────────────────────────────────────────────
+
+void demo_client::load_shader() {
+  // A material resolves its shader with find(), not load(), so the shader
+  // is loaded before any material names it.
+  auto assets = find_manager("asset_manager").get();
+  bison::dynamic params;
+  params["path"_key] = std::string{kDemoShaderPath};
+  params["class"_key] = "ShaderAsset"_key;
+  assets.call("load"_key, std::move(params)).get();
+}
+
+void demo_client::build_materials() {
+  auto assets = find_manager("asset_manager").get();
+  auto add_material = [&](const char* name, const char* shader) {
+    remote_id mat = create("MaterialAsset");
+    bison::dynamic fields;
+    fields["image"_key] = std::string{kDemoAtlasPath} + "#" + name;
+    fields["color"_key] = std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f};
+    fields["shader_name"_key] = std::string{shader};
+    set(mat, std::move(fields));
+
+    bison::dynamic params;
+    params["path"_key] = material_path(name);
+    params["asset"_key] = mat;
+    assets.call("add"_key, std::move(params)).get();
+  };
+  for (const auto& q : kDemoQuads)
+    add_material(q.image_name, "");
+  for (const auto& q : kOverlapQuads)
+    add_material(q.name, q.shader);
+  release_scratch();
+}
+
+demo_client::quad demo_client::make_quad(
+    const char* name,
+    float x,
+    float y,
+    float width,
+    float height,
+    const char* material) {
+  bison::dynamic obj_params;
+  obj_params["name"_key] = std::string{name};
+  // Object's __construct hook gives it a stable "id", which the editor
+  // selects objects by.
+  quad q{create("Object", std::move(obj_params)), create("PoseComponent")};
+  call(q.pose, "set_position"_key, params_xy(x, y));
+  attach(
+      q.obj,
+      "set_component"_key,
+      "class",
+      "PoseComponent"_key,
+      "component",
+      q.pose);
+
+  remote_id mesh = create("MeshComponent");
+  bison::dynamic size;
+  size["width"_key] = width;
+  size["height"_key] = height;
+  set(mesh, std::move(size));
+  attach(
+      q.obj,
+      "set_component"_key,
+      "class",
+      "MeshComponent"_key,
+      "component",
+      mesh);
+
+  remote_id matc = create("MaterialComponent");
+  bison::dynamic mat;
+  mat["name"_key] = material_path(material);
+  call(matc, "set_material_name"_key, std::move(mat));
+  attach(
+      q.obj,
+      "set_component"_key,
+      "class",
+      "MaterialComponent"_key,
+      "component",
+      matc);
+  return q;
+}
+
+void demo_client::build_scene() {
+  remote_id lyr = create("Layer");
+
+  int index = 0;
+  for (const auto& q : kDemoQuads) {
+    auto qd = make_quad(q.image_name, q.x, q.y, 120.0f, 120.0f, q.image_name);
+    bison::dynamic rot;
+    rot["radians"_key] = q.rotation;
+    call(qd.pose, "set_rotation"_key, std::move(rot));
+    call(qd.pose, "set_scale"_key, params_xy(q.scale_x, q.scale_y));
+    attach(
+        lyr,
+        "add_object"_key,
+        "name",
+        bison::key_t{"obj" + std::to_string(index++)},
+        "object",
+        qd.obj);
+  }
+
+  for (const auto& q : kOverlapQuads) {
+    auto qd = make_quad(q.name, q.x, -220.0f, q.width, q.height, q.name);
+    bison::dynamic depth;
+    depth["depth"_key] = q.depth;
+    set(qd.pose, std::move(depth));
+    attach(
+        lyr, "add_object"_key, "name", bison::key_t{q.name}, "object", qd.obj);
+  }
+
+  // A flat surface's placeholder normal decodes to (0,0,1), facing the
+  // larger-depth direction, so the light sits at a depth well beyond the
+  // surfaces it lights for their dot product to be positive.
+  bison::dynamic light_params;
+  light_params["name"_key] = std::string{"Light"};
+  remote_id light_obj = create("Object", std::move(light_params));
+  remote_id light_pose = create("PoseComponent");
+  call(light_pose, "set_position"_key, params_xy(0.0f, -220.0f));
+  bison::dynamic light_depth;
+  light_depth["depth"_key] = 150.0f;
+  set(light_pose, std::move(light_depth));
+  attach(
+      light_obj,
+      "set_component"_key,
+      "class",
+      "PoseComponent"_key,
+      "component",
+      light_pose);
+  remote_id light = create("LightComponent");
+  bison::dynamic light_fields;
+  light_fields["color"_key] = std::vector<float>{1.0f, 0.85f, 0.6f};
+  light_fields["intensity"_key] = 1.5f;
+  light_fields["range"_key] = 300.0f;
+  set(light, std::move(light_fields));
+  attach(
+      light_obj,
+      "set_component"_key,
+      "class",
+      "LightComponent"_key,
+      "component",
+      light);
+  attach(lyr, "add_object"_key, "name", "Light"_key, "object", light_obj);
+
+  remote_id sc = create("Scene");
+  // "_rkey" registers "L" in bison's key-name registry, where the Hierarchy
+  // window looks up layer names (key_t's hash is one-way). That registry is
+  // per process: it works because the genie app's server shares this one.
+  attach(sc, "add_layer"_key, "name", "L"_rkey, "layer", lyr);
+
+  auto scenes = find_manager("scene_manager").get();
+  bison::dynamic params;
+  params["name"_key] = bison::key_t{kSceneName};
+  params["scene"_key] = sc;
+  scenes.call("add"_key, std::move(params)).get();
+
+  release_scratch();
+}
+
+void demo_client::build_ui() {
+  register_template_from_json("GenieDockSpace"_key, kDockTemplate).get();
+  register_template_from_json("GenieDemoWindow"_key, kDemoWindowTemplate).get();
+  templates_.push_back(instantiate_template("GenieDockSpace"_key).get());
+  templates_.push_back(instantiate_template("GenieDemoWindow"_key).get());
+
+  auto open_window = [&](const char* klass, bool with_scene) {
+    auto win = instantiate("genie"_key, bison::key_t{klass}).get();
+    if (with_scene) {
+      bison::dynamic params;
+      params["scene"_key] = std::string{kSceneName};
+      win.set(std::move(params)).get();
+    }
+    proxies_.push_back(std::move(win));
+  };
+  // The Inspector, Transform Tools and Assets windows need no fields: they
+  // follow editor_manager's selection/tool state and the session sandbox.
+  open_window("HierarchyWindow", true);
+  open_window("InspectorWindow", false);
+  open_window("TransformToolbar", false);
+  open_window("AssetWindow", false);
+  open_window("NavMeshEditorWindow", true);
+}
+
+} // namespace bdg::genie::app

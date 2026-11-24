@@ -59,8 +59,13 @@ namespace {
 
 std::filesystem::path write_temp_atlas(const std::string& contents) {
   static std::atomic<uint32_t> counter{0};
+  // The test name keeps ctest's parallel per-test processes (each with its
+  // own counter starting at 0) from writing the same file.
   auto path = std::filesystem::temp_directory_path() /
-      ("genie_atlas_asset_test_" + std::to_string(counter.fetch_add(1)) + ".atlas");
+      ("genie_atlas_asset_test_" +
+       std::string(
+           ::testing::UnitTest::GetInstance()->current_test_info()->name()) +
+       "_" + std::to_string(counter.fetch_add(1)) + ".atlas");
   std::ofstream out(path, std::ios::trunc);
   out << contents;
   return path;

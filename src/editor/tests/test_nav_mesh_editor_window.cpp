@@ -10,7 +10,7 @@
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
-#include "src/server/tests/genie_standalone_test_fixture.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -32,15 +32,15 @@ namespace {
 // A "Demo" scene (one Static 20x20 box obstacle at the origin, in layer "L")
 // loaded and a NavMeshEditorWindow instantiated and pointed at it --
 // exercises the exact same instantiate()/init()/on_event() path production
-// code goes through, entirely in-process through genie::standalone
-// (MIGRATION_PLAN.md step 9, mirroring HierarchyWindowTest/
+// code goes through: a genie::client instantiating it over RMI against a
+// headless genie::server (GenieSessionTest, mirroring HierarchyWindowTest/
 // TransformToolbarTest).
-class NavMeshEditorWindowTest : public test::GenieStandaloneTest {
+class NavMeshEditorWindowTest : public test::GenieSessionTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 
  protected:
   void SetUp() override {
-    test::GenieStandaloneTest::SetUp();
+    test::GenieSessionTest::SetUp();
 
     auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -60,7 +60,8 @@ class NavMeshEditorWindowTest : public test::GenieStandaloneTest {
     s->save("scene.bin", ctx_->resource_dir);
     ctx_->scene_manager->load("scene.bin", "Demo"_key);
 
-    proxy_.emplace(sa_->instantiate("genie"_key, "NavMeshEditorWindow"_key).get());
+    proxy_.emplace(
+        client_->instantiate("genie"_key, "NavMeshEditorWindow"_key).get());
     ASSERT_TRUE(proxy_->valid());
     root_ = test::find_form_root(ctx_->ui_objects);
     ASSERT_FALSE(root_.empty());
@@ -72,7 +73,7 @@ class NavMeshEditorWindowTest : public test::GenieStandaloneTest {
 
   void TearDown() override {
     proxy_.reset();
-    test::GenieStandaloneTest::TearDown();
+    test::GenieSessionTest::TearDown();
   }
 
   bison::key_t widget_id(const std::string& path) const {

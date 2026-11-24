@@ -28,7 +28,7 @@ namespace bdg::genie {
  * `sdl3_gl_renderer`/`web_deferred_renderer`'s `render_server_frame()`
  * override calls this once per session, since `wish::renderer::
  * render_server_frame()` is itself already called exactly once per frame,
- * before any session's UI tree is rendered (see `wish::standalone::
+ * before any session's UI tree is rendered (see `wish::server::
  * render_loop()`). `render_viewport()`/`render_viewport_forward()`/
  * `render_viewport_deferred()` (below) only ever draw whatever state this
  * call left the scene in -- they never advance simulation themselves, so a
@@ -80,7 +80,7 @@ void update_session(bdg::wish::imgui_renderer& r, const bdg::wish::context& s);
  * renderer.
  *
  * @param s  Must actually be a `genie::context` (the session established by
- *           `genie::standalone`) -- statically downcast
+ *           `genie::server`) -- statically downcast
  *           internally to reach `scene_manager`/`asset_manager`/
  *           `event_manager`. A plain `wish::context` (no genie services
  *           attached) is undefined behavior here, same as any other

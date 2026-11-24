@@ -112,10 +112,9 @@ std::string atlas_owning_stem(const std::string& filename, const std::unordered_
   return {};
 }
 
-
-// pos_x/pos_y placed below app/main.cpp's demo viewport + TransformToolbar
-// (20,20 / 20,110) so the three don't default to overlapping (see
-// hierarchy_window.cpp's own ImGuiCond_FirstUseEver comment).
+// pos_x/pos_y placed below app/demo_client.cpp's demo viewport +
+// TransformToolbar (20,20 / 20,110) so the three don't default to overlapping
+// (see hierarchy_window.cpp's own ImGuiCond_FirstUseEver comment).
 constexpr const char* kAssetWindowLayout = R"({
   "type": "Window",
   "title": "Assets",

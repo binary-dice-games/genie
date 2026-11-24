@@ -1,13 +1,17 @@
 """Pythonic ``ctypes`` wrapper around ``genie_client_c.h`` -- genie's C ABI.
 
-Layered on bison's own Python bindings (vendored at
-``extern/wish/extern/bison/bindings/python``): scenes and everything inside
-them (layers, objects, components) are returned here as plain
-``bison.Dynamic`` instances (``__getitem__``/``__setitem__``/``call()`` all
-work unchanged, including ``bison::key_t``-typed fields such as every scene
-object's ``"id"`` -- see :meth:`bison.Dynamic.set_key`), since genie's shared
-library re-exports the bison C ABI alongside its own -- see
-:mod:`genie._native`.
+A :class:`Session` starts a genie server in-process and talks to it as an
+RMI client, like any wish client. Every engine object (scene, layer,
+object, component, asset, manager) is a :class:`GenieObject` -- a handle to
+the live server object. ``bison.Dynamic`` (bison's own Python binding,
+vendored at ``extern/wish/extern/bison/bindings/python``) only carries
+values: method params, ``set`` patches and ``get``/``call`` results (a
+``get`` snapshot is a copy).
+
+To pass an object to a method, put the :class:`GenieObject` itself in the
+params dict -- it is sent as its object id. An object a method returns
+(e.g. ``asset_manager.load``'s ``"asset"``) comes back as an id; wrap it
+with :meth:`Session.ref`.
 
 Quick start::
 
@@ -15,14 +19,16 @@ Quick start::
 
     with Session() as s:
         scene_mgr = s.find_manager("scene_manager")
-        result = scene_mgr.call("create", {"name": "Fixture"})
-        scene = result["scene"]
-        ...
+        scene = s.ref(scene_mgr.call("create", {"name": "Fixture"}), "scene")
+        layer = s.instantiate("Layer")
+        scene.call("add_layer", {"name": "L", "layer": layer})
 """
 
+import contextlib
 import ctypes
 import json
 import time
+import weakref
 from typing import Any, Callable, List, Optional, Tuple
 
 from . import _native as _n
@@ -30,7 +36,7 @@ from bison import Dynamic
 from bison.dynamic import key
 from bison.rmi import _as_params
 
-__all__ = ["GenieError", "Session", "GenieObject", "key", "find_object"]
+__all__ = ["GenieError", "Session", "GenieObject", "key"]
 
 
 class GenieError(RuntimeError):
@@ -54,45 +60,47 @@ def _check(rc: int, context: str = "", last_error=None) -> None:
         raise GenieError(rc, context, last_error() if last_error else "")
 
 
-def find_object(scene: Dynamic, obj_id: Any) -> Optional[Dynamic]:
-    """O(1) lookup of an object inside *scene* by its stable ``"id"`` field.
-
-    Thin wrapper over ``genie_find_object()`` -- requires
-    ``Scene::reindex_objects()`` to have been called since the last
-    structural change to *scene*'s object tree (already true immediately
-    after :meth:`Session.load_scene`/:meth:`Session.find_scene` -- loading
-    reindexes automatically).
-
-    *obj_id* is either an already-hashed int (e.g. from :func:`key`, or read
-    back from an object's own ``"id"`` field via plain item access -- see
-    :meth:`bison.Dynamic.set_key`) or a name string to hash.
-    """
-    lib = _n.get_lib()
-    hashed = obj_id if isinstance(obj_id, int) else key(str(obj_id))
-    out = _n.Handle(0)
-    _check(lib.genie_find_object(scene._handle, hashed, ctypes.byref(out)), "find_object")
-    return Dynamic(_handle=out.value) if out.value else None
+@contextlib.contextmanager
+def _params(params: Any):
+    """Like ``bison.rmi._as_params``, but a :class:`GenieObject` value in a
+    params dict is sent as its object id (``bison::key_t``) -- how the server
+    expects an object parameter over RMI."""
+    if isinstance(params, dict) and any(isinstance(v, GenieObject) for v in params.values()):
+        d = Dynamic()
+        try:
+            for k, v in params.items():
+                if isinstance(v, GenieObject):
+                    d.set_key(k, v.id)
+                else:
+                    d[k] = v
+            yield d._handle
+        finally:
+            d.release()
+    else:
+        with _as_params(params) as ph:
+            yield ph
 
 
 class GenieObject:
-    """A live handle to a session-tracked genie object (``genie_object_handle``).
+    """A handle to a live genie server object (``genie_object_handle``).
 
-    Returned by :meth:`Session.instantiate` / :meth:`Session.find_manager`.
-    Built directly on ``genie_object_get()``/``_set()``/``_call()``/
-    ``_release()``, never the lower-level ``rmi_proxy_*()`` functions
-    ``genie_object_handle`` happens to reuse internally -- see
-    ``genie_client_c.h``'s own top comment on why that distinction is kept
-    even though the two are interchangeable today.
+    Returned by :meth:`Session.instantiate`, :meth:`Session.find_manager`,
+    :meth:`Session.ref` and the scene lookups. Built on
+    ``genie_object_get()``/``_set()``/``_call()``/``_release()``. Releasing
+    a handle to an object something else owns (a scene, an object linked
+    into one, a cached asset) only drops the handle.
 
     ``obj["field"]`` / ``obj["field"] = value`` project/patch a single
     field; ``obj.call("method_name", {...})`` invokes a method by name.
     """
 
-    __slots__ = ("_lib", "_handle")
+    __slots__ = ("_lib", "_handle", "__weakref__")
 
-    def __init__(self, handle: int):
+    def __init__(self, handle: int, session: Optional["Session"] = None):
         self._lib = _n.get_lib()
         self._handle = _n.ObjectHandle(handle)
+        if session is not None:
+            session._track(self)
 
     def __enter__(self) -> "GenieObject":
         return self
@@ -111,8 +119,14 @@ class GenieObject:
         except Exception:
             pass
 
+    @property
+    def id(self) -> int:
+        """Server-side object id -- what a method's object parameter takes
+        (a :class:`GenieObject` in a params dict is converted for you)."""
+        return self._lib.genie_object_id(self._handle)
+
     def get(self, projection: Optional[dict] = None, timeout_ms: int = -1) -> Dynamic:
-        """Fetch a full snapshot, or a projected subset of fields."""
+        """Fetch a full snapshot (a copy), or a projected subset of fields."""
         out = _n.Handle(0)
         with _as_params(projection) as ph:
             _check(self._lib.genie_object_get(self._handle, ph, ctypes.byref(out), timeout_ms), "object.get")
@@ -120,7 +134,7 @@ class GenieObject:
 
     def set(self, fields: dict, timeout_ms: int = -1) -> None:
         """Apply a partial field update without resetting unspecified fields."""
-        with _as_params(fields) as ph:
+        with _params(fields) as ph:
             _check(self._lib.genie_object_set(self._handle, ph, timeout_ms), "object.set")
 
     def __getitem__(self, name: str) -> Any:
@@ -132,7 +146,7 @@ class GenieObject:
     def call(self, name: str, params: Any = None, timeout_ms: int = -1) -> Dynamic:
         """Invoke a named method with *params* (dict or ``bison.Dynamic``)."""
         out = _n.Handle(0)
-        with _as_params(params) as ph:
+        with _params(params) as ph:
             _check(
                 self._lib.genie_object_call(self._handle, key(name), ph, ctypes.byref(out), timeout_ms),
                 f"object.call({name!r})",
@@ -152,8 +166,9 @@ class GenieObject:
 
 
 class Session:
-    """RAII wrapper around a ``genie_handle`` -- an in-process genie session
-    (scene graph, assets, physics, ...).
+    """RAII wrapper around a ``genie_handle`` -- a genie session (scene graph,
+    assets, physics, ...): an in-process genie server this object drives as
+    an RMI client.
 
     By default (``renderer=None``) this is headless -- no window, no render
     backend, no ``--renderer`` choice; see ``genie_create()``'s own doc
@@ -161,19 +176,17 @@ class Session:
     real, visible rendering window (``genie_create_windowed()``) -- the same
     process then owns both scene-building (the object-model methods below)
     and, via the automation methods further down, introspecting/driving
-    whatever that window renders. No transport, no second client: unlike
-    wish's own native SDL3 automation (which rides an existing RMI
-    client<->server connection), genie has no such connection to ride --
-    every automation call below reaches directly into the session's active
-    renderer in this same process.
+    whatever that window renders. Since the server runs in this process,
+    the automation calls below reach its renderer directly rather than
+    through an RMI round trip.
 
     Unlike ``wish.Client`` (which only connects to an already-running
-    ``wish server``), constructing a :class:`Session` boots a full
-    in-process ``genie::standalone`` synchronously -- every call below is
-    immediately usable, with no ``run()``/session callback needed.
+    ``wish server``), constructing a :class:`Session` starts the server and
+    connects synchronously -- every call below is immediately usable, with
+    no ``run()``/session callback needed.
     """
 
-    __slots__ = ("_lib", "_handle")
+    __slots__ = ("_lib", "_handle", "_objects")
 
     def __init__(
         self,
@@ -184,6 +197,10 @@ class Session:
         font_size: int = 16,
     ):
         self._lib = _n.get_lib()
+        # Every live GenieObject from this session: released before the
+        # session is destroyed, since a handle outliving its client can't be
+        # released safely (e.g. one only collected after a ``with`` block).
+        self._objects = weakref.WeakSet()
         if renderer is None:
             h = self._lib.genie_create()
             if not h:
@@ -202,10 +219,15 @@ class Session:
     def __exit__(self, *_exc) -> None:
         self.destroy()
 
+    def _track(self, obj: GenieObject) -> None:
+        self._objects.add(obj)
+
     def destroy(self) -> None:
-        """Free the session. Any object/scene handle obtained from it must
-        be released first."""
+        """Free the session, first releasing every :class:`GenieObject`
+        obtained from it that is still alive."""
         if self._handle:
+            for obj in list(self._objects):
+                obj.release()
             self._lib.genie_destroy(self._handle)
             self._handle = _n.SessionHandle(0)
 
@@ -230,11 +252,11 @@ class Session:
         """
         ns_key = key(ns_name) if ns_name else 0
         klass_key = key(klass_name)
-        with _as_params(params) as ph:
+        with _params(params) as ph:
             h = self._lib.genie_instantiate(self._handle, ns_key, klass_key, ph)
         if not h:
             raise GenieError(_n.GENIE_ERR_EXCEPTION, f"instantiate({klass_name!r}, {ns_name!r})", self.last_error())
-        return GenieObject(h)
+        return GenieObject(h, self)
 
     def find_manager(self, name: str) -> GenieObject:
         """Reach one of genie's per-session singleton managers by its plain,
@@ -243,26 +265,32 @@ class Session:
         h = self._lib.genie_find_manager(self._handle, name.encode())
         if not h:
             raise GenieError(_n.GENIE_ERR_NOT_FOUND, f"find_manager({name!r})", self.last_error())
-        return GenieObject(h)
+        return GenieObject(h, self)
+
+    def ref(self, result: Dynamic, field: str) -> Optional[GenieObject]:
+        """Wrap an object a method returned by reference (e.g.
+        ``asset_manager.load``'s ``"asset"``, ``Object.find_component``'s
+        ``"component"``); ``None`` if *field* is absent."""
+        h = self._lib.genie_object_ref(self._handle, result._handle, key(field))
+        return GenieObject(h, self) if h else None
 
     # ── Scene lifecycle ─────────────────────────────────────────────────────
     #
-    # Once you have a scene, everything reachable inside it (layers, objects,
-    # components) is an ordinary bison.Dynamic tree, walked with
-    # __getitem__/__setitem__/call() like any other object -- see
-    # find_object() above for the one further convenience this binding adds
-    # on top of that.
+    # Scenes and everything inside them are GenieObjects -- handles to the
+    # live server objects. Build a scene by instantiate()-ing "Scene",
+    # "Layer", "Object" and component classes and linking them with their
+    # methods (passing the GenieObjects as params).
 
-    def load_scene(self, path: str, name: str) -> Dynamic:
+    def load_scene(self, path: str, name: str) -> GenieObject:
         """Load a scene from a sandboxed path and register it under *name*,
         replacing any scene already registered under that name."""
-        out = _n.Handle(0)
+        out = _n.ObjectHandle(0)
         _check(
             self._lib.genie_load_scene(self._handle, path.encode(), name.encode(), ctypes.byref(out)),
             f"load_scene({path!r})",
             self.last_error,
         )
-        return Dynamic(_handle=out.value)
+        return GenieObject(out.value, self)
 
     def unload_scene(self, name: str) -> None:
         """Remove a previously loaded scene; a no-op if *name* was never loaded."""
@@ -276,16 +304,34 @@ class Session:
             self.last_error,
         )
 
-    def find_scene(self, name: str) -> Optional[Dynamic]:
+    def find_scene(self, name: str) -> Optional[GenieObject]:
         """Look up a previously loaded scene by its ``load_scene()`` name;
         ``None`` if not currently loaded."""
-        out = _n.Handle(0)
+        out = _n.ObjectHandle(0)
         _check(
             self._lib.genie_find_scene(self._handle, name.encode(), ctypes.byref(out)),
             f"find_scene({name!r})",
             self.last_error,
         )
-        return Dynamic(_handle=out.value) if out.value else None
+        return GenieObject(out.value, self) if out.value else None
+
+    def find_object(self, scene: GenieObject, obj_id: Any) -> Optional[GenieObject]:
+        """O(1) lookup of an object inside *scene* by its stable ``"id"``
+        field -- a handle to the live object, or ``None``.
+
+        Requires the scene's ``"reindex_objects"`` to have run since its last
+        structural change (already true right after :meth:`load_scene`).
+        *obj_id* is either an already-hashed int (e.g. from :func:`key`, or
+        read back from an object's ``"id"`` field) or a name string to hash.
+        """
+        hashed = obj_id if isinstance(obj_id, int) else key(str(obj_id))
+        out = _n.ObjectHandle(0)
+        _check(
+            self._lib.genie_find_object(self._handle, scene._handle, hashed, ctypes.byref(out)),
+            "find_object",
+            self.last_error,
+        )
+        return GenieObject(out.value, self) if out.value else None
 
     # ── Automation ───────────────────────────────────────────────────────────
     #

@@ -1,0 +1,156 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file genie_server.hpp
+ * @brief genie::server -- genie's engine server, built on wish::server.
+ */
+#pragma once
+
+#include "src/server/genie_context.hpp"
+
+#include <server/server.hpp>
+
+#include "src/bison/bison_sync.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+namespace bdg::genie {
+
+/**
+ * @brief Hosts genie sessions behind a bison RMI transport, on top of
+ *        `wish::server`.
+ *
+ * The server half of every genie application (DESIGN.md "Architectural
+ * decisions"): it owns the renderer, the per-session `genie::context` (scene
+ * graph plus one manager per gameplay subsystem) and every registered genie
+ * class. Application logic lives in a `genie::client` connected over any
+ * bison transport -- the `genie` app uses an in-process
+ * `memory_server_transport`, the same layout wish's own single-binary apps
+ * use (`examples/common/example_app.cpp`).
+ *
+ * On top of `wish::server` this adds:
+ *  - genie class registration (`register_engine_classes()`) in `start()`;
+ *  - a `genie::context` per session, with its managers attached in
+ *    `on_session_created()`;
+ *  - `on_create_object()` special-casing of the manager classes
+ *    (`"__GenieSceneManager"`, ...), so a client instantiating one gets the
+ *    session's existing instance;
+ *  - an editor event pump thread (see `pump_editor_events()`).
+ *
+ * ## Usage
+ *
+ * ```cpp
+ * bison::rmi::transport::memory_server_transport transport;
+ * genie::server srv{transport,
+ * std::make_unique<genie::sdl3_gpu_renderer>(...)}; srv.start(); my_game_client
+ * client{transport.connect()}; client.run(); // blocks in on_session()
+ * srv.stop();
+ * ```
+ *
+ * A subclass overriding `on_session_created()` must call
+ * `genie::server::on_session_created(s)` first to keep the manager
+ * attachment.
+ *
+ * @note Call `stop()` before destroying the server (same rule as
+ *       `wish::server`).
+ */
+class server : public wish::server {
+ public:
+  using wish::server::server;
+
+  ~server();
+
+  /**
+   * @brief Register every genie class, start the editor event pump, then
+   *        delegate to `wish::server::start()`.
+   *
+   * Hides (rather than overrides -- it isn't virtual) `wish::server::start()`.
+   * @throws std::runtime_error under the same conditions as
+   *         `wish::server::start()`; the event pump is stopped again first.
+   */
+  void start(
+      bison::rmi::auth_module_ptr auth_module = nullptr,
+      bison::dynamic listen_params = bison::dynamic{});
+
+  /**
+   * @brief Stop the editor event pump, then `wish::server::stop()`.
+   *
+   * Hides `wish::server::stop()`. Safe to call more than once.
+   */
+  void stop();
+
+  /**
+   * @brief Deliver every session's pending `editor_manager` events
+   *        (`"on_editor_scene_changed"`/`"on_editor_select_object"`).
+   *
+   * `editor_manager` only *enqueues* events; a widget's own `on_event()`
+   * normally dispatches them right after. A change made outside any editor
+   * widget event -- e.g. `Viewport` click-to-select, which runs on the render
+   * thread -- has no such follow-up, so the server calls this every
+   * `kEditorPumpInterval` from its own thread. Each session's write lock is
+   * held only long enough to read its `event_manager`; `dispatch()` runs
+   * after it is released, since subscribers (e.g.
+   * `hierarchy_window::refresh_from_scene()`) take that lock themselves.
+   *
+   * Safe to call from any thread that holds no session lock.
+   */
+  void pump_editor_events();
+
+  /**
+   * @brief Turn the automatic editor event pump thread on (the default) or
+   *        off. Must be called before `start()`.
+   *
+   * With it off, editor events are only delivered when something calls
+   * `pump_editor_events()` -- for tests that need to observe an event as
+   * not-yet-delivered, or that read session state without its lock.
+   */
+  void set_editor_event_pump(bool enabled) {
+    pump_enabled_ = enabled;
+  }
+
+  /**
+   * @brief Mark every session dirty so the render loop draws a few more
+   *        frames even though no RMI call changed anything.
+   *
+   * For callers that queue work for the render thread outside RMI dispatch
+   * (the C ABI's `genie_automation_*` functions talk to the renderer's
+   * automation backend directly) and need an otherwise idle loop to run a
+   * frame. Safe to call from any thread holding no session lock.
+   */
+  void request_render();
+
+  /// @brief How often the event pump thread calls `pump_editor_events()`.
+  static constexpr std::chrono::milliseconds kEditorPumpInterval{16};
+
+ protected:
+  /**
+   * @brief Returns the session's manager instance for genie's manager
+   *        classes (`genie::context::find_manager()`); falls back to
+   *        `wish::server::on_create_object()` for every other class.
+   */
+  bison::dynamic_ptr on_create_object(
+      bison::rmi::context& ctx,
+      bison::key_t ns,
+      bison::key_t klass) override;
+
+  /// Attaches the session's managers (`genie::context::attach_managers()`).
+  void on_session_created(wish::context& s) override;
+
+ private:
+  // Factory hook: construct genie::context instead of wish::context.
+  std::unique_ptr<bison::rmi::context> on_create_context(
+      bison::key_t session_id) override;
+
+  void stop_event_pump();
+
+  std::thread pump_thread_;
+  std::mutex pump_mtx_;
+  std::condition_variable pump_cv_;
+  bool pump_stop_{false};
+  bool pump_enabled_{true};
+};
+
+} // namespace bdg::genie

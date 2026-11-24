@@ -134,6 +134,19 @@ constexpr const char* kInspectorLayout = R"({
 
 inspector_window::inspector_window(dynamic&& base) : form(std::move(base)) {}
 
+void inspector_window::release_nested_inspectors(context& gs) {
+  for (auto& sec : sections_) {
+    if (sec.inspector) {
+      sec.inspector->release(gs);
+      sec.inspector.reset();
+    }
+  }
+  if (material_ && material_->inspector) {
+    material_->inspector->release(gs);
+    material_->inspector.reset();
+  }
+}
+
 inspector_window::~inspector_window() {
   if (!sync_ctx_)
     return;
@@ -143,13 +156,7 @@ inspector_window::~inspector_window() {
       gs.event_manager->unsubscribe(select_sub_);
     }
   };
-  auto release_inspectors = [&](context& gs) {
-    for (auto& sec : sections_)
-      if (sec.inspector)
-        sec.inspector->release(gs);
-    if (material_ && material_->inspector)
-      material_->inspector->release(gs);
-  };
+  auto release_inspectors = [&](context& gs) { release_nested_inspectors(gs); };
   // Same dispatch/non-dispatch branching as ~hierarchy_window() -- a
   // destructor is not always "outside dispatch" (bison::rmi::server's
   // disconnect-cleanup path destroys session objects while the session's
@@ -254,9 +261,12 @@ void inspector_window::build_animation_combo_row(context& gs, const std::string&
   std::string current = comp["animation"_key].as<std::string>();
   std::string items;
   int32_t selected_index = 0;
+  // Newline-*separated* (no trailing '\n'): wish's Combo turns a trailing
+  // newline into an empty last option, which ImGui rejects (empty ID).
   for (size_t i = 0; i < names.size(); ++i) {
+    if (i != 0)
+      items += '\n';
     items += names[i];
-    items += '\n';
     if (names[i] == current)
       selected_index = static_cast<int32_t>(i);
   }
@@ -594,8 +604,9 @@ void inspector_window::refresh_from_selection(context& gs) {
     }
     std::sort(choices.begin(), choices.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (auto& [label, klass_key] : choices) {
+      if (!items.empty())
+        items += '\n'; // separated, not terminated: no empty last option
       items += label;
-      items += '\n';
       add_component_choices_.push_back(klass_key);
     }
   }
@@ -886,6 +897,18 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
 
 void register_inspector_window() {
   auto proto = dynamic_ptr{"InspectorWindow"_key, {}};
+  // Runs (inside dispatch) before bison drops this window from the session's
+  // object table -- on an explicit destroy and, crucially, on client
+  // disconnect, where bison then clear()s the whole table: the nested
+  // object_inspectors' entries in that same table must be erased here,
+  // while it is intact, not from ~inspector_window() during the clear().
+  proto->addMethod(
+      "__destruct"_key, method{[](dynamic& self, const dynamic&) -> dynamic {
+        if (wish::detail::current_context)
+          static_cast<inspector_window&>(self).release_nested_inspectors(
+              static_cast<context&>(*wish::detail::current_context));
+        return dynamic{};
+      }});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("InspectorWindow"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Unity-style property inspector: shows every component attached to the "

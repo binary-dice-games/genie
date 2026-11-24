@@ -30,17 +30,38 @@ namespace bdg::genie {
  * @brief Holds genie's session-scoped singleton services, on top of
  * everything `wish::context` already provides.
  *
- * Constructed by `genie::standalone::on_create_context()`; its three services
- * are attached by `genie::standalone::on_session_created()` once the session
- * exists (DESIGN.md §2). A `Viewport` is an ordinary `wish::ui_element`
- * living in `wish::context::ui_objects`/`top_level_objects` like any other
- * widget -- it does not need its own registry entry here. It just holds a
+ * Constructed by `genie::server::on_create_context()`; its managers are
+ * attached by `attach_managers()`, called from the owner's
+ * `on_session_created()` once the session exists (DESIGN.md §2). A `Viewport`
+ * is an ordinary `wish::ui_element` living in
+ * `wish::context::ui_objects`/`top_level_objects` like any other widget -- it
+ * does not need its own registry entry here. It just holds a
  * `"scene"` field naming which scene (looked up via `scene_manager`) to
  * render.
  */
 class context : public wish::context {
  public:
   using wish::context::context;
+
+  /**
+   * @brief Create and attach every session-scoped manager below.
+   *
+   * Called once per session by `genie::server::on_session_created()`.
+   * @param sync_ctx  This session's synchronized wrapper; `asset_manager`
+   *                  locks it from its background decode threads.
+   */
+  void attach_managers(const wish::sync_context_ptr& sync_ctx);
+
+  /**
+   * @brief Return the manager registered under @p klass (e.g.
+   *        `"__GenieSceneManager"_key`), or `nullptr` for any other class.
+   *
+   * Used by `on_create_object()` overrides so that instantiating a manager
+   * class over RMI yields the session's one existing instance instead of a
+   * new, unattached object -- the same special-casing wish applies to
+   * `file_service`/`style_service`.
+   */
+  bison::dynamic_ptr find_manager(bison::key_t klass) const;
 
   /// Session-scoped singleton, mirrors `file_service`/`style_service`.
   /// Centralizes all handling of scenes -- loading, unloading, lookup by

@@ -254,10 +254,10 @@ deferred rendering. Gated behind `GENIE_ENABLE_SDL3_GPU` (default `ON`).
 `#ifdef WISH_AUTOMATION_ENABLED`-gated interface `wish::sdl3_renderer`
 implements) so a windowed session (`genie_create_windowed()`, see
 `include/genie_client_c.h`'s "Automation" section) can be introspected/driven
-purely in-process — no RMI proxy, no transport, unlike wish's own SDL3
-automation (which rides its pre-existing client<->server connection): every
-`genie_automation_*` C ABI call reaches directly into
-`genie::standalone`'s active renderer. `capture_screenshot()`'s readback has
+directly: the session's `genie::server` runs in the same process, so every
+`genie_automation_*` C ABI call reaches straight into its active renderer
+rather than through the client's automation RMI service (which would
+deadlock -- see `src/genie_client_c.cpp`). `capture_screenshot()`'s readback has
 no wish precedent to reuse (`wish::sdl3_renderer` targets the older
 `SDL_Renderer` 2D API) — it downloads the swapchain texture to a transfer
 buffer via a GPU copy pass, submits with a fence, waits on it, then

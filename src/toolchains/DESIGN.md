@@ -219,8 +219,8 @@ is hand-written JSON text rather than routed through
 `resources/shaders/demo_tint.*` is this toolchain's worked example:
 `assets/shaders/demo_tint.frag.glsl` plus `assets/shaders/demo_tint.meta`
 produce the build-generated (`.gitignore`d), no-longer-committed
-`demo_tint.frag.spv`/`demo_tint.shader.json` pair that `app/main.cpp`'s
-`install_demo_shaders()` reads, unchanged.
+`demo_tint.frag.spv`/`demo_tint.shader.json` pair that the `genie` app's
+client (`app/demo_client.cpp`) uploads into the session, unchanged.
 
 ## `texture_atlas_toolchain` (`texture_atlas_toolchain.hpp/.cpp`)
 
