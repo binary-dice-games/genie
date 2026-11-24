@@ -83,6 +83,15 @@ set(WISH_ENABLE_WEB ON CACHE BOOL "Build wish's web renderer")
 # suite out of genie's default build.
 set(WISH_BUILD_TESTS OFF CACHE BOOL "Build the wish tests" FORCE)
 
+# wish's own server-side media playback (WISH_ENABLE_MEDIA) compiles its own
+# miniaudio implementation into wish_server with MA_NO_ENGINE/
+# MA_NO_RESOURCE_MANAGER, and defines an INTERFACE target named `miniaudio`.
+# genie's audio subsystem (src/audio/) needs miniaudio's ma_engine API and
+# links the full upstream build from extern/miniaudio below -- the two
+# implementations would collide (duplicate target name, duplicate symbols),
+# and genie has its own audio playback anyway, so wish's is turned off.
+set(WISH_ENABLE_MEDIA OFF CACHE BOOL "Server-side audio playback (miniaudio)" FORCE)
+
 add_subdirectory(extern/wish)
 
 # WISH_ENABLE_WEB is wish's own option (extern/wish/CMakeLists.txt), only

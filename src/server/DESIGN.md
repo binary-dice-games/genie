@@ -1,9 +1,10 @@
-# src/server — in-process state, wiring, and the host-application interface
+# src/server — engine server, session state, and the host-application interface
 
 See [../../DESIGN.md](../../DESIGN.md) for the overall architecture,
-including the "Architectural decisions" this doc follows directly:
-standalone-only (no client/server split, no RMI), and genie distributed as
-a dynamic library with a bison-ABI-based public interface.
+including the "Architectural decisions" this doc follows directly: a genie
+application is a `genie::server` plus a `genie::client` connected over a
+bison transport (like any wish application), and genie is also distributed
+as a dynamic library with a bison-ABI-based public interface.
 
 ## `genie::context`
 
@@ -28,54 +29,92 @@ class context : public wish::context {
 lookup by name — so scenes are not stored directly on the context. Multiple
 scenes may be loaded at once (e.g. a menu scene and a gameplay scene); they
 are isolated from each other and looked up by name, not nested inside one
-another. Scenes are loaded/unloaded explicitly, either by genie's own C ABI
-(below) or by in-process C++ code calling `scene_manager`'s bison methods
-directly — never implicitly by a `Viewport`.
+another. Scenes are loaded/unloaded explicitly — by a `genie::client`
+calling `scene_manager`'s bison methods over RMI, by genie's own C ABI
+(below), or by server-side C++ code — never implicitly by a `Viewport`.
+
+Every manager is created by `context::attach_managers()`, and
+`context::find_manager(klass)` maps a manager's class key (e.g.
+`"__GenieSceneManager"`) to the session's instance. Both session hosts
+below call these two, so they always wire the same managers.
 
 A `Viewport` is an ordinary `ui_element` living in `wish::context::ui_objects`/
 `top_level_objects` like any other widget — it does not need its own
 registry. It just holds a `"scene"` field naming which loaded scene to
 render (see `src/ui/DESIGN.md`).
 
-## `genie::standalone` wiring
+## `genie::server` / `genie::client`
 
-genie only ever runs as `genie::standalone : public wish::standalone` — a
-single in-process fusion of game state and application code, with no
-separate server process, no RMI transport, and no proxy objects (see the
-root DESIGN.md's "Architectural decisions"). `genie::standalone` overrides
-three hooks:
+A genie application follows the same split as every other wish
+application: **`genie::server : public wish::server`**
+(`genie_server.hpp/.cpp`, CMake target `genie_server`) owns the renderer and
+every session's `genie::context`; **`genie::client : public wish::client`**
+(`src/client/genie_client.hpp/.cpp`, target `genie_client`) holds the
+application logic and reaches the server only through RMI. The `genie` app
+runs both in one process over a `memory_server_transport`
+(`app/main.cpp` + `app/demo_client.cpp`), exactly like wish's own
+single-binary examples; nothing in either half assumes that, so the same
+client works over a socket or pipe transport.
 
-- **`on_create_context()`** → returns `std::make_unique<genie::context>(session_id)`.
-- **`on_session_created(wish::context&)`** → downcasts to `genie::context&`
-  and constructs every manager (`asset_manager::instantiate(resource_dir,
-  sync_ctx)`, `scene_manager::instantiate(sync_ctx)`,
-  `event_manager::instantiate()`, and one per gameplay subsystem). No scenes
-  are created here — scenes are loaded explicitly once the context exists.
-- **`on_create_object()`** → extends wish's `find_singleton_service`-style
-  dispatch to special-case every genie session singleton's class key,
-  returning the session's existing instance instead of constructing a fresh
-  one via `instantiate()`.
+`genie::server` overrides:
 
-`genie::standalone` needed its own `on_create_context()` hook added to
-`wish::standalone` (previously private/`final`, hard-constructing a plain
-`wish::context`) so it could attach genie's own managers. See the main
-[DESIGN.md](../../DESIGN.md#prerequisite-bisonwish-changes).
+- **`start()`** (hides `wish::server::start()`) → `register_engine_classes()`,
+  starts the editor event pump, then delegates. **`stop()`** stops the pump
+  first.
+- **`on_create_context()`** → `std::make_unique<genie::context>(session_id)`.
+- **`on_session_created(wish::context&)`** → looks up the session's
+  `sync_context_ptr` in `session_contexts()` and calls
+  `attach_managers()`. No scenes are created here.
+- **`on_create_object()`** → returns `find_manager(klass)` when non-null, so
+  a client instantiating a manager class gets the session's existing
+  instance (the same special-casing wish applies to `file_service`/
+  `style_service`); everything else goes to `wish::server`.
 
-genie has no `genie::server`/`genie::client` types of its own (wish's
-split-process types, `wish::server`/`wish::client`) — they were removed
-once every test that depended on a real RMI client/proxy pair had migrated
-to a direct `genie::standalone` fixture (MIGRATION_PLAN.md steps 8-10); do
-not add code that assumes a remote client or a wire boundary between
-"server" and "client" state. The CMake target that holds nearly all of
-genie's engine sources was itself named `genie_server` until
-MIGRATION_PLAN.md's step 11 renamed it to `genie_core`, once it no longer
-had a `genie::server` class to name itself after.
+**Editor event pump.** `editor_manager` only *enqueues* its
+`on_editor_scene_changed`/`on_editor_select_object` events; an editor
+widget's `on_event()` normally dispatches them right after. A change with no
+widget event behind it — `Viewport` click-to-select runs on the render
+thread — would sit undelivered, so `genie::server` runs a thread that calls
+`pump_editor_events()` every 16 ms. It holds each session's write lock only
+to read `event_manager`, then dispatches outside it, because subscribers
+(`hierarchy_window::refresh_from_scene()`, ...) take that lock themselves.
+This lives on the server, not in the application, because it is engine
+behavior every genie application needs.
+
+**What the client does.** A client can't touch server objects directly, so
+it ships *content* and drives the managers: it uploads files into the
+session sandbox (`upload_file()`), `asset_manager.load`s them, and
+`scene_manager.load`s scenes. A scene can be authored client-side with
+genie's own scene classes (`register_engine_classes()` is process-local
+and idempotent), serialized with `scene::save()` into a scratch directory,
+and uploaded; materials are uploaded as `.mat` JSON files
+(`material_asset::load_contents()`, see `src/assets/DESIGN.md`).
+`genie::client::find_manager(name)` returns a manager proxy by friendly
+name. UI is built with wish templates (`register_template_from_json()`/
+`instantiate_template()`) and `instantiate()` of genie's editor windows —
+the client keeps every proxy alive for as long as the UI should exist.
+
+## `genie::standalone` (embedded C ABI only)
+
+`genie::standalone : public wish::standalone` (`src/standalone/`) hosts one
+session in-process with no transport. It remains only behind the embedded
+C ABI below (whose `genie_load_scene()`/`genie_find_scene()` hand the host
+application a live, in-process scene handle — something a transport can't
+provide) and behind the in-process test fixture that tests reaching directly
+into `genie::context` use (`src/server/tests/genie_standalone_test_fixture.hpp`; tests
+of the client/server path use `src/server/tests/genie_server_test_fixture.hpp`, a
+headless `genie::server` plus a real `genie::client` over
+`memory_transport`). It overrides the same hooks as `genie::server`
+via the same `attach_managers()`/`find_manager()` helpers, plus
+`pump_editor_events()`/`request_render()` for the C ABI's automation
+functions. Don't use it for a genie *application*: use
+`genie::server` + `genie::client`.
 
 ## Class registration
 
-`register_engine_classes()` (`genie_registry.hpp/.cpp`, called once from
-`genie::standalone` construction before delegating to the wish base
-class's `start()`) registers every genie class into a new `"genie"` bison
+`register_engine_classes()` (`genie_registry.hpp/.cpp`, called by
+`genie::server::start()`/`genie::standalone::start()` before delegating to
+the wish base class, and by any client that authors scenes locally) registers every genie class into a new `"genie"` bison
 namespace, kept separate from `"wish"`'s registry map. The one exception is
 `Viewport`, which must register in `"wish"` with parent `"Element"_key` —
 see [../ui/DESIGN.md](../ui/DESIGN.md) for why. Classes are registered in
@@ -117,11 +156,10 @@ genie-specific functions:
 `_release()`) is a thin genie-owned wrapper around `rmi_c.h`'s
 `rmi_proxy_handle`/`rmi_proxy_*()` — genie reuses bison's in-process RMI
 proxy machinery purely for its thread-safe, session-queued dispatch (no
-transport, no serialization; see the root DESIGN.md's "standalone-only"
-decision), but the *name* "RMI" has no business appearing in genie's own
-public API when genie's entire point is that there is no RMI. The wrapper
-exists so a host application's vocabulary stays "genie", not "which
-internal mechanism genie happens to reuse."
+transport, no serialization), but the *name* "RMI" has no business
+appearing in genie's own public API. The wrapper exists so a host
+application's vocabulary stays "genie", not "which internal mechanism genie
+happens to reuse."
 
 Because that's the *entire* surface, every object/component/manager's
 complete public contract — everything a host application can query or
@@ -137,7 +175,7 @@ field/method model doesn't:
   session's one existing instance. Equivalent to `genie_instantiate()` with
   the manager's own mangled registered class key (e.g.
   `genie_key("__GenieSceneManager")`) — genie's `on_create_object()`
-  special-casing (see "`genie::standalone` wiring" above) already makes
+  special-casing (see "`genie::server` / `genie::client`" above) already makes
   that return the existing singleton rather than constructing a new one —
   `genie_find_manager()` just spares a host application from needing to
   know those mangled keys.

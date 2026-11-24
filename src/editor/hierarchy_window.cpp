@@ -80,10 +80,13 @@ std::optional<key_t> decode_dragged_object_id(const std::string& payload) {
 // TableColumns are stored as NAMED children so dynamic::clear() on the
 // children dynamic (rebuild_table_rows()) removes only the indexed row
 // entries -- mirrors FileDialog's kDialogLayout comment. ImGuiTableFlags:
-// ScrollY(1<<25=33554432).
-// pos_x/pos_y placed to the right of app/main.cpp's demo window (840 wide,
-// no explicit position of its own) so the two don't default to overlapping
-// each other's screen position (ImGuiCond_FirstUseEver -- see
+// ScrollY(1<<25=33554432). The fill-height table ("outer_height": -1) also
+// needs a matching "height": -1 hint, so its enclosing VerticalLayout gives it
+// the remaining space; without it wish measures the table as 0 tall and it
+// never shows (see measure_table() in extern/wish/src/imgui/imgui_layout.cpp).
+// pos_x/pos_y placed to the right of app/demo_client.cpp's demo window (840
+// wide, no explicit position of its own) so the two don't default to
+// overlapping each other's screen position (ImGuiCond_FirstUseEver -- see
 // render_window()'s own comment -- so a user who later drags this window
 // keeps that position across a restart).
 constexpr const char* kHierarchyLayout = R"({
@@ -108,6 +111,7 @@ constexpr const char* kHierarchyLayout = R"({
           "columns": 1,
           "flags": 33554432,
           "outer_height": -1.0,
+          "height": -1.0,
           "headers": false
         }
       }

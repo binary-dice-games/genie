@@ -1,14 +1,13 @@
 # genie_engine — genie's 2D game engine layer, built on wish_server.
 #
-# genie only ever runs standalone (MIGRATION_PLAN.md steps 8-10 removed the
-# genie::server/genie::client classes and their genie_client CMake target;
-# step 11 then renamed the genie_server target itself to genie_core, since
-# it holds nearly all of genie's engine sources, not a genie::server class --
-# there is no client/server split left to mirror). genie_core needs
-# wish_server for the UI element classes it registers alongside its own;
-# genie_standalone additionally needs wish_server for wish::standalone
-# (src/standalone/standalone.hpp), which itself lives in the wish_server
-# target.
+# A genie application is split like any other wish application: genie_server
+# (wish::server + genie::context, owning the renderer and the engine state)
+# and genie_client (wish::client, the application logic), connected over a
+# bison transport -- the genie app uses memory_transport. genie_core holds
+# nearly all of the engine sources and needs wish_server for the UI element
+# classes it registers alongside its own. genie_standalone (wish::standalone,
+# no transport) remains only as the in-process host behind the embedded C ABI
+# (genie_client_dll) and the in-process test fixture.
 
 add_library(genie_math INTERFACE
   math/vec2.hpp
@@ -133,6 +132,8 @@ add_library(genie_core STATIC
   assets/sound_asset.cpp
   assets/video_asset.hpp
   assets/video_asset.cpp
+  render/png_encode.hpp
+  render/png_encode.cpp
   assets/asset_manager.hpp
   assets/asset_manager.cpp
   audio/audio_manager.hpp
@@ -457,6 +458,31 @@ if(GENIE_ENABLE_VIDEO)
   target_compile_definitions(genie_core PUBLIC GENIE_VIDEO_ENABLED)
 endif()
 
+# ── genie_server — engine server (wish::server + genie::context) ─────────────
+#
+# The server half of a genie application: owns the renderer and every
+# session's genie::context. Connected to a genie_client over any bison
+# transport -- the genie app uses memory_transport (app/main.cpp).
+add_library(genie_server STATIC
+  server/genie_server.hpp
+  server/genie_server.cpp
+)
+target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_server PUBLIC wish_server genie_core)
+
+# ── genie_client — application client (wish::client + manager lookup) ───────
+#
+# The client half of a genie application: application logic driving a
+# genie_server purely through RMI. Links only wish_client (no renderer, no
+# engine sources), like any other wish client.
+add_library(genie_client STATIC
+  client/genie_client.hpp
+  client/genie_client.cpp
+)
+target_include_directories(genie_client PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_client PUBLIC wish_client)
+
+# ── genie_standalone — fused in-process session for the embedded C ABI ───────
 add_library(genie_standalone STATIC
   standalone/genie_standalone.hpp
   standalone/genie_standalone.cpp
@@ -466,9 +492,9 @@ target_include_directories(genie_standalone PUBLIC ${CMAKE_SOURCE_DIR})
 # part of genie_core) before delegating to wish::standalone::start().
 target_link_libraries(genie_standalone PUBLIC wish_server genie_core)
 
-# ── genie_engine — convenience interface target (server + standalone) ────────
+# ── genie_engine — convenience interface target (server + client + standalone)
 add_library(genie_engine INTERFACE)
-target_link_libraries(genie_engine INTERFACE genie_core genie_standalone)
+target_link_libraries(genie_engine INTERFACE genie_core genie_server genie_client genie_standalone)
 
 # ── genie_client_dll — C ABI shared library wrapping genie::standalone ───────
 #

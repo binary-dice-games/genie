@@ -254,9 +254,12 @@ void inspector_window::build_animation_combo_row(context& gs, const std::string&
   std::string current = comp["animation"_key].as<std::string>();
   std::string items;
   int32_t selected_index = 0;
+  // Newline-*separated* (no trailing '\n'): wish's Combo turns a trailing
+  // newline into an empty last option, which ImGui rejects (empty ID).
   for (size_t i = 0; i < names.size(); ++i) {
+    if (i != 0)
+      items += '\n';
     items += names[i];
-    items += '\n';
     if (names[i] == current)
       selected_index = static_cast<int32_t>(i);
   }
@@ -594,8 +597,9 @@ void inspector_window::refresh_from_selection(context& gs) {
     }
     std::sort(choices.begin(), choices.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (auto& [label, klass_key] : choices) {
+      if (!items.empty())
+        items += '\n'; // separated, not terminated: no empty last option
       items += label;
-      items += '\n';
       add_component_choices_.push_back(klass_key);
     }
   }

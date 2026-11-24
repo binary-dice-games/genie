@@ -68,3 +68,11 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests_dynamic" "${CMAKE_BINARY_DI
 # 12) -- deliberately not wired through genie_add_test, since it must link
 # only against genie_client_dll, never genie_engine/gtest.
 add_subdirectory("${CMAKE_SOURCE_DIR}/tests/c_abi" "${CMAKE_BINARY_DIR}/tests/c_abi")
+
+# End-to-end: the genie app's client half (app/demo_client) against a
+# headless genie::server over memory_transport.
+if(TARGET genie_demo_client)
+  genie_add_test(test_genie_app test_genie_app.cpp)
+  target_link_libraries(test_genie_app PRIVATE genie_demo_client)
+  target_compile_definitions(test_genie_app PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
+endif()

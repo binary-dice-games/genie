@@ -324,7 +324,7 @@ injected state, never touching SDL.
 ## Wiring
 
 `genie::context` holds `input_manager_ptr input_manager`.
-`genie::standalone::on_session_created()`/`on_create_object()` construct/
+`genie::context::attach_managers()`/`find_manager()` construct/
 special-case it exactly like the other services (`src/server/DESIGN.md`),
 right after `physics_manager`. `register_engine_classes()`
 registers `input_binding`/`input_action`/`input_action_map`/`input_manager`

@@ -9,11 +9,11 @@ window (scene tree, create/remove, drag-and-drop reparenting, multi-select),
 an Inspector window (reflection-driven component/field editor, including
 drilling into a referenced material's shader fields), a transform-gizmo
 toolbar plus viewport click-to-select and camera pan/zoom, an asset browser,
-and a navigation-mesh bake/test panel. It runs entirely in-process, as part
-of the same `genie::standalone` instance the application itself runs (see
-the root [DESIGN.md](../../DESIGN.md#architectural-decisions)'s
-standalone-only decision) — editor windows read `genie::context` directly,
-never through an RMI proxy.
+and a navigation-mesh bake/test panel. Editor windows are server-side
+`wish::form`s: a `genie::client` instantiates them over RMI (setting at most
+a `"scene"` field), and from then on they read and mutate `genie::context`
+directly on the server — the client never ships scene data to them (see the
+root [DESIGN.md](../../DESIGN.md#architectural-decisions)).
 
 This directory has its own `DESIGN.md`/`PLAN.md` as a deliberate exception to
 genie's normal single-root-`DESIGN.md` convention (see root
@@ -268,15 +268,17 @@ rebuild `ui_objects`/`children` — dispatching from inside a render function
 would be a same-thread re-lock of a non-recursive `std::shared_mutex`, so
 `render_viewport()` cannot dispatch its own selection change either.
 
-This is what `genie::standalone::pump_editor_events()` (`src/standalone/`)
-is for: a genuine per-session-per-frame hook, independent of any single
-widget's event, callable from outside any render/dispatch context. It
-acquires the write lock only long enough to read `event_manager`, then
-calls `dispatch()` after releasing it — the same pattern
-`hierarchy_window::on_event()` uses. `app/main.cpp`'s own idle loop calls it
-once per iteration (~60 Hz), so a Viewport click-to-select reaches the
+This is what `genie::server::pump_editor_events()` (`src/server/`) is for:
+a genuine per-session-per-frame hook, independent of any single widget's
+event, callable from outside any render/dispatch context. It acquires each
+session's write lock only long enough to read `event_manager`, then calls
+`dispatch()` after releasing it — the same pattern
+`hierarchy_window::on_event()` uses. `genie::server` runs it from its own
+thread every 16 ms (~60 Hz), so a Viewport click-to-select reaches the
 Hierarchy window/Inspector within a frame or two, the same as a Hierarchy
-row click does. Any future non-widget-triggered mutation (a timer, a call
+row click does, with no application code involved.
+(`genie::standalone::pump_editor_events()` is the same hook for the embedded
+C ABI, whose host calls it itself.) Any future non-widget-triggered mutation (a timer, a call
 from the host application through the C ABI) is covered by the same hook —
 it does not need its own dispatch path.
 
@@ -382,9 +384,8 @@ Every dynamically-created row/label/menu-item element needs **both**:
 
 1. `ctx().put_object(id, elem)` + `elem["__wish_id"] = id` — makes it
    resolvable by wish's own object id, which widget click routing and
-   wish's hit-test capture key on (an in-process object registry lookup,
-   not RMI — genie has no RMI transport, see the root DESIGN.md's
-   standalone-only decision).
+   wish's hit-test capture key on (a server-side object registry lookup;
+   these rows are never reached by a client proxy).
 2. `context::ui_objects[path] = elem` — makes it resolvable by dot-path,
    which is what `automation::build_tree_snapshot()` (wish's `get_tree()`)
    walks. It does **not** consult `ctx().objects`; a `__wish_id` stamp alone
@@ -784,7 +785,7 @@ navigation grid — structurally the simplest editor window: like
 `transform_toolbar`, it has no `editor_manager` event subscription and no
 scene-tree refresh, since **Bake** and **Find Path** are one-shot button
 actions, not something needing to stay in sync with a live event stream. It
-reads a `"scene"` field (set externally, e.g. by `app/main.cpp`), the same
+reads a `"scene"` field (set by the client, e.g. `app/demo_client.cpp`), the same
 external-scene-name contract `hierarchy_window` uses.
 
 **Bake** reads every numeric/mode control's value directly off its own
@@ -916,18 +917,20 @@ worked around in genie). Full field/event contracts live in wish's own
 ## 8. Wiring
 
 - `genie::context` (`src/server/genie_context.hpp`): `editor_manager_ptr editor_manager;`.
-- `genie::standalone` constructs `editor_manager::instantiate(scene_manager, event_manager)`
-  after both dependencies exist, with an `"__GenieEditorManager"_key` branch
-  in `on_create_object()`.
+- `genie::context::attach_managers()` constructs
+  `editor_manager::instantiate(scene_manager, event_manager)` after both
+  dependencies exist; `context::find_manager()` maps
+  `"__GenieEditorManager"_key` to it for `on_create_object()`.
 - `src/server/genie_registry.cpp`: `register_editor_manager()`,
   `register_hierarchy_window()`, `register_inspector_window()`,
   `register_transform_toolbar()`, `register_asset_window()`,
   `register_nav_mesh_editor_window()` in `register_engine_classes()`.
   `MenuButton` is registered by wish's own `register_menu()`.
-- `app/main.cpp` instantiates each window after `game.start()`, positioning
+- `app/demo_client.cpp` instantiates each window over RMI once the demo
+  scene is loaded, positioning
   their layouts (`pos_x`/`pos_y`) so the demo viewport, Hierarchy, Inspector,
   Transform Tools toolbar, and Asset window don't default to overlapping.
-  `build_dock_container()` additionally registers a full-viewport
+  Its `GenieDockSpace` template additionally instantiates a full-viewport
   `DockSpaceViewport` (wish's own docking host, `src/ui/ui_elements/
   docking.cpp`) as its own top-level object, giving every window above a
   target it can be dragged onto and docked into — see "Window move/resize

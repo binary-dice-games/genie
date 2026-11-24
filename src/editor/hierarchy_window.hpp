@@ -33,8 +33,8 @@ class context;
  * Built the same way `FileDialog` builds its UI (`wish::form`, a hardcoded
  * JSON layout imported in `on_init()`), but unlike `FileDialog` it does not
  * receive its data via a client-visible field pushed from outside -- it
- * reads `genie::context::scene_manager` directly in-process, since genie's
- * app runs `genie::standalone` (no RMI transport).
+ * reads `genie::context::scene_manager` directly on the server; the client
+ * only names the scene (`"scene"` field).
  *
  * ## Data flow: everything goes through editor_manager's events
  *

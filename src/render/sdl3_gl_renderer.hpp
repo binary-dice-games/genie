@@ -55,7 +55,7 @@ namespace bdg::genie {
 /**
  * @brief Desktop-OpenGL-based renderer backend. Implements both
  * `bdg::wish::imgui_renderer`'s virtuals (so it's a fully generic renderer
- * `app/main.cpp` can hand to `wish::standalone`/`wish::server` like any
+ * `app/main.cpp` can hand to `genie::server`/`genie::standalone` like any
  * other) and `deferred_capable_renderer`'s GPU-pass primitives (so
  * `render_viewport_deferred()` can drive it), targeting OpenGL 3.3 core --
  * broadly supported by Mesa's software (llvmpipe/softpipe) rasterizer as

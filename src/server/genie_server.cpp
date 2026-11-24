@@ -1,0 +1,111 @@
+// MIT License © 2026 Binary Dice Games
+/// @file genie_server.cpp
+/// @brief Implementation of genie::server.
+#include "src/server/genie_server.hpp"
+
+#include "src/server/genie_registry.hpp"
+
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+server::~server() {
+  stop_event_pump();
+}
+
+void server::start(
+    bison::rmi::auth_module_ptr auth_module,
+    bison::dynamic listen_params) {
+  register_engine_classes();
+  {
+    std::lock_guard<std::mutex> lk{pump_mtx_};
+    pump_stop_ = false;
+  }
+  pump_thread_ = std::thread([this] {
+    std::unique_lock<std::mutex> lk{pump_mtx_};
+    while (!pump_cv_.wait_for(
+        lk, kEditorPumpInterval, [this] { return pump_stop_; })) {
+      lk.unlock();
+      pump_editor_events();
+      lk.lock();
+    }
+  });
+  try {
+    wish::server::start(std::move(auth_module), std::move(listen_params));
+  } catch (...) {
+    stop_event_pump();
+    throw;
+  }
+}
+
+void server::stop() {
+  stop_event_pump();
+  wish::server::stop();
+}
+
+void server::stop_event_pump() {
+  {
+    std::lock_guard<std::mutex> lk{pump_mtx_};
+    pump_stop_ = true;
+  }
+  pump_cv_.notify_all();
+  if (pump_thread_.joinable())
+    pump_thread_.join();
+}
+
+void server::pump_editor_events() {
+  // Snapshot the session list first so no server-level lock is held while
+  // dispatching (a subscriber may run arbitrary session code).
+  std::vector<wish::sync_context_ptr> sessions;
+  {
+    auto lp = session_contexts().rlock();
+    sessions.reserve(lp->size());
+    for (const auto& [id, holder] : *lp)
+      sessions.push_back(holder);
+  }
+  for (const auto& sync_ctx : sessions) {
+    event_manager_ptr em;
+    {
+      auto sess = wish::context_wlock{*sync_ctx};
+      em = static_cast<context&>(*sess).event_manager;
+    }
+    if (em)
+      em->dispatch(
+          {"on_editor_scene_changed"_key, "on_editor_select_object"_key});
+  }
+}
+
+std::unique_ptr<bison::rmi::context> server::on_create_context(
+    bison::key_t session_id) {
+  return std::make_unique<genie::context>(session_id);
+}
+
+void server::on_session_created(wish::context& s) {
+  // bison::rmi::server::client_worker has already inserted this session into
+  // session_contexts() before firing on_session_created -- look up its own
+  // sync_context_ptr the same way wish::server::on_create_object() does, so
+  // asset_manager can lock session state from its background decode threads.
+  wish::sync_context_ptr sync_ctx;
+  {
+    auto lp = session_contexts().rlock();
+    auto it = lp->find(s.session_id.id);
+    if (it != lp->end())
+      sync_ctx = it->second;
+  }
+  static_cast<context&>(s).attach_managers(sync_ctx);
+}
+
+bison::dynamic_ptr server::on_create_object(
+    bison::rmi::context& ctx,
+    bison::key_t ns,
+    bison::key_t klass) {
+  if (auto mgr = static_cast<context&>(ctx).find_manager(klass))
+    return mgr;
+  return wish::server::on_create_object(ctx, ns, klass);
+}
+
+} // namespace bdg::genie

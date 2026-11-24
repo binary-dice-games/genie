@@ -19,14 +19,12 @@
 #ifdef GENIE_SDL3_GPU_ENABLED
 
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/render/png_encode.hpp"
 
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_sdlgpu3.h>
 
 #include <stb_image.h>
-#ifdef WISH_AUTOMATION_ENABLED
-#include <stb_image_write.h>
-#endif
 
 #include <cstring>
 #include <stdexcept>
@@ -132,8 +130,8 @@ void sdl3_gpu_renderer::setup() {
   // MoveFromTitleBarOnly keeps a click-drag over a Window's *body* -- e.g.
   // the Viewport's borderless scene image -- from also dragging the window
   // (ImGui's default without this flag), while a title-bar drag still moves
-  // it and edge-hover resize is unaffected either way (see app/main.cpp's
-  // build_demo_window() comment).
+  // it and edge-hover resize is unaffected either way (see
+  // app/demo_client.cpp's kDemoWindowTemplate comment).
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
   io.ConfigDockingWithShift = true; // Matches wish's own sdl3_renderer.cpp/web_renderer.cpp setup.
   io.ConfigWindowsMoveFromTitleBarOnly = true;
@@ -189,10 +187,14 @@ void sdl3_gpu_renderer::teardown() {
     SDL_ReleaseGPUSampler(device_, default_sampler_);
   default_sampler_ = nullptr;
 
-  ImGui_ImplSDLGPU3_Shutdown();
-  ImGui_ImplSDL3_Shutdown();
-  if (ImGui::GetCurrentContext())
+  // Only when setup() got as far as creating the ImGui context (same guard
+  // as sdl3_gl_renderer::teardown()): a setup() that threw earlier (e.g. no
+  // video device) left no backend to shut down, and ImGui asserts on that.
+  if (ImGui::GetCurrentContext()) {
+    ImGui_ImplSDLGPU3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
+  }
 
   if (device_ && window_)
     SDL_ReleaseWindowFromGPUDevice(device_, window_);
@@ -844,7 +846,7 @@ std::vector<uint8_t> sdl3_gpu_renderer::capture_frame_png(SDL_GPUTexture*, uint3
 
   // Normalize to tightly-packed RGBA8888 regardless of the swapchain's
   // actual channel order (commonly B8G8R8A8 on Linux/Vulkan) so
-  // stbi_write_png_to_func can be called with a fixed comp/stride.
+  // encode_png_rgba() can be called with a fixed stride.
   std::vector<uint8_t> rgba(static_cast<size_t>(width) * height * 4);
   const auto* src = static_cast<const uint8_t*>(mapped);
   bool swap_rb = swapchain_format_ == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ||
@@ -861,15 +863,11 @@ std::vector<uint8_t> sdl3_gpu_renderer::capture_frame_png(SDL_GPUTexture*, uint3
   }
   SDL_UnmapGPUTransferBuffer(device_, download_transfer_);
 
-  std::vector<uint8_t> png_bytes;
-  auto write_cb = [](void* ctx, void* data, int size) {
-    auto* out = static_cast<std::vector<uint8_t>*>(ctx);
-    const auto* bytes = static_cast<uint8_t*>(data);
-    out->insert(out->end(), bytes, bytes + size);
-  };
-  stbi_write_png_to_func(
-      write_cb, &png_bytes, static_cast<int>(width), static_cast<int>(height), 4, rgba.data(), width * 4);
-  return png_bytes;
+  return encode_png_rgba(
+      rgba.data(),
+      static_cast<int>(width),
+      static_cast<int>(height),
+      static_cast<int>(width * 4));
 }
 
 void sdl3_gpu_renderer::inject_mouse_move(float x, float y) {

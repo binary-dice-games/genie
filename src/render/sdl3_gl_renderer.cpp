@@ -6,14 +6,12 @@
 #ifdef GENIE_SDL3_GL_ENABLED
 
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/render/png_encode.hpp"
 
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
 
 #include <stb_image.h>
-#ifdef WISH_AUTOMATION_ENABLED
-#include <stb_image_write.h>
-#endif
 
 #include <cstring>
 #include <stdexcept>
@@ -748,14 +746,8 @@ std::vector<uint8_t> sdl3_gl_renderer::capture_frame_png(int width, int height) 
     std::memcpy(
         top_down.data() + row * row_bytes, bottom_up.data() + (height - 1 - row) * row_bytes, row_bytes);
 
-  std::vector<uint8_t> png_bytes;
-  auto write_cb = [](void* ctx, void* data, int size) {
-    auto* out = static_cast<std::vector<uint8_t>*>(ctx);
-    const auto* bytes = static_cast<uint8_t*>(data);
-    out->insert(out->end(), bytes, bytes + size);
-  };
-  stbi_write_png_to_func(write_cb, &png_bytes, width, height, 4, top_down.data(), static_cast<int>(row_bytes));
-  return png_bytes;
+  return encode_png_rgba(
+      top_down.data(), width, height, static_cast<int>(row_bytes));
 }
 
 void sdl3_gl_renderer::inject_mouse_move(float x, float y) {

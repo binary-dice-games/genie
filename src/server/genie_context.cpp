@@ -5,8 +5,61 @@
 
 namespace bdg::genie {
 
-// genie::context has no out-of-line members yet -- every field is a plain
-// shared_ptr default-constructed to null and populated by
-// genie::standalone::on_session_created().
+using namespace bdg::bison;
+
+void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
+  asset_manager = asset_manager::instantiate(resource_dir, sync_ctx);
+  scene_manager = scene_manager::instantiate(resource_dir);
+  event_manager = event_manager::instantiate();
+  editor_manager = editor_manager::instantiate(scene_manager, event_manager);
+  audio_manager = audio_manager::instantiate(asset_manager, resource_dir);
+  physics_manager = physics_manager::instantiate(event_manager);
+  nav_manager = nav_manager::instantiate(event_manager);
+  input_manager = input_manager::instantiate(event_manager, resource_dir);
+  animation_manager =
+      animation_manager::instantiate(event_manager, asset_manager);
+  particle_manager = particle_manager::instantiate(
+      event_manager, asset_manager, physics_manager);
+#ifdef GENIE_VIDEO_ENABLED
+  video_manager =
+      video_manager::instantiate(asset_manager, audio_manager, resource_dir);
+#endif
+  coroutine_manager = coroutine_manager::instantiate();
+}
+
+dynamic_ptr context::find_manager(key_t klass) const {
+  auto as_dynamic = [](const auto& mgr) -> dynamic_ptr {
+    if (!mgr)
+      return dynamic_ptr{nullptr};
+    return std::static_pointer_cast<dynamic>(mgr);
+  };
+  if (klass == "__GenieAssetManager"_key)
+    return as_dynamic(asset_manager);
+  if (klass == "__GenieSceneManager"_key)
+    return as_dynamic(scene_manager);
+  if (klass == "__GenieEventManager"_key)
+    return as_dynamic(event_manager);
+  if (klass == "__GenieEditorManager"_key)
+    return as_dynamic(editor_manager);
+  if (klass == "__GenieAudioManager"_key)
+    return as_dynamic(audio_manager);
+  if (klass == "__GeniePhysicsManager"_key)
+    return as_dynamic(physics_manager);
+  if (klass == "__GenieNavManager"_key)
+    return as_dynamic(nav_manager);
+  if (klass == "__GenieInputManager"_key)
+    return as_dynamic(input_manager);
+  if (klass == "__GenieAnimationManager"_key)
+    return as_dynamic(animation_manager);
+  if (klass == "__GenieParticleManager"_key)
+    return as_dynamic(particle_manager);
+#ifdef GENIE_VIDEO_ENABLED
+  if (klass == "__GenieVideoManager"_key)
+    return as_dynamic(video_manager);
+#endif
+  if (klass == "__GenieCoroutineManager"_key)
+    return as_dynamic(coroutine_manager);
+  return dynamic_ptr{nullptr};
+}
 
 } // namespace bdg::genie

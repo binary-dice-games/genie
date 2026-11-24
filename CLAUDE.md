@@ -162,8 +162,9 @@ math by hand.
 
 ### Key difference from a generic wish app
 
-genie fuses server and client into one process (`genie::standalone`,
-`app/main.cpp`) — there is no separate RMI client to instantiate a form.
+The `genie` binary already contains both halves: a `genie::server`
+(`app/main.cpp`) and its own `genie::client` (`app/demo_client.cpp`) over
+the in-memory transport — there is no separate RMI client process to start.
 Launching the binary itself already builds and renders the demo scene, so
 `AutomationClient.launch(server_cmd=[...])` is enough on its own; skip the
 "second RMI client" workflow described in `extern/wish/CLAUDE.md`.

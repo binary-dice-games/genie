@@ -2,11 +2,16 @@
 
 ## Running the genie app
 
-The `genie` app runs in standalone mode: server and client fused into one
-process, no transport. It builds a small demo scene on startup -- a
-`Window` containing a `Viewport` showing four textured quads (one per icon
-in [resources/](../resources), laid out in a 2x2 grid with varied
-position/rotation/scale) -- so a manual run has something to look at. The
+The `genie` app is a `genie::server` (`app/main.cpp`: renderer and engine
+state) and a `genie::client` (`app/demo_client.cpp`: the demo's logic) in
+one process, connected through bison's in-memory transport. On startup the
+client uploads the demo's baked atlas, material shader, `.mat` material
+files and serialized scene into the session sandbox, loads them through
+`asset_manager`/`scene_manager`, and instantiates a `Window` containing a
+`Viewport` showing four textured quads (one per icon in
+[resources/](../resources), laid out in a 2x2 grid with varied
+position/rotation/scale) plus the editor windows -- so a manual run has
+something to look at. The
 renderer backend is selected at runtime with `--renderer`. genie's own
 `sdl3_gpu`/`web_deferred` backends (DESIGN.md §1) are the only two
 `--renderer` values the app accepts -- wish's forward-only `sdl3`/`web`

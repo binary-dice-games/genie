@@ -4,12 +4,14 @@
 
 genie is a 2D game engine built as a set of [bison](https://github.com/binary-dice-games/bison)
 classes layered on top of [wish](https://github.com/binary-dice-games/wish)'s
-session and rendering infrastructure, run exclusively through
-`wish::standalone` (see "Architectural decisions" below — genie does not
-use wish's RMI/transport layer or its client-server split). wish already
-provides a renderer abstraction (SDL3 windowed, web via browser WebGL2) and
-Dear ImGui draw-command plumbing; genie reuses that rendering plumbing
-rather than inventing a parallel stack.
+session and rendering infrastructure. A genie application has the same
+shape as any other wish application (see "Architectural decisions" below): a
+`genie::server` (engine state + renderer) and a `genie::client`
+(application logic) connected over a bison RMI transport -- in-memory for
+the single-binary `genie` app. wish already provides a renderer abstraction
+(SDL3 windowed, web via browser WebGL2) and Dear ImGui draw-command
+plumbing; genie reuses that rendering plumbing rather than inventing a
+parallel stack.
 
 A genie application hosts a `Viewport` UI element that renders a `scene`
 (a tree of `layer`s containing `object`s built from `component`s — pose,
@@ -31,23 +33,23 @@ of them yet, that subsystem's own `DESIGN.md` says so explicitly (as a
 [MIGRATION_PLAN.md](MIGRATION_PLAN.md) for the ordered steps to bring the
 code the rest of the way to this target architecture.
 
-- **Standalone only — no client/server split, no RMI.** genie only ever
-  runs as `genie::standalone`: a single in-process fusion of server-side
-  game state and application code, with no separate server/client processes
-  and no transport between them. wish's RMI layer (proxies, wire
-  serialization, session/transport plumbing) is out of scope for genie
-  entirely — every bison object genie creates is a real, directly-held C++
-  object, never reached through a proxy. genie has no `genie::client`/
-  `genie::server` types of its own (wish's split-process types,
-  `wish::client`/`wish::server`, were briefly subclassed as thin
-  `genie::client`/`genie::server` wrappers early on, then removed once every
-  test that depended on a real RMI client/proxy pair had migrated to a
-  direct `genie::standalone` fixture — see MIGRATION_PLAN.md steps 8-10); do
-  not add code that assumes a remote client or a wire boundary between
-  "server" and "client" state. (The CMake target that holds nearly all of
-  genie's engine sources was itself named `genie_server` until
-  MIGRATION_PLAN.md's step 11 renamed it to `genie_core`, once it no longer
-  had a `genie::server` class to name itself after.)
+- **Client/server, like every wish application.** A genie application is
+  a `genie::server` (extends `wish::server`: renderer, per-session
+  `genie::context`, every manager, the editor event pump) plus a
+  `genie::client` (extends `wish::client`: the application logic),
+  connected over any bison transport. The `genie` app runs both in one
+  process over `memory_transport`, the layout wish's own single-binary apps
+  use. The client reaches engine state only through RMI: it uploads content
+  into the session sandbox (assets, `.mat` materials, serialized scenes),
+  drives the managers' bison methods, and builds UI from templates and
+  editor windows. Engine behavior every application needs (e.g. pumping
+  editor events) belongs on the server, never in application code. This
+  replaces an earlier "standalone only, no RMI" decision (MIGRATION_PLAN.md
+  steps 8-10 had removed `genie::server`/`genie::client`); they were
+  reinstated so genie applications are structured like every other wish
+  application. `genie::standalone` (no transport) remains only behind the
+  embedded C ABI and the in-process test fixture -- see
+  `src/server/DESIGN.md`.
 - **Distributed as a dynamic library, with a bison-ABI-based interface.**
   genie is bundled as a dynamic library for a host application to embed,
   mirroring wish's own `wish_client_dll`/`wish_client_c.h` pattern. Its
@@ -108,28 +110,37 @@ code the rest of the way to this target architecture.
   scope yet (e.g. renderer setup in `main()`), and for values that are
   process-wide by nature (video resolution) rather than per-session.
 - **`genie::context`** (`src/server/genie_context.hpp/.cpp`, extends
-  `wish::context`) — in-process game state: `scene_manager`, `asset_manager`,
+  `wish::context`) — per-session game state: `scene_manager`, `asset_manager`,
   `event_manager`, and one manager per gameplay subsystem
   (`physics_manager`, `audio_manager`, `input_manager`, `animation_manager`,
   `particle_manager`, `video_manager`, `coroutine_manager`, `nav_manager`,
   `editor_manager`).
-  Every manager is a singleton service, special-cased in
-  `genie::standalone`'s `on_create_object()` override the
+  Every manager is a singleton service, created by
+  `context::attach_managers()` and special-cased (via
+  `context::find_manager()`) in the session host's `on_create_object()` the
   same way wish special-cases `file_service`/`style_service`.
-- **`genie::standalone`** (extends `wish::standalone`, used by the `genie`
-  app) overrides `on_create_context()` to construct a `genie::context` and
-  attach its managers in `on_session_created()`. `register_engine_classes()`
+- **`genie::server`** (`src/server/genie_server.hpp/.cpp`, extends
+  `wish::server`) overrides `on_create_context()` to construct a
+  `genie::context`, attaches its managers in `on_session_created()`, and
+  runs the editor event pump. **`genie::client`**
+  (`src/client/genie_client.hpp/.cpp`, extends `wish::client`) adds
+  `find_manager(name)`. The `genie` app (`app/main.cpp`,
+  `app/demo_client.cpp`) is one of each over `memory_transport`.
+  `register_engine_classes()`
   (`src/server/genie_registry.hpp/.cpp`) registers every genie bison class
   into a `"genie"` namespace, kept separate from wish's `"wish"` namespace —
   the one exception is `Viewport`, which must register in `"wish"` with
   parent `"Element"_key` (bison's class registry does prototype-chain
   lookups within a single namespace only; see `src/ui/DESIGN.md`).
+  `genie::standalone` (extends `wish::standalone`) wires the same session
+  state with no transport, for the embedded C ABI only.
 - **Scene graph** (`src/scene/`) — `scene` → `layer` → `object` →
   `component`, all `bison::cloneable_dynamic<T>`. See `src/scene/DESIGN.md`.
 - **Managers** — each gameplay subsystem (physics, audio, input, animation,
   video, navigation, coroutines) owns a manager that steps its own
-  simulation once per frame/tick and exposes bison methods callable
-  in-process (and, through the C ABI, by the host application); components
+  simulation once per frame/tick and exposes bison methods callable by a
+  `genie::client` over RMI, by server-side code, and through the C ABI by
+  a host application; components
   hold only data, never live subsystem state. See each subsystem's own
   `DESIGN.md` for details.
 
@@ -175,7 +186,7 @@ before making changes in that directory.
 
 | Directory | Subsystem |
 |---|---|
-| [src/server/DESIGN.md](src/server/DESIGN.md) | `genie::context`, `genie::standalone` wiring, class registration, the host-application C ABI |
+| [src/server/DESIGN.md](src/server/DESIGN.md) | `genie::context`, `genie::server`/`genie::client`, the editor event pump, `genie::standalone` (C ABI only), class registration, the host-application C ABI |
 | [src/math/DESIGN.md](src/math/DESIGN.md) | 2D math library, SIMD batch ops, `bison::dynamic` field bridging |
 | [src/assets/DESIGN.md](src/assets/DESIGN.md) | Asset base class, `asset_manager`, texture/material/font/shader/atlas/sound/video assets |
 | [src/scene/DESIGN.md](src/scene/DESIGN.md) | Scene graph core: `component`/`object`/`layer`/`scene` |
@@ -209,7 +220,7 @@ they explain otherwise-surprising behavior:
   for the `Viewport` class without patching wish. See `src/ui/DESIGN.md`.
 - **`wish::standalone::on_create_context()`** — a protected virtual hook
   (mirroring `wish::server`'s) so `genie::standalone` can attach its own
-  session context/managers; used by the `genie` app.
+  session context/managers; used by the embedded C ABI.
 
 Any future bison/wish change follows the same propose-then-approve process
 described in each repo's own `CLAUDE.md`.

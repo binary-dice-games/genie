@@ -338,8 +338,8 @@ TEST_F(HierarchyWindowTest, UndoingACreateAndThenPumpingDispatchRefreshesTheRowL
 // try_select_object_at()): a selection change made directly through
 // editor_manager, not via any Hierarchy window widget event, so nothing
 // calls hierarchy_window::on_event()'s own dispatch(). Without
-// genie::standalone::pump_editor_events() (called from app/main.cpp's idle
-// loop in production), this change would sit undelivered until the user
+// pump_editor_events() (run by genie::server's own event-pump thread
+// in production), this change would sit undelivered until the user
 // separately interacted with the Hierarchy window.
 TEST_F(HierarchyWindowTest, ExternalSelectionChangeIsSyncedByPumpEditorEvents) {
   click_create(); // row 1, selected via its own on_event()-driven dispatch

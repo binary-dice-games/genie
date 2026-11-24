@@ -232,7 +232,7 @@ after.
 ## Wiring
 
 `genie::context` gains `audio_manager_ptr audio_manager`;
-`genie::standalone::on_session_created()`/`on_create_object()` construct/
+`genie::context::attach_managers()`/`find_manager()` construct/
 special-case it exactly like the other session services (`src/server/DESIGN.md`).
 `register_engine_classes()` registers `sound_asset`
 in the asset block, `audio_source`/`audio_listener` in the component block,

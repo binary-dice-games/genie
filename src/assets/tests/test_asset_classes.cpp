@@ -7,6 +7,11 @@
 #include "src/assets/texture_asset.hpp"
 #include "src/server/genie_registry.hpp"
 
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+
 using namespace bdg::bison;
 
 namespace genie = bdg::genie;
@@ -88,6 +93,73 @@ TEST_F(AssetClassesTest, MaterialAssetMalformedImageFieldYieldsEmptyParts) {
   (*mat)["image"_key] = std::string{"textures/props.atlas"}; // no '#'
   EXPECT_EQ(mat->atlas_path(), "");
   EXPECT_EQ(mat->image_name(), "");
+}
+
+// ── material_asset: .mat files ───────────────────────────────────────────────
+
+namespace {
+
+// Writes @p text to a per-test temp file and loads it into a fresh material.
+std::shared_ptr<genie::material_asset> load_mat(
+    const std::string& text,
+    bool* ok) {
+  auto dir = std::filesystem::temp_directory_path() /
+      ("genie_mat_" +
+       std::string(
+           ::testing::UnitTest::GetInstance()->current_test_info()->name()));
+  std::filesystem::create_directories(dir);
+  auto path = dir / "m.mat";
+  std::ofstream(path, std::ios::binary) << text;
+  auto mat = dynamic::instantiate<genie::material_asset>(
+      "genie"_key, "MaterialAsset"_key);
+  {
+    auto lk = mat->write_lock(); // as asset_manager's loader holds it
+    *ok = mat->load_contents(path);
+  }
+  std::filesystem::remove_all(dir);
+  return mat;
+}
+
+} // namespace
+
+TEST_F(AssetClassesTest, MaterialAssetLoadsFieldsFromMatFile) {
+  bool ok = false;
+  auto mat = load_mat(
+      R"({"image": "textures/demo.atlas#Genie", "color": [0.5, 0.25, 1.0, 0.75], "shader_name": "s.shader.json"})",
+      &ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(mat->atlas_path(), "textures/demo.atlas");
+  EXPECT_EQ(mat->image_name(), "Genie");
+  EXPECT_EQ((*mat)["shader_name"_key].as<std::string>(), "s.shader.json");
+  genie::color4 tint =
+      static_cast<genie::color4>(genie::color4_field_view((*mat)["color"_key]));
+  EXPECT_FLOAT_EQ(tint.r, 0.5f);
+  EXPECT_FLOAT_EQ(tint.g, 0.25f);
+  EXPECT_FLOAT_EQ(tint.b, 1.0f);
+  EXPECT_FLOAT_EQ(tint.a, 0.75f);
+}
+
+TEST_F(
+    AssetClassesTest,
+    MaterialAssetMatFileAcceptsIntegerColorAndKeepsDefaults) {
+  bool ok = false;
+  auto mat = load_mat(R"({"color": [0, 1, 0, 1]})", &ok);
+  ASSERT_TRUE(ok);
+  EXPECT_EQ((*mat)["image"_key].as<std::string>(), "");
+  genie::color4 tint =
+      static_cast<genie::color4>(genie::color4_field_view((*mat)["color"_key]));
+  EXPECT_FLOAT_EQ(tint.r, 0.0f);
+  EXPECT_FLOAT_EQ(tint.g, 1.0f);
+}
+
+TEST_F(AssetClassesTest, MaterialAssetRejectsMalformedMatFile) {
+  bool ok = true;
+  load_mat("not json", &ok);
+  EXPECT_FALSE(ok);
+  load_mat(R"({"color": [1, 1, 1]})", &ok);
+  EXPECT_FALSE(ok);
+  load_mat("", &ok);
+  EXPECT_FALSE(ok);
 }
 
 // ── font_asset ────────────────────────────────────────────────────────────────

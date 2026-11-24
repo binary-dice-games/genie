@@ -175,7 +175,7 @@ queued collision event would sit undelivered forever.
 ## Wiring
 
 `genie::context` holds `physics_manager_ptr physics_manager`;
-`genie::standalone::on_session_created()`/`on_create_object()` construct/
+`genie::context::attach_managers()`/`find_manager()` construct/
 special-case it exactly like the other session services (`src/server/DESIGN.md`),
 right after `audio_manager` (so it can take the
 already-constructed `event_manager` as a dependency). `register_engine_classes()`

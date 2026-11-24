@@ -10,6 +10,14 @@ matches them yet — several subsystem `DESIGN.md`s flag this explicitly as a
 "Known limitation." This plan is the ordered sequence of steps to bring the
 code the rest of the way there.
 
+> **Superseded in part.** Steps 8-10 (removing `genie::server`/
+> `genie::client` for a standalone-only architecture) were later reversed:
+> the `genie` app is again a `genie::server` plus a `genie::client`,
+> connected over `memory_transport` like any other wish application, and
+> `genie::standalone` remains only behind the embedded C ABI. See the root
+> DESIGN.md's "Client/server, like every wish application" decision and
+> `src/server/DESIGN.md`. The steps below are kept as a historical record.
+
 **Ordering rationale.** Foundational work (new math types, the single-vector
 field adaptor) comes first since every field migration depends on it.
 Renderer-scope narrowing is independent and low-risk, so it can land early.

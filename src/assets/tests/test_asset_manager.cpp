@@ -195,7 +195,7 @@ TEST_F(asset_manager_fixture, ConcurrentLoadOfSamePathStartsOnlyOneDecode) {
 // task flips "state" (under asset::write_lock()) even for a MaterialAsset,
 // whose own load_contents() is a no-op -- while the *calling* thread is
 // expected to immediately configure the freshly-returned, possibly
-// still-loading asset (e.g. app/main.cpp's set_image()/set_color() calls
+// still-loading asset (e.g. server-side set_image()/set_color() calls
 // right after load(), matching material_asset::resolved_shader()'s own
 // "still-loading" handling). Both sides must go through
 // asset::write_lock()/read_lock(); this only fails to catch a regression

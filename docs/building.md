@@ -3,9 +3,12 @@
 genie inherits its platform support from wish: **Linux, MSYS2, and native
 Windows (MSVC)**. See [wish's own building guide](../extern/wish/docs/building.md)
 for prerequisites (CMake, a C++20 compiler, and the packages wish's SDL3/ImGui
-stack needs on each platform) -- genie only supports the standalone mode,
-which needs at least one of `WISH_ENABLE_SDL3` (the default) or
-`WISH_ENABLE_WEB` on, so the `genie` app has a renderer backend to run.
+stack needs on each platform). The `genie` app (a `genie::server` and a
+`genie::client` over the in-memory transport) needs at least one of
+`WISH_ENABLE_SDL3` (the default) or `WISH_ENABLE_WEB` on, so it has a
+renderer backend to run. genie turns wish's own server-side media playback
+(`WISH_ENABLE_MEDIA`) off: it builds its own miniaudio with the `ma_engine`
+API that genie's audio subsystem needs, and the two copies would collide.
 
 genie's own renderers -- `sdl3_gpu`, `sdl3_gl`, and `web_deferred` (DESIGN.md
 §1, §12) -- are the only `--renderer` backends the `genie` app offers (ON by

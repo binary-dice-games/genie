@@ -82,7 +82,15 @@ deadlock; this was hit and reproduced during implementation before the fix.
   note on adding a `color4` math type — not separate `r`/`g`/`b`/`a`
   fields), `std::string shader_name` (see "Material shaders"
   below). See `src/render/DESIGN.md` for how these feed the deferred
-  geometry pass.
+  geometry pass. `load_contents()` reads a `.mat` JSON file —
+  `{"image": "<atlas>#<name>", "color": [r, g, b, a], "shader_name": "..."}`,
+  every key optional — so a `genie::client`, which can't call the in-process
+  setters over RMI, authors materials by uploading `.mat` files and
+  `asset_manager.load`ing them (shader first: `"shader_name"` resolves with
+  `find()`). It writes the fields directly, since `asset_manager` already
+  holds `write_lock()`; the atlas/shader caches resolve lazily afterwards.
+  A material built in-process with no file (a missing path just ends
+  `failed`) still works as before.
 - **`font_asset`** — `std::string path` (relative TTF/OTF, sandboxed),
   `float size` (default `16.0`, base pixel size before any camera/object
   scaling). `load_contents()` validates the file's leading bytes against

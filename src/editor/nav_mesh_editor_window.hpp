@@ -26,7 +26,7 @@ class context;
  * Built the same way `transform_toolbar` is (`wish::form`, a hardcoded JSON
  * layout imported in `on_init()`) -- the simplest of the editor windows
  * structurally: like `hierarchy_window`, it reads a `"scene"` field (set
- * externally, e.g. by `app/main.cpp`) to know which scene to operate on,
+ * externally, e.g. by `app/demo_client.cpp`) to know which scene to operate on,
  * but like `transform_toolbar` it neither subscribes to any
  * `editor_manager` event channel nor needs one itself, since **Bake** and
  * **Find Path** are both explicit, one-shot button actions rather than

@@ -3,21 +3,23 @@
 # genie
 
 A 2D game engine built on top of the [wish](https://github.com/binary-dice-games/wish)
-remote UI framework. genie extends `wish::standalone` with game-specific
-classes (scene graph, sprites, physics, ...), and reuses wish's
-rendering/session infrastructure to host them entirely in-process -- see
-[DESIGN.md](DESIGN.md#architectural-decisions) for why genie is
-standalone-only, with no RMI/client-server split.
+remote UI framework. genie extends `wish::server` with game-specific
+classes (scene graph, sprites, physics, ...) and reuses wish's
+rendering/session infrastructure. Like any wish application, a genie
+application is a `genie::server` (engine state + renderer) plus a
+`genie::client` (application logic) talking over bison RMI -- the `genie`
+app runs both in one process over the in-memory transport. See
+[DESIGN.md](DESIGN.md#architectural-decisions).
 
 ## Status
 
 Iteration 1 (rendering) is implemented: a scene graph (objects, layers,
 components), an asset manager, a `Viewport` UI element, and a render
-pipeline that draws textured quads via the active renderer. `genie::standalone`
+pipeline that draws textured quads via the active renderer. `genie::server`
 extends its wish counterpart with genie's own session-scoped
-services (`asset_manager`, `scene_manager`, `event_manager`) for the fused,
-in-process mode the `genie` app runs, and
-`app/main.cpp` builds a small demo scene so a manual run shows something.
+services (`asset_manager`, `scene_manager`, `event_manager`, ...), and the
+`genie` app's client (`app/demo_client.cpp`) uploads and loads a small demo
+scene over RMI so a manual run shows something.
 
 Iteration 2 adds an optional **deferred rendering** pipeline for the SDL3
 platform (`--renderer sdl3_gpu`, `GENIE_ENABLE_SDL3_GPU`): a `light_component`,
@@ -275,6 +277,13 @@ hand-authored desktop GLSL (`src/render/gl_gbuffer_shaders.hpp`, no `glslc`
 step) mirroring the existing SPIR-V/GLSL ES 300 shader pairs. See
 [src/render/DESIGN.md](src/render/DESIGN.md).
 
+Iteration 24 moves the `genie` app onto wish's client/server layout: a
+`genie::server` (renderer + engine state, editor event pump) and a
+`genie::client` (`app/demo_client.cpp`) over the in-memory transport. The
+client uploads its content -- assets, `.mat` material files (new:
+`material_asset` now loads from JSON), a serialized scene -- and drives the
+managers over RMI. See [src/server/DESIGN.md](src/server/DESIGN.md).
+
 See [DESIGN.md](DESIGN.md) for the full architecture (with links to each
 subsystem's own `DESIGN.md`) and [PLAN.md](PLAN.md) for the step-by-step
 implementation history.
@@ -291,10 +300,10 @@ See [docs/building.md](docs/building.md) for prerequisites and CMake options.
 
 ## Quick Start
 
-genie only ever runs in **standalone mode**: a single in-process fusion of
-game state and application code, with no separate server/client processes
-and no RMI transport between them (mirroring `wish standalone`) -- see
-[DESIGN.md](DESIGN.md#architectural-decisions) for the full rationale.
+The `genie` app is a `genie::server` and a `genie::client` in one
+process, connected through bison's in-memory transport -- the same layout
+as wish's own single-binary apps. The client uploads the demo content and
+builds the demo scene and editor UI purely over RMI:
 
 ```sh
 ./build/app/genie
@@ -306,8 +315,10 @@ See [docs/examples.md](docs/examples.md) for run instructions and flags.
 
 | Concept | Description |
 |---------|-------------|
-| **`genie::standalone`** | Extends `wish::standalone`; genie's only supported entry point -- game state and application code fused into one process, reached directly as C++ objects, never through an RMI proxy. |
-| **`genie::context`** | The in-process game state a running `genie::standalone` instance owns: the scene graph plus one manager per gameplay subsystem. |
+| **`genie::server`** | Extends `wish::server`: owns the renderer and each session's `genie::context`, special-cases the managers for RMI lookup, and pumps editor events. |
+| **`genie::client`** | Extends `wish::client`: the application logic. Uploads content (assets, `.mat` materials, serialized scenes), drives managers via `find_manager()`, builds UI from templates and editor windows. |
+| **`genie::context`** | The per-session game state: the scene graph plus one manager per gameplay subsystem. |
+| **`genie::standalone`** | Transport-less session host behind the embedded C ABI (`genie_client_dll`) only. |
 
 See wish's own [README.md](extern/wish/README.md) for the underlying
 object hierarchy, transports, and rendering model genie builds on.
