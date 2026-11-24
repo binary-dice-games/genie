@@ -4,7 +4,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/transform_toolbar.hpp"
 #include "src/server/genie_context.hpp"
-#include "src/server/tests/genie_standalone_test_fixture.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -26,14 +26,15 @@ namespace {
 // instantiate()/init()/on_event() path production code goes through,
 // entirely in-process through genie::standalone (MIGRATION_PLAN.md step 9,
 // mirrors HierarchyWindowTest).
-class TransformToolbarTest : public test::GenieStandaloneTest {
+class TransformToolbarTest : public test::GenieSessionTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 
  protected:
   void SetUp() override {
-    test::GenieStandaloneTest::SetUp();
+    test::GenieSessionTest::SetUp();
 
-    proxy_.emplace(sa_->instantiate("genie"_key, "TransformToolbar"_key).get());
+    proxy_.emplace(
+        client_->instantiate("genie"_key, "TransformToolbar"_key).get());
     ASSERT_TRUE(proxy_->valid());
     root_ = test::find_form_root(ctx_->ui_objects);
     ASSERT_FALSE(root_.empty());
@@ -41,7 +42,7 @@ class TransformToolbarTest : public test::GenieStandaloneTest {
 
   void TearDown() override {
     proxy_.reset();
-    test::GenieStandaloneTest::TearDown();
+    test::GenieSessionTest::TearDown();
   }
 
   bison::key_t widget_id(const std::string& path) const {

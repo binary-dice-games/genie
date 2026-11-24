@@ -19,7 +19,6 @@ macro(genie_add_test TESTNAME)
     set_target_properties(${TESTNAME} PROPERTIES FOLDER tests)
 endmacro()
 
-genie_add_test(test_genie_standalone test_genie_standalone.cpp)
 
 # genie_math has no dependency on wish/bison, so its tests are wired in
 # directly (not through genie_add_test, which pulls in genie_engine).

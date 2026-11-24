@@ -55,7 +55,7 @@ class GenieAppTest : public test::GenieServerTest {
 
 } // namespace
 
-TEST_F(GenieAppTest, ClientLoadsTheDemoSceneOnTheServer) {
+TEST_F(GenieAppTest, ClientBuildsTheDemoSceneOnTheServer) {
   with_context([](genie::context& gs) {
     auto sc = gs.scene_manager->find(
         bdg::bison::key_t{genie::app::demo_client::kSceneName});
@@ -64,14 +64,19 @@ TEST_F(GenieAppTest, ClientLoadsTheDemoSceneOnTheServer) {
     sc->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& lyr) {
       if (auto* of = lyr.findField<dynamic_ptr>("objects"_key); of && *of) {
         (*of)->forEachChild<genie::object>(
-            [&](bdg::bison::key_t, genie::object&) { ++objects; });
+            [&](bdg::bison::key_t, genie::object& o) {
+              ++objects;
+              // Every RMI-created object is addressable by the editor.
+              EXPECT_NE(o.id(), bdg::bison::key_t{0U});
+              EXPECT_EQ(sc->find_object(o.id()), &o);
+            });
       }
     });
     EXPECT_EQ(objects, genie::app::demo_client::object_count());
   });
 }
 
-TEST_F(GenieAppTest, ClientUploadedMaterialsLoad) {
+TEST_F(GenieAppTest, ClientBuiltMaterialsAreRegistered) {
   ASSERT_TRUE(wait_until([](genie::context& gs) {
     auto a = gs.asset_manager->find("materials/Genie.mat", "MaterialAsset"_key);
     return a && a->state() == "loaded"_key;

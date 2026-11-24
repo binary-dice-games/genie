@@ -120,6 +120,22 @@ class asset_manager : public bison::dynamic {
   void unload(const std::string& name, bison::key_t klass);
 
   /**
+   * @brief Register an already-built asset under @p path, replacing any
+   *        asset of the same class cached there.
+   *
+   * For an asset whose content is its fields rather than a file -- e.g. a
+   * `MaterialAsset` a client instantiated and filled over RMI. @p path is
+   * only the lookup key (sandboxed like `load()`'s, but no file needs to
+   * exist); the cache it goes into is the asset's own class. `"name"`/
+   * `"path"` are set as `load()` sets them, and an `"unloaded"` asset is
+   * marked `"loaded"` (there is nothing left to load). Later `find()`/
+   * `load()` calls for (class, @p path) return it.
+   * @throws std::runtime_error if @p a is null or @p path escapes the
+   *         sandbox.
+   */
+  asset_ptr add(const std::string& path, asset_ptr a);
+
+  /**
    * @brief Look up a previously requested asset of class @p klass by the
    *        same path string passed to `load()`.
    * @return The asset (in whatever state it has reached so far), or

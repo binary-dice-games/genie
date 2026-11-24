@@ -3,7 +3,7 @@
 
 #include "src/editor/asset_window.hpp"
 #include "src/server/genie_context.hpp"
-#include "src/server/tests/genie_standalone_test_fixture.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <ui/ui_element.hpp>
 
@@ -26,16 +26,16 @@ namespace test = bdg::genie::test;
 namespace {
 
 // An AssetWindow instantiated -- mirrors HierarchyWindowTest/
-// InspectorWindowTest, entirely in-process through genie::standalone
-// (MIGRATION_PLAN.md step 9). No scene is loaded (AssetWindow reads only
+// InspectorWindowTest: instantiated over RMI against a headless
+// genie::server (GenieSessionTest). No scene is loaded (AssetWindow reads only
 // the filesystem, never scene_manager/editor_manager).
-class AssetWindowTest : public test::GenieStandaloneTest {
+class AssetWindowTest : public test::GenieSessionTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 
  protected:
   void TearDown() override {
     proxy_.reset();
-    test::GenieStandaloneTest::TearDown();
+    test::GenieSessionTest::TearDown();
   }
 
   // Writes a file directly into the test session's sandboxed resource_dir --
@@ -51,7 +51,7 @@ class AssetWindowTest : public test::GenieStandaloneTest {
   // synchronously) -- called after any fixture files a test wants present
   // from the start are already written.
   void instantiate_window() {
-    proxy_.emplace(sa_->instantiate("genie"_key, "AssetWindow"_key).get());
+    proxy_.emplace(client_->instantiate("genie"_key, "AssetWindow"_key).get());
     ASSERT_TRUE(proxy_->valid());
     root_ = test::find_form_root(ctx_->ui_objects);
     ASSERT_FALSE(root_.empty());

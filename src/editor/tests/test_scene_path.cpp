@@ -6,7 +6,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
-#include "src/server/tests/genie_standalone_test_fixture.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -22,16 +22,16 @@ namespace test = bdg::genie::test;
 
 namespace {
 
-// genie::standalone's own genie::context (scene_manager/editor_manager wired
-// up exactly as production code sees it, entirely in-process --
-// MIGRATION_PLAN.md step 9), with a "Demo" scene (one layer "L" containing
+// A headless genie::server session's genie::context (scene_manager/
+// editor_manager wired up exactly as production code sees it --
+// GenieSessionTest), with a "Demo" scene (one layer "L" containing
 // one object created via object::create()) loaded through scene_manager --
 // the same save-then-load round trip production code uses.
-struct ScenePathTest : public test::GenieStandaloneTest {
+struct ScenePathTest : public test::GenieSessionTest {
   bison::key_t obj_id{0U};
 
   void SetUp() override {
-    test::GenieStandaloneTest::SetUp();
+    test::GenieSessionTest::SetUp();
 
     auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);

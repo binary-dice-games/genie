@@ -39,16 +39,19 @@ code the rest of the way to this target architecture.
   `genie::client` (extends `wish::client`: the application logic),
   connected over any bison transport. The `genie` app runs both in one
   process over `memory_transport`, the layout wish's own single-binary apps
-  use. The client reaches engine state only through RMI: it uploads content
-  into the session sandbox (assets, `.mat` materials, serialized scenes),
-  drives the managers' bison methods, and builds UI from templates and
+  use; the embedded C ABI does the same per `genie_create()`. The client
+  links no engine code and reaches engine state only with RMI calls, in
+  wish's style: it `instantiate()`s scene objects, components and
+  materials on the server, `set()`s their fields, `call()`s their bison
+  methods to link them (passing objects by their RMI id, as wish passes
+  `"children"`), registers the results with the managers, uploads binary
+  content into the session sandbox, and builds UI from templates and
   editor windows. Engine behavior every application needs (e.g. pumping
   editor events) belongs on the server, never in application code. This
   replaces an earlier "standalone only, no RMI" decision (MIGRATION_PLAN.md
   steps 8-10 had removed `genie::server`/`genie::client`); they were
-  reinstated so genie applications are structured like every other wish
-  application. `genie::standalone` (no transport) remains only behind the
-  embedded C ABI and the in-process test fixture -- see
+  reinstated, and `genie::standalone` removed, so genie applications are
+  structured like every other wish application -- see
   `src/server/DESIGN.md`.
 - **Distributed as a dynamic library, with a bison-ABI-based interface.**
   genie is bundled as a dynamic library for a host application to embed,
@@ -117,14 +120,16 @@ code the rest of the way to this target architecture.
   `editor_manager`).
   Every manager is a singleton service, created by
   `context::attach_managers()` and special-cased (via
-  `context::find_manager()`) in the session host's `on_create_object()` the
+  `context::find_manager()`) in `genie::server::on_create_object()` the
   same way wish special-cases `file_service`/`style_service`.
 - **`genie::server`** (`src/server/genie_server.hpp/.cpp`, extends
   `wish::server`) overrides `on_create_context()` to construct a
   `genie::context`, attaches its managers in `on_session_created()`, and
   runs the editor event pump. **`genie::client`**
   (`src/client/genie_client.hpp/.cpp`, extends `wish::client`) adds
-  `find_manager(name)`. The `genie` app (`app/main.cpp`,
+  `find_manager(name)` and `ref_proxy()` (wrap an object a method returned
+  by reference). Object parameters/results over RMI follow
+  `src/scene/ref_param.hpp`. The `genie` app (`app/main.cpp`,
   `app/demo_client.cpp`) is one of each over `memory_transport`.
   `register_engine_classes()`
   (`src/server/genie_registry.hpp/.cpp`) registers every genie bison class
@@ -132,8 +137,6 @@ code the rest of the way to this target architecture.
   the one exception is `Viewport`, which must register in `"wish"` with
   parent `"Element"_key` (bison's class registry does prototype-chain
   lookups within a single namespace only; see `src/ui/DESIGN.md`).
-  `genie::standalone` (extends `wish::standalone`) wires the same session
-  state with no transport, for the embedded C ABI only.
 - **Scene graph** (`src/scene/`) — `scene` → `layer` → `object` →
   `component`, all `bison::cloneable_dynamic<T>`. See `src/scene/DESIGN.md`.
 - **Managers** — each gameplay subsystem (physics, audio, input, animation,
@@ -186,7 +189,7 @@ before making changes in that directory.
 
 | Directory | Subsystem |
 |---|---|
-| [src/server/DESIGN.md](src/server/DESIGN.md) | `genie::context`, `genie::server`/`genie::client`, the editor event pump, `genie::standalone` (C ABI only), class registration, the host-application C ABI |
+| [src/server/DESIGN.md](src/server/DESIGN.md) | `genie::context`, `genie::server`/`genie::client`, the editor event pump, object references over RMI, class registration, the host-application C ABI |
 | [src/math/DESIGN.md](src/math/DESIGN.md) | 2D math library, SIMD batch ops, `bison::dynamic` field bridging |
 | [src/assets/DESIGN.md](src/assets/DESIGN.md) | Asset base class, `asset_manager`, texture/material/font/shader/atlas/sound/video assets |
 | [src/scene/DESIGN.md](src/scene/DESIGN.md) | Scene graph core: `component`/`object`/`layer`/`scene` |
@@ -219,8 +222,8 @@ they explain otherwise-surprising behavior:
   a closed table wish owns exclusively, so genie can register `render_viewport`
   for the `Viewport` class without patching wish. See `src/ui/DESIGN.md`.
 - **`wish::standalone::on_create_context()`** — a protected virtual hook
-  (mirroring `wish::server`'s) so `genie::standalone` can attach its own
-  session context/managers; used by the embedded C ABI.
+  (mirroring `wish::server`'s), added for the former `genie::standalone`;
+  genie now uses `wish::server`'s own hook.
 
 Any future bison/wish change follows the same propose-then-approve process
 described in each repo's own `CLAUDE.md`.

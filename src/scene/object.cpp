@@ -3,6 +3,7 @@
 /// @brief Registers the Object prototype and implements object's
 ///        component/child helpers, world_transform(), and link_parents().
 #include "src/scene/object.hpp"
+#include "src/scene/ref_param.hpp"
 
 #include "src/scene/layer.hpp"
 #include "src/scene/pose_component.hpp"
@@ -90,6 +91,13 @@ void object::remove_component(key_t class_key) {
 
 void object::add_child(key_t name, dynamic_ptr child) {
   set_collection_entry(*this, "children"_key, name, std::move(child));
+  // Link the new subtree's parent/owning-layer back-pointers right away, as
+  // layer::add_object() does: callers reaching this over RMI (or the C ABI)
+  // have no other way to run link_parents(), and world_transform()/
+  // scene::find_object() references depend on it.
+  link_parents(*this);
+  if (auto* owning_layer = find_owning_layer(*this))
+    owning_layer->invalidate_component_index();
 }
 
 transform2d object::world_transform() const {
@@ -161,25 +169,46 @@ void register_object() {
                             "a \"children\"-collection key, which changes on reparent. Never "
                             "reassigned; resolved via scene::find_object()."),
           attr<Category>("Identity")});
+  // RMI instantiation hook (bison's HOOK_CONSTRUCT): an Object a client
+  // creates with instantiate() gets the same stable "id" object::create()
+  // assigns in-process, plus an optional "name" from the instantiate params.
+  proto->addMethod(
+      "__construct"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            if (self.get_as<key_t>("id"_key, key_t{0U}) == key_t{0U})
+              self["id"_key] = bison::rmi::shared::generate_id();
+            if (const auto* name = p.findField<std::string>("name"_key))
+              self["name"_key] = *name;
+            return dynamic{};
+          },
+          attr<DisplayName>("__construct"),
+          attr<Description>(
+              "Assign a stable \"id\" when instantiated over RMI. Params: optional \"name\" "
+              "(string).")});
   proto->addMethod(
       "set_component"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<object&>(self).set_component(p.as<key_t>("class"_key), p.as<dynamic_ptr>("component"_key));
+            static_cast<object&>(self).set_component(
+                key_param(p, "class"_key),
+                resolve_ref_param(p, "component"_key));
             return dynamic{};
           },
           attr<DisplayName>("set_component"),
-          attr<Description>("Attach or replace a component, keyed by its own registered class. Params: "
-                            "\"class\" (key_t, e.g. \"PoseComponent\"), \"component\" (object).")});
+          attr<Description>(
+              "Attach or replace a component, keyed by its own registered class. Params: "
+              "\"class\" (key_t, e.g. \"PoseComponent\"), \"component\" (object).")});
   proto->addMethod(
       "find_component"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
             if (auto* comps = self.findField<dynamic_ptr>("components"_key); comps && *comps) {
-              if (auto* comp_field = (*comps)->findField<dynamic_ptr>(p.as<key_t>("class"_key));
+              if (auto* comp_field = (*comps)->findField<dynamic_ptr>(
+                      key_param(p, "class"_key));
                   comp_field && *comp_field)
-                result["component"_key] = *comp_field;
+                set_ref_result(result, "component"_key, *comp_field);
             }
             return result;
           },
@@ -191,22 +220,26 @@ void register_object() {
       "remove_component"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<object&>(self).remove_component(p.as<key_t>("class"_key));
+            static_cast<object&>(self).remove_component(
+                key_param(p, "class"_key));
             return dynamic{};
           },
           attr<DisplayName>("remove_component"),
-          attr<Description>("Detach a previously attached component, keyed by its own registered "
-                            "class. No-op if none is attached. Params: \"class\" (key_t).")});
+          attr<Description>(
+              "Detach a previously attached component, keyed by its own registered "
+              "class. No-op if none is attached. Params: \"class\" (key_t).")});
   proto->addMethod(
       "add_child"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<object&>(self).add_child(p.as<key_t>("name"_key), p.as<dynamic_ptr>("child"_key));
+            static_cast<object&>(self).add_child(
+                key_param(p, "name"_key), resolve_ref_param(p, "child"_key));
             return dynamic{};
           },
           attr<DisplayName>("add_child"),
-          attr<Description>("Attach or replace a named child object. Params: \"name\" (key_t), \"child\" "
-                            "(object).")});
+          attr<Description>(
+              "Attach or replace a named child object. Params: \"name\" (key_t), \"child\" "
+              "(object).")});
   proto->addMethod(
       "world_transform"_key,
       method{

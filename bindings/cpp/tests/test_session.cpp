@@ -1,11 +1,9 @@
 // MIT License © 2026 Binary Dice Games
 //
 // Tests for the header-only C++ binding to genie's C ABI (genie_cpp).
-// Unlike wish_cpp's own binding tests (which spin up a real wish::server as
-// a counterpart process), a genie_cpp::session boots a full in-process
-// genie::standalone synchronously -- these tests exercise the binding
-// end-to-end against only genie_client_dll's C ABI, the same surface a real
-// out-of-process consumer would use, with no extra fixture needed.
+// A genie_cpp::session starts its own in-process genie::server and connects
+// to it as an RMI client, synchronously -- these tests exercise the binding
+// end-to-end against only genie_client_dll's C ABI, with no extra fixture.
 #include <genie_cpp/genie.hpp>
 
 #include <gtest/gtest.h>
@@ -118,43 +116,66 @@ TEST(GenieCppSessionTest, FindManagerReturnsSameSingletonEachTime) {
 
 // ── Scene lifecycle: build, save, reload, walk, mutate ──────────────────
 
+namespace {
+
+// {name_field: name, ref_field: target's object id} -- how an object is
+// passed to a method over RMI.
+genie::value ref_params(
+    genie::key_t name_field,
+    genie::key_t name,
+    genie::key_t ref_field,
+    const genie::object& target) {
+  genie::value p;
+  p.set_key(name_field, name);
+  p.set_key(ref_field, target.id());
+  return p;
+}
+
+} // namespace
+
 TEST(GenieCppSessionTest, SceneRoundTrip) {
   genie::session s;
   genie::object scene_mgr = s.find_manager("scene_manager");
 
   genie::value create_params;
   create_params.set_key("name"_key, "Fixture"_key);
-  genie::value create_result = scene_mgr.call("create"_key, create_params);
-  auto scene = create_result.get_object("scene"_key);
+  auto scene = s.ref(scene_mgr.call("create"_key, create_params), "scene"_key);
   ASSERT_TRUE(scene.has_value());
 
-  genie::value layer = genie::value::instantiate("genie"_key, "Layer"_key);
-  genie::value hero = genie::value::instantiate("genie"_key, "Object"_key);
-  hero.set_string("name"_key, "Hero");
+  // Built on the server: instantiate, configure, link by object id.
+  genie::object layer = s.instantiate("Layer"_key, "genie"_key);
+  genie::object hero = s.instantiate("Object"_key, "genie"_key);
   genie::key_t hero_id = "hero"_key;
-  hero.set_key("id"_key, hero_id);
+  genie::value hero_fields;
+  hero_fields.set_string("name"_key, "Hero");
+  hero_fields.set_key("id"_key, hero_id);
+  hero.set(hero_fields);
 
-  genie::value add_object_params;
-  add_object_params.set_key("name"_key, "Hero"_key);
-  add_object_params.set_object("object"_key, hero);
-  layer.call("add_object"_key, add_object_params);
-
-  genie::value add_layer_params;
-  add_layer_params.set_key("name"_key, "L"_key);
-  add_layer_params.set_object("layer"_key, layer);
-  scene->call("add_layer"_key, add_layer_params);
+  layer.call(
+      "add_object"_key, ref_params("name"_key, "Hero"_key, "object"_key, hero));
+  scene->call(
+      "add_layer"_key, ref_params("name"_key, "L"_key, "layer"_key, layer));
   scene->call("reindex_objects"_key);
 
   s.save_scene("Fixture", "genie_cpp_binding_test_fixture.bin");
   s.unload_scene("Fixture");
   EXPECT_FALSE(s.find_scene("Fixture").has_value());
 
-  genie::value reloaded = s.load_scene("genie_cpp_binding_test_fixture.bin", "Fixture2");
+  genie::object reloaded =
+      s.load_scene("genie_cpp_binding_test_fixture.bin", "Fixture2");
 
-  auto found_hero = genie::find_object(reloaded, hero_id);
+  auto found_hero = s.find_object(reloaded, hero_id);
   ASSERT_TRUE(found_hero.has_value());
-  EXPECT_EQ(found_hero->get_string("name"_key), "Hero");
-  EXPECT_EQ(found_hero->get_key("id"_key), hero_id);
+  EXPECT_EQ(found_hero->get().get_string("name"_key), "Hero");
+  EXPECT_EQ(found_hero->get().get_key("id"_key), hero_id);
+
+  // The handle is the live server object: a write through it sticks.
+  genie::value rename;
+  rename.set_string("name"_key, "Renamed");
+  found_hero->set(rename);
+  auto again = s.find_object(reloaded, hero_id);
+  ASSERT_TRUE(again.has_value());
+  EXPECT_EQ(again->get().get_string("name"_key), "Renamed");
 }
 
 TEST(GenieCppSessionTest, SaveUnknownSceneNameIsNotFound) {

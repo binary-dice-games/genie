@@ -7,12 +7,11 @@
  * Built entirely on `genie_client_c.h` (plus `bison_c.h`/`rmi_c.h`) and the
  * prebuilt `genie_client_dll` shared library -- no genie/wish/bison C++
  * source needs to be compiled into the consuming application, mirroring
- * `wish_cpp::client` (wish's own bindings/cpp/include/wish_cpp/client.hpp)
- * as closely as genie's standalone-only, non-RMI ABI allows: there is no
- * `run()`/session callback here, since a genie session is never connected to
- * anything remote (see the root DESIGN.md's "standalone-only" architectural
- * decision) -- `session()` boots a full in-process `genie::standalone`
- * synchronously and every call below is immediately usable.
+ * `wish_cpp::client` (wish's own bindings/cpp/include/wish_cpp/client.hpp):
+ * `session()` starts an in-process `genie::server` and connects to it as a
+ * client, synchronously, so every call below is immediately usable. Every
+ * engine object is an `object` (an RMI handle to the live server object);
+ * `value` only carries parameters, patches and results.
  */
 #pragma once
 
@@ -29,10 +28,9 @@
 namespace bdg::genie::binding {
 
 /**
- * @brief RAII wrapper around a `genie_handle` -- a headless, in-process
- *        genie session (scene graph, assets, physics, ... -- no window, no
- *        render backend, no `--renderer` choice; see `genie_create()`'s own
- *        doc comment).
+ * @brief RAII wrapper around a `genie_handle` -- a headless genie session
+ *        (scene graph, assets, physics, ... -- no window, no render backend,
+ *        no `--renderer` choice; see `genie_create()`'s own doc comment).
  */
 class session {
  public:
@@ -92,22 +90,34 @@ class session {
     return object(h);
   }
 
+  /**
+   * @brief Wraps an object a method returned by reference (e.g.
+   *        `asset_manager.load`'s `"asset"`, `Object.find_component`'s
+   *        `"component"`); empty optional if @p field is absent.
+   */
+  std::optional<object> ref(const value& result, key_t field) {
+    genie_object_handle h = genie_object_ref(h_, result.handle(), field);
+    if (!h)
+      return std::nullopt;
+    return object(h);
+  }
+
   // ── Scene lifecycle ─────────────────────────────────────────────────
   //
-  // Once you have a scene, everything reachable inside it (layers, objects,
-  // components) is an ordinary `value` (bison_handle) tree, walked with
-  // value::get_*/set_*/call() like any other object -- see find_object()
-  // below for the one further convenience this binding adds on top of that.
+  // Scenes and everything inside them are `object`s -- handles to the live
+  // server objects. Build a scene by `instantiate()`-ing `Scene`, `Layer`,
+  // `Object` and component classes and linking them with their methods,
+  // passing each linked object's `id()`.
 
   /**
    * @brief Loads a scene from a sandboxed path and registers it under
    *        @p name, replacing any scene already registered under that name.
    */
-  value load_scene(const std::string& path, const std::string& name) {
-    bison_handle out = nullptr;
+  object load_scene(const std::string& path, const std::string& name) {
+    genie_object_handle out = nullptr;
     detail::throw_if_genie_error(
         genie_load_scene(h_, path.c_str(), name.c_str(), &out), "session::load_scene(" + path + ")", h_);
-    return value::adopt(out);
+    return object(out);
   }
 
   /** @brief Removes a previously loaded scene; a no-op if @p name was never loaded. */
@@ -123,12 +133,29 @@ class session {
   }
 
   /** @brief Looks up a previously loaded scene; empty optional if @p name is not currently loaded. */
-  std::optional<value> find_scene(const std::string& name) {
-    bison_handle out = nullptr;
+  std::optional<object> find_scene(const std::string& name) {
+    genie_object_handle out = nullptr;
     detail::throw_if_genie_error(
         genie_find_scene(h_, name.c_str(), &out), "session::find_scene(" + name + ")", h_);
     if (!out) return std::nullopt;
-    return value::adopt(out);
+    return object(out);
+  }
+
+  /**
+   * @brief O(1) lookup of an object inside @p scene by its stable `"id"`
+   *        field -- see `genie_find_object()`. Requires the scene's
+   *        `"reindex_objects"` to have run since its last structural change
+   *        (already true right after `load_scene()`).
+   */
+  std::optional<object> find_object(const object& scene, key_t id) {
+    genie_object_handle out = nullptr;
+    detail::throw_if_genie_error(
+        genie_find_object(h_, scene.handle(), id, &out),
+        "session::find_object",
+        h_);
+    if (!out)
+      return std::nullopt;
+    return object(out);
   }
 
  private:
@@ -139,27 +166,5 @@ class session {
 
   genie_handle h_;
 };
-
-/**
- * @brief O(1) lookup of an object inside @p scene by its stable `"id"` field.
- *
- * Thin wrapper over `genie_find_object()` -- requires
- * `Scene::reindex_objects()` to have been called since the last structural
- * change to @p scene's object tree (already true immediately after
- * `session::load_scene()`/`find_scene()` -- loading reindexes
- * automatically).
- *
- * @param scene  A scene value from `session::load_scene()`/`find_scene()`.
- * @param id     Value of the target object's `"id"` field (a pre-hashed
- *               `key_t`; use `session::find_manager()`'s sibling
- *               `value::get_key("id"_key)` to read one back, or
- *               `"name"_key`/`genie_key()` to compute one from a name).
- */
-inline std::optional<value> find_object(const value& scene, key_t id) {
-  bison_handle out = nullptr;
-  detail::throw_if_genie_error(genie_find_object(scene.handle(), id, &out), "find_object");
-  if (!out) return std::nullopt;
-  return value::adopt(out);
-}
 
 }  // namespace bdg::genie::binding

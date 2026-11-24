@@ -25,15 +25,16 @@ void server::start(
     std::lock_guard<std::mutex> lk{pump_mtx_};
     pump_stop_ = false;
   }
-  pump_thread_ = std::thread([this] {
-    std::unique_lock<std::mutex> lk{pump_mtx_};
-    while (!pump_cv_.wait_for(
-        lk, kEditorPumpInterval, [this] { return pump_stop_; })) {
-      lk.unlock();
-      pump_editor_events();
-      lk.lock();
-    }
-  });
+  if (pump_enabled_)
+    pump_thread_ = std::thread([this] {
+      std::unique_lock<std::mutex> lk{pump_mtx_};
+      while (!pump_cv_.wait_for(
+          lk, kEditorPumpInterval, [this] { return pump_stop_; })) {
+        lk.unlock();
+        pump_editor_events();
+        lk.lock();
+      }
+    });
   try {
     wish::server::start(std::move(auth_module), std::move(listen_params));
   } catch (...) {
@@ -77,6 +78,19 @@ void server::pump_editor_events() {
       em->dispatch(
           {"on_editor_scene_changed"_key, "on_editor_select_object"_key});
   }
+}
+
+void server::request_render() {
+  std::vector<wish::sync_context_ptr> sessions;
+  {
+    auto lp = session_contexts().rlock();
+    for (const auto& [id, holder] : *lp)
+      sessions.push_back(holder);
+  }
+  for (const auto& sync_ctx : sessions)
+    wish::context_wlock {
+      *sync_ctx
+    } -> dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
 }
 
 std::unique_ptr<bison::rmi::context> server::on_create_context(

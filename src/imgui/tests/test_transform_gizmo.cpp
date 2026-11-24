@@ -24,7 +24,7 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
-#include "src/server/tests/genie_standalone_test_fixture.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -63,10 +63,10 @@ class mock_scene_renderer : public wish::imgui_renderer {
   void flush_draw_list(ImDrawList&, int, int) override {}
 };
 
-class GizmoTest : public test::GenieStandaloneTest {
+class GizmoTest : public test::GenieSessionTest {
  protected:
   void SetUp() override {
-    test::GenieStandaloneTest::SetUp();
+    test::GenieSessionTest::SetUp();
 
     imgui_ctx_ = ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -117,7 +117,7 @@ class GizmoTest : public test::GenieStandaloneTest {
   void TearDown() override {
     ImGui::DestroyContext(imgui_ctx_);
     imgui_ctx_ = nullptr;
-    test::GenieStandaloneTest::TearDown();
+    test::GenieSessionTest::TearDown();
   }
 
   // Runs one simulated ImGui frame with the given mouse state, then renders

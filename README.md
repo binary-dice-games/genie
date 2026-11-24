@@ -280,9 +280,11 @@ step) mirroring the existing SPIR-V/GLSL ES 300 shader pairs. See
 Iteration 24 moves the `genie` app onto wish's client/server layout: a
 `genie::server` (renderer + engine state, editor event pump) and a
 `genie::client` (`app/demo_client.cpp`) over the in-memory transport. The
-client uploads its content -- assets, `.mat` material files (new:
-`material_asset` now loads from JSON), a serialized scene -- and drives the
-managers over RMI. See [src/server/DESIGN.md](src/server/DESIGN.md).
+client links no engine code: it builds the demo scene and its materials on
+the server with RMI calls (`instantiate`/`set`/`call`, passing objects by
+their RMI id) and uploads only binary content. The embedded C ABI and its
+C++/Python bindings follow the same split, and `genie::standalone` is gone.
+See [src/server/DESIGN.md](src/server/DESIGN.md).
 
 See [DESIGN.md](DESIGN.md) for the full architecture (with links to each
 subsystem's own `DESIGN.md`) and [PLAN.md](PLAN.md) for the step-by-step
@@ -302,8 +304,8 @@ See [docs/building.md](docs/building.md) for prerequisites and CMake options.
 
 The `genie` app is a `genie::server` and a `genie::client` in one
 process, connected through bison's in-memory transport -- the same layout
-as wish's own single-binary apps. The client uploads the demo content and
-builds the demo scene and editor UI purely over RMI:
+as wish's own single-binary apps. The client builds the demo scene and
+editor UI purely with RMI calls:
 
 ```sh
 ./build/app/genie
@@ -316,9 +318,9 @@ See [docs/examples.md](docs/examples.md) for run instructions and flags.
 | Concept | Description |
 |---------|-------------|
 | **`genie::server`** | Extends `wish::server`: owns the renderer and each session's `genie::context`, special-cases the managers for RMI lookup, and pumps editor events. |
-| **`genie::client`** | Extends `wish::client`: the application logic. Uploads content (assets, `.mat` materials, serialized scenes), drives managers via `find_manager()`, builds UI from templates and editor windows. |
+| **`genie::client`** | Extends `wish::client`: the application logic, linking no engine code. Builds scenes and materials on the server with RMI calls (`instantiate`/`set`/`call`, objects passed by id), uploads binary content, builds UI from templates and editor windows. |
 | **`genie::context`** | The per-session game state: the scene graph plus one manager per gameplay subsystem. |
-| **`genie::standalone`** | Transport-less session host behind the embedded C ABI (`genie_client_dll`) only. |
+| **C ABI / bindings** | `genie_client_dll` (C++/Python bindings on top): each session is an in-process `genie::server` driven as an RMI client; every engine object is a handle to the live server object. |
 
 See wish's own [README.md](extern/wish/README.md) for the underlying
 object hierarchy, transports, and rendering model genie builds on.

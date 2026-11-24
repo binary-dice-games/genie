@@ -205,16 +205,15 @@ and `import` hangs/mis-parses `-window root` here). Always prefer
 
 ### SDL3 native automation
 
-Unlike the browser path above, `sdl3_gpu_renderer`/`sdl3_gl_renderer` have no
-WebSocket/RMI connection to ride — automation is exposed directly on
-`genie_client_c.h`'s C ABI (`genie_automation_*`) and, in Python, as methods
-on `genie.Session` itself, reached via a **windowed** session
-(`Session(renderer="sdl3_gpu", ...)`) instead of the default headless one.
-Since genie fuses scene-building and rendering into one process with no
-transport between them, there's no "second client" step at all here (unlike
-both the browser path above and wish's own native SDL3 automation, which
-rides its pre-existing RMI client↔server connection) — the same `Session`
-object builds the scene and drives/inspects the window:
+Unlike the browser path above, `sdl3_gpu_renderer`/`sdl3_gl_renderer`
+automation is exposed directly on `genie_client_c.h`'s C ABI
+(`genie_automation_*`) and, in Python, as methods on `genie.Session`
+itself, reached via a **windowed** session (`Session(renderer="sdl3_gpu",
+...)`) instead of the default headless one. A `Session` runs its
+`genie::server` in-process and is already its RMI client, so there's no
+"second client" step: the same `Session` object builds the scene (over
+RMI) and drives/inspects the window (calling the in-process renderer
+directly):
 
 ```python
 from genie import Session

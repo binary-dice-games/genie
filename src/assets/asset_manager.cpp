@@ -3,6 +3,8 @@
 /// @brief Registers and implements the async asset loader.
 #include "src/assets/asset_manager.hpp"
 
+#include "src/scene/ref_param.hpp"
+
 #include <context/file_service.hpp>
 
 #include <chrono>
@@ -137,6 +139,23 @@ void asset_manager::unload(const std::string& name, key_t klass) {
     it->second.erase(key);
 }
 
+asset_ptr asset_manager::add(const std::string& path, asset_ptr a) {
+  if (!a)
+    throw std::runtime_error("genie::asset_manager: add() needs an asset");
+  std::string key = resolve_or_throw(path);
+  key_t klass;
+  {
+    auto lk = a->write_lock();
+    klass = (*a)[dynamic::CLASS].as<key_t>();
+    (*a)["name"_key] = key_t{key};
+    (*a)["path"_key] = path;
+    if (a->get_as<key_t>("state"_key, key_t{0U}) == "unloaded"_key)
+      (*a)["state"_key] = "loaded"_key;
+  }
+  (*assets_.wlock())[klass][key] = a;
+  return a;
+}
+
 asset_ptr asset_manager::find(const std::string& name, key_t klass) const {
   std::string key;
   try {
@@ -161,8 +180,11 @@ void register_asset_manager() {
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
-            result["asset"_key] = std::static_pointer_cast<dynamic>(
-                static_cast<asset_manager&>(self).load(p.as<std::string>("path"_key), p.as<key_t>("class"_key)));
+            set_ref_result(
+                result,
+                "asset"_key,
+                static_cast<asset_manager&>(self).load(
+                    p.as<std::string>("path"_key), key_param(p, "class"_key)));
             return result;
           },
           attr<DisplayName>("load"),
@@ -170,23 +192,41 @@ void register_asset_manager() {
                             "the given class, starting a background load if not already cached. Never "
                             "blocks. Params: \"path\" (string), \"class\" (key_t, e.g. \"TextureAsset\").")});
   proto->addMethod(
+      "add"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            auto a = std::dynamic_pointer_cast<asset>(
+                resolve_ref_param(p, "asset"_key));
+            static_cast<asset_manager&>(self).add(
+                p.as<std::string>("path"_key), a);
+            return dynamic{};
+          },
+          attr<DisplayName>("add"),
+          attr<Description>(
+              "Register an already-built asset (e.g. a MaterialAsset a client instantiated "
+              "and filled over RMI) under a sandboxed lookup path, in its own class's "
+              "cache. Params: \"path\" (string), \"asset\" (asset object, or its RMI "
+              "object id).")});
+  proto->addMethod(
       "unload"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<asset_manager&>(self).unload(p.as<std::string>("name"_key), p.as<key_t>("class"_key));
+            static_cast<asset_manager&>(self).unload(
+                p.as<std::string>("name"_key), key_param(p, "class"_key));
             return dynamic{};
           },
           attr<DisplayName>("unload"),
-          attr<Description>("Remove a previously loaded asset of the given class so subsequent find() "
-                            "calls for it return null. Params: \"name\" (string), \"class\" (key_t).")});
+          attr<Description>(
+              "Remove a previously loaded asset of the given class so subsequent find() "
+              "calls for it return null. Params: \"name\" (string), \"class\" (key_t).")});
   proto->addMethod(
       "find"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
-            if (auto found =
-                    static_cast<asset_manager&>(self).find(p.as<std::string>("name"_key), p.as<key_t>("class"_key)))
-              result["asset"_key] = std::static_pointer_cast<dynamic>(found);
+            if (auto found = static_cast<asset_manager&>(self).find(
+                    p.as<std::string>("name"_key), key_param(p, "class"_key)))
+              set_ref_result(result, "asset"_key, found);
             return result;
           },
           attr<DisplayName>("find"),

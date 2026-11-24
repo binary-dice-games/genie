@@ -2,6 +2,7 @@
 /// @file nav_manager.cpp
 /// @brief Registers and implements the per-session navigation-mesh driver.
 #include "src/navigation/nav_manager.hpp"
+#include "src/scene/ref_param.hpp"
 
 #include "src/scene/layer.hpp"
 #include "src/scene/nav_blocking_component.hpp"
@@ -332,24 +333,27 @@ void register_nav_manager() {
       "bake"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            auto* sc = dynamic_cast<scene*>(p.as<dynamic_ptr>("scene"_key).get());
+            auto* sc =
+                dynamic_cast<scene*>(resolve_ref_param(p, "scene"_key).get());
             if (!sc)
               return dynamic{};
             static_cast<nav_manager&>(self).bake(*sc, nav_bake_params_from_scene(*sc));
             return dynamic{};
           },
           attr<DisplayName>("bake"),
-          attr<Description>("Rebuilds a scene's navigation grid from scratch using its own nav_* "
-                            "configuration fields (nav_bake_params_from_scene()), rasterizing every "
-                            "Static RigidbodyComponent and NavTerrainComponent currently in the scene. "
-                            "Params: \"scene\" (object).")});
+          attr<Description>(
+              "Rebuilds a scene's navigation grid from scratch using its own nav_* "
+              "configuration fields (nav_bake_params_from_scene()), rasterizing every "
+              "Static RigidbodyComponent and NavTerrainComponent currently in the scene. "
+              "Params: \"scene\" (object).")});
   proto->addMethod(
       "find_path"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
             result["found"_key] = false;
-            auto* sc = dynamic_cast<scene*>(p.as<dynamic_ptr>("scene"_key).get());
+            auto* sc =
+                dynamic_cast<scene*>(resolve_ref_param(p, "scene"_key).get());
             if (!sc)
               return result;
             vec2 start{p.as<float>("start_x"_key), p.as<float>("start_y"_key)};

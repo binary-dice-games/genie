@@ -3,6 +3,8 @@
 /// @brief Registers and implements the per-session scene manager.
 #include "src/server/scene_manager.hpp"
 
+#include "src/scene/ref_param.hpp"
+
 #include <stdexcept>
 #include <utility>
 
@@ -28,6 +30,18 @@ scene_ptr scene_manager::load(const std::string& path, key_t name) {
 
 scene_ptr scene_manager::create(key_t name) {
   auto sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
+  (*scenes_.wlock())[name] = sc;
+  return sc;
+}
+
+scene_ptr scene_manager::add(key_t name, scene_ptr sc) {
+  if (!sc)
+    throw std::runtime_error(
+        "genie::scene_manager: add() needs a Scene object");
+  // Same post-processing scene::load() applies, so a scene assembled from
+  // separately created layers/objects behaves like a loaded one.
+  sc->for_each_layer_ordered([](key_t, layer& l) { l.link_objects(); });
+  sc->reindex_objects();
   (*scenes_.wlock())[name] = sc;
   return sc;
 }
@@ -66,8 +80,11 @@ void register_scene_manager() {
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
-            result["scene"_key] = std::static_pointer_cast<dynamic>(
-                static_cast<scene_manager&>(self).load(p.as<std::string>("path"_key), p.as<key_t>("name"_key)));
+            set_ref_result(
+                result,
+                "scene"_key,
+                static_cast<scene_manager&>(self).load(
+                    p.as<std::string>("path"_key), key_param(p, "name"_key)));
             return result;
           },
           attr<DisplayName>("load"),
@@ -79,8 +96,11 @@ void register_scene_manager() {
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
-            result["scene"_key] =
-                std::static_pointer_cast<dynamic>(static_cast<scene_manager&>(self).create(p.as<key_t>("name"_key)));
+            set_ref_result(
+                result,
+                "scene"_key,
+                static_cast<scene_manager&>(self).create(
+                    key_param(p, "name"_key)));
             return result;
           },
           attr<DisplayName>("create"),
@@ -88,22 +108,39 @@ void register_scene_manager() {
                             "any scene already registered under that name. Params: \"name\" (key_t). "
                             "Returns \"scene\" (object, the new scene).")});
   proto->addMethod(
+      "add"_key,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            auto sc = std::dynamic_pointer_cast<scene>(
+                resolve_ref_param(p, "scene"_key));
+            static_cast<scene_manager&>(self).add(key_param(p, "name"_key), sc);
+            return dynamic{};
+          },
+          attr<DisplayName>("add"),
+          attr<Description>(
+              "Register an existing Scene (e.g. one a client instantiated and filled over "
+              "RMI) under a lookup name, replacing any scene already registered under "
+              "that name. Params: \"name\" (key_t), \"scene\" (Scene object, or its "
+              "RMI object id).")});
+  proto->addMethod(
       "unload"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<scene_manager&>(self).unload(p.as<key_t>("name"_key));
+            static_cast<scene_manager&>(self).unload(key_param(p, "name"_key));
             return dynamic{};
           },
           attr<DisplayName>("unload"),
-          attr<Description>("Remove a previously loaded scene so subsequent find() calls for it "
-                            "return null. Params: \"name\" (key_t).")});
+          attr<Description>(
+              "Remove a previously loaded scene so subsequent find() calls for it "
+              "return null. Params: \"name\" (key_t).")});
   proto->addMethod(
       "find"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
-            if (auto found = static_cast<scene_manager&>(self).find(p.as<key_t>("name"_key)))
-              result["scene"_key] = std::static_pointer_cast<dynamic>(found);
+            if (auto found = static_cast<scene_manager&>(self).find(
+                    key_param(p, "name"_key)))
+              set_ref_result(result, "scene"_key, found);
             return result;
           },
           attr<DisplayName>("find"),
@@ -113,12 +150,14 @@ void register_scene_manager() {
       "save"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<scene_manager&>(self).save(p.as<key_t>("name"_key), p.as<std::string>("path"_key));
+            static_cast<scene_manager&>(self).save(
+                key_param(p, "name"_key), p.as<std::string>("path"_key));
             return dynamic{};
           },
           attr<DisplayName>("save"),
-          attr<Description>("Save a previously loaded scene to a sandboxed path. Params: \"name\" "
-                            "(key_t, its load() name), \"path\" (string).")});
+          attr<Description>(
+              "Save a previously loaded scene to a sandboxed path. Params: \"name\" "
+              "(key_t, its load() name), \"path\" (string).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Scene Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session scene load/unload/lookup service. Scenes are not stored directly "

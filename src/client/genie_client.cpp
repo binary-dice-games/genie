@@ -37,4 +37,13 @@ std::future<rmi::proxy::dynamic> client::find_manager(const std::string& name) {
   return instantiate("genie"_key, klass);
 }
 
+std::optional<rmi::proxy::dynamic> client::ref_proxy(
+    const dynamic& result,
+    key_t field) {
+  const auto* f = result.findField(field);
+  if (!f || !f->is<key_t>())
+    return std::nullopt;
+  return make_proxy(f->as<key_t>());
+}
+
 } // namespace bdg::genie

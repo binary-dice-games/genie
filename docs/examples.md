@@ -5,9 +5,10 @@
 The `genie` app is a `genie::server` (`app/main.cpp`: renderer and engine
 state) and a `genie::client` (`app/demo_client.cpp`: the demo's logic) in
 one process, connected through bison's in-memory transport. On startup the
-client uploads the demo's baked atlas, material shader, `.mat` material
-files and serialized scene into the session sandbox, loads them through
-`asset_manager`/`scene_manager`, and instantiates a `Window` containing a
+client uploads the demo's baked atlas and material shader into the session
+sandbox, then builds the materials and the scene on the server with RMI
+calls (`instantiate`/`set`/`call`), registers them with `asset_manager`/
+`scene_manager`, and instantiates a `Window` containing a
 `Viewport` showing four textured quads (one per icon in
 [resources/](../resources), laid out in a 2x2 grid with varied
 position/rotation/scale) plus the editor windows -- so a manual run has

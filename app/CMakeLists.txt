@@ -11,9 +11,9 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
       demo_client.cpp
   )
   target_include_directories(genie_demo_client PUBLIC ${CMAKE_SOURCE_DIR})
-  # genie_core only for the scene classes the client authors the demo scene
-  # with (serialized locally, then uploaded); no engine state lives here.
-  target_link_libraries(genie_demo_client PUBLIC genie_client genie_core)
+  # Client only, like any wish client: no engine sources. Every scene
+  # object is created on the server over RMI.
+  target_link_libraries(genie_demo_client PUBLIC genie_client)
   set_target_properties(genie_demo_client PROPERTIES FOLDER app)
 
   add_executable(genie main.cpp)

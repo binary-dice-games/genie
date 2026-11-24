@@ -2,14 +2,19 @@
 /// @file genie_client_c.cpp
 /// @brief C ABI implementation for the genie client shared library.
 ///
-/// Wraps genie::standalone in a plain-C interface so a host application in
-/// any language with a C FFI can embed genie without linking against its
-/// C++ classes directly.
+/// A host application in any language with a C FFI drives genie through
+/// this interface the same way any wish client drives its server: each
+/// genie_handle runs a genie::server in-process and talks to it through a
+/// genie::client over bison's in-memory transport. Every object a host
+/// holds is a proxy (genie_object_handle) to a live server object.
 #include "include/genie_client_c.h"
 
-#include "src/standalone/genie_standalone.hpp"
+#include "src/client/genie_client.hpp"
+#include "src/server/genie_server.hpp"
 
 #include <server/renderer.hpp>
+
+#include "src/rmi/transport/memory_transport.hpp"
 
 #ifdef GENIE_SDL3_GPU_ENABLED
 #include "src/render/sdl3_gpu_renderer.hpp"
@@ -48,22 +53,65 @@ namespace wish = bdg::wish;
 
 // ── Session state ─────────────────────────────────────────────────────────────
 
+// Members are declared in construction order and destroyed in reverse: the
+// client must go before the server, and the server before the transport
+// it borrows.
 struct genie_handle_ {
-  std::unique_ptr<genie::standalone> sa;
+  rmi::transport::memory_server_transport transport;
+  std::unique_ptr<genie::server> server;
+  std::unique_ptr<genie::client> client;
   std::string last_error;
 #ifdef WISH_AUTOMATION_ENABLED
   // Non-owning pointer to the windowed session's renderer, captured (via
   // renderer::as_automation_backend()) *before* ownership of the renderer
-  // transfers into `sa` below -- see the "Automation" section further down:
-  // this is a deliberate bypass of genie::standalone's inherited
-  // automation_supported()/get_automation_tree()/take_screenshot()/inject_*()
-  // methods (wish::standalone, riding automation_proxy_'s in-process RMI
-  // dispatch), which deadlock when actually exercised end-to-end. Null for a
-  // headless genie_create() session, or when the renderer doesn't implement
+  // transfers into `server` -- see the "Automation" section further down
+  // for why these calls go to the renderer directly rather than through the
+  // client's automation RMI service. Null for a headless genie_create()
+  // session, or when the renderer doesn't implement
   // automation::automation_backend.
   wish::automation::automation_backend* automation_backend = nullptr;
 #endif
 };
+
+namespace {
+
+// Starts a server on @p r and connects a client to it over the handle's own
+// in-memory transport.
+std::unique_ptr<genie_handle_> start_session(
+    std::unique_ptr<wish::renderer> r) {
+  auto state = std::make_unique<genie_handle_>();
+#ifdef WISH_AUTOMATION_ENABLED
+  state->automation_backend = r->as_automation_backend();
+#endif
+  state->server =
+      std::make_unique<genie::server>(state->transport, std::move(r));
+  state->server->start();
+  try {
+    state->client = std::make_unique<genie::client>(state->transport.connect());
+    state->client->connect();
+  } catch (...) {
+    state->client.reset();
+    state->server->stop();
+    throw;
+  }
+  return state;
+}
+
+// Wraps a proxy into the C ABI's owning handle representation.
+genie_object_handle as_object_handle(rmi::proxy::dynamic px) {
+  return as_proxy_handle(
+      new proxy_ptr(std::make_unique<rmi::proxy::dynamic>(std::move(px))));
+}
+
+// result[field] as an object handle (an RMI reference result, see
+// src/scene/ref_param.hpp), or nullptr if absent.
+genie_object_handle
+ref_handle(genie_handle g, const dynamic& result, bdg::bison::key_t field) {
+  auto px = g->client->ref_proxy(result, field);
+  return px ? as_object_handle(std::move(*px)) : nullptr;
+}
+
+} // namespace
 
 // ── genie_key ─────────────────────────────────────────────────────────────────
 
@@ -75,10 +123,7 @@ extern "C" genie_hash genie_key(const char* name) {
 
 extern "C" genie_handle genie_create(void) {
   try {
-    auto state = std::make_unique<genie_handle_>();
-    state->sa = std::make_unique<genie::standalone>(std::make_unique<wish::null_renderer>());
-    state->sa->start();
-    return state.release();
+    return start_session(std::make_unique<wish::null_renderer>()).release();
   } catch (...) {
     return nullptr;
   }
@@ -106,17 +151,7 @@ genie_create_windowed(const char* renderer, const char* title, int width, int he
     } else {
       return nullptr;
     }
-
-    auto state = std::make_unique<genie_handle_>();
-#ifdef WISH_AUTOMATION_ENABLED
-    // Captured before std::move(r) below transfers ownership into `sa` --
-    // r.get() stays valid for the handle's lifetime either way (the
-    // standalone owns the renderer until genie_destroy()/~standalone()).
-    state->automation_backend = r->as_automation_backend();
-#endif
-    state->sa = std::make_unique<genie::standalone>(std::move(r));
-    state->sa->start();
-    return state.release();
+    return start_session(std::move(r)).release();
   } catch (...) {
     return nullptr;
   }
@@ -126,10 +161,14 @@ extern "C" void genie_destroy(genie_handle g) {
   if (!g)
     return;
   try {
-    g->sa->stop();
+    g->client->disconnect();
   } catch (...) {
-    // stop() is not expected to throw; swallow defensively so a destroy call
-    // never propagates an exception across the C ABI boundary.
+    // Never propagate an exception across the C ABI boundary.
+  }
+  g->client.reset();
+  try {
+    g->server->stop();
+  } catch (...) {
   }
   delete g;
 }
@@ -140,10 +179,8 @@ extern "C" const char* genie_last_error(genie_handle g) {
   return g->last_error.c_str();
 }
 
-// Maps rmi_error (rmi_c.h's error vocabulary -- transport/timeout/remote-
-// exception distinctions that don't apply to an in-process, no-transport
-// session) onto genie_error, so genie_object_*()'s public error codes never
-// leak rmi_c.h's own semantics.
+// Maps rmi_error (rmi_c.h's error vocabulary) onto genie_error, so
+// genie_object_*()'s public error codes never leak rmi_c.h's own semantics.
 static genie_error map_rmi_error(rmi_error e) {
   switch (e) {
     case RMI_OK:
@@ -163,10 +200,12 @@ genie_instantiate(genie_handle g, genie_hash ns, genie_hash klass, bison_handle 
     return nullptr;
   try {
     dynamic dyn_params = bison_handle_to_dynamic(params);
-    rmi::proxy::dynamic px =
-        g->sa->instantiate(bdg::bison::key_t{ns}, bdg::bison::key_t{klass}, std::move(dyn_params)).get();
-    auto* pp = new proxy_ptr(std::make_unique<rmi::proxy::dynamic>(std::move(px)));
-    return as_proxy_handle(pp);
+    return as_object_handle(g->client
+                                ->instantiate(
+                                    bdg::bison::key_t{ns},
+                                    bdg::bison::key_t{klass},
+                                    std::move(dyn_params))
+                                .get());
   } catch (const std::exception& e) {
     g->last_error = e.what();
     return nullptr;
@@ -175,36 +214,10 @@ genie_instantiate(genie_handle g, genie_hash ns, genie_hash klass, bison_handle 
 
 namespace {
 
-// Maps genie_find_manager()'s plain friendly names to the mangled class keys
-// genie_context.hpp's session-scoped singleton services are registered
-// under (see genie_standalone.cpp's on_create_object() special-casing).
-bdg::bison::key_t manager_class_key(const std::string& name) {
-  static const std::unordered_map<std::string, bdg::bison::key_t> table = {
-      {"scene_manager", "__GenieSceneManager"_key},
-      {"asset_manager", "__GenieAssetManager"_key},
-      {"event_manager", "__GenieEventManager"_key},
-      {"editor_manager", "__GenieEditorManager"_key},
-      {"audio_manager", "__GenieAudioManager"_key},
-      {"physics_manager", "__GeniePhysicsManager"_key},
-      {"nav_manager", "__GenieNavManager"_key},
-      {"input_manager", "__GenieInputManager"_key},
-      {"animation_manager", "__GenieAnimationManager"_key},
-      {"particle_manager", "__GenieParticleManager"_key},
-#ifdef GENIE_VIDEO_ENABLED
-      {"video_manager", "__GenieVideoManager"_key},
-#endif
-      {"coroutine_manager", "__GenieCoroutineManager"_key},
-  };
-  auto it = table.find(name);
-  return it != table.end() ? it->second : bdg::bison::key_t{0U};
-}
-
-// Shared tail of every scene-lifecycle function below: instantiate() the
-// __GenieSceneManager class key, which genie_standalone.cpp's
-// on_create_object() special-cases to return the session's one existing
-// scene_manager instance rather than constructing a new one.
+// The session's scene_manager (genie::server::on_create_object() resolves
+// its class key to the session's one instance).
 rmi::proxy::dynamic scene_manager_proxy(genie_handle g) {
-  return g->sa->instantiate("genie"_key, "__GenieSceneManager"_key).get();
+  return g->client->find_manager("scene_manager").get();
 }
 
 } // namespace
@@ -213,14 +226,11 @@ extern "C" genie_object_handle genie_find_manager(genie_handle g, const char* na
   if (!g || !name)
     return nullptr;
   try {
-    bdg::bison::key_t klass = manager_class_key(name);
-    if (klass == bdg::bison::key_t{0U}) {
+    if (genie::client::manager_class_key(name) == bdg::bison::key_t{0U}) {
       g->last_error = std::string{"unknown manager: "} + name;
       return nullptr;
     }
-    rmi::proxy::dynamic px = g->sa->instantiate("genie"_key, klass).get();
-    auto* pp = new proxy_ptr(std::make_unique<rmi::proxy::dynamic>(std::move(px)));
-    return as_proxy_handle(pp);
+    return as_object_handle(g->client->find_manager(name).get());
   } catch (const std::exception& e) {
     g->last_error = e.what();
     return nullptr;
@@ -245,9 +255,32 @@ extern "C" void genie_object_release(genie_object_handle obj) {
   rmi_proxy_release(obj);
 }
 
+extern "C" genie_hash genie_object_id(genie_object_handle obj) {
+  if (!obj)
+    return 0;
+  auto* px = proxy_deref(obj);
+  return (px && px->valid()) ? px->object_id().id : 0;
+}
+
+extern "C" genie_object_handle
+genie_object_ref(genie_handle g, bison_handle result, genie_hash field) {
+  if (!g || !result)
+    return nullptr;
+  try {
+    return ref_handle(g, *dyn(result), bdg::bison::key_t{field});
+  } catch (const std::exception& e) {
+    g->last_error = e.what();
+    return nullptr;
+  }
+}
+
 // ── Scene lifecycle ───────────────────────────────────────────────────────────
 
-extern "C" genie_error genie_load_scene(genie_handle g, const char* path, const char* name, bison_handle* out_scene) {
+extern "C" genie_error genie_load_scene(
+    genie_handle g,
+    const char* path,
+    const char* name,
+    genie_object_handle* out_scene) {
   if (!g || !path || !name)
     return GENIE_ERR_NULL;
   try {
@@ -255,15 +288,10 @@ extern "C" genie_error genie_load_scene(genie_handle g, const char* path, const 
     params["path"_key] = std::string{path};
     params["name"_key] = bdg::bison::key_t{name};
     dynamic result = scene_manager_proxy(g).call("load"_key, std::move(params)).get();
-    if (out_scene) {
-      // findField(), not as(): a missing "scene" field must come back as a
-      // genuinely null handle, and as<dynamic_ptr>()'s auto-vivify-on-miss
-      // behavior instead default-constructs a *fresh, non-null* dynamic_ptr
-      // (dynamic_ptr's own default constructor allocates -- it is not
-      // equivalent to a null shared_ptr).
-      auto* sc = result.findField<dynamic_ptr>("scene"_key);
-      *out_scene = (sc && *sc) ? as_handle(new sp_dyn(*sc)) : nullptr;
-    }
+    if (out_scene)
+      *out_scene = ref_handle(g, result, "scene"_key);
+    else if (auto px = g->client->ref_proxy(result, "scene"_key))
+      px->destroy(); // drop the unused reference's session-table entry
     return GENIE_OK;
   } catch (const std::exception& e) {
     g->last_error = e.what();
@@ -298,10 +326,11 @@ extern "C" genie_error genie_save_scene(genie_handle g, const char* name, const 
     // name).
     dynamic find_params;
     find_params["name"_key] = bdg::bison::key_t{name};
-    dynamic find_result = proxy.call("find"_key, std::move(find_params)).get();
-    auto* found = find_result.findField<dynamic_ptr>("scene"_key);
-    if (!found || !*found)
+    auto found = g->client->ref_proxy(
+        proxy.call("find"_key, std::move(find_params)).get(), "scene"_key);
+    if (!found)
       return GENIE_ERR_NOT_FOUND;
+    found->destroy();
 
     dynamic save_params;
     save_params["name"_key] = bdg::bison::key_t{name};
@@ -314,18 +343,19 @@ extern "C" genie_error genie_save_scene(genie_handle g, const char* name, const 
   }
 }
 
-extern "C" genie_error genie_find_scene(genie_handle g, const char* name, bison_handle* out_scene) {
-  if (!g || !name)
+extern "C" genie_error genie_find_scene(
+    genie_handle g,
+    const char* name,
+    genie_object_handle* out_scene) {
+  if (!g || !name || !out_scene)
     return GENIE_ERR_NULL;
   try {
     dynamic params;
     params["name"_key] = bdg::bison::key_t{name};
-    dynamic result = scene_manager_proxy(g).call("find"_key, std::move(params)).get();
-    if (out_scene) {
-      // See genie_load_scene()'s identical comment: findField(), not as().
-      auto* sc = result.findField<dynamic_ptr>("scene"_key);
-      *out_scene = (sc && *sc) ? as_handle(new sp_dyn(*sc)) : nullptr;
-    }
+    *out_scene = ref_handle(
+        g,
+        scene_manager_proxy(g).call("find"_key, std::move(params)).get(),
+        "scene"_key);
     return GENIE_OK;
   } catch (const std::exception& e) {
     g->last_error = e.what();
@@ -333,51 +363,47 @@ extern "C" genie_error genie_find_scene(genie_handle g, const char* name, bison_
   }
 }
 
-extern "C" genie_error genie_find_object(bison_handle scene, genie_hash id, bison_handle* out_object) {
-  if (!scene || !out_object)
+extern "C" genie_error genie_find_object(
+    genie_handle g,
+    genie_object_handle scene,
+    genie_hash id,
+    genie_object_handle* out_object) {
+  if (!g || !scene || !out_object)
     return GENIE_ERR_NULL;
   try {
+    auto* px = proxy_deref(scene);
+    if (!px || !px->valid())
+      return GENIE_ERR_NULL;
     dynamic params;
     params["id"_key] = bdg::bison::key_t{id};
-    dynamic result = dyn(scene)->call("find_object"_key, params);
-    // See genie_load_scene()'s comment on why findField(), not as(), is
-    // required here to distinguish "found" from "not found".
-    auto* obj = result.findField<dynamic_ptr>("object"_key);
-    *out_object = (obj && *obj) ? as_handle(new sp_dyn(*obj)) : nullptr;
+    *out_object = ref_handle(
+        g, px->call("find_object"_key, std::move(params)).get(), "object"_key);
     return GENIE_OK;
-  } catch (const std::exception&) {
+  } catch (const std::exception& e) {
+    g->last_error = e.what();
     return GENIE_ERR_EXCEPTION;
   }
 }
 
-// ── Automation ────────────────────────────────────────────────────────────────
+// ── Automation
+// ────────────────────────────────────────────────────────────────
 //
-// Thin wrappers over genie::standalone's automation methods (inherited
-// unmodified from wish::standalone -- see extern/wish/src/standalone/standalone.hpp),
-// mirroring wish_client_c.cpp's wish_automation_* section in shape, but --
-// unlike wish_client_c.cpp, which routes through wish::client's/wish::standalone's
-// automation_proxy_ (bison's in-process RMI dispatch) -- these call
-// g->automation_backend directly, bypassing that RMI/wlock machinery
-// entirely. That bypass is required, not just an optimization: wish::standalone's
-// dispatch hooks (on_before_dispatch()/on_after_dispatch()) hold the
-// session's context wlock for an RMI call's *entire* duration, but
-// automation_service's get_tree/screenshot handlers block synchronously
-// waiting on a future that only resolves once the render thread's own
-// per-frame code -- which needs that *same* wlock -- runs. Going through
-// genie::standalone's inherited get_automation_tree()/take_screenshot()/
-// inject_*() (as wish_client_c.cpp's own wish_automation_get_tree/etc. do
-// for wish::client) deadlocks the first time a real frame needs to render
-// while a query is pending, since the calling thread is left holding the
-// wlock the render thread needs in order to ever service that query. Calling
-// automation_backend's methods directly here, with no RMI dispatch/wlock
-// held by the calling thread at all, avoids that deadlock -- the render
-// thread's own per-frame wlock acquisition/release proceeds independently,
-// eventually draining the pending request queue via service_automation_queries().
+// Mirrors wish_client_c.cpp's wish_automation_* section in shape, but these
+// call g->automation_backend (the in-process renderer) directly instead of
+// going through the client's automation RMI service. The direct path is
+// required, not just an optimization: bison's server holds the session's
+// write lock for an RMI call's *entire* dispatch, while automation_service's
+// get_tree/screenshot handlers block on a future that only resolves once the
+// render thread's per-frame code -- which needs that same session lock --
+// runs. Routed through RMI, the first query that needs a real frame would
+// deadlock. With no dispatch (and no lock) held by the calling thread, the
+// render thread proceeds and drains the request via
+// service_automation_queries(); request_render() makes sure an idle loop
+// runs a frame to do so.
 //
-// get_logs() is the one exception, still routed through the inherited
-// genie::standalone method: automation_service's "get_logs" RMI handler
-// reads logger_->recent_logs() directly with no backend future/render-thread
-// wait involved, so it returns immediately without the deadlock above.
+// get_logs() is the one exception, routed through the client's automation
+// service: its handler reads the log buffer directly with no render-thread
+// wait, so it can't deadlock.
 
 extern "C" genie_error genie_automation_get_tree(genie_handle g, const char* root, char** out_json) {
   if (!g || !out_json)
@@ -393,7 +419,7 @@ extern "C" genie_error genie_automation_get_tree(genie_handle g, const char* roo
     // bypasses on_after_dispatch()'s usual dirty-marking -- without this,
     // an otherwise-idle render loop would never wake up to service the
     // request the line above just queued.
-    g->sa->request_render();
+    g->server->request_render();
     std::string json_str = fut.get();
     char* buf = new char[json_str.size() + 1];
     std::memcpy(buf, json_str.c_str(), json_str.size() + 1);
@@ -411,10 +437,10 @@ extern "C" genie_error genie_automation_get_tree(genie_handle g, const char* roo
 extern "C" genie_error genie_automation_get_logs(genie_handle g, char** out_json) {
   if (!g || !out_json)
     return GENIE_ERR_NULL;
-  if (!g->sa->automation_supported())
+  if (!g->client->automation_supported())
     return GENIE_ERR_NOT_FOUND;
   try {
-    std::string json_str = g->sa->get_automation_logs().get();
+    std::string json_str = g->client->get_automation_logs().get();
     char* buf = new char[json_str.size() + 1];
     std::memcpy(buf, json_str.c_str(), json_str.size() + 1);
     *out_json = buf;
@@ -433,7 +459,8 @@ extern "C" genie_error genie_automation_screenshot(genie_handle g, char** out_pn
     return GENIE_ERR_NOT_FOUND;
   try {
     auto fut = g->automation_backend->capture_screenshot();
-    g->sa->request_render(); // see genie_automation_get_tree()'s identical comment
+    g->server->request_render(); // see genie_automation_get_tree()'s identical
+                                 // comment
     std::vector<uint8_t> png = fut.get();
     char* buf = new char[png.size()];
     if (!png.empty())
@@ -517,7 +544,7 @@ extern "C" genie_error genie_automation_text_input(genie_handle g, const char* u
     // inject_text() queues into pending_text_inputs_, drained only at the
     // top of the *next* begin_frame() -- which never runs at all while the
     // loop is otherwise idle. See genie_automation_get_tree()'s comment.
-    g->sa->request_render();
+    g->server->request_render();
     return GENIE_OK;
   } catch (const std::exception& e) {
     g->last_error = e.what();

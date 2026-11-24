@@ -30,9 +30,8 @@ namespace bdg::genie {
  * @brief Holds genie's session-scoped singleton services, on top of
  * everything `wish::context` already provides.
  *
- * Constructed by `genie::server::on_create_context()` (or
- * `genie::standalone::on_create_context()` for the embedded C ABI); its
- * managers are attached by `attach_managers()`, called from the owner's
+ * Constructed by `genie::server::on_create_context()`; its managers are
+ * attached by `attach_managers()`, called from the owner's
  * `on_session_created()` once the session exists (DESIGN.md §2). A `Viewport`
  * is an ordinary `wish::ui_element` living in
  * `wish::context::ui_objects`/`top_level_objects` like any other widget -- it
@@ -47,9 +46,7 @@ class context : public wish::context {
   /**
    * @brief Create and attach every session-scoped manager below.
    *
-   * Called once per session by `genie::server::on_session_created()` /
-   * `genie::standalone::on_session_created()`, so both entry points wire the
-   * same managers in the same order.
+   * Called once per session by `genie::server::on_session_created()`.
    * @param sync_ctx  This session's synchronized wrapper; `asset_manager`
    *                  locks it from its background decode threads.
    */

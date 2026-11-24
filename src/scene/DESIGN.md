@@ -116,6 +116,23 @@ two remain C++-only.
   its `transform2d` as `"m00"`/`"m01"`/`"m10"`/`"m11"`/`"tx"`/`"ty"`. `id()`
   is a cached read accessor for `"id"` (see "Hot field pointer cache" below)
   -- every per-frame manager keys its own live-state map off it.
+  `add_child()` runs `link_parents()` on the parent itself, so a child added
+  over RMI (where `link_parents()` isn't reachable) is immediately linked.
+  An `Object` instantiated over RMI gets its `"id"` from a `"__construct"`
+  hook (and an optional `"name"` from the instantiate params), matching
+  `object::create()`.
+
+### Building and reading scenes over RMI
+
+Methods that take or return an object (`Scene.add_layer`/`find_object`,
+`Layer.add_object`, `Object.set_component`/`find_component`/`add_child`)
+read object parameters with `resolve_ref_param()` and write object results
+with `set_ref_result()` (`ref_param.hpp`): in-process callers pass and get
+the objects themselves; a `genie::client` passes RMI object ids and gets
+ids back to wrap in proxies, so it can assemble and edit a scene on the
+server without ever holding it. Name/id/class parameters go through
+`key_param()`, which also accepts strings and int hashes. See
+`src/server/DESIGN.md`, "Object references over RMI".
 
 ### Hot field pointer cache
 

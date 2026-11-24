@@ -131,7 +131,9 @@ class object : public bison::cloneable_dynamic<object> {
   ///        leave the owning `layer`'s component index (DESIGN.md) stale.
   void remove_component(bison::key_t class_key);
 
-  /// @brief Attach or replace a named child object.
+  /// @brief Attach or replace a named child object, linking its subtree's
+  ///        parent/owning-layer back-pointers (`link_parents()`) and
+  ///        invalidating the owning layer's component index.
   void add_child(bison::key_t name, bison::dynamic_ptr child);
 
   /// @brief This object's world transform: its own `pose_component`'s
@@ -183,8 +185,9 @@ class object_parent : public bison::userdata {
  * tree can still find its owning `layer` to mark cells dirty.
  *
  * Call once after building or deserializing a scene, and again after any
- * structural change to a `"children"` collection (a child added, removed,
- * or moved to a different parent) before relying on `world_transform()`.
+ * structural change to a `"children"` collection made by writing it
+ * directly (a child removed, or moved to a different parent) before relying
+ * on `world_transform()`. `object::add_child()` calls it itself.
  * @p root itself is left with no parent set (it has none in this subtree).
  */
 void link_parents(object& root);

@@ -1,64 +1,61 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file genie_client_c.h
- * @brief C ABI for embedding genie -- a host application's entry point into
- *        a fully in-process, headless genie session.
+ * @brief C ABI for embedding genie -- a host application's RMI client to an
+ *        in-process genie server.
  *
- * This header only adds genie-specific session/scene operations. Every
- * object genie hands back is either a plain `bison_handle` (see
- * `bison_c.h`) -- use `bison_get_*`/`bison_set_*`/`bison_call()` -- or a
- * `genie_object_handle` (below) -- use `genie_object_get()`/
- * `genie_object_set()`/`genie_object_call()`/`genie_object_release()`. Per
- * the root DESIGN.md's "Every public capability is a bison field or
- * method" decision, that generic surface -- plus the handful of plain
- * functions below that bootstrap a host application's first handle -- is
- * the *entire* way to drive genie: this library never hands back a C++
- * pointer, and a host application never links against genie's C++ classes.
+ * Each `genie_handle` runs a `genie::server` (engine state, managers,
+ * renderer) in-process and a `genie::client` connected to it over bison's
+ * in-memory transport -- the same client/server split as every wish
+ * application. The host application is the client: it never touches
+ * engine objects directly, only through RMI proxies.
  *
- * ## Which handle kind, and why
+ * This header only adds genie-specific session/scene operations on top of
+ * the generic object model: every engine object the host holds is a
+ * `genie_object_handle` -- a proxy to a live server object, driven with
+ * `genie_object_get()`/`genie_object_set()`/`genie_object_call()` and
+ * released with `genie_object_release()`. `bison_handle`s (`bison_c.h`)
+ * only carry *values*: method parameters, `set` patches, and `get`/`call`
+ * results (a `get` result is a snapshot copy -- writing to it changes
+ * nothing on the server). Per the root DESIGN.md's "Every public capability
+ * is a bison field or method" decision, that surface -- plus the handful of
+ * plain functions below that bootstrap a host application's first handle --
+ * is the *entire* way to drive genie.
  *
- * - `genie_instantiate()` and `genie_find_manager()` return a
- *   `genie_object_handle`: both reach a session-tracked object (an
- *   arbitrary freshly-instantiated one, or one of genie's per-session
- *   singleton managers) via `genie::standalone`'s own instantiate() queue,
- *   so every field/method operation on the result is serialized through
- *   genie's single worker thread -- safe to call from any thread. (Under
- *   the hood this reuses bison's in-process RMI proxy machinery purely for
- *   that queuing/thread-safety, not for anything remote or serialized --
- *   see the root DESIGN.md's "standalone-only" architectural decision --
- *   `genie_object_handle` exists so that implementation detail never has
- *   to leak into a host application's own vocabulary.)
- * - `genie_load_scene()`/`genie_find_scene()` (and `genie_find_object()`,
- *   which takes a scene handle rather than a session handle) return a plain
- *   `bison_handle`: a scene and everything reachable inside it (layers,
- *   objects, components) is a raw `bison::dynamic` tree, not a
- *   session-tracked object with its own id -- reached by calling a bison
- *   method directly on the handle you already have, exactly as genie's own
- *   C++ code does (see `src/server/DESIGN.md`). This is simpler, but not
- *   queued through the worker thread -- do not mutate a scene handle
- *   concurrently with genie's own render loop touching the same session.
+ * ## Object references
  *
- * All functions are thread-safe (each independently -- see above for what
- * "thread-safe" means for the handle kind involved) unless noted otherwise.
- * `genie_handle` is heap-allocated by the library and freed with
- * `genie_destroy()`.
+ * - **Passing an object** to a method (`Layer.add_object`'s `"object"`,
+ *   `Object.set_component`'s `"component"`, `__GenieSceneManager.add`'s
+ *   `"scene"`, ...): store `genie_object_id(handle)` in the parameter with
+ *   `bison_set_key()`. The server resolves the id against the session's
+ *   objects -- the same convention wish uses for `"children"`.
+ * - **Receiving an object** a method returns (`scene_manager.load`/`find`,
+ *   `asset_manager.load`/`find`, `Scene.find_object`,
+ *   `Object.find_component`): the result field holds an object id; turn it
+ *   into a handle with `genie_object_ref()`. `genie_load_scene()`/
+ *   `genie_find_scene()`/`genie_find_object()` do that for you.
+ *
+ * Releasing a handle to an object that something else owns (a scene, an
+ * object linked into one, a cached asset) only drops the handle; the object
+ * stays where it is.
+ *
+ * All functions are thread-safe unless noted otherwise. `genie_handle` is
+ * heap-allocated by the library and freed with `genie_destroy()`.
  *
  * ## Typical usage
+ *
  * ```c
  * genie_handle g = genie_create();
- *
- * bison_handle scene = NULL;
+ * genie_object_handle scene = NULL;
  * genie_load_scene(g, "level1.bin", "Level1", &scene);
- *
- * bison_handle obj = NULL;
- * genie_find_object(scene, genie_key("player"), &obj);
- * bison_set_key(obj, bison_key("id"), genie_key("player")); // example field write
- * bison_release(obj);
- * bison_release(scene);
- *
- * genie_object_handle physics = genie_find_manager(g, "physics_manager");
- * genie_object_release(physics);
- *
+ * genie_object_handle player = NULL;
+ * genie_find_object(g, scene, genie_key("player"), &player);
+ * bison_handle patch = bison_create(0);
+ * bison_set_string(patch, bison_key("name"), "Hero");
+ * genie_object_set(player, patch, -1);      // edits the live object
+ * bison_release(patch);
+ * genie_object_release(player);
+ * genie_object_release(scene);
  * genie_destroy(g);
  * ```
  */
@@ -88,19 +85,16 @@ extern "C" {
 typedef struct genie_handle_* genie_handle;
 
 /**
- * @brief Opaque handle to a session-tracked genie object -- a manager
- *        reached via genie_find_manager(), or an object reached via
- *        genie_instantiate().
+ * @brief Opaque handle to a live genie server object -- a manager reached
+ *        via genie_find_manager(), an object created via
+ *        genie_instantiate(), or one a method returned by reference
+ *        (genie_object_ref()).
  *
  * Interact with it via genie_object_get()/genie_object_set()/
  * genie_object_call()/genie_object_release() below, never by reaching into
- * the handle itself. (The underlying representation happens to be an
- * `rmi_proxy_handle`, reused purely for its thread-safe, session-queued
- * dispatch -- see this header's own top comment -- but treat that as an
- * implementation detail; nothing about this handle is remote or
- * serialized, and rmi_c.h's own `rmi_proxy_*()` functions work on it too if
- * you already have that header in scope, but prefer the genie_object_*()
- * names below in genie-facing code.)
+ * the handle itself. (It is an `rmi_proxy_handle` -- rmi_c.h's own
+ * `rmi_proxy_*()` functions work on it too -- but prefer the
+ * genie_object_*() names below in genie-facing code.)
  */
 typedef rmi_proxy_handle genie_object_handle;
 
@@ -134,10 +128,11 @@ typedef int genie_error;
 /* ── Session lifecycle ────────────────────────────────────────────────────── */
 
 /**
- * @brief Create and start a headless, in-process genie session.
+ * @brief Create and start a headless genie session.
  *
- * Builds a `genie::standalone` (see `src/standalone/DESIGN.md`-adjacent
- * `src/server/DESIGN.md`) with a `wish::null_renderer` -- there is no
+ * Starts a `genie::server` with a `wish::null_renderer` and connects a
+ * `genie::client` to it over the in-memory transport (see
+ * `src/server/DESIGN.md`) -- there is no
  * window, no render backend, and no `--renderer` choice: a host application
  * embeds genie for its scene graph / asset / physics / ... state, not its
  * own rendering. Every genie class is registered and the session's
@@ -152,16 +147,13 @@ GENIE_API genie_handle genie_create(void);
  * @brief Create and start an in-process genie session with a real, visible
  *        rendering window -- the windowed counterpart to `genie_create()`.
  *
- * Builds a `genie::standalone` with a live `sdl3_gpu_renderer` or
+ * Starts the `genie::server` with a live `sdl3_gpu_renderer` or
  * `sdl3_gl_renderer` (see `src/render/DESIGN.md` §12) instead of
- * `genie_create()`'s `wish::null_renderer`, and starts its render thread
- * (`genie::standalone::start()`) the same way `genie_create()` does. No demo
- * scene is built -- use the ordinary object-model functions above
- * (`genie_load_scene()`/`genie_instantiate()`/`genie_find_manager()`/...) on
- * the returned handle to populate the window, then the `genie_automation_*`
- * functions below to inspect/drive it -- both operate on the same handle, in
- * the same process, since there is no transport between them (see
- * `genie::standalone`'s own doc comment).
+ * `genie_create()`'s `wish::null_renderer`. No demo scene is built -- use
+ * the ordinary object-model functions (`genie_load_scene()`/
+ * `genie_instantiate()`/`genie_find_manager()`/...) on the returned handle
+ * to populate the window, then the `genie_automation_*` functions below to
+ * inspect/drive it.
  *
  * Requires this library to have been built with `WISH_ENABLE_AUTOMATION=ON`
  * and the requested @p renderer compiled in (`GENIE_ENABLE_SDL3_GPU`/
@@ -185,8 +177,8 @@ GENIE_API genie_handle genie_create_windowed(
 /**
  * @brief Stop the session and free every resource associated with @p g.
  *
- * Any `genie_object_handle`/`bison_handle` obtained from @p g must be
- * released first -- this does not release them for you.
+ * Any `genie_object_handle` obtained from @p g must be released first --
+ * this does not release them for you.
  *
  * @param g  Handle to destroy; NULL is a no-op.
  */
@@ -306,14 +298,36 @@ GENIE_API genie_error genie_object_call(
  */
 GENIE_API void genie_object_release(genie_object_handle obj);
 
+/**
+ * @brief The server-side object id of @p obj, for passing it as an object
+ *        parameter (store it with `bison_set_key()`; see "Object references"
+ *        at the top of this header).
+ * @param obj  Valid object handle.
+ * @return The id, or 0 if @p obj is NULL or released.
+ */
+GENIE_API genie_hash genie_object_id(genie_object_handle obj);
+
+/**
+ * @brief Turn an object a method returned by reference into a handle.
+ * @param g       Session handle the result came from.
+ * @param result  A `genie_object_call()` result.
+ * @param field   Result field holding the object (e.g. `genie_key("asset")`
+ *                for `asset_manager.load`, `genie_key("component")` for
+ *                `Object.find_component`).
+ * @return New object handle, or `NULL` if @p field is absent (e.g. a
+ *         lookup that found nothing). Caller must release it with
+ *         `genie_object_release()`.
+ */
+GENIE_API genie_object_handle
+genie_object_ref(genie_handle g, bison_handle result, genie_hash field);
+
 /* ── Scene lifecycle ───────────────────────────────────────────────────────
- *
- * These are the entry points a host application uses to reach its first
- * scene -- once you have one, its layers/objects/components (and any
- * further scene found via genie_find_scene()) are ordinary bison_handle
- * trees, walked with bison_call(), bison_get_..., and bison_set_... like any
- * other object (see genie_find_object() below for the one further
- * convenience this header adds on top of that). ─────────────────────────── */
+ * Entry points a host application uses to reach its first scene. Every
+ * scene/object handle they return is a `genie_object_handle` to the live
+ * server object. To build a scene from scratch, `genie_instantiate()` a
+ * `Scene`, `Layer`s, `Object`s and components, link them with their bison
+ * methods (passing `genie_object_id()`s), and register the scene with
+ * `scene_manager`'s `"add"` method. ───────────────────────────────────── */
 
 /**
  * @brief Load a scene from a sandboxed path and register it under a lookup
@@ -325,13 +339,16 @@ GENIE_API void genie_object_release(genie_object_handle obj);
  * @param name       Lookup key for this scene, independent of @p path --
  *                   pass to genie_unload_scene()/genie_save_scene()/
  *                   genie_find_scene() to address it again later.
- * @param out_scene  Optional; receives the loaded scene as a `bison_handle`.
- *                   Caller must release it with `bison_release()`. Pass
+ * @param out_scene  Optional; receives a handle to the loaded scene. Caller
+ *                   must release it with `genie_object_release()`. Pass
  *                   `NULL` to ignore.
  * @return `GENIE_OK` or an error code (see `genie_last_error()`).
  */
-GENIE_API genie_error
-genie_load_scene(genie_handle g, const char* path, const char* name, bison_handle* out_scene);
+GENIE_API genie_error genie_load_scene(
+    genie_handle g,
+    const char* path,
+    const char* name,
+    genie_object_handle* out_scene);
 
 /**
  * @brief Remove a previously loaded scene so subsequent genie_find_scene()
@@ -363,57 +380,59 @@ GENIE_API genie_error genie_save_scene(genie_handle g, const char* name, const c
  *
  * @param g          Session handle.
  * @param name       Lookup key passed to `genie_load_scene()`.
- * @param out_scene  Receives the scene as a `bison_handle`, or `NULL` if not
+ * @param out_scene  Receives a handle to the scene, or `NULL` if not
  *                   currently loaded. Caller must release a non-null result
- *                   with `bison_release()`.
+ *                   with `genie_object_release()`.
  * @return `GENIE_OK` (even when @p out_scene comes back `NULL` -- that is
  *         not an error, see above) or an error code.
  */
-GENIE_API genie_error genie_find_scene(genie_handle g, const char* name, bison_handle* out_scene);
+GENIE_API genie_error genie_find_scene(
+    genie_handle g,
+    const char* name,
+    genie_object_handle* out_scene);
 
 /**
  * @brief O(1) lookup of an object inside @p scene by its stable `"id"` field.
- *
- * Convenience wrapper around calling `Scene`'s own registered `"find_object"`
- * bison method directly on @p scene and unwrapping its `"object"` result
- * field -- equivalent to:
+ * Convenience wrapper around `Scene`'s `"find_object"` bison method:
  * ```c
  * bison_handle params = bison_create(0), result = NULL;
  * bison_set_key(params, bison_key("id"), id);
- * bison_call(scene, bison_key("find_object"), params, &result);
- * bison_get_object(result, bison_key("object"), out_object);
+ * genie_object_call(scene, genie_key("find_object"), params, &result, -1);
+ * *out_object = genie_object_ref(g, result, genie_key("object"));
  * ```
- *
- * Requires `Scene::reindex_objects()` to have been called since the last
- * structural change to @p scene's object tree (already true immediately
- * after `genie_load_scene()`/`genie_find_scene()` -- loading reindexes
- * automatically).
- *
+ * Requires `Scene`'s `"reindex_objects"` to have run since the last
+ * structural change to @p scene's object tree (already true right after
+ * `genie_load_scene()`, or `scene_manager`'s `"add"`).
+ * @param g           Session handle.
  * @param scene       A scene handle from `genie_load_scene()`/
  *                    `genie_find_scene()`.
- * @param id          Value of the target object's `"id"` field (use
- *                    `genie_key()` if you assigned the id from a name).
- * @param out_object  Receives the object as a **non-owning** `bison_handle`
- *                    -- do not retain past the current call, and releasing
- *                    it (`bison_release()`) is optional but harmless. `NULL`
- *                    if no object with that id is indexed in @p scene.
+ * @param id          Value of the target object's `"id"` field.
+ * @param out_object  Receives a handle to the live object, or `NULL` if no
+ *                    object with that id is indexed in @p scene. Caller
+ *                    must release a non-null result with
+ *                    `genie_object_release()`.
  * @return `GENIE_OK` (even when @p out_object comes back `NULL`) or
  *         `GENIE_ERR_NULL`/`GENIE_ERR_EXCEPTION`.
  */
-GENIE_API genie_error genie_find_object(bison_handle scene, genie_hash id, bison_handle* out_object);
+GENIE_API genie_error genie_find_object(
+    genie_handle g,
+    genie_object_handle scene,
+    genie_hash id,
+    genie_object_handle* out_object);
 
 /* ── Automation ────────────────────────────────────────────────────────────
  *
- * Lets a host application (typically a Python script driving `genie_create_windowed()`,
- * see `bindings/python/genie/session.py`'s automation methods) see and drive
- * a genie window's rendered UI: query the live widget tree, take a
- * screenshot of exactly what the renderer produced, and inject mouse/
- * keyboard input -- mirrors wish's own `wish_automation_*` C ABI
- * (`wish_client_c.h`), adapted for genie's in-process/no-transport
- * architecture: every call below reaches straight into the session's active
- * renderer (via `bdg::wish::automation::automation_backend`, see
- * `extern/wish/src/automation/automation_backend.hpp`) with no RMI proxy or
- * network hop involved, unlike wish's client/server equivalents.
+ * Lets a host application (typically a Python script driving
+ * `genie_create_windowed()`, see `bindings/python/genie/session.py`'s
+ * automation methods) see and drive a genie window's rendered UI: query the
+ * live widget tree, take a screenshot of exactly what the renderer produced,
+ * and inject mouse/ keyboard input -- mirrors wish's own `wish_automation_*` C
+ * ABI
+ * (`wish_client_c.h`). Since the server runs in this process, every call
+ * below reaches straight into its active renderer (via
+ * `bdg::wish::automation::automation_backend`, see
+ * `extern/wish/src/automation/automation_backend.hpp`) rather than through
+ * an RMI round trip -- see `src/genie_client_c.cpp` for why.
  *
  * Only meaningful for a handle from `genie_create_windowed()` whose renderer
  * implements native automation (`sdl3_gpu_renderer`/`sdl3_gl_renderer`, both

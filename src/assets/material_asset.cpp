@@ -245,6 +245,16 @@ void register_material_asset() {
                             "geometry pass's fragment stage for this material. Empty means the "
                             "built-in fixed geometry shader."),
           attr<Category>("Advanced")});
+  // An RMI set of "image"/"shader_name" (a client filling a material it
+  // instantiated) must invalidate the resolved caches, as set_image()/
+  // set_shader_name() do in-process.
+  proto->addMethod(
+      "__setter"_key,
+      method{[](dynamic& self, const dynamic& patch) -> dynamic {
+        if (patch.findField("image"_key) || patch.findField("shader_name"_key))
+          static_cast<material_asset&>(self).invalidate_resolved_caches();
+        return patch;
+      }});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Material Asset"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A texture reference plus a tint."));
   dynamic::addClass(

@@ -157,9 +157,15 @@ def _setup_genie_signatures(lib: ctypes.CDLL) -> None:
     lib.genie_object_release.restype = None
     lib.genie_object_release.argtypes = [ObjectHandle]
 
+    lib.genie_object_id.restype = Hash
+    lib.genie_object_id.argtypes = [ObjectHandle]
+
+    lib.genie_object_ref.restype = ObjectHandle
+    lib.genie_object_ref.argtypes = [SessionHandle, Handle, Hash]
+
     # ── Scene lifecycle ─────────────────────────────────────────────────────
     lib.genie_load_scene.restype = Error
-    lib.genie_load_scene.argtypes = [SessionHandle, ctypes.c_char_p, ctypes.c_char_p, P(Handle)]
+    lib.genie_load_scene.argtypes = [SessionHandle, ctypes.c_char_p, ctypes.c_char_p, P(ObjectHandle)]
 
     lib.genie_unload_scene.restype = Error
     lib.genie_unload_scene.argtypes = [SessionHandle, ctypes.c_char_p]
@@ -168,10 +174,10 @@ def _setup_genie_signatures(lib: ctypes.CDLL) -> None:
     lib.genie_save_scene.argtypes = [SessionHandle, ctypes.c_char_p, ctypes.c_char_p]
 
     lib.genie_find_scene.restype = Error
-    lib.genie_find_scene.argtypes = [SessionHandle, ctypes.c_char_p, P(Handle)]
+    lib.genie_find_scene.argtypes = [SessionHandle, ctypes.c_char_p, P(ObjectHandle)]
 
     lib.genie_find_object.restype = Error
-    lib.genie_find_object.argtypes = [Handle, Hash, P(Handle)]
+    lib.genie_find_object.argtypes = [SessionHandle, ObjectHandle, Hash, P(ObjectHandle)]
 
     # ── Automation ───────────────────────────────────────────────────────────
     lib.genie_automation_get_tree.restype = Error

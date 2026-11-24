@@ -3,6 +3,9 @@
 /// @brief Registers the Scene prototype and implements scene's layer
 ///        collection and render-order cache.
 #include "src/scene/scene.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/ref_param.hpp"
 
 #include <context/file_service.hpp>
 
@@ -20,6 +23,29 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 namespace {
+
+// The owning dynamic_ptr of an object linked into a scene: the entry in its
+// parent's "children" (or its layer's "objects") collection. find_object()
+// only has a raw pointer, which can't be handed to an RMI session table.
+dynamic_ptr owning_ptr(object& obj) {
+  auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+  if (!ud)
+    return dynamic_ptr{nullptr};
+  dynamic* owner = ud->parent ? static_cast<dynamic*>(ud->parent)
+                              : static_cast<dynamic*>(ud->owning_layer);
+  if (!owner)
+    return dynamic_ptr{nullptr};
+  auto* coll = owner->findField<dynamic_ptr>(
+      ud->parent ? "children"_key : "objects"_key);
+  dynamic_ptr found{nullptr};
+  if (coll && *coll) {
+    (*coll)->forEach([&](key_t, const field& f) {
+      if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>().get() == &obj)
+        found = f.as<dynamic_ptr>();
+    });
+  }
+  return found;
+}
 
 /// @brief Resolve @p path against @p resource_dir with the same sandboxing
 ///        `wish::file_service::resolve_path()` uses everywhere else, or
@@ -213,12 +239,14 @@ void register_scene() {
       "add_layer"_key,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<scene&>(self).add_layer(p.as<key_t>("name"_key), p.as<dynamic_ptr>("layer"_key));
+            static_cast<scene&>(self).add_layer(
+                key_param(p, "name"_key), resolve_ref_param(p, "layer"_key));
             return dynamic{};
           },
           attr<DisplayName>("add_layer"),
-          attr<Description>("Attach or replace a named layer. Params: \"name\" (key_t), \"layer\" "
-                            "(object).")});
+          attr<Description>(
+              "Attach or replace a named layer. Params: \"name\" (key_t), \"layer\" "
+              "(object).")});
   proto->addMethod(
       "reindex_objects"_key,
       method{
@@ -236,13 +264,18 @@ void register_scene() {
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
-            if (auto* found = static_cast<scene&>(self).find_object(p.as<key_t>("id"_key))) {
+            if (auto* found = static_cast<scene&>(self).find_object(
+                    key_param(p, "id"_key))) {
               // Non-owning: found is a raw pointer into this scene's own
               // tree, wrapped in a no-op-deleter dynamic_ptr purely so it
               // fits the method-return convention -- matches
               // scene_path.hpp's resolve_object() contract (resolve, use
               // immediately, never retain past the current call).
-              result["object"_key] = dynamic_ptr{std::shared_ptr<dynamic>(static_cast<dynamic*>(found), [](dynamic*) {})};
+              if (in_rmi_dispatch())
+                set_ref_result(result, "object"_key, owning_ptr(*found));
+              else
+                result["object"_key] = dynamic_ptr{std::shared_ptr<dynamic>(
+                    static_cast<dynamic*>(found), [](dynamic*) {})};
             }
             return result;
           },

@@ -99,6 +99,29 @@ class server : public wish::server {
    */
   void pump_editor_events();
 
+  /**
+   * @brief Turn the automatic editor event pump thread on (the default) or
+   *        off. Must be called before `start()`.
+   *
+   * With it off, editor events are only delivered when something calls
+   * `pump_editor_events()` -- for tests that need to observe an event as
+   * not-yet-delivered, or that read session state without its lock.
+   */
+  void set_editor_event_pump(bool enabled) {
+    pump_enabled_ = enabled;
+  }
+
+  /**
+   * @brief Mark every session dirty so the render loop draws a few more
+   *        frames even though no RMI call changed anything.
+   *
+   * For callers that queue work for the render thread outside RMI dispatch
+   * (the C ABI's `genie_automation_*` functions talk to the renderer's
+   * automation backend directly) and need an otherwise idle loop to run a
+   * frame. Safe to call from any thread holding no session lock.
+   */
+  void request_render();
+
   /// @brief How often the event pump thread calls `pump_editor_events()`.
   static constexpr std::chrono::milliseconds kEditorPumpInterval{16};
 
@@ -127,6 +150,7 @@ class server : public wish::server {
   std::mutex pump_mtx_;
   std::condition_variable pump_cv_;
   bool pump_stop_{false};
+  bool pump_enabled_{true};
 };
 
 } // namespace bdg::genie

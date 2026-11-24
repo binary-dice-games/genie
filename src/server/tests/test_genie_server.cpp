@@ -9,6 +9,7 @@
 
 #include "src/assets/material_asset.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -21,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace bdg::bison;
 
@@ -75,8 +77,16 @@ TEST_F(GenieServerClientTest, FindManagerResolvesToTheSessionInstance) {
   dynamic find_params;
   find_params["name"_key] = "Fixture"_key;
   dynamic result = again.call("find"_key, std::move(find_params)).get();
-  auto* found = result.findField<dynamic_ptr>("scene"_key);
-  EXPECT_TRUE(found && *found);
+  // Over RMI an object result is a reference (an object id), not a copy.
+  EXPECT_TRUE(client_->ref_proxy(result, "scene"_key).has_value());
+
+  dynamic missing;
+  missing["name"_key] = "NoSuchScene"_key;
+  EXPECT_FALSE(
+      client_
+          ->ref_proxy(
+              again.call("find"_key, std::move(missing)).get(), "scene"_key)
+          .has_value());
 }
 
 TEST_F(GenieServerClientTest, FindManagerRejectsUnknownName) {
@@ -148,6 +158,170 @@ TEST_F(GenieServerClientTest, UploadedMatFileLoadsThroughAssetManager) {
         gs.asset_manager->find("materials/red.mat", "MaterialAsset"_key));
     ASSERT_NE(mat, nullptr);
     EXPECT_EQ(mat->image_name(), "x");
+  });
+}
+
+// ── Scene graph built over RMI ───────────────────────────────────────────────
+
+namespace {
+
+dynamic ref_params(
+    const char* name_key,
+    bdg::bison::key_t name,
+    const char* ref_key,
+    const rmi::proxy::dynamic& ref) {
+  dynamic p;
+  p[bdg::bison::key_t{name_key}] = name;
+  p[bdg::bison::key_t{ref_key}] = ref.object_id();
+  return p;
+}
+
+} // namespace
+
+TEST_F(GenieServerClientTest, SceneAssembledWithRmiCallsIsRegisteredAndLinked) {
+  auto sc = client_->instantiate("genie"_key, "Scene"_key).get();
+  auto lyr = client_->instantiate("genie"_key, "Layer"_key).get();
+  dynamic obj_params;
+  obj_params["name"_key] = std::string{"Hero"};
+  auto obj =
+      client_->instantiate("genie"_key, "Object"_key, std::move(obj_params))
+          .get();
+  auto pose = client_->instantiate("genie"_key, "PoseComponent"_key).get();
+
+  dynamic pos;
+  pos["x"_key] = 12.0f;
+  pos["y"_key] = -4.0f;
+  pose.call("set_position"_key, std::move(pos)).get();
+  obj.call(
+         "set_component"_key,
+         ref_params("class", "PoseComponent"_key, "component", pose))
+      .get();
+  lyr.call("add_object"_key, ref_params("name", "Hero"_key, "object", obj))
+      .get();
+  sc.call("add_layer"_key, ref_params("name", "L"_key, "layer", lyr)).get();
+
+  auto scenes = client_->find_manager("scene_manager").get();
+  scenes.call("add"_key, ref_params("name", "Built"_key, "scene", sc)).get();
+
+  // The client's proxies can go: the scene graph keeps its objects.
+  for (auto* p : {&sc, &lyr, &obj, &pose})
+    p->destroy();
+
+  with_context([](genie::context& gs) {
+    auto built = gs.scene_manager->find("Built"_key);
+    ASSERT_NE(built, nullptr);
+    genie::object* hero = nullptr;
+    built->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
+      if (auto* of = l.findField<dynamic_ptr>("objects"_key); of && *of)
+        (*of)->forEachChild<genie::object>(
+            [&](bdg::bison::key_t, genie::object& o) { hero = &o; });
+    });
+    ASSERT_NE(hero, nullptr);
+    EXPECT_EQ(hero->get_as<std::string>("name"_key, ""), "Hero");
+    // __construct gave it a stable id, and add() indexed it.
+    auto id = hero->id();
+    EXPECT_NE(id, bdg::bison::key_t{0U});
+    EXPECT_EQ(built->find_object(id), hero);
+    EXPECT_NE(hero->find_component("PoseComponent"_key), nullptr);
+  });
+}
+
+TEST_F(GenieServerClientTest, ReturnedObjectsAreLiveReferences) {
+  auto scenes = client_->find_manager("scene_manager").get();
+  dynamic create;
+  create["name"_key] = "Live"_key;
+  auto sc = client_->ref_proxy(
+      scenes.call("create"_key, std::move(create)).get(), "scene"_key);
+  ASSERT_TRUE(sc.has_value());
+
+  // Fill the *server's* scene through the returned reference.
+  auto lyr = client_->instantiate("genie"_key, "Layer"_key).get();
+  dynamic obj_params;
+  obj_params["name"_key] = std::string{"Hero"};
+  auto obj =
+      client_->instantiate("genie"_key, "Object"_key, std::move(obj_params))
+          .get();
+  lyr.call("add_object"_key, ref_params("name", "Hero"_key, "object", obj))
+      .get();
+  sc->call("add_layer"_key, ref_params("name", "L"_key, "layer", lyr)).get();
+  sc->call("reindex_objects"_key, dynamic{}).get();
+
+  // find_object hands back the live object: renaming it renames the server's.
+  dynamic id = obj.get().get();
+  dynamic find;
+  find["id"_key] =
+      id.get_as<bdg::bison::key_t>("id"_key, bdg::bison::key_t{0U});
+  auto hero = client_->ref_proxy(
+      sc->call("find_object"_key, std::move(find)).get(), "object"_key);
+  ASSERT_TRUE(hero.has_value());
+  dynamic rename;
+  rename["name"_key] = std::string{"Renamed"};
+  hero->set(std::move(rename)).get();
+  for (auto* p : {&*sc, &lyr, &obj, &*hero})
+    p->destroy();
+
+  with_context([](genie::context& gs) {
+    auto live = gs.scene_manager->find("Live"_key);
+    ASSERT_NE(live, nullptr);
+    std::string name;
+    live->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
+      if (auto* of = l.findField<dynamic_ptr>("objects"_key); of && *of)
+        (*of)->forEachChild<genie::object>(
+            [&](bdg::bison::key_t, genie::object& o) {
+              name = o.get_as<std::string>("name"_key, "");
+            });
+    });
+    EXPECT_EQ(name, "Renamed");
+  });
+}
+
+TEST_F(GenieServerClientTest, KeyParamsAcceptStringsAndIntHashes) {
+  // Clients without a native key_t (Python dicts, JSON) send names as
+  // strings, or as an int hash from their key() helper.
+  auto scenes = client_->find_manager("scene_manager").get();
+  dynamic by_string;
+  by_string["name"_key] = std::string{"ByString"};
+  scenes.call("create"_key, std::move(by_string)).get();
+  dynamic by_int;
+  by_int["name"_key] = static_cast<int32_t>("ByInt"_key.id);
+  scenes.call("create"_key, std::move(by_int)).get();
+
+  with_context([](genie::context& gs) {
+    EXPECT_NE(gs.scene_manager->find("ByString"_key), nullptr);
+    EXPECT_NE(gs.scene_manager->find("ByInt"_key), nullptr);
+  });
+}
+
+TEST_F(GenieServerClientTest, UnknownObjectIdRefIsRejected) {
+  auto scenes = client_->find_manager("scene_manager").get();
+  dynamic p;
+  p["name"_key] = "Nope"_key;
+  p["scene"_key] = bdg::bison::key_t{12345U};
+  EXPECT_ANY_THROW(scenes.call("add"_key, std::move(p)).get());
+  with_context([](genie::context& gs) {
+    EXPECT_EQ(gs.scene_manager->find("Nope"_key), nullptr);
+  });
+}
+
+TEST_F(GenieServerClientTest, MaterialBuiltOverRmiIsAddedToAssetManager) {
+  auto mat = client_->instantiate("genie"_key, "MaterialAsset"_key).get();
+  dynamic fields;
+  fields["image"_key] = std::string{"textures/a.atlas#hero"};
+  fields["color"_key] = std::vector<float>{1.0f, 0.5f, 0.25f, 1.0f};
+  mat.set(std::move(fields)).get();
+
+  auto assets = client_->find_manager("asset_manager").get();
+  dynamic p;
+  p["path"_key] = std::string{"materials/hero.mat"};
+  p["asset"_key] = mat.object_id();
+  assets.call("add"_key, std::move(p)).get();
+
+  with_context([](genie::context& gs) {
+    auto found = std::dynamic_pointer_cast<genie::material_asset>(
+        gs.asset_manager->find("materials/hero.mat", "MaterialAsset"_key));
+    ASSERT_NE(found, nullptr);
+    EXPECT_EQ(found->image_name(), "hero");
+    EXPECT_EQ(found->state(), "loaded"_key);
   });
 }
 

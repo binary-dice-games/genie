@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 
 namespace bdg::genie::test {
@@ -67,6 +68,53 @@ class tracking_server : public genie::server {
 };
 
 /**
+ * @brief A headless server plus one connected client, for tests that only
+ *        need a live session's `genie::context` (`ctx`) outside a fixture.
+ *
+ * The editor event pump is off, as in `GenieSessionTest`.
+ */
+class session_host {
+ public:
+  explicit session_host(std::unique_ptr<wish::renderer> r)
+      : server_(std::make_unique<tracking_server>(transport_, std::move(r))) {
+    server_->set_editor_event_pump(false);
+  }
+
+  ~session_host() {
+    stop();
+  }
+
+  /// @brief Start the server, connect the client, and set `ctx`.
+  void start() {
+    server_->start();
+    client_ = std::make_unique<genie::client>(transport_.connect());
+    client_->connect();
+    if (auto sync = server_->wait_for_session()) {
+      auto sess = wish::context_wlock{*sync};
+      ctx = &static_cast<genie::context&>(*sess);
+    }
+  }
+
+  /// @brief Disconnect the client and stop the server. Idempotent.
+  void stop() {
+    if (client_) {
+      client_->disconnect();
+      client_.reset();
+    }
+    if (server_)
+      server_->stop();
+    ctx = nullptr;
+  }
+
+  genie::context* ctx = nullptr;
+
+ private:
+  bison::rmi::transport::memory_server_transport transport_;
+  std::unique_ptr<tracking_server> server_;
+  std::unique_ptr<genie::client> client_;
+};
+
+/**
  * @brief Base fixture: a `tracking_server` with a `null_renderer` on a
  *        `memory_server_transport`, plus a connected `genie::client`.
  *
@@ -82,9 +130,15 @@ class GenieServerTest : public ::testing::Test {
     return std::make_unique<genie::client>(std::move(transport));
   }
 
+  /// @brief Whether the server runs its editor event pump thread.
+  virtual bool editor_event_pump() const {
+    return true;
+  }
+
   void SetUp() override {
     server_ = std::make_unique<tracking_server>(
         transport_, std::make_unique<wish::null_renderer>());
+    server_->set_editor_event_pump(editor_event_pump());
     server_->start();
     client_ = make_client(transport_.connect());
     bison::dynamic params;
@@ -129,5 +183,46 @@ class GenieServerTest : public ::testing::Test {
   std::unique_ptr<genie::client> client_;
   wish::sync_context_ptr session_;
 };
+
+/**
+ * @brief Fixture for tests that drive server-side widgets/managers directly:
+ *        the same headless server + client, with the editor event pump off
+ *        and the session's `genie::context` exposed as `ctx_`.
+ *
+ * Tests instantiate the window/element under test through `client_` (as an
+ * application would) and then inspect or poke `ctx_` directly; they deliver
+ * editor events explicitly with `server_->pump_editor_events()`. With the
+ * pump off and a `null_renderer`, nothing else mutates the session between
+ * a test's own RMI calls, so `ctx_` may be read without the session lock
+ * once each call's future has resolved. See `HierarchyWindowTest` in
+ * `src/editor/tests/test_hierarchy_window.cpp` for the pattern.
+ */
+class GenieSessionTest : public GenieServerTest {
+ protected:
+  bool editor_event_pump() const override {
+    return false;
+  }
+
+  void SetUp() override {
+    GenieServerTest::SetUp();
+    if (session_)
+      with_context([this](genie::context& gs) { ctx_ = &gs; });
+  }
+
+  genie::context* ctx_ = nullptr;
+};
+
+/**
+ * @brief Finds the `"__form_..."` top-level root key in a session's
+ *        `ui_objects` map (no dot -- mirrors wish's own
+ *        `tests/test_file_dialog.cpp` helper).
+ */
+inline std::string find_form_root(const auto& objects) {
+  for (const auto& [k, _] : objects) {
+    if (k.rfind("__form_", 0) == 0 && k.find('.') == std::string::npos)
+      return k;
+  }
+  return {};
+}
 
 } // namespace bdg::genie::test

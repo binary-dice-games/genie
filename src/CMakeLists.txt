@@ -5,9 +5,9 @@
 # and genie_client (wish::client, the application logic), connected over a
 # bison transport -- the genie app uses memory_transport. genie_core holds
 # nearly all of the engine sources and needs wish_server for the UI element
-# classes it registers alongside its own. genie_standalone (wish::standalone,
-# no transport) remains only as the in-process host behind the embedded C ABI
-# (genie_client_dll) and the in-process test fixture.
+# classes it registers alongside its own. The embedded C ABI
+# (genie_client_dll) follows the same split: each genie_create() runs a
+# genie_server in-process and drives it through a genie_client.
 
 add_library(genie_math INTERFACE
   math/vec2.hpp
@@ -220,6 +220,8 @@ add_library(genie_core STATIC
   scene/layer.cpp
   scene/scene.hpp
   scene/scene.cpp
+  scene/ref_param.hpp
+  scene/ref_param.cpp
   ui/viewport.hpp
   ui/viewport.cpp
   render/deferred_renderer.hpp
@@ -482,21 +484,11 @@ add_library(genie_client STATIC
 target_include_directories(genie_client PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_client PUBLIC wish_client)
 
-# ── genie_standalone — fused in-process session for the embedded C ABI ───────
-add_library(genie_standalone STATIC
-  standalone/genie_standalone.hpp
-  standalone/genie_standalone.cpp
-)
-target_include_directories(genie_standalone PUBLIC ${CMAKE_SOURCE_DIR})
-# genie_standalone::start() calls register_engine_classes() (genie_registry,
-# part of genie_core) before delegating to wish::standalone::start().
-target_link_libraries(genie_standalone PUBLIC wish_server genie_core)
-
-# ── genie_engine — convenience interface target (server + client + standalone)
+# ── genie_engine — convenience interface target (server + client) ────────────
 add_library(genie_engine INTERFACE)
-target_link_libraries(genie_engine INTERFACE genie_core genie_server genie_client genie_standalone)
+target_link_libraries(genie_engine INTERFACE genie_core genie_server genie_client)
 
-# ── genie_client_dll — C ABI shared library wrapping genie::standalone ───────
+# ── genie_client_dll — C ABI shared library: an RMI client to an in-process genie::server
 #
 # CMake target is named genie_client_dll to avoid colliding with any future
 # genie_client static lib (mirrors wish_client_dll's own naming rationale);
@@ -525,7 +517,8 @@ if(GENIE_BUILD_SHARED)
   elseif(WIN32)
     target_compile_definitions(genie_client_dll PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   endif()
-  target_link_libraries(genie_client_dll PUBLIC genie_standalone)
+  # A client to an in-process server: genie_create() starts both.
+  target_link_libraries(genie_client_dll PUBLIC genie_server genie_client)
   target_include_directories(genie_client_dll
       PUBLIC
           ${CMAKE_SOURCE_DIR}/include

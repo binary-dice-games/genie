@@ -12,8 +12,7 @@ namespace bdg::genie {
  *        `"genie"` bison namespace, plus `Viewport` in `"wish"`.
  *
  * Mirrors `wish::registry::register_all()`. Called from
- * `genie::server::start()`/`genie::standalone::start()` before they delegate
- * to their wish base class, and by a client that authors scenes locally.
+ * `genie::server::start()` before it delegates to `wish::server::start()`.
  * Safe to call
  * more than once: each individual `register_*()` it delegates to is itself
  * idempotent (`bison::dynamic::addClass` returns `false`, not an exception,

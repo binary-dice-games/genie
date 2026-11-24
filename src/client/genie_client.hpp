@@ -11,6 +11,7 @@
 #include "src/rmi/client/proxy.hpp"
 
 #include <future>
+#include <optional>
 #include <string>
 
 namespace bdg::genie {
@@ -36,8 +37,10 @@ namespace bdg::genie {
  *   void on_session() override {
  *     upload_file("levels/one.bin", level_bytes).get();
  *     auto scenes = find_manager("scene_manager").get();
- *     scenes.call("load"_key, {{"path"_key, std::string{"levels/one.bin"}},
- *                              {"name"_key, "One"_key}}).get();
+ *     auto loaded = scenes.call("load"_key, {{"path"_key,
+ * std::string{"levels/one.bin"}},
+ *                                            {"name"_key, "One"_key}}).get();
+ *     auto scene = ref_proxy(loaded, "scene"_key); // the live server scene
  *     ...
  *   }
  * };
@@ -62,6 +65,23 @@ class client : public wish::client {
    * @throws std::invalid_argument if @p name is not a known manager.
    */
   std::future<bison::rmi::proxy::dynamic> find_manager(const std::string& name);
+
+  /**
+   * @brief Wrap an object a server method returned by reference in a proxy.
+   *
+   * Methods that return scene graph objects or assets (`scene_manager.load`/
+   * `create`/`find`, `asset_manager.load`/`find`, `Scene.find_object`,
+   * `Object.find_component`) return them over RMI as an object id (see
+   * `src/scene/ref_param.hpp`), not a copy. This turns @p result[@p field]
+   * into a proxy driving that live server object. Destroy it when done
+   * (`proxy.destroy()`): that only drops it from the session's RMI object
+   * table, not from the scene/asset cache that owns it.
+   * @return The proxy, or `std::nullopt` if @p field is absent (e.g. a
+   *         `find` that found nothing).
+   */
+  std::optional<bison::rmi::proxy::dynamic> ref_proxy(
+      const bison::dynamic& result,
+      bison::key_t field);
 
   /**
    * @brief Map a friendly manager name to its registered class key.

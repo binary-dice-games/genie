@@ -28,7 +28,7 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
-#include "src/server/tests/genie_standalone_test_fixture.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -499,7 +499,7 @@ std::shared_ptr<wish::ui_element> make_text_viewport(bison::key_t render_mode) {
 // ── Pass sequencing ───────────────────────────────────────────────────────────
 
 TEST_F(RenderViewportDeferredTest, GeometryPassUsesThreeColorTargetsPlusDepthThenLightingUsesOne) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -528,7 +528,7 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesThreeColorTargetsPlusDepthThe
 // needing to inspect any private state.
 
 TEST_F(RenderViewportDeferredTest, DebugViewNormalCompositesTheLightingPassResult) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -552,7 +552,7 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalCompositesTheLightingPassResul
 }
 
 TEST_F(RenderViewportDeferredTest, DebugViewColorBufferCompositesGeometryPassAlbedoInsteadOfTheLitResult) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -576,7 +576,7 @@ TEST_F(RenderViewportDeferredTest, DebugViewColorBufferCompositesGeometryPassAlb
 }
 
 TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNormalChannel) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -600,7 +600,7 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNo
 }
 
 TEST_F(RenderViewportDeferredTest, DebugViewDepthBufferCompositesGeometryPassDepthChannel) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -632,7 +632,7 @@ TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDe
   // depth test -- executes inside the real fragment shader, which this
   // CPU-only mock cannot run; that half is verified by a manual
   // `--renderer sdl3_gpu` run instead (DESIGN.md §12).
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -681,7 +681,7 @@ TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTex
   // and "Far" quads share the same fixed pipeline and the same atlas page
   // textures (both reference "textures/test.atlas#chair"), so they must
   // collapse into a single draw_gpu() call instead of one each.
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -703,7 +703,7 @@ TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTex
 // ── Lighting pass uniforms ────────────────────────────────────────────────────
 
 TEST_F(RenderViewportDeferredTest, LightingPassUniformReflectsLightComponentColorIntensityRange) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -740,7 +740,7 @@ TEST_F(RenderViewportDeferredTest, LightingPassUniformReflectsLightComponentColo
 // ── Per-material shader binding (DESIGN.md §16) ──────────────────────────────
 
 TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureAfterFixedThree) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_shader_test_scene(*gs);
@@ -790,7 +790,7 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureA
 }
 
 TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderPacksCustomParamValueIntoUniformBytes) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_shader_test_scene(*gs);
@@ -820,7 +820,7 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderPacksCustomParamValue
 // ── No-op / dispatch guards ───────────────────────────────────────────────────
 
 TEST_F(RenderViewportDeferredTest, DeferredModeIsSafeNoOpWhenRendererLacksGpuPassSupport) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -837,7 +837,7 @@ TEST_F(RenderViewportDeferredTest, ForwardModeIgnoresDeferredCapabilityEvenIfRen
   // any other renderer when render_viewport_forward() is called directly
   // (e.g. a Forward-mode Viewport pointed at sdl3_gpu_renderer) -- it must
   // never touch the gpu_* interface.
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
@@ -861,7 +861,7 @@ TEST_F(RenderViewportDeferredTest, ForwardModeIgnoresDeferredCapabilityEvenIfRen
 // call the one shared render_text_overlay() implementation, not two
 // separately-maintained ones that could drift out of sync.
 TEST_F(RenderViewportDeferredTest, TextOverlayRendersUnderBothForwardAndDeferredRenderMode) {
-  test::tracking_standalone sa{std::make_unique<wish::null_renderer>()};
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_text_test_scene(*gs);

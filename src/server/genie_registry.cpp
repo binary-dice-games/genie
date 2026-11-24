@@ -117,9 +117,8 @@ void register_engine_classes() {
 
   // Viewport is a "wish"-namespace class with parent "Element"_key, so
   // Element must already be registered -- call register_all() ourselves
-  // rather than relying on wish::server::start()'s/wish::standalone::start()'s
-  // own call, since that runs *after* genie's start() calls
-  // register_engine_classes() (and a client authoring scenes never starts one).
+  // rather than relying on wish::server::start()'s own call, since that runs
+  // *after* genie::server::start() calls register_engine_classes().
   wish::register_all();
   register_viewport();
   register_curve_editor_element();

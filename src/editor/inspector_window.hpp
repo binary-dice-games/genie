@@ -115,6 +115,16 @@ class inspector_window : public wish::form {
   explicit inspector_window(bison::dynamic&& base);
   ~inspector_window() override;
 
+  /**
+   * @brief Erase every nested `object_inspector`'s widgets from the
+   *        session (its object table and `ui_objects`) and drop them.
+   *
+   * Called by the registered `"__destruct"` hook -- before bison removes
+   * this window from the session's object table, while that table is still
+   * intact -- and, for whatever is left, by the destructor. Idempotent.
+   */
+  void release_nested_inspectors(context& gs);
+
  protected:
   void on_init() override;
   void on_event(bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload) override;

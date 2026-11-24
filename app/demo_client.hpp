@@ -17,20 +17,23 @@ namespace bdg::genie::app {
 /**
  * @brief The genie app's application logic, as a `genie::client`.
  *
- * Everything the app shows is set up from here, over the RMI connection, the
- * same way any wish client builds its UI:
- *  1. upload the demo's baked content (texture atlas, material shader) and
- *     its authored content (`.mat` material files, the serialized demo
- *     scene) into the session sandbox;
- *  2. load the shader and materials through `asset_manager`, then the scene
- *     through `scene_manager` (registered as `"Demo"`);
- *  3. instantiate the dock space and the Viewport window from JSON templates,
+ * Everything the app shows is set up from here with RMI calls, the same way
+ * any wish client builds its UI -- it links no engine code:
+ *  1. upload the demo's baked binary content (texture atlas pages, the
+ *     compiled material shader) into the session sandbox with
+ *     `upload_file()`, and `asset_manager.load` the shader;
+ *  2. `instantiate()` each `MaterialAsset`, `set()` its fields and register
+ *     it with `asset_manager.add`;
+ *  3. `instantiate()` the `Scene`, `Layer`, `Object`s and components, call
+ *     their bison methods (`set_position`, `set_component`, `add_object`,
+ *     ...) passing object ids to link them, and register the scene with
+ *     `scene_manager.add` (as `"Demo"`);
+ *  4. instantiate the dock space and the Viewport window from JSON templates,
  *     plus the editor windows (Hierarchy, Inspector, Transform Tools, Assets,
  *     Nav Mesh).
  *
  * `run()` (inherited) connects, calls `setup()` and then waits until
- * @p should_quit returns `true`, keeping every proxy alive so the server
- * doesn't destroy the windows.
+ * @p should_quit returns `true`, keeping the window proxies alive.
  */
 class demo_client : public genie::client {
  public:
@@ -70,17 +73,52 @@ class demo_client : public genie::client {
   void on_session() override;
 
  private:
+  /// A server object's RMI id token (`proxy::dynamic::object_id()`): what
+  /// bison methods taking an object parameter accept over RMI.
+  using remote_id = bison::key_t;
+
+  struct quad {
+    remote_id obj;
+    remote_id pose;
+  };
+
   void upload_resources();
-  void upload_materials();
-  void upload_scene();
-  void load_content();
+  void load_shader();
+  void build_materials();
+  void build_scene();
   void build_ui();
+
+  quad make_quad(
+      const char* name,
+      float x,
+      float y,
+      float width,
+      float height,
+      const char* material);
+
+  /// Instantiate a "genie" class on the server; the proxy is kept in
+  /// `scratch_` until `release_scratch()`.
+  remote_id create(const char* klass, bison::dynamic params = bison::dynamic{});
+  void call(remote_id target, bison::key_t method, bison::dynamic params);
+  void set(remote_id target, bison::dynamic fields);
+  /// Call @p method on @p owner with `{name_param: name, ref_param: ref}`.
+  void attach(
+      remote_id owner,
+      bison::key_t method,
+      const char* name_param,
+      bison::key_t name,
+      const char* ref_param,
+      remote_id ref);
+  bison::rmi::proxy::dynamic& find_scratch(remote_id id);
+  void release_scratch();
 
   std::filesystem::path resources_dir_;
   std::function<bool()> should_quit_;
   // Kept alive for the whole session: the server destroys an RMI-created
   // object once its last proxy is released.
   std::vector<bison::rmi::proxy::dynamic> proxies_;
+  // Proxies of scene/material objects under construction (see create()).
+  std::vector<bison::rmi::proxy::dynamic> scratch_;
   std::vector<wish::proxy_map> templates_;
 };
 

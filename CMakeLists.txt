@@ -78,9 +78,9 @@ set(WISH_ENABLE_WEB ON CACHE BOOL "Build wish's web renderer")
 # WISH_ENABLE_SDL3 is on -- so this stays at wish's own ON default rather
 # than being turned off here.
 
-# genie only needs wish's SDL3-backed standalone mode for now (no transport,
-# no web renderer, no bundled desktop apps/modules) -- keep wish's own test
-# suite out of genie's default build.
+# genie builds on wish's server/client libraries but not on wish's own
+# bundled desktop apps/modules -- keep wish's own test suite out of genie's
+# default build.
 set(WISH_BUILD_TESTS OFF CACHE BOOL "Build the wish tests" FORCE)
 
 # wish's own server-side media playback (WISH_ENABLE_MEDIA) compiles its own

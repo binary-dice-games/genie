@@ -126,6 +126,21 @@ class material_asset : public asset {
   ///        editor_command.hpp`).
   void set_image(const std::string& reference, asset_manager& manager);
 
+  /**
+   * @brief Drop the lazily resolved atlas/shader so the next
+   *        `resolved_atlas()`/`resolved_shader()` re-resolves them.
+   *
+   * Called by the registered `"__setter"` hook when an RMI `set` changes
+   * `"image"` or `"shader_name"` directly (a client has no
+   * `asset_manager&` to call `set_image()`/`set_shader_name()` with). Runs
+   * under the dispatching session's write lock, which the render thread's
+   * readers of these caches also take.
+   */
+  void invalidate_resolved_caches() {
+    resolved_atlas_.reset();
+    resolved_shader_.reset();
+  }
+
   /// @brief Set the `"color"` tint field. A dedicated setter (rather than a
   ///        raw `(*this)["color"_key]` field write at each call site) so
   ///        every write goes through `write_lock()` -- see `asset`'s

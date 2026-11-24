@@ -42,7 +42,7 @@ class TestNativeAutomation(unittest.TestCase):
         """A windowed Session with one real Window instantiated.
 
         genie_automation_get_tree()/screenshot() (include/genie_client_c.h's
-        "Automation" section) each call genie::standalone::request_render()
+        "Automation" section) each call genie::server::request_render()
         before blocking on their result, guaranteeing the render loop draws
         a few more frames even though nothing here otherwise marks the
         session dirty (a plain instantiate() with no further activity settles

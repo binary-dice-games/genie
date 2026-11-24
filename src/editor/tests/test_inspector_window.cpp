@@ -15,7 +15,7 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
-#include "src/server/tests/genie_standalone_test_fixture.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"
 
@@ -111,12 +111,12 @@ void register_test_widget_object() {
 // test_hierarchy_window.cpp's HierarchyWindowTest fixture. Selection is
 // driven directly through editor_manager (no HierarchyWindow instantiated
 // here) since InspectorWindow only ever reads current_selection().
-class InspectorWindowTest : public test::GenieStandaloneTest {
+class InspectorWindowTest : public test::GenieSessionTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 
  protected:
   void SetUp() override {
-    test::GenieStandaloneTest::SetUp();
+    test::GenieSessionTest::SetUp();
 
     auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -124,7 +124,8 @@ class InspectorWindowTest : public test::GenieStandaloneTest {
     s->save("scene.bin", ctx_->resource_dir);
     ctx_->scene_manager->load("scene.bin", "Demo"_key);
 
-    proxy_.emplace(sa_->instantiate("genie"_key, "InspectorWindow"_key).get());
+    proxy_.emplace(
+        client_->instantiate("genie"_key, "InspectorWindow"_key).get());
     ASSERT_TRUE(proxy_->valid());
     root_ = test::find_form_root(ctx_->ui_objects);
     ASSERT_FALSE(root_.empty());
@@ -132,7 +133,7 @@ class InspectorWindowTest : public test::GenieStandaloneTest {
 
   void TearDown() override {
     proxy_.reset();
-    test::GenieStandaloneTest::TearDown();
+    test::GenieSessionTest::TearDown();
   }
 
   // Creates an object in "Demo"/"L" via the same command a real UI action

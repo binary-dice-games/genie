@@ -80,41 +80,80 @@ to read `event_manager`, then dispatches outside it, because subscribers
 (`hierarchy_window::refresh_from_scene()`, ...) take that lock themselves.
 This lives on the server, not in the application, because it is engine
 behavior every genie application needs.
+`set_editor_event_pump(false)` (before `start()`) turns the thread off for
+tests that need to observe an event as not-yet-delivered; they call
+`pump_editor_events()` themselves.
 
-**What the client does.** A client can't touch server objects directly, so
-it ships *content* and drives the managers: it uploads files into the
-session sandbox (`upload_file()`), `asset_manager.load`s them, and
-`scene_manager.load`s scenes. A scene can be authored client-side with
-genie's own scene classes (`register_engine_classes()` is process-local
-and idempotent), serialized with `scene::save()` into a scratch directory,
-and uploaded; materials are uploaded as `.mat` JSON files
-(`material_asset::load_contents()`, see `src/assets/DESIGN.md`).
-`genie::client::find_manager(name)` returns a manager proxy by friendly
-name. UI is built with wish templates (`register_template_from_json()`/
-`instantiate_template()`) and `instantiate()` of genie's editor windows —
-the client keeps every proxy alive for as long as the UI should exist.
+**What the client does.** Like any wish client it links no engine code and
+reaches the server only with RMI calls, in wish's style:
+`instantiate()` a class, `set()` its fields, `call()` its methods. For a
+scene that means instantiating a `Scene`, `Layer`s, `Object`s and
+components on the server, configuring them (`PoseComponent.set_position`,
+`set()` on a mesh's `width`/`height`, ...), linking them with their bison
+methods -- `Object.set_component`, `Layer.add_object`, `Scene.add_layer`,
+`Object.add_child` -- and registering the result with
+`scene_manager.add(name, scene)`. Materials are built the same way and
+registered with `asset_manager.add(path, asset)`. Binary content (atlas
+pages, compiled shaders, saved scene files) is uploaded into the session
+sandbox with `upload_file()` and loaded through `asset_manager.load`/
+`scene_manager.load`. `genie::client::find_manager(name)` returns a
+manager proxy by friendly name. UI is built with wish templates
+(`register_template_from_json()`/`instantiate_template()`) and
+`instantiate()` of genie's editor windows -- the client keeps those
+proxies alive for as long as the UI should exist. `app/demo_client.cpp` is
+the reference example.
 
-## `genie::standalone` (embedded C ABI only)
+## Object references over RMI (`src/scene/ref_param.hpp`)
 
-`genie::standalone : public wish::standalone` (`src/standalone/`) hosts one
-session in-process with no transport. It remains only behind the embedded
-C ABI below (whose `genie_load_scene()`/`genie_find_scene()` hand the host
-application a live, in-process scene handle — something a transport can't
-provide) and behind the in-process test fixture that tests reaching directly
-into `genie::context` use (`src/server/tests/genie_standalone_test_fixture.hpp`; tests
-of the client/server path use `src/server/tests/genie_server_test_fixture.hpp`, a
-headless `genie::server` plus a real `genie::client` over
-`memory_transport`). It overrides the same hooks as `genie::server`
-via the same `attach_managers()`/`find_manager()` helpers, plus
-`pump_editor_events()`/`request_render()` for the C ABI's automation
-functions. Don't use it for a genie *application*: use
-`genie::server` + `genie::client`.
+A bison RMI call serializes its params and result by value, so passing or
+returning an *object* needs a convention. genie uses wish's: an object
+travels as its id in the session's object table (`ctx.objects`), the same
+`key_t` token `proxy::dynamic::object_id()` returns and wish's
+`"children"` fields hold.
+
+- **Object parameters** (`Layer.add_object`'s `"object"`,
+  `Object.set_component`'s `"component"`, `Scene.add_layer`'s `"layer"`,
+  `__GenieSceneManager.add`'s `"scene"`, `__GenieAssetManager.add`'s
+  `"asset"`, ...) are read with `resolve_ref_param()`: a `dynamic_ptr`
+  (in-process caller) is used as is; a `key_t` is looked up in the calling
+  session's table (`wish::detail::current_context`).
+- **Object results** (`scene_manager.load`/`create`/`find`,
+  `asset_manager.load`/`find`, `Scene.find_object`,
+  `Object.find_component`) are written with `set_ref_result()`: during an
+  RMI dispatch the object is registered in the caller's table under a fresh
+  id (one per returned reference, since bison proxies own their id) and the
+  id is returned; the client wraps it with `make_proxy()`
+  (`genie::client::ref_proxy()`). Destroying that proxy only drops the table
+  entry -- the scene/asset cache still owns the object. In-process callers
+  get the object itself. `Scene.find_object` only has a raw pointer, so it
+  first finds the owning `dynamic_ptr` in the object's parent collection,
+  which is why `Object.add_child` links the child's parent back-pointer
+  immediately.
+- **Key parameters** (names, ids, classes) are read with `key_param()`,
+  which accepts a `key_t`, a string or an `int32` hash, so clients without
+  a native `key_t` (Python dicts, JSON) can send them.
+- `Object`'s `__construct` hook gives an RMI-instantiated object the stable
+  `"id"` `object::create()` gives in-process, so the editor can select it.
+
+Objects linked into a scene stay alive after the client destroys their
+proxies; destroying proxies right after linking keeps the session table
+small. One consequence of server-side forms owning session objects:
+`InspectorWindow` releases its nested `object_inspector`s in a
+`__destruct` hook, because bison clears the whole table on disconnect and
+a destructor erasing entries during that clear would corrupt it.
+
+**Tests.** `src/server/tests/genie_server_test_fixture.hpp` provides
+`GenieServerTest` (headless server + connected `genie::client`, state read
+under the session lock via `with_context()`), `GenieSessionTest` (the same
+with the event pump off and `ctx_` exposed, for tests that drive
+server-side widgets directly), and `session_host` (the pair outside a
+gtest fixture).
 
 ## Class registration
 
 `register_engine_classes()` (`genie_registry.hpp/.cpp`, called by
-`genie::server::start()`/`genie::standalone::start()` before delegating to
-the wish base class, and by any client that authors scenes locally) registers every genie class into a new `"genie"` bison
+`genie::server::start()` before delegating to `wish::server::start()`)
+registers every genie class into a new `"genie"` bison
 namespace, kept separate from `"wish"`'s registry map. The one exception is
 `Viewport`, which must register in `"wish"` with parent `"Element"_key` —
 see [../ui/DESIGN.md](../ui/DESIGN.md) for why. Classes are registered in
@@ -129,37 +168,31 @@ genie is bundled as a dynamic library (`genie_client_dll` CMake target,
 wish's own `wish_client_dll`/`wish_client_c.h` pattern closely enough that
 `src/genie_client_c.cpp` `#include`s `bison_c.cpp`/`rmi_c.cpp` directly, the
 same way `wish_client_c.cpp` does, to reuse their internal handle-wrapping
-helpers. The host application never links against genie's C++ classes
-directly and never receives a C++ pointer to a `bison::dynamic` — it only
-ever reaches genie through a small C ABI built on bison's own generic
-object model (`bison_c.h`/`rmi_c.h`, unchanged) plus a handful of
-genie-specific functions:
+helpers.
 
-- **Instantiate** a bison object by its registered class key
-  (`genie_instantiate()`, session-tracked via `genie::standalone`'s async
-  queue — a `genie_object_handle`) or, for plain untracked content nested
-  inside a tree you already hold (e.g. a `Layer`/`Object`/component to
-  attach into a scene), `bison_instantiate()` directly — both respect a
-  class's registered C++ factory (see the bison-side fix note below).
-- **Get/set a field** by key, on any object/component/manager instance —
-  `bison_get_*`/`bison_set_*` (on a `bison_handle`) or `genie_object_get()`/
-  `genie_object_set()` (on a `genie_object_handle`). Includes
-  `bison_get_key`/`bison_set_key`/`bison_add_field_key`, added to bison_c.h
-  by this work: a `bison::key_t`-valued field (an object's `"id"`, an
-  enum-like selector such as `"nav_mode"`) has no other way to be read or
-  written through the C ABI.
-- **Call a method** by key, passing/receiving bison-encodable arguments —
-  `bison_call()` (on a `bison_handle`) or `genie_object_call()` (on a
-  `genie_object_handle`).
+It follows the same client/server split as the `genie` app: each
+`genie_create()` starts a `genie::server` (headless, or with a window for
+`genie_create_windowed()`) and connects a `genie::client` to it over the
+in-memory transport, and every call goes through that client. The host
+application is an RMI client: it never links against genie's C++ classes
+and never holds a server object directly -- only `genie_object_handle`s
+(proxies, `rmi_proxy_handle` under a genie name) to live server objects,
+plus `bison_handle` *values* (params, patches, results, snapshot copies).
+The generic surface:
 
-`genie_object_handle` (and `genie_object_get()`/`_set()`/`_call()`/
-`_release()`) is a thin genie-owned wrapper around `rmi_c.h`'s
-`rmi_proxy_handle`/`rmi_proxy_*()` — genie reuses bison's in-process RMI
-proxy machinery purely for its thread-safe, session-queued dispatch (no
-transport, no serialization), but the *name* "RMI" has no business
-appearing in genie's own public API. The wrapper exists so a host
-application's vocabulary stays "genie", not "which internal mechanism genie
-happens to reuse."
+- **Instantiate** a registered class on the server (`genie_instantiate()`),
+  returning a `genie_object_handle`. Scene content (a `Scene`, `Layer`s,
+  `Object`s, components, a `MaterialAsset`) is built this way and linked
+  with its own bison methods.
+- **Get/set a field** by key (`genie_object_get()`/`genie_object_set()`).
+  `bison_set_key`/`bison_get_key`/`bison_add_field_key` (added to
+  bison_c.h by this work) cover `bison::key_t`-valued fields (an object's
+  `"id"`, an enum-like selector such as `"nav_mode"`).
+- **Call a method** by key (`genie_object_call()`).
+- **Object references** ("Object references over RMI" above):
+  `genie_object_id(handle)` gives the id to put in an object parameter;
+  `genie_object_ref(g, result, field)` turns an object result into a
+  handle.
 
 Because that's the *entire* surface, every object/component/manager's
 complete public contract — everything a host application can query or
@@ -169,43 +202,25 @@ private/protected C++ member function is invisible to the host
 application. A handful of plain C functions cover what the generic
 field/method model doesn't:
 
-- `genie_find_manager(g, name)` — reach one of `genie::context`'s
-  session-scoped singleton managers by a plain friendly name (e.g.
-  `"scene_manager"`), returning a `genie_object_handle` sharing the
-  session's one existing instance. Equivalent to `genie_instantiate()` with
-  the manager's own mangled registered class key (e.g.
-  `genie_key("__GenieSceneManager")`) — genie's `on_create_object()`
-  special-casing (see "`genie::server` / `genie::client`" above) already makes
-  that return the existing singleton rather than constructing a new one —
-  `genie_find_manager()` just spares a host application from needing to
-  know those mangled keys.
+- `genie_find_manager(g, name)` — a `genie_object_handle` to one of
+  `genie::context`'s managers by friendly name (e.g. `"scene_manager"`),
+  equivalent to `genie_instantiate()` with its mangled class key (e.g.
+  `genie_key("__GenieSceneManager")`), which `on_create_object()` resolves
+  to the session's one instance.
 - `genie_load_scene()`/`genie_unload_scene()`/`genie_save_scene()`/
-  `genie_find_scene()` — reach `scene_manager`'s `"load"`/`"unload"`/
-  `"save"`/`"find"` bison methods without a host application needing to
-  first resolve a `scene_manager` proxy itself. `"save"` was added to
-  `scene_manager` by this work (previously only `scene::save()` existed,
-  C++-only, since it needs a `resource_dir` no bison method signature can
-  supply generically — `scene_manager` already holds one). A fifth
-  method, `scene_manager::"create"`, was also added (build a scene
-  programmatically, without reading anything from disk, then use the
-  existing `"save"` path once it's complete) — genie's own step-12 smoke
-  test (`tests/c_abi/smoke_test.c`) is the reference example of a host
-  application building scene content entirely through the C ABI, saving
-  it, and reloading it.
-- `genie_find_object(scene, id)` — the one further convenience past a
-  scene handle: a thin wrapper around calling `Scene`'s own registered
-  `"find_object"` bison method and unwrapping its `"object"` result field.
-  Not strictly necessary (the same round trip is a few `bison_call()`/
-  `bison_get_object()` lines a host application could write itself), but
-  cheap to provide and a form every further object-tree lookup follows.
-
-These are the entry points a host application uses to reach its first
-bison object at all, before the generic get/set/call surface takes over —
-everything *inside* a scene (layers, objects, components) is walked with
-plain `bison_call()`/`bison_get_*`/`bison_set_*` on the `bison_handle`s
-returned along the way (see `genie_client_c.h`'s own doc comment on which
-handle kind — `bison_handle` vs. `genie_object_handle` — applies where,
-and why).
+  `genie_find_scene()` — `scene_manager`'s `"load"`/`"unload"`/`"save"`/
+  `"find"` without first resolving a `scene_manager` handle; load/find
+  return a handle to the live scene. (`"save"` and `"create"` were added to
+  `scene_manager` by this work; `"add"` registers a scene built over RMI.)
+  `tests/c_abi/smoke_test.c` is the reference example of a host building
+  scene content entirely through the C ABI, saving it, reloading it and
+  editing the reloaded live tree.
+- `genie_find_object(g, scene, id)` — `Scene.find_object` plus
+  `genie_object_ref()` in one call.
+- `genie_automation_*` — automation of a windowed session; these call the
+  in-process server's renderer directly rather than through RMI, since
+  bison holds the session lock for a whole dispatch while the automation
+  service waits on the render thread (see `src/genie_client_c.cpp`).
 
 At the C ABI boundary itself, every call catches C++ exceptions and
 converts them to an error code/null handle (matching wish's own C ABI

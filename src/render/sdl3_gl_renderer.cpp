@@ -141,17 +141,18 @@ void sdl3_gl_renderer::setup() {
 
   if (!SDL_GL_MakeCurrent(window_, gl_context_))
     throw std::runtime_error(std::string("sdl3_gl_renderer: SDL_GL_MakeCurrent failed: ") + SDL_GetError());
-  // Vsync off: standalone::render_loop() already paces frames independent
+  // Vsync off: wish::server::render_loop() already paces frames independent
   // of vsync (its kMinFrameInterval cap, ~60 FPS) precisely because vsync
   // "may be unavailable or a no-op on some drivers" -- on some OpenGL
   // stacks (e.g. a software/passthrough driver under WSL with no real
-  // display refresh signal), SDL_GL_SwapWindow() under SDL_GL_SetSwapInterval(1)
-  // can block indefinitely waiting for a vblank that never arrives, which
-  // freezes the render thread (and, since it never returns to poll_events(),
-  // makes the whole window appear unresponsive -- it stops pumping the
-  // window manager's close/redraw events too). SDL_GL_SetSwapInterval(0)
-  // makes every swap return immediately, matching sdl3_gpu_renderer's own
-  // reliance on the render loop's sleep-based cap rather than driver vsync.
+  // display refresh signal), SDL_GL_SwapWindow() under
+  // SDL_GL_SetSwapInterval(1) can block indefinitely waiting for a vblank that
+  // never arrives, which freezes the render thread (and, since it never returns
+  // to poll_events(), makes the whole window appear unresponsive -- it stops
+  // pumping the window manager's close/redraw events too).
+  // SDL_GL_SetSwapInterval(0) makes every swap return immediately, matching
+  // sdl3_gpu_renderer's own reliance on the render loop's sleep-based cap
+  // rather than driver vsync.
   SDL_GL_SetSwapInterval(0);
 
   load_gl_functions();

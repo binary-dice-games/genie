@@ -8,11 +8,23 @@ applications that want to embed genie without compiling any genie/wish/bison
 C++ source themselves -- mirroring how [wish's own bindings](../extern/wish/docs/bindings.md)
 wrap `wish_client_c.h`.
 
-Both bindings are layered directly on bison's own C++/Python bindings rather
-than reimplementing any part of them: a genie scene, and everything inside
-it (layers, objects, components), is a plain `bison_handle`/`bison.Dynamic`
-tree, walked with the exact same field/method accessors bison's own binding
-already provides.
+A session (`genie_create()`) runs a `genie::server` in-process and drives
+it as an RMI client over the in-memory transport -- the same client/server
+split as every wish application. So both bindings follow wish's RMI model:
+
+- every engine object (scene, layer, object, component, asset, manager) is
+  an object handle (`genie_cpp::object` / `genie.GenieObject`) to the live
+  server object; build scene content by `instantiate()`-ing classes on the
+  server and linking them with their methods;
+- an object passed to a method goes by id (`object.id()` in C++; in Python,
+  put the `GenieObject` itself in the params dict);
+- an object a method returns comes back as an id: wrap it with
+  `session.ref(result, field)` (`load_scene`/`find_scene`/`find_object` do it
+  for you);
+- values (params, patches, results, `get()` snapshots) are bison's own
+  `bison_handle`/`bison.Dynamic` -- both bindings reuse bison's bindings
+  rather than reimplementing them. A snapshot is a copy: write through the
+  object handle instead.
 
 Build `genie_client_dll` first (shared by both bindings):
 
@@ -44,10 +56,10 @@ There is no header-only equivalent of `bison::dynamic` (that class is
 compiled/linked library code), so this binding ships its own thin
 `genie_cpp::value` -- a header-only RAII wrapper directly over `bison_handle`
 (`bindings/cpp/include/genie_cpp/value.hpp`, mirroring `wish_cpp::value`) --
-for scene/layer/object field access and method calls, plus
-`genie_cpp::object` (`bindings/cpp/include/genie_cpp/object.hpp`) wrapping a
-session-tracked `genie_object_handle` (returned by `session::instantiate()`/
-`session::find_manager()`).
+for parameters, patches and results, plus `genie_cpp::object`
+(`bindings/cpp/include/genie_cpp/object.hpp`) wrapping a
+`genie_object_handle` to a live server object (returned by
+`session::instantiate()`/`find_manager()`/`ref()` and the scene lookups).
 
 **Requirements:** A C++17 compiler and CMake.
 
@@ -77,15 +89,18 @@ namespace genie = bdg::genie::binding;
 using namespace bdg::genie::binding;  // for the "_key" literal operator
 
 int main() {
-  genie::session s;   // boots a full in-process genie::standalone
+  genie::session s;   // starts an in-process genie::server and connects to it
 
   genie::object scene_mgr = s.find_manager("scene_manager");
   genie::value params;
-  params["name"_key] = std::string{"Level1"};
-  genie::value result = scene_mgr.call("create"_key, params);
+  params.set_key("name"_key, "Level1"_key);
+  auto scene = s.ref(scene_mgr.call("create"_key, params), "scene"_key);  // live handle
 
-  auto scene = result.get_object("scene"_key);
-  scene->set_string("description"_key, "A fresh, empty scene");
+  genie::object layer = s.instantiate("Layer"_key, "genie"_key);         // created on the server
+  genie::value link;
+  link.set_key("name"_key, "L"_key);
+  link.set_key("layer"_key, layer.id());                                  // objects go by id
+  scene->call("add_layer"_key, link);
 }
 ```
 
@@ -102,10 +117,9 @@ cmake --build build --target genie_cpp_binding_tests
 ctest --test-dir build -R genie_cpp_binding_tests
 ```
 
-Unlike wish's own `bindings/cpp` tests (which spin up a real `wish::server`
-as a counterpart process), a `genie_cpp::session` boots a full in-process
-session synchronously -- these tests exercise the binding end-to-end against
-only `genie_client_dll`'s C ABI, with no extra server fixture needed.
+A `genie_cpp::session` starts its own in-process server and connects to it
+synchronously -- these tests exercise the binding end-to-end against only
+`genie_client_dll`'s C ABI, with no extra server fixture needed.
 
 ---
 
@@ -113,15 +127,13 @@ only `genie_client_dll`'s C ABI, with no extra server fixture needed.
 
 Thin `ctypes` wrapper (`bindings/python/genie/`) exposing `genie_client_c.h`
 through idiomatic Python syntax. genie's ABI depends on bison's (a
-`genie_object_handle` is just a plain `rmi_proxy_handle`, reused purely for
-its thread-safe, session-queued dispatch -- see `genie_client_c.h`'s own top
-comment), and `libgenie_client.so` embeds `bison_c.h`/`rmi_c.h` alongside
+`genie_object_handle` is a plain `rmi_proxy_handle`), and `libgenie_client.so` embeds `bison_c.h`/`rmi_c.h` alongside
 `genie_client_c.h` in one shared object (see the `genie_client_dll` CMake
 target) -- so `genie/_native.py` loads that one library and reuses
 `extern/wish/extern/bison/bindings/python/bison`'s own signature setup for
-the `bison_*`/`rmi_*` half of the ABI, then layers `genie_*` on top. This is
-also why scenes and everything inside them come back as plain
-`bison.Dynamic` instances -- see
+the `bison_*`/`rmi_*` half of the ABI, then layers `genie_*` on top -- set
+`BISON_LIB` to the same library as `GENIE_LIB`. Values (params, results,
+`get()` snapshots) come back as `bison.Dynamic` -- see
 [extern/wish/extern/bison/docs/bindings.md](../extern/wish/extern/bison/docs/bindings.md)
 for their API.
 
@@ -147,7 +159,9 @@ No installation needed -- import directly. Every handle is RAII-wrapped
 (`Session`, `GenieObject`, and the reused `bison.Dynamic`); none of the
 `genie_destroy()` / `genie_object_release()` / `bison_release()` functions
 need to be called directly outside of matching them 1:1 in code that doesn't
-use a `with` block.
+use a `with` block. `Session.destroy()` releases any `GenieObject` from it
+that is still alive first, so a handle collected after its session's `with`
+block is safe.
 
 **Requirements:** Python 3.x. Build `genie_client_dll` first (see above).
 
@@ -156,8 +170,9 @@ automatically (default search is `build/libgenie_client.so` /
 `.dylib` / `build/Debug/genie_client.dll`):
 
 ```bash
-# Linux:
-export GENIE_LIB=$(pwd)/build/libgenie_client.so
+# Linux (a default build puts it in build/src/):
+export GENIE_LIB=$(pwd)/build/src/libgenie_client.so
+export BISON_LIB=$GENIE_LIB
 # macOS:
 export GENIE_LIB=$(pwd)/build/libgenie_client.dylib
 # Windows (cmd):
@@ -182,9 +197,9 @@ from genie import Session
 
 with Session() as s:
     scene_mgr = s.find_manager("scene_manager")
-    result = scene_mgr.call("create", {"name": "Level1"})
-    scene = result["scene"]
-    scene["description"] = "A fresh, empty scene"
+    scene = s.ref(scene_mgr.call("create", {"name": "Level1"}), "scene")  # live handle
+    layer = s.instantiate("Layer")                                       # created on the server
+    scene.call("add_layer", {"name": "L", "layer": layer})              # GenieObject goes by id
 ```
 
 `Session()` above is headless (no window). Pass `renderer="sdl3_gpu"`/`"sdl3_gl"`
@@ -198,6 +213,6 @@ python -m pytest bindings/python/tests -v
 python -m unittest discover -s bindings/python/tests
 ```
 
-Like the C++ tests above, constructing a `Session` boots a full in-process
-session synchronously, so these run end-to-end with no separate server
+Like the C++ tests above, constructing a `Session` starts its in-process
+server synchronously, so these run end-to-end with no separate server
 process.

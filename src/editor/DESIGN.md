@@ -276,9 +276,8 @@ session's write lock only long enough to read `event_manager`, then calls
 `hierarchy_window::on_event()` uses. `genie::server` runs it from its own
 thread every 16 ms (~60 Hz), so a Viewport click-to-select reaches the
 Hierarchy window/Inspector within a frame or two, the same as a Hierarchy
-row click does, with no application code involved.
-(`genie::standalone::pump_editor_events()` is the same hook for the embedded
-C ABI, whose host calls it itself.) Any future non-widget-triggered mutation (a timer, a call
+row click does, with no application code involved (tests turn the thread
+off with `set_editor_event_pump(false)` and pump explicitly). Any future non-widget-triggered mutation (a timer, a call
 from the host application through the C ABI) is covered by the same hook —
 it does not need its own dispatch path.
 
