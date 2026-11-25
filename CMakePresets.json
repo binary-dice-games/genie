@@ -1,0 +1,40 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "wasm",
+      "displayName": "WebAssembly (Emscripten, pthreads)",
+      "description": "Browser build of the genie app -- see spec/20_webassembly/DESIGN.md. Needs emsdk activated (EMSDK set) and a native build's genie_asset_processor (GENIE_HOST_ASSET_PROCESSOR).",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-wasm",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_FLAGS": "-pthread -fwasm-exceptions",
+        "CMAKE_CXX_FLAGS": "-pthread -fwasm-exceptions",
+        "GENIE_ENABLE_SDL3_GPU": "OFF",
+        "GENIE_ENABLE_SDL3_GL": "ON",
+        "GENIE_ENABLE_WEB_DEFERRED": "OFF",
+        "GENIE_ENABLE_VIDEO": "OFF",
+        "GENIE_BUILD_SHARED": "OFF",
+        "WISH_ENABLE_WEB": "OFF",
+        "WISH_BUILD_SHARED": "OFF",
+        "WISH_ENABLE_AUTOMATION": "OFF"
+      }
+    },
+    {
+      "name": "wasm-release",
+      "inherits": "wasm",
+      "displayName": "WebAssembly release (LTO, closure)",
+      "binaryDir": "${sourceDir}/build-wasm-release",
+      "cacheVariables": {
+        "GENIE_WASM_RELEASE": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "wasm", "configurePreset": "wasm" },
+    { "name": "wasm-release", "configurePreset": "wasm-release" }
+  ]
+}

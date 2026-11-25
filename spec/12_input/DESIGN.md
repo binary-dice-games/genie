@@ -455,3 +455,13 @@ sequences, and a second finger aborting single-finger candidacy.
 - `wish`'s own `src/web/DESIGN.md` (sibling repo, `extern/wish/src/web/DESIGN.md`
   in this checkout) — the wire protocol's `touch_down`/`touch_move`/
   `touch_up`/`touch_cancel`/`motion` message kinds this feature added.
+
+## Browser (WebAssembly) build
+
+The browser build (spec/20_webassembly/DESIGN.md) runs `sdl3_gl_renderer`
+on SDL3's Emscripten port, which turns the browser's keyboard, mouse, touch
+and Gamepad API events into ordinary SDL events. `input_manager`'s SDL
+polling path therefore works there as on desktop -- unlike `web_deferred`,
+where only touch/gesture/accelerometer reach it. Keyboard input needs the
+canvas focused; the page shell focuses it on the first pointer press.
+

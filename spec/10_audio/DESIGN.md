@@ -264,3 +264,23 @@ other registrations already establish.
   `audio_source`/`audio_listener` follow.
 - [../03_assets/DESIGN.md](../03_assets/DESIGN.md) — the `asset`/`asset_manager`
   contract `sound_asset` follows.
+
+## Browser (WebAssembly) build
+
+In the browser build (spec/20_webassembly/DESIGN.md) miniaudio uses its Web
+Audio backend, whose JavaScript side (`window.miniaudio`, `AudioContext`)
+only exists on the browser main thread, while an `audio_manager` is built
+and destroyed on an RMI worker thread. The constructor therefore runs the
+default-backend `ma_engine_init()` on the main thread with
+`emscripten_proxy_sync()` (`run_on_browser_main_thread()` in
+`audio_manager.cpp`; a plain call in native builds), and the destructor
+tears such an engine down there too. The browser keeps the `AudioContext`
+suspended until a user gesture; miniaudio resumes it on the first click,
+touch or key press. Mixing runs in a `ScriptProcessorNode` callback on the
+main thread (miniaudio's AudioWorklet mode is not enabled yet).
+
+miniaudio has no null backend on Emscripten, so where there is no Web
+Audio at all (the wasm unit tests under Node) the engine falls back to the
+device-less mode, nothing pulls frames through the mixer, and the two tests
+that need that skip.
+

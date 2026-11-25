@@ -158,6 +158,12 @@ TEST_F(AudioManagerTest, ConstructionDoesNotThrowRegardlessOfDeviceAvailability)
 // ── audio_source playback state machine ──────────────────────────────────────
 
 TEST_F(AudioManagerTest, AutoplaySourceStartsAndSelfStopsWhenFinished) {
+#ifdef __EMSCRIPTEN__
+  // miniaudio has no null backend on Emscripten, so without Web Audio
+  // (the wasm tests run under Node) nothing pulls frames through the mixer.
+  if (!audio->debug_has_real_device())
+    GTEST_SKIP() << "no Web Audio device to drive the mixer";
+#endif
   auto path = write_sandboxed_wav("sfx/short.wav", 48000, 48000 / 20); // 50ms clip
   assets->load(path, "SoundAsset"_key);
 
@@ -396,6 +402,12 @@ TEST_F(AudioManagerTest, SyncVideoAudioOnAnUntrackedIdIsANoOp) {
 }
 
 TEST_F(AudioManagerTest, PushedVideoAudioFramesAreEventuallyConsumedByTheMixer) {
+#ifdef __EMSCRIPTEN__
+  // miniaudio has no null backend on Emscripten, so without Web Audio
+  // (the wasm tests run under Node) nothing pulls frames through the mixer.
+  if (!audio->debug_has_real_device())
+    GTEST_SKIP() << "no Web Audio device to drive the mixer";
+#endif
   bison::key_t id{54321U};
   constexpr std::uint32_t kSampleRate = 48000;
   constexpr std::uint32_t kChannels = 2;

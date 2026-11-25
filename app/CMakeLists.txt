@@ -28,7 +28,44 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
   # (spec/13_asset_toolchains/DESIGN.md) -- see the top-level CMakeLists.txt's
   # genie_assets target.
   add_dependencies(genie genie_assets)
-  # Where the demo client finds the baked resources/ it uploads to the
-  # session, regardless of the process's working directory.
-  target_compile_definitions(genie PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
+  if(EMSCRIPTEN)
+    # Browser build (spec/20_webassembly/DESIGN.md): genie.html + .js +
+    # .wasm + .data. resources/ is packaged into the virtual filesystem at
+    # /resources (MEMFS).
+    target_compile_definitions(genie PRIVATE GENIE_RESOURCES_DIR="/resources")
+    set_target_properties(genie PROPERTIES SUFFIX ".html")
+    set(genie_wasm_shell ${CMAKE_CURRENT_SOURCE_DIR}/wasm/shell.html)
+    set(GENIE_WASM_PTHREAD_POOL_SIZE 16 CACHE STRING
+        "Web Workers preallocated for pthreads (must cover every thread started before the first frame)")
+    target_link_options(genie PRIVATE
+        -pthread
+        -fwasm-exceptions
+        -sUSE_WEBGL2=1
+        -sMIN_WEBGL_VERSION=2
+        -sMAX_WEBGL_VERSION=2
+        -sFULL_ES3=1
+        -sGL_ENABLE_GET_PROC_ADDRESS=1
+        -sALLOW_MEMORY_GROWTH=1
+        -sINITIAL_MEMORY=268435456
+        -sSTACK_SIZE=1048576
+        -sDEFAULT_PTHREAD_STACK_SIZE=1048576
+        -sPTHREAD_POOL_SIZE=${GENIE_WASM_PTHREAD_POOL_SIZE}
+        -sEXIT_RUNTIME=0
+        -sENVIRONMENT=web,worker
+        "-sEXPORTED_RUNTIME_METHODS=['callMain']"
+        --shell-file ${genie_wasm_shell}
+        "--preload-file=${CMAKE_SOURCE_DIR}/resources@/resources"
+        --exclude-file=${CMAKE_SOURCE_DIR}/resources/embedded
+    )
+    if(GENIE_WASM_RELEASE)
+      target_link_options(genie PRIVATE -flto --closure=1)
+    else()
+      target_link_options(genie PRIVATE -sASSERTIONS=1)
+    endif()
+    set_property(TARGET genie APPEND PROPERTY LINK_DEPENDS ${genie_wasm_shell})
+  else()
+    # Where the demo client finds the baked resources/ it uploads to the
+    # session, regardless of the process's working directory.
+    target_compile_definitions(genie PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
+  endif()
 endif()

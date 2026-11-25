@@ -19,6 +19,7 @@
 
 #include <chrono>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <stdexcept>
 #include <string>
@@ -153,6 +154,9 @@ size_t demo_client::object_count() {
 
 void demo_client::on_session() {
   setup();
+  // A stable marker that the demo is fully built, e.g. for the browser
+  // build's smoke test (tests/wasm/test_wasm_smoke.py).
+  std::cout << "[genie] demo scene ready" << std::endl;
   while (!should_quit_ || !should_quit_())
     std::this_thread::sleep_for(std::chrono::milliseconds{16});
 }

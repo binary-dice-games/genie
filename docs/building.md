@@ -44,6 +44,7 @@ cmake -S . -B build
 | `GENIE_ENABLE_SDL3_GL` | `ON` | Build `sdl3_gl_renderer`, a desktop OpenGL 3.3 core sibling to `sdl3_gpu_renderer` (`spec/07_rendering/DESIGN.md`'s "`sdl3_gl_renderer`" section), for environments with a working OpenGL stack but no Vulkan driver (e.g. WSL without a passthrough driver). Requires OpenGL dev headers/libs (`find_package(OpenGL)`); no shader compiler needed -- its GLSL is hand-authored text compiled at runtime. |
 | `GENIE_ENABLE_WEB_DEFERRED` | `ON` | Build `web_deferred_renderer`, genie's own WebGL2 MRT deferred rendering web backend (`spec/01_core_architecture/DESIGN.md`'s "Architectural decisions" section, `spec/07_rendering/DESIGN.md`'s "`web_deferred_renderer`" section). Requires `WISH_ENABLE_WEB=ON` (genie seeds this default to `ON` itself, overriding wish's own default, so this "just works" unless explicitly overridden). |
 | `GENIE_ENABLE_VIDEO` | `ON` | Build `video_component`/`video_manager` (`spec/16_video/DESIGN.md`), decoding video via FFmpeg. Requires `libavformat`/`libavcodec`/`libavutil`/`libswscale`/`libswresample` dev packages discoverable via `pkg-config` -- see "Video playback" below. Automatically downgrades to `OFF` (not a configure error) when they aren't found, since the rest of the engine builds and runs fine without video support. |
+| `GENIE_SDL3_GL_ES` | `OFF` | Run `sdl3_gl_renderer` on an OpenGL ES 3.0 context instead of GL 3.3 core -- the profile the browser build always uses (see "WebAssembly" below). For testing that profile natively. |
 | `GENIE_BUILD_SHARED` | `ON` | Build `genie_client_dll` (`libgenie_client.so`/`genie_client.dll`), the bison-ABI dynamic library a host application embeds genie through -- see [spec/05_server/DESIGN.md](../spec/05_server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library) and `include/genie_client_c.h`. Also gates `bindings/cpp` (the header-only `genie_cpp` C++ binding and its example/tests) -- see [docs/bindings.md](bindings.md). |
 
 wish's own CMake options (`WISH_ENABLE_SDL3`, `WISH_ENABLE_WEB`, etc.) are
@@ -162,6 +163,96 @@ separate `wish.Client` process), genie has no transport of any kind between
 both, so the automation methods above are ordinary calls on the same
 `Session` object already used to build the scene, no second client/process
 involved.
+
+## WebAssembly (browser build)
+
+The whole `genie` app -- server and client -- also builds to WebAssembly
+with [Emscripten](https://emscripten.org) and runs inside a browser tab, no
+native process behind it (`spec/20_webassembly/DESIGN.md`). It renders with
+`sdl3_gl_renderer`'s GLES 3.0 profile on WebGL2 and uses pthreads, so the
+page must be served with cross-origin isolation headers.
+
+Prerequisites:
+
+- emsdk, activated in the shell (`source <emsdk>/emsdk_env.sh`; tested
+  with Emscripten 7.0):
+
+  ```sh
+  git clone https://github.com/emscripten-core/emsdk.git
+  ./emsdk/emsdk install latest
+  ./emsdk/emsdk activate latest
+  source ./emsdk/emsdk_env.sh
+  ```
+
+- A native build's `genie_asset_processor` to bake `assets/` into
+  `resources/` (a cross build can't run its own). The wasm configure step
+  finds it in `./build/tools/asset_processor/`, on `PATH`, or via
+  `-DGENIE_HOST_ASSET_PROCESSOR=<path>`:
+
+  ```sh
+  cmake -S . -B build
+  cmake --build build --target genie_asset_processor
+  ```
+
+Build with the `wasm` preset (`CMakePresets.json`), which turns off
+everything the browser can't have (`sdl3_gpu`, `web_deferred`, video, the
+shared libraries, wish's web renderer; bison's network transports and wish's
+civetweb/libcurl are dropped automatically under Emscripten):
+
+```sh
+cmake --preset wasm
+cmake --build build-wasm --target genie
+```
+
+This writes `build-wasm/app/genie.html`/`.js`/`.wasm`/`.data` (the `.data`
+file is `resources/`, mounted at `/resources`). Serve that directory with
+the COOP/COEP headers threads need -- `tools/wasm/serve.py` sets them;
+`python -m http.server` does not:
+
+```sh
+python3 tools/wasm/serve.py build-wasm/app --port 8000
+```
+
+`cmake --preset wasm-release` (`build-wasm-release/`) adds LTO and Closure
+for a smaller, faster bundle. Measured (Emscripten 7.0, demo resources):
+
+| Build | `genie.wasm` (gzip -9) | `genie.js` (gzip -9) | `genie.data` |
+|-------|--------------|------------|--------------|
+| `wasm` | 8.7 MB (4.3 MB) | 313 KB | 5.8 MB |
+| `wasm-release` | 8.6 MB (4.4 MB) | 108 KB (40 KB) | 5.8 MB |
+
+Both presets already compile with `-O3`; LTO saves little, Closure shrinks
+the JS glue. Serve everything compressed (gzip or Brotli).
+
+**Hosting.** Any static host works if it can send
+`Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`. Hosts that can't set headers
+(e.g. GitHub Pages) need a service-worker shim such as
+[coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker).
+
+**Tests.** With the `wasm` preset, the unit tests build too and `ctest`
+runs them under Node (Emscripten's `CMAKE_CROSSCOMPILING_EMULATOR`):
+
+```sh
+cmake --build build-wasm
+ctest --test-dir build-wasm
+```
+
+The `sdl3_gl_renderer` lifecycle tests are left out (Node has no canvas),
+and the two audio tests that need a device pulling frames skip (miniaudio
+has no null backend on Emscripten). The browser itself is covered by a
+Playwright smoke test (needs the `playwright` npm package with Chromium):
+
+```sh
+node tests/wasm/smoke_test.cjs build-wasm/app
+```
+
+It serves the bundle, waits for the demo scene, checks the canvas is not
+blank, clicks and types into it, and fails on any abort or page error.
+
+**Not in the browser build:** video playback (no FFmpeg), the C ABI and
+its bindings, automation (`get_tree`/`screenshot`), remote RMI transports,
+and `--renderer sdl3_gpu`/`web_deferred`.
 
 ## Video playback
 

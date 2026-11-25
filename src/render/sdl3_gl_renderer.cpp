@@ -7,6 +7,7 @@
 #ifdef GENIE_SDL3_GL_ENABLED
 
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/png_encode.hpp"
 
 #include <imgui_impl_opengl3.h>
@@ -118,15 +119,24 @@ void sdl3_gl_renderer::load_gl_functions() {
   GENIE_GL_LOAD(UniformBlockBinding, "glUniformBlockBinding");
   GENIE_GL_LOAD(ActiveTexture, "glActiveTexture");
   GENIE_GL_LOAD(BlendFuncSeparate, "glBlendFuncSeparate");
+  GENIE_GL_LOAD(ClearDepthf, "glClearDepthf");
 #undef GENIE_GL_LOAD
 }
 
 void sdl3_gl_renderer::setup() {
   SDL_Init(SDL_INIT_VIDEO);
 
+#ifdef GENIE_GL_ES
+  // GLES 3.0 profile (WebGL2 in the browser build, see
+  // spec/20_webassembly/DESIGN.md section 3).
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+#endif
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
@@ -154,7 +164,15 @@ void sdl3_gl_renderer::setup() {
   // SDL_GL_SetSwapInterval(0) makes every swap return immediately, matching
   // sdl3_gpu_renderer's own reliance on the render loop's sleep-based cap
   // rather than driver vsync.
+#ifdef __EMSCRIPTEN__
+  // In the browser, the swap interval picks how Emscripten schedules the
+  // main loop: 1 is requestAnimationFrame (display-paced, paused in
+  // background tabs), 0 would fall back to setTimeout. The WSL hang above
+  // can't happen here.
+  SDL_GL_SetSwapInterval(1);
+#else
   SDL_GL_SetSwapInterval(0);
+#endif
 
   load_gl_functions();
 
@@ -172,7 +190,11 @@ void sdl3_gl_renderer::setup() {
   io.Fonts->AddFontDefault(&font_cfg);
 
   ImGui_ImplSDL3_InitForOpenGL(window_, gl_context_);
+#ifdef GENIE_GL_ES
+  ImGui_ImplOpenGL3_Init("#version 300 es");
+#else
   ImGui_ImplOpenGL3_Init("#version 330 core");
+#endif
 }
 
 void sdl3_gl_renderer::teardown() {
@@ -458,7 +480,11 @@ gpu_target_group sdl3_gl_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
     // "corrupted meshes" artifact). glDepthMask only needs to be true for the
     // clear itself; draw_gpu() sets the correct mask again before every draw.
     glDepthMask(GL_TRUE);
+#ifdef GENIE_GL_ES
+    gl_.ClearDepthf(1.0f); // GLES has no double-precision glClearDepth
+#else
     glClearDepth(1.0);
+#endif
     clear_mask |= GL_DEPTH_BUFFER_BIT;
   }
   if (clear_mask != 0) {
@@ -489,8 +515,13 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
   if (it != pipeline_cache_.end())
     return reinterpret_cast<gpu_pipeline_id>(&it->second);
 
-  auto compile = [&](GLenum stage, const std::string& source) -> GLuint {
+  auto compile = [&](GLenum stage, const std::string& desktop_source) -> GLuint {
     GLuint shader = gl_.CreateShader(stage);
+#ifdef GENIE_GL_ES
+    const std::string source = gl_gbuffer_shaders::to_gles300(desktop_source);
+#else
+    const std::string& source = desktop_source;
+#endif
     const char* src = source.c_str();
     gl_.ShaderSource(shader, 1, &src, nullptr);
     gl_.CompileShader(shader);

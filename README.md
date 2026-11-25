@@ -286,6 +286,14 @@ their RMI id) and uploads only binary content. The embedded C ABI and its
 C++/Python bindings follow the same split, and `genie::standalone` is gone.
 See [spec/05_server/DESIGN.md](spec/05_server/DESIGN.md).
 
+Iteration 25 runs genie **in the browser as WebAssembly**: the whole app,
+server and client, built with Emscripten (`cmake --preset wasm`), rendering
+through a new GLES 3.0 / WebGL2 profile of `sdl3_gl_renderer`, with the
+browser main thread driving wish's new externally paced render loop
+(`wish::server::run_frame()`) and everything else on pthreads. See
+[spec/20_webassembly/DESIGN.md](spec/20_webassembly/DESIGN.md) and
+[docs/building.md](docs/building.md#webassembly-browser-build).
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.

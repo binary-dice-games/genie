@@ -1,0 +1,365 @@
+# 20_webassembly — running genie in the browser as WebAssembly
+
+## Purpose and scope
+
+Compile the whole `genie` app -- `genie::server` (engine, renderer, every
+manager) **and** `genie::client` (`app/demo_client.cpp`) over
+`memory_transport` -- to WebAssembly with Emscripten, so it runs entirely
+inside a browser tab with no native process behind it.
+
+This is a different thing from `web_deferred_renderer`
+(`spec/07_rendering/DESIGN.md`'s "`web_deferred_renderer`" section): there,
+a *native* genie server streams draw commands over a WebSocket to a thin
+JavaScript client. Here the engine itself runs in the browser; nothing is
+streamed.
+
+In scope: a `genie.html`/`.js`/`.wasm`/`.data` bundle built from the same
+sources as the native app, rendering through WebGL2, with input, audio and
+physics working. Out of scope (see "Non-goals"): video playback, the
+embedded C ABI (`genie_client_dll`) and its Python/C++ bindings, the
+`genie_asset_processor` tool running in the browser, and remote RMI
+transports.
+
+Builds on `spec/01_core_architecture/DESIGN.md` (client/server layout,
+renderer scope) and `spec/07_rendering/DESIGN.md` (`sdl3_gl_renderer`,
+`deferred_capable_renderer`).
+
+## Status
+
+Implemented (see [PLAN.md](PLAN.md) for each step's result). The demo app
+builds as `genie.html` with Emscripten 7.0, renders, takes input and plays
+audio in headless Chromium; 870+ GPU-free unit tests pass as wasm under
+Node. Sections below describe the design as built.
+
+## Feasibility summary
+
+Possible, with no fundamental blocker. A survey of every dependency of the
+`genie` target (November 2026, wish `9a07213`, bison `56fa7c7`):
+
+| Dependency | Used for | WASM status | Action |
+|---|---|---|---|
+| bison core (`bison_object`, RMI, `memory_transport`) | object model, RMI | Portable C++20 | none |
+| bison `socket`/`tls_socket`/`named_pipe`/`term` transports | remote RMI | Need libuv + mbedTLS; libuv does not build for Emscripten | exclude (new bison option) |
+| nlohmann/json, yaml-cpp, gflags | parsing, flags | Portable | none |
+| SDL3 (`extern/wish/extern/sdl3`) | window, GL context, input, gamepad | Official Emscripten port | use it |
+| SDL3_image | image decode in wish | Builds; its tiff/webp/avif externals are not needed | turn those off |
+| Dear ImGui + `imgui_impl_sdl3`/`imgui_impl_opengl3` | UI, editor | Supports WebGL2 (`#version 300 es`) | none |
+| civetweb | `web_renderer`/`web_deferred_renderer` HTTP+WS server | No server sockets in a browser | exclude, like `ANDROID` already does |
+| libcurl | `net::http_get` (`file_service::resolve_or_fetch`) | Needs real sockets and OpenSSL | exclude; stub or `emscripten_fetch` |
+| miniz, stb | resources zip, image codecs | Portable | none |
+| miniaudio | `audio_manager` | Has a Web Audio backend | use it |
+| Box2D v3 | `physics_manager` | Portable C17 | build without x86 SIMD flags |
+| FFmpeg | `video_manager` | Not available as a system package | `GENIE_ENABLE_VIDEO=OFF` |
+| `glslc` / SPIR-V, SDL_GPU | `sdl3_gpu_renderer` | SDL_GPU has no WebGL backend | `GENIE_ENABLE_SDL3_GPU=OFF` |
+| `genie_asset_processor` | build-time baking | Host tool, cannot run as wasm during the build | run a native one (see "Asset baking") |
+
+The four real pieces of work are: excluding bison's network transports,
+an externally driven render loop in wish, a GLES 3.0 profile of
+`sdl3_gl_renderer`, and the build plumbing. Everything else is a CMake
+option.
+
+## Key decisions
+
+### 1. Emscripten with pthreads (not a single-threaded build)
+
+genie is heavily threaded, and the threads are load-bearing, not
+incidental:
+
+- `bison::rmi::server` starts an accept thread plus
+  `hardware_concurrency()` dispatch workers
+  (`extern/wish/extern/bison/src/rmi/server/server.cpp`).
+- `bison::rmi::client` starts a worker and an event thread, and every RMI
+  call *blocks* the caller until the response arrives.
+- `wish::server::start()` starts the render thread;
+  `genie::server` adds the editor event pump thread; `video_manager` and
+  `asset_manager` use worker threads.
+- `app/main.cpp`'s `client.run()` blocks the calling thread for the life
+  of the app.
+
+A single-threaded build would mean rewriting bison RMI as callback-based
+or running the whole client under `ASYNCIFY`; both are large and invasive.
+So the build uses `-pthread` (Web Workers + `SharedArrayBuffer`).
+
+**Consequence:** the page must be served with cross-origin isolation
+headers (`Cross-Origin-Opener-Policy: same-origin`,
+`Cross-Origin-Embedder-Policy: require-corp`), or it will not start. A
+local dev server that sets them is part of the deliverables. Static hosts
+that cannot set headers (GitHub Pages) need the `coi-serviceworker`
+workaround; documented, not built in.
+
+### 2. The browser main thread drives the render loop
+
+On the web, WebGL calls must be made on the browser main thread, and that
+thread must return to the browser event loop every frame
+(SDL3's `docs/README-emscripten.md`, "Do you need threads?"). Today
+`wish::server::render_loop()` is a `while (running_)` loop on its own
+`std::thread`, and `main()` blocks in `client.run()`. Neither can stay as
+is on the main thread.
+
+Layout in the wasm build:
+
+```
+browser main thread            pthreads (Web Workers)
+-------------------            ----------------------------------------
+main()                         bison RMI accept + dispatch workers
+  server.start(no render       genie::server editor event pump
+          thread)              demo client thread: client.run()
+  start client thread  ----->    (blocking RMI calls, as today)
+  emscripten_set_main_loop(
+    server.run_frame)          asset / audio worker threads
+  return
+run_frame(): poll_events,
+  tick, render sessions
+```
+
+This needs one wish change: `wish::server::render_loop()`'s body becomes
+`render_iteration()`, shared with a new public `run_frame()`, and
+`set_external_render_loop(true)` (called before `start()`) makes `start()`
+skip spawning the render thread. `run_frame()` runs `renderer::setup()` on
+its first call and `teardown()` once the server stops; `stop()` tears down
+too if called from the `run_frame()` thread after setup. Native builds
+keep today's behaviour by default; the wasm `main()` calls `run_frame()`
+from `emscripten_set_main_loop()`. Shutdown (`should_quit()`, window
+closed) becomes `emscripten_cancel_main_loop()` plus joining the client
+thread, instead of code after `client.run()` returns.
+
+Rejected alternative: `-sPROXY_TO_PTHREAD` + `-sOFFSCREENCANVAS_SUPPORT`,
+which keeps the render thread as is and moves the canvas to a worker. SDL3
+does not support running its video subsystem off the main thread on
+Emscripten, and input events still arrive on the main thread, so this
+trades one small wish change for an unsupported SDL configuration.
+
+**Main-thread blocking rule.** The main thread may take short locks (the
+session `rlock` while rendering, the sessions map lock), which Emscripten
+allows by spinning. It must never make a blocking RMI call, `join()` a
+thread that is still running, or wait on a condition variable for another
+thread's work. All application logic stays on the client thread.
+
+**Thread pool sizing.** A pthread created while the main thread has not
+yet yielded only starts if a worker is already in the pool, otherwise the
+creator deadlocks. Every thread created before the first
+`emscripten_set_main_loop()` return (accept, dispatch workers, client
+worker/event, pump, demo client, miniaudio) must fit in
+`-sPTHREAD_POOL_SIZE`. bison's dispatch worker count is
+`hardware_concurrency()` (`navigator.hardwareConcurrency`, often 8-20),
+so the wasm build caps it (a bison `server` setting, or a compile-time cap
+under `__EMSCRIPTEN__`) and sets the pool size to the resulting total plus
+headroom.
+
+### 3. Renderer: a GLES 3.0 / WebGL2 profile of `sdl3_gl_renderer`
+
+genie only targets renderers it implements itself
+(`spec/01_core_architecture/DESIGN.md`, "Architectural decisions"). Of the
+three:
+
+- `sdl3_gpu_renderer` needs SDL_GPU, which has no WebGL backend. A
+  WebGPU backend would be a separate future project.
+- `web_deferred_renderer` *is* a remote protocol; it needs civetweb.
+- `sdl3_gl_renderer` already uses only the GL subset WebGL2 has: FBOs with
+  `glDrawBuffers` (MRT), `RGBA8` colour and `DEPTH_COMPONENT32F` depth
+  textures, VAOs, UBOs (`glUniformBlockBinding`), `glReadPixels`, no
+  `glPolygonMode` (wireframe is an ImGui overlay, `genie_ui_renderer.cpp`),
+  no `glGetTexImage`.
+
+So the wasm build uses `sdl3_gl_renderer` with a **GLES 3.0 profile**
+selected at compile time (`__EMSCRIPTEN__`, or a `GENIE_GL_ES` define so
+it can also be tested on native GLES/ANGLE):
+
+- request an ES 3.0 context (`SDL_GL_CONTEXT_PROFILE_ES`, 3.0);
+- `ImGui_ImplOpenGL3_Init("#version 300 es")`;
+- `glClearDepthf` (GLES has no double `glClearDepth`), loaded like the
+  other entry points;
+- in the browser, swap interval 1: Emscripten maps it to
+  `requestAnimationFrame` pacing (0 would fall back to `setTimeout`);
+- the six shaders in `src/render/gl_gbuffer_shaders.hpp` get their
+  `#version 330 core` line replaced by `#version 300 es` plus
+  `precision highp float; precision highp int;` at load time, instead of a
+  second hand-maintained copy (GLSL 330 core and GLSL ES 300 differ only
+  in that header for the features those shaders use; any further
+  difference is fixed in the shared source);
+- `gl_functions` loading stays as is (`SDL_GL_GetProcAddress()` works
+  under Emscripten), or uses `<GLES3/gl3.h>` directly.
+
+This is a profile, not a fourth renderer class, so the render-mode parity
+policy and the `--renderer sdl3_gl` name are unchanged. `--renderer`
+defaults to `sdl3_gl` in the wasm build, and the other values report
+"not compiled in" as they already do.
+
+**Bonus:** under the ES profile, `shader_asset::fragment_es300_source()`
+is the same shading language. Per-material custom shaders, today
+unsupported on `sdl3_gl_renderer` (`spec/07_rendering/DESIGN.md`, "No
+per-material custom shader support"), become possible on this profile if
+the ES 300 sources' uniform layout matches the geometry pass. That is a
+follow-up, not part of this project.
+
+### 4. Dependency carve-outs follow the existing `ANDROID` precedent
+
+wish already builds without civetweb and libcurl when `ANDROID` is set
+(`extern/wish/CMakeLists.txt`). The wasm build reuses that shape:
+`if(NOT ANDROID AND NOT EMSCRIPTEN)` around civetweb/libcurl, and
+`WISH_ENABLE_WEB=OFF`. `net::http_get` gets a small Emscripten
+implementation over `emscripten_fetch` (synchronous mode is allowed off
+the main thread, and `file_service::resolve_or_fetch` only runs during RMI
+dispatch on a worker), or a stub that reports "unsupported" if that turns
+out to be more than a few lines. Same-origin and CORS rules apply.
+
+bison gets a `BISON_ENABLE_NET_TRANSPORTS` option (default `ON`, forced
+`OFF` under Emscripten) that drops libuv, mbedTLS and the socket, TLS,
+named-pipe and term transport sources, the app layer, `bison_abi`,
+`bison-cli`, `srv`, examples and bindings, leaving `memory_transport`. It
+sets the PUBLIC define `BISON_NO_NET_TRANSPORTS`, which `wish::server`'s
+constructor checks before probing for a socket transport. bison also caps
+its RMI dispatch workers at `server::kMaxEmscriptenDispatchWorkers` (4)
+under Emscripten. wish skips its `app/` (wish-cli) and `examples/` under
+Emscripten, since both are built on bison's app layer.
+
+Two small portability fixes fell out of compiling: libc++'s
+`file_time_type` counts in `__int128`, which has no `std::to_string`
+overload (`wish/src/client/resource_sync.hpp` narrows it), and genie_core
+relied on wish's `web_renderer.cpp` for stb_image's implementation, so it
+now compiles `src/assets/stb_image_impl.cpp` itself when
+`WISH_ENABLE_WEB` is off.
+
+### 5. Asset baking stays a native, build-time step
+
+`genie_assets` runs `genie_asset_processor` while building. A wasm build is
+a cross build, so that tool cannot run from it. The wasm configure step
+takes a host tool path (`-DGENIE_HOST_ASSET_PROCESSOR=<native build>/...`,
+found with `find_program()` if not given) and runs it the same way; when
+it isn't available, it fails configuration with a message to build the
+native tree first. `glslc` is still needed by that native tool for the
+shader toolchain, whose ES 300 output is what the wasm build would use.
+
+The baked `resources/` tree is packaged with
+`--preload-file ${CMAKE_SOURCE_DIR}/resources@/resources`, and the wasm
+`genie` target compiles with `GENIE_RESOURCES_DIR="/resources"`.
+
+### 6. Filesystem, sessions and configuration
+
+- Emscripten's in-memory MEMFS backs everything. The per-session
+  `resource_dir` (`/tmp/wish_<id>`) and the wish home
+  (`$HOME/.wish`, `HOME=/home/web_user`) both live there and vanish on
+  reload. Persisting the wish home with IDBFS is a later option.
+- `os_user` (`getpwuid_r`) returns Emscripten's `web_user`; `machine_info`
+  reads `/proc/*` files that don't exist and must report 0 rather than
+  fail (to verify in step 1).
+- gflags parses `Module.arguments`; the shell page fills them from the URL
+  query string (`?renderer=sdl3_gl&width=1600`), so `--config` and the
+  other flags keep working. `genie.json` can be preloaded next to
+  `resources/`.
+
+### 7. Input, audio, physics, video
+
+- **Input.** SDL3's Emscripten port delivers keyboard, mouse, touch and
+  Gamepad API events, so `input_manager`'s SDL polling path works as on
+  desktop -- more than `web_deferred` offers today.
+  `src/render/web_input_source.hpp` is not used.
+- **Audio.** miniaudio's Web Audio backend. Its JavaScript side only
+  exists on the browser main thread, but `audio_manager` is created on an
+  RMI worker, so `ma_engine_init()`/teardown are proxied to the main thread
+  with `emscripten_proxy_sync()` (`spec/10_audio/DESIGN.md`, "Browser
+  (WebAssembly) build"). The `AudioContext` starts suspended; miniaudio
+  resumes it on the first click or key press (verified by the smoke test).
+  Mixing uses the main-thread `ScriptProcessorNode` path; miniaudio's
+  AudioWorklet mode (`MA_ENABLE_AUDIO_WORKLETS`, `-sAUDIO_WORKLET
+  -sWASM_WORKERS`) would keep audio from glitching when the main thread is
+  busy and is a follow-up. miniaudio has no null backend on Emscripten.
+- **Physics.** Box2D builds unchanged (its AVX2 option is off by default);
+  wasm SIMD (`-msimd128`) is a later optimisation.
+- **Video.** `GENIE_ENABLE_VIDEO=OFF`; `video_component` is already a
+  no-op without it. A WebCodecs- or ffmpeg.wasm-backed `video_manager` is
+  a separate future project.
+
+### 8. Toolchain flags
+
+- `emcmake cmake -S . -B build-wasm` with a checked-in preset
+  (`CMakePresets.json` `wasm` preset) holding the options below.
+- Options: `GENIE_ENABLE_SDL3_GPU=OFF`, `GENIE_ENABLE_WEB_DEFERRED=OFF`,
+  `GENIE_ENABLE_VIDEO=OFF`, `GENIE_BUILD_SHARED=OFF`,
+  `WISH_ENABLE_WEB=OFF`, `WISH_BUILD_SHARED=OFF`,
+  `WISH_ENABLE_AUTOMATION=OFF` (initially).
+- Compile: `-pthread -fwasm-exceptions` for every target (preset
+  `CMAKE_C_FLAGS`/`CMAKE_CXX_FLAGS`; genie uses C++ exceptions across RMI,
+  and native wasm exceptions are much faster than JS emulation).
+- Link (`app/CMakeLists.txt`): `-sUSE_WEBGL2 -sMIN/MAX_WEBGL_VERSION=2
+  -sFULL_ES3 -sGL_ENABLE_GET_PROC_ADDRESS` (the renderer loads entry points
+  through `SDL_GL_GetProcAddress()`), `-sALLOW_MEMORY_GROWTH` with
+  `-sINITIAL_MEMORY=256MB`, 1 MB main and pthread stacks,
+  `-sPTHREAD_POOL_SIZE=16` (`GENIE_WASM_PTHREAD_POOL_SIZE`; the app starts
+  about 9 threads before its first frame: accept + 4 dispatch workers, the
+  editor pump, the client's worker and event threads, and the demo client),
+  `-sEXIT_RUNTIME=0`, `-sFETCH` (from wish, for `http_get`), the page
+  shell `app/wasm/shell.html` and `--preload-file resources@/resources`.
+- Release builds (`wasm-release` preset, `GENIE_WASM_RELEASE`): `-flto
+  --closure=1`; debug-ish builds add `-sASSERTIONS=1`.
+  The wasm will be large (tens of MB before compression; Dear ImGui,
+  implot, bison, yaml-cpp, Box2D, miniaudio); serve it with Brotli/gzip.
+  Size is measured, not optimised, in this project.
+
+## Testing
+
+- **Unit tests under Node.** The GoogleTest suites that don't need a GPU
+  or a window (`genie_math_tests`, `genie_scene_tests`,
+  `genie_events_tests`, the config, navigation, coroutine and particle
+  tests, ...) build as wasm and run with `node` (which supports pthreads
+  via `worker_threads`); `ctest` runs them through
+  `CMAKE_CROSSCOMPILING_EMULATOR` (set by Emscripten's toolchain file to
+  `node`). This catches portability bugs (`long` size, alignment,
+  `std::filesystem` on MEMFS, thread pool sizing) without a browser.
+- **Browser smoke test.** `tests/wasm/smoke_test.cjs` (Node Playwright,
+  the variant available in the cloud environment) serves the bundle with
+  `tools/wasm/serve.py`, opens it in headless Chromium (WebGL2 via
+  SwiftShader), waits for the demo client's `[genie] demo scene ready`
+  console line, checks cross-origin isolation, that the canvas is not
+  blank, that a click resumes Web Audio and a key press is harmless, and
+  that nothing aborted. Test executables link with `-sPROXY_TO_PTHREAD
+  -sNODERAWFS` so they may block and see the real filesystem.
+- Native builds must be unaffected: the existing suite still passes with
+  default options after every step.
+
+wish's automation (`AutomationClient`, `genie.Session`) is not available
+in the browser build at first. Exposing `genie_automation_*` through
+`emscripten::val`/`ccall` for Playwright is a later option.
+
+## Non-goals
+
+- The C ABI (`genie_client_dll`), Python and C++ bindings.
+- Video playback.
+- Remote RMI from the browser (a wasm genie client talking to a native
+  server over WebSocket). Possible later as a new bison WebSocket transport
+  backed by the browser's `WebSocket` API; not needed to run the app.
+- `sdl3_gpu_renderer` on WebGPU.
+- A single-threaded (no `SharedArrayBuffer`) build.
+- Running `genie_asset_processor` in the browser.
+
+## Risks and open questions
+
+- **Pthread pool deadlocks** at startup if any thread is created before
+  the main loop yields and the pool is too small. Mitigated by capping
+  dispatch workers and sizing the pool explicitly; diagnosed with
+  `-sPTHREADS_DEBUG` and `-sASSERTIONS=2`.
+- **Main-thread lock contention.** The render frame takes each session's
+  `rlock` while an RMI dispatch holds its `wlock`; a long dispatch stalls
+  a frame (the same as native), but on the web a stall over a few seconds
+  shows the "page unresponsive" prompt. Watch during the demo's initial
+  scene build.
+- **SDL3 + ImGui GL ES details**: sRGB framebuffer defaults, the depth
+  buffer of the default framebuffer, `SDL_GL_SetSwapInterval` behaviour
+  under `requestAnimationFrame`. Confirmed in the renderer step.
+- **Third-party code compiled with `-pthread`** must all be built with the
+  same flag (Emscripten rejects mixing); every `add_subdirectory()`
+  dependency inherits it through `CMAKE_C_FLAGS`/`CMAKE_CXX_FLAGS` in the
+  preset.
+- **Binary size and load time**: 8.6 MB wasm (4.4 MB gzipped) plus a
+  5.8 MB `.data`, measured in the release build; splitting off the editor
+  UI or lazy-loading resources would be the next levers.
+
+Open follow-ups after implementation:
+
+- miniaudio's AudioWorklet mode instead of `ScriptProcessorNode`.
+- Exposing automation (`get_tree`/`screenshot`/input) to Playwright, so
+  browser tests can assert on the widget tree (e.g. click-to-select).
+- Per-material custom shaders on the GLES profile.
+- The deferred lighting in the demo lights different quads on
+  `sdl3_gl` (incl. this build) than on `web_deferred` -- likely a
+  pre-existing Y flip in one backend, not specific to the browser build.

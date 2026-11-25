@@ -17,7 +17,15 @@ endif()
 # targets, so it doesn't propagate here transitively; mirrors wish's own
 # src/automation/DESIGN.md-adjacent CMakeLists.txt handling for
 # automation_query.cpp).
-if(GENIE_ENABLE_SDL3_GL)
+# gl_gbuffer_shaders.hpp is header-only and context-free, so its tests
+# (the GLES 3.0 rewrite, spec/20_webassembly/DESIGN.md) build regardless of
+# which backends are on.
+genie_add_test(genie_gl_gbuffer_shaders_tests test_gl_gbuffer_shaders.cpp)
+
+# Not under EMSCRIPTEN: the wasm tests run under Node, which has no canvas
+# for a window; the browser smoke test (tests/wasm/smoke_test.cjs) covers
+# this backend there instead.
+if(GENIE_ENABLE_SDL3_GL AND NOT EMSCRIPTEN)
   genie_add_test(genie_sdl3_gl_renderer_tests test_sdl3_gl_renderer.cpp)
   target_include_directories(genie_sdl3_gl_renderer_tests PRIVATE
       ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/single_include)

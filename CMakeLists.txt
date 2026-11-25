@@ -52,6 +52,13 @@ option(GENIE_ENABLE_SDL3_GPU "Build the SDL_GPU deferred rendering backend" ON)
 # required, its GLSL is hand-authored text compiled at runtime
 # (src/render/gl_gbuffer_shaders.hpp).
 option(GENIE_ENABLE_SDL3_GL "Build the desktop OpenGL deferred rendering backend" ON)
+# Native opt-in to sdl3_gl_renderer's GLES 3.0 profile -- the profile the
+# browser build always uses (spec/20_webassembly/DESIGN.md section 3).
+option(GENIE_SDL3_GL_ES "Run sdl3_gl_renderer on an OpenGL ES 3.0 context instead of GL 3.3 core" OFF)
+
+# Browser build only (spec/20_webassembly/DESIGN.md): link the genie app
+# with LTO and Closure (the `wasm-release` preset turns it on).
+option(GENIE_WASM_RELEASE "Optimize the WebAssembly genie app for size/speed (LTO, Closure)" OFF)
 
 # web_deferred_renderer (spec/07_rendering/DESIGN.md's "`web_deferred_renderer`"
 # section) is genie's own web backend and, like the two SDL3 backends above, one
@@ -141,7 +148,12 @@ set_target_properties(box2d PROPERTIES FOLDER extern)
 wish_finalize_app_modules()
 
 add_subdirectory(src)
-add_subdirectory(tools)
+# The browser build (EMSCRIPTEN, spec/20_webassembly/DESIGN.md) is a cross
+# build: a wasm genie_asset_processor couldn't run during the build, so the
+# tool isn't built there and genie_assets below runs a native one instead.
+if(NOT EMSCRIPTEN)
+  add_subdirectory(tools)
+endif()
 
 # Bakes assets/ (source shaders, etc.) into resources/
 # (spec/13_asset_toolchains/DESIGN.md) on every default build -- an ALL target
@@ -151,11 +163,30 @@ add_subdirectory(tools)
 # .meta/source timestamps haven't changed since its last run (persisted cache
 # under resources/.genie_asset_cache.json), so this doesn't turn every build
 # into a full re-bake.
+if(EMSCRIPTEN)
+  # A native build's baker (spec/20_webassembly/DESIGN.md section 5): set
+  # GENIE_HOST_ASSET_PROCESSOR, or have it on PATH / in ./build.
+  find_program(GENIE_HOST_ASSET_PROCESSOR genie_asset_processor
+      HINTS ${CMAKE_SOURCE_DIR}/build/tools/asset_processor
+      NO_CMAKE_FIND_ROOT_PATH)
+  if(NOT GENIE_HOST_ASSET_PROCESSOR)
+    message(FATAL_ERROR
+        "The WebAssembly build needs a native genie_asset_processor to bake "
+        "assets/ into resources/. Build the native tree first "
+        "(cmake -S . -B build && cmake --build build --target genie_asset_processor) "
+        "or pass -DGENIE_HOST_ASSET_PROCESSOR=<path>.")
+  endif()
+  set(genie_asset_processor_cmd ${GENIE_HOST_ASSET_PROCESSOR})
+  set(genie_asset_processor_dep)
+else()
+  set(genie_asset_processor_cmd $<TARGET_FILE:genie_asset_processor>)
+  set(genie_asset_processor_dep genie_asset_processor)
+endif()
 add_custom_target(genie_assets ALL
-  COMMAND $<TARGET_FILE:genie_asset_processor>
+  COMMAND ${genie_asset_processor_cmd}
           --assets_dir=${CMAKE_SOURCE_DIR}/assets
           --output_dir=${CMAKE_SOURCE_DIR}/resources
-  DEPENDS genie_asset_processor
+  DEPENDS ${genie_asset_processor_dep}
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   COMMENT "Baking source assets (assets/) into resources/"
   VERBATIM)
