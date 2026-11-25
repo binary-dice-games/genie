@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file sdl3_gl_renderer.cpp
-/// @brief Implements sdl3_gl_renderer (DESIGN.md §12).
+/// @brief Implements sdl3_gl_renderer (spec/07_rendering/DESIGN.md's
+/// "`sdl3_gl_renderer`" section).
 #include "src/render/sdl3_gl_renderer.hpp"
 
 #ifdef GENIE_SDL3_GL_ENABLED

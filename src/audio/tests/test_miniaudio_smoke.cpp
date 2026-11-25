@@ -1,8 +1,9 @@
 // MIT License © 2026 Binary Dice Games
-// Smoke test for the vendored miniaudio dependency itself (DESIGN.md §13) --
-// not genie::audio_manager, which doesn't exist yet at this step. Proves a
-// `noDevice` engine (no real audio hardware touched, safe for any CI runner)
-// can decode and mix a tiny in-memory-generated WAV file.
+// Smoke test for the vendored miniaudio dependency itself
+// (spec/10_audio/DESIGN.md) -- not genie::audio_manager, which doesn't exist
+// yet at this step. Proves a `noDevice` engine (no real audio hardware touched,
+// safe for any CI runner) can decode and mix a tiny in-memory-generated WAV
+// file.
 #include <gtest/gtest.h>
 
 #include <miniaudio.h>

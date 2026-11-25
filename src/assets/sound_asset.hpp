@@ -18,20 +18,22 @@ namespace bdg::genie {
  *    same way `texture_asset::path` is.
  *
  * Deliberately has no `is_music`/default-volume field: whether a
- * `sound_asset` is played spatially (`audio_source`, DESIGN.md §13.3) or as
- * background music (`audio_manager::play_music()`, DESIGN.md §13.5) is
- * decided purely by which API plays it, not an asset-level property -- the
- * same clip can be used either way.
+ * `sound_asset` is played spatially (`audio_source`, spec/10_audio/DESIGN.md's
+ * "`audio_source`" section) or as background music
+ * (`audio_manager::play_music()`, spec/10_audio/DESIGN.md's "`audio_manager`"
+ * section) is decided purely by which API plays it, not an asset-level property
+ * -- the same clip can be used either way.
  *
  * `load_contents()` is a cheap magic-bytes validation only (mirroring
  * `font_asset::load_contents()`'s SFNT-signature check), not a real
  * miniaudio decode: the actual, expensive audio engine resource is created
  * later, lazily, by whichever thread actually plays it (`audio_manager`'s
- * tick, DESIGN.md §13.5), never on `asset_manager`'s background worker.
- * Unlike `texture_asset`/`font_asset`, this asset holds no plain-C++
- * "resolved handle" member of its own -- `audio_manager` owns all live
- * playback state itself (DESIGN.md §13.3's rationale), so there is nothing
- * for `sound_asset` to cache beyond its own bison fields.
+ * tick, spec/10_audio/DESIGN.md's "`audio_manager`" section), never on
+ * `asset_manager`'s background worker. Unlike `texture_asset`/`font_asset`,
+ * this asset holds no plain-C++ "resolved handle" member of its own --
+ * `audio_manager` owns all live playback state itself (the rationale in
+ * spec/10_audio/DESIGN.md's "`audio_source`" section), so there is nothing for
+ * `sound_asset` to cache beyond its own bison fields.
  */
 class sound_asset : public asset {
  public:

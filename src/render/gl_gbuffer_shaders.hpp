@@ -2,10 +2,11 @@
 /**
  * @file gl_gbuffer_shaders.hpp
  * @brief Desktop OpenGL 3.3 core GLSL source for the deferred rendering
- *        geometry/lighting/particle pass shaders (DESIGN.md §12) -- the
- *        `sdl3_gl_renderer` counterpart to `sdl3_gpu_renderer`'s SPIR-V
- *        shaders (`src/imgui/shaders/*.glsl`) and `web_deferred_renderer`'s
- *        GLSL ES 300 shaders (`web_gbuffer_shaders.hpp`).
+ *        geometry/lighting/particle pass shaders (spec/07_rendering/DESIGN.md's
+ *        "`sdl3_gl_renderer`" section) -- the `sdl3_gl_renderer` counterpart to
+ *        `sdl3_gpu_renderer`'s SPIR-V shaders (`src/imgui/shaders/*.glsl`) and
+ *        `web_deferred_renderer`'s GLSL ES 300 shaders
+ *        (`web_gbuffer_shaders.hpp`).
  *
  * Hand-ported, not compiled from either of those -- `sdl3_gl_renderer`
  * compiles this text directly at runtime via `glCompileShader()`/
@@ -18,8 +19,9 @@
  *
  * Math and vertex/varying layout mirror `src/imgui/shaders/*.glsl` field-for-
  * field; kept in sync by hand with that file and `web_gbuffer_shaders.hpp` --
- * no automated cross-check exists between any of the three, per DESIGN.md
- * §12.8's note on `gpu_light_uniform`/`gpu_lighting_uniforms`.
+ * no automated cross-check exists between any of the three, per the
+ * note in spec/07_rendering/DESIGN.md's "Shaders" section on
+ * `gpu_light_uniform`/`gpu_lighting_uniforms`.
  *
  * One deliberate deviation from `src/imgui/shaders/lighting.frag.glsl`: this
  * shader declares its `LightingUniforms` block's `range`/`light_type` pair as
@@ -37,7 +39,8 @@
 
 namespace bdg::genie::gl_gbuffer_shaders {
 
-// ── geometry pass (DESIGN.md §12.6 / geometry.vert.glsl+geometry.frag.glsl) ──
+// ── geometry pass (geometry.vert.glsl+geometry.frag.glsl) ────────────────────
+// See spec/07_rendering/DESIGN.md's "Geometry pass" section.
 
 // Vertex layout matches genie_ui_renderer.cpp's geometry_vertex: location 0 =
 // clip-space xy, location 1 = uv + this quad's pose_component base depth.
@@ -82,7 +85,8 @@ void main() {
 }
 )GLSL";
 
-// ── lighting pass (DESIGN.md §12.6 / lighting.vert.glsl+lighting.frag.glsl) ──
+// ── lighting pass (lighting.vert.glsl+lighting.frag.glsl) ────────────────────
+// See spec/07_rendering/DESIGN.md's "Lighting pass" section.
 
 // Vertex layout matches genie_ui_renderer.cpp's fullscreen_vertex: location 0
 // = clip-space xy, location 1 = uv. A hardcoded full-screen quad.
@@ -165,7 +169,8 @@ void main() {
 }
 )GLSL";
 
-// ── particle pass (DESIGN.md §12.6 / particle.vert.glsl+particle.frag.glsl) ──
+// ── particle pass (particle.vert.glsl+particle.frag.glsl) ────────────────────
+// See spec/07_rendering/DESIGN.md's "Particle pass" section.
 
 // Vertex layout matches genie_ui_renderer.cpp's particle_vertex: location 0 =
 // clip-space xy, location 1 = uv + unused quad depth (CPU sort only),

@@ -1,7 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 /// @file layer.cpp
 /// @brief Registers the Layer prototype in the "genie" bison namespace and
-///        implements its quad-tree culling index (DESIGN.md §7.2-7.3).
+///        implements its quad-tree culling index (spec/07_rendering/DESIGN.md's
+///        "Quad-tree culling" section).
 #include "src/scene/layer.hpp"
 #include "src/scene/ref_param.hpp"
 
@@ -32,7 +33,8 @@ void layer::link_objects() {
   // Every structural attach (new top-level object, scene::load()
   // deserializing straight into "objects", an editor reparent-in) funnels
   // through this function, so it's the one hook that safely catches
-  // component-index staleness on the attach side -- see DESIGN.md.
+  // component-index staleness on the attach side -- see
+  // spec/04_scene_graph/DESIGN.md's "Component index" section.
   invalidate_component_index();
 }
 

@@ -104,8 +104,8 @@ using input_action_ptr = std::shared_ptr<input_action>;
  *  - `"actions"` (`dynamic_ptr`) -- named collection of `input_action`,
  *    keyed by the action's own `"name"` (mirrors `object::"components"`
  *    being keyed by class name). Several maps may be enabled at the same
- *    time on one `input_manager` (DESIGN.md §15) -- nothing here enforces
- *    exclusivity, or even action-name uniqueness *across* maps.
+ *    time on one `input_manager` (spec/12_input/DESIGN.md) -- nothing here
+ *    enforces exclusivity, or even action-name uniqueness *across* maps.
  */
 class input_action_map : public bison::dynamic {
  public:

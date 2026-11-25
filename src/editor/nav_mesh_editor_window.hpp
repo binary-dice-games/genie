@@ -21,7 +21,7 @@ class context;
 /**
  * @brief Configures and bakes a scene's navigation grid, and lets the user
  * query a test path between two typed-in points -- the fifth component of
- * genie's editor (see top-level `DESIGN.md`'s navigation section).
+ * genie's editor (see `spec/17_navigation/DESIGN.md`).
  *
  * Built the same way `transform_toolbar` is (`wish::form`, a hardcoded JSON
  * layout imported in `on_init()`) -- the simplest of the editor windows

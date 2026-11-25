@@ -1,9 +1,9 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::coroutine/genie::coroutine_manager (DESIGN.md §20). Every
-// behavioral assertion is driven entirely through debug_step() -- never a
-// real wall-clock tick() -- mirroring animation_manager::debug_step()'s /
-// input_manager::debug_tick()'s "bypass the real driver" precedent, so these
-// tests are deterministic.
+// Tests for genie::coroutine/genie::coroutine_manager
+// (spec/15_coroutines/DESIGN.md). Every behavioral assertion is driven entirely
+// through debug_step() -- never a real wall-clock tick() -- mirroring
+// animation_manager::debug_step()'s /input_manager::debug_tick()'s "bypass the
+// real driver" precedent, so these tests are deterministic.
 #include <gtest/gtest.h>
 
 #include "src/math/field_vector_view.hpp"

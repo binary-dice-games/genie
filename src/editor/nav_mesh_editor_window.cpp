@@ -243,7 +243,7 @@ void register_nav_mesh_editor_window() {
       attr<Description>("Configures and bakes a scene's navigation grid (nav_manager::bake()), and "
                         "queries a test path between two typed-in points, drawn via "
                         "render_nav_overlay() when the Show Nav Overlay checkbox is on. See "
-                        "top-level DESIGN.md's navigation section."));
+                        "spec/17_navigation/DESIGN.md."));
   dynamic::addClass(
       "genie"_key,
       std::move(proto),

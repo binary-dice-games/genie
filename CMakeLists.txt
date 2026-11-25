@@ -25,48 +25,52 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(GENIE_BUILD_TESTS "Build the genie tests" ON)
 
 # genie_client_dll (src/CMakeLists.txt): the bison-ABI dynamic library a host
-# application embeds genie through -- see the root DESIGN.md's "Distributed
-# as a dynamic library" architectural decision and spec/05_server/DESIGN.md.
+# application embeds genie through -- see spec/01_core_architecture/DESIGN.md's
+# "Architectural decisions" section ("Distributed as a dynamic library") and
+# spec/05_server/DESIGN.md.
 option(GENIE_BUILD_SHARED "Build genie_client shared library with C ABI" ON)
 
-# sdl3_gpu_renderer (DESIGN.md §12) is genie's own SDL3 backend and, per §1's
-# render-mode parity policy, one of genie's three deferred-rendering-capable
-# renderers -- ON by default. It needs a shader compiler (glslc, from the
-# shaderc/glslc apt package) and SDL3's newer GPU API (Vulkan-backed on
-# Linux -- see GENIE_ENABLE_SDL3_GL below for environments without a working
-# Vulkan driver); see docs/building.md if either is missing. The data-model
-# additions (light_component, material depth/normal textures, pose depth)
-# and the render_mode dispatch build and test unconditionally regardless of
-# this option; only sdl3_gpu_renderer itself and its shaders are gated
-# behind it.
+# sdl3_gpu_renderer (spec/07_rendering/DESIGN.md's "`sdl3_gpu_renderer`"
+# section) is genie's own SDL3 backend and, per
+# spec/01_core_architecture/DESIGN.md's "Render-mode parity policy" section, one
+# of genie's three deferred-rendering-capable renderers -- ON by default. It
+# needs a shader compiler (glslc, from the shaderc/glslc apt package) and SDL3's
+# newer GPU API (Vulkan-backed on Linux -- see GENIE_ENABLE_SDL3_GL below for
+# environments without a working Vulkan driver); see docs/building.md if either
+# is missing. The data-model additions (light_component, material depth/normal
+# textures, pose depth) and the render_mode dispatch build and test
+# unconditionally regardless of this option; only sdl3_gpu_renderer itself and
+# its shaders are gated behind it.
 option(GENIE_ENABLE_SDL3_GPU "Build the SDL_GPU deferred rendering backend" ON)
 
-# sdl3_gl_renderer (DESIGN.md §12) is a desktop-OpenGL 3.3 core sibling to
-# sdl3_gpu_renderer, for environments with a working OpenGL stack but no
-# Vulkan ICD (e.g. WSL without a passthrough driver) -- ON by default like
-# the other two backends. No wish-side dependency, like GENIE_ENABLE_SDL3_GPU
-# above; needs only OpenGL dev headers/libs (find_package(OpenGL), near-
-# universally available) -- no shader compiler required, its GLSL is hand-
-# authored text compiled at runtime (src/render/gl_gbuffer_shaders.hpp).
+# sdl3_gl_renderer (spec/07_rendering/DESIGN.md's "`sdl3_gl_renderer`" section)
+# is a desktop-OpenGL 3.3 core sibling to sdl3_gpu_renderer, for environments
+# with a working OpenGL stack but no Vulkan ICD (e.g. WSL without a passthrough
+# driver) -- ON by default like the other two backends. No wish-side dependency,
+# like GENIE_ENABLE_SDL3_GPU above; needs only OpenGL dev headers/libs
+# (find_package(OpenGL), near-universally available) -- no shader compiler
+# required, its GLSL is hand-authored text compiled at runtime
+# (src/render/gl_gbuffer_shaders.hpp).
 option(GENIE_ENABLE_SDL3_GL "Build the desktop OpenGL deferred rendering backend" ON)
 
-# web_deferred_renderer (DESIGN.md §12.10) is genie's own web backend and,
-# like the two SDL3 backends above, one of genie's deferred-rendering-capable
-# renderers -- ON by default. Needs WISH_ENABLE_WEB=ON (wish's own web
-# renderer plumbing -- civetweb_server, draw_protocol -- this backend reuses
-# directly), seeded below since wish's own default is OFF;
-# WISH_ENABLE_AUTOMATION=ON additionally enables this backend's automation
-# (get_tree/screenshot) support, mirroring wish::web_renderer's own
+# web_deferred_renderer (spec/07_rendering/DESIGN.md's "`web_deferred_renderer`"
+# section) is genie's own web backend and, like the two SDL3 backends above, one
+# of genie's deferred-rendering-capable renderers -- ON by default. Needs
+# WISH_ENABLE_WEB=ON (wish's own web renderer plumbing -- civetweb_server,
+# draw_protocol -- this backend reuses directly), seeded below since wish's own
+# default is OFF; WISH_ENABLE_AUTOMATION=ON additionally enables this backend's
+# automation (get_tree/screenshot) support, mirroring wish::web_renderer's own
 # automation gating.
 option(GENIE_ENABLE_WEB_DEFERRED "Build the WebGL2 MRT deferred rendering web backend" ON)
 
 # wish's own web renderer defaults OFF (extern/wish/CMakeLists.txt) --
 # genie needs it ON by default now that GENIE_ENABLE_WEB_DEFERRED defaults ON
 # too (web_deferred_renderer reuses wish's civetweb_server/draw_protocol
-# machinery directly, DESIGN.md §12.10). A plain `set(... CACHE ...)` here
-# (no FORCE) only seeds the *default* -- an explicit
-# `-DWISH_ENABLE_WEB=OFF` still wins, in which case the FATAL_ERROR check
-# below tells the user to also turn GENIE_ENABLE_WEB_DEFERRED off.
+# machinery directly, spec/07_rendering/DESIGN.md's "`web_deferred_renderer`"
+# section). A plain `set(... CACHE ...)` here (no FORCE) only seeds the
+# *default* -- an explicit `-DWISH_ENABLE_WEB=OFF` still wins, in which case the
+# FATAL_ERROR check below tells the user to also turn GENIE_ENABLE_WEB_DEFERRED
+# off.
 set(WISH_ENABLE_WEB ON CACHE BOOL "Build wish's web renderer")
 
 # genie's own sdl3_gpu_renderer/sdl3_gl_renderer (below) don't use
@@ -103,13 +107,13 @@ if(GENIE_ENABLE_WEB_DEFERRED AND NOT WISH_ENABLE_WEB)
   message(FATAL_ERROR "GENIE_ENABLE_WEB_DEFERRED requires WISH_ENABLE_WEB=ON")
 endif()
 
-# miniaudio (DESIGN.md §13): genie's own submodule -- wish has no use for it,
-# so it is vendored directly here rather than through extern/wish, unlike
-# stb_image (reused from wish's own target). Unlike stb, miniaudio ships a
-# real upstream CMakeLists.txt (same integration shape as sdl3/civetweb in
-# extern/wish/CMakeLists.txt), so it's added via add_subdirectory() rather
-# than a hand-rolled INTERFACE target -- this also picks up the upstream
-# build's own Linux pthread/m/dl linking for the `miniaudio` target for free.
+# miniaudio (spec/10_audio/DESIGN.md): genie's own submodule -- wish has no use
+# for it, so it is vendored directly here rather than through extern/wish,
+# unlike stb_image (reused from wish's own target). Unlike stb, miniaudio ships
+# a real upstream CMakeLists.txt (same integration shape as sdl3/civetweb in
+# extern/wish/CMakeLists.txt), so it's added via add_subdirectory() rather than
+# a hand-rolled INTERFACE target -- this also picks up the upstream build's own
+# Linux pthread/m/dl linking for the `miniaudio` target for free.
 set(MINIAUDIO_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(MINIAUDIO_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(MINIAUDIO_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
@@ -117,15 +121,15 @@ set(MINIAUDIO_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(extern/miniaudio)
 set_target_properties(miniaudio PROPERTIES FOLDER extern)
 
-# box2d (DESIGN.md §14): genie's own submodule, like miniaudio -- wish has
-# no use for it either. Box2D ships a real upstream CMakeLists.txt (same
-# integration shape as miniaudio/sdl3/civetweb), so it's added via
+# box2d (spec/11_physics/DESIGN.md): genie's own submodule, like miniaudio --
+# wish has no use for it either. Box2D ships a real upstream CMakeLists.txt
+# (same integration shape as miniaudio/sdl3/civetweb), so it's added via
 # add_subdirectory() rather than a hand-rolled INTERFACE target. Unlike
 # miniaudio, its own CMakeLists.txt already guards BOX2D_SAMPLES/
 # BOX2D_UNIT_TESTS/BOX2D_BENCHMARKS/BOX2D_DOCS (and the subdirectories they
-# gate) behind `if(PROJECT_IS_TOP_LEVEL)` -- false here, since genie pulls it
-# in via add_subdirectory() -- so no CACHE FORCE overrides are needed to keep
-# those out of genie's build.
+# gate) behind `if(PROJECT_IS_TOP_LEVEL)` -- false here, since genie pulls it in
+# via add_subdirectory() -- so no CACHE FORCE overrides are needed to keep those
+# out of genie's build.
 add_subdirectory(extern/box2d)
 set_target_properties(box2d PROPERTIES FOLDER extern)
 
@@ -139,14 +143,14 @@ wish_finalize_app_modules()
 add_subdirectory(src)
 add_subdirectory(tools)
 
-# Bakes assets/ (source shaders, etc.) into resources/ (DESIGN.md §17) on
-# every default build -- an ALL target so a plain `cmake --build .` always
-# leaves resources/ up to date before app/'s genie binary can be run (see
-# app/CMakeLists.txt's add_dependencies() below). Cheap on a clean rebuild:
-# genie_asset_processor itself skips anything whose .meta/source timestamps
-# haven't changed since its last run (persisted cache under
-# resources/.genie_asset_cache.json), so this doesn't turn every build into
-# a full re-bake.
+# Bakes assets/ (source shaders, etc.) into resources/
+# (spec/13_asset_toolchains/DESIGN.md) on every default build -- an ALL target
+# so a plain `cmake --build .` always leaves resources/ up to date before app/'s
+# genie binary can be run (see app/CMakeLists.txt's add_dependencies() below).
+# Cheap on a clean rebuild: genie_asset_processor itself skips anything whose
+# .meta/source timestamps haven't changed since its last run (persisted cache
+# under resources/.genie_asset_cache.json), so this doesn't turn every build
+# into a full re-bake.
 add_custom_target(genie_assets ALL
   COMMAND $<TARGET_FILE:genie_asset_processor>
           --assets_dir=${CMAKE_SOURCE_DIR}/assets

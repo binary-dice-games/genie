@@ -427,10 +427,11 @@ wish::ui_element_ptr inspector_window::build_component_section(
     }
   }
 
-  // Drill one level into the resolved material_asset (DESIGN.md material/
-  // shader system section): MaterialComponent itself only has a plain
-  // string "material_name" field above, with no dynamic_ptr for the
-  // generic drop-target machinery to hang off of.
+  // Drill one level into the resolved material_asset
+  // (spec/09_editor/DESIGN.md's "Asset/material field editing" section):
+  // MaterialComponent itself only has a plain string "material_name" field
+  // above, with no dynamic_ptr for the generic drop-target machinery to hang
+  // off of.
   if (component_class.id == "MaterialComponent"_key.id && gs.asset_manager) {
     if (auto* mat_comp = dynamic_cast<material_component*>(&comp)) {
       if (material_asset* mat = mat_comp->resolved_material(*gs.asset_manager)) {

@@ -1,7 +1,8 @@
 #version 450
 // MIT License © 2026 Binary Dice Games
 //
-// Deferred rendering particle pass -- fragment shader (DESIGN.md §12,
+// Deferred rendering particle pass -- fragment shader
+// (spec/07_rendering/DESIGN.md's "Particle pass" section,
 // spec/19_particles/DESIGN.md's rendering integration section).
 //
 // Unlike geometry.frag.glsl, this writes exactly one color target (the

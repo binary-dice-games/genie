@@ -29,7 +29,7 @@ using coroutine_id = std::uint64_t;
 
 /**
  * @brief Per-session singleton that advances every running `coroutine`
- * (DESIGN.md §20).
+ * (spec/15_coroutines/DESIGN.md).
  *
  * Registered as `"__GenieCoroutineManager"` in the `"genie"` bison
  * namespace. One instance is created per session (mirrors `asset_manager`/

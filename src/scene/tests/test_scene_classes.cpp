@@ -699,10 +699,11 @@ TEST_F(SceneClassesTest, LayerVisibleCachedAccessorSurvivesAWriteAfterFirstRead)
 
 TEST_F(SceneClassesTest, LayerObjectsFieldHasNoOrderingOfItsOwn) {
   // Only layers within a scene are depth-sorted (via "order"); objects
-  // within one layer have no explicit render-order field per DESIGN.md §5 --
-  // confirmed here by simply asserting layer has no "order"-driven ordering
-  // helper for its own "objects" collection (scene::for_each_layer_ordered()
-  // is the only ordered-iteration entry point in this step).
+  // within one layer have no explicit render-order field per
+  // spec/04_scene_graph/DESIGN.md's "Core types" section -- confirmed here by
+  // simply asserting layer has no "order"-driven ordering helper for its own
+  // "objects" collection (scene::for_each_layer_ordered() is the only
+  // ordered-iteration entry point in this step).
   auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto a = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   auto b = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);

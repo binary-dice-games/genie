@@ -57,8 +57,9 @@ b2BodyType body_type_of(key_t type) {
 
 // Packs object::"id" (a 32-bit bison::key_t hash) into Box2D's void*
 // userData, so a contact event's shape can be resolved back to an object id
-// with no separate reverse map (DESIGN.md §14.4). Safe on every genie
-// target (all 64-bit) since key_t::id is a uint32_t.
+// with no separate reverse map (spec/11_physics/DESIGN.md's "`physics_manager`"
+// section). Safe on every genie target (all 64-bit) since key_t::id is a
+// uint32_t.
 void* pack_id(key_t id) {
   return reinterpret_cast<void*>(static_cast<std::uintptr_t>(id.id));
 }
@@ -94,7 +95,8 @@ float extract_rotation_radians(const transform2d& t) {
 
 // Column lengths recover the (possibly non-uniform) world scale baked into
 // a transform2d -- exact for the rotation+scale compositions from_trs()/
-// compose() ever produce (DESIGN.md §14.4's scale-baking design decision).
+// compose() ever produce (the scale-baking decision in
+// spec/11_physics/DESIGN.md's "`physics_manager`" section).
 vec2 extract_scale(const transform2d& t) {
   return {std::sqrt(t.m00 * t.m00 + t.m10 * t.m10), std::sqrt(t.m01 * t.m01 + t.m11 * t.m11)};
 }
@@ -109,10 +111,11 @@ struct tracked_body {
 
 // A trigger's dedicated Box2D body is always static -- its position is
 // driven *from* the scene graph (object::world_transform()), never
-// computed by Box2D's own solver (DESIGN.md §14.9). last_position/
-// last_rotation is what it was last re-synced to, so resync_trigger_body()
-// can skip b2Body_SetTransform() -- documented as "fairly expensive" --
-// when the owning object hasn't actually moved since the previous sub-step.
+// computed by Box2D's own solver (spec/11_physics/DESIGN.md's "Trigger volumes"
+// section). last_position/last_rotation is what it was last re-synced to, so
+// resync_trigger_body() can skip b2Body_SetTransform() -- documented as "fairly
+// expensive" -- when the owning object hasn't actually moved since the previous
+// sub-step.
 struct tracked_trigger {
   b2BodyId body{};
   b2ShapeId shape{};
@@ -157,13 +160,14 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   shape_def.density = rb.density();
   shape_def.material.friction = rb.friction();
   shape_def.material.restitution = rb.restitution();
-  // Always on: collision detection is the point of this integration (DESIGN.md
-  // §14.5) -- there's no per-rigidbody opt-out field in this iteration.
+  // Always on: collision detection is the point of this integration
+  // (spec/11_physics/DESIGN.md's "Collision events" section) -- there's no
+  // per-rigidbody opt-out field in this iteration.
   shape_def.enableContactEvents = true;
   // Also always on, so any TriggerComponent's sensor shape can detect this
-  // shape entering/exiting it (DESIGN.md §14.9) -- Box2D requires *both*
-  // shapes involved in a sensor overlap to have this flag set, not just the
-  // sensor side.
+  // shape entering/exiting it (spec/11_physics/DESIGN.md's "Trigger volumes"
+  // section) -- Box2D requires *both* shapes involved in a sensor overlap to
+  // have this flag set, not just the sensor side.
   shape_def.enableSensorEvents = true;
   shape_def.userData = pack_id(obj_id);
 
@@ -191,12 +195,13 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   state.bodies.emplace(obj_id, tb);
 }
 
-// Creates a trigger's dedicated static sensor body (DESIGN.md §14.9) --
-// always b2_staticBody and always positioned from the owning object's
-// *current* world_transform(), the opposite of create_body()'s Dynamic/
-// Kinematic bodies (which Box2D's solver moves, later synced back into
-// pose_component by sync_post_step()). Scale is baked in at creation time,
-// same open item as create_body() (DESIGN.md §14.7 item 1).
+// Creates a trigger's dedicated static sensor body (spec/11_physics/DESIGN.md's
+// "Trigger volumes" section) -- always b2_staticBody and always positioned from
+// the owning object's *current* world_transform(), the opposite of
+// create_body()'s Dynamic/Kinematic bodies (which Box2D's solver moves, later
+// synced back into pose_component by sync_post_step()). Scale is baked in at
+// creation time, same open item as create_body() (spec/11_physics/DESIGN.md's
+// "Known limitations" section, first entry).
 void create_trigger_body(world_state& state, object& obj, trigger_component& tr, key_t obj_id) {
   transform2d world = obj.world_transform();
   vec2 scale = extract_scale(world);
@@ -213,10 +218,10 @@ void create_trigger_body(world_state& state, object& obj, trigger_component& tr,
 
   b2ShapeDef shape_def = b2DefaultShapeDef();
   // A sensor shape generates overlap events but never a collision response
-  // (DESIGN.md §14.9) -- both flags are required for enter/exit detection to
-  // fire at all; enableSensorEvents alone (without isSensor) is what
-  // create_body() sets on ordinary rigidbody shapes, so *they* can be
-  // detected by a trigger without themselves acting as one.
+  // (spec/11_physics/DESIGN.md's "Trigger volumes" section) -- both flags are
+  // required for enter/exit detection to fire at all; enableSensorEvents alone
+  // (without isSensor) is what create_body() sets on ordinary rigidbody shapes,
+  // so *they* can be detected by a trigger without themselves acting as one.
   shape_def.isSensor = true;
   shape_def.enableSensorEvents = true;
   shape_def.userData = pack_id(obj_id);
@@ -246,8 +251,9 @@ void create_trigger_body(world_state& state, object& obj, trigger_component& tr,
 // b2Body_SetTransform() is documented as "fairly expensive" (a teleport,
 // re-scanning the broad-phase), so this is skipped whenever the transform
 // hasn't actually changed since the last sub-step -- unlike
-// resync_body()'s unconditional reapply (DESIGN.md §14.7 item 4), most
-// triggers in a typical scene are stationary zones, not moving objects.
+// resync_body()'s unconditional reapply (spec/11_physics/DESIGN.md's "Known
+// limitations" section's material-fields entry), most triggers in a typical
+// scene are stationary zones, not moving objects.
 void resync_trigger_body(tracked_trigger& tt, object& obj) {
   constexpr float kEpsilon = 1e-5f;
   transform2d world = obj.world_transform();
@@ -263,11 +269,12 @@ void resync_trigger_body(tracked_trigger& tt, object& obj) {
 }
 
 // Re-applies rigidbody_component's material/body fields unconditionally
-// every tick (cheap and simple -- DESIGN.md §14.7 open item), and consumes
-// any new set_linear_velocity()/apply_linear_impulse() command since the
-// last tick via the monotonic request-id idiom (DESIGN.md §14.3). Never
-// called outside physics_manager's own stepping -- Box2D is not internally
-// thread-safe.
+// every tick (cheap and simple -- see spec/11_physics/DESIGN.md's "Known
+// limitations" section), and consumes any new
+// set_linear_velocity()/apply_linear_impulse() command since the last tick via
+// the monotonic request-id idiom (spec/11_physics/DESIGN.md's
+// "`physics_manager`" section). Never called outside physics_manager's own
+// stepping -- Box2D is not internally thread-safe.
 void resync_body(tracked_body& tb, rigidbody_component& rb) {
   b2Shape_SetDensity(tb.shape, rb.density(), /*updateBodyMass=*/true);
   b2Shape_SetFriction(tb.shape, rb.friction());
@@ -305,8 +312,9 @@ void resync_body(tracked_body& tb, rigidbody_component& rb) {
 // both components at once -- they're tracked in separate maps via two
 // independent for_each_component() passes, so neither creation/eviction
 // path short-circuits the other. Also rebuilds state.current_objects
-// (DESIGN.md §14.9) so publish_sensor_events() can resolve a sensor/visitor
-// shape's object id back to a real object& later this same step.
+// (spec/11_physics/DESIGN.md's "Trigger volumes" section) so
+// publish_sensor_events() can resolve a sensor/visitor shape's object id back
+// to a real object& later this same step.
 void sync_pre_step(scene& sc, world_state& state) {
   state.current_objects.clear();
   std::unordered_set<key_t, key_t, key_t> seen_body_ids;
@@ -361,7 +369,8 @@ void sync_pre_step(scene& sc, world_state& state) {
 // its observed velocity into the rigidbody_component's read-only
 // "velocity" field. Static bodies never move in Box2D, so
 // they're skipped -- a static body's pose_component position is never
-// overwritten by physics_manager (DESIGN.md §14.7 open item).
+// overwritten by physics_manager (see spec/11_physics/DESIGN.md's "Known
+// limitations" section).
 //
 // Visits every RigidbodyComponent via scene::for_each_component() (the
 // same per-layer component index sync_pre_step() queries -- mirrors
@@ -370,9 +379,10 @@ void sync_pre_step(scene& sc, world_state& state) {
 // state.bodies' object ids via scene::find_object(), since that index is
 // only populated by an explicit reindex_objects() call a hand-built (not
 // scene::load()-deserialized) scene may never have made -- the component
-// index has no such caveat (DESIGN.md), but this function still queries
-// fresh rather than reusing sync_pre_step()'s state.current_objects, to
-// keep pre/post-step traversal independent and symmetric.
+// index has no such caveat (spec/04_scene_graph/DESIGN.md's "Component index"
+// section), but this function still queries fresh rather than reusing
+// sync_pre_step()'s state.current_objects, to keep pre/post-step traversal
+// independent and symmetric.
 void sync_post_step(scene& sc, world_state& state) {
   sc.for_each_component<rigidbody_component>(
       "RigidbodyComponent"_key, [&](layer&, object& obj, rigidbody_component& rb) {
@@ -396,16 +406,17 @@ void sync_post_step(scene& sc, world_state& state) {
       });
 }
 
-// Drains this step's begin/end-touch contact events (DESIGN.md §14.5) and
-// publishes a "collision_begin"/"collision_end" event per side (source_id
-// = one object's id, params["other_id"] = the other's) -- what makes
-// collision detection a genie-level, script-visible feature rather than an
-// internal solver detail. Also dispatches those two channels itself right
-// after sending: `event_manager::dispatch()` is caller-driven and never
-// invoked implicitly by `send()`, and no other genie call site dispatches a
-// physics-specific channel, so without this a queued collision event would
-// sit undelivered forever. A no-op if @p events is null (mirrors every
-// other `gs.event_manager`-guarded call site).
+// Drains this step's begin/end-touch contact events
+// (spec/11_physics/DESIGN.md's "Collision events" section) and publishes a
+// "collision_begin"/"collision_end" event per side (source_id = one object's
+// id, params["other_id"] = the other's) -- what makes collision detection a
+// genie-level, script-visible feature rather than an internal solver detail.
+// Also dispatches those two channels itself right after sending:
+// `event_manager::dispatch()` is caller-driven and never invoked implicitly by
+// `send()`, and no other genie call site dispatches a physics-specific channel,
+// so without this a queued collision event would sit undelivered forever. A
+// no-op if @p events is null (mirrors every other `gs.event_manager`-guarded
+// call site).
 void publish_contact_events(world_state& state, event_manager* events) {
   if (!events)
     return;
@@ -442,8 +453,9 @@ std::uint64_t unordered_pair_key(key_t a, key_t b) {
 // Resolves a (possibly already-destroyed -- see b2SensorEndTouchEvent's own
 // doc comment) shape id back to its owning object's id, via the same
 // userData-packing mechanism contact events use (14.3). Returns key_t{0U}
-// (an id no real object ever has, DESIGN.md §5's object::create() always
-// assigns a nonzero one) if the shape is no longer valid.
+// (an id no real object ever has, spec/04_scene_graph/DESIGN.md's "Core types"
+// section: object::create() always assigns a nonzero one) if the shape is no
+// longer valid.
 key_t resolve_shape_owner(b2ShapeId shape) {
   if (!b2Shape_IsValid(shape))
     return key_t{0U};
@@ -470,12 +482,12 @@ void call_trigger_method(world_state& state, key_t method_name, key_t obj_id, ke
   obj.call(method_name, params);
 }
 
-// Notifies both sides of one trigger enter/exit overlap (DESIGN.md §14.9):
-// direct bison method calls (on both objects, always attempted) plus an
-// event_manager channel pair (only if @p events is non-null), mirroring
-// publish_contact_events()'s own per-side "collision_begin"/"collision_end"
-// shape exactly, just with a second, in-process notification path alongside
-// it.
+// Notifies both sides of one trigger enter/exit overlap
+// (spec/11_physics/DESIGN.md's "Trigger volumes" section): direct bison method
+// calls (on both objects, always attempted) plus an event_manager channel pair
+// (only if @p events is non-null), mirroring publish_contact_events()'s own
+// per-side "collision_begin"/"collision_end" shape exactly, just with a second,
+// in-process notification path alongside it.
 void notify_trigger_overlap(world_state& state, event_manager* events, key_t method_name, key_t channel,
                              key_t id_a, key_t id_b) {
   call_trigger_method(state, method_name, id_a, id_b);
@@ -487,16 +499,16 @@ void notify_trigger_overlap(world_state& state, event_manager* events, key_t met
   events->send(channel, id_b, dynamic_ptr{key_t{0U}, {{"other_id"_key, field{id_a}}}});
 }
 
-// Drains this step's sensor begin/end-touch events (DESIGN.md §14.9) and
-// notifies both sides of each overlap. Deduplicates by unordered object-id
-// pair: two overlapping TriggerComponents each run their own sensor query,
-// so Box2D reports the *same* overlap twice in one batch -- once as
-// (sensor=A, visitor=B), once as (sensor=B, visitor=A) -- which would
-// otherwise call on_enter/on_exit (and send the event pair) twice per side
-// instead of once. A trigger overlapping an ordinary (non-sensor)
+// Drains this step's sensor begin/end-touch events (spec/11_physics/DESIGN.md's
+// "Trigger volumes" section) and notifies both sides of each overlap.
+// Deduplicates by unordered object-id pair: two overlapping TriggerComponents
+// each run their own sensor query, so Box2D reports the *same* overlap twice in
+// one batch -- once as (sensor=A, visitor=B), once as (sensor=B, visitor=A) --
+// which would otherwise call on_enter/on_exit (and send the event pair) twice
+// per side instead of once. A trigger overlapping an ordinary (non-sensor)
 // rigidbody shape only ever produces the one event Box2D's sensor system
-// generates for it, so the dedup set is a no-op there. Always dispatches
-// the two channels itself, same reasoning as publish_contact_events().
+// generates for it, so the dedup set is a no-op there. Always dispatches the
+// two channels itself, same reasoning as publish_contact_events().
 void publish_sensor_events(world_state& state, event_manager* events) {
   std::unordered_set<std::uint64_t> begin_seen;
   std::unordered_set<std::uint64_t> end_seen;
@@ -524,9 +536,9 @@ void publish_sensor_events(world_state& state, event_manager* events) {
 }
 
 // One fixed Box2D step: resync live bodies from scene state, dispatch the
-// "before_physics" drain point (DESIGN.md §11's already-anticipated
-// channel) immediately before stepping, step, then sync results back and
-// publish collision/trigger events.
+// "before_physics" drain point (an already-anticipated channel in
+// spec/08_events/DESIGN.md) immediately before stepping, step, then sync
+// results back and publish collision/trigger events.
 void run_one_step(world_state& state, event_manager* events, scene& sc, float dt) {
   sync_pre_step(sc, state);
   if (events)

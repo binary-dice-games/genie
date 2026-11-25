@@ -19,18 +19,21 @@ namespace bdg::genie {
 
 /**
  * @brief References a `sound_asset` by lookup name and plays it spatialized
- * at the owning `object`'s world position (DESIGN.md §13.3).
+ * at the owning `object`'s world position (spec/10_audio/DESIGN.md's
+ * "`audio_source`" section).
  *
  * Fields (registered by `register_audio_source()`):
  *  - `"sound_name"` (`std::string`, default `""`) -- the same lookup name
  *    passed to `asset_manager::load()`/`find()` for the `"SoundAsset"_key`
  *    class. Never a `dynamic_ptr` -- see `material_component`'s identical
- *    convention and DESIGN.md §5's rationale.
+ *    convention and the rationale in spec/04_scene_graph/DESIGN.md's
+ *    "Referencing assets from the scene tree" section.
  *  - `"volume"` (`float`, default `1.0`) -- per-source volume multiplier.
  *  - `"loop"` (`bool`, default `false`).
  *  - `"autoplay"` (`bool`, default `false`) -- if set, `audio_manager`
  *    starts this source the first tick it's discovered with no prior
- *    `play()`/`pause()`/`stop()` call (DESIGN.md §13.5).
+ *    `play()`/`pause()`/`stop()` call (spec/10_audio/DESIGN.md's
+ *    "`audio_manager`" section).
  *  - `"attenuation_model"` (`key_t`, default `"Inverse"_key`) -- one of
  *    `"None"_key`/`"Inverse"_key`/`"Linear"_key`/`"Exponential"_key`, mapped
  *    to miniaudio's `ma_attenuation_model` by `audio_manager`.
@@ -60,10 +63,11 @@ namespace bdg::genie {
  *
  * **Holds zero engine state.** `audio_manager` -- not this component --
  * owns the mapping from an owning object's stable `"id"` to its live
- * miniaudio sound (DESIGN.md §13.3's rationale: a live sound is mutable,
- * per-session runtime state, not a re-derivable cache like
- * `resolved_material_`, so it cannot safely ride along as a component
- * member the way that pattern works for read-only asset lookups).
+ * miniaudio sound (the rationale in spec/10_audio/DESIGN.md's "`audio_source`"
+ * section: a live sound is mutable, per-session runtime state, not a
+ * re-derivable cache like `resolved_material_`, so it cannot safely ride along
+ * as a component member the way that pattern works for read-only asset
+ * lookups).
  */
 class audio_source : public component {
  public:

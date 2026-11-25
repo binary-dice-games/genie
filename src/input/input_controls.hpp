@@ -16,7 +16,8 @@ namespace bdg::genie::input_controls {
 
 /// @brief Maximum number of simultaneous touch points tracked as raw
 ///        bindable controls (`touch0`.."touch3") and fed to the gesture
-///        recognizer -- see DESIGN.md's multitouch section.
+///        recognizer -- see spec/12_input/DESIGN.md's "Multitouch,
+///        accelerometer, and gestures" section.
 inline constexpr int kMaxTouchSlots = 4;
 
 /// @brief Whether @p device is one of the recognized device families

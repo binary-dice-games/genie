@@ -14,7 +14,7 @@ namespace bdg::genie {
 /**
  * @brief A point or line force source that pulls (or pushes) every live
  * particle within its `"falloff_radius"` toward (or away from) it, applied
- * by `particle_manager` each tick (DESIGN.md -- particle subsystem).
+ * by `particle_manager` each tick (spec/19_particles/DESIGN.md).
  *
  * Fields (registered by `register_particle_attractor_component()`):
  *  - `"shape"` (`key_t`, default `"Point"_key`) -- `"Point"_key` (a single

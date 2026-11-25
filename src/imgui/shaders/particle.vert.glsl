@@ -1,7 +1,8 @@
 #version 450
 // MIT License © 2026 Binary Dice Games
 //
-// Deferred rendering particle pass -- vertex shader (DESIGN.md §12,
+// Deferred rendering particle pass -- vertex shader
+// (spec/07_rendering/DESIGN.md's "Particle pass" section,
 // spec/19_particles/DESIGN.md's rendering integration section).
 //
 // Per-quad vertex data is built entirely on the CPU by

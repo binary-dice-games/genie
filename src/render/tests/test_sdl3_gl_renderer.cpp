@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 //
-// sdl3_gl_renderer tests (DESIGN.md §12).
+// sdl3_gl_renderer tests (spec/07_rendering/DESIGN.md's "`sdl3_gl_renderer`"
+// section).
 //
 // Unlike web_deferred_renderer's tests (test_web_deferred_renderer.cpp),
 // there is no context-free unit-test tier available here: every

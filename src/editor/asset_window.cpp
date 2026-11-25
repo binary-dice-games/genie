@@ -171,14 +171,14 @@ void asset_window::refresh_from_disk(context& gs) {
   entries_.clear();
 
   // First pass: every "*.atlas" manifest becomes, not a tile of its own,
-  // but one tile per contained logical image (spec/09_editor/DESIGN.md §9's
-  // "no collapse/expand" precedent -- flattened into the same grid rather
-  // than a real expandable tree node, with the atlas name folded into each
-  // tile's caption to keep the grouping visible). atlas_stems collects
-  // every manifest's own resource-relative stem (path without ".atlas") so
-  // the second pass below can recognize and skip that atlas's packed pages
-  // and thumbnail crops -- they're atlas-internal data, not their own
-  // browsable assets.
+  // but one tile per contained logical image (the "no collapse/expand"
+  // precedent in spec/09_editor/DESIGN.md's "Component sections have no
+  // collapse/expand" section -- flattened into the same grid rather than a real
+  // expandable tree node, with the atlas name folded into each tile's caption
+  // to keep the grouping visible). atlas_stems collects every manifest's own
+  // resource-relative stem (path without ".atlas") so the second pass below can
+  // recognize and skip that atlas's packed pages and thumbnail crops -- they're
+  // atlas-internal data, not their own browsable assets.
   std::vector<asset_entry> atlas_entries;
   std::unordered_set<std::string> atlas_stems;
   {

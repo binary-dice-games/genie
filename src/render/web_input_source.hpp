@@ -17,8 +17,8 @@ namespace bdg::genie {
 
 /**
  * @brief Implemented by a renderer backend that can supply browser-
- * reported touch/accelerometer samples to `input_manager` (DESIGN.md's
- * gesture/multitouch section).
+ * reported touch/accelerometer samples to `input_manager`
+ * (spec/12_input/DESIGN.md's "Wiring" section).
  *
  * Mirrors `deferred_capable_renderer`'s "small genie-owned interface,
  * `dynamic_cast` at the call site" pattern (see that file's own doc

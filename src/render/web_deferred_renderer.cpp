@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file web_deferred_renderer.cpp
-/// @brief Implements genie::web_deferred_renderer (DESIGN.md §12.10).
+/// @brief Implements genie::web_deferred_renderer
+/// (spec/07_rendering/DESIGN.md's "`web_deferred_renderer`" section).
 #include "src/render/web_deferred_renderer.hpp"
 
 #ifdef GENIE_WEB_DEFERRED_ENABLED

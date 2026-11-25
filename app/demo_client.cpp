@@ -42,7 +42,8 @@ namespace bison = bdg::bison;
 // material's "image" is "<kDemoAtlasPath>#<image name>".
 constexpr const char* kDemoAtlasPath = "textures/demo.atlas";
 
-// Sandbox-relative path of the demo material shader manifest (DESIGN.md §16).
+// Sandbox-relative path of the demo material shader manifest
+// (spec/03_assets/DESIGN.md's "Material shaders" section).
 constexpr const char* kDemoShaderPath = "shaders/demo_tint.shader.json";
 
 // One entry in the demo's 2x2 grid of textured quads -- varied rotation/
@@ -61,18 +62,19 @@ constexpr demo_quad kDemoQuads[] = {
     {"BinaryDice", 80.0f, 80.0f, -0.2f, 1.0f, 1.0f},
 };
 
-// The deferred-rendering pair plus the shaded quad (DESIGN.md §12/§16).
-// Each references its own dedicated atlas image (copies of Bison/Genie/
-// Wish's albedo, assets/textures/demo/): an atlas image's normal/depth
-// channels are shared by every reference to that name, and this demo's one
-// placeholder normal map only lights objects near the light -- reusing the
-// grid's image names would pull that lighting-specific normal data onto the
-// grid icons too.
+// The deferred-rendering pair plus the shaded quad
+// (spec/07_rendering/DESIGN.md's "Deferred pipeline" and "Material shaders"
+// sections). Each references its own dedicated atlas image (copies of
+// Bison/Genie/Wish's albedo, assets/textures/demo/): an atlas image's
+// normal/depth channels are shared by every reference to that name, and this
+// demo's one placeholder normal map only lights objects near the light --
+// reusing the grid's image names would pull that lighting-specific normal data
+// onto the grid icons too.
 //
 // Depths stay within roughly [0, 1]: the geometry shader writes pose depth
 // plus a depth-texture offset straight to gl_FragDepth with no near/far
 // normalization, and anything clamped to the 1.0 clear value is discarded
-// by the depth test (DESIGN.md §12).
+// by the depth test (spec/07_rendering/DESIGN.md's "Geometry pass" section).
 struct overlap_quad {
   const char* name; // object name and atlas image name
   float depth;

@@ -39,7 +39,8 @@ namespace bdg::genie {
  * itself, for the same reason `material_component::"material_name"` isn't:
  * `asset_manager` caches exactly one `font_asset` instance per name, and a
  * `dynamic_ptr` field would break that sharing on (de)serialization/
- * `clone_ptr()`. See DESIGN.md §5, "Referencing assets from the scene tree."
+ * `clone_ptr()`. See spec/04_scene_graph/DESIGN.md's "Referencing assets from
+ * the scene tree" section.
  *
  * `resolved_font()` resolves the name to the actual `font_asset` lazily,
  * caching the result in a non-serialized, non-cloned C++ member

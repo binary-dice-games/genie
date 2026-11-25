@@ -523,14 +523,15 @@ TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRende
 //
 // Complements src/audio/tests/test_audio_manager.cpp (which calls tick()
 // directly) by proving the real call site added to update_session()
-// (DESIGN.md §13.5) actually runs during a real update_session() call -- two
-// consecutive calls, with the source object's position changed via
-// pose_component::set_position() between them, must produce two different
-// engine-reported positions. update_session() -- not render_viewport() -- is
-// what ticks managers now (see that function's doc comment): manager ticking
-// was moved out of render_viewport_forward()/render_viewport_deferred() so a
-// scene shown by more than one Viewport in the same frame is still only
-// simulated once (the bug this whole call-site move fixes).
+// (spec/10_audio/DESIGN.md's "`audio_manager`" section) actually runs during a
+// real update_session() call -- two consecutive calls, with the source object's
+// position changed via pose_component::set_position() between them, must
+// produce two different engine-reported positions. update_session() -- not
+// render_viewport() -- is what ticks managers now (see that function's doc
+// comment): manager ticking was moved out of
+// render_viewport_forward()/render_viewport_deferred() so a scene shown by more
+// than one Viewport in the same frame is still only simulated once (the bug
+// this whole call-site move fixes).
 
 TEST_F(RenderViewportTest, UpdateSessionDrivesAudioManagerTickAndPushesPositionUpdates) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
@@ -680,8 +681,9 @@ TEST_F(RenderViewportTest, NonPositiveSizeIsSafeNoOp) {
 }
 
 // A renderer with no offscreen-render-target support (the real headless
-// imgui_renderer base, matching what web_renderer's DESIGN.md §7.1 stub
-// gets too) must degrade to the reserve-space no-op, never throw.
+// imgui_renderer base -- the no-op stub spec/07_rendering/DESIGN.md's
+// "Forward pipeline" section describes) must degrade to the reserve-space
+// no-op, never throw.
 TEST_F(RenderViewportTest, RendererWithoutOffscreenSupportIsSafeNoOp) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
@@ -725,7 +727,7 @@ TEST_F(RenderViewportTest, DispatchesSceneWillRenderAndSceneRenderedAroundTheDra
   sa.stop();
 }
 
-// ── Text overlay (shared, mode-agnostic -- DESIGN.md §7.6) ───────────────────
+// ── Text overlay (shared, mode-agnostic -- spec/07_rendering/DESIGN.md) ─────
 
 TEST_F(RenderViewportTest, TextComponentDrawsIntoWindowDrawListWhenOnScreen) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};

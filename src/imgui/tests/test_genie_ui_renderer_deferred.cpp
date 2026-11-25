@@ -1,10 +1,10 @@
 // MIT License © 2026 Binary Dice Games
 //
-// Deferred rendering path tests (DESIGN.md §12). Kept in a separate file
-// with its own mock renderer (mock_deferred_renderer), not an extension of
-// test_genie_ui_renderer.cpp's mock_scene_renderer -- the two render
-// paths' test doubles are deliberately decoupled so the existing forward
-// suite needs zero changes.
+// Deferred rendering path tests (spec/07_rendering/DESIGN.md's "Deferred
+// pipeline" section). Kept in a separate file with its own mock renderer
+// (mock_deferred_renderer), not an extension of test_genie_ui_renderer.cpp's
+// mock_scene_renderer -- the two render paths' test doubles are deliberately
+// decoupled so the existing forward suite needs zero changes.
 //
 // Only built when GENIE_ENABLE_SDL3_GPU is ON (src/imgui/tests/CMakeLists.txt):
 // without it, render_viewport_deferred() compiles to the same reserve-space
@@ -168,11 +168,12 @@ class mock_deferred_renderer : public wish::imgui_renderer, public genie::deferr
     return id;
   }
 
-  // video_component's GPU texture primitive (DESIGN.md §21.5) -- these
-  // tests don't exercise VideoComponent, but deferred_capable_renderer is
-  // pure-virtual, so this mock must implement every method regardless. A
-  // trivial fake handle/id (never touching a real GPU) is enough, mirroring
-  // create_solid_texture()'s identical fake-id approach just above.
+  // video_component's GPU texture primitive (spec/16_video/DESIGN.md's
+  // "Renderer integration" section) -- these tests don't exercise
+  // VideoComponent, but deferred_capable_renderer is pure-virtual, so this mock
+  // must implement every method regardless. A trivial fake handle/id (never
+  // touching a real GPU) is enough, mirroring create_solid_texture()'s
+  // identical fake-id approach just above.
   genie::gpu_dynamic_texture create_dynamic_texture(int width, int height) override {
     auto handle = reinterpret_cast<genie::gpu_dynamic_texture>(static_cast<uintptr_t>(++next_dynamic_texture_id_));
     dynamic_texture_dims[handle] = {width, height};
@@ -351,18 +352,18 @@ void build_test_scene(genie::context& gs) {
   ASSERT_NE(gs.scene_manager->load("deferred_scene.bin", "DeferredTestScene"_key), nullptr);
 }
 
-// Builds a scene (DESIGN.md §16) with two objects sharing the same mesh/
-// texture: "Plain" has no shader (the existing fixed-pipeline path), and
-// "Shaded" references a shader_asset declaring one Custom-usage scalar
-// param ("rim", set to a known non-default value) and one Custom-usage
-// texture ("mask", pointed at the same texture "Plain" uses) -- so a test
-// can assert both objects' geometry-pass draws in one render_viewport()
-// call and compare them directly.
+// Builds a scene (spec/07_rendering/DESIGN.md's "Material shaders" section)
+// with two objects sharing the same mesh/texture: "Plain" has no shader (the
+// existing fixed-pipeline path), and "Shaded" references a shader_asset
+// declaring one Custom-usage scalar param ("rim", set to a known non-default
+// value) and one Custom-usage texture ("mask", pointed at the same texture
+// "Plain" uses) -- so a test can assert both objects' geometry-pass draws in
+// one render_viewport() call and compare them directly.
 void build_shader_test_scene(genie::context& gs) {
   // Still a real texture_asset (not an atlas reference): shader-declared
   // custom texture slots ("mask" below) are out of scope for the atlas
   // refactor and keep referencing plain texture_asset dynamic_ptrs, exactly
-  // as before (DESIGN.md's material/shader system section).
+  // as before (spec/07_rendering/DESIGN.md's "Material shaders" section).
   auto tex = std::dynamic_pointer_cast<genie::texture_asset>(
       gs.asset_manager->load("textures/test.png", "TextureAsset"_key));
   ASSERT_NE(tex, nullptr);
@@ -625,13 +626,14 @@ TEST_F(RenderViewportDeferredTest, DebugViewDepthBufferCompositesGeometryPassDep
 // ── Geometry pass depth ───────────────────────────────────────────────────────
 
 TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDepth) {
-  // This asserts the CPU-side half of DESIGN.md §12's overlap-resolution
-  // mechanism: each quad's vertex data carries its own pose_component depth
-  // as the geometry shader's "base depth" input. The other half -- adding
-  // the depth_texture-sampled per-pixel offset and the resulting hardware
-  // depth test -- executes inside the real fragment shader, which this
-  // CPU-only mock cannot run; that half is verified by a manual
-  // `--renderer sdl3_gpu` run instead (DESIGN.md §12).
+  // This asserts the CPU-side half of the deferred pipeline's
+  // overlap-resolution mechanism: each quad's vertex data carries its own
+  // pose_component depth as the geometry shader's "base depth" input. The other
+  // half -- adding the depth_texture-sampled per-pixel offset and the resulting
+  // hardware depth test -- executes inside the real fragment shader, which this
+  // CPU-only mock cannot run; that half is verified by a manual `--renderer
+  // sdl3_gpu` run instead (spec/07_rendering/DESIGN.md's "Geometry pass"
+  // section).
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -642,11 +644,11 @@ TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDe
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
   // Both quads share the same fixed pipeline + atlas page textures, so the
-  // batching change (DESIGN.md's rendering-pipeline-optimization section)
-  // now accumulates them into one geometry_batch and submits a single
-  // draw_gpu() call carrying both quads' 8 vertices, rather than one call
-  // of 4 vertices each -- extract every vertex from every geometry-pass
-  // draw instead of assuming exactly 4 per draw.
+  // batching change (spec/07_rendering/DESIGN.md's "Draw-call batching"
+  // section) now accumulates them into one geometry_batch and submits a single
+  // draw_gpu() call carrying both quads' 8 vertices, rather than one call of 4
+  // vertices each -- extract every vertex from every geometry-pass draw instead
+  // of assuming exactly 4 per draw.
   std::vector<float> depths;
   for (const auto& draw : renderer.draws) {
     if (draw.pass_index != 0)
@@ -676,11 +678,11 @@ TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDe
 }
 
 TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTexturesIntoOneDrawCall) {
-  // The whole point of the batching change (DESIGN.md's
-  // rendering-pipeline-optimization section): build_test_scene()'s "Near"
-  // and "Far" quads share the same fixed pipeline and the same atlas page
-  // textures (both reference "textures/test.atlas#chair"), so they must
-  // collapse into a single draw_gpu() call instead of one each.
+  // The whole point of the batching change (spec/07_rendering/DESIGN.md's
+  // "Draw-call batching" section): build_test_scene()'s "Near" and "Far" quads
+  // share the same fixed pipeline and the same atlas page textures (both
+  // reference "textures/test.atlas#chair"), so they must collapse into a single
+  // draw_gpu() call instead of one each.
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -737,7 +739,7 @@ TEST_F(RenderViewportDeferredTest, LightingPassUniformReflectsLightComponentColo
   sa.stop();
 }
 
-// ── Per-material shader binding (DESIGN.md §16) ──────────────────────────────
+// ── Per-material shader binding (spec/07_rendering/DESIGN.md) ───────────────
 
 TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureAfterFixedThree) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
@@ -774,10 +776,10 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureA
   // "Plain"'s), then the shader's one declared Custom texture ("mask")
   // appended at binding 3 -- never reordered (shader_texture_desc's doc
   // comment). "mask" is a plain texture_asset (shader-declared custom
-  // texture slots are out of scope for the atlas refactor, DESIGN.md's
-  // rendering-pipeline-optimization section), a genuinely different
-  // resolved texture than the atlas page "Plain"/"Shaded" share as their
-  // fixed albedo -- so it's asserted as present-and-distinct here, not
+  // texture slots are out of scope for the atlas refactor,
+  // spec/07_rendering/DESIGN.md's "Draw-call batching" section), a genuinely
+  // different resolved texture than the atlas page "Plain"/"Shaded" share as
+  // their fixed albedo -- so it's asserted as present-and-distinct here, not
   // equal to the albedo id the way both once coincidentally were.
   ASSERT_EQ(shaded_draw->textures.size(), 4u);
   EXPECT_EQ(shaded_draw->textures[0], plain_draw->textures[0]); // same atlas page as albedo
@@ -853,7 +855,7 @@ TEST_F(RenderViewportDeferredTest, ForwardModeIgnoresDeferredCapabilityEvenIfRen
   sa.stop();
 }
 
-// ── Text overlay parity (DESIGN.md §1's render-mode parity policy) ───────────
+// ── Text overlay parity (spec/01_core_architecture/DESIGN.md) ───────────────
 
 // The structural proof that text rendering is NOT forward-only: the exact
 // same scene, rendered through the exact same renderer instance, produces

@@ -51,7 +51,8 @@ void register_viewport() {
           "Deferred"_key,
           attr<DisplayName>("Render Mode"),
           attr<Description>("\"Deferred\" (default, G-buffer + lighting pass, requires a renderer "
-                            "implementing genie::deferred_capable_renderer -- see DESIGN.md §12) or "
+                            "implementing genie::deferred_capable_renderer -- see "
+                            "spec/07_rendering/DESIGN.md's \"Deferred pipeline\" section) or "
                             "\"Forward\" (classic textured-quad draw list)."),
           attr<Category>("Rendering")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Viewport"));

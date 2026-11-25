@@ -2,7 +2,7 @@
 /**
  * @file toolchain_registry.hpp
  * @brief genie::toolchains::toolchain_registry -- name -> `toolchain`
- *        lookup used by `asset_processor` (DESIGN.md §17).
+ *        lookup used by `asset_processor` (spec/13_asset_toolchains/DESIGN.md).
  */
 #pragma once
 

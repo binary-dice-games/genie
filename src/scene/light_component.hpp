@@ -13,7 +13,7 @@ namespace bdg::genie {
 
 /**
  * @brief A light source contributing to the deferred lighting pass
- * (DESIGN.md §12).
+ * (spec/07_rendering/DESIGN.md's "Lighting pass" section).
  *
  * Fields (registered by `register_light_component()`):
  *  - `"light_type"` (`key_t`, default `"Point"_key`) -- `"Point"_key` or

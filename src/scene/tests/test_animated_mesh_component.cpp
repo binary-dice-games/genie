@@ -1,8 +1,9 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::animated_mesh_component (DESIGN.md §19.2). Mirrors
-// test_atlas_asset.cpp's MaterialAtlasResolutionTest fixture shape -- a real
-// wish::context (sandboxed resource_dir) + asset_manager, so
-// resolved_atlas() exercises its real asset_manager::load() path.
+// Tests for genie::animated_mesh_component (spec/14_animation/DESIGN.md's
+// "`animated_mesh_component`" section). Mirrors test_atlas_asset.cpp's
+// MaterialAtlasResolutionTest fixture shape -- a real wish::context (sandboxed
+// resource_dir) + asset_manager, so resolved_atlas() exercises its real
+// asset_manager::load() path.
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"

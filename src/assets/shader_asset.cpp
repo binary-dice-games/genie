@@ -2,7 +2,8 @@
 /// @file shader_asset.cpp
 /// @brief Registers ShaderParamDesc/ShaderTextureDesc/ShaderAsset in the
 ///        "genie" bison namespace, and implements shader_asset's JSON
-///        manifest loading (DESIGN.md's material/shader system section).
+///        manifest loading (spec/03_assets/DESIGN.md's "Material shaders"
+///        section).
 #include "src/assets/shader_asset.hpp"
 
 #include <fstream>

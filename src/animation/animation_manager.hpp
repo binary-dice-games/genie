@@ -29,10 +29,10 @@ using animation_manager_ptr = std::shared_ptr<animation_manager>;
 
 /**
  * @brief Per-session singleton that advances every `animated_mesh_component`
- * in a scene (DESIGN.md §19.3), owning the live playback progress that
- * component deliberately holds none of -- mirrors `physics_manager`/
- * `audio_manager`'s own "component holds zero live engine state, this
- * manager owns the id-keyed map" convention.
+ * in a scene (spec/14_animation/DESIGN.md's "`animation_manager`" section),
+ * owning the live playback progress that component deliberately holds none of
+ * -- mirrors `physics_manager`/`audio_manager`'s own "component holds zero live
+ * engine state, this manager owns the id-keyed map" convention.
  *
  * Registered as `"__GenieAnimationManager"` in the `"genie"` bison
  * namespace. One instance is created per session (mirrors `asset_manager`/
@@ -47,10 +47,11 @@ using animation_manager_ptr = std::shared_ptr<animation_manager>;
  * from `genie::update_session()` (`src/imgui/genie_ui_renderer.cpp`) --
  * the same call-site shape `audio_manager`/`physics_manager` already use --
  * *before* `render_viewport_forward()`/`render_viewport_deferred()` draw
- * anything this frame (DESIGN.md §19.3 explains why: unlike physics/audio's
- * accepted one-frame lag, an animated sprite's current frame is read back
- * the very same frame it's computed, via `current_frame_image_name()`, so
- * it must already be current by the time drawing happens).
+ * anything this frame (spec/14_animation/DESIGN.md's "`animation_manager`"
+ * section explains why: unlike physics/audio's accepted one-frame lag, an
+ * animated sprite's current frame is read back the very same frame it's
+ * computed, via `current_frame_image_name()`, so it must already be current by
+ * the time drawing happens).
  *
  * **Object ids are session-global**, not scoped to one scene
  * (`bison::rmi::shared::generate_id()`), so this manager keeps one flat

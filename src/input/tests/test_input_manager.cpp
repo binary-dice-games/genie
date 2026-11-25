@@ -1,5 +1,5 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::input_manager (DESIGN.md §15). Every behavioral
+// Tests for genie::input_manager (spec/12_input/DESIGN.md). Every behavioral
 // assertion below is driven entirely through debug_set_key_down()/
 // debug_set_axis_value() + debug_tick() -- never real SDL -- mirroring
 // physics_manager::debug_step()'s "bypass the real driver" precedent
@@ -105,8 +105,9 @@ struct InputManagerTest : public ::testing::Test {
     (*action)["kind"_key] = "axis2d"_key;
     (*action)["deadzone"_key] = deadzone;
     hash_t idx = 0;
-    // WASD composite, using genie's Y-down convention (DESIGN.md §14.4):
-    // "up" (W) is negative_y.
+    // WASD composite, using genie's Y-down convention
+    // (spec/11_physics/DESIGN.md's "`physics_manager`" section): "up" (W) is
+    // negative_y.
     action->add_binding(idx++, make_binding(bison::key_t{"w"}, "negative_y"_key));
     action->add_binding(idx++, make_binding(bison::key_t{"s"}, "positive_y"_key));
     action->add_binding(idx++, make_binding(bison::key_t{"a"}, "negative_x"_key));
@@ -198,8 +199,9 @@ TEST_F(InputManagerTest, DiagonalDoesNotNormalizeInV1) {
   input->debug_tick();
 
   auto v = input->action_value2d("Move");
-  // Documented v1 behavior (DESIGN.md §15.7 open item): a diagonal press
-  // resolves to (1, -1), length ~1.41, not a normalized unit vector.
+  // Documented v1 behavior (spec/12_input/DESIGN.md's "Known limitations"
+  // section): a diagonal press resolves to (1, -1), length ~1.41, not a
+  // normalized unit vector.
   EXPECT_FLOAT_EQ(v.x, 1.0f);
   EXPECT_FLOAT_EQ(v.y, -1.0f);
   EXPECT_NEAR(v.length(), std::sqrt(2.0f), 1e-4f);

@@ -1,9 +1,10 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::audio_manager (DESIGN.md §13.5). Everything here runs
-// against whatever engine audio_manager actually opens in this environment
-// (a real device, or -- typically in CI/containers with no audio hardware
-// -- the noDevice fallback): the manager's playback state machine, listener
-// discovery, and music/crossfade bus behave identically either way.
+// Tests for genie::audio_manager (spec/10_audio/DESIGN.md's "`audio_manager`"
+// section). Everything here runs against whatever engine audio_manager actually
+// opens in this environment (a real device, or -- typically in CI/containers
+// with no audio hardware -- the noDevice fallback): the manager's playback
+// state machine, listener discovery, and music/crossfade bus behave identically
+// either way.
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
@@ -81,8 +82,9 @@ std::vector<std::uint8_t> make_sine_wav(std::uint32_t sample_rate, std::uint32_t
 
 // One session's worth of state: a real sandboxed resource_dir, an
 // asset_manager pointed at it, and an audio_manager taking both as
-// constructor dependencies (DESIGN.md §13.5) -- mirrors
-// src/assets/tests/test_asset_manager.cpp's asset_manager_fixture.
+// constructor dependencies (spec/10_audio/DESIGN.md's "`audio_manager`"
+// section) -- mirrors src/assets/tests/test_asset_manager.cpp's
+// asset_manager_fixture.
 struct AudioManagerTest : public ::testing::Test {
   wish::sync_context_ptr sync_sess;
   genie::asset_manager_ptr assets;
@@ -235,8 +237,8 @@ TEST_F(AudioManagerTest, RemovingTheObjectBetweenTicksEvictsTheLiveSoundWithNoEx
   ASSERT_EQ(audio->debug_live_source_count(), 1u);
 
   // Remove the object from the scene entirely -- no audio-specific cleanup
-  // call of any kind, matching the self-healing eviction DESIGN.md §13.5
-  // describes.
+  // call of any kind, matching the self-healing eviction
+  // spec/10_audio/DESIGN.md's "`audio_manager`" section describes.
   auto empty_lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto sc2 = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc2->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(empty_lyr)});
@@ -350,8 +352,9 @@ TEST_F(AudioManagerTest, CrossfadeToStartsTheNewTrackWhileTheOldOneFadesOut) {
   EXPECT_TRUE(audio->debug_music_playing());
 
   // Give the crossfade's short duration a chance to elapse, then tick to
-  // trigger cleanup of the faded-out track (DESIGN.md §13.5's "the only
-  // remaining job is reaping the old track after its fade duration").
+  // trigger cleanup of the faded-out track (spec/10_audio/DESIGN.md's
+  // "`audio_manager`" section's "the only remaining job is reaping the old
+  // track after its fade duration").
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   audio->tick(*sc);
@@ -364,7 +367,7 @@ TEST_F(AudioManagerTest, StopMusicWhenNothingIsPlayingIsANoOp) {
   EXPECT_FALSE(audio->debug_music_playing());
 }
 
-// ── video playback support (DESIGN.md §21) ───────────────────────────────────
+// ── video playback support (spec/16_video/DESIGN.md) ────────────────────────
 //
 // video_manager is the real caller of these in production, driving a
 // video's audio track from its own decode thread -- these tests exercise

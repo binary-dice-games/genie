@@ -57,7 +57,8 @@ using input_manager_ptr = std::shared_ptr<input_manager>;
 
 /**
  * @brief Per-session singleton that resolves device input into named
- * actions and fans out their resolved-state changes as events (DESIGN.md §15).
+ * actions and fans out their resolved-state changes as events
+ * (spec/12_input/DESIGN.md).
  *
  * Registered as `"__GenieInputManager"` in the `"genie"` bison namespace.
  * One instance is created per session (mirrors `asset_manager`/
@@ -92,7 +93,8 @@ using input_manager_ptr = std::shared_ptr<input_manager>;
  * active renderer's own `poll_events()` already calls `SDL_PollEvent()`
  * once per frame, which pumps the queue these query functions read from.
  * Only the first connected gamepad is sampled in v1 (no per-device
- * `source_id`/local-multiplayer scoping -- see DESIGN.md §15's open items).
+ * `source_id`/local-multiplayer scoping -- see spec/12_input/DESIGN.md's "Known
+ * limitations" section).
  *
  * **Session-global, not per-scene.** Unlike `physics_manager::tick(scene&)`/
  * `audio_manager::tick(scene&)`, `tick()` here takes no `scene&` -- device
@@ -113,18 +115,17 @@ using input_manager_ptr = std::shared_ptr<input_manager>;
  * `--renderer web_deferred`, no SDL events subsystem receives real input
  * (no window exists to receive it), so those controls simply sample as
  * false/zero -- mirrors `audio_manager`'s device-less degradation
- * (DESIGN.md §13.1). **Touch, gesture, and accelerometer are the
- * exception**: they work under both backends. `sdl3_gpu` samples them
- * directly from SDL3's own touch/sensor global-query APIs (same principle
- * as keyboard/mouse/gamepad above); `web_deferred` has no such APIs, so
- * `ingest_web_touch_samples()`/`ingest_web_motion_sample()` let the
- * renderer push browser-reported samples in instead (see those methods'
- * doc comments, and `genie::web_input_source` in `src/render/`, for the
- * renderer-side bridge). Either source ends up in the same
- * `touch0`.."touch3" bindable controls, `accel_x`/`accel_y`/`accel_z`
- * controls, and gesture recognizer (`input_gesture_recognizer.hpp`) --
- * `resolve_action()` and the gesture recognizer never know which source a
- * given tick's samples came from.
+ * (spec/10_audio/DESIGN.md's "Library: miniaudio" section). **Touch, gesture,
+ * and accelerometer are the exception**: they work under both backends.
+ * `sdl3_gpu` samples them directly from SDL3's own touch/sensor global-query
+ * APIs (same principle as keyboard/mouse/gamepad above); `web_deferred` has no
+ * such APIs, so `ingest_web_touch_samples()`/`ingest_web_motion_sample()` let
+ * the renderer push browser-reported samples in instead (see those methods' doc
+ * comments, and `genie::web_input_source` in `src/render/`, for the
+ * renderer-side bridge). Either source ends up in the same `touch0`.."touch3"
+ * bindable controls, `accel_x`/`accel_y`/`accel_z` controls, and gesture
+ * recognizer (`input_gesture_recognizer.hpp`) -- `resolve_action()` and the
+ * gesture recognizer never know which source a given tick's samples came from.
  */
 class input_manager : public bison::dynamic {
  public:

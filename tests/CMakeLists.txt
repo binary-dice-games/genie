@@ -24,9 +24,10 @@ endmacro()
 # directly (not through genie_add_test, which pulls in genie_engine).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests" "${CMAKE_BINARY_DIR}/src/math/tests")
 
-# genie_toolchains (DESIGN.md §17) has no wish/SDL3/box2d/miniaudio
-# dependency either, so its tests are wired in directly too, like
-# src/math/tests above (see src/toolchains/tests/CMakeLists.txt).
+# genie_toolchains (spec/13_asset_toolchains/DESIGN.md) has no
+# wish/SDL3/box2d/miniaudio dependency either, so its tests are wired in
+# directly too, like src/math/tests above (see
+# src/toolchains/tests/CMakeLists.txt).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/toolchains/tests" "${CMAKE_BINARY_DIR}/src/toolchains/tests")
 
 # genie_navigation (nav_grid.hpp) has no wish/bison dependency either, so

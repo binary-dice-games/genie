@@ -19,16 +19,17 @@ namespace bdg::genie {
 
 /**
  * @brief Selects and tints one texture-atlas animation, played back by
- * `animation_manager` (DESIGN.md §19) over an object's own `MeshComponent`
- * geometry.
+ * `animation_manager` (spec/14_animation/DESIGN.md) over an object's own
+ * `MeshComponent` geometry.
  *
  * Attaches alongside a plain `mesh_component` (which still supplies the
  * quad/grid geometry -- `"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`)
  * the same way `material_component` does, but is otherwise self-contained:
  * it resolves its own `atlas_asset` and carries its own tint, rather than
- * going through a shared `material_asset` (DESIGN.md §19.2 explains why --
- * in short, per-object animation playback state can't be a property of an
- * `asset_manager`-cached, name-shared asset).
+ * going through a shared `material_asset` (spec/14_animation/DESIGN.md's
+ * "`animated_mesh_component`" section explains why -- in short, per-object
+ * animation playback state can't be a property of an `asset_manager`-cached,
+ * name-shared asset).
  *
  * Fields (registered by `register_animated_mesh_component()`):
  *  - `"image"` (`std::string`, default `""`) -- a `"<atlas path>#<base
@@ -40,9 +41,9 @@ namespace bdg::genie {
  *    name (e.g. `"attack"`, from source files named `enemy_color_attack_01`
  *    etc.), a subset of `atlas_asset::animation_names(base_name())`. Empty
  *    means nothing plays. The Inspector shows this as a dropdown populated
- *    from the resolved atlas (DESIGN.md §19.4). Changing it restarts
- *    playback from frame 0 and re-fires `on_animation_start`/
- *    `"animation_start"`.
+ *    from the resolved atlas (spec/14_animation/DESIGN.md's "Editor
+ *    integration" section). Changing it restarts playback from frame 0 and
+ *    re-fires `on_animation_start`/`"animation_start"`.
  *  - `"frame_rate"` (`float`, default `5.0`) -- playback speed, in frames
  *    per second. Values `<= 0` are treated as the default.
  *  - `"loop"` (`bool`, default `true`) -- `true` repeats the animation
@@ -60,7 +61,8 @@ namespace bdg::genie {
  * time is stored here, the same principle `trigger_component`/
  * `rigidbody_component` follow for their own live engine state.
  * `animation_manager` owns the id-keyed map from owning object to live
- * playback progress (DESIGN.md §19.3).
+ * playback progress (spec/14_animation/DESIGN.md's "`animation_manager`"
+ * section).
  *
  * `animation()`/`playing()`/`loop()`/`iterations()`/`frame_rate()`/
  * `color()` are cached read accessors (`component.hpp`'s "Hot field pointer

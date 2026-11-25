@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 //
-// genie web_deferred_renderer browser client (DESIGN.md §12.10).
+// genie web_deferred_renderer browser client (spec/07_rendering/DESIGN.md's
+// "`web_deferred_renderer`" section).
 //
 // A fork of wish's resources/embedded/web/client.js, decoding the same
 // bdg::wish::draw_protocol wire format for ordinary widgets, PLUS
@@ -421,7 +422,7 @@
 
       this.renderTargets = new Map();
 
-      // ── deferred G-buffer pass state (DESIGN.md §12.10) ──────────────────
+      // ── deferred G-buffer pass state (spec/07_rendering/DESIGN.md) ────────
       this._initGeometryPipeline(gl);
       this._initLightingPipeline(gl);
       this._initParticlePipeline(gl);
@@ -671,7 +672,7 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
-    // ── deferred G-buffer passes (DESIGN.md §12.10) ──────────────────────────
+    // ── deferred G-buffer passes (spec/07_rendering/DESIGN.md) ──────────────
 
     // Lazily creates (or resizes) `groupId`'s framebuffer -- `colorCount`
     // color attachments (bound via gl.drawBuffers for MRT) plus an optional

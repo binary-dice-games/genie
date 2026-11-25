@@ -24,11 +24,11 @@ namespace bdg::genie {
  *
  * Attached (via `attr<ShaderParam>()`) by `material_asset::set_shader_name()`
  * to every field it synthesizes into `"shader_params"` for a `Custom`-usage
- * `shader_param_desc` slot (DESIGN.md's material/shader system section).
- * Lets render/tooling code reflect "which fields on this object are shader
- * inputs" without hardcoding field names -- the same role `DisplayName`/
- * `Description`/`Category` already play for other metadata, via the same
- * `bison::attribute`/`attr<T>()` extension point (no bison/wish change
+ * `shader_param_desc` slot (spec/03_assets/DESIGN.md's "Material shaders"
+ * section). Lets render/tooling code reflect "which fields on this object are
+ * shader inputs" without hardcoding field names -- the same role
+ * `DisplayName`/`Description`/`Category` already play for other metadata, via
+ * the same `bison::attribute`/`attr<T>()` extension point (no bison/wish change
  * needed).
  */
 class ShaderParam : public bison::attribute {
@@ -85,7 +85,7 @@ enum class ShaderParamUsage : int32_t {
  * A `shader_asset`'s `"params"` array's *order* defines both this slot's
  * position and the std140 uniform-block member order the geometry pass's
  * fragment shader is expected to declare its parameters in -- see
- * DESIGN.md's material/shader system section.
+ * spec/03_assets/DESIGN.md's "Material shaders" section.
  */
 class shader_param_desc : public bison::cloneable_dynamic<shader_param_desc> {
  public:
@@ -100,16 +100,17 @@ class shader_param_desc : public bison::cloneable_dynamic<shader_param_desc> {
  * material's own `"texture"`/`"normal_texture"`/`"depth_texture"` fields
  * first, at fixed sampler bindings 0/1/2 -- unconditionally, whether or not
  * a shader is assigned, matching the built-in fixed geometry shader's
- * existing contract exactly (DESIGN.md §12). `shader_texture_desc` entries
- * declare *further* samplers beyond those three, appended in order starting
- * at binding 3, each authored on the material via `"shader_textures"`.
+ * existing contract exactly (spec/07_rendering/DESIGN.md's "Geometry pass"
+ * section). `shader_texture_desc` entries declare *further* samplers beyond
+ * those three, appended in order starting at binding 3, each authored on the
+ * material via `"shader_textures"`.
  *
  * This fixed-then-custom split (rather than letting a shader freely reorder
  * or omit the standard three) is deliberate, not just simplicity: the
  * `web_deferred_renderer` backend's browser client is a fixed-function
  * WebGL2 program that always binds `texture_ids[0..2]` as albedo/normal/
  * depth (confirmed by inspection -- it has no dynamic per-material shader
- * compilation yet, DESIGN.md's material/shader system section), so
+ * compilation yet, spec/03_assets/DESIGN.md's "Material shaders" section), so
  * reordering or dropping those three would silently corrupt rendering
  * there; appending strictly after them keeps every material's baseline
  * appearance correct on both backends even where a shader's own custom
@@ -133,12 +134,12 @@ class shader_texture_desc : public bison::cloneable_dynamic<shader_texture_desc>
  *        as `"ShaderAsset"` in the `"genie"` bison namespace.
  *
  * Customizes only the deferred geometry pass's **fragment** stage --
- * DESIGN.md §12's vertex shader/vertex layout and 3-color-target +
- * depth-stencil output contract stay fixed and shared, so a material
- * shader's fragment source is compiled against (and must match the varying
- * interface of) the same built-in vertex shader every material already
- * uses. Has no effect on the forward render path or the shared lighting
- * pass. Fields (registered by `register_shader_asset()`):
+ * spec/07_rendering/DESIGN.md's "Geometry pass" section's vertex shader/vertex
+ * layout and 3-color-target + depth-stencil output contract stay fixed and
+ * shared, so a material shader's fragment source is compiled against (and must
+ * match the varying interface of) the same built-in vertex shader every
+ * material already uses. Has no effect on the forward render path or the shared
+ * lighting pass. Fields (registered by `register_shader_asset()`):
  *  - `"fragment_spv_path"` (`std::string`) -- path, relative to this
  *    manifest's own directory, to pre-compiled SPIR-V for
  *    `sdl3_gpu_renderer`'s fragment stage. The content author compiles this

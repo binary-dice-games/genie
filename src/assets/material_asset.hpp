@@ -29,24 +29,25 @@ namespace bdg::genie {
  *    an atlas image's normal/depth variants (if any) always live at the
  *    same UV rect as its albedo, on their own channel pages, so one name
  *    resolves all three. A name, not a `dynamic_ptr`, for the same reason
- *    `material_component::"material_name"` is (DESIGN.md §5) -- two
- *    materials referencing "the same atlas image" share the *atlas asset's*
- *    one cached instance, not independent copies.
+ *    `material_component::"material_name"` is (spec/04_scene_graph/DESIGN.md's
+ *    "Referencing assets from the scene tree" section) -- two materials
+ *    referencing "the same atlas image" share the *atlas asset's* one cached
+ *    instance, not independent copies.
  *  - `"r"`/`"g"`/`"b"`/`"a"` (`float`, default `1.0` each) -- tint applied
  *    over the texture.
  *  - `"shader_name"` (`std::string`, default `""`) -- lookup name of an
  *    optional `shader_asset` (resolved the same way `"material_name"` on
  *    `material_component` is), customizing the deferred geometry pass's
- *    fragment stage for this material (DESIGN.md's material/shader system
- *    section). Empty means the built-in fixed geometry shader, exactly
+ *    fragment stage for this material (spec/03_assets/DESIGN.md's "Material
+ *    shaders" section). Empty means the built-in fixed geometry shader, exactly
  *    today's behavior.
  *
  * Two further fields are instance-only -- deliberately **not** declared on
  * the registered class prototype (so they don't show up as a generic
  * `dynamic_ptr` field in the fixed-field iteration every other component/
  * asset field goes through; the Inspector reflects them itself, one level
- * in, per DESIGN.md's material/shader system section) -- synthesized and
- * kept in sync by `resolved_shader()`/`set_shader_name()`:
+ * in, per spec/03_assets/DESIGN.md's "Material shaders" section) -- synthesized
+ * and kept in sync by `resolved_shader()`/`set_shader_name()`:
  *  - `"shader_params"` (`dynamic_ptr` to an anonymous `dynamic`) -- one
  *    field per `Custom`-usage `shader_param_desc` the current shader
  *    declares, named after the slot, tagged `attr<ShaderParam>()`.
@@ -184,10 +185,9 @@ class material_asset : public asset {
   ///        @p shader's declared `Custom`-usage slots (or clears both to
   ///        empty if @p shader is `nullptr`), carrying forward same-named,
   ///        same-shaped values from whatever they held before -- see this
-  ///        file's class doc comment and DESIGN.md's material/shader system
-  ///        section for why a wholesale replace is used instead of
-  ///        removing individual stale fields (bison has no named-field
-  ///        erase).
+  ///        file's class doc comment and spec/03_assets/DESIGN.md's "Material
+  ///        shaders" section for why a wholesale replace is used instead of
+  ///        removing individual stale fields (bison has no named-field erase).
   void rebuild_shader_bindings(shader_asset* shader);
 
   std::shared_ptr<shader_asset> resolved_shader_;

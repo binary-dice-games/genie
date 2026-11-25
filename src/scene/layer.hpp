@@ -44,22 +44,23 @@ struct mesh_cell_ref {
  *    layer.
  *
  * A `layer` also owns a `quad_tree<mesh_cell_ref>` spatial index over
- * every mesh cell in its object subtree (DESIGN.md §7.2-7.3), keyed by
- * world-space AABB -- one entry per mesh cell, not per object. It is a
- * plain (non-serialized, non-`userdata`) C++ member, not stored in
- * `userdata`: `cloneable_dynamic<layer>::clone_ptr()`'s inherited
- * `clone_into()` only touches `dynamic`'s own state, so a cloned `layer`'s
- * quad tree starts out empty/unbuilt like any freshly-constructed `layer`
- * and rebuilds itself from the clone's own (independently cloned) objects
- * on first query -- no explicit `clone_ptr()` override needed, and no
+ * every mesh cell in its object subtree (spec/07_rendering/DESIGN.md's
+ * "Quad-tree culling" section), keyed by world-space AABB -- one entry per mesh
+ * cell, not per object. It is a plain (non-serialized, non-`userdata`) C++
+ * member, not stored in `userdata`: `cloneable_dynamic<layer>::clone_ptr()`'s
+ * inherited `clone_into()` only touches `dynamic`'s own state, so a cloned
+ * `layer`'s quad tree starts out empty/unbuilt like any freshly-constructed
+ * `layer` and rebuilds itself from the clone's own (independently cloned)
+ * objects on first query -- no explicit `clone_ptr()` override needed, and no
  * shared-tree aliasing hazard between the original and the clone.
  *
- * A `layer` similarly owns a per-component-class index (DESIGN.md's
- * "Component index" section), letting `for_each_component()` find every
- * attached instance of a component class directly instead of a caller
- * walking `for_each_descendant()` and calling `find_component()` on every
- * object. Same clone-safety reasoning as the quad tree above: a plain,
- * non-`userdata` C++ member that starts unbuilt and lazily rebuilds.
+ * A `layer` similarly owns a per-component-class index
+ * (spec/04_scene_graph/DESIGN.md's "Component index" section), letting
+ * `for_each_component()` find every attached instance of a component class
+ * directly instead of a caller walking `for_each_descendant()` and calling
+ * `find_component()` on every object. Same clone-safety reasoning as the quad
+ * tree above: a plain, non-`userdata` C++ member that starts unbuilt and lazily
+ * rebuilds.
  */
 class layer : public bison::cloneable_dynamic<layer> {
  public:
@@ -87,10 +88,11 @@ class layer : public bison::cloneable_dynamic<layer> {
 
   /// @brief Marks @p obj's own mesh cells, plus every descendant's in its
   ///        `"children"` subtree, dirty for the next `rebuild_quad_tree()`/
-  ///        `query()` call (DESIGN.md §7.3's dirty-propagation rule: a
-  ///        moved object's world transform change also invalidates every
-  ///        descendant's world AABB). Called by `pose_component`'s
-  ///        dedicated setters, not by plain field writes.
+  ///        `query()` call (the dirty-propagation rule in
+  ///        spec/07_rendering/DESIGN.md's "Quad-tree culling" section: a moved
+  ///        object's world transform change also invalidates every descendant's
+  ///        world AABB). Called by `pose_component`'s dedicated setters, not by
+  ///        plain field writes.
   void mark_dirty(object& obj);
 
   /// @brief Incrementally reinserts every dirty mesh cell (accumulated via
@@ -118,9 +120,10 @@ class layer : public bison::cloneable_dynamic<layer> {
   /// @brief Visits every object in this layer's subtree (all root objects
   ///        under `"objects"`, recursively through `"children"`),
   ///        regardless of whether it carries a `mesh_component`. Used by
-  ///        the deferred lighting pass (DESIGN.md §12) to collect
-  ///        `light_component`s, which -- unlike mesh cells -- are never
-  ///        inserted into this layer's quad-tree culling index.
+  ///        the deferred lighting pass (spec/07_rendering/DESIGN.md's "Lighting
+  ///        pass" section) to collect `light_component`s, which -- unlike mesh
+  ///        cells -- are never inserted into this layer's quad-tree culling
+  ///        index.
   void for_each_descendant(const std::function<void(object&)>& fn) const;
 
   /// @brief Visits every currently-attached instance of `Comp` (found by
@@ -161,9 +164,10 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        by `link_objects()` (every structural attach/reparent-in) and
   ///        by `object::set_component()`/`object::remove_component()` when
   ///        the edited object can find this layer via its owning-layer
-  ///        back-pointer. Coarse (whole-layer) by design -- see DESIGN.md's
-  ///        "Component index" section for why attach-side invalidation
-  ///        doesn't try to be precise the way `remove_subtree()` is.
+  ///        back-pointer. Coarse (whole-layer) by design -- see
+  ///        spec/04_scene_graph/DESIGN.md's "Component index" section for why
+  ///        attach-side invalidation doesn't try to be precise the way
+  ///        `remove_subtree()` is.
   void invalidate_component_index();
 
  private:
@@ -176,10 +180,10 @@ class layer : public bison::cloneable_dynamic<layer> {
 
   using entry_id = quad_tree<mesh_cell_ref>::id_t;
 
-  // A world-space bound generous enough for any genie scene (DESIGN.md
-  // doesn't specify a scene size limit); entries falling outside it are
-  // still handled correctly (just stored at the root node), so this is a
-  // performance tuning knob, not a correctness requirement.
+  // A world-space bound generous enough for any genie scene
+  // (spec/04_scene_graph/DESIGN.md doesn't specify a scene size limit); entries
+  // falling outside it are still handled correctly (just stored at the root
+  // node), so this is a performance tuning knob, not a correctness requirement.
   static constexpr float kWorldExtent = 1'000'000.0f;
 
   quad_tree<mesh_cell_ref> quad_tree_{rect{{-kWorldExtent, -kWorldExtent}, {kWorldExtent, kWorldExtent}}};
@@ -198,12 +202,12 @@ class layer : public bison::cloneable_dynamic<layer> {
     component* comp = nullptr;
   };
 
-  // Component-type index (DESIGN.md's "Component index" section): class key
-  // -> every currently-attached instance of that class in this layer's
-  // subtree. Unlike the quad tree above, invalidation is wholesale, not
-  // per-object -- a component add/remove is a much rarer, coarser-grained
-  // event than the per-frame position edits the quad tree's dirty-object
-  // set is tuned for.
+  // Component-type index (spec/04_scene_graph/DESIGN.md's "Component index"
+  // section): class key -> every currently-attached instance of that class in
+  // this layer's subtree. Unlike the quad tree above, invalidation is
+  // wholesale, not per-object -- a component add/remove is a much rarer,
+  // coarser-grained event than the per-frame position edits the quad tree's
+  // dirty-object set is tuned for.
   std::unordered_map<bison::key_t, std::vector<component_entry>, bison::key_t, bison::key_t> component_index_;
   bool component_index_built_ = false;
 };

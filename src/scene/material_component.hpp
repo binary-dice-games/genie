@@ -30,8 +30,9 @@ namespace bdg::genie {
  * `dynamic_ptr` field would break that: bison's `dynamic_ptr` is owned by
  * whatever `dynamic` holds it, so (de)serializing or `clone_ptr()`-ing a
  * `material_component` would produce its own private copy of the material
- * instead of a shared reference. See DESIGN.md §5, "Referencing assets from
- * the scene tree," for the general rule this follows.
+ * instead of a shared reference. See spec/04_scene_graph/DESIGN.md's
+ * "Referencing assets from the scene tree" section for the general rule this
+ * follows.
  *
  * `resolved_material()` resolves the name to the actual `material_asset`
  * lazily, caching the result in a non-serialized, non-cloned C++ member

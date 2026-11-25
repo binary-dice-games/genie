@@ -394,7 +394,8 @@ void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic
   // scoped lock). Dispatching from inside a *render* function instead (e.g.
   // render_viewport()) would self-deadlock: the render loop holds this same
   // session's wlock for the whole render pass, and the subscribed handler
-  // needs to re-acquire it to rebuild ui_objects -- see DESIGN.md.
+  // needs to re-acquire it to rebuild ui_objects -- see
+  // spec/09_editor/DESIGN.md's "Event delivery is enqueue-only" section.
   if (em)
     em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key});
 }
@@ -659,7 +660,7 @@ void hierarchy_window::on_btn_remove_clicked(context& gs) {
 
   // Skip a selected row that's a descendant of another *selected* row: its
   // ancestor's own remove_object_command already deletes the whole subtree
-  // (DESIGN.md: "Remove deletes the selected row and its subtree"), so
+  // (spec/09_editor/DESIGN.md's "Reparenting via drag-and-drop" section), so
   // removing it again separately would try to resolve an object that's
   // already gone. rows_ is a DFS pre-order walk, so a row's subtree is
   // exactly the contiguous run after it with greater depth -- same property

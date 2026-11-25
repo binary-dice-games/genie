@@ -322,7 +322,8 @@ void audio_manager::tick(scene& sc) {
   // listener_count > 1: the first one found (in layer/traversal order --
   // scene::for_each_component() preserves the same order the old
   // for_each_layer_ordered()/for_each_descendant() walk produced) wins;
-  // extras are silently ignored -- see DESIGN.md §13.4.
+  // extras are silently ignored -- see spec/10_audio/DESIGN.md's
+  // "`audio_listener`" section.
   (void)listener_count;
 
   if (listener_obj) {
@@ -454,7 +455,7 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
   }
 }
 
-// ── video playback support (DESIGN.md §21) ─────────────────────────────────────
+// ── video playback support (spec/16_video/DESIGN.md) ────────────────────────
 
 audio_manager::video_audio_handle audio_manager::start_video_audio(
     key_t id, pcm_sample_format format, std::uint32_t channels, std::uint32_t sample_rate) {
@@ -606,8 +607,9 @@ void audio_manager::play_music(const std::string& sound_name, float volume, std:
 
 void audio_manager::crossfade_to(const std::string& sound_name, float volume, std::uint32_t duration_ms) {
   // A crossfade already in progress is torn down immediately rather than
-  // queued -- a deliberate simplification (DESIGN.md §13.5), not a
-  // requirement this design couldn't otherwise meet.
+  // queued -- a deliberate simplification (spec/10_audio/DESIGN.md's
+  // "`audio_manager`" section), not a requirement this design couldn't
+  // otherwise meet.
   if (impl_->music_fading_out) {
     ma_sound_uninit(&impl_->music_fading_out->sound);
     impl_->music_fading_out.reset();

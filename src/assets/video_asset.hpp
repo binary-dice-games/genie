@@ -21,10 +21,10 @@ namespace bdg::genie {
  * `sound_asset::load_contents()`'s exact division of labor), not a real
  * FFmpeg demux: the actual, expensive decoder resources (`AVFormatContext`/
  * `AVCodecContext`) are created later, lazily, by whichever decode thread
- * actually plays this video (`video_manager`, DESIGN.md §21), never on
- * `asset_manager`'s background worker. Like `sound_asset`, this asset holds
- * no plain-C++ "resolved handle" member of its own -- `video_manager` owns
- * all live decode/playback state itself.
+ * actually plays this video (`video_manager`, spec/16_video/DESIGN.md), never
+ * on `asset_manager`'s background worker. Like `sound_asset`, this asset holds
+ * no plain-C++ "resolved handle" member of its own -- `video_manager` owns all
+ * live decode/playback state itself.
  */
 class video_asset : public asset {
  public:

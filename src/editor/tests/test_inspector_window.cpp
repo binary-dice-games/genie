@@ -62,16 +62,16 @@ std::vector<std::string> split_lines(const std::string& s) {
 
 // A throwaway component class carrying one dynamic_ptr field, registered
 // only so these tests can exercise wish::object_inspector's DropTarget
-// dispatch branch (spec/09_editor/DESIGN.md §12.3) against a real registered
-// component -- no shipped component has a direct dynamic_ptr field today
-// (material_component references a MaterialAsset by name-lookup string, not
-// by direct reference). Tagged DropTarget("GenieAsset") to match what a
-// real genie asset-reference field declaration now needs (see
-// material_asset.hpp's own texture-field tagging) -- without it,
-// object_inspector renders a read-only reference Button, not a drop
-// target. Safe to call more than once (dynamic::addClass() returns false,
-// not throwing, on a duplicate registration -- see register_asset()'s own
-// doc comment).
+// dispatch branch (spec/09_editor/DESIGN.md's "Asset/material field editing"
+// section) against a real registered component -- no shipped component has a
+// direct dynamic_ptr field today (material_component references a MaterialAsset
+// by name-lookup string, not by direct reference). Tagged
+// DropTarget("GenieAsset") to match what a real genie asset-reference field
+// declaration now needs (see material_asset.hpp's own texture-field tagging) --
+// without it, object_inspector renders a read-only reference Button, not a drop
+// target. Safe to call more than once (dynamic::addClass() returns false, not
+// throwing, on a duplicate registration -- see register_asset()'s own doc
+// comment).
 void register_test_drop_component() {
   auto proto = dynamic_ptr{"TestDropComponent"_key, {}};
   proto->addField(
@@ -296,9 +296,10 @@ class InspectorWindowTest : public test::GenieSessionTest {
   // Drains editor_manager's enqueued events through the window's own
   // on_event()-triggered dispatch(), since (like hierarchy_window)
   // InspectorWindow only dispatches as a side effect of one of its own
-  // widget events firing -- see spec/09_editor/DESIGN.md's "Draining" section.
-  // The header Label's own widget_id with a bogus event name matches no
-  // routing branch, so this is a pure pump with no side effect of its own.
+  // widget events firing -- see spec/09_editor/DESIGN.md's "Event delivery is
+  // enqueue-only" section. The header Label's own widget_id with a bogus event
+  // name matches no routing branch, so this is a pure pump with no side effect
+  // of its own.
   void pump() {
     fire("vbox.header", "noop"_key);
   }
@@ -493,7 +494,7 @@ TEST_F(InspectorWindowTest, EditingTheObjectsOwnNameFieldGoesThroughSetFieldComm
 
 TEST_F(InspectorWindowTest, FieldsStayVisibleAfterAFieldEditRebuild) {
   // Component sections have no collapse/expand state (see
-  // spec/09_editor/DESIGN.md's "No collapse/expand for component sections"
+  // spec/09_editor/DESIGN.md's "Component sections have no collapse/expand"
   // section) -- every field is always shown, so a full sections rebuild
   // (e.g. the one triggered by editing a field) must never make an
   // unrelated field disappear.
@@ -692,7 +693,9 @@ TEST_F(InspectorWindowTest, AnEmptyClassPayloadDoesNothing) {
   dynamic payload;
   payload["payload"_key] = std::string{"|textures/x.png"}; // no class before '|' -- AssetWindow's
                                                             // convention for a non-image, non-
-                                                            // assignable file (DESIGN.md §12.2).
+                                                            // assignable file (see
+                                                            // spec/09_editor/DESIGN.md's
+                                                            // "Thumbnails and drag payload").
   fire_on(field, "dropped"_key, std::move(payload));
 
   EXPECT_EQ(ctx_->editor_manager->can_undo(), could_undo_before);
@@ -733,8 +736,9 @@ TEST_F(InspectorWindowTest, DroppingOntoAFieldWithAnExistingValueReplacesIt) {
   EXPECT_EQ((*comp)["asset_ref"_key].as<dynamic_ptr>().get(), static_cast<dynamic*>(loaded_b.get()));
 }
 
-// ── Material drilling (DESIGN.md §16.7 / spec/09_editor/DESIGN.md §12.3's
-//    previously-open "Inspector never drills into a referenced asset" gap)
+// ── Material drilling (spec/09_editor/DESIGN.md's "Asset/material field
+//    editing" section, closing the previously-open "Inspector never drills into
+//    a referenced asset" gap)
 
 TEST_F(InspectorWindowTest, SelectingAnObjectWithAMaterialShowsTheMaterialsOwnFields) {
   auto created = create_object_with_material("A", "materials/hero.mat");

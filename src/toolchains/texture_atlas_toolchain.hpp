@@ -3,8 +3,9 @@
  * @file texture_atlas_toolchain.hpp
  * @brief genie::toolchains::texture_atlas_toolchain -- packs a directory of
  *        loose per-image-per-channel source PNGs into a small number of
- *        texture atlas pages (DESIGN.md's rendering-pipeline-optimization
- *        section), registered under the name `"texture_atlas"`.
+ *        texture atlas pages (spec/13_asset_toolchains/DESIGN.md's
+ *        "`texture_atlas_toolchain`" section), registered under the name
+ *        `"texture_atlas"`.
  */
 #pragma once
 

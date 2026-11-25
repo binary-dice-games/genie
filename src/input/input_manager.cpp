@@ -191,11 +191,12 @@ struct input_manager::impl {
     // renderer (or no renderer at all, e.g. a headless test) already
     // initialized these subsystems -- mirrors audio_manager's device-less
     // degradation rather than throwing when no real input hardware/display
-    // is available (DESIGN.md §13.1's precedent). SDL_INIT_SENSOR is
-    // folded into the same combined flag as SDL_INIT_GAMEPAD already was
-    // -- if it fails on some CI image while events/gamepad would have
-    // succeeded alone, sdl_available degrades everything to the safe
-    // no-op path together, the same risk already accepted for gamepad.
+    // is available (the precedent in spec/10_audio/DESIGN.md's "Library:
+    // miniaudio" section). SDL_INIT_SENSOR is folded into the same combined
+    // flag as SDL_INIT_GAMEPAD already was -- if it fails on some CI image
+    // while events/gamepad would have succeeded alone, sdl_available degrades
+    // everything to the safe no-op path together, the same risk already
+    // accepted for gamepad.
     sdl_available = SDL_InitSubSystem(SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR);
   }
 
@@ -286,7 +287,8 @@ struct input_manager::impl {
     analog[key_t{"mouse_y"}] = my;
 
     // Only the first connected gamepad is sampled in v1 -- no per-device
-    // source_id/local-multiplayer scoping (DESIGN.md §15's open items).
+    // source_id/local-multiplayer scoping (spec/12_input/DESIGN.md's "Known
+    // limitations" section).
     int gp_count = 0;
     SDL_JoystickID* ids = SDL_GetGamepads(&gp_count);
     SDL_Gamepad* gp = nullptr;
@@ -365,9 +367,10 @@ struct input_manager::impl {
   // assigns each touch in @p touches a stable touch0..touch3 slot (first-
   // seen-first-slot; a slot's id is released the tick its touch disappears
   // from @p touches), writes the resulting touchN_down/x/y controls, and
-  // stashes @p touches itself for the gesture recognizer (DESIGN.md's
-  // multitouch section) -- unfiltered by slot availability, since pinch/
-  // rotate only ever need 2 fingers, comfortably under kMaxTouchSlots.
+  // stashes @p touches itself for the gesture recognizer
+  // (spec/12_input/DESIGN.md's "Multitouch, accelerometer, and gestures"
+  // section) -- unfiltered by slot availability, since pinch/rotate only ever
+  // need 2 fingers, comfortably under kMaxTouchSlots.
   void apply_touch_points(const std::vector<touch_point>& touches) {
     current_touches = touches;
 
@@ -494,8 +497,9 @@ struct input_manager::impl {
     y = std::clamp(y, -1.0f, 1.0f);
     // Deadzone applied to the composite vector's length (matches Unity's
     // 2D-composite deadzone behavior), not per-axis. No diagonal-magnitude
-    // normalization in v1 -- an open item (DESIGN.md §15.7): a diagonal
-    // WASD press resolves to (±1,±1), length ~1.41, not a unit vector.
+    // normalization in v1 -- a known limitation (spec/12_input/DESIGN.md's
+    // "Known limitations" section): a diagonal WASD press resolves to (±1,±1),
+    // length ~1.41, not a unit vector.
     if (std::sqrt(x * x + y * y) < deadzone)
       x = y = 0.0f;
     out.value_x = x;

@@ -29,7 +29,8 @@ using audio_manager_ptr = std::shared_ptr<audio_manager>;
 
 /**
  * @brief Per-session singleton owning the session's miniaudio engine and
- * driving all audio playback (DESIGN.md §13.5).
+ * driving all audio playback (spec/10_audio/DESIGN.md's "`audio_manager`"
+ * section).
  *
  * Registered as `"__GenieAudioManager"` in the `"genie"` bison namespace.
  * One instance is created per session (mirrors `asset_manager`/
@@ -53,21 +54,21 @@ using audio_manager_ptr = std::shared_ptr<audio_manager>;
  * audio hardware, or a headless/CI machine), the engine is re-initialized
  * in miniaudio's `noDevice` mode instead of throwing -- mixing still runs
  * internally, it's simply never audible. This is both the mechanism that
- * makes a `--renderer web` session's `audio_manager` a safe no-op (DESIGN.md
- * §13.1) and the mechanism that makes this class's own tests runnable
- * without real audio hardware: `audio_manager` never inspects which
- * renderer is active, it just degrades automatically whenever no real
- * device is available.
+ * makes a `--renderer web` session's `audio_manager` a safe no-op
+ * (spec/10_audio/DESIGN.md's "Library: miniaudio" section) and the mechanism
+ * that makes this class's own tests runnable without real audio hardware:
+ * `audio_manager` never inspects which renderer is active, it just degrades
+ * automatically whenever no real device is available.
  *
  * **Per-frame tick.** `tick()` is called once per loaded scene per frame,
  * from `update_session()` (`src/imgui/genie_ui_renderer.cpp`) -- genie's
- * only real per-frame hook (DESIGN.md §13.5 explains why `event_manager`'s
- * `"scene_will_render"`/`"scene_rendered"` channels cannot substitute). It
- * discovers the scene's
- * `audio_listener` (if any), pushes its position/direction/volume, walks
- * every `audio_source`, drives each one's play/pause/stop/restart state
- * machine against this manager's own id-keyed live-sound map, and evicts
- * any previously-tracked object no longer present in the scene.
+ * only real per-frame hook (spec/10_audio/DESIGN.md's "`audio_manager`" section
+ * explains why `event_manager`'s `"scene_will_render"`/`"scene_rendered"`
+ * channels cannot substitute). It discovers the scene's `audio_listener` (if
+ * any), pushes its position/direction/volume, walks every `audio_source`,
+ * drives each one's play/pause/stop/restart state machine against this
+ * manager's own id-keyed live-sound map, and evicts any previously-tracked
+ * object no longer present in the scene.
  *
  * **Threading.** `tick()` always runs on the single render thread every
  * session's rendering shares. `play_music()`/`crossfade_to()`/
@@ -123,7 +124,8 @@ class audio_manager : public bison::dynamic {
    *        Equivalent to `play_music()` if nothing is currently playing.
    *        If a previous crossfade's fade-out was still in progress, it is
    *        torn down immediately rather than queued (a deliberate
-   *        simplification -- see DESIGN.md §13.5).
+   *        simplification -- see spec/10_audio/DESIGN.md's "`audio_manager`"
+   *        section).
    * @param sound_name   Lookup name, same convention as `play_music()`.
    * @param volume       The new track's target volume once faded in.
    * @param duration_ms  Crossfade duration.
@@ -154,7 +156,7 @@ class audio_manager : public bison::dynamic {
   ///        changes into the underlying engine.
   vec2 debug_source_position(bison::key_t id) const;
 
-  // ── Video playback support (DESIGN.md §21) ─────────────────────────────
+  // ── Video playback support (spec/16_video/DESIGN.md) ──────────────────────
   //
   // video_manager decodes a video's audio track on its own decode thread
   // and needs it played back spatialized, in sync with the video's decoded

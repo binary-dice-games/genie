@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 //
-// web_deferred_renderer tests (DESIGN.md §12.10).
+// web_deferred_renderer tests (spec/07_rendering/DESIGN.md's
+// "`web_deferred_renderer`" section).
 //
 // Split in two groups:
 //   - Lifecycle tests actually call setup()/teardown() (a real civetweb
@@ -16,10 +17,10 @@
 //     no-ops with no connected client and no server_ at all) -- that's
 //     covered by web_gbuffer_protocol's own round-trip tests
 //     (test_web_gbuffer_protocol.cpp) plus the manual/automation-driven
-//     `--renderer web_deferred` verification (DESIGN.md §12.10's
-//     verification section), the same split wish's own web_renderer tests
-//     draw between EncodeFrame_* (pure codec) and the WS-handshake-based
-//     end-to-end tests.
+//     `--renderer web_deferred` verification (spec/07_rendering/DESIGN.md's
+//     "`web_deferred_renderer`" section), the same split wish's own
+//     web_renderer tests draw between EncodeFrame_* (pure codec) and the
+//     WS-handshake-based end-to-end tests.
 //
 // Only built when GENIE_ENABLE_WEB_DEFERRED is ON (src/render/tests/CMakeLists.txt).
 #include <gtest/gtest.h>

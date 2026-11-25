@@ -73,7 +73,7 @@ class context;
  * ## Multi-selection
  *
  * `row_selected`'s payload now carries `ctrl`/`shift` (wish's `Table`, see
- * its own DESIGN.md-adjacent doc comment). A plain click calls
+ * its own doc comment). A plain click calls
  * `editor_manager::select()` (replace-with-one, as before); ctrl-click calls
  * `toggle_selection()`; shift-click range-selects from `last_selected_row_`
  * (the last row acted on by a plain or ctrl click -- not moved by a

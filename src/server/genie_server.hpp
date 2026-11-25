@@ -23,13 +23,13 @@ namespace bdg::genie {
  * @brief Hosts genie sessions behind a bison RMI transport, on top of
  *        `wish::server`.
  *
- * The server half of every genie application (DESIGN.md "Architectural
- * decisions"): it owns the renderer, the per-session `genie::context` (scene
- * graph plus one manager per gameplay subsystem) and every registered genie
- * class. Application logic lives in a `genie::client` connected over any
- * bison transport -- the `genie` app uses an in-process
- * `memory_server_transport`, the same layout wish's own single-binary apps
- * use (`examples/common/example_app.cpp`).
+ * The server half of every genie application
+ * (spec/01_core_architecture/DESIGN.md's "Architectural decisions" section): it
+ * owns the renderer, the per-session `genie::context` (scene graph plus one
+ * manager per gameplay subsystem) and every registered genie class. Application
+ * logic lives in a `genie::client` connected over any bison transport -- the
+ * `genie` app uses an in-process `memory_server_transport`, the same layout
+ * wish's own single-binary apps use (`examples/common/example_app.cpp`).
  *
  * On top of `wish::server` this adds:
  *  - genie class registration (`register_engine_classes()`) in `start()`;

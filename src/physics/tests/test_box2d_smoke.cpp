@@ -1,11 +1,12 @@
 // MIT License © 2026 Binary Dice Games
-// Smoke test for the vendored Box2D dependency itself (DESIGN.md §14) --
-// not genie::physics_manager, which doesn't exist yet at this step.
-// Reproduces https://box2d.org/documentation/hello.html's classic ground +
-// falling box example directly against the vendored headers, using Box2D's
-// own Y-up gravity convention ({0, -10}) unmodified -- physics_manager's
-// own Y-down flip (DESIGN.md §14.4) is a genie-level concern, not something
-// this test needs to reproduce.
+// Smoke test for the vendored Box2D dependency itself
+// (spec/11_physics/DESIGN.md) -- not genie::physics_manager, which doesn't
+// exist yet at this step. Reproduces
+// https://box2d.org/documentation/hello.html's classic ground + falling box
+// example directly against the vendored headers, using Box2D's own Y-up gravity
+// convention ({0, -10}) unmodified -- physics_manager's own Y-down flip
+// (spec/11_physics/DESIGN.md's "`physics_manager`" section) is a genie-level
+// concern, not something this test needs to reproduce.
 #include <gtest/gtest.h>
 
 #include <box2d/box2d.h>

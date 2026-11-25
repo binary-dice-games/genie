@@ -15,11 +15,11 @@ namespace bdg::genie {
  * `Viewport` is a `wish`-namespace class -- not a `"genie"`-namespace one --
  * because bison's class registry is strictly single-namespace: a class
  * registered with a parent from a different namespace silently fails to
- * inherit that parent's fields/methods (see DESIGN.md §6). Registering in
- * `"wish"` with parent `"Element"_key` lets `Viewport` inherit
- * `visible`/`children`/`order`/`font_path`/`font_size` exactly like every
- * built-in wish widget, and be instantiated as the same `bdg::wish::ui_element`
- * C++ type they all share.
+ * inherit that parent's fields/methods (see spec/06_viewport/DESIGN.md's
+ * "Namespace" section). Registering in `"wish"` with parent `"Element"_key`
+ * lets `Viewport` inherit `visible`/`children`/`order`/`font_path`/`font_size`
+ * exactly like every built-in wish widget, and be instantiated as the same
+ * `bdg::wish::ui_element` C++ type they all share.
  *
  * Fields (beyond those inherited from `Element`):
  *  - `"scene"` (`std::string`) -- name of the scene to render, looked up via
@@ -33,11 +33,12 @@ namespace bdg::genie {
  *    `render_viewport()` (Step 12).
  *  - `"render_mode"` (`key_t`, default `"Deferred"_key`) -- `"Deferred"_key`
  *    (G-buffer + lighting pass; requires a renderer implementing
- *    `genie::deferred_capable_renderer`, see DESIGN.md §12) or `"Forward"_key`
- *    (classic textured-quad draw list). A `"Deferred"` viewport rendered by
- *    a renderer that doesn't implement that interface is a safe no-op
- *    (reserves layout space, draws nothing), the same contract
- *    `render_viewport()` already has for a headless renderer.
+ *    `genie::deferred_capable_renderer`, see spec/07_rendering/DESIGN.md's
+ *    "Deferred pipeline" section) or `"Forward"_key` (classic textured-quad
+ *    draw list). A `"Deferred"` viewport rendered by a renderer that doesn't
+ *    implement that interface is a safe no-op (reserves layout space, draws
+ *    nothing), the same contract `render_viewport()` already has for a headless
+ *    renderer.
  *
  * Must be called after `wish::registry::register_all()` so `"Element"_key`
  * already exists -- `register_engine_classes()` (`genie_registry.cpp`) calls

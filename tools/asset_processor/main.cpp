@@ -2,10 +2,10 @@
 /**
  * @file main.cpp
  * @brief genie-asset-processor -- CLI entry point for genie's build-time
- *        asset baking pipeline (DESIGN.md §17): scans a source-asset tree
- *        for `.meta` files, bakes each stale one via its named toolchain
- *        (`src/toolchains/toolchain.hpp`) on a thread pool, and skips
- *        anything already up to date via a persisted cache.
+ *        asset baking pipeline (spec/13_asset_toolchains/DESIGN.md): scans a
+ *        source-asset tree for `.meta` files, bakes each stale one via its
+ *        named toolchain (`src/toolchains/toolchain.hpp`) on a thread pool, and
+ *        skips anything already up to date via a persisted cache.
  *
  * Run automatically as part of a normal `cmake --build` (see the top-level
  * `CMakeLists.txt`'s `genie_assets` target); also runnable by hand while

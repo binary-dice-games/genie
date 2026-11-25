@@ -2,8 +2,9 @@
 /**
  * @file genie_shaders.hpp
  * @brief Accessors for the deferred rendering pipeline's embedded SPIR-V
- *        shader bytecode (DESIGN.md §12), compiled at build time from
- *        src/imgui/shaders/*.glsl by cmake/CompileShader.cmake.
+ *        shader bytecode (spec/07_rendering/DESIGN.md's "Shaders" section),
+ *        compiled at build time from src/imgui/shaders/*.glsl by
+ *        cmake/CompileShader.cmake.
  *
  * Only compiled/linked when GENIE_ENABLE_SDL3_GPU is ON (requires `glslc`).
  * `render_viewport_deferred()` (genie_ui_renderer.cpp) only calls these

@@ -128,7 +128,8 @@ class object : public bison::cloneable_dynamic<object> {
   ///        @p class_key. This is the only supported way to detach a
   ///        single component (as opposed to removing the whole object) --
   ///        mutating the `"components"` collection directly instead would
-  ///        leave the owning `layer`'s component index (DESIGN.md) stale.
+  ///        leave the owning `layer`'s component index
+  ///        (spec/04_scene_graph/DESIGN.md's "Component index" section) stale.
   void remove_component(bison::key_t class_key);
 
   /// @brief Attach or replace a named child object, linking its subtree's

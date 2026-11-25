@@ -3,7 +3,8 @@
  * @file deferred_renderer.hpp
  * @brief genie::deferred_capable_renderer -- a small, genie-owned interface
  *        for a multi-target GPU render pass, implemented by any renderer
- *        backend capable of deferred rendering (DESIGN.md §12).
+ *        backend capable of deferred rendering (spec/07_rendering/DESIGN.md's
+ *        "`deferred_capable_renderer`" section).
  */
 #pragma once
 
@@ -45,20 +46,23 @@ struct gpu_vertex_attr {
 /// @brief One shader stage's bytecode and resource counts.
 struct gpu_shader_desc {
   enum class shader_stage { vertex, fragment } stage = shader_stage::vertex;
-  std::vector<uint8_t> bytecode; ///< SPIR-V, for `sdl3_gpu_renderer` (DESIGN.md §12).
-  /// GLSL ES 300 source, for `web_deferred_renderer` (DESIGN.md §12.10).
-  /// Empty for a backend that doesn't need it (e.g. `sdl3_gpu_renderer`
-  /// reads only `bytecode`). A caller building one `gpu_pipeline_desc` for
-  /// use across multiple backends -- see `geometry_pipeline_desc()`/
-  /// `lighting_pipeline_desc()` in genie_ui_renderer.cpp -- populates
-  /// whichever of `bytecode`/`glsl_es300_source`/`glsl_desktop_source` each
-  /// enabled backend needs; each backend's `create_gpu_pipeline()` reads
-  /// only its own field.
+  /// SPIR-V, for `sdl3_gpu_renderer` (spec/07_rendering/DESIGN.md's "Shaders"
+  /// section).
+  std::vector<uint8_t> bytecode;
+  /// GLSL ES 300 source, for `web_deferred_renderer`
+  /// (spec/07_rendering/DESIGN.md's "`web_deferred_renderer`" section). Empty
+  /// for a backend that doesn't need it (e.g. `sdl3_gpu_renderer` reads only
+  /// `bytecode`). A caller building one `gpu_pipeline_desc` for use across
+  /// multiple backends -- see
+  /// `geometry_pipeline_desc()`/`lighting_pipeline_desc()` in
+  /// genie_ui_renderer.cpp -- populates whichever of
+  /// `bytecode`/`glsl_es300_source`/`glsl_desktop_source` each enabled backend
+  /// needs; each backend's `create_gpu_pipeline()` reads only its own field.
   std::string glsl_es300_source;
   /// Desktop GLSL (`#version 330 core`) source, for `sdl3_gl_renderer`
-  /// (DESIGN.md §12). Empty for a backend that doesn't need it. See
-  /// `glsl_es300_source`'s doc comment above for the shared multi-backend
-  /// population pattern.
+  /// (spec/07_rendering/DESIGN.md's "`sdl3_gl_renderer`" section). Empty for a
+  /// backend that doesn't need it. See `glsl_es300_source`'s doc comment above
+  /// for the shared multi-backend population pattern.
   std::string glsl_desktop_source;
   std::string entry_point = "main";
   uint32_t sampler_count = 0;        ///< Bound textures this stage reads.
@@ -187,12 +191,12 @@ class deferred_capable_renderer {
   /**
    * @brief Allocates a new, persistent @p width x @p height RGBA8 texture
    *        for repeated CPU-side updates -- video_manager's decoded video
-   *        frames (DESIGN.md §21) are this primitive's motivating use case:
-   *        created once per playing video, then rewritten every frame via
-   *        `update_dynamic_texture()` rather than recreated. Deliberately a
-   *        raw-pixel primitive distinct from both `get_or_load_texture()`
-   *        (file-path-keyed, immutable once loaded) and
-   *        `create_solid_texture()` (also raw-pixel, but 1x1 and
+   *        frames (spec/16_video/DESIGN.md's "Renderer integration" section)
+   *        are this primitive's motivating use case: created once per playing
+   *        video, then rewritten every frame via `update_dynamic_texture()`
+   *        rather than recreated. Deliberately a raw-pixel primitive distinct
+   *        from both `get_or_load_texture()` (file-path-keyed, immutable once
+   *        loaded) and `create_solid_texture()` (also raw-pixel, but 1x1 and
    *        content-keyed/cached forever, never updated after creation).
    * @return An opaque handle for `update_dynamic_texture()`/
    *         `dynamic_texture_handle()`/`destroy_dynamic_texture()`.

@@ -1,7 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file quad_tree.hpp
- * @brief Generic AABB-keyed spatial index (see DESIGN.md §7.2).
+ * @brief Generic AABB-keyed spatial index (see spec/07_rendering/DESIGN.md's
+ * "Quad-tree culling" section).
  */
 #pragma once
 
@@ -20,10 +21,10 @@ namespace bdg::genie {
 /**
  * @brief Generic AABB-keyed spatial index, not tied to any particular
  * payload type. This iteration's only consumer is `layer`'s per-mesh-cell
- * culling index (DESIGN.md §7.3), but later iterations (whole-object
- * culling, collision broad-phase) are meant to reuse this same type rather
- * than growing bespoke trees -- hence the `T` payload template rather than
- * a scene-specific `mesh_cell_ref` baked in here.
+ * culling index (spec/07_rendering/DESIGN.md's "Quad-tree culling" section),
+ * but later iterations (whole-object culling, collision broad-phase) are meant
+ * to reuse this same type rather than growing bespoke trees -- hence the `T`
+ * payload template rather than a scene-specific `mesh_cell_ref` baked in here.
  *
  * A loose quadtree: `insert()` descends from the root while the inserted
  * AABB fits entirely within one child quadrant, stopping (and storing the
@@ -102,7 +103,7 @@ class quad_tree {
   };
 
   /// @brief Quadrant 0..3 = upper-left, upper-right, lower-left,
-  ///        lower-right, matching DESIGN.md §7.2's A/B/C/D naming.
+  ///        lower-right (A/B/C/D).
   static rect quadrant_bounds(const rect& parent, int quadrant) {
     vec2 center{(parent.min.x + parent.max.x) * 0.5f, (parent.min.y + parent.max.y) * 0.5f};
     switch (quadrant) {

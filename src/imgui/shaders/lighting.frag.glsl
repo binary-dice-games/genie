@@ -1,7 +1,8 @@
 #version 450
 // MIT License © 2026 Binary Dice Games
 //
-// Deferred rendering lighting pass -- fragment shader (DESIGN.md §12).
+// Deferred rendering lighting pass -- fragment shader
+// (spec/07_rendering/DESIGN.md's "Lighting pass" section).
 //
 // Samples the geometry pass's three G-buffers and combines them with the
 // scene's light_components (packed into the uniform block below by

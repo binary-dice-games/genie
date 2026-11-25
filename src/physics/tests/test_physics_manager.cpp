@@ -1,9 +1,9 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::physics_manager (DESIGN.md §14.3). Uses debug_step() for
-// every deterministic behavioral assertion (fixed dt, no real sleeping --
-// see debug_step()'s doc comment) and only exercises tick() itself for a
-// basic "does not throw" sanity check, mirroring test_audio_manager.cpp's
-// AudioManagerTest fixture shape.
+// Tests for genie::physics_manager (spec/11_physics/DESIGN.md's
+// "`physics_manager`" section). Uses debug_step() for every deterministic
+// behavioral assertion (fixed dt, no real sleeping -- see debug_step()'s doc
+// comment) and only exercises tick() itself for a basic "does not throw" sanity
+// check, mirroring test_audio_manager.cpp's AudioManagerTest fixture shape.
 #include <gtest/gtest.h>
 
 #include "src/events/event_manager.hpp"
@@ -32,8 +32,9 @@ namespace {
 
 constexpr float kFixedDt = 1.0f / 60.0f;
 
-// genie's world is Y-down (DESIGN.md §14.4): physics_manager's default
-// world gravity is {0, +10}, so "down the screen" is +y.
+// genie's world is Y-down (spec/11_physics/DESIGN.md's "`physics_manager`"
+// section): physics_manager's default world gravity is {0, +10}, so "down the
+// screen" is +y.
 struct PhysicsManagerTest : public ::testing::Test {
   genie::event_manager_ptr events;
   genie::physics_manager_ptr physics;
@@ -72,9 +73,10 @@ struct PhysicsManagerTest : public ::testing::Test {
 
   // Attaches a per-instance "on_enter"/"on_exit" bison method to @p obj that
   // appends the event's "other_id" param to @p out -- the test-side half of
-  // the "registering a callback in the object" contract DESIGN.md §14.9
-  // describes (obj.addMethod(), not a class-level subclass, since a test has
-  // no reason to register a whole new bison class).
+  // the "registering a callback in the object" contract
+  // spec/11_physics/DESIGN.md's "Trigger volumes" section describes
+  // (obj.addMethod(), not a class-level subclass, since a test has no reason to
+  // register a whole new bison class).
   static void record_calls_on(genie::object& obj, bison::key_t method_name, std::vector<bison::key_t>& out) {
     obj.addMethod(
         method_name, method{[&out](dynamic&, const dynamic& p) -> dynamic {
@@ -227,7 +229,7 @@ TEST_F(PhysicsManagerTest, CollisionBeginFiresForBothObjectsWhenBodiesTouch) {
   EXPECT_TRUE(box_saw_ground);
 }
 
-// ── trigger events (DESIGN.md §14.9) ─────────────────────────────────────────
+// ── trigger events (spec/11_physics/DESIGN.md) ──────────────────────────────
 
 TEST_F(PhysicsManagerTest, TriggerEnterFiresOnEnterMethodAndEventOnBothSidesWhenAlreadyOverlapping) {
   auto [sc, lyr] = make_scene();
@@ -316,9 +318,10 @@ TEST_F(PhysicsManagerTest, TriggerVsTriggerOverlapNotifiesEachSideExactlyOnce) {
 
   // Two trigger-only objects overlapping each other: Box2D's sensor system
   // runs each sensor's own query independently, so this produces *two* raw
-  // b2SensorBeginTouchEvent entries for the same overlap (DESIGN.md §14.9) --
-  // physics_manager must still only call on_enter/send "trigger_enter" once
-  // per side, not twice.
+  // b2SensorBeginTouchEvent entries for the same overlap
+  // (spec/11_physics/DESIGN.md's "Trigger volumes" section) -- physics_manager
+  // must still only call on_enter/send "trigger_enter" once per side, not
+  // twice.
   auto a = make_object_with_pose("A", 0.0f, 0.0f);
   add_trigger(*a);
   lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(a)});

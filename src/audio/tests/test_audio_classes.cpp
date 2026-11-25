@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 // Tests for sound_asset, audio_source, and audio_listener -- the plain-data
-// classes of genie's audio subsystem (DESIGN.md §13). audio_manager's own
-// behavior is tested separately in test_audio_manager.cpp.
+// classes of genie's audio subsystem (spec/10_audio/DESIGN.md). audio_manager's
+// own behavior is tested separately in test_audio_manager.cpp.
 #ifndef _USE_MATH_DEFINES
 #define _USE_MATH_DEFINES // M_PI on MSVC
 #endif
