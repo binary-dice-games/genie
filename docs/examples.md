@@ -36,6 +36,21 @@ overlapping "Tree"/"Character" quad pair whose per-pixel depth/normal textures
 resolve via a real depth test (`spec/07_rendering/DESIGN.md`'s "Geometry pass"
 section) rather than draw order.
 
+### In a browser (WebAssembly)
+
+The same app, server and client included, compiled to WebAssembly (see
+[building.md](building.md#webassembly-browser-build)):
+
+```sh
+cmake --preset wasm && cmake --build build-wasm --target genie
+python3 tools/wasm/serve.py build-wasm/app --port 8000
+# then open http://127.0.0.1:8000/genie.html
+```
+
+Flags go in the URL's query string: `genie.html?width=1600&height=900`
+runs it with `--width=1600 --height=900`. Audio starts after the first
+click or key press (browsers keep it suspended until then).
+
 ### Flags
 
 | Flag | Default | Description |
@@ -44,7 +59,7 @@ section) rather than draw order.
 | `--width` | `1280` | Initial window width in pixels. |
 | `--height` | `720` | Initial window height in pixels. |
 | `--font_size` | `16` | Base font size in pixels. |
-| `--renderer` | `sdl3_gpu` | Rendering backend: `sdl3_gpu` or `web_deferred` (genie's own). |
+| `--renderer` | `sdl3_gpu` (`sdl3_gl` in the browser build) | Rendering backend: `sdl3_gpu`, `sdl3_gl` or `web_deferred` (genie's own); only `sdl3_gl` in the browser build. |
 | `--web_port` | `8080` | HTTP/WebSocket port for `--renderer web_deferred`. |
 | `--web_bind` | `127.0.0.1` | Bind address for `--renderer web_deferred`. |
 | `--config` | `./genie.json` | Path to a JSON file of global runtime config parameters (see below). |

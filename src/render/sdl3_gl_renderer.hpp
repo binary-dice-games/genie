@@ -32,6 +32,12 @@
 #include <SDL3/SDL_opengl.h>
 #include <SDL3/SDL_opengl_glext.h>
 
+// GLES 3.0 / WebGL2 profile (spec/20_webassembly/DESIGN.md section 3):
+// always on in the browser build, opt-in natively (GENIE_SDL3_GL_ES).
+#if defined(__EMSCRIPTEN__) && !defined(GENIE_GL_ES)
+#define GENIE_GL_ES 1
+#endif
+
 #ifdef WISH_AUTOMATION_ENABLED
 #include <automation/automation_backend.hpp>
 #include <automation/automation_query.hpp>
@@ -219,6 +225,8 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     PFNGLUNIFORMBLOCKBINDINGPROC UniformBlockBinding = nullptr;
     PFNGLACTIVETEXTUREPROC ActiveTexture = nullptr;
     PFNGLBLENDFUNCSEPARATEPROC BlendFuncSeparate = nullptr;
+    // GLES has only the float overload of glClearDepth.
+    PFNGLCLEARDEPTHFPROC ClearDepthf = nullptr;
   };
 
   void load_gl_functions();

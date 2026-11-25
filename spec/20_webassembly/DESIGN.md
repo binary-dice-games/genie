@@ -24,6 +24,13 @@ Builds on `spec/01_core_architecture/DESIGN.md` (client/server layout,
 renderer scope) and `spec/07_rendering/DESIGN.md` (`sdl3_gl_renderer`,
 `deferred_capable_renderer`).
 
+## Status
+
+Implemented (see [PLAN.md](PLAN.md) for each step's result). The demo app
+builds as `genie.html` with Emscripten 7.0, renders, takes input and plays
+audio in headless Chromium; 870+ GPU-free unit tests pass as wasm under
+Node. Sections below describe the design as built.
+
 ## Feasibility summary
 
 Possible, with no fundamental blocker. A survey of every dependency of the
@@ -105,9 +112,12 @@ run_frame(): poll_events,
   tick, render sessions
 ```
 
-This needs one wish change: split `wish::server::render_loop()`'s body
-into a public `run_frame()` and let `start()` skip spawning the render
-thread (e.g. a `start_options::external_render_loop` flag). Native builds
+This needs one wish change: `wish::server::render_loop()`'s body becomes
+`render_iteration()`, shared with a new public `run_frame()`, and
+`set_external_render_loop(true)` (called before `start()`) makes `start()`
+skip spawning the render thread. `run_frame()` runs `renderer::setup()` on
+its first call and `teardown()` once the server stops; `stop()` tears down
+too if called from the `run_frame()` thread after setup. Native builds
 keep today's behaviour by default; the wasm `main()` calls `run_frame()`
 from `emscripten_set_main_loop()`. Shutdown (`should_quit()`, window
 closed) becomes `emscripten_cancel_main_loop()` plus joining the client
@@ -157,6 +167,10 @@ it can also be tested on native GLES/ANGLE):
 
 - request an ES 3.0 context (`SDL_GL_CONTEXT_PROFILE_ES`, 3.0);
 - `ImGui_ImplOpenGL3_Init("#version 300 es")`;
+- `glClearDepthf` (GLES has no double `glClearDepth`), loaded like the
+  other entry points;
+- in the browser, swap interval 1: Emscripten maps it to
+  `requestAnimationFrame` pacing (0 would fall back to `setTimeout`);
 - the six shaders in `src/render/gl_gbuffer_shaders.hpp` get their
   `#version 330 core` line replaced by `#version 300 es` plus
   `precision highp float; precision highp int;` at load time, instead of a
@@ -191,10 +205,20 @@ out to be more than a few lines. Same-origin and CORS rules apply.
 
 bison gets a `BISON_ENABLE_NET_TRANSPORTS` option (default `ON`, forced
 `OFF` under Emscripten) that drops libuv, mbedTLS and the socket, TLS,
-named-pipe and term transport sources, leaving `memory_transport`.
-Modifying bison and wish needs the user's approval first (see
-`CLAUDE.md`, "The bison library"), so each such change is a separate,
-proposed plan step.
+named-pipe and term transport sources, the app layer, `bison_abi`,
+`bison-cli`, `srv`, examples and bindings, leaving `memory_transport`. It
+sets the PUBLIC define `BISON_NO_NET_TRANSPORTS`, which `wish::server`'s
+constructor checks before probing for a socket transport. bison also caps
+its RMI dispatch workers at `server::kMaxEmscriptenDispatchWorkers` (4)
+under Emscripten. wish skips its `app/` (wish-cli) and `examples/` under
+Emscripten, since both are built on bison's app layer.
+
+Two small portability fixes fell out of compiling: libc++'s
+`file_time_type` counts in `__int128`, which has no `std::to_string`
+overload (`wish/src/client/resource_sync.hpp` narrows it), and genie_core
+relied on wish's `web_renderer.cpp` for stb_image's implementation, so it
+now compiles `src/assets/stb_image_impl.cpp` itself when
+`WISH_ENABLE_WEB` is off.
 
 ### 5. Asset baking stays a native, build-time step
 
@@ -230,15 +254,18 @@ The baked `resources/` tree is packaged with
   Gamepad API events, so `input_manager`'s SDL polling path works as on
   desktop -- more than `web_deferred` offers today.
   `src/render/web_input_source.hpp` is not used.
-- **Audio.** miniaudio's Web Audio backend. Browsers start an
-  `AudioContext` suspended until a user gesture, so the first click or
-  key press must resume it (miniaudio does this on input when built for
-  Emscripten; to verify). With pthreads, prefer miniaudio's AudioWorklet
-  mode (`MA_ENABLE_AUDIO_WORKLETS`, `-sAUDIO_WORKLET -sWASM_WORKERS`) over
-  the main-thread `ScriptProcessorNode` path, so audio doesn't glitch when
-  the main thread is busy rendering.
-- **Physics.** Box2D builds as plain C; disable its AVX2 option and leave
-  wasm SIMD (`-msimd128`) as a later optimisation.
+- **Audio.** miniaudio's Web Audio backend. Its JavaScript side only
+  exists on the browser main thread, but `audio_manager` is created on an
+  RMI worker, so `ma_engine_init()`/teardown are proxied to the main thread
+  with `emscripten_proxy_sync()` (`spec/10_audio/DESIGN.md`, "Browser
+  (WebAssembly) build"). The `AudioContext` starts suspended; miniaudio
+  resumes it on the first click or key press (verified by the smoke test).
+  Mixing uses the main-thread `ScriptProcessorNode` path; miniaudio's
+  AudioWorklet mode (`MA_ENABLE_AUDIO_WORKLETS`, `-sAUDIO_WORKLET
+  -sWASM_WORKERS`) would keep audio from glitching when the main thread is
+  busy and is a follow-up. miniaudio has no null backend on Emscripten.
+- **Physics.** Box2D builds unchanged (its AVX2 option is off by default);
+  wasm SIMD (`-msimd128`) is a later optimisation.
 - **Video.** `GENIE_ENABLE_VIDEO=OFF`; `video_component` is already a
   no-op without it. A WebCodecs- or ffmpeg.wasm-backed `video_manager` is
   a separate future project.
@@ -251,14 +278,20 @@ The baked `resources/` tree is packaged with
   `GENIE_ENABLE_VIDEO=OFF`, `GENIE_BUILD_SHARED=OFF`,
   `WISH_ENABLE_WEB=OFF`, `WISH_BUILD_SHARED=OFF`,
   `WISH_ENABLE_AUTOMATION=OFF` (initially).
-- Compile/link: `-pthread`, `-fwasm-exceptions` (genie uses C++
-  exceptions across RMI; native wasm exceptions are much faster than JS
-  emulation), `-sUSE_WEBGL2=1 -sFULL_ES3=1 -sMAX_WEBGL_VERSION=2`,
-  `-sALLOW_MEMORY_GROWTH=1` with a generous `-sINITIAL_MEMORY` (growth
-  with pthreads costs a little performance on every heap access),
-  `-sPTHREAD_POOL_SIZE=<n>`, `-sSTACK_SIZE` large enough for the deepest
-  bison (de)serialisation recursion (start at 1 MB), `-sEXIT_RUNTIME=0`.
-- Release builds: `-O3`/`-Oz`, `-flto`, `--closure 1` for the JS glue.
+- Compile: `-pthread -fwasm-exceptions` for every target (preset
+  `CMAKE_C_FLAGS`/`CMAKE_CXX_FLAGS`; genie uses C++ exceptions across RMI,
+  and native wasm exceptions are much faster than JS emulation).
+- Link (`app/CMakeLists.txt`): `-sUSE_WEBGL2 -sMIN/MAX_WEBGL_VERSION=2
+  -sFULL_ES3 -sGL_ENABLE_GET_PROC_ADDRESS` (the renderer loads entry points
+  through `SDL_GL_GetProcAddress()`), `-sALLOW_MEMORY_GROWTH` with
+  `-sINITIAL_MEMORY=256MB`, 1 MB main and pthread stacks,
+  `-sPTHREAD_POOL_SIZE=16` (`GENIE_WASM_PTHREAD_POOL_SIZE`; the app starts
+  about 9 threads before its first frame: accept + 4 dispatch workers, the
+  editor pump, the client's worker and event threads, and the demo client),
+  `-sEXIT_RUNTIME=0`, `-sFETCH` (from wish, for `http_get`), the page
+  shell `app/wasm/shell.html` and `--preload-file resources@/resources`.
+- Release builds (`wasm-release` preset, `GENIE_WASM_RELEASE`): `-flto
+  --closure=1`; debug-ish builds add `-sASSERTIONS=1`.
   The wasm will be large (tens of MB before compression; Dear ImGui,
   implot, bison, yaml-cpp, Box2D, miniaudio); serve it with Brotli/gzip.
   Size is measured, not optimised, in this project.
@@ -273,11 +306,14 @@ The baked `resources/` tree is packaged with
   `CMAKE_CROSSCOMPILING_EMULATOR` (set by Emscripten's toolchain file to
   `node`). This catches portability bugs (`long` size, alignment,
   `std::filesystem` on MEMFS, thread pool sizing) without a browser.
-- **Browser smoke test.** A Playwright test (Python `playwright` is
-  already in this environment) serves the bundle with COOP/COEP headers,
-  opens it in headless Chromium (WebGL2 via SwiftShader), waits for the
-  demo client to report the scene loaded (a console line), and checks a
-  canvas screenshot is not blank and that no uncaught error was logged.
+- **Browser smoke test.** `tests/wasm/smoke_test.cjs` (Node Playwright,
+  the variant available in the cloud environment) serves the bundle with
+  `tools/wasm/serve.py`, opens it in headless Chromium (WebGL2 via
+  SwiftShader), waits for the demo client's `[genie] demo scene ready`
+  console line, checks cross-origin isolation, that the canvas is not
+  blank, that a click resumes Web Audio and a key press is harmless, and
+  that nothing aborted. Test executables link with `-sPROXY_TO_PTHREAD
+  -sNODERAWFS` so they may block and see the real filesystem.
 - Native builds must be unaffected: the existing suite still passes with
   default options after every step.
 
@@ -314,5 +350,16 @@ in the browser build at first. Exposing `genie_automation_*` through
   same flag (Emscripten rejects mixing); every `add_subdirectory()`
   dependency inherits it through `CMAKE_C_FLAGS`/`CMAKE_CXX_FLAGS` in the
   preset.
-- **Binary size and load time** may be high enough to need splitting off
-  editor UI; measured at the end, not designed for here.
+- **Binary size and load time**: 8.6 MB wasm (4.4 MB gzipped) plus a
+  5.8 MB `.data`, measured in the release build; splitting off the editor
+  UI or lazy-loading resources would be the next levers.
+
+Open follow-ups after implementation:
+
+- miniaudio's AudioWorklet mode instead of `ScriptProcessorNode`.
+- Exposing automation (`get_tree`/`screenshot`/input) to Playwright, so
+  browser tests can assert on the widget tree (e.g. click-to-select).
+- Per-material custom shaders on the GLES profile.
+- The deferred lighting in the demo lights different quads on
+  `sdl3_gl` (incl. this build) than on `web_deferred` -- likely a
+  pre-existing Y flip in one backend, not specific to the browser build.

@@ -30,15 +30,44 @@
 #include <chrono>
 #include <cstring>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+
+#if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
+#endif
 
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
 namespace {
+
+// Runs @p fn on the browser main thread and waits for it, in the browser
+// (Emscripten pthreads) build; elsewhere just calls it. miniaudio's Web
+// Audio backend reaches window.miniaudio and AudioContext through EM_ASM,
+// which only exist on the main thread, while an audio_manager is built and
+// destroyed on an RMI worker thread (spec/20_webassembly/DESIGN.md section
+// 7). The main thread keeps servicing proxied calls even while it waits on
+// a lock, so this can't deadlock against the render frame.
+template <typename Fn>
+void run_on_browser_main_thread(Fn&& fn) {
+#if defined(__EMSCRIPTEN__) && defined(__EMSCRIPTEN_PTHREADS__)
+  if (!emscripten_is_main_browser_thread()) {
+    using fn_t = std::remove_reference_t<Fn>;
+    emscripten_proxy_sync(
+        emscripten_proxy_get_system_queue(),
+        emscripten_main_runtime_thread_id(),
+        [](void* arg) { (*static_cast<fn_t*>(arg))(); },
+        &fn);
+    return;
+  }
+#endif
+  fn();
+}
 
 ma_attenuation_model attenuation_model_of(key_t model) {
   if (model.id == "None"_key.id)
@@ -172,6 +201,11 @@ constexpr ma_data_source_vtable kVideoPcmDataSourceVtable{
 struct audio_manager::engine_impl {
   ma_engine engine{};
   bool has_real_device = false;
+  // Set when the engine's device came from the default backend list, i.e.
+  // possibly Web Audio in the browser build, created on the browser main
+  // thread (see run_on_browser_main_thread()); the destructor tears such an
+  // engine down there too.
+  bool created_on_main_thread = false;
   ma_sound_group spatial_group{};
   ma_sound_group music_group{};
   bool groups_initialized = false;
@@ -248,7 +282,9 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
       resource_dir_(std::move(resource_dir)),
       impl_(std::make_unique<engine_impl>()) {
   ma_engine_config config = ma_engine_config_init();
-  ma_result result = ma_engine_init(&config, &impl_->engine);
+  ma_result result = MA_ERROR;
+  run_on_browser_main_thread([&] { result = ma_engine_init(&config, &impl_->engine); });
+  impl_->created_on_main_thread = result == MA_SUCCESS;
   if (result == MA_SUCCESS) {
     impl_->has_real_device = true;
   } else {
@@ -275,7 +311,14 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
   impl_->groups_initialized = true;
 }
 
-audio_manager::~audio_manager() = default;
+audio_manager::~audio_manager() {
+  // An engine whose device may be Web Audio was created on the browser main
+  // thread in the browser build, so tear it down there too (a plain call
+  // elsewhere). A device-less engine never touched Web Audio and is torn
+  // down in place.
+  if (impl_ && impl_->created_on_main_thread)
+    run_on_browser_main_thread([this] { impl_.reset(); });
+}
 
 bool audio_manager::debug_has_real_device() const {
   return impl_->has_real_device;

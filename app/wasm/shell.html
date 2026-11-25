@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- MIT License (c) 2026 Binary Dice Games
+     Page shell for the browser build of the genie app
+     (spec/20_webassembly/DESIGN.md). Emscripten replaces {{{ SCRIPT }}}.
+     Query-string parameters become command-line flags:
+       genie.html?width=1600&height=900  ->  --width=1600 --height=900 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Genie</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #101014; color: #ddd;
+                 font: 14px system-ui, sans-serif; overflow: hidden; }
+    #canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+    #status { position: fixed; left: 16px; bottom: 16px; padding: 6px 10px;
+              background: rgba(0,0,0,.6); border-radius: 4px; }
+    #status:empty { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+  <div id="status">Loading…</div>
+  <script>
+    const statusEl = document.getElementById('status');
+    if (!self.crossOriginIsolated) {
+      statusEl.textContent = 'This page needs cross-origin isolation (COOP/COEP headers) for threads. ' +
+                             'Serve it with tools/wasm/serve.py.';
+    }
+    const args = [];
+    for (const [key, value] of new URLSearchParams(location.search))
+      args.push(value === '' ? `--${key}` : `--${key}=${value}`);
+    var Module = {
+      arguments: args,
+      canvas: document.getElementById('canvas'),
+      print: (text) => console.log(text),
+      printErr: (text) => console.error(text),
+      setStatus: (text) => { statusEl.textContent = text; },
+      monitorRunDependencies: (left) => {
+        if (left === 0) statusEl.textContent = '';
+      },
+      onAbort: (what) => { statusEl.textContent = 'Error: ' + what; },
+    };
+    // A click gives keyboard focus to the canvas (SDL reads keys from it).
+    Module.canvas.addEventListener('pointerdown', () => Module.canvas.focus());
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

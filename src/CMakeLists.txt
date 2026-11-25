@@ -238,6 +238,11 @@ target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynami
 # ON (extern/wish/CMakeLists.txt), which is wish's own default and genie's
 # assumed baseline.
 target_link_libraries(genie_core PRIVATE stb_image)
+# ... whose implementation lives in wish's web_renderer.cpp; without
+# WISH_ENABLE_WEB (e.g. the browser build) genie_core defines it itself.
+if(NOT WISH_ENABLE_WEB)
+  target_sources(genie_core PRIVATE assets/stb_image_impl.cpp)
+endif()
 
 # miniaudio (spec/10_audio/DESIGN.md) -- private: audio_manager.hpp is pimpl'd
 # specifically so no miniaudio type/macro ever needs to be visible outside
@@ -363,6 +368,15 @@ if(GENIE_ENABLE_SDL3_GL)
   )
   target_link_libraries(genie_core PRIVATE OpenGL::GL)
   target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GL_ENABLED)
+  # GLES 3.0 profile (spec/20_webassembly/DESIGN.md section 3): always on
+  # under EMSCRIPTEN (WebGL2, selected in sdl3_gl_renderer.hpp itself);
+  # GENIE_SDL3_GL_ES opts a native build in, e.g. to test the profile
+  # against Mesa's GLES driver.
+  if(GENIE_SDL3_GL_ES AND NOT EMSCRIPTEN)
+    target_compile_definitions(genie_core PUBLIC GENIE_GL_ES=1)
+    set_source_files_properties(${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.cpp
+        PROPERTIES COMPILE_DEFINITIONS IMGUI_IMPL_OPENGL_ES3)
+  endif()
 endif()
 
 # Deferred rendering's WebGL2 MRT web backend

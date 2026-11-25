@@ -1,3 +1,25 @@
+# Browser build (spec/20_webassembly/DESIGN.md "Testing"): test
+# executables run under Node through Emscripten's CMAKE_CROSSCOMPILING_EMULATOR.
+# main() runs on a pthread (PROXY_TO_PTHREAD) so tests may block freely, the
+# pool covers threads started before Node's event loop turns, NODERAWFS
+# gives tests the real filesystem (temp dirs, resources/), and tests are
+# enumerated at ctest time rather than by running them at build time.
+if(EMSCRIPTEN)
+  add_link_options(
+      -sPROXY_TO_PTHREAD=1
+      -sPTHREAD_POOL_SIZE=24
+      -sEXIT_RUNTIME=1
+      -sALLOW_MEMORY_GROWTH=1
+      -sINITIAL_MEMORY=268435456
+      -sSTACK_SIZE=1048576
+      -sDEFAULT_PTHREAD_STACK_SIZE=1048576
+      -sNODERAWFS=1
+      -sENVIRONMENT=node
+      -sFULL_ES3=1
+      -sGL_ENABLE_GET_PROC_ADDRESS=1)
+  set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
+endif()
+
 # GoogleTest lives inside wish's bison submodule; add it directly since
 # wish's own test suite (which would otherwise add it) is disabled for genie
 # (see the top-level CMakeLists.txt's WISH_BUILD_TESTS override).

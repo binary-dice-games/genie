@@ -22,10 +22,16 @@
 
 #include <gflags/gflags.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
+
+#include <atomic>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 #ifndef GENIE_RESOURCES_DIR
 #define GENIE_RESOURCES_DIR "resources"
@@ -46,7 +52,13 @@ DEFINE_string(config, "./genie.json", "Path to a JSON file of global runtime con
 // deferred-rendering backends exclusively. sdl3_gl is a desktop-OpenGL
 // alternative to sdl3_gpu for environments with no working Vulkan driver (e.g.
 // WSL without a passthrough driver) but a working OpenGL stack.
+#ifdef __EMSCRIPTEN__
+// The browser build only has sdl3_gl (GLES 3.0 / WebGL2 profile, see
+// spec/20_webassembly/DESIGN.md section 3).
+DEFINE_string(renderer, "sdl3_gl", "Rendering backend: sdl3_gl (the only one in the browser build)");
+#else
 DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu, sdl3_gl, or web_deferred (genie's own)");
+#endif
 // Separate from the RMI transport (in-memory here, so it has no address) --
 // this is the web renderer's own HTTP/WebSocket endpoint (see wish's
 // src/web/DESIGN.md), an unrelated concept.
@@ -102,6 +114,68 @@ std::unique_ptr<wish::renderer> make_renderer() {
       "unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3_gpu, sdl3_gl, or web_deferred)");
 }
 
+#ifdef __EMSCRIPTEN__
+// ── Browser build (spec/20_webassembly/DESIGN.md section 2) ──
+//
+// WebGL only works on the browser main thread, which must return to the
+// browser after every frame, so the server's render loop is driven from
+// emscripten_set_main_loop() instead of its own thread, and the client --
+// whose RMI calls block -- runs on a pthread. main() returns right after
+// starting the loop, so everything the loop needs lives here, on the heap.
+struct browser_app {
+  bison::rmi::transport::memory_server_transport transport;
+  std::unique_ptr<genie::server> server;
+  std::thread client_thread;
+  std::atomic<bool> client_done{false};
+  std::atomic<int> rc{0};
+};
+
+void browser_frame(void* arg) {
+  auto* app = static_cast<browser_app*>(arg);
+  bool running = false;
+  try {
+    running = app->server->run_frame();
+  } catch (const std::exception& e) {
+    std::cerr << "[genie] render error: " << e.what() << "\n";
+  }
+  if (running && !app->client_done.load())
+    return;
+  // Quit (window closed or the client gave up): stop on this thread, the
+  // renderer's, then let the client thread finish.
+  emscripten_cancel_main_loop();
+  app->server->stop();
+  if (app->client_thread.joinable())
+    app->client_thread.join();
+  std::cout << "[genie] exited (" << app->rc.load() << ")" << std::endl;
+}
+
+int run_in_browser() {
+  auto* app = new browser_app; // lives for the rest of the page
+  app->server = std::make_unique<genie::server>(app->transport, make_renderer());
+  app->server->set_external_render_loop(true);
+  app->server->start(); // RMI accept loop + editor event pump; no render thread
+
+  app->client_thread = std::thread([app] {
+    try {
+      genie::app::demo_client client{
+          app->transport.connect(), GENIE_RESOURCES_DIR, [app] {
+            return app->server->should_quit();
+          }};
+      client.run();
+    } catch (const std::exception& e) {
+      std::cerr << "[genie] error: " << e.what() << "\n";
+      app->rc.store(1);
+    }
+    app->client_done.store(true);
+  });
+
+  // fps 0: paced by requestAnimationFrame. simulate_infinite_loop false:
+  // main() returns (EXIT_RUNTIME is off, so the runtime keeps running).
+  emscripten_set_main_loop_arg(browser_frame, app, 0, false);
+  return 0;
+}
+#endif
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -117,6 +191,10 @@ int main(int argc, char** argv) {
     FLAGS_width = genie::config::get_as<int32_t>("video.width", FLAGS_width);
   if (gflags::GetCommandLineFlagInfoOrDie("height").is_default)
     FLAGS_height = genie::config::get_as<int32_t>("video.height", FLAGS_height);
+
+#ifdef __EMSCRIPTEN__
+  return run_in_browser();
+#endif
 
   if (FLAGS_renderer == "web_deferred")
     std::cout << "[genie] open http://" << FLAGS_web_bind << ':' << FLAGS_web_port << " in a browser\n"

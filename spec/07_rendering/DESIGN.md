@@ -312,6 +312,24 @@ at the base no-op, mirroring `sdl3_gpu_renderer`'s identical choice. Gated
 behind `GENIE_ENABLE_SDL3_GL` (default `ON`); needs only OpenGL dev
 headers/libs (`find_package(OpenGL)`), no shader compiler.
 
+**GLES 3.0 / WebGL2 profile (`GENIE_GL_ES`).** The same class also runs on
+an OpenGL ES 3.0 context -- always in the browser build (`__EMSCRIPTEN__`,
+spec/20_webassembly/DESIGN.md), and natively with `-DGENIE_SDL3_GL_ES=ON`.
+The profile only changes four things: ES 3.0 context attributes,
+`ImGui_ImplOpenGL3_Init("#version 300 es")`, `glClearDepthf` instead of
+`glClearDepth`, and every shader passing through
+`gl_gbuffer_shaders::to_gles300()`, which swaps the `#version 330 core` line
+for `#version 300 es` plus default precisions. There is no second copy of
+the shaders: the six sources are kept in the common subset of GLSL 3.30
+core and GLSL ES 3.00 (explicit float literals, no implicit int-to-float
+conversions), which `src/render/tests/test_gl_gbuffer_shaders.cpp` checks
+with `glslangValidator`. Everything else this backend uses -- MRT FBOs,
+`RGBA8`/`DEPTH_COMPONENT32F` textures, VAOs, UBOs, `glReadPixels` -- is
+already in WebGL2. In the browser the swap interval is 1, which makes
+Emscripten pace the main loop with `requestAnimationFrame`.
+Per-material custom shaders stay unsupported on this profile for now,
+although `shader_asset::fragment_es300_source()` is the same language.
+
 **Automation.** Same `automation::automation_backend` implementation as
 `sdl3_gpu_renderer` (see that section) — the only real difference is
 `capture_frame_png()`'s readback, a plain `glReadPixels()` against the
