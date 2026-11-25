@@ -25,8 +25,8 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
   target_link_libraries(genie PRIVATE genie_server genie_demo_client gflags)
   set_target_properties(genie PROPERTIES FOLDER app)
   # Keeps resources/ freshly baked from assets/ before genie can be run
-  # (DESIGN.md §17) -- see the top-level CMakeLists.txt's genie_assets
-  # target.
+  # (spec/13_asset_toolchains/DESIGN.md) -- see the top-level CMakeLists.txt's
+  # genie_assets target.
   add_dependencies(genie genie_assets)
   # Where the demo client finds the baked resources/ it uploads to the
   # session, regardless of the process's working directory.

@@ -54,7 +54,8 @@ enum class transform_tool { none, move, rotate, scale };
  * skipping the lighting pass -- meaningful only for a `"Deferred"` Viewport;
  * a `"Forward"` Viewport has no G-buffer to show, so it degrades to
  * `normal` for these three, the same safe-degrade contract `"render_mode"`
- * itself already has for a non-deferred-capable renderer (DESIGN.md §12.3).
+ * itself already has for a non-deferred-capable renderer
+ * (spec/06_viewport/DESIGN.md's "Fields" section).
  */
 enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer, depth_buffer };
 
@@ -145,8 +146,8 @@ class editor_manager : public bison::dynamic {
    * @brief Apply @p cmd's forward action, push it onto the undo stack, and
    *        clear the redo stack.
    * @param ctx  Per-session context, passed through to `cmd->redo(ctx)`.
-   *             Not stored -- see the class threading note in `DESIGN.md`
-   *             on why session state is never held as a long-lived member.
+   *             Not stored -- session state is never held as a
+   *             long-lived member.
    * @param cmd  Command to execute; ownership transfers to the undo stack.
    */
   void execute(context& ctx, std::unique_ptr<editor_command> cmd);

@@ -1,9 +1,10 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for input_config.hpp's pure parsing/validation (DESIGN.md §15.3) --
-// no SDL, no input_manager, no file I/O: every case here feeds an
-// in-memory JSON/YAML string directly to parse_action_maps_json()/
-// parse_action_maps_yaml() and inspects the resulting input_action_map
-// tree, or asserts a malformed document throws.
+// Tests for input_config.hpp's pure parsing/validation
+// (spec/12_input/DESIGN.md's "Config format and loading" section) -- no SDL, no
+// input_manager, no file I/O: every case here feeds an in-memory JSON/YAML
+// string directly to parse_action_maps_json()/parse_action_maps_yaml() and
+// inspects the resulting input_action_map tree, or asserts a malformed document
+// throws.
 #include <gtest/gtest.h>
 
 #include "src/input/input_config.hpp"

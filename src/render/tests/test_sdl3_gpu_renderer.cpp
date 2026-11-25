@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 //
-// sdl3_gpu_renderer tests (DESIGN.md §12).
+// sdl3_gpu_renderer tests (spec/07_rendering/DESIGN.md's "`sdl3_gpu_renderer`"
+// section).
 //
 // Lifecycle-smoke-tests only, mirroring test_sdl3_gl_renderer.cpp's own
 // GTEST_SKIP()-on-no-context fallback: SDL_GPU needs a real Vulkan device

@@ -1,7 +1,8 @@
 #version 450
 // MIT License © 2026 Binary Dice Games
 //
-// Deferred rendering geometry pass -- fragment shader (DESIGN.md §12).
+// Deferred rendering geometry pass -- fragment shader
+// (spec/07_rendering/DESIGN.md's "Geometry pass" section).
 //
 // Writes three G-buffer color targets (albedo, normal, depth-as-color) and
 // the real fragment depth output, so overlapping quads interleave via a

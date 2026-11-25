@@ -2,7 +2,7 @@
 /**
  * @file asset_meta.hpp
  * @brief genie::toolchains::asset_meta -- parsed contents of a source
- *        asset's `.meta` file (DESIGN.md §17).
+ *        asset's `.meta` file (spec/13_asset_toolchains/DESIGN.md).
  */
 #pragma once
 

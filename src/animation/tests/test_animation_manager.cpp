@@ -1,11 +1,11 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::animation_manager (DESIGN.md §19.3). Uses debug_step()
-// for every deterministic behavioral assertion (fixed dt, no real sleeping),
-// mirroring test_physics_manager.cpp's PhysicsManagerTest fixture shape.
-// Atlas loading is asynchronous (asset_manager's background worker), so
-// each test waits for the referenced atlas to finish loading before calling
-// debug_step() -- mirrors test_atlas_asset.cpp's MaterialAtlasResolutionTest
-// fixture.
+// Tests for genie::animation_manager (spec/14_animation/DESIGN.md's
+// "`animation_manager`" section). Uses debug_step() for every deterministic
+// behavioral assertion (fixed dt, no real sleeping), mirroring
+// test_physics_manager.cpp's PhysicsManagerTest fixture shape. Atlas loading is
+// asynchronous (asset_manager's background worker), so each test waits for the
+// referenced atlas to finish loading before calling debug_step() -- mirrors
+// test_atlas_asset.cpp's MaterialAtlasResolutionTest fixture.
 #include <gtest/gtest.h>
 
 #include "src/animation/animation_manager.hpp"

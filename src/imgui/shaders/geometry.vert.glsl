@@ -1,7 +1,8 @@
 #version 450
 // MIT License © 2026 Binary Dice Games
 //
-// Deferred rendering geometry pass -- vertex shader (DESIGN.md §12).
+// Deferred rendering geometry pass -- vertex shader
+// (spec/07_rendering/DESIGN.md's "Geometry pass" section).
 //
 // Per-quad vertex data is built entirely on the CPU by
 // render_viewport_deferred() (src/imgui/genie_ui_renderer.cpp): world ->

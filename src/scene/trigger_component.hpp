@@ -12,11 +12,11 @@ namespace bdg::genie {
 
 /**
  * @brief Configures a Box2D sensor shape for the owning `object`
- * (DESIGN.md §14.9). Simulated by `physics_manager` alongside
- * `rigidbody_component`, but tracked independently -- a `trigger_component`
- * needs no `rigidbody_component` on the same object (the common "invisible
- * pickup/zone volume" case), and the two coexist without interfering when
- * both are present on the same object.
+ * (spec/11_physics/DESIGN.md's "Trigger volumes" section). Simulated by
+ * `physics_manager` alongside `rigidbody_component`, but tracked independently
+ * -- a `trigger_component` needs no `rigidbody_component` on the same object
+ * (the common "invisible pickup/zone volume" case), and the two coexist without
+ * interfering when both are present on the same object.
  *
  * Fields (registered by `register_trigger_component()`):
  *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`.
@@ -48,7 +48,8 @@ namespace bdg::genie {
  * ## Receiving trigger events
  *
  * Two independent, complementary notification paths fire when a shape
- * enters or exits this trigger's sensor volume (DESIGN.md §14.9):
+ * enters or exits this trigger's sensor volume (spec/11_physics/DESIGN.md's
+ * "Trigger volumes" section):
  *
  * 1. **Direct bison method calls.** `physics_manager` calls
  *    `on_enter`/`on_exit` (params: `"other_id"` (`key_t`)) on *both* the

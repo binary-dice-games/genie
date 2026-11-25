@@ -32,12 +32,11 @@ namespace bdg::genie {
  *
  * Constructed by `genie::server::on_create_context()`; its managers are
  * attached by `attach_managers()`, called from the owner's
- * `on_session_created()` once the session exists (DESIGN.md §2). A `Viewport`
- * is an ordinary `wish::ui_element` living in
- * `wish::context::ui_objects`/`top_level_objects` like any other widget -- it
- * does not need its own registry entry here. It just holds a
- * `"scene"` field naming which scene (looked up via `scene_manager`) to
- * render.
+ * `on_session_created()` once the session exists (spec/05_server/DESIGN.md's
+ * "`genie::context`" section). A `Viewport` is an ordinary `wish::ui_element`
+ * living in `wish::context::ui_objects`/`top_level_objects` like any other
+ * widget -- it does not need its own registry entry here. It just holds a
+ * `"scene"` field naming which scene (looked up via `scene_manager`) to render.
  */
 class context : public wish::context {
  public:
@@ -76,7 +75,7 @@ class context : public wish::context {
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`.
   /// Pub/sub notification hub decoupling publishers from subscribers --
-  /// see DESIGN.md §11.
+  /// see spec/08_events/DESIGN.md.
   event_manager_ptr event_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
@@ -86,13 +85,13 @@ class context : public wish::context {
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`. Owns the session's miniaudio engine
-  /// and drives all audio playback -- see DESIGN.md §13.
+  /// and drives all audio playback -- see spec/10_audio/DESIGN.md.
   audio_manager_ptr audio_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`. Steps every scene's
   /// Box2D world and syncs `rigidbody_component` bodies with their owning
-  /// objects' `pose_component` -- see DESIGN.md §14.
+  /// objects' `pose_component` -- see spec/11_physics/DESIGN.md.
   physics_manager_ptr physics_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
@@ -100,19 +99,19 @@ class context : public wish::context {
   /// Bakes and queries a navigation grid per scene from Static
   /// RigidbodyComponent/NavTerrainComponent geometry, keeping it in sync
   /// with NavBlockingComponent dynamic obstacles every tick -- see
-  /// top-level DESIGN.md's navigation section.
+  /// spec/17_navigation/DESIGN.md.
   nav_manager_ptr nav_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
   /// `nav_manager`. Resolves device input into named actions, fanned out
-  /// through `event_manager` -- see DESIGN.md §15.
+  /// through `event_manager` -- see spec/12_input/DESIGN.md.
   input_manager_ptr input_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
   /// `nav_manager`/`input_manager`. Advances every `animated_mesh_component`'s
-  /// playback state -- see DESIGN.md §19.
+  /// playback state -- see spec/14_animation/DESIGN.md.
   animation_manager_ptr animation_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
@@ -126,7 +125,7 @@ class context : public wish::context {
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
   /// `nav_manager`/`input_manager`/`animation_manager`. Decodes every
   /// `video_component`'s video file and plays its audio track through
-  /// `audio_manager` -- see DESIGN.md §21. Only present when
+  /// `audio_manager` -- see spec/16_video/DESIGN.md. Only present when
   /// `GENIE_ENABLE_VIDEO`'s FFmpeg prerequisite is available
   /// (docs/building.md); null otherwise.
 #ifdef GENIE_VIDEO_ENABLED
@@ -136,7 +135,7 @@ class context : public wish::context {
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
   /// `nav_manager`/`input_manager`/`animation_manager`. Resumes every
-  /// running `genie::coroutine` -- see DESIGN.md §20.
+  /// running `genie::coroutine` -- see spec/15_coroutines/DESIGN.md.
   coroutine_manager_ptr coroutine_manager;
 };
 

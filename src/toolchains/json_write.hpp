@@ -2,7 +2,8 @@
 /**
  * @file json_write.hpp
  * @brief Minimal hand-written JSON string escaping, shared by
- *        `shader_toolchain.cpp` and `asset_processor.cpp` (DESIGN.md §17).
+ *        `shader_toolchain.cpp` and `asset_processor.cpp`
+ *        (spec/13_asset_toolchains/DESIGN.md).
  *
  * Both files write small, fixed-shape JSON documents containing a JSON
  * *array* (`"params"`, `"outputs"`, ...) -- something

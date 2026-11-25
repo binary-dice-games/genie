@@ -57,9 +57,10 @@ const std::unordered_set<std::string>& accelerometer_controls() {
 }
 
 // Recognized gesture types -- the only valid "control" values for the
-// "gesture" device, one per `input_action` of kind "gesture" (DESIGN.md's
-// gesture section). Not a raw device sample table like the others above --
-// these name recognizer outputs, not device inputs.
+// "gesture" device, one per `input_action` of kind "gesture"
+// (spec/12_input/DESIGN.md's "`input_gesture_recognizer.hpp/.cpp`" section).
+// Not a raw device sample table like the others above -- these name recognizer
+// outputs, not device inputs.
 const std::unordered_set<std::string>& gesture_controls() {
   static const std::unordered_set<std::string> names = {"tap", "long_press", "pan", "swipe", "pinch", "rotate"};
   return names;

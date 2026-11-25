@@ -29,7 +29,7 @@ using video_manager_ptr = std::shared_ptr<video_manager>;
 
 /**
  * @brief Per-session singleton that decodes every `video_component`'s video
- * file and drives its playback state (DESIGN.md §21), owning the live
+ * file and drives its playback state (spec/16_video/DESIGN.md), owning the live
  * decode thread, decoded-frame queue, and playback progress that component
  * deliberately holds none of -- mirrors `animation_manager`'s/
  * `audio_manager`'s own "component holds zero live engine state, this
@@ -62,8 +62,9 @@ using video_manager_ptr = std::shared_ptr<video_manager>;
  * session's rendering shares. Each active track additionally owns one
  * decode thread (`std::thread`) that demuxes/decodes continuously,
  * producing RGBA frames and PCM audio into thread-safe hand-off structures
- * `tick()` drains -- see DESIGN.md §21.5 for the full lifecycle and the
- * hand-off's exact synchronization.
+ * `tick()` drains -- see spec/16_video/DESIGN.md's "`video_manager` & the
+ * AV-sync algorithm" section for the full lifecycle and the hand-off's exact
+ * synchronization.
  */
 class video_manager : public bison::dynamic {
  public:
@@ -87,10 +88,10 @@ class video_manager : public bison::dynamic {
   /**
    * @brief Start/stop/update every `video_component` in @p sc's decode
    *        thread per its current `"play_state"`/`"play_request_id"`, apply
-   *        this tick's AV-sync frame selection (DESIGN.md §21.3) into each
-   *        active track's displayable frame, and reap any finished/removed
-   *        tracks -- called once per loaded scene per frame (see the class
-   *        doc comment).
+   *        this tick's AV-sync frame selection (spec/16_video/DESIGN.md's
+   *        "`video_manager` & the AV-sync algorithm" section) into each active
+   *        track's displayable frame, and reap any finished/removed tracks --
+   *        called once per loaded scene per frame (see the class doc comment).
    * @param sc  The scene to advance.
    */
   void tick(scene& sc);
@@ -125,9 +126,10 @@ class video_manager : public bison::dynamic {
   ///         first frame yet.
   frame_view current_frame(bison::key_t object_id) const;
 
-  /// @brief Which material-system texture channel (DESIGN.md §18's
-  ///        `atlas_channel`) a cached GPU texture handle feeds --
-  ///        `cached_gpu_texture()`/`set_cached_gpu_texture()`'s selector.
+  /// @brief Which material-system texture channel (spec/03_assets/DESIGN.md's
+  ///        "Texture atlases" section's `atlas_channel`) a cached GPU texture
+  ///        handle feeds -- `cached_gpu_texture()`/`set_cached_gpu_texture()`'s
+  ///        selector.
   enum class texture_channel { Albedo, Normal, Depth };
 
   /// @brief The renderer-created GPU texture handle previously cached for

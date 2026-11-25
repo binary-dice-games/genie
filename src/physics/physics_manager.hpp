@@ -24,7 +24,8 @@ using physics_manager_ptr = std::shared_ptr<physics_manager>;
 
 /**
  * @brief Per-session singleton that simulates every `rigidbody_component`
- * in a scene using Box2D (DESIGN.md §14.3).
+ * in a scene using Box2D (spec/11_physics/DESIGN.md's "`physics_manager`"
+ * section).
  *
  * Registered as `"__GeniePhysicsManager"` in the `"genie"` bison namespace.
  * One instance is created per session (mirrors `asset_manager`/
@@ -33,7 +34,8 @@ using physics_manager_ptr = std::shared_ptr<physics_manager>;
  * `event_manager` as a constructor dependency (mirroring
  * `editor_manager::instantiate(scene_manager, event_manager)`'s
  * sibling-manager-dependency shape) so collision-touch events can be
- * published as they're discovered (DESIGN.md §14.5).
+ * published as they're discovered (spec/11_physics/DESIGN.md's "Collision
+ * events" section).
  *
  * **Pimpl.** No Box2D type is ever named in this header -- `impl` is an
  * opaque, forward-declared struct defined only in `physics_manager.cpp`,
@@ -55,7 +57,7 @@ using physics_manager_ptr = std::shared_ptr<physics_manager>;
  * `trigger_component`'s dedicated sensor body is synced the opposite
  * direction from a rigidbody's -- from the scene graph *into* Box2D, never
  * back -- since a trigger volume has no mass and is never something Box2D's
- * own solver moves (DESIGN.md §14.9).
+ * own solver moves (spec/11_physics/DESIGN.md's "Trigger volumes" section).
  *
  * **Box2D is not internally thread-safe** (unlike miniaudio, which
  * `audio_manager` relies on for concurrent access -- see its "Threading"
@@ -116,8 +118,9 @@ class physics_manager : public bison::dynamic {
   std::size_t debug_live_body_count(scene& sc) const;
 
   /// @brief Number of `trigger_component`s @p sc currently has a live
-  ///        Box2D sensor body for (DESIGN.md §14.9). Test-only
-  ///        introspection hook, mirroring `debug_live_body_count()`.
+  ///        Box2D sensor body for (spec/11_physics/DESIGN.md's "Trigger
+  ///        volumes" section). Test-only introspection hook, mirroring
+  ///        `debug_live_body_count()`.
   std::size_t debug_live_trigger_count(scene& sc) const;
 
   /// @brief The engine-reported world position of the live body tracked
@@ -133,7 +136,7 @@ class physics_manager : public bison::dynamic {
   /// @brief True if any body's shape in @p sc overlaps a small AABB
   ///        (`point` +/- `radius` on each axis) -- used by
   ///        `particle_manager`'s optional "collide_with_geometry" bounce
-  ///        (DESIGN.md's particle subsystem). @p out_body_center is set to
+  ///        (spec/19_particles/DESIGN.md). @p out_body_center is set to
   ///        the overlapping body's own position, giving the caller an
   ///        approximate bounce normal (`point - out_body_center`) -- a v1
   ///        simplification, not a true surface-normal query, upgradeable

@@ -1,9 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 // Tests for video_asset and video_component -- the plain-data classes of
-// genie's video subsystem (DESIGN.md §21). video_manager's own behavior is
-// tested separately in test_video_manager.cpp -- mirrors
-// src/audio/tests/test_audio_classes.cpp's exact split for the audio
-// subsystem.
+// genie's video subsystem (spec/16_video/DESIGN.md). video_manager's own
+// behavior is tested separately in test_video_manager.cpp -- mirrors
+// src/audio/tests/test_audio_classes.cpp's exact split for the audio subsystem.
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"

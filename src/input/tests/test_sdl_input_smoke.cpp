@@ -1,12 +1,11 @@
 // MIT License © 2026 Binary Dice Games
-// Smoke test for the vendored SDL3 dependency itself (DESIGN.md §15) --
-// not genie::input_manager, which wraps it. Headless: only initializes the
-// events/gamepad subsystems (no SDL_INIT_VIDEO), matching CI environments
-// with no display, and asserts the global-query APIs input_manager relies
-// on don't crash and report a sane (empty/false) state with no real
-// keyboard/gamepad attached. Mirrors test_box2d_smoke.cpp/
-// test_miniaudio_smoke.cpp's "exercise the vendored dependency directly"
-// precedent.
+// Smoke test for the vendored SDL3 dependency itself (spec/12_input/DESIGN.md)
+// -- not genie::input_manager, which wraps it. Headless: only initializes the
+// events/gamepad subsystems (no SDL_INIT_VIDEO), matching CI environments with
+// no display, and asserts the global-query APIs input_manager relies on don't
+// crash and report a sane (empty/false) state with no real keyboard/gamepad
+// attached. Mirrors test_box2d_smoke.cpp/test_miniaudio_smoke.cpp's "exercise
+// the vendored dependency directly" precedent.
 #include <gtest/gtest.h>
 
 #include <SDL3/SDL.h>

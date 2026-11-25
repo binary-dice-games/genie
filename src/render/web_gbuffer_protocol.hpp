@@ -2,7 +2,8 @@
 /**
  * @file web_gbuffer_protocol.hpp
  * @brief Wire format extension for streaming deferred rendering G-buffer
- *        geometry/lighting pass draws to the browser client (DESIGN.md §12.10).
+ *        geometry/lighting pass draws to the browser client
+ *        (spec/07_rendering/DESIGN.md's "`web_deferred_renderer`" section).
  *
  * Layered on the same WebSocket connection wish::web_renderer's
  * bdg::wish::draw_protocol already uses, in a disjoint message-type range

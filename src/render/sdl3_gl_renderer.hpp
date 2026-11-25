@@ -3,7 +3,8 @@
  * @file sdl3_gl_renderer.hpp
  * @brief genie::sdl3_gl_renderer -- an SDL3 renderer backend built on a
  *        plain desktop OpenGL 3.3 core context, implementing
- *        genie::deferred_capable_renderer (DESIGN.md §12).
+ *        genie::deferred_capable_renderer (spec/07_rendering/DESIGN.md's
+ *        "`sdl3_gl_renderer`" section).
  *
  * Sibling to `sdl3_gpu_renderer` (SDL3's newer explicit `SDL_GPU` API,
  * Vulkan-backed on Linux): `SDL_GPU` has no OpenGL driver at all on Linux,

@@ -105,8 +105,8 @@ class atlas_asset : public asset {
   ///        every image entry whose `anim` field is `"<base_name>_<X>"`,
   ///        with the `"<base_name>_"` prefix stripped, deduplicated and
   ///        sorted. Used by `animated_mesh_component`'s Inspector dropdown
-  ///        (DESIGN.md §19) to list the animations available for a given
-  ///        referenced image.
+  ///        (spec/14_animation/DESIGN.md) to list the animations available for
+  ///        a given referenced image.
   /// @param base_name  The image's base name, e.g. `"enemy"` for source
   ///                    files named `enemy_color_attack_01.png` etc.
   std::vector<std::string> animation_names(const std::string& base_name) const;

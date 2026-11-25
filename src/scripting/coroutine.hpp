@@ -4,7 +4,7 @@
  * @brief genie::coroutine -- a C++20 stackless coroutine type for writing
  *        multi-frame game logic (movement, sequenced actions, ...) without a
  *        hand-rolled state machine, driven once per frame by
- *        `coroutine_manager` (DESIGN.md §20).
+ *        `coroutine_manager` (spec/15_coroutines/DESIGN.md).
  */
 #pragma once
 

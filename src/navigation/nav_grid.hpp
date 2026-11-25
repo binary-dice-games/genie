@@ -2,10 +2,10 @@
 /**
  * @file nav_grid.hpp
  * @brief bdg::genie::nav_grid -- sparse, cost-weighted grid pathfinding
- *        primitive backing genie's navigation mesh (DESIGN.md, navigation
- *        section). Dependency-free (no bison/scene includes), mirroring
- *        `src/spatial/quad_tree.hpp`'s own self-contained design so it is
- *        unit-testable in isolation from the scene graph.
+ *        primitive backing genie's navigation mesh
+ *        (spec/17_navigation/DESIGN.md). Dependency-free (no bison/scene
+ *        includes), mirroring `src/spatial/quad_tree.hpp`'s own self-contained
+ *        design so it is unit-testable in isolation from the scene graph.
  */
 #pragma once
 
@@ -59,7 +59,7 @@ struct nav_cell {
 };
 
 /// @brief Which connectivity rule a baked grid was built for -- see
-///        top-level `DESIGN.md`'s navigation section for the reasoning.
+///        `spec/17_navigation/DESIGN.md` for the reasoning.
 enum class nav_mode { topdown, sideview };
 
 /**

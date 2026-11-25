@@ -2,21 +2,21 @@
 
 ## Running the genie app
 
-The `genie` app is a `genie::server` (`app/main.cpp`: renderer and engine
-state) and a `genie::client` (`app/demo_client.cpp`: the demo's logic) in
-one process, connected through bison's in-memory transport. On startup the
-client uploads the demo's baked atlas and material shader into the session
-sandbox, then builds the materials and the scene on the server with RMI
-calls (`instantiate`/`set`/`call`), registers them with `asset_manager`/
-`scene_manager`, and instantiates a `Window` containing a
-`Viewport` showing four textured quads (one per icon in
-[resources/](../resources), laid out in a 2x2 grid with varied
-position/rotation/scale) plus the editor windows -- so a manual run has
-something to look at. The
-renderer backend is selected at runtime with `--renderer`. genie's own
-`sdl3_gpu`/`web_deferred` backends (DESIGN.md §1) are the only two
-`--renderer` values the app accepts -- wish's forward-only `sdl3`/`web`
-renderers are no longer offered here (spec/18_architecture_migration/PLAN.md step 2):
+The `genie` app is a `genie::server` (`app/main.cpp`: renderer and engine state)
+and a `genie::client` (`app/demo_client.cpp`: the demo's logic) in one process,
+connected through bison's in-memory transport. On startup the client uploads the
+demo's baked atlas and material shader into the session sandbox, then builds the
+materials and the scene on the server with RMI calls
+(`instantiate`/`set`/`call`), registers them with `asset_manager`/
+`scene_manager`, and instantiates a `Window` containing a `Viewport` showing
+four textured quads (one per icon in [resources/](../resources), laid out in a
+2x2 grid with varied position/rotation/scale) plus the editor windows -- so a
+manual run has something to look at. The renderer backend is selected at runtime
+with `--renderer`. genie's own `sdl3_gpu`/`web_deferred` backends
+(`spec/01_core_architecture/DESIGN.md`'s "Architectural decisions" section) are
+the only two `--renderer` values the app accepts -- wish's forward-only
+`sdl3`/`web` renderers are no longer offered here
+(spec/18_architecture_migration/PLAN.md step 2):
 
 ```sh
 # Linux / MSYS2 -- SDL_GPU deferred rendering window (default; needs a
@@ -31,10 +31,10 @@ renderers are no longer offered here (spec/18_architecture_migration/PLAN.md ste
 # then open http://127.0.0.1:8080 in a browser
 ```
 
-Both backends additionally light the demo scene with a
-point light and render an overlapping "Tree"/"Character" quad pair whose
-per-pixel depth/normal textures resolve via a real depth test (DESIGN.md §12)
-rather than draw order.
+Both backends additionally light the demo scene with a point light and render an
+overlapping "Tree"/"Character" quad pair whose per-pixel depth/normal textures
+resolve via a real depth test (`spec/07_rendering/DESIGN.md`'s "Geometry pass"
+section) rather than draw order.
 
 ### Flags
 
@@ -85,7 +85,8 @@ tree is never mutated again.
 
 ## Authoring a material shader
 
-A `material_asset` can reference a `shader_asset` (DESIGN.md §16) that
+A `material_asset` can reference a `shader_asset`
+(`spec/03_assets/DESIGN.md`'s "Material shaders" section) that
 customizes the deferred geometry pass's fragment stage, with declared
 parameters/textures reflected onto the material for editing. A shader
 asset is a small JSON manifest, loaded via
@@ -120,7 +121,8 @@ asset is a small JSON manifest, loaded via
   frame by the renderer -- no material field is created for it.
 - `textures`: additional samplers, bound *after* the material's fixed
   albedo/normal/depth (always samplers 0-2, regardless of whether a shader
-  is assigned -- see DESIGN.md §16.6 for why).
+  is assigned -- see `spec/07_rendering/DESIGN.md`'s "Material shaders"
+  section for why).
 
 Assign it to a material via `material_asset::set_shader_name()` (or, in the
 running editor, by typing the shader's lookup name into a selected object's
@@ -129,8 +131,8 @@ Material section in the Inspector) -- the material's own `"shader_params"`/
 
 ## Writing multi-frame game logic with coroutines
 
-`genie::coroutine` (DESIGN.md §20) lets a game script span many frames as
-one straight-line C++ function -- move to a position, then play an
+`genie::coroutine` (`spec/15_coroutines/DESIGN.md`) lets a game script span many
+frames as one straight-line C++ function -- move to a position, then play an
 animation -- instead of a hand-rolled state machine:
 
 ```cpp

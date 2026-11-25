@@ -1,5 +1,5 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::video_manager (DESIGN.md §21). Exercises the real
+// Tests for genie::video_manager (spec/16_video/DESIGN.md). Exercises the real
 // decode-thread pipeline against a tiny synthetic clip generated with
 // FFmpeg's own encoder -- mirrors test_audio_manager.cpp's "run the real
 // engine against a real fixture" approach, just with video's inherently

@@ -15,7 +15,7 @@ namespace bdg::genie {
  * @brief Marks the owning `object` as a *dynamic* navigation obstacle --
  * a door, an enemy, or any other runtime-changing blocker that should mark/
  * unmark navigation grid cells as blocked without a full `nav_manager::bake()`
- * (see top-level `DESIGN.md`'s navigation section).
+ * (see `spec/17_navigation/DESIGN.md`).
  *
  * Fields (registered by `register_nav_blocking_component()`):
  *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`,

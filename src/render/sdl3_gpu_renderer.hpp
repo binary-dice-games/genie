@@ -3,7 +3,7 @@
  * @file sdl3_gpu_renderer.hpp
  * @brief genie::sdl3_gpu_renderer -- an SDL3 renderer backend built on
  *        SDL3's newer SDL_GPU API, implementing genie::deferred_capable_renderer
- *        (DESIGN.md §12).
+ *        (spec/07_rendering/DESIGN.md's "`sdl3_gpu_renderer`" section).
  *
  * Lives entirely in genie, not wish: `bdg::wish::imgui_renderer` is already
  * a generic, publicly-virtual base with no SDL-specific assumptions (its
@@ -20,8 +20,9 @@
  * requires SDL3's `SDL_gpu.h` and the vendored ImGui's
  * `imgui_impl_sdlgpu3.h/.cpp` backend, neither of which every build
  * environment has confirmed available yet (this file was authored without
- * a working local build against real SDL3/ImGui headers -- see DESIGN.md
- * §12's open items for what still needs verification once buildable).
+ * a working local build against real SDL3/ImGui headers -- see
+ * spec/07_rendering/DESIGN.md's "`sdl3_gpu_renderer`" section for what still
+ * needs verification once buildable).
  */
 #pragma once
 

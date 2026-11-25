@@ -1,9 +1,9 @@
 // MIT License © 2026 Binary Dice Games
 //
-// Pure wire-format round-trip tests for web_gbuffer_protocol (DESIGN.md
-// §12.10) -- no networking, no browser, mirrors wish's own
-// tests/test_web_renderer.cpp split between wire-format tests and
-// end-to-end/integration ones.
+// Pure wire-format round-trip tests for web_gbuffer_protocol
+// (spec/07_rendering/DESIGN.md's "`web_deferred_renderer`" section) -- no
+// networking, no browser, mirrors wish's own tests/test_web_renderer.cpp split
+// between wire-format tests and end-to-end/integration ones.
 //
 // Only built when GENIE_ENABLE_WEB_DEFERRED is ON (src/render/tests/CMakeLists.txt).
 #include <gtest/gtest.h>

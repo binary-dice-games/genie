@@ -31,7 +31,7 @@ using channel_set = std::unordered_set<bison::key_t, bison::key_t, bison::key_t>
 
 /**
  * @brief Per-session pub/sub notification hub decoupling publishers from
- * subscribers -- see DESIGN.md §11.
+ * subscribers -- see spec/08_events/DESIGN.md.
  *
  * Registered as `"__GenieEventManager"` in the `"genie"` bison namespace.
  * One instance is created per session (mirrors `asset_manager`/
@@ -48,7 +48,8 @@ using channel_set = std::unordered_set<bison::key_t, bison::key_t, bison::key_t>
  * just because something once subscribed to its events (a silent leak), or,
  * with a raw pointer instead, risk comparing against a dangling pointer or
  * one a new, unrelated object has since been reallocated at. Both hazards
- * are exactly why §5 ("Referencing assets from the scene tree") already
+ * are exactly why spec/04_scene_graph/DESIGN.md's "Referencing assets from
+ * the scene tree" section already
  * forbids a `dynamic_ptr` field where a lookup id will do -- this class
  * applies the same rule: `source_id` is a plain `bison::key_t` value, never
  * dereferenced by `event_manager`, only ever compared by value. If a

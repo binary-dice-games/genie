@@ -20,9 +20,10 @@ namespace bdg::genie {
 
 /**
  * @brief References a `video_asset` by lookup name, played back by
- * `video_manager` (DESIGN.md §21) over an object's own `MeshComponent`
- * geometry, with its audio track spatialized at the owning object's world
- * position (mirroring `audio_source`'s own spatialization contract).
+ * `video_manager` (spec/16_video/DESIGN.md) over an object's own
+ * `MeshComponent` geometry, with its audio track spatialized at the owning
+ * object's world position (mirroring `audio_source`'s own spatialization
+ * contract).
  *
  * Attaches alongside a plain `mesh_component` (which still supplies the
  * quad/grid geometry -- `"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`),
@@ -53,11 +54,12 @@ namespace bdg::genie {
  *  - `"channel_layout"` (`key_t`, default `"None"_key`) -- how the decoded
  *    video frame is split into a grid of cells, each cell feeding one of
  *    the material system's own texture channels (`atlas_channel::Albedo`/
- *    `Normal`/`Depth`, DESIGN.md §18) plus an alpha mask -- mainstream video
- *    codecs carry none of those, so this packed-grid convention is genie's
- *    supported way to author them for video (DESIGN.md §21.4);
- *    `video_manager` splits the grid and composites each channel's real
- *    texture on its decode thread. One of:
+ *    `Normal`/`Depth`, spec/03_assets/DESIGN.md's "Concrete asset classes"
+ *    section) plus an alpha mask -- mainstream video codecs carry none of
+ *    those, so this packed-grid convention is genie's supported way to author
+ *    them for video (spec/16_video/DESIGN.md's "Packed-channel compositing"
+ *    section); `video_manager` splits the grid and composites each channel's
+ *    real texture on its decode thread. One of:
  *      - `"None"_key` (1x1 grid: the whole decoded frame is color, opaque,
  *        no mask/normal/depth -- the common case).
  *      - `"SideBySideRightIsMask"_key` (1x2 grid, split left/right: left
@@ -77,9 +79,9 @@ namespace bdg::genie {
  *
  * **Holds zero engine state.** `video_manager` -- not this component --
  * owns the mapping from an owning object's stable `"id"` to its live decode
- * thread, decoded-frame queue, and GPU texture (DESIGN.md §21's rationale,
- * identical to `audio_source`'s/`animated_mesh_component`'s own "component
- * holds zero live engine state" convention).
+ * thread, decoded-frame queue, and GPU texture (spec/16_video/DESIGN.md's
+ * rationale, identical to `audio_source`'s/`animated_mesh_component`'s own
+ * "component holds zero live engine state" convention).
  *
  * `play_state()`/`play_request_id()`/`autoplay()`/`loop()`/`volume()`/
  * `muted()`/`attenuation_model()`/`min_distance()`/`max_distance()`/

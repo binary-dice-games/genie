@@ -21,19 +21,19 @@ namespace bdg::genie {
  *  - `"scale"` (`vec2`, a single vector field, default `{1, 1}`) -- local
  *    scale.
  *  - `"depth"` (`float`, default `0`) -- base depth for the deferred
- *    rendering pipeline's geometry pass (DESIGN.md §12). The final
- *    per-pixel depth is this value plus a per-pixel offset sampled from the
- *    material's `depth_texture`, so overlapping quads interleave correctly
- *    via a real depth test instead of draw order. Unlike position/rotation/
- *    scale, this has no dedicated setter: it doesn't affect the XY culling
- *    AABB `layer`'s quad-tree tracks, so there's nothing to mark dirty --
- *    write it as a plain field, the same as `mesh_component`'s
- *    `width`/`height`; read it via the cached `depth()` accessor below,
- *    which every render pass calls once per object per frame.
+ *    rendering pipeline's geometry pass (spec/07_rendering/DESIGN.md's
+ *    "Geometry pass" section). The final per-pixel depth is this value plus a
+ *    per-pixel offset sampled from the material's `depth_texture`, so
+ *    overlapping quads interleave correctly via a real depth test instead of
+ *    draw order. Unlike position/rotation/scale, this has no dedicated setter:
+ *    it doesn't affect the XY culling AABB `layer`'s quad-tree tracks, so
+ *    there's nothing to mark dirty -- write it as a plain field, the same as
+ *    `mesh_component`'s `width`/`height`; read it via the cached `depth()`
+ *    accessor below, which every render pass calls once per object per frame.
  *
- * Per the root [DESIGN.md](../../DESIGN.md#architectural-decisions)'s
- * vector-field decision, a vector-shaped value is always one field, not one
- * field per component -- `position`/`scale` are accessed via
+ * Per the vector-field decision in spec/01_core_architecture/DESIGN.md's
+ * "Architectural decisions" section, a vector-shaped value is always one field,
+ * not one field per component -- `position`/`scale` are accessed via
  * `field_vector_view`/`vec2_field_view` (`src/math/field_vector_view.hpp`).
  */
 class pose_component : public component {
@@ -58,14 +58,15 @@ class pose_component : public component {
   /**
    * @brief Sets local position, then marks the owning `layer`'s affected
    * mesh cells dirty: this object's own mesh cells, plus every descendant's
-   * in its `"children"` subtree (DESIGN.md §7.3's dirty-propagation rule --
-   * a moved parent's world transform change invalidates every descendant's
-   * world AABB too).
+   * in its `"children"` subtree (the dirty-propagation rule in
+   * spec/07_rendering/DESIGN.md's "Quad-tree culling" section -- a moved
+   * parent's world transform change invalidates every descendant's world AABB
+   * too).
    *
-   * This is the resolution of DESIGN.md §8 item 1: a plain write to
-   * `"position"` (e.g. during deserialization or direct test construction)
-   * does **not** trigger dirty-tracking -- use this
-   * setter whenever a live scene's quad-tree culling index needs to stay
+   * This is the resolution documented in spec/04_scene_graph/DESIGN.md's "Core
+   * types" section: a plain write to `"position"` (e.g. during deserialization
+   * or direct test construction) does **not** trigger dirty-tracking -- use
+   * this setter whenever a live scene's quad-tree culling index needs to stay
    * in sync. A no-op (writes the fields, marks nothing dirty) if this
    * component's owning object isn't yet linked to a `layer` (see
    * `object::set_component()`/`layer::link_objects()`).

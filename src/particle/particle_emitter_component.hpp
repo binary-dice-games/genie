@@ -72,7 +72,7 @@ class ParticleCurve : public bison::attribute {
 
 /**
  * @brief Spawns particles at this object's world position, simulated by
- * `particle_manager` (DESIGN.md -- particle subsystem).
+ * `particle_manager` (spec/19_particles/DESIGN.md).
  *
  * **Milestone (g) field set** -- adds `ParticleCurve` attributes to
  * `"frame_curve"`/`"tint_curve"` so the Inspector can stamp a drag-editable

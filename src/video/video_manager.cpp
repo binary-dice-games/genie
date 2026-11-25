@@ -67,9 +67,10 @@ struct decoded_frame {
   std::vector<std::uint8_t> normal_rgba;
   bool has_depth = false;
   std::vector<std::uint8_t> depth_rgba;
-  // Monotonically increasing across loop restarts (DESIGN.md §21.3) --
-  // never resets to 0 after the first loop, so it stays directly comparable
-  // to the audio cursor's own ever-increasing "frames delivered" count.
+  // Monotonically increasing across loop restarts (spec/16_video/DESIGN.md's
+  // "`video_manager` & the AV-sync algorithm" section) -- never resets to 0
+  // after the first loop, so it stays directly comparable to the audio cursor's
+  // own ever-increasing "frames delivered" count.
   double pts_seconds = 0.0;
 };
 
@@ -102,11 +103,11 @@ void combine_color_and_mask(const std::vector<std::uint8_t>& color, const std::v
 
 /// @brief Splits a decoded native-resolution RGBA frame into @p out's
 ///        albedo(+alpha)/normal/depth channel buffers per
-///        @p channel_layout (DESIGN.md §21.4, video_component::"channel_layout"'s
-///        doc comment for the exact grid each layout describes): a 1x1
-///        pass-through for `"None"_key`, a 1x2 color+mask split for the two
-///        `"...IsMask"_key` layouts, or a 2x2 color/mask/normal/depth split
-///        for `"Grid2x2"_key`.
+///        @p channel_layout (spec/16_video/DESIGN.md's "Packed-channel
+///        compositing" section, video_component::"channel_layout"'s doc comment
+///        for the exact grid each layout describes): a 1x1 pass-through for
+///        `"None"_key`, a 1x2 color+mask split for the two `"...IsMask"_key`
+///        layouts, or a 2x2 color/mask/normal/depth split for `"Grid2x2"_key`.
 void composite_channels(const std::uint8_t* native_rgba, int native_w, int native_h, key_t channel_layout,
     decoded_frame& out) {
   out.has_normal = false;
@@ -175,11 +176,12 @@ struct video_track {
   // Decode thread -> render thread frame hand-off.
   bison::synchronized<std::deque<decoded_frame>> pending_frames;
 
-  // Audio format handshake (DESIGN.md §21.5): the decode thread discovers
-  // the audio stream's format and publishes it here; tick() (the only
-  // thread allowed to call into audio_manager, other than the lock-free PCM
-  // push) creates the push-PCM track and publishes the resulting handle
-  // back for the decode thread to start feeding.
+  // Audio format handshake (spec/16_video/DESIGN.md's "`audio_manager`'s
+  // push-PCM extension" section): the decode thread discovers the audio
+  // stream's format and publishes it here; tick() (the only thread allowed to
+  // call into audio_manager, other than the lock-free PCM push) creates the
+  // push-PCM track and publishes the resulting handle back for the decode
+  // thread to start feeding.
   std::atomic<bool> audio_format_ready{false};
   std::atomic<std::uint32_t> audio_channels{0};
   std::atomic<std::uint32_t> audio_sample_rate{0};
@@ -456,7 +458,9 @@ void decode_thread_main(video_track* track, std::filesystem::path path, key_t ch
   avcodec_free_context(&video.codec_ctx);
   avformat_close_input(&fmt_ctx);
 
-  (void)decode_error; // No dedicated error surface yet -- see DESIGN.md §21's open items.
+  (void)decode_error; // No dedicated error surface yet -- see
+                      // spec/16_video/DESIGN.md's "`video_manager` & the
+                      // AV-sync algorithm" section.
   track->decode_thread_done.store(true, std::memory_order_release);
 }
 

@@ -15,7 +15,8 @@ namespace bdg::genie {
 
 /**
  * @brief Configures a Box2D rigid body + collider for the owning `object`
- * (DESIGN.md §14.2). Simulated by `physics_manager`.
+ * (spec/11_physics/DESIGN.md's "`rigidbody_component`" section). Simulated by
+ * `physics_manager`.
  *
  * Fields (registered by `register_rigidbody_component()`):
  *  - `"body_type"` (`key_t`, default `"Static"_key`) -- one of
@@ -60,17 +61,17 @@ namespace bdg::genie {
  * **Holds zero live engine state** -- no `b2BodyId` is ever stored here.
  * `physics_manager` owns the id-keyed map from owning object to live body,
  * the same principle `audio_source` established for its live `ma_sound`
- * (DESIGN.md §13.3): a live body is mutable, per-session runtime state, not
- * a re-derivable cache, so it cannot safely ride along as a component
- * member.
+ * (spec/10_audio/DESIGN.md's "`audio_source`" section): a live body is mutable,
+ * per-session runtime state, not a re-derivable cache, so it cannot safely ride
+ * along as a component member.
  *
  * **Commands, not direct calls.** `set_linear_velocity()`/
  * `apply_linear_impulse()` only write plain fields and bump a monotonic
  * request id -- mirroring `audio_source::"play_request_id"` -- rather than
  * touching Box2D directly. Box2D is not internally thread-safe (unlike
  * miniaudio), so no `b2*` call may happen outside `physics_manager::tick()`
- * (DESIGN.md §14.3); `tick()` detects a new request id since it last looked
- * and applies the pending value then.
+ * (spec/11_physics/DESIGN.md's "`physics_manager`" section); `tick()` detects a
+ * new request id since it last looked and applies the pending value then.
  */
 class rigidbody_component : public component {
  public:

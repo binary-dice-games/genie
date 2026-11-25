@@ -31,10 +31,10 @@ class context;
  * a hardcoded JSON layout imported in `on_init()`, reading `genie::context`
  * directly in-process). Unlike them, it has no `editor_manager` event
  * subscriptions -- what's on disk isn't scene state, so nothing in the
- * enqueue-then-dispatch event flow (DESIGN.md §4) is relevant here. A
- * "Refresh" button re-scans `resource_dir` on demand (there is no
- * filesystem-watch mechanism), mirroring `hierarchy_window`'s own
- * manual-trigger Create/Remove buttons.
+ * enqueue-then-dispatch event flow (spec/09_editor/DESIGN.md's "Event delivery
+ * is enqueue-only" section) is relevant here. A "Refresh" button re-scans
+ * `resource_dir` on demand (there is no filesystem-watch mechanism), mirroring
+ * `hierarchy_window`'s own manual-trigger Create/Remove buttons.
  *
  * ## Thumbnail resolution
  *

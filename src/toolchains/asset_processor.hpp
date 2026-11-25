@@ -3,7 +3,7 @@
  * @file asset_processor.hpp
  * @brief genie::toolchains::asset_processor -- scans a source-asset tree
  *        for `.meta` files and bakes whichever are stale, in parallel, via
- *        a `thread_pool` (DESIGN.md §17).
+ *        a `thread_pool` (spec/13_asset_toolchains/DESIGN.md).
  */
 #pragma once
 
@@ -50,9 +50,9 @@ struct asset_process_result {
  *        `options.output_dir`, dispatching the actual `toolchain::process()`
  *        calls onto a `thread_pool` so independent assets bake in parallel.
  *
- * See DESIGN.md §17 for the full design: the `.meta` schema, the
- * `<output_dir>/.genie_asset_cache.json` staleness cache format, and why
- * both are arrays-of-objects rather than JSON objects keyed by path.
+ * See spec/13_asset_toolchains/DESIGN.md for the full design: the `.meta`
+ * schema, the `<output_dir>/.genie_asset_cache.json` staleness cache format,
+ * and why both are arrays-of-objects rather than JSON objects keyed by path.
  */
 class asset_processor {
  public:

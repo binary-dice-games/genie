@@ -1,5 +1,5 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::nav_manager (top-level DESIGN.md's navigation section).
+// Tests for genie::nav_manager (spec/17_navigation/DESIGN.md).
 // Mirrors test_physics_manager.cpp's PhysicsManagerTest fixture shape.
 #include <gtest/gtest.h>
 

@@ -2,8 +2,8 @@
 /**
  * @file thread_pool.hpp
  * @brief genie::toolchains::thread_pool -- fixed-size worker pool used by
- *        `asset_processor` (DESIGN.md §17) to bake multiple stale assets in
- *        parallel.
+ *        `asset_processor` (spec/13_asset_toolchains/DESIGN.md) to bake
+ *        multiple stale assets in parallel.
  */
 #pragma once
 

@@ -1,7 +1,8 @@
 #version 450
 // MIT License © 2026 Binary Dice Games
 //
-// Deferred rendering lighting pass -- vertex shader (DESIGN.md §12).
+// Deferred rendering lighting pass -- vertex shader
+// (spec/07_rendering/DESIGN.md's "Lighting pass" section).
 //
 // A full-screen pass: render_viewport_deferred() supplies a single
 // hardcoded clip-space quad (4 vertices, position + uv only -- no per-quad

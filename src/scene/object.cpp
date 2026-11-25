@@ -20,10 +20,10 @@ using namespace bdg::bison;
 namespace {
 
 // Shared by set_component()/remove_component() to invalidate the owning
-// layer's component index (DESIGN.md's "Component index" section) -- a
-// no-op if the object isn't attached to a layer yet, since
-// layer::link_objects() covers that case with its own coarse invalidate
-// once it is.
+// layer's component index (spec/04_scene_graph/DESIGN.md's "Component index"
+// section) -- a no-op if the object isn't attached to a layer yet, since
+// layer::link_objects() covers that case with its own coarse invalidate once it
+// is.
 layer* find_owning_layer(const dynamic& obj) {
   auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
   return parent_ud ? parent_ud->owning_layer : nullptr;

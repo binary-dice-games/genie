@@ -1,8 +1,8 @@
 # genie_asset_processor -- CLI entry point for genie's build-time asset
-# baking pipeline (DESIGN.md §17, src/toolchains/). Built and run
-# automatically as part of a normal `cmake --build` (see the top-level
-# CMakeLists.txt's genie_assets target) and runnable by hand for iterating
-# on asset content without a full engine rebuild.
+# baking pipeline (spec/13_asset_toolchains/DESIGN.md, src/toolchains/). Built
+# and run automatically as part of a normal `cmake --build` (see the top-level
+# CMakeLists.txt's genie_assets target) and runnable by hand for iterating on
+# asset content without a full engine rebuild.
 add_executable(genie_asset_processor main.cpp)
 target_include_directories(genie_asset_processor PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_asset_processor PRIVATE genie_toolchains gflags)

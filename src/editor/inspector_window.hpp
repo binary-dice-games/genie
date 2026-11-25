@@ -174,7 +174,8 @@ class inspector_window : public wish::form {
                                material_asset& mat, bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief `AnimatedMeshComponent::"animation"`'s hand-built row: a
   ///        dropdown of the animations actually available in the
-  ///        referenced atlas image (DESIGN.md), instead of the plain
+  ///        referenced atlas image (spec/14_animation/DESIGN.md's "Editor
+  ///        integration" section), instead of the plain
   ///        `InputText` the generic string dispatch would otherwise give
   ///        it. `object_inspector` skips this field (tagged `Hidden`) since
   ///        the choice list depends on which atlas is *currently*

@@ -61,8 +61,9 @@ void gesture_recognizer::update(const std::vector<touch_point>& touches, std::ch
 void gesture_recognizer::update_single_touch(
     const std::vector<touch_point>& touches, std::chrono::steady_clock::time_point now) {
   // A second finger aborts single-finger candidacy without resolving
-  // tap/swipe (DESIGN.md: an aborted gesture doesn't fire a synthetic
-  // completion) -- only an in-progress pan gets a "canceled".
+  // tap/swipe (spec/12_input/DESIGN.md's "`input_gesture_recognizer.hpp/.cpp`"
+  // section: an aborted gesture doesn't fire a synthetic completion) -- only an
+  // in-progress pan gets a "canceled".
   if (touches.size() > 1) {
     if (single_) {
       if (single_->pan_started) {

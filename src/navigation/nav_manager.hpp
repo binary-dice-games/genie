@@ -78,8 +78,8 @@ struct nav_overlay_cell {
 
 /**
  * @brief Per-session singleton that bakes and queries a `nav_grid` per
- * scene, mirroring `physics_manager`'s own shape (DESIGN.md's navigation
- * section).
+ * scene, mirroring `physics_manager`'s own shape
+ * (spec/17_navigation/DESIGN.md).
  *
  * Registered as `"__GenieNavManager"` in the `"genie"` bison namespace. One
  * instance per session, reachable as `genie::context::nav_manager`. Takes

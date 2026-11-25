@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file genie_ui_renderer.cpp
-/// @brief Implements render_viewport() (DESIGN.md §7.3-7.5).
+/// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's "Forward
+///        pipeline" and "Deferred pipeline" sections).
 #include "src/imgui/genie_ui_renderer.hpp"
 
 #ifdef WISH_IMGUI_ENABLED
@@ -173,8 +174,9 @@ std::optional<resolved_material_image> resolve_material_image(
 ///        `resolve_material_image()`'s exact shape and is shared the same
 ///        way between both render paths. Unlike `resolve_material_image()`,
 ///        `normal`/`depth` are always left unset: an animated mesh has no
-///        material/shader-system integration (DESIGN.md §19.5), so callers
-///        fall back to the same flat-normal/zero-depth placeholder an unset
+///        material/shader-system integration (spec/14_animation/DESIGN.md's
+///        "Rendering integration & scope" section), so callers fall back to the
+///        same flat-normal/zero-depth placeholder an unset
 ///        `normal_texture`/`depth_texture` already used.
 /// @return `std::nullopt` if the atlas doesn't resolve, `animation_manager`
 ///         has no current frame recorded for @p object_id (not yet ticked,
@@ -260,17 +262,18 @@ ImTextureID resolve_video_channel_texture(deferred_capable_renderer& gpu, video_
 /// @brief Resolves @p object_id's currently-decoded video frame
 ///        (`video_manager::current_frame()`) into up to three live GPU
 ///        textures (albedo always; normal/depth only when the track's
-///        `"channel_layout"` is `"Grid2x2"_key`, DESIGN.md §21.4) via
+///        `"channel_layout"` is `"Grid2x2"_key`, spec/16_video/DESIGN.md's
+///        "Packed-channel compositing" section) via
 ///        `resolve_video_channel_texture()` -- mirrors
-///        `resolve_animated_mesh_image()`'s shape, but the "atlas page"
-///        this pulls from is runtime-decoded rather than baked, and (unlike
-///        an animated mesh) a video genuinely can supply its own
-///        normal/depth channels, the same trio `resolve_material_image()`
-///        resolves from a baked atlas. Takes precedence over both
-///        `AnimatedMeshComponent` and `MaterialComponent` when present
-///        (DESIGN.md §21.2) -- an object with more than one
-///        image-producing component is unusual but not rejected; the video
-///        always wins.
+///        `resolve_animated_mesh_image()`'s shape, but the "atlas page" this
+///        pulls from is runtime-decoded rather than baked, and (unlike an
+///        animated mesh) a video genuinely can supply its own normal/depth
+///        channels, the same trio `resolve_material_image()` resolves from a
+///        baked atlas. Takes precedence over both `AnimatedMeshComponent` and
+///        `MaterialComponent` when present (spec/16_video/DESIGN.md's
+///        "`video_asset` + `video_component`" section) -- an object with more
+///        than one image-producing component is unusual but not rejected; the
+///        video always wins.
 /// @return `std::nullopt` if @p gpu is null (the active renderer backend
 ///         doesn't implement `deferred_capable_renderer` -- video only
 ///         renders on genie's own `sdl3_gpu`/`web_deferred` backends, never
@@ -408,7 +411,7 @@ ImFont* resolve_font(wish::imgui_renderer& r, font_asset& fa, const wish::contex
   return font;
 }
 
-// ── Transform gizmo (iteration 3, DESIGN.md) ─────────────────────────────
+// ── Transform gizmo (iteration 3, spec/09_editor/DESIGN.md) ─────────────────
 //
 // Handle/ring sizes below are screen-space constants: a gizmo world-space
 // offset is always divided by camera_zoom before being handed to
@@ -442,7 +445,8 @@ constexpr float kScaleSnapStep = 0.1f;
 constexpr ImU32 kGridLineColor = IM_COL32(255, 255, 255, 40);
 constexpr ImU32 kWireframeScrimColor = IM_COL32(0, 0, 0, 140);
 constexpr ImU32 kWireframeLineColor = IM_COL32(255, 235, 60, 255);
-// NavMeshEditorWindow's overlay (render_nav_overlay(), navigation section):
+// NavMeshEditorWindow's overlay (render_nav_overlay(),
+// spec/17_navigation/DESIGN.md):
 // walkable cells tint green, a non-neutral terrain_cost tints amber instead
 // (regardless of whether the cost is cheaper or pricier than 1.0 -- this is
 // a "cost zone here" indicator, not a cost magnitude readout), static-blocked
@@ -521,7 +525,8 @@ class gizmo_drag_state : public bison::userdata {
   vec2 pivot_world{};
   /// Cached at drag start (not re-read every frame) so a moving parent
   /// mid-drag can't change the local<->world conversion out from under an
-  /// in-progress move -- an accepted simplification, see DESIGN.md.
+  /// in-progress move -- an accepted simplification, see
+  /// spec/09_editor/DESIGN.md's "Transform gizmo" section.
   transform2d parent_world{};
   /// World-space direction of the axis being dragged (move_x/scale_x use
   /// the object's world +X; move_y/scale_y use world +Y; unused for the
@@ -919,17 +924,18 @@ std::optional<float> sample_texture_alpha(const std::string& path, const wish::c
 
 /// @brief Whether @p obj's mesh cell counts as a "hit" at @p local_point for
 ///        click-to-select purposes, factoring in the rendered pixel's
-///        transparency (DESIGN.md §11.4). If @p obj has neither a resolved
+///        transparency (spec/09_editor/DESIGN.md's "Click-to-select and
+///        alpha-aware picking" section). If @p obj has neither a resolved
 ///        `material_asset` (via `MaterialComponent`) nor a resolved current
 ///        animation frame (via `AnimatedMeshComponent`), there's nothing to
-///        sample -- picking falls back to mesh-footprint-only behavior
-///        (`true`, i.e. solid) rather than rejecting the object, since
-///        requiring a texture would silently make every untextured object
-///        unselectable. Otherwise computes the same UV the draw loop would
-///        render at this cell/point, samples the decoded texture's alpha
-///        there, multiplies by the tint alpha (mirrors the draw loop's
-///        alpha blend: `final_alpha = texture_alpha * tint_alpha`), and
-///        compares against `kAlphaPickThreshold`.
+///        sample -- picking falls back to mesh-footprint-only behavior (`true`,
+///        i.e. solid) rather than rejecting the object, since requiring a
+///        texture would silently make every untextured object unselectable.
+///        Otherwise computes the same UV the draw loop would render at this
+///        cell/point, samples the decoded texture's alpha there, multiplies by
+///        the tint alpha (mirrors the draw loop's alpha blend: `final_alpha =
+///        texture_alpha * tint_alpha`), and compares against
+///        `kAlphaPickThreshold`.
 bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, int cell_index, vec2 local_point) {
   if (!gs.asset_manager)
     return true;
@@ -1015,16 +1021,18 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
 ///        whose rendered pixel is transparent at this point is skipped in
 ///        favor of the next-closest candidate, so a click-through-the-gap of
 ///        a sprite's alpha border reaches whatever is visibly behind it
-///        (DESIGN.md §11.4).
+///        (spec/09_editor/DESIGN.md's "Click-to-select and alpha-aware picking"
+///        section).
 ///
 ///        Ties/ordering (overlapping objects) are broken by
 ///        `PoseComponent::"depth"` -- smaller wins, matching the deferred
 ///        pipeline's own "smaller depth = closer to camera" convention
-///        (DESIGN.md §12) -- even though that convention is cosmetic-only in
-///        forward mode (Forward draws in scene-traversal order, not by
-///        depth); reusing it here keeps "which object is on top" answerable
-///        the same way regardless of `render_mode`, rather than inventing a
-///        second, forward-only tie-break rule.
+///        (spec/07_rendering/DESIGN.md's "Geometry pass" section) -- even
+///        though that convention is cosmetic-only in forward mode (Forward
+///        draws in scene-traversal order, not by depth); reusing it here keeps
+///        "which object is on top" answerable the same way regardless of
+///        `render_mode`, rather than inventing a second, forward-only tie-break
+///        rule.
 /// @return The winning object, or `nullptr` if nothing solid is under the
 ///         point.
 object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
@@ -1075,14 +1083,16 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
 /// @brief Selects the object at @p world_point (see `find_object_at_point()`)
 ///        through the same `editor_manager::select()` path the Hierarchy
 ///        window's own row click uses -- so `hierarchy_window`'s existing
-///        `"on_editor_select_object"_key` subscription (DESIGN.md §4/§6)
-///        picks up a Viewport click exactly like it does a Hierarchy row
-///        click, with no new subscription needed anywhere (see DESIGN.md
-///        §10 for the enqueue-only-dispatch-elsewhere caveat this still
-///        inherits). A miss (nothing under the cursor) is a no-op -- it does
-///        not clear the current selection, since a plain click is also how
-///        the "Pan" tool starts a drag (`draw_and_handle_gizmo()`) and an
-///        accidental deselect mid-pan-attempt would be surprising.
+///        `"on_editor_select_object"_key` subscription
+///        (spec/09_editor/DESIGN.md's "Hierarchy window" section) picks up a
+///        Viewport click exactly like it does a Hierarchy row click, with no
+///        new subscription needed anywhere (see spec/09_editor/DESIGN.md's
+///        "Event delivery is enqueue-only" section for the
+///        enqueue-only-dispatch-elsewhere caveat this still inherits). A miss
+///        (nothing under the cursor) is a no-op -- it does not clear the
+///        current selection, since a plain click is also how the "Pan" tool
+///        starts a drag (`draw_and_handle_gizmo()`) and an accidental deselect
+///        mid-pan-attempt would be surprising.
 void try_select_object_at(context& gs, scene& sc, key_t scene_name, vec2 world_point) {
   if (!gs.editor_manager)
     return;
@@ -1212,11 +1222,11 @@ void draw_and_handle_gizmo(
       if (state.handle == gizmo_handle::none)
         try_select_object_at(mut_gs, sc, scene_name, view.to_world(ImGui::GetMousePos()));
       if (tool == transform_tool::none) {
-        // "Pan" tool (DESIGN.md): click-drag with no transform tool
-        // selected moves/scales the camera instead of any object. Still
-        // armed after a click-to-select above -- a plain click (no
-        // subsequent movement) only selects, since a zero-delta "drag"
-        // never actually moves the camera.
+        // "Pan" tool (spec/09_editor/DESIGN.md's "Camera pan/zoom" section):
+        // click-drag with no transform tool selected moves/scales the camera
+        // instead of any object. Still armed after a click-to-select above -- a
+        // plain click (no subsequent movement) only selects, since a zero-delta
+        // "drag" never actually moves the camera.
         state.handle = gizmo_handle::camera_pan;
       }
     } else if (tool == transform_tool::none && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
@@ -1408,9 +1418,10 @@ namespace {
 // editor/DESIGN.md), and both, like render_text_overlay() below, called
 // from *both* render_viewport_forward() and render_viewport_deferred()
 // right after each one's own composite ImGui::ImageWithBg() call -- one
-// shared implementation instead of two that could drift apart (DESIGN.md
-// §1's render-mode parity policy), drawn directly onto the window's real
-// draw list rather than baked into either path's offscreen render target.
+// shared implementation instead of two that could drift apart
+// (spec/01_core_architecture/DESIGN.md's "Render-mode parity policy" section),
+// drawn directly onto the window's real draw list rather than baked into either
+// path's offscreen render target.
 //
 // Wireframe is deliberately an overlay, not a real GPU polygon-mode switch:
 // a true wireframe fill mode would need a new field on the genie-owned
@@ -1418,14 +1429,15 @@ namespace {
 // SDL_GPU_FILLMODE_LINE-based implementation in sdl3_gpu_renderer, *and* a
 // client-side line-emulation rewrite in web_deferred_renderer's client.js
 // (WebGL2 has no polygon-mode primitive at all) -- real work, on both of
-// genie's two "main" renderers (DESIGN.md §1), for a debug visualization
-// this iteration's scope is a mesh-cell outline view, not a render-pipeline
-// feature. Drawing outlines the same way the gizmo/grid already do gets a
-// mode-agnostic wireframe view "for free": zero GPU-pipeline changes,
-// works identically under Forward and Deferred, and is exactly as useful
-// for spotting a mesh cell's actual bounds. The composited image is dimmed
-// first (a scrim rect) so the outlines read clearly against it, rather than
-// competing with full-brightness shading underneath.
+// genie's two "main" renderers (spec/01_core_architecture/DESIGN.md's
+// "Architectural decisions" section), for a debug visualization this
+// iteration's scope is a mesh-cell outline view, not a render-pipeline feature.
+// Drawing outlines the same way the gizmo/grid already do gets a mode-agnostic
+// wireframe view "for free": zero GPU-pipeline changes, works identically under
+// Forward and Deferred, and is exactly as useful for spotting a mesh cell's
+// actual bounds. The composited image is dimmed first (a scrim rect) so the
+// outlines read clearly against it, rather than competing with full-brightness
+// shading underneath.
 
 /// @brief Draws reference grid lines, spaced `kGridSize` world units apart,
 ///        across whatever of the world the camera currently sees --
@@ -1544,19 +1556,19 @@ void render_nav_overlay(const context& gs, scene& sc, float width, float height,
   dl->PopClipRect();
 }
 
-// ── Text overlay (shared, mode-agnostic -- DESIGN.md §7.6) ───────────────
+// ── Text overlay (shared, mode-agnostic -- spec/07_rendering/DESIGN.md) ─────
 //
 // Called from *both* render_viewport_forward() and render_viewport_deferred()
 // right after each one's own composite ImGui::ImageWithBg() call, so text
 // rendering has exactly one implementation instead of two that could drift
-// out of sync -- see DESIGN.md §1's render-mode parity policy. Draws
-// directly onto the current window's draw list (the same one every other
-// wish widget already flows through at end_frame()), rather than baking
-// into either path's pre-composite offscreen texture, so it needs no new
-// render-target/flush support on any backend, at the deliberate cost of
+// out of sync -- see spec/01_core_architecture/DESIGN.md's "Render-mode parity
+// policy" section. Draws directly onto the current window's draw list (the same
+// one every other wish widget already flows through at end_frame()), rather
+// than baking into either path's pre-composite offscreen texture, so it needs
+// no new render-target/flush support on any backend, at the deliberate cost of
 // text being unaffected by the `"gamma"` post-process and never lit by the
-// deferred pass's lighting -- see the doc comment on render_viewport() for
-// the full rationale.
+// deferred pass's lighting -- see the doc comment on render_viewport() for the
+// full rationale.
 
 /// @brief Draws every visible `TextComponent` in @p sc, culled against the
 ///        current camera rect, on top of whatever the caller already
@@ -1640,7 +1652,7 @@ constexpr int kMaxLights = 16;
 // Deferred geometry pass vertex: clip-space (NDC) position, texture uv, and
 // this quad's base depth (pose_component::"depth" -- the geometry
 // fragment shader adds a per-pixel offset sampled from the material's
-// depth_texture, DESIGN.md §12).
+// depth_texture, spec/07_rendering/DESIGN.md's "Geometry pass" section).
 struct geometry_vertex {
   float x, y;
   float u, v, depth;
@@ -1869,8 +1881,8 @@ gpu_pipeline_desc geometry_pipeline_desc() {
   return desc;
 }
 
-// ── Per-material shader binding (DESIGN.md's material/shader system
-// section) ────────────────────────────────────────────────────────────────
+// ── Per-material shader binding (spec/07_rendering/DESIGN.md's "Material
+// shaders" section) ───────────────────────────────────────────────────────────
 //
 // Customizes only geometry_pipeline_desc()'s fragment stage/sampler count/
 // uniform size, per the resolved material_asset's shader_asset (if any) --
@@ -1968,8 +1980,8 @@ gpu_pipeline_desc material_geometry_pipeline_desc(shader_asset* shader) {
 ///        `nullptr` if the scene has none). A material's authoring shader
 ///        source is expected to declare its uniform block members in the
 ///        same order/types as this list -- the same hand-kept-in-sync
-///        std140 contract DESIGN.md §12.8 already documents for the
-///        existing lighting uniform struct.
+///        std140 contract spec/07_rendering/DESIGN.md's "Shaders" section
+///        already documents for the existing lighting uniform struct.
 std::vector<uint8_t> pack_geometry_uniforms(shader_asset& shader, material_asset& mat, float camera_x,
     float camera_y, float viewport_w, float viewport_h, const gpu_light_uniform* primary_light) {
   std::vector<uint8_t> buf(geometry_uniform_buffer_size(shader), 0);
@@ -2131,14 +2143,14 @@ gpu_pipeline_desc particle_pipeline_desc() {
 
 #endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED || GENIE_SDL3_GL_ENABLED
 
-// Input (DESIGN.md §15's multitouch/gesture/accelerometer section): bridges
-// a web_input_source-capable renderer's browser-reported touch/motion
-// samples into input_manager before tick() resolves this frame's actions.
-// dynamic_cast<web_input_source*>(&r) mirrors the existing
-// dynamic_cast<deferred_capable_renderer*>(&r) capability check elsewhere
-// in this file -- sdl3_gpu_renderer doesn't implement the interface, so
-// this naturally no-ops there (it feeds input_manager by sampling SDL3's
-// own touch/sensor APIs directly instead).
+// Input (spec/12_input/DESIGN.md's "Multitouch, accelerometer, and gestures"
+// section): bridges a web_input_source-capable renderer's browser-reported
+// touch/motion samples into input_manager before tick() resolves this frame's
+// actions. dynamic_cast<web_input_source*>(&r) mirrors the existing
+// dynamic_cast<deferred_capable_renderer*>(&r) capability check elsewhere in
+// this file -- sdl3_gpu_renderer doesn't implement the interface, so this
+// naturally no-ops there (it feeds input_manager by sampling SDL3's own
+// touch/sensor APIs directly instead).
 void ingest_web_input_if_available(wish::imgui_renderer& r, input_manager& mgr) {
   auto* web_input = dynamic_cast<web_input_source*>(&r);
   if (!web_input)
@@ -2153,7 +2165,7 @@ void ingest_web_input_if_available(wish::imgui_renderer& r, input_manager& mgr) 
 void update_session(wish::imgui_renderer& r, const wish::context& s) {
   const auto& gs = static_cast<const context&>(s);
 
-  // Input (DESIGN.md §15): session-global (no scene&), ticked before
+  // Input (spec/12_input/DESIGN.md): session-global (no scene&), ticked before
   // physics so a script reacting to input this frame (e.g.
   // set_linear_velocity() from an "on_player_jump" handler) still lands
   // before physics steps this same frame. Ticked exactly once per frame
@@ -2164,12 +2176,12 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     gs.input_manager->tick();
   }
 
-  // Coroutines (DESIGN.md §20): ticked after input so a coroutine reacting
-  // to this frame's resolved input (input_manager::action_pressed()) sees
-  // current state, and before physics so anything a coroutine sets this
-  // frame (e.g. a position via pose_component::set_position()) is already
-  // in place for this same frame's physics step -- same rationale as
-  // input_manager's own placement.
+  // Coroutines (spec/15_coroutines/DESIGN.md): ticked after input so a
+  // coroutine reacting to this frame's resolved input
+  // (input_manager::action_pressed()) sees current state, and before physics so
+  // anything a coroutine sets this frame (e.g. a position via
+  // pose_component::set_position()) is already in place for this same frame's
+  // physics step -- same rationale as input_manager's own placement.
   if (gs.coroutine_manager)
     gs.coroutine_manager->tick();
 
@@ -2188,10 +2200,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // old per-Viewport-tick design), consistent with an ordinary game loop
   // decoupling simulation from rendering.
   gs.scene_manager->for_each_scene([&](key_t, scene& sc) {
-    // Animation (DESIGN.md §19.3): ticked before physics/audio below, same
-    // relative order render_viewport_forward()/_deferred() used to apply --
-    // an animated sprite's current frame must already be current by the
-    // time render_viewport_forward()/_deferred() draw it later this frame.
+    // Animation (spec/14_animation/DESIGN.md's "`animation_manager`" section):
+    // ticked before physics/audio below, same relative order
+    // render_viewport_forward()/_deferred() used to apply -- an animated
+    // sprite's current frame must already be current by the time
+    // render_viewport_forward()/_deferred() draw it later this frame.
     if (gs.animation_manager)
       gs.animation_manager->tick(sc);
 
@@ -2201,11 +2214,12 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.particle_manager->tick(sc);
 
 #ifdef GENIE_VIDEO_ENABLED
-    // Video (DESIGN.md §21.2): same reasoning as animation above. video only
-    // produces a texture on a deferred_capable_renderer backend (sdl3_gpu/
-    // web_deferred) -- see resolve_video_image()'s doc comment -- so a null
-    // video_gpu here just means take_orphaned_gpu_textures() below has
-    // nothing to hand off to; tick() itself still runs regardless.
+    // Video (spec/16_video/DESIGN.md's "`video_asset` + `video_component`"
+    // section): same reasoning as animation above. video only produces a
+    // texture on a deferred_capable_renderer backend (sdl3_gpu/web_deferred) --
+    // see resolve_video_image()'s doc comment -- so a null video_gpu here just
+    // means take_orphaned_gpu_textures() below has nothing to hand off to;
+    // tick() itself still runs regardless.
     if (gs.video_manager) {
       gs.video_manager->tick(sc);
       if (video_gpu) {
@@ -2215,21 +2229,22 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     }
 #endif
 
-    // Physics (DESIGN.md §14.3): stepped before audio so a body that moved
-    // this frame is already at its post-step position by the time audio
-    // reads world_transform() for spatialization.
+    // Physics (spec/11_physics/DESIGN.md's "`physics_manager`" section):
+    // stepped before audio so a body that moved this frame is already at its
+    // post-step position by the time audio reads world_transform() for
+    // spatialization.
     if (gs.physics_manager)
       gs.physics_manager->tick(sc);
 
-    // Nav mesh dynamic obstacles (navigation section): ticked right after
-    // physics so a physics-driven door/enemy has already moved this frame
-    // before nav_manager evaluates which cells it currently blocks. Only
-    // syncs the dynamic-obstacle overlay onto whatever grid bake() last
-    // produced -- never bakes/rebakes on its own.
+    // Nav mesh dynamic obstacles (spec/17_navigation/DESIGN.md): ticked right
+    // after physics so a physics-driven door/enemy has already moved this frame
+    // before nav_manager evaluates which cells it currently blocks. Only syncs
+    // the dynamic-obstacle overlay onto whatever grid bake() last produced --
+    // never bakes/rebakes on its own.
     if (gs.nav_manager)
       gs.nav_manager->tick(sc);
 
-    // Audio (DESIGN.md §13.5).
+    // Audio (spec/10_audio/DESIGN.md's "`audio_manager`" section).
     if (gs.audio_manager)
       gs.audio_manager->tick(sc);
   });
@@ -2429,11 +2444,12 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
     // sharing one texture into a single ImDrawCmd -- preserves the batching
     // benefit the texture-only sort used to provide, without breaking
     // painter's-algorithm correctness for overlapping transparent ones.
-    // Safe across the *whole* layer, not just adjacent cells: DESIGN.md §5
-    // already documents "objects within one layer render in no particular
-    // guaranteed order" beyond what this sort now imposes -- only layer
-    // order itself (untouched by this sort) is a real compositing guarantee
-    // otherwise, in the forward path's ImDrawList-based compositing.
+    // Safe across the *whole* layer, not just adjacent cells:
+    // spec/04_scene_graph/DESIGN.md's "Core types" section already documents
+    // "objects within one layer render in no particular guaranteed order"
+    // beyond what this sort now imposes -- only layer order itself (untouched
+    // by this sort) is a real compositing guarantee otherwise, in the forward
+    // path's ImDrawList-based compositing.
     std::stable_sort(layer_quads.begin(), layer_quads.end(), [](const forward_quad_draw& a, const forward_quad_draw& b) {
       return a.depth != b.depth ? a.depth > b.depth : a.tex < b.tex;
     });
@@ -2448,14 +2464,14 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_rendered"_key});
 
-  // §7.5's resolved gamma post-process: an SDL_SetTextureColorMod-level
-  // approximation (a flat per-channel brightness multiply), applied here as
-  // the composite's tint color instead of a literal SDL call, since
-  // imgui_renderer's public API has no backend-specific texture handle to
-  // call SDL_SetTextureColorMod on -- ImGui::Image()'s tint_col parameter is
-  // itself a vertex-color multiply over the sampled texture, the same
-  // effect SDL_SetTextureColorMod would have, without genie needing raw SDL
-  // access.
+  // The resolved gamma post-process (spec/07_rendering/DESIGN.md's "Forward
+  // pipeline" section): an SDL_SetTextureColorMod-level approximation (a flat
+  // per-channel brightness multiply), applied here as the composite's tint
+  // color instead of a literal SDL call, since imgui_renderer's public API has
+  // no backend-specific texture handle to call SDL_SetTextureColorMod on --
+  // ImGui::Image()'s tint_col parameter is itself a vertex-color multiply over
+  // the sampled texture, the same effect SDL_SetTextureColorMod would have,
+  // without genie needing raw SDL access.
   float gamma = node.get_as<float>("gamma"_key, 1.0f);
   ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
   ImGui::ImageWithBg(
@@ -2547,11 +2563,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // Lights are collected before the geometry pass (moved earlier than the
   // lighting pass that actually consumes gpu_lighting_uniforms) so a
-  // Custom-usage-adjacent PrimaryLight* shader parameter (DESIGN.md's
-  // material/shader system section) can read the scene's first light while
-  // building each material's per-object uniform buffer below -- the same
-  // walk also still feeds the lighting pass's own uniforms unchanged, just
-  // done once instead of twice.
+  // Custom-usage-adjacent PrimaryLight* shader parameter
+  // (spec/07_rendering/DESIGN.md's "Material shaders" section) can read the
+  // scene's first light while building each material's per-object uniform
+  // buffer below -- the same walk also still feeds the lighting pass's own
+  // uniforms unchanged, just done once instead of twice.
   gpu_lighting_uniforms uniforms{};
   uniforms.camera_x = camera_x;
   uniforms.camera_y = camera_y;
@@ -2599,10 +2615,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Accumulated across the *whole* scene (every visible layer), not
   // per-layer like the forward path's texture sort: the geometry pass's
   // overlap correctness comes from a real depth test on gl_FragDepth
-  // (DESIGN.md §12.6), not draw order, so quads never need to stay in
-  // layer-relative submission order here -- a strictly larger batching
-  // opportunity than the forward path gets. Flushed to draw_gpu() once per
-  // batch after the walk below finishes.
+  // (spec/07_rendering/DESIGN.md's "Geometry pass" section), not draw order, so
+  // quads never need to stay in layer-relative submission order here -- a
+  // strictly larger batching opportunity than the forward path gets. Flushed to
+  // draw_gpu() once per batch after the walk below finishes.
   std::unordered_map<geometry_batch_key, std::vector<geometry_batch>, geometry_batch_key_hash> batches;
 
   // Milestone (f): collected across the *whole* scene like `batches` above,
@@ -2633,9 +2649,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // A VideoComponent takes precedence over an AnimatedMeshComponent,
       // which in turn takes precedence over a MaterialComponent, mirroring
       // render_viewport_forward()'s identical resolution order. Neither
-      // integrates with the material shader system (DESIGN.md §19.5) --
-      // `mat` stays null for them, so the shader lookup below is skipped
-      // and they always use the fixed pipeline.
+      // integrates with the material shader system
+      // (spec/14_animation/DESIGN.md's "Rendering integration & scope" section)
+      // -- `mat` stays null for them, so the shader lookup below is skipped and
+      // they always use the fixed pipeline.
       material_asset* mat = nullptr;
       std::optional<resolved_material_image> image;
       auto* video_comp = dynamic_cast<video_component*>(obj->find_component("VideoComponent"_key));
@@ -2663,23 +2680,23 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         continue;
 
       // Fixed albedo/normal/depth resolution -- identical whether or not a
-      // shader is assigned (DESIGN.md's material/shader system section):
-      // these three always occupy sampler bindings 0-2, never reordered or
-      // dropped by a material shader's own declared textures. A channel
-      // this atlas doesn't have (image->normal/image->depth left at 0)
-      // falls back to the same flat-normal/zero-depth placeholder an
-      // unset normal_texture/depth_texture used before this material
-      // system's atlas refactor.
+      // shader is assigned (spec/07_rendering/DESIGN.md's "Material shaders"
+      // section): these three always occupy sampler bindings 0-2, never
+      // reordered or dropped by a material shader's own declared textures. A
+      // channel this atlas doesn't have (image->normal/image->depth left at 0)
+      // falls back to the same flat-normal/zero-depth placeholder an unset
+      // normal_texture/depth_texture used before this material system's atlas
+      // refactor.
       ImTextureID albedo_tex = image->albedo;
       ImTextureID normal_tex = image->normal ? image->normal : flat_normal;
       ImTextureID depth_tex = image->depth ? image->depth : zero_depth;
 
-      // Per-material shader (DESIGN.md's material/shader system section):
-      // a resolved shader_asset swaps the geometry pass's fragment stage
-      // and appends its declared textures/params to the draw_gpu() call
+      // Per-material shader (spec/07_rendering/DESIGN.md's "Material shaders"
+      // section): a resolved shader_asset swaps the geometry pass's fragment
+      // stage and appends its declared textures/params to the draw_gpu() call
       // below; no shader (the common case, and every scene predating this
-      // feature, plus every animated mesh -- see above) falls straight back
-      // to the fixed 3-texture pipeline, unchanged from before.
+      // feature, plus every animated mesh -- see above) falls straight back to
+      // the fixed 3-texture pipeline, unchanged from before.
       shader_asset* shader = mat ? mat->resolved_shader(*am) : nullptr;
 
       gpu_pipeline_id pipeline = default_geom_pipeline;
@@ -2887,7 +2904,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 // deferred_capable_renderer, so this reproduces the same reserve-space
 // no-op contract directly rather than pulling in genie_shaders.hpp/
 // web_gbuffer_shaders.hpp -- keeps glslc off the default build's dependency
-// list entirely (DESIGN.md §12).
+// list entirely (spec/07_rendering/DESIGN.md's "Deferred pipeline" section).
 void render_viewport_deferred(wish::imgui_renderer&, const wish::ui_element& node, const wish::context&) {
   int32_t width = node.get_as<int32_t>("width"_key, 0);
   int32_t height = node.get_as<int32_t>("height"_key, 0);

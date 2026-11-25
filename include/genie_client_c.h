@@ -17,10 +17,11 @@
  * released with `genie_object_release()`. `bison_handle`s (`bison_c.h`)
  * only carry *values*: method parameters, `set` patches, and `get`/`call`
  * results (a `get` result is a snapshot copy -- writing to it changes
- * nothing on the server). Per the root DESIGN.md's "Every public capability
- * is a bison field or method" decision, that surface -- plus the handful of
- * plain functions below that bootstrap a host application's first handle --
- * is the *entire* way to drive genie.
+ * nothing on the server). Per spec/01_core_architecture/DESIGN.md's
+ * "Architectural decisions" section ("Every public capability is a bison field
+ * or method"), that surface -- plus the handful of plain functions below that
+ * bootstrap a host application's first handle -- is the *entire* way to drive
+ * genie.
  *
  * ## Object references
  *
@@ -148,12 +149,12 @@ GENIE_API genie_handle genie_create(void);
  *        rendering window -- the windowed counterpart to `genie_create()`.
  *
  * Starts the `genie::server` with a live `sdl3_gpu_renderer` or
- * `sdl3_gl_renderer` (see `spec/07_rendering/DESIGN.md` §12) instead of
- * `genie_create()`'s `wish::null_renderer`. No demo scene is built -- use
- * the ordinary object-model functions (`genie_load_scene()`/
- * `genie_instantiate()`/`genie_find_manager()`/...) on the returned handle
- * to populate the window, then the `genie_automation_*` functions below to
- * inspect/drive it.
+ * `sdl3_gl_renderer` (see `spec/07_rendering/DESIGN.md`'s "Renderer backends"
+ * section) instead of `genie_create()`'s `wish::null_renderer`. No demo scene
+ * is built -- use the ordinary object-model functions
+ * (`genie_load_scene()`/`genie_instantiate()`/`genie_find_manager()`/...) on
+ * the returned handle to populate the window, then the `genie_automation_*`
+ * functions below to inspect/drive it.
  *
  * Requires this library to have been built with `WISH_ENABLE_AUTOMATION=ON`
  * and the requested @p renderer compiled in (`GENIE_ENABLE_SDL3_GPU`/

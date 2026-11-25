@@ -39,7 +39,8 @@ DEFINE_int32(font_size, 16, "Font size in pixels");
 // above stay the effective defaults when this file doesn't set "video.width"/
 // "video.height" (or doesn't exist at all, the common case).
 DEFINE_string(config, "./genie.json", "Path to a JSON file of global runtime config parameters (e.g. { \"video\": { \"width\": 1920, \"height\": 1080 } })");
-// sdl3_gpu/web_deferred/sdl3_gl are genie's own renderers (DESIGN.md §1) --
+// sdl3_gpu/web_deferred/sdl3_gl are genie's own renderers
+// (spec/01_core_architecture/DESIGN.md's "Architectural decisions" section) --
 // wish's forward-only sdl3/web renderers are no longer offered here
 // (spec/18_architecture_migration/PLAN.md step 2): genie targets its own
 // deferred-rendering backends exclusively. sdl3_gl is a desktop-OpenGL

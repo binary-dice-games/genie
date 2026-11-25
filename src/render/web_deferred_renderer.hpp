@@ -3,7 +3,8 @@
  * @file web_deferred_renderer.hpp
  * @brief genie::web_deferred_renderer -- a browser-backed renderer backend
  *        implementing deferred_capable_renderer via WebGL2 multi-render-target
- *        (MRT) + depth-stencil support (DESIGN.md §12.10).
+ *        (MRT) + depth-stencil support (spec/07_rendering/DESIGN.md's
+ *        "`web_deferred_renderer`" section).
  *
  * Lives entirely in genie, not wish, mirroring sdl3_gpu_renderer's own
  * precedent (see that file's header comment): `bdg::wish::imgui_renderer` is
@@ -17,9 +18,9 @@
  * (resources/embedded/web_deferred/) entirely in genie's own tree.
  *
  * wish's existing `web_renderer` (forward rendering only, per
- * DESIGN.md §12.1) is untouched and remains the default `--renderer web`
- * backend; this is an additional, separate backend selected via
- * `--renderer web_deferred`.
+ * spec/07_rendering/DESIGN.md's "`web_deferred_renderer`" section) is untouched
+ * and remains the default `--renderer web` backend; this is an additional,
+ * separate backend selected via `--renderer web_deferred`.
  *
  * Only compiled when GENIE_ENABLE_WEB_DEFERRED is ON (src/CMakeLists.txt) --
  * requires WISH_ENABLE_WEB=ON (wish's own web renderer must be built, since
@@ -219,13 +220,14 @@ class web_deferred_renderer : public bdg::wish::imgui_renderer,
     pipeline_kind kind = pipeline_kind::geometry;
     uint32_t vertex_stride = 0;
   };
-  // Keyed by pipeline_kind -- only three fixed pipelines ever exist (DESIGN.md
-  // §12.1's "one fixed set of geometry/lighting/particle shaders" scope
-  // limit, shared with sdl3_gpu_renderer), so shader source is never
-  // transmitted: resources/embedded/web_deferred/client.js hardcodes all
-  // three programs, selecting between them purely by wire message type
-  // (GEOMETRY_DRAW / LIGHTING_DRAW / PARTICLE_DRAW) -- see
-  // web_gbuffer_shaders.hpp's doc comment.
+  // Keyed by pipeline_kind -- only three fixed pipelines ever exist (the "one
+  // fixed set of geometry/lighting/particle shaders" scope limit in
+  // spec/07_rendering/DESIGN.md's "`web_deferred_renderer`" section, shared
+  // with sdl3_gpu_renderer), so shader source is never transmitted:
+  // resources/embedded/web_deferred/client.js hardcodes all three programs,
+  // selecting between them purely by wire message type (GEOMETRY_DRAW /
+  // LIGHTING_DRAW / PARTICLE_DRAW) -- see web_gbuffer_shaders.hpp's doc
+  // comment.
   std::map<pipeline_kind, compiled_pipeline> pipeline_cache_;
 
   std::unordered_map<uint32_t, ImTextureData*> solid_textures_;

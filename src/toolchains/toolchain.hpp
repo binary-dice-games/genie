@@ -3,7 +3,8 @@
  * @file toolchain.hpp
  * @brief genie::toolchains::toolchain -- the interface a build-time asset
  *        baking step implements, plus the input bundle `asset_processor`
- *        (DESIGN.md §17) builds for each stale asset it dispatches.
+ *        (spec/13_asset_toolchains/DESIGN.md) builds for each stale asset it
+ *        dispatches.
  */
 #pragma once
 

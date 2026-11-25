@@ -1,8 +1,8 @@
 // MIT License © 2026 Binary Dice Games
-// Smoke test for the vendored FFmpeg dependency itself (DESIGN.md §21) --
-// not genie::video_manager, which doesn't exist yet at this step. Proves
-// this environment's FFmpeg build can encode+mux a tiny synthetic clip and
-// then demux+decode it back, mirroring
+// Smoke test for the vendored FFmpeg dependency itself
+// (spec/16_video/DESIGN.md) -- not genie::video_manager, which doesn't exist
+// yet at this step. Proves this environment's FFmpeg build can encode+mux a
+// tiny synthetic clip and then demux+decode it back, mirroring
 // src/audio/tests/test_miniaudio_smoke.cpp's "exercise the raw library
 // directly" role.
 #include <gtest/gtest.h>
@@ -177,7 +177,8 @@ TEST(FfmpegSmokeTest, EncodesAndDecodesATinySyntheticClip) {
   // The decoder reorders/buffers frames internally -- the tail frame(s)
   // only surface once a null-packet flush is sent, never from the packet
   // that logically produced them (the same real bug this test caught in
-  // video_manager.cpp's own decode loop, DESIGN.md §21.3).
+  // video_manager.cpp's own decode loop, spec/16_video/DESIGN.md's
+  // "`video_manager` & the AV-sync algorithm" section).
   avcodec_send_packet(dec_ctx, nullptr);
   drain_frames();
 

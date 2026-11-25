@@ -157,10 +157,11 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
       track.particles.pop_back();
       continue;
     }
-    // Attractor/wind forces (DESIGN.md's particle_manager section): summed
-    // into one acceleration, then integrated into velocity before position,
-    // exactly the semi-implicit Euler order rigidbody_component's own
-    // Box2D-driven motion already uses elsewhere in the engine.
+    // Attractor/wind forces (spec/19_particles/DESIGN.md's "Force application"
+    // section): summed into one acceleration, then integrated into velocity
+    // before position, exactly the semi-implicit Euler order
+    // rigidbody_component's own Box2D-driven motion already uses elsewhere in
+    // the engine.
     vec2 accel{0.0f, 0.0f};
     for (const live_attractor& a : attractors) {
       vec2 target = a.is_line ? closest_point_on_segment(a.point, a.line_end, p.position) : a.point;

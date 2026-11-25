@@ -1,9 +1,10 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::gesture_recognizer (DESIGN.md's gesture section) --
-// pure logic, driven entirely with synthetic touch_point lists and
-// explicit timestamps (never the real steady_clock), so these tests are
-// deterministic and headless-safe, mirroring test_input_manager.cpp's own
-// "never touch real SDL" precedent for the same reason.
+// Tests for genie::gesture_recognizer (spec/12_input/DESIGN.md's
+// "`input_gesture_recognizer.hpp/.cpp`" section) -- pure logic, driven entirely
+// with synthetic touch_point lists and explicit timestamps (never the real
+// steady_clock), so these tests are deterministic and headless-safe, mirroring
+// test_input_manager.cpp's own "never touch real SDL" precedent for the same
+// reason.
 #ifndef _USE_MATH_DEFINES
 #define _USE_MATH_DEFINES // M_PI on MSVC
 #endif

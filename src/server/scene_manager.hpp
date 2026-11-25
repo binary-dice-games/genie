@@ -27,14 +27,16 @@ using scene_manager_ptr = std::shared_ptr<scene_manager>;
  *
  * Registered as `"__GenieSceneManager"` in the `"genie"` bison namespace.
  * One instance is created per session (mirrors `asset_manager`) and
- * reachable as `genie::context::scene_manager` (DESIGN.md §2). A `scene` is
- * never stored directly on `genie::context` -- all access goes through this
- * class, keyed by a caller-supplied name rather than nested inside one
- * another, so e.g. a menu scene and a gameplay scene can be loaded at once
- * without either being nested inside the other.
+ * reachable as `genie::context::scene_manager` (spec/05_server/DESIGN.md's
+ * "`genie::context`" section). A `scene` is never stored directly on
+ * `genie::context` -- all access goes through this class, keyed by a
+ * caller-supplied name rather than nested inside one another, so e.g. a menu
+ * scene and a gameplay scene can be loaded at once without either being nested
+ * inside the other.
  *
  * Unlike `asset_manager`, loading is synchronous: `scene::load()` is a plain
- * blocking file read + deserialize (DESIGN.md §5), not a background decode.
+ * blocking file read + deserialize (spec/04_scene_graph/DESIGN.md's "Core
+ * types" section), not a background decode.
  */
 class scene_manager : public bison::dynamic {
  public:

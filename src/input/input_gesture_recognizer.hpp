@@ -3,7 +3,8 @@
  * @file input_gesture_recognizer.hpp
  * @brief genie::gesture_recognizer -- stateful tap/long_press/pan/swipe/
  *        pinch/rotate recognition over a per-tick multitouch sample list
- *        (DESIGN.md's gesture section).
+ *        (spec/12_input/DESIGN.md's "`input_gesture_recognizer.hpp/.cpp`"
+ *        section).
  */
 #pragma once
 
@@ -89,14 +90,15 @@ struct gesture_result {
  * for callers that want to apply a per-frame multiplicative zoom/rotation
  * rather than recomputing from the cumulative value every tick.
  *
- * Fixed v1 thresholds (not user-configurable -- see DESIGN.md): tap ≤300ms
- * & <2% of screen movement; long_press ≥500ms stationary; swipe ≤500ms &
- * ≥15% of screen distance; pan engages past a 1% drag threshold. All
- * distances are in the same normalized `[0, 1]` space as `touch_point`,
- * so these thresholds are resolution/DPI-independent but not
- * aspect-ratio-aware (a diagonal move's threshold isn't corrected for a
- * non-square viewport -- an accepted v1 simplification, same spirit as
- * axis2d's own undocumented diagonal-normalization gap).
+ * Fixed v1 thresholds (not user-configurable -- see spec/12_input/DESIGN.md's
+ * "`input_gesture_recognizer.hpp/.cpp`" section): tap ≤300ms & <2% of screen
+ * movement; long_press ≥500ms stationary; swipe ≤500ms & ≥15% of screen
+ * distance; pan engages past a 1% drag threshold. All distances are in the same
+ * normalized `[0, 1]` space as `touch_point`, so these thresholds are
+ * resolution/DPI-independent but not aspect-ratio-aware (a diagonal move's
+ * threshold isn't corrected for a non-square viewport -- an accepted v1
+ * simplification, same spirit as axis2d's own undocumented
+ * diagonal-normalization gap).
  */
 class gesture_recognizer {
  public:

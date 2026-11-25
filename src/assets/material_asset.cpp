@@ -2,8 +2,8 @@
 /// @file material_asset.cpp
 /// @brief Registers the MaterialAsset prototype in the "genie" bison
 ///        namespace, and implements material_asset's shader resolution/
-///        parameter-and-texture-binding rebuild (DESIGN.md's material/
-///        shader system section).
+///        parameter-and-texture-binding rebuild (spec/03_assets/DESIGN.md's
+///        "Material shaders" section).
 #include "src/assets/material_asset.hpp"
 
 #include "src/math/field_vector_view.hpp"

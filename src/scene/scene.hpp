@@ -32,11 +32,11 @@ using scene_ptr = std::shared_ptr<scene>;
  *    `"nav_jump_height"`/`"nav_jump_distance"` (`float`, default `0.0`,
  *    Sideview only), `"nav_agent_radius"` (`float`, default `0.0`),
  *    `"nav_bounds_margin"` (`float`, default `64.0`) -- persisted
- *    `nav_manager::bake()` parameters (top-level DESIGN.md's navigation
- *    section), so a saved scene remembers what grid config last baked it
- *    (e.g. for the navmesh editor window to re-populate its controls from
- *    and re-bake identically) even though the baked grid itself is never
- *    serialized -- see `nav_bake_params_from_scene()`.
+ *    `nav_manager::bake()` parameters (spec/17_navigation/DESIGN.md), so a
+ *    saved scene remembers what grid config last baked it (e.g. for the navmesh
+ *    editor window to re-populate its controls from and re-bake identically)
+ *    even though the baked grid itself is never serialized -- see
+ *    `nav_bake_params_from_scene()`.
  */
 class scene : public bison::cloneable_dynamic<scene> {
  public:
@@ -54,7 +54,8 @@ class scene : public bison::cloneable_dynamic<scene> {
    * instead of `ui_element::"children"`/`"order"` -- `layer` isn't a
    * `ui_element`, so this is a from-scratch copy of the same caching
    * pattern rather than a call into wish's implementation (which is
-   * hardcoded to `dynamic_cast<ui_element*>`; see DESIGN.md §5).
+   * hardcoded to `dynamic_cast<ui_element*>`; see
+   * spec/04_scene_graph/DESIGN.md's "Core types" section).
    *
    * Called automatically after `add_layer()`; call again after mutating any
    * layer's `"order"` field at runtime.
@@ -77,11 +78,11 @@ class scene : public bison::cloneable_dynamic<scene> {
    * `for_each_layer_ordered()` + `layer::for_each_descendant()` +
    * `object::find_component()` + `dynamic_cast` pattern every per-frame
    * manager (physics, audio, particle, animation, video, navigation) used
-   * to hand-roll (DESIGN.md's "Component index" section). Delegates to
-   * each visible layer's own `layer::for_each_component()`, so results and
-   * iteration order are identical to what the old hand-rolled walk
-   * produced -- just computed over each layer's pre-filtered index instead
-   * of its whole object subtree.
+   * to hand-roll (spec/04_scene_graph/DESIGN.md's "Component index" section).
+   * Delegates to each visible layer's own `layer::for_each_component()`, so
+   * results and iteration order are identical to what the old hand-rolled walk
+   * produced -- just computed over each layer's pre-filtered index instead of
+   * its whole object subtree.
    *
    * @tparam Comp  Concrete `component` subclass to visit.
    * @param class_key  The component's registered class key (e.g.

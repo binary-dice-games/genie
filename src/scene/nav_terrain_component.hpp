@@ -13,7 +13,7 @@ namespace bdg::genie {
 
 /**
  * @brief Authors a per-cell navigation terrain-cost zone (road vs. rough
- * terrain, see top-level `DESIGN.md`'s navigation section) by placing a
+ * terrain, see `spec/17_navigation/DESIGN.md`) by placing a
  * shaped object over the affected area -- rasterized by
  * `nav_manager::bake()` exactly like `rigidbody_component`'s blocking
  * geometry, reusing genie's existing object-placement/gizmo-resize editor

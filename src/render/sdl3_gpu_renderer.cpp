@@ -1,19 +1,20 @@
 // MIT License © 2026 Binary Dice Games
 /// @file sdl3_gpu_renderer.cpp
-/// @brief Implements sdl3_gpu_renderer (DESIGN.md §12).
+/// @brief Implements sdl3_gpu_renderer (spec/07_rendering/DESIGN.md's
+/// "`sdl3_gpu_renderer`" section).
 ///
 /// IMPORTANT: authored without a working local build against real SDL3/
 /// ImGui headers (extern/wish's SDL3 submodule was not available while
-/// this was written -- see DESIGN.md §12's open items). Function/struct
-/// names below are believed accurate from SDL3's public GPU API and the
-/// vendored ImGui version's imgui_impl_sdlgpu3 backend, cross-checked
-/// against SDL3's SDL_gpu.h where fetchable, but several details are
-/// explicitly flagged inline as needing verification against a real build:
+/// this was written -- see spec/07_rendering/DESIGN.md's "`sdl3_gpu_renderer`"
+/// section). Function/struct names below are believed accurate from SDL3's
+/// public GPU API and the vendored ImGui version's imgui_impl_sdlgpu3 backend,
+/// cross-checked against SDL3's SDL_gpu.h where fetchable, but several details
+/// are explicitly flagged inline as needing verification against a real build:
 /// exact struct field names for a few less-common types (e.g.
-/// SDL_GPUGraphicsPipelineTargetInfo), the SPIR-V descriptor set
-/// convention (believed: vertex stage sets 0/1, fragment stage sets 2/3,
-/// matching this file's shaders), and ImGui's SDL3-platform-backend GPU
-/// entry point's exact name.
+/// SDL_GPUGraphicsPipelineTargetInfo), the SPIR-V descriptor set convention
+/// (believed: vertex stage sets 0/1, fragment stage sets 2/3, matching this
+/// file's shaders), and ImGui's SDL3-platform-backend GPU entry point's exact
+/// name.
 #include "src/render/sdl3_gpu_renderer.hpp"
 
 #ifdef GENIE_SDL3_GPU_ENABLED

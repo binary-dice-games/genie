@@ -31,9 +31,10 @@ add_library(genie_math_dynamic INTERFACE
 target_include_directories(genie_math_dynamic INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_math_dynamic INTERFACE genie_math bison)
 
-# Generic AABB-keyed spatial index (src/spatial/quad_tree.hpp, DESIGN.md
-# §7.2) -- header-only and bison-free like genie_math itself, but kept as
-# its own target since it isn't a math primitive.
+# Generic AABB-keyed spatial index (src/spatial/quad_tree.hpp,
+# spec/07_rendering/DESIGN.md's "Quad-tree culling" section) -- header-only and
+# bison-free like genie_math itself, but kept as its own target since it isn't a
+# math primitive.
 add_library(genie_spatial INTERFACE
   spatial/quad_tree.hpp
 )
@@ -41,7 +42,7 @@ target_include_directories(genie_spatial INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_spatial INTERFACE genie_math)
 
 # Sparse cost-weighted grid + A* pathfinder backing genie's navigation mesh
-# (src/navigation/nav_grid.hpp, DESIGN.md's navigation section) --
+# (src/navigation/nav_grid.hpp, spec/17_navigation/DESIGN.md) --
 # header-only and bison-free like genie_math/genie_spatial, so it is
 # unit-testable without pulling in the scene graph. nav_manager.hpp/.cpp
 # (the bison-facing integration layer that rasterizes rigidbody_component/
@@ -54,14 +55,14 @@ add_library(genie_navigation INTERFACE
 target_include_directories(genie_navigation INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_navigation INTERFACE genie_math)
 
-# Build-time asset baking pipeline (DESIGN.md §17): scans a source-asset
-# tree (assets/) for .meta files and bakes each stale one via a named
-# toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.
+# Build-time asset baking pipeline (spec/13_asset_toolchains/DESIGN.md): scans a
+# source-asset tree (assets/) for .meta files and bakes each stale one via a
+# named toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.
 # Deliberately independent of wish/genie_core -- it's linked into the
-# genie_asset_processor CLI tool (tools/asset_processor), which runs at
-# build time (see the top-level CMakeLists.txt's genie_assets target) and
-# has no business pulling in SDL3/civetweb/box2d/miniaudio -- only bison,
-# for parsing .meta JSON the same way shader_asset.cpp already does.
+# genie_asset_processor CLI tool (tools/asset_processor), which runs at build
+# time (see the top-level CMakeLists.txt's genie_assets target) and has no
+# business pulling in SDL3/civetweb/box2d/miniaudio -- only bison, for parsing
+# .meta JSON the same way shader_asset.cpp already does.
 add_library(genie_toolchains STATIC
   toolchains/asset_meta.hpp
   toolchains/asset_meta.cpp
@@ -238,7 +239,7 @@ target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynami
 # assumed baseline.
 target_link_libraries(genie_core PRIVATE stb_image)
 
-# miniaudio (DESIGN.md §13) -- private: audio_manager.hpp is pimpl'd
+# miniaudio (spec/10_audio/DESIGN.md) -- private: audio_manager.hpp is pimpl'd
 # specifically so no miniaudio type/macro ever needs to be visible outside
 # audio/audio_manager.cpp, the only translation unit that includes
 # <miniaudio.h> directly.
@@ -247,35 +248,36 @@ if(WIN32)
   # miniaudio's WASAPI/WinMM backends need these on native Windows (not
   # linked automatically the way extern/miniaudio/CMakeLists.txt's own
   # add_library(miniaudio ...) already handles pthread/m/dl on UNIX) --
-  # flagged in DESIGN.md §13.7 as unverified against a real MSVC/MSYS2 build.
+  # flagged in spec/10_audio/DESIGN.md's "Known limitations" section as
+  # unverified against a real MSVC/MSYS2 build.
   target_link_libraries(genie_core PRIVATE ole32 user32 winmm)
 endif()
 
-# input_manager (DESIGN.md §15) needs no extra link directive here: unlike
-# miniaudio/box2d, SDL3 is already a PUBLIC dependency of wish_server
-# (extern/wish/CMakeLists.txt links SDL3::SDL3 PUBLIC for its own
-# sdl3_renderer, WISH_ENABLE_SDL3's default-ON baseline), so SDL3::SDL3 is
-# already transitively reachable from genie_core without a new
-# target_link_libraries call. input_manager.hpp is still pimpl'd the same
-# way as audio/physics -- no SDL type is visible outside
-# input/input_manager.cpp, the only translation unit that includes
-# <SDL3/SDL.h> directly -- that's purely an isolation choice here, not a
-# new-dependency one.
+# input_manager (spec/12_input/DESIGN.md) needs no extra link directive here:
+# unlike miniaudio/box2d, SDL3 is already a PUBLIC dependency of wish_server
+# (extern/wish/CMakeLists.txt links SDL3::SDL3 PUBLIC for its own sdl3_renderer,
+# WISH_ENABLE_SDL3's default-ON baseline), so SDL3::SDL3 is already transitively
+# reachable from genie_core without a new target_link_libraries call.
+# input_manager.hpp is still pimpl'd the same way as audio/physics -- no SDL
+# type is visible outside input/input_manager.cpp, the only translation unit
+# that includes <SDL3/SDL.h> directly -- that's purely an isolation choice here,
+# not a new-dependency one.
 
-# box2d (DESIGN.md §14) -- private: physics_manager.hpp is pimpl'd
+# box2d (spec/11_physics/DESIGN.md) -- private: physics_manager.hpp is pimpl'd
 # specifically so no Box2D type ever needs to be visible outside
 # physics/physics_manager.cpp, the only translation unit that includes
 # <box2d/box2d.h>.
 target_link_libraries(genie_core PRIVATE box2d)
 
-# Deferred rendering's SDL_GPU backend (DESIGN.md §1, §12) -- genie's main
-# SDL3 renderer, ON by default (see GENIE_ENABLE_SDL3_GPU's definition in the
-# top-level CMakeLists.txt, and docs/building.md if `glslc` isn't available).
-# render_viewport_deferred() (imgui/genie_ui_renderer.cpp) is only fully
-# compiled inside its own `#ifdef GENIE_SDL3_GPU_ENABLED` branch; turning
-# this option off compiles it to the same "no deferred-capable renderer"
-# no-op every other renderer already falls back to, so genie_core only
-# needs a shader compiler while this stays on.
+# Deferred rendering's SDL_GPU backend (spec/01_core_architecture/DESIGN.md's
+# "Architectural decisions" section, spec/07_rendering/DESIGN.md's
+# "`sdl3_gpu_renderer`" section) -- genie's main SDL3 renderer, ON by default
+# (see GENIE_ENABLE_SDL3_GPU's definition in the top-level CMakeLists.txt, and
+# docs/building.md if `glslc` isn't available). render_viewport_deferred()
+# (imgui/genie_ui_renderer.cpp) is only fully compiled inside its own `#ifdef
+# GENIE_SDL3_GPU_ENABLED` branch; turning this option off compiles it to the
+# same "no deferred-capable renderer" no-op every other renderer already falls
+# back to, so genie_core only needs a shader compiler while this stays on.
 if(GENIE_ENABLE_SDL3_GPU)
   include(${CMAKE_SOURCE_DIR}/cmake/CompileShader.cmake)
 
@@ -330,13 +332,14 @@ if(GENIE_ENABLE_SDL3_GPU)
   target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GPU_ENABLED)
 endif()
 
-# Deferred rendering's desktop OpenGL backend (DESIGN.md §12) -- a sibling to
-# sdl3_gpu_renderer above for environments with a working OpenGL stack but no
-# Vulkan driver (e.g. WSL), ON by default (GENIE_ENABLE_SDL3_GL, top-level
-# CMakeLists.txt). Unlike GENIE_ENABLE_SDL3_GPU, no shader-compile step is
-# needed: its GLSL (src/render/gl_gbuffer_shaders.hpp) is hand-authored text
-# compiled at runtime, mirroring GENIE_ENABLE_WEB_DEFERRED's
-# web_gbuffer_shaders.hpp -- so this block needs no glslc dependency.
+# Deferred rendering's desktop OpenGL backend (spec/07_rendering/DESIGN.md's
+# "`sdl3_gl_renderer`" section) -- a sibling to sdl3_gpu_renderer above for
+# environments with a working OpenGL stack but no Vulkan driver (e.g. WSL), ON
+# by default (GENIE_ENABLE_SDL3_GL, top-level CMakeLists.txt). Unlike
+# GENIE_ENABLE_SDL3_GPU, no shader-compile step is needed: its GLSL
+# (src/render/gl_gbuffer_shaders.hpp) is hand-authored text compiled at runtime,
+# mirroring GENIE_ENABLE_WEB_DEFERRED's web_gbuffer_shaders.hpp -- so this block
+# needs no glslc dependency.
 if(GENIE_ENABLE_SDL3_GL)
   find_package(OpenGL REQUIRED)
 
@@ -362,13 +365,15 @@ if(GENIE_ENABLE_SDL3_GL)
   target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GL_ENABLED)
 endif()
 
-# Deferred rendering's WebGL2 MRT web backend (DESIGN.md §1, §12.10) --
-# genie's main web renderer, ON by default (GENIE_ENABLE_WEB_DEFERRED,
-# top-level CMakeLists.txt), mirroring GENIE_ENABLE_SDL3_GPU's identical
-# gating just above. render_viewport_deferred() (imgui/genie_ui_renderer.cpp)
-# is compiled whenever ANY of the three GPU backend options is on (see that
-# file's broadened #if guard) -- without any of them, it stays the same
-# no-op every other renderer already falls back to.
+# Deferred rendering's WebGL2 MRT web backend
+# (spec/01_core_architecture/DESIGN.md's "Architectural decisions" section,
+# spec/07_rendering/DESIGN.md's "`web_deferred_renderer`" section) -- genie's
+# main web renderer, ON by default (GENIE_ENABLE_WEB_DEFERRED, top-level
+# CMakeLists.txt), mirroring GENIE_ENABLE_SDL3_GPU's identical gating just
+# above. render_viewport_deferred() (imgui/genie_ui_renderer.cpp) is compiled
+# whenever ANY of the three GPU backend options is on (see that file's broadened
+# #if guard) -- without any of them, it stays the same no-op every other
+# renderer already falls back to.
 if(GENIE_ENABLE_WEB_DEFERRED)
   set(genie_web_deferred_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/genie_web_deferred_assets)
   file(MAKE_DIRECTORY ${genie_web_deferred_gen_dir})
@@ -407,21 +412,20 @@ if(GENIE_ENABLE_WEB_DEFERRED)
   target_compile_definitions(genie_core PUBLIC GENIE_WEB_DEFERRED_ENABLED)
 endif()
 
-# Video playback (DESIGN.md §21) -- decodes video_component's files via
-# FFmpeg (libavformat/avcodec/avutil/swscale/swresample) directly, chosen
+# Video playback (spec/16_video/DESIGN.md) -- decodes video_component's files
+# via FFmpeg (libavformat/avcodec/avutil/swscale/swresample) directly, chosen
 # over libmpv/libvlc for licensing (libvlc is GPL, incompatible with linking
-# into this MIT-licensed binary; libmpv's LGPL build is overly restrictive,
-# its full build GPLv2+) and because both of those wrap a whole player/OSD
-# layer this feature doesn't need. Unlike miniaudio/box2d, FFmpeg ships no
-# CMake build of its own, so it isn't vendored as a extern/ submodule the
-# same way -- found instead as a system-installed dependency via
-# pkg-config, mirroring the Vulkan/glslc external-tool-prerequisite
-# precedent already documented in docs/building.md rather than
-# GENIE_ENABLE_SDL3_GPU/GENIE_ENABLE_WEB_DEFERRED's own add_subdirectory()
-# pattern. Gracefully downgrades to OFF (not a hard FATAL_ERROR) when the
-# dev packages aren't installed, since -- unlike a missing renderer backend
-# -- the rest of the engine builds and runs completely fine without video
-# support.
+# into this MIT-licensed binary; libmpv's LGPL build is overly restrictive, its
+# full build GPLv2+) and because both of those wrap a whole player/OSD layer
+# this feature doesn't need. Unlike miniaudio/box2d, FFmpeg ships no CMake build
+# of its own, so it isn't vendored as a extern/ submodule the same way -- found
+# instead as a system-installed dependency via pkg-config, mirroring the
+# Vulkan/glslc external-tool-prerequisite precedent already documented in
+# docs/building.md rather than GENIE_ENABLE_SDL3_GPU/GENIE_ENABLE_WEB_DEFERRED's
+# own add_subdirectory() pattern. Gracefully downgrades to OFF (not a hard
+# FATAL_ERROR) when the dev packages aren't installed, since -- unlike a missing
+# renderer backend -- the rest of the engine builds and runs completely fine
+# without video support.
 option(GENIE_ENABLE_VIDEO "Build FFmpeg-backed video_component playback" ON)
 if(GENIE_ENABLE_VIDEO)
   find_package(PkgConfig QUIET)

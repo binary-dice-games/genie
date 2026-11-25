@@ -53,8 +53,9 @@ class mesh_component : public component {
   float height() const { return cached_field_or<float>(*this, height_field_, bison::key_t{"height"}, 0.0f); }
 
   /// @brief `grid_cols() * grid_rows()`, the number of mesh cells
-  ///        `layer`'s quad-tree culling index (DESIGN.md §7.3) inserts one
-  ///        entry per, for an `object` carrying this component.
+  ///        `layer`'s quad-tree culling index (spec/07_rendering/DESIGN.md's
+  ///        "Quad-tree culling" section) inserts one entry per, for an `object`
+  ///        carrying this component.
   int cell_count() const;
 
   /// @brief Local-space rect of grid cell @p cell_index (row-major:

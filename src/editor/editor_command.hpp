@@ -314,9 +314,10 @@ class set_field_command : public editor_command {
  * may be referenced by several `material_component`s at once, per
  * `asset_manager`'s single-cache-per-class-and-path contract), so there is
  * no scene-tree path to re-resolve it from. This is the Inspector's own
- * mechanism for editing a referenced asset's fields one level in (DESIGN.md
- * material/shader system section / `spec/09_editor/DESIGN.md`'s previously-open
- * "Inspector never drills into a referenced asset" gap).
+ * mechanism for editing a referenced asset's fields one level in
+ * (spec/09_editor/DESIGN.md's "Asset/material field editing" section, which
+ * closed the previously-open "Inspector never drills into a referenced asset"
+ * gap).
  */
 class set_asset_field_command : public editor_command {
  public:

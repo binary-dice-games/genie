@@ -2,9 +2,10 @@
 /**
  * @file web_gbuffer_shaders.hpp
  * @brief GLSL ES 300 (WebGL2) source for the deferred rendering geometry and
- *        lighting pass shaders (DESIGN.md §12.10) -- the browser-side
- *        counterpart to sdl3_gpu_renderer's SPIR-V shaders
- *        (src/imgui/shaders/*.glsl, compiled via genie_compile_shader_to_header).
+ *        lighting pass shaders (spec/07_rendering/DESIGN.md's
+ *        "`web_deferred_renderer`" section) -- the browser-side counterpart to
+ *        sdl3_gpu_renderer's SPIR-V shaders (src/imgui/shaders/*.glsl, compiled
+ *        via genie_compile_shader_to_header).
  *
  * Unlike the SDL_GPU backend, no build-time compile step is needed here: a
  * WebGL2 program is compiled by the *browser* at runtime from plain GLSL ES
@@ -24,8 +25,9 @@
  *     kept byte-identical in behavior to these (see that file's header
  *     comment) -- there is no automated cross-check between a C++ string
  *     constant and a separate .js file, so a shader-math change here must be
- *     mirrored there by hand, exactly as DESIGN.md §12.8 already notes for
- *     sdl3_gpu_renderer's SPIR-V/gpu_light_uniform pairing.
+ *     mirrored there by hand, exactly as spec/07_rendering/DESIGN.md's
+ *     "Shaders" section already notes for sdl3_gpu_renderer's
+ *     SPIR-V/gpu_light_uniform pairing.
  *
  * Field/varying names deliberately differ from the SPIR-V GLSL sources'
  * (layout-location based) style -- WebGL2 attribute/uniform locations are
@@ -40,7 +42,8 @@
 
 namespace bdg::genie::web_gbuffer_shaders {
 
-// ── geometry pass (DESIGN.md §12.6 / geometry.vert.glsl+geometry.frag.glsl) ──
+// ── geometry pass (geometry.vert.glsl+geometry.frag.glsl) ────────────────────
+// See spec/07_rendering/DESIGN.md's "Geometry pass" section.
 
 // Vertex layout matches genie_ui_renderer.cpp's geometry_vertex: aPos (clip
 // space x,y) + aUVDepth (texture u,v, this quad's pose_component base depth).
@@ -92,7 +95,8 @@ void main() {
 }
 )GLSL";
 
-// ── lighting pass (DESIGN.md §12.6 / lighting.vert.glsl+lighting.frag.glsl) ──
+// ── lighting pass (lighting.vert.glsl+lighting.frag.glsl) ────────────────────
+// See spec/07_rendering/DESIGN.md's "Lighting pass" section.
 
 // Vertex layout matches genie_ui_renderer.cpp's fullscreen_vertex: aPos
 // (clip-space x,y) + aUV (texture u,v). A hardcoded full-screen quad, so no
@@ -117,8 +121,8 @@ void main() {
 // byte blob web_deferred_renderer.cpp forwards verbatim over the wire --
 // see web_gbuffer_protocol.hpp) rather than a std140 uniform block, sidestepping
 // std140 alignment entirely (flagged as an unverified risk for the SDL_GPU
-// backend in DESIGN.md §12.8; WebGL2 uniform arrays have no such alignment
-// concern).
+// backend in spec/07_rendering/DESIGN.md's "Shaders" section; WebGL2 uniform
+// arrays have no such alignment concern).
 inline constexpr std::string_view kLightingFragSrc = R"GLSL(#version 300 es
 precision highp float;
 #define MAX_LIGHTS 16
@@ -177,7 +181,8 @@ void main() {
 }
 )GLSL";
 
-// ── particle pass (DESIGN.md §12.6 / particle.vert.glsl+particle.frag.glsl) ──
+// ── particle pass (particle.vert.glsl+particle.frag.glsl) ────────────────────
+// See spec/07_rendering/DESIGN.md's "Particle pass" section.
 //
 // Content unused for actual compilation server-side -- client.js's own
 // PARTICLE_VERTEX/FRAGMENT_SHADER_SRC constants are what the browser

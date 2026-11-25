@@ -13,12 +13,13 @@ namespace bdg::genie {
 
 /**
  * @brief Identifies the owning `object` as the scene's spatial-audio
- * listener (DESIGN.md §13.4).
+ * listener (spec/10_audio/DESIGN.md's "`audio_listener`" section).
  *
  * Field (registered by `register_audio_listener()`):
  *  - `"master_volume"` (`float`, default `1.0`) -- scales every
  *    `audio_source`-driven sound at once (the "spatial" mix bus,
- *    DESIGN.md §13.5), independent of the separate music/crossfade bus.
+ *    spec/10_audio/DESIGN.md's "`audio_manager`" section), independent of the
+ *    separate music/crossfade bus.
  *
  * No position/orientation fields, same rule every component follows:
  * world position comes from the owning `object`'s `world_transform()`.
@@ -28,9 +29,9 @@ namespace bdg::genie {
  * light direction uses.
  *
  * **Discovery.** `audio_manager`'s tick walks the ticked scene's layers
- * looking for the first `AudioListenerComponent` it finds (DESIGN.md
- * §13.4) -- this component does not need to register itself anywhere or
- * hold a back-reference of its own.
+ * looking for the first `AudioListenerComponent` it finds
+ * (spec/10_audio/DESIGN.md's "`audio_listener`" section) -- this component does
+ * not need to register itself anywhere or hold a back-reference of its own.
  */
 class audio_listener : public component {
  public:
