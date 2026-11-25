@@ -1,10 +1,10 @@
-# src/ui — `Viewport` UI element
+# 06_viewport — `Viewport` UI element (`src/ui`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 `Viewport` (`viewport.hpp/.cpp`) is the UI element that renders a `scene`
-(`src/scene/DESIGN.md`) into the app via whichever renderer backend is
-active (`src/render/DESIGN.md`).
+(`spec/04_scene_graph/DESIGN.md`) into the app via whichever renderer backend is
+active (`spec/07_rendering/DESIGN.md`).
 
 ## Namespace
 
@@ -25,15 +25,15 @@ from a `"wish"`-namespace class.
 - `"scene"` (`std::string`) — name of the scene to render, looked up via
   `genie::context::scene_manager`.
 - `"camera_position"` (`vec2`, a single vector field — see
-  `src/math/DESIGN.md`) — world-space camera center.
+  `spec/02_math/DESIGN.md`) — world-space camera center.
 - `"camera_zoom"` (`float`, default `1.0`).
 - `"width"`, `"height"` (`int32_t`) — viewport size in pixels, same
   convention as `Image`.
 - `"gamma"` (`float`, default `1.0`) — a flat per-channel brightness
-  post-process multiply applied at composite time (`src/render/DESIGN.md`).
+  post-process multiply applied at composite time (`spec/07_rendering/DESIGN.md`).
 - `"render_mode"` (`key_t`) — `"Forward"_key` or `"Deferred"_key`
-  (`src/render/DESIGN.md`). `"Deferred"` is the primary, intended mode (see
-  the root [DESIGN.md](../../DESIGN.md#architectural-decisions)'s
+  (`spec/07_rendering/DESIGN.md`). `"Deferred"` is the primary, intended mode (see
+  the root [DESIGN.md](../01_core_architecture/DESIGN.md#architectural-decisions)'s
   renderer decision); an application should set it explicitly rather than
   relying on the field's historical `"Forward"_key` default. A `"Deferred"`
   viewport rendered by a backend that doesn't implement
@@ -62,4 +62,4 @@ The `render_viewport` function body lives in genie's own
 provides the construction-time mechanism, never a `Viewport`-specific hook.
 `render_viewport()` itself is a thin dispatcher that reads `"render_mode"`
 and calls `render_viewport_forward()` or `render_viewport_deferred()`; see
-[../render/DESIGN.md](../render/DESIGN.md) for both.
+[../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) for both.

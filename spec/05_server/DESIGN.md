@@ -1,6 +1,6 @@
-# src/server — engine server, session state, and the host-application interface
+# 05_server — engine server, session state, and the host-application interface (`src/server`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture,
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture,
 including the "Architectural decisions" this doc follows directly: a genie
 application is a `genie::server` plus a `genie::client` connected over a
 bison transport (like any wish application), and genie is also distributed
@@ -41,7 +41,7 @@ below call these two, so they always wire the same managers.
 A `Viewport` is an ordinary `ui_element` living in `wish::context::ui_objects`/
 `top_level_objects` like any other widget — it does not need its own
 registry. It just holds a `"scene"` field naming which loaded scene to
-render (see `src/ui/DESIGN.md`).
+render (see `spec/06_viewport/DESIGN.md`).
 
 ## `genie::server` / `genie::client`
 
@@ -156,7 +156,7 @@ gtest fixture).
 registers every genie class into a new `"genie"` bison
 namespace, kept separate from `"wish"`'s registry map. The one exception is
 `Viewport`, which must register in `"wish"` with parent `"Element"_key` —
-see [../ui/DESIGN.md](../ui/DESIGN.md) for why. Classes are registered in
+see [../06_viewport/DESIGN.md](../06_viewport/DESIGN.md) for why. Classes are registered in
 dependency order (base before derived) via `addClass("genie"_key, proto,
 parent_key, dynamic::make_factory<T>(...))`, following wish's own
 `image.cpp` template.

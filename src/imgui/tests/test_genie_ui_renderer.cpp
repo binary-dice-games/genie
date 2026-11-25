@@ -368,8 +368,8 @@ std::shared_ptr<wish::ui_element> make_viewport(int32_t width = 200, int32_t hei
   (*vp)["scene"_key] = scene;
   // This file exercises the forward pipeline specifically (its deferred
   // counterpart is test_genie_ui_renderer_deferred.cpp) -- set explicitly
-  // now that "render_mode" defaults to "Deferred"_key (MIGRATION_PLAN.md
-  // step 2).
+  // now that "render_mode" defaults to "Deferred"_key
+  // (spec/18_architecture_migration/PLAN.md step 2).
   (*vp)["render_mode"_key] = "Forward"_key;
   return vp;
 }

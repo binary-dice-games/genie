@@ -1,12 +1,12 @@
-# src/render — rendering pipelines
+# 07_rendering — rendering pipelines (`src/render`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture, its
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture, its
 render-mode parity policy, and the "Architectural decisions" establishing
 that genie targets only its own renderer backends (`sdl3_gpu_renderer`,
 `sdl3_gl_renderer`, `web_deferred_renderer`, all in this directory) with
 `Deferred` as the primary render mode — wish's own `sdl3_renderer`/
 `web_renderer` are not a supported genie configuration. `Viewport`
-(`src/ui/DESIGN.md`) picks a `"render_mode"`, dispatched by `render_viewport()`
+(`spec/06_viewport/DESIGN.md`) picks a `"render_mode"`, dispatched by `render_viewport()`
 (`src/imgui/genie_ui_renderer.cpp`) to one of the two pipelines below. The
 actual per-frame draw logic lives in `src/imgui/genie_ui_renderer.cpp`,
 linked into `genie_core`.
@@ -53,7 +53,7 @@ class deferred_capable_renderer {
 Also declares a small dynamic-texture extension (`create_dynamic_texture()`/
 `update_dynamic_texture()`/`dynamic_texture_handle()`/
 `destroy_dynamic_texture()`) used by video playback to upload a per-frame
-CPU RGBA buffer each tick — see [../video/DESIGN.md](../video/DESIGN.md) for
+CPU RGBA buffer each tick — see [../16_video/DESIGN.md](../16_video/DESIGN.md) for
 why its handle type is distinct from `ImTextureID` and how it's driven.
 
 It knows nothing about "albedo," "normal," or "light" — only "N color
@@ -66,13 +66,13 @@ below falls back to.
 
 ### Scene-graph inputs
 
-- **`light_component`** (`src/scene/DESIGN.md`) — world position/direction
+- **`light_component`** (`spec/04_scene_graph/DESIGN.md`) — world position/direction
   derived from the owning `object`'s pose, never stored redundantly. Not
   inserted into any spatial index (a light has no mesh cell); the lighting
   pass below walks every light in the scene's visible layers each frame via
   `layer::for_each_descendant()` (visits every object regardless of whether
   it carries a mesh cell — needed since light objects have none).
-- **`material_asset::"image"`** (`src/assets/DESIGN.md`) — resolves to up
+- **`material_asset::"image"`** (`spec/03_assets/DESIGN.md`) — resolves to up
   to three textures (albedo/normal/depth); a missing channel gets a shared
   flat-normal/zero-depth placeholder via `create_solid_texture()` instead of
   a shader branch, so the fragment shader always samples three textures
@@ -136,7 +136,7 @@ above), CPU-sorted back-to-front by depth, and drawn through a
 blending, unlike the geometry/lighting passes above, which need none (an
 opaque G-buffer and a full-screen composite respectively). Full detail
 (vertex format, batching, the web backend's wire message and depth-
-attachment reuse) lives in [../particle/DESIGN.md](../particle/DESIGN.md)'s
+attachment reuse) lives in [../19_particles/DESIGN.md](../19_particles/DESIGN.md)'s
 "Rendering integration & scope" section, since it's driven entirely by that
 subsystem, not a general-purpose rendering primitive other features use yet.
 
@@ -197,7 +197,7 @@ renderer exists in genie currently.
    viewport rect, then submitted via `flush_draw_list()` while the offscreen
    target is still active.
 5. Layers are drawn back-to-front by `"order"`, via
-   `scene::for_each_layer_ordered()` (`src/scene/DESIGN.md`).
+   `scene::for_each_layer_ordered()` (`spec/04_scene_graph/DESIGN.md`).
 
 Each hit's texture is resolved/GPU-uploaded lazily via
 `imgui_renderer::get_or_load_texture()`, cached on the `texture_asset`
@@ -215,7 +215,7 @@ per-pixel gamma correction.
 `event_manager->send("scene_will_render"_key, ...)` right after
 `begin_render_target()` succeeds, before the draw loop, and
 `"scene_rendered"_key` right after `end_render_target()` (see
-`src/events/DESIGN.md`). A session with more than one `Viewport` fires both
+`spec/08_events/DESIGN.md`). A session with more than one `Viewport` fires both
 channels once per `Viewport` per frame, not once per frame session-wide.
 
 ## Renderer backends
@@ -329,7 +329,7 @@ verify WebGPU availability in the automation module's headless Chromium.
 Subclasses `wish::imgui_renderer` directly (not `wish::web_renderer`, whose
 frame/texture-streaming orchestration has no protected/virtual extension
 seam), `deferred_capable_renderer`, and `web_input_source`
-(`src/input/DESIGN.md`'s multitouch/gesture/accelerometer section); reuses
+(`spec/12_input/DESIGN.md`'s multitouch/gesture/accelerometer section); reuses
 wish's public `web/civetweb_server.hpp` and `web/draw_protocol.hpp`
 unmodified for its HTTP/WebSocket listener, ordinary-widget streaming, and
 (as of that feature) touch/`devicemotion` decoding — `begin_frame()`'s
@@ -341,7 +341,7 @@ existing input-message switch routes `touch_down`/`touch_move`/`touch_up`/
 
 Adds three new wire message types (`GEOMETRY_DRAW`, `LIGHTING_DRAW`,
 `PARTICLE_DRAW` — the last added in the particle system's alpha-blended
-rendering milestone, `src/particle/DESIGN.md`, `src/render/web_gbuffer_protocol.hpp/.cpp`)
+rendering milestone, `spec/19_particles/DESIGN.md`, `src/render/web_gbuffer_protocol.hpp/.cpp`)
 in a disjoint byte range on the same WebSocket connection, each carrying its
 target group's id/width/height so the browser client
 (`resources/embedded/web_deferred/client.js`) lazily allocates/resizes that
@@ -381,8 +381,8 @@ Gated behind `GENIE_ENABLE_WEB_DEFERRED` (default `ON`, requires
 
 Both draw loops resolve a mesh cell's albedo/normal/depth texture through a
 fixed precedence chain, highest first: `video_component` (see
-[../video/DESIGN.md](../video/DESIGN.md)) → `animated_mesh_component` (see
-[../animation/DESIGN.md](../animation/DESIGN.md)) → `material_component`
+[../16_video/DESIGN.md](../16_video/DESIGN.md)) → `animated_mesh_component` (see
+[../14_animation/DESIGN.md](../14_animation/DESIGN.md)) → `material_component`
 (the baked-atlas path documented above). Whichever image-producing component
 is present on an object wins; click-to-select picking uses the identical
 order so picking always samples whatever image is actually on screen.
@@ -397,7 +397,7 @@ raw pointer, which would dangle if a node were freed/reallocated) — a side
 `unordered_map<id, node*>` makes `remove(id)` an id lookup rather than a
 tree walk.
 
-**`layer`'s render-culling instantiation** (`src/scene/DESIGN.md`) is a
+**`layer`'s render-culling instantiation** (`spec/04_scene_graph/DESIGN.md`) is a
 `quad_tree<mesh_cell_ref>` (`{object*, cell_index}`) indexing one entry per
 **mesh cell** (not per object — an object with a >1x1 `mesh_component` grid
 gets one AABB per cell), keyed by world-space AABB.
@@ -466,7 +466,7 @@ entirely), then `AddText(..., wrap_width=box width)`, then `PopClipRect()`.
 
 ## Material shaders — rendering side
 
-See [../assets/DESIGN.md](../assets/DESIGN.md) for `shader_asset`/
+See [../03_assets/DESIGN.md](../03_assets/DESIGN.md) for `shader_asset`/
 `material_asset::"shader_name"`'s data model. On the rendering side, per
 mesh cell in the geometry pass: `material_asset::resolved_shader()`
 resolves the material's shader (`nullptr` falls straight back to the

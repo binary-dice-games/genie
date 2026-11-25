@@ -25,7 +25,7 @@ namespace bdg::genie {
  *  - `"scene"` (`std::string`) -- name of the scene to render, looked up via
  *    `genie::context::scene_manager`.
  *  - `"camera_position"` (`vec2`, a single vector field -- see
- *    `src/math/DESIGN.md`, default `{0, 0}`) -- world-space camera center.
+ *    `spec/02_math/DESIGN.md`, default `{0, 0}`) -- world-space camera center.
  *  - `"camera_zoom"` (`float`, default `1.0`).
  *  - `"width"`/`"height"` (`int32_t`) -- viewport size in pixels, same
  *    convention as `Image`.

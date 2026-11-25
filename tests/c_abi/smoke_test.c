@@ -1,7 +1,8 @@
 /* MIT License © 2026 Binary Dice Games */
 /**
  * @file smoke_test.c
- * @brief C ABI smoke test for genie_client_dll (MIGRATION_PLAN.md step 12).
+ * @brief C ABI smoke test for genie_client_dll
+ *        (spec/18_architecture_migration/PLAN.md step 12).
  *
  * Deliberately plain C, linking only against the built genie_client_dll
  * shared library and its public headers (genie_client_c.h, bison_c.h,

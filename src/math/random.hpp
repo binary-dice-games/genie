@@ -19,7 +19,7 @@ namespace bdg::genie {
  * @brief A small, seedable uniform-float generator wrapping `std::mt19937`.
  *
  * Deliberately minimal -- genie has no existing random-number utility
- * (`src/particle/DESIGN.md`'s "Motivation & scope" section notes this was
+ * (`spec/19_particles/DESIGN.md`'s "Motivation & scope" section notes this was
  * greenfield). Callers that need deterministic, reproducible output (e.g.
  * `particle_manager`'s tests, which drive simulation exclusively through
  * `debug_step()`) should construct with an explicit seed and never reseed
@@ -48,7 +48,7 @@ class seeded_rng {
 
   /// @brief Convenience overload reading `(min, max)` from a `vec2` --
   ///        matches how a "value + variance" bison field is packed via
-  ///        `vec2_field_view` (see `src/particle/DESIGN.md`).
+  ///        `vec2_field_view` (see `spec/19_particles/DESIGN.md`).
   float next(const vec2& min_max) { return next_float(min_max.x, min_max.y); }
 
  private:

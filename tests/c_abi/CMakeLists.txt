@@ -1,4 +1,5 @@
-# C ABI smoke test (MIGRATION_PLAN.md step 12) -- compiled as plain C and
+# C ABI smoke test (spec/18_architecture_migration/PLAN.md step 12) --
+# compiled as plain C and
 # linked only against genie_client_dll (never a genie C++ target), proving
 # the published C ABI alone is sufficient to build and drive real scene
 # content, not just compile. See src/genie_client_c.cpp and

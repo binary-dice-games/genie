@@ -62,7 +62,7 @@ std::vector<std::string> split_lines(const std::string& s) {
 
 // A throwaway component class carrying one dynamic_ptr field, registered
 // only so these tests can exercise wish::object_inspector's DropTarget
-// dispatch branch (src/editor/DESIGN.md §12.3) against a real registered
+// dispatch branch (spec/09_editor/DESIGN.md §12.3) against a real registered
 // component -- no shipped component has a direct dynamic_ptr field today
 // (material_component references a MaterialAsset by name-lookup string, not
 // by direct reference). Tagged DropTarget("GenieAsset") to match what a
@@ -107,7 +107,7 @@ void register_test_widget_object() {
 // A "Demo" scene (one empty layer "L") loaded and an InspectorWindow
 // instantiated -- exercises the exact same instantiate()/init()/on_event()
 // path production code goes through, entirely in-process through
-// genie::standalone (MIGRATION_PLAN.md step 9), mirroring
+// genie::standalone (spec/18_architecture_migration/PLAN.md step 9), mirroring
 // test_hierarchy_window.cpp's HierarchyWindowTest fixture. Selection is
 // driven directly through editor_manager (no HierarchyWindow instantiated
 // here) since InspectorWindow only ever reads current_selection().
@@ -296,7 +296,7 @@ class InspectorWindowTest : public test::GenieSessionTest {
   // Drains editor_manager's enqueued events through the window's own
   // on_event()-triggered dispatch(), since (like hierarchy_window)
   // InspectorWindow only dispatches as a side effect of one of its own
-  // widget events firing -- see src/editor/DESIGN.md's "Draining" section.
+  // widget events firing -- see spec/09_editor/DESIGN.md's "Draining" section.
   // The header Label's own widget_id with a bogus event name matches no
   // routing branch, so this is a pure pump with no side effect of its own.
   void pump() {
@@ -366,7 +366,7 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
   EXPECT_EQ(field->get_as<std::string>("value"_key, ""), "0.000000, 0.000000");
 }
 
-// ── ParticleCurve-tagged fields (milestone (g), src/particle/DESIGN.md) ───────
+// ── ParticleCurve-tagged fields (milestone (g), spec/19_particles/DESIGN.md)
 //
 // frame_curve/tint_curve are tagged Hidden (particle_emitter_component.cpp)
 // so object_inspector skips them; the Inspector still hand-builds a
@@ -493,7 +493,7 @@ TEST_F(InspectorWindowTest, EditingTheObjectsOwnNameFieldGoesThroughSetFieldComm
 
 TEST_F(InspectorWindowTest, FieldsStayVisibleAfterAFieldEditRebuild) {
   // Component sections have no collapse/expand state (see
-  // src/editor/DESIGN.md's "No collapse/expand for component sections"
+  // spec/09_editor/DESIGN.md's "No collapse/expand for component sections"
   // section) -- every field is always shown, so a full sections rebuild
   // (e.g. the one triggered by editing a field) must never make an
   // unrelated field disappear.
@@ -733,7 +733,7 @@ TEST_F(InspectorWindowTest, DroppingOntoAFieldWithAnExistingValueReplacesIt) {
   EXPECT_EQ((*comp)["asset_ref"_key].as<dynamic_ptr>().get(), static_cast<dynamic*>(loaded_b.get()));
 }
 
-// ── Material drilling (DESIGN.md §16.7 / src/editor/DESIGN.md §12.3's
+// ── Material drilling (DESIGN.md §16.7 / spec/09_editor/DESIGN.md §12.3's
 //    previously-open "Inspector never drills into a referenced asset" gap)
 
 TEST_F(InspectorWindowTest, SelectingAnObjectWithAMaterialShowsTheMaterialsOwnFields) {

@@ -1,6 +1,6 @@
-# src/physics — physics & collision
+# 11_physics — physics & collision (`src/physics`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 ## Scope and library choice
 
@@ -16,12 +16,12 @@ overrides are needed (unlike miniaudio).
 **Every genie CMake target touching Box2D links it `PRIVATE`.** No
 `<box2d/...>` header is included outside `src/physics/physics_manager.cpp` —
 the same pimpl discipline `audio_manager` established for miniaudio
-(`src/audio/DESIGN.md`). `physics_manager::impl` is an opaque, forward-declared
+(`spec/10_audio/DESIGN.md`). `physics_manager::impl` is an opaque, forward-declared
 struct defined only in that translation unit.
 
 ## `rigidbody_component` (`src/scene/rigidbody_component.hpp/.cpp`)
 
-A `component` (`src/scene/DESIGN.md` for the base pattern) that configures a
+A `component` (`spec/04_scene_graph/DESIGN.md` for the base pattern) that configures a
 Box2D body + shape for the owning `object`. Fields: `"body_type"` (`key_t`,
 `"Static"_key`/`"Dynamic"_key`/`"Kinematic"_key`, mapped to `b2BodyType`),
 `"shape"` (`key_t`, `"Box"_key`/`"Circle"_key`), box `"width"`/`"height"` or
@@ -106,7 +106,7 @@ behavioral test in `genie_physics_tests` uses this instead of real sleeping.
 4. `sync_post_step()` walks the scene again, writing each **non-Static**
    body's post-step position/rotation back into `pose_component` via its
    dirty-tracking setters (so quad-tree culling stays correct,
-   `src/render/DESIGN.md`) and velocity into
+   `spec/07_rendering/DESIGN.md`) and velocity into
    `rigidbody_component::"velocity"`. Deliberately *not*
    resolved via `scene::find_object()` — that index is only populated by an
    explicit `reindex_objects()` call a hand-built scene may never have made —
@@ -162,7 +162,7 @@ begin/end arrays and, for each, resolves both shapes' object ids (via
 event **per side** through `event_manager::send()` — `source_id` = one
 object's id, `params["other_id"]` = the other's — so each object's own
 subscribers see the collision from their own point of view (generic pub/sub
-mechanism: `src/events/DESIGN.md`). This is what makes collision detection a
+mechanism: `spec/08_events/DESIGN.md`). This is what makes collision detection a
 genie-level, script-visible feature rather than an internal solver detail.
 
 `event_manager::dispatch()` is caller-driven and never invoked implicitly by
@@ -176,7 +176,7 @@ queued collision event would sit undelivered forever.
 
 `genie::context` holds `physics_manager_ptr physics_manager`;
 `genie::context::attach_managers()`/`find_manager()` construct/
-special-case it exactly like the other session services (`src/server/DESIGN.md`),
+special-case it exactly like the other session services (`spec/05_server/DESIGN.md`),
 right after `audio_manager` (so it can take the
 already-constructed `event_manager` as a dependency). `register_engine_classes()`
 registers `rigidbody_component`/`trigger_component` in the component block
@@ -215,7 +215,7 @@ A trigger is a shape that detects overlap without ever producing a collision
 end-touch overlap events (`b2World_GetSensorEvents()`) completely separate
 from the ordinary contact/collision-response system. `trigger_component`
 (`src/scene/trigger_component.hpp/.cpp`, a `component` per
-`src/scene/DESIGN.md`) and `physics_manager` create/track/simulate a
+`spec/04_scene_graph/DESIGN.md`) and `physics_manager` create/track/simulate a
 dedicated sensor body for it, alongside — not instead of — a
 `rigidbody_component`'s ordinary body.
 
@@ -279,7 +279,7 @@ complementary paths** — this is what makes a trigger different from a plain
    (and at the same point) `"collision_begin"`/`"collision_end"` are. For
    code that isn't either object itself (a HUD, a quest tracker) but still
    wants to react to one specific object entering/exiting a trigger, via
-   `event_manager::subscribe()` (`src/events/DESIGN.md`).
+   `event_manager::subscribe()` (`spec/08_events/DESIGN.md`).
 
 Both paths fire from the same resolved pair of object ids, computed once per
 overlap — neither is "the" source of truth over the other; an object can use
@@ -322,8 +322,8 @@ trigger's shape (baked in at creation).
 
 ## See also
 
-- [../scene/DESIGN.md](../scene/DESIGN.md) — the `component`/`object` pattern
+- [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) — the `component`/`object` pattern
   `rigidbody_component`/`trigger_component` follow, and `pose_component`'s
   dirty-tracking setters used to sync simulated positions back to the scene.
-- [../events/DESIGN.md](../events/DESIGN.md) — the `event_manager` pub/sub
+- [../08_events/DESIGN.md](../08_events/DESIGN.md) — the `event_manager` pub/sub
   mechanism used to publish collision and trigger events.

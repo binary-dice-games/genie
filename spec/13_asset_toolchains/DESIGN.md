@@ -1,6 +1,6 @@
-# src/toolchains — build-time asset baking pipeline
+# 13_asset_toolchains — build-time asset baking pipeline (`src/toolchains`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 `src/toolchains/` (namespace `bdg::genie::toolchains`, linked into the
 `genie_asset_processor` CLI tool at `tools/asset_processor/`) is genie's
@@ -335,9 +335,9 @@ omission, and manifest round-trip).
 
 ## See also
 
-- [../assets/DESIGN.md](../assets/DESIGN.md) — `atlas_asset` and
+- [../03_assets/DESIGN.md](../03_assets/DESIGN.md) — `atlas_asset` and
   `material_asset::"image"` consume this toolchain's `.atlas` manifest and
   packed pages at runtime.
-- [../render/DESIGN.md](../render/DESIGN.md) — the draw-call batching that
+- [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) — the draw-call batching that
   atlas-packed textures make possible (grouping quads by resolved GPU
   state, one draw per group).

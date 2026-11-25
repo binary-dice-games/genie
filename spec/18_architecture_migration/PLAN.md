@@ -1,6 +1,9 @@
-# Migration Plan — aligning genie's code with its architectural decisions
+# 18_architecture_migration — Implementation Plan
 
-[DESIGN.md](DESIGN.md#architectural-decisions) records six settled
+Aligns genie's code with its architectural decisions. There is no separate
+DESIGN.md: the target architecture is
+[spec/01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md#architectural-decisions),
+which records six settled
 architectural decisions (standalone-only/no RMI, bison-ABI dynamic library,
 every public capability as a bison field/method, fields for
 persisted/app-visible state, vector-typed fields, deferred-primary
@@ -17,7 +20,7 @@ code the rest of the way there.
 > `genie::standalone` was removed (the embedded C ABI now runs a
 > `genie::server` per session and drives it as an RMI client). See the root
 > DESIGN.md's "Client/server, like every wish application" decision and
-> `src/server/DESIGN.md`. The steps below are kept as a historical record.
+> `spec/05_server/DESIGN.md`. The steps below are kept as a historical record.
 
 **Ordering rationale.** Foundational work (new math types, the single-vector
 field adaptor) comes first since every field migration depends on it.
@@ -57,7 +60,7 @@ field adaptor.
   existing shape (no bison/wish dependency).
 - `src/math/field_vector_view.hpp` — `field_vector_view<T>` and its
   per-type aliases (`vec2_field_view`, `color3_field_view`,
-  `color4_field_view`), per `src/math/DESIGN.md`'s "Single-vector fields"
+  `color4_field_view`), per `spec/02_math/DESIGN.md`'s "Single-vector fields"
   section: binds to a `bison::field&`, zero-initializes an unset field to
   `N` elements on first access, exposes a mutable `std::span<float, N>`
   plus `operator T()`/`operator=(const T&)`.
@@ -112,7 +115,7 @@ fields instead of `position_x`/`position_y`/`scale_x`/`scale_y`.
 - `src/scene/pose_component.hpp`/`.cpp`: replace the four scalar fields
   with `vec2 position`/`vec2 scale` (via `vec2_field_view`); keep
   `set_position(x, y)`/`set_scale(x, y)` taking separate numeric
-  arguments (per `src/scene/DESIGN.md`) but writing through the new field.
+  arguments (per `spec/04_scene_graph/DESIGN.md`) but writing through the new field.
 - Update every call site reading/writing the old field names:
   `src/imgui/genie_ui_renderer.cpp` (world-transform/camera-rect/gizmo
   code), `src/physics/physics_manager.cpp` (`sync_post_step()`),
@@ -183,7 +186,7 @@ changes).
 - `src/imgui/genie_ui_renderer.cpp`: update camera-rect computation in
   both `render_viewport_forward()`/`render_viewport_deferred()`.
 - `src/editor/`'s camera pan/zoom code (the "Pan" tool, per
-  `src/editor/DESIGN.md`'s "Camera pan/zoom" section).
+  `spec/09_editor/DESIGN.md`'s "Camera pan/zoom" section).
 - `app/main.cpp`'s demo `Viewport` construction.
 
 **Tests:** update `src/ui/tests/`/`src/imgui/tests/`/`src/editor/tests/`
@@ -252,8 +255,8 @@ reference the `genie::server` type in passing):
   sources, not just `genie_server.hpp/.cpp`) — step 10 only removes the two
   `genie_server.hpp/.cpp` lines from its source list; step 11 renames the
   target itself to `genie_core`.
-- `src/navigation/DESIGN.md`'s `genie_editor_nav_mesh_editor_window_tests`
-  "Known limitation" note and `src/editor/PLAN.md`'s historical mentions —
+- `spec/17_navigation/DESIGN.md`'s `genie_editor_nav_mesh_editor_window_tests`
+  "Known limitation" note and `spec/09_editor/PLAN.md`'s historical mentions —
   left alone; the former is explicitly step 13's job (it predates this
   plan's reorganization and stays accurate about the *pre-migration* state
   until step 13 revisits it), the latter is an append-only implementation
@@ -330,10 +333,10 @@ in `src/CMakeLists.txt` (the target definition plus every
 comment-only mentions in `src/navigation/tests/CMakeLists.txt`,
 `src/audio/tests/CMakeLists.txt`, `src/physics/tests/CMakeLists.txt`,
 `src/video/tests/CMakeLists.txt`, and every `DESIGN.md` documenting current
-build structure (root `DESIGN.md`, `src/server/DESIGN.md`,
-`src/ui/DESIGN.md`, `src/audio/DESIGN.md`, `src/toolchains/DESIGN.md`,
-`src/render/DESIGN.md`, `src/input/DESIGN.md`) were updated to
-`genie_core`. `PLAN.md`/`src/editor/PLAN.md` (historical implementation
+build structure (root `DESIGN.md`, `spec/05_server/DESIGN.md`,
+`spec/06_viewport/DESIGN.md`, `spec/10_audio/DESIGN.md`, `spec/13_asset_toolchains/DESIGN.md`,
+`spec/07_rendering/DESIGN.md`, `spec/12_input/DESIGN.md`) were updated to
+`genie_core`. `PLAN.md`/`spec/09_editor/PLAN.md` (historical implementation
 logs, not current-state documentation) were left referencing the old name,
 since they describe what was true at the time.
 
@@ -348,7 +351,7 @@ a full clean `cmake --build build` (including the `genie` app target) and
 **Goal:** a host application can embed genie exactly as described in the
 root DESIGN.md's "Distributed as a dynamic library" decision.
 
-**Deliverables (as built — see `src/server/DESIGN.md`'s "The
+**Deliverables (as built — see `spec/05_server/DESIGN.md`'s "The
 host-application interface" section for the full contract):**
 - `include/genie_client_c.h` + `src/genie_client_c.cpp`, mirroring
   `wish_client_c.h`/`wish_client_c.cpp` closely enough that the `.cpp`
@@ -418,7 +421,7 @@ to a decision this plan has since implemented.
 
 **Deliverables:** revisit every "Known limitation" flagged as predating an
 architectural decision during the design-doc reorganization —
-`src/navigation/DESIGN.md`'s editor-test note (step 9), `src/ui/DESIGN.md`'s
+`spec/17_navigation/DESIGN.md`'s editor-test note (step 9), `spec/06_viewport/DESIGN.md`'s
 `render_mode` default note (step 2), and any others introduced along the
 way — and remove or rewrite them once the corresponding code change has
 landed.

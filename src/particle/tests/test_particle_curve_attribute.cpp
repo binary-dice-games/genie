@@ -1,5 +1,5 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::ParticleCurve (milestone (g), src/particle/DESIGN.md):
+// Tests for genie::ParticleCurve (milestone (g), spec/19_particles/DESIGN.md):
 // confirms "frame_curve"/"tint_curve" carry the exact display/interaction
 // hints particle_emitter_component.cpp registers them with, since the
 // Inspector's CurveEditor widget (src/editor/inspector_window.cpp) is

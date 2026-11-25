@@ -52,9 +52,9 @@ namespace bdg::genie {
  *    before stopping, when `"loop"` is `false`. Ignored when looping.
  *  - `"playing"` (`bool`, default `true`) -- whether playback is actively
  *    advancing. Set to `false` to pause on the current frame.
- *  - `"color"` (`color4`, a single vector field -- see `src/math/DESIGN.md`,
- *    default `{1, 1, 1, 1}`) -- tint applied over the current frame's
- *    texture, mirroring `material_asset`'s own tint field.
+ *  - `"color"` (`color4`, a single vector field -- see
+ * `spec/02_math/DESIGN.md`, default `{1, 1, 1, 1}`) -- tint applied over the
+ * current frame's texture, mirroring `material_asset`'s own tint field.
  *
  * **Holds zero live playback state** -- no current frame index or elapsed
  * time is stored here, the same principle `trigger_component`/

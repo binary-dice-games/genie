@@ -2,7 +2,7 @@
 
 genie's host-application interface is a small C ABI built on bison's own
 object model (`include/genie_client_c.h`, `genie_client_dll` --
-see [src/server/DESIGN.md](../src/server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library)
+see [spec/05_server/DESIGN.md](../spec/05_server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library)
 for the full design). The bindings below wrap that C ABI for C++ and Python
 applications that want to embed genie without compiling any genie/wish/bison
 C++ source themselves -- mirroring how [wish's own bindings](../extern/wish/docs/bindings.md)
@@ -139,7 +139,7 @@ for their API.
 
 `bison_set_key`/`bison_get_key`/`bison_add_field_key` -- bison's C ABI
 support for `bison::key_t`-typed fields (an object's `"id"`, see
-[src/server/DESIGN.md](../src/server/DESIGN.md)'s "Two bison-side fixes this
+[spec/05_server/DESIGN.md](../spec/05_server/DESIGN.md)'s "Two bison-side fixes this
 surface depends on") -- come along for free as part of reusing bison's own
 Python binding: `Dynamic.set_key(name, value)` writes one (a plain Python
 `int` handed to `obj["id"] = ...` is always written as a different bison

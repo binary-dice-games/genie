@@ -36,7 +36,7 @@ namespace bdg::genie {
  *  - `"gravity_scale"` (`float`, default `1.0`).
  *  - `"linear_damping"`/`"angular_damping"` (`float`, default `0.0`).
  *  - `"velocity"` (`vec2`, a single vector field -- see
- *    `src/math/DESIGN.md`, default `{0, 0}`) --
+ *    `spec/02_math/DESIGN.md`, default `{0, 0}`) --
  *    **read-only observability**: overwritten every `physics_manager` tick
  *    from `b2Body_GetLinearVelocity()`. A plain write here is inert (see
  *    `set_linear_velocity()` below for the actual command path).

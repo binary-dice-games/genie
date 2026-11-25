@@ -1,6 +1,6 @@
-# src/editor — Architecture & Design
+# 09_editor — editor windows and tools (`src/editor`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 ## 1. Overview
 
@@ -13,7 +13,7 @@ and a navigation-mesh bake/test panel. Editor windows are server-side
 `wish::form`s: a `genie::client` instantiates them over RMI (setting at most
 a `"scene"` field), and from then on they read and mutate `genie::context`
 directly on the server — the client never ships scene data to them (see the
-root [DESIGN.md](../../DESIGN.md#architectural-decisions)).
+root [DESIGN.md](../01_core_architecture/DESIGN.md#architectural-decisions)).
 
 This directory has its own `DESIGN.md`/`PLAN.md` as a deliberate exception to
 genie's normal single-root-`DESIGN.md` convention (see root
@@ -169,7 +169,7 @@ Key design points:
   `set_shader_name()`/`set_image()` (see `src/assets/material_asset.hpp`)
   invalidate those caches and, for the shader, rebuild
   `"shader_params"`/`"shader_textures"` for the newly assigned shader. See
-  §3's Inspector section and `src/assets/DESIGN.md` for the material/shader
+  §3's Inspector section and `spec/03_assets/DESIGN.md` for the material/shader
   field model itself.
 - **`create_object_command` caches its created `dynamic_ptr`** on first
   `redo()` and reuses it on every subsequent `redo()` (e.g. after an
@@ -484,7 +484,7 @@ table, and this file appends its own hand-built row for each after the
   from the field's attributes.
 - `particle_emitter_component::"frame_curve"`/`"tint_curve"` — a
   `ParticleCurve`-tagged `CurveEditor` (`build_particle_curve_row()`,
-  milestone (g), `src/particle/DESIGN.md`'s "Inspector curve editing"
+  milestone (g), `spec/19_particles/DESIGN.md`'s "Inspector curve editing"
   section): `CurveEditor`'s populate contract
   (`value_components`/`domain_max`/...) comes from the `ParticleCurve`
   attribute directly, not `object_inspector`'s "one value in, one value
@@ -582,7 +582,7 @@ of `set_field_command`'s supported value types.
 `"material_name"` field, if the name resolves to a `material_asset`,
 `build_material_section()` stamps an `object_inspector` over that asset's
 own fields inline, then appends its shader-driven `"shader_params"`/
-`"shader_textures"` instance fields by hand (see `src/assets/DESIGN.md` for
+`"shader_textures"` instance fields by hand (see `spec/03_assets/DESIGN.md` for
 the shader/material field model) — these are per-instance fields never
 declared on `MaterialAsset`'s own prototype, so `object_inspector` has
 nothing to reflect over for them regardless of any attribute; routed
@@ -617,7 +617,7 @@ class, out of scope for now.
 
 Everything in this section lives in `src/imgui/genie_ui_renderer.cpp`,
 called from `render_viewport_forward()`/`render_viewport_deferred()` — see
-`src/render/DESIGN.md` for the render pipeline itself.
+`spec/07_rendering/DESIGN.md` for the render pipeline itself.
 
 ### Transform gizmo
 
@@ -727,7 +727,7 @@ currently no marquee/rubber-band selection and no deselect-by-clicking-empty-spa
 
 When `current_tool() == transform_tool::none`, click-drag directly mutates
 the `Viewport` node's own `"camera_position"`/`"camera_zoom"` fields (see
-`src/ui/DESIGN.md`) — never through `editor_manager`, since camera
+`spec/06_viewport/DESIGN.md`) — never through `editor_manager`, since camera
 position/zoom is transient UI state. Left-drag pans (`camera -= mouse_delta / camera_zoom` per frame,
 using `ImGuiIO::MouseDelta` directly — no persisted start state needed,
 unlike the gizmo, since panning has no undo entry to compute a start/end
@@ -767,7 +767,7 @@ scene's own composite:
   the lighting pass's result. The lighting pass still runs unconditionally
   either way (a single-branch change at the composite step, not a pipeline
   restructure). Under Forward these three have no G-buffer to read, so they
-  degrade to the ordinary composite — see `src/render/DESIGN.md` for the
+  degrade to the ordinary composite — see `spec/07_rendering/DESIGN.md` for the
   render-mode safe-degrade contract this follows.
 
 The render-mode `Combo`'s three G-buffer items are offered unconditionally
@@ -805,7 +805,7 @@ reference grid and the nav overlay can be shown together — e.g. to
 sanity-check the nav grid's cell size against it. `render_nav_overlay()`
 tints every visible baked cell (walkable/cost/blocked) and draws the last
 test path as a polyline. Full navigation-system detail (bake parameters,
-grid representation, pathfinding) lives in `src/navigation/DESIGN.md`, not
+grid representation, pathfinding) lives in `spec/17_navigation/DESIGN.md`, not
 here.
 
 ## 6. Asset window

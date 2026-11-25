@@ -1,11 +1,11 @@
-# src/scene — scene graph core
+# 04_scene_graph — scene graph core (`src/scene`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 All classes below are `bison::cloneable_dynamic<T>` (required so
 `clone_ptr()` preserves concrete type through the tree, exactly like
 `wish::ui_element`) and register in the `"genie"` namespace via
-`register_engine_classes()` (`src/server/DESIGN.md`).
+`register_engine_classes()` (`spec/05_server/DESIGN.md`).
 
 ## Core types
 
@@ -15,16 +15,16 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
   `DESIGN.md`) derives from this and lives in `src/scene/` alongside the
   core ones below, following the same field/registration pattern.
   - **`pose_component`** — `vec2 position` (a single vector field, accessed
-    via `field_vector_view`/`vec2_field_view`, `src/math/DESIGN.md`; *not*
+    via `field_vector_view`/`vec2_field_view`, `spec/02_math/DESIGN.md`; *not*
     `position_x`/`position_y` — per the root
-    [DESIGN.md](../../DESIGN.md#architectural-decisions)'s vector-field
+    [DESIGN.md](../01_core_architecture/DESIGN.md#architectural-decisions)'s vector-field
     decision, a vector-shaped value is always one field), `rotation`
     (`float`, radians), `vec2 scale` (default `{1, 1}`), `depth` (`float`,
     default `0` — base depth for the deferred rendering pipeline's geometry
-    pass, see `src/render/DESIGN.md`; has no dedicated setter since it
+    pass, see `spec/07_rendering/DESIGN.md`; has no dedicated setter since it
     doesn't affect the XY culling AABB). For *array*-shaped fields (a list
     of points/AABBs/transforms), use `field_array_view`/`as_array` instead
-    (`src/math/DESIGN.md`) — that is a different adaptor from the
+    (`spec/02_math/DESIGN.md`) — that is a different adaptor from the
     single-vector one `position`/`scale` use.
     Position/rotation/scale are written through dedicated bison-method
     setters (`set_position(x, y)`, `set_rotation(r)`, `set_scale(x, y)`,
@@ -33,7 +33,7 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     than plain field writes — the setters walk up to the owning `layer` via
     the `userdata` parent back-pointer and mark the changed object's mesh
     cells (plus its subtree's) dirty in the render culling quad-tree (see
-    `src/render/DESIGN.md`'s "Mesh-cell culling"). Plain field writes
+    `spec/07_rendering/DESIGN.md`'s "Mesh-cell culling"). Plain field writes
     (deserialization, direct construction) don't dirty anything, which is
     safe because a freshly loaded/cloned `layer`'s quad-tree starts
     empty/dirty and rebuilds lazily on first query. Exposes a non-field C++
@@ -54,20 +54,20 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
   - **`light_component`** — a light source for the deferred rendering
     pipeline. `key_t light_type` (`"Point"` or `"Directional"`), `color3
     color` (a single vector field, default `{1, 1, 1}`; see
-    `src/math/DESIGN.md`'s note on adding a `color3` math type), `intensity`
+    `spec/02_math/DESIGN.md`'s note on adding a `color3` math type), `intensity`
     (`float`, default `1.0`), `range` (`float`, default `200.0`, meaningful
     only for `"Point"`). Deliberately no position/direction fields — world
     position comes from the owning `object`'s `world_transform()`; a
     directional light's direction is *derived* by applying that transform to
     the canonical local vector `{0, -1}`. No spatial index of its own — see
-    `src/render/DESIGN.md`.
+    `spec/07_rendering/DESIGN.md`.
   - **`text_component`** — a world-space text label drawn by the shared text
-    overlay pass (`src/render/DESIGN.md`). `width`/`height` (default `0`,
+    overlay pass (`spec/07_rendering/DESIGN.md`). `width`/`height` (default `0`,
     world-space box size, centered on the owning object's local origin —
     same convention as `mesh_component`), `std::string text`, `std::string
     font_name` (lookup name, same pattern as `material_name`), `color4
     color` (a single vector field, default `{1, 1, 1, 1}`, mirroring
-    `material_asset`'s tint field — see `src/assets/DESIGN.md`).
+    `material_asset`'s tint field — see `spec/03_assets/DESIGN.md`).
     `resolved_font()` lazily resolves and caches the referenced `font_asset`,
     invalidated by `set_font_name()`.
 
@@ -77,7 +77,7 @@ Any field anywhere in the scene tree that refers to an asset
 (`material_asset`, `sound_asset`, `font_asset`, ...) must store only the
 asset's lookup name/id as a serialized field (a `std::string` or
 `bison::key_t`), **never a `dynamic_ptr`/direct pointer**. `asset_manager`
-(`src/assets/DESIGN.md`) caches exactly one instance per (class, path) —
+(`spec/03_assets/DESIGN.md`) caches exactly one instance per (class, path) —
 that cache is the only reason two components referencing "the same
 material" actually share state (e.g. a tint change is visible everywhere it
 appears) instead of each getting an independent copy. A `dynamic_ptr` field
@@ -93,7 +93,7 @@ the id field changes, purely so hot per-frame code doesn't call
 Each of these name-setting setters (`material_component::set_material_name()`,
 `text_component::set_font_name()`, `audio_source::set_sound_name()`,
 `video_component::set_video_name()`) is also exposed as a bison method
-(MIGRATION_PLAN.md step 7) -- unlike `animated_mesh_component::set_image()`/
+(spec/18_architecture_migration/PLAN.md step 7) -- unlike `animated_mesh_component::set_image()`/
 `material_asset::set_image()`, which eagerly resolve via an `asset_manager&`
 parameter not obtainable from within a generic bison method call, so those
 two remain C++-only.
@@ -111,7 +111,7 @@ two remain C++-only.
   raw pointer, set during a post-load tree walk (`link_parents()`) when the
   scene is constructed/deserialized. `set_component()`/`find_component()`/
   `add_child()`/`world_transform()` are each also exposed as bison methods
-  (MIGRATION_PLAN.md step 7's public-API-surface audit) — `find_component()`
+  (spec/18_architecture_migration/PLAN.md step 7's public-API-surface audit) — `find_component()`
   returns the live component (shared ownership); `world_transform()` returns
   its `transform2d` as `"m00"`/`"m01"`/`"m10"`/`"m11"`/`"tx"`/`"ty"`. `id()`
   is a cached read accessor for `"id"` (see "Hot field pointer cache" below)
@@ -132,7 +132,7 @@ the objects themselves; a `genie::client` passes RMI object ids and gets
 ids back to wrap in proxies, so it can assemble and edit a scene on the
 server without ever holding it. Name/id/class parameters go through
 `key_param()`, which also accepts strings and int hashes. See
-`src/server/DESIGN.md`, "Object references over RMI".
+`spec/05_server/DESIGN.md`, "Object references over RMI".
 
 ### Hot field pointer cache
 
@@ -198,11 +198,11 @@ hot caller.
   tree. As plain members, they're simply left at their default-constructed
   (empty, dirty) state on clone, and lazily rebuild from the clone's own
   deep-cloned `"objects"` on first query — no custom `clone_ptr()` override
-  needed. See `src/render/DESIGN.md` for the quad-tree itself. `add_object()`/
+  needed. See `spec/07_rendering/DESIGN.md` for the quad-tree itself. `add_object()`/
   `query()`/`remove_subtree()` are each also exposed as bison methods
-  (MIGRATION_PLAN.md step 7); `query()`'s `mesh_cell_ref::obj` (a raw
+  (spec/18_architecture_migration/PLAN.md step 7); `query()`'s `mesh_cell_ref::obj` (a raw
   pointer) is returned as the object's own `"id"` field, not a `dynamic_ptr`
-  — the same id-not-pointer rule `src/events/DESIGN.md` documents for
+  — the same id-not-pointer rule `spec/08_events/DESIGN.md` documents for
   `event_manager::source_id`.
 - **`class scene : public bison::cloneable_dynamic<scene>`** — `"layers"`
   field, `"name"` field. `refresh_layers_order()`/`for_each_layer_ordered()`
@@ -219,7 +219,7 @@ hot caller.
   truncated/corrupted file surfaces as a thrown `std::runtime_error` instead
   of a partially-built tree, then calls `link_parents()` on every layer's
   root objects before returning. `add_layer()`/`reindex_objects()`/
-  `find_object()` are each also exposed as bison methods (MIGRATION_PLAN.md
+  `find_object()` are each also exposed as bison methods (spec/18_architecture_migration/PLAN.md
   step 7) — `save()`/`load()` are deliberately *not*: both need a raw
   `resource_dir` filesystem path, which would bypass the session's own
   sandboxing if taken as a bison method parameter (the sandboxed equivalent,

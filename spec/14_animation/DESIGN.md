@@ -1,10 +1,10 @@
-# src/animation — texture-atlas sprite animation playback
+# 14_animation — texture-atlas sprite animation playback (`src/animation`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 ## Motivation & scope
 
-The texture-atlas toolchain (`src/toolchains/DESIGN.md`) records a
+The texture-atlas toolchain (`spec/13_asset_toolchains/DESIGN.md`) records a
 `<base>_<channel>[_<anim>_<frame>]` naming convention and per-image
 `"anim"`/`"frame"` metadata in the `.atlas` manifest. `animated_mesh_component`
 plus `animation_manager` is what actually plays one of those animations back:
@@ -14,19 +14,19 @@ owning object and `event_manager` when playback starts and ends.
 
 ## Atlas animation queries
 
-`atlas_asset` (`src/assets/DESIGN.md`) exposes two read-only queries built on
+`atlas_asset` (`spec/03_assets/DESIGN.md`) exposes two read-only queries built on
 top of each `atlas_image_entry`'s `anim`/`frame` fields:
 `animation_names(base_name)` (every distinct animation suffix found for a base
 image, e.g. `{"attack", "walk"}`) and `animation_frame_names(base_name,
 animation_name)` (that animation's frames, sorted by frame number ascending).
 These are the exact sequence `animation_manager` plays back and the Inspector's
-dropdown lists (`src/editor/DESIGN.md`) — this directory does not re-derive
+dropdown lists (`spec/09_editor/DESIGN.md`) — this directory does not re-derive
 the naming convention, only consumes it.
 
 ## `animated_mesh_component`
 
 `animated_mesh_component` (`src/scene/animated_mesh_component.hpp/.cpp`)
-follows the standard `component` pattern (`src/scene/DESIGN.md`): it attaches
+follows the standard `component` pattern (`spec/04_scene_graph/DESIGN.md`): it attaches
 alongside a plain `mesh_component`, which still supplies the quad/grid
 geometry (`"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`), the same way
 `material_component` does. It is otherwise self-contained:
@@ -49,7 +49,7 @@ geometry (`"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`), the same way
   `false`.
 - `color4 color` (a single vector field, default `{1, 1, 1, 1}`) — tint
   applied over the current frame's texture, mirroring `material_asset`'s
-  own tint field (`src/assets/DESIGN.md`).
+  own tint field (`spec/03_assets/DESIGN.md`).
 
 It resolves its own `atlas_asset` (`resolved_atlas()`, mirroring
 `material_asset::resolved_atlas()`) rather than going through a shared,
@@ -99,7 +99,7 @@ object "registers" purely by having a method of that name reachable through
 `event_manager` (`source_id` = the object's id, same `params["animation"]`),
 mirroring `trigger_component`'s `on_enter`/`on_exit` +
 `"trigger_enter"`/`"trigger_exit"` dual-notification shape exactly. See
-`src/events/DESIGN.md` for the generic pub/sub mechanism.
+`spec/08_events/DESIGN.md` for the generic pub/sub mechanism.
 
 **Tick ordering.** `animation_manager::tick()` is called once per loaded
 scene per frame by `update_session()` (`src/imgui/genie_ui_renderer.cpp`),
@@ -108,7 +108,7 @@ scene per frame by `update_session()` (`src/imgui/genie_ui_renderer.cpp`),
 computed, so it must already be current by the time
 `render_viewport_forward()`/`render_viewport_deferred()`'s quad-drawing walk
 runs, not one frame later. `current_frame_image_name()` is also exposed as a
-bison method (MIGRATION_PLAN.md step 7's public-API-surface audit).
+bison method (spec/18_architecture_migration/PLAN.md step 7's public-API-surface audit).
 
 ## Editor integration
 
@@ -118,13 +118,13 @@ of the plain `InputText` every other `std::string` field gets, it renders a
 `Combo`'s `"changed"` event payload shape (`{value: index, text: string}`)
 doesn't match what `on_field_changed()` expects, so it's routed through a
 dedicated `animation_combo_widgets_`/`on_animation_combo_changed()` pair
-instead — see `src/editor/DESIGN.md` for the full mechanism.
+instead — see `spec/09_editor/DESIGN.md` for the full mechanism.
 
 ## Rendering integration & scope
 
 Both render paths' per-cell texture resolution check for an
 `AnimatedMeshComponent` (after any higher-precedence image-producing
-component — see each render-order note in `src/render/DESIGN.md`) before
+component — see each render-order note in `spec/07_rendering/DESIGN.md`) before
 falling back to the `MaterialComponent` path: if present, the quad's albedo
 texture/UV comes from `resolve_animated_mesh_image()` (mirrors
 `resolve_material_image()`'s shape — resolves the component's own atlas,
@@ -145,11 +145,11 @@ path's per-vertex tint uses it.
 
 ## See also
 
-- [../scene/DESIGN.md](../scene/DESIGN.md) — the `component` base pattern and
+- [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) — the `component` base pattern and
   scene-graph core `animated_mesh_component` attaches into.
-- [../assets/DESIGN.md](../assets/DESIGN.md) — `atlas_asset` data model and
+- [../03_assets/DESIGN.md](../03_assets/DESIGN.md) — `atlas_asset` data model and
   page/channel resolution.
-- [../toolchains/DESIGN.md](../toolchains/DESIGN.md) — the atlas naming
+- [../13_asset_toolchains/DESIGN.md](../13_asset_toolchains/DESIGN.md) — the atlas naming
   convention and manifest generation this subsystem consumes.
-- [../events/DESIGN.md](../events/DESIGN.md) — the generic `event_manager`
+- [../08_events/DESIGN.md](../08_events/DESIGN.md) — the generic `event_manager`
   pub/sub mechanism used for `"animation_start"`/`"animation_end"`.

@@ -28,7 +28,7 @@ class context;
 /**
  * @brief Visualizes a scene's layer/object tree, lets the user select a
  * node, and create/remove objects -- the first component of genie's editor
- * (see `src/editor/DESIGN.md`).
+ * (see `spec/09_editor/DESIGN.md`).
  *
  * Built the same way `FileDialog` builds its UI (`wish::form`, a hardcoded
  * JSON layout imported in `on_init()`), but unlike `FileDialog` it does not

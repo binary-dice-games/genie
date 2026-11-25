@@ -31,9 +31,9 @@ namespace bdg::genie {
  *  - `"font_name"` (`std::string`, default `""`) -- the same lookup name
  *    passed as `path`/`name` to `asset_manager::load()`/`find()` for the
  *    `"FontAsset"_key` class.
- *  - `"color"` (`color4`, a single vector field -- see `src/math/DESIGN.md`,
- *    default `{1, 1, 1, 1}`) -- tint, mirroring `material_asset`'s own tint
- *    field.
+ *  - `"color"` (`color4`, a single vector field -- see
+ * `spec/02_math/DESIGN.md`, default `{1, 1, 1, 1}`) -- tint, mirroring
+ * `material_asset`'s own tint field.
  *
  * `"font_name"` is deliberately **not** a `dynamic_ptr` to the `font_asset`
  * itself, for the same reason `material_component::"material_name"` isn't:

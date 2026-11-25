@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 //
-// Transform gizmo tests (iteration 3, src/editor/DESIGN.md): drives
+// Transform gizmo tests (iteration 3, spec/09_editor/DESIGN.md): drives
 // render_viewport_forward() across several simulated ImGui frames with a
 // real ImGuiIO mouse state (click/drag/release), the same technique
 // test_genie_ui_renderer.cpp uses for a single frame -- exercising the
@@ -112,9 +112,10 @@ class GizmoTest : public test::GenieSessionTest {
     (*vp_)["scene"_key] = std::string{"GizmoScene"};
     // mock_scene_renderer above doesn't implement deferred_capable_renderer,
     // so it must be driven via the forward path explicitly now that
-    // "render_mode" defaults to "Deferred"_key (MIGRATION_PLAN.md step 2) --
-    // a Deferred viewport rendered by a non-deferred-capable renderer is a
-    // safe no-op, which would silently break this file's gizmo hit-testing.
+    // "render_mode" defaults to "Deferred"_key
+    // (spec/18_architecture_migration/PLAN.md step 2) -- a Deferred viewport
+    // rendered by a non-deferred-capable renderer is a safe no-op, which would
+    // silently break this file's gizmo hit-testing.
     (*vp_)["render_mode"_key] = "Forward"_key;
   }
 

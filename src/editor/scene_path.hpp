@@ -20,7 +20,8 @@ class object;
  * doc comment), scoped to one named, loaded scene.
  *
  * Survives the object being moved to a different parent -- unlike a
- * positional `"children"`-chain path, which would not (see `src/editor/DESIGN.md`).
+ * positional `"children"`-chain path, which would not (see
+ * `spec/09_editor/DESIGN.md`).
  */
 struct object_ref {
   bison::key_t scene_name;

@@ -70,7 +70,7 @@ void update_session(bdg::wish::imgui_renderer& r, const bdg::wish::context& s);
  * enforced here rather than by remembering to duplicate logic in both
  * functions. `render_grid_overlay()`/`render_wireframe_overlay()` (also
  * `genie_ui_renderer.cpp`, driven by `editor_manager::show_grid()`/
- * `current_debug_view()`, `src/editor/DESIGN.md`) follow the exact same
+ * `current_debug_view()`, `spec/09_editor/DESIGN.md`) follow the exact same
  * shared-overlay shape. `render_viewport_deferred()` additionally composites
  * a raw G-buffer channel instead of the lit result for
  * `viewport_debug_view::color_buffer`/`normal_buffer`/`depth_buffer` --
@@ -132,10 +132,11 @@ void render_viewport_deferred(
     bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
 
 /**
- * @brief Renders a `CurveEditor` node (milestone (g), `src/particle/DESIGN.md`):
- * a drag-editable keyframe plot for a `ParticleCurve`-tagged bison field
- * (currently `particle_emitter_component::"frame_curve"`/`"tint_curve"`),
- * stamped by the Inspector (`src/editor/inspector_window.cpp`).
+ * @brief Renders a `CurveEditor` node (milestone (g),
+ * `spec/19_particles/DESIGN.md`): a drag-editable keyframe plot for a
+ * `ParticleCurve`-tagged bison field (currently
+ * `particle_emitter_component::"frame_curve"`/`"tint_curve"`), stamped by the
+ * Inspector (`src/editor/inspector_window.cpp`).
  *
  * Mirrors the transform gizmo's (`genie_ui_renderer.cpp`) live-drag-then-
  * commit-once shape: while a keyframe node is being dragged, its new value
@@ -149,7 +150,7 @@ void render_viewport_deferred(
  *
  * v1 scope: only an existing keyframe's *value* is drag-editable; its time
  * stays fixed as authored, and keyframes can't be added/removed through
- * this widget yet (`src/particle/DESIGN.md` flags both as future work).
+ * this widget yet (`spec/19_particles/DESIGN.md` flags both as future work).
  *
  * Matches `bdg::wish::render_fn`'s uniform signature, passed as an
  * `extra_render_fns` entry (`{"CurveEditor"_key.id, render_curve_editor}`)

@@ -4,7 +4,7 @@
  * @brief The editor's undo/redo command primitives: create/remove an
  *        object, attach/detach a component, set a field, and call a
  *        method -- the three kinds `bison::dynamic` supports (see
- *        `src/editor/DESIGN.md`), plus the component-attachment pair
+ *        `spec/09_editor/DESIGN.md`), plus the component-attachment pair
  *        needed to make components themselves addable/removable.
  */
 #pragma once
@@ -214,7 +214,7 @@ class reparent_object_command : public editor_command {
  * with `"Component"_key` as its parent (every real component class is --
  * see `src/scene/component.hpp`); the Inspector's "Add Component" list is
  * built by reflecting over the class registry for exactly this property,
- * never by hardcoding a class name (see `src/editor/DESIGN.md`).
+ * never by hardcoding a class name (see `spec/09_editor/DESIGN.md`).
  */
 class add_component_command : public editor_command {
  public:
@@ -285,7 +285,7 @@ class set_field_command : public editor_command {
    *                        @p target itself -- still conceptually "a field
    *                        in the object's tree," just one level deeper, so
    *                        this stays the same command kind rather than a
-   *                        separate one (see `src/editor/DESIGN.md`).
+   *                        separate one (see `spec/09_editor/DESIGN.md`).
    */
   set_field_command(object_ref target, bison::key_t field_name, bison::dynamic new_value,
                      std::optional<bison::key_t> component_class = std::nullopt);
@@ -315,7 +315,7 @@ class set_field_command : public editor_command {
  * `asset_manager`'s single-cache-per-class-and-path contract), so there is
  * no scene-tree path to re-resolve it from. This is the Inspector's own
  * mechanism for editing a referenced asset's fields one level in (DESIGN.md
- * material/shader system section / `src/editor/DESIGN.md`'s previously-open
+ * material/shader system section / `spec/09_editor/DESIGN.md`'s previously-open
  * "Inspector never drills into a referenced asset" gap).
  */
 class set_asset_field_command : public editor_command {
@@ -426,7 +426,7 @@ class set_material_image_command : public editor_command {
  * `set_field_command` specifically *because* those are real methods (not raw
  * field writes) that also mark the owning `layer`'s quad-tree cells dirty --
  * see `pose_component.hpp`'s doc comment on why a plain field write does not
- * do this, and `src/editor/DESIGN.md` for why the Inspector's generic,
+ * do this, and `spec/09_editor/DESIGN.md` for why the Inspector's generic,
  * field-name-agnostic `set_field_command` usage does not need to care.
  */
 class call_method_command : public editor_command {

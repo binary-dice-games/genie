@@ -206,7 +206,7 @@ void main() {
 
 // Unlit: tint * sampled texture, no per-pixel scene lighting -- the
 // accepted trade-off for real alpha blending after the deferred lighting
-// composite (see src/particle/DESIGN.md's rendering integration section).
+// composite (see spec/19_particles/DESIGN.md's rendering integration section).
 inline constexpr std::string_view kParticleFragSrc = R"GLSL(#version 300 es
 precision mediump float;
 in vec2 vUV;

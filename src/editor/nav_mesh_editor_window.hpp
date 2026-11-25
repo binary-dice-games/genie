@@ -47,7 +47,7 @@ class context;
  * Unlike a click-to-pick-two-points-in-the-Viewport flow, start/end are
  * plain typed-in world coordinates (`InputFloat` x/y pairs) -- clicking in
  * the Viewport would need to hook into its existing click-routing/gizmo
- * state machine (`src/editor/DESIGN.md`), out of scope for this panel. A
+ * state machine (`spec/09_editor/DESIGN.md`), out of scope for this panel. A
  * found path's waypoints are pushed to `editor_manager::set_nav_test_path()`,
  * drawn by `render_nav_overlay()` (`src/imgui/genie_ui_renderer.cpp`)
  * whenever `editor_manager::show_nav_overlay()` is on -- a genuine

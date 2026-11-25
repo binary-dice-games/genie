@@ -171,7 +171,7 @@ void asset_window::refresh_from_disk(context& gs) {
   entries_.clear();
 
   // First pass: every "*.atlas" manifest becomes, not a tile of its own,
-  // but one tile per contained logical image (src/editor/DESIGN.md §9's
+  // but one tile per contained logical image (spec/09_editor/DESIGN.md §9's
   // "no collapse/expand" precedent -- flattened into the same grid rather
   // than a real expandable tree node, with the atlas name folded into each
   // tile's caption to keep the grouping visible). atlas_stems collects
@@ -401,10 +401,10 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic&) {
 void register_asset_window() {
   auto proto = dynamic_ptr{"AssetWindow"_key, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("AssetWindow"));
-  (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("Unity-Project-Window-style asset browser: thumbnails every file under "
-                        "the session's sandboxed resource directory, draggable onto a compatible "
-                        "Inspector field to set it. See src/editor/DESIGN.md."));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
+      "Unity-Project-Window-style asset browser: thumbnails every file under "
+      "the session's sandboxed resource directory, draggable onto a compatible "
+      "Inspector field to set it. See spec/09_editor/DESIGN.md."));
   dynamic::addClass(
       "genie"_key,
       std::move(proto),

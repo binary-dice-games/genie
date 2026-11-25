@@ -640,7 +640,7 @@ void inspector_window::on_field_dropped(
   if (component_class && !obj->find_component(*component_class))
     return;
 
-  // AssetWindow's drag_payload convention (src/editor/DESIGN.md): "<asset
+  // AssetWindow's drag_payload convention (spec/09_editor/DESIGN.md): "<asset
   // class>|<sandboxed path>", with an empty class for a browsable-but-not-
   // yet-assignable file type (no dynamic_ptr field to point at) -- a no-op
   // here rather than an error.
@@ -910,11 +910,11 @@ void register_inspector_window() {
         return dynamic{};
       }});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("InspectorWindow"));
-  (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("Unity-style property inspector: shows every component attached to the "
-                        "currently selected object and its fields (via reflection over the class "
-                        "registry, never hardcoded, delegated to wish::object_inspector), and lets "
-                        "the user add/remove components. See src/editor/DESIGN.md."));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
+      "Unity-style property inspector: shows every component attached to the "
+      "currently selected object and its fields (via reflection over the class "
+      "registry, never hardcoded, delegated to wish::object_inspector), and lets "
+      "the user add/remove components. See spec/09_editor/DESIGN.md."));
   dynamic::addClass(
       "genie"_key,
       std::move(proto),

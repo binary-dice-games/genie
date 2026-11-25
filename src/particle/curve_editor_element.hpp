@@ -3,7 +3,7 @@
  * @file curve_editor_element.hpp
  * @brief Registers "CurveEditor" as a wish UI element -- a drag-editable
  *        keyframe-curve widget, parent "Element" in the "wish" bison
- *        namespace (milestone (g), `src/particle/DESIGN.md`).
+ *        namespace (milestone (g), `spec/19_particles/DESIGN.md`).
  */
 #pragma once
 

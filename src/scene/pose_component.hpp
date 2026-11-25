@@ -16,7 +16,7 @@ namespace bdg::genie {
  *
  * Fields (registered by `register_pose_component()`):
  *  - `"position"` (`vec2`, a single vector field -- see
- *    `src/math/DESIGN.md`, default `{0, 0}`) -- local position.
+ *    `spec/02_math/DESIGN.md`, default `{0, 0}`) -- local position.
  *  - `"rotation"` (`float`, default `0`) -- local rotation, radians.
  *  - `"scale"` (`vec2`, a single vector field, default `{1, 1}`) -- local
  *    scale.
@@ -52,7 +52,7 @@ class pose_component : public component {
   ///        rotation/scale fields via `transform2d::from_trs()`. Not `const`:
   ///        `vec2_field_view` needs a mutable `bison::field&` to coerce an
   ///        unset "position"/"scale" field to a zero-initialized vec2 on
-  ///        first access (see `src/math/DESIGN.md`).
+  ///        first access (see `spec/02_math/DESIGN.md`).
   transform2d local_transform();
 
   /**

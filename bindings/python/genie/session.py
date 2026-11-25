@@ -248,7 +248,7 @@ class Session:
         """Instantiate a registered genie (or wish) class by name.
 
         *ns_name* is ``"genie"`` for genie's own classes, ``"wish"`` for
-        ``Viewport`` (see src/server/DESIGN.md's "Class registration").
+        ``Viewport`` (see spec/05_server/DESIGN.md's "Class registration").
         """
         ns_key = key(ns_name) if ns_name else 0
         klass_key = key(klass_name)

@@ -297,7 +297,8 @@ TEST_F(EditorManagerTest, RemoveComponentCommandKeepsTheLayerComponentIndexConsi
   // detach a component -- exercised through the real undo/redo path (rather
   // than calling object::remove_component() directly) to prove neither
   // still bypasses it via a raw remove_collection_entry() call, which would
-  // leave the owning layer's component index (src/scene/DESIGN.md) stale.
+  // leave the owning layer's component index (spec/04_scene_graph/DESIGN.md)
+  // stale.
   auto cmd = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "obj"_key, "A");
   auto* create_cmd = cmd.get();
   ctx_->editor_manager->execute(*ctx_, std::move(cmd));

@@ -387,7 +387,8 @@ TEST_F(NavManagerTest, BakeUsingSceneFieldsProducesAJumpableSideviewGrid) {
 
 // Drives bake()/find_path() purely through dynamic::call() -- the same
 // generic path a future C ABI (step 12) will use -- rather than
-// nav_manager's own typed C++ API (MIGRATION_PLAN.md step 7).
+// nav_manager's own typed C++ API (spec/18_architecture_migration/PLAN.md step
+// 7).
 TEST_F(NavManagerTest, BakeAndFindPathReachableViaGenericBisonDispatch) {
   auto [sc, lyr] = make_scene();
   (*sc)["nav_grid_cell_size"_key] = 10.0f;
