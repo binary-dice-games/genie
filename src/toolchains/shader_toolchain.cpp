@@ -145,6 +145,11 @@ bool shader_toolchain::process(
       input.output_dir / (input.output_name + ".frag.spv");
   std::string command = quote(glslc_path_) + " -fshader-stage=fragment " +
       quote(fragment_it->second) + " -o " + quote(spv_out);
+#ifdef _WIN32
+  // cmd /c strips the first and last quote of a command that starts with a
+  // quote, so wrap the whole command in one more pair.
+  command = "\"" + command + "\"";
+#endif
   int ret = std::system(command.c_str());
   std::error_code ec;
   auto spv_size = std::filesystem::file_size(spv_out, ec);

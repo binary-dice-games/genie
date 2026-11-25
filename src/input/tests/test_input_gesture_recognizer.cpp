@@ -4,6 +4,10 @@
 // explicit timestamps (never the real steady_clock), so these tests are
 // deterministic and headless-safe, mirroring test_input_manager.cpp's own
 // "never touch real SDL" precedent for the same reason.
+#ifndef _USE_MATH_DEFINES
+#define _USE_MATH_DEFINES // M_PI on MSVC
+#endif
+
 #include <gtest/gtest.h>
 
 #include "src/input/input_gesture_recognizer.hpp"

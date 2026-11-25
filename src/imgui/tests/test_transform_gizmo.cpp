@@ -8,6 +8,10 @@
 // its own file with its own small mock renderer (mirrors
 // test_genie_ui_renderer_deferred.cpp's "decoupled test doubles" rationale)
 // rather than extending test_genie_ui_renderer.cpp's suite.
+#ifndef _USE_MATH_DEFINES
+#define _USE_MATH_DEFINES // M_PI on MSVC
+#endif
+
 #include <gtest/gtest.h>
 
 #include "src/assets/atlas_asset.hpp"
