@@ -165,3 +165,14 @@ pre-existing, unrelated race in `miniaudio`'s zero-silence buffer
 
 `genie_editor_hierarchy_window_tests` and `genie_assets_tests` both pass
 (25 and 48 tests respectively) under the same ThreadSanitizer build.
+
+## `web_deferred`: page main thread starves browser automation
+
+Under `--renderer web_deferred`'s per-frame load, the page's main thread
+rarely yields in headless Chromium. Any `page.evaluate()` then stalls,
+including `wish.automation.AutomationClient`'s `ready` wait and its
+`get_tree()`. Python Playwright (1.63) was also seen to stall on *every* call
+(even `wait_for_timeout()`) once the stream starts. Node Playwright's
+`page.screenshot()` keeps working, which is why
+`tests/web/web_deferred_lighting.test.mjs` is a Node test that only
+screenshots. Not investigated further.

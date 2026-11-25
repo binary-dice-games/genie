@@ -238,9 +238,9 @@
     }`;
 
   // Mirrors web_gbuffer_shaders.hpp's kGeometryVertSrc/kGeometryFragSrc.
-  // aPos.y is negated: genie_ui_renderer.cpp's to_clip() supplies clip
-  // coordinates in SDL_GPU's Y-down convention, but native WebGL2
-  // gl_Position is Y-up -- this converts one into the other.
+  // aPos is used as-is: WebGL2 shares desktop GL's clip-space/texture
+  // conventions, so to_clip()'s NDC needs no flip (see
+  // web_gbuffer_shaders.hpp's kGeometryVertSrc).
   const GEOMETRY_VERTEX_SHADER_SRC = `#version 300 es
     precision highp float;
     in vec2 aPos;
@@ -250,7 +250,7 @@
     void main() {
       vUV = aUVDepth.xy;
       vBaseDepth = aUVDepth.z;
-      gl_Position = vec4(aPos.x, -aPos.y, 0.0, 1.0);
+      gl_Position = vec4(aPos, 0.0, 1.0);
     }`;
 
   const GEOMETRY_FRAGMENT_SHADER_SRC = `#version 300 es
@@ -276,8 +276,7 @@
     }`;
 
   // Mirrors web_gbuffer_shaders.hpp's kLightingVertSrc/kLightingFragSrc.
-  // aPos.y negated for the same SDL_GPU-Y-down-to-WebGL2-Y-up reason as
-  // GEOMETRY_VERTEX_SHADER_SRC above.
+  // aPos used as-is, for the same reason as GEOMETRY_VERTEX_SHADER_SRC above.
   const LIGHTING_VERTEX_SHADER_SRC = `#version 300 es
     precision highp float;
     in vec2 aPos;
@@ -285,7 +284,7 @@
     out vec2 vUV;
     void main() {
       vUV = aUV;
-      gl_Position = vec4(aPos.x, -aPos.y, 0.0, 1.0);
+      gl_Position = vec4(aPos, 0.0, 1.0);
     }`;
 
   const LIGHTING_FRAGMENT_SHADER_SRC = `#version 300 es
@@ -333,8 +332,7 @@
     }`;
 
   // Mirrors web_gbuffer_shaders.hpp's kParticleVertSrc/kParticleFragSrc.
-  // aPos.y negated for the same SDL_GPU-Y-down-to-WebGL2-Y-up reason as
-  // GEOMETRY_VERTEX_SHADER_SRC above.
+  // aPos used as-is, for the same reason as GEOMETRY_VERTEX_SHADER_SRC above.
   const PARTICLE_VERTEX_SHADER_SRC = `#version 300 es
     precision highp float;
     in vec2 aPos;
@@ -345,7 +343,7 @@
     void main() {
       vUV = aUVDepth.xy;
       vColor = aColor;
-      gl_Position = vec4(aPos.x, -aPos.y, 0.0, 1.0);
+      gl_Position = vec4(aPos, 0.0, 1.0);
     }`;
 
   const PARTICLE_FRAGMENT_SHADER_SRC = `#version 300 es

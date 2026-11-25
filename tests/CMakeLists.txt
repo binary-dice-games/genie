@@ -77,3 +77,13 @@ if(TARGET genie_demo_client)
   target_link_libraries(test_genie_app PRIVATE genie_demo_client)
   target_compile_definitions(test_genie_app PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
 endif()
+
+# Regression test: deferred lighting lights the demo's quads nearest the
+# light on every native SDL3 backend (skips without a GL context/GPU device).
+if(TARGET genie_demo_client)
+  genie_add_test(test_demo_lighting test_demo_lighting.cpp)
+  target_link_libraries(test_demo_lighting PRIVATE genie_demo_client stb_image)
+  target_include_directories(test_demo_lighting PRIVATE
+      ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/single_include)
+  target_compile_definitions(test_demo_lighting PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
+endif()
