@@ -289,7 +289,8 @@ TEST_F(VideoComponentTest, SetVideoNameInvalidatesTheCache) {
 }
 
 // Drives set_video_name() purely through dynamic::call() -- the same
-// generic path a future C ABI (step 12) will use (MIGRATION_PLAN.md step 7).
+// generic path a future C ABI (step 12) will use
+// (spec/18_architecture_migration/PLAN.md step 7).
 TEST_F(VideoComponentTest, SetVideoNameReachableViaGenericBisonDispatch) {
   auto path_a = write_sandboxed_file("clips/a.mp4", make_mp4());
   manager->load(path_a, "VideoAsset"_key);

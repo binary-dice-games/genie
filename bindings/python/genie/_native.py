@@ -3,7 +3,7 @@
 genie's ABI is layered directly on bison's, the same way wish's is: the
 ``genie_client_dll`` CMake target embeds ``bison_c.h``/``rmi_c.h`` alongside
 ``genie_client_c.h`` in one shared object (see
-src/server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library),
+spec/05_server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library),
 so this module locates that one library and reuses
 :func:`bison._native._setup_signatures` to bind every ``bison_*``/``rmi_*``
 entry point (including ``bison_set_key``/``bison_get_key``/

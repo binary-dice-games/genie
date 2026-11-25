@@ -325,11 +325,12 @@ struct forward_quad_draw {
 ///        so they get swept up by `render_viewport_forward()`'s existing
 ///        per-layer texture sort/emit right alongside ordinary mesh quads --
 ///        milestone (a)'s "reuse existing opaque batching" rendering
-///        strategy (see `src/particle/DESIGN.md`). Unlike a `MeshComponent`,
-///        one emitter can produce many quads (one per live particle), so
-///        this walks @p lyr's own component index (`layer::for_each_component()`,
-///        `src/scene/DESIGN.md`'s "Component index" section) rather than
-///        `lyr.query()` -- no quad-tree entry exists per particle.
+///        strategy (see `spec/19_particles/DESIGN.md`). Unlike a
+///        `MeshComponent`, one emitter can produce many quads (one per live
+///        particle), so this walks @p lyr's own component index
+///        (`layer::for_each_component()`, `spec/04_scene_graph/DESIGN.md`'s
+///        "Component index" section) rather than `lyr.query()` -- no quad-tree
+///        entry exists per particle.
 ///
 ///        Resolves the atlas image **per particle**, not once per emitter,
 ///        as of milestone (c): each live particle carries its own
@@ -427,7 +428,7 @@ constexpr float kMinAbsScale = 0.02f;
 constexpr float kPi = 3.14159265358979323846f;
 
 // Grid overlay + gizmo Ctrl-snap (editor_manager::viewport_debug_view's
-// "show_grid" sibling, src/editor/DESIGN.md): one constant shared by both
+// "show_grid" sibling, spec/09_editor/DESIGN.md): one constant shared by both
 // render_grid_overlay()'s drawn line spacing and update_gizmo_drag()'s move
 // snap increment below, so a moved object visibly lands on a drawn grid
 // line rather than the two drifting out of sync. Position is in world
@@ -1100,8 +1101,8 @@ void try_select_object_at(context& gs, scene& sc, key_t scene_name, vec2 world_p
 ///        click-and-drag camera control and viewport click-to-select --
 ///        called once per `Viewport` render, right after its
 ///        `ImageWithBg()` composite so `ImGui::IsItemHovered()`/
-///        `GetItemRectMin()` refer to that image. See `src/editor/DESIGN.md`
-///        for the full design.
+///        `GetItemRectMin()` refer to that image. See
+///        `spec/09_editor/DESIGN.md` for the full design.
 /// @param sc          The rendered scene, for click-to-select's object
 ///                     lookup (the same one the caller already resolved).
 /// @param scene_name  @p sc's own lookup key, forwarded so a click-selected
@@ -1115,7 +1116,7 @@ void draw_and_handle_gizmo(
   // render_viewport() is handed a `const wish::context&` by render_fn's
   // uniform signature, but the underlying session object is the very same
   // one the render loop already holds wlock'd for the whole render pass
-  // (src/editor/DESIGN.md) -- mutating it here (editor_manager::execute(),
+  // (spec/09_editor/DESIGN.md) -- mutating it here (editor_manager::execute(),
   // resolve_object()) is exactly as safe as this file's existing
   // `const_cast<ui_element&>(node)[...] = ...` field writes (see
   // DragFloat's identical pattern in wish's own imgui_ui_renderer.cpp).
@@ -1225,7 +1226,7 @@ void draw_and_handle_gizmo(
 }
 
 // ── Curve editor (Inspector's ParticleCurve-tagged field widget, milestone
-// (g), src/particle/DESIGN.md) ───────────────────────────────────────────
+// (g), spec/19_particles/DESIGN.md) ───────────────────────────────────────────
 //
 // Structurally mirrors the transform gizmo just above: a per-node
 // bison::userdata drag state, live no-undo feedback while dragging, one
@@ -2113,7 +2114,8 @@ gpu_pipeline_desc particle_pipeline_desc() {
   desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kParticleVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kParticleFragSrc);
 #endif
-  desc.fragment_shader.sampler_count = 1; // albedo only -- unlit (src/particle/DESIGN.md).
+  desc.fragment_shader.sampler_count =
+      1; // albedo only -- unlit (spec/19_particles/DESIGN.md).
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(particle_vertex, x))},
       {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(particle_vertex, u))},
@@ -2193,7 +2195,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     if (gs.animation_manager)
       gs.animation_manager->tick(sc);
 
-    // Particles (src/particle/DESIGN.md): same reasoning as animation above.
+    // Particles (spec/19_particles/DESIGN.md): same reasoning as animation
+    // above.
     if (gs.particle_manager)
       gs.particle_manager->tick(sc);
 
@@ -2420,7 +2423,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
     // transparent quads within this layer -- particles, in practice, since
     // ordinary opaque mesh quads don't care about draw order -- composite
     // correctly via ImDrawList's own alpha blending (milestone (f);
-    // src/particle/DESIGN.md). Secondary sort (ties only, the common case
+    // spec/19_particles/DESIGN.md). Secondary sort (ties only, the common case
     // for same-depth opaque mesh quads sharing a page): by texture, so
     // ImGui's own ImDrawList still merges consecutive AddImageQuad calls
     // sharing one texture into a single ImDrawCmd -- preserves the batching
@@ -2825,7 +2828,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_rendered"_key});
 
-  // Debug view (editor_manager::viewport_debug_view, src/editor/DESIGN.md):
+  // Debug view (editor_manager::viewport_debug_view, spec/09_editor/DESIGN.md):
   // "Color/Normal/Depth buffer" skip the lighting pass's result entirely
   // and composite one of the geometry pass's own three G-buffer attachments
   // instead -- gbuffer's textures are still valid to sample here (its own

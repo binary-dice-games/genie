@@ -15,16 +15,58 @@ Rules:
 
 Maintain clear, concise doc comments in code, especially for public APIs, classes, and module-level contracts. Prefer brief Doxygen comments that explain intent, parameters, return values, and failure modes.
 
-## DESIGN.md — directory architecture docs
+## spec/ — project specifications
 
-Some directories contain a `DESIGN.md` file that describes the architecture, key abstractions, and design decisions for the code in that directory. When working in a directory:
-- Read `DESIGN.md` if it exists before making changes, to understand the intended design.
-- After making changes that affect the architecture, public API surface, or key design decisions, update `DESIGN.md` to reflect those changes. Keep it accurate and concise — it should explain the *why* behind the structure, not restate what the code already says.
-- Do not create a `DESIGN.md` unless asked to. Only maintain existing ones.
+Design and plan documents live in `spec/`, one folder per project, never next
+to the code. A project is a coherent piece of work with its own design and
+plan: a subsystem (e.g. `spec/07_rendering/`) or a cross-cutting change (e.g.
+`spec/18_architecture_migration/`).
+
+```
+spec/
+  INDEX.md                 one row per project: status, summary, topics
+  01_core_architecture/
+    DESIGN.md
+    PLAN.md
+  02_<descriptive_name>/
+```
+
+- **Folder names:** two-digit number in start order, underscore, short
+  snake_case description. Never renumber or rename an existing folder.
+- **`spec/INDEX.md`:** one row per project: folder, status, one-sentence
+  summary, topics (including the source directories it covers). Keep it
+  short enough to read in full.
+- **Which files to read:** `spec/INDEX.md` first, then only the folder of the
+  project you work on plus folders whose topics match the code you change.
+  `spec/01_core_architecture/DESIGN.md` holds the project-wide architectural
+  decisions; every other design builds on it.
+- **A new project:** create the next-numbered folder when the user asks for a
+  design or plan for new work. Its `DESIGN.md` links to earlier projects'
+  documents rather than copying them. A small change to an existing
+  subsystem updates that subsystem's `DESIGN.md` instead.
+- **Links:** cite files by path, e.g. `spec/07_rendering/DESIGN.md`'s
+  "Renderer backends" section (or "section N" in numbered documents).
+
+### DESIGN.md — project architecture
+
+Purpose and scope, key abstractions, public API contract, and the *why*
+behind non-obvious decisions. Do not restate what the code says.
+Read it before changing code it covers; update it after any change to the
+architecture, public API surface or a key design decision, and keep its
+`spec/INDEX.md` row in step. Create it only when asked (the `/design` skill
+runs an interactive design session).
+
+### PLAN.md — implementation plan
+
+An intro pointing to `DESIGN.md`, then numbered steps, each with **Goal**,
+**Deliverables** and **Tests**, ending with **Completion Criteria**. Follow the
+steps in order; update the plan *before* diverging from it; record each
+step's result (status tag) when done. Create it only when asked. Older
+implemented projects may have no `PLAN.md`; do not write one after the fact.
 
 ## Startup reading
 
-At the start of every new conversation, always read `README.md` to understand the project's structure and goals. When task-specific details are needed, read the relevant `docs/` file and the in-code documentation.
+At the start of every new conversation, always read `README.md` and `spec/INDEX.md` to understand the project's structure and goals. When task-specific details are needed, read the relevant `spec/` folder, the relevant `docs/` file and the in-code documentation.
 
 ## Tests
 
@@ -142,7 +184,7 @@ genie reuses wish's optional automation module (`extern/wish/src/automation/`,
 gated by `WISH_ENABLE_AUTOMATION`, requires `WISH_ENABLE_WEB=ON` and/or
 `WISH_ENABLE_SDL3=ON`/genie's own SDL3 backends) through **two** independent
 implementations, one per renderer family: the browser-based path below
-(`--renderer web_deferred`, DESIGN.md §12.10), and native (in-process, no
+(`--renderer web_deferred`, `spec/07_rendering/DESIGN.md`), and native (in-process, no
 transport) automation on `sdl3_gpu_renderer`/`sdl3_gl_renderer` via
 `genie_create_windowed()` — see "SDL3 native automation" further down. Both
 let an agent *see and drive* the running genie app instead of reasoning
@@ -227,7 +269,7 @@ with Session(renderer="sdl3_gpu", title="genie automation demo") as s:
 ```
 
 See `docs/building.md`'s "Running native automation (SDL3)" section for the
-build flags, and `src/render/DESIGN.md`'s "Automation" notes under
+build flags, and `spec/07_rendering/DESIGN.md`'s "Automation" notes under
 `sdl3_gpu_renderer`/`sdl3_gl_renderer` for how the screenshot readback works
 on each backend. `sdl3_gpu_renderer` needs a real (or software, e.g.
 `mesa-vulkan-drivers`' lavapipe) Vulkan device to open a window at all —

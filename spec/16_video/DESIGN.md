@@ -1,6 +1,6 @@
-# src/video — video playback
+# 16_video — video playback (`src/video`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 `video_component` decodes a video file frame-by-frame onto its owning
 object's mesh, with its audio track played back spatialized -- like an
@@ -37,7 +37,7 @@ scope stays whatever genie already supports (Linux, MSYS2, native Windows)
 
 `video_asset` (`src/assets/video_asset.hpp/.cpp`) is a thin `asset`
 subclass with one `"path"` field, mirroring `sound_asset` exactly -- see
-[../assets/DESIGN.md](../assets/DESIGN.md) for the generic asset/
+[../03_assets/DESIGN.md](../03_assets/DESIGN.md) for the generic asset/
 `asset_manager` loading contract. `load_contents()` is cheap magic-bytes
 validation only (MP4/MOV `"ftyp"` box, WebM/MKV EBML header, Ogg `"OggS"`,
 AVI's RIFF/`"AVI "` header), never a real demux -- the actual
@@ -47,7 +47,7 @@ decode thread actually plays the video (`video_manager`), never on
 
 `video_component` (`src/scene/video_component.hpp/.cpp`) follows the
 standard `component` pattern described in
-[../scene/DESIGN.md](../scene/DESIGN.md); it attaches alongside a plain
+[../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md); it attaches alongside a plain
 `mesh_component` (which still supplies the quad/grid geometry) the same way
 `animated_mesh_component` does, and does *not* need a `material_component`
 since its texture is generated at runtime from decoded frames, never
@@ -82,7 +82,7 @@ thread per its `"play_state"`/`"play_request_id"` (mirroring
 `audio_manager`'s own "create on first playing observation" logic), and is
 called once per loaded scene per frame by `update_session()`
 (`src/imgui/genie_ui_renderer.cpp`), before any `Viewport` draws that frame
-(see [../render/DESIGN.md](../render/DESIGN.md)) -- same reasoning as
+(see [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md)) -- same reasoning as
 `animation_manager::tick()`: this tick's chosen frame must be visible this
 same frame.
 
@@ -147,7 +147,7 @@ produces a frame" (`current_frame()` returns a view with a null
 
 ### `audio_manager`'s push-PCM extension
 
-See [../audio/DESIGN.md](../audio/DESIGN.md) for `audio_manager`'s primary,
+See [../10_audio/DESIGN.md](../10_audio/DESIGN.md) for `audio_manager`'s primary,
 file-based sound lifecycle. It also exposes a second, push-based lifecycle
 that video's audio tracks ride on: `start_video_audio(id, format, channels,
 sample_rate)` creates a `ma_sound` from a custom `ma_data_source` backed by
@@ -172,7 +172,7 @@ needs any of them is authored as a single ordinary video with the extra
 channel(s) packed into the same frame as extra grid cells --
 `"channel_layout"` names the grid and what each cell feeds, mirroring
 `material_asset`'s own albedo/normal/depth atlas-channel trio (see
-[../assets/DESIGN.md](../assets/DESIGN.md)) plus alpha:
+[../03_assets/DESIGN.md](../03_assets/DESIGN.md)) plus alpha:
 
 - `"None"` (1x1): the whole decoded frame is color, opaque -- no split.
 - `"SideBySideRightIsMask"` (1x2, split left/right, doubling width) /
@@ -205,7 +205,7 @@ CPU RGBA buffers (`video_manager::frame_view`, exposed via
 `current_frame(object_id)`) and never touches a GPU texture or renderer
 type. Uploading those buffers is `genie_ui_renderer.cpp`'s job, via a
 primitive added to `deferred_capable_renderer`
-([../render/DESIGN.md](../render/DESIGN.md)) alongside `create_solid_texture()`:
+([../07_rendering/DESIGN.md](../07_rendering/DESIGN.md)) alongside `create_solid_texture()`:
 
 ```cpp
 using gpu_dynamic_texture = void*;
@@ -283,12 +283,12 @@ advancing once the mixer consumes them.
 
 ## See also
 
-- [../scene/DESIGN.md](../scene/DESIGN.md) -- the `component` base pattern
+- [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) -- the `component` base pattern
   `video_component` follows.
-- [../assets/DESIGN.md](../assets/DESIGN.md) -- the `asset`/`asset_manager`
+- [../03_assets/DESIGN.md](../03_assets/DESIGN.md) -- the `asset`/`asset_manager`
   pattern `video_asset` follows, and `material_asset`'s albedo/normal/depth
   channel convention this subsystem mirrors.
-- [../render/DESIGN.md](../render/DESIGN.md) -- `deferred_capable_renderer`
+- [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) -- `deferred_capable_renderer`
   and the forward/deferred draw loops that resolve a video's texture.
-- [../audio/DESIGN.md](../audio/DESIGN.md) -- `audio_manager`, including the
+- [../10_audio/DESIGN.md](../10_audio/DESIGN.md) -- `audio_manager`, including the
   push-PCM extension a video's audio track is played through.

@@ -1,11 +1,11 @@
-# src/math — 2D math library
+# 02_math — 2D math library (`src/math`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 Header-only, **no dependency on bison or wish** — genie uses its own 2D math
 types rather than reusing ImGui's `ImVec2`, so the math layer stays testable
 and reusable independent of the UI/render stack. Conversion to `ImVec2`
-happens only at the render boundary (`src/render/DESIGN.md`), never inside
+happens only at the render boundary (`spec/07_rendering/DESIGN.md`), never inside
 these headers.
 
 ## Types
@@ -16,7 +16,7 @@ these headers.
   non-uniform scale, shear) stored as a 3x2 matrix.
   - `compose(parent, local)` — builds a child's world transform from its
     parent's world transform and its own local transform; used by
-    `object::world_transform()` (`src/scene/DESIGN.md`) walking up the
+    `object::world_transform()` (`spec/04_scene_graph/DESIGN.md`) walking up the
     scene tree.
   - `apply(point)` / `apply_vector(dir)` — transform a point (includes
     translation) or a direction (ignores translation).
@@ -27,7 +27,7 @@ these headers.
   - `inverse()`.
 - **`rect.hpp`** — `struct rect { vec2 min, max; };` with
   `intersects`/`contains`, used for AABBs and the quad-tree
-  (`src/render/DESIGN.md`), plus `intersect_ray(origin, dir) -> ray_hit`
+  (`spec/07_rendering/DESIGN.md`), plus `intersect_ray(origin, dir) -> ray_hit`
   (slab-method segment/rect intersection for line-of-sight checks).
 
 ## SIMD policy
@@ -90,7 +90,7 @@ reinterpret_cast at the call site.
 
 ### Single-vector fields (`field_vector_view.hpp`)
 
-Per the root [DESIGN.md](../../DESIGN.md#architectural-decisions)'s
+Per the root [DESIGN.md](../01_core_architecture/DESIGN.md#architectural-decisions)'s
 vector-field decision, a *single* vector-shaped value (`pose_component`'s
 position/scale, `material_asset`'s tint color, `light_component`'s color)
 is one field, not one field per component — this is the single-value

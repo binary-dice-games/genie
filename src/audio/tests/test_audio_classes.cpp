@@ -285,7 +285,8 @@ TEST_F(AudioSourceTest, SetSoundNameInvalidatesTheCache) {
 }
 
 // Drives set_sound_name() purely through dynamic::call() -- the same
-// generic path a future C ABI (step 12) will use (MIGRATION_PLAN.md step 7).
+// generic path a future C ABI (step 12) will use
+// (spec/18_architecture_migration/PLAN.md step 7).
 TEST_F(AudioSourceTest, SetSoundNameReachableViaGenericBisonDispatch) {
   auto path_a = write_sandboxed_file("sfx/a.wav", make_wav());
   manager->load(path_a, "SoundAsset"_key);

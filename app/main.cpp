@@ -41,10 +41,10 @@ DEFINE_int32(font_size, 16, "Font size in pixels");
 DEFINE_string(config, "./genie.json", "Path to a JSON file of global runtime config parameters (e.g. { \"video\": { \"width\": 1920, \"height\": 1080 } })");
 // sdl3_gpu/web_deferred/sdl3_gl are genie's own renderers (DESIGN.md §1) --
 // wish's forward-only sdl3/web renderers are no longer offered here
-// (MIGRATION_PLAN.md step 2): genie targets its own deferred-rendering
-// backends exclusively. sdl3_gl is a desktop-OpenGL alternative to sdl3_gpu
-// for environments with no working Vulkan driver (e.g. WSL without a
-// passthrough driver) but a working OpenGL stack.
+// (spec/18_architecture_migration/PLAN.md step 2): genie targets its own
+// deferred-rendering backends exclusively. sdl3_gl is a desktop-OpenGL
+// alternative to sdl3_gpu for environments with no working Vulkan driver (e.g.
+// WSL without a passthrough driver) but a working OpenGL stack.
 DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu, sdl3_gl, or web_deferred (genie's own)");
 // Separate from the RMI transport (in-memory here, so it has no address) --
 // this is the web renderer's own HTTP/WebSocket endpoint (see wish's
@@ -63,9 +63,10 @@ namespace genie = bdg::genie;
 // requested backend wasn't compiled into this binary or the value is
 // unrecognized. All three backends share the same render_fn_map construction
 // parameter, so the Viewport hookup itself is identical across them.
-// Per MIGRATION_PLAN.md step 2, only genie's own sdl3_gpu/sdl3_gl/web_deferred
-// (deferred-rendering) backends are offered -- wish's forward-only sdl3/web
-// renderers are no longer a supported runtime option.
+// Per spec/18_architecture_migration/PLAN.md step 2, only genie's own
+// sdl3_gpu/sdl3_gl/web_deferred (deferred-rendering) backends are offered --
+// wish's forward-only sdl3/web renderers are no longer a supported runtime
+// option.
 std::unique_ptr<wish::renderer> make_renderer() {
   wish::render_fn_map render_fns{
       {"Viewport"_key.id, genie::render_viewport}, {"CurveEditor"_key.id, genie::render_curve_editor}};

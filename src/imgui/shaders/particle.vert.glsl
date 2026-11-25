@@ -2,7 +2,7 @@
 // MIT License © 2026 Binary Dice Games
 //
 // Deferred rendering particle pass -- vertex shader (DESIGN.md §12,
-// src/particle/DESIGN.md's rendering integration section).
+// spec/19_particles/DESIGN.md's rendering integration section).
 //
 // Per-quad vertex data is built entirely on the CPU by
 // render_viewport_deferred() (src/imgui/genie_ui_renderer.cpp), exactly

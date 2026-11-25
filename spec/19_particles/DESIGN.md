@@ -1,6 +1,6 @@
-# src/particle — particle system
+# 19_particles — particle system (`src/particle`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 ## Motivation & scope
 
@@ -36,11 +36,11 @@ alongside them rather than rewritten.
 ## `particle_emitter_component`
 
 `particle_emitter_component` (`src/particle/particle_emitter_component.hpp/.cpp`)
-follows the standard `component` pattern (`src/scene/DESIGN.md`) and, like
+follows the standard `component` pattern (`spec/04_scene_graph/DESIGN.md`) and, like
 `animated_mesh_component`, resolves its own `atlas_asset` reference rather
 than going through a shared `material_asset` — mirrors
 `animated_mesh_component::set_image()`/`resolved_atlas()`/`base_name()`/
-`atlas_path()` exactly (`src/animation/DESIGN.md`'s identical rationale
+`atlas_path()` exactly (`spec/14_animation/DESIGN.md`'s identical rationale
 applies: per-emitter simulation state can't ride on an `asset_manager`-cached,
 name-shared asset).
 
@@ -513,9 +513,9 @@ that file's dispatch-switch comment.
 
 ## See also
 
-- `src/animation/DESIGN.md` — the closest sibling subsystem; this directory
+- `spec/14_animation/DESIGN.md` — the closest sibling subsystem; this directory
   mirrors its manager/component shape throughout.
-- `src/render/DESIGN.md` — the forward/deferred rendering pipelines and
+- `spec/07_rendering/DESIGN.md` — the forward/deferred rendering pipelines and
   batching machinery particle rendering reuses.
-- `src/editor/DESIGN.md` — the Inspector's field-widget/attribute system and
+- `spec/09_editor/DESIGN.md` — the Inspector's field-widget/attribute system and
   the transform gizmo's drag-then-commit pattern `CurveEditor` mirrors.

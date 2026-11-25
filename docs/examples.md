@@ -16,7 +16,7 @@ something to look at. The
 renderer backend is selected at runtime with `--renderer`. genie's own
 `sdl3_gpu`/`web_deferred` backends (DESIGN.md §1) are the only two
 `--renderer` values the app accepts -- wish's forward-only `sdl3`/`web`
-renderers are no longer offered here (MIGRATION_PLAN.md step 2):
+renderers are no longer offered here (spec/18_architecture_migration/PLAN.md step 2):
 
 ```sh
 # Linux / MSYS2 -- SDL_GPU deferred rendering window (default; needs a

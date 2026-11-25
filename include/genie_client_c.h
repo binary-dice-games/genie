@@ -132,7 +132,7 @@ typedef int genie_error;
  *
  * Starts a `genie::server` with a `wish::null_renderer` and connects a
  * `genie::client` to it over the in-memory transport (see
- * `src/server/DESIGN.md`) -- there is no
+ * `spec/05_server/DESIGN.md`) -- there is no
  * window, no render backend, and no `--renderer` choice: a host application
  * embeds genie for its scene graph / asset / physics / ... state, not its
  * own rendering. Every genie class is registered and the session's
@@ -148,7 +148,7 @@ GENIE_API genie_handle genie_create(void);
  *        rendering window -- the windowed counterpart to `genie_create()`.
  *
  * Starts the `genie::server` with a live `sdl3_gpu_renderer` or
- * `sdl3_gl_renderer` (see `src/render/DESIGN.md` §12) instead of
+ * `sdl3_gl_renderer` (see `spec/07_rendering/DESIGN.md` §12) instead of
  * `genie_create()`'s `wish::null_renderer`. No demo scene is built -- use
  * the ordinary object-model functions (`genie_load_scene()`/
  * `genie_instantiate()`/`genie_find_manager()`/...) on the returned handle
@@ -207,7 +207,7 @@ GENIE_API const char* genie_last_error(genie_handle g);
  * @param g       Session handle.
  * @param ns      Namespace key to instantiate in (use `genie_key("genie")`
  *                for genie's own classes, `genie_key("wish")` for `Viewport`
- *                -- see `src/server/DESIGN.md`'s "Class registration").
+ *                -- see `spec/05_server/DESIGN.md`'s "Class registration").
  * @param klass   Class key to instantiate (use `genie_key()`).
  * @param params  Constructor parameters (`bison_handle` or `NULL`).
  * @return New object handle, or `NULL` on failure (see `genie_last_error()`).

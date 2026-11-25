@@ -1,6 +1,6 @@
-# src/scripting — coroutine-based multi-frame game logic
+# 15_coroutines — coroutine-based multi-frame game logic (`src/scripting`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 ## Why a coroutine primitive
 
@@ -81,7 +81,7 @@ does the rest.
 
 Per-session singleton, registered `"__GenieCoroutineManager"`, reachable as
 `genie::context::coroutine_manager` — constructed and wired in exactly
-where `animation_manager`/`input_manager`/... are (`src/server/DESIGN.md`).
+where `animation_manager`/`input_manager`/... are (`spec/05_server/DESIGN.md`).
 
 `start(coroutine)` resumes its argument synchronously, once, right there in
 the call — matching `StartCoroutine()`'s "runs up to the first yield
@@ -178,10 +178,10 @@ deterministically, via `debug_step()`.
 
 ## See also
 
-- [../scene/DESIGN.md](../scene/DESIGN.md) — `pose_component`/
+- [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) — `pose_component`/
   `animated_mesh_component`, the fields a coroutine typically drives.
-- [../animation/DESIGN.md](../animation/DESIGN.md) — `animation_manager`,
+- [../14_animation/DESIGN.md](../14_animation/DESIGN.md) — `animation_manager`,
   the frame-based driver `play_animation()`-style coroutines hand off to
   once an animation starts playing.
-- [../server/DESIGN.md](../server/DESIGN.md) — per-session manager wiring
+- [../05_server/DESIGN.md](../05_server/DESIGN.md) — per-session manager wiring
   and `genie::context`.

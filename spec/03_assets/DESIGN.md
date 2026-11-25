@@ -1,6 +1,6 @@
-# src/assets — asset loading
+# 03_assets — asset loading (`src/assets`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 ## `class asset : public bison::cloneable_dynamic<asset>`
 
@@ -19,7 +19,7 @@ background worker but has no per-type loading knowledge itself.
 
 Behavior-only singleton (empty-fields prototype, like
 `file_service`/`style_service`), registered `"__GenieAssetManager"` and
-special-cased in `on_create_object` (`src/server/DESIGN.md`). Bison methods
+special-cased in `on_create_object` (`spec/05_server/DESIGN.md`). Bison methods
 (callable in-process by any other genie code, and by the host application
 through the C ABI):
 
@@ -34,7 +34,7 @@ through the C ABI):
   knowledge. A separate, pure-C++ `load()` overload (not a bison method —
   a `std::function` callback can't cross the bison field/method ABI, the
   same reason `event_manager::subscribe()`'s handler is C++-only, see
-  `src/events/DESIGN.md`) also accepts an optional `on_complete(asset,
+  `spec/08_events/DESIGN.md`) also accepts an optional `on_complete(asset,
   success)` callback, invoked exactly once **from the background worker** once
   `state` has settled — callers touching shared state from it must
   synchronize themselves. Only fires for the `load()` call that actually
@@ -44,7 +44,7 @@ through the C ABI):
   `MaterialAsset` a client instantiated and filled over RMI) under a
   sandboxed lookup path in its own class's cache, marking an `unloaded` one
   `loaded`; no file needs to exist. `asset` is the object or, over RMI, its
-  object id (`src/server/DESIGN.md`, "Object references over RMI").
+  object id (`spec/05_server/DESIGN.md`, "Object references over RMI").
 - `unload(name, class)`.
 - `find(name, class) -> asset_ref | null`.
 
@@ -86,10 +86,10 @@ deadlock; this was hit and reproduced during implementation before the fix.
   `"<atlas path>#<image name>"`, see "Texture atlases" below; resolves to
   up to three textures — albedo always, normal/depth only if present, a
   missing channel meaning a flat `(0,0,1)` normal / zero depth offset),
-  `color4 color` (tint, a single vector field — see `src/math/DESIGN.md`'s
+  `color4 color` (tint, a single vector field — see `spec/02_math/DESIGN.md`'s
   note on adding a `color4` math type — not separate `r`/`g`/`b`/`a`
   fields), `std::string shader_name` (see "Material shaders"
-  below). See `src/render/DESIGN.md` for how these feed the deferred
+  below). See `spec/07_rendering/DESIGN.md` for how these feed the deferred
   geometry pass. A `genie::client` builds a material over RMI: it
   `instantiate()`s a `MaterialAsset`, `set()`s these fields (a registered
   `"__setter"` hook invalidates the resolved atlas/shader caches, as
@@ -108,8 +108,8 @@ deadlock; this was hit and reproduced during implementation before the fix.
   renderer's own font cache. The resolved `ImFont*` is a plain C++ member,
   never serialized.
 - **`sound_asset`**, **`video_asset`** — see
-  [../audio/DESIGN.md](../audio/DESIGN.md) and
-  [../video/DESIGN.md](../video/DESIGN.md) respectively for their fields and
+  [../10_audio/DESIGN.md](../10_audio/DESIGN.md) and
+  [../16_video/DESIGN.md](../16_video/DESIGN.md) respectively for their fields and
   loading behavior; they follow the same `asset`/`asset_manager` pattern as
   everything above.
 
@@ -117,7 +117,7 @@ deadlock; this was hit and reproduced during implementation before the fix.
 
 Per-object textures are packed at build time into large atlas pages by the
 `"texture_atlas"` toolchain — see
-[../toolchains/DESIGN.md](../toolchains/DESIGN.md) for the baking side.
+[../13_asset_toolchains/DESIGN.md](../13_asset_toolchains/DESIGN.md) for the baking side.
 
 `atlas_asset` is an `asset` subclass, registered `"AtlasAsset"`.
 `load_contents()` parses the toolchain's `.atlas` JSON manifest (same
@@ -145,7 +145,7 @@ goes through an atlas.
 
 `material_asset::"shader_name"` optionally references a `shader_asset`
 customizing the deferred geometry pass's fragment stage (the rendering side
-lives in [../render/DESIGN.md](../render/DESIGN.md); this section covers
+lives in [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md); this section covers
 only the asset/reflection side). Scope: **fragment stage only** — vertex
 shader, vertex layout, and the 3-color-target + depth-stencil output
 contract stay fixed and shared by every material. The forward render path
@@ -174,7 +174,7 @@ compiler from genie itself at runtime.
 - **`shader_texture_desc`** (`"ShaderTextureDesc"`): `"name"` only. Every
   declared texture slot is an *additional* sampler, appended after a
   material's fixed `texture`/`normal_texture`/`depth_texture` (bindings
-  0-2, always sampled first) — see `src/render/DESIGN.md` for why this
+  0-2, always sampled first) — see `spec/07_rendering/DESIGN.md` for why this
   fixed-then-custom ordering matters on the web backend.
 - **`shader_asset`** (`"ShaderAsset"`, parent `"Asset"`) —
   `"fragment_spv_path"`/`"fragment_es300_path"` plus numeric-indexed
@@ -216,5 +216,5 @@ same-named, same-shaped values from the previous shader:
 `set_shader_name(name, asset_manager&)` resolves and rebuilds synchronously
 (unlike `material_component::set_material_name()`, which resolves lazily),
 since the editor's Inspector needs the new field shape immediately. See
-[../editor/DESIGN.md](../editor/DESIGN.md) for how these fields become
+[../09_editor/DESIGN.md](../09_editor/DESIGN.md) for how these fields become
 editable in the Inspector.

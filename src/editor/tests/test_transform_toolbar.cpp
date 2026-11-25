@@ -24,8 +24,8 @@ namespace {
 
 // A TransformToolbar instantiated -- exercises the exact same
 // instantiate()/init()/on_event() path production code goes through,
-// entirely in-process through genie::standalone (MIGRATION_PLAN.md step 9,
-// mirrors HierarchyWindowTest).
+// entirely in-process through genie::standalone
+// (spec/18_architecture_migration/PLAN.md step 9, mirrors HierarchyWindowTest).
 class TransformToolbarTest : public test::GenieSessionTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 

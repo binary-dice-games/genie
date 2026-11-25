@@ -26,7 +26,7 @@ option(GENIE_BUILD_TESTS "Build the genie tests" ON)
 
 # genie_client_dll (src/CMakeLists.txt): the bison-ABI dynamic library a host
 # application embeds genie through -- see the root DESIGN.md's "Distributed
-# as a dynamic library" architectural decision and src/server/DESIGN.md.
+# as a dynamic library" architectural decision and spec/05_server/DESIGN.md.
 option(GENIE_BUILD_SHARED "Build genie_client shared library with C ABI" ON)
 
 # sdl3_gpu_renderer (DESIGN.md §12) is genie's own SDL3 backend and, per §1's
@@ -70,8 +70,9 @@ option(GENIE_ENABLE_WEB_DEFERRED "Build the WebGL2 MRT deferred rendering web ba
 set(WISH_ENABLE_WEB ON CACHE BOOL "Build wish's web renderer")
 
 # genie's own sdl3_gpu_renderer/sdl3_gl_renderer (below) don't use
-# wish::sdl3_renderer itself (see MIGRATION_PLAN.md step 2: wish's
-# forward-only sdl3/web renderers are no longer offered by the genie app),
+# wish::sdl3_renderer itself (see spec/18_architecture_migration/PLAN.md
+# step 2: wish's forward-only sdl3/web renderers are no longer offered by
+# the genie app),
 # but they DO build directly against extern/wish's vendored SDL3 target
 # (SDL3::SDL3, e.g. src/input/input_manager.cpp's `#include <SDL3/SDL.h>`),
 # which wish's own CMakeLists.txt only add_subdirectory()s when

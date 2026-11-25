@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 //
-// CurveEditor render/drag tests (milestone (g), src/particle/DESIGN.md):
+// CurveEditor render/drag tests (milestone (g), spec/19_particles/DESIGN.md):
 // drives render_curve_editor() across several simulated ImGui frames with a
 // real ImGuiIO mouse state (click/drag/release), the exact technique
 // test_transform_gizmo.cpp uses for the transform gizmo -- curve_drag_state

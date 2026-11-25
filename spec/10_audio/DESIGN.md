@@ -1,6 +1,6 @@
-# src/audio — spatial audio and music playback
+# 10_audio — spatial audio and music playback (`src/audio`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 ## Library: miniaudio
 
@@ -31,7 +31,7 @@ this case too, with no renderer-specific code anywhere.
 
 ## `sound_asset` (`src/assets/sound_asset.hpp/.cpp`)
 
-See [../assets/DESIGN.md](../assets/DESIGN.md) for the generic
+See [../03_assets/DESIGN.md](../03_assets/DESIGN.md) for the generic
 `asset`/`asset_manager` contract. Field: `"path"` only. `load_contents()`
 does a **cheap magic-bytes validation only** (`"RIFF"`/`"WAVE"`, an MP3
 frame-sync/`"ID3"` tag, or `"fLaC"`) — never a real miniaudio decode: the
@@ -47,7 +47,7 @@ playback state itself (see `audio_source` below).
 
 ## `audio_source` (`src/scene/audio_source.hpp/.cpp`)
 
-A `component` (see [../scene/DESIGN.md](../scene/DESIGN.md) for the base
+A `component` (see [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) for the base
 pattern every gameplay component follows). References a `sound_asset` by
 lookup name (`"sound_name"`, resolved/cached via
 `resolved_sound(asset_manager&)` — the same "lookup name, resolved and
@@ -153,7 +153,7 @@ rather than `render_viewport_forward()`/`render_viewport_deferred()`
 specifically so a scene shown by more than one `Viewport` in the same frame
 is still only ticked once (see that function's doc comment). `event_manager`'s
 `"scene_will_render"`/`"scene_rendered"` channels
-([../events/DESIGN.md](../events/DESIGN.md)) are not a usable substitute:
+([../08_events/DESIGN.md](../08_events/DESIGN.md)) are not a usable substitute:
 nothing in the codebase actually `send()`s an event on either channel —
 `render_viewport` only `dispatch()`es them (a drain point for
 already-queued events, not a data-carrying event of its own), so
@@ -206,7 +206,7 @@ makes falls into that already-thread-safe category.
 
 ## Video audio (push-PCM tracks)
 
-[../video/DESIGN.md](../video/DESIGN.md)'s `video_manager` needs a video's decoded
+[../16_video/DESIGN.md](../16_video/DESIGN.md)'s `video_manager` needs a video's decoded
 audio track played back spatialized, in sync with its decoded frames.
 `audio_source`'s file-based `ma_sound_init_from_file()` has nothing to load
 from for that case, so `audio_manager` exposes a second, parallel sound
@@ -233,7 +233,7 @@ after.
 
 `genie::context` gains `audio_manager_ptr audio_manager`;
 `genie::context::attach_managers()`/`find_manager()` construct/
-special-case it exactly like the other session services (`src/server/DESIGN.md`).
+special-case it exactly like the other session services (`spec/05_server/DESIGN.md`).
 `register_engine_classes()` registers `sound_asset`
 in the asset block, `audio_source`/`audio_listener` in the component block,
 and `audio_manager` in the manager block, in the same dependency order the
@@ -260,7 +260,7 @@ other registrations already establish.
 
 ## See also
 
-- [../scene/DESIGN.md](../scene/DESIGN.md) — the `component` base pattern
+- [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) — the `component` base pattern
   `audio_source`/`audio_listener` follow.
-- [../assets/DESIGN.md](../assets/DESIGN.md) — the `asset`/`asset_manager`
+- [../03_assets/DESIGN.md](../03_assets/DESIGN.md) — the `asset`/`asset_manager`
   contract `sound_asset` follows.

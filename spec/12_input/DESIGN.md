@@ -1,6 +1,6 @@
-# src/input — device input resolution
+# 12_input — device input resolution (`src/input`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 genie's input system resolves raw device state (keyboard, mouse, gamepad,
 touch, accelerometer) into named, semantic **actions** — modeled on
@@ -67,7 +67,7 @@ outside a config asset):
   own name, via `add_action()`).
 
 Every collection field reuses the generic `bdg::genie::set_collection_entry()`/
-`remove_collection_entry()` helpers (`src/scene/DESIGN.md`'s "Named-collection
+`remove_collection_entry()` helpers (`spec/04_scene_graph/DESIGN.md`'s "Named-collection
 mutation pitfall" applies here too — always replace the field wholesale, never
 fetch-and-mutate in place). Nothing tracks or limits reuse: the same control
 name may appear in bindings across as many actions/maps as needed, and one
@@ -204,7 +204,7 @@ round-trip through `event_manager` every tick.
 
 `add_action_map()`/`enable_action_map()`/`disable_action_map()`/
 `is_action_map_enabled()`/`action_pressed()`/`action_value()`/
-`action_value2d()` are each also exposed as bison methods (MIGRATION_PLAN.md
+`action_value2d()` are each also exposed as bison methods (spec/18_architecture_migration/PLAN.md
 step 7's public-API-surface audit); `action_value2d()`'s `vec2` result comes
 back as `"x"`/`"y"` fields. **`"gesture"`-kind actions have no polling
 equivalent** — a gesture is a momentary or continuously-changing recognizer
@@ -266,7 +266,7 @@ every action:
   2D-composite deadzone behavior), not per axis. **No diagonal-magnitude
   normalization** — a WASD diagonal press resolves to `(±1,±1)`, length
   `≈1.41`, not a unit vector (see "Known limitations").
-- Y-sign convention: genie's world is Y-down (`src/scene/DESIGN.md`), so
+- Y-sign convention: genie's world is Y-down (`spec/04_scene_graph/DESIGN.md`), so
   "W = up" must bind `"axis_role": "negative_y"`.
 - **Gesture**: reads `gesture_recognizer::state(gesture_type)` for the
   binding's named type (see "Multitouch, accelerometer, and gestures"
@@ -286,7 +286,7 @@ is always `key_t{0U}` (global — no per-entity scoping, see "Known
 limitations").
 
 **Self-dispatch, with a dynamic channel set.** `event_manager::send()` only
-enqueues; `dispatch()` is never invoked implicitly (`src/events/DESIGN.md`)
+enqueues; `dispatch()` is never invoked implicitly (`spec/08_events/DESIGN.md`)
 and no other genie call site dispatches an input-specific channel, so
 `tick()`/`debug_tick()` must dispatch its own channels — but unlike a fixed
 channel set, input's channel set is **dynamic** (user-configured per
@@ -325,7 +325,7 @@ injected state, never touching SDL.
 
 `genie::context` holds `input_manager_ptr input_manager`.
 `genie::context::attach_managers()`/`find_manager()` construct/
-special-case it exactly like the other services (`src/server/DESIGN.md`),
+special-case it exactly like the other services (`spec/05_server/DESIGN.md`),
 right after `physics_manager`. `register_engine_classes()`
 registers `input_binding`/`input_action`/`input_action_map`/`input_manager`
 right after `event_manager` (input's classes depend on nothing
@@ -443,13 +443,13 @@ sequences, and a second finger aborting single-finger candidacy.
 
 ## See also
 
-- [../events/DESIGN.md](../events/DESIGN.md) — the generic pub/sub mechanism
+- [../08_events/DESIGN.md](../08_events/DESIGN.md) — the generic pub/sub mechanism
   (`event_manager::send()`/`subscribe()`/`dispatch()`) that input's
   resolved-action events are published through.
-- [../scene/DESIGN.md](../scene/DESIGN.md) — the Y-down world convention and
+- [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) — the Y-down world convention and
   the named-collection mutation pitfall shared by `input_action`/
   `input_action_map`'s `"bindings"`/`"actions"` fields.
-- [../render/DESIGN.md](../render/DESIGN.md) — `web_deferred_renderer`'s
+- [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) — `web_deferred_renderer`'s
   frame lifecycle and `deferred_capable_renderer`'s "small genie-owned
   interface" pattern, which `web_input_source` mirrors.
 - `wish`'s own `src/web/DESIGN.md` (sibling repo, `extern/wish/src/web/DESIGN.md`

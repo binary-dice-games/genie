@@ -24,7 +24,7 @@ class context;
  * `editor_manager::set_tool()`, plus a render-mode `Combo` (Normal/Wireframe/
  * Color/Normal/Depth buffer) driving `set_debug_view()` and a "Show Grid"
  * `Checkbox` driving `set_show_grid()` -- the third component of genie's
- * editor (see `src/editor/DESIGN.md`).
+ * editor (see `spec/09_editor/DESIGN.md`).
  *
  * Built the same way `hierarchy_window`/`inspector_window` are (`wish::form`,
  * a hardcoded JSON layout imported in `on_init()`), but the simplest of the

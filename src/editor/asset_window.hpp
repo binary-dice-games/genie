@@ -23,7 +23,7 @@ class context;
 /**
  * @brief Browses every file under the session's sandboxed `resource_dir` as
  * a thumbnailed tile, draggable onto a compatible Inspector field to set it
- * -- the fourth component of genie's editor (see `src/editor/DESIGN.md`),
+ * -- the fourth component of genie's editor (see `spec/09_editor/DESIGN.md`),
  * built on the generic drag-and-drop primitive added to wish's `Element`
  * base class for this iteration.
  *

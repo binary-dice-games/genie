@@ -360,7 +360,8 @@ TEST_F(InputManagerTest, LoadActionMapsWithEscapingPathThrows) {
   EXPECT_THROW(input->load_action_maps("../outside.json"), std::runtime_error);
 }
 
-// ── generic bison-dispatch smoke test (MIGRATION_PLAN.md step 7) ────────
+// ── generic bison-dispatch smoke test ──────────────────────────────────────
+// (spec/18_architecture_migration/PLAN.md step 7)
 //
 // Drives add_action_map/enable_action_map/is_action_map_enabled/
 // action_pressed/action_value/action_value2d purely through dynamic::call(),

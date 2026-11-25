@@ -1,12 +1,12 @@
-# src/events — pub/sub event system
+# 08_events — pub/sub event system (`src/events`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
 **Goal:** decouple publishers from subscribers via channel-based pub/sub —
 e.g. a `Viewport` notifying interested objects that its scene is about to
 render, without either side knowing about the other. `event_manager` is a
 session-scoped singleton, reachable as `genie::context::event_manager`
-(`src/server/DESIGN.md`).
+(`spec/05_server/DESIGN.md`).
 
 ## Core types (`event.hpp`)
 
@@ -31,7 +31,7 @@ the subscription lives, which can be arbitrarily long; a stored `dynamic_ptr`
 would keep the source alive forever just because something once subscribed
 to it (a silent leak), while a raw pointer risks comparing against a
 dangling pointer or a false-positive match against a reallocated object.
-This is the same rule `src/scene/DESIGN.md`'s "Referencing assets from the
+This is the same rule `spec/04_scene_graph/DESIGN.md`'s "Referencing assets from the
 scene tree" applies to `material_component::material_name`: store a lookup
 id, resolve lazily only when actually needed. `event_manager` never stores
 or resolves an actual object; it only ever compares `source_id` values. If a
@@ -88,7 +88,7 @@ id some publisher might use).
 **Not reachable through the bison field/method ABI.** `event_handler` is a
 `std::function`; neither it nor a live C++ subscription can cross the
 bison-ABI boundary the host application uses (see the root
-[DESIGN.md](../../DESIGN.md#architectural-decisions)'s API-surface
+[DESIGN.md](../01_core_architecture/DESIGN.md#architectural-decisions)'s API-surface
 decision). `subscribe()` is therefore a pure C++ API for genie-internal code
 (other managers, components), not something the host application calls
 directly — a host application instead reacts to genie state through

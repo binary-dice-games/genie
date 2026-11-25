@@ -34,7 +34,7 @@ class particle_emitter_component;
  * (see `hierarchy_window`'s `"on_editor_select_object"` channel) and every
  * field on each, lets the user edit field values, and lets them attach or
  * detach components -- the second component of genie's editor (see
- * `src/editor/DESIGN.md`).
+ * `spec/09_editor/DESIGN.md`).
  *
  * Built the same way `hierarchy_window` is: `wish::form`, a hardcoded JSON
  * layout imported in `on_init()`, reading `genie::context` directly
@@ -184,7 +184,7 @@ class inspector_window : public wish::form {
                                   bison::key_t component_class, animated_mesh_component& comp,
                                   bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief One `ParticleCurve`-tagged field's hand-built `CurveEditor` row
-  ///        (milestone (g), `src/particle/DESIGN.md`). `object_inspector`
+  ///        (milestone (g), `spec/19_particles/DESIGN.md`). `object_inspector`
   ///        skips these fields (tagged `Hidden`) since `CurveEditor`'s
   ///        populate contract (`value_components`/`domain_max`/...) comes
   ///        from the `ParticleCurve` attribute directly, not a generic

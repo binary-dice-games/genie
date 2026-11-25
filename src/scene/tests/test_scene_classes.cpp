@@ -223,7 +223,8 @@ TEST_F(MaterialComponentTest, SetMaterialNameInvalidatesTheCache) {
 }
 
 // Drives set_material_name() purely through dynamic::call() -- the same
-// generic path a future C ABI (step 12) will use (MIGRATION_PLAN.md step 7).
+// generic path a future C ABI (step 12) will use
+// (spec/18_architecture_migration/PLAN.md step 7).
 TEST_F(MaterialComponentTest, SetMaterialNameReachableViaGenericBisonDispatch) {
   manager->load("materials/a.mat", "MaterialAsset"_key);
 
@@ -343,7 +344,8 @@ TEST_F(TextComponentTest, SetFontNameInvalidatesTheCache) {
 }
 
 // Drives set_font_name() purely through dynamic::call() -- the same generic
-// path a future C ABI (step 12) will use (MIGRATION_PLAN.md step 7).
+// path a future C ABI (step 12) will use
+// (spec/18_architecture_migration/PLAN.md step 7).
 TEST_F(TextComponentTest, SetFontNameReachableViaGenericBisonDispatch) {
   manager->load("fonts/a.ttf", "FontAsset"_key);
 
@@ -907,7 +909,8 @@ TEST_F(SceneClassesTest, LoadReindexesSoAFreshlyLoadedSceneIsImmediatelyQueryabl
   EXPECT_EQ((*found)["name"_key].as<std::string>(), "Solo");
 }
 
-// ── generic bison-dispatch smoke test (MIGRATION_PLAN.md step 7) ────────
+// ── generic bison-dispatch smoke test ──────────────────────────────────────
+// (spec/18_architecture_migration/PLAN.md step 7)
 //
 // Drives object::set_component()/find_component()/add_child()/
 // world_transform(), layer::add_object()/query()/remove_subtree(), and

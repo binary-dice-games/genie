@@ -81,7 +81,7 @@ class context : public wish::context {
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`. Undo/redo command queue and transient selection
-  /// state for the editor -- see src/editor/DESIGN.md.
+  /// state for the editor -- see spec/09_editor/DESIGN.md.
   editor_manager_ptr editor_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
@@ -119,7 +119,7 @@ class context : public wish::context {
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
   /// `nav_manager`/`input_manager`/`animation_manager`. Spawns and
   /// simulates every `particle_emitter_component`'s live particle pool --
-  /// see `src/particle/DESIGN.md`.
+  /// see `spec/19_particles/DESIGN.md`.
   particle_manager_ptr particle_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/

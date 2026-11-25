@@ -9,7 +9,7 @@ rendering/session infrastructure. Like any wish application, a genie
 application is a `genie::server` (engine state + renderer) plus a
 `genie::client` (application logic) talking over bison RMI -- the `genie`
 app runs both in one process over the in-memory transport. See
-[DESIGN.md](DESIGN.md#architectural-decisions).
+[spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md#architectural-decisions).
 
 ## Status
 
@@ -25,7 +25,7 @@ Iteration 2 adds an optional **deferred rendering** pipeline for the SDL3
 platform (`--renderer sdl3_gpu`, `GENIE_ENABLE_SDL3_GPU`): a `light_component`,
 per-material normal/depth textures, and a `pose_component` depth field feed a
 G-buffer geometry pass + lighting pass combo instead of the default forward
-draw. See [src/render/DESIGN.md](src/render/DESIGN.md).
+draw. See [spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md).
 
 Iteration 3 builds a Unity/Godot-style **editor** (`src/editor/`): a
 Hierarchy window to visualize a scene's layer/object tree, select nodes,
@@ -50,7 +50,7 @@ Iteration 5 adds **text rendering**: a `font_asset` (a TTF/OTF file plus a
 base pixel size) and a `text_component` (a box, a string, a tint, and a
 font reference) render via Dear ImGui's own font atlas, drawn by one shared
 overlay pass used by *both* the forward and deferred render paths -- see
-[src/render/DESIGN.md](src/render/DESIGN.md) ("Text overlay").
+[spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md) ("Text overlay").
 
 Iteration 6 closes two of the editor's original non-goals: **reparenting
 via drag-and-drop** in the Hierarchy window (drag a row onto another object
@@ -60,8 +60,8 @@ backed by a new `reparent_object_command` and an `editor_manager` selection
 that's now an ordered set, with every existing single-selection consumer
 (Inspector, gizmo, viewport click-to-select) unchanged.
 
-See [src/editor/DESIGN.md](src/editor/DESIGN.md) and
-[src/editor/PLAN.md](src/editor/PLAN.md).
+See [spec/09_editor/DESIGN.md](spec/09_editor/DESIGN.md) and
+[spec/09_editor/PLAN.md](spec/09_editor/PLAN.md).
 
 Iteration 7 adds an **audio subsystem** built on
 [miniaudio](https://github.com/mackron/miniaudio) (vendored as
@@ -74,7 +74,7 @@ the scene's `audio_listener` (distance attenuation, stereo panning) and
 drives an independent music-playback path with crossfade control
 (`play_music`/`crossfade_to`/`stop_music`). Scoped to the `sdl3_gpu`
 renderer backend; `--renderer web_deferred` is a safe no-op. See
-[src/audio/DESIGN.md](src/audio/DESIGN.md).
+[spec/10_audio/DESIGN.md](spec/10_audio/DESIGN.md).
 
 Iteration 8 adds **physics/collision** built on
 [Box2D v3](https://box2d.org) (vendored as `extern/box2d`): a
@@ -85,7 +85,7 @@ Box2D world in fixed sub-steps, syncs body transforms back into
 `pose_component`, and publishes `collision_begin`/`collision_end` events
 through `event_manager` so collisions are a
 script-visible feature, not just an internal solver detail. See
-[src/physics/DESIGN.md](src/physics/DESIGN.md).
+[spec/11_physics/DESIGN.md](spec/11_physics/DESIGN.md).
 
 Iteration 9 adds `web_deferred_renderer`: a WebGL2
 multi-render-target backend bringing deferred rendering to the browser
@@ -93,7 +93,7 @@ multi-render-target backend bringing deferred rendering to the browser
 existing SDL3 one (`sdl3_gpu_renderer`). genie now only targets renderers
 it implements itself; wish's forward-only `sdl3_renderer`/`web_renderer`
 are not a supported genie configuration. See
-[src/render/DESIGN.md](src/render/DESIGN.md).
+[spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md).
 
 Iteration 10 adds an **input system** modeled on Unity's Input System
 (`src/input/`): hand-authored JSON/YAML action-map assets bind device
@@ -113,7 +113,7 @@ sampled via SDL3's polling APIs and scoped to the `sdl3_gpu` renderer
 backend (`--renderer web_deferred` is a safe no-op for those); touch/
 gesture/accelerometer work on both backends, via SDL3 on `sdl3_gpu` and
 via the browser's touch/`devicemotion` events on `web_deferred`. See
-[src/input/DESIGN.md](src/input/DESIGN.md).
+[spec/12_input/DESIGN.md](spec/12_input/DESIGN.md).
 
 Iteration 11 adds a **material shader system**: a
 `material_asset` can reference a `shader_asset` (pre-compiled SPIR-V for
@@ -126,15 +126,15 @@ shader inputs. A parameter can be author-set or auto-bound each frame
 sampled after the material's fixed albedo/normal/depth (`web_deferred`'s
 browser client has no dynamic shader compilation yet, so
 this keeps every material's baseline appearance correct on both backends).
-See [src/assets/DESIGN.md](src/assets/DESIGN.md) and
-[src/render/DESIGN.md](src/render/DESIGN.md). Also closes a previously-open
+See [spec/03_assets/DESIGN.md](spec/03_assets/DESIGN.md) and
+[spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md). Also closes a previously-open
 editor gap: the Inspector now drills one level into a selected object's
 referenced `material_asset`, making its fields -- including shader
 parameters -- actually editable (see
-[src/editor/DESIGN.md](src/editor/DESIGN.md)).
+[spec/09_editor/DESIGN.md](spec/09_editor/DESIGN.md)).
 
 Iteration 12 adds a build-time **asset toolchain pipeline**
-(see [src/toolchains/DESIGN.md](src/toolchains/DESIGN.md)): source content
+(see [spec/13_asset_toolchains/DESIGN.md](spec/13_asset_toolchains/DESIGN.md)): source content
 lives under a new top-level `assets/` directory, each
 asset carries a `.meta` JSON file naming which registered `toolchain`
 bakes it, and the new `genie_asset_processor` CLI tool (`src/toolchains/`,
@@ -157,18 +157,18 @@ Asset window expands an atlas into its per-image tiles, draggable onto the
 Inspector's material Image field. `render_viewport_forward()`/
 `render_viewport_deferred()` group quads by resolved GPU state (shared
 atlas pages, pipeline, params) and emit one draw call per group instead of
-one per quad. See [src/toolchains/DESIGN.md](src/toolchains/DESIGN.md) and
-[src/render/DESIGN.md](src/render/DESIGN.md).
+one per quad. See [spec/13_asset_toolchains/DESIGN.md](spec/13_asset_toolchains/DESIGN.md) and
+[spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md).
 
 Iteration 14 adds a **render-mode debug view + viewport grid** to the
-editor's Transform Tools window (see [src/editor/DESIGN.md](src/editor/DESIGN.md)): a dropdown
+editor's Transform Tools window (see [spec/09_editor/DESIGN.md](spec/09_editor/DESIGN.md)): a dropdown
 for Normal/Wireframe/Color/Normal/Depth Buffer (the last three visualizing
 one G-buffer channel directly under deferred rendering), a "Show Grid"
 toggle, and grid/angle/scale snapping for the Move/Rotate/Scale gizmo while
 holding Ctrl.
 
 Iteration 15 lets the editor create, pick, and inspect **`genie::object`
-subclasses** (see [src/editor/DESIGN.md](src/editor/DESIGN.md)): the Hierarchy window's "Create"
+subclasses** (see [spec/09_editor/DESIGN.md](spec/09_editor/DESIGN.md)): the Hierarchy window's "Create"
 is now a category-grouped class picker (a new `MenuButton` wish widget),
 and the Inspector shows the selected object's own concrete class plus its
 full inherited field set, editable like any component's fields.
@@ -181,12 +181,12 @@ trigger's object and the object entering/exiting it (bison method calling,
 opt-in per object), and also publishes `trigger_enter`/`trigger_exit`
 through `event_manager`, mirroring `rigidbody_component`'s own
 `collision_begin`/`collision_end` events. See
-[src/physics/DESIGN.md](src/physics/DESIGN.md).
+[spec/11_physics/DESIGN.md](spec/11_physics/DESIGN.md).
 
 Iteration 17 adds **animated mesh components**: an
 `animated_mesh_component` selects one of a texture atlas's animations
 (`enemy_attack_01`, `enemy_attack_02`, ... -- see
-[src/toolchains/DESIGN.md](src/toolchains/DESIGN.md) for the naming
+[spec/13_asset_toolchains/DESIGN.md](spec/13_asset_toolchains/DESIGN.md) for the naming
 convention, picked from a dropdown in the Inspector) and plays it back at an authored
 frame rate, looping or for a fixed number of iterations. A new
 `animation_manager` (alongside `asset_manager`/`scene_manager`/.../
@@ -194,7 +194,7 @@ frame rate, looping or for a fixed number of iterations. A new
 `on_animation_start`/`on_animation_end` (bison method calling) plus
 `animation_start`/`animation_end` (`event_manager`) as playback starts and
 ends, mirroring `trigger_component`'s `on_enter`/`on_exit` notification
-shape. See [src/animation/DESIGN.md](src/animation/DESIGN.md).
+shape. See [spec/14_animation/DESIGN.md](spec/14_animation/DESIGN.md).
 
 Iteration 18 adds **coroutines**: `genie::coroutine`
 (`src/scripting/coroutine.hpp`), a C++20-coroutine-backed primitive for
@@ -207,7 +207,7 @@ coroutine-returning call composes it directly. A new `coroutine_manager`
 (alongside `asset_manager`/`scene_manager`/.../`animation_manager`)
 resumes every running coroutine once per frame, cooperatively
 on the render thread -- no OS thread or fiber involved. See
-[src/scripting/DESIGN.md](src/scripting/DESIGN.md).
+[spec/15_coroutines/DESIGN.md](spec/15_coroutines/DESIGN.md).
 
 Iteration 19 adds **video playback**: a `video_component`
 decodes a video file (via [FFmpeg](https://ffmpeg.org), `GENIE_ENABLE_VIDEO`)
@@ -223,7 +223,7 @@ owns each playing video's decode thread, mirroring `animation_manager`'s
 `sdl3_gpu`/`web_deferred` backends (needs `deferred_capable_renderer`'s new
 dynamic-texture primitive); requires FFmpeg dev packages at build time
 (docs/building.md), gracefully absent otherwise. See
-[src/video/DESIGN.md](src/video/DESIGN.md).
+[spec/16_video/DESIGN.md](spec/16_video/DESIGN.md).
 
 Iteration 20 adds a **navigation mesh**: `nav_manager`
 bakes a cost-weighted grid per scene from `Static` `rigidbody_component`
@@ -234,7 +234,7 @@ points. Supports both a Topdown (omnidirectional) and a Sideview
 (`nav_blocking_component`, e.g. doors/enemies) that mark/unmark cells
 without a full rebake. `NavMeshEditorWindow` configures and bakes a
 scene's grid and lets you query/visualize a test path in the `Viewport`.
-See [src/navigation/DESIGN.md](src/navigation/DESIGN.md).
+See [spec/17_navigation/DESIGN.md](spec/17_navigation/DESIGN.md).
 
 Iteration 21 adds a **global read-only runtime configuration system**
 (`src/config/`): `genie::config::load()` reads a JSON file (`--config`,
@@ -266,7 +266,7 @@ fields (`"frame_curve"`/`"tint_curve"`) are now drag-editable directly in
 the Inspector via a new `CurveEditor` widget, instead of hand-edited as
 comma-separated text -- the particle system's feature set is now complete.
 See
-[src/particle/DESIGN.md](src/particle/DESIGN.md).
+[spec/19_particles/DESIGN.md](spec/19_particles/DESIGN.md).
 
 Iteration 23 adds `sdl3_gl_renderer`: a desktop OpenGL 3.3 core sibling to
 `sdl3_gpu_renderer` (`--renderer sdl3_gl`, `GENIE_ENABLE_SDL3_GL`), for
@@ -275,7 +275,7 @@ without a passthrough driver). Implements the same `deferred_capable_renderer`
 interface against a plain `SDL_GL_CreateContext()` instead of `SDL_GPU`, with
 hand-authored desktop GLSL (`src/render/gl_gbuffer_shaders.hpp`, no `glslc`
 step) mirroring the existing SPIR-V/GLSL ES 300 shader pairs. See
-[src/render/DESIGN.md](src/render/DESIGN.md).
+[spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md).
 
 Iteration 24 moves the `genie` app onto wish's client/server layout: a
 `genie::server` (renderer + engine state, editor event pump) and a
@@ -284,11 +284,11 @@ client links no engine code: it builds the demo scene and its materials on
 the server with RMI calls (`instantiate`/`set`/`call`, passing objects by
 their RMI id) and uploads only binary content. The embedded C ABI and its
 C++/Python bindings follow the same split, and `genie::standalone` is gone.
-See [src/server/DESIGN.md](src/server/DESIGN.md).
+See [spec/05_server/DESIGN.md](spec/05_server/DESIGN.md).
 
-See [DESIGN.md](DESIGN.md) for the full architecture (with links to each
-subsystem's own `DESIGN.md`) and [PLAN.md](PLAN.md) for the step-by-step
-implementation history.
+Design and plan documents live in [spec/](spec/INDEX.md), one folder per
+project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
+for the overall architecture, then one folder per subsystem.
 
 ## Quick Build
 
@@ -333,3 +333,4 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/examples.md](docs/examples.md) | Running the `genie` app. |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/known-issues.md](docs/known-issues.md) | Confirmed but unresolved bugs, with reproduction notes. |
+| [spec/INDEX.md](spec/INDEX.md) | Index of project designs (`DESIGN.md`) and implementation plans (`PLAN.md`). |

@@ -700,9 +700,9 @@ void register_hierarchy_window() {
       "__setter"_key,
       method{[](dynamic& s, const dynamic& p) -> dynamic { return static_cast<hierarchy_window&>(s).on_set(p); }});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("HierarchyWindow"));
-  (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("Unity/Godot-style scene hierarchy window: visualizes the scene tree, "
-                        "selects objects, and creates/removes objects. See src/editor/DESIGN.md."));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
+      "Unity/Godot-style scene hierarchy window: visualizes the scene tree, "
+      "selects objects, and creates/removes objects. See spec/09_editor/DESIGN.md."));
   dynamic::addClass(
       "genie"_key,
       std::move(proto),

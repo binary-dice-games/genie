@@ -2,7 +2,7 @@
 // MIT License © 2026 Binary Dice Games
 //
 // Deferred rendering particle pass -- fragment shader (DESIGN.md §12,
-// src/particle/DESIGN.md's rendering integration section).
+// spec/19_particles/DESIGN.md's rendering integration section).
 //
 // Unlike geometry.frag.glsl, this writes exactly one color target (the
 // already-lit composite the lighting pass wrote, loaded not cleared -- see
@@ -12,7 +12,7 @@
 // gpu_pass_desc::depth_source, but never itself occluding). Particles are
 // therefore unlit here -- tint * sampled texture only, no per-pixel scene
 // lighting -- the accepted trade-off for real alpha blending after a
-// deferred lighting composite (see src/particle/DESIGN.md).
+// deferred lighting composite (see spec/19_particles/DESIGN.md).
 //
 // See geometry.vert.glsl's note on unverified set/binding numbers.
 

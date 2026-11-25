@@ -1,8 +1,8 @@
-# src/navigation — navigation mesh & pathfinding
+# 17_navigation — navigation mesh & pathfinding (`src/navigation`)
 
-See [../../DESIGN.md](../../DESIGN.md) for the overall architecture.
+See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
-Box2D-backed collision (`src/physics/DESIGN.md`) only ever answers "is this
+Box2D-backed collision (`spec/11_physics/DESIGN.md`) only ever answers "is this
 colliding right now" — never "how do I get from A to B." `src/navigation/`
 adds a grid-based navigation mesh built from that same collision geometry:
 `nav_manager::bake()` rasterizes every `Static` `RigidbodyComponent`/
@@ -16,7 +16,7 @@ supported: an omnidirectional "Topdown" mode and a ground/jump/fall-aware
 (Recast/Detour). The problem is explicitly grid-based, with per-edge cost
 and cheap dynamic-obstacle toggling — a polygon-mesh library built around
 3D-voxelized walkable surfaces is the wrong shape for a uniform 2D grid, and
-genie's own idiom (`quad_tree`, `src/render/DESIGN.md`) already favors
+genie's own idiom (`quad_tree`, `spec/07_rendering/DESIGN.md`) already favors
 small, dependency-free in-house spatial code over vendored geometry
 libraries. Not Jump Point Search either — JPS assumes uniform edge cost and
 prunes based on that assumption, incompatible with weighted terrain.
@@ -74,7 +74,7 @@ detour straight back through the expensive patch it was built to avoid —
 itself already found for that span.
 
 `bake()`/`find_path()` are each also exposed as bison methods
-(MIGRATION_PLAN.md step 7's public-API-surface audit), taking the target
+(spec/18_architecture_migration/PLAN.md step 7's public-API-surface audit), taking the target
 `scene` as a `dynamic_ptr` param (`nav_manager` has no `scene_manager`
 dependency of its own to resolve one by name) -- `bake()`'s bison method
 always uses `nav_bake_params_from_scene()`, matching `NavMeshEditorWindow`'s
@@ -92,7 +92,7 @@ see false obstructions from cells nobody ever opened.
 ## `nav_manager` (`src/navigation/nav_manager.hpp/.cpp`)
 
 Session-scoped singleton mirroring `physics_manager`'s exact shape
-(`src/physics/DESIGN.md`): one `nav_grid` per *scene* (not per session, same
+(`spec/11_physics/DESIGN.md`): one `nav_grid` per *scene* (not per session, same
 reasoning as one `b2WorldId` per scene), constructor-injected
 `event_manager`, no pimpl (unlike `physics_manager`'s Box2D isolation,
 `nav_grid.hpp` has no heavy third-party dependency to hide).
@@ -101,7 +101,7 @@ reasoning as one `b2WorldId` per scene), constructor-injected
 `physics_manager` deliberately keeps every Box2D type behind its own pimpl
 with no public shape accessor — `bake()` instead reads
 `RigidbodyComponent`/`NavTerrainComponent` fields (see
-[../physics/DESIGN.md](../physics/DESIGN.md) for `rigidbody_component`'s
+[../11_physics/DESIGN.md](../11_physics/DESIGN.md) for `rigidbody_component`'s
 own shape/field model) and `object::world_transform()` directly, the same
 information `physics_manager::sync_pre_step()` itself reads to build Box2D
 shapes, with no dependency on `physics_manager` at all. Point-in-shape
@@ -172,7 +172,7 @@ do. Baking is never automatic on scene load — a scene must be explicitly
 
 Both live in `src/scene/` (`nav_blocking_component.hpp/.cpp`,
 `nav_terrain_component.hpp/.cpp`) as ordinary components following the
-standard pattern described in [../scene/DESIGN.md](../scene/DESIGN.md) —
+standard pattern described in [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) —
 registered under `"genie"`, parent `"Component"_key`, manual `clone_ptr()`
 override, zero live engine state.
 
@@ -223,7 +223,7 @@ subsystem's primary tooling entry point — configures bake parameters,
 triggers `bake()`, and lets the user query/visualize a test path. Full
 editor UI patterns and conventions (undo/redo command queue, event-dispatch
 rules, `wish::form` widget wiring) are documented in
-[../editor/DESIGN.md](../editor/DESIGN.md); only the navigation-specific
+[../09_editor/DESIGN.md](../09_editor/DESIGN.md); only the navigation-specific
 behavior is described here.
 
 **Bake**: reads every numeric/mode control's current value directly off its
@@ -299,9 +299,9 @@ state.
 
 ## See also
 
-- [../scene/DESIGN.md](../scene/DESIGN.md) — the `component` base pattern
+- [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) — the `component` base pattern
   `NavBlockingComponent`/`NavTerrainComponent` follow.
-- [../physics/DESIGN.md](../physics/DESIGN.md) — `RigidbodyComponent`
+- [../11_physics/DESIGN.md](../11_physics/DESIGN.md) — `RigidbodyComponent`
   geometry, baked into the grid by `nav_manager::bake()`.
-- [../editor/DESIGN.md](../editor/DESIGN.md) — editor UI patterns/
+- [../09_editor/DESIGN.md](../09_editor/DESIGN.md) — editor UI patterns/
   conventions `NavMeshEditorWindow` follows.

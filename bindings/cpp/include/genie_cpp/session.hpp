@@ -69,7 +69,7 @@ class session {
    * @param klass   Class key (use `"Name"_key`, or `genie_key()` for a name
    *                only known at runtime).
    * @param ns      Namespace key -- `"genie"_key` for genie's own classes,
-   *                `"wish"_key` for `Viewport` (see src/server/DESIGN.md's
+   *                `"wish"_key` for `Viewport` (see spec/05_server/DESIGN.md's
    *                "Class registration").
    * @param params  Constructor parameters.
    */

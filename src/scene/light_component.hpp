@@ -18,8 +18,8 @@ namespace bdg::genie {
  * Fields (registered by `register_light_component()`):
  *  - `"light_type"` (`key_t`, default `"Point"_key`) -- `"Point"_key` or
  *    `"Directional"_key`.
- *  - `"color"` (`color3`, a single vector field -- see `src/math/DESIGN.md`,
- *    default `{1, 1, 1}`) -- light color.
+ *  - `"color"` (`color3`, a single vector field -- see
+ * `spec/02_math/DESIGN.md`, default `{1, 1, 1}`) -- light color.
  *  - `"intensity"` (`float`, default `1.0`) -- brightness multiplier.
  *  - `"range"` (`float`, default `200.0`) -- world-space attenuation radius;
  *    meaningful only for `"Point"_key`, ignored for `"Directional"_key`.

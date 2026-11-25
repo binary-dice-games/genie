@@ -1,4 +1,4 @@
-# genie — Architecture & Design
+# 01_core_architecture — genie architecture and project-wide decisions
 
 ## Overview
 
@@ -20,7 +20,7 @@ backend is active. Per-session game state (scenes, assets, events, and every
 other manager below) lives on `genie::context`, reached the same way wish
 reaches `file_service`/`style_service`.
 
-See [PLAN.md](PLAN.md) for the chronological implementation history (useful
+See [PLAN.md](PLAN.md) for the Iteration 1 implementation history (useful
 for archaeology; not required reading to work in the codebase).
 
 ## Architectural decisions
@@ -30,7 +30,7 @@ specifically to keep the design and its maintenance simple. They apply to
 every subsystem doc below; where current code hasn't fully caught up to one
 of them yet, that subsystem's own `DESIGN.md` says so explicitly (as a
 "Known limitation," not as an open design question). See
-[MIGRATION_PLAN.md](MIGRATION_PLAN.md) for the ordered steps to bring the
+[spec/18_architecture_migration/PLAN.md](../18_architecture_migration/PLAN.md) for the ordered steps to bring the
 code the rest of the way to this target architecture.
 
 - **Client/server, like every wish application.** A genie application is
@@ -48,11 +48,11 @@ code the rest of the way to this target architecture.
   content into the session sandbox, and builds UI from templates and
   editor windows. Engine behavior every application needs (e.g. pumping
   editor events) belongs on the server, never in application code. This
-  replaces an earlier "standalone only, no RMI" decision (MIGRATION_PLAN.md
+  replaces an earlier "standalone only, no RMI" decision (spec/18_architecture_migration/PLAN.md
   steps 8-10 had removed `genie::server`/`genie::client`); they were
   reinstated, and `genie::standalone` removed, so genie applications are
   structured like every other wish application -- see
-  `src/server/DESIGN.md`.
+  `spec/05_server/DESIGN.md`.
 - **Distributed as a dynamic library, with a bison-ABI-based interface.**
   genie is bundled as a dynamic library for a host application to embed,
   mirroring wish's own `wish_client_dll`/`wish_client_c.h` pattern. Its
@@ -86,13 +86,13 @@ code the rest of the way to this target architecture.
   field is stored as its underlying flat numeric array field and accessed
   through a thin `std::span`-based adaptor — the same approach
   `src/math/field_array_view.hpp` already established for *array*-of-vector
-  fields, extended to a *single* vector value; see `src/math/DESIGN.md`.
+  fields, extended to a *single* vector value; see `spec/02_math/DESIGN.md`.
   This supersedes this codebase's earlier per-iteration convention of
   storing position/scale/tint as separate `*_x`/`*_y`/`r`/`g`/`b`/`a`
   fields — new and updated fields follow the vector-field convention.
 - **Only genie's own renderers are supported; `Deferred` is the primary
   mode.** genie targets exactly the renderers it implements itself,
-  `sdl3_gpu_renderer` and `web_deferred_renderer` (`src/render/DESIGN.md`).
+  `sdl3_gpu_renderer` and `web_deferred_renderer` (`spec/07_rendering/DESIGN.md`).
   wish's own forward-only `sdl3_renderer`/`web_renderer` are not a supported
   configuration — no feature, test, or code path needs to remain compatible
   with them. `Deferred` is the primary, default render mode; `Forward`
@@ -136,9 +136,9 @@ code the rest of the way to this target architecture.
   into a `"genie"` namespace, kept separate from wish's `"wish"` namespace —
   the one exception is `Viewport`, which must register in `"wish"` with
   parent `"Element"_key` (bison's class registry does prototype-chain
-  lookups within a single namespace only; see `src/ui/DESIGN.md`).
+  lookups within a single namespace only; see `spec/06_viewport/DESIGN.md`).
 - **Scene graph** (`src/scene/`) — `scene` → `layer` → `object` →
-  `component`, all `bison::cloneable_dynamic<T>`. See `src/scene/DESIGN.md`.
+  `component`, all `bison::cloneable_dynamic<T>`. See `spec/04_scene_graph/DESIGN.md`.
 - **Managers** — each gameplay subsystem (physics, audio, input, animation,
   video, navigation, coroutines) owns a manager that steps its own
   simulation once per frame/tick and exposes bison methods callable by a
@@ -150,7 +150,7 @@ code the rest of the way to this target architecture.
 ## Render-mode parity policy (project-wide)
 
 A `Viewport` picks a `"render_mode"`: `Forward` or `Deferred` (see
-`src/render/DESIGN.md`). Any renderable scene-graph capability genie adds
+`spec/07_rendering/DESIGN.md`). Any renderable scene-graph capability genie adds
 (text, particles, ...) must work under **every** render mode — prefer a
 single mode-agnostic implementation (e.g. the shared text overlay) over
 duplicating draw logic per mode. See "Architectural decisions" above for
@@ -160,7 +160,7 @@ scope.
 ## Directory / build layout
 
 New CMake targets in `src/CMakeLists.txt`:
-- `genie_math` — header-only, no dependencies (`src/math/DESIGN.md`).
+- `genie_math` — header-only, no dependencies (`spec/02_math/DESIGN.md`).
 - `genie_math_dynamic` — header-only, depends on `genie_math` + `bison`
   (the `bison::dynamic` field-bridging helpers).
 - Core sources folded into `genie_core` — it compiles bison classes,
@@ -171,41 +171,22 @@ New CMake targets in `src/CMakeLists.txt`:
   subsystem's manager sources.
 - `GENIE_ENABLE_SDL3_GPU` (default `ON`) — genie's main SDL3 renderer;
   compiles `src/render/sdl3_gpu_renderer.*` and the deferred-rendering
-  shaders. See `src/render/DESIGN.md`.
+  shaders. See `spec/07_rendering/DESIGN.md`.
 - `GENIE_ENABLE_WEB_DEFERRED` (default `ON`, requires `WISH_ENABLE_WEB=ON`)
   — genie's main web renderer; compiles `src/render/web_deferred_renderer.*`.
-  See `src/render/DESIGN.md`.
+  See `spec/07_rendering/DESIGN.md`.
 - `genie_toolchains` (unconditional) — the wish/SDL3/box2d/miniaudio-free
   asset-baking library (`src/toolchains/*`), linked into
-  `tools/asset_processor`. See `src/toolchains/DESIGN.md`.
+  `tools/asset_processor`. See `spec/13_asset_toolchains/DESIGN.md`.
 - One GoogleTest target per subsystem (`genie_math_tests`,
   `genie_scene_tests`, `genie_events_tests`, ...), following the pattern in
   each subsystem's own `CMakeLists.txt` entry.
 
-## Component design docs
+## Subsystem designs
 
-Each directory below has its own `DESIGN.md` with full detail; read it
-before making changes in that directory.
-
-| Directory | Subsystem |
-|---|---|
-| [src/server/DESIGN.md](src/server/DESIGN.md) | `genie::context`, `genie::server`/`genie::client`, the editor event pump, object references over RMI, class registration, the host-application C ABI |
-| [src/math/DESIGN.md](src/math/DESIGN.md) | 2D math library, SIMD batch ops, `bison::dynamic` field bridging |
-| [src/assets/DESIGN.md](src/assets/DESIGN.md) | Asset base class, `asset_manager`, texture/material/font/shader/atlas/sound/video assets |
-| [src/scene/DESIGN.md](src/scene/DESIGN.md) | Scene graph core: `component`/`object`/`layer`/`scene` |
-| [src/ui/DESIGN.md](src/ui/DESIGN.md) | `Viewport` UI element |
-| [src/render/DESIGN.md](src/render/DESIGN.md) | Forward + deferred rendering pipelines, culling, batching, material shaders, renderer backends |
-| [src/events/DESIGN.md](src/events/DESIGN.md) | Channel-based pub/sub event system |
-| [src/audio/DESIGN.md](src/audio/DESIGN.md) | Audio playback, spatialization, music crossfade |
-| [src/physics/DESIGN.md](src/physics/DESIGN.md) | Box2D-backed physics, collisions, triggers |
-| [src/input/DESIGN.md](src/input/DESIGN.md) | Action-map input system |
-| [src/toolchains/DESIGN.md](src/toolchains/DESIGN.md) | Build-time asset baking pipeline (shaders, texture atlases) |
-| [src/animation/DESIGN.md](src/animation/DESIGN.md) | Animated mesh (texture-atlas sprite animation) |
-| [src/particle/DESIGN.md](src/particle/DESIGN.md) | Particle system: emitters, attractors, simulation, rendering |
-| [src/scripting/DESIGN.md](src/scripting/DESIGN.md) | Coroutines for multi-frame game logic |
-| [src/video/DESIGN.md](src/video/DESIGN.md) | Video playback |
-| [src/navigation/DESIGN.md](src/navigation/DESIGN.md) | Navigation mesh / pathfinding |
-| [src/editor/DESIGN.md](src/editor/DESIGN.md) | Editor: Hierarchy, Inspector, gizmo, Asset window |
+Every subsystem has its own project folder under `spec/` with a full
+`DESIGN.md`; [spec/INDEX.md](../INDEX.md) lists them with their topics and
+source directories. Read the relevant one before changing that subsystem.
 
 ## Prerequisite bison/wish changes
 
@@ -220,7 +201,7 @@ they explain otherwise-surprising behavior:
 - **wish's `render_fn_map`** — `imgui_renderer`'s class → render-function
   dispatch is a construction-time parameter (`extra_render_fns`) rather than
   a closed table wish owns exclusively, so genie can register `render_viewport`
-  for the `Viewport` class without patching wish. See `src/ui/DESIGN.md`.
+  for the `Viewport` class without patching wish. See `spec/06_viewport/DESIGN.md`.
 - **`wish::standalone::on_create_context()`** — a protected virtual hook
   (mirroring `wish::server`'s), added for the former `genie::standalone`;
   genie now uses `wish::server`'s own hook.

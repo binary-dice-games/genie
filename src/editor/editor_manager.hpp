@@ -32,7 +32,7 @@ using editor_manager_ptr = std::shared_ptr<editor_manager>;
  * current selection -- set by `TransformToolbar` (iteration 3), read by
  * `render_viewport()`. `none` means the toolbar's "Pan" tool is active: no
  * gizmo is drawn, and click-drag on the viewport pans/zooms the camera
- * instead (see `src/editor/DESIGN.md`).
+ * instead (see `spec/09_editor/DESIGN.md`).
  */
 enum class transform_tool { none, move, rotate, scale };
 
@@ -72,7 +72,7 @@ enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer,
  * undo stack, clearing the redo stack (the standard "new action invalidates
  * any pending redo" rule). `undo()`/`redo()` pop/push the two stacks
  * symmetrically. Every scene mutation the editor makes goes through
- * `execute()` -- see `src/editor/DESIGN.md` for why the command model is
+ * `execute()` -- see `spec/09_editor/DESIGN.md` for why the command model is
  * restricted to exactly three primitive kinds (create/remove object, set a
  * field, call a method).
  *
@@ -85,13 +85,14 @@ enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer,
  *
  * ## Multi-selection
  *
- * The selection is really an ordered set (`bison::synchronized<std::vector<object_ref>>`,
- * insertion order, no duplicates) -- `select()` replaces it wholesale with a
- * single entry (a plain click), `toggle_selection()` adds/removes one entry
- * without disturbing the rest (a ctrl-click), and `set_selection()` replaces
- * it wholesale with a caller-supplied list (a shift-click range-select, computed
- * by the Hierarchy window from its own visible row order -- `editor_manager`
- * has no notion of "rows" or their order, so it cannot compute a range itself).
+ * The selection is really an ordered set
+ * (`bison::synchronized<std::vector<object_ref>>`, insertion order, no
+ * duplicates) -- `select()` replaces it wholesale with a single entry (a plain
+ * click), `toggle_selection()` adds/removes one entry without disturbing the
+ * rest (a ctrl-click), and `set_selection()` replaces it wholesale with a
+ * caller-supplied list (a shift-click range-select, computed by the Hierarchy
+ * window from its own visible row order -- `editor_manager` has no notion of
+ * "rows" or their order, so it cannot compute a range itself).
  * `current_selection()` keeps its iteration-1 single-object contract for the
  * consumers that only ever care about one object regardless of how many are
  * selected (`inspector_window`'s field display, the transform gizmo, viewport
@@ -107,8 +108,9 @@ enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer,
  * deadlock (a handler could re-enter `editor_manager`/`event_manager` while
  * a caller up the stack still expects to be mid-mutation) and couple every
  * call to however long subscribers take to run. Draining happens from
- * `render_viewport()`'s existing per-frame pump (`src/imgui/genie_ui_renderer.cpp`)
- * -- see that file's dispatch call and `src/editor/DESIGN.md` for the
+ * `render_viewport()`'s existing per-frame pump
+ * (`src/imgui/genie_ui_renderer.cpp`)
+ * -- see that file's dispatch call and `spec/09_editor/DESIGN.md` for the
  * documented limitation this implies (events only drain while a `Viewport`
  * is actively rendering in the session).
  *
@@ -211,7 +213,7 @@ class editor_manager : public bison::dynamic {
    *        `current_tool()` synchronously on every render frame regardless
    *        (it already does the same for `current_selection()`), so there is
    *        no dispatch-driven refresh for any subscriber to miss -- see
-   *        `TransformToolbar` in `src/editor/DESIGN.md`.
+   *        `TransformToolbar` in `spec/09_editor/DESIGN.md`.
    */
   void set_tool(transform_tool tool);
 

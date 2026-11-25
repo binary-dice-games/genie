@@ -14,7 +14,7 @@ genie's own renderers -- `sdl3_gpu`, `sdl3_gl`, and `web_deferred` (DESIGN.md
 §1, §12) -- are the only `--renderer` backends the `genie` app offers (ON by
 default, `GENIE_ENABLE_SDL3_GPU`/`GENIE_ENABLE_SDL3_GL`/
 `GENIE_ENABLE_WEB_DEFERRED` below). wish's forward-only `sdl3`/`web`
-renderers are no longer a runtime option here (MIGRATION_PLAN.md step 2).
+renderers are no longer a runtime option here (spec/18_architecture_migration/PLAN.md step 2).
 
 ## Getting the source
 
@@ -42,7 +42,7 @@ cmake -S . -B build
 | `GENIE_ENABLE_SDL3_GL` | `ON` | Build `sdl3_gl_renderer`, a desktop OpenGL 3.3 core sibling to `sdl3_gpu_renderer` (DESIGN.md §12), for environments with a working OpenGL stack but no Vulkan driver (e.g. WSL without a passthrough driver). Requires OpenGL dev headers/libs (`find_package(OpenGL)`); no shader compiler needed -- its GLSL is hand-authored text compiled at runtime. |
 | `GENIE_ENABLE_WEB_DEFERRED` | `ON` | Build `web_deferred_renderer`, genie's own WebGL2 MRT deferred rendering web backend (DESIGN.md §1, §12.10). Requires `WISH_ENABLE_WEB=ON` (genie seeds this default to `ON` itself, overriding wish's own default, so this "just works" unless explicitly overridden). |
 | `GENIE_ENABLE_VIDEO` | `ON` | Build `video_component`/`video_manager` (DESIGN.md §21), decoding video via FFmpeg. Requires `libavformat`/`libavcodec`/`libavutil`/`libswscale`/`libswresample` dev packages discoverable via `pkg-config` -- see "Video playback" below. Automatically downgrades to `OFF` (not a configure error) when they aren't found, since the rest of the engine builds and runs fine without video support. |
-| `GENIE_BUILD_SHARED` | `ON` | Build `genie_client_dll` (`libgenie_client.so`/`genie_client.dll`), the bison-ABI dynamic library a host application embeds genie through -- see [src/server/DESIGN.md](../src/server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library) and `include/genie_client_c.h`. Also gates `bindings/cpp` (the header-only `genie_cpp` C++ binding and its example/tests) -- see [docs/bindings.md](bindings.md). |
+| `GENIE_BUILD_SHARED` | `ON` | Build `genie_client_dll` (`libgenie_client.so`/`genie_client.dll`), the bison-ABI dynamic library a host application embeds genie through -- see [spec/05_server/DESIGN.md](../spec/05_server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library) and `include/genie_client_c.h`. Also gates `bindings/cpp` (the header-only `genie_cpp` C++ binding and its example/tests) -- see [docs/bindings.md](bindings.md). |
 
 wish's own CMake options (`WISH_ENABLE_SDL3`, `WISH_ENABLE_WEB`, etc.) are
 still available and forwarded through `add_subdirectory(extern/wish)` -- see
@@ -129,7 +129,7 @@ sdl3_gpu`/`--renderer sdl3_gl` are the other backends the `genie` app offers.
 
 `sdl3_gpu_renderer`/`sdl3_gl_renderer` implement the same automation
 capability set `web_deferred_renderer` already has (query the widget tree,
-screenshot, inject input) -- see `src/render/DESIGN.md`'s "Automation"
+screenshot, inject input) -- see `spec/07_rendering/DESIGN.md`'s "Automation"
 notes on each backend's own section, and `include/genie_client_c.h`'s
 "Automation" section for the C ABI. Requires `-DWISH_ENABLE_AUTOMATION=ON`
 in addition to whichever SDL3 backend is enabled (both `ON` by default):

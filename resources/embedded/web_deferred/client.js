@@ -1241,7 +1241,7 @@
   });
 
   // ── multitouch (genie's input_manager: raw touch0..touch3 controls + the
-  // gesture recognizer -- see src/input/DESIGN.md) ──────────────────────────
+  // gesture recognizer -- see spec/12_input/DESIGN.md) ──────────────────────────
 
   function touchNormalizedPos(touch) {
     const rect = canvas.getBoundingClientRect();
@@ -1283,7 +1283,7 @@
   // called from a user-gesture handler -- best-effort: request it on the
   // first touch/click after load, then attach the real listener once
   // granted (or immediately on platforms with no such API, e.g. desktop/
-  // Android Chrome). See src/input/DESIGN.md's "iOS motion permission" note.
+  // Android Chrome). See spec/12_input/DESIGN.md's "iOS motion permission" note.
   let motionListenerAttached = false;
   function attachMotionListener() {
     if (motionListenerAttached)

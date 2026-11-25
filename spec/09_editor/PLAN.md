@@ -1,4 +1,4 @@
-# src/editor — Implementation Plan
+# 09_editor — Implementation Plan
 
 See [DESIGN.md](DESIGN.md) for the architecture this plan builds. All steps
 below are complete; this file is kept as the implementation record (see root
