@@ -86,10 +86,8 @@ class nav_mesh_editor_window : public wish::form {
   wish::ui_element_ptr jump_distance_ptr_;
   wish::ui_element_ptr agent_radius_ptr_;
   wish::ui_element_ptr bounds_margin_ptr_;
-  wish::ui_element_ptr start_x_ptr_;
-  wish::ui_element_ptr start_y_ptr_;
-  wish::ui_element_ptr end_x_ptr_;
-  wish::ui_element_ptr end_y_ptr_;
+  wish::ui_element_ptr start_ptr_; ///< DragFloatN {x, y}
+  wish::ui_element_ptr end_ptr_; ///< DragFloatN {x, y}
   wish::ui_element_ptr allow_flight_ptr_;
   wish::ui_element_ptr status_ptr_;
 };

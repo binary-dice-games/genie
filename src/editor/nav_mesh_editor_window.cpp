@@ -3,6 +3,8 @@
 /// @brief Implementation of the NavMeshEditorWindow form.
 #include "src/editor/nav_mesh_editor_window.hpp"
 
+#include "src/editor/editor_icons.hpp"
+
 #include "src/editor/editor_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
 #include "src/scene/scene.hpp"
@@ -38,28 +40,69 @@ key_t wish_id_of(const Element& element) {
 // ")" terminator sequence and truncate the literal early.
 constexpr const char* kNavMeshEditorLayout = R"NAVMESH({
   "type": "Window",
-  "title": "Nav Mesh",
+  "title": "Navigation",
   "width": 320, "height": 620,
-  "closable": true,
   "children": {
     "vbox": {
       "type": "VerticalLayout",
       "children": {
-        "cell_size": { "type": "InputFloat", "label": "Cell Size", "value": 32.0 },
-        "mode": { "type": "Combo", "label": "Mode", "items": "Topdown\nSideview", "value": 0 },
-        "jump_height": { "type": "InputFloat", "label": "Jump Height (Sideview)", "value": 0.0 },
-        "jump_distance": { "type": "InputFloat", "label": "Jump Distance (Sideview)", "value": 0.0 },
-        "agent_radius": { "type": "InputFloat", "label": "Agent Radius", "value": 0.0 },
-        "bounds_margin": { "type": "InputFloat", "label": "Bounds Margin", "value": 64.0 },
-        "btn_bake": { "type": "Button", "label": "Bake" },
-        "show_overlay": { "type": "Checkbox", "label": "Show Nav Overlay", "value": false },
-        "start_x": { "type": "InputFloat", "label": "Test Start X", "value": 0.0 },
-        "start_y": { "type": "InputFloat", "label": "Test Start Y", "value": 0.0 },
-        "end_x": { "type": "InputFloat", "label": "Test End X", "value": 0.0 },
-        "end_y": { "type": "InputFloat", "label": "Test End Y", "value": 0.0 },
-        "allow_flight": { "type": "Checkbox", "label": "Allow Flight (test)", "value": false },
-        "btn_find_path": { "type": "Button", "label": "Find Path" },
-        "status": { "type": "Label", "text": "" }
+        "bake": {
+          "type": "CollapsingHeader", "label": "Bake", "open": true, "order": 0,
+          "children": {
+            "grid": {
+              "type": "Table", "columns": 2, "flags": 24641, "order": 0,
+              "children": {
+            "c0": { "type": "TableColumn", "flags": 8, "init_width": 0.45 },
+            "c1": { "type": "TableColumn", "flags": 8, "init_width": 0.55 },
+            "cell_size_row": { "type": "TableRow", "order": 0, "children": {
+              "label": { "type": "Label", "text": "Cell Size", "tooltip": "Grid cell edge, in world units.", "order": 0 },
+              "cell_size": { "type": "DragFloat", "value": 32.0, "speed": 0.5, "min": 1.0, "max": 1024.0, "format": "%.1f", "width": -1, "order": 1 } } },
+            "mode_row": { "type": "TableRow", "order": 1, "children": {
+              "label": { "type": "Label", "text": "Mode", "tooltip": "Topdown: omnidirectional. Sideview: platformer (ground, jumps, falls).", "order": 0 },
+              "mode": { "type": "Combo", "items": "Topdown\nSideview", "value": 0, "width": -1, "order": 1 } } },
+            "jump_height_row": { "type": "TableRow", "order": 2, "children": {
+              "label": { "type": "Label", "text": "Jump Height", "tooltip": "Sideview only: how high an agent can jump.", "order": 0 },
+              "jump_height": { "type": "DragFloat", "value": 0.0, "speed": 0.5, "min": 0.0, "max": 4096.0, "format": "%.1f", "width": -1, "order": 1 } } },
+            "jump_distance_row": { "type": "TableRow", "order": 3, "children": {
+              "label": { "type": "Label", "text": "Jump Distance", "tooltip": "Sideview only: how far an agent can jump.", "order": 0 },
+              "jump_distance": { "type": "DragFloat", "value": 0.0, "speed": 0.5, "min": 0.0, "max": 4096.0, "format": "%.1f", "width": -1, "order": 1 } } },
+            "agent_radius_row": { "type": "TableRow", "order": 4, "children": {
+              "label": { "type": "Label", "text": "Agent Radius", "tooltip": "Clearance kept from obstacles.", "order": 0 },
+              "agent_radius": { "type": "DragFloat", "value": 0.0, "speed": 0.5, "min": 0.0, "max": 1024.0, "format": "%.1f", "width": -1, "order": 1 } } },
+            "bounds_margin_row": { "type": "TableRow", "order": 5, "children": {
+              "label": { "type": "Label", "text": "Bounds Margin", "tooltip": "Extra space baked around the scene's static geometry.", "order": 0 },
+              "bounds_margin": { "type": "DragFloat", "value": 64.0, "speed": 0.5, "min": 0.0, "max": 4096.0, "format": "%.1f", "width": -1, "order": 1 } } }
+              }
+            },
+            "btn_bake": { "type": "Button", "label": "Bake", "width": -1, "order": 1 }
+          }
+        },
+        "test": {
+          "type": "CollapsingHeader", "label": "Test Path", "open": true, "order": 1,
+          "children": {
+            "grid": {
+              "type": "Table", "columns": 2, "flags": 24641, "order": 0,
+              "children": {
+            "c0": { "type": "TableColumn", "flags": 8, "init_width": 0.45 },
+            "c1": { "type": "TableColumn", "flags": 8, "init_width": 0.55 },
+            "start_row": { "type": "TableRow", "order": 0, "children": {
+              "label": { "type": "Label", "text": "Start", "tooltip": "Test path start, in world units.", "order": 0 },
+              "start": { "type": "DragFloatN", "value": [0.0, 0.0], "speed": 1.0, "format": "%.1f", "width": -1, "order": 1 } } },
+            "end_row": { "type": "TableRow", "order": 1, "children": {
+              "label": { "type": "Label", "text": "End", "tooltip": "Test path end, in world units.", "order": 0 },
+              "end": { "type": "DragFloatN", "value": [0.0, 0.0], "speed": 1.0, "format": "%.1f", "width": -1, "order": 1 } } },
+            "allow_flight_row": { "type": "TableRow", "order": 2, "children": {
+              "label": { "type": "Label", "text": "Allow Flight", "tooltip": "Ignore gravity for the test query (Sideview).", "order": 0 },
+              "allow_flight": { "type": "Checkbox", "label": "##flight", "value": false, "order": 1 } } },
+            "show_overlay_row": { "type": "TableRow", "order": 3, "children": {
+              "label": { "type": "Label", "text": "Show Overlay", "tooltip": "Draw the baked grid and the test path in the Scene view.", "order": 0 },
+              "show_overlay": { "type": "Checkbox", "label": "##overlay", "value": false, "order": 1 } } }
+              }
+            },
+            "btn_find_path": { "type": "Button", "label": "Find Path", "width": -1, "order": 1 }
+          }
+        },
+        "status": { "type": "Label", "text": "", "wrap": true, "order": 2 }
       }
     }
   }
@@ -87,20 +130,24 @@ void nav_mesh_editor_window::on_init() {
   }
 
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
-  tree.with("vbox.cell_size", [&](const auto& e) { cell_size_ptr_ = e; });
-  tree.with("vbox.mode", [&](const auto& e) { mode_ptr_ = e; });
-  tree.with("vbox.jump_height", [&](const auto& e) { jump_height_ptr_ = e; });
-  tree.with("vbox.jump_distance", [&](const auto& e) { jump_distance_ptr_ = e; });
-  tree.with("vbox.agent_radius", [&](const auto& e) { agent_radius_ptr_ = e; });
-  tree.with("vbox.bounds_margin", [&](const auto& e) { bounds_margin_ptr_ = e; });
-  tree.with("vbox.btn_bake", [&](const auto& e) { btn_bake_id_ = wish_id_of(e); });
-  tree.with("vbox.show_overlay", [&](const auto& e) { show_overlay_id_ = wish_id_of(e); });
-  tree.with("vbox.start_x", [&](const auto& e) { start_x_ptr_ = e; });
-  tree.with("vbox.start_y", [&](const auto& e) { start_y_ptr_ = e; });
-  tree.with("vbox.end_x", [&](const auto& e) { end_x_ptr_ = e; });
-  tree.with("vbox.end_y", [&](const auto& e) { end_y_ptr_ = e; });
-  tree.with("vbox.allow_flight", [&](const auto& e) { allow_flight_ptr_ = e; });
-  tree.with("vbox.btn_find_path", [&](const auto& e) { btn_find_path_id_ = wish_id_of(e); });
+  tree.with("vbox.bake.grid.cell_size_row.cell_size", [&](const auto& e) { cell_size_ptr_ = e; });
+  tree.with("vbox.bake.grid.mode_row.mode", [&](const auto& e) { mode_ptr_ = e; });
+  tree.with("vbox.bake.grid.jump_height_row.jump_height", [&](const auto& e) { jump_height_ptr_ = e; });
+  tree.with("vbox.bake.grid.jump_distance_row.jump_distance", [&](const auto& e) { jump_distance_ptr_ = e; });
+  tree.with("vbox.bake.grid.agent_radius_row.agent_radius", [&](const auto& e) { agent_radius_ptr_ = e; });
+  tree.with("vbox.bake.grid.bounds_margin_row.bounds_margin", [&](const auto& e) { bounds_margin_ptr_ = e; });
+  tree.with("vbox.bake.btn_bake", [&](const auto& e) {
+    btn_bake_id_ = wish_id_of(e);
+    (*e)["icon"_key] = genie_icon("navigation");
+  });
+  tree.with("vbox.test.grid.show_overlay_row.show_overlay", [&](const auto& e) { show_overlay_id_ = wish_id_of(e); });
+  tree.with("vbox.test.grid.start_row.start", [&](const auto& e) { start_ptr_ = e; });
+  tree.with("vbox.test.grid.end_row.end", [&](const auto& e) { end_ptr_ = e; });
+  tree.with("vbox.test.grid.allow_flight_row.allow_flight", [&](const auto& e) { allow_flight_ptr_ = e; });
+  tree.with("vbox.test.btn_find_path", [&](const auto& e) {
+    btn_find_path_id_ = wish_id_of(e);
+    (*e)["icon"_key] = wish_icon("search");
+  });
   tree.with("vbox.status", [&](const auto& e) { status_ptr_ = e; });
 
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
@@ -181,8 +228,13 @@ void nav_mesh_editor_window::on_find_path_clicked(context& gs) {
     return;
   }
 
-  vec2 start{(*start_x_ptr_)["value"_key].as<float>(), (*start_y_ptr_)["value"_key].as<float>()};
-  vec2 end{(*end_x_ptr_)["value"_key].as<float>(), (*end_y_ptr_)["value"_key].as<float>()};
+  auto read_vec2 = [](const wish::ui_element_ptr& e) {
+    auto v = e->get_as<std::vector<float>>("value"_key, std::vector<float>{0.0f, 0.0f});
+    v.resize(2, 0.0f);
+    return vec2{v[0], v[1]};
+  };
+  vec2 start = read_vec2(start_ptr_);
+  vec2 end = read_vec2(end_ptr_);
   bool allow_flight = (*allow_flight_ptr_)["value"_key].as<bool>();
 
   auto path = gs.nav_manager->find_path(*sc, start, end, allow_flight);
