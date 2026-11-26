@@ -156,6 +156,32 @@ layout by construction (verified via `static_assert` on struct size) — there
 is no automated cross-check between the three independently-maintained
 shader sources; keep them in sync by hand if any changes.
 
+### Clip-space orientation
+
+genie's world is Y-down, like screen space: a light at world y=-220 sits
+toward the top of the viewport and lights the quads above the origin.
+`render_viewport_deferred()`'s `to_clip()` (and the particle pass's copy)
+maps screen Y straight through to NDC, so NDC y=-1 is the screen's top row.
+**Contract:** each backend's vertex shaders must turn that into
+"render-target row `v=0` is the screen's top". The lighting pass
+reconstructs each pixel's world position from `v_uv * viewport_size`, and the
+composite's `ImageWithBg()` uses plain `(0,0)-(1,1)` UVs, so both assume
+this orientation.
+
+| Backend | NDC / texture origin | Vertex shader Y |
+|---|---|---|
+| `sdl3_gl_renderer`, `web_deferred_renderer` | Y-up / bottom-left (GL, WebGL2) | as-is |
+| `sdl3_gpu_renderer` | Y-up / top-left (SDL_GPU) | negated (`src/imgui/shaders/*.vert.glsl`) |
+
+Getting this wrong does not show up in the composited quads. The lighting
+pass's full-screen quad flips the image a second time, so the quads still
+look upright, but each pixel is lit as if it sat at its vertical mirror
+position. Particles and the G-buffer debug views come out flipped too.
+`sdl3_gpu` and `web_deferred` both had this bug until the orientation was
+pinned down (both lit the bottom of the demo instead of the top).
+Regression tests: `tests/test_demo_lighting.cpp` (`sdl3_gl`/`sdl3_gpu`)
+and `tests/web/web_deferred_lighting.test.mjs` (`web_deferred`).
+
 ## Forward pipeline (`render_viewport_forward()`) — fallback only
 
 Used when `"render_mode"` is `"Forward"`. Draws each visible mesh cell as

@@ -155,6 +155,18 @@ with Session(renderer="sdl3_gpu", title="genie automation demo") as s:
     png_bytes = s.screenshot()
 ```
 
+Without a display, SDL3's offscreen video driver opens both backends
+(`sdl3_gpu` via Mesa's lavapipe Vulkan driver, `mesa-vulkan-drivers`):
+`SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy`. The same applies to
+`tests/test_demo_lighting.cpp`, a lighting regression test that renders the
+demo on both backends. Set `GENIE_DEMO_LIGHTING_SCREENSHOT_DIR=<dir>` to keep
+its screenshots. Its `web_deferred` counterpart is
+`GENIE_WEB_AUTOMATION_TEST=1 node --test tests/web/*.test.mjs`, which needs
+Node Playwright. The Python binding tests need `GENIE_LIB`/`BISON_LIB`
+pointing at `build/src/libgenie_client.so` and
+`extern/wish/extern/bison/bindings/python` on `PYTHONPATH` unless those are
+found automatically.
+
 Unlike `web_deferred_renderer`'s automation (reached over its WebSocket port
 by a separate `wish.automation.AutomationClient` process) or wish's own
 native SDL3 automation (reached over an existing RMI connection by a

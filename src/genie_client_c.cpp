@@ -10,6 +10,7 @@
 #include "include/genie_client_c.h"
 
 #include "src/client/genie_client.hpp"
+#include "src/imgui/genie_ui_renderer.hpp"
 #include "src/server/genie_server.hpp"
 
 #include <server/renderer.hpp>
@@ -136,15 +137,23 @@ genie_create_windowed(const char* renderer, const char* title, int width, int he
   try {
     std::unique_ptr<wish::renderer> r;
     std::string name{renderer};
+    // genie's own UI elements, as the genie app registers them
+    // (app/main.cpp's make_renderer()) -- without these a Viewport renders
+    // as wish's "unknown element" placeholder.
+    [[maybe_unused]] wish::render_fn_map render_fns{
+        {"Viewport"_key.id, genie::render_viewport},
+        {"CurveEditor"_key.id, genie::render_curve_editor}};
     if (name == "sdl3_gpu") {
 #ifdef GENIE_SDL3_GPU_ENABLED
-      r = std::make_unique<genie::sdl3_gpu_renderer>(title, width, height, font_size);
+      r = std::make_unique<genie::sdl3_gpu_renderer>(
+          title, width, height, font_size, render_fns);
 #else
       return nullptr;
 #endif
     } else if (name == "sdl3_gl") {
 #ifdef GENIE_SDL3_GL_ENABLED
-      r = std::make_unique<genie::sdl3_gl_renderer>(title, width, height, font_size);
+      r = std::make_unique<genie::sdl3_gl_renderer>(
+          title, width, height, font_size, render_fns);
 #else
       return nullptr;
 #endif

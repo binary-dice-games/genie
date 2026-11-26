@@ -47,11 +47,10 @@ namespace bdg::genie::web_gbuffer_shaders {
 
 // Vertex layout matches genie_ui_renderer.cpp's geometry_vertex: aPos (clip
 // space x,y) + aUVDepth (texture u,v, this quad's pose_component base depth).
-// aPos.y is negated here because genie_ui_renderer.cpp's to_clip() supplies
-// clip coordinates in SDL_GPU's Y-down convention (matching Vulkan/D3D12/
-// Metal), but native WebGL2 gl_Position is Y-up -- this converts one into
-// the other so both backends render the same orientation from the same CPU
-// math (see render_viewport_deferred()'s to_clip() doc comment).
+// aPos is used as-is: WebGL2 shares desktop GL's conventions (Y-up NDC,
+// bottom-left texture origin), so to_clip()'s NDC already puts the screen's
+// top row at render-target v=0, exactly as on sdl3_gl_renderer
+// (spec/07_rendering/DESIGN.md's "Clip-space orientation").
 inline constexpr std::string_view kGeometryVertSrc = R"GLSL(#version 300 es
 precision highp float;
 in vec2 aPos;
@@ -61,7 +60,7 @@ out float vBaseDepth;
 void main() {
   vUV = aUVDepth.xy;
   vBaseDepth = aUVDepth.z;
-  gl_Position = vec4(aPos.x, -aPos.y, 0.0, 1.0);
+  gl_Position = vec4(aPos, 0.0, 1.0);
 }
 )GLSL";
 
@@ -101,8 +100,7 @@ void main() {
 // Vertex layout matches genie_ui_renderer.cpp's fullscreen_vertex: aPos
 // (clip-space x,y) + aUV (texture u,v). A hardcoded full-screen quad, so no
 // per-object data is needed, unlike the geometry pass.
-// aPos.y negated for the same SDL_GPU-Y-down-to-WebGL2-Y-up reason as
-// kGeometryVertSrc above.
+// aPos used as-is, for the same reason as kGeometryVertSrc above.
 inline constexpr std::string_view kLightingVertSrc = R"GLSL(#version 300 es
 precision highp float;
 in vec2 aPos;
@@ -110,7 +108,7 @@ in vec2 aUV;
 out vec2 vUV;
 void main() {
   vUV = aUV;
-  gl_Position = vec4(aPos.x, -aPos.y, 0.0, 1.0);
+  gl_Position = vec4(aPos, 0.0, 1.0);
 }
 )GLSL";
 
@@ -193,8 +191,7 @@ void main() {
 // Vertex layout matches genie_ui_renderer.cpp's particle_vertex: aPos
 // (clip-space x,y) + aUVDepth (texture u,v, unused quad depth -- CPU sort
 // only) + aColor (per-particle RGBA tint).
-// aPos.y negated for the same SDL_GPU-Y-down-to-WebGL2-Y-up reason as
-// kGeometryVertSrc above.
+// aPos used as-is, for the same reason as kGeometryVertSrc above.
 inline constexpr std::string_view kParticleVertSrc = R"GLSL(#version 300 es
 precision highp float;
 in vec2 aPos;
@@ -205,7 +202,7 @@ out vec4 vColor;
 void main() {
   vUV = aUVDepth.xy;
   vColor = aColor;
-  gl_Position = vec4(aPos.x, -aPos.y, 0.0, 1.0);
+  gl_Position = vec4(aPos, 0.0, 1.0);
 }
 )GLSL";
 

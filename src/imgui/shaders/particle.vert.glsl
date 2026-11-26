@@ -23,5 +23,10 @@ layout(location = 1) out vec4 v_color;
 void main() {
   v_uv = in_uv_depth.xy;
   v_color = in_color;
-  gl_Position = vec4(in_position, 0.0, 1.0);
+  // to_clip() (genie_ui_renderer.cpp) emits NDC with -1 = the screen's top
+  // row. SDL_GPU's NDC is Y-up with a top-left texture origin, so negate Y:
+  // render-target row v=0 is then the screen's top, the orientation the
+  // lighting pass's UV -> world reconstruction and the final composite both
+  // assume (spec/07_rendering/DESIGN.md's "Clip-space orientation").
+  gl_Position = vec4(in_position.x, -in_position.y, 0.0, 1.0);
 }
