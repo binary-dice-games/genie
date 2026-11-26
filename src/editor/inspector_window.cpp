@@ -101,14 +101,13 @@ std::vector<float> text_to_floats(const std::string& text, size_t count) {
   return out;
 }
 
-// pos_x/pos_y placed below hierarchy_window's own window (900,40,320x480)
-// so the two don't default to overlapping (see render_window()'s
-// ImGuiCond_FirstUseEver comment in hierarchy_window.cpp).
+// Unpositioned, so it docks: EditorShell's DockLayout places it
+// (spec/21_editor_ux/DESIGN.md section 3); standalone it floats where ImGui
+// puts it.
 constexpr const char* kInspectorLayout = R"({
   "type": "Window",
   "title": "Inspector",
   "width": 340, "height": 300,
-  "pos_x": 900, "pos_y": 540,
   "children": {
     "vbox": {
       "type": "VerticalLayout",
@@ -513,6 +512,12 @@ void inspector_window::build_material_section(context& gs, const std::string& ba
       (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
     });
   }
+}
+
+void inspector_window::focus_name_field(context& gs) {
+  (void)gs;
+  // Replaced by the header name field's focus_request in the Inspector
+  // restyle (spec/21_editor_ux/PLAN.md step 9).
 }
 
 void inspector_window::refresh_from_selection(context& gs) {

@@ -112,6 +112,10 @@ class particle_emitter_component;
  */
 class inspector_window : public wish::form {
  public:
+  /// @brief Moves keyboard focus to the selected object's name field (the
+  ///        editor's Rename / F2); a no-op with nothing selected.
+  void focus_name_field(context& gs);
+
   explicit inspector_window(bison::dynamic&& base);
   ~inspector_window() override;
 

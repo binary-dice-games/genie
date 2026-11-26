@@ -168,6 +168,18 @@ class editor_manager : public bison::dynamic {
   /// @return `true` if `redo()` would do something.
   bool can_redo() const;
 
+  /// @brief `description()` of the command undo() would revert next, or
+  ///        empty when there is none (e.g. for an "Undo Move Object" label).
+  std::string undo_description() const;
+
+  /// @brief `description()` of the command redo() would re-apply next, or
+  ///        empty when there is none.
+  std::string redo_description() const;
+
+  /// @brief Drops both undo and redo history (e.g. after loading another
+  ///        scene, where undoing across the swap is meaningless).
+  void clear_history();
+
   /// @brief Replace the whole selection with just @p ref (a plain click).
   ///        Publishes `"on_editor_select_object"_key` with @p ref's fields
   ///        as payload.

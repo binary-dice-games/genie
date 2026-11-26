@@ -78,7 +78,9 @@ void web_deferred_renderer::setup() {
   // are needed here (docking off by default; body click-drag over a Window
   // -- e.g. the Viewport's scene image -- would otherwise also drag it).
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-  io.ConfigDockingWithShift = true; // Matches wish's own sdl3_renderer.cpp/web_renderer.cpp setup.
+  // Editor convention (Godot/Unity): dragging a panel's tab docks it
+  // without holding Shift (spec/21_editor_ux/DESIGN.md section 10).
+  io.ConfigDockingWithShift = false;
   io.ConfigWindowsMoveFromTitleBarOnly = true;
 
   io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;

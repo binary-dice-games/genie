@@ -231,6 +231,10 @@ add_library(genie_core STATIC
   render/web_input_source.hpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
+  imgui/genie_theme.hpp
+  imgui/genie_theme.cpp
+  editor/editor_shell.hpp
+  editor/editor_shell.cpp
 )
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation)

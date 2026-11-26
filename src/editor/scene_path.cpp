@@ -41,4 +41,43 @@ layer* resolve_layer(context& ctx, key_t scene_name, key_t layer_key) {
   return dynamic_cast<layer*>(layer_field->get());
 }
 
+namespace {
+
+/// @brief DFS over @p parent's `"children"` collection for @p target_id.
+bool find_in_children(dynamic& parent, key_t scene_name, key_t target_id, std::optional<object_ref> parent_ref,
+                      key_t layer_key, std::optional<object_location>& out, key_t field_name) {
+  auto* coll = parent.findField<dynamic_ptr>(field_name);
+  if (!coll || !*coll)
+    return false;
+  bool found = false;
+  (*coll)->forEachChild<object>([&](key_t key, object& child) {
+    if (found)
+      return;
+    if (child.id() == target_id) {
+      out = object_location{layer_key, parent_ref, key};
+      found = true;
+      return;
+    }
+    found = find_in_children(child, scene_name, target_id, object_ref{scene_name, child.id()}, layer_key, out,
+                             "children"_key);
+  });
+  return found;
+}
+
+} // namespace
+
+std::optional<object_location> locate_object(context& ctx, const object_ref& ref) {
+  if (!ctx.scene_manager)
+    return std::nullopt;
+  auto sc = ctx.scene_manager->find(ref.scene_name);
+  if (!sc)
+    return std::nullopt;
+  std::optional<object_location> out;
+  sc->for_each_layer_ordered([&](key_t layer_key, layer& lyr) {
+    if (!out)
+      find_in_children(lyr, ref.scene_name, ref.object_id, std::nullopt, layer_key, out, "objects"_key);
+  });
+  return out;
+}
+
 } // namespace bdg::genie

@@ -84,16 +84,13 @@ std::optional<key_t> decode_dragged_object_id(const std::string& payload) {
 // needs a matching "height": -1 hint, so its enclosing VerticalLayout gives it
 // the remaining space; without it wish measures the table as 0 tall and it
 // never shows (see measure_table() in extern/wish/src/imgui/imgui_layout.cpp).
-// pos_x/pos_y placed to the right of app/demo_client.cpp's demo window (840
-// wide, no explicit position of its own) so the two don't default to
-// overlapping each other's screen position (ImGuiCond_FirstUseEver -- see
-// render_window()'s own comment -- so a user who later drags this window
-// keeps that position across a restart).
+// Unpositioned, so it docks: EditorShell's DockLayout places it
+// (spec/21_editor_ux/DESIGN.md section 3); standalone it floats where ImGui
+// puts it.
 constexpr const char* kHierarchyLayout = R"({
   "type": "Window",
   "title": "Hierarchy",
   "width": 320, "height": 480,
-  "pos_x": 900, "pos_y": 40,
   "children": {
     "vbox": {
       "type": "VerticalLayout",

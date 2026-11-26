@@ -1,0 +1,292 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/editor/editor_manager.hpp"
+#include "src/editor/editor_shell.hpp"
+#include "src/editor/scene_path.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_context.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
+
+#include "src/rmi/rmi.hpp"
+
+#include <ui/ui_element.hpp>
+
+#include <filesystem>
+#include <optional>
+#include <string>
+
+using namespace bdg::bison;
+using namespace bdg::bison::rmi;
+
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace bison = bdg::bison;
+namespace test = bdg::genie::test;
+
+namespace {
+
+// An EditorShell instantiated over RMI on a one-layer "Demo" scene holding
+// one object ("A") -- the same path app/demo_client.cpp takes.
+class EditorShellTest : public test::GenieSessionTest {
+  using proxy_t = bison::rmi::proxy::dynamic;
+
+ protected:
+  void SetUp() override {
+    test::GenieSessionTest::SetUp();
+
+    auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    auto obj = genie::object::create("A");
+    obj->set_component("PoseComponent"_key, dynamic::create_instance("genie"_key, "PoseComponent"_key));
+    lyr->add_object("a"_key, obj);
+    s->add_layer("L"_rkey, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+    s->save("scene.bin", ctx_->resource_dir);
+    ctx_->scene_manager->load("scene.bin", "Demo"_key);
+    a_ = genie::object_ref{"Demo"_key, obj->id()};
+
+    proxy_.emplace(client_->instantiate("genie"_key, "EditorShell"_key).get());
+    ASSERT_TRUE(proxy_->valid());
+    dynamic params;
+    params["scene"_key] = std::string{"Demo"};
+    proxy_->set(std::move(params)).get();
+
+    for (const auto& [k, h] : ctx_->top_level_handlers)
+      if (auto* sh = dynamic_cast<genie::editor_shell*>(h)) {
+        shell_ = sh;
+        root_ = sh->root_key();
+      }
+    ASSERT_NE(shell_, nullptr);
+  }
+
+  void TearDown() override {
+    proxy_.reset();
+    test::GenieSessionTest::TearDown();
+  }
+
+  wish::ui_element_ptr widget(const std::string& path) const {
+    auto it = ctx_->ui_objects.find(root_ + "." + path);
+    return it != ctx_->ui_objects.end() ? it->second : wish::ui_element_ptr{};
+  }
+
+  void fire(const std::string& path, bison::key_t event_name = "clicked"_key) {
+    auto w = widget(path);
+    ASSERT_TRUE(w) << path;
+    handler()->on_event((*w)["__wish_id"_key].as<bison::key_t>(), event_name, dynamic{});
+  }
+
+  // on_event() is public on the ui_root base (the session's handler type).
+  wish::ui_root* handler() const {
+    return shell_;
+  }
+
+  genie::object* resolve(const genie::object_ref& ref) {
+    return genie::resolve_object(*ctx_, ref);
+  }
+
+  std::optional<proxy_t> proxy_;
+  genie::editor_shell* shell_ = nullptr;
+  std::string root_;
+  genie::object_ref a_{};
+};
+
+size_t layer_object_count(genie::context& gs) {
+  size_t n = 0;
+  gs.scene_manager->find("Demo"_key)->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
+    if (auto* objs = lyr.findField<dynamic_ptr>("objects"_key); objs && *objs)
+      (*objs)->forEachChild<genie::object>([&](bison::key_t, genie::object&) { ++n; });
+  });
+  return n;
+}
+
+} // namespace
+
+// ── Workspace construction ───────────────────────────────────────────────────
+
+TEST_F(EditorShellTest, CreatesEveryPanelUnpositionedAndDockLayout) {
+  ASSERT_NE(shell_->hierarchy(), nullptr);
+  ASSERT_NE(shell_->inspector(), nullptr);
+  ASSERT_NE(shell_->assets(), nullptr);
+  ASSERT_NE(shell_->navigation(), nullptr);
+  for (const char* name : {"scene", "hierarchy", "inspector", "assets", "navigation"})
+    EXPECT_TRUE(shell_->panel_paths().count(name)) << name;
+
+  for (const char* name : {"hierarchy", "inspector", "assets", "navigation"}) {
+    auto it = ctx_->ui_objects.find(shell_->panel_paths().at(name));
+    ASSERT_NE(it, ctx_->ui_objects.end()) << name;
+    EXPECT_EQ(it->second->get_as<int32_t>("pos_x"_key, -1), -1) << name << " must dock, not float";
+    EXPECT_FALSE(it->second->get_as<bool>("closable"_key, true)) << name;
+  }
+
+  auto root = ctx_->ui_objects.find(root_);
+  ASSERT_NE(root, ctx_->ui_objects.end());
+  EXPECT_EQ(root->second->class_key(), "DockSpaceViewport"_key);
+  auto layout = widget("layout");
+  ASSERT_TRUE(layout);
+  EXPECT_EQ(layout->get_as<int32_t>("version"_key, 0), genie::kEditorDockLayoutVersion);
+
+  // Every panel is named by exactly one DockArea.
+  std::string all_windows;
+  for (auto& [path, elem] : ctx_->ui_objects)
+    if (path.rfind(root_ + ".layout", 0) == 0 && elem->class_key() == "DockArea"_key)
+      all_windows += elem->get_as<std::string>("windows"_key, std::string{}) + "\n";
+  for (auto& [name, path] : shell_->panel_paths())
+    EXPECT_NE(all_windows.find(path + "\n"), std::string::npos) << name;
+
+  EXPECT_EQ(widget("scene.view")->get_as<std::string>("scene"_key, std::string{}), "Demo");
+  EXPECT_LT(widget("scene.view")->get_as<int32_t>("width"_key, 0), 0) << "fill mode";
+}
+
+// ── Edit menu ────────────────────────────────────────────────────────────────
+
+TEST_F(EditorShellTest, UndoRedoThroughTheMenuAndToolbar) {
+  EXPECT_FALSE(widget("menu.edit.undo")->get_as<bool>("enabled"_key, true));
+  fire("menu.create.c0.i0"); // the first creatable class
+  EXPECT_EQ(layer_object_count(*ctx_), 2u);
+  EXPECT_TRUE(widget("menu.edit.undo")->get_as<bool>("enabled"_key, false));
+  EXPECT_NE(widget("menu.edit.undo")->get_as<std::string>("label"_key, std::string{}).find("Create"), std::string::npos);
+
+  fire("toolbar.undo");
+  EXPECT_EQ(layer_object_count(*ctx_), 1u);
+  EXPECT_TRUE(widget("menu.edit.redo")->get_as<bool>("enabled"_key, false));
+  fire("menu.edit.redo");
+  EXPECT_EQ(layer_object_count(*ctx_), 2u);
+}
+
+TEST_F(EditorShellTest, CreateGoesUnderTheSelectedObject) {
+  ctx_->editor_manager->select(a_);
+  fire("menu.create.c0.i0");
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel);
+  auto loc = genie::locate_object(*ctx_, *sel);
+  ASSERT_TRUE(loc);
+  ASSERT_TRUE(loc->parent_object);
+  EXPECT_EQ(*loc->parent_object, a_);
+}
+
+TEST_F(EditorShellTest, DuplicateCreatesAFreshIdCloneAndUndoRemovesIt) {
+  ctx_->editor_manager->select(a_);
+  fire("menu.edit.duplicate");
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel);
+  EXPECT_NE(sel->object_id, a_.object_id);
+  auto* clone = resolve(*sel);
+  ASSERT_NE(clone, nullptr);
+  EXPECT_EQ(clone->get_as<std::string>("name"_key, std::string{}), "A (1)");
+  EXPECT_NE(clone->find_component("PoseComponent"_key), nullptr);
+  EXPECT_EQ(layer_object_count(*ctx_), 2u);
+
+  fire("menu.edit.undo");
+  EXPECT_EQ(layer_object_count(*ctx_), 1u);
+  EXPECT_EQ(resolve(*sel), nullptr);
+}
+
+TEST_F(EditorShellTest, DeleteRemovesTheSelectionUndoably) {
+  ctx_->editor_manager->select(a_);
+  fire("menu.edit.delete");
+  EXPECT_EQ(resolve(a_), nullptr);
+  EXPECT_FALSE(ctx_->editor_manager->current_selection());
+  fire("menu.edit.undo");
+  EXPECT_NE(resolve(a_), nullptr);
+}
+
+// ── Tools, view toggles, panels ──────────────────────────────────────────────
+
+TEST_F(EditorShellTest, ToolButtonsAndShortcutItemsDriveTheTransformTool) {
+  EXPECT_TRUE(widget("toolbar.pan")->get_as<bool>("checked"_key, false));
+  fire("toolbar.rotate");
+  EXPECT_EQ(ctx_->editor_manager->current_tool(), genie::transform_tool::rotate);
+  EXPECT_TRUE(widget("toolbar.rotate")->get_as<bool>("checked"_key, false));
+  EXPECT_FALSE(widget("toolbar.pan")->get_as<bool>("checked"_key, true));
+  // The Edit menu's tool items carry the bare-key shortcuts (Q/W/E/R),
+  // app-scoped so they work from any docked panel.
+  EXPECT_EQ(widget("menu.edit.move")->get_as<std::string>("shortcut"_key, std::string{}), "W");
+  EXPECT_EQ(widget("menu.edit.move")->get_as<std::string>("shortcut_scope"_key, std::string{}), "app");
+  fire("menu.edit.move");
+  EXPECT_EQ(ctx_->editor_manager->current_tool(), genie::transform_tool::move);
+}
+
+TEST_F(EditorShellTest, ViewTogglesAndRenderMode) {
+  fire("toolbar.grid");
+  EXPECT_TRUE(ctx_->editor_manager->show_grid());
+  EXPECT_TRUE(widget("menu.view.grid")->get_as<bool>("checked"_key, false));
+  fire("scene.bar.mode.m1");
+  EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::wireframe);
+  EXPECT_EQ(widget("scene.bar.mode")->get_as<std::string>("label"_key, std::string{}), "Wireframe");
+  EXPECT_TRUE(widget("menu.view.mode.m1")->get_as<bool>("checked"_key, false));
+}
+
+TEST_F(EditorShellTest, WindowMenuTogglesPanelsAndResetLayoutRestoresThem) {
+  auto hierarchy = ctx_->ui_objects.at(shell_->panel_paths().at("hierarchy"));
+  fire("menu.window.hierarchy");
+  EXPECT_FALSE(hierarchy->get_as<bool>("visible"_key, true));
+  EXPECT_FALSE(widget("menu.window.hierarchy")->get_as<bool>("checked"_key, true));
+  int32_t before = ctx_->ui_objects.at(root_)->get_as<int32_t>("layout_reset_request"_key, 0);
+  fire("menu.window.reset");
+  EXPECT_TRUE(hierarchy->get_as<bool>("visible"_key, false));
+  EXPECT_EQ(ctx_->ui_objects.at(root_)->get_as<int32_t>("layout_reset_request"_key, 0), before + 1);
+}
+
+// ── Scene files ──────────────────────────────────────────────────────────────
+
+TEST_F(EditorShellTest, SaveAsThenOpenRoundTripsAndClearsHistory) {
+  fire("menu.file.save_as");
+  std::string dialog = root_ + "_dialog";
+  ASSERT_TRUE(ctx_->top_level_objects.count(bison::key_t{dialog}));
+  auto path_input = ctx_->ui_objects.at(dialog + ".vbox.path");
+  EXPECT_EQ(path_input->get_as<std::string>("value"_key, std::string{}), "scenes/Demo.scene");
+  auto ok = ctx_->ui_objects.at(dialog + ".vbox.buttons.ok");
+  handler()->on_event((*ok)["__wish_id"_key].as<bison::key_t>(), "clicked"_key, dynamic{});
+  EXPECT_TRUE(std::filesystem::exists(ctx_->resource_dir / "scenes" / "Demo.scene"));
+
+  // Change the scene, then reopen the saved file.
+  ctx_->editor_manager->select(a_);
+  fire("menu.edit.delete");
+  EXPECT_EQ(resolve(a_), nullptr);
+  fire("menu.file.open");
+  // The dialog lists the saved file; picking it fills the path field.
+  auto pick = ctx_->ui_objects.find(dialog + ".vbox.files.f0");
+  ASSERT_NE(pick, ctx_->ui_objects.end());
+  handler()->on_event((*pick->second)["__wish_id"_key].as<bison::key_t>(), "changed"_key, dynamic{});
+  EXPECT_EQ(ctx_->ui_objects.at(dialog + ".vbox.path")->get_as<std::string>("value"_key, std::string{}),
+            "scenes/Demo.scene");
+  ok = ctx_->ui_objects.at(dialog + ".vbox.buttons.ok");
+  handler()->on_event((*ok)["__wish_id"_key].as<bison::key_t>(), "clicked"_key, dynamic{});
+  EXPECT_NE(resolve(a_), nullptr) << "reopened scene has the object back";
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+}
+
+TEST_F(EditorShellTest, NewSceneStartsEmptyWithOneLayer) {
+  fire("menu.file.new");
+  EXPECT_EQ(layer_object_count(*ctx_), 0u);
+  int layers = 0;
+  ctx_->scene_manager->find("Demo"_key)->for_each_layer_ordered([&](bison::key_t, genie::layer&) { ++layers; });
+  EXPECT_EQ(layers, 1);
+}
+
+// ── Frame Selected ───────────────────────────────────────────────────────────
+
+TEST(FrameCameraTest, CentersAndFitsWithMargin) {
+  genie::rect bounds{{-50.0f, 0.0f}, {50.0f, 20.0f}};
+  auto [center, zoom] = genie::frame_camera(bounds, 600.0f, 400.0f, 1.0f);
+  EXPECT_FLOAT_EQ(center.x, 0.0f);
+  EXPECT_FLOAT_EQ(center.y, 10.0f);
+  EXPECT_FLOAT_EQ(zoom, 600.0f / 120.0f);
+  // A point (no extent) keeps the zoom; an unknown view size too.
+  EXPECT_FLOAT_EQ(genie::frame_camera({{5, 5}, {5, 5}}, 600, 400, 2.0f).second, 2.0f);
+  EXPECT_FLOAT_EQ(genie::frame_camera(bounds, 0, 0, 3.0f).second, 3.0f);
+}
+
+TEST_F(EditorShellTest, FrameSelectedMovesTheCameraToTheSelection) {
+  if (auto* pose = dynamic_cast<genie::pose_component*>(resolve(a_)->find_component("PoseComponent"_key)))
+    pose->set_position(100.0f, 40.0f);
+  ctx_->editor_manager->select(a_);
+  fire("scene.bar.frame");
+  auto cam = widget("scene.view")->get_as<std::vector<float>>("camera_position"_key, std::vector<float>{});
+  ASSERT_EQ(cam.size(), 2u);
+  EXPECT_FLOAT_EQ(cam[0], 100.0f);
+  EXPECT_FLOAT_EQ(cam[1], 40.0f);
+}

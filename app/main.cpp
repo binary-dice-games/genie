@@ -12,6 +12,7 @@
  */
 #include "app/demo_client.hpp"
 #include "src/config/config.hpp"
+#include "src/imgui/genie_theme.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
@@ -152,6 +153,8 @@ void browser_frame(void* arg) {
 int run_in_browser() {
   auto* app = new browser_app; // lives for the rest of the page
   app->server = std::make_unique<genie::server>(app->transport, make_renderer());
+  genie::register_genie_theme();
+  app->server->set_default_theme(genie::kGenieThemeName);
   app->server->set_external_render_loop(true);
   app->server->start(); // RMI accept loop + editor event pump; no render thread
 
@@ -203,6 +206,9 @@ int main(int argc, char** argv) {
   // ── Server half: renderer + engine state ──
   bison::rmi::transport::memory_server_transport transport;
   genie::server server{transport, make_renderer()};
+  // The editor's dark theme (spec/21_editor_ux/DESIGN.md section 10).
+  genie::register_genie_theme();
+  server.set_default_theme(genie::kGenieThemeName);
   server.start(); // render thread + RMI accept loop + editor event pump
 
   // ── Client half: application logic, over the in-memory transport ──

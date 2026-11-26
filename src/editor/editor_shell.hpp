@@ -1,0 +1,188 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file editor_shell.hpp
+ * @brief EditorShell: the editor's single docked workspace -- menu bar,
+ *        toolbar, Scene panel and default dock layout around the
+ *        Hierarchy/Inspector/Assets/Navigation panels.
+ *
+ * See spec/21_editor_ux/DESIGN.md section 3. A client instantiates one
+ * `"EditorShell"` (setting `"scene"`) instead of instantiating each panel:
+ * the shell creates the panels server-side (they stay ordinary, separately
+ * testable forms), owns a fullscreen `DockSpaceViewport` whose header strip
+ * carries the menu bar and the main toolbar, a Scene window holding a
+ * fill-mode `Viewport` plus its own overlay toolbar, and a versioned
+ * `DockLayout` placing every panel on first run.
+ *
+ * Like every editor window it never edits the scene directly: menu and
+ * toolbar actions go through `editor_manager` commands/state, and its
+ * labels (undo/redo descriptions, status line, checked tools) refresh from
+ * the `on_editor_scene_changed`/`on_editor_select_object` channels.
+ */
+#pragma once
+
+#include "src/editor/editor_manager.hpp"
+#include "src/editor/scene_path.hpp"
+#include "src/math/rect.hpp"
+
+#include "src/bison/bison_object.hpp"
+
+#include <ui/forms/form.hpp>
+#include <ui/ui_element.hpp>
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace bdg::genie {
+
+class context;
+class hierarchy_window;
+class inspector_window;
+class asset_window;
+class nav_mesh_editor_window;
+
+/// @brief Bumped whenever the default arrangement or a panel's root key
+///        changes, so users with a stale imgui.ini get the new default once
+///        (wish docs/dock-layout.md "Versioning and re-applying").
+inline constexpr int32_t kEditorDockLayoutVersion = 1;
+
+/// @brief The `DockSpaceViewport` id of the editor's workspace.
+inline constexpr const char* kEditorDockspaceId = "genie_editor";
+
+/**
+ * @brief World-space bounding rect of the meshes of @p refs (each mesh
+ *        cell's local rect through its object's `world_transform()`), or of
+ *        their positions when none has a mesh. nullopt when no ref
+ *        resolves.
+ */
+std::optional<rect> selection_world_bounds(context& ctx, const std::vector<object_ref>& refs);
+
+/**
+ * @brief Camera center and zoom framing @p bounds in a @p view_w x
+ *        @p view_h viewport with a 20% margin (Frame Selected). Zoom is
+ *        clamped to [0.05, 20]; a degenerate rect keeps @p current_zoom.
+ */
+std::pair<vec2, float> frame_camera(const rect& bounds, float view_w, float view_h, float current_zoom);
+
+/// @brief The editor workspace form (see file comment).
+class editor_shell : public wish::form {
+ public:
+  explicit editor_shell(bison::dynamic&& base);
+  ~editor_shell() override;
+
+  /// @brief `"__setter"` hook: a `"scene"` patch retargets the Scene
+  ///        viewport and every scene-bound panel.
+  bison::dynamic on_set(const bison::dynamic& patch);
+
+  /// @brief `"__destruct"` hook body: runs each panel's own `"__destruct"`
+  ///        hook while the session's object table is still intact.
+  void destruct_panels();
+
+  /// @name Panels (for tests)
+  /// @{
+  hierarchy_window* hierarchy() const {
+    return hierarchy_.get();
+  }
+  inspector_window* inspector() const {
+    return inspector_.get();
+  }
+  asset_window* assets() const {
+    return assets_.get();
+  }
+  nav_mesh_editor_window* navigation() const {
+    return navigation_.get();
+  }
+  /// @}
+
+  /// @brief Window paths (`__path__`) of every docked panel, keyed by its
+  ///        short name ("scene", "hierarchy", "inspector", "assets",
+  ///        "navigation").
+  const std::map<std::string, std::string>& panel_paths() const {
+    return panel_paths_;
+  }
+
+  /// @brief Top-level key of the shell's own `DockSpaceViewport`.
+  const std::string& root_key() const {
+    return internal_root_key_;
+  }
+
+ protected:
+  void on_init() override;
+  void on_event(bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload) override;
+
+ private:
+  /// Every menu item / button / shortcut the shell reacts to.
+  enum class action {
+    new_scene,
+    open_scene,
+    save_scene,
+    save_scene_as,
+    undo,
+    redo,
+    duplicate,
+    remove,
+    rename,
+    frame_selected,
+    reset_camera,
+    tool_pan,
+    tool_move,
+    tool_rotate,
+    tool_scale,
+    toggle_grid,
+    toggle_nav_overlay,
+    debug_view, ///< `action_arg_` holds the viewport_debug_view index
+    toggle_panel, ///< `action_arg_` holds the panel's short name
+    reset_layout,
+    create_object, ///< `action_arg_` holds the class key id
+    dialog_confirm,
+    dialog_cancel,
+    dialog_pick, ///< `action_arg_` holds the picked file path
+  };
+  struct bound_action {
+    action act;
+    std::string arg;
+  };
+
+  template <typename Panel>
+  std::shared_ptr<Panel> make_panel(bison::key_t klass, const std::string& short_name);
+  std::string build_layout_json(context& gs);
+  void bind(const std::string& path, action act, std::string arg = {});
+  wish::ui_element_ptr element(const std::string& path) const;
+
+  void run(context& gs, const bound_action& a);
+  void refresh_chrome(context& gs);
+  void create_object(context& gs, bison::key_t klass);
+  void remove_selection(context& gs);
+  void duplicate_selection(context& gs);
+  void frame_selection(context& gs);
+  void new_scene(context& gs);
+  bool save_scene(context& gs, const std::string& path);
+  bool open_scene(context& gs, const std::string& path);
+  void show_dialog(context& gs, bool save);
+  void close_dialog();
+  void retarget_scene(context& gs, bison::key_t scene);
+
+  bison::key_t scene_name_;
+  std::string scene_path_; ///< sandbox-relative path last saved/opened
+  std::shared_ptr<hierarchy_window> hierarchy_;
+  std::shared_ptr<inspector_window> inspector_;
+  std::shared_ptr<asset_window> assets_;
+  std::shared_ptr<nav_mesh_editor_window> navigation_;
+  std::map<std::string, std::string> panel_paths_;
+  std::map<uint64_t, bound_action> actions_; ///< wish id -> action
+  std::map<std::string, uint64_t> path_ids_; ///< relative path -> wish id
+  std::string dialog_root_; ///< top-level key of the open file dialog, if any
+  bool dialog_save_ = false;
+  std::vector<std::string> dialog_ids_; ///< dynamic dialog element ids
+  uint64_t scene_changed_sub_ = 0;
+  uint64_t select_sub_ = 0;
+};
+
+/// @brief Registers `"EditorShell"` in the `"genie"` namespace.
+void register_editor_shell();
+
+} // namespace bdg::genie

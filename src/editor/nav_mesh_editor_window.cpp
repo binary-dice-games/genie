@@ -29,9 +29,9 @@ key_t wish_id_of(const Element& element) {
   return element->template as<key_t>("__wish_id"_key);
 }
 
-// Positioned to the right of the Hierarchy/Inspector column (pos_x=900,
-// src/editor/hierarchy_window.cpp/inspector_window.cpp) so it doesn't
-// default to overlapping either.
+// Unpositioned, so it docks: EditorShell's DockLayout places it
+// (spec/21_editor_ux/DESIGN.md section 3); standalone it floats where ImGui
+// puts it.
 // Named raw-string delimiter (not the bare R"(...)"): several labels below
 // contain a parenthesized word immediately followed by a quote (e.g.
 // "(Sideview)"), which would otherwise collide with the bare form's own
@@ -40,7 +40,6 @@ constexpr const char* kNavMeshEditorLayout = R"NAVMESH({
   "type": "Window",
   "title": "Nav Mesh",
   "width": 320, "height": 620,
-  "pos_x": 1240, "pos_y": 40,
   "closable": true,
   "children": {
     "vbox": {

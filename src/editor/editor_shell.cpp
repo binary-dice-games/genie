@@ -1,0 +1,972 @@
+// MIT License © 2026 Binary Dice Games
+/// @file editor_shell.cpp
+/// @brief Implementation of the EditorShell form (editor_shell.hpp).
+#include "src/editor/editor_shell.hpp"
+
+#include "src/editor/asset_window.hpp"
+#include "src/editor/editor_command.hpp"
+#include "src/editor/editor_icons.hpp"
+#include "src/editor/hierarchy_window.hpp"
+#include "src/editor/inspector_window.hpp"
+#include "src/editor/nav_mesh_editor_window.hpp"
+#include "src/math/field_vector_view.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/mesh_component.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_context.hpp"
+#include "src/server/scene_manager.hpp"
+
+#include "src/bison/bison_common.hpp"
+#include "src/rmi/shared/ids.hpp"
+
+#include <ui/ui_importer.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+#include <filesystem>
+#include <limits>
+#include <set>
+#include <sstream>
+#include <utility>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+namespace wish = bdg::wish;
+
+namespace {
+
+// ── JSON building ────────────────────────────────────────────────────────────
+
+/// @brief @p s as a JSON string literal.
+std::string q(const std::string& s) {
+  std::string out = "\"";
+  for (char c : s) {
+    switch (c) {
+    case '"':
+      out += "\\\"";
+      break;
+    case '\\':
+      out += "\\\\";
+      break;
+    case '\n':
+      out += "\\n";
+      break;
+    default:
+      out += c;
+    }
+  }
+  return out + "\"";
+}
+
+/// @brief Builds one `"key": {...}` child entry, numbering `"order"` so
+///        children render in declaration order.
+class children_builder {
+ public:
+  children_builder& add(const std::string& key, const std::string& body) {
+    if (!out_.empty())
+      out_ += ",";
+    out_ += q(key) + ":{" + body + ",\"order\":" + std::to_string(order_++) + "}";
+    return *this;
+  }
+  std::string str() const {
+    return "\"children\":{" + out_ + "}";
+  }
+
+ private:
+  std::string out_;
+  int order_ = 0;
+};
+
+std::string menu_item(const std::string& label, const std::string& shortcut = {}, const std::string& icon = {}) {
+  std::string b = "\"type\":\"MenuItem\",\"label\":" + q(label);
+  if (!shortcut.empty())
+    b += ",\"shortcut\":" + q(shortcut) + ",\"shortcut_scope\":\"app\"";
+  if (!icon.empty())
+    b += ",\"icon\":" + q(icon);
+  return b;
+}
+
+std::string icon_button(const std::string& icon, const std::string& tooltip) {
+  return "\"type\":\"Button\",\"label\":\"\",\"icon\":" + q(icon) + ",\"tooltip\":" + q(tooltip);
+}
+
+constexpr const char* kSeparator = "\"type\":\"Separator\"";
+
+/// Display names of `viewport_debug_view`, by enum index.
+const std::vector<std::string>& debug_view_names() {
+  static const std::vector<std::string> names{
+      "Lit", "Wireframe", "Albedo (Color Buffer)", "Normals (Normal Buffer)", "Depth (Depth Buffer)"};
+  return names;
+}
+
+// ── Scene helpers ────────────────────────────────────────────────────────────
+
+/// @brief Every `*.scene` file under @p root (sandbox-relative, sorted),
+///        skipping engine-internal directories.
+std::vector<std::string> list_scene_files(const std::filesystem::path& root) {
+  namespace fs = std::filesystem;
+  std::vector<std::string> out;
+  std::error_code ec;
+  if (!fs::exists(root, ec))
+    return out;
+  for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator();
+       it.increment(ec)) {
+    auto rel = fs::relative(it->path(), root, ec).generic_string();
+    if (rel.rfind("res/", 0) == 0 || rel.rfind(std::string(kGenieIconDir) + "/", 0) == 0)
+      continue;
+    if (it->is_regular_file(ec) && it->path().extension() == ".scene")
+      out.push_back(rel);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+/// @brief True if any ancestor of @p ref is in @p selected.
+bool has_selected_ancestor(context& gs, const object_ref& ref, const std::vector<object_ref>& selected) {
+  auto loc = locate_object(gs, ref);
+  while (loc && loc->parent_object) {
+    if (std::find(selected.begin(), selected.end(), *loc->parent_object) != selected.end())
+      return true;
+    loc = locate_object(gs, *loc->parent_object);
+  }
+  return false;
+}
+
+/// @brief Registers @p tree's elements in the session object table (wish id)
+///        and returns path -> wish id.
+std::map<std::string, uint64_t> stamp_ids(bison::rmi::context& c, wish::ui_tree& tree) {
+  std::map<std::string, uint64_t> ids;
+  for (auto& [path, elem] : tree) {
+    key_t id = rmi::shared::generate_id();
+    c.put_object(id, elem);
+    elem["__wish_id"_key] = id;
+    ids[path] = id.id;
+  }
+  return ids;
+}
+
+/// @brief Installs @p s as wish's active dispatch context for this scope, so
+///        form helpers that require it (`sess()`, `remove_objects_at()`, ...)
+///        work from an event handler that already holds the session wlock.
+class dispatch_scope {
+ public:
+  explicit dispatch_scope(wish::context& s) : prior_(wish::detail::current_context) {
+    wish::detail::current_context = &s;
+  }
+  ~dispatch_scope() {
+    wish::detail::current_context = prior_;
+  }
+  dispatch_scope(const dispatch_scope&) = delete;
+  dispatch_scope& operator=(const dispatch_scope&) = delete;
+
+ private:
+  wish::context* prior_;
+};
+
+} // namespace
+
+// ── Frame Selected math ──────────────────────────────────────────────────────
+
+std::optional<rect> selection_world_bounds(context& ctx, const std::vector<object_ref>& refs) {
+  constexpr float inf = std::numeric_limits<float>::infinity();
+  rect bounds{{inf, inf}, {-inf, -inf}};
+  bool any = false;
+  auto grow = [&](vec2 p) {
+    bounds.min.x = std::min(bounds.min.x, p.x);
+    bounds.min.y = std::min(bounds.min.y, p.y);
+    bounds.max.x = std::max(bounds.max.x, p.x);
+    bounds.max.y = std::max(bounds.max.y, p.y);
+    any = true;
+  };
+  for (const auto& ref : refs) {
+    object* obj = resolve_object(ctx, ref);
+    if (!obj)
+      continue;
+    transform2d world = obj->world_transform();
+    auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
+    if (mesh && mesh->cell_count() > 0) {
+      for (int i = 0; i < mesh->cell_count(); ++i) {
+        rect local = mesh->local_cell_rect(i);
+        grow(world.apply({local.min.x, local.min.y}));
+        grow(world.apply({local.max.x, local.min.y}));
+        grow(world.apply({local.max.x, local.max.y}));
+        grow(world.apply({local.min.x, local.max.y}));
+      }
+    } else {
+      grow(world.apply({0.0f, 0.0f}));
+    }
+  }
+  if (!any)
+    return std::nullopt;
+  return bounds;
+}
+
+std::pair<vec2, float> frame_camera(const rect& bounds, float view_w, float view_h, float current_zoom) {
+  vec2 center{(bounds.min.x + bounds.max.x) * 0.5f, (bounds.min.y + bounds.max.y) * 0.5f};
+  float w = bounds.max.x - bounds.min.x;
+  float h = bounds.max.y - bounds.min.y;
+  if (w <= 1e-3f && h <= 1e-3f)
+    return {center, current_zoom};
+  if (view_w <= 0.0f || view_h <= 0.0f)
+    return {center, current_zoom};
+  constexpr float margin = 1.2f;
+  float zoom = std::min(view_w / std::max(w * margin, 1e-3f), view_h / std::max(h * margin, 1e-3f));
+  zoom = std::clamp(zoom, 0.05f, 20.0f);
+  return {center, zoom};
+}
+
+// ── editor_shell ─────────────────────────────────────────────────────────────
+
+editor_shell::editor_shell(dynamic&& base) : form(std::move(base)) {}
+
+editor_shell::~editor_shell() {
+  if (!sync_ctx_)
+    return;
+  // Same dispatch-aware unsubscribe as ~hierarchy_window()
+  // (spec/09_editor/DESIGN.md section 3, "Destructor").
+  auto do_unsubscribe = [&](const context& gs) {
+    if (gs.event_manager) {
+      gs.event_manager->unsubscribe(scene_changed_sub_);
+      gs.event_manager->unsubscribe(select_sub_);
+    }
+  };
+  if (wish::detail::current_context) {
+    do_unsubscribe(static_cast<const context&>(*wish::detail::current_context));
+  } else {
+    auto sess = wish::context_rlock{*sync_ctx_};
+    do_unsubscribe(static_cast<const context&>(*sess));
+  }
+  if (!dialog_root_.empty())
+    remove_objects_at(dialog_root_);
+}
+
+template <typename Panel>
+std::shared_ptr<Panel> editor_shell::make_panel(key_t klass, const std::string& short_name) {
+  auto panel = dynamic::instantiate<Panel>("genie"_key, klass);
+  if (scene_name_.id)
+    if (auto name = lookup_registered_key_name(scene_name_.id))
+      (*panel)["scene"_key] = *name;
+  panel->init(ctx(), sync_ctx_);
+  // The panel registered its root Window under its own top-level key (its
+  // __path__); find it to dock it (DockArea names windows by __path__) and
+  // to keep it closable only through Window > <panel>.
+  auto& s = sess();
+  for (auto& [path, elem] : s.ui_objects) {
+    if (!elem || path.find('.') != std::string::npos)
+      continue;
+    auto h = s.top_level_handlers.find(key_t{path});
+    if (h == s.top_level_handlers.end() || h->second != panel.get())
+      continue;
+    (*elem)["closable"_key] = false;
+    panel_paths_[short_name] = path;
+    break;
+  }
+  return panel;
+}
+
+void editor_shell::bind(const std::string& path, action act, std::string arg) {
+  auto it = path_ids_.find(path);
+  if (it != path_ids_.end())
+    actions_[it->second] = bound_action{act, std::move(arg)};
+}
+
+wish::ui_element_ptr editor_shell::element(const std::string& path) const {
+  auto& s = const_cast<editor_shell*>(this)->sess();
+  auto key = path.empty() ? internal_root_key_ : internal_root_key_ + "." + path;
+  auto it = s.ui_objects.find(key);
+  return it != s.ui_objects.end() ? it->second : wish::ui_element_ptr{};
+}
+
+std::string editor_shell::build_layout_json(context& gs) {
+  (void)gs;
+  // Menu bar.
+  children_builder file;
+  file.add("new", menu_item("&New Scene", "Ctrl+N", genie_icon("scene")))
+      .add("open", menu_item("&Open Scene...", "Ctrl+O", wish_icon("folder_open")))
+      .add("sep", kSeparator)
+      .add("save", menu_item("&Save Scene", "Ctrl+S", wish_icon("save")))
+      .add("save_as", menu_item("Save Scene &As...", "Ctrl+Shift+S"));
+
+  children_builder edit;
+  edit.add("undo", menu_item("&Undo", "Ctrl+Z", wish_icon("undo")))
+      .add("redo", menu_item("&Redo", "Ctrl+Y, Ctrl+Shift+Z", wish_icon("redo")))
+      .add("sep1", kSeparator)
+      .add("duplicate", menu_item("D&uplicate", "Ctrl+D", wish_icon("copy")))
+      .add("delete", menu_item("&Delete", "Del", wish_icon("delete")))
+      .add("rename", menu_item("Re&name", "F2", wish_icon("edit")))
+      .add("sep2", kSeparator)
+      .add("frame", menu_item("&Frame Selected", "F", genie_icon("frame")))
+      .add("sep3", kSeparator)
+      .add("pan", menu_item("&Pan Tool", "Q", genie_icon("pan")))
+      .add("move", menu_item("&Move Tool", "W", genie_icon("move")))
+      .add("rotate", menu_item("R&otate Tool", "E", genie_icon("rotate")))
+      .add("scale", menu_item("&Scale Tool", "R", genie_icon("scale")));
+
+  children_builder create;
+  int cat_index = 0;
+  for (auto& [category, list] : classes_by_category("genie"_key, "Object"_key, /*include_base=*/true)) {
+    children_builder items;
+    int i = 0;
+    for (auto& c : list)
+      items.add("i" + std::to_string(i++), menu_item(c.label, {}, c.icon));
+    create.add("c" + std::to_string(cat_index++), "\"type\":\"Menu\",\"label\":" + q(category) + "," + items.str());
+  }
+
+  children_builder modes;
+  for (size_t i = 0; i < debug_view_names().size(); ++i)
+    modes.add("m" + std::to_string(i), menu_item(debug_view_names()[i]));
+
+  children_builder view;
+  view.add("grid", menu_item("Show &Grid", {}, genie_icon("grid")))
+      .add("nav", menu_item("Show &Navigation Overlay", {}, genie_icon("navigation")))
+      .add("sep", kSeparator)
+      .add("mode", "\"type\":\"Menu\",\"label\":\"&Render Mode\"," + modes.str());
+
+  children_builder window;
+  window.add("scene", menu_item("&Scene", {}, genie_icon("scene")))
+      .add("hierarchy", menu_item("&Hierarchy", {}, wish_icon("tree")))
+      .add("inspector", menu_item("&Inspector", {}, wish_icon("tune")))
+      .add("assets", menu_item("&Assets", {}, wish_icon("folder")))
+      .add("navigation", menu_item("&Navigation", {}, genie_icon("navigation")))
+      .add("sep", kSeparator)
+      .add("reset", menu_item("&Reset Layout", {}, wish_icon("refresh")));
+
+  children_builder menu;
+  menu.add("file", "\"type\":\"Menu\",\"label\":\"&File\"," + file.str())
+      .add("edit", "\"type\":\"Menu\",\"label\":\"&Edit\"," + edit.str())
+      .add("create", "\"type\":\"Menu\",\"label\":\"&Create\"," + create.str())
+      .add("view", "\"type\":\"Menu\",\"label\":\"&View\"," + view.str())
+      .add("window", "\"type\":\"Menu\",\"label\":\"&Window\"," + window.str())
+      .add("status", "\"type\":\"Label\",\"text\":\"\"");
+
+  // Main toolbar (the DockSpaceViewport header strip).
+  children_builder toolbar;
+  toolbar.add("undo", icon_button(wish_icon("undo"), "Undo (Ctrl+Z)"))
+      .add("redo", icon_button(wish_icon("redo"), "Redo (Ctrl+Y)"))
+      .add("sep1", "\"type\":\"Label\",\"text\":\" \"")
+      .add("pan", icon_button(genie_icon("pan"), "Pan (Q)"))
+      .add("move", icon_button(genie_icon("move"), "Move (W)"))
+      .add("rotate", icon_button(genie_icon("rotate"), "Rotate (E)"))
+      .add("scale", icon_button(genie_icon("scale"), "Scale (R)"))
+      .add("sep2", "\"type\":\"Label\",\"text\":\" \"")
+      .add("grid", icon_button(genie_icon("grid"), "Show Grid"))
+      .add("nav", icon_button(genie_icon("navigation"), "Show Navigation Overlay"));
+
+  // Scene panel: overlay toolbar + fill-mode viewport.
+  children_builder bar;
+  bar.add("mode", "\"type\":\"MenuButton\",\"label\":\"Lit\",\"icon\":" + q(genie_icon("render_mode")) + "," + modes.str())
+      .add("frame", icon_button(genie_icon("frame"), "Frame Selected (F)"))
+      .add("reset", icon_button(genie_icon("center"), "Reset Camera"));
+  std::string scene_name = lookup_registered_key_name(scene_name_.id).value_or(std::string{});
+  children_builder scene_children;
+  scene_children.add("bar", "\"type\":\"HorizontalLayout\",\"spacing\":4.0," + bar.str())
+      .add(
+          "view",
+          "\"type\":\"Viewport\",\"scene\":" + q(scene_name) +
+              ",\"width\":-1,\"height\":-1,\"render_mode\":\"Deferred\"");
+
+  // Default dock layout (DESIGN section 3): Hierarchy | Scene | Inspector,
+  // Assets + Navigation tabbed below the Scene.
+  auto area = [&](const std::vector<std::string>& panels, const std::string& focused = {}) {
+    std::string windows;
+    for (auto& p : panels) {
+      if (!windows.empty())
+        windows += "\n";
+      windows += panel_paths_[p];
+    }
+    std::string b = "\"type\":\"DockArea\",\"windows\":" + q(windows);
+    if (!focused.empty())
+      b += ",\"focused\":" + q(panel_paths_[focused]);
+    return b;
+  };
+  auto split = [&](const char* dir, float ratio, const std::string& near_body, const std::string& far_body) {
+    children_builder c;
+    c.add("a", near_body).add("b", far_body);
+    std::ostringstream r;
+    r << ratio;
+    return "\"type\":\"DockSplit\",\"dir\":\"" + std::string(dir) + "\",\"ratio\":" + r.str() + "," + c.str();
+  };
+  std::string tree = split(
+      "left",
+      0.20f,
+      area({"hierarchy"}),
+      split(
+          "right",
+          0.30f,
+          area({"inspector"}),
+          split("down", 0.30f, area({"assets", "navigation"}, "assets"), area({"scene"}))));
+  children_builder layout;
+  layout.add("root", tree);
+
+  children_builder root;
+  root.add("menu", "\"type\":\"MenuBar\"," + menu.str())
+      .add("toolbar", "\"type\":\"HorizontalLayout\",\"spacing\":4.0," + toolbar.str())
+      .add(
+          "scene",
+          "\"type\":\"Window\",\"title\":\"Scene\",\"width\":800,\"height\":600,\"flags\":" +
+              std::to_string(8 /* NoScrollbar */ | 16 /* NoScrollWithMouse */) + "," + scene_children.str())
+      .add(
+          "layout",
+          "\"type\":\"DockLayout\",\"version\":" + std::to_string(kEditorDockLayoutVersion) + "," + layout.str());
+
+  // ImGuiDockNodeFlags_NoWindowMenuButton (internal flag, 1 << 14): no
+  // collapse/window-menu arrow in front of every panel's tab, as in
+  // Godot/Unity.
+  return "{\"type\":\"DockSpaceViewport\",\"id\":" + q(kEditorDockspaceId) + ",\"flags\":16384," + root.str() + "}";
+}
+
+void editor_shell::on_init() {
+  internal_root_key_ = next_available_key("__genie_editor_shell_");
+  auto& gs = static_cast<context&>(sess());
+  if (auto* scene_f = findField<std::string>("scene"_key); scene_f && !scene_f->empty()) {
+    register_key_name(hash(scene_f->c_str()), *scene_f);
+    scene_name_ = key_t{*scene_f};
+  }
+
+  // Panels first: their root keys go into the DockLayout below.
+  hierarchy_ = make_panel<hierarchy_window>("HierarchyWindow"_key, "hierarchy");
+  inspector_ = make_panel<inspector_window>("InspectorWindow"_key, "inspector");
+  assets_ = make_panel<asset_window>("AssetWindow"_key, "assets");
+  navigation_ = make_panel<nav_mesh_editor_window>("NavMeshEditorWindow"_key, "navigation");
+  panel_paths_["scene"] = internal_root_key_ + "_scene";
+
+  auto tree = wish::import_json(build_layout_json(gs));
+  path_ids_ = stamp_ids(ctx(), tree);
+  // The Scene Window's __path__ is its ImGui identity (and what DockArea
+  // names): make it unique per shell rather than the bare relative "scene".
+  tree.with("scene", [&](const auto& e) { (*e)["__path__"_key] = panel_paths_["scene"]; });
+  sess().ui_objects.merge(std::move(tree), internal_root_key_);
+
+  bind("menu.file.new", action::new_scene);
+  bind("menu.file.open", action::open_scene);
+  bind("menu.file.save", action::save_scene);
+  bind("menu.file.save_as", action::save_scene_as);
+  bind("menu.edit.undo", action::undo);
+  bind("menu.edit.redo", action::redo);
+  bind("menu.edit.duplicate", action::duplicate);
+  bind("menu.edit.delete", action::remove);
+  bind("menu.edit.rename", action::rename);
+  bind("menu.edit.frame", action::frame_selected);
+  bind("menu.edit.pan", action::tool_pan);
+  bind("menu.edit.move", action::tool_move);
+  bind("menu.edit.rotate", action::tool_rotate);
+  bind("menu.edit.scale", action::tool_scale);
+  bind("menu.view.grid", action::toggle_grid);
+  bind("menu.view.nav", action::toggle_nav_overlay);
+  for (size_t i = 0; i < debug_view_names().size(); ++i) {
+    bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
+    bind("scene.bar.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
+  }
+  for (const char* p : {"scene", "hierarchy", "inspector", "assets", "navigation"})
+    bind(std::string("menu.window.") + p, action::toggle_panel, p);
+  bind("menu.window.reset", action::reset_layout);
+  int cat_index = 0;
+  for (auto& [category, list] : classes_by_category("genie"_key, "Object"_key, true)) {
+    int i = 0;
+    for (auto& c : list)
+      bind(
+          "menu.create.c" + std::to_string(cat_index) + ".i" + std::to_string(i++),
+          action::create_object,
+          std::to_string(c.klass.id));
+    ++cat_index;
+  }
+  bind("toolbar.undo", action::undo);
+  bind("toolbar.redo", action::redo);
+  bind("toolbar.pan", action::tool_pan);
+  bind("toolbar.move", action::tool_move);
+  bind("toolbar.rotate", action::tool_rotate);
+  bind("toolbar.scale", action::tool_scale);
+  bind("toolbar.grid", action::toggle_grid);
+  bind("toolbar.nav", action::toggle_nav_overlay);
+  bind("scene.bar.frame", action::frame_selected);
+  bind("scene.bar.reset", action::reset_camera);
+
+  if (gs.event_manager) {
+    auto on_change = [this](const event&) {
+      auto sess_lock = wish::context_wlock{*sync_ctx_};
+      dispatch_scope scope{*sess_lock};
+      refresh_chrome(static_cast<context&>(*sess_lock));
+    };
+    scene_changed_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, on_change);
+    select_sub_ = gs.event_manager->subscribe("on_editor_select_object"_key, on_change);
+  }
+  refresh_chrome(gs);
+}
+
+void editor_shell::destruct_panels() {
+  for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(inspector_.get()),
+                         static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get())})
+    if (panel && panel->findMethod("__destruct"_key))
+      panel->call("__destruct"_key, dynamic{});
+}
+
+dynamic editor_shell::on_set(const dynamic& patch) {
+  if (auto* v = patch.findField<std::string>("scene"_key); v) {
+    register_key_name(hash(v->c_str()), *v);
+    retarget_scene(static_cast<context&>(sess()), key_t{*v});
+  }
+  return patch;
+}
+
+void editor_shell::retarget_scene(context& gs, key_t scene) {
+  scene_name_ = scene;
+  std::string name = lookup_registered_key_name(scene.id).value_or(std::string{});
+  if (auto view = element("scene.view"))
+    (*view)["scene"_key] = name;
+  dynamic patch;
+  patch["scene"_key] = name;
+  for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(navigation_.get())})
+    if (panel) {
+      (*panel)["scene"_key] = name;
+      panel->call("__setter"_key, patch);
+    }
+  refresh_chrome(gs);
+}
+
+// ── Chrome refresh ───────────────────────────────────────────────────────────
+
+void editor_shell::refresh_chrome(context& gs) {
+  auto set = [&](const std::string& path, key_t field_key, auto value) {
+    if (auto e = element(path))
+      (*e)[field_key] = value;
+  };
+  auto* em = gs.editor_manager.get();
+  if (!em)
+    return;
+
+  // Undo/redo: labels name the command, like Godot/Unity.
+  std::string undo = em->undo_description();
+  std::string redo = em->redo_description();
+  set("menu.edit.undo", "label"_key, std::string(undo.empty() ? "&Undo" : "&Undo " + undo));
+  set("menu.edit.redo", "label"_key, std::string(redo.empty() ? "&Redo" : "&Redo " + redo));
+  set("menu.edit.undo", "enabled"_key, em->can_undo());
+  set("menu.edit.redo", "enabled"_key, em->can_redo());
+  set("toolbar.undo", "enabled"_key, em->can_undo());
+  set("toolbar.redo", "enabled"_key, em->can_redo());
+  set("toolbar.undo", "tooltip"_key, std::string(undo.empty() ? "Undo (Ctrl+Z)" : "Undo " + undo + " (Ctrl+Z)"));
+  set("toolbar.redo", "tooltip"_key, std::string(redo.empty() ? "Redo (Ctrl+Y)" : "Redo " + redo + " (Ctrl+Y)"));
+
+  const bool has_selection = em->current_selection().has_value();
+  for (const char* p : {"menu.edit.duplicate", "menu.edit.delete", "menu.edit.rename", "menu.edit.frame"})
+    set(p, "enabled"_key, has_selection);
+
+  // Tools.
+  transform_tool tool = em->current_tool();
+  set("toolbar.pan", "checked"_key, tool == transform_tool::none);
+  set("toolbar.move", "checked"_key, tool == transform_tool::move);
+  set("toolbar.rotate", "checked"_key, tool == transform_tool::rotate);
+  set("toolbar.scale", "checked"_key, tool == transform_tool::scale);
+  set("menu.edit.pan", "checked"_key, tool == transform_tool::none);
+  set("menu.edit.move", "checked"_key, tool == transform_tool::move);
+  set("menu.edit.rotate", "checked"_key, tool == transform_tool::rotate);
+  set("menu.edit.scale", "checked"_key, tool == transform_tool::scale);
+
+  // View toggles and render mode.
+  set("toolbar.grid", "checked"_key, em->show_grid());
+  set("toolbar.nav", "checked"_key, em->show_nav_overlay());
+  set("menu.view.grid", "checked"_key, em->show_grid());
+  set("menu.view.nav", "checked"_key, em->show_nav_overlay());
+  auto mode = static_cast<size_t>(em->current_debug_view());
+  for (size_t i = 0; i < debug_view_names().size(); ++i) {
+    set("menu.view.mode.m" + std::to_string(i), "checked"_key, i == mode);
+    set("scene.bar.mode.m" + std::to_string(i), "checked"_key, i == mode);
+  }
+  if (mode < debug_view_names().size()) {
+    const std::string& name = debug_view_names()[mode];
+    set("scene.bar.mode", "label"_key, name.substr(0, name.find(" (")));
+  }
+
+  // Window menu: checked = panel visible.
+  for (auto& [short_name, path] : panel_paths_) {
+    bool visible = true;
+    auto it = gs.ui_objects.find(path);
+    if (short_name == "scene")
+      it = gs.ui_objects.find(internal_root_key_ + ".scene");
+    if (it != gs.ui_objects.end() && it->second)
+      visible = it->second->get_as<bool>("visible"_key, true);
+    set("menu.window." + short_name, "checked"_key, visible);
+  }
+
+  // Status line: scene, selection, last action.
+  std::string status = lookup_registered_key_name(scene_name_.id).value_or(std::string{});
+  if (!scene_path_.empty())
+    status += " (" + scene_path_ + ")";
+  auto selected = em->selected_objects();
+  if (!selected.empty()) {
+    status += "  |  " + std::to_string(selected.size()) + " selected";
+    if (selected.size() == 1)
+      if (object* obj = resolve_object(gs, selected.front()))
+        status += ": " + obj->get_as<std::string>("name"_key, std::string{});
+  }
+  if (!undo.empty())
+    status += "  |  " + undo;
+  set("menu.status", "text"_key, status);
+}
+
+// ── Events ───────────────────────────────────────────────────────────────────
+
+void editor_shell::on_event(key_t widget_id, key_t event_name, const dynamic& payload) {
+  event_manager_ptr em;
+  bool dispatch = false;
+  {
+    auto sess_lock = wish::context_wlock{*sync_ctx_};
+    dispatch_scope scope{*sess_lock};
+    auto& gs = static_cast<context&>(*sess_lock);
+    em = gs.event_manager;
+    auto it = actions_.find(widget_id.id);
+    if (it == actions_.end())
+      return;
+    bound_action a = it->second;
+    if (a.act == action::dialog_pick) {
+      if (event_name != "changed"_key && event_name != "clicked"_key)
+        return;
+    } else if (event_name == "closed"_key) {
+      // The modal really closed (its X, or after request_close_at()):
+      // only now is it safe to drop its objects (form::request_close_at()).
+      if (a.act == action::dialog_cancel)
+        close_dialog();
+      return;
+    } else if (event_name != "clicked"_key && event_name != "pressed"_key) {
+      return;
+    }
+    (void)payload;
+    run(gs, a);
+    dispatch = true;
+  }
+  if (dispatch && em)
+    em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key});
+}
+
+void editor_shell::run(context& gs, const bound_action& a) {
+  auto* em = gs.editor_manager.get();
+  if (!em)
+    return;
+  switch (a.act) {
+  case action::new_scene:
+    new_scene(gs);
+    break;
+  case action::open_scene:
+    show_dialog(gs, /*save=*/false);
+    break;
+  case action::save_scene:
+    if (scene_path_.empty())
+      show_dialog(gs, /*save=*/true);
+    else
+      save_scene(gs, scene_path_);
+    break;
+  case action::save_scene_as:
+    show_dialog(gs, /*save=*/true);
+    break;
+  case action::undo:
+    em->undo(gs);
+    break;
+  case action::redo:
+    em->redo(gs);
+    break;
+  case action::duplicate:
+    duplicate_selection(gs);
+    break;
+  case action::remove:
+    remove_selection(gs);
+    break;
+  case action::rename:
+    if (inspector_)
+      inspector_->focus_name_field(gs);
+    break;
+  case action::frame_selected:
+    frame_selection(gs);
+    break;
+  case action::reset_camera:
+    if (auto view = element("scene.view")) {
+      (*view)["camera_position"_key] = std::vector<float>{0.0f, 0.0f};
+      (*view)["camera_zoom"_key] = 1.0f;
+    }
+    break;
+  case action::tool_pan:
+    em->set_tool(transform_tool::none);
+    break;
+  case action::tool_move:
+    em->set_tool(transform_tool::move);
+    break;
+  case action::tool_rotate:
+    em->set_tool(transform_tool::rotate);
+    break;
+  case action::tool_scale:
+    em->set_tool(transform_tool::scale);
+    break;
+  case action::toggle_grid:
+    em->set_show_grid(!em->show_grid());
+    break;
+  case action::toggle_nav_overlay:
+    em->set_show_nav_overlay(!em->show_nav_overlay());
+    break;
+  case action::debug_view:
+    em->set_debug_view(static_cast<viewport_debug_view>(std::stoi(a.arg)));
+    break;
+  case action::toggle_panel: {
+    std::string path = a.arg == "scene" ? internal_root_key_ + ".scene" : panel_paths_[a.arg];
+    auto it = gs.ui_objects.find(path);
+    if (it != gs.ui_objects.end() && it->second) {
+      bool visible = it->second->get_as<bool>("visible"_key, true);
+      (*it->second)["visible"_key] = !visible;
+      if (!visible) // bring a re-shown panel to the front
+        (*it->second)["focus_request"_key] = it->second->get_as<int32_t>("focus_request"_key, 0) + 1;
+    }
+    break;
+  }
+  case action::reset_layout:
+    if (auto root = element(""))
+      (*root)["layout_reset_request"_key] = root->get_as<int32_t>("layout_reset_request"_key, 0) + 1;
+    for (auto& [short_name, path] : panel_paths_) {
+      auto it = gs.ui_objects.find(short_name == "scene" ? internal_root_key_ + ".scene" : path);
+      if (it != gs.ui_objects.end() && it->second)
+        (*it->second)["visible"_key] = true;
+    }
+    break;
+  case action::create_object:
+    create_object(gs, key_t{static_cast<hash_t>(std::stoull(a.arg))});
+    break;
+  case action::dialog_pick:
+    if (auto input = gs.ui_objects.find(dialog_root_ + ".vbox.path"); input != gs.ui_objects.end())
+      (*input->second)["value"_key] = a.arg;
+    break;
+  case action::dialog_confirm: {
+    std::string path;
+    if (auto input = gs.ui_objects.find(dialog_root_ + ".vbox.path"); input != gs.ui_objects.end())
+      path = input->second->get_as<std::string>("value"_key, std::string{});
+    bool ok = !path.empty() && (dialog_save_ ? save_scene(gs, path) : open_scene(gs, path));
+    if (ok)
+      request_close_at(dialog_root_);
+    break;
+  }
+  case action::dialog_cancel:
+    request_close_at(dialog_root_);
+    break;
+  }
+  refresh_chrome(gs);
+}
+
+// ── Actions ──────────────────────────────────────────────────────────────────
+
+void editor_shell::create_object(context& gs, key_t klass) {
+  auto* em = gs.editor_manager.get();
+  if (!gs.scene_manager || !scene_name_.id)
+    return;
+  auto sc = gs.scene_manager->find(scene_name_);
+  if (!sc)
+    return;
+  key_t layer_key{};
+  std::optional<object_ref> parent;
+  if (auto sel = em->current_selection()) {
+    if (auto loc = locate_object(gs, *sel)) {
+      layer_key = loc->layer_key;
+      parent = *sel; // Unity: create under the selected object
+    }
+  }
+  if (!layer_key.id) {
+    sc->for_each_layer_ordered([&](key_t k, layer&) {
+      if (!layer_key.id)
+        layer_key = k;
+    });
+  }
+  if (!layer_key.id)
+    return;
+  auto cmd = std::make_unique<create_object_command>(
+      scene_name_, layer_key, parent, rmi::shared::generate_id(),
+      "New " + class_display_name("genie"_key, klass), klass);
+  auto* raw = cmd.get();
+  em->execute(gs, std::move(cmd));
+  em->select(object_ref{scene_name_, raw->created_id()});
+}
+
+void editor_shell::remove_selection(context& gs) {
+  auto* em = gs.editor_manager.get();
+  auto selected = em->selected_objects();
+  for (const auto& ref : selected) {
+    if (has_selected_ancestor(gs, ref, selected))
+      continue; // removed with its ancestor's subtree
+    auto loc = locate_object(gs, ref);
+    if (!loc)
+      continue;
+    em->execute(gs, std::make_unique<remove_object_command>(ref, loc->layer_key, loc->parent_object, loc->own_key));
+  }
+  em->clear_selection();
+}
+
+void editor_shell::duplicate_selection(context& gs) {
+  auto* em = gs.editor_manager.get();
+  auto selected = em->selected_objects();
+  std::vector<object_ref> clones;
+  for (const auto& ref : selected) {
+    if (has_selected_ancestor(gs, ref, selected))
+      continue;
+    auto loc = locate_object(gs, ref);
+    if (!loc)
+      continue;
+    auto cmd = std::make_unique<duplicate_object_command>(ref, *loc);
+    auto* raw = cmd.get();
+    em->execute(gs, std::move(cmd));
+    if (raw->created_id().id)
+      clones.push_back(object_ref{ref.scene_name, raw->created_id()});
+  }
+  if (!clones.empty())
+    em->set_selection(std::move(clones));
+}
+
+void editor_shell::frame_selection(context& gs) {
+  auto view = element("scene.view");
+  if (!view)
+    return;
+  auto bounds = selection_world_bounds(gs, gs.editor_manager->selected_objects());
+  if (!bounds)
+    return;
+  float vw = float(view->get_as<int32_t>("__view_width"_key, 0));
+  float vh = float(view->get_as<int32_t>("__view_height"_key, 0));
+  auto [center, zoom] = frame_camera(*bounds, vw, vh, view->get_as<float>("camera_zoom"_key, 1.0f));
+  (*view)["camera_position"_key] = std::vector<float>{center.x, center.y};
+  (*view)["camera_zoom"_key] = zoom;
+}
+
+void editor_shell::new_scene(context& gs) {
+  if (!gs.scene_manager || !scene_name_.id)
+    return;
+  auto sc = gs.scene_manager->create(scene_name_);
+  auto lyr = dynamic::create_instance("genie"_key, "Layer"_key);
+  register_key_name(hash("Layer"), "Layer");
+  sc->add_layer(key_t{"Layer"}, lyr);
+  gs.scene_manager->add(scene_name_, sc);
+  scene_path_.clear();
+  gs.editor_manager->clear_selection();
+  gs.editor_manager->clear_history();
+}
+
+bool editor_shell::save_scene(context& gs, const std::string& path) {
+  try {
+    std::error_code ec;
+    std::filesystem::create_directories((gs.resource_dir / path).parent_path(), ec);
+    gs.scene_manager->save(scene_name_, path);
+    scene_path_ = path;
+    return true;
+  } catch (const std::exception& e) {
+    if (auto status = element("menu.status"))
+      (*status)["text"_key] = std::string("Save failed: ") + e.what();
+    return false;
+  }
+}
+
+bool editor_shell::open_scene(context& gs, const std::string& path) {
+  try {
+    gs.scene_manager->load(path, scene_name_);
+    scene_path_ = path;
+    gs.editor_manager->clear_selection();
+    gs.editor_manager->clear_history();
+    return true;
+  } catch (const std::exception& e) {
+    if (auto status = element("menu.status"))
+      (*status)["text"_key] = std::string("Open failed: ") + e.what();
+    return false;
+  }
+}
+
+// ── Open/Save dialog ─────────────────────────────────────────────────────────
+
+void editor_shell::show_dialog(context& gs, bool save) {
+  close_dialog();
+  dialog_save_ = save;
+  dialog_root_ = internal_root_key_ + "_dialog";
+
+  std::string scene_name = lookup_registered_key_name(scene_name_.id).value_or("scene");
+  std::string initial = scene_path_.empty() ? "scenes/" + scene_name + ".scene" : scene_path_;
+  auto files = list_scene_files(gs.resource_dir);
+
+  children_builder list;
+  for (size_t i = 0; i < files.size(); ++i)
+    list.add(
+        "f" + std::to_string(i),
+        "\"type\":\"Selectable\",\"label\":" + q(files[i]) + ",\"selected\":" + (files[i] == initial ? "true" : "false"));
+  if (files.empty())
+    list.add("none", "\"type\":\"Label\",\"text\":\"No .scene files in the project yet.\"");
+
+  children_builder buttons;
+  buttons.add("ok", "\"type\":\"Button\",\"label\":" + q(save ? "&Save" : "&Open") + ",\"width\":90,\"shortcut\":\"Enter\"")
+      .add("cancel", "\"type\":\"Button\",\"label\":\"&Cancel\",\"width\":90,\"shortcut\":\"Esc\"");
+  children_builder vbox;
+  vbox.add("hint", "\"type\":\"Label\",\"text\":\"Scene file (relative to the project folder):\"")
+      .add("path", "\"type\":\"InputText\",\"label\":\"##path\",\"value\":" + q(initial) + ",\"width\":-1")
+      .add("files", "\"type\":\"VerticalLayout\",\"height\":200,\"scroll\":true," + list.str())
+      .add("buttons", "\"type\":\"HorizontalLayout\",\"spacing\":8.0," + buttons.str());
+  children_builder root;
+  root.add("vbox", "\"type\":\"VerticalLayout\"," + vbox.str());
+  std::string json = "{\"type\":\"Window\",\"title\":" + q(save ? "Save Scene As" : "Open Scene") +
+      ",\"modal\":true,\"closable\":true,\"width\":460,\"height\":340," + root.str() + "}";
+
+  auto tree = wish::import_json(json);
+  auto ids = stamp_ids(ctx(), tree);
+  for (auto& [path, id] : ids)
+    dialog_ids_.push_back(std::to_string(id));
+  auto bind_dialog = [&](const std::string& path, action act, std::string arg = {}) {
+    if (auto it = ids.find(path); it != ids.end())
+      actions_[it->second] = bound_action{act, std::move(arg)};
+  };
+  bind_dialog("", action::dialog_cancel); // the Window's own close ("closed")
+  bind_dialog("vbox.buttons.ok", action::dialog_confirm);
+  bind_dialog("vbox.buttons.cancel", action::dialog_cancel);
+  for (size_t i = 0; i < files.size(); ++i)
+    bind_dialog("vbox.files.f" + std::to_string(i), action::dialog_pick, files[i]);
+
+  auto root_elem = tree[""];
+  sess().ui_objects.merge(std::move(tree), dialog_root_);
+  (*root_elem)["__path__"_key] = dialog_root_;
+  auto& s = sess();
+  s.top_level_objects[key_t{dialog_root_}] = root_elem;
+  s.top_level_handlers[key_t{dialog_root_}] = this;
+}
+
+void editor_shell::close_dialog() {
+  if (dialog_root_.empty())
+    return;
+  for (auto& id : dialog_ids_)
+    actions_.erase(std::stoull(id));
+  dialog_ids_.clear();
+  remove_objects_at(dialog_root_);
+  dialog_root_.clear();
+}
+
+// ── Registration ─────────────────────────────────────────────────────────────
+
+void register_editor_shell() {
+  auto proto = dynamic_ptr{"EditorShell"_key, {}};
+  proto->addField(
+      "scene"_key,
+      field{
+          std::string{},
+          attr<DisplayName>("Scene"),
+          attr<Description>("Name of the loaded scene the workspace edits (Scene view, Hierarchy, "
+                            "Navigation)."),
+          attr<Category>("Content")});
+  proto->addMethod(
+      "__setter"_key,
+      method{[](dynamic& s, const dynamic& p) -> dynamic { return static_cast<editor_shell&>(s).on_set(p); }});
+  // Runs before bison clear()s the session's object table on disconnect:
+  // forwards to each panel's own "__destruct" hook while that table is
+  // still intact (the panels are not in it themselves -- the shell owns
+  // them), e.g. so InspectorWindow can erase its nested object_inspectors'
+  // entries safely (see inspector_window's registration).
+  proto->addMethod(
+      "__destruct"_key, method{[](dynamic& self, const dynamic&) -> dynamic {
+        static_cast<editor_shell&>(self).destruct_panels();
+        return dynamic{};
+      }});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("EditorShell"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("The editor's docked workspace: menu bar, toolbar, Scene view and the "
+                        "Hierarchy/Inspector/Assets/Navigation panels in a default dock layout. "
+                        "See spec/21_editor_ux/DESIGN.md."));
+  dynamic::addClass(
+      "genie"_key, std::move(proto), key_t{0U}, dynamic::make_factory<editor_shell>("genie"_key, "EditorShell"_key));
+}
+
+} // namespace bdg::genie

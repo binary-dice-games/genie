@@ -81,6 +81,21 @@ bool editor_manager::can_undo() const {
   return !undo_stack_.rlock()->empty();
 }
 
+std::string editor_manager::undo_description() const {
+  auto lp = undo_stack_.rlock();
+  return lp->empty() ? std::string{} : lp->back()->description();
+}
+
+std::string editor_manager::redo_description() const {
+  auto lp = redo_stack_.rlock();
+  return lp->empty() ? std::string{} : lp->back()->description();
+}
+
+void editor_manager::clear_history() {
+  undo_stack_.wlock()->clear();
+  redo_stack_.wlock()->clear();
+}
+
 bool editor_manager::can_redo() const {
   return !redo_stack_.rlock()->empty();
 }

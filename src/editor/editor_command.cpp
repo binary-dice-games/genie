@@ -207,6 +207,75 @@ std::string remove_object_command::description() const {
   return "Remove Object";
 }
 
+// ── duplicate_object_command ─────────────────────────────────────────────────
+
+namespace {
+
+/// @brief Gives @p obj and every descendant a fresh stable id.
+void assign_fresh_ids(object& obj) {
+  obj["id"_key] = rmi::shared::generate_id();
+  if (auto* cf = obj.findField<dynamic_ptr>("children"_key); cf && *cf)
+    (*cf)->forEachChild<object>([](key_t, object& child) { assign_fresh_ids(child); });
+}
+
+} // namespace
+
+duplicate_object_command::duplicate_object_command(object_ref source, object_location location)
+    : source_(source), location_(std::move(location)), new_key_(rmi::shared::generate_id()) {}
+
+void duplicate_object_command::redo(context& ctx) {
+  auto* lyr = resolve_layer(ctx, source_.scene_name, location_.layer_key);
+  if (!lyr)
+    return;
+  if (!clone_) {
+    auto* src = resolve_object(ctx, source_);
+    if (!src)
+      return;
+    clone_ = src->clone_ptr();
+    auto* copy = dynamic_cast<object*>(clone_.get());
+    if (!copy) {
+      clone_ = bison::dynamic_ptr{nullptr};
+      return;
+    }
+    assign_fresh_ids(*copy);
+    (*copy)["name"_key] = src->get_as<std::string>("name"_key, std::string{}) + " (1)";
+    created_id_ = copy->id();
+  }
+  if (location_.parent_object) {
+    auto* parent_obj = resolve_object(ctx, *location_.parent_object);
+    if (!parent_obj)
+      return;
+    parent_obj->add_child(new_key_, clone_);
+  } else {
+    lyr->add_object(new_key_, clone_);
+  }
+  if (ctx.scene_manager)
+    if (auto sc = ctx.scene_manager->find(source_.scene_name))
+      attach_object(*sc, *lyr, *static_cast<object*>(clone_.get()));
+}
+
+void duplicate_object_command::undo(context& ctx) {
+  if (!clone_)
+    return;
+  auto* lyr = resolve_layer(ctx, source_.scene_name, location_.layer_key);
+  if (!lyr)
+    return;
+  evict_from_quad_tree(*lyr, *static_cast<object*>(clone_.get()));
+  if (location_.parent_object) {
+    if (auto* parent_obj = resolve_object(ctx, *location_.parent_object))
+      remove_collection_entry(*parent_obj, "children"_key, new_key_);
+  } else {
+    remove_collection_entry(*lyr, "objects"_key, new_key_);
+  }
+  if (ctx.scene_manager)
+    if (auto sc = ctx.scene_manager->find(source_.scene_name))
+      sc->reindex_objects();
+}
+
+std::string duplicate_object_command::description() const {
+  return "Duplicate Object";
+}
+
 // ── reparent_object_command ──────────────────────────────────────────────────
 
 reparent_object_command::reparent_object_command(object_ref target, key_t old_parent_layer,
