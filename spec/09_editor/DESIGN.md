@@ -2,6 +2,11 @@
 
 See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
+The editor's look and workflow (docked shell, TreeNode hierarchy, inspector
+restyle, icons) are being redesigned in
+[../21_editor_ux/DESIGN.md](../21_editor_ux/DESIGN.md); sections here that it
+supersedes are updated as its plan steps land.
+
 ## 1. Overview
 
 `src/editor/` is a Unity/Godot-style game editor for genie: a Hierarchy
