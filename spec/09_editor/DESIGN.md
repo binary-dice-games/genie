@@ -884,6 +884,38 @@ material's `"image"` field via `inspector_window::on_material_image_dropped()`
 excluded from the flat listing — they're atlas-internal data, not
 independently browsable assets.
 
+### Tile-size slider
+
+The size slider fires `changed` on every drag step. `on_event()` calls
+`resize_tiles()`, which restyles the existing tile widgets (kept in
+`tiles_`); it does not call `rebuild_view()`. Recreating every Image per
+step made the thumbnails flicker and the slider hard to drag.
+
+### Drag source on an Image
+
+A tile's Image carries `drag_type`/`drag_payload`. Images have no ImGui
+ID, so wish's `handle_drag_drop()` passes
+`ImGuiDragDropFlags_SourceAllowNullID`; without it ImGui asserts on the
+first click of a texture tile.
+
+## 6b. Log panel
+
+`src/logging/genie_log.hpp` is a process-wide, thread-safe ring buffer
+(`kLogCapacity` = 5000 entries) of `log_entry` {seq, time, `log_level`
+(debug/info/warning/error), component, message}. Any subsystem writes with
+`log_info("physics", "...")` etc. (well-known component tags `kLogPhysics`,
+`kLogRendering`, `kLogAssets`, ...; free-form strings work). It never
+throws and takes no session lock, so asset-decode and render threads may
+call it. Warnings and errors also go to stderr.
+
+`log_window` ("LogWindow", docked next to Assets/Navigation, Window > Log)
+shows the newest 500 matching entries as a colored table with filters for
+minimum level, component and message text, a Clear button and a Follow
+(auto-scroll) checkbox. The log is outside any session, so the panel polls:
+`server::pump_editor_events()` sends `"on_editor_log"` to every session when
+`log_sequence()` advanced, at most every `kLogRefreshInterval` (100 ms), and
+the panel rebuilds its rows. Filter changes rebuild directly.
+
 ## 7. wish-level UI primitives added for the editor
 
 Four capabilities the editor needed didn't exist in wish before and were

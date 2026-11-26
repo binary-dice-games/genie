@@ -1,0 +1,179 @@
+// MIT License © 2026 Binary Dice Games
+
+#include <gtest/gtest.h>
+
+#include "src/editor/log_window.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/server/genie_context.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
+
+#include <ui/ui_element.hpp>
+
+#include "src/rmi/rmi.hpp"
+
+#include <algorithm>
+#include <optional>
+#include <string>
+#include <vector>
+
+using namespace bdg::bison;
+using namespace bdg::bison::rmi;
+
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace bison = bdg::bison;
+namespace test = bdg::genie::test;
+
+namespace {
+
+// A LogWindow instantiated over RMI against a headless genie::server, like
+// AssetWindowTest. The log is process-wide, so every test clears it first.
+class LogWindowTest : public test::GenieSessionTest {
+  using proxy_t = bison::rmi::proxy::dynamic;
+
+ protected:
+  void SetUp() override {
+    genie::log_clear();
+    test::GenieSessionTest::SetUp();
+  }
+  void TearDown() override {
+    proxy_.reset();
+    test::GenieSessionTest::TearDown();
+  }
+
+  void instantiate_window() {
+    proxy_.emplace(client_->instantiate("genie"_key, "LogWindow"_key).get());
+    ASSERT_TRUE(proxy_->valid());
+    root_ = test::find_form_root(ctx_->ui_objects);
+    ASSERT_FALSE(root_.empty());
+  }
+
+  bison::key_t widget_id(const std::string& path) const {
+    auto it = ctx_->ui_objects.find(root_ + "." + path);
+    if (it == ctx_->ui_objects.end() || !it->second)
+      return bison::key_t{};
+    return (*it->second)["__wish_id"_key].as<bison::key_t>();
+  }
+
+  void fire(const std::string& widget_path, bison::key_t event_name,
+            dynamic payload = dynamic{}) {
+    auto id = widget_id(widget_path);
+    auto h = ctx_->top_level_handlers.find(root_);
+    ASSERT_NE(h, ctx_->top_level_handlers.end());
+    h->second->on_event(id, event_name, std::move(payload));
+  }
+
+  // Asks the panel to pick up new log entries, as the server pump does.
+  void notify_log() {
+    ctx_->event_manager->send(genie::log_window::kLogEventChannel,
+                              bison::key_t{0U}, nullptr);
+    ctx_->event_manager->dispatch({genie::log_window::kLogEventChannel});
+  }
+
+  // Message texts of the rows currently shown, in table order.
+  std::vector<std::string> shown_messages() const {
+    std::vector<std::pair<size_t, std::string>> rows;
+    const std::string prefix = root_ + ".vbox.table.r";
+    const std::string suffix = ".c3";
+    for (const auto& [path, elem] : ctx_->ui_objects) {
+      if (!elem || path.rfind(prefix, 0) != 0 ||
+          path.size() < suffix.size() ||
+          path.compare(path.size() - suffix.size(), suffix.size(), suffix) !=
+              0)
+        continue;
+      size_t index = std::stoul(path.substr(
+          prefix.size(), path.size() - prefix.size() - suffix.size()));
+      rows.emplace_back(index, elem->get_as<std::string>("text"_key, ""));
+    }
+    std::sort(rows.begin(), rows.end());
+    std::vector<std::string> out;
+    for (auto& r : rows)
+      out.push_back(r.second);
+    return out;
+  }
+
+  std::optional<proxy_t> proxy_;
+  std::string root_;
+};
+
+} // namespace
+
+TEST_F(LogWindowTest, ShowsExistingEntriesAtInfoAndAbove) {
+  genie::log_debug("physics", "hidden debug");
+  genie::log_info("physics", "visible info");
+  genie::log_error("assets", "visible error");
+  instantiate_window();
+  EXPECT_EQ(shown_messages(),
+            (std::vector<std::string>{"visible info", "visible error"}));
+}
+
+TEST_F(LogWindowTest, NewEntriesAppearAfterTheLogEvent) {
+  instantiate_window();
+  ASSERT_TRUE(shown_messages().empty());
+  genie::log_warning("rendering", "late warning");
+  notify_log();
+  EXPECT_EQ(shown_messages(), std::vector<std::string>{"late warning"});
+}
+
+TEST_F(LogWindowTest, LevelComboFiltersByMinimumLevel) {
+  genie::log_debug("physics", "d");
+  genie::log_warning("physics", "w");
+  instantiate_window();
+  dynamic payload;
+  payload["value"_key] = int32_t{0}; // Debug
+  fire("vbox.toolbar.level", "changed"_key, std::move(payload));
+  EXPECT_EQ(shown_messages().size(), 2u);
+  dynamic errors;
+  errors["value"_key] = int32_t{3}; // Error
+  fire("vbox.toolbar.level", "changed"_key, std::move(errors));
+  EXPECT_TRUE(shown_messages().empty());
+}
+
+TEST_F(LogWindowTest, ComponentComboFiltersByComponent) {
+  genie::log_info("physics", "p");
+  genie::log_info("assets", "a");
+  instantiate_window();
+  // Items are "All" then the sorted components: assets, physics.
+  dynamic payload;
+  payload["value"_key] = int32_t{2};
+  fire("vbox.toolbar.component", "changed"_key, std::move(payload));
+  EXPECT_EQ(shown_messages(), std::vector<std::string>{"p"});
+}
+
+TEST_F(LogWindowTest, SearchFiltersByMessageText) {
+  genie::log_info("scene", "saved level1");
+  genie::log_info("scene", "opened level2");
+  instantiate_window();
+  dynamic payload;
+  payload["value"_key] = std::string{"OPENED"};
+  fire("vbox.toolbar.search", "changed"_key, std::move(payload));
+  EXPECT_EQ(shown_messages(), std::vector<std::string>{"opened level2"});
+}
+
+TEST_F(LogWindowTest, ClearButtonEmptiesTheLogAndTheTable) {
+  genie::log_info("scene", "x");
+  instantiate_window();
+  ASSERT_EQ(shown_messages().size(), 1u);
+  fire("vbox.toolbar.btn_clear", "clicked"_key);
+  EXPECT_TRUE(shown_messages().empty());
+  EXPECT_TRUE(genie::log_snapshot({}).empty());
+}
+
+TEST_F(LogWindowTest, FollowCheckboxTogglesTableAutoScroll) {
+  instantiate_window();
+  dynamic payload;
+  payload["value"_key] = false;
+  fire("vbox.toolbar.follow", "changed"_key, std::move(payload));
+  auto it = ctx_->ui_objects.find(root_ + ".vbox.table");
+  ASSERT_NE(it, ctx_->ui_objects.end());
+  EXPECT_FALSE(it->second->get_as<bool>("auto_scroll"_key, true));
+}
+
+TEST_F(LogWindowTest, OnlyTheNewestRowsAreKept) {
+  for (size_t i = 0; i < genie::log_window::kMaxRows + 20; ++i)
+    genie::log_info("scene", std::to_string(i));
+  instantiate_window();
+  auto shown = shown_messages();
+  ASSERT_EQ(shown.size(), genie::log_window::kMaxRows);
+  EXPECT_EQ(shown.back(), std::to_string(genie::log_window::kMaxRows + 19));
+}

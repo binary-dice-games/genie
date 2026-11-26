@@ -9,6 +9,8 @@
 #include "src/editor/editor_ui_util.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/log_window.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
@@ -318,6 +320,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("inspector", menu_item("&Inspector", {}, wish_icon("tune")))
       .add("assets", menu_item("&Assets", {}, wish_icon("folder")))
       .add("navigation", menu_item("&Navigation", {}, genie_icon("navigation")))
+      .add("log", menu_item("&Log", {}, wish_icon("document")))
       .add("sep", kSeparator)
       .add("reset", menu_item("&Reset Layout", {}, wish_icon("refresh")));
 
@@ -389,7 +392,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "right",
           0.30f,
           area({"inspector"}),
-          split("down", 0.30f, area({"assets", "navigation"}, "assets"), area({"scene"}))));
+          split("down", 0.30f, area({"log", "navigation", "assets"}, "assets"), area({"scene"}))));
   children_builder layout;
   layout.add("root", tree);
 
@@ -423,6 +426,7 @@ void editor_shell::on_init() {
   inspector_ = make_panel<inspector_window>("InspectorWindow"_key, "inspector");
   assets_ = make_panel<asset_window>("AssetWindow"_key, "assets");
   navigation_ = make_panel<nav_mesh_editor_window>("NavMeshEditorWindow"_key, "navigation");
+  log_ = make_panel<log_window>("LogWindow"_key, "log");
   panel_paths_["scene"] = internal_root_key_ + "_scene";
 
   auto tree = wish::import_json(build_layout_json(gs));
@@ -458,7 +462,7 @@ void editor_shell::on_init() {
     bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
     bind("scene.bar.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
   }
-  for (const char* p : {"scene", "hierarchy", "inspector", "assets", "navigation"})
+  for (const char* p : {"scene", "hierarchy", "inspector", "assets", "navigation", "log"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
   int cat_index = 0;
@@ -502,7 +506,8 @@ void editor_shell::on_init() {
 
 void editor_shell::destruct_panels() {
   for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(inspector_.get()),
-                         static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get())})
+                         static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get()),
+                         static_cast<dynamic*>(log_.get())})
     if (panel && panel->findMethod("__destruct"_key))
       panel->call("__destruct"_key, dynamic{});
 }
@@ -891,8 +896,10 @@ bool editor_shell::save_scene(context& gs, const std::string& path) {
     std::filesystem::create_directories((gs.resource_dir / path).parent_path(), ec);
     gs.scene_manager->save(scene_name_, path);
     scene_path_ = path;
+    log_info(kLogScene, "saved scene " + path);
     return true;
   } catch (const std::exception& e) {
+    log_error(kLogScene, "save failed: " + path + ": " + e.what());
     if (auto status = element("menu.status"))
       (*status)["text"_key] = std::string("Save failed: ") + e.what();
     return false;
@@ -905,8 +912,10 @@ bool editor_shell::open_scene(context& gs, const std::string& path) {
     scene_path_ = path;
     gs.editor_manager->clear_selection();
     gs.editor_manager->clear_history();
+    log_info(kLogScene, "opened scene " + path);
     return true;
   } catch (const std::exception& e) {
+    log_error(kLogScene, "open failed: " + path + ": " + e.what());
     if (auto status = element("menu.status"))
       (*status)["text"_key] = std::string("Open failed: ") + e.what();
     return false;

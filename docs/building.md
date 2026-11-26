@@ -178,6 +178,11 @@ involved.
 
 ## WebAssembly (browser build)
 
+> **VS Code:** `.vscode/settings.json` sets `cmake.useCMakePresets` to
+> `never`, so the CMake panel uses kits for native builds. The `wasm`
+> presets (`CMakePresets.json`) are not offered there; build them from a
+> terminal with the commands below (emsdk activated in that shell).
+
 The whole `genie` app -- server and client -- also builds to WebAssembly
 with [Emscripten](https://emscripten.org) and runs inside a browser tab, no
 native process behind it (`spec/20_webassembly/DESIGN.md`). It renders with
@@ -265,6 +270,26 @@ blank, clicks and types into it, and fails on any abort or page error.
 **Not in the browser build:** video playback (no FFmpeg), the C ABI and
 its bindings, automation (`get_tree`/`screenshot`), remote RMI transports,
 and `--renderer sdl3_gpu`/`web_deferred`.
+
+## Pushing changes to main
+
+`main` is updated through pull requests, not direct pushes. Before pushing,
+run the native tests and, if you touched shared code, the wasm ones (see
+above):
+
+```sh
+cmake --build build && ctest --test-dir build
+git switch -c <topic-branch>
+git add <files> && git commit
+git push -u origin <topic-branch>
+gh pr create --base main
+```
+
+If the change also needs a new `extern/bison` commit, commit and push it in
+the bison repository first, then check out that SHA in `extern/bison` and
+commit the updated submodule pointer here (never commit inside the
+submodule checkout itself), so the pointer exists on the remote when the PR
+is pushed.
 
 ## Video playback
 

@@ -394,6 +394,7 @@ void asset_window::rebuild_view(context& gs) {
     gs.ui_objects.erase(old_path);
   dynamic_widget_paths_.clear();
   folder_targets_.clear();
+  tiles_.clear();
 
   // Every folder: each entry's folder and all of its ancestors.
   std::set<std::string> folders{""};
@@ -511,6 +512,7 @@ void asset_window::rebuild_view(context& gs) {
     (*box)["children"_key] = box_children;
     box->refresh_children_order();
     (*children)[static_cast<size_t>(ti++)] = dynamic_ptr{box};
+    tiles_.push_back({box, thumb, caption, caption_text});
   };
 
   const std::string needle = lowercase(filter_);
@@ -556,6 +558,17 @@ void asset_window::rebuild_view(context& gs) {
   grid_ptr_->refresh_children_order();
 }
 
+void asset_window::resize_tiles() {
+  const int32_t tile = std::clamp(tile_size_, 24, 256);
+  const size_t caption_chars = static_cast<size_t>(std::max(5, (tile + 4) / 9));
+  for (auto& t : tiles_) {
+    (*t.box)["width"_key] = static_cast<float>(tile + 12);
+    (*t.thumb)["width"_key] = tile;
+    (*t.thumb)["height"_key] = tile;
+    (*t.caption)["text"_key] = ellipsize(t.caption_text, caption_chars);
+  }
+}
+
 // ── Event routing ─────────────────────────────────────────────────────────────
 
 void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& payload) {
@@ -583,7 +596,7 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
     rebuild_view(gs);
   } else if (widget_id == size_id_ && event_name == "changed"_key) {
     tile_size_ = payload.get_as<int32_t>("value"_key, tile_size_);
-    rebuild_view(gs);
+    resize_tiles();
   }
 }
 

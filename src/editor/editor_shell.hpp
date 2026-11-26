@@ -44,11 +44,12 @@ class hierarchy_window;
 class inspector_window;
 class asset_window;
 class nav_mesh_editor_window;
+class log_window;
 
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 1;
+inline constexpr int32_t kEditorDockLayoutVersion = 2;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -95,6 +96,9 @@ class editor_shell : public wish::form {
   }
   nav_mesh_editor_window* navigation() const {
     return navigation_.get();
+  }
+  log_window* log() const {
+    return log_.get();
   }
   /// @}
 
@@ -175,6 +179,7 @@ class editor_shell : public wish::form {
   std::shared_ptr<inspector_window> inspector_;
   std::shared_ptr<asset_window> assets_;
   std::shared_ptr<nav_mesh_editor_window> navigation_;
+  std::shared_ptr<log_window> log_;
   std::map<std::string, std::string> panel_paths_;
   std::map<uint64_t, bound_action> actions_; ///< wish id -> action
   std::map<std::string, uint64_t> path_ids_; ///< relative path -> wish id

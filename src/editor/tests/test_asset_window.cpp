@@ -277,6 +277,24 @@ TEST_F(AssetWindowTest, TileSizeSliderResizesThumbnails) {
   EXPECT_EQ(thumb->get_as<int32_t>("width"_key, 0), 100);
 }
 
+// Dragging the slider fires `changed` every step; the tiles must be resized
+// in place (not recreated), or the thumbnails flicker while dragging.
+TEST_F(AssetWindowTest, TileSizeSliderKeepsTheSameWidgets) {
+  write_file("tex.png");
+  instantiate_window();
+  auto before = find_thumb_for("tex.png");
+  ASSERT_TRUE(before);
+  for (int32_t size : {70, 80, 90}) {
+    dynamic payload;
+    payload["value"_key] = size;
+    fire("vbox.toolbar.size", "changed"_key, std::move(payload));
+  }
+  auto after = find_thumb_for("tex.png");
+  ASSERT_TRUE(after);
+  EXPECT_EQ(after.get(), before.get());
+  EXPECT_EQ(after->get_as<int32_t>("width"_key, 0), 90);
+}
+
 TEST_F(AssetWindowTest, EngineIconFoldersAreNotListed) {
   write_file("genie/icons/light.png");
   write_file("res/icons/x.png");

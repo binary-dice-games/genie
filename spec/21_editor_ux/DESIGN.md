@@ -127,10 +127,11 @@ DockSpaceViewport "genie_editor"            (id stable; holds imgui.ini state)
 ├─ Window "Inspector"  → InspectorWindow (§6)
 ├─ Window "Assets"     → AssetWindow     (§7)
 ├─ Window "Navigation" → NavMeshEditorWindow (§8)
+├─ Window "Log"        → LogWindow (spec/09_editor/DESIGN.md §6b)
 └─ DockLayout version N
      DockSplit left 0.20 ─ DockArea "Hierarchy"
        DockSplit right 0.27 ─ DockArea "Inspector"
-         DockSplit down 0.28 ─ DockArea "Assets\nNavigation" (Assets focused)
+         DockSplit down 0.28 ─ DockArea "Assets\nNavigation\nLog" (Assets focused)
            DockArea "Scene"
 ```
 

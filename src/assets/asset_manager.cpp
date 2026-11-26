@@ -2,6 +2,7 @@
 /// @file asset_manager.cpp
 /// @brief Registers and implements the async asset loader.
 #include "src/assets/asset_manager.hpp"
+#include "src/logging/genie_log.hpp"
 
 #include "src/scene/ref_param.hpp"
 
@@ -99,6 +100,10 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
             new_state = ok ? "loaded"_key : "failed"_key;
             (*asset_to_update)["state"_key] = new_state;
           }
+          if (ok)
+            log_debug(kLogAssets, "loaded " + resolved_path.string());
+          else
+            log_error(kLogAssets, "failed to load " + resolved_path.string());
           if (auto sess = weak_session.lock()) {
             auto lock = wish::context_wlock{*sess};
             lock->dirty.store(wish::kDirtySettleFrames, std::memory_order_release);

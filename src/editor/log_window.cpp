@@ -1,0 +1,289 @@
+// MIT License © 2026 Binary Dice Games
+/// @file log_window.cpp
+/// @brief Implementation of the editor's Log panel.
+
+#include "src/editor/log_window.hpp"
+
+#include "src/editor/editor_icons.hpp"
+#include "src/editor/editor_ui_util.hpp"
+#include "src/server/genie_context.hpp"
+#include "src/rmi/shared/ids.hpp"
+
+#include <ui/ui_importer.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <ctime>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+namespace wish = bdg::wish;
+
+namespace {
+
+template <typename Element>
+key_t wish_id_of(const Element& element) {
+  return element->template as<key_t>("__wish_id"_key);
+}
+
+// Unpositioned, so it docks: EditorShell's DockLayout places it.
+constexpr const char* kLogWindowLayout = R"({
+  "type": "Window", "title": "Log", "width": 640, "height": 220,
+  "children": {
+    "vbox": { "type": "VerticalLayout", "children": {
+      "toolbar": { "type": "HorizontalLayout", "spacing": 4.0, "order": 0, "children": {
+        "btn_clear": { "type": "Button", "label": "", "tooltip": "Clear", "order": 0 },
+        "level": { "type": "Combo", "label": "##level", "items": "Debug\nInfo\nWarning\nError",
+                   "value": 1, "width": 90, "tooltip": "Minimum level", "order": 1 },
+        "component": { "type": "Combo", "label": "##component", "items": "All",
+                       "value": 0, "width": 120, "tooltip": "Component", "order": 2 },
+        "search": { "type": "InputText", "label": "##search", "hint": "Search",
+                    "width": 200, "order": 3 },
+        "spring": { "type": "Spring", "order": 4 },
+        "follow": { "type": "Checkbox", "label": "Follow", "value": true,
+                    "tooltip": "Scroll to the newest entry", "order": 5 }
+      } },
+      "table": { "type": "Table", "id": "##log_table", "columns": 4,
+        "flags": "Resizable|RowBg|BordersInnerV|ScrollX|ScrollY", "headers": true,
+        "height": -1, "outer_height": -1, "auto_scroll": true, "order": 1, "children": {
+        "c0": { "type": "TableColumn", "label": "Time", "flags": "WidthFixed", "init_width": 110 },
+        "c1": { "type": "TableColumn", "label": "Level", "flags": "WidthFixed", "init_width": 64 },
+        "c2": { "type": "TableColumn", "label": "Component", "flags": "WidthFixed", "init_width": 90 },
+        "c3": { "type": "TableColumn", "label": "Message", "flags": "WidthStretch" }
+      } }
+    } }
+  }
+})";
+
+const char* level_color(log_level level) {
+  switch (level) {
+  case log_level::debug:
+    return "#8A909A";
+  case log_level::info:
+    return "#C8CCD4";
+  case log_level::warning:
+    return "#E5C07B";
+  case log_level::error:
+    return "#E06C75";
+  }
+  return "#C8CCD4";
+}
+
+std::string format_time(std::int64_t time_ms) {
+  const std::time_t secs = static_cast<std::time_t>(time_ms / 1000);
+  std::tm tm_local{};
+#if defined(_WIN32)
+  localtime_s(&tm_local, &secs);
+#else
+  localtime_r(&secs, &tm_local);
+#endif
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "%02d:%02d:%02d.%03d", tm_local.tm_hour,
+                tm_local.tm_min, tm_local.tm_sec,
+                static_cast<int>(time_ms % 1000));
+  return buf;
+}
+
+} // namespace
+
+// ── log_window ───────────────────────────────────────────────────────────────
+
+log_window::log_window(dynamic&& base) : form(std::move(base)) {}
+
+log_window::~log_window() {
+  if (!sync_ctx_)
+    return;
+  auto do_unsubscribe = [&](const context& gs) {
+    if (gs.event_manager)
+      gs.event_manager->unsubscribe(log_sub_);
+  };
+  // Not always "outside dispatch": see hierarchy_window::~hierarchy_window().
+  if (wish::detail::current_context) {
+    do_unsubscribe(
+        static_cast<const context&>(*wish::detail::current_context));
+  } else {
+    auto sess = wish::context_rlock{*sync_ctx_};
+    do_unsubscribe(static_cast<const context&>(*sess));
+  }
+}
+
+void log_window::on_init() {
+  internal_root_key_ = next_available_key("__form_log_window_");
+  auto tree = wish::import_json(kLogWindowLayout);
+
+  auto& c = ctx();
+  for (auto& [key, elem] : tree) {
+    key_t id = rmi::shared::generate_id();
+    c.put_object(id, elem);
+    elem["__wish_id"_key] = id;
+  }
+  window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
+
+  tree.with("vbox.toolbar.btn_clear", [&](const auto& e) {
+    btn_clear_id_ = wish_id_of(e);
+    (*e)["icon"_key] = wish_icon("delete");
+  });
+  tree.with("vbox.toolbar.level", [&](const auto& e) {
+    level_id_ = wish_id_of(e);
+  });
+  tree.with("vbox.toolbar.component", [&](const auto& e) {
+    component_id_ = wish_id_of(e);
+    component_ptr_ = e;
+  });
+  tree.with("vbox.toolbar.search", [&](const auto& e) {
+    search_id_ = wish_id_of(e);
+  });
+  tree.with("vbox.toolbar.follow", [&](const auto& e) {
+    follow_id_ = wish_id_of(e);
+  });
+  tree.with("vbox.table", [&](const auto& e) { table_ptr_ = e; });
+
+  sess().ui_objects.merge(std::move(tree), internal_root_key_);
+
+  filter_.min_level = log_level::info;
+
+  auto& gs = static_cast<context&>(sess());
+  if (gs.event_manager) {
+    auto on_log = [this](const event&) {
+      auto sess_lock = wish::context_wlock{*sync_ctx_};
+      dispatch_scope scope{*sess_lock};
+      refresh(static_cast<context&>(*sess_lock), false);
+    };
+    log_sub_ = gs.event_manager->subscribe(kLogEventChannel, on_log);
+  }
+  refresh(gs, true);
+}
+
+// ── Log -> rows ──────────────────────────────────────────────────────────────
+
+void log_window::rebuild_component_items() {
+  auto components = log_components();
+  if (components == component_items_)
+    return;
+  component_items_ = std::move(components);
+  std::string items = "All";
+  int32_t selected = 0;
+  for (size_t i = 0; i < component_items_.size(); ++i) {
+    items += "\n" + component_items_[i];
+    if (component_items_[i] == filter_.component)
+      selected = static_cast<int32_t>(i) + 1;
+  }
+  (*component_ptr_)["items"_key] = items;
+  (*component_ptr_)["value"_key] = selected;
+}
+
+void log_window::refresh(context& gs, bool force) {
+  const std::uint64_t seq = log_sequence();
+  if (!force && !dirty_filter_ && seq == shown_seq_)
+    return;
+  shown_seq_ = seq;
+  dirty_filter_ = false;
+
+  auto& c = ctx();
+  for (key_t old_id : row_ids_)
+    c.objects.erase(old_id.id);
+  row_ids_.clear();
+  for (const auto& old_path : row_paths_)
+    gs.ui_objects.erase(old_path);
+  row_paths_.clear();
+
+  rebuild_component_items();
+
+  auto stamp = [&](const char* klass, const std::string& path) {
+    // ui_element_ptr::create() so the node has its registered C++ type.
+    wish::ui_element_ptr elem =
+        wish::ui_element_ptr::create("wish"_key, key_t{hash(klass)});
+    key_t id = rmi::shared::generate_id();
+    c.put_object(id, elem);
+    elem["__wish_id"_key] = id;
+    row_ids_.push_back(id);
+    gs.ui_objects[path] = elem;
+    row_paths_.push_back(path);
+    return elem;
+  };
+
+  auto* children_p = table_ptr_->findField<dynamic_ptr>("children"_key);
+  if (!children_p || !*children_p)
+    return;
+  dynamic_ptr children = *children_p;
+  children->clear(); // numeric (row) children only; columns stay.
+
+  const std::string base = internal_root_key_ + ".vbox.table";
+  auto entries = log_snapshot(filter_, kMaxRows);
+  for (size_t i = 0; i < entries.size(); ++i) {
+    const log_entry& e = entries[i];
+    const std::string row_path = base + ".r" + std::to_string(i);
+    auto row = stamp("TableRow", row_path);
+    auto cells = dynamic_ptr{key_t{0U}, {}};
+    const std::string texts[4] = {format_time(e.time_ms),
+                                  log_level_name(e.level), e.component,
+                                  e.message};
+    for (size_t col = 0; col < 4; ++col) {
+      auto cell = stamp("Label", row_path + ".c" + std::to_string(col));
+      (*cell)["text"_key] = texts[col];
+      (*cell)["text_color"_key] = std::string{level_color(e.level)};
+      (*cell)["order"_key] = static_cast<int32_t>(col);
+      (*cells)[col] = dynamic_ptr{cell};
+    }
+    (*row)["children"_key] = cells;
+    row->refresh_children_order();
+    (*children)[i] = dynamic_ptr{row};
+  }
+  table_ptr_->refresh_children_order();
+}
+
+// ── Event routing ────────────────────────────────────────────────────────────
+
+void log_window::on_event(key_t widget_id, key_t event_name,
+                          const dynamic& payload) {
+  auto sess = wish::context_wlock{*sync_ctx_};
+  dispatch_scope scope{*sess};
+  auto& gs = static_cast<context&>(*sess);
+
+  if (widget_id == window_id_ && event_name == "closed"_key) {
+    remove_internal_objects();
+    return;
+  }
+  if (widget_id == btn_clear_id_ && event_name == "clicked"_key) {
+    log_clear();
+    refresh(gs, true);
+  } else if (widget_id == level_id_ && event_name == "changed"_key) {
+    int32_t index = payload.get_as<int32_t>("value"_key, 1);
+    filter_.min_level = static_cast<log_level>(std::clamp(index, 0, 3));
+    dirty_filter_ = true;
+    refresh(gs, false);
+  } else if (widget_id == component_id_ && event_name == "changed"_key) {
+    int32_t index = payload.get_as<int32_t>("value"_key, 0);
+    filter_.component =
+        (index > 0 && static_cast<size_t>(index) <= component_items_.size())
+            ? component_items_[static_cast<size_t>(index) - 1]
+            : std::string{};
+    dirty_filter_ = true;
+    refresh(gs, false);
+  } else if (widget_id == search_id_ && event_name == "changed"_key) {
+    filter_.text = payload.get_as<std::string>("value"_key, std::string{});
+    dirty_filter_ = true;
+    refresh(gs, false);
+  } else if (widget_id == follow_id_ && event_name == "changed"_key) {
+    (*table_ptr_)["auto_scroll"_key] = payload.get_as<bool>("value"_key, true);
+  }
+}
+
+// ── registration ─────────────────────────────────────────────────────────────
+
+void register_log_window() {
+  auto proto = dynamic_ptr{"LogWindow"_key, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("LogWindow"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
+      "Scrolling engine log with level, component and text filters. See "
+      "spec/09_editor/DESIGN.md."));
+  dynamic::addClass(
+      "genie"_key,
+      std::move(proto),
+      key_t{0U},
+      dynamic::make_factory<log_window>("genie"_key, "LogWindow"_key));
+}
+
+} // namespace bdg::genie

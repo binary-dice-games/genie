@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -125,6 +126,10 @@ class server : public wish::server {
   /// @brief How often the event pump thread calls `pump_editor_events()`.
   static constexpr std::chrono::milliseconds kEditorPumpInterval{16};
 
+  /// @brief Minimum time between `"on_editor_log"` events, so a burst of
+  ///        log output costs the Log panel one rebuild per interval.
+  static constexpr std::chrono::milliseconds kLogRefreshInterval{100};
+
  protected:
   /**
    * @brief Returns the session's manager instance for genie's manager
@@ -151,6 +156,9 @@ class server : public wish::server {
   std::condition_variable pump_cv_;
   bool pump_stop_{false};
   bool pump_enabled_{true};
+  /// Pump-thread only: last log sequence announced to the Log panels.
+  std::uint64_t last_log_seq_sent_{0};
+  std::chrono::steady_clock::time_point last_log_event_{};
 };
 
 } // namespace bdg::genie

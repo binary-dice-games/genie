@@ -3,6 +3,8 @@
 /// @brief Registers and implements the per-session coroutine driver.
 #include "src/scripting/coroutine_manager.hpp"
 
+#include "src/logging/genie_log.hpp"
+
 #include <algorithm>
 #include <variant>
 
@@ -82,8 +84,16 @@ void coroutine_manager::step_all(float dt) {
     else
       ++idx;
 
-    if (thrown)
+    if (thrown) {
+      try {
+        std::rethrow_exception(thrown);
+      } catch (const std::exception& e) {
+        log_error(kLogScripting, std::string("coroutine threw: ") + e.what());
+      } catch (...) {
+        log_error(kLogScripting, "coroutine threw a non-standard exception");
+      }
       std::rethrow_exception(thrown);
+    }
   }
 }
 

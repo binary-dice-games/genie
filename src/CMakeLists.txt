@@ -171,6 +171,8 @@ add_library(genie_core STATIC
   events/event.hpp
   events/event_manager.hpp
   events/event_manager.cpp
+  logging/genie_log.hpp
+  logging/genie_log.cpp
   editor/scene_path.hpp
   editor/scene_path.cpp
   editor/editor_command.hpp
@@ -187,6 +189,8 @@ add_library(genie_core STATIC
   editor/asset_window.cpp
   editor/nav_mesh_editor_window.hpp
   editor/nav_mesh_editor_window.cpp
+  editor/log_window.hpp
+  editor/log_window.cpp
   editor/editor_icons.hpp
   editor/editor_icons.cpp
   scene/component.hpp

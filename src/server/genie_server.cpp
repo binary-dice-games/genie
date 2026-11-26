@@ -5,6 +5,8 @@
 
 #include "src/editor/editor_icons.hpp"
 
+#include "src/logging/genie_log.hpp"
+#include "src/editor/log_window.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <memory>
@@ -70,15 +72,29 @@ void server::pump_editor_events() {
     for (const auto& [id, holder] : *lp)
       sessions.push_back(holder);
   }
+  // The log is process-wide, not per session: tell every session's Log
+  // panel when it advanced (rate-limited, see kLogRefreshInterval).
+  const auto now = std::chrono::steady_clock::now();
+  const std::uint64_t log_seq = log_sequence();
+  const bool log_changed = log_seq != last_log_seq_sent_ &&
+                           now - last_log_event_ >= kLogRefreshInterval;
+  if (log_changed) {
+    last_log_seq_sent_ = log_seq;
+    last_log_event_ = now;
+  }
   for (const auto& sync_ctx : sessions) {
     event_manager_ptr em;
     {
       auto sess = wish::context_wlock{*sync_ctx};
       em = static_cast<context&>(*sess).event_manager;
     }
-    if (em)
-      em->dispatch(
-          {"on_editor_scene_changed"_key, "on_editor_select_object"_key});
+    if (!em)
+      continue;
+    if (log_changed)
+      em->send(log_window::kLogEventChannel, key_t{0U}, nullptr);
+    em->dispatch({"on_editor_scene_changed"_key,
+                  "on_editor_select_object"_key,
+                  log_window::kLogEventChannel});
   }
 }
 

@@ -1,0 +1,12 @@
+{
+  // Third-party zlib ships legacy DotZLib.csproj files that the C# extension
+  // cannot load; they are not part of the build, so keep them out of project
+  // discovery.
+  "dotnet.defaultSolution": "disable",
+  // CMakePresets.json only holds the WebAssembly presets; use kits for native
+  // builds instead of preset mode.
+  "cmake.useCMakePresets": "never",
+  "files.exclude": {
+    "**/extern/**/zlib/contrib/dotzlib": true
+  }
+}

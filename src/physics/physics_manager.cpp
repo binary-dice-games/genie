@@ -7,6 +7,8 @@
 #include <box2d/box2d.h>
 #include <box2d/math_functions.h>
 
+#include "src/logging/genie_log.hpp"
+
 #include "src/physics/physics_manager.hpp"
 
 #include "src/scene/layer.hpp"
@@ -567,6 +569,7 @@ struct physics_manager::impl {
     def.gravity = {0.0f, kDefaultGravityY};
     world_state state;
     state.world = b2CreateWorld(&def);
+    log_info(kLogPhysics, "created physics world for scene");
     return worlds.emplace(scene_name, std::move(state)).first->second;
   }
 

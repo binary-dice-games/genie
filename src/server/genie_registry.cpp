@@ -19,6 +19,7 @@
 #include "src/editor/editor_shell.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/log_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/editor/transform_toolbar.hpp"
 #include "src/events/event_manager.hpp"
@@ -115,6 +116,7 @@ void register_engine_classes() {
   register_transform_toolbar();
   register_asset_window();
   register_nav_mesh_editor_window();
+  register_log_window();
   register_editor_shell();
 
   // Viewport is a "wish"-namespace class with parent "Element"_key, so

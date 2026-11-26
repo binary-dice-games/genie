@@ -1,0 +1,1 @@
+genie_add_test(genie_logging_tests test_genie_log.cpp)

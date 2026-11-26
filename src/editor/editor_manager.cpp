@@ -5,6 +5,7 @@
 
 #include "src/editor/editor_command.hpp"
 #include "src/scene/scene.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
 
 #include <filesystem>
@@ -149,6 +150,7 @@ void editor_manager::play(context& ctx) {
   const auto state = current_play_state(ctx);
   if (state == play_state::playing)
     return;
+  log_info(kLogEditor, state == play_state::paused ? "resume play mode" : "enter play mode");
   if (state == play_state::editing && scene_manager_) {
     // Snapshot every loaded scene, so Stop can bring back the edit-time state.
     std::vector<std::pair<key_t, std::string>> snapshots;
@@ -162,7 +164,7 @@ void editor_manager::play(context& ctx) {
       try {
         scene_manager_->save(name, path);
       } catch (const std::exception& e) {
-        std::cerr << "[genie] play: cannot snapshot scene: " << e.what() << "\n";
+        log_error(kLogEditor, std::string("play: cannot snapshot scene: ") + e.what());
       }
     }
     *play_snapshots_.wlock() = std::move(snapshots);
@@ -193,6 +195,7 @@ void editor_manager::step(context& ctx) {
 }
 
 void editor_manager::stop(context& ctx) {
+  log_info(kLogEditor, "stop play mode");
   if (current_play_state(ctx) == play_state::editing)
     return;
   set_simulation(ctx, context::simulation_state::stopped);
@@ -204,7 +207,7 @@ void editor_manager::stop(context& ctx) {
       try {
         scene_manager_->load(path, name);
       } catch (const std::exception& e) {
-        std::cerr << "[genie] stop: cannot restore scene: " << e.what() << "\n";
+        log_error(kLogEditor, std::string("stop: cannot restore scene: ") + e.what());
       }
       std::error_code ec;
       std::filesystem::remove(ctx.resource_dir / path, ec);
@@ -321,6 +324,7 @@ transform_tool editor_manager::current_tool() const {
 }
 
 void editor_manager::set_debug_view(viewport_debug_view view) {
+  log_debug(kLogRendering, "viewport debug view -> " + std::to_string(static_cast<int>(view)));
   *debug_view_.wlock() = view;
 }
 

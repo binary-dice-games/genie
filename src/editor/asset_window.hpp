@@ -101,6 +101,19 @@ class asset_window : public wish::form {
   ///        `dynamic_widget_paths_`), and return it. Same helper shape as
   ///        `inspector_window::stamp_widget()`.
   wish::ui_element_ptr stamp_widget(context& gs, bison::key_t klass, const std::string& path);
+  /// @brief Resize the existing tiles to `tile_size_` in place. The size
+  ///        slider fires `changed` on every drag step; rebuilding every
+  ///        widget per step made the thumbnails flicker.
+  void resize_tiles();
+
+  /// One tile of the grid, kept so `resize_tiles()` can restyle it.
+  struct tile_widgets {
+    wish::ui_element_ptr box;
+    wish::ui_element_ptr thumb;
+    wish::ui_element_ptr caption;
+    std::string caption_text; ///< Untruncated caption.
+  };
+  std::vector<tile_widgets> tiles_;
 
   wish::ui_element_ptr grid_ptr_; ///< WrapLayout of tiles
   wish::ui_element_ptr folders_ptr_; ///< folder tree pane
