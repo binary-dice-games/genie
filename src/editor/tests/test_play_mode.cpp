@@ -1,0 +1,133 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/editor/editor_command.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/imgui/genie_ui_renderer.hpp"
+#include "src/math/field_vector_view.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/rigidbody_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_context.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
+
+#include <imgui/imgui_renderer.hpp>
+
+#include <chrono>
+#include <thread>
+
+using namespace bdg::bison;
+namespace bison = bdg::bison;
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace test = bdg::genie::test;
+
+namespace {
+
+// A "Demo" scene with one dynamic box (gravity pulls it along +y), driven
+// through the same per-frame entry point the render loop uses.
+class PlayModeTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    host_.start();
+    gs_ = host_.ctx;
+    ASSERT_NE(gs_, nullptr);
+    auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    auto box = genie::object::create("Box");
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(0.0f, 0.0f);
+    box->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+    (*rb)["body_type"_key] = "Dynamic"_key;
+    box->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
+    lyr->add_object("box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+    auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+    gs_->scene_manager->add("Demo"_key, sc);
+    box_ = genie::object_ref{"Demo"_key, box->id()};
+  }
+
+  void TearDown() override {
+    host_.stop();
+  }
+
+  // A few real frames, ~20 ms apart (the managers step by wall clock).
+  void frames(int n) {
+    for (int i = 0; i < n; ++i) {
+      genie::update_session(renderer_, *gs_);
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+  }
+
+  float box_y() {
+    auto* obj = genie::resolve_object(*gs_, box_);
+    if (!obj)
+      return -1e9f;
+    auto* pose = obj->find_component("PoseComponent"_key);
+    return static_cast<genie::vec2>(genie::vec2_field_view((*pose)["position"_key])).y;
+  }
+
+  test::session_host host_{std::make_unique<wish::null_renderer>()};
+  genie::context* gs_ = nullptr;
+  wish::imgui_renderer renderer_;
+  genie::object_ref box_{};
+};
+
+} // namespace
+
+TEST_F(PlayModeTest, AGameWithoutTheEditorAlwaysSimulates) {
+  frames(6);
+  EXPECT_GT(std::abs(box_y()), 0.01f);
+  EXPECT_EQ(gs_->editor_manager->current_play_state(*gs_), genie::editor_manager::play_state::playing);
+}
+
+TEST_F(PlayModeTest, EditModeFreezesThePlayRunsAndStopRestores) {
+  gs_->editor_manager->enter_edit_mode(*gs_);
+  frames(6);
+  EXPECT_FLOAT_EQ(box_y(), 0.0f) << "edit mode: physics does not step";
+
+  gs_->editor_manager->play(*gs_);
+  frames(8);
+  const float played = box_y();
+  EXPECT_GT(std::abs(played), 0.01f) << "playing: the box falls";
+
+  gs_->editor_manager->pause(*gs_);
+  frames(1); // the frame the pause lands on
+  const float paused_at = box_y();
+  frames(6);
+  EXPECT_FLOAT_EQ(box_y(), paused_at) << "paused: frozen";
+
+  gs_->editor_manager->stop(*gs_);
+  EXPECT_FLOAT_EQ(box_y(), 0.0f) << "stop restores the edit-time scene";
+  EXPECT_EQ(gs_->editor_manager->current_play_state(*gs_), genie::editor_manager::play_state::editing);
+  frames(4);
+  EXPECT_FLOAT_EQ(box_y(), 0.0f);
+}
+
+TEST_F(PlayModeTest, StepAdvancesExactlyOneFrameAndStaysPaused) {
+  gs_->editor_manager->enter_edit_mode(*gs_);
+  frames(2);
+  gs_->editor_manager->step(*gs_); // from edit mode: starts playing, paused
+  EXPECT_EQ(gs_->editor_manager->current_play_state(*gs_), genie::editor_manager::play_state::paused);
+  frames(1);
+  const float after_one = box_y();
+  EXPECT_GT(std::abs(after_one), 0.0f) << "one frame of gravity";
+  frames(5);
+  EXPECT_FLOAT_EQ(box_y(), after_one) << "no further frames";
+  gs_->editor_manager->stop(*gs_);
+  EXPECT_FLOAT_EQ(box_y(), 0.0f);
+}
+
+TEST_F(PlayModeTest, EditsMadeWhilePlayingAreDroppedFromHistory) {
+  gs_->editor_manager->enter_edit_mode(*gs_);
+  gs_->editor_manager->play(*gs_);
+  dynamic v;
+  v["name"_key] = std::string{"Renamed"};
+  gs_->editor_manager->execute(*gs_, std::make_unique<genie::set_field_command>(box_, "name"_key, v, std::nullopt));
+  EXPECT_TRUE(gs_->editor_manager->can_undo());
+  gs_->editor_manager->stop(*gs_);
+  EXPECT_FALSE(gs_->editor_manager->can_undo());
+  EXPECT_EQ(genie::resolve_object(*gs_, box_)->get_as<std::string>("name"_key, ""), "Box");
+}

@@ -18,6 +18,8 @@
 #include <memory>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -194,6 +196,26 @@ class editor_manager : public bison::dynamic {
   ///        scene, where undoing across the swap is meaningless).
   void clear_history();
 
+  /// @name Play mode (spec/21_editor_ux/DESIGN.md section 11)
+  /// The session's `context::simulation` state, driven like Unity's Play /
+  /// Pause / Step buttons: play() snapshots every loaded scene (to
+  /// `<resource_dir>/genie/play/`) and runs the simulation; stop() restores
+  /// the snapshots and drops undo history recorded while playing; pause()
+  /// and step() freeze / advance one frame. Every call is a no-op when it
+  /// does not apply (e.g. stop() while editing). Each sends
+  /// "on_editor_scene_changed" so views refresh.
+  /// @{
+  enum class play_state { editing, playing, paused };
+  /// @brief Puts the session in edit mode (simulation stopped) without a
+  ///        snapshot -- the editor shell's starting state.
+  void enter_edit_mode(context& ctx);
+  void play(context& ctx);
+  void pause(context& ctx);
+  void step(context& ctx);
+  void stop(context& ctx);
+  play_state current_play_state(const context& ctx) const;
+  /// @}
+
   /// @brief Replace the whole selection with just @p ref (a plain click).
   ///        Publishes `"on_editor_select_object"_key` with @p ref's fields
   ///        as payload.
@@ -302,6 +324,10 @@ class editor_manager : public bison::dynamic {
   /// "primary" selection `current_selection()` returns.
   bison::synchronized<std::vector<object_ref>> selection_;
   bison::synchronized<uint64_t> frame_requests_{0};
+  /// Play-mode snapshots: (scene name, sandbox-relative file), and the undo
+  /// stack depth when play() started.
+  bison::synchronized<std::vector<std::pair<bison::key_t, std::string>>> play_snapshots_;
+  bison::synchronized<size_t> play_undo_mark_{0};
   bison::synchronized<uint64_t> rename_requests_{0};
   /// Default-constructed to `transform_tool::none` (its zero value) --
   /// mirrors `selection_`'s reliance on `std::optional`'s empty default

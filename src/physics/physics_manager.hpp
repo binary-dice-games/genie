@@ -95,6 +95,15 @@ class physics_manager : public bison::dynamic {
   physics_manager& operator=(const physics_manager&) = delete;
 
   /**
+   * @brief Restarts this manager's frame clock: the next tick() measures its
+   *        time step from now minus @p preroll_seconds instead of from the
+   *        previous tick(), so time spent paused (editor play mode, spec/
+   *        21_editor_ux/DESIGN.md section 11) is not simulated in one jump.
+   *        Call from the render thread, like tick().
+   */
+  void reset_clock(float preroll_seconds = 0.0f);
+
+  /**
    * @brief Advance @p sc's physics world by however much wall-clock time
    *        has elapsed since this scene was last ticked, in fixed `1/60s`
    *        sub-steps -- called once per loaded scene per frame (see the

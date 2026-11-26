@@ -283,6 +283,10 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("sep2", kSeparator)
       .add("frame", menu_item("&Frame Selected", "F", genie_icon("frame")))
       .add("sep3", kSeparator)
+      .add("play", menu_item("&Play", "Ctrl+P", wish_icon("play")))
+      .add("pause", menu_item("Pa&use", "Ctrl+Shift+P", wish_icon("pause")))
+      .add("step", menu_item("S&tep", "Ctrl+Alt+P", genie_icon("step")))
+      .add("sep4", kSeparator)
       .add("pan", menu_item("&Pan Tool", "Q", genie_icon("pan")))
       .add("move", menu_item("&Move Tool", "W", genie_icon("move")))
       .add("rotate", menu_item("R&otate Tool", "E", genie_icon("rotate")))
@@ -336,7 +340,12 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("scale", icon_button(genie_icon("scale"), "Scale (R)"))
       .add("sep2", "\"type\":\"Label\",\"text\":\" \"")
       .add("grid", icon_button(genie_icon("grid"), "Show Grid"))
-      .add("nav", icon_button(genie_icon("navigation"), "Show Navigation Overlay"));
+      .add("nav", icon_button(genie_icon("navigation"), "Show Navigation Overlay"))
+      .add("spring_l", "\"type\":\"Spring\"")
+      .add("play", icon_button(wish_icon("play"), "Play (Ctrl+P)"))
+      .add("pause", icon_button(wish_icon("pause"), "Pause (Ctrl+Shift+P)"))
+      .add("step", icon_button(genie_icon("step"), "Step (Ctrl+Alt+P)"))
+      .add("spring_r", "\"type\":\"Spring\"");
 
   // Scene panel: overlay toolbar + fill-mode viewport.
   children_builder bar;
@@ -433,6 +442,12 @@ void editor_shell::on_init() {
   bind("menu.edit.delete", action::remove);
   bind("menu.edit.rename", action::rename);
   bind("menu.edit.frame", action::frame_selected);
+  bind("menu.edit.play", action::play);
+  bind("menu.edit.pause", action::pause);
+  bind("menu.edit.step", action::step);
+  bind("toolbar.play", action::play);
+  bind("toolbar.pause", action::pause);
+  bind("toolbar.step", action::step);
   bind("menu.edit.pan", action::tool_pan);
   bind("menu.edit.move", action::tool_move);
   bind("menu.edit.rotate", action::tool_rotate);
@@ -467,8 +482,12 @@ void editor_shell::on_init() {
   bind("scene.bar.frame", action::frame_selected);
   bind("scene.bar.reset", action::reset_camera);
 
-  if (gs.editor_manager)
+  if (gs.editor_manager) {
     frame_requests_seen_ = gs.editor_manager->frame_requests();
+    // The editor starts in edit mode: the scene is edited, not simulated,
+    // until Play (spec/21_editor_ux/DESIGN.md section 11).
+    gs.editor_manager->enter_edit_mode(gs);
+  }
   if (gs.event_manager) {
     auto on_change = [this](const event&) {
       auto sess_lock = wish::context_wlock{*sync_ctx_};
@@ -568,6 +587,24 @@ void editor_shell::refresh_chrome(context& gs) {
   if (mode < debug_view_names().size()) {
     const std::string& name = debug_view_names()[mode];
     set("scene.bar.mode", "label"_key, name.substr(0, name.find(" (")));
+  }
+
+  // Play mode: Play is checked while playing or paused (Unity), Pause
+  // while paused; the Scene tab says which.
+  const auto play = em->current_play_state(gs);
+  set("toolbar.play", "checked"_key, play != editor_manager::play_state::editing);
+  set("toolbar.play", "tooltip"_key,
+      std::string(play == editor_manager::play_state::editing ? "Play (Ctrl+P)" : "Stop (Ctrl+P)"));
+  set("toolbar.pause", "checked"_key, play == editor_manager::play_state::paused);
+  set("menu.edit.play", "label"_key,
+      std::string(play == editor_manager::play_state::editing ? "&Play" : "Sto&p"));
+  set("menu.edit.pause", "checked"_key, play == editor_manager::play_state::paused);
+  if (auto scene_window = element("scene")) {
+    // The window's ImGui identity is its __path__, so retitling it keeps
+    // its dock placement.
+    (*scene_window)["title"_key] = std::string(play == editor_manager::play_state::playing ? "Scene  - Playing"
+                                                   : play == editor_manager::play_state::paused ? "Scene  - Paused"
+                                                                                               : "Scene");
   }
 
   // Window menu: checked = panel visible.
@@ -674,6 +711,21 @@ void editor_shell::run(context& gs, const bound_action& a) {
       (*view)["camera_position"_key] = std::vector<float>{0.0f, 0.0f};
       (*view)["camera_zoom"_key] = 1.0f;
     }
+    break;
+  case action::play:
+    if (em->current_play_state(gs) == editor_manager::play_state::editing)
+      em->play(gs);
+    else
+      em->stop(gs);
+    break;
+  case action::pause:
+    if (em->current_play_state(gs) == editor_manager::play_state::paused)
+      em->play(gs); // resume
+    else
+      em->pause(gs);
+    break;
+  case action::step:
+    em->step(gs);
     break;
   case action::tool_pan:
     em->set_tool(transform_tool::none);

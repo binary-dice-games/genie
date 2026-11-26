@@ -297,9 +297,22 @@ void particle_manager::step_scene(scene& sc, float dt) {
     events_->dispatch({"particle_burst_complete"_key});
 }
 
+void particle_manager::reset_clock(float preroll_seconds) {
+  // Applied lazily by tick(), so a scene first ticked after the reset (or
+  // not tracked yet) honors it too.
+  ++clock_generation_;
+  clock_preroll_ = preroll_seconds;
+}
+
 void particle_manager::tick(scene& sc) {
   auto now = std::chrono::steady_clock::now();
   scene_tick_state& state = scene_tick_state_[key_t{sc.get_as<std::string>("name"_key, "")}];
+  if (state.clock_generation != clock_generation_) {
+    state.clock_generation = clock_generation_;
+    state.last_tick = now - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                std::chrono::duration<float>(clock_preroll_));
+    state.has_last_tick = true;
+  }
   float dt = 0.0f;
   if (state.has_last_tick)
     dt = std::chrono::duration<float>(now - state.last_tick).count();

@@ -2164,6 +2164,37 @@ void ingest_web_input_if_available(wish::imgui_renderer& r, input_manager& mgr) 
 
 void update_session(wish::imgui_renderer& r, const wish::context& s) {
   const auto& gs = static_cast<const context&>(s);
+  auto& mgs = const_cast<context&>(gs); // only the atomics below are written
+
+  // Editor play mode (spec/21_editor_ux/DESIGN.md section 11): while
+  // paused or stopped nothing below advances except audio; Step runs one
+  // ~1/60 s frame. A state change restarts the managers' frame clocks so
+  // the time spent paused is never simulated in one jump.
+  constexpr float kStepSeconds = 1.0f / 60.0f;
+  float preroll = -1.0f; // < 0: no clock reset this frame
+  if (mgs.simulation_clock_reset.exchange(false, std::memory_order_acq_rel))
+    preroll = 0.0f;
+  bool simulate = gs.simulation_now() == context::simulation_state::running;
+  if (!simulate && mgs.pending_steps.load(std::memory_order_acquire) > 0) {
+    mgs.pending_steps.fetch_sub(1, std::memory_order_acq_rel);
+    simulate = true;
+    preroll = kStepSeconds;
+  }
+  if (preroll >= 0.0f) {
+    if (gs.physics_manager)
+      gs.physics_manager->reset_clock(preroll);
+    if (gs.animation_manager)
+      gs.animation_manager->reset_clock(preroll);
+    if (gs.particle_manager)
+      gs.particle_manager->reset_clock(preroll);
+    if (gs.coroutine_manager)
+      gs.coroutine_manager->reset_clock(preroll);
+  }
+  if (!simulate) {
+    if (gs.scene_manager && gs.audio_manager)
+      gs.scene_manager->for_each_scene([&](key_t, scene& sc) { gs.audio_manager->tick(sc); });
+    return;
+  }
 
   // Input (spec/12_input/DESIGN.md): session-global (no scene&), ticked before
   // physics so a script reacting to input this frame (e.g.

@@ -290,3 +290,21 @@ TEST_F(EditorShellTest, FrameSelectedMovesTheCameraToTheSelection) {
   EXPECT_FLOAT_EQ(cam[0], 100.0f);
   EXPECT_FLOAT_EQ(cam[1], 40.0f);
 }
+
+// ── Play mode ────────────────────────────────────────────────────────────────
+
+TEST_F(EditorShellTest, StartsInEditModeAndThePlayButtonsDriveIt) {
+  using ps = genie::editor_manager::play_state;
+  EXPECT_EQ(ctx_->editor_manager->current_play_state(*ctx_), ps::editing);
+  fire("toolbar.play");
+  EXPECT_EQ(ctx_->editor_manager->current_play_state(*ctx_), ps::playing);
+  EXPECT_TRUE(widget("toolbar.play")->get_as<bool>("checked"_key, false));
+  EXPECT_EQ(widget("scene")->get_as<std::string>("title"_key, ""), "Scene  - Playing");
+  fire("toolbar.pause");
+  EXPECT_EQ(ctx_->editor_manager->current_play_state(*ctx_), ps::paused);
+  EXPECT_TRUE(widget("toolbar.pause")->get_as<bool>("checked"_key, false));
+  fire("menu.edit.play"); // Stop
+  EXPECT_EQ(ctx_->editor_manager->current_play_state(*ctx_), ps::editing);
+  EXPECT_EQ(widget("scene")->get_as<std::string>("title"_key, ""), "Scene");
+  EXPECT_EQ(widget("menu.edit.play")->get_as<std::string>("shortcut"_key, ""), "Ctrl+P");
+}

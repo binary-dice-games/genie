@@ -128,6 +128,9 @@ class editor_shell : public wish::form {
     rename,
     frame_selected,
     reset_camera,
+    play, ///< toggles Play/Stop
+    pause,
+    step,
     tool_pan,
     tool_move,
     tool_rotate,

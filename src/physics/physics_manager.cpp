@@ -128,6 +128,7 @@ struct world_state {
   float accumulator = 0.0f;
   std::chrono::steady_clock::time_point last_tick;
   bool has_last_tick = false;
+  uint64_t clock_generation = 0; ///< last physics_manager::reset_clock() applied
   std::unordered_map<key_t, tracked_body, key_t, key_t> bodies;
   std::unordered_map<key_t, tracked_trigger, key_t, key_t> triggers;
   // object ids seen (RigidbodyComponent and/or TriggerComponent) during this
@@ -555,6 +556,8 @@ void run_one_step(world_state& state, event_manager* events, scene& sc, float dt
 
 struct physics_manager::impl {
   std::unordered_map<key_t, world_state, key_t, key_t> worlds;
+  uint64_t clock_generation = 0; ///< bumped by reset_clock()
+  float clock_preroll = 0.0f;
 
   world_state& world_for(key_t scene_name) {
     auto it = worlds.find(scene_name);
@@ -598,9 +601,21 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   }
 }
 
+void physics_manager::reset_clock(float preroll_seconds) {
+  // Applied lazily by tick(), so a world created after the reset honors it.
+  ++impl_->clock_generation;
+  impl_->clock_preroll = preroll_seconds;
+}
+
 void physics_manager::tick(scene& sc) {
   auto now = std::chrono::steady_clock::now();
   world_state& state = impl_->world_for(scene_key(sc));
+  if (state.clock_generation != impl_->clock_generation) {
+    state.clock_generation = impl_->clock_generation;
+    state.last_tick = now - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                std::chrono::duration<float>(impl_->clock_preroll));
+    state.has_last_tick = true;
+  }
 
   float total_dt = 0.0f;
   if (state.has_last_tick)

@@ -24,6 +24,9 @@
 
 #include <context/context.hpp>
 
+#include <atomic>
+#include <cstdint>
+
 namespace bdg::genie {
 
 /**
@@ -137,6 +140,30 @@ class context : public wish::context {
   /// `nav_manager`/`input_manager`/`animation_manager`. Resumes every
   /// running `genie::coroutine` -- see spec/15_coroutines/DESIGN.md.
   coroutine_manager_ptr coroutine_manager;
+
+  /// @brief Whether the per-frame simulation (input, coroutines, animation,
+  ///        particles, video, physics, navigation) advances -- editor play
+  ///        mode (spec/21_editor_ux/DESIGN.md section 11). Rendering and
+  ///        audio always run.
+  enum class simulation_state : int32_t {
+    running, ///< the default: a game, or the editor while playing
+    paused, ///< editor play mode, paused (Step advances one frame)
+    stopped, ///< editor edit mode: the scene is being edited, not played
+  };
+
+  /// @brief Current simulation_state; written by editor_manager's play
+  ///        controls, read by the render thread every frame.
+  std::atomic<int32_t> simulation{static_cast<int32_t>(simulation_state::running)};
+  /// @brief Frames to advance while not running (editor Step).
+  std::atomic<int32_t> pending_steps{0};
+  /// @brief Set on every state change: the render thread restarts the
+  ///        managers' frame clocks before the next tick.
+  std::atomic<bool> simulation_clock_reset{false};
+
+  /// @brief Typed view of `simulation`.
+  simulation_state simulation_now() const {
+    return static_cast<simulation_state>(simulation.load(std::memory_order_acquire));
+  }
 };
 
 } // namespace bdg::genie
