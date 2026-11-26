@@ -91,6 +91,22 @@ std::string editor_manager::redo_description() const {
   return lp->empty() ? std::string{} : lp->back()->description();
 }
 
+void editor_manager::request_frame() {
+  ++*frame_requests_.wlock();
+}
+
+uint64_t editor_manager::frame_requests() const {
+  return *frame_requests_.rlock();
+}
+
+void editor_manager::request_rename() {
+  ++*rename_requests_.wlock();
+}
+
+uint64_t editor_manager::rename_requests() const {
+  return *rename_requests_.rlock();
+}
+
 void editor_manager::clear_history() {
   undo_stack_.wlock()->clear();
   redo_stack_.wlock()->clear();

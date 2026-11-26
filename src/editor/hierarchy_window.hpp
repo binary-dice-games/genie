@@ -2,11 +2,12 @@
 /**
  * @file hierarchy_window.hpp
  * @brief genie::hierarchy_window -- Unity/Godot-style scene hierarchy
- *        window, registered as "HierarchyWindow" in the "genie" bison
+ *        panel, registered as "HierarchyWindow" in the "genie" bison
  *        namespace.
  */
 #pragma once
 
+#include "src/editor/editor_ui_util.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
 
@@ -26,107 +27,37 @@ namespace bdg::genie {
 class context;
 
 /**
- * @brief Visualizes a scene's layer/object tree, lets the user select a
- * node, and create/remove objects -- the first component of genie's editor
- * (see `spec/09_editor/DESIGN.md`).
+ * @brief Shows a scene's layer/object tree as real ImGui tree nodes and
+ * drives select/create/remove/duplicate/reparent through `editor_manager`
+ * (spec/09_editor/DESIGN.md section 3, restyled by
+ * spec/21_editor_ux/DESIGN.md section 5).
  *
- * Built the same way `FileDialog` builds its UI (`wish::form`, a hardcoded
- * JSON layout imported in `on_init()`), but unlike `FileDialog` it does not
- * receive its data via a client-visible field pushed from outside -- it
- * reads `genie::context::scene_manager` directly on the server; the client
- * only names the scene (`"scene"` field).
+ * ## Tree model
  *
- * ## Data flow: everything goes through editor_manager's events
+ * `refresh_from_scene()` rebuilds the whole tree from the live scene: a
+ * scene root `TreeNode` (not selectable), one `TreeNode` per layer, and one
+ * nested `TreeNode` per object (icon from `object_icon()`), all with
+ * `open_on_arrow` so a label click selects and only the arrow expands.
+ * `rows_` is the DFS pre-order list of every *addressable* node (layers and
+ * objects, collapsed or not), so a subtree is always the contiguous run of
+ * rows after a node with greater depth -- the property range-select, the
+ * reparent descendant guard and multi-remove's ancestor skip rely on.
+ * Collapsed state lives server-side in `collapsed_` (object id or layer
+ * key), written back from each node's `toggled` event; a node becoming
+ * selected expands its ancestors so wish's `TreeNode` can scroll it into
+ * view. A non-empty search filter shows matching objects plus their
+ * ancestors, all expanded.
  *
- * `refresh_from_scene()` rebuilds every row from the live scene. It is
- * called from exactly two places: once, directly, at the end of `on_init()`
- * (dispatch context), and from the `"on_editor_scene_changed"`/
- * `"on_editor_select_object"` subscriptions registered there. Every
- * mutating action this window itself performs (create, remove, select)
- * goes through `editor_manager`, which only `send()`s -- never
- * `dispatch()`s. `on_event()` calls `event_manager::dispatch()` itself,
- * *after* releasing its own session lock, so the subscribed handler's
- * `refresh_from_scene()` call runs in a safe, lock-free context (mirroring
- * exactly where `FileDialog`'s own handlers mutate `ui_objects` -- see
- * `on_event()`'s implementation comment for why dispatching from inside a
- * render function, e.g. `render_viewport()`, would deadlock instead).
- * There is deliberately no "I just mutated, let me refresh inline" branch
- * anywhere -- every refresh, whether triggered by this window's own action
- * or (in the future) some other component's, goes through the same
- * subscription.
+ * ## Events
  *
- * ## Row addressing and expand/collapse
- *
- * Each visible row is either a layer (top-level, addressed by its own
- * `scene::"layers"` collection key) or an object (addressed by its stable
- * `"id"`, via `object_ref` -- see `scene_path.hpp`). `Table`'s per-row hit
- * test is a single invisible `Selectable` spanning the whole row (see
- * `render_table()`), so a *separate* interactive expand/collapse widget
- * layered into the same row cannot be relied on to receive its own
- * independent click distinctly from the row's -- this window instead uses
- * `Table`'s already-reliable single/double-click distinction: single-click
- * (`"row_selected"`) selects, double-click (`"row_activated"`) toggles
- * expand/collapse on a non-leaf row. Collapsed state is server-side only
- * (`collapsed_`, keyed by object id or layer key), never a client-visible
- * field.
- *
- * ## Multi-selection
- *
- * `row_selected`'s payload now carries `ctrl`/`shift` (wish's `Table`, see
- * its own doc comment). A plain click calls
- * `editor_manager::select()` (replace-with-one, as before); ctrl-click calls
- * `toggle_selection()`; shift-click range-selects from `last_selected_row_`
- * (the last row acted on by a plain or ctrl click -- not moved by a
- * shift-click itself, matching Explorer/Finder's own anchor convention) to
- * the clicked row, via `set_selection()` -- `editor_manager` has no notion
- * of row order, so only this window (which owns `rows_`) can compute the
- * range. `rebuild_table_rows()` marks every currently-selected row
- * (`editor_manager::is_selected()`), not just the primary one.
- *
- * ## Reparenting via drag-and-drop
- *
- * Every object row is a drag source (`drag_type`/`drag_payload` carrying its
- * `object_ref::object_id` as a decimal string -- `scene_name_` is already
- * fixed for this window, so it doesn't need to ride along); every row
- * (object or layer) is a drop target (`drop_type`) -- dropping onto an
- * object row nests the dragged object under it, dropping onto a layer row
- * makes it a top-level object of that layer. `row_id_to_index_` maps each
- * row's own `__wish_id` to its `rows_` index so `on_event()`'s `"dropped"_key`
- * branch can find the target row by widget id (the *only* widget-id-driven
- * event this window routes to a *dynamic* set of ids, unlike the fixed
- * `window_id_`/`table_id_`/button ids). `on_row_dropped()` rejects a
- * self-drop and a drop onto the dragged object's own descendant (`rows_` is
- * a DFS pre-order walk, so a subtree is always a contiguous index range) and
- * is a no-op if the drop wouldn't actually change the object's parent,
- * before building a `reparent_object_command`.
- *
- * ## Create-by-class picker
- *
- * `btn_create` is a `MenuButton` (`extern/wish`'s button that opens a popup
- * menu on click, added alongside this feature): clicking it shows a
- * category-grouped menu of every registered `genie::object` descendant
- * (see `object.hpp`'s "Subclassing for scripting/extension" doc comment
- * for how a subclass registers), and picking one creates that concrete
- * type. `populate_create_choices()` (called once from `on_init()` -- the
- * class registry is fully populated by `register_engine_classes()` before
- * any window exists and never changes afterward, unlike the Inspector's
- * own per-refresh "Add Component" combo, which also depends on which
- * classes are already attached to the current selection) reflects
- * `dynamic::getRegistry()`'s `"genie"` namespace, walking each class's
- * `PARENT` chain *transitively* (`class_inherits_from_object()`, not the
- * one-level check `inspector_window.cpp` uses for direct `Component`
- * subclasses -- an `object` descendant may itself be subclassed further)
- * to find every class that is `"Object"_key` or descends from it, and
- * builds one `Menu` child per distinct `Category` (sorted), each holding
- * one `MenuItem` per class in that category (labeled by `DisplayName`,
- * also sorted) -- directly under `btn_create`'s own `"children"` field,
- * the same "dynamically build a subtree, stamp fresh `__wish_id`s and
- * `context::ui_objects` paths" idiom `rebuild_table_rows()` uses for table
- * rows. Each `MenuItem`'s own `__wish_id` maps to its class key in
- * `create_menu_items_`, so `on_event()` routes a `MenuItem`'s `"clicked"`
- * straight to `on_create_menu_item_clicked()` by that specific widget's id
- * -- there is no shared "selected index" state to read back, unlike a
- * `Combo`.
+ * Every refresh goes through `editor_manager`'s channels
+ * (`on_editor_scene_changed`/`on_editor_select_object`): `on_event()`
+ * mutates through `editor_manager` under the session lock, then dispatches
+ * after releasing it. A node's `clicked` (with `ctrl`/`shift`) selects,
+ * `activated` (double click) selects and asks the Scene view to frame it
+ * (`editor_manager::request_frame()`), `dropped` reparents, and each object
+ * node's `ContextMenu` offers Create Child, Rename, Duplicate, Delete and
+ * Frame Selected.
  */
 class hierarchy_window : public wish::form {
  public:
@@ -143,90 +74,74 @@ class hierarchy_window : public wish::form {
   void on_event(bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload) override;
 
  private:
-  /// @brief One visible row -- either a layer or an object -- with just
-  ///        enough addressing to act on it (select/create/remove) without
-  ///        re-deriving anything from `object_parent` userdata.
+  /// @brief One addressable tree node -- a layer or an object -- with just
+  ///        enough addressing to act on it without re-walking the scene.
   struct hierarchy_row {
     bool is_layer = false;
-    /// This row's own layer key if `is_layer`; otherwise the *owning*
-    /// layer's key (needed to resolve_layer() for create/remove).
+    /// This row's own layer key if `is_layer`; otherwise the owning layer's.
     bison::key_t layer_key;
-    /// Collection key this row occupies in its immediate parent (this
-    /// layer's key within `scene::"layers"` for a layer row; the
-    /// `"objects"`/`"children"` key within its parent for an object row).
-    /// Only meaningful for object rows in this iteration (used by
-    /// `remove_object_command`'s `removed_key`) -- layers are never
-    /// removed here.
+    /// Collection key this row occupies in its immediate parent.
     bison::key_t own_key;
     /// Set iff `!is_layer`.
     std::optional<object_ref> target;
-    /// Set iff `!is_layer` and this object's immediate parent is another
-    /// object (as opposed to being a top-level object of `layer_key`).
+    /// Set iff `!is_layer` and the immediate parent is another object.
     std::optional<object_ref> parent_object;
     int depth = 0;
     bool has_children = false;
-    bool collapsed = false;
-    /// Precomputed indent + expand-glyph + name, used directly as the
-    /// row's `Label` text.
-    std::string label;
+    std::string name;
+    std::string icon;
+    /// The row's TreeNode element (rebuilt every refresh).
+    wish::ui_element_ptr node;
+  };
+
+  /// What a context-menu item does.
+  enum class row_action { create_child, rename, duplicate, remove, frame };
+  struct menu_binding {
+    row_action action;
+    int32_t row = -1;
+    bison::key_t klass{}; ///< for create_child
   };
 
   void refresh_from_scene(context& gs);
-  void append_object_rows(std::vector<hierarchy_row>& rows, object& obj, bison::key_t own_key,
-                           bison::key_t layer_key, std::optional<object_ref> parent_object, int depth);
-  void rebuild_table_rows(context& gs, const std::vector<object_ref>& selected);
-  /// @brief Builds `btn_create_ptr_`'s Menu/MenuItem children and
-  ///        `create_menu_items_` -- see the class doc comment's
-  ///        "Create-by-class picker" section.
+  void collect_rows(std::vector<hierarchy_row>& rows, object& obj, bison::key_t own_key, bison::key_t layer_key,
+                    std::optional<object_ref> parent_object, int depth);
+  void rebuild_tree(context& gs, const std::vector<object_ref>& selected);
+  wish::ui_element_ptr build_context_menu(context& gs, const std::string& path, int32_t row);
+  /// @brief Builds the `+` button's Menu/MenuItem children (class picker).
   void populate_create_choices(context& gs);
+  /// @brief Rows matching the search filter (plus their ancestors), or
+  ///        every row when the filter is empty.
+  std::vector<bool> filter_mask() const;
+  /// @brief True if @p row has a collapsed ancestor (hidden in the tree).
+  bool hidden_by_collapse(size_t row) const;
 
-  void on_row_selected(context& gs, const bison::dynamic& payload);
-  void on_row_activated(context& gs, const bison::dynamic& payload);
-  void on_row_dropped(context& gs, bison::key_t target_widget_id, const bison::dynamic& payload);
-  void on_create_menu_item_clicked(context& gs, bison::key_t widget_id);
-  void on_btn_remove_clicked(context& gs);
+  void select_row(context& gs, int32_t idx, bool ctrl, bool shift);
+  void on_row_dropped(context& gs, int32_t target_idx, const bison::dynamic& payload);
+  void create_object(context& gs, bison::key_t object_class, std::optional<int32_t> parent_row);
+  void remove_selected(context& gs);
+  void duplicate_selected(context& gs);
+  void run_row_action(context& gs, const menu_binding& binding);
 
-  wish::ui_element_ptr table_ptr_;
+  wish::ui_element_ptr tree_ptr_;
   wish::ui_element_ptr btn_create_ptr_;
+  wish::ui_element_ptr search_ptr_;
   bison::key_t window_id_;
-  bison::key_t table_id_;
-  bison::key_t btn_remove_id_;
-  /// Every MenuItem `__wish_id` built by `populate_create_choices()`,
-  /// mapped to the (registered object-descendant class key, its
-  /// DisplayName) that item creates -- see `on_create_menu_item_clicked()`.
-  std::unordered_map<bison::key_t, std::pair<bison::key_t, std::string>, bison::key_t, bison::key_t>
-      create_menu_items_;
-  /// Every `__wish_id` handed out to a row/label element by the last
-  /// `rebuild_table_rows()` call, so the next call can erase them from
-  /// `ctx().objects` before creating fresh ones -- an element needs a
-  /// registered `__wish_id` to be observable at all through wish's
-  /// automation module (it correlates hit-test entries by that id, not by
-  /// tree position), but nothing else ever destroys these on our behalf
-  /// since dynamically-rebuilt rows aren't part of `on_init()`'s one-time
-  /// registration.
-  std::vector<bison::key_t> row_wish_ids_;
-  /// Synthetic dot-paths handed out alongside `row_wish_ids_`, registered
-  /// into `context::ui_objects` so dynamically-rebuilt rows are also
-  /// visible to `automation::build_tree_snapshot()` (which walks
-  /// `ui_objects` by path -- see its doc comment -- not `ctx().objects`,
-  /// so the `__wish_id` stamp alone does not make a row observable via
-  /// `get_tree()`/`get_widget()`). Erased and repopulated every rebuild,
-  /// same lifecycle as `row_wish_ids_`.
-  std::vector<std::string> row_ui_paths_;
-  /// Maps each row's own `TableRow` `__wish_id` (from `row_wish_ids_`) to its
-  /// index in `rows_`, so `on_event()`'s `"dropped"_key` branch can resolve
-  /// the drop's target row -- see the class doc comment's "Reparenting via
-  /// drag-and-drop" section. Erased and repopulated every rebuild, same
-  /// lifecycle as `row_wish_ids_`.
+  bison::key_t search_id_;
+  /// `+` menu items: wish id -> class key.
+  std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> create_menu_items_;
+  stamped_elements create_menu_elements_;
+  /// Elements of the last rebuild_tree() (nodes, context menus).
+  stamped_elements tree_elements_;
+  /// TreeNode wish id -> rows_ index (clicked/activated/toggled/dropped).
   std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> row_id_to_index_;
+  /// Context-menu item wish id -> what it does.
+  std::unordered_map<bison::key_t, menu_binding, bison::key_t, bison::key_t> menu_items_;
 
   bison::key_t scene_name_;
+  std::string filter_;
   std::vector<hierarchy_row> rows_;
   std::unordered_set<bison::key_t, bison::key_t, bison::key_t> collapsed_;
-  /// Anchor row for shift-click range-select -- the last row acted on by a
-  /// plain or ctrl click (never moved by a shift-click itself). `-1` means
-  /// no anchor yet (a shift-click before any other click is treated as a
-  /// plain select of just the clicked row).
+  /// Anchor row for shift-click range-select (-1: none yet).
   int32_t last_selected_row_ = -1;
 
   subscription_id scene_changed_sub_{0};

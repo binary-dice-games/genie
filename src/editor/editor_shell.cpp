@@ -6,6 +6,7 @@
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_icons.hpp"
+#include "src/editor/editor_ui_util.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
@@ -147,24 +148,6 @@ std::map<std::string, uint64_t> stamp_ids(bison::rmi::context& c, wish::ui_tree&
   }
   return ids;
 }
-
-/// @brief Installs @p s as wish's active dispatch context for this scope, so
-///        form helpers that require it (`sess()`, `remove_objects_at()`, ...)
-///        work from an event handler that already holds the session wlock.
-class dispatch_scope {
- public:
-  explicit dispatch_scope(wish::context& s) : prior_(wish::detail::current_context) {
-    wish::detail::current_context = &s;
-  }
-  ~dispatch_scope() {
-    wish::detail::current_context = prior_;
-  }
-  dispatch_scope(const dispatch_scope&) = delete;
-  dispatch_scope& operator=(const dispatch_scope&) = delete;
-
- private:
-  wish::context* prior_;
-};
 
 } // namespace
 
@@ -484,6 +467,8 @@ void editor_shell::on_init() {
   bind("scene.bar.frame", action::frame_selected);
   bind("scene.bar.reset", action::reset_camera);
 
+  if (gs.editor_manager)
+    frame_requests_seen_ = gs.editor_manager->frame_requests();
   if (gs.event_manager) {
     auto on_change = [this](const event&) {
       auto sess_lock = wish::context_wlock{*sync_ctx_};
@@ -536,6 +521,12 @@ void editor_shell::refresh_chrome(context& gs) {
   auto* em = gs.editor_manager.get();
   if (!em)
     return;
+
+  // Frame requests from other panels (e.g. a Hierarchy double-click).
+  if (em->frame_requests() != frame_requests_seen_) {
+    frame_requests_seen_ = em->frame_requests();
+    frame_selection(gs);
+  }
 
   // Undo/redo: labels name the command, like Godot/Unity.
   std::string undo = em->undo_description();
@@ -673,11 +664,10 @@ void editor_shell::run(context& gs, const bound_action& a) {
     remove_selection(gs);
     break;
   case action::rename:
-    if (inspector_)
-      inspector_->focus_name_field(gs);
+    em->request_rename();
     break;
   case action::frame_selected:
-    frame_selection(gs);
+    em->request_frame(); // handled in refresh_chrome(), like any panel's request
     break;
   case action::reset_camera:
     if (auto view = element("scene.view")) {

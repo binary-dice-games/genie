@@ -1,0 +1,88 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file editor_ui_util.hpp
+ * @brief Small helpers shared by the editor's server-side forms: running
+ *        form code under an already-held session lock, and stamping
+ *        dynamically built wish elements with both registrations automation
+ *        needs (spec/09_editor/DESIGN.md section 3, "Automation
+ *        observability").
+ */
+#pragma once
+
+#include "src/rmi/shared/ids.hpp"
+
+#include <context/context.hpp>
+#include <ui/ui_element.hpp>
+
+#include "src/bison/bison_object.hpp"
+
+#include <string>
+#include <vector>
+
+namespace bdg::genie {
+
+/**
+ * @brief Installs @p s as wish's active dispatch context for this scope, so
+ *        form helpers that require it (`sess()`, `remove_objects_at()`,
+ *        `request_close_at()`) work from an event handler or event-manager
+ *        subscription that already holds the session's write lock (they
+ *        would otherwise try to take it again and self-deadlock).
+ */
+class dispatch_scope {
+ public:
+  explicit dispatch_scope(wish::context& s) : prior_(wish::detail::current_context) {
+    wish::detail::current_context = &s;
+  }
+  ~dispatch_scope() {
+    wish::detail::current_context = prior_;
+  }
+  dispatch_scope(const dispatch_scope&) = delete;
+  dispatch_scope& operator=(const dispatch_scope&) = delete;
+
+ private:
+  wish::context* prior_;
+};
+
+/**
+ * @brief Tracks the wish elements a form builds dynamically (rows, menu
+ *        items, ...) so a rebuild can drop the previous generation.
+ *
+ * `stamp()` creates an element of its real registered type
+ * (`ui_element_ptr::create()`), registers it in the session object table
+ * under a fresh `__wish_id` (event routing, hit testing) and in
+ * `ui_objects` under @p path (automation's `get_tree()`); `clear()` undoes
+ * both for every element stamped since the last clear.
+ */
+class stamped_elements {
+ public:
+  wish::ui_element_ptr stamp(bison::rmi::context& c, wish::context& s, bison::key_t klass, const std::string& path) {
+    wish::ui_element_ptr elem = wish::ui_element_ptr::create(bison::key_t{bison::hash("wish")}, klass);
+    bison::key_t id = bison::rmi::shared::generate_id();
+    c.put_object(id, elem);
+    elem[bison::key_t{bison::hash("__wish_id")}] = id;
+    ids_.push_back(id);
+    s.ui_objects[path] = elem;
+    paths_.push_back(path);
+    return elem;
+  }
+
+  void clear(bison::rmi::context& c, wish::context& s) {
+    for (bison::key_t id : ids_)
+      c.objects.erase(id.id);
+    ids_.clear();
+    for (const auto& path : paths_)
+      s.ui_objects.erase(path);
+    paths_.clear();
+  }
+
+ private:
+  std::vector<bison::key_t> ids_;
+  std::vector<std::string> paths_;
+};
+
+/// @brief The `__wish_id` of @p element.
+inline bison::key_t element_id(const wish::ui_element_ptr& element) {
+  return element->as<bison::key_t>(bison::key_t{bison::hash("__wish_id")});
+}
+
+} // namespace bdg::genie

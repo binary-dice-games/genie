@@ -178,6 +178,7 @@ class editor_shell : public wish::form {
   std::string dialog_root_; ///< top-level key of the open file dialog, if any
   bool dialog_save_ = false;
   std::vector<std::string> dialog_ids_; ///< dynamic dialog element ids
+  uint64_t frame_requests_seen_ = 0; ///< editor_manager::frame_requests() handled
   uint64_t scene_changed_sub_ = 0;
   uint64_t select_sub_ = 0;
 };

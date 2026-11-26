@@ -39,17 +39,18 @@ class GenieAppTest : public test::GenieServerTest {
   }
 
   // Number of rows in the Hierarchy window's table.
+  // One TreeNode per addressable Hierarchy row (layers and objects), at
+  // "<hierarchy root>.vbox.tree.rows.<index>".
   static size_t hierarchy_rows(genie::context& gs) {
+    size_t n = 0;
     for (const auto& [path, elem] : gs.ui_objects) {
-      const std::string suffix = ".vbox.tree_table";
-      if (path.rfind("__form_hierarchy_window_", 0) != 0 ||
-          path.size() < suffix.size() ||
-          path.compare(path.size() - suffix.size(), suffix.size(), suffix) != 0)
+      if (path.rfind("__form_hierarchy_window_", 0) != 0)
         continue;
-      auto* cf = elem->findField("children"_key);
-      return (cf && cf->is<dynamic_ptr>()) ? cf->as<dynamic_ptr>()->size() : 0;
+      auto at = path.find(".vbox.tree.rows.");
+      if (at != std::string::npos && path.find('.', at + 16) == std::string::npos)
+        ++n;
     }
-    return 0;
+    return n;
   }
 };
 

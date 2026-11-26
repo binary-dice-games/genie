@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/scene_path.hpp"
@@ -69,42 +70,25 @@ class HierarchyWindowTest : public test::GenieSessionTest {
     return (*it->second)["__wish_id"_key].as<bison::key_t>();
   }
 
+  // One TreeNode per addressable row (layers and objects) at
+  // "vbox.tree.rows.<index>", in DFS pre-order.
   size_t table_row_count() const {
-    auto it = ctx_->ui_objects.find(root_ + ".vbox.tree_table");
-    if (it == ctx_->ui_objects.end())
-      return 0;
-    auto* cf = it->second->findField("children"_key);
-    if (!cf || !cf->is<dynamic_ptr>())
-      return 0;
-    return cf->as<dynamic_ptr>()->size();
+    size_t n = 0;
+    const std::string prefix = root_ + ".vbox.tree.rows.";
+    for (const auto& [path, elem] : ctx_->ui_objects)
+      if (path.rfind(prefix, 0) == 0 && path.find('.', prefix.size()) == std::string::npos)
+        ++n;
+    return n;
   }
 
-  // Text of the Label at row row_idx (this window's Table is single-column,
-  // one Label per row) -- mirrors test_file_dialog.cpp's cell_text() helper.
+  wish::ui_element_ptr row_node(size_t row_idx) const {
+    auto it = ctx_->ui_objects.find(root_ + ".vbox.tree.rows." + std::to_string(row_idx));
+    return it != ctx_->ui_objects.end() ? it->second : wish::ui_element_ptr{};
+  }
+
   std::string row_label(size_t row_idx) const {
-    auto it = ctx_->ui_objects.find(root_ + ".vbox.tree_table");
-    if (it == ctx_->ui_objects.end())
-      return {};
-    auto* children_f = it->second->findField("children"_key);
-    if (!children_f || !children_f->is<dynamic_ptr>())
-      return {};
-    auto& row_field = children_f->as<dynamic_ptr>()->at(row_idx);
-    if (!row_field.is<dynamic_ptr>())
-      return {};
-    auto& row = *row_field.as<dynamic_ptr>();
-
-    auto* row_children_f = row.findField("children"_key);
-    if (!row_children_f || !row_children_f->is<dynamic_ptr>())
-      return {};
-    auto& label_field = row_children_f->as<dynamic_ptr>()->at(size_t{0});
-    if (!label_field.is<dynamic_ptr>())
-      return {};
-    auto& label = *label_field.as<dynamic_ptr>();
-
-    auto* text_f = label.findField("text"_key);
-    if (!text_f || !text_f->is<std::string>())
-      return {};
-    return text_f->as<std::string>();
+    auto node = row_node(row_idx);
+    return node ? node->get_as<std::string>("label"_key, std::string{}) : std::string{};
   }
 
   void fire(const std::string& widget_path, bison::key_t event_name, dynamic payload = dynamic{}) {
@@ -124,19 +108,18 @@ class HierarchyWindowTest : public test::GenieSessionTest {
   }
 
   void select_row(int32_t idx) {
-    dynamic payload;
-    payload["index"_key] = idx;
-    auto h = ctx_->top_level_handlers.find(root_);
-    ASSERT_NE(h, ctx_->top_level_handlers.end());
-    h->second->on_event(widget_id("vbox.tree_table"), "row_selected"_key, std::move(payload));
+    select_row_with_mods(idx, false, false);
   }
 
-  void activate_row(int32_t idx) {
+  void toggle_row(int32_t idx, bool open) {
     dynamic payload;
-    payload["index"_key] = idx;
-    auto h = ctx_->top_level_handlers.find(root_);
-    ASSERT_NE(h, ctx_->top_level_handlers.end());
-    h->second->on_event(widget_id("vbox.tree_table"), "row_activated"_key, std::move(payload));
+    payload["open"_key] = open;
+    fire("vbox.tree.rows." + std::to_string(idx), "toggled"_key, std::move(payload));
+  }
+
+  // Context-menu action on a row ("rename", "duplicate", "delete", "frame").
+  void row_menu(int32_t idx, const std::string& item) {
+    fire("vbox.tree.rows." + std::to_string(idx) + ".menu." + item, "clicked"_key);
   }
 
   // Clears the current selection so the next "Create" click adds a
@@ -150,12 +133,9 @@ class HierarchyWindowTest : public test::GenieSessionTest {
 
   void select_row_with_mods(int32_t idx, bool ctrl, bool shift) {
     dynamic payload;
-    payload["index"_key] = idx;
     payload["ctrl"_key] = ctrl;
     payload["shift"_key] = shift;
-    auto h = ctx_->top_level_handlers.find(root_);
-    ASSERT_NE(h, ctx_->top_level_handlers.end());
-    h->second->on_event(widget_id("vbox.tree_table"), "row_selected"_key, std::move(payload));
+    fire("vbox.tree.rows." + std::to_string(idx), "clicked"_key, std::move(payload));
   }
 
   // Hand-constructs the wish-level "dropped" event contract (see wish's
@@ -170,7 +150,7 @@ class HierarchyWindowTest : public test::GenieSessionTest {
     auto h = ctx_->top_level_handlers.find(root_);
     ASSERT_NE(h, ctx_->top_level_handlers.end());
     h->second->on_event(
-        widget_id("vbox.tree_table.rows." + std::to_string(target_row_idx)), "dropped"_key, std::move(payload));
+        widget_id("vbox.tree.rows." + std::to_string(target_row_idx)), "dropped"_key, std::move(payload));
   }
 
   std::optional<proxy_t> proxy_;
@@ -222,28 +202,32 @@ class HierarchyWindowWithSubclassTest : public HierarchyWindowTest {
 TEST_F(HierarchyWindowTest, InstantiationBuildsExpectedWindowTree) {
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox"));
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_remove"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.tree_table"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.search"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.tree"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.tree.scene")) << "scene root node";
 }
 
 TEST_F(HierarchyWindowTest, SettingSceneShowsTheLayerRow) {
   EXPECT_EQ(table_row_count(), 1u);
 }
 
-// A dynamically stamped row must be a real wish::ui_table_row / ui_label,
-// not a type-sliced plain ui_element carrying only the CLASS field: wish's
-// render_table()/render_label() static_cast the node to that subclass and
-// read members off it, an out-of-bounds read on a plain ui_element.
+// A dynamically stamped node must be a real wish::ui_tree_node, not a
+// type-sliced plain ui_element: wish's render_tree_node() static_casts the
+// node to that subclass and reads members off it.
 TEST_F(HierarchyWindowTest, StampedRowsAreTheirRealConcreteTypes) {
-  auto row_it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.0");
-  ASSERT_NE(row_it, ctx_->ui_objects.end());
-  ASSERT_TRUE(row_it->second);
-  EXPECT_NE(dynamic_cast<wish::ui_table_row*>(row_it->second.get()), nullptr);
+  auto node = row_node(0);
+  ASSERT_TRUE(node);
+  EXPECT_NE(dynamic_cast<wish::ui_tree_node*>(node.get()), nullptr);
+  EXPECT_EQ(node->get_as<std::string>("icon"_key, std::string{}), genie::genie_icon("layers"));
+}
 
-  auto label_it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.0.label");
-  ASSERT_NE(label_it, ctx_->ui_objects.end());
-  ASSERT_TRUE(label_it->second);
-  EXPECT_NE(dynamic_cast<wish::ui_label*>(label_it->second.get()), nullptr);
+TEST_F(HierarchyWindowTest, ObjectNodesShowTheirClassOrComponentIcon) {
+  click_create();
+  auto node = row_node(1);
+  ASSERT_TRUE(node);
+  EXPECT_EQ(node->get_as<std::string>("icon"_key, std::string{}), genie::genie_icon("object"));
+  EXPECT_TRUE(node->get_as<bool>("open_on_arrow"_key, false));
+  EXPECT_EQ(node->get_as<std::string>("drag_type"_key, std::string{}), "HierarchyObject");
 }
 
 // ── Create ────────────────────────────────────────────────────────────────────
@@ -261,9 +245,14 @@ TEST_F(HierarchyWindowTest, CreateUnderASelectedObjectNestsTheNewObject) {
   click_create();
   ASSERT_EQ(table_row_count(), 3u);
 
-  // Row 2 (the nested child) is indented deeper than row 1 (its parent) --
-  // "New Object" starts later in the string once more indent is prepended.
-  EXPECT_GT(row_label(2).find("New Object"), row_label(1).find("New Object"));
+  // Row 2 (the nested child) is a child TreeNode of row 1's node.
+  auto parent = row_node(1);
+  auto child = row_node(2);
+  ASSERT_TRUE(parent && child);
+  bool nested = false;
+  parent->for_each_child_ordered([&](bison::key_t, wish::ui_element& e) { nested = nested || &e == child.get(); });
+  EXPECT_TRUE(nested);
+  EXPECT_FALSE(parent->get_as<bool>("leaf"_key, true));
 }
 
 // ── Remove ────────────────────────────────────────────────────────────────────
@@ -275,35 +264,88 @@ TEST_F(HierarchyWindowTest, RemoveDeletesTheSelectedObjectAndItsSubtree) {
   ASSERT_EQ(table_row_count(), 3u);
 
   select_row(1); // re-select the top-level object (owns the nested child)
-  fire("vbox.toolbar.btn_remove", "clicked"_key);
+  row_menu(1, "delete");
   EXPECT_EQ(table_row_count(), 1u); // back to just the layer row
 }
 
-TEST_F(HierarchyWindowTest, RemoveWithNoSelectionIsANoOp) {
-  fire("vbox.toolbar.btn_remove", "clicked"_key);
-  EXPECT_EQ(table_row_count(), 1u);
+TEST_F(HierarchyWindowTest, LayerRowsOfferNoObjectActions) {
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.0.menu.delete"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.0.menu.create")) << "Create Child";
 }
 
-// ── Expand/collapse via double-click ─────────────────────────────────────────
+TEST_F(HierarchyWindowTest, ContextMenuOnAnUnselectedRowSelectsItFirst) {
+  click_create();
+  deselect();
+  click_create();
+  deselect();
+  select_row(1);
+  row_menu(2, "delete"); // acts on row 2 (selected first), not on row 1
+  EXPECT_EQ(table_row_count(), 2u);
+  EXPECT_EQ(row_label(1), "New Object");
+}
 
-TEST_F(HierarchyWindowTest, DoubleClickCollapsesAndExpandsANonLeafRow) {
+TEST_F(HierarchyWindowTest, ContextMenuDuplicateAndCreateChild) {
+  click_create();
+  row_menu(1, "duplicate");
+  ASSERT_EQ(table_row_count(), 3u);
+  EXPECT_TRUE(row_label(1) == "New Object (1)" || row_label(2) == "New Object (1)");
+  select_row(1); // whichever: create a child under row 1
+  fire("vbox.tree.rows.1.menu.create.c0.i0", "clicked"_key);
+  ASSERT_EQ(table_row_count(), 4u);
+  auto loc = genie::locate_object(*ctx_, *ctx_->editor_manager->current_selection());
+  ASSERT_TRUE(loc && loc->parent_object);
+}
+
+TEST_F(HierarchyWindowTest, DoubleClickRequestsFrameAndRenameRequestsFocus) {
+  click_create();
+  auto frames = ctx_->editor_manager->frame_requests();
+  fire("vbox.tree.rows.1", "activated"_key);
+  EXPECT_EQ(ctx_->editor_manager->frame_requests(), frames + 1);
+  auto renames = ctx_->editor_manager->rename_requests();
+  row_menu(1, "rename");
+  EXPECT_EQ(ctx_->editor_manager->rename_requests(), renames + 1);
+}
+
+TEST_F(HierarchyWindowTest, SearchShowsMatchesWithTheirAncestors) {
+  click_create();
+  select_row(1);
+  click_create(); // nested under row 1
+  deselect();
+  click_create(); // top-level sibling
+  ASSERT_EQ(table_row_count(), 4u);
+  // Rename the nested one so it alone matches.
+  auto nested = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, ctx_->editor_manager->current_selection()->object_id});
+  ASSERT_NE(nested, nullptr);
+  (*nested)["name"_key] = std::string{"Needle"};
+  dynamic payload;
+  payload["value"_key] = std::string{"needle"};
+  fire("vbox.toolbar.search", "changed"_key, std::move(payload));
+  // Layer + the matching object (the top-level one created last).
+  EXPECT_EQ(table_row_count(), 2u);
+  fire("vbox.toolbar.search", "changed"_key, [] {
+    dynamic p;
+    p["value"_key] = std::string{};
+    return p;
+  }());
+  EXPECT_EQ(table_row_count(), 4u);
+}
+
+// ── Expand/collapse via the arrow ("toggled") ───────────────────────────────
+
+TEST_F(HierarchyWindowTest, ToggledCollapseSurvivesRebuildsUntilTheChildIsSelected) {
   click_create();
   select_row(1);
   click_create();
   ASSERT_EQ(table_row_count(), 3u);
+  deselect();
 
-  activate_row(1); // collapse the parent object -- hides its child row
-  EXPECT_EQ(table_row_count(), 2u);
+  toggle_row(1, false); // collapse the parent object
+  server_->pump_editor_events(); // any rebuild keeps it collapsed
+  ASSERT_TRUE(row_node(1));
+  EXPECT_FALSE(row_node(1)->get_as<bool>("open"_key, true));
 
-  activate_row(1); // expand again
-  EXPECT_EQ(table_row_count(), 3u);
-}
-
-TEST_F(HierarchyWindowTest, DoubleClickOnALeafRowIsANoOp) {
-  click_create();
-  ASSERT_EQ(table_row_count(), 2u);
-  activate_row(1); // the created object has no children -- nothing to toggle
-  EXPECT_EQ(table_row_count(), 2u);
+  select_row(2); // selecting the hidden child reveals it
+  EXPECT_TRUE(row_node(1)->get_as<bool>("open"_key, false));
 }
 
 // ── Undo/redo integration (through editor_manager, driven by the UI) ────────
@@ -325,9 +367,7 @@ TEST_F(HierarchyWindowTest, UndoingACreateAndThenPumpingDispatchRefreshesTheRowL
   // nothing else currently triggers a dispatch() -- see hierarchy_window's
   // class doc comment). An out-of-range row_selected is a clean way to
   // reach the end of on_event() with no side effect of its own.
-  dynamic payload;
-  payload["index"_key] = int32_t{-1};
-  fire("vbox.tree_table", "row_selected"_key, std::move(payload));
+  server_->pump_editor_events();
   EXPECT_EQ(table_row_count(), 1u);
 }
 
@@ -344,19 +384,19 @@ TEST_F(HierarchyWindowTest, ExternalSelectionChangeIsSyncedByPumpEditorEvents) {
   click_create(); // row 1, selected via its own on_event()-driven dispatch
   ASSERT_EQ(table_row_count(), 2u);
 
-  auto it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.1");
+  auto it = ctx_->ui_objects.find(root_ + ".vbox.tree.rows.1");
   ASSERT_NE(it, ctx_->ui_objects.end());
   EXPECT_TRUE((*it->second)["selected"_key].as<bool>());
 
   // Clear the selection directly through editor_manager -- enqueues
   // "on_editor_select_object" but dispatches nothing.
   ctx_->editor_manager->clear_selection();
-  it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.1");
+  it = ctx_->ui_objects.find(root_ + ".vbox.tree.rows.1");
   ASSERT_NE(it, ctx_->ui_objects.end());
   EXPECT_TRUE((*it->second)["selected"_key].as<bool>()); // stale -- not yet delivered
 
   server_->pump_editor_events();
-  it = ctx_->ui_objects.find(root_ + ".vbox.tree_table.rows.1");
+  it = ctx_->ui_objects.find(root_ + ".vbox.tree.rows.1");
   ASSERT_NE(it, ctx_->ui_objects.end());
   EXPECT_FALSE((*it->second)["selected"_key].as<bool>()); // now synced
 }
@@ -438,11 +478,13 @@ TEST_F(HierarchyWindowTest, DroppingARowOntoAnotherObjectRowNestsItUnderTarget) 
   EXPECT_EQ(parent_ud->parent, a_obj);
 
   // A is now the layer's only top-level object, so B (its only child) is
-  // deterministically at row 2, indented deeper than A at row 1 -- the same
-  // "nested child" indent signal CreateUnderASelectedObjectNestsTheNewObject
-  // checks (both objects are named "New Object" by "Create", so indent
-  // depth, not label text, is what actually proves nesting).
-  EXPECT_GT(row_label(2).find("New Object"), row_label(1).find("New Object"));
+  // row 2, a child TreeNode of A's node at row 1.
+  auto a_node = row_node(1);
+  auto b_node = row_node(2);
+  ASSERT_TRUE(a_node && b_node);
+  bool nested = false;
+  a_node->for_each_child_ordered([&](bison::key_t, wish::ui_element& e) { nested = nested || &e == b_node.get(); });
+  EXPECT_TRUE(nested);
 }
 
 TEST_F(HierarchyWindowTest, DroppingANestedRowOntoTheLayerRowMovesItToTopLevel) {
@@ -535,7 +577,7 @@ TEST_F(HierarchyWindowTest, RemoveWithMultipleSelectedRowsRemovesAllOfThem) {
   select_row_with_mods(2, /*ctrl=*/true, /*shift=*/false);
   ASSERT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
 
-  fire("vbox.toolbar.btn_remove", "clicked"_key);
+  row_menu(1, "delete");
   EXPECT_EQ(table_row_count(), 1u); // back to just the layer row
 }
 
@@ -552,7 +594,7 @@ TEST_F(HierarchyWindowTest, RemoveWithAnAncestorAndDescendantBothSelectedRemoves
   select_row_with_mods(2, /*ctrl=*/true, /*shift=*/false);
   ASSERT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
 
-  fire("vbox.toolbar.btn_remove", "clicked"_key);
+  row_menu(1, "delete");
   EXPECT_EQ(table_row_count(), 1u); // back to just the layer row, no crash
 }
 

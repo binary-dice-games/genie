@@ -16,6 +16,7 @@
 #include "src/bison/bison_sync.hpp"
 
 #include <memory>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -176,6 +177,19 @@ class editor_manager : public bison::dynamic {
   ///        empty when there is none.
   std::string redo_description() const;
 
+  /// @brief Asks whichever view shows the scene to frame the current
+  ///        selection (e.g. a Hierarchy double-click); the Scene panel
+  ///        compares `frame_requests()` against the last value it handled.
+  void request_frame();
+  /// @brief Monotonic count of `request_frame()` calls.
+  uint64_t frame_requests() const;
+
+  /// @brief Asks the Inspector to focus the selection's name field (Rename,
+  ///        F2); same counter protocol as `request_frame()`.
+  void request_rename();
+  /// @brief Monotonic count of `request_rename()` calls.
+  uint64_t rename_requests() const;
+
   /// @brief Drops both undo and redo history (e.g. after loading another
   ///        scene, where undoing across the swap is meaningless).
   void clear_history();
@@ -287,6 +301,8 @@ class editor_manager : public bison::dynamic {
   /// comment's "Multi-selection" section. The back() (if non-empty) is the
   /// "primary" selection `current_selection()` returns.
   bison::synchronized<std::vector<object_ref>> selection_;
+  bison::synchronized<uint64_t> frame_requests_{0};
+  bison::synchronized<uint64_t> rename_requests_{0};
   /// Default-constructed to `transform_tool::none` (its zero value) --
   /// mirrors `selection_`'s reliance on `std::optional`'s empty default
   /// rather than an explicit `synchronized<T>` initializer.
