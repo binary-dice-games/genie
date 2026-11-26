@@ -120,9 +120,6 @@ class demo_client : public genie::client {
   std::vector<bison::rmi::proxy::dynamic> proxies_;
   // Proxies of scene/material objects under construction (see create()).
   std::vector<bison::rmi::proxy::dynamic> scratch_;
-  // deque: proxy_map is move-only and MSVC's map move is not noexcept, so
-  // vector reallocation would try (and fail) to copy it.
-  std::deque<wish::proxy_map> templates_;
 };
 
 } // namespace bdg::genie::app

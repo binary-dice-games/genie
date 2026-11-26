@@ -15,14 +15,16 @@ void register_asset() {
           key_t{0U},
           attr<DisplayName>("Name"),
           attr<Description>("Unique name this asset is looked up by."),
-          attr<Category>("Identity")});
+          attr<Category>("Identity"),
+          attr<Hidden>()}); // a path hash: meaningless as an Inspector field
   proto->addField(
       "state"_key,
       field{
           "unloaded"_key,
           attr<DisplayName>("State"),
           attr<Description>("Load state: one of unloaded/loading/loaded/failed."),
-          attr<Category>("Behavior")});
+          attr<Category>("Behavior"),
+          attr<Hidden>()}); // runtime state, not an editable property
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Asset"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Base class for loadable resources."));
   dynamic::addClass(

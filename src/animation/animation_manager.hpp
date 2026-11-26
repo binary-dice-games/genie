@@ -70,6 +70,15 @@ class animation_manager : public bison::dynamic {
   animation_manager(bison::dynamic&& base, event_manager_ptr events, asset_manager_ptr assets);
 
   /**
+   * @brief Restarts this manager's frame clock: the next tick() measures its
+   *        time step from now minus @p preroll_seconds instead of from the
+   *        previous tick(), so time spent paused (editor play mode, spec/
+   *        21_editor_ux/DESIGN.md section 11) is not simulated in one jump.
+   *        Call from the render thread, like tick().
+   */
+  void reset_clock(float preroll_seconds = 0.0f);
+
+  /**
    * @brief Advance every `animated_mesh_component` in @p sc by however much
    *        wall-clock time has elapsed since @p sc was last ticked, firing
    *        `on_animation_start`/`on_animation_end` (bison method calls) and
@@ -134,7 +143,10 @@ class animation_manager : public bison::dynamic {
   struct scene_tick_state {
     std::chrono::steady_clock::time_point last_tick;
     bool has_last_tick = false;
+    uint64_t clock_generation = 0; ///< last reset_clock() applied
   };
+  uint64_t clock_generation_ = 0; ///< bumped by reset_clock()
+  float clock_preroll_ = 0.0f;
 
   std::unordered_map<bison::key_t, anim_track, bison::key_t, bison::key_t> tracks_;
   // Keyed by scene name (mirrors physics_manager::world_state's per-scene

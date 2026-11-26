@@ -3,6 +3,7 @@
 /// @brief Registers the FontAsset prototype in the "genie" bison namespace,
 ///        and implements its SFNT-signature validation step.
 #include "src/assets/font_asset.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include <array>
 #include <fstream>
@@ -60,6 +61,7 @@ void register_font_asset() {
           attr<Description>("Base pixel size to rasterize the font at, before camera/object scaling."),
           attr<Category>("Content")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Font Asset"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("font")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A TTF/OTF font resource loaded from disk."));
   dynamic::addClass(
       "genie"_key, std::move(proto), "Asset"_key, dynamic::make_factory<font_asset>("genie"_key, "FontAsset"_key));

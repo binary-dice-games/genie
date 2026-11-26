@@ -4,6 +4,7 @@
 ///        implements its quad-tree culling index (spec/07_rendering/DESIGN.md's
 ///        "Quad-tree culling" section).
 #include "src/scene/layer.hpp"
+#include "src/editor/editor_icons.hpp"
 #include "src/scene/ref_param.hpp"
 
 #include "src/scene/mesh_component.hpp"
@@ -261,6 +262,7 @@ void register_layer() {
                             "(float). Returns an array of {\"object_id\" (key_t), \"cell_index\" "
                             "(int32_t)}.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Layer"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("layers")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A depth-ordered group of objects."));
   dynamic::addClass("genie"_key, std::move(proto), key_t{0U}, dynamic::make_factory<layer>("genie"_key, "Layer"_key));
 }

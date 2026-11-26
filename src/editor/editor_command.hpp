@@ -150,6 +150,44 @@ class remove_object_command : public editor_command {
 };
 
 /**
+ * @brief Duplicates an object (and its subtree) as its next sibling.
+ *
+ * The clone is a deep `clone_ptr()` of the source, with a fresh stable
+ * `"id"` assigned to every node of the cloned subtree (ids must stay unique
+ * per scene, spec/09_editor/DESIGN.md "Object addressing") and `" (1)"`
+ * appended to the root's name. Created once by the first redo() and
+ * re-inserted unchanged by later redos, like `create_object_command`.
+ */
+class duplicate_object_command : public editor_command {
+ public:
+  /**
+   * @param source    Object to duplicate.
+   * @param location  @p source's location (`locate_object()`); the clone
+   *                  goes into the same parent collection under a new key.
+   */
+  duplicate_object_command(object_ref source, object_location location);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+  /// @brief The clone's id; valid after the first redo() (0 if the source
+  ///        could not be resolved).
+  bison::key_t created_id() const {
+    return created_id_;
+  }
+
+ private:
+  object_ref source_;
+  object_location location_;
+  bison::key_t new_key_;
+  bison::key_t created_id_{};
+  /// See create_object_command::created_object_ on why this is explicitly
+  /// null-initialized.
+  bison::dynamic_ptr clone_{nullptr};
+};
+
+/**
  * @brief Moves an existing object from one parent (a layer or another
  * object) to another, preserving its identity and subtree.
  *

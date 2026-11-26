@@ -3,6 +3,7 @@
 /// @brief Registers the SoundAsset prototype in the "genie" bison namespace,
 ///        and implements its magic-bytes validation step.
 #include "src/assets/sound_asset.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include <array>
 #include <cstring>
@@ -60,6 +61,7 @@ void register_sound_asset() {
           attr<Category>("Content"),
           attr<Required>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Sound Asset"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(wish_icon("audio")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("An audio resource (WAV/MP3/FLAC) loaded from disk."));
   dynamic::addClass(
       "genie"_key, std::move(proto), "Asset"_key, dynamic::make_factory<sound_asset>("genie"_key, "SoundAsset"_key));

@@ -4,6 +4,7 @@
 #include "src/editor/hierarchy_window.hpp"
 
 #include "src/editor/editor_command.hpp"
+#include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -17,8 +18,8 @@
 #include <ui/ui_importer.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
-#include <tuple>
 #include <utility>
 
 namespace bdg::genie {
@@ -28,92 +29,47 @@ namespace wish = bdg::wish;
 
 namespace {
 
-template <typename Element>
-key_t wish_id_of(const Element& element) {
-  return element->template as<key_t>("__wish_id"_key);
-}
-
-bool same_object(const std::optional<object_ref>& a, const std::optional<object_ref>& b) {
-  if (!a || !b)
-    return false;
-  return *a == *b;
-}
-
-// Walks a registered "genie"-namespace class's PARENT chain, transitively,
-// to determine whether @p klass *is* "Object"_key or descends from it
-// (directly or indirectly) -- unlike inspector_window.cpp's single-level
-// PARENT check for direct Component subclasses, an Object descendant may
-// itself be subclassed further (see object.hpp's "Subclassing for
-// scripting/extension" doc comment), so a one-level check isn't enough to
-// find every entry the Hierarchy window's "Create" picker should offer.
-bool class_inherits_from_object(const auto& genie_classes, key_t klass) {
-  static const key_t kObjectClass{"Object"};
-  key_t cur = klass;
-  while (cur.id != 0U) {
-    if (cur.id == kObjectClass.id)
-      return true;
-    auto it = genie_classes.find(cur);
-    if (it == genie_classes.end() || !it->second)
-      return false;
-    cur = it->second->template as<key_t>(dynamic::PARENT);
-  }
-  return false;
-}
-
-// wish drag_type/drop_type tag for reparenting via the Hierarchy window's own
-// rows (see hierarchy_window.hpp's "Reparenting via drag-and-drop" section).
-// Never leaves this file -- purely an internal convention between this
-// window's own drag sources and drop targets.
+// wish drag_type/drop_type tag for reparenting by dragging tree nodes.
 constexpr const char* kRowDragType = "HierarchyObject";
 
-// Decodes a row's own drag_payload (an object's stable id, encoded as a
-// decimal string by rebuild_table_rows()) back into a key_t. Returns
-// nullopt for anything that isn't a clean, fully-consumed unsigned integer.
+// Decodes a node's drag_payload (an object's stable id as a decimal string)
+// back into a key_t; nullopt for anything that isn't a clean unsigned int.
 std::optional<key_t> decode_dragged_object_id(const std::string& payload) {
-  uint32_t id = 0;
+  hash_t id = 0;
   auto [ptr, ec] = std::from_chars(payload.data(), payload.data() + payload.size(), id);
   if (ec != std::errc{} || ptr != payload.data() + payload.size())
     return std::nullopt;
   return key_t{id};
 }
 
-// TableColumns are stored as NAMED children so dynamic::clear() on the
-// children dynamic (rebuild_table_rows()) removes only the indexed row
-// entries -- mirrors FileDialog's kDialogLayout comment. ImGuiTableFlags:
-// ScrollY(1<<25=33554432). The fill-height table ("outer_height": -1) also
-// needs a matching "height": -1 hint, so its enclosing VerticalLayout gives it
-// the remaining space; without it wish measures the table as 0 tall and it
-// never shows (see measure_table() in extern/wish/src/imgui/imgui_layout.cpp).
-// pos_x/pos_y placed to the right of app/demo_client.cpp's demo window (840
-// wide, no explicit position of its own) so the two don't default to
-// overlapping each other's screen position (ImGuiCond_FirstUseEver -- see
-// render_window()'s own comment -- so a user who later drags this window
-// keeps that position across a restart).
+std::string lowercase(std::string s) {
+  for (auto& c : s)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+// Unpositioned, so it docks: EditorShell's DockLayout places it
+// (spec/21_editor_ux/DESIGN.md section 3); standalone it floats where ImGui
+// puts it. The tree's VerticalLayout scrolls on its own so the toolbar
+// stays pinned.
 constexpr const char* kHierarchyLayout = R"({
   "type": "Window",
   "title": "Hierarchy",
   "width": 320, "height": 480,
-  "pos_x": 900, "pos_y": 40,
   "children": {
     "vbox": {
       "type": "VerticalLayout",
       "children": {
         "toolbar": {
           "type": "HorizontalLayout",
-          "spacing": 8.0,
+          "spacing": 4.0,
+          "order": 0,
           "children": {
-            "btn_create": { "type": "MenuButton", "label": "Create" },
-            "btn_remove": { "type": "Button", "label": "Remove", "width": 90 }
+            "btn_create": { "type": "MenuButton", "label": "", "tooltip": "Create", "order": 0 },
+            "search": { "type": "InputText", "label": "##search", "hint": "Search", "width": -1, "order": 1 }
           }
         },
-        "tree_table": {
-          "type": "Table",
-          "columns": 1,
-          "flags": 33554432,
-          "outer_height": -1.0,
-          "height": -1.0,
-          "headers": false
-        }
+        "tree": { "type": "VerticalLayout", "scroll": true, "height": -1, "order": 1 }
       }
     }
   }
@@ -134,13 +90,11 @@ hierarchy_window::~hierarchy_window() {
       gs.event_manager->unsubscribe(select_sub_);
     }
   };
-  // Mirrors wish::form::remove_objects_at()/emit()'s own dispatch/
-  // non-dispatch branching: a destructor is not always "outside dispatch"
-  // -- e.g. bison::rmi::server's disconnect-cleanup path destroys session
-  // objects (including this one) while detail::current_context is already
-  // set and the session's wlock is already held, so acquiring a *new*
-  // context_rlock unconditionally here would self-deadlock (the same
-  // thread trying to lock a non-recursive shared_mutex it already holds).
+  // A destructor is not always "outside dispatch": bison::rmi::server's
+  // disconnect cleanup destroys session objects while the session's wlock
+  // is held and detail::current_context is set, so taking a new lock here
+  // unconditionally would self-deadlock (spec/09_editor/DESIGN.md
+  // section 3, "Destructor").
   if (wish::detail::current_context) {
     do_unsubscribe(static_cast<const context&>(*wish::detail::current_context));
   } else {
@@ -163,12 +117,15 @@ void hierarchy_window::on_init() {
   }
 
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
-  tree.with("vbox.toolbar.btn_create", [&](const auto& e) { btn_create_ptr_ = e; });
-  tree.with("vbox.toolbar.btn_remove", [&](const auto& e) { btn_remove_id_ = wish_id_of(e); });
-  tree.with("vbox.tree_table", [&](const auto& e) {
-    table_ptr_ = e;
-    table_id_ = wish_id_of(e);
+  tree.with("vbox.toolbar.btn_create", [&](const auto& e) {
+    btn_create_ptr_ = e;
+    (*e)["icon"_key] = wish_icon("add");
   });
+  tree.with("vbox.toolbar.search", [&](const auto& e) {
+    search_ptr_ = e;
+    search_id_ = element_id(e);
+  });
+  tree.with("vbox.tree", [&](const auto& e) { tree_ptr_ = e; });
 
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
 
@@ -176,27 +133,19 @@ void hierarchy_window::on_init() {
   auto* scene_f = findField<std::string>("scene"_key);
   scene_name_ = scene_f ? key_t{*scene_f} : key_t{};
 
-  // The class registry is fully populated by register_engine_classes()
-  // before any window is instantiated and never changes afterward, so a
-  // one-time build here (unlike the Inspector's per-refresh "Add
-  // Component" combo, which also depends on which classes are already
-  // attached to the current selection) is sufficient. Must run after the
-  // merge above: it appends MenuButton/MenuItem children directly into
-  // gs.ui_objects under paths nested below btn_create's own path, the same
-  // "merge the static template first, then grow more structure into
-  // gs.ui_objects on top of it" order rebuild_table_rows() uses for
-  // dynamically-created rows.
+  // The class registry never changes after register_engine_classes(), so
+  // the + menu is built once (after the merge above: it grows elements
+  // under btn_create's path).
   populate_create_choices(gs);
 
   if (gs.event_manager) {
-    scene_changed_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, [this](const event&) {
+    auto on_change = [this](const event&) {
       auto sess_lock = wish::context_wlock{*sync_ctx_};
+      dispatch_scope scope{*sess_lock};
       refresh_from_scene(static_cast<context&>(*sess_lock));
-    });
-    select_sub_ = gs.event_manager->subscribe("on_editor_select_object"_key, [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      refresh_from_scene(static_cast<context&>(*sess_lock));
-    });
+    };
+    scene_changed_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, on_change);
+    select_sub_ = gs.event_manager->subscribe("on_editor_select_object"_key, on_change);
   }
 
   refresh_from_scene(gs);
@@ -210,18 +159,14 @@ dynamic hierarchy_window::on_set(const dynamic& patch) {
   return patch;
 }
 
-// ── Scene -> row tree ────────────────────────────────────────────────────────
+// ── Scene -> rows ────────────────────────────────────────────────────────────
 
-void hierarchy_window::append_object_rows(std::vector<hierarchy_row>& rows, object& obj, key_t own_key,
-                                           key_t layer_key, std::optional<object_ref> parent_object, int depth) {
+void hierarchy_window::collect_rows(std::vector<hierarchy_row>& rows, object& obj, key_t own_key, key_t layer_key,
+                                    std::optional<object_ref> parent_object, int depth) {
   auto id = obj.id();
-  auto name = obj.get_as<std::string>("name"_key, std::string{});
-
   std::vector<std::pair<key_t, object*>> children;
   if (auto* cf = obj.findField<dynamic_ptr>("children"_key); cf && *cf)
     (*cf)->forEachChild<object>([&](key_t k, object& child) { children.emplace_back(k, &child); });
-
-  bool collapsed = collapsed_.count(id) != 0;
 
   hierarchy_row row;
   row.is_layer = false;
@@ -231,26 +176,22 @@ void hierarchy_window::append_object_rows(std::vector<hierarchy_row>& rows, obje
   row.parent_object = parent_object;
   row.depth = depth;
   row.has_children = !children.empty();
-  row.collapsed = collapsed;
-  row.label = std::string(static_cast<size_t>(depth) * 2, ' ') +
-      (row.has_children ? (collapsed ? "> " : "v ") : "  ") + name;
-  rows.push_back(row);
+  row.name = obj.get_as<std::string>("name"_key, std::string{});
+  row.icon = object_icon(obj);
+  rows.push_back(std::move(row));
 
-  if (collapsed)
-    return;
   for (auto& [k, child] : children)
-    append_object_rows(rows, *child, k, layer_key, object_ref{scene_name_, id}, depth + 1);
+    collect_rows(rows, *child, k, layer_key, object_ref{scene_name_, id}, depth + 1);
 }
 
 void hierarchy_window::refresh_from_scene(context& gs) {
-  if (!table_ptr_)
+  if (!tree_ptr_)
     return;
 
   std::vector<hierarchy_row> rows;
   scene_ptr sc = gs.scene_manager ? gs.scene_manager->find(scene_name_) : nullptr;
   if (sc) {
     sc->for_each_layer_ordered([&](key_t layer_key, layer& lyr) {
-      bool collapsed = collapsed_.count(layer_key) != 0;
       std::vector<std::pair<key_t, object*>> top_objects;
       if (auto* of = lyr.findField<dynamic_ptr>("objects"_key); of && *of)
         (*of)->forEachChild<object>([&](key_t k, object& o) { top_objects.emplace_back(k, &o); });
@@ -261,16 +202,13 @@ void hierarchy_window::refresh_from_scene(context& gs) {
       layer_row.own_key = layer_key;
       layer_row.depth = 0;
       layer_row.has_children = !top_objects.empty();
-      layer_row.collapsed = collapsed;
-      auto layer_name_opt = lookup_registered_key_name(layer_key.id);
-      std::string layer_name = layer_name_opt ? *layer_name_opt : ("Layer #" + std::to_string(layer_key.id));
-      layer_row.label = (layer_row.has_children ? (collapsed ? "> " : "v ") : "  ") + layer_name;
-      rows.push_back(layer_row);
+      auto layer_name = lookup_registered_key_name(layer_key.id);
+      layer_row.name = layer_name ? *layer_name : ("Layer #" + std::to_string(layer_key.id));
+      layer_row.icon = genie_icon("layers");
+      rows.push_back(std::move(layer_row));
 
-      if (collapsed)
-        return;
       for (auto& [k, obj] : top_objects)
-        append_object_rows(rows, *obj, k, layer_key, std::nullopt, 1);
+        collect_rows(rows, *obj, k, layer_key, std::nullopt, 1);
     });
   }
   rows_ = std::move(rows);
@@ -278,90 +216,209 @@ void hierarchy_window::refresh_from_scene(context& gs) {
   std::vector<object_ref> selected;
   if (gs.editor_manager)
     selected = gs.editor_manager->selected_objects();
-  rebuild_table_rows(gs, selected);
-}
 
-void hierarchy_window::rebuild_table_rows(context& gs, const std::vector<object_ref>& selected) {
-  auto* children_p = table_ptr_->findField<dynamic_ptr>("children"_key);
-  if (!children_p)
-    return;
-  auto& children = *children_p;
-  children->clear();
-
-  auto is_selected = [&](const std::optional<object_ref>& target) {
-    if (!target)
-      return false;
-    return std::find(selected.begin(), selected.end(), *target) != selected.end();
-  };
-
-  // Erase the previous rebuild's row/label ids and ui_objects paths before
-  // handing out fresh ones -- see row_wish_ids_/row_ui_paths_'s doc
-  // comments. Both registrations are needed: __wish_id (in ctx().objects)
-  // for RMI/hit-test id resolution, ui_objects path for automation's
-  // build_tree_snapshot() (which walks ui_objects by path, not by id).
-  auto& c = ctx();
-  for (bison::key_t old_id : row_wish_ids_)
-    c.objects.erase(old_id.id);
-  row_wish_ids_.clear();
-  for (const auto& old_path : row_ui_paths_)
-    gs.ui_objects.erase(old_path);
-  row_ui_paths_.clear();
-  row_id_to_index_.clear();
-
-  auto stamp_id = [&](wish::ui_element_ptr& elem, const std::string& path) {
-    key_t id = rmi::shared::generate_id();
-    c.put_object(id, elem);
-    elem["__wish_id"_key] = id;
-    row_wish_ids_.push_back(id);
-    gs.ui_objects[path] = elem;
-    row_ui_paths_.push_back(path);
-    return id;
-  };
-
-  int32_t row_idx = 0;
-  for (auto& row : rows_) {
-    std::string row_path = internal_root_key_ + ".vbox.tree_table.rows." + std::to_string(row_idx);
-
-    // ui_element_ptr::create() (not the `dynamic&&` ctor) so the node is the
-    // actual registered type (ui_table_row) -- render_table static_casts each
-    // row to ui_table_row and reads typed members off it, out-of-bounds on a
-    // type-sliced plain ui_element.
-    wish::ui_element_ptr table_row = wish::ui_element_ptr::create("wish"_key, "TableRow"_key);
-    table_row["order"_key] = row_idx;
-    table_row["selected"_key] = is_selected(row.target);
-    // Every row is a drop target -- an object row nests the dragged object
-    // under it, a layer row makes it a top-level object of that layer (see
-    // on_row_dropped()). Only object rows are drag sources: layers aren't
-    // reparentable. See hierarchy_window.hpp's "Reparenting via
-    // drag-and-drop" section for the wish drag_type/drop_type contract.
-    table_row["drop_type"_key] = std::string{kRowDragType};
-    if (!row.is_layer && row.target) {
-      table_row["drag_type"_key] = std::string{kRowDragType};
-      table_row["drag_payload"_key] = std::to_string(row.target->object_id.id);
+  // Reveal the selection: expand every ancestor of a selected row (rows_ is
+  // DFS pre-order, so a row's ancestors are the nearest preceding rows of
+  // each smaller depth).
+  for (size_t i = 0; i < rows_.size(); ++i) {
+    if (!rows_[i].target || std::find(selected.begin(), selected.end(), *rows_[i].target) == selected.end())
+      continue;
+    int depth = rows_[i].depth;
+    for (size_t j = i; j-- > 0 && depth > 0;) {
+      if (rows_[j].depth < depth) {
+        collapsed_.erase(rows_[j].is_layer ? rows_[j].layer_key : rows_[j].target->object_id);
+        depth = rows_[j].depth;
+      }
     }
-    key_t row_wish_id = stamp_id(table_row, row_path);
-    row_id_to_index_[row_wish_id] = row_idx;
-
-    wish::ui_element_ptr label = wish::ui_element_ptr::create("wish"_key, "Label"_key);
-    label["text"_key] = row.label;
-    stamp_id(label, row_path + ".label");
-
-    auto row_children = dynamic_ptr{key_t{0U}, {}};
-    (*row_children)[size_t{0}] = dynamic_ptr{label};
-    table_row["children"_key] = row_children;
-
-    (*children)[static_cast<size_t>(row_idx)] = dynamic_ptr{table_row};
-    ++row_idx;
   }
-  table_ptr_->refresh_children_order();
+
+  rebuild_tree(gs, selected);
 }
 
-// ── Event routing ─────────────────────────────────────────────────────────────
+std::vector<bool> hierarchy_window::filter_mask() const {
+  std::vector<bool> show(rows_.size(), filter_.empty());
+  if (filter_.empty())
+    return show;
+  const std::string needle = lowercase(filter_);
+  for (size_t i = 0; i < rows_.size(); ++i) {
+    if (rows_[i].is_layer || lowercase(rows_[i].name).find(needle) == std::string::npos)
+      continue;
+    show[i] = true;
+    int depth = rows_[i].depth;
+    for (size_t j = i; j-- > 0 && depth > 0;) {
+      if (rows_[j].depth < depth) {
+        show[j] = true;
+        depth = rows_[j].depth;
+      }
+    }
+  }
+  return show;
+}
+
+bool hierarchy_window::hidden_by_collapse(size_t row) const {
+  int depth = rows_[row].depth;
+  for (size_t j = row; j-- > 0 && depth > 0;) {
+    if (rows_[j].depth < depth) {
+      key_t k = rows_[j].is_layer ? rows_[j].layer_key : rows_[j].target->object_id;
+      if (collapsed_.count(k))
+        return true;
+      depth = rows_[j].depth;
+    }
+  }
+  return false;
+}
+
+wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std::string& path, int32_t row) {
+  auto& c = ctx();
+  auto menu = tree_elements_.stamp(c, gs, "ContextMenu"_key, path);
+  auto items = dynamic_ptr{key_t{0U}, {}};
+  int32_t order = 0;
+  auto add = [&](wish::ui_element_ptr e) {
+    e["order"_key] = order;
+    (*items)[static_cast<size_t>(order++)] = dynamic_ptr{e};
+  };
+
+  // Create Child > <category> > <class>
+  auto create = tree_elements_.stamp(c, gs, "Menu"_key, path + ".create");
+  create["label"_key] = std::string{"Create Child"};
+  auto cats = dynamic_ptr{key_t{0U}, {}};
+  int32_t ci = 0;
+  for (auto& [category, list] : classes_by_category("genie"_key, "Object"_key, /*include_base=*/true)) {
+    auto cat = tree_elements_.stamp(c, gs, "Menu"_key, path + ".create.c" + std::to_string(ci));
+    cat["label"_key] = category;
+    cat["order"_key] = ci;
+    auto cat_items = dynamic_ptr{key_t{0U}, {}};
+    int32_t ii = 0;
+    for (auto& choice : list) {
+      auto item = tree_elements_.stamp(
+          c, gs, "MenuItem"_key, path + ".create.c" + std::to_string(ci) + ".i" + std::to_string(ii));
+      item["label"_key] = choice.label;
+      item["icon"_key] = choice.icon;
+      item["order"_key] = ii;
+      menu_items_[element_id(item)] = menu_binding{row_action::create_child, row, choice.klass};
+      (*cat_items)[static_cast<size_t>(ii++)] = dynamic_ptr{item};
+    }
+    cat["children"_key] = cat_items;
+    cat->refresh_children_order();
+    (*cats)[static_cast<size_t>(ci++)] = dynamic_ptr{cat};
+  }
+  create["children"_key] = cats;
+  create->refresh_children_order();
+  add(create);
+
+  auto item = [&](const char* key, const char* label, const char* shortcut, const std::string& icon, row_action a) {
+    auto e = tree_elements_.stamp(c, gs, "MenuItem"_key, path + "." + key);
+    e["label"_key] = std::string{label};
+    e["icon"_key] = icon;
+    // Display only: a ContextMenu binds no shortcuts (only MenuBar and
+    // MenuButton do); the keys themselves are bound app-wide by the
+    // EditorShell's Edit menu.
+    e["shortcut"_key] = std::string{shortcut};
+    menu_items_[element_id(e)] = menu_binding{a, row, {}};
+    add(e);
+  };
+  if (rows_[static_cast<size_t>(row)].target) {
+    item("rename", "Rename", "F2", wish_icon("edit"), row_action::rename);
+    item("duplicate", "Duplicate", "Ctrl+D", wish_icon("copy"), row_action::duplicate);
+    item("delete", "Delete", "Del", wish_icon("delete"), row_action::remove);
+    item("frame", "Frame Selected", "F", genie_icon("frame"), row_action::frame);
+  }
+  menu["children"_key] = items;
+  menu->refresh_children_order();
+  return menu;
+}
+
+void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& selected) {
+  auto& c = ctx();
+  tree_elements_.clear(c, gs);
+  row_id_to_index_.clear();
+  menu_items_.clear();
+
+  const std::string base = internal_root_key_ + ".vbox.tree";
+  const auto show = filter_mask();
+  const bool filtering = !filter_.empty();
+
+  // Scene root node: a non-addressable header holding the layers.
+  auto root = tree_elements_.stamp(c, gs, "TreeNode"_key, base + ".scene");
+  std::string scene_label = lookup_registered_key_name(scene_name_.id).value_or(std::string{"(no scene)"});
+  root["label"_key] = scene_label;
+  root["icon"_key] = genie_icon("scene");
+  root["open"_key] = true;
+  root["open_on_arrow"_key] = true;
+  root["double_click_toggles"_key] = false;
+  root["leaf"_key] = rows_.empty();
+
+  // Nested children: a stack of (depth, children collection) builds the
+  // nesting from the DFS row order.
+  struct frame {
+    int depth;
+    dynamic_ptr children;
+    int32_t next_order;
+  };
+  std::vector<frame> stack;
+  auto root_children = dynamic_ptr{key_t{0U}, {}};
+  stack.push_back(frame{-1, root_children, 0});
+
+  for (size_t i = 0; i < rows_.size(); ++i) {
+    auto& row = rows_[i];
+    while (stack.size() > 1 && stack.back().depth >= row.depth)
+      stack.pop_back();
+    if (!show[i])
+      continue;
+    std::string path = base + ".rows." + std::to_string(i);
+    auto node = tree_elements_.stamp(c, gs, "TreeNode"_key, path);
+    row.node = node;
+    node["label"_key] = row.name.empty() ? std::string{"(unnamed)"} : row.name;
+    node["icon"_key] = row.icon;
+    node["open_on_arrow"_key] = true;
+    node["double_click_toggles"_key] = false;
+    node["leaf"_key] = !row.has_children;
+    key_t own = row.is_layer ? row.layer_key : row.target->object_id;
+    node["open"_key] = filtering || !collapsed_.count(own);
+    node["selected"_key] =
+        row.target && std::find(selected.begin(), selected.end(), *row.target) != selected.end();
+    // Every node is a drop target (onto an object: nest under it; onto a
+    // layer: make top-level); only objects are drag sources.
+    node["drop_type"_key] = std::string{kRowDragType};
+    if (row.target) {
+      node["drag_type"_key] = std::string{kRowDragType};
+      node["drag_payload"_key] = std::to_string(row.target->object_id.id);
+    }
+    row_id_to_index_[element_id(node)] = static_cast<int32_t>(i);
+
+    auto node_children = dynamic_ptr{key_t{0U}, {}};
+    auto menu = build_context_menu(gs, path + ".menu", static_cast<int32_t>(i));
+    menu["order"_key] = -1;
+    (*node_children)[size_t{0}] = dynamic_ptr{menu};
+    node["children"_key] = node_children;
+
+    auto& parent = stack.back();
+    node["order"_key] = parent.next_order;
+    (*parent.children)[static_cast<size_t>(parent.next_order++)] = dynamic_ptr{node};
+    stack.push_back(frame{row.depth, node_children, 1});
+  }
+
+  // Children collections were filled after assignment: refresh every
+  // node's cached order now (deepest first is not required).
+  for (auto& row : rows_)
+    if (row.node)
+      row.node->refresh_children_order();
+  root["children"_key] = root_children;
+  root->refresh_children_order();
+
+  auto tree_children = dynamic_ptr{key_t{0U}, {}};
+  (*tree_children)[size_t{0}] = dynamic_ptr{root};
+  tree_ptr_["children"_key] = tree_children;
+  tree_ptr_->refresh_children_order();
+}
+
+// ── Event routing ────────────────────────────────────────────────────────────
 
 void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic& payload) {
   event_manager_ptr em;
   {
     auto sess = wish::context_wlock{*sync_ctx_};
+    dispatch_scope scope{*sess};
     auto& gs = static_cast<context&>(*sess);
     em = gs.event_manager;
 
@@ -369,58 +426,72 @@ void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic
       remove_internal_objects();
       return;
     }
-    if (widget_id == table_id_) {
-      if (event_name == "row_selected"_key)
-        on_row_selected(gs, payload);
-      else if (event_name == "row_activated"_key)
-        on_row_activated(gs, payload);
-    } else if (widget_id == btn_remove_id_ && event_name == "clicked"_key) {
-      on_btn_remove_clicked(gs);
-    } else if (event_name == "dropped"_key && row_id_to_index_.count(widget_id)) {
-      // The only widget-id-driven event routed to a *dynamic* set of ids
-      // (every row, not a fixed member) -- see hierarchy_window.hpp's
-      // "Reparenting via drag-and-drop" section.
-      on_row_dropped(gs, widget_id, payload);
-    } else if (event_name == "clicked"_key && create_menu_items_.count(widget_id)) {
-      // Every registered Object-descendant class gets its own MenuItem
-      // widget (see populate_create_choices()) -- routed by that specific
-      // item's own id, the same "dynamic set of ids" shape row_dropped
-      // uses above, rather than a single fixed button id.
-      on_create_menu_item_clicked(gs, widget_id);
+    if (widget_id == search_id_ && event_name == "changed"_key) {
+      filter_ = payload.get_as<std::string>("value"_key, std::string{});
+      refresh_from_scene(gs);
+      return;
+    }
+    if (auto it = row_id_to_index_.find(widget_id); it != row_id_to_index_.end()) {
+      const int32_t idx = it->second;
+      if (event_name == "clicked"_key) {
+        select_row(gs, idx, payload.get_as<bool>("ctrl"_key, false), payload.get_as<bool>("shift"_key, false));
+      } else if (event_name == "activated"_key) {
+        // Unity: double click frames the object in the Scene view.
+        select_row(gs, idx, false, false);
+        if (gs.editor_manager && rows_[static_cast<size_t>(idx)].target)
+          gs.editor_manager->request_frame();
+      } else if (event_name == "toggled"_key) {
+        // Purely local UI state: no scene change, no rebuild needed (the
+        // node already shows its new state).
+        const auto& row = rows_[static_cast<size_t>(idx)];
+        key_t own = row.is_layer ? row.layer_key : row.target->object_id;
+        if (payload.get_as<bool>("open"_key, true))
+          collapsed_.erase(own);
+        else
+          collapsed_.insert(own);
+        return;
+      } else if (event_name == "dropped"_key) {
+        on_row_dropped(gs, idx, payload);
+      } else {
+        return;
+      }
+    } else if (auto mi = menu_items_.find(widget_id); mi != menu_items_.end() && event_name == "clicked"_key) {
+      run_row_action(gs, mi->second);
+    } else if (auto ci = create_menu_items_.find(widget_id); ci != create_menu_items_.end() &&
+                                                              event_name == "clicked"_key) {
+      create_object(gs, ci->second, std::nullopt);
+    } else {
+      return;
     }
   }
-  // Lock released above -- safe to dispatch now (mirrors FileDialog's own
-  // handlers, which likewise mutate session state only after releasing a
-  // scoped lock). Dispatching from inside a *render* function instead (e.g.
-  // render_viewport()) would self-deadlock: the render loop holds this same
-  // session's wlock for the whole render pass, and the subscribed handler
-  // needs to re-acquire it to rebuild ui_objects -- see
-  // spec/09_editor/DESIGN.md's "Event delivery is enqueue-only" section.
+  // Lock released above -- safe to dispatch now: the subscribed handlers
+  // re-acquire the session lock to rebuild (spec/09_editor/DESIGN.md
+  // section 2, "Event delivery is enqueue-only").
   if (em)
     em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key});
 }
 
-void hierarchy_window::on_row_selected(context& gs, const dynamic& payload) {
-  int32_t idx = payload.as<int32_t>("index"_key);
+void hierarchy_window::select_row(context& gs, int32_t idx, bool ctrl, bool shift) {
   if (idx < 0 || static_cast<size_t>(idx) >= rows_.size() || !gs.editor_manager)
     return;
   const auto& row = rows_[static_cast<size_t>(idx)];
   if (!row.target)
     return; // layer rows aren't selectable objects
 
-  bool ctrl = payload.get_as<bool>("ctrl"_key, false);
-  bool shift = payload.get_as<bool>("shift"_key, false);
-
   if (shift && last_selected_row_ >= 0 && static_cast<size_t>(last_selected_row_) < rows_.size()) {
     int32_t lo = std::min(last_selected_row_, idx);
     int32_t hi = std::max(last_selected_row_, idx);
+    const auto show = filter_mask();
     std::vector<object_ref> range;
-    for (int32_t i = lo; i <= hi; ++i)
-      if (rows_[static_cast<size_t>(i)].target)
-        range.push_back(*rows_[static_cast<size_t>(i)].target);
+    for (int32_t i = lo; i <= hi; ++i) {
+      auto u = static_cast<size_t>(i);
+      // Only rows the user can see: not filtered out, not inside a
+      // collapsed subtree (Explorer/Finder semantics).
+      if (rows_[u].target && show[u] && (!filter_.empty() || !hidden_by_collapse(u)))
+        range.push_back(*rows_[u].target);
+    }
     gs.editor_manager->set_selection(std::move(range));
-    // Deliberately does not move last_selected_row_ -- the anchor stays put
-    // across a run of shift-clicks, matching Explorer/Finder's convention.
+    // The anchor stays put across a run of shift-clicks.
   } else if (ctrl) {
     gs.editor_manager->toggle_selection(*row.target);
     last_selected_row_ = idx;
@@ -430,28 +501,10 @@ void hierarchy_window::on_row_selected(context& gs, const dynamic& payload) {
   }
 }
 
-void hierarchy_window::on_row_activated(context& gs, const dynamic& payload) {
-  int32_t idx = payload.as<int32_t>("index"_key);
-  if (idx < 0 || static_cast<size_t>(idx) >= rows_.size())
+void hierarchy_window::on_row_dropped(context& gs, int32_t target_idx_i, const dynamic& payload) {
+  if (!gs.editor_manager || target_idx_i < 0 || static_cast<size_t>(target_idx_i) >= rows_.size())
     return;
-  const auto& row = rows_[static_cast<size_t>(idx)];
-  if (!row.has_children)
-    return;
-  key_t toggle_key = row.is_layer ? row.layer_key : row.target->object_id;
-  if (!collapsed_.insert(toggle_key).second)
-    collapsed_.erase(toggle_key);
-  refresh_from_scene(gs);
-}
-
-void hierarchy_window::on_row_dropped(context& gs, key_t target_widget_id, const dynamic& payload) {
-  if (!gs.editor_manager)
-    return;
-  auto idx_it = row_id_to_index_.find(target_widget_id);
-  if (idx_it == row_id_to_index_.end())
-    return;
-  auto target_idx = static_cast<size_t>(idx_it->second);
-  if (target_idx >= rows_.size())
-    return;
+  auto target_idx = static_cast<size_t>(target_idx_i);
   const hierarchy_row& target_row = rows_[target_idx];
 
   auto* type_f = payload.findField<std::string>("type"_key);
@@ -468,13 +521,11 @@ void hierarchy_window::on_row_dropped(context& gs, key_t target_widget_id, const
   if (src_it == rows_.end())
     return;
   auto src_idx = static_cast<size_t>(src_it - rows_.begin());
-
   if (target_idx == src_idx)
     return; // dropped onto itself
 
-  // Cannot reparent an object under its own descendant: rows_ is a DFS
-  // pre-order walk, so src's subtree is exactly the contiguous run of rows
-  // after it whose depth is greater than its own.
+  // Never under its own descendant: src's subtree is the contiguous run of
+  // rows after it with greater depth.
   size_t subtree_end = src_idx + 1;
   while (subtree_end < rows_.size() && rows_[subtree_end].depth > src_it->depth)
     ++subtree_end;
@@ -484,189 +535,83 @@ void hierarchy_window::on_row_dropped(context& gs, key_t target_widget_id, const
   object_ref dragged_ref = *src_it->target;
   key_t new_parent_layer = target_row.layer_key;
   std::optional<object_ref> new_parent_object = target_row.is_layer ? std::nullopt : target_row.target;
-
-  // No-op if this wouldn't actually change the object's parent.
   bool same_parent = src_it->parent_object.has_value() == new_parent_object.has_value() &&
       (src_it->parent_object ? *src_it->parent_object == *new_parent_object
                               : src_it->layer_key.id == new_parent_layer.id);
   if (same_parent)
     return;
 
-  key_t new_key = rmi::shared::generate_id();
   auto cmd = std::make_unique<reparent_object_command>(
       dragged_ref, src_it->layer_key, src_it->parent_object, src_it->own_key, new_parent_layer, new_parent_object,
-      new_key);
+      rmi::shared::generate_id());
   gs.editor_manager->execute(gs, std::move(cmd));
+  // Keep the moved object visible under its new parent.
+  if (new_parent_object)
+    collapsed_.erase(new_parent_object->object_id);
 }
 
-void hierarchy_window::on_create_menu_item_clicked(context& gs, key_t widget_id) {
-  auto it = create_menu_items_.find(widget_id);
-  if (it == create_menu_items_.end() || !gs.editor_manager)
+void hierarchy_window::create_object(context& gs, key_t object_class, std::optional<int32_t> parent_row) {
+  if (!gs.editor_manager)
     return;
-  key_t object_class = it->second.first;
-  const std::string& display_name = it->second.second;
-
-  auto selection = gs.editor_manager->current_selection();
-
   key_t parent_layer{0U};
   std::optional<object_ref> parent_object;
 
-  if (selection) {
-    auto row_it = std::find_if(
-        rows_.begin(), rows_.end(), [&](const hierarchy_row& r) { return same_object(r.target, selection); });
+  std::optional<object_ref> anchor;
+  if (parent_row && *parent_row >= 0 && static_cast<size_t>(*parent_row) < rows_.size()) {
+    const auto& row = rows_[static_cast<size_t>(*parent_row)];
+    parent_layer = row.layer_key;
+    parent_object = row.target; // unset for a layer: top level of that layer
+  } else if ((anchor = gs.editor_manager->current_selection())) {
+    // Unity: the + menu creates under the selected object.
+    auto row_it = std::find_if(rows_.begin(), rows_.end(), [&](const hierarchy_row& r) {
+      return r.target && *r.target == *anchor;
+    });
     if (row_it != rows_.end()) {
       parent_layer = row_it->layer_key;
-      parent_object = row_it->target; // new object becomes a child of the selected object
+      parent_object = row_it->target;
     }
   }
-
   if (parent_layer.id == 0U) {
-    // Nothing selected (or the selection no longer resolves to a visible
-    // row) -- default to the scene's first layer.
-    if (!gs.scene_manager)
-      return;
-    auto sc = gs.scene_manager->find(scene_name_);
-    if (!sc)
-      return;
-    bool found = false;
-    sc->for_each_layer_ordered([&](key_t k, layer&) {
-      if (!found) {
-        parent_layer = k;
-        found = true;
+    // Nothing selected: the scene's first layer.
+    for (const auto& r : rows_)
+      if (r.is_layer) {
+        parent_layer = r.layer_key;
+        break;
       }
-    });
-    if (!found)
+    if (parent_layer.id == 0U)
       return; // no layer to create into
   }
+  if (parent_object)
+    collapsed_.erase(parent_object->object_id);
 
-  key_t new_key = rmi::shared::generate_id();
   auto cmd = std::make_unique<create_object_command>(
-      scene_name_, parent_layer, parent_object, new_key, "New " + display_name, object_class);
+      scene_name_, parent_layer, parent_object, rmi::shared::generate_id(),
+      "New " + class_display_name("genie"_key, object_class), object_class);
   auto* raw = cmd.get();
   gs.editor_manager->execute(gs, std::move(cmd));
   gs.editor_manager->select(object_ref{scene_name_, raw->created_id()});
 }
 
-void hierarchy_window::populate_create_choices(context& gs) {
-  create_menu_items_.clear();
-  if (!btn_create_ptr_)
-    return;
-
-  // (category, display name, class key) for every registered "genie" class
-  // that is "Object"_key or descends from it (class_inherits_from_object()).
-  std::vector<std::tuple<std::string, std::string, key_t>> choices;
-  {
-    auto lp = dynamic::getRegistry().rlock();
-    auto ns_it = lp->find("genie"_key);
-    if (ns_it != lp->end()) {
-      for (auto& [klass_key, proto] : ns_it->second) {
-        if (!proto || !class_inherits_from_object(ns_it->second, klass_key))
-          continue;
-
-        std::string display;
-        if (const auto* dn = (*proto)[dynamic::CLASS].findAttribute<DisplayName>())
-          display = dn->name();
-        if (display.empty()) {
-          auto name = lookup_registered_key_name(klass_key.id);
-          display = name ? *name : ("#" + std::to_string(klass_key.id));
-        }
-
-        std::string category = "General";
-        if (const auto* cat = (*proto)[dynamic::CLASS].findAttribute<Category>())
-          category = cat->name();
-
-        choices.emplace_back(category, display, klass_key);
-      }
-    }
-  }
-  std::sort(choices.begin(), choices.end(), [](const auto& a, const auto& b) {
-    if (std::get<0>(a) != std::get<0>(b))
-      return std::get<0>(a) < std::get<0>(b);
-    return std::get<1>(a) < std::get<1>(b);
-  });
-
-  // One Menu child per distinct category (sorted order), each containing
-  // one MenuItem per class in that category -- built directly into
-  // btn_create_ptr_'s "children" field the same way rebuild_table_rows()
-  // dynamically builds table_ptr_'s rows: instantiate via the "wish"
-  // registry, stamp a fresh __wish_id (ctx().objects, for event routing)
-  // and a synthetic context::ui_objects path (automation visibility), then
-  // assign a wholly new dynamic_ptr into the parent's "children" field
-  // (never mutate a freshly-instantiated element's own default collection
-  // in place -- see object.hpp's set_collection_entry() doc comment on why).
-  auto& c = ctx();
-  std::string base_path = internal_root_key_ + ".vbox.toolbar.btn_create";
-  auto stamp = [&](key_t klass, const std::string& path) {
-    // ui_element_ptr::create() (not the `dynamic&&` ctor): see rebuild_table_rows()'s
-    // TableRow comment -- wish render_* code static_casts nodes to their
-    // registered subclass, which a type-sliced plain ui_element isn't.
-    wish::ui_element_ptr elem = wish::ui_element_ptr::create("wish"_key, klass);
-    key_t id = rmi::shared::generate_id();
-    c.put_object(id, elem);
-    elem["__wish_id"_key] = id;
-    gs.ui_objects[path] = elem;
-    return elem;
-  };
-
-  auto menu_children = dynamic_ptr{key_t{0U}, {}};
-  int32_t menu_idx = 0;
-  int32_t category_idx = 0;
-  std::string current_category;
-  wish::ui_element_ptr current_menu;
-  dynamic_ptr current_menu_children;
-  int32_t item_idx = 0;
-
-  for (auto& [category, display, klass_key] : choices) {
-    if (!current_menu || category != current_category) {
-      current_category = category;
-      current_menu = stamp("Menu"_key, base_path + ".cat" + std::to_string(category_idx));
-      (*current_menu)["label"_key] = category;
-      current_menu_children = dynamic_ptr{key_t{0U}, {}};
-      (*current_menu)["children"_key] = current_menu_children;
-      item_idx = 0;
-      (*menu_children)[static_cast<size_t>(menu_idx++)] = dynamic_ptr{current_menu};
-      ++category_idx;
-    }
-
-    std::string item_path =
-        base_path + ".cat" + std::to_string(category_idx - 1) + ".item" + std::to_string(item_idx);
-    auto item = stamp("MenuItem"_key, item_path);
-    (*item)["label"_key] = display;
-    create_menu_items_[wish_id_of(item)] = std::make_pair(klass_key, display);
-    (*current_menu_children)[static_cast<size_t>(item_idx++)] = dynamic_ptr{item};
-    current_menu->refresh_children_order();
-  }
-
-  (*btn_create_ptr_)["children"_key] = menu_children;
-  btn_create_ptr_->refresh_children_order();
-}
-
-void hierarchy_window::on_btn_remove_clicked(context& gs) {
+void hierarchy_window::remove_selected(context& gs) {
   if (!gs.editor_manager)
     return;
   auto selected = gs.editor_manager->selected_objects();
   if (selected.empty())
     return;
-
   std::vector<size_t> selected_indices;
   for (const auto& ref : selected) {
-    auto it = std::find_if(
-        rows_.begin(), rows_.end(), [&](const hierarchy_row& r) { return same_object(r.target, ref); });
+    auto it = std::find_if(rows_.begin(), rows_.end(), [&](const hierarchy_row& r) {
+      return r.target && *r.target == ref;
+    });
     if (it != rows_.end())
       selected_indices.push_back(static_cast<size_t>(it - rows_.begin()));
   }
-
   gs.editor_manager->clear_selection();
 
-  // Skip a selected row that's a descendant of another *selected* row: its
-  // ancestor's own remove_object_command already deletes the whole subtree
-  // (spec/09_editor/DESIGN.md's "Reparenting via drag-and-drop" section), so
-  // removing it again separately would try to resolve an object that's
-  // already gone. rows_ is a DFS pre-order walk, so a row's subtree is
-  // exactly the contiguous run after it with greater depth -- same property
-  // on_row_dropped() uses for its own descendant guard.
+  // Skip a row inside another selected row's subtree: the ancestor's
+  // remove_object_command already deletes it.
   for (size_t idx : selected_indices) {
-    bool covered_by_another_selected_ancestor = false;
+    bool covered = false;
     for (size_t other : selected_indices) {
       if (other == idx)
         continue;
@@ -674,16 +619,92 @@ void hierarchy_window::on_btn_remove_clicked(context& gs) {
       while (subtree_end < rows_.size() && rows_[subtree_end].depth > rows_[other].depth)
         ++subtree_end;
       if (idx > other && idx < subtree_end) {
-        covered_by_another_selected_ancestor = true;
+        covered = true;
         break;
       }
     }
-    if (covered_by_another_selected_ancestor)
+    if (covered)
       continue;
     const auto& row = rows_[idx];
     gs.editor_manager->execute(
         gs, std::make_unique<remove_object_command>(*row.target, row.layer_key, row.parent_object, row.own_key));
   }
+}
+
+void hierarchy_window::duplicate_selected(context& gs) {
+  auto selected = gs.editor_manager->selected_objects();
+  std::vector<object_ref> clones;
+  for (const auto& ref : selected) {
+    auto loc = locate_object(gs, ref);
+    if (!loc)
+      continue;
+    auto cmd = std::make_unique<duplicate_object_command>(ref, *loc);
+    auto* raw = cmd.get();
+    gs.editor_manager->execute(gs, std::move(cmd));
+    if (raw->created_id().id)
+      clones.push_back(object_ref{ref.scene_name, raw->created_id()});
+  }
+  if (!clones.empty())
+    gs.editor_manager->set_selection(std::move(clones));
+}
+
+void hierarchy_window::run_row_action(context& gs, const menu_binding& binding) {
+  if (!gs.editor_manager || binding.row < 0 || static_cast<size_t>(binding.row) >= rows_.size())
+    return;
+  const auto& row = rows_[static_cast<size_t>(binding.row)];
+  // Acting on a row that isn't part of the selection selects it first
+  // (Explorer/Unity right-click semantics).
+  if (row.target && !gs.editor_manager->is_selected(*row.target) && binding.action != row_action::create_child)
+    gs.editor_manager->select(*row.target);
+  switch (binding.action) {
+  case row_action::create_child:
+    create_object(gs, binding.klass, binding.row);
+    break;
+  case row_action::rename:
+    gs.editor_manager->request_rename();
+    break;
+  case row_action::duplicate:
+    duplicate_selected(gs);
+    break;
+  case row_action::remove:
+    remove_selected(gs);
+    break;
+  case row_action::frame:
+    gs.editor_manager->request_frame();
+    break;
+  }
+}
+
+void hierarchy_window::populate_create_choices(context& gs) {
+  create_menu_items_.clear();
+  if (!btn_create_ptr_)
+    return;
+  auto& c = ctx();
+  create_menu_elements_.clear(c, gs);
+  std::string base_path = internal_root_key_ + ".vbox.toolbar.btn_create";
+  auto menus = dynamic_ptr{key_t{0U}, {}};
+  int32_t ci = 0;
+  for (auto& [category, list] : classes_by_category("genie"_key, "Object"_key, /*include_base=*/true)) {
+    auto menu = create_menu_elements_.stamp(c, gs, "Menu"_key, base_path + ".cat" + std::to_string(ci));
+    menu["label"_key] = category;
+    menu["order"_key] = ci;
+    auto items = dynamic_ptr{key_t{0U}, {}};
+    int32_t ii = 0;
+    for (auto& choice : list) {
+      auto item = create_menu_elements_.stamp(
+          c, gs, "MenuItem"_key, base_path + ".cat" + std::to_string(ci) + ".item" + std::to_string(ii));
+      item["label"_key] = choice.label;
+      item["icon"_key] = choice.icon;
+      item["order"_key] = ii;
+      create_menu_items_[element_id(item)] = choice.klass;
+      (*items)[static_cast<size_t>(ii++)] = dynamic_ptr{item};
+    }
+    menu["children"_key] = items;
+    menu->refresh_children_order();
+    (*menus)[static_cast<size_t>(ci++)] = dynamic_ptr{menu};
+  }
+  (*btn_create_ptr_)["children"_key] = menus;
+  btn_create_ptr_->refresh_children_order();
 }
 
 // ── registration ──────────────────────────────────────────────────────────────

@@ -134,7 +134,9 @@ void sdl3_gpu_renderer::setup() {
   // it and edge-hover resize is unaffected either way (see
   // app/demo_client.cpp's kDemoWindowTemplate comment).
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-  io.ConfigDockingWithShift = true; // Matches wish's own sdl3_renderer.cpp/web_renderer.cpp setup.
+  // Editor convention (Godot/Unity): dragging a panel's tab docks it
+  // without holding Shift (spec/21_editor_ux/DESIGN.md section 10).
+  io.ConfigDockingWithShift = false;
   io.ConfigWindowsMoveFromTitleBarOnly = true;
   ImFontConfig font_cfg;
   font_cfg.SizePixels = font_size_;

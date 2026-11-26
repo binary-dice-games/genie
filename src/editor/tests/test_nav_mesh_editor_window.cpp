@@ -118,16 +118,16 @@ class NavMeshEditorWindowTest : public test::GenieSessionTest {
 // ── Tree construction ────────────────────────────────────────────────────
 
 TEST_F(NavMeshEditorWindowTest, InstantiationBuildsExpectedWidgetTree) {
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.cell_size"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.mode"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.btn_bake"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.show_overlay"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.btn_find_path"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.bake.grid.cell_size_row.cell_size"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.bake.grid.mode_row.mode"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.bake.btn_bake"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.test.grid.show_overlay_row.show_overlay"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.test.btn_find_path"));
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.status"));
 }
 
 TEST_F(NavMeshEditorWindowTest, ControlsRepopulateFromTheScenesOwnPersistedDefaults) {
-  auto it = ctx_->ui_objects.find(root_ + ".vbox.cell_size");
+  auto it = ctx_->ui_objects.find(root_ + ".vbox.bake.grid.cell_size_row.cell_size");
   ASSERT_NE(it, ctx_->ui_objects.end());
   EXPECT_FLOAT_EQ((*it->second)["value"_key].as<float>(), 32.0f); // scene::"nav_grid_cell_size"'s own default.
 }
@@ -135,9 +135,9 @@ TEST_F(NavMeshEditorWindowTest, ControlsRepopulateFromTheScenesOwnPersistedDefau
 // ── Bake ──────────────────────────────────────────────────────────────────
 
 TEST_F(NavMeshEditorWindowTest, ClickingBakeBakesTheSceneAndReportsCellCount) {
-  set_widget_value("vbox.cell_size", 10.0f);
+  set_widget_value("vbox.bake.grid.cell_size_row.cell_size", 10.0f);
 
-  fire("vbox.btn_bake", "clicked"_key);
+  fire("vbox.bake.btn_bake", "clicked"_key);
 
   genie::scene_ptr sc = ctx_->scene_manager->find("Demo"_key);
   ASSERT_NE(sc, nullptr);
@@ -147,8 +147,8 @@ TEST_F(NavMeshEditorWindowTest, ClickingBakeBakesTheSceneAndReportsCellCount) {
 }
 
 TEST_F(NavMeshEditorWindowTest, ClickingBakePersistsControlsBackOntoTheSceneFields) {
-  set_widget_value("vbox.cell_size", 8.0f);
-  fire("vbox.btn_bake", "clicked"_key);
+  set_widget_value("vbox.bake.grid.cell_size_row.cell_size", 8.0f);
+  fire("vbox.bake.btn_bake", "clicked"_key);
 
   genie::scene_ptr sc = ctx_->scene_manager->find("Demo"_key);
   ASSERT_NE(sc, nullptr);
@@ -158,19 +158,17 @@ TEST_F(NavMeshEditorWindowTest, ClickingBakePersistsControlsBackOntoTheSceneFiel
 // ── Find Path ─────────────────────────────────────────────────────────────
 
 TEST_F(NavMeshEditorWindowTest, FindPathBeforeBakingReportsBakeFirst) {
-  fire("vbox.btn_find_path", "clicked"_key);
+  fire("vbox.test.btn_find_path", "clicked"_key);
   EXPECT_NE(widget_text("vbox.status").find("Bake"), std::string::npos);
 }
 
 TEST_F(NavMeshEditorWindowTest, FindPathAfterBakingRoutesAroundTheObstacleAndFeedsTheOverlay) {
-  set_widget_value("vbox.cell_size", 5.0f);
-  fire("vbox.btn_bake", "clicked"_key);
+  set_widget_value("vbox.bake.grid.cell_size_row.cell_size", 5.0f);
+  fire("vbox.bake.btn_bake", "clicked"_key);
 
-  set_widget_value("vbox.start_x", -30.0f);
-  set_widget_value("vbox.start_y", 0.0f);
-  set_widget_value("vbox.end_x", 30.0f);
-  set_widget_value("vbox.end_y", 0.0f);
-  fire("vbox.btn_find_path", "clicked"_key);
+  set_widget_value("vbox.test.grid.start_row.start", std::vector<float>{-30.0f, 0.0f});
+  set_widget_value("vbox.test.grid.end_row.end", std::vector<float>{30.0f, 0.0f});
+  fire("vbox.test.btn_find_path", "clicked"_key);
 
   EXPECT_NE(widget_text("vbox.status").find("Path found"), std::string::npos);
   std::vector<genie::vec2> path = ctx_->editor_manager->nav_test_path();
@@ -184,6 +182,6 @@ TEST_F(NavMeshEditorWindowTest, ShowNavOverlayDefaultsFalseAndTracksTheCheckbox)
 
   dynamic payload;
   payload["value"_key] = true;
-  fire("vbox.show_overlay", "changed"_key, std::move(payload));
+  fire("vbox.test.grid.show_overlay_row.show_overlay", "changed"_key, std::move(payload));
   EXPECT_TRUE(ctx_->editor_manager->show_nav_overlay());
 }

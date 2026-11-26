@@ -2,6 +2,7 @@
 /// @file trigger_component.cpp
 /// @brief Registers the TriggerComponent prototype.
 #include "src/scene/trigger_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
 
@@ -38,6 +39,8 @@ void register_trigger_component() {
           attr<Description>("Circle radius. Ignored unless shape is \"Circle\"."),
           attr<Category>("Trigger")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Trigger Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Physics"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("trigger"), 35));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Configures a Box2D sensor shape for the owning object. On enter/exit, "
                         "physics_manager calls on_enter/on_exit on both objects (bison method "

@@ -2,6 +2,7 @@
 /// @file particle_force_field_component.cpp
 /// @brief Registers the ParticleForceFieldComponent prototype.
 #include "src/particle/particle_force_field_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
 
@@ -38,6 +39,8 @@ void register_particle_force_field_component() {
                             "force."),
           attr<Category>("Wind")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Force Field Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("wind"), 80));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A global, position-independent 'wind' applied to every live particle every "
                         "tick, regardless of distance."));

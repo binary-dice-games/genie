@@ -2,6 +2,7 @@
 /// @file nav_blocking_component.cpp
 /// @brief Registers the NavBlockingComponent prototype.
 #include "src/scene/nav_blocking_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
 
@@ -47,6 +48,8 @@ void register_nav_blocking_component() {
                             "nav_manager tick, no command/request-id indirection needed."),
           attr<Category>("Obstacle")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Blocking Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Navigation"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("block"), 20));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Marks the owning object as a dynamic navigation obstacle (door, enemy, "
                         "...) -- nav_manager marks/unmarks the grid cells it covers as blocked "

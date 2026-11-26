@@ -3,6 +3,9 @@
 /// @brief Registers the PoseComponent prototype and implements
 ///        pose_component::local_transform().
 #include "src/scene/pose_component.hpp"
+#include "src/editor/editor_icons.hpp"
+
+#include <ui/ui_elements/object_inspector.hpp>
 
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
@@ -52,21 +55,25 @@ void register_pose_component() {
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Position"),
           attr<Description>("Local position."),
-          attr<Category>("Transform")});
+          attr<Category>("Transform"),
+          attr<Order>(0)});
   proto->addField(
       "rotation"_key,
       field{
           float{0.0f},
           attr<DisplayName>("Rotation"),
-          attr<Description>("Local rotation, in radians."),
-          attr<Category>("Transform")});
+          attr<Description>("Local rotation, in radians (edited in degrees in the Inspector)."),
+          attr<Category>("Transform"),
+          attr<Order>(1),
+          attr<wish::Angle>()});
   proto->addField(
       "scale"_key,
       field{
           std::vector<float>{1.0f, 1.0f},
           attr<DisplayName>("Scale"),
           attr<Description>("Local scale."),
-          attr<Category>("Transform")});
+          attr<Category>("Transform"),
+          attr<Order>(2)});
   proto->addField(
       "depth"_key,
       field{
@@ -76,7 +83,8 @@ void register_pose_component() {
                             "is this value plus a per-pixel offset sampled from the material's "
                             "depth_texture, letting overlapping quads interleave correctly via "
                             "a real depth test instead of draw order."),
-          attr<Category>("Transform")});
+          attr<Category>("Transform"),
+          attr<Order>(3)});
   proto->addMethod(
       "set_position"_key,
       method{
@@ -108,6 +116,8 @@ void register_pose_component() {
           attr<Description>("Set local scale and mark the owning layer's affected mesh cells dirty. "
                             "Params: \"x\" (float), \"y\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Pose Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Transform"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("pose")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Local position, rotation, and scale."));
   dynamic::addClass(
       "genie"_key,

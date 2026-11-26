@@ -7,6 +7,8 @@
  */
 #pragma once
 
+#include <optional>
+
 #include "src/bison/bison_object.hpp"
 
 namespace bdg::genie {
@@ -51,5 +53,25 @@ object* resolve_object(context& ctx, const object_ref& ref);
  *         @p layer_key isn't one of its layers.
  */
 layer* resolve_layer(context& ctx, bison::key_t scene_name, bison::key_t layer_key);
+
+/**
+ * @brief Where an object sits in its scene's tree: the owning layer's key,
+ *        its immediate parent object (unset when top-level in the layer),
+ *        and the collection key it is stored under in that parent -- the
+ *        exact addressing `create_object_command`/`remove_object_command`/
+ *        `duplicate_object_command` take.
+ */
+struct object_location {
+  bison::key_t layer_key;
+  std::optional<object_ref> parent_object;
+  bison::key_t own_key;
+};
+
+/**
+ * @brief Find @p ref's location by walking its scene's layers (DFS).
+ * @return The location, or nullopt if the scene isn't loaded or the object
+ *         isn't in it. O(n) in the scene's object count.
+ */
+std::optional<object_location> locate_object(context& ctx, const object_ref& ref);
 
 } // namespace bdg::genie

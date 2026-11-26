@@ -14,6 +14,7 @@
 #include "src/bison/bison_object.hpp"
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace bdg::genie {
@@ -87,7 +88,13 @@ class asset_window : public wish::form {
   };
 
   void refresh_from_disk(context& gs);
-  void rebuild_grid(context& gs);
+  /// @brief Rebuilds the folder tree, breadcrumb and tile view from
+  ///        `entries_`, `current_folder_`, `filter_` and `tile_size_`.
+  void rebuild_view(context& gs);
+  /// @brief Folder an entry is listed in: its parent directory, or for an
+  ///        atlas image (`"<atlas>#<name>"`) the atlas itself, shown as a
+  ///        virtual folder.
+  static std::string folder_of(const std::string& relative_path);
   /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
   ///        fresh `__wish_id` (registered in both `ctx().objects` and
   ///        `context::ui_objects`, tracked in `dynamic_widget_ids_`/
@@ -95,11 +102,23 @@ class asset_window : public wish::form {
   ///        `inspector_window::stamp_widget()`.
   wish::ui_element_ptr stamp_widget(context& gs, bison::key_t klass, const std::string& path);
 
-  wish::ui_element_ptr grid_ptr_;
+  wish::ui_element_ptr grid_ptr_; ///< WrapLayout of tiles
+  wish::ui_element_ptr folders_ptr_; ///< folder tree pane
+  wish::ui_element_ptr crumbs_ptr_; ///< breadcrumb HorizontalLayout
   bison::key_t window_id_;
   bison::key_t btn_refresh_id_;
+  bison::key_t search_id_;
+  bison::key_t size_id_;
 
   std::vector<asset_entry> entries_;
+  /// Sandbox-relative folder shown in the tile view ("" = the root).
+  std::string current_folder_;
+  /// Search text: non-empty lists matching files from every folder.
+  std::string filter_;
+  /// Thumbnail edge in pixels (the size slider).
+  int32_t tile_size_ = 64;
+  /// Navigation targets (tree node, breadcrumb, folder tile) -> folder.
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> folder_targets_;
 
   /// See `inspector_window::dynamic_widget_ids_`/`dynamic_widget_paths_`'s
   /// doc comment -- same erase-then-repopulate lifecycle, every refresh.

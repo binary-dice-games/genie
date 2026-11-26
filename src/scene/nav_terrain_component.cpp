@@ -2,6 +2,7 @@
 /// @file nav_terrain_component.cpp
 /// @brief Registers the NavTerrainComponent prototype.
 #include "src/scene/nav_terrain_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
 
@@ -47,6 +48,8 @@ void register_nav_terrain_component() {
                             "(\"rough terrain\"). Overlapping zones take the max, not the product."),
           attr<Category>("Terrain")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Terrain Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Navigation"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("terrain"), 20));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Authors a navigation terrain-cost zone (road vs. rough terrain) by "
                         "placing a shaped object -- rasterized by nav_manager::bake() into the "

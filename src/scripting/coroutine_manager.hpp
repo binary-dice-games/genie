@@ -107,6 +107,15 @@ class coroutine_manager : public bison::dynamic {
   }
 
   /**
+   * @brief Restarts this manager's frame clock: the next tick() measures its
+   *        time step from now minus @p preroll_seconds instead of from the
+   *        previous tick(), so time spent paused (editor play mode, spec/
+   *        21_editor_ux/DESIGN.md section 11) is not simulated in one jump.
+   *        Call from the render thread, like tick().
+   */
+  void reset_clock(float preroll_seconds = 0.0f);
+
+  /**
    * @brief Advance every running coroutine by however much wall-clock time
    *        has elapsed since this manager was last ticked (see the class
    *        doc comment for ordering/threading).

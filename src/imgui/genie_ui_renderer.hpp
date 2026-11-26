@@ -7,6 +7,9 @@
  */
 #pragma once
 
+#include <cstdint>
+#include <utility>
+
 #ifdef WISH_IMGUI_ENABLED
 
 #include <context/context.hpp>
@@ -89,6 +92,16 @@ void update_session(bdg::wish::imgui_renderer& r, const bdg::wish::context& s);
  *           genie-specific render function would require.
  */
 void render_viewport(bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
+
+/**
+ * @brief A `Viewport`'s on-screen size this frame: its `"width"`/`"height"`
+ *        fields, where a negative axis fills the remaining content region of
+ *        the current ImGui window (fill mode). Also publishes the result as
+ *        `"__view_width"`/`"__view_height"` on @p node for server-side
+ *        consumers (e.g. the editor's Frame Selected). Must be called inside
+ *        an ImGui frame, from the render thread.
+ */
+std::pair<int32_t, int32_t> resolve_viewport_size(const bdg::wish::ui_element& node);
 
 /**
  * @brief The classic forward path (spec/07_rendering/DESIGN.md's "Forward

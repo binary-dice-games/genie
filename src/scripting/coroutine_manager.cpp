@@ -105,6 +105,12 @@ bool coroutine_manager::is_running(coroutine_id id) const {
   return std::any_of(running_.begin(), running_.end(), [&](const running_entry& e) { return e.id == id; });
 }
 
+void coroutine_manager::reset_clock(float preroll_seconds) {
+  last_tick_ = std::chrono::steady_clock::now() -
+      std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<float>(preroll_seconds));
+  has_last_tick_ = preroll_seconds > 0.0f;
+}
+
 void coroutine_manager::tick() {
   auto now = std::chrono::steady_clock::now();
   float dt = 0.0f;

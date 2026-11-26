@@ -3,6 +3,7 @@
 /// @brief Registers the LightComponent prototype in the "genie" bison
 ///        namespace.
 #include "src/scene/light_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
 
@@ -47,6 +48,8 @@ void register_light_component() {
           attr<Description>("World-space attenuation radius. Meaningful only for \"Point\" lights."),
           attr<Category>("Light")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Light Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("light"), 100));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A light source contributing to the deferred lighting pass."));
   dynamic::addClass(

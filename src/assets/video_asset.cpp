@@ -3,6 +3,7 @@
 /// @brief Registers the VideoAsset prototype in the "genie" bison namespace,
 ///        and implements its magic-bytes validation step.
 #include "src/assets/video_asset.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include <array>
 #include <cstring>
@@ -65,6 +66,7 @@ void register_video_asset() {
           attr<Category>("Content"),
           attr<Required>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Video Asset"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("video")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A video resource (MP4/WebM/Ogg/AVI) loaded from disk."));
   dynamic::addClass(
       "genie"_key, std::move(proto), "Asset"_key, dynamic::make_factory<video_asset>("genie"_key, "VideoAsset"_key));

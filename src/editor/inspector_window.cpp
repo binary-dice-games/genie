@@ -7,6 +7,7 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/editor/editor_command.hpp"
+#include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/scene/animated_mesh_component.hpp"
@@ -35,19 +36,6 @@ namespace {
 template <typename Element>
 key_t wish_id_of(const Element& element) {
   return element->template as<key_t>("__wish_id"_key);
-}
-
-/// @brief Look up a registered class's prototype directly (the same lookup
-///        `dynamic::create_instance()` does internally, minus calling the
-///        factory) -- used to enumerate a component class's fields, and to
-///        resolve `DisplayName`s for section headers.
-dynamic_ptr find_class_prototype(key_t ns, key_t klass) {
-  auto lp = dynamic::getRegistry().rlock();
-  auto ns_it = lp->find(ns);
-  if (ns_it == lp->end())
-    return {};
-  auto cls_it = ns_it->second.find(klass);
-  return cls_it != ns_it->second.end() ? cls_it->second : dynamic_ptr{};
 }
 
 /// @brief `wish::object_inspector::set_target()` takes a `dynamic_ptr`, but
@@ -101,28 +89,38 @@ std::vector<float> text_to_floats(const std::string& text, size_t count) {
   return out;
 }
 
-// pos_x/pos_y placed below hierarchy_window's own window (900,40,320x480)
-// so the two don't default to overlapping (see render_window()'s
-// ImGuiCond_FirstUseEver comment in hierarchy_window.cpp).
+// Unpositioned, so it docks: EditorShell's DockLayout places it
+// (spec/21_editor_ux/DESIGN.md section 3); standalone it floats where ImGui
+// puts it.
 constexpr const char* kInspectorLayout = R"({
   "type": "Window",
   "title": "Inspector",
   "width": 340, "height": 300,
-  "pos_x": 900, "pos_y": 540,
   "children": {
     "vbox": {
       "type": "VerticalLayout",
       "children": {
-        "header": { "type": "Label", "text": "No object selected." },
-        "sections": { "type": "VerticalLayout" },
-        "add_row": {
+        "title": {
           "type": "HorizontalLayout",
-          "spacing": 8.0,
+          "spacing": 4.0,
+          "order": 0,
+          "visible": false,
           "children": {
-            "add_combo": { "type": "Combo", "label": "" },
-            "btn_add": { "type": "Button", "label": "Add Component", "width": 130 }
+            "icon": { "type": "Image", "width": 18, "height": 18, "tint": "#DCDFE4", "order": 0 },
+            "name": { "type": "InputText", "label": "##name", "width": -1, "flags": 64, "order": 1 },
+            "menu": {
+              "type": "MenuButton", "label": "", "tooltip": "Object", "order": 2,
+              "children": {
+                "duplicate": { "type": "MenuItem", "label": "Duplicate", "order": 0 },
+                "delete": { "type": "MenuItem", "label": "Delete", "order": 1 },
+                "copy_id": { "type": "MenuItem", "label": "Copy ID", "order": 2 }
+              }
+            }
           }
-        }
+        },
+        "header": { "type": "Label", "text": "No object selected.", "text_color": "#8A909A", "order": 1 },
+        "sections": { "type": "VerticalLayout", "order": 2 },
+        "add": { "type": "MenuButton", "label": "Add Component", "order": 3, "visible": false }
       }
     }
   }
@@ -189,8 +187,26 @@ void inspector_window::on_init() {
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
   tree.with("vbox.header", [&](const auto& e) { header_ptr_ = e; });
   tree.with("vbox.sections", [&](const auto& e) { sections_ptr_ = e; });
-  tree.with("vbox.add_row.add_combo", [&](const auto& e) { add_combo_ptr_ = e; });
-  tree.with("vbox.add_row.btn_add", [&](const auto& e) { btn_add_id_ = wish_id_of(e); });
+  tree.with("vbox.title", [&](const auto& e) { title_ptr_ = e; });
+  tree.with("vbox.title.icon", [&](const auto& e) { title_icon_ptr_ = e; });
+  tree.with("vbox.title.name", [&](const auto& e) {
+    name_ptr_ = e;
+    name_id_ = wish_id_of(e);
+  });
+  tree.with("vbox.title.menu", [&](const auto& e) { (*e)["icon"_key] = wish_icon("more"); });
+  tree.with("vbox.title.menu.duplicate", [&](const auto& e) {
+    duplicate_id_ = wish_id_of(e);
+    (*e)["icon"_key] = wish_icon("copy");
+  });
+  tree.with("vbox.title.menu.delete", [&](const auto& e) {
+    delete_id_ = wish_id_of(e);
+    (*e)["icon"_key] = wish_icon("delete");
+  });
+  tree.with("vbox.title.menu.copy_id", [&](const auto& e) { copy_id_ptr_ = e; });
+  tree.with("vbox.add", [&](const auto& e) {
+    add_ptr_ = e;
+    (*e)["icon"_key] = wish_icon("add");
+  });
 
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
 
@@ -198,14 +214,18 @@ void inspector_window::on_init() {
   if (gs.event_manager) {
     scene_changed_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, [this](const event&) {
       auto sess_lock = wish::context_wlock{*sync_ctx_};
+      dispatch_scope scope{*sess_lock};
       refresh_from_selection(static_cast<context&>(*sess_lock));
     });
     select_sub_ = gs.event_manager->subscribe("on_editor_select_object"_key, [this](const event&) {
       auto sess_lock = wish::context_wlock{*sync_ctx_};
+      dispatch_scope scope{*sess_lock};
       refresh_from_selection(static_cast<context&>(*sess_lock));
     });
   }
 
+  if (gs.editor_manager)
+    rename_requests_seen_ = gs.editor_manager->rename_requests();
   refresh_from_selection(gs);
 }
 
@@ -232,6 +252,10 @@ std::shared_ptr<wish::object_inspector> inspector_window::stamp_object_inspector
     context& gs, const std::string& path) {
   auto oi = dynamic::instantiate<wish::object_inspector>("wish"_key, "ObjectInspector"_key);
   oi->init(ctx(), sync_ctx_);
+  // Godot/Unity-style property grid: stretching, resizable name/value
+  // columns, descriptions as name tooltips instead of a panel per section.
+  (*oi)["label_ratio"_key] = 0.4f;
+  (*oi)["show_description_panel"_key] = false;
   auto& c = ctx();
   key_t id = rmi::shared::generate_id();
   c.put_object(id, dynamic_ptr{oi});
@@ -341,36 +365,22 @@ void inspector_window::build_material_image_row(context& gs, const std::string& 
 }
 
 wish::ui_element_ptr inspector_window::build_object_section(context& gs, object& obj) {
+  // The object's own fields beyond the header's name/id (both Hidden on
+  // Object): only a registered subclass has any, shown as a section named
+  // after its class.
   key_t obj_class = obj.as<key_t>(dynamic::CLASS);
-
-  // Resolve the header's DisplayName from the object's own concrete class
-  // (object_inspector's own set_target() does the full PARENT-chain field
-  // walk internally, so this file no longer needs to).
-  std::string header_label;
-  if (auto proto = find_class_prototype("genie"_key, obj_class)) {
-    if (const auto* dn = (*proto)[dynamic::CLASS].findAttribute<DisplayName>())
-      header_label = dn->name();
-  }
-  if (header_label.empty()) {
-    auto name = lookup_registered_key_name(obj_class.id);
-    header_label = name ? *name : ("#" + std::to_string(obj_class.id));
-  }
-
   std::string base_path = internal_root_key_ + ".vbox.sections.object";
-  auto header = stamp_widget(gs, "VerticalLayout"_key, base_path);
+  auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+  (*header)["label"_key] = class_display_name("genie"_key, obj_class);
+  (*header)["icon"_key] = class_icon("genie"_key, obj_class, genie_icon("object"));
+  (*header)["open"_key] = !collapsed_sections_.count(obj_class);
+  section_headers_[wish_id_of(header)] = obj_class;
 
   auto section_children = dynamic_ptr{key_t{0U}, {}};
-  int32_t idx = 0;
-
-  auto title = stamp_widget(gs, "Label"_key, base_path + ".title");
-  (*title)["text"_key] = "Class: " + header_label;
-  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{title};
-
   auto oi = stamp_object_inspector(gs, base_path + ".fields");
   oi->set_target(gs, alias_ptr(&obj));
   sections_.push_back(inspector_section{std::nullopt, oi});
-  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
-
+  (*section_children)[size_t{0}] = dynamic_ptr{oi};
   (*header)["children"_key] = section_children;
   return header;
 }
@@ -391,21 +401,30 @@ wish::ui_element_ptr inspector_window::build_component_section(
 
   std::string base_path = internal_root_key_ + ".vbox.sections.c" + std::to_string(component_class.id);
 
-  // A plain VerticalLayout, not a TreeNode/CollapsingHeader -- see the class
-  // doc comment's "No collapse/expand" section.
-  auto header = stamp_widget(gs, "VerticalLayout"_key, base_path);
+  // A CollapsingHeader per component (Godot/Unity), with its menu on a
+  // right click or the header's "more" button. Its open state is
+  // server-authoritative (wish forces it every frame), remembered per class
+  // in collapsed_sections_ across the rebuild every commit triggers.
+  auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+  (*header)["label"_key] = header_label;
+  (*header)["icon"_key] = class_icon("genie"_key, component_class);
+  (*header)["open"_key] = !collapsed_sections_.count(component_class);
+  (*header)["menu_button"_key] = true;
+  section_headers_[wish_id_of(header)] = component_class;
 
   auto section_children = dynamic_ptr{key_t{0U}, {}};
   int32_t idx = 0;
 
-  auto title = stamp_widget(gs, "Label"_key, base_path + ".title");
-  (*title)["text"_key] = header_label;
-  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{title};
-
-  auto remove_btn = stamp_widget(gs, "Button"_key, base_path + ".remove");
-  (*remove_btn)["label"_key] = "Remove Component";
-  remove_buttons_[wish_id_of(remove_btn)] = component_class;
-  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{remove_btn};
+  auto menu = stamp_widget(gs, "ContextMenu"_key, base_path + ".menu");
+  auto menu_items = dynamic_ptr{key_t{0U}, {}};
+  auto remove_item = stamp_widget(gs, "MenuItem"_key, base_path + ".menu.remove");
+  (*remove_item)["label"_key] = std::string{"Remove Component"};
+  (*remove_item)["icon"_key] = wish_icon("delete");
+  remove_buttons_[wish_id_of(remove_item)] = component_class;
+  (*menu_items)[size_t{0}] = dynamic_ptr{remove_item};
+  (*menu)["children"_key] = menu_items;
+  (*menu)["order"_key] = int32_t{-1};
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{menu};
 
   auto oi = stamp_object_inspector(gs, base_path + ".fields");
   oi->set_target(gs, alias_ptr(&comp));
@@ -447,17 +466,30 @@ wish::ui_element_ptr inspector_window::build_component_section(
 
 void inspector_window::build_material_section(context& gs, const std::string& base_path,
     const std::string& material_name, material_asset& mat, dynamic_ptr& section_children, int32_t& idx) {
-  auto separator = stamp_widget(gs, "Label"_key, base_path + ".matsep");
-  (*separator)["text"_key] = "-- Material: " + material_name + " --";
-  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{separator};
+  // The referenced material as a nested section (Unity shows a material
+  // inline under its renderer the same way).
+  auto mat_header = stamp_widget(gs, "CollapsingHeader"_key, base_path + ".material");
+  (*mat_header)["label"_key] = "Material: " + material_name;
+  (*mat_header)["icon"_key] = genie_icon("material");
+  (*mat_header)["open"_key] = !collapsed_sections_.count("MaterialAsset"_key);
+  section_headers_[wish_id_of(mat_header)] = "MaterialAsset"_key;
+  auto mat_children = dynamic_ptr{key_t{0U}, {}};
+  int32_t mat_idx = 0;
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{mat_header};
+  (*mat_header)["children"_key] = mat_children;
+  // Everything below goes inside the material section.
+  auto& outer_children = section_children;
+  (void)outer_children;
+  dynamic_ptr& section_children_ref = mat_children;
+  int32_t& idx_ref = mat_idx;
 
   auto oi = stamp_object_inspector(gs, base_path + ".matfields");
   oi->set_target(gs, alias_ptr(&mat));
   material_ = material_section{"MaterialAsset"_key, material_name, oi};
-  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
+  (*section_children_ref)[static_cast<size_t>(idx_ref++)] = dynamic_ptr{oi};
 
   int32_t field_idx = 0;
-  build_material_image_row(gs, base_path, field_idx, material_name, mat, section_children, idx);
+  build_material_image_row(gs, base_path, field_idx, material_name, mat, section_children_ref, idx_ref);
 
   // "shader_params": one InputText per Custom-usage shader_param_desc slot
   // the currently assigned shader declares (material_asset::
@@ -480,7 +512,7 @@ void inspector_window::build_material_section(context& gs, const std::string& ba
       (*widget)["value"_key] = floats_to_text(f.get_as<std::vector<float>>());
       shader_param_widgets_[wish_id_of(widget)] =
           nested_asset_field_binding{material_name, "shader_params"_key, field_key};
-      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+      (*section_children_ref)[static_cast<size_t>(idx_ref++)] = dynamic_ptr{widget};
     });
   }
 
@@ -504,15 +536,21 @@ void inspector_window::build_material_section(context& gs, const std::string& ba
       (*widget)["drop_type"_key] = std::string{"GenieAsset"};
       shader_texture_drop_widgets_[wish_id_of(widget)] =
           nested_asset_field_binding{material_name, "shader_textures"_key, field_key};
-      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+      (*section_children_ref)[static_cast<size_t>(idx_ref++)] = dynamic_ptr{widget};
 
       auto current = f.get_as<dynamic_ptr>();
       std::string current_label = current ? current->get_as<std::string>("path"_key, "(unnamed)") : "(none)";
       auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
       (*value_label)["text"_key] = "    Current: " + current_label;
-      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
+      (*section_children_ref)[static_cast<size_t>(idx_ref++)] = dynamic_ptr{value_label};
     });
   }
+}
+
+void inspector_window::focus_name_field(context& gs) {
+  (void)gs;
+  if (name_ptr_)
+    (*name_ptr_)["focus_request"_key] = name_ptr_->get_as<int32_t>("focus_request"_key, 0) + 1;
 }
 
 void inspector_window::refresh_from_selection(context& gs) {
@@ -522,8 +560,25 @@ void inspector_window::refresh_from_selection(context& gs) {
 
   object* obj = selection ? resolve_object(gs, *selection) : nullptr;
 
-  (*header_ptr_)["text"_key] =
-      obj ? ("Selected: " + obj->get_as<std::string>("name"_key, std::string{})) : std::string{"No object selected."};
+  // Header: icon + editable name + object menu, and a dim "Class | #id"
+  // line below it (Unity's header row).
+  (*title_ptr_)["visible"_key] = obj != nullptr;
+  (*add_ptr_)["visible"_key] = obj != nullptr;
+  if (obj) {
+    key_t obj_class = obj->as<key_t>(dynamic::CLASS);
+    (*title_icon_ptr_)["src"_key] = object_icon(*obj);
+    (*name_ptr_)["value"_key] = obj->get_as<std::string>("name"_key, std::string{});
+    (*header_ptr_)["text"_key] =
+        class_display_name("genie"_key, obj_class) + "  |  #" + std::to_string(obj->id().id);
+    (*copy_id_ptr_)["copy_text"_key] = std::to_string(obj->id().id);
+  } else {
+    (*header_ptr_)["text"_key] = std::string{"No object selected."};
+  }
+  if (gs.editor_manager && gs.editor_manager->rename_requests() != rename_requests_seen_) {
+    rename_requests_seen_ = gs.editor_manager->rename_requests();
+    if (obj)
+      focus_name_field(gs);
+  }
 
   // Release every object_inspector instance's own built children before
   // erasing the instances themselves (see the class doc comment's "Widget
@@ -550,6 +605,8 @@ void inspector_window::refresh_from_selection(context& gs) {
   shader_param_widgets_.clear();
   shader_texture_drop_widgets_.clear();
   remove_buttons_.clear();
+  section_headers_.clear();
+  add_menu_items_.clear();
 
   auto* sections_children_p = sections_ptr_->findField<dynamic_ptr>("children"_key);
   if (!sections_children_p)
@@ -560,11 +617,13 @@ void inspector_window::refresh_from_selection(context& gs) {
   std::unordered_set<key_t, key_t, key_t> attached_classes;
   int32_t section_idx = 0;
   if (obj) {
-    // Object's own class + fields section, shown first, above the
-    // per-component sections -- see build_object_section()'s doc comment.
-    auto object_header = build_object_section(gs, *obj);
-    (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{object_header};
-    ++section_idx;
+    // A subclass's own fields first, above the components (a plain
+    // Object has none beyond the header's name and id).
+    if (obj->as<key_t>(dynamic::CLASS) != "Object"_key) {
+      auto object_header = build_object_section(gs, *obj);
+      (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{object_header};
+      ++section_idx;
+    }
 
     auto* comps = obj->findField<dynamic_ptr>("components"_key);
     if (comps && *comps) {
@@ -578,41 +637,35 @@ void inspector_window::refresh_from_selection(context& gs) {
   }
   sections_ptr_->refresh_children_order();
 
-  // Add-component list: every registered "genie" component class not
-  // already attached, discovered by reflecting over the class registry --
-  // never hardcoded.
-  add_component_choices_.clear();
-  std::string items;
+  // Add Component: every registered component class, grouped by class
+  // Category, with its icon; classes already attached are shown disabled
+  // (reflection over the registry, never a hardcoded list).
+  auto menus = dynamic_ptr{key_t{0U}, {}};
   if (obj) {
-    std::vector<std::pair<std::string, key_t>> choices;
-    auto lp = dynamic::getRegistry().rlock();
-    auto ns_it = lp->find("genie"_key);
-    if (ns_it != lp->end()) {
-      for (auto& [klass_key, proto] : ns_it->second) {
-        if (!proto || attached_classes.count(klass_key))
-          continue;
-        if (proto->as<key_t>(dynamic::PARENT) != "Component"_key)
-          continue;
-        std::string label;
-        if (const auto* dn = (*proto)[dynamic::CLASS].findAttribute<DisplayName>())
-          label = dn->name();
-        if (label.empty()) {
-          auto name = lookup_registered_key_name(klass_key.id);
-          label = name ? *name : ("#" + std::to_string(klass_key.id));
-        }
-        choices.emplace_back(std::move(label), klass_key);
+    int32_t ci = 0;
+    for (auto& [category, list] : classes_by_category("genie"_key, "Component"_key, /*include_base=*/false)) {
+      std::string cat_path = internal_root_key_ + ".vbox.add.cat" + std::to_string(ci);
+      auto cat = stamp_widget(gs, "Menu"_key, cat_path);
+      (*cat)["label"_key] = category;
+      (*cat)["order"_key] = ci;
+      auto items = dynamic_ptr{key_t{0U}, {}};
+      int32_t ii = 0;
+      for (auto& choice : list) {
+        auto item = stamp_widget(gs, "MenuItem"_key, cat_path + ".item" + std::to_string(ii));
+        (*item)["label"_key] = choice.label;
+        (*item)["icon"_key] = choice.icon;
+        (*item)["order"_key] = ii;
+        (*item)["enabled"_key] = attached_classes.count(choice.klass) == 0;
+        add_menu_items_[wish_id_of(item)] = choice.klass;
+        (*items)[static_cast<size_t>(ii++)] = dynamic_ptr{item};
       }
-    }
-    std::sort(choices.begin(), choices.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (auto& [label, klass_key] : choices) {
-      if (!items.empty())
-        items += '\n'; // separated, not terminated: no empty last option
-      items += label;
-      add_component_choices_.push_back(klass_key);
+      (*cat)["children"_key] = items;
+      cat->refresh_children_order();
+      (*menus)[static_cast<size_t>(ci++)] = dynamic_ptr{cat};
     }
   }
-  (*add_combo_ptr_)["items"_key] = items;
-  (*add_combo_ptr_)["value"_key] = int32_t{0};
+  (*add_ptr_)["children"_key] = menus;
+  add_ptr_->refresh_children_order();
 }
 
 // ── Event routing ─────────────────────────────────────────────────────────────
@@ -808,23 +861,61 @@ void inspector_window::on_remove_component_clicked(context& gs, key_t widget_id)
   gs.editor_manager->execute(gs, std::move(cmd));
 }
 
-void inspector_window::on_add_component_clicked(context& gs) {
+void inspector_window::on_add_component_clicked(context& gs, key_t widget_id) {
+  auto it = add_menu_items_.find(widget_id);
+  if (it == add_menu_items_.end() || !gs.editor_manager)
+    return;
+  auto selection = gs.editor_manager->current_selection();
+  if (!selection)
+    return;
+  auto* obj = resolve_object(gs, *selection);
+  if (!obj || obj->find_component(it->second))
+    return; // already attached
+  gs.editor_manager->execute(gs, std::make_unique<add_component_command>(*selection, it->second));
+}
+
+void inspector_window::on_name_changed(context& gs, const dynamic& payload) {
   if (!gs.editor_manager)
     return;
   auto selection = gs.editor_manager->current_selection();
   if (!selection)
     return;
-  int32_t idx = add_combo_ptr_->get_as<int32_t>("value"_key, 0);
-  if (idx < 0 || static_cast<size_t>(idx) >= add_component_choices_.size())
+  auto* obj = resolve_object(gs, *selection);
+  std::string name = payload.get_as<std::string>("value"_key, std::string{});
+  if (!obj || obj->get_as<std::string>("name"_key, std::string{}) == name)
     return;
-  auto cmd = std::make_unique<add_component_command>(*selection, add_component_choices_[static_cast<size_t>(idx)]);
-  gs.editor_manager->execute(gs, std::move(cmd));
+  dynamic new_value;
+  new_value["name"_key] = name;
+  gs.editor_manager->execute(gs, std::make_unique<set_field_command>(*selection, "name"_key, new_value, std::nullopt));
+}
+
+void inspector_window::on_object_menu(context& gs, key_t widget_id) {
+  if (!gs.editor_manager)
+    return;
+  auto selection = gs.editor_manager->current_selection();
+  if (!selection)
+    return;
+  auto loc = locate_object(gs, *selection);
+  if (!loc)
+    return;
+  if (widget_id == duplicate_id_) {
+    auto cmd = std::make_unique<duplicate_object_command>(*selection, *loc);
+    auto* raw = cmd.get();
+    gs.editor_manager->execute(gs, std::move(cmd));
+    if (raw->created_id().id)
+      gs.editor_manager->select(object_ref{selection->scene_name, raw->created_id()});
+  } else if (widget_id == delete_id_) {
+    gs.editor_manager->execute(
+        gs, std::make_unique<remove_object_command>(*selection, loc->layer_key, loc->parent_object, loc->own_key));
+    gs.editor_manager->clear_selection();
+  }
 }
 
 void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic& payload) {
   event_manager_ptr em;
   {
     auto sess = wish::context_wlock{*sync_ctx_};
+    dispatch_scope scope{*sess};
     auto& gs = static_cast<context&>(*sess);
     em = gs.event_manager;
 
@@ -833,7 +924,23 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       return;
     }
 
-    if (event_name == "row_selected"_key || event_name == "row_activated"_key) {
+    if (event_name == "toggled"_key) {
+      // Collapse state is local UI state: remember it, no scene change.
+      if (auto it = section_headers_.find(widget_id); it != section_headers_.end()) {
+        if (payload.get_as<bool>("open"_key, true))
+          collapsed_sections_.erase(it->second);
+        else
+          collapsed_sections_.insert(it->second);
+      }
+      return;
+    }
+    if (widget_id == name_id_ && event_name == "changed"_key) {
+      on_name_changed(gs, payload);
+    } else if (event_name == "clicked"_key && (widget_id == duplicate_id_ || widget_id == delete_id_)) {
+      on_object_menu(gs, widget_id);
+    } else if (event_name == "clicked"_key && add_menu_items_.count(widget_id)) {
+      on_add_component_clicked(gs, widget_id);
+    } else if (event_name == "row_selected"_key || event_name == "row_activated"_key) {
       for (auto& sec : sections_)
         if (sec.inspector)
           sec.inspector->handle_row_event(widget_id, event_name, payload);
@@ -883,8 +990,6 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         on_shader_texture_dropped(gs, widget_id, payload);
     } else if (event_name == "clicked"_key && remove_buttons_.count(widget_id)) {
       on_remove_component_clicked(gs, widget_id);
-    } else if (widget_id == btn_add_id_ && event_name == "clicked"_key) {
-      on_add_component_clicked(gs);
     }
   }
   // Lock released above -- safe to dispatch now (mirrors

@@ -3,6 +3,9 @@
 /// @brief Implementation of the AssetWindow form.
 #include "src/editor/asset_window.hpp"
 
+#include "src/editor/editor_icons.hpp"
+#include "src/editor/editor_ui_util.hpp"
+
 #include "src/server/genie_context.hpp"
 
 #include "src/rmi/shared/ids.hpp"
@@ -14,6 +17,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
+#include <map>
 #include <system_error>
 #include <unordered_set>
 
@@ -39,8 +44,35 @@ const std::vector<std::string>& image_extensions() {
 }
 
 constexpr const char* kThumbnailSuffix = ".thumbnail.png";
-constexpr int32_t kTilesPerRow = 4;
-constexpr int32_t kThumbnailSize = 48;
+
+/// @brief The type icon a file without a thumbnail shows, by extension
+///        (spec/21_editor_ux/DESIGN.md section 9.4).
+std::string type_icon(const std::string& filename) {
+  auto has = [&](const char* suffix) {
+    std::string sfx = suffix;
+    return filename.size() >= sfx.size() && filename.compare(filename.size() - sfx.size(), sfx.size(), sfx) == 0;
+  };
+  if (has(".shader.json") || has(".glsl") || has(".spv") || has(".frag") || has(".vert"))
+    return genie_icon("shader");
+  if (has(".scene"))
+    return genie_icon("scene");
+  if (has(".ttf") || has(".otf"))
+    return genie_icon("font");
+  if (has(".wav") || has(".mp3") || has(".ogg") || has(".flac"))
+    return wish_icon("audio");
+  if (has(".mp4") || has(".webm") || has(".mkv") || has(".mov"))
+    return genie_icon("video");
+  if (has(".json") || has(".yaml") || has(".yml") || has(".txt") || has(".md"))
+    return wish_icon("document");
+  return wish_icon("file");
+}
+
+/// @brief @p text cut to about @p max_chars with an ellipsis.
+std::string ellipsize(const std::string& text, size_t max_chars) {
+  if (text.size() <= max_chars || max_chars < 4)
+    return text;
+  return text.substr(0, max_chars - 3) + "...";
+}
 
 // Mirrors wish's context.cpp: `populate_resource_dir()` always extracts
 // wish's own embedded assets (icons, fonts, the web renderer's static
@@ -64,8 +96,12 @@ bool has_suffix(const std::string& s, const std::string& suffix) {
 }
 
 bool under_embedded_resource_dir(const std::string& rel_path) {
-  return rel_path == kEmbeddedResourceDirName ||
-         rel_path.rfind(std::string(kEmbeddedResourceDirName) + "/", 0) == 0;
+  // wish's own embedded resources (res/) and genie's editor icons (genie/,
+  // editor_icons.hpp) are engine-internal, never user assets.
+  for (const char* dir : {static_cast<const char*>(kEmbeddedResourceDirName), static_cast<const char*>(kGenieIconDir)})
+    if (rel_path == dir || rel_path.rfind(std::string(dir) + "/", 0) == 0)
+      return true;
+  return false;
 }
 
 std::string extension_of(const std::string& filename) {
@@ -112,26 +148,42 @@ std::string atlas_owning_stem(const std::string& filename, const std::unordered_
   return {};
 }
 
-// pos_x/pos_y placed below app/demo_client.cpp's demo viewport +
-// TransformToolbar (20,20 / 20,110) so the three don't default to overlapping
-// (see hierarchy_window.cpp's own ImGuiCond_FirstUseEver comment).
+// Unpositioned, so it docks: EditorShell's DockLayout places it
+// (spec/21_editor_ux/DESIGN.md section 3); standalone it floats where ImGui
+// puts it.
 constexpr const char* kAssetWindowLayout = R"({
   "type": "Window",
   "title": "Assets",
   "width": 640, "height": 220,
-  "pos_x": 20, "pos_y": 650,
   "children": {
     "vbox": {
       "type": "VerticalLayout",
       "children": {
         "toolbar": {
           "type": "HorizontalLayout",
-          "spacing": 8.0,
+          "spacing": 4.0,
+          "order": 0,
           "children": {
-            "btn_refresh": { "type": "Button", "label": "Refresh", "width": 90 }
+            "btn_refresh": { "type": "Button", "label": "", "tooltip": "Refresh", "order": 0 },
+            "crumbs": { "type": "HorizontalLayout", "spacing": 2.0, "order": 1 },
+            "spring": { "type": "Spring", "order": 2 },
+            "size": { "type": "SliderInt", "label": "##size", "min": 40, "max": 128, "value": 64,
+                      "width": 90, "tooltip": "Tile size", "order": 3 },
+            "search": { "type": "InputText", "label": "##search", "hint": "Search", "width": 180, "order": 4 }
           }
         },
-        "grid": { "type": "VerticalLayout" }
+        "body": {
+          "type": "Splitter",
+          "height": -1,
+          "order": 1,
+          "children": {
+            "folders": { "type": "VerticalLayout", "scroll": true, "width": 180, "order": 0 },
+            "files": {
+              "type": "VerticalLayout", "scroll": true, "order": 1,
+              "children": { "grid": { "type": "WrapLayout", "spacing": 8.0, "width": -1 } }
+            }
+          }
+        }
       }
     }
   }
@@ -157,8 +209,15 @@ void asset_window::on_init() {
   }
 
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
-  tree.with("vbox.toolbar.btn_refresh", [&](const auto& e) { btn_refresh_id_ = wish_id_of(e); });
-  tree.with("vbox.grid", [&](const auto& e) { grid_ptr_ = e; });
+  tree.with("vbox.toolbar.btn_refresh", [&](const auto& e) {
+    btn_refresh_id_ = wish_id_of(e);
+    (*e)["icon"_key] = wish_icon("refresh");
+  });
+  tree.with("vbox.toolbar.crumbs", [&](const auto& e) { crumbs_ptr_ = e; });
+  tree.with("vbox.toolbar.search", [&](const auto& e) { search_id_ = wish_id_of(e); });
+  tree.with("vbox.toolbar.size", [&](const auto& e) { size_id_ = wish_id_of(e); });
+  tree.with("vbox.body.folders", [&](const auto& e) { folders_ptr_ = e; });
+  tree.with("vbox.body.files.grid", [&](const auto& e) { grid_ptr_ = e; });
 
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
 
@@ -212,7 +271,6 @@ void asset_window::refresh_from_disk(context& gs) {
       if (!images_field || !*images_field)
         continue;
       const dynamic_ptr& images = *images_field;
-      std::string atlas_label = std::filesystem::path(atlas_rel).stem().string();
 
       for (size_t i = 0; i < images->size(); ++i) {
         field& f = (*images)[i];
@@ -227,7 +285,9 @@ void asset_window::refresh_from_disk(context& gs) {
 
         asset_entry entry;
         entry.relative_path = atlas_rel + "#" + name;
-        entry.filename = name + " (" + atlas_label + ")";
+        // Listed inside the atlas's own virtual folder, so the image name
+        // alone is the caption.
+        entry.filename = name;
         std::string thumb = stem + ".thumbnails/" + name + ".png";
         if (std::filesystem::exists(gs.resource_dir / thumb))
           entry.thumbnail_src = thumb;
@@ -285,7 +345,20 @@ void asset_window::refresh_from_disk(context& gs) {
   std::sort(entries_.begin(), entries_.end(),
             [](const asset_entry& a, const asset_entry& b) { return a.relative_path < b.relative_path; });
 
-  rebuild_grid(gs);
+  // Keep the current folder if it still exists.
+  if (!current_folder_.empty()) {
+    bool exists = false;
+    for (const auto& e : entries_) {
+      const std::string folder = folder_of(e.relative_path);
+      if (folder == current_folder_ || folder.rfind(current_folder_ + "/", 0) == 0) {
+        exists = true;
+        break;
+      }
+    }
+    if (!exists)
+      current_folder_.clear();
+  }
+  rebuild_view(gs);
 }
 
 wish::ui_element_ptr asset_window::stamp_widget(context& gs, key_t klass, const std::string& path) {
@@ -305,16 +378,14 @@ wish::ui_element_ptr asset_window::stamp_widget(context& gs, key_t klass, const 
   return elem;
 }
 
-void asset_window::rebuild_grid(context& gs) {
-  auto* children_p = grid_ptr_->findField<dynamic_ptr>("children"_key);
-  if (!children_p)
-    return;
-  auto& children = *children_p;
-  children->clear();
+std::string asset_window::folder_of(const std::string& relative_path) {
+  if (auto hash = relative_path.find('#'); hash != std::string::npos)
+    return relative_path.substr(0, hash); // atlas image: the atlas is its folder
+  auto slash = relative_path.rfind('/');
+  return slash == std::string::npos ? std::string{} : relative_path.substr(0, slash);
+}
 
-  // Erase the previous rebuild's dynamic widgets before creating fresh ones
-  // -- see dynamic_widget_ids_/dynamic_widget_paths_'s doc comments (same
-  // two-registration requirement hierarchy_window/inspector_window use).
+void asset_window::rebuild_view(context& gs) {
   auto& c = ctx();
   for (key_t old_id : dynamic_widget_ids_)
     c.objects.erase(old_id.id);
@@ -322,78 +393,198 @@ void asset_window::rebuild_grid(context& gs) {
   for (const auto& old_path : dynamic_widget_paths_)
     gs.ui_objects.erase(old_path);
   dynamic_widget_paths_.clear();
+  folder_targets_.clear();
 
-  const auto total = static_cast<int32_t>(entries_.size());
-  const int32_t num_rows = total == 0 ? 0 : (total + kTilesPerRow - 1) / kTilesPerRow;
-
-  for (int32_t r = 0; r < num_rows; ++r) {
-    std::string row_path = internal_root_key_ + ".vbox.grid.row" + std::to_string(r);
-    auto row = stamp_widget(gs, "HorizontalLayout"_key, row_path);
-    auto row_children = dynamic_ptr{key_t{0U}, {}};
-
-    int32_t row_start = r * kTilesPerRow;
-    int32_t row_end = std::min(row_start + kTilesPerRow, total);
-    for (int32_t i = row_start; i < row_end; ++i) {
-      const auto& entry = entries_[static_cast<size_t>(i)];
-      int32_t col = i - row_start;
-      std::string tile_path = row_path + ".tile" + std::to_string(col);
-
-      auto tile = stamp_widget(gs, "VerticalLayout"_key, tile_path);
-      auto tile_children = dynamic_ptr{key_t{0U}, {}};
-
-      wish::ui_element_ptr thumb;
-      if (!entry.thumbnail_src.empty()) {
-        thumb = stamp_widget(gs, "Image"_key, tile_path + ".thumb");
-        (*thumb)["src"_key] = entry.thumbnail_src;
-        (*thumb)["width"_key] = kThumbnailSize;
-        (*thumb)["height"_key] = kThumbnailSize;
-      } else {
-        // No image and no thumbnail sidecar -- generic placeholder showing
-        // the extension (see the class doc comment; no icon-image pipeline
-        // exists in genie today).
-        thumb = stamp_widget(gs, "Button"_key, tile_path + ".thumb");
-        std::string ext = lowercase(extension_of(entry.filename));
-        (*thumb)["label"_key] = ext.empty() ? "?" : ext;
-        (*thumb)["width"_key] = kThumbnailSize;
-        (*thumb)["height"_key] = kThumbnailSize;
-      }
-      if (!entry.drag_class.empty()) {
-        (*thumb)["drag_type"_key] = std::string{"GenieAsset"};
-        (*thumb)["drag_payload"_key] = entry.drag_class + "|" + entry.relative_path;
-      }
-      (*tile_children)[size_t{0}] = dynamic_ptr{thumb};
-
-      auto caption = stamp_widget(gs, "Label"_key, tile_path + ".caption");
-      (*caption)["text"_key] = entry.filename;
-      (*tile_children)[size_t{1}] = dynamic_ptr{caption};
-
-      (*tile)["children"_key] = tile_children;
-      (*row_children)[static_cast<size_t>(col)] = dynamic_ptr{tile};
+  // Every folder: each entry's folder and all of its ancestors.
+  std::set<std::string> folders{""};
+  for (const auto& e : entries_) {
+    std::string f = folder_of(e.relative_path);
+    while (!f.empty()) {
+      folders.insert(f);
+      auto slash = f.rfind('/');
+      f = slash == std::string::npos ? std::string{} : f.substr(0, slash);
     }
-
-    (*row)["children"_key] = row_children;
-    (*children)[static_cast<size_t>(r)] = dynamic_ptr{row};
   }
+  auto parent_of = [](const std::string& f) {
+    auto slash = f.rfind('/');
+    return slash == std::string::npos ? std::string{} : f.substr(0, slash);
+  };
+  auto leaf_name = [](const std::string& f) {
+    auto slash = f.rfind('/');
+    return slash == std::string::npos ? f : f.substr(slash + 1);
+  };
+  auto is_atlas = [](const std::string& f) {
+    return f.size() > 6 && f.compare(f.size() - 6, 6, ".atlas") == 0;
+  };
+  auto folder_icon = [&](const std::string& f) { return is_atlas(f) ? genie_icon("atlas") : wish_icon("folder"); };
+
+  // ── Folder tree (left pane): nested TreeNodes, a click navigates.
+  const std::string tree_base = internal_root_key_ + ".vbox.body.folders";
+  std::map<std::string, wish::ui_element_ptr> nodes;
+  std::map<std::string, dynamic_ptr> node_children;
+  int32_t ni = 0;
+  for (const auto& f : folders) { // std::set order: a parent before its children
+    auto node = stamp_widget(gs, "TreeNode"_key, tree_base + ".n" + std::to_string(ni++));
+    (*node)["label"_key] = f.empty() ? std::string{"Assets"} : leaf_name(f);
+    (*node)["icon"_key] = f.empty() ? wish_icon("folder_open") : folder_icon(f);
+    (*node)["open_on_arrow"_key] = true;
+    (*node)["open"_key] = f.empty() || current_folder_ == f || current_folder_.rfind(f + "/", 0) == 0;
+    (*node)["selected"_key] = f == current_folder_;
+    folder_targets_[wish_id_of(node)] = f;
+    nodes[f] = node;
+    node_children[f] = dynamic_ptr{key_t{0U}, {}};
+  }
+  for (const auto& f : folders) {
+    bool leaf = true;
+    for (const auto& other : folders)
+      if (!other.empty() && other != f && parent_of(other) == f) {
+        leaf = false;
+        break;
+      }
+    (*nodes[f])["leaf"_key] = leaf;
+    if (f.empty())
+      continue;
+    auto& siblings = node_children[parent_of(f)];
+    (*siblings)[siblings->size()] = dynamic_ptr{nodes[f]};
+  }
+  for (const auto& f : folders) {
+    (*nodes[f])["children"_key] = node_children[f];
+    nodes[f]->refresh_children_order();
+  }
+  auto folders_children = dynamic_ptr{key_t{0U}, {}};
+  (*folders_children)[size_t{0}] = dynamic_ptr{nodes[""]};
+  folders_ptr_["children"_key] = folders_children;
+  folders_ptr_->refresh_children_order();
+
+  // ── Breadcrumb: Assets > textures > demo.atlas
+  {
+    auto crumbs = dynamic_ptr{key_t{0U}, {}};
+    std::vector<std::string> chain{""};
+    std::string f = current_folder_;
+    std::vector<std::string> rev;
+    while (!f.empty()) {
+      rev.push_back(f);
+      f = parent_of(f);
+    }
+    chain.insert(chain.end(), rev.rbegin(), rev.rend());
+    int32_t order = 0;
+    for (size_t i = 0; i < chain.size(); ++i) {
+      if (i > 0) {
+        auto sep = stamp_widget(gs, "Label"_key, internal_root_key_ + ".vbox.toolbar.crumbs.s" + std::to_string(i));
+        (*sep)["text"_key] = std::string{">"};
+        (*sep)["text_color"_key] = std::string{"#8A909A"};
+        (*sep)["order"_key] = order;
+        (*crumbs)[static_cast<size_t>(order++)] = dynamic_ptr{sep};
+      }
+      auto b = stamp_widget(gs, "Button"_key, internal_root_key_ + ".vbox.toolbar.crumbs.c" + std::to_string(i));
+      (*b)["label"_key] = chain[i].empty() ? std::string{"Assets"} : leaf_name(chain[i]);
+      (*b)["order"_key] = order;
+      folder_targets_[wish_id_of(b)] = chain[i];
+      (*crumbs)[static_cast<size_t>(order++)] = dynamic_ptr{b};
+    }
+    crumbs_ptr_["children"_key] = crumbs;
+    crumbs_ptr_->refresh_children_order();
+  }
+
+  // ── Tiles: subfolders first, then files (or every match when searching).
+  auto* children_p = grid_ptr_->findField<dynamic_ptr>("children"_key);
+  dynamic_ptr children = (children_p && *children_p) ? *children_p : dynamic_ptr{key_t{0U}, {}};
+  children->clear();
+  const std::string grid_base = internal_root_key_ + ".vbox.body.files.grid";
+  const int32_t tile = std::clamp(tile_size_, 24, 256);
+  // ~9 px per glyph at the default font size keeps a caption inside its cell.
+  const size_t caption_chars = static_cast<size_t>(std::max(5, (tile + 4) / 9));
+  int32_t ti = 0;
+  auto add_tile = [&](wish::ui_element_ptr thumb, const std::string& caption_text, const std::string& tooltip,
+                      const std::string& tile_path) {
+    auto box = stamp_widget(gs, "VerticalLayout"_key, tile_path);
+    (*box)["width"_key] = static_cast<float>(tile + 12);
+    (*box)["order"_key] = ti;
+    auto box_children = dynamic_ptr{key_t{0U}, {}};
+    (*thumb)["order"_key] = int32_t{0};
+    (*box_children)[size_t{0}] = dynamic_ptr{thumb};
+    auto caption = stamp_widget(gs, "Label"_key, tile_path + ".caption");
+    (*caption)["text"_key] = ellipsize(caption_text, caption_chars);
+    (*caption)["tooltip"_key] = tooltip;
+    (*caption)["order"_key] = int32_t{1};
+    (*box_children)[size_t{1}] = dynamic_ptr{caption};
+    (*box)["children"_key] = box_children;
+    box->refresh_children_order();
+    (*children)[static_cast<size_t>(ti++)] = dynamic_ptr{box};
+  };
+
+  const std::string needle = lowercase(filter_);
+  if (needle.empty()) {
+    for (const auto& f : folders) {
+      if (f.empty() || parent_of(f) != current_folder_)
+        continue;
+      std::string tile_path = grid_base + ".t" + std::to_string(ti);
+      auto thumb = stamp_widget(gs, "Button"_key, tile_path + ".thumb");
+      (*thumb)["label"_key] = std::string{};
+      (*thumb)["icon"_key] = folder_icon(f);
+      (*thumb)["width"_key] = tile;
+      (*thumb)["height"_key] = tile;
+      (*thumb)["tooltip"_key] = f;
+      folder_targets_[wish_id_of(thumb)] = f;
+      add_tile(thumb, leaf_name(f), f, tile_path);
+    }
+  }
+  for (const auto& entry : entries_) {
+    if (needle.empty() ? folder_of(entry.relative_path) != current_folder_
+                       : lowercase(entry.filename).find(needle) == std::string::npos)
+      continue;
+    std::string tile_path = grid_base + ".t" + std::to_string(ti);
+    wish::ui_element_ptr thumb = stamp_widget(gs, "Image"_key, tile_path + ".thumb");
+    if (!entry.thumbnail_src.empty()) {
+      (*thumb)["src"_key] = entry.thumbnail_src;
+    } else {
+      // No image and no sidecar thumbnail: the file type's icon, tinted to
+      // the theme's text color.
+      (*thumb)["src"_key] = type_icon(entry.filename);
+      (*thumb)["tint"_key] = std::string{"#C8CCD4"};
+    }
+    (*thumb)["width"_key] = tile;
+    (*thumb)["height"_key] = tile;
+    (*thumb)["tooltip"_key] = entry.relative_path;
+    if (!entry.drag_class.empty()) {
+      (*thumb)["drag_type"_key] = std::string{"GenieAsset"};
+      (*thumb)["drag_payload"_key] = entry.drag_class + "|" + entry.relative_path;
+    }
+    add_tile(thumb, entry.filename, entry.relative_path, tile_path);
+  }
+  grid_ptr_["children"_key] = children;
   grid_ptr_->refresh_children_order();
 }
 
 // ── Event routing ─────────────────────────────────────────────────────────────
 
-void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic&) {
+void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& payload) {
   // Mirrors transform_toolbar::on_event()'s locked-scope pattern: this form
   // has no editor_manager subscriptions, so refresh_from_disk() (a purely
   // local disk rescan) never needs to publish/drain a channel -- no
   // dispatch() call after the lock releases, unlike hierarchy_window/
   // inspector_window.
   auto sess = wish::context_wlock{*sync_ctx_};
+  dispatch_scope scope{*sess};
   auto& gs = static_cast<context&>(*sess);
 
   if (widget_id == window_id_ && event_name == "closed"_key) {
     remove_internal_objects();
     return;
   }
-  if (widget_id == btn_refresh_id_ && event_name == "clicked"_key)
+  if (widget_id == btn_refresh_id_ && event_name == "clicked"_key) {
     refresh_from_disk(gs);
+  } else if (auto it = folder_targets_.find(widget_id); it != folder_targets_.end() && event_name == "clicked"_key) {
+    current_folder_ = it->second;
+    filter_.clear();
+    rebuild_view(gs);
+  } else if (widget_id == search_id_ && event_name == "changed"_key) {
+    filter_ = payload.get_as<std::string>("value"_key, std::string{});
+    rebuild_view(gs);
+  } else if (widget_id == size_id_ && event_name == "changed"_key) {
+    tile_size_ = payload.get_as<int32_t>("value"_key, tile_size_);
+    rebuild_view(gs);
+  }
 }
 
 // ── registration ──────────────────────────────────────────────────────────────

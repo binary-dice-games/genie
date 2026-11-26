@@ -294,6 +294,16 @@ browser main thread driving wish's new externally paced render loop
 [spec/20_webassembly/DESIGN.md](spec/20_webassembly/DESIGN.md) and
 [docs/building.md](docs/building.md#webassembly-browser-build).
 
+Iteration 26 gives the editor a **Godot/Unity-style workspace**: one
+`EditorShell` docks the Hierarchy, Scene, Inspector, Assets and Navigation
+panels in a default layout under a menu bar (File/Edit/Create/View/Window)
+and an icon toolbar, with app-wide shortcuts (Q/W/E/R, Ctrl+Z/Y, Ctrl+D,
+Del, F, F2, Ctrl+S/O/N), a dark theme, a TreeNode scene tree with type icons
+and context menus, a collapsible Inspector with X/Y and degree editors, a
+folder-tree Assets browser, genie's own Material Symbols icon set, and
+**play mode** (Play/Pause/Step; Stop restores the edit-time scene). See
+[spec/21_editor_ux/DESIGN.md](spec/21_editor_ux/DESIGN.md).
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.

@@ -6,7 +6,7 @@
  * The demo scene: four textured quads in a 2x2 grid (one per demo.atlas
  * icon, with varied rotation/scale), plus a deferred-rendering showcase -- a
  * point light and three quads with distinct depths, one of them using the
- * demo_tint material shader -- shown in a Window containing a Viewport.
+ * demo_tint material shader -- edited in the docked EditorShell workspace.
  *
  * Like any wish client, this file links no engine code: every scene object,
  * component and material is created on the server with instantiate(),
@@ -114,35 +114,6 @@ bison::dynamic params_xy(float x, float y) {
   p["y"_key] = y;
   return p;
 }
-
-// ── UI templates ──────────────────────────────────────────────────────────
-
-// A full-viewport docking host, so every other top-level Window can be
-// docked onto it. ImGui docking keys off each Window's own id, not off the
-// UI tree, so the windows don't need to be its children. "passthru" keeps
-// the empty central node click-through.
-constexpr const char* kDockTemplate = R"({
-  "type": "DockSpaceViewport",
-  "id": "genie_dockspace",
-  "passthru": true
-})";
-
-// The Viewport window, placed so the Transform Tools window (pos 20,20,
-// ~70 tall) sits right above it. No "flags": genie's renderers set
-// io.ConfigWindowsMoveFromTitleBarOnly, so a click-drag inside the Viewport
-// (camera pan, gizmo, click-to-select) never moves the window.
-constexpr const char* kDemoWindowTemplate = R"({
-  "type": "Window",
-  "title": "genie -- textured quads demo",
-  "width": 840,
-  "height": 680,
-  "pos_x": 20,
-  "pos_y": 110,
-  "closable": true,
-  "children": {
-    "view": { "type": "Viewport", "scene": "Demo", "width": 800, "height": 600 }
-  }
-})";
 
 } // namespace
 
@@ -410,27 +381,15 @@ void demo_client::build_scene() {
 }
 
 void demo_client::build_ui() {
-  register_template_from_json("GenieDockSpace"_key, kDockTemplate).get();
-  register_template_from_json("GenieDemoWindow"_key, kDemoWindowTemplate).get();
-  templates_.push_back(instantiate_template("GenieDockSpace"_key).get());
-  templates_.push_back(instantiate_template("GenieDemoWindow"_key).get());
-
-  auto open_window = [&](const char* klass, bool with_scene) {
-    auto win = instantiate("genie"_key, bison::key_t{klass}).get();
-    if (with_scene) {
-      bison::dynamic params;
-      params["scene"_key] = std::string{kSceneName};
-      win.set(std::move(params)).get();
-    }
-    proxies_.push_back(std::move(win));
-  };
-  // The Inspector, Transform Tools and Assets windows need no fields: they
-  // follow editor_manager's selection/tool state and the session sandbox.
-  open_window("HierarchyWindow", true);
-  open_window("InspectorWindow", false);
-  open_window("TransformToolbar", false);
-  open_window("AssetWindow", false);
-  open_window("NavMeshEditorWindow", true);
+  // One EditorShell builds the whole docked editor workspace server-side
+  // (menu bar, toolbar, Scene view, Hierarchy/Inspector/Assets/Navigation
+  // panels, default dock layout -- spec/21_editor_ux/DESIGN.md section 3);
+  // the client only names the scene it edits.
+  auto shell = instantiate("genie"_key, "EditorShell"_key).get();
+  bison::dynamic params;
+  params["scene"_key] = std::string{kSceneName};
+  shell.set(std::move(params)).get();
+  proxies_.push_back(std::move(shell));
 }
 
 } // namespace bdg::genie::app

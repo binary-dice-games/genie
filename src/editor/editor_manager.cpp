@@ -4,6 +4,11 @@
 #include "src/editor/editor_manager.hpp"
 
 #include "src/editor/editor_command.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_context.hpp"
+
+#include <filesystem>
+#include <iostream>
 
 #include <algorithm>
 #include <utility>
@@ -79,6 +84,157 @@ bool editor_manager::redo(context& ctx) {
 
 bool editor_manager::can_undo() const {
   return !undo_stack_.rlock()->empty();
+}
+
+std::string editor_manager::undo_description() const {
+  auto lp = undo_stack_.rlock();
+  return lp->empty() ? std::string{} : lp->back()->description();
+}
+
+std::string editor_manager::redo_description() const {
+  auto lp = redo_stack_.rlock();
+  return lp->empty() ? std::string{} : lp->back()->description();
+}
+
+void editor_manager::request_frame() {
+  ++*frame_requests_.wlock();
+  // Wakes the subscribed views (they compare the counter on refresh).
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+uint64_t editor_manager::frame_requests() const {
+  return *frame_requests_.rlock();
+}
+
+void editor_manager::request_rename() {
+  ++*rename_requests_.wlock();
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+uint64_t editor_manager::rename_requests() const {
+  return *rename_requests_.rlock();
+}
+
+// ── Play mode ────────────────────────────────────────────────────────────────
+
+namespace {
+
+void set_simulation(context& ctx, context::simulation_state st) {
+  ctx.simulation.store(static_cast<int32_t>(st), std::memory_order_release);
+  ctx.simulation_clock_reset.store(true, std::memory_order_release);
+}
+
+} // namespace
+
+editor_manager::play_state editor_manager::current_play_state(const context& ctx) const {
+  switch (ctx.simulation_now()) {
+  case context::simulation_state::running:
+    return play_state::playing;
+  case context::simulation_state::paused:
+    return play_state::paused;
+  case context::simulation_state::stopped:
+    break;
+  }
+  return play_state::editing;
+}
+
+void editor_manager::enter_edit_mode(context& ctx) {
+  set_simulation(ctx, context::simulation_state::stopped);
+  ctx.pending_steps.store(0, std::memory_order_release);
+}
+
+void editor_manager::play(context& ctx) {
+  const auto state = current_play_state(ctx);
+  if (state == play_state::playing)
+    return;
+  if (state == play_state::editing && scene_manager_) {
+    // Snapshot every loaded scene, so Stop can bring back the edit-time state.
+    std::vector<std::pair<key_t, std::string>> snapshots;
+    std::error_code ec;
+    std::filesystem::create_directories(ctx.resource_dir / "genie" / "play", ec);
+    int index = 0;
+    scene_manager_->for_each_scene([&](key_t name, scene&) {
+      snapshots.emplace_back(name, "genie/play/" + std::to_string(index++) + ".scene");
+    });
+    for (auto& [name, path] : snapshots) {
+      try {
+        scene_manager_->save(name, path);
+      } catch (const std::exception& e) {
+        std::cerr << "[genie] play: cannot snapshot scene: " << e.what() << "\n";
+      }
+    }
+    *play_snapshots_.wlock() = std::move(snapshots);
+    *play_undo_mark_.wlock() = undo_stack_.rlock()->size();
+  }
+  set_simulation(ctx, context::simulation_state::running);
+  if (event_manager_)
+    event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+}
+
+void editor_manager::pause(context& ctx) {
+  if (current_play_state(ctx) != play_state::playing)
+    return;
+  set_simulation(ctx, context::simulation_state::paused);
+  if (event_manager_)
+    event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+}
+
+void editor_manager::step(context& ctx) {
+  const auto state = current_play_state(ctx);
+  if (state == play_state::editing)
+    play(ctx); // Unity: Step from edit mode starts playing, paused
+  if (current_play_state(ctx) == play_state::playing)
+    set_simulation(ctx, context::simulation_state::paused);
+  ctx.pending_steps.fetch_add(1, std::memory_order_acq_rel);
+  if (event_manager_)
+    event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+}
+
+void editor_manager::stop(context& ctx) {
+  if (current_play_state(ctx) == play_state::editing)
+    return;
+  set_simulation(ctx, context::simulation_state::stopped);
+  ctx.pending_steps.store(0, std::memory_order_release);
+  auto snapshots = std::move(*play_snapshots_.wlock());
+  play_snapshots_.wlock()->clear();
+  if (scene_manager_) {
+    for (auto& [name, path] : snapshots) {
+      try {
+        scene_manager_->load(path, name);
+      } catch (const std::exception& e) {
+        std::cerr << "[genie] stop: cannot restore scene: " << e.what() << "\n";
+      }
+      std::error_code ec;
+      std::filesystem::remove(ctx.resource_dir / path, ec);
+    }
+  }
+  // Edits made while playing applied to the discarded play-time scene:
+  // drop them from the history (Unity discards play-mode changes too).
+  {
+    size_t mark = *play_undo_mark_.rlock();
+    auto lp = undo_stack_.wlock();
+    if (lp->size() > mark)
+      lp->resize(mark);
+  }
+  redo_stack_.wlock()->clear();
+  // The selection survives by stable id; drop entries that no longer exist.
+  {
+    auto lp = selection_.wlock();
+    lp->erase(std::remove_if(lp->begin(), lp->end(),
+                             [&](const object_ref& ref) { return resolve_object(ctx, ref) == nullptr; }),
+              lp->end());
+  }
+  if (event_manager_) {
+    event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+  }
+}
+
+void editor_manager::clear_history() {
+  undo_stack_.wlock()->clear();
+  redo_stack_.wlock()->clear();
 }
 
 bool editor_manager::can_redo() const {

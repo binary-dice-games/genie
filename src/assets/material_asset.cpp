@@ -5,6 +5,7 @@
 ///        parameter-and-texture-binding rebuild (spec/03_assets/DESIGN.md's
 ///        "Material shaders" section).
 #include "src/assets/material_asset.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
 
@@ -256,6 +257,7 @@ void register_material_asset() {
         return patch;
       }});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Material Asset"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("material")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A texture reference plus a tint."));
   dynamic::addClass(
       "genie"_key,

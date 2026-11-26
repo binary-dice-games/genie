@@ -16,7 +16,10 @@
 #include "src/bison/bison_sync.hpp"
 
 #include <memory>
+#include <cstdint>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -168,6 +171,51 @@ class editor_manager : public bison::dynamic {
   /// @return `true` if `redo()` would do something.
   bool can_redo() const;
 
+  /// @brief `description()` of the command undo() would revert next, or
+  ///        empty when there is none (e.g. for an "Undo Move Object" label).
+  std::string undo_description() const;
+
+  /// @brief `description()` of the command redo() would re-apply next, or
+  ///        empty when there is none.
+  std::string redo_description() const;
+
+  /// @brief Asks whichever view shows the scene to frame the current
+  ///        selection (e.g. a Hierarchy double-click); the Scene panel
+  ///        compares `frame_requests()` against the last value it handled.
+  void request_frame();
+  /// @brief Monotonic count of `request_frame()` calls.
+  uint64_t frame_requests() const;
+
+  /// @brief Asks the Inspector to focus the selection's name field (Rename,
+  ///        F2); same counter protocol as `request_frame()`.
+  void request_rename();
+  /// @brief Monotonic count of `request_rename()` calls.
+  uint64_t rename_requests() const;
+
+  /// @brief Drops both undo and redo history (e.g. after loading another
+  ///        scene, where undoing across the swap is meaningless).
+  void clear_history();
+
+  /// @name Play mode (spec/21_editor_ux/DESIGN.md section 11)
+  /// The session's `context::simulation` state, driven like Unity's Play /
+  /// Pause / Step buttons: play() snapshots every loaded scene (to
+  /// `<resource_dir>/genie/play/`) and runs the simulation; stop() restores
+  /// the snapshots and drops undo history recorded while playing; pause()
+  /// and step() freeze / advance one frame. Every call is a no-op when it
+  /// does not apply (e.g. stop() while editing). Each sends
+  /// "on_editor_scene_changed" so views refresh.
+  /// @{
+  enum class play_state { editing, playing, paused };
+  /// @brief Puts the session in edit mode (simulation stopped) without a
+  ///        snapshot -- the editor shell's starting state.
+  void enter_edit_mode(context& ctx);
+  void play(context& ctx);
+  void pause(context& ctx);
+  void step(context& ctx);
+  void stop(context& ctx);
+  play_state current_play_state(const context& ctx) const;
+  /// @}
+
   /// @brief Replace the whole selection with just @p ref (a plain click).
   ///        Publishes `"on_editor_select_object"_key` with @p ref's fields
   ///        as payload.
@@ -275,6 +323,12 @@ class editor_manager : public bison::dynamic {
   /// comment's "Multi-selection" section. The back() (if non-empty) is the
   /// "primary" selection `current_selection()` returns.
   bison::synchronized<std::vector<object_ref>> selection_;
+  bison::synchronized<uint64_t> frame_requests_{0};
+  /// Play-mode snapshots: (scene name, sandbox-relative file), and the undo
+  /// stack depth when play() started.
+  bison::synchronized<std::vector<std::pair<bison::key_t, std::string>>> play_snapshots_;
+  bison::synchronized<size_t> play_undo_mark_{0};
+  bison::synchronized<uint64_t> rename_requests_{0};
   /// Default-constructed to `transform_tool::none` (its zero value) --
   /// mirrors `selection_`'s reliance on `std::optional`'s empty default
   /// rather than an explicit `synchronized<T>` initializer.

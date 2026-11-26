@@ -3,6 +3,7 @@
 /// @brief Registers the VideoComponent prototype and implements
 ///        video_component's cached asset resolution and play/pause/stop.
 #include "src/scene/video_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
 
@@ -170,6 +171,8 @@ void register_video_component() {
           attr<DisplayName>("stop"),
           attr<Description>("Stop playback.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Video Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("video"), 70));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Decodes a video_asset frame-by-frame onto the owning object's mesh, "
                         "with its audio track played spatialized at the object's world position."));
