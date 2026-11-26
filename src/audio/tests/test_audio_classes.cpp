@@ -10,6 +10,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/sound_asset.hpp"
+#include "src/audio/tests/test_support.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
@@ -18,7 +19,6 @@
 
 #include <context/context.hpp>
 
-#include <atomic>
 #include <cmath>
 #include <fstream>
 #include <memory>
@@ -47,9 +47,10 @@ struct AudioSourceTest : public ::testing::Test {
 
   void SetUp() override {
     genie::register_engine_classes();
-    static std::atomic<uint32_t> next_id{1};
+    // Process-unique id, so parallel ctest processes never share (and
+    // delete) the same resource_dir -- see audio_test::unique_session_id().
     sync_sess = std::make_shared<wish::sync_context>(
-        std::in_place, std::make_unique<wish::context>(bison::key_t{next_id.fetch_add(1)}));
+        std::in_place, std::make_unique<wish::context>(bison::key_t{genie::audio_test::unique_session_id()}));
     resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
     manager = genie::asset_manager::instantiate(resource_dir, sync_sess);
   }
