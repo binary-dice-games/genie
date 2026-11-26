@@ -2,10 +2,11 @@
 
 See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for the overall architecture.
 
-The editor's look and workflow (docked shell, TreeNode hierarchy, inspector
-restyle, icons) are being redesigned in
-[../21_editor_ux/DESIGN.md](../21_editor_ux/DESIGN.md); sections here that it
-supersedes are updated as its plan steps land.
+The editor's workspace and look (the docked `EditorShell`, menus, toolbars,
+shortcuts, icons, theme, play mode) are designed in
+[../21_editor_ux/DESIGN.md](../21_editor_ux/DESIGN.md); this document keeps
+the command/selection/refresh model and each panel's behavior, updated to
+the restyled panels.
 
 ## 1. Overview
 
@@ -298,42 +299,38 @@ transport between "editor" and "engine".
 
 ### Row model and rebuild flow
 
-`refresh_from_scene()` is the single source of truth for the visible row
-list: it walks `scene::for_each_layer_ordered()` → a recursive
-`object::"children"` DFS pre-order walk (skipping subtrees collapsed in a
-server-side `collapsed_` set, keyed by object id or layer key — never a
-client-visible field), rebuilding `rows_` (a flat `std::vector<hierarchy_row>`,
-one entry per visible layer/object row, carrying just enough addressing —
-`object_ref`, owning layer key, parent's `object_ref` if any — to act on
-that row without re-deriving anything from render-time state).
+`refresh_from_scene()` rebuilds the whole tree from the live scene: a scene
+root `TreeNode` (not addressable), one `TreeNode` per layer and one nested
+`TreeNode` per object, each with its type icon
+(`editor_icons.hpp`'s `object_icon()`), `open_on_arrow` (a label click
+selects, only the arrow toggles) and `double_click_toggles: false` (a double
+click frames the object instead). `rows_` (a flat
+`std::vector<hierarchy_row>`) lists every *addressable* node -- layers and
+objects, collapsed or not -- in DFS pre-order, carrying just enough
+addressing (`object_ref`, owning layer key, parent's `object_ref`, own
+collection key) to act on it; a subtree is therefore always the contiguous
+run of rows after a node with greater depth.
 
-It is called from exactly three places: once at the end of `on_init()`, and
-from the `"on_editor_scene_changed"`/`"on_editor_select_object"`
-subscriptions registered there. There is deliberately no inline "I just
-mutated, let me refresh directly" branch — every mutation goes through
-`editor_manager`, whose enqueued event is what triggers the refresh, the
-same path any future mutator would use. The one exception is expand/collapse
-— purely local UI state that never touches the scene — which calls
-`refresh_from_scene()` directly from the row-activated handler.
+It is called once at the end of `on_init()` and from the
+`"on_editor_scene_changed"`/`"on_editor_select_object"` subscriptions.
+There is deliberately no inline "I just mutated, let me refresh" branch:
+every mutation goes through `editor_manager`, whose enqueued event triggers
+the refresh. Expand/collapse is local UI state: a node's `toggled` event
+updates the server-side `collapsed_` set (object id or layer key) without a
+rebuild, and a rebuild reads it for each node's `open`. Selecting a row
+expands its ancestors, so wish's `TreeNode` can scroll it into view. A
+non-empty search filter shows matching objects plus their ancestors, all
+expanded.
 
-`rebuild_table_rows()` reconciles `rows_` into the `Table`'s `TableRow`
-children. `Table`/`TableRow` was chosen over `TreeNode` because wish's
-`TreeNode` has no click/selection signal (only `"toggled"` on
-expand/collapse), while `Table` gives real `row_selected`/`row_activated`
-events and `TableRow` has a built-in `"selected"` field. Expand state is
-rendered as a synthetic glyph baked into each row's `Label` text
-(`"v "`/`"> "`/`"  "` prefix) rather than a separate sub-widget, because
-`Table`'s per-row hit test is a single invisible `Selectable` spanning the
-whole row — a second independent click target in the same row is not
-reliable (see wish's `src/automation/DESIGN.md` on hit-test capture).
-Single-click (`"row_selected"`) selects; double-click (`"row_activated"`)
-toggles expand/collapse on a non-leaf row.
+`Table`/`TableRow` (the original row model) was replaced once wish's
+`TreeNode` gained `clicked` with modifiers, `activated`, row-level
+drag/drop and a `ContextMenu` child (21_editor_ux §12, W1).
 
 ### Multi-selection
 
-`row_selected`'s payload carries `ctrl`/`shift` booleans (captured by wish's
-`Table` at click time, since by the time the event drains, `ImGuiIO`'s own
-key state has moved on — see §7's wish-primitives note). A plain click
+A node's `clicked` payload carries `ctrl`/`shift` booleans (captured by
+wish's `TreeNode` at click time, since by the time the event drains,
+`ImGuiIO`'s own key state has moved on). A plain click
 calls `editor_manager::select()`; ctrl-click calls `toggle_selection()`;
 shift-click range-selects from `last_selected_row_` (the last row acted on
 by a plain or ctrl click — never moved by a shift-click itself, matching
@@ -345,18 +342,26 @@ primary one.
 
 ### Reparenting via drag-and-drop
 
-Every object row is a drag source (`drag_type`/`drag_payload` carrying the
-object's stable id as a decimal string); every row (object or layer) is a
-drop target — dropping onto an object row nests the dragged object under
-it, dropping onto a layer row makes it a top-level object of that layer.
-`row_id_to_index_` maps each row's `TableRow` `__wish_id` to its `rows_`
-index so the `"dropped"_key` handler can find the target row — the only
-widget-id-driven event this window routes to a *dynamic* set of ids (every
-other branch matches one of a handful of fixed member ids). Before
+Every object node is a drag source (`drag_type`/`drag_payload` carrying the
+object's stable id as a decimal string); every node (object or layer) is a
+drop target — dropping onto an object nests the dragged object under it,
+dropping onto a layer makes it a top-level object of that layer.
+`row_id_to_index_` maps each node's `TreeNode` `__wish_id` to its `rows_`
+index, so the `clicked`/`activated`/`toggled`/`dropped` handlers find their
+row. Before
 constructing a `reparent_object_command`, the handler rejects a self-drop, a
 drop onto the dragged object's own descendant (`rows_` is a DFS pre-order
 walk, so a subtree is exactly the contiguous run of rows after it with
 strictly greater depth), and a no-op (target is already the current parent).
+
+**Context menu.** Each node's `ContextMenu` child offers Create Child (the
+category-grouped class menu, creating under that node), Rename (asks the
+Inspector to focus its name field via `editor_manager::request_rename()`),
+Duplicate (`duplicate_object_command`), Delete and Frame Selected
+(`editor_manager::request_frame()`, handled by the EditorShell's Scene
+panel). Acting on a row outside the selection selects it first. The
+displayed shortcuts (F2, Ctrl+D, Del, F) are bound app-wide by the shell's
+Edit menu.
 
 **Remove, extended to the whole selection**: removing iterates every
 selected object but skips one if another selected object is its ancestor —
@@ -367,8 +372,9 @@ property the reparent guard does.
 
 ### Create-by-class picker
 
-The Create button is a `MenuButton` (§7's wish primitive): clicking it shows
-a category-grouped menu of every registered `genie::object` descendant (see
+The `+` button is an icon-only `MenuButton` (§7's wish primitive); it
+creates under the primary selection (Unity), or in the first layer when
+nothing is selected. Clicking it shows a category-grouped menu of every registered `genie::object` descendant (see
 `object.hpp`'s "Subclassing for scripting/extension" doc comment), and
 picking one creates that concrete type via `create_object_command`'s
 `object_class` parameter. `populate_create_choices()` (called once from
@@ -378,7 +384,8 @@ picking one creates that concrete type via `create_object_command`'s
 it (unlike the Inspector's one-level check for direct `Component`
 subclasses, since an `object` descendant may itself be subclassed further),
 grouped into one `Menu` per distinct `Category` (sorted), each holding one
-`MenuItem` per class (labeled by `DisplayName`, sorted). Each `MenuItem`'s
+`MenuItem` per class (labeled by `DisplayName`, sorted, with its
+`EditorIcon`), via `editor_icons.hpp`'s `classes_by_category()`. Each `MenuItem`'s
 `__wish_id` maps directly to its class key — no shared "selected index"
 state to read back, unlike a `Combo`.
 
@@ -534,20 +541,29 @@ fields across the prototype chain by key with the most-derived level
 winning. A field edit here routes through `set_field_command` with
 `component_class` left unset, the same command class used everywhere else.
 
-### Component sections have no collapse/expand
+### Header row and collapsible component sections
 
-Each component section is a plain `VerticalLayout` (title `Label` + "Remove
-Component" `Button` + an `object_inspector`), always fully shown — not a
-`TreeNode`/`CollapsingHeader`. Both were tried (matching Unity's collapsible
-convention) and both produced a self-sustaining open/close oscillation under
-this render pipeline: `ImGui::TreeNodeEx()`/`CollapsingHeader()` flipped
-`is_open` on nearly every render of a freshly-rebuilt element, firing a
-spurious `"toggled"` event that triggered another rebuild, ad infinitum —
-an infinite refresh loop that left the section's hit-test rects perpetually
-stale to automation queries even though rendering itself was visually
-correct. Root-causing this would mean changing wish's own renderer, out of
-scope here; always showing every field sidesteps it entirely. The fix, if
-ever needed, belongs in `extern/wish/src/imgui/imgui_ui_renderer.cpp`.
+The window opens with a Unity-style header row: the object's icon, its
+name as an `InputText` (commits a `set_field_command` on Enter or focus
+loss; Rename/F2 bumps its `focus_request`), and a "more" `MenuButton`
+(Duplicate, Delete, Copy ID), with a dim `Class | #id` line below. The
+object's `name`/`id` fields are `Hidden`, so a plain `Object` shows no
+field table of its own; a registered subclass gets a section of its own
+fields named after its class.
+
+Each component is a `CollapsingHeader` with its class icon and a
+`ContextMenu` (Remove Component), also opened by the header's "more"
+button (`menu_button`). The referenced material is a nested header inside
+the Material Component's section. Collapse state is kept per class in
+`collapsed_sections_` (updated from `toggled`, read on every rebuild), so a
+commit's rebuild never reopens a collapsed section. wish's
+`CollapsingHeader.open` is server-authoritative (forced every frame), which
+removed the open/close oscillation that once ruled collapsing out here.
+
+Every stamped `ObjectInspector` uses `label_ratio: 0.4` (stretching,
+resizable name/value columns) and no description panel (descriptions are
+name tooltips). "Add Component" is a full `MenuButton` grouped by class
+`Category`, with icons; already-attached classes are listed disabled.
 
 ### Widget rebuild, automation visibility, and `object_inspector` lifetime
 
@@ -746,7 +762,8 @@ questions).
 
 ### Render-mode debug view + grid overlay
 
-The Transform Tools window also carries a render-mode `Combo`
+The EditorShell's Scene panel bar and View menu (and the standalone
+Transform Tools window) carry a render-mode control
 (Normal/Wireframe/Color Buffer/Normal Buffer/Depth Buffer, driving
 `editor_manager::set_debug_view()`) and a "Show Grid" `Checkbox` (driving
 `set_show_grid()`). Both are read every frame by
@@ -817,19 +834,22 @@ here.
 
 `asset_window` (`src/editor/asset_window.hpp/.cpp`, registered as
 `"AssetWindow"`) browses every file under the session's sandboxed
-`resource_dir` as a thumbnailed tile grid, draggable onto a compatible
-Inspector field. Built the same way as the other windows, but simpler in
-one respect: no `editor_manager` event subscriptions, since what's on disk
-isn't scene state. A "Refresh" button re-scans on demand — there is no
-filesystem-watch mechanism.
+`resource_dir`, draggable onto a compatible Inspector field. Two panes in a
+`Splitter`: a folder tree (`TreeNode`s, atlases shown as virtual folders)
+and a toolbar (refresh, breadcrumb, tile-size slider, search) over a
+`WrapLayout` of tiles for the current folder -- subfolders first, then files;
+a non-empty search lists matching files from every folder. A file without a
+thumbnail shows its type icon (`type_icon()`). No `editor_manager`
+subscriptions, since what's on disk isn't scene state; Refresh re-scans on
+demand (no filesystem watch).
 
 genie has no persistent "project directory" concept — only the per-session
 `resource_dir` sandbox every other file-accessing feature already uses.
 `refresh_from_disk()` walks it directly with
 `std::filesystem::recursive_directory_iterator`, excluding wish's own
-embedded-resource subdirectory (`under_embedded_resource_dir()` — see
-below) so engine-internal icons/fonts/web assets never appear as spurious
-tiles.
+embedded-resource subdirectory and genie's icon/play-snapshot directory
+`genie/` (`under_embedded_resource_dir()`) so engine-internal files never
+appear as spurious tiles.
 
 ### Thumbnails and drag payload
 
@@ -928,17 +948,16 @@ worked around in genie). Full field/event contracts live in wish's own
 - `src/server/genie_registry.cpp`: `register_editor_manager()`,
   `register_hierarchy_window()`, `register_inspector_window()`,
   `register_transform_toolbar()`, `register_asset_window()`,
-  `register_nav_mesh_editor_window()` in `register_engine_classes()`.
-  `MenuButton` is registered by wish's own `register_menu()`.
-- `app/demo_client.cpp` instantiates each window over RMI once the demo
-  scene is loaded, positioning
-  their layouts (`pos_x`/`pos_y`) so the demo viewport, Hierarchy, Inspector,
-  Transform Tools toolbar, and Asset window don't default to overlapping.
-  Its `GenieDockSpace` template additionally instantiates a full-viewport
-  `DockSpaceViewport` (wish's own docking host, `src/ui/ui_elements/
-  docking.cpp`) as its own top-level object, giving every window above a
-  target it can be dragged onto and docked into — see "Window move/resize
-  vs. Viewport input" below for the renderer-level setup docking needs.
+  `register_nav_mesh_editor_window()`, `register_editor_shell()` in
+  `register_engine_classes()`. `MenuButton` is registered by wish's own
+  `register_menu()`.
+- `app/demo_client.cpp` instantiates one `EditorShell` over RMI once the
+  demo scene is loaded and sets its `"scene"`. The shell
+  (`spec/21_editor_ux/DESIGN.md` section 3) creates the Hierarchy,
+  Inspector, Assets and Navigation panels server-side (their layouts carry
+  no `pos_x`/`pos_y`, so they dock), owns the menu bar, toolbar, Scene panel
+  and `DockLayout`. `TransformToolbar` stays registered as a standalone
+  window but the shell does not use it (its toolbar covers the tools).
 
 ### Window move/resize vs. Viewport input
 

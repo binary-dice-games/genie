@@ -16,6 +16,8 @@ adds behavior, an automation test. The before screenshots are
 
 ### Step 1. Icon set and class icon attribute
 
+**Status:** Done.
+
 **Goal:** genie ships its own Material Symbols icons in every session
 sandbox, and every engine class carries an icon and a category.
 
@@ -42,6 +44,8 @@ sandbox, and every engine class carries an icon and a category.
 
 ### Step 2. Viewport fill mode
 
+**Status:** Done.
+
 **Goal:** a `Viewport` with `width`/`height` ≤ 0 fills its window and
 follows resizes, on every genie renderer.
 
@@ -58,6 +62,8 @@ follows resizes, on every genie renderer.
   Deferred.
 
 ### Step 3. EditorShell with docked default layout
+
+**Status:** Done.
 
 **Goal:** one `EditorShell` instantiation produces a docked
 Hierarchy | Scene | Inspector workspace with Assets and Navigation as
@@ -86,6 +92,8 @@ bottom tabs.
 
 ### Step 4. Menus, shortcuts, status, theme
 
+**Status:** Done. No Help menu; Open/Save use the shell's own modal (DESIGN section 14).
+
 **Goal:** a main menu bar with File, Edit, Create, View, Window and Help,
 working shortcuts, a status label, and the dark theme.
 
@@ -110,6 +118,8 @@ working shortcuts, a status label, and the dark theme.
 
 ### Step 5. Main and Scene toolbars with icons
 
+**Status:** Done. The toolbar is the dockspace header strip (W6), not a separate window; TransformToolbar stays standalone.
+
 **Goal:** icon toolbars replace the radio buttons. Q/W/E/R switch tools
 and F frames the selection.
 
@@ -130,6 +140,8 @@ and F frames the selection.
 
 ### Step 6. wish: TreeNode additions (W1)
 
+**Status:** Done (wish W1).
+
 **Goal:** wish's `TreeNode` supports modifier clicks, double-click,
 drag/drop on the node row, and a context menu.
 
@@ -144,6 +156,8 @@ drag/drop on the node row, and a context menu.
 - A right-click opens the `ContextMenu` child, and the child takes no row.
 
 ### Step 7. Hierarchy on TreeNode
+
+**Status:** Done.
 
 **Goal:** the Hierarchy is a real tree with icons, a scene root, a
 context menu, search and a `+` create menu (DESIGN §5).
@@ -166,6 +180,8 @@ context menu, search and a `+` create menu (DESIGN §5).
 
 ### Step 8. wish: object_inspector fixes and widgets (W2–W4)
 
+**Status:** Done (wish W2-W4). `Angle` is a wish attribute, so no bison change.
+
 **Goal:** property rows never overlap, vectors and angles get proper
 editors, colors are swatches, and descriptions are tooltips.
 
@@ -184,6 +200,8 @@ editors, colors are swatches, and descriptions are tooltips.
   above the next header (the I1 regression).
 
 ### Step 9. Inspector restyle
+
+**Status:** Done. Asset picker, Reset to Defaults and component reordering not implemented (DESIGN section 14).
 
 **Goal:** a Unity-style header, collapsible component sections with ⋮
 menus, the material drill-down as a nested header, and a categorized Add
@@ -209,6 +227,8 @@ Component menu (DESIGN §6).
 
 ### Step 10. wish: WrapLayout (W5) and the Assets panel
 
+**Status:** Done (wish W5). Opening a .scene from its tile not implemented.
+
 **Goal:** an Assets panel with a folder tree, breadcrumb, search, tile
 size control, wrapping tiles and type icons (DESIGN §7).
 
@@ -225,6 +245,8 @@ size control, wrapping tiles and type icons (DESIGN §7).
 
 ### Step 11. Navigation panel
 
+**Status:** Done.
+
 **Goal:** the nav mesh bake/test panel is a property grid with Bake and
 Test Path sections (DESIGN §8).
 
@@ -239,6 +261,8 @@ Test Path sections (DESIGN §8).
 
 ### Step 12. Play mode design pass
 
+**Status:** Done: DESIGN section 11 describes the implemented tick gating and snapshot format.
+
 **Goal:** DESIGN §11 is detailed enough to implement: the exact manager
 tick gating and the snapshot/restore format.
 
@@ -249,6 +273,8 @@ tick gating and the snapshot/restore format.
 **Tests:** none (design only).
 
 ### Step 13. Play / Pause / Step / Stop
+
+**Status:** Done.
 
 **Goal:** Play runs the simulation; Stop restores the edit-time scene and
 the selection.
@@ -266,6 +292,11 @@ the selection.
 - An app without the shell is always running.
 
 ## Completion criteria
+
+**Status:** met, except the items DESIGN section 14 lists as not
+implemented. Full genie suite: 988 tests passing; wish's changed suites
+(`test_imgui_renderer`, `test_keyboard`, `test_object_inspector`) passing.
+
 
 - The demo starts with all panels docked in the default arrangement, with
   no overlap and nothing floating. Reset Layout restores it.

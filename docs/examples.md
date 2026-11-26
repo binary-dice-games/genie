@@ -8,10 +8,11 @@ connected through bison's in-memory transport. On startup the client uploads the
 demo's baked atlas and material shader into the session sandbox, then builds the
 materials and the scene on the server with RMI calls
 (`instantiate`/`set`/`call`), registers them with `asset_manager`/
-`scene_manager`, and instantiates a `Window` containing a `Viewport` showing
-four textured quads (one per icon in [resources/](../resources), laid out in a
-2x2 grid with varied position/rotation/scale) plus the editor windows -- so a
-manual run has something to look at. The renderer backend is selected at runtime
+`scene_manager`, and instantiates the editor workspace (`EditorShell`): the
+Scene view shows four textured quads (one per icon in
+[resources/](../resources), laid out in a 2x2 grid with varied
+position/rotation/scale), docked between the Hierarchy, Inspector, Assets and
+Navigation panels -- so a manual run has something to look at. The renderer backend is selected at runtime
 with `--renderer`. genie's own `sdl3_gpu`/`web_deferred` backends
 (`spec/01_core_architecture/DESIGN.md`'s "Architectural decisions" section) are
 the only two `--renderer` values the app accepts -- wish's forward-only
@@ -35,6 +36,20 @@ Both backends additionally light the demo scene with a point light and render an
 overlapping "Tree"/"Character" quad pair whose per-pixel depth/normal textures
 resolve via a real depth test (`spec/07_rendering/DESIGN.md`'s "Geometry pass"
 section) rather than draw order.
+
+### Editor workspace
+
+The editor starts in **edit mode** (the simulation is frozen); Play
+(Ctrl+P) runs it, Pause (Ctrl+Shift+P) and Step (Ctrl+Alt+P) freeze or
+advance one frame, and Stop (Ctrl+P again) restores the scene as it was
+before Play. Panels dock by dragging their tabs (no Shift needed);
+Window > Reset Layout restores the default arrangement.
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| Q / W / E / R | Pan / Move / Rotate / Scale tool | F | Frame selected |
+| Ctrl+Z, Ctrl+Y | Undo, Redo | F2 | Rename |
+| Ctrl+D / Del | Duplicate / Delete | Ctrl+N / O / S | New / Open / Save scene |
 
 ### In a browser (WebAssembly)
 

@@ -4,6 +4,10 @@ Builds on [../09_editor/DESIGN.md](../09_editor/DESIGN.md) (the editor's
 windows, commands, selection and wish primitives) and
 [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md)
 (client/server over bison RMI, every capability a bison field or method).
+**Status: implemented** (PLAN.md steps 1-13). Where the implementation
+differs from the first draft of this design, the sections below describe
+what was built; section 14 lists the deviations.
+
 This project changes how the editor *looks and is operated*. It does not
 change the command/undo model, object addressing, or the event-driven
 refresh flow described in 09; those stay authoritative.
@@ -69,9 +73,11 @@ code:
 ### 1.4 Files owned or changed
 
 - New: `src/editor/editor_shell.{hpp,cpp}`,
-  `src/editor/editor_icons.{hpp,cpp}`, `resources/embedded/icons/` (genie
-  icon PNGs plus `icons.json`), `tools/icons/fetch_icons.py`,
-  `src/editor/tests/test_editor_shell.cpp`.
+  `src/editor/editor_icons.{hpp,cpp}`, `src/editor/editor_ui_util.hpp`,
+  `src/imgui/genie_theme.{hpp,cpp}`, `cmake/bundle2header.cmake`,
+  `resources/embedded/icons/` (genie icon PNGs plus `icons.json`),
+  `tools/icons/fetch_icons.py`, and the tests
+  `src/editor/tests/test_{editor_shell,editor_icons,play_mode}.cpp`.
 - Changed: `src/editor/{hierarchy_window,inspector_window,asset_window,
   nav_mesh_editor_window,transform_toolbar,editor_command,editor_manager}.*`,
   `src/imgui/genie_ui_renderer.cpp` (`Viewport` fill mode),
@@ -114,8 +120,8 @@ owns:
 
 ```
 DockSpaceViewport "genie_editor"            (id stable; holds imgui.ini state)
-├─ MenuBar  File | Edit | Create | View | Window | Help    [status label →]
-├─ Window "Toolbar"    → main toolbar strip, fixed, not dockable (§3.2)
+├─ MenuBar  File | Edit | Create | View | Window           [status label →]
+├─ HorizontalLayout "toolbar" → header strip above the dock area (§3.2)
 ├─ Window "Scene"      → ScenePanel     (§4)
 ├─ Window "Hierarchy"  → HierarchyWindow (§5)
 ├─ Window "Inspector"  → InspectorWindow (§6)
@@ -156,24 +162,26 @@ shell is a composition root, not a rewrite.
 | Create | The same category-grouped class menu as the Hierarchy's "+" button (§5.3) |
 | View | Grid (toggle), Snap (toggle), Render Mode ▸ (Normal/Wireframe/Color/Normal/Depth Buffer), Gizmos ▸ Nav Overlay |
 | Window | One checked item per panel (shows/hides it; a hidden panel's `Window.visible = false`), Reset Layout (bumps `DockSpaceViewport.layout_reset_request`) |
-| Help | About genie |
 
 - Undo/Redo labels and enabled state come from `editor_manager`. That
   needs a new `undo_description()`/`redo_description()` pair, read from the
   top command's `description()`. The shell refreshes them on
   `on_editor_scene_changed`.
-- Open/Save use wish's `FileDialog` (sandboxed to the session
-  `resource_dir`) and call `scene::save`/`scene::load` through a new
-  `scene_manager` pair, `save(name, path)`/`load(name, path)`. After a
-  load, `editor_manager` clears both stacks and the selection, since undo
-  across a scene swap is meaningless.
-- The **main toolbar** is a thin, non-dockable `Window` (`NoTitleBar |
-  NoDocking | NoResize | NoMove`) placed under the menu bar, holding the
-  icon buttons for undo/redo, the transform tools, Snap and Grid toggles,
-  and (phase 6) Play/Pause/Step in the center. In ImGui this is the
-  conventional way to get a fixed toolbar above a dockspace: the dockspace
-  host is offset by the toolbar height (`DockSpaceViewport` work-area
-  inset). If wish cannot inset the host, this is a wish change (§12).
+- Open/Save As open the shell's own modal (a sandbox-relative path field,
+  default `scenes/<scene>.scene`, over the list of `*.scene` files in the
+  sandbox) and call `scene_manager::save(name, path)`/`load(path, name)`;
+  Save reuses the last path. After a load, `editor_manager` clears both
+  stacks and the selection, since undo across a scene swap is meaningless.
+  New Scene replaces the scene with an empty one holding one layer.
+  (wish's `FileDialog` is client-driven -- its client repopulates `files`
+  on navigation -- so it does not fit a server-side form.)
+- The **main toolbar** is a `HorizontalLayout` child of the
+  `DockSpaceViewport`: wish renders such children as a header strip above
+  the dock area (W6). It holds icon buttons for undo/redo, the transform
+  tools (toggle look via `Button.checked`), Grid and Navigation overlay
+  toggles, and, centered between `Spring`s, Play/Pause/Step.
+- Every menu shortcut is a `MenuItem.shortcut` with `shortcut_scope:
+  "app"`, so it fires from any docked panel (W7).
 - **Status text** is the `MenuBar`'s trailing right-aligned `Label`, a
   convention wish already supports: "3 selected · Moved 'Genie' ·
   Deferred".
@@ -196,9 +204,9 @@ The Scene window hosts a `ScenePanel` composition:
    viewport). On the left, a segmented group of icon-only toggle `Button`s
    for Pan, Move, Rotate and Scale, which replace
    `transform_toolbar`'s `RadioButton`s and highlight the active tool. Then
-   Snap (with grid/angle/scale step values in a `MenuButton` popup), Grid,
-   and a Render Mode `MenuButton` with an icon. On the right, the zoom
-   percentage, "Frame Selected", and "Reset Camera".
+   a Render Mode `MenuButton` (labelled with the current mode), "Frame
+   Selected" and "Reset Camera". (Snapping stays on Ctrl while dragging the
+   gizmo, 09 §5; the tool buttons live in the main toolbar.)
 2. **The `Viewport`**, filling the rest of the panel.
 
 - `Viewport` gains fill mode: `width`/`height` ≤ 0 means "fill the
@@ -208,12 +216,15 @@ The Scene window hosts a `ScenePanel` composition:
   per-frame-checked instead of fixed). The `Viewport`'s *logical* size used
   by picking and the gizmo is that measured size, stored in the
   renderer-side per-viewport state, not written back to the field.
-- `transform_toolbar` (the class) is kept as the logic that maps buttons
-  to `editor_manager::set_tool()`/`set_debug_view()`/`set_show_grid()`. Its
-  layout becomes the overlay row, and the shell no longer opens it as a
-  window. The class name and its tests remain.
+- The shell implements the tool/view buttons itself (they are thin calls
+  into `editor_manager`). `transform_toolbar` stays registered as a
+  standalone window with its tests, but the shell does not open it.
 - **Frame Selected (F)** sets `camera_position` to the selection's
-  world-space bounds center and fits `camera_zoom` to its extent. That is
+  world-space bounds center and fits `camera_zoom` to its extent
+  (`selection_world_bounds()`/`frame_camera()`, using the Viewport's
+  published `__view_width/__view_height`). Any panel asks for it with
+  `editor_manager::request_frame()` (a counter the shell compares on
+  refresh), e.g. a Hierarchy double click. That is
   a pure function of mesh cells and `world_transform()`, the same inputs
   click-to-select uses (09 §5).
 - Only the Scene panel shows a viewport; a separate "Game" view is play
@@ -264,7 +275,7 @@ flat `rows_` vector it builds a node tree:
 | Double-click label | Frame the object in the Scene view (Unity). Needs `activated`. |
 | Drag a node onto a node | Reparent (unchanged command and guards). Needs drag/drop on the node's own item. |
 | Right-click | `ContextMenu` child of the node: Create Child ▸ (class menu), Rename (F2), Duplicate (Ctrl+D), Delete (Del), Frame (F). Needs `ContextMenu` attached to the node item. |
-| F2 / Rename | Focuses the Inspector's name field (`focus_request`, §6.1). There is no inline tree edit: an in-tree `InputText` is a separate interaction model wish's `TreeNode` lacks, and Unity's own F2 is equivalent in effect. |
+| F2 / Rename | `editor_manager::request_rename()`; the Inspector focuses its name field (`InputText.focus_request`, §6.1). There is no inline tree edit: an in-tree `InputText` is a separate interaction model wish's `TreeNode` lacks, and Unity's own F2 is equivalent in effect. |
 
 ### 5.3 Panel toolbar
 
@@ -295,21 +306,20 @@ the clone.
 One row, Unity-style: the object's class icon, then a full-width name
 `InputText` committing on Enter or deactivation (`set_field_command` on
 `"name"`), then a ⋮ `MenuButton` (Duplicate, Delete, Copy ID). A second,
-dimmed line shows `ClassDisplayName · #id`. This replaces the "Selected:" and
-"Class:" lines, and the object's own `name`/`id` rows leave the field
-table. Object-subclass fields beyond `name`/`id` stay as a table below the
-header. With multi-selection, the header reads "N objects selected
-(showing *primary*)".
+dimmed line shows `ClassDisplayName | #id`. This replaces the "Selected:" and
+"Class:" lines; the object's own `name`/`id` fields are `Hidden`, so they
+leave the field table. A registered object subclass's own fields get a
+collapsible section named after the class. With multi-selection the
+Inspector shows the primary selection (the status bar shows the count).
 
 ### 6.2 Component sections
 
 Each component is a `CollapsingHeader` labeled with its icon and
 `DisplayName`, open by default. The collapsed set is remembered per
 component class in a server-side `std::set<key_t>`, so it survives the
-rebuild on every commit. Inside, first row: a right-aligned ⋮ `MenuButton`
-with Reset to Defaults, Remove Component, Move Up and Move Down (the
-latter two only once component order is meaningful; omitted for now).
-A `ContextMenu` after the header gives the same items on right-click.
+rebuild on every commit. The header's `ContextMenu` child (right click, or
+the header's own "more" button via `menu_button`, W8) offers Remove
+Component.
 
 The 09 §4 note "Component sections have no collapse/expand" is superseded:
 wish's `CollapsingHeader` is now server-authoritative (`open` forced every
@@ -333,19 +343,18 @@ These come from wish's `object_inspector`, fixed and extended in wish
   renders as a `DragFloatN` with colored X/Y/Z/W axis tags (red/green/
   blue/gray, as both engines use), one `changed` per committed drag, and
   the same component count.
-- **Angles.** A field tagged with the new bison attribute `Angle` is
-  displayed and edited in degrees and stored in radians.
+- **Angles.** A field tagged with the wish attribute `wish::Angle`
+  (`object_inspector.hpp`; a wish-side subclass of `bison::attribute`, so
+  no bison change) is displayed and edited in degrees and stored in
+  radians.
   `pose_component::"rotation"` gets it.
 - **Colors.** `ColorField` renders as a full-width swatch with no inputs
   (`NoInputs`), opening the picker on click.
 - **Ordering.** Fields follow the `Order` attribute. Pose gets
   Position < Rotation < Scale < Depth (today it shows Scale first).
-- **Asset references** (`DropTarget` fields). An object-field look: type
-  icon plus asset name plus a ◎ picker `MenuButton` listing loaded assets
-  of a compatible class, in addition to drag-and-drop. This closes 09 §4's
-  "no per-field expected-asset-class validation" gap for the picker path:
-  the `DropTarget` tag already names the drag type, and the expected asset
-  class comes from a new optional `DropTarget` argument.
+- **Asset references** (`DropTarget` fields) keep the drag-and-drop
+  reference button (09 §4). A picker listing compatible loaded assets is
+  not implemented (section 14).
 - The material drill-down (09 §4) becomes a nested `CollapsingHeader`
   "Material — Genie.mat" inside the Material component section. Its
   hand-built rows (image, shader params) use the same row style.
@@ -372,8 +381,8 @@ needs a text field inside a `MenuButton` popup, which wish does not have.
   with the full path in a tooltip) that keeps its drag source (09 §6).
   Non-image files show their type icon (§9.2) instead of an extension
   button.
-- Double-clicking a `.scene` file opens it (File ▸ Open path).
-  Double-clicking a folder navigates into it.
+- A single click on a folder tile, a tree node or a breadcrumb navigates.
+  (Opening a `.scene` from its tile is left to File > Open, section 14.)
 - Atlases still expand into per-image tiles (09 §6), shown as a virtual
   folder `demo.atlas/`.
 
@@ -473,11 +482,14 @@ shipped.
 
 ## 10. Theme and shortcuts
 
-- **Theme.** The editor shell applies wish's dark theme preset on
-  creation, through the session style service, with a genie accent color
-  for selection, active tool and focused tab. A user's later theme change
-  (wish's own toggle) is respected. Spacing: frame padding 6x4, item
-  spacing 6x4, rounding 3, all set once in the shell's theme step.
+- **Theme.** `genie_theme.{hpp,cpp}` registers a `"genie"` theme with
+  wish (dark slate panels, a blue accent for selection, active tool and
+  focused tab, frame padding 6x4, item spacing 6x4, rounding 3), and the
+  `genie` app makes it the server's default theme
+  (`server::set_default_theme`). A user's later theme change is respected.
+- **Docking without Shift.** genie's three renderers set
+  `io.ConfigDockingWithShift = false`: dragging a panel's tab docks it, as
+  in Godot and Unity.
 - **Shortcuts.** Bound with `MenuItem.shortcut`, `Button.shortcut` or
   `Shortcut` elements at `scope: "app"`, so they fire from any docked
   panel. Bare-letter tool keys (Q/W/E/R, F) follow wish's rule that bare
@@ -493,30 +505,35 @@ shipped.
 | F | Frame selected | F2 | Rename |
 | Ctrl+S / Ctrl+O / Ctrl+N | Save / Open / New scene | Ctrl+P / Ctrl+Shift+P | Play-Stop / Pause (§11) |
 
-## 11. Play mode (last phase)
+## 11. Play mode
 
-- A `"running"` state on `genie::context`, toggled by new
-  `editor_manager::play()`/`pause()`/`step()`/`stop()` methods. While not
-  running, `physics_manager`, `animation_manager`, `particle_manager`,
-  `coroutine_manager`, `video_manager` and `input_manager` dispatch skip
-  their per-frame tick. Rendering, audio's music path and the editor keep
-  running. `step()` runs exactly one tick while paused.
-- **Edit mode is the default when the editor shell exists.** Apps without
-  the shell are always running, so game and binding behavior is
-  unchanged.
-- `play()` snapshots the scene in memory (the same serialization as
-  `scene::save`, to a buffer) and `stop()` restores it and re-resolves the
-  selection by stable id (09 §1), dropping ids that no longer exist. Undo
-  history is frozen during play: commands still apply, but play-time edits
-  are discarded on stop, as in Unity.
-- The UI: centered Play/Pause/Step toolbar buttons, and a tinted Scene
-  panel border while running.
-
-The phase needs its own short design pass on manager tick gating, since
-it touches several subsystems' tick paths (`spec/10_audio`,
-`spec/11_physics`, `spec/14_animation`, `spec/15_coroutines`,
-`spec/16_video`, `spec/19_particles`). That pass updates this section
-before implementation.
+- `genie::context::simulation` (`running` by default, `paused`, `stopped`)
+  plus `pending_steps` and `simulation_clock_reset` atomics. The render
+  thread's `update_session()` (`genie_ui_renderer.cpp`), the one place
+  every manager is ticked, advances input, coroutines, animation,
+  particles, video, physics and navigation only while `running` or for one
+  pending Step frame; audio always ticks. Apps without the shell never
+  leave `running`, so games and bindings are unaffected.
+- **Clocks.** The tick-driven managers step by wall-clock time. Each
+  (`physics_manager`, `animation_manager`, `particle_manager`,
+  `coroutine_manager`) gains `reset_clock(preroll)`: a generation counter
+  applied lazily by the next tick, so the time spent paused is never
+  simulated in one jump, and a Step frame measures exactly ~1/60 s
+  (preroll) even for a world created after the reset.
+- `editor_manager::play()` (from edit mode) saves every loaded scene to
+  `<resource_dir>/genie/play/<n>.scene` and records the undo depth;
+  `stop()` reloads them under their names, deletes the files, truncates
+  the undo stack back to that depth and clears redo (play-time edits are
+  discarded, as in Unity), and drops selection entries that no longer
+  resolve. `pause()` freezes; `step()` (from edit mode it first plays)
+  pauses and queues one frame. `enter_edit_mode()` is the shell's start
+  state.
+- UI: centered Play/Pause/Step toolbar buttons (Play checked while playing
+  or paused, its tooltip switching to Stop), Edit menu items, Ctrl+P
+  (Play/Stop), Ctrl+Shift+P (Pause), Ctrl+Alt+P (Step), and the Scene tab
+  titled "Scene - Playing"/"Scene - Paused".
+- Managers key their per-scene state by scene name, so a scene replaced by
+  `stop()` (like File > Open) is picked up on the next tick.
 
 ## 12. Integration boundaries: wish changes
 
@@ -524,14 +541,18 @@ Each item follows CLAUDE.md's propose-then-approve process. The plan
 proposes each one in the step that needs it, and does not implement it
 before approval.
 
-| # | wish change | Needed by |
+| # | wish change (implemented) | Needed by |
 |---|---|---|
-| W1 | `TreeNode`: `clicked` payload `{ctrl, shift}`; `activated` event on double-click; `handle_drag_drop()` and `handle_tooltip()` applied to the node's own item, right after `TreeNodeEx()` (before the icon/label items); a `ContextMenu` child attached to the node item and excluded from child rendering, as `TableRow` does. | §5 |
-| W2 | `object_inspector` / `Table` measure fix (I1): report the table's real height to the enclosing layout; rows sized to the tallest cell; no duplicate numerically keyed rows. | §6.3 |
-| W3 | `object_inspector` presentation: label column ~40% and resizable; descriptions as label tooltips (an option `description: "tooltip" \| "panel"`, default unchanged for other apps); `ColorField` as a `NoInputs` swatch; `vector<float>` 2–4 → `DragFloatN`; honor `Angle`. | §6.3 |
-| W4 | New `DragFloatN` widget (`value: float[2..4]`, axis-colored tags, `speed`, `format`) and a bison `Angle` attribute (a bison change, approved separately). | §6.3 |
-| W5 | `WrapLayout`: lays out children left-to-right, wrapping to the available width, with `spacing`. | §7 |
-| W6 | If missing: a `DockSpaceViewport` top inset so a fixed toolbar window can sit between the menu bar and the dockspace. | §3.2 |
+| W1 | `TreeNode`: `clicked` payload `{ctrl, shift}`; `activated` on double click; `double_click_toggles`; drag/drop and tooltip on the node's own row; a `ContextMenu` child opening on the row. | §5 |
+| W2 | `ObjectInspector` measures and arranges as the vertical layout it renders as (the I1 overlap). | §6.3 |
+| W3 | `ObjectInspector` presentation: `label_ratio`, description tooltips on names, `ColorField` as a `NoInputs` swatch, `DragFloatN` for 2-4 component vectors, `wish::Angle`. | §6.3 |
+| W4 | New `DragFloatN` widget (axis tags, one commit per drag unless `live`); `DragFloat.width`. | §6.3 |
+| W5 | `WrapLayout` (a `VerticalLayout` child is a tile stacked in a plain group). | §7 |
+| W6 | `DockSpaceViewport` header strip: non-`Window`/`DockLayout` children render above the dockspace. | §3.2 |
+| W7 | `Button.checked`/`enabled`; `MenuItem.shortcut_scope`. | §3.2 |
+| W8 | `CollapsingHeader` `icon`, `ContextMenu` child, `menu_button`; `InputText.focus_request`; `ColorEdit` wide `NoInputs` swatch. | §6 |
+
+No bison change was needed.
 
 Everything else uses existing wish features: `DockLayout`,
 `layout_reset_request`, `Window.visible`/`focus_request`, `MenuBar`'s
@@ -539,11 +560,9 @@ trailing label, `MenuButton`/`MenuItem.icon`, `Button.icon`, `Shortcut`,
 `ContextMenu`, `CollapsingHeader`, `Splitter`, `Selectable` with children,
 and `FileDialog`.
 
-Changed earlier designs: `spec/09_editor/DESIGN.md` §3 (the Table-based
-row model is superseded by §5 here), §4 ("no collapse/expand" is
-superseded by §6.2), and §8 (wiring through the shell);
-`spec/06_viewport/DESIGN.md` (fill mode). Each is updated in the plan step
-that makes the change.
+Changed earlier designs (updated): `spec/09_editor/DESIGN.md` §3 (tree
+model), §4 (header and collapsible sections), §6 (Assets panel) and §8
+(wiring through the shell); `spec/06_viewport/DESIGN.md` (fill mode).
 
 ## 13. Constraints and invariants
 
@@ -564,3 +583,17 @@ that makes the change.
 - **No class names in editor code** for icons or categories (goal 4).
   Tests register a test class with its own `EditorIcon`/`Category` and
   assert that it appears.
+
+## 14. Deviations from the first draft
+
+- No separate toolbar `Window`: the toolbar is the dockspace's header
+  strip (W6). No Help menu.
+- Open/Save use the shell's own modal, not wish's `FileDialog` (client
+  driven, see §3.2).
+- `Angle` is a wish attribute, not a bison one.
+- Not implemented: the asset-reference picker (§6.3), Reset to Defaults
+  and component reordering (§6.2), the search box inside Add Component,
+  opening a `.scene` from its Assets tile, a zoom readout in the Scene bar,
+  a separate snap toggle (snapping stays on Ctrl), the multi-object
+  Inspector header, and a tinted Scene border for play mode (the Scene tab
+  title shows the state instead).
