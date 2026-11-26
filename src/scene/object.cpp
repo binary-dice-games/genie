@@ -158,7 +158,9 @@ void register_object() {
           std::string{""},
           attr<DisplayName>("Name"),
           attr<Description>("Name for lookup/debugging."),
-          attr<Category>("Identity")});
+          attr<Category>("Identity"),
+          // Edited in the Inspector's header row, not as a table field.
+          attr<Hidden>()});
   proto->addField(
       "id"_key,
       field{
@@ -169,7 +171,9 @@ void register_object() {
                             "gameplay scripts) even after it moves to a different parent -- unlike "
                             "a \"children\"-collection key, which changes on reparent. Never "
                             "reassigned; resolved via scene::find_object()."),
-          attr<Category>("Identity")});
+          attr<Category>("Identity"),
+          // Shown read-only in the Inspector's header line.
+          attr<Hidden>()});
   // RMI instantiation hook (bison's HOOK_CONSTRUCT): an Object a client
   // creates with instantiate() gets the same stable "id" object::create()
   // assigns in-process, plus an optional "name" from the instantiate params.

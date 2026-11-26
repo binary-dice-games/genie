@@ -36,28 +36,32 @@ void register_mesh_component() {
           int32_t{1},
           attr<DisplayName>("Grid Columns"),
           attr<Description>("Number of quad columns; >1 produces a grid instead of a single quad."),
-          attr<Category>("Geometry")});
+          attr<Category>("Geometry"),
+          attr<Order>(2)});
   proto->addField(
       "grid_rows"_key,
       field{
           int32_t{1},
           attr<DisplayName>("Grid Rows"),
           attr<Description>("Number of quad rows; >1 produces a grid instead of a single quad."),
-          attr<Category>("Geometry")});
+          attr<Category>("Geometry"),
+          attr<Order>(3)});
   proto->addField(
       "width"_key,
       field{
           float{0.0f},
           attr<DisplayName>("Width"),
           attr<Description>("World-space width of the full mesh."),
-          attr<Category>("Geometry")});
+          attr<Category>("Geometry"),
+          attr<Order>(0)});
   proto->addField(
       "height"_key,
       field{
           float{0.0f},
           attr<DisplayName>("Height"),
           attr<Description>("World-space height of the full mesh."),
-          attr<Category>("Geometry")});
+          attr<Category>("Geometry"),
+          attr<Order>(1)});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Mesh Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("sprite"), 10));

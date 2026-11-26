@@ -93,6 +93,9 @@ std::string editor_manager::redo_description() const {
 
 void editor_manager::request_frame() {
   ++*frame_requests_.wlock();
+  // Wakes the subscribed views (they compare the counter on refresh).
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
 }
 
 uint64_t editor_manager::frame_requests() const {
@@ -101,6 +104,8 @@ uint64_t editor_manager::frame_requests() const {
 
 void editor_manager::request_rename() {
   ++*rename_requests_.wlock();
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
 }
 
 uint64_t editor_manager::rename_requests() const {

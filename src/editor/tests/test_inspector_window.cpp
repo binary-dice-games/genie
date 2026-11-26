@@ -4,6 +4,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/editor/editor_command.hpp"
+#include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/scene_path.hpp"
@@ -273,9 +274,32 @@ class InspectorWindowTest : public test::GenieSessionTest {
     return {ref, mat};
   }
 
+  // Labels of the enabled "Add Component" menu items (attached classes
+  // are listed disabled).
   std::vector<std::string> add_combo_items() const {
-    auto e = find_element("vbox.add_row.add_combo");
-    return e ? split_lines(e->get_as<std::string>("items"_key, "")) : std::vector<std::string>{};
+    std::vector<std::string> out;
+    const std::string prefix = root_ + ".vbox.add.cat";
+    for (auto& [path, elem] : ctx_->ui_objects)
+      if (path.rfind(prefix, 0) == 0 && path.find(".item") != std::string::npos &&
+          elem->get_as<bool>("enabled"_key, true))
+        out.push_back(elem->get_as<std::string>("label"_key, ""));
+    std::sort(out.begin(), out.end());
+    return out;
+  }
+
+  // Path (relative to the window root) of the Add Component item @p label.
+  std::string add_item_path(const std::string& label) const {
+    const std::string prefix = root_ + ".vbox.add.cat";
+    for (auto& [path, elem] : ctx_->ui_objects)
+      if (path.rfind(prefix, 0) == 0 && path.find(".item") != std::string::npos &&
+          elem->get_as<std::string>("label"_key, "") == label)
+        return path.substr(root_.size() + 1);
+    return {};
+  }
+
+  std::string name_value() const {
+    auto e = find_element("vbox.title.name");
+    return e ? e->get_as<std::string>("value"_key, "") : std::string{};
   }
 
   void fire(const std::string& widget_path, bison::key_t event_name, dynamic payload = dynamic{}) {
@@ -315,8 +339,9 @@ class InspectorWindowTest : public test::GenieSessionTest {
 TEST_F(InspectorWindowTest, InstantiationBuildsExpectedWindowTree) {
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.header"));
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.sections"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.add_row.add_combo"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.add_row.btn_add"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.title.name"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.title.menu"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.add"));
 }
 
 TEST_F(InspectorWindowTest, NoSelectionShowsPlaceholderHeaderAndEmptySections) {
@@ -331,7 +356,9 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithNoComponentsShowsAnEmptySection
   ctx_->editor_manager->select(ref);
   pump();
 
-  EXPECT_EQ(header_text(), "Selected: Empty");
+  EXPECT_EQ(name_value(), "Empty");
+  EXPECT_EQ(header_text().rfind("Object  |  #", 0), 0u) << header_text();
+  EXPECT_TRUE(find_element("vbox.title")->get_as<bool>("visible"_key, false));
   EXPECT_EQ(component_section_count(), 0u);
 }
 
@@ -342,29 +369,28 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
   pump();
 
   ASSERT_EQ(component_section_count(), 1u);
-  auto title = find_element(
-      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".title");
-  ASSERT_TRUE(title);
-  EXPECT_EQ(title->get_as<std::string>("text"_key, ""), "Pose Component");
+  auto section = find_element("vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id));
+  ASSERT_TRUE(section);
+  // A collapsible section of the real CollapsingHeader type (wish's render
+  // function static_casts to it), titled and iconed by the class.
+  EXPECT_NE(dynamic_cast<wish::ui_collapsing_header*>(section.get()), nullptr);
+  EXPECT_EQ(section->get_as<std::string>("label"_key, ""), "Pose Component");
+  EXPECT_EQ(section->get_as<std::string>("icon"_key, ""), genie::genie_icon("pose"));
+  EXPECT_TRUE(section->get_as<bool>("menu_button"_key, false));
 
-  auto remove_btn = find_element(
-      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".remove");
-  ASSERT_TRUE(remove_btn);
-  EXPECT_EQ(remove_btn->get_as<std::string>("label"_key, ""), "Remove Component");
-  // Must be a real wish::ui_button, not a type-sliced plain ui_element:
-  // render_button() static_casts the node to ui_button and reads members
-  // off it, an out-of-bounds read on a plain ui_element.
-  EXPECT_NE(dynamic_cast<wish::ui_button*>(remove_btn.get()), nullptr);
+  auto remove_item = find_element(
+      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".menu.remove");
+  ASSERT_TRUE(remove_item);
+  EXPECT_EQ(remove_item->get_as<std::string>("label"_key, ""), "Remove Component");
+  EXPECT_EQ(remove_item->class_key(), "MenuItem"_key);
 
-  // "position" -- a single-vector field (vec2), rendered as an InputText of
-  // comma-separated floats (wish has no dedicated multi-component-vector
-  // widget), initialized to the registered default ({0, 0}). Its name is
-  // shown in the Table's own Name cell now, not baked into the widget's
-  // own "label" (which object_inspector leaves empty for table cells).
+  // "position" -- a vec2 field, rendered as X/Y drag fields (DragFloatN),
+  // initialized to the registered default ({0, 0}). Its name is in the
+  // Table's own Name cell, not the widget's own "label".
   auto field = find_component_field_widget("PoseComponent"_key, "Position");
   ASSERT_TRUE(field);
-  EXPECT_EQ(field->as<bison::key_t>(dynamic::CLASS), "InputText"_key);
-  EXPECT_EQ(field->get_as<std::string>("value"_key, ""), "0.000000, 0.000000");
+  EXPECT_EQ(field->as<bison::key_t>(dynamic::CLASS), "DragFloatN"_key);
+  EXPECT_EQ(field->get_as<std::vector<float>>("value"_key, {}), (std::vector<float>{0.0f, 0.0f}));
 }
 
 // ── ParticleCurve-tagged fields (milestone (g), spec/19_particles/DESIGN.md)
@@ -431,21 +457,16 @@ TEST_F(InspectorWindowTest, ParticleCurveFieldReflectsTheComponentsCurrentKeyfra
 
 // ── Object's own class + fields section ──────────────────────────────────────
 
-TEST_F(InspectorWindowTest, ObjectSectionShowsTheBaseObjectClassAndItsOwnFields) {
+TEST_F(InspectorWindowTest, BaseObjectShowsClassAndNameInTheHeaderWithNoObjectSection) {
   auto ref = create_object("A");
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto title = find_element("vbox.sections.object.title");
-  ASSERT_TRUE(title);
-  EXPECT_EQ(title->get_as<std::string>("text"_key, ""), "Class: Object");
-
-  // "name" is a base object field, editable as an InputText -- the part of
-  // the Inspector's contract ("show the object class and the fields of the
-  // class, so they can be edited") that was previously entirely missing.
-  auto name_field = find_object_field_widget("Name");
-  ASSERT_TRUE(name_field);
-  EXPECT_EQ(name_field->get_as<std::string>("value"_key, ""), "A");
+  // A plain Object has no fields beyond name/id, both in the header.
+  EXPECT_FALSE(find_element("vbox.sections.object"));
+  EXPECT_EQ(name_value(), "A");
+  EXPECT_NE(header_text().find("Object"), std::string::npos);
+  EXPECT_EQ(find_element("vbox.title.icon")->get_as<std::string>("src"_key, ""), genie::genie_icon("object"));
 }
 
 TEST_F(InspectorWindowTest, ObjectSectionShowsARegisteredSubclassesOwnClassAndInheritedPlusOwnFields) {
@@ -457,14 +478,15 @@ TEST_F(InspectorWindowTest, ObjectSectionShowsARegisteredSubclassesOwnClassAndIn
   ctx_->editor_manager->select(genie::object_ref{"Demo"_key, raw->created_id()});
   pump();
 
-  auto title = find_element("vbox.sections.object.title");
-  ASSERT_TRUE(title);
-  EXPECT_EQ(title->get_as<std::string>("text"_key, ""), "Class: Test Widget");
+  auto section = find_element("vbox.sections.object");
+  ASSERT_TRUE(section);
+  EXPECT_EQ(section->get_as<std::string>("label"_key, ""), "Test Widget");
+  EXPECT_NE(header_text().find("Test Widget"), std::string::npos);
 
-  // Base object field, inherited through the PARENT chain...
-  EXPECT_TRUE(find_object_field_widget("Name"));
+  // The base object's name/id live in the header, not the table...
+  EXPECT_FALSE(find_object_field_widget("Name"));
 
-  // ...alongside the subclass's own added field.
+  // ...while the subclass's own added field is in its section.
   auto charge_field = find_object_field_widget("Charge");
   ASSERT_TRUE(charge_field);
   EXPECT_EQ(charge_field->get_as<int32_t>("value"_key, -1), 5);
@@ -475,12 +497,9 @@ TEST_F(InspectorWindowTest, EditingTheObjectsOwnNameFieldGoesThroughSetFieldComm
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto name_field = find_object_field_widget("Name");
-  ASSERT_TRUE(name_field);
-
   dynamic payload;
   payload["value"_key] = std::string{"New"};
-  fire_on(name_field, "changed"_key, std::move(payload));
+  fire("vbox.title.name", "changed"_key, std::move(payload));
 
   auto* obj = genie::resolve_object(*ctx_, ref);
   ASSERT_NE(obj, nullptr);
@@ -511,9 +530,9 @@ TEST_F(InspectorWindowTest, FieldsStayVisibleAfterAFieldEditRebuild) {
 
   EXPECT_TRUE(find_component_field_widget("PoseComponent"_key, "Position"));
   EXPECT_TRUE(find_component_field_widget("PoseComponent"_key, "Rotation"));
-  auto remove_btn = find_element(
-      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".remove");
-  EXPECT_TRUE(remove_btn);
+  auto remove_item = find_element(
+      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".menu.remove");
+  EXPECT_TRUE(remove_item);
 }
 
 // ── Editing a field ───────────────────────────────────────────────────────────
@@ -572,15 +591,15 @@ TEST_F(InspectorWindowTest, ClickingAddComponentAttachesTheSelectedClassThroughE
 
   auto items = add_combo_items();
   ASSERT_FALSE(items.empty());
-  std::string expected_label = items.front();
-
-  auto combo = find_element("vbox.add_row.add_combo");
-  ASSERT_TRUE(combo);
-  (*combo)["value"_key] = int32_t{0};
+  std::string item = add_item_path("Pose Component");
+  ASSERT_FALSE(item.empty());
 
   ASSERT_EQ(component_section_count(), 0u);
-  fire("vbox.add_row.btn_add", "clicked"_key);
+  fire(item, "clicked"_key);
   ASSERT_EQ(component_section_count(), 1u);
+  // Attached now: listed disabled.
+  auto after = add_combo_items();
+  EXPECT_EQ(std::find(after.begin(), after.end(), "Pose Component"), after.end());
 
   // Proves the add went through editor_manager's command queue (not a
   // direct field write): undoing reverses just the add, leaving the object
@@ -601,7 +620,7 @@ TEST_F(InspectorWindowTest, RemoveComponentButtonDetachesItAndUndoRestoresIt) {
   ASSERT_EQ(component_section_count(), 1u);
 
   std::string remove_path =
-      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".remove";
+      "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".menu.remove";
   fire(remove_path, "clicked"_key);
 
   auto* obj = genie::resolve_object(*ctx_, ref);
@@ -615,17 +634,74 @@ TEST_F(InspectorWindowTest, RemoveComponentButtonDetachesItAndUndoRestoresIt) {
   EXPECT_EQ(component_section_count(), 1u);
 }
 
+// ── Header row, section collapse, rename ─────────────────────────────────────
+
+TEST_F(InspectorWindowTest, CollapsedSectionStaysCollapsedAcrossRebuilds) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  std::string section = "vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id);
+  dynamic closed;
+  closed["open"_key] = false;
+  fire(section, "toggled"_key, std::move(closed));
+  // A field edit rebuilds every section; the user's collapse survives it.
+  dynamic payload;
+  payload["value"_key] = std::string{"Renamed"};
+  fire("vbox.title.name", "changed"_key, std::move(payload));
+  EXPECT_FALSE(find_element(section)->get_as<bool>("open"_key, true));
+}
+
+TEST_F(InspectorWindowTest, RenameRequestFocusesTheNameField) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->select(ref);
+  pump();
+  int32_t before = find_element("vbox.title.name")->get_as<int32_t>("focus_request"_key, 0);
+  ctx_->editor_manager->request_rename();
+  pump();
+  EXPECT_EQ(find_element("vbox.title.name")->get_as<int32_t>("focus_request"_key, 0), before + 1);
+}
+
+TEST_F(InspectorWindowTest, ObjectMenuDuplicatesAndDeletes) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->select(ref);
+  pump();
+  fire("vbox.title.menu.duplicate", "clicked"_key);
+  auto clone = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(clone);
+  EXPECT_NE(clone->object_id, ref.object_id);
+  EXPECT_EQ(name_value(), "A (1)");
+  fire("vbox.title.menu.delete", "clicked"_key);
+  EXPECT_EQ(genie::resolve_object(*ctx_, *clone), nullptr);
+  EXPECT_FALSE(ctx_->editor_manager->current_selection());
+}
+
+TEST_F(InspectorWindowTest, PoseFieldsAreOrderedWithVectorAndAngleEditors) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  auto position = find_component_field_widget("PoseComponent"_key, "Position");
+  ASSERT_TRUE(position);
+  EXPECT_EQ(position->class_key(), "DragFloatN"_key);
+  auto rotation = find_component_field_widget("PoseComponent"_key, "Rotation");
+  ASSERT_TRUE(rotation);
+  EXPECT_EQ(rotation->class_key(), "DragFloat"_key) << "edited in degrees";
+}
+
 // ── Selection tracking (deselect / removed-elsewhere) ────────────────────────
 
 TEST_F(InspectorWindowTest, ClearingSelectionResetsToThePlaceholder) {
   auto ref = create_object("A");
   ctx_->editor_manager->select(ref);
   pump();
-  EXPECT_EQ(header_text(), "Selected: A");
+  EXPECT_EQ(name_value(), "A");
 
   ctx_->editor_manager->clear_selection();
   pump();
   EXPECT_EQ(header_text(), "No object selected.");
+  EXPECT_FALSE(find_element("vbox.title")->get_as<bool>("visible"_key, true));
+  EXPECT_FALSE(find_element("vbox.add")->get_as<bool>("visible"_key, true));
   EXPECT_EQ(section_count(), 0u);
 }
 
@@ -745,13 +821,14 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAMaterialShowsTheMaterialsOwnFi
   ctx_->editor_manager->select(created.ref);
   pump();
 
-  auto separator = find_element(
-      "vbox.sections.c" + std::to_string(bison::key_t{"MaterialComponent"_key}.id) + ".matsep");
-  ASSERT_TRUE(separator);
-  EXPECT_NE(separator->get_as<std::string>("text"_key, "").find("materials/hero.mat"), std::string::npos);
+  auto material = find_element(
+      "vbox.sections.c" + std::to_string(bison::key_t{"MaterialComponent"_key}.id) + ".material");
+  ASSERT_TRUE(material);
+  EXPECT_EQ(material->class_key(), "CollapsingHeader"_key);
+  EXPECT_NE(material->get_as<std::string>("label"_key, "").find("materials/hero.mat"), std::string::npos);
 
   // "color" is tagged ColorField (material_asset.cpp) -- object_inspector
-  // renders it as a ColorEdit, not a comma-text InputText.
+  // renders it as a ColorEdit swatch, not a comma-text InputText.
   auto field = find_material_field_widget("MaterialComponent"_key, "Color");
   ASSERT_TRUE(field);
   EXPECT_EQ(field->as<bison::key_t>(dynamic::CLASS), "ColorEdit"_key);

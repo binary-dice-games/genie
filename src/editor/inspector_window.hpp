@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/editor/editor_ui_util.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
 
@@ -18,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace bdg::genie {
@@ -240,13 +242,29 @@ class inspector_window : public wish::form {
   void on_shader_texture_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_animation_combo_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_remove_component_clicked(context& gs, bison::key_t widget_id);
-  void on_add_component_clicked(context& gs);
+  void on_add_component_clicked(context& gs, bison::key_t widget_id);
+  void on_name_changed(context& gs, const bison::dynamic& payload);
+  void on_object_menu(context& gs, bison::key_t widget_id);
 
-  wish::ui_element_ptr header_ptr_;
+  wish::ui_element_ptr header_ptr_; ///< dim "Class | #id" line (or placeholder)
   wish::ui_element_ptr sections_ptr_;
-  wish::ui_element_ptr add_combo_ptr_;
+  wish::ui_element_ptr title_ptr_; ///< icon + name + object menu row
+  wish::ui_element_ptr title_icon_ptr_;
+  wish::ui_element_ptr name_ptr_;
+  wish::ui_element_ptr copy_id_ptr_;
+  wish::ui_element_ptr add_ptr_; ///< "Add Component" MenuButton
   bison::key_t window_id_;
-  bison::key_t btn_add_id_;
+  bison::key_t name_id_;
+  bison::key_t duplicate_id_;
+  bison::key_t delete_id_;
+  uint64_t rename_requests_seen_ = 0;
+  /// Section header wish id -> the class it shows (component, object
+  /// subclass, or "MaterialAsset"), for its "toggled" event.
+  std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> section_headers_;
+  /// Classes whose section the user collapsed (kept across rebuilds).
+  std::unordered_set<bison::key_t, bison::key_t, bison::key_t> collapsed_sections_;
+  /// "Add Component" menu item wish id -> component class.
+  std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> add_menu_items_;
 
   /// See the class doc comment's "Widget rebuild and automation
   /// visibility" section; same erase-then-repopulate lifecycle as
@@ -294,10 +312,6 @@ class inspector_window : public wish::form {
   /// Each component section's "Remove Component" button, keyed by its
   /// `__wish_id`, mapped to the component class it removes.
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> remove_buttons_;
-  /// Index (matching `add_combo_ptr_`'s `"value"` selection) -> component
-  /// class key, rebuilt every refresh from the registry (see
-  /// `refresh_from_selection()`).
-  std::vector<bison::key_t> add_component_choices_;
 
   subscription_id scene_changed_sub_{0};
   subscription_id select_sub_{0};
