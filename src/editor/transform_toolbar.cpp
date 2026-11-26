@@ -182,7 +182,7 @@ void transform_toolbar::on_event(key_t widget_id, key_t event_name, const dynami
 // ── registration ──────────────────────────────────────────────────────────────
 
 void register_transform_toolbar() {
-  auto proto = dynamic_ptr{"TransformToolbar"_key, {}};
+  auto proto = dynamic_ptr{"TransformToolbar"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("TransformToolbar"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "Unity-style Move/Rotate/Scale toolbar: drives editor_manager::set_tool(), read by "

@@ -1,0 +1,247 @@
+// MIT License © 2026 Binary Dice Games
+// Tests for the MCP server: protocol, tools, undo grouping and the JSON bridge
+// (spec/22_mcp_server/DESIGN.md). No socket: the service is driven through
+// mcp_service::handle(), the same entry point the HTTP transport calls.
+#include <gtest/gtest.h>
+
+#include "src/editor/editor_manager.hpp"
+#include "src/mcp/field_json.hpp"
+#include "src/mcp/mcp_service.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_context.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
+
+#include <string>
+
+namespace genie = bdg::genie;
+namespace mcp = bdg::genie::mcp;
+namespace test = bdg::genie::test;
+using mcp::json;
+
+namespace {
+
+class McpTest : public test::GenieSessionTest {
+ protected:
+  void SetUp() override {
+    test::GenieSessionTest::SetUp();
+    // Behave like a session with the editor shell attached (edit mode).
+    with_context([](genie::context& gs) {
+      gs.editor_manager->mark_ui_attached();
+      gs.editor_manager->enter_edit_mode(gs);
+    });
+    svc_ = std::make_unique<mcp::mcp_service>([this] { return session_; }, mcp::mcp_config{});
+  }
+
+  void TearDown() override {
+    svc_.reset();
+    test::GenieSessionTest::TearDown();
+  }
+
+  /// @brief tools/call; returns the structured payload and sets `is_error`.
+  json call(const std::string& tool, json args = json::object()) {
+    json req = {{"jsonrpc", "2.0"},
+                {"id", ++id_},
+                {"method", "tools/call"},
+                {"params", {{"name", tool}, {"arguments", std::move(args)}}}};
+    json resp = json::parse(svc_->handle(req.dump()));
+    EXPECT_TRUE(resp.contains("result")) << resp.dump();
+    is_error_ = resp["result"]["isError"].get<bool>();
+    return resp["result"]["structuredContent"];
+  }
+
+  json ok(const std::string& tool, json args = json::object()) {
+    json r = call(tool, std::move(args));
+    EXPECT_FALSE(is_error_) << tool << ": " << r.dump();
+    return r;
+  }
+
+  json fail(const std::string& tool, json args = json::object()) {
+    json r = call(tool, std::move(args));
+    EXPECT_TRUE(is_error_) << tool << " should have failed: " << r.dump();
+    return r;
+  }
+
+  size_t undo_depth() {
+    size_t n = 0;
+    with_context([&](genie::context& gs) { n = gs.editor_manager->undo_depth(); });
+    return n;
+  }
+
+  std::unique_ptr<mcp::mcp_service> svc_;
+  int id_ = 0;
+  bool is_error_ = false;
+};
+
+const json kEnemyComponents = json::array(
+    {json{{"class", "PoseComponent"}},
+     json{{"class", "MeshComponent"}, {"fields", {{"width", 32.0}, {"height", 48.0}}}}});
+
+// ── Protocol ─────────────────────────────────────────────────────────────────
+
+TEST_F(McpTest, InitializeAndListTools) {
+  json init = json::parse(svc_->handle(
+      R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"t"}}})"));
+  EXPECT_EQ(init["result"]["protocolVersion"], "2025-06-18");
+  EXPECT_TRUE(init["result"]["capabilities"].contains("tools"));
+  EXPECT_FALSE(init["result"]["instructions"].get<std::string>().empty());
+
+  EXPECT_EQ(svc_->handle(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"), "");
+
+  json list = json::parse(svc_->handle(R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})"));
+  std::set<std::string> names;
+  for (const auto& t : list["result"]["tools"]) {
+    names.insert(t["name"].get<std::string>());
+    EXPECT_EQ(t["inputSchema"]["type"], "object");
+  }
+  for (const char* n : {"get_editor_state", "get_scene_hierarchy", "create_object", "batch", "undo", "describe_class"})
+    EXPECT_TRUE(names.count(n)) << n;
+}
+
+TEST_F(McpTest, ProtocolErrors) {
+  EXPECT_EQ(json::parse(svc_->handle("{not json"))["error"]["code"], -32700);
+  EXPECT_EQ(json::parse(svc_->handle(R"({"jsonrpc":"2.0","id":1,"method":"nope"})"))["error"]["code"], -32601);
+  EXPECT_EQ(fail("no_such_tool")["code"], "not_found");
+}
+
+// ── Reflection ───────────────────────────────────────────────────────────────
+
+TEST_F(McpTest, DescribeClassUsesRealFieldNames) {
+  json d = ok("describe_class", {{"class", "PoseComponent"}});
+  std::set<std::string> fields;
+  for (const auto& f : d["fields"])
+    fields.insert(f["name"].get<std::string>());
+  EXPECT_TRUE(fields.count("position"));
+  EXPECT_TRUE(fields.count("rotation"));
+  EXPECT_TRUE(fields.count("scale"));
+  EXPECT_EQ(fail("describe_class", {{"class", "NoSuchClass"}})["code"], "not_found");
+}
+
+TEST_F(McpTest, ListClassesByKind) {
+  json r = ok("list_classes", {{"kind", "component"}});
+  bool found = false;
+  for (const auto& c : r["classes"])
+    found = found || c["class"] == "PoseComponent";
+  EXPECT_TRUE(found);
+}
+
+// ── Editing and undo ─────────────────────────────────────────────────────────
+
+TEST_F(McpTest, CreateObjectIsOneUndoStepAndRedoKeepsTheId) {
+  ok("create_scene", {{"name", "Level"}, {"layers", {"Background", "Actors"}}});
+  const size_t base = undo_depth();
+  json o = ok("create_object",
+              {{"name", "Pirate"},
+               {"layer", "Actors"},
+               {"components", kEnemyComponents},
+               {"transform", {{"position", {10, 20}}, {"rotation_degrees", 90}}}});
+  const auto id = o["id"].get<uint32_t>();
+  EXPECT_EQ(undo_depth(), base + 1) << "one tool call must be one undo step";
+  EXPECT_EQ(o["path"], "Actors/Pirate");
+
+  json obj = ok("get_object", {{"object", id}});
+  EXPECT_EQ(obj["components"]["PoseComponent"]["position"], json::array({10.0, 20.0}));
+  EXPECT_NEAR(obj["components"]["PoseComponent"]["rotation"].get<float>(), 1.5707964f, 1e-4);
+  EXPECT_EQ(obj["components"]["MeshComponent"]["width"], 32.0);
+
+  json u = ok("undo");
+  EXPECT_EQ(u["undone"][0], "AI: Create object");
+  EXPECT_EQ(fail("get_object", {{"object", id}})["code"], "not_found");
+
+  ok("redo");
+  EXPECT_EQ(ok("get_object", {{"object", id}})["name"], "Pirate");
+}
+
+TEST_F(McpTest, DuplicateWithOffsetAndBatchAreOneUndoStep) {
+  const size_t base = undo_depth();
+  json r = ok("batch",
+              {{"label", "10 enemies"},
+               {"operations",
+                {{{"tool", "create_scene"}, {"arguments", {{"name", "Pirates"}}}},
+                 {{"tool", "create_object"},
+                  {"arguments", {{"name", "Enemy"}, {"components", kEnemyComponents}, {"transform", {{"position", {100, 0}}}}}}},
+                 {{"tool", "duplicate_object"},
+                  {"arguments", {{"object", "$1.id"}, {"copies", 9}, {"offset", {50, 0}}, {"name_pattern", "Enemy {n}"}}}}}}});
+  EXPECT_EQ(undo_depth(), base + 1);
+  EXPECT_EQ(r["undo_label"], "AI: 10 enemies");
+
+  json found = ok("find_objects", {{"name", "enemy"}});
+  EXPECT_EQ(found["objects"].size(), 10u);
+  json last = ok("get_object", {{"object", r["results"][2]["ids"][8]}});
+  EXPECT_EQ(last["name"], "Enemy 9");
+  EXPECT_EQ(last["components"]["PoseComponent"]["position"], json::array({550.0, 0.0}));
+
+  ok("undo");
+  EXPECT_EQ(ok("get_editor_state")["scenes"].size(), 0u) << "the scene itself is part of the batch";
+}
+
+TEST_F(McpTest, FailedBatchRollsEverythingBack) {
+  ok("create_scene", {{"name", "S"}});
+  const size_t base = undo_depth();
+  json e = fail("batch",
+                {{"operations",
+                  {{{"tool", "create_object"}, {"arguments", {{"name", "A"}}}},
+                   {{"tool", "create_object"}, {"arguments", {{"name", "B"}, {"class", "NoSuchClass"}}}}}}});
+  EXPECT_NE(e["message"].get<std::string>().find("operation 1"), std::string::npos);
+  EXPECT_EQ(undo_depth(), base);
+  EXPECT_EQ(ok("find_objects", {{"name", "A"}})["objects"].size(), 0u);
+}
+
+TEST_F(McpTest, SetFieldsValidatesAndUndoes) {
+  ok("create_scene", {{"name", "S"}});
+  json o = ok("create_object", {{"name", "X"}, {"components", kEnemyComponents}});
+  const auto id = o["id"].get<uint32_t>();
+
+  json bad = fail("set_fields", {{"object", id}, {"component", "MeshComponent"}, {"fields", {{"widht", 5}}}});
+  EXPECT_EQ(bad["code"], "unknown_field");
+  EXPECT_NE(bad["hint"].get<std::string>().find("width"), std::string::npos);
+
+  ok("set_fields", {{"object", id}, {"component", "MeshComponent"}, {"fields", {{"width", 99}}}});
+  EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["MeshComponent"]["width"], 99.0);
+  ok("undo");
+  EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["MeshComponent"]["width"], 32.0);
+}
+
+TEST_F(McpTest, ReparentAndDeleteHonourTheTree) {
+  ok("create_scene", {{"name", "S"}});
+  auto a = ok("create_object", {{"name", "A"}})["id"].get<uint32_t>();
+  auto b = ok("create_object", {{"name", "B"}, {"parent", a}})["id"].get<uint32_t>();
+  EXPECT_EQ(fail("reparent_object", {{"object", a}, {"new_parent", b}})["code"], "invalid_argument");
+  json del = ok("delete_objects", {{"objects", {a, b}}});
+  EXPECT_EQ(del["removed"].size(), 1u) << "the child goes with its listed ancestor";
+  ok("undo");
+  EXPECT_EQ(ok("find_objects", {{"name", "B"}})["objects"][0]["path"], "Layer/A/B");
+}
+
+TEST_F(McpTest, StaleRevisionAndPlayModeAreRefused) {
+  ok("create_scene", {{"name", "S"}});
+  const auto rev = ok("get_editor_state")["revision"].get<uint64_t>();
+  ok("create_object", {{"name", "A"}});
+  EXPECT_EQ(fail("create_object", {{"name", "B"}, {"expected_revision", rev}})["code"], "stale_state");
+
+  ok("set_play_state", {{"state", "play"}});
+  EXPECT_EQ(fail("create_object", {{"name", "C"}})["code"], "wrong_state");
+  ok("set_play_state", {{"state", "stop"}});
+  ok("create_object", {{"name", "C"}});
+}
+
+TEST_F(McpTest, MaterialsCanBeCreatedAndAssigned) {
+  ok("create_scene", {{"name", "S"}});
+  json m = ok("create_material", {{"name", "ship"}, {"image", "demo.atlas#ship"}, {"color", "#FF8000"}});
+  EXPECT_EQ(m["path"], "materials/ship.mat");
+  json a = ok("get_asset", {{"path", "materials/ship.mat"}});
+  EXPECT_EQ(a["fields"]["image"], "demo.atlas#ship");
+  EXPECT_NEAR(a["fields"]["color"][1].get<float>(), 128.0f / 255.0f, 1e-3);
+
+  auto id = ok("create_object", {{"name", "Ship"}})["id"].get<uint32_t>();
+  ok("set_material", {{"object", id}, {"material", "ship"}});
+  EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["MaterialComponent"]["material_name"], "materials/ship.mat");
+  EXPECT_EQ(fail("set_material", {{"object", id}, {"material", "missing"}})["code"], "not_found");
+
+  ok("undo"); // set_material
+  ok("undo"); // create_object
+  ok("undo"); // create_material
+  EXPECT_EQ(fail("get_asset", {{"path", "materials/ship.mat"}})["code"], "not_found");
+}
+
+}  // namespace

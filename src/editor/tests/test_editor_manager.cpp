@@ -59,8 +59,8 @@ class test_widget_object : public genie::object {
 };
 
 void register_test_widget_object() {
-  auto proto = dynamic_ptr{"TestWidgetObject"_key, {}};
-  proto->addField("power"_key, field{int32_t{7}, attr<DisplayName>("Power")});
+  auto proto = dynamic_ptr{"TestWidgetObject"_rkey, {}};
+  proto->addField("power"_rkey, field{int32_t{7}, attr<DisplayName>("Power")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Test Widget"));
   dynamic::addClass("genie"_key, std::move(proto), "Object"_key,
                      dynamic::make_factory<test_widget_object>("genie"_key, "TestWidgetObject"_key));
@@ -401,12 +401,12 @@ TEST_F(EditorManagerTest, CallMethodCommandInvokesRedoAndUndoMethods) {
   ASSERT_NE(obj, nullptr);
   (*obj)["count"_key] = int32_t{0};
   obj->addMethod(
-      "bump"_key, method{[](dynamic& self, const dynamic&) -> dynamic {
+      "bump"_rkey, method{[](dynamic& self, const dynamic&) -> dynamic {
         self["count"_key] = self["count"_key].as<int32_t>() + 1;
         return dynamic{};
       }});
   obj->addMethod(
-      "unbump"_key, method{[](dynamic& self, const dynamic&) -> dynamic {
+      "unbump"_rkey, method{[](dynamic& self, const dynamic&) -> dynamic {
         self["count"_key] = self["count"_key].as<int32_t>() - 1;
         return dynamic{};
       }});
@@ -755,4 +755,87 @@ TEST_F(EditorManagerTest, SelectEventIsAlsoEnqueuedNotDeliveredSynchronously) {
   EXPECT_TRUE(fired);
 
   ctx_->event_manager->unsubscribe(sub);
+}
+
+// ── Command groups, revision, scene/material commands (22_mcp_server) ───────
+
+TEST_F(EditorManagerTest, GroupIsOneUndoStepAndRedoRestoresAllMembers) {
+  auto& em = *ctx_->editor_manager;
+  ASSERT_TRUE(em.begin_group("AI: two objects"));
+  EXPECT_TRUE(em.in_group());
+  EXPECT_FALSE(em.begin_group("nested")) << "only one group may be open";
+  auto a = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "a"_key, "A");
+  auto b = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "b"_key, "B");
+  auto id_a = a->created_id();
+  auto* raw_a = a.get();
+  auto* raw_b = b.get();
+  em.execute(*ctx_, std::move(a));
+  em.execute(*ctx_, std::move(b));
+  // Commands run immediately, even while collected into the group.
+  EXPECT_NE(genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, raw_a->created_id()}), nullptr);
+  EXPECT_FALSE(em.can_undo()) << "nothing is on the stack until end_group()";
+  em.end_group();
+  (void)id_a;
+
+  EXPECT_EQ(em.undo_depth(), 1u);
+  EXPECT_EQ(em.undo_description(), "AI: two objects");
+  ASSERT_TRUE(em.undo(*ctx_));
+  EXPECT_EQ(genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, raw_a->created_id()}), nullptr);
+  EXPECT_EQ(genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, raw_b->created_id()}), nullptr);
+  ASSERT_TRUE(em.redo(*ctx_));
+  EXPECT_NE(genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, raw_a->created_id()}), nullptr);
+  EXPECT_NE(genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, raw_b->created_id()}), nullptr);
+}
+
+TEST_F(EditorManagerTest, AbortedGroupUndoesItsCommandsAndLeavesNoHistory) {
+  auto& em = *ctx_->editor_manager;
+  ASSERT_TRUE(em.begin_group("doomed"));
+  auto cmd = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "a"_key, "A");
+  auto* raw = cmd.get();
+  em.execute(*ctx_, std::move(cmd));
+  const auto id = raw->created_id();
+  em.abort_group(*ctx_);
+  EXPECT_FALSE(em.in_group());
+  EXPECT_FALSE(em.can_undo());
+  EXPECT_EQ(genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, id}), nullptr);
+}
+
+TEST_F(EditorManagerTest, EmptyGroupPushesNothingAndRevisionCountsEdits) {
+  auto& em = *ctx_->editor_manager;
+  const auto r0 = em.revision();
+  ASSERT_TRUE(em.begin_group("empty"));
+  em.end_group();
+  EXPECT_FALSE(em.can_undo());
+  EXPECT_EQ(em.revision(), r0);
+
+  em.execute(*ctx_, std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "a"_key, "A"));
+  EXPECT_EQ(em.revision(), r0 + 1);
+  em.undo(*ctx_);
+  em.redo(*ctx_);
+  EXPECT_EQ(em.revision(), r0 + 3);
+}
+
+TEST_F(EditorManagerTest, CreateSceneCommandRegistersAndUndoUnloads) {
+  auto& em = *ctx_->editor_manager;
+  em.execute(*ctx_, std::make_unique<genie::create_scene_command>("Fresh", std::vector<std::string>{"Back", "Front"}));
+  auto sc = ctx_->scene_manager->find("Fresh"_key);
+  ASSERT_NE(sc, nullptr);
+  size_t layers = 0;
+  sc->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer&) { ++layers; });
+  EXPECT_EQ(layers, 2u);
+  em.undo(*ctx_);
+  EXPECT_EQ(ctx_->scene_manager->find("Fresh"_key), nullptr);
+  em.redo(*ctx_);
+  EXPECT_NE(ctx_->scene_manager->find("Fresh"_key), nullptr);
+}
+
+TEST_F(EditorManagerTest, CreateMaterialCommandRegistersAndUndoRemoves) {
+  auto& em = *ctx_->editor_manager;
+  em.execute(*ctx_, std::make_unique<genie::create_material_command>(
+                        "materials/m.mat", "a.atlas#x", "", std::vector<float>{}));
+  auto mat = ctx_->asset_manager->find("materials/m.mat", "MaterialAsset"_key);
+  ASSERT_NE(mat, nullptr);
+  EXPECT_EQ(mat->get_as<std::string>("image"_key, ""), "a.atlas#x");
+  em.undo(*ctx_);
+  EXPECT_EQ(ctx_->asset_manager->find("materials/m.mat", "MaterialAsset"_key), nullptr);
 }

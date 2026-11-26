@@ -45,9 +45,9 @@ color4 animated_mesh_component::color() const {
 }
 
 void register_animated_mesh_component() {
-  auto proto = dynamic_ptr{"AnimatedMeshComponent"_key, {}};
+  auto proto = dynamic_ptr{"AnimatedMeshComponent"_rkey, {}};
   proto->addField(
-      "image"_key,
+      "image"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Image"),
@@ -55,7 +55,7 @@ void register_animated_mesh_component() {
                             "whose animation frames (e.g. \"enemy_attack_01\") this component plays."),
           attr<Category>("Content")});
   proto->addField(
-      "animation"_key,
+      "animation"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Animation"),
@@ -68,14 +68,14 @@ void register_animated_mesh_component() {
           // this field instead of the generic InputText dispatch.
           attr<Hidden>()});
   proto->addField(
-      "frame_rate"_key,
+      "frame_rate"_rkey,
       field{
           float{5.0f},
           attr<DisplayName>("Frame Rate"),
           attr<Description>("Playback speed, in frames per second."),
           attr<Category>("Animation")});
   proto->addField(
-      "loop"_key,
+      "loop"_rkey,
       field{
           true,
           attr<DisplayName>("Loop"),
@@ -83,7 +83,7 @@ void register_animated_mesh_component() {
                             "times then holds the last frame."),
           attr<Category>("Animation")});
   proto->addField(
-      "iterations"_key,
+      "iterations"_rkey,
       field{
           int32_t{1},
           attr<DisplayName>("Iterations"),
@@ -91,7 +91,7 @@ void register_animated_mesh_component() {
                             "Ignored when Loop is true."),
           attr<Category>("Animation")});
   proto->addField(
-      "playing"_key,
+      "playing"_rkey,
       field{
           true,
           attr<DisplayName>("Playing"),
@@ -99,7 +99,7 @@ void register_animated_mesh_component() {
                             "current frame."),
           attr<Category>("Animation")});
   proto->addField(
-      "color"_key,
+      "color"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Color"),

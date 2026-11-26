@@ -178,58 +178,58 @@ object* scene::find_object(key_t id) const {
 }
 
 void register_scene() {
-  auto proto = dynamic_ptr{"Scene"_key, {}};
+  auto proto = dynamic_ptr{"Scene"_rkey, {}};
   proto->addField(
-      "layers"_key,
+      "layers"_rkey,
       field{
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Layers"),
           attr<Description>("Depth-ordered layers making up this scene."),
           attr<Category>("Content")});
   proto->addField(
-      "name"_key,
+      "name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Name"),
           attr<Description>("Name for lookup/debugging."),
           attr<Category>("Identity")});
   proto->addField(
-      "nav_grid_cell_size"_key,
+      "nav_grid_cell_size"_rkey,
       field{
           float{32.0f},
           attr<DisplayName>("Nav Grid Cell Size"),
           attr<Description>("World-unit size of one navigation-mesh grid cell (nav_manager::bake())."),
           attr<Category>("Navigation")});
   proto->addField(
-      "nav_mode"_key,
+      "nav_mode"_rkey,
       field{
           "Topdown"_key,
           attr<DisplayName>("Nav Mode"),
           attr<Description>("One of \"Topdown\" (omnidirectional) or \"Sideview\" (ground/jump/fall-aware)."),
           attr<Category>("Navigation")});
   proto->addField(
-      "nav_jump_height"_key,
+      "nav_jump_height"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Nav Jump Height"),
           attr<Description>("Sideview only: maximum vertical rise a jump edge may cover, world units."),
           attr<Category>("Navigation")});
   proto->addField(
-      "nav_jump_distance"_key,
+      "nav_jump_distance"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Nav Jump Distance"),
           attr<Description>("Sideview only: maximum horizontal reach a jump edge may cover, world units."),
           attr<Category>("Navigation")});
   proto->addField(
-      "nav_agent_radius"_key,
+      "nav_agent_radius"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Nav Agent Radius"),
           attr<Description>("Grows every blocked cell outward by this many world units at bake time."),
           attr<Category>("Navigation")});
   proto->addField(
-      "nav_bounds_margin"_key,
+      "nav_bounds_margin"_rkey,
       field{
           float{64.0f},
           attr<DisplayName>("Nav Bounds Margin"),
@@ -237,7 +237,7 @@ void register_scene() {
                             "blocking/terrain shape's AABB)."),
           attr<Category>("Navigation")});
   proto->addMethod(
-      "add_layer"_key,
+      "add_layer"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<scene&>(self).add_layer(
@@ -249,7 +249,7 @@ void register_scene() {
               "Attach or replace a named layer. Params: \"name\" (key_t), \"layer\" "
               "(object).")});
   proto->addMethod(
-      "reindex_objects"_key,
+      "reindex_objects"_rkey,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {
             static_cast<scene&>(self).reindex_objects();
@@ -261,7 +261,7 @@ void register_scene() {
                             "scene's object tree (an object created, removed, or moved to a different "
                             "parent).")});
   proto->addMethod(
-      "find_object"_key,
+      "find_object"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;

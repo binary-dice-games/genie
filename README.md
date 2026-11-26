@@ -306,6 +306,11 @@ panel shows the engine log (`src/logging/genie_log.hpp`: levels, components,
 filters). See
 [spec/21_editor_ux/DESIGN.md](spec/21_editor_ux/DESIGN.md).
 
+Iteration 27 adds an **MCP server** (`--mcp_port`, `src/mcp/`): an AI agent
+reads the editor's live state and edits it through undoable commands (one
+tool call or `batch` = one undo step). See [docs/mcp.md](docs/mcp.md) and
+[spec/22_mcp_server/DESIGN.md](spec/22_mcp_server/DESIGN.md).
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.
@@ -351,6 +356,7 @@ object hierarchy, transports, and rendering model genie builds on.
 |------|----------|
 | [docs/building.md](docs/building.md) | Prerequisites, CMake options, platform notes. |
 | [docs/examples.md](docs/examples.md) | Running the `genie` app. |
+| [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/known-issues.md](docs/known-issues.md) | Confirmed but unresolved bugs, with reproduction notes. |
 | [spec/INDEX.md](spec/INDEX.md) | Index of project designs (`DESIGN.md`) and implementation plans (`PLAN.md`). |

@@ -48,8 +48,33 @@ void server::start(
 }
 
 void server::stop() {
+  mcp_.reset(); // before the sessions its handlers lock go away
   stop_event_pump();
   wish::server::stop();
+}
+
+wish::sync_context_ptr server::mcp_session() {
+  std::vector<wish::sync_context_ptr> sessions;
+  {
+    auto lp = session_contexts().rlock();
+    for (const auto& [id, holder] : *lp)
+      sessions.push_back(holder);
+  }
+  for (const auto& sync_ctx : sessions) {
+    auto sess = wish::context_wlock{*sync_ctx};
+    auto& gs = static_cast<context&>(*sess);
+    if (gs.editor_manager && gs.editor_manager->ui_attached())
+      return sync_ctx;
+  }
+  return sessions.empty() ? nullptr : sessions.front();
+}
+
+void server::start_mcp(mcp::mcp_config config) {
+  if (mcp_)
+    return;
+  auto svc = std::make_unique<mcp::mcp_service>([this] { return mcp_session(); }, std::move(config));
+  svc->start();
+  mcp_ = std::move(svc);
 }
 
 void server::stop_event_pump() {

@@ -101,7 +101,7 @@ void event_manager::dispatch(const channel_set& channels) {
 // ── registration ──────────────────────────────────────────────────────────────
 
 void register_event_manager() {
-  auto proto = dynamic_ptr{"__GenieEventManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieEventManager"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Event Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session pub/sub notification hub. send() enqueues an event; dispatch() "

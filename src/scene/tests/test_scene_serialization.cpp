@@ -50,8 +50,8 @@ class test_gadget_object : public genie::object {
 };
 
 void register_test_gadget_object() {
-  auto proto = dynamic_ptr{"TestGadgetObject"_key, {}};
-  proto->addField("charge"_key, field{int32_t{0}, attr<DisplayName>("Charge")});
+  auto proto = dynamic_ptr{"TestGadgetObject"_rkey, {}};
+  proto->addField("charge"_rkey, field{int32_t{0}, attr<DisplayName>("Charge")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Test Gadget"));
   dynamic::addClass("genie"_key, std::move(proto), "Object"_key,
                      dynamic::make_factory<test_gadget_object>("genie"_key, "TestGadgetObject"_key));

@@ -1002,14 +1002,14 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
 // ── registration ──────────────────────────────────────────────────────────────
 
 void register_inspector_window() {
-  auto proto = dynamic_ptr{"InspectorWindow"_key, {}};
+  auto proto = dynamic_ptr{"InspectorWindow"_rkey, {}};
   // Runs (inside dispatch) before bison drops this window from the session's
   // object table -- on an explicit destroy and, crucially, on client
   // disconnect, where bison then clear()s the whole table: the nested
   // object_inspectors' entries in that same table must be erased here,
   // while it is intact, not from ~inspector_window() during the clear().
   proto->addMethod(
-      "__destruct"_key, method{[](dynamic& self, const dynamic&) -> dynamic {
+      "__destruct"_rkey, method{[](dynamic& self, const dynamic&) -> dynamic {
         if (wish::detail::current_context)
           static_cast<inspector_window&>(self).release_nested_inspectors(
               static_cast<context&>(*wish::detail::current_context));

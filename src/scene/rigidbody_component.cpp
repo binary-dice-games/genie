@@ -34,51 +34,51 @@ vec2 rigidbody_component::pending_impulse() const {
 }
 
 void register_rigidbody_component() {
-  auto proto = dynamic_ptr{"RigidbodyComponent"_key, {}};
+  auto proto = dynamic_ptr{"RigidbodyComponent"_rkey, {}};
   proto->addField(
-      "body_type"_key,
+      "body_type"_rkey,
       field{
           "Static"_key,
           attr<DisplayName>("Body Type"),
           attr<Description>("One of \"Static\", \"Dynamic\", \"Kinematic\"."),
           attr<Category>("Body")});
   proto->addField(
-      "shape"_key,
+      "shape"_rkey,
       field{
           "Box"_key,
           attr<DisplayName>("Shape"),
           attr<Description>("One of \"Box\", \"Circle\"."),
           attr<Category>("Body")});
   proto->addField(
-      "width"_key,
+      "width"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Width"),
           attr<Description>("Box full width. Ignored unless shape is \"Box\"."),
           attr<Category>("Body")});
   proto->addField(
-      "height"_key,
+      "height"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Height"),
           attr<Description>("Box full height. Ignored unless shape is \"Box\"."),
           attr<Category>("Body")});
   proto->addField(
-      "radius"_key,
+      "radius"_rkey,
       field{
           float{0.5f},
           attr<DisplayName>("Radius"),
           attr<Description>("Circle radius. Ignored unless shape is \"Circle\"."),
           attr<Category>("Body")});
   proto->addField(
-      "density"_key,
+      "density"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Density"),
           attr<Description>("Shape density, kg/m^2. Matches Box2D's own default."),
           attr<Category>("Material")});
   proto->addField(
-      "friction"_key,
+      "friction"_rkey,
       field{
           float{0.6f},
           attr<DisplayName>("Friction"),
@@ -86,42 +86,42 @@ void register_rigidbody_component() {
                             "default."),
           attr<Category>("Material")});
   proto->addField(
-      "restitution"_key,
+      "restitution"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Restitution"),
           attr<Description>("Bounciness coefficient, usually [0,1]."),
           attr<Category>("Material")});
   proto->addField(
-      "fixed_rotation"_key,
+      "fixed_rotation"_rkey,
       field{
           false,
           attr<DisplayName>("Fixed Rotation"),
           attr<Description>("Prevent this body from rotating (maps to Box2D's motionLocks.angularZ)."),
           attr<Category>("Body")});
   proto->addField(
-      "gravity_scale"_key,
+      "gravity_scale"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Gravity Scale"),
           attr<Description>("Scales the world gravity applied to this body."),
           attr<Category>("Body")});
   proto->addField(
-      "linear_damping"_key,
+      "linear_damping"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Linear Damping"),
           attr<Description>("Reduces linear velocity over time."),
           attr<Category>("Body")});
   proto->addField(
-      "angular_damping"_key,
+      "angular_damping"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Angular Damping"),
           attr<Description>("Reduces angular velocity over time."),
           attr<Category>("Body")});
   proto->addField(
-      "velocity"_key,
+      "velocity"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Velocity (read-only)"),
@@ -129,14 +129,14 @@ void register_rigidbody_component() {
                             "Hand-editing this field has no effect -- use set_linear_velocity()."),
           attr<Category>("Runtime")});
   proto->addField(
-      "pending_velocity"_key,
+      "pending_velocity"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Pending Velocity"),
           attr<Description>("Set by set_linear_velocity(); consumed by physics_manager's next tick."),
           attr<Category>("Runtime")});
   proto->addField(
-      "velocity_request_id"_key,
+      "velocity_request_id"_rkey,
       field{
           std::int32_t{0},
           attr<DisplayName>("Velocity Request ID"),
@@ -144,14 +144,14 @@ void register_rigidbody_component() {
                             "detect a new command since it last looked."),
           attr<Category>("Runtime")});
   proto->addField(
-      "pending_impulse"_key,
+      "pending_impulse"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Pending Impulse"),
           attr<Description>("Set by apply_linear_impulse(); consumed by physics_manager's next tick."),
           attr<Category>("Runtime")});
   proto->addField(
-      "impulse_request_id"_key,
+      "impulse_request_id"_rkey,
       field{
           std::int32_t{0},
           attr<DisplayName>("Impulse Request ID"),
@@ -159,7 +159,7 @@ void register_rigidbody_component() {
                             "detect a new command since it last looked."),
           attr<Category>("Runtime")});
   proto->addMethod(
-      "set_linear_velocity"_key,
+      "set_linear_velocity"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<rigidbody_component&>(self).set_linear_velocity(
@@ -170,7 +170,7 @@ void register_rigidbody_component() {
           attr<Description>("Request an authoritative linear velocity override, applied on the next "
                             "physics tick. Params: \"x\" (float), \"y\" (float).")});
   proto->addMethod(
-      "apply_linear_impulse"_key,
+      "apply_linear_impulse"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<rigidbody_component&>(self).apply_linear_impulse(

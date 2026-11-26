@@ -274,7 +274,7 @@ void log_window::on_event(key_t widget_id, key_t event_name,
 // ── registration ─────────────────────────────────────────────────────────────
 
 void register_log_window() {
-  auto proto = dynamic_ptr{"LogWindow"_key, {}};
+  auto proto = dynamic_ptr{"LogWindow"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("LogWindow"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "Scrolling engine log with level, component and text filters. See "

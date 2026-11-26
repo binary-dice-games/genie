@@ -471,7 +471,7 @@ key_t resolve_shape_owner(b2ShapeId shape) {
 // method -- an object "registers" for on_enter/on_exit purely by having a
 // bison method of that name reachable through findMethod(), either at the
 // class level (a scripted object subclass, object.hpp's "Subclassing for
-// scripting/extension") or per-instance (obj.addMethod("on_enter"_key,
+// scripting/extension") or per-instance (obj.addMethod("on_enter"_rkey,
 // ...)); an object with neither is a normal, silent no-op, not an error.
 void call_trigger_method(world_state& state, key_t method_name, key_t obj_id, key_t other_id) {
   auto it = state.current_objects.find(obj_id);
@@ -688,7 +688,7 @@ bool physics_manager::query_static_overlap(scene& sc, vec2 point, float radius, 
 // ── registration ──────────────────────────────────────────────────────────────
 
 void register_physics_manager() {
-  auto proto = dynamic_ptr{"__GeniePhysicsManager"_key, {}};
+  auto proto = dynamic_ptr{"__GeniePhysicsManager"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Physics Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session Box2D simulation driver: steps every scene's physics world in "

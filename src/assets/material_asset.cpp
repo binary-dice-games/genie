@@ -212,9 +212,9 @@ void material_asset::rebuild_shader_bindings(shader_asset* shader) {
 }
 
 void register_material_asset() {
-  auto proto = dynamic_ptr{"MaterialAsset"_key, {}};
+  auto proto = dynamic_ptr{"MaterialAsset"_rkey, {}};
   proto->addField(
-      "image"_key,
+      "image"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Image"),
@@ -230,7 +230,7 @@ void register_material_asset() {
           // inspector_window.cpp's build_material_fields()).
           attr<Hidden>()});
   proto->addField(
-      "color"_key,
+      "color"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Color"),
@@ -238,7 +238,7 @@ void register_material_asset() {
           attr<Category>("Appearance"),
           attr<ColorField>()});
   proto->addField(
-      "shader_name"_key,
+      "shader_name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Shader"),
@@ -250,7 +250,7 @@ void register_material_asset() {
   // instantiated) must invalidate the resolved caches, as set_image()/
   // set_shader_name() do in-process.
   proto->addMethod(
-      "__setter"_key,
+      "__setter"_rkey,
       method{[](dynamic& self, const dynamic& patch) -> dynamic {
         if (patch.findField("image"_key) || patch.findField("shader_name"_key))
           static_cast<material_asset&>(self).invalidate_resolved_caches();

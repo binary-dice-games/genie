@@ -194,9 +194,9 @@ bool animation_manager::debug_is_finished(key_t object_id) const {
 }
 
 void register_animation_manager() {
-  auto proto = dynamic_ptr{"__GenieAnimationManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieAnimationManager"_rkey, {}};
   proto->addMethod(
-      "current_frame_image_name"_key,
+      "current_frame_image_name"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;

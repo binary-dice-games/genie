@@ -507,6 +507,38 @@ if(GENIE_ENABLE_VIDEO)
   target_compile_definitions(genie_core PUBLIC GENIE_VIDEO_ENABLED)
 endif()
 
+# ── genie_mcp — MCP server for AI-agent control of the editor ────────────────
+#
+# spec/22_mcp_server/DESIGN.md. The protocol, tools and JSON bridge always
+# build; the localhost HTTP transport needs civetweb (built by wish except on
+# Android/Emscripten). nlohmann_json comes from bison's vendored copy, whose
+# header-only include directory is used directly.
+add_library(genie_mcp STATIC
+  mcp/mcp_json.hpp
+  mcp/field_json.hpp
+  mcp/field_json.cpp
+  mcp/tool_registry.hpp
+  mcp/tool_registry.cpp
+  mcp/tool_helpers.hpp
+  mcp/tool_helpers.cpp
+  mcp/tools_read.cpp
+  mcp/tools_write.cpp
+  mcp/tools_batch.cpp
+  mcp/mcp_service.hpp
+  mcp/mcp_service.cpp
+  mcp/mcp_http.cpp
+)
+target_include_directories(genie_mcp PUBLIC
+  ${CMAKE_SOURCE_DIR}
+  ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include
+)
+target_link_libraries(genie_mcp PUBLIC genie_core)
+if(TARGET civetweb-c-library)
+  target_link_libraries(genie_mcp PRIVATE civetweb-c-library)
+  target_include_directories(genie_mcp PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/civetweb/include)
+  target_compile_definitions(genie_mcp PRIVATE GENIE_MCP_HTTP)
+endif()
+
 # ── genie_server — engine server (wish::server + genie::context) ─────────────
 #
 # The server half of a genie application: owns the renderer and every
@@ -517,7 +549,7 @@ add_library(genie_server STATIC
   server/genie_server.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_server PUBLIC wish_server genie_core)
+target_link_libraries(genie_server PUBLIC wish_server genie_core genie_mcp)
 
 # ── genie_client — application client (wish::client + manager lookup) ───────
 #

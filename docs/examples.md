@@ -37,6 +37,11 @@ overlapping "Tree"/"Character" quad pair whose per-pixel depth/normal textures
 resolve via a real depth test (`spec/07_rendering/DESIGN.md`'s "Geometry pass"
 section) rather than draw order.
 
+### Driving the editor from an AI agent
+
+`./build/app/genie --mcp_port=8765` starts an MCP server at
+`http://127.0.0.1:8765/mcp`; see [mcp.md](mcp.md).
+
 ### Editor workspace
 
 The editor starts in **edit mode** (the simulation is frozen); Play

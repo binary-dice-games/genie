@@ -185,6 +185,19 @@ Key design points:
   create-by-class picker (§3's "Create-by-class picker") can instantiate any registered `object`
   descendant, not just a plain `object`.
 
+### Command groups, revision and active scene
+
+`begin_group(label)`/`end_group()`/`abort_group(ctx)` collect the commands
+`execute()` runs in between into one `group_command`, so a multi-step action
+(an MCP tool call, `spec/22_mcp_server/DESIGN.md`) is one undo step. Commands
+run immediately while grouped; `abort_group()` undoes them in reverse. The
+caller holds the session write lock for the whole group, and only one group
+may be open. `revision()` counts every `execute`/`undo`/`redo`;
+`active_scene()` is the scene tools default to, which the EditorShell follows
+(and sets). `create_scene_command` and `create_material_command` cover scene
+and material creation. `set_field_command` also marks the object dirty in its
+layer's quad-tree.
+
 ### Selection is not undo-tracked
 
 `select()`/`toggle_selection()`/`set_selection()`/`clear_selection()` are

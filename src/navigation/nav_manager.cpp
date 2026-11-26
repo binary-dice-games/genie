@@ -328,9 +328,9 @@ void nav_manager::for_each_cell_in_view(scene& sc, const rect& view_bounds,
 // ── registration ────────────────────────────────────────────────────────
 
 void register_nav_manager() {
-  auto proto = dynamic_ptr{"__GenieNavManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieNavManager"_rkey, {}};
   proto->addMethod(
-      "bake"_key,
+      "bake"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             auto* sc =
@@ -347,7 +347,7 @@ void register_nav_manager() {
               "Static RigidbodyComponent and NavTerrainComponent currently in the scene. "
               "Params: \"scene\" (object).")});
   proto->addMethod(
-      "find_path"_key,
+      "find_path"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;

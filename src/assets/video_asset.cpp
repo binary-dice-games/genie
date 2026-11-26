@@ -56,9 +56,9 @@ bool video_asset::load_contents(const std::filesystem::path& resolved_path) {
 }
 
 void register_video_asset() {
-  auto proto = dynamic_ptr{"VideoAsset"_key, {}};
+  auto proto = dynamic_ptr{"VideoAsset"_rkey, {}};
   proto->addField(
-      "path"_key,
+      "path"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Path"),

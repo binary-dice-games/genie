@@ -1,0 +1,181 @@
+// MIT License © 2026 Binary Dice Games
+/// @file mcp_service.cpp
+/// @brief JSON-RPC dispatch for the MCP server.
+#include "src/mcp/mcp_service.hpp"
+
+#include "src/editor/editor_manager.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/mcp/field_json.hpp"
+#include "src/server/genie_context.hpp"
+
+#include <algorithm>
+
+namespace bdg::genie::mcp {
+
+namespace {
+
+const char* const kSupportedVersions[] = {"2025-06-18", "2025-03-26", "2024-11-05"};
+
+json rpc_error(const json& id, int code, const std::string& message) {
+  return {{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}};
+}
+
+json rpc_result(const json& id, json result) {
+  return {{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(result)}};
+}
+
+json tool_text_result(const json& payload, bool is_error) {
+  return {{"content", json::array({json{{"type", "text"}, {"text", payload.dump(2)}}})},
+          {"structuredContent", payload.is_object() ? payload : json{{"result", payload}}},
+          {"isError", is_error}};
+}
+
+} // namespace
+
+const std::string& agent_guide() {
+  static const std::string guide =
+      "You control the genie 2D game editor. Everything you change is an undoable editor action: the user sees it "
+      "live and can press Ctrl+Z.\n\n"
+      "Workflow: get_editor_state, then get_scene_hierarchy / list_assets to see what exists. Before setting a "
+      "class's fields call describe_class (names, types, ranges, enum values; angles are radians except in "
+      "set_transform / create_object transform, which take degrees).\n"
+      "Scenes contain layers (drawn back to front) that contain objects; an object carries components (pose, mesh, "
+      "material, animation, physics, ...) and children. Objects are addressed by their stable integer id.\n"
+      "Sprites: create_material from an atlas image reference \"<atlas path>#<image name>\" (list_assets shows "
+      "atlases with their image and animation names), then give an object a mesh component (size) and a "
+      "material component naming that material (set_material).\n"
+      "Prefer create_object with inline components/fields/transform, duplicate_object with copies/offset for "
+      "repeats, and batch to group many steps into one undo entry; batch rolls everything back if one step fails. "
+      "Use get_log if an asset does not appear. Edits are refused while the editor is playing (use "
+      "set_play_state stop).";
+  return guide;
+}
+
+json mcp_service::call_tool(const json& params) {
+  if (!params.is_object() || !params.contains("name") || !params["name"].is_string())
+    throw tool_error("invalid_argument", "tools/call needs a 'name'");
+  const std::string name = params["name"].get<std::string>();
+  const json args = params.contains("arguments") ? params["arguments"] : json::object();
+  wish::sync_context_ptr sync = provider_ ? provider_() : nullptr;
+  if (!sync)
+    throw tool_error("wrong_state", "no editor session is connected yet");
+  std::lock_guard<std::mutex> serialize{call_mutex_};
+  wish::context_wlock sess{*sync};
+  auto& ctx = static_cast<genie::context&>(*sess);
+  if (!ctx.editor_manager)
+    throw tool_error("wrong_state", "the session has no editor");
+  tool_context tc{ctx, *ctx.editor_manager, cfg_.allow_play_edits};
+  log_debug("mcp", "tool " + name);
+  return tools_.invoke(tc, name, args);
+}
+
+json mcp_service::read_resource(const json& params) {
+  const std::string uri = params.value("uri", std::string{});
+  std::string text;
+  if (uri == "genie://guide") {
+    text = agent_guide();
+  } else if (uri == "genie://classes") {
+    json all = json::object();
+    wish::sync_context_ptr sync = provider_ ? provider_() : nullptr;
+    if (!sync)
+      throw tool_error("wrong_state", "no editor session is connected yet");
+    std::lock_guard<std::mutex> serialize{call_mutex_};
+    wish::context_wlock sess{*sync};
+    auto& ctx = static_cast<genie::context&>(*sess);
+    tool_context tc{ctx, *ctx.editor_manager, cfg_.allow_play_edits};
+    for (const char* kind : {"object", "component", "asset"})
+      all[kind] = tools_.invoke(tc, "list_classes", json{{"kind", kind}})["classes"];
+    text = all.dump(2);
+  } else {
+    throw tool_error("not_found", "unknown resource '" + uri + "'");
+  }
+  return {{"contents", json::array({json{{"uri", uri}, {"mimeType", uri == "genie://guide" ? "text/markdown" : "application/json"}, {"text", text}}})}};
+}
+
+json mcp_service::handle_message(const json& msg, bool& respond) {
+  respond = true;
+  if (!msg.is_object() || !msg.contains("method") || !msg["method"].is_string()) {
+    respond = msg.is_object() && msg.contains("id");
+    return rpc_error(msg.is_object() ? msg.value("id", json(nullptr)) : json(nullptr), -32600, "invalid request");
+  }
+  const std::string method = msg["method"].get<std::string>();
+  const bool is_notification = !msg.contains("id");
+  const json id = msg.value("id", json(nullptr));
+  const json params = msg.contains("params") ? msg["params"] : json::object();
+  if (is_notification) {
+    respond = false;
+    return {};
+  }
+  try {
+    if (method == "initialize") {
+      std::string version = kSupportedVersions[0];
+      if (params.contains("protocolVersion") && params["protocolVersion"].is_string()) {
+        const auto want = params["protocolVersion"].get<std::string>();
+        for (const char* v : kSupportedVersions)
+          if (want == v)
+            version = want;
+      }
+      std::string client = "unknown";
+      if (params.contains("clientInfo") && params["clientInfo"].is_object())
+        client = params["clientInfo"].value("name", client);
+      log_info("mcp", "client connected: " + client);
+      return rpc_result(id,
+                        {{"protocolVersion", version},
+                         {"capabilities", {{"tools", {{"listChanged", false}}}, {"resources", {{"subscribe", false}, {"listChanged", false}}}}},
+                         {"serverInfo", {{"name", "genie"}, {"version", "1.0.0"}}},
+                         {"instructions", agent_guide()}});
+    }
+    if (method == "ping")
+      return rpc_result(id, json::object());
+    if (method == "tools/list")
+      return rpc_result(id, {{"tools", tools_.list()}});
+    if (method == "tools/call") {
+      try {
+        return rpc_result(id, tool_text_result(call_tool(params), false));
+      } catch (const tool_error& e) {
+        return rpc_result(id, tool_text_result(e.to_json(), true));
+      } catch (const std::exception& e) {
+        log_error("mcp", std::string("tool failed: ") + e.what());
+        return rpc_result(id, tool_text_result(tool_error("internal", e.what()).to_json(), true));
+      }
+    }
+    if (method == "resources/list")
+      return rpc_result(id,
+                        {{"resources",
+                          json::array({json{{"uri", "genie://guide"}, {"name", "Editor guide"}, {"mimeType", "text/markdown"}},
+                                       json{{"uri", "genie://classes"}, {"name", "All classes"}, {"mimeType", "application/json"}}})}});
+    if (method == "resources/read") {
+      try {
+        return rpc_result(id, read_resource(params));
+      } catch (const tool_error& e) {
+        return rpc_error(id, -32002, e.what());
+      }
+    }
+    if (method == "prompts/list")
+      return rpc_result(id, {{"prompts", json::array()}});
+    return rpc_error(id, -32601, "method not found: " + method);
+  } catch (const std::exception& e) {
+    return rpc_error(id, -32603, e.what());
+  }
+}
+
+std::string mcp_service::handle(const std::string& request) {
+  json msg = json::parse(request, nullptr, false);
+  if (msg.is_discarded())
+    return rpc_error(nullptr, -32700, "parse error").dump();
+  if (msg.is_array()) {
+    json out = json::array();
+    for (const auto& m : msg) {
+      bool respond = false;
+      json r = handle_message(m, respond);
+      if (respond)
+        out.push_back(std::move(r));
+    }
+    return out.empty() ? std::string{} : out.dump();
+  }
+  bool respond = false;
+  json r = handle_message(msg, respond);
+  return respond ? r.dump() : std::string{};
+}
+
+} // namespace bdg::genie::mcp

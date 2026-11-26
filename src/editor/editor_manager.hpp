@@ -26,6 +26,7 @@ namespace bdg::genie {
 
 class context;
 class editor_command;
+class group_command;
 
 class editor_manager;
 using editor_manager_ptr = std::shared_ptr<editor_manager>;
@@ -179,6 +180,44 @@ class editor_manager : public bison::dynamic {
   ///        empty when there is none.
   std::string redo_description() const;
 
+  /// @name Command groups (spec/22_mcp_server/DESIGN.md section 4)
+  /// Between `begin_group()` and `end_group()`, `execute()` runs each command
+  /// immediately but collects it into one `group_command`, pushed as a single
+  /// undo step by `end_group()`. The caller must hold the session write lock
+  /// for the whole group (so no UI edit interleaves). One group at a time.
+  /// @{
+  /// @brief Open a group labelled @p label. @return `false` if one is open.
+  bool begin_group(std::string label);
+  /// @brief Push the open group as one undo step (nothing if it is empty).
+  void end_group();
+  /// @brief Undo the open group's commands in reverse and discard them.
+  void abort_group(context& ctx);
+  /// @return Whether a group is open.
+  bool in_group() const;
+  /// @}
+
+  /// @brief Monotonic counter bumped by every `execute()`/`undo()`/`redo()`;
+  ///        lets a tool detect that someone else edited the scene.
+  uint64_t revision() const;
+
+  /// @brief Number of commands on the undo / redo stack.
+  size_t undo_depth() const;
+  size_t redo_depth() const;
+  /// @brief Descriptions of the undo / redo stack, newest first, at most
+  ///        @p limit entries.
+  std::vector<std::string> undo_descriptions(size_t limit) const;
+  std::vector<std::string> redo_descriptions(size_t limit) const;
+
+  /// @brief The scene tools and views default to (transient, not undoable).
+  ///        Unset (id 0) means "the first loaded scene".
+  void set_active_scene(bison::key_t scene);
+  bison::key_t active_scene() const;
+
+  /// @brief Set by the editor shell once it shows this session's scene;
+  ///        MCP targets the session with a UI attached.
+  void mark_ui_attached();
+  bool ui_attached() const;
+
   /// @brief Asks whichever view shows the scene to frame the current
   ///        selection (e.g. a Hierarchy double-click); the Scene panel
   ///        compares `frame_requests()` against the last value it handled.
@@ -324,6 +363,11 @@ class editor_manager : public bison::dynamic {
   /// "primary" selection `current_selection()` returns.
   bison::synchronized<std::vector<object_ref>> selection_;
   bison::synchronized<uint64_t> frame_requests_{0};
+  bison::synchronized<uint64_t> revision_{0};
+  /// Open command group (see begin_group()); null when none is open.
+  bison::synchronized<std::unique_ptr<group_command>> group_;
+  bison::synchronized<bison::key_t> active_scene_;
+  bison::synchronized<bool> ui_attached_;
   /// Play-mode snapshots: (scene name, sandbox-relative file), and the undo
   /// stack depth when play() started.
   bison::synchronized<std::vector<std::pair<bison::key_t, std::string>>> play_snapshots_;

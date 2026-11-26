@@ -29,9 +29,9 @@ rect mesh_component::local_cell_rect(int cell_index) const {
 }
 
 void register_mesh_component() {
-  auto proto = dynamic_ptr{"MeshComponent"_key, {}};
+  auto proto = dynamic_ptr{"MeshComponent"_rkey, {}};
   proto->addField(
-      "grid_cols"_key,
+      "grid_cols"_rkey,
       field{
           int32_t{1},
           attr<DisplayName>("Grid Columns"),
@@ -39,7 +39,7 @@ void register_mesh_component() {
           attr<Category>("Geometry"),
           attr<Order>(2)});
   proto->addField(
-      "grid_rows"_key,
+      "grid_rows"_rkey,
       field{
           int32_t{1},
           attr<DisplayName>("Grid Rows"),
@@ -47,7 +47,7 @@ void register_mesh_component() {
           attr<Category>("Geometry"),
           attr<Order>(3)});
   proto->addField(
-      "width"_key,
+      "width"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Width"),
@@ -55,7 +55,7 @@ void register_mesh_component() {
           attr<Category>("Geometry"),
           attr<Order>(0)});
   proto->addField(
-      "height"_key,
+      "height"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Height"),

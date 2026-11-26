@@ -192,30 +192,30 @@ void layer::for_each_descendant(const std::function<void(object&)>& fn) const {
 }
 
 void register_layer() {
-  auto proto = dynamic_ptr{"Layer"_key, {}};
+  auto proto = dynamic_ptr{"Layer"_rkey, {}};
   proto->addField(
-      "objects"_key,
+      "objects"_rkey,
       field{
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Objects"),
           attr<Description>("Nested objects belonging to this layer."),
           attr<Category>("Content")});
   proto->addField(
-      "order"_key,
+      "order"_rkey,
       field{
           int32_t{0},
           attr<DisplayName>("Order"),
           attr<Description>("Depth-sort key within the owning scene. Lower values render first."),
           attr<Category>("Layout")});
   proto->addField(
-      "visible"_key,
+      "visible"_rkey,
       field{
           true,
           attr<DisplayName>("Visible"),
           attr<Description>("Whether this layer is rendered."),
           attr<Category>("Behavior")});
   proto->addMethod(
-      "add_object"_key,
+      "add_object"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<layer&>(self).add_object(
@@ -227,7 +227,7 @@ void register_layer() {
               "Attach or replace a named top-level object. Params: \"name\" (key_t), "
               "\"object\" (object).")});
   proto->addMethod(
-      "remove_subtree"_key,
+      "remove_subtree"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             if (auto* obj = dynamic_cast<object*>(
@@ -241,7 +241,7 @@ void register_layer() {
               "layer's culling index. Call before erasing the object from its parent's "
               "collection. Params: \"object\" (object).")});
   proto->addMethod(
-      "query"_key,
+      "query"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             rect world_rect{{p.as<float>("min_x"_key), p.as<float>("min_y"_key)},

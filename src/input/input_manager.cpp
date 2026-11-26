@@ -768,9 +768,9 @@ void input_manager::resolve_and_emit(bool use_real_sdl) {
 // ── registration ─────────────────────────────────────────────────────────
 
 void register_input_manager() {
-  auto proto = dynamic_ptr{"__GenieInputManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieInputManager"_rkey, {}};
   proto->addMethod(
-      "load_action_maps"_key,
+      "load_action_maps"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             auto names = static_cast<input_manager&>(self).load_action_maps(p.as<std::string>("path"_key));
@@ -784,7 +784,7 @@ void register_input_manager() {
               "Load one or more input action maps from a JSON/YAML config file (resource-relative path). "
               "Params: \"path\" (string). Returns an array of loaded map names.")});
   proto->addMethod(
-      "enable_action_map"_key,
+      "enable_action_map"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<input_manager&>(self).enable_action_map(p.as<std::string>("name"_key));
@@ -793,7 +793,7 @@ void register_input_manager() {
           attr<DisplayName>("enable_action_map"),
           attr<Description>("Start resolving an action map's actions. Params: \"name\" (string).")});
   proto->addMethod(
-      "disable_action_map"_key,
+      "disable_action_map"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<input_manager&>(self).disable_action_map(p.as<std::string>("name"_key));
@@ -802,7 +802,7 @@ void register_input_manager() {
           attr<DisplayName>("disable_action_map"),
           attr<Description>("Stop resolving an action map's actions. Params: \"name\" (string).")});
   proto->addMethod(
-      "add_action_map"_key,
+      "add_action_map"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<input_manager&>(self).add_action_map(
@@ -815,7 +815,7 @@ void register_input_manager() {
               "existing map with the same name. Newly added maps start disabled. Params: "
               "\"map\" (object).")});
   proto->addMethod(
-      "is_action_map_enabled"_key,
+      "is_action_map_enabled"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
@@ -826,7 +826,7 @@ void register_input_manager() {
           attr<Description>("Whether an action map is currently enabled. Params: \"name\" (string). "
                             "Returns \"value\" (bool).")});
   proto->addMethod(
-      "action_pressed"_key,
+      "action_pressed"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
@@ -838,7 +838,7 @@ void register_input_manager() {
           attr<Description>("Resolved pressed state of a \"button\" action, as of the most recent tick(). "
                             "Params: \"action_name\" (string). Returns \"value\" (bool).")});
   proto->addMethod(
-      "action_value"_key,
+      "action_value"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
@@ -850,7 +850,7 @@ void register_input_manager() {
           attr<Description>("Resolved value of an \"axis1d\" action, as of the most recent tick(). Params: "
                             "\"action_name\" (string). Returns \"value\" (float).")});
   proto->addMethod(
-      "action_value2d"_key,
+      "action_value2d"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             vec2 v = static_cast<input_manager&>(self).action_value2d(p.as<std::string>("action_name"_key));

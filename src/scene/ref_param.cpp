@@ -35,8 +35,12 @@ key_t key_param(const dynamic& params, key_t field) {
   if (f) {
     if (f->is<key_t>())
       return f->as<key_t>();
-    if (f->is<std::string>())
-      return key_t{f->as<std::string>()};
+    if (f->is<std::string>()) {
+      // Remember the readable name so tools (the editor, MCP) can show it.
+      const auto& name = f->as<std::string>();
+      register_key_name(hash(name.c_str()), name);
+      return key_t{name};
+    }
     if (f->is<int32_t>())
       return key_t{static_cast<hash_t>(f->as<int32_t>())};
   }

@@ -778,7 +778,7 @@ std::size_t video_manager::debug_live_track_count() const {
 // ── registration ──────────────────────────────────────────────────────────────
 
 void register_video_manager() {
-  auto proto = dynamic_ptr{"__GenieVideoManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieVideoManager"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Video Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session driver of every video_component's decode/playback state: opens "

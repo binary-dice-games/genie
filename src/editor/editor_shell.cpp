@@ -420,6 +420,11 @@ void editor_shell::on_init() {
     register_key_name(hash(scene_f->c_str()), *scene_f);
     scene_name_ = key_t{*scene_f};
   }
+  if (gs.editor_manager) {
+    gs.editor_manager->mark_ui_attached();
+    if (scene_name_.id)
+      gs.editor_manager->set_active_scene(scene_name_);
+  }
 
   // Panels first: their root keys go into the DockLayout below.
   hierarchy_ = make_panel<hierarchy_window>("HierarchyWindow"_key, "hierarchy");
@@ -522,6 +527,8 @@ dynamic editor_shell::on_set(const dynamic& patch) {
 
 void editor_shell::retarget_scene(context& gs, key_t scene) {
   scene_name_ = scene;
+  if (gs.editor_manager)
+    gs.editor_manager->set_active_scene(scene);
   std::string name = lookup_registered_key_name(scene.id).value_or(std::string{});
   if (auto view = element("scene.view"))
     (*view)["scene"_key] = name;
@@ -545,6 +552,26 @@ void editor_shell::refresh_chrome(context& gs) {
   auto* em = gs.editor_manager.get();
   if (!em)
     return;
+
+  // Follow the editor's active scene when something else (an MCP tool)
+  // changed it, and leave a scene that no longer exists (e.g. after undoing
+  // its creation) for another loaded one.
+  {
+    auto exists = [&](key_t k) { return k.id != 0U && gs.scene_manager && gs.scene_manager->find(k) != nullptr; };
+    key_t want = scene_name_;
+    if (exists(em->active_scene())) {
+      want = em->active_scene();
+    } else if (!exists(scene_name_) && gs.scene_manager) {
+      gs.scene_manager->for_each_scene([&](key_t k, scene&) {
+        if (!exists(want) || k.id < want.id)
+          want = k;
+      });
+    }
+    if (exists(want) && !(want == scene_name_)) {
+      retarget_scene(gs, want);
+      return;
+    }
+  }
 
   // Frame requests from other panels (e.g. a Hierarchy double-click).
   if (em->frame_requests() != frame_requests_seen_) {
@@ -989,9 +1016,9 @@ void editor_shell::close_dialog() {
 // ── Registration ─────────────────────────────────────────────────────────────
 
 void register_editor_shell() {
-  auto proto = dynamic_ptr{"EditorShell"_key, {}};
+  auto proto = dynamic_ptr{"EditorShell"_rkey, {}};
   proto->addField(
-      "scene"_key,
+      "scene"_rkey,
       field{
           std::string{},
           attr<DisplayName>("Scene"),
@@ -999,7 +1026,7 @@ void register_editor_shell() {
                             "Navigation)."),
           attr<Category>("Content")});
   proto->addMethod(
-      "__setter"_key,
+      "__setter"_rkey,
       method{[](dynamic& s, const dynamic& p) -> dynamic { return static_cast<editor_shell&>(s).on_set(p); }});
   // Runs before bison clear()s the session's object table on disconnect:
   // forwards to each panel's own "__destruct" hook while that table is
@@ -1007,7 +1034,7 @@ void register_editor_shell() {
   // them), e.g. so InspectorWindow can erase its nested object_inspectors'
   // entries safely (see inspector_window's registration).
   proto->addMethod(
-      "__destruct"_key, method{[](dynamic& self, const dynamic&) -> dynamic {
+      "__destruct"_rkey, method{[](dynamic& self, const dynamic&) -> dynamic {
         static_cast<editor_shell&>(self).destruct_panels();
         return dynamic{};
       }});

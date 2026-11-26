@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "src/mcp/mcp_service.hpp"
 #include "src/server/genie_context.hpp"
 
 #include <server/server.hpp>
@@ -113,6 +114,20 @@ class server : public wish::server {
   }
 
   /**
+   * @brief Start the MCP server (spec/22_mcp_server/DESIGN.md) on its own
+   *        localhost HTTP port; AI agents then inspect and edit the editor
+   *        session that has the editor UI attached (else the first session).
+   *
+   * Call after `start()`. @throws std::runtime_error if it cannot bind.
+   */
+  void start_mcp(mcp::mcp_config config);
+
+  /// @brief The running MCP server, or null if `start_mcp()` was not called.
+  mcp::mcp_service* mcp() const {
+    return mcp_.get();
+  }
+
+  /**
    * @brief Mark every session dirty so the render loop draws a few more
    *        frames even though no RMI call changed anything.
    *
@@ -150,6 +165,11 @@ class server : public wish::server {
       bison::key_t session_id) override;
 
   void stop_event_pump();
+
+  /// The session MCP tools operate on (see `start_mcp()`); null if none.
+  wish::sync_context_ptr mcp_session();
+
+  std::unique_ptr<mcp::mcp_service> mcp_;
 
   std::thread pump_thread_;
   std::mutex pump_mtx_;

@@ -138,7 +138,7 @@ void coroutine_manager::debug_step(float dt_seconds) {
 }
 
 void register_coroutine_manager() {
-  auto proto = dynamic_ptr{"__GenieCoroutineManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieCoroutineManager"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Coroutine Manager"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "Per-session driver of every running genie::coroutine: resumes each one whose pending "

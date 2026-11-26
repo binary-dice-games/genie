@@ -1,0 +1,82 @@
+# genie — MCP server (AI-agent control of the editor)
+
+genie can run a [Model Context Protocol](https://modelcontextprotocol.io)
+server inside the editor process. An AI agent (Claude Code, Claude Desktop, any
+MCP client) connects to it, **reads** the editor's live state (scene
+hierarchy, components and their properties, assets, class schemas) and
+**acts** on it — create scenes and objects, set fields, duplicate, reparent,
+delete. Every action is an editor command on the normal undo/redo stack, so
+the user sees the result live and can press Ctrl+Z. Design:
+[spec/22_mcp_server/DESIGN.md](../spec/22_mcp_server/DESIGN.md).
+
+## Starting it
+
+```sh
+./build/app/genie --mcp_port=8765
+```
+
+| Flag | Config key | Default | Meaning |
+|------|------------|---------|---------|
+| `--mcp_port` | `mcp.port` | `0` (off) | HTTP port; the endpoint is `http://127.0.0.1:<port>/mcp` |
+| `--mcp_bind` | — | `127.0.0.1` | Bind address. Keep it on localhost |
+| `--mcp_token` | `mcp.token` | empty | If set, clients must send `Authorization: Bearer <token>` |
+| — | `mcp.allow_play_edits` | `false` | Allow edits while the simulation is playing |
+
+Connect a client, for example Claude Code:
+
+```sh
+claude mcp add --transport http genie http://127.0.0.1:8765/mcp
+```
+
+Requests whose `Origin` header is not localhost are rejected (DNS-rebinding
+guard). The server speaks the Streamable HTTP transport with JSON responses
+(no server-sent events yet).
+
+## What the agent can do
+
+Read-only: `get_editor_state`, `get_scene_hierarchy`, `get_object`,
+`find_objects`, `list_classes`, `describe_class`, `list_assets`, `get_asset`,
+`get_undo_history`, `get_log`.
+
+Editing (each call is **one undo step**, labelled `AI: <label>`):
+`create_scene`, `create_object` (components, fields and transform inline),
+`create_material`, `set_fields`, `set_transform`, `set_material`,
+`add_component`, `remove_component`, `duplicate_object` (`copies`, `offset`,
+`name_pattern`), `reparent_object`, `delete_objects`, `set_asset_fields`, and
+`batch` — several operations as one atomic undo step (all rolled back if one
+fails; later operations may use earlier results as `"$0.id"`).
+
+Editor state, not undoable: `select_objects`, `set_active_scene`,
+`set_play_state`, `undo`, `redo`, `save_scene`, `load_scene`, `unload_scene`
+(`load_scene`/`unload_scene` clear the undo history, like the File menu).
+
+Edits are refused while the editor is playing (`wrong_state`), because
+stopping restores the edit-time scene. Pass `expected_revision` (from
+`get_editor_state`) to fail with `stale_state` if someone else edited in the
+meantime.
+
+Tools are generic over the class registry: `describe_class` returns a class's
+fields (type, default, range, enum values, units), so new components need no
+MCP code. Values map to JSON as: numbers/bools/strings as-is, vectors as
+`[x, y]`, colors as `[r, g, b, a]` or `"#RRGGBB[AA]"`, enums by name, asset
+references as a path (atlas images as `"<atlas path>#<image name>"`).
+
+## Example
+
+> "Add a scene using the pirate level assets with 10 enemies."
+
+The agent calls `list_assets` (finds the pirate atlas and its image names),
+`describe_class` for the components it needs, then one `batch`:
+`create_scene`, `create_material` for the background and the enemy,
+`create_object` for the level, `create_object` for one enemy (pose, mesh,
+material), and `duplicate_object` with `copies: 9, offset: [120, 0]`. One
+Ctrl+Z removes the whole scene.
+
+## Limits
+
+- Only the editor session with the editor UI attached is reachable.
+- It cannot import or bake new asset files; it works with what is already in
+  the session's resource directory.
+- Changing a `MaterialComponent`'s material goes through `set_material` (a raw
+  field write would leave the cached material stale).
+- No `get_screenshot`, stdio transport or push notifications yet.

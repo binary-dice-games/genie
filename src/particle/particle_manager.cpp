@@ -342,7 +342,7 @@ std::size_t particle_manager::debug_live_particle_count(key_t emitter_object_id)
 }
 
 void register_particle_manager() {
-  auto proto = dynamic_ptr{"__GenieParticleManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieParticleManager"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session driver of every particle_emitter_component's live particle pool: "

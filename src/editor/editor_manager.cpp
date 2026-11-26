@@ -45,10 +45,102 @@ editor_manager::~editor_manager() = default;
 
 void editor_manager::execute(context& ctx, std::unique_ptr<editor_command> cmd) {
   cmd->redo(ctx);
+  ++*revision_.wlock();
+  {
+    auto grp = group_.wlock();
+    if (*grp) {
+      (*grp)->add(std::move(cmd));
+      if (event_manager_)
+        event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+      return;
+    }
+  }
   undo_stack_.wlock()->push_back(std::move(cmd));
   redo_stack_.wlock()->clear();
   if (event_manager_)
     event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+}
+
+bool editor_manager::begin_group(std::string label) {
+  auto grp = group_.wlock();
+  if (*grp)
+    return false;
+  *grp = std::make_unique<group_command>(std::move(label));
+  return true;
+}
+
+void editor_manager::end_group() {
+  std::unique_ptr<group_command> grp;
+  {
+    auto lp = group_.wlock();
+    grp = std::move(*lp);
+  }
+  if (!grp || grp->empty())
+    return;
+  undo_stack_.wlock()->push_back(std::move(grp));
+  redo_stack_.wlock()->clear();
+}
+
+void editor_manager::abort_group(context& ctx) {
+  std::unique_ptr<group_command> grp;
+  {
+    auto lp = group_.wlock();
+    grp = std::move(*lp);
+  }
+  if (!grp || grp->empty())
+    return;
+  grp->undo(ctx);
+  ++*revision_.wlock();
+  if (event_manager_)
+    event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+}
+
+bool editor_manager::in_group() const {
+  return *group_.rlock() != nullptr;
+}
+
+uint64_t editor_manager::revision() const {
+  return *revision_.rlock();
+}
+
+size_t editor_manager::undo_depth() const {
+  return undo_stack_.rlock()->size();
+}
+
+size_t editor_manager::redo_depth() const {
+  return redo_stack_.rlock()->size();
+}
+
+std::vector<std::string> editor_manager::undo_descriptions(size_t limit) const {
+  std::vector<std::string> out;
+  auto lp = undo_stack_.rlock();
+  for (auto it = lp->rbegin(); it != lp->rend() && out.size() < limit; ++it)
+    out.push_back((*it)->description());
+  return out;
+}
+
+std::vector<std::string> editor_manager::redo_descriptions(size_t limit) const {
+  std::vector<std::string> out;
+  auto lp = redo_stack_.rlock();
+  for (auto it = lp->rbegin(); it != lp->rend() && out.size() < limit; ++it)
+    out.push_back((*it)->description());
+  return out;
+}
+
+void editor_manager::set_active_scene(key_t scene) {
+  *active_scene_.wlock() = scene;
+}
+
+key_t editor_manager::active_scene() const {
+  return *active_scene_.rlock();
+}
+
+void editor_manager::mark_ui_attached() {
+  *ui_attached_.wlock() = true;
+}
+
+bool editor_manager::ui_attached() const {
+  return *ui_attached_.rlock();
 }
 
 bool editor_manager::undo(context& ctx) {
@@ -61,6 +153,7 @@ bool editor_manager::undo(context& ctx) {
     lp->pop_back();
   }
   cmd->undo(ctx);
+  ++*revision_.wlock();
   redo_stack_.wlock()->push_back(std::move(cmd));
   if (event_manager_)
     event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
@@ -77,6 +170,7 @@ bool editor_manager::redo(context& ctx) {
     lp->pop_back();
   }
   cmd->redo(ctx);
+  ++*revision_.wlock();
   undo_stack_.wlock()->push_back(std::move(cmd));
   if (event_manager_)
     event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
@@ -357,7 +451,7 @@ std::vector<vec2> editor_manager::nav_test_path() const {
 }
 
 void register_editor_manager() {
-  auto proto = dynamic_ptr{"__GenieEditorManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieEditorManager"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Editor Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session undo/redo command queue and transient selection state for "

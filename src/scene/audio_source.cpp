@@ -42,30 +42,30 @@ void audio_source::stop() {
 }
 
 void register_audio_source() {
-  auto proto = dynamic_ptr{"AudioSourceComponent"_key, {}};
+  auto proto = dynamic_ptr{"AudioSourceComponent"_rkey, {}};
   proto->addField(
-      "sound_name"_key,
+      "sound_name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Sound"),
           attr<Description>("Lookup name of the sound_asset this source plays."),
           attr<Category>("Content")});
   proto->addField(
-      "volume"_key,
+      "volume"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Volume"),
           attr<Description>("Per-source volume multiplier."),
           attr<Category>("Playback")});
   proto->addField(
-      "loop"_key,
+      "loop"_rkey,
       field{
           false,
           attr<DisplayName>("Loop"),
           attr<Description>("Whether playback repeats when it reaches the end."),
           attr<Category>("Playback")});
   proto->addField(
-      "autoplay"_key,
+      "autoplay"_rkey,
       field{
           false,
           attr<DisplayName>("Autoplay"),
@@ -73,7 +73,7 @@ void register_audio_source() {
                             "explicit play() call."),
           attr<Category>("Playback")});
   proto->addField(
-      "attenuation_model"_key,
+      "attenuation_model"_rkey,
       field{
           "Inverse"_key,
           attr<DisplayName>("Attenuation Model"),
@@ -81,21 +81,21 @@ void register_audio_source() {
                             "volume falls off with distance from the listener."),
           attr<Category>("Spatialization")});
   proto->addField(
-      "min_distance"_key,
+      "min_distance"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Min Distance"),
           attr<Description>("Distance at which attenuation begins."),
           attr<Category>("Spatialization")});
   proto->addField(
-      "max_distance"_key,
+      "max_distance"_rkey,
       field{
           float{1000.0f},
           attr<DisplayName>("Max Distance"),
           attr<Description>("Distance beyond which volume no longer attenuates further."),
           attr<Category>("Spatialization")});
   proto->addField(
-      "play_state"_key,
+      "play_state"_rkey,
       field{
           "stopped"_key,
           attr<DisplayName>("Play State"),
@@ -103,7 +103,7 @@ void register_audio_source() {
                             "stop(), or by audio_manager when a non-looping sound finishes."),
           attr<Category>("Behavior")});
   proto->addField(
-      "play_request_id"_key,
+      "play_request_id"_rkey,
       field{
           std::int32_t{0},
           attr<DisplayName>("Play Request ID"),
@@ -111,7 +111,7 @@ void register_audio_source() {
                             "restart of an already-playing sound from leaving it alone."),
           attr<Category>("Behavior")});
   proto->addMethod(
-      "set_sound_name"_key,
+      "set_sound_name"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<audio_source&>(self).set_sound_name(p.as<std::string>("name"_key));
@@ -121,7 +121,7 @@ void register_audio_source() {
           attr<Description>("Set the sound lookup name and invalidate the cached resolved sound. "
                             "Params: \"name\" (string).")});
   proto->addMethod(
-      "play"_key,
+      "play"_rkey,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {
             static_cast<audio_source&>(self).play();
@@ -130,7 +130,7 @@ void register_audio_source() {
           attr<DisplayName>("play"),
           attr<Description>("Start (or restart) playback.")});
   proto->addMethod(
-      "pause"_key,
+      "pause"_rkey,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {
             static_cast<audio_source&>(self).pause();
@@ -139,7 +139,7 @@ void register_audio_source() {
           attr<DisplayName>("pause"),
           attr<Description>("Pause playback in place.")});
   proto->addMethod(
-      "stop"_key,
+      "stop"_rkey,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {
             static_cast<audio_source&>(self).stop();

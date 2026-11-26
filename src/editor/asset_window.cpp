@@ -603,7 +603,7 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
 // ── registration ──────────────────────────────────────────────────────────────
 
 void register_asset_window() {
-  auto proto = dynamic_ptr{"AssetWindow"_key, {}};
+  auto proto = dynamic_ptr{"AssetWindow"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("AssetWindow"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "Unity-Project-Window-style asset browser: thumbnails every file under "

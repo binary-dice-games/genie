@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/editor_shell.hpp"
 #include "src/editor/scene_path.hpp"
@@ -307,4 +308,19 @@ TEST_F(EditorShellTest, StartsInEditModeAndThePlayButtonsDriveIt) {
   EXPECT_EQ(ctx_->editor_manager->current_play_state(*ctx_), ps::editing);
   EXPECT_EQ(widget("scene")->get_as<std::string>("title"_key, ""), "Scene");
   EXPECT_EQ(widget("menu.edit.play")->get_as<std::string>("shortcut"_key, ""), "Ctrl+P");
+}
+
+// ── The shell follows the editor's active scene (spec/22_mcp_server) ─────────
+
+TEST_F(EditorShellTest, ViewFollowsTheActiveSceneAndLeavesAnUnloadedOne) {
+  auto& em = *ctx_->editor_manager;
+  em.execute(*ctx_, std::make_unique<genie::create_scene_command>("Other", std::vector<std::string>{"L2"}));
+  em.set_active_scene("Other"_key);
+  server_->pump_editor_events();
+  EXPECT_EQ(widget("scene.view")->get_as<std::string>("scene"_key, std::string{}), "Other");
+
+  // Undoing the creation unloads the scene: the view moves to a loaded one.
+  em.undo(*ctx_);
+  server_->pump_editor_events();
+  EXPECT_EQ(widget("scene.view")->get_as<std::string>("scene"_key, std::string{}), "Demo");
 }

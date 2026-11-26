@@ -37,37 +37,37 @@ font_asset* text_component::resolved_font(asset_manager& manager) {
 }
 
 void register_text_component() {
-  auto proto = dynamic_ptr{"TextComponent"_key, {}};
+  auto proto = dynamic_ptr{"TextComponent"_rkey, {}};
   proto->addField(
-      "width"_key,
+      "width"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Width"),
           attr<Description>("World-space width of the text box."),
           attr<Category>("Geometry")});
   proto->addField(
-      "height"_key,
+      "height"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Height"),
           attr<Description>("World-space height of the text box."),
           attr<Category>("Geometry")});
   proto->addField(
-      "text"_key,
+      "text"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Text"),
           attr<Description>("The string to render."),
           attr<Category>("Content")});
   proto->addField(
-      "font_name"_key,
+      "font_name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Font"),
           attr<Description>("Lookup name of the font_asset this component references."),
           attr<Category>("Content")});
   proto->addField(
-      "color"_key,
+      "color"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Color"),
@@ -75,7 +75,7 @@ void register_text_component() {
           attr<Category>("Appearance"),
           attr<ColorField>()});
   proto->addMethod(
-      "set_font_name"_key,
+      "set_font_name"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<text_component&>(self).set_font_name(p.as<std::string>("name"_key));

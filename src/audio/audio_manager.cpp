@@ -698,9 +698,9 @@ void audio_manager::stop_music(std::uint32_t fade_out_ms) {
 // ── registration ──────────────────────────────────────────────────────────────
 
 void register_audio_manager() {
-  auto proto = dynamic_ptr{"__GenieAudioManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieAudioManager"_rkey, {}};
   proto->addMethod(
-      "play_music"_key,
+      "play_music"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<audio_manager&>(self).play_music(
@@ -713,7 +713,7 @@ void register_audio_manager() {
                             "playing with no fade. Params: \"sound_name\" (string), \"volume\" "
                             "(float, default 1.0), \"fade_in_ms\" (int, default 0).")});
   proto->addMethod(
-      "crossfade_to"_key,
+      "crossfade_to"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<audio_manager&>(self).crossfade_to(
@@ -726,7 +726,7 @@ void register_audio_manager() {
                             "Params: \"sound_name\" (string), \"volume\" (float, default 1.0), "
                             "\"duration_ms\" (int, default 1000).")});
   proto->addMethod(
-      "stop_music"_key,
+      "stop_music"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<audio_manager&>(self).stop_music(

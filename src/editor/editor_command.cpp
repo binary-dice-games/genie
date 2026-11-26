@@ -50,6 +50,15 @@ void evict_from_quad_tree(layer& owning_layer, object& obj) {
   owning_layer.remove_subtree(obj);
 }
 
+/// @brief Marks @p obj dirty in its owning layer's quad-tree, so a raw field
+///        write that moves/resizes it (e.g. a pose's "position") is seen by
+///        the next spatial query. No-op if the object has no owning layer.
+void mark_object_dirty(object& obj) {
+  auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+  if (ud && ud->owning_layer)
+    ud->owning_layer->mark_dirty(obj);
+}
+
 } // namespace
 
 // ── create_object_command ────────────────────────────────────────────────────
@@ -457,6 +466,7 @@ void set_field_command::redo(context& ctx) {
     captured_ = true;
   }
   (*target_dyn)[field_name_] = new_value_[field_name_];
+  mark_object_dirty(*obj);
 }
 
 void set_field_command::undo(context& ctx) {
@@ -472,6 +482,7 @@ void set_field_command::undo(context& ctx) {
       return;
   }
   (*target_dyn)[field_name_] = old_value_[field_name_];
+  mark_object_dirty(*obj);
 }
 
 std::string set_field_command::description() const {
@@ -640,6 +651,90 @@ void call_method_command::undo(context& ctx) {
 
 std::string call_method_command::description() const {
   return "Call Method";
+}
+
+
+// ── group_command ────────────────────────────────────────────────────────────
+
+void group_command::redo(context& ctx) {
+  for (auto& c : children_)
+    c->redo(ctx);
+}
+
+void group_command::undo(context& ctx) {
+  for (auto it = children_.rbegin(); it != children_.rend(); ++it)
+    (*it)->undo(ctx);
+}
+
+// ── create_scene_command ─────────────────────────────────────────────────────
+
+create_scene_command::create_scene_command(std::string name, std::vector<std::string> layers)
+    : name_(std::move(name)), layers_(std::move(layers)) {
+  if (layers_.empty())
+    layers_.emplace_back("Layer");
+}
+
+void create_scene_command::redo(context& ctx) {
+  if (!ctx.scene_manager)
+    return;
+  register_key_name(hash(name_.c_str()), name_);
+  if (!scene_) {
+    scene_ = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
+    auto* sc = static_cast<scene*>(scene_.get());
+    for (const auto& l : layers_) {
+      register_key_name(hash(l.c_str()), l);
+      sc->add_layer(key_t{l}, dynamic::create_instance("genie"_key, "Layer"_key));
+    }
+  }
+  ctx.scene_manager->add(key_t{name_}, std::static_pointer_cast<scene>(scene_));
+}
+
+void create_scene_command::undo(context& ctx) {
+  if (ctx.scene_manager)
+    ctx.scene_manager->unload(key_t{name_});
+}
+
+std::string create_scene_command::description() const {
+  return "Create Scene \"" + name_ + "\"";
+}
+
+// ── create_material_command ──────────────────────────────────────────────────
+
+create_material_command::create_material_command(
+    std::string path, std::string image, std::string shader_name, std::vector<float> color)
+    : path_(std::move(path)),
+      image_(std::move(image)),
+      shader_name_(std::move(shader_name)),
+      color_(std::move(color)) {
+  if (color_.size() != 4)
+    color_ = {1.0f, 1.0f, 1.0f, 1.0f};
+}
+
+void create_material_command::redo(context& ctx) {
+  if (!ctx.asset_manager)
+    return;
+  if (!material_) {
+    material_ = dynamic::create_instance("genie"_key, "MaterialAsset"_key);
+    if (!material_)
+      return;
+    (*material_)["image"_key] = image_;
+    (*material_)["color"_key] = color_;
+  }
+  ctx.asset_manager->add(path_, std::static_pointer_cast<asset>(material_));
+  // set_shader_name() rebuilds the shader parameter fields, so it can only
+  // run once the material is registered.
+  if (!shader_name_.empty())
+    if (auto* mat = dynamic_cast<material_asset*>(material_.get()))
+      mat->set_shader_name(shader_name_, *ctx.asset_manager);
+}
+
+void create_material_command::undo(context& ctx) {
+  if (ctx.asset_manager)
+    ctx.asset_manager->unload(path_, "MaterialAsset"_key);
+}
+
+std::string create_material_command::description() const {
+  return "Create Material \"" + path_ + "\"";
 }
 
 } // namespace bdg::genie

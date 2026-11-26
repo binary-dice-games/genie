@@ -276,16 +276,16 @@ void nav_mesh_editor_window::on_event(key_t widget_id, key_t event_name, const d
 // ── registration ──────────────────────────────────────────────────────────
 
 void register_nav_mesh_editor_window() {
-  auto proto = dynamic_ptr{"NavMeshEditorWindow"_key, {}};
+  auto proto = dynamic_ptr{"NavMeshEditorWindow"_rkey, {}};
   proto->addField(
-      "scene"_key,
+      "scene"_rkey,
       field{
           std::string{},
           attr<DisplayName>("Scene"),
           attr<Description>("Name of the loaded scene to bake/query."),
           attr<Category>("Content")});
   proto->addMethod(
-      "__setter"_key,
+      "__setter"_rkey,
       method{[](dynamic& s, const dynamic& p) -> dynamic {
         return static_cast<nav_mesh_editor_window&>(s).on_set(p);
       }});

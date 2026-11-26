@@ -25,16 +25,16 @@ material_asset* material_component::resolved_material(asset_manager& manager) {
 }
 
 void register_material_component() {
-  auto proto = dynamic_ptr{"MaterialComponent"_key, {}};
+  auto proto = dynamic_ptr{"MaterialComponent"_rkey, {}};
   proto->addField(
-      "material_name"_key,
+      "material_name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Material"),
           attr<Description>("Lookup name of the material_asset this component references."),
           attr<Category>("Content")});
   proto->addMethod(
-      "set_material_name"_key,
+      "set_material_name"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<material_component&>(self).set_material_name(p.as<std::string>("name"_key));

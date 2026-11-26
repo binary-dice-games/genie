@@ -74,9 +74,9 @@ std::vector<std::string> split_lines(const std::string& s) {
 // throwing, on a duplicate registration -- see register_asset()'s own doc
 // comment).
 void register_test_drop_component() {
-  auto proto = dynamic_ptr{"TestDropComponent"_key, {}};
+  auto proto = dynamic_ptr{"TestDropComponent"_rkey, {}};
   proto->addField(
-      "asset_ref"_key,
+      "asset_ref"_rkey,
       field{
           dynamic_ptr{},
           attr<DisplayName>("Asset Ref"),
@@ -98,8 +98,8 @@ class test_widget_object : public genie::object {
 };
 
 void register_test_widget_object() {
-  auto proto = dynamic_ptr{"TestWidgetObject"_key, {}};
-  proto->addField("charge"_key, field{int32_t{5}, attr<DisplayName>("Charge")});
+  auto proto = dynamic_ptr{"TestWidgetObject"_rkey, {}};
+  proto->addField("charge"_rkey, field{int32_t{5}, attr<DisplayName>("Charge")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Test Widget"));
   dynamic::addClass("genie"_key, std::move(proto), "Object"_key,
                      dynamic::make_factory<test_widget_object>("genie"_key, "TestWidgetObject"_key));

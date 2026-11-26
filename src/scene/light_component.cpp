@@ -16,9 +16,9 @@ color3 light_component::color() const {
 }
 
 void register_light_component() {
-  auto proto = dynamic_ptr{"LightComponent"_key, {}};
+  auto proto = dynamic_ptr{"LightComponent"_rkey, {}};
   proto->addField(
-      "light_type"_key,
+      "light_type"_rkey,
       field{
           "Point"_key,
           attr<DisplayName>("Light Type"),
@@ -26,7 +26,7 @@ void register_light_component() {
                             "(direction derived from the owning object's world rotation)."),
           attr<Category>("Light")});
   proto->addField(
-      "color"_key,
+      "color"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Color"),
@@ -34,14 +34,14 @@ void register_light_component() {
           attr<Category>("Light"),
           attr<ColorField>()});
   proto->addField(
-      "intensity"_key,
+      "intensity"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Intensity"),
           attr<Description>("Brightness multiplier."),
           attr<Category>("Light")});
   proto->addField(
-      "range"_key,
+      "range"_rkey,
       field{
           float{200.0f},
           attr<DisplayName>("Range"),

@@ -9,37 +9,37 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void register_nav_terrain_component() {
-  auto proto = dynamic_ptr{"NavTerrainComponent"_key, {}};
+  auto proto = dynamic_ptr{"NavTerrainComponent"_rkey, {}};
   proto->addField(
-      "shape"_key,
+      "shape"_rkey,
       field{
           "Box"_key,
           attr<DisplayName>("Shape"),
           attr<Description>("One of \"Box\", \"Circle\"."),
           attr<Category>("Terrain")});
   proto->addField(
-      "width"_key,
+      "width"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Width"),
           attr<Description>("Box full width. Ignored unless shape is \"Box\"."),
           attr<Category>("Terrain")});
   proto->addField(
-      "height"_key,
+      "height"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Height"),
           attr<Description>("Box full height. Ignored unless shape is \"Box\"."),
           attr<Category>("Terrain")});
   proto->addField(
-      "radius"_key,
+      "radius"_rkey,
       field{
           float{0.5f},
           attr<DisplayName>("Radius"),
           attr<Description>("Circle radius. Ignored unless shape is \"Circle\"."),
           attr<Category>("Terrain")});
   proto->addField(
-      "cost_multiplier"_key,
+      "cost_multiplier"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Cost Multiplier"),

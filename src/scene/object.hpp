@@ -64,8 +64,8 @@ namespace bdg::genie {
  * };
  *
  * void register_my_object() {
- *   auto proto = dynamic_ptr{"MyObject"_key, {}};
- *   proto->addField("health"_key, field{int32_t{100}, attr<DisplayName>("Health"), attr<Category>("Gameplay")});
+ *   auto proto = dynamic_ptr{"MyObject"_rkey, {}};
+ *   proto->addField("health"_rkey, field{int32_t{100}, attr<DisplayName>("Health"), attr<Category>("Gameplay")});
  *   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("My Object"));
  *   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Gameplay"));
  *   dynamic::addClass("genie"_key, std::move(proto), "Object"_key,

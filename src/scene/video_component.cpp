@@ -42,16 +42,16 @@ void video_component::stop() {
 }
 
 void register_video_component() {
-  auto proto = dynamic_ptr{"VideoComponent"_key, {}};
+  auto proto = dynamic_ptr{"VideoComponent"_rkey, {}};
   proto->addField(
-      "video_name"_key,
+      "video_name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Video"),
           attr<Description>("Lookup name of the video_asset this component plays."),
           attr<Category>("Content")});
   proto->addField(
-      "loop"_key,
+      "loop"_rkey,
       field{
           false,
           attr<DisplayName>("Loop"),
@@ -59,7 +59,7 @@ void register_video_component() {
                             "last decoded frame is held and playback stops."),
           attr<Category>("Playback")});
   proto->addField(
-      "autoplay"_key,
+      "autoplay"_rkey,
       field{
           false,
           attr<DisplayName>("Autoplay"),
@@ -67,14 +67,14 @@ void register_video_component() {
                             "explicit play() call."),
           attr<Category>("Playback")});
   proto->addField(
-      "volume"_key,
+      "volume"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Volume"),
           attr<Description>("Audio track volume multiplier."),
           attr<Category>("Audio")});
   proto->addField(
-      "muted"_key,
+      "muted"_rkey,
       field{
           false,
           attr<DisplayName>("Muted"),
@@ -82,7 +82,7 @@ void register_video_component() {
                             "renders normally."),
           attr<Category>("Audio")});
   proto->addField(
-      "attenuation_model"_key,
+      "attenuation_model"_rkey,
       field{
           "Inverse"_key,
           attr<DisplayName>("Attenuation Model"),
@@ -90,21 +90,21 @@ void register_video_component() {
                             "audio track's volume falls off with distance from the listener."),
           attr<Category>("Spatialization")});
   proto->addField(
-      "min_distance"_key,
+      "min_distance"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Min Distance"),
           attr<Description>("Distance at which attenuation begins."),
           attr<Category>("Spatialization")});
   proto->addField(
-      "max_distance"_key,
+      "max_distance"_rkey,
       field{
           float{1000.0f},
           attr<DisplayName>("Max Distance"),
           attr<Description>("Distance beyond which volume no longer attenuates further."),
           attr<Category>("Spatialization")});
   proto->addField(
-      "channel_layout"_key,
+      "channel_layout"_rkey,
       field{
           "None"_key,
           attr<DisplayName>("Channel Layout"),
@@ -118,7 +118,7 @@ void register_video_component() {
                             "they're authored for video."),
           attr<Category>("Content")});
   proto->addField(
-      "play_state"_key,
+      "play_state"_rkey,
       field{
           "stopped"_key,
           attr<DisplayName>("Play State"),
@@ -126,7 +126,7 @@ void register_video_component() {
                             "stop(), or by video_manager when a non-looping video finishes."),
           attr<Category>("Behavior")});
   proto->addField(
-      "play_request_id"_key,
+      "play_request_id"_rkey,
       field{
           std::int32_t{0},
           attr<DisplayName>("Play Request ID"),
@@ -134,7 +134,7 @@ void register_video_component() {
                             "restart of an already-playing video from leaving it alone."),
           attr<Category>("Behavior")});
   proto->addMethod(
-      "set_video_name"_key,
+      "set_video_name"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<video_component&>(self).set_video_name(p.as<std::string>("name"_key));
@@ -144,7 +144,7 @@ void register_video_component() {
           attr<Description>("Set the video lookup name and invalidate the cached resolved video. "
                             "Params: \"name\" (string).")});
   proto->addMethod(
-      "play"_key,
+      "play"_rkey,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {
             static_cast<video_component&>(self).play();
@@ -153,7 +153,7 @@ void register_video_component() {
           attr<DisplayName>("play"),
           attr<Description>("Start (or restart) playback.")});
   proto->addMethod(
-      "pause"_key,
+      "pause"_rkey,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {
             static_cast<video_component&>(self).pause();
@@ -162,7 +162,7 @@ void register_video_component() {
           attr<DisplayName>("pause"),
           attr<Description>("Pause playback in place.")});
   proto->addMethod(
-      "stop"_key,
+      "stop"_rkey,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {
             static_cast<video_component&>(self).stop();

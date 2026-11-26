@@ -710,16 +710,16 @@ void hierarchy_window::populate_create_choices(context& gs) {
 // ── registration ──────────────────────────────────────────────────────────────
 
 void register_hierarchy_window() {
-  auto proto = dynamic_ptr{"HierarchyWindow"_key, {}};
+  auto proto = dynamic_ptr{"HierarchyWindow"_rkey, {}};
   proto->addField(
-      "scene"_key,
+      "scene"_rkey,
       field{
           std::string{},
           attr<DisplayName>("Scene"),
           attr<Description>("Name of the loaded scene to visualize."),
           attr<Category>("Content")});
   proto->addMethod(
-      "__setter"_key,
+      "__setter"_rkey,
       method{[](dynamic& s, const dynamic& p) -> dynamic { return static_cast<hierarchy_window&>(s).on_set(p); }});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("HierarchyWindow"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(

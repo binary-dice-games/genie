@@ -115,7 +115,7 @@ struct ParticleManagerTest : public ::testing::Test {
   }
 
   static void record_calls_on(genie::object& obj, std::vector<std::string>& out) {
-    obj.addMethod("on_particle_burst_complete"_key, method{[&out](dynamic&, const dynamic&) -> dynamic {
+    obj.addMethod("on_particle_burst_complete"_rkey, method{[&out](dynamic&, const dynamic&) -> dynamic {
       out.push_back("fired");
       return dynamic{};
     }});

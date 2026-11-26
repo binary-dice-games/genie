@@ -1,0 +1,481 @@
+// MIT License © 2026 Binary Dice Games
+/// @file tools_read.cpp
+/// @brief The read-only MCP tools (spec/22_mcp_server/DESIGN.md section 5.2).
+#include "src/mcp/field_json.hpp"
+#include "src/mcp/tool_helpers.hpp"
+#include "src/mcp/tool_registry.hpp"
+
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/material_asset.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/scene/component.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/server/genie_context.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <set>
+
+namespace bdg::genie::mcp {
+
+using namespace bdg::bison;
+
+namespace {
+
+json obj_schema(json props = json::object(), std::vector<std::string> required = {}) {
+  json s = {{"type", "object"}, {"properties", std::move(props)}};
+  if (!required.empty())
+    s["required"] = required;
+  return s;
+}
+
+const json kObjectAddr = {
+    {"description", "Object id (integer) or {\"scene\": name, \"id\": n}."},
+    {"oneOf", json::array({json{{"type", "integer"}}, json{{"type", "object"}}})}};
+
+std::string lower(std::string s) {
+  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+  return s;
+}
+
+const char* play_state_name(editor_manager::play_state s) {
+  switch (s) {
+  case editor_manager::play_state::playing:
+    return "playing";
+  case editor_manager::play_state::paused:
+    return "paused";
+  default:
+    return "editing";
+  }
+}
+
+json get_editor_state(tool_context& tc, const json&) {
+  json sel = json::array();
+  for (const auto& ref : tc.em.selected_objects())
+    if (auto* obj = resolve_object(tc.ctx, ref))
+      sel.push_back({{"scene", key_name(ref.scene_name)},
+                     {"id", ref.object_id.id},
+                     {"name", obj->get_as<std::string>("name"_key, std::string{})}});
+  std::string active;
+  try {
+    active = key_name(resolve_scene(tc, json::object()).key);
+  } catch (const tool_error&) {
+  }
+  return {{"play_state", play_state_name(tc.em.current_play_state(tc.ctx))},
+          {"active_scene", active},
+          {"scenes", scene_names(tc)},
+          {"selection", sel},
+          {"revision", tc.em.revision()},
+          {"undo_depth", tc.em.undo_depth()},
+          {"redo_depth", tc.em.redo_depth()},
+          {"undo_label", tc.em.undo_description()},
+          {"redo_label", tc.em.redo_description()},
+          {"editor_ui_attached", tc.em.ui_attached()}};
+}
+
+struct hierarchy_limits {
+  int max_depth;
+  size_t limit;
+  bool components;
+  size_t emitted = 0;
+  bool truncated = false;
+};
+
+json object_node(tool_context& tc, scene_handle& sc, object& obj, int depth, hierarchy_limits& lim) {
+  object_ref ref{sc.key, obj.id()};
+  ++lim.emitted;
+  json n = {{"id", ref.object_id.id},
+            {"name", obj.get_as<std::string>("name"_key, std::string{})},
+            {"class", key_name(class_of(obj))}};
+  if (lim.components) {
+    json comps = json::array();
+    for_each_component_of(obj, [&](key_t k, component&) { comps.push_back(key_name(k)); });
+    n["components"] = comps;
+  }
+  json kids = json::array();
+  size_t child_count = 0;
+  for_each_child_of(obj, [&](key_t, object&) { ++child_count; });
+  if (depth >= lim.max_depth) {
+    if (child_count) {
+      n["child_count"] = child_count;
+      lim.truncated = true;
+    }
+    return n;
+  }
+  for_each_child_of(obj, [&](key_t, object& c) {
+    if (lim.emitted >= lim.limit) {
+      lim.truncated = true;
+      return;
+    }
+    kids.push_back(object_node(tc, sc, c, depth + 1, lim));
+  });
+  if (!kids.empty())
+    n["children"] = kids;
+  return n;
+}
+
+json get_scene_hierarchy(tool_context& tc, const json& a) {
+  auto sc = resolve_scene(tc, a);
+  hierarchy_limits lim{a.value("depth", 8), a.value("limit", size_t{500}), a.value("include_components", true)};
+  json out = {{"scene", key_name(sc.key)}};
+  if (a.contains("root")) {
+    auto ref = parse_object_ref(tc, a["root"], sc);
+    out["root"] = object_node(tc, sc, require_object(tc, ref), 0, lim);
+  } else {
+    json layers = json::array();
+    sc.sc->for_each_layer_ordered([&](key_t lk, layer& lyr) {
+      json objs = json::array();
+      for_each_layer_object(lyr, [&](key_t, object& o) {
+        if (lim.emitted >= lim.limit) {
+          lim.truncated = true;
+          return;
+        }
+        objs.push_back(object_node(tc, sc, o, 0, lim));
+      });
+      layers.push_back({{"layer", key_name(lk)}, {"visible", lyr.visible()}, {"objects", objs}});
+    });
+    out["layers"] = layers;
+  }
+  out["truncated"] = lim.truncated;
+  out["object_count"] = lim.emitted;
+  return out;
+}
+
+json get_object(tool_context& tc, const json& a) {
+  auto sc = resolve_scene(tc, a.contains("object") && a["object"].is_object() ? a["object"] : a);
+  if (!a.contains("object"))
+    throw tool_error("invalid_argument", "'object' is required");
+  auto ref = parse_object_ref(tc, a["object"], sc);
+  object& obj = require_object(tc, ref);
+  json out = object_brief(tc, ref, obj);
+  out["scene"] = key_name(ref.scene_name);
+  if (auto loc = locate_object(tc.ctx, ref)) {
+    out["layer"] = key_name(loc->layer_key);
+    if (loc->parent_object)
+      out["parent"] = loc->parent_object->object_id.id;
+  }
+  out["fields"] = fields_to_json(obj, class_of(obj), a.value("include_hidden", false));
+  json comps = json::object();
+  for_each_component_of(obj, [&](key_t k, component& c) {
+    comps[key_name(k)] = fields_to_json(c, class_of(c), a.value("include_hidden", false));
+  });
+  out["components"] = comps;
+  json kids = json::array();
+  for_each_child_of(obj, [&](key_t, object& c) {
+    kids.push_back({{"id", c.id().id}, {"name", c.get_as<std::string>("name"_key, std::string{})}});
+  });
+  out["children"] = kids;
+  return out;
+}
+
+json find_objects(tool_context& tc, const json& a) {
+  auto sc = resolve_scene(tc, a);
+  const std::string name = lower(a.value("name", std::string{}));
+  std::optional<key_t> klass, comp;
+  if (a.contains("class"))
+    klass = require_class(a["class"].get<std::string>());
+  if (a.contains("component"))
+    comp = require_class(a["component"].get<std::string>());
+  const size_t limit = a.value("limit", size_t{100});
+  json found = json::array();
+  bool truncated = false;
+  std::function<void(object&)> visit = [&](object& o) {
+    bool ok = true;
+    if (!name.empty() && lower(o.get_as<std::string>("name"_key, std::string{})).find(name) == std::string::npos)
+      ok = false;
+    if (ok && klass && !class_descends_from(class_of(o), *klass))
+      ok = false;
+    if (ok && comp) {
+      bool has = false;
+      for_each_component_of(o, [&](key_t k, component&) { has = has || k == *comp; });
+      ok = has;
+    }
+    if (ok) {
+      if (found.size() >= limit) {
+        truncated = true;
+        return;
+      }
+      object_ref ref{sc.key, o.id()};
+      found.push_back(object_brief(tc, ref, o));
+    }
+    for_each_child_of(o, [&](key_t, object& c) { visit(c); });
+  };
+  sc.sc->for_each_layer_ordered([&](key_t, layer& lyr) {
+    for_each_layer_object(lyr, [&](key_t, object& o) { visit(o); });
+  });
+  return {{"objects", found}, {"truncated", truncated}};
+}
+
+json list_classes(tool_context&, const json& a) {
+  const std::string kind = a.value("kind", std::string{"component"});
+  key_t base{kind == "object" ? "Object" : kind == "asset" ? "Asset" : "Component"};
+  if (kind != "object" && kind != "asset" && kind != "component")
+    throw tool_error("invalid_argument", "kind must be object, component or asset");
+  const std::string cat = lower(a.value("category", std::string{}));
+  json out = json::array();
+  std::vector<key_t> keys;
+  {
+    auto lp = dynamic::getRegistry().rlock();
+    auto ns = lp->find(key_t{"genie"});
+    if (ns != lp->end())
+      for (const auto& [k, proto] : ns->second)
+        keys.push_back(k);
+  }
+  std::sort(keys.begin(), keys.end(), [](key_t x, key_t y) { return key_name(x) < key_name(y); });
+  for (key_t k : keys) {
+    if (k == base || !class_descends_from(k, base))
+      continue;
+    auto proto = find_prototype(key_t{"genie"}, k);
+    json e = {{"class", key_name(k)}};
+    const field& cf = (*proto)[dynamic::CLASS];
+    if (const auto* dn = cf.findAttribute<DisplayName>())
+      e["display_name"] = dn->name();
+    std::string c;
+    if (const auto* ca = cf.findAttribute<Category>()) {
+      c = ca->name();
+      e["category"] = c;
+    }
+    if (!cat.empty() && lower(c) != cat)
+      continue;
+    if (const auto* d = cf.findAttribute<Description>())
+      e["description"] = d->text();
+    out.push_back(std::move(e));
+  }
+  return {{"kind", kind}, {"classes", out}};
+}
+
+json describe_class_tool(tool_context&, const json& a) {
+  auto k = require_class(require_string(a, "class"));
+  return describe_class(k, a.value("include_hidden", false));
+}
+
+bool has_suffix(const std::string& s, const std::string& suffix) {
+  return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+std::string asset_type_of(const std::string& ext) {
+  if (ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "bmp" || ext == "tga")
+    return "texture";
+  if (ext == "atlas")
+    return "atlas";
+  if (ext == "ttf" || ext == "otf")
+    return "font";
+  if (ext == "wav" || ext == "mp3" || ext == "ogg" || ext == "flac")
+    return "sound";
+  if (ext == "mp4" || ext == "webm" || ext == "mkv")
+    return "video";
+  if (ext == "scene")
+    return "scene";
+  if (ext == "json" || ext == "yaml" || ext == "yml")
+    return "data";
+  if (ext == "spv" || ext == "glsl" || ext == "frag")
+    return "shader";
+  return "file";
+}
+
+/// @brief Atlas manifest summary: image names and animation names (image
+///        names minus a trailing "_NN" frame number, deduplicated).
+json read_atlas(const std::filesystem::path& file) {
+  std::ifstream in(file);
+  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  json out = {{"images", json::array()}, {"animations", json::array()}};
+  if (text.empty())
+    return out;
+  dynamic_ptr manifest;
+  try {
+    manifest = extensions::from_json(text);
+  } catch (const std::exception&) {
+    return out;
+  }
+  if (!manifest)
+    return out;
+  auto* images = manifest->findField<dynamic_ptr>("images"_key);
+  if (!images || !*images)
+    return out;
+  std::set<std::string> anims;
+  for (size_t i = 0; i < (*images)->size(); ++i) {
+    field& f = (**images)[i];
+    if (!f.is<dynamic_ptr>() || !f.as<dynamic_ptr>())
+      continue;
+    std::string name = f.as<dynamic_ptr>()->get_as<std::string>("name"_key, "");
+    if (name.empty())
+      continue;
+    out["images"].push_back(name);
+    auto us = name.rfind('_');
+    if (us != std::string::npos && us + 1 < name.size() &&
+        std::all_of(name.begin() + us + 1, name.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
+      anims.insert(name.substr(0, us));
+  }
+  for (const auto& a : anims)
+    out["animations"].push_back(a);
+  return out;
+}
+
+json list_assets(tool_context& tc, const json& a) {
+  const std::string folder = a.value("folder", std::string{});
+  const std::string type = a.value("type", std::string{});
+  const std::string search = lower(a.value("search", std::string{}));
+  const size_t limit = a.value("limit", size_t{200});
+  namespace fs = std::filesystem;
+  fs::path root = tc.ctx.resource_dir;
+  fs::path start = root;
+  if (!folder.empty()) {
+    start = (root / folder).lexically_normal();
+    auto rel = start.lexically_relative(root.lexically_normal());
+    if (rel.empty() || *rel.begin() == "..")
+      throw tool_error("invalid_argument", "folder must stay inside the resource directory");
+  }
+  json items = json::array();
+  bool truncated = false;
+  std::error_code ec;
+  auto it = fs::recursive_directory_iterator(start, fs::directory_options::skip_permission_denied, ec);
+  for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+    if (!it->is_regular_file(ec))
+      continue;
+    std::string rel = fs::relative(it->path(), root, ec).generic_string();
+    if (rel == "res" || rel.rfind("res/", 0) == 0 || rel.rfind("genie/", 0) == 0 || has_suffix(rel, ".thumbnail.png"))
+      continue;
+    if (rel.find(".thumbnails/") != std::string::npos)
+      continue;
+    if (rel.find(".albedo.") != std::string::npos || rel.find(".normal.") != std::string::npos ||
+        rel.find(".depth.") != std::string::npos)
+      continue; // packed atlas pages
+    std::string ext = lower(it->path().extension().string());
+    if (!ext.empty())
+      ext.erase(0, 1);
+    std::string t = asset_type_of(ext);
+    if (!type.empty() && t != type)
+      continue;
+    json entry = {{"path", rel}, {"type", t}};
+    if (t == "atlas")
+      entry.update(read_atlas(it->path()));
+    if (!search.empty() && lower(entry.dump()).find(search) == std::string::npos)
+      continue;
+    if (items.size() >= limit) {
+      truncated = true;
+      break;
+    }
+    items.push_back(std::move(entry));
+  }
+  return {{"assets", items}, {"truncated", truncated}};
+}
+
+json get_asset(tool_context& tc, const json& a) {
+  if (!tc.ctx.asset_manager)
+    throw tool_error("not_supported", "no asset manager");
+  std::string path = require_string(a, "path");
+  std::string klass_name = a.value("class", std::string{"MaterialAsset"});
+  auto klass = require_class(klass_name, key_t{"Asset"});
+  auto as = tc.ctx.asset_manager->find(path, klass);
+  if (!as)
+    throw tool_error("not_found", "asset '" + path + "' is not loaded as " + klass_name,
+                     "created materials live under materials/<name>.mat");
+  return {{"path", path}, {"class", key_name(class_of(*as))}, {"fields", fields_to_json(*as, class_of(*as), true)}};
+}
+
+json get_undo_history(tool_context& tc, const json& a) {
+  const size_t limit = a.value("limit", size_t{20});
+  return {{"revision", tc.em.revision()},
+          {"undo", tc.em.undo_descriptions(limit)},
+          {"redo", tc.em.redo_descriptions(limit)}};
+}
+
+json get_log(tool_context&, const json& a) {
+  const size_t limit = a.value("limit", size_t{50});
+  const std::string comp = a.value("component", std::string{});
+  const std::string lvl = a.value("min_level", std::string{"info"});
+  log_filter filter;
+  filter.min_level = lvl == "debug" ? log_level::debug
+                     : lvl == "warning" ? log_level::warning
+                     : lvl == "error" ? log_level::error
+                                      : log_level::info;
+  filter.component = comp;
+  json out = json::array();
+  auto entries = log_snapshot(filter, limit);
+  for (auto it = entries.rbegin(); it != entries.rend(); ++it)
+    out.push_back({{"level", log_level_name(it->level)}, {"component", it->component}, {"message", it->message}});
+  return {{"entries", out}};
+}
+
+} // namespace
+
+void register_read_tools(tool_registry& reg) {
+  auto q = [&](std::string name, std::string desc, json schema, tool_fn fn) {
+    tool_def d;
+    d.name = std::move(name);
+    d.description = std::move(desc);
+    d.input_schema = std::move(schema);
+    d.kind = tool_kind::query;
+    d.fn = std::move(fn);
+    reg.add(std::move(d));
+  };
+  const json scene_prop = {{"type", "string"}, {"description", "Scene name; defaults to the active scene."}};
+
+  q("get_editor_state",
+    "Current editor state: play state, active scene, loaded scenes, selection, undo/redo labels and the "
+    "revision counter. Call this first.",
+    obj_schema(),
+    get_editor_state);
+  q("get_scene_hierarchy",
+    "The layer/object tree of a scene (ids, names, classes, component class names). Bounded by depth and limit.",
+    obj_schema({{"scene", scene_prop},
+                {"root", kObjectAddr},
+                {"depth", {{"type", "integer"}, {"description", "Max nesting depth (default 8)."}}},
+                {"limit", {{"type", "integer"}, {"description", "Max objects returned (default 500)."}}},
+                {"include_components", {{"type", "boolean"}}}}),
+    get_scene_hierarchy);
+  q("get_object",
+    "One object: class, own fields, every component with all field values, parent, layer and children.",
+    obj_schema({{"object", kObjectAddr}, {"scene", scene_prop}, {"include_hidden", {{"type", "boolean"}}}}, {"object"}),
+    get_object);
+  q("find_objects",
+    "Find objects by name substring, class and/or attached component class.",
+    obj_schema({{"scene", scene_prop},
+                {"name", {{"type", "string"}}},
+                {"class", {{"type", "string"}}},
+                {"component", {{"type", "string"}}},
+                {"limit", {{"type", "integer"}}}}),
+    find_objects);
+  q("list_classes",
+    "Registered classes of a kind (object, component or asset) with display name, category and description.",
+    obj_schema({{"kind", {{"type", "string"}, {"enum", json::array({"object", "component", "asset"})}}},
+                {"category", {{"type", "string"}}}}),
+    list_classes);
+  q("describe_class",
+    "A class's fields (type, default, range, enum values, asset-reference hint, units) and methods. Call it "
+    "before setting a class's fields.",
+    obj_schema({{"class", {{"type", "string"}, {"description", "Class name or display name."}}},
+                {"include_hidden", {{"type", "boolean"}}}},
+               {"class"}),
+    describe_class_tool);
+  q("list_assets",
+    "Asset files available to the session (textures, atlases with their image and animation names, fonts, sounds, "
+    "...). Atlas images are referenced as \"<atlas path>#<image name>\".",
+    obj_schema({{"folder", {{"type", "string"}}},
+                {"type", {{"type", "string"}, {"description", "texture, atlas, font, sound, video, scene, shader, data"}}},
+                {"search", {{"type", "string"}}},
+                {"limit", {{"type", "integer"}}}}),
+    list_assets);
+  q("get_asset",
+    "A loaded asset's fields, e.g. a material created with create_material (path materials/<name>.mat).",
+    obj_schema({{"path", {{"type", "string"}}}, {"class", {{"type", "string"}, {"description", "Default MaterialAsset."}}}},
+               {"path"}),
+    get_asset);
+  q("get_undo_history",
+    "Labels of the undo and redo stacks, newest first. Agent actions are prefixed \"AI:\".",
+    obj_schema({{"limit", {{"type", "integer"}}}}),
+    get_undo_history);
+  q("get_log",
+    "Recent engine log entries (newest first), e.g. to find out why an asset failed to load.",
+    obj_schema({{"min_level", {{"type", "string"}, {"enum", json::array({"debug", "info", "warning", "error"})}}},
+                {"component", {{"type", "string"}}},
+                {"limit", {{"type", "integer"}}}}),
+    get_log);
+}
+
+} // namespace bdg::genie::mcp

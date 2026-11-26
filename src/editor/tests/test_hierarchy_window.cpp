@@ -175,7 +175,7 @@ class test_npc_object : public genie::object {
 };
 
 void register_test_npc_object() {
-  auto proto = dynamic_ptr{"TestNpcObject"_key, {}};
+  auto proto = dynamic_ptr{"TestNpcObject"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Test NPC"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("ZZZ Test"));
   dynamic::addClass(

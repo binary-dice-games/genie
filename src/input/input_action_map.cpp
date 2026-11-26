@@ -84,16 +84,16 @@ void input_action_map::for_each_action(const std::function<void(key_t, input_act
 // ── registration ─────────────────────────────────────────────────────────
 
 void register_input_binding() {
-  auto proto = dynamic_ptr{"InputBinding"_key, {}};
+  auto proto = dynamic_ptr{"InputBinding"_rkey, {}};
   proto->addField(
-      "device"_key,
+      "device"_rkey,
       field{
           "keyboard"_key,
           attr<DisplayName>("Device"),
           attr<Description>("Which device family \"control\" resolves against: keyboard, mouse, or gamepad."),
           attr<Category>("Binding")});
   proto->addField(
-      "control"_key,
+      "control"_rkey,
       field{
           key_t{0U},
           attr<DisplayName>("Control"),
@@ -102,7 +102,7 @@ void register_input_binding() {
               "\"left_stick_x\", \"button_south\"."),
           attr<Category>("Binding")});
   proto->addField(
-      "axis_role"_key,
+      "axis_role"_rkey,
       field{
           "none"_key,
           attr<DisplayName>("Axis Role"),
@@ -113,7 +113,7 @@ void register_input_binding() {
               "(a whole analog axis feeding one Axis2D component)."),
           attr<Category>("Binding")});
   proto->addField(
-      "scale"_key,
+      "scale"_rkey,
       field{
           1.0f,
           attr<DisplayName>("Scale"),
@@ -126,16 +126,16 @@ void register_input_binding() {
 }
 
 void register_input_action() {
-  auto proto = dynamic_ptr{"InputAction"_key, {}};
+  auto proto = dynamic_ptr{"InputAction"_rkey, {}};
   proto->addField(
-      "name"_key,
+      "name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Name"),
           attr<Description>("Action name, looked up by input_manager and input_action_map::find_action()."),
           attr<Category>("Identity")});
   proto->addField(
-      "kind"_key,
+      "kind"_rkey,
       field{
           "button"_key,
           attr<DisplayName>("Kind"),
@@ -144,21 +144,21 @@ void register_input_action() {
               "(continuous 2D vector)."),
           attr<Category>("Identity")});
   proto->addField(
-      "bindings"_key,
+      "bindings"_rkey,
       field{
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Bindings"),
           attr<Description>("Device controls driving this action; any number may combine (a composite axis)."),
           attr<Category>("Content")});
   proto->addField(
-      "channels"_key,
+      "channels"_rkey,
       field{
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Channels"),
           attr<Description>("event_manager channel names this action's resolved state changes are sent to."),
           attr<Category>("Content")});
   proto->addField(
-      "deadzone"_key,
+      "deadzone"_rkey,
       field{
           0.15f,
           attr<DisplayName>("Deadzone"),
@@ -175,16 +175,16 @@ void register_input_action() {
 }
 
 void register_input_action_map() {
-  auto proto = dynamic_ptr{"InputActionMap"_key, {}};
+  auto proto = dynamic_ptr{"InputActionMap"_rkey, {}};
   proto->addField(
-      "name"_key,
+      "name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Name"),
           attr<Description>("Map name, used by input_manager::enable_action_map()/disable_action_map()."),
           attr<Category>("Identity")});
   proto->addField(
-      "actions"_key,
+      "actions"_rkey,
       field{
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Actions"),

@@ -131,9 +131,9 @@ void link_parents(object& root) {
 }
 
 void register_object() {
-  auto proto = dynamic_ptr{"Object"_key, {}};
+  auto proto = dynamic_ptr{"Object"_rkey, {}};
   proto->addField(
-      "components"_key,
+      "components"_rkey,
       field{
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Components"),
@@ -143,7 +143,7 @@ void register_object() {
           // sections, not a raw editable field (see inspector_window.cpp).
           attr<Hidden>()});
   proto->addField(
-      "children"_key,
+      "children"_rkey,
       field{
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Children"),
@@ -153,7 +153,7 @@ void register_object() {
           // tree, not a raw editable field (see inspector_window.cpp).
           attr<Hidden>()});
   proto->addField(
-      "name"_key,
+      "name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Name"),
@@ -162,7 +162,7 @@ void register_object() {
           // Edited in the Inspector's header row, not as a table field.
           attr<Hidden>()});
   proto->addField(
-      "id"_key,
+      "id"_rkey,
       field{
           key_t{0U},
           attr<DisplayName>("ID"),
@@ -178,7 +178,7 @@ void register_object() {
   // creates with instantiate() gets the same stable "id" object::create()
   // assigns in-process, plus an optional "name" from the instantiate params.
   proto->addMethod(
-      "__construct"_key,
+      "__construct"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             if (self.get_as<key_t>("id"_key, key_t{0U}) == key_t{0U})
@@ -192,7 +192,7 @@ void register_object() {
               "Assign a stable \"id\" when instantiated over RMI. Params: optional \"name\" "
               "(string).")});
   proto->addMethod(
-      "set_component"_key,
+      "set_component"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<object&>(self).set_component(
@@ -205,7 +205,7 @@ void register_object() {
               "Attach or replace a component, keyed by its own registered class. Params: "
               "\"class\" (key_t, e.g. \"PoseComponent\"), \"component\" (object).")});
   proto->addMethod(
-      "find_component"_key,
+      "find_component"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
@@ -222,7 +222,7 @@ void register_object() {
                             "\"class\" (key_t). Returns \"component\" (object, the live instance), "
                             "absent if none is attached.")});
   proto->addMethod(
-      "remove_component"_key,
+      "remove_component"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<object&>(self).remove_component(
@@ -234,7 +234,7 @@ void register_object() {
               "Detach a previously attached component, keyed by its own registered "
               "class. No-op if none is attached. Params: \"class\" (key_t).")});
   proto->addMethod(
-      "add_child"_key,
+      "add_child"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<object&>(self).add_child(
@@ -246,7 +246,7 @@ void register_object() {
               "Attach or replace a named child object. Params: \"name\" (key_t), \"child\" "
               "(object).")});
   proto->addMethod(
-      "world_transform"_key,
+      "world_transform"_rkey,
       method{
           [](dynamic& self, const dynamic&) -> dynamic {
             transform2d t = static_cast<object&>(self).world_transform();

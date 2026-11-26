@@ -73,9 +73,9 @@ rect particle_emitter_component::bounds() const {
 }
 
 void register_particle_emitter_component() {
-  auto proto = dynamic_ptr{"ParticleEmitterComponent"_key, {}};
+  auto proto = dynamic_ptr{"ParticleEmitterComponent"_rkey, {}};
   proto->addField(
-      "image"_key,
+      "image"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Image"),
@@ -83,7 +83,7 @@ void register_particle_emitter_component() {
                             "particles render as."),
           attr<Category>("Content")});
   proto->addField(
-      "sprite_animation"_key,
+      "sprite_animation"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Sprite Animation"),
@@ -91,7 +91,7 @@ void register_particle_emitter_component() {
                             "Frame Curve indexes into. Empty means no per-particle frame stepping."),
           attr<Category>("Content")});
   proto->addField(
-      "frame_curve"_key,
+      "frame_curve"_rkey,
       field{
           std::vector<float>{},
           attr<DisplayName>("Frame Curve"),
@@ -108,7 +108,7 @@ void register_particle_emitter_component() {
           // row for it (see inspector_window.cpp).
           attr<Hidden>()});
   proto->addField(
-      "tint_curve"_key,
+      "tint_curve"_rkey,
       field{
           std::vector<float>{},
           attr<DisplayName>("Tint Curve"),
@@ -120,7 +120,7 @@ void register_particle_emitter_component() {
               /*value_min=*/0.0f, /*value_max=*/1.0f),
           attr<Hidden>()});
   proto->addField(
-      "size"_key,
+      "size"_rkey,
       field{
           std::vector<float>{8.0f, 8.0f},
           attr<DisplayName>("Size"),
@@ -128,7 +128,7 @@ void register_particle_emitter_component() {
                             "sampled once per spawn."),
           attr<Category>("Appearance")});
   proto->addField(
-      "tint_min"_key,
+      "tint_min"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Tint Min"),
@@ -136,7 +136,7 @@ void register_particle_emitter_component() {
           attr<Category>("Appearance"),
           attr<ColorField>()});
   proto->addField(
-      "tint_max"_key,
+      "tint_max"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Tint Max"),
@@ -144,21 +144,21 @@ void register_particle_emitter_component() {
           attr<Category>("Appearance"),
           attr<ColorField>()});
   proto->addField(
-      "life"_key,
+      "life"_rkey,
       field{
           std::vector<float>{2.0f, 2.0f},
           attr<DisplayName>("Life"),
           attr<Description>("Seconds (min, max) range a particle survives after spawning."),
           attr<Category>("Spawning")});
   proto->addField(
-      "spawn_rate"_key,
+      "spawn_rate"_rkey,
       field{
           float{10.0f},
           attr<DisplayName>("Spawn Rate"),
           attr<Description>("Particles spawned per second while Playing is true."),
           attr<Category>("Spawning")});
   proto->addField(
-      "max_particles"_key,
+      "max_particles"_rkey,
       field{
           int32_t{500},
           attr<DisplayName>("Max Particles"),
@@ -166,7 +166,7 @@ void register_particle_emitter_component() {
                             "dropped silently."),
           attr<Category>("Spawning")});
   proto->addField(
-      "initial_speed"_key,
+      "initial_speed"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Initial Speed"),
@@ -174,7 +174,7 @@ void register_particle_emitter_component() {
                             "direction."),
           attr<Category>("Spawning")});
   proto->addField(
-      "initial_direction_spread_degrees"_key,
+      "initial_direction_spread_degrees"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Initial Direction Spread (Degrees)"),
@@ -183,7 +183,7 @@ void register_particle_emitter_component() {
                             "means fully random."),
           attr<Category>("Spawning")});
   proto->addField(
-      "playing"_key,
+      "playing"_rkey,
       field{
           true,
           attr<DisplayName>("Playing"),
@@ -191,7 +191,7 @@ void register_particle_emitter_component() {
                             "particles keep simulating until they expire."),
           attr<Category>("Spawning")});
   proto->addField(
-      "bounds"_key,
+      "bounds"_rkey,
       field{
           std::vector<float>{-1000.0f, -1000.0f, 1000.0f, 1000.0f},
           attr<DisplayName>("Bounds"),
@@ -199,7 +199,7 @@ void register_particle_emitter_component() {
                             "tick; see Bounds Mode for what happens on exit."),
           attr<Category>("Bounds")});
   proto->addField(
-      "bounds_mode"_key,
+      "bounds_mode"_rkey,
       field{
           "Kill"_key,
           attr<DisplayName>("Bounds Mode"),
@@ -208,7 +208,7 @@ void register_particle_emitter_component() {
                             "velocity."),
           attr<Category>("Bounds")});
   proto->addField(
-      "collide_with_geometry"_key,
+      "collide_with_geometry"_rkey,
       field{
           false,
           attr<DisplayName>("Collide With Geometry"),
@@ -217,7 +217,7 @@ void register_particle_emitter_component() {
                             "Opt-in due to the extra per-particle query cost."),
           attr<Category>("Collision")});
   proto->addField(
-      "collision_bounce"_key,
+      "collision_bounce"_rkey,
       field{
           float{0.5f},
           attr<DisplayName>("Collision Bounce"),

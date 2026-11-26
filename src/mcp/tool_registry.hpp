@@ -1,0 +1,94 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file tool_registry.hpp
+ * @brief MCP tool definitions and the registry that runs them
+ *        (spec/22_mcp_server/DESIGN.md sections 3 and 5).
+ */
+#pragma once
+
+#include "src/mcp/mcp_json.hpp"
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace bdg::genie {
+
+class context;
+class editor_manager;
+
+namespace mcp {
+
+/// @brief Per-call state handed to a tool handler. The caller holds the
+///        session write lock for as long as it lives.
+struct tool_context {
+  genie::context& ctx;
+  genie::editor_manager& em;
+  /// Permit mutating tools while the simulation runs (`mcp.allow_play_edits`).
+  bool allow_play_edits = false;
+};
+
+using tool_fn = std::function<json(tool_context&, const json&)>;
+
+/// @brief How a tool interacts with the undo stack.
+enum class tool_kind {
+  /// Reads state only.
+  query,
+  /// Changes the scene or assets: runs inside one command group (one undo
+  /// step), refused while playing, honours `expected_revision`.
+  edit,
+  /// Changes transient editor state (selection, active scene, play state) or
+  /// drives the undo stack itself; no group, not recorded in history.
+  editor
+};
+
+struct tool_def {
+  std::string name;
+  std::string description;
+  /// JSON Schema (`type: object`) for the arguments.
+  json input_schema;
+  tool_kind kind = tool_kind::query;
+  bool destructive = false;
+  /// Label shown in Edit > Undo ("AI: <label>") unless the call passes `label`.
+  std::string default_label;
+  tool_fn fn;
+};
+
+/**
+ * @brief Name -> tool map plus the policy wrapper every call goes through.
+ */
+class tool_registry {
+ public:
+  void add(tool_def def);
+
+  const tool_def* find(const std::string& name) const;
+
+  /// @brief The `tools/list` result entries (name, description, inputSchema,
+  ///        annotations).
+  json list() const;
+
+  /**
+   * @brief Run tool @p name with @p args against @p tc.
+   *
+   * For an `edit` tool this opens an `editor_manager` command group (unless
+   * one is open, as inside `batch`), checks play state and
+   * `expected_revision`, and on any exception aborts the group so nothing is
+   * left half-applied. Adds `revision` and `undo_label` to an object result.
+   * @throws tool_error for every expected failure.
+   */
+  json invoke(tool_context& tc, const std::string& name, const json& args, bool nested = false) const;
+
+ private:
+  std::map<std::string, tool_def> tools_;
+};
+
+/// @brief Register the read-only tools (`src/mcp/tools_read.cpp`).
+void register_read_tools(tool_registry& reg);
+
+/// @brief Register the editing and editor-state tools
+///        (`src/mcp/tools_write.cpp`, `src/mcp/tools_batch.cpp`).
+void register_write_tools(tool_registry& reg);
+
+} // namespace mcp
+} // namespace bdg::genie

@@ -216,9 +216,9 @@ shader_texture_desc* shader_asset::texture_at(size_t i) const {
 }
 
 void register_shader_param_desc() {
-  auto proto = dynamic_ptr{"ShaderParamDesc"_key, {}};
+  auto proto = dynamic_ptr{"ShaderParamDesc"_rkey, {}};
   proto->addField(
-      "name"_key,
+      "name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Name"),
@@ -226,7 +226,7 @@ void register_shader_param_desc() {
                             "\"shader_params\" for a Custom-usage slot, and the name the shader "
                             "source's uniform block is expected to declare.")});
   proto->addField(
-      "component_count"_key,
+      "component_count"_rkey,
       field{
           int32_t{1},
           attr<DisplayName>("Component Count"),
@@ -234,13 +234,13 @@ void register_shader_param_desc() {
           attr<Range>(1.0, 4.0),
           attr<Step>(1.0)});
   proto->addField(
-      "default_value"_key,
+      "default_value"_rkey,
       field{
           std::vector<float>{},
           attr<DisplayName>("Default Value"),
           attr<Description>("Default value, sized to component_count.")});
   proto->addField(
-      "usage"_key,
+      "usage"_rkey,
       field{
           int32_t{static_cast<int32_t>(ShaderParamUsage::Custom)},
           attr<DisplayName>("Usage"),
@@ -264,9 +264,9 @@ void register_shader_param_desc() {
 }
 
 void register_shader_texture_desc() {
-  auto proto = dynamic_ptr{"ShaderTextureDesc"_key, {}};
+  auto proto = dynamic_ptr{"ShaderTextureDesc"_rkey, {}};
   proto->addField(
-      "name"_key,
+      "name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Name"),
@@ -286,9 +286,9 @@ void register_shader_asset() {
   register_shader_param_desc();
   register_shader_texture_desc();
 
-  auto proto = dynamic_ptr{"ShaderAsset"_key, {}};
+  auto proto = dynamic_ptr{"ShaderAsset"_rkey, {}};
   proto->addField(
-      "fragment_spv_path"_key,
+      "fragment_spv_path"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Fragment SPIR-V Path"),
@@ -297,7 +297,7 @@ void register_shader_asset() {
                             "Empty means no effect on that backend."),
           attr<Category>("Content")});
   proto->addField(
-      "fragment_es300_path"_key,
+      "fragment_es300_path"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Fragment ES300 Path"),
@@ -305,14 +305,14 @@ void register_shader_asset() {
                             "backend's fragment stage. Empty means no effect on that backend."),
           attr<Category>("Content")});
   proto->addField(
-      "params"_key,
+      "params"_rkey,
       field{
           dynamic_ptr{},
           attr<DisplayName>("Params"),
           attr<Description>("Declared uniform parameter slots (shader_param_desc), in binding order."),
           attr<Category>("Content")});
   proto->addField(
-      "textures"_key,
+      "textures"_rkey,
       field{
           dynamic_ptr{},
           attr<DisplayName>("Textures"),

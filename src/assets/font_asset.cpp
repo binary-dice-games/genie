@@ -44,9 +44,9 @@ bool font_asset::load_contents(const std::filesystem::path& resolved_path) {
 }
 
 void register_font_asset() {
-  auto proto = dynamic_ptr{"FontAsset"_key, {}};
+  auto proto = dynamic_ptr{"FontAsset"_rkey, {}};
   proto->addField(
-      "path"_key,
+      "path"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Path"),
@@ -54,7 +54,7 @@ void register_font_asset() {
           attr<Category>("Content"),
           attr<Required>()});
   proto->addField(
-      "size"_key,
+      "size"_rkey,
       field{
           float{16.0f},
           attr<DisplayName>("Size"),

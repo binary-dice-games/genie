@@ -15,23 +15,23 @@ vec2 particle_force_field_component::direction() const {
 }
 
 void register_particle_force_field_component() {
-  auto proto = dynamic_ptr{"ParticleForceFieldComponent"_key, {}};
+  auto proto = dynamic_ptr{"ParticleForceFieldComponent"_rkey, {}};
   proto->addField(
-      "direction"_key,
+      "direction"_rkey,
       field{
           std::vector<float>{1.0f, 0.0f},
           attr<DisplayName>("Direction"),
           attr<Description>("Wind direction, normalized each tick (not required to be pre-normalized)."),
           attr<Category>("Wind")});
   proto->addField(
-      "strength"_key,
+      "strength"_rkey,
       field{
           float{50.0f},
           attr<DisplayName>("Strength"),
           attr<Description>("Acceleration magnitude along Direction."),
           attr<Category>("Wind")});
   proto->addField(
-      "turbulence"_key,
+      "turbulence"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Turbulence"),

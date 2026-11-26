@@ -48,9 +48,9 @@ void pose_component::mark_owner_dirty() const {
 }
 
 void register_pose_component() {
-  auto proto = dynamic_ptr{"PoseComponent"_key, {}};
+  auto proto = dynamic_ptr{"PoseComponent"_rkey, {}};
   proto->addField(
-      "position"_key,
+      "position"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Position"),
@@ -58,7 +58,7 @@ void register_pose_component() {
           attr<Category>("Transform"),
           attr<Order>(0)});
   proto->addField(
-      "rotation"_key,
+      "rotation"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Rotation"),
@@ -67,7 +67,7 @@ void register_pose_component() {
           attr<Order>(1),
           attr<wish::Angle>()});
   proto->addField(
-      "scale"_key,
+      "scale"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f},
           attr<DisplayName>("Scale"),
@@ -75,7 +75,7 @@ void register_pose_component() {
           attr<Category>("Transform"),
           attr<Order>(2)});
   proto->addField(
-      "depth"_key,
+      "depth"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Depth"),
@@ -86,7 +86,7 @@ void register_pose_component() {
           attr<Category>("Transform"),
           attr<Order>(3)});
   proto->addMethod(
-      "set_position"_key,
+      "set_position"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<pose_component&>(self).set_position(p.as<float>("x"_key), p.as<float>("y"_key));
@@ -96,7 +96,7 @@ void register_pose_component() {
           attr<Description>("Set local position and mark the owning layer's affected mesh cells dirty. "
                             "Params: \"x\" (float), \"y\" (float).")});
   proto->addMethod(
-      "set_rotation"_key,
+      "set_rotation"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<pose_component&>(self).set_rotation(p.as<float>("radians"_key));
@@ -106,7 +106,7 @@ void register_pose_component() {
           attr<Description>("Set local rotation (radians) and mark the owning layer's affected mesh cells "
                             "dirty. Params: \"radians\" (float).")});
   proto->addMethod(
-      "set_scale"_key,
+      "set_scale"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<pose_component&>(self).set_scale(p.as<float>("x"_key), p.as<float>("y"_key));

@@ -8,9 +8,9 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void register_asset() {
-  auto proto = dynamic_ptr{"Asset"_key, {}};
+  auto proto = dynamic_ptr{"Asset"_rkey, {}};
   proto->addField(
-      "name"_key,
+      "name"_rkey,
       field{
           key_t{0U},
           attr<DisplayName>("Name"),
@@ -18,7 +18,7 @@ void register_asset() {
           attr<Category>("Identity"),
           attr<Hidden>()}); // a path hash: meaningless as an Inspector field
   proto->addField(
-      "state"_key,
+      "state"_rkey,
       field{
           "unloaded"_key,
           attr<DisplayName>("State"),

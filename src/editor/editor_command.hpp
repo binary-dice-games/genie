@@ -13,8 +13,10 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace bdg::genie {
 
@@ -501,6 +503,88 @@ class call_method_command : public editor_command {
   bison::key_t undo_method_;
   bison::dynamic undo_params_;
   std::optional<bison::key_t> component_class_;
+};
+
+
+/**
+ * @brief Several commands applied and reverted as one undo step.
+ *
+ * `editor_manager::begin_group()`/`end_group()` build one from the commands
+ * executed in between (spec/22_mcp_server/DESIGN.md section 4). The children
+ * have already run once when the group is pushed; `redo()` re-runs them in
+ * order, `undo()` reverts them in reverse order.
+ */
+class group_command : public editor_command {
+ public:
+  explicit group_command(std::string label) : label_(std::move(label)) {}
+
+  /// @brief Append @p cmd (already executed by the caller).
+  void add(std::unique_ptr<editor_command> cmd) {
+    children_.push_back(std::move(cmd));
+  }
+
+  bool empty() const {
+    return children_.empty();
+  }
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override {
+    return label_;
+  }
+
+ private:
+  std::string label_;
+  std::vector<std::unique_ptr<editor_command>> children_;
+};
+
+/**
+ * @brief Creates an empty scene with the named layers and registers it in the
+ *        `scene_manager`; undo unloads it.
+ */
+class create_scene_command : public editor_command {
+ public:
+  /**
+   * @param name    Scene name (also its `scene_manager` key).
+   * @param layers  Layer collection keys to create, back to front; at least
+   *                one ("Layer" is used when empty).
+   */
+  create_scene_command(std::string name, std::vector<std::string> layers);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  std::string name_;
+  std::vector<std::string> layers_;
+  bison::dynamic_ptr scene_{nullptr};
+};
+
+/**
+ * @brief Creates a `MaterialAsset` and registers it with the
+ *        `asset_manager` under @p path; undo removes the registration.
+ */
+class create_material_command : public editor_command {
+ public:
+  /**
+   * @param path         Asset lookup path (what `MaterialComponent` names).
+   * @param image        `"<atlas path>#<image name>"` reference, or empty.
+   * @param shader_name  Shader asset name, or empty for the default.
+   * @param color        RGBA tint (4 floats), or empty for white.
+   */
+  create_material_command(std::string path, std::string image, std::string shader_name, std::vector<float> color);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  std::string path_;
+  std::string image_;
+  std::string shader_name_;
+  std::vector<float> color_;
+  bison::dynamic_ptr material_{nullptr};
 };
 
 } // namespace bdg::genie

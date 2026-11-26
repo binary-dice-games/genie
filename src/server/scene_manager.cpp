@@ -74,9 +74,9 @@ void scene_manager::save(key_t name, const std::string& path) const {
 // ── registration ──────────────────────────────────────────────────────────────
 
 void register_scene_manager() {
-  auto proto = dynamic_ptr{"__GenieSceneManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieSceneManager"_rkey, {}};
   proto->addMethod(
-      "load"_key,
+      "load"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
@@ -92,7 +92,7 @@ void register_scene_manager() {
                             "replacing any scene already registered under that name. Params: \"path\" "
                             "(string), \"name\" (key_t).")});
   proto->addMethod(
-      "create"_key,
+      "create"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
@@ -108,7 +108,7 @@ void register_scene_manager() {
                             "any scene already registered under that name. Params: \"name\" (key_t). "
                             "Returns \"scene\" (object, the new scene).")});
   proto->addMethod(
-      "add"_key,
+      "add"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             auto sc = std::dynamic_pointer_cast<scene>(
@@ -123,7 +123,7 @@ void register_scene_manager() {
               "that name. Params: \"name\" (key_t), \"scene\" (Scene object, or its "
               "RMI object id).")});
   proto->addMethod(
-      "unload"_key,
+      "unload"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<scene_manager&>(self).unload(key_param(p, "name"_key));
@@ -134,7 +134,7 @@ void register_scene_manager() {
               "Remove a previously loaded scene so subsequent find() calls for it "
               "return null. Params: \"name\" (key_t).")});
   proto->addMethod(
-      "find"_key,
+      "find"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
@@ -147,7 +147,7 @@ void register_scene_manager() {
           attr<Description>("Look up a previously loaded scene by its load() name. Params: \"name\" "
                             "(key_t). Returns null if not currently loaded.")});
   proto->addMethod(
-      "save"_key,
+      "save"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<scene_manager&>(self).save(

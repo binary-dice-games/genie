@@ -9,7 +9,7 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void register_component() {
-  auto proto = dynamic_ptr{"Component"_key, {}};
+  auto proto = dynamic_ptr{"Component"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("component")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Base class for scene-object components."));

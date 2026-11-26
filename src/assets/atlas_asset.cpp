@@ -187,7 +187,7 @@ void atlas_asset::set_cached_page_texture(atlas_channel channel, int32_t page_in
 }
 
 void register_atlas_asset() {
-  auto proto = dynamic_ptr{"AtlasAsset"_key, {}};
+  auto proto = dynamic_ptr{"AtlasAsset"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Atlas Asset"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("atlas")));
   (*proto)[dynamic::CLASS].addAttribute(

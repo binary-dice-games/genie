@@ -62,7 +62,7 @@ namespace bdg::genie {
  *    `register_*()` function, the same pattern
  *    `object.hpp`'s "Subclassing for scripting/extension" section
  *    documents) or a one-off per-instance method attached directly with
- *    `obj.addMethod("on_enter"_key, method{...})`. An object with neither
+ *    `obj.addMethod("on_enter"_rkey, method{...})`. An object with neither
  *    simply doesn't get called -- `physics_manager` checks `findMethod()`
  *    first, so this is never an error.
  * 2. **`event_manager` channels.** `physics_manager` also publishes

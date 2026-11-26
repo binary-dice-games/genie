@@ -179,9 +179,9 @@ asset_ptr asset_manager::find(const std::string& name, key_t klass) const {
 // ── registration ──────────────────────────────────────────────────────────────
 
 void register_asset_manager() {
-  auto proto = dynamic_ptr{"__GenieAssetManager"_key, {}};
+  auto proto = dynamic_ptr{"__GenieAssetManager"_rkey, {}};
   proto->addMethod(
-      "load"_key,
+      "load"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
@@ -197,7 +197,7 @@ void register_asset_manager() {
                             "the given class, starting a background load if not already cached. Never "
                             "blocks. Params: \"path\" (string), \"class\" (key_t, e.g. \"TextureAsset\").")});
   proto->addMethod(
-      "add"_key,
+      "add"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             auto a = std::dynamic_pointer_cast<asset>(
@@ -213,7 +213,7 @@ void register_asset_manager() {
               "cache. Params: \"path\" (string), \"asset\" (asset object, or its RMI "
               "object id).")});
   proto->addMethod(
-      "unload"_key,
+      "unload"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<asset_manager&>(self).unload(
@@ -225,7 +225,7 @@ void register_asset_manager() {
               "Remove a previously loaded asset of the given class so subsequent find() "
               "calls for it return null. Params: \"name\" (string), \"class\" (key_t).")});
   proto->addMethod(
-      "find"_key,
+      "find"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;

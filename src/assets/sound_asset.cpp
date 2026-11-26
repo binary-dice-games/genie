@@ -51,9 +51,9 @@ bool sound_asset::load_contents(const std::filesystem::path& resolved_path) {
 }
 
 void register_sound_asset() {
-  auto proto = dynamic_ptr{"SoundAsset"_key, {}};
+  auto proto = dynamic_ptr{"SoundAsset"_rkey, {}};
   proto->addField(
-      "path"_key,
+      "path"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Path"),

@@ -70,6 +70,11 @@ client works over a socket or pipe transport.
   instance (the same special-casing wish applies to `file_service`/
   `style_service`); everything else goes to `wish::server`.
 
+**MCP server.** `start_mcp()` (after `start()`) runs the Model Context
+Protocol server of `spec/22_mcp_server/DESIGN.md` on a localhost HTTP port
+(`--mcp_port`); `stop()` tears it down first. It operates on the session whose
+`editor_manager` has the editor UI attached.
+
 **Editor event pump.** `editor_manager` only *enqueues* its
 `on_editor_scene_changed`/`on_editor_select_object` events; an editor
 widget's `on_event()` normally dispatches them right after. A change with no

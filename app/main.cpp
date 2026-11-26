@@ -65,6 +65,10 @@ DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu, sdl3_gl, or we
 // src/web/DESIGN.md), an unrelated concept.
 DEFINE_int32(web_port, 8080, "HTTP/WebSocket port for --renderer web_deferred");
 DEFINE_string(web_bind, "127.0.0.1", "Bind address for --renderer web_deferred (localhost-only by default)");
+// MCP server for AI agents (spec/22_mcp_server/DESIGN.md). Off unless a port is set.
+DEFINE_int32(mcp_port, 0, "Port of the MCP server (http://<mcp_bind>:<port>/mcp); 0 = off. Config key mcp.port");
+DEFINE_string(mcp_bind, "127.0.0.1", "Bind address of the MCP server (localhost-only by default)");
+DEFINE_string(mcp_token, "", "If set, MCP clients must send 'Authorization: Bearer <token>'. Config key mcp.token");
 
 namespace {
 
@@ -210,6 +214,27 @@ int main(int argc, char** argv) {
   genie::register_genie_theme();
   server.set_default_theme(genie::kGenieThemeName);
   server.start(); // render thread + RMI accept loop + editor event pump
+
+  // Optional MCP server: lets an AI agent inspect and edit the editor.
+  {
+    genie::mcp::mcp_config mcp_cfg;
+    mcp_cfg.port = gflags::GetCommandLineFlagInfoOrDie("mcp_port").is_default
+                       ? genie::config::get_as<int32_t>("mcp.port", FLAGS_mcp_port)
+                       : FLAGS_mcp_port;
+    mcp_cfg.bind = FLAGS_mcp_bind;
+    mcp_cfg.token = FLAGS_mcp_token.empty() ? genie::config::get_as<std::string>("mcp.token", std::string{})
+                                            : FLAGS_mcp_token;
+    mcp_cfg.allow_play_edits = genie::config::get_as<bool>("mcp.allow_play_edits", false);
+    if (mcp_cfg.port != 0) {
+      try {
+        server.start_mcp(mcp_cfg);
+        std::cout << "[genie] MCP server at http://" << mcp_cfg.bind << ':' << server.mcp()->port() << "/mcp\n"
+                  << std::flush;
+      } catch (const std::exception& e) {
+        std::cerr << "[genie] MCP server not started: " << e.what() << "\n";
+      }
+    }
+  }
 
   // ── Client half: application logic, over the in-memory transport ──
   // run() connects, builds the demo in on_session(), and returns once the

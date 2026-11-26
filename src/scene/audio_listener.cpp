@@ -10,9 +10,9 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void register_audio_listener() {
-  auto proto = dynamic_ptr{"AudioListenerComponent"_key, {}};
+  auto proto = dynamic_ptr{"AudioListenerComponent"_rkey, {}};
   proto->addField(
-      "master_volume"_key,
+      "master_volume"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Master Volume"),

@@ -12,9 +12,9 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void register_curve_editor_element() {
-  auto proto = dynamic_ptr{"CurveEditor"_key, {}};
+  auto proto = dynamic_ptr{"CurveEditor"_rkey, {}};
   proto->addField(
-      "keyframes"_key,
+      "keyframes"_rkey,
       field{
           std::vector<float>{},
           attr<DisplayName>("Keyframes"),
@@ -22,21 +22,21 @@ void register_curve_editor_element() {
                             "curve field, live-mutated during a drag."),
           attr<Category>("Data")});
   proto->addField(
-      "value_components"_key,
+      "value_components"_rkey,
       field{
           int32_t{1},
           attr<DisplayName>("Value Components"),
           attr<Description>("Value channels per keyframe, excluding time."),
           attr<Category>("Data")});
   proto->addField(
-      "stride"_key,
+      "stride"_rkey,
       field{
           int32_t{2},
           attr<DisplayName>("Stride"),
           attr<Description>("Floats per keyframe (1 + Value Components)."),
           attr<Category>("Data")});
   proto->addField(
-      "interpolation"_key,
+      "interpolation"_rkey,
       field{
           "Linear"_key,
           attr<DisplayName>("Interpolation"),
@@ -44,39 +44,39 @@ void register_curve_editor_element() {
                             "the bound curve's actual runtime evaluation."),
           attr<Category>("Data")});
   proto->addField(
-      "domain_max"_key,
+      "domain_max"_rkey,
       field{
           5.0f, attr<DisplayName>("Domain Max"), attr<Description>("Visible time-axis range, [0, Domain Max]."),
           attr<Category>("Layout")});
   proto->addField(
-      "value_min"_key,
+      "value_min"_rkey,
       field{
           0.0f, attr<DisplayName>("Value Min"), attr<Description>("Visible value-axis range minimum."),
           attr<Category>("Layout")});
   proto->addField(
-      "value_max"_key,
+      "value_max"_rkey,
       field{
           1.0f, attr<DisplayName>("Value Max"), attr<Description>("Visible value-axis range maximum."),
           attr<Category>("Layout")});
   proto->addField(
-      "target_component_class"_key,
+      "target_component_class"_rkey,
       field{
           key_t{0U},
           attr<DisplayName>("Target Component Class"),
           attr<Description>("The commit target's component class."),
           attr<Category>("Data")});
   proto->addField(
-      "target_field"_key,
+      "target_field"_rkey,
       field{
           key_t{0U}, attr<DisplayName>("Target Field"), attr<Description>("The commit target's field name."),
           attr<Category>("Data")});
   proto->addField(
-      "width"_key,
+      "width"_rkey,
       field{
           240.0f, attr<DisplayName>("Width"), attr<Description>("Plot area width in pixels."),
           attr<Category>("Layout")});
   proto->addField(
-      "height"_key,
+      "height"_rkey,
       field{
           120.0f, attr<DisplayName>("Height"), attr<Description>("Plot area height in pixels."),
           attr<Category>("Layout")});

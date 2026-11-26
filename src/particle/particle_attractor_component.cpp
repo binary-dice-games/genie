@@ -9,9 +9,9 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void register_particle_attractor_component() {
-  auto proto = dynamic_ptr{"ParticleAttractorComponent"_key, {}};
+  auto proto = dynamic_ptr{"ParticleAttractorComponent"_rkey, {}};
   proto->addField(
-      "shape"_key,
+      "shape"_rkey,
       field{
           "Point"_key,
           attr<DisplayName>("Shape"),
@@ -19,21 +19,21 @@ void register_particle_attractor_component() {
                             "starting there, extending Length along local +X)."),
           attr<Category>("Attraction")});
   proto->addField(
-      "strength"_key,
+      "strength"_rkey,
       field{
           float{100.0f},
           attr<DisplayName>("Strength"),
           attr<Description>("Force magnitude at zero distance. Positive attracts; negative repels."),
           attr<Category>("Attraction")});
   proto->addField(
-      "falloff_radius"_key,
+      "falloff_radius"_rkey,
       field{
           float{200.0f},
           attr<DisplayName>("Falloff Radius"),
           attr<Description>("Linear falloff to zero force at this distance from the point/segment."),
           attr<Category>("Attraction")});
   proto->addField(
-      "length"_key,
+      "length"_rkey,
       field{
           float{200.0f},
           attr<DisplayName>("Length"),
