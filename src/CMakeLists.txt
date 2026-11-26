@@ -187,6 +187,8 @@ add_library(genie_core STATIC
   editor/asset_window.cpp
   editor/nav_mesh_editor_window.hpp
   editor/nav_mesh_editor_window.cpp
+  editor/editor_icons.hpp
+  editor/editor_icons.cpp
   scene/component.hpp
   scene/component.cpp
   scene/pose_component.hpp
@@ -388,6 +390,25 @@ endif()
 # whenever ANY of the three GPU backend options is on (see that file's broadened
 # #if guard) -- without any of them, it stays the same no-op every other
 # renderer already falls back to.
+# Editor icon set (spec/21_editor_ux/DESIGN.md section 9): every
+# resources/embedded/icons/*.png is bundled into one generated header and
+# written into each session's sandbox at genie/icons/ by
+# genie::install_editor_icons(). The glob is evaluated at configure time
+# (the DEPENDS list) and again by the script itself.
+set(genie_icons_dir ${CMAKE_CURRENT_SOURCE_DIR}/../resources/embedded/icons)
+set(genie_icons_header ${CMAKE_CURRENT_BINARY_DIR}/genie_icons/genie_editor_icons.h)
+file(GLOB genie_icon_files CONFIGURE_DEPENDS ${genie_icons_dir}/*.png)
+add_custom_command(
+  OUTPUT "${genie_icons_header}"
+  COMMAND "${CMAKE_COMMAND}" -DIN_DIR=${genie_icons_dir} -DGLOB=*.png
+          -DOUT_FILE=${genie_icons_header} -DVAR_NAME=genie_editor_icons
+          -P "${CMAKE_SOURCE_DIR}/cmake/bundle2header.cmake"
+  DEPENDS ${genie_icon_files} "${CMAKE_SOURCE_DIR}/cmake/bundle2header.cmake"
+  COMMENT "Embedding genie editor icons"
+  VERBATIM)
+target_sources(genie_core PRIVATE ${genie_icons_header})
+target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/genie_icons)
+
 if(GENIE_ENABLE_WEB_DEFERRED)
   set(genie_web_deferred_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/genie_web_deferred_assets)
   file(MAKE_DIRECTORY ${genie_web_deferred_gen_dir})

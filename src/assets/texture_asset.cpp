@@ -3,6 +3,7 @@
 /// @brief Registers the TextureAsset prototype in the "genie" bison namespace,
 ///        and implements its stb_image-based decode/validation step.
 #include "src/assets/texture_asset.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include <stb_image.h>
 
@@ -39,6 +40,7 @@ void register_texture_asset() {
           attr<Category>("Content"),
           attr<Required>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Texture Asset"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(wish_icon("image")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("An image resource loaded from disk."));
   dynamic::addClass(
       "genie"_key,

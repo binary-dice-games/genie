@@ -3,6 +3,7 @@
 /// @brief Registers the MeshComponent prototype in the "genie" bison
 ///        namespace.
 #include "src/scene/mesh_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
 
@@ -58,6 +59,8 @@ void register_mesh_component() {
           attr<Description>("World-space height of the full mesh."),
           attr<Category>("Geometry")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Mesh Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("sprite"), 10));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("World-space quad (or grid of quads) geometry."));
   dynamic::addClass(
       "genie"_key,

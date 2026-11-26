@@ -5,6 +5,7 @@
 ///        manifest loading (spec/03_assets/DESIGN.md's "Material shaders"
 ///        section).
 #include "src/assets/shader_asset.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include <fstream>
 #include <iterator>
@@ -318,6 +319,7 @@ void register_shader_asset() {
           attr<Description>("Declared texture sampler slots (shader_texture_desc), in binding order."),
           attr<Category>("Content")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Shader Asset"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("shader")));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A per-material geometry-pass fragment shader, with declared parameter/texture "
                         "slots bound to a material's fields via reflection."));

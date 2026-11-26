@@ -3,6 +3,7 @@
 /// @brief Registers the AudioListenerComponent prototype in the "genie"
 ///        bison namespace.
 #include "src/scene/audio_listener.hpp"
+#include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
 
@@ -19,6 +20,8 @@ void register_audio_listener() {
                             "independent of the music/crossfade bus."),
           attr<Category>("Playback")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Audio Listener Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Audio"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("listener"), 30));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Identifies the owning object as the scene's spatial-audio listener."));
   dynamic::addClass(

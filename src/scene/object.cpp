@@ -3,6 +3,7 @@
 /// @brief Registers the Object prototype and implements object's
 ///        component/child helpers, world_transform(), and link_parents().
 #include "src/scene/object.hpp"
+#include "src/editor/editor_icons.hpp"
 #include "src/scene/ref_param.hpp"
 
 #include "src/scene/layer.hpp"
@@ -261,6 +262,7 @@ void register_object() {
                             "changed. Returns the 3x2 matrix as \"m00\"/\"m01\"/\"m10\"/\"m11\"/\"tx\"/"
                             "\"ty\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Object"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("object")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A scene graph entity: components plus nested children."));
   // "Object" is itself one of the Hierarchy window's "Create" picker
   // entries (the plain base type) -- every entry needs a Category to sort

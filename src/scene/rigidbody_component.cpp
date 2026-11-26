@@ -3,6 +3,7 @@
 /// @brief Registers the RigidbodyComponent prototype and implements
 ///        rigidbody_component's velocity/impulse command setters.
 #include "src/scene/rigidbody_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
 
@@ -180,6 +181,8 @@ void register_rigidbody_component() {
           attr<Description>("Request a one-shot linear impulse, applied on the next physics tick. "
                             "Params: \"x\" (float), \"y\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Rigidbody Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Physics"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("rigidbody"), 40));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Configures a Box2D rigid body + collider for the owning object, simulated "
                         "by physics_manager."));

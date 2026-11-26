@@ -2,6 +2,7 @@
 /// @file particle_attractor_component.cpp
 /// @brief Registers the ParticleAttractorComponent prototype.
 #include "src/particle/particle_attractor_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
 
@@ -40,6 +41,8 @@ void register_particle_attractor_component() {
                             "Ignored for \"Point\"."),
           attr<Category>("Attraction")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Attractor Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("attractor"), 80));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Attracts or repels every live particle within its falloff radius, applied "
                         "by particle_manager each tick."));

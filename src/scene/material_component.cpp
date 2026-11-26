@@ -3,6 +3,7 @@
 /// @brief Registers the MaterialComponent prototype and implements
 ///        material_component's cached asset resolution.
 #include "src/scene/material_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
 
@@ -43,6 +44,8 @@ void register_material_component() {
           attr<Description>("Set the material lookup name and invalidate the cached resolved material. "
                             "Params: \"name\" (string).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Material Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("material"), 5));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("References a material_asset by name."));
   dynamic::addClass(
       "genie"_key,

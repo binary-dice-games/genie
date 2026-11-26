@@ -3,6 +3,7 @@
 /// @brief Registers the AnimatedMeshComponent prototype and implements its
 ///        cached atlas resolution.
 #include "src/scene/animated_mesh_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
 
@@ -106,6 +107,8 @@ void register_animated_mesh_component() {
           attr<Category>("Appearance"),
           attr<ColorField>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animated Mesh Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Animation"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("animation"), 60));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Plays back a texture-atlas animation (selected animation + frame rate + "
                         "loop/iterations) over the owning object's mesh. Fires on_animation_start/"

@@ -3,6 +3,7 @@
 /// @brief Registers the AudioSourceComponent prototype and implements
 ///        audio_source's cached asset resolution and play/pause/stop.
 #include "src/scene/audio_source.hpp"
+#include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
 
@@ -147,6 +148,8 @@ void register_audio_source() {
           attr<DisplayName>("stop"),
           attr<Description>("Stop playback.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Audio Source Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Audio"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("audio_source"), 45));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Plays a sound_asset spatialized at the owning object's world position."));
   dynamic::addClass(

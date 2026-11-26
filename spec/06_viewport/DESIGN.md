@@ -28,7 +28,13 @@ from a `"wish"`-namespace class.
   `spec/02_math/DESIGN.md`) — world-space camera center.
 - `"camera_zoom"` (`float`, default `1.0`).
 - `"width"`, `"height"` (`int32_t`) — viewport size in pixels, same
-  convention as `Image`.
+  convention as `Image`. A **negative** value is fill mode: that axis takes
+  the remaining content region of the enclosing window each frame
+  (`resolve_viewport_size()`, `genie_ui_renderer.hpp`), so the editor's
+  docked Scene panel follows its panel size; `0` still reserves nothing.
+  The size actually rendered is published back as `"__view_width"`/
+  `"__view_height"` (render-thread write-back, read by the editor's Frame
+  Selected); render targets are re-requested at that size every frame.
 - `"gamma"` (`float`, default `1.0`) — a flat per-channel brightness
   post-process multiply applied at composite time (`spec/07_rendering/DESIGN.md`).
 - `"render_mode"` (`key_t`) — `"Forward"_key` or `"Deferred"_key`

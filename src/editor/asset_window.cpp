@@ -3,6 +3,8 @@
 /// @brief Implementation of the AssetWindow form.
 #include "src/editor/asset_window.hpp"
 
+#include "src/editor/editor_icons.hpp"
+
 #include "src/server/genie_context.hpp"
 
 #include "src/rmi/shared/ids.hpp"
@@ -64,8 +66,12 @@ bool has_suffix(const std::string& s, const std::string& suffix) {
 }
 
 bool under_embedded_resource_dir(const std::string& rel_path) {
-  return rel_path == kEmbeddedResourceDirName ||
-         rel_path.rfind(std::string(kEmbeddedResourceDirName) + "/", 0) == 0;
+  // wish's own embedded resources (res/) and genie's editor icons (genie/,
+  // editor_icons.hpp) are engine-internal, never user assets.
+  for (const char* dir : {static_cast<const char*>(kEmbeddedResourceDirName), static_cast<const char*>(kGenieIconDir)})
+    if (rel_path == dir || rel_path.rfind(std::string(dir) + "/", 0) == 0)
+      return true;
+  return false;
 }
 
 std::string extension_of(const std::string& filename) {

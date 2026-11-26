@@ -3,6 +3,7 @@
 /// @brief Registers the ParticleEmitterComponent prototype and implements
 ///        its cached atlas resolution.
 #include "src/particle/particle_emitter_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
 
@@ -224,6 +225,8 @@ void register_particle_emitter_component() {
                             "collision."),
           attr<Category>("Collision")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Emitter Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("particles"), 85));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Spawns particles at this object's world position, simulated by "
                         "particle_manager."));

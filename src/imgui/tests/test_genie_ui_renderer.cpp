@@ -800,3 +800,29 @@ TEST_F(RenderViewportTest, TextComponentWithEmptyTextDrawsNothing) {
 
   sa.stop();
 }
+
+// Fill mode (spec/06_viewport/DESIGN.md "Fields"): a negative width/height
+// renders at the enclosing window's remaining content region, and publishes
+// that size back as __view_width/__view_height.
+TEST_F(RenderViewportTest, NegativeSizeFillsTheWindowContentRegion) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+
+  auto vp = make_viewport(-1, -1);
+  mock_scene_renderer renderer;
+  ImVec2 avail{};
+  ImGui::SetNextWindowPos(ImVec2(0, 0));
+  ImGui::SetNextWindowSize(ImVec2(400, 300));
+  in_frame([&] {
+    avail = ImGui::GetContentRegionAvail();
+    genie::render_viewport(renderer, *vp, *gs);
+  });
+  ASSERT_TRUE(renderer.flushed);
+  EXPECT_EQ(renderer.flushed_w, static_cast<int>(avail.x));
+  EXPECT_EQ(renderer.flushed_h, static_cast<int>(avail.y));
+  EXPECT_EQ((*vp)["__view_width"_key].as<int32_t>(), static_cast<int32_t>(avail.x));
+  EXPECT_EQ((*vp)["__view_height"_key].as<int32_t>(), static_cast<int32_t>(avail.y));
+  sa.stop();
+}

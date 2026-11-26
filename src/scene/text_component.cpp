@@ -3,6 +3,7 @@
 /// @brief Registers the TextComponent prototype and implements
 ///        text_component's local box and cached font resolution.
 #include "src/scene/text_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
 
@@ -84,6 +85,8 @@ void register_text_component() {
           attr<Description>("Set the font lookup name and invalidate the cached resolved font. Params: "
                             "\"name\" (string).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Text Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("text"), 75));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A world-space text label: a box, a string, a tint, and a font reference."));
   dynamic::addClass(

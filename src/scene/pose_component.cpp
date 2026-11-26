@@ -3,6 +3,7 @@
 /// @brief Registers the PoseComponent prototype and implements
 ///        pose_component::local_transform().
 #include "src/scene/pose_component.hpp"
+#include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
@@ -108,6 +109,8 @@ void register_pose_component() {
           attr<Description>("Set local scale and mark the owning layer's affected mesh cells dirty. "
                             "Params: \"x\" (float), \"y\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Pose Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Transform"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("pose")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Local position, rotation, and scale."));
   dynamic::addClass(
       "genie"_key,

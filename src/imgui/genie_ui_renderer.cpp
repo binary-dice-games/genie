@@ -2250,6 +2250,30 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   });
 }
 
+std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) {
+  int32_t width = node.get_as<int32_t>("width"_key, 0);
+  int32_t height = node.get_as<int32_t>("height"_key, 0);
+  if (width < 0 || height < 0) {
+    // Fill mode (spec/06_viewport/DESIGN.md "Fields"): a negative axis takes
+    // whatever content region is left in the enclosing window, so a docked
+    // Scene panel's viewport follows the panel's size.
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    if (width < 0)
+      width = std::max(0, static_cast<int32_t>(avail.x));
+    if (height < 0)
+      height = std::max(0, static_cast<int32_t>(avail.y));
+  }
+  // Published for server-side consumers that need the on-screen size (e.g.
+  // the editor's Frame Selected), the same render-thread write-back wish's
+  // own widgets use for user-driven state (render_tree_node()'s "open").
+  auto& mut = const_cast<wish::ui_element&>(node);
+  if (mut.get_as<int32_t>("__view_width"_key, -1) != width)
+    mut["__view_width"_key] = width;
+  if (mut.get_as<int32_t>("__view_height"_key, -1) != height)
+    mut["__view_height"_key] = height;
+  return {width, height};
+}
+
 void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   auto mode = node.get_as<key_t>("render_mode"_key, "Forward"_key);
   if (mode.id == "Deferred"_key.id) {
@@ -2260,8 +2284,7 @@ void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, cons
 }
 
 void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
-  int32_t width = node.get_as<int32_t>("width"_key, 0);
-  int32_t height = node.get_as<int32_t>("height"_key, 0);
+  auto [width, height] = resolve_viewport_size(node);
 
   auto reserve = [&] {
     if (width > 0 && height > 0)
@@ -2503,8 +2526,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
 #if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
 
 void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
-  int32_t width = node.get_as<int32_t>("width"_key, 0);
-  int32_t height = node.get_as<int32_t>("height"_key, 0);
+  auto [width, height] = resolve_viewport_size(node);
 
   auto reserve = [&] {
     if (width > 0 && height > 0)
@@ -2906,8 +2928,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 // web_gbuffer_shaders.hpp -- keeps glslc off the default build's dependency
 // list entirely (spec/07_rendering/DESIGN.md's "Deferred pipeline" section).
 void render_viewport_deferred(wish::imgui_renderer&, const wish::ui_element& node, const wish::context&) {
-  int32_t width = node.get_as<int32_t>("width"_key, 0);
-  int32_t height = node.get_as<int32_t>("height"_key, 0);
+  auto [width, height] = resolve_viewport_size(node);
   if (width > 0 && height > 0)
     ImGui::Dummy(ImVec2(float(width), float(height)));
 }

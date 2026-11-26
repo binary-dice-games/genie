@@ -3,6 +3,7 @@
 /// @brief Registers the Scene prototype and implements scene's layer
 ///        collection and render-order cache.
 #include "src/scene/scene.hpp"
+#include "src/editor/editor_icons.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/ref_param.hpp"
@@ -284,6 +285,7 @@ void register_scene() {
                             "\"id\" field. Params: \"id\" (key_t). Returns \"object\" (object, a "
                             "non-owning reference -- do not retain past this call), absent if unknown.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Scene"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("scene")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("The top-level scene graph root."));
   dynamic::addClass("genie"_key, std::move(proto), key_t{0U}, dynamic::make_factory<scene>("genie"_key, "Scene"_key));
 }

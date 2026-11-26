@@ -3,6 +3,8 @@
 /// @brief Implementation of genie::server.
 #include "src/server/genie_server.hpp"
 
+#include "src/editor/editor_icons.hpp"
+
 #include "src/server/genie_registry.hpp"
 
 #include <memory>
@@ -111,6 +113,8 @@ void server::on_session_created(wish::context& s) {
       sync_ctx = it->second;
   }
   static_cast<context&>(s).attach_managers(sync_ctx);
+  // The editor's icon set (spec/21_editor_ux/DESIGN.md section 9.2).
+  install_editor_icons(s.resource_dir);
 }
 
 bison::dynamic_ptr server::on_create_object(
