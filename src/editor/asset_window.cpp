@@ -492,7 +492,8 @@ void asset_window::rebuild_view(context& gs) {
   children->clear();
   const std::string grid_base = internal_root_key_ + ".vbox.body.files.grid";
   const int32_t tile = std::clamp(tile_size_, 24, 256);
-  const size_t caption_chars = static_cast<size_t>(std::max(6, (tile + 12) / 7));
+  // ~9 px per glyph at the default font size keeps a caption inside its cell.
+  const size_t caption_chars = static_cast<size_t>(std::max(5, (tile + 4) / 9));
   int32_t ti = 0;
   auto add_tile = [&](wish::ui_element_ptr thumb, const std::string& caption_text, const std::string& tooltip,
                       const std::string& tile_path) {
