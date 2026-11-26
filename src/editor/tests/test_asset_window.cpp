@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include "src/editor/asset_window.hpp"
+#include "src/editor/editor_icons.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
@@ -71,17 +72,17 @@ class AssetWindowTest : public test::GenieSessionTest {
     h->second->on_event(id, event_name, std::move(payload));
   }
 
-  // Number of tiles currently in the grid -- counts every ui_objects entry
-  // under "<root>.vbox.grid.row<N>" ending in ".thumb", independent of row/
-  // column position (robust to kTilesPerRow changing).
+  // Number of file tiles in the current view -- every ".thumb" under the
+  // wrapping grid that isn't a folder (folder tiles are Buttons).
   size_t tile_count() const {
-    std::string prefix = root_ + ".vbox.grid.row";
+    std::string prefix = root_ + ".vbox.body.files.grid.t";
     std::string suffix = ".thumb";
     size_t n = 0;
     for (const auto& [path, elem] : ctx_->ui_objects) {
       if (!elem || path.rfind(prefix, 0) != 0)
         continue;
-      if (path.size() >= suffix.size() && path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0)
+      if (path.size() >= suffix.size() && path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0 &&
+          elem->class_key() != "Button"_key)
         ++n;
     }
     return n;
@@ -97,13 +98,30 @@ class AssetWindowTest : public test::GenieSessionTest {
         continue;
       if (path.compare(path.size() - caption_suffix.size(), caption_suffix.size(), caption_suffix) != 0)
         continue;
-      if (elem->get_as<std::string>("text"_key, "") != filename)
+      // Long captions are ellipsized; the tooltip keeps the full path.
+      const std::string tip = elem->get_as<std::string>("tooltip"_key, "");
+      const bool tip_matches = tip.size() >= filename.size() &&
+          tip.compare(tip.size() - filename.size(), filename.size(), filename) == 0 &&
+          (tip.size() == filename.size() || tip[tip.size() - filename.size() - 1] == '/');
+      if (elem->get_as<std::string>("text"_key, "") != filename && !tip_matches)
         continue;
       std::string thumb_path = path.substr(0, path.size() - caption_suffix.size()) + ".thumb";
       auto it = ctx_->ui_objects.find(thumb_path);
       return it != ctx_->ui_objects.end() ? it->second : wish::ui_element_ptr{};
     }
     return {};
+  }
+
+  // Navigates the tile view into @p folder via its folder tile (or the
+  // breadcrumb/tree, which share the same handler).
+  void open_folder(const std::string& folder) {
+    for (const auto& [path, elem] : ctx_->ui_objects)
+      if (path.rfind(root_ + ".vbox.body.files.grid.t", 0) == 0 && elem->class_key() == "Button"_key &&
+          elem->get_as<std::string>("tooltip"_key, "") == folder) {
+        fire(path.substr(root_.size() + 1), "clicked"_key);
+        return;
+      }
+    ADD_FAILURE() << "no folder tile for " << folder;
   }
 
   std::optional<proxy_t> proxy_;
@@ -118,7 +136,10 @@ TEST_F(AssetWindowTest, InstantiationBuildsExpectedWindowTree) {
   instantiate_window();
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox"));
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_refresh"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.grid"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.search"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.body.folders"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.body.files.grid"));
+  EXPECT_EQ(ctx_->ui_objects.at(root_ + ".vbox.body.files.grid")->class_key(), "WrapLayout"_key);
 }
 
 TEST_F(AssetWindowTest, EmptyResourceDirShowsNoTiles) {
@@ -146,6 +167,8 @@ TEST_F(AssetWindowTest, RefreshButtonRescansAfterAFileIsAddedLater) {
 TEST_F(AssetWindowTest, FilesUnderSubdirectoriesAreFoundToo) {
   write_file("textures/nested.png");
   instantiate_window();
+  EXPECT_EQ(tile_count(), 0u) << "the root shows the textures folder, not its files";
+  open_folder("textures");
   EXPECT_EQ(tile_count(), 1u);
   EXPECT_TRUE(find_thumb_for("nested.png"));
 }
@@ -179,8 +202,9 @@ TEST_F(AssetWindowTest, GenericIconIsUsedWhenNoThumbnailIsAvailable) {
 
   auto thumb = find_thumb_for("data.bin");
   ASSERT_TRUE(thumb);
-  EXPECT_EQ(thumb->as<bison::key_t>(dynamic::CLASS), "Button"_key);
-  EXPECT_EQ(thumb->get_as<std::string>("label"_key, ""), "bin");
+  // The file type's icon, tinted (no thumbnail of its own).
+  EXPECT_EQ(thumb->as<bison::key_t>(dynamic::CLASS), "Image"_key);
+  EXPECT_EQ(thumb->get_as<std::string>("src"_key, ""), genie::wish_icon("file"));
 }
 
 TEST_F(AssetWindowTest, ThumbnailSidecarFilesAreNeverListedAsTheirOwnRow) {
@@ -213,6 +237,55 @@ TEST_F(AssetWindowTest, NonImageFileTileCarriesNoDragType) {
   EXPECT_EQ(thumb->get_as<std::string>("drag_type"_key, ""), "");
 }
 
+// ── Folders, search, tile size ───────────────────────────────────────────────
+
+TEST_F(AssetWindowTest, FoldersNavigateAndTheBreadcrumbLeadsBack) {
+  write_file("top.png");
+  write_file("sub/nested.png");
+  instantiate_window();
+  EXPECT_TRUE(find_thumb_for("top.png"));
+  EXPECT_FALSE(find_thumb_for("nested.png")) << "only the current folder's files";
+
+  open_folder("sub");
+  EXPECT_TRUE(find_thumb_for("nested.png"));
+  EXPECT_FALSE(find_thumb_for("top.png"));
+  // Breadcrumb: Assets > sub; its first crumb goes back to the root.
+  fire("vbox.toolbar.crumbs.c0", "clicked"_key);
+  EXPECT_TRUE(find_thumb_for("top.png"));
+}
+
+TEST_F(AssetWindowTest, SearchListsMatchesFromEveryFolder) {
+  write_file("a/hero.png");
+  write_file("b/hero_back.png");
+  write_file("b/villain.png");
+  instantiate_window();
+  dynamic payload;
+  payload["value"_key] = std::string{"HERO"};
+  fire("vbox.toolbar.search", "changed"_key, std::move(payload));
+  EXPECT_EQ(tile_count(), 2u);
+  EXPECT_TRUE(find_thumb_for("hero_back.png"));
+}
+
+TEST_F(AssetWindowTest, TileSizeSliderResizesThumbnails) {
+  write_file("tex.png");
+  instantiate_window();
+  dynamic payload;
+  payload["value"_key] = int32_t{100};
+  fire("vbox.toolbar.size", "changed"_key, std::move(payload));
+  auto thumb = find_thumb_for("tex.png");
+  ASSERT_TRUE(thumb);
+  EXPECT_EQ(thumb->get_as<int32_t>("width"_key, 0), 100);
+}
+
+TEST_F(AssetWindowTest, EngineIconFoldersAreNotListed) {
+  write_file("genie/icons/light.png");
+  write_file("res/icons/x.png");
+  instantiate_window();
+  for (const auto& [path, elem] : ctx_->ui_objects)
+    if (path.rfind(root_ + ".vbox.body.folders", 0) == 0)
+      EXPECT_NE(elem->get_as<std::string>("label"_key, ""), "genie");
+}
+
 // ── Stamped-widget concrete type ─────────────────────────────────────────────
 
 // A dynamically stamped "HorizontalLayout" row must be a real
@@ -221,13 +294,13 @@ TEST_F(AssetWindowTest, NonImageFileTileCarriesNoDragType) {
 // node to ui_horizontal_layout and reads a member off it (align_field_),
 // which is an out-of-bounds read -- and a hard crash -- on a plain
 // ui_element. Regression test for that segfault on the first frame.
-TEST_F(AssetWindowTest, StampedRowIsARealHorizontalLayout) {
+TEST_F(AssetWindowTest, StampedTileIsARealVerticalLayoutWithAWidth) {
   write_file("tex.png");
   instantiate_window();
 
-  auto it = ctx_->ui_objects.find(root_ + ".vbox.grid.row0");
+  auto it = ctx_->ui_objects.find(root_ + ".vbox.body.files.grid.t0");
   ASSERT_NE(it, ctx_->ui_objects.end());
   ASSERT_TRUE(it->second);
-  EXPECT_EQ(it->second->as<bison::key_t>(dynamic::CLASS), "HorizontalLayout"_key);
-  EXPECT_NE(dynamic_cast<wish::ui_horizontal_layout*>(it->second.get()), nullptr);
+  EXPECT_EQ(it->second->as<bison::key_t>(dynamic::CLASS), "VerticalLayout"_key);
+  EXPECT_GT(it->second->get_as<float>("width"_key, 0.0f), 0.0f) << "WrapLayout needs each tile's width";
 }
