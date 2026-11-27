@@ -11,7 +11,7 @@ Every step keeps the native build, the `wasm` preset and all existing tests
 green. Every step that adds C++ also adds GoogleTest coverage in
 `genie_scripting_tests`.
 
-## Step 1: Vendor PocketPy and build it everywhere [done, deviated: pinned v2.2.0; genie-owned CMake target; audit in DESIGN 5.1. Native done; wasm see Step 12]
+## Step 1: Vendor PocketPy and build it everywhere [done, deviated: pinned v2.2.0; genie-owned CMake target; audit in DESIGN 5.1; native and wasm (Emscripten) builds]
 
 **Goal:** a PocketPy VM can be created, run a string and be destroyed,
 natively and in the wasm build.
@@ -231,7 +231,7 @@ undo/redo; `HotReload.KeepsMatchingAttributes`;
 `HotReload.CompileErrorKeepsOldModule`; an automation test that drags a
 script tile onto an object and sees a new slot in the Inspector tree.
 
-## Step 12: Demo, docs and wasm end to end [done: demo scripts in the genie app, docs/scripting.md; wasm: see the result line below]
+## Step 12: Demo, docs and wasm end to end [done, deviated: demo is spinner/bobber/clicker/status instead of door/movement/coin; verified by hand-driven screenshots (native web_deferred --game incl. clicks; wasm genie.html?game=true in headless Chromium, frame counter and motion advancing, no page errors) rather than committed automation tests; genie_scripting_tests pass as wasm under Node]
 
 **Goal:** the feature is usable and documented.
 
