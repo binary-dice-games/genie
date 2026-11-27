@@ -84,6 +84,7 @@ void register_pose_component() {
                             "depth_texture, letting overlapping quads interleave correctly via "
                             "a real depth test instead of draw order."),
           attr<Category>("Transform"),
+          attr<Step>(0.1),
           attr<Order>(3)});
   proto->addMethod(
       "set_position"_rkey,

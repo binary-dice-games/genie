@@ -769,6 +769,60 @@ TEST_F(InspectorWindowTest, PoseFieldsAreOrderedWithVectorAndAngleEditors) {
   EXPECT_EQ(rotation->class_key(), "DragFloat"_key) << "edited in degrees";
 }
 
+// The Inspector shows rotation in degrees; the stored value must be radians.
+TEST_F(InspectorWindowTest, EditingRotationInDegreesStoresRadians) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  auto rotation = find_component_field_widget("PoseComponent"_key, "Rotation");
+  ASSERT_TRUE(rotation);
+  dynamic payload;
+  payload["value"_key] = 90.0f;
+  fire_on(rotation, "changed"_key, std::move(payload));
+  auto* pose = genie::resolve_object(*ctx_, ref)->find_component("PoseComponent"_key);
+  ASSERT_NE(pose, nullptr);
+  EXPECT_NEAR(pose->get_as<float>("rotation"_key, 0.0f), 1.5707964f, 1e-4f);
+}
+
+// Components built through instantiate() (the demo client, RMI, scripts) do not
+// necessarily carry the prototype's attributes on their own fields; the degree
+// conversion must not depend on them.
+TEST_F(InspectorWindowTest, RotationDegreesConvertForAnInstantiatedComponent) {
+  auto ref = create_object("A");
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  obj->set_component("PoseComponent"_key, dynamic::instantiate<genie::component>("genie"_key, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  auto rotation = find_component_field_widget("PoseComponent"_key, "Rotation");
+  ASSERT_TRUE(rotation);
+  dynamic payload;
+  payload["value"_key] = 180.0f;
+  fire_on(rotation, "changed"_key, std::move(payload));
+  auto* pose = genie::resolve_object(*ctx_, ref)->find_component("PoseComponent"_key);
+  EXPECT_NEAR(pose->get_as<float>("rotation"_key, 0.0f), 3.1415927f, 1e-4f);
+}
+
+TEST_F(InspectorWindowTest, FloatFieldsAreDragWidgetsConfiguredByReflection) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TextComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  auto depth = find_component_field_widget("PoseComponent"_key, "Depth");
+  ASSERT_TRUE(depth);
+  EXPECT_EQ(depth->class_key(), "DragFloat"_key);
+  EXPECT_FLOAT_EQ(depth->get_as<float>("speed"_key, 0.0f), 0.1f); // Step(0.1)
+  auto size = find_component_field_widget("TextComponent"_key, "Font Size");
+  ASSERT_TRUE(size);
+  EXPECT_EQ(size->class_key(), "DragFloat"_key);
+  EXPECT_FLOAT_EQ(size->get_as<float>("max"_key, 0.0f), 10000.0f); // Range
+  auto text = find_component_field_widget("TextComponent"_key, "Text");
+  ASSERT_TRUE(text);
+  EXPECT_TRUE(text->get_as<bool>("multiline"_key, false));
+}
+
 // ── Selection tracking (deselect / removed-elsewhere) ────────────────────────
 
 TEST_F(InspectorWindowTest, ClearingSelectionResetsToThePlaceholder) {

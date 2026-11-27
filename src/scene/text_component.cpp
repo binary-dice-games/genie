@@ -51,6 +51,8 @@ void register_text_component() {
           float{0.0f},
           attr<DisplayName>("Width"),
           attr<Description>("World-space width of the text box."),
+          attr<Range>(0.0, 100000.0),
+          attr<Step>(1.0),
           attr<Category>("Geometry")});
   proto->addField(
       "height"_rkey,
@@ -58,6 +60,8 @@ void register_text_component() {
           float{0.0f},
           attr<DisplayName>("Height"),
           attr<Description>("World-space height of the text box."),
+          attr<Range>(0.0, 100000.0),
+          attr<Step>(1.0),
           attr<Category>("Geometry")});
   proto->addField(
       "text"_rkey,
@@ -65,13 +69,16 @@ void register_text_component() {
           std::string{""},
           attr<DisplayName>("Text"),
           attr<Description>("The string to render."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          attr<Multiline>(4)});
   proto->addField(
       "font_size"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Font Size"),
           attr<Description>("Glyph size in world units (0 = the font asset's own size)."),
+          attr<Range>(0.0, 10000.0),
+          attr<Step>(0.5),
           attr<Category>("Content")});
   proto->addField(
       "font_name"_rkey,
