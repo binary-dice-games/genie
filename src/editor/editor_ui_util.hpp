@@ -60,6 +60,10 @@ class stamped_elements {
     bison::key_t id = bison::rmi::shared::generate_id();
     c.put_object(id, elem);
     elem[bison::key_t{bison::hash("__wish_id")}] = id;
+    // ImGui keys a widget by "__path__" (else the fresh per-stamp "__wish_id"):
+    // a path that is the same across rebuilds keeps widget identity, so a
+    // press or drag in progress survives the rebuild the click itself triggers.
+    elem[bison::key_t{bison::hash("__path__")}] = path;
     ids_.push_back(id);
     s.ui_objects[path] = elem;
     paths_.push_back(path);

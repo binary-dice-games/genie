@@ -384,6 +384,11 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
       continue;
     std::string path = base + ".rows." + std::to_string(i);
     auto node = tree_elements_.stamp(c, gs, "TreeNode"_key, path);
+    // ImGui identifies a widget by its "__path__" (else the fresh per-rebuild
+    // "__wish_id"). Selecting a row rebuilds the tree on the very press that
+    // starts a drag; a stable id keeps the pressed row the same widget, so the
+    // drag survives the rebuild.
+    node["__path__"_key] = path;
     row.node = node;
     node["label"_key] = row.name.empty() ? std::string{"(unnamed)"} : row.name;
     node["icon"_key] = row.icon;

@@ -728,3 +728,22 @@ TEST_F(HierarchyWindowTest, DroppingOnABottomEdgeReordersAsAFollowingSibling) {
   drop_onto_row(3, ids[0], 0.9f);
   EXPECT_EQ(row_names(*ctx_, root_, 4), (std::vector<std::string>{"B", "C", "A"}));
 }
+
+// ImGui identifies a widget by "__path__"; rows (and their ancestors) must keep
+// the same one across tree rebuilds or a mouse press/drag in progress is lost
+// when its own click rebuilds the tree.
+TEST_F(HierarchyWindowTest, RowIdentityIsStableAcrossRebuilds) {
+  click_create();
+  auto path_of = [&](const std::string& rel) {
+    auto it = ctx_->ui_objects.find(root_ + "." + rel);
+    return it == ctx_->ui_objects.end() ? std::string{} : it->second->get_as<std::string>("__path__"_key, std::string{});
+  };
+  const std::string row = path_of("vbox.tree.rows.1");
+  const std::string root_node = path_of("vbox.tree.scene");
+  ASSERT_FALSE(row.empty());
+  ASSERT_FALSE(root_node.empty());
+  refresh_tree();
+  EXPECT_EQ(path_of("vbox.tree.rows.1"), row);
+  EXPECT_EQ(path_of("vbox.tree.scene"), root_node);
+}
+
