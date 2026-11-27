@@ -7,6 +7,7 @@
 #include "src/scene/component.hpp"
 #include "src/scene/object.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>

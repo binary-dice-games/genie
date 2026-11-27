@@ -22,13 +22,13 @@
 #include "src/server/scene_manager.hpp"
 
 #include "context/context.hpp"
+#include "src/rmi/shared/ids.hpp"
 
 #include <gtest/gtest.h>
 
 #include <atomic>
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <thread>
 
 using namespace bdg::bison;
@@ -44,12 +44,10 @@ class ScriptManagerTest : public ::testing::Test {
  protected:
   void SetUp() override {
     genie::register_engine_classes();
-    // Random base: parallel test processes must not share a resource dir.
-    static std::atomic<uint32_t> next_id{std::random_device{}() | 0x40000000u};
+    // A fresh id per fixture: resource_dir is /tmp/wish_<id>, and parallel
+    // test processes must not share it.
     sync_ = std::make_shared<wish::sync_context>(
-        std::in_place,
-        std::make_unique<wish::context>(
-            bdg::bison::key_t{next_id.fetch_add(1)}));
+        std::in_place, std::make_unique<wish::context>(bdg::bison::rmi::shared::generate_id()));
     res_ = wish::context_wlock {
       *sync_
     } -> resource_dir;
