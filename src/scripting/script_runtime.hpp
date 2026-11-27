@@ -93,6 +93,13 @@ class script_runtime {
   /// @brief Recompile @p script (or every script when empty) next tick.
   void reload(const std::string& script);
 
+  /// @brief Whether any live script defines on_click/on_pointer_enter/
+  ///        on_pointer_exit (so the Viewport needs to pick at all).
+  bool any_pointer_listeners();
+  /// @brief Whether a script on object @p object_id defines a pointer
+  ///        callback (pointer picking candidates, DESIGN 8.6).
+  bool wants_pointer_events(std::uint32_t object_id);
+
   /// @brief The session VM, or null before scripts first ran.
   std::shared_ptr<script_vm> vm();
 

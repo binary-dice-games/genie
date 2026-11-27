@@ -16,6 +16,7 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -31,6 +32,7 @@ class object;
 class material_asset;
 class animated_mesh_component;
 class particle_emitter_component;
+class script_component;
 
 /**
  * @brief Shows every component attached to the currently selected object
@@ -324,6 +326,29 @@ class inspector_window : public wish::form {
   };
   /// Every `AssetRef` slot of the last rebuild, keyed by `__wish_id`.
   std::unordered_map<bison::key_t, asset_ref_binding, bison::key_t, bison::key_t> asset_ref_widgets_;
+
+  /// @brief One script slot's parameter table (spec/23_scripting/DESIGN.md
+  ///        section 11): an `object_inspector` over a view built from the
+  ///        script's declared parameter schema overlaid with the slot's
+  ///        saved values, plus its "enabled"/"class_name" fields. Edits
+  ///        commit as one `set_field_command` replacing `"slots"`.
+  struct script_slot_section {
+    int32_t slot = 0;
+    std::shared_ptr<wish::object_inspector> inspector;
+  };
+  std::vector<script_slot_section> script_sections_;
+  /// Script drop slot wish id -> slot index (-1: the "add script" slot).
+  std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> script_drop_widgets_;
+  /// "Remove script" menu item wish id -> slot index.
+  std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> script_remove_widgets_;
+  void build_script_slots(context& gs, const std::string& base_path, script_component& comp,
+                          bison::dynamic_ptr& section_children, int32_t& idx, bison::dynamic_ptr& menu_items,
+                          int32_t& menu_idx);
+  /// @brief Commit @p mutate applied to a copy of the selected object's
+  ///        script slots, as one undoable edit.
+  void commit_script_slots(context& gs, const std::function<void(bison::dynamic& slots)>& mutate);
+  void on_script_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  void on_script_param_changed(context& gs, int32_t slot, const wish::object_inspector::field_edit& edit);
   /// The "open in Inspector" button beside each assigned asset slot, keyed by
   /// `__wish_id`: (asset class, asset path) to `editor_manager::select_asset()`.
   std::unordered_map<bison::key_t, std::pair<std::string, std::string>, bison::key_t, bison::key_t>

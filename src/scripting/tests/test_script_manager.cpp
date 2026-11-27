@@ -26,6 +26,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <random>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -43,7 +44,8 @@ class ScriptManagerTest : public ::testing::Test {
  protected:
   void SetUp() override {
     genie::register_engine_classes();
-    static std::atomic<uint32_t> next_id{9000};
+    // Random base: parallel test processes must not share a resource dir.
+    static std::atomic<uint32_t> next_id{std::random_device{}() | 0x40000000u};
     sync_ = std::make_shared<wish::sync_context>(std::in_place,
                                                  std::make_unique<wish::context>(bdg::bison::key_t{next_id.fetch_add(1)}));
     res_ = wish::context_wlock{*sync_}->resource_dir;
@@ -522,6 +524,38 @@ class Scorer(Behaviour):
   frames(2);
   EXPECT_EQ(var<int32_t>(*hud, "score"), 42);
   EXPECT_EQ(cpp_seen, 1);
+}
+
+TEST_F(ScriptManagerTest, PointerEventsReachOnlyListeningScripts) {
+  write("scripts/button.py", R"(
+from genie import Behaviour
+class Button(Behaviour):
+    def on_create(self):
+        self.clicks = 0
+        self.hovered = False
+    def on_click(self, event):
+        self.clicks += 1
+        self.button = event['button']
+    def on_pointer_enter(self, event):
+        self.hovered = True
+)");
+  write("scripts/plain.py", "from genie import Behaviour\nclass Plain(Behaviour):\n    pass\n");
+  auto button = add_object("Button", 0, 0, {"scripts/button.py"});
+  auto plain = add_object("Plain", 0, 0, {"scripts/plain.py"});
+  frames(1);
+  auto* rt = scripts_->runtime();
+  EXPECT_TRUE(rt->any_pointer_listeners());
+  EXPECT_TRUE(rt->wants_pointer_events(button->id().id));
+  EXPECT_FALSE(rt->wants_pointer_events(plain->id().id));
+  // What the Viewport publishes (genie_ui_renderer.cpp publish_pointer_events()).
+  auto params = std::make_shared<dynamic>();
+  (*params)["button"_rkey] = int32_t{1};
+  events_->send("pointer_enter"_key, button->id(), dynamic_ptr{params});
+  events_->send("pointer_click"_key, button->id(), dynamic_ptr{params});
+  frames(1);
+  EXPECT_EQ(var<int32_t>(*button, "clicks"), 1);
+  EXPECT_EQ(var<int32_t>(*button, "button"), 1);
+  EXPECT_TRUE(var<bool>(*button, "hovered"));
 }
 
 // ── Coroutines (DESIGN 8.3) ──────────────────────────────────────────────────

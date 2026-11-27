@@ -25,7 +25,9 @@ namespace bdg::genie {
  *    `"<i>"`, holding `"script"` (asset path), `"class_name"` (optional
  *    Behaviour subclass name), `"enabled"` (`bool`) and `"params"` (a nested
  *    dynamic of declared parameter values, persisted with the scene).
- *  - `"slot_count"` (`int32_t`).
+ *    Slots are the consecutive non-null entries `"0"`, `"1"`, ...: there is
+ *    no separate count field, so replacing `"slots"` with an edited copy
+ *    (`clone_slots()`) is one complete, undoable editor edit.
  *
  * Holds only data (genie's components-hold-data rule): live script
  * instances are owned by `script_manager`, keyed by object id and slot.
@@ -42,6 +44,9 @@ class script_component : public component {
 
   /// @brief Number of slots.
   int32_t slot_count() const;
+
+  /// @brief Deep copy of `"slots"` (for an undoable whole-field edit).
+  bison::dynamic_ptr clone_slots() const;
 
   /// @brief Slot @p index, or null if out of range.
   bison::dynamic_ptr slot(int32_t index) const;

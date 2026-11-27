@@ -26,7 +26,18 @@ dynamic_ptr& slots_field(dynamic& self) {
 } // namespace
 
 int32_t script_component::slot_count() const {
-  return get_as<int32_t>("slot_count"_key, 0);
+  // Slots are the consecutive non-null entries "0", "1", ... (no separate
+  // count field, so replacing "slots" alone is one complete, undoable edit).
+  const auto* slots = findField<dynamic_ptr>("slots"_key);
+  if (!slots || !*slots)
+    return 0;
+  int32_t n = 0;
+  while (true) {
+    const auto* s = (*slots)->findField<dynamic_ptr>(slot_key(n));
+    if (!s || !*s)
+      return n;
+    ++n;
+  }
 }
 
 dynamic_ptr script_component::slot(int32_t index) const {
@@ -39,6 +50,16 @@ dynamic_ptr script_component::slot(int32_t index) const {
   return s ? *s : dynamic_ptr{nullptr};
 }
 
+dynamic_ptr script_component::clone_slots() const {
+  const auto* slots = findField<dynamic_ptr>("slots"_key);
+  auto copy = std::make_shared<dynamic>();
+  if (slots && *slots) {
+    for (int32_t i = 0; i < slot_count(); ++i)
+      (*copy)[slot_key(i)] = dynamic_ptr{std::make_shared<dynamic>(slot(i)->clone())};
+  }
+  return dynamic_ptr{copy};
+}
+
 int32_t script_component::add_slot(const std::string& script, const std::string& class_name) {
   int32_t index = slot_count();
   auto entry = std::make_shared<dynamic>();
@@ -47,7 +68,6 @@ int32_t script_component::add_slot(const std::string& script, const std::string&
   (*entry)["enabled"_key] = true;
   (*entry)["params"_key] = dynamic_ptr{std::make_shared<dynamic>()};
   (*slots_field(*this))[slot_key(index)] = dynamic_ptr{entry};
-  as<int32_t>("slot_count"_key) = index + 1;
   return index;
 }
 
@@ -59,7 +79,6 @@ void script_component::remove_slot(int32_t index) {
   for (int32_t i = index; i + 1 < count; ++i)
     slots[slot_key(i)] = slot(i + 1);
   slots[slot_key(count - 1)] = dynamic_ptr{nullptr};
-  as<int32_t>("slot_count"_key) = count - 1;
 }
 
 void script_component::set_enabled(int32_t index, bool enabled) {
@@ -83,9 +102,6 @@ void register_script_component() {
                   field{dynamic_ptr{std::make_shared<dynamic>()}, attr<DisplayName>("Scripts"),
                         attr<Description>("Script slots: \"<index>\" -> {script, class_name, enabled, params}."),
                         attr<Category>("Scripts"), attr<Hidden>()});
-  proto->addField("slot_count"_rkey,
-                  field{int32_t{0}, attr<DisplayName>("Script count"), attr<Description>("Number of script slots."),
-                        attr<Category>("Scripts"), attr<Hidden>(), attr<ScriptReadOnly>()});
   proto->addMethod(
       "add_slot"_rkey,
       method{[](dynamic& self, const dynamic& p) -> dynamic {
@@ -97,6 +113,14 @@ void register_script_component() {
              attr<DisplayName>("add_slot"), attr<ScriptArgs>(std::vector<std::string>{"script:str", "class_name:str"}),
              attr<Description>("Append a script slot. Params: \"script\" (asset path), optional \"class_name\". "
                                "Returns \"index\".")});
+  proto->addMethod(
+      "slot_count"_rkey,
+      method{[](dynamic& self, const dynamic&) -> dynamic {
+               dynamic result;
+               result["count"_key] = static_cast<script_component&>(self).slot_count();
+               return result;
+             },
+             attr<DisplayName>("slot_count"), attr<Description>("Number of script slots, as \"count\".")});
   proto->addMethod(
       "remove_slot"_rkey,
       method{[](dynamic& self, const dynamic& p) -> dynamic {

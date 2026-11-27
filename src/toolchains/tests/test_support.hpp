@@ -12,6 +12,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 
 namespace bdg::genie::toolchains::test {
@@ -71,8 +72,11 @@ class fake_toolchain : public toolchain {
 ///        repeated calls with the same label within one process.
 inline std::filesystem::path make_temp_dir(const std::string& label) {
   static std::atomic<uint64_t> counter{0};
+  // Unique per process too: ctest runs each test in its own process, in
+  // parallel, so a per-process counter alone would collide.
+  static const uint64_t process_tag = std::random_device{}();
   auto dir = std::filesystem::temp_directory_path() /
-      ("genie_toolchains_test_" + label + "_" +
+      ("genie_toolchains_test_" + label + "_" + std::to_string(process_tag) + "_" +
        std::to_string(counter.fetch_add(1)));
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);

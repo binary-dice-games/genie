@@ -229,6 +229,7 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
   py_GlobalRef api = nullptr;       ///< the `genie` module
   key_t current_scene{0U};          ///< scene of the running script
   std::uint32_t current_instance = 0;  ///< key of the running script
+  int pointer_listeners = 0;            ///< instances with pointer callbacks
 
   impl(script_services s, script_limits l) : svc(std::move(s)), limits(l) {}
 
@@ -715,10 +716,19 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     reload_all = false;
   }
 
+  static bool has_pointer_callback(const instance_rec& inst) {
+    return inst.cls && (inst.cls->callbacks.count("on_click") || inst.cls->callbacks.count("on_pointer_enter") ||
+                        inst.cls->callbacks.count("on_pointer_exit"));
+  }
+
   void rebuild_object_index() {
     by_object.clear();
-    for (auto& [k, inst] : instances)
+    pointer_listeners = 0;
+    for (auto& [k, inst] : instances) {
       by_object[inst->object_id].push_back(inst);
+      if (has_pointer_callback(*inst))
+        ++pointer_listeners;
+    }
   }
 
   void create_instance(const desired_slot& d, const std::string& script, const std::string& class_name, bool enabled,
@@ -869,6 +879,9 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     reconcile();
     if (!vm)
       return;
+    // Pointer events the Viewport queued last frame (DESIGN 8.6).
+    if (svc.events)
+      svc.events->dispatch({key_t{"pointer_exit"}, key_t{"pointer_enter"}, key_t{"pointer_click"}});
     std::vector<std::shared_ptr<instance_rec>> live;
     for (auto& [k, inst] : instances) {
       if (inst->state == inst_state::ok && inst->enabled)
@@ -2054,6 +2067,23 @@ void script_runtime::reload(const std::string& script) {
     impl_->reload_all = true;
   else
     impl_->pending_reload.insert(script);
+}
+
+bool script_runtime::any_pointer_listeners() {
+  std::lock_guard lock(impl_->mutex);
+  return impl_->pointer_listeners > 0;
+}
+
+bool script_runtime::wants_pointer_events(std::uint32_t object_id) {
+  std::lock_guard lock(impl_->mutex);
+  auto it = impl_->by_object.find(object_id);
+  if (it == impl_->by_object.end())
+    return false;
+  for (auto& inst : it->second) {
+    if (inst->state == impl::inst_state::ok && inst->enabled && impl::has_pointer_callback(*inst))
+      return true;
+  }
+  return false;
 }
 
 std::shared_ptr<script_vm> script_runtime::vm() {

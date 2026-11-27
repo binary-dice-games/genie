@@ -55,6 +55,16 @@ add_library(genie_navigation INTERFACE
 target_include_directories(genie_navigation INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_navigation INTERFACE genie_math)
 
+# Sandboxed script VM (spec/23_scripting/DESIGN.md): script_vm is its own
+# small library so the asset toolchain (no genie_core) can syntax-check
+# script assets with the same sandboxed VM.
+add_library(genie_script_vm STATIC
+  scripting/script_vm.hpp
+  scripting/script_vm.cpp
+)
+target_include_directories(genie_script_vm PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_script_vm PUBLIC genie_pocketpy)
+
 # Build-time asset baking pipeline (spec/13_asset_toolchains/DESIGN.md): scans a
 # source-asset tree (assets/) for .meta files and bakes each stale one via a
 # named toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.
@@ -78,6 +88,8 @@ add_library(genie_toolchains STATIC
   toolchains/material_toolchain.cpp
   toolchains/font_toolchain.hpp
   toolchains/font_toolchain.cpp
+  toolchains/script_toolchain.hpp
+  toolchains/script_toolchain.cpp
   toolchains/texture_atlas_toolchain.hpp
   toolchains/texture_atlas_toolchain.cpp
   toolchains/stb_impl.cpp
@@ -98,7 +110,7 @@ target_include_directories(genie_toolchains PUBLIC
   ${CMAKE_SOURCE_DIR}
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison
 )
-target_link_libraries(genie_toolchains PUBLIC bison)
+target_link_libraries(genie_toolchains PUBLIC bison genie_script_vm)
 # texture_atlas_toolchain.cpp/stb_impl.cpp need stb_image/stb_image_write/
 # stb_rect_pack/stb_image_resize2 (image decode, page-PNG encode, rect
 # packing, thumbnail downscale respectively) to pack source images into
@@ -111,16 +123,6 @@ target_link_libraries(genie_toolchains PUBLIC bison)
 target_include_directories(genie_toolchains PRIVATE
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
 )
-
-# Sandboxed script VM (spec/23_scripting/DESIGN.md): script_vm is its own
-# small library so the asset toolchain (no genie_core) can syntax-check
-# script assets with the same sandboxed VM.
-add_library(genie_script_vm STATIC
-  scripting/script_vm.hpp
-  scripting/script_vm.cpp
-)
-target_include_directories(genie_script_vm PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_script_vm PUBLIC genie_pocketpy)
 
 # The `genie` script API module (Python), embedded into genie_core.
 set(genie_module_py ${CMAKE_SOURCE_DIR}/src/scripting/genie_module.py)
