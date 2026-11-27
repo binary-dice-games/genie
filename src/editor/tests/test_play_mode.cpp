@@ -90,7 +90,9 @@ TEST_F(PlayModeTest, ASimulatingSessionStaysDirtySoFramesContinue) {
   for (int i = 0; i < 5; ++i) {
     gs_->dirty.store(0);
     genie::update_session(renderer_, *gs_);
-    EXPECT_GT(gs_->dirty.load(), 0) << "frame " << i;
+    // The render loop decrements right after update_session(): it must still
+    // be positive afterwards for the next frame to be drawn.
+    EXPECT_GE(gs_->dirty.load() - 1, 1) << "frame " << i;
   }
 }
 
