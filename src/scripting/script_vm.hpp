@@ -23,12 +23,12 @@ namespace bdg::genie {
 /// @brief Resource limits for one VM (DESIGN 5.5). Read from
 ///        `genie::config` (`scripting.*`) by from_config().
 struct script_limits {
-  int callback_ms = 20;                     ///< CPU budget per VM entry.
-  int frame_ms = 50;                        ///< Budget per frame for the whole VM.
-  std::int64_t heap_bytes = 64ll << 20;     ///< Soft heap cap.
-  int max_coroutines = 64;                  ///< Live coroutines per instance.
-  int max_subscriptions = 64;               ///< Event subscriptions per instance.
-  std::size_t max_source_bytes = 1u << 20;  ///< Largest accepted script source.
+  int callback_ms = 20; ///< CPU budget per VM entry.
+  int frame_ms = 50; ///< Budget per frame for the whole VM.
+  std::int64_t heap_bytes = 64ll << 20; ///< Soft heap cap.
+  int max_coroutines = 64; ///< Live coroutines per instance.
+  int max_subscriptions = 64; ///< Event subscriptions per instance.
+  std::size_t max_source_bytes = 1u << 20; ///< Largest accepted script source.
 
   /// @brief Limits from `scripting.callback_ms`, `scripting.frame_ms`,
   ///        `scripting.heap_mb`, ... falling back to the defaults above.
@@ -44,8 +44,8 @@ class script_error : public std::runtime_error {
 /// @brief Outcome of one VM entry: success, or a formatted Python error.
 struct script_result {
   bool ok = true;
-  bool timed_out = false;  ///< The CPU budget was exceeded.
-  std::string error;       ///< Traceback text when `!ok`.
+  bool timed_out = false; ///< The CPU budget was exceeded.
+  std::string error; ///< Traceback text when `!ok`.
 
   explicit operator bool() const {
     return ok;
@@ -69,7 +69,8 @@ class script_vm {
   ///        or `nullopt` if no such script asset exists (DESIGN 5.3). A
   ///        package `pkg` is probed as `pkg.__init__`; return an empty string
   ///        to make `pkg` an (empty) package.
-  using import_resolver = std::function<std::optional<std::string>(const std::string& dotted_path)>;
+  using import_resolver =
+      std::function<std::optional<std::string>(const std::string& dotted_path)>;
   /// @brief Receives each line a script prints (without the newline).
   using print_sink = std::function<void(std::string_view line)>;
 
@@ -77,8 +78,9 @@ class script_vm {
    * @brief Create and sandbox a new VM.
    * @throws script_error if all 15 usable VM slots are taken (DESIGN 10).
    */
-  static std::shared_ptr<script_vm> create(const script_limits& limits = {},
-                                           import_resolver resolver = {});
+  static std::shared_ptr<script_vm> create(
+      const script_limits& limits = {},
+      import_resolver resolver = {});
 
   ~script_vm();
   script_vm(const script_vm&) = delete;
@@ -99,23 +101,32 @@ class script_vm {
    * @brief Execute @p source in module @p module (created on first use).
    * @param filename Shown in tracebacks.
    */
-  script_result exec(std::string_view source, std::string_view filename, std::string_view module = "__main__");
+  script_result exec(
+      std::string_view source,
+      std::string_view filename,
+      std::string_view module = "__main__");
 
   /**
    * @brief Evaluate @p expr in @p module and return `str()` of the result
    *        in @p out. Mostly a test helper.
    */
-  script_result eval_str(std::string_view expr, std::string& out, std::string_view module = "__main__");
+  script_result eval_str(
+      std::string_view expr,
+      std::string& out,
+      std::string_view module = "__main__");
 
   /**
    * @brief Compile @p source without running it (syntax check, used by the
    *        `"script"` asset toolchain).
    */
-  script_result compile_check(std::string_view source, std::string_view filename);
+  script_result compile_check(
+      std::string_view source,
+      std::string_view filename);
 
   /// @brief Bytes currently allocated by this VM.
   std::int64_t heap_bytes() const;
-  /// @brief True once the heap cap was exceeded (sticky until reset_heap_flag()).
+  /// @brief True once the heap cap was exceeded (sticky until
+  /// reset_heap_flag()).
   bool heap_cap_hit() const;
   /// @brief Collect garbage and re-arm the heap cap after a breach.
   void reset_heap_flag();

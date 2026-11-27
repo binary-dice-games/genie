@@ -34,12 +34,13 @@ extern "C" {
  *
  * @return Number of modules scrubbed.
  */
-int genie_pk_scrub(const char* const* allowed_modules,
-                   int n_allowed_modules,
-                   const char* const* allowed_builtins,
-                   int n_allowed_builtins,
-                   const char* const* denied_lazy_modules,
-                   int n_denied_lazy_modules);
+int genie_pk_scrub(
+    const char* const* allowed_modules,
+    int n_allowed_modules,
+    const char* const* allowed_builtins,
+    int n_allowed_builtins,
+    const char* const* denied_lazy_modules,
+    int n_denied_lazy_modules);
 
 /**
  * @brief Arm the current VM's watchdog so the next bytecode raises
@@ -51,7 +52,9 @@ void genie_pk_force_timeout(void);
  * @brief Visit every registered module path of the current VM.
  * @param fn Callback receiving each module path and @p ctx.
  */
-void genie_pk_for_each_module(void (*fn)(const char* path, void* ctx), void* ctx);
+void genie_pk_for_each_module(
+    void (*fn)(const char* path, void* ctx),
+    void* ctx);
 
 #ifdef __cplusplus
 }

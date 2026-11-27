@@ -23,6 +23,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -50,6 +51,27 @@ constexpr const char* kDemoMonoFont = "fonts/Cousine.ttf";
 // Sandbox-relative path of the demo material shader manifest
 // (spec/03_assets/DESIGN.md's "Material shaders" section).
 constexpr const char* kDemoShaderPath = "shaders/demo_tint.shader.json";
+
+// Demo game scripts (assets/scripts/demo/*.py -> resources/scripts/demo/ via
+// the "script" toolchain; spec/23_scripting/DESIGN.md). They run while the
+// simulation runs: in the editor after Play, or right away with --game.
+struct demo_script {
+  const char* object;  // demo quad image name, or text object name
+  const char* script;  // sandbox path
+};
+constexpr demo_script kDemoScripts[] = {
+    {"Genie", "scripts/demo/spinner.py"},
+    {"Bison", "scripts/demo/bobber.py"},
+    {"BinaryDice", "scripts/demo/clicker.py"},
+    {"ScriptStatus", "scripts/demo/status.py"},
+};
+
+const char* script_for(const char* object) {
+  for (const auto& d : kDemoScripts)
+    if (std::string_view{d.object} == object)
+      return d.script;
+  return nullptr;
+}
 
 // One entry in the demo's 2x2 grid of textured quads -- varied rotation/
 // scale on a couple of them proves those aren't just always identity.
@@ -173,6 +195,9 @@ void demo_client::upload_resources() {
       upload_one(entry.path());
     }
   }
+  // Game scripts (assets/scripts/demo/*.py, baked by the "script" toolchain).
+  for (const auto& d : kDemoScripts)
+    upload_file(d.script, read_file(resources_dir_ / d.script)).get();
   // Fonts (assets/fonts/*.meta -> resources/fonts/*.ttf via the "font"
   // toolchain), referenced by the demo's Text objects.
   for (const char* font : {kDemoTextFont, kDemoMonoFont})
@@ -339,6 +364,14 @@ demo_client::remote_id demo_client::make_text(
   return obj;
 }
 
+void demo_client::attach_script(remote_id obj, const char* script) {
+  remote_id sc = create("ScriptComponent");
+  bison::dynamic slot;
+  slot["script"_key] = std::string{script};
+  call(sc, "add_slot"_key, std::move(slot));
+  attach(obj, "set_component"_key, "class", "ScriptComponent"_key, "component", sc);
+}
+
 void demo_client::build_scene() {
   remote_id lyr = create("Layer");
 
@@ -349,6 +382,8 @@ void demo_client::build_scene() {
     rot["radians"_key] = q.rotation;
     call(qd.pose, "set_rotation"_key, std::move(rot));
     call(qd.pose, "set_scale"_key, params_xy(q.scale_x, q.scale_y));
+    if (const char* script = script_for(q.image_name))
+      attach_script(qd.obj, script);
     attach(
         lyr,
         "add_object"_key,
@@ -371,14 +406,18 @@ void demo_client::build_scene() {
   // and a monospaced face, assigned through TextComponent's font slot.
   int text_index = 0;
   for (const auto& t : {text_def{"Title", "Genie: font rendering demo", kDemoTextFont, 0.0f, 210.0f},
-           text_def{"Mono", "monospaced: 0123456789 {}[]", kDemoMonoFont, 0.0f, -300.0f}}) {
+           text_def{"Mono", "monospaced: 0123456789 {}[]", kDemoMonoFont, 0.0f, -300.0f},
+           text_def{"ScriptStatus", "Scripts idle (press Play)", kDemoMonoFont, 0.0f, 260.0f}}) {
+    remote_id text_obj = make_text(t.name, t.text, t.font, t.x, t.y);
+    if (const char* script = script_for(t.name))
+      attach_script(text_obj, script);
     attach(
         lyr,
         "add_object"_key,
         "name",
         bison::key_t{"text" + std::to_string(text_index++)},
         "object",
-        make_text(t.name, t.text, t.font, t.x, t.y));
+        text_obj);
   }
 
   // A flat surface's placeholder normal decodes to (0,0,1), facing the

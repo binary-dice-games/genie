@@ -1,5 +1,9 @@
 # 23_scripting — sandboxed Python game scripts (`src/scripting`)
 
+**Status:** implemented (see [PLAN.md](PLAN.md)). Sections below describe
+the design as built; section 15 lists where the build differs from the
+first draft and why. Script authors: [docs/scripting.md](../../docs/scripting.md).
+
 ## 1. Purpose and scope
 
 Let game authors write gameplay logic as **script assets** attached to
@@ -85,8 +89,8 @@ and script instance state is not saved. Only the declared parameters
 
 ### 3.2 Recommendation: PocketPy v2
 
-PocketPy is built for exactly this case: "a Lua alternative for game
-scripting". Embedders include godot-pocketpy, TIC-80 and the crescent 2D
+PocketPy (pinned at v2.2.0) is built for exactly this case: "a Lua
+alternative for game scripting". Embedders include godot-pocketpy, TIC-80 and the crescent 2D
 engine. It is the only Python option that has all four of the following:
 
 1. **WASM with no extra work.** Plain C11, no threads required
@@ -113,10 +117,12 @@ surface to sandbox. PocketPy ships `vmath` (`vec2`, `vec3`, `color32`,
 ### 3.3 Containing the choice
 
 The interpreter is wrapped behind one internal C++ boundary,
-`script_vm` (`src/scripting/script_vm.hpp`): create/destroy, compile a
-module from source, call a function with a deadline, and convert values.
-Only `script_vm_pocketpy.cpp` and `script_bridge_pocketpy.cpp` include
-`pocketpy.h`. This is not a plugin interface (one implementation ships).
+`script_vm` (`src/scripting/script_vm.hpp`): create/destroy, run or
+compile source, and the `entry` guard that holds the deadline. Its header
+exposes no PocketPy type. `pocketpy.h` is included only by the scripting
+sources (`script_vm.cpp`, `script_bridge.*`, `script_runtime.cpp`,
+`pocketpy_sandbox.c`, `pocketpy_alloc.cpp`); `script_manager`,
+`script_runtime.hpp` and the rest of the engine never see it. This is not a plugin interface (one implementation ships).
 It exists so that replacing the interpreter (with Luau, say, if PocketPy's
 safety or performance falls short) touches two files and the API stubs,
 not the managers. Script assets carry a `language` field (`"python"`
@@ -168,10 +174,27 @@ Defense in depth, six layers. Each layer has its own tests
 
 ### 5.1 Layer 1: build configuration
 
-`extern/pocketpy` is compiled with `PK_ENABLE_OS=0`, `PK_ENABLE_DLL=0`,
-`PK_ENABLE_THREADS=0` and `PK_ENABLE_WATCHDOG=1` (and `NDEBUG` in
-release). PLAN step 1 audits exactly what `PK_ENABLE_OS=0` removes, since
-the header does not document it, and records the result here.
+`extern/pocketpy` is compiled by genie's own `genie_pocketpy` target (not
+PocketPy's CMakeLists, which sets directory-wide flags) with
+`PK_ENABLE_OS=0`, `PK_ENABLE_DLL=0`, `PK_ENABLE_THREADS=0`,
+`PK_ENABLE_WATCHDOG=1` and `NDEBUG`, and with
+`src/scripting/pocketpy_hooks.h` force-included into every PocketPy source.
+
+**Audit of `PK_ENABLE_OS=0` (v2.2.0):** it removes the `os` and `io`
+modules, the filesystem default import loader, the debugger's socket
+server and `conio`'s terminal input. It does **not** remove `sys`
+(`setrecursionlimit` could raise the recursion limit past the C stack),
+`time` (`sleep` blocks), `stdc` (raw memory read/write by address),
+`pickle`, `pkpy` (watchdog off switch) or `gc`, and `type.__subclasses__()`
+can still reach `stdc`'s types. The scrub (5.2) handles all of these.
+
+**Hooks header.** PocketPy v2.2.0 has no allocator callbacks, but its
+`PK_MALLOC`/`PK_REALLOC`/`PK_FREE` macros are overridable: the hooks header
+routes them through a per-VM accounting allocator (`pocketpy_alloc.cpp`,
+5.5). It also redirects `clock()`: the watchdog compares `clock()` (process
+CPU time over every thread, and a 32-bit `clock_t` on wasm32 that wraps
+after ~36 minutes) against its deadline, so `clock` becomes
+`genie_pk_clock()`, a monotonic wall clock reset at each VM entry.
 
 ### 5.2 Layer 2: VM scrub at creation
 
@@ -181,18 +204,28 @@ After `py_initialize`/`py_switchvm` and before any script runs,
 - **Built-ins allowlist.** Pure-computation built-ins are kept (`len`,
   `range`, `min`, `max`, `abs`, `isinstance`, `print` (rebound to the
   genie log, section 9.1), the standard types and exceptions). These are
-  removed: `open`, `exec`, `eval`, `compile`, `input`, `breakpoint`,
-  `globals`, `__import__` (replaced by the hooked importer, 5.3), and any
-  built-in not on the list.
+  removed: `exec`, `eval`, `compile`, `input`, `globals`, `locals`, `exit`,
+  `help`, `id`, and any built-in not on the list (`open` does not exist
+  with `PK_ENABLE_OS=0`). `__import__` is kept: PocketPy's own `dir()`
+  calls it, and it goes through the same hooked importer as the `import`
+  statement, so it reaches nothing new.
 - **Module allowlist.** These may be imported: `genie` (section 9), `math`,
   `random`, `vmath`, `json` (pure text in, value out), `collections`,
   `functools`, `itertools`, `typing`, `dataclasses`, `enum`, `bisect`,
-  `heapq`, `operator`, and `time` (read-only clocks). These are explicitly
-  removed even if present: `stdc` (ctypes-like raw memory access),
-  `pickle` (object construction from bytes), `pkpy` (exposes the watchdog
-  and profiler controls), `gc`, `sys`, `os`, `io`, and anything else not on
-  the list.
-- **Snapshot test.** `test_sandbox_surface` lists every built-in and
+  `heapq`, `operator`, `easing`, `base64`, `cmath`, `unicodedata` and
+  `array2d`. `time` is **not** allowed (`time.sleep` blocks the frame);
+  scripts use `genie.time`. Everything else is scrubbed: `stdc`
+  (ctypes-like raw memory access), `pickle`, `pkpy` (watchdog and profiler
+  controls), `gc`, `sys`, `dis`, `inspect`, `traceback`, `importlib`,
+  `picoterm` and `datetime`.
+- **How the scrub works.** PocketPy has no API to unregister a module, and
+  the `import` statement checks the module table before any hook. So the
+  scrub (`pocketpy_sandbox.c`, using PocketPy's internal VM structures)
+  clears the dict of every non-allowlisted module (importing it yields an
+  empty module), pre-registers denied embedded libraries as empty modules,
+  clears the type dict of every type a denied module defines plus the
+  `stdc` types (marking them final), and deletes `type.__subclasses__`.
+- **Snapshot test.** `Sandbox.SurfaceMatchesSnapshot` lists every built-in and
   importable module of a fresh scrubbed VM and compares the result against
   a checked-in list. Any PocketPy upgrade that adds a module or built-in
   fails this test until someone reviews it and adds it to an allowlist.
@@ -204,8 +237,9 @@ After `py_initialize`/`py_switchvm` and before any script runs,
 only**: `import enemies.common` → `asset_manager::find/load(
 "scripts/enemies/common.py", "ScriptAsset")`, under the session sandbox's
 `file_service::resolve_path()` rules. There is no `sys.path`, no relative
-filesystem lookup, and no `.so`/`.pyd`. A missing or denied import raises
-`ImportError` with the asset path.
+filesystem lookup, and no `.so`/`.pyd`. A package `scripts` is probed as
+`scripts.__init__` and exists when `scripts/__init__.py` does or
+`scripts/` is a directory. A missing or denied import raises `ImportError`.
 
 ### 5.4 Layer 4: the bridge is deny-by-default
 
@@ -220,18 +254,19 @@ All limits are configurable via `genie::config` (`scripting.*`). Defaults:
 
 | Limit | Default | Mechanism | On breach |
 |---|---|---|---|
-| CPU per callback | `scripting.callback_ms = 20` | `py_watchdog_begin(ms)` around every VM entry | `TimeoutError` → that slot is **faulted** (section 8.4) |
+| CPU per callback | `scripting.callback_ms = 20` | `py_watchdog_begin(ms)` around every VM entry, plus a trace hook that re-arms it on every new source line once the deadline passed (PocketPy's watchdog fires once, so a caught `TimeoutError` would otherwise keep running) | `TimeoutError` → that slot is **faulted** (section 8.4) |
 | CPU per frame, whole session | `scripting.frame_ms = 50` | Remaining budget passed to each callback's watchdog | Remaining slots skip this frame, logged once |
 | Call depth | PocketPy `RecursionError` (`PK_VM_STACK_SIZE`) | Built in | Slot faulted |
-| Session heap | `scripting.heap_mb = 64` | `py_appcallbacks()->malloc/realloc/free` count bytes per current VM (section 10) | Soft cap: GC, then all of the session's scripts are faulted and the error is logged. A hard OOM is never reached by design |
+| Session heap | `scripting.heap_mb = 64` | The `PK_MALLOC` override counts bytes per VM (each block records the VM that allocated it) | The allocation that crosses the cap arms the watchdog, so the running script stops at its next bytecode; every script of the session is faulted, then GC |
 | Live coroutines per instance | 64 | `script_manager` counter | `RuntimeError` at `start()` |
 | Subscriptions per instance | 64 | counter | `RuntimeError` |
 | Source size per asset | 1 MiB | `script_asset::load_contents()` | Asset `failed` |
 
-The heap cap is soft because PocketPy's allocator callbacks are shared by
-every VM and have no failure path. Returning `NULL` would abort.
-Accounting per VM and stopping the session's scripts cleanly is the honest
-limit.
+The heap cap cannot fail an allocation: PocketPy has no failure path, and
+returning `NULL` would crash. It stops the script right after the
+allocation that crossed the cap. A *single* huge allocation (`[0] *
+10**9`) is therefore still attempted; bounding single allocations needs a
+PocketPy change and is a known limitation (section 14).
 
 ### 5.6 Layer 6: all I/O through genie
 
@@ -280,8 +315,11 @@ ScriptComponent
 ```
 
 Bison methods (all scriptable, all reachable over RMI and the C ABI):
-`add_slot(script, class_name)`, `remove_slot(index)`,
-`set_enabled(index, bool)`, `set_param(index, name, value)`. Asset
+`add_slot(script, class_name)`, `remove_slot(index)`, `slot_count()`,
+`set_enabled(index, bool)`, `set_param(index, name, value)`. There is no
+count field: slots are the consecutive non-null entries `"0"`, `"1"`, ...,
+so the editor commits any slot edit as one undoable replace of `"slots"`
+(`clone_slots()`). Asset
 references follow the "lookup name, never a pointer" rule from
 `spec/04_scene_graph/DESIGN.md`. The component holds **no** Python state.
 Live instances are owned by `script_manager`, keyed by
@@ -298,7 +336,7 @@ class Door(Behaviour):
     # Declared parameters: shown in the Inspector, saved in slot.params.
     open_offset: vec2 = vec2(0, 64)
     open_time: float = 0.5
-    sound: genie.SoundRef = "sfx/door.wav"   # asset-typed param, gets an asset picker
+    sound: genie.SoundRef = genie.SoundRef("sfx/door.wav")  # asset param: a path string on the instance
 
     def on_start(self):
         self.closed_pos = self.object.pose.position   # instance state: not persisted
@@ -326,9 +364,12 @@ class Door(Behaviour):
 
 **Parameter schema.** On compile, `script_manager` reads the class's
 `__annotations__` and defaults and builds a bison schema `dynamic` for each
-param: name, type, default, and attributes (`DisplayName`, `Range` via
-`typing.Annotated[float, genie.Range(0, 10)]`, asset kind for
-`SoundRef`/`MaterialRef`/`SceneRef`/...). Scripts are compiled when first
+param: name, kind (`float`, `int`, `bool`, `str`, `vec2`, `vec3`, or an
+asset kind for `SoundRef`/`MaterialRef`/`SceneRef`/`ScriptRef`/`AssetRef`),
+default and `DisplayName`. A parameter is a class annotation **with** a
+default value; the kind comes from the default. PocketPy cannot subclass
+`str`, so the asset-ref types are small marker classes; on the instance the
+parameter is the plain path string. Scripts are compiled when first
 needed, so an Inspector query triggers a compile if necessary. The schema
 is exposed as the bison method `script_manager.param_schema(script,
 class_name)`, which the Inspector uses (section 11). On instance creation,
@@ -344,26 +385,37 @@ ctypes, no copying of whole objects.
 
 ### 7.1 Proxy type and lifetime
 
-One native PocketPy type, `genie.Ref` (`py_newtype`), whose userdata is:
+One native PocketPy type, `genie.Ref` (`py_newtype`), whose userdata is
+one of three kinds:
 
 ```cpp
 struct script_ref {
-  std::weak_ptr<bison::dynamic> target;  // never keeps an engine object alive
-  bison::hash_t klass;                   // cached class for member lookup
+  enum class kind { strong, object, component } k;
+  dynamic_ptr strong;          // managers, assets, method results, nested data
+  std::uint32_t object_id;     // object / component: resolved on every access
+  key_t component_class;       // component: which component of that object
 };
 ```
 
-- **Weak, not strong.** A script holding `self.enemy` must not keep a
-  destroyed object alive (a leak, and a "ghost" still in physics). This
-  mirrors `event_manager`'s rule of identifying by id, not by owning
-  pointer (`spec/08_events/DESIGN.md`).
+- **Objects by id, not by pointer.** A script holding `self.enemy` must not
+  keep a destroyed object alive (a leak, and a "ghost" still in physics).
+  Scene lookups also hand out non-owning views, so a `weak_ptr` would
+  expire at once. An object (or component) reference therefore stores the
+  object's `"id"` and is re-resolved on every access through the runtime's
+  id map, rebuilt each tick from the scene tree. This mirrors
+  `event_manager`'s rule of identifying by id (`spec/08_events/DESIGN.md`).
+  A scene reloaded with the same ids (play-mode Stop) rebinds naturally.
+- **Components through their owner.** Aliases and `get_component()` build
+  the component reference from the owning object's id, never from the
+  component's own owner back-pointer, which a cloned subtree shares with
+  its original until relinked.
 - **A destroyed target behaves like Unity's destroyed object.** Every
   access raises `genie.DeadRefError`. `bool(ref)` is `False`, so the
   idiom `if self.enemy:` works. `ref == None` stays `False`; scripts use
   truthiness.
-- **Identity.** A proxy is cached per target in a per-VM
-  `unordered_map<dynamic*, py_Ref>`, cleared when the target expires, so
-  `a is b` holds for the same object and `==`/hash compare target identity.
+- **Identity.** Proxies are not cached, so `a is b` is not guaranteed for
+  the same object; `==` and `hash()` compare the target (object id, or
+  pointer for strong references), so equality and use as dict keys work.
 - **Class-specific Python subclasses are not generated.** Every engine
   object is a `genie.Ref`. `type(ref).__name__` gives `"Ref"`, and
   `ref.class_name` gives the bison class (`"PoseComponent"`).
@@ -375,8 +427,9 @@ struct script_ref {
 `py_tphookattributes(Ref, getattribute, setattribute, ...)`:
 
 **`getattribute(name)`**, in this order:
-1. Built-in proxy members (`class_name`, `is_a`, `id`, `alive`,
-   `__dir__`, ...).
+1. Built-in proxy members (`class_name`, `is_a()`, `object_id`, `alive`,
+   `members()`, `get_component()`). The hook is PocketPy's `__getattr__`
+   fallback, so these normal members win.
 2. `h = bison::hash(name)` (runtime FNV-1a, identical to `"name"_key`),
    memoized per interned PocketPy name.
 3. `findField(h)`, through the class chain → scriptable? → convert the
@@ -403,12 +456,12 @@ through their setters to mark the culling quad-tree dirty
 culling. `material_component.material_name` → `set_material_name` and
 similar "name-setting setters" are tagged the same way.
 
-**`dir(ref)`** lists scriptable fields, methods and aliases. Names come
-from `bison::lookup_registered_key_name()` (fields and methods registered
-with `_rkey`). A member registered with plain `_key` has no reverse name.
-It still works when accessed by name, but does not show up in `dir()`.
-PLAN step 3 audits registrations so that every scriptable member uses
-`_rkey`.
+**`ref.members()`** lists scriptable fields and methods (PocketPy's `dir()`
+reads `__dict__`, which a native proxy has none of). Names come from
+`bison::lookup_registered_key_name()`; every engine field and method is
+registered with `_rkey`, so all appear. Names that scripts create (dict
+keys and keyword arguments passed to the engine) are registered too, up to
+a fixed process-wide budget, so they survive the round trip.
 
 ### 7.3 Value conversion
 
@@ -469,11 +522,12 @@ bound callable maps Python arguments to `params`:
   `spec/05_server/DESIGN.md` "Object references over RMI"), so methods like
   `Object.add_child` work unchanged.
 - **Positional arguments** are mapped in the order of the method's
-  `inputSpec()` fields when the method registered one. With no spec, a
-  positional call raises `TypeError("set_position() takes keyword
-  arguments: x, y")`. PLAN step 3 adds input specs to the commonly called
-  setters (`set_position(x, y)`, `apply_impulse(x, y)`, ...) so that
-  `pose.set_position(1, 2)` works.
+  `ScriptArgs` attribute (`{"x:float", "y:float"}`), whose optional type
+  suffixes (`float`, `int`, `str`, `key`) also coerce keyword arguments:
+  bison methods read their parameters with strict types, so a script's
+  `1` must arrive as `1.0f` where a float is expected. Without
+  `ScriptArgs`, a positional call raises `TypeError` and scripts pass
+  floats explicitly.
 - **Result.** Empty → `None`. A ref result (`set_ref_result()`) →
   `genie.Ref`. If `outputSpec()` declares exactly one field, or the result
   holds exactly one field, it is unwrapped to that value. Otherwise the
@@ -485,12 +539,13 @@ bound callable maps Python arguments to `params`:
 ### 7.6 Script objects are bison-visible too
 
 The reverse direction matters for "every public capability is a bison field
-or method". Each live `Behaviour` instance is reflected back as the slot's
-`instance` view. `ScriptComponent.call_script(slot, method, params)` and
-`get_script_var(slot, name)` are bison methods, so a `genie::client`, the
-host application (C ABI, CPython `genie.Session`) or the MCP server can
-poke and inspect script state with no Python on their side. Values convert
-by 7.3 in reverse. Only public names (no leading `_`) are reachable.
+or method". `script_manager.call_script(object, slot, method, params)` and
+`get_script_state(object, slot)` are bison methods, so a `genie::client`,
+the host application (C ABI, CPython `genie.Session`) or the MCP server can
+poke and inspect script state with no Python on their side. The state is a
+snapshot of the instance's public `bool`/`int`/`float`/`str` attributes,
+taken at the end of every tick (so reading it never enters the VM from a
+foreign thread).
 
 ## 8. `script_manager` (`src/scripting/script_manager.hpp/.cpp`)
 
@@ -590,13 +645,16 @@ panel, the Inspector and the MCP server.
 
 ### 8.5 Hot reload
 
-When a `script_asset`'s `revision` changes, the manager recompiles the
-module. Each instance of the old class is then replaced: `on_disable` and
-`on_destroy` on the old instance, then a new one with the same params.
-Public instance attributes whose names and types still match are copied
-over, so tweaking a script during play does not reset a running level
-(best effort, like Unity's domain-reload-free iteration). A compile error
-keeps the old module running and reports `compile_error`.
+When a `script_asset`'s `revision` changes (an asset reload, or
+`ScriptAsset.set_source()` from the editor or MCP), the manager recompiles
+the module into a fresh module name. Each instance of the old class is
+replaced: the new instance runs `on_create`, then the old instance's
+attributes whose names and types still match are copied over, `on_start` is
+not run again, and the old instance is dropped without callbacks. Tweaking
+a script during play therefore does not reset a running level (best
+effort). A compile error keeps the old module running; the error is logged.
+Modules are never freed by PocketPy, so each reload leaks one module; this
+is acceptable for development-time iteration.
 
 ### 8.6 Event routing: engine events to script callbacks
 
@@ -671,15 +729,16 @@ asset-ref param types).
 
 | Python | Backed by |
 |---|---|
-| `genie.scene.current`, `find(name)`, `find_by_tag(tag)`, `objects_with("TriggerComponent")` | `scene_manager`/`scene` bison methods, component index |
-| `genie.scene.spawn(template, at=vec2, parent=None, name=None)` | object templates (`resources/editor/object_templates.json`, `spec/21_editor_ux/DESIGN.md` section 15) or a saved prefab scene fragment |
+| `genie.scene.find(name)`, `find_all(name)`, `find_by_tag(tag)`, `objects_with("TriggerComponent")`, `names` | the runtime's per-tick object index; tags are an Object's new comma-separated `"tags"` field |
+| `genie.scene.spawn(name, at=vec2, components={"Class": {field: value}}, parent=None, scene=None, layer=None)` | immediate; components are created by class name and fields set by reflection |
+| `genie.scene.clone(obj, name=None, at=None, parent=None)` | deep copy with fresh ids, prefab-style (keep a template object in the scene and clone it) |
 | `genie.scene.destroy(obj)` | deferred to end of frame; instance `on_destroy` runs |
 | `genie.scene.load(path)` / `load_additive(path)` | `scene_manager.load` (deferred to the end of the frame, as Unity does) |
-| `genie.audio.play(sound, at=obj)`, `play_music`, `crossfade_to`, `stop_music` | `audio_manager` (`spec/10_audio/DESIGN.md`) |
+| `genie.audio.play_music`, `crossfade_to`, `stop_music` | `audio_manager` (`spec/10_audio/DESIGN.md`); one-shot spatial sounds go through an object's `AudioSourceComponent` |
 | `obj.anim.play("attack")`, `obj.rigidbody.apply_impulse(...)`, `obj.pose.position = ...`, ... | component bison members (automatic, section 7) |
-| `genie.input.pressed("jump")`, `value("move")`, `enable_map("menu")` | `input_manager` (`spec/12_input/DESIGN.md`) |
+| `genie.input.action_pressed("jump")`, `action_value("move")`, `enable_action_map("menu")` | `input_manager` (`spec/12_input/DESIGN.md`) |
 | `genie.nav.find_path(a, b)` | `nav_manager` (`spec/17_navigation/DESIGN.md`) |
-| `genie.physics.raycast(...)`, `overlap(...)` | `physics_manager` query methods, marked scriptable as they gain bison methods |
+| `genie.physics` | `physics_manager`; it has no scriptable query methods yet (raycasts are future work) |
 | `genie.assets.load(path, "MaterialAsset")` | `asset_manager.load` (sandboxed paths; returns a `Ref` whose `state` field can be polled) |
 | `genie.send(target, name, **params)` | section 9.5 |
 
@@ -687,30 +746,32 @@ asset-ref param types).
 
 Save data is the only script-writable persistence. `genie.storage.get(key,
 default)`, `set(key, value)`, `delete(key)`, `keys()`, `save()`. Values
-are JSON-compatible (bool/int/float/str/list/dict). They are kept in one
-bison `dynamic` per session and written to
-`<session sandbox>/genie/save/<game id>.json` through `file_service`,
-capped at `scripting.storage_kb = 1024`. In the browser build the same
+are JSON-compatible (bool/int/float/str/list/dict). They are kept in a
+Python dict per session (loaded from disk when the VM starts) and written
+by `save()` as JSON to `<session sandbox>/genie/save/storage.json`, capped
+at `scripting.storage_kb = 1024`. In the browser build the same
 path lands in the Emscripten FS. Persisting it to IndexedDB is a known
 follow-up (it matches `spec/20_webassembly/DESIGN.md` decision 6's
 filesystem notes). Scripts never see a path.
 
 ### 9.4 Network: `genie.net` (gated, off by default)
 
-`genie.net.get(url, on_done)` / `post(...)`: asynchronous, with a callback
-on a later frame and never blocking. Each URL is checked against
-`scripting.net.allowed_hosts` (empty by default, so every request fails
-with `PermissionError`). Natively it goes through wish's
-`net::http_get`, in the browser through `emscripten_fetch`. It is
-designed here so the gate exists from day one, and implemented in a
-later step (PLAN step 10).
+`genie.net.get(url, on_done)`: asynchronous, with `on_done(ok, text)`
+called on a later frame (a worker thread performs the request), never
+blocking. Each URL's host is checked against
+`scripting.net.allowed_hosts` (a comma-separated string, empty by default,
+so every request raises `PermissionError`). It goes through wish's
+`net::http_get` (libcurl natively, `emscripten_fetch` in the browser).
+`post()` raises `NotImplementedError`: wish has no POST client yet.
 
 ### 9.5 Events from scripts
 
-- `genie.send(target, "hit", amount=10)` calls `target`'s scripts' `hit`
-  method (or `on_message(name, params)` if none is defined) at the next
-  script dispatch point. It is queued, not synchronous, so one script
-  cannot re-enter another mid-callback.
+- `genie.send(target, "hit", 10)` calls `target`'s scripts' `hit` method
+  (or `on_message(name, args, kwargs)` on scripts that don't define it) at
+  the next script dispatch point. It is queued, not synchronous, so one
+  script cannot re-enter another mid-callback. PocketPy binds keyword
+  arguments only to parameters that have defaults, so messages are
+  positional first (`"0"`, `"1"`, ... in the params dynamic).
 - `genie.publish(channel, source=obj, **params)` and `self.subscribe(
   channel, fn, source=None)` bridge onto `event_manager` channels directly,
   so scripts can talk to a HUD script, a quest tracker, or C++ code.
@@ -746,24 +807,24 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
 
 ## 11. Editor, client and tooling integration
 
-- **Inspector** (`spec/09_editor/DESIGN.md` section 4): `ScriptComponent`
-  renders one collapsible section per slot, showing the script asset
-  picker, the class dropdown, the enabled toggle, and the params built from
-  `param_schema()` with the existing widgets (`DragFloatN`, color, asset
-  fields). Edits go through undoable `set_param` commands. A faulted slot
-  shows its error inline.
-- **Assets panel**: `.py` tiles with a script icon. Dragging one onto an
-  object in the Hierarchy or onto the Inspector adds a slot. "Create >
-  Script" writes a template `Behaviour` file.
-- **Log panel**: script errors with a `path:line` that the user can click
-  through to the script editor.
-- **Script editor panel** (later step): wish already vendors
-  `imgui_color_text_edit`. A Script panel edits `.py` assets in place with
-  Python highlighting, saves through `file_service`, and relies on hot
+- **Inspector** (`spec/09_editor/DESIGN.md` section 4): the `ScriptComponent`
+  section shows, per slot, a script drop slot (drag a `.py` tile from the
+  Assets panel), an `object_inspector` over a view built from
+  `param_schema()` (defaults overlaid with saved values) plus `enabled` and
+  `class_name`, and the slot's compile error or fault inline; the
+  component's menu has "Remove Script N", and an "Add Script" drop slot
+  appends a slot. Every edit is one undoable `set_field_command` replacing
+  `"slots"` with an edited copy.
+- **Assets panel**: `.py` files are `ScriptAsset` drag tiles.
+- **Log panel**: script errors and `print()` output, component `script`,
+  with the traceback (`path`, line, object name).
+- **Script editor panel** (not built yet, section 15): wish already vendors
+  `imgui_color_text_edit`. A Script panel would edit `.py` assets in place
+  with Python highlighting, save through `file_service`, and rely on hot
   reload (8.5).
-- **MCP server** (`spec/22_mcp_server/DESIGN.md`): create/edit script
-  assets, attach slots and read `script_manager.status()` with existing
-  tools. Commands stay undoable.
+- **MCP server** (`spec/22_mcp_server/DESIGN.md`): `add_component` attaches
+  a `ScriptComponent` and `get_log` shows script errors; tools to write
+  script sources and read `script_manager.status()` are future work.
 - **`genie::client` / C ABI / CPython bindings**: everything above is bison
   methods (`add_slot`, `set_param`, `call_script`, `status`, `reload`). A
   host app in CPython (`genie.Session`) drives scripts in the engine's
@@ -776,16 +837,17 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
   compiled from its amalgamated `pocketpy.c` into a static `genie_pocketpy`
   target with the section 5.1 flags. No Python is needed at genie build
   time (amalgamation happens upstream).
-- `GENIE_ENABLE_SCRIPTING` (default `ON`, including the `wasm` preset)
-  adds `src/scripting/script_*.cpp`, `src/assets/script_asset.cpp` and
-  `src/scene/script_component.cpp` to `genie_core`. When `OFF`,
-  `ScriptComponent` still registers (so scenes load and save their slots)
-  but never runs, as `--renderer web_deferred` treats audio as a safe
-  no-op.
+- Scripting is always built (no option): PocketPy is ~1 MB of portable C11
+  with no dependencies, and a `ScriptComponent` that silently never ran
+  would be a worse failure than the binary size.
+- `genie_script_vm` (`script_vm.cpp`, linked to `genie_pocketpy`) is its own
+  small library so `genie_toolchains` can syntax-check scripts without
+  `genie_core`. The runtime, bridge, manager, `ScriptAsset` and
+  `ScriptComponent` live in `genie_core`.
+- `src/scripting/genie_module.py` is embedded at build time as a C++ raw
+  string (`cmake/embed_text.cmake` → `genie_module_py.inc`).
 - `genie_scripting_tests` (GoogleTest), plus the existing wasm test run
   under Node (`spec/20_webassembly/DESIGN.md` "Testing").
-- `genie_toolchains` links `genie_pocketpy` for the `"script"` toolchain's
-  syntax check.
 
 ## 13. Testing strategy
 
@@ -824,6 +886,10 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
   it. The scrub (5.2) does not rely on it.
 - **16 VMs per process** (section 10). Acceptable for every current
   deployment. Revisit if a multi-tenant server appears.
+- **Single huge allocations.** The heap cap stops a script right after the
+  allocation that crossed it, but cannot refuse the allocation itself
+  (5.5): `[0] * 10**9` can still exhaust process memory. Fixing it needs an
+  allocation-failure path in PocketPy.
 - **Watchdog granularity.** `py_watchdog_begin` is time-based. A native
   bison method that itself blocks (none should) is not interrupted. All
   scriptable manager methods must be non-blocking, which is already true
@@ -833,3 +899,37 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
   PLAN step 11 before adding any optimization.
 - **Dialect.** PocketPy is not CPython. Script docs (`docs/scripting.md`)
   list the supported subset rather than promising "Python 3".
+
+## 15. Deviations from the first draft
+
+Recorded while implementing (PLAN steps 1-12):
+
+- **PocketPy v2.2.0 API.** No allocator callbacks: heap accounting
+  overrides `PK_MALLOC` through a force-included header instead, which also
+  redirects the watchdog's `clock()` (5.1). The watchdog fires once, so a
+  trace hook re-arms it (5.5).
+- **Scrub mechanics.** Modules cannot be unregistered, so denied modules
+  are emptied rather than removed, and `type.__subclasses__` plus the
+  `stdc` types are neutralized (5.2). `__import__` stays (PocketPy's `dir()`
+  needs it).
+- **References are id-based** for objects and components, not `weak_ptr`
+  (7.1): scene lookups return non-owning views. No identity cache.
+- **`ScriptArgs` instead of `inputSpec()`** for positional arguments and
+  type coercion (7.5): bison methods read parameters with strict types.
+- **Messages are positional** (9.5): PocketPy binds keywords only to
+  defaulted parameters. `on_message(name, args, kwargs)`.
+- **Asset-ref parameter types** are marker classes, not `str` subclasses
+  (6.3).
+- **`call_script`/`get_script_state` live on `script_manager`**, not
+  `ScriptComponent` (7.6): components hold data only.
+- **`ScriptComponent` has no `slot_count` field** (6.2), so a whole-slots
+  edit is one undoable command.
+- **No `GENIE_ENABLE_SCRIPTING` option** (12).
+- **Pointer events** are queued by the Viewport and dispatched at the start
+  of the next script tick (8.6), never during rendering.
+- **Not built:** a script editor panel inside the editor (the
+  `imgui_color_text_edit` idea in section 11) and MCP script tools. The MCP
+  server's generic tools can already add a `ScriptComponent`
+  (`add_component`) and read script errors (`get_log`, component
+  `script`); writing script sources and reading `script_manager.status()`
+  over MCP need new tools (future work). Scripts are edited as files.

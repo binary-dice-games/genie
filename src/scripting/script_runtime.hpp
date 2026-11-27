@@ -36,12 +36,13 @@ struct script_services {
   std::shared_ptr<event_manager> events;
   std::shared_ptr<asset_manager> assets;
   std::shared_ptr<coroutine_manager> coroutines;
-  bison::dynamic_ptr audio;      ///< audio_manager, exposed as genie.audio
-  bison::dynamic_ptr input;      ///< input_manager, exposed as genie.input
-  bison::dynamic_ptr nav;        ///< nav_manager, exposed as genie.nav
-  bison::dynamic_ptr physics;    ///< physics_manager, exposed as genie.physics
-  bison::dynamic_ptr animation;  ///< animation_manager, exposed as genie.animation
-  std::filesystem::path resource_dir;  ///< session sandbox (save data)
+  bison::dynamic_ptr audio; ///< audio_manager, exposed as genie.audio
+  bison::dynamic_ptr input; ///< input_manager, exposed as genie.input
+  bison::dynamic_ptr nav; ///< nav_manager, exposed as genie.nav
+  bison::dynamic_ptr physics; ///< physics_manager, exposed as genie.physics
+  bison::dynamic_ptr
+      animation; ///< animation_manager, exposed as genie.animation
+  std::filesystem::path resource_dir; ///< session sandbox (save data)
 };
 
 /// @brief Script-visible state of one slot (DESIGN 8.4), for status().
@@ -52,7 +53,7 @@ struct script_slot_status {
   int32_t slot = 0;
   std::string script;
   std::string class_name;
-  std::string state;  ///< "ok", "disabled", "faulted", "compile_error"
+  std::string state; ///< "ok", "disabled", "faulted", "compile_error"
   std::string error;
 };
 
@@ -72,9 +73,16 @@ class script_runtime {
   void clear();
 
   /// @brief Queue `genie.send(object, name, **params)` from C++/RMI.
-  void queue_message(std::uint32_t object_id, std::string name, bison::dynamic_ptr params);
+  void queue_message(
+      std::uint32_t object_id,
+      std::string name,
+      bison::dynamic_ptr params);
   /// @brief Queue a call of @p method on one slot's instance.
-  void queue_call(std::uint32_t object_id, int32_t slot, std::string method, bison::dynamic_ptr params);
+  void queue_call(
+      std::uint32_t object_id,
+      int32_t slot,
+      std::string method,
+      bison::dynamic_ptr params);
 
   std::vector<script_slot_status> status();
   /// @brief Number of live Behaviour instances.
@@ -89,7 +97,10 @@ class script_runtime {
    *        material/scene/script/asset). Compiles the script if needed.
    * @param error  Set to the compile error when the result is null.
    */
-  bison::dynamic_ptr param_schema(const std::string& script, const std::string& class_name, std::string* error);
+  bison::dynamic_ptr param_schema(
+      const std::string& script,
+      const std::string& class_name,
+      std::string* error);
   /// @brief Recompile @p script (or every script when empty) next tick.
   void reload(const std::string& script);
 

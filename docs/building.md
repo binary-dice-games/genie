@@ -21,7 +21,10 @@ option here (spec/18_architecture_migration/PLAN.md step 2).
 ## Getting the source
 
 Clone the repository and initialize submodules (`extern/wish`, plus
-everything wish itself needs):
+everything wish itself needs, `extern/box2d`, `extern/miniaudio` and
+`extern/pocketpy`, the sandboxed Python interpreter behind game scripts --
+spec/23_scripting/DESIGN.md; it is plain C11, always built, natively and for
+wasm):
 
 ```sh
 git clone <genie-repo-url>

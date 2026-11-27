@@ -12,7 +12,12 @@ materials and the scene on the server with RMI calls
 Scene view shows four textured quads (one per icon in
 [resources/](../resources), laid out in a 2x2 grid with varied
 position/rotation/scale), docked between the Hierarchy, Inspector, Assets and
-Navigation panels -- so a manual run has something to look at. The renderer backend is selected at runtime
+Navigation panels -- so a manual run has something to look at. The demo
+also runs four game scripts (`assets/scripts/demo/`, [scripting.md](scripting.md)):
+the Genie quad spins, the Bison quad bobs (a coroutine), clicking the
+BinaryDice quad counts clicks, and a status line shows the script frame
+counter. Scripts run while the simulation runs: press Play in the editor, or
+start with `--game`. The renderer backend is selected at runtime
 with `--renderer`. genie's own `sdl3_gpu`/`web_deferred` backends
 (`spec/01_core_architecture/DESIGN.md`'s "Architectural decisions" section) are
 the only two `--renderer` values the app accepts -- wish's forward-only

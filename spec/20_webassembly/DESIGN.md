@@ -49,6 +49,7 @@ Possible, with no fundamental blocker. A survey of every dependency of the
 | miniz, stb | resources zip, image codecs | Portable | none |
 | miniaudio | `audio_manager` | Has a Web Audio backend | use it |
 | Box2D v3 | `physics_manager` | Portable C17 | build without x86 SIMD flags |
+| PocketPy v2 (added later, spec/23_scripting) | `script_manager` | Portable C11, Emscripten is an upstream-tested platform | none (scripts run on the browser main thread under the per-frame budget) |
 | FFmpeg | `video_manager` | Not available as a system package | `GENIE_ENABLE_VIDEO=OFF` |
 | `glslc` / SPIR-V, SDL_GPU | `sdl3_gpu_renderer` | SDL_GPU has no WebGL backend | `GENIE_ENABLE_SDL3_GPU=OFF` |
 | `genie_asset_processor` | build-time baking | Host tool, cannot run as wasm during the build | run a native one (see "Asset baking") |

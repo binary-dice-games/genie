@@ -26,9 +26,9 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <random>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <thread>
 
 using namespace bdg::bison;
@@ -46,9 +46,13 @@ class ScriptManagerTest : public ::testing::Test {
     genie::register_engine_classes();
     // Random base: parallel test processes must not share a resource dir.
     static std::atomic<uint32_t> next_id{std::random_device{}() | 0x40000000u};
-    sync_ = std::make_shared<wish::sync_context>(std::in_place,
-                                                 std::make_unique<wish::context>(bdg::bison::key_t{next_id.fetch_add(1)}));
-    res_ = wish::context_wlock{*sync_}->resource_dir;
+    sync_ = std::make_shared<wish::sync_context>(
+        std::in_place,
+        std::make_unique<wish::context>(
+            bdg::bison::key_t{next_id.fetch_add(1)}));
+    res_ = wish::context_wlock {
+      *sync_
+    } -> resource_dir;
     assets_ = genie::asset_manager::instantiate(res_, sync_);
     scenes_ = genie::scene_manager::instantiate(res_);
     events_ = genie::event_manager::instantiate();
@@ -57,7 +61,8 @@ class ScriptManagerTest : public ::testing::Test {
     make_manager();
     scene_ = scenes_->create("Main"_key);
     layer_ = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
-    scene_->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer_)});
+    scene_->add_layer(
+        "L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer_)});
   }
 
   void make_manager(genie::script_limits limits = {}) {
@@ -78,19 +83,30 @@ class ScriptManagerTest : public ::testing::Test {
     out << text;
   }
 
-  std::shared_ptr<genie::object> add_object(const std::string& name, float x, float y,
-                                            std::vector<std::string> scripts = {}) {
+  std::shared_ptr<genie::object> add_object(
+      const std::string& name,
+      float x,
+      float y,
+      std::vector<std::string> scripts = {}) {
     auto obj = genie::object::create(name);
-    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    auto pose = dynamic::instantiate<genie::pose_component>(
+        "genie"_key, "PoseComponent"_key);
     pose->set_position(x, y);
-    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    obj->set_component(
+        "PoseComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     if (!scripts.empty()) {
-      auto sc = dynamic::instantiate<genie::script_component>("genie"_key, "ScriptComponent"_key);
+      auto sc = dynamic::instantiate<genie::script_component>(
+          "genie"_key, "ScriptComponent"_key);
       for (const auto& s : scripts)
         sc->add_slot(s);
-      obj->set_component("ScriptComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sc)});
+      obj->set_component(
+          "ScriptComponent"_key,
+          dynamic_ptr{std::static_pointer_cast<dynamic>(sc)});
     }
-    layer_->add_object(bdg::bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    layer_->add_object(
+        bdg::bison::key_t{name},
+        dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
     scene_->reindex_objects();
     return obj;
   }
@@ -110,7 +126,11 @@ class ScriptManagerTest : public ::testing::Test {
   }
 
   template <typename T>
-  T var(const genie::object& obj, const char* name, T dflt = T{}, int slot = 0) {
+  T var(
+      const genie::object& obj,
+      const char* name,
+      T dflt = T{},
+      int slot = 0) {
     auto s = state(obj, slot);
     return s ? s->get_as<T>(bdg::bison::key_t{name}, dflt) : dflt;
   }
@@ -130,8 +150,10 @@ class ScriptManagerTest : public ::testing::Test {
   }
 
   static genie::vec2 position(genie::object& obj) {
-    auto* pose = dynamic_cast<genie::pose_component*>(obj.find_component("PoseComponent"_key));
-    return static_cast<genie::vec2>(genie::vec2_field_view((*pose)["position"_key]));
+    auto* pose = dynamic_cast<genie::pose_component*>(
+        obj.find_component("PoseComponent"_key));
+    return static_cast<genie::vec2>(
+        genie::vec2_field_view((*pose)["position"_key]));
   }
 
   wish::sync_context_ptr sync_;
@@ -190,7 +212,8 @@ class Count(Behaviour):
 )");
   auto obj = add_object("A", 0, 0, {"scripts/count.py"});
   frames(2);
-  auto* sc = dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key));
+  auto* sc = dynamic_cast<genie::script_component*>(
+      obj->find_component("ScriptComponent"_key));
   sc->set_enabled(0, false);
   frames(3);
   EXPECT_EQ(var<int32_t>(*obj, "ticks"), 2);
@@ -214,7 +237,8 @@ class Mover(Behaviour):
         self.seen_jump = str(self.jump)
 )");
   auto obj = add_object("A", 0, 0, {"scripts/params.py"});
-  auto* sc = dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key));
+  auto* sc = dynamic_cast<genie::script_component*>(
+      obj->find_component("ScriptComponent"_key));
   sc->set_param(0, "speed"_key, field{7.5f});
   frames(1);
   EXPECT_FLOAT_EQ(var<float>(*obj, "seen_speed"), 7.5f);
@@ -222,7 +246,8 @@ class Mover(Behaviour):
   EXPECT_EQ(var<std::string>(*obj, "seen_jump"), "sfx/jump.wav");
 
   std::string error;
-  auto schema = scripts_->runtime()->param_schema("scripts/params.py", "", &error);
+  auto schema =
+      scripts_->runtime()->param_schema("scripts/params.py", "", &error);
   ASSERT_TRUE(schema) << error;
   EXPECT_FLOAT_EQ(schema->get_as<float>("speed"_key, 0.0f), 5.0f);
   auto kinds = schema->get_as<dynamic_ptr>("__kind"_key, dynamic_ptr{nullptr});
@@ -232,8 +257,12 @@ class Mover(Behaviour):
 }
 
 TEST_F(ScriptManagerTest, ExceptionFaultsOnlyThatSlot) {
-  write("scripts/bad.py", "from genie import Behaviour\nclass Bad(Behaviour):\n    def on_tick(self, dt):\n        raise ValueError('boom')\n");
-  write("scripts/good.py", "from genie import Behaviour\nclass Good(Behaviour):\n    def on_create(self):\n        self.ticks = 0\n    def on_tick(self, dt):\n        self.ticks += 1\n");
+  write(
+      "scripts/bad.py",
+      "from genie import Behaviour\nclass Bad(Behaviour):\n    def on_tick(self, dt):\n        raise ValueError('boom')\n");
+  write(
+      "scripts/good.py",
+      "from genie import Behaviour\nclass Good(Behaviour):\n    def on_create(self):\n        self.ticks = 0\n    def on_tick(self, dt):\n        self.ticks += 1\n");
   auto obj = add_object("A", 0, 0, {"scripts/bad.py", "scripts/good.py"});
   frames(3);
   EXPECT_EQ(slot_state(*obj, 0), "faulted");
@@ -255,8 +284,12 @@ TEST_F(ScriptManagerTest, InfiniteLoopFaultsWithoutStoppingOthers) {
   limits.callback_ms = 10;
   limits.frame_ms = 100;
   make_manager(limits);
-  write("scripts/spin.py", "from genie import Behaviour\nclass Spin(Behaviour):\n    def on_tick(self, dt):\n        while True:\n            pass\n");
-  write("scripts/good.py", "from genie import Behaviour\nclass Good(Behaviour):\n    def on_create(self):\n        self.ticks = 0\n    def on_tick(self, dt):\n        self.ticks += 1\n");
+  write(
+      "scripts/spin.py",
+      "from genie import Behaviour\nclass Spin(Behaviour):\n    def on_tick(self, dt):\n        while True:\n            pass\n");
+  write(
+      "scripts/good.py",
+      "from genie import Behaviour\nclass Good(Behaviour):\n    def on_create(self):\n        self.ticks = 0\n    def on_tick(self, dt):\n        self.ticks += 1\n");
   auto spinner = add_object("Spinner", 0, 0, {"scripts/spin.py"});
   auto good = add_object("Good", 0, 0, {"scripts/good.py"});
   frames(3);
@@ -322,7 +355,8 @@ class Bridge(Behaviour):
   EXPECT_FLOAT_EQ(var<float>(*obj, "x0"), 1.5f);
   EXPECT_FLOAT_EQ(position(*obj).x, 3.0f);
   EXPECT_FLOAT_EQ(position(*obj).y, 4.0f);
-  auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+  auto* pose = dynamic_cast<genie::pose_component*>(
+      obj->find_component("PoseComponent"_key));
   EXPECT_FLOAT_EQ(pose->get_as<float>("rotation"_key, 0.0f), 0.5f);
   EXPECT_TRUE(var<bool>(*obj, "is_component"));
   EXPECT_TRUE(var<bool>(*obj, "same"));
@@ -405,7 +439,8 @@ class Hunter(Behaviour):
   EXPECT_TRUE(var<bool>(*hunter, "found"));
   EXPECT_FALSE(var<bool>(*hunter, "alive_after", true));
   EXPECT_TRUE(var<bool>(*hunter, "dead_raises"));
-  EXPECT_TRUE(prey_weak.expired()) << "scripts must not keep destroyed objects alive";
+  EXPECT_TRUE(prey_weak.expired())
+      << "scripts must not keep destroyed objects alive";
 }
 
 // ── Engine events (DESIGN 8.6) ───────────────────────────────────────────────
@@ -425,21 +460,29 @@ class Zone(Behaviour):
         self.exits += 1
 )");
   auto zone = add_object("Zone", 0, 0, {"scripts/zone.py"});
-  auto tr = dynamic::instantiate<genie::trigger_component>("genie"_key, "TriggerComponent"_key);
+  auto tr = dynamic::instantiate<genie::trigger_component>(
+      "genie"_key, "TriggerComponent"_key);
   (*tr)["width"_key] = 10.0f;
   (*tr)["height"_key] = 10.0f;
-  zone->set_component("TriggerComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(tr)});
+  zone->set_component(
+      "TriggerComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(tr)});
   auto visitor = add_object("Visitor", 0, 0, {"scripts/zone.py"});
-  auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  auto rb = dynamic::instantiate<genie::rigidbody_component>(
+      "genie"_key, "RigidbodyComponent"_key);
   (*rb)["body_type"_key] = "Static"_key;
-  visitor->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
+  visitor->set_component(
+      "RigidbodyComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
   frames(2, /*with_physics=*/true);
   EXPECT_EQ(var<int32_t>(*zone, "enters"), 1);
   EXPECT_EQ(var<std::string>(*zone, "other"), "Visitor");
   EXPECT_EQ(var<int32_t>(*visitor, "enters"), 1);
   EXPECT_EQ(var<std::string>(*visitor, "other"), "Zone");
   // Move the trigger away: one exit per side.
-  dynamic_cast<genie::pose_component*>(zone->find_component("PoseComponent"_key))->set_position(500, 500);
+  dynamic_cast<genie::pose_component*>(
+      zone->find_component("PoseComponent"_key))
+      ->set_position(500, 500);
   frames(3, /*with_physics=*/true);
   EXPECT_EQ(var<int32_t>(*zone, "exits"), 1);
   EXPECT_EQ(var<int32_t>(*visitor, "exits"), 1);
@@ -456,13 +499,19 @@ class Crash(Behaviour):
         self.with_ = other.name
 )");
   auto ground = add_object("Ground", 0, 10, {"scripts/crash.py"});
-  auto grb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  auto grb = dynamic::instantiate<genie::rigidbody_component>(
+      "genie"_key, "RigidbodyComponent"_key);
   (*grb)["body_type"_key] = "Static"_key;
-  ground->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(grb)});
+  ground->set_component(
+      "RigidbodyComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(grb)});
   auto box = add_object("Box", 0, -4, {"scripts/crash.py"});
-  auto brb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  auto brb = dynamic::instantiate<genie::rigidbody_component>(
+      "genie"_key, "RigidbodyComponent"_key);
   (*brb)["body_type"_key] = "Dynamic"_key;
-  box->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(brb)});
+  box->set_component(
+      "RigidbodyComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(brb)});
   frames(180, /*with_physics=*/true);
   EXPECT_GE(var<int32_t>(*ground, "hits"), 1);
   EXPECT_EQ(var<std::string>(*ground, "with_"), "Box");
@@ -520,7 +569,8 @@ class Scorer(Behaviour):
   auto hud = add_object("Hud", 0, 0, {"scripts/hud.py"});
   add_object("Scorer", 0, 0, {"scripts/scorer.py"});
   int cpp_seen = 0;
-  events_->subscribe("score_changed"_key, [&](const genie::event&) { ++cpp_seen; });
+  events_->subscribe(
+      "score_changed"_key, [&](const genie::event&) { ++cpp_seen; });
   frames(2);
   EXPECT_EQ(var<int32_t>(*hud, "score"), 42);
   EXPECT_EQ(cpp_seen, 1);
@@ -539,7 +589,9 @@ class Button(Behaviour):
     def on_pointer_enter(self, event):
         self.hovered = True
 )");
-  write("scripts/plain.py", "from genie import Behaviour\nclass Plain(Behaviour):\n    pass\n");
+  write(
+      "scripts/plain.py",
+      "from genie import Behaviour\nclass Plain(Behaviour):\n    pass\n");
   auto button = add_object("Button", 0, 0, {"scripts/button.py"});
   auto plain = add_object("Plain", 0, 0, {"scripts/plain.py"});
   frames(1);
@@ -547,7 +599,8 @@ class Button(Behaviour):
   EXPECT_TRUE(rt->any_pointer_listeners());
   EXPECT_TRUE(rt->wants_pointer_events(button->id().id));
   EXPECT_FALSE(rt->wants_pointer_events(plain->id().id));
-  // What the Viewport publishes (genie_ui_renderer.cpp publish_pointer_events()).
+  // What the Viewport publishes (genie_ui_renderer.cpp
+  // publish_pointer_events()).
   auto params = std::make_shared<dynamic>();
   (*params)["button"_rkey] = int32_t{1};
   events_->send("pointer_enter"_key, button->id(), dynamic_ptr{params});
@@ -686,9 +739,11 @@ class Spawner(Behaviour):
 TEST_F(ScriptManagerTest, LoadSceneIsDeferredToFrameEnd) {
   auto other = scenes_->create("Other"_key);
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
-  other->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  other->add_layer(
+      "L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
   auto marker = genie::object::create("Level2Marker");
-  lyr->add_object("m"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(marker)});
+  lyr->add_object(
+      "m"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(marker)});
   fs::create_directories(res_ / "levels");
   scenes_->save("Other"_key, "levels/two.scene");
   write("scripts/door.py", R"(
@@ -706,7 +761,9 @@ class Door(Behaviour):
   ASSERT_TRUE(main);
   bool found = false;
   main->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
-    l.for_each_descendant([&](genie::object& o) { found = found || o.get_as<std::string>("name"_key) == "Level2Marker"; });
+    l.for_each_descendant([&](genie::object& o) {
+      found = found || o.get_as<std::string>("name"_key) == "Level2Marker";
+    });
   });
   EXPECT_TRUE(found);
 }
@@ -819,7 +876,8 @@ class Hot(Behaviour):
   auto obj = add_object("A", 0, 0, {"scripts/hot.py"});
   frames(3);
   EXPECT_EQ(var<int32_t>(*obj, "count"), 3);
-  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/hot.py", "ScriptAsset"_key));
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(
+      assets_->find("scripts/hot.py", "ScriptAsset"_key));
   ASSERT_TRUE(asset);
   ASSERT_TRUE(asset->set_source(R"(
 from genie import Behaviour
@@ -861,13 +919,16 @@ class Q(Behaviour):
   params["params"_key] = dynamic_ptr{args};
   std::thread t([&] { scripts_->call("call_script"_key, params); });
   t.join();
-  EXPECT_EQ(var<int32_t>(*obj, "pokes"), 0) << "must not run on the calling thread";
+  EXPECT_EQ(var<int32_t>(*obj, "pokes"), 0)
+      << "must not run on the calling thread";
   frames(1);
   EXPECT_EQ(var<int32_t>(*obj, "pokes"), 4);
 }
 
 TEST_F(ScriptManagerTest, StatusIsBisonReachable) {
-  write("scripts/ok.py", "from genie import Behaviour\nclass Ok(Behaviour):\n    pass\n");
+  write(
+      "scripts/ok.py",
+      "from genie import Behaviour\nclass Ok(Behaviour):\n    pass\n");
   add_object("A", 0, 0, {"scripts/ok.py"});
   frames(1);
   dynamic result = scripts_->call("status"_key, dynamic{});

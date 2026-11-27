@@ -55,7 +55,8 @@ class ScriptReadOnly : public bison::attribute {
 /// @brief Positional parameter names of a scriptable method.
 class ScriptArgs : public bison::attribute {
  public:
-  explicit ScriptArgs(std::vector<std::string> names) : names_(std::move(names)) {}
+  explicit ScriptArgs(std::vector<std::string> names)
+      : names_(std::move(names)) {}
   const std::vector<std::string>& names() const {
     return names_;
   }

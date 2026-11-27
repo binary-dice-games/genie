@@ -58,9 +58,13 @@ const event_route kRoutes[] = {
     {key_t{"trigger_exit"}, "on_exit", event_route::args::other},
     {key_t{"collision_begin"}, "on_collide", event_route::args::other},
     {key_t{"collision_end"}, "on_collide_end", event_route::args::other},
-    {key_t{"animation_start"}, "on_animation_start", event_route::args::animation},
+    {key_t{"animation_start"},
+     "on_animation_start",
+     event_route::args::animation},
     {key_t{"animation_end"}, "on_animation_end", event_route::args::animation},
-    {key_t{"particle_burst_complete"}, "on_particles_done", event_route::args::none},
+    {key_t{"particle_burst_complete"},
+     "on_particles_done",
+     event_route::args::none},
     {key_t{"pointer_click"}, "on_click", event_route::args::pointer},
     {key_t{"pointer_enter"}, "on_pointer_enter", event_route::args::pointer},
     {key_t{"pointer_exit"}, "on_pointer_exit", event_route::args::pointer},
@@ -91,7 +95,8 @@ void push_dynamic_as_dict(py_OutRef out, const dynamic* d) {
   if (d == nullptr)
     return;
   d->forEach([&](key_t k, const field& f) {
-    if (k.id == dynamic::CLASS || k.id == dynamic::NAMESPACE || k.id == dynamic::PARENT)
+    if (k.id == dynamic::CLASS || k.id == dynamic::NAMESPACE ||
+        k.id == dynamic::PARENT)
       return;
     py_Ref v = py_pushtmp();
     script_bridge::to_python(f, v);
@@ -121,7 +126,9 @@ std::string url_host(const std::string& url) {
     return {};
   std::string rest = url.substr(scheme + 3);
   std::string host = rest.substr(0, rest.find_first_of("/:?#"));
-  std::transform(host.begin(), host.end(), host.begin(), [](unsigned char c) { return std::tolower(c); });
+  std::transform(host.begin(), host.end(), host.begin(), [](unsigned char c) {
+    return std::tolower(c);
+  });
   return host;
 }
 
@@ -129,7 +136,9 @@ std::string url_host(const std::string& url) {
 
 // ── impl ─────────────────────────────────────────────────────────────────────
 
-struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<script_runtime::impl> {
+struct script_runtime::impl
+    : script_bridge_host,
+      std::enable_shared_from_this<script_runtime::impl> {
   struct param_desc {
     std::string name;
     std::string kind;
@@ -137,7 +146,7 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
   };
 
   struct class_rec {
-    std::int64_t handle = 0;  ///< retained class object
+    std::int64_t handle = 0; ///< retained class object
     std::string name;
     std::set<std::string> callbacks;
     std::vector<param_desc> params;
@@ -150,7 +159,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     std::string module_name;
     bool ok = false;
     std::string error;
-    std::map<std::string, std::shared_ptr<class_rec>> classes;  ///< by requested class_name
+    std::map<std::string, std::shared_ptr<class_rec>>
+        classes; ///< by requested class_name
   };
 
   enum class inst_state { ok, faulted, compile_error };
@@ -165,7 +175,7 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     std::string class_name;
     std::int32_t revision = -1;
     std::shared_ptr<class_rec> cls;
-    std::int64_t handle = 0;  ///< retained Python instance
+    std::int64_t handle = 0; ///< retained Python instance
     inst_state state = inst_state::ok;
     bool enabled = true;
     bool started = false;
@@ -188,7 +198,7 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     std::uint32_t object_id;
     std::string name;
     dynamic_ptr params;
-    int32_t slot = -1;  ///< -1: every slot (send); otherwise one slot (call)
+    int32_t slot = -1; ///< -1: every slot (send); otherwise one slot (call)
   };
 
   struct pending_request {
@@ -206,7 +216,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
   std::map<std::string, std::shared_ptr<module_rec>> modules;
   std::map<inst_key, std::shared_ptr<instance_rec>> instances;
   std::unordered_map<std::uint32_t, std::weak_ptr<instance_rec>> by_key;
-  std::unordered_map<std::uint32_t, std::vector<std::shared_ptr<instance_rec>>> by_object;
+  std::unordered_map<std::uint32_t, std::vector<std::shared_ptr<instance_rec>>>
+      by_object;
   std::unordered_map<std::uint32_t, object_entry> objects;
   std::vector<std::uint32_t> object_order;
   std::uint32_t next_inst_key = 1;
@@ -225,11 +236,11 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
   double time = 0.0;
   std::int64_t frame = 0;
   bool budget_warned = false;
-  py_GlobalRef internal = nullptr;  ///< the `_genie` module
-  py_GlobalRef api = nullptr;       ///< the `genie` module
-  key_t current_scene{0U};          ///< scene of the running script
-  std::uint32_t current_instance = 0;  ///< key of the running script
-  int pointer_listeners = 0;            ///< instances with pointer callbacks
+  py_GlobalRef internal = nullptr; ///< the `_genie` module
+  py_GlobalRef api = nullptr; ///< the `genie` module
+  key_t current_scene{0U}; ///< scene of the running script
+  std::uint32_t current_instance = 0; ///< key of the running script
+  int pointer_listeners = 0; ///< instances with pointer callbacks
 
   impl(script_services s, script_limits l) : svc(std::move(s)), limits(l) {}
 
@@ -261,10 +272,11 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     std::weak_ptr<impl> weak = weak_from_this();
     for (const event_route& r : kRoutes) {
       const event_route* route = &r;
-      route_subscriptions.push_back(svc.events->subscribe(r.channel, [weak, route](const event& e) {
-        if (auto self = weak.lock())
-          self->on_engine_event(*route, e);
-      }));
+      route_subscriptions.push_back(
+          svc.events->subscribe(r.channel, [weak, route](const event& e) {
+            if (auto self = weak.lock())
+              self->on_engine_event(*route, e);
+          }));
     }
   }
 
@@ -290,13 +302,18 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     if (vm_failed)
       return false;
     try {
-      vm = script_vm::create(limits, [this](const std::string& dotted) { return resolve_import(dotted); });
+      vm = script_vm::create(limits, [this](const std::string& dotted) {
+        return resolve_import(dotted);
+      });
     } catch (const std::exception& e) {
       vm_failed = true;
-      log_error(kLogComponent, std::string{"scripting disabled for this session: "} + e.what());
+      log_error(
+          kLogComponent,
+          std::string{"scripting disabled for this session: "} + e.what());
       return false;
     }
-    vm->set_print_sink([](std::string_view line) { log_info(kLogComponent, line); });
+    vm->set_print_sink(
+        [](std::string_view line) { log_info(kLogComponent, line); });
     registry()[vm->index()] = this;
     script_vm::entry e(*vm);
     internal = py_newmodule("_genie");
@@ -307,7 +324,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     api = py_newmodule("genie");
     if (!py_exec(kGenieModuleSource, "<genie>", EXEC_MODE, api)) {
       script_result r = e.take_error();
-      log_error(kLogComponent, "failed to load the genie script module:\n" + r.error);
+      log_error(
+          kLogComponent, "failed to load the genie script module:\n" + r.error);
       vm_failed = true;
       return false;
     }
@@ -342,14 +360,17 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
   // ── imports and script sources ───────────────────────────────────────────
 
   /// Script asset @p path, created and loaded synchronously if needed.
-  std::shared_ptr<script_asset> acquire(const std::string& path, std::string* error) {
+  std::shared_ptr<script_asset> acquire(
+      const std::string& path,
+      std::string* error) {
     if (!svc.assets) {
       if (error)
         *error = "no asset manager";
       return nullptr;
     }
     try {
-      auto found = std::dynamic_pointer_cast<script_asset>(svc.assets->find(path, key_t{"ScriptAsset"}));
+      auto found = std::dynamic_pointer_cast<script_asset>(
+          svc.assets->find(path, key_t{"ScriptAsset"}));
       if (found) {
         if (found->state() == key_t{"loaded"})
           return found;
@@ -360,15 +381,18 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
         }
         return nullptr; // still loading: retry next tick
       }
-      auto fresh = dynamic::instantiate<script_asset>(key_t{"genie"}, key_t{"ScriptAsset"});
+      auto fresh = dynamic::instantiate<script_asset>(
+          key_t{"genie"}, key_t{"ScriptAsset"});
       (*fresh)["path"_key] = path;
       std::filesystem::path file = svc.assets->file_path(path);
       if (!fresh->load_contents(file)) {
         if (error)
-          *error = "cannot read script '" + path + "' (missing, larger than 1 MiB, or not UTF-8)";
+          *error = "cannot read script '" + path +
+              "' (missing, larger than 1 MiB, or not UTF-8)";
         return nullptr;
       }
-      return std::dynamic_pointer_cast<script_asset>(svc.assets->add(path, fresh));
+      return std::dynamic_pointer_cast<script_asset>(
+          svc.assets->add(path, fresh));
     } catch (const std::exception& e) {
       if (error)
         *error = "script path '" + path + "' is not allowed: " + e.what();
@@ -381,7 +405,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     std::string path = dotted;
     std::replace(path.begin(), path.end(), '.', '/');
     const std::string init = "/__init__";
-    if (path.size() > init.size() && path.compare(path.size() - init.size(), init.size(), init) == 0) {
+    if (path.size() > init.size() &&
+        path.compare(path.size() - init.size(), init.size(), init) == 0) {
       std::string dir = path.substr(0, path.size() - init.size());
       if (auto a = acquire(dir + "/__init__.py", nullptr))
         return a->source();
@@ -402,7 +427,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
 
   // ── modules and classes ──────────────────────────────────────────────────
 
-  std::shared_ptr<module_rec> module_for(const std::string& path, std::string* error, bool* pending) {
+  std::shared_ptr<module_rec>
+  module_for(const std::string& path, std::string* error, bool* pending) {
     std::string err;
     auto asset = acquire(path, &err);
     if (!asset) {
@@ -416,7 +442,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     }
     auto& rec = modules[path];
     bool force = reload_all || pending_reload.count(path) > 0;
-    if (rec && rec->revision == asset->revision() && rec->asset_identity == asset.get() && !force)
+    if (rec && rec->revision == asset->revision() &&
+        rec->asset_identity == asset.get() && !force)
       return rec;
     pending_reload.erase(path);
     auto fresh = std::make_shared<module_rec>();
@@ -424,8 +451,13 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     fresh->revision = asset->revision();
     fresh->asset_identity = asset.get();
     char name[64];
-    std::snprintf(name, sizeof(name), "_script_%08x_%d", key_t{path}.id,
-                  static_cast<int>(fresh->revision + 1000 * static_cast<int>(next_handle % 1000)));
+    std::snprintf(
+        name,
+        sizeof(name),
+        "_script_%08x_%d",
+        key_t{path}.id,
+        static_cast<int>(
+            fresh->revision + 1000 * static_cast<int>(next_handle % 1000)));
     fresh->module_name = name;
     script_result r = vm->exec(asset->source(), path, fresh->module_name);
     fresh->ok = r.ok;
@@ -433,7 +465,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     if (!r.ok)
       log_error(kLogComponent, "error in script '" + path + "':\n" + r.error);
     if (rec && !fresh->ok) {
-      // Hot reload with a compile error: keep running the old module (DESIGN 8.5).
+      // Hot reload with a compile error: keep running the old module
+      // (DESIGN 8.5).
       rec->error = fresh->error;
       rec->revision = fresh->revision;
       if (error)
@@ -446,7 +479,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     return rec;
   }
 
-  std::shared_ptr<class_rec> class_for(module_rec& mod, const std::string& class_name, std::string* error) {
+  std::shared_ptr<class_rec> class_for(
+      module_rec& mod,
+      const std::string& class_name,
+      std::string* error) {
     auto it = mod.classes.find(class_name);
     if (it != mod.classes.end())
       return it->second;
@@ -469,9 +505,12 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     py_assign(list, py_retval());
     int n = py_list_len(list);
     if (n != 1) {
-      *error = n == 0 ? "no Behaviour subclass" + (class_name.empty() ? std::string{} : " named '" + class_name + "'") +
-                            " in '" + mod.path + "'"
-                      : "several Behaviour subclasses in '" + mod.path + "': set the slot's class_name";
+      *error = n == 0 ? "no Behaviour subclass" +
+              (class_name.empty() ? std::string{}
+                                  : " named '" + class_name + "'") +
+              " in '" + mod.path + "'"
+                      : "several Behaviour subclasses in '" + mod.path +
+              "': set the slot's class_name";
       return nullptr;
     }
     auto rec = std::make_shared<class_rec>();
@@ -517,8 +556,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       return;
     inst.state = inst_state::faulted;
     inst.error = error;
-    log_error(kLogComponent, "script '" + inst.script + "' on object '" + inst.object_name + "' (slot " +
-                                 std::to_string(inst.slot) + ") stopped:\n" + error);
+    log_error(
+        kLogComponent,
+        "script '" + inst.script + "' on object '" + inst.object_name +
+            "' (slot " + std::to_string(inst.slot) + ") stopped:\n" + error);
   }
 
   bool budget_ok() {
@@ -526,8 +567,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       return true;
     if (!budget_warned) {
       budget_warned = true;
-      log_warning(kLogComponent, "frame script budget (" + std::to_string(limits.frame_ms) +
-                                     " ms) exhausted; remaining scripts skip this frame");
+      log_warning(
+          kLogComponent,
+          "frame script budget (" + std::to_string(limits.frame_ms) +
+              " ms) exhausted; remaining scripts skip this frame");
     }
     return false;
   }
@@ -539,7 +582,9 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     std::uint32_t prev_instance;
     key_t prev_scene;
     caller_scope(impl& r, const instance_rec& inst)
-        : rt(r), prev_instance(r.current_instance), prev_scene(r.current_scene) {
+        : rt(r),
+          prev_instance(r.current_instance),
+          prev_scene(r.current_scene) {
       rt.current_instance = inst.key;
       rt.current_scene = inst.scene;
     }
@@ -587,8 +632,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       return;
     for (auto& [k, inst] : instances) {
       if (inst->state == inst_state::ok)
-        fault(*inst, "MemoryError: the session's script heap limit (" + std::to_string(limits.heap_bytes) +
-                         " bytes) was exceeded");
+        fault(
+            *inst,
+            "MemoryError: the session's script heap limit (" +
+                std::to_string(limits.heap_bytes) + " bytes) was exceeded");
     }
     vm->reset_heap_flag();
   }
@@ -604,7 +651,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     dynamic_ptr slot_data;
   };
 
-  void walk_object(const dynamic_ptr& o, key_t scene_name, std::vector<desired_slot>& desired) {
+  void walk_object(
+      const dynamic_ptr& o,
+      key_t scene_name,
+      std::vector<desired_slot>& desired) {
     auto* obj = dynamic_cast<object*>(o.get());
     if (obj == nullptr)
       return;
@@ -612,14 +662,22 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     if (id != 0) {
       objects[id] = object_entry{std::weak_ptr<dynamic>(o), scene_name};
       object_order.push_back(id);
-      if (auto* sc = dynamic_cast<script_component*>(obj->find_component(key_t{"ScriptComponent"}))) {
+      if (auto* sc = dynamic_cast<script_component*>(
+              obj->find_component(key_t{"ScriptComponent"}))) {
         for (int32_t i = 0; i < sc->slot_count(); ++i) {
           if (auto s = sc->slot(i))
-            desired.push_back({inst_key{scene_name.id, id, i}, scene_name, id, obj->get_as<std::string>("name"_key), i, s});
+            desired.push_back(
+                {inst_key{scene_name.id, id, i},
+                 scene_name,
+                 id,
+                 obj->get_as<std::string>("name"_key),
+                 i,
+                 s});
         }
       }
     }
-    if (auto* children = obj->findField<dynamic_ptr>("children"_key); children && *children) {
+    if (auto* children = obj->findField<dynamic_ptr>("children"_key);
+        children && *children) {
       (*children)->forEach([&](key_t, const field& f) {
         if (f.is<dynamic_ptr>())
           walk_object(f.as<dynamic_ptr>(), scene_name, desired);
@@ -634,7 +692,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     if (!svc.scenes)
       return desired;
     std::vector<key_t> names;
-    svc.scenes->for_each_scene([&](key_t name, scene&) { names.push_back(name); });
+    svc.scenes->for_each_scene(
+        [&](key_t name, scene&) { names.push_back(name); });
     for (key_t name : names) {
       scene_ptr sc = svc.scenes->find(name);
       if (!sc)
@@ -666,7 +725,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       inst->seen = false;
     for (desired_slot& d : desired) {
       std::string script = d.slot_data->get_as<std::string>("script"_key);
-      std::string class_name = d.slot_data->get_as<std::string>("class_name"_key);
+      std::string class_name =
+          d.slot_data->get_as<std::string>("class_name"_key);
       bool enabled = d.slot_data->get_as<bool>("enabled"_key, true);
       auto it = instances.find(d.key);
       if (it != instances.end()) {
@@ -677,7 +737,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
         std::string err;
         std::shared_ptr<module_rec> mod =
             script.empty() ? nullptr : module_for(script, &err, &pending);
-        bool script_changed = inst->script != script || inst->class_name != class_name;
+        bool script_changed =
+            inst->script != script || inst->class_name != class_name;
         bool revised = mod && mod->ok && mod->revision != inst->revision;
         if ((script_changed || revised) && !pending) {
           std::shared_ptr<instance_rec> old = inst;
@@ -717,8 +778,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
   }
 
   static bool has_pointer_callback(const instance_rec& inst) {
-    return inst.cls && (inst.cls->callbacks.count("on_click") || inst.cls->callbacks.count("on_pointer_enter") ||
-                        inst.cls->callbacks.count("on_pointer_exit"));
+    return inst.cls &&
+        (inst.cls->callbacks.count("on_click") ||
+         inst.cls->callbacks.count("on_pointer_enter") ||
+         inst.cls->callbacks.count("on_pointer_exit"));
   }
 
   void rebuild_object_index() {
@@ -731,8 +794,12 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     }
   }
 
-  void create_instance(const desired_slot& d, const std::string& script, const std::string& class_name, bool enabled,
-                       instance_rec* carry_from) {
+  void create_instance(
+      const desired_slot& d,
+      const std::string& script,
+      const std::string& class_name,
+      bool enabled,
+      instance_rec* carry_from) {
     auto inst = std::make_shared<instance_rec>();
     inst->key = next_inst_key++;
     inst->scene = d.scene;
@@ -752,7 +819,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     by_key[inst->key] = inst;
     if (!mod || !mod->ok) {
       inst->state = inst_state::compile_error;
-      inst->error = err.empty() ? (mod ? mod->error : "cannot load script") : err;
+      inst->error =
+          err.empty() ? (mod ? mod->error : "cannot load script") : err;
       if (!mod)
         log_error(kLogComponent, inst->error);
       return;
@@ -777,17 +845,23 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       }
       script_bridge::push_object_ref(py_pushtmp(), d.object_id);
       scene_ptr sc = svc.scenes ? svc.scenes->find(d.scene) : nullptr;
-      script_bridge::push_ref(py_pushtmp(), dynamic_ptr{std::static_pointer_cast<dynamic>(sc)});
+      script_bridge::push_ref(
+          py_pushtmp(), dynamic_ptr{std::static_pointer_cast<dynamic>(sc)});
       py_newint(py_pushtmp(), d.slot);
       py_Ref params = py_pushtmp();
       py_newdict(params);
       const auto* saved = d.slot_data->findField<dynamic_ptr>("params"_key);
       for (const param_desc& p : inst->cls->params) {
-        const field* value = (saved && *saved) ? (*saved)->findField(key_t{p.name}) : nullptr;
+        const field* value =
+            (saved && *saved) ? (*saved)->findField(key_t{p.name}) : nullptr;
         if (value == nullptr)
           continue;
-        if (value->index() != p.default_value.index() && !(value->is<int32_t>() && p.default_value.is<float>())) {
-          log_warning(kLogComponent, "script '" + script + "': saved param '" + p.name + "' has the wrong type; using the default");
+        if (value->index() != p.default_value.index() &&
+            !(value->is<int32_t>() && p.default_value.is<float>())) {
+          log_warning(
+              kLogComponent,
+              "script '" + script + "': saved param '" + p.name +
+                  "' has the wrong type; using the default");
           continue;
         }
         py_Ref v = py_pushtmp();
@@ -815,13 +889,14 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     // Hot reload (DESIGN 8.5): after the new on_create, copy the old
     // instance's attributes whose names and types still match, and do not
     // run on_start again.
-    if (carry_from != nullptr && carry_from->handle != 0 && carry_from->script == script &&
-        inst->state == inst_state::ok) {
+    if (carry_from != nullptr && carry_from->handle != 0 &&
+        carry_from->script == script && inst->state == inst_state::ok) {
       script_vm::entry e(*vm);
       stack_mark mark;
       py_Ref carry = py_getdict(api, py_name("_carry_state"));
       py_Ref cargs = py_pushtmp();
-      if (fetch(carry_from->handle, cargs) && fetch(inst->handle, py_pushtmp())) {
+      if (fetch(carry_from->handle, cargs) &&
+          fetch(inst->handle, py_pushtmp())) {
         if (!py_call(carry, 2, cargs))
           e.take_error();
       }
@@ -831,7 +906,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       invoke0(*inst, "on_enable");
   }
 
-  void destroy_instance(instance_rec& inst, bool call_callbacks, instance_rec*) {
+  void
+  destroy_instance(instance_rec& inst, bool call_callbacks, instance_rec*) {
     if (call_callbacks && inst.state == inst_state::ok && vm) {
       if (inst.enabled)
         invoke0(inst, "on_disable");
@@ -881,7 +957,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       return;
     // Pointer events the Viewport queued last frame (DESIGN 8.6).
     if (svc.events)
-      svc.events->dispatch({key_t{"pointer_exit"}, key_t{"pointer_enter"}, key_t{"pointer_click"}});
+      svc.events->dispatch(
+          {key_t{"pointer_exit"},
+           key_t{"pointer_enter"},
+           key_t{"pointer_click"}});
     std::vector<std::shared_ptr<instance_rec>> live;
     for (auto& [k, inst] : instances) {
       if (inst->state == inst_state::ok && inst->enabled)
@@ -906,8 +985,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     if (!vm)
       return;
     for (auto& [k, inst] : instances) {
-      if (inst->state == inst_state::ok && inst->enabled && inst->started && inst->cls &&
-          inst->cls->callbacks.count("on_late_tick"))
+      if (inst->state == inst_state::ok && inst->enabled && inst->started &&
+          inst->cls && inst->cls->callbacks.count("on_late_tick"))
         invoke(*inst, "on_late_tick", [&] {
           py_newfloat(py_pushtmp(), step);
           return 1;
@@ -935,12 +1014,15 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
           continue;
         auto targets = it->second;
         for (auto& inst : targets) {
-          if (inst->state != inst_state::ok || (m.slot >= 0 && inst->slot != m.slot))
+          if (inst->state != inst_state::ok ||
+              (m.slot >= 0 && inst->slot != m.slot))
             continue;
           bool direct = inst->cls && call_has_method(*inst, m.name);
           if (direct) {
             invoke_with_kwargs(*inst, m.name, m.params.get());
-          } else if (m.slot < 0 && inst->cls && inst->cls->callbacks.count("on_message")) {
+          } else if (
+              m.slot < 0 && inst->cls &&
+              inst->cls->callbacks.count("on_message")) {
             invoke_on_message(*inst, m.name, m.params.get());
           }
         }
@@ -954,13 +1036,16 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     script_vm::entry e(*vm);
     stack_mark mark;
     py_Ref self = py_pushtmp();
-    return fetch(inst.handle, self) && py_getattr(self, py_name(name.c_str())) && py_callable(py_retval());
+    return fetch(inst.handle, self) &&
+        py_getattr(self, py_name(name.c_str())) && py_callable(py_retval());
   }
 
   /// Splits message params into positional ("0", "1", ...) and keyword
   /// fields (DESIGN 9.5).
-  static void split_args(const dynamic* params, std::vector<const field*>& positional,
-                         std::vector<std::pair<std::string, const field*>>& keywords) {
+  static void split_args(
+      const dynamic* params,
+      std::vector<const field*>& positional,
+      std::vector<std::pair<std::string, const field*>>& keywords) {
     if (params == nullptr)
       return;
     std::map<int, const field*> by_index;
@@ -968,7 +1053,9 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       if (k.id == dynamic::CLASS || k.id == dynamic::NAMESPACE)
         return;
       std::string n = key_name(k);
-      bool numeric = !n.empty() && n.size() < 4 && std::all_of(n.begin(), n.end(), [](char c) { return c >= '0' && c <= '9'; });
+      bool numeric = !n.empty() && n.size() < 4 &&
+          std::all_of(
+              n.begin(), n.end(), [](char c) { return c >= '0' && c <= '9'; });
       if (numeric && lookup_registered_key_name(k.id))
         by_index[std::stoi(n)] = &f;
       else
@@ -978,7 +1065,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       positional.push_back(f);
   }
 
-  void invoke_with_kwargs(instance_rec& inst, const std::string& name, const dynamic* params) {
+  void invoke_with_kwargs(
+      instance_rec& inst,
+      const std::string& name,
+      const dynamic* params) {
     std::vector<const field*> positional;
     std::vector<std::pair<std::string, const field*>> kwargs;
     split_args(params, positional, kwargs);
@@ -996,13 +1086,18 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       py_pushname(py_name(k.c_str()));
       script_bridge::to_python(*f, py_pushtmp());
     }
-    if (!py_vectorcall(static_cast<uint16_t>(positional.size()), static_cast<uint16_t>(kwargs.size()))) {
+    if (!py_vectorcall(
+            static_cast<uint16_t>(positional.size()),
+            static_cast<uint16_t>(kwargs.size()))) {
       script_result r = e.take_error();
       fault(inst, r.error);
     }
   }
 
-  void invoke_on_message(instance_rec& inst, const std::string& name, const dynamic* params) {
+  void invoke_on_message(
+      instance_rec& inst,
+      const std::string& name,
+      const dynamic* params) {
     std::vector<const field*> positional;
     std::vector<std::pair<std::string, const field*>> kwargs;
     split_args(params, positional, kwargs);
@@ -1011,7 +1106,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       py_Ref args = py_pushtmp();
       py_newlistn(args, static_cast<int>(positional.size()));
       for (std::size_t i = 0; i < positional.size(); ++i)
-        script_bridge::to_python(*positional[i], py_list_getitem(args, static_cast<int>(i)));
+        script_bridge::to_python(
+            *positional[i], py_list_getitem(args, static_cast<int>(i)));
       py_Ref kw = py_pushtmp();
       py_newdict(kw);
       for (auto& [k, f] : kwargs) {
@@ -1033,17 +1129,24 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       return;
     auto targets = it->second;
     for (auto& inst : targets) {
-      if (inst->state != inst_state::ok || !inst->enabled || !inst->cls || !inst->cls->callbacks.count(route.callback))
+      if (inst->state != inst_state::ok || !inst->enabled || !inst->cls ||
+          !inst->cls->callbacks.count(route.callback))
         continue;
       invoke(*inst, route.callback, [&] {
         switch (route.kind) {
           case event_route::args::other: {
-            std::uint32_t other = e.params ? e.params->get_as<key_t>("other_id"_key, key_t{0U}).id : 0;
+            std::uint32_t other = e.params
+                ? e.params->get_as<key_t>("other_id"_key, key_t{0U}).id
+                : 0;
             script_bridge::push_object_ref(py_pushtmp(), other);
             return 1;
           }
           case event_route::args::animation:
-            py_newstr(py_pushtmp(), e.params ? e.params->get_as<std::string>("animation"_key).c_str() : "");
+            py_newstr(
+                py_pushtmp(),
+                e.params
+                    ? e.params->get_as<std::string>("animation"_key).c_str()
+                    : "");
             return 1;
           case event_route::args::pointer:
             push_dynamic_as_dict(py_pushtmp(), e.params.get());
@@ -1094,7 +1197,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
 
   void collect_subtree(object& obj, std::vector<std::uint32_t>& out) {
     out.push_back(obj.id().id);
-    if (auto* children = obj.findField<dynamic_ptr>("children"_key); children && *children) {
+    if (auto* children = obj.findField<dynamic_ptr>("children"_key);
+        children && *children) {
       (*children)->forEach([&](key_t, const field& f) {
         if (f.is<dynamic_ptr>())
           if (auto* c = dynamic_cast<object*>(f.as<dynamic_ptr>().get()))
@@ -1103,7 +1207,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     }
   }
 
-  static bool remove_entry_by_value(dynamic& owner, key_t field_name, const dynamic* value) {
+  static bool remove_entry_by_value(
+      dynamic& owner,
+      key_t field_name,
+      const dynamic* value) {
     auto* coll = owner.findField<dynamic_ptr>(field_name);
     if (!coll || !*coll)
       return false;
@@ -1129,7 +1236,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       removed = remove_entry_by_value(*ud->parent, "children"_key, &obj);
     if (!removed && lyr != nullptr)
       removed = remove_entry_by_value(*lyr, "objects"_key, &obj);
-    if (auto it = objects.find(obj.id().id); it != objects.end() && svc.scenes) {
+    if (auto it = objects.find(obj.id().id);
+        it != objects.end() && svc.scenes) {
       if (auto sc = svc.scenes->find(it->second.scene))
         sc->reindex_objects();
     }
@@ -1144,7 +1252,9 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       try {
         svc.scenes->load(path, name);
       } catch (const std::exception& e) {
-        log_error(kLogComponent, "genie.scene.load('" + path + "') failed: " + e.what());
+        log_error(
+            kLogComponent,
+            "genie.scene.load('" + path + "') failed: " + e.what());
       }
     }
   }
@@ -1175,7 +1285,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
   void load_storage() {
     std::string text = "{}";
     std::error_code ec;
-    if (!svc.resource_dir.empty() && std::filesystem::is_regular_file(storage_path(), ec)) {
+    if (!svc.resource_dir.empty() &&
+        std::filesystem::is_regular_file(storage_path(), ec)) {
       std::ifstream in(storage_path(), std::ios::binary);
       std::stringstream ss;
       ss << in.rdbuf();
@@ -1193,7 +1304,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
 
   void poll_requests() {
     for (auto it = requests.begin(); it != requests.end();) {
-      if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+      if (it->result.wait_for(std::chrono::seconds(0)) !=
+          std::future_status::ready) {
         ++it;
         continue;
       }
@@ -1206,12 +1318,13 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
         if (fetch(it->callback, cb)) {
           py_Ref argv = py_pushtmp();
           py_newbool(argv, resp.ok);
-          py_newstr(py_pushtmp(), resp.ok ? resp.body.c_str() : resp.error.c_str());
+          py_newstr(
+              py_pushtmp(), resp.ok ? resp.body.c_str() : resp.error.c_str());
           if (!py_call(cb, 2, argv)) {
             script_result r = e.take_error();
-                fault(*inst, r.error);
+            fault(*inst, r.error);
           } else {
-              }
+          }
         }
         release(it->callback);
       }
@@ -1268,16 +1381,21 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       out.k = step_result::kind::nested;
       out.handle = retain(v);
       inst->generators.insert(out.handle);
-    } else if (py_istuple(v) && py_tuple_len(v) == 2 && py_isstr(py_tuple_getitem(v, 0))) {
+    } else if (
+        py_istuple(v) && py_tuple_len(v) == 2 &&
+        py_isstr(py_tuple_getitem(v, 0))) {
       std::string tag = py_tostr(py_tuple_getitem(v, 0));
       py_Ref arg = py_tuple_getitem(v, 1);
       if (tag == "frames") {
         out.k = step_result::kind::frames;
-        out.frames = py_isint(arg) ? static_cast<int32_t>(std::max<py_i64>(1, py_toint(arg))) : 1;
+        out.frames = py_isint(arg)
+            ? static_cast<int32_t>(std::max<py_i64>(1, py_toint(arg)))
+            : 1;
       } else if (tag == "seconds") {
         out.k = step_result::kind::seconds;
         out.seconds = py_isfloat(arg) ? static_cast<float>(py_tofloat(arg))
-                      : py_isint(arg) ? static_cast<float>(py_toint(arg)) : 0.0f;
+            : py_isint(arg)           ? static_cast<float>(py_toint(arg))
+                                      : 0.0f;
       } else if (tag == "until" && py_callable(arg)) {
         out.k = step_result::kind::until;
         out.handle = retain(arg);
@@ -1286,8 +1404,11 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
         out.k = step_result::kind::frames;
       }
     } else {
-      fault(*inst, "TypeError: a coroutine yielded " + std::string(py_tpname(py_typeof(v))) +
-                       "; yield genie.next_frame(), wait_frames(n), wait_seconds(s), wait_until(fn) or a generator");
+      fault(
+          *inst,
+          "TypeError: a coroutine yielded " +
+              std::string(py_tpname(py_typeof(v))) +
+              "; yield genie.next_frame(), wait_frames(n), wait_seconds(s), wait_until(fn) or a generator");
       release(gen);
       inst->generators.erase(gen);
       out.k = step_result::kind::done;
@@ -1322,7 +1443,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     return value;
   }
 
-  static coroutine drive(std::shared_ptr<impl> rt, std::int64_t gen, std::uint32_t inst_key) {
+  static coroutine
+  drive(std::shared_ptr<impl> rt, std::int64_t gen, std::uint32_t inst_key) {
     while (true) {
       step_result s = rt->step_generator(gen, inst_key);
       switch (s.k) {
@@ -1354,7 +1476,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
 
   /// Instance record of a Behaviour passed as argv[i], or raise.
   static std::shared_ptr<instance_rec> instance_arg(impl* rt, py_Ref value) {
-    py_Ref key = (value->is_ptr) ? py_getdict(value, py_name("__genie_key__")) : nullptr;
+    py_Ref key =
+        (value->is_ptr) ? py_getdict(value, py_name("__genie_key__")) : nullptr;
     if (key == nullptr || !py_isint(key)) {
       TypeError("expected a genie.Behaviour instance attached to an object");
       return nullptr;
@@ -1366,7 +1489,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     return inst;
   }
 
-  static std::optional<key_t> scene_arg(impl* rt, py_Ref value, const instance_rec* caller) {
+  static std::optional<key_t>
+  scene_arg(impl* rt, py_Ref value, const instance_rec* caller) {
     if (py_isnone(value))
       return caller ? std::optional<key_t>{caller->scene} : std::nullopt;
     if (py_isstr(value))
@@ -1394,18 +1518,27 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       if (!inst)
         return false;
       if (!py_istype(py_arg(1), tp_generator))
-        return TypeError("start() takes a generator: call the coroutine function, e.g. self.start(self.move())");
+        return TypeError(
+            "start() takes a generator: call the coroutine function, e.g. self.start(self.move())");
       if (!rt->svc.coroutines)
         return RuntimeError("no coroutine manager in this session");
       auto& ids = inst->coroutines;
-      ids.erase(std::remove_if(ids.begin(), ids.end(),
-                               [&](coroutine_id id) { return !rt->svc.coroutines->is_running(id); }),
-                ids.end());
+      ids.erase(
+          std::remove_if(
+              ids.begin(),
+              ids.end(),
+              [&](coroutine_id id) {
+                return !rt->svc.coroutines->is_running(id);
+              }),
+          ids.end());
       if (static_cast<int>(ids.size()) >= rt->limits.max_coroutines)
-        return RuntimeError("too many running coroutines on this script (limit %d)", rt->limits.max_coroutines);
+        return RuntimeError(
+            "too many running coroutines on this script (limit %d)",
+            rt->limits.max_coroutines);
       std::int64_t gen = rt->retain(py_arg(1));
       inst->generators.insert(gen);
-      coroutine_id id = rt->svc.coroutines->start(drive(rt->shared_from_this(), gen, inst->key));
+      coroutine_id id = rt->svc.coroutines->start(
+          drive(rt->shared_from_this(), gen, inst->key));
       if (id != 0)
         ids.push_back(id);
       py_newint(py_retval(), static_cast<py_i64>(id));
@@ -1415,7 +1548,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       PY_CHECK_ARGC(1);
       impl* rt = current();
       if (rt->svc.coroutines && py_isint(py_arg(0)))
-        rt->svc.coroutines->stop(static_cast<coroutine_id>(py_toint(py_arg(0))));
+        rt->svc.coroutines->stop(
+            static_cast<coroutine_id>(py_toint(py_arg(0))));
       py_newnone(py_retval());
       return true;
     });
@@ -1423,7 +1557,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       PY_CHECK_ARGC(1);
       impl* rt = current();
       bool running = rt->svc.coroutines && py_isint(py_arg(0)) &&
-                     rt->svc.coroutines->is_running(static_cast<coroutine_id>(py_toint(py_arg(0))));
+          rt->svc.coroutines->is_running(
+              static_cast<coroutine_id>(py_toint(py_arg(0))));
       py_newbool(py_retval(), running);
       return true;
     });
@@ -1438,8 +1573,11 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
         return TypeError("subscribe() needs a callable");
       if (!rt->svc.events)
         return RuntimeError("no event manager in this session");
-      if (static_cast<int>(inst->subscriptions.size()) >= rt->limits.max_subscriptions)
-        return RuntimeError("too many subscriptions on this script (limit %d)", rt->limits.max_subscriptions);
+      if (static_cast<int>(inst->subscriptions.size()) >=
+          rt->limits.max_subscriptions)
+        return RuntimeError(
+            "too many subscriptions on this script (limit %d)",
+            rt->limits.max_subscriptions);
       key_t channel{std::string{py_tostr(py_arg(1))}};
       std::int64_t fn = rt->retain(py_arg(2));
       inst->generators.insert(fn); // released with the instance
@@ -1486,7 +1624,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       auto inst = instance_arg(rt, py_arg(0));
       if (!inst)
         return false;
-      std::string text = "[" + inst->object_name + "/" + inst->script + "] " + std::string{py_tostr(py_arg(2))};
+      std::string text = "[" + inst->object_name + "/" + inst->script + "] " +
+          std::string{py_tostr(py_arg(2))};
       if (py_toint(py_arg(1)) >= 2)
         log_warning(kLogComponent, text);
       else
@@ -1506,7 +1645,11 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       PY_CHECK_ARGC(1);
       impl* rt = current();
       py_i64 which = py_toint(py_arg(0));
-      py_newfloat(py_retval(), which == 0 ? rt->dt : which == 1 ? rt->time : static_cast<double>(rt->frame));
+      py_newfloat(
+          py_retval(),
+          which == 0       ? rt->dt
+              : which == 1 ? rt->time
+                           : static_cast<double>(rt->frame));
       return true;
     });
     py_bindfunc(m, "send", [](int argc, py_StackRef argv) -> bool {
@@ -1523,7 +1666,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       if (rt->messages.size() >= 4096)
         return RuntimeError("too many queued messages this frame");
       rt->messages.push_back(
-          {o->id().id, py_tostr(py_arg(1)), params.is<dynamic_ptr>() ? params.as<dynamic_ptr>() : dynamic_ptr{nullptr}});
+          {o->id().id,
+           py_tostr(py_arg(1)),
+           params.is<dynamic_ptr>() ? params.as<dynamic_ptr>()
+                                    : dynamic_ptr{nullptr}});
       py_newnone(py_retval());
       return true;
     });
@@ -1541,8 +1687,11 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       if (!script_bridge::from_python(py_arg(2), params))
         return false;
       key_t channel{std::string{py_tostr(py_arg(0))}};
-      rt->svc.events->send(channel, key_t{source},
-                           params.is<dynamic_ptr>() ? params.as<dynamic_ptr>() : dynamic_ptr{std::make_shared<dynamic>()});
+      rt->svc.events->send(
+          channel,
+          key_t{source},
+          params.is<dynamic_ptr>() ? params.as<dynamic_ptr>()
+                                   : dynamic_ptr{std::make_shared<dynamic>()});
       rt->published.insert(channel);
       py_newnone(py_retval());
       return true;
@@ -1559,8 +1708,12 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     py_bindfunc(m, "objects_with", [](int argc, py_StackRef argv) -> bool {
       return find_objects_impl(argc, argv, /*first=*/false, 2);
     });
-    py_bindfunc(m, "spawn", [](int argc, py_StackRef argv) -> bool { return current()->spawn(argc, argv); });
-    py_bindfunc(m, "clone", [](int argc, py_StackRef argv) -> bool { return current()->clone(argc, argv); });
+    py_bindfunc(m, "spawn", [](int argc, py_StackRef argv) -> bool {
+      return current()->spawn(argc, argv);
+    });
+    py_bindfunc(m, "clone", [](int argc, py_StackRef argv) -> bool {
+      return current()->clone(argc, argv);
+    });
     py_bindfunc(m, "destroy", [](int argc, py_StackRef argv) -> bool {
       PY_CHECK_ARGC(1);
       dynamic_ptr t = script_bridge::ref_target(py_arg(0));
@@ -1583,7 +1736,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
         name = rt->current_scene;
       }
       if (name.id == 0)
-        return ValueError("load(): no scene name given and no calling script scene");
+        return ValueError(
+            "load(): no scene name given and no calling script scene");
       rt->pending_loads.emplace_back(py_tostr(py_arg(0)), name);
       py_newnone(py_retval());
       return true;
@@ -1612,12 +1766,13 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       impl* rt = current();
       std::string n = py_tostr(py_arg(0));
       dynamic_ptr mgr = n == "audio" ? rt->svc.audio
-                        : n == "input" ? rt->svc.input
-                        : n == "nav" ? rt->svc.nav
-                        : n == "physics" ? rt->svc.physics
-                        : n == "animation" ? rt->svc.animation
-                        : n == "assets" ? dynamic_ptr{std::static_pointer_cast<dynamic>(rt->svc.assets)}
-                                        : dynamic_ptr{nullptr};
+          : n == "input"             ? rt->svc.input
+          : n == "nav"               ? rt->svc.nav
+          : n == "physics"           ? rt->svc.physics
+          : n == "animation"         ? rt->svc.animation
+          : n == "assets"
+          ? dynamic_ptr{std::static_pointer_cast<dynamic>(rt->svc.assets)}
+          : dynamic_ptr{nullptr};
       script_bridge::push_ref(py_retval(), mgr);
       return true;
     });
@@ -1626,9 +1781,14 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       PY_CHECK_ARG_TYPE(0, tp_str);
       impl* rt = current();
       std::string text = py_tostr(py_arg(0));
-      auto cap = static_cast<std::size_t>(std::max(1, config::get_as<int32_t>("scripting.storage_kb", 1024))) * 1024;
+      auto cap =
+          static_cast<std::size_t>(std::max(
+              1, config::get_as<int32_t>("scripting.storage_kb", 1024))) *
+          1024;
       if (text.size() > cap)
-        return RuntimeError("save data exceeds the %d KiB storage limit", static_cast<int>(cap / 1024));
+        return RuntimeError(
+            "save data exceeds the %d KiB storage limit",
+            static_cast<int>(cap / 1024));
       if (rt->svc.resource_dir.empty())
         return RuntimeError("no session storage directory");
       std::error_code ec;
@@ -1648,12 +1808,17 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       std::string method = py_tostr(py_arg(0));
       std::string url = py_tostr(py_arg(1));
       std::string host = url_host(url);
-      auto allowed = split_hosts(config::get_as<std::string>("scripting.net.allowed_hosts", ""));
-      if (host.empty() || std::find(allowed.begin(), allowed.end(), host) == allowed.end())
-        return py_exception(tp_PermissionError, "network access to '%s' is not allowed (scripting.net.allowed_hosts)",
-                            host.c_str());
+      auto allowed = split_hosts(
+          config::get_as<std::string>("scripting.net.allowed_hosts", ""));
+      if (host.empty() ||
+          std::find(allowed.begin(), allowed.end(), host) == allowed.end())
+        return py_exception(
+            tp_PermissionError,
+            "network access to '%s' is not allowed (scripting.net.allowed_hosts)",
+            host.c_str());
       if (method != "GET")
-        return py_exception(tp_NotImplementedError, "only GET requests are supported");
+        return py_exception(
+            tp_NotImplementedError, "only GET requests are supported");
       if (!py_callable(py_arg(3)))
         return TypeError("on_done must be callable");
       if (rt->requests.size() >= 16)
@@ -1663,14 +1828,17 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       pending_request req;
       req.inst = owner;
       req.callback = rt->retain(py_arg(3));
-      req.result = std::async(std::launch::async, [url] { return wish::net::http_get(url, 1 << 20, 10000); });
+      req.result = std::async(std::launch::async, [url] {
+        return wish::net::http_get(url, 1 << 20, 10000);
+      });
       rt->requests.push_back(std::move(req));
       py_newnone(py_retval());
       return true;
     });
   }
 
-  static bool find_objects_impl(int argc, py_StackRef argv, bool first, int mode) {
+  static bool
+  find_objects_impl(int argc, py_StackRef argv, bool first, int mode) {
     PY_CHECK_ARGC(2);
     PY_CHECK_ARG_TYPE(0, tp_str);
     impl* rt = current();
@@ -1702,7 +1870,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
         match = tags.find("," + needle + ",") != std::string::npos;
       } else {
         auto* comps = o->findField<dynamic_ptr>("components"_key);
-        match = comps && *comps && (*comps)->findField(key_t{needle}) != nullptr;
+        match =
+            comps && *comps && (*comps)->findField(key_t{needle}) != nullptr;
       }
       if (!match)
         continue;
@@ -1736,8 +1905,14 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     return chosen;
   }
 
-  void attach_new_object(const std::shared_ptr<object>& obj, object* parent, layer* lyr, key_t scene_name) {
-    key_t entry{obj->get_as<std::string>("name"_key) + "#" + std::to_string(obj->id().id)};
+  void attach_new_object(
+      const std::shared_ptr<object>& obj,
+      object* parent,
+      layer* lyr,
+      key_t scene_name) {
+    key_t entry{
+        obj->get_as<std::string>("name"_key) + "#" +
+        std::to_string(obj->id().id)};
     dynamic_ptr as_dyn{std::static_pointer_cast<dynamic>(obj)};
     if (parent != nullptr) {
       parent->add_child(entry, as_dyn);
@@ -1761,7 +1936,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     PY_CHECK_ARGC(6);
     PY_CHECK_ARG_TYPE(0, tp_str);
     if (!py_isdict(py_arg(2)))
-      return TypeError("components must be a dict of class name -> dict of fields");
+      return TypeError(
+          "components must be a dict of class name -> dict of fields");
     // Parent / scene / layer.
     object* parent = nullptr;
     key_t scene_name{0U};
@@ -1796,7 +1972,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
           auto* cx = static_cast<ctx_t*>(c);
           if (!py_isstr(k) || !py_isdict(v)) {
             cx->ok = false;
-            return TypeError("components: expected {'ClassName': {field: value}}");
+            return TypeError(
+                "components: expected {'ClassName': {field: value}}");
           }
           key_t klass{std::string{py_tostr(k)}};
           dynamic_ptr comp = dynamic::create_instance(key_t{"genie"}, klass);
@@ -1815,7 +1992,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
                   return TypeError("field names must be str");
                 key_t name{std::string{py_tostr(fk)}};
                 if (!script_bridge::field_readable(*f->comp, name))
-                  return py_exception(tp_AttributeError, "'%s' is not a script-visible field", py_tostr(fk));
+                  return py_exception(
+                      tp_AttributeError,
+                      "'%s' is not a script-visible field",
+                      py_tostr(fk));
                 field* existing = f->comp->findField(name);
                 field converted;
                 if (!script_bridge::from_python(fv, converted, existing))
@@ -1838,10 +2018,14 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       if (!py_istype(py_arg(1), tp_vec2))
         return TypeError("at must be a vec2");
       c11_vec2 at = py_tovec2(py_arg(1));
-      auto* pose = dynamic_cast<pose_component*>(obj->find_component(key_t{"PoseComponent"}));
+      auto* pose = dynamic_cast<pose_component*>(
+          obj->find_component(key_t{"PoseComponent"}));
       if (pose == nullptr) {
-        auto p = dynamic::instantiate<pose_component>(key_t{"genie"}, key_t{"PoseComponent"});
-        obj->set_component(key_t{"PoseComponent"}, dynamic_ptr{std::static_pointer_cast<dynamic>(p)});
+        auto p = dynamic::instantiate<pose_component>(
+            key_t{"genie"}, key_t{"PoseComponent"});
+        obj->set_component(
+            key_t{"PoseComponent"},
+            dynamic_ptr{std::static_pointer_cast<dynamic>(p)});
         pose = p.get();
       }
       pose->set_position(at.data[0], at.data[1]);
@@ -1854,7 +2038,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
   /// A clone shares its components' owner back-pointers with the original
   /// until they are re-attached.
   static void relink_components(object& obj) {
-    if (auto* comps = obj.findField<dynamic_ptr>("components"_key); comps && *comps) {
+    if (auto* comps = obj.findField<dynamic_ptr>("components"_key);
+        comps && *comps) {
       std::vector<std::pair<key_t, dynamic_ptr>> all;
       (*comps)->forEach([&](key_t k, const field& f) {
         if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>())
@@ -1863,7 +2048,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       for (auto& [k, c] : all)
         obj.set_component(k, c);
     }
-    if (auto* children = obj.findField<dynamic_ptr>("children"_key); children && *children) {
+    if (auto* children = obj.findField<dynamic_ptr>("children"_key);
+        children && *children) {
       (*children)->forEach([&](key_t, const field& f) {
         if (f.is<dynamic_ptr>())
           if (auto* c = dynamic_cast<object*>(f.as<dynamic_ptr>().get()))
@@ -1874,7 +2060,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
 
   static void fresh_ids(object& obj) {
     obj["id"_key] = rmi::shared::generate_id();
-    if (auto* children = obj.findField<dynamic_ptr>("children"_key); children && *children) {
+    if (auto* children = obj.findField<dynamic_ptr>("children"_key);
+        children && *children) {
       (*children)->forEach([&](key_t, const field& f) {
         if (f.is<dynamic_ptr>())
           if (auto* c = dynamic_cast<object*>(f.as<dynamic_ptr>().get()))
@@ -1889,7 +2076,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     auto* original = dynamic_cast<object*>(src.get());
     if (original == nullptr)
       return TypeError("clone() takes a live object");
-    auto copy = std::dynamic_pointer_cast<object>(std::shared_ptr<dynamic>(original->clone_ptr()));
+    auto copy = std::dynamic_pointer_cast<object>(
+        std::shared_ptr<dynamic>(original->clone_ptr()));
     if (!copy)
       return RuntimeError("clone failed");
     fresh_ids(*copy);
@@ -1901,11 +2089,13 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     object* parent = nullptr;
     layer* lyr = nullptr;
     if (!py_isnone(py_arg(3))) {
-      parent = dynamic_cast<object*>(script_bridge::ref_target(py_arg(3)).get());
+      parent =
+          dynamic_cast<object*>(script_bridge::ref_target(py_arg(3)).get());
       if (parent == nullptr)
         return TypeError("parent must be a live object");
     } else {
-      auto ud = std::dynamic_pointer_cast<object_parent>(original->getUserdata());
+      auto ud =
+          std::dynamic_pointer_cast<object_parent>(original->getUserdata());
       parent = ud ? ud->parent : nullptr;
       lyr = ud ? ud->owning_layer : nullptr;
       if (parent == nullptr && lyr == nullptr)
@@ -1915,7 +2105,8 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
       if (!py_istype(py_arg(2), tp_vec2))
         return TypeError("at must be a vec2");
       c11_vec2 at = py_tovec2(py_arg(2));
-      if (auto* pose = dynamic_cast<pose_component*>(copy->find_component(key_t{"PoseComponent"})))
+      if (auto* pose = dynamic_cast<pose_component*>(
+              copy->find_component(key_t{"PoseComponent"})))
         pose->set_position(at.data[0], at.data[1]);
     }
     attach_new_object(copy, parent, lyr, scene_name);
@@ -1923,7 +2114,10 @@ struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<s
     return true;
   }
 
-  void deliver_subscription(std::int64_t fn, std::uint32_t inst_key, const event& e) {
+  void deliver_subscription(
+      std::int64_t fn,
+      std::uint32_t inst_key,
+      const event& e) {
     std::lock_guard lock(mutex);
     auto inst = by_key.count(inst_key) ? by_key[inst_key].lock() : nullptr;
     if (!inst || inst->state != inst_state::ok || !vm || !budget_ok())
@@ -1984,14 +2178,23 @@ void script_runtime::clear() {
   impl_->destroy_all(/*call_callbacks=*/true);
 }
 
-void script_runtime::queue_message(std::uint32_t object_id, std::string name, dynamic_ptr params) {
+void script_runtime::queue_message(
+    std::uint32_t object_id,
+    std::string name,
+    dynamic_ptr params) {
   std::lock_guard lock(impl_->mutex);
-  impl_->messages.push_back({object_id, std::move(name), std::move(params), -1});
+  impl_->messages.push_back(
+      {object_id, std::move(name), std::move(params), -1});
 }
 
-void script_runtime::queue_call(std::uint32_t object_id, int32_t slot, std::string method, dynamic_ptr params) {
+void script_runtime::queue_call(
+    std::uint32_t object_id,
+    int32_t slot,
+    std::string method,
+    dynamic_ptr params) {
   std::lock_guard lock(impl_->mutex);
-  impl_->messages.push_back({object_id, std::move(method), std::move(params), std::max(0, slot)});
+  impl_->messages.push_back(
+      {object_id, std::move(method), std::move(params), std::max(0, slot)});
 }
 
 std::vector<script_slot_status> script_runtime::status() {
@@ -2005,9 +2208,10 @@ std::vector<script_slot_status> script_runtime::status() {
     s.slot = inst->slot;
     s.script = inst->script;
     s.class_name = inst->cls ? inst->cls->name : inst->class_name;
-    s.state = inst->state == impl::inst_state::ok ? (inst->enabled ? "ok" : "disabled")
-              : inst->state == impl::inst_state::compile_error ? "compile_error"
-                                                               : "faulted";
+    s.state = inst->state == impl::inst_state::ok
+        ? (inst->enabled ? "ok" : "disabled")
+        : inst->state == impl::inst_state::compile_error ? "compile_error"
+                                                         : "faulted";
     s.error = inst->error;
     out.push_back(std::move(s));
   }
@@ -2019,16 +2223,23 @@ std::size_t script_runtime::instance_count() {
   return impl_->instances.size();
 }
 
-dynamic_ptr script_runtime::script_state(std::uint32_t object_id, int32_t slot) {
+dynamic_ptr script_runtime::script_state(
+    std::uint32_t object_id,
+    int32_t slot) {
   std::lock_guard lock(impl_->mutex);
   for (auto& [k, inst] : impl_->instances) {
     if (inst->object_id == object_id && inst->slot == slot)
-      return inst->snapshot ? dynamic_ptr{std::make_shared<dynamic>(inst->snapshot->clone())} : dynamic_ptr{nullptr};
+      return inst->snapshot
+          ? dynamic_ptr{std::make_shared<dynamic>(inst->snapshot->clone())}
+          : dynamic_ptr{nullptr};
   }
   return dynamic_ptr{nullptr};
 }
 
-dynamic_ptr script_runtime::param_schema(const std::string& script, const std::string& class_name, std::string* error) {
+dynamic_ptr script_runtime::param_schema(
+    const std::string& script,
+    const std::string& class_name,
+    std::string* error) {
   std::lock_guard lock(impl_->mutex);
   if (!impl_->ensure_vm()) {
     if (error)
@@ -2040,7 +2251,8 @@ dynamic_ptr script_runtime::param_schema(const std::string& script, const std::s
   auto mod = impl_->module_for(script, &err, &pending);
   if (!mod || !mod->ok) {
     if (error)
-      *error = pending ? "script is still loading" : (err.empty() && mod ? mod->error : err);
+      *error = pending ? "script is still loading"
+                       : (err.empty() && mod ? mod->error : err);
     return dynamic_ptr{nullptr};
   }
   auto cls = impl_->class_for(*mod, class_name, &err);
@@ -2080,7 +2292,8 @@ bool script_runtime::wants_pointer_events(std::uint32_t object_id) {
   if (it == impl_->by_object.end())
     return false;
   for (auto& inst : it->second) {
-    if (inst->state == impl::inst_state::ok && inst->enabled && impl::has_pointer_callback(*inst))
+    if (inst->state == impl::inst_state::ok && inst->enabled &&
+        impl::has_pointer_callback(*inst))
       return true;
   }
   return false;

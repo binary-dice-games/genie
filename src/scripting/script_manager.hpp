@@ -40,7 +40,9 @@ using script_manager_ptr = std::shared_ptr<script_manager>;
 class script_manager : public bison::dynamic {
  public:
   /// @brief Create a manager over @p services with @p limits.
-  static script_manager_ptr instantiate(script_services services, script_limits limits = script_limits::from_config());
+  static script_manager_ptr instantiate(
+      script_services services,
+      script_limits limits = script_limits::from_config());
 
   /// @brief bison factory/prototype constructor; prefer instantiate().
   explicit script_manager(bison::dynamic&& base);
@@ -60,7 +62,8 @@ class script_manager : public bison::dynamic {
   void late_tick(float dt_seconds);
   /// @brief Destroy every script instance (editor Stop).
   void clear();
-  /// @brief Restart the frame clock (play-mode pause/step, like the other managers).
+  /// @brief Restart the frame clock (play-mode pause/step, like the other
+  /// managers).
   void reset_clock(float preroll_seconds = 0.0f);
 
   /// @brief The live runtime (never null after configure()).

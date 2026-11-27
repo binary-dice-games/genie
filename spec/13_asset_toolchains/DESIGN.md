@@ -232,6 +232,12 @@ validates types and that `color` is four finite numbers, and writes
 source role `"font"` (`.ttf`/`.otf`/`.ttc`); checks the SFNT signature and
 copies it to `<output_name><ext>`. Demo content: `assets/materials/*` and
 `assets/fonts/{Karla,Cousine}` (imgui's bundled OFL/Apache fonts).
+`"script"` (`script_toolchain.hpp/.cpp`): source role `"script"` (`.py`);
+rejects files over 1 MiB or not UTF-8, compiles the source with the same
+sandboxed PocketPy VM the engine uses (one shared VM, so a syntax error
+fails the build with `file:line`), and copies it to `<output_name>.py`
+(spec/23_scripting/DESIGN.md section 6.1). Demo content:
+`assets/scripts/demo/*`.
 
 The editor reruns these toolchains in-process after every material edit and
 from its "Rebuild" menu through `genie_asset_processor`; for that,

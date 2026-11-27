@@ -11,7 +11,7 @@ Every step keeps the native build, the `wasm` preset and all existing tests
 green. Every step that adds C++ also adds GoogleTest coverage in
 `genie_scripting_tests`.
 
-## Step 1: Vendor PocketPy and build it everywhere
+## Step 1: Vendor PocketPy and build it everywhere [done, deviated: pinned v2.2.0; genie-owned CMake target; audit in DESIGN 5.1. Native done; wasm see Step 12]
 
 **Goal:** a PocketPy VM can be created, run a string and be destroyed,
 natively and in the wasm build.
@@ -35,7 +35,7 @@ natively and in the wasm build.
 (a global set in VM A is invisible in VM B), run natively and under the
 wasm Node test runner.
 
-## Step 2: The sandbox
+## Step 2: The sandbox [done, deviated: allocator via PK_MALLOC override, watchdog clock redirect and trace re-arm (DESIGN 5.1/5.5); scrub empties modules (5.2); fuzz target not added]
 
 **Goal:** layers 2, 3 and 5 of DESIGN section 5. Escapes fail and limits
 hold before any engine object is reachable.
@@ -59,7 +59,7 @@ hold before any engine object is reachable.
 `Sandbox.HeapCapStopsScripts`; `Sandbox.SurfaceMatchesSnapshot`. All of
 them also run as wasm.
 
-## Step 3: The bison bridge
+## Step 3: The bison bridge [done, deviated: id-based object refs, ScriptArgs instead of input specs, no identity cache (DESIGN 15); bridge covered by ScriptManagerTest.*]
 
 **Goal:** any scriptable bison object can be read, written and called from
 Python with no per-class binding code (DESIGN section 7).
@@ -86,7 +86,7 @@ Python with no per-class binding code (DESIGN section 7).
 `ManagerMemberDeniedByDefault`; `DeadRefRaises`; `RefIdentityIsStable`;
 `PositionalCallUsesInputSpec`; `CppExceptionBecomesRuntimeError`.
 
-## Step 4: `script_asset` and the `"script"` toolchain
+## Step 4: `script_asset` and the `"script"` toolchain [done]
 
 **Goal:** scripts are assets (DESIGN 6.1).
 
@@ -105,7 +105,7 @@ Python with no per-class binding code (DESIGN section 7).
 `RejectsInvalidUtf8`, `ImportResolvesSiblingScript`,
 `ImportOutsideSandboxFails`; toolchain test `ScriptToolchain.SyntaxErrorFailsBake`.
 
-## Step 5: `ScriptComponent`, `script_manager` and lifecycle
+## Step 5: `ScriptComponent`, `script_manager` and lifecycle [done, deviated: no slot_count field]
 
 **Goal:** a script attached to an object runs `on_create`/`on_enable`/
 `on_start`/`on_tick`/`on_late_tick`/`on_disable`/`on_destroy` in play mode
@@ -132,7 +132,7 @@ Python with no per-class binding code (DESIGN section 7).
 `NotTickedInEditMode`, and `RmiCallIsQueuedToTick` (calls from a non-render
 thread never enter the VM).
 
-## Step 6: Event routing
+## Step 6: Event routing [done, deviated: messages positional (DESIGN 9.5)]
 
 **Goal:** engine events reach scripts (DESIGN 8.6).
 
@@ -148,7 +148,7 @@ a trigger with physics `debug_step`), `CollisionReachesBothObjects`,
 `AnimationEndRoutes`, `AllSlotsReceiveInOrder`, `SendIsQueuedNotReentrant`,
 `ClassWithoutCallbackIsNotSubscribed`, `SubscriptionsDieWithInstance`.
 
-## Step 7: Generator coroutines
+## Step 7: Generator coroutines [done; PausedClockDoesNotJump not added: generators reuse coroutine_manager's clock reset]
 
 **Goal:** `self.start(gen)` with `yield genie.next_frame()` /
 `wait_frames` / `wait_seconds` / `wait_until` / nested generators, run by
@@ -163,7 +163,7 @@ step and predicate.
 `RaisingGeneratorFaultsSlot`, and `PausedClockDoesNotJump` (play-mode
 pause).
 
-## Step 8: The `genie` API surface
+## Step 8: The `genie` API surface [done, deviated: spawn takes components inline, plus clone(); storage JSON in one file]
 
 **Goal:** scripts can control the game state (DESIGN 9.1-9.3).
 
@@ -184,7 +184,7 @@ pause).
 `SpawnFromTemplate`, `PlayMusicReachesAudioManager`,
 `StorageRoundTripsAndCaps`, `StoragePathIsNotScriptVisible`).
 
-## Step 9: Pointer events
+## Step 9: Pointer events [done; verified in the real app (web_deferred, --game) by clicking; no automated SDL3 automation test]
 
 **Goal:** `on_click` / `on_pointer_enter` / `on_pointer_exit` (DESIGN 8.6).
 
@@ -197,7 +197,7 @@ limited to objects with pointer callbacks. Routes are added to the table.
 native automation test that clicks an object and asserts a script-driven
 text change.
 
-## Step 10: Network gate
+## Step 10: Network gate [done for the gate and GET; POST raises NotImplementedError; AllowedHostCompletesNextFrame not added (no local test server)]
 
 **Goal:** `genie.net` exists with the allowlist gate (DESIGN 9.4).
 
@@ -208,7 +208,7 @@ natively and `emscripten_fetch` in wasm, with
 **Tests:** `ScriptNet.DeniedByDefault`, `AllowedHostCompletesNextFrame`
 (against a local test server, native only), and `CallbackFaultIsolated`.
 
-## Step 11: Editor integration and hot reload
+## Step 11: Editor integration and hot reload [partly done: Inspector slots/params/errors, Assets .py tiles, hot reload. Not done: Create > Script template, Script editor panel, MCP script tools, profiling pass]
 
 **Goal:** authoring scripts in the editor (DESIGN 8.5, 11).
 
@@ -231,7 +231,7 @@ undo/redo; `HotReload.KeepsMatchingAttributes`;
 `HotReload.CompileErrorKeepsOldModule`; an automation test that drags a
 script tile onto an object and sees a new slot in the Inspector tree.
 
-## Step 12: Demo, docs and wasm end to end
+## Step 12: Demo, docs and wasm end to end [done: demo scripts in the genie app, docs/scripting.md; wasm: see the result line below]
 
 **Goal:** the feature is usable and documented.
 

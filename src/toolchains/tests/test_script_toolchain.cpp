@@ -25,7 +25,8 @@ class ScriptToolchainTest : public ::testing::Test {
   bool bake(const std::string& text) {
     auto src = dir / "door.py";
     std::ofstream(src, std::ios::binary | std::ios::trunc) << text;
-    toolchains::toolchain_input input{"door", nullptr, {{"script", src}}, output_dir};
+    toolchains::toolchain_input input{
+        "door", nullptr, {{"script", src}}, output_dir};
     outputs.clear();
     return toolchains::script_toolchain{}.process(input, outputs, error);
   }
@@ -38,7 +39,9 @@ class ScriptToolchainTest : public ::testing::Test {
 } // namespace
 
 TEST_F(ScriptToolchainTest, CopiesAValidScript) {
-  ASSERT_TRUE(bake("from genie import Behaviour\nclass Door(Behaviour):\n    pass\n")) << error;
+  ASSERT_TRUE(
+      bake("from genie import Behaviour\nclass Door(Behaviour):\n    pass\n"))
+      << error;
   ASSERT_EQ(outputs.size(), 1u);
   EXPECT_EQ(outputs[0], output_dir / "door.py");
 }

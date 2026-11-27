@@ -41,7 +41,8 @@ int clamp_vm(int index) {
 }
 
 void charge(int vm, std::int64_t delta) {
-  std::int64_t now = g_bytes[vm].fetch_add(delta, std::memory_order_relaxed) + delta;
+  std::int64_t now =
+      g_bytes[vm].fetch_add(delta, std::memory_order_relaxed) + delta;
   if (delta > 0) {
     std::int64_t cap = g_caps[vm].load(std::memory_order_relaxed);
     if (cap > 0 && now > cap && g_cap_hit[vm].exchange(1) == 0) {
@@ -52,7 +53,8 @@ void charge(int vm, std::int64_t delta) {
 }
 
 block_header* header_of(void* user) {
-  return reinterpret_cast<block_header*>(static_cast<char*>(user) - sizeof(block_header));
+  return reinterpret_cast<block_header*>(
+      static_cast<char*>(user) - sizeof(block_header));
 }
 
 } // namespace
@@ -60,7 +62,8 @@ block_header* header_of(void* user) {
 extern "C" {
 
 void* genie_pk_malloc(size_t size) {
-  auto* h = static_cast<block_header*>(std::malloc(sizeof(block_header) + size));
+  auto* h =
+      static_cast<block_header*>(std::malloc(sizeof(block_header) + size));
   if (h == nullptr) {
     return nullptr;
   }
@@ -79,12 +82,15 @@ void* genie_pk_realloc(void* ptr, size_t size) {
   block_header* old = header_of(ptr);
   std::size_t old_size = old->size;
   int vm = old->vm;
-  auto* h = static_cast<block_header*>(std::realloc(old, sizeof(block_header) + size));
+  auto* h = static_cast<block_header*>(
+      std::realloc(old, sizeof(block_header) + size));
   if (h == nullptr) {
     return nullptr;
   }
   h->size = size;
-  charge(vm, static_cast<std::int64_t>(size) - static_cast<std::int64_t>(old_size));
+  charge(
+      vm,
+      static_cast<std::int64_t>(size) - static_cast<std::int64_t>(old_size));
   return h + 1;
 }
 
@@ -117,13 +123,15 @@ int genie_pk_alloc_cap_hit(int index) {
 }
 
 clock_t genie_pk_clock(void) {
-  std::int64_t elapsed_ns = steady_ns() - g_clock_epoch_ns.load(std::memory_order_relaxed);
+  std::int64_t elapsed_ns =
+      steady_ns() - g_clock_epoch_ns.load(std::memory_order_relaxed);
   if (elapsed_ns < 0) {
     elapsed_ns = 0;
   }
   // CLOCKS_PER_SEC units; entries are short, so this never overflows even a
   // 32-bit clock_t (~35 minutes at 1e6 per second).
-  auto ticks = static_cast<std::int64_t>(static_cast<double>(elapsed_ns) * (CLOCKS_PER_SEC / 1e9));
+  auto ticks = static_cast<std::int64_t>(
+      static_cast<double>(elapsed_ns) * (CLOCKS_PER_SEC / 1e9));
   return static_cast<clock_t>(ticks + 2);
 }
 

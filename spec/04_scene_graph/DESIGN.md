@@ -120,7 +120,20 @@ two remain C++-only.
   over RMI (where `link_parents()` isn't reachable) is immediately linked.
   An `Object` instantiated over RMI gets its `"id"` from a `"__construct"`
   hook (and an optional `"name"` from the instantiate params), matching
-  `object::create()`.
+  `object::create()`. A `"tags"` field (comma-separated string) and a
+  `has_tag(tag)` bison method serve gameplay scripts
+  (spec/23_scripting/DESIGN.md).
+
+### Exposure to game scripts
+
+`Component`, `Object`, `Scene` and `Layer` carry the `Scriptable` class
+attribute, so every field and method of every scene class is reachable from
+game scripts by reflection; each component class also names its script
+shortcut with `ScriptAlias` (`obj.pose`, `obj.rigidbody`, ...), and
+`pose_component`'s position/rotation/scale route script writes through
+their setters (`ScriptSetter`) so culling stays correct. Structural fields
+(`"components"`, `"children"`, `"id"`) are `ScriptReadOnly`. See
+spec/23_scripting/DESIGN.md section 7.
 
 ### Building and reading scenes over RMI
 

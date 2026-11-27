@@ -18,7 +18,11 @@ bool script_asset::valid_utf8(const std::string& text) {
   const std::size_t n = text.size();
   while (i < n) {
     auto c = static_cast<unsigned char>(text[i]);
-    int len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
+    int len = c < 0x80     ? 1
+        : (c >> 5) == 0x6  ? 2
+        : (c >> 4) == 0xE  ? 3
+        : (c >> 3) == 0x1E ? 4
+                           : 0;
     if (len == 0 || i + len > n)
       return false;
     for (int k = 1; k < len; ++k) {
@@ -40,7 +44,8 @@ bool script_asset::load_contents(const std::filesystem::path& resolved_path) {
   std::ifstream file(resolved_path, std::ios::binary);
   if (!file)
     return false;
-  std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  std::string text(
+      (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   return set_source(std::move(text));
 }
 
@@ -77,14 +82,16 @@ void register_script_asset() {
       field{
           key_t{"python"_rkey},
           attr<DisplayName>("Language"),
-          attr<Description>("Script language (only \"python\", run by the sandboxed PocketPy VM)."),
+          attr<Description>(
+              "Script language (only \"python\", run by the sandboxed PocketPy VM)."),
           attr<Category>("Content")});
   proto->addField(
       "revision"_rkey,
       field{
           int32_t{0},
           attr<DisplayName>("Revision"),
-          attr<Description>("Bumped whenever the source changes; scripts hot-reload on change."),
+          attr<Description>(
+              "Bumped whenever the source changes; scripts hot-reload on change."),
           attr<Category>("Content"),
           attr<ScriptReadOnly>()});
   proto->addMethod(
@@ -92,12 +99,14 @@ void register_script_asset() {
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
-            result["ok"_key] = static_cast<script_asset&>(self).set_source(p.get_as<std::string>("source"_key));
+            result["ok"_key] = static_cast<script_asset&>(self).set_source(
+                p.get_as<std::string>("source"_key));
             return result;
           },
           attr<DisplayName>("set_source"),
-          attr<Description>("Replace the script source in memory and bump \"revision\" (hot reload). "
-                            "Params: \"source\" (str). Returns \"ok\" (bool).")});
+          attr<Description>(
+              "Replace the script source in memory and bump \"revision\" (hot reload). "
+              "Params: \"source\" (str). Returns \"ok\" (bool).")});
   proto->addMethod(
       "get_source"_rkey,
       method{
@@ -107,12 +116,18 @@ void register_script_asset() {
             return result;
           },
           attr<DisplayName>("get_source"),
-          attr<Description>("Return the current script source as \"source\" (str).")});
+          attr<Description>(
+              "Return the current script source as \"source\" (str).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Script Asset"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(wish_icon("document")));
-  (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A sandboxed Python game script (spec/23_scripting)."));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<EditorIcon>(wish_icon("document")));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("A sandboxed Python game script (spec/23_scripting)."));
   dynamic::addClass(
-      "genie"_key, std::move(proto), "Asset"_key, dynamic::make_factory<script_asset>("genie"_key, "ScriptAsset"_key));
+      "genie"_key,
+      std::move(proto),
+      "Asset"_key,
+      dynamic::make_factory<script_asset>("genie"_key, "ScriptAsset"_key));
 }
 
 } // namespace bdg::genie

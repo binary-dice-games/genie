@@ -21,7 +21,9 @@ namespace bdg::genie::toolchains {
  */
 class script_toolchain : public toolchain {
  public:
-  std::string name() const override { return "script"; }
+  std::string name() const override {
+    return "script";
+  }
 
   bool process(
       const toolchain_input& input,

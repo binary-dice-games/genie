@@ -82,7 +82,16 @@ TEST(ScriptVm, SlotsAreReusedAfterDestruction) {
 
 TEST(Sandbox, DangerousBuiltinsAreAbsent) {
   auto vm = make_vm();
-  for (const char* name : {"open", "exec", "eval", "compile", "input", "globals", "locals", "exit", "help"}) {
+  for (const char* name :
+       {"open",
+        "exec",
+        "eval",
+        "compile",
+        "input",
+        "globals",
+        "locals",
+        "exit",
+        "help"}) {
     script_result r = vm->exec(std::string(name) + "", "<t>");
     EXPECT_FALSE(r.ok) << name << " should not exist";
     EXPECT_TRUE(contains(r.error, "NameError")) << name;
@@ -98,10 +107,21 @@ TEST(Sandbox, DeniedModulesAreEmptyOrMissing) {
     EXPECT_TRUE(contains(r.error, "ImportError")) << name;
   }
   // Registered by PocketPy but scrubbed: they import as empty modules.
-  for (const char* name : {"stdc", "sys", "pkpy", "gc", "time", "pickle", "importlib", "inspect", "dis",
-                           "traceback", "datetime"}) {
+  for (const char* name :
+       {"stdc",
+        "sys",
+        "pkpy",
+        "gc",
+        "time",
+        "pickle",
+        "importlib",
+        "inspect",
+        "dis",
+        "traceback",
+        "datetime"}) {
     std::string out;
-    std::string src = std::string("import ") + name + "\n_n = len(dir(" + name + "))";
+    std::string src =
+        std::string("import ") + name + "\n_n = len(dir(" + name + "))";
     ASSERT_TRUE(vm->exec(src, "<t>").ok) << name;
     ASSERT_TRUE(vm->eval_str("_n", out).ok);
     EXPECT_EQ(out, "0") << name << " should be empty";
@@ -144,13 +164,15 @@ TEST(Sandbox, ImportsResolveOnlyThroughTheResolver) {
       {"scripts.__init__", ""},
       {"scripts.util", "def twice(x):\n  return 2 * x\n"},
   };
-  auto vm = script_vm::create({}, [&](const std::string& p) -> std::optional<std::string> {
-    auto it = sources.find(p);
-    if (it == sources.end())
-      return std::nullopt;
-    return it->second;
-  });
-  script_result r = vm->exec("import scripts.util\nassert scripts.util.twice(21) == 42", "<t>");
+  auto vm = script_vm::create(
+      {}, [&](const std::string& p) -> std::optional<std::string> {
+        auto it = sources.find(p);
+        if (it == sources.end())
+          return std::nullopt;
+        return it->second;
+      });
+  script_result r = vm->exec(
+      "import scripts.util\nassert scripts.util.twice(21) == 42", "<t>");
   EXPECT_TRUE(r.ok) << r.error;
   r = vm->exec("import scripts.missing", "<t>");
   EXPECT_FALSE(r.ok);
@@ -216,7 +238,9 @@ TEST(Sandbox, HeapCapStopsScripts) {
   auto vm = make_vm(limits);
   vm->begin_frame();
   // Inside a function, so the list is garbage once the call is aborted.
-  script_result r = vm->exec("def grow():\n  x = []\n  while True:\n    x.append('a' * 1000)\ngrow()\n", "<t>");
+  script_result r = vm->exec(
+      "def grow():\n  x = []\n  while True:\n    x.append('a' * 1000)\ngrow()\n",
+      "<t>");
   EXPECT_FALSE(r.ok);
   EXPECT_TRUE(vm->heap_cap_hit());
   EXPECT_TRUE(contains(r.error, "MemoryError"));
@@ -231,20 +255,107 @@ TEST(Sandbox, SurfaceMatchesSnapshot) {
   // it is reviewed and allowlisted (DESIGN 5.2).
   auto vm = make_vm();
   const std::vector<std::string> builtins = {
-      "AssertionError", "AttributeError", "BaseException", "Exception", "ImportError", "IndexError", "KeyError",
-      "KeyboardInterrupt", "NameError", "NotImplemented", "NotImplementedError", "OSError", "PermissionError",
-      "RecursionError", "RuntimeError", "StopIteration", "SyntaxError", "SystemExit", "TimeoutError", "TypeError",
-      "UnboundLocalError", "ValueError", "ZeroDivisionError", "__import__", "__minmax_reduce", "__name__",
-      "__package__", "abs", "all", "any", "bin", "bool", "bytes", "callable", "chr", "classmethod", "complex",
-      "delattr", "dict", "dir", "divmod", "enumerate", "filter", "float", "getattr", "hasattr", "hash", "hex", "int",
-      "isinstance", "issubclass", "iter", "len", "list", "map", "max", "min", "next", "object", "ord", "print",
-      "property", "range", "repr", "reversed", "round", "set", "setattr", "slice", "sorted", "staticmethod", "str",
-      "sum", "super", "tuple", "type", "zip"};
+      "AssertionError",
+      "AttributeError",
+      "BaseException",
+      "Exception",
+      "ImportError",
+      "IndexError",
+      "KeyError",
+      "KeyboardInterrupt",
+      "NameError",
+      "NotImplemented",
+      "NotImplementedError",
+      "OSError",
+      "PermissionError",
+      "RecursionError",
+      "RuntimeError",
+      "StopIteration",
+      "SyntaxError",
+      "SystemExit",
+      "TimeoutError",
+      "TypeError",
+      "UnboundLocalError",
+      "ValueError",
+      "ZeroDivisionError",
+      "__import__",
+      "__minmax_reduce",
+      "__name__",
+      "__package__",
+      "abs",
+      "all",
+      "any",
+      "bin",
+      "bool",
+      "bytes",
+      "callable",
+      "chr",
+      "classmethod",
+      "complex",
+      "delattr",
+      "dict",
+      "dir",
+      "divmod",
+      "enumerate",
+      "filter",
+      "float",
+      "getattr",
+      "hasattr",
+      "hash",
+      "hex",
+      "int",
+      "isinstance",
+      "issubclass",
+      "iter",
+      "len",
+      "list",
+      "map",
+      "max",
+      "min",
+      "next",
+      "object",
+      "ord",
+      "print",
+      "property",
+      "range",
+      "repr",
+      "reversed",
+      "round",
+      "set",
+      "setattr",
+      "slice",
+      "sorted",
+      "staticmethod",
+      "str",
+      "sum",
+      "super",
+      "tuple",
+      "type",
+      "zip"};
   EXPECT_EQ(vm->builtin_names(), builtins);
   const std::vector<std::string> modules = {
-      "__main__", "array2d", "base64", "builtins", "datetime (empty)", "dis (empty)", "easing", "enum",
-      "gc (empty)", "importlib (empty)", "inspect (empty)", "json", "math", "pickle (empty)", "picoterm (empty)",
-      "pkpy (empty)", "random", "stdc (empty)", "sys (empty)", "time (empty)", "traceback (empty)",
-      "unicodedata", "vmath"};
+      "__main__",
+      "array2d",
+      "base64",
+      "builtins",
+      "datetime (empty)",
+      "dis (empty)",
+      "easing",
+      "enum",
+      "gc (empty)",
+      "importlib (empty)",
+      "inspect (empty)",
+      "json",
+      "math",
+      "pickle (empty)",
+      "picoterm (empty)",
+      "pkpy (empty)",
+      "random",
+      "stdc (empty)",
+      "sys (empty)",
+      "time (empty)",
+      "traceback (empty)",
+      "unicodedata",
+      "vmath"};
   EXPECT_EQ(vm->module_names(), modules);
 }

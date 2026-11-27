@@ -74,15 +74,22 @@ bool to_python(const bison::field& value, py_OutRef out);
  * @param type_hint  Optional "float"/"int"/"bool"/"str"/"key" coercion.
  * @return false with a Python `TypeError` set on failure.
  */
-bool from_python(py_Ref value, bison::field& out, const bison::field* like = nullptr,
-                 std::string_view type_hint = {});
+bool from_python(
+    py_Ref value,
+    bison::field& out,
+    const bison::field* like = nullptr,
+    std::string_view type_hint = {});
 
 /**
  * @brief Call bison method @p name on @p target with Python arguments
  *        @p args (a tuple) and @p kwargs (a dict, or null); result in
  *        `py_retval()` (DESIGN 7.5).
  */
-bool call_method(const bison::dynamic_ptr& target, bison::key_t name, py_Ref args, py_Ref kwargs);
+bool call_method(
+    const bison::dynamic_ptr& target,
+    bison::key_t name,
+    py_Ref args,
+    py_Ref kwargs);
 
 /// @brief Whether scripts may read @p target's field @p name.
 bool field_readable(const bison::dynamic& target, bison::key_t name);

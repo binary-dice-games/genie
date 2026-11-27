@@ -34,10 +34,12 @@ namespace bdg::genie {
  */
 class script_component : public component {
  public:
-  explicit script_component(bison::dynamic&& base) : component(std::move(base)) {}
+  explicit script_component(bison::dynamic&& base)
+      : component(std::move(base)) {}
 
   bison::dynamic_ptr clone_ptr() const override {
-    bison::dynamic_ptr result{std::make_shared<script_component>(bison::dynamic{})};
+    bison::dynamic_ptr result{
+        std::make_shared<script_component>(bison::dynamic{})};
     clone_into(*result);
     return result;
   }
@@ -56,19 +58,24 @@ class script_component : public component {
    * @param class_name Behaviour subclass; empty = the module's only one.
    * @return The new slot's index.
    */
-  int32_t add_slot(const std::string& script, const std::string& class_name = {});
+  int32_t add_slot(
+      const std::string& script,
+      const std::string& class_name = {});
 
-  /// @brief Remove slot @p index, shifting later slots down. No-op if out of range.
+  /// @brief Remove slot @p index, shifting later slots down. No-op if out of
+  /// range.
   void remove_slot(int32_t index);
 
   /// @brief Enable or disable slot @p index.
   void set_enabled(int32_t index, bool enabled);
 
-  /// @brief Store parameter @p name of slot @p index (persisted with the scene).
+  /// @brief Store parameter @p name of slot @p index (persisted with the
+  /// scene).
   void set_param(int32_t index, bison::key_t name, bison::field value);
 };
 
-/// @brief Register `script_component` as `"ScriptComponent"` (parent `"Component"`).
+/// @brief Register `script_component` as `"ScriptComponent"` (parent
+/// `"Component"`).
 void register_script_component();
 
 } // namespace bdg::genie

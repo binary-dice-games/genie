@@ -39,18 +39,37 @@ std::array<std::atomic<bool>, kMaxVms> g_timed_out{};
 bool g_initialized = false;
 
 std::int64_t steady_ns() {
-  return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
       .count();
 }
 
-// ── Sandbox allowlists (DESIGN 5.2) ───────────────────────────────────────────
+// ── Sandbox allowlists (DESIGN 5.2)
+// ───────────────────────────────────────────
 
 const char* const kAllowedModules[] = {
-    "array2d", "base64", "easing", "enum", "json", "math", "random", "unicodedata", "vmath",
+    "array2d",
+    "base64",
+    "easing",
+    "enum",
+    "json",
+    "math",
+    "random",
+    "unicodedata",
+    "vmath",
     // Embedded pure-Python libraries (loaded on first import).
-    "bisect", "cmath", "collections", "dataclasses", "functools", "heapq", "operator", "typing", "long_v1",
+    "bisect",
+    "cmath",
+    "collections",
+    "dataclasses",
+    "functools",
+    "heapq",
+    "operator",
+    "typing",
+    "long_v1",
     // genie's own modules, created by the scripting runtime.
-    "genie", "_genie",
+    "genie",
+    "_genie",
 };
 
 /// Embedded pure-Python libraries that are *not* allowed; pre-registered as
@@ -59,19 +78,85 @@ const char* const kDeniedLazyModules[] = {"datetime"};
 
 const char* const kAllowedBuiltins[] = {
     // Types.
-    "object", "type", "int", "float", "bool", "str", "list", "tuple", "dict", "set", "bytes", "slice", "range",
-    "complex", "property", "staticmethod", "classmethod", "super",
+    "object",
+    "type",
+    "int",
+    "float",
+    "bool",
+    "str",
+    "list",
+    "tuple",
+    "dict",
+    "set",
+    "bytes",
+    "slice",
+    "range",
+    "complex",
+    "property",
+    "staticmethod",
+    "classmethod",
+    "super",
     // Exceptions.
-    "BaseException", "Exception", "StopIteration", "SyntaxError", "RecursionError", "OSError", "PermissionError",
-    "NotImplementedError", "TypeError", "IndexError", "ValueError", "RuntimeError", "TimeoutError",
-    "ZeroDivisionError", "NameError", "UnboundLocalError", "AttributeError", "ImportError", "AssertionError",
-    "KeyError", "KeyboardInterrupt", "SystemExit",
+    "BaseException",
+    "Exception",
+    "StopIteration",
+    "SyntaxError",
+    "RecursionError",
+    "OSError",
+    "PermissionError",
+    "NotImplementedError",
+    "TypeError",
+    "IndexError",
+    "ValueError",
+    "RuntimeError",
+    "TimeoutError",
+    "ZeroDivisionError",
+    "NameError",
+    "UnboundLocalError",
+    "AttributeError",
+    "ImportError",
+    "AssertionError",
+    "KeyError",
+    "KeyboardInterrupt",
+    "SystemExit",
     // Pure functions.
-    "abs", "all", "any", "bin", "callable", "chr", "dir", "divmod", "enumerate", "filter", "getattr", "hasattr",
-    "setattr", "delattr", "hash", "hex", "isinstance", "issubclass", "iter", "len", "map", "max", "min", "next",
-    "ord", "print", "repr", "reversed", "round", "sorted", "sum", "zip",
+    "abs",
+    "all",
+    "any",
+    "bin",
+    "callable",
+    "chr",
+    "dir",
+    "divmod",
+    "enumerate",
+    "filter",
+    "getattr",
+    "hasattr",
+    "setattr",
+    "delattr",
+    "hash",
+    "hex",
+    "isinstance",
+    "issubclass",
+    "iter",
+    "len",
+    "map",
+    "max",
+    "min",
+    "next",
+    "ord",
+    "print",
+    "repr",
+    "reversed",
+    "round",
+    "sorted",
+    "sum",
+    "zip",
     // Constants and internals the Python-level built-ins rely on.
-    "NotImplemented", "__minmax_reduce", "__name__", "__package__",
+    "NotImplemented",
+    "__minmax_reduce",
+    "__name__",
+    "__package__",
     // `import` itself: goes through the same hooked importer as the
     // statement (and `dir()` uses it), so it reaches nothing new.
     "__import__",
@@ -87,7 +172,8 @@ bool valid_module_path(std::string_view path) {
     return false;
   }
   for (char c : path) {
-    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
+    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '_' || c == '.';
     if (!ok) {
       return false;
     }
@@ -121,7 +207,8 @@ struct script_vm_hooks {
     }
     std::string p{path};
     constexpr std::string_view suffix = ".py";
-    if (p.size() <= suffix.size() || p.compare(p.size() - suffix.size(), suffix.size(), suffix) != 0) {
+    if (p.size() <= suffix.size() ||
+        p.compare(p.size() - suffix.size(), suffix.size(), suffix) != 0) {
       return nullptr; // .pyc or other
     }
     p.resize(p.size() - suffix.size());
@@ -183,7 +270,8 @@ struct script_vm_hooks {
     if (index <= 0 || index >= kMaxVms) {
       return;
     }
-    std::int64_t deadline = g_deadline_ns[index].load(std::memory_order_relaxed);
+    std::int64_t deadline =
+        g_deadline_ns[index].load(std::memory_order_relaxed);
     bool expired = deadline != 0 && steady_ns() > deadline;
     if (expired || genie_pk_alloc_cap_hit(index)) {
       g_timed_out[index].store(true, std::memory_order_relaxed);
@@ -199,9 +287,12 @@ const std::vector<std::string>& script_vm::allowed_modules() {
   return names;
 }
 
-script_vm::script_vm(int index, const script_limits& limits) : index_(index), limits_(limits) {}
+script_vm::script_vm(int index, const script_limits& limits)
+    : index_(index), limits_(limits) {}
 
-std::shared_ptr<script_vm> script_vm::create(const script_limits& limits, import_resolver resolver) {
+std::shared_ptr<script_vm> script_vm::create(
+    const script_limits& limits,
+    import_resolver resolver) {
   std::lock_guard lock(vm_mutex());
   if (!g_initialized) {
     py_initialize();
@@ -215,7 +306,8 @@ std::shared_ptr<script_vm> script_vm::create(const script_limits& limits, import
     }
   }
   if (index < 0) {
-    throw script_error("no free script VM slot (at most 15 scripted sessions per process)");
+    throw script_error(
+        "no free script VM slot (at most 15 scripted sessions per process)");
   }
   std::shared_ptr<script_vm> vm{new script_vm(index, limits)};
   vm->resolver_ = std::move(resolver);
@@ -240,9 +332,13 @@ void script_vm::initialize() {
   cb->displayhook = nullptr;
   py_setvmctx(this);
 
-  genie_pk_scrub(kAllowedModules, static_cast<int>(std::size(kAllowedModules)), kAllowedBuiltins,
-                 static_cast<int>(std::size(kAllowedBuiltins)), kDeniedLazyModules,
-                 static_cast<int>(std::size(kDeniedLazyModules)));
+  genie_pk_scrub(
+      kAllowedModules,
+      static_cast<int>(std::size(kAllowedModules)),
+      kAllowedBuiltins,
+      static_cast<int>(std::size(kAllowedBuiltins)),
+      kDeniedLazyModules,
+      static_cast<int>(std::size(kDeniedLazyModules)));
   py_sys_settrace(&script_vm_hooks::trace, true);
   py_gc_collect();
   genie_pk_alloc_set_cap(index_, limits_.heap_bytes);
@@ -275,9 +371,16 @@ void script_vm::set_print_sink(print_sink sink) {
   print_ = std::move(sink);
 }
 
-script_result script_vm::exec(std::string_view source, std::string_view filename, std::string_view module) {
+script_result script_vm::exec(
+    std::string_view source,
+    std::string_view filename,
+    std::string_view module) {
   if (source.size() > limits_.max_source_bytes) {
-    return {false, false, "script source exceeds " + std::to_string(limits_.max_source_bytes) + " bytes"};
+    return {
+        false,
+        false,
+        "script source exceeds " + std::to_string(limits_.max_source_bytes) +
+            " bytes"};
   }
   if (module != "__main__" && !valid_module_path(module)) {
     return {false, false, "invalid module name '" + std::string{module} + "'"};
@@ -292,7 +395,10 @@ script_result script_vm::exec(std::string_view source, std::string_view filename
   return {};
 }
 
-script_result script_vm::eval_str(std::string_view expr, std::string& out, std::string_view module) {
+script_result script_vm::eval_str(
+    std::string_view expr,
+    std::string& out,
+    std::string_view module) {
   entry e(*this);
   std::string src{expr};
   py_GlobalRef mod = module_ref(module);
@@ -306,9 +412,15 @@ script_result script_vm::eval_str(std::string_view expr, std::string& out, std::
   return {};
 }
 
-script_result script_vm::compile_check(std::string_view source, std::string_view filename) {
+script_result script_vm::compile_check(
+    std::string_view source,
+    std::string_view filename) {
   if (source.size() > limits_.max_source_bytes) {
-    return {false, false, "script source exceeds " + std::to_string(limits_.max_source_bytes) + " bytes"};
+    return {
+        false,
+        false,
+        "script source exceeds " + std::to_string(limits_.max_source_bytes) +
+            " bytes"};
   }
   entry e(*this);
   std::string src{source};
@@ -357,7 +469,8 @@ std::vector<std::string> script_vm::builtin_names() {
   py_applydict(
       py_getmodule("builtins"),
       [](py_Name name, py_Ref, void* ctx) {
-        static_cast<std::vector<std::string>*>(ctx)->emplace_back(py_name2str(name));
+        static_cast<std::vector<std::string>*>(ctx)->emplace_back(
+            py_name2str(name));
         return true;
       },
       &names);
@@ -368,8 +481,11 @@ std::vector<std::string> script_vm::builtin_names() {
 std::vector<std::string> script_vm::module_names() {
   entry e(*this);
   std::vector<std::string> paths;
-  genie_pk_for_each_module([](const char* path, void* ctx) { static_cast<std::vector<std::string>*>(ctx)->emplace_back(path); },
-                           &paths);
+  genie_pk_for_each_module(
+      [](const char* path, void* ctx) {
+        static_cast<std::vector<std::string>*>(ctx)->emplace_back(path);
+      },
+      &paths);
   std::vector<std::string> out;
   for (const std::string& path : paths) {
     int count = 0;
@@ -397,12 +513,16 @@ script_vm::entry::entry(script_vm& vm) : vm_(vm) {
   genie_pk_alloc_set_vm(vm_.index_);
   outermost_ = vm_.depth_++ == 0;
   if (outermost_) {
-    double budget_ms = std::min<double>(vm_.limits_.callback_ms, std::max(0.0, vm_.frame_budget_remaining_ms()));
+    double budget_ms = std::min<double>(
+        vm_.limits_.callback_ms,
+        std::max(0.0, vm_.frame_budget_remaining_ms()));
     vm_.entry_start_ns_ = steady_ns();
     genie_pk_clock_reset();
     g_timed_out[vm_.index_] = false;
-    g_deadline_ns[vm_.index_] = vm_.entry_start_ns_ + static_cast<std::int64_t>(budget_ms * 1e6);
-    py_watchdog_begin(std::max<py_i64>(1, static_cast<py_i64>(std::ceil(budget_ms))));
+    g_deadline_ns[vm_.index_] =
+        vm_.entry_start_ns_ + static_cast<std::int64_t>(budget_ms * 1e6);
+    py_watchdog_begin(
+        std::max<py_i64>(1, static_cast<py_i64>(std::ceil(budget_ms))));
   }
 }
 
@@ -410,7 +530,8 @@ script_vm::entry::~entry() {
   if (outermost_) {
     py_watchdog_end();
     g_deadline_ns[vm_.index_] = 0;
-    vm_.frame_used_ms_ += static_cast<double>(steady_ns() - vm_.entry_start_ns_) / 1e6;
+    vm_.frame_used_ms_ +=
+        static_cast<double>(steady_ns() - vm_.entry_start_ns_) / 1e6;
   }
   --vm_.depth_;
   if (previous_vm_ != vm_.index_) {
@@ -430,8 +551,8 @@ script_result script_vm::entry::take_error() {
   }
   py_clearexc(nullptr);
   if (vm_.heap_cap_hit()) {
-    r.error = "MemoryError: script heap limit exceeded (" + std::to_string(vm_.limits_.heap_bytes) + " bytes)\n" +
-              r.error;
+    r.error = "MemoryError: script heap limit exceeded (" +
+        std::to_string(vm_.limits_.heap_bytes) + " bytes)\n" + r.error;
   } else if (r.timed_out && r.error.find("TimeoutError") == std::string::npos) {
     r.error = "TimeoutError: script exceeded its CPU budget\n" + r.error;
   }

@@ -67,12 +67,15 @@ bool raise(py_Type type, const std::string& msg) {
 
 /// Cached per (namespace, class) since bison classes register once.
 struct class_key_hash {
-  std::size_t operator()(const std::pair<std::uint32_t, std::uint32_t>& p) const {
+  std::size_t operator()(
+      const std::pair<std::uint32_t, std::uint32_t>& p) const {
     return (static_cast<std::size_t>(p.first) << 32) ^ p.second;
   }
 };
 std::mutex g_policy_mutex;
-std::unordered_map<std::pair<std::uint32_t, std::uint32_t>, bool, class_key_hash> g_class_scriptable;
+std::
+    unordered_map<std::pair<std::uint32_t, std::uint32_t>, bool, class_key_hash>
+        g_class_scriptable;
 
 key_t class_of(const dynamic& d) {
   return d.get_as<key_t>(key_t{dynamic::CLASS}, key_t{0U});
@@ -116,7 +119,8 @@ bool walk_class_chain(const dynamic& d, F&& fn) {
 }
 
 bool is_reserved(key_t name) {
-  if (name.id == dynamic::CLASS || name.id == dynamic::PARENT || name.id == dynamic::NAMESPACE) {
+  if (name.id == dynamic::CLASS || name.id == dynamic::PARENT ||
+      name.id == dynamic::NAMESPACE) {
     return true;
   }
   if (auto s = lookup_registered_key_name(name.id)) {
@@ -195,7 +199,8 @@ script_ref make_ref_data(const dynamic_ptr& target) {
     }
   }
   if (auto* comp = dynamic_cast<component*>(target.get())) {
-    auto owner_ud = std::dynamic_pointer_cast<component_owner>(comp->getUserdata());
+    auto owner_ud =
+        std::dynamic_pointer_cast<component_owner>(comp->getUserdata());
     object* owner = owner_ud ? owner_ud->owner : nullptr;
     if (owner != nullptr && owner->id().id != 0) {
       r.k = script_ref::kind::component;
@@ -231,7 +236,8 @@ dynamic_ptr resolve(const script_ref& r) {
     }
     case script_ref::kind::component: {
       bridge_state& st = state();
-      dynamic_ptr obj = st.host ? st.host->find_object(r.object_id) : dynamic_ptr{nullptr};
+      dynamic_ptr obj =
+          st.host ? st.host->find_object(r.object_id) : dynamic_ptr{nullptr};
       if (!obj) {
         return dynamic_ptr{nullptr};
       }
@@ -262,12 +268,18 @@ bool live_target(py_Ref self, dynamic_ptr& out) {
   }
   out = resolve(*r);
   if (!out) {
-    return raise(tp_RuntimeError, "DeadRefError: the engine object this reference pointed to no longer exists");
+    return raise(
+        tp_RuntimeError,
+        "DeadRefError: the engine object this reference pointed to no longer exists");
   }
   return true;
 }
 
-void new_bound_method(py_OutRef out, const script_ref& target, key_t method, std::string name) {
+void new_bound_method(
+    py_OutRef out,
+    const script_ref& target,
+    key_t method,
+    std::string name) {
   bridge_state& st = state();
   void* ud = py_newobject(out, st.method_type, 0, sizeof(bound_method));
   new (ud) bound_method{target, method, std::move(name)};
@@ -281,8 +293,11 @@ bool ref_getattr(int argc, py_StackRef argv) {
   if (!live_target(py_arg(0), target)) {
     return false;
   }
-  py_Name pname = py_tosv(py_arg(1)).size > 0 ? py_namev(py_tosv(py_arg(1))) : nullptr;
-  std::string name{py_tosv(py_arg(1)).data, static_cast<std::size_t>(py_tosv(py_arg(1)).size)};
+  py_Name pname =
+      py_tosv(py_arg(1)).size > 0 ? py_namev(py_tosv(py_arg(1))) : nullptr;
+  std::string name{
+      py_tosv(py_arg(1)).data,
+      static_cast<std::size_t>(py_tosv(py_arg(1)).size)};
   key_t k{name};
   if (!is_reserved(k)) {
     if (const field* f = target->findField(k)) {
@@ -299,7 +314,9 @@ bool ref_getattr(int argc, py_StackRef argv) {
   if (dynamic_cast<object*>(target.get()) != nullptr) {
     if (auto klass = alias_class(name)) {
       auto* comps = target->findField<dynamic_ptr>(key_t{"components"});
-      auto* c = (comps != nullptr && *comps) ? (*comps)->findField<dynamic_ptr>(*klass) : nullptr;
+      auto* c = (comps != nullptr && *comps)
+          ? (*comps)->findField<dynamic_ptr>(*klass)
+          : nullptr;
       auto* obj = static_cast<object*>(target.get());
       if (c != nullptr && *c && obj->id().id != 0) {
         push_component_ref(py_retval(), obj->id().id, *klass);
@@ -310,8 +327,10 @@ bool ref_getattr(int argc, py_StackRef argv) {
     }
   }
   (void)pname;
-  return raise(tp_AttributeError,
-               "'" + key_name(class_of(*target)) + "' has no script-visible attribute '" + name + "'");
+  return raise(
+      tp_AttributeError,
+      "'" + key_name(class_of(*target)) +
+          "' has no script-visible attribute '" + name + "'");
 }
 
 bool ref_setattr(py_Ref self, py_Name pname, py_Ref value) {
@@ -323,8 +342,10 @@ bool ref_setattr(py_Ref self, py_Name pname, py_Ref value) {
   key_t k{name};
   field* f = is_reserved(k) ? nullptr : target->findField(k);
   if (f == nullptr || !member_exposed(*target, *f)) {
-    return raise(tp_AttributeError, "cannot set '" + name + "' on '" + key_name(class_of(*target)) +
-                                        "': not a script-visible field (scripts cannot add fields)");
+    return raise(
+        tp_AttributeError,
+        "cannot set '" + name + "' on '" + key_name(class_of(*target)) +
+            "': not a script-visible field (scripts cannot add fields)");
   }
   if (f->findAttribute<ScriptReadOnly>() != nullptr) {
     return raise(tp_AttributeError, "'" + name + "' is read-only for scripts");
@@ -347,7 +368,10 @@ bool ref_setattr(py_Ref self, py_Name pname, py_Ref value) {
       int n = py_islist(value) ? py_list_len(value) : py_tuple_len(value);
       py_newtuple(args, n);
       for (int i = 0; i < n; ++i) {
-        py_assign(py_tuple_getitem(args, i), py_islist(value) ? py_list_getitem(value, i) : py_tuple_getitem(value, i));
+        py_assign(
+            py_tuple_getitem(args, i),
+            py_islist(value) ? py_list_getitem(value, i)
+                             : py_tuple_getitem(value, i));
       }
     } else {
       py_newtuple(args, 1);
@@ -362,7 +386,10 @@ bool ref_setattr(py_Ref self, py_Name pname, py_Ref value) {
     return false;
   }
   if (converted.is<dynamic_ptr>() && f->is<dynamic_ptr>()) {
-    return raise(tp_AttributeError, "'" + name + "' holds an engine object: use the owner's methods to change it");
+    return raise(
+        tp_AttributeError,
+        "'" + name +
+            "' holds an engine object: use the owner's methods to change it");
   }
   static_cast<field_base&>(*f) = static_cast<field_base&&>(converted);
   return true;
@@ -378,7 +405,8 @@ bool ref_eq(int argc, py_StackRef argv) {
   }
   bool same;
   if (a->k != script_ref::kind::strong || b->k != script_ref::kind::strong) {
-    same = a->k == b->k && a->object_id == b->object_id && a->component_class.id == b->component_class.id;
+    same = a->k == b->k && a->object_id == b->object_id &&
+        a->component_class.id == b->component_class.id;
   } else {
     same = a->strong.get() == b->strong.get();
   }
@@ -399,8 +427,9 @@ bool ref_hash(int argc, py_StackRef argv) {
   script_ref* r = ref_of(py_arg(0));
   py_i64 h = 0;
   if (r != nullptr) {
-    h = r->k == script_ref::kind::strong ? static_cast<py_i64>(reinterpret_cast<std::uintptr_t>(r->strong.get()))
-                                        : (static_cast<py_i64>(r->object_id) << 20) ^ r->component_class.id;
+    h = r->k == script_ref::kind::strong
+        ? static_cast<py_i64>(reinterpret_cast<std::uintptr_t>(r->strong.get()))
+        : (static_cast<py_i64>(r->object_id) << 20) ^ r->component_class.id;
   }
   py_newint(py_retval(), h);
   return true;
@@ -469,7 +498,8 @@ bool ref_is_a(int argc, py_StackRef argv) {
   }
   key_t wanted{std::string{py_tostr(py_arg(1))}};
   bool found = walk_class_chain(*target, [&](const dynamic& proto) {
-    return proto.get_as<key_t>(key_t{dynamic::CLASS}, key_t{0U}).id == wanted.id;
+    return proto.get_as<key_t>(key_t{dynamic::CLASS}, key_t{0U}).id ==
+        wanted.id;
   });
   py_newbool(py_retval(), found);
   return true;
@@ -484,7 +514,8 @@ bool ref_members(int argc, py_StackRef argv) {
   std::vector<std::string> names = member_names(*target);
   py_newlistn(py_retval(), static_cast<int>(names.size()));
   for (std::size_t i = 0; i < names.size(); ++i) {
-    py_newstr(py_list_getitem(py_retval(), static_cast<int>(i)), names[i].c_str());
+    py_newstr(
+        py_list_getitem(py_retval(), static_cast<int>(i)), names[i].c_str());
   }
   return true;
 }
@@ -529,7 +560,10 @@ bool method_call(int argc, py_StackRef argv) {
   auto* bm = static_cast<bound_method*>(py_touserdata(py_arg(0)));
   dynamic_ptr target = resolve(bm->target);
   if (!target) {
-    return raise(tp_RuntimeError, "DeadRefError: cannot call '" + bm->name + "' on an engine object that no longer exists");
+    return raise(
+        tp_RuntimeError,
+        "DeadRefError: cannot call '" + bm->name +
+            "' on an engine object that no longer exists");
   }
   return call_method(target, bm->method, py_arg(1), py_arg(2));
 }
@@ -573,7 +607,8 @@ bool to_int32(py_Ref v, std::int32_t& out) {
   } else {
     return false;
   }
-  if (i < std::numeric_limits<std::int32_t>::min() || i > std::numeric_limits<std::int32_t>::max()) {
+  if (i < std::numeric_limits<std::int32_t>::min() ||
+      i > std::numeric_limits<std::int32_t>::max()) {
     return raise(tp_ValueError, "integer out of 32-bit range");
   }
   out = static_cast<std::int32_t>(i);
@@ -621,7 +656,10 @@ void install(py_GlobalRef module, script_bridge_host* host) {
 
   st.method_type = py_newtype("Method", tp_object, module, &method_dtor);
   py_tpsetfinal(st.method_type);
-  py_bind(py_tpobject(st.method_type), "__call__(self, *args, **kwargs)", &method_call);
+  py_bind(
+      py_tpobject(st.method_type),
+      "__call__(self, *args, **kwargs)",
+      &method_call);
   py_bindmagic(st.method_type, py_name("__repr__"), &method_repr);
 }
 
@@ -715,7 +753,8 @@ std::vector<std::string> member_names(const dynamic& target) {
   std::vector<key_t> proto_methods;
   walk_class_chain(target, [&](const dynamic& proto) {
     proto.forEach([&](key_t k, const field&) { proto_fields.push_back(k); });
-    proto.forEachMethod([&](key_t k, const method&) { proto_methods.push_back(k); });
+    proto.forEachMethod(
+        [&](key_t k, const method&) { proto_methods.push_back(k); });
     return false;
   });
   for (key_t k : proto_fields) {
@@ -793,7 +832,11 @@ bool to_python(const field& value, py_OutRef out) {
       static_cast<const field_base&>(value));
 }
 
-bool from_python(py_Ref value, field& out, const field* like, std::string_view type_hint) {
+bool from_python(
+    py_Ref value,
+    field& out,
+    const field* like,
+    std::string_view type_hint) {
   // Typed write: match the existing alternative.
   if (like != nullptr && !like->is<std::monostate>()) {
     bool ok = std::visit(
@@ -844,10 +887,14 @@ bool from_python(py_Ref value, field& out, const field* like, std::string_view t
               c11_vec3 vec = py_tovec3(value);
               v = {vec.data[0], vec.data[1], vec.data[2]};
             } else if (py_islist(value) || py_istuple(value)) {
-              int n = py_islist(value) ? py_list_len(value) : py_tuple_len(value);
+              int n =
+                  py_islist(value) ? py_list_len(value) : py_tuple_len(value);
               for (int i = 0; i < n; ++i) {
                 float f;
-                if (!to_float(py_islist(value) ? py_list_getitem(value, i) : py_tuple_getitem(value, i), f)) {
+                if (!to_float(
+                        py_islist(value) ? py_list_getitem(value, i)
+                                         : py_tuple_getitem(value, i),
+                        f)) {
                   return false;
                 }
                 v.push_back(f);
@@ -855,22 +902,31 @@ bool from_python(py_Ref value, field& out, const field* like, std::string_view t
             } else {
               return false;
             }
-            if (!current.empty() && (current.size() == 2 || current.size() == 3) && v.size() != current.size()) {
+            if (!current.empty() &&
+                (current.size() == 2 || current.size() == 3) &&
+                v.size() != current.size()) {
               return false;
             }
             out = field{std::move(v)};
             return true;
           } else {
             // Other alternatives fall back to the untyped conversion below.
-            return from_python(value, out, nullptr, type_hint) && out.index() == like->index();
+            return from_python(value, out, nullptr, type_hint) &&
+                out.index() == like->index();
           }
         },
         static_cast<const field_base&>(*like));
     if (!ok && !py_checkexc()) {
-      return raise(tp_TypeError, "expected a value like the field's current " +
-                                     std::string(like->is<float>() ? "float" : like->is<std::int32_t>() ? "int"
-                                                 : like->is<bool>() ? "bool" : like->is<std::string>() ? "str"
-                                                 : "value") + ", got '" + type_name_of(value) + "'");
+      return raise(
+          tp_TypeError,
+          "expected a value like the field's current " +
+              std::string(
+                  like->is<float>()              ? "float"
+                      : like->is<std::int32_t>() ? "int"
+                      : like->is<bool>()         ? "bool"
+                      : like->is<std::string>()  ? "str"
+                                                 : "value") +
+              ", got '" + type_name_of(value) + "'");
     }
     return ok;
   }
@@ -879,7 +935,8 @@ bool from_python(py_Ref value, field& out, const field* like, std::string_view t
   if (type_hint == "float") {
     float f;
     if (!to_float(value, f)) {
-      return raise(tp_TypeError, "expected a number, got '" + type_name_of(value) + "'");
+      return raise(
+          tp_TypeError, "expected a number, got '" + type_name_of(value) + "'");
     }
     out = field{f};
     return true;
@@ -887,7 +944,11 @@ bool from_python(py_Ref value, field& out, const field* like, std::string_view t
   if (type_hint == "int") {
     std::int32_t i;
     if (!to_int32(value, i)) {
-      return py_checkexc() ? false : raise(tp_TypeError, "expected an int, got '" + type_name_of(value) + "'");
+      return py_checkexc()
+          ? false
+          : raise(
+                tp_TypeError,
+                "expected an int, got '" + type_name_of(value) + "'");
     }
     out = field{i};
     return true;
@@ -897,7 +958,8 @@ bool from_python(py_Ref value, field& out, const field* like, std::string_view t
     return true;
   }
   if (type_hint == "str" && !py_isstr(value)) {
-    return raise(tp_TypeError, "expected a str, got '" + type_name_of(value) + "'");
+    return raise(
+        tp_TypeError, "expected a str, got '" + type_name_of(value) + "'");
   }
 
   // Untyped conversion.
@@ -924,7 +986,9 @@ bool from_python(py_Ref value, field& out, const field* like, std::string_view t
   } else if (is_ref(value)) {
     dynamic_ptr target = ref_target(value);
     if (!target) {
-      return raise(tp_RuntimeError, "DeadRefError: passed a reference to an engine object that no longer exists");
+      return raise(
+          tp_RuntimeError,
+          "DeadRefError: passed a reference to an engine object that no longer exists");
     }
     out = field{target};
   } else if (py_islist(value) || py_istuple(value)) {
@@ -933,10 +997,12 @@ bool from_python(py_Ref value, field& out, const field* like, std::string_view t
     std::vector<float> floats;
     std::vector<std::int32_t> ints;
     for (int i = 0; i < n; ++i) {
-      py_Ref item = py_islist(value) ? py_list_getitem(value, i) : py_tuple_getitem(value, i);
+      py_Ref item = py_islist(value) ? py_list_getitem(value, i)
+                                     : py_tuple_getitem(value, i);
       float f;
       if (!to_float(item, f)) {
-        return raise(tp_TypeError, "only lists of numbers can be passed to the engine");
+        return raise(
+            tp_TypeError, "only lists of numbers can be passed to the engine");
       }
       floats.push_back(f);
       if (py_isint(item)) {
@@ -962,7 +1028,8 @@ bool from_python(py_Ref value, field& out, const field* like, std::string_view t
           auto* cx = static_cast<ctx_t*>(c);
           if (!py_isstr(k)) {
             cx->ok = false;
-            return TypeError("only dicts with str keys can be passed to the engine");
+            return TypeError(
+                "only dicts with str keys can be passed to the engine");
           }
           field f;
           if (!from_python(v, f)) {
@@ -978,16 +1045,24 @@ bool from_python(py_Ref value, field& out, const field* like, std::string_view t
     }
     out = field{dynamic_ptr{d}};
   } else {
-    return raise(tp_TypeError, "cannot pass a '" + type_name_of(value) + "' to the engine");
+    return raise(
+        tp_TypeError,
+        "cannot pass a '" + type_name_of(value) + "' to the engine");
   }
   return true;
 }
 
-bool call_method(const dynamic_ptr& target, key_t name, py_Ref args, py_Ref kwargs) {
+bool call_method(
+    const dynamic_ptr& target,
+    key_t name,
+    py_Ref args,
+    py_Ref kwargs) {
   const method* m = target->findMethod(name);
   std::string method_name = key_name(name);
   if (m == nullptr || !member_exposed(*target, *m)) {
-    return raise(tp_AttributeError, "'" + method_name + "' is not a script-callable method");
+    return raise(
+        tp_AttributeError,
+        "'" + method_name + "' is not a script-callable method");
   }
   auto arg_specs = method_args(*m);
   auto hint_for = [&](const std::string& n) -> std::string_view {
@@ -1007,12 +1082,16 @@ bool call_method(const dynamic_ptr& target, key_t name, py_Ref args, py_Ref kwar
       for (const auto& [an, at] : arg_specs) {
         expected += (expected.empty() ? "" : ", ") + an;
       }
-      return raise(tp_TypeError, method_name + "() takes keyword arguments" +
-                                     (expected.empty() ? std::string{} : " (positional: " + expected + ")"));
+      return raise(
+          tp_TypeError,
+          method_name + "() takes keyword arguments" +
+              (expected.empty() ? std::string{}
+                                : " (positional: " + expected + ")"));
     }
     for (int i = 0; i < argc; ++i) {
       field f;
-      if (!from_python(py_tuple_getitem(args, i), f, nullptr, arg_specs[i].second)) {
+      if (!from_python(
+              py_tuple_getitem(args, i), f, nullptr, arg_specs[i].second)) {
         return false;
       }
       params[key_t{arg_specs[i].first}] = std::move(f);
@@ -1067,7 +1146,8 @@ bool call_method(const dynamic_ptr& target, key_t name, py_Ref args, py_Ref kwar
   if (count == 1) {
     return to_python(*only, py_retval());
   }
-  push_ref(py_retval(), dynamic_ptr{std::make_shared<dynamic>(std::move(result))});
+  push_ref(
+      py_retval(), dynamic_ptr{std::make_shared<dynamic>(std::move(result))});
   return true;
 }
 
