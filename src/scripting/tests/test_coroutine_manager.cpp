@@ -34,13 +34,19 @@ genie::coroutine count_to(std::vector<int>& log, int n) {
 }
 
 // Logs @p tag once, after @p seconds of accumulated dt have elapsed.
-genie::coroutine log_after_seconds(std::vector<std::string>& log, float seconds, std::string tag) {
+genie::coroutine log_after_seconds(
+    std::vector<std::string>& log,
+    float seconds,
+    std::string tag) {
   co_await genie::wait_seconds(seconds);
   log.push_back(std::move(tag));
 }
 
 // Logs @p tag once @p flag becomes true, re-tested every tick.
-genie::coroutine log_when_true(std::vector<std::string>& log, const bool& flag, std::string tag) {
+genie::coroutine log_when_true(
+    std::vector<std::string>& log,
+    const bool& flag,
+    std::string tag) {
   co_await genie::wait_until([&flag] { return flag; });
   log.push_back(std::move(tag));
 }
@@ -81,9 +87,14 @@ genie::coroutine throws_after_yield() {
 // Move a pose_component's position one step per tick toward a target,
 // finishing once within epsilon -- realistic "script moves an object over
 // multiple frames" logic, matching object.hpp's subclassing example.
-genie::coroutine move_to(genie::pose_component& pose, float target_x, float target_y, float step) {
+genie::coroutine move_to(
+    genie::pose_component& pose,
+    float target_x,
+    float target_y,
+    float step) {
   while (true) {
-    genie::vec2 current = static_cast<genie::vec2>(genie::vec2_field_view(pose["position"_key]));
+    genie::vec2 current =
+        static_cast<genie::vec2>(genie::vec2_field_view(pose["position"_key]));
     float x = current.x;
     float y = current.y;
     float dx = target_x - x;
@@ -102,7 +113,10 @@ genie::coroutine move_to(genie::pose_component& pose, float target_x, float targ
 // A second coroutine, composed after move_to() finishes -- flips
 // "animation"/"playing" the same way a real script would select and start
 // an animation, then "finishes playing" after a fixed duration.
-genie::coroutine play_animation(genie::animated_mesh_component& anim, std::string name, float duration) {
+genie::coroutine play_animation(
+    genie::animated_mesh_component& anim,
+    std::string name,
+    float duration) {
   anim.as<std::string>("animation"_key) = name;
   anim.as<bool>("playing"_key) = true;
   co_await genie::wait_seconds(duration);
@@ -112,7 +126,10 @@ genie::coroutine play_animation(genie::animated_mesh_component& anim, std::strin
 // The user-facing motivating example: one script function that moves to a
 // position, then plays an animation once it arrives, spanning many frames.
 genie::coroutine move_then_play_animation(
-    genie::pose_component& pose, genie::animated_mesh_component& anim, float target_x, float target_y) {
+    genie::pose_component& pose,
+    genie::animated_mesh_component& anim,
+    float target_x,
+    float target_y) {
   co_await move_to(pose, target_x, target_y, /*step=*/5.0f);
   co_await play_animation(anim, "attack", /*duration=*/0.5f);
 }
@@ -255,7 +272,9 @@ TEST_F(CoroutineManagerTest, ComposesNestedCoroutinesInOrder) {
 
 // ── Exception propagation ───────────────────────────────────────────────────
 
-TEST_F(CoroutineManagerTest, ExceptionBeforeFirstSuspensionPropagatesFromStart) {
+TEST_F(
+    CoroutineManagerTest,
+    ExceptionBeforeFirstSuspensionPropagatesFromStart) {
   EXPECT_THROW(mgr->start(throws_before_first_yield()), std::runtime_error);
   EXPECT_EQ(mgr->running_count(), 0U);
 }
@@ -270,17 +289,25 @@ TEST_F(CoroutineManagerTest, ExceptionAfterSuspensionPropagatesFromDebugStep) {
 
 TEST_F(CoroutineManagerTest, MoveThenPlayAnimationExample) {
   auto obj = genie::object::create("Hero");
-  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  auto anim = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
-  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-  obj->set_component("AnimatedMeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(anim)});
+  auto pose = dynamic::instantiate<genie::pose_component>(
+      "genie"_key, "PoseComponent"_key);
+  auto anim = dynamic::instantiate<genie::animated_mesh_component>(
+      "genie"_key, "AnimatedMeshComponent"_key);
+  obj->set_component(
+      "PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  obj->set_component(
+      "AnimatedMeshComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(anim)});
 
   auto id = mgr->start(move_then_play_animation(*pose, *anim, 10.0f, 0.0f));
 
   bool reached = false;
   for (int i = 0; i < 10 && !reached; ++i) {
-    genie::vec2 current = static_cast<genie::vec2>(genie::vec2_field_view((*pose)["position"_key]));
-    reached = std::abs(current.x - 10.0f) < 0.01f && std::abs(current.y) < 0.01f;
+    genie::vec2 current = static_cast<genie::vec2>(
+        genie::vec2_field_view((*pose)["position"_key]));
+    reached =
+        std::abs(current.x - 10.0f) < 0.01f && std::abs(current.y) < 0.01f;
     if (!reached)
       mgr->debug_step(0.0f);
   }
@@ -291,7 +318,8 @@ TEST_F(CoroutineManagerTest, MoveThenPlayAnimationExample) {
 
   bool animation_started = false;
   for (int i = 0; i < 5 && !animation_started; ++i) {
-    animation_started = anim->get_as<std::string>("animation"_key, "") == "attack";
+    animation_started =
+        anim->get_as<std::string>("animation"_key, "") == "attack";
     if (!animation_started)
       mgr->debug_step(0.0f);
   }

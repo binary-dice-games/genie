@@ -224,7 +224,10 @@ TEST(Sandbox, FrameBudgetIsShared) {
 }
 
 TEST(Sandbox, RecursionStops) {
-  auto vm = make_vm();
+  script_limits limits;
+  limits.callback_ms = 5000; // RecursionError, not a timeout, even on a busy machine
+  limits.frame_ms = 10000;
+  auto vm = make_vm(limits);
   vm->begin_frame();
   script_result r = vm->exec("def f():\n  return f()\nf()", "<t>");
   EXPECT_FALSE(r.ok);
@@ -235,6 +238,7 @@ TEST(Sandbox, HeapCapStopsScripts) {
   script_limits limits;
   limits.heap_bytes = 8ll << 20;
   limits.callback_ms = 2000;
+  limits.frame_ms = 5000;
   auto vm = make_vm(limits);
   vm->begin_frame();
   // Inside a function, so the list is garbage once the call is aborted.
@@ -242,8 +246,8 @@ TEST(Sandbox, HeapCapStopsScripts) {
       "def grow():\n  x = []\n  while True:\n    x.append('a' * 1000)\ngrow()\n",
       "<t>");
   EXPECT_FALSE(r.ok);
-  EXPECT_TRUE(vm->heap_cap_hit());
-  EXPECT_TRUE(contains(r.error, "MemoryError"));
+  EXPECT_TRUE(vm->heap_cap_hit()) << r.error;
+  EXPECT_TRUE(contains(r.error, "MemoryError")) << r.error;
   vm->reset_heap_flag();
   EXPECT_FALSE(vm->heap_cap_hit());
   vm->begin_frame();

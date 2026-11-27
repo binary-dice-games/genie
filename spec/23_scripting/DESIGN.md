@@ -888,8 +888,11 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
   deployment. Revisit if a multi-tenant server appears.
 - **Single huge allocations.** The heap cap stops a script right after the
   allocation that crossed it, but cannot refuse the allocation itself
-  (5.5): `[0] * 10**9` can still exhaust process memory. Fixing it needs an
-  allocation-failure path in PocketPy.
+  (5.5): `[0] * 10**9` can still exhaust process memory. In the browser
+  this is worse: the wasm heap tops out at 2 GB, and growing past it aborts
+  the page (seen with `json.dumps` of a multi-megabyte string, whose
+  allocation pattern grows the wasm heap far beyond the data size). Fixing
+  it needs an allocation-failure path in PocketPy.
 - **Watchdog granularity.** `py_watchdog_begin` is time-based. A native
   bison method that itself blocks (none should) is not interrupted. All
   scriptable manager methods must be non-blocking, which is already true

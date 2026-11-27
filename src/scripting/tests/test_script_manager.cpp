@@ -47,7 +47,9 @@ class ScriptManagerTest : public ::testing::Test {
     // A fresh id per fixture: resource_dir is /tmp/wish_<id>, and parallel
     // test processes must not share it.
     sync_ = std::make_shared<wish::sync_context>(
-        std::in_place, std::make_unique<wish::context>(bdg::bison::rmi::shared::generate_id()));
+        std::in_place,
+        std::make_unique<wish::context>(
+            bdg::bison::rmi::shared::generate_id()));
     res_ = wish::context_wlock {
       *sync_
     } -> resource_dir;
@@ -63,7 +65,17 @@ class ScriptManagerTest : public ::testing::Test {
         "L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer_)});
   }
 
-  void make_manager(genie::script_limits limits = {}) {
+  // Generous CPU budgets by default: tests run in parallel (and under
+  // Node for wasm), where a busy machine can exceed the 20 ms production
+  // budget. Tests about timeouts pass their own limits.
+  static genie::script_limits relaxed_limits() {
+    genie::script_limits limits;
+    limits.callback_ms = 2000;
+    limits.frame_ms = 10000;
+    return limits;
+  }
+
+  void make_manager(genie::script_limits limits = relaxed_limits()) {
     genie::script_services svc;
     svc.scenes = scenes_;
     svc.events = events_;
@@ -279,8 +291,8 @@ TEST_F(ScriptManagerTest, CompileErrorIsReported) {
 
 TEST_F(ScriptManagerTest, InfiniteLoopFaultsWithoutStoppingOthers) {
   genie::script_limits limits;
-  limits.callback_ms = 10;
-  limits.frame_ms = 100;
+  limits.callback_ms = 50;
+  limits.frame_ms = 2000;
   make_manager(limits);
   write(
       "scripts/spin.py",
@@ -776,13 +788,16 @@ class Save(Behaviour):
         genie.storage.set('coins', self.before + 5)
         genie.storage.save()
         try:
-            genie.storage.set('huge', 'x' * (2 * 1024 * 1024))
+            genie.storage.set('huge', 'x' * 8192)
             genie.storage.save()
             self.capped = False
         except RuntimeError:
             self.capped = True
         genie.storage.delete('huge')
 )");
+  genie::script_limits limits = relaxed_limits();
+  limits.storage_bytes = 4096; // small cap: scripting.storage_kb in genie.json
+  make_manager(limits);
   auto obj = add_object("A", 0, 0, {"scripts/save.py"});
   frames(1);
   ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);

@@ -29,6 +29,7 @@ struct script_limits {
   int max_coroutines = 64; ///< Live coroutines per instance.
   int max_subscriptions = 64; ///< Event subscriptions per instance.
   std::size_t max_source_bytes = 1u << 20; ///< Largest accepted script source.
+  std::size_t storage_bytes = 1u << 20; ///< Largest genie.storage save.
 
   /// @brief Limits from `scripting.callback_ms`, `scripting.frame_ms`,
   ///        `scripting.heap_mb`, ... falling back to the defaults above.

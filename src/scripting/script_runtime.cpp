@@ -1781,14 +1781,11 @@ struct script_runtime::impl
       PY_CHECK_ARG_TYPE(0, tp_str);
       impl* rt = current();
       std::string text = py_tostr(py_arg(0));
-      auto cap =
-          static_cast<std::size_t>(std::max(
-              1, config::get_as<int32_t>("scripting.storage_kb", 1024))) *
-          1024;
+      std::size_t cap = rt->limits.storage_bytes;
       if (text.size() > cap)
         return RuntimeError(
-            "save data exceeds the %d KiB storage limit",
-            static_cast<int>(cap / 1024));
+            "save data exceeds the %d byte storage limit",
+            static_cast<int>(cap));
       if (rt->svc.resource_dir.empty())
         return RuntimeError("no session storage directory");
       std::error_code ec;

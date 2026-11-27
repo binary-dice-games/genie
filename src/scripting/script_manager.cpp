@@ -46,6 +46,10 @@ script_limits script_limits::from_config() {
       1,
       config::get_as<int32_t>(
           "scripting.max_subscriptions", l.max_subscriptions));
+  l.storage_bytes =
+      static_cast<std::size_t>(
+          std::max(1, config::get_as<int32_t>("scripting.storage_kb", 1024))) *
+      1024;
   return l;
 }
 
