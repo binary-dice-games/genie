@@ -67,6 +67,13 @@ void register_text_component() {
           attr<Description>("The string to render."),
           attr<Category>("Content")});
   proto->addField(
+      "font_size"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Font Size"),
+          attr<Description>("Glyph size in world units (0 = the font asset's own size)."),
+          attr<Category>("Content")});
+  proto->addField(
       "font_name"_rkey,
       field{
           std::string{""},

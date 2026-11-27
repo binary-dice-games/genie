@@ -7,6 +7,8 @@
  */
 #pragma once
 
+#include "src/editor/object_templates.hpp"
+
 #include "src/editor/editor_ui_util.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
@@ -99,7 +101,7 @@ class hierarchy_window : public wish::form {
   struct menu_binding {
     row_action action;
     int32_t row = -1;
-    bison::key_t klass{}; ///< for create_child
+    size_t choice = 0; ///< index into `create_choices_` for create_child
   };
 
   void refresh_from_scene(context& gs);
@@ -117,7 +119,7 @@ class hierarchy_window : public wish::form {
 
   void select_row(context& gs, int32_t idx, bool ctrl, bool shift);
   void on_row_dropped(context& gs, int32_t target_idx, const bison::dynamic& payload);
-  void create_object(context& gs, bison::key_t object_class, std::optional<int32_t> parent_row);
+  void create_object(context& gs, size_t choice, std::optional<int32_t> parent_row);
   void remove_selected(context& gs);
   void duplicate_selected(context& gs);
   void run_row_action(context& gs, const menu_binding& binding);
@@ -128,7 +130,11 @@ class hierarchy_window : public wish::form {
   bison::key_t window_id_;
   bison::key_t search_id_;
   /// `+` menu items: wish id -> class key.
-  std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> create_menu_items_;
+  std::unordered_map<bison::key_t, size_t, bison::key_t, bison::key_t> create_menu_items_;
+  /// Flat Create-menu entries (JSON templates + Object subclasses); the menu
+  /// items refer to them by index.
+  std::vector<create_choice> create_choices_;
+  std::vector<std::pair<std::string, std::vector<size_t>>> create_groups_;
   stamped_elements create_menu_elements_;
   /// Elements of the last rebuild_tree() (nodes, context menus).
   stamped_elements tree_elements_;

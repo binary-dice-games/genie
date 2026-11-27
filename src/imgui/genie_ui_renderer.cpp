@@ -25,6 +25,7 @@
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
@@ -1044,6 +1045,7 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
     int cell_index;
     vec2 local_point;
     float depth;
+    bool is_text = false; ///< Text boxes are solid: no alpha test.
   };
   std::vector<candidate> candidates;
   rect point_rect{world_point, world_point};
@@ -1072,11 +1074,29 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
     }
   });
 
+  // Text components have no mesh cells (so no quad-tree entries): test every
+  // text box directly against the point.
+  sc.for_each_component<text_component>("TextComponent"_key, [&](layer& lyr, object& obj, text_component& text) {
+    if (!lyr.visible() || text.text().empty())
+      return;
+    transform2d world = obj.world_transform();
+    float det = world.m00 * world.m11 - world.m01 * world.m10;
+    if (std::abs(det) < 1e-8f)
+      return;
+    vec2 local_point = world.inverse().apply(world_point);
+    if (!text.local_rect().contains(local_point))
+      return;
+    float depth = 0.0f;
+    if (auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key)))
+      depth = pose->depth();
+    candidates.push_back({&obj, nullptr, 0, local_point, depth, true});
+  });
+
   std::sort(candidates.begin(), candidates.end(),
       [](const candidate& a, const candidate& b) { return a.depth < b.depth; });
 
   for (candidate& c : candidates) {
-    if (object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point))
+    if (c.is_text || object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point))
       return c.obj;
   }
   return nullptr;
@@ -1259,6 +1279,21 @@ void draw_and_handle_gizmo(
   gizmo_drag_state& state = gizmo_state_for(node);
   transform_tool tool = gs.editor_manager->current_tool();
   auto selection = gs.editor_manager->current_selection();
+
+  // 0. Mouse-wheel zoom, any tool: keeps the world point under the cursor
+  //    fixed (zooms toward the pointer), clamped like the drag zoom.
+  if (state.handle == gizmo_handle::none && ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0.0f) {
+    const float wheel = ImGui::GetIO().MouseWheel;
+    const float new_zoom = std::clamp(camera_zoom * std::pow(1.15f, wheel), kMinCameraZoom, kMaxCameraZoom);
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const vec2 under_cursor = view.to_world(mouse);
+    const float rel_x = mouse.x - view.item_min.x - width * 0.5f;
+    const float rel_y = mouse.y - view.item_min.y - height * 0.5f;
+    auto& mut_node = const_cast<wish::ui_element&>(node);
+    mut_node["camera_zoom"_key] = new_zoom;
+    vec2_field_view camera_position_view(mut_node["camera_position"_key]);
+    camera_position_view = vec2{under_cursor.x - rel_x / new_zoom, under_cursor.y - rel_y / new_zoom};
+  }
 
   // 1. Continue or end whatever drag (if any) is already in progress. This
   //    runs before hit-testing a *new* interaction so a drag started last
@@ -1744,31 +1779,158 @@ void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float 
     if (!camera_rect.intersects(world_box))
       return;
 
-    ImVec2 abs_min = to_screen(world_box.min);
-    ImVec2 abs_max = to_screen(world_box.max);
+    // The box is drawn unrotated at its own on-screen size (object scale x
+    // camera zoom), then every glyph vertex is rotated about the box
+    // centre -- so rotating the object turns the text instead of resizing
+    // its bounding box, and the glyph size comes from "font_size" only.
+    const float sx = std::hypot(world.m00, world.m10);
+    const float sy = std::hypot(world.m01, world.m11);
+    const float angle = std::atan2(world.m10, world.m00);
+    const ImVec2 centre = to_screen(world.apply({0.0f, 0.0f}));
+    const float box_w = (local_box.max.x - local_box.min.x) * sx * camera_zoom;
+    const float box_h = (local_box.max.y - local_box.min.y) * sy * camera_zoom;
+    const ImVec2 abs_min(centre.x - box_w * 0.5f, centre.y - box_h * 0.5f);
+    const ImVec2 abs_max(centre.x + box_w * 0.5f, centre.y + box_h * 0.5f);
 
-    // Folds camera zoom, the object's own pose_component scale, and
-    // rotation-driven AABB growth into one ratio: how much the box grew
-    // on screen vs. its local size.
-    float local_h = local_box.max.y - local_box.min.y;
-    float scale = local_h > 0.0f ? (abs_max.y - abs_min.y) / local_h : camera_zoom;
-    float px = fa->get_as<float>("size"_key, 16.0f) * scale;
+    float glyph = text.font_size();
+    if (glyph <= 0.0f)
+      glyph = fa->get_as<float>("size"_key, 16.0f);
+    const float px = glyph * sy * camera_zoom;
 
     color4 text_tint = text.color();
     ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(text_tint.r, text_tint.g, text_tint.b, text_tint.a));
 
-    // Word-wraps at the box width (AddText's wrap_width); the pushed clip
-    // rect is what keeps text inside the box on the height axis, since
-    // ImGui has no built-in vertical line-count cutoff. Not intersected
-    // with whatever clip rect the enclosing window/layout happens to have
-    // active (`intersect_with_current_clip_rect=false`) -- this box is
-    // itself the entire desired clip region, computed from the object's
-    // own world position/size, and must not be silently narrowed by an
-    // unrelated ancestor's clip rect (e.g. a scrolled/undersized parent).
-    dl->PushClipRect(abs_min, abs_max, false);
-    dl->AddText(font, px, abs_min, tint, str.c_str(), nullptr, abs_max.x - abs_min.x);
+    // Word-wraps at the box width (AddText's wrap_width; newlines always break).
+    // An unrotated box also clips to itself on the height axis, since ImGui
+    // has no vertical line-count cutoff; a rotated one cannot use the
+    // axis-aligned clip rect, so it draws unclipped.
+    // Either way the text never leaves the Viewport's own image rect (the
+    // clip rect is a scissor, so it still applies after the rotation).
+    const bool rotated = std::abs(angle) > 1e-4f;
+    const ImVec2 view_max(origin.x + width, origin.y + height);
+    if (!rotated) {
+      dl->PushClipRect(ImVec2(std::max(abs_min.x, origin.x), std::max(abs_min.y, origin.y)),
+          ImVec2(std::min(abs_max.x, view_max.x), std::min(abs_max.y, view_max.y)), false);
+    } else {
+      dl->PushClipRect(origin, view_max, false);
+    }
+    const int first_vtx = dl->VtxBuffer.Size;
+    dl->AddText(font, px, abs_min, tint, str.c_str(), nullptr, box_w);
+    if (rotated) {
+      const float c = std::cos(angle);
+      const float s_ = std::sin(angle);
+      for (int i = first_vtx; i < dl->VtxBuffer.Size; ++i) {
+        ImVec2& p = dl->VtxBuffer[i].pos;
+        const float dx = p.x - centre.x;
+        const float dy = p.y - centre.y;
+        p = ImVec2(centre.x + dx * c - dy * s_, centre.y + dx * s_ + dy * c);
+      }
+    }
     dl->PopClipRect();
   });
+}
+
+// ── Game camera ──────────────────────────────────────────────────────────────
+//
+// A Viewport with `"game_view"` renders through the scene's active
+// CameraComponent instead of its own camera fields, and hides every editor
+// overlay (grid, gizmos, icons, selection outline).
+
+/// What the active camera dictates for one frame.
+struct game_camera {
+  bool found = false;
+  vec2 position{};
+  float zoom = 1.0f;
+  ImVec4 tint{1, 1, 1, 1};   ///< gamma x exposure x colour filter.
+  ImVec4 background{0, 0, 0, 0};
+};
+
+/// @brief The enabled camera with the highest priority (first wins ties),
+///        resolved against a viewport @p height pixels tall.
+game_camera resolve_game_camera(scene& sc, float height) {
+  game_camera out;
+  int32_t best = 0;
+  sc.for_each_component<camera_component>("CameraComponent"_key, [&](layer&, object& obj, camera_component& cam) {
+    if (!cam.enabled() || (out.found && cam.priority() <= best))
+      return;
+    best = cam.priority();
+    out.found = true;
+    out.position = obj.world_transform().apply({0.0f, 0.0f});
+    const float size = std::max(cam.orthographic_size(), 0.001f);
+    out.zoom = height / (2.0f * size);
+    const float g = cam.gamma();
+    const float k = g * cam.exposure();
+    const color3 f = cam.color_filter();
+    out.tint = ImVec4(k * f.r, k * f.g, k * f.b, 1.0f);
+    if (cam.clears()) {
+      const color4 b = cam.background_color();
+      out.background = ImVec4(b.r, b.g, b.b, b.a);
+    } else {
+      out.background = ImVec4(0, 0, 0, 0);
+    }
+  });
+  return out;
+}
+
+// ── Selection outline ────────────────────────────────────────────────────────
+//
+// Draws the oriented bounds (mesh footprint and/or text box, rotated and
+// scaled with the object) of every selected object, in edit mode, on top of
+// the scene. Shared by both render modes.
+
+/// @brief Local-space bounds of @p obj's drawable components; `nullopt` if it
+///        has none (lights etc. get their icon ring instead).
+std::optional<rect> object_local_bounds(object& obj) {
+  std::optional<rect> out;
+  auto grow = [&](const rect& r) {
+    if (!out) {
+      out = r;
+      return;
+    }
+    out->min = {std::min(out->min.x, r.min.x), std::min(out->min.y, r.min.y)};
+    out->max = {std::max(out->max.x, r.max.x), std::max(out->max.y, r.max.y)};
+  };
+  if (auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key))) {
+    float w = mesh->width() * 0.5f;
+    float h = mesh->height() * 0.5f;
+    if (w > 0.0f && h > 0.0f)
+      grow(rect{{-w, -h}, {w, h}});
+  }
+  if (auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key))) {
+    rect r = text->local_rect();
+    if (r.max.x > r.min.x && r.max.y > r.min.y)
+      grow(r);
+  }
+  return out;
+}
+
+void render_selection_outline(const wish::context& s, float width, float height, float camera_x, float camera_y,
+    float camera_zoom, scene& sc) {
+  auto& gs = const_cast<context&>(static_cast<const context&>(s));
+  if (!gs.editor_manager || gs.editor_manager->current_play_state(gs) == editor_manager::play_state::playing)
+    return;
+  auto selected = gs.editor_manager->selected_objects();
+  if (selected.empty())
+    return;
+  gizmo_view view{ImGui::GetItemRectMin(), width, height, camera_x, camera_y, camera_zoom};
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(view.item_min, ImVec2(view.item_min.x + width, view.item_min.y + height), true);
+  for (const auto& ref : selected) {
+    object* obj = resolve_object(gs, ref);
+    if (!obj)
+      continue;
+    auto bounds = object_local_bounds(*obj);
+    if (!bounds)
+      continue;
+    transform2d world = obj->world_transform();
+    ImVec2 pts[4] = {
+        view.to_screen(world.apply({bounds->min.x, bounds->min.y})),
+        view.to_screen(world.apply({bounds->max.x, bounds->min.y})),
+        view.to_screen(world.apply({bounds->max.x, bounds->max.y})),
+        view.to_screen(world.apply({bounds->min.x, bounds->max.y}))};
+    dl->AddPolyline(pts, 4, IM_COL32(255, 160, 40, 255), ImDrawFlags_Closed, 2.0f);
+  }
+  dl->PopClipRect();
 }
 
 #if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
@@ -2478,6 +2640,17 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   if (camera_zoom <= 0.0f)
     camera_zoom = 1.0f;
 
+  const bool game_view = node.get_as<bool>("game_view"_key, false);
+  game_camera game_cam;
+  if (game_view) {
+    game_cam = resolve_game_camera(*sc, float(height));
+    if (game_cam.found) {
+      camera_x = game_cam.position.x;
+      camera_y = game_cam.position.y;
+      camera_zoom = game_cam.zoom;
+    }
+  }
+
   float half_w = (float(width) * 0.5f) / camera_zoom;
   float half_h = (float(height) * 0.5f) / camera_zoom;
   rect camera_rect{{camera_x - half_w, camera_y - half_h}, {camera_x + half_w, camera_y + half_h}};
@@ -2653,20 +2826,20 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // the sampled texture, the same effect SDL_SetTextureColorMod would have,
   // without genie needing raw SDL access.
   float gamma = node.get_as<float>("gamma"_key, 1.0f);
-  ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
+  ImVec4 tint_col = game_cam.found ? game_cam.tint : ImVec4(gamma, gamma, gamma, 1.0f);
   ImGui::ImageWithBg(
-      target_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+      target_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), game_cam.background, tint_col);
 
   // Grid + wireframe overlays (see their own doc comments) -- "Color/Normal/
   // Depth buffer" debug views have no meaning here (no G-buffer under
   // Forward) and degrade to this same normal composite, matching
   // render_viewport_deferred()'s own contract for a non-deferred-capable
   // renderer.
-  if (gs.editor_manager && gs.editor_manager->show_grid())
+  if (!game_view && gs.editor_manager && gs.editor_manager->show_grid())
     render_grid_overlay(float(width), float(height), camera_x, camera_y, camera_zoom);
-  if (gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
+  if (!game_view && gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
     render_wireframe_overlay(*sc, float(width), float(height), camera_x, camera_y, camera_zoom);
-  if (gs.editor_manager && gs.editor_manager->show_nav_overlay())
+  if (!game_view && gs.editor_manager && gs.editor_manager->show_nav_overlay())
     render_nav_overlay(gs, *sc, float(width), float(height), camera_x, camera_y, camera_zoom);
 
   // Input/coroutines/physics/nav/audio are all ticked once per frame by
@@ -2676,7 +2849,10 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // lag the old per-Viewport tick already had for physics/audio.
 
   render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  if (game_view)
+    return;
   render_viewport_icons(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  render_selection_outline(s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
 
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }
@@ -2722,6 +2898,17 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   float camera_zoom = node.get_as<float>("camera_zoom"_key, 1.0f);
   if (camera_zoom <= 0.0f)
     camera_zoom = 1.0f;
+
+  const bool game_view = node.get_as<bool>("game_view"_key, false);
+  game_camera game_cam;
+  if (game_view) {
+    game_cam = resolve_game_camera(*sc, float(height));
+    if (game_cam.found) {
+      camera_x = game_cam.position.x;
+      camera_y = game_cam.position.y;
+      camera_zoom = game_cam.zoom;
+    }
+  }
 
   float half_w = (float(width) * 0.5f) / camera_zoom;
   float half_h = (float(height) * 0.5f) / camera_zoom;
@@ -3037,7 +3224,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // texture gets shown, not the pipeline itself, keeping this a
   // single-branch change at the composite step rather than a restructure.
   ImTextureID composite_tex = gpu->gpu_target_texture(lit_targets, 0);
-  if (gs.editor_manager) {
+  if (gs.editor_manager && !game_view) {
     switch (gs.editor_manager->current_debug_view()) {
       case viewport_debug_view::color_buffer:
         composite_tex = gpu->gpu_target_texture(gbuffer, 0);
@@ -3053,7 +3240,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
   }
   float gamma = node.get_as<float>("gamma"_key, 1.0f);
-  ImVec4 tint_col(gamma, gamma, gamma, 1.0f);
+  ImVec4 tint_col = game_cam.found ? game_cam.tint : ImVec4(gamma, gamma, gamma, 1.0f);
   // Every backend's passes leave the screen's top row at v=0 (see to_clip()
   // above), the same top-to-bottom order ImGui's Image expects -- no UV flip
   // needed here, matching render_viewport_forward()'s zero-flip
@@ -3063,18 +3250,21 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // Grid + wireframe overlays -- see render_viewport_forward()'s identical
   // call site (right after its own composite) for the shared rationale.
-  if (gs.editor_manager && gs.editor_manager->show_grid())
+  if (!game_view && gs.editor_manager && gs.editor_manager->show_grid())
     render_grid_overlay(float(width), float(height), camera_x, camera_y, camera_zoom);
-  if (gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
+  if (!game_view && gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
     render_wireframe_overlay(*sc, float(width), float(height), camera_x, camera_y, camera_zoom);
-  if (gs.editor_manager && gs.editor_manager->show_nav_overlay())
+  if (!game_view && gs.editor_manager && gs.editor_manager->show_nav_overlay())
     render_nav_overlay(gs, *sc, float(width), float(height), camera_x, camera_y, camera_zoom);
 
   // Input/coroutines/physics/nav/audio are ticked once per frame by
   // update_session() -- see render_viewport_forward()'s identical note.
 
   render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  if (game_view)
+    return;
   render_viewport_icons(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  render_selection_outline(s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
 
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }

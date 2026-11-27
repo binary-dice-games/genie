@@ -46,6 +46,14 @@ void register_viewport() {
           1.0f, attr<DisplayName>("Gamma"), attr<Description>("Post-process gamma applied to the rendered scene."),
           attr<Category>("Post-process")});
   proto->addField(
+      "game_view"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Game View"),
+          attr<Description>("Render through the scene's active CameraComponent (position, size, background, "
+                            "post-processing) and hide all editor overlays: the in-game view."),
+          attr<Category>("Camera")});
+  proto->addField(
       "render_mode"_rkey,
       field{
           "Deferred"_key,

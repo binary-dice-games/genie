@@ -306,11 +306,27 @@ reparent_object_command::reparent_object_command(object_ref target, key_t old_pa
       new_parent_object_(new_parent_object),
       new_key_(new_key) {}
 
+dynamic* reparent_object_command::new_collection(context& ctx) const {
+  dynamic* owner = nullptr;
+  const char* field_name = "children";
+  if (new_parent_object_) {
+    owner = resolve_object(ctx, *new_parent_object_);
+  } else {
+    owner = resolve_layer(ctx, target_.scene_name, new_parent_layer_);
+    field_name = "objects";
+  }
+  if (!owner)
+    return nullptr;
+  auto* col = owner->findField<dynamic_ptr>(key_t{field_name});
+  return col && *col ? col->get() : nullptr;
+}
+
 void reparent_object_command::redo(context& ctx) {
   auto* obj = resolve_object(ctx, target_);
   auto* old_lyr = resolve_layer(ctx, target_.scene_name, old_parent_layer_);
   if (!obj || !old_lyr)
     return;
+  target_old_order_ = obj->get_as<int32_t>("sibling_order"_key, 0);
 
   evict_from_quad_tree(*old_lyr, *obj);
 
@@ -344,6 +360,20 @@ void reparent_object_command::redo(context& ctx) {
     if (sc)
       attach_object(*sc, *new_lyr, *obj);
   }
+
+  saved_orders_.clear();
+  if (!new_order_.empty()) {
+    if (auto* col = new_collection(ctx)) {
+      int32_t pos = 0;
+      for (key_t k : new_order_) {
+        if (auto* f = col->findField<dynamic_ptr>(k); f && *f) {
+          saved_orders_.emplace_back(k, (*f)->get_as<int32_t>("sibling_order"_key, 0));
+          (**f)["sibling_order"_key] = pos;
+        }
+        ++pos;
+      }
+    }
+  }
 }
 
 void reparent_object_command::undo(context& ctx) {
@@ -351,6 +381,12 @@ void reparent_object_command::undo(context& ctx) {
   auto* new_lyr = resolve_layer(ctx, target_.scene_name, new_parent_layer_);
   if (!obj || !new_lyr)
     return;
+
+  if (auto* col = new_collection(ctx))
+    for (const auto& [k, order] : saved_orders_)
+      if (auto* f = col->findField<dynamic_ptr>(k); f && *f)
+        (**f)["sibling_order"_key] = order;
+  (*obj)["sibling_order"_key] = target_old_order_;
 
   evict_from_quad_tree(*new_lyr, *obj);
 

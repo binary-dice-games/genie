@@ -132,7 +132,7 @@ bison::dynamic params_xy(float x, float y) {
 // ── demo_client ───────────────────────────────────────────────────────────
 
 size_t demo_client::object_count() {
-  return std::size(kDemoQuads) + std::size(kOverlapQuads) + 1 + 2; // + the light, + two texts
+  return std::size(kDemoQuads) + std::size(kOverlapQuads) + 1 + 1 + 2; // + the light, + the camera, + two texts
 }
 
 void demo_client::on_session() {
@@ -414,6 +414,16 @@ void demo_client::build_scene() {
       light);
   attach(lyr, "add_object"_key, "name", "Light"_key, "object", light_obj);
 
+  // The camera the Game view / GameShell renders through.
+  bison::dynamic cam_params;
+  cam_params["name"_key] = std::string{"Main Camera"};
+  remote_id cam_obj = create("Object", std::move(cam_params));
+  remote_id cam_pose = create("PoseComponent");
+  attach(cam_obj, "set_component"_key, "class", "PoseComponent"_key, "component", cam_pose);
+  remote_id cam = create("CameraComponent");
+  attach(cam_obj, "set_component"_key, "class", "CameraComponent"_key, "component", cam);
+  attach(lyr, "add_object"_key, "name", "MainCamera"_key, "object", cam_obj);
+
   remote_id sc = create("Scene");
   // "_rkey" registers "L" in bison's key-name registry, where the Hierarchy
   // window looks up layer names (key_t's hash is one-way). That registry is
@@ -434,7 +444,7 @@ void demo_client::build_ui() {
   // (menu bar, toolbar, Scene view, Hierarchy/Inspector/Assets/Navigation
   // panels, default dock layout -- spec/21_editor_ux/DESIGN.md section 3);
   // the client only names the scene it edits.
-  auto shell = instantiate("genie"_key, "EditorShell"_key).get();
+  auto shell = instantiate("genie"_key, game_mode_ ? "GameShell"_key : "EditorShell"_key).get();
   bison::dynamic params;
   params["scene"_key] = std::string{kSceneName};
   shell.set(std::move(params)).get();

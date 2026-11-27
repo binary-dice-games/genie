@@ -233,11 +233,23 @@ class reparent_object_command : public editor_command {
                            bison::key_t new_parent_layer, std::optional<object_ref> new_parent_object,
                            bison::key_t new_key);
 
+  /// @brief Also renumber the new parent's children to this order (entry
+  ///        keys, @p new_key included) via each child's `"sibling_order"`;
+  ///        the previous values are restored on undo. Without it the object
+  ///        keeps its own `"sibling_order"` value.
+  void set_sibling_order(std::vector<bison::key_t> keys) { new_order_ = std::move(keys); }
+
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
 
  private:
+  /// Children collection of the new parent (object or layer).
+  bison::dynamic* new_collection(context& ctx) const;
+
+  std::vector<bison::key_t> new_order_;
+  std::vector<std::pair<bison::key_t, int32_t>> saved_orders_; ///< old "sibling_order" per entry key.
+  int32_t target_old_order_ = 0;
   object_ref target_;
   bison::key_t old_parent_layer_;
   std::optional<object_ref> old_parent_object_;

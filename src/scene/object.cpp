@@ -162,6 +162,15 @@ void register_object() {
           // Edited in the Inspector's header row, not as a table field.
           attr<Hidden>()});
   proto->addField(
+      "sibling_order"_rkey,
+      field{
+          int32_t{0},
+          attr<DisplayName>("Sibling Order"),
+          attr<Description>("Position among its siblings in the Hierarchy (ascending). Editor "
+                            "bookkeeping only; the scene graph itself is unordered."),
+          attr<Category>("Identity"),
+          attr<Hidden>()});
+  proto->addField(
       "id"_rkey,
       field{
           key_t{0U},

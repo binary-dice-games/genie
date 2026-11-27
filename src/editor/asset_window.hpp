@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -66,7 +67,7 @@ class context;
 class asset_window : public wish::form {
  public:
   explicit asset_window(bison::dynamic&& base);
-  ~asset_window() override = default;
+  ~asset_window() override;
 
  protected:
   void on_init() override;
@@ -103,7 +104,13 @@ class asset_window : public wish::form {
   ///        resyncing with source files changed outside the editor. Logs a
   ///        warning and does nothing when the session has no source
   ///        directory or processor.
+  ///
+  /// The processor runs on a worker thread so the UI never blocks; the
+  /// toolbar's progress bar tracks it and the reload happens when it ends.
+  /// Only one rebuild runs at a time (a second request logs and is ignored).
   void rebuild(context& gs, rebuild_scope scope);
+  /// @brief Whether a rebuild is currently running.
+  bool rebuild_running() const;
   /// @brief Reveals `asset_source_location()` of the selected asset (or the current
   ///        folder when none is selected) in the OS file manager.
   void show_in_explorer(context& gs);
@@ -127,6 +134,11 @@ class asset_window : public wish::form {
   ///        slider fires `changed` on every drag step; rebuilding every
   ///        widget per step made the thumbnails flicker.
   void resize_tiles();
+
+  /// Shared state of the running rebuild worker (see rebuild()).
+  struct rebuild_job;
+  std::shared_ptr<rebuild_job> job_;
+  wish::ui_element_ptr progress_ptr_;
 
   /// One tile of the grid, kept so `resize_tiles()` can restyle it.
   struct tile_widgets {

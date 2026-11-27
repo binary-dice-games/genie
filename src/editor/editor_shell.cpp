@@ -294,13 +294,17 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("rotate", menu_item("R&otate Tool", "E", genie_icon("rotate")))
       .add("scale", menu_item("&Scale Tool", "R", genie_icon("scale")));
 
+  // Create menu: JSON templates (object_templates.hpp) + Object subclasses.
+  create_choices_.clear();
   children_builder create;
   int cat_index = 0;
-  for (auto& [category, list] : classes_by_category("genie"_key, "Object"_key, /*include_base=*/true)) {
+  for (auto& [category, list] : object_create_choices(gs.resource_dir)) {
     children_builder items;
     int i = 0;
-    for (auto& c : list)
+    for (auto& c : list) {
       items.add("i" + std::to_string(i++), menu_item(c.label, {}, c.icon));
+      create_choices_.push_back(std::move(c));
+    }
     create.add("c" + std::to_string(cat_index++), "\"type\":\"Menu\",\"label\":" + q(category) + "," + items.str());
   }
 
@@ -316,6 +320,7 @@ std::string editor_shell::build_layout_json(context& gs) {
 
   children_builder window;
   window.add("scene", menu_item("&Scene", {}, genie_icon("scene")))
+      .add("game", menu_item("&Game", {}, genie_icon("camera")))
       .add("hierarchy", menu_item("&Hierarchy", {}, wish_icon("tree")))
       .add("inspector", menu_item("&Inspector", {}, wish_icon("tune")))
       .add("assets", menu_item("&Assets", {}, wish_icon("folder")))
@@ -400,7 +405,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "right",
           0.30f,
           area({"inspector"}),
-          split("down", 0.30f, area({"log", "navigation", "assets"}, "assets"), area({"scene"}))));
+          split("down", 0.30f, area({"log", "navigation", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
   children_builder layout;
   layout.add("root", tree);
 
@@ -411,6 +416,12 @@ std::string editor_shell::build_layout_json(context& gs) {
           "scene",
           "\"type\":\"Window\",\"title\":\"Scene\",\"width\":800,\"height\":600,\"flags\":" +
               std::to_string(8 /* NoScrollbar */ | 16 /* NoScrollWithMouse */) + "," + scene_children.str())
+      .add(
+          "game",
+          "\"type\":\"Window\",\"title\":\"Game\",\"width\":800,\"height\":600,\"flags\":" +
+              std::to_string(8 | 16) +
+              ",\"children\":{\"view\":{\"type\":\"Viewport\",\"scene\":" + q(scene_name) +
+              ",\"width\":-1,\"height\":-1,\"render_mode\":\"Deferred\",\"game_view\":true,\"order\":0}}")
       .add(
           "layout",
           "\"type\":\"DockLayout\",\"version\":" + std::to_string(kEditorDockLayoutVersion) + "," + layout.str());
@@ -441,12 +452,14 @@ void editor_shell::on_init() {
   navigation_ = make_panel<nav_mesh_editor_window>("NavMeshEditorWindow"_key, "navigation");
   log_ = make_panel<log_window>("LogWindow"_key, "log");
   panel_paths_["scene"] = internal_root_key_ + "_scene";
+  panel_paths_["game"] = internal_root_key_ + "_game";
 
   auto tree = wish::import_json(build_layout_json(gs));
   path_ids_ = stamp_ids(ctx(), tree);
   // The Scene Window's __path__ is its ImGui identity (and what DockArea
   // names): make it unique per shell rather than the bare relative "scene".
   tree.with("scene", [&](const auto& e) { (*e)["__path__"_key] = panel_paths_["scene"]; });
+  tree.with("game", [&](const auto& e) { (*e)["__path__"_key] = panel_paths_["game"]; });
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
 
   bind("menu.file.new", action::new_scene);
@@ -477,18 +490,20 @@ void editor_shell::on_init() {
   }
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
-  for (const char* p : {"scene", "hierarchy", "inspector", "assets", "navigation", "log"})
+  for (const char* p : {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
-  int cat_index = 0;
-  for (auto& [category, list] : classes_by_category("genie"_key, "Object"_key, true)) {
-    int i = 0;
-    for (auto& c : list)
-      bind(
-          "menu.create.c" + std::to_string(cat_index) + ".i" + std::to_string(i++),
-          action::create_object,
-          std::to_string(c.klass.id));
-    ++cat_index;
+  {
+    // Same walk order as build_layout_json() filled create_choices_ in.
+    size_t flat = 0;
+    int cat_index = 0;
+    for (auto& [category, list] : object_create_choices(gs.resource_dir)) {
+      int i = 0;
+      for (size_t n = 0; n < list.size(); ++n)
+        bind("menu.create.c" + std::to_string(cat_index) + ".i" + std::to_string(i++), action::create_object,
+            std::to_string(flat++));
+      ++cat_index;
+    }
   }
   bind("toolbar.undo", action::undo);
   bind("toolbar.redo", action::redo);
@@ -541,6 +556,8 @@ void editor_shell::retarget_scene(context& gs, key_t scene) {
     gs.editor_manager->set_active_scene(scene);
   std::string name = lookup_registered_key_name(scene.id).value_or(std::string{});
   if (auto view = element("scene.view"))
+    (*view)["scene"_key] = name;
+  if (auto view = element("game.view"))
     (*view)["scene"_key] = name;
   dynamic patch;
   patch["scene"_key] = name;
@@ -655,8 +672,8 @@ void editor_shell::refresh_chrome(context& gs) {
   for (auto& [short_name, path] : panel_paths_) {
     bool visible = true;
     auto it = gs.ui_objects.find(path);
-    if (short_name == "scene")
-      it = gs.ui_objects.find(internal_root_key_ + ".scene");
+    if (short_name == "scene" || short_name == "game")
+      it = gs.ui_objects.find(internal_root_key_ + "." + short_name);
     if (it != gs.ui_objects.end() && it->second)
       visible = it->second->get_as<bool>("visible"_key, true);
     set("menu.window." + short_name, "checked"_key, visible);
@@ -796,7 +813,7 @@ void editor_shell::run(context& gs, const bound_action& a) {
     em->set_debug_view(static_cast<viewport_debug_view>(std::stoi(a.arg)));
     break;
   case action::toggle_panel: {
-    std::string path = a.arg == "scene" ? internal_root_key_ + ".scene" : panel_paths_[a.arg];
+    std::string path = (a.arg == "scene" || a.arg == "game") ? internal_root_key_ + "." + a.arg : panel_paths_[a.arg];
     auto it = gs.ui_objects.find(path);
     if (it != gs.ui_objects.end() && it->second) {
       bool visible = it->second->get_as<bool>("visible"_key, true);
@@ -810,13 +827,13 @@ void editor_shell::run(context& gs, const bound_action& a) {
     if (auto root = element(""))
       (*root)["layout_reset_request"_key] = root->get_as<int32_t>("layout_reset_request"_key, 0) + 1;
     for (auto& [short_name, path] : panel_paths_) {
-      auto it = gs.ui_objects.find(short_name == "scene" ? internal_root_key_ + ".scene" : path);
+      auto it = gs.ui_objects.find((short_name == "scene" || short_name == "game") ? internal_root_key_ + "." + short_name : path);
       if (it != gs.ui_objects.end() && it->second)
         (*it->second)["visible"_key] = true;
     }
     break;
   case action::create_object:
-    create_object(gs, key_t{static_cast<hash_t>(std::stoull(a.arg))});
+    create_object(gs, static_cast<size_t>(std::stoull(a.arg)));
     break;
   case action::dialog_pick:
     if (auto input = gs.ui_objects.find(dialog_root_ + ".vbox.path"); input != gs.ui_objects.end())
@@ -840,9 +857,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
 
 // ── Actions ──────────────────────────────────────────────────────────────────
 
-void editor_shell::create_object(context& gs, key_t klass) {
+void editor_shell::create_object(context& gs, size_t choice) {
   auto* em = gs.editor_manager.get();
-  if (!gs.scene_manager || !scene_name_.id)
+  if (!gs.scene_manager || !scene_name_.id || choice >= create_choices_.size())
     return;
   auto sc = gs.scene_manager->find(scene_name_);
   if (!sc)
@@ -863,12 +880,8 @@ void editor_shell::create_object(context& gs, key_t klass) {
   }
   if (!layer_key.id)
     return;
-  auto cmd = std::make_unique<create_object_command>(
-      scene_name_, layer_key, parent, rmi::shared::generate_id(),
-      "New " + class_display_name("genie"_key, klass), klass);
-  auto* raw = cmd.get();
-  em->execute(gs, std::move(cmd));
-  em->select(object_ref{scene_name_, raw->created_id()});
+  if (auto created = instantiate_object_template(gs, create_choices_[choice].tmpl, scene_name_, layer_key, parent))
+    em->select(*created);
 }
 
 void editor_shell::remove_selection(context& gs) {

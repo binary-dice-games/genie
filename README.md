@@ -311,6 +311,17 @@ reads the editor's live state and edits it through undoable commands (one
 tool call or `batch` = one undo step). See [docs/mcp.md](docs/mcp.md) and
 [spec/22_mcp_server/DESIGN.md](spec/22_mcp_server/DESIGN.md).
 
+Iteration 28 is an editor/camera pass: click-to-select works on text
+objects and selected objects get an oriented outline; `text_component` gains
+`font_size`, multi-line wrapping and rotation; the viewport zooms with the
+mouse wheel; **Create** menus are driven by JSON templates
+(`resources/editor/object_templates.json`, built-in fallback); Hierarchy rows
+reorder by dragging onto a row's top/bottom edge; asset rebuilds run on a
+worker thread with a progress bar; a new `camera_component` (priority, size,
+background, gamma/exposure/filter) drives the **Game** panel and the
+`--game` player (`GameShell`: only the in-game view). See
+[spec/21_editor_ux/DESIGN.md](spec/21_editor_ux/DESIGN.md) section 15.
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.

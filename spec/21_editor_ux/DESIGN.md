@@ -598,3 +598,48 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
   a separate snap toggle (snapping stays on Ctrl), the multi-object
   Inspector header, and a tinted Scene border for play mode (the Scene tab
   title shows the state instead).
+
+## 15. Camera, Game view, GameShell, templates, reordering
+
+- **Selection.** `find_object_at_point()` also hit-tests every visible
+  `text_component` box (solid, no alpha test); `render_selection_outline()`
+  draws the oriented bounds (mesh and/or text box through `world_transform()`)
+  of every selected object in both render modes, hidden while playing.
+- **Text.** `text_component` has `"font_size"` (world units, 0 = the font's own
+  size). `render_text_overlay()` lays text out unrotated at box size x object
+  scale x zoom, wraps at the box width (newlines break) and rotates the glyph
+  vertices about the box centre, so rotation turns the text instead of
+  resizing it. A rotated box is not clipped on its height.
+- **Zoom.** Mouse wheel over the Scene view zooms toward the cursor with any
+  tool (the right-drag zoom of the Pan tool remains).
+- **Create templates.** `src/editor/object_templates.*`: recipes (object class
+  + components + field values) parsed with bison's `from_json`; field values
+  convert by the registered field type (enum labels, `"#RRGGBB[AA]"` colours,
+  key names). `<resources>/editor/object_templates.json` replaces the built-in
+  set; registered `Object` subclasses still get a plain entry. The Edit/
+  Create menu, the Hierarchy `+` button and its context menu share
+  `object_create_choices()`. One create = one undo group.
+- **Reordering.** Objects carry a hidden `"sibling_order"` (bison children are
+  an unordered map); Hierarchy sorts by it. Dropping on a row's top/bottom
+  quarter inserts as a sibling before/after, the middle nests.
+  `reparent_object_command::set_sibling_order()` renumbers the new parent's
+  children and restores the old values on undo. wish's `dropped` payload gained
+  `"rel_y"` (0..1 position within the target row) for this. Children keep
+  their local transform, so a moved subtree moves with its parent.
+- **Async rebuild.** `asset_window::rebuild()` starts the asset processor on a
+  detached worker that streams its output into the Log, advances the toolbar
+  `ProgressBar` per baked asset under the session lock, then reloads assets on
+  completion. One rebuild at a time; the window cuts the worker's back-pointer
+  on destruction.
+- **Camera and Game view.** `camera_component` (enabled, priority, size,
+  clear flags/background, gamma, exposure, colour filter). A `Viewport` with
+  `"game_view"` renders through the enabled camera with the highest priority
+  (position from its object, zoom = view height / (2 x size)), applies
+  gamma x exposure x filter through the composite tint and hides all editor
+  overlays. Post-processing is limited to what a tint can express; real
+  filters (bloom, vignette) would need new shader passes per backend. Camera
+  rotation is not applied yet. EditorShell docks a "Game" panel with the
+  Scene view (dock layout version 3).
+- **GameShell.** `src/editor/game_shell.*`, `--game`: one full-window game
+  Viewport, no editor panels; the scene simulates from the first frame.
+
