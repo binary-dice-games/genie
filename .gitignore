@@ -17,6 +17,7 @@ resources/shaders/*.shader.json
 resources/.genie_asset_cache.json
 resources/materials/*.mat
 resources/fonts/
+resources/scripts/
 resources/textures/*.atlas
 resources/textures/*.albedo.*.png
 resources/textures/*.normal.*.png

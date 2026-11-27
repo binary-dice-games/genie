@@ -4,6 +4,7 @@
 ///        implements its quad-tree culling index (spec/07_rendering/DESIGN.md's
 ///        "Quad-tree culling" section).
 #include "src/scene/layer.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/scene/ref_param.hpp"
 
@@ -193,6 +194,9 @@ void layer::for_each_descendant(const std::function<void(object&)>& fn) const {
 
 void register_layer() {
   auto proto = dynamic_ptr{"Layer"_rkey, {}};
+  // Every field/method of this class and its subclasses is reachable from
+  // game scripts (spec/23_scripting/DESIGN.md section 7.4).
+  (*proto)[dynamic::CLASS].addAttribute(attr<Scriptable>());
   proto->addField(
       "objects"_rkey,
       field{

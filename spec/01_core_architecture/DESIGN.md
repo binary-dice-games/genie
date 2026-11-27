@@ -116,8 +116,8 @@ code the rest of the way to this target architecture.
   `wish::context`) — per-session game state: `scene_manager`, `asset_manager`,
   `event_manager`, and one manager per gameplay subsystem
   (`physics_manager`, `audio_manager`, `input_manager`, `animation_manager`,
-  `particle_manager`, `video_manager`, `coroutine_manager`, `nav_manager`,
-  `editor_manager`).
+  `particle_manager`, `video_manager`, `coroutine_manager`,
+  `script_manager` (spec/23_scripting), `nav_manager`, `editor_manager`).
   Every manager is a singleton service, created by
   `context::attach_managers()` and special-cased (via
   `context::find_manager()`) in `genie::server::on_create_object()` the

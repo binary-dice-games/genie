@@ -21,7 +21,8 @@ class context : public wish::context {
   event_manager_ptr event_manager;   // channel-based pub/sub
   // + one manager per gameplay subsystem: physics_manager, audio_manager,
   //   input_manager, animation_manager, video_manager, coroutine_manager,
-  //   nav_manager, editor_manager (see each subsystem's own DESIGN.md).
+  //   script_manager, nav_manager, editor_manager (see each subsystem's
+  //   own DESIGN.md).
 };
 ```
 

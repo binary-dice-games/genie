@@ -96,6 +96,9 @@ class demo_client : public genie::client {
 
   /// A Text object (pose + TextComponent) in font @p font; returns its id.
   remote_id make_text(const char* name, const char* text, const char* font, float x, float y);
+  /// @brief Attach a ScriptComponent running @p script (a sandbox path) to
+  ///        @p obj (spec/23_scripting/DESIGN.md section 6.2).
+  void attach_script(remote_id obj, const char* script);
 
   quad make_quad(
       const char* name,

@@ -11,6 +11,7 @@
 // MINIAUDIO_IMPLEMENTATION here too would double-define every symbol
 // against that library at link time.
 #include <miniaudio.h>
+#include "src/scripting/script_attributes.hpp"
 
 #include "src/audio/audio_manager.hpp"
 
@@ -709,6 +710,8 @@ void register_audio_manager() {
             return dynamic{};
           },
           attr<DisplayName>("play_music"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float", "fade_in_ms:int"}),
           attr<Description>("Start a non-spatialized background music track, replacing whatever was "
                             "playing with no fade. Params: \"sound_name\" (string), \"volume\" "
                             "(float, default 1.0), \"fade_in_ms\" (int, default 0).")});
@@ -722,6 +725,8 @@ void register_audio_manager() {
             return dynamic{};
           },
           attr<DisplayName>("crossfade_to"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float", "duration_ms:int"}),
           attr<Description>("Fade out the current music track (if any) while fading in a new one. "
                             "Params: \"sound_name\" (string), \"volume\" (float, default 1.0), "
                             "\"duration_ms\" (int, default 1000).")});
@@ -734,6 +739,8 @@ void register_audio_manager() {
             return dynamic{};
           },
           attr<DisplayName>("stop_music"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"fade_out_ms:int"}),
           attr<Description>("Fade out and stop the music bus. Params: \"fade_out_ms\" (int, default 0).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Audio Manager"));
   (*proto)[dynamic::CLASS].addAttribute(

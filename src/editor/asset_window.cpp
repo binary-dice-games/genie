@@ -73,6 +73,8 @@ std::string type_icon(const std::string& filename) {
     return wish_icon("audio");
   if (has(".mp4") || has(".webm") || has(".mkv") || has(".mov"))
     return genie_icon("video");
+  if (has(".py"))
+    return wish_icon("edit"); // a game script (spec/23_scripting)
   if (has(".json") || has(".yaml") || has(".yml") || has(".txt") || has(".md"))
     return wish_icon("document");
   return wish_icon("file");
@@ -385,6 +387,8 @@ void asset_window::refresh_from_disk(context& gs) {
         entry.drag_class = "SoundAsset";
       else if (ext == "mp4" || ext == "webm" || ext == "mkv" || ext == "avi")
         entry.drag_class = "VideoAsset";
+      else if (ext == "py")
+        entry.drag_class = "ScriptAsset"; // a Script component's slot (spec/23_scripting)
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))
         entry.thumbnail_src = sidecar;

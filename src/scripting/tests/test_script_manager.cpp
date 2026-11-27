@@ -1,0 +1,955 @@
+// MIT License © 2026 Binary Dice Games
+// End-to-end tests for script_manager: script assets attached through
+// ScriptComponent, lifecycle callbacks, the bison bridge, engine event
+// routing, generator coroutines and the genie API
+// (spec/23_scripting/DESIGN.md sections 6-9, PLAN steps 3-10).
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/script_asset.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/math/field_vector_view.hpp"
+#include "src/physics/physics_manager.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/rigidbody_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/scene/script_component.hpp"
+#include "src/scene/trigger_component.hpp"
+#include "src/scripting/coroutine_manager.hpp"
+#include "src/scripting/script_manager.hpp"
+#include "src/server/genie_registry.hpp"
+#include "src/server/scene_manager.hpp"
+
+#include "context/context.hpp"
+#include "src/rmi/shared/ids.hpp"
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+
+using namespace bdg::bison;
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr float kDt = 1.0f / 60.0f;
+
+class ScriptManagerTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    genie::register_engine_classes();
+    // A fresh id per fixture: resource_dir is /tmp/wish_<id>, and parallel
+    // test processes must not share it.
+    sync_ = std::make_shared<wish::sync_context>(
+        std::in_place,
+        std::make_unique<wish::context>(
+            bdg::bison::rmi::shared::generate_id()));
+    res_ = wish::context_wlock {
+      *sync_
+    } -> resource_dir;
+    assets_ = genie::asset_manager::instantiate(res_, sync_);
+    scenes_ = genie::scene_manager::instantiate(res_);
+    events_ = genie::event_manager::instantiate();
+    coroutines_ = genie::coroutine_manager::instantiate();
+    physics_ = genie::physics_manager::instantiate(events_);
+    make_manager();
+    scene_ = scenes_->create("Main"_key);
+    layer_ = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    scene_->add_layer(
+        "L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer_)});
+  }
+
+  // Generous CPU budgets by default: tests run in parallel (and under
+  // Node for wasm), where a busy machine can exceed the 20 ms production
+  // budget. Tests about timeouts pass their own limits.
+  static genie::script_limits relaxed_limits() {
+    genie::script_limits limits;
+    limits.callback_ms = 2000;
+    limits.frame_ms = 10000;
+    return limits;
+  }
+
+  void make_manager(genie::script_limits limits = relaxed_limits()) {
+    genie::script_services svc;
+    svc.scenes = scenes_;
+    svc.events = events_;
+    svc.assets = assets_;
+    svc.coroutines = coroutines_;
+    svc.physics = physics_;
+    svc.resource_dir = res_;
+    scripts_ = genie::script_manager::instantiate(svc, limits);
+  }
+
+  void write(const std::string& rel, const std::string& text) {
+    auto full = res_ / rel;
+    fs::create_directories(full.parent_path());
+    std::ofstream out(full, std::ios::binary | std::ios::trunc);
+    out << text;
+  }
+
+  std::shared_ptr<genie::object> add_object(
+      const std::string& name,
+      float x,
+      float y,
+      std::vector<std::string> scripts = {}) {
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>(
+        "genie"_key, "PoseComponent"_key);
+    pose->set_position(x, y);
+    obj->set_component(
+        "PoseComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    if (!scripts.empty()) {
+      auto sc = dynamic::instantiate<genie::script_component>(
+          "genie"_key, "ScriptComponent"_key);
+      for (const auto& s : scripts)
+        sc->add_slot(s);
+      obj->set_component(
+          "ScriptComponent"_key,
+          dynamic_ptr{std::static_pointer_cast<dynamic>(sc)});
+    }
+    layer_->add_object(
+        bdg::bison::key_t{name},
+        dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    scene_->reindex_objects();
+    return obj;
+  }
+
+  void frames(int n, bool with_physics = false) {
+    for (int i = 0; i < n; ++i) {
+      scripts_->tick(kDt);
+      coroutines_->debug_step(kDt);
+      if (with_physics)
+        physics_->debug_step(*scene_, kDt);
+      scripts_->late_tick(kDt);
+    }
+  }
+
+  dynamic_ptr state(const genie::object& obj, int slot = 0) {
+    return scripts_->runtime()->script_state(obj.id().id, slot);
+  }
+
+  template <typename T>
+  T var(
+      const genie::object& obj,
+      const char* name,
+      T dflt = T{},
+      int slot = 0) {
+    auto s = state(obj, slot);
+    return s ? s->get_as<T>(bdg::bison::key_t{name}, dflt) : dflt;
+  }
+
+  std::string slot_state(const genie::object& obj, int slot = 0) {
+    for (const auto& s : scripts_->runtime()->status())
+      if (s.object_id == obj.id().id && s.slot == slot)
+        return s.state;
+    return "none";
+  }
+
+  std::string slot_error(const genie::object& obj, int slot = 0) {
+    for (const auto& s : scripts_->runtime()->status())
+      if (s.object_id == obj.id().id && s.slot == slot)
+        return s.error;
+    return {};
+  }
+
+  static genie::vec2 position(genie::object& obj) {
+    auto* pose = dynamic_cast<genie::pose_component*>(
+        obj.find_component("PoseComponent"_key));
+    return static_cast<genie::vec2>(
+        genie::vec2_field_view((*pose)["position"_key]));
+  }
+
+  wish::sync_context_ptr sync_;
+  fs::path res_;
+  genie::asset_manager_ptr assets_;
+  genie::scene_manager_ptr scenes_;
+  genie::event_manager_ptr events_;
+  genie::coroutine_manager_ptr coroutines_;
+  genie::physics_manager_ptr physics_;
+  genie::script_manager_ptr scripts_;
+  genie::scene_ptr scene_;
+  std::shared_ptr<genie::layer> layer_;
+};
+
+} // namespace
+
+// ── Lifecycle (DESIGN 8.1) ───────────────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, LifecycleOrder) {
+  write("scripts/life.py", R"(
+from genie import Behaviour
+class Life(Behaviour):
+    def on_create(self):
+        self.trace = 'create'
+        self.ticks = 0
+    def on_enable(self):
+        self.trace += ',enable'
+    def on_start(self):
+        self.trace += ',start'
+    def on_tick(self, dt):
+        self.ticks += 1
+        if self.ticks == 1:
+            self.trace += ',tick'
+    def on_late_tick(self, dt):
+        if self.ticks == 1:
+            self.trace += ',late'
+)");
+  auto obj = add_object("Hero", 0, 0, {"scripts/life.py"});
+  frames(3);
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "trace"), "create,enable,start,tick,late");
+  EXPECT_EQ(var<int32_t>(*obj, "ticks"), 3);
+}
+
+TEST_F(ScriptManagerTest, DisabledSlotGetsNoTickAndReEnables) {
+  write("scripts/count.py", R"(
+from genie import Behaviour
+class Count(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+        self.disables = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+    def on_disable(self):
+        self.disables += 1
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/count.py"});
+  frames(2);
+  auto* sc = dynamic_cast<genie::script_component*>(
+      obj->find_component("ScriptComponent"_key));
+  sc->set_enabled(0, false);
+  frames(3);
+  EXPECT_EQ(var<int32_t>(*obj, "ticks"), 2);
+  EXPECT_EQ(var<int32_t>(*obj, "disables"), 1);
+  EXPECT_EQ(slot_state(*obj), "disabled");
+  sc->set_enabled(0, true);
+  frames(1);
+  EXPECT_EQ(var<int32_t>(*obj, "ticks"), 3);
+}
+
+TEST_F(ScriptManagerTest, ParamsOverlayDefaults) {
+  write("scripts/params.py", R"(
+from genie import Behaviour, vec2, SoundRef
+class Mover(Behaviour):
+    speed: float = 5.0
+    label: str = 'default'
+    jump: SoundRef = SoundRef('sfx/jump.wav')
+    def on_create(self):
+        self.seen_speed = self.speed
+        self.seen_label = self.label
+        self.seen_jump = str(self.jump)
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/params.py"});
+  auto* sc = dynamic_cast<genie::script_component*>(
+      obj->find_component("ScriptComponent"_key));
+  sc->set_param(0, "speed"_key, field{7.5f});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "seen_speed"), 7.5f);
+  EXPECT_EQ(var<std::string>(*obj, "seen_label"), "default");
+  EXPECT_EQ(var<std::string>(*obj, "seen_jump"), "sfx/jump.wav");
+
+  std::string error;
+  auto schema =
+      scripts_->runtime()->param_schema("scripts/params.py", "", &error);
+  ASSERT_TRUE(schema) << error;
+  EXPECT_FLOAT_EQ(schema->get_as<float>("speed"_key, 0.0f), 5.0f);
+  auto kinds = schema->get_as<dynamic_ptr>("__kind"_key, dynamic_ptr{nullptr});
+  ASSERT_TRUE(kinds);
+  EXPECT_EQ(kinds->get_as<std::string>("jump"_key), "sound");
+  EXPECT_EQ(kinds->get_as<std::string>("speed"_key), "float");
+}
+
+TEST_F(ScriptManagerTest, ExceptionFaultsOnlyThatSlot) {
+  write(
+      "scripts/bad.py",
+      "from genie import Behaviour\nclass Bad(Behaviour):\n    def on_tick(self, dt):\n        raise ValueError('boom')\n");
+  write(
+      "scripts/good.py",
+      "from genie import Behaviour\nclass Good(Behaviour):\n    def on_create(self):\n        self.ticks = 0\n    def on_tick(self, dt):\n        self.ticks += 1\n");
+  auto obj = add_object("A", 0, 0, {"scripts/bad.py", "scripts/good.py"});
+  frames(3);
+  EXPECT_EQ(slot_state(*obj, 0), "faulted");
+  EXPECT_NE(slot_error(*obj, 0).find("boom"), std::string::npos);
+  EXPECT_EQ(slot_state(*obj, 1), "ok");
+  EXPECT_EQ(var<int32_t>(*obj, "ticks", 0, 1), 3);
+}
+
+TEST_F(ScriptManagerTest, CompileErrorIsReported) {
+  write("scripts/broken.py", "def oops(:\n");
+  auto obj = add_object("A", 0, 0, {"scripts/broken.py"});
+  frames(1);
+  EXPECT_EQ(slot_state(*obj), "compile_error");
+  EXPECT_NE(slot_error(*obj).find("SyntaxError"), std::string::npos);
+}
+
+TEST_F(ScriptManagerTest, InfiniteLoopFaultsWithoutStoppingOthers) {
+  genie::script_limits limits;
+  limits.callback_ms = 50;
+  limits.frame_ms = 2000;
+  make_manager(limits);
+  write(
+      "scripts/spin.py",
+      "from genie import Behaviour\nclass Spin(Behaviour):\n    def on_tick(self, dt):\n        while True:\n            pass\n");
+  write(
+      "scripts/good.py",
+      "from genie import Behaviour\nclass Good(Behaviour):\n    def on_create(self):\n        self.ticks = 0\n    def on_tick(self, dt):\n        self.ticks += 1\n");
+  auto spinner = add_object("Spinner", 0, 0, {"scripts/spin.py"});
+  auto good = add_object("Good", 0, 0, {"scripts/good.py"});
+  frames(3);
+  EXPECT_EQ(slot_state(*spinner), "faulted");
+  EXPECT_NE(slot_error(*spinner).find("TimeoutError"), std::string::npos);
+  EXPECT_EQ(var<int32_t>(*good, "ticks"), 3);
+}
+
+TEST_F(ScriptManagerTest, ClearCallsOnDestroy) {
+  write("scripts/bye.py", R"(
+import genie
+from genie import Behaviour
+class Bye(Behaviour):
+    def on_destroy(self):
+        genie.storage.set('destroyed', self.object.name)
+)");
+  add_object("A", 0, 0, {"scripts/bye.py"});
+  frames(1);
+  EXPECT_EQ(scripts_->runtime()->instance_count(), 1u);
+  scripts_->clear();
+  EXPECT_EQ(scripts_->runtime()->instance_count(), 0u);
+  // The instance is recreated on the next tick (a new play session).
+  frames(1);
+  EXPECT_EQ(scripts_->runtime()->instance_count(), 1u);
+}
+
+// ── Bridge (DESIGN 7) ────────────────────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, ScriptsReadAndWriteComponentsByReflection) {
+  write("scripts/bridge.py", R"(
+from genie import Behaviour, vec2
+class Bridge(Behaviour):
+    def on_start(self):
+        pose = self.object.pose
+        self.cls = pose.class_name
+        self.name = self.object.name
+        self.x0 = pose.position.x
+        pose.position = vec2(3, 4)
+        pose.rotation = 0.5
+        self.is_component = pose.is_a('Component')
+        self.same = self.object.get_component('PoseComponent') == pose
+        try:
+            self.object.no_such_field = 1
+            self.add_denied = False
+        except AttributeError:
+            self.add_denied = True
+        try:
+            pose.position = 'left'
+            self.type_denied = False
+        except TypeError:
+            self.type_denied = True
+        try:
+            self.object.id = 5
+            self.readonly_denied = False
+        except AttributeError:
+            self.readonly_denied = True
+)");
+  auto obj = add_object("Hero", 1.5f, 2.0f, {"scripts/bridge.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "cls"), "PoseComponent");
+  EXPECT_EQ(var<std::string>(*obj, "name"), "Hero");
+  EXPECT_FLOAT_EQ(var<float>(*obj, "x0"), 1.5f);
+  EXPECT_FLOAT_EQ(position(*obj).x, 3.0f);
+  EXPECT_FLOAT_EQ(position(*obj).y, 4.0f);
+  auto* pose = dynamic_cast<genie::pose_component*>(
+      obj->find_component("PoseComponent"_key));
+  EXPECT_FLOAT_EQ(pose->get_as<float>("rotation"_key, 0.0f), 0.5f);
+  EXPECT_TRUE(var<bool>(*obj, "is_component"));
+  EXPECT_TRUE(var<bool>(*obj, "same"));
+  EXPECT_TRUE(var<bool>(*obj, "add_denied"));
+  EXPECT_TRUE(var<bool>(*obj, "type_denied"));
+  EXPECT_TRUE(var<bool>(*obj, "readonly_denied"));
+}
+
+TEST_F(ScriptManagerTest, MethodsTakePositionalAndKeywordArguments) {
+  write("scripts/calls.py", R"(
+from genie import Behaviour
+class Calls(Behaviour):
+    def on_start(self):
+        self.object.pose.set_position(7, 8)
+        self.object.pose.set_scale(x=2.0, y=3.0)
+        self.tagged = self.object.has_tag('player')
+        try:
+            self.object.pose.set_position(1, 2, 3)
+            self.too_many = False
+        except TypeError:
+            self.too_many = True
+)");
+  auto obj = add_object("Hero", 0, 0, {"scripts/calls.py"});
+  (*obj)["tags"_key] = std::string{"enemy, player"};
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_FLOAT_EQ(position(*obj).x, 7.0f);
+  EXPECT_FLOAT_EQ(position(*obj).y, 8.0f);
+  EXPECT_TRUE(var<bool>(*obj, "tagged"));
+  EXPECT_TRUE(var<bool>(*obj, "too_many"));
+}
+
+TEST_F(ScriptManagerTest, ManagersExposeOnlyScriptableMembers) {
+  write("scripts/mgr.py", R"(
+import genie
+from genie import Behaviour
+class Mgr(Behaviour):
+    def on_start(self):
+        try:
+            genie.assets.unload('x', 'ScriptAsset')
+            self.unload_denied = False
+        except AttributeError:
+            self.unload_denied = True
+        a = genie.assets.find('scripts/mgr.py', 'ScriptAsset')
+        self.found_class = a.class_name
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/mgr.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_TRUE(var<bool>(*obj, "unload_denied"));
+  EXPECT_EQ(var<std::string>(*obj, "found_class"), "ScriptAsset");
+}
+
+TEST_F(ScriptManagerTest, RefToDestroyedObjectIsDead) {
+  write("scripts/hunter.py", R"(
+import genie
+from genie import Behaviour
+class Hunter(Behaviour):
+    def on_start(self):
+        self.target = genie.scene.find('Prey')
+        self.found = bool(self.target)
+        genie.scene.destroy(self.target)
+        self.frames = 0
+    def on_tick(self, dt):
+        self.frames += 1
+        if self.frames == 2:
+            self.alive_after = bool(self.target)
+            try:
+                self.target.name
+                self.dead_raises = False
+            except RuntimeError:
+                self.dead_raises = True
+)");
+  auto hunter = add_object("Hunter", 0, 0, {"scripts/hunter.py"});
+  auto prey = add_object("Prey", 5, 5);
+  std::weak_ptr<genie::object> prey_weak = prey;
+  prey.reset();
+  frames(3);
+  ASSERT_EQ(slot_state(*hunter), "ok") << slot_error(*hunter);
+  EXPECT_TRUE(var<bool>(*hunter, "found"));
+  EXPECT_FALSE(var<bool>(*hunter, "alive_after", true));
+  EXPECT_TRUE(var<bool>(*hunter, "dead_raises"));
+  EXPECT_TRUE(prey_weak.expired())
+      << "scripts must not keep destroyed objects alive";
+}
+
+// ── Engine events (DESIGN 8.6) ───────────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, TriggerEnterExitReachBothSides) {
+  write("scripts/zone.py", R"(
+from genie import Behaviour
+class Zone(Behaviour):
+    def on_create(self):
+        self.enters = 0
+        self.exits = 0
+        self.other = ''
+    def on_enter(self, other):
+        self.enters += 1
+        self.other = other.name
+    def on_exit(self, other):
+        self.exits += 1
+)");
+  auto zone = add_object("Zone", 0, 0, {"scripts/zone.py"});
+  auto tr = dynamic::instantiate<genie::trigger_component>(
+      "genie"_key, "TriggerComponent"_key);
+  (*tr)["width"_key] = 10.0f;
+  (*tr)["height"_key] = 10.0f;
+  zone->set_component(
+      "TriggerComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(tr)});
+  auto visitor = add_object("Visitor", 0, 0, {"scripts/zone.py"});
+  auto rb = dynamic::instantiate<genie::rigidbody_component>(
+      "genie"_key, "RigidbodyComponent"_key);
+  (*rb)["body_type"_key] = "Static"_key;
+  visitor->set_component(
+      "RigidbodyComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
+  frames(2, /*with_physics=*/true);
+  EXPECT_EQ(var<int32_t>(*zone, "enters"), 1);
+  EXPECT_EQ(var<std::string>(*zone, "other"), "Visitor");
+  EXPECT_EQ(var<int32_t>(*visitor, "enters"), 1);
+  EXPECT_EQ(var<std::string>(*visitor, "other"), "Zone");
+  // Move the trigger away: one exit per side.
+  dynamic_cast<genie::pose_component*>(
+      zone->find_component("PoseComponent"_key))
+      ->set_position(500, 500);
+  frames(3, /*with_physics=*/true);
+  EXPECT_EQ(var<int32_t>(*zone, "exits"), 1);
+  EXPECT_EQ(var<int32_t>(*visitor, "exits"), 1);
+}
+
+TEST_F(ScriptManagerTest, CollisionReachesScripts) {
+  write("scripts/crash.py", R"(
+from genie import Behaviour
+class Crash(Behaviour):
+    def on_create(self):
+        self.hits = 0
+    def on_collide(self, other):
+        self.hits += 1
+        self.with_ = other.name
+)");
+  auto ground = add_object("Ground", 0, 10, {"scripts/crash.py"});
+  auto grb = dynamic::instantiate<genie::rigidbody_component>(
+      "genie"_key, "RigidbodyComponent"_key);
+  (*grb)["body_type"_key] = "Static"_key;
+  ground->set_component(
+      "RigidbodyComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(grb)});
+  auto box = add_object("Box", 0, -4, {"scripts/crash.py"});
+  auto brb = dynamic::instantiate<genie::rigidbody_component>(
+      "genie"_key, "RigidbodyComponent"_key);
+  (*brb)["body_type"_key] = "Dynamic"_key;
+  box->set_component(
+      "RigidbodyComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(brb)});
+  frames(180, /*with_physics=*/true);
+  EXPECT_GE(var<int32_t>(*ground, "hits"), 1);
+  EXPECT_EQ(var<std::string>(*ground, "with_"), "Box");
+  EXPECT_GE(var<int32_t>(*box, "hits"), 1);
+}
+
+TEST_F(ScriptManagerTest, SendAndOnMessage) {
+  write("scripts/sender.py", R"(
+import genie
+from genie import Behaviour
+class Sender(Behaviour):
+    def on_start(self):
+        target = genie.scene.find('Target')
+        genie.send(target, 'hit', 3)
+        genie.send(target, 'heal', amount=2)
+        genie.send(target, 'unknown_thing', 7, x=1)
+)");
+  write("scripts/target.py", R"(
+from genie import Behaviour
+class Target(Behaviour):
+    def on_create(self):
+        self.hp = 10
+        self.other = ''
+    def hit(self, amount):
+        self.hp -= amount
+    def heal(self, amount=0):
+        self.hp += amount
+    def on_message(self, name, args, kwargs):
+        self.other = name + ':' + str(args[0]) + ':' + str(kwargs['x'])
+)");
+  add_object("Sender", 0, 0, {"scripts/sender.py"});
+  auto target = add_object("Target", 0, 0, {"scripts/target.py"});
+  frames(2);
+  EXPECT_EQ(var<int32_t>(*target, "hp"), 9);
+  EXPECT_EQ(var<std::string>(*target, "other"), "unknown_thing:7:1");
+}
+
+TEST_F(ScriptManagerTest, SubscribeAndPublishCustomChannels) {
+  write("scripts/hud.py", R"(
+from genie import Behaviour
+class Hud(Behaviour):
+    def on_create(self):
+        self.score = 0
+        self.subscribe('score_changed', self.on_score)
+    def on_score(self, event):
+        self.score = event['params']['value']
+)");
+  write("scripts/scorer.py", R"(
+import genie
+from genie import Behaviour
+class Scorer(Behaviour):
+    def on_start(self):
+        genie.publish('score_changed', self.object, value=42)
+)");
+  auto hud = add_object("Hud", 0, 0, {"scripts/hud.py"});
+  add_object("Scorer", 0, 0, {"scripts/scorer.py"});
+  int cpp_seen = 0;
+  events_->subscribe(
+      "score_changed"_key, [&](const genie::event&) { ++cpp_seen; });
+  frames(2);
+  EXPECT_EQ(var<int32_t>(*hud, "score"), 42);
+  EXPECT_EQ(cpp_seen, 1);
+}
+
+TEST_F(ScriptManagerTest, PointerEventsReachOnlyListeningScripts) {
+  write("scripts/button.py", R"(
+from genie import Behaviour
+class Button(Behaviour):
+    def on_create(self):
+        self.clicks = 0
+        self.hovered = False
+    def on_click(self, event):
+        self.clicks += 1
+        self.button = event['button']
+    def on_pointer_enter(self, event):
+        self.hovered = True
+)");
+  write(
+      "scripts/plain.py",
+      "from genie import Behaviour\nclass Plain(Behaviour):\n    pass\n");
+  auto button = add_object("Button", 0, 0, {"scripts/button.py"});
+  auto plain = add_object("Plain", 0, 0, {"scripts/plain.py"});
+  frames(1);
+  auto* rt = scripts_->runtime();
+  EXPECT_TRUE(rt->any_pointer_listeners());
+  EXPECT_TRUE(rt->wants_pointer_events(button->id().id));
+  EXPECT_FALSE(rt->wants_pointer_events(plain->id().id));
+  // What the Viewport publishes (genie_ui_renderer.cpp
+  // publish_pointer_events()).
+  auto params = std::make_shared<dynamic>();
+  (*params)["button"_rkey] = int32_t{1};
+  events_->send("pointer_enter"_key, button->id(), dynamic_ptr{params});
+  events_->send("pointer_click"_key, button->id(), dynamic_ptr{params});
+  frames(1);
+  EXPECT_EQ(var<int32_t>(*button, "clicks"), 1);
+  EXPECT_EQ(var<int32_t>(*button, "button"), 1);
+  EXPECT_TRUE(var<bool>(*button, "hovered"));
+}
+
+// ── Coroutines (DESIGN 8.3) ──────────────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, GeneratorCoroutinesComposeAndWaitFrames) {
+  write("scripts/co.py", R"(
+import genie
+from genie import Behaviour
+class Co(Behaviour):
+    def on_start(self):
+        self.step = 0
+        self.handle = self.start(self.run())
+    def inner(self):
+        yield genie.wait_frames(2)
+        self.step = 2
+    def run(self):
+        self.step = 1
+        yield self.inner()
+        self.step = 3
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/co.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<int32_t>(*obj, "step"), 1);
+  frames(4);
+  EXPECT_EQ(var<int32_t>(*obj, "step"), 3);
+  EXPECT_EQ(coroutines_->running_count(), 0u);
+}
+
+TEST_F(ScriptManagerTest, CoroutineWaitUntilAndSeconds) {
+  write("scripts/co2.py", R"(
+import genie
+from genie import Behaviour
+class Co2(Behaviour):
+    def on_start(self):
+        self.step = 0
+        self.ready = False
+        self.start(self.run())
+    def go(self):
+        self.ready = True
+    def run(self):
+        yield genie.wait_until(lambda: self.ready)
+        self.step = 1
+        yield genie.wait_seconds(0.5)
+        self.step = 2
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/co2.py"});
+  frames(3);
+  EXPECT_EQ(var<int32_t>(*obj, "step"), 0);
+  scripts_->runtime()->queue_call(obj->id().id, 0, "go", nullptr);
+  frames(2);
+  EXPECT_EQ(var<int32_t>(*obj, "step"), 1);
+  frames(20);
+  EXPECT_EQ(var<int32_t>(*obj, "step"), 1);
+  frames(20);
+  EXPECT_EQ(var<int32_t>(*obj, "step"), 2);
+}
+
+TEST_F(ScriptManagerTest, CoroutinesStopWithTheInstance) {
+  write("scripts/co3.py", R"(
+import genie
+from genie import Behaviour
+class Co3(Behaviour):
+    def on_start(self):
+        self.start(self.forever())
+    def forever(self):
+        while True:
+            yield genie.next_frame()
+)");
+  add_object("A", 0, 0, {"scripts/co3.py"});
+  frames(2);
+  EXPECT_EQ(coroutines_->running_count(), 1u);
+  scripts_->clear();
+  EXPECT_EQ(coroutines_->running_count(), 0u);
+}
+
+TEST_F(ScriptManagerTest, RaisingCoroutineFaultsTheSlot) {
+  write("scripts/co4.py", R"(
+import genie
+from genie import Behaviour
+class Co4(Behaviour):
+    def on_start(self):
+        self.start(self.bad())
+    def bad(self):
+        yield genie.next_frame()
+        raise KeyError('nope')
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/co4.py"});
+  frames(4);
+  EXPECT_EQ(slot_state(*obj), "faulted");
+  EXPECT_NE(slot_error(*obj).find("KeyError"), std::string::npos);
+}
+
+// ── genie API (DESIGN 9) ─────────────────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, SpawnCloneAndDestroy) {
+  write("scripts/spawner.py", R"(
+import genie
+from genie import Behaviour, vec2
+class Spawner(Behaviour):
+    def on_start(self):
+        coin = genie.scene.spawn('Coin', at=vec2(10, 20),
+                                 components={'TriggerComponent': {'width': 4.0}})
+        self.coin_x = coin.pose.position.x
+        self.coin_w = coin.trigger.width
+        twin = genie.scene.clone(coin, name='Coin2', at=vec2(30, 0))
+        self.twin_x = twin.pose.position.x
+        self.distinct = coin.object_id != twin.object_id
+        self.count = len(genie.scene.find_all('Coin'))
+        genie.scene.destroy(coin)
+        self.frames = 0
+    def on_tick(self, dt):
+        self.frames += 1
+        if self.frames == 2:
+            self.after = len(genie.scene.find_all('Coin')) + len(genie.scene.find_all('Coin2'))
+)");
+  auto obj = add_object("Spawner", 0, 0, {"scripts/spawner.py"});
+  frames(3);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "coin_x"), 10.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "coin_w"), 4.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "twin_x"), 30.0f);
+  EXPECT_TRUE(var<bool>(*obj, "distinct"));
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 1);
+  EXPECT_EQ(var<int32_t>(*obj, "after"), 1);
+}
+
+TEST_F(ScriptManagerTest, LoadSceneIsDeferredToFrameEnd) {
+  auto other = scenes_->create("Other"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  other->add_layer(
+      "L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  auto marker = genie::object::create("Level2Marker");
+  lyr->add_object(
+      "m"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(marker)});
+  fs::create_directories(res_ / "levels");
+  scenes_->save("Other"_key, "levels/two.scene");
+  write("scripts/door.py", R"(
+import genie
+from genie import Behaviour
+class Door(Behaviour):
+    def on_start(self):
+        genie.scene.load('levels/two.scene')
+        self.still_here = genie.scene.find('Level2Marker', 'Main') is None
+)");
+  auto obj = add_object("Door", 0, 0, {"scripts/door.py"});
+  frames(1);
+  EXPECT_TRUE(var<bool>(*obj, "still_here"));
+  auto main = scenes_->find("Main"_key);
+  ASSERT_TRUE(main);
+  bool found = false;
+  main->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
+    l.for_each_descendant([&](genie::object& o) {
+      found = found || o.get_as<std::string>("name"_key) == "Level2Marker";
+    });
+  });
+  EXPECT_TRUE(found);
+}
+
+TEST_F(ScriptManagerTest, StorageRoundTripsAndIsCapped) {
+  write("scripts/save.py", R"(
+import genie
+from genie import Behaviour
+class Save(Behaviour):
+    def on_start(self):
+        self.before = genie.storage.get('coins', 0)
+        genie.storage.set('coins', self.before + 5)
+        genie.storage.save()
+        try:
+            genie.storage.set('huge', 'x' * 8192)
+            genie.storage.save()
+            self.capped = False
+        except RuntimeError:
+            self.capped = True
+        genie.storage.delete('huge')
+)");
+  genie::script_limits limits = relaxed_limits();
+  limits.storage_bytes = 4096; // small cap: scripting.storage_kb in genie.json
+  make_manager(limits);
+  auto obj = add_object("A", 0, 0, {"scripts/save.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<int32_t>(*obj, "before"), 0);
+  EXPECT_TRUE(var<bool>(*obj, "capped"));
+  EXPECT_TRUE(fs::exists(res_ / "genie" / "save" / "storage.json"));
+  // A new session (new VM) reads the saved value back.
+  scripts_.reset();
+  make_manager();
+  frames(1);
+  EXPECT_EQ(var<int32_t>(*obj, "before"), 5);
+}
+
+TEST_F(ScriptManagerTest, NetworkIsDeniedByDefault) {
+  write("scripts/net.py", R"(
+import genie
+from genie import Behaviour
+class Net(Behaviour):
+    def on_start(self):
+        try:
+            genie.net.get('https://example.com/', lambda ok, body: None)
+            self.denied = False
+        except PermissionError:
+            self.denied = True
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/net.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_TRUE(var<bool>(*obj, "denied"));
+}
+
+TEST_F(ScriptManagerTest, ScriptsCannotEscapeTheSandboxThroughGenie) {
+  write("scripts/escape.py", R"(
+import genie
+from genie import Behaviour
+class Escape(Behaviour):
+    def on_start(self):
+        self.results = ''
+        for probe in ['import os', 'open("x")', 'genie.assets.unload("a", "B")', 'import sys; sys.exit()']:
+            try:
+                exec_ok = False
+                if probe == 'import os':
+                    import os
+                elif probe.startswith('open'):
+                    open('x')
+                elif probe.startswith('genie'):
+                    genie.assets.unload('a', 'B')
+                else:
+                    import sys
+                    sys.exit()
+                self.results += 'X'
+            except BaseException:
+                self.results += '.'
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/escape.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "results"), "....");
+}
+
+TEST_F(ScriptManagerTest, ImportsOtherScriptAssets) {
+  write("scripts/lib/__init__.py", "");
+  write("scripts/lib/mathx.py", "def triple(x):\n    return 3 * x\n");
+  write("scripts/user.py", R"(
+from genie import Behaviour
+import scripts.lib.mathx as mathx
+class User(Behaviour):
+    def on_start(self):
+        self.value = mathx.triple(5)
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/user.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<int32_t>(*obj, "value"), 15);
+}
+
+// ── Hot reload (DESIGN 8.5) ──────────────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, HotReloadKeepsMatchingAttributes) {
+  write("scripts/hot.py", R"(
+from genie import Behaviour
+class Hot(Behaviour):
+    def on_create(self):
+        self.count = 0
+        self.version = 1
+    def on_tick(self, dt):
+        self.count += 1
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/hot.py"});
+  frames(3);
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 3);
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(
+      assets_->find("scripts/hot.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  ASSERT_TRUE(asset->set_source(R"(
+from genie import Behaviour
+class Hot(Behaviour):
+    def on_create(self):
+        self.count = 0
+        self.version = 2
+    def on_tick(self, dt):
+        self.count += 10
+)"));
+  frames(1);
+  // count was carried over (3), then ticked with the new code (+10).
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 13);
+  // A compile error keeps the old code running.
+  ASSERT_TRUE(asset->set_source("def broken(:\n"));
+  frames(1);
+  EXPECT_EQ(slot_state(*obj), "ok");
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 23);
+}
+
+// ── Threading (DESIGN 10) ────────────────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, CallsFromOtherThreadsAreQueuedToTheTick) {
+  write("scripts/q.py", R"(
+from genie import Behaviour
+class Q(Behaviour):
+    def on_create(self):
+        self.pokes = 0
+    def poke(self, n):
+        self.pokes += n
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/q.py"});
+  frames(1);
+  dynamic params;
+  params["object_id"_key] = obj->id();
+  params["method"_key] = std::string{"poke"};
+  auto args = std::make_shared<dynamic>();
+  (*args)["0"_rkey] = int32_t{4}; // positional argument 0
+  params["params"_key] = dynamic_ptr{args};
+  std::thread t([&] { scripts_->call("call_script"_key, params); });
+  t.join();
+  EXPECT_EQ(var<int32_t>(*obj, "pokes"), 0)
+      << "must not run on the calling thread";
+  frames(1);
+  EXPECT_EQ(var<int32_t>(*obj, "pokes"), 4);
+}
+
+TEST_F(ScriptManagerTest, StatusIsBisonReachable) {
+  write(
+      "scripts/ok.py",
+      "from genie import Behaviour\nclass Ok(Behaviour):\n    pass\n");
+  add_object("A", 0, 0, {"scripts/ok.py"});
+  frames(1);
+  dynamic result = scripts_->call("status"_key, dynamic{});
+  EXPECT_EQ(result.get_as<int32_t>("count"_key, 0), 1);
+  auto slots = result.get_as<dynamic_ptr>("slots"_key, dynamic_ptr{nullptr});
+  ASSERT_TRUE(slots);
+  auto first = slots->get_as<dynamic_ptr>("0"_key, dynamic_ptr{nullptr});
+  ASSERT_TRUE(first);
+  EXPECT_EQ(first->get_as<std::string>("state"_key), "ok");
+  EXPECT_EQ(first->get_as<std::string>("script"_key), "scripts/ok.py");
+}

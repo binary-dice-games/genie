@@ -2,6 +2,7 @@
 /// @file particle_attractor_component.cpp
 /// @brief Registers the ParticleAttractorComponent prototype.
 #include "src/particle/particle_attractor_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
@@ -10,6 +11,7 @@ using namespace bdg::bison;
 
 void register_particle_attractor_component() {
   auto proto = dynamic_ptr{"ParticleAttractorComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("attractor"));
   proto->addField(
       "shape"_rkey,
       field{

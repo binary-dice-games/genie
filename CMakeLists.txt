@@ -140,6 +140,41 @@ set_target_properties(miniaudio PROPERTIES FOLDER extern)
 add_subdirectory(extern/box2d)
 set_target_properties(box2d PROPERTIES FOLDER extern)
 
+# PocketPy (spec/23_scripting/DESIGN.md): the sandboxed Python interpreter
+# behind genie's script assets. Built as genie's own small static target
+# rather than through extern/pocketpy's CMakeLists.txt, which sets
+# directory-wide add_definitions()/CMAKE_C_FLAGS and defaults OS/DLL/thread
+# support ON. The sandbox build flags (DESIGN section 5.1) are fixed here, and
+# PK_MALLOC/PK_REALLOC/PK_FREE route through genie's per-VM heap accounting
+# (src/scripting/pocketpy_hooks.h, force-included into every PocketPy source).
+enable_language(C)
+if(TRUE)
+  file(GLOB_RECURSE genie_pocketpy_sources CONFIGURE_DEPENDS
+      ${CMAKE_SOURCE_DIR}/extern/pocketpy/src/*.c)
+  add_library(genie_pocketpy STATIC
+      ${genie_pocketpy_sources}
+      ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_sandbox.c
+      ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_alloc.cpp)
+  set_target_properties(genie_pocketpy PROPERTIES
+      FOLDER extern C_STANDARD 11 C_STANDARD_REQUIRED ON)
+  target_include_directories(genie_pocketpy PUBLIC
+      ${CMAKE_SOURCE_DIR}/extern/pocketpy/include)
+  target_include_directories(genie_pocketpy PRIVATE ${CMAKE_SOURCE_DIR})
+  target_compile_definitions(genie_pocketpy PUBLIC
+      PK_ENABLE_OS=0 PK_ENABLE_THREADS=0 PK_ENABLE_DLL=0
+      PK_ENABLE_WATCHDOG=1 PK_ENABLE_DETERMINISM=1 PK_ENABLE_MIMALLOC=0
+      PK_ENABLE_CUSTOM_SNAME=0)
+  target_compile_definitions(genie_pocketpy PRIVATE NDEBUG)
+  if(MSVC)
+    target_compile_options(genie_pocketpy PRIVATE
+        $<$<COMPILE_LANGUAGE:C>:/utf-8 /experimental:c11atomics /wd4267 /wd4244 /wd4146 /wd4819
+        /FI${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_hooks.h>)
+  else()
+    target_compile_options(genie_pocketpy PRIVATE
+        $<$<COMPILE_LANGUAGE:C>:-w -ffp-contract=off -include ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_hooks.h>)
+  endif()
+endif()
+
 # genie registers no out-of-tree wish modules of its own yet, but wish
 # requires every add_subdirectory(wish) consumer to finalize app module
 # registration itself (see wish/CMakeLists.txt's wish_finalize_app_modules()

@@ -112,6 +112,12 @@ deadlock; this was hit and reproduced during implementation before the fix.
   [../16_video/DESIGN.md](../16_video/DESIGN.md) respectively for their fields and
   loading behavior; they follow the same `asset`/`asset_manager` pattern as
   everything above.
+- **`script_asset`** (`"ScriptAsset"`) — a Python game script: `path`,
+  `language` (`"python"`), read-only `revision`. `load_contents()` reads
+  the source (at most 1 MiB, valid UTF-8); compiling happens later in
+  `script_manager`, which hot-reloads on every `revision` bump
+  (`set_source()` or a reload). See
+  [../23_scripting/DESIGN.md](../23_scripting/DESIGN.md) section 6.1.
 
 ## Texture atlases (`atlas_asset`)
 

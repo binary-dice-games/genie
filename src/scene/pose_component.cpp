@@ -3,6 +3,7 @@
 /// @brief Registers the PoseComponent prototype and implements
 ///        pose_component::local_transform().
 #include "src/scene/pose_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include <ui/ui_elements/object_inspector.hpp>
@@ -49,6 +50,7 @@ void pose_component::mark_owner_dirty() const {
 
 void register_pose_component() {
   auto proto = dynamic_ptr{"PoseComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("pose"));
   proto->addField(
       "position"_rkey,
       field{
@@ -56,7 +58,8 @@ void register_pose_component() {
           attr<DisplayName>("Position"),
           attr<Description>("Local position."),
           attr<Category>("Transform"),
-          attr<Order>(0)});
+          attr<Order>(0),
+          attr<ScriptSetter>("set_position")});
   proto->addField(
       "rotation"_rkey,
       field{
@@ -65,7 +68,8 @@ void register_pose_component() {
           attr<Description>("Local rotation, in radians (edited in degrees in the Inspector)."),
           attr<Category>("Transform"),
           attr<Order>(1),
-          attr<wish::Angle>()});
+          attr<wish::Angle>(),
+          attr<ScriptSetter>("set_rotation")});
   proto->addField(
       "scale"_rkey,
       field{
@@ -73,7 +77,8 @@ void register_pose_component() {
           attr<DisplayName>("Scale"),
           attr<Description>("Local scale."),
           attr<Category>("Transform"),
-          attr<Order>(2)});
+          attr<Order>(2),
+          attr<ScriptSetter>("set_scale")});
   proto->addField(
       "depth"_rkey,
       field{
@@ -94,6 +99,7 @@ void register_pose_component() {
             return dynamic{};
           },
           attr<DisplayName>("set_position"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("Set local position and mark the owning layer's affected mesh cells dirty. "
                             "Params: \"x\" (float), \"y\" (float).")});
   proto->addMethod(
@@ -104,6 +110,7 @@ void register_pose_component() {
             return dynamic{};
           },
           attr<DisplayName>("set_rotation"),
+          attr<ScriptArgs>(std::vector<std::string>{"radians:float"}),
           attr<Description>("Set local rotation (radians) and mark the owning layer's affected mesh cells "
                             "dirty. Params: \"radians\" (float).")});
   proto->addMethod(
@@ -114,6 +121,7 @@ void register_pose_component() {
             return dynamic{};
           },
           attr<DisplayName>("set_scale"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("Set local scale and mark the owning layer's affected mesh cells dirty. "
                             "Params: \"x\" (float), \"y\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Pose Component"));

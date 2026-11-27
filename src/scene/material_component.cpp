@@ -3,6 +3,7 @@
 /// @brief Registers the MaterialComponent prototype and implements
 ///        material_component's cached asset resolution.
 #include "src/scene/material_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
 
@@ -35,6 +36,7 @@ material_asset* material_component::resolved_material(asset_manager& manager) {
 
 void register_material_component() {
   auto proto = dynamic_ptr{"MaterialComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("material"));
   proto->addField(
       "material_name"_rkey,
       field{

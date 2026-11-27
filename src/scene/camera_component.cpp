@@ -2,6 +2,7 @@
 /// @file camera_component.cpp
 /// @brief Registers the CameraComponent prototype.
 #include "src/scene/camera_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
 
@@ -25,6 +26,7 @@ color3 camera_component::color_filter() const {
 
 void register_camera_component() {
   auto proto = dynamic_ptr{"CameraComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("camera"));
   proto->addField(
       "enabled"_rkey,
       field{true, attr<DisplayName>("Enabled"), attr<Description>("Disabled cameras are never the active one."),

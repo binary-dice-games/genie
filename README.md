@@ -322,6 +322,20 @@ background, gamma/exposure/filter) drives the **Game** panel and the
 `--game` player (`GameShell`: only the in-game view). See
 [spec/21_editor_ux/DESIGN.md](spec/21_editor_ux/DESIGN.md) section 15.
 
+Iteration 29 adds **game scripting**: Unity-style Python scripts, run by a
+sandboxed [PocketPy](https://github.com/pocketpy/pocketpy) VM (vendored as
+`extern/pocketpy`, works in the wasm build too). A `ScriptAsset` (`.py`) is
+attached to an object through a multi-slot `ScriptComponent`; a per-session
+`script_manager` calls its `Behaviour` callbacks (`on_start`, `on_tick`,
+`on_enter`/`on_exit`, `on_collide`, `on_click`, ...), runs generator
+coroutines, and gives it the `genie` API (spawn/destroy/load scenes,
+messages, audio, input, save data). Engine objects reach scripts by bison
+reflection (`Scriptable` attributes), with no per-class bindings. Scripts
+cannot import modules, open files or reach the network outside the `genie`
+API, and are stopped on runaway CPU or memory. See
+[docs/scripting.md](docs/scripting.md) and
+[spec/23_scripting/DESIGN.md](spec/23_scripting/DESIGN.md).
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.
@@ -367,6 +381,7 @@ object hierarchy, transports, and rendering model genie builds on.
 |------|----------|
 | [docs/building.md](docs/building.md) | Prerequisites, CMake options, platform notes. |
 | [docs/examples.md](docs/examples.md) | Running the `genie` app. |
+| [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
 | [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/known-issues.md](docs/known-issues.md) | Confirmed but unresolved bugs, with reproduction notes. |

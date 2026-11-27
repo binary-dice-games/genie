@@ -3,6 +3,7 @@
 /// @brief Registers the Scene prototype and implements scene's layer
 ///        collection and render-order cache.
 #include "src/scene/scene.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -179,6 +180,9 @@ object* scene::find_object(key_t id) const {
 
 void register_scene() {
   auto proto = dynamic_ptr{"Scene"_rkey, {}};
+  // Every field/method of this class and its subclasses is reachable from
+  // game scripts (spec/23_scripting/DESIGN.md section 7.4).
+  (*proto)[dynamic::CLASS].addAttribute(attr<Scriptable>());
   proto->addField(
       "layers"_rkey,
       field{

@@ -2,6 +2,7 @@
 /// @file nav_blocking_component.cpp
 /// @brief Registers the NavBlockingComponent prototype.
 #include "src/scene/nav_blocking_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
@@ -10,6 +11,7 @@ using namespace bdg::bison;
 
 void register_nav_blocking_component() {
   auto proto = dynamic_ptr{"NavBlockingComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("nav_blocking"));
   proto->addField(
       "shape"_rkey,
       field{

@@ -5,6 +5,7 @@
 // The sole translation unit that includes <SDL3/SDL.h> for keyboard/mouse/
 // gamepad state -- see input_manager.hpp's pimpl note.
 #include <SDL3/SDL.h>
+#include "src/scripting/script_attributes.hpp"
 
 #include "src/input/input_manager.hpp"
 #include "src/scene/ref_param.hpp"
@@ -791,6 +792,8 @@ void register_input_manager() {
             return dynamic{};
           },
           attr<DisplayName>("enable_action_map"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"name:str"}),
           attr<Description>("Start resolving an action map's actions. Params: \"name\" (string).")});
   proto->addMethod(
       "disable_action_map"_rkey,
@@ -800,6 +803,8 @@ void register_input_manager() {
             return dynamic{};
           },
           attr<DisplayName>("disable_action_map"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"name:str"}),
           attr<Description>("Stop resolving an action map's actions. Params: \"name\" (string).")});
   proto->addMethod(
       "add_action_map"_rkey,
@@ -823,6 +828,8 @@ void register_input_manager() {
             return result;
           },
           attr<DisplayName>("is_action_map_enabled"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"name:str"}),
           attr<Description>("Whether an action map is currently enabled. Params: \"name\" (string). "
                             "Returns \"value\" (bool).")});
   proto->addMethod(
@@ -835,6 +842,8 @@ void register_input_manager() {
             return result;
           },
           attr<DisplayName>("action_pressed"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"action_name:str"}),
           attr<Description>("Resolved pressed state of a \"button\" action, as of the most recent tick(). "
                             "Params: \"action_name\" (string). Returns \"value\" (bool).")});
   proto->addMethod(
@@ -847,6 +856,8 @@ void register_input_manager() {
             return result;
           },
           attr<DisplayName>("action_value"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"action_name:str"}),
           attr<Description>("Resolved value of an \"axis1d\" action, as of the most recent tick(). Params: "
                             "\"action_name\" (string). Returns \"value\" (float).")});
   proto->addMethod(
@@ -860,6 +871,8 @@ void register_input_manager() {
             return result;
           },
           attr<DisplayName>("action_value2d"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"action_name:str"}),
           attr<Description>("Resolved value of an \"axis2d\" action, as of the most recent tick(). Params: "
                             "\"action_name\" (string). Returns \"x\"/\"y\" (float).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Input Manager"));

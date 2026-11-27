@@ -2,6 +2,8 @@
 /// @file inspector_window.cpp
 /// @brief Implementation of the InspectorWindow form.
 #include "src/editor/inspector_window.hpp"
+#include "src/scene/script_component.hpp"
+#include "src/server/genie_context.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/asset_ref.hpp"
@@ -505,6 +507,12 @@ wish::ui_element_ptr inspector_window::build_component_section(
   sections_.push_back(inspector_section{component_class, oi});
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
 
+  if (auto* scripts = dynamic_cast<script_component*>(&comp)) {
+    int32_t menu_idx = 1;
+    build_script_slots(gs, base_path, *scripts, section_children, idx, menu_items, menu_idx);
+    menu->refresh_children_order();
+  }
+
   // Hand-built rows for fields object_inspector can't produce generically
   // (see each builder's own doc comment for why).
   int32_t field_idx = 0;
@@ -716,6 +724,10 @@ void inspector_window::refresh_from_selection(context& gs) {
   if (material_ && material_->inspector)
     material_->inspector->release(gs);
   material_.reset();
+  for (auto& sec : script_sections_)
+    if (sec.inspector)
+      sec.inspector->release(gs);
+  script_sections_.clear();
 
   // Erase the previous rebuild's dynamic widgets before creating fresh ones
   // -- see dynamic_widget_ids_/dynamic_widget_paths_'s doc comments.
@@ -729,6 +741,8 @@ void inspector_window::refresh_from_selection(context& gs) {
   animation_combo_widgets_.clear();
   material_image_widgets_.clear();
   asset_ref_widgets_.clear();
+  script_drop_widgets_.clear();
+  script_remove_widgets_.clear();
   asset_open_buttons_.clear();
   shader_param_widgets_.clear();
   shader_texture_drop_widgets_.clear();
@@ -1150,7 +1164,18 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         material_->inspector->handle_row_event(widget_id, event_name, payload);
     } else if (event_name == "changed"_key) {
       bool handled = false;
+      for (auto& sec : script_sections_) {
+        if (!sec.inspector)
+          continue;
+        if (auto edit = sec.inspector->handle_changed(widget_id, payload)) {
+          on_script_param_changed(gs, sec.slot, *edit);
+          handled = true;
+          break;
+        }
+      }
       for (auto& sec : sections_) {
+        if (handled)
+          break;
         if (!sec.inspector)
           continue;
         if (auto edit = sec.inspector->handle_changed(widget_id, payload)) {
@@ -1187,7 +1212,9 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
           handled = true;
         }
       }
-      if (!handled && asset_ref_widgets_.count(widget_id))
+      if (!handled && script_drop_widgets_.count(widget_id))
+        on_script_dropped(gs, widget_id, payload);
+      else if (!handled && asset_ref_widgets_.count(widget_id))
         on_asset_ref_dropped(gs, widget_id, payload);
       else if (!handled && material_image_widgets_.count(widget_id))
         on_material_image_dropped(gs, widget_id, payload);
@@ -1199,6 +1226,17 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         gs.editor_manager->select_asset(target.first, target.second);
     } else if (event_name == "clicked"_key && remove_buttons_.count(widget_id)) {
       on_remove_component_clicked(gs, widget_id);
+    } else if (event_name == "clicked"_key && script_remove_widgets_.count(widget_id)) {
+      int32_t index = script_remove_widgets_.at(widget_id);
+      commit_script_slots(gs, [index](dynamic& slots) {
+        int32_t n = 0;
+        while (slots.findField<dynamic_ptr>(key_t{std::to_string(n)}) && *slots.findField<dynamic_ptr>(key_t{std::to_string(n)}))
+          ++n;
+        for (int32_t i = index; i + 1 < n; ++i)
+          slots[key_t{std::to_string(i)}] = *slots.findField<dynamic_ptr>(key_t{std::to_string(i + 1)});
+        if (n > 0)
+          slots[key_t{std::to_string(n - 1)}] = dynamic_ptr{nullptr};
+      });
     }
   }
   // Lock released above -- safe to dispatch now (mirrors
@@ -1208,6 +1246,143 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
     em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key});
     suppress_refresh_ = false;
   }
+}
+
+// ── Script slots (spec/23_scripting/DESIGN.md section 11) ────────────────────
+
+void inspector_window::build_script_slots(context& gs, const std::string& base_path, script_component& comp,
+                                          dynamic_ptr& section_children, int32_t& idx, dynamic_ptr& menu_items,
+                                          int32_t& menu_idx) {
+  for (int32_t i = 0; i < comp.slot_count(); ++i) {
+    auto slot = comp.slot(i);
+    std::string slot_path = base_path + ".slot" + std::to_string(i);
+    std::string script = slot->get_as<std::string>("script"_key);
+    std::string class_name = slot->get_as<std::string>("class_name"_key);
+
+    auto drop = build_asset_slot(gs, slot_path + ".script", "Script " + std::to_string(i + 1), script, "Script",
+                                 section_children, idx, script.empty() ? std::string{} : "ScriptAsset");
+    script_drop_widgets_[wish_id_of(drop)] = i;
+
+    auto remove = stamp_widget(gs, "MenuItem"_key, base_path + ".menu.remove_script" + std::to_string(i));
+    (*remove)["label"_key] = "Remove Script " + std::to_string(i + 1);
+    (*remove)["icon"_key] = wish_icon("delete");
+    (*remove)["order"_key] = menu_idx;
+    script_remove_widgets_[wish_id_of(remove)] = i;
+    (*menu_items)[static_cast<size_t>(menu_idx++)] = dynamic_ptr{remove};
+
+    // Parameter view: enabled + class_name + the script's declared params
+    // (defaults from its schema, overlaid with the slot's saved values).
+    auto view = std::make_shared<dynamic>();
+    (*view)["enabled"_key] = field{slot->get_as<bool>("enabled"_key, true), attr<DisplayName>("Enabled"),
+                                   attr<Description>("Run this script (on_enable/on_disable when toggled).")};
+    (*view)["class_name"_key] =
+        field{class_name, attr<DisplayName>("Class"),
+              attr<Description>("Behaviour subclass to run; empty = the script's only Behaviour subclass.")};
+    std::string error;
+    dynamic_ptr schema;
+    if (!script.empty() && gs.script_manager && gs.script_manager->runtime())
+      schema = gs.script_manager->runtime()->param_schema(script, class_name, &error);
+    const auto* saved = slot->findField<dynamic_ptr>("params"_key);
+    if (schema) {
+      schema->forEach([&](key_t k, const field& f) {
+        if (k.id == "__kind"_key.id || k.id == dynamic::CLASS || k.id == dynamic::NAMESPACE)
+          return;
+        field value = f;
+        if (saved && *saved) {
+          if (const field* v = (*saved)->findField(k); v && v->index() == f.index())
+            static_cast<field_base&>(value) = static_cast<const field_base&>(*v);
+        }
+        (*view)[k] = std::move(value);
+      });
+    }
+    auto oi = stamp_object_inspector(gs, slot_path + ".params");
+    oi->set_target(gs, dynamic_ptr{view});
+    script_sections_.push_back(script_slot_section{i, oi});
+    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
+
+    // Compile errors and faults, inline (DESIGN 8.4).
+    std::string problem = error;
+    if (problem.empty() && gs.script_manager && gs.script_manager->runtime() && gs.editor_manager) {
+      auto selection = gs.editor_manager->current_selection();
+      for (const auto& st : gs.script_manager->runtime()->status())
+        if (selection && st.object_id == selection->object_id.id && st.slot == i && !st.error.empty())
+          problem = st.state + ": " + st.error;
+    }
+    if (!problem.empty()) {
+      auto label = stamp_widget(gs, "Label"_key, slot_path + ".error");
+      (*label)["text"_key] = problem;
+      (*label)["wrap"_key] = true;
+      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{label};
+    }
+  }
+  // A drop target that adds a new slot.
+  auto add = build_asset_slot(gs, base_path + ".slot_add", "Add Script", std::string{}, "Script", section_children,
+                              idx);
+  script_drop_widgets_[wish_id_of(add)] = -1;
+}
+
+void inspector_window::commit_script_slots(context& gs, const std::function<void(dynamic& slots)>& mutate) {
+  if (!gs.editor_manager)
+    return;
+  auto selection = gs.editor_manager->current_selection();
+  auto* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  auto* comp = obj ? dynamic_cast<script_component*>(obj->find_component("ScriptComponent"_key)) : nullptr;
+  if (!comp)
+    return;
+  dynamic_ptr slots = comp->clone_slots();
+  mutate(*slots);
+  dynamic fields;
+  fields["slots"_key] = slots;
+  gs.editor_manager->execute(
+      gs, std::make_unique<set_field_command>(*selection, "slots"_key, std::move(fields), "ScriptComponent"_key));
+}
+
+void inspector_window::on_script_dropped(context& gs, key_t widget_id, const dynamic& payload) {
+  int32_t index = script_drop_widgets_.at(widget_id);
+  std::string raw = payload.as<std::string>("payload"_key);
+  auto sep = raw.find('|');
+  if (sep == std::string::npos || raw.substr(0, sep) != "ScriptAsset")
+    return;
+  std::string path = raw.substr(sep + 1);
+  if (path.empty())
+    return;
+  commit_script_slots(gs, [&](dynamic& slots) {
+    key_t k{std::to_string(index)};
+    if (index < 0) {
+      int32_t n = 0;
+      while (slots.findField<dynamic_ptr>(key_t{std::to_string(n)}) && *slots.findField<dynamic_ptr>(key_t{std::to_string(n)}))
+        ++n;
+      auto entry = std::make_shared<dynamic>();
+      (*entry)["script"_key] = path;
+      (*entry)["class_name"_key] = std::string{};
+      (*entry)["enabled"_key] = true;
+      (*entry)["params"_key] = dynamic_ptr{std::make_shared<dynamic>()};
+      slots[key_t{std::to_string(n)}] = dynamic_ptr{entry};
+    } else if (auto* s = slots.findField<dynamic_ptr>(k); s && *s) {
+      (**s)["script"_key] = path;
+    }
+  });
+}
+
+void inspector_window::on_script_param_changed(context& gs, int32_t slot,
+                                               const wish::object_inspector::field_edit& edit) {
+  const field* value = edit.new_value.findField(edit.field_name);
+  if (!value)
+    return;
+  field copy = *value;
+  commit_script_slots(gs, [&](dynamic& slots) {
+    auto* s = slots.findField<dynamic_ptr>(key_t{std::to_string(slot)});
+    if (!s || !*s)
+      return;
+    if (edit.field_name.id == "enabled"_key.id || edit.field_name.id == "class_name"_key.id) {
+      (**s)[edit.field_name] = copy;
+      return;
+    }
+    auto& params = (*s)->as<dynamic_ptr>("params"_key);
+    if (!params)
+      params = dynamic_ptr{std::make_shared<dynamic>()};
+    (*params)[edit.field_name] = copy;
+  });
 }
 
 // ── registration ──────────────────────────────────────────────────────────────

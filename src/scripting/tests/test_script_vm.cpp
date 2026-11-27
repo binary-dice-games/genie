@@ -1,0 +1,365 @@
+// MIT License © 2026 Binary Dice Games
+// Tests for genie::script_vm and the PocketPy sandbox
+// (spec/23_scripting/DESIGN.md section 5, PLAN steps 1-2).
+#include "src/scripting/script_vm.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+using bdg::genie::script_limits;
+using bdg::genie::script_result;
+using bdg::genie::script_vm;
+
+namespace {
+
+std::shared_ptr<script_vm> make_vm(script_limits limits = {}) {
+  return script_vm::create(limits);
+}
+
+bool contains(const std::string& haystack, const std::string& needle) {
+  return haystack.find(needle) != std::string::npos;
+}
+
+} // namespace
+
+// ── Step 1: basic VM ─────────────────────────────────────────────────────────
+
+TEST(ScriptVm, ExecAndEvalReturnValues) {
+  auto vm = make_vm();
+  ASSERT_TRUE(vm->exec("x = 6 * 7", "<test>").ok);
+  std::string out;
+  ASSERT_TRUE(vm->eval_str("x", out).ok);
+  EXPECT_EQ(out, "42");
+}
+
+TEST(ScriptVm, TwoVmsAreIsolated) {
+  auto a = make_vm();
+  auto b = make_vm();
+  ASSERT_NE(a->index(), b->index());
+  ASSERT_TRUE(a->exec("secret = 1", "<a>").ok);
+  script_result r = b->exec("print(secret)", "<b>");
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(contains(r.error, "NameError"));
+}
+
+TEST(ScriptVm, PrintGoesToTheSink) {
+  auto vm = make_vm();
+  std::vector<std::string> lines;
+  vm->set_print_sink([&](std::string_view l) { lines.emplace_back(l); });
+  ASSERT_TRUE(vm->exec("print('hello', 1)\nprint('world')", "<test>").ok);
+  ASSERT_EQ(lines.size(), 2u);
+  EXPECT_EQ(lines[0], "hello 1");
+  EXPECT_EQ(lines[1], "world");
+}
+
+TEST(ScriptVm, SyntaxErrorIsReportedWithLine) {
+  auto vm = make_vm();
+  script_result r = vm->compile_check("def f(:\n  pass\n", "door.py");
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(contains(r.error, "SyntaxError"));
+  EXPECT_TRUE(contains(r.error, "door.py"));
+  EXPECT_TRUE(vm->compile_check("def f():\n  return 1\n", "ok.py").ok);
+}
+
+TEST(ScriptVm, SlotsAreReusedAfterDestruction) {
+  std::vector<std::shared_ptr<script_vm>> vms;
+  for (int i = 0; i < 3; ++i)
+    vms.push_back(make_vm());
+  int first = vms[0]->index();
+  vms.erase(vms.begin());
+  auto again = make_vm();
+  EXPECT_EQ(again->index(), first);
+  // A reused slot is pristine.
+  EXPECT_FALSE(again->exec("print(secret_from_before)", "<t>").ok);
+}
+
+// ── Step 2: sandbox (DESIGN 5.2 / 5.3) ───────────────────────────────────────
+
+TEST(Sandbox, DangerousBuiltinsAreAbsent) {
+  auto vm = make_vm();
+  for (const char* name :
+       {"open",
+        "exec",
+        "eval",
+        "compile",
+        "input",
+        "globals",
+        "locals",
+        "exit",
+        "help"}) {
+    script_result r = vm->exec(std::string(name) + "", "<t>");
+    EXPECT_FALSE(r.ok) << name << " should not exist";
+    EXPECT_TRUE(contains(r.error, "NameError")) << name;
+  }
+}
+
+TEST(Sandbox, DeniedModulesAreEmptyOrMissing) {
+  auto vm = make_vm();
+  // Not built at all with PK_ENABLE_OS=0.
+  for (const char* name : {"os", "io", "socket", "subprocess", "ctypes"}) {
+    script_result r = vm->exec(std::string("import ") + name, "<t>");
+    EXPECT_FALSE(r.ok) << name;
+    EXPECT_TRUE(contains(r.error, "ImportError")) << name;
+  }
+  // Registered by PocketPy but scrubbed: they import as empty modules.
+  for (const char* name :
+       {"stdc",
+        "sys",
+        "pkpy",
+        "gc",
+        "time",
+        "pickle",
+        "importlib",
+        "inspect",
+        "dis",
+        "traceback",
+        "datetime"}) {
+    std::string out;
+    std::string src =
+        std::string("import ") + name + "\n_n = len(dir(" + name + "))";
+    ASSERT_TRUE(vm->exec(src, "<t>").ok) << name;
+    ASSERT_TRUE(vm->eval_str("_n", out).ok);
+    EXPECT_EQ(out, "0") << name << " should be empty";
+  }
+}
+
+TEST(Sandbox, RawMemoryAccessIsUnreachable) {
+  auto vm = make_vm();
+  // stdc's read/write helpers are gone from the module...
+  EXPECT_FALSE(vm->exec("import stdc\nstdc.malloc(8)", "<t>").ok);
+  // ...and its types cannot be reached by walking the type table.
+  script_result r = vm->exec("object.__subclasses__()", "<t>");
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(contains(r.error, "AttributeError"));
+  EXPECT_FALSE(vm->exec("type.__subclasses__(object)", "<t>").ok);
+}
+
+TEST(Sandbox, WatchdogCannotBeTurnedOff) {
+  auto vm = make_vm();
+  EXPECT_FALSE(vm->exec("import pkpy\npkpy.watchdog_end()", "<t>").ok);
+}
+
+TEST(Sandbox, AllowedLibrariesWork) {
+  auto vm = make_vm();
+  script_result r = vm->exec(
+      "import math, random, json, collections, functools, heapq, bisect, typing, dataclasses, enum, easing\n"
+      "from vmath import vec2\n"
+      "assert math.sqrt(16) == 4\n"
+      "assert json.loads(json.dumps({'a': [1, 2]}))['a'][1] == 2\n"
+      "assert (vec2(1, 2) + vec2(3, 4)).x == 4\n"
+      "d = collections.deque([1, 2])\n"
+      "assert sorted([3, 1, 2]) == [1, 2, 3]\n"
+      "assert len(dir(math)) > 0\n",
+      "<t>");
+  EXPECT_TRUE(r.ok) << r.error;
+}
+
+TEST(Sandbox, ImportsResolveOnlyThroughTheResolver) {
+  std::map<std::string, std::string> sources = {
+      {"scripts.__init__", ""},
+      {"scripts.util", "def twice(x):\n  return 2 * x\n"},
+  };
+  auto vm = script_vm::create(
+      {}, [&](const std::string& p) -> std::optional<std::string> {
+        auto it = sources.find(p);
+        if (it == sources.end())
+          return std::nullopt;
+        return it->second;
+      });
+  script_result r = vm->exec(
+      "import scripts.util\nassert scripts.util.twice(21) == 42", "<t>");
+  EXPECT_TRUE(r.ok) << r.error;
+  r = vm->exec("import scripts.missing", "<t>");
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(contains(r.error, "ImportError"));
+  // Path-like names never reach the resolver as paths.
+  EXPECT_FALSE(vm->exec("__import__('../etc/passwd')", "<t>").ok);
+}
+
+TEST(Sandbox, InfiniteLoopTimesOut) {
+  script_limits limits;
+  limits.callback_ms = 20;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  script_result r = vm->exec("while True:\n  pass\n", "<t>");
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(r.timed_out);
+  EXPECT_TRUE(contains(r.error, "TimeoutError"));
+}
+
+TEST(Sandbox, CatchingTimeoutErrorDoesNotKeepRunning) {
+  script_limits limits;
+  limits.callback_ms = 20;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  script_result r = vm->exec(
+      "n = 0\n"
+      "while True:\n"
+      "  try:\n"
+      "    while True: pass\n"
+      "  except BaseException:\n"
+      "    n += 1\n",
+      "<t>");
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(r.timed_out);
+}
+
+TEST(Sandbox, FrameBudgetIsShared) {
+  script_limits limits;
+  limits.callback_ms = 15;
+  limits.frame_ms = 20;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  EXPECT_TRUE(vm->exec("while True: pass", "<t>").timed_out);
+  // The first callback used up most of the frame; the next one only gets
+  // the remainder.
+  EXPECT_LT(vm->frame_budget_remaining_ms(), 10.0);
+  vm->begin_frame();
+  EXPECT_GE(vm->frame_budget_remaining_ms(), 19.0);
+}
+
+TEST(Sandbox, RecursionStops) {
+  script_limits limits;
+  limits.callback_ms = 5000; // RecursionError, not a timeout, even on a busy machine
+  limits.frame_ms = 10000;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  script_result r = vm->exec("def f():\n  return f()\nf()", "<t>");
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(contains(r.error, "RecursionError"));
+}
+
+TEST(Sandbox, HeapCapStopsScripts) {
+  script_limits limits;
+  limits.heap_bytes = 8ll << 20;
+  limits.callback_ms = 2000;
+  limits.frame_ms = 5000;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  // Inside a function, so the list is garbage once the call is aborted.
+  script_result r = vm->exec(
+      "def grow():\n  x = []\n  while True:\n    x.append('a' * 1000)\ngrow()\n",
+      "<t>");
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(vm->heap_cap_hit()) << r.error;
+  EXPECT_TRUE(contains(r.error, "MemoryError")) << r.error;
+  vm->reset_heap_flag();
+  EXPECT_FALSE(vm->heap_cap_hit());
+  vm->begin_frame();
+  EXPECT_TRUE(vm->exec("y = 1", "<t>").ok);
+}
+
+TEST(Sandbox, SurfaceMatchesSnapshot) {
+  // Any PocketPy upgrade that adds a built-in or a module fails here until
+  // it is reviewed and allowlisted (DESIGN 5.2).
+  auto vm = make_vm();
+  const std::vector<std::string> builtins = {
+      "AssertionError",
+      "AttributeError",
+      "BaseException",
+      "Exception",
+      "ImportError",
+      "IndexError",
+      "KeyError",
+      "KeyboardInterrupt",
+      "NameError",
+      "NotImplemented",
+      "NotImplementedError",
+      "OSError",
+      "PermissionError",
+      "RecursionError",
+      "RuntimeError",
+      "StopIteration",
+      "SyntaxError",
+      "SystemExit",
+      "TimeoutError",
+      "TypeError",
+      "UnboundLocalError",
+      "ValueError",
+      "ZeroDivisionError",
+      "__import__",
+      "__minmax_reduce",
+      "__name__",
+      "__package__",
+      "abs",
+      "all",
+      "any",
+      "bin",
+      "bool",
+      "bytes",
+      "callable",
+      "chr",
+      "classmethod",
+      "complex",
+      "delattr",
+      "dict",
+      "dir",
+      "divmod",
+      "enumerate",
+      "filter",
+      "float",
+      "getattr",
+      "hasattr",
+      "hash",
+      "hex",
+      "int",
+      "isinstance",
+      "issubclass",
+      "iter",
+      "len",
+      "list",
+      "map",
+      "max",
+      "min",
+      "next",
+      "object",
+      "ord",
+      "print",
+      "property",
+      "range",
+      "repr",
+      "reversed",
+      "round",
+      "set",
+      "setattr",
+      "slice",
+      "sorted",
+      "staticmethod",
+      "str",
+      "sum",
+      "super",
+      "tuple",
+      "type",
+      "zip"};
+  EXPECT_EQ(vm->builtin_names(), builtins);
+  const std::vector<std::string> modules = {
+      "__main__",
+      "array2d",
+      "base64",
+      "builtins",
+      "datetime (empty)",
+      "dis (empty)",
+      "easing",
+      "enum",
+      "gc (empty)",
+      "importlib (empty)",
+      "inspect (empty)",
+      "json",
+      "math",
+      "pickle (empty)",
+      "picoterm (empty)",
+      "pkpy (empty)",
+      "random",
+      "stdc (empty)",
+      "sys (empty)",
+      "time (empty)",
+      "traceback (empty)",
+      "unicodedata",
+      "vmath"};
+  EXPECT_EQ(vm->module_names(), modules);
+}

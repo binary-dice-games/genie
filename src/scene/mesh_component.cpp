@@ -3,6 +3,7 @@
 /// @brief Registers the MeshComponent prototype in the "genie" bison
 ///        namespace.
 #include "src/scene/mesh_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
@@ -30,6 +31,7 @@ rect mesh_component::local_cell_rect(int cell_index) const {
 
 void register_mesh_component() {
   auto proto = dynamic_ptr{"MeshComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("mesh"));
   proto->addField(
       "grid_cols"_rkey,
       field{

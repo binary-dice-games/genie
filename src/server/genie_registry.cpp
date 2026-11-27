@@ -52,6 +52,9 @@
 #include "src/scene/trigger_component.hpp"
 #include "src/scene/video_component.hpp"
 #include "src/scripting/coroutine_manager.hpp"
+#include "src/scripting/script_manager.hpp"
+#include "src/assets/script_asset.hpp"
+#include "src/scene/script_component.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/ui/viewport.hpp"
 
@@ -73,6 +76,7 @@ void register_engine_classes() {
   register_font_asset();
   register_sound_asset();
   register_video_asset();
+  register_script_asset();
   register_asset_manager();
 
   // component before its subclasses, then object, layer, scene.
@@ -92,6 +96,7 @@ void register_engine_classes() {
   register_video_component();
   register_rigidbody_component();
   register_trigger_component();
+  register_script_component();
   register_nav_blocking_component();
   register_nav_terrain_component();
   register_object();
@@ -113,6 +118,7 @@ void register_engine_classes() {
   register_video_manager();
 #endif
   register_coroutine_manager();
+  register_script_manager();
   register_editor_manager();
   register_hierarchy_window();
   register_inspector_window();

@@ -1,0 +1,154 @@
+# genie — Game scripting (Python)
+
+Game logic in genie can be written as **scripts**: Python classes attached to
+scene objects, in the style of Unity's `MonoBehaviour`. Scripts react to
+engine events (`on_tick`, `on_enter`, `on_click`, ...) and change the game
+through engine objects and the `genie` API. They run in a sandboxed
+[PocketPy](https://github.com/pocketpy/pocketpy) interpreter, natively and
+in the WebAssembly build. Design: [spec/23_scripting/DESIGN.md](../spec/23_scripting/DESIGN.md).
+
+## A first script
+
+```python
+# assets/scripts/door.py
+import genie
+from genie import Behaviour, vec2, SoundRef
+
+class Door(Behaviour):
+    open_offset: vec2 = vec2(0, -64)      # declared parameters: shown in the
+    open_time: float = 0.5                #   Inspector, saved with the scene
+    sound: SoundRef = SoundRef('sfx/door.wav')
+
+    def on_start(self):
+        self.closed = self.object.pose.position
+
+    def on_enter(self, other):            # from this object's TriggerComponent
+        if other.has_tag('player'):
+            genie.audio.play_music(self.sound)
+            self.start(self.slide(self.closed + self.open_offset))
+
+    def on_exit(self, other):
+        if other.has_tag('player'):
+            self.start(self.slide(self.closed))
+
+    def slide(self, target):              # a coroutine is a generator
+        start = self.object.pose.position
+        t = 0.0
+        while t < 1.0:
+            t = min(1.0, t + genie.time.dt / self.open_time)
+            self.object.pose.position = start + (target - start) * t
+            yield genie.next_frame()
+```
+
+1. Put the file under `assets/` with a `.meta` next to it, so the build
+   syntax-checks it and installs it into `resources/`:
+   `{"toolchain": "script", "sources": [{"role": "script", "path": "door.py"}]}`.
+2. Attach it: in the editor, drop the `.py` tile from the Assets panel onto a
+   Script component's **Add Script** slot (add the component from **Add
+   Component > Script**). From code, instantiate a `ScriptComponent` and call
+   `add_slot(script="scripts/door.py")`.
+3. Press **Play** (or run `genie --game`). Scripts only run while the
+   simulation runs. Stop destroys every instance.
+
+An object can run several scripts: each is a slot of its one
+`ScriptComponent`, called in slot order.
+
+## Callbacks
+
+All callbacks are optional; define only the ones you need.
+
+| Callback | When |
+|---|---|
+| `on_create()` | Instance created. `self.object`, `self.scene` and parameters are already set. |
+| `on_enable()` / `on_disable()` | Slot enabled/disabled, and around create/destroy. |
+| `on_start()` | Once, just before the first `on_tick`. |
+| `on_tick(dt)` | Every frame, after input, before physics. |
+| `on_late_tick(dt)` | Every frame, after physics, animation and audio. |
+| `on_destroy()` | Object destroyed, script removed, scene unloaded, or Stop. |
+| `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). |
+| `on_collide(other)` / `on_collide_end(other)` | Rigidbody contact begins/ends. |
+| `on_animation_start(name)` / `on_animation_end(name)` | AnimatedMeshComponent playback. |
+| `on_particles_done()` | A particle burst finished. |
+| `on_click(event)`, `on_pointer_enter(event)`, `on_pointer_exit(event)` | Mouse over/click on the object in the game view. `event` has `button`, `x`, `y` (world). Only objects whose scripts define one of these are click targets. |
+| `on_message(name, args, kwargs)` | A `genie.send()` for a method the script does not define. |
+
+## Engine objects
+
+`self.object` is the owning object. Every field and method of an object and
+its components is available by reflection:
+
+```python
+pose = self.object.pose                  # component shortcuts: pose, mesh, material, rigidbody,
+pose.position = vec2(10, 20)             #   trigger, text, audio, anim, camera, light, particles, ...
+pose.set_scale(2.0, 2.0)                 # methods take positional or keyword arguments
+self.object.get_component('TriggerComponent').width = 12.0
+self.object.has_tag('enemy')             # Object "tags" is a comma-separated string
+pose.members()                           # what a reference exposes
+```
+
+- Reading a vector field returns a copy: write the whole value back
+  (`p = pose.position; p = p + vec2(1, 0); pose.position = p`).
+- Scripts cannot add fields to engine objects, write read-only fields or
+  change a field's type (`AttributeError`/`TypeError`).
+- References never keep an object alive. After an object is destroyed,
+  `bool(ref)` is `False` and any other use raises a `DeadRefError`.
+
+## The `genie` module
+
+| API | What |
+|---|---|
+| `genie.time.dt`, `.time`, `.frame` | Frame delta, time since play, frame count. |
+| `self.start(gen)` → handle with `.stop()` | Run a coroutine. Yield `genie.next_frame()`, `wait_frames(n)`, `wait_seconds(s)`, `wait_until(fn)`, `wait_while(fn)` or another generator. |
+| `genie.scene.find(name)`, `find_all`, `find_by_tag`, `objects_with(cls)` | Look up objects. |
+| `genie.scene.spawn(name, at=vec2, components={'Class': {field: value}}, parent=, layer=)` | Create an object now. |
+| `genie.scene.clone(obj, name=, at=, parent=)` | Copy an object (prefab-style). |
+| `genie.scene.destroy(obj)`, `genie.scene.load(path, name=None)` | Deferred to the end of the frame. |
+| `genie.send(obj, 'method', *args, **kwargs)` | Call a method on every script of `obj` at the next dispatch point. |
+| `genie.publish(channel, source, **params)`, `self.subscribe(channel, fn, source=None)` | Engine events by channel (input actions, custom game events). |
+| `genie.audio`, `genie.input`, `genie.nav`, `genie.assets`, `genie.animation` | Engine managers (only their script-enabled methods, e.g. `genie.input.action_pressed('jump')`, `genie.audio.play_music('music/a.ogg')`). |
+| `genie.storage.get/set/delete/keys/save` | Save data (JSON values, 1 MiB by default). |
+| `genie.net.get(url, on_done)` | HTTP GET, only to hosts in `scripting.net.allowed_hosts` (none by default). |
+| `genie.clamp`, `lerp`, `move_towards`, `vec2`, `vec3` | Math helpers. |
+| `print()`, `self.log()`, `self.warn()` | The engine log (Log panel). |
+
+## The sandbox
+
+Scripts may be untrusted (downloaded levels, mods, AI-written scripts), so
+they can only reach what genie hands them:
+
+- **Imports:** `genie`, `math`, `random`, `json`, `vmath`, `easing`, `enum`,
+  `collections`, `functools`, `heapq`, `bisect`, `operator`, `typing`,
+  `dataclasses`, `cmath`, `base64`, `unicodedata`, `array2d`, and other
+  script assets by path (`import scripts.lib.util` loads
+  `scripts/lib/util.py`). `os`, `sys`, `io`, `time`, `stdc`, `pickle`,
+  `gc` and friends do not exist or import as empty modules.
+- **No `open`, `exec`, `eval`, `compile` or `input`.** Files and network go
+  through `genie.storage`, `genie.assets` and `genie.net` only.
+- **Limits** (`genie.json`, `scripting.*`): `callback_ms` (20) per callback,
+  `frame_ms` (50) for all scripts per frame, `heap_mb` (64) per session,
+  `max_coroutines`/`max_subscriptions` (64) per script, `storage_kb`
+  (1024). A script that raises, runs out of time (an endless loop) or out
+  of memory is stopped ("faulted") with its traceback in the Log panel and
+  the Inspector; other scripts keep running. Catching `TimeoutError` does
+  not help: the script is stopped again on its next line.
+
+## PocketPy is not CPython
+
+Most everyday Python works; a few differences matter in scripts:
+
+- Keyword arguments only bind to parameters **with defaults**:
+  `def hit(self, amount)` must be called `hit(3)`; `def heal(self, amount=0)`
+  accepts `heal(amount=2)`.
+- Built-in types such as `str` cannot be subclassed.
+- There is no full standard library (see the import list above).
+
+## Driving scripts from outside
+
+`script_manager` (`find_manager("script_manager")` over RMI, or through the
+C ABI) exposes `status()` (per-slot state and errors),
+`reload(script)`, `send_message(object, name, params)`,
+`call_script(object, slot, method, params)`, `get_script_state(object,
+slot)` and `param_schema(script, class_name)`. Calls are queued and run on
+the next tick. The MCP server can attach a `ScriptComponent`
+(`add_component`) and shows script errors through `get_log`. Parameter names must be registered bison keys (`"name"_rkey`);
+positional arguments use the keys `"0"`, `"1"`, ...

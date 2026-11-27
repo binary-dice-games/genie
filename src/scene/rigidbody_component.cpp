@@ -3,6 +3,7 @@
 /// @brief Registers the RigidbodyComponent prototype and implements
 ///        rigidbody_component's velocity/impulse command setters.
 #include "src/scene/rigidbody_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
@@ -35,6 +36,7 @@ vec2 rigidbody_component::pending_impulse() const {
 
 void register_rigidbody_component() {
   auto proto = dynamic_ptr{"RigidbodyComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("rigidbody"));
   proto->addField(
       "body_type"_rkey,
       field{

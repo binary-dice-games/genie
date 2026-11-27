@@ -1,0 +1,336 @@
+# MIT License (c) 2026 Binary Dice Games
+# The `genie` script API module (spec/23_scripting/DESIGN.md section 9).
+#
+# Embedded into the engine at build time (src/scripting/CMakeLists logic in
+# src/CMakeLists.txt generates genie_module_py.inc from this file) and
+# executed in every scripting VM before any user script. Native entry points
+# live in the `_genie` module (script_runtime.cpp); engine objects are
+# `_genie.Ref` proxies whose members are resolved by bison reflection.
+
+import _genie
+from vmath import vec2, vec3
+
+Ref = _genie.Ref
+
+# -- Parameter types ----------------------------------------------------------
+# Declare a parameter as `jump: SoundRef = SoundRef('sfx/jump.wav')` to get an
+# asset picker in the Inspector. On the instance, the parameter is the plain
+# path string (so it can be passed straight to engine methods).
+
+class AssetRef:
+    def __init__(self, path=''):
+        self.path = str(path)
+
+    def __str__(self):
+        return self.path
+
+    def __repr__(self):
+        return type(self).__name__ + '(' + repr(self.path) + ')'
+
+class SoundRef(AssetRef):
+    pass
+
+class MaterialRef(AssetRef):
+    pass
+
+class SceneRef(AssetRef):
+    pass
+
+class ScriptRef(AssetRef):
+    pass
+
+_ASSET_KINDS = [(SoundRef, 'sound'), (MaterialRef, 'material'), (SceneRef, 'scene'),
+                (ScriptRef, 'script'), (AssetRef, 'asset')]
+
+# -- Behaviour ----------------------------------------------------------------
+
+class Behaviour:
+    """Base class of every game script (Unity's MonoBehaviour).
+
+    The engine sets `self.object` (the owning object, a Ref), `self.scene`
+    (its scene) and `self.slot` (slot index in its ScriptComponent) before
+    `on_create()` runs. Declared parameters (class annotations with defaults)
+    are applied from the slot's saved params first.
+
+    Callbacks (all optional): on_create, on_enable, on_start, on_tick(dt),
+    on_late_tick(dt), on_disable, on_destroy, on_enter(other), on_exit(other),
+    on_collide(other), on_collide_end(other), on_animation_start(name),
+    on_animation_end(name), on_particles_done(), on_click(event),
+    on_pointer_enter(event), on_pointer_exit(event),
+    on_message(name, args, kwargs).
+    """
+
+    def start(self, generator):
+        """Run a generator as a coroutine; returns a handle with stop()."""
+        return Coroutine(_genie.start_coroutine(self, generator))
+
+    def subscribe(self, channel, fn, source=None):
+        """Call fn(event) for every event_manager event on `channel`
+        (optionally only those whose source is `source`)."""
+        return _genie.subscribe(self, channel, fn, source)
+
+    def unsubscribe(self, subscription):
+        _genie.unsubscribe(self, subscription)
+
+    def log(self, *args):
+        _genie.log(self, 1, ' '.join([str(a) for a in args]))
+
+    def warn(self, *args):
+        _genie.log(self, 2, ' '.join([str(a) for a in args]))
+
+    @property
+    def enabled(self):
+        return _genie.slot_enabled(self)
+
+
+class Coroutine:
+    def __init__(self, handle):
+        self._handle = handle
+
+    def stop(self):
+        _genie.stop_coroutine(self._handle)
+
+    @property
+    def running(self):
+        return _genie.coroutine_running(self._handle)
+
+
+# -- Coroutine yields (spec/15_coroutines semantics) --------------------------
+
+def next_frame():
+    return ('frames', 1)
+
+def wait_frames(n):
+    return ('frames', int(n))
+
+def wait_seconds(seconds):
+    return ('seconds', float(seconds))
+
+def wait_until(predicate):
+    return ('until', predicate)
+
+def wait_while(predicate):
+    return ('until', lambda: not predicate())
+
+# -- Time ---------------------------------------------------------------------
+
+class _Time:
+    @property
+    def dt(self):
+        return _genie.time_value(0)
+
+    @property
+    def time(self):
+        return _genie.time_value(1)
+
+    @property
+    def frame(self):
+        return int(_genie.time_value(2))
+
+time = _Time()
+
+# -- Math helpers --------------------------------------------------------------
+
+def clamp(x, lo, hi):
+    return lo if x < lo else (hi if x > hi else x)
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+def move_towards(current, target, max_delta):
+    if isinstance(current, (vec2, vec3)):
+        delta = target - current
+        dist = delta.length()
+        if dist <= max_delta or dist == 0:
+            return target
+        return current + delta * (max_delta / dist)
+    if abs(target - current) <= max_delta:
+        return target
+    return current + max_delta * (1 if target > current else -1)
+
+# -- Events -------------------------------------------------------------------
+
+def send(target, name, *args, **kwargs):
+    """Call `name(*args, **kwargs)` on every script of `target` that defines
+    it, or `on_message(name, args, kwargs)` on scripts that don't, at the next
+    script dispatch point (queued, never re-entrant). As everywhere in
+    PocketPy, keyword arguments only bind to parameters with defaults."""
+    params = {}
+    for i in range(len(args)):
+        params[str(i)] = args[i]
+    for k, v in kwargs.items():
+        params[k] = v
+    _genie.send(target, name, params)
+
+def publish(channel, source=None, **params):
+    """Publish an event_manager event (other scripts' subscribe(), C++ code)."""
+    _genie.publish(channel, source, params)
+
+# -- Game state ---------------------------------------------------------------
+
+class _Scenes:
+    def find(self, name, scene=None):
+        """First object named `name` (in `scene`, or any loaded scene)."""
+        return _genie.find_object(name, scene)
+
+    def find_all(self, name, scene=None):
+        return _genie.find_objects(name, scene)
+
+    def find_by_tag(self, tag, scene=None):
+        return _genie.find_by_tag(tag, scene)
+
+    def objects_with(self, component_class, scene=None):
+        return _genie.objects_with(component_class, scene)
+
+    def spawn(self, name, at=None, components=None, parent=None, scene=None, layer=None):
+        """Create an object now. `components` maps component class names to
+        dicts of field values, e.g. {'PoseComponent': {}, 'TriggerComponent':
+        {'width': 10.0}}. A PoseComponent is added when `at` is given."""
+        return _genie.spawn(name, at, components or {}, parent, scene, layer)
+
+    def clone(self, original, name=None, at=None, parent=None):
+        """Deep-copy `original` (prefab-style) with fresh ids."""
+        return _genie.clone(original, name, at, parent)
+
+    def destroy(self, obj):
+        """Remove `obj` (and its children) at the end of this frame."""
+        _genie.destroy(obj)
+
+    def load(self, path, name=None):
+        """Load a scene file at the end of this frame, replacing the scene
+        named `name` (default: the calling script's own scene)."""
+        _genie.load_scene(path, name)
+
+    @property
+    def names(self):
+        return _genie.scene_names()
+
+scene = _Scenes()
+
+audio = _genie.manager('audio')
+input = _genie.manager('input')
+nav = _genie.manager('nav')
+physics = _genie.manager('physics')
+assets = _genie.manager('assets')
+animation = _genie.manager('animation')
+
+class _Storage:
+    """Save data: JSON-compatible values (bool/int/float/str/list/dict),
+    persisted per session by save(). Scripts never see a file path."""
+
+    def get(self, key, default=None):
+        return _genie.__storage__.get(str(key), default)
+
+    def set(self, key, value):
+        _genie.__storage__[str(key)] = value
+
+    def delete(self, key):
+        _genie.__storage__.pop(str(key), None)
+
+    def keys(self):
+        return list(_genie.__storage__.keys())
+
+    def save(self):
+        import json
+        _genie.storage_write(json.dumps(_genie.__storage__))
+
+storage = _Storage()
+
+class _Net:
+    """HTTP access, limited to `scripting.net.allowed_hosts` (empty by
+    default, so every request raises PermissionError)."""
+
+    def get(self, url, on_done):
+        _genie.net_request('GET', url, '', on_done)
+
+    def post(self, url, body, on_done):
+        _genie.net_request('POST', url, str(body), on_done)
+
+net = _Net()
+
+# -- Runtime helpers (called by the engine, not by scripts) --------------------
+
+def _find_behaviour(module, class_name):
+    found = []
+    for name, value in module.__dict__.items():
+        if isinstance(value, type) and value is not Behaviour and issubclass(value, Behaviour):
+            if class_name and name != class_name:
+                continue
+            if value.__module__ == module.__name__ or class_name:
+                found.append(value)
+    return found
+
+_CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', 'on_disable',
+              'on_destroy', 'on_enter', 'on_exit', 'on_collide', 'on_collide_end',
+              'on_animation_start', 'on_animation_end', 'on_particles_done', 'on_click',
+              'on_pointer_enter', 'on_pointer_exit', 'on_message']
+
+def _callbacks(cls):
+    return [c for c in _CALLBACKS if hasattr(cls, c)]
+
+def _param_kind(default):
+    for t, kind in _ASSET_KINDS:
+        if isinstance(default, t):
+            return kind
+    if isinstance(default, bool):
+        return 'bool'
+    if isinstance(default, int):
+        return 'int'
+    if isinstance(default, float):
+        return 'float'
+    if isinstance(default, str):
+        return 'str'
+    if isinstance(default, vec2):
+        return 'vec2'
+    if isinstance(default, vec3):
+        return 'vec3'
+    return None
+
+def _param_schema(cls):
+    out = []
+    seen = []
+    c = cls
+    while c is not None and c is not Behaviour and c is not object:
+        ann = c.__annotations__
+        for name in ann:
+            if name in seen or name.startswith('_'):
+                continue
+            seen.append(name)
+            if hasattr(cls, name):
+                default = getattr(cls, name)
+                kind = _param_kind(default)
+                if kind is not None:
+                    if kind in ('sound', 'material', 'scene', 'script', 'asset'):
+                        default = str(default)
+                    out.append((name, kind, default))
+        c = c.__base__
+    return out
+
+def _make(cls, obj, scn, slot, params):
+    inst = cls()
+    inst.object = obj
+    inst.scene = scn
+    inst.slot = slot
+    for name, kind, default in _param_schema(cls):
+        if kind in ('sound', 'material', 'scene', 'script', 'asset'):
+            setattr(inst, name, default)
+    for name, value in params.items():
+        setattr(inst, name, value)
+    return inst
+
+def _public_state(inst):
+    out = {}
+    for name, value in inst.__dict__.items():
+        if name.startswith('_') or name in ('object', 'scene', 'slot'):
+            continue
+        if isinstance(value, (bool, int, float, str)):
+            out[name] = value
+    return out
+
+def _carry_state(old, new):
+    for name, value in old.__dict__.items():
+        if name in ('object', 'scene', 'slot'):
+            continue
+        if name in new.__dict__ and type(new.__dict__[name]) is not type(value):
+            continue
+        setattr(new, name, value)

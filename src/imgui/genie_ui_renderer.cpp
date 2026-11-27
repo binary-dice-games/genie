@@ -1038,7 +1038,8 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
 ///        rule.
 /// @return The winning object, or `nullptr` if nothing solid is under the
 ///         point.
-object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
+object* find_object_at_point(context& gs, scene& sc, vec2 world_point,
+                             const std::function<bool(object&)>& accept = {}) {
   struct candidate {
     object* obj;
     mesh_component* mesh;
@@ -1096,10 +1097,65 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
       [](const candidate& a, const candidate& b) { return a.depth < b.depth; });
 
   for (candidate& c : candidates) {
+    if (accept && !accept(*c.obj))
+      continue;
     if (c.is_text || object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point))
       return c.obj;
   }
   return nullptr;
+}
+
+/// @brief Publishes `pointer_enter`/`pointer_exit`/`pointer_click` for the
+///        topmost object under the mouse whose scripts define a pointer
+///        callback (spec/23_scripting/DESIGN.md section 8.6), while the
+///        simulation runs. Reuses `find_object_at_point()`'s alpha-aware,
+///        depth-ordered picking, restricted to those objects, so a click
+///        falls through decorative sprites to the clickable one behind.
+///        The events are queued; `script_manager` dispatches them at the
+///        start of its next tick, never mid-render.
+void publish_pointer_events(const wish::ui_element& node, const wish::context& s, float width, float height,
+                            float camera_x, float camera_y, float camera_zoom, scene& sc) {
+  const auto& gs = static_cast<const context&>(s);
+  static std::unordered_map<const wish::ui_element*, std::uint32_t> hovered_by_view;
+  if (!gs.script_manager || !gs.event_manager || gs.simulation_now() != context::simulation_state::running) {
+    hovered_by_view.erase(&node);
+    return;
+  }
+  script_runtime* rt = gs.script_manager->runtime();
+  if (rt == nullptr || !rt->any_pointer_listeners())
+    return;
+  auto& mut_gs = const_cast<context&>(gs);
+  gizmo_view view{ImGui::GetItemRectMin(), width, height, camera_x, camera_y, camera_zoom};
+  vec2 world{};
+  std::uint32_t hovered = 0;
+  if (ImGui::IsItemHovered()) {
+    world = view.to_world(ImGui::GetMousePos());
+    if (object* obj = find_object_at_point(mut_gs, sc, world,
+                                           [rt](object& o) { return rt->wants_pointer_events(o.id().id); }))
+      hovered = obj->id().id;
+  }
+  auto params = [&](int32_t button) {
+    auto p = std::make_shared<dynamic>();
+    // _rkey: scripts receive these as dict keys by name.
+    (*p)["button"_rkey] = button;
+    (*p)["x"_rkey] = world.x;
+    (*p)["y"_rkey] = world.y;
+    return dynamic_ptr{p};
+  };
+  std::uint32_t& last = hovered_by_view[&node];
+  if (hovered != last) {
+    if (last != 0)
+      gs.event_manager->send("pointer_exit"_key, key_t{last}, params(-1));
+    if (hovered != 0)
+      gs.event_manager->send("pointer_enter"_key, key_t{hovered}, params(-1));
+    last = hovered;
+  }
+  if (hovered != 0) {
+    for (int32_t button = 0; button < 3; ++button) {
+      if (ImGui::IsMouseClicked(button))
+        gs.event_manager->send("pointer_click"_key, key_t{hovered}, params(button));
+    }
+  }
 }
 
 // ── Component icons (lights, audio sources, triggers...) ─────────────────────
@@ -2484,8 +2540,15 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.particle_manager->reset_clock(preroll);
     if (gs.coroutine_manager)
       gs.coroutine_manager->reset_clock(preroll);
+    if (gs.script_manager)
+      gs.script_manager->reset_clock(preroll);
   }
   if (!simulate) {
+    // Edit mode (spec/23_scripting/DESIGN.md section 8.1): scripts only run
+    // in play mode; returning to edit mode destroys their instances
+    // (on_disable/on_destroy), as Unity does on exiting play mode.
+    if (gs.script_manager && gs.simulation_now() == context::simulation_state::stopped)
+      gs.script_manager->clear();
     if (gs.scene_manager && gs.audio_manager)
       gs.scene_manager->for_each_scene([&](key_t, scene& sc) { gs.audio_manager->tick(sc); });
     return;
@@ -2508,6 +2571,13 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // anything a coroutine sets this frame (e.g. a position via
   // pose_component::set_position()) is already in place for this same frame's
   // physics step -- same rationale as input_manager's own placement.
+  // Scripts (spec/23_scripting/DESIGN.md section 8.2): after input so
+  // on_tick sees this frame's actions, before coroutines (which also resume
+  // script generators) and physics so whatever a script sets is simulated
+  // this frame.
+  if (gs.script_manager)
+    gs.script_manager->tick();
+
   if (gs.coroutine_manager)
     gs.coroutine_manager->tick();
 
@@ -2574,6 +2644,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     if (gs.audio_manager)
       gs.audio_manager->tick(sc);
   });
+
+  // Scripts' late phase: on_late_tick, genie.send messages, script-published
+  // channels, deferred destroy/load (spec/23_scripting/DESIGN.md section 8.2).
+  if (gs.script_manager)
+    gs.script_manager->late_tick();
 }
 
 std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) {
@@ -2856,6 +2931,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // lag the old per-Viewport tick already had for physics/audio.
 
   render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  publish_pointer_events(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
   if (game_view)
     return;
   render_viewport_icons(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
@@ -3268,6 +3344,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // update_session() -- see render_viewport_forward()'s identical note.
 
   render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  publish_pointer_events(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
   if (game_view)
     return;
   render_viewport_icons(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);

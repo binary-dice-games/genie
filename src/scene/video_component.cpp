@@ -3,6 +3,7 @@
 /// @brief Registers the VideoComponent prototype and implements
 ///        video_component's cached asset resolution and play/pause/stop.
 #include "src/scene/video_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
 
@@ -50,6 +51,7 @@ void video_component::stop() {
 
 void register_video_component() {
   auto proto = dynamic_ptr{"VideoComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("video"));
   proto->addField(
       "video_name"_rkey,
       field{

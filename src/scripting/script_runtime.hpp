@@ -1,0 +1,123 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file script_runtime.hpp
+ * @brief genie::script_runtime -- the live scripting state of one session:
+ *        its VM, compiled script modules, Behaviour instances, event routes,
+ *        coroutines and deferred scene operations
+ *        (spec/23_scripting/DESIGN.md section 8).
+ *
+ * Owned by `script_manager`; exposes no PocketPy types. Every public method
+ * is thread-safe (one recursive mutex), but script code only ever runs on
+ * the thread calling `tick()`/`late_tick()` (or the coroutine/event
+ * callbacks those trigger): calls from other threads are queued.
+ */
+#pragma once
+
+#include "src/scripting/script_vm.hpp"
+
+#include "src/bison/bison_object.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace bdg::genie {
+
+class scene_manager;
+class event_manager;
+class asset_manager;
+class coroutine_manager;
+
+/// @brief Engine services a session's scripts reach (DESIGN 9).
+struct script_services {
+  std::shared_ptr<scene_manager> scenes;
+  std::shared_ptr<event_manager> events;
+  std::shared_ptr<asset_manager> assets;
+  std::shared_ptr<coroutine_manager> coroutines;
+  bison::dynamic_ptr audio; ///< audio_manager, exposed as genie.audio
+  bison::dynamic_ptr input; ///< input_manager, exposed as genie.input
+  bison::dynamic_ptr nav; ///< nav_manager, exposed as genie.nav
+  bison::dynamic_ptr physics; ///< physics_manager, exposed as genie.physics
+  bison::dynamic_ptr
+      animation; ///< animation_manager, exposed as genie.animation
+  std::filesystem::path resource_dir; ///< session sandbox (save data)
+};
+
+/// @brief Script-visible state of one slot (DESIGN 8.4), for status().
+struct script_slot_status {
+  std::string scene;
+  std::uint32_t object_id = 0;
+  std::string object_name;
+  int32_t slot = 0;
+  std::string script;
+  std::string class_name;
+  std::string state; ///< "ok", "disabled", "faulted", "compile_error"
+  std::string error;
+};
+
+class script_runtime {
+ public:
+  script_runtime(script_services services, script_limits limits);
+  ~script_runtime();
+  script_runtime(const script_runtime&) = delete;
+  script_runtime& operator=(const script_runtime&) = delete;
+
+  /// @brief Reconcile instances with the scene tree, then on_start/on_tick.
+  void tick(float dt);
+  /// @brief on_late_tick, queued messages/calls, script-published channels,
+  ///        and deferred destroy/load operations.
+  void late_tick(float dt);
+  /// @brief Destroy every instance (on_disable/on_destroy), e.g. on Stop.
+  void clear();
+
+  /// @brief Queue `genie.send(object, name, **params)` from C++/RMI.
+  void queue_message(
+      std::uint32_t object_id,
+      std::string name,
+      bison::dynamic_ptr params);
+  /// @brief Queue a call of @p method on one slot's instance.
+  void queue_call(
+      std::uint32_t object_id,
+      int32_t slot,
+      std::string method,
+      bison::dynamic_ptr params);
+
+  std::vector<script_slot_status> status();
+  /// @brief Number of live Behaviour instances.
+  std::size_t instance_count();
+  /// @brief Public primitive attributes of a slot's instance as of the last
+  ///        tick (DESIGN 7.6); null if no such instance.
+  bison::dynamic_ptr script_state(std::uint32_t object_id, int32_t slot);
+  /**
+   * @brief Declared parameters of @p script's class: one field per param
+   *        holding its default, with DisplayName and a `"__kind"` sub-object
+   *        mapping param name to kind (float/int/bool/str/vec2/vec3/sound/
+   *        material/scene/script/asset). Compiles the script if needed.
+   * @param error  Set to the compile error when the result is null.
+   */
+  bison::dynamic_ptr param_schema(
+      const std::string& script,
+      const std::string& class_name,
+      std::string* error);
+  /// @brief Recompile @p script (or every script when empty) next tick.
+  void reload(const std::string& script);
+
+  /// @brief Whether any live script defines on_click/on_pointer_enter/
+  ///        on_pointer_exit (so the Viewport needs to pick at all).
+  bool any_pointer_listeners();
+  /// @brief Whether a script on object @p object_id defines a pointer
+  ///        callback (pointer picking candidates, DESIGN 8.6).
+  bool wants_pointer_events(std::uint32_t object_id);
+
+  /// @brief The session VM, or null before scripts first ran.
+  std::shared_ptr<script_vm> vm();
+
+  struct impl;
+
+ private:
+  std::shared_ptr<impl> impl_;
+};
+
+} // namespace bdg::genie
