@@ -2463,6 +2463,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   if (mgs.simulation_clock_reset.exchange(false, std::memory_order_acq_rel))
     preroll = 0.0f;
   bool simulate = gs.simulation_now() == context::simulation_state::running;
+  // A running simulation (play mode, the GameShell) must redraw continuously,
+  // not only on input: keep the session dirty so the render loop schedules
+  // the next frame (at the server's max fps, config "render.fps").
+  if (simulate)
+    gs.dirty.store(std::max(gs.dirty.load(std::memory_order_relaxed), 1), std::memory_order_release);
   if (!simulate && mgs.pending_steps.load(std::memory_order_acquire) > 0) {
     mgs.pending_steps.fetch_sub(1, std::memory_order_acq_rel);
     simulate = true;

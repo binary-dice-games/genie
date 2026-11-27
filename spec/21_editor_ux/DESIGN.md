@@ -643,3 +643,4 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
 - **GameShell.** `src/editor/game_shell.*`, `--game`: one full-window game
   Viewport, no editor panels; the scene simulates from the first frame.
 
+- **Continuous redraw.** wish only draws while a session is dirty. `update_session()` keeps the session dirty while the simulation is `running` (play mode, `GameShell`), so viewports refresh without input; edit mode stays idle. The rate cap is `wish::server::set_max_fps()`, set from config `render.fps` (default 60).
