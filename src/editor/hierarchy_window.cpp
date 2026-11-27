@@ -402,6 +402,7 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     // Every node is a drop target (onto an object: nest under it; onto a
     // layer: make top-level); only objects are drag sources.
     node["drop_type"_key] = std::string{kRowDragType};
+    node["drop_zones"_key] = true; // insertion line vs box feedback
     if (row.target) {
       node["drag_type"_key] = std::string{kRowDragType};
       node["drag_payload"_key] = std::to_string(row.target->object_id.id);
