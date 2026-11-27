@@ -3,6 +3,7 @@
 /// @brief Registers the TextComponent prototype and implements
 ///        text_component's local box and cached font resolution.
 #include "src/scene/text_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
 
@@ -45,6 +46,7 @@ font_asset* text_component::resolved_font(asset_manager& manager) {
 
 void register_text_component() {
   auto proto = dynamic_ptr{"TextComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("text"));
   proto->addField(
       "width"_rkey,
       field{

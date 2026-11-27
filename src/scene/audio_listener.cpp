@@ -3,6 +3,7 @@
 /// @brief Registers the AudioListenerComponent prototype in the "genie"
 ///        bison namespace.
 #include "src/scene/audio_listener.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
@@ -11,6 +12,7 @@ using namespace bdg::bison;
 
 void register_audio_listener() {
   auto proto = dynamic_ptr{"AudioListenerComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("listener"));
   proto->addField(
       "master_volume"_rkey,
       field{

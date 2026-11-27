@@ -3,6 +3,7 @@
 /// @brief Registers the Object prototype and implements object's
 ///        component/child helpers, world_transform(), and link_parents().
 #include "src/scene/object.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/scene/ref_param.hpp"
 
@@ -11,6 +12,7 @@
 
 #include "src/rmi/shared/ids.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 
@@ -132,6 +134,9 @@ void link_parents(object& root) {
 
 void register_object() {
   auto proto = dynamic_ptr{"Object"_rkey, {}};
+  // Every field/method of this class and its subclasses is reachable from
+  // game scripts (spec/23_scripting/DESIGN.md section 7.4).
+  (*proto)[dynamic::CLASS].addAttribute(attr<Scriptable>());
   proto->addField(
       "components"_rkey,
       field{
@@ -141,7 +146,8 @@ void register_object() {
           attr<Category>("Content"),
           // Structural -- already represented by the Inspector's per-component
           // sections, not a raw editable field (see inspector_window.cpp).
-          attr<Hidden>()});
+          attr<Hidden>(),
+          attr<ScriptReadOnly>()});
   proto->addField(
       "children"_rkey,
       field{
@@ -151,7 +157,8 @@ void register_object() {
           attr<Category>("Content"),
           // Structural -- already represented by the Hierarchy window's own
           // tree, not a raw editable field (see inspector_window.cpp).
-          attr<Hidden>()});
+          attr<Hidden>(),
+          attr<ScriptReadOnly>()});
   proto->addField(
       "name"_rkey,
       field{
@@ -182,7 +189,29 @@ void register_object() {
                             "reassigned; resolved via scene::find_object()."),
           attr<Category>("Identity"),
           // Shown read-only in the Inspector's header line.
-          attr<Hidden>()});
+          attr<Hidden>(),
+          attr<ScriptReadOnly>()});
+  proto->addField(
+      "tags"_rkey,
+      field{
+          std::string{""},
+          attr<DisplayName>("Tags"),
+          attr<Description>("Comma-separated gameplay tags (e.g. \"player, enemy\"), matched by scripts' "
+                            "has_tag() and genie.scene.find_by_tag()."),
+          attr<Category>("Identity")});
+  proto->addMethod(
+      "has_tag"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            std::string tags = "," + self.get_as<std::string>("tags"_key) + ",";
+            tags.erase(std::remove(tags.begin(), tags.end(), ' '), tags.end());
+            dynamic result;
+            result["value"_key] = tags.find("," + p.get_as<std::string>("tag"_key) + ",") != std::string::npos;
+            return result;
+          },
+          attr<DisplayName>("has_tag"),
+          attr<ScriptArgs>(std::vector<std::string>{"tag:str"}),
+          attr<Description>("Whether \"tags\" contains \"tag\". Returns \"value\" (bool).")});
   // RMI instantiation hook (bison's HOOK_CONSTRUCT): an Object a client
   // creates with instantiate() gets the same stable "id" object::create()
   // assigns in-process, plus an optional "name" from the instantiate params.
@@ -227,6 +256,7 @@ void register_object() {
             return result;
           },
           attr<DisplayName>("find_component"),
+          attr<ScriptArgs>(std::vector<std::string>{"class:key"}),
           attr<Description>("Look up a previously attached component by its registered class. Params: "
                             "\"class\" (key_t). Returns \"component\" (object, the live instance), "
                             "absent if none is attached.")});

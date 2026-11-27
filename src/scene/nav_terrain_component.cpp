@@ -2,6 +2,7 @@
 /// @file nav_terrain_component.cpp
 /// @brief Registers the NavTerrainComponent prototype.
 #include "src/scene/nav_terrain_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
@@ -10,6 +11,7 @@ using namespace bdg::bison;
 
 void register_nav_terrain_component() {
   auto proto = dynamic_ptr{"NavTerrainComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("nav_terrain"));
   proto->addField(
       "shape"_rkey,
       field{

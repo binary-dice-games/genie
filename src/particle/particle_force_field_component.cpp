@@ -2,6 +2,7 @@
 /// @file particle_force_field_component.cpp
 /// @brief Registers the ParticleForceFieldComponent prototype.
 #include "src/particle/particle_force_field_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
@@ -16,6 +17,7 @@ vec2 particle_force_field_component::direction() const {
 
 void register_particle_force_field_component() {
   auto proto = dynamic_ptr{"ParticleForceFieldComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("force_field"));
   proto->addField(
       "direction"_rkey,
       field{

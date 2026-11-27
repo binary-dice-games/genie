@@ -3,6 +3,7 @@
 /// @brief Registers the AudioSourceComponent prototype and implements
 ///        audio_source's cached asset resolution and play/pause/stop.
 #include "src/scene/audio_source.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
 
@@ -50,6 +51,7 @@ void audio_source::stop() {
 
 void register_audio_source() {
   auto proto = dynamic_ptr{"AudioSourceComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("audio"));
   proto->addField(
       "sound_name"_rkey,
       field{

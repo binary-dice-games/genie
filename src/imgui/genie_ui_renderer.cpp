@@ -2484,8 +2484,15 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.particle_manager->reset_clock(preroll);
     if (gs.coroutine_manager)
       gs.coroutine_manager->reset_clock(preroll);
+    if (gs.script_manager)
+      gs.script_manager->reset_clock(preroll);
   }
   if (!simulate) {
+    // Edit mode (spec/23_scripting/DESIGN.md section 8.1): scripts only run
+    // in play mode; returning to edit mode destroys their instances
+    // (on_disable/on_destroy), as Unity does on exiting play mode.
+    if (gs.script_manager && gs.simulation_now() == context::simulation_state::stopped)
+      gs.script_manager->clear();
     if (gs.scene_manager && gs.audio_manager)
       gs.scene_manager->for_each_scene([&](key_t, scene& sc) { gs.audio_manager->tick(sc); });
     return;
@@ -2508,6 +2515,13 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // anything a coroutine sets this frame (e.g. a position via
   // pose_component::set_position()) is already in place for this same frame's
   // physics step -- same rationale as input_manager's own placement.
+  // Scripts (spec/23_scripting/DESIGN.md section 8.2): after input so
+  // on_tick sees this frame's actions, before coroutines (which also resume
+  // script generators) and physics so whatever a script sets is simulated
+  // this frame.
+  if (gs.script_manager)
+    gs.script_manager->tick();
+
   if (gs.coroutine_manager)
     gs.coroutine_manager->tick();
 
@@ -2574,6 +2588,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     if (gs.audio_manager)
       gs.audio_manager->tick(sc);
   });
+
+  // Scripts' late phase: on_late_tick, genie.send messages, script-published
+  // channels, deferred destroy/load (spec/23_scripting/DESIGN.md section 8.2).
+  if (gs.script_manager)
+    gs.script_manager->late_tick();
 }
 
 std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) {

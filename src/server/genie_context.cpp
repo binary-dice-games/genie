@@ -25,6 +25,18 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
       video_manager::instantiate(asset_manager, audio_manager, resource_dir);
 #endif
   coroutine_manager = coroutine_manager::instantiate();
+  script_services services;
+  services.scenes = scene_manager;
+  services.events = event_manager;
+  services.assets = asset_manager;
+  services.coroutines = coroutine_manager;
+  services.audio = audio_manager;
+  services.input = input_manager;
+  services.nav = nav_manager;
+  services.physics = physics_manager;
+  services.animation = animation_manager;
+  services.resource_dir = resource_dir;
+  script_manager = script_manager::instantiate(std::move(services));
 }
 
 dynamic_ptr context::find_manager(key_t klass) const {
@@ -59,6 +71,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
 #endif
   if (klass == "__GenieCoroutineManager"_key)
     return as_dynamic(coroutine_manager);
+  if (klass == "__GenieScriptManager"_key)
+    return as_dynamic(script_manager);
   return dynamic_ptr{nullptr};
 }
 

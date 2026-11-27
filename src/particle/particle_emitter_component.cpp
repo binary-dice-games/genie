@@ -3,6 +3,7 @@
 /// @brief Registers the ParticleEmitterComponent prototype and implements
 ///        its cached atlas resolution.
 #include "src/particle/particle_emitter_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
 
@@ -75,6 +76,7 @@ rect particle_emitter_component::bounds() const {
 
 void register_particle_emitter_component() {
   auto proto = dynamic_ptr{"ParticleEmitterComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("particles"));
   proto->addField(
       "image"_rkey,
       field{

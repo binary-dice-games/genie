@@ -2,6 +2,7 @@
 /// @file asset_manager.cpp
 /// @brief Registers and implements the async asset loader.
 #include "src/assets/asset_manager.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/logging/genie_log.hpp"
 
 #include "src/scene/ref_param.hpp"
@@ -220,6 +221,8 @@ void register_asset_manager() {
             return result;
           },
           attr<DisplayName>("load"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"path:str", "class:key"}),
           attr<Description>("Resolve a sandboxed path and return its (possibly still-loading) asset of "
                             "the given class, starting a background load if not already cached. Never "
                             "blocks. Params: \"path\" (string), \"class\" (key_t, e.g. \"TextureAsset\").")});
@@ -262,6 +265,8 @@ void register_asset_manager() {
             return result;
           },
           attr<DisplayName>("find"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"name:str", "class:key"}),
           attr<Description>("Look up a previously requested asset of the given class by its load() path. "
                             "Params: \"name\" (string), \"class\" (key_t). Returns null if never loaded.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Asset Manager"));

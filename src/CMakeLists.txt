@@ -112,7 +112,29 @@ target_include_directories(genie_toolchains PRIVATE
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
 )
 
+# Sandboxed script VM (spec/23_scripting/DESIGN.md): script_vm is its own
+# small library so the asset toolchain (no genie_core) can syntax-check
+# script assets with the same sandboxed VM.
+add_library(genie_script_vm STATIC
+  scripting/script_vm.hpp
+  scripting/script_vm.cpp
+)
+target_include_directories(genie_script_vm PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_script_vm PUBLIC genie_pocketpy)
+
+# The `genie` script API module (Python), embedded into genie_core.
+set(genie_module_py ${CMAKE_SOURCE_DIR}/src/scripting/genie_module.py)
+set(genie_module_inc ${CMAKE_CURRENT_BINARY_DIR}/generated/genie_module_py.inc)
+add_custom_command(
+  OUTPUT ${genie_module_inc}
+  COMMAND ${CMAKE_COMMAND} -DIN=${genie_module_py} -DOUT=${genie_module_inc}
+          -DNAME=kGenieModuleSource -P ${CMAKE_SOURCE_DIR}/cmake/embed_text.cmake
+  DEPENDS ${genie_module_py} ${CMAKE_SOURCE_DIR}/cmake/embed_text.cmake
+  COMMENT "Embedding the genie script module"
+  VERBATIM)
+
 add_library(genie_core STATIC
+  ${genie_module_inc}
   config/config.hpp
   config/config.cpp
   server/genie_registry.hpp
@@ -137,6 +159,8 @@ add_library(genie_core STATIC
   assets/sound_asset.cpp
   assets/video_asset.hpp
   assets/video_asset.cpp
+  assets/script_asset.hpp
+  assets/script_asset.cpp
   render/png_encode.hpp
   render/png_encode.cpp
   assets/asset_manager.hpp
@@ -162,6 +186,14 @@ add_library(genie_core STATIC
   scripting/coroutine.hpp
   scripting/coroutine_manager.hpp
   scripting/coroutine_manager.cpp
+  scripting/script_attributes.hpp
+  scripting/script_bridge.hpp
+  scripting/script_bridge.cpp
+  scripting/script_runtime.hpp
+  scripting/script_runtime.cpp
+  scripting/script_manager.hpp
+  scripting/script_manager.cpp
+  scripting/genie_module.py
   input/input_action_map.hpp
   input/input_action_map.cpp
   input/input_config.hpp
@@ -225,6 +257,8 @@ add_library(genie_core STATIC
   scene/rigidbody_component.cpp
   scene/trigger_component.hpp
   scene/trigger_component.cpp
+  scene/script_component.hpp
+  scene/script_component.cpp
   scene/nav_blocking_component.hpp
   scene/nav_blocking_component.cpp
   scene/nav_terrain_component.hpp
@@ -251,7 +285,8 @@ add_library(genie_core STATIC
   editor/game_shell.cpp
 )
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation)
+target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation genie_script_vm)
+target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture
 # does) -- only defined when WISH_ENABLE_IMGUI AND WISH_ENABLE_WEB are both

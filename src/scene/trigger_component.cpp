@@ -2,6 +2,7 @@
 /// @file trigger_component.cpp
 /// @brief Registers the TriggerComponent prototype.
 #include "src/scene/trigger_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
 namespace bdg::genie {
@@ -10,6 +11,7 @@ using namespace bdg::bison;
 
 void register_trigger_component() {
   auto proto = dynamic_ptr{"TriggerComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("trigger"));
   proto->addField(
       "shape"_rkey,
       field{

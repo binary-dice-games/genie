@@ -3,6 +3,7 @@
 /// @brief Registers the LightComponent prototype in the "genie" bison
 ///        namespace.
 #include "src/scene/light_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
@@ -17,6 +18,7 @@ color3 light_component::color() const {
 
 void register_light_component() {
   auto proto = dynamic_ptr{"LightComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("light"));
   proto->addField(
       "light_type"_rkey,
       field{

@@ -1,0 +1,2064 @@
+// MIT License © 2026 Binary Dice Games
+/// @file script_runtime.cpp
+/// @brief Live scripting state of one session (spec/23_scripting/DESIGN.md
+///        section 8): VM, script modules, Behaviour instances, event routes,
+///        generator coroutines, the `_genie` native API and deferred scene
+///        operations.
+#include "src/scripting/script_runtime.hpp"
+
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/script_asset.hpp"
+#include "src/config/config.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/scene/script_component.hpp"
+#include "src/scripting/coroutine_manager.hpp"
+#include "src/scripting/script_bridge.hpp"
+#include "src/server/scene_manager.hpp"
+
+#include "net/http_client.hpp"
+#include "src/rmi/shared/ids.hpp"
+
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <future>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <tuple>
+#include <unordered_map>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+#include "genie_module_py.inc" // const char* const kGenieModuleSource
+
+constexpr int kMaxVms = 16;
+constexpr const char* kLogComponent = "script";
+
+/// Engine event channel -> script callback (DESIGN 8.6).
+struct event_route {
+  key_t channel;
+  const char* callback;
+  enum class args { other, animation, none, pointer } kind;
+};
+
+const event_route kRoutes[] = {
+    {key_t{"trigger_enter"}, "on_enter", event_route::args::other},
+    {key_t{"trigger_exit"}, "on_exit", event_route::args::other},
+    {key_t{"collision_begin"}, "on_collide", event_route::args::other},
+    {key_t{"collision_end"}, "on_collide_end", event_route::args::other},
+    {key_t{"animation_start"}, "on_animation_start", event_route::args::animation},
+    {key_t{"animation_end"}, "on_animation_end", event_route::args::animation},
+    {key_t{"particle_burst_complete"}, "on_particles_done", event_route::args::none},
+    {key_t{"pointer_click"}, "on_click", event_route::args::pointer},
+    {key_t{"pointer_enter"}, "on_pointer_enter", event_route::args::pointer},
+    {key_t{"pointer_exit"}, "on_pointer_exit", event_route::args::pointer},
+};
+
+std::string key_name(key_t k) {
+  if (auto s = lookup_registered_key_name(k.id))
+    return *s;
+  return std::to_string(k.id);
+}
+
+/// Python stack hygiene for host-side calls: remembers the stack top and
+/// unwinds to it (clearing any pending exception, which callers have already
+/// captured with take_error()) when it goes out of scope. Never used inside
+/// a native function that is raising.
+struct stack_mark {
+  py_StackRef p0 = py_peek(0);
+  stack_mark() = default;
+  stack_mark(const stack_mark&) = delete;
+  stack_mark& operator=(const stack_mark&) = delete;
+  ~stack_mark() {
+    py_clearexc(p0);
+  }
+};
+
+void push_dynamic_as_dict(py_OutRef out, const dynamic* d) {
+  py_newdict(out);
+  if (d == nullptr)
+    return;
+  d->forEach([&](key_t k, const field& f) {
+    if (k.id == dynamic::CLASS || k.id == dynamic::NAMESPACE || k.id == dynamic::PARENT)
+      return;
+    py_Ref v = py_pushtmp();
+    script_bridge::to_python(f, v);
+    py_dict_setitem_by_str(out, key_name(k).c_str(), v);
+    py_pop();
+  });
+}
+
+std::vector<std::string> split_hosts(const std::string& list) {
+  std::vector<std::string> out;
+  std::string cur;
+  for (char c : list + ",") {
+    if (c == ',' || c == ' ') {
+      if (!cur.empty())
+        out.push_back(cur);
+      cur.clear();
+    } else {
+      cur += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+  }
+  return out;
+}
+
+std::string url_host(const std::string& url) {
+  auto scheme = url.find("://");
+  if (scheme == std::string::npos)
+    return {};
+  std::string rest = url.substr(scheme + 3);
+  std::string host = rest.substr(0, rest.find_first_of("/:?#"));
+  std::transform(host.begin(), host.end(), host.begin(), [](unsigned char c) { return std::tolower(c); });
+  return host;
+}
+
+} // namespace
+
+// ── impl ─────────────────────────────────────────────────────────────────────
+
+struct script_runtime::impl : script_bridge_host, std::enable_shared_from_this<script_runtime::impl> {
+  struct param_desc {
+    std::string name;
+    std::string kind;
+    field default_value;
+  };
+
+  struct class_rec {
+    std::int64_t handle = 0;  ///< retained class object
+    std::string name;
+    std::set<std::string> callbacks;
+    std::vector<param_desc> params;
+  };
+
+  struct module_rec {
+    std::string path;
+    std::int32_t revision = -1;
+    const void* asset_identity = nullptr;
+    std::string module_name;
+    bool ok = false;
+    std::string error;
+    std::map<std::string, std::shared_ptr<class_rec>> classes;  ///< by requested class_name
+  };
+
+  enum class inst_state { ok, faulted, compile_error };
+
+  struct instance_rec {
+    std::uint32_t key = 0;
+    key_t scene{0U};
+    std::uint32_t object_id = 0;
+    int32_t slot = 0;
+    std::string object_name;
+    std::string script;
+    std::string class_name;
+    std::int32_t revision = -1;
+    std::shared_ptr<class_rec> cls;
+    std::int64_t handle = 0;  ///< retained Python instance
+    inst_state state = inst_state::ok;
+    bool enabled = true;
+    bool started = false;
+    bool seen = false;
+    std::string error;
+    std::vector<coroutine_id> coroutines;
+    std::set<std::int64_t> generators;
+    std::vector<subscription_id> subscriptions;
+    dynamic_ptr snapshot;
+  };
+
+  using inst_key = std::tuple<std::uint32_t, std::uint32_t, int32_t>;
+
+  struct object_entry {
+    std::weak_ptr<dynamic> obj;
+    key_t scene{0U};
+  };
+
+  struct pending_message {
+    std::uint32_t object_id;
+    std::string name;
+    dynamic_ptr params;
+    int32_t slot = -1;  ///< -1: every slot (send); otherwise one slot (call)
+  };
+
+  struct pending_request {
+    std::future<wish::net::http_response> result;
+    std::uint32_t inst = 0;
+    std::int64_t callback = 0;
+  };
+
+  script_services svc;
+  script_limits limits;
+  std::recursive_mutex mutex;
+  std::shared_ptr<script_vm> vm;
+  bool vm_failed = false;
+
+  std::map<std::string, std::shared_ptr<module_rec>> modules;
+  std::map<inst_key, std::shared_ptr<instance_rec>> instances;
+  std::unordered_map<std::uint32_t, std::weak_ptr<instance_rec>> by_key;
+  std::unordered_map<std::uint32_t, std::vector<std::shared_ptr<instance_rec>>> by_object;
+  std::unordered_map<std::uint32_t, object_entry> objects;
+  std::vector<std::uint32_t> object_order;
+  std::uint32_t next_inst_key = 1;
+  std::int64_t next_handle = 1;
+
+  std::vector<pending_message> messages;
+  std::set<std::uint32_t> pending_destroy;
+  std::vector<std::pair<std::string, key_t>> pending_loads;
+  std::set<std::string> pending_reload;
+  bool reload_all = false;
+  std::vector<subscription_id> route_subscriptions;
+  channel_set published;
+  std::vector<pending_request> requests;
+
+  float dt = 0.0f;
+  double time = 0.0;
+  std::int64_t frame = 0;
+  bool budget_warned = false;
+  py_GlobalRef internal = nullptr;  ///< the `_genie` module
+  py_GlobalRef api = nullptr;       ///< the `genie` module
+  key_t current_scene{0U};          ///< scene of the running script
+  std::uint32_t current_instance = 0;  ///< key of the running script
+
+  impl(script_services s, script_limits l) : svc(std::move(s)), limits(l) {}
+
+  // ── per-VM lookup for native functions ──────────────────────────────────
+
+  static std::array<impl*, kMaxVms>& registry() {
+    static std::array<impl*, kMaxVms> r{};
+    return r;
+  }
+  static impl* current() {
+    int i = py_currentvm();
+    return (i > 0 && i < kMaxVms) ? registry()[i] : nullptr;
+  }
+
+  // ── bridge host ──────────────────────────────────────────────────────────
+
+  dynamic_ptr find_object(std::uint32_t id) override {
+    auto it = objects.find(id);
+    if (it == objects.end())
+      return dynamic_ptr{nullptr};
+    return dynamic_ptr{it->second.obj.lock()};
+  }
+
+  // ── setup / teardown ─────────────────────────────────────────────────────
+
+  void subscribe_routes() {
+    if (!svc.events)
+      return;
+    std::weak_ptr<impl> weak = weak_from_this();
+    for (const event_route& r : kRoutes) {
+      const event_route* route = &r;
+      route_subscriptions.push_back(svc.events->subscribe(r.channel, [weak, route](const event& e) {
+        if (auto self = weak.lock())
+          self->on_engine_event(*route, e);
+      }));
+    }
+  }
+
+  void shutdown() {
+    std::lock_guard lock(mutex);
+    destroy_all(/*call_callbacks=*/false);
+    if (svc.events) {
+      for (subscription_id id : route_subscriptions)
+        svc.events->unsubscribe(id);
+    }
+    route_subscriptions.clear();
+    if (vm) {
+      script_vm::entry e(*vm);
+      script_bridge::uninstall();
+      registry()[vm->index()] = nullptr;
+    }
+    vm.reset();
+  }
+
+  bool ensure_vm() {
+    if (vm)
+      return true;
+    if (vm_failed)
+      return false;
+    try {
+      vm = script_vm::create(limits, [this](const std::string& dotted) { return resolve_import(dotted); });
+    } catch (const std::exception& e) {
+      vm_failed = true;
+      log_error(kLogComponent, std::string{"scripting disabled for this session: "} + e.what());
+      return false;
+    }
+    vm->set_print_sink([](std::string_view line) { log_info(kLogComponent, line); });
+    registry()[vm->index()] = this;
+    script_vm::entry e(*vm);
+    internal = py_newmodule("_genie");
+    script_bridge::install(internal, this);
+    install_natives();
+    py_newdict(py_emplacedict(internal, py_name("__handles__")));
+    load_storage();
+    api = py_newmodule("genie");
+    if (!py_exec(kGenieModuleSource, "<genie>", EXEC_MODE, api)) {
+      script_result r = e.take_error();
+      log_error(kLogComponent, "failed to load the genie script module:\n" + r.error);
+      vm_failed = true;
+      return false;
+    }
+    return true;
+  }
+
+  // ── handles: Python objects kept alive for C++ ───────────────────────────
+
+  py_Ref handles() {
+    return py_getdict(internal, py_name("__handles__"));
+  }
+  std::int64_t retain(py_Ref value) {
+    std::int64_t h = next_handle++;
+    py_Ref tmp = py_pushtmp();
+    py_assign(tmp, value);
+    py_dict_setitem_by_int(handles(), h, tmp);
+    py_pop();
+    return h;
+  }
+  /// Copies handle @p h's object into @p out; false if released.
+  bool fetch(std::int64_t h, py_OutRef out) {
+    if (h == 0 || py_dict_getitem_by_int(handles(), h) != 1)
+      return false;
+    py_assign(out, py_retval());
+    return true;
+  }
+  void release(std::int64_t h) {
+    if (h != 0 && internal != nullptr)
+      py_dict_delitem_by_int(handles(), h);
+  }
+
+  // ── imports and script sources ───────────────────────────────────────────
+
+  /// Script asset @p path, created and loaded synchronously if needed.
+  std::shared_ptr<script_asset> acquire(const std::string& path, std::string* error) {
+    if (!svc.assets) {
+      if (error)
+        *error = "no asset manager";
+      return nullptr;
+    }
+    try {
+      auto found = std::dynamic_pointer_cast<script_asset>(svc.assets->find(path, key_t{"ScriptAsset"}));
+      if (found) {
+        if (found->state() == key_t{"loaded"})
+          return found;
+        if (found->state() == key_t{"failed"}) {
+          if (error)
+            *error = "script asset '" + path + "' failed to load";
+          return nullptr;
+        }
+        return nullptr; // still loading: retry next tick
+      }
+      auto fresh = dynamic::instantiate<script_asset>(key_t{"genie"}, key_t{"ScriptAsset"});
+      (*fresh)["path"_key] = path;
+      std::filesystem::path file = svc.assets->file_path(path);
+      if (!fresh->load_contents(file)) {
+        if (error)
+          *error = "cannot read script '" + path + "' (missing, larger than 1 MiB, or not UTF-8)";
+        return nullptr;
+      }
+      return std::dynamic_pointer_cast<script_asset>(svc.assets->add(path, fresh));
+    } catch (const std::exception& e) {
+      if (error)
+        *error = "script path '" + path + "' is not allowed: " + e.what();
+      return nullptr;
+    }
+  }
+
+  /// `import a.b` -> script asset "a/b.py"; packages are directories.
+  std::optional<std::string> resolve_import(const std::string& dotted) {
+    std::string path = dotted;
+    std::replace(path.begin(), path.end(), '.', '/');
+    const std::string init = "/__init__";
+    if (path.size() > init.size() && path.compare(path.size() - init.size(), init.size(), init) == 0) {
+      std::string dir = path.substr(0, path.size() - init.size());
+      if (auto a = acquire(dir + "/__init__.py", nullptr))
+        return a->source();
+      if (svc.assets) {
+        std::error_code ec;
+        try {
+          if (std::filesystem::is_directory(svc.assets->file_path(dir), ec))
+            return std::string{};
+        } catch (const std::exception&) {
+        }
+      }
+      return std::nullopt;
+    }
+    if (auto a = acquire(path + ".py", nullptr))
+      return a->source();
+    return std::nullopt;
+  }
+
+  // ── modules and classes ──────────────────────────────────────────────────
+
+  std::shared_ptr<module_rec> module_for(const std::string& path, std::string* error, bool* pending) {
+    std::string err;
+    auto asset = acquire(path, &err);
+    if (!asset) {
+      if (err.empty()) {
+        if (pending)
+          *pending = true;
+      } else if (error) {
+        *error = err;
+      }
+      return nullptr;
+    }
+    auto& rec = modules[path];
+    bool force = reload_all || pending_reload.count(path) > 0;
+    if (rec && rec->revision == asset->revision() && rec->asset_identity == asset.get() && !force)
+      return rec;
+    pending_reload.erase(path);
+    auto fresh = std::make_shared<module_rec>();
+    fresh->path = path;
+    fresh->revision = asset->revision();
+    fresh->asset_identity = asset.get();
+    char name[64];
+    std::snprintf(name, sizeof(name), "_script_%08x_%d", key_t{path}.id,
+                  static_cast<int>(fresh->revision + 1000 * static_cast<int>(next_handle % 1000)));
+    fresh->module_name = name;
+    script_result r = vm->exec(asset->source(), path, fresh->module_name);
+    fresh->ok = r.ok;
+    fresh->error = r.error;
+    if (!r.ok)
+      log_error(kLogComponent, "error in script '" + path + "':\n" + r.error);
+    if (rec && !fresh->ok) {
+      // Hot reload with a compile error: keep running the old module (DESIGN 8.5).
+      rec->error = fresh->error;
+      rec->revision = fresh->revision;
+      if (error)
+        *error = fresh->error;
+      return rec;
+    }
+    rec = fresh;
+    if (!rec->ok && error)
+      *error = rec->error;
+    return rec;
+  }
+
+  std::shared_ptr<class_rec> class_for(module_rec& mod, const std::string& class_name, std::string* error) {
+    auto it = mod.classes.find(class_name);
+    if (it != mod.classes.end())
+      return it->second;
+    script_vm::entry e(*vm);
+    stack_mark mark;
+    py_GlobalRef module = py_getmodule(mod.module_name.c_str());
+    py_Ref find = py_getdict(api, py_name("_find_behaviour"));
+    if (module == nullptr || find == nullptr) {
+      *error = "script module not loaded";
+      return nullptr;
+    }
+    py_Ref argv = py_pushtmp();
+    py_assign(argv, module);
+    py_newstr(py_pushtmp(), class_name.c_str());
+    if (!py_call(find, 2, argv)) {
+      *error = e.take_error().error;
+      return nullptr;
+    }
+    py_Ref list = py_pushtmp();
+    py_assign(list, py_retval());
+    int n = py_list_len(list);
+    if (n != 1) {
+      *error = n == 0 ? "no Behaviour subclass" + (class_name.empty() ? std::string{} : " named '" + class_name + "'") +
+                            " in '" + mod.path + "'"
+                      : "several Behaviour subclasses in '" + mod.path + "': set the slot's class_name";
+      return nullptr;
+    }
+    auto rec = std::make_shared<class_rec>();
+    py_Ref cls = py_list_getitem(list, 0);
+    rec->handle = retain(cls);
+    rec->name = class_name;
+    // Callbacks the class defines.
+    py_Ref cbs_fn = py_getdict(api, py_name("_callbacks"));
+    py_Ref cls_tmp = py_pushtmp();
+    py_assign(cls_tmp, cls);
+    if (py_call(cbs_fn, 1, cls_tmp)) {
+      py_Ref names = py_retval();
+      for (int i = 0; i < py_list_len(names); ++i)
+        rec->callbacks.insert(py_tostr(py_list_getitem(names, i)));
+    } else {
+      e.take_error();
+    }
+    // Parameter schema.
+    py_Ref schema_fn = py_getdict(api, py_name("_param_schema"));
+    if (py_call(schema_fn, 1, cls_tmp)) {
+      py_Ref list2 = py_pushtmp();
+      py_assign(list2, py_retval());
+      for (int i = 0; i < py_list_len(list2); ++i) {
+        py_Ref t = py_list_getitem(list2, i);
+        param_desc d;
+        d.name = py_tostr(py_tuple_getitem(t, 0));
+        d.kind = py_tostr(py_tuple_getitem(t, 1));
+        script_bridge::from_python(py_tuple_getitem(t, 2), d.default_value);
+        rec->params.push_back(std::move(d));
+      }
+    } else {
+      e.take_error();
+    }
+    mod.classes[class_name] = rec;
+    return rec;
+  }
+
+  // ── invoking script code ─────────────────────────────────────────────────
+
+  /// Fault @p inst with @p error (DESIGN 8.4); never throws.
+  void fault(instance_rec& inst, const std::string& error) {
+    if (inst.state == inst_state::faulted)
+      return;
+    inst.state = inst_state::faulted;
+    inst.error = error;
+    log_error(kLogComponent, "script '" + inst.script + "' on object '" + inst.object_name + "' (slot " +
+                                 std::to_string(inst.slot) + ") stopped:\n" + error);
+  }
+
+  bool budget_ok() {
+    if (!vm->frame_budget_exhausted())
+      return true;
+    if (!budget_warned) {
+      budget_warned = true;
+      log_warning(kLogComponent, "frame script budget (" + std::to_string(limits.frame_ms) +
+                                     " ms) exhausted; remaining scripts skip this frame");
+    }
+    return false;
+  }
+
+  /// Records which instance is running, for natives that default to the
+  /// caller's scene (spawn, load) or own callbacks (net requests).
+  struct caller_scope {
+    impl& rt;
+    std::uint32_t prev_instance;
+    key_t prev_scene;
+    caller_scope(impl& r, const instance_rec& inst)
+        : rt(r), prev_instance(r.current_instance), prev_scene(r.current_scene) {
+      rt.current_instance = inst.key;
+      rt.current_scene = inst.scene;
+    }
+    ~caller_scope() {
+      rt.current_instance = prev_instance;
+      rt.current_scene = prev_scene;
+    }
+  };
+
+  /**
+   * @brief Call method @p name of @p inst with arguments pushed by
+   *        @p push_args (returns argc). Faults the instance on error.
+   */
+  template <typename F>
+  bool invoke(instance_rec& inst, const char* name, F&& push_args) {
+    if (inst.state != inst_state::ok || inst.handle == 0)
+      return false;
+    if (!budget_ok())
+      return false;
+    script_vm::entry e(*vm);
+    stack_mark mark;
+    caller_scope caller(*this, inst);
+    py_Ref self = py_pushtmp();
+    if (!fetch(inst.handle, self))
+      return false;
+    if (!py_pushmethod(py_name(name)))
+      return true; // the class does not define it
+    int argc = push_args();
+    bool ok = py_vectorcall(static_cast<uint16_t>(argc), 0);
+    if (!ok) {
+      script_result r = e.take_error();
+      fault(inst, r.error);
+      return false;
+    }
+    check_heap();
+    return true;
+  }
+
+  bool invoke0(instance_rec& inst, const char* name) {
+    return invoke(inst, name, [] { return 0; });
+  }
+
+  void check_heap() {
+    if (!vm || !vm->heap_cap_hit())
+      return;
+    for (auto& [k, inst] : instances) {
+      if (inst->state == inst_state::ok)
+        fault(*inst, "MemoryError: the session's script heap limit (" + std::to_string(limits.heap_bytes) +
+                         " bytes) was exceeded");
+    }
+    vm->reset_heap_flag();
+  }
+
+  // ── reconcile instances with the scene tree (DESIGN 8.1) ──────────────────
+
+  struct desired_slot {
+    inst_key key;
+    key_t scene;
+    std::uint32_t object_id;
+    std::string object_name;
+    int32_t slot;
+    dynamic_ptr slot_data;
+  };
+
+  void walk_object(const dynamic_ptr& o, key_t scene_name, std::vector<desired_slot>& desired) {
+    auto* obj = dynamic_cast<object*>(o.get());
+    if (obj == nullptr)
+      return;
+    std::uint32_t id = obj->id().id;
+    if (id != 0) {
+      objects[id] = object_entry{std::weak_ptr<dynamic>(o), scene_name};
+      object_order.push_back(id);
+      if (auto* sc = dynamic_cast<script_component*>(obj->find_component(key_t{"ScriptComponent"}))) {
+        for (int32_t i = 0; i < sc->slot_count(); ++i) {
+          if (auto s = sc->slot(i))
+            desired.push_back({inst_key{scene_name.id, id, i}, scene_name, id, obj->get_as<std::string>("name"_key), i, s});
+        }
+      }
+    }
+    if (auto* children = obj->findField<dynamic_ptr>("children"_key); children && *children) {
+      (*children)->forEach([&](key_t, const field& f) {
+        if (f.is<dynamic_ptr>())
+          walk_object(f.as<dynamic_ptr>(), scene_name, desired);
+      });
+    }
+  }
+
+  std::vector<desired_slot> walk_scenes() {
+    objects.clear();
+    object_order.clear();
+    std::vector<desired_slot> desired;
+    if (!svc.scenes)
+      return desired;
+    std::vector<key_t> names;
+    svc.scenes->for_each_scene([&](key_t name, scene&) { names.push_back(name); });
+    for (key_t name : names) {
+      scene_ptr sc = svc.scenes->find(name);
+      if (!sc)
+        continue;
+      sc->for_each_layer_ordered([&](key_t, layer& lyr) {
+        auto* objs = lyr.findField<dynamic_ptr>("objects"_key);
+        if (!objs || !*objs)
+          return;
+        (*objs)->forEach([&](key_t, const field& f) {
+          if (f.is<dynamic_ptr>())
+            walk_object(f.as<dynamic_ptr>(), name, desired);
+        });
+      });
+    }
+    return desired;
+  }
+
+  bool any_script_component(const std::vector<desired_slot>& desired) {
+    return !desired.empty();
+  }
+
+  void reconcile() {
+    std::vector<desired_slot> desired = walk_scenes();
+    if (desired.empty() && instances.empty())
+      return;
+    if (!ensure_vm())
+      return;
+    for (auto& [k, inst] : instances)
+      inst->seen = false;
+    for (desired_slot& d : desired) {
+      std::string script = d.slot_data->get_as<std::string>("script"_key);
+      std::string class_name = d.slot_data->get_as<std::string>("class_name"_key);
+      bool enabled = d.slot_data->get_as<bool>("enabled"_key, true);
+      auto it = instances.find(d.key);
+      if (it != instances.end()) {
+        auto& inst = it->second;
+        inst->seen = true;
+        inst->object_name = d.object_name;
+        bool pending = false;
+        std::string err;
+        std::shared_ptr<module_rec> mod =
+            script.empty() ? nullptr : module_for(script, &err, &pending);
+        bool script_changed = inst->script != script || inst->class_name != class_name;
+        bool revised = mod && mod->ok && mod->revision != inst->revision;
+        if ((script_changed || revised) && !pending) {
+          std::shared_ptr<instance_rec> old = inst;
+          instances.erase(it);
+          if (script_changed) {
+            destroy_instance(*old, true, nullptr);
+            create_instance(d, script, class_name, enabled, nullptr);
+          } else {
+            // Hot reload: the new instance takes over the old one's state;
+            // the old one gets no on_disable/on_destroy.
+            create_instance(d, script, class_name, enabled, old.get());
+            destroy_instance(*old, false, nullptr);
+          }
+          continue;
+        }
+        if (enabled != inst->enabled) {
+          inst->enabled = enabled;
+          invoke0(*inst, enabled ? "on_enable" : "on_disable");
+        }
+        continue;
+      }
+      if (!script.empty())
+        create_instance(d, script, class_name, enabled, nullptr);
+    }
+    std::vector<inst_key> gone;
+    for (auto& [k, inst] : instances) {
+      if (!inst->seen)
+        gone.push_back(k);
+    }
+    for (const inst_key& k : gone) {
+      auto inst = instances[k];
+      instances.erase(k);
+      destroy_instance(*inst, true, nullptr);
+    }
+    rebuild_object_index();
+    reload_all = false;
+  }
+
+  void rebuild_object_index() {
+    by_object.clear();
+    for (auto& [k, inst] : instances)
+      by_object[inst->object_id].push_back(inst);
+  }
+
+  void create_instance(const desired_slot& d, const std::string& script, const std::string& class_name, bool enabled,
+                       instance_rec* carry_from) {
+    auto inst = std::make_shared<instance_rec>();
+    inst->key = next_inst_key++;
+    inst->scene = d.scene;
+    inst->object_id = d.object_id;
+    inst->slot = d.slot;
+    inst->object_name = d.object_name;
+    inst->script = script;
+    inst->class_name = class_name;
+    inst->enabled = enabled;
+    inst->seen = true;
+    std::string err;
+    bool pending = false;
+    std::shared_ptr<module_rec> mod = module_for(script, &err, &pending);
+    if (pending)
+      return; // asset still loading: retry next tick
+    instances[d.key] = inst;
+    by_key[inst->key] = inst;
+    if (!mod || !mod->ok) {
+      inst->state = inst_state::compile_error;
+      inst->error = err.empty() ? (mod ? mod->error : "cannot load script") : err;
+      if (!mod)
+        log_error(kLogComponent, inst->error);
+      return;
+    }
+    inst->revision = mod->revision;
+    inst->cls = class_for(*mod, class_name, &err);
+    if (!inst->cls) {
+      inst->state = inst_state::compile_error;
+      inst->error = err;
+      log_error(kLogComponent, "script '" + script + "': " + err);
+      return;
+    }
+
+    {
+      script_vm::entry e(*vm);
+      stack_mark mark;
+      py_Ref make = py_getdict(api, py_name("_make"));
+      py_Ref argv = py_pushtmp();
+      if (!fetch(inst->cls->handle, argv)) {
+        py_pop();
+        return;
+      }
+      script_bridge::push_object_ref(py_pushtmp(), d.object_id);
+      scene_ptr sc = svc.scenes ? svc.scenes->find(d.scene) : nullptr;
+      script_bridge::push_ref(py_pushtmp(), dynamic_ptr{std::static_pointer_cast<dynamic>(sc)});
+      py_newint(py_pushtmp(), d.slot);
+      py_Ref params = py_pushtmp();
+      py_newdict(params);
+      const auto* saved = d.slot_data->findField<dynamic_ptr>("params"_key);
+      for (const param_desc& p : inst->cls->params) {
+        const field* value = (saved && *saved) ? (*saved)->findField(key_t{p.name}) : nullptr;
+        if (value == nullptr)
+          continue;
+        if (value->index() != p.default_value.index() && !(value->is<int32_t>() && p.default_value.is<float>())) {
+          log_warning(kLogComponent, "script '" + script + "': saved param '" + p.name + "' has the wrong type; using the default");
+          continue;
+        }
+        py_Ref v = py_pushtmp();
+        if (value->is<int32_t>() && p.default_value.is<float>())
+          py_newfloat(v, static_cast<float>(value->as<int32_t>()));
+        else
+          script_bridge::to_python(*value, v);
+        py_dict_setitem_by_str(params, p.name.c_str(), v);
+        py_pop();
+      }
+      if (!py_call(make, 5, argv)) {
+        script_result r = e.take_error();
+        instances[d.key] = inst;
+        fault(*inst, r.error);
+        return;
+      }
+      py_Ref obj = py_pushtmp();
+      py_assign(obj, py_retval());
+      py_Ref key = py_pushtmp();
+      py_newint(key, inst->key);
+      py_setdict(obj, py_name("__genie_key__"), key);
+      inst->handle = retain(obj);
+    }
+    invoke0(*inst, "on_create");
+    // Hot reload (DESIGN 8.5): after the new on_create, copy the old
+    // instance's attributes whose names and types still match, and do not
+    // run on_start again.
+    if (carry_from != nullptr && carry_from->handle != 0 && carry_from->script == script &&
+        inst->state == inst_state::ok) {
+      script_vm::entry e(*vm);
+      stack_mark mark;
+      py_Ref carry = py_getdict(api, py_name("_carry_state"));
+      py_Ref cargs = py_pushtmp();
+      if (fetch(carry_from->handle, cargs) && fetch(inst->handle, py_pushtmp())) {
+        if (!py_call(carry, 2, cargs))
+          e.take_error();
+      }
+      inst->started = carry_from->started;
+    }
+    if (inst->enabled)
+      invoke0(*inst, "on_enable");
+  }
+
+  void destroy_instance(instance_rec& inst, bool call_callbacks, instance_rec*) {
+    if (call_callbacks && inst.state == inst_state::ok && vm) {
+      if (inst.enabled)
+        invoke0(inst, "on_disable");
+      invoke0(inst, "on_destroy");
+    }
+    if (svc.coroutines) {
+      for (coroutine_id id : inst.coroutines)
+        svc.coroutines->stop(id);
+    }
+    inst.coroutines.clear();
+    if (svc.events) {
+      for (subscription_id id : inst.subscriptions)
+        svc.events->unsubscribe(id);
+    }
+    inst.subscriptions.clear();
+    if (vm) {
+      script_vm::entry e(*vm);
+      for (std::int64_t g : inst.generators)
+        release(g);
+      release(inst.handle);
+    }
+    inst.generators.clear();
+    inst.handle = 0;
+    inst.state = inst_state::faulted;
+    by_key.erase(inst.key);
+  }
+
+  void destroy_all(bool call_callbacks) {
+    auto all = std::move(instances);
+    instances.clear();
+    for (auto& [k, inst] : all)
+      destroy_instance(*inst, call_callbacks, nullptr);
+    by_object.clear();
+  }
+
+  // ── frame ────────────────────────────────────────────────────────────────
+
+  void tick(float step) {
+    dt = step;
+    time += step;
+    ++frame;
+    budget_warned = false;
+    if (vm)
+      vm->begin_frame();
+    reconcile();
+    if (!vm)
+      return;
+    std::vector<std::shared_ptr<instance_rec>> live;
+    for (auto& [k, inst] : instances) {
+      if (inst->state == inst_state::ok && inst->enabled)
+        live.push_back(inst);
+    }
+    for (auto& inst : live) {
+      if (!inst->started) {
+        inst->started = true;
+        invoke0(*inst, "on_start");
+      }
+    }
+    for (auto& inst : live) {
+      if (inst->cls && inst->cls->callbacks.count("on_tick"))
+        invoke(*inst, "on_tick", [&] {
+          py_newfloat(py_pushtmp(), step);
+          return 1;
+        });
+    }
+  }
+
+  void late_tick(float step) {
+    if (!vm)
+      return;
+    for (auto& [k, inst] : instances) {
+      if (inst->state == inst_state::ok && inst->enabled && inst->started && inst->cls &&
+          inst->cls->callbacks.count("on_late_tick"))
+        invoke(*inst, "on_late_tick", [&] {
+          py_newfloat(py_pushtmp(), step);
+          return 1;
+        });
+    }
+    deliver_messages();
+    if (svc.events && !published.empty()) {
+      channel_set channels = std::move(published);
+      published.clear();
+      svc.events->dispatch(channels);
+    }
+    poll_requests();
+    apply_destroys();
+    apply_loads();
+    update_snapshots();
+  }
+
+  void deliver_messages() {
+    for (int round = 0; round < 4 && !messages.empty(); ++round) {
+      auto batch = std::move(messages);
+      messages.clear();
+      for (pending_message& m : batch) {
+        auto it = by_object.find(m.object_id);
+        if (it == by_object.end())
+          continue;
+        auto targets = it->second;
+        for (auto& inst : targets) {
+          if (inst->state != inst_state::ok || (m.slot >= 0 && inst->slot != m.slot))
+            continue;
+          bool direct = inst->cls && call_has_method(*inst, m.name);
+          if (direct) {
+            invoke_with_kwargs(*inst, m.name, m.params.get());
+          } else if (m.slot < 0 && inst->cls && inst->cls->callbacks.count("on_message")) {
+            invoke_on_message(*inst, m.name, m.params.get());
+          }
+        }
+      }
+    }
+  }
+
+  bool call_has_method(instance_rec& inst, const std::string& name) {
+    if (name.empty() || name[0] == '_' || inst.handle == 0)
+      return false;
+    script_vm::entry e(*vm);
+    stack_mark mark;
+    py_Ref self = py_pushtmp();
+    return fetch(inst.handle, self) && py_getattr(self, py_name(name.c_str())) && py_callable(py_retval());
+  }
+
+  /// Splits message params into positional ("0", "1", ...) and keyword
+  /// fields (DESIGN 9.5).
+  static void split_args(const dynamic* params, std::vector<const field*>& positional,
+                         std::vector<std::pair<std::string, const field*>>& keywords) {
+    if (params == nullptr)
+      return;
+    std::map<int, const field*> by_index;
+    params->forEach([&](key_t k, const field& f) {
+      if (k.id == dynamic::CLASS || k.id == dynamic::NAMESPACE)
+        return;
+      std::string n = key_name(k);
+      bool numeric = !n.empty() && n.size() < 4 && std::all_of(n.begin(), n.end(), [](char c) { return c >= '0' && c <= '9'; });
+      if (numeric && lookup_registered_key_name(k.id))
+        by_index[std::stoi(n)] = &f;
+      else
+        keywords.emplace_back(n, &f);
+    });
+    for (auto& [i, f] : by_index)
+      positional.push_back(f);
+  }
+
+  void invoke_with_kwargs(instance_rec& inst, const std::string& name, const dynamic* params) {
+    std::vector<const field*> positional;
+    std::vector<std::pair<std::string, const field*>> kwargs;
+    split_args(params, positional, kwargs);
+    if (inst.state != inst_state::ok || !budget_ok())
+      return;
+    script_vm::entry e(*vm);
+    stack_mark mark;
+    caller_scope caller(*this, inst);
+    py_Ref self = py_pushtmp();
+    if (!fetch(inst.handle, self) || !py_pushmethod(py_name(name.c_str())))
+      return;
+    for (const field* f : positional)
+      script_bridge::to_python(*f, py_pushtmp());
+    for (auto& [k, f] : kwargs) {
+      py_pushname(py_name(k.c_str()));
+      script_bridge::to_python(*f, py_pushtmp());
+    }
+    if (!py_vectorcall(static_cast<uint16_t>(positional.size()), static_cast<uint16_t>(kwargs.size()))) {
+      script_result r = e.take_error();
+      fault(inst, r.error);
+    }
+  }
+
+  void invoke_on_message(instance_rec& inst, const std::string& name, const dynamic* params) {
+    std::vector<const field*> positional;
+    std::vector<std::pair<std::string, const field*>> kwargs;
+    split_args(params, positional, kwargs);
+    invoke(inst, "on_message", [&] {
+      py_newstr(py_pushtmp(), name.c_str());
+      py_Ref args = py_pushtmp();
+      py_newlistn(args, static_cast<int>(positional.size()));
+      for (std::size_t i = 0; i < positional.size(); ++i)
+        script_bridge::to_python(*positional[i], py_list_getitem(args, static_cast<int>(i)));
+      py_Ref kw = py_pushtmp();
+      py_newdict(kw);
+      for (auto& [k, f] : kwargs) {
+        py_Ref v = py_pushtmp();
+        script_bridge::to_python(*f, v);
+        py_dict_setitem_by_str(kw, k.c_str(), v);
+        py_pop();
+      }
+      return 3;
+    });
+  }
+
+  void on_engine_event(const event_route& route, const event& e) {
+    std::lock_guard lock(mutex);
+    if (!vm)
+      return;
+    auto it = by_object.find(e.source_id.id);
+    if (it == by_object.end())
+      return;
+    auto targets = it->second;
+    for (auto& inst : targets) {
+      if (inst->state != inst_state::ok || !inst->enabled || !inst->cls || !inst->cls->callbacks.count(route.callback))
+        continue;
+      invoke(*inst, route.callback, [&] {
+        switch (route.kind) {
+          case event_route::args::other: {
+            std::uint32_t other = e.params ? e.params->get_as<key_t>("other_id"_key, key_t{0U}).id : 0;
+            script_bridge::push_object_ref(py_pushtmp(), other);
+            return 1;
+          }
+          case event_route::args::animation:
+            py_newstr(py_pushtmp(), e.params ? e.params->get_as<std::string>("animation"_key).c_str() : "");
+            return 1;
+          case event_route::args::pointer:
+            push_dynamic_as_dict(py_pushtmp(), e.params.get());
+            return 1;
+          case event_route::args::none:
+            return 0;
+        }
+        return 0;
+      });
+    }
+  }
+
+  // ── deferred scene operations ────────────────────────────────────────────
+
+  void apply_destroys() {
+    if (pending_destroy.empty())
+      return;
+    auto ids = std::move(pending_destroy);
+    pending_destroy.clear();
+    for (std::uint32_t id : ids) {
+      dynamic_ptr o = find_object(id);
+      auto* obj = dynamic_cast<object*>(o.get());
+      if (obj == nullptr)
+        continue;
+      // Scripts on the subtree see on_destroy while the object still exists.
+      std::vector<std::uint32_t> subtree;
+      collect_subtree(*obj, subtree);
+      for (std::uint32_t sid : subtree) {
+        auto it = by_object.find(sid);
+        if (it == by_object.end())
+          continue;
+        for (auto& inst : it->second) {
+          for (auto iit = instances.begin(); iit != instances.end(); ++iit) {
+            if (iit->second == inst) {
+              instances.erase(iit);
+              break;
+            }
+          }
+          destroy_instance(*inst, true, nullptr);
+        }
+      }
+      detach_object(*obj, o);
+      for (std::uint32_t sid : subtree)
+        objects.erase(sid);
+    }
+    rebuild_object_index();
+  }
+
+  void collect_subtree(object& obj, std::vector<std::uint32_t>& out) {
+    out.push_back(obj.id().id);
+    if (auto* children = obj.findField<dynamic_ptr>("children"_key); children && *children) {
+      (*children)->forEach([&](key_t, const field& f) {
+        if (f.is<dynamic_ptr>())
+          if (auto* c = dynamic_cast<object*>(f.as<dynamic_ptr>().get()))
+            collect_subtree(*c, out);
+      });
+    }
+  }
+
+  static bool remove_entry_by_value(dynamic& owner, key_t field_name, const dynamic* value) {
+    auto* coll = owner.findField<dynamic_ptr>(field_name);
+    if (!coll || !*coll)
+      return false;
+    std::optional<key_t> found;
+    (*coll)->forEach([&](key_t k, const field& f) {
+      if (!found && f.is<dynamic_ptr>() && f.as<dynamic_ptr>().get() == value)
+        found = k;
+    });
+    if (!found)
+      return false;
+    remove_collection_entry(owner, field_name, *found);
+    return true;
+  }
+
+  void detach_object(object& obj, const dynamic_ptr& keep_alive) {
+    (void)keep_alive;
+    auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+    layer* lyr = ud ? ud->owning_layer : nullptr;
+    if (lyr != nullptr)
+      lyr->remove_subtree(obj);
+    bool removed = false;
+    if (ud && ud->parent != nullptr)
+      removed = remove_entry_by_value(*ud->parent, "children"_key, &obj);
+    if (!removed && lyr != nullptr)
+      removed = remove_entry_by_value(*lyr, "objects"_key, &obj);
+    if (auto it = objects.find(obj.id().id); it != objects.end() && svc.scenes) {
+      if (auto sc = svc.scenes->find(it->second.scene))
+        sc->reindex_objects();
+    }
+  }
+
+  void apply_loads() {
+    if (pending_loads.empty() || !svc.scenes)
+      return;
+    auto loads = std::move(pending_loads);
+    pending_loads.clear();
+    for (auto& [path, name] : loads) {
+      try {
+        svc.scenes->load(path, name);
+      } catch (const std::exception& e) {
+        log_error(kLogComponent, "genie.scene.load('" + path + "') failed: " + e.what());
+      }
+    }
+  }
+
+  void update_snapshots() {
+    script_vm::entry e(*vm);
+    py_Ref fn = py_getdict(api, py_name("_public_state"));
+    for (auto& [k, inst] : instances) {
+      if (inst->state != inst_state::ok || inst->handle == 0)
+        continue;
+      stack_mark mark;
+      py_Ref self = py_pushtmp();
+      if (!fetch(inst->handle, self) || !py_call(fn, 1, self)) {
+        continue;
+      }
+      field f;
+      if (script_bridge::from_python(py_retval(), f) && f.is<dynamic_ptr>())
+        inst->snapshot = f.as<dynamic_ptr>();
+    }
+  }
+
+  // ── storage (DESIGN 9.3) ─────────────────────────────────────────────────
+
+  std::filesystem::path storage_path() const {
+    return svc.resource_dir / "genie" / "save" / "storage.json";
+  }
+
+  void load_storage() {
+    std::string text = "{}";
+    std::error_code ec;
+    if (!svc.resource_dir.empty() && std::filesystem::is_regular_file(storage_path(), ec)) {
+      std::ifstream in(storage_path(), std::ios::binary);
+      std::stringstream ss;
+      ss << in.rdbuf();
+      text = ss.str();
+    }
+    if (!py_json_loads(text.c_str()) || !py_isdict(py_retval())) {
+      if (py_checkexc())
+        py_clearexc(nullptr);
+      py_newdict(py_retval());
+    }
+    py_setdict(internal, py_name("__storage__"), py_retval());
+  }
+
+  // ── network (DESIGN 9.4) ─────────────────────────────────────────────────
+
+  void poll_requests() {
+    for (auto it = requests.begin(); it != requests.end();) {
+      if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        ++it;
+        continue;
+      }
+      wish::net::http_response resp = it->result.get();
+      auto inst = by_key.count(it->inst) ? by_key[it->inst].lock() : nullptr;
+      if (inst && inst->state == inst_state::ok && budget_ok()) {
+        script_vm::entry e(*vm);
+        stack_mark mark;
+        py_Ref cb = py_pushtmp();
+        if (fetch(it->callback, cb)) {
+          py_Ref argv = py_pushtmp();
+          py_newbool(argv, resp.ok);
+          py_newstr(py_pushtmp(), resp.ok ? resp.body.c_str() : resp.error.c_str());
+          if (!py_call(cb, 2, argv)) {
+            script_result r = e.take_error();
+                fault(*inst, r.error);
+          } else {
+              }
+        }
+        release(it->callback);
+      }
+      it = requests.erase(it);
+    }
+  }
+
+  // ── coroutines (DESIGN 8.3) ──────────────────────────────────────────────
+
+  struct step_result {
+    enum class kind { done, frames, seconds, until, nested } k = kind::done;
+    int32_t frames = 1;
+    float seconds = 0.0f;
+    std::int64_t handle = 0;
+  };
+
+  step_result step_generator(std::int64_t gen, std::uint32_t inst_key) {
+    std::lock_guard lock(mutex);
+    step_result out;
+    auto inst = by_key.count(inst_key) ? by_key[inst_key].lock() : nullptr;
+    if (!inst || inst->state != inst_state::ok || !vm || !budget_ok()) {
+      if (inst && inst->state == inst_state::ok) {
+        out.k = step_result::kind::frames; // budget: retry next frame
+        return out;
+      }
+      return out;
+    }
+    script_vm::entry e(*vm);
+    stack_mark mark;
+    caller_scope caller(*this, *inst);
+    py_Ref g = py_pushtmp();
+    if (!fetch(gen, g)) {
+      py_pop();
+      return out;
+    }
+    int res = py_next(g);
+    if (res == -1) {
+      script_result r = e.take_error();
+      fault(*inst, r.error);
+      release(gen);
+      inst->generators.erase(gen);
+      return out;
+    }
+    if (res == 0) {
+      py_pop();
+      release(gen);
+      inst->generators.erase(gen);
+      return out;
+    }
+    py_Ref v = py_retval();
+    if (py_isnone(v)) {
+      out.k = step_result::kind::frames;
+    } else if (py_istype(v, tp_generator)) {
+      out.k = step_result::kind::nested;
+      out.handle = retain(v);
+      inst->generators.insert(out.handle);
+    } else if (py_istuple(v) && py_tuple_len(v) == 2 && py_isstr(py_tuple_getitem(v, 0))) {
+      std::string tag = py_tostr(py_tuple_getitem(v, 0));
+      py_Ref arg = py_tuple_getitem(v, 1);
+      if (tag == "frames") {
+        out.k = step_result::kind::frames;
+        out.frames = py_isint(arg) ? static_cast<int32_t>(std::max<py_i64>(1, py_toint(arg))) : 1;
+      } else if (tag == "seconds") {
+        out.k = step_result::kind::seconds;
+        out.seconds = py_isfloat(arg) ? static_cast<float>(py_tofloat(arg))
+                      : py_isint(arg) ? static_cast<float>(py_toint(arg)) : 0.0f;
+      } else if (tag == "until" && py_callable(arg)) {
+        out.k = step_result::kind::until;
+        out.handle = retain(arg);
+        inst->generators.insert(out.handle);
+      } else {
+        out.k = step_result::kind::frames;
+      }
+    } else {
+      fault(*inst, "TypeError: a coroutine yielded " + std::string(py_tpname(py_typeof(v))) +
+                       "; yield genie.next_frame(), wait_frames(n), wait_seconds(s), wait_until(fn) or a generator");
+      release(gen);
+      inst->generators.erase(gen);
+      out.k = step_result::kind::done;
+    }
+    py_pop();
+    return out;
+  }
+
+  bool eval_predicate(std::int64_t fn, std::uint32_t inst_key) {
+    std::lock_guard lock(mutex);
+    auto inst = by_key.count(inst_key) ? by_key[inst_key].lock() : nullptr;
+    if (!inst || inst->state != inst_state::ok || !vm)
+      return true; // resume so the coroutine notices and ends
+    if (!budget_ok())
+      return false;
+    script_vm::entry e(*vm);
+    stack_mark mark;
+    caller_scope caller(*this, *inst);
+    py_Ref f = py_pushtmp();
+    if (!fetch(fn, f))
+      return true;
+    if (!py_call(f, 0, nullptr)) {
+      script_result r = e.take_error();
+      fault(*inst, r.error);
+      return true;
+    }
+    bool value = py_bool(py_retval()) == 1;
+    if (value) {
+      release(fn);
+      inst->generators.erase(fn);
+    }
+    return value;
+  }
+
+  static coroutine drive(std::shared_ptr<impl> rt, std::int64_t gen, std::uint32_t inst_key) {
+    while (true) {
+      step_result s = rt->step_generator(gen, inst_key);
+      switch (s.k) {
+        case step_result::kind::done:
+          co_return;
+        case step_result::kind::frames:
+          co_await wait_frames(s.frames);
+          break;
+        case step_result::kind::seconds:
+          co_await wait_seconds(s.seconds);
+          break;
+        case step_result::kind::until: {
+          std::int64_t h = s.handle;
+          std::weak_ptr<impl> weak = rt;
+          co_await wait_until([weak, h, inst_key] {
+            auto self = weak.lock();
+            return !self || self->eval_predicate(h, inst_key);
+          });
+          break;
+        }
+        case step_result::kind::nested:
+          co_await drive(rt, s.handle, inst_key);
+          break;
+      }
+    }
+  }
+
+  // ── `_genie` native functions ────────────────────────────────────────────
+
+  /// Instance record of a Behaviour passed as argv[i], or raise.
+  static std::shared_ptr<instance_rec> instance_arg(impl* rt, py_Ref value) {
+    py_Ref key = (value->is_ptr) ? py_getdict(value, py_name("__genie_key__")) : nullptr;
+    if (key == nullptr || !py_isint(key)) {
+      TypeError("expected a genie.Behaviour instance attached to an object");
+      return nullptr;
+    }
+    auto it = rt->by_key.find(static_cast<std::uint32_t>(py_toint(key)));
+    auto inst = it == rt->by_key.end() ? nullptr : it->second.lock();
+    if (!inst)
+      RuntimeError("this script instance has been destroyed");
+    return inst;
+  }
+
+  static std::optional<key_t> scene_arg(impl* rt, py_Ref value, const instance_rec* caller) {
+    if (py_isnone(value))
+      return caller ? std::optional<key_t>{caller->scene} : std::nullopt;
+    if (py_isstr(value))
+      return key_t{std::string{py_tostr(value)}};
+    if (script_bridge::is_ref(value)) {
+      dynamic_ptr target = script_bridge::ref_target(value);
+      if (target && rt->svc.scenes) {
+        std::optional<key_t> found;
+        rt->svc.scenes->for_each_scene([&](key_t name, scene& sc) {
+          if (&sc == target.get())
+            found = name;
+        });
+        return found;
+      }
+    }
+    return std::nullopt;
+  }
+
+  void install_natives() {
+    py_GlobalRef m = internal;
+    py_bindfunc(m, "start_coroutine", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(2);
+      impl* rt = current();
+      auto inst = instance_arg(rt, py_arg(0));
+      if (!inst)
+        return false;
+      if (!py_istype(py_arg(1), tp_generator))
+        return TypeError("start() takes a generator: call the coroutine function, e.g. self.start(self.move())");
+      if (!rt->svc.coroutines)
+        return RuntimeError("no coroutine manager in this session");
+      auto& ids = inst->coroutines;
+      ids.erase(std::remove_if(ids.begin(), ids.end(),
+                               [&](coroutine_id id) { return !rt->svc.coroutines->is_running(id); }),
+                ids.end());
+      if (static_cast<int>(ids.size()) >= rt->limits.max_coroutines)
+        return RuntimeError("too many running coroutines on this script (limit %d)", rt->limits.max_coroutines);
+      std::int64_t gen = rt->retain(py_arg(1));
+      inst->generators.insert(gen);
+      coroutine_id id = rt->svc.coroutines->start(drive(rt->shared_from_this(), gen, inst->key));
+      if (id != 0)
+        ids.push_back(id);
+      py_newint(py_retval(), static_cast<py_i64>(id));
+      return true;
+    });
+    py_bindfunc(m, "stop_coroutine", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      impl* rt = current();
+      if (rt->svc.coroutines && py_isint(py_arg(0)))
+        rt->svc.coroutines->stop(static_cast<coroutine_id>(py_toint(py_arg(0))));
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "coroutine_running", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      impl* rt = current();
+      bool running = rt->svc.coroutines && py_isint(py_arg(0)) &&
+                     rt->svc.coroutines->is_running(static_cast<coroutine_id>(py_toint(py_arg(0))));
+      py_newbool(py_retval(), running);
+      return true;
+    });
+    py_bindfunc(m, "subscribe", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(4);
+      impl* rt = current();
+      auto inst = instance_arg(rt, py_arg(0));
+      if (!inst)
+        return false;
+      PY_CHECK_ARG_TYPE(1, tp_str);
+      if (!py_callable(py_arg(2)))
+        return TypeError("subscribe() needs a callable");
+      if (!rt->svc.events)
+        return RuntimeError("no event manager in this session");
+      if (static_cast<int>(inst->subscriptions.size()) >= rt->limits.max_subscriptions)
+        return RuntimeError("too many subscriptions on this script (limit %d)", rt->limits.max_subscriptions);
+      key_t channel{std::string{py_tostr(py_arg(1))}};
+      std::int64_t fn = rt->retain(py_arg(2));
+      inst->generators.insert(fn); // released with the instance
+      std::weak_ptr<impl> weak = rt->shared_from_this();
+      std::uint32_t ik = inst->key;
+      event_handler handler = [weak, fn, ik](const event& e) {
+        if (auto self = weak.lock())
+          self->deliver_subscription(fn, ik, e);
+      };
+      subscription_id id;
+      if (py_isnone(py_arg(3))) {
+        id = rt->svc.events->subscribe(channel, handler);
+      } else {
+        std::uint32_t source = 0;
+        if (dynamic_ptr t = script_bridge::ref_target(py_arg(3)))
+          if (auto* o = dynamic_cast<object*>(t.get()))
+            source = o->id().id;
+        id = rt->svc.events->subscribe(channel, key_t{source}, handler);
+      }
+      inst->subscriptions.push_back(id);
+      py_newint(py_retval(), static_cast<py_i64>(id));
+      return true;
+    });
+    py_bindfunc(m, "unsubscribe", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(2);
+      impl* rt = current();
+      auto inst = instance_arg(rt, py_arg(0));
+      if (!inst)
+        return false;
+      if (py_isint(py_arg(1)) && rt->svc.events) {
+        auto id = static_cast<subscription_id>(py_toint(py_arg(1)));
+        auto& subs = inst->subscriptions;
+        if (std::find(subs.begin(), subs.end(), id) != subs.end()) {
+          rt->svc.events->unsubscribe(id);
+          subs.erase(std::remove(subs.begin(), subs.end(), id), subs.end());
+        }
+      }
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "log", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(3);
+      impl* rt = current();
+      auto inst = instance_arg(rt, py_arg(0));
+      if (!inst)
+        return false;
+      std::string text = "[" + inst->object_name + "/" + inst->script + "] " + std::string{py_tostr(py_arg(2))};
+      if (py_toint(py_arg(1)) >= 2)
+        log_warning(kLogComponent, text);
+      else
+        log_info(kLogComponent, text);
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "slot_enabled", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      auto inst = instance_arg(current(), py_arg(0));
+      if (!inst)
+        return false;
+      py_newbool(py_retval(), inst->enabled);
+      return true;
+    });
+    py_bindfunc(m, "time_value", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      impl* rt = current();
+      py_i64 which = py_toint(py_arg(0));
+      py_newfloat(py_retval(), which == 0 ? rt->dt : which == 1 ? rt->time : static_cast<double>(rt->frame));
+      return true;
+    });
+    py_bindfunc(m, "send", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(3);
+      impl* rt = current();
+      PY_CHECK_ARG_TYPE(1, tp_str);
+      dynamic_ptr t = script_bridge::ref_target(py_arg(0));
+      auto* o = dynamic_cast<object*>(t.get());
+      if (o == nullptr)
+        return TypeError("send() target must be a live object");
+      field params;
+      if (!script_bridge::from_python(py_arg(2), params))
+        return false;
+      if (rt->messages.size() >= 4096)
+        return RuntimeError("too many queued messages this frame");
+      rt->messages.push_back(
+          {o->id().id, py_tostr(py_arg(1)), params.is<dynamic_ptr>() ? params.as<dynamic_ptr>() : dynamic_ptr{nullptr}});
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "publish", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(3);
+      impl* rt = current();
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      if (!rt->svc.events)
+        return RuntimeError("no event manager in this session");
+      std::uint32_t source = 0;
+      if (dynamic_ptr t = script_bridge::ref_target(py_arg(1)))
+        if (auto* o = dynamic_cast<object*>(t.get()))
+          source = o->id().id;
+      field params;
+      if (!script_bridge::from_python(py_arg(2), params))
+        return false;
+      key_t channel{std::string{py_tostr(py_arg(0))}};
+      rt->svc.events->send(channel, key_t{source},
+                           params.is<dynamic_ptr>() ? params.as<dynamic_ptr>() : dynamic_ptr{std::make_shared<dynamic>()});
+      rt->published.insert(channel);
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "find_object", [](int argc, py_StackRef argv) -> bool {
+      return find_objects_impl(argc, argv, /*first=*/true, 0);
+    });
+    py_bindfunc(m, "find_objects", [](int argc, py_StackRef argv) -> bool {
+      return find_objects_impl(argc, argv, /*first=*/false, 0);
+    });
+    py_bindfunc(m, "find_by_tag", [](int argc, py_StackRef argv) -> bool {
+      return find_objects_impl(argc, argv, /*first=*/false, 1);
+    });
+    py_bindfunc(m, "objects_with", [](int argc, py_StackRef argv) -> bool {
+      return find_objects_impl(argc, argv, /*first=*/false, 2);
+    });
+    py_bindfunc(m, "spawn", [](int argc, py_StackRef argv) -> bool { return current()->spawn(argc, argv); });
+    py_bindfunc(m, "clone", [](int argc, py_StackRef argv) -> bool { return current()->clone(argc, argv); });
+    py_bindfunc(m, "destroy", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      dynamic_ptr t = script_bridge::ref_target(py_arg(0));
+      auto* o = dynamic_cast<object*>(t.get());
+      if (o == nullptr)
+        return TypeError("destroy() takes a live object");
+      current()->pending_destroy.insert(o->id().id);
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "load_scene", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(2);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      key_t name{0U};
+      if (py_isstr(py_arg(1))) {
+        name = key_t{std::string{py_tostr(py_arg(1))}};
+      } else {
+        // Default: the scene of the script currently running.
+        name = rt->current_scene;
+      }
+      if (name.id == 0)
+        return ValueError("load(): no scene name given and no calling script scene");
+      rt->pending_loads.emplace_back(py_tostr(py_arg(0)), name);
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "scene_names", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(0);
+      impl* rt = current();
+      py_newlist(py_retval());
+      py_Ref list = py_pushtmp();
+      py_assign(list, py_retval());
+      if (rt->svc.scenes) {
+        rt->svc.scenes->for_each_scene([&](key_t name, scene&) {
+          py_Ref s = py_pushtmp();
+          py_newstr(s, key_name(name).c_str());
+          py_list_append(list, s);
+          py_pop();
+        });
+      }
+      py_assign(py_retval(), list);
+      py_pop();
+      return true;
+    });
+    py_bindfunc(m, "manager", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      std::string n = py_tostr(py_arg(0));
+      dynamic_ptr mgr = n == "audio" ? rt->svc.audio
+                        : n == "input" ? rt->svc.input
+                        : n == "nav" ? rt->svc.nav
+                        : n == "physics" ? rt->svc.physics
+                        : n == "animation" ? rt->svc.animation
+                        : n == "assets" ? dynamic_ptr{std::static_pointer_cast<dynamic>(rt->svc.assets)}
+                                        : dynamic_ptr{nullptr};
+      script_bridge::push_ref(py_retval(), mgr);
+      return true;
+    });
+    py_bindfunc(m, "storage_write", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      std::string text = py_tostr(py_arg(0));
+      auto cap = static_cast<std::size_t>(std::max(1, config::get_as<int32_t>("scripting.storage_kb", 1024))) * 1024;
+      if (text.size() > cap)
+        return RuntimeError("save data exceeds the %d KiB storage limit", static_cast<int>(cap / 1024));
+      if (rt->svc.resource_dir.empty())
+        return RuntimeError("no session storage directory");
+      std::error_code ec;
+      std::filesystem::create_directories(rt->storage_path().parent_path(), ec);
+      std::ofstream out(rt->storage_path(), std::ios::binary | std::ios::trunc);
+      out << text;
+      if (!out)
+        return RuntimeError("could not write save data");
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "net_request", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(4);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      PY_CHECK_ARG_TYPE(1, tp_str);
+      impl* rt = current();
+      std::string method = py_tostr(py_arg(0));
+      std::string url = py_tostr(py_arg(1));
+      std::string host = url_host(url);
+      auto allowed = split_hosts(config::get_as<std::string>("scripting.net.allowed_hosts", ""));
+      if (host.empty() || std::find(allowed.begin(), allowed.end(), host) == allowed.end())
+        return py_exception(tp_PermissionError, "network access to '%s' is not allowed (scripting.net.allowed_hosts)",
+                            host.c_str());
+      if (method != "GET")
+        return py_exception(tp_NotImplementedError, "only GET requests are supported");
+      if (!py_callable(py_arg(3)))
+        return TypeError("on_done must be callable");
+      if (rt->requests.size() >= 16)
+        return RuntimeError("too many concurrent network requests");
+      // The calling instance owns the callback (faulted on error).
+      std::uint32_t owner = rt->current_instance;
+      pending_request req;
+      req.inst = owner;
+      req.callback = rt->retain(py_arg(3));
+      req.result = std::async(std::launch::async, [url] { return wish::net::http_get(url, 1 << 20, 10000); });
+      rt->requests.push_back(std::move(req));
+      py_newnone(py_retval());
+      return true;
+    });
+  }
+
+  static bool find_objects_impl(int argc, py_StackRef argv, bool first, int mode) {
+    PY_CHECK_ARGC(2);
+    PY_CHECK_ARG_TYPE(0, tp_str);
+    impl* rt = current();
+    std::string needle = py_tostr(py_arg(0));
+    std::optional<key_t> scene_filter;
+    if (!py_isnone(py_arg(1))) {
+      scene_filter = scene_arg(rt, py_arg(1), nullptr);
+      if (!scene_filter)
+        return ValueError("unknown scene");
+    }
+    py_newlist(py_retval());
+    py_Ref list = py_pushtmp();
+    py_assign(list, py_retval());
+    for (std::uint32_t id : rt->object_order) {
+      auto it = rt->objects.find(id);
+      if (it == rt->objects.end())
+        continue;
+      if (scene_filter && it->second.scene.id != scene_filter->id)
+        continue;
+      auto o = it->second.obj.lock();
+      if (!o)
+        continue;
+      bool match = false;
+      if (mode == 0) {
+        match = o->get_as<std::string>("name"_key) == needle;
+      } else if (mode == 1) {
+        std::string tags = "," + o->get_as<std::string>("tags"_key) + ",";
+        tags.erase(std::remove(tags.begin(), tags.end(), ' '), tags.end());
+        match = tags.find("," + needle + ",") != std::string::npos;
+      } else {
+        auto* comps = o->findField<dynamic_ptr>("components"_key);
+        match = comps && *comps && (*comps)->findField(key_t{needle}) != nullptr;
+      }
+      if (!match)
+        continue;
+      py_Ref r = py_pushtmp();
+      script_bridge::push_object_ref(r, id);
+      if (first) {
+        py_assign(py_retval(), r);
+        py_shrink(2);
+        return true;
+      }
+      py_list_append(list, r);
+      py_pop();
+    }
+    if (first)
+      py_newnone(py_retval());
+    else
+      py_assign(py_retval(), list);
+    py_pop();
+    return true;
+  }
+
+  /// Layer to attach new top-level objects to.
+  layer* target_layer(scene& sc, const std::string& wanted) {
+    layer* chosen = nullptr;
+    sc.for_each_layer_ordered([&](key_t name, layer& lyr) {
+      if (chosen && wanted.empty())
+        return;
+      if (wanted.empty() || key_name(name) == wanted)
+        chosen = &lyr;
+    });
+    return chosen;
+  }
+
+  void attach_new_object(const std::shared_ptr<object>& obj, object* parent, layer* lyr, key_t scene_name) {
+    key_t entry{obj->get_as<std::string>("name"_key) + "#" + std::to_string(obj->id().id)};
+    dynamic_ptr as_dyn{std::static_pointer_cast<dynamic>(obj)};
+    if (parent != nullptr) {
+      parent->add_child(entry, as_dyn);
+      auto ud = std::dynamic_pointer_cast<object_parent>(parent->getUserdata());
+      if (ud && ud->owning_layer) {
+        ud->owning_layer->link_objects();
+        ud->owning_layer->mark_dirty(*obj);
+      }
+    } else {
+      lyr->add_object(entry, as_dyn);
+      lyr->mark_dirty(*obj);
+    }
+    std::vector<desired_slot> ignored;
+    walk_object(as_dyn, scene_name, ignored);
+    if (svc.scenes)
+      if (auto sc = svc.scenes->find(scene_name))
+        sc->reindex_objects();
+  }
+
+  bool spawn(int argc, py_StackRef argv) {
+    PY_CHECK_ARGC(6);
+    PY_CHECK_ARG_TYPE(0, tp_str);
+    if (!py_isdict(py_arg(2)))
+      return TypeError("components must be a dict of class name -> dict of fields");
+    // Parent / scene / layer.
+    object* parent = nullptr;
+    key_t scene_name{0U};
+    if (!py_isnone(py_arg(3))) {
+      dynamic_ptr p = script_bridge::ref_target(py_arg(3));
+      parent = dynamic_cast<object*>(p.get());
+      if (parent == nullptr)
+        return TypeError("parent must be a live object");
+      scene_name = objects[parent->id().id].scene;
+    } else {
+      auto s = scene_arg(this, py_arg(4), nullptr);
+      scene_name = s ? *s : current_scene;
+    }
+    scene_ptr sc = svc.scenes ? svc.scenes->find(scene_name) : nullptr;
+    if (!sc)
+      return ValueError("spawn(): unknown scene");
+    layer* lyr = nullptr;
+    if (parent == nullptr) {
+      lyr = target_layer(*sc, py_isstr(py_arg(5)) ? py_tostr(py_arg(5)) : "");
+      if (lyr == nullptr)
+        return ValueError("spawn(): the scene has no such layer");
+    }
+    auto obj = object::create(py_tostr(py_arg(0)));
+    // Components.
+    struct ctx_t {
+      object* obj;
+      bool ok;
+    } ctx{obj.get(), true};
+    bool ok = py_dict_apply(
+        py_arg(2),
+        [](py_Ref k, py_Ref v, void* c) -> bool {
+          auto* cx = static_cast<ctx_t*>(c);
+          if (!py_isstr(k) || !py_isdict(v)) {
+            cx->ok = false;
+            return TypeError("components: expected {'ClassName': {field: value}}");
+          }
+          key_t klass{std::string{py_tostr(k)}};
+          dynamic_ptr comp = dynamic::create_instance(key_t{"genie"}, klass);
+          if (!comp || dynamic_cast<component*>(comp.get()) == nullptr) {
+            cx->ok = false;
+            return ValueError("unknown component class '%s'", py_tostr(k));
+          }
+          struct fctx_t {
+            dynamic* comp;
+          } fctx{comp.get()};
+          bool fok = py_dict_apply(
+              v,
+              [](py_Ref fk, py_Ref fv, void* fc) -> bool {
+                auto* f = static_cast<fctx_t*>(fc);
+                if (!py_isstr(fk))
+                  return TypeError("field names must be str");
+                key_t name{std::string{py_tostr(fk)}};
+                if (!script_bridge::field_readable(*f->comp, name))
+                  return py_exception(tp_AttributeError, "'%s' is not a script-visible field", py_tostr(fk));
+                field* existing = f->comp->findField(name);
+                field converted;
+                if (!script_bridge::from_python(fv, converted, existing))
+                  return false;
+                (*f->comp)[name] = std::move(converted);
+                return true;
+              },
+              &fctx);
+          if (!fok) {
+            cx->ok = false;
+            return false;
+          }
+          cx->obj->set_component(klass, comp);
+          return true;
+        },
+        &ctx);
+    if (!ok || !ctx.ok)
+      return false;
+    if (!py_isnone(py_arg(1))) {
+      if (!py_istype(py_arg(1), tp_vec2))
+        return TypeError("at must be a vec2");
+      c11_vec2 at = py_tovec2(py_arg(1));
+      auto* pose = dynamic_cast<pose_component*>(obj->find_component(key_t{"PoseComponent"}));
+      if (pose == nullptr) {
+        auto p = dynamic::instantiate<pose_component>(key_t{"genie"}, key_t{"PoseComponent"});
+        obj->set_component(key_t{"PoseComponent"}, dynamic_ptr{std::static_pointer_cast<dynamic>(p)});
+        pose = p.get();
+      }
+      pose->set_position(at.data[0], at.data[1]);
+    }
+    attach_new_object(obj, parent, lyr, scene_name);
+    script_bridge::push_object_ref(py_retval(), obj->id().id);
+    return true;
+  }
+
+  /// A clone shares its components' owner back-pointers with the original
+  /// until they are re-attached.
+  static void relink_components(object& obj) {
+    if (auto* comps = obj.findField<dynamic_ptr>("components"_key); comps && *comps) {
+      std::vector<std::pair<key_t, dynamic_ptr>> all;
+      (*comps)->forEach([&](key_t k, const field& f) {
+        if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>())
+          all.emplace_back(k, f.as<dynamic_ptr>());
+      });
+      for (auto& [k, c] : all)
+        obj.set_component(k, c);
+    }
+    if (auto* children = obj.findField<dynamic_ptr>("children"_key); children && *children) {
+      (*children)->forEach([&](key_t, const field& f) {
+        if (f.is<dynamic_ptr>())
+          if (auto* c = dynamic_cast<object*>(f.as<dynamic_ptr>().get()))
+            relink_components(*c);
+      });
+    }
+  }
+
+  static void fresh_ids(object& obj) {
+    obj["id"_key] = rmi::shared::generate_id();
+    if (auto* children = obj.findField<dynamic_ptr>("children"_key); children && *children) {
+      (*children)->forEach([&](key_t, const field& f) {
+        if (f.is<dynamic_ptr>())
+          if (auto* c = dynamic_cast<object*>(f.as<dynamic_ptr>().get()))
+            fresh_ids(*c);
+      });
+    }
+  }
+
+  bool clone(int argc, py_StackRef argv) {
+    PY_CHECK_ARGC(4);
+    dynamic_ptr src = script_bridge::ref_target(py_arg(0));
+    auto* original = dynamic_cast<object*>(src.get());
+    if (original == nullptr)
+      return TypeError("clone() takes a live object");
+    auto copy = std::dynamic_pointer_cast<object>(std::shared_ptr<dynamic>(original->clone_ptr()));
+    if (!copy)
+      return RuntimeError("clone failed");
+    fresh_ids(*copy);
+    relink_components(*copy);
+    if (py_isstr(py_arg(1)))
+      (*copy)["name"_key] = std::string{py_tostr(py_arg(1))};
+    link_parents(*copy);
+    key_t scene_name = objects[original->id().id].scene;
+    object* parent = nullptr;
+    layer* lyr = nullptr;
+    if (!py_isnone(py_arg(3))) {
+      parent = dynamic_cast<object*>(script_bridge::ref_target(py_arg(3)).get());
+      if (parent == nullptr)
+        return TypeError("parent must be a live object");
+    } else {
+      auto ud = std::dynamic_pointer_cast<object_parent>(original->getUserdata());
+      parent = ud ? ud->parent : nullptr;
+      lyr = ud ? ud->owning_layer : nullptr;
+      if (parent == nullptr && lyr == nullptr)
+        return RuntimeError("clone(): the original is not attached to a scene");
+    }
+    if (!py_isnone(py_arg(2))) {
+      if (!py_istype(py_arg(2), tp_vec2))
+        return TypeError("at must be a vec2");
+      c11_vec2 at = py_tovec2(py_arg(2));
+      if (auto* pose = dynamic_cast<pose_component*>(copy->find_component(key_t{"PoseComponent"})))
+        pose->set_position(at.data[0], at.data[1]);
+    }
+    attach_new_object(copy, parent, lyr, scene_name);
+    script_bridge::push_object_ref(py_retval(), copy->id().id);
+    return true;
+  }
+
+  void deliver_subscription(std::int64_t fn, std::uint32_t inst_key, const event& e) {
+    std::lock_guard lock(mutex);
+    auto inst = by_key.count(inst_key) ? by_key[inst_key].lock() : nullptr;
+    if (!inst || inst->state != inst_state::ok || !vm || !budget_ok())
+      return;
+    script_vm::entry en(*vm);
+    stack_mark mark;
+    py_Ref f = py_pushtmp();
+    if (!fetch(fn, f)) {
+      py_pop();
+      return;
+    }
+    py_Ref ev = py_pushtmp();
+    py_newdict(ev);
+    py_Ref tmp = py_pushtmp();
+    py_newstr(tmp, key_name(e.channel).c_str());
+    py_dict_setitem_by_str(ev, "channel", tmp);
+    if (e.source_id.id != 0 && objects.count(e.source_id.id))
+      script_bridge::push_object_ref(tmp, e.source_id.id);
+    else
+      py_newnone(tmp);
+    py_dict_setitem_by_str(ev, "source", tmp);
+    push_dynamic_as_dict(tmp, e.params.get());
+    py_dict_setitem_by_str(ev, "params", tmp);
+    py_pop();
+    caller_scope caller(*this, *inst);
+    if (!py_call(f, 1, ev)) {
+      script_result r = en.take_error();
+      fault(*inst, r.error);
+      return;
+    }
+    py_shrink(2);
+  }
+};
+
+// ── script_runtime ───────────────────────────────────────────────────────────
+
+script_runtime::script_runtime(script_services services, script_limits limits)
+    : impl_(std::make_shared<impl>(std::move(services), limits)) {
+  impl_->subscribe_routes();
+}
+
+script_runtime::~script_runtime() {
+  impl_->shutdown();
+}
+
+void script_runtime::tick(float dt) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->tick(dt);
+}
+
+void script_runtime::late_tick(float dt) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->late_tick(dt);
+}
+
+void script_runtime::clear() {
+  std::lock_guard lock(impl_->mutex);
+  impl_->destroy_all(/*call_callbacks=*/true);
+}
+
+void script_runtime::queue_message(std::uint32_t object_id, std::string name, dynamic_ptr params) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->messages.push_back({object_id, std::move(name), std::move(params), -1});
+}
+
+void script_runtime::queue_call(std::uint32_t object_id, int32_t slot, std::string method, dynamic_ptr params) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->messages.push_back({object_id, std::move(method), std::move(params), std::max(0, slot)});
+}
+
+std::vector<script_slot_status> script_runtime::status() {
+  std::lock_guard lock(impl_->mutex);
+  std::vector<script_slot_status> out;
+  for (auto& [k, inst] : impl_->instances) {
+    script_slot_status s;
+    s.scene = key_name(inst->scene);
+    s.object_id = inst->object_id;
+    s.object_name = inst->object_name;
+    s.slot = inst->slot;
+    s.script = inst->script;
+    s.class_name = inst->cls ? inst->cls->name : inst->class_name;
+    s.state = inst->state == impl::inst_state::ok ? (inst->enabled ? "ok" : "disabled")
+              : inst->state == impl::inst_state::compile_error ? "compile_error"
+                                                               : "faulted";
+    s.error = inst->error;
+    out.push_back(std::move(s));
+  }
+  return out;
+}
+
+std::size_t script_runtime::instance_count() {
+  std::lock_guard lock(impl_->mutex);
+  return impl_->instances.size();
+}
+
+dynamic_ptr script_runtime::script_state(std::uint32_t object_id, int32_t slot) {
+  std::lock_guard lock(impl_->mutex);
+  for (auto& [k, inst] : impl_->instances) {
+    if (inst->object_id == object_id && inst->slot == slot)
+      return inst->snapshot ? dynamic_ptr{std::make_shared<dynamic>(inst->snapshot->clone())} : dynamic_ptr{nullptr};
+  }
+  return dynamic_ptr{nullptr};
+}
+
+dynamic_ptr script_runtime::param_schema(const std::string& script, const std::string& class_name, std::string* error) {
+  std::lock_guard lock(impl_->mutex);
+  if (!impl_->ensure_vm()) {
+    if (error)
+      *error = "scripting is unavailable in this session";
+    return dynamic_ptr{nullptr};
+  }
+  std::string err;
+  bool pending = false;
+  auto mod = impl_->module_for(script, &err, &pending);
+  if (!mod || !mod->ok) {
+    if (error)
+      *error = pending ? "script is still loading" : (err.empty() && mod ? mod->error : err);
+    return dynamic_ptr{nullptr};
+  }
+  auto cls = impl_->class_for(*mod, class_name, &err);
+  if (!cls) {
+    if (error)
+      *error = err;
+    return dynamic_ptr{nullptr};
+  }
+  auto schema = std::make_shared<dynamic>();
+  auto kinds = std::make_shared<dynamic>();
+  for (const auto& p : cls->params) {
+    field f = p.default_value;
+    f.addAttribute(attr<DisplayName>(p.name));
+    (*schema)[key_t{p.name}] = std::move(f);
+    (*kinds)[key_t{p.name}] = p.kind;
+  }
+  (*schema)["__kind"_key] = dynamic_ptr{kinds};
+  return dynamic_ptr{schema};
+}
+
+void script_runtime::reload(const std::string& script) {
+  std::lock_guard lock(impl_->mutex);
+  if (script.empty())
+    impl_->reload_all = true;
+  else
+    impl_->pending_reload.insert(script);
+}
+
+std::shared_ptr<script_vm> script_runtime::vm() {
+  std::lock_guard lock(impl_->mutex);
+  return impl_->vm;
+}
+
+} // namespace bdg::genie

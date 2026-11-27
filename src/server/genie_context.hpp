@@ -16,6 +16,7 @@
 #include "src/particle/particle_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scripting/coroutine_manager.hpp"
+#include "src/scripting/script_manager.hpp"
 #include "src/server/scene_manager.hpp"
 
 #ifdef GENIE_VIDEO_ENABLED
@@ -140,6 +141,10 @@ class context : public wish::context {
   /// `nav_manager`/`input_manager`/`animation_manager`. Resumes every
   /// running `genie::coroutine` -- see spec/15_coroutines/DESIGN.md.
   coroutine_manager_ptr coroutine_manager;
+
+  /// Session-scoped singleton: runs every `ScriptComponent` slot's
+  /// sandboxed Python script -- see spec/23_scripting/DESIGN.md.
+  script_manager_ptr script_manager;
 
   /// @brief Whether the per-frame simulation (input, coroutines, animation,
   ///        particles, video, physics, navigation) advances -- editor play

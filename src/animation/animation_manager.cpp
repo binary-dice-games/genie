@@ -3,6 +3,7 @@
 /// @brief Registers and implements the per-session animation playback
 ///        driver.
 #include "src/animation/animation_manager.hpp"
+#include "src/scripting/script_attributes.hpp"
 
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/layer.hpp"
@@ -205,6 +206,8 @@ void register_animation_manager() {
             return result;
           },
           attr<DisplayName>("current_frame_image_name"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"object_id:key"}),
           attr<Description>("Atlas image name of the frame currently displayed for an object's "
                             "animated_mesh_component, as of the most recent tick(). Params: "
                             "\"object_id\" (key_t). Returns \"value\" (string), empty if not tracked or "

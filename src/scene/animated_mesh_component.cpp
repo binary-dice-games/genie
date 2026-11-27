@@ -3,6 +3,7 @@
 /// @brief Registers the AnimatedMeshComponent prototype and implements its
 ///        cached atlas resolution.
 #include "src/scene/animated_mesh_component.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
 
@@ -47,6 +48,7 @@ color4 animated_mesh_component::color() const {
 
 void register_animated_mesh_component() {
   auto proto = dynamic_ptr{"AnimatedMeshComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("anim"));
   proto->addField(
       "image"_rkey,
       field{

@@ -2,6 +2,7 @@
 /// @file nav_manager.cpp
 /// @brief Registers and implements the per-session navigation-mesh driver.
 #include "src/navigation/nav_manager.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/scene/ref_param.hpp"
 
 #include "src/scene/layer.hpp"
@@ -374,6 +375,8 @@ void register_nav_manager() {
             return result;
           },
           attr<DisplayName>("find_path"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"scene", "start_x:float", "start_y:float", "end_x:float", "end_y:float"}),
           attr<Description>("Finds a cost-weighted path between two arbitrary world points in a "
                             "scene's already-baked grid. Params: \"scene\" (object), \"start_x\"/"
                             "\"start_y\" (float), \"end_x\"/\"end_y\" (float), \"allow_flight\" (bool, "

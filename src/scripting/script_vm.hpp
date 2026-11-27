@@ -1,0 +1,188 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file script_vm.hpp
+ * @brief genie::script_vm -- one sandboxed PocketPy interpreter per session
+ *        (spec/23_scripting/DESIGN.md sections 3.3, 5 and 10).
+ *
+ * This header exposes no PocketPy types: only script_vm.cpp and the
+ * `*_pocketpy.cpp` sources include `pocketpy.h`.
+ */
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace bdg::genie {
+
+/// @brief Resource limits for one VM (DESIGN 5.5). Read from
+///        `genie::config` (`scripting.*`) by from_config().
+struct script_limits {
+  int callback_ms = 20;                     ///< CPU budget per VM entry.
+  int frame_ms = 50;                        ///< Budget per frame for the whole VM.
+  std::int64_t heap_bytes = 64ll << 20;     ///< Soft heap cap.
+  int max_coroutines = 64;                  ///< Live coroutines per instance.
+  int max_subscriptions = 64;               ///< Event subscriptions per instance.
+  std::size_t max_source_bytes = 1u << 20;  ///< Largest accepted script source.
+
+  /// @brief Limits from `scripting.callback_ms`, `scripting.frame_ms`,
+  ///        `scripting.heap_mb`, ... falling back to the defaults above.
+  static script_limits from_config();
+};
+
+/// @brief Error raised for VM-level failures (no free VM slot, ...).
+class script_error : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+/// @brief Outcome of one VM entry: success, or a formatted Python error.
+struct script_result {
+  bool ok = true;
+  bool timed_out = false;  ///< The CPU budget was exceeded.
+  std::string error;       ///< Traceback text when `!ok`.
+
+  explicit operator bool() const {
+    return ok;
+  }
+};
+
+/**
+ * @brief A sandboxed PocketPy VM (DESIGN 5).
+ *
+ * Creating one scrubs the VM to the module/built-in allowlists, installs the
+ * script-asset-only import hook and the watchdog trace hook, and sets the
+ * heap cap. PocketPy's current VM is process-global, so every operation
+ * goes through an `entry`, which takes a process-wide recursive lock and
+ * switches to this VM. In genie that is always the render thread
+ * (DESIGN 10); the lock makes other callers (tests, the asset toolchain)
+ * safe too.
+ */
+class script_vm {
+ public:
+  /// @brief Resolves a dotted module path (`enemies.common`) to its source,
+  ///        or `nullopt` if no such script asset exists (DESIGN 5.3). A
+  ///        package `pkg` is probed as `pkg.__init__`; return an empty string
+  ///        to make `pkg` an (empty) package.
+  using import_resolver = std::function<std::optional<std::string>(const std::string& dotted_path)>;
+  /// @brief Receives each line a script prints (without the newline).
+  using print_sink = std::function<void(std::string_view line)>;
+
+  /**
+   * @brief Create and sandbox a new VM.
+   * @throws script_error if all 15 usable VM slots are taken (DESIGN 10).
+   */
+  static std::shared_ptr<script_vm> create(const script_limits& limits = {},
+                                           import_resolver resolver = {});
+
+  ~script_vm();
+  script_vm(const script_vm&) = delete;
+  script_vm& operator=(const script_vm&) = delete;
+
+  /// @brief PocketPy VM index (1-15).
+  int index() const {
+    return index_;
+  }
+  const script_limits& limits() const {
+    return limits_;
+  }
+
+  void set_import_resolver(import_resolver resolver);
+  void set_print_sink(print_sink sink);
+
+  /**
+   * @brief Execute @p source in module @p module (created on first use).
+   * @param filename Shown in tracebacks.
+   */
+  script_result exec(std::string_view source, std::string_view filename, std::string_view module = "__main__");
+
+  /**
+   * @brief Evaluate @p expr in @p module and return `str()` of the result
+   *        in @p out. Mostly a test helper.
+   */
+  script_result eval_str(std::string_view expr, std::string& out, std::string_view module = "__main__");
+
+  /**
+   * @brief Compile @p source without running it (syntax check, used by the
+   *        `"script"` asset toolchain).
+   */
+  script_result compile_check(std::string_view source, std::string_view filename);
+
+  /// @brief Bytes currently allocated by this VM.
+  std::int64_t heap_bytes() const;
+  /// @brief True once the heap cap was exceeded (sticky until reset_heap_flag()).
+  bool heap_cap_hit() const;
+  /// @brief Collect garbage and re-arm the heap cap after a breach.
+  void reset_heap_flag();
+  /// @brief Run the garbage collector; returns objects freed.
+  int collect_garbage();
+
+  /// @brief Reset the per-frame CPU budget. Called once per tick.
+  void begin_frame();
+  /// @brief Remaining per-frame budget in milliseconds.
+  double frame_budget_remaining_ms() const;
+  bool frame_budget_exhausted() const {
+    return frame_budget_remaining_ms() <= 0.0;
+  }
+
+  /// @brief Sorted names of every built-in (sandbox snapshot test).
+  std::vector<std::string> builtin_names();
+  /// @brief Sorted paths of every registered module, with "(empty)" appended
+  ///        to the ones the scrub emptied (sandbox snapshot test).
+  std::vector<std::string> module_names();
+
+  /// @brief Module allowlist (DESIGN 5.2).
+  static const std::vector<std::string>& allowed_modules();
+
+  /**
+   * @brief RAII VM entry: process-wide lock, VM switch, and (for the
+   *        outermost entry) the watchdog deadline -- the smaller of the
+   *        per-callback budget and the remaining frame budget.
+   *
+   * Code inside an entry may call the PocketPy C API directly. Nested
+   * entries share the outer deadline.
+   */
+  class entry {
+   public:
+    explicit entry(script_vm& vm);
+    ~entry();
+    entry(const entry&) = delete;
+    entry& operator=(const entry&) = delete;
+
+    script_vm& vm() {
+      return vm_;
+    }
+    /**
+     * @brief Convert the pending Python exception into a failed result and
+     *        clear it. Call right after a PocketPy call returned false.
+     */
+    script_result take_error();
+
+   private:
+    script_vm& vm_;
+    int previous_vm_;
+    bool outermost_;
+  };
+
+ private:
+  script_vm(int index, const script_limits& limits);
+  void initialize();
+
+  int index_;
+  script_limits limits_;
+  import_resolver resolver_;
+  print_sink print_;
+  std::string print_buffer_;
+  double frame_used_ms_ = 0.0;
+  int depth_ = 0;
+  std::int64_t entry_start_ns_ = 0;
+
+  friend struct script_vm_hooks;
+};
+
+} // namespace bdg::genie
