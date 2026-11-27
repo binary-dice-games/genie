@@ -75,6 +75,7 @@ DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu, sdl3_gl, or we
 // Separate from the RMI transport (in-memory here, so it has no address) --
 // this is the web renderer's own HTTP/WebSocket endpoint (see wish's
 // src/web/DESIGN.md), an unrelated concept.
+DEFINE_bool(game, false, "Run as the player: only the in-game view (GameShell), no editor panels");
 DEFINE_int32(web_port, 8080, "HTTP/WebSocket port for --renderer web_deferred");
 DEFINE_string(web_bind, "127.0.0.1", "Bind address for --renderer web_deferred (localhost-only by default)");
 // MCP server for AI agents (spec/22_mcp_server/DESIGN.md). Off unless a port is set.
@@ -180,6 +181,7 @@ int run_in_browser() {
           app->transport.connect(), GENIE_RESOURCES_DIR, [app] {
             return app->server->should_quit();
           }};
+      client.set_game_mode(FLAGS_game);
       client.run();
     } catch (const std::exception& e) {
       std::cerr << "[genie] error: " << e.what() << "\n";
@@ -258,6 +260,7 @@ int main(int argc, char** argv) {
         transport.connect(), GENIE_RESOURCES_DIR, [&server] {
           return server.should_quit();
         }};
+    client.set_game_mode(FLAGS_game);
     client.run();
   } catch (const std::exception& e) {
     std::cerr << "[genie] error: " << e.what() << "\n";

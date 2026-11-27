@@ -25,6 +25,9 @@
 #include <iterator>
 #include <set>
 #include <map>
+#include <mutex>
+#include <thread>
+#include <atomic>
 #include <system_error>
 #include <unordered_set>
 
@@ -192,10 +195,12 @@ constexpr const char* kAssetWindowLayout = R"({
             "search": { "type": "InputText", "label": "##search", "hint": "Search", "width": 180, "order": 7 }
           }
         },
+        "progress": { "type": "ProgressBar", "label": "", "value": 0.0, "width": -1,
+                      "visible": false, "order": 1 },
         "body": {
           "type": "Splitter",
           "height": -1,
-          "order": 1,
+          "order": 2,
           "children": {
             "folders": { "type": "VerticalLayout", "scroll": true, "width": 180, "order": 0 },
             "files": {
@@ -210,6 +215,14 @@ constexpr const char* kAssetWindowLayout = R"({
 })";
 
 } // namespace
+
+struct asset_window::rebuild_job {
+  std::mutex mtx;                 ///< Guards `window` against ~asset_window().
+  asset_window* window = nullptr; ///< Null once the window is destroyed.
+  wish::sync_context_ptr sync;
+  size_t expected = 0;
+  std::atomic<bool> done{false};
+};
 
 // ── asset_window ─────────────────────────────────────────────────────────────
 
@@ -246,6 +259,7 @@ void asset_window::on_init() {
     btn_explorer_id_ = wish_id_of(e);
     (*e)["icon"_key] = wish_icon("folder_open");
   });
+  tree.with("vbox.progress", [&](const auto& e) { progress_ptr_ = e; });
   tree.with("vbox.toolbar.crumbs", [&](const auto& e) { crumbs_ptr_ = e; });
   tree.with("vbox.toolbar.search", [&](const auto& e) { search_id_ = wish_id_of(e); });
   tree.with("vbox.toolbar.size", [&](const auto& e) { size_id_ = wish_id_of(e); });
@@ -521,24 +535,122 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
     filter = " --only_dir=\"" + current_folder_ + "\"";
   }
 
-  const auto log_file = std::filesystem::temp_directory_path() / "genie_rebuild.log";
+  if (rebuild_running()) {
+    log_warning(kLogAssets, "rebuild: one is already running");
+    return;
+  }
+
+  // Rough size of the job, for the progress bar (0 = unknown, shown as 0%
+  // until done). Each baked asset prints one line.
+  size_t expected = 0;
+  {
+    std::error_code ec;
+    std::filesystem::path root = source;
+    if (scope == rebuild_scope::folder && !current_folder_.empty())
+      root = source / current_folder_;
+    if (scope == rebuild_scope::selected) {
+      expected = 1;
+    } else if (scope != rebuild_scope::type) {
+      for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+        if (it->path().extension() == ".meta")
+          ++expected;
+    }
+  }
+
   std::string cmd = "\"" + processor.string() + "\" --assets_dir=\"" + source.string() + "\" --output_dir=\"" +
-      gs.resource_dir.string() + "\" --force" + filter + " > \"" + log_file.string() + "\" 2>&1";
+      gs.resource_dir.string() + "\" --force" + filter + " 2>&1";
 #ifdef _WIN32
   cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
 #endif
-  const int rc = std::system(cmd.c_str());
-  {
-    std::ifstream in(log_file);
-    for (std::string line; std::getline(in, line);)
-      (rc == 0 ? log_info : log_error)(kLogAssets, line);
-  }
-  log_info(kLogAssets, rc == 0 ? "asset rebuild finished" : "asset rebuild failed");
 
-  gs.asset_manager->reload_all();
-  refresh_from_disk(gs);
-  if (gs.event_manager)
-    gs.event_manager->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+  auto job = std::make_shared<rebuild_job>();
+  job->window = this;
+  job->sync = sync_ctx_;
+  job->expected = expected;
+  job_ = job;
+  if (progress_ptr_) {
+    (*progress_ptr_)["value"_key] = 0.0f;
+    (*progress_ptr_)["label"_key] = std::string{"Rebuilding assets..."};
+    (*progress_ptr_)["visible"_key] = true;
+  }
+  log_info(kLogAssets, "asset rebuild started");
+
+  std::thread([job, cmd]() {
+    int rc = -1;
+#ifdef _WIN32
+    FILE* pipe = _popen(cmd.c_str(), "r");
+#else
+    FILE* pipe = popen(cmd.c_str(), "r");
+#endif
+    size_t baked = 0;
+    if (pipe) {
+      std::string line;
+      int ch;
+      auto flush_line = [&] {
+        if (line.empty())
+          return;
+        const bool failed = line.find("FAILED") != std::string::npos;
+        (failed ? log_error : log_info)(kLogAssets, line);
+        if (line.find("] baked ") != std::string::npos)
+          ++baked;
+        line.clear();
+        auto sess = wish::context_wlock{*job->sync};
+        dispatch_scope scope{*sess};
+        std::lock_guard<std::mutex> lock(job->mtx);
+        if (job->window && job->window->progress_ptr_ && job->expected > 0)
+          (*job->window->progress_ptr_)["value"_key] =
+              std::min(0.95f, static_cast<float>(baked) / static_cast<float>(job->expected));
+      };
+      while ((ch = std::fgetc(pipe)) != EOF) {
+        if (ch == 10 || ch == 13)
+          flush_line();
+        else
+          line.push_back(static_cast<char>(ch));
+      }
+      flush_line();
+#ifdef _WIN32
+      rc = _pclose(pipe);
+#else
+      rc = pclose(pipe);
+#endif
+    } else {
+      log_error(kLogAssets, "rebuild: could not start the asset processor");
+    }
+
+    // Finish on the UI side: reload the assets and rescan, under the session
+    // lock; skipped if the window went away meanwhile.
+    auto sess = wish::context_wlock{*job->sync};
+    dispatch_scope scope{*sess};
+    std::lock_guard<std::mutex> lock(job->mtx);
+    auto& gs = static_cast<context&>(*sess);
+    log_info(kLogAssets, rc == 0 ? "asset rebuild finished" : "asset rebuild failed");
+    if (job->window) {
+      auto* w = job->window;
+      if (w->progress_ptr_) {
+        (*w->progress_ptr_)["value"_key] = 1.0f;
+        (*w->progress_ptr_)["visible"_key] = false;
+      }
+      if (gs.asset_manager)
+        gs.asset_manager->reload_all();
+      w->refresh_from_disk(gs);
+      if (gs.event_manager)
+        gs.event_manager->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+      w->job_.reset();
+    }
+    job->done = true;
+  }).detach();
+}
+
+bool asset_window::rebuild_running() const {
+  return job_ && !job_->done;
+}
+
+asset_window::~asset_window() {
+  // The detached worker may outlive the window: cut its pointer back first.
+  if (job_) {
+    std::lock_guard<std::mutex> lock(job_->mtx);
+    job_->window = nullptr;
+  }
 }
 
 void asset_window::create_material(context& gs) {

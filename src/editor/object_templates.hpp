@@ -1,0 +1,80 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file object_templates.hpp
+ * @brief Data-driven "Create" templates: named recipes (an object class plus
+ *        components with field values) loaded from JSON through bison.
+ *
+ * The built-in set (light, mesh, text, sound emitter, ...) is compiled in;
+ * `<resource_dir>/editor/object_templates.json`, when present, replaces it.
+ * Format:
+ * @code
+ * { "templates": [
+ *   { "name": "Point Light", "category": "Lighting", "icon": "light",
+ *     "object_class": "Object",
+ *     "components": [
+ *       { "class": "PoseComponent", "fields": { "position": [0, 0] } },
+ *       { "class": "LightComponent", "fields": { "light_type": "Point" } } ] } ] }
+ * @endcode
+ * Field values follow each field's registered type: numbers, booleans,
+ * strings, arrays of numbers, enum labels (`"Point"`), key names and
+ * `"#RRGGBB[AA]"` colors. Unknown classes/fields are skipped with a warning.
+ */
+#pragma once
+
+#include "src/bison/bison_object.hpp"
+#include "src/editor/editor_command.hpp"
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace bdg::genie {
+
+class context;
+
+/// @brief One loaded creation recipe.
+struct object_template {
+  std::string name;         ///< Menu label and the new object's base name.
+  std::string category;     ///< Menu group.
+  std::string icon;         ///< `genie_icon()` name; empty = the object icon.
+  bison::key_t object_class;///< Object class to instantiate (default "Object").
+  bison::dynamic_ptr spec;  ///< The template's JSON node (read-only).
+};
+
+/// @brief The built-in templates JSON document.
+const std::string& builtin_object_templates_json();
+
+/// @brief Parse @p json_text into templates.
+/// @return The templates; empty (and a logged warning) if it is malformed.
+std::vector<object_template> parse_object_templates(const std::string& json_text);
+
+/// @brief Load `<resource_dir>/editor/object_templates.json` if it exists and
+///        parses to at least one template, else the built-in set.
+std::vector<object_template> load_object_templates(const std::filesystem::path& resource_dir);
+
+/// @brief One entry of a Create menu.
+struct create_choice {
+  std::string label;
+  std::string icon; ///< Sandbox icon path.
+  object_template tmpl;
+};
+
+/// @brief Every Create menu entry, grouped by category (first-appearance
+///        order): the JSON templates, then one plain entry per registered
+///        `Object` subclass (e.g. script-defined object classes).
+std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_choices(
+    const std::filesystem::path& resource_dir);
+
+/**
+ * @brief Create an object from @p tmpl through the editor's undoable commands.
+ *
+ * Runs inside one undo group (a nested open group is respected: the commands
+ * simply join it).
+ * @return Reference to the created object, or nullopt if the layer/parent
+ *         could not be resolved.
+ */
+std::optional<object_ref> instantiate_object_template(context& gs, const object_template& tmpl,
+    bison::key_t scene_name, bison::key_t parent_layer, std::optional<object_ref> parent_object);
+
+} // namespace bdg::genie

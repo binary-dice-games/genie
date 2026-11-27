@@ -83,6 +83,19 @@ TEST_F(PlayModeTest, AGameWithoutTheEditorAlwaysSimulates) {
   EXPECT_EQ(gs_->editor_manager->current_play_state(*gs_), genie::editor_manager::play_state::playing);
 }
 
+// The render loop only draws while the session is dirty; a running simulation
+// must keep it dirty so frames continue without input.
+TEST_F(PlayModeTest, ASimulatingSessionStaysDirtySoFramesContinue) {
+  gs_->editor_manager->play(*gs_);
+  for (int i = 0; i < 5; ++i) {
+    gs_->dirty.store(0);
+    genie::update_session(renderer_, *gs_);
+    // The render loop decrements right after update_session(): it must still
+    // be positive afterwards for the next frame to be drawn.
+    EXPECT_GE(gs_->dirty.load() - 1, 1) << "frame " << i;
+  }
+}
+
 TEST_F(PlayModeTest, EditModeFreezesThePlayRunsAndStopRestores) {
   gs_->editor_manager->enter_edit_mode(*gs_);
   frames(6);

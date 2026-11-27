@@ -64,6 +64,10 @@ class demo_client : public genie::client {
    */
   void setup();
 
+  /// @brief Build the player (`GameShell`: only the in-game view) instead of
+  ///        the editor workspace. Call before `run()`/`setup()`.
+  void set_game_mode(bool game_mode) { game_mode_ = game_mode; }
+
   /// @brief Lookup name the demo scene is registered under (`"Demo"`).
   static constexpr const char* kSceneName = "Demo";
 
@@ -88,6 +92,7 @@ class demo_client : public genie::client {
   void build_materials();
   void build_scene();
   void build_ui();
+  bool game_mode_ = false;
 
   /// A Text object (pose + TextComponent) in font @p font; returns its id.
   remote_id make_text(const char* name, const char* text, const char* font, float x, float y);

@@ -27,6 +27,8 @@ namespace wish = bdg::wish;
 namespace bison = bdg::bison;
 namespace test = bdg::genie::test;
 
+std::string HierarchyWindowTest_category_path(const bdg::genie::context& ctx, const std::string& root, const char* label);
+
 namespace {
 
 // A "Demo" scene (one empty layer "L") loaded and a HierarchyWindow
@@ -102,9 +104,17 @@ class HierarchyWindowTest : public test::GenieSessionTest {
   // picker" section): the create action fires as a "clicked" event on a
   // specific MenuItem child, not on btn_create's own id. Only "Object"
   // (category "General") is registered as an Object descendant in this
-  // test binary, so it's always the sole entry, at "cat0.item0".
+  // test binary, so it's always the sole entry, at "cat0.item0" (the "Empty" template).
   void click_create() {
     fire("vbox.toolbar.btn_create.cat0.item0", "clicked"_key);
+  }
+
+  // Forces a rebuild of the rows from the scene (after raw test edits to it)
+  // through the search box's "changed" handler, which refreshes directly.
+  void refresh_tree() {
+    dynamic payload;
+    payload["value"_key] = std::string{};
+    fire("vbox.toolbar.search", "changed"_key, std::move(payload));
   }
 
   void select_row(int32_t idx) {
@@ -143,8 +153,9 @@ class HierarchyWindowTest : public test::GenieSessionTest {
   // widget id -- a live ImGui drag gesture isn't needed to prove this
   // window's own handler logic, the same precedent test_inspector_window.cpp
   // already established for iteration 4's asset-drop handling.
-  void drop_onto_row(int32_t target_row_idx, bison::key_t dragged_object_id) {
+  void drop_onto_row(int32_t target_row_idx, bison::key_t dragged_object_id, float rel_y = 0.5f) {
     dynamic payload;
+    payload["rel_y"_key] = rel_y;
     payload["type"_key] = std::string{"HierarchyObject"};
     payload["payload"_key] = std::to_string(dragged_object_id.id);
     auto h = ctx_->top_level_handlers.find(root_);
@@ -281,14 +292,14 @@ TEST_F(HierarchyWindowTest, ContextMenuOnAnUnselectedRowSelectsItFirst) {
   select_row(1);
   row_menu(2, "delete"); // acts on row 2 (selected first), not on row 1
   EXPECT_EQ(table_row_count(), 2u);
-  EXPECT_EQ(row_label(1), "New Object");
+  EXPECT_EQ(row_label(1), "Empty");
 }
 
 TEST_F(HierarchyWindowTest, ContextMenuDuplicateAndCreateChild) {
   click_create();
   row_menu(1, "duplicate");
   ASSERT_EQ(table_row_count(), 3u);
-  EXPECT_TRUE(row_label(1) == "New Object (1)" || row_label(2) == "New Object (1)");
+  EXPECT_TRUE(row_label(1) == "Empty (1)" || row_label(2) == "Empty (1)");
   select_row(1); // whichever: create a child under row 1
   fire("vbox.tree.rows.1.menu.create.c0.i0", "clicked"_key);
   ASSERT_EQ(table_row_count(), 4u);
@@ -605,17 +616,31 @@ TEST_F(HierarchyWindowTest, CreateMenuListsObjectByDefault) {
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat0.item0"));
 }
 
+// The JSON templates come first; the registered Object subclass lands in its
+// own trailing "ZZZ Test" category (found by label, not by index).
+std::string HierarchyWindowTest_category_path(const genie::context& ctx, const std::string& root, const char* label) {
+  for (int i = 0; i < 32; ++i) {
+    const std::string path = root + ".vbox.toolbar.btn_create.cat" + std::to_string(i);
+    auto it = ctx.ui_objects.find(path);
+    if (it == ctx.ui_objects.end())
+      return {};
+    if (it->second->get_as<std::string>("label"_key, std::string{}) == label)
+      return path;
+  }
+  return {};
+}
+
 TEST_F(HierarchyWindowWithSubclassTest, CreateMenuGroupsARegisteredSubclassIntoItsOwnCategory) {
-  // "General" (Object) sorts before "ZZZ Test" (TestNpcObject) -- two
-  // distinct category submenus, each with exactly one item.
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat0.item0"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat1.item0"));
-  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat1.item1"));
-  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.toolbar.btn_create.cat2"));
+  auto cat = HierarchyWindowTest_category_path(*ctx_, root_, "ZZZ Test");
+  ASSERT_FALSE(cat.empty());
+  EXPECT_TRUE(ctx_->ui_objects.count(cat + ".item0"));
+  EXPECT_FALSE(ctx_->ui_objects.count(cat + ".item1"));
 }
 
 TEST_F(HierarchyWindowWithSubclassTest, PickingARegisteredSubclassCreatesThatConcreteType) {
-  fire("vbox.toolbar.btn_create.cat1.item0", "clicked"_key); // the TestNpcObject entry
+  auto cat = HierarchyWindowTest_category_path(*ctx_, root_, "ZZZ Test");
+  ASSERT_FALSE(cat.empty());
+  fire(cat.substr(root_.size() + 1) + ".item0", "clicked"_key); // the TestNpcObject entry
   ASSERT_EQ(table_row_count(), 2u);
 
   auto selection = ctx_->editor_manager->current_selection();
@@ -635,5 +660,90 @@ TEST_F(HierarchyWindowWithSubclassTest, PickingTheBaseObjectEntryStillCreatesAPl
   auto* obj = genie::resolve_object(*ctx_, *selection);
   ASSERT_NE(obj, nullptr);
   EXPECT_EQ(dynamic_cast<test_npc_object*>(obj), nullptr);
-  EXPECT_EQ(obj->get_as<std::string>("name"_key, std::string{}), "New Object");
+  EXPECT_EQ(obj->get_as<std::string>("name"_key, std::string{}), "Empty");
 }
+
+// ── Sibling reordering (drop on a row's top/bottom edge) ─────────────────────
+
+namespace {
+// Names of the rows' objects in tree order (layers skipped).
+std::vector<std::string> row_names(genie::context& ctx, const std::string& root, size_t rows) {
+  std::vector<std::string> out;
+  for (size_t i = 0; i < rows; ++i) {
+    auto it = ctx.ui_objects.find(root + ".vbox.tree.rows." + std::to_string(i));
+    if (it != ctx.ui_objects.end() && it->second)
+      out.push_back(it->second->get_as<std::string>("label"_key, std::string{}));
+  }
+  if (!out.empty())
+    out.erase(out.begin()); // row 0 is the layer
+  return out;
+}
+} // namespace
+
+TEST_F(HierarchyWindowTest, DroppingOnATopEdgeReordersAsAPrecedingSibling) {
+  std::vector<bison::key_t> ids;
+  for (int i = 0; i < 3; ++i) {
+    deselect();
+    click_create();
+    ids.push_back(ctx_->editor_manager->current_selection()->object_id);
+    auto* obj = genie::resolve_object(*ctx_, *ctx_->editor_manager->current_selection());
+    (*obj)["name"_key] = std::string(1, char('A' + i));
+    (*obj)["sibling_order"_key] = i;
+  }
+  refresh_tree();
+  ASSERT_EQ(table_row_count(), 4u);
+
+  // Drag C (row 3) onto A's (row 1) top edge: order becomes C A B.
+  drop_onto_row(1, ids[2], 0.1f);
+  auto* c = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, ids[2]});
+  auto* a = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, ids[0]});
+  auto* b = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, ids[1]});
+  ASSERT_TRUE(a && b && c);
+  EXPECT_LT(c->get_as<int32_t>("sibling_order"_key, -1), a->get_as<int32_t>("sibling_order"_key, -1));
+  EXPECT_LT(a->get_as<int32_t>("sibling_order"_key, -1), b->get_as<int32_t>("sibling_order"_key, -1));
+
+  // The Hierarchy shows them in that order, still all top-level.
+  EXPECT_EQ(row_names(*ctx_, root_, 4), (std::vector<std::string>{"C", "A", "B"}));
+
+  // Undo restores the old order.
+  ctx_->editor_manager->undo(*ctx_);
+  refresh_tree(); // undo does not rebuild the tree by itself here
+  EXPECT_EQ(row_names(*ctx_, root_, 4), (std::vector<std::string>{"A", "B", "C"}));
+}
+
+TEST_F(HierarchyWindowTest, DroppingOnABottomEdgeReordersAsAFollowingSibling) {
+  std::vector<bison::key_t> ids;
+  for (int i = 0; i < 3; ++i) {
+    deselect();
+    click_create();
+    ids.push_back(ctx_->editor_manager->current_selection()->object_id);
+    auto* obj = genie::resolve_object(*ctx_, *ctx_->editor_manager->current_selection());
+    (*obj)["name"_key] = std::string(1, char('A' + i));
+    (*obj)["sibling_order"_key] = i;
+  }
+  refresh_tree();
+  ASSERT_EQ(table_row_count(), 4u);
+
+  // Drag A onto C's bottom edge: B C A.
+  drop_onto_row(3, ids[0], 0.9f);
+  EXPECT_EQ(row_names(*ctx_, root_, 4), (std::vector<std::string>{"B", "C", "A"}));
+}
+
+// ImGui identifies a widget by "__path__"; rows (and their ancestors) must keep
+// the same one across tree rebuilds or a mouse press/drag in progress is lost
+// when its own click rebuilds the tree.
+TEST_F(HierarchyWindowTest, RowIdentityIsStableAcrossRebuilds) {
+  click_create();
+  auto path_of = [&](const std::string& rel) {
+    auto it = ctx_->ui_objects.find(root_ + "." + rel);
+    return it == ctx_->ui_objects.end() ? std::string{} : it->second->get_as<std::string>("__path__"_key, std::string{});
+  };
+  const std::string row = path_of("vbox.tree.rows.1");
+  const std::string root_node = path_of("vbox.tree.scene");
+  ASSERT_FALSE(row.empty());
+  ASSERT_FALSE(root_node.empty());
+  refresh_tree();
+  EXPECT_EQ(path_of("vbox.tree.rows.1"), row);
+  EXPECT_EQ(path_of("vbox.tree.scene"), root_node);
+}
+

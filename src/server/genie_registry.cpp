@@ -17,6 +17,7 @@
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/editor_shell.hpp"
+#include "src/editor/game_shell.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/log_window.hpp"
@@ -37,6 +38,7 @@
 #include "src/scene/audio_source.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
@@ -83,6 +85,7 @@ void register_engine_classes() {
   register_particle_attractor_component();
   register_particle_force_field_component();
   register_light_component();
+  register_camera_component();
   register_text_component();
   register_audio_source();
   register_audio_listener();
@@ -118,6 +121,7 @@ void register_engine_classes() {
   register_nav_mesh_editor_window();
   register_log_window();
   register_editor_shell();
+  register_game_shell();
 
   // Viewport is a "wish"-namespace class with parent "Element"_key, so
   // Element must already be registered -- call register_all() ourselves

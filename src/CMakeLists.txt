@@ -181,6 +181,8 @@ add_library(genie_core STATIC
   editor/scene_path.cpp
   editor/editor_command.hpp
   editor/editor_command.cpp
+  editor/object_templates.hpp
+  editor/object_templates.cpp
   editor/editor_manager.hpp
   editor/editor_manager.cpp
   editor/hierarchy_window.hpp
@@ -207,6 +209,8 @@ add_library(genie_core STATIC
   scene/material_component.cpp
   scene/animated_mesh_component.hpp
   scene/animated_mesh_component.cpp
+  scene/camera_component.hpp
+  scene/camera_component.cpp
   scene/light_component.hpp
   scene/light_component.cpp
   scene/text_component.hpp
@@ -243,6 +247,8 @@ add_library(genie_core STATIC
   imgui/genie_theme.cpp
   editor/editor_shell.hpp
   editor/editor_shell.cpp
+  editor/game_shell.hpp
+  editor/game_shell.cpp
 )
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation)

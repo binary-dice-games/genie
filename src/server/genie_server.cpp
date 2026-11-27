@@ -7,6 +7,7 @@
 
 #include "src/logging/genie_log.hpp"
 #include "src/editor/log_window.hpp"
+#include "src/config/config.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <memory>
@@ -25,6 +26,8 @@ void server::start(
     bison::rmi::auth_module_ptr auth_module,
     bison::dynamic listen_params) {
   register_engine_classes();
+  // Render rate cap (config "render.fps", default 60).
+  set_max_fps(config::get_as<int32_t>("render.fps", 60));
   {
     std::lock_guard<std::mutex> lk{pump_mtx_};
     pump_stop_ = false;

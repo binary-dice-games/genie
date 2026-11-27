@@ -52,6 +52,8 @@ void register_mesh_component() {
           float{0.0f},
           attr<DisplayName>("Width"),
           attr<Description>("World-space width of the full mesh."),
+          attr<Range>(0.0, 100000.0),
+          attr<Step>(1.0),
           attr<Category>("Geometry"),
           attr<Order>(0)});
   proto->addField(
@@ -60,6 +62,8 @@ void register_mesh_component() {
           float{0.0f},
           attr<DisplayName>("Height"),
           attr<Description>("World-space height of the full mesh."),
+          attr<Range>(0.0, 100000.0),
+          attr<Step>(1.0),
           attr<Category>("Geometry"),
           attr<Order>(1)});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Mesh Component"));

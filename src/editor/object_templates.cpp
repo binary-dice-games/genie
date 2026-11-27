@@ -1,0 +1,311 @@
+// MIT License © 2026 Binary Dice Games
+/// @file object_templates.cpp
+/// @brief Loads object creation templates from JSON and instantiates them as
+///        undoable editor commands.
+#include "src/editor/object_templates.hpp"
+
+#include "src/editor/editor_icons.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/rmi/shared/ids.hpp"
+#include "src/scene/object.hpp"
+#include "src/server/genie_context.hpp"
+
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+// Built-in templates. Edit `<resources>/editor/object_templates.json` (same
+// format) to replace them without rebuilding.
+const char* const kBuiltinJson = R"JSON({
+  "templates": [
+    { "name": "Empty", "category": "General" },
+    { "name": "Sprite", "category": "2D", "icon": "sprite",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "MeshComponent", "fields": { "width": 100, "height": 100 } },
+        { "class": "MaterialComponent" } ] },
+    { "name": "Text", "category": "2D", "icon": "text",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "TextComponent",
+          "fields": { "width": 200, "height": 60, "font_size": 24, "text": "Text" } } ] },
+    { "name": "Point Light", "category": "Lighting", "icon": "light",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "LightComponent",
+          "fields": { "light_type": "Point", "intensity": 1.0, "range": 300 } } ] },
+    { "name": "Directional Light", "category": "Lighting", "icon": "light",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "LightComponent", "fields": { "light_type": "Directional", "intensity": 1.0 } } ] },
+    { "name": "Sound Emitter", "category": "Audio", "icon": "audio_source",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "AudioSourceComponent" } ] },
+    { "name": "Audio Listener", "category": "Audio", "icon": "listener",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "AudioListenerComponent" } ] },
+    { "name": "Rigidbody", "category": "Physics", "icon": "rigidbody",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "MeshComponent", "fields": { "width": 100, "height": 100 } },
+        { "class": "RigidbodyComponent" } ] },
+    { "name": "Trigger Volume", "category": "Physics", "icon": "trigger",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "TriggerComponent" } ] },
+    { "name": "Particle Emitter", "category": "Effects", "icon": "particles",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "ParticleEmitterComponent" } ] },
+    { "name": "Camera", "category": "Camera", "icon": "camera",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "CameraComponent" } ] }
+  ]
+})JSON";
+
+std::vector<float> parse_hex_color(const std::string& s) {
+  if ((s.size() != 7 && s.size() != 9) || s[0] != '#')
+    return {};
+  std::vector<float> out;
+  for (size_t i = 1; i + 1 < s.size() + 1; i += 2) {
+    unsigned v = 0;
+    if (std::sscanf(s.substr(i, 2).c_str(), "%2x", &v) != 1)
+      return {};
+    out.push_back(static_cast<float>(v) / 255.0f);
+  }
+  if (out.size() == 3)
+    out.push_back(1.0f);
+  return out;
+}
+
+/// @brief Convert the parsed JSON value @p src to @p proto's type and store it
+///        as `out[key]` (the single-entry wrapper `set_field_command` takes).
+/// @return false (with @p why set) if the value does not fit the field.
+bool convert_value(const field& proto, const field& src, key_t key, dynamic& out, std::string& why) {
+  try {
+    if (proto.is<bool>()) {
+      out[key] = src.get_as<bool>();
+    } else if (proto.is<int32_t>()) {
+      if (src.is<std::string>()) {
+        const auto& s = src.as<std::string>();
+        if (const auto* e = proto.findAttribute<Enum>())
+          out[key] = e->parse(s);
+        else if (const auto* ef = proto.findAttribute<EnumFlags>())
+          out[key] = ef->parse(s);
+        else
+          out[key] = src.get_as<int32_t>();
+      } else {
+        out[key] = src.get_as<int32_t>();
+      }
+    } else if (proto.is<float>()) {
+      out[key] = src.get_as<float>();
+    } else if (proto.is<std::string>()) {
+      out[key] = src.get_as<std::string>();
+    } else if (proto.is<key_t>()) {
+      out[key] = key_t{src.as<std::string>()};
+    } else if (proto.is<std::vector<float>>()) {
+      if (src.is<std::string>()) {
+        auto c = parse_hex_color(src.as<std::string>());
+        if (c.empty()) {
+          why = "bad color string";
+          return false;
+        }
+        out[key] = std::move(c);
+      } else if (src.is<std::vector<float>>()) {
+        out[key] = src.as<std::vector<float>>();
+      } else if (src.is<std::vector<int32_t>>()) {
+        std::vector<float> v;
+        for (int32_t i : src.as<std::vector<int32_t>>())
+          v.push_back(static_cast<float>(i));
+        out[key] = std::move(v);
+      } else {
+        why = "expected an array of numbers";
+        return false;
+      }
+    } else {
+      why = "unsupported field type";
+      return false;
+    }
+  } catch (const std::exception& e) {
+    why = e.what();
+    return false;
+  }
+  return true;
+}
+
+/// @brief The prototype field @p name of component class @p klass, looking up
+///        the class's parent chain.
+const field* find_proto_field(key_t klass, key_t name) {
+  for (int depth = 0; depth < 32 && klass.id != 0; ++depth) {
+    auto proto = find_class_prototype("genie"_key, klass);
+    if (!proto)
+      return nullptr;
+    if (const field* f = proto->findField(name))
+      return f;
+    key_t parent = proto->as<key_t>(dynamic::PARENT);
+    if (parent == klass)
+      return nullptr;
+    klass = parent;
+  }
+  return nullptr;
+}
+
+} // namespace
+
+const std::string& builtin_object_templates_json() {
+  static const std::string json = kBuiltinJson;
+  return json;
+}
+
+std::vector<object_template> parse_object_templates(const std::string& json_text) {
+  std::vector<object_template> out;
+  dynamic_ptr root;
+  try {
+    root = extensions::from_json(json_text);
+  } catch (const std::exception& e) {
+    log_warning(kLogEditor, std::string("object templates: invalid JSON: ") + e.what());
+    return out;
+  }
+  if (!root)
+    return out;
+  auto* list_f = root->findField<dynamic_ptr>("templates"_key);
+  if (!list_f || !*list_f)
+    return out;
+  const dynamic_ptr& list = *list_f;
+  for (size_t i = 0; i < list->size(); ++i) {
+    const field& item_f = (*list)[i];
+    if (!item_f.is<dynamic_ptr>() || !item_f.as<dynamic_ptr>())
+      continue;
+    dynamic_ptr item = item_f.as<dynamic_ptr>();
+    auto* name = item->findField<std::string>("name"_key);
+    if (!name || name->empty())
+      continue;
+    object_template t;
+    t.name = *name;
+    if (auto* c = item->findField<std::string>("category"_key))
+      t.category = *c;
+    if (t.category.empty())
+      t.category = "General";
+    if (auto* ic = item->findField<std::string>("icon"_key))
+      t.icon = *ic;
+    t.object_class = "Object"_key;
+    if (auto* oc = item->findField<std::string>("object_class"_key))
+      t.object_class = key_t{*oc};
+    t.spec = item;
+    out.push_back(std::move(t));
+  }
+  return out;
+}
+
+std::vector<object_template> load_object_templates(const std::filesystem::path& resource_dir) {
+  std::error_code ec;
+  const auto file = resource_dir / "editor" / "object_templates.json";
+  if (!resource_dir.empty() && std::filesystem::exists(file, ec)) {
+    std::ifstream in(file);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto loaded = parse_object_templates(text);
+    if (!loaded.empty())
+      return loaded;
+    log_warning(kLogEditor, "object templates: " + file.string() + " has no usable templates; using built-ins");
+  }
+  return parse_object_templates(builtin_object_templates_json());
+}
+
+std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_choices(
+    const std::filesystem::path& resource_dir) {
+  std::vector<std::pair<std::string, std::vector<create_choice>>> out;
+  auto add = [&](const std::string& category, create_choice c) {
+    for (auto& [name, list] : out)
+      if (name == category) {
+        list.push_back(std::move(c));
+        return;
+      }
+    out.emplace_back(category, std::vector<create_choice>{std::move(c)});
+  };
+  for (auto& t : load_object_templates(resource_dir)) {
+    create_choice c;
+    c.label = t.name;
+    c.icon = genie_icon(t.icon.empty() ? "object" : t.icon);
+    std::string category = t.category;
+    c.tmpl = std::move(t);
+    add(category, std::move(c));
+  }
+  for (auto& [category, list] : classes_by_category("genie"_key, "Object"_key, /*include_base=*/false))
+    for (auto& cls : list) {
+      create_choice c;
+      c.label = cls.label;
+      c.icon = cls.icon;
+      c.tmpl.name = "New " + cls.label;
+      c.tmpl.category = category;
+      c.tmpl.object_class = cls.klass;
+      add(category, std::move(c));
+    }
+  return out;
+}
+
+std::optional<object_ref> instantiate_object_template(context& gs, const object_template& tmpl, key_t scene_name,
+    key_t parent_layer, std::optional<object_ref> parent_object) {
+  auto* em = gs.editor_manager.get();
+  if (!em)
+    return std::nullopt;
+
+  const bool own_group = em->begin_group("Create " + tmpl.name);
+
+  auto create = std::make_unique<create_object_command>(
+      scene_name, parent_layer, parent_object, rmi::shared::generate_id(), tmpl.name, tmpl.object_class);
+  auto* created = create.get();
+  em->execute(gs, std::move(create));
+  object_ref ref{scene_name, created->created_id()};
+
+  if (tmpl.spec) {
+    auto* comps_f = tmpl.spec->findField<dynamic_ptr>("components"_key);
+    if (comps_f && *comps_f) {
+      const dynamic_ptr& comps = *comps_f;
+      for (size_t i = 0; i < comps->size(); ++i) {
+        const field& cf = (*comps)[i];
+        if (!cf.is<dynamic_ptr>() || !cf.as<dynamic_ptr>())
+          continue;
+        const dynamic_ptr& comp = cf.as<dynamic_ptr>();
+        auto* cls = comp->findField<std::string>("class"_key);
+        if (!cls)
+          continue;
+        const key_t klass{*cls};
+        if (!find_class_prototype("genie"_key, klass)) {
+          log_warning(kLogEditor, "object template '" + tmpl.name + "': unknown component class " + *cls);
+          continue;
+        }
+        em->execute(gs, std::make_unique<add_component_command>(ref, klass));
+        auto* fields_f = comp->findField<dynamic_ptr>("fields"_key);
+        if (!fields_f || !*fields_f)
+          continue;
+        const dynamic_ptr& fields = *fields_f;
+        fields->forEach([&](key_t fkey, const field& value) {
+          const field* proto = find_proto_field(klass, fkey);
+          std::string why = "no such field";
+          dynamic wrapper;
+          if (!proto || !convert_value(*proto, value, fkey, wrapper, why)) {
+            log_warning(kLogEditor, "object template '" + tmpl.name + "': skipped " + *cls + " field (" + why + ")");
+            return;
+          }
+          em->execute(gs, std::make_unique<set_field_command>(ref, fkey, std::move(wrapper), klass));
+        });
+      }
+    }
+  }
+
+  if (own_group)
+    em->end_group();
+  return ref;
+}
+
+} // namespace bdg::genie

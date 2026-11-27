@@ -27,7 +27,12 @@ namespace bdg::genie {
  *    text box, centered on the owning object's local origin, same
  *    convention as `mesh_component::"width"`/`"height"` (position/rotation/
  *    scale come from `pose_component`, not a separate offset field).
- *  - `"text"` (`std::string`, default `""`) -- the string to render.
+ *  - `"text"` (`std::string`, default `""`) -- the string to render. May
+ *    contain `'\n'` line breaks; lines also word-wrap at the box width.
+ *  - `"font_size"` (`float`, default `0`) -- glyph size in world units
+ *    (`0` = the font asset's base size). The text is drawn at this size
+ *    times the object's scale and rotates with the object; the box never
+ *    changes the glyph size.
  *  - `"font_name"` (`std::string`, default `""`) -- the same lookup name
  *    passed as `path`/`name` to `asset_manager::load()`/`find()` for the
  *    `"FontAsset"_key` class.
@@ -91,7 +96,12 @@ class text_component : public component {
   /// @brief Cached read of `"color"` via `color4_field_view`.
   color4 color() const;
 
+  /// @brief Cached `"font_size"`: the glyph height in world units. `0` (the
+  ///        default) means "use the font asset's own base size".
+  float font_size() const { return cached_field_or<float>(*this, font_size_field_, bison::key_t{"font_size"}, 0.0f); }
+
  private:
+  mutable bison::field* font_size_field_ = nullptr;
   std::shared_ptr<font_asset> resolved_font_;
 
   mutable bison::field* font_name_field_ = nullptr;
