@@ -361,12 +361,14 @@ void publish_selection_changed(event_manager& em, const std::vector<object_ref>&
 } // namespace
 
 void editor_manager::select(object_ref ref) {
+  *asset_selection_.wlock() = std::nullopt;
   *selection_.wlock() = std::vector<object_ref>{ref};
   if (event_manager_)
     publish_selection_changed(*event_manager_, {ref});
 }
 
 void editor_manager::toggle_selection(object_ref ref) {
+  *asset_selection_.wlock() = std::nullopt;
   std::vector<object_ref> updated;
   {
     auto lp = selection_.wlock();
@@ -382,12 +384,35 @@ void editor_manager::toggle_selection(object_ref ref) {
 }
 
 void editor_manager::set_selection(std::vector<object_ref> refs) {
+  *asset_selection_.wlock() = std::nullopt;
   *selection_.wlock() = refs;
   if (event_manager_)
     publish_selection_changed(*event_manager_, refs);
 }
 
+void editor_manager::select_asset(std::string asset_class, std::string path) {
+  selection_.wlock()->clear();
+  *asset_selection_.wlock() = std::make_pair(std::move(asset_class), std::move(path));
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+void editor_manager::notify_asset_loaded(const std::string& asset_class, const std::string& path) {
+  {
+    auto lp = asset_selection_.rlock();
+    if (!*lp || (*lp)->first != asset_class || (*lp)->second != path)
+      return;
+  }
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+std::optional<std::pair<std::string, std::string>> editor_manager::current_asset() const {
+  return *asset_selection_.rlock();
+}
+
 void editor_manager::clear_selection() {
+  *asset_selection_.wlock() = std::nullopt;
   selection_.wlock()->clear();
   if (event_manager_)
     event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
@@ -432,6 +457,18 @@ void editor_manager::set_show_grid(bool show) {
 
 bool editor_manager::show_grid() const {
   return *show_grid_.rlock();
+}
+
+void editor_manager::set_gizmo_category_visible(const std::string& category, bool visible) {
+  auto hidden = hidden_gizmo_categories_.wlock();
+  if (visible)
+    hidden->erase(category);
+  else
+    hidden->insert(category);
+}
+
+bool editor_manager::gizmo_category_visible(const std::string& category) const {
+  return !hidden_gizmo_categories_.rlock()->count(category);
 }
 
 void editor_manager::set_show_nav_overlay(bool show) {

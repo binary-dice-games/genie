@@ -39,9 +39,13 @@ namespace bison = bdg::bison;
 
 // Sandbox-relative path of the demo's baked texture atlas (assets/textures/
 // demo.meta -> resources/textures/demo.{atlas,albedo.*.png,normal.*.png,
-// depth.*.png,thumbnails/} via the "texture_atlas" toolchain). Every demo
-// material's "image" is "<kDemoAtlasPath>#<image name>".
-constexpr const char* kDemoAtlasPath = "textures/demo.atlas";
+// depth.*.png,thumbnails/} via the "texture_atlas" toolchain); the demo
+// materials (assets/materials/*.material) reference it as
+// "textures/demo.atlas#<image name>".
+
+// Sandbox-relative paths of the demo's baked fonts (Karla, Cousine).
+constexpr const char* kDemoTextFont = "fonts/Karla.ttf";
+constexpr const char* kDemoMonoFont = "fonts/Cousine.ttf";
 
 // Sandbox-relative path of the demo material shader manifest
 // (spec/03_assets/DESIGN.md's "Material shaders" section).
@@ -94,8 +98,16 @@ constexpr overlap_quad kOverlapQuads[] = {
     {"Shaded", 0.4f, 90.0f, 90.0f, 110.0f, kDemoShaderPath},
 };
 
-// Lookup path a demo material is registered under in asset_manager (a
-// cache key only: the material is built over RMI, not read from a file).
+// One demo Text object.
+struct text_def {
+  const char* name;
+  const char* text;
+  const char* font;
+  float x;
+  float y;
+};
+
+// Sandbox-relative path of a demo material's ".mat" file.
 std::string material_path(const char* name) {
   return std::string("materials/") + name + ".mat";
 }
@@ -120,7 +132,7 @@ bison::dynamic params_xy(float x, float y) {
 // ── demo_client ───────────────────────────────────────────────────────────
 
 size_t demo_client::object_count() {
-  return std::size(kDemoQuads) + std::size(kOverlapQuads) + 1; // + the light
+  return std::size(kDemoQuads) + std::size(kOverlapQuads) + 1 + 2; // + the light, + two texts
 }
 
 void demo_client::on_session() {
@@ -161,6 +173,10 @@ void demo_client::upload_resources() {
       upload_one(entry.path());
     }
   }
+  // Fonts (assets/fonts/*.meta -> resources/fonts/*.ttf via the "font"
+  // toolchain), referenced by the demo's Text objects.
+  for (const char* font : {kDemoTextFont, kDemoMonoFont})
+    upload_file(font, read_file(resources_dir_ / font)).get();
   // shader_asset resolves the manifest's relative paths against its own
   // directory, so both files land in shaders/ together.
   for (const char* name : {"demo_tint.frag.spv", "demo_tint.shader.json"})
@@ -235,25 +251,17 @@ void demo_client::load_shader() {
 }
 
 void demo_client::build_materials() {
-  auto assets = find_manager("asset_manager").get();
-  auto add_material = [&](const char* name, const char* shader) {
-    remote_id mat = create("MaterialAsset");
-    bison::dynamic fields;
-    fields["image"_key] = std::string{kDemoAtlasPath} + "#" + name;
-    fields["color"_key] = std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f};
-    fields["shader_name"_key] = std::string{shader};
-    set(mat, std::move(fields));
-
-    bison::dynamic params;
-    params["path"_key] = material_path(name);
-    params["asset"_key] = mat;
-    assets.call("add"_key, std::move(params)).get();
+  // Materials are baked from assets/materials/*.material (the "material"
+  // toolchain) into resources/materials/*.mat like every other asset; the
+  // Material components load them from the sandbox on first use.
+  auto upload_material = [&](const char* name) {
+    const auto rel = material_path(name);
+    upload_file(rel, read_file(resources_dir_ / rel)).get();
   };
   for (const auto& q : kDemoQuads)
-    add_material(q.image_name, "");
+    upload_material(q.image_name);
   for (const auto& q : kOverlapQuads)
-    add_material(q.name, q.shader);
-  release_scratch();
+    upload_material(q.name);
 }
 
 demo_client::quad demo_client::make_quad(
@@ -304,6 +312,33 @@ demo_client::quad demo_client::make_quad(
   return q;
 }
 
+demo_client::remote_id demo_client::make_text(
+    const char* name,
+    const char* text_string,
+    const char* font_name,
+    float x,
+    float y) {
+  bison::dynamic obj_params;
+  obj_params["name"_key] = std::string{name};
+  remote_id obj = create("Object", std::move(obj_params));
+  remote_id pose = create("PoseComponent");
+  call(pose, "set_position"_key, params_xy(x, y));
+  attach(obj, "set_component"_key, "class", "PoseComponent"_key, "component", pose);
+
+  remote_id text = create("TextComponent");
+  bison::dynamic fields;
+  fields["text"_key] = std::string{text_string};
+  fields["width"_key] = 480.0f;
+  fields["height"_key] = 40.0f;
+  fields["color"_key] = std::vector<float>{1.0f, 0.95f, 0.7f, 1.0f};
+  set(text, std::move(fields));
+  bison::dynamic font;
+  font["name"_key] = std::string{font_name};
+  call(text, "set_font_name"_key, std::move(font));
+  attach(obj, "set_component"_key, "class", "TextComponent"_key, "component", text);
+  return obj;
+}
+
 void demo_client::build_scene() {
   remote_id lyr = create("Layer");
 
@@ -330,6 +365,20 @@ void demo_client::build_scene() {
     set(qd.pose, std::move(depth));
     attach(
         lyr, "add_object"_key, "name", bison::key_t{q.name}, "object", qd.obj);
+  }
+
+  // Two Text objects exercising font loading and rendering: a proportional
+  // and a monospaced face, assigned through TextComponent's font slot.
+  int text_index = 0;
+  for (const auto& t : {text_def{"Title", "Genie: font rendering demo", kDemoTextFont, 0.0f, 210.0f},
+           text_def{"Mono", "monospaced: 0123456789 {}[]", kDemoMonoFont, 0.0f, -300.0f}}) {
+    attach(
+        lyr,
+        "add_object"_key,
+        "name",
+        bison::key_t{"text" + std::to_string(text_index++)},
+        "object",
+        make_text(t.name, t.text, t.font, t.x, t.y));
   }
 
   // A flat surface's placeholder normal decodes to (0,0,1), facing the

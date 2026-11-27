@@ -1,0 +1,10 @@
+{
+  "image": "textures/demo.atlas#Genie",
+  "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "shader_name": ""
+}

@@ -23,6 +23,11 @@
 #include <ui/ui_element.hpp>
 
 #include <algorithm>
+
+#include <chrono>
+#include <fstream>
+#include <thread>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -231,7 +236,7 @@ class InspectorWindowTest : public test::GenieSessionTest {
 
   wish::ui_element_ptr find_material_field_widget(bison::key_t component_class, const std::string& display_name) const {
     return find_table_value_widget(
-        find_element("vbox.sections.c" + std::to_string(component_class.id) + ".matfields"), display_name);
+        find_element("vbox.sections.asset.matfields"), display_name);
   }
 
   // Hand-built rows object_inspector can't produce generically (animation
@@ -246,6 +251,11 @@ class InspectorWindowTest : public test::GenieSessionTest {
         continue;
       if (elem->get_as<std::string>("label"_key, "") == expected_label)
         return path.substr(root_.size() + 1);
+      // An asset slot: its caption Label (".caption") names the sibling target.
+      static const std::string kCaption = ".caption";
+      if (path.size() > kCaption.size() && path.compare(path.size() - kCaption.size(), kCaption.size(), kCaption) == 0 &&
+          elem->get_as<std::string>("text"_key, "") == expected_label)
+        return path.substr(root_.size() + 1, path.size() - root_.size() - 1 - kCaption.size());
     }
     return {};
   }
@@ -272,6 +282,22 @@ class InspectorWindowTest : public test::GenieSessionTest {
     auto* mat =
         dynamic_cast<genie::material_asset*>(ctx_->asset_manager->load(material_name, "MaterialAsset"_key).get());
     return {ref, mat};
+  }
+
+  // Writes a loadable material file under the sandbox, picks it as an asset
+  // (the Assets panel's click) and waits for the Inspector to show it.
+  genie::material_asset* open_material(const std::string& path) {
+    auto file = ctx_->resource_dir / path;
+    std::filesystem::create_directories(file.parent_path());
+    std::ofstream(file) << R"({"image": "", "color": [1.0, 1.0, 1.0, 1.0], "shader_name": ""})";
+    ctx_->editor_manager->select_asset("MaterialAsset", path);
+    for (int i = 0; i < 100; ++i) {
+      pump();
+      if (find_element("vbox.sections.asset.matfields"))
+        break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return dynamic_cast<genie::material_asset*>(ctx_->asset_manager->find(path, "MaterialAsset"_key).get());
   }
 
   // Labels of the enabled "Add Component" menu items (attached classes
@@ -537,6 +563,60 @@ TEST_F(InspectorWindowTest, FieldsStayVisibleAfterAFieldEditRebuild) {
 
 // ── Editing a field ───────────────────────────────────────────────────────────
 
+TEST_F(InspectorWindowTest, EditingAFieldKeepsItsWidgetSoTheTextBoxKeepsFocus) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TextComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto field = find_component_field_widget("TextComponent"_key, "Text");
+  ASSERT_TRUE(field);
+
+  // Every keystroke commits an edit; rebuilding the widgets would drop the
+  // keyboard focus after the first character.
+  dynamic payload;
+  payload["value"_key] = std::string{"h"};
+  fire_on(field, "changed"_key, std::move(payload));
+  EXPECT_EQ(find_component_field_widget("TextComponent"_key, "Text"), field);
+
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  EXPECT_EQ(obj->find_component("TextComponent"_key)->get_as<std::string>("text"_key, ""), "h");
+
+  // Other changes (a selection change) still rebuild.
+  ctx_->editor_manager->select(ref);
+  pump();
+  EXPECT_NE(find_component_field_widget("TextComponent"_key, "Text"), field);
+}
+
+TEST_F(InspectorWindowTest, AssetReferenceFieldsGetADropSlotNotATextRow) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TextComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  EXPECT_FALSE(find_component_field_widget("TextComponent"_key, "Font")); // no free-text row
+  const std::string slot = "vbox.sections.c" + std::to_string(bison::key_t{"TextComponent"_key}.id) + ".ref0";
+  ASSERT_TRUE(find_element(slot));
+
+  auto font_name = [&] {
+    return genie::resolve_object(*ctx_, ref)->find_component("TextComponent"_key)->get_as<std::string>("font_name"_key, "");
+  };
+  dynamic wrong;
+  wrong["payload"_key] = std::string{"TextureAsset|textures/a.png"};
+  fire(slot, "dropped"_key, std::move(wrong));
+  EXPECT_EQ(font_name(), "");
+
+  std::filesystem::create_directories(ctx_->resource_dir / "fonts");
+  std::ofstream(ctx_->resource_dir / "fonts/f.ttf", std::ios::binary) << std::string("\0\1\0\0", 4);
+  dynamic payload;
+  payload["payload"_key] = std::string{"FontAsset|fonts/f.ttf"};
+  fire(slot, "dropped"_key, std::move(payload));
+  EXPECT_EQ(font_name(), "fonts/f.ttf");
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(font_name(), "");
+}
+
 TEST_F(InspectorWindowTest, EditingAFieldGoesThroughSetFieldCommandAndUpdatesTheLiveComponent) {
   auto ref = create_object("A");
   ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
@@ -645,10 +725,10 @@ TEST_F(InspectorWindowTest, CollapsedSectionStaysCollapsedAcrossRebuilds) {
   dynamic closed;
   closed["open"_key] = false;
   fire(section, "toggled"_key, std::move(closed));
-  // A field edit rebuilds every section; the user's collapse survives it.
-  dynamic payload;
-  payload["value"_key] = std::string{"Renamed"};
-  fire("vbox.title.name", "changed"_key, std::move(payload));
+  // A rebuild (here: re-selecting) recreates every section; the user's
+  // collapse survives it.
+  ctx_->editor_manager->select(ref);
+  pump();
   EXPECT_FALSE(find_element(section)->get_as<bool>("open"_key, true));
 }
 
@@ -816,31 +896,36 @@ TEST_F(InspectorWindowTest, DroppingOntoAFieldWithAnExistingValueReplacesIt) {
 //    editing" section, closing the previously-open "Inspector never drills into
 //    a referenced asset" gap)
 
-TEST_F(InspectorWindowTest, SelectingAnObjectWithAMaterialShowsTheMaterialsOwnFields) {
+TEST_F(InspectorWindowTest, AnAssignedAssetHasAnOpenButtonThatSelectsItInTheInspector) {
   auto created = create_object_with_material("A", "materials/hero.mat");
   ctx_->editor_manager->select(created.ref);
   pump();
 
-  auto material = find_element(
-      "vbox.sections.c" + std::to_string(bison::key_t{"MaterialComponent"_key}.id) + ".material");
-  ASSERT_TRUE(material);
-  EXPECT_EQ(material->class_key(), "CollapsingHeader"_key);
-  EXPECT_NE(material->get_as<std::string>("label"_key, "").find("materials/hero.mat"), std::string::npos);
+  const std::string section = "vbox.sections.c" + std::to_string(bison::key_t{"MaterialComponent"_key}.id);
+  // The material is no longer drawn inline under its component ...
+  EXPECT_FALSE(find_element(section + ".material"));
+  // ... a button beside the slot opens it as an asset instead.
+  ASSERT_TRUE(find_element(section + ".ref0.open"));
+  EXPECT_FALSE(ctx_->editor_manager->current_asset().has_value());
+  fire(section + ".ref0.open", "clicked"_key);
+  auto asset = ctx_->editor_manager->current_asset();
+  ASSERT_TRUE(asset.has_value());
+  EXPECT_EQ(asset->first, "MaterialAsset");
+  EXPECT_EQ(asset->second, "materials/hero.mat");
+}
 
-  // "color" is tagged ColorField (material_asset.cpp) -- object_inspector
-  // renders it as a ColorEdit swatch, not a comma-text InputText.
-  auto field = find_material_field_widget("MaterialComponent"_key, "Color");
-  ASSERT_TRUE(field);
-  EXPECT_EQ(field->as<bison::key_t>(dynamic::CLASS), "ColorEdit"_key);
-  EXPECT_EQ(
-      field->get_as<std::vector<float>>("value"_key, {}), (std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f}));
+TEST_F(InspectorWindowTest, PickingAnyAssetTypeShowsItsInfoInTheInspector) {
+  ctx_->editor_manager->select_asset("FontAsset", "fonts/Karla-Regular.ttf");
+  pump();
+  auto info = find_element("vbox.sections.asset");
+  ASSERT_TRUE(info);
+  EXPECT_NE(info->get_as<std::string>("label"_key, "").find("fonts/Karla-Regular.ttf"), std::string::npos);
+  EXPECT_NE(header_text().find("Font Asset"), std::string::npos);
 }
 
 TEST_F(InspectorWindowTest, EditingAMaterialFieldGoesThroughSetAssetFieldCommandAndUndoes) {
-  auto created = create_object_with_material("A", "materials/hero.mat");
-  ASSERT_NE(created.material, nullptr);
-  ctx_->editor_manager->select(created.ref);
-  pump();
+  auto* material = open_material("materials/hero.mat");
+  ASSERT_NE(material, nullptr);
 
   auto field = find_material_field_widget("MaterialComponent"_key, "Color");
   ASSERT_TRUE(field);
@@ -849,19 +934,17 @@ TEST_F(InspectorWindowTest, EditingAMaterialFieldGoesThroughSetAssetFieldCommand
   payload["value"_key] = std::vector<float>{1.0f, 1.0f, 1.0f, 0.25f};
   fire_on(field, "changed"_key, std::move(payload));
 
-  genie::color4 color = static_cast<genie::color4>(genie::color4_field_view((*created.material)["color"_key]));
+  genie::color4 color = static_cast<genie::color4>(genie::color4_field_view((*material)["color"_key]));
   EXPECT_FLOAT_EQ(color.a, 0.25f);
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  color = static_cast<genie::color4>(genie::color4_field_view((*created.material)["color"_key]));
+  color = static_cast<genie::color4>(genie::color4_field_view((*material)["color"_key]));
   EXPECT_FLOAT_EQ(color.a, 1.0f);
 }
 
 TEST_F(InspectorWindowTest, EditingTheShaderNameFieldGoesThroughSetMaterialShaderCommand) {
-  auto created = create_object_with_material("A", "materials/hero.mat");
-  ASSERT_NE(created.material, nullptr);
-  ctx_->editor_manager->select(created.ref);
-  pump();
+  auto* material = open_material("materials/hero.mat");
+  ASSERT_NE(material, nullptr);
 
   auto field = find_material_field_widget("MaterialComponent"_key, "Shader");
   ASSERT_TRUE(field);
@@ -870,30 +953,127 @@ TEST_F(InspectorWindowTest, EditingTheShaderNameFieldGoesThroughSetMaterialShade
   payload["value"_key] = std::string{"shaders/toon.shader"};
   fire_on(field, "changed"_key, std::move(payload));
 
-  EXPECT_EQ((*created.material)["shader_name"_key].as<std::string>(), "shaders/toon.shader");
+  EXPECT_EQ((*material)["shader_name"_key].as<std::string>(), "shaders/toon.shader");
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_EQ((*created.material)["shader_name"_key].as<std::string>(), "");
+  EXPECT_EQ((*material)["shader_name"_key].as<std::string>(), "");
+}
+
+TEST_F(InspectorWindowTest, DroppingAMatTileOntoTheMaterialSlotAssignsItAndUndoes) {
+  auto created = create_object_with_material("A", "materials/hero.mat");
+  ctx_->editor_manager->select(created.ref);
+  pump();
+
+  const std::string slot = "vbox.sections.c" + std::to_string(bison::key_t{"MaterialComponent"_key}.id) + ".ref0";
+  auto material_name = [&] {
+    auto* obj = genie::resolve_object(*ctx_, created.ref);
+    return obj->find_component("MaterialComponent"_key)->get_as<std::string>("material_name"_key, "");
+  };
+
+  // Anything but a MaterialAsset tile is ignored.
+  dynamic wrong;
+  wrong["payload"_key] = std::string{"TextureAsset|textures/a.png"};
+  fire(slot, "dropped"_key, std::move(wrong));
+  EXPECT_EQ(material_name(), "materials/hero.mat");
+
+  dynamic payload;
+  payload["payload"_key] = std::string{"MaterialAsset|materials/other.mat"};
+  fire(slot, "dropped"_key, std::move(payload));
+  EXPECT_EQ(material_name(), "materials/other.mat");
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(material_name(), "materials/hero.mat");
+}
+
+TEST_F(InspectorWindowTest, EditingAMaterialRewritesItsMatFile) {
+  auto* material = open_material("materials/hero.mat");
+  ASSERT_NE(material, nullptr);
+
+  auto field_path = std::string{"vbox.sections.asset.field0"};
+  ASSERT_FALSE(field_path.empty());
+  dynamic payload;
+  payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
+  fire(field_path, "dropped"_key, std::move(payload));
+
+  std::ifstream in(ctx_->resource_dir / "materials/hero.mat");
+  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  EXPECT_NE(text.find("textures/hero.atlas#chair"), std::string::npos) << text;
+}
+
+TEST_F(InspectorWindowTest, EditingAMaterialRewritesItsSourceAndRerunsTheToolchain) {
+  // With a source directory the edit lands in the .material source, and the
+  // baked .mat is regenerated from it by the "material" toolchain.
+  auto source_dir = std::filesystem::temp_directory_path() / "genie_inspector_material_src";
+  std::filesystem::remove_all(source_dir);
+  ctx_->asset_manager->set_source_dir(source_dir);
+
+  auto* material = open_material("materials/hero.mat");
+  ASSERT_NE(material, nullptr);
+
+  auto field_path = std::string{"vbox.sections.asset.field0"};
+  ASSERT_FALSE(field_path.empty());
+  dynamic payload;
+  payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
+  fire(field_path, "dropped"_key, std::move(payload));
+
+  auto read = [](const std::filesystem::path& p) {
+    std::ifstream in(p);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  };
+  EXPECT_NE(read(source_dir / "materials/hero.material").find("hero.atlas#chair"), std::string::npos);
+  EXPECT_TRUE(std::filesystem::exists(source_dir / "materials/hero.meta"));
+  EXPECT_NE(read(ctx_->resource_dir / "materials/hero.mat").find("hero.atlas#chair"), std::string::npos);
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(read(source_dir / "materials/hero.material").find("hero.atlas#chair"), std::string::npos);
+  EXPECT_EQ(read(ctx_->resource_dir / "materials/hero.mat").find("hero.atlas#chair"), std::string::npos);
+  std::filesystem::remove_all(source_dir);
+}
+
+TEST_F(InspectorWindowTest, SelectingAMaterialAssetShowsItsParameters) {
+  auto file = ctx_->resource_dir / "materials/pick.mat";
+  std::filesystem::create_directories(file.parent_path());
+  std::ofstream(file) << R"({"image": "", "color": [1.0, 0.5, 0.25, 1.0], "shader_name": ""})";
+
+  auto created = create_object_with_material("A", "materials/hero.mat");
+  ctx_->editor_manager->select(created.ref);
+  ctx_->editor_manager->select_asset("MaterialAsset", "materials/pick.mat");
+  EXPECT_FALSE(ctx_->editor_manager->current_selection().has_value());
+
+  // The asset loads off-thread; its completion re-selects, rebuilding the
+  // Inspector with the finished material.
+  const std::string prefix = root_ + ".vbox.sections.asset";
+  bool shown = false;
+  for (int i = 0; i < 100 && !shown; ++i) {
+    pump();
+    for (const auto& [path, elem] : ctx_->ui_objects)
+      shown = shown || path.rfind(prefix, 0) == 0;
+    if (!shown)
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  EXPECT_TRUE(shown);
+
+  // Selecting an object again replaces the asset selection.
+  ctx_->editor_manager->select(created.ref);
+  EXPECT_FALSE(ctx_->editor_manager->current_asset().has_value());
 }
 
 TEST_F(InspectorWindowTest, DroppingAnAtlasImageOntoTheMaterialsImageFieldGoesThroughSetMaterialImageCommand) {
-  auto created = create_object_with_material("A", "materials/hero.mat");
-  ASSERT_NE(created.material, nullptr);
-  ctx_->editor_manager->select(created.ref);
-  pump();
+  auto* material = open_material("materials/hero.mat");
+  ASSERT_NE(material, nullptr);
 
   // "image" is tagged Hidden (material_asset.cpp) -- object_inspector skips
   // it; the Inspector hand-builds its own drop-target row instead (see
   // build_material_image_row()).
-  auto field_path = find_hand_built_field_path("MaterialComponent"_key, "Image");
+  auto field_path = std::string{"vbox.sections.asset.field0"};
   ASSERT_FALSE(field_path.empty());
 
   dynamic payload;
   payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
   fire(field_path, "dropped"_key, std::move(payload));
 
-  EXPECT_EQ((*created.material)["image"_key].as<std::string>(), "textures/hero.atlas#chair");
+  EXPECT_EQ((*material)["image"_key].as<std::string>(), "textures/hero.atlas#chair");
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_EQ((*created.material)["image"_key].as<std::string>(), "");
+  EXPECT_EQ((*material)["image"_key].as<std::string>(), "");
 }

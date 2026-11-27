@@ -4,6 +4,7 @@
 #include "src/editor/inspector_window.hpp"
 
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/asset_ref.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/editor/editor_command.hpp"
@@ -15,6 +16,7 @@
 #include "src/scene/material_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/toolchains/asset_meta.hpp"
 
 #include "src/bison/bison_common.hpp"
 #include "src/rmi/shared/ids.hpp"
@@ -32,6 +34,17 @@ using namespace bdg::bison;
 namespace wish = bdg::wish;
 
 namespace {
+
+/// "MaterialAsset" -> "Material Asset" (a drag class as display text).
+std::string class_label(const std::string& klass) {
+  std::string out;
+  for (char c : klass) {
+    if (!out.empty() && c >= 'A' && c <= 'Z')
+      out += ' ';
+    out += c;
+  }
+  return out;
+}
 
 template <typename Element>
 key_t wish_id_of(const Element& element) {
@@ -213,6 +226,9 @@ void inspector_window::on_init() {
   auto& gs = static_cast<context&>(sess());
   if (gs.event_manager) {
     scene_changed_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, [this](const event&) {
+      // An edit made in this window's own widgets already shows its result.
+      if (std::exchange(suppress_refresh_, false))
+        return;
       auto sess_lock = wish::context_wlock{*sync_ctx_};
       dispatch_scope scope{*sess_lock};
       refresh_from_selection(static_cast<context&>(*sess_lock));
@@ -351,17 +367,75 @@ void inspector_window::build_material_image_row(context& gs, const std::string& 
   }
 
   std::string field_path = base_path + ".field" + std::to_string(field_idx++);
-  auto widget = stamp_widget(gs, "Button"_key, field_path);
-  (*widget)["label"_key] = display_name;
-  (*widget)["drag_type"_key] = std::string{};
-  (*widget)["drop_type"_key] = std::string{"GenieAsset"};
-  material_image_widgets_[wish_id_of(widget)] = material_name;
-  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
-
   std::string current_ref = mat["image"_key].as<std::string>();
-  auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
-  (*value_label)["text"_key] = "  Current: " + (current_ref.empty() ? "(none)" : current_ref);
-  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{value_label};
+  auto slot = build_asset_slot(gs, field_path, display_name, current_ref, "image", section_children, idx, "AtlasImage");
+  material_image_widgets_[wish_id_of(slot)] = material_name;
+}
+
+wish::ui_element_ptr inspector_window::build_asset_slot(context& gs, const std::string& field_path,
+    const std::string& caption, const std::string& current, const std::string& kind, dynamic_ptr& section_children,
+    int32_t& idx, const std::string& open_class) {
+  // A caption above a framed, full-width target (Unity's object field): it
+  // shows the assigned asset, or a drop hint, and is never drawn as a button.
+  // One two-column row (caption | target), laid out like object_inspector's
+  // property rows so the caption and the value share a line.
+  auto table = stamp_widget(gs, "Table"_key, field_path + ".row");
+  // A third, narrow column holds the "open in Inspector" button once an
+  // asset is assigned.
+  const bool has_open = !open_class.empty() && !current.empty();
+  (*table)["columns"_key] = int32_t{has_open ? 3 : 2};
+  (*table)["headers"_key] = false;
+  (*table)["flags"_key] = int32_t{64 | 1 | (3 << 13)}; // RowBg | Resizable | SizingStretchProp
+  auto col_caption = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_caption");
+  (*col_caption)["label"_key] = std::string{"Field"};
+  (*col_caption)["flags"_key] = int32_t{8};
+  (*col_caption)["init_width"_key] = 0.4f;
+  auto col_value = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_value");
+  (*col_value)["label"_key] = std::string{"Value"};
+  (*col_value)["flags"_key] = int32_t{8};
+  (*col_value)["init_width"_key] = has_open ? 0.5f : 0.6f;
+
+  auto caption_label = stamp_widget(gs, "Label"_key, field_path + ".caption");
+  (*caption_label)["text"_key] = caption;
+
+  // A plain Selectable (its own label, no children) so nothing overlaps; the
+  // text is the assigned asset or a drop hint.
+  auto slot = stamp_widget(gs, "Selectable"_key, field_path);
+  (*slot)["label"_key] = current.empty() ? "None - drop " + kind + " here" : current;
+  (*slot)["selected"_key] = false;
+  (*slot)["drag_type"_key] = std::string{};
+  (*slot)["drop_type"_key] = std::string{"GenieAsset"};
+  (*slot)["tooltip"_key] = "Drag a " + kind + " from the Assets panel and drop it here to assign it.";
+
+  auto row = stamp_widget(gs, "TableRow"_key, field_path + ".row.r0");
+  auto row_children = dynamic_ptr{key_t{0U}, {}};
+  (*row_children)[size_t{0}] = dynamic_ptr{caption_label};
+  (*row_children)[size_t{1}] = dynamic_ptr{slot};
+  if (has_open) {
+    auto open_btn = stamp_widget(gs, "Button"_key, field_path + ".open");
+    (*open_btn)["label"_key] = std::string{};
+    (*open_btn)["icon"_key] = wish_icon("edit");
+    (*open_btn)["tooltip"_key] = "Open " + current + " in the Inspector";
+    asset_open_buttons_[wish_id_of(open_btn)] = {open_class, current};
+    (*row_children)[size_t{2}] = dynamic_ptr{open_btn};
+  }
+  (*row)["children"_key] = row_children;
+
+  auto table_children = dynamic_ptr{key_t{0U}, {}};
+  size_t tc = 0;
+  (*table_children)[tc++] = dynamic_ptr{col_caption};
+  (*table_children)[tc++] = dynamic_ptr{col_value};
+  if (has_open) {
+    auto col_open = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_open");
+    (*col_open)["label"_key] = std::string{"Open"};
+    (*col_open)["flags"_key] = int32_t{8};
+    (*col_open)["init_width"_key] = 0.1f;
+    (*table_children)[tc++] = dynamic_ptr{col_open};
+  }
+  (*table_children)[tc++] = dynamic_ptr{row};
+  (*table)["children"_key] = table_children;
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{table};
+  return slot;
 }
 
 wish::ui_element_ptr inspector_window::build_object_section(context& gs, object& obj) {
@@ -446,18 +520,28 @@ wish::ui_element_ptr inspector_window::build_component_section(
     }
   }
 
-  // Drill one level into the resolved material_asset
-  // (spec/09_editor/DESIGN.md's "Asset/material field editing" section):
-  // MaterialComponent itself only has a plain string "material_name" field
-  // above, with no dynamic_ptr for the generic drop-target machinery to hang
-  // off of.
-  if (component_class.id == "MaterialComponent"_key.id && gs.asset_manager) {
-    if (auto* mat_comp = dynamic_cast<material_component*>(&comp)) {
-      if (material_asset* mat = mat_comp->resolved_material(*gs.asset_manager)) {
-        std::string material_name = mat_comp->get_as<std::string>("material_name"_key, "");
-        build_material_section(gs, base_path, material_name, *mat, section_children, idx);
-      }
-    }
+  // A drop slot per asset-reference field (AssetRef): the plain text row is
+  // Hidden, assets are assigned by dragging a tile from the Assets panel.
+  {
+    int32_t slot_idx = 0;
+    // Walk the class prototype: an instance only gains a field once set.
+    auto class_proto = find_class_prototype("genie"_key, component_class);
+    if (class_proto)
+      class_proto->forEach([&](key_t field_key, const field& f) {
+      const auto* ref = f.findAttribute<AssetRef>();
+      if (!ref || !f.is<std::string>())
+        return;
+      std::string caption = "#" + std::to_string(field_key.id);
+      if (const auto* dn = f.findAttribute<DisplayName>())
+        caption = dn->name();
+      std::string kind = ref->drag_class();
+      if (kind.size() > 5 && kind.compare(kind.size() - 5, 5, "Asset") == 0)
+        kind.resize(kind.size() - 5);
+      auto slot = build_asset_slot(gs, base_path + ".ref" + std::to_string(slot_idx++), caption,
+          comp.get_as<std::string>(field_key, std::string{}), kind, section_children, idx, ref->drag_class());
+      asset_ref_widgets_[wish_id_of(slot)] =
+          asset_ref_binding{component_class, field_key, ref->drag_class(), ref->setter()};
+    });
   }
 
   (*header)["children"_key] = section_children;
@@ -530,21 +614,54 @@ void inspector_window::build_material_section(context& gs, const std::string& ba
         display_name = "#" + std::to_string(field_key.id);
 
       std::string field_path = base_path + ".mattex" + std::to_string(field_idx++);
-      auto widget = stamp_widget(gs, "Button"_key, field_path);
-      (*widget)["label"_key] = display_name + " (texture)";
-      (*widget)["drag_type"_key] = std::string{};
-      (*widget)["drop_type"_key] = std::string{"GenieAsset"};
-      shader_texture_drop_widgets_[wish_id_of(widget)] =
-          nested_asset_field_binding{material_name, "shader_textures"_key, field_key};
-      (*section_children_ref)[static_cast<size_t>(idx_ref++)] = dynamic_ptr{widget};
-
       auto current = f.get_as<dynamic_ptr>();
-      std::string current_label = current ? current->get_as<std::string>("path"_key, "(unnamed)") : "(none)";
-      auto value_label = stamp_widget(gs, "Label"_key, field_path + ".value");
-      (*value_label)["text"_key] = "    Current: " + current_label;
-      (*section_children_ref)[static_cast<size_t>(idx_ref++)] = dynamic_ptr{value_label};
+      std::string current_label = current ? current->get_as<std::string>("path"_key, "(unnamed)") : "";
+      auto slot = build_asset_slot(
+          gs, field_path, display_name + " (texture)", current_label, "texture", section_children_ref, idx_ref);
+      shader_texture_drop_widgets_[wish_id_of(slot)] =
+          nested_asset_field_binding{material_name, "shader_textures"_key, field_key};
     });
   }
+}
+
+void inspector_window::build_asset_info_section(context& gs, const std::string& asset_class,
+    const std::string& path, dynamic_ptr& section_children, int32_t& idx) {
+  // Every asset type opens here when picked. Only materials have parameters
+  // that are edited through the editor today; the others show where the asset
+  // lives and how it is built, so the source can be changed and rebuilt.
+  const std::string base_path = internal_root_key_ + ".vbox.sections.asset";
+  auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+  (*header)["label"_key] = class_label(asset_class) + ": " + path;
+  (*header)["icon"_key] = wish_icon("file");
+  (*header)["open"_key] = true;
+  auto children = dynamic_ptr{key_t{0U}, {}};
+  int32_t ci = 0;
+  auto add_line = [&](const std::string& text) {
+    auto label = stamp_widget(gs, "Label"_key, base_path + ".line" + std::to_string(ci));
+    (*label)["text"_key] = text;
+    (*children)[static_cast<size_t>(ci++)] = dynamic_ptr{label};
+  };
+  add_line("Type: " + class_label(asset_class));
+  add_line("File: " + path);
+  if (gs.asset_manager && !gs.asset_manager->source_dir().empty()) {
+    // The .meta describing the baked file: "<dir>/<name up to the first '.'>.meta".
+    std::string file = path.substr(0, path.find('#'));
+    auto slash = file.rfind('/');
+    std::string dir = slash == std::string::npos ? std::string{} : file.substr(0, slash + 1);
+    std::string name = file.substr(slash == std::string::npos ? 0 : slash + 1);
+    std::string error;
+    auto meta = toolchains::parse_asset_meta(
+        gs.asset_manager->source_dir() / (dir + name.substr(0, name.find('.')) + ".meta"), error);
+    if (meta) {
+      add_line("Toolchain: " + meta->toolchain);
+      for (const auto& src : meta->sources)
+        add_line("Source (" + src.role + "): " + src.relative_path);
+    } else {
+      add_line("No source asset (baked or generated file).");
+    }
+  }
+  (*header)["children"_key] = children;
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
 }
 
 void inspector_window::focus_name_field(context& gs) {
@@ -560,6 +677,13 @@ void inspector_window::refresh_from_selection(context& gs) {
 
   object* obj = selection ? resolve_object(gs, *selection) : nullptr;
 
+  // An asset picked in the Assets panel (a material) replaces the object
+  // selection; its parameters are shown below.
+  std::optional<std::pair<std::string, std::string>> asset_selection;
+  if (!obj && gs.editor_manager && gs.asset_manager) {
+    asset_selection = gs.editor_manager->current_asset();
+  }
+
   // Header: icon + editable name + object menu, and a dim "Class | #id"
   // line below it (Unity's header row).
   (*title_ptr_)["visible"_key] = obj != nullptr;
@@ -571,6 +695,8 @@ void inspector_window::refresh_from_selection(context& gs) {
     (*header_ptr_)["text"_key] =
         class_display_name("genie"_key, obj_class) + "  |  #" + std::to_string(obj->id().id);
     (*copy_id_ptr_)["copy_text"_key] = std::to_string(obj->id().id);
+  } else if (asset_selection) {
+    (*header_ptr_)["text"_key] = class_label(asset_selection->first) + "  |  " + asset_selection->second;
   } else {
     (*header_ptr_)["text"_key] = std::string{"No object selected."};
   }
@@ -602,6 +728,8 @@ void inspector_window::refresh_from_selection(context& gs) {
   dynamic_widget_paths_.clear();
   animation_combo_widgets_.clear();
   material_image_widgets_.clear();
+  asset_ref_widgets_.clear();
+  asset_open_buttons_.clear();
   shader_param_widgets_.clear();
   shader_texture_drop_widgets_.clear();
   remove_buttons_.clear();
@@ -633,6 +761,32 @@ void inspector_window::refresh_from_selection(context& gs) {
         (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{header};
         ++section_idx;
       });
+    }
+  }
+  if (asset_selection && asset_selection->first != "MaterialAsset") {
+    build_asset_info_section(gs, asset_selection->first, asset_selection->second, sections_children, section_idx);
+  } else if (asset_selection) {
+    // The asset's parameters, like a component's: editing them rewrites the
+    // source file and reruns its toolchain (set_asset_field_command).
+    asset_ptr asset;
+    try {
+      asset = gs.asset_manager->load(
+          asset_selection->second, "MaterialAsset"_key,
+          [em = gs.editor_manager, picked = *asset_selection](const asset_ptr&, bool) {
+            // Loaded off-thread: have the Inspector rebuild with the finished
+            // asset (a no-op if the user picked something else meanwhile).
+            em->notify_asset_loaded(picked.first, picked.second);
+          });
+    } catch (const std::runtime_error&) {
+    }
+    auto* mat = dynamic_cast<material_asset*>(asset.get());
+    if (mat && mat->state() == "loaded"_key) {
+      build_material_section(
+          gs, internal_root_key_ + ".vbox.sections.asset", asset_selection->second, *mat, sections_children,
+          section_idx);
+    } else {
+      (*header_ptr_)["text"_key] = "Material Asset  |  " + asset_selection->second +
+          (mat && mat->state() == "failed"_key ? "  (failed to load)" : "  (loading...)");
     }
   }
   sections_ptr_->refresh_children_order();
@@ -756,6 +910,53 @@ void inspector_window::on_material_field_dropped(
   auto cmd = std::make_unique<set_asset_field_command>(
       "MaterialAsset"_key, material_name, drop.field_name, std::move(new_value), std::nullopt);
   gs.editor_manager->execute(gs, std::move(cmd));
+}
+
+void inspector_window::on_asset_ref_dropped(context& gs, key_t widget_id, const dynamic& payload) {
+  auto it = asset_ref_widgets_.find(widget_id);
+  if (it == asset_ref_widgets_.end() || !gs.editor_manager || !gs.asset_manager)
+    return;
+  const asset_ref_binding binding = it->second;
+  auto selection = gs.editor_manager->current_selection();
+  auto* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  component* comp = obj ? obj->find_component(binding.component_class) : nullptr;
+  if (!comp)
+    return;
+
+  // "<asset class>|<path>" drag payload; only a tile of the slot's kind fits.
+  std::string raw = payload.as<std::string>("payload"_key);
+  auto sep = raw.find('|');
+  if (sep == std::string::npos || raw.substr(0, sep) != binding.drag_class)
+    return;
+  std::string path = raw.substr(sep + 1);
+  if (path.empty())
+    return;
+  // A file asset must be loadable now (an atlas image names "<atlas>#<name>"
+  // and is resolved by the component itself).
+  if (binding.drag_class != "AtlasImage") {
+    try {
+      if (!gs.asset_manager->load(path, key_t{binding.drag_class}))
+        return;
+    } catch (const std::runtime_error&) {
+      return;
+    }
+  }
+
+  const std::string old_value = comp->get_as<std::string>(binding.field_name, std::string{});
+  if (binding.setter.empty()) {
+    dynamic fields;
+    fields[binding.field_name] = path;
+    gs.editor_manager->execute(gs,
+        std::make_unique<set_field_command>(*selection, binding.field_name, std::move(fields), binding.component_class));
+    return;
+  }
+  dynamic np, op;
+  np["name"_key] = path;
+  op["name"_key] = old_value;
+  const key_t setter{binding.setter};
+  gs.editor_manager->execute(gs,
+      std::make_unique<call_method_command>(
+          *selection, setter, std::move(np), setter, std::move(op), binding.component_class));
 }
 
 void inspector_window::on_material_image_dropped(context& gs, key_t widget_id, const dynamic& payload) {
@@ -935,6 +1136,7 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       return;
     }
     if (widget_id == name_id_ && event_name == "changed"_key) {
+      suppress_refresh_ = true;
       on_name_changed(gs, payload);
     } else if (event_name == "clicked"_key && (widget_id == duplicate_id_ || widget_id == delete_id_)) {
       on_object_menu(gs, widget_id);
@@ -952,6 +1154,7 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         if (!sec.inspector)
           continue;
         if (auto edit = sec.inspector->handle_changed(widget_id, payload)) {
+          suppress_refresh_ = true;
           on_field_changed(gs, *edit, sec.component_class);
           handled = true;
           break;
@@ -984,10 +1187,16 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
           handled = true;
         }
       }
-      if (!handled && material_image_widgets_.count(widget_id))
+      if (!handled && asset_ref_widgets_.count(widget_id))
+        on_asset_ref_dropped(gs, widget_id, payload);
+      else if (!handled && material_image_widgets_.count(widget_id))
         on_material_image_dropped(gs, widget_id, payload);
       else if (!handled && shader_texture_drop_widgets_.count(widget_id))
         on_shader_texture_dropped(gs, widget_id, payload);
+    } else if (event_name == "clicked"_key && asset_open_buttons_.count(widget_id)) {
+      const auto target = asset_open_buttons_.at(widget_id);
+      if (gs.editor_manager)
+        gs.editor_manager->select_asset(target.first, target.second);
     } else if (event_name == "clicked"_key && remove_buttons_.count(widget_id)) {
       on_remove_component_clicked(gs, widget_id);
     }
@@ -995,8 +1204,10 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
   // Lock released above -- safe to dispatch now (mirrors
   // hierarchy_window::on_event()'s own comment on why dispatching from
   // inside a render function would deadlock instead).
-  if (em)
+  if (em) {
     em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key});
+    suppress_refresh_ = false;
+  }
 }
 
 // ── registration ──────────────────────────────────────────────────────────────

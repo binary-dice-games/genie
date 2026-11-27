@@ -3,7 +3,10 @@
 /// @brief Registers the TextComponent prototype and implements
 ///        text_component's local box and cached font resolution.
 #include "src/scene/text_component.hpp"
+#include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
+
+#include <stdexcept>
 
 #include "src/math/field_vector_view.hpp"
 
@@ -31,7 +34,11 @@ font_asset* text_component::resolved_font(asset_manager& manager) {
     const auto& name = cached_field(*this, font_name_field_, "font_name"_key)->as<std::string>();
     if (name.empty())
       return nullptr;
-    resolved_font_ = std::dynamic_pointer_cast<font_asset>(manager.find(name, "FontAsset"_key));
+    try {
+      resolved_font_ = std::dynamic_pointer_cast<font_asset>(manager.load(name, "FontAsset"_key));
+    } catch (const std::runtime_error&) {
+      return nullptr; // sandbox-escaping path
+    }
   }
   return resolved_font_.get();
 }
@@ -65,7 +72,9 @@ void register_text_component() {
           std::string{""},
           attr<DisplayName>("Font"),
           attr<Description>("Lookup name of the font_asset this component references."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          attr<Hidden>(), // assigned through the Inspector's drop slot
+          attr<AssetRef>("FontAsset", "set_font_name")});
   proto->addField(
       "color"_rkey,
       field{

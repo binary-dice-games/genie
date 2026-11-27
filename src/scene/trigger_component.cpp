@@ -41,6 +41,7 @@ void register_trigger_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Trigger Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Physics"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("trigger"), 35));
+  (*proto)[dynamic::CLASS].addAttribute(attr<ViewportIcon>("Triggers"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Configures a Box2D sensor shape for the owning object. On enter/exit, "
                         "physics_manager calls on_enter/on_exit on both objects (bison method "

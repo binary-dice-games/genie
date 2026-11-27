@@ -1,6 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include "src/editor/editor_icons.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/object.hpp"
@@ -88,6 +90,13 @@ TEST_F(EditorIconsTest, ClassesByCategoryGroupsComponents) {
   }
   EXPECT_TRUE(found);
   EXPECT_EQ(genie::class_category("genie"_key, "LightComponent"_key), "Rendering");
+}
+
+TEST_F(EditorIconsTest, ViewportIconCategoriesComeFromComponentAttributes) {
+  auto categories = genie::viewport_icon_categories();
+  for (const char* expected : {"Lights", "Audio", "Triggers", "Particles", "Navigation"})
+    EXPECT_NE(std::find(categories.begin(), categories.end(), expected), categories.end()) << expected;
+  EXPECT_TRUE(std::is_sorted(categories.begin(), categories.end()));
 }
 
 TEST_F(EditorIconsTest, ObjectIconFollowsHighestPriorityComponent) {

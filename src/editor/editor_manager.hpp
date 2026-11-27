@@ -18,6 +18,7 @@
 #include <memory>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -280,6 +281,26 @@ class editor_manager : public bison::dynamic {
   ///        `"on_editor_select_object"_key` with a null payload.
   void clear_selection();
 
+  /**
+   * @brief Select the asset @p path of class @p asset_class (e.g.
+   *        `"MaterialAsset"`, "materials/Genie.mat") for the Inspector to
+   *        show; the Assets panel calls this when a tile is clicked.
+   *        Replaces (clears) the object selection, like clicking a different
+   *        kind of thing in Unity. Publishes `"on_editor_select_object"_key`
+   *        with a null payload.
+   */
+  void select_asset(std::string asset_class, std::string path);
+
+  /// @brief Tell subscribers the selected asset's contents changed (it
+  ///        finished loading): publishes `"on_editor_select_object"_key`
+  ///        only if {@p asset_class, @p path} is still the selected asset.
+  ///        Safe from any thread.
+  void notify_asset_loaded(const std::string& asset_class, const std::string& path);
+
+  /// @return The selected asset as `{class, path}`, or `std::nullopt` --
+  ///         always empty while objects are selected.
+  std::optional<std::pair<std::string, std::string>> current_asset() const;
+
   /// @return The *primary* selection (the most recently added entry, i.e.
   ///         `selected_objects().back()`), or `std::nullopt` if nothing is
   ///         selected. Single-object consumers (Inspector, gizmo, viewport
@@ -326,6 +347,14 @@ class editor_manager : public bison::dynamic {
   ///         initially).
   bool show_grid() const;
 
+  /// @brief Show/hide the edit-mode Viewport icons of one `ViewportIcon`
+  ///        category ("Lights", "Audio"...). All categories are shown
+  ///        initially. Transient like `set_show_grid()`: no undo, no event.
+  void set_gizmo_category_visible(const std::string& category, bool visible);
+
+  /// @return `true` unless @p category was hidden.
+  bool gizmo_category_visible(const std::string& category) const;
+
   /// @brief Toggle the transient "draw the baked navigation grid (walkable/
   ///        blocked/cost-tinted cells, plus the last queried test path) in
   ///        the Viewport" state -- same independent-toggle contract as
@@ -362,6 +391,9 @@ class editor_manager : public bison::dynamic {
   /// comment's "Multi-selection" section. The back() (if non-empty) is the
   /// "primary" selection `current_selection()` returns.
   bison::synchronized<std::vector<object_ref>> selection_;
+  /// Selected asset `{class, path}`; mutually exclusive with `selection_`
+  /// (every object-selection change clears it).
+  bison::synchronized<std::optional<std::pair<std::string, std::string>>> asset_selection_;
   bison::synchronized<uint64_t> frame_requests_{0};
   bison::synchronized<uint64_t> revision_{0};
   /// Open command group (see begin_group()); null when none is open.
@@ -390,6 +422,8 @@ class editor_manager : public bison::dynamic {
   /// Explicitly initialized in the constructor, same reasoning as
   /// `show_grid_`.
   bison::synchronized<bool> show_nav_overlay_;
+  /// `ViewportIcon` categories the user hid (empty: all shown).
+  bison::synchronized<std::set<std::string>> hidden_gizmo_categories_;
   /// Empty by default (`std::vector`'s own safe default) -- no explicit
   /// constructor initialization needed, unlike `tool_`/`debug_view_`/
   /// `show_grid_`/`show_nav_overlay_` above.

@@ -141,6 +141,7 @@ class editor_shell : public wish::form {
     tool_scale,
     toggle_grid,
     toggle_nav_overlay,
+    toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category
     debug_view, ///< `action_arg_` holds the viewport_debug_view index
     toggle_panel, ///< `action_arg_` holds the panel's short name
     reset_layout,
@@ -181,6 +182,8 @@ class editor_shell : public wish::form {
   std::shared_ptr<nav_mesh_editor_window> navigation_;
   std::shared_ptr<log_window> log_;
   std::map<std::string, std::string> panel_paths_;
+  /// `ViewportIcon` categories listed in the Scene bar's "Icons" menu.
+  std::vector<std::string> gizmo_categories_;
   std::map<uint64_t, bound_action> actions_; ///< wish id -> action
   std::map<std::string, uint64_t> path_ids_; ///< relative path -> wish id
   std::string dialog_root_; ///< top-level key of the open file dialog, if any

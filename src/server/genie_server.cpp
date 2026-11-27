@@ -154,6 +154,10 @@ void server::on_session_created(wish::context& s) {
       sync_ctx = it->second;
   }
   static_cast<context&>(s).attach_managers(sync_ctx);
+  if (auto& am = static_cast<context&>(s).asset_manager; am && !assets_dir_.empty()) {
+    am->set_source_dir(assets_dir_);
+    am->set_processor_path(processor_path_);
+  }
   // The editor's icon set (spec/21_editor_ux/DESIGN.md section 9.2).
   install_editor_icons(s.resource_dir);
 }

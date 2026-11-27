@@ -19,11 +19,11 @@ project that links to it). Only some implemented projects have a `PLAN.md`.
 | [06_viewport](06_viewport/) | Implemented | The `Viewport` UI element registered into wish. | `src/ui`, Viewport, render_mode, wish integration |
 | [07_rendering](07_rendering/) | Implemented | Forward and deferred pipelines, culling, batching, text overlay, material shaders, SDL3 GPU/GL and WebGL2 backends, automation readback. | `src/render`, `src/imgui`, deferred, G-buffer, backends, batching |
 | [08_events](08_events/) | Implemented | Channel-based pub/sub event system. | `src/events`, channels, dispatch |
-| [09_editor](09_editor/) | Implemented | Editor: Hierarchy, Inspector, transform gizmo, Asset window, Log panel, reparenting, click-to-select. | `src/editor`, commands, undo, gizmo, drag-and-drop |
+| [09_editor](09_editor/) | Implemented | Editor: Hierarchy, Inspector, transform gizmo, Asset window (rebuild, asset selection), Log panel, reparenting, click-to-select, component icons. | `src/editor`, commands, undo, gizmo, drag-and-drop |
 | [10_audio](10_audio/) | Implemented, known limitations open | miniaudio-backed playback, spatialization, music crossfade. | `src/audio`, miniaudio, audio components |
 | [11_physics](11_physics/) | Implemented, known limitations open | Box2D-backed rigid bodies, collisions and trigger volumes. | `src/physics`, box2d, rigidbody, triggers |
 | [12_input](12_input/) | Implemented, known limitations open | Action-map input system over SDL and web devices, gestures. | `src/input`, action maps, gamepad, touch, web input |
-| [13_asset_toolchains](13_asset_toolchains/) | Implemented | Build-time asset baking pipeline (shaders, texture atlases). | `src/toolchains`, `tools/asset_processor`, glslc, atlases |
+| [13_asset_toolchains](13_asset_toolchains/) | Implemented | Build-time asset baking pipeline (shaders, texture atlases, materials, fonts). | `src/toolchains`, `tools/asset_processor`, glslc, atlases |
 | [14_animation](14_animation/) | Implemented | Texture-atlas sprite animation on an animated mesh component. | `src/animation`, animated mesh, atlases |
 | [15_coroutines](15_coroutines/) | Implemented | Coroutines for multi-frame game logic. | `src/scripting`, coroutine_manager |
 | [16_video](16_video/) | Implemented | FFmpeg-backed video playback onto a mesh. | `src/video`, FFmpeg, video_component |

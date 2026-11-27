@@ -1,0 +1,10 @@
+{
+  "image": "textures/demo.atlas#Tree",
+  "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "shader_name": ""
+}

@@ -41,6 +41,7 @@ void register_particle_force_field_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Force Field Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("wind"), 80));
+  (*proto)[dynamic::CLASS].addAttribute(attr<ViewportIcon>("Particles"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A global, position-independent 'wind' applied to every live particle every "
                         "tick, regardless of distance."));

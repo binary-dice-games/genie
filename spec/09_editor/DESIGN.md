@@ -13,7 +13,7 @@ the restyled panels.
 `src/editor/` is a Unity/Godot-style game editor for genie: a Hierarchy
 window (scene tree, create/remove, drag-and-drop reparenting, multi-select),
 an Inspector window (reflection-driven component/field editor, including
-drilling into a referenced material's shader fields), a transform-gizmo
+editing a picked material asset's fields), a transform-gizmo
 toolbar plus viewport click-to-select and camera pan/zoom, an asset browser,
 and a navigation-mesh bake/test panel. Editor windows are server-side
 `wish::form`s: a `genie::client` instantiates them over RMI (setting at most
@@ -481,7 +481,7 @@ Inspector.
 
 This file's job shrank to genie's own policy, which `object_inspector`
 cannot know: **which sections exist** (the object's own fields, one per
-attached component, plus the material drill-down —
+attached component, plus a picked asset's section —
 `build_object_section()`/`build_component_section()`/
 `build_material_section()`, each calling `stamp_object_inspector()` then
 `object_inspector::set_target()`), and **routing** the `field_edit`/
@@ -602,6 +602,15 @@ invalidate — the test suite (`test_inspector_window.cpp`,
 `DroppingOntoAFieldWithAnExistingValueReplacesIt`) re-resolves the widget
 between two drops for exactly this reason.
 
+### Editing keeps its widgets
+
+An edit committed from this window's own generic field widgets (and the name
+box) sets `suppress_refresh_` before dispatching, so the
+`on_editor_scene_changed` event it raises does not rebuild the sections: a
+rebuild recreates every widget and drops keyboard focus, which made text
+fields accept one character at a time. Other sources of change (selection,
+undo, MCP, material edits whose shader changes the row set) still rebuild.
+
 ### Asset/material field editing
 
 A `dynamic_ptr` field tagged `DropTarget` renders as a `Button` labeled
@@ -612,25 +621,74 @@ commits a plain `set_field_command` with the loaded `dynamic_ptr` as the
 new value — no new command type needed, since `dynamic_ptr` was already one
 of `set_field_command`'s supported value types.
 
-`MaterialComponent`'s section goes one step further: after its
-`"material_name"` field, if the name resolves to a `material_asset`,
-`build_material_section()` stamps an `object_inspector` over that asset's
-own fields inline, then appends its shader-driven `"shader_params"`/
-`"shader_textures"` instance fields by hand (see `spec/03_assets/DESIGN.md` for
-the shader/material field model) — these are per-instance fields never
-declared on `MaterialAsset`'s own prototype, so `object_inspector` has
-nothing to reflect over for them regardless of any attribute; routed
-through `set_asset_field_command` (addressed by `(asset_class,
-asset_name)`, not `object_ref`, since a material isn't part of any one
-object's tree) via `on_shader_param_changed()`/`on_shader_texture_dropped()`.
-The material's `"shader_name"` and `"image"` fields get their own dedicated
-commands (`set_material_shader_command`/`set_material_image_command`) and
-routing (`on_material_field_changed()`'s shader-name special case /
-`build_material_image_row()`+`on_material_image_dropped()`) rather than the
-generic asset-field path, because only `material_asset::
-set_shader_name()`/`set_image()` invalidate the corresponding resolved
-caches — a generic field write would leave a stale shader/atlas resolved
-underneath the new name.
+The hand-built material "Image" and shader-texture rows use the same idea
+through `inspector_window::build_asset_slot()`: a caption above a framed
+full-width `Selectable` target (not a `Button`) that shows the assigned
+asset or a "None - drop image here" hint, with a tooltip explaining the drag.
+
+**Materials are source assets.** A material is a `.material` source file
+(`assets/materials/<Name>.material`, JSON `image`/`color`/`shader_name`) with
+a `.meta` naming the `"material"` toolchain, baked into the sandbox as
+`materials/<Name>.mat` exactly like shaders and atlases
+(`spec/13_asset_toolchains/DESIGN.md`); the demo uploads the baked files.
+Every material edit (`set_asset_field_command`, `set_material_shader_command`,
+`set_material_image_command`, `create_material_command`, and their undo)
+goes through `save_material()` in `editor_command.cpp`: it rewrites the
+`.material` source (writing the `.meta` if new) and reruns the toolchain
+in-process (`asset_processor`, `only_meta`, forced) into the sandbox. A
+session with no source directory (`asset_manager::source_dir()`, set by
+`genie::server::set_assets_dir()` from `--assets_dir`) writes the `.mat`
+directly instead. `shader_params`/`shader_textures` are not saved.
+
+**Assets panel to Inspector.** `.mat` tiles are clickable and draggable
+(`drag_class "MaterialAsset"`); a click, or clicking any file's caption (a
+`Selectable`), selects it. A material calls
+`editor_manager::select_asset()`, which replaces the object selection;
+`inspector_window::refresh_from_selection()` then shows the material's fields
+and shader parameters as a section of its own (the same
+`build_material_section()` a Material component uses). Loading is
+asynchronous, so the load callback only calls
+`editor_manager::notify_asset_loaded()`, which republishes the selection event
+if that asset is still the selected one. "New Material" creates a fresh
+`materials/Material<N>.mat` (undoable).
+
+**Rebuild.** The panel's "Rebuild" menu (Selected Asset / Current Folder / All
+of the Selected Type / All Assets) runs `genie_asset_processor` forced
+(`--only_meta` / `--only_dir` / `--only_toolchain`) from the source directory
+into the sandbox, logs its output, calls `asset_manager::reload_all()` so
+loaded assets pick up the new files, and rescans. A baked file maps to its
+`.meta` as `<dir>/<name up to the first '.'>.meta`. GPU texture caches in the
+renderer are not refreshed by a rebuild.
+
+**Asset-reference fields.** A component string field naming an asset is
+tagged `Hidden` plus `AssetRef(drag_class, setter)` (`src/assets/asset_ref.hpp`):
+Material (`MaterialAsset`), Text font (`FontAsset`), Audio source
+(`SoundAsset`), Video (`VideoAsset`), Animated mesh and Particle emitter
+image (`AtlasImage`). `build_component_section()` walks the class prototype
+and stamps one `build_asset_slot()` per such field; a drop
+(`on_asset_ref_dropped()`) checks the tile's class, loads the file and
+commits `call_method_command` through the setter (so the component's cache
+is invalidated) or `set_field_command` when there is none. MCP shows these
+fields without `include_hidden`. The resolvers of `font_name`/`sound_name`/
+`video_name` use `asset_manager::load()` so a freshly dropped file works.
+
+**Opening an asset.** Every file tile in the Assets panel (click its caption,
+or its icon tile) calls `editor_manager::select_asset(class, path)` and the
+Inspector shows the asset: a material gets its editable parameters
+(`build_material_section()`: an `object_inspector` over its fields plus the
+shader-driven `"shader_params"`/`"shader_textures"` instance fields, which are
+per-instance and never declared on `MaterialAsset`'s prototype; routed through
+`set_asset_field_command`, addressed by `(asset_class, asset_name)`, with
+`set_material_shader_command`/`set_material_image_command` for the shader and
+image); every other type gets `build_asset_info_section()` (type, file,
+toolchain and source files from its `.meta`). Only materials have parameters
+edited from the editor today. A referenced asset is not drawn inline under its
+component: each asset slot with a value has an "open" button beside it
+(`asset_open_buttons_`) that selects that asset the same way.
+
+**Show in Explorer.** The Assets toolbar button reveals the selected asset in
+the OS file manager (`asset_source_location()`): its first `.meta` source file,
+else the baked file, else the current folder.
 
 An `animated_mesh_component::"animation"` field is a further special case
 (tagged `Hidden`, hand-built by `build_animation_combo_row()`): a `Combo`
@@ -756,6 +814,19 @@ matching Unity). A miss (nothing under the cursor) is a deliberate no-op,
 not a deselect — a plain click also arms the "Pan" tool's camera-drag, and
 an accidental deselect mid-pan-attempt would be surprising. There is
 currently no marquee/rubber-band selection and no deselect-by-clicking-empty-space.
+
+### Component icons
+
+Components with no mesh (light, audio source/listener, trigger, particle
+emitter/attractor/force field, nav blocking/terrain) carry a `ViewportIcon(
+category, tint_field)` class attribute (`editor_icons.hpp`). In edit mode
+(not while playing) `render_viewport_icons()` draws the class's `EditorIcon`
+at the owning object's position (fixed 28 px, on a dark disc, tinted by the
+named color field -- a light's `"color"`; a ring marks the selected object).
+`collect_viewport_icons()` is shared with click-to-select, so a click on an
+icon selects its object before any object picking. The Scene bar's "Icons"
+menu lists `viewport_icon_categories()` (reflection) as check items bound to
+`editor_manager::set_gizmo_category_visible()` (transient, all on initially).
 
 ### Camera pan/zoom (the "Pan" tool)
 

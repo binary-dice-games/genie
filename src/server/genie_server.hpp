@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdint>
 #include <condition_variable>
+#include <filesystem>
 #include <mutex>
 #include <thread>
 
@@ -64,6 +65,14 @@ class server : public wish::server {
   using wish::server::server;
 
   ~server();
+
+  /// @brief Directory of source assets (`assets/`) the editor rewrites and
+  ///        rebakes when a baked asset is edited (see
+  ///        `asset_manager::set_source_dir()`). Call before sessions start.
+  void set_assets_dir(std::filesystem::path dir, std::filesystem::path processor = {}) {
+    assets_dir_ = std::move(dir);
+    processor_path_ = std::move(processor);
+  }
 
   /**
    * @brief Register every genie class, start the editor event pump, then
@@ -160,6 +169,9 @@ class server : public wish::server {
   void on_session_created(wish::context& s) override;
 
  private:
+  std::filesystem::path assets_dir_;
+  std::filesystem::path processor_path_;
+
   // Factory hook: construct genie::context instead of wish::context.
   std::unique_ptr<bison::rmi::context> on_create_context(
       bison::key_t session_id) override;

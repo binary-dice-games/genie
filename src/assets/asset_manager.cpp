@@ -161,6 +161,33 @@ asset_ptr asset_manager::add(const std::string& path, asset_ptr a) {
   return a;
 }
 
+size_t asset_manager::reload_all() {
+  std::vector<std::pair<std::string, asset_ptr>> loaded;
+  {
+    auto lk = assets_.rlock();
+    for (const auto& [klass, collection] : *lk)
+      for (const auto& [key, a] : collection)
+        loaded.emplace_back(key, a);
+  }
+  size_t count = 0;
+  for (const auto& [key, a] : loaded) {
+    std::error_code ec;
+    if (!a || !std::filesystem::is_regular_file(key, ec))
+      continue;
+    auto asset_lock = a->write_lock();
+    const bool ok = a->load_contents(key);
+    (*a)["state"_key] = ok ? "loaded"_key : "failed"_key;
+    ++count;
+  }
+  return count;
+}
+
+std::filesystem::path asset_manager::file_path(const std::string& path) const {
+  if (path.empty())
+    return {};
+  return wish::file_service::resolve_path(path, resource_dir_, /*allow_absolute=*/false);
+}
+
 asset_ptr asset_manager::find(const std::string& name, key_t klass) const {
   std::string key;
   try {

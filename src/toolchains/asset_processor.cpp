@@ -204,7 +204,10 @@ std::vector<asset_process_result> asset_processor::run() {
   synchronized<cache_map> cache(load_cache(cache_path));
 
   std::vector<std::filesystem::path> meta_files;
-  if (std::filesystem::exists(options_.assets_dir)) {
+  if (!options_.only_meta.empty()) {
+    if (std::filesystem::exists(options_.only_meta))
+      meta_files.push_back(options_.only_meta);
+  } else if (std::filesystem::exists(options_.assets_dir)) {
     for (const auto& entry :
          std::filesystem::recursive_directory_iterator(options_.assets_dir)) {
       if (entry.is_regular_file() && entry.path().extension() == ".meta")
@@ -212,6 +215,21 @@ std::vector<asset_process_result> asset_processor::run() {
     }
     std::sort(meta_files.begin(), meta_files.end());
   }
+  // Optional subset filters (the editor's "rebuild folder / type").
+  std::erase_if(meta_files, [&](const std::filesystem::path& mp) {
+    if (!options_.only_dir.empty()) {
+      auto rel = std::filesystem::relative(mp.parent_path(), options_.assets_dir).generic_string();
+      if (rel != options_.only_dir && rel.rfind(options_.only_dir + "/", 0) != 0)
+        return true;
+    }
+    if (!options_.only_toolchain.empty()) {
+      std::string ignored;
+      auto parsed = parse_asset_meta(mp, ignored);
+      if (!parsed || parsed->toolchain != options_.only_toolchain)
+        return true;
+    }
+    return false;
+  });
 
   // One slot per discovered .meta file, written by at most one thread each
   // (the task dispatched for that index, if any) -- safe without its own
@@ -341,13 +359,11 @@ std::vector<asset_process_result> asset_processor::run() {
 
   pool.wait_idle();
 
-  std::unordered_set<std::string> current_meta_rels;
-  for (const auto& mp : meta_files)
-    current_meta_rels.insert(
-        std::filesystem::relative(mp, options_.assets_dir).generic_string());
+  // Prune entries whose .meta is gone -- not merely outside this run's
+  // subset filters.
   cache.withWLock([&](cache_map& c) {
     for (auto it = c.begin(); it != c.end();) {
-      if (!current_meta_rels.count(it->first))
+      if (!std::filesystem::exists(options_.assets_dir / it->first))
         it = c.erase(it);
       else
         ++it;

@@ -222,6 +222,25 @@ produce the build-generated (`.gitignore`d), no-longer-committed
 `demo_tint.frag.spv`/`demo_tint.shader.json` pair that the `genie` app's
 client (`app/demo_client.cpp`) uploads into the session, unchanged.
 
+## `material_toolchain` and `font_toolchain`
+
+`"material"` (`material_toolchain.hpp/.cpp`): source role `"material"`, a JSON
+`{ "image", "color": [r,g,b,a], "shader_name" }` (every key optional);
+validates types and that `color` is four finite numbers, and writes
+`<output_name>.mat` with defaults filled in (white, empty strings) -- the file
+`material_asset::load_contents()` reads. `"font"` (`font_toolchain.hpp/.cpp`):
+source role `"font"` (`.ttf`/`.otf`/`.ttc`); checks the SFNT signature and
+copies it to `<output_name><ext>`. Demo content: `assets/materials/*` and
+`assets/fonts/{Karla,Cousine}` (imgui's bundled OFL/Apache fonts).
+
+The editor reruns these toolchains in-process after every material edit and
+from its "Rebuild" menu through `genie_asset_processor`; for that,
+`asset_processor_options` has `only_meta`, `only_dir` and `only_toolchain`
+filters (CLI: `--only_meta`, `--only_dir`, `--only_toolchain`). A filtered run
+prunes only cache entries whose `.meta` no longer exists, never the ones it
+skipped. `genie_core` links `genie_toolchains` for the in-process path (the
+atlas toolchain's stb objects are not pulled in).
+
 ## `texture_atlas_toolchain` (`texture_atlas_toolchain.hpp/.cpp`)
 
 Registered as `"texture_atlas"`, same `toolchain::process()` shape. Its one

@@ -3,7 +3,10 @@
 /// @brief Registers the MaterialComponent prototype and implements
 ///        material_component's cached asset resolution.
 #include "src/scene/material_component.hpp"
+#include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
+
+#include <stdexcept>
 
 namespace bdg::genie {
 
@@ -19,7 +22,13 @@ material_asset* material_component::resolved_material(asset_manager& manager) {
     const auto& name = cached_field(*this, material_name_field_, "material_name"_key)->as<std::string>();
     if (name.empty())
       return nullptr;
-    resolved_material_ = std::dynamic_pointer_cast<material_asset>(manager.find(name, "MaterialAsset"_key));
+    // A material is a ".mat" file: load() returns the cached asset, or
+    // starts loading the file the first time it is named.
+    try {
+      resolved_material_ = std::dynamic_pointer_cast<material_asset>(manager.load(name, "MaterialAsset"_key));
+    } catch (const std::runtime_error&) {
+      return nullptr; // empty or sandbox-escaping path
+    }
   }
   return resolved_material_.get();
 }
@@ -32,7 +41,10 @@ void register_material_component() {
           std::string{""},
           attr<DisplayName>("Material"),
           attr<Description>("Lookup name of the material_asset this component references."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          // Assigned through the Inspector's drop slot, not a free-text row.
+          attr<Hidden>(),
+          attr<AssetRef>("MaterialAsset", "set_material_name")});
   proto->addMethod(
       "set_material_name"_rkey,
       method{

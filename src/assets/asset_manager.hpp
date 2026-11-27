@@ -144,6 +144,39 @@ class asset_manager : public bison::dynamic {
    */
   asset_ptr find(const std::string& name, bison::key_t klass) const;
 
+  /**
+   * @brief The file @p path names inside the resource directory (sandboxed
+   *        like `load()`'s), whether or not it exists yet.
+   * @return The resolved path, or an empty path if @p path is empty or
+   *         escapes the sandbox.
+   */
+  std::filesystem::path file_path(const std::string& path) const;
+
+  /**
+   * @brief Directory holding the *source* assets (`assets/`, with their
+   *        `.meta` files) the sandbox's baked files are built from
+   *        (spec/13_asset_toolchains/DESIGN.md). Empty (the default) when
+   *        the session has none -- editor edits then write baked files
+   *        directly. Set once, right after the session is created.
+   */
+  void set_source_dir(std::filesystem::path dir) { source_dir_ = std::move(dir); }
+
+  /// @return The source-asset directory, or an empty path if unset.
+  const std::filesystem::path& source_dir() const { return source_dir_; }
+
+  /// @brief Path of the `genie_asset_processor` executable the editor runs
+  ///        to rebuild assets (empty: rebuilding is unavailable).
+  void set_processor_path(std::filesystem::path path) { processor_path_ = std::move(path); }
+  const std::filesystem::path& processor_path() const { return processor_path_; }
+
+  /**
+   * @brief Re-run `load_contents()` on every loaded asset that has a file,
+   *        in place, so components holding them see files an asset rebuild
+   *        rewrote. Synchronous; assets whose file is gone keep their state.
+   * @return The number of assets reloaded.
+   */
+  size_t reload_all();
+
   /// @brief Number of background `load_contents()` calls started so far.
   ///        Test-only hook confirming concurrent `load()` calls for the same
   ///        (class, path) only ever start one.
@@ -153,6 +186,8 @@ class asset_manager : public bison::dynamic {
 
  private:
   std::filesystem::path resource_dir_;
+  std::filesystem::path source_dir_;
+  std::filesystem::path processor_path_;
   wish::sync_context_ptr session_;
 
   /// One independent collection per asset class, each keyed by resolved

@@ -22,6 +22,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
@@ -582,6 +583,42 @@ TEST_F(GizmoTest, ClickOnObjectSelectsIt) {
   EXPECT_EQ(sel->scene_name.id, "GizmoScene"_key.id);
 
   frame(local_to_screen(kPivotX, kPivotY), false); // release
+}
+
+// ── Component icons ─────────────────────────────────────────────────────────
+
+TEST_F(GizmoTest, ClickingALightsIconSelectsItsObjectAndTheFilterHidesIt) {
+  // A mesh-less light off to the side: nothing solid is drawn there, so only
+  // its icon can be clicked.
+  auto obj = genie::object::create("Lamp");
+  bison::key_t lamp_id = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(60.0f, 0.0f);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
+  auto sc = ctx_->scene_manager->find("GizmoScene"_key);
+  genie::layer* lyr = nullptr;
+  sc->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
+    if (!lyr)
+      lyr = &l;
+  });
+  lyr->add_object("Lamp"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  ctx_->editor_manager->enter_edit_mode(*ctx_); // icons only draw outside play mode
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + 60.0f, kPivotY), false);
+  frame(local_to_screen(kPivotX + 60.0f, kPivotY), /*left_down=*/true);
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, lamp_id.id);
+  frame(local_to_screen(kPivotX + 60.0f, kPivotY), false);
+
+  // With its category hidden the icon is gone: the click selects nothing.
+  ctx_->editor_manager->clear_selection();
+  ctx_->editor_manager->set_gizmo_category_visible("Lights", false);
+  frame(local_to_screen(kPivotX + 60.0f, kPivotY), true);
+  EXPECT_FALSE(ctx_->editor_manager->current_selection().has_value());
 }
 
 TEST_F(GizmoTest, ClickOnEmptySpaceDoesNotChangeSelection) {

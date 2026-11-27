@@ -77,9 +77,12 @@ TEST_F(GenieAppTest, ClientBuildsTheDemoSceneOnTheServer) {
   });
 }
 
-TEST_F(GenieAppTest, ClientBuiltMaterialsAreRegistered) {
+TEST_F(GenieAppTest, DemoMaterialsAreBakedFilesTheComponentsLoad) {
+  // The demo uploads the baked assets/materials/*.mat; a Material component
+  // loads its file the first time something resolves it (the renderer, here
+  // an explicit resolve).
   ASSERT_TRUE(wait_until([](genie::context& gs) {
-    auto a = gs.asset_manager->find("materials/Genie.mat", "MaterialAsset"_key);
+    auto a = gs.asset_manager->load("materials/Genie.mat", "MaterialAsset"_key);
     return a && a->state() == "loaded"_key;
   }));
   with_context([](genie::context& gs) {

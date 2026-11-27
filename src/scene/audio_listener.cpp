@@ -22,6 +22,7 @@ void register_audio_listener() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Audio Listener Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Audio"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("listener"), 30));
+  (*proto)[dynamic::CLASS].addAttribute(attr<ViewportIcon>("Audio"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Identifies the owning object as the scene's spatial-audio listener."));
   dynamic::addClass(

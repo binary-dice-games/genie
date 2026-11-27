@@ -10,6 +10,7 @@
 
 #include "genie_editor_icons.h"
 
+#include <set>
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -92,6 +93,16 @@ const EditorIcon* find_editor_icon(key_t ns, key_t klass) {
 }
 
 } // namespace
+
+std::vector<std::string> viewport_icon_categories() {
+  std::set<std::string> out;
+  for (auto& [category, list] : classes_by_category("genie"_key, "Component"_key, false))
+    for (auto& choice : list)
+      if (auto proto = find_class_prototype("genie"_key, choice.klass))
+        if (const auto* vi = (*proto)[dynamic::CLASS].findAttribute<ViewportIcon>())
+          out.insert(vi->category());
+  return {out.begin(), out.end()};
+}
 
 std::string class_icon(key_t ns, key_t klass, const std::string& fallback) {
   const auto* icon = find_editor_icon(ns, klass);

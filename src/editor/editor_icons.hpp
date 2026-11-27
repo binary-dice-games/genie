@@ -46,6 +46,31 @@ class EditorIcon : public bison::attribute {
   int priority_;
 };
 
+/**
+ * Class-level attribute for a component with no mesh of its own (light, audio
+ * source, trigger...): the edit-mode Viewport draws its `EditorIcon` at the
+ * owning object's position, clickable to select it, so the component can be
+ * found and picked. @p category names the Viewport's icon filter entry
+ * ("Lights", "Audio"...); @p tint_field, when set, names a float-array field
+ * (RGB or RGBA) the icon is tinted with (a light's `"color"`).
+ */
+class ViewportIcon : public bison::attribute {
+ public:
+  explicit ViewportIcon(std::string category, std::string tint_field = {})
+      : category_(std::move(category)), tint_field_(std::move(tint_field)) {}
+  const std::string& category() const { return category_; }
+  const std::string& tint_field() const { return tint_field_; }
+
+ private:
+  std::string category_;
+  std::string tint_field_;
+};
+
+/// @brief Every distinct `ViewportIcon` category across the registered
+///        component classes, sorted -- the entries of the Viewport's icon
+///        filter menu (reflection, never a hardcoded list).
+std::vector<std::string> viewport_icon_categories();
+
 /// @brief Sandbox directory genie's icons are written to.
 inline constexpr const char* kGenieIconDir = "genie";
 

@@ -89,6 +89,9 @@ class demo_client : public genie::client {
   void build_scene();
   void build_ui();
 
+  /// A Text object (pose + TextComponent) in font @p font; returns its id.
+  remote_id make_text(const char* name, const char* text, const char* font, float x, float y);
+
   quad make_quad(
       const char* name,
       float x,

@@ -74,6 +74,10 @@ add_library(genie_toolchains STATIC
   toolchains/json_write.hpp
   toolchains/shader_toolchain.hpp
   toolchains/shader_toolchain.cpp
+  toolchains/material_toolchain.hpp
+  toolchains/material_toolchain.cpp
+  toolchains/font_toolchain.hpp
+  toolchains/font_toolchain.cpp
   toolchains/texture_atlas_toolchain.hpp
   toolchains/texture_atlas_toolchain.cpp
   toolchains/stb_impl.cpp
@@ -247,7 +251,7 @@ target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynami
 # does) -- only defined when WISH_ENABLE_IMGUI AND WISH_ENABLE_WEB are both
 # ON (extern/wish/CMakeLists.txt), which is wish's own default and genie's
 # assumed baseline.
-target_link_libraries(genie_core PRIVATE stb_image)
+target_link_libraries(genie_core PRIVATE stb_image genie_toolchains)
 # ... whose implementation lives in wish's web_renderer.cpp; without
 # WISH_ENABLE_WEB (e.g. the browser build) genie_core defines it itself.
 if(NOT WISH_ENABLE_WEB)

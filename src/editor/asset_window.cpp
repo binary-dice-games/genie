@@ -3,10 +3,15 @@
 /// @brief Implementation of the AssetWindow form.
 #include "src/editor/asset_window.hpp"
 
+#include "src/assets/asset_manager.hpp"
+#include "src/editor/editor_command.hpp"
 #include "src/editor/editor_icons.hpp"
+#include "src/editor/editor_manager.hpp"
 #include "src/editor/editor_ui_util.hpp"
 
+#include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/toolchains/asset_meta.hpp"
 
 #include "src/rmi/shared/ids.hpp"
 
@@ -14,6 +19,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -56,6 +62,8 @@ std::string type_icon(const std::string& filename) {
     return genie_icon("shader");
   if (has(".scene"))
     return genie_icon("scene");
+  if (has(".mat"))
+    return genie_icon("material");
   if (has(".ttf") || has(".otf"))
     return genie_icon("font");
   if (has(".wav") || has(".mp3") || has(".ogg") || has(".flac"))
@@ -165,11 +173,23 @@ constexpr const char* kAssetWindowLayout = R"({
           "order": 0,
           "children": {
             "btn_refresh": { "type": "Button", "label": "", "tooltip": "Refresh", "order": 0 },
-            "crumbs": { "type": "HorizontalLayout", "spacing": 2.0, "order": 1 },
-            "spring": { "type": "Spring", "order": 2 },
+            "btn_new_material": { "type": "Button", "label": "New Material",
+                                  "tooltip": "Create a material you can drag onto a Material component",
+                                  "order": 1 },
+            "rebuild": { "type": "MenuButton", "label": "Rebuild", "order": 2,
+                         "tooltip": "Rerun the asset toolchains on source files changed outside the editor",
+                         "children": {
+                           "selected": { "type": "MenuItem", "label": "Selected Asset", "order": 0 },
+                           "folder": { "type": "MenuItem", "label": "Current Folder", "order": 1 },
+                           "type": { "type": "MenuItem", "label": "All of the Selected Type", "order": 2 },
+                           "all": { "type": "MenuItem", "label": "All Assets", "order": 3 } } },
+            "btn_explorer": { "type": "Button", "label": "Show in Explorer", "order": 3,
+                              "tooltip": "Open the selected asset's source file location in the file explorer" },
+            "crumbs": { "type": "HorizontalLayout", "spacing": 2.0, "order": 4 },
+            "spring": { "type": "Spring", "order": 5 },
             "size": { "type": "SliderInt", "label": "##size", "min": 40, "max": 128, "value": 64,
-                      "width": 90, "tooltip": "Tile size", "order": 3 },
-            "search": { "type": "InputText", "label": "##search", "hint": "Search", "width": 180, "order": 4 }
+                      "width": 90, "tooltip": "Tile size", "order": 6 },
+            "search": { "type": "InputText", "label": "##search", "hint": "Search", "width": 180, "order": 7 }
           }
         },
         "body": {
@@ -212,6 +232,19 @@ void asset_window::on_init() {
   tree.with("vbox.toolbar.btn_refresh", [&](const auto& e) {
     btn_refresh_id_ = wish_id_of(e);
     (*e)["icon"_key] = wish_icon("refresh");
+  });
+  tree.with("vbox.toolbar.btn_new_material", [&](const auto& e) {
+    btn_new_material_id_ = wish_id_of(e);
+    (*e)["icon"_key] = genie_icon("material");
+  });
+  for (auto [name, scope] : {std::pair{"selected", rebuild_scope::selected}, std::pair{"folder", rebuild_scope::folder},
+           std::pair{"type", rebuild_scope::type}, std::pair{"all", rebuild_scope::all}})
+    tree.with(std::string("vbox.toolbar.rebuild.") + name, [&, scope = scope](const auto& e) {
+      rebuild_items_[wish_id_of(e)] = scope;
+    });
+  tree.with("vbox.toolbar.btn_explorer", [&](const auto& e) {
+    btn_explorer_id_ = wish_id_of(e);
+    (*e)["icon"_key] = wish_icon("folder_open");
   });
   tree.with("vbox.toolbar.crumbs", [&](const auto& e) { crumbs_ptr_ = e; });
   tree.with("vbox.toolbar.search", [&](const auto& e) { search_id_ = wish_id_of(e); });
@@ -330,6 +363,14 @@ void asset_window::refresh_from_disk(context& gs) {
       entry.thumbnail_src = rel_path;
       entry.drag_class = "TextureAsset";
     } else {
+      if (ext == "mat")
+        entry.drag_class = "MaterialAsset"; // drop onto a Material component's slot
+      else if (ext == "ttf" || ext == "otf")
+        entry.drag_class = "FontAsset"; // a Text component's Font slot
+      else if (ext == "wav" || ext == "ogg" || ext == "mp3" || ext == "flac")
+        entry.drag_class = "SoundAsset";
+      else if (ext == "mp4" || ext == "webm" || ext == "mkv" || ext == "avi")
+        entry.drag_class = "VideoAsset";
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))
         entry.thumbnail_src = sidecar;
@@ -341,6 +382,7 @@ void asset_window::refresh_from_disk(context& gs) {
 
   entries_.insert(entries_.end(), std::make_move_iterator(atlas_entries.begin()),
       std::make_move_iterator(atlas_entries.end()));
+
 
   std::sort(entries_.begin(), entries_.end(),
             [](const asset_entry& a, const asset_entry& b) { return a.relative_path < b.relative_path; });
@@ -385,6 +427,136 @@ std::string asset_window::folder_of(const std::string& relative_path) {
   return slash == std::string::npos ? std::string{} : relative_path.substr(0, slash);
 }
 
+std::filesystem::path asset_source_location(context& gs, const std::string& relative_path, const std::string& folder_rel) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  if (gs.asset_manager && !gs.asset_manager->source_dir().empty() && !relative_path.empty()) {
+    const fs::path source = gs.asset_manager->source_dir();
+    std::string file = relative_path.substr(0, relative_path.find('#'));
+    auto slash = file.rfind('/');
+    std::string dir = slash == std::string::npos ? std::string{} : file.substr(0, slash + 1);
+    std::string name = file.substr(slash == std::string::npos ? 0 : slash + 1);
+    const fs::path meta_path = source / (dir + name.substr(0, name.find('.')) + ".meta");
+    std::string error;
+    if (auto meta = toolchains::parse_asset_meta(meta_path, error); meta && !meta->sources.empty()) {
+      fs::path src = meta_path.parent_path() / meta->sources.front().relative_path;
+      if (fs::exists(src, ec))
+        return src;
+    }
+  }
+  if (!relative_path.empty()) {
+    fs::path baked = gs.asset_manager ? gs.asset_manager->file_path(relative_path.substr(0, relative_path.find('#')))
+                                      : fs::path{};
+    if (!baked.empty() && fs::exists(baked, ec))
+      return baked;
+  }
+  fs::path folder = gs.resource_dir / folder_rel;
+  return fs::exists(folder, ec) ? folder : fs::path{};
+}
+
+void asset_window::set_reveal_enabled(bool enabled) {
+  reveal_enabled_ = enabled;
+}
+
+void asset_window::show_in_explorer(context& gs) {
+  const auto target = asset_source_location(gs, selected_path_, current_folder_);
+  if (target.empty()) {
+    log_warning(kLogAssets, "show in explorer: nothing on disk for this selection");
+    return;
+  }
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  const bool is_dir = fs::is_directory(target, ec);
+#ifdef _WIN32
+  std::string native = fs::path{target}.make_preferred().string();
+  std::string cmd = is_dir ? "explorer \"" + native + "\"" : "explorer /select,\"" + native + "\"";
+#elif defined(__APPLE__)
+  std::string cmd = (is_dir ? "open \"" : "open -R \"") + target.string() + "\"";
+#else
+  std::string cmd = "xdg-open \"" + (is_dir ? target : target.parent_path()).string() + "\"";
+#endif
+  if (reveal_enabled_)
+    (void)std::system(cmd.c_str()); // explorer.exe reports failure even on success
+}
+
+void asset_window::rebuild(context& gs, rebuild_scope scope) {
+  if (!gs.asset_manager)
+    return;
+  const auto source = gs.asset_manager->source_dir();
+  const auto processor = gs.asset_manager->processor_path();
+  if (source.empty() || processor.empty()) {
+    log_warning(kLogAssets, "rebuild unavailable: no source asset directory / asset processor in this session");
+    return;
+  }
+
+  // The .meta describing a baked file: "<dir>/<name up to the first '.'>.meta"
+  // (atlas images "textures/demo.atlas#x" -> "textures/demo.meta").
+  auto meta_of = [](const std::string& path) {
+    std::string file = path.substr(0, path.find('#'));
+    auto slash = file.rfind('/');
+    std::string dir = slash == std::string::npos ? std::string{} : file.substr(0, slash + 1);
+    std::string name = file.substr(slash == std::string::npos ? 0 : slash + 1);
+    return dir + name.substr(0, name.find('.')) + ".meta";
+  };
+
+  std::string filter;
+  if (scope == rebuild_scope::selected || scope == rebuild_scope::type) {
+    if (selected_path_.empty()) {
+      log_warning(kLogAssets, "rebuild: no asset selected (click an asset's name first)");
+      return;
+    }
+    const std::string meta_rel = meta_of(selected_path_);
+    if (scope == rebuild_scope::selected) {
+      filter = " --only_meta=\"" + meta_rel + "\"";
+    } else {
+      std::string error;
+      auto meta = toolchains::parse_asset_meta(source / meta_rel, error);
+      if (!meta) {
+        log_warning(kLogAssets, "rebuild: " + selected_path_ + " has no source asset (" + error + ")");
+        return;
+      }
+      filter = " --only_toolchain=" + meta->toolchain;
+    }
+  } else if (scope == rebuild_scope::folder && !current_folder_.empty()) {
+    filter = " --only_dir=\"" + current_folder_ + "\"";
+  }
+
+  const auto log_file = std::filesystem::temp_directory_path() / "genie_rebuild.log";
+  std::string cmd = "\"" + processor.string() + "\" --assets_dir=\"" + source.string() + "\" --output_dir=\"" +
+      gs.resource_dir.string() + "\" --force" + filter + " > \"" + log_file.string() + "\" 2>&1";
+#ifdef _WIN32
+  cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
+#endif
+  const int rc = std::system(cmd.c_str());
+  {
+    std::ifstream in(log_file);
+    for (std::string line; std::getline(in, line);)
+      (rc == 0 ? log_info : log_error)(kLogAssets, line);
+  }
+  log_info(kLogAssets, rc == 0 ? "asset rebuild finished" : "asset rebuild failed");
+
+  gs.asset_manager->reload_all();
+  refresh_from_disk(gs);
+  if (gs.event_manager)
+    gs.event_manager->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+}
+
+void asset_window::create_material(context& gs) {
+  if (!gs.editor_manager || !gs.asset_manager)
+    return;
+  // First "materials/Material<N>.mat" that has no file yet.
+  std::string path;
+  for (int32_t n = 1;; ++n) {
+    path = "materials/Material" + std::to_string(n) + ".mat";
+    if (!std::filesystem::exists(gs.asset_manager->file_path(path)))
+      break;
+  }
+  gs.editor_manager->execute(
+      gs, std::make_unique<create_material_command>(path, std::string{}, std::string{}, std::vector<float>{}));
+  current_folder_ = "materials";
+  refresh_from_disk(gs);
+}
+
 void asset_window::rebuild_view(context& gs) {
   auto& c = ctx();
   for (key_t old_id : dynamic_widget_ids_)
@@ -394,6 +566,8 @@ void asset_window::rebuild_view(context& gs) {
     gs.ui_objects.erase(old_path);
   dynamic_widget_paths_.clear();
   folder_targets_.clear();
+  asset_targets_.clear();
+  caption_targets_.clear();
   tiles_.clear();
 
   // Every folder: each entry's folder and all of its ancestors.
@@ -497,22 +671,29 @@ void asset_window::rebuild_view(context& gs) {
   const size_t caption_chars = static_cast<size_t>(std::max(5, (tile + 4) / 9));
   int32_t ti = 0;
   auto add_tile = [&](wish::ui_element_ptr thumb, const std::string& caption_text, const std::string& tooltip,
-                      const std::string& tile_path) {
+                      const std::string& tile_path, const std::string& select_path) {
     auto box = stamp_widget(gs, "VerticalLayout"_key, tile_path);
     (*box)["width"_key] = static_cast<float>(tile + 12);
     (*box)["order"_key] = ti;
     auto box_children = dynamic_ptr{key_t{0U}, {}};
     (*thumb)["order"_key] = int32_t{0};
     (*box_children)[size_t{0}] = dynamic_ptr{thumb};
-    auto caption = stamp_widget(gs, "Label"_key, tile_path + ".caption");
+    // A file's caption is a Selectable: clicking it picks the asset (for the
+    // Rebuild menu and, for materials, the Inspector).
+    auto caption = stamp_widget(gs, select_path.empty() ? "Label"_key : "Selectable"_key, tile_path + ".caption");
     (*caption)["text"_key] = ellipsize(caption_text, caption_chars);
+    if (!select_path.empty()) {
+      (*caption)["label"_key] = ellipsize(caption_text, caption_chars);
+      (*caption)["selected"_key] = select_path == selected_path_;
+      caption_targets_[wish_id_of(caption)] = select_path;
+    }
     (*caption)["tooltip"_key] = tooltip;
     (*caption)["order"_key] = int32_t{1};
     (*box_children)[size_t{1}] = dynamic_ptr{caption};
     (*box)["children"_key] = box_children;
     box->refresh_children_order();
     (*children)[static_cast<size_t>(ti++)] = dynamic_ptr{box};
-    tiles_.push_back({box, thumb, caption, caption_text});
+    tiles_.push_back({box, thumb, caption, caption_text, select_path});
   };
 
   const std::string needle = lowercase(filter_);
@@ -528,7 +709,7 @@ void asset_window::rebuild_view(context& gs) {
       (*thumb)["height"_key] = tile;
       (*thumb)["tooltip"_key] = f;
       folder_targets_[wish_id_of(thumb)] = f;
-      add_tile(thumb, leaf_name(f), f, tile_path);
+      add_tile(thumb, leaf_name(f), f, tile_path, {});
     }
   }
   for (const auto& entry : entries_) {
@@ -536,8 +717,16 @@ void asset_window::rebuild_view(context& gs) {
                        : lowercase(entry.filename).find(needle) == std::string::npos)
       continue;
     std::string tile_path = grid_base + ".t" + std::to_string(ti);
-    wish::ui_element_ptr thumb = stamp_widget(gs, "Image"_key, tile_path + ".thumb");
-    if (!entry.thumbnail_src.empty()) {
+    // A file with no thumbnail is a clickable tile; one with a thumbnail is
+    // picked through its caption. Either opens the asset in the Inspector.
+    const bool selectable = entry.thumbnail_src.empty();
+    wish::ui_element_ptr thumb =
+        stamp_widget(gs, selectable ? "Button"_key : "Image"_key, tile_path + ".thumb");
+    if (selectable) {
+      (*thumb)["label"_key] = std::string{};
+      (*thumb)["icon"_key] = type_icon(entry.filename);
+      asset_targets_[wish_id_of(thumb)] = {entry.drag_class, entry.relative_path};
+    } else if (!entry.thumbnail_src.empty()) {
       (*thumb)["src"_key] = entry.thumbnail_src;
     } else {
       // No image and no sidecar thumbnail: the file type's icon, tinted to
@@ -552,7 +741,7 @@ void asset_window::rebuild_view(context& gs) {
       (*thumb)["drag_type"_key] = std::string{"GenieAsset"};
       (*thumb)["drag_payload"_key] = entry.drag_class + "|" + entry.relative_path;
     }
-    add_tile(thumb, entry.filename, entry.relative_path, tile_path);
+    add_tile(thumb, entry.filename, entry.relative_path, tile_path, entry.relative_path);
   }
   grid_ptr_["children"_key] = children;
   grid_ptr_->refresh_children_order();
@@ -566,6 +755,8 @@ void asset_window::resize_tiles() {
     (*t.thumb)["width"_key] = tile;
     (*t.thumb)["height"_key] = tile;
     (*t.caption)["text"_key] = ellipsize(t.caption_text, caption_chars);
+    if (!t.select_path.empty())
+      (*t.caption)["label"_key] = ellipsize(t.caption_text, caption_chars);
   }
 }
 
@@ -587,6 +778,25 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
   }
   if (widget_id == btn_refresh_id_ && event_name == "clicked"_key) {
     refresh_from_disk(gs);
+  } else if (widget_id == btn_explorer_id_ && event_name == "clicked"_key) {
+    show_in_explorer(gs);
+  } else if (widget_id == btn_new_material_id_ && event_name == "clicked"_key) {
+    create_material(gs);
+  } else if (auto sc = rebuild_items_.find(widget_id); sc != rebuild_items_.end() && event_name == "clicked"_key) {
+    rebuild(gs, sc->second);
+  } else if (auto cap = caption_targets_.find(widget_id);
+             cap != caption_targets_.end() && event_name == "changed"_key) {
+    selected_path_ = cap->second;
+    for (auto& t : tiles_)
+      if (!t.select_path.empty())
+        (*t.caption)["selected"_key] = t.select_path == selected_path_;
+    for (const auto& e : entries_)
+      if (e.relative_path == selected_path_ && gs.editor_manager)
+        gs.editor_manager->select_asset(e.drag_class, e.relative_path);
+  } else if (auto it = asset_targets_.find(widget_id);
+             it != asset_targets_.end() && event_name == "clicked"_key) {
+    if (gs.editor_manager)
+      gs.editor_manager->select_asset(it->second.first, it->second.second);
   } else if (auto it = folder_targets_.find(widget_id); it != folder_targets_.end() && event_name == "clicked"_key) {
     current_folder_ = it->second;
     filter_.clear();

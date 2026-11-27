@@ -351,8 +351,16 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("spring_r", "\"type\":\"Spring\"");
 
   // Scene panel: overlay toolbar + fill-mode viewport.
+  // "Icons" filter (Unity's Gizmos menu): which edit-mode Viewport icons draw.
+  gizmo_categories_ = viewport_icon_categories();
+  children_builder gizmo_items;
+  for (size_t i = 0; i < gizmo_categories_.size(); ++i)
+    gizmo_items.add("g" + std::to_string(i), menu_item(gizmo_categories_[i]));
   children_builder bar;
   bar.add("mode", "\"type\":\"MenuButton\",\"label\":\"Lit\",\"icon\":" + q(genie_icon("render_mode")) + "," + modes.str())
+      .add("gizmos",
+          "\"type\":\"MenuButton\",\"label\":\"Icons\",\"tooltip\":\"Which component icons the Scene view draws\"," +
+              gizmo_items.str())
       .add("frame", icon_button(genie_icon("frame"), "Frame Selected (F)"))
       .add("reset", icon_button(genie_icon("center"), "Reset Camera"));
   std::string scene_name = lookup_registered_key_name(scene_name_.id).value_or(std::string{});
@@ -467,6 +475,8 @@ void editor_shell::on_init() {
     bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
     bind("scene.bar.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
   }
+  for (size_t i = 0; i < gizmo_categories_.size(); ++i)
+    bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
   for (const char* p : {"scene", "hierarchy", "inspector", "assets", "navigation", "log"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
@@ -611,6 +621,8 @@ void editor_shell::refresh_chrome(context& gs) {
   set("toolbar.nav", "checked"_key, em->show_nav_overlay());
   set("menu.view.grid", "checked"_key, em->show_grid());
   set("menu.view.nav", "checked"_key, em->show_nav_overlay());
+  for (size_t i = 0; i < gizmo_categories_.size(); ++i)
+    set("scene.bar.gizmos.g" + std::to_string(i), "checked"_key, em->gizmo_category_visible(gizmo_categories_[i]));
   auto mode = static_cast<size_t>(em->current_debug_view());
   for (size_t i = 0; i < debug_view_names().size(); ++i) {
     set("menu.view.mode.m" + std::to_string(i), "checked"_key, i == mode);
@@ -776,6 +788,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::toggle_nav_overlay:
     em->set_show_nav_overlay(!em->show_nav_overlay());
+    break;
+  case action::toggle_gizmo_category:
+    em->set_gizmo_category_visible(a.arg, !em->gizmo_category_visible(a.arg));
     break;
   case action::debug_view:
     em->set_debug_view(static_cast<viewport_debug_view>(std::stoi(a.arg)));

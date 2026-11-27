@@ -204,7 +204,8 @@ std::string material_path_for(const std::string& name) {
 json create_material(tool_context& tc, const json& a) {
   const std::string name = require_string(a, "name");
   const std::string path = material_path_for(name);
-  if (tc.ctx.asset_manager && tc.ctx.asset_manager->find(path, key_t{"MaterialAsset"}))
+  if (tc.ctx.asset_manager && (tc.ctx.asset_manager->find(path, key_t{"MaterialAsset"}) ||
+                                  std::filesystem::exists(tc.ctx.asset_manager->file_path(path))))
     throw tool_error("invalid_argument", "material '" + path + "' already exists", "use set_asset_fields to change it");
   std::vector<float> color;
   if (a.contains("color")) {
@@ -278,8 +279,9 @@ json set_material(tool_context& tc, const json& a) {
     throw tool_error("invalid_argument", "'object' is required");
   auto ref = parse_object_ref(tc, a["object"], sc);
   const std::string path = material_path_for(require_string(a, "material"));
-  if (tc.ctx.asset_manager && !tc.ctx.asset_manager->find(path, key_t{"MaterialAsset"}))
-    throw tool_error("not_found", "material '" + path + "' is not registered", "create it with create_material");
+  if (tc.ctx.asset_manager && !tc.ctx.asset_manager->find(path, key_t{"MaterialAsset"}) &&
+      !std::filesystem::exists(tc.ctx.asset_manager->file_path(path)))
+    throw tool_error("not_found", "material '" + path + "' does not exist", "create it with create_material");
   const key_t mc{"MaterialComponent"};
   if (!require_object(tc, ref).find_component(mc))
     run(tc, std::make_unique<add_component_command>(ref, mc));

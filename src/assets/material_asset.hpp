@@ -92,6 +92,15 @@ class material_asset : public asset {
    */
   bool load_contents(const std::filesystem::path& resolved_path) override;
 
+  /**
+   * @brief Write this material to @p resolved_path as a `.mat` JSON file
+   *        (`"image"`, `"color"`, `"shader_name"`), the format
+   *        `load_contents()` reads back. Creates missing parent directories.
+   *        Per-shader `"shader_params"`/`"shader_textures"` are not saved.
+   * @return `false` if the file could not be written.
+   */
+  bool save_contents(const std::filesystem::path& resolved_path);
+
   /// @brief Set the shader lookup name and invalidate the cached pointer.
   ///        Unlike `material_component::set_material_name()`, this resolves
   ///        (and rebuilds `"shader_params"`/`"shader_textures"`) right away

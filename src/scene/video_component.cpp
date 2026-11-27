@@ -3,7 +3,10 @@
 /// @brief Registers the VideoComponent prototype and implements
 ///        video_component's cached asset resolution and play/pause/stop.
 #include "src/scene/video_component.hpp"
+#include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
+
+#include <stdexcept>
 
 namespace bdg::genie {
 
@@ -19,7 +22,11 @@ video_asset* video_component::resolved_video(asset_manager& manager) {
     const auto& name = cached_field(*this, video_name_field_, "video_name"_key)->as<std::string>();
     if (name.empty())
       return nullptr;
-    resolved_video_ = std::dynamic_pointer_cast<video_asset>(manager.find(name, "VideoAsset"_key));
+    try {
+      resolved_video_ = std::dynamic_pointer_cast<video_asset>(manager.load(name, "VideoAsset"_key));
+    } catch (const std::runtime_error&) {
+      return nullptr; // sandbox-escaping path
+    }
   }
   return resolved_video_.get();
 }
@@ -49,7 +56,9 @@ void register_video_component() {
           std::string{""},
           attr<DisplayName>("Video"),
           attr<Description>("Lookup name of the video_asset this component plays."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          attr<Hidden>(), // assigned through the Inspector's drop slot
+          attr<AssetRef>("VideoAsset", "set_video_name")});
   proto->addField(
       "loop"_rkey,
       field{

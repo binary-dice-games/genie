@@ -9,8 +9,10 @@
 
 #include "src/math/field_vector_view.hpp"
 
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <system_error>
 #include <string>
 #include <vector>
 
@@ -61,6 +63,43 @@ bool material_asset::load_contents(const std::filesystem::path& resolved_path) {
     tint = color4{color[0], color[1], color[2], color[3]};
   }
   return true;
+}
+
+bool material_asset::save_contents(const std::filesystem::path& resolved_path) {
+  auto quote = [](const std::string& s) {
+    std::string out = "\"";
+    for (char c : s) {
+      if (c == '"' || c == '\\')
+        out += '\\';
+      if (c == '\n')
+        out += "\\n";
+      else
+        out += c;
+    }
+    return out + "\"";
+  };
+
+  std::string image, shader;
+  std::vector<float> color;
+  {
+    auto lk = read_lock();
+    image = (*this)["image"_key].get_as<std::string>();
+    shader = (*this)["shader_name"_key].get_as<std::string>();
+    color = (*this)["color"_key].get_as<std::vector<float>>();
+  }
+  if (color.size() != 4)
+    color = {1.0f, 1.0f, 1.0f, 1.0f};
+
+  std::string text = "{\n  \"image\": " + quote(image) + ",\n  \"color\": [";
+  for (size_t i = 0; i < color.size(); ++i)
+    text += (i ? ", " : "") + std::to_string(color[i]);
+  text += "],\n  \"shader_name\": " + quote(shader) + "\n}\n";
+
+  std::error_code ec;
+  std::filesystem::create_directories(resolved_path.parent_path(), ec);
+  std::ofstream file(resolved_path, std::ios::binary | std::ios::trunc);
+  file << text;
+  return static_cast<bool>(file);
 }
 
 void material_asset::set_shader_name(const std::string& name, asset_manager& manager) {

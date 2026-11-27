@@ -50,6 +50,7 @@ void register_nav_terrain_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Terrain Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Navigation"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("terrain"), 20));
+  (*proto)[dynamic::CLASS].addAttribute(attr<ViewportIcon>("Navigation"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Authors a navigation terrain-cost zone (road vs. rough terrain) by "
                         "placing a shaped object -- rasterized by nav_manager::bake() into the "

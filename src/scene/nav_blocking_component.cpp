@@ -50,6 +50,7 @@ void register_nav_blocking_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Blocking Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Navigation"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("block"), 20));
+  (*proto)[dynamic::CLASS].addAttribute(attr<ViewportIcon>("Navigation"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Marks the owning object as a dynamic navigation obstacle (door, enemy, "
                         "...) -- nav_manager marks/unmarks the grid cells it covers as blocked "

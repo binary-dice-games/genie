@@ -50,6 +50,7 @@ void register_light_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Light Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("light"), 100));
+  (*proto)[dynamic::CLASS].addAttribute(attr<ViewportIcon>("Lights", "color"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A light source contributing to the deferred lighting pass."));
   dynamic::addClass(

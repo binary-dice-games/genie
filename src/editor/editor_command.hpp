@@ -562,8 +562,9 @@ class create_scene_command : public editor_command {
 };
 
 /**
- * @brief Creates a `MaterialAsset` and registers it with the
- *        `asset_manager` under @p path; undo removes the registration.
+ * @brief Creates a `MaterialAsset`, registers it with the `asset_manager`
+ *        under @p path and writes its `.mat` file; undo removes both.
+ *        The material edit commands rewrite the file on every change.
  */
 class create_material_command : public editor_command {
  public:

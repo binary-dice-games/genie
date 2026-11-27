@@ -12,6 +12,8 @@
  * iterating on asset content.
  */
 #include "src/toolchains/asset_processor.hpp"
+#include "src/toolchains/font_toolchain.hpp"
+#include "src/toolchains/material_toolchain.hpp"
 #include "src/toolchains/shader_toolchain.hpp"
 #include "src/toolchains/texture_atlas_toolchain.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
@@ -39,6 +41,11 @@ DEFINE_bool(
     false,
     "Reprocess every asset, ignoring the up-to-date cache");
 DEFINE_string(
+    only_dir, "", "Only process .meta files under this folder (relative to --assets_dir)");
+DEFINE_string(only_toolchain, "", "Only process .meta files naming this toolchain");
+DEFINE_string(
+    only_meta, "", "Only process this .meta file (relative to --assets_dir)");
+DEFINE_string(
     glslc,
     GENIE_GLSLC_PATH,
     "Path to the glslc shader compiler (used by the shader toolchain)");
@@ -53,11 +60,17 @@ int main(int argc, char** argv) {
   toolchains::toolchain_registry registry;
   toolchains::register_shader_toolchain(registry, FLAGS_glslc);
   toolchains::register_texture_atlas_toolchain(registry);
+  toolchains::register_material_toolchain(registry);
+  toolchains::register_font_toolchain(registry);
 
   toolchains::asset_processor_options options;
   options.assets_dir = std::filesystem::absolute(FLAGS_assets_dir);
   options.output_dir = std::filesystem::absolute(FLAGS_output_dir);
   options.force = FLAGS_force;
+  options.only_dir = FLAGS_only_dir;
+  options.only_toolchain = FLAGS_only_toolchain;
+  if (!FLAGS_only_meta.empty())
+    options.only_meta = options.assets_dir / FLAGS_only_meta;
   if (FLAGS_jobs > 0)
     options.worker_count = static_cast<size_t>(FLAGS_jobs);
 

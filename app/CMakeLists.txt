@@ -66,6 +66,9 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
   else()
     # Where the demo client finds the baked resources/ it uploads to the
     # session, regardless of the process's working directory.
-    target_compile_definitions(genie PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
+    target_compile_definitions(genie PRIVATE
+      GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources"
+      GENIE_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets"
+      GENIE_ASSET_PROCESSOR="$<TARGET_FILE:genie_asset_processor>")
   endif()
 endif()

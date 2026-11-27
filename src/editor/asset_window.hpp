@@ -13,6 +13,8 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <atomic>
+#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -88,6 +90,26 @@ class asset_window : public wish::form {
   };
 
   void refresh_from_disk(context& gs);
+  /// @brief "New Material": writes a white `materials/Material<N>.mat`
+  ///        file through an undoable `create_material_command`, then shows
+  ///        it in the grid.
+  void create_material(context& gs);
+
+  /// What a "Rebuild" menu entry reruns the asset toolchains on.
+  enum class rebuild_scope { selected, folder, type, all };
+  /// @brief Reruns the asset toolchains (`genie_asset_processor`, forced) on
+  ///        the chosen part of the source-asset tree, writing into the
+  ///        sandbox, then reloads the loaded assets and rescans the disk --
+  ///        resyncing with source files changed outside the editor. Logs a
+  ///        warning and does nothing when the session has no source
+  ///        directory or processor.
+  void rebuild(context& gs, rebuild_scope scope);
+  /// @brief Reveals `asset_source_location()` of the selected asset (or the current
+  ///        folder when none is selected) in the OS file manager.
+  void show_in_explorer(context& gs);
+  /// @brief Whether `show_in_explorer()` launches the OS file manager
+  ///        (default true); tests turn it off to only record the location.
+  static void set_reveal_enabled(bool enabled);
   /// @brief Rebuilds the folder tree, breadcrumb and tile view from
   ///        `entries_`, `current_folder_`, `filter_` and `tile_size_`.
   void rebuild_view(context& gs);
@@ -112,6 +134,7 @@ class asset_window : public wish::form {
     wish::ui_element_ptr thumb;
     wish::ui_element_ptr caption;
     std::string caption_text; ///< Untruncated caption.
+    std::string select_path;  ///< File path for a selectable caption, else empty.
   };
   std::vector<tile_widgets> tiles_;
 
@@ -120,6 +143,7 @@ class asset_window : public wish::form {
   wish::ui_element_ptr crumbs_ptr_; ///< breadcrumb HorizontalLayout
   bison::key_t window_id_;
   bison::key_t btn_refresh_id_;
+  bison::key_t btn_new_material_id_;
   bison::key_t search_id_;
   bison::key_t size_id_;
 
@@ -132,12 +156,30 @@ class asset_window : public wish::form {
   int32_t tile_size_ = 64;
   /// Navigation targets (tree node, breadcrumb, folder tile) -> folder.
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> folder_targets_;
+  /// Clickable asset tile (e.g. a ".mat") -> `{drag class, path}`; a click
+  /// selects it for the Inspector (`editor_manager::select_asset()`).
+  std::unordered_map<bison::key_t, std::pair<std::string, std::string>, bison::key_t, bison::key_t> asset_targets_;
+  /// Tile caption (a Selectable) -> the file's sandbox-relative path.
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> caption_targets_;
+  /// Last file tile picked; the "Selected Asset"/"Same Type" rebuilds act on it.
+  std::string selected_path_;
+  /// "Show in Explorer" toolbar button.
+  bison::key_t btn_explorer_id_;
+  static inline std::atomic<bool> reveal_enabled_{true};
+  /// "Rebuild" menu entries -> scope.
+  std::unordered_map<bison::key_t, rebuild_scope, bison::key_t, bison::key_t> rebuild_items_;
 
   /// See `inspector_window::dynamic_widget_ids_`/`dynamic_widget_paths_`'s
   /// doc comment -- same erase-then-repopulate lifecycle, every refresh.
   std::vector<bison::key_t> dynamic_widget_ids_;
   std::vector<std::string> dynamic_widget_paths_;
 };
+
+/// @brief The file "Show in Explorer" reveals for @p relative_path: the
+///        asset's first source file (named by its `.meta` under the session's
+///        source directory) when it has one, else the baked file under the
+///        resource directory, else @p folder. Empty if nothing exists on disk.
+std::filesystem::path asset_source_location(context& gs, const std::string& relative_path, const std::string& folder);
 
 /**
  * @brief Register `asset_window` as `"AssetWindow"` in the `"genie"` bison

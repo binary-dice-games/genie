@@ -839,3 +839,13 @@ TEST_F(EditorManagerTest, CreateMaterialCommandRegistersAndUndoRemoves) {
   em.undo(*ctx_);
   EXPECT_EQ(ctx_->asset_manager->find("materials/m.mat", "MaterialAsset"_key), nullptr);
 }
+
+TEST(EditorManagerGizmoTest, IconCategoriesAreVisibleUntilHidden) {
+  auto em = genie::editor_manager::instantiate(nullptr, nullptr);
+  EXPECT_TRUE(em->gizmo_category_visible("Lights"));
+  em->set_gizmo_category_visible("Lights", false);
+  EXPECT_FALSE(em->gizmo_category_visible("Lights"));
+  EXPECT_TRUE(em->gizmo_category_visible("Audio"));
+  em->set_gizmo_category_visible("Lights", true);
+  EXPECT_TRUE(em->gizmo_category_visible("Lights"));
+}

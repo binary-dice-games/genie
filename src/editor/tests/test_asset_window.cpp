@@ -1,8 +1,10 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_icons.hpp"
+#include "src/editor/editor_manager.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
@@ -73,7 +75,8 @@ class AssetWindowTest : public test::GenieSessionTest {
   }
 
   // Number of file tiles in the current view -- every ".thumb" under the
-  // wrapping grid that isn't a folder (folder tiles are Buttons).
+  // wrapping grid that isn't a folder (a file's caption is a Selectable, a
+  // folder's a plain Label).
   size_t tile_count() const {
     std::string prefix = root_ + ".vbox.body.files.grid.t";
     std::string suffix = ".thumb";
@@ -81,8 +84,10 @@ class AssetWindowTest : public test::GenieSessionTest {
     for (const auto& [path, elem] : ctx_->ui_objects) {
       if (!elem || path.rfind(prefix, 0) != 0)
         continue;
-      if (path.size() >= suffix.size() && path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0 &&
-          elem->class_key() != "Button"_key)
+      if (path.size() < suffix.size() || path.compare(path.size() - suffix.size(), suffix.size(), suffix) != 0)
+        continue;
+      auto cap = ctx_->ui_objects.find(path.substr(0, path.size() - suffix.size()) + ".caption");
+      if (cap != ctx_->ui_objects.end() && cap->second && cap->second->class_key() == "Selectable"_key)
         ++n;
     }
     return n;
@@ -202,9 +207,9 @@ TEST_F(AssetWindowTest, GenericIconIsUsedWhenNoThumbnailIsAvailable) {
 
   auto thumb = find_thumb_for("data.bin");
   ASSERT_TRUE(thumb);
-  // The file type's icon, tinted (no thumbnail of its own).
-  EXPECT_EQ(thumb->as<bison::key_t>(dynamic::CLASS), "Image"_key);
-  EXPECT_EQ(thumb->get_as<std::string>("src"_key, ""), genie::wish_icon("file"));
+  // The file type's icon on a clickable tile (no thumbnail of its own).
+  EXPECT_EQ(thumb->as<bison::key_t>(dynamic::CLASS), "Button"_key);
+  EXPECT_EQ(thumb->get_as<std::string>("icon"_key, ""), genie::wish_icon("file"));
 }
 
 TEST_F(AssetWindowTest, ThumbnailSidecarFilesAreNeverListedAsTheirOwnRow) {
@@ -226,6 +231,126 @@ TEST_F(AssetWindowTest, ImageTileCarriesTheExpectedDragTypeAndPayload) {
   ASSERT_TRUE(thumb);
   EXPECT_EQ(thumb->get_as<std::string>("drag_type"_key, ""), "GenieAsset");
   EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "TextureAsset|tex.png");
+}
+
+TEST_F(AssetWindowTest, MatFilesAreListedAndDraggable) {
+  write_file("materials/Hero.mat", "{}");
+  instantiate_window();
+  open_folder("materials");
+
+  auto thumb = find_thumb_for("Hero.mat");
+  ASSERT_TRUE(thumb);
+  EXPECT_EQ(thumb->get_as<std::string>("drag_type"_key, ""), "GenieAsset");
+  EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "MaterialAsset|materials/Hero.mat");
+}
+
+TEST_F(AssetWindowTest, ClickingAMatTileSelectsItForTheInspector) {
+  write_file("materials/Hero.mat", "{}");
+  instantiate_window();
+  open_folder("materials");
+
+  auto thumb = find_thumb_for("Hero.mat");
+  ASSERT_TRUE(thumb);
+  auto h = ctx_->top_level_handlers.find(root_);
+  ASSERT_NE(h, ctx_->top_level_handlers.end());
+  h->second->on_event((*thumb)["__wish_id"_key].as<bison::key_t>(), "clicked"_key, dynamic{});
+
+  auto picked = ctx_->editor_manager->current_asset();
+  ASSERT_TRUE(picked.has_value());
+  EXPECT_EQ(picked->first, "MaterialAsset");
+  EXPECT_EQ(picked->second, "materials/Hero.mat");
+}
+
+TEST_F(AssetWindowTest, ClickingACaptionSelectsTheFileAndFontsAreDraggable) {
+  write_file("fonts/Face.ttf", "x");
+  instantiate_window();
+  open_folder("fonts");
+
+  auto thumb = find_thumb_for("Face.ttf");
+  ASSERT_TRUE(thumb);
+  EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "FontAsset|fonts/Face.ttf");
+
+  // The caption sits next to the thumb under the same tile box.
+  const std::string caption_path = [&] {
+    for (const auto& [path, elem] : ctx_->ui_objects)
+      if (elem && path.size() > 8 && path.compare(path.size() - 8, 8, ".caption") == 0 &&
+          elem->get_as<std::string>("tooltip"_key, "") == "fonts/Face.ttf")
+        return path;
+    return std::string{};
+  }();
+  ASSERT_FALSE(caption_path.empty());
+  EXPECT_FALSE(ctx_->ui_objects.at(caption_path)->get_as<bool>("selected"_key, true));
+  auto h = ctx_->top_level_handlers.find(root_);
+  ASSERT_NE(h, ctx_->top_level_handlers.end());
+  dynamic payload;
+  payload["selected"_key] = true;
+  h->second->on_event((*ctx_->ui_objects.at(caption_path))["__wish_id"_key].as<bison::key_t>(), "changed"_key, std::move(payload));
+  EXPECT_TRUE(ctx_->ui_objects.at(caption_path)->get_as<bool>("selected"_key, false));
+  // Every asset type opens in the Inspector, not only materials.
+  auto asset = ctx_->editor_manager->current_asset();
+  ASSERT_TRUE(asset.has_value());
+  EXPECT_EQ(asset->first, "FontAsset");
+  EXPECT_EQ(asset->second, "fonts/Face.ttf");
+}
+
+TEST_F(AssetWindowTest, ClickingAnIconTileOfAnyTypeSelectsItForTheInspector) {
+  write_file("sounds/hit.wav", "x");
+  instantiate_window();
+  open_folder("sounds");
+  auto thumb = find_thumb_for("hit.wav");
+  ASSERT_TRUE(thumb);
+  auto h = ctx_->top_level_handlers.find(root_);
+  ASSERT_NE(h, ctx_->top_level_handlers.end());
+  h->second->on_event((*thumb)["__wish_id"_key].as<bison::key_t>(), "clicked"_key, dynamic{});
+  auto asset = ctx_->editor_manager->current_asset();
+  ASSERT_TRUE(asset.has_value());
+  EXPECT_EQ(asset->first, "SoundAsset");
+  EXPECT_EQ(asset->second, "sounds/hit.wav");
+}
+
+TEST_F(AssetWindowTest, ShowInExplorerTargetsTheSourceFileOrTheBakedFile) {
+  namespace fs = std::filesystem;
+  write_file("fonts/Face.ttf", "x");
+  // No source directory: the baked file itself.
+  EXPECT_EQ(genie::asset_source_location(*ctx_, "fonts/Face.ttf", ""), ctx_->resource_dir / "fonts/Face.ttf");
+  // A missing file falls back to the folder.
+  EXPECT_EQ(genie::asset_source_location(*ctx_, "fonts/None.ttf", "fonts"), ctx_->resource_dir / "fonts");
+
+  auto src = fs::temp_directory_path() / "genie_reveal_src";
+  fs::remove_all(src);
+  fs::create_directories(src / "fonts");
+  std::ofstream(src / "fonts/Face-Regular.ttf") << "x";
+  std::ofstream(src / "fonts/Face.meta")
+      << R"({"toolchain": "font", "sources": [{"role": "font", "path": "Face-Regular.ttf"}]})";
+  ctx_->asset_manager->set_source_dir(src);
+  EXPECT_EQ(genie::asset_source_location(*ctx_, "fonts/Face.ttf", ""), src / "fonts" / "Face-Regular.ttf");
+  fs::remove_all(src);
+}
+
+TEST_F(AssetWindowTest, RebuildWithoutASourceDirectoryDoesNothing) {
+  write_file("a.txt", "x");
+  instantiate_window();
+  fire("vbox.toolbar.rebuild.all", "clicked"_key); // no source dir/processor: logs, no crash
+  EXPECT_TRUE(find_thumb_for("a.txt"));
+}
+
+TEST_F(AssetWindowTest, NewMaterialButtonWritesAnUndoableMatFile) {
+  instantiate_window();
+  fire("vbox.toolbar.btn_new_material", "clicked"_key);
+  fire("vbox.toolbar.btn_new_material", "clicked"_key);
+
+  EXPECT_TRUE(std::filesystem::exists(ctx_->resource_dir / "materials/Material1.mat"));
+  EXPECT_TRUE(std::filesystem::exists(ctx_->resource_dir / "materials/Material2.mat"));
+
+  EXPECT_TRUE(ctx_->asset_manager->find("materials/Material1.mat", "MaterialAsset"_key));
+  EXPECT_TRUE(ctx_->asset_manager->find("materials/Material2.mat", "MaterialAsset"_key));
+  auto thumb = find_thumb_for("Material2.mat");
+  ASSERT_TRUE(thumb);
+  EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "MaterialAsset|materials/Material2.mat");
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_FALSE(ctx_->asset_manager->find("materials/Material2.mat", "MaterialAsset"_key));
+  EXPECT_FALSE(std::filesystem::exists(ctx_->resource_dir / "materials/Material2.mat"));
 }
 
 TEST_F(AssetWindowTest, NonImageFileTileCarriesNoDragType) {

@@ -38,6 +38,18 @@
 #define GENIE_RESOURCES_DIR "resources"
 #endif
 
+#ifndef GENIE_ASSET_PROCESSOR
+#define GENIE_ASSET_PROCESSOR ""
+#endif
+#ifndef GENIE_ASSETS_DIR
+#define GENIE_ASSETS_DIR ""
+#endif
+
+DEFINE_string(
+    assets_dir,
+    GENIE_ASSETS_DIR,
+    "Source-asset directory (with .meta files) the editor rewrites and rebakes when a "
+    "material is edited; empty edits the baked files directly");
 DEFINE_string(title, "Genie", "Window title");
 DEFINE_int32(width, 1280, "Initial window width in pixels");
 DEFINE_int32(height, 720, "Initial window height in pixels");
@@ -210,6 +222,7 @@ int main(int argc, char** argv) {
   // ── Server half: renderer + engine state ──
   bison::rmi::transport::memory_server_transport transport;
   genie::server server{transport, make_renderer()};
+  server.set_assets_dir(FLAGS_assets_dir, GENIE_ASSET_PROCESSOR);
   // The editor's dark theme (spec/21_editor_ux/DESIGN.md section 10).
   genie::register_genie_theme();
   server.set_default_theme(genie::kGenieThemeName);

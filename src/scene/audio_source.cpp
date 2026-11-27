@@ -3,7 +3,10 @@
 /// @brief Registers the AudioSourceComponent prototype and implements
 ///        audio_source's cached asset resolution and play/pause/stop.
 #include "src/scene/audio_source.hpp"
+#include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
+
+#include <stdexcept>
 
 namespace bdg::genie {
 
@@ -19,7 +22,11 @@ sound_asset* audio_source::resolved_sound(asset_manager& manager) {
     const auto& name = cached_field(*this, sound_name_field_, "sound_name"_key)->as<std::string>();
     if (name.empty())
       return nullptr;
-    resolved_sound_ = std::dynamic_pointer_cast<sound_asset>(manager.find(name, "SoundAsset"_key));
+    try {
+      resolved_sound_ = std::dynamic_pointer_cast<sound_asset>(manager.load(name, "SoundAsset"_key));
+    } catch (const std::runtime_error&) {
+      return nullptr; // sandbox-escaping path
+    }
   }
   return resolved_sound_.get();
 }
@@ -49,7 +56,9 @@ void register_audio_source() {
           std::string{""},
           attr<DisplayName>("Sound"),
           attr<Description>("Lookup name of the sound_asset this source plays."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          attr<Hidden>(), // assigned through the Inspector's drop slot
+          attr<AssetRef>("SoundAsset", "set_sound_name")});
   proto->addField(
       "volume"_rkey,
       field{
@@ -150,6 +159,7 @@ void register_audio_source() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Audio Source Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Audio"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("audio_source"), 45));
+  (*proto)[dynamic::CLASS].addAttribute(attr<ViewportIcon>("Audio"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Plays a sound_asset spatialized at the owning object's world position."));
   dynamic::addClass(

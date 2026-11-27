@@ -9,10 +9,17 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/toolchains/asset_processor.hpp"
+#include "src/toolchains/json_write.hpp"
+#include "src/toolchains/material_toolchain.hpp"
 
 #include "src/rmi/shared/ids.hpp"
 
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 #include <utility>
 
 namespace bdg::genie {
@@ -515,6 +522,61 @@ dynamic* resolve_asset_field_target(
   return target;
 }
 
+/// @brief The `.material` source and `.meta` of baked material @p path
+///        ("materials/Foo.mat" -> `<source_dir>/materials/Foo.{material,
+///        meta}`); both empty when the session has no source directory.
+std::pair<std::filesystem::path, std::filesystem::path> material_source_files(
+    context& ctx, const std::string& path) {
+  if (!ctx.asset_manager || ctx.asset_manager->source_dir().empty() || path.empty())
+    return {};
+  std::filesystem::path rel{path};
+  auto base = ctx.asset_manager->source_dir() / rel.parent_path() / rel.stem();
+  return {base.string() + ".material", base.string() + ".meta"};
+}
+
+/// @brief Applies material @p path's edited state to disk the way every
+///        asset is built (spec/13_asset_toolchains/DESIGN.md): the `.material`
+///        source (and its `.meta`, if new) is rewritten, then the "material"
+///        toolchain reruns on it to regenerate the baked `.mat` the runtime
+///        loads. Without a source directory the `.mat` is written directly.
+void save_material(context& ctx, const std::string& path) {
+  if (!ctx.asset_manager)
+    return;
+  auto* mat = dynamic_cast<material_asset*>(ctx.asset_manager->find(path, "MaterialAsset"_key).get());
+  auto file = ctx.asset_manager->file_path(path);
+  if (!mat || file.empty())
+    return;
+  auto [source, meta] = material_source_files(ctx, path);
+  if (source.empty()) {
+    mat->save_contents(file);
+    return;
+  }
+
+  if (!mat->save_contents(source)) {
+    log_error(kLogAssets, "cannot write material source " + source.string());
+    return;
+  }
+  if (!std::filesystem::exists(meta)) {
+    std::ofstream out(meta, std::ios::trunc);
+    out << "{\"toolchain\":\"material\",\"sources\":[{\"role\":\"material\",\"path\":"
+        << toolchains::json_string(source.filename().string()) << "}]}\n";
+  }
+
+  toolchains::toolchain_registry registry;
+  toolchains::register_material_toolchain(registry);
+  toolchains::asset_processor_options options;
+  options.assets_dir = ctx.asset_manager->source_dir();
+  // The processor mirrors the .meta's folder under output_dir, and the
+  // sandbox root is the baked tree's root.
+  options.output_dir = ctx.resource_dir;
+  options.only_meta = meta;
+  options.worker_count = 1;
+  options.force = true;
+  for (const auto& r : toolchains::asset_processor{options, registry}.run())
+    if (!r.success)
+      log_error(kLogAssets, "material bake failed: " + r.error);
+}
+
 } // namespace
 
 set_asset_field_command::set_asset_field_command(key_t asset_class, std::string asset_name, key_t field_name,
@@ -534,6 +596,8 @@ void set_asset_field_command::redo(context& ctx) {
     captured_ = true;
   }
   (*target)[field_name_] = new_value_[field_name_];
+  if (asset_class_ == "MaterialAsset"_key)
+    save_material(ctx, asset_name_);
 }
 
 void set_asset_field_command::undo(context& ctx) {
@@ -543,6 +607,8 @@ void set_asset_field_command::undo(context& ctx) {
   if (!target)
     return;
   (*target)[field_name_] = old_value_[field_name_];
+  if (asset_class_ == "MaterialAsset"_key)
+    save_material(ctx, asset_name_);
 }
 
 std::string set_asset_field_command::description() const {
@@ -565,6 +631,7 @@ void set_material_shader_command::redo(context& ctx) {
     captured_ = true;
   }
   mat->set_shader_name(new_shader_name_, *ctx.asset_manager);
+  save_material(ctx, material_name_);
 }
 
 void set_material_shader_command::undo(context& ctx) {
@@ -574,6 +641,7 @@ void set_material_shader_command::undo(context& ctx) {
   if (!mat)
     return;
   mat->set_shader_name(old_shader_name_, *ctx.asset_manager);
+  save_material(ctx, material_name_);
 }
 
 std::string set_material_shader_command::description() const {
@@ -596,6 +664,7 @@ void set_material_image_command::redo(context& ctx) {
     captured_ = true;
   }
   mat->set_image(new_image_, *ctx.asset_manager);
+  save_material(ctx, material_name_);
 }
 
 void set_material_image_command::undo(context& ctx) {
@@ -605,6 +674,7 @@ void set_material_image_command::undo(context& ctx) {
   if (!mat)
     return;
   mat->set_image(old_image_, *ctx.asset_manager);
+  save_material(ctx, material_name_);
 }
 
 std::string set_material_image_command::description() const {
@@ -726,11 +796,21 @@ void create_material_command::redo(context& ctx) {
   if (!shader_name_.empty())
     if (auto* mat = dynamic_cast<material_asset*>(material_.get()))
       mat->set_shader_name(shader_name_, *ctx.asset_manager);
+  // A material is always a file: write the .mat the registration mirrors.
+  save_material(ctx, path_);
 }
 
 void create_material_command::undo(context& ctx) {
-  if (ctx.asset_manager)
-    ctx.asset_manager->unload(path_, "MaterialAsset"_key);
+  if (!ctx.asset_manager)
+    return;
+  ctx.asset_manager->unload(path_, "MaterialAsset"_key);
+  std::error_code ec;
+  std::filesystem::remove(ctx.asset_manager->file_path(path_), ec);
+  auto [source, meta] = material_source_files(ctx, path_);
+  if (!source.empty()) {
+    std::filesystem::remove(source, ec);
+    std::filesystem::remove(meta, ec);
+  }
 }
 
 std::string create_material_command::description() const {

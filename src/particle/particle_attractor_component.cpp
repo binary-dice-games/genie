@@ -43,6 +43,7 @@ void register_particle_attractor_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Attractor Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("attractor"), 80));
+  (*proto)[dynamic::CLASS].addAttribute(attr<ViewportIcon>("Particles"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Attracts or repels every live particle within its falloff radius, applied "
                         "by particle_manager each tick."));

@@ -14,6 +14,7 @@
 #include "src/assets/texture_asset.hpp"
 #include "src/audio/audio_manager.hpp"
 #include "src/editor/editor_command.hpp"
+#include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -22,6 +23,7 @@
 #include "src/render/deferred_renderer.hpp"
 #include "src/render/web_input_source.hpp"
 #include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
@@ -1080,6 +1082,127 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point) {
   return nullptr;
 }
 
+// ── Component icons (lights, audio sources, triggers...) ─────────────────────
+//
+// Components with no mesh of their own declare a `ViewportIcon`
+// (src/editor/editor_icons.hpp); in edit mode the Viewport draws that class's
+// `EditorIcon` at the owning object's position, tinted by the component's
+// color field when it names one, so the object can be found and clicked. The
+// Scene bar's "Icons" menu filters them by category
+// (`editor_manager::gizmo_category_visible()`). Shared by both render modes
+// and by click-to-select, so what is drawn is exactly what can be picked.
+
+constexpr float kViewportIconSize = 28.0f;
+
+/// One drawable/pickable component icon.
+struct viewport_icon_item {
+  object* obj = nullptr;
+  ImVec2 center{};
+  std::string icon;
+  ImU32 tint = IM_COL32_WHITE;
+};
+
+/// A registered component class that has a `ViewportIcon`.
+struct viewport_icon_class {
+  key_t klass;
+  std::string category;
+  std::string icon;
+  std::string tint_field;
+};
+
+const std::vector<viewport_icon_class>& viewport_icon_classes() {
+  static const std::vector<viewport_icon_class> classes = [] {
+    std::vector<viewport_icon_class> out;
+    for (auto& [category, list] : classes_by_category("genie"_key, "Component"_key, false))
+      for (auto& choice : list)
+        if (auto proto = find_class_prototype("genie"_key, choice.klass))
+          if (const auto* vi = (*proto)[dynamic::CLASS].findAttribute<ViewportIcon>())
+            out.push_back({choice.klass, vi->category(), choice.icon, vi->tint_field()});
+    return out;
+  }();
+  return classes;
+}
+
+/// @brief Every visible component icon of @p sc, in draw order (later = on
+///        top). Empty while playing or when no editor is attached.
+std::vector<viewport_icon_item> collect_viewport_icons(context& gs, scene& sc, const gizmo_view& view) {
+  std::vector<viewport_icon_item> items;
+  if (!gs.editor_manager || gs.editor_manager->current_play_state(gs) == editor_manager::play_state::playing)
+    return items;
+  for (const auto& cls : viewport_icon_classes()) {
+    if (!gs.editor_manager->gizmo_category_visible(cls.category))
+      continue;
+    sc.for_each_component<component>(cls.klass, [&](layer&, object& obj, component& comp) {
+      viewport_icon_item item;
+      item.obj = &obj;
+      item.center = view.to_screen(obj.world_transform().apply(vec2{0.0f, 0.0f}));
+      item.icon = cls.icon;
+      if (!cls.tint_field.empty()) {
+        const auto* rgb = comp.findField<std::vector<float>>(key_t{cls.tint_field});
+        if (rgb && rgb->size() >= 3)
+          item.tint = ImGui::ColorConvertFloat4ToU32(ImVec4((*rgb)[0], (*rgb)[1], (*rgb)[2], 1.0f));
+      }
+      items.push_back(std::move(item));
+    });
+  }
+  return items;
+}
+
+/// @brief Draws the component icons over the Viewport image (the selected
+///        object's icons get a ring).
+void render_viewport_icons(wish::imgui_renderer& r, const wish::context& s, float width, float height,
+    float camera_x, float camera_y, float camera_zoom, scene& sc) {
+  auto& gs = const_cast<context&>(static_cast<const context&>(s));
+  if (!gs.asset_manager || !gs.editor_manager)
+    return;
+  gizmo_view view{ImGui::GetItemRectMin(), width, height, camera_x, camera_y, camera_zoom};
+  auto items = collect_viewport_icons(gs, sc, view);
+  if (items.empty())
+    return;
+  auto selection = gs.editor_manager->current_selection();
+
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(view.item_min, ImVec2(view.item_min.x + width, view.item_min.y + height), true);
+  const float half = kViewportIconSize * 0.5f;
+  for (const auto& item : items) {
+    ImTextureID tex_id{};
+    try {
+      auto asset = gs.asset_manager->load(item.icon, "TextureAsset"_key);
+      if (auto* tex = dynamic_cast<texture_asset*>(asset.get()))
+        tex_id = resolve_texture(r, *tex, s);
+    } catch (const std::runtime_error&) {
+    }
+    dl->AddCircleFilled(item.center, half + 3.0f, IM_COL32(20, 22, 28, 150));
+    if (tex_id)
+      dl->AddImage(tex_id, ImVec2(item.center.x - half, item.center.y - half),
+          ImVec2(item.center.x + half, item.center.y + half), ImVec2(0, 0), ImVec2(1, 1), item.tint);
+    if (selection && selection->object_id == item.obj->id())
+      dl->AddCircle(item.center, half + 3.0f, IM_COL32(255, 200, 60, 255), 0, 2.0f);
+  }
+  dl->PopClipRect();
+}
+
+/// @brief Selects the object whose component icon is under @p mouse (the
+///        topmost one); @return `true` if an icon was hit.
+bool try_select_viewport_icon_at(context& gs, scene& sc, key_t scene_name, const gizmo_view& view, ImVec2 mouse) {
+  if (!gs.editor_manager)
+    return false;
+  const float radius = kViewportIconSize * 0.5f + 3.0f;
+  auto items = collect_viewport_icons(gs, sc, view);
+  for (auto it = items.rbegin(); it != items.rend(); ++it) {
+    const float dx = mouse.x - it->center.x;
+    const float dy = mouse.y - it->center.y;
+    if (dx * dx + dy * dy > radius * radius)
+      continue;
+    object_ref ref{scene_name, it->obj->id()};
+    auto current = gs.editor_manager->current_selection();
+    if (!(current && *current == ref))
+      gs.editor_manager->select(ref);
+    return true;
+  }
+  return false;
+}
+
 /// @brief Selects the object at @p world_point (see `find_object_at_point()`)
 ///        through the same `editor_manager::select()` path the Hierarchy
 ///        window's own row click uses -- so `hierarchy_window`'s existing
@@ -1219,7 +1342,10 @@ void draw_and_handle_gizmo(
       // whatever object is under the cursor instead. Runs regardless of
       // which tool is active, matching Unity's own "click a different
       // object while a transform tool is active re-selects it" behavior.
-      if (state.handle == gizmo_handle::none)
+      // A component icon (light, audio source...) wins over what is drawn
+      // under it: it is small and exists to be clicked.
+      if (state.handle == gizmo_handle::none &&
+          !try_select_viewport_icon_at(mut_gs, sc, scene_name, view, ImGui::GetMousePos()))
         try_select_object_at(mut_gs, sc, scene_name, view.to_world(ImGui::GetMousePos()));
       if (tool == transform_tool::none) {
         // "Pan" tool (spec/09_editor/DESIGN.md's "Camera pan/zoom" section):
@@ -2550,6 +2676,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // lag the old per-Viewport tick already had for physics/audio.
 
   render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  render_viewport_icons(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
 
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }
@@ -2947,6 +3074,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // update_session() -- see render_viewport_forward()'s identical note.
 
   render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  render_viewport_icons(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
 
   draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
 }

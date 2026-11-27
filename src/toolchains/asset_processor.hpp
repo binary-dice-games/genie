@@ -33,6 +33,18 @@ struct asset_processor_options {
 
   /// Reprocess every asset, ignoring the persisted up-to-date cache.
   bool force = false;
+
+  /// When non-empty, only this `.meta` file (under `assets_dir`) is
+  /// processed instead of scanning the whole tree -- the editor rebakes the
+  /// one asset it just edited this way.
+  std::filesystem::path only_meta;
+
+  /// When non-empty, only `.meta` files under this folder (relative to
+  /// `assets_dir`, '/'-separated) are processed.
+  std::string only_dir;
+
+  /// When non-empty, only `.meta` files naming this toolchain are processed.
+  std::string only_toolchain;
 };
 
 /// @brief Outcome of processing one `.meta` file.

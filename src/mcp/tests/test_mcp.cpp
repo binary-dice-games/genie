@@ -235,7 +235,8 @@ TEST_F(McpTest, MaterialsCanBeCreatedAndAssigned) {
 
   auto id = ok("create_object", {{"name", "Ship"}})["id"].get<uint32_t>();
   ok("set_material", {{"object", id}, {"material", "ship"}});
-  EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["MaterialComponent"]["material_name"], "materials/ship.mat");
+  EXPECT_EQ(ok("get_object", {{"object", id}, {"include_hidden", true}})["components"]["MaterialComponent"]["material_name"],
+      "materials/ship.mat");
   EXPECT_EQ(fail("set_material", {{"object", id}, {"material", "missing"}})["code"], "not_found");
 
   ok("undo"); // set_material

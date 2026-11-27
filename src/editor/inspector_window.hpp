@@ -20,6 +20,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -215,6 +216,19 @@ class inspector_window : public wish::form {
   void build_material_image_row(context& gs, const std::string& base_path, int32_t& field_idx,
                                  const std::string& material_name, material_asset& mat,
                                  bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief Append a captioned asset drop slot (a framed `Selectable` target
+  ///        showing @p current, or a "None - drop @p kind here" hint) to
+  ///        @p section_children; shared by the material image row and the
+  ///        shader texture rows.
+  /// @return The drop-target widget, for the caller to register for routing.
+  wish::ui_element_ptr build_asset_slot(context& gs, const std::string& field_path, const std::string& caption,
+                                        const std::string& current, const std::string& kind,
+                                        bison::dynamic_ptr& section_children, int32_t& idx,
+                                        const std::string& open_class = {});
+  /// @brief Info section for a picked asset with no editable parameters
+  ///        (its type, file and the source files/toolchain from its `.meta`).
+  void build_asset_info_section(context& gs, const std::string& asset_class, const std::string& path,
+                                bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
   ///        fresh `__wish_id` (registered in both `ctx().objects` and
   ///        `context::ui_objects`, tracked in `dynamic_widget_ids_`/
@@ -238,6 +252,11 @@ class inspector_window : public wish::form {
   void on_material_field_dropped(
       context& gs, const std::string& material_name, const wish::object_inspector::field_drop& drop);
   void on_material_image_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  /// @brief An Assets-panel tile dropped on a component's `AssetRef` slot
+  ///        (font, sound, video, material, atlas image...): assigns it as an
+  ///        undoable edit -- through the field's setter method when it
+  ///        declares one. Tiles of another asset kind are ignored.
+  void on_asset_ref_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_shader_param_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_shader_texture_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_animation_combo_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
@@ -296,6 +315,23 @@ class inspector_window : public wish::form {
   /// `set_material_image_command` (see `build_material_image_row()`'s doc
   /// comment).
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_image_widgets_;
+  /// One component `AssetRef` drop slot: what it assigns and how.
+  struct asset_ref_binding {
+    bison::key_t component_class;
+    bison::key_t field_name;
+    std::string drag_class; ///< accepted tile class
+    std::string setter;     ///< component method taking "name", or empty
+  };
+  /// Every `AssetRef` slot of the last rebuild, keyed by `__wish_id`.
+  std::unordered_map<bison::key_t, asset_ref_binding, bison::key_t, bison::key_t> asset_ref_widgets_;
+  /// The "open in Inspector" button beside each assigned asset slot, keyed by
+  /// `__wish_id`: (asset class, asset path) to `editor_manager::select_asset()`.
+  std::unordered_map<bison::key_t, std::pair<std::string, std::string>, bison::key_t, bison::key_t>
+      asset_open_buttons_;
+  /// Set by this window's own generic field edits: the scene-changed event
+  /// they raise must not rebuild the widgets, or the edited text box loses
+  /// keyboard focus after every keystroke.
+  bool suppress_refresh_ = false;
   /// Which material + nested sub-object field a hand-built
   /// `"shader_params"`/`"shader_textures"` widget (see
   /// `build_material_section()`) edits -- these are per-instance fields

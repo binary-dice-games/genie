@@ -3,6 +3,7 @@
 /// @brief Registers the AnimatedMeshComponent prototype and implements its
 ///        cached atlas resolution.
 #include "src/scene/animated_mesh_component.hpp"
+#include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
@@ -53,7 +54,9 @@ void register_animated_mesh_component() {
           attr<DisplayName>("Image"),
           attr<Description>("\"<atlas path>#<base name>\" reference naming the atlas and base image "
                             "whose animation frames (e.g. \"enemy_attack_01\") this component plays."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          attr<Hidden>(), // assigned through the Inspector's drop slot
+          attr<AssetRef>("AtlasImage")});
   proto->addField(
       "animation"_rkey,
       field{
