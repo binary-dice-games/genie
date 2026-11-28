@@ -179,6 +179,21 @@ std::shared_ptr<object> read_object(const json& node) {
 
 } // namespace
 
+void relink_component_owners(object& root) {
+  for_each_subtree_object(root, [](object& o) {
+    auto* cf = o.findField<dynamic_ptr>("components"_key);
+    if (!cf || !*cf)
+      return;
+    (*cf)->forEach([&](bison::key_t, const field& f) {
+      if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>()) {
+        auto owner = std::make_shared<component_owner>();
+        owner->owner = &o;
+        f.as<dynamic_ptr>()->setUserdata(std::move(owner));
+      }
+    });
+  });
+}
+
 const field* class_field_proto(bison::key_t klass, bison::key_t field_key) {
   for (bison::key_t cur = klass; cur.id != 0U;) {
     auto proto = find_proto(cur);

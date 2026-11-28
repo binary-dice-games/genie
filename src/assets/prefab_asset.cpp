@@ -82,8 +82,10 @@ std::shared_ptr<object> prefab_asset::root_copy() const {
     return nullptr;
   auto copy = std::dynamic_pointer_cast<object>(
       std::shared_ptr<dynamic>(root->clone_ptr()));
-  if (copy)
+  if (copy) {
     link_parents(*copy);
+    relink_component_owners(*copy);
+  }
   return copy;
 }
 

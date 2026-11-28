@@ -237,6 +237,19 @@ class inspector_window : public wish::form {
   void build_prefab_section(context& gs, object& obj, bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief Run a prefab section button.
   void on_prefab_button(context& gs, const std::string& action);
+  /// @brief The `object_inspector` decorator marking the fields of @p obj
+  ///        (its own, or component @p component_class's) that its prefab
+  ///        instance overrides, with Revert / Apply to Prefab row menus; null
+  ///        if @p obj is not in an instance (spec/24_prefabs section 7.3).
+  wish::object_inspector::field_decorator prefab_field_decorator(object& obj, bison::key_t component_class);
+  /// @brief Revert or apply (@p action "revert"/"apply") prefab overrides of
+  ///        the selected object: one field, or with no @p field the whole
+  ///        component @p component_class (0 = the object's own fields).
+  /// @brief Route a field row-menu click to run_prefab_override_action().
+  /// @return Whether @p widget_id was one of the row-menu items.
+  bool prefab_field_menu_clicked(context& gs, bison::key_t widget_id);
+  void run_prefab_override_action(
+      context& gs, const std::string& action, bison::key_t component_class, std::optional<bison::key_t> field);
   /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
   ///        fresh `__wish_id` (registered in both `ctx().objects` and
   ///        `context::ui_objects`, tracked in `dynamic_widget_ids_`/
@@ -362,6 +375,10 @@ class inspector_window : public wish::form {
   /// Prefab section buttons, keyed by `__wish_id`: "open", "apply",
   /// "revert", "unpack".
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> prefab_buttons_;
+  /// Component header menu items for an added prefab-instance component:
+  /// widget -> (component class, "revert"/"apply").
+  std::unordered_map<bison::key_t, std::pair<bison::key_t, std::string>, bison::key_t, bison::key_t>
+      prefab_component_items_;
   /// Set by this window's own generic field edits: the scene-changed event
   /// they raise must not rebuild the widgets, or the edited text box loses
   /// keyboard focus after every keystroke.

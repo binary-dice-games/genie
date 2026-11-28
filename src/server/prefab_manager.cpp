@@ -218,6 +218,8 @@ bool matches(
     bool component_record) {
   if (f.path && !path_has_prefix(r.path, *f.path))
     return false;
+  if (f.path && f.exact_path && r.path.size() != f.path->size())
+    return false;
   if (f.component && r.component.id != f.component->id)
     return false;
   if (f.field && (component_record || r.field.id != f.field->id))
@@ -337,6 +339,7 @@ void sync_into(object& inst_root, const prefab_manager::expanded& e) {
           std::shared_ptr<dynamic>(v.node->clone_ptr()));
       (*fresh)["children"_key] = dynamic_ptr{bison::key_t{0U}, {}};
       (*fresh)["id"_key] = bison::key_t{fresh_id()};
+      relink_component_owners(*fresh);
       i_parent->add_child(
           free_child_key(
               *i_parent, fresh->get_as<std::string>("name"_key), e_key),

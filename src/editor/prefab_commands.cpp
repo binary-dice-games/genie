@@ -145,6 +145,8 @@ void restore_subtree(object& live, const object& snapshot) {
       auto it = by_id.find(sc->id().id);
       if (it == by_id.end()) {
         auto fresh = dynamic_ptr{sc->clone_ptr()};
+        if (auto* fresh_obj = dynamic_cast<object*>(fresh.get()))
+          relink_component_owners(*fresh_obj);
         l.add_child(k, fresh);
         continue;
       }

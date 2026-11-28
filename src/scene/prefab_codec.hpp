@@ -61,6 +61,15 @@ const bison::field* class_field_proto(
     bison::key_t klass,
     bison::key_t field_key);
 
+/**
+ * @brief Point every component's `component_owner` back at its own object
+ *        throughout @p root's subtree.
+ *
+ * `clone_ptr()` copies userdata shallowly, so a cloned subtree's components
+ * still name the *original* objects as owners; call this on every copy.
+ */
+void relink_component_owners(object& root);
+
 /// @brief Every object in @p root's subtree, @p root first (pre-order).
 template <typename F>
 void for_each_subtree_object(object& root, F&& fn) {

@@ -327,3 +327,120 @@ TEST_F(PrefabUiTest, EditModeIsRefusedDuringPlay) {
   EXPECT_THROW(
       genie::open_prefab_scene(*ctx_, "enemy.prefab"), std::runtime_error);
 }
+
+// ── Inspector per-field override markers (wish ObjectInspector decorator) ───
+
+namespace {
+
+/// The ObjectInspector name Label reading @p text (any section), or null.
+wish::ui_element_ptr inspector_name_label(
+    genie::context& gs,
+    const std::string& text) {
+  for (auto& [path, elem] : gs.ui_objects)
+    if (path.rfind("__object_inspector_", 0) == 0 && path.size() > 5 &&
+        path.substr(path.size() - 5) == ".name" &&
+        elem->get_as<std::string>("text"_key, std::string{}) == text)
+      return elem;
+  return {};
+}
+
+/// The row-menu item labeled @p label in the row of name Label @p text.
+wish::ui_element_ptr row_menu_item(
+    genie::context& gs,
+    const std::string& text,
+    const std::string& label) {
+  for (auto& [path, elem] : gs.ui_objects) {
+    if (path.rfind("__object_inspector_", 0) != 0 || path.size() <= 5 ||
+        path.substr(path.size() - 5) != ".name" ||
+        elem->get_as<std::string>("text"_key, std::string{}) != text)
+      continue;
+    const std::string row = path.substr(0, path.size() - 5);
+    for (int i = 0; i < 4; ++i)
+      if (auto it = gs.ui_objects.find(row + ".menu.i" + std::to_string(i));
+          it != gs.ui_objects.end() &&
+          it->second->get_as<std::string>("label"_key, std::string{}) == label)
+        return it->second;
+  }
+  return {};
+}
+
+} // namespace
+
+TEST_F(PrefabUiTest, InspectorMarksOverriddenFieldsWithRevertAndApplyMenus) {
+  open_form("InspectorWindow");
+  auto b = ctx_->prefab_manager->instantiate_prefab(
+      "enemy.prefab", "Demo"_key, std::nullopt, nullptr, "B", std::nullopt);
+  auto* wb = child_named(*b, "Weapon");
+  auto* pose = wb->find_component("PoseComponent"_key);
+  (*pose)["rotation"_key] = 3.0f;
+  (*pose)["scale"_key] = std::vector<float>{2.0f, 2.0f};
+  genie::record_field_override(*wb, "PoseComponent"_key, "rotation"_key);
+  genie::record_field_override(*wb, "PoseComponent"_key, "scale"_key);
+  ctx_->editor_manager->select(genie::object_ref{"Demo"_key, wb->id()});
+  fire("vbox.header", "noop"_key);
+
+  auto rotation = inspector_name_label(*ctx_, "Rotation");
+  ASSERT_TRUE(rotation);
+  EXPECT_EQ(
+      rotation->get_as<std::string>("text_color"_key, std::string{}),
+      "#4FA3FF");
+  EXPECT_NE(
+      rotation->get_as<std::string>("tooltip"_key, std::string{})
+          .find("Overridden"),
+      std::string::npos);
+  auto position = inspector_name_label(*ctx_, "Position");
+  ASSERT_TRUE(position);
+  EXPECT_EQ(position->get_as<std::string>("text_color"_key, std::string{}), "")
+      << "not overridden";
+
+  // Revert just the rotation: scale stays overridden.
+  auto revert = row_menu_item(*ctx_, "Rotation", "Revert");
+  ASSERT_TRUE(revert);
+  auto h = ctx_->top_level_handlers.find(root_);
+  ASSERT_NE(h, ctx_->top_level_handlers.end());
+  h->second->on_event(
+      revert->as<bison::key_t>("__wish_id"_key), "clicked"_key, dynamic{});
+  EXPECT_FLOAT_EQ(
+      child_named(*b, "Weapon")
+          ->find_component("PoseComponent"_key)
+          ->get_as<float>("rotation"_key),
+      0.0f);
+  auto* pic = genie::find_prefab_instance(*b);
+  EXPECT_EQ(pic->records(genie::override_kind::field).size(), 1U);
+
+  // Apply just the scale: the other instance follows, B's mark is gone.
+  fire("vbox.header", "noop"_key);
+  auto apply = row_menu_item(*ctx_, "Scale", "Apply to Prefab");
+  ASSERT_TRUE(apply);
+  h->second->on_event(
+      apply->as<bison::key_t>("__wish_id"_key), "clicked"_key, dynamic{});
+  EXPECT_EQ(
+      child_named(*enemy_, "Weapon")
+          ->find_component("PoseComponent"_key)
+          ->get_as<std::vector<float>>("scale"_key),
+      (std::vector<float>{2.0f, 2.0f}));
+  EXPECT_TRUE(pic->records(genie::override_kind::field).empty());
+  ctx_->editor_manager->undo(*ctx_); // one undo step restores the mark
+  EXPECT_EQ(pic->records(genie::override_kind::field).size(), 1U);
+}
+
+TEST_F(PrefabUiTest, InspectorLabelsAnAddedComponentAndRevertsIt) {
+  open_form("InspectorWindow");
+  auto* weapon = child_named(*enemy_, "Weapon");
+  weapon->set_component(
+      "TriggerComponent"_key,
+      dynamic::create_instance("genie"_key, "TriggerComponent"_key));
+  genie::record_component_change(*weapon, "TriggerComponent"_key, true);
+  ctx_->editor_manager->select(genie::object_ref{"Demo"_key, weapon->id()});
+  fire("vbox.header", "noop"_key);
+
+  const std::string base =
+      "vbox.sections.c" + std::to_string("TriggerComponent"_key.id);
+  auto header = element(base);
+  ASSERT_TRUE(header);
+  EXPECT_NE(
+      header->get_as<std::string>("label"_key).find("(added to instance)"),
+      std::string::npos);
+  fire(base + ".menu.prefab_revert", "clicked"_key);
+  EXPECT_EQ(weapon->find_component("TriggerComponent"_key), nullptr);
+}

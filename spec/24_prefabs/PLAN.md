@@ -180,7 +180,7 @@ shows a marker exactly on overridden fields; an automation screenshot
 check of the Hierarchy/Inspector on `sdl3_gpu` or `web_deferred`
 (CLAUDE.md "Automation").
 
-**Result:** done except the Inspector per-field override markers and per-field Revert/Apply, which need the `wish::object_inspector` hook; it has not been proposed or approved yet, so it is not built. `.prefab` drops land on the Hierarchy scene root (DESIGN section 11). `genie_editor_prefab_ui_tests`; no automation screenshot was taken.
+**Result:** done. The `wish::object_inspector` hook was proposed, approved and added (wish `26cac75`, branch `claude/inspector-field-decorator`; wish tests in `test_object_inspector`); the Inspector marks overridden fields with per-field Revert / Apply to Prefab. `.prefab` drops land on the Hierarchy scene root (DESIGN section 11). `genie_editor_prefab_ui_tests`; no automation screenshot was taken.
 
 ## Step 9. Prefab edit mode
 

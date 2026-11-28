@@ -1,7 +1,7 @@
 # 24_prefabs — reusable object prefabs with linked instances
 
-**Status:** implemented (see [PLAN.md](PLAN.md)), except the Inspector's
-per-field override markers, which wait on a wish change (section 10).
+**Status:** implemented (see [PLAN.md](PLAN.md)); variants are deferred
+(D11).
 Sections below describe the design as built; section 11 lists where the
 build differs from the first draft. User guide: [docs/prefabs.md](../../docs/prefabs.md).
 
@@ -372,7 +372,15 @@ command keeps the exact old bytes so undo is exact.
   (prefab path, override counts, Open / Apply All / Revert All / Unpack)
   in place of the `PrefabInstanceComponent` section. The class is `Hidden`,
   so it is never offered by Add Component (`classes_by_category()` skips
-  classes whose class field is `Hidden`).
+  classes whose class field is `Hidden`). Overridden fields are marked
+  through wish's `object_inspector::set_field_decorator()`: an accent name
+  colour, a tooltip note, and a row right-click menu with **Revert** and
+  **Apply to Prefab** for that one field (`handle_menu_clicked()`; an
+  exact-path `override_filter`). A component the instance added says
+  "(added to instance)" on its header, whose menu gains Revert Added
+  Component / Apply Added Component to Prefab. The inspected object comes
+  from the selection, never from a component's `component_owner`
+  back-pointer.
 - **Create menu:** a "Prefabs" category (section 5.3).
 - **Prefab edit mode** (`src/editor/prefab_mode.*`): opening a prefab
   loads `expand(P)` into an isolated scene `"Prefab: <path>"` (one layer
@@ -474,13 +482,13 @@ command keeps the exact old bytes so undo is exact.
   selection), `spec/21_editor_ux/DESIGN.md` section 15 (templates,
   Create menu), `spec/22_mcp_server/DESIGN.md` (tools),
   `spec/23_scripting/DESIGN.md` section 9.2.
-- **wish changes (propose first, per CLAUDE.md):** the Inspector's
-  override markers and per-field Revert/Apply menu need a hook in
-  `wish::object_inspector` to decorate a field row and add context-menu
-  items per field. If no such hook exists, the minimal change is a
-  per-field decorator callback; this must be proposed and approved before
-  implementation. Everything else uses existing wish widgets and drag
-  payloads.
+- **wish change (proposed and approved):** `object_inspector::
+  set_field_decorator()` / `handle_menu_clicked()` (wish branch
+  `claude/inspector-field-decorator`, commit `26cac75`, on top of the
+  `editor-drop-position` commit genie pinned before). It decorates a field
+  row (name colour, tooltip note, a `ContextMenu` child of the `TableRow`)
+  and resolves menu clicks; without a decorator nothing changes. Everything
+  else uses existing wish widgets and drag payloads.
 - **bison:** no change expected. The `$bison` fallback uses the existing
   stream serializer on a single field.
 - **Depended on by:** future level-streaming and spawning features can
@@ -506,7 +514,11 @@ command keeps the exact old bytes so undo is exact.
   an arbitrary row: wish elements take one `drop_type`, rows already take
   Hierarchy drags, and the Viewport has no drop target. There is no "Select
   Prefab Asset" entry, no `+` badge on added objects and no breadcrumb bar;
-  edit mode is driven from the File menu. The Inspector's per-field
-  override markers and per-field Revert/Apply need a wish
-  `object_inspector` hook (section 10) and are not built yet.
+  edit mode is driven from the File menu. Removed components have no
+  marker of their own (the Prefab section counts them; Revert All restores
+  them).
+- **Component owners:** `clone_ptr()` copies userdata shallowly, so a
+  cloned component still names the original object in `component_owner`.
+  Prefab copies now relink it (`relink_component_owners()`, in
+  `prefab_asset::root_copy()`, sync and `restore_subtree()`).
 

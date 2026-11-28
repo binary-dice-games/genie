@@ -39,6 +39,9 @@ struct override_filter {
   std::optional<bison::key_t> component;
   /// Only field records of this field.
   std::optional<bison::key_t> field;
+  /// With `path`: only records of exactly that node, not of its descendants
+  /// (the Inspector's per-field Revert/Apply).
+  bool exact_path = false;
 };
 
 /**
