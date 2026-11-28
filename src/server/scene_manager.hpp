@@ -119,8 +119,18 @@ class scene_manager : public bison::dynamic {
    */
   void save(bison::key_t name, const std::string& path) const;
 
+  /**
+   * @brief Hook run on every scene load() produces, after it is registered
+   *        (genie::context uses it to sync prefab instances, spec/24_prefabs).
+   *        Runs on the loading thread; must not throw.
+   */
+  void set_on_loaded(std::function<void(scene&)> fn) {
+    on_loaded_ = std::move(fn);
+  }
+
  private:
   std::filesystem::path resource_dir_;
+  std::function<void(scene&)> on_loaded_;
 
   mutable bison::synchronized<std::unordered_map<bison::key_t, scene_ptr, bison::key_t, bison::key_t>> scenes_;
 };

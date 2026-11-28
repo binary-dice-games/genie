@@ -189,8 +189,14 @@ class _Scenes:
         return _genie.spawn(name, at, components or {}, parent, scene, layer)
 
     def clone(self, original, name=None, at=None, parent=None):
-        """Deep-copy `original` (prefab-style) with fresh ids."""
+        """Deep-copy `original` with fresh ids. A copy of a prefab
+        instance root stays linked to its prefab."""
         return _genie.clone(original, name, at, parent)
+
+    def instantiate(self, prefab, at=None, parent=None, name=None, scene=None, layer=None):
+        """Create a linked instance of a .prefab asset (a sandbox path such
+        as 'prefabs/enemy.prefab'), like spawn() but from the prefab."""
+        return _genie.instantiate(prefab, at, parent, name, scene, layer)
 
     def destroy(self, obj):
         """Remove `obj` (and its children) at the end of this frame."""

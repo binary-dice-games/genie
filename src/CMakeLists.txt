@@ -145,8 +145,12 @@ add_library(genie_core STATIC
   server/genie_context.cpp
   server/scene_manager.hpp
   server/scene_manager.cpp
+  server/prefab_manager.hpp
+  server/prefab_manager.cpp
   assets/asset.hpp
   assets/asset.cpp
+  assets/prefab_asset.hpp
+  assets/prefab_asset.cpp
   assets/texture_asset.hpp
   assets/texture_asset.cpp
   assets/material_asset.hpp
@@ -267,6 +271,14 @@ add_library(genie_core STATIC
   scene/nav_terrain_component.cpp
   scene/object.hpp
   scene/object.cpp
+  scene/field_codec.hpp
+  scene/field_codec.cpp
+  scene/prefab_codec.hpp
+  scene/prefab_codec.cpp
+  scene/prefab_instance_component.hpp
+  scene/prefab_instance_component.cpp
+  scene/prefab_links.hpp
+  scene/prefab_links.cpp
   scene/layer.hpp
   scene/layer.cpp
   scene/scene.hpp
@@ -281,12 +293,19 @@ add_library(genie_core STATIC
   imgui/genie_ui_renderer.cpp
   imgui/genie_theme.hpp
   imgui/genie_theme.cpp
+  editor/prefab_commands.hpp
+  editor/prefab_commands.cpp
+  editor/prefab_mode.hpp
+  editor/prefab_mode.cpp
   editor/editor_shell.hpp
   editor/editor_shell.cpp
   editor/game_shell.hpp
   editor/game_shell.cpp
 )
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR})
+# bison's vendored nlohmann_json (header-only): .prefab files
+# (spec/24_prefabs) and the MCP server both use it.
+target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
 target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation genie_script_vm)
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # stb_image is used privately by texture_asset.cpp's load_contents()
@@ -571,6 +590,7 @@ add_library(genie_mcp STATIC
   mcp/tools_read.cpp
   mcp/tools_write.cpp
   mcp/tools_batch.cpp
+  mcp/tools_prefab.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp
   mcp/mcp_http.cpp

@@ -117,6 +117,8 @@ struct class_choice {
 /// @brief Every class registered under @p ns deriving from @p base
 ///        (excluding @p base itself when @p include_base is false), grouped
 ///        by class `Category` (groups and entries sorted by name).
+///        Classes whose class field carries `Hidden` (engine-managed, e.g.
+///        `PrefabInstanceComponent`) are left out.
 std::vector<std::pair<std::string, std::vector<class_choice>>> classes_by_category(
     bison::key_t ns,
     bison::key_t base,

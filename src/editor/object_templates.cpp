@@ -6,11 +6,13 @@
 
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
+#include "src/editor/prefab_commands.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/rmi/shared/ids.hpp"
 #include "src/scene/object.hpp"
 #include "src/server/genie_context.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -201,6 +203,8 @@ std::vector<object_template> parse_object_templates(const std::string& json_text
     t.object_class = "Object"_key;
     if (auto* oc = item->findField<std::string>("object_class"_key))
       t.object_class = key_t{*oc};
+    if (auto* pf = item->findField<std::string>("prefab"_key))
+      t.prefab = *pf;
     t.spec = item;
     out.push_back(std::move(t));
   }
@@ -250,6 +254,32 @@ std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_ch
       c.tmpl.object_class = cls.klass;
       add(category, std::move(c));
     }
+  // Every prefab in the project (spec/24_prefabs), skipping the session's
+  // own genie/ scratch directory.
+  std::error_code ec;
+  if (!resource_dir.empty() && std::filesystem::is_directory(resource_dir, ec)) {
+    std::vector<std::filesystem::path> prefabs;
+    for (auto it = std::filesystem::recursive_directory_iterator(resource_dir, ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+      const auto rel = it->path().lexically_relative(resource_dir);
+      if (it->is_directory(ec) && rel == std::filesystem::path{"genie"}) {
+        it.disable_recursion_pending();
+        continue;
+      }
+      if (it->is_regular_file(ec) && it->path().extension() == ".prefab")
+        prefabs.push_back(rel);
+    }
+    std::sort(prefabs.begin(), prefabs.end());
+    for (const auto& rel : prefabs) {
+      create_choice c;
+      c.label = rel.stem().string();
+      c.icon = genie_icon("prefab");
+      c.tmpl.name = c.label;
+      c.tmpl.category = "Prefabs";
+      c.tmpl.prefab = rel.generic_string();
+      add("Prefabs", std::move(c));
+    }
+  }
   return out;
 }
 
@@ -258,6 +288,16 @@ std::optional<object_ref> instantiate_object_template(context& gs, const object_
   auto* em = gs.editor_manager.get();
   if (!em)
     return std::nullopt;
+
+  if (!tmpl.prefab.empty()) {
+    auto cmd = std::make_unique<instantiate_prefab_command>(
+        tmpl.prefab, scene_name, parent_layer, parent_object, std::string{}, std::nullopt);
+    auto* raw = cmd.get();
+    em->execute(gs, std::move(cmd));
+    if (raw->created_id().id == 0U)
+      return std::nullopt;
+    return object_ref{scene_name, raw->created_id()};
+  }
 
   const bool own_group = em->begin_group("Create " + tmpl.name);
 

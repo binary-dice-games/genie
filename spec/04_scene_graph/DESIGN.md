@@ -122,7 +122,10 @@ two remain C++-only.
   hook (and an optional `"name"` from the instantiate params), matching
   `object::create()`. A `"tags"` field (comma-separated string) and a
   `has_tag(tag)` bison method serve gameplay scripts
-  (spec/23_scripting/DESIGN.md).
+  (spec/23_scripting/DESIGN.md). A hidden `"prefab_node"` (`key_t`, 0 =
+  none) is the object's node id within the prefab it came from, and a
+  `PrefabInstanceComponent` on an instance root links it to its `.prefab`
+  ([../24_prefabs/DESIGN.md](../24_prefabs/DESIGN.md)).
 
 ### Exposure to game scripts
 

@@ -109,6 +109,22 @@ class asset_manager : public bison::dynamic {
   asset_ptr load(const std::string& path, bison::key_t klass, load_callback on_complete = nullptr);
 
   /**
+   * @brief Load @p path as @p klass on the calling thread and return it once
+   *        its `state` has settled (spec/24_prefabs/DESIGN.md decision D7).
+   *
+   * Returns the cached instance unchanged if it is already `loaded`;
+   * otherwise (new, still loading, or failed) runs `load_contents()` now,
+   * under the asset's own write lock. A background load of the same asset
+   * that is still in flight simply loads the same content again afterwards.
+   * Safe to call while holding the session write lock: it never takes it.
+   *
+   * @return The asset; check `state()` for `"failed"_key`.
+   * @throws std::runtime_error if @p path escapes the sandbox or @p klass is
+   *         not a registered asset class.
+   */
+  asset_ptr load_sync(const std::string& path, bison::key_t klass);
+
+  /**
    * @brief Remove a previously requested asset of class @p klass so
    *        subsequent `find()` calls for it return `nullptr`.
    *

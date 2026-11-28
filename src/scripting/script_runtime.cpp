@@ -4,6 +4,7 @@
 ///        section 8): VM, script modules, Behaviour instances, event routes,
 ///        generator coroutines, the `_genie` native API and deferred scene
 ///        operations.
+#include "src/scene/prefab_links.hpp"
 #include "src/scripting/script_runtime.hpp"
 
 #include "src/assets/asset_manager.hpp"
@@ -1714,6 +1715,9 @@ struct script_runtime::impl
     py_bindfunc(m, "clone", [](int argc, py_StackRef argv) -> bool {
       return current()->clone(argc, argv);
     });
+    py_bindfunc(m, "instantiate", [](int argc, py_StackRef argv) -> bool {
+      return current()->instantiate(argc, argv);
+    });
     py_bindfunc(m, "destroy", [](int argc, py_StackRef argv) -> bool {
       PY_CHECK_ARGC(1);
       dynamic_ptr t = script_bridge::ref_target(py_arg(0));
@@ -2032,6 +2036,59 @@ struct script_runtime::impl
     return true;
   }
 
+  /// genie.scene.instantiate(path, at, parent, name, scene, layer): a linked
+  /// prefab instance (spec/24_prefabs), attached like spawn().
+  bool instantiate(int argc, py_StackRef argv) {
+    PY_CHECK_ARGC(6);
+    PY_CHECK_ARG_TYPE(0, tp_str);
+    if (!svc.make_prefab_instance)
+      return RuntimeError("instantiate(): prefabs are not available");
+    object* parent = nullptr;
+    key_t scene_name{0U};
+    if (!py_isnone(py_arg(2))) {
+      dynamic_ptr p = script_bridge::ref_target(py_arg(2));
+      parent = dynamic_cast<object*>(p.get());
+      if (parent == nullptr)
+        return TypeError("parent must be a live object");
+      scene_name = objects[parent->id().id].scene;
+    } else {
+      auto s = scene_arg(this, py_arg(4), nullptr);
+      scene_name = s ? *s : current_scene;
+    }
+    scene_ptr sc = svc.scenes ? svc.scenes->find(scene_name) : nullptr;
+    if (!sc)
+      return ValueError("instantiate(): unknown scene");
+    layer* lyr = nullptr;
+    if (parent == nullptr) {
+      lyr = target_layer(*sc, py_isstr(py_arg(5)) ? py_tostr(py_arg(5)) : "");
+      if (lyr == nullptr)
+        return ValueError("instantiate(): the scene has no such layer");
+    }
+    std::shared_ptr<object> obj;
+    try {
+      obj = svc.make_prefab_instance(py_tostr(py_arg(0)));
+    } catch (const std::exception& e) {
+      return RuntimeError("instantiate(): %s", e.what());
+    }
+    if (py_isstr(py_arg(3)))
+      (*obj)["name"_key] = std::string{py_tostr(py_arg(3))};
+    if (!py_isnone(py_arg(1))) {
+      if (!py_istype(py_arg(1), tp_vec2))
+        return TypeError("at must be a vec2");
+      c11_vec2 at = py_tovec2(py_arg(1));
+      auto* pose = dynamic_cast<pose_component*>(obj->find_component(key_t{"PoseComponent"}));
+      if (pose == nullptr) {
+        auto p = dynamic::instantiate<pose_component>(key_t{"genie"}, key_t{"PoseComponent"});
+        obj->set_component(key_t{"PoseComponent"}, dynamic_ptr{std::static_pointer_cast<dynamic>(p)});
+        pose = p.get();
+      }
+      pose->set_position(at.data[0], at.data[1]);
+    }
+    attach_new_object(obj, parent, lyr, scene_name);
+    script_bridge::push_object_ref(py_retval(), obj->id().id);
+    return true;
+  }
+
   /// A clone shares its components' owner back-pointers with the original
   /// until they are re-attached.
   static void relink_components(object& obj) {
@@ -2078,6 +2135,10 @@ struct script_runtime::impl
     if (!copy)
       return RuntimeError("clone failed");
     fresh_ids(*copy);
+    // A copy of a node inside a prefab instance is an object the instance
+    // added, not a second prefab node (spec/24_prefabs D5).
+    if (is_locked_prefab_node(*original))
+      detach_prefab_ids(*copy);
     relink_components(*copy);
     if (py_isstr(py_arg(1)))
       (*copy)["name"_key] = std::string{py_tostr(py_arg(1))};

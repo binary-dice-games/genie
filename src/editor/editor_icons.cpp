@@ -163,7 +163,9 @@ std::vector<std::pair<std::string, std::vector<class_choice>>> classes_by_catego
     auto ns_it = lp->find(ns);
     if (ns_it != lp->end())
       for (auto& [klass_key, proto] : ns_it->second)
-        if (proto)
+        // A class whose class field is Hidden is engine-managed (e.g.
+        // PrefabInstanceComponent): never offered in a picker.
+        if (proto && !(*proto)[dynamic::CLASS].findAttribute<Hidden>())
           klasses.push_back(klass_key);
   }
   std::map<std::string, std::vector<class_choice>> groups;

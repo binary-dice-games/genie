@@ -2,6 +2,10 @@
 /// @file inspector_window.cpp
 /// @brief Implementation of the InspectorWindow form.
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/prefab_commands.hpp"
+#include "src/editor/prefab_mode.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/scene/prefab_links.hpp"
 #include "src/scene/script_component.hpp"
 #include "src/server/genie_context.hpp"
 
@@ -454,6 +458,7 @@ wish::ui_element_ptr inspector_window::build_object_section(context& gs, object&
 
   auto section_children = dynamic_ptr{key_t{0U}, {}};
   auto oi = stamp_object_inspector(gs, base_path + ".fields");
+  oi->set_field_decorator(prefab_field_decorator(obj, key_t{0U}));
   oi->set_target(gs, alias_ptr(&obj));
   sections_.push_back(inspector_section{std::nullopt, oi});
   (*section_children)[size_t{0}] = dynamic_ptr{oi};
@@ -503,6 +508,32 @@ wish::ui_element_ptr inspector_window::build_component_section(
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{menu};
 
   auto oi = stamp_object_inspector(gs, base_path + ".fields");
+  // The object being inspected (the selection): a component's own
+  // component_owner back-pointer is not trusted here, since a cloned
+  // component keeps its original's until something relinks it.
+  object* owner_obj = nullptr;
+  if (auto sel = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt)
+    owner_obj = resolve_object(gs, *sel);
+  if (owner_obj && owner_obj->find_component(component_class) == &comp) {
+    oi->set_field_decorator(prefab_field_decorator(*owner_obj, component_class));
+    // A component this prefab instance added: say so on its header, with
+    // Revert (remove it) / Apply (add it to the prefab).
+    if (auto loc = locate_prefab_node(*owner_obj))
+      if (find_prefab_instance(*loc->outermost)
+              ->has_record(override_kind::added_component, override_record{loc->path, component_class, {}})) {
+        (*header)["label"_key] = header_label + "  (added to instance)";
+        int32_t mi = 1;
+        for (auto [action, label] : {std::pair<const char*, const char*>{"revert", "Revert Added Component"},
+                 std::pair<const char*, const char*>{"apply", "Apply Added Component to Prefab"}}) {
+          auto item = stamp_widget(gs, "MenuItem"_key, base_path + ".menu.prefab_" + action);
+          (*item)["label"_key] = std::string{label};
+          (*item)["order"_key] = mi;
+          prefab_component_items_[wish_id_of(item)] = {component_class, action};
+          (*menu_items)[static_cast<size_t>(mi++)] = dynamic_ptr{item};
+        }
+        menu->refresh_children_order();
+      }
+  }
   oi->set_target(gs, alias_ptr(&comp));
   sections_.push_back(inspector_section{component_class, oi});
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
@@ -651,6 +682,13 @@ void inspector_window::build_asset_info_section(context& gs, const std::string& 
   };
   add_line("Type: " + class_label(asset_class));
   add_line("File: " + path);
+  if (asset_class == "PrefabAsset") {
+    auto open = stamp_widget(gs, "Button"_key, base_path + ".open_prefab");
+    (*open)["label"_key] = std::string{"Open Prefab"};
+    (*open)["tooltip"_key] = std::string{"Edit the prefab in isolation"};
+    prefab_buttons_[wish_id_of(open)] = "open:" + path;
+    (*children)[static_cast<size_t>(ci++)] = dynamic_ptr{open};
+  }
   if (gs.asset_manager && !gs.asset_manager->source_dir().empty()) {
     // The .meta describing the baked file: "<dir>/<name up to the first '.'>.meta".
     std::string file = path.substr(0, path.find('#'));
@@ -670,6 +708,146 @@ void inspector_window::build_asset_info_section(context& gs, const std::string& 
   }
   (*header)["children"_key] = children;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
+}
+
+void inspector_window::build_prefab_section(context& gs, object& obj, dynamic_ptr& section_children, int32_t& idx) {
+  auto loc = locate_prefab_node(obj);
+  if (!loc)
+    return;
+  auto* pic = find_prefab_instance(*loc->outermost);
+  if (!pic)
+    return;
+  const std::string base_path = internal_root_key_ + ".vbox.sections.prefab";
+  auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+  (*header)["label"_key] = "Prefab: " + pic->prefab_path();
+  (*header)["icon"_key] = genie_icon("prefab");
+  (*header)["open"_key] = !collapsed_sections_.count("PrefabInstanceComponent"_key);
+  section_headers_[wish_id_of(header)] = "PrefabInstanceComponent"_key;
+  auto children = dynamic_ptr{key_t{0U}, {}};
+  int32_t ci = 0;
+
+  const size_t fields = pic->records(override_kind::field).size();
+  const size_t comps = pic->records(override_kind::added_component).size() +
+                       pic->records(override_kind::removed_component).size();
+  auto summary = stamp_widget(gs, "Label"_key, base_path + ".summary");
+  (*summary)["text"_key] = loc->path.empty()
+      ? std::to_string(fields) + " overridden field(s), " + std::to_string(comps) + " component change(s)"
+      : std::string{"Part of instance '"} + loc->outermost->get_as<std::string>("name"_key) + "'";
+  (*children)[static_cast<size_t>(ci++)] = dynamic_ptr{summary};
+
+  auto row = stamp_widget(gs, "HorizontalLayout"_key, base_path + ".buttons");
+  auto buttons = dynamic_ptr{key_t{0U}, {}};
+  int32_t bi = 0;
+  auto button = [&](const char* key, const char* label, const char* tooltip) {
+    auto b = stamp_widget(gs, "Button"_key, base_path + ".buttons." + key);
+    (*b)["label"_key] = std::string{label};
+    (*b)["tooltip"_key] = std::string{tooltip};
+    (*b)["order"_key] = bi;
+    prefab_buttons_[wish_id_of(b)] = key;
+    (*buttons)[static_cast<size_t>(bi++)] = dynamic_ptr{b};
+  };
+  button("open", "Open", "Edit the prefab in isolation");
+  button("apply", "Apply All", "Write this instance's overrides into the prefab");
+  button("revert", "Revert All", "Drop this instance's overrides");
+  if (loc->path.empty())
+    button("unpack", "Unpack", "Break the link to the prefab, keeping the objects");
+  (*row)["children"_key] = buttons;
+  row->refresh_children_order();
+  (*children)[static_cast<size_t>(ci++)] = dynamic_ptr{row};
+
+  (*header)["children"_key] = children;
+  header->refresh_children_order();
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
+}
+
+wish::object_inspector::field_decorator inspector_window::prefab_field_decorator(object& obj, key_t component_class) {
+  auto loc = locate_prefab_node(obj);
+  if (!loc)
+    return nullptr;
+  auto* pic = find_prefab_instance(*loc->outermost);
+  if (!pic)
+    return nullptr;
+  // Snapshot the marks: the decorator runs during this rebuild only.
+  std::unordered_set<hash_t> overridden;
+  for (const auto& r : pic->records(override_kind::field))
+    if (r.component.id == component_class.id && r.path.size() == loc->path.size() &&
+        std::equal(r.path.begin(), r.path.end(), loc->path.begin(),
+                   [](key_t a, key_t b) { return a.id == b.id; }))
+      overridden.insert(r.field.id);
+  if (overridden.empty())
+    return nullptr;
+  return [overridden](key_t field_key) {
+    wish::object_inspector::field_decoration d;
+    if (overridden.count(field_key.id)) {
+      d.name_color = "#4FA3FF";
+      d.tooltip_note = "Overridden in this prefab instance";
+      d.menu = {{"revert", "Revert"}, {"apply", "Apply to Prefab"}};
+    }
+    return d;
+  };
+}
+
+void inspector_window::run_prefab_override_action(
+    context& gs, const std::string& action, key_t component_class, std::optional<key_t> field) {
+  auto sel = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  object* obj = sel ? resolve_object(gs, *sel) : nullptr;
+  auto loc = obj ? locate_prefab_node(*obj) : std::nullopt;
+  if (!loc)
+    return;
+  const object_ref inst{sel->scene_name, loc->outermost->id()};
+  override_filter filter;
+  filter.path = loc->path;
+  filter.exact_path = true;
+  filter.component = component_class;
+  filter.field = field;
+  if (action == "apply")
+    gs.editor_manager->execute(gs, std::make_unique<apply_prefab_command>(
+                                       inst, find_prefab_instance(*loc->outermost)->prefab_path(), *sel, filter));
+  else if (action == "revert")
+    gs.editor_manager->execute(gs, std::make_unique<revert_prefab_command>(inst, *sel, filter));
+}
+
+bool inspector_window::prefab_field_menu_clicked(context& gs, key_t widget_id) {
+  for (auto& sec : sections_) {
+    if (!sec.inspector)
+      continue;
+    if (auto click = sec.inspector->handle_menu_clicked(widget_id)) {
+      run_prefab_override_action(gs, click->action, sec.component_class.value_or(key_t{0U}), click->field_name);
+      return true;
+    }
+  }
+  return false;
+}
+
+void inspector_window::on_prefab_button(context& gs, const std::string& action) {
+  if (action.rfind("open:", 0) == 0) {
+    try {
+      open_prefab_scene(gs, action.substr(5));
+    } catch (const std::exception& e) {
+      log_error(kLogEditor, std::string("cannot open prefab: ") + e.what());
+    }
+    return;
+  }
+  auto sel = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  object* obj = sel ? resolve_object(gs, *sel) : nullptr;
+  auto loc = obj ? locate_prefab_node(*obj) : std::nullopt;
+  if (!loc)
+    return;
+  const object_ref inst{sel->scene_name, loc->outermost->id()};
+  const std::string prefab = find_prefab_instance(*loc->outermost)->prefab_path();
+  if (action == "open") {
+    try {
+      open_prefab_scene(gs, prefab);
+    } catch (const std::exception& e) {
+      log_error(kLogEditor, std::string("cannot open prefab: ") + e.what());
+    }
+  } else if (action == "apply") {
+    gs.editor_manager->execute(gs, std::make_unique<apply_prefab_command>(inst, prefab, inst, override_filter{}));
+  } else if (action == "revert") {
+    gs.editor_manager->execute(gs, std::make_unique<revert_prefab_command>(inst, inst, override_filter{}));
+  } else if (action == "unpack") {
+    gs.editor_manager->execute(gs, std::make_unique<unpack_prefab_command>(inst, false));
+  }
 }
 
 void inspector_window::focus_name_field(context& gs) {
@@ -744,6 +922,8 @@ void inspector_window::refresh_from_selection(context& gs) {
   script_drop_widgets_.clear();
   script_remove_widgets_.clear();
   asset_open_buttons_.clear();
+  prefab_buttons_.clear();
+  prefab_component_items_.clear();
   shader_param_widgets_.clear();
   shader_texture_drop_widgets_.clear();
   remove_buttons_.clear();
@@ -767,10 +947,14 @@ void inspector_window::refresh_from_selection(context& gs) {
       ++section_idx;
     }
 
+    build_prefab_section(gs, *obj, sections_children, section_idx);
+
     auto* comps = obj->findField<dynamic_ptr>("components"_key);
     if (comps && *comps) {
       (*comps)->forEachChild<component>([&](key_t class_key, component& comp) {
         attached_classes.insert(class_key);
+        if (class_key == "PrefabInstanceComponent"_key)
+          return; // shown as the Prefab section above
         auto header = build_component_section(gs, class_key, comp);
         (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{header};
         ++section_idx;
@@ -1220,6 +1404,13 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         on_material_image_dropped(gs, widget_id, payload);
       else if (!handled && shader_texture_drop_widgets_.count(widget_id))
         on_shader_texture_dropped(gs, widget_id, payload);
+    } else if (event_name == "clicked"_key && prefab_buttons_.count(widget_id)) {
+      on_prefab_button(gs, prefab_buttons_.at(widget_id));
+    } else if (event_name == "clicked"_key && prefab_component_items_.count(widget_id)) {
+      const auto& [klass, action] = prefab_component_items_.at(widget_id);
+      run_prefab_override_action(gs, action, klass, std::nullopt);
+    } else if (event_name == "clicked"_key && prefab_field_menu_clicked(gs, widget_id)) {
+      // handled: a field row's Revert / Apply to Prefab
     } else if (event_name == "clicked"_key && asset_open_buttons_.count(widget_id)) {
       const auto target = asset_open_buttons_.at(widget_id);
       if (gs.editor_manager)
