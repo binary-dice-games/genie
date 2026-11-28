@@ -24,7 +24,9 @@ color4 camera_component::background_color() const {
 
 camera_component::pixel_view camera_component::snap_to_pixels(
     vec2 position, float zoom, float viewport_w, float viewport_h) {
-  const float z = std::max(1.0f, std::floor(zoom));
+  // A few pixels of window padding must not drop 2x to 1x: whole steps
+  // within 6% count (720 px tall / 360 units through a padded panel).
+  const float z = std::max(1.0f, std::floor(zoom * 1.06f));
   // screen = (world - p) * z + v/2 is integral for integral world when
   // p * z - v/2 is integral: round that, then solve for p.
   auto snap = [z](float p, float v) { return (std::round(p * z - v * 0.5f) + v * 0.5f) / z; };

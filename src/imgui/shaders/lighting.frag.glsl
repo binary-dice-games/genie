@@ -36,12 +36,18 @@ layout(set = 2, binding = 2) uniform sampler2D depth_tex;
 //   pos.xyz = world position (z = the light's own pose depth), pos.w unused
 //   dir.xy  = direction * cos(elevation), dir.z = sin(elevation) (Directional only)
 //   color_intensity.rgb = light color, .a = intensity
-//   range_type.x = range, range_type.y = light_type (as a float, cast to int: 0 Point, 1 Directional, 2 Ambient)
+//   range = range, light_type = 0 Point, 1 Directional, 2 Ambient (an int)
+// range + light_type are declared as float + int, exactly as C++ writes
+// them (gpu_light_uniform::light_type is an int32_t): reading the int's bit
+// pattern through a vec4 component made every light a Point light (a
+// denormal float truncates to 0). Same std140 layout: one 16-byte group.
 struct gpu_light {
   vec4 pos;
   vec4 dir;
   vec4 color_intensity;
-  vec4 range_type;
+  float range;
+  int light_type;
+  vec2 _pad;
 };
 
 layout(set = 3, binding = 0) uniform LightingUniforms {
@@ -68,7 +74,7 @@ void main() {
   int count = u.light_count.x;
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {
     gpu_light light = u.lights[i];
-    int light_type = int(light.range_type.y);
+    int light_type = light.light_type;
 
     if (light_type == LIGHT_TYPE_AMBIENT) {
       lit += light.color_intensity.rgb * light.color_intensity.a;
@@ -85,7 +91,7 @@ void main() {
       vec3 to_light = light.pos.xyz - frag_pos;
       float dist = length(to_light);
       light_dir = dist > 0.0001 ? to_light / dist : vec3(0.0, 0.0, 1.0);
-      float range = max(light.range_type.x, 0.0001);
+      float range = max(light.range, 0.0001);
       attenuation = clamp(1.0 - dist / range, 0.0, 1.0);
     }
 

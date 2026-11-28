@@ -1,0 +1,52 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AnimatedMeshComponent",
+        "fields": {
+          "animation": "burn",
+          "emissive": 1.0,
+          "frame_rate": 10.0,
+          "image": "textures/environment.atlas#flame"
+        }
+      },
+      {
+        "class": "LightComponent",
+        "fields": {
+          "color": [
+            1.0,
+            0.699999988079071,
+            0.3499999940395355
+          ],
+          "intensity": 1.0,
+          "light_type": "#eaa8ef31",
+          "range": 120.0
+        }
+      },
+      {
+        "class": "MeshComponent",
+        "fields": {
+          "height": 32.0,
+          "width": 16.0
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {
+          "depth": 0.5,
+          "position": [
+            -1000.0,
+            -1000.0
+          ]
+        }
+      }
+    ],
+    "fields": {
+      "name": "Torch"
+    },
+    "node": "#8f87b762"
+  }
+}

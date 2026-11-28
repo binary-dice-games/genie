@@ -993,6 +993,8 @@ TEST(CameraPixelSnap, ZoomRoundsDownToAnIntegerOfAtLeastOne) {
   EXPECT_FLOAT_EQ(cam::snap_to_pixels({0, 0}, 3.7f, 640, 360).zoom, 3.0f);
   EXPECT_FLOAT_EQ(cam::snap_to_pixels({0, 0}, 2.0f, 640, 360).zoom, 2.0f);
   EXPECT_FLOAT_EQ(cam::snap_to_pixels({0, 0}, 0.4f, 640, 360).zoom, 1.0f);
+  // A padded 712 px panel over 360 units is still 2x, not 1x.
+  EXPECT_FLOAT_EQ(cam::snap_to_pixels({0, 0}, 712.0f / 360.0f, 640, 712).zoom, 2.0f);
 }
 
 TEST(CameraPixelSnap, IntegerWorldCoordinatesLandOnIntegerScreenPixels) {

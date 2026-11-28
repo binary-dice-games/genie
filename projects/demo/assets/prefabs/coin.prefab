@@ -1,0 +1,41 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AnimatedMeshComponent",
+        "fields": {
+          "animation": "spin",
+          "emissive": 0.30000001192092896,
+          "frame_rate": 8.0,
+          "image": "textures/items.atlas#coin",
+          "loop": true,
+          "playing": true
+        }
+      },
+      {
+        "class": "MeshComponent",
+        "fields": {
+          "height": 16.0,
+          "width": 16.0
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {
+          "depth": 0.800000011920929,
+          "position": [
+            -1000.0,
+            -1000.0
+          ]
+        }
+      }
+    ],
+    "fields": {
+      "name": "CoinTemplate"
+    },
+    "node": "#84262bc5"
+  }
+}

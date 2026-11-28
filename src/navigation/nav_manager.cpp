@@ -342,6 +342,8 @@ void register_nav_manager() {
             return dynamic{};
           },
           attr<DisplayName>("bake"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"scene"}),
           attr<Description>(
               "Rebuilds a scene's navigation grid from scratch using its own nav_* "
               "configuration fields (nav_bake_params_from_scene()), rasterizing every "

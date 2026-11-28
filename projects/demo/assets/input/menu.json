@@ -1,0 +1,20 @@
+{
+  "action_maps": [
+    {
+      "name": "Menu",
+      "actions": [
+        {"name": "MenuUp", "kind": "button", "channels": ["menu_up"],
+         "bindings": [{"device": "keyboard", "control": "up"}, {"device": "keyboard", "control": "w"},
+                      {"device": "gamepad", "control": "dpad_up"}]},
+        {"name": "MenuDown", "kind": "button", "channels": ["menu_down"],
+         "bindings": [{"device": "keyboard", "control": "down"}, {"device": "keyboard", "control": "s"},
+                      {"device": "gamepad", "control": "dpad_down"}]},
+        {"name": "MenuConfirm", "kind": "button", "channels": ["menu_confirm"],
+         "bindings": [{"device": "keyboard", "control": "enter"}, {"device": "keyboard", "control": "space"},
+                      {"device": "gamepad", "control": "button_south"}]},
+        {"name": "MenuBack", "kind": "button", "channels": ["menu_back"],
+         "bindings": [{"device": "keyboard", "control": "escape"}, {"device": "gamepad", "control": "button_east"}]}
+      ]
+    }
+  ]
+}

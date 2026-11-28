@@ -1,0 +1,11 @@
+{
+  "image": "textures/environment.atlas#statue",
+  "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "shader_name": "shaders/demo_tint.shader.json",
+  "emissive": 0.0
+}

@@ -69,7 +69,9 @@ class camera_component : public component {
 
   /**
    * @brief Pixel-perfect view for a @p viewport_w x @p viewport_h viewport:
-   *        @p zoom rounded down to an integer (at least 1, so tiny views
+   *        @p zoom rounded down to an integer -- within 6% of the next one
+   *        counts as reaching it, so window padding does not halve a 2x
+   *        view (at least 1, so tiny views
    *        never vanish) and @p position moved by under one screen pixel so
    *        that `(world - position) * zoom + viewport / 2` maps every integer
    *        world coordinate onto an integer screen pixel. Pure; also handles

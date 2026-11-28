@@ -423,21 +423,21 @@ projects/demo/
   genie.project            startup_scene: scenes/hub.scene
   assets/
     textures/<atlas>/ + <atlas>.meta
-    tilesets/*.tileset     scenes/*.scene      prefabs/*.prefab
-    scripts/common/*.py    scripts/<demo>/*.py
+    scenes/*.scene         prefabs/*.prefab    materials/*.material
+    scripts/common/*.py    scripts/demos/*.py  shaders/
     input/player.json  input/menu.json
     audio/sfx/*.wav  audio/loops/*.wav  audio/music/*.wav
     fonts/   video/
   resources/               baked, gitignored
 ```
 
-Common scripts: `demo_base.py` (Esc/Back returns to the hub, a HUD title and
-key-help line, F1 toggles the help), `demo_mover.py` (moves an object from
-the `Move` action and picks the matching walk/idle animation by direction;
-no combat, no state machine), `follow_camera.py` (smoothed follow, clamped
-to the scene bounds). These are demo scaffolding, not the engine's player
-controller (1.1). Shared prefabs are visual: `hero`, each enemy, each
-pickup, `torch`, `campfire`, `chest`, `door`, `house`.
+Common scripts (`scripts/common/`): `demo.py` (Esc/Back returns to the
+hub), `mover.py` (moves an object from the `Move` action and picks the
+matching walk/idle animation by direction; no combat, no state machine),
+`follow.py` (smoothed follow camera), `menu.py`/`menu_item.py` (the hub
+menu), `music.py`. These are demo scaffolding, not the engine's player
+controller (1.1). Shared prefabs: `coin`, `slime`, `torch`, `house`; the
+other props are built per scene by the bootstrap helpers (6.3).
 
 ### 6.2 Scene list
 
@@ -445,7 +445,7 @@ pickup, `torch`, `campfire`, `chest`, `door`, `house`.
 |---|---|---|
 | `hub` | Text, UI art, menu input map, `genie.scene.load`, music | Title logo, a menu of every demo navigable by keyboard, gamepad, mouse and touch. |
 | `sprites` | Materials, atlases, batching, depth-texture occlusion, pixel snap | A village of ground chunks, trees and houses; walk in front of and behind them; an overlay prints draw calls and object count. |
-| `lighting` | Point, directional (with elevation), ambient lights; normal and depth maps; emissive; G-buffer debug views; material shader | Night camp: flickering torches (script), moonlight, glowing crystals, a day/night cycle on a key; keys toggle each light group and cycle the G-buffer debug view. |
+| `lighting` | Point, directional (with elevation), ambient lights; normal and depth maps; emissive; material shader | Night camp: flickering torches (script), moonlight, glowing crystals, a statue drawn with the `demo_tint` shader, a day/night cycle on a key; keys toggle each light group. |
 | `particles` | Emitters, curves, attractors, force fields, collision, bounds | Campfire (fire + embers + smoke), anvil sparks, wind field with leaves, rain with ground-collision splashes, magic orb with an attractor, click-to-explode burst. |
 | `animation` | `animated_mesh_component`, frame rate, loop/iterations, start/end events | A gallery of every character, enemy and animated prop, keys to cycle actions and directions, an end event playing a sound. |
 | `physics` | Dynamic/kinematic/static bodies, shapes, impulses, collision events | Push crates and barrels, a kinematic moving platform-style log bridge, bombs applying radial impulses, collision sounds. |
@@ -465,7 +465,9 @@ pickup, `torch`, `campfire`, `chest`, `door`, `house`.
 MCP); the editor's write-back (3.4) keeps the source copy current. Their
 first version is produced by bootstrap scripts in
 `tools/demo_content/scenes/`, which build each scene through the Python
-bindings (`genie.Session`, RMI only) and call `scene_manager.save`. Re-running
+bindings (`genie.Session`, RMI only) and call `scene_manager.save`. They
+share `genie_scene.py` (`SceneBuilder` and placement helpers; it writes the
+`.material` files a scene needs); `build_all.py` runs them all. Re-running
 a bootstrap script overwrites editor changes to that scene; each script says
 so in its header, and is not run by any build or test.
 
@@ -503,16 +505,18 @@ then be uneditable in the editor, defeating the point of showcasing it.
   loops start and end within a click threshold.
 - **Generator determinism.** `generate.py --check` (Python, run in CI when
   Pillow/numpy are present).
-- **Demo scene smoke.** Parameterized over every scene: open the demo
-  project headless, load the scene, run it in game mode for 120 frames with
-  scripts, assert no error-level log entries and the scene's expected
-  objects exist.
+- **Demo scene smoke.** `demo_scene_<name>`, one per scene: the `genie`
+  app runs it in game mode for 120 frames with scripts; any error-level
+  log fails it. Scene-specific behaviour checks driven by keyboard input
+  stay manual: native automation injects into ImGui, not SDL's keyboard
+  state. `test_demo_hub.py` (opt-in) clicks a hub entry and checks the
+  demo loads.
 - **Screenshots.** On a backend with automation readback (sdl3_gl or
   sdl3_gpu with a software device; skipped otherwise): the lighting scene
   differs measurably between lights on/off and an emissive crystal keeps
   its albedo in the dark; the sprites scene samples nearest
-  (texel edges are sharp at 2× and 3×); the hero placed at the front and
-  the back depth of a tree is drawn over and under its canopy.
+  (texels land on whole 2×2 pixel blocks at 2×). The canopy occlusion
+  screenshot is not implemented.
 - **App end-to-end.** `genie --project projects/demo --mode game --scene
   scenes/hub.scene --exit_after_frames 60` exits 0; a missing scene exits 3.
 

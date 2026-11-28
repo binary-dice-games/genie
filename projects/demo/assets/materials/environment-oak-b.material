@@ -1,0 +1,11 @@
+{
+  "image": "textures/environment.atlas#oak-b",
+  "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "shader_name": "",
+  "emissive": 0.0
+}

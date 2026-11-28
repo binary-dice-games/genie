@@ -238,6 +238,17 @@ disabled), bootstrap script `tools/demo_content/scenes/hub.py`.
 **Tests:** scene smoke test target, parameterized over the scene list,
 running `hub`; selecting a menu entry by injected input loads that scene.
 
+**Result:** done, revised. Common scripts are `scripts/common/{demo,mover,
+follow,menu,menu_item,music}.py`; shared prefabs are `coin`, `slime`,
+`torch`, `house` (the others are built per scene by the bootstrap helpers,
+which proved simpler than prefab variants). Bootstrap scripts share
+`tools/demo_content/scenes/genie_scene.py` (`SceneBuilder`: objects,
+sprites, animations, lights, text, scripts; it writes `.material` files on
+demand) and `build_all.py`/`run_scene.sh`. Every hub entry is enabled.
+Tests: `demo_scene_<name>` (15 ctest cases, 120 frames, no error log);
+`bindings/python/tests/test_demo_hub.py` (opt-in) clicks the "Lighting"
+entry and checks that the lighting scene's script runs.
+
 ## Step 11. Rendering demos: sprites, lighting, camera, text_ui
 
 **Deliverables:** the four scenes of DESIGN 6.2 with their scripts and
@@ -248,6 +259,16 @@ bootstrap scripts; the `demo_tint` shader moves here from the root assets.
 Deferred agree on lit regions, the hero is drawn over or under the tree
 canopy according to its depth, nearest sampling sharp.
 
+**Result:** done, revised. `demo_tint` lives in `projects/demo/assets/
+shaders/` and tints the lighting scene's statue; the root copy goes in step
+14. `test_demo_lighting.cpp` runs the `genie` app on `lighting` and
+`sprites` on sdl3_gpu and sdl3_gl: torch-lit ground vs dark corner,
+emissive crystals bright at night, nearest sampling on whole 2x2 blocks.
+Not done: the Forward/Deferred comparison (the forward path draws nothing on
+the native backends, see step 2) and the canopy depth-occlusion screenshot.
+The lighting scene's "G-buffer view" became light-group toggles. Writing it
+fixed sdl3_gpu reading every light as Point (SPIR-V light struct layout).
+
 ## Step 12. Simulation demos: particles, animation, physics, triggers
 
 **Deliverables:** the four scenes with scripts and bootstrap scripts.
@@ -256,6 +277,11 @@ canopy according to its depth, nearest sampling sharp.
 60 frames; physics: a pushed crate moves and a collision event fires;
 triggers: entering a plate opens its door; animation: each listed animation
 plays and fires its end event.
+
+**Result:** done; tests are the smoke tests only. The behaviour checks
+(live particles, pushed crate, plate opens door, animation end events)
+need keyboard input, and native automation injects into ImGui, not SDL's
+keyboard state; they stay manual (per-scene instructions on screen).
 
 ## Step 13. Systems demos: audio, input, navigation, scripting, prefabs, video
 
@@ -267,6 +293,11 @@ crossfade; input: an injected `Move` updates the display; navigation: an
 agent sent to a clicked point reaches it around a wall; scripting: the save counter
 persists across two loads; prefabs: the spawner's instances are linked;
 every animation, sound and prefab referenced by any demo scene resolves.
+
+**Result:** done; smoke tests as in step 12, for the same reason. The
+navigation bake is now `Scriptable` so `nav_agents.py` bakes at start. The
+"every reference resolves" check has no separate test: the smoke tests
+only catch references whose failure logs an error.
 
 ## Step 14. Remove the old demo
 

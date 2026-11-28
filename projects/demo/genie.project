@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "format": 1,
   "startup_scene": "scenes/hub.scene",
-  "input_maps": [],
+  "input_maps": ["input/player.json", "input/menu.json"],
   "settings": {
     "video": { "width": 1280, "height": 720 },
     "render": { "fps": 60 }

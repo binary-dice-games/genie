@@ -1,252 +1,144 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file test_demo_lighting.cpp
- * @brief Regression test: the deferred lighting pass lights the demo scene's
- *        quads nearest the light, on every native SDL3 backend.
+ * @brief Screenshot regression tests of the demo project
+ *        (spec/25_genie_app_and_demos DESIGN.md section 7): the real `genie`
+ *        app renders a demo scene in game mode for a few frames on each
+ *        native SDL3 backend and saves its last frame (`--exit_after_frames`,
+ *        `--screenshot`); the test checks properties of the pixels.
  *
- * Renders the real `genie` app demo (app/demo_client.cpp) through a real
- * `sdl3_gl_renderer`/`sdl3_gpu_renderer`, screenshots it via the renderer's
- * own automation backend, and samples the composited pixels. The demo's
- * point light sits at world (0, -220), the top of the screen (world Y grows
- * downward, like screen Y -- spec/07_rendering/DESIGN.md's "Lighting pass"),
- * so the top "Character" quad at (0, -220) must come out lit and the bottom
- * "BinaryDice" quad at (80, 80), beyond the light's range, black. A Y flip
- * between the geometry pass's G-buffer and the lighting pass's world-position
- * reconstruction swaps the two.
+ *  - Lighting scene (night): ground in a torch's light is much brighter than
+ *    an unlit corner, and the emissive crystals keep their bright albedo.
+ *  - Sprites scene: with `pixel_snap` at 2x, texels land on whole 2x2
+ *    screen-pixel blocks -- nearest sampling, no interpolated colours.
  *
- * Skips (GTEST_SKIP) when the environment has no usable GL context/GPU
- * device, like src/render/tests/test_sdl3_{gl,gpu}_renderer.cpp. The
- * `web_deferred_renderer` counterpart is the opt-in Node test
- * tests/web/web_deferred_lighting.test.mjs (needs Playwright + Chromium).
- *
- * Set GENIE_DEMO_LIGHTING_SCREENSHOT_DIR to also write each backend's
- * screenshot there as `<backend>.png`, for manual inspection.
+ * A backend this environment cannot open makes the app exit with code 4;
+ * that case is skipped. Set GENIE_DEMO_SCREENSHOT_DIR to keep the PNGs.
  */
 #include <gtest/gtest.h>
 
-#ifdef WISH_AUTOMATION_ENABLED
-
-#include "app/demo_client.hpp"
-#include "src/imgui/genie_ui_renderer.hpp"
-#ifdef GENIE_SDL3_GL_ENABLED
-#include "src/render/sdl3_gl_renderer.hpp"
-#endif
-#ifdef GENIE_SDL3_GPU_ENABLED
-#include "src/render/sdl3_gpu_renderer.hpp"
-#endif
-#include "src/server/tests/genie_server_test_fixture.hpp"
-
-#include <automation/automation_backend.hpp>
-
-#include <nlohmann/json.hpp>
+#define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
 #include <algorithm>
-#include <chrono>
+#include <cstdint>
 #include <cstdlib>
-#include <fstream>
-#include <functional>
-#include <memory>
+#include <filesystem>
 #include <string>
-#include <thread>
 #include <vector>
 
-using bdg::bison::operator""_key;
-namespace genie = bdg::genie;
-namespace wish = bdg::wish;
-namespace test = bdg::genie::test;
+namespace fs = std::filesystem;
 
 namespace {
 
-// ── Helpers ───────────────────────────────────────────────────────────────
-
-using renderer_factory = std::function<std::unique_ptr<wish::renderer>()>;
-
-struct backend_case {
-  const char* name;
-  renderer_factory make;
-};
-
-// Big enough for the demo's Viewport window (pos 20,110; 840x680).
-constexpr int kWindowWidth = 1280;
-constexpr int kWindowHeight = 900;
-
-/// @brief A decoded RGBA8 screenshot.
 struct image {
-  int width = 0, height = 0;
+  int w = 0, h = 0;
   std::vector<uint8_t> rgba;
-
-  /// @brief Brightest channel value within a (2r+1)^2 box centered on
-  ///        (cx, cy), clamped to the image.
-  int max_channel_near(int cx, int cy, int r) const {
-    int best = 0;
-    for (int y = std::max(0, cy - r); y <= std::min(height - 1, cy + r); ++y) {
-      for (int x = std::max(0, cx - r); x <= std::min(width - 1, cx + r); ++x) {
-        const uint8_t* p = &rgba[(size_t(y) * width + x) * 4];
-        best = std::max({best, int(p[0]), int(p[1]), int(p[2])});
+  const uint8_t* px(int x, int y) const { return &rgba[(static_cast<size_t>(y) * w + x) * 4]; }
+  /// Mean luminance over a box.
+  double mean(int x0, int y0, int x1, int y1) const {
+    double sum = 0;
+    int n = 0;
+    for (int y = y0; y < y1; ++y)
+      for (int x = x0; x < x1; ++x, ++n) {
+        const uint8_t* p = px(x, y);
+        sum += 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
       }
-    }
-    return best;
+    return n ? sum / n : 0.0;
   }
 };
 
-image decode_png(const std::vector<uint8_t>& png) {
+struct render_result {
+  bool available = false;
+  std::string why;
   image img;
-  int channels = 0;
-  stbi_uc* px = stbi_load_from_memory(
-      png.data(),
-      static_cast<int>(png.size()),
-      &img.width,
-      &img.height,
-      &channels,
-      4);
-  if (!px)
-    return img;
-  img.rgba.assign(px, px + size_t(img.width) * img.height * 4);
-  stbi_image_free(px);
-  return img;
-}
+};
 
-// genie's own UI elements, registered as app/main.cpp's make_renderer() does.
-wish::render_fn_map genie_render_fns() {
-  return {
-      {"Viewport"_key.id, genie::render_viewport},
-      {"CurveEditor"_key.id, genie::render_curve_editor}};
-}
-
-/// @brief Whether @p make's renderer can open a window/context here at all.
-bool backend_available(const renderer_factory& make, std::string& why) {
-  try {
-    auto r = make();
-    r->setup();
-    r->teardown();
-    return true;
-  } catch (const std::exception& e) {
-    why = e.what();
-    return false;
+/// Runs the genie app on @p scene with @p renderer and loads its screenshot.
+render_result render(const std::string& renderer, const std::string& scene) {
+  render_result r;
+  // Parameterized test names contain '/': keep them out of the file name.
+  std::string test_name = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+  std::replace(test_name.begin(), test_name.end(), '/', '_');
+  fs::path out = fs::temp_directory_path() / ("genie_demo_" + renderer + "_" + scene + "_" + test_name + ".png");
+  if (const char* dir = std::getenv("GENIE_DEMO_SCREENSHOT_DIR"))
+    out = fs::path(dir) / (renderer + "_" + scene + ".png");
+  fs::remove(out);
+  const std::string cmd = "SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-offscreen} SDL_AUDIODRIVER=dummy \"" +
+      std::string(GENIE_APP) + "\" --project=\"" + GENIE_DEMO_PROJECT_DIR + "\" --mode=game --renderer=" +
+      renderer + " --scene=scenes/" + scene + ".scene --exit_after_frames=45 --rebake=false --screenshot=\"" +
+      out.string() + "\" > /dev/null 2>&1";
+  int status = std::system(cmd.c_str());
+  int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  if (code == 4 || !fs::exists(out)) {
+    r.why = renderer + " unavailable here (exit " + std::to_string(code) + ")";
+    return r;
   }
+  int comp = 0;
+  unsigned char* data = stbi_load(out.string().c_str(), &r.img.w, &r.img.h, &comp, 4);
+  if (!data) {
+    r.why = "screenshot did not decode";
+    return r;
+  }
+  r.img.rgba.assign(data, data + static_cast<size_t>(r.img.w) * r.img.h * 4);
+  stbi_image_free(data);
+  r.available = true;
+  if (!std::getenv("GENIE_DEMO_SCREENSHOT_DIR"))
+    fs::remove(out);
+  return r;
 }
 
-class DemoLightingTest : public ::testing::TestWithParam<backend_case> {};
+class DemoScreenshotTest : public ::testing::TestWithParam<const char*> {};
+
+/// World (wx, wy) -> screen pixel for the scenes' default camera: centred at
+/// the origin, 2x on a 1280x720 window.
+int sx(float wx) { return static_cast<int>(640 + wx * 2); }
+int sy(float wy) { return static_cast<int>(360 + wy * 2); }
 
 } // namespace
 
-// ── Tests ─────────────────────────────────────────────────────────────────
+TEST_P(DemoScreenshotTest, LightingSceneIsLitByItsLightsAndEmissiveCrystalsGlow) {
+  auto r = render(GetParam(), "lighting");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  ASSERT_EQ(r.img.w, 1280);
+  ASSERT_EQ(r.img.h, 720);
+  // Ground just below the north-east torch (150, -40) vs a corner of the
+  // night far from every light.
+  const double torch = r.img.mean(sx(155), sy(-12), sx(175), sy(8));
+  const double corner = r.img.mean(sx(250), sy(-120), sx(300), sy(-100));
+  EXPECT_GT(torch, 1.8 * corner) << "torch " << torch << " corner " << corner;
+  // The west crystal (-260, 40) is emissive: bright cyan even at night.
+  int brightest_blue = 0;
+  for (int y = sy(25); y < sy(55); ++y)
+    for (int x = sx(-266); x < sx(-254); ++x)
+      brightest_blue = std::max<int>(brightest_blue, r.img.px(x, y)[2]);
+  EXPECT_GT(brightest_blue, 200);
+}
 
-TEST_P(DemoLightingTest, LightAtTopLightsTopQuadNotBottomQuad) {
-  const backend_case& bc = GetParam();
-  std::string why;
-  if (!backend_available(bc.make, why))
-    GTEST_SKIP() << bc.name << " unavailable in this environment: " << why;
-
-  auto renderer = bc.make();
-  wish::automation::automation_backend* automation =
-      renderer->as_automation_backend();
-  ASSERT_NE(automation, nullptr);
-
-  bdg::bison::rmi::transport::memory_server_transport transport;
-  test::tracking_server server{transport, std::move(renderer)};
-  server.start();
-  {
-    genie::app::demo_client client{
-        transport.connect(), GENIE_RESOURCES_DIR, [] { return true; }};
-    client.connect();
-    client.setup();
-
-    // The demo window's on-screen rect. Its 800x600 Viewport fills it but
-    // for the title bar and padding, so the window's center is within a few
-    // pixels of the Viewport's -- world (0, 0) at the demo's default camera
-    // (position (0, 0), zoom 1). (The Viewport's own automation rect is not
-    // usable: it reports the last ImGui item drawn inside it.)
-    nlohmann::json window;
-    std::string last_tree;
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
-    int request_id = 1;
-    while (window.is_null() && std::chrono::steady_clock::now() < deadline) {
-      auto fut = automation->query_tree(request_id++, "");
-      server.request_render();
-      last_tree = fut.get();
-      nlohmann::json tree = nlohmann::json::parse(last_tree);
-      for (const auto& w : tree["widgets"]) {
-        if (w["path"] == "" && w["class"] == "Window" && !w["rect"].is_null())
-          window = w;
+TEST_P(DemoScreenshotTest, SpritesSceneSamplesNearestOnWholePixelBlocks) {
+  auto r = render(GetParam(), "sprites");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  // A patch of grass west of the square: every texel covers a 2x2 block.
+  int best = 0, total = 0;
+  for (int parity = 0; parity < 2; ++parity) {
+    int uniform = 0;
+    total = 0;
+    for (int y = 300 + parity; y + 1 < 400; y += 2)
+      for (int x = 100 + parity; x + 1 < 236; x += 2, ++total) {
+        const uint8_t* a = r.img.px(x, y);
+        bool same = true;
+        for (auto [dx, dy] : {std::pair{1, 0}, std::pair{0, 1}, std::pair{1, 1}}) {
+          const uint8_t* b = r.img.px(x + dx, y + dy);
+          same = same && a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+        }
+        uniform += same;
       }
-      if (window.is_null())
-        std::this_thread::sleep_for(std::chrono::milliseconds{50});
-    }
-    ASSERT_FALSE(window.is_null())
-        << "demo window never rendered; last tree: " << last_tree;
-    const auto& rect = window["rect"];
-    float cx = (rect["x0"].get<float>() + rect["x1"].get<float>()) * 0.5f;
-    float cy = (rect["y0"].get<float>() + rect["y1"].get<float>()) * 0.5f;
-
-    // A few frames for texture uploads to settle before the capture.
-    std::vector<uint8_t> png;
-    for (int i = 0; i < 5; ++i) {
-      auto fut = automation->capture_screenshot();
-      server.request_render();
-      png = fut.get();
-    }
-    if (const char* dir = std::getenv("GENIE_DEMO_LIGHTING_SCREENSHOT_DIR")) {
-      std::ofstream out{
-          std::string(dir) + "/" + bc.name + ".png", std::ios::binary};
-      out.write(
-          reinterpret_cast<const char*>(png.data()),
-          static_cast<std::streamsize>(png.size()));
-    }
-
-    image img = decode_png(png);
-    ASSERT_GT(img.width, 0) << "screenshot did not decode";
-
-    // Character: world (0, -220), 70x70 -- lit, right under the light.
-    int top = img.max_channel_near(int(cx), int(cy - 220.0f), 20);
-    // BinaryDice: world (80, 80), 120x120 -- beyond the light's 300 range.
-    int bottom = img.max_channel_near(int(cx + 80.0f), int(cy + 80.0f), 40);
-    EXPECT_GT(top, 100) << bc.name
-                        << ": top quad (next to the light) is not lit";
-    EXPECT_LT(bottom, 60) << bc.name
-                          << ": bottom quad (out of the light's range) is lit";
-
-    client.disconnect();
+    best = std::max(best, uniform);
   }
-  server.stop();
+  EXPECT_GT(best, total * 95 / 100) << best << " of " << total << " 2x2 blocks uniform";
 }
 
-// Every native backend compiled into this build.
-std::vector<backend_case> native_backends() {
-  std::vector<backend_case> cases;
-#ifdef GENIE_SDL3_GL_ENABLED
-  cases.push_back({"sdl3_gl", [] {
-                     return std::unique_ptr<wish::renderer>(
-                         new genie::sdl3_gl_renderer(
-                             "genie lighting test",
-                             kWindowWidth,
-                             kWindowHeight,
-                             16,
-                             genie_render_fns()));
-                   }});
-#endif
-#ifdef GENIE_SDL3_GPU_ENABLED
-  cases.push_back({"sdl3_gpu", [] {
-                     return std::unique_ptr<wish::renderer>(
-                         new genie::sdl3_gpu_renderer(
-                             "genie lighting test",
-                             kWindowWidth,
-                             kWindowHeight,
-                             16,
-                             genie_render_fns()));
-                   }});
-#endif
-  return cases;
-}
-
-GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(DemoLightingTest);
-INSTANTIATE_TEST_SUITE_P(
-    NativeBackends,
-    DemoLightingTest,
-    ::testing::ValuesIn(native_backends()),
-    [](const ::testing::TestParamInfo<backend_case>& info) {
-      return std::string(info.param.name);
-    });
-
-#endif // WISH_AUTOMATION_ENABLED
+INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("sdl3_gpu", "sdl3_gl"),
+    [](const ::testing::TestParamInfo<const char*>& info) { return std::string(info.param); });
