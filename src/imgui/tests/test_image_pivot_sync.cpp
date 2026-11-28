@@ -15,10 +15,10 @@
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/rmi/shared/ids.hpp"
 
 #include <context/context.hpp>
 
-#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <thread>
@@ -53,9 +53,10 @@ struct ImagePivotSyncTest : public ::testing::Test {
 
   void SetUp() override {
     genie::register_engine_classes();
-    static std::atomic<uint32_t> next_id{1};
+    // A unique id per process: resource_dir is /tmp/wish_<id>, and ctest
+    // runs every test case as its own process in parallel.
     sync_sess = std::make_shared<wish::sync_context>(
-        std::in_place, std::make_unique<wish::context>(bdg::bison::key_t{next_id.fetch_add(1)}));
+        std::in_place, std::make_unique<wish::context>(bdg::bison::rmi::shared::generate_id()));
     resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
     assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
     events = genie::event_manager::instantiate();
@@ -112,7 +113,7 @@ struct ImagePivotSyncTest : public ::testing::Test {
   /// @brief Runs sync_image_pivots() until @p obj's mesh has an image pivot
   ///        (assets load asynchronously), bounded by a timeout.
   bool sync_until_resolved(genie::object& obj, const genie::animation_manager* mgr) {
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
       genie::sync_image_pivots(*sc, *assets, mgr);
       if (mesh_of(obj).image_pivot())

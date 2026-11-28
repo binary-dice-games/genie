@@ -12,7 +12,7 @@ def build(b: gs.SceneBuilder) -> None:
         b.image(f"Ground{i}", "terrain", "chunk-dungeon" if i == 1 else "chunk-forest", x, 0,
                 depth=gs.DEPTH_GROUND, layer="Ground")
     b.light("Ambient", 0, 0, kind="Ambient", color=(0.5, 0.5, 0.7), intensity=0.35)
-    portal = b.obj("Portal", 0, -20, gs.world_depth(60))
+    portal = b.obj("Portal", 0, -20, 0.5)
     b.component(portal, "MeshComponent", width=160.0, height=160.0)
     b.component(portal, "VideoComponent", video_name="video/portal.mp4", loop=True, autoplay=True,
                 channel_layout=K("Grid2x2"), volume=0.8, min_distance=40.0, max_distance=320.0)

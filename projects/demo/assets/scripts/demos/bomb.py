@@ -28,7 +28,7 @@ class Bombs(Behaviour):
             'MeshComponent': {'width': 64.0, 'height': 64.0},
             'AnimatedMeshComponent': {'image': 'textures/fx.atlas#explosion', 'animation': 'burst',
                                       'frame_rate': 14.0, 'loop': False, 'emissive': 1.0}})
-        boom.pose.depth = 0.05
+        boom.pose.sort_order = 100  # over the sprites around it (spec/27_sprite_sorting)
         for o in genie.scene.objects_with('RigidbodyComponent'):
             rb = o.rigidbody
             if str(rb.body_type) != 'Dynamic' or o.name == 'Hero':

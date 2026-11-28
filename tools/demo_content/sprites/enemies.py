@@ -197,4 +197,4 @@ def build() -> None:
         # Crumples to ~50 degrees: a full fall would leave its 128 px frame.
         save(_golem("down", Pose(fall=min(0.55, (f + 1) / 14))), frame_name("golem", "death", f + 1))
     save(_golem("down", Pose()), "golem")
-    write_atlas_meta(ATLAS)
+    write_atlas_meta(ATLAS, feet=("bat", "golem", "knight", "plant", "slime", "wisp"))  # sort by their feet

@@ -474,11 +474,37 @@ def atlas_dir(atlas: str) -> str:
     return os.path.join(ASSETS, "textures", atlas)
 
 
-def write_atlas_meta(atlas: str, page_size: int = 4096) -> None:
+def png_size(path: str):
+    """(width, height) from a PNG's IHDR chunk."""
+    with open(path, "rb") as f:
+        head = f.read(24)
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def feet_pivots(atlas: str, names) -> list:
+    """`.meta` "pivots" entries placing each base image's pivot at its feet:
+    horizontally centred, 4 px above the bottom edge (spec/27_sprite_sorting,
+    the point standing sprites are y-sorted by). The size comes from the
+    image's first colour source in ``textures/<atlas>/``."""
+    files = sorted(os.listdir(atlas_dir(atlas)))
+    out = []
+    for name in names:
+        first = next(f for f in files if f.startswith(name + "_color"))
+        w, h = png_size(os.path.join(atlas_dir(atlas), first))
+        out.append({"image": name, "pivot_px": [w / 2, h - 4]})
+    return out
+
+
+def write_atlas_meta(atlas: str, page_size: int = 4096, feet=()) -> None:
+    """The atlas ``.meta``; ``feet`` names base images that stand on the
+    ground and get a feet pivot (see feet_pivots())."""
     path = os.path.join(ASSETS, "textures", atlas + ".meta")
+    meta = {"toolchain": "texture_atlas", "sources": [{"role": "images", "path": atlas}],
+            "output_name": atlas, "page_size": page_size, "filter": "nearest", "padding": 2}
+    if feet:
+        meta["pivots"] = feet_pivots(atlas, feet)
     with open(path, "w") as f:
-        json.dump({"toolchain": "texture_atlas", "sources": [{"role": "images", "path": atlas}],
-                   "output_name": atlas, "page_size": page_size, "filter": "nearest", "padding": 2}, f)
+        json.dump(meta, f)
         f.write("\n")
 
 

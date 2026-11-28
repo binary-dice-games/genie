@@ -11,19 +11,19 @@ ENTRIES = ["Sprites & depth", "Lighting", "Particles", "Animation", "Physics", "
 
 def build(b: gs.SceneBuilder) -> None:
     b.layer("Ground")
-    b.layer("World")
+    b.layer("World", sort_mode="YSort")
     cam = b.camera(size=180.0)
     for i, x in enumerate((-512, 0, 512)):
         b.image(f"Meadow{i}", "terrain", "chunk-meadow", x, 0, depth=gs.DEPTH_GROUND, layer="Ground")
     # Scenery around the menu.
     for name, img, x, y in (("Oak", "oak", -250, -40), ("OakB", "oak-b", 262, -30), ("Pine", "pine", -290, 90),
                             ("Pine2", "pine", 300, 110), ("Bush", "bush", -200, 140), ("Bush2", "bush-berries", 220, 150)):
-        b.image(name, "environment", img, x, y, depth=gs.world_depth(y))
-    b.anim("Hero", "characters", "hero", "idle-down", -200, 60, depth=gs.world_depth(60), frame_rate=6)
-    b.anim("Sage", "characters", "sage", "talk", 200, 60, depth=gs.world_depth(60), frame_rate=4)
+        b.image(name, "environment", img, x, y)
+    b.anim("Hero", "characters", "hero", "idle-down", -200, 60, frame_rate=6)
+    b.anim("Sage", "characters", "sage", "talk", 200, 60, frame_rate=4)
     for i, x in enumerate((-110, 110)):
-        b.image(f"Torch{i}", "environment", "torch", x, 150, depth=gs.world_depth(150))
-        b.anim(f"Flame{i}", "environment", "flame", "burn", x, 118, depth=gs.world_depth(150) - 0.01,
+        b.image(f"Torch{i}", "environment", "torch", x, 150)
+        b.anim(f"Flame{i}", "environment", "flame", "burn", x, 118, sort_y=gs.feet_y("environment", "torch", 150) + 1,
                frame_rate=10, emissive=1.0)
         b.light(f"TorchLight{i}", x, 110, depth=50, color=(1.0, 0.7, 0.35), intensity=1.2, range=160)
     b.light("Ambient", 0, 0, kind="Ambient", color=(0.7, 0.75, 0.9), intensity=0.65)

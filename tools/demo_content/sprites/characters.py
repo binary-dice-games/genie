@@ -317,4 +317,4 @@ def build() -> None:
     save_humanoid_set(out, "hero", HERO, ACTIONS, death_frames=10)
     for name, style in NPCS.items():
         save_humanoid_set(out, name, style, {"idle": 6, "walk": 8}, talk=True)
-    write_atlas_meta(ATLAS)
+    write_atlas_meta(ATLAS, feet=["hero", *NPCS])  # characters sort by their feet

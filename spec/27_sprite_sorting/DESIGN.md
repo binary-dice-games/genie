@@ -498,19 +498,24 @@ prefab-overridable, editable in the Inspector, reachable from scripts
 
 ## 10. Demo content migration
 
-- Atlas `.meta` files get pivots: feet for characters, enemies, trees,
-  rocks, props and buildings; centre (default) for ground chunks, FX, items
-  and UI.
-- `genie_scene.py`: standing images use `pivot_source: Image` and are
-  placed by their feet (positions converted from today's centres, so
-  layouts stay where they are); `world_depth()` is removed; the `World`
-  layer is `YSort`; `Ground` stays `Depth`; `Canopy`/HUD layers use `Index`.
+- Atlas `.meta` files get feet pivots (`pivot_px = [w/2, h - 4]`, written by
+  `tools/demo_content/pixelkit.py`'s `feet_pivots()`) for standing
+  environment props, characters and enemies; flat or floating images
+  (terrain, FX, items, UI, flowers, plate, door, flames) keep the centre.
+- `genie_scene.py`: scenes still give sprite centres; `image()`/`anim()`
+  read the atlas pivot from the `.meta`, set `"pivot_source"` Image and move
+  the origin to the pivot, so layouts stay where they were. `world_depth()`
+  is removed; World layers are `YSort`, `Ground` stays `Depth`.
+- Overlays drawn over a prop (torch flames, fires, waterfall foam, particle
+  emitters) pass `sort_y` = the prop's feet + 1, which sets their pose
+  `"sort_offset"`. Flat images (flowers, plates) get `"sort_order"` -1; the
+  camera gets +1000, so HUD images parented to it stay in front.
 - `mover.py`: `depth_from_y`, `y_min`/`y_max`, `feet_offset` removed.
-- spec 26 section 5.3's depth bands no longer separate layers (slices do);
-  a sorted World layer ignores authored depths for ordering.
-- Each demo scene is re-baked and screenshotted in Forward and Deferred;
-  physics/navigation demos are re-checked for collider placement
-  (section 6.7).
+- Scripts that set `pose.depth` to reorder things use `sort_order` (the
+  explosions) or scale (the scripting demo's dialog box, which used to hide
+  "behind the ground" -- impossible once layers have depth slices).
+- Origins at the feet move the hero's collider to its feet and make the
+  follow camera track the feet (section 6.7).
 
 ## 11. Future work
 

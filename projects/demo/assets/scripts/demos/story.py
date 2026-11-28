@@ -69,12 +69,12 @@ class Sage(Behaviour):
         for line in LINES:
             show('DialogText', line)
             if box:
-                box.pose.depth = 0.03
+                box.pose.scale = genie.vec2(1.0, 1.0)  # shown
             yield genie.wait_frames(2)
             yield genie.wait_until(lambda: self.buttons.pressed('Interact'))
         show('DialogText', '')
         if box:
-            box.pose.depth = 0.99  # behind the ground: hidden
+            box.pose.scale = genie.vec2(0.0, 0.0)  # hidden
         visits = genie.storage.get('sage_visits', 0) + 1
         genie.storage.set('sage_visits', visits)
         genie.storage.save()

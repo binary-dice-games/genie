@@ -41,7 +41,7 @@
               "depth": 0.5,
               "position": [
                 -70.0,
-                70.0
+                -22.0
               ]
             }
           },
@@ -50,7 +50,7 @@
             "fields": {
               "prefab": "prefabs/torch.prefab",
               "synced_nodes": "",
-              "synced_revision": "eccba5eb4f533c9d"
+              "synced_revision": "49ffe6c8e229c464"
             }
           }
         ],
@@ -58,7 +58,7 @@
           "name": "Torch"
         },
         "key": "#d66a6fc1",
-        "node": "#05937dbd"
+        "node": "#bb736dc9"
       }
     ],
     "class": "Object",
@@ -73,16 +73,17 @@
         "class": "MeshComponent",
         "fields": {
           "height": 192.0,
+          "pivot_source": "Image",
           "width": 192.0
         }
       },
       {
         "class": "PoseComponent",
         "fields": {
-          "depth": 0.800000011920929,
+          "depth": 0.5,
           "position": [
             -1000.0,
-            -1000.0
+            -908.0
           ]
         }
       }
@@ -90,6 +91,6 @@
     "fields": {
       "name": "HouseTemplate"
     },
-    "node": "#81ddf1a2"
+    "node": "#e72e87fc"
   }
 }

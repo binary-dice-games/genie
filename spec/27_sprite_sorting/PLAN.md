@@ -214,7 +214,7 @@ from.
 native automation (`Session(renderer="sdl3_gl")`): select the hero in
 `scenes/camera.scene`, screenshot shows the marker at the feet.
 
-## Step 9: Demo migration
+## Step 9: Demo migration [done, deviated: overlays (flames, fires, foam, particle emitters) sort at their prop's feet via a generator `sort_y` (pose "sort_offset"); flat images (flowers, plate) get sort order -1 and the camera +1000 so its HUD children stay on top; only World layers are YSort (Canopy/HUD layers unchanged); the scripting dialog hides by scale 0 (it used to hide behind the ground, which layer slices no longer allow) and explosions use a sort order; the follow camera now tracks the hero's feet, so that view sits ~28 world px higher; generator pivots come from the atlas .meta files written by `pixelkit.feet_pivots()`]
 
 **Goal:** the demo scenes y-sort through the engine, with no hand-written
 depth-from-y left, and look the same apart from fixed overlaps.

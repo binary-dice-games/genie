@@ -26,10 +26,12 @@ def build(b: gs.SceneBuilder) -> None:
                w=128, h=128)
     loop(b, "River", "audio/loops/river.wav", -560, 150)
     b.image("Cliff", "environment", "rock-large", -640, -120)
-    b.anim("FallFoam", "fx", "splash", "burst", -640, -90, frame_rate=8, w=32, h=24, emissive=1.0)
+    b.anim("FallFoam", "fx", "splash", "burst", -640, -90, frame_rate=8, w=32, h=24, emissive=1.0,
+           sort_y=gs.feet_y("environment", "rock-large", -120) + 1)
     loop(b, "Waterfall", "audio/loops/waterfall.wav", -640, -100, volume=0.8)
     b.image("Campfire", "environment", "campfire", 0, 60)
-    b.anim("Fire", "environment", "bonfire", "burn", 0, 36, frame_rate=10, emissive=1.0, depth=gs.world_depth(80))
+    b.anim("Fire", "environment", "bonfire", "burn", 0, 36, frame_rate=10, emissive=1.0,
+           sort_y=gs.feet_y("environment", "campfire", 60) + 1)
     loop(b, "Crackle", "audio/loops/campfire.wav", 0, 50, max_distance=200.0)
     for i, (x, y) in enumerate([(420, -60), (470, 40), (380, 90)]):
         b.image(f"Crystal{i}", "environment", "crystal", x, y, emissive=0.6)

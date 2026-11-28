@@ -290,6 +290,12 @@ def campfire_logs() -> Canvas:
 # ── Build ────────────────────────────────────────────────────────────────────
 
 
+# Base images that stand on the ground: their atlas pivot is at their feet.
+STANDING = ("barrel", "brazier", "bush", "bush-berries", "campfire", "chest", "crate", "crystal", "fence", "house",
+            "lever", "oak", "oak-b", "pillar", "pine", "pot", "rock-large", "rock-small", "sign", "statue", "torch",
+            "well")
+
+
 def build() -> None:
     out = atlas_dir(ATLAS)
     clear_dir(out)
@@ -332,4 +338,6 @@ def build() -> None:
     for f in range(4):
         save(flame(f), frame_name("flame", "burn", f + 1), mode="flat")
         save(flame(f, size=24, tall=1.2), frame_name("bonfire", "burn", f + 1), mode="flat")
-    write_atlas_meta(ATLAS)
+    # Standing props sort by their feet (spec/27_sprite_sorting); flat or
+    # floating images (flowers, plate, door, flame, bonfire) keep the centre.
+    write_atlas_meta(ATLAS, feet=STANDING)
