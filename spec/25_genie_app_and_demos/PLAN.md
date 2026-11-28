@@ -172,6 +172,15 @@ asset-pack validation test target (`tests/demo_content/`).
 **Tests:** `--check` passes twice in a row; validation test passes on a
 first handful of sprites (one terrain tile, one prop, one character frame).
 
+**Result:** done, revised: sprite definitions are Python drawing code over
+`pixelkit.Canvas` (shapes with analytic heights, palette ramps, selective
+outlines), not palette-index text grids, which do not scale to 64 px
+multi-frame sheets. `generate.py` (`--only`, `--atlas`, `--check`),
+`contact_sheet.py`, `palette.json`, `docs/demo_content.md`,
+`tests/demo_content/` (`test_demo_content`, plus the optional
+`demo_content_generators_are_deterministic` ctest case, skipped without
+the Python modules). `--check` reports 0 differing files.
+
 ## Step 7. Art content
 
 **Deliverables:** every atlas of DESIGN 5.4 with its `.meta` (`nearest`,
@@ -184,6 +193,17 @@ scene showing every image lit by one moving light.
 **Tests:** asset-pack validation over everything; every atlas bakes; every
 animation named by a prefab or scene resolves (checked again in step 13).
 
+**Result:** done. Seven atlases (~2,500 source PNGs incl. channels,
+~12 MB): terrain (11 tile materials, 42 edge transitions, 5 ground chunks,
+8-frame water/lava tiles and 128 px pools), environment (trees, bush, rocks,
+flowers, fence, sign, house, well, statue, pillar, chest/door/plate/lever
+animations, crystal, brazier, torch, campfire, flame/bonfire), characters
+(hero: idle/walk/run/attack/cast/hurt x 4 directions + death; villager,
+merchant, sage: idle/walk x 4 + talk), enemies (moss slime, cave bat,
+spitter plant, fire wisp, bone knight on the humanoid rig, 128 px stone
+golem), fx, items, ui; the GenieSpritePx font (original glyphs). Reviewed
+with contact sheets; every atlas bakes.
+
 ## Step 8. Audio and music
 
 **Deliverables:** SFX, loops and music of DESIGN 5.5 as generated WAVs with
@@ -191,12 +211,20 @@ animation named by a prefab or scene resolves (checked again in step 13).
 
 **Tests:** validation test's audio checks (format, loop seam, size budget).
 
+**Result:** done. 25 SFX, 6 ambient loops (8 s), 6 music tracks
+(title, village, overworld, dungeon, boss loops of 17-40 s; victory sting),
+~15 MB, with `"copy"` metas. `test_demo_content` checks formats, levels and
+loop seams.
+
 ## Step 9. Video (optional when ffmpeg is absent)
 
 **Deliverables:** the packed-grid portal clip and its hum track.
 
 **Tests:** the clip opens with `video_asset`; skipped when
 `GENIE_ENABLE_VIDEO` is off.
+
+**Result:** done. `assets/video/portal.mp4` (512x512 Grid2x2, 96 frames,
+AAC hum), 408 KiB.
 
 ## Step 10. Demo project foundation and hub
 

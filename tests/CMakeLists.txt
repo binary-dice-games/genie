@@ -123,6 +123,8 @@ if(TARGET genie AND NOT EMSCRIPTEN)
       SKIP_RETURN_CODE 4 TIMEOUT 120)
 endif()
 
+add_subdirectory("${CMAKE_SOURCE_DIR}/tests/demo_content" "${CMAKE_BINARY_DIR}/tests/demo_content")
+
 # End-to-end: the genie app's client half (app/demo_client) against a
 # headless genie::server over memory_transport.
 if(TARGET genie_demo_client)

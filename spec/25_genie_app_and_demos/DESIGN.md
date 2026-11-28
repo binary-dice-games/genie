@@ -371,8 +371,8 @@ written as WAV (`sound_asset` accepts WAV/MP3/FLAC; WAV needs no encoder).
   fireball, splash, UI move/confirm/cancel, menu open.
 - **Loops** (spatial sources): campfire crackle, river, waterfall, wind,
   dungeon drip, crystal hum.
-- **Music** (22.05 kHz, stereo, 16-bit, seamless loops of 30-60 s): title,
-  village, overworld, dungeon, boss, victory sting. Composed as note
+- **Music** (22.05 kHz, stereo, 16-bit, seamless loops of 17-40 s): title,
+  village, overworld, dungeon, boss, and a victory sting. Composed as note
   patterns in Python (square/triangle/noise voices with envelopes), so the
   score is reviewable text.
 
@@ -393,14 +393,26 @@ is off.
 `tools/demo_content/` (Python 3, Pillow, numpy; `fontTools` for the font;
 `ffmpeg` CLI for video):
 
-- `generate.py [--only art|audio|font|video] [--check]` writes into
-  `projects/demo/assets/` and is idempotent; `--check` regenerates into a
-  temp dir and fails if any committed file differs (byte-identical output
-  is required: no timestamps in PNG/WAV metadata).
-- Sprite definitions are text (`sprites/*.txt` palette-index grids with
-  region tags for the height primitives), so review diffs are readable.
+- `generate.py [--only art|font|audio|video] [--atlas <name>] [--check]`
+  writes into `projects/demo/assets/` and is idempotent; `--check`
+  regenerates art, font and audio into a temp copy and fails if any
+  committed file differs (byte-identical output: seeded noise, no PNG/WAV
+  timestamps, fixed TTF dates). Video is checked only on request, since its
+  bytes depend on the local ffmpeg build.
+- **Sprites are drawing code**, not hand-typed palette grids (revised from
+  the first draft: grids do not scale to 64 px multi-frame sheets).
+  `pixelkit.py` provides a `Canvas` whose shapes (dome, capsule, bevelled
+  box, polygon, line) write a palette ramp + shade, an analytic height and a
+  normal strength per pixel; `save()` derives the normal and depth channels
+  from that height (5.2) and adds selective outlines. One module per atlas
+  under `sprites/`; characters and humanoid enemies share one parametric
+  rig with per-action pose functions, so frames stay consistent.
+- Audio is a small numpy synthesizer (`audio/synth.py`); music is written
+  as note patterns (reviewable text) and loops seamlessly (wrapped echo
+  tails, crossfaded ambience).
 - The build never runs the generators; outputs and their `.meta` files are
-  committed. Only `resources/` is gitignored.
+  committed. Only `resources/` is gitignored. `docs/demo_content.md` is the
+  user guide.
 
 ## 6. Demo scenes
 
