@@ -1132,7 +1132,7 @@ TEST_F(InspectorWindowTest, DroppingAnAtlasImageOntoTheMaterialsImageFieldGoesTh
   EXPECT_EQ((*material)["image"_key].as<std::string>(), "");
 }
 
-// ── Layer section (spec/24_camera_parallax/PLAN.md step 6) ──────────────────
+// ── Layer section (spec/25_camera_parallax/PLAN.md step 6) ──────────────────
 
 TEST_F(InspectorWindowTest, ShowsLayerFieldsForSelectedLayer) {
   ctx_->editor_manager->select_layer("Demo"_key, "L"_key);

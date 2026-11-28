@@ -25,6 +25,8 @@ scene_manager::scene_manager(dynamic&& base, std::filesystem::path resource_dir)
 scene_ptr scene_manager::load(const std::string& path, key_t name) {
   auto loaded = scene::load(path, resource_dir_);
   (*scenes_.wlock())[name] = loaded;
+  if (on_loaded_)
+    on_loaded_(*loaded);
   return loaded;
 }
 

@@ -17,6 +17,7 @@ namespace bdg::genie {
 
 class context;
 class editor_manager;
+class object;
 
 namespace mcp {
 
@@ -89,6 +90,15 @@ void register_read_tools(tool_registry& reg);
 /// @brief Register the editing and editor-state tools
 ///        (`src/mcp/tools_write.cpp`, `src/mcp/tools_batch.cpp`).
 void register_write_tools(tool_registry& reg);
+
+/// @brief Register the prefab tools (spec/24_prefabs): instantiate_prefab,
+///        create_prefab, apply/revert_prefab_overrides, unpack_prefab.
+///        Called by register_write_tools().
+void register_prefab_tools(tool_registry& reg);
+
+/// @brief The `"prefab"` entry of get_object: the object's prefab link, or
+///        null if it is not part of an instance.
+json prefab_info(object& obj);
 
 } // namespace mcp
 } // namespace bdg::genie

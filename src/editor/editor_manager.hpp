@@ -254,6 +254,12 @@ class editor_manager : public bison::dynamic {
   void step(context& ctx);
   void stop(context& ctx);
   play_state current_play_state(const context& ctx) const;
+  /// @brief Whether play() snapshotted the scenes and stop() has not yet
+  ///        restored them: edits now are throwaway, so they record no prefab
+  ///        overrides (spec/24_prefabs/DESIGN.md section 7.1).
+  bool in_play_session() const {
+    return !play_snapshots_.rlock()->empty();
+  }
   /// @}
 
   /// @brief Replace the whole selection with just @p ref (a plain click).
@@ -315,7 +321,7 @@ class editor_manager : public bison::dynamic {
   /// @return `true` if @p ref is currently part of the selection.
   bool is_selected(const object_ref& ref) const;
 
-  /// @name Active and selected layer (spec/24_camera_parallax/DESIGN.md 3.3)
+  /// @name Active and selected layer (spec/25_camera_parallax/DESIGN.md 3.3)
   /// Transient like the object selection: no undo.
   /// @{
   /// @brief Make @p layer_key of @p scene_name the active layer: the one

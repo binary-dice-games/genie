@@ -24,6 +24,8 @@ key_t client::manager_class_key(const std::string& name) {
       {"particle_manager", "__GenieParticleManager"_key},
       {"video_manager", "__GenieVideoManager"_key},
       {"coroutine_manager", "__GenieCoroutineManager"_key},
+      {"script_manager", "__GenieScriptManager"_key},
+      {"prefab_manager", "__GeniePrefabManager"_key},
   };
   auto it = table.find(name);
   return it != table.end() ? it->second : key_t{0U};

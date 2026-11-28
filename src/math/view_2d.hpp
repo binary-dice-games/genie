@@ -2,7 +2,7 @@
 /**
  * @file view_2d.hpp
  * @brief genie::view_2d -- how one 2D coordinate space maps onto one
- *        viewport (spec/24_camera_parallax/DESIGN.md section 3.2).
+ *        viewport (spec/25_camera_parallax/DESIGN.md section 3.2).
  */
 #pragma once
 

@@ -748,7 +748,7 @@ TEST_F(HierarchyWindowTest, RowIdentityIsStableAcrossRebuilds) {
 }
 
 
-// ── Layers: selection and active layer (spec/24_camera_parallax/PLAN.md) ────
+// ── Layers: selection and active layer (spec/25_camera_parallax/PLAN.md) ────
 
 namespace {
 bool ends_with(const std::string& s, const std::string& suffix) {

@@ -94,18 +94,39 @@ class hierarchy_window : public wish::form {
     bool has_children = false;
     std::string name;
     std::string icon;
+    /// Prefab link (spec/24_prefabs): the `.prefab` path if this row is an
+    /// instance root, and whether it is a locked node of an instance.
+    std::string prefab_path;
+    bool prefab_locked = false;
     /// The row's TreeNode element (rebuilt every refresh).
     wish::ui_element_ptr node;
   };
 
   /// What a context-menu item does.
-  enum class row_action { create_child, rename, duplicate, remove, frame };
+  enum class row_action {
+    create_child,
+    rename,
+    duplicate,
+    remove,
+    frame,
+    create_prefab,
+    open_prefab,
+    apply_prefab,
+    revert_prefab,
+    unpack_prefab,
+    unpack_prefab_completely,
+  };
   struct menu_binding {
     row_action action;
     int32_t row = -1;
     size_t choice = 0; ///< index into `create_choices_` for create_child
   };
 
+  /// @brief A Hierarchy prefab menu action on @p target (spec/24_prefabs).
+  void run_prefab_action(context& gs, row_action action, const object_ref& target);
+  /// @brief Instantiate the `.prefab` a "GenieAsset" drop @p payload names
+  ///        at the top level of the scene's first layer.
+  void instantiate_dropped_prefab(context& gs, const bison::dynamic& payload);
   void refresh_from_scene(context& gs);
   void collect_rows(std::vector<hierarchy_row>& rows, object& obj, bison::key_t own_key, bison::key_t layer_key,
                     std::optional<object_ref> parent_object, int depth);
@@ -131,6 +152,8 @@ class hierarchy_window : public wish::form {
   wish::ui_element_ptr search_ptr_;
   bison::key_t window_id_;
   bison::key_t search_id_;
+  /// The scene-root TreeNode, a drop target for `.prefab` assets.
+  bison::key_t scene_root_id_;
   /// `+` menu items: wish id -> class key.
   std::unordered_map<bison::key_t, size_t, bison::key_t, bison::key_t> create_menu_items_;
   /// Flat Create-menu entries (JSON templates + Object subclasses); the menu

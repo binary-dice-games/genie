@@ -67,7 +67,7 @@ replication of script state, and scripts that run in edit mode (Unity's
 | `GetComponent<Rigidbody2D>()` | `self.object.rigidbody` or `self.object.get_component("RigidbodyComponent")` |
 | `SendMessage("Hit", 10)` | `genie.send(target, "hit", amount=10)` → `on_message`/`hit` |
 | `SceneManager.LoadScene` | `genie.scene.load("levels/2.scene")` |
-| `Instantiate(prefab)` / `Destroy(go)` | `genie.scene.spawn(template, ...)` / `genie.scene.destroy(obj)` |
+| `Instantiate(prefab)` / `Destroy(go)` | `genie.scene.instantiate("x.prefab", ...)` (spec/24_prefabs) or `genie.scene.spawn(template, ...)` / `genie.scene.destroy(obj)` |
 | `PlayerPrefs` | `genie.storage` (section 9.3) |
 
 Two Unity behaviors are deliberately kept: scripts run only in play mode,
@@ -731,6 +731,7 @@ asset-ref param types).
 |---|---|
 | `genie.scene.find(name)`, `find_all(name)`, `find_by_tag(tag)`, `objects_with("TriggerComponent")`, `names` | the runtime's per-tick object index; tags are an Object's new comma-separated `"tags"` field |
 | `genie.scene.spawn(name, at=vec2, components={"Class": {field: value}}, parent=None, scene=None, layer=None)` | immediate; components are created by class name and fields set by reflection |
+| `genie.scene.instantiate(prefab, at=vec2, parent=None, name=None, scene=None, layer=None)` | a linked prefab instance, built by `prefab_manager::make_instance()` through `script_services::make_prefab_instance` ([../24_prefabs/DESIGN.md](../24_prefabs/DESIGN.md)) |
 | `genie.scene.clone(obj, name=None, at=None, parent=None)` | deep copy with fresh ids, prefab-style (keep a template object in the scene and clone it) |
 | `genie.scene.destroy(obj)` | deferred to end of frame; instance `on_destroy` runs |
 | `genie.scene.load(path)` / `load_additive(path)` | `scene_manager.load` (deferred to the end of the frame, as Unity does) |

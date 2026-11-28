@@ -7,6 +7,10 @@
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/object_templates.hpp"
+#include "src/editor/prefab_commands.hpp"
+#include "src/editor/prefab_mode.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/scene/prefab_links.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -208,6 +212,11 @@ void hierarchy_window::collect_rows(std::vector<hierarchy_row>& rows, object& ob
   row.has_children = !children.empty();
   row.name = obj.get_as<std::string>("name"_key, std::string{});
   row.icon = object_icon(obj);
+  if (auto* pic = find_prefab_instance(obj)) {
+    row.prefab_path = pic->prefab_path();
+    row.icon = genie_icon("prefab");
+  }
+  row.prefab_locked = is_locked_prefab_node(obj);
   rows.push_back(std::move(row));
 
   for (auto& [k, child] : children)
@@ -351,9 +360,38 @@ wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std
     add(e);
   };
   if (rows_[static_cast<size_t>(row)].target) {
+    // Prefab actions (spec/24_prefabs/DESIGN.md section 7.3).
+    const auto& r = rows_[static_cast<size_t>(row)];
+    if (!r.prefab_path.empty() || r.prefab_locked) {
+      auto prefab = tree_elements_.stamp(c, gs, "Menu"_key, path + ".prefab");
+      prefab["label"_key] = std::string{"Prefab"};
+      prefab["icon"_key] = genie_icon("prefab");
+      auto prefab_items = dynamic_ptr{key_t{0U}, {}};
+      int32_t pi = 0;
+      auto sub = [&](const char* key, const char* label, row_action a) {
+        auto e = tree_elements_.stamp(c, gs, "MenuItem"_key, path + ".prefab." + key);
+        e["label"_key] = std::string{label};
+        e["order"_key] = pi;
+        menu_items_[element_id(e)] = menu_binding{a, row, 0};
+        (*prefab_items)[static_cast<size_t>(pi++)] = dynamic_ptr{e};
+      };
+      sub("open", "Open Prefab", row_action::open_prefab);
+      sub("apply", "Apply All Overrides", row_action::apply_prefab);
+      sub("revert", "Revert All Overrides", row_action::revert_prefab);
+      if (!r.prefab_locked) {
+        sub("unpack", "Unpack", row_action::unpack_prefab);
+        sub("unpack_all", "Unpack Completely", row_action::unpack_prefab_completely);
+      }
+      prefab["children"_key] = prefab_items;
+      prefab->refresh_children_order();
+      add(prefab);
+    } else {
+      item("create_prefab", "Create Prefab", "", genie_icon("prefab"), row_action::create_prefab);
+    }
     item("rename", "Rename", "F2", wish_icon("edit"), row_action::rename);
     item("duplicate", "Duplicate", "Ctrl+D", wish_icon("copy"), row_action::duplicate);
-    item("delete", "Delete", "Del", wish_icon("delete"), row_action::remove);
+    if (!r.prefab_locked) // a prefab's own node cannot be deleted (D5)
+      item("delete", "Delete", "Del", wish_icon("delete"), row_action::remove);
     item("frame", "Frame Selected", "F", genie_icon("frame"), row_action::frame);
   }
   menu["children"_key] = items;
@@ -370,7 +408,7 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
   const std::string base = internal_root_key_ + ".vbox.tree";
   const auto show = filter_mask();
   const bool filtering = !filter_.empty();
-  // Active and selected layer (spec/24_camera_parallax/DESIGN.md 3.3).
+  // Active and selected layer (spec/25_camera_parallax/DESIGN.md 3.3).
   std::optional<key_t> active_layer;
   std::optional<std::pair<key_t, key_t>> selected_layer;
   if (gs.editor_manager) {
@@ -387,6 +425,10 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
   root["open_on_arrow"_key] = true;
   root["double_click_toggles"_key] = false;
   root["leaf"_key] = rows_.empty();
+  // A .prefab dragged from the Assets panel onto the scene root becomes an
+  // instance (spec/24_prefabs/DESIGN.md section 7.3).
+  root["drop_type"_key] = std::string{"GenieAsset"};
+  scene_root_id_ = element_id(root);
 
   // Nested children: a stack of (depth, children collection) builds the
   // nesting from the DFS row order.
@@ -438,8 +480,15 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     node["drop_type"_key] = std::string{kRowDragType};
     node["drop_zones"_key] = true; // insertion line vs box feedback
     if (row.target) {
-      node["drag_type"_key] = std::string{kRowDragType};
-      node["drag_payload"_key] = std::to_string(row.target->object_id.id);
+      // A prefab's own node cannot be moved (spec/24_prefabs D5): no drag.
+      if (!row.prefab_locked) {
+        node["drag_type"_key] = std::string{kRowDragType};
+        node["drag_payload"_key] = std::to_string(row.target->object_id.id);
+      }
+      if (!row.prefab_path.empty())
+        node["tooltip"_key] = "Prefab instance: " + row.prefab_path;
+      else if (row.prefab_locked)
+        node["tooltip"_key] = std::string{"Part of a prefab instance"};
     }
     row_id_to_index_[element_id(node)] = static_cast<int32_t>(i);
 
@@ -483,7 +532,9 @@ void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic
       remove_internal_objects();
       return;
     }
-    if (widget_id == search_id_ && event_name == "changed"_key) {
+    if (widget_id == scene_root_id_ && event_name == "dropped"_key) {
+      instantiate_dropped_prefab(gs, payload);
+    } else if (widget_id == search_id_ && event_name == "changed"_key) {
       filter_ = payload.get_as<std::string>("value"_key, std::string{});
       refresh_from_scene(gs);
       return;
@@ -534,7 +585,7 @@ void hierarchy_window::select_row(context& gs, int32_t idx, bool ctrl, bool shif
   const auto& row = rows_[static_cast<size_t>(idx)];
   if (row.is_layer) {
     // A layer row selects the layer (Inspector) and makes it active
-    // (spec/24_camera_parallax/DESIGN.md section 3.3).
+    // (spec/25_camera_parallax/DESIGN.md section 3.3).
     gs.editor_manager->select_layer(scene_name_, row.layer_key);
     last_selected_row_ = -1;
     return;
@@ -669,7 +720,7 @@ void hierarchy_window::create_object(context& gs, size_t choice, std::optional<i
     }
   }
   if (parent_layer.id == 0U) {
-    // Nothing selected: the active layer (spec/24_camera_parallax/DESIGN.md
+    // Nothing selected: the active layer (spec/25_camera_parallax/DESIGN.md
     // section 3.3), which falls back to the scene's first layer.
     if (auto active = gs.editor_manager->active_layer(gs, scene_name_))
       parent_layer = *active;
@@ -764,7 +815,80 @@ void hierarchy_window::run_row_action(context& gs, const menu_binding& binding) 
   case row_action::frame:
     gs.editor_manager->request_frame();
     break;
+  case row_action::create_prefab:
+  case row_action::open_prefab:
+  case row_action::apply_prefab:
+  case row_action::revert_prefab:
+  case row_action::unpack_prefab:
+  case row_action::unpack_prefab_completely:
+    if (row.target)
+      run_prefab_action(gs, binding.action, *row.target);
+    break;
   }
+}
+
+void hierarchy_window::run_prefab_action(context& gs, row_action action, const object_ref& target) {
+  object* obj = resolve_object(gs, target);
+  if (!obj)
+    return;
+  if (action == row_action::create_prefab) {
+    const std::string path = unique_prefab_path(gs.resource_dir, "prefabs", obj->get_as<std::string>("name"_key));
+    gs.editor_manager->execute(gs, std::make_unique<create_prefab_command>(target, path, false));
+    return;
+  }
+  auto loc = locate_prefab_node(*obj);
+  if (!loc)
+    return;
+  object& inst = *loc->outermost;
+  const object_ref inst_ref{target.scene_name, inst.id()};
+  const std::string prefab = find_prefab_instance(inst)->prefab_path();
+  switch (action) {
+  case row_action::open_prefab:
+    try {
+      // The prefab this row itself is an instance of, else the outermost's.
+      auto* own = find_prefab_instance(*obj);
+      open_prefab_scene(gs, own ? own->prefab_path() : prefab);
+    } catch (const std::exception& e) {
+      log_error(kLogEditor, std::string("cannot open prefab: ") + e.what());
+    }
+    break;
+  case row_action::apply_prefab:
+    gs.editor_manager->execute(gs, std::make_unique<apply_prefab_command>(inst_ref, prefab, inst_ref, override_filter{}));
+    break;
+  case row_action::revert_prefab:
+    gs.editor_manager->execute(gs, std::make_unique<revert_prefab_command>(inst_ref, inst_ref, override_filter{}));
+    break;
+  case row_action::unpack_prefab:
+  case row_action::unpack_prefab_completely:
+    gs.editor_manager->execute(
+        gs, std::make_unique<unpack_prefab_command>(inst_ref, action == row_action::unpack_prefab_completely));
+    break;
+  default:
+    break;
+  }
+}
+
+void hierarchy_window::instantiate_dropped_prefab(context& gs, const dynamic& payload) {
+  if (!gs.editor_manager || payload.get_as<std::string>("type"_key, std::string{}) != "GenieAsset")
+    return;
+  const std::string text = payload.get_as<std::string>("payload"_key, std::string{});
+  const auto bar = text.find('|');
+  if (bar == std::string::npos || text.substr(0, bar) != "PrefabAsset")
+    return;
+  key_t layer_key{0U};
+  for (const auto& r : rows_)
+    if (r.is_layer) {
+      layer_key = r.layer_key;
+      break;
+    }
+  if (layer_key.id == 0U)
+    return;
+  auto cmd = std::make_unique<instantiate_prefab_command>(
+      text.substr(bar + 1), scene_name_, layer_key, std::nullopt, std::string{}, std::nullopt);
+  auto* raw = cmd.get();
+  gs.editor_manager->execute(gs, std::move(cmd));
+  if (raw->created_id().id != 0U)
+    gs.editor_manager->select(object_ref{scene_name_, raw->created_id()});
 }
 
 void hierarchy_window::populate_create_choices(context& gs) {

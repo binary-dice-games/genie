@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 // Layer "camera_distance"/"screen_space" fields, projection helpers and their
-// persistence (spec/24_camera_parallax/PLAN.md step 2).
+// persistence (spec/25_camera_parallax/PLAN.md step 2).
 #include <gtest/gtest.h>
 
 #include "src/scene/layer.hpp"

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "src/editor/scene_path.hpp"
+#include "src/scene/prefab_links.hpp"
 
 #include "src/bison/bison_object.hpp"
 
@@ -244,6 +245,8 @@ class reparent_object_command : public editor_command {
   std::string description() const override;
 
  private:
+  /// Set when redo() refused to move a prefab-owned node (spec/24_prefabs D5).
+  bool refused_{false};
   /// Children collection of the new parent (object or layer).
   bison::dynamic* new_collection(context& ctx) const;
 
@@ -282,6 +285,8 @@ class add_component_command : public editor_command {
   std::string description() const override;
 
  private:
+  /// Prefab override mark this redo recorded, undone with it (spec/24_prefabs).
+  std::optional<component_record_change> prefab_change_;
   object_ref target_;
   bison::key_t component_class_;
 };
@@ -304,6 +309,8 @@ class remove_component_command : public editor_command {
   std::string description() const override;
 
  private:
+  /// Prefab override mark this redo recorded, undone with it (spec/24_prefabs).
+  std::optional<component_record_change> prefab_change_;
   object_ref target_;
   bison::key_t component_class_;
   /// Captured by the first redo() call (a deep clone_ptr() of the removed
@@ -347,6 +354,8 @@ class set_field_command : public editor_command {
   std::string description() const override;
 
  private:
+  /// Whether this redo recorded a prefab override mark (spec/24_prefabs).
+  bool recorded_override_{false};
   object_ref target_;
   bison::key_t field_name_;
   bison::dynamic new_value_;
@@ -359,7 +368,7 @@ class set_field_command : public editor_command {
  * @brief Sets a single field on a scene `layer` (`"camera_distance"`,
  * `"screen_space"`, `"order"`, `"visible"`, ...), capturing the prior value
  * for undo -- the layer Inspector's edit path
- * (spec/24_camera_parallax/DESIGN.md section 7.3). Addresses the layer by
+ * (spec/25_camera_parallax/DESIGN.md section 7.3). Addresses the layer by
  * `(scene, layer key)`, re-resolved each call like `set_field_command`'s
  * `object_ref`. An `"order"` edit refreshes the scene's layer order.
  */
@@ -544,6 +553,8 @@ class call_method_command : public editor_command {
   std::string description() const override;
 
  private:
+  /// Whether this redo recorded a prefab override mark (spec/24_prefabs).
+  bool recorded_override_{false};
   object_ref target_;
   bison::key_t redo_method_;
   bison::dynamic redo_params_;

@@ -47,6 +47,11 @@ through the C ABI):
   object id (`spec/05_server/DESIGN.md`, "Object references over RMI").
 - `unload(name, class)`.
 - `find(name, class) -> asset_ref | null`.
+- `load_sync(path, class) -> asset_ref` — like `load()`, but runs
+  `load_contents()` on the calling thread under the asset's own write lock
+  and returns once `state` has settled; it never takes the session lock, so
+  callers already holding it (prefab instantiation, scene-load sync) can use
+  it. See [../24_prefabs/DESIGN.md](../24_prefabs/DESIGN.md) decision D7.
 
 Over RMI, `load`/`find` return the asset by reference (an object id the
 client wraps in a proxy), not a copy.
@@ -118,6 +123,11 @@ deadlock; this was hit and reproduced during implementation before the fix.
   `script_manager`, which hot-reloads on every `revision` bump
   (`set_source()` or a reload). See
   [../23_scripting/DESIGN.md](../23_scripting/DESIGN.md) section 6.1.
+
+- **`prefab_asset`** (`"PrefabAsset"`) — a `.prefab` JSON file: `path`,
+  read-only `revision` (content hash). The parsed object subtree is a
+  mutex-guarded C++ member, never a field. See
+  [../24_prefabs/DESIGN.md](../24_prefabs/DESIGN.md).
 
 ## Texture atlases (`atlas_asset`)
 

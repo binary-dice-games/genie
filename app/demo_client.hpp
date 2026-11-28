@@ -76,7 +76,7 @@ class demo_client : public genie::client {
 
   /// @brief Number of layers in the demo scene: the gameplay layer "L" plus
   ///        the parallax "Far"/"Near" layers and the screen-space "Hud"
-  ///        layer (spec/24_camera_parallax/DESIGN.md).
+  ///        layer (spec/25_camera_parallax/DESIGN.md).
   static size_t layer_count();
 
  protected:

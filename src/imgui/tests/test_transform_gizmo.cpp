@@ -311,7 +311,7 @@ class GizmoTest : public test::GenieSessionTest {
   }
 
   // The scene's one layer ("L") -- parallax tests set its
-  // "camera_distance"/"screen_space" (spec/24_camera_parallax/PLAN.md).
+  // "camera_distance"/"screen_space" (spec/25_camera_parallax/PLAN.md).
   genie::layer& scene_layer() {
     auto sc = ctx_->scene_manager->find("GizmoScene"_key);
     genie::layer* lyr = nullptr;
@@ -803,7 +803,7 @@ TEST_F(GizmoTest, MaterialTintAlphaMultipliesIntoTheAlphaTest) {
   EXPECT_EQ(sel->object_id.id, object_id_.id); // unchanged -- tint made it transparent
 }
 
-// ── Camera parallax (spec/24_camera_parallax/PLAN.md steps 5 and 7) ─────────
+// ── Camera parallax (spec/25_camera_parallax/PLAN.md steps 5 and 7) ─────────
 //
 // The scene's one layer is put at camera distance 2 (drawn at half scale
 // around the camera centre): mouse motion converts into that layer's units,

@@ -34,5 +34,6 @@
   "navigation": "route",
   "render_mode": "visibility",
   "camera": "videocam",
-  "script": "code"
+  "script": "code",
+  "prefab": "deployed_code"
 }

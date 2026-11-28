@@ -896,7 +896,7 @@ TEST_F(RenderViewportDeferredTest, TextOverlayRendersUnderBothForwardAndDeferred
   sa.stop();
 }
 
-// ── Camera parallax (spec/24_camera_parallax/PLAN.md step 4) ────────────────
+// ── Camera parallax (spec/25_camera_parallax/PLAN.md step 4) ────────────────
 
 namespace {
 

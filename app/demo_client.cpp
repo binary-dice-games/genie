@@ -120,7 +120,7 @@ constexpr overlap_quad kOverlapQuads[] = {
     {"Shaded", 0.4f, 90.0f, 90.0f, 110.0f, kDemoShaderPath},
 };
 
-// One object of a parallax demo layer (spec/24_camera_parallax/DESIGN.md):
+// One object of a parallax demo layer (spec/25_camera_parallax/DESIGN.md):
 // coordinates and size in that layer's own units.
 struct parallax_quad {
   const char* name;
@@ -505,7 +505,7 @@ void demo_client::build_scene() {
   // per process: it works because the genie app's server shares this one.
   attach(sc, "add_layer"_key, "name", "L"_rkey, "layer", lyr);
 
-  // Parallax layers (spec/24_camera_parallax/DESIGN.md): each holds a few
+  // Parallax layers (spec/25_camera_parallax/DESIGN.md): each holds a few
   // quads in its own coordinates; "order" sorts them around the gameplay
   // layer (order 0).
   auto add_parallax_layer = [&](bison::key_t name, int32_t order, float distance, bool screen_space,

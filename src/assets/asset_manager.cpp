@@ -133,6 +133,39 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
   return obj;
 }
 
+asset_ptr asset_manager::load_sync(const std::string& path, key_t klass) {
+  std::string key = resolve_or_throw(path);
+
+  asset_ptr obj;
+  {
+    auto lk = assets_.wlock();
+    auto& collection = (*lk)[klass];
+    if (auto it = collection.find(key); it != collection.end()) {
+      obj = it->second;
+    } else {
+      obj = std::static_pointer_cast<asset>(dynamic::create_instance("genie"_key, klass));
+      if (!obj || (*obj)[dynamic::CLASS].as<key_t>().id != klass.id)
+        throw std::runtime_error("genie::asset_manager: unknown asset class");
+      (*obj)["name"_key] = key_t{key};
+      (*obj)["path"_key] = path;
+      (*obj)["state"_key] = "loading"_key;
+      collection[key] = obj;
+    }
+  }
+
+  auto asset_lock = obj->write_lock();
+  if (obj->get_as<key_t>("state"_key, key_t{0U}) == "loaded"_key)
+    return obj;
+  decode_count_->fetch_add(1, std::memory_order_relaxed);
+  const bool ok = obj->load_contents(std::filesystem::path{key});
+  (*obj)["state"_key] = ok ? "loaded"_key : "failed"_key;
+  if (ok)
+    log_debug(kLogAssets, "loaded " + key);
+  else
+    log_error(kLogAssets, "failed to load " + key);
+  return obj;
+}
+
 void asset_manager::unload(const std::string& name, key_t klass) {
   std::string key;
   try {
@@ -226,6 +259,22 @@ void register_asset_manager() {
           attr<Description>("Resolve a sandboxed path and return its (possibly still-loading) asset of "
                             "the given class, starting a background load if not already cached. Never "
                             "blocks. Params: \"path\" (string), \"class\" (key_t, e.g. \"TextureAsset\").")});
+  proto->addMethod(
+      "load_sync"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            set_ref_result(
+                result,
+                "asset"_key,
+                static_cast<asset_manager&>(self).load_sync(
+                    p.as<std::string>("path"_key), key_param(p, "class"_key)));
+            return result;
+          },
+          attr<DisplayName>("load_sync"),
+          attr<Description>("Like load(), but loads on the calling thread and returns once \"state\" has "
+                            "settled (\"loaded\" or \"failed\"). Params: \"path\" (string), \"class\" "
+                            "(key_t).")});
   proto->addMethod(
       "add"_rkey,
       method{

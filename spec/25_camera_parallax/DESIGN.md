@@ -1,4 +1,4 @@
-# 24_camera_parallax — per-layer camera distance and parallax
+# 25_camera_parallax — per-layer camera distance and parallax
 
 ## 1. Purpose / Scope
 

@@ -325,7 +325,7 @@ TEST_F(EditorShellTest, ViewFollowsTheActiveSceneAndLeavesAnUnloadedOne) {
   EXPECT_EQ(widget("scene.view")->get_as<std::string>("scene"_key, std::string{}), "Demo");
 }
 
-// ── Camera parallax (spec/24_camera_parallax/PLAN.md step 7) ────────────────
+// ── Camera parallax (spec/25_camera_parallax/PLAN.md step 7) ────────────────
 
 TEST_F(EditorShellTest, SceneBarShowsActiveLayerDistance) {
   fire("toolbar.grid"); // any action resyncs the bar

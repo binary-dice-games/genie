@@ -44,7 +44,7 @@ struct mesh_cell_ref {
  *  - `"visible"` (`bool`, default `true`) -- toggles rendering of the whole
  *    layer.
  *  - `"camera_distance"` (`float`, default `1.0`) -- distance from the camera
- *    relative to the reference plane (spec/24_camera_parallax/DESIGN.md
+ *    relative to the reference plane (spec/25_camera_parallax/DESIGN.md
  *    section 3.1): the layer is drawn scaled by `1 / camera_distance` around
  *    the camera centre, so it moves less (farther, `> 1`) or more (nearer,
  *    `< 1`) when the camera moves.
@@ -249,7 +249,7 @@ class layer : public bison::cloneable_dynamic<layer> {
 
 /**
  * @brief The view @p lyr is drawn with, given a viewport's base view @p base
- *        (spec/24_camera_parallax/DESIGN.md section 3.2): `fixed_to_camera()`
+ *        (spec/25_camera_parallax/DESIGN.md section 3.2): `fixed_to_camera()`
  *        for a screen-space layer, else `for_scale(parallax_scale())`. The
  *        only place a layer's fields turn into a view.
  */

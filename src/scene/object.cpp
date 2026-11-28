@@ -192,6 +192,17 @@ void register_object() {
           attr<Hidden>(),
           attr<ScriptReadOnly>()});
   proto->addField(
+      "prefab_node"_rkey,
+      field{
+          key_t{0U},
+          attr<DisplayName>("Prefab Node"),
+          attr<Description>("This object's node id within the prefab it came from (0 = not from a "
+                            "prefab, e.g. an object added to an instance). Managed by prefab_manager "
+                            "(spec/24_prefabs/DESIGN.md section 3); never reassigned by a prefab sync."),
+          attr<Category>("Identity"),
+          attr<Hidden>(),
+          attr<ScriptReadOnly>()});
+  proto->addField(
       "tags"_rkey,
       field{
           std::string{""},

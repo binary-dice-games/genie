@@ -3,6 +3,8 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/material_asset.hpp"
+#include "src/assets/prefab_asset.hpp"
+#include "src/scene/object.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/math/color.hpp"
 #include "src/server/genie_registry.hpp"
@@ -420,4 +422,57 @@ TEST_F(asset_manager_fixture, MaterialWithNoShaderNameResolvesToNullptr) {
   auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, kMaterialAsset);
   ASSERT_NE(mat, nullptr);
   EXPECT_EQ(mat->resolved_shader(*manager), nullptr);
+}
+
+// ── PrefabAsset and load_sync (spec/24_prefabs step 3) ───────────────────────
+
+namespace {
+
+constexpr bison::key_t kPrefabAsset = "PrefabAsset"_key;
+
+const char* kPrefabText = R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Crate"},
+    "components": [], "children": []}})";
+
+} // namespace
+
+TEST_F(asset_manager_fixture, LoadSyncReturnsALoadedPrefab) {
+  write_sandboxed_file("p/crate.prefab", kPrefabText);
+  auto a = manager->load_sync("p/crate.prefab", kPrefabAsset);
+  ASSERT_TRUE(a);
+  EXPECT_EQ(a->state(), "loaded"_key);
+  auto* prefab = dynamic_cast<genie::prefab_asset*>(a.get());
+  ASSERT_NE(prefab, nullptr);
+  auto root = prefab->root_copy();
+  ASSERT_TRUE(root);
+  EXPECT_EQ(root->get_as<std::string>("name"_key), "Crate");
+  EXPECT_EQ(manager->find("p/crate.prefab", kPrefabAsset), a) << "same cached instance";
+}
+
+TEST_F(asset_manager_fixture, LoadSyncAfterAsyncLoadSettlesToLoaded) {
+  write_sandboxed_file("p/crate.prefab", kPrefabText);
+  auto async_a = manager->load("p/crate.prefab", kPrefabAsset);
+  auto sync_a = manager->load_sync("p/crate.prefab", kPrefabAsset);
+  EXPECT_EQ(async_a, sync_a);
+  EXPECT_EQ(sync_a->state(), "loaded"_key);
+  auto settled = wait_until_settled("p/crate.prefab", std::chrono::seconds(5), kPrefabAsset);
+  EXPECT_EQ(settled->state(), "loaded"_key) << "the async completion leaves it loaded";
+}
+
+TEST_F(asset_manager_fixture, LoadSyncOfAnInvalidPrefabFails) {
+  write_sandboxed_file("p/bad.prefab", "{nope");
+  auto a = manager->load_sync("p/bad.prefab", kPrefabAsset);
+  EXPECT_EQ(a->state(), "failed"_key);
+  EXPECT_THROW(manager->load_sync("../escape.prefab", kPrefabAsset), std::runtime_error);
+}
+
+TEST_F(asset_manager_fixture, PrefabRevisionChangesWithContent) {
+  write_sandboxed_file("p/crate.prefab", kPrefabText);
+  auto a = manager->load_sync("p/crate.prefab", kPrefabAsset);
+  auto* prefab = dynamic_cast<genie::prefab_asset*>(a.get());
+  const std::string rev1 = prefab->revision();
+  EXPECT_FALSE(rev1.empty());
+  EXPECT_EQ(a->get_as<std::string>("revision"_key), rev1);
+  write_sandboxed_file("p/crate.prefab", std::string(kPrefabText) + " ");
+  manager->reload_all();
+  EXPECT_NE(prefab->revision(), rev1);
 }

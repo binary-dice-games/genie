@@ -245,4 +245,51 @@ TEST_F(McpTest, MaterialsCanBeCreatedAndAssigned) {
   EXPECT_EQ(fail("get_asset", {{"path", "materials/ship.mat"}})["code"], "not_found");
 }
 
+// ── Prefabs (spec/24_prefabs) ────────────────────────────────────────────────
+
+TEST_F(McpTest, PrefabToolsCreateInstantiateApplyAndUndo) {
+  ok("create_scene", {{"name", "S"}});
+  auto enemy = ok("create_object", {{"name", "Enemy"}, {"components", kEnemyComponents}})["id"].get<uint32_t>();
+  auto gun = ok("create_object", {{"name", "Gun"}, {"parent", enemy}, {"components", kEnemyComponents}})["id"].get<uint32_t>();
+  ok("create_prefab", {{"object", enemy}, {"prefab", "prefabs/enemy.prefab"}});
+  EXPECT_EQ(fail("create_prefab", {{"object", enemy}, {"prefab", "prefabs/enemy.prefab"}})["code"], "invalid_argument")
+      << "exists, no overwrite";
+
+  const size_t base = undo_depth();
+  json inst = ok("instantiate_prefab", {{"prefab", "prefabs/enemy.prefab"}, {"name", "E2"}, {"position", {5, 6}}});
+  EXPECT_EQ(undo_depth(), base + 1);
+  const auto e2 = inst["id"].get<uint32_t>();
+  json info = ok("get_object", {{"object", e2}})["prefab"];
+  EXPECT_EQ(info["prefab"], "prefabs/enemy.prefab");
+  EXPECT_FALSE(info["locked"].get<bool>());
+  EXPECT_TRUE(ok("get_object", {{"object", gun}})["prefab"]["locked"].get<bool>());
+
+  // A prefab node cannot be deleted or moved; an override applies to the file.
+  EXPECT_EQ(fail("delete_objects", {{"objects", {gun}}})["code"], "wrong_state");
+  ok("set_fields", {{"object", gun}, {"component", "MeshComponent"}, {"fields", {{"width", 99.0}}}});
+  EXPECT_EQ(ok("get_object", {{"object", enemy}})["prefab"]["overrides"].size(), 1U);
+  json applied = ok("apply_prefab_overrides", {{"object", enemy}});
+  EXPECT_EQ(applied["applied"], 1);
+  bool e2_updated = false;
+  with_context([&](genie::context& gs) {
+    auto sc = gs.scene_manager->find(bdg::bison::key_t{"S"});
+    auto* e2_obj = sc->find_object(bdg::bison::key_t{static_cast<bdg::bison::hash_t>(e2)});
+    ASSERT_NE(e2_obj, nullptr);
+    auto* ch = e2_obj->findField<bdg::bison::dynamic_ptr>(bdg::bison::key_t{"children"});
+    (*ch)->forEachChild<genie::object>([&](bdg::bison::key_t, genie::object& c) {
+      e2_updated = c.find_component(bdg::bison::key_t{"MeshComponent"})->get_as<float>(bdg::bison::key_t{"width"}) == 99.0f;
+    });
+  });
+  EXPECT_TRUE(e2_updated) << "the other instance follows the applied prefab";
+
+  ok("undo"); // apply
+  EXPECT_EQ(ok("get_object", {{"object", enemy}})["prefab"]["overrides"].size(), 1U) << "the mark is back";
+  ok("revert_prefab_overrides", {{"object", gun}, {"component", "MeshComponent"}, {"field", "width"}});
+  EXPECT_EQ(ok("get_object", {{"object", enemy}})["prefab"]["overrides"].size(), 0U);
+
+  EXPECT_EQ(fail("unpack_prefab", {{"object", gun}})["code"], "invalid_argument") << "not an instance root";
+  ok("unpack_prefab", {{"object", e2}});
+  EXPECT_TRUE(ok("get_object", {{"object", e2}})["prefab"].is_null());
+}
+
 }  // namespace

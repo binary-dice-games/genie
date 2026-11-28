@@ -101,7 +101,8 @@ pose.members()                           # what a reference exposes
 | `self.start(gen)` → handle with `.stop()` | Run a coroutine. Yield `genie.next_frame()`, `wait_frames(n)`, `wait_seconds(s)`, `wait_until(fn)`, `wait_while(fn)` or another generator. |
 | `genie.scene.find(name)`, `find_all`, `find_by_tag`, `objects_with(cls)` | Look up objects. |
 | `genie.scene.spawn(name, at=vec2, components={'Class': {field: value}}, parent=, layer=)` | Create an object now. |
-| `genie.scene.clone(obj, name=, at=, parent=)` | Copy an object (prefab-style). |
+| `genie.scene.clone(obj, name=, at=, parent=)` | Copy an object; a copy of a prefab instance root stays linked. |
+| `genie.scene.instantiate(prefab, at=vec2, parent=, name=, layer=)` | Create a linked instance of a `.prefab` ([prefabs.md](prefabs.md)). |
 | `genie.scene.destroy(obj)`, `genie.scene.load(path, name=None)` | Deferred to the end of the frame. |
 | `genie.send(obj, 'method', *args, **kwargs)` | Call a method on every script of `obj` at the next dispatch point. |
 | `genie.publish(channel, source, **params)`, `self.subscribe(channel, fn, source=None)` | Engine events by channel (input actions, custom game events). |

@@ -850,7 +850,7 @@ TEST(EditorManagerGizmoTest, IconCategoriesAreVisibleUntilHidden) {
   EXPECT_TRUE(em->gizmo_category_visible("Lights"));
 }
 
-// ── Active and selected layer (spec/24_camera_parallax/PLAN.md step 6) ──────
+// ── Active and selected layer (spec/25_camera_parallax/PLAN.md step 6) ──────
 
 namespace {
 

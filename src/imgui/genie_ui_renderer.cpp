@@ -740,7 +740,7 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
 
   // The dragged object's own layer view: mouse motion converts into that
   // layer's units, so snapping to kGridSize lands on the active layer's grid
-  // (spec/24_camera_parallax/DESIGN.md section 5).
+  // (spec/25_camera_parallax/DESIGN.md section 5).
   const view_2d view = object_view(base, *obj);
   vec2 mouse_world = view.to_world(to_vec(ImGui::GetMousePos()));
   bool snap = ImGui::GetIO().KeyCtrl;
@@ -1025,7 +1025,7 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
 ///        viewport click needs. Walks every visible layer's mesh cells the
 ///        quad-tree returns for a zero-size (point) query rect -- the point
 ///        converted into each layer's own coordinates with that layer's
-///        `layer_view()` of @p base (spec/24_camera_parallax/DESIGN.md
+///        `layer_view()` of @p base (spec/25_camera_parallax/DESIGN.md
 ///        section 5), so a parallax layer is hit where it is drawn -- the
 ///        established "a point is a zero-size rect" convention
 ///        (`src/math/rect.hpp`'s `contains_batch()` doc comment) -- then,
@@ -1140,7 +1140,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
 ///        start of its next tick, never mid-render.
 ///        The event's `"x"`/`"y"` are the pointer position in the hovered
 ///        object's layer coordinates (reference-plane coordinates when
-///        nothing is hovered; spec/24_camera_parallax/DESIGN.md).
+///        nothing is hovered; spec/25_camera_parallax/DESIGN.md).
 void publish_pointer_events(const wish::ui_element& node, const wish::context& s, const view_2d& base, scene& sc) {
   const auto& gs = static_cast<const context&>(s);
   static std::unordered_map<const wish::ui_element*, std::uint32_t> hovered_by_view;
@@ -1331,7 +1331,7 @@ void try_select_object_at(context& gs, scene& sc, key_t scene_name, const view_2
 }
 
 /// @brief The editor's active layer of scene @p scene_name
-///        (`editor_manager::active_layer()`, spec/24_camera_parallax/DESIGN.md
+///        (`editor_manager::active_layer()`, spec/25_camera_parallax/DESIGN.md
 ///        section 3.3), or null without an editor or a layer.
 layer* active_layer_of(context& gs, key_t scene_name) {
   if (!gs.editor_manager)
@@ -1361,7 +1361,7 @@ view_2d grid_view(context& gs, key_t scene_name, const view_2d& base) {
 ///                     object's `object_ref` doesn't need to re-resolve it.
 ///
 /// Pan and wheel zoom are anchored to the editor's active layer
-/// (spec/24_camera_parallax/DESIGN.md section 5): its content stays under the
+/// (spec/25_camera_parallax/DESIGN.md section 5): its content stays under the
 /// cursor. The gizmo uses the selected object's own layer view.
 void draw_and_handle_gizmo(
     const wish::ui_element& node, const wish::context& s, const view_2d& base, scene& sc, key_t scene_name) {
@@ -1712,7 +1712,7 @@ namespace {
 // shading underneath.
 
 /// @brief Draws reference grid lines, spaced `kGridSize` units of @p view's
-///        space apart -- the active layer's view (spec/24_camera_parallax/
+///        space apart -- the active layer's view (spec/25_camera_parallax/
 ///        DESIGN.md section 6.3), so a nearer layer gets bigger cells and a
 ///        farther one smaller -- across whatever of that space the viewport
 ///        sees. `editor_manager::show_grid()`'s visual half;
@@ -1784,7 +1784,7 @@ void render_wireframe_overlay(scene& sc, const view_2d& base) {
 ///        above (right after each render mode's own composite).
 ///
 ///        Drawn with the base (distance-1) view: navigation is not projected
-///        (spec/24_camera_parallax/DESIGN.md section 6.8).
+///        (spec/25_camera_parallax/DESIGN.md section 6.8).
 void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
   if (!gs.nav_manager)
     return;
@@ -2766,7 +2766,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   }
 
   // The viewport's base view (reference plane); each layer draws with its
-  // own layer_view() of it (spec/24_camera_parallax/DESIGN.md section 5).
+  // own layer_view() of it (spec/25_camera_parallax/DESIGN.md section 5).
   // World -> screen, top-left origin (matches ImGui's own Y-down convention).
   const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(width), float(height)}, {}};
 
@@ -3023,7 +3023,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   }
 
   // The viewport's base view (reference plane); each layer draws with its
-  // own layer_view() of it (spec/24_camera_parallax/DESIGN.md section 5).
+  // own layer_view() of it (spec/25_camera_parallax/DESIGN.md section 5).
   const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(width), float(height)}, {}};
 
   // World -> screen pixels (same convention as render_viewport_forward's
@@ -3055,7 +3055,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Lights are projected into the reference plane with their own layer's
   // view (position and range), so the lighting shader's UV -> world
   // reconstruction from the base camera stays unchanged
-  // (spec/24_camera_parallax/DESIGN.md section 6.6).
+  // (spec/25_camera_parallax/DESIGN.md section 6.6).
   sc->for_each_component<light_component>("LightComponent"_key, [&](layer& light_layer, object& obj,
                                                                      light_component& light) {
     if (uniforms.light_count >= kMaxLights)

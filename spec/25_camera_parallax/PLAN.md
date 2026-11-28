@@ -1,4 +1,4 @@
-# 24_camera_parallax — implementation plan
+# 25_camera_parallax — implementation plan
 
 Implements [DESIGN.md](DESIGN.md): a per-layer `"camera_distance"` and
 `"screen_space"` flag, one `view_2d` projection used by every world-to-screen

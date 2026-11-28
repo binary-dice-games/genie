@@ -336,12 +336,19 @@ API, and are stopped on runaway CPU or memory. See
 [docs/scripting.md](docs/scripting.md) and
 [spec/23_scripting/DESIGN.md](spec/23_scripting/DESIGN.md).
 
-Iteration 30 adds **camera parallax**: each layer has a `"camera_distance"`
+Iteration 30 adds **prefabs**: a saved object subtree (`.prefab`, JSON)
+instantiated from the editor, scripts (`genie.scene.instantiate`), RMI and
+MCP. Instances stay linked: prefab changes reach them except where they
+override a value; overrides can be applied or reverted, prefabs nest, and a
+prefab can be edited in isolation. See [docs/prefabs.md](docs/prefabs.md) and
+[spec/24_prefabs/DESIGN.md](spec/24_prefabs/DESIGN.md).
+
+Iteration 31 adds **camera parallax**: each layer has a `"camera_distance"`
 (1 = the gameplay plane) and is drawn scaled by `1 / distance` around the
 camera, so farther layers move less and look smaller, in the editor and in
 game; `"screen_space"` layers ignore the camera. The editor grid, snapping,
 gizmo, picking and pan/zoom follow the active layer (selected in the
-Hierarchy). See [spec/24_camera_parallax/DESIGN.md](spec/24_camera_parallax/DESIGN.md).
+Hierarchy). See [spec/25_camera_parallax/DESIGN.md](spec/25_camera_parallax/DESIGN.md).
 
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
@@ -390,6 +397,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/examples.md](docs/examples.md) | Running the `genie` app. |
 | [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
 | [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |
+| [docs/prefabs.md](docs/prefabs.md) | Prefabs: linked, overridable object templates (editor, scripts, RMI, MCP, file format). |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/known-issues.md](docs/known-issues.md) | Confirmed but unresolved bugs, with reproduction notes. |
 | [spec/INDEX.md](spec/INDEX.md) | Index of project designs (`DESIGN.md`) and implementation plans (`PLAN.md`). |

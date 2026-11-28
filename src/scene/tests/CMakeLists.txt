@@ -3,4 +3,5 @@ genie_add_test(genie_animated_mesh_component_tests test_animated_mesh_component.
 genie_add_test(genie_scene_serialization_tests test_scene_serialization.cpp)
 genie_add_test(genie_quad_tree_tests test_quad_tree.cpp)
 genie_add_test(genie_component_index_tests test_component_index.cpp)
+genie_add_test(genie_prefab_codec_tests test_prefab_codec.cpp)
 genie_add_test(genie_layer_parallax_tests test_layer_parallax.cpp)

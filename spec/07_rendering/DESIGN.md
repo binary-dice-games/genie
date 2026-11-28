@@ -74,7 +74,7 @@ overlays all use the layer's own view. Lights are projected into the
 reference plane on the CPU (position `camera + (p - camera) * s`, range
 `range * s`) so the lighting shader still reconstructs pixels with the base
 camera. Depth and layer `"order"` are unchanged by distance. See
-[../24_camera_parallax/DESIGN.md](../24_camera_parallax/DESIGN.md).
+[../25_camera_parallax/DESIGN.md](../25_camera_parallax/DESIGN.md).
 
 - **`light_component`** (`spec/04_scene_graph/DESIGN.md`) — world position/direction
   derived from the owning `object`'s pose, never stored redundantly. Not

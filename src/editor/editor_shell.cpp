@@ -2,6 +2,7 @@
 /// @file editor_shell.cpp
 /// @brief Implementation of the EditorShell form (editor_shell.hpp).
 #include "src/editor/editor_shell.hpp"
+#include "src/editor/prefab_mode.hpp"
 
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_command.hpp"
@@ -293,7 +294,9 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("open", menu_item("&Open Scene...", "Ctrl+O", wish_icon("folder_open")))
       .add("sep", kSeparator)
       .add("save", menu_item("&Save Scene", "Ctrl+S", wish_icon("save")))
-      .add("save_as", menu_item("Save Scene &As...", "Ctrl+Shift+S"));
+      .add("save_as", menu_item("Save Scene &As...", "Ctrl+Shift+S"))
+      .add("sep2", kSeparator)
+      .add("close_prefab", menu_item("&Close Prefab", {}, genie_icon("prefab")));
 
   children_builder edit;
   edit.add("undo", menu_item("&Undo", "Ctrl+Z", wish_icon("undo")))
@@ -389,7 +392,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("frame", icon_button(genie_icon("frame"), "Frame Selected (F)"))
       .add("reset", icon_button(genie_icon("center"), "Reset Camera"))
       // Which layer the grid, pan/zoom and Create use
-      // (spec/24_camera_parallax/DESIGN.md section 6.3).
+      // (spec/25_camera_parallax/DESIGN.md section 6.3).
       .add("layer", "\"type\":\"Label\",\"text\":\"\"");
   std::string scene_name = lookup_registered_key_name(scene_name_.id).value_or(std::string{});
   children_builder scene_children;
@@ -489,6 +492,7 @@ void editor_shell::on_init() {
   bind("menu.file.open", action::open_scene);
   bind("menu.file.save", action::save_scene);
   bind("menu.file.save_as", action::save_scene_as);
+  bind("menu.file.close_prefab", action::close_prefab);
   bind("menu.edit.undo", action::undo);
   bind("menu.edit.redo", action::redo);
   bind("menu.edit.duplicate", action::duplicate);
@@ -641,6 +645,14 @@ void editor_shell::refresh_chrome(context& gs) {
   set("toolbar.undo", "tooltip"_key, std::string(undo.empty() ? "Undo (Ctrl+Z)" : "Undo " + undo + " (Ctrl+Z)"));
   set("toolbar.redo", "tooltip"_key, std::string(redo.empty() ? "Redo (Ctrl+Y)" : "Redo " + redo + " (Ctrl+Y)"));
 
+  // Prefab edit mode: Save writes the prefab; Close Prefab returns.
+  {
+    auto sc = gs.scene_manager ? gs.scene_manager->find(scene_name_) : nullptr;
+    const bool prefab_mode = sc && prefab_scene_path(*sc);
+    set("menu.file.close_prefab", "enabled"_key, prefab_mode);
+    set("menu.file.save", "label"_key, std::string(prefab_mode ? "&Save Prefab" : "&Save Scene"));
+  }
+
   const bool has_selection = em->current_selection().has_value();
   for (const char* p : {"menu.edit.duplicate", "menu.edit.delete", "menu.edit.rename", "menu.edit.frame"})
     set(p, "enabled"_key, has_selection);
@@ -765,6 +777,17 @@ void editor_shell::run(context& gs, const bound_action& a) {
     show_dialog(gs, /*save=*/false);
     break;
   case action::save_scene:
+    // In prefab edit mode, Save writes the prefab (spec/24_prefabs).
+    if (auto sc = gs.scene_manager ? gs.scene_manager->find(scene_name_) : nullptr; sc && prefab_scene_path(*sc)) {
+      try {
+        save_prefab_scene(gs, scene_name_);
+      } catch (const std::exception& e) {
+        log_error(kLogEditor, std::string("prefab save failed: ") + e.what());
+        if (auto status = element("menu.status"))
+          (*status)["text"_key] = std::string("Prefab save failed: ") + e.what();
+      }
+      break;
+    }
     if (scene_path_.empty())
       show_dialog(gs, /*save=*/true);
     else
@@ -772,6 +795,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::save_scene_as:
     show_dialog(gs, /*save=*/true);
+    break;
+  case action::close_prefab:
+    close_prefab_scene(gs, scene_name_);
     break;
   case action::undo:
     em->undo(gs);
@@ -955,7 +981,7 @@ void editor_shell::frame_selection(context& gs) {
   // coordinates, which draw at zoom * parallax_scale: fit that, and centre
   // the camera on them (all layers coincide at the camera centre). A
   // screen-space layer cannot be centred by the camera; only its zoom fits
-  // (spec/24_camera_parallax/DESIGN.md section 4).
+  // (spec/25_camera_parallax/DESIGN.md section 4).
   layer* lyr = nullptr;
   if (auto key = gs.editor_manager->active_layer(gs, scene_name_))
     lyr = resolve_layer(gs, scene_name_, *key);

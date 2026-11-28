@@ -8,6 +8,7 @@
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/prefab_links.hpp"
 #include "src/scene/scene.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
@@ -60,6 +61,20 @@ void evict_from_quad_tree(layer& owning_layer, object& obj) {
 /// @brief Marks @p obj dirty in its owning layer's quad-tree, so a raw field
 ///        write that moves/resizes it (e.g. a pose's "position") is seen by
 ///        the next spatial query. No-op if the object has no owning layer.
+/// @brief Whether edits record prefab overrides now (not during play).
+bool tracking_overrides(const context& ctx) {
+  return !(ctx.editor_manager && ctx.editor_manager->in_play_session());
+}
+
+/// @brief Refuse deleting/moving a node a prefab instance owns (DESIGN D5).
+bool refuse_locked(object& obj, const char* action) {
+  if (!is_locked_prefab_node(obj))
+    return false;
+  log_warning(kLogEditor, std::string("cannot ") + action + " '" + obj.get_as<std::string>("name"_key) +
+                              "': it belongs to a prefab instance (open the prefab or unpack the instance)");
+  return true;
+}
+
 void mark_object_dirty(object& obj) {
   auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
   if (ud && ud->owning_layer)
@@ -169,6 +184,8 @@ void remove_object_command::redo(context& ctx) {
   auto* obj = resolve_object(ctx, target_);
   if (!obj)
     return;
+  if (refuse_locked(*obj, "delete"))
+    return;
 
   // Deep clone before detaching, preserving "id", so undo() can restore
   // this exact object -- clone_ptr() only shallow-copies userdata, so the
@@ -254,6 +271,10 @@ void duplicate_object_command::redo(context& ctx) {
       return;
     }
     assign_fresh_ids(*copy);
+    // A copy of a node inside a prefab instance is an object the instance
+    // added, not a second prefab node (spec/24_prefabs/DESIGN.md D5).
+    if (is_locked_prefab_node(*src))
+      detach_prefab_ids(*copy);
     (*copy)["name"_key] = src->get_as<std::string>("name"_key, std::string{}) + " (1)";
     created_id_ = copy->id();
   }
@@ -326,6 +347,9 @@ void reparent_object_command::redo(context& ctx) {
   auto* old_lyr = resolve_layer(ctx, target_.scene_name, old_parent_layer_);
   if (!obj || !old_lyr)
     return;
+  refused_ = refuse_locked(*obj, "move");
+  if (refused_)
+    return;
   target_old_order_ = obj->get_as<int32_t>("sibling_order"_key, 0);
 
   evict_from_quad_tree(*old_lyr, *obj);
@@ -377,6 +401,8 @@ void reparent_object_command::redo(context& ctx) {
 }
 
 void reparent_object_command::undo(context& ctx) {
+  if (refused_)
+    return;
   auto* obj = resolve_object(ctx, target_);
   auto* new_lyr = resolve_layer(ctx, target_.scene_name, new_parent_layer_);
   if (!obj || !new_lyr)
@@ -443,6 +469,9 @@ void add_component_command::redo(context& ctx) {
   if (!created || !dynamic_cast<component*>(created.get()))
     return;
   obj->set_component(component_class_, std::move(created));
+  prefab_change_.reset();
+  if (tracking_overrides(ctx))
+    prefab_change_ = record_component_change(*obj, component_class_, /*added=*/true);
 }
 
 void add_component_command::undo(context& ctx) {
@@ -450,6 +479,9 @@ void add_component_command::undo(context& ctx) {
   if (!obj)
     return;
   obj->remove_component(component_class_);
+  if (prefab_change_)
+    undo_component_change(*prefab_change_);
+  prefab_change_.reset();
 }
 
 std::string add_component_command::description() const {
@@ -472,6 +504,9 @@ void remove_component_command::redo(context& ctx) {
   // before removing, so undo() restores the exact prior state.
   removed_clone_ = comp->clone_ptr();
   obj->remove_component(component_class_);
+  prefab_change_.reset();
+  if (tracking_overrides(ctx))
+    prefab_change_ = record_component_change(*obj, component_class_, /*added=*/false);
 }
 
 void remove_component_command::undo(context& ctx) {
@@ -481,6 +516,9 @@ void remove_component_command::undo(context& ctx) {
   if (!obj)
     return;
   obj->set_component(component_class_, removed_clone_);
+  if (prefab_change_)
+    undo_component_change(*prefab_change_);
+  prefab_change_.reset();
 }
 
 std::string remove_component_command::description() const {
@@ -510,6 +548,8 @@ void set_field_command::redo(context& ctx) {
   }
   (*target_dyn)[field_name_] = new_value_[field_name_];
   mark_object_dirty(*obj);
+  recorded_override_ = tracking_overrides(ctx) &&
+                       record_field_override(*obj, component_class_.value_or(key_t{0U}), field_name_);
 }
 
 void set_field_command::undo(context& ctx) {
@@ -526,6 +566,9 @@ void set_field_command::undo(context& ctx) {
   }
   (*target_dyn)[field_name_] = old_value_[field_name_];
   mark_object_dirty(*obj);
+  if (recorded_override_)
+    forget_field_override(*obj, component_class_.value_or(key_t{0U}), field_name_);
+  recorded_override_ = false;
 }
 
 std::string set_field_command::description() const {
@@ -754,6 +797,22 @@ std::string set_material_image_command::description() const {
 
 // ── call_method_command ──────────────────────────────────────────────────────
 
+namespace {
+
+/// @brief The field a `set_<field>` method of @p target writes, if @p target
+///        has a field of that name.
+std::optional<key_t> setter_field(const dynamic& target, key_t method) {
+  auto name = lookup_registered_key_name(method.id);
+  if (!name || name->rfind("set_", 0) != 0)
+    return std::nullopt;
+  key_t field_key{name->substr(4)};
+  if (!target.findField(field_key))
+    return std::nullopt;
+  return field_key;
+}
+
+} // namespace
+
 call_method_command::call_method_command(object_ref target, key_t redo_method, dynamic redo_params,
                                           key_t undo_method, dynamic undo_params,
                                           std::optional<key_t> component_class)
@@ -775,6 +834,12 @@ void call_method_command::redo(context& ctx) {
       return;
   }
   target_dyn->call(redo_method_, redo_params_);
+  // A "set_<field>" method (e.g. PoseComponent's set_position) changes
+  // that field: record it as a prefab override like a field write.
+  recorded_override_ = false;
+  if (tracking_overrides(ctx))
+    if (auto field_key = setter_field(*target_dyn, redo_method_))
+      recorded_override_ = record_field_override(*obj, component_class_.value_or(key_t{0U}), *field_key);
 }
 
 void call_method_command::undo(context& ctx) {
@@ -788,6 +853,10 @@ void call_method_command::undo(context& ctx) {
       return;
   }
   target_dyn->call(undo_method_, undo_params_);
+  if (recorded_override_)
+    if (auto field_key = setter_field(*target_dyn, redo_method_))
+      forget_field_override(*obj, component_class_.value_or(key_t{0U}), *field_key);
+  recorded_override_ = false;
 }
 
 std::string call_method_command::description() const {

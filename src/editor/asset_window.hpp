@@ -123,6 +123,9 @@ class asset_window : public wish::form {
   /// @brief Folder an entry is listed in: its parent directory, or for an
   ///        atlas image (`"<atlas>#<name>"`) the atlas itself, shown as a
   ///        virtual folder.
+  /// @brief Save the Hierarchy object a drop @p payload names as a new
+  ///        prefab in @p folder (spec/24_prefabs).
+  void create_prefab_from_drop(context& gs, const std::string& folder, const bison::dynamic& payload);
   static std::string folder_of(const std::string& relative_path);
   /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
   ///        fresh `__wish_id` (registered in both `ctx().objects` and

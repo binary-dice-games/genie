@@ -828,7 +828,7 @@ TEST_F(RenderViewportTest, NegativeSizeFillsTheWindowContentRegion) {
   sa.stop();
 }
 
-// ── Camera parallax (spec/24_camera_parallax/PLAN.md steps 4 and 7) ─────────
+// ── Camera parallax (spec/25_camera_parallax/PLAN.md steps 4 and 7) ─────────
 
 namespace {
 
