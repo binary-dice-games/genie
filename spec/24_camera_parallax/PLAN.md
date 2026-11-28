@@ -12,7 +12,7 @@ green. Steps 1-3 change no visible behavior; from step 4 on, a scene whose
 layers are all at distance 1 and not screen-space must still render, pick,
 snap and light exactly as before (DESIGN 8).
 
-## Step 1: `view_2d`
+## Step 1: `view_2d` [done]
 
 **Goal:** one tested projection type exists that every later step uses.
 
@@ -30,7 +30,7 @@ current inline `(world - camera) * zoom + size / 2 + origin`);
 `View2d.ForScaleHalvesMotionAtScaleHalf` (a camera move of `d` moves a point
 `d * zoom / 2` pixels); `View2d.FixedToCameraIgnoresCameraPosition`.
 
-## Step 2: Layer fields and methods
+## Step 2: Layer fields and methods [done, deviated: methods take scalar `x`/`y`/`camera_x`/`camera_y` params and return `{x, y}` / `{value}` dynamics, the convention of other genie methods; layer `"objects"` marked `Hidden` for the layer Inspector; the scripting test was not added (scripts have no handle to a `Layer` object yet), `Scriptable` still exposes the field and methods]
 
 **Goal:** layers carry `"camera_distance"`/`"screen_space"`, persist them,
 and expose the projection helpers through bison.
@@ -57,7 +57,7 @@ and expose the projection helpers through bison.
 `genie_scripting_tests` case: a script reads `camera_distance` and calls
 `layer_to_view`.
 
-## Step 3: Renderer refactor onto `view_2d` (no behavior change)
+## Step 3: Renderer refactor onto `view_2d` (no behavior change) [done, deviated: implemented in one pass with steps 4, 5 and 7, verified by the pre-existing suites passing unmodified; `gizmo_view` replaced by `view_2d` plus `to_im()`/`to_vec()`/`on_item()` helpers]
 
 **Goal:** every world/screen conversion in `genie_ui_renderer.cpp` goes
 through `view_2d`, with the base view for every layer.
@@ -80,7 +80,7 @@ through `view_2d`, with the base view for every layer.
 `tests/test_demo_lighting.cpp` pass unmodified. `grep` shows no remaining
 inline world-to-screen formula outside `view_2d.hpp`.
 
-## Step 4: Per-layer views in the render passes
+## Step 4: Per-layer views in the render passes [done; `ParticlesOnFarLayerUseLayerView` not added (no particle fixture in the deferred tests); added `LightOnScreenSpaceLayerFollowsTheCamera`]
 
 **Goal:** layers render with their own view in Forward and Deferred
 (DESIGN 4, 5 steps 2-4).
@@ -107,7 +107,7 @@ base rect but inside the far layer's rect is drawn);
 `RenderViewportDeferredTest.ParticlesOnFarLayerUseLayerView`;
 `RenderViewportDeferredTest.DistanceOneSceneUnchanged`.
 
-## Step 5: Per-layer overlays, picking and gizmo
+## Step 5: Per-layer overlays, picking and gizmo [done; picking/gizmo tests live in `GizmoTest`; the scripting pointer-event test was not added. Pointer events report the hovered object's layer coordinates]
 
 **Goal:** everything drawn or hit-tested for an object uses that object's
 layer view (DESIGN 5 steps 5-6).
@@ -131,7 +131,7 @@ layer view (DESIGN 5 steps 5-6).
 `RenderViewportTest.SelectionOutlineFollowsLayerView`;
 one scripting pointer-event case on a far layer.
 
-## Step 6: Editor active layer and layer editing
+## Step 6: Editor active layer and layer editing [done, deviated: the active-layer fallback prefers the first reference-plane layer (DESIGN 3.3 updated); layer row labels show parallax and the active marker; added `ActiveLayerFallbackPrefersReferencePlaneLayer`, `LayerRowLabelShowsParallaxAndActiveMarker`]
 
 **Goal:** the editor has an active layer and layers are selectable and
 editable with undo (DESIGN 3.3, 7.3).
@@ -161,7 +161,7 @@ editable with undo (DESIGN 3.3, 7.3).
 `InspectorWindow.ShowsLayerFieldsForSelectedLayer`;
 `InspectorWindow.EditingCameraDistanceRecordsUndoableCommand`.
 
-## Step 7: Active-layer grid, pan/zoom and framing
+## Step 7: Active-layer grid, pan/zoom and framing [done; Frame Selected test is `EditorShell.FrameSelectedOnFarLayerFitsItsOnScreenSize`]
 
 **Goal:** the grid, camera interaction and Frame Selected follow the active
 layer (DESIGN 5, 6.3).
@@ -183,7 +183,7 @@ layer (DESIGN 5, 6.3).
 `EditorShell.SceneBarShowsActiveLayerDistance`;
 one Frame Selected case on a far layer.
 
-## Step 8: Demo, docs and real-app verification
+## Step 8: Demo, docs and real-app verification [done, deviated: verified by hand-driven screenshots of the native `web_deferred` editor (Node Playwright: a 150 px pan moved `L` 150 px, `Far` 50 px, `Near` 250 px, `Hud` 0 px; grid cells follow the active layer); no committed e2e test, `sdl3_gpu`/`sdl3_gl` and the `wasm` preset not run here (no GPU device or emsdk in this environment); `docs/scripting.md` needed no change; the demo's object count, which was already off by one text object, is now exact]
 
 **Goal:** parallax is visible in the demo, verified in the running app, and
 documented.

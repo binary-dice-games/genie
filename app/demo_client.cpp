@@ -142,13 +142,13 @@ constexpr parallax_quad kFarQuads[] = {
 // "Near": two foreground props at camera distance 0.6 -- they move faster
 // than the gameplay layer. Kept off the quads the lighting tests sample.
 constexpr parallax_quad kNearQuads[] = {
-    {"NearPropLeft", "BinaryDice", -420.0f, 330.0f, 80.0f, 0.05f},
-    {"NearPropRight", "BinaryDice", 420.0f, 330.0f, 80.0f, 0.05f},
+    {"NearPropLeft", "BinaryDice", -200.0f, 100.0f, 60.0f, 0.05f},
+    {"NearPropRight", "BinaryDice", 200.0f, 100.0f, 60.0f, 0.05f},
 };
 
 // "Hud": a screen-space logo that never moves with the camera.
 constexpr parallax_quad kHudQuads[] = {
-    {"HudLogo", "Genie", -290.0f, -210.0f, 64.0f, 0.01f},
+    {"HudLogo", "Genie", -300.0f, -140.0f, 48.0f, 0.01f},
 };
 
 // One demo Text object.
