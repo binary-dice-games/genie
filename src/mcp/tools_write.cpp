@@ -14,6 +14,7 @@
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/prefab_links.hpp"
 #include "src/server/genie_context.hpp"
 
 #include "src/rmi/shared/ids.hpp"
@@ -368,6 +369,9 @@ json reparent_object(tool_context& tc, const json& a) {
   auto loc = locate_object(tc.ctx, ref);
   if (!loc)
     throw tool_error("not_found", "object is not in the scene");
+  if (is_locked_prefab_node(require_object(tc, ref)))
+    throw tool_error("wrong_state", "the object belongs to a prefab instance and cannot be moved",
+                     "unpack the instance (unpack_prefab) or edit the prefab");
   std::optional<object_ref> new_parent;
   key_t new_layer = loc->layer_key;
   if (a.contains("new_parent") && !a["new_parent"].is_null()) {
@@ -392,6 +396,11 @@ json delete_objects(tool_context& tc, const json& a) {
   std::vector<object_ref> refs;
   for (const auto& o : a["objects"])
     refs.push_back(parse_object_ref(tc, o, sc));
+  for (const auto& r : refs)
+    if (is_locked_prefab_node(require_object(tc, r)))
+      throw tool_error("wrong_state", "object " + std::to_string(r.object_id.id) +
+                           " belongs to a prefab instance and cannot be deleted",
+                       "unpack the instance (unpack_prefab) or edit the prefab");
   // Decide up front which objects an ancestor in the list already covers:
   // once that ancestor is removed it can no longer be resolved.
   std::vector<bool> covered(refs.size(), false);
@@ -667,6 +676,7 @@ void register_write_tools(tool_registry& reg) {
       {{"scene", {{"type", "string"}}}}, {"scene"}, S, "", unload_scene, true);
 
   register_batch_tool(reg);
+  register_prefab_tools(reg);
 }
 
 } // namespace bdg::genie::mcp

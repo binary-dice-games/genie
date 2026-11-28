@@ -1,6 +1,9 @@
 # 24_prefabs — reusable object prefabs with linked instances
 
-**Status:** design. Implementation steps: [PLAN.md](PLAN.md).
+**Status:** implemented (see [PLAN.md](PLAN.md)), except the Inspector's
+per-field override markers, which wait on a wish change (section 10).
+Sections below describe the design as built; section 11 lists where the
+build differs from the first draft. User guide: [docs/prefabs.md](../../docs/prefabs.md).
 
 ## 1. Purpose and scope
 
@@ -312,55 +315,74 @@ a warning is logged (goal 1).
 ### 7.1 Override tracking in existing commands
 
 `set_field_command`, `call_method_command`, `add_component_command` and
-`remove_component_command` call `prefab_tracking::note_*()` after
-`redo()`: if the target object is a prefab node (or a component of one) of
-an instance, the matching record is added to the outermost instance's
-lists. Each command remembers whether it added the record; `undo()`
-removes only that one. `call_method_command` gains an optional list of
-touched fields (the `PoseComponent` setters touch `position`, `rotation`
-or `scale`), so a gizmo drag records the right override.
-`remove_object_command` and `reparent_object_command` refuse a prefab
-node of an instance (non-root) with a logged explanation; the Hierarchy
-greys out those drag/delete actions.
+`remove_component_command` call `src/scene/prefab_links.hpp`'s
+`record_field_override()` / `record_component_change()` after `redo()`: if
+the target object is a prefab node (or a component of one) of an instance,
+the matching record is added to the outermost instance's lists. Each
+command remembers whether it added the record; `undo()` removes only that
+one. `call_method_command` treats a `set_<field>` method of a target that
+has a field `<field>` (e.g. `PoseComponent::set_position`) as a write of
+that field, so a gizmo drag records the right override with no extra
+parameter. `remove_object_command` and `reparent_object_command` refuse a
+prefab node of an instance (non-root) with a logged explanation; the
+Hierarchy offers no Delete and no drag on those rows, and the MCP tools
+answer `wrong_state`. `duplicate_object_command` (and script `clone()`) of
+such a node clears the copy's `"prefab_node"`s (`detach_prefab_ids()`), so
+the copy is an added object.
 
-Edits never record overrides while playing (play mode restores the
-snapshot anyway) or inside prefab edit mode for the edited prefab's own
-nodes (they are the prefab's content, not overrides).
+Edits never record overrides while playing (`editor_manager::
+in_play_session()`: play mode restores the snapshot anyway). In prefab
+edit mode the edited prefab's own root is not an instance, so its nodes
+record nothing; only nested instances inside it do, which is what the
+prefab should store.
 
 ### 7.2 Commands
 
-| Command | redo | undo |
-|---|---|---|
-| `instantiate_prefab_command` | `prefab_manager::instantiate`, caches the created subtree like `create_object_command` | removes it |
-| `create_prefab_command` | writes the file, converts the object | restores the previous file content (or deletes the new file), unconverts the object |
-| `apply_prefab_command` | remembers the old file text and the applied records, applies | writes the old text back, restores the records, syncs |
-| `revert_prefab_command` | remembers the reverted records and values, reverts | restores them |
-| `unpack_prefab_command` | remembers the component and node ids, unpacks | restores them |
+`src/editor/prefab_commands.*`. `instantiate_prefab_command` creates the
+instance on its first redo and re-inserts the same objects on later redos,
+like `create_object_command`. The other four share
+`prefab_snapshot_command`: the first redo snapshots the instance's subtree
+(a deep clone) and its prefab file's bytes, runs the manager call, and
+snapshots both again. Undo and later redos write the matching bytes back
+(or delete a file that did not exist), restore the subtree **in place**
+with `restore_subtree()` (objects matched by id, so live objects keep
+their identity, D8), and `sync_all()` so other instances follow the
+restored file. A failed manager call (e.g. an existing file without
+overwrite) leaves the scene as it was, sets `error()`, and makes the
+command a no-op on later redo/undo.
 
 File writes in these commands are the one place undo touches disk; the
 command keeps the exact old bytes so undo is exact.
 
 ### 7.3 UI
 
-- **Assets:** `.prefab` files get a prefab icon. Dragging one onto the
-  Scene view or Hierarchy instantiates it at the drop point or under the
-  drop row. Dragging a Hierarchy row onto the Assets panel creates a
-  prefab in the shown folder. Double-click opens prefab edit mode.
-- **Hierarchy:** instance roots and their prefab nodes use a prefab icon
-  tint; added objects show a `+` badge. The context menu on an instance
-  adds Open Prefab, Select Prefab Asset, Apply All, Revert All, Unpack,
-  Unpack Completely.
-- **Inspector:** an instance root shows a prefab bar (path, Open, Select,
-  Overrides menu with Apply All/Revert All). Overridden fields and added
-  components carry a marker, with Revert and Apply in the field's and
-  component header's context menu.
+- **Assets:** `.prefab` files get the `prefab` icon (Material Symbols
+  `deployed_code`) and drag as `"PrefabAsset|<path>"`. Dragging a Hierarchy
+  row onto a folder in the folder tree saves it as `<folder>/<name>.prefab`
+  (`unique_prefab_path()`); picking a `.prefab` shows an **Open Prefab**
+  button in the Inspector.
+- **Hierarchy:** instance roots use the prefab icon and a tooltip naming
+  the prefab; prefab nodes have a tooltip and no drag. The context menu of
+  a row in an instance has a **Prefab** submenu (Open Prefab, Apply All
+  Overrides, Revert All Overrides, and on the root Unpack / Unpack
+  Completely) and no Delete on prefab nodes; any other row has **Create
+  Prefab** (`prefabs/<name>.prefab`). Dropping a `.prefab` on the scene's
+  root row instantiates it at the top of the first layer.
+- **Inspector:** any object of an instance shows a **Prefab** section
+  (prefab path, override counts, Open / Apply All / Revert All / Unpack)
+  in place of the `PrefabInstanceComponent` section. The class is `Hidden`,
+  so it is never offered by Add Component (`classes_by_category()` skips
+  classes whose class field is `Hidden`).
 - **Create menu:** a "Prefabs" category (section 5.3).
-- **Prefab edit mode:** opening a prefab loads `expand(P)` into an
-  isolated scene `"Prefab: <path>"` (one layer, the root at the origin)
-  and retargets the shell to it, with a breadcrumb bar and Save/Close.
-  Save serializes the root back to the file (keeping `"prefab_node"`s,
-  assigning new ones to new objects) and syncs every loaded instance.
-  Undo history is cleared on enter and exit, like scene load.
+- **Prefab edit mode** (`src/editor/prefab_mode.*`): opening a prefab
+  loads `expand(P)` into an isolated scene `"Prefab: <path>"` (one layer
+  `"Prefab"`) that records its path and the scene to return to, and makes
+  it the editor's active scene (the EditorShell follows it). **File → Save
+  Prefab** (Ctrl+S; the Save item is relabeled) serializes the root back to
+  the file (keeping `"prefab_node"`s, assigning new ones to new objects,
+  refusing cycles) and syncs every loaded instance; **File → Close Prefab**
+  unloads the scene and returns. Undo history is cleared on open and close,
+  like a scene load; opening is refused while playing.
 
 ## 8. Design decisions
 
@@ -464,3 +486,27 @@ command keeps the exact old bytes so undo is exact.
 - **Depended on by:** future level-streaming and spawning features can
   build on `instantiate`; `spec/09_editor/DESIGN.md`'s "future prefab
   link" note is this project.
+
+## 11. Deviations from the first draft
+
+- **Value codec** (step 1): prefabs use their own exact codec
+  (`src/scene/field_codec.*`) instead of moving MCP's `field_json`, which
+  validates agent input and writes lossy summaries. Unknown fields of a
+  known class are kept on load (lossless) rather than dropped; unknown
+  classes are still skipped (components) or fall back to `Object` (objects).
+- **Ownership** (section 6.1): `"synced_nodes"` was added once nesting
+  showed that ownership cannot be inferred from `"prefab_node"` alone.
+- **Variants** are deferred (D11); the expand cache too (D12).
+- **Override tracking** derives touched fields from `set_<field>` method
+  names instead of a per-command list (section 7.1).
+- **Prefab commands** share one snapshot-and-restore mechanism instead of
+  per-command bookkeeping (section 7.2).
+- **UI scope:** a `.prefab` is instantiated by dropping it on the
+  Hierarchy's scene root (or from the Create menu), not on the Scene view or
+  an arbitrary row: wish elements take one `drop_type`, rows already take
+  Hierarchy drags, and the Viewport has no drop target. There is no "Select
+  Prefab Asset" entry, no `+` badge on added objects and no breadcrumb bar;
+  edit mode is driven from the File menu. The Inspector's per-field
+  override markers and per-field Revert/Apply need a wish
+  `object_inspector` hook (section 10) and are not built yet.
+

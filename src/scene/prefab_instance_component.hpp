@@ -60,11 +60,13 @@ enum class override_kind { field, added_component, removed_component };
  */
 class prefab_instance_component : public component {
  public:
-  explicit prefab_instance_component(bison::dynamic&& base) : component(std::move(base)) {}
+  explicit prefab_instance_component(bison::dynamic&& base)
+      : component(std::move(base)) {}
 
   /// @brief Keeps the concrete type through `clone_ptr()` (see `component`).
   bison::dynamic_ptr clone_ptr() const override {
-    bison::dynamic_ptr result{std::make_shared<prefab_instance_component>(bison::dynamic{})};
+    bison::dynamic_ptr result{
+        std::make_shared<prefab_instance_component>(bison::dynamic{})};
     clone_into(*result);
     return result;
   }
@@ -76,7 +78,9 @@ class prefab_instance_component : public component {
   std::vector<override_record> records(override_kind kind) const;
 
   /// @brief Replace one list.
-  void set_records(override_kind kind, const std::vector<override_record>& records);
+  void set_records(
+      override_kind kind,
+      const std::vector<override_record>& records);
 
   /// @brief Whether @p r is in the list.
   bool has_record(override_kind kind, const override_record& r) const;
@@ -98,7 +102,9 @@ class prefab_instance_component : public component {
 std::string format_override_record(const override_record& r, bool with_field);
 
 /// @brief Parse one list line. @return nullopt if malformed.
-std::optional<override_record> parse_override_record(const std::string& line, bool with_field);
+std::optional<override_record> parse_override_record(
+    const std::string& line,
+    bool with_field);
 
 /// @brief The instance component on @p obj, or null.
 prefab_instance_component* find_prefab_instance(const object& obj);

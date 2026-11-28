@@ -62,9 +62,13 @@ class PrefabUiTest : public test::GenieSessionTest {
     ctx_->editor_manager->set_active_scene("Demo"_key);
 
     auto root = genie::object::create("Enemy");
-    root->set_component("PoseComponent"_key, dynamic::create_instance("genie"_key, "PoseComponent"_key));
+    root->set_component(
+        "PoseComponent"_key,
+        dynamic::create_instance("genie"_key, "PoseComponent"_key));
     auto weapon = genie::object::create("Weapon");
-    weapon->set_component("PoseComponent"_key, dynamic::create_instance("genie"_key, "PoseComponent"_key));
+    weapon->set_component(
+        "PoseComponent"_key,
+        dynamic::create_instance("genie"_key, "PoseComponent"_key));
     root->add_child("Weapon"_key, as_ptr(weapon));
     enemy_ = root.get();
     layer_l().add_object("Enemy"_key, as_ptr(root));
@@ -78,7 +82,8 @@ class PrefabUiTest : public test::GenieSessionTest {
   }
 
   void open_form(const char* klass, const std::string& scene = {}) {
-    proxy_.emplace(client_->instantiate("genie"_key, bison::key_t{klass}).get());
+    proxy_.emplace(
+        client_->instantiate("genie"_key, bison::key_t{klass}).get());
     ASSERT_TRUE(proxy_->valid());
     root_ = test::find_form_root(ctx_->ui_objects);
     ASSERT_FALSE(root_.empty());
@@ -94,23 +99,31 @@ class PrefabUiTest : public test::GenieSessionTest {
   }
   genie::layer& layer_l() {
     auto* layers = demo().findField<dynamic_ptr>("layers"_key);
-    return static_cast<genie::layer&>(*(*layers)->findField<dynamic_ptr>("L"_key)->get());
+    return static_cast<genie::layer&>(
+        *(*layers)->findField<dynamic_ptr>("L"_key)->get());
   }
   wish::ui_element_ptr element(const std::string& path) const {
     auto it = ctx_->ui_objects.find(root_ + "." + path);
     return it != ctx_->ui_objects.end() ? it->second : wish::ui_element_ptr{};
   }
-  void fire(const std::string& path, bison::key_t event_name, dynamic payload = dynamic{}) {
+  void fire(
+      const std::string& path,
+      bison::key_t event_name,
+      dynamic payload = dynamic{}) {
     auto e = element(path);
     ASSERT_TRUE(e) << path;
     auto h = ctx_->top_level_handlers.find(root_);
     ASSERT_NE(h, ctx_->top_level_handlers.end());
-    h->second->on_event((*e)["__wish_id"_key].as<bison::key_t>(), event_name, std::move(payload));
+    h->second->on_event(
+        (*e)["__wish_id"_key].as<bison::key_t>(),
+        event_name,
+        std::move(payload));
   }
   /// Row index of the Hierarchy row labeled @p label, or -1.
   int row_of(const std::string& label) const {
     for (int i = 0; i < 64; ++i)
-      if (auto e = element("vbox.tree.rows." + std::to_string(i)); e && e->get_as<std::string>("label"_key) == label)
+      if (auto e = element("vbox.tree.rows." + std::to_string(i));
+          e && e->get_as<std::string>("label"_key) == label)
         return i;
     return -1;
   }
@@ -136,15 +149,22 @@ TEST_F(PrefabUiTest, HierarchyMarksInstancesAndLocksPrefabNodes) {
   ASSERT_GE(enemy_row, 0);
   ASSERT_GE(weapon_row, 0);
   auto enemy = element("vbox.tree.rows." + std::to_string(enemy_row));
-  EXPECT_EQ(enemy->get_as<std::string>("icon"_key), genie::genie_icon("prefab"));
-  EXPECT_EQ(enemy->get_as<std::string>("tooltip"_key), "Prefab instance: enemy.prefab");
+  EXPECT_EQ(
+      enemy->get_as<std::string>("icon"_key), genie::genie_icon("prefab"));
+  EXPECT_EQ(
+      enemy->get_as<std::string>("tooltip"_key),
+      "Prefab instance: enemy.prefab");
   auto weapon = element("vbox.tree.rows." + std::to_string(weapon_row));
-  EXPECT_EQ(weapon->get_as<std::string>("drag_type"_key, std::string{}), "") << "a prefab node cannot be dragged";
-  const std::string wmenu = "vbox.tree.rows." + std::to_string(weapon_row) + ".menu.";
+  EXPECT_EQ(weapon->get_as<std::string>("drag_type"_key, std::string{}), "")
+      << "a prefab node cannot be dragged";
+  const std::string wmenu =
+      "vbox.tree.rows." + std::to_string(weapon_row) + ".menu.";
   EXPECT_FALSE(element(wmenu + "delete")) << "no Delete on a prefab node";
   EXPECT_TRUE(element(wmenu + "prefab.apply"));
-  EXPECT_FALSE(element(wmenu + "prefab.unpack")) << "unpack only on the instance root";
-  EXPECT_TRUE(element("vbox.tree.rows." + std::to_string(enemy_row) + ".menu.prefab.unpack"));
+  EXPECT_FALSE(element(wmenu + "prefab.unpack"))
+      << "unpack only on the instance root";
+  EXPECT_TRUE(element(
+      "vbox.tree.rows." + std::to_string(enemy_row) + ".menu.prefab.unpack"));
 }
 
 TEST_F(PrefabUiTest, HierarchyCreatePrefabSavesAndLinks) {
@@ -155,11 +175,14 @@ TEST_F(PrefabUiTest, HierarchyCreatePrefabSavesAndLinks) {
   open_form("HierarchyWindow", "Demo");
   const int row = row_of("Crate");
   ASSERT_GE(row, 0);
-  fire("vbox.tree.rows." + std::to_string(row) + ".menu.create_prefab", "clicked"_key);
+  fire(
+      "vbox.tree.rows." + std::to_string(row) + ".menu.create_prefab",
+      "clicked"_key);
   auto* pic = genie::find_prefab_instance(*raw);
   ASSERT_NE(pic, nullptr);
   EXPECT_EQ(pic->prefab_path(), "prefabs/Crate.prefab");
-  EXPECT_TRUE(ctx_->prefab_manager->read_file("prefabs/Crate.prefab").has_value());
+  EXPECT_TRUE(
+      ctx_->prefab_manager->read_file("prefabs/Crate.prefab").has_value());
 }
 
 TEST_F(PrefabUiTest, DroppingAPrefabOnTheSceneRootInstantiatesIt) {
@@ -180,7 +203,10 @@ TEST_F(PrefabUiTest, DroppingAPrefabOnTheSceneRootInstantiatesIt) {
 
 TEST_F(PrefabUiTest, HierarchyUnpackRemovesTheLink) {
   open_form("HierarchyWindow", "Demo");
-  fire("vbox.tree.rows." + std::to_string(row_of("Enemy")) + ".menu.prefab.unpack", "clicked"_key);
+  fire(
+      "vbox.tree.rows." + std::to_string(row_of("Enemy")) +
+          ".menu.prefab.unpack",
+      "clicked"_key);
   EXPECT_EQ(genie::find_prefab_instance(*enemy_), nullptr);
 }
 
@@ -188,7 +214,8 @@ TEST_F(PrefabUiTest, HierarchyUnpackRemovesTheLink) {
 
 TEST_F(PrefabUiTest, InspectorShowsPrefabSectionAndApplies) {
   open_form("InspectorWindow");
-  auto b = ctx_->prefab_manager->instantiate_prefab("enemy.prefab", "Demo"_key, std::nullopt, nullptr, "B", std::nullopt);
+  auto b = ctx_->prefab_manager->instantiate_prefab(
+      "enemy.prefab", "Demo"_key, std::nullopt, nullptr, "B", std::nullopt);
   auto* wb = child_named(*b, "Weapon");
   (*wb->find_component("PoseComponent"_key))["rotation"_key] = 3.0f;
   genie::record_field_override(*wb, "PoseComponent"_key, "rotation"_key);
@@ -196,10 +223,16 @@ TEST_F(PrefabUiTest, InspectorShowsPrefabSectionAndApplies) {
   fire("vbox.header", "noop"_key); // pump the selection event
   auto summary = element("vbox.sections.prefab.summary");
   ASSERT_TRUE(summary);
-  EXPECT_EQ(summary->get_as<std::string>("text"_key), "1 overridden field(s), 0 component change(s)");
+  EXPECT_EQ(
+      summary->get_as<std::string>("text"_key),
+      "1 overridden field(s), 0 component change(s)");
   EXPECT_TRUE(element("vbox.sections.prefab.buttons.unpack"));
   fire("vbox.sections.prefab.buttons.apply", "clicked"_key);
-  EXPECT_FLOAT_EQ(child_named(*enemy_, "Weapon")->find_component("PoseComponent"_key)->get_as<float>("rotation"_key), 3.0f);
+  EXPECT_FLOAT_EQ(
+      child_named(*enemy_, "Weapon")
+          ->find_component("PoseComponent"_key)
+          ->get_as<float>("rotation"_key),
+      3.0f);
 }
 
 // ── Assets panel ─────────────────────────────────────────────────────────────
@@ -222,18 +255,21 @@ TEST_F(PrefabUiTest, DroppingAHierarchyRowOnAnAssetFolderCreatesAPrefab) {
 
 TEST_F(PrefabUiTest, CreateMenuListsPrefabsAndInstantiatesThem) {
   std::optional<genie::create_choice> found;
-  for (auto& [category, list] : genie::object_create_choices(ctx_->resource_dir))
+  for (auto& [category, list] :
+       genie::object_create_choices(ctx_->resource_dir))
     for (auto& c : list)
       if (category == "Prefabs" && c.tmpl.prefab == "enemy.prefab")
         found = c;
   ASSERT_TRUE(found);
-  auto ref = genie::instantiate_object_template(*ctx_, found->tmpl, "Demo"_key, "L"_key, std::nullopt);
+  auto ref = genie::instantiate_object_template(
+      *ctx_, found->tmpl, "Demo"_key, "L"_key, std::nullopt);
   ASSERT_TRUE(ref);
   auto* inst = genie::resolve_object(*ctx_, *ref);
   ASSERT_NE(inst, nullptr);
   EXPECT_NE(genie::find_prefab_instance(*inst), nullptr);
 
-  auto parsed = genie::parse_object_templates(R"({"templates": [{"name": "E", "prefab": "enemy.prefab"}]})");
+  auto parsed = genie::parse_object_templates(
+      R"({"templates": [{"name": "E", "prefab": "enemy.prefab"}]})");
   ASSERT_EQ(parsed.size(), 1U);
   EXPECT_EQ(parsed[0].prefab, "enemy.prefab");
 }
@@ -255,14 +291,21 @@ TEST_F(PrefabUiTest, EditModeSaveUpdatesInstancesAndCloseReturns) {
     });
   });
   ASSERT_NE(root, nullptr);
-  EXPECT_EQ(genie::find_prefab_instance(*root), nullptr) << "the prefab's own content, not an instance";
-  (*child_named(*root, "Weapon")->find_component("PoseComponent"_key))["rotation"_key] = 1.25f;
+  EXPECT_EQ(genie::find_prefab_instance(*root), nullptr)
+      << "the prefab's own content, not an instance";
+  (*child_named(*root, "Weapon")
+        ->find_component("PoseComponent"_key))["rotation"_key] = 1.25f;
   root->add_child("Gem"_key, as_ptr(genie::object::create("Gem")));
   sc->reindex_objects();
   genie::save_prefab_scene(*ctx_, name);
 
-  EXPECT_FLOAT_EQ(child_named(*enemy_, "Weapon")->find_component("PoseComponent"_key)->get_as<float>("rotation"_key), 1.25f);
-  ASSERT_NE(child_named(*enemy_, "Gem"), nullptr) << "a new object reaches instances";
+  EXPECT_FLOAT_EQ(
+      child_named(*enemy_, "Weapon")
+          ->find_component("PoseComponent"_key)
+          ->get_as<float>("rotation"_key),
+      1.25f);
+  ASSERT_NE(child_named(*enemy_, "Gem"), nullptr)
+      << "a new object reaches instances";
   EXPECT_TRUE(genie::is_locked_prefab_node(*child_named(*enemy_, "Gem")));
 
   genie::close_prefab_scene(*ctx_, name);
@@ -271,7 +314,8 @@ TEST_F(PrefabUiTest, EditModeSaveUpdatesInstancesAndCloseReturns) {
 }
 
 TEST_F(PrefabUiTest, EditModeCloseWithoutSaveLeavesTheFile) {
-  const std::string before = ctx_->prefab_manager->read_file("enemy.prefab").value();
+  const std::string before =
+      ctx_->prefab_manager->read_file("enemy.prefab").value();
   const auto name = genie::open_prefab_scene(*ctx_, "enemy.prefab");
   genie::close_prefab_scene(*ctx_, name);
   EXPECT_EQ(ctx_->prefab_manager->read_file("enemy.prefab").value(), before);
@@ -280,5 +324,6 @@ TEST_F(PrefabUiTest, EditModeCloseWithoutSaveLeavesTheFile) {
 TEST_F(PrefabUiTest, EditModeIsRefusedDuringPlay) {
   ctx_->editor_manager->enter_edit_mode(*ctx_);
   ctx_->editor_manager->play(*ctx_);
-  EXPECT_THROW(genie::open_prefab_scene(*ctx_, "enemy.prefab"), std::runtime_error);
+  EXPECT_THROW(
+      genie::open_prefab_scene(*ctx_, "enemy.prefab"), std::runtime_error);
 }

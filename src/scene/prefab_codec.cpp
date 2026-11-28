@@ -27,8 +27,9 @@ dynamic_ptr find_proto(bison::key_t klass) {
 }
 
 bool is_structural(bison::key_t k) {
-  return k == dynamic::CLASS || k == dynamic::PARENT || k == dynamic::NAMESPACE || k == "components"_key ||
-         k == "children"_key || k == "id"_key;
+  return k == dynamic::CLASS || k == dynamic::PARENT ||
+      k == dynamic::NAMESPACE || k == "components"_key || k == "children"_key ||
+      k == "id"_key;
 }
 
 bison::key_t class_of(const dynamic& d) {
@@ -85,7 +86,9 @@ json object_json(const object& obj) {
       c["fields"] = fields_json(comp, ck);
       sorted.emplace_back(codec_key_name(key), std::move(c));
     });
-    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
+      return a.first < b.first;
+    });
     for (auto& [n, c] : sorted)
       comps.push_back(std::move(c));
   }
@@ -102,7 +105,10 @@ json object_json(const object& obj) {
     (*ch)->forEachChild<object>([&](bison::key_t key, object& child) {
       json c = object_json(child);
       c["key"] = codec_key_name(key);
-      sorted.push_back({child.get_as<int32_t>("sibling_order"_key, 0), codec_key_name(key), std::move(c)});
+      sorted.push_back(
+          {child.get_as<int32_t>("sibling_order"_key, 0),
+           codec_key_name(key),
+           std::move(c)});
     });
     std::sort(sorted.begin(), sorted.end(), [](const entry& a, const entry& b) {
       return a.order != b.order ? a.order < b.order : a.key < b.key;
@@ -117,18 +123,23 @@ json object_json(const object& obj) {
 std::shared_ptr<object> read_object(const json& node) {
   if (!node.is_object())
     throw std::runtime_error("prefab: an object node must be a JSON object");
-  bison::key_t klass = codec_parse_key(node.value("class", std::string{"Object"}));
+  bison::key_t klass =
+      codec_parse_key(node.value("class", std::string{"Object"}));
   std::shared_ptr<object> obj;
   if (auto inst = dynamic::create_instance(kNs, klass))
     obj = std::dynamic_pointer_cast<object>(std::shared_ptr<dynamic>(inst));
   if (!obj) {
-    log_warning(kLogScene, "prefab: unknown object class '" + codec_key_name(klass) + "', using Object");
+    log_warning(
+        kLogScene,
+        "prefab: unknown object class '" + codec_key_name(klass) +
+            "', using Object");
     klass = "Object"_key;
     obj = dynamic::instantiate<object>(kNs, klass);
   }
   read_fields(*obj, klass, node);
   if (auto n = node.find("node"); n != node.end())
-    (*obj)["prefab_node"_key] = value_to_field(*n, class_field_proto(klass, "prefab_node"_key));
+    (*obj)["prefab_node"_key] =
+        value_to_field(*n, class_field_proto(klass, "prefab_node"_key));
   (*obj)["id"_key] = bison::key_t{0U};
 
   if (auto cs = node.find("components"); cs != node.end() && cs->is_array()) {
@@ -138,20 +149,29 @@ std::shared_ptr<object> read_object(const json& node) {
       // create_instance() hands back a plain dynamic for an unregistered
       // class rather than null, so check that the class really exists.
       if (!inst || !dynamic_cast<component*>(inst.get())) {
-        log_warning(kLogScene, "prefab: skipping unknown component class '" + codec_key_name(ck) + "'");
+        log_warning(
+            kLogScene,
+            "prefab: skipping unknown component class '" + codec_key_name(ck) +
+                "'");
         continue;
       }
       read_fields(*inst, ck, c);
-      const bison::key_t key = c.contains("key") ? codec_parse_key(c["key"].get<std::string>()) : ck;
+      const bison::key_t key =
+          c.contains("key") ? codec_parse_key(c["key"].get<std::string>()) : ck;
       obj->set_component(key, dynamic_ptr{std::shared_ptr<dynamic>(inst)});
     }
   }
   if (auto ch = node.find("children"); ch != node.end() && ch->is_array()) {
     for (const auto& c : *ch) {
       auto child = read_object(c);
-      const bison::key_t key = c.contains("key") ? codec_parse_key(c["key"].get<std::string>())
-                                                 : bison::key_t{child->get_as<std::string>("name"_key)};
-      set_collection_entry(*obj, "children"_key, key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+      const bison::key_t key = c.contains("key")
+          ? codec_parse_key(c["key"].get<std::string>())
+          : bison::key_t{child->get_as<std::string>("name"_key)};
+      set_collection_entry(
+          *obj,
+          "children"_key,
+          key,
+          dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
     }
   }
   return obj;
@@ -183,9 +203,12 @@ std::string to_prefab_text(const object& root) {
 }
 
 std::shared_ptr<object> from_prefab_json(const json& doc) {
-  if (!doc.is_object() || !doc.contains("genie_prefab") || !doc.contains("root"))
-    throw std::runtime_error("prefab: not a prefab document (missing \"genie_prefab\" or \"root\")");
-  if (!doc["genie_prefab"].is_number_integer() || doc["genie_prefab"].get<int>() > kPrefabFormatVersion)
+  if (!doc.is_object() || !doc.contains("genie_prefab") ||
+      !doc.contains("root"))
+    throw std::runtime_error(
+        "prefab: not a prefab document (missing \"genie_prefab\" or \"root\")");
+  if (!doc["genie_prefab"].is_number_integer() ||
+      doc["genie_prefab"].get<int>() > kPrefabFormatVersion)
     throw std::runtime_error("prefab: unsupported format version");
   auto root = read_object(doc["root"]);
   link_parents(*root);
@@ -197,7 +220,8 @@ std::shared_ptr<object> from_prefab_text(const std::string& text) {
   try {
     doc = json::parse(text);
   } catch (const std::exception& e) {
-    throw std::runtime_error(std::string("prefab: malformed JSON: ") + e.what());
+    throw std::runtime_error(
+        std::string("prefab: malformed JSON: ") + e.what());
   }
   return from_prefab_json(doc);
 }

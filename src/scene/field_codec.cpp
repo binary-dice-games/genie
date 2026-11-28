@@ -15,7 +15,8 @@ using namespace bdg::bison;
 
 namespace {
 
-constexpr const char* kB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+constexpr const char* kB64 =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// @brief Whether the field holds the same variant alternative as @p proto.
 bool same_type(const field& value, const field* proto) {
@@ -100,7 +101,8 @@ field value_to_field(const json& value, const field* proto) {
         buffer_deserializer deser{bytes};
         return field::deserialize(deser);
       } catch (const std::exception& e) {
-        throw std::runtime_error(std::string("field_codec: corrupt $bison value: ") + e.what());
+        throw std::runtime_error(
+            std::string("field_codec: corrupt $bison value: ") + e.what());
       }
     }
     if (auto it = value.find("$key"); it != value.end() && it->is_string())

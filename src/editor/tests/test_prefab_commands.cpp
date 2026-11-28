@@ -53,15 +53,26 @@ struct PrefabCommandsTest : public test::GenieSessionTest {
 
     // "Enemy" with child "Weapon", saved as enemy.prefab; instance "A".
     auto root = genie::object::create("Enemy");
-    root->set_component("PoseComponent"_key, dynamic::create_instance("genie"_key, "PoseComponent"_key));
+    root->set_component(
+        "PoseComponent"_key,
+        dynamic::create_instance("genie"_key, "PoseComponent"_key));
     auto weapon = genie::object::create("Weapon");
-    weapon->set_component("PoseComponent"_key, dynamic::create_instance("genie"_key, "PoseComponent"_key));
+    weapon->set_component(
+        "PoseComponent"_key,
+        dynamic::create_instance("genie"_key, "PoseComponent"_key));
     root->add_child("Weapon"_key, as_ptr(weapon));
     enemy_ = root.get();
     layer_l().add_object("Enemy"_key, as_ptr(root));
     demo().reindex_objects();
     ctx_->prefab_manager->create_from_object(*enemy_, "enemy.prefab", false);
-    a_ = ctx_->prefab_manager->instantiate_prefab("enemy.prefab", "Demo"_key, std::nullopt, nullptr, "A", std::nullopt)
+    a_ = ctx_->prefab_manager
+             ->instantiate_prefab(
+                 "enemy.prefab",
+                 "Demo"_key,
+                 std::nullopt,
+                 nullptr,
+                 "A",
+                 std::nullopt)
              .get();
   }
 
@@ -70,7 +81,8 @@ struct PrefabCommandsTest : public test::GenieSessionTest {
   }
   genie::layer& layer_l() {
     auto* layers = demo().findField<dynamic_ptr>("layers"_key);
-    return static_cast<genie::layer&>(*(*layers)->findField<dynamic_ptr>("L"_key)->get());
+    return static_cast<genie::layer&>(
+        *(*layers)->findField<dynamic_ptr>("L"_key)->get());
   }
   genie::object_ref ref(genie::object& o) {
     return genie::object_ref{"Demo"_key, o.id()};
@@ -81,10 +93,13 @@ struct PrefabCommandsTest : public test::GenieSessionTest {
   void exec(std::unique_ptr<genie::editor_command> cmd) {
     ctx_->editor_manager->execute(*ctx_, std::move(cmd));
   }
-  std::unique_ptr<genie::editor_command> set_rotation(genie::object& o, float v) {
+  std::unique_ptr<genie::editor_command> set_rotation(
+      genie::object& o,
+      float v) {
     dynamic value;
     value["rotation"_key] = v;
-    return std::make_unique<genie::set_field_command>(ref(o), "rotation"_key, std::move(value), "PoseComponent"_key);
+    return std::make_unique<genie::set_field_command>(
+        ref(o), "rotation"_key, std::move(value), "PoseComponent"_key);
   }
 
   genie::object* enemy_ = nullptr;
@@ -98,7 +113,11 @@ struct PrefabCommandsTest : public test::GenieSessionTest {
 TEST_F(PrefabCommandsTest, SetFieldRecordsOverrideAndUndoRemovesIt) {
   auto* weapon = child_named(*a_, "Weapon");
   exec(set_rotation(*weapon, 1.5f));
-  EXPECT_NE(pic(*a_).get_as<std::string>("overrides"_key).find("PoseComponent rotation"), std::string::npos);
+  EXPECT_NE(
+      pic(*a_)
+          .get_as<std::string>("overrides"_key)
+          .find("PoseComponent rotation"),
+      std::string::npos);
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_EQ(pic(*a_).get_as<std::string>("overrides"_key), "");
   ctx_->editor_manager->redo(*ctx_);
@@ -110,13 +129,15 @@ TEST_F(PrefabCommandsTest, UndoOfASecondEditKeepsTheEarlierOverride) {
   exec(set_rotation(*weapon, 1.0f));
   exec(set_rotation(*weapon, 2.0f));
   ctx_->editor_manager->undo(*ctx_);
-  EXPECT_NE(pic(*a_).get_as<std::string>("overrides"_key), "") << "the first edit's mark stays";
+  EXPECT_NE(pic(*a_).get_as<std::string>("overrides"_key), "")
+      << "the first edit's mark stays";
 }
 
 TEST_F(PrefabCommandsTest, RootImplicitFieldsAreNotRecorded) {
   dynamic value;
   value["position"_key] = std::vector<float>{5, 5};
-  exec(std::make_unique<genie::set_field_command>(ref(*a_), "position"_key, std::move(value), "PoseComponent"_key));
+  exec(std::make_unique<genie::set_field_command>(
+      ref(*a_), "position"_key, std::move(value), "PoseComponent"_key));
   EXPECT_EQ(pic(*a_).get_as<std::string>("overrides"_key), "");
 }
 
@@ -129,22 +150,40 @@ TEST_F(PrefabCommandsTest, SetterMethodCallRecordsTheField) {
   undo_params["x"_key] = 0.0f;
   undo_params["y"_key] = 0.0f;
   exec(std::make_unique<genie::call_method_command>(
-      ref(*weapon), "set_position"_key, std::move(redo_params), "set_position"_key, std::move(undo_params),
+      ref(*weapon),
+      "set_position"_key,
+      std::move(redo_params),
+      "set_position"_key,
+      std::move(undo_params),
       "PoseComponent"_key));
-  EXPECT_NE(pic(*a_).get_as<std::string>("overrides"_key).find("PoseComponent position"), std::string::npos);
+  EXPECT_NE(
+      pic(*a_)
+          .get_as<std::string>("overrides"_key)
+          .find("PoseComponent position"),
+      std::string::npos);
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_EQ(pic(*a_).get_as<std::string>("overrides"_key), "");
 }
 
 TEST_F(PrefabCommandsTest, AddAndRemoveComponentRecordAndUndo) {
   auto* weapon = child_named(*a_, "Weapon");
-  exec(std::make_unique<genie::add_component_command>(ref(*weapon), "TriggerComponent"_key));
-  EXPECT_NE(pic(*a_).get_as<std::string>("added_components"_key).find("TriggerComponent"), std::string::npos);
+  exec(std::make_unique<genie::add_component_command>(
+      ref(*weapon), "TriggerComponent"_key));
+  EXPECT_NE(
+      pic(*a_)
+          .get_as<std::string>("added_components"_key)
+          .find("TriggerComponent"),
+      std::string::npos);
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_EQ(pic(*a_).get_as<std::string>("added_components"_key), "");
 
-  exec(std::make_unique<genie::remove_component_command>(ref(*weapon), "PoseComponent"_key));
-  EXPECT_NE(pic(*a_).get_as<std::string>("removed_components"_key).find("PoseComponent"), std::string::npos);
+  exec(std::make_unique<genie::remove_component_command>(
+      ref(*weapon), "PoseComponent"_key));
+  EXPECT_NE(
+      pic(*a_)
+          .get_as<std::string>("removed_components"_key)
+          .find("PoseComponent"),
+      std::string::npos);
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_EQ(pic(*a_).get_as<std::string>("removed_components"_key), "");
 }
@@ -153,10 +192,17 @@ TEST_F(PrefabCommandsTest, DeletingOrMovingAPrefabNodeIsRefused) {
   auto* weapon = child_named(*a_, "Weapon");
   auto loc = genie::locate_object(*ctx_, ref(*weapon));
   ASSERT_TRUE(loc);
-  exec(std::make_unique<genie::remove_object_command>(ref(*weapon), loc->layer_key, loc->parent_object, loc->own_key));
+  exec(std::make_unique<genie::remove_object_command>(
+      ref(*weapon), loc->layer_key, loc->parent_object, loc->own_key));
   EXPECT_NE(child_named(*a_, "Weapon"), nullptr);
   exec(std::make_unique<genie::reparent_object_command>(
-      ref(*weapon), loc->layer_key, loc->parent_object, loc->own_key, "L"_key, std::nullopt, "Moved"_key));
+      ref(*weapon),
+      loc->layer_key,
+      loc->parent_object,
+      loc->own_key,
+      "L"_key,
+      std::nullopt,
+      "Moved"_key));
   EXPECT_EQ(child_named(*a_, "Weapon"), weapon) << "still under the instance";
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_EQ(child_named(*a_, "Weapon"), weapon);
@@ -165,7 +211,8 @@ TEST_F(PrefabCommandsTest, DeletingOrMovingAPrefabNodeIsRefused) {
 TEST_F(PrefabCommandsTest, DuplicateOfAPrefabNodeIsAnAddedObject) {
   auto* weapon = child_named(*a_, "Weapon");
   auto loc = genie::locate_object(*ctx_, ref(*weapon));
-  auto cmd = std::make_unique<genie::duplicate_object_command>(ref(*weapon), *loc);
+  auto cmd =
+      std::make_unique<genie::duplicate_object_command>(ref(*weapon), *loc);
   auto* raw = cmd.get();
   exec(std::move(cmd));
   auto* copy = demo().find_object(raw->created_id());
@@ -187,7 +234,12 @@ TEST_F(PrefabCommandsTest, NoOverridesAreRecordedDuringPlay) {
 
 TEST_F(PrefabCommandsTest, InstantiateUndoRedoKeepsTheSameObject) {
   auto cmd = std::make_unique<genie::instantiate_prefab_command>(
-      "enemy.prefab", "Demo"_key, std::nullopt, std::nullopt, "B", std::nullopt);
+      "enemy.prefab",
+      "Demo"_key,
+      std::nullopt,
+      std::nullopt,
+      "B",
+      std::nullopt);
   auto* raw = cmd.get();
   exec(std::move(cmd));
   const auto id = raw->created_id();
@@ -200,24 +252,44 @@ TEST_F(PrefabCommandsTest, InstantiateUndoRedoKeepsTheSameObject) {
 }
 
 TEST_F(PrefabCommandsTest, ApplyUndoRestoresFileBytesAndOtherInstances) {
-  const std::string before = ctx_->prefab_manager->read_file("enemy.prefab").value();
+  const std::string before =
+      ctx_->prefab_manager->read_file("enemy.prefab").value();
   auto* weapon = child_named(*a_, "Weapon");
   exec(set_rotation(*weapon, 2.5f));
   auto* enemy_weapon = child_named(*enemy_, "Weapon");
-  ASSERT_FLOAT_EQ(enemy_weapon->find_component("PoseComponent"_key)->get_as<float>("rotation"_key), 0.0f);
+  ASSERT_FLOAT_EQ(
+      enemy_weapon->find_component("PoseComponent"_key)
+          ->get_as<float>("rotation"_key),
+      0.0f);
 
-  exec(std::make_unique<genie::apply_prefab_command>(ref(*a_), "enemy.prefab", ref(*a_), genie::override_filter{}));
-  EXPECT_FLOAT_EQ(enemy_weapon->find_component("PoseComponent"_key)->get_as<float>("rotation"_key), 2.5f);
+  exec(std::make_unique<genie::apply_prefab_command>(
+      ref(*a_), "enemy.prefab", ref(*a_), genie::override_filter{}));
+  EXPECT_FLOAT_EQ(
+      enemy_weapon->find_component("PoseComponent"_key)
+          ->get_as<float>("rotation"_key),
+      2.5f);
   EXPECT_EQ(pic(*a_).get_as<std::string>("overrides"_key), "");
 
   ctx_->editor_manager->undo(*ctx_);
-  EXPECT_EQ(ctx_->prefab_manager->read_file("enemy.prefab").value(), before) << "exact old bytes";
-  EXPECT_FLOAT_EQ(enemy_weapon->find_component("PoseComponent"_key)->get_as<float>("rotation"_key), 0.0f);
-  EXPECT_NE(pic(*a_).get_as<std::string>("overrides"_key), "") << "the mark is back";
-  EXPECT_FLOAT_EQ(child_named(*a_, "Weapon")->find_component("PoseComponent"_key)->get_as<float>("rotation"_key), 2.5f);
+  EXPECT_EQ(ctx_->prefab_manager->read_file("enemy.prefab").value(), before)
+      << "exact old bytes";
+  EXPECT_FLOAT_EQ(
+      enemy_weapon->find_component("PoseComponent"_key)
+          ->get_as<float>("rotation"_key),
+      0.0f);
+  EXPECT_NE(pic(*a_).get_as<std::string>("overrides"_key), "")
+      << "the mark is back";
+  EXPECT_FLOAT_EQ(
+      child_named(*a_, "Weapon")
+          ->find_component("PoseComponent"_key)
+          ->get_as<float>("rotation"_key),
+      2.5f);
 
   ctx_->editor_manager->redo(*ctx_);
-  EXPECT_FLOAT_EQ(enemy_weapon->find_component("PoseComponent"_key)->get_as<float>("rotation"_key), 2.5f);
+  EXPECT_FLOAT_EQ(
+      enemy_weapon->find_component("PoseComponent"_key)
+          ->get_as<float>("rotation"_key),
+      2.5f);
 }
 
 TEST_F(PrefabCommandsTest, RevertUndoBringsBackValuesAndAddedObjects) {
@@ -225,13 +297,20 @@ TEST_F(PrefabCommandsTest, RevertUndoBringsBackValuesAndAddedObjects) {
   exec(set_rotation(*weapon, 2.5f));
   weapon->add_child("Gem"_key, as_ptr(genie::object::create("Gem")));
   demo().reindex_objects();
-  exec(std::make_unique<genie::revert_prefab_command>(ref(*a_), ref(*a_), genie::override_filter{}));
+  exec(std::make_unique<genie::revert_prefab_command>(
+      ref(*a_), ref(*a_), genie::override_filter{}));
   EXPECT_EQ(child_named(*weapon, "Gem"), nullptr);
-  EXPECT_FLOAT_EQ(weapon->find_component("PoseComponent"_key)->get_as<float>("rotation"_key), 0.0f);
+  EXPECT_FLOAT_EQ(
+      weapon->find_component("PoseComponent"_key)
+          ->get_as<float>("rotation"_key),
+      0.0f);
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_EQ(child_named(*a_, "Weapon"), weapon) << "same live object";
   EXPECT_NE(child_named(*weapon, "Gem"), nullptr);
-  EXPECT_FLOAT_EQ(weapon->find_component("PoseComponent"_key)->get_as<float>("rotation"_key), 2.5f);
+  EXPECT_FLOAT_EQ(
+      weapon->find_component("PoseComponent"_key)
+          ->get_as<float>("rotation"_key),
+      2.5f);
 }
 
 TEST_F(PrefabCommandsTest, CreateUndoRemovesNewFileAndLink) {
@@ -239,7 +318,8 @@ TEST_F(PrefabCommandsTest, CreateUndoRemovesNewFileAndLink) {
   auto* crate = plain.get();
   layer_l().add_object("Crate"_key, as_ptr(plain));
   demo().reindex_objects();
-  exec(std::make_unique<genie::create_prefab_command>(ref(*crate), "crate.prefab", false));
+  exec(std::make_unique<genie::create_prefab_command>(
+      ref(*crate), "crate.prefab", false));
   EXPECT_NE(genie::find_prefab_instance(*crate), nullptr);
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_EQ(genie::find_prefab_instance(*crate), nullptr);
@@ -258,7 +338,8 @@ TEST_F(PrefabCommandsTest, UnpackUndoRestoresTheLink) {
 }
 
 TEST_F(PrefabCommandsTest, FailedCommandLeavesSceneUnchanged) {
-  auto cmd = std::make_unique<genie::create_prefab_command>(ref(*enemy_), "enemy.prefab", false);
+  auto cmd = std::make_unique<genie::create_prefab_command>(
+      ref(*enemy_), "enemy.prefab", false);
   auto* raw = cmd.get();
   exec(std::move(cmd));
   EXPECT_FALSE(raw->error().empty()) << "file exists, no overwrite";

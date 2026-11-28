@@ -44,7 +44,8 @@ dynamic_ptr as_ptr(std::shared_ptr<genie::object> o) {
   return dynamic_ptr{std::static_pointer_cast<dynamic>(std::move(o))};
 }
 
-/// A two-level subtree: "Enemy" (pose + instance component) with child "Weapon".
+/// A two-level subtree: "Enemy" (pose + instance component) with child
+/// "Weapon".
 std::shared_ptr<genie::object> make_enemy() {
   auto root = genie::object::create("Enemy");
   (*root)["prefab_node"_key] = bison::key_t{0x80001234U};
@@ -85,7 +86,8 @@ TEST_F(PrefabCodecTest, TypedValuesUsePrototypeForKeysAndIntArrays) {
   field key_value{"PoseComponent"_key};
   auto j = genie::field_to_value(key_value, &key_proto);
   EXPECT_TRUE(j.is_string());
-  EXPECT_EQ(bytes_of(genie::value_to_field(j, &key_proto)), bytes_of(key_value));
+  EXPECT_EQ(
+      bytes_of(genie::value_to_field(j, &key_proto)), bytes_of(key_value));
 
   field ints_proto{std::vector<int32_t>{}};
   field ints{std::vector<int32_t>{1, 2, 3}};
@@ -123,7 +125,8 @@ TEST_F(PrefabCodecTest, NumberKeepsPrototypeNumericType) {
   field float_proto{float{0.0f}};
   EXPECT_TRUE(genie::value_to_field(genie::json(3), &float_proto).is<float>());
   field int_proto{int32_t{0}};
-  EXPECT_TRUE(genie::value_to_field(genie::json(3.0), &int_proto).is<int32_t>());
+  EXPECT_TRUE(
+      genie::value_to_field(genie::json(3.0), &int_proto).is<int32_t>());
 }
 
 TEST_F(PrefabCodecTest, UnregisteredKeyRoundTripsAsHex) {
@@ -157,8 +160,11 @@ TEST_F(PrefabCodecTest, SubtreeRoundTripsWithoutIds) {
   EXPECT_EQ(back->id().id, 0U) << "ids are never written";
   auto* pose = back->find_component("PoseComponent"_key);
   ASSERT_NE(pose, nullptr);
-  EXPECT_NE(dynamic_cast<genie::pose_component*>(pose), nullptr) << "concrete component type";
-  EXPECT_EQ(pose->get_as<std::vector<float>>("position"_key), (std::vector<float>{1.5f, -2.0f}));
+  EXPECT_NE(dynamic_cast<genie::pose_component*>(pose), nullptr)
+      << "concrete component type";
+  EXPECT_EQ(
+      pose->get_as<std::vector<float>>("position"_key),
+      (std::vector<float>{1.5f, -2.0f}));
   EXPECT_FLOAT_EQ(pose->get_as<float>("rotation"_key), 0.25f);
 
   auto* children = back->findField<dynamic_ptr>("children"_key);
@@ -167,9 +173,12 @@ TEST_F(PrefabCodecTest, SubtreeRoundTripsWithoutIds) {
   ASSERT_TRUE(weapon && *weapon);
   auto& w = static_cast<genie::object&>(**weapon);
   EXPECT_EQ(w.get_as<int32_t>("sibling_order"_key), 3);
-  EXPECT_EQ(w.find_component("PoseComponent"_key)->get_as<std::vector<float>>("scale"_key),
-            (std::vector<float>{2.0f, 2.0f}));
-  auto parent_ud = std::dynamic_pointer_cast<genie::object_parent>(w.getUserdata());
+  EXPECT_EQ(
+      w.find_component("PoseComponent"_key)
+          ->get_as<std::vector<float>>("scale"_key),
+      (std::vector<float>{2.0f, 2.0f}));
+  auto parent_ud =
+      std::dynamic_pointer_cast<genie::object_parent>(w.getUserdata());
   ASSERT_TRUE(parent_ud);
   EXPECT_EQ(parent_ud->parent, back.get()) << "parents are linked";
 }
@@ -178,13 +187,17 @@ TEST_F(PrefabCodecTest, OutputIsDeterministic) {
   auto root = make_enemy();
   const std::string a = genie::to_prefab_text(*root);
   auto back = genie::from_prefab_text(a);
-  EXPECT_EQ(genie::to_prefab_text(*back), a) << "re-serializing a loaded prefab is byte-identical";
+  EXPECT_EQ(genie::to_prefab_text(*back), a)
+      << "re-serializing a loaded prefab is byte-identical";
   EXPECT_NE(a.find("\"node\""), std::string::npos);
   EXPECT_EQ(a.find("\"id\""), std::string::npos);
 }
 
-TEST_F(PrefabCodecTest, UnknownComponentIsSkippedAndUnknownObjectClassFallsBack) {
-  const std::string text = R"({"genie_prefab": 1, "root": {"class": "NoSuchObjectClass",
+TEST_F(
+    PrefabCodecTest,
+    UnknownComponentIsSkippedAndUnknownObjectClassFallsBack) {
+  const std::string text =
+      R"({"genie_prefab": 1, "root": {"class": "NoSuchObjectClass",
       "fields": {"name": "X"},
       "components": [{"class": "NoSuchComponent", "fields": {}},
                      {"class": "PoseComponent", "fields": {"rotation": 1.0}}],
@@ -199,20 +212,28 @@ TEST_F(PrefabCodecTest, UnknownComponentIsSkippedAndUnknownObjectClassFallsBack)
 TEST_F(PrefabCodecTest, MalformedDocumentsThrow) {
   EXPECT_THROW(genie::from_prefab_text("{not json"), std::runtime_error);
   EXPECT_THROW(genie::from_prefab_text(R"({"root": {}})"), std::runtime_error);
-  EXPECT_THROW(genie::from_prefab_text(R"({"genie_prefab": 99, "root": {}})"), std::runtime_error);
+  EXPECT_THROW(
+      genie::from_prefab_text(R"({"genie_prefab": 99, "root": {}})"),
+      std::runtime_error);
 }
 
 // ── PrefabInstanceComponent records ──────────────────────────────────────────
 
 TEST_F(PrefabCodecTest, OverrideRecordsFormatParseAndDeduplicate) {
-  auto comp = dynamic::instantiate<genie::prefab_instance_component>("genie"_key, "PrefabInstanceComponent"_key);
+  auto comp = dynamic::instantiate<genie::prefab_instance_component>(
+      "genie"_key, "PrefabInstanceComponent"_key);
   genie::override_record r;
-  r.path = {bison::key_t{static_cast<hash_t>(0x80000001U)}, bison::key_t{static_cast<hash_t>(0x80000002U)}};
+  r.path = {
+      bison::key_t{static_cast<hash_t>(0x80000001U)},
+      bison::key_t{static_cast<hash_t>(0x80000002U)}};
   r.component = "PoseComponent"_key;
   r.field = "position"_key;
   EXPECT_TRUE(comp->add_record(genie::override_kind::field, r));
-  EXPECT_FALSE(comp->add_record(genie::override_kind::field, r)) << "no duplicates";
-  EXPECT_EQ(comp->get_as<std::string>("overrides"_key), "#80000001/#80000002 PoseComponent position\n");
+  EXPECT_FALSE(comp->add_record(genie::override_kind::field, r))
+      << "no duplicates";
+  EXPECT_EQ(
+      comp->get_as<std::string>("overrides"_key),
+      "#80000001/#80000002 PoseComponent position\n");
 
   genie::override_record root_name;
   root_name.field = "name"_key;
@@ -226,6 +247,8 @@ TEST_F(PrefabCodecTest, OverrideRecordsFormatParseAndDeduplicate) {
   genie::override_record added;
   added.component = "TriggerComponent"_key;
   comp->add_record(genie::override_kind::added_component, added);
-  EXPECT_EQ(comp->get_as<std::string>("added_components"_key), ". TriggerComponent\n");
+  EXPECT_EQ(
+      comp->get_as<std::string>("added_components"_key),
+      ". TriggerComponent\n");
   EXPECT_TRUE(comp->has_record(genie::override_kind::added_component, added));
 }

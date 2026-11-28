@@ -46,6 +46,13 @@ Editing (each call is **one undo step**, labelled `AI: <label>`):
 `batch` — several operations as one atomic undo step (all rolled back if one
 fails; later operations may use earlier results as `"$0.id"`).
 
+Prefabs ([prefabs.md](prefabs.md)), each one undo step: `instantiate_prefab`,
+`create_prefab`, `apply_prefab_overrides`, `revert_prefab_overrides`,
+`unpack_prefab`. `get_object` includes a `prefab` entry (the prefab, the
+instance root, the object's node path, and on a root its override marks).
+Objects that belong to a prefab instance cannot be deleted or reparented
+(`wrong_state`).
+
 Editor state, not undoable: `select_objects`, `set_active_scene`,
 `set_play_state`, `undo`, `redo`, `save_scene`, `load_scene`, `unload_scene`
 (`load_scene`/`unload_scene` clear the undo history, like the File menu).

@@ -74,7 +74,9 @@ dynamic* children_of(object& o) {
 }
 
 /// @brief The collection key and owning pointer of @p child under @p parent.
-std::optional<std::pair<bison::key_t, dynamic_ptr>> child_entry(object& parent, const object& child) {
+std::optional<std::pair<bison::key_t, dynamic_ptr>> child_entry(
+    object& parent,
+    const object& child) {
   dynamic* ch = children_of(parent);
   if (!ch)
     return std::nullopt;
@@ -87,9 +89,14 @@ std::optional<std::pair<bison::key_t, dynamic_ptr>> child_entry(object& parent, 
 }
 
 /// @brief A collection key under @p parent based on @p base that is free.
-bison::key_t free_child_key(object& parent, const std::string& base, bison::key_t preferred) {
+bison::key_t free_child_key(
+    object& parent,
+    const std::string& base,
+    bison::key_t preferred) {
   dynamic* ch = children_of(parent);
-  auto taken = [&](bison::key_t k) { return ch && ch->findField<dynamic_ptr>(k) != nullptr; };
+  auto taken = [&](bison::key_t k) {
+    return ch && ch->findField<dynamic_ptr>(k) != nullptr;
+  };
   if (preferred.id != 0U && !taken(preferred))
     return preferred;
   if (!taken(bison::key_t{base}))
@@ -111,12 +118,14 @@ void assign_field(dynamic& dst, bison::key_t k, const field& value) {
   // Assign the value only, keeping the destination's attributes and
   // bypassing field::operator=()'s stable-type check (a prototype default
   // can legitimately replace a value of the same field).
-  static_cast<field_base&>(dst[k]) = static_cast<const field_base&>(clone_field(value));
+  static_cast<field_base&>(dst[k]) =
+      static_cast<const field_base&>(clone_field(value));
 }
 
 bool structural(bison::key_t k) {
-  return k == dynamic::CLASS || k == dynamic::PARENT || k == dynamic::NAMESPACE || k == "components"_key ||
-         k == "children"_key || k == "id"_key || k == "prefab_node"_key;
+  return k == dynamic::CLASS || k == dynamic::PARENT ||
+      k == dynamic::NAMESPACE || k == "components"_key || k == "children"_key ||
+      k == "id"_key || k == "prefab_node"_key;
 }
 
 bison::key_t class_of(const dynamic& d) {
@@ -125,7 +134,10 @@ bison::key_t class_of(const dynamic& d) {
 
 /// @brief Copy @p src's held fields into @p dst, resetting fields only @p dst
 ///        holds to their prototype default, except where @p keep says so.
-void sync_fields(dynamic& dst, const dynamic& src, const std::function<bool(bison::key_t)>& keep) {
+void sync_fields(
+    dynamic& dst,
+    const dynamic& src,
+    const std::function<bool(bison::key_t)>& keep) {
   src.forEach([&](bison::key_t k, const field& f) {
     if (!structural(k) && !keep(k))
       assign_field(dst, k, f);
@@ -146,7 +158,8 @@ void sync_fields(dynamic& dst, const dynamic& src, const std::function<bool(biso
 }
 
 /// @brief Every component of @p o as (collection key, component).
-std::vector<std::pair<bison::key_t, dynamic_ptr>> components_of(const object& o) {
+std::vector<std::pair<bison::key_t, dynamic_ptr>> components_of(
+    const object& o) {
   std::vector<std::pair<bison::key_t, dynamic_ptr>> out;
   auto* cf = o.findField<dynamic_ptr>("components"_key);
   if (!cf || !*cf)
@@ -174,16 +187,23 @@ struct visited_node {
 };
 
 /// @brief Every owned node of @p root (pre-order) with its path.
-std::vector<visited_node> owned_nodes(object& root, const std::unordered_set<hash_t>& root_synced) {
+std::vector<visited_node> owned_nodes(
+    object& root,
+    const std::unordered_set<hash_t>& root_synced) {
   std::vector<visited_node> out;
-  walk_prefab_subtree(root, root_synced, [&](object& n, const std::vector<bison::key_t>* path, object* owner) {
-    if (path)
-      out.push_back(visited_node{&n, *path, owner});
-  });
+  walk_prefab_subtree(
+      root,
+      root_synced,
+      [&](object& n, const std::vector<bison::key_t>* path, object* owner) {
+        if (path)
+          out.push_back(visited_node{&n, *path, owner});
+      });
   return out;
 }
 
-bool path_has_prefix(const std::vector<bison::key_t>& path, const std::vector<bison::key_t>& prefix) {
+bool path_has_prefix(
+    const std::vector<bison::key_t>& path,
+    const std::vector<bison::key_t>& prefix) {
   if (prefix.size() > path.size())
     return false;
   for (size_t i = 0; i < prefix.size(); ++i)
@@ -192,7 +212,10 @@ bool path_has_prefix(const std::vector<bison::key_t>& path, const std::vector<bi
   return true;
 }
 
-bool matches(const override_record& r, const override_filter& f, bool component_record) {
+bool matches(
+    const override_record& r,
+    const override_filter& f,
+    bool component_record) {
   if (f.path && !path_has_prefix(r.path, *f.path))
     return false;
   if (f.component && r.component.id != f.component->id)
@@ -225,14 +248,20 @@ void move_nested_records(object& root, prefab_instance_component& pic) {
   for (auto& v : owned_nodes(root, pic.synced_nodes()))
     if (v.path.size() == 1 && find_prefab_instance(*v.node))
       nested_roots[v.path[0].id] = v.node;
-  for (override_kind kind : {override_kind::field, override_kind::added_component, override_kind::removed_component}) {
+  for (override_kind kind :
+       {override_kind::field,
+        override_kind::added_component,
+        override_kind::removed_component}) {
     for (const auto& r : pic.records(kind)) {
       if (r.path.size() < 2)
         continue;
       auto it = nested_roots.find(r.path[0].id);
       if (it == nested_roots.end())
         continue;
-      override_record moved{std::vector<bison::key_t>(r.path.begin() + 1, r.path.end()), r.component, r.field};
+      override_record moved{
+          std::vector<bison::key_t>(r.path.begin() + 1, r.path.end()),
+          r.component,
+          r.field};
       find_prefab_instance(*it->second)->add_record(kind, moved);
     }
   }
@@ -252,10 +281,13 @@ void sync_into(object& inst_root, const prefab_manager::expanded& e) {
   const auto field_recs = pic->records(override_kind::field);
   const auto added_recs = pic->records(override_kind::added_component);
   const auto removed_recs = pic->records(override_kind::removed_component);
-  auto has = [](const std::vector<override_record>& recs, const std::vector<bison::key_t>& path, bison::key_t comp,
+  auto has = [](const std::vector<override_record>& recs,
+                const std::vector<bison::key_t>& path,
+                bison::key_t comp,
                 bison::key_t fld) {
     return std::any_of(recs.begin(), recs.end(), [&](const override_record& r) {
-      return r.component.id == comp.id && r.field.id == fld.id && path_key(r.path) == path_key(path);
+      return r.component.id == comp.id && r.field.id == fld.id &&
+          path_key(r.path) == path_key(path);
     });
   };
 
@@ -283,24 +315,31 @@ void sync_into(object& inst_root, const prefab_manager::expanded& e) {
       continue; // parent not mapped (cannot happen for owned nodes)
     object* i_parent = ip->second;
     const auto e_entry = child_entry(*e_parent, *v.node);
-    const bison::key_t e_key = e_entry ? e_entry->first : bison::key_t{v.node->get_as<std::string>("name"_key)};
+    const bison::key_t e_key = e_entry
+        ? e_entry->first
+        : bison::key_t{v.node->get_as<std::string>("name"_key)};
 
     if (auto it = inst_by_path.find(key); it != inst_by_path.end()) {
       object* inode = it->second;
       if (parent_of(*inode) != i_parent) {
         dynamic_ptr moved = detach_child(*inode, nullptr);
         if (moved) {
-          i_parent->add_child(free_child_key(*i_parent, inode->get_as<std::string>("name"_key), e_key), moved);
+          i_parent->add_child(
+              free_child_key(
+                  *i_parent, inode->get_as<std::string>("name"_key), e_key),
+              moved);
         }
       }
       e2i[v.node] = inode;
       pairs.emplace_back(&v, inode);
     } else {
-      auto fresh = std::dynamic_pointer_cast<object>(std::shared_ptr<dynamic>(v.node->clone_ptr()));
+      auto fresh = std::dynamic_pointer_cast<object>(
+          std::shared_ptr<dynamic>(v.node->clone_ptr()));
       (*fresh)["children"_key] = dynamic_ptr{bison::key_t{0U}, {}};
       (*fresh)["id"_key] = bison::key_t{fresh_id()};
       i_parent->add_child(
-          free_child_key(*i_parent, fresh->get_as<std::string>("name"_key), e_key),
+          free_child_key(
+              *i_parent, fresh->get_as<std::string>("name"_key), e_key),
           dynamic_ptr{std::static_pointer_cast<dynamic>(fresh)});
       e2i[v.node] = fresh.get();
       inst_by_path[key] = fresh.get();
@@ -313,7 +352,8 @@ void sync_into(object& inst_root, const prefab_manager::expanded& e) {
     const auto& path = v->path;
     object& x = *v->node;
     sync_fields(*inode, x, [&](bison::key_t f) {
-      return is_implicit_override(path, bison::key_t{0U}, f) || has(field_recs, path, bison::key_t{0U}, f);
+      return is_implicit_override(path, bison::key_t{0U}, f) ||
+          has(field_recs, path, bison::key_t{0U}, f);
     });
     std::unordered_set<hash_t> e_comps;
     for (const auto& [ck, xc] : components_of(x)) {
@@ -334,13 +374,15 @@ void sync_into(object& inst_root, const prefab_manager::expanded& e) {
         continue;
       }
       sync_fields(*ic, *xc, [&](bison::key_t f) {
-        return is_implicit_override(path, ck, f) || has(field_recs, path, ck, f);
+        return is_implicit_override(path, ck, f) ||
+            has(field_recs, path, ck, f);
       });
     }
     for (const auto& [ck, ic] : components_of(*inode)) {
       if (e_comps.count(ck.id))
         continue;
-      if ((ck == kPic && path.empty()) || has(added_recs, path, ck, bison::key_t{0U}))
+      if ((ck == kPic && path.empty()) ||
+          has(added_recs, path, ck, bison::key_t{0U}))
         continue;
       inode->remove_component(ck);
     }
@@ -367,22 +409,34 @@ void sync_into(object& inst_root, const prefab_manager::expanded& e) {
           kids.push_back(&c);
       });
     for (object* k : kids) {
-      log_warning(kLogScene, "prefab: '" + k->get_as<std::string>("name"_key) +
-                                 "' was added under a node its prefab removed; moved to the nearest parent");
+      log_warning(
+          kLogScene,
+          "prefab: '" + k->get_as<std::string>("name"_key) +
+              "' was added under a node its prefab removed; moved to the nearest parent");
       dynamic_ptr moved = detach_child(*k, nullptr);
       if (moved)
-        up->add_child(free_child_key(*up, k->get_as<std::string>("name"_key), bison::key_t{0U}), moved);
+        up->add_child(
+            free_child_key(
+                *up, k->get_as<std::string>("name"_key), bison::key_t{0U}),
+            moved);
     }
     detach_child(*r, nullptr);
   }
 
   // Pass 4: drop records whose target is gone.
-  for (override_kind kind : {override_kind::field, override_kind::added_component, override_kind::removed_component}) {
+  for (override_kind kind :
+       {override_kind::field,
+        override_kind::added_component,
+        override_kind::removed_component}) {
     auto recs = pic->records(kind);
     const size_t before = recs.size();
-    std::erase_if(recs, [&](const override_record& r) { return !e_paths.count(path_key(r.path)); });
+    std::erase_if(recs, [&](const override_record& r) {
+      return !e_paths.count(path_key(r.path));
+    });
     if (recs.size() != before) {
-      log_warning(kLogScene, "prefab: dropped override marks whose node left the prefab");
+      log_warning(
+          kLogScene,
+          "prefab: dropped override marks whose node left the prefab");
       pic->set_records(kind, recs);
     }
   }
@@ -395,14 +449,19 @@ void sync_into(object& inst_root, const prefab_manager::expanded& e) {
 void collect_outermost(object& node, std::vector<object*>& out) {
   if (auto* pic = find_prefab_instance(node)) {
     out.push_back(&node);
-    walk_prefab_subtree(node, pic->synced_nodes(), [&](object& n, const std::vector<bison::key_t>* path, object*) {
-      if (!path)
-        collect_outermost(n, out); // an added object may hold other instances
-    });
+    walk_prefab_subtree(
+        node,
+        pic->synced_nodes(),
+        [&](object& n, const std::vector<bison::key_t>* path, object*) {
+          if (!path)
+            collect_outermost(
+                n, out); // an added object may hold other instances
+        });
     return;
   }
   if (dynamic* ch = children_of(node))
-    ch->forEachChild<object>([&](bison::key_t, object& c) { collect_outermost(c, out); });
+    ch->forEachChild<object>(
+        [&](bison::key_t, object& c) { collect_outermost(c, out); });
 }
 
 layer* find_layer(scene& sc, std::optional<bison::key_t> layer_key) {
@@ -432,7 +491,8 @@ void assign_missing_prefab_ids(object& root) {
       return;
     ch->forEachChild<object>([&](bison::key_t k, object& child) {
       if (pid(child) == 0U) {
-        const std::string seed = codec_key_name(bison::key_t{pid(node)}) + "/" + codec_key_name(k);
+        const std::string seed =
+            codec_key_name(bison::key_t{pid(node)}) + "/" + codec_key_name(k);
         set_pid(child, hash(seed.c_str()));
       }
       visit(child);
@@ -446,7 +506,8 @@ std::vector<object*> outermost_instances(scene& sc) {
   sc.for_each_layer_ordered([&](bison::key_t, layer& l) {
     auto* objects = l.findField<dynamic_ptr>("objects"_key);
     if (objects && *objects)
-      (*objects)->forEachChild<object>([&](bison::key_t, object& o) { collect_outermost(o, out); });
+      (*objects)->forEachChild<object>(
+          [&](bison::key_t, object& o) { collect_outermost(o, out); });
   });
   return out;
 }
@@ -479,18 +540,23 @@ prefab_manager::prefab_manager(
       events_(std::move(events)) {}
 
 std::filesystem::path prefab_manager::resolve(const std::string& path) const {
-  auto resolved = wish::file_service::resolve_path(path, resource_dir_, /*allow_absolute=*/false);
+  auto resolved = wish::file_service::resolve_path(
+      path, resource_dir_, /*allow_absolute=*/false);
   if (resolved.empty())
-    throw std::runtime_error("genie::prefab_manager: invalid or out-of-sandbox path: " + path);
+    throw std::runtime_error(
+        "genie::prefab_manager: invalid or out-of-sandbox path: " + path);
   return resolved;
 }
 
-std::shared_ptr<prefab_asset> prefab_manager::load_prefab(const std::string& path) const {
+std::shared_ptr<prefab_asset> prefab_manager::load_prefab(
+    const std::string& path) const {
   if (!assets_)
     throw std::runtime_error("genie::prefab_manager: no asset manager");
-  auto a = std::dynamic_pointer_cast<prefab_asset>(assets_->load_sync(path, "PrefabAsset"_key));
+  auto a = std::dynamic_pointer_cast<prefab_asset>(
+      assets_->load_sync(path, "PrefabAsset"_key));
   if (!a || a->state() != "loaded"_key)
-    throw std::runtime_error("genie::prefab_manager: cannot load prefab '" + path + "'");
+    throw std::runtime_error(
+        "genie::prefab_manager: cannot load prefab '" + path + "'");
   return a;
 }
 
@@ -499,24 +565,33 @@ prefab_manager::expanded prefab_manager::expand(const std::string& path) const {
   return expand_impl(path, stack);
 }
 
-prefab_manager::expanded prefab_manager::expand_impl(const std::string& path, std::vector<std::string>& stack) const {
+prefab_manager::expanded prefab_manager::expand_impl(
+    const std::string& path,
+    std::vector<std::string>& stack) const {
   if (std::find(stack.begin(), stack.end(), path) != stack.end()) {
     std::string chain;
     for (const auto& p : stack)
       chain += p + " -> ";
-    throw std::runtime_error("genie::prefab_manager: cyclic prefab nesting: " + chain + path);
+    throw std::runtime_error(
+        "genie::prefab_manager: cyclic prefab nesting: " + chain + path);
   }
   if (stack.size() >= kMaxNesting)
-    throw std::runtime_error("genie::prefab_manager: prefab nesting deeper than 16 at '" + path + "'");
+    throw std::runtime_error(
+        "genie::prefab_manager: prefab nesting deeper than 16 at '" + path +
+        "'");
 
   auto asset = load_prefab(path);
   expanded out;
   out.root = asset->root_copy();
   if (!out.root)
-    throw std::runtime_error("genie::prefab_manager: prefab '" + path + "' is empty");
+    throw std::runtime_error(
+        "genie::prefab_manager: prefab '" + path + "' is empty");
   if (out.root->find_component(kPic)) {
-    log_warning(kLogScene, "prefab '" + path + "': its root is linked to another prefab (variants are not supported); "
-                           "ignoring that link");
+    log_warning(
+        kLogScene,
+        "prefab '" + path +
+            "': its root is linked to another prefab (variants are not supported); "
+            "ignoring that link");
     out.root->remove_component(kPic);
   }
   assign_missing_prefab_ids(*out.root);
@@ -526,10 +601,14 @@ prefab_manager::expanded prefab_manager::expand_impl(const std::string& path, st
   // Bring every nested instance directly in this prefab up to date; each
   // one's own nested instances are handled by its expansion.
   std::vector<object*> nested;
-  walk_prefab_subtree(*out.root, all_ids(*out.root), [&](object& n, const std::vector<bison::key_t>* p, object* owner) {
-    if (p && !p->empty() && owner == out.root.get() && find_prefab_instance(n))
-      nested.push_back(&n);
-  });
+  walk_prefab_subtree(
+      *out.root,
+      all_ids(*out.root),
+      [&](object& n, const std::vector<bison::key_t>* p, object* owner) {
+        if (p && !p->empty() && owner == out.root.get() &&
+            find_prefab_instance(n))
+          nested.push_back(&n);
+      });
   for (object* n : nested) {
     const std::string inner = find_prefab_instance(*n)->prefab_path();
     expanded inner_e = expand_impl(inner, stack);
@@ -538,14 +617,16 @@ prefab_manager::expanded prefab_manager::expand_impl(const std::string& path, st
   }
   stack.pop_back();
 
-  out.revision = nested.empty() ? asset->revision() : prefab_content_hash(revision);
+  out.revision =
+      nested.empty() ? asset->revision() : prefab_content_hash(revision);
   for (auto& v : owned_nodes(*out.root, all_ids(*out.root)))
     if (!v.path.empty() && v.owner == out.root.get())
       out.root_nodes.insert(v.path.back().id);
   return out;
 }
 
-void prefab_manager::check_nesting(const std::string& path, object& tree) const {
+void prefab_manager::check_nesting(const std::string& path, object& tree)
+    const {
   std::vector<std::string> stack{path};
   for_each_subtree_object(tree, [&](object& o) {
     if (&o == &tree)
@@ -553,6 +634,24 @@ void prefab_manager::check_nesting(const std::string& path, object& tree) const 
     if (auto* pic = find_prefab_instance(o))
       expand_impl(pic->prefab_path(), stack);
   });
+}
+
+std::shared_ptr<object> prefab_manager::make_instance(
+    const std::string& path) const {
+  expanded e = expand(path);
+  std::shared_ptr<object> root = e.root;
+  for_each_subtree_object(
+      *root, [](object& o) { o["id"_key] = bison::key_t{fresh_id()}; });
+  // A top-level instance is no node of any other prefab (yet).
+  set_pid(*root, 0U);
+  auto pic = dynamic::create_instance("genie"_key, kPic);
+  (*pic)["prefab"_key] = path;
+  root->set_component(kPic, pic);
+  auto* link = find_prefab_instance(*root);
+  link->set_synced_nodes(e.root_nodes);
+  (*link)["synced_revision"_key] = e.revision;
+  link_parents(*root);
+  return root;
 }
 
 std::shared_ptr<object> prefab_manager::instantiate_prefab(
@@ -564,32 +663,26 @@ std::shared_ptr<object> prefab_manager::instantiate_prefab(
     std::optional<std::array<float, 2>> position) {
   auto sc = scenes_ ? scenes_->find(scene_name) : nullptr;
   if (!sc)
-    throw std::runtime_error("genie::prefab_manager: no loaded scene with that name");
+    throw std::runtime_error(
+        "genie::prefab_manager: no loaded scene with that name");
   layer* lyr = parent ? nullptr : find_layer(*sc, layer_key);
   if (!parent && !lyr)
     throw std::runtime_error("genie::prefab_manager: no such layer");
 
-  expanded e = expand(path);
-  std::shared_ptr<object> root = e.root;
-  for_each_subtree_object(*root, [](object& o) { o["id"_key] = bison::key_t{fresh_id()}; });
-  // A top-level instance is no node of any other prefab (yet).
-  set_pid(*root, 0U);
+  std::shared_ptr<object> root = make_instance(path);
   if (!name.empty())
     (*root)["name"_key] = name;
   if (position) {
     auto* pose = root->find_component("PoseComponent"_key);
     if (!pose) {
-      root->set_component("PoseComponent"_key, dynamic::create_instance("genie"_key, "PoseComponent"_key));
+      root->set_component(
+          "PoseComponent"_key,
+          dynamic::create_instance("genie"_key, "PoseComponent"_key));
       pose = root->find_component("PoseComponent"_key);
     }
-    (*pose)["position"_key] = std::vector<float>{(*position)[0], (*position)[1]};
+    (*pose)["position"_key] =
+        std::vector<float>{(*position)[0], (*position)[1]};
   }
-  auto pic = dynamic::create_instance("genie"_key, kPic);
-  (*pic)["prefab"_key] = path;
-  root->set_component(kPic, pic);
-  auto* link = find_prefab_instance(*root);
-  link->set_synced_nodes(e.root_nodes);
-  (*link)["synced_revision"_key] = e.revision;
   link_parents(*root);
 
   const std::string base = root->get_as<std::string>("name"_key);
@@ -599,7 +692,9 @@ std::shared_ptr<object> prefab_manager::instantiate_prefab(
   } else {
     auto* objects = lyr->findField<dynamic_ptr>("objects"_key);
     bison::key_t key{base};
-    for (int i = 1; objects && *objects && (*objects)->findField<dynamic_ptr>(key); ++i)
+    for (int i = 1;
+         objects && *objects && (*objects)->findField<dynamic_ptr>(key);
+         ++i)
       key = bison::key_t{base + " (" + std::to_string(i) + ")"};
     lyr->add_object(key, ptr);
   }
@@ -607,13 +702,18 @@ std::shared_ptr<object> prefab_manager::instantiate_prefab(
   return root;
 }
 
-std::shared_ptr<prefab_asset> prefab_manager::create_from_object(object& obj, const std::string& path, bool overwrite) {
+std::shared_ptr<prefab_asset> prefab_manager::create_from_object(
+    object& obj,
+    const std::string& path,
+    bool overwrite) {
   if (is_locked_prefab_node(obj))
-    throw std::runtime_error("genie::prefab_manager: an object inside a prefab instance cannot become a prefab; "
-                             "unpack the instance first");
+    throw std::runtime_error(
+        "genie::prefab_manager: an object inside a prefab instance cannot become a prefab; "
+        "unpack the instance first");
   const auto old_text = read_file(path);
   if (old_text && !overwrite)
-    throw std::runtime_error("genie::prefab_manager: '" + path + "' already exists");
+    throw std::runtime_error(
+        "genie::prefab_manager: '" + path + "' already exists");
   if (find_prefab_instance(obj))
     unpack(obj, false);
 
@@ -627,7 +727,8 @@ std::shared_ptr<prefab_asset> prefab_manager::create_from_object(object& obj, co
     if (!v.path.empty() && v.owner == &obj)
       mine.insert(v.path.back().id);
 
-  auto copy = std::dynamic_pointer_cast<object>(std::shared_ptr<dynamic>(obj.clone_ptr()));
+  auto copy = std::dynamic_pointer_cast<object>(
+      std::shared_ptr<dynamic>(obj.clone_ptr()));
   write_prefab(path, to_prefab_text(*copy));
   expanded e;
   try {
@@ -653,7 +754,8 @@ void prefab_manager::unpack(object& root, bool completely) {
   auto* pic = find_prefab_instance(root);
   auto loc = locate_prefab_node(root);
   if (!pic || !loc || loc->outermost != &root)
-    throw std::runtime_error("genie::prefab_manager: not an outermost prefab instance root");
+    throw std::runtime_error(
+        "genie::prefab_manager: not an outermost prefab instance root");
   move_nested_records(root, *pic);
   std::vector<object*> nested;
   for (auto& v : owned_nodes(root, pic->synced_nodes())) {
@@ -695,7 +797,10 @@ size_t prefab_manager::sync_scene(scene& sc, bool force) {
       if (sync_instance(*top, force))
         ++count;
     } catch (const std::exception& ex) {
-      log_warning(kLogScene, "prefab instance '" + top->get_as<std::string>("name"_key) + "' left as saved: " + ex.what());
+      log_warning(
+          kLogScene,
+          "prefab instance '" + top->get_as<std::string>("name"_key) +
+              "' left as saved: " + ex.what());
     }
   }
   if (count)
@@ -706,20 +811,23 @@ size_t prefab_manager::sync_scene(scene& sc, bool force) {
 size_t prefab_manager::sync_all(bool force) {
   size_t count = 0;
   if (scenes_)
-    scenes_->for_each_scene([&](bison::key_t, scene& sc) { count += sync_scene(sc, force); });
+    scenes_->for_each_scene(
+        [&](bison::key_t, scene& sc) { count += sync_scene(sc, force); });
   if (count && events_)
     events_->send("on_editor_scene_changed"_key, bison::key_t{0U}, nullptr);
   return count;
 }
 
-std::vector<object*> prefab_manager::find_instances(const std::string& path) const {
+std::vector<object*> prefab_manager::find_instances(
+    const std::string& path) const {
   std::vector<object*> out;
   if (!scenes_)
     return out;
   scenes_->for_each_scene([&](bison::key_t, scene& sc) {
     sc.for_each_layer_ordered([&](bison::key_t, layer& l) {
       l.for_each_descendant([&](object& o) {
-        if (auto* pic = find_prefab_instance(o); pic && pic->prefab_path() == path)
+        if (auto* pic = find_prefab_instance(o);
+            pic && pic->prefab_path() == path)
           out.push_back(&o);
       });
     });
@@ -742,14 +850,16 @@ scene* prefab_manager::scene_of(const object& obj) const {
 size_t prefab_manager::apply(object& node, const override_filter& filter) {
   auto loc = locate_prefab_node(node);
   if (!loc)
-    throw std::runtime_error("genie::prefab_manager: the object is not part of a prefab instance");
+    throw std::runtime_error(
+        "genie::prefab_manager: the object is not part of a prefab instance");
   object& inst = *loc->outermost;
   auto* pic = find_prefab_instance(inst);
   const std::string path = pic->prefab_path();
   auto asset = load_prefab(path);
   auto tree = asset->root_copy();
   if (!tree)
-    throw std::runtime_error("genie::prefab_manager: prefab '" + path + "' is empty");
+    throw std::runtime_error(
+        "genie::prefab_manager: prefab '" + path + "' is empty");
   assign_missing_prefab_ids(*tree);
 
   std::map<std::string, object*> target_by_path;
@@ -759,19 +869,25 @@ size_t prefab_manager::apply(object& node, const override_filter& filter) {
   for (auto& v : owned_nodes(inst, pic->synced_nodes()))
     inst_by_path[path_key(v.path)] = v.node;
   // The nested instance (in the prefab's own tree) a deep path belongs to.
-  auto nested_of = [&](const override_record& r) -> std::pair<prefab_instance_component*, override_record> {
+  auto nested_of = [&](const override_record& r)
+      -> std::pair<prefab_instance_component*, override_record> {
     if (r.path.size() < 2)
       return {nullptr, r};
     auto it = target_by_path.find(path_key({r.path[0]}));
     if (it == target_by_path.end())
       return {nullptr, r};
-    return {find_prefab_instance(*it->second),
-            override_record{std::vector<bison::key_t>(r.path.begin() + 1, r.path.end()), r.component, r.field}};
+    return {
+        find_prefab_instance(*it->second),
+        override_record{
+            std::vector<bison::key_t>(r.path.begin() + 1, r.path.end()),
+            r.component,
+            r.field}};
   };
 
   // Snapshot the instance's marks so a refused apply leaves them as they were.
   const std::string saved_lists[3] = {
-      pic->get_as<std::string>("overrides"_key), pic->get_as<std::string>("added_components"_key),
+      pic->get_as<std::string>("overrides"_key),
+      pic->get_as<std::string>("added_components"_key),
       pic->get_as<std::string>("removed_components"_key)};
   auto restore_marks = [&] {
     (*pic)["overrides"_key] = saved_lists[0];
@@ -793,8 +909,12 @@ size_t prefab_manager::apply(object& node, const override_filter& filter) {
       auto ii = inst_by_path.find(path_key(r.path));
       if (ti == target_by_path.end() || ii == inst_by_path.end())
         continue; // stale mark: drop
-      dynamic* src = r.component.id == 0U ? static_cast<dynamic*>(ii->second) : ii->second->find_component(r.component);
-      dynamic* dst = r.component.id == 0U ? static_cast<dynamic*>(ti->second) : ti->second->find_component(r.component);
+      dynamic* src = r.component.id == 0U
+          ? static_cast<dynamic*>(ii->second)
+          : ii->second->find_component(r.component);
+      dynamic* dst = r.component.id == 0U
+          ? static_cast<dynamic*>(ti->second)
+          : ti->second->find_component(r.component);
       if (!src || !dst)
         continue;
       if (const field* value = src->findField(r.field))
@@ -806,7 +926,8 @@ size_t prefab_manager::apply(object& node, const override_filter& filter) {
     pic->set_records(override_kind::field, kept);
   }
   // Added / removed components.
-  for (override_kind kind : {override_kind::added_component, override_kind::removed_component}) {
+  for (override_kind kind :
+       {override_kind::added_component, override_kind::removed_component}) {
     auto recs = pic->records(kind);
     std::vector<override_record> kept;
     for (const auto& r : recs) {
@@ -825,8 +946,9 @@ size_t prefab_manager::apply(object& node, const override_filter& filter) {
         ti->second->remove_component(r.component);
       }
       if (auto [npic, local] = nested_of(r); npic) {
-        const override_kind opposite = kind == override_kind::added_component ? override_kind::removed_component
-                                                                              : override_kind::added_component;
+        const override_kind opposite = kind == override_kind::added_component
+            ? override_kind::removed_component
+            : override_kind::added_component;
         if (!npic->remove_record(opposite, local))
           npic->add_record(kind, local);
       }
@@ -836,20 +958,24 @@ size_t prefab_manager::apply(object& node, const override_filter& filter) {
   }
   // Added objects (whole subtrees), unless only a component/field is meant.
   if (!filter.component && !filter.field) {
-    std::vector<std::pair<object*, object*>> added; // (instance parent, added object)
-    walk_prefab_subtree(inst, pic->synced_nodes(), [&](object& n, const std::vector<bison::key_t>* p, object*) {
-      if (p)
-        return;
-      object* parent = parent_of(n);
-      if (!parent)
-        return;
-      auto parent_loc = locate_prefab_node(*parent);
-      if (!parent_loc || parent_loc->outermost != &inst)
-        return;
-      if (filter.path && !path_has_prefix(parent_loc->path, *filter.path))
-        return;
-      added.emplace_back(parent, &n);
-    });
+    std::vector<std::pair<object*, object*>>
+        added; // (instance parent, added object)
+    walk_prefab_subtree(
+        inst,
+        pic->synced_nodes(),
+        [&](object& n, const std::vector<bison::key_t>* p, object*) {
+          if (p)
+            return;
+          object* parent = parent_of(n);
+          if (!parent)
+            return;
+          auto parent_loc = locate_prefab_node(*parent);
+          if (!parent_loc || parent_loc->outermost != &inst)
+            return;
+          if (filter.path && !path_has_prefix(parent_loc->path, *filter.path))
+            return;
+          added.emplace_back(parent, &n);
+        });
     for (auto [iparent, obj] : added) {
       auto parent_loc = locate_prefab_node(*iparent);
       auto ti = target_by_path.find(path_key(parent_loc->path));
@@ -860,9 +986,13 @@ size_t prefab_manager::apply(object& node, const override_filter& filter) {
           set_pid(o, fresh_id());
       });
       auto entry = child_entry(*iparent, *obj);
-      auto copy = std::dynamic_pointer_cast<object>(std::shared_ptr<dynamic>(obj->clone_ptr()));
+      auto copy = std::dynamic_pointer_cast<object>(
+          std::shared_ptr<dynamic>(obj->clone_ptr()));
       ti->second->add_child(
-          free_child_key(*ti->second, obj->get_as<std::string>("name"_key), entry ? entry->first : bison::key_t{0U}),
+          free_child_key(
+              *ti->second,
+              obj->get_as<std::string>("name"_key),
+              entry ? entry->first : bison::key_t{0U}),
           dynamic_ptr{std::static_pointer_cast<dynamic>(copy)});
       ++applied;
     }
@@ -884,30 +1014,39 @@ size_t prefab_manager::apply(object& node, const override_filter& filter) {
 size_t prefab_manager::revert(object& node, const override_filter& filter) {
   auto loc = locate_prefab_node(node);
   if (!loc)
-    throw std::runtime_error("genie::prefab_manager: the object is not part of a prefab instance");
+    throw std::runtime_error(
+        "genie::prefab_manager: the object is not part of a prefab instance");
   object& inst = *loc->outermost;
   auto* pic = find_prefab_instance(inst);
   size_t reverted = 0;
-  for (override_kind kind : {override_kind::field, override_kind::added_component, override_kind::removed_component}) {
+  for (override_kind kind :
+       {override_kind::field,
+        override_kind::added_component,
+        override_kind::removed_component}) {
     auto recs = pic->records(kind);
     const size_t before = recs.size();
-    std::erase_if(recs, [&](const override_record& r) { return matches(r, filter, kind != override_kind::field); });
+    std::erase_if(recs, [&](const override_record& r) {
+      return matches(r, filter, kind != override_kind::field);
+    });
     reverted += before - recs.size();
     pic->set_records(kind, recs);
   }
   if (!filter.component && !filter.field) {
     std::vector<object*> added;
-    walk_prefab_subtree(inst, pic->synced_nodes(), [&](object& n, const std::vector<bison::key_t>* p, object*) {
-      if (p)
-        return;
-      object* parent = parent_of(n);
-      auto parent_loc = parent ? locate_prefab_node(*parent) : std::nullopt;
-      if (!parent_loc || parent_loc->outermost != &inst)
-        return;
-      if (filter.path && !path_has_prefix(parent_loc->path, *filter.path))
-        return;
-      added.push_back(&n);
-    });
+    walk_prefab_subtree(
+        inst,
+        pic->synced_nodes(),
+        [&](object& n, const std::vector<bison::key_t>* p, object*) {
+          if (p)
+            return;
+          object* parent = parent_of(n);
+          auto parent_loc = parent ? locate_prefab_node(*parent) : std::nullopt;
+          if (!parent_loc || parent_loc->outermost != &inst)
+            return;
+          if (filter.path && !path_has_prefix(parent_loc->path, *filter.path))
+            return;
+          added.push_back(&n);
+        });
     layer* lyr = layer_of(inst);
     for (object* a : added)
       detach_child(*a, lyr);
@@ -919,28 +1058,35 @@ size_t prefab_manager::revert(object& node, const override_filter& filter) {
   return reverted;
 }
 
-std::optional<std::string> prefab_manager::read_file(const std::string& path) const {
+std::optional<std::string> prefab_manager::read_file(
+    const std::string& path) const {
   std::ifstream in(resolve(path), std::ios::binary);
   if (!in)
     return std::nullopt;
-  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  return std::string(
+      (std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
-void prefab_manager::write_prefab(const std::string& path, const std::string& text) {
+void prefab_manager::write_prefab(
+    const std::string& path,
+    const std::string& text) {
   const auto resolved = resolve(path);
   std::error_code ec;
   std::filesystem::create_directories(resolved.parent_path(), ec);
   {
     std::ofstream out(resolved, std::ios::binary | std::ios::trunc);
     if (!out)
-      throw std::runtime_error("genie::prefab_manager: cannot write '" + path + "'");
+      throw std::runtime_error(
+          "genie::prefab_manager: cannot write '" + path + "'");
     out << text;
   }
-  auto a = std::dynamic_pointer_cast<prefab_asset>(assets_->load_sync(path, "PrefabAsset"_key));
+  auto a = std::dynamic_pointer_cast<prefab_asset>(
+      assets_->load_sync(path, "PrefabAsset"_key));
   if (a) {
     auto lk = a->write_lock();
     if (!a->set_text(text))
-      throw std::runtime_error("genie::prefab_manager: written prefab is invalid: " + path);
+      throw std::runtime_error(
+          "genie::prefab_manager: written prefab is invalid: " + path);
     (*a)["state"_key] = "loaded"_key;
   }
 }
@@ -1003,84 +1149,106 @@ void register_prefab_manager() {
             if (p.findField("layer"_key))
               layer_key = key_param(p, "layer"_key);
             std::optional<std::array<float, 2>> pos;
-            if (auto* v = p.findField<std::vector<float>>("position"_key); v && v->size() >= 2)
+            if (auto* v = p.findField<std::vector<float>>("position"_key);
+                v && v->size() >= 2)
               pos = std::array<float, 2>{(*v)[0], (*v)[1]};
             const bison::key_t scene_name = key_param(p, "scene"_key);
             auto obj = mgr.instantiate_prefab(
-                p.get_as<std::string>("prefab"_key), scene_name, layer_key, parent,
-                p.get_as<std::string>("name"_key, std::string{}), pos);
+                p.get_as<std::string>("prefab"_key),
+                scene_name,
+                layer_key,
+                parent,
+                p.get_as<std::string>("name"_key, std::string{}),
+                pos);
             dynamic result;
-            set_ref_result(result, "object"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+            set_ref_result(
+                result,
+                "object"_key,
+                dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
             result["id"_key] = obj->id();
             return result;
           },
           attr<DisplayName>("instantiate"),
-          attr<Description>("Create a linked instance of a prefab in a loaded scene. Params: \"prefab\" (string "
-                            "path), \"scene\" (key_t), optional \"layer\" (key_t), \"parent\" (object), \"name\" "
-                            "(string), \"position\" ([x, y]). Returns \"object\" (the new root) and \"id\".")});
+          attr<Description>(
+              "Create a linked instance of a prefab in a loaded scene. Params: \"prefab\" (string "
+              "path), \"scene\" (key_t), optional \"layer\" (key_t), \"parent\" (object), \"name\" "
+              "(string), \"position\" ([x, y]). Returns \"object\" (the new root) and \"id\".")});
   proto->addMethod(
       "create_from_object"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             auto& mgr = static_cast<prefab_manager&>(self);
             auto a = mgr.create_from_object(
-                *object_param(p, "object"_key), p.get_as<std::string>("prefab"_key),
+                *object_param(p, "object"_key),
+                p.get_as<std::string>("prefab"_key),
                 p.get_as<bool>("overwrite"_key, false));
             dynamic result;
-            set_ref_result(result, "asset"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(a)});
+            set_ref_result(
+                result,
+                "asset"_key,
+                dynamic_ptr{std::static_pointer_cast<dynamic>(a)});
             return result;
           },
           attr<DisplayName>("create_from_object"),
-          attr<Description>("Save an object's subtree as a .prefab and link the object to it. Params: \"object\" "
-                            "(object), \"prefab\" (string path), optional \"overwrite\" (bool). Returns \"asset\".")});
+          attr<Description>(
+              "Save an object's subtree as a .prefab and link the object to it. Params: \"object\" "
+              "(object), \"prefab\" (string path), optional \"overwrite\" (bool). Returns \"asset\".")});
   proto->addMethod(
       "apply"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
-            result["count"_key] = static_cast<int32_t>(
-                static_cast<prefab_manager&>(self).apply(*object_param(p, "object"_key), filter_param(p)));
+            result["count"_key] =
+                static_cast<int32_t>(static_cast<prefab_manager&>(self).apply(
+                    *object_param(p, "object"_key), filter_param(p)));
             return result;
           },
           attr<DisplayName>("apply"),
-          attr<Description>("Write an instance's overrides into its prefab and update every instance. Params: "
-                            "\"object\" (any object of the instance), optional \"path\" (string, node ids joined "
-                            "by '/'), \"component\" (key_t), \"field\" (key_t). Returns \"count\".")});
+          attr<Description>(
+              "Write an instance's overrides into its prefab and update every instance. Params: "
+              "\"object\" (any object of the instance), optional \"path\" (string, node ids joined "
+              "by '/'), \"component\" (key_t), \"field\" (key_t). Returns \"count\".")});
   proto->addMethod(
       "revert"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
-            result["count"_key] = static_cast<int32_t>(
-                static_cast<prefab_manager&>(self).revert(*object_param(p, "object"_key), filter_param(p)));
+            result["count"_key] =
+                static_cast<int32_t>(static_cast<prefab_manager&>(self).revert(
+                    *object_param(p, "object"_key), filter_param(p)));
             return result;
           },
           attr<DisplayName>("revert"),
-          attr<Description>("Drop an instance's overrides and restore the prefab's values. Same params as apply. "
-                            "Returns \"count\".")});
+          attr<Description>(
+              "Drop an instance's overrides and restore the prefab's values. Same params as apply. "
+              "Returns \"count\".")});
   proto->addMethod(
       "unpack"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<prefab_manager&>(self).unpack(
-                *object_param(p, "object"_key), p.get_as<bool>("completely"_key, false));
+                *object_param(p, "object"_key),
+                p.get_as<bool>("completely"_key, false));
             return dynamic{};
           },
           attr<DisplayName>("unpack"),
-          attr<Description>("Break an outermost instance's link to its prefab, keeping its objects and values. "
-                            "Params: \"object\" (the instance root), optional \"completely\" (bool).")});
+          attr<Description>(
+              "Break an outermost instance's link to its prefab, keeping its objects and values. "
+              "Params: \"object\" (the instance root), optional \"completely\" (bool).")});
   proto->addMethod(
       "sync_all"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
             result["count"_key] = static_cast<int32_t>(
-                static_cast<prefab_manager&>(self).sync_all(p.get_as<bool>("force"_key, false)));
+                static_cast<prefab_manager&>(self).sync_all(
+                    p.get_as<bool>("force"_key, false)));
             return result;
           },
           attr<DisplayName>("sync_all"),
-          attr<Description>("Bring every out-of-date instance in every loaded scene up to date with its prefab. "
-                            "Optional \"force\" (bool). Returns \"count\".")});
+          attr<Description>(
+              "Bring every out-of-date instance in every loaded scene up to date with its prefab. "
+              "Optional \"force\" (bool). Returns \"count\".")});
   proto->addMethod(
       "overrides"_rkey,
       method{
@@ -1093,8 +1261,10 @@ void register_prefab_manager() {
             auto* pic = find_prefab_instance(*loc->outermost);
             result["prefab"_key] = pic->prefab_path();
             result["overrides"_key] = pic->get_as<std::string>("overrides"_key);
-            result["added_components"_key] = pic->get_as<std::string>("added_components"_key);
-            result["removed_components"_key] = pic->get_as<std::string>("removed_components"_key);
+            result["added_components"_key] =
+                pic->get_as<std::string>("added_components"_key);
+            result["removed_components"_key] =
+                pic->get_as<std::string>("removed_components"_key);
             std::string path;
             for (const auto& k : loc->path)
               path += (path.empty() ? "" : "/") + codec_key_name(k);
@@ -1104,14 +1274,16 @@ void register_prefab_manager() {
             return result;
           },
           attr<DisplayName>("overrides"),
-          attr<Description>("Prefab link of an object: \"prefab\", \"root\" (outermost instance id), \"path\" (the "
-                            "object's node path), and the instance's \"overrides\"/\"added_components\"/"
-                            "\"removed_components\" record lists. Empty if the object is not in an instance.")});
+          attr<Description>(
+              "Prefab link of an object: \"prefab\", \"root\" (outermost instance id), \"path\" (the "
+              "object's node path), and the instance's \"overrides\"/\"added_components\"/"
+              "\"removed_components\" record lists. Empty if the object is not in an instance.")});
   proto->addMethod(
       "find_instances"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            auto found = static_cast<prefab_manager&>(self).find_instances(p.get_as<std::string>("prefab"_key));
+            auto found = static_cast<prefab_manager&>(self).find_instances(
+                p.get_as<std::string>("prefab"_key));
             std::vector<int32_t> ids;
             for (object* o : found)
               ids.push_back(static_cast<int32_t>(o->id().id));
@@ -1120,8 +1292,9 @@ void register_prefab_manager() {
             return result;
           },
           attr<DisplayName>("find_instances"),
-          attr<Description>("Object ids (as int32 hashes) of every loaded instance root of a prefab. Params: "
-                            "\"prefab\" (string path). Returns \"ids\".")});
+          attr<Description>(
+              "Object ids (as int32 hashes) of every loaded instance root of a prefab. Params: "
+              "\"prefab\" (string path). Returns \"ids\".")});
   dynamic::addClass("genie"_key, std::move(proto));
 }
 

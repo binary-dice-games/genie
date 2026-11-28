@@ -44,7 +44,8 @@ bool prefab_asset::load_contents(const std::filesystem::path& resolved_path) {
   std::ifstream file(resolved_path, std::ios::binary);
   if (!file)
     return false;
-  std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  std::string text(
+      (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   if (!set_text(text)) {
     log_error(kLogAssets, "invalid prefab: " + resolved_path.string());
     return false;
@@ -79,7 +80,8 @@ std::shared_ptr<object> prefab_asset::root_copy() const {
   }
   if (!root)
     return nullptr;
-  auto copy = std::dynamic_pointer_cast<object>(std::shared_ptr<dynamic>(root->clone_ptr()));
+  auto copy = std::dynamic_pointer_cast<object>(
+      std::shared_ptr<dynamic>(root->clone_ptr()));
   if (copy)
     link_parents(*copy);
   return copy;
@@ -110,7 +112,8 @@ void register_prefab_asset() {
       field{
           std::string{""},
           attr<DisplayName>("Revision"),
-          attr<Description>("Hex hash of the file content; changes whenever the prefab changes."),
+          attr<Description>(
+              "Hex hash of the file content; changes whenever the prefab changes."),
           attr<Category>("Content"),
           attr<ScriptReadOnly>()});
   proto->addMethod(
@@ -119,12 +122,16 @@ void register_prefab_asset() {
           [](dynamic& self, const dynamic&) -> dynamic {
             dynamic result;
             if (auto copy = static_cast<prefab_asset&>(self).root_copy())
-              set_ref_result(result, "root"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(copy)});
+              set_ref_result(
+                  result,
+                  "root"_key,
+                  dynamic_ptr{std::static_pointer_cast<dynamic>(copy)});
             return result;
           },
           attr<DisplayName>("root"),
-          attr<Description>("A fresh deep copy of the prefab's object subtree (object ids 0), for "
-                            "inspection. Returns \"root\" (object), absent if not loaded.")});
+          attr<Description>(
+              "A fresh deep copy of the prefab's object subtree (object ids 0), for "
+              "inspection. Returns \"root\" (object), absent if not loaded.")});
   proto->addMethod(
       "get_text"_rkey,
       method{
@@ -137,11 +144,14 @@ void register_prefab_asset() {
           attr<Description>("Return the prefab file text as \"text\" (str).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Prefab Asset"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("prefab")));
-  (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("A saved object subtree (.prefab JSON) that scenes instantiate and stay "
-                        "linked to (spec/24_prefabs)."));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
+      "A saved object subtree (.prefab JSON) that scenes instantiate and stay "
+      "linked to (spec/24_prefabs)."));
   dynamic::addClass(
-      "genie"_key, std::move(proto), "Asset"_key, dynamic::make_factory<prefab_asset>("genie"_key, "PrefabAsset"_key));
+      "genie"_key,
+      std::move(proto),
+      "Asset"_key,
+      dynamic::make_factory<prefab_asset>("genie"_key, "PrefabAsset"_key));
 }
 
 } // namespace bdg::genie

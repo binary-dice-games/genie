@@ -3,6 +3,7 @@
 // ScriptComponent, lifecycle callbacks, the bison bridge, engine event
 // routing, generator coroutines and the genie API
 // (spec/23_scripting/DESIGN.md sections 6-9, PLAN steps 3-10).
+#include "src/server/prefab_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/script_asset.hpp"
 #include "src/events/event_manager.hpp"
@@ -58,6 +59,7 @@ class ScriptManagerTest : public ::testing::Test {
     events_ = genie::event_manager::instantiate();
     coroutines_ = genie::coroutine_manager::instantiate();
     physics_ = genie::physics_manager::instantiate(events_);
+    prefabs_ = genie::prefab_manager::instantiate(res_, assets_, scenes_, events_);
     make_manager();
     scene_ = scenes_->create("Main"_key);
     layer_ = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -83,6 +85,7 @@ class ScriptManagerTest : public ::testing::Test {
     svc.coroutines = coroutines_;
     svc.physics = physics_;
     svc.resource_dir = res_;
+    svc.make_prefab_instance = [p = prefabs_](const std::string& path) { return p->make_instance(path); };
     scripts_ = genie::script_manager::instantiate(svc, limits);
   }
 
@@ -173,6 +176,7 @@ class ScriptManagerTest : public ::testing::Test {
   genie::event_manager_ptr events_;
   genie::coroutine_manager_ptr coroutines_;
   genie::physics_manager_ptr physics_;
+  genie::prefab_manager_ptr prefabs_;
   genie::script_manager_ptr scripts_;
   genie::scene_ptr scene_;
   std::shared_ptr<genie::layer> layer_;
@@ -744,6 +748,38 @@ class Spawner(Behaviour):
   EXPECT_TRUE(var<bool>(*obj, "distinct"));
   EXPECT_EQ(var<int32_t>(*obj, "count"), 1);
   EXPECT_EQ(var<int32_t>(*obj, "after"), 1);
+}
+
+TEST_F(ScriptManagerTest, InstantiatePrefabCreatesALinkedInstance) {
+  write("prefabs/coin.prefab", R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Coin"},
+      "components": [{"class": "TriggerComponent", "fields": {"width": 3.0}}],
+      "children": [{"key": "Shine", "class": "Object", "node": "#80000001", "fields": {"name": "Shine"}}]}})");
+  write("scripts/minter.py", R"(
+import genie
+from genie import Behaviour, vec2
+class Minter(Behaviour):
+    def on_start(self):
+        coin = genie.scene.instantiate('prefabs/coin.prefab', at=vec2(5, 6), name='Gold')
+        self.name = coin.name
+        self.x = coin.pose.position.x
+        self.w = coin.trigger.width
+        self.link = coin.prefab.prefab
+        self.shine = genie.scene.find('Shine') is not None
+        try:
+            genie.scene.instantiate('prefabs/missing.prefab')
+            self.missing_error = False
+        except RuntimeError:
+            self.missing_error = True
+)");
+  auto obj = add_object("Minter", 0, 0, {"scripts/minter.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "name"), "Gold");
+  EXPECT_FLOAT_EQ(var<float>(*obj, "x"), 5.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "w"), 3.0f);
+  EXPECT_EQ(var<std::string>(*obj, "link"), "prefabs/coin.prefab");
+  EXPECT_TRUE(var<bool>(*obj, "shine"));
+  EXPECT_TRUE(var<bool>(*obj, "missing_error"));
 }
 
 TEST_F(ScriptManagerTest, LoadSceneIsDeferredToFrameEnd) {

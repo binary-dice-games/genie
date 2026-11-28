@@ -31,7 +31,8 @@ bison::key_t list_key(override_kind kind) {
 } // namespace
 
 bool override_record::operator==(const override_record& o) const {
-  if (path.size() != o.path.size() || component.id != o.component.id || field.id != o.field.id)
+  if (path.size() != o.path.size() || component.id != o.component.id ||
+      field.id != o.field.id)
     return false;
   for (size_t i = 0; i < path.size(); ++i)
     if (path[i].id != o.path[i].id)
@@ -45,13 +46,16 @@ std::string format_override_record(const override_record& r, bool with_field) {
     path += (path.empty() ? "" : "/") + codec_key_name(p);
   if (path.empty())
     path = ".";
-  std::string out = path + " " + (r.component.id == 0U ? std::string("-") : codec_key_name(r.component));
+  std::string out = path + " " +
+      (r.component.id == 0U ? std::string("-") : codec_key_name(r.component));
   if (with_field)
     out += " " + codec_key_name(r.field);
   return out;
 }
 
-std::optional<override_record> parse_override_record(const std::string& line, bool with_field) {
+std::optional<override_record> parse_override_record(
+    const std::string& line,
+    bool with_field) {
   std::istringstream in(line);
   std::string path, comp, fld;
   if (!(in >> path >> comp))
@@ -63,7 +67,9 @@ std::optional<override_record> parse_override_record(const std::string& line, bo
     size_t start = 0;
     while (start <= path.size()) {
       size_t slash = path.find('/', start);
-      std::string part = path.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+      std::string part = path.substr(
+          start,
+          slash == std::string::npos ? std::string::npos : slash - start);
       if (part.empty())
         return std::nullopt;
       r.path.push_back(codec_parse_key(part));
@@ -83,7 +89,8 @@ std::string prefab_instance_component::prefab_path() const {
   return get_as<std::string>("prefab"_key, std::string{});
 }
 
-std::vector<override_record> prefab_instance_component::records(override_kind kind) const {
+std::vector<override_record> prefab_instance_component::records(
+    override_kind kind) const {
   std::vector<override_record> out;
   const bool with_field = kind == override_kind::field;
   std::istringstream in(get_as<std::string>(list_key(kind), std::string{}));
@@ -97,7 +104,9 @@ std::vector<override_record> prefab_instance_component::records(override_kind ki
   return out;
 }
 
-void prefab_instance_component::set_records(override_kind kind, const std::vector<override_record>& records) {
+void prefab_instance_component::set_records(
+    override_kind kind,
+    const std::vector<override_record>& records) {
   const bool with_field = kind == override_kind::field;
   std::vector<std::string> lines;
   for (const auto& r : records)
@@ -111,12 +120,16 @@ void prefab_instance_component::set_records(override_kind kind, const std::vecto
   (*this)[list_key(kind)] = text;
 }
 
-bool prefab_instance_component::has_record(override_kind kind, const override_record& r) const {
+bool prefab_instance_component::has_record(
+    override_kind kind,
+    const override_record& r) const {
   auto all = records(kind);
   return std::find(all.begin(), all.end(), r) != all.end();
 }
 
-bool prefab_instance_component::add_record(override_kind kind, const override_record& r) {
+bool prefab_instance_component::add_record(
+    override_kind kind,
+    const override_record& r) {
   auto all = records(kind);
   if (std::find(all.begin(), all.end(), r) != all.end())
     return false;
@@ -125,7 +138,9 @@ bool prefab_instance_component::add_record(override_kind kind, const override_re
   return true;
 }
 
-bool prefab_instance_component::remove_record(override_kind kind, const override_record& r) {
+bool prefab_instance_component::remove_record(
+    override_kind kind,
+    const override_record& r) {
   auto all = records(kind);
   auto it = std::find(all.begin(), all.end(), r);
   if (it == all.end())
@@ -144,7 +159,8 @@ std::unordered_set<hash_t> prefab_instance_component::synced_nodes() const {
   return out;
 }
 
-void prefab_instance_component::set_synced_nodes(const std::unordered_set<hash_t>& ids) {
+void prefab_instance_component::set_synced_nodes(
+    const std::unordered_set<hash_t>& ids) {
   std::vector<hash_t> sorted(ids.begin(), ids.end());
   std::sort(sorted.begin(), sorted.end());
   std::string text;
@@ -154,7 +170,8 @@ void prefab_instance_component::set_synced_nodes(const std::unordered_set<hash_t
 }
 
 prefab_instance_component* find_prefab_instance(const object& obj) {
-  return dynamic_cast<prefab_instance_component*>(obj.find_component("PrefabInstanceComponent"_key));
+  return dynamic_cast<prefab_instance_component*>(
+      obj.find_component("PrefabInstanceComponent"_key));
 }
 
 void register_prefab_instance_component() {
@@ -165,7 +182,8 @@ void register_prefab_instance_component() {
       field{
           std::string{""},
           attr<DisplayName>("Prefab"),
-          attr<Description>("Sandbox path of the .prefab asset this object is an instance of."),
+          attr<Description>(
+              "Sandbox path of the .prefab asset this object is an instance of."),
           attr<Category>("Prefab"),
           attr<ScriptReadOnly>()});
   proto->addField(
@@ -173,7 +191,8 @@ void register_prefab_instance_component() {
       field{
           std::string{""},
           attr<DisplayName>("Synced Revision"),
-          attr<Description>("Expanded prefab revision this instance was last updated from."),
+          attr<Description>(
+              "Expanded prefab revision this instance was last updated from."),
           attr<Category>("Prefab"),
           attr<Hidden>(),
           attr<ScriptReadOnly>()});
@@ -182,7 +201,8 @@ void register_prefab_instance_component() {
       field{
           std::string{""},
           attr<DisplayName>("Synced Nodes"),
-          attr<Description>("Prefab node ids this instance owned at its last sync, space-separated."),
+          attr<Description>(
+              "Prefab node ids this instance owned at its last sync, space-separated."),
           attr<Category>("Prefab"),
           attr<Hidden>(),
           attr<ScriptReadOnly>()});
@@ -191,7 +211,8 @@ void register_prefab_instance_component() {
       field{
           std::string{""},
           attr<DisplayName>("Overrides"),
-          attr<Description>("Overridden fields, one \"<path> <component> <field>\" per line."),
+          attr<Description>(
+              "Overridden fields, one \"<path> <component> <field>\" per line."),
           attr<Category>("Prefab"),
           attr<Hidden>(),
           attr<ScriptReadOnly>()});
@@ -200,7 +221,8 @@ void register_prefab_instance_component() {
       field{
           std::string{""},
           attr<DisplayName>("Added Components"),
-          attr<Description>("Components this instance added, one \"<path> <component>\" per line."),
+          attr<Description>(
+              "Components this instance added, one \"<path> <component>\" per line."),
           attr<Category>("Prefab"),
           attr<Hidden>(),
           attr<ScriptReadOnly>()});
@@ -209,7 +231,8 @@ void register_prefab_instance_component() {
       field{
           std::string{""},
           attr<DisplayName>("Removed Components"),
-          attr<Description>("Prefab components this instance removed, one \"<path> <component>\" per line."),
+          attr<Description>(
+              "Prefab components this instance removed, one \"<path> <component>\" per line."),
           attr<Category>("Prefab"),
           attr<Hidden>(),
           attr<ScriptReadOnly>()});
@@ -218,15 +241,17 @@ void register_prefab_instance_component() {
   // Inspector's Add Component picker.
   (*proto)[dynamic::CLASS].addAttribute(attr<Hidden>());
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Prefab"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("prefab"), 1));
   (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("Links this object to a .prefab asset and records which values this instance "
-                        "overrides (spec/24_prefabs). Managed by prefab_manager."));
+      attr<EditorIcon>(genie_icon("prefab"), 1));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
+      "Links this object to a .prefab asset and records which values this instance "
+      "overrides (spec/24_prefabs). Managed by prefab_manager."));
   dynamic::addClass(
       "genie"_key,
       std::move(proto),
       "Component"_key,
-      dynamic::make_factory<prefab_instance_component>("genie"_key, "PrefabInstanceComponent"_key));
+      dynamic::make_factory<prefab_instance_component>(
+          "genie"_key, "PrefabInstanceComponent"_key));
 }
 
 } // namespace bdg::genie

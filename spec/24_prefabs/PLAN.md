@@ -28,6 +28,8 @@ exact codec instead; `field_json` and `object_templates` stay as they are.
 unregistered key round-trips through `"#hex"`; a JSON number read for an int
 or float prototype keeps the prototype's type.
 
+**Result:** done. `genie_prefab_codec_tests` (field codec cases).
+
 ## Step 2. `"prefab_node"`, `PrefabInstanceComponent`, `prefab_codec`
 
 **Goal:** an object subtree converts to and from the `.prefab` JSON format.
@@ -45,6 +47,8 @@ or float prototype keeps the prototype's type.
 to an equal tree (ignoring `"id"`); output is byte-identical across two
 writes; unknown class and unknown field are skipped and logged; malformed
 JSON fails with `std::runtime_error`.
+
+**Result:** done. `genie_prefab_codec_tests` (codec, records).
 
 ## Step 3. `prefab_asset` and `asset_manager::load_sync`
 
@@ -64,6 +68,8 @@ in flight returns a loaded asset and the async completion leaves it
 loaded; revision changes when the file content changes; sandbox escape
 path is rejected.
 
+**Result:** done. `genie_assets_tests` (4 new cases).
+
 ## Step 4. `prefab_manager`: instantiate, create, unpack
 
 **Goal:** single-level prefabs usable from C++, RMI and the C ABI.
@@ -81,6 +87,8 @@ a file that loads back equal and links the source object; `create` on a
 non-root instance node fails; unpack removes the link and keeps values;
 an RMI round-trip test through `genie::client` instantiates by path and
 gets an object proxy; a Python `Session` test reaches the manager.
+
+**Result:** done. `genie_prefab_manager_tests`; `make_instance()` added for scripts (step 10).
 
 ## Step 5. Overrides, sync, revert, apply (single level)
 
@@ -103,6 +111,8 @@ across sync; revert restores the prefab value; apply writes the file,
 clears the records and updates a second instance; a scene saved with a
 stale instance is up to date after load; a missing prefab leaves the
 saved instance intact with a warning; root position is never synced.
+
+**Result:** done. `genie_prefab_manager_tests`.
 
 ## Step 6. Nested prefabs
 
@@ -127,6 +137,8 @@ file and leaves the inner file untouched; direct and indirect cycles fail with a
 added by the outer prefab under a nested instance survives an inner-prefab
 change.
 
+**Result:** done. `genie_prefab_manager_tests` (`NestedPrefabTest`).
+
 ## Step 7. Editor commands and override tracking
 
 **Goal:** every editor prefab action is undoable and edits record overrides.
@@ -145,6 +157,8 @@ field edit that was already overridden keeps the record; gizmo-style
 is refused and leaves the scene unchanged; each prefab command's undo
 restores the exact previous file bytes and scene state; one group per
 command.
+
+**Result:** done. `genie_editor_prefab_commands_tests`. Touched fields come from `set_<field>` method names (DESIGN 7.1).
 
 ## Step 8. Editor UI
 
@@ -166,6 +180,8 @@ shows a marker exactly on overridden fields; an automation screenshot
 check of the Hierarchy/Inspector on `sdl3_gpu` or `web_deferred`
 (CLAUDE.md "Automation").
 
+**Result:** done except the Inspector per-field override markers and per-field Revert/Apply, which need the `wish::object_inspector` hook; it has not been proposed or approved yet, so it is not built. `.prefab` drops land on the Hierarchy scene root (DESIGN section 11). `genie_editor_prefab_ui_tests`; no automation screenshot was taken.
+
 ## Step 9. Prefab edit mode
 
 **Goal:** edit a prefab's content in isolation.
@@ -180,6 +196,8 @@ check of the Hierarchy/Inspector on `sdl3_gpu` or `web_deferred`
 **Tests:** open, edit, save changes the file and updates an instance in
 another scene; close without save leaves the file untouched; new object
 added in edit mode appears in instances; save refused while playing.
+
+**Result:** done, driven from the File menu (Save Prefab / Close Prefab) rather than a breadcrumb bar. `genie_editor_prefab_ui_tests`.
 
 ## Step 10. Scripts, MCP, docs
 
@@ -199,6 +217,8 @@ linked; `clone()` of an instance stays linked; MCP tool tests for each
 new tool including undo of the group; wasm build compiles and the
 prefab unit tests pass under the wasm test runner.
 
+**Result:** done except the wasm run (not built in this environment). `genie_scripting_tests`, `genie_mcp_tests`.
+
 ## Completion criteria
 
 - All step tests pass on Linux; MSVC/MSYS2 build compiles; wasm build
@@ -210,3 +230,9 @@ prefab unit tests pass under the wasm test runner.
   prefab) and enter/exit play mode correctly.
 - DESIGN.md, `spec/INDEX.md`, `docs/prefabs.md` and README describe the
   built behavior.
+
+**Status at completion:** Linux build and every test pass (full `ctest`).
+Not verified here: the MSVC/MSYS2 and wasm builds, and an end-to-end run
+of the real app through automation (the editor flows are covered by the
+window tests in `genie_editor_prefab_ui_tests` instead).
+

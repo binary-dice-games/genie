@@ -34,8 +34,8 @@ layer* layer_of(const object& o) {
 }
 
 bool skip_key(key_t k) {
-  return k == dynamic::CLASS || k == dynamic::PARENT || k == dynamic::NAMESPACE || k == "components"_key ||
-         k == "children"_key;
+  return k == dynamic::CLASS || k == dynamic::PARENT ||
+      k == dynamic::NAMESPACE || k == "components"_key || k == "children"_key;
 }
 
 field clone_value(const field& f) {
@@ -49,7 +49,8 @@ field clone_value(const field& f) {
 void copy_fields(dynamic& dst, const dynamic& src) {
   src.forEach([&](key_t k, const field& f) {
     if (!skip_key(k))
-      static_cast<field_base&>(dst[k]) = static_cast<const field_base&>(clone_value(f));
+      static_cast<field_base&>(dst[k]) =
+          static_cast<const field_base&>(clone_value(f));
   });
   // Only fields src itself holds: findField() would also find prototype
   // defaults, so a field src leaves at its default would never be reset.
@@ -63,10 +64,13 @@ void copy_fields(dynamic& dst, const dynamic& src) {
   const key_t klass = dst.get_as<key_t>(dynamic::CLASS, key_t{0U});
   for (key_t k : extra)
     if (const field* proto = class_field_proto(klass, k))
-      static_cast<field_base&>(dst[k]) = static_cast<const field_base&>(clone_value(*proto));
+      static_cast<field_base&>(dst[k]) =
+          static_cast<const field_base&>(clone_value(*proto));
 }
 
-std::vector<std::pair<key_t, dynamic_ptr>> entries(const dynamic& owner, key_t collection) {
+std::vector<std::pair<key_t, dynamic_ptr>> entries(
+    const dynamic& owner,
+    key_t collection) {
   std::vector<std::pair<key_t, dynamic_ptr>> out;
   auto* f = owner.findField<dynamic_ptr>(collection);
   if (!f || !*f)
@@ -81,10 +85,15 @@ std::vector<std::pair<key_t, dynamic_ptr>> entries(const dynamic& owner, key_t c
 } // namespace
 
 std::string unique_prefab_path(
-    const std::filesystem::path& resource_dir, const std::string& folder, const std::string& name) {
+    const std::filesystem::path& resource_dir,
+    const std::string& folder,
+    const std::string& name) {
   std::string base;
   for (char ch : name.empty() ? std::string{"Prefab"} : name)
-    base += (std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_' || ch == ' ' || ch == '.') ? ch : '_';
+    base += (std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' ||
+             ch == '_' || ch == ' ' || ch == '.')
+        ? ch
+        : '_';
   const std::string dir = folder.empty() ? std::string{} : folder + "/";
   std::error_code ec;
   std::string candidate = dir + base + ".prefab";
@@ -111,7 +120,8 @@ void restore_subtree(object& live, const object& snapshot) {
         owner_ptr[child] = p;
   });
 
-  std::function<void(object&, const object&)> restore = [&](object& l, const object& s) {
+  std::function<void(object&, const object&)> restore = [&](object& l,
+                                                            const object& s) {
     copy_fields(l, s);
     // Components.
     std::unordered_set<hash_t> wanted_comps;
@@ -158,7 +168,8 @@ void restore_subtree(object& live, const object& snapshot) {
     for (auto& [k, lp] : entries(l, "children"_key)) {
       auto* lc = dynamic_cast<object*>(lp.get());
       if (lc && !wanted.count(lc->id().id))
-        remove_collection_entry(l, "children"_key, k); // owner_ptr keeps it alive for a later move
+        remove_collection_entry(
+            l, "children"_key, k); // owner_ptr keeps it alive for a later move
     }
   };
   restore(live, snapshot);
@@ -172,10 +183,14 @@ void restore_subtree(object& live, const object& snapshot) {
 
 // ── prefab_snapshot_command ──────────────────────────────────────────────────
 
-prefab_snapshot_command::prefab_snapshot_command(object_ref root, std::string file)
+prefab_snapshot_command::prefab_snapshot_command(
+    object_ref root,
+    std::string file)
     : root_(root), file_(std::move(file)) {}
 
-prefab_snapshot_command::state prefab_snapshot_command::capture(context& ctx, object& root) const {
+prefab_snapshot_command::state prefab_snapshot_command::capture(
+    context& ctx,
+    object& root) const {
   state s;
   s.subtree = root.clone_ptr();
   if (!file_.empty() && ctx.prefab_manager)
@@ -238,10 +253,18 @@ void prefab_snapshot_command::undo(context& ctx) {
 
 // ── concrete snapshot commands ───────────────────────────────────────────────
 
-create_prefab_command::create_prefab_command(object_ref target, std::string path, bool overwrite)
-    : prefab_snapshot_command(target, path), path_(std::move(path)), overwrite_(overwrite) {}
+create_prefab_command::create_prefab_command(
+    object_ref target,
+    std::string path,
+    bool overwrite)
+    : prefab_snapshot_command(target, path),
+      path_(std::move(path)),
+      overwrite_(overwrite) {}
 
-void create_prefab_command::perform(context&, prefab_manager& prefabs, object& root) {
+void create_prefab_command::perform(
+    context&,
+    prefab_manager& prefabs,
+    object& root) {
   prefabs.create_from_object(root, path_, overwrite_);
 }
 
@@ -250,10 +273,18 @@ std::string create_prefab_command::description() const {
 }
 
 apply_prefab_command::apply_prefab_command(
-    object_ref instance_root, std::string prefab_path, object_ref node, override_filter filter)
-    : prefab_snapshot_command(instance_root, std::move(prefab_path)), node_(node), filter_(std::move(filter)) {}
+    object_ref instance_root,
+    std::string prefab_path,
+    object_ref node,
+    override_filter filter)
+    : prefab_snapshot_command(instance_root, std::move(prefab_path)),
+      node_(node),
+      filter_(std::move(filter)) {}
 
-void apply_prefab_command::perform(context& ctx, prefab_manager& prefabs, object& root) {
+void apply_prefab_command::perform(
+    context& ctx,
+    prefab_manager& prefabs,
+    object& root) {
   object* node = resolve_object(ctx, node_);
   count_ = prefabs.apply(node ? *node : root, filter_);
 }
@@ -262,10 +293,18 @@ std::string apply_prefab_command::description() const {
   return "Apply Prefab Overrides";
 }
 
-revert_prefab_command::revert_prefab_command(object_ref instance_root, object_ref node, override_filter filter)
-    : prefab_snapshot_command(instance_root, ""), node_(node), filter_(std::move(filter)) {}
+revert_prefab_command::revert_prefab_command(
+    object_ref instance_root,
+    object_ref node,
+    override_filter filter)
+    : prefab_snapshot_command(instance_root, ""),
+      node_(node),
+      filter_(std::move(filter)) {}
 
-void revert_prefab_command::perform(context& ctx, prefab_manager& prefabs, object& root) {
+void revert_prefab_command::perform(
+    context& ctx,
+    prefab_manager& prefabs,
+    object& root) {
   object* node = resolve_object(ctx, node_);
   count_ = prefabs.revert(node ? *node : root, filter_);
 }
@@ -274,10 +313,15 @@ std::string revert_prefab_command::description() const {
   return "Revert Prefab Overrides";
 }
 
-unpack_prefab_command::unpack_prefab_command(object_ref instance_root, bool completely)
+unpack_prefab_command::unpack_prefab_command(
+    object_ref instance_root,
+    bool completely)
     : prefab_snapshot_command(instance_root, ""), completely_(completely) {}
 
-void unpack_prefab_command::perform(context&, prefab_manager& prefabs, object& root) {
+void unpack_prefab_command::perform(
+    context&,
+    prefab_manager& prefabs,
+    object& root) {
   prefabs.unpack(root, completely_);
 }
 
@@ -311,7 +355,8 @@ void instantiate_prefab_command::redo(context& ctx) {
       return;
     }
     try {
-      auto obj = ctx.prefab_manager->instantiate_prefab(path_, scene_name_, layer_key_, parent, name_, position_);
+      auto obj = ctx.prefab_manager->instantiate_prefab(
+          path_, scene_name_, layer_key_, parent, name_, position_);
       created_ = dynamic_ptr{std::static_pointer_cast<dynamic>(obj)};
       created_id_ = obj->id();
       location_ = locate_object(ctx, object_ref{scene_name_, created_id_});

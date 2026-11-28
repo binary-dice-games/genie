@@ -58,14 +58,16 @@ std::optional<std::string> prefab_scene_path(const scene& sc) {
 key_t open_prefab_scene(context& gs, const std::string& path) {
   require_editing(gs);
   if (!gs.prefab_manager || !gs.scene_manager || !gs.editor_manager)
-    throw std::runtime_error("prefab edit mode needs the prefab, scene and editor managers");
+    throw std::runtime_error(
+        "prefab edit mode needs the prefab, scene and editor managers");
   const key_t name = prefab_scene_name(path);
   if (gs.scene_manager->find(name)) {
     gs.editor_manager->set_active_scene(name);
     return name;
   }
   auto e = gs.prefab_manager->expand(path);
-  for_each_subtree_object(*e.root, [](object& o) { o["id"_key] = rmi::shared::generate_id(); });
+  for_each_subtree_object(
+      *e.root, [](object& o) { o["id"_key] = rmi::shared::generate_id(); });
 
   auto sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
   (*sc)["name"_key] = "Prefab: " + path;
@@ -77,7 +79,8 @@ key_t open_prefab_scene(context& gs, const std::string& path) {
   sc->add_layer(kLayer, lyr);
   auto* l = dynamic_cast<layer*>(lyr.get());
   const std::string root_name = e.root->get_as<std::string>("name"_key);
-  l->add_object(key_t{root_name.empty() ? std::string{"Root"} : root_name},
+  l->add_object(
+      key_t{root_name.empty() ? std::string{"Root"} : root_name},
       dynamic_ptr{std::static_pointer_cast<dynamic>(e.root)});
   gs.scene_manager->add(name, sc);
   gs.editor_manager->clear_selection();
@@ -103,7 +106,8 @@ void save_prefab_scene(context& gs, key_t scene_name) {
     if (o.get_as<key_t>("prefab_node"_key, key_t{0U}).id == 0U && &o != root)
       o["prefab_node"_key] = rmi::shared::generate_id();
   });
-  auto copy = std::dynamic_pointer_cast<object>(std::shared_ptr<dynamic>(root->clone_ptr()));
+  auto copy = std::dynamic_pointer_cast<object>(
+      std::shared_ptr<dynamic>(root->clone_ptr()));
   link_parents(*copy);
   gs.prefab_manager->check_nesting(*path, *copy);
   gs.prefab_manager->write_prefab(*path, to_prefab_text(*copy));

@@ -7,10 +7,11 @@
  * Format (version 1):
  * @code
  * { "genie_prefab": 1,
- *   "root": { "class": "Object", "node": "#1a2b3c4d",
- *             "fields": { "name": "Enemy" },
- *             "components": [ { "class": "PoseComponent", "fields": { ... } } ],
- *             "children": [ { "key": "Weapon", "class": "Object", ... } ] } }
+ *   "root": {
+ *     "class": "Object", "node": "#1a2b3c4d",
+ *     "fields": { "name": "Enemy" },
+ *     "components": [ { "class": "PoseComponent", "fields": {} } ],
+ *     "children": [ { "key": "Weapon", "class": "Object" } ] } }
  * @endcode
  * `"fields"` holds every field the instance itself holds except the
  * structural ones (`"components"`, `"children"`) and `"id"`, which is never
@@ -56,7 +57,9 @@ std::shared_ptr<object> from_prefab_text(const std::string& text);
 
 /// @brief The prototype field @p field_key of class @p klass (searching
 ///        its parent chain in the "genie" namespace), or null.
-const bison::field* class_field_proto(bison::key_t klass, bison::key_t field_key);
+const bison::field* class_field_proto(
+    bison::key_t klass,
+    bison::key_t field_key);
 
 /// @brief Every object in @p root's subtree, @p root first (pre-order).
 template <typename F>
@@ -65,7 +68,8 @@ void for_each_subtree_object(object& root, F&& fn) {
   auto* children = root.findField<bison::dynamic_ptr>(bison::key_t{"children"});
   if (!children || !*children)
     return;
-  (*children)->forEachChild<object>([&](bison::key_t, object& child) { for_each_subtree_object(child, fn); });
+  (*children)->forEachChild<object>(
+      [&](bison::key_t, object& child) { for_each_subtree_object(child, fn); });
 }
 
 } // namespace bdg::genie

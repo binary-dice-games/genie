@@ -23,7 +23,9 @@ hash_t node_id(const object& o) {
 }
 
 /// @brief The innermost context owning @p node, or null.
-const owner_ctx* find_owner(const std::vector<owner_ctx>& stack, const object& node) {
+const owner_ctx* find_owner(
+    const std::vector<owner_ctx>& stack,
+    const object& node) {
   const hash_t id = node_id(node);
   if (id == 0U)
     return nullptr;
@@ -39,7 +41,10 @@ std::unordered_set<hash_t> synced_of(const object& o) {
   return {};
 }
 
-void walk(object& node, std::vector<owner_ctx>& stack, const prefab_visit_fn& fn) {
+void walk(
+    object& node,
+    std::vector<owner_ctx>& stack,
+    const prefab_visit_fn& fn) {
   const owner_ctx* owner = find_owner(stack, node);
   if (!owner) {
     fn(node, nullptr, nullptr);
@@ -52,7 +57,8 @@ void walk(object& node, std::vector<owner_ctx>& stack, const prefab_visit_fn& fn
   if (nested_root)
     stack.push_back(owner_ctx{&node, synced_of(node), path});
   if (auto* ch = node.findField<dynamic_ptr>("children"_key); ch && *ch)
-    (*ch)->forEachChild<object>([&](bison::key_t, object& child) { walk(child, stack, fn); });
+    (*ch)->forEachChild<object>(
+        [&](bison::key_t, object& child) { walk(child, stack, fn); });
   if (nested_root)
     stack.pop_back();
 }
@@ -68,12 +74,16 @@ prefab_instance_component* outermost_pic(const prefab_location& loc) {
 
 } // namespace
 
-void walk_prefab_subtree(object& root, const std::unordered_set<hash_t>& root_synced, const prefab_visit_fn& fn) {
+void walk_prefab_subtree(
+    object& root,
+    const std::unordered_set<hash_t>& root_synced,
+    const prefab_visit_fn& fn) {
   const std::vector<bison::key_t> empty;
   fn(root, &empty, &root);
   std::vector<owner_ctx> stack{owner_ctx{&root, root_synced, {}}};
   if (auto* ch = root.findField<dynamic_ptr>("children"_key); ch && *ch)
-    (*ch)->forEachChild<object>([&](bison::key_t, object& child) { walk(child, stack, fn); });
+    (*ch)->forEachChild<object>(
+        [&](bison::key_t, object& child) { walk(child, stack, fn); });
 }
 
 std::optional<prefab_location> locate_prefab_node(object& node) {
@@ -114,7 +124,8 @@ void detach_prefab_ids(object& root) {
     if (instance)
       stack.push_back(owner_ctx{&n, synced_of(n), {}});
     if (auto* ch = n.findField<dynamic_ptr>("children"_key); ch && *ch)
-      (*ch)->forEachChild<object>([&](bison::key_t, object& child) { visit(child); });
+      (*ch)->forEachChild<object>(
+          [&](bison::key_t, object& child) { visit(child); });
     if (instance)
       stack.pop_back();
   };
@@ -126,12 +137,16 @@ bool is_locked_prefab_node(object& node) {
   return loc && !loc->path.empty();
 }
 
-bool is_implicit_override(const std::vector<bison::key_t>& path, bison::key_t component, bison::key_t field) {
+bool is_implicit_override(
+    const std::vector<bison::key_t>& path,
+    bison::key_t component,
+    bison::key_t field) {
   if (!path.empty())
     return false;
   if (component.id == 0U)
     return field == "name"_key || field == "sibling_order"_key;
-  return component == "PoseComponent"_key && (field == "position"_key || field == "rotation"_key);
+  return component == "PoseComponent"_key &&
+      (field == "position"_key || field == "rotation"_key);
 }
 
 namespace {
@@ -140,12 +155,16 @@ bool skip_field(bison::key_t component, bison::key_t field) {
   if (component == "PrefabInstanceComponent"_key)
     return true;
   return component.id == 0U &&
-         (field == "id"_key || field == "prefab_node"_key || field == "components"_key || field == "children"_key);
+      (field == "id"_key || field == "prefab_node"_key ||
+       field == "components"_key || field == "children"_key);
 }
 
 } // namespace
 
-bool record_field_override(object& node, bison::key_t component, bison::key_t field) {
+bool record_field_override(
+    object& node,
+    bison::key_t component,
+    bison::key_t field) {
   if (skip_field(component, field))
     return false;
   auto loc = locate_prefab_node(node);
@@ -156,20 +175,30 @@ bool record_field_override(object& node, bison::key_t component, bison::key_t fi
     return false;
   // A component the instance added belongs to the instance entirely; its
   // fields are not overrides.
-  if (component.id != 0U && pic->has_record(override_kind::added_component, override_record{loc->path, component, {}}))
+  if (component.id != 0U &&
+      pic->has_record(
+          override_kind::added_component,
+          override_record{loc->path, component, {}}))
     return false;
-  return pic->add_record(override_kind::field, override_record{loc->path, component, field});
+  return pic->add_record(
+      override_kind::field, override_record{loc->path, component, field});
 }
 
-bool forget_field_override(object& node, bison::key_t component, bison::key_t field) {
+bool forget_field_override(
+    object& node,
+    bison::key_t component,
+    bison::key_t field) {
   auto loc = locate_prefab_node(node);
   if (!loc)
     return false;
   auto* pic = outermost_pic(*loc);
-  return pic && pic->remove_record(override_kind::field, override_record{loc->path, component, field});
+  return pic &&
+      pic->remove_record(
+          override_kind::field, override_record{loc->path, component, field});
 }
 
-std::optional<component_record_change> record_component_change(object& node, bison::key_t component, bool added) {
+std::optional<component_record_change>
+record_component_change(object& node, bison::key_t component, bool added) {
   if (component == "PrefabInstanceComponent"_key)
     return std::nullopt;
   auto loc = locate_prefab_node(node);
@@ -179,8 +208,10 @@ std::optional<component_record_change> record_component_change(object& node, bis
   if (!pic)
     return std::nullopt;
   override_record r{loc->path, component, {}};
-  const override_kind same = added ? override_kind::added_component : override_kind::removed_component;
-  const override_kind opposite = added ? override_kind::removed_component : override_kind::added_component;
+  const override_kind same =
+      added ? override_kind::added_component : override_kind::removed_component;
+  const override_kind opposite =
+      added ? override_kind::removed_component : override_kind::added_component;
   if (pic->remove_record(opposite, r))
     return component_record_change{opposite, false, loc->outermost, r};
   if (pic->add_record(same, r))

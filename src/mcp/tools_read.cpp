@@ -170,6 +170,7 @@ json get_object(tool_context& tc, const json& a) {
     kids.push_back({{"id", c.id().id}, {"name", c.get_as<std::string>("name"_key, std::string{})}});
   });
   out["children"] = kids;
+  out["prefab"] = prefab_info(obj);
   return out;
 }
 

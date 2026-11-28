@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -29,6 +30,7 @@ class scene_manager;
 class event_manager;
 class asset_manager;
 class coroutine_manager;
+class object;
 
 /// @brief Engine services a session's scripts reach (DESIGN 9).
 struct script_services {
@@ -43,6 +45,10 @@ struct script_services {
   bison::dynamic_ptr
       animation; ///< animation_manager, exposed as genie.animation
   std::filesystem::path resource_dir; ///< session sandbox (save data)
+  /// Builds an unattached linked instance of a `.prefab` (prefab_manager::
+  /// make_instance(); spec/24_prefabs), for genie.scene.instantiate().
+  /// Throws std::runtime_error on failure.
+  std::function<std::shared_ptr<object>(const std::string& path)> make_prefab_instance;
 };
 
 /// @brief Script-visible state of one slot (DESIGN 8.4), for status().

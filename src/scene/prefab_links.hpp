@@ -36,7 +36,8 @@ std::optional<prefab_location> locate_prefab_node(object& node);
 
 /// @brief Visitor for walk_prefab_subtree(): @p path is null for a node no
 ///        instance owns; @p owner is the owning instance root, or null.
-using prefab_visit_fn = std::function<void(object& node, const std::vector<bison::key_t>* path, object* owner)>;
+using prefab_visit_fn = std::function<
+    void(object& node, const std::vector<bison::key_t>* path, object* owner)>;
 
 /**
  * @brief Visit @p root's subtree (pre-order) with each node's path relative
@@ -47,7 +48,10 @@ using prefab_visit_fn = std::function<void(object& node, const std::vector<bison
  * owns is visited with a null path and its subtree is not entered unless it
  * is the start of an unrelated instance (also visited with a null path).
  */
-void walk_prefab_subtree(object& root, const std::unordered_set<bison::hash_t>& root_synced, const prefab_visit_fn& fn);
+void walk_prefab_subtree(
+    object& root,
+    const std::unordered_set<bison::hash_t>& root_synced,
+    const prefab_visit_fn& fn);
 
 /**
  * @brief Whether @p node belongs to a prefab instance without being an
@@ -69,7 +73,10 @@ void detach_prefab_ids(object& root);
  * @brief Whether a field is implicitly overridden on an outermost root:
  *        the root's `"name"` and its `PoseComponent` position/rotation.
  */
-bool is_implicit_override(const std::vector<bison::key_t>& path, bison::key_t component, bison::key_t field);
+bool is_implicit_override(
+    const std::vector<bison::key_t>& path,
+    bison::key_t component,
+    bison::key_t field);
 
 /**
  * @brief Record that @p field of @p node (of its component @p component,
@@ -77,10 +84,16 @@ bool is_implicit_override(const std::vector<bison::key_t>& path, bison::key_t co
  * @return Whether a new record was added (false: not a prefab node, an
  *         implicit/structural field, or already recorded).
  */
-bool record_field_override(object& node, bison::key_t component, bison::key_t field);
+bool record_field_override(
+    object& node,
+    bison::key_t component,
+    bison::key_t field);
 
 /// @brief Remove the record added by record_field_override(); used by undo.
-bool forget_field_override(object& node, bison::key_t component, bison::key_t field);
+bool forget_field_override(
+    object& node,
+    bison::key_t component,
+    bison::key_t field);
 
 /**
  * @brief Record a component added to (@p added true) or removed from a
@@ -96,7 +109,8 @@ struct component_record_change {
   object* outermost;
   override_record record;
 };
-std::optional<component_record_change> record_component_change(object& node, bison::key_t component, bool added);
+std::optional<component_record_change>
+record_component_change(object& node, bison::key_t component, bool added);
 
 /// @brief Revert a change returned by record_component_change().
 void undo_component_change(const component_record_change& change);

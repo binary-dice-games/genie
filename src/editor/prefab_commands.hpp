@@ -30,7 +30,9 @@ namespace bdg::genie {
  *        in a file name become `_`.
  */
 std::string unique_prefab_path(
-    const std::filesystem::path& resource_dir, const std::string& folder, const std::string& name);
+    const std::filesystem::path& resource_dir,
+    const std::string& folder,
+    const std::string& name);
 
 /**
  * @brief Restore @p live's subtree to equal @p snapshot (a clone taken
@@ -110,7 +112,11 @@ class apply_prefab_command : public prefab_snapshot_command {
   /// @param instance_root  The outermost instance root.
   /// @param node           The object the filter's path is relative to (the
   ///                       root, or a node inside it).
-  apply_prefab_command(object_ref instance_root, std::string prefab_path, object_ref node, override_filter filter);
+  apply_prefab_command(
+      object_ref instance_root,
+      std::string prefab_path,
+      object_ref node,
+      override_filter filter);
   std::string description() const override;
   size_t count() const {
     return count_;
@@ -128,7 +134,10 @@ class apply_prefab_command : public prefab_snapshot_command {
 /// @brief Reverts an instance's overrides (revert()).
 class revert_prefab_command : public prefab_snapshot_command {
  public:
-  revert_prefab_command(object_ref instance_root, object_ref node, override_filter filter);
+  revert_prefab_command(
+      object_ref instance_root,
+      object_ref node,
+      override_filter filter);
   std::string description() const override;
   size_t count() const {
     return count_;

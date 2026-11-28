@@ -54,7 +54,8 @@ class prefab_manager : public bison::dynamic {
   /// @brief A prefab expanded with its nested instances up to date.
   struct expanded {
     std::shared_ptr<object> root; ///< Fresh subtree, object ids 0.
-    std::string revision; ///< Combined revision of the prefab and every nested prefab.
+    std::string
+        revision; ///< Combined revision of the prefab and every nested prefab.
     std::unordered_set<bison::hash_t> root_nodes; ///< Node ids the root owns.
   };
 
@@ -77,6 +78,14 @@ class prefab_manager : public bison::dynamic {
    *         or the nesting is cyclic or deeper than 16.
    */
   expanded expand(const std::string& path) const;
+
+  /**
+   * @brief Build a linked instance of @p path that is not attached to any
+   *        scene yet: fresh object ids, the root's link component set up.
+   *        The caller attaches it (game scripts do, to register its scripts).
+   * @throws std::runtime_error if the prefab cannot be expanded.
+   */
+  std::shared_ptr<object> make_instance(const std::string& path) const;
 
   /**
    * @brief Create a linked instance of @p path in a loaded scene.
@@ -107,7 +116,8 @@ class prefab_manager : public bison::dynamic {
    *         exists and @p overwrite is false, or the result is cyclic (the
    *         previous file content is restored).
    */
-  std::shared_ptr<prefab_asset> create_from_object(object& obj, const std::string& path, bool overwrite);
+  std::shared_ptr<prefab_asset>
+  create_from_object(object& obj, const std::string& path, bool overwrite);
 
   /**
    * @brief Write the matching overrides (and, unless the filter names a
@@ -181,7 +191,8 @@ class prefab_manager : public bison::dynamic {
   event_manager_ptr events_;
 
   std::shared_ptr<prefab_asset> load_prefab(const std::string& path) const;
-  expanded expand_impl(const std::string& path, std::vector<std::string>& stack) const;
+  expanded expand_impl(const std::string& path, std::vector<std::string>& stack)
+      const;
   std::filesystem::path resolve(const std::string& path) const;
 };
 
