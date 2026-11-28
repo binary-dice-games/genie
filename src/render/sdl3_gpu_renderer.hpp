@@ -191,6 +191,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   SDL_Window* window_ = nullptr;
   SDL_GPUDevice* device_ = nullptr;
   SDL_GPUSampler* default_sampler_ = nullptr;
+  SDL_GPUSampler* nearest_sampler_ = nullptr; ///< For texture_filter::Nearest textures.
   std::atomic<bool> quit_{false};
   // Queried once in setup() -- SDL_GPU's swapchain format is platform/driver
   // dependent (commonly B8G8R8A8 on Linux/Vulkan); capture_frame_png() reads

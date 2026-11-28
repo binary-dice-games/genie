@@ -119,6 +119,25 @@ TEST(AtlasAssetLoadContents, ParsesPageSizeChannelsAndImages) {
   EXPECT_FALSE(atlas->find_image("does_not_exist").has_value());
 }
 
+TEST(AtlasAssetLoadContents, FilterDefaultsToLinearWhenAbsent) {
+  auto path = write_temp_atlas(kValidManifest);
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  EXPECT_EQ(atlas->filter(), genie::texture_filter::Linear);
+}
+
+TEST(AtlasAssetLoadContents, ParsesNearestFilter) {
+  auto path = write_temp_atlas(R"({
+  "page_size": 64,
+  "filter": "nearest",
+  "channels": {"albedo": 1, "normal": 0, "depth": 0},
+  "images": [{"name": "tile", "page": 0, "x": 1, "y": 1, "w": 32, "h": 32}]
+})");
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  EXPECT_EQ(atlas->filter(), genie::texture_filter::Nearest);
+}
+
 TEST(AtlasAssetLoadContents, MissingFileFails) {
   auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
   EXPECT_FALSE(atlas->load_contents("/does/not/exist.atlas"));

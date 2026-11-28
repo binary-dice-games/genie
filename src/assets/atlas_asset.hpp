@@ -10,6 +10,7 @@
 
 #include "src/assets/asset.hpp"
 #include "src/math/rect.hpp"
+#include "src/render/deferred_renderer.hpp"
 
 #include <imgui.h>
 
@@ -124,6 +125,12 @@ class atlas_asset : public asset {
     return page_size_;
   }
 
+  /// @brief How this atlas's pages are sampled: the manifest's `"filter"`
+  ///        (`"nearest"` for pixel art, `"linear"` otherwise and by default).
+  texture_filter filter() const {
+    return filter_;
+  }
+
   /// @brief Number of pages @p channel has (0 if no source image in this
   ///        atlas supplied that channel -- matches
   ///        `texture_atlas_toolchain`'s "only emit pages a channel actually
@@ -143,6 +150,7 @@ class atlas_asset : public asset {
 
  private:
   int32_t page_size_ = 0;
+  texture_filter filter_ = texture_filter::Linear;
   int32_t albedo_pages_ = 0;
   int32_t normal_pages_ = 0;
   int32_t depth_pages_ = 0;

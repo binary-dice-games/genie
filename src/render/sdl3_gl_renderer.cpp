@@ -624,6 +624,12 @@ void sdl3_gl_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_dat
   for (size_t i = 0; i < textures.size() && i < compiled->sampler_locations.size(); ++i) {
     gl_.ActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(textures[i]));
+    // Per-texture filtering (set_texture_filter(), pixel-art atlases):
+    // stored on the texture object itself, so it holds for every later
+    // sample of this texture until changed again.
+    const GLint filter = filter_of(textures[i]) == texture_filter::Nearest ? GL_NEAREST : GL_LINEAR;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     gl_.Uniform1i(compiled->sampler_locations[i], static_cast<GLint>(i));
   }
 

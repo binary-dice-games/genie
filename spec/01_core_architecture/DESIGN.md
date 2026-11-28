@@ -112,6 +112,10 @@ code the rest of the way to this target architecture.
   It exists specifically for code that has no `genie::context`/session in
   scope yet (e.g. renderer setup in `main()`), and for values that are
   process-wide by nature (video resolution) rather than per-session.
+  `load_layers()` merges several trees in order (later keys win, objects
+  merge recursively, arrays and scalars replace); the `genie` app layers a
+  project's `"settings"` under the `--config` file
+  (spec/25_genie_app_and_demos/DESIGN.md section 3.3).
 - **`genie::context`** (`src/server/genie_context.hpp/.cpp`, extends
   `wish::context`) — per-session game state: `scene_manager`, `asset_manager`,
   `event_manager`, and one manager per gameplay subsystem

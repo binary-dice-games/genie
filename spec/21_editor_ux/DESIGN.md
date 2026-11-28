@@ -639,7 +639,10 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
   overlays. Post-processing is limited to what a tint can express; real
   filters (bloom, vignette) would need new shader passes per backend. Camera
   rotation is not applied yet. EditorShell docks a "Game" panel with the
-  Scene view (dock layout version 3).
+  Scene view (dock layout version 3). `"pixel_snap"` (pixel art): the zoom
+  rounds down to an integer (at least 1) and the position snaps so integer
+  world coordinates land on integer screen pixels, odd viewport sizes
+  included (`camera_component::snap_to_pixels()`).
 - **GameShell.** `src/editor/game_shell.*`, `--game`: one full-window game
   Viewport, no editor panels; the scene simulates from the first frame.
 

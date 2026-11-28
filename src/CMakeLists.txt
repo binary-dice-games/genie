@@ -90,6 +90,8 @@ add_library(genie_toolchains STATIC
   toolchains/font_toolchain.cpp
   toolchains/script_toolchain.hpp
   toolchains/script_toolchain.cpp
+  toolchains/copy_toolchain.hpp
+  toolchains/copy_toolchain.cpp
   toolchains/texture_atlas_toolchain.hpp
   toolchains/texture_atlas_toolchain.cpp
   toolchains/stb_impl.cpp

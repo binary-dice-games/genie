@@ -122,6 +122,12 @@ ImTextureID resolve_atlas_page_texture(wish::imgui_renderer& r, atlas_asset& atl
   if (full_path.empty())
     return ImTextureID{};
   ImTextureID id = r.get_or_load_texture(full_path.string(), s.resource_dir, &s.embedded_crc32s);
+  if (id) {
+    // Pixel-art atlases ("filter": "nearest") are point-sampled wherever
+    // the renderer draws this page (deferred_capable_renderer::set_texture_filter()).
+    if (auto* gpu = dynamic_cast<deferred_capable_renderer*>(&r))
+      gpu->set_texture_filter(id, atlas.filter());
+  }
   atlas.set_cached_page_texture(channel, page_index, id);
   return id;
 }
@@ -324,6 +330,8 @@ struct forward_quad_draw {
   // opaque mesh quads don't care about draw order within one layer, same as
   // before this field existed).
   float depth = 0.0f;
+  // Point-sample this quad's texture (deferred_capable_renderer::filter_of()).
+  bool nearest = false;
 };
 
 /// @brief Appends one `forward_quad_draw` per live particle of every
@@ -1903,7 +1911,7 @@ struct game_camera {
 
 /// @brief The enabled camera with the highest priority (first wins ties),
 ///        resolved against a viewport @p height pixels tall.
-game_camera resolve_game_camera(scene& sc, float height) {
+game_camera resolve_game_camera(scene& sc, float width, float height) {
   game_camera out;
   int32_t best = 0;
   sc.for_each_component<camera_component>("CameraComponent"_key, [&](layer&, object& obj, camera_component& cam) {
@@ -1914,6 +1922,11 @@ game_camera resolve_game_camera(scene& sc, float height) {
     out.position = obj.world_transform().apply({0.0f, 0.0f});
     const float size = std::max(cam.orthographic_size(), 0.001f);
     out.zoom = height / (2.0f * size);
+    if (cam.pixel_snap()) {
+      auto snapped = camera_component::snap_to_pixels(out.position, out.zoom, width, height);
+      out.position = snapped.position;
+      out.zoom = snapped.zoom;
+    }
     const float g = cam.gamma();
     const float k = g * cam.exposure();
     const color3 f = cam.color_filter();
@@ -2000,6 +2013,7 @@ constexpr int kMaxLights = 16;
 struct geometry_vertex {
   float x, y;
   float u, v, depth;
+  float emissive; // 0 = lit, 1 = unlit albedo (geometry pass writes normal.a = 1 - emissive)
 };
 
 // Deferred lighting pass vertex: a hardcoded full-screen quad needs only
@@ -2176,10 +2190,10 @@ void append_particle_quads_transparent(wish::imgui_renderer& r, layer& lyr, asse
 // actual shader compiler once buildable (see lighting.frag.glsl's note).
 struct gpu_light_uniform {
   float pos_x, pos_y, pos_z, _pad0;
-  float dir_x, dir_y, _pad1, _pad2;
+  float dir_x, dir_y, _pad1, _pad2; // _pad1 = sin(elevation) (Directional)
   float color_r, color_g, color_b, intensity;
   float range;
-  int32_t light_type; // 0 = Point, 1 = Directional
+  int32_t light_type; // 0 = Point, 1 = Directional, 2 = Ambient
   float _pad3[2];
 };
 static_assert(sizeof(gpu_light_uniform) == 64, "keep gpu_light_uniform a whole number of 16-byte std140 groups");
@@ -2216,7 +2230,7 @@ gpu_pipeline_desc geometry_pipeline_desc() {
   desc.fragment_shader.sampler_count = 3; // albedo, normal, depth
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, x))},
-      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(geometry_vertex, u))},
+      {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(geometry_vertex, u))},
   };
   desc.vertex_stride = sizeof(geometry_vertex);
   desc.color_target_count = 3;
@@ -2715,6 +2729,9 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_will_render"_key});
 
+  // Per-texture filtering registered by resolve_atlas_page_texture().
+  auto* gpu_for_filter = dynamic_cast<deferred_capable_renderer*>(&r);
+
   vec2 camera_pos = as_vector<vec2>(node["camera_position"_key]);
   float camera_x = camera_pos.x;
   float camera_y = camera_pos.y;
@@ -2725,7 +2742,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   const bool game_view = node.get_as<bool>("game_view"_key, false);
   game_camera game_cam;
   if (game_view) {
-    game_cam = resolve_game_camera(*sc, float(height));
+    game_cam = resolve_game_camera(*sc, float(width), float(height));
     if (game_cam.found) {
       camera_x = game_cam.position.x;
       camera_y = game_cam.position.y;
@@ -2888,8 +2905,23 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
     std::stable_sort(layer_quads.begin(), layer_quads.end(), [](const forward_quad_draw& a, const forward_quad_draw& b) {
       return a.depth != b.depth ? a.depth > b.depth : a.tex < b.tex;
     });
-    for (const auto& q : layer_quads)
+    // Pixel-art textures are point-sampled through ImGui's standard sampler
+    // callbacks (platform_io.DrawCallback_SetSampler*), set by the SDL GPU
+    // and OpenGL ImGui backends; a backend without them (wish's web draw
+    // protocol) keeps linear sampling in this fallback path.
+    const ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
+    const bool can_switch = pio.DrawCallback_SetSamplerNearest && pio.DrawCallback_SetSamplerLinear;
+    bool sampling_nearest = false;
+    for (auto& q : layer_quads) {
+      q.nearest = gpu_for_filter && gpu_for_filter->filter_of(q.tex) == texture_filter::Nearest;
+      if (can_switch && q.nearest != sampling_nearest) {
+        draw_list.AddCallback(q.nearest ? pio.DrawCallback_SetSamplerNearest : pio.DrawCallback_SetSamplerLinear, nullptr);
+        sampling_nearest = q.nearest;
+      }
       draw_list.AddImageQuad(q.tex, q.p1, q.p2, q.p3, q.p4, q.uv1, q.uv2, q.uv3, q.uv4, q.tint);
+    }
+    if (sampling_nearest)
+      draw_list.AddCallback(pio.DrawCallback_SetSamplerLinear, nullptr);
   });
 
   draw_list.PopClipRect();
@@ -2985,7 +3017,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   const bool game_view = node.get_as<bool>("game_view"_key, false);
   game_camera game_cam;
   if (game_view) {
-    game_cam = resolve_game_camera(*sc, float(height));
+    game_cam = resolve_game_camera(*sc, float(width), float(height));
     if (game_cam.found) {
       camera_x = game_cam.position.x;
       camera_y = game_cam.position.y;
@@ -3037,9 +3069,20 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
     auto light_type = light.light_type();
     bool directional = light_type.id == "Directional"_key.id;
+    bool ambient = light_type.id == "Ambient"_key.id;
     vec2 dir{0.0f, -1.0f};
-    if (directional)
+    float dir_z = 0.0f;
+    if (directional) {
+      // "elevation" tilts the light toward the viewer side (+depth), so it
+      // also lights flat, normal-less surfaces: xy scaled by cos, z = sin.
       dir = world.apply_vector({0.0f, -1.0f});
+      float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+      if (len > 1e-6f)
+        dir = {dir.x / len, dir.y / len};
+      float elevation = light.elevation_radians();
+      dir = {dir.x * std::cos(elevation), dir.y * std::cos(elevation)};
+      dir_z = std::sin(elevation);
+    }
 
     gpu_light_uniform& u = uniforms.lights[uniforms.light_count];
     u.pos_x = world.tx;
@@ -3047,13 +3090,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     u.pos_z = depth;
     u.dir_x = dir.x;
     u.dir_y = dir.y;
+    u._pad1 = dir_z;
     color3 light_color = light.color();
     u.color_r = light_color.r;
     u.color_g = light_color.g;
     u.color_b = light_color.b;
     u.intensity = light.intensity();
     u.range = light.range();
-    u.light_type = directional ? 1 : 0;
+    u.light_type = ambient ? 2 : (directional ? 1 : 0);
     ++uniforms.light_count;
   });
   const gpu_light_uniform* primary_light = uniforms.light_count > 0 ? &uniforms.lights[0] : nullptr;
@@ -3185,11 +3229,20 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       float u1 = image->uv.min.x + uv_w * float(col + 1) / float(cols);
       float v1 = image->uv.min.y + uv_h * float(row + 1) / float(rows);
 
+      // "emissive" (spec/25_genie_app_and_demos G3): from the animated mesh
+      // or the material; video stays lit.
+      float emissive = 0.0f;
+      if (anim_comp && !video_comp)
+        emissive = anim_comp->emissive();
+      else if (mat)
+        emissive = mat->emissive();
+      emissive = std::clamp(emissive, 0.0f, 1.0f);
+
       geometry_vertex verts[4] = {
-          {c1.x, c1.y, u0, v0, base_depth},
-          {c2.x, c2.y, u1, v0, base_depth},
-          {c3.x, c3.y, u1, v1, base_depth},
-          {c4.x, c4.y, u0, v1, base_depth},
+          {c1.x, c1.y, u0, v0, base_depth, emissive},
+          {c2.x, c2.y, u1, v0, base_depth, emissive},
+          {c3.x, c3.y, u1, v1, base_depth, emissive},
+          {c4.x, c4.y, u0, v1, base_depth, emissive},
       };
       append_geometry_quad(batches, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
     }

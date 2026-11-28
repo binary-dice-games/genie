@@ -229,6 +229,21 @@ bool texture_atlas_toolchain::process(
     error = "texture_atlas toolchain: \"page_size\" must be positive";
     return false;
   }
+  // "padding": edge pixels extruded around every packed image so neither
+  // linear filtering nor sub-texel UV error samples a neighbour. Default 1,
+  // the border every atlas had before the option existed.
+  const int32_t kPad = input.meta ? input.meta->get_as<int32_t>("padding"_key, 1) : 1;
+  if (kPad < 0 || kPad > 64) {
+    error = "texture_atlas toolchain: \"padding\" must be in [0, 64]";
+    return false;
+  }
+  // "filter": recorded in the manifest for the renderer's sampler choice.
+  const std::string filter = input.meta ? input.meta->get_as<std::string>("filter"_key, std::string{"linear"}) : "linear";
+  if (filter != "linear" && filter != "nearest") {
+    error = "texture_atlas toolchain: \"filter\" must be \"linear\" or \"nearest\", got \"" + filter + "\"";
+    return false;
+  }
+  const bool nearest = filter == "nearest";
 
   // ── Pass A: discover + group + validate ──────────────────────────────
   std::map<std::string, logical_image> grouped;
@@ -296,7 +311,6 @@ bool texture_atlas_toolchain::process(
 
   // ── Pack (largest-first, opening a new page whenever the current one
   //    fills; see stb_rect_pack.h's own recommended usage) ──────────────
-  constexpr int kPad = 1; // 1px clamped border per image, avoids linear-filter bleed across page seams.
   std::vector<stbrp_rect> remaining(images.size());
   for (size_t i = 0; i < images.size(); ++i) {
     remaining[i].id = static_cast<int>(i);
@@ -375,8 +389,10 @@ bool texture_atlas_toolchain::process(
         // therefore the UV sub-rect every channel shares) needs to match,
         // so resample to fit rather than requiring pixel-perfect source
         // dimensions from content authors.
-        unsigned char* resized = stbir_resize_uint8_linear(
-            pixels, dw, dh, 0, nullptr, img.width, img.height, 0, STBIR_RGBA);
+        unsigned char* resized = nearest
+            ? static_cast<unsigned char*>(stbir_resize(pixels, dw, dh, 0, nullptr, img.width, img.height, 0,
+                  STBIR_RGBA, STBIR_TYPE_UINT8, STBIR_EDGE_CLAMP, STBIR_FILTER_POINT_SAMPLE))
+            : stbir_resize_uint8_linear(pixels, dw, dh, 0, nullptr, img.width, img.height, 0, STBIR_RGBA);
         stbi_image_free(pixels);
         if (!resized) {
           error = "texture_atlas toolchain: failed resampling " + file_it->second.string();
@@ -419,8 +435,11 @@ bool texture_atlas_toolchain::process(
       error = "texture_atlas toolchain: failed decoding " + albedo_path.string() + " for its thumbnail";
       return false;
     }
-    unsigned char* thumb = stbir_resize_uint8_linear(
-        pixels, dw, dh, 0, nullptr, kThumbSize, kThumbSize, 0, STBIR_RGBA);
+    // Pixel art keeps hard texel edges in its thumbnail too.
+    unsigned char* thumb = nearest
+        ? static_cast<unsigned char*>(stbir_resize(pixels, dw, dh, 0, nullptr, kThumbSize, kThumbSize, 0, STBIR_RGBA,
+              STBIR_TYPE_UINT8_SRGB, STBIR_EDGE_CLAMP, STBIR_FILTER_POINT_SAMPLE))
+        : stbir_resize_uint8_linear(pixels, dw, dh, 0, nullptr, kThumbSize, kThumbSize, 0, STBIR_RGBA);
     stbi_image_free(pixels);
     if (!thumb) {
       error = "texture_atlas toolchain: failed generating a thumbnail for " + albedo_path.string();
@@ -444,6 +463,7 @@ bool texture_atlas_toolchain::process(
   std::ostringstream manifest;
   manifest << "{\n"
            << "  \"page_size\": " << page_size << ",\n"
+           << "  \"filter\": \"" << filter << "\",\n"
            << "  \"channels\": {\"albedo\": " << num_pages << ", \"normal\": " << (use_normal ? num_pages : 0)
            << ", \"depth\": " << (use_depth ? num_pages : 0) << "},\n"
            << "  \"images\": " << serialize_images(images, page_of, x_of, y_of) << "\n"

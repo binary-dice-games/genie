@@ -69,7 +69,7 @@ subsystem (section 4).
 | `src/assets/material_asset.*` | `"emissive"` field. |
 | `src/server/genie_server.*`, `src/server/genie_context.*` | Project-rooted session sandbox, source write-back (G6). |
 | `src/config/config.*` | Layered load (G7). |
-| `extern/wish` | Window options and per-server sandbox root, if missing (G8, G6; section 8). |
+| `extern/wish` | Window options, if missing (G8; section 8). |
 | `tests/` | App, project, asset-pack validation, demo-scene smoke and screenshot tests. |
 | `docs/examples.md`, `docs/demo_content.md` (new), `docs/building.md`, `README.md` | Updated. |
 
@@ -132,7 +132,6 @@ gflags, as today. Flags not listed keep their current meaning
 | `--mode` | `editor` | `editor` (`EditorShell`) or `game` (`GameShell`). `--game` stays as a deprecated alias for `--mode=game`. |
 | `--scene` | project `startup_scene` | Resource-relative scene to open instead. |
 | `--renderer` | `sdl3_gpu` (`sdl3_gl` in wasm) | Unchanged values. |
-| `--render_mode` | `deferred` | `deferred` or `forward`, applied to every shell `Viewport` (config `render.mode`). |
 | `--width`, `--height` | `1280`, `720` | Window size (config `video.width`/`video.height`). |
 | `--fullscreen` | `false` | Desktop-fullscreen window (config `video.fullscreen`). |
 | `--vsync` | `true` | Present with vsync (config `video.vsync`). |
@@ -168,7 +167,7 @@ failed to load, `4` renderer unavailable in this build or failed to start.
 5. Run `app_client` over the in-memory transport:
    `scene_manager.load(scene, name)`, `input_manager` load+enable of each
    `input_maps` entry, then instantiate `EditorShell` or `GameShell` with
-   `"scene"` and `"render_mode"`. Game mode starts the simulation running;
+   `"scene"`. Game mode starts the simulation running;
    editor mode starts in edit mode (spec/21_editor_ux/DESIGN.md section 11).
 6. Wait for quit (window close, `--exit_after_frames`, or a script's
    `genie.app.quit()`), write `--screenshot`, `stop()`.
@@ -207,15 +206,19 @@ screenshot test. The wasm smoke test waits for a new marker,
 ## 4. Engine prerequisites
 
 Each is a small change owned by an existing subsystem; implementing it
-updates that subsystem's `DESIGN.md`. Every one works in Forward and
-Deferred and on `sdl3_gpu`, `sdl3_gl` (desktop and GLES) and
-`web_deferred`.
+updates that subsystem's `DESIGN.md`. Every rendering change works on
+`sdl3_gpu`, `sdl3_gl` (desktop and GLES) and `web_deferred`, and in the
+forward path's code as far as it has a counterpart. Note that the forward
+path (`render_viewport_forward()`) draws nothing on genie's real backends:
+none of them implements `begin_render_target()`, so it only runs against
+test mocks. That is why the app has no `--render_mode` option and the
+lighting demo compares lights and debug views, not render modes.
 
 | Id | Change | Contract | Owning design |
 |---|---|---|---|
-| G1 | Pixel-art sampling | Atlas `.meta` gains `"filter": "linear"\|"nearest"` (default linear) and `"padding"` (px, default 0; edge pixels extruded into the padding). The manifest records `filter`; the renderer picks a nearest or linear sampler per atlas page. | 13, 07 |
-| G2 | Ambient light | `light_component.light_type` gains `"Ambient"`: adds `color * intensity` to every lit pixel, no position, no N·L. Several ambients add. Counts toward the 16-light cap. | 04, 07 |
-| G3 | Emissive | `material_asset` and `animated_mesh_component` gain `"emissive"` (float 0..1, default 0). Deferred: written to the albedo target's alpha; the lighting pass outputs `mix(lit, albedo, emissive)`. Forward: same mix. `1` = unlit (HUD, flames, lava, crystals). | 03, 07, 14 |
+| G1 | Pixel-art sampling | Atlas `.meta` gains `"filter": "linear"\|"nearest"` (default linear) and `"padding"` (px, default 1 -- the fixed border atlases always had; edge pixels extruded into it). The manifest records `filter`; a nearest atlas also gets point-sampled thumbnails and channel resampling. `deferred_capable_renderer::set_texture_filter()` registers each page texture's filter; `sdl3_gpu` binds a second (nearest) sampler, `sdl3_gl` sets the texture's filter at bind, `web_deferred` tags the texture id with bit 30 and `client.js` binds a WebGL2 sampler object, and the forward path brackets quads with ImGui's `DrawCallback_SetSampler*` callbacks. | 13, 07 |
+| G2 | Ambient light, directional elevation | `light_component.light_type` gains `"Ambient"`: adds `color * intensity` to every lit pixel, no position, no N·L. Several ambients add. Counts toward the 16-light cap. Directional lights were purely horizontal (`light_dir = -normalize(dir.xy, 0)`), so they never lit flat surfaces; a new `"elevation"` field (degrees, default 0 = old behavior) tilts them toward the light side: the uniform's `dir.xy` is scaled by `cos`, `dir.z = sin`. | 04, 07 |
+| G3 | Emissive | `material_asset` (and its `.material`/`.mat` files) and `animated_mesh_component` gain `"emissive"` (float 0..1, default 0; video stays 0). It rides in the geometry vertex (`uv_depth` grows to vec4) and the geometry pass writes `normal.a = 1 - emissive`; the lighting pass outputs `mix(albedo * lit, albedo, 1 - normal.a)`. The normal alpha (not albedo alpha, which carries transparency, nor the depth target, which custom material shaders fill with `final_depth` in every channel) keeps existing material shaders working: they write 1.0, i.e. fully lit. `1` = unlit (HUD, flames, lava, crystals). Particles stay unlit as before. | 03, 07, 14 |
 | G4 | Copy toolchain | `"copy"` toolchain: copies its `"file"` source unchanged to the output path. Used for `.wav`, `.scene`, `.prefab`, `.inputmap`, `.mp4`, `.webm`. | 13 |
 | G5 | Pixel snap | `camera_component` `"pixel_snap"` (bool, default false): rounds the camera position to a whole screen pixel and its zoom to an integer, so texels stay square. | 21 (section 15) |
 | G6 | Project sandbox | Section 3.4. | 05 |
@@ -264,25 +267,36 @@ painted:
   slimes, bushes, canopies; cylinder for trunks, pillars, limbs; bevelled
   box for crates, walls, chests; flat for ground and UI), plus a small
   luminance term for surface detail (bark, cobbles, grass blades).
-- **Normal.** Sobel gradient of the height map times a per-material
-  strength (strong for stone and metal, soft for cloth and foliage),
-  normalized, encoded `rgb = n * 0.5 + 0.5`. Transparent pixels get the
-  flat normal.
+- **Normal.** Gradient of the height map times a per-material strength
+  (strong for stone and metal, soft for cloth and foliage):
+  `n = normalize(-dh/dx, -dh/dy, 1 / strength)` in image axes, encoded
+  `rgb = n * 0.5 + 0.5`. Transparent pixels get the flat normal
+  `(128, 128, 255)`.
 - **Depth.** Per-pixel depth offset in the object's band (5.3), so two
   overlapping sprites interleave by the depth test, not by draw order. For
   ground and flat props it is the height map scaled toward the viewer. For
   standing objects (trees, walls, characters) it also encodes the object's
   footprint: pixels of the part that stands over the ground behind it
   (a canopy, a wall's top) are pushed back so a character standing in front
-  of the trunk covers them, while the trunk base stays near. The exact
-  ramp is fixed by step 1 (see below) and documented per sprite class in
-  `docs/demo_content.md`.
-- **Conventions are verified, not assumed.** The normal axis orientation
-  (screen +y up or down, sign of z) and the depth direction must match the
-  lighting shader (spec/07_rendering/DESIGN.md "Lighting pass"). The plan's
-  first step renders a generated lit test sphere under a light at each of
-  four sides and fixes the generator's encoding from the screenshots; the
-  chosen convention is then written into `docs/demo_content.md`.
+  of the trunk covers them, while the trunk base stays near: the offset
+  rises linearly from 0 at the sprite's base row to the band budget at its
+  top row (texels below the base row, e.g. a shadow, stay 0). A character
+  then stands in front of a tree when its base depth is below the tree's,
+  and is hidden by the canopy when its base depth exceeds the tree's base
+  depth plus the canopy texels' offset. Per sprite class ramps are listed
+  in `docs/demo_content.md`.
+- **Conventions (verified by step 1's screenshots on `sdl3_gpu`).** The
+  lighting pass places a fragment at `(world_x, world_y, depth)`, with world
+  +y pointing down the screen. Normals therefore use image axes: +x = right,
+  +y = **down** (green grows toward the image bottom, the DirectX-style
+  convention), +z = toward larger depth, which is where lights sit (a flat
+  surface's normal is (0,0,1)). A light at world (-200, 0) lit the test
+  dome's left half and one at (0, -200) its top half. Depth: a larger value
+  is further back (the depth test keeps the smaller one); a quad with base
+  0.5 and a +0.2 depth-map half was covered by a 0.6 quad only on that
+  half. Light z is the light's pose depth, so a point light at depth 40-80
+  shows normal-map relief on 32-128 px sprites, while a light far above
+  (depth 150+) flattens it.
 
 Flat UI art ships with flat normal and zero depth maps and `emissive` 1.
 
@@ -396,7 +410,7 @@ pickup, `torch`, `campfire`, `chest`, `door`, `house`.
 |---|---|---|
 | `hub` | Text, UI art, menu input map, `genie.scene.load`, music | Title logo, a menu of every demo navigable by keyboard, gamepad, mouse and touch. |
 | `sprites` | Materials, atlases, batching, depth-texture occlusion, pixel snap | A village of ground chunks, trees and houses; walk in front of and behind them; an overlay prints draw calls and object count. |
-| `lighting` | Point, directional, ambient lights; normal and depth maps; emissive; Forward vs Deferred; G-buffer debug views; material shader | Night camp: flickering torches (script), moonlight, glowing crystals, a day/night cycle on a key; keys switch render mode and G-buffer view. |
+| `lighting` | Point, directional (with elevation), ambient lights; normal and depth maps; emissive; G-buffer debug views; material shader | Night camp: flickering torches (script), moonlight, glowing crystals, a day/night cycle on a key; keys toggle each light group and cycle the G-buffer debug view. |
 | `particles` | Emitters, curves, attractors, force fields, collision, bounds | Campfire (fire + embers + smoke), anvil sparks, wind field with leaves, rain with ground-collision splashes, magic orb with an attractor, click-to-explode burst. |
 | `animation` | `animated_mesh_component`, frame rate, loop/iterations, start/end events | A gallery of every character, enemy and animated prop, keys to cycle actions and directions, an end event playing a sound. |
 | `physics` | Dynamic/kinematic/static bodies, shapes, impulses, collision events | Push crates and barrels, a kinematic moving platform-style log bridge, bombs applying radial impulses, collision sounds. |
@@ -460,8 +474,8 @@ then be uneditable in the editor, defeating the point of showcasing it.
   objects exist.
 - **Screenshots.** On a backend with automation readback (sdl3_gl or
   sdl3_gpu with a software device; skipped otherwise): the lighting scene
-  differs measurably between lights on/off and Forward vs Deferred agrees
-  within tolerance on lit regions; the sprites scene samples nearest
+  differs measurably between lights on/off and an emissive crystal keeps
+  its albedo in the dark; the sprites scene samples nearest
   (texel edges are sharp at 2× and 3×); the hero placed at the front and
   the back depth of a tree is drawn over and under its canopy.
 - **App end-to-end.** `genie --project projects/demo --mode game --scene
@@ -482,8 +496,8 @@ then be uneditable in the editor, defeating the point of showcasing it.
 - **wish changes (approved for this project by the user):**
   - W1: renderer window options, fullscreen and vsync (G8), if wish's SDL
     window creation exposes no parameter for them.
-  - W2: choosing a session's sandbox root per server (G6) if
-    `wish::context` has no hook for it today.
+  - W2 (choosing a session's sandbox root) turned out unnecessary:
+    `wish::context::adopt_persistent_resource_dir()` already does it.
   - Each is made in the wish repository, committed and pushed there first,
     then the `extern/wish` submodule pointer is updated in genie (the same
     order CLAUDE.md prescribes for bison), and documented in wish's own
@@ -496,9 +510,11 @@ then be uneditable in the editor, defeating the point of showcasing it.
 
 ## 9. Constraints and invariants
 
-- Render-mode parity: every rendering G-item renders in Forward and Deferred, on all
-  three backends, including `web_deferred`'s wire protocol (emissive and
-  nearest-filter flags must travel with the draw data).
+- Render-mode parity: every rendering G-item renders on all three backends,
+  including `web_deferred`'s wire protocol (the emissive vertex component
+  and the nearest-filter texture-id bit travel with the draw data), and the
+  forward path's code handles it where it has a counterpart (section 4's note on
+  the forward path).
 - Every new capability is a bison field or method with `Description`
   attributes; vector values are single vector fields.
 - The app reads options only through `app_options`; managers read settings

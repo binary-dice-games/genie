@@ -120,6 +120,11 @@ void sdl3_gpu_renderer::setup() {
   sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   sampler_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   default_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
+  // Point sampling for textures registered via set_texture_filter(Nearest)
+  // (pixel-art atlases, spec/13_asset_toolchains/DESIGN.md).
+  sampler_info.min_filter = SDL_GPU_FILTER_NEAREST;
+  sampler_info.mag_filter = SDL_GPU_FILTER_NEAREST;
+  nearest_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
 
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
@@ -189,6 +194,9 @@ void sdl3_gpu_renderer::teardown() {
   if (default_sampler_)
     SDL_ReleaseGPUSampler(device_, default_sampler_);
   default_sampler_ = nullptr;
+  if (nearest_sampler_)
+    SDL_ReleaseGPUSampler(device_, nearest_sampler_);
+  nearest_sampler_ = nullptr;
 
   // Only when setup() got as far as creating the ImGui context (same guard
   // as sdl3_gl_renderer::teardown()): a setup() that threw earlier (e.g. no
@@ -676,7 +684,8 @@ void sdl3_gpu_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_da
     std::vector<SDL_GPUTextureSamplerBinding> samplers(textures.size());
     for (size_t i = 0; i < textures.size(); ++i) {
       samplers[i].texture = reinterpret_cast<SDL_GPUTexture*>(textures[i]);
-      samplers[i].sampler = default_sampler_;
+      samplers[i].sampler =
+          filter_of(textures[i]) == texture_filter::Nearest ? nearest_sampler_ : default_sampler_;
     }
     SDL_BindGPUFragmentSamplers(current_render_pass_, 0, samplers.data(), static_cast<Uint32>(samplers.size()));
   }

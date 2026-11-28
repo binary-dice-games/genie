@@ -37,20 +37,43 @@ pixel art render sharp.
 manifest records the filter; render: a 1-texel checker magnified 4× has no
 intermediate colors with `nearest` (screenshot, skipped without readback).
 
+**Result:** done. Conventions recorded in DESIGN 5.2 from a throwaway spike
+(Python `Session` on `sdl3_gpu` via lavapipe: lit dome, depth pair,
+checker). `sdl3_gl` cannot open a context under SDL's offscreen driver in
+this environment and `web_deferred` needs a browser, so the spike ran on
+`sdl3_gpu` only; the other backends share the same shader math and are
+covered by unit tests of their protocol/shader text. The checker rendered
+at 7× with exactly two gray levels. The automated checker screenshot test
+moves to step 11 with the other screenshot tests (it needs the
+project-based app to load content). Padding defaults to 1, the border every
+atlas already had. Tests: `genie_toolchains_tests` (filter/padding,
+hyphenated animation token), `genie_assets_tests` (manifest filter),
+`genie_ui_renderer_deferred_tests` (nearest registration, filter registry).
+
 ## Step 2. Ambient light, emissive, pixel snap (G2, G3, G5)
 
 **Goal:** dark scenes with glowing objects and a readable HUD.
 
-**Deliverables:** `"Ambient"` light type; `"emissive"` on `material_asset`
-and `animated_mesh_component`; albedo alpha carries emissive in the
-G-buffer; lighting pass and forward path mix it; `web_deferred` protocol
-field; Inspector shows both; `camera_component."pixel_snap"`. spec/04, 03,
-07, 14, 21 updated.
+**Deliverables:** `"Ambient"` light type and directional `"elevation"`
+(added: directional lights could not light flat surfaces); `"emissive"` on
+`material_asset` (and `.material`/`.mat`) and `animated_mesh_component`;
+the normal target's alpha carries `1 - emissive` (revised from "albedo
+alpha", see DESIGN section 4); lighting pass mixes it; `web_deferred`
+vertex field; Inspector shows the fields; `camera_component."pixel_snap"`.
+spec/04, 03, 07, 13, 14, 21 updated.
 
 **Tests:** ambient-only scene lights a quad by `color*intensity`; two
 ambients add; emissive 1 renders the albedo unchanged with no lights;
 emissive 0 is unchanged from today (existing lighting tests stay green);
 Forward and Deferred agree; pixel snap rounds position and zoom.
+
+**Result:** done, except "Forward and Deferred agree": the forward path
+draws nothing on genie's real backends (DESIGN section 4), so there is
+nothing to compare. Tests: `genie_ui_renderer_deferred_tests` (ambient type,
+elevation packing, horizontal default, per-vertex emissive),
+`genie_scene_tests` (`snap_to_pixels`), `genie_toolchains_tests` (material
+emissive). The spike's checker material (`emissive: 1`) rendered at full
+white under a dim light.
 
 ## Step 3. Copy toolchain and layered config (G4, G7)
 
@@ -62,6 +85,10 @@ spec/01 (config) updated.
 layers override key by key, nested objects merge, arrays replace; missing
 file layer is skipped as today.
 
+**Result:** done. `genie_toolchains_tests` (copy), `genie_config_tests`
+(layers). String arrays load from JSON as indexed dynamics, recognized by
+their key 0 and replaced whole.
+
 ## Step 4. Project model and project-rooted sandbox (G6)
 
 **Goal:** a server session works directly on a project's files.
@@ -70,8 +97,8 @@ file layer is skipped as today.
 `genie::server::set_project()` rooting each session's `resource_dir` at
 `resources_dir` and calling `set_assets_dir(assets_dir)`; scene and prefab
 save write-back to the mapped source file. If wish has no sandbox-root hook,
-add it in wish (W2: commit and push in the wish repository, then update the
-`extern/wish` pointer). spec/05 updated.
+use `wish::context::adopt_persistent_resource_dir()` (wish already has it,
+so W2 is not needed). spec/05 updated.
 
 **Tests:** manifest good/missing key/wrong type/future format/missing
 startup scene; a session with a project loads a scene by its project path

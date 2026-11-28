@@ -6,6 +6,9 @@
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
@@ -17,6 +20,15 @@ bool camera_component::clears() const {
 color4 camera_component::background_color() const {
   auto* f = findField("background_color"_key);
   return f ? static_cast<color4>(color4_field_view(const_cast<field&>(*f))) : color4{0.1f, 0.1f, 0.12f, 1.0f};
+}
+
+camera_component::pixel_view camera_component::snap_to_pixels(
+    vec2 position, float zoom, float viewport_w, float viewport_h) {
+  const float z = std::max(1.0f, std::floor(zoom));
+  // screen = (world - p) * z + v/2 is integral for integral world when
+  // p * z - v/2 is integral: round that, then solve for p.
+  auto snap = [z](float p, float v) { return (std::round(p * z - v * 0.5f) + v * 0.5f) / z; };
+  return {{snap(position.x, viewport_w), snap(position.y, viewport_h)}, z};
 }
 
 color3 camera_component::color_filter() const {
@@ -50,6 +62,12 @@ void register_camera_component() {
       "background_color"_rkey,
       field{std::vector<float>{0.1f, 0.1f, 0.12f, 1.0f}, attr<DisplayName>("Background"),
           attr<Description>("Colour drawn behind the scene."), attr<Category>("Camera"), attr<ColorField>()});
+  proto->addField(
+      "pixel_snap"_rkey,
+      field{false, attr<DisplayName>("Pixel Snap"),
+          attr<Description>("Pixel-art mode: integer zoom (screen pixels per world unit) and a position "
+                            "snapped so texel edges land on screen pixels."),
+          attr<Category>("Camera")});
   proto->addField(
       "gamma"_rkey,
       field{float{1.0f}, attr<DisplayName>("Gamma"), attr<Description>("Gamma post-process (1 = unchanged)."),

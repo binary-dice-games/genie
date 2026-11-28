@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/math/color.hpp"
+#include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
 
 namespace bdg::genie {
@@ -25,6 +26,10 @@ namespace bdg::genie {
  *    follows from it and the Game view's pixel height.
  *  - `"clear_flags"` (`"SolidColor"`/`"DontClear"`) and `"background_color"`
  *    (`color4`) -- what is drawn behind the scene.
+ *  - `"pixel_snap"` (`bool`, default `false`) -- pixel-art mode: the zoom
+ *    rounds down to a whole number of screen pixels per world unit and the
+ *    position snaps so texel edges land on screen pixels
+ *    (`snap_to_pixels()`).
  *  - Post-processing: `"gamma"` (brightness curve, the Viewport's own
  *    `"gamma"` semantics), `"exposure"` (linear brightness multiplier) and
  *    `"color_filter"` (`color3` multiply tint). They apply in both render
@@ -54,6 +59,23 @@ class camera_component : public component {
   float gamma() const { return get_as<float>(bison::key_t{"gamma"}, 1.0f); }
   float exposure() const { return get_as<float>(bison::key_t{"exposure"}, 1.0f); }
   color3 color_filter() const;
+  bool pixel_snap() const { return get_as<bool>(bison::key_t{"pixel_snap"}, false); }
+
+  /// @brief A snapped camera view (`snap_to_pixels()`).
+  struct pixel_view {
+    vec2 position;
+    float zoom;
+  };
+
+  /**
+   * @brief Pixel-perfect view for a @p viewport_w x @p viewport_h viewport:
+   *        @p zoom rounded down to an integer (at least 1, so tiny views
+   *        never vanish) and @p position moved by under one screen pixel so
+   *        that `(world - position) * zoom + viewport / 2` maps every integer
+   *        world coordinate onto an integer screen pixel. Pure; also handles
+   *        odd viewport sizes.
+   */
+  static pixel_view snap_to_pixels(vec2 position, float zoom, float viewport_w, float viewport_h);
 };
 
 /// @brief Register `camera_component` as `"CameraComponent"` (parent

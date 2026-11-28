@@ -52,7 +52,11 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     member, invalidated when `material_name` changes. See "Referencing
     assets from the scene tree" below.
   - **`light_component`** — a light source for the deferred rendering
-    pipeline. `key_t light_type` (`"Point"` or `"Directional"`), `color3
+    pipeline. `key_t light_type` (`"Point"`, `"Directional"` or
+    `"Ambient"` -- a flat `color * intensity` added to every lit pixel),
+    `float elevation` (degrees, Directional only: tilts the light out of the
+    scene plane so it also lights flat surfaces; 0 = purely horizontal),
+    `color3
     color` (a single vector field, default `{1, 1, 1}`; see
     `spec/02_math/DESIGN.md`'s note on adding a `color3` math type), `intensity`
     (`float`, default `1.0`), `range` (`float`, default `200.0`, meaningful

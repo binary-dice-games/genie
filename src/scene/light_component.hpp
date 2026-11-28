@@ -67,12 +67,19 @@ class light_component : public component {
   }
   /// @brief Cached `get_as<float>("range"_key, 200.0f)`.
   float range() const { return cached_field_or<float>(*this, range_field_, bison::key_t{"range"}, 200.0f); }
+  /// @brief `"elevation"` (degrees, Directional only) in radians: 0 is a
+  ///        purely horizontal light (lights only slopes of a normal map),
+  ///        90 shines straight onto the scene (lights flat surfaces fully).
+  float elevation_radians() const {
+    return cached_field_or<float>(*this, elevation_field_, bison::key_t{"elevation"}, 0.0f) * 0.017453292519943295f;
+  }
 
  private:
   mutable bison::field* light_type_field_ = nullptr;
   mutable bison::field* color_field_ = nullptr;
   mutable bison::field* intensity_field_ = nullptr;
   mutable bison::field* range_field_ = nullptr;
+  mutable bison::field* elevation_field_ = nullptr;
 };
 
 /**

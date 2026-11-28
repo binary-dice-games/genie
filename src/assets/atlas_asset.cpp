@@ -121,6 +121,11 @@ bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
   if (images.empty())
     return false;
 
+  // "filter" (spec/13_asset_toolchains/DESIGN.md): absent in manifests baked
+  // before it existed, which keeps their linear sampling.
+  std::string filter = manifest->get_as<std::string>("filter"_key, std::string{"linear"});
+  filter_ = filter == "nearest" ? texture_filter::Nearest : texture_filter::Linear;
+
   page_size_ = page_size;
   albedo_pages_ = albedo_pages;
   normal_pages_ = normal_pages;

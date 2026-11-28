@@ -61,6 +61,16 @@ TEST(ParseAtlasImageName, AnimationFrame) {
   EXPECT_EQ(toolchains::atlas_logical_image_name(*p), "enemy_attack_01");
 }
 
+TEST(ParseAtlasImageName, HyphenatedAnimationTokenStaysWhole) {
+  // spec/25_genie_app_and_demos/DESIGN.md section 5.1: "<action>-<direction>".
+  auto p = toolchains::parse_atlas_image_name("hero_color_walk-down_03");
+  ASSERT_TRUE(p.has_value());
+  EXPECT_EQ(p->base_name, "hero");
+  EXPECT_EQ(p->anim_name, "walk-down");
+  EXPECT_EQ(p->frame, 3);
+  EXPECT_EQ(toolchains::atlas_logical_image_name(*p), "hero_walk-down_03");
+}
+
 TEST(ParseAtlasImageName, AnimationFrameNormalChannel) {
   auto p = toolchains::parse_atlas_image_name("enemy_normal_attack_01");
   ASSERT_TRUE(p.has_value());
@@ -122,11 +132,12 @@ struct TextureAtlasToolchainTest : public ::testing::Test {
   // than hand-constructing a bison::dynamic_ptr, so this test exercises the
   // same "toolchain-specific fields read straight out of the parsed .meta"
   // path process() actually runs in production.
-  toolchains::toolchain_input make_input(int32_t page_size = 256) {
+  /// @param extra_fields  Further `.meta` members, e.g. `", \"filter\": \"nearest\""`.
+  toolchains::toolchain_input make_input(int32_t page_size = 256, const std::string& extra_fields = "") {
     std::filesystem::path meta_path = output_dir / "atlas.meta";
     std::ofstream meta_file(meta_path, std::ios::trunc);
     meta_file << "{\"toolchain\": \"texture_atlas\", \"sources\": [{\"role\": \"images\", \"path\": \""
-              << images_dir.string() << "\"}], \"output_name\": \"atlas\", \"page_size\": " << page_size << "}";
+              << images_dir.string() << "\"}], \"output_name\": \"atlas\", \"page_size\": " << page_size << extra_fields << "}";
     meta_file.close();
     std::string error;
     auto meta = toolchains::parse_asset_meta(meta_path, error);
@@ -311,4 +322,100 @@ TEST_F(TextureAtlasToolchainTest, NotADirectorySourceFailsCleanly) {
   std::string error;
   EXPECT_FALSE(toolchain.process(input, outputs, error));
   EXPECT_FALSE(error.empty());
+}
+
+// ── Filter and padding (spec/25_genie_app_and_demos G1) ─────────────────
+
+namespace {
+
+std::string read_manifest_filter(const std::filesystem::path& output_dir) {
+  std::ifstream manifest_file(output_dir / "atlas.atlas");
+  std::string text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  auto manifest = extensions::from_json(text);
+  return manifest ? manifest->get_as<std::string>("filter"_key, std::string{"<missing>"}) : "<unparsed>";
+}
+
+} // namespace
+
+TEST_F(TextureAtlasToolchainTest, FilterDefaultsToLinearInManifest) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+  EXPECT_EQ(read_manifest_filter(output_dir), "linear");
+}
+
+TEST_F(TextureAtlasToolchainTest, NearestFilterIsRecordedInManifest) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256, ", \"filter\": \"nearest\""), outputs, error)) << error;
+  EXPECT_EQ(read_manifest_filter(output_dir), "nearest");
+}
+
+TEST_F(TextureAtlasToolchainTest, UnknownFilterFailsCleanly) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(make_input(256, ", \"filter\": \"cubic\""), outputs, error));
+  EXPECT_NE(error.find("filter"), std::string::npos);
+}
+
+TEST_F(TextureAtlasToolchainTest, OutOfRangePaddingFailsCleanly) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(make_input(256, ", \"padding\": -1"), outputs, error));
+  EXPECT_NE(error.find("padding"), std::string::npos);
+}
+
+TEST_F(TextureAtlasToolchainTest, PaddingExtrudesEdgePixelsAndKeepsRectSize) {
+  // 4x4 image: left column red, everything else blue.
+  constexpr int kW = 4, kPadding = 3;
+  std::vector<uint8_t> pixels(kW * kW * 4);
+  for (int y = 0; y < kW; ++y)
+    for (int x = 0; x < kW; ++x) {
+      uint8_t* p = &pixels[static_cast<size_t>((y * kW + x) * 4)];
+      p[0] = x == 0 ? 255 : 0;
+      p[1] = 0;
+      p[2] = x == 0 ? 0 : 255;
+      p[3] = 255;
+    }
+  ASSERT_TRUE(stbi_write_png((images_dir / "tile_color.png").string().c_str(), kW, kW, 4, pixels.data(), kW * 4));
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(64, ", \"padding\": 3, \"filter\": \"nearest\""), outputs, error))
+      << error;
+
+  std::ifstream manifest_file(output_dir / "atlas.atlas");
+  std::string text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  auto manifest = extensions::from_json(text);
+  ASSERT_NE(manifest, nullptr);
+  auto* images = manifest->findField<dynamic_ptr>("images"_key);
+  ASSERT_NE(images, nullptr);
+  // "images" is a JSON array of {"name", "page", "x", "y", "w", "h"}.
+  const dynamic_ptr* tile = (*images)->findField<dynamic_ptr>(bdg::bison::key_t{0U});
+  ASSERT_NE(tile, nullptr);
+  ASSERT_EQ((*tile)->get_as<std::string>("name"_key, ""), "tile");
+  const int x0 = (*tile)->get_as<int32_t>("x"_key, -1);
+  const int y0 = (*tile)->get_as<int32_t>("y"_key, -1);
+  EXPECT_EQ((*tile)->get_as<int32_t>("w"_key, -1), kW);
+  EXPECT_EQ((*tile)->get_as<int32_t>("h"_key, -1), kW);
+  ASSERT_GE(x0, kPadding);
+  ASSERT_GE(y0, kPadding);
+
+  int pw = 0, ph = 0, comp = 0;
+  unsigned char* page = stbi_load((output_dir / "atlas.albedo.0.png").string().c_str(), &pw, &ph, &comp, 4);
+  ASSERT_NE(page, nullptr);
+  auto px = [&](int x, int y) { return page + (static_cast<size_t>(y) * static_cast<size_t>(pw) + static_cast<size_t>(x)) * 4; };
+  // The full padding band left of the image repeats the red left column...
+  for (int d = 1; d <= kPadding; ++d) {
+    EXPECT_EQ(px(x0 - d, y0 + 1)[0], 255) << "left padding column " << d;
+    EXPECT_EQ(px(x0 - d, y0 + 1)[2], 0) << "left padding column " << d;
+  }
+  // ...right of it repeats the blue right column, including the corners.
+  EXPECT_EQ(px(x0 + kW + kPadding - 1, y0 + kW + kPadding - 1)[2], 255);
+  EXPECT_EQ(px(x0 - kPadding, y0 - kPadding)[0], 255);
+  stbi_image_free(page);
 }

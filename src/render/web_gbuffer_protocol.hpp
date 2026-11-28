@@ -48,11 +48,12 @@ enum class web_gbuffer_msg_type : uint8_t {
 };
 
 /// @brief One vertex of the deferred geometry pass: clip-space (NDC)
-///        position, texture uv, and this quad's base depth -- mirrors
+///        position, texture uv, this quad's base depth and emissive -- mirrors
 ///        genie_ui_renderer.cpp's `geometry_vertex` field-for-field.
 struct gbuffer_geometry_vertex {
   float x = 0.0f, y = 0.0f;
   float u = 0.0f, v = 0.0f, depth = 0.0f;
+  float emissive = 0.0f; ///< 0 = fully lit, 1 = unlit albedo (material/animated mesh "emissive").
 };
 
 /// @brief One vertex of the deferred lighting pass's full-screen quad --
@@ -134,6 +135,12 @@ struct gbuffer_particle_draw {
 };
 
 namespace web_gbuffer_protocol {
+
+/// @brief Set on a GEOMETRY_DRAW/PARTICLE_DRAW texture id to request point
+///        (nearest) sampling for that texture unit; client.js masks it off
+///        before the texture lookup. Ordinary uploaded ids stay far below
+///        2^30, and bit 31 already tags G-buffer attachment ids.
+inline constexpr uint32_t kNearestTextureIdFlag = 0x40000000u;
 
 /// @brief Encode one GEOMETRY_DRAW message.
 std::vector<std::byte> encode_geometry_draw(const gbuffer_geometry_draw& draw);

@@ -101,8 +101,9 @@ deadlock; this was hit and reproduced during implementation before the fix.
   `set_image()`/`set_shader_name()` do in-process), and registers it with
   `asset_manager.add` (load the shader first: `"shader_name"` resolves with
   `find()`). A material can also come from a `.mat` JSON file --
-  `{"image": "<atlas>#<name>", "color": [r, g, b, a], "shader_name": "..."}`,
-  every key optional -- read by `load_contents()` when it is
+  `{"image": "<atlas>#<name>", "color": [r, g, b, a], "shader_name": "...",
+  "emissive": 0..1}`, every key optional (`"emissive"`: 0 = lit, 1 = unlit
+  full albedo, spec/07_rendering/DESIGN.md "Lighting pass") -- read by `load_contents()` when it is
   `asset_manager.load`ed; it writes the fields directly, since
   `asset_manager` already holds `write_lock()`.
 - **`font_asset`** — `std::string path` (relative TTF/OTF, sandboxed),

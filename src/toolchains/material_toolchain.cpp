@@ -83,11 +83,28 @@ bool material_toolchain::process(
     }
   }
 
+  float emissive = 0.0f;
+  if (parsed->findField("emissive"_key)) {
+    if (const auto* f = parsed->findField<float>("emissive"_key))
+      emissive = *f;
+    else if (const auto* fi = parsed->findField<int32_t>("emissive"_key))
+      emissive = static_cast<float>(*fi);
+    else {
+      error = source.string() + ": \"emissive\" must be a number";
+      return false;
+    }
+    if (!std::isfinite(emissive) || emissive < 0.0f || emissive > 1.0f) {
+      error = source.string() + ": \"emissive\" must be in [0, 1]";
+      return false;
+    }
+  }
+
   std::ostringstream oss;
   oss << "{\n  \"image\": " << json_string(image) << ",\n  \"color\": [";
   for (size_t i = 0; i < color.size(); ++i)
     oss << (i ? ", " : "") << std::to_string(color[i]); // always a float literal
-  oss << "],\n  \"shader_name\": " << json_string(shader) << "\n}\n";
+  oss << "],\n  \"shader_name\": " << json_string(shader) << ",\n  \"emissive\": " << std::to_string(emissive)
+      << "\n}\n";
 
   auto out = input.output_dir / (input.output_name + ".mat");
   std::ofstream out_file(out, std::ios::binary | std::ios::trunc);
