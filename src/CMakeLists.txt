@@ -145,6 +145,8 @@ add_library(genie_core STATIC
   server/genie_context.cpp
   server/scene_manager.hpp
   server/scene_manager.cpp
+  server/prefab_manager.hpp
+  server/prefab_manager.cpp
   assets/asset.hpp
   assets/asset.cpp
   assets/prefab_asset.hpp
@@ -275,6 +277,8 @@ add_library(genie_core STATIC
   scene/prefab_codec.cpp
   scene/prefab_instance_component.hpp
   scene/prefab_instance_component.cpp
+  scene/prefab_links.hpp
+  scene/prefab_links.cpp
   scene/layer.hpp
   scene/layer.cpp
   scene/scene.hpp
@@ -289,6 +293,8 @@ add_library(genie_core STATIC
   imgui/genie_ui_renderer.cpp
   imgui/genie_theme.hpp
   imgui/genie_theme.cpp
+  editor/prefab_commands.hpp
+  editor/prefab_commands.cpp
   editor/editor_shell.hpp
   editor/editor_shell.cpp
   editor/game_shell.hpp

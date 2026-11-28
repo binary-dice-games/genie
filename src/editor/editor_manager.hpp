@@ -254,6 +254,12 @@ class editor_manager : public bison::dynamic {
   void step(context& ctx);
   void stop(context& ctx);
   play_state current_play_state(const context& ctx) const;
+  /// @brief Whether play() snapshotted the scenes and stop() has not yet
+  ///        restored them: edits now are throwaway, so they record no prefab
+  ///        overrides (spec/24_prefabs/DESIGN.md section 7.1).
+  bool in_play_session() const {
+    return !play_snapshots_.rlock()->empty();
+  }
   /// @}
 
   /// @brief Replace the whole selection with just @p ref (a plain click).

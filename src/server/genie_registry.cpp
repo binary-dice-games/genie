@@ -43,6 +43,7 @@
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/assets/prefab_asset.hpp"
+#include "src/server/prefab_manager.hpp"
 #include "src/scene/prefab_instance_component.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/nav_terrain_component.hpp"
@@ -107,6 +108,7 @@ void register_engine_classes() {
   register_layer();
   register_scene();
   register_scene_manager();
+  register_prefab_manager();
 
   register_event_manager();
   register_input_binding();

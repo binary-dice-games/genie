@@ -154,7 +154,7 @@ bison::dynamic params_xy(float x, float y) {
 // ── demo_client ───────────────────────────────────────────────────────────
 
 size_t demo_client::object_count() {
-  return std::size(kDemoQuads) + std::size(kOverlapQuads) + 1 + 1 + 2; // + the light, + the camera, + two texts
+  return std::size(kDemoQuads) + std::size(kOverlapQuads) + 1 + 1 + 3; // + the light, + the camera, + three texts
 }
 
 void demo_client::on_session() {

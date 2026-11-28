@@ -104,24 +104,28 @@ clears the records and updates a second instance; a scene saved with a
 stale instance is up to date after load; a missing prefab leaves the
 saved instance intact with a warning; root position is never synced.
 
-## Step 6. Nested prefabs and variants
+## Step 6. Nested prefabs
 
-**Goal:** prefabs can contain prefab instances and derive from prefabs.
+**Goal:** prefabs can contain prefab instances.
+
+**Revised:** variants are deferred (DESIGN D11); creating a prefab from an
+instance root makes an independent original. The expand cache is deferred
+too (D12).
 
 **Deliverables:**
-- Recursive `expand()` with the expanded-revision cache and cycle and
-  depth checks (DESIGN section 9).
-- Paths through nested roots; apply of a record inside a nested instance
-  becomes a nested override in the outer prefab (6.3, 6.4).
-- `create_from_object` on an instance root creates a variant.
+- Recursive `expand()` with cycle and depth checks (DESIGN section 9).
+- Ownership through `"synced_nodes"` and paths through nested roots;
+  apply of a record inside a nested instance becomes a nested override in
+  the outer prefab (6.1, 6.3, 6.4).
+- `create_from_object` on an instance root unpacks it first.
 
 **Tests:** inner prefab change reaches an outer instance; outer prefab's
 override of an inner value wins over the inner prefab; a scene override
 on an inner node wins over both and is recorded on the outermost
 instance; apply of that override writes a nested override into the outer
-file and leaves the inner file untouched; variant follows its base except
-where it overrides; direct and indirect cycles fail with an error naming
-the cycle.
+file and leaves the inner file untouched; direct and indirect cycles fail with an error naming the cycle; an object
+added by the outer prefab under a nested instance survives an inner-prefab
+change.
 
 ## Step 7. Editor commands and override tracking
 

@@ -37,6 +37,14 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   services.animation = animation_manager;
   services.resource_dir = resource_dir;
   script_manager = script_manager::instantiate(std::move(services));
+  prefab_manager = prefab_manager::instantiate(resource_dir, asset_manager, scene_manager, event_manager);
+  // A scene loaded after its prefabs changed is brought up to date on load
+  // (spec/24_prefabs/DESIGN.md section 6.5).
+  std::weak_ptr<genie::prefab_manager> weak_prefabs = prefab_manager;
+  scene_manager->set_on_loaded([weak_prefabs](scene& sc) {
+    if (auto prefabs = weak_prefabs.lock())
+      prefabs->sync_scene(sc);
+  });
 }
 
 dynamic_ptr context::find_manager(key_t klass) const {
@@ -73,6 +81,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(coroutine_manager);
   if (klass == "__GenieScriptManager"_key)
     return as_dynamic(script_manager);
+  if (klass == "__GeniePrefabManager"_key)
+    return as_dynamic(prefab_manager);
   return dynamic_ptr{nullptr};
 }
 

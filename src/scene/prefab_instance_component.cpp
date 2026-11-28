@@ -135,6 +135,24 @@ bool prefab_instance_component::remove_record(override_kind kind, const override
   return true;
 }
 
+std::unordered_set<hash_t> prefab_instance_component::synced_nodes() const {
+  std::unordered_set<hash_t> out;
+  std::istringstream in(get_as<std::string>("synced_nodes"_key, std::string{}));
+  std::string tok;
+  while (in >> tok)
+    out.insert(codec_parse_key(tok).id);
+  return out;
+}
+
+void prefab_instance_component::set_synced_nodes(const std::unordered_set<hash_t>& ids) {
+  std::vector<hash_t> sorted(ids.begin(), ids.end());
+  std::sort(sorted.begin(), sorted.end());
+  std::string text;
+  for (hash_t id : sorted)
+    text += (text.empty() ? "" : " ") + codec_key_name(bison::key_t{id});
+  (*this)["synced_nodes"_key] = text;
+}
+
 prefab_instance_component* find_prefab_instance(const object& obj) {
   return dynamic_cast<prefab_instance_component*>(obj.find_component("PrefabInstanceComponent"_key));
 }
@@ -156,6 +174,15 @@ void register_prefab_instance_component() {
           std::string{""},
           attr<DisplayName>("Synced Revision"),
           attr<Description>("Expanded prefab revision this instance was last updated from."),
+          attr<Category>("Prefab"),
+          attr<Hidden>(),
+          attr<ScriptReadOnly>()});
+  proto->addField(
+      "synced_nodes"_rkey,
+      field{
+          std::string{""},
+          attr<DisplayName>("Synced Nodes"),
+          attr<Description>("Prefab node ids this instance owned at its last sync, space-separated."),
           attr<Category>("Prefab"),
           attr<Hidden>(),
           attr<ScriptReadOnly>()});

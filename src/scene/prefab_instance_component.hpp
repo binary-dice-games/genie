@@ -14,6 +14,7 @@
 
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace bdg::genie {
@@ -47,6 +48,9 @@ enum class override_kind { field, added_component, removed_component };
  *  - `"synced_revision"` (string): expanded revision last synced from
  *    (spec/24_prefabs/DESIGN.md section 6.5); a string so the full 64-bit
  *    hash fits.
+ *  - `"synced_nodes"` (string): the `"prefab_node"` ids this instance
+ *    owned at its last sync, space-separated (spec/24_prefabs/DESIGN.md
+ *    section 6.1).
  *  - `"overrides"`, `"added_components"`, `"removed_components"` (string):
  *    one record per line, `"<path> <component> <field>"`. `<path>` is the
  *    node ids joined by `/` (`.` for the root); `<component>` is a class
@@ -54,9 +58,16 @@ enum class override_kind { field, added_component, removed_component };
  *    component records. Keys print as registered names or `#xxxxxxxx`.
  *    Strings keep the marks readable in `.prefab` JSON and in the Inspector.
  */
-class prefab_instance_component : public bison::cloneable_dynamic<prefab_instance_component> {
+class prefab_instance_component : public component {
  public:
-  explicit prefab_instance_component(bison::dynamic&& base) : cloneable_dynamic(std::move(base)) {}
+  explicit prefab_instance_component(bison::dynamic&& base) : component(std::move(base)) {}
+
+  /// @brief Keeps the concrete type through `clone_ptr()` (see `component`).
+  bison::dynamic_ptr clone_ptr() const override {
+    bison::dynamic_ptr result{std::make_shared<prefab_instance_component>(bison::dynamic{})};
+    clone_into(*result);
+    return result;
+  }
 
   /// @brief The `"prefab"` path.
   std::string prefab_path() const;
@@ -75,6 +86,12 @@ class prefab_instance_component : public bison::cloneable_dynamic<prefab_instanc
 
   /// @brief Remove @p r if present. @return Whether it was removed.
   bool remove_record(override_kind kind, const override_record& r);
+
+  /// @brief The `"synced_nodes"` ids (hash values).
+  std::unordered_set<bison::hash_t> synced_nodes() const;
+
+  /// @brief Replace `"synced_nodes"` (written sorted, so it is deterministic).
+  void set_synced_nodes(const std::unordered_set<bison::hash_t>& ids);
 };
 
 /// @brief Format a record as one list line.

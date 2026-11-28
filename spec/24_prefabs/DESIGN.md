@@ -23,12 +23,11 @@ In scope:
    component or for the whole instance.
 5. Propagation: an applied or externally edited prefab updates its loaded
    instances; a scene loaded later is brought up to date on load.
-6. Nested prefabs (a prefab containing instances of other prefabs) and
-   prefab variants (a prefab whose root is an instance of another prefab).
+6. Nested prefabs (a prefab containing instances of other prefabs).
 7. Prefab edit mode: opening a `.prefab` in an isolated editor scene.
 8. MCP tools for agents.
 
-Out of scope: apply to an inner nested prefab from an outer instance
+Out of scope: prefab variants (deferred, decision D11); apply to an inner nested prefab from an outer instance
 (only the outermost prefab is the apply target, section 6.4); deleting or
 reparenting prefab-owned objects inside an instance (refused, as in Unity
 since 2018.3, decision D5); a Unity-style "overrides comparison" diff
@@ -79,7 +78,7 @@ addressing), `spec/21_editor_ux/DESIGN.md` section 15 (create templates),
 | Item | Role and invariants |
 |---|---|
 | `object::"prefab_node"` | Hidden, `ScriptReadOnly` `key_t` field on every object, default `0`. Non-zero on objects that come from a prefab: the node's id within its **immediate** prefab. Unique within one prefab level. Never reassigned by sync. An object with `0` inside an instance is an added object. |
-| `PrefabInstanceComponent` (`prefab_instance_component`) | On the root object of every instance (and of every nested instance). Fields: `"prefab"` (string, sandbox path of the `.prefab`), `"synced_revision"` (uint64, section 6.5), `"overrides"`, `"added_components"`, `"removed_components"` (lists of override records, section 6.2). Holds data only; no manager ticks it. Its own fields are never overridable or synced from an outer prefab (section 6.3). |
+| `PrefabInstanceComponent` (`prefab_instance_component`) | On the root object of every instance (and of every nested instance). Fields: `"prefab"` (string, sandbox path of the `.prefab`), `"synced_revision"` (string, section 6.5), `"synced_nodes"` (the `"prefab_node"` ids this instance owned at its last sync, section 6.1), `"overrides"`, `"added_components"`, `"removed_components"` (lists of override records, section 6.2). Holds data only; no manager ticks it. Its own fields are never overridable or synced from an outer prefab (section 6.3). |
 | Override record | `{path: [key_t...], component: key_t, field: key_t}`. `path` addresses a node relative to the instance root (section 6.1); `component` is a component class key, or `0` for the object's own fields; `field` is omitted for added/removed component records. |
 | `prefab_asset` (`"PrefabAsset"`, parent `"Asset"`) | Fields: `"path"`, read-only `"revision"` (content hash of the file). Holds the parsed subtree as a non-field C++ member (`std::shared_ptr<const object>`, guarded by its own mutex), never as a bison field. Bison method `root()` returns a fresh deep copy for inspection. |
 | `prefab_codec` | Object subtree <-> prefab JSON (section 5.1). Uses `field_codec` for values. Pure functions, no session state. |
@@ -178,7 +177,7 @@ objects as `ref_param` objects or RMI ids (`spec/05_server/DESIGN.md`,
 | Method | Parameters | Result / failure |
 |---|---|---|
 | `instantiate` | `path`, `scene`, `layer?`, `parent?`, `name?`, `position?` (`[x, y]`) | the new root object. Fails if the prefab cannot be loaded, the layer/parent is missing, or the prefab is cyclic. |
-| `create_from_object` | `object`, `path` | writes `path`, converts `object` into an instance of it (nodes get `"prefab_node"`, root gets the component), returns the new `prefab_asset`. If `object` is an instance root, the new prefab is a **variant** of it. Fails if `object` is a non-root node of an instance, if `path` exists and `overwrite` is not set, or if the result would be cyclic. |
+| `create_from_object` | `object`, `path`, `overwrite?` | writes `path`, converts `object` into an instance of it (nodes get `"prefab_node"`, root gets the component), returns the new `prefab_asset`. If `object` is already an instance root it is unpacked first, so the new prefab is an independent original (variants are deferred, D11). Fails if `object` is a non-root node of an instance, if `path` exists and `overwrite` is not set, or if the result would be cyclic. |
 | `apply` | `instance`, `path?`, `component?`, `field?` | applies all overrides of the outermost instance containing `instance`, or only those under `path` / of `component` / of `field`. Returns the number of records applied. Refused in play mode. |
 | `revert` | same as `apply` | drops the matching records and restores the prefab values. Returns the number of records reverted. |
 | `unpack` | `instance`, `completely?` | removes the root's `PrefabInstanceComponent` and clears `"prefab_node"` on its own nodes (and, with `completely`, on nested instances too). Objects and values stay. |
@@ -209,17 +208,25 @@ Ownership queries a client or script needs are plain reads: an object's
 
 ## 6. Instances, overrides and sync
 
-### 6.1 Node paths
+### 6.1 Ownership and node paths
 
-A node is addressed relative to its **outermost** instance root `O` (the
-highest ancestor-or-self that has a `PrefabInstanceComponent` and whose
-parent chain has none, or the scene's top when nested instances are
-inside an unlinked object). Walk up from the node `n` to `O`; the path is
-the `"prefab_node"` of every nested instance root passed on the way
-(excluding `O`), outermost first, then `n`'s own `"prefab_node"`. `O`
-itself has the empty path. A nested instance root's own `"prefab_node"`
-is its id in the **enclosing** prefab; its identity in its own prefab is
-"root". Ids are unique within a level, so paths are unique.
+An instance root `R` **owns** a node `n` in its subtree when `n`'s
+`"prefab_node"` is in `R`'s `"synced_nodes"`. Walking down from a layer
+root, a node's owner is the innermost enclosing instance root that owns
+it. A node no instance owns is an **added** object (or a plain scene
+object); its subtree starts fresh. An instance root nobody owns is an
+**outermost** instance `O`.
+
+Recording ownership instead of inferring it from `"prefab_node"` alone is
+what makes nesting exact: an object the enclosing prefab added under a
+nested instance carries an id of the enclosing prefab, and a node the inner
+prefab removed carries an id the inner prefab no longer has; without the
+recorded set the two look the same.
+
+A node's **path** is relative to its outermost instance `O`: `[]` for `O`
+itself, `[id]` for a node `O` owns, and `path(R) + [id]` for a node owned by
+a nested instance root `R`. A nested root's own `"prefab_node"` is its id in
+the enclosing prefab. Ids are random 32-bit hashes, so paths are unique.
 
 ### 6.2 What can be overridden
 
@@ -276,8 +283,16 @@ is synced.
 3. Child order follows `E`'s `"sibling_order"`; added objects keep their
    order after the prefab nodes.
 4. Records whose target no longer exists are dropped, with a warning.
-5. Set `"synced_revision"` to `E`'s revision, mark the subtree dirty in its
-   layer's quad-tree, and `reindex_objects()` once per scene.
+5. Set `"synced_revision"` to `E`'s revision and `"synced_nodes"` to the
+   ids `E`'s root owns, mark the subtree dirty in its layer's quad-tree, and
+   `reindex_objects()` once per scene.
+
+A matched node whose parent changed in the prefab is moved to its new
+parent (paths do not encode the parent). A nested root's own
+`PrefabInstanceComponent` is copied from `E` whole, never overridden
+(section 6.3). A prefab-level node without a `"prefab_node"` (a hand-edited
+file) gets a deterministic id from its parent's id and collection key when
+the prefab is expanded, so it still matches across loads.
 
 Components are added and removed through `object::set_component`/
 `remove_component` and nodes through `add_child`/`add_object`/
@@ -392,6 +407,17 @@ command keeps the exact old bytes so undo is exact.
   its own cache and policy and follows the one-manager-per-subsystem rule
   (`spec/01_core_architecture/DESIGN.md`, "Managers"); `scene_manager`
   calls it after load.
+- **D11. Variants are deferred.** A variant's root is both an instance of
+  the base prefab and the root of the variant's instances, so it would need
+  two `PrefabInstanceComponent`s, and components are keyed by class. A
+  variant needs a second link slot (e.g. a `"base"` field on the component
+  with its own marks); until then, creating a prefab from an instance root
+  makes an independent original, and `expand()` drops a
+  `PrefabInstanceComponent` found on a prefab's own root with a warning.
+- **D12. No expand cache yet.** `expand()` rebuilds the subtree from the
+  parsed prefab on every call; it is a deep copy plus nested syncs, cheap
+  next to the file I/O around it. A cache keyed by expanded revision can be
+  added if profiling shows a need.
 - **D10. Create templates stay.** A JSON template is an unlinked one-object
   recipe for the Create menu; a prefab is a linked asset. A template may
   point at a prefab (section 5.3), so the menu covers both.
