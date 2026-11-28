@@ -1,4 +1,4 @@
-# Demo scene smoke tests (spec/25_genie_app_and_demos DESIGN.md section 7):
+# Demo scene smoke tests (spec/26_genie_app_and_demos DESIGN.md section 7):
 # every scene of the demo project runs 120 frames in the real app, in game
 # mode with its scripts, and must log no error. Exit code 4 (no renderer in
 # this environment) skips.

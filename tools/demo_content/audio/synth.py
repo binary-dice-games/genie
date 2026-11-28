@@ -1,5 +1,5 @@
 """A tiny deterministic synthesizer for the demo pack's sound effects,
-ambient loops and music (spec/25_genie_app_and_demos DESIGN.md 5.5)."""
+ambient loops and music (spec/26_genie_app_and_demos DESIGN.md 5.5)."""
 
 import math
 import os

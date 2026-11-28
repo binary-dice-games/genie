@@ -830,6 +830,12 @@ menu lists `viewport_icon_categories()` (reflection) as check items bound to
 
 ### Camera pan/zoom (the "Pan" tool)
 
+With parallax layers (spec/25_camera_parallax/DESIGN.md), pan and wheel
+zoom are anchored to the active layer: its content stays under the cursor
+(`camera -= mouse_delta / (camera_zoom * s_active)`). The gizmo, selection
+outline, icons and click-to-select each use the view of the object's own
+layer.
+
 When `current_tool() == transform_tool::none`, click-drag directly mutates
 the `Viewport` node's own `"camera_position"`/`"camera_zoom"` fields (see
 `spec/06_viewport/DESIGN.md`) — never through `editor_manager`, since camera
@@ -854,10 +860,12 @@ Transform Tools window) carry a render-mode control
 `render_viewport_forward()`/`render_viewport_deferred()`, right after the
 scene's own composite:
 
-- **Grid**: `render_grid_overlay()` draws lines every `kGridSize` (50) world
-  units across the camera's visible rect — the same constant the gizmo's
-  own move-snap reads (single source of truth, `genie_ui_renderer.cpp`'s
-  anonymous namespace).
+- **Grid**: `render_grid_overlay()` draws lines every `kGridSize` (50) units
+  of the editor's **active layer** across that layer's visible rect — the
+  same constant the gizmo's own move-snap reads (single source of truth,
+  `genie_ui_renderer.cpp`'s anonymous namespace). A nearer layer gets bigger
+  cells, a farther one smaller; cells under 4 px are decimated by powers of
+  two (spec/25_camera_parallax/DESIGN.md section 6.3).
 - **Wireframe**: implemented as an overlay (`render_wireframe_overlay()`
   dims the composite with a scrim, then draws every visible mesh cell's
   outline via `ImDrawList::AddQuad()`) rather than a real GPU polygon-mode

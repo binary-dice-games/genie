@@ -18,6 +18,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/math/view_2d.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
@@ -352,13 +353,15 @@ struct forward_quad_draw {
 ///        `"frame_curve"` are set), which can differ particle to particle
 ///        since each has its own age -- see `resolve_particle_image()`'s
 ///        doc comment.
-/// @param to_screen  Same world-to-screen-pixel lambda
-///                    `render_viewport_forward()` builds for its own mesh
-///                    quads, threaded through so both draw the same frame
-///                    with one shared camera mapping.
+/// @param view  @p lyr's own view (`layer_view()`), the same one
+///              `render_viewport_forward()` draws the layer's mesh quads with.
 void append_particle_quads_forward(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
-    particle_manager& pm, const rect& camera_rect, const std::function<ImVec2(vec2)>& to_screen,
-    std::vector<forward_quad_draw>& layer_quads) {
+    particle_manager& pm, const view_2d& view, std::vector<forward_quad_draw>& layer_quads) {
+  const rect camera_rect = view.visible_rect();
+  auto to_screen = [&](vec2 world) {
+    vec2 p = view.to_screen(world);
+    return ImVec2(p.x, p.y);
+  };
   lyr.for_each_component<particle_emitter_component>(
       "ParticleEmitterComponent"_key, [&](object& obj, particle_emitter_component& emitter) {
         auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
@@ -425,8 +428,8 @@ ImFont* resolve_font(wish::imgui_renderer& r, font_asset& fa, const wish::contex
 // ── Transform gizmo (iteration 3, spec/09_editor/DESIGN.md) ─────────────────
 //
 // Handle/ring sizes below are screen-space constants: a gizmo world-space
-// offset is always divided by camera_zoom before being handed to
-// gizmo_view::to_screen() (which re-multiplies by camera_zoom), so the drawn
+// offset is always divided by the selected object's layer-view zoom before
+// being handed to view_2d::to_screen() (which re-multiplies by it), so the drawn
 // gizmo is the same pixel size regardless of camera zoom, matching Unity's
 // own gizmos.
 constexpr float kGizmoArmLength = 60.0f;
@@ -451,6 +454,9 @@ constexpr float kPi = 3.14159265358979323846f;
 // Unity/Blender convention ("hold Ctrl to snap") applied to the one gizmo
 // concept each tool actually has.
 constexpr float kGridSize = 50.0f;
+/// Smallest on-screen grid cell drawn; smaller cells are decimated by
+/// powers of two (`render_grid_overlay()`).
+constexpr float kMinGridPixels = 4.0f;
 constexpr float kRotationSnapDegrees = 15.0f;
 constexpr float kScaleSnapStep = 0.1f;
 constexpr ImU32 kGridLineColor = IM_COL32(255, 255, 255, 40);
@@ -477,30 +483,35 @@ constexpr ImU32 kGizmoFreeColor = IM_COL32(235, 215, 70, 255);
 constexpr ImU32 kGizmoRotateColor = IM_COL32(90, 170, 240, 255);
 constexpr ImU32 kGizmoActiveColor = IM_COL32(255, 255, 255, 255);
 
-/// @brief Bundles the world<->screen mapping `render_viewport_forward()`'s
-///        own `to_screen()` lambda already computes, so the gizmo's drawing
-///        and hit-testing code (which needs both directions, unlike the
-///        scene draw loop's world-to-screen-only `to_screen()`) doesn't
-///        thread five separate float parameters through every helper below.
-struct gizmo_view {
-  ImVec2 item_min;
-  float width = 0.0f;
-  float height = 0.0f;
-  float camera_x = 0.0f;
-  float camera_y = 0.0f;
-  float camera_zoom = 1.0f;
+ImVec2 to_im(vec2 v) {
+  return ImVec2(v.x, v.y);
+}
 
-  ImVec2 to_screen(vec2 world) const {
-    return ImVec2((world.x - camera_x) * camera_zoom + width * 0.5f + item_min.x,
-        (world.y - camera_y) * camera_zoom + height * 0.5f + item_min.y);
-  }
+vec2 to_vec(ImVec2 v) {
+  return vec2{v.x, v.y};
+}
 
-  vec2 to_world(ImVec2 abs_mouse) const {
-    float lx = abs_mouse.x - item_min.x;
-    float ly = abs_mouse.y - item_min.y;
-    return vec2{(lx - width * 0.5f) / camera_zoom + camera_x, (ly - height * 0.5f) / camera_zoom + camera_y};
-  }
-};
+/// @brief @p base with its origin moved to the last ImGui item's top-left:
+///        the on-screen view of a Viewport image right after its
+///        `ImageWithBg()` composite (overlays, gizmo, picking).
+view_2d on_item(view_2d base) {
+  base.origin = to_vec(ImGui::GetItemRectMin());
+  return base;
+}
+
+/// @brief The layer @p obj belongs to, via its `object_parent` back-pointer
+///        (set by `layer::link_objects()`), or null if it is unlinked.
+layer* owning_layer_of(object& obj) {
+  auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+  return ud ? ud->owning_layer : nullptr;
+}
+
+/// @brief The view @p obj is drawn with: its owning layer's
+///        `layer_view()`, or @p base for an unlinked object.
+view_2d object_view(const view_2d& base, object& obj) {
+  layer* lyr = owning_layer_of(obj);
+  return lyr ? layer_view(base, *lyr) : base;
+}
 
 /// @brief Which drag (a specific gizmo handle, or a camera pan/zoom) is in
 ///        progress, if any.
@@ -647,7 +658,7 @@ void draw_rotate_gizmo(ImDrawList* dl, ImVec2 pivot, float radius, float current
 ///        @p x_tip/@p y_tip by the caller) against @p mouse, and -- if a
 ///        handle was hit -- fills in @p state to begin dragging it.
 void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool, object& obj, const object_ref& target,
-    const gizmo_view& view, ImVec2 mouse, vec2 pivot_world, ImVec2 pivot_screen, vec2 axis_x, vec2 axis_y,
+    const view_2d& view, ImVec2 mouse, vec2 pivot_world, ImVec2 pivot_screen, vec2 axis_x, vec2 axis_y,
     ImVec2 x_tip, ImVec2 y_tip) {
   auto dist = [](ImVec2 a, ImVec2 b) {
     float dx = a.x - b.x, dy = a.y - b.y;
@@ -682,7 +693,7 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool, object& 
   if (auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata()); parent_ud && parent_ud->parent)
     parent_wt = parent_ud->parent->world_transform();
 
-  vec2 mouse_world = view.to_world(mouse);
+  vec2 mouse_world = view.to_world(to_vec(mouse));
   vec2 d = mouse_world - pivot_world;
 
   state.handle = picked;
@@ -724,7 +735,7 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool, object& 
 /// parent still visibly lands on a drawn grid line -- snapping the already-
 /// converted local position instead would only line up for a top-level
 /// (unparented) object.
-void update_gizmo_drag(gizmo_drag_state& state, context& gs, const gizmo_view& view) {
+void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base) {
   object* obj = resolve_object(gs, state.target);
   auto* pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
   if (!pose) {
@@ -735,7 +746,11 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const gizmo_view& v
     return;
   }
 
-  vec2 mouse_world = view.to_world(ImGui::GetMousePos());
+  // The dragged object's own layer view: mouse motion converts into that
+  // layer's units, so snapping to kGridSize lands on the active layer's grid
+  // (spec/25_camera_parallax/DESIGN.md section 5).
+  const view_2d view = object_view(base, *obj);
+  vec2 mouse_world = view.to_world(to_vec(ImGui::GetMousePos()));
   bool snap = ImGui::GetIO().KeyCtrl;
 
   switch (state.handle) {
@@ -1013,10 +1028,13 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
   return (*texel_alpha) * tint_a > kAlphaPickThreshold;
 }
 
-/// @brief Finds the object whose rendered mesh cell contains @p world_point,
+/// @brief Finds the object drawn at screen point @p screen_point,
 ///        the same "which object is under the cursor" query a real editor's
 ///        viewport click needs. Walks every visible layer's mesh cells the
-///        quad-tree returns for a zero-size (point) query rect -- the
+///        quad-tree returns for a zero-size (point) query rect -- the point
+///        converted into each layer's own coordinates with that layer's
+///        `layer_view()` of @p base (spec/25_camera_parallax/DESIGN.md
+///        section 5), so a parallax layer is hit where it is drawn -- the
 ///        established "a point is a zero-size rect" convention
 ///        (`src/math/rect.hpp`'s `contains_batch()` doc comment) -- then,
 ///        for each candidate, inverse-transforms @p world_point into the
@@ -1046,8 +1064,9 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
 ///        rule.
 /// @return The winning object, or `nullptr` if nothing solid is under the
 ///         point.
-object* find_object_at_point(context& gs, scene& sc, vec2 world_point,
-                             const std::function<bool(object&)>& accept = {}) {
+object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 screen_point,
+                             const std::function<bool(object&)>& accept = {},
+                             vec2* hit_layer_point = nullptr) {
   struct candidate {
     object* obj;
     mesh_component* mesh;
@@ -1055,13 +1074,15 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point,
     vec2 local_point;
     float depth;
     bool is_text = false; ///< Text boxes are solid: no alpha test.
+    vec2 layer_point{};   ///< The point in the candidate's layer coordinates.
   };
   std::vector<candidate> candidates;
-  rect point_rect{world_point, world_point};
 
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible())
       return;
+    const vec2 world_point = layer_view(base, lyr).to_world(screen_point);
+    rect point_rect{world_point, world_point};
     for (const mesh_cell_ref& cell : lyr.query(point_rect)) {
       object* obj = cell.obj;
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
@@ -1079,7 +1100,7 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point,
       float depth = 0.0f;
       if (auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)))
         depth = pose->depth();
-      candidates.push_back({obj, mesh, cell.cell_index, local_point, depth});
+      candidates.push_back({obj, mesh, cell.cell_index, local_point, depth, false, world_point});
     }
   });
 
@@ -1092,13 +1113,14 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point,
     float det = world.m00 * world.m11 - world.m01 * world.m10;
     if (std::abs(det) < 1e-8f)
       return;
+    const vec2 world_point = layer_view(base, lyr).to_world(screen_point);
     vec2 local_point = world.inverse().apply(world_point);
     if (!text.local_rect().contains(local_point))
       return;
     float depth = 0.0f;
     if (auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key)))
       depth = pose->depth();
-    candidates.push_back({&obj, nullptr, 0, local_point, depth, true});
+    candidates.push_back({&obj, nullptr, 0, local_point, depth, true, world_point});
   });
 
   std::sort(candidates.begin(), candidates.end(),
@@ -1107,8 +1129,11 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point,
   for (candidate& c : candidates) {
     if (accept && !accept(*c.obj))
       continue;
-    if (c.is_text || object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point))
+    if (c.is_text || object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point)) {
+      if (hit_layer_point)
+        *hit_layer_point = c.layer_point;
       return c.obj;
+    }
   }
   return nullptr;
 }
@@ -1121,8 +1146,10 @@ object* find_object_at_point(context& gs, scene& sc, vec2 world_point,
 ///        falls through decorative sprites to the clickable one behind.
 ///        The events are queued; `script_manager` dispatches them at the
 ///        start of its next tick, never mid-render.
-void publish_pointer_events(const wish::ui_element& node, const wish::context& s, float width, float height,
-                            float camera_x, float camera_y, float camera_zoom, scene& sc) {
+///        The event's `"x"`/`"y"` are the pointer position in the hovered
+///        object's layer coordinates (reference-plane coordinates when
+///        nothing is hovered; spec/25_camera_parallax/DESIGN.md).
+void publish_pointer_events(const wish::ui_element& node, const wish::context& s, const view_2d& base, scene& sc) {
   const auto& gs = static_cast<const context&>(s);
   static std::unordered_map<const wish::ui_element*, std::uint32_t> hovered_by_view;
   if (!gs.script_manager || !gs.event_manager || gs.simulation_now() != context::simulation_state::running) {
@@ -1133,13 +1160,13 @@ void publish_pointer_events(const wish::ui_element& node, const wish::context& s
   if (rt == nullptr || !rt->any_pointer_listeners())
     return;
   auto& mut_gs = const_cast<context&>(gs);
-  gizmo_view view{ImGui::GetItemRectMin(), width, height, camera_x, camera_y, camera_zoom};
   vec2 world{};
   std::uint32_t hovered = 0;
   if (ImGui::IsItemHovered()) {
-    world = view.to_world(ImGui::GetMousePos());
-    if (object* obj = find_object_at_point(mut_gs, sc, world,
-                                           [rt](object& o) { return rt->wants_pointer_events(o.id().id); }))
+    const vec2 mouse = to_vec(ImGui::GetMousePos());
+    world = base.to_world(mouse);
+    if (object* obj = find_object_at_point(mut_gs, sc, base, mouse,
+                                           [rt](object& o) { return rt->wants_pointer_events(o.id().id); }, &world))
       hovered = obj->id().id;
   }
   auto params = [&](int32_t button) {
@@ -1209,17 +1236,17 @@ const std::vector<viewport_icon_class>& viewport_icon_classes() {
 
 /// @brief Every visible component icon of @p sc, in draw order (later = on
 ///        top). Empty while playing or when no editor is attached.
-std::vector<viewport_icon_item> collect_viewport_icons(context& gs, scene& sc, const gizmo_view& view) {
+std::vector<viewport_icon_item> collect_viewport_icons(context& gs, scene& sc, const view_2d& base) {
   std::vector<viewport_icon_item> items;
   if (!gs.editor_manager || gs.editor_manager->current_play_state(gs) == editor_manager::play_state::playing)
     return items;
   for (const auto& cls : viewport_icon_classes()) {
     if (!gs.editor_manager->gizmo_category_visible(cls.category))
       continue;
-    sc.for_each_component<component>(cls.klass, [&](layer&, object& obj, component& comp) {
+    sc.for_each_component<component>(cls.klass, [&](layer& lyr, object& obj, component& comp) {
       viewport_icon_item item;
       item.obj = &obj;
-      item.center = view.to_screen(obj.world_transform().apply(vec2{0.0f, 0.0f}));
+      item.center = to_im(layer_view(base, lyr).to_screen(obj.world_transform().apply(vec2{0.0f, 0.0f})));
       item.icon = cls.icon;
       if (!cls.tint_field.empty()) {
         const auto* rgb = comp.findField<std::vector<float>>(key_t{cls.tint_field});
@@ -1234,19 +1261,17 @@ std::vector<viewport_icon_item> collect_viewport_icons(context& gs, scene& sc, c
 
 /// @brief Draws the component icons over the Viewport image (the selected
 ///        object's icons get a ring).
-void render_viewport_icons(wish::imgui_renderer& r, const wish::context& s, float width, float height,
-    float camera_x, float camera_y, float camera_zoom, scene& sc) {
+void render_viewport_icons(wish::imgui_renderer& r, const wish::context& s, const view_2d& view, scene& sc) {
   auto& gs = const_cast<context&>(static_cast<const context&>(s));
   if (!gs.asset_manager || !gs.editor_manager)
     return;
-  gizmo_view view{ImGui::GetItemRectMin(), width, height, camera_x, camera_y, camera_zoom};
   auto items = collect_viewport_icons(gs, sc, view);
   if (items.empty())
     return;
   auto selection = gs.editor_manager->current_selection();
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->PushClipRect(view.item_min, ImVec2(view.item_min.x + width, view.item_min.y + height), true);
+  dl->PushClipRect(to_im(view.origin), to_im(view.origin + view.size), true);
   const float half = kViewportIconSize * 0.5f;
   for (const auto& item : items) {
     ImTextureID tex_id{};
@@ -1268,7 +1293,7 @@ void render_viewport_icons(wish::imgui_renderer& r, const wish::context& s, floa
 
 /// @brief Selects the object whose component icon is under @p mouse (the
 ///        topmost one); @return `true` if an icon was hit.
-bool try_select_viewport_icon_at(context& gs, scene& sc, key_t scene_name, const gizmo_view& view, ImVec2 mouse) {
+bool try_select_viewport_icon_at(context& gs, scene& sc, key_t scene_name, const view_2d& view, ImVec2 mouse) {
   if (!gs.editor_manager)
     return false;
   const float radius = kViewportIconSize * 0.5f + 3.0f;
@@ -1287,7 +1312,7 @@ bool try_select_viewport_icon_at(context& gs, scene& sc, key_t scene_name, const
   return false;
 }
 
-/// @brief Selects the object at @p world_point (see `find_object_at_point()`)
+/// @brief Selects the object at @p screen_point (see `find_object_at_point()`)
 ///        through the same `editor_manager::select()` path the Hierarchy
 ///        window's own row click uses -- so `hierarchy_window`'s existing
 ///        `"on_editor_select_object"_key` subscription
@@ -1300,10 +1325,10 @@ bool try_select_viewport_icon_at(context& gs, scene& sc, key_t scene_name, const
 ///        current selection, since a plain click is also how the "Pan" tool
 ///        starts a drag (`draw_and_handle_gizmo()`) and an accidental deselect
 ///        mid-pan-attempt would be surprising.
-void try_select_object_at(context& gs, scene& sc, key_t scene_name, vec2 world_point) {
+void try_select_object_at(context& gs, scene& sc, key_t scene_name, const view_2d& base, vec2 screen_point) {
   if (!gs.editor_manager)
     return;
-  object* obj = find_object_at_point(gs, sc, world_point);
+  object* obj = find_object_at_point(gs, sc, base, screen_point);
   if (!obj)
     return;
   object_ref ref{scene_name, obj->id()};
@@ -1311,6 +1336,23 @@ void try_select_object_at(context& gs, scene& sc, key_t scene_name, vec2 world_p
   if (current && *current == ref)
     return; // Already selected -- avoid a redundant select()/event churn.
   gs.editor_manager->select(ref);
+}
+
+/// @brief The editor's active layer of scene @p scene_name
+///        (`editor_manager::active_layer()`, spec/25_camera_parallax/DESIGN.md
+///        section 3.3), or null without an editor or a layer.
+layer* active_layer_of(context& gs, key_t scene_name) {
+  if (!gs.editor_manager)
+    return nullptr;
+  auto key = gs.editor_manager->active_layer(gs, scene_name);
+  return key ? resolve_layer(gs, scene_name, *key) : nullptr;
+}
+
+/// @brief The view the editor grid is drawn with: the active layer's
+///        `layer_view()` of @p base, or @p base without one.
+view_2d grid_view(context& gs, key_t scene_name, const view_2d& base) {
+  layer* active = active_layer_of(gs, scene_name);
+  return active ? layer_view(base, *active) : base;
 }
 
 /// @brief Draws the current tool's gizmo for the current selection (if any)
@@ -1322,11 +1364,15 @@ void try_select_object_at(context& gs, scene& sc, key_t scene_name, vec2 world_p
 ///        `spec/09_editor/DESIGN.md` for the full design.
 /// @param sc          The rendered scene, for click-to-select's object
 ///                     lookup (the same one the caller already resolved).
+/// @param base        The Viewport's on-screen base view (`on_item()`).
 /// @param scene_name  @p sc's own lookup key, forwarded so a click-selected
 ///                     object's `object_ref` doesn't need to re-resolve it.
+///
+/// Pan and wheel zoom are anchored to the editor's active layer
+/// (spec/25_camera_parallax/DESIGN.md section 5): its content stays under the
+/// cursor. The gizmo uses the selected object's own layer view.
 void draw_and_handle_gizmo(
-    const wish::ui_element& node, const wish::context& s, float width, float height, float camera_x, float camera_y,
-    float camera_zoom, scene& sc, key_t scene_name) {
+    const wish::ui_element& node, const wish::context& s, const view_2d& base, scene& sc, key_t scene_name) {
   const auto& gs = static_cast<const context&>(s);
   if (!gs.editor_manager)
     return;
@@ -1339,24 +1385,30 @@ void draw_and_handle_gizmo(
   // DragFloat's identical pattern in wish's own imgui_ui_renderer.cpp).
   auto& mut_gs = const_cast<context&>(gs);
 
-  gizmo_view view{ImGui::GetItemRectMin(), width, height, camera_x, camera_y, camera_zoom};
   gizmo_drag_state& state = gizmo_state_for(node);
   transform_tool tool = gs.editor_manager->current_tool();
   auto selection = gs.editor_manager->current_selection();
+  const float camera_zoom = base.zoom;
+  // Scale of the active layer: pan/zoom keep its content under the cursor
+  // (1 for a screen-space layer, which cannot be panned).
+  layer* active = active_layer_of(mut_gs, scene_name);
+  const float anchor_scale = active ? active->parallax_scale() : 1.0f;
 
-  // 0. Mouse-wheel zoom, any tool: keeps the world point under the cursor
-  //    fixed (zooms toward the pointer), clamped like the drag zoom.
+  // 0. Mouse-wheel zoom, any tool: keeps the active layer's point under the
+  //    cursor fixed (zooms toward the pointer), clamped like the drag zoom.
   if (state.handle == gizmo_handle::none && ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0.0f) {
     const float wheel = ImGui::GetIO().MouseWheel;
     const float new_zoom = std::clamp(camera_zoom * std::pow(1.15f, wheel), kMinCameraZoom, kMaxCameraZoom);
-    const ImVec2 mouse = ImGui::GetMousePos();
-    const vec2 under_cursor = view.to_world(mouse);
-    const float rel_x = mouse.x - view.item_min.x - width * 0.5f;
-    const float rel_y = mouse.y - view.item_min.y - height * 0.5f;
+    const vec2 mouse = to_vec(ImGui::GetMousePos());
+    const view_2d anchor = base.for_scale(anchor_scale);
+    const vec2 under_cursor = anchor.to_world(mouse);
+    const float rel_x = mouse.x - base.origin.x - base.size.x * 0.5f;
+    const float rel_y = mouse.y - base.origin.y - base.size.y * 0.5f;
+    const float new_layer_zoom = new_zoom * anchor_scale;
     auto& mut_node = const_cast<wish::ui_element&>(node);
     mut_node["camera_zoom"_key] = new_zoom;
     vec2_field_view camera_position_view(mut_node["camera_position"_key]);
-    camera_position_view = vec2{under_cursor.x - rel_x / new_zoom, under_cursor.y - rel_y / new_zoom};
+    camera_position_view = vec2{under_cursor.x - rel_x / new_layer_zoom, under_cursor.y - rel_y / new_layer_zoom};
   }
 
   // 1. Continue or end whatever drag (if any) is already in progress. This
@@ -1368,8 +1420,9 @@ void draw_and_handle_gizmo(
     ImGuiIO& io = ImGui::GetIO();
     auto& mut_node = const_cast<wish::ui_element&>(node);
     vec2_field_view camera_position_view(mut_node["camera_position"_key]);
+    const float pan_zoom = camera_zoom * anchor_scale;
     camera_position_view =
-        vec2{camera_x - io.MouseDelta.x / camera_zoom, camera_y - io.MouseDelta.y / camera_zoom};
+        vec2{base.camera.x - io.MouseDelta.x / pan_zoom, base.camera.y - io.MouseDelta.y / pan_zoom};
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       state.handle = gizmo_handle::none;
     return;
@@ -1384,7 +1437,7 @@ void draw_and_handle_gizmo(
     return;
   }
   if (state.handle != gizmo_handle::none) {
-    update_gizmo_drag(state, mut_gs, view);
+    update_gizmo_drag(state, mut_gs, base);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       commit_gizmo_drag(state, mut_gs);
     // Fall through to redraw below at the position/rotation/scale just
@@ -1401,19 +1454,21 @@ void draw_and_handle_gizmo(
   ImVec2 x_tip{};
   ImVec2 y_tip{};
   bool have_gizmo = false;
+  view_2d view = base;
 
   if (tool != transform_tool::none && selection) {
     obj = resolve_object(mut_gs, *selection);
     pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
     if (pose) {
       have_gizmo = true;
+      view = object_view(base, *obj);
       transform2d world = obj->world_transform();
       pivot_world = world.apply({0.0f, 0.0f});
       axis_x = safe_normalized(world.apply_vector({1.0f, 0.0f}), {1.0f, 0.0f});
       axis_y = safe_normalized(world.apply_vector({0.0f, 1.0f}), {0.0f, 1.0f});
-      pivot_screen = view.to_screen(pivot_world);
-      x_tip = view.to_screen(pivot_world + axis_x * (kGizmoArmLength / camera_zoom));
-      y_tip = view.to_screen(pivot_world + axis_y * (kGizmoArmLength / camera_zoom));
+      pivot_screen = to_im(view.to_screen(pivot_world));
+      x_tip = to_im(view.to_screen(pivot_world + axis_x * (kGizmoArmLength / view.zoom)));
+      y_tip = to_im(view.to_screen(pivot_world + axis_y * (kGizmoArmLength / view.zoom)));
 
       ImDrawList* dl = ImGui::GetWindowDrawList();
       if (tool == transform_tool::rotate) {
@@ -1444,8 +1499,8 @@ void draw_and_handle_gizmo(
       // A component icon (light, audio source...) wins over what is drawn
       // under it: it is small and exists to be clicked.
       if (state.handle == gizmo_handle::none &&
-          !try_select_viewport_icon_at(mut_gs, sc, scene_name, view, ImGui::GetMousePos()))
-        try_select_object_at(mut_gs, sc, scene_name, view.to_world(ImGui::GetMousePos()));
+          !try_select_viewport_icon_at(mut_gs, sc, scene_name, base, ImGui::GetMousePos()))
+        try_select_object_at(mut_gs, sc, scene_name, base, to_vec(ImGui::GetMousePos()));
       if (tool == transform_tool::none) {
         // "Pan" tool (spec/09_editor/DESIGN.md's "Camera pan/zoom" section):
         // click-drag with no transform tool selected moves/scales the camera
@@ -1664,30 +1719,33 @@ namespace {
 // outlines read clearly against it, rather than competing with full-brightness
 // shading underneath.
 
-/// @brief Draws reference grid lines, spaced `kGridSize` world units apart,
-///        across whatever of the world the camera currently sees --
-///        `editor_manager::show_grid()`'s visual half; `update_gizmo_drag()`'s
-///        Ctrl-held move-snap is the other half, snapping to the same
-///        `kGridSize` so a moved object visibly lands on a drawn line.
-void render_grid_overlay(float width, float height, float camera_x, float camera_y, float camera_zoom) {
-  ImVec2 origin = ImGui::GetItemRectMin();
+/// @brief Draws reference grid lines, spaced `kGridSize` units of @p view's
+///        space apart -- the active layer's view (spec/25_camera_parallax/
+///        DESIGN.md section 6.3), so a nearer layer gets bigger cells and a
+///        farther one smaller -- across whatever of that space the viewport
+///        sees. `editor_manager::show_grid()`'s visual half;
+///        `update_gizmo_drag()`'s Ctrl-held move-snap is the other half,
+///        snapping to the same `kGridSize` so a moved object visibly lands on
+///        a drawn line. When a cell would be smaller than `kMinGridPixels` on
+///        screen, only every 2^k-th line is drawn; snapped positions still
+///        lie on lines of the full grid.
+void render_grid_overlay(const view_2d& view) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  auto to_screen = [&](vec2 world) {
-    return ImVec2(
-        origin.x + (world.x - camera_x) * camera_zoom + width * 0.5f,
-        origin.y + (world.y - camera_y) * camera_zoom + height * 0.5f);
-  };
+  float step = kGridSize;
+  while (step * view.zoom < kMinGridPixels)
+    step *= 2.0f;
 
-  float half_w = (width * 0.5f) / camera_zoom;
-  float half_h = (height * 0.5f) / camera_zoom;
-  float min_x = std::floor((camera_x - half_w) / kGridSize) * kGridSize;
-  float min_y = std::floor((camera_y - half_h) / kGridSize) * kGridSize;
+  const rect visible = view.visible_rect();
+  float min_x = std::floor(visible.min.x / step) * step;
+  float min_y = std::floor(visible.min.y / step) * step;
 
-  dl->PushClipRect(origin, ImVec2(origin.x + width, origin.y + height), true);
-  for (float x = min_x; x <= camera_x + half_w; x += kGridSize)
-    dl->AddLine(to_screen({x, camera_y - half_h}), to_screen({x, camera_y + half_h}), kGridLineColor, 1.0f);
-  for (float y = min_y; y <= camera_y + half_h; y += kGridSize)
-    dl->AddLine(to_screen({camera_x - half_w, y}), to_screen({camera_x + half_w, y}), kGridLineColor, 1.0f);
+  dl->PushClipRect(to_im(view.origin), to_im(view.origin + view.size), true);
+  for (float x = min_x; x <= visible.max.x; x += step)
+    dl->AddLine(to_im(view.to_screen({x, visible.min.y})), to_im(view.to_screen({x, visible.max.y})),
+        kGridLineColor, 1.0f);
+  for (float y = min_y; y <= visible.max.y; y += step)
+    dl->AddLine(to_im(view.to_screen({visible.min.x, y})), to_im(view.to_screen({visible.max.x, y})),
+        kGridLineColor, 1.0f);
   dl->PopClipRect();
 }
 
@@ -1699,25 +1757,16 @@ void render_grid_overlay(float width, float height, float camera_x, float camera
 ///        and the object's `world_transform()` matter for an outline, the
 ///        same "requires only a mesh, not a material" contract
 ///        `find_object_at_point()` already established for picking.
-void render_wireframe_overlay(scene& sc, float width, float height, float camera_x, float camera_y, float camera_zoom) {
-  ImVec2 origin = ImGui::GetItemRectMin();
+void render_wireframe_overlay(scene& sc, const view_2d& base) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  auto to_screen = [&](vec2 world) {
-    return ImVec2(
-        origin.x + (world.x - camera_x) * camera_zoom + width * 0.5f,
-        origin.y + (world.y - camera_y) * camera_zoom + height * 0.5f);
-  };
-
-  float half_w = (width * 0.5f) / camera_zoom;
-  float half_h = (height * 0.5f) / camera_zoom;
-  rect camera_rect{{camera_x - half_w, camera_y - half_h}, {camera_x + half_w, camera_y + half_h}};
-
-  dl->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), kWireframeScrimColor);
+  dl->AddRectFilled(to_im(base.origin), to_im(base.origin + base.size), kWireframeScrimColor);
 
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible())
       return;
-    for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
+    const view_2d view = layer_view(base, lyr);
+    auto to_screen = [&](vec2 world) { return to_im(view.to_screen(world)); };
+    for (const mesh_cell_ref& cell : lyr.query(view.visible_rect())) {
       object* obj = cell.obj;
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
       if (!mesh)
@@ -1741,24 +1790,17 @@ void render_wireframe_overlay(scene& sc, float width, float height, float camera
 ///        polyline -- gated by `editor_manager::show_nav_overlay()`, same
 ///        call-site shape as `render_grid_overlay()`/`render_wireframe_overlay()`
 ///        above (right after each render mode's own composite).
-void render_nav_overlay(const context& gs, scene& sc, float width, float height, float camera_x, float camera_y,
-                         float camera_zoom) {
+///
+///        Drawn with the base (distance-1) view: navigation is not projected
+///        (spec/25_camera_parallax/DESIGN.md section 6.8).
+void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
   if (!gs.nav_manager)
     return;
-  ImVec2 origin = ImGui::GetItemRectMin();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  auto to_screen = [&](vec2 world) {
-    return ImVec2(
-        origin.x + (world.x - camera_x) * camera_zoom + width * 0.5f,
-        origin.y + (world.y - camera_y) * camera_zoom + height * 0.5f);
-  };
+  auto to_screen = [&](vec2 world) { return to_im(view.to_screen(world)); };
 
-  float half_w = (width * 0.5f) / camera_zoom;
-  float half_h = (height * 0.5f) / camera_zoom;
-  rect camera_rect{{camera_x - half_w, camera_y - half_h}, {camera_x + half_w, camera_y + half_h}};
-
-  dl->PushClipRect(origin, ImVec2(origin.x + width, origin.y + height), true);
-  gs.nav_manager->for_each_cell_in_view(sc, camera_rect, [&](const nav_overlay_cell& cell) {
+  dl->PushClipRect(to_im(view.origin), to_im(view.origin + view.size), true);
+  gs.nav_manager->for_each_cell_in_view(sc, view.visible_rect(), [&](const nav_overlay_cell& cell) {
     ImU32 color;
     if (cell.dynamically_blocked)
       color = kNavDynamicBlockedColor;
@@ -1805,30 +1847,25 @@ void render_nav_overlay(const context& gs, scene& sc, float width, float height,
 /// that image's on-screen position, since neither `render_viewport_forward()`
 /// nor `render_viewport_deferred()` has any other way to report it back
 /// through their `void` return type.
-void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, float width, float height, float camera_x,
-    float camera_y, float camera_zoom, scene& sc) {
+void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, const view_2d& base, scene& sc) {
   const auto& gs = static_cast<const context&>(s);
   asset_manager* am = gs.asset_manager.get();
   if (!am)
     return;
 
-  ImVec2 origin = ImGui::GetItemRectMin();
-  float half_w = (width * 0.5f) / camera_zoom;
-  float half_h = (height * 0.5f) / camera_zoom;
-  rect camera_rect{{camera_x - half_w, camera_y - half_h}, {camera_x + half_w, camera_y + half_h}};
-
-  auto to_screen = [&](vec2 world) {
-    return ImVec2(
-        origin.x + (world.x - camera_x) * camera_zoom + width * 0.5f,
-        origin.y + (world.y - camera_y) * camera_zoom + height * 0.5f);
-  };
-
+  const ImVec2 origin = to_im(base.origin);
+  const float width = base.size.x;
+  const float height = base.size.y;
   ImDrawList* dl = ImGui::GetWindowDrawList();
 
-  sc.for_each_component<text_component>("TextComponent"_key, [&](layer&, object& obj, text_component& text) {
+  sc.for_each_component<text_component>("TextComponent"_key, [&](layer& lyr, object& obj, text_component& text) {
     const auto& str = text.text();
     if (str.empty())
       return;
+    const view_2d view = layer_view(base, lyr);
+    const rect camera_rect = view.visible_rect();
+    const float camera_zoom = view.zoom;
+    auto to_screen = [&](vec2 world) { return to_im(view.to_screen(world)); };
 
     font_asset* fa = text.resolved_font(*am);
     if (!fa)
@@ -1973,17 +2010,15 @@ std::optional<rect> object_local_bounds(object& obj) {
   return out;
 }
 
-void render_selection_outline(const wish::context& s, float width, float height, float camera_x, float camera_y,
-    float camera_zoom, scene& sc) {
+void render_selection_outline(const wish::context& s, const view_2d& base, scene& sc) {
   auto& gs = const_cast<context&>(static_cast<const context&>(s));
   if (!gs.editor_manager || gs.editor_manager->current_play_state(gs) == editor_manager::play_state::playing)
     return;
   auto selected = gs.editor_manager->selected_objects();
   if (selected.empty())
     return;
-  gizmo_view view{ImGui::GetItemRectMin(), width, height, camera_x, camera_y, camera_zoom};
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->PushClipRect(view.item_min, ImVec2(view.item_min.x + width, view.item_min.y + height), true);
+  dl->PushClipRect(to_im(base.origin), to_im(base.origin + base.size), true);
   for (const auto& ref : selected) {
     object* obj = resolve_object(gs, ref);
     if (!obj)
@@ -1991,12 +2026,13 @@ void render_selection_outline(const wish::context& s, float width, float height,
     auto bounds = object_local_bounds(*obj);
     if (!bounds)
       continue;
+    const view_2d view = object_view(base, *obj);
     transform2d world = obj->world_transform();
     ImVec2 pts[4] = {
-        view.to_screen(world.apply({bounds->min.x, bounds->min.y})),
-        view.to_screen(world.apply({bounds->max.x, bounds->min.y})),
-        view.to_screen(world.apply({bounds->max.x, bounds->max.y})),
-        view.to_screen(world.apply({bounds->min.x, bounds->max.y}))};
+        to_im(view.to_screen(world.apply({bounds->min.x, bounds->min.y}))),
+        to_im(view.to_screen(world.apply({bounds->max.x, bounds->min.y}))),
+        to_im(view.to_screen(world.apply({bounds->max.x, bounds->max.y}))),
+        to_im(view.to_screen(world.apply({bounds->min.x, bounds->max.y})))};
     dl->AddPolyline(pts, 4, IM_COL32(255, 160, 40, 255), ImDrawFlags_Closed, 2.0f);
   }
   dl->PopClipRect();
@@ -2134,15 +2170,11 @@ struct transparent_particle_entry {
 ///                     work, same v1 scope cut milestones (a)-(e) already
 ///                     accepted for this same value.
 void append_particle_quads_transparent(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
-    particle_manager& pm, const rect& camera_rect, float camera_x, float camera_y, float camera_zoom, int32_t width,
-    int32_t height, std::vector<transparent_particle_entry>& out) {
+    particle_manager& pm, const view_2d& view, std::vector<transparent_particle_entry>& out) {
   // Same clip-space convention as render_viewport_deferred()'s own
-  // to_clip() -- see the comment there.
-  auto to_clip = [&](vec2 world) {
-    float sx = (world.x - camera_x) * camera_zoom + float(width) * 0.5f;
-    float sy = (world.y - camera_y) * camera_zoom + float(height) * 0.5f;
-    return ImVec2(sx / float(width) * 2.0f - 1.0f, sy / float(height) * 2.0f - 1.0f);
-  };
+  // to_clip() -- see the comment there. @p view is @p lyr's layer_view().
+  const rect camera_rect = view.visible_rect();
+  auto to_clip = [&](vec2 world) { return to_im(view.to_clip(world)); };
 
   lyr.for_each_component<particle_emitter_component>(
       "ParticleEmitterComponent"_key, [&](object& obj, particle_emitter_component& emitter) {
@@ -2750,16 +2782,10 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
     }
   }
 
-  float half_w = (float(width) * 0.5f) / camera_zoom;
-  float half_h = (float(height) * 0.5f) / camera_zoom;
-  rect camera_rect{{camera_x - half_w, camera_y - half_h}, {camera_x + half_w, camera_y + half_h}};
-
+  // The viewport's base view (reference plane); each layer draws with its
+  // own layer_view() of it (spec/25_camera_parallax/DESIGN.md section 5).
   // World -> screen, top-left origin (matches ImGui's own Y-down convention).
-  auto to_screen = [&](vec2 world) {
-    return ImVec2(
-        (world.x - camera_x) * camera_zoom + float(width) * 0.5f,
-        (world.y - camera_y) * camera_zoom + float(height) * 0.5f);
-  };
+  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(width), float(height)}, {}};
 
   ImDrawList draw_list(ImGui::GetDrawListSharedData());
   draw_list._ResetForNewFrame();
@@ -2795,7 +2821,9 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
       return;
 
     layer_quads.clear();
-    for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
+    const view_2d lv = layer_view(base_view, lyr);
+    auto to_screen = [&](vec2 world) { return to_im(lv.to_screen(world)); };
+    for (const mesh_cell_ref& cell : lyr.query(lv.visible_rect())) {
       object* obj = cell.obj;
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
       if (!mesh)
@@ -2884,7 +2912,7 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
     }
 
     if (gs.particle_manager)
-      append_particle_quads_forward(r, lyr, *am, s, *gs.particle_manager, camera_rect, to_screen, layer_quads);
+      append_particle_quads_forward(r, lyr, *am, s, *gs.particle_manager, lv, layer_quads);
 
     // Primary sort: back-to-front by depth (descending), so overlapping
     // transparent quads within this layer -- particles, in practice, since
@@ -2949,12 +2977,13 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // Forward) and degrade to this same normal composite, matching
   // render_viewport_deferred()'s own contract for a non-deferred-capable
   // renderer.
+  const view_2d screen_view = on_item(base_view);
   if (!game_view && gs.editor_manager && gs.editor_manager->show_grid())
-    render_grid_overlay(float(width), float(height), camera_x, camera_y, camera_zoom);
+    render_grid_overlay(grid_view(const_cast<context&>(gs), key_t{scene_name}, screen_view));
   if (!game_view && gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
-    render_wireframe_overlay(*sc, float(width), float(height), camera_x, camera_y, camera_zoom);
+    render_wireframe_overlay(*sc, screen_view);
   if (!game_view && gs.editor_manager && gs.editor_manager->show_nav_overlay())
-    render_nav_overlay(gs, *sc, float(width), float(height), camera_x, camera_y, camera_zoom);
+    render_nav_overlay(gs, *sc, screen_view);
 
   // Input/coroutines/physics/nav/audio are all ticked once per frame by
   // update_session() (see that function's doc comment), not here -- this
@@ -2962,14 +2991,14 @@ void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& no
   // call left the scene in, the same accepted one-frame-relative-to-input
   // lag the old per-Viewport tick already had for physics/audio.
 
-  render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
-  publish_pointer_events(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  render_text_overlay(r, s, screen_view, *sc);
+  publish_pointer_events(node, s, screen_view, *sc);
   if (game_view)
     return;
-  render_viewport_icons(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
-  render_selection_outline(s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  render_viewport_icons(r, s, screen_view, *sc);
+  render_selection_outline(s, screen_view, *sc);
 
-  draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
+  draw_and_handle_gizmo(node, s, screen_view, *sc, key_t{scene_name});
 }
 
 #if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
@@ -3025,9 +3054,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
   }
 
-  float half_w = (float(width) * 0.5f) / camera_zoom;
-  float half_h = (float(height) * 0.5f) / camera_zoom;
-  rect camera_rect{{camera_x - half_w, camera_y - half_h}, {camera_x + half_w, camera_y + half_h}};
+  // The viewport's base view (reference plane); each layer draws with its
+  // own layer_view() of it (spec/25_camera_parallax/DESIGN.md section 5).
+  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(width), float(height)}, {}};
 
   // World -> screen pixels (same convention as render_viewport_forward's
   // to_screen()) -> clip space (NDC in [-1,1]), screen Y mapped straight
@@ -3038,11 +3067,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // texture origin) need no flip; SDL_GPU (Y-up NDC, top-left texture origin)
   // negates Y in src/imgui/shaders/*.vert.glsl. See spec/07_rendering/
   // DESIGN.md's "Clip-space orientation".
-  auto to_clip = [&](vec2 world) {
-    float sx = (world.x - camera_x) * camera_zoom + float(width) * 0.5f;
-    float sy = (world.y - camera_y) * camera_zoom + float(height) * 0.5f;
-    return ImVec2(sx / float(width) * 2.0f - 1.0f, sy / float(height) * 2.0f - 1.0f);
-  };
+  // view_2d::to_clip() implements this mapping.
 
   // Lights are collected before the geometry pass (moved earlier than the
   // lighting pass that actually consumes gpu_lighting_uniforms) so a
@@ -3059,11 +3084,17 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.viewport_height = float(height);
   uniforms.light_count = 0;
 
-  sc->for_each_component<light_component>("LightComponent"_key, [&](layer&, object& obj, light_component& light) {
+  // Lights are projected into the reference plane with their own layer's
+  // view (position and range), so the lighting shader's UV -> world
+  // reconstruction from the base camera stays unchanged
+  // (spec/25_camera_parallax/DESIGN.md section 6.6).
+  sc->for_each_component<light_component>("LightComponent"_key, [&](layer& light_layer, object& obj,
+                                                                     light_component& light) {
     if (uniforms.light_count >= kMaxLights)
       return;
 
     transform2d world = obj.world_transform();
+    const vec2 light_pos = light_layer.layer_to_view({world.tx, world.ty}, base_view.camera);
     auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
     float depth = pose_comp ? pose_comp->depth() : 0.0f;
 
@@ -3085,8 +3116,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
 
     gpu_light_uniform& u = uniforms.lights[uniforms.light_count];
-    u.pos_x = world.tx;
-    u.pos_y = world.ty;
+    u.pos_x = light_pos.x;
+    u.pos_y = light_pos.y;
     u.pos_z = depth;
     u.dir_x = dir.x;
     u.dir_y = dir.y;
@@ -3096,7 +3127,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     u.color_g = light_color.g;
     u.color_b = light_color.b;
     u.intensity = light.intensity();
-    u.range = light.range();
+    u.range = light.range() * light_layer.parallax_scale();
     u.light_type = ambient ? 2 : (directional ? 1 : 0);
     ++uniforms.light_count;
   });
@@ -3135,7 +3166,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     if (!am)
       return;
 
-    for (const mesh_cell_ref& cell : lyr.query(camera_rect)) {
+    const view_2d lv = layer_view(base_view, lyr);
+    auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
+    for (const mesh_cell_ref& cell : lyr.query(lv.visible_rect())) {
       object* obj = cell.obj;
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
       if (!mesh)
@@ -3229,7 +3262,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       float u1 = image->uv.min.x + uv_w * float(col + 1) / float(cols);
       float v1 = image->uv.min.y + uv_h * float(row + 1) / float(rows);
 
-      // "emissive" (spec/25_genie_app_and_demos G3): from the animated mesh
+      // "emissive" (spec/26_genie_app_and_demos G3): from the animated mesh
       // or the material; video stays lit.
       float emissive = 0.0f;
       if (anim_comp && !video_comp)
@@ -3248,8 +3281,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
 
     if (gs.particle_manager) {
-      append_particle_quads_transparent(r, lyr, *am, s, *gs.particle_manager, camera_rect, camera_x, camera_y,
-          camera_zoom, width, height, transparent_particles);
+      append_particle_quads_transparent(r, lyr, *am, s, *gs.particle_manager, lv, transparent_particles);
     }
   });
 
@@ -3386,24 +3418,25 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // Grid + wireframe overlays -- see render_viewport_forward()'s identical
   // call site (right after its own composite) for the shared rationale.
+  const view_2d screen_view = on_item(base_view);
   if (!game_view && gs.editor_manager && gs.editor_manager->show_grid())
-    render_grid_overlay(float(width), float(height), camera_x, camera_y, camera_zoom);
+    render_grid_overlay(grid_view(const_cast<context&>(gs), key_t{scene_name}, screen_view));
   if (!game_view && gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
-    render_wireframe_overlay(*sc, float(width), float(height), camera_x, camera_y, camera_zoom);
+    render_wireframe_overlay(*sc, screen_view);
   if (!game_view && gs.editor_manager && gs.editor_manager->show_nav_overlay())
-    render_nav_overlay(gs, *sc, float(width), float(height), camera_x, camera_y, camera_zoom);
+    render_nav_overlay(gs, *sc, screen_view);
 
   // Input/coroutines/physics/nav/audio are ticked once per frame by
   // update_session() -- see render_viewport_forward()'s identical note.
 
-  render_text_overlay(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
-  publish_pointer_events(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  render_text_overlay(r, s, screen_view, *sc);
+  publish_pointer_events(node, s, screen_view, *sc);
   if (game_view)
     return;
-  render_viewport_icons(r, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
-  render_selection_outline(s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc);
+  render_viewport_icons(r, s, screen_view, *sc);
+  render_selection_outline(s, screen_view, *sc);
 
-  draw_and_handle_gizmo(node, s, float(width), float(height), camera_x, camera_y, camera_zoom, *sc, key_t{scene_name});
+  draw_and_handle_gizmo(node, s, screen_view, *sc, key_t{scene_name});
 }
 
 #else // !(GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED || GENIE_SDL3_GL_ENABLED)

@@ -1,5 +1,5 @@
 """Environment atlas: trees, props, buildings, interactive objects
-(spec/25_genie_app_and_demos DESIGN.md 5.4).
+(spec/26_genie_app_and_demos DESIGN.md 5.4).
 
 Glowing parts (flames, crystal light) are separate sprites so a scene can
 give them their own emissive object: genie's emissive is per object.

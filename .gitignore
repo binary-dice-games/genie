@@ -16,5 +16,5 @@ bindings/csharp/tests/obj/
 bindings/csharp/tests/bin/
 # Java build artifacts
 bindings/java/target/
-# Baked by genie_asset_processor from each project's assets/ (spec/25_genie_app_and_demos).
+# Baked by genie_asset_processor from each project's assets/ (spec/26_genie_app_and_demos).
 projects/*/resources/

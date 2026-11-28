@@ -3,7 +3,7 @@
  * @file app_client.hpp
  * @brief The `genie` application's client half: opens a project's scene
  *        and shows it in the editor workspace or the player, purely over
- *        RMI (spec/25_genie_app_and_demos/DESIGN.md section 3.3).
+ *        RMI (spec/26_genie_app_and_demos/DESIGN.md section 3.3).
  */
 #pragma once
 

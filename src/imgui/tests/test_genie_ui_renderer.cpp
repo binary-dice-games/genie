@@ -11,6 +11,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/scene/layer.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
 #include "src/scene/material_component.hpp"
@@ -824,5 +825,234 @@ TEST_F(RenderViewportTest, NegativeSizeFillsTheWindowContentRegion) {
   EXPECT_EQ(renderer.flushed_h, static_cast<int>(avail.y));
   EXPECT_EQ((*vp)["__view_width"_key].as<int32_t>(), static_cast<int32_t>(avail.x));
   EXPECT_EQ((*vp)["__view_height"_key].as<int32_t>(), static_cast<int32_t>(avail.y));
+  sa.stop();
+}
+
+// ── Camera parallax (spec/25_camera_parallax/PLAN.md steps 4 and 7) ─────────
+
+namespace {
+
+// The one layer ("L") of scene @p scene_name, as loaded by build_test_scene()
+// / build_text_test_scene().
+genie::layer& loaded_layer(genie::context& gs, const char* scene_name) {
+  auto sc = gs.scene_manager->find(bison::key_t{scene_name});
+  genie::layer* lyr = nullptr;
+  sc->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
+    if (!lyr)
+      lyr = &l;
+  });
+  return *lyr;
+}
+
+const captured_quad* quad_near(const std::vector<captured_quad>& quads, float cx, float cy) {
+  for (const auto& q : quads)
+    if (std::abs(q.center.x - cx) < 0.01f && std::abs(q.center.y - cy) < 0.01f)
+      return &q;
+  return nullptr;
+}
+
+} // namespace
+
+TEST_F(RenderViewportTest, FarLayerQuadMovesHalfAsFarWhenCameraMoves) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  loaded_layer(*gs, "TestScene")["camera_distance"_key] = 2.0f;
+
+  // Camera at the origin: A stays at the centre, B (x=60) draws at 100+30,
+  // both at half size.
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  auto quads = group_into_quads(renderer.vtx);
+  const captured_quad* b = quad_near(quads, 130.0f, 100.0f);
+  ASSERT_NE(b, nullptr);
+  EXPECT_NEAR(b->p3.x - b->p1.x, 5.0f, 0.01f);
+  ASSERT_NE(quad_near(quads, 100.0f, 100.0f), nullptr);
+
+  // Camera moved 20 to the right: A moves 10 px to the left, not 20.
+  auto moved = make_viewport(200, 200, 20.0f, 0.0f);
+  mock_scene_renderer renderer2;
+  in_frame([&] { genie::render_viewport(renderer2, *moved, *gs); });
+  EXPECT_NE(quad_near(group_into_quads(renderer2.vtx), 90.0f, 100.0f), nullptr);
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportTest, NearLayerQuadIsDrawnTwiceAsLarge) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  loaded_layer(*gs, "TestScene")["camera_distance"_key] = 0.5f;
+
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  auto quads = group_into_quads(renderer.vtx);
+  const captured_quad* a = quad_near(quads, 100.0f, 100.0f);
+  ASSERT_NE(a, nullptr);
+  EXPECT_NEAR(a->p1.x, 90.0f, 0.01f);
+  EXPECT_NEAR(a->p3.x, 110.0f, 0.01f);
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportTest, ScreenSpaceLayerIgnoresCameraPosition) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  loaded_layer(*gs, "TestScene")["screen_space"_key] = true;
+
+  auto vp = make_viewport(200, 200, 400.0f, -300.0f);
+  mock_scene_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  auto quads = group_into_quads(renderer.vtx);
+  EXPECT_NE(quad_near(quads, 100.0f, 100.0f), nullptr);
+  EXPECT_NE(quad_near(quads, 160.0f, 100.0f), nullptr);
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportTest, FarLayerCullsWithItsOwnVisibleRect) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  loaded_layer(*gs, "TestScene")["camera_distance"_key] = 2.0f;
+
+  // Camera at x=-120: the base view covers x in [-220, -20], which holds
+  // neither object; the far layer covers [-320, 80] and draws both.
+  auto vp = make_viewport(200, 200, -120.0f, 0.0f);
+  mock_scene_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  auto quads = group_into_quads(renderer.vtx);
+  EXPECT_EQ(quads.size(), 2u);
+  EXPECT_NE(quad_near(quads, 160.0f, 100.0f), nullptr); // A: 100 + 120 * 0.5
+  EXPECT_NE(quad_near(quads, 190.0f, 100.0f), nullptr); // B: 100 + 180 * 0.5
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportTest, TextOnFarLayerFollowsLayerView) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_text_test_scene(*gs);
+  loaded_layer(*gs, "TextScene")["camera_distance"_key] = 4.0f;
+
+  // Camera at x=300: the base view ([200, 400]) misses the label at the
+  // origin, the far layer's view ([-100, 700]) does not.
+  auto vp = make_viewport(200, 200, 300.0f, 0.0f, 1.0f, 1.0f, "TextScene");
+  mock_scene_renderer renderer;
+  int vtx_before = 0, vtx_after = 0;
+  in_frame([&] {
+    vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    genie::render_viewport(renderer, *vp, *gs);
+    vtx_after = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+  });
+  EXPECT_GT(vtx_after - vtx_before, 4);
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportTest, GridSpacingScalesWithActiveLayerDistance) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  genie::layer& lyr = loaded_layer(*gs, "TestScene");
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+
+  auto grid_vtx = [&](float distance) {
+    lyr["camera_distance"_key] = distance;
+    int without = 0, with = 0;
+    gs->editor_manager->set_show_grid(false);
+    in_frame([&] {
+      genie::render_viewport(renderer, *vp, *gs);
+      without = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    });
+    gs->editor_manager->set_show_grid(true);
+    in_frame([&] {
+      genie::render_viewport(renderer, *vp, *gs);
+      with = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    });
+    return with - without;
+  };
+
+  // Nearer layer: bigger cells, fewer lines; farther: smaller cells, more.
+  const int near_vtx = grid_vtx(0.5f);
+  const int ref_vtx = grid_vtx(1.0f);
+  const int far_vtx = grid_vtx(4.0f);
+  EXPECT_LT(near_vtx, ref_vtx);
+  EXPECT_LT(ref_vtx, far_vtx);
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportTest, GridDecimatesBelowMinimumPixelSpacing) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  genie::layer& lyr = loaded_layer(*gs, "TestScene");
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+  gs->editor_manager->set_show_grid(true);
+
+  auto total_vtx = [&](float distance) {
+    lyr["camera_distance"_key] = distance;
+    int n = 0;
+    in_frame([&] {
+      genie::render_viewport(renderer, *vp, *gs);
+      n = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    });
+    return n;
+  };
+
+  // At distance 12.5 a 50-unit cell is exactly 4 px; at distance 100 it would
+  // be 0.5 px (8x the lines) but is decimated back to >= 4 px.
+  const int at_min = total_vtx(12.5f);
+  const int far = total_vtx(100.0f);
+  EXPECT_LE(far, at_min + at_min / 10);
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportTest, GridOnScreenSpaceLayerIgnoresCamera) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  loaded_layer(*gs, "TestScene")["screen_space"_key] = true;
+  gs->editor_manager->set_show_grid(true);
+
+  auto first_vertex = [&](float camera_x) {
+    auto vp = make_viewport(200, 200, camera_x, 0.0f);
+    mock_scene_renderer renderer;
+    // Positions relative to the Viewport image's top-left, so the window's
+    // own layout does not matter.
+    std::vector<ImVec2> verts;
+    in_frame([&] {
+      auto* dl = ImGui::GetWindowDrawList();
+      const int start = dl->VtxBuffer.Size;
+      genie::render_viewport(renderer, *vp, *gs);
+      const ImVec2 origin = ImGui::GetItemRectMin();
+      for (int i = start; i < dl->VtxBuffer.Size; ++i)
+        verts.emplace_back(dl->VtxBuffer[i].pos.x - origin.x, dl->VtxBuffer[i].pos.y - origin.y);
+    });
+    return verts;
+  };
+  auto a = first_vertex(0.0f);
+  auto b = first_vertex(37.0f);
+  ASSERT_EQ(a.size(), b.size());
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    EXPECT_NEAR(a[i].x, b[i].x, 1e-3f);
+    EXPECT_NEAR(a[i].y, b[i].y, 1e-3f);
+  }
+
   sa.stop();
 }

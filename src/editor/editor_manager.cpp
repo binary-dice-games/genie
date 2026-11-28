@@ -4,6 +4,8 @@
 #include "src/editor/editor_manager.hpp"
 
 #include "src/editor/editor_command.hpp"
+#include "src/editor/scene_path.hpp"
+#include "src/scene/layer.hpp"
 #include "src/scene/scene.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
@@ -361,6 +363,7 @@ void publish_selection_changed(event_manager& em, const std::vector<object_ref>&
 } // namespace
 
 void editor_manager::select(object_ref ref) {
+  *layer_selection_.wlock() = std::nullopt;
   *asset_selection_.wlock() = std::nullopt;
   *selection_.wlock() = std::vector<object_ref>{ref};
   if (event_manager_)
@@ -368,6 +371,7 @@ void editor_manager::select(object_ref ref) {
 }
 
 void editor_manager::toggle_selection(object_ref ref) {
+  *layer_selection_.wlock() = std::nullopt;
   *asset_selection_.wlock() = std::nullopt;
   std::vector<object_ref> updated;
   {
@@ -384,6 +388,7 @@ void editor_manager::toggle_selection(object_ref ref) {
 }
 
 void editor_manager::set_selection(std::vector<object_ref> refs) {
+  *layer_selection_.wlock() = std::nullopt;
   *asset_selection_.wlock() = std::nullopt;
   *selection_.wlock() = refs;
   if (event_manager_)
@@ -391,6 +396,7 @@ void editor_manager::set_selection(std::vector<object_ref> refs) {
 }
 
 void editor_manager::select_asset(std::string asset_class, std::string path) {
+  *layer_selection_.wlock() = std::nullopt;
   selection_.wlock()->clear();
   *asset_selection_.wlock() = std::make_pair(std::move(asset_class), std::move(path));
   if (event_manager_)
@@ -412,10 +418,70 @@ std::optional<std::pair<std::string, std::string>> editor_manager::current_asset
 }
 
 void editor_manager::clear_selection() {
+  *layer_selection_.wlock() = std::nullopt;
   *asset_selection_.wlock() = std::nullopt;
   selection_.wlock()->clear();
   if (event_manager_)
     event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+void editor_manager::set_active_layer(key_t scene_name, key_t layer_key) {
+  *active_layer_.wlock() = std::make_pair(scene_name, layer_key);
+}
+
+std::optional<key_t> editor_manager::active_layer(context& ctx, key_t scene_name) {
+  scene_ptr sc = scene_manager_ ? scene_manager_->find(scene_name) : nullptr;
+  if (!sc)
+    return std::nullopt;
+
+  // The primary selected object's layer wins, so the grid and the gizmo's
+  // snap always agree (DESIGN 3.3 invariant).
+  if (auto primary = current_selection(); primary && primary->scene_name == scene_name) {
+    if (object* obj = resolve_object(ctx, *primary)) {
+      auto ud = std::dynamic_pointer_cast<object_parent>(obj->getUserdata());
+      std::optional<key_t> found;
+      if (ud && ud->owning_layer) {
+        sc->for_each_layer_ordered([&](key_t key, layer& lyr) {
+          if (&lyr == ud->owning_layer)
+            found = key;
+        });
+      }
+      if (found) {
+        set_active_layer(scene_name, *found);
+        return found;
+      }
+    }
+  }
+
+  if (auto stored = *active_layer_.rlock();
+      stored && stored->first == scene_name && resolve_layer(ctx, scene_name, stored->second))
+    return stored->second;
+
+  // Fallback: the first reference-plane layer (distance 1, not screen-space)
+  // in draw order -- the gameplay layer of a parallax scene -- else the first
+  // layer.
+  std::optional<key_t> first;
+  std::optional<key_t> first_reference;
+  sc->for_each_layer_ordered([&](key_t key, layer& lyr) {
+    if (!first)
+      first = key;
+    if (!first_reference && !lyr.screen_space() && lyr.camera_distance() == 1.0f)
+      first_reference = key;
+  });
+  return first_reference ? first_reference : first;
+}
+
+void editor_manager::select_layer(key_t scene_name, key_t layer_key) {
+  *asset_selection_.wlock() = std::nullopt;
+  selection_.wlock()->clear();
+  *layer_selection_.wlock() = std::make_pair(scene_name, layer_key);
+  set_active_layer(scene_name, layer_key);
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+std::optional<std::pair<key_t, key_t>> editor_manager::selected_layer() const {
+  return *layer_selection_.rlock();
 }
 
 std::optional<object_ref> editor_manager::current_selection() const {

@@ -84,7 +84,7 @@ class server : public wish::server {
    *        adopt_persistent_resource_dir()`), so nothing is uploaded, and
    *        `p.assets_dir` becomes the source directory editor edits write
    *        back to (`set_assets_dir()`). Call before `start()`.
-   *        spec/25_genie_app_and_demos/DESIGN.md section 3.4.
+   *        spec/26_genie_app_and_demos/DESIGN.md section 3.4.
    * @param processor  `genie_asset_processor` for the editor's Rebuild.
    */
   void set_project(project p, std::filesystem::path processor = {});

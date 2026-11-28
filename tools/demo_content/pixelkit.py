@@ -1,4 +1,4 @@
-"""Pixel-art toolkit for the demo asset pack (spec/25_genie_app_and_demos
+"""Pixel-art toolkit for the demo asset pack (spec/26_genie_app_and_demos
 DESIGN.md section 5).
 
 A sprite is drawn as code into a :class:`Canvas`: shapes (domes, capsules,

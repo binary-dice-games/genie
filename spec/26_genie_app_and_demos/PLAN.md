@@ -1,4 +1,4 @@
-# 25_genie_app_and_demos — implementation plan
+# 26_genie_app_and_demos — implementation plan
 
 Implements [DESIGN.md](DESIGN.md). Follow the steps in order; each ends
 green (build plus the named tests) before the next starts. Update this plan

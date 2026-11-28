@@ -575,6 +575,41 @@ std::string set_field_command::description() const {
   return "Set Field";
 }
 
+// ── set_layer_field_command ──────────────────────────────────────────────────
+
+set_layer_field_command::set_layer_field_command(key_t scene_name, key_t layer_key, key_t field_name,
+                                                 dynamic new_value)
+    : scene_name_(scene_name), layer_key_(layer_key), field_name_(field_name), new_value_(std::move(new_value)) {
+}
+
+void set_layer_field_command::apply(context& ctx, const dynamic& value) {
+  layer* lyr = resolve_layer(ctx, scene_name_, layer_key_);
+  if (!lyr)
+    return;
+  if (!captured_) {
+    old_value_[field_name_] = (*lyr)[field_name_];
+    captured_ = true;
+  }
+  (*lyr)[field_name_] = value[field_name_];
+  if (field_name_.id == "order"_key.id && ctx.scene_manager) {
+    if (scene_ptr sc = ctx.scene_manager->find(scene_name_))
+      sc->refresh_layers_order();
+  }
+}
+
+void set_layer_field_command::redo(context& ctx) {
+  apply(ctx, new_value_);
+}
+
+void set_layer_field_command::undo(context& ctx) {
+  if (captured_)
+    apply(ctx, old_value_);
+}
+
+std::string set_layer_field_command::description() const {
+  return "Set Layer Field";
+}
+
 // ── set_asset_field_command ──────────────────────────────────────────────────
 
 namespace {

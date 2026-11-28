@@ -3,7 +3,7 @@
  * @file project.hpp
  * @brief genie::project -- a game project on disk: a directory holding a
  *        `genie.project` manifest, its source assets and its baked
- *        resources (spec/25_genie_app_and_demos/DESIGN.md section 3.1).
+ *        resources (spec/26_genie_app_and_demos/DESIGN.md section 3.1).
  */
 #pragma once
 

@@ -62,7 +62,7 @@ TEST(ParseAtlasImageName, AnimationFrame) {
 }
 
 TEST(ParseAtlasImageName, HyphenatedAnimationTokenStaysWhole) {
-  // spec/25_genie_app_and_demos/DESIGN.md section 5.1: "<action>-<direction>".
+  // spec/26_genie_app_and_demos/DESIGN.md section 5.1: "<action>-<direction>".
   auto p = toolchains::parse_atlas_image_name("hero_color_walk-down_03");
   ASSERT_TRUE(p.has_value());
   EXPECT_EQ(p->base_name, "hero");
@@ -324,7 +324,7 @@ TEST_F(TextureAtlasToolchainTest, NotADirectorySourceFailsCleanly) {
   EXPECT_FALSE(error.empty());
 }
 
-// ── Filter and padding (spec/25_genie_app_and_demos G1) ─────────────────
+// ── Filter and padding (spec/26_genie_app_and_demos G1) ─────────────────
 
 namespace {
 

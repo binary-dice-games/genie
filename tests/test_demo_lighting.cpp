@@ -2,7 +2,7 @@
 /**
  * @file test_demo_lighting.cpp
  * @brief Screenshot regression tests of the demo project
- *        (spec/25_genie_app_and_demos DESIGN.md section 7): the real `genie`
+ *        (spec/26_genie_app_and_demos DESIGN.md section 7): the real `genie`
  *        app renders a demo scene in game mode for a few frames on each
  *        native SDL3 backend and saves its last frame (`--exit_after_frames`,
  *        `--screenshot`); the test checks properties of the pixels.

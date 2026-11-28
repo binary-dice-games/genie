@@ -1,5 +1,5 @@
 """Enemies atlas: moss slime, cave bat, bone knight, spitter plant, fire
-wisp and the stone golem (spec/25_genie_app_and_demos DESIGN.md 5.4).
+wisp and the stone golem (spec/26_genie_app_and_demos DESIGN.md 5.4).
 
 All original designs. The bone knight reuses the characters' humanoid rig
 (skeleton style); the golem is the same rig scaled up in a 128 px frame.

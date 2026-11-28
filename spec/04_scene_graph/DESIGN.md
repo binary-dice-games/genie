@@ -213,7 +213,10 @@ hot caller.
   `scene::load()` re-registers it, so a scene loaded in a fresh process
   shows and addresses its layers by name),
   `"order"` field (`int32_t`, depth-sort key; layers render back-to-front by
-  ascending `order`), `"visible"` field (`bool`). Holds its render-culling
+  ascending `order`), `"visible"` field (`bool`), and the parallax fields
+  `"camera_distance"` (`float`, default 1) and `"screen_space"` (`bool`) with
+  their `camera_distance()`/`parallax_scale()`/`layer_to_view()` helpers and
+  `layer_view()` (spec/25_camera_parallax/DESIGN.md). Holds its render-culling
   `quad_tree` instance(s) as plain (non-`userdata`, non-field) C++ members —
   not `userdata`, since a `layer` may hold more than one independent index
   and `userdata_` is a single slot; also not `userdata` because

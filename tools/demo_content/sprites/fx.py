@@ -1,5 +1,5 @@
 """FX atlas: particle sprites, explosion, splash, sparkle, hit flash and
-projectiles (spec/25_genie_app_and_demos DESIGN.md 5.4).
+projectiles (spec/26_genie_app_and_demos DESIGN.md 5.4).
 
 Particles render unlit after the lighting pass, so most of these are flat
 (emissive-style) sprites with flat normals.

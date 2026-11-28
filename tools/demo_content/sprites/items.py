@@ -1,4 +1,4 @@
-"""Items atlas: pickups and equipment icons (spec/25_genie_app_and_demos
+"""Items atlas: pickups and equipment icons (spec/26_genie_app_and_demos
 DESIGN.md 5.4)."""
 
 import math

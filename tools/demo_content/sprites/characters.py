@@ -1,5 +1,5 @@
 """Characters atlas: the hero and three villagers, from one parametric
-humanoid rig (spec/25_genie_app_and_demos DESIGN.md 5.4).
+humanoid rig (spec/26_genie_app_and_demos DESIGN.md 5.4).
 
 Every frame is 64x64 with the feet on row 60. Directions are drawn
 explicitly (down/up/left/right) -- never mirrored at runtime, since a

@@ -1,4 +1,4 @@
-"""End-to-end test of the demo project's hub (spec/25_genie_app_and_demos):
+"""End-to-end test of the demo project's hub (spec/26_genie_app_and_demos):
 a windowed Session plays the hub in a GameShell; clicking the "Lighting"
 menu entry (native automation, real pointer events through the game view)
 makes the hub's Menu script load the lighting scene in its place.

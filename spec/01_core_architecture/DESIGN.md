@@ -115,7 +115,7 @@ code the rest of the way to this target architecture.
   `load_layers()` merges several trees in order (later keys win, objects
   merge recursively, arrays and scalars replace); the `genie` app layers a
   project's `"settings"` under the `--config` file
-  (spec/25_genie_app_and_demos/DESIGN.md section 3.3).
+  (spec/26_genie_app_and_demos/DESIGN.md section 3.3).
 - **`genie::context`** (`src/server/genie_context.hpp/.cpp`, extends
   `wish::context`) — per-session game state: `scene_manager`, `asset_manager`,
   `event_manager`, and one manager per gameplay subsystem

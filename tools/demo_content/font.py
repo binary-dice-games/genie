@@ -1,4 +1,4 @@
-"""GenieSpritePx: the demo pack's pixel font (spec/25_genie_app_and_demos
+"""GenieSpritePx: the demo pack's pixel font (spec/26_genie_app_and_demos
 DESIGN.md 5.4), built to TrueType from the glyph grids below with fontTools.
 
 Glyphs are 5 px wide on a 7 px cap height, with 2 rows of descender for

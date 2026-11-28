@@ -3,7 +3,7 @@
  * @file test_app_options.cpp
  * @brief The genie app's options: parsing, validation, precedence
  *        (command line > --config file > project settings > default) and
- *        project resolution (spec/25_genie_app_and_demos/DESIGN.md 3.1-3.2).
+ *        project resolution (spec/26_genie_app_and_demos/DESIGN.md 3.1-3.2).
  */
 #include <gtest/gtest.h>
 

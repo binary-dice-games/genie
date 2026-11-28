@@ -1,5 +1,5 @@
 """UI atlas: 9-slice panels, buttons, hearts, icons, cursor and the title
-logo (spec/25_genie_app_and_demos DESIGN.md 5.4). UI art is flat (flat
+logo (spec/26_genie_app_and_demos DESIGN.md 5.4). UI art is flat (flat
 normals, zero depth) and meant for emissive materials."""
 
 from pixelkit import Canvas, atlas_dir, clear_dir, frame_name, write_atlas_meta

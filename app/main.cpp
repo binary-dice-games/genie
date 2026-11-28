@@ -2,7 +2,7 @@
 /**
  * @file main.cpp
  * @brief The `genie` application: opens a project and runs it in the
- *        editor workspace or the player (spec/25_genie_app_and_demos/DESIGN.md
+ *        editor workspace or the player (spec/26_genie_app_and_demos/DESIGN.md
  *        section 3).
  *
  * Same layout as wish's own single-binary apps: main() owns the server half

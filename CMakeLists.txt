@@ -164,7 +164,16 @@ if(TRUE)
       PK_ENABLE_OS=0 PK_ENABLE_THREADS=0 PK_ENABLE_DLL=0
       PK_ENABLE_WATCHDOG=1 PK_ENABLE_DETERMINISM=1 PK_ENABLE_MIMALLOC=0
       PK_ENABLE_CUSTOM_SNAME=0)
-  target_compile_definitions(genie_pocketpy PRIVATE NDEBUG)
+  # NDEBUG turns PK_INLINE into __forceinline, which on MSVC emits no external
+  # definition. object.c defines the out-of-line PyObject__{userdata,dict,slots}
+  # that every other file calls, so it must be built without NDEBUG.
+  set(genie_pocketpy_ndebug_sources ${genie_pocketpy_sources})
+  list(FILTER genie_pocketpy_ndebug_sources EXCLUDE REGEX "objects/object\\.c$")
+  list(APPEND genie_pocketpy_ndebug_sources
+      ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_sandbox.c
+      ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_alloc.cpp)
+  set_source_files_properties(${genie_pocketpy_ndebug_sources}
+      PROPERTIES COMPILE_DEFINITIONS NDEBUG)
   if(MSVC)
     target_compile_options(genie_pocketpy PRIVATE
         $<$<COMPILE_LANGUAGE:C>:/utf-8 /experimental:c11atomics /wd4267 /wd4244 /wd4146 /wd4819
@@ -214,7 +223,7 @@ else()
   set(genie_asset_processor_dep genie_asset_processor)
 endif()
 # Bakes the demo project (projects/demo/assets -> projects/demo/resources,
-# spec/25_genie_app_and_demos) so `genie` opens it right after a build; the
+# spec/26_genie_app_and_demos) so `genie` opens it right after a build; the
 # app also rebakes a project itself in editor mode (--rebake).
 add_custom_target(genie_demo_assets ALL
   COMMAND ${genie_asset_processor_cmd}

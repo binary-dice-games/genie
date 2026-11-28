@@ -2,7 +2,7 @@
 /**
  * @file test_app_client.cpp
  * @brief The genie app's client half (app/app_client) against a headless
- *        genie::server running on a project (spec/25_genie_app_and_demos
+ *        genie::server running on a project (spec/26_genie_app_and_demos
  *        DESIGN.md section 3.3).
  */
 #include <gtest/gtest.h>

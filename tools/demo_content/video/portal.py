@@ -1,4 +1,4 @@
-"""The magic portal clip (spec/25_genie_app_and_demos DESIGN.md 5.6): a
+"""The magic portal clip (spec/26_genie_app_and_demos DESIGN.md 5.6): a
 4 s loop in video_component's "Grid2x2" packed layout -- top-left colour,
 top-right alpha mask, bottom-left normal map, bottom-right depth -- with a
 hum audio track, encoded by the ffmpeg CLI (developer-time only)."""

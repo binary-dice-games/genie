@@ -3,7 +3,7 @@
  * @file app_options.hpp
  * @brief The `genie` application's options: command-line flags, their
  *        precedence over project settings and the `--config` file, and
- *        validation (spec/25_genie_app_and_demos/DESIGN.md section 3.2).
+ *        validation (spec/26_genie_app_and_demos/DESIGN.md section 3.2).
  *
  * Flags are gflags (defined in app_options.cpp). Nothing else in the app
  * reads `FLAGS_*`: `collect_flags()` snapshots them into a `flag_map`, and

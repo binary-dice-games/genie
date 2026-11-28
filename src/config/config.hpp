@@ -68,7 +68,7 @@ bison::dynamic_ptr read_file(const std::string& path);
  * included, replaces the earlier one. The layers themselves are never
  * modified. Same threading contract as `load()`: call once, before any
  * other thread reads config. The `genie` app passes the project's
- * `"settings"` then the `--config` file (spec/25_genie_app_and_demos/DESIGN.md
+ * `"settings"` then the `--config` file (spec/26_genie_app_and_demos/DESIGN.md
  * section 3.3).
  */
 void load_layers(const std::vector<bison::dynamic_ptr>& layers);

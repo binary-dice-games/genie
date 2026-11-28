@@ -986,7 +986,7 @@ TEST_F(SceneClassesTest, CoreSceneGraphCapabilitiesReachableViaGenericBisonDispa
 }
 
 
-// ── camera_component::snap_to_pixels (spec/25_genie_app_and_demos G5) ──────
+// ── camera_component::snap_to_pixels (spec/26_genie_app_and_demos G5) ──────
 
 TEST(CameraPixelSnap, ZoomRoundsDownToAnIntegerOfAtLeastOne) {
   using cam = genie::camera_component;

@@ -1,5 +1,5 @@
 """Terrain atlas: 32x32 tile sheet, edge transitions, 512x512 ground chunks
-and animated water/lava (spec/25_genie_app_and_demos DESIGN.md 5.4).
+and animated water/lava (spec/26_genie_app_and_demos DESIGN.md 5.4).
 
 Materials are painted with noise in *world* coordinates, so every tile and
 chunk of a material shares one look and tiles line up seamlessly.

@@ -94,7 +94,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests_dynamic" "${CMAKE_BINARY_DI
 # never genie_engine/gtest.
 add_subdirectory("${CMAKE_SOURCE_DIR}/tests/c_abi" "${CMAKE_BINARY_DIR}/tests/c_abi")
 
-# The genie application (spec/25_genie_app_and_demos): its options, its
+# The genie application (spec/26_genie_app_and_demos): its options, its
 # client half against a headless server on a project, and the real binary.
 if(TARGET genie_app_options)
   genie_add_test(test_app_options test_app_options.cpp)
@@ -128,7 +128,7 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_subdirectory("${CMAKE_SOURCE_DIR}/tests/demo_scenes" "${CMAKE_BINARY_DIR}/tests/demo_scenes")
 endif()
 
-# Screenshot regression tests of the demo project (spec/25_genie_app_and_demos
+# Screenshot regression tests of the demo project (spec/26_genie_app_and_demos
 # DESIGN.md section 7): run the real genie app per native backend; a backend
 # this environment cannot open is skipped.
 if(TARGET genie AND NOT EMSCRIPTEN)

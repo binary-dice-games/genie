@@ -253,7 +253,7 @@ class deferred_capable_renderer {
     return nearest_textures_.count(tex) ? texture_filter::Nearest : texture_filter::Linear;
   }
 
-  // ── Application control (spec/25_genie_app_and_demos section 3.2) ───────
+  // ── Application control (spec/26_genie_app_and_demos section 3.2) ───────
 
   /// @brief Ask the render loop to stop, as closing the window does: the
   ///        backend's `should_quit()` turns true. Any thread.

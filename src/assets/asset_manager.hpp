@@ -186,7 +186,7 @@ class asset_manager : public bison::dynamic {
    *        `<source_dir>/<path>` and, when missing, writes
    *        `<source_dir>/<dir>/<stem>.meta` naming it -- so an editor save of
    *        a scene or prefab survives the next rebake and is committed with
-   *        the project (spec/25_genie_app_and_demos/DESIGN.md section 3.4).
+   *        the project (spec/26_genie_app_and_demos/DESIGN.md section 3.4).
    * @return `false` (and nothing written) when no source directory is set,
    *         @p path escapes the sandbox or the baked file is missing; also
    *         `false`, with an error logged, if a copy fails. Never throws.

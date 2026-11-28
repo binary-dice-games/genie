@@ -4,7 +4,7 @@
 
 `genie` opens a **project** -- a directory with a `genie.project` manifest,
 its source `assets/` and its baked `resources/` -- and runs it in one of two
-modes (spec/25_genie_app_and_demos/DESIGN.md section 3):
+modes (spec/26_genie_app_and_demos/DESIGN.md section 3):
 
 - `--mode editor` (default): the docked editor workspace (`EditorShell`).
 - `--mode game`: the player (`GameShell`), only the game view, simulating

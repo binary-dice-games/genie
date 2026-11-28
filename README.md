@@ -339,14 +339,21 @@ override a value; overrides can be applied or reverted, prefabs nest, and a
 prefab can be edited in isolation. See [docs/prefabs.md](docs/prefabs.md) and
 [spec/24_prefabs/DESIGN.md](spec/24_prefabs/DESIGN.md).
 
-Iteration 31 makes `genie` a **data-driven application** (Unity/Godot
+Iteration 31 adds **camera parallax**: each layer has a `"camera_distance"`
+(1 = the gameplay plane) and is drawn scaled by `1 / distance` around the
+camera, so farther layers move less and look smaller, in the editor and in
+game; `"screen_space"` layers ignore the camera. The editor grid, snapping,
+gizmo, picking and pan/zoom follow the active layer (selected in the
+Hierarchy). See [spec/25_camera_parallax/DESIGN.md](spec/25_camera_parallax/DESIGN.md).
+
+Iteration 32 makes `genie` a **data-driven application** (Unity/Godot
 style): it opens a *project* (`genie.project` + `assets/`) in editor or game
 mode, with flags for scene, renderer, resolution and more, and no content
 compiled in. The **demo project** (`projects/demo/`) ships an original
 pixel-art asset pack (normal and depth maps, audio, music, video) and a hub
 of demo scenes, one per engine system. See [docs/examples.md](docs/examples.md),
 [docs/demo_content.md](docs/demo_content.md) and
-[spec/25_genie_app_and_demos/DESIGN.md](spec/25_genie_app_and_demos/DESIGN.md).
+[spec/26_genie_app_and_demos/DESIGN.md](spec/26_genie_app_and_demos/DESIGN.md).
 
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)

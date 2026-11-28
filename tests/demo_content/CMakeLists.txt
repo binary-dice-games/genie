@@ -1,4 +1,4 @@
-# Validation of the committed demo asset pack (spec/25_genie_app_and_demos
+# Validation of the committed demo asset pack (spec/26_genie_app_and_demos
 # DESIGN.md section 7). Needs only genie_toolchains (no wish/SDL), like
 # src/toolchains/tests.
 add_executable(test_demo_content test_demo_content.cpp)

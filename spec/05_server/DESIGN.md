@@ -81,7 +81,7 @@ uploaded), and the asset manager's source directory is the project's
 file (EditorShell's scene save, `prefab_manager`'s prefab writes) into the
 source tree with a `"copy"` `.meta`, so editor saves survive a rebake. A
 server with no project keeps per-session temp sandboxes filled by
-`upload_file()`. See spec/25_genie_app_and_demos/DESIGN.md section 3.
+`upload_file()`. See spec/26_genie_app_and_demos/DESIGN.md section 3.
 
 **App control.** `set_quit_handler(fn)` (before `start()`) is what a
 script's `genie.app.quit()` runs (the `genie` app passes the renderer's
@@ -127,7 +127,7 @@ manager proxy by friendly name. UI is built with wish templates
 (`register_template_from_json()`/`instantiate_template()`) and
 `instantiate()` of genie's editor windows -- the client keeps those
 proxies alive for as long as the UI should exist. `app/app_client.cpp` is
-the reference example (spec/25_genie_app_and_demos/DESIGN.md section 3.3).
+the reference example (spec/26_genie_app_and_demos/DESIGN.md section 3.3).
 
 ## Object references over RMI (`src/scene/ref_param.hpp`)
 

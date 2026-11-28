@@ -1,6 +1,6 @@
 """Builds demo scenes over RMI and saves them into the demo project.
 
-Bootstrap helper for spec/25_genie_app_and_demos/DESIGN.md section 6.3: each
+Bootstrap helper for spec/26_genie_app_and_demos/DESIGN.md section 6.3: each
 ``<scene>.py`` script next to this module builds one scene in a headless
 genie ``Session`` (the Python binding, so the scene is built exactly the way
 any genie client would build it) and calls :meth:`SceneBuilder.save`, which
@@ -77,11 +77,15 @@ class SceneBuilder:
             d.release()
 
     # ── Structure ────────────────────────────────────────────────────────
-    def layer(self, name: str, order: Optional[int] = None):
-        """The layer named ``name``, created (in call order) on first use."""
+    def layer(self, name: str, order: Optional[int] = None, camera_distance: float = 1.0):
+        """The layer named ``name``, created (in call order) on first use.
+        ``camera_distance`` != 1 makes it a parallax layer
+        (spec/25_camera_parallax/DESIGN.md)."""
         if name not in self.layers:
             lyr = self.s.instantiate("Layer")
             self.set(lyr, order=self._order if order is None else order)
+            if camera_distance != 1.0:
+                self.set(lyr, camera_distance=camera_distance)
             self._order += 1
             # A string name (not K()) registers the readable key name,
             # which the layer then saves with the scene.
@@ -280,7 +284,7 @@ SIZES = {
     ("ui", "button-normal"): (48, 16), ("ui", "button-hover"): (48, 16),
 }
 
-# Depth bands (spec/25 DESIGN 5.3).
+# Depth bands (spec/26 DESIGN 5.3).
 DEPTH_HUD, DEPTH_OVERHEAD, DEPTH_GROUND = 0.02, 0.06, 0.93
 
 

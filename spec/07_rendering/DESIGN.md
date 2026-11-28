@@ -66,6 +66,16 @@ below falls back to.
 
 ### Scene-graph inputs
 
+**Per-layer views (camera parallax).** Every world-to-screen conversion goes
+through `view_2d` (`src/math/view_2d.hpp`). Both pipelines build one base view
+from the camera and draw each layer with `layer_view(base, layer)`: culling
+(`visible_rect()`), vertex positions, particles, text and the editor
+overlays all use the layer's own view. Lights are projected into the
+reference plane on the CPU (position `camera + (p - camera) * s`, range
+`range * s`) so the lighting shader still reconstructs pixels with the base
+camera. Depth and layer `"order"` are unchanged by distance. See
+[../25_camera_parallax/DESIGN.md](../25_camera_parallax/DESIGN.md).
+
 - **`light_component`** (`spec/04_scene_graph/DESIGN.md`) — world position/direction
   derived from the owning `object`'s pose, never stored redundantly. Not
   inserted into any spatial index (a light has no mesh cell); the lighting
@@ -102,7 +112,7 @@ transparency and custom material shaders fill every channel of the depth
 target with `final_depth`, so the normal alpha is the one free slot, and
 existing material shaders (which write 1.0) stay fully lit.
 
-**Conventions** (verified on `sdl3_gpu`, spec/25_genie_app_and_demos/DESIGN.md
+**Conventions** (verified on `sdl3_gpu`, spec/26_genie_app_and_demos/DESIGN.md
 section 5.2): world +y points down the screen; normals use image axes (+x
 right, +y down, +z toward larger depth, where lights sit); a larger depth
 value is further back.

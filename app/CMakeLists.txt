@@ -4,7 +4,7 @@
 # an in-memory bison RMI transport. The renderer is chosen at runtime via
 # --renderer (see main.cpp's make_renderer()).
 if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
-  # The app's own halves (spec/25_genie_app_and_demos/DESIGN.md section 3):
+  # The app's own halves (spec/26_genie_app_and_demos/DESIGN.md section 3):
   # options parsing/precedence (needs genie::config and genie::project, so
   # genie_core) and the content-free client (client only, like any wish
   # client). Libraries so tests drive them without main().

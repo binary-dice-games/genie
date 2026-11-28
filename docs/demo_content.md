@@ -4,7 +4,7 @@ The demo project (`projects/demo/`) ships an original asset pack: top-down
 pixel art with normal and depth maps, sound effects, ambient loops, music, a
 pixel font and a packed-channel video. Everything is **generated** by the
 deterministic Python scripts in `tools/demo_content/` and committed; builds
-never run them. Design: [spec/25_genie_app_and_demos/DESIGN.md](../spec/25_genie_app_and_demos/DESIGN.md)
+never run them. Design: [spec/26_genie_app_and_demos/DESIGN.md](../spec/26_genie_app_and_demos/DESIGN.md)
 section 5.
 
 ## Regenerating

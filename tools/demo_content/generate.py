@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate the demo asset pack into projects/demo/assets/
-(spec/25_genie_app_and_demos DESIGN.md section 5.7).
+(spec/26_genie_app_and_demos DESIGN.md section 5.7).
 
     python3 tools/demo_content/generate.py                 # everything
     python3 tools/demo_content/generate.py --only art      # art | audio | font | video

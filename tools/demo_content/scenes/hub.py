@@ -1,4 +1,4 @@
-"""Bootstrap the demo hub (spec/25_genie_app_and_demos DESIGN.md 6.2): the
+"""Bootstrap the demo hub (spec/26_genie_app_and_demos DESIGN.md 6.2): the
 title, a menu of every demo (keyboard, gamepad, mouse), title music.
 
 Overwrites projects/demo/assets/scenes/hub.scene -- see genie_scene.py.

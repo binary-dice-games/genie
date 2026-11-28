@@ -2,7 +2,7 @@
 /**
  * @file test_project.cpp
  * @brief genie::project manifests and project-rooted sessions
- *        (spec/25_genie_app_and_demos/DESIGN.md sections 3.1 and 3.4).
+ *        (spec/26_genie_app_and_demos/DESIGN.md sections 3.1 and 3.4).
  */
 #include <gtest/gtest.h>
 

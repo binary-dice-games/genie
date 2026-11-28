@@ -291,7 +291,7 @@ TEST_F(SceneSerializationTest, ObjectSubclassRoundTripsWithConcreteTypeAndFields
   EXPECT_EQ((*loaded_gadget)["charge"_key].as<int32_t>(), 42);
 }
 
-// ── Layer names (spec/25_genie_app_and_demos) ────────────────────────────────
+// ── Layer names (spec/26_genie_app_and_demos) ────────────────────────────────
 
 TEST(SceneSerializationLayerNames, LoadRegistersTheSavedLayerName) {
   genie::register_engine_classes();

@@ -2,7 +2,7 @@
 /**
  * @file test_demo_content.cpp
  * @brief Validates the committed demo asset pack (projects/demo/assets,
- *        spec/25_genie_app_and_demos DESIGN.md sections 5 and 7): channel
+ *        spec/26_genie_app_and_demos DESIGN.md sections 5 and 7): channel
  *        sets, normal/depth encoding, animation numbering, audio formats,
  *        loop seams, size budget, and that every .meta bakes.
  */

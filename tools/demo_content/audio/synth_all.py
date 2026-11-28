@@ -1,5 +1,5 @@
 """Sound effects, ambient loops and music of the demo pack
-(spec/25_genie_app_and_demos DESIGN.md 5.5). Every sound is a short recipe
+(spec/26_genie_app_and_demos DESIGN.md 5.5). Every sound is a short recipe
 over synth.py; the music is written as note patterns (step sequences), so
 the score is reviewable text."""
 

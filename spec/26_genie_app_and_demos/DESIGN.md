@@ -1,4 +1,4 @@
-# 25_genie_app_and_demos — production genie application, demo asset pack and demo scenes
+# 26_genie_app_and_demos — production genie application, demo asset pack and demo scenes
 
 ## 1. Purpose and scope
 
@@ -455,7 +455,7 @@ other props are built per scene by the bootstrap helpers (6.3).
 | `navigation` | Nav grid bake, weighted A*, terrain costs, dynamic blockers | Click a point: agents follow `find_path` around walls to it (a path follower, not AI); a road vs mud cost difference; doors that block and unblock; the path overlay. |
 | `scripting` | Behaviours, generator coroutines, messages, save data | NPC patrols and a coroutine-driven dialog (walk, face, talk, wait for input); a save counter persisted across runs. |
 | `prefabs` | Instantiation, overrides, nested prefabs | Spawner instantiating enemy and pickup prefabs; houses as nested prefabs (house > door + torch) with per-instance overrides. |
-| `camera` | `camera_component` priority, size, tint, pixel snap | Follow camera, zoom levels, a second camera switched by priority, underwater and night tints. |
+| `camera` | `camera_component` priority, size, tint, pixel snap; layer parallax (spec/25_camera_parallax) | Follow camera, zoom levels, a second camera switched by priority, underwater and night tints, a foreground canopy layer at `camera_distance` 0.6. |
 | `text_ui` | Fonts, size, wrapping, rotation, HUD | Dialog boxes, a 9-slice panel, pixel and vector fonts, rotating and wrapped text. |
 | `video` | `video_component`, packed grid, audio track | The magic portal lit by a moving light, with its hum spatialized. |
 

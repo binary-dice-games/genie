@@ -19,6 +19,7 @@
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/server/genie_context.hpp"
@@ -869,6 +870,15 @@ void inspector_window::refresh_from_selection(context& gs) {
   if (!obj && gs.editor_manager && gs.asset_manager) {
     asset_selection = gs.editor_manager->current_asset();
   }
+  // A layer picked in the Hierarchy (spec/25_camera_parallax/DESIGN.md 7.3).
+  layer* selected_layer = nullptr;
+  std::string layer_name;
+  if (!obj && !asset_selection && gs.editor_manager) {
+    if (auto sel = gs.editor_manager->selected_layer()) {
+      selected_layer = resolve_layer(gs, sel->first, sel->second);
+      layer_name = lookup_registered_key_name(sel->second.id).value_or("Layer #" + std::to_string(sel->second.id));
+    }
+  }
 
   // Header: icon + editable name + object menu, and a dim "Class | #id"
   // line below it (Unity's header row).
@@ -883,6 +893,8 @@ void inspector_window::refresh_from_selection(context& gs) {
     (*copy_id_ptr_)["copy_text"_key] = std::to_string(obj->id().id);
   } else if (asset_selection) {
     (*header_ptr_)["text"_key] = class_label(asset_selection->first) + "  |  " + asset_selection->second;
+  } else if (selected_layer) {
+    (*header_ptr_)["text"_key] = "Layer  |  " + layer_name;
   } else {
     (*header_ptr_)["text"_key] = std::string{"No object selected."};
   }
@@ -961,6 +973,24 @@ void inspector_window::refresh_from_selection(context& gs) {
       });
     }
   }
+  if (selected_layer) {
+    // The layer's own fields (order, visibility, parallax), edited through
+    // set_layer_field_command (on_field_changed()).
+    std::string base_path = internal_root_key_ + ".vbox.sections.layer";
+    auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+    (*header)["label"_key] = std::string{"Layer"};
+    (*header)["icon"_key] = genie_icon("layers");
+    (*header)["open"_key] = !collapsed_sections_.count("Layer"_key);
+    section_headers_[wish_id_of(header)] = "Layer"_key;
+    auto section_children = dynamic_ptr{key_t{0U}, {}};
+    auto oi = stamp_object_inspector(gs, base_path + ".fields");
+    oi->set_target(gs, alias_ptr(selected_layer));
+    sections_.push_back(inspector_section{std::nullopt, oi});
+    (*section_children)[size_t{0}] = dynamic_ptr{oi};
+    (*header)["children"_key] = section_children;
+    (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{header};
+    ++section_idx;
+  }
   if (asset_selection && asset_selection->first != "MaterialAsset") {
     build_asset_info_section(gs, asset_selection->first, asset_selection->second, sections_children, section_idx);
   } else if (asset_selection) {
@@ -1027,8 +1057,14 @@ void inspector_window::on_field_changed(
   if (!gs.editor_manager)
     return;
   auto selection = gs.editor_manager->current_selection();
-  if (!selection)
+  if (!selection) {
+    // The layer section (refresh_from_selection()): an undoable layer edit.
+    if (auto sel = gs.editor_manager->selected_layer()) {
+      gs.editor_manager->execute(
+          gs, std::make_unique<set_layer_field_command>(sel->first, sel->second, edit.field_name, edit.new_value));
+    }
     return;
+  }
   auto cmd = std::make_unique<set_field_command>(*selection, edit.field_name, edit.new_value, component_class);
   gs.editor_manager->execute(gs, std::move(cmd));
 }

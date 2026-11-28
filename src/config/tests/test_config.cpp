@@ -108,7 +108,7 @@ TEST(ConfigTest, ReadableConcurrentlyFromMultipleThreadsWithNoLocking) {
   std::filesystem::remove(path);
 }
 
-// ── load_layers() (spec/25_genie_app_and_demos G7) ──────────────────────────
+// ── load_layers() (spec/26_genie_app_and_demos G7) ──────────────────────────
 
 namespace {
 
