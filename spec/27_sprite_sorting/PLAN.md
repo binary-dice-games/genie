@@ -132,7 +132,7 @@ in y is never drawn between them); `SortOrder.ChildrenOrderBySortOrderThenHierar
 `SceneSerialization.SortFieldsRoundTrip`;
 `SceneSerialization.LegacyLayerLoadsInDepthMode`.
 
-## Step 6: Forward and picking use the shared order
+## Step 6: Forward and picking use the shared order [done, deviated: emitters join `sort_cells()` as `kEmitterCell` cells (tested in `SortOrder.EmitterCellSortsAfterItsObjectsCells` instead of a renderer particle test); picking now also orders by layer first, front layer winning, matching both render modes; the picking test is `GizmoTest.ClickPicksFrontmostByYSortOnASortedLayer`]
 
 **Goal:** in Forward, sorted layers draw in `sort_cells()` order, particles
 follow their emitter's group, and click-to-select picks the frontmost item
