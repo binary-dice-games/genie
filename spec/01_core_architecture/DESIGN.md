@@ -134,7 +134,7 @@ code the rest of the way to this target architecture.
   `find_manager(name)` and `ref_proxy()` (wrap an object a method returned
   by reference). Object parameters/results over RMI follow
   `src/scene/ref_param.hpp`. The `genie` app (`app/main.cpp`,
-  `app/demo_client.cpp`) is one of each over `memory_transport`.
+  `app/app_client.cpp`) is one of each over `memory_transport`.
   `register_engine_classes()`
   (`src/server/genie_registry.hpp/.cpp`) registers every genie bison class
   into a `"genie"` namespace, kept separate from wish's `"wish"` namespace —

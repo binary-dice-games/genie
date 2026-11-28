@@ -60,7 +60,11 @@ TEST(AppOptionsTest, GameModeSkipsRebakeUnlessAsked) {
 }
 
 TEST(AppOptionsTest, DeprecatedGameFlagIsAnAliasOfModeGame) {
-  EXPECT_EQ(app::parse_app_options(cli({{"game", "true"}})).mode, app::app_mode::game);
+  const app::app_options o = app::parse_app_options(cli({{"game", "true"}}));
+  EXPECT_EQ(o.mode, app::app_mode::game);
+  ASSERT_EQ(o.warnings.size(), 1u);
+  EXPECT_NE(o.warnings[0].find("deprecated"), std::string::npos);
+  EXPECT_TRUE(app::parse_app_options(cli({{"mode", "game"}})).warnings.empty());
   EXPECT_EQ(parse_error(cli({{"game", "true"}, {"mode", "editor"}})).first, app::kExitBadOption);
 }
 

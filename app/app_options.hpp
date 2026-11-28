@@ -17,6 +17,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace bdg::genie::app {
 
@@ -77,6 +78,7 @@ struct app_options {
   int32_t mcp_port = 0;           ///< `--mcp_port` / `mcp.port`.
   std::string mcp_bind = "127.0.0.1"; ///< `--mcp_bind`.
   std::string mcp_token;          ///< `--mcp_token` / `mcp.token`.
+  std::vector<std::string> warnings; ///< Non-fatal notes for stderr (deprecated flags).
 };
 
 /// @brief Snapshot of every app flag gflags parsed (call after
@@ -88,8 +90,8 @@ flag_map collect_flags();
  *
  * Config-backed options (width, height, ...) hold their flag value here;
  * `resolve_from_config()` applies project settings and the config file
- * once those are loaded. `--game` is accepted as an alias of `--mode=game`
- * (deprecated).
+ * once those are loaded. `--game` is a deprecated alias of `--mode=game`:
+ * it adds a note to `app_options::warnings`.
  * @throws app_error (`kExitBadOption`) naming the flag and the bad value.
  */
 app_options parse_app_options(const flag_map& flags);

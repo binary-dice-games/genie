@@ -70,7 +70,7 @@ target_link_libraries(genie_script_vm PUBLIC genie_pocketpy)
 # named toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.
 # Deliberately independent of wish/genie_core -- it's linked into the
 # genie_asset_processor CLI tool (tools/asset_processor), which runs at build
-# time (see the top-level CMakeLists.txt's genie_assets target) and has no
+# time (see the top-level CMakeLists.txt's genie_demo_assets target) and has no
 # business pulling in SDL3/civetweb/box2d/miniaudio -- only bison, for parsing
 # .meta JSON the same way shader_asset.cpp already does.
 add_library(genie_toolchains STATIC

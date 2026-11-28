@@ -53,7 +53,7 @@ every session's `genie::context`; **`genie::client : public wish::client`**
 (`src/client/genie_client.hpp/.cpp`, target `genie_client`) holds the
 application logic and reaches the server only through RMI. The `genie` app
 runs both in one process over a `memory_server_transport`
-(`app/main.cpp` + `app/demo_client.cpp`), exactly like wish's own
+(`app/main.cpp` + `app/app_client.cpp`), exactly like wish's own
 single-binary examples; nothing in either half assumes that, so the same
 client works over a socket or pipe transport.
 
@@ -126,8 +126,8 @@ sandbox with `upload_file()` and loaded through `asset_manager.load`/
 manager proxy by friendly name. UI is built with wish templates
 (`register_template_from_json()`/`instantiate_template()`) and
 `instantiate()` of genie's editor windows -- the client keeps those
-proxies alive for as long as the UI should exist. `app/demo_client.cpp` is
-the reference example.
+proxies alive for as long as the UI should exist. `app/app_client.cpp` is
+the reference example (spec/25_genie_app_and_demos/DESIGN.md section 3.3).
 
 ## Object references over RMI (`src/scene/ref_param.hpp`)
 

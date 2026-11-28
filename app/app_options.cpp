@@ -171,6 +171,7 @@ app_options parse_app_options(const flag_map& flags) {
     if (get(flags, "mode").from_command_line && o.mode != app_mode::game)
       bad("game", "true", "conflicts with --mode=editor");
     o.mode = app_mode::game;
+    o.warnings.push_back("--game is deprecated; use --mode=game");
   }
   o.scene = str(flags, "scene", "");
 #ifdef __EMSCRIPTEN__

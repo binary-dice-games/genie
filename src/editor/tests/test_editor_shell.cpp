@@ -31,7 +31,7 @@ namespace test = bdg::genie::test;
 namespace {
 
 // An EditorShell instantiated over RMI on a one-layer "Demo" scene holding
-// one object ("A") -- the same path app/demo_client.cpp takes.
+// one object ("A") -- the same path app/app_client.cpp takes.
 class EditorShellTest : public test::GenieSessionTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 

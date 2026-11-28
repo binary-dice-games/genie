@@ -228,4 +228,4 @@ on the render thread, no OS thread or fiber involved.
 `wait_seconds`/`wait_frames`/`wait_until` cover "resume after N seconds,"
 "resume next frame," and "resume once a condition holds," respectively.
 
-`./build/app/genie --game` runs the player instead of the editor: only the in-game view (`GameShell`), rendered through the scene's active `CameraComponent`.
+`./build/app/genie --mode=game` runs the player instead of the editor: only the in-game view (`GameShell`), rendered through the scene's active `CameraComponent`.

@@ -131,7 +131,7 @@ gflags, as today. Flags not listed keep their current meaning
 | Flag | Default | Meaning |
 |---|---|---|
 | `--project` | see 3.1 | Project directory or `genie.project` file. |
-| `--mode` | `editor` | `editor` (`EditorShell`) or `game` (`GameShell`). `--game` stays as a deprecated alias for `--mode=game`. |
+| `--mode` | `editor` | `editor` (`EditorShell`) or `game` (`GameShell`). `--game` stays as a deprecated alias for `--mode=game` (it prints a warning). |
 | `--scene` | project `startup_scene` | Resource-relative scene to open instead. |
 | `--renderer` | `sdl3_gpu` (`sdl3_gl` in wasm) | Unchanged values. |
 | `--width`, `--height` | `1280`, `720` | Window size (config `video.width`/`video.height`). |

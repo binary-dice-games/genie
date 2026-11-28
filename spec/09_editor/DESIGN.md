@@ -890,7 +890,7 @@ navigation grid — structurally the simplest editor window: like
 `transform_toolbar`, it has no `editor_manager` event subscription and no
 scene-tree refresh, since **Bake** and **Find Path** are one-shot button
 actions, not something needing to stay in sync with a live event stream. It
-reads a `"scene"` field (set by the client, e.g. `app/demo_client.cpp`), the same
+reads a `"scene"` field (set by the client, e.g. `app/app_client.cpp`), the same
 external-scene-name contract `hierarchy_window` uses.
 
 **Bake** reads every numeric/mode control's value directly off its own
@@ -1067,8 +1067,8 @@ worked around in genie). Full field/event contracts live in wish's own
   `register_nav_mesh_editor_window()`, `register_editor_shell()` in
   `register_engine_classes()`. `MenuButton` is registered by wish's own
   `register_menu()`.
-- `app/demo_client.cpp` instantiates one `EditorShell` over RMI once the
-  demo scene is loaded and sets its `"scene"`. The shell
+- `app/app_client.cpp` instantiates one `EditorShell` over RMI once the
+  project's scene is loaded and sets its `"scene"`. The shell
   (`spec/21_editor_ux/DESIGN.md` section 3) creates the Hierarchy,
   Inspector, Assets and Navigation panels server-side (their layouts carry
   no `pos_x`/`pos_y`, so they dock), owns the menu bar, toolbar, Scene panel

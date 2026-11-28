@@ -216,11 +216,10 @@ the same field shape `shader_asset.cpp`'s `populate_params()`/
 is hand-written JSON text rather than routed through
 `bison::extensions::to_json()`.
 
-`resources/shaders/demo_tint.*` is this toolchain's worked example:
-`assets/shaders/demo_tint.frag.glsl` plus `assets/shaders/demo_tint.meta`
-produce the build-generated (`.gitignore`d), no-longer-committed
-`demo_tint.frag.spv`/`demo_tint.shader.json` pair that the `genie` app's
-client (`app/demo_client.cpp`) uploads into the session, unchanged.
+The demo project's `shaders/demo_tint.*` is this toolchain's worked example:
+`projects/demo/assets/shaders/demo_tint.frag.glsl` plus its `.meta` produce
+the build-generated (`.gitignore`d) `demo_tint.frag.spv`/`demo_tint.shader.json`
+pair that the lighting scene's statue material references.
 
 ## `material_toolchain` and `font_toolchain`
 
@@ -231,14 +230,14 @@ optional); validates types, that `color` is four finite numbers and that
 `<output_name>.mat` with defaults filled in (white, empty strings) -- the file
 `material_asset::load_contents()` reads. `"font"` (`font_toolchain.hpp/.cpp`):
 source role `"font"` (`.ttf`/`.otf`/`.ttc`); checks the SFNT signature and
-copies it to `<output_name><ext>`. Demo content: `assets/materials/*` and
-`assets/fonts/{Karla,Cousine}` (imgui's bundled OFL/Apache fonts).
+copies it to `<output_name><ext>`. Demo content: the demo project's `materials/*` and `fonts/*`
+(`projects/demo/assets/`).
 `"script"` (`script_toolchain.hpp/.cpp`): source role `"script"` (`.py`);
 rejects files over 1 MiB or not UTF-8, compiles the source with the same
 sandboxed PocketPy VM the engine uses (one shared VM, so a syntax error
 fails the build with `file:line`), and copies it to `<output_name>.py`
-(spec/23_scripting/DESIGN.md section 6.1). Demo content:
-`assets/scripts/demo/*`.
+(spec/23_scripting/DESIGN.md section 6.1). Demo content: the demo
+project's `scripts/**/*.py`.
 
 `"copy"` (`copy_toolchain.hpp/.cpp`): source role `"file"`; copies it
 byte-for-byte to `<output_name><ext>`, for content the engine reads as-is

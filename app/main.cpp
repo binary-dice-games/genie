@@ -32,6 +32,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -153,6 +154,8 @@ prepared prepare(int argc, char** argv) {
 
   prepared out;
   out.options = app::parse_app_options(flags);
+  for (const std::string& w : out.options.warnings)
+    std::fprintf(stderr, "[genie] warning: %s\n", w.c_str());
   genie::set_log_echo_level(out.options.echo_level);
 
   const std::string path =

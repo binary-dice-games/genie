@@ -139,8 +139,7 @@ void sdl3_gpu_renderer::setup() {
   // MoveFromTitleBarOnly keeps a click-drag over a Window's *body* -- e.g.
   // the Viewport's borderless scene image -- from also dragging the window
   // (ImGui's default without this flag), while a title-bar drag still moves
-  // it and edge-hover resize is unaffected either way (see
-  // app/demo_client.cpp's kDemoWindowTemplate comment).
+  // it and edge-hover resize is unaffected either way.
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
   // Editor convention (Godot/Unity): dragging a panel's tab docks it
   // without holding Shift (spec/21_editor_ux/DESIGN.md section 10).

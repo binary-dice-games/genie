@@ -314,6 +314,16 @@ logo path), `docs/examples.md` (flags table, modes, project layout),
 **Tests:** full test suite; `grep -r demo_client` finds only history in
 spec plans; the wasm smoke test passes.
 
+**Result:** done, revised. `app/demo_client.*`, `genie_demo_client`, the
+root `assets/` tree and the `genie_assets` target are gone (the Genie logo
+moved to `docs/images/genie_logo.png` for the README). `tests/test_genie_app.cpp`
+was dropped rather than migrated: `tests/test_app_client.cpp` covers the
+same editor/game wiring on a project. The wasm smoke test already waited
+for the "project ready" marker (step 5); `tests/web/web_deferred_lighting.test.mjs`
+now checks the lighting scene in game mode. `--game` prints a deprecation
+warning. Full ctest suite passes; `demo_client` is named only in this
+project's documents.
+
 ## Completion Criteria
 
 - `genie` with no arguments opens the demo project's hub in the editor;

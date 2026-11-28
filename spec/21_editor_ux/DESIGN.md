@@ -83,7 +83,7 @@ code:
   `src/imgui/genie_ui_renderer.cpp` (`Viewport` fill mode),
   `src/server/genie_server.*` (icon extraction, theme),
   `src/server/genie_registry.cpp`, class registration of every component
-  and object class (`EditorIcon`, class `Category`), `app/demo_client.cpp`.
+  and object class (`EditorIcon`, class `Category`), `app/app_client.cpp`.
 - wish changes (§12), each proposed and approved before implementation.
 
 ## 2. Design goals
@@ -189,8 +189,9 @@ shell is a composition root, not a rewrite.
 
 ### 3.3 Client and app wiring
 
-`demo_client::build_ui()` registers no `GenieDockSpace`/`GenieDemoWindow`
-templates any more. It instantiates `EditorShell` with `"scene": "Demo"`.
+The app's client (`app/app_client.cpp`) registers no dock or window
+templates. In editor mode it instantiates `EditorShell` with the loaded
+scene's name as `"scene"`; in game mode a `GameShell`.
 The scene's `Viewport` lives in the shell's Scene panel, so the client
 creates no UI of its own. `app/main.cpp`'s `__genie_dockspace` container
 (see `docs/known-issues.md`) is replaced by the shell's

@@ -205,9 +205,11 @@ math by hand.
 ### Key difference from a generic wish app
 
 The `genie` binary already contains both halves: a `genie::server`
-(`app/main.cpp`) and its own `genie::client` (`app/demo_client.cpp`) over
+(`app/main.cpp`) and its own `genie::client` (`app/app_client.cpp`) over
 the in-memory transport — there is no separate RMI client process to start.
-Launching the binary itself already builds and renders the demo scene, so
+Launching the binary itself already opens and renders a project's scene
+(default: the demo project's hub; pass `--mode=game --scene=scenes/<name>.scene`
+to go straight to one demo), so
 `AutomationClient.launch(server_cmd=[...])` is enough on its own; skip the
 "second RMI client" workflow described in `extern/wish/CLAUDE.md`.
 
@@ -229,6 +231,12 @@ with AutomationClient.launch(server_cmd=[
     png = ui.screenshot()                 # exactly what web_deferred_renderer produced
     ui.click("some.dot.path")             # e.g. the "Render Mode" combo, "Wireframe" toggle
 ```
+
+For one still frame of a scene no automation is needed:
+`SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/app/genie --mode=game
+--scene=scenes/lighting.scene --renderer=sdl3_gl --exit_after_frames=60
+--screenshot=out.png` (native backends; `tools/demo_content/scenes/run_scene.sh`
+rebuilds, bakes and screenshots a demo scene in one go).
 
 `--renderer web_deferred`'s `render_mode` dispatch (`render_viewport()`,
 `src/imgui/genie_ui_renderer.cpp`) is the same Forward/Deferred switch exposed

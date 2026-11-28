@@ -128,14 +128,6 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_subdirectory("${CMAKE_SOURCE_DIR}/tests/demo_scenes" "${CMAKE_BINARY_DIR}/tests/demo_scenes")
 endif()
 
-# End-to-end: the genie app's client half (app/demo_client) against a
-# headless genie::server over memory_transport.
-if(TARGET genie_demo_client)
-  genie_add_test(test_genie_app test_genie_app.cpp)
-  target_link_libraries(test_genie_app PRIVATE genie_demo_client)
-  target_compile_definitions(test_genie_app PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
-endif()
-
 # Screenshot regression tests of the demo project (spec/25_genie_app_and_demos
 # DESIGN.md section 7): run the real genie app per native backend; a backend
 # this environment cannot open is skipped.

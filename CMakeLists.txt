@@ -185,19 +185,15 @@ wish_finalize_app_modules()
 add_subdirectory(src)
 # The browser build (EMSCRIPTEN, spec/20_webassembly/DESIGN.md) is a cross
 # build: a wasm genie_asset_processor couldn't run during the build, so the
-# tool isn't built there and genie_assets below runs a native one instead.
+# tool isn't built there and genie_demo_assets below runs a native one instead.
 if(NOT EMSCRIPTEN)
   add_subdirectory(tools)
 endif()
 
-# Bakes assets/ (source shaders, etc.) into resources/
-# (spec/13_asset_toolchains/DESIGN.md) on every default build -- an ALL target
-# so a plain `cmake --build .` always leaves resources/ up to date before app/'s
-# genie binary can be run (see app/CMakeLists.txt's add_dependencies() below).
-# Cheap on a clean rebuild: genie_asset_processor itself skips anything whose
-# .meta/source timestamps haven't changed since its last run (persisted cache
-# under resources/.genie_asset_cache.json), so this doesn't turn every build
-# into a full re-bake.
+# Bakes the demo project's source assets (spec/13_asset_toolchains/DESIGN.md)
+# on every default build. Cheap on a clean rebuild: genie_asset_processor
+# skips anything whose .meta/source timestamps haven't changed since its last
+# run (persisted cache under resources/.genie_asset_cache.json).
 if(EMSCRIPTEN)
   # A native build's baker (spec/20_webassembly/DESIGN.md section 5): set
   # GENIE_HOST_ASSET_PROCESSOR, or have it on PATH / in ./build.
@@ -207,7 +203,7 @@ if(EMSCRIPTEN)
   if(NOT GENIE_HOST_ASSET_PROCESSOR)
     message(FATAL_ERROR
         "The WebAssembly build needs a native genie_asset_processor to bake "
-        "assets/ into resources/. Build the native tree first "
+        "projects/demo/assets. Build the native tree first "
         "(cmake -S . -B build && cmake --build build --target genie_asset_processor) "
         "or pass -DGENIE_HOST_ASSET_PROCESSOR=<path>.")
   endif()
@@ -217,15 +213,6 @@ else()
   set(genie_asset_processor_cmd $<TARGET_FILE:genie_asset_processor>)
   set(genie_asset_processor_dep genie_asset_processor)
 endif()
-add_custom_target(genie_assets ALL
-  COMMAND ${genie_asset_processor_cmd}
-          --assets_dir=${CMAKE_SOURCE_DIR}/assets
-          --output_dir=${CMAKE_SOURCE_DIR}/resources
-  DEPENDS ${genie_asset_processor_dep}
-  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-  COMMENT "Baking source assets (assets/) into resources/"
-  VERBATIM)
-
 # Bakes the demo project (projects/demo/assets -> projects/demo/resources,
 # spec/25_genie_app_and_demos) so `genie` opens it right after a build; the
 # app also rebakes a project itself in editor mode (--rebake).

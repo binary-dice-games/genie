@@ -3,7 +3,7 @@
 ## Purpose and scope
 
 Compile the whole `genie` app -- `genie::server` (engine, renderer, every
-manager) **and** `genie::client` (`app/demo_client.cpp`) over
+manager) **and** `genie::client` (`app/app_client.cpp`) over
 `memory_transport` -- to WebAssembly with Emscripten, so it runs entirely
 inside a browser tab with no native process behind it.
 
