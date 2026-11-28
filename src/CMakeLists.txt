@@ -295,6 +295,8 @@ add_library(genie_core STATIC
   imgui/genie_theme.cpp
   editor/prefab_commands.hpp
   editor/prefab_commands.cpp
+  editor/prefab_mode.hpp
+  editor/prefab_mode.cpp
   editor/editor_shell.hpp
   editor/editor_shell.cpp
   editor/game_shell.hpp

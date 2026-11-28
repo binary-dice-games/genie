@@ -17,11 +17,20 @@
 #include "src/server/prefab_manager.hpp"
 
 #include <array>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
 
 namespace bdg::genie {
+
+/**
+ * @brief A free sandbox path `<folder>/<name>.prefab` for a new prefab
+ *        (`<name> (1)`, `(2)`, ... when taken). Characters that are unsafe
+ *        in a file name become `_`.
+ */
+std::string unique_prefab_path(
+    const std::filesystem::path& resource_dir, const std::string& folder, const std::string& name);
 
 /**
  * @brief Restore @p live's subtree to equal @p snapshot (a clone taken

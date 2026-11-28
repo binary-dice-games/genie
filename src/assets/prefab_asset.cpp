@@ -136,7 +136,7 @@ void register_prefab_asset() {
           attr<DisplayName>("get_text"),
           attr<Description>("Return the prefab file text as \"text\" (str).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Prefab Asset"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("object")));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("prefab")));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A saved object subtree (.prefab JSON) that scenes instantiate and stay "
                         "linked to (spec/24_prefabs)."));

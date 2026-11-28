@@ -126,6 +126,7 @@ class editor_shell : public wish::form {
     open_scene,
     save_scene,
     save_scene_as,
+    close_prefab, ///< leave prefab edit mode (spec/24_prefabs)
     undo,
     redo,
     duplicate,

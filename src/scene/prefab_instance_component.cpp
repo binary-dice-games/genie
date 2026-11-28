@@ -214,8 +214,11 @@ void register_prefab_instance_component() {
           attr<Hidden>(),
           attr<ScriptReadOnly>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Prefab Instance"));
+  // Managed by prefab_manager, never added by hand: kept out of the
+  // Inspector's Add Component picker.
+  (*proto)[dynamic::CLASS].addAttribute(attr<Hidden>());
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Prefab"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("object"), 1));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("prefab"), 1));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Links this object to a .prefab asset and records which values this instance "
                         "overrides (spec/24_prefabs). Managed by prefab_manager."));

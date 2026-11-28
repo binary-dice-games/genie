@@ -15,6 +15,8 @@
  *       { "class": "PoseComponent", "fields": { "position": [0, 0] } },
  *       { "class": "LightComponent", "fields": { "light_type": "Point" } } ] } ] }
  * @endcode
+ * An entry may instead name a prefab, `{ "name": "Enemy", "prefab": "prefabs/enemy.prefab" }`,
+ * which creates a linked instance (spec/24_prefabs).
  * Field values follow each field's registered type: numbers, booleans,
  * strings, arrays of numbers, enum labels (`"Point"`), key names and
  * `"#RRGGBB[AA]"` colors. Unknown classes/fields are skipped with a warning.
@@ -40,6 +42,10 @@ struct object_template {
   std::string icon;         ///< `genie_icon()` name; empty = the object icon.
   bison::key_t object_class;///< Object class to instantiate (default "Object").
   bison::dynamic_ptr spec;  ///< The template's JSON node (read-only).
+  /// Sandbox path of a `.prefab` to instantiate instead of building from
+  /// `"components"` (the template's `"prefab"` key, or a `.prefab` file found
+  /// under the resource dir; spec/24_prefabs).
+  std::string prefab;
 };
 
 /// @brief The built-in templates JSON document.
@@ -62,7 +68,8 @@ struct create_choice {
 
 /// @brief Every Create menu entry, grouped by category (first-appearance
 ///        order): the JSON templates, then one plain entry per registered
-///        `Object` subclass (e.g. script-defined object classes).
+///        `Object` subclass (e.g. script-defined object classes), then a
+///        "Prefabs" category with every `.prefab` under @p resource_dir.
 std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_choices(
     const std::filesystem::path& resource_dir);
 

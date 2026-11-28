@@ -8,6 +8,7 @@
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 
+#include <cctype>
 #include <functional>
 #include <unordered_map>
 #include <unordered_set>
@@ -78,6 +79,19 @@ std::vector<std::pair<key_t, dynamic_ptr>> entries(const dynamic& owner, key_t c
 }
 
 } // namespace
+
+std::string unique_prefab_path(
+    const std::filesystem::path& resource_dir, const std::string& folder, const std::string& name) {
+  std::string base;
+  for (char ch : name.empty() ? std::string{"Prefab"} : name)
+    base += (std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_' || ch == ' ' || ch == '.') ? ch : '_';
+  const std::string dir = folder.empty() ? std::string{} : folder + "/";
+  std::error_code ec;
+  std::string candidate = dir + base + ".prefab";
+  for (int i = 1; std::filesystem::exists(resource_dir / candidate, ec); ++i)
+    candidate = dir + base + " (" + std::to_string(i) + ").prefab";
+  return candidate;
+}
 
 // ── restore_subtree ──────────────────────────────────────────────────────────
 

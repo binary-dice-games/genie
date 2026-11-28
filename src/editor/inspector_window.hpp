@@ -231,6 +231,12 @@ class inspector_window : public wish::form {
   ///        (its type, file and the source files/toolchain from its `.meta`).
   void build_asset_info_section(context& gs, const std::string& asset_class, const std::string& path,
                                 bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief The "Prefab" section of an object in a prefab instance: its
+  ///        prefab, override counts and Open / Apply All / Revert All /
+  ///        Unpack buttons (spec/24_prefabs/DESIGN.md section 7.3).
+  void build_prefab_section(context& gs, object& obj, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief Run a prefab section button.
+  void on_prefab_button(context& gs, const std::string& action);
   /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
   ///        fresh `__wish_id` (registered in both `ctx().objects` and
   ///        `context::ui_objects`, tracked in `dynamic_widget_ids_`/
@@ -353,6 +359,9 @@ class inspector_window : public wish::form {
   /// `__wish_id`: (asset class, asset path) to `editor_manager::select_asset()`.
   std::unordered_map<bison::key_t, std::pair<std::string, std::string>, bison::key_t, bison::key_t>
       asset_open_buttons_;
+  /// Prefab section buttons, keyed by `__wish_id`: "open", "apply",
+  /// "revert", "unpack".
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> prefab_buttons_;
   /// Set by this window's own generic field edits: the scene-changed event
   /// they raise must not rebuild the widgets, or the edited text box loses
   /// keyboard focus after every keystroke.

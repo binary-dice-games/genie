@@ -8,6 +8,8 @@
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/editor_ui_util.hpp"
+#include "src/editor/prefab_commands.hpp"
+#include "src/scene/scene.hpp"
 
 #include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
@@ -66,7 +68,7 @@ std::string type_icon(const std::string& filename) {
   if (has(".scene"))
     return genie_icon("scene");
   if (has(".prefab"))
-    return genie_icon("object"); // a prefab (spec/24_prefabs)
+    return genie_icon("prefab"); // spec/24_prefabs
   if (has(".mat"))
     return genie_icon("material");
   if (has(".ttf") || has(".otf"))
@@ -391,6 +393,8 @@ void asset_window::refresh_from_disk(context& gs) {
         entry.drag_class = "VideoAsset";
       else if (ext == "py")
         entry.drag_class = "ScriptAsset"; // a Script component's slot (spec/23_scripting)
+      else if (ext == "prefab")
+        entry.drag_class = "PrefabAsset"; // drop onto the Hierarchy to instantiate (spec/24_prefabs)
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))
         entry.thumbnail_src = sidecar;
@@ -724,6 +728,9 @@ void asset_window::rebuild_view(context& gs) {
     (*node)["open"_key] = f.empty() || current_folder_ == f || current_folder_.rfind(f + "/", 0) == 0;
     (*node)["selected"_key] = f == current_folder_;
     folder_targets_[wish_id_of(node)] = f;
+    // Dropping a Hierarchy row on a folder saves it as a prefab there
+    // (spec/24_prefabs/DESIGN.md section 7.3).
+    (*node)["drop_type"_key] = std::string{"HierarchyObject"};
     nodes[f] = node;
     node_children[f] = dynamic_ptr{key_t{0U}, {}};
   }
@@ -915,6 +922,8 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
              it != asset_targets_.end() && event_name == "clicked"_key) {
     if (gs.editor_manager)
       gs.editor_manager->select_asset(it->second.first, it->second.second);
+  } else if (auto it = folder_targets_.find(widget_id); it != folder_targets_.end() && event_name == "dropped"_key) {
+    create_prefab_from_drop(gs, it->second, payload);
   } else if (auto it = folder_targets_.find(widget_id); it != folder_targets_.end() && event_name == "clicked"_key) {
     current_folder_ = it->second;
     filter_.clear();
@@ -926,6 +935,30 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
     tile_size_ = payload.get_as<int32_t>("value"_key, tile_size_);
     resize_tiles();
   }
+}
+
+void asset_window::create_prefab_from_drop(context& gs, const std::string& folder, const dynamic& payload) {
+  if (!gs.editor_manager || !gs.scene_manager || payload.get_as<std::string>("type"_key, std::string{}) != "HierarchyObject")
+    return;
+  const std::string text = payload.get_as<std::string>("payload"_key, std::string{});
+  hash_t id = 0;
+  try {
+    id = static_cast<hash_t>(std::stoull(text));
+  } catch (const std::exception&) {
+    return;
+  }
+  const key_t scene_name = gs.editor_manager->active_scene();
+  auto sc = gs.scene_manager->find(scene_name);
+  object* obj = sc ? sc->find_object(key_t{id}) : nullptr;
+  if (!obj)
+    return;
+  const std::string path = unique_prefab_path(gs.resource_dir, folder, obj->get_as<std::string>("name"_key));
+  auto cmd = std::make_unique<create_prefab_command>(object_ref{scene_name, key_t{id}}, path, false);
+  auto* raw = cmd.get();
+  gs.editor_manager->execute(gs, std::move(cmd));
+  if (!raw->error().empty())
+    log_warning(kLogEditor, "cannot create prefab: " + raw->error());
+  refresh_from_disk(gs);
 }
 
 // ── registration ──────────────────────────────────────────────────────────────
