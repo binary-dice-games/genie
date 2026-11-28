@@ -201,30 +201,62 @@ TEST_F(SortOrderTest, DepthModeLeavesCellsUntouched) {
   EXPECT_EQ(genie::layer_sort_mode(*fresh), genie::sort_mode::Depth);
 }
 
-TEST_F(SortOrderTest, RankDepthStaysInsideRangeFrontNearest) {
-  (*lyr)["sort_depth_range"_key] = std::vector<float>{0.2f, 0.6f};
+TEST_F(SortOrderTest, RankDepthStrictlyDecreasesInDrawOrder) {
   for (int i = 0; i < 5; ++i)
     make("o" + std::to_string(i), 0.0f, float(i * 10));
+  auto hero = make("hero", 0.0f, 25.0f);
+  auto sword = make("sword", 0.0f, 0.0f, false);
+  hero->add_child("sword"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sword)});
+  lyr->link_objects();
+  lyr->mark_dirty(*hero);
   std::vector<genie::sort_rank> ranks;
-  sorted_names(&ranks);
-  ASSERT_EQ(ranks.size(), 5u);
+  ASSERT_EQ(sorted_names(&ranks).size(), 7u);
   float previous = 1.0f;
   for (const auto& r : ranks) {
-    const float d = genie::rank_depth(*lyr, r);
-    EXPECT_GT(d, 0.2f);
-    EXPECT_LT(d, 0.6f);
-    EXPECT_LT(d, previous) << "later (front) groups must be nearer";
+    const float d = genie::rank_depth(r);
+    EXPECT_GT(d, 0.0f);
+    EXPECT_LT(d, previous) << "later (front) items must be nearer";
     previous = d;
   }
 }
 
-TEST_F(SortOrderTest, SortDepthRangeClampedAndOrdered) {
-  (*lyr)["sort_depth_range"_key] = std::vector<float>{1.5f, -0.5f};
-  genie::vec2 r = lyr->sort_depth_range();
-  EXPECT_FLOAT_EQ(r.x, 0.0f);
-  EXPECT_FLOAT_EQ(r.y, 1.0f);
-  auto fresh = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
-  r = fresh->sort_depth_range();
-  EXPECT_FLOAT_EQ(r.x, 0.12f);
-  EXPECT_FLOAT_EQ(r.y, 0.80f);
+TEST_F(SortOrderTest, LayerDepthSlicesAreOrderedAndDisjoint) {
+  const int n = 4;
+  float previous_near = 2.0f;
+  for (int i = 0; i < n; ++i) {
+    genie::depth_slice slice = genie::layer_depth_slice(i, n);
+    EXPECT_GT(slice.size, 0.0f);
+    // Layer i's farthest depth is at most layer i-1's nearest.
+    EXPECT_LE(slice.near_depth + slice.size, previous_near + 1e-6f);
+    previous_near = slice.near_depth;
+  }
+  EXPECT_NEAR(genie::layer_depth_slice(0, n).map(1.0f), genie::kMaxSliceDepth, 1e-6f);
+  EXPECT_NEAR(genie::layer_depth_slice(n - 1, n).map(0.0f), 0.0f, 1e-6f);
+  // A back layer's nearest depth is behind a front layer's farthest.
+  EXPECT_GE(genie::layer_depth_slice(0, 2).map(0.0f), genie::layer_depth_slice(1, 2).map(1.0f) - 1e-6f);
+}
+
+TEST_F(SortOrderTest, DepthSliceMapClampsIntoSlice) {
+  genie::depth_slice slice = genie::layer_depth_slice(1, 3);
+  EXPECT_FLOAT_EQ(slice.map(-5.0f), slice.near_depth);
+  EXPECT_FLOAT_EQ(slice.map(7.0f), slice.near_depth + slice.size);
+  EXPECT_FLOAT_EQ(slice.map(std::nanf("")), slice.near_depth);
+  EXPECT_FLOAT_EQ(slice.map(0.5f), slice.near_depth + 0.5f * slice.size);
+}
+
+TEST_F(SortOrderTest, EmitterCellSortsAfterItsObjectsCells) {
+  auto fire = make("fire", 0.0f, 0.0f);
+  make("tree", 0.0f, 10.0f);
+  auto cells = lyr->query(genie::rect{{-1e5f, -1e5f}, {1e5f, 1e5f}});
+  cells.insert(cells.begin(), genie::mesh_cell_ref{fire.get(), genie::kEmitterCell});
+  std::vector<genie::sort_rank> ranks;
+  genie::sort_cells(*lyr, cells, &ranks);
+  ASSERT_EQ(cells.size(), 3u);
+  // The particles are an item of their own, just in front of the sprite.
+  EXPECT_EQ(ranks[1].item, ranks[0].item + 1);
+  EXPECT_LT(genie::rank_depth(ranks[1]), genie::rank_depth(ranks[0]));
+  EXPECT_EQ(cells[0].obj, fire.get());
+  EXPECT_NE(cells[0].cell_index, genie::kEmitterCell);
+  EXPECT_EQ(cells[1].obj, fire.get());
+  EXPECT_EQ(cells[1].cell_index, genie::kEmitterCell);
 }

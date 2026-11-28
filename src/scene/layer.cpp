@@ -210,17 +210,6 @@ vec2 layer::sort_axis() const {
   return {axis.x / len, axis.y / len};
 }
 
-vec2 layer::sort_depth_range() const {
-  vec2 range = read_vec2_or(cached_field(*this, sort_depth_range_field_, "sort_depth_range"_key), {0.12f, 0.80f});
-  if (!std::isfinite(range.x) || !std::isfinite(range.y))
-    return {0.12f, 0.80f};
-  float near_d = std::clamp(range.x, 0.0f, 1.0f);
-  float far_d = std::clamp(range.y, 0.0f, 1.0f);
-  if (near_d > far_d)
-    std::swap(near_d, far_d);
-  return {near_d, far_d};
-}
-
 vec2 layer::layer_to_view(vec2 point, vec2 camera) const {
   if (screen_space())
     return camera + point;
@@ -332,14 +321,6 @@ void register_layer() {
           attr<DisplayName>("Sort Axis"),
           attr<Description>("Axis for the \"Axis\" sort mode: a larger projection of the sort point on it "
                             "is drawn in front. (0, 1) is YSort; (1, 1) an isometric diamond."),
-          attr<Category>("Sorting")});
-  proto->addField(
-      "sort_depth_range"_rkey,
-      field{
-          std::vector<float>{0.12f, 0.80f},
-          attr<DisplayName>("Sort Depth Range"),
-          attr<Description>("Deferred rendering: the [near, far] depth range a sorted layer spreads its "
-                            "objects over, front-most nearest. Inside [0, 1]. Unused in Depth mode."),
           attr<Category>("Sorting")});
   // Register the mode names so the Inspector and saved scenes show them.
   (void)"Index"_rkey;

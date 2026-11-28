@@ -379,7 +379,6 @@ TEST_F(SceneSerializationTest, SortFieldsRoundTrip) {
   auto* game_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
   (*game_layer)["sort_mode"_key] = "Axis"_key;
   (*game_layer)["sort_axis"_key] = std::vector<float>{1.0f, 1.0f};
-  (*game_layer)["sort_depth_range"_key] = std::vector<float>{0.3f, 0.7f};
   auto* parent = dynamic_cast<genie::object*>(
       (*game_layer)["objects"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("parent"_key)->get());
   auto* pose = dynamic_cast<genie::pose_component*>(parent->find_component("PoseComponent"_key));
@@ -393,8 +392,6 @@ TEST_F(SceneSerializationTest, SortFieldsRoundTrip) {
   auto* loaded_layer = dynamic_cast<genie::layer*>(loaded_layers->findField<dynamic_ptr>("game"_key)->get());
   EXPECT_EQ(loaded_layer->sort_mode_key().id, "Axis"_key.id);
   EXPECT_NEAR(loaded_layer->sort_axis().x, 0.70710678f, 1e-5f);
-  EXPECT_FLOAT_EQ(loaded_layer->sort_depth_range().x, 0.3f);
-  EXPECT_FLOAT_EQ(loaded_layer->sort_depth_range().y, 0.7f);
   auto* loaded_parent = dynamic_cast<genie::object*>(
       (*loaded_layer)["objects"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("parent"_key)->get());
   auto* loaded_pose = dynamic_cast<genie::pose_component*>(loaded_parent->find_component("PoseComponent"_key));

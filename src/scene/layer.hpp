@@ -46,9 +46,6 @@ struct mesh_cell_ref {
  *    depth order (and Deferred's per-pixel depth test).
  *  - `"sort_axis"` (`vec2`, default `{0, 1}`) -- the axis `"Axis"` mode
  *    sorts along; a larger projection is in front.
- *  - `"sort_depth_range"` (`vec2` `{near, far}`, default `{0.12, 0.80}`) --
- *    Deferred only: the depth range a sorted layer's rank depths are
- *    spread over (DESIGN section 6.3).
  *  - `"order"` (`int32_t`, default `0`) -- depth-sort key read by the
  *    owning `scene`; layers render back-to-front by ascending `"order"`.
  *  - `"visible"` (`bool`, default `true`) -- toggles rendering of the whole
@@ -125,11 +122,6 @@ class layer : public bison::cloneable_dynamic<layer> {
   /// @brief `"sort_axis"` normalized; a zero, non-finite or malformed value
   ///        reads as `{0, 1}`.
   vec2 sort_axis() const;
-
-  /// @brief `"sort_depth_range"` as `{near, far}`, each clamped to `[0, 1]`
-  ///        and swapped if `near > far`; malformed reads as the default
-  ///        `{0.12, 0.80}`.
-  vec2 sort_depth_range() const;
 
   /// @brief Where layer point @p point appears on the reference plane for a
   ///        camera at @p camera: `camera + (point - camera) * s`, or
@@ -264,7 +256,6 @@ class layer : public bison::cloneable_dynamic<layer> {
   mutable bison::field* screen_space_field_ = nullptr;
   mutable bison::field* sort_mode_field_ = nullptr;
   mutable bison::field* sort_axis_field_ = nullptr;
-  mutable bison::field* sort_depth_range_field_ = nullptr;
 
   // One component_index_ entry: the component instance plus its owning
   // object, captured together at rebuild_component_index() time -- not

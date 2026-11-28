@@ -169,13 +169,18 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, std::vector<sort_
   int32_t group = -1;
   size_t group_begin = 0;
   auto close_group = [&](size_t end) {
-    // Number the distinct objects of items [group_begin, end).
+    // Number the distinct objects of items [group_begin, end); an
+    // emitter cell is an item of its own, so its particles get a depth
+    // just in front of their own object's sprite.
     int32_t item_index = -1;
     object* prev = nullptr;
+    bool prev_emitter = false;
     for (size_t j = group_begin; j < end; ++j) {
-      if (items[j].cell.obj != prev) {
+      const bool emitter = items[j].cell.cell_index == kEmitterCell;
+      if (items[j].cell.obj != prev || emitter != prev_emitter) {
         ++item_index;
         prev = items[j].cell.obj;
+        prev_emitter = emitter;
       }
       (*rank_out)[j].item = item_index;
     }
@@ -196,16 +201,29 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, std::vector<sort_
     r.group_count = group + 1;
 }
 
-float rank_depth(const layer& lyr, const sort_rank& rank) {
-  const vec2 range = lyr.sort_depth_range();
-  const float near_d = range.x;
-  const float far_d = range.y;
+float rank_depth(const sort_rank& rank) {
   const float groups = static_cast<float>(std::max(rank.group_count, 1));
-  const float slot = (far_d - near_d) / groups;
-  // Group 0 (drawn first, furthest back) gets the farthest slot.
-  const float slot_far = far_d - static_cast<float>(rank.group) * slot;
+  const float slot = 1.0f / groups;
+  // Group 0 (drawn first, furthest back) gets the farthest slot; within a
+  // slot the objects step nearer, never touching the slot's bounds.
+  const float slot_far = 1.0f - static_cast<float>(rank.group) * slot;
   const float step = slot / static_cast<float>(std::max(rank.item_count, 1) + 1);
   return slot_far - static_cast<float>(rank.item + 1) * step;
+}
+
+float depth_slice::map(float d) const {
+  if (!(d >= 0.0f)) // also catches NaN
+    d = 0.0f;
+  return near_depth + std::min(d, 1.0f) * size;
+}
+
+depth_slice layer_depth_slice(int32_t layer_index, int32_t layer_count) {
+  const float n = static_cast<float>(std::max(layer_count, 1));
+  const float i = static_cast<float>(std::clamp(layer_index, 0, std::max(layer_count, 1) - 1));
+  depth_slice slice;
+  slice.size = kMaxSliceDepth / n;
+  slice.near_depth = kMaxSliceDepth * (1.0f - (i + 1.0f) / n);
+  return slice;
 }
 
 } // namespace bdg::genie

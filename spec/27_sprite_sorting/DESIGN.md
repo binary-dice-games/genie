@@ -28,14 +28,15 @@ ways (screenshot of `scenes/camera.scene`, spec 26):
 
 In scope:
 
-- `layer` fields `"sort_mode"`, `"sort_axis"`, `"sort_depth_range"`
-  (section 3.1).
+- `layer` fields `"sort_mode"` and `"sort_axis"` (section 3.1).
 - `pose_component` fields `"sort_order"` and `"sort_offset"` (section 3.2).
 - Sorting groups: an object's subtree sorts as one unit (section 3.3).
 - One shared ordering implementation used by Forward drawing, Deferred
   depth, the transparent/particle passes and click-to-select (section 5).
-- Deferred: sorted layers get a per-item **rank depth** for the depth test,
-  separate from the lighting depth (section 6.3).
+- Deferred: every visible layer gets its own **depth slice**, so layer
+  order holds in Deferred exactly as in Forward; inside a sorted layer each
+  item gets a **rank depth** in its slice. Both affect only the depth test,
+  not the depth lighting reads (section 6.3).
 - Atlas image pivots: authored in the atlas `.meta`, baked into the
   `.atlas` manifest, read by `atlas_asset` (section 3.4).
 - `mesh_component` fields `"pivot"` and `"pivot_source"`, so a quad is
@@ -93,9 +94,8 @@ Source files owned or changed:
 |---|---|---|---|
 | `"sort_mode"` | key: `Index`, `Depth`, `YSort`, `Axis` | `Depth` | How the layer orders its groups (section 4). |
 | `"sort_axis"` | `vec2` | `{0, 1}` | Axis for `Axis` mode; a larger projection is nearer. Normalized on read; a zero vector falls back to `{0, 1}`. |
-| `"sort_depth_range"` | `vec2` `{near, far}` | `{0.12, 0.80}` | Deferred only: the depth range rank depths of this layer are spread over (section 6.3). The default is the spec 26 World band. |
 
-`sort_mode()`, `sort_axis()`, `sort_depth_range()` are cached accessors
+`sort_mode_key()` and `sort_axis()` are cached accessors
 (`component.hpp`'s "Hot field pointer cache" pattern, as `camera_distance()`
 in spec 25).
 
@@ -238,9 +238,10 @@ Per frame, per scene (edit and play mode):
 3. Each Viewport renders its scene. Per layer:
    `lyr.query(visible_rect)` returns the visible mesh cells; for a non-
    `Depth` layer `sort_cells(lyr, cells)` orders them (section 7.1).
-4. Forward appends quads in that order; Deferred assigns rank depths in
-   that order (section 6.3); the transparent pass orders particles by the
-   same keys.
+4. Forward appends quads in that order. Deferred maps every depth into
+   the layer's depth slice, and gives a sorted layer's items rank depths in
+   that order (section 6.3); particles take their emitter's place in the
+   order (section 6.4).
 5. Click-to-select gathers the cells under the cursor and asks the same
    order for the frontmost one.
 
@@ -263,59 +264,92 @@ Unity's Sorting Group and Godot's y-sort, and costs one key per group.
 Nested sorting (a child group re-entering the parent layer's sort) is left
 out until a case needs it.
 
-### 6.3 Deferred: rank depth, kept apart from lighting depth
+### 6.3 Deferred: per-layer depth slices and rank depth
 
-In Deferred, opaque overlap is decided by the depth test, not draw order,
-so sorting alone changes nothing there. For a non-`Depth` layer:
+**The problem.** Deferred draws every layer into one G-buffer pass with one
+depth buffer, and batches quads across layers (spec 07, "Draw-call
+batching"), so overlap is decided only by the depth test. Before this
+project, layer order was therefore *not* guaranteed in Deferred: a back
+layer with a smaller authored depth drew over a front layer, which Forward
+never does. Content kept layers apart only by convention (spec 26 section
+5.3's depth bands).
 
-- After `sort_cells()`, item `i` of `n` groups gets
-  `sort_depth = far - (i + 0.5) / n * (far - near)` from
-  `"sort_depth_range"` (front-most group nearest). Every cell of a group
-  shares its group's value, minus a tiny per-item step
-  (`(far - near) / n / (items_in_group + 1)`) so in-group order also
-  survives the depth test.
-- The geometry vertex gains a `sort_depth` float (`-1` = unset). The
-  built-in geometry fragment shader writes
-  `gl_FragDepth = sort_depth >= 0 ? sort_depth : base_depth + offset`.
-- The **depth colour target** (what lighting reads) still gets
-  `base_depth + offset`, so lights keep shading per-pixel relief and light
-  positions relative to sprites are unchanged.
+**Depth slices.** The renderer gives each visible layer, in layer order,
+its own slice of the depth range: with `n` visible layers, layer `i`
+(0 = drawn first, furthest back) gets
+`[kMaxDepth * (1 - (i + 1) / n), kMaxDepth * (1 - i / n)]`, where
+`kMaxDepth` is just below the depth clear value 1. All depths a layer
+writes or tests with are mapped into its slice, so any depth in a front
+layer is nearer than any depth in a back layer. The result is the same as
+clearing the depth buffer between layers, without losing cross-layer
+batching or the depth information the particle pass needs.
+
+**Inside a layer.**
+
+- `Depth` layer: the depth is today's `base_depth + offset` (the pose depth
+  plus the depth texture), clamped to `[0, 1]` and mapped into the slice.
+  Per-pixel interleaving inside the layer works as before.
+- Sorted layer (`Index`/`YSort`/`Axis`): after `sort_cells()`, each item
+  gets a **rank depth** (`rank_depth()`, section 7.1): the layer's `[0, 1]`
+  range is split into one slot per visible group, the front-most group
+  nearest, and the objects of a group step slightly nearer in draw order.
+  Rank depths are strictly monotonic in draw order, so the less-than depth
+  test gives exactly the sort order. One flat depth per sprite: a single
+  sprite does not self-occlude, and per-pixel interleaving between standing
+  sprites is what y-sorting replaces.
+
+**Mechanism.** The geometry vertex gains `depth_bias` and `depth_scale`.
+The geometry fragment shader writes
+`gl_FragDepth = depth_bias + depth_scale * clamp(base_depth + offset, 0, 1)`:
+a `Depth` layer passes its slice (`bias` = slice near, `scale` = slice
+size); a sorted layer passes the slice-mapped rank depth as `bias` and
+`scale = 0`. The **depth colour target** (what lighting reads as the
+surface z) still gets the unmapped `base_depth + offset`, so lighting looks
+exactly as before.
 
 Rejected alternatives:
 
-- *Map y to depth directly.* Needs a world y range per layer (today's
+- *Clear the depth buffer between layers.* Draws must then go layer by
+  layer, losing cross-layer batching, and the depth buffer ends up holding
+  only the last layer, so the particle pass cannot tell what is in front.
+- *Render and light each layer separately, then alpha-composite.* Fully
+  independent layers, and it enables per-layer lights; but one G-buffer and
+  lighting pass per layer, a lighting shader that outputs alpha and a
+  composite pass. Kept as future work (section 11); slices give the same
+  ordering now and do not block it.
+- *A per-layer authored `"sort_depth_range"`.* Still a hand-kept
+  convention that two layers can break by overlapping.
+- *Map y to depth directly.* Needs a world y range per layer (the demo's
   clamping bug) and cannot express `"sort_order"`.
-- *Keep per-pixel offsets in the depth test, scaled into the slot.* Depth
-  texture values have no known maximum, and per-pixel interleaving between
-  standing sprites is exactly what y-sorting replaces. A single sprite does
-  not self-occlude, so a flat depth per sprite loses nothing.
-- *Painter's algorithm with depth test `ALWAYS` for sorted layers.* Breaks
-  the transparent pass and particles, which depth-test against the
-  G-buffer.
-- *Bind the zero depth texture and feed rank depth as `base_depth`.* Needs
-  no shader change, but flattens lighting relief and moves sprites' lit
-  height.
+- *Depth test off inside sorted layers.* Same result as rank depth with the
+  normal test, but needs an "always" compare op on every backend (disabling
+  the test also disables depth writes in Vulkan and OpenGL), and particles
+  still need the written depth.
 
-Rank depths also take sorted layers out of spec 07's "depth must stay in
-`[0, 1]`" limit: `"sort_depth_range"` is validated inside `[0, 1]` once,
-and authored depths on a sorted layer feed only lighting.
+Slices also lift spec 07's "depth must stay in `[0, 1]`" limit from a
+global concern to a per-layer one: a `Depth` layer's out-of-range depth is
+clamped into its own slice instead of leaking into a neighbour.
 
 **Custom material shaders** replace the geometry fragment stage
 (spec 07 "Material shaders") and write `gl_FragDepth` themselves. Their
-contract gains the `v_sort_depth` input at the next free location, and they
-must apply the same rule; a shader that does not keeps today's per-pixel
-depth and can interleave on sorted layers (documented, not detected).
-`demo_tint.frag.glsl` is updated. `web_deferred` and `sdl3_gl` run only the
-built-in fragment shader for geometry, so they are covered by the built-in
-change.
+contract gains the `v_depth_bias`/`v_depth_scale` inputs, and they must
+apply the same rule; a shader that does not writes an unmapped depth that
+ignores layer order (documented, not detected). `demo_tint.frag.glsl` is
+updated. `web_deferred` and `sdl3_gl` run only the built-in fragment shader
+for geometry, so they are covered by the built-in change.
 
 ### 6.4 Particles and other per-object draws
 
-Particles of an emitter take the emitter object's group position: in
-Forward they are appended right after the group's last cell (existing
-per-particle back-to-front order kept inside); in Deferred's transparent
-pass their depth is the group's rank depth minus half a step, so they draw
-in front of their own emitter and behind the next group. Video meshes and
+On a sorted layer, each emitter object joins `sort_cells()` as an extra
+cell (index `kEmitterCell`) after its object's own mesh cells, so its
+particles take that place in the order: in Forward they are drawn there
+(existing per-particle back-to-front order kept inside); in Deferred their
+depth is that item's rank depth, mapped into the layer's slice, so they draw
+in front of their own emitter and behind the next item. On a `Depth` layer
+particles keep their emitter's pose depth, mapped into the slice. The
+particle fragment shader now writes this depth (`gl_FragDepth`): before,
+particles were drawn at clip z = 0 and their depth was used only for the CPU
+sort, so how far they were occluded depended on the backend. Video meshes and
 animated meshes are mesh cells and need nothing extra. The text overlay is
 a separate pass and stays unsorted (section 11).
 
@@ -373,59 +407,53 @@ offset is out of scope.
 ```cpp
 namespace bdg::genie {
 
-/// @brief A layer's "sort_mode".
 enum class sort_mode { Index, Depth, YSort, Axis };
+sort_mode layer_sort_mode(const layer& lyr);   // unknown key -> Depth
 
-/// @brief Total order of one sorting group within its layer
-///        (DESIGN section 4). Compared lexicographically.
+/// Total order of one sorting group, compared lexicographically.
 struct sort_key {
-  int32_t order = 0;   ///< pose "sort_order".
-  float primary = 0;   ///< axis projection, or hierarchy index for Index.
-  float secondary = 0; ///< sort point x (0 for Index).
-  uint64_t id = 0;     ///< object id: deterministic tie-break.
+  int32_t order = 0;    // root pose "sort_order"
+  float primary = 0;    // axis projection, or hierarchy index (Index)
+  float secondary = 0;  // sort point x (0 for Index)
+  uint64_t id = 0;      // root object id: deterministic tie-break
   auto operator<=>(const sort_key&) const = default;
 };
 
-/// @brief Where one sorted cell sits: its group's rank among the visible
-///        groups and its index among the visible items of that group.
-struct sort_rank {
-  int32_t group = 0;
-  int32_t group_count = 0;
-  int32_t item = 0;
-  int32_t item_count = 0;
-};
+/// A sorted cell's group rank among the visible groups, and its object's
+/// rank among the group's visible objects.
+struct sort_rank { int32_t group, group_count, item, item_count; };
 
-/// @brief The top-level object of @p obj's layer containing @p obj.
-object& group_root(object& obj);
+/// Cell index marking an emitter object's particles in sort_cells().
+inline constexpr uint16_t kEmitterCell = 0xFFFF;
 
-/// @brief Key of the group rooted at @p root under @p lyr's mode.
-///        Not meaningful for sort_mode::Depth.
-sort_key group_key(const layer& lyr, object& root);
+object& group_root(object& obj);   // top-level object containing obj
+vec2 sort_point(object& obj);      // world_transform().apply(sort_offset)
+sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index);
 
-/// @brief Stable-sorts @p cells into draw order (back to front) for
-///        @p lyr's mode: groups by group_key(), then within a group by
-///        child "sort_order", hierarchy order, cell index. A no-op for
-///        sort_mode::Depth (callers keep their own depth sort).
-/// @param rank_out  Optional: receives, per cell after sorting, its
-///        group's rank and its index within the group (Deferred rank
-///        depth, section 6.3).
+/// Draw order (back to front) for lyr's mode; no-op for Depth.
 void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells,
                 std::vector<sort_rank>* rank_out = nullptr);
 
-/// @brief Rank depth for item @p item of @p item_count in group @p rank of
-///        @p group_count, spread over @p lyr's "sort_depth_range".
-float rank_depth(const layer& lyr, int group, int group_count, int item, int item_count);
+/// Rank depth in [0, 1] (0 nearest), strictly monotonic in draw order.
+float rank_depth(const sort_rank& rank);
+
+/// One visible layer's share of the depth range (section 6.3).
+struct depth_slice {
+  float near_depth = 0, size = 1;
+  float map(float d) const;   // near_depth + clamp(d, 0, 1) * size
+};
+depth_slice layer_depth_slice(int32_t layer_index, int32_t layer_count);
 
 } // namespace bdg::genie
 ```
 
-`group_key()` reads each group root's pose once; `sort_cells()` computes
-keys once per group per call.
+`sort_cells()` computes one key per visible group and the in-group order
+only for groups that show more than their root.
 
 ### 7.2 Layer, pose, mesh, atlas
 
-- `layer`: `sort_mode() const`, `sort_axis() const` (normalized),
-  `sort_depth_range() const` (clamped to `[0, 1]`, `near <= far`).
+- `layer`: `sort_mode_key() const`, `sort_axis() const` (normalized; a
+  zero axis reads as `{0, 1}`).
 - `pose_component`: `sort_order() const`, `sort_offset() const`; the sort
   point is `sort_point(object&)` in `sort_order.hpp`.
 - `mesh_component`: `vec2 pivot() const` (effective),
@@ -448,8 +476,9 @@ prefab-overridable, editable in the Inspector, reachable from scripts
   of the input cell order.
 - Forward draw order, Deferred rank order and picking order are the same
   sequence for a sorted layer.
-- Rank depths of a sorted layer stay strictly inside its
-  `"sort_depth_range"`.
+- Every depth a layer writes or tests with lies inside its own depth
+  slice, and slices are ordered like the layers: in Deferred, a front
+  layer's pixel always wins over a back layer's.
 - An image's pivot, the mesh's effective pivot and `local_cell_rect()`
   agree after `sync_image_pivots()` for that frame.
 - `.atlas` manifests of atlases with no pivots are byte-identical to
@@ -477,13 +506,18 @@ prefab-overridable, editable in the Inspector, reachable from scripts
   layouts stay where they are); `world_depth()` is removed; the `World`
   layer is `YSort`; `Ground` stays `Depth`; `Canopy`/HUD layers use `Index`.
 - `mover.py`: `depth_from_y`, `y_min`/`y_max`, `feet_offset` removed.
-- spec 26 section 5.3's World band becomes the World layer's
-  `"sort_depth_range"`.
+- spec 26 section 5.3's depth bands no longer separate layers (slices do);
+  a sorted World layer ignores authored depths for ordering.
 - Each demo scene is re-baked and screenshotted in Forward and Deferred;
   physics/navigation demos are re-checked for collider placement
   (section 6.7).
 
 ## 11. Future work
+
+- **Per-layer lighting and compositing:** render and light each layer into
+  its own image and alpha-composite them in order. Enables lights that
+  target only some layers (Unity 2D's "Target Sorting Layers"), unlit HUD
+  layers and per-layer effects (section 6.3, rejected alternatives).
 
 - **Topological / isometric sorting:** order by footprint boxes when large
   objects span several tiles; needs footprint data and up to O(n^2) over

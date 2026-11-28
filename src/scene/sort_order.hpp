@@ -43,6 +43,13 @@ struct sort_rank {
   int32_t item_count = 0;
 };
 
+/// @brief Cell index of an emitter object's extra cell in `sort_cells()`:
+///        the renderer adds one `{emitter_object, kEmitterCell}` cell per
+///        particle emitter of a sorted layer, which sorts right after that
+///        object's own mesh cells, and draws the emitter's particles at its
+///        place (spec/27_sprite_sorting/DESIGN.md section 6.4).
+inline constexpr uint16_t kEmitterCell = 0xFFFF;
+
 /// @brief The top-level object of @p obj's layer whose subtree contains
 ///        @p obj (@p obj itself when it has no parent).
 object& group_root(object& obj);
@@ -74,11 +81,35 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index);
 void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, std::vector<sort_rank>* rank_out = nullptr);
 
 /**
- * @brief The Deferred rank depth of an item (DESIGN section 6.3): groups
- *        spread over @p lyr's `"sort_depth_range"` `{near, far}`, the
- *        front-most group nearest; items of one group step slightly nearer
- *        in draw order. Always strictly inside the range.
+ * @brief The layer-local Deferred rank depth of a sorted item (DESIGN
+ *        section 6.3), in `(0, 1)` with 0 nearest: one slot per visible
+ *        group, the front-most group nearest, and the objects of a group
+ *        stepping slightly nearer in draw order. Strictly decreasing in
+ *        draw order; map it into the layer's `depth_slice` before use.
  */
-float rank_depth(const layer& lyr, const sort_rank& rank);
+float rank_depth(const sort_rank& rank);
+
+/// @brief One visible layer's share of the Deferred depth range (DESIGN
+///        section 6.3). Layer depths in `[0, 1]` map into
+///        `[near_depth, near_depth + size]`.
+struct depth_slice {
+  float near_depth = 0.0f;
+  float size = 1.0f;
+  /// @brief @p d clamped to `[0, 1]` and mapped into this slice.
+  float map(float d) const;
+};
+
+/// @brief Largest depth any slice reaches: just below the depth buffer's
+///        clear value 1, so the farthest layer still passes a less-than
+///        test against an empty pixel.
+inline constexpr float kMaxSliceDepth = 0.999f;
+
+/**
+ * @brief The depth slice of visible layer @p layer_index (0 = drawn first,
+ *        furthest back) of @p layer_count: disjoint slices of
+ *        `[0, kMaxSliceDepth]`, later layers nearer, so a front layer's
+ *        pixel always wins the depth test against a back layer's.
+ */
+depth_slice layer_depth_slice(int32_t layer_index, int32_t layer_count);
 
 } // namespace bdg::genie

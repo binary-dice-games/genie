@@ -100,14 +100,14 @@ pivot every frame, in edit and play mode.
 `ImagePivotSync.MeshSourceIsLeftAlone`;
 `ImagePivotSync.UnresolvedAtlasKeepsLastPivot`.
 
-## Step 5: Sort fields and `sort_order` [done, deviated: the sort point is the free function `sort_point(object&)` in `sort_order.hpp`, not a `pose_component` method (a pose has no direct handle on its object's world transform); `layer_sort_mode()` parses the key; `Layer.SortDepthRangeClampedAndOrdered` lives in `test_sort_order.cpp`]
+## Step 5: Sort fields and `sort_order` [done, deviated: the sort point is the free function `sort_point(object&)` in `sort_order.hpp`, not a `pose_component` method (a pose has no direct handle on its object's world transform); `layer_sort_mode()` parses the key; `"sort_depth_range"` was implemented and then removed when step 7 changed to per-layer depth slices]
 
 **Goal:** layers and poses carry the sort fields, and `sort_cells()`
 produces the order of DESIGN 4 with groups (DESIGN 3.3).
 
 **Deliverables:**
-- `src/scene/layer.hpp/.cpp`: `"sort_mode"`, `"sort_axis"`,
-  `"sort_depth_range"` fields and cached, validated accessors
+- `src/scene/layer.hpp/.cpp`: `"sort_mode"`, `"sort_axis"` fields and
+  cached, validated accessors
   (DESIGN 3.1, 7.2); class doc comment replaces "no particular guaranteed
   order" with the sort-mode contract.
 - `src/scene/pose_component.hpp/.cpp`: `"sort_order"`, `"sort_offset"`,
@@ -129,7 +129,6 @@ in y is never drawn between them); `SortOrder.ChildrenOrderBySortOrderThenHierar
 `SortOrder.ZeroAxisFallsBackToY`; `SortOrder.IndexModeFollowsObjectsOrder`;
 `SortOrder.DepthModeLeavesCellsUntouched`;
 `SortOrder.RankDepthStaysInsideRangeFrontNearest`;
-`Layer.SortDepthRangeClampedAndOrdered`;
 `SceneSerialization.SortFieldsRoundTrip`;
 `SceneSerialization.LegacyLayerLoadsInDepthMode`.
 
@@ -156,36 +155,45 @@ overlapping sprites swaps when one walks past the other);
 new fields set); `RenderViewportTest.ParticlesDrawWithTheirEmitterGroup`;
 `RenderViewportTest.PickSelectsFrontmostByYSort`.
 
-## Step 7: Deferred rank depth
+## Step 7: Deferred per-layer depth slices
 
-**Goal:** in Deferred, sorted layers resolve overlap by rank depth with
-the same result as Forward, while lighting still reads per-pixel depth.
+**Goal:** in Deferred, layers keep their order like in Forward (each
+visible layer owns a depth slice), and sorted layers resolve overlap by
+rank depth inside their slice, while lighting still reads the unmapped
+per-pixel depth (DESIGN 6.3, 6.4).
 
 **Deliverables:**
-- Geometry vertex gains `sort_depth` (`-1` = unset) on all three backends:
+- `src/scene/sort_order.hpp/.cpp`: `depth_slice`, `layer_depth_slice()`;
+  `rank_depth()` returns a layer-local `[0, 1]` depth.
+- Geometry vertex gains `depth_bias`, `depth_scale` on all three backends:
   `src/imgui/shaders/geometry.{vert,frag}.glsl` (SPIR-V, `sdl3_gpu`),
   `src/render/gl_gbuffer_shaders.hpp` (`sdl3_gl`, desktop and ES 3.0),
-  `src/render/web_gbuffer_shaders.hpp` and
-  `src/render/web_gbuffer_protocol.hpp/.cpp`
-  (`gbuffer_geometry_vertex`, `web_deferred`, plus its JS decoder if the
-  vertex layout is spelled out there), and each backend's pipeline vertex
-  attributes. Fragment depth rule and unchanged depth colour target per
-  DESIGN 6.3.
-- `render_viewport_deferred()`: for a non-`Depth` layer, `sort_cells()`
-  with `rank_out`, `rank_depth()` per cell into the vertex; transparent
-  particles of a sorted layer get their group's rank depth minus half a
-  step and are CPU-ordered by the same keys.
-- `projects/demo/assets/shaders/demo_tint.frag.glsl`: adopt `v_sort_depth`.
-- `spec/07_rendering/DESIGN.md`: vertex format, "Geometry pass", the
-  material-shader contract and the depth `[0, 1]` limit note updated.
+  `src/render/web_gbuffer_shaders.hpp`, `resources/embedded/web_deferred/client.js`
+  and `src/render/web_gbuffer_protocol.hpp/.cpp` (`gbuffer_geometry_vertex`,
+  `web_deferred`). Fragment depth
+  `bias + scale * clamp(base + offset, 0, 1)`; depth colour target unchanged.
+- Particle vertex/fragment shaders (all three backends) write the vertex
+  depth as `gl_FragDepth`.
+- `render_viewport_deferred()`: per visible layer, its slice; `Depth`
+  layers pass the slice as bias/scale; sorted layers `sort_cells()` with
+  `rank_out` (emitters joining as `kEmitterCell` cells) and pass the
+  slice-mapped `rank_depth()` with scale 0; particle depths are mapped the
+  same way.
+- `projects/demo/assets/shaders/demo_tint.frag.glsl`: adopt the bias/scale
+  inputs.
+- `spec/07_rendering/DESIGN.md`: vertex format, "Geometry pass",
+  "Draw-call batching" (layer order now holds), the material-shader
+  contract and the depth `[0, 1]` limit note updated.
 
-**Tests (`test_genie_ui_renderer_deferred.cpp`, web protocol tests):**
-`RenderViewportDeferredTest.SortedLayerVerticesCarryRankDepth` (front
-group nearest, all inside `"sort_depth_range"`);
-`RenderViewportDeferredTest.DepthLayerVerticesHaveNoSortDepth`;
-`RenderViewportDeferredTest.ForwardAndDeferredAgreeOnOrder` (same scene,
-the per-group order from Forward's draw list equals Deferred's rank
-order); `WebGbufferProtocol.GeometryVertexRoundTripsSortDepth`. A
+**Tests (`test_sort_order.cpp`, `test_genie_ui_renderer_deferred.cpp`,
+web protocol tests):** `SortOrder.LayerDepthSlicesAreOrderedAndDisjoint`;
+`SortOrder.DepthSliceMapClampsIntoSlice`;
+`SortOrder.RankDepthStrictlyDecreasesInDrawOrder`;
+`RenderViewportDeferredTest.BackLayerWithSmallerDepthStaysBehind` (a back
+layer's quad with depth 0.1 maps farther than a front layer's with 0.9);
+`RenderViewportDeferredTest.SortedLayerVerticesCarryRankDepth`;
+`RenderViewportDeferredTest.ForwardAndDeferredAgreeOnOrder`;
+`WebGbufferProtocol.GeometryVertexRoundTripsDepthBiasAndScale`. A
 screenshot check on `sdl3_gl` (offscreen) of two overlapping trees whose
 depth textures used to interleave: no interleaved pixels in the overlap.
 
@@ -216,8 +224,7 @@ depth-from-y left, and look the same apart from fixed overlaps.
 - `tools/demo_content/scenes/genie_scene.py`: `pivot_source: Image` for
   standing images and animations; placement converted from centres to
   feet; `world_depth()` removed; `demo_frame()` makes `World` a `YSort`
-  layer with the World band as `"sort_depth_range"`, `Ground` stays
-  `Depth`; overhead/HUD layers `Index`. Scene scripts that pass `depth=`
+  layer, `Ground` stays `Depth`; overhead/HUD layers `Index`. Scene scripts that pass `depth=`
   for world props drop it.
 - `projects/demo/assets/scripts/common/mover.py`: remove `depth_from_y`,
   `y_min`, `y_max`, `feet_offset` and the depth write.
@@ -239,8 +246,8 @@ blocked by walls and crates, paths still reachable (DESIGN 6.7).
 - `spec/04_scene_graph/DESIGN.md`: layer sort fields, pose sort fields,
   mesh pivot, sorting groups (link to this project).
 - `spec/13_asset_toolchains/DESIGN.md`: atlas pivots in `.meta`/manifest.
-- `spec/26_genie_app_and_demos/DESIGN.md` section 5.3: World band is the
-  World layer's `"sort_depth_range"`; content no longer authors World
+- `spec/26_genie_app_and_demos/DESIGN.md` section 5.3: layers are kept
+  apart by depth slices, not bands; content no longer authors World
   depths.
 - `docs/demo_content.md`: how to set a pivot for new art.
 - `README.md`: one paragraph on sorting and pivots linking here.
