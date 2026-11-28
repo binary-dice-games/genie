@@ -71,8 +71,13 @@ class demo_client : public genie::client {
   /// @brief Lookup name the demo scene is registered under (`"Demo"`).
   static constexpr const char* kSceneName = "Demo";
 
-  /// @brief Number of objects the demo scene's single layer holds.
+  /// @brief Number of objects the demo scene holds, across all its layers.
   static size_t object_count();
+
+  /// @brief Number of layers in the demo scene: the gameplay layer "L" plus
+  ///        the parallax "Far"/"Near" layers and the screen-space "Hud"
+  ///        layer (spec/25_camera_parallax/DESIGN.md).
+  static size_t layer_count();
 
  protected:
   void on_session() override;

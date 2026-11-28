@@ -1131,3 +1131,35 @@ TEST_F(InspectorWindowTest, DroppingAnAtlasImageOntoTheMaterialsImageFieldGoesTh
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
   EXPECT_EQ((*material)["image"_key].as<std::string>(), "");
 }
+
+// ── Layer section (spec/25_camera_parallax/PLAN.md step 6) ──────────────────
+
+TEST_F(InspectorWindowTest, ShowsLayerFieldsForSelectedLayer) {
+  ctx_->editor_manager->select_layer("Demo"_key, "L"_key);
+  pump();
+
+  EXPECT_EQ(header_text().rfind("Layer  |  ", 0), 0u) << header_text();
+  auto fields = find_element("vbox.sections.layer.fields");
+  ASSERT_TRUE(fields);
+  EXPECT_TRUE(find_table_value_widget(fields, "Camera Distance"));
+  EXPECT_TRUE(find_table_value_widget(fields, "Screen Space"));
+  EXPECT_TRUE(find_table_value_widget(fields, "Order"));
+  EXPECT_FALSE(find_table_value_widget(fields, "Objects")) << "structural, shown by the Hierarchy";
+}
+
+TEST_F(InspectorWindowTest, EditingCameraDistanceRecordsUndoableCommand) {
+  ctx_->editor_manager->select_layer("Demo"_key, "L"_key);
+  pump();
+  auto field = find_table_value_widget(find_element("vbox.sections.layer.fields"), "Camera Distance");
+  ASSERT_TRUE(field);
+
+  dynamic payload;
+  payload["value"_key] = 2.5f;
+  fire_on(field, "changed"_key, std::move(payload));
+
+  genie::layer* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
+  ASSERT_NE(lyr, nullptr);
+  EXPECT_FLOAT_EQ(lyr->camera_distance(), 2.5f);
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_FLOAT_EQ(lyr->camera_distance(), 1.0f);
+}

@@ -310,6 +310,18 @@ class GizmoTest : public test::GenieSessionTest {
     return id;
   }
 
+  // The scene's one layer ("L") -- parallax tests set its
+  // "camera_distance"/"screen_space" (spec/25_camera_parallax/PLAN.md).
+  genie::layer& scene_layer() {
+    auto sc = ctx_->scene_manager->find("GizmoScene"_key);
+    genie::layer* lyr = nullptr;
+    sc->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
+      if (!lyr)
+        lyr = &l;
+    });
+    return *lyr;
+  }
+
   ImGuiContext* imgui_ctx_ = nullptr;
   mock_scene_renderer renderer_;
   std::shared_ptr<wish::ui_element> vp_;
@@ -789,4 +801,117 @@ TEST_F(GizmoTest, MaterialTintAlphaMultipliesIntoTheAlphaTest) {
   auto sel = ctx_->editor_manager->current_selection();
   ASSERT_TRUE(sel.has_value());
   EXPECT_EQ(sel->object_id.id, object_id_.id); // unchanged -- tint made it transparent
+}
+
+// ── Camera parallax (spec/25_camera_parallax/PLAN.md steps 5 and 7) ─────────
+//
+// The scene's one layer is put at camera distance 2 (drawn at half scale
+// around the camera centre): mouse motion converts into that layer's units,
+// so a pixel is two layer units.
+
+TEST_F(GizmoTest, MoveOnFarLayerConvertsMouseDeltaToLayerUnits) {
+  scene_layer()["camera_distance"_key] = 2.0f;
+  select_object();
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true);
+  frame(local_to_screen(kPivotX + 30.0f, kPivotY + 10.0f), /*left_down=*/true);
+  EXPECT_NEAR(pose_position().x, 60.0f, 0.01f);
+  EXPECT_NEAR(pose_position().y, 20.0f, 0.01f);
+  frame(local_to_screen(kPivotX + 30.0f, kPivotY + 10.0f), /*left_down=*/false);
+}
+
+TEST_F(GizmoTest, SnapOnFarLayerSnapsToLayerGrid) {
+  scene_layer()["camera_distance"_key] = 2.0f;
+  select_object();
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true);
+  // 18 px = 36 layer units -> snaps to the layer grid's 50, not to 0 (which
+  // snapping 18 reference-plane units would give).
+  frame(local_to_screen(kPivotX + 18.0f, kPivotY), /*left_down=*/true, false, /*ctrl=*/true);
+  EXPECT_NEAR(pose_position().x, kGridSize, 0.01f);
+  EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
+  frame(local_to_screen(kPivotX + 18.0f, kPivotY), /*left_down=*/false, false, /*ctrl=*/true);
+}
+
+TEST_F(GizmoTest, HandleSizeConstantInPixelsOnFarLayer) {
+  scene_layer()["camera_distance"_key] = 2.0f;
+  select_object();
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  // The X-arm tip is still kArmLen pixels from the pivot.
+  frame(local_to_screen(kPivotX + kArmLen, kPivotY), false);
+  frame(local_to_screen(kPivotX + kArmLen, kPivotY), /*left_down=*/true);
+  frame(local_to_screen(kPivotX + kArmLen + 20.0f, kPivotY + 20.0f), /*left_down=*/true);
+  EXPECT_NEAR(pose_position().x, 40.0f, 0.01f);
+  EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
+  frame(local_to_screen(kPivotX + kArmLen + 20.0f, kPivotY + 20.0f), /*left_down=*/false);
+}
+
+TEST_F(GizmoTest, ClickSelectsObjectOnFarLayerWhereItAppears) {
+  scene_layer()["camera_distance"_key] = 2.0f;
+  // At layer x=100: drawn at 100 + 100 * 0.5 = 150 px, not at 200.
+  bison::key_t far_id = add_object_with_mesh("Far", 100.0f, 0.0f);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(150.0f, 100.0f), false);
+  frame(local_to_screen(150.0f, 100.0f), /*left_down=*/true);
+  frame(local_to_screen(150.0f, 100.0f), /*left_down=*/false);
+
+  auto selection = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(selection.has_value());
+  EXPECT_EQ(selection->object_id.id, far_id.id);
+}
+
+TEST_F(GizmoTest, ClickSelectsObjectOnScreenSpaceLayer) {
+  scene_layer()["screen_space"_key] = true;
+  // The camera is far away, but a screen-space layer ignores it: object A
+  // (layer origin) stays at the viewport centre.
+  genie::vec2_field_view camera_position_view((*vp_)["camera_position"_key]);
+  camera_position_view = genie::vec2{300.0f, -200.0f};
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/false);
+
+  auto selection = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(selection.has_value());
+  EXPECT_EQ(selection->object_id.id, object_id_.id);
+}
+
+TEST_F(GizmoTest, PanKeepsActiveLayerUnderCursor) {
+  // The only layer is the active one: dragging 20 px moves its content 20 px,
+  // i.e. the camera by 40 reference units.
+  scene_layer()["camera_distance"_key] = 2.0f;
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(50.0f, 50.0f), false);
+  frame(local_to_screen(50.0f, 50.0f), /*left_down=*/true);
+  frame(local_to_screen(70.0f, 60.0f), /*left_down=*/true);
+  frame(local_to_screen(70.0f, 60.0f), /*left_down=*/false);
+
+  genie::vec2 camera_position = vp_camera_position();
+  EXPECT_NEAR(camera_position.x, -40.0f, 0.01f);
+  EXPECT_NEAR(camera_position.y, -20.0f, 0.01f);
+}
+
+TEST_F(GizmoTest, WheelZoomKeepsActiveLayerPointUnderCursor) {
+  scene_layer()["camera_distance"_key] = 2.0f;
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(150.0f, 100.0f), false);
+  // 50 px right of the centre on a half-scale layer: layer point x = 100.
+  ImGui::GetIO().AddMouseWheelEvent(0.0f, 1.0f);
+  frame(local_to_screen(150.0f, 100.0f), false);
+
+  const float zoom = vp_->get_as<float>("camera_zoom"_key, 1.0f);
+  ASSERT_GT(zoom, 1.0f);
+  genie::vec2 camera_position = vp_camera_position();
+  // Layer point 100 is still drawn 50 px right of the centre.
+  EXPECT_NEAR((100.0f - camera_position.x) * zoom * 0.5f, 50.0f, 0.01f);
 }

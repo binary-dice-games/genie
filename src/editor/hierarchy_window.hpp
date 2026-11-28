@@ -80,6 +80,8 @@ class hierarchy_window : public wish::form {
   ///        enough addressing to act on it without re-walking the scene.
   struct hierarchy_row {
     bool is_layer = false;
+    /// Layer rows only: parallax summary shown in the label (e.g. "x0.5").
+    std::string parallax;
     /// This row's own layer key if `is_layer`; otherwise the owning layer's.
     bison::key_t layer_key;
     /// Collection key this row occupies in its immediate parent.

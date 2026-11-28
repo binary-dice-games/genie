@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdio>
+#include <string>
 #include <utility>
 
 namespace bdg::genie {
@@ -33,6 +35,19 @@ using namespace bdg::bison;
 namespace wish = bdg::wish;
 
 namespace {
+
+/// @brief Short parallax summary for a layer row: `"x0.5"` for a layer at
+///        distance 2, `"screen"` for a screen-space layer, empty at distance 1.
+std::string parallax_label(const layer& lyr) {
+  if (lyr.screen_space())
+    return "screen";
+  const float d = lyr.camera_distance();
+  if (d == 1.0f)
+    return {};
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "x%g", static_cast<double>(1.0f / d));
+  return buf;
+}
 
 // wish drag_type/drop_type tag for reparenting by dragging tree nodes.
 constexpr const char* kRowDragType = "HierarchyObject";
@@ -229,6 +244,7 @@ void hierarchy_window::refresh_from_scene(context& gs) {
       layer_row.has_children = !top_objects.empty();
       auto layer_name = lookup_registered_key_name(layer_key.id);
       layer_row.name = layer_name ? *layer_name : ("Layer #" + std::to_string(layer_key.id));
+      layer_row.parallax = parallax_label(lyr);
       layer_row.icon = genie_icon("layers");
       rows.push_back(std::move(layer_row));
 
@@ -392,6 +408,13 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
   const std::string base = internal_root_key_ + ".vbox.tree";
   const auto show = filter_mask();
   const bool filtering = !filter_.empty();
+  // Active and selected layer (spec/25_camera_parallax/DESIGN.md 3.3).
+  std::optional<key_t> active_layer;
+  std::optional<std::pair<key_t, key_t>> selected_layer;
+  if (gs.editor_manager) {
+    active_layer = gs.editor_manager->active_layer(gs, scene_name_);
+    selected_layer = gs.editor_manager->selected_layer();
+  }
 
   // Scene root node: a non-addressable header holding the layers.
   auto root = tree_elements_.stamp(c, gs, "TreeNode"_key, base + ".scene");
@@ -432,7 +455,16 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     // drag survives the rebuild.
     node["__path__"_key] = path;
     row.node = node;
-    node["label"_key] = row.name.empty() ? std::string{"(unnamed)"} : row.name;
+    std::string label = row.name.empty() ? std::string{"(unnamed)"} : row.name;
+    if (row.is_layer) {
+      // "Far  [x0.5, active]": parallax info and the active-layer marker.
+      std::string info = row.parallax;
+      if (active_layer && active_layer->id == row.layer_key.id)
+        info += info.empty() ? "active" : ", active";
+      if (!info.empty())
+        label += "  [" + info + "]";
+    }
+    node["label"_key] = label;
     node["icon"_key] = row.icon;
     node["open_on_arrow"_key] = true;
     node["double_click_toggles"_key] = false;
@@ -440,7 +472,9 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     key_t own = row.is_layer ? row.layer_key : row.target->object_id;
     node["open"_key] = filtering || !collapsed_.count(own);
     node["selected"_key] =
-        row.target && std::find(selected.begin(), selected.end(), *row.target) != selected.end();
+        row.is_layer ? (selected_layer && selected_layer->first.id == scene_name_.id &&
+                           selected_layer->second.id == row.layer_key.id)
+                     : (row.target && std::find(selected.begin(), selected.end(), *row.target) != selected.end());
     // Every node is a drop target (onto an object: nest under it; onto a
     // layer: make top-level); only objects are drag sources.
     node["drop_type"_key] = std::string{kRowDragType};
@@ -549,8 +583,15 @@ void hierarchy_window::select_row(context& gs, int32_t idx, bool ctrl, bool shif
   if (idx < 0 || static_cast<size_t>(idx) >= rows_.size() || !gs.editor_manager)
     return;
   const auto& row = rows_[static_cast<size_t>(idx)];
+  if (row.is_layer) {
+    // A layer row selects the layer (Inspector) and makes it active
+    // (spec/25_camera_parallax/DESIGN.md section 3.3).
+    gs.editor_manager->select_layer(scene_name_, row.layer_key);
+    last_selected_row_ = -1;
+    return;
+  }
   if (!row.target)
-    return; // layer rows aren't selectable objects
+    return;
 
   if (shift && last_selected_row_ >= 0 && static_cast<size_t>(last_selected_row_) < rows_.size()) {
     int32_t lo = std::min(last_selected_row_, idx);
@@ -679,12 +720,10 @@ void hierarchy_window::create_object(context& gs, size_t choice, std::optional<i
     }
   }
   if (parent_layer.id == 0U) {
-    // Nothing selected: the scene's first layer.
-    for (const auto& r : rows_)
-      if (r.is_layer) {
-        parent_layer = r.layer_key;
-        break;
-      }
+    // Nothing selected: the active layer (spec/25_camera_parallax/DESIGN.md
+    // section 3.3), which falls back to the scene's first layer.
+    if (auto active = gs.editor_manager->active_layer(gs, scene_name_))
+      parent_layer = *active;
     if (parent_layer.id == 0U)
       return; // no layer to create into
   }

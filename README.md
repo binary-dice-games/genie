@@ -343,6 +343,13 @@ override a value; overrides can be applied or reverted, prefabs nest, and a
 prefab can be edited in isolation. See [docs/prefabs.md](docs/prefabs.md) and
 [spec/24_prefabs/DESIGN.md](spec/24_prefabs/DESIGN.md).
 
+Iteration 31 adds **camera parallax**: each layer has a `"camera_distance"`
+(1 = the gameplay plane) and is drawn scaled by `1 / distance` around the
+camera, so farther layers move less and look smaller, in the editor and in
+game; `"screen_space"` layers ignore the camera. The editor grid, snapping,
+gizmo, picking and pan/zoom follow the active layer (selected in the
+Hierarchy). See [spec/25_camera_parallax/DESIGN.md](spec/25_camera_parallax/DESIGN.md).
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.

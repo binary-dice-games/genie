@@ -20,6 +20,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
@@ -891,6 +892,118 @@ TEST_F(RenderViewportDeferredTest, TextOverlayRendersUnderBothForwardAndDeferred
     vtx_deferred = ImGui::GetWindowDrawList()->VtxBuffer.Size;
   });
   EXPECT_GT(vtx_deferred - vtx_before, 4);
+
+  sa.stop();
+}
+
+// ── Camera parallax (spec/25_camera_parallax/PLAN.md step 4) ────────────────
+
+namespace {
+
+genie::layer& deferred_scene_layer(genie::context& gs) {
+  auto sc = gs.scene_manager->find("DeferredTestScene"_key);
+  genie::layer* lyr = nullptr;
+  sc->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
+    if (!lyr)
+      lyr = &l;
+  });
+  return *lyr;
+}
+
+std::vector<captured_geometry_vertex> geometry_vertices(const mock_deferred_renderer& renderer) {
+  std::vector<captured_geometry_vertex> out;
+  for (const auto& draw : renderer.draws) {
+    if (draw.pass_index != 0)
+      continue;
+    size_t count = draw.vertex_bytes.size() / sizeof(captured_geometry_vertex);
+    size_t start = out.size();
+    out.resize(start + count);
+    std::memcpy(out.data() + start, draw.vertex_bytes.data(), count * sizeof(captured_geometry_vertex));
+  }
+  return out;
+}
+
+captured_lighting_uniforms lighting_uniforms(const mock_deferred_renderer& renderer) {
+  captured_lighting_uniforms uniforms{};
+  for (const auto& draw : renderer.draws) {
+    if (draw.pass_index == 1 && draw.uniform_bytes.size() == sizeof(uniforms))
+      std::memcpy(&uniforms, draw.uniform_bytes.data(), sizeof(uniforms));
+  }
+  return uniforms;
+}
+
+void set_camera(wish::ui_element& vp, float x, float y) {
+  genie::vec2_field_view camera_position_view(vp["camera_position"_key]);
+  camera_position_view = genie::vec2{x, y};
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, FarLayerGeometryVerticesUseLayerView) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  deferred_scene_layer(*gs)["camera_distance"_key] = 2.0f;
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  // Two 10x10 quads at the origin, drawn at half size: 5 px of a 200 px
+  // viewport -> clip x in [-0.025, 0.025].
+  auto verts = geometry_vertices(renderer);
+  ASSERT_EQ(verts.size(), 8u);
+  for (const auto& v : verts) {
+    EXPECT_NEAR(std::abs(v.x), 0.025f, 1e-4f);
+    EXPECT_NEAR(std::abs(v.y), 0.025f, 1e-4f);
+  }
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, LightOnFarLayerIsProjectedToReferencePlane) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  deferred_scene_layer(*gs)["camera_distance"_key] = 2.0f;
+
+  auto vp = make_deferred_viewport();
+  set_camera(*vp, 10.0f, 0.0f);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto uniforms = lighting_uniforms(renderer);
+  ASSERT_EQ(uniforms.light_count, 1);
+  // Layer point (30, 40), camera (10, 0), scale 0.5 -> (20, 20); range halves.
+  EXPECT_NEAR(uniforms.lights[0].pos_x, 20.0f, 0.01f);
+  EXPECT_NEAR(uniforms.lights[0].pos_y, 20.0f, 0.01f);
+  EXPECT_NEAR(uniforms.lights[0].range, 61.5f, 0.01f);
+  // The lighting pass still reconstructs with the base camera.
+  EXPECT_NEAR(uniforms.camera_x, 10.0f, 0.01f);
+  EXPECT_NEAR(uniforms.camera_zoom, 1.0f, 0.01f);
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, LightOnScreenSpaceLayerFollowsTheCamera) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  deferred_scene_layer(*gs)["screen_space"_key] = true;
+
+  auto vp = make_deferred_viewport();
+  set_camera(*vp, 10.0f, -5.0f);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto uniforms = lighting_uniforms(renderer);
+  ASSERT_EQ(uniforms.light_count, 1);
+  EXPECT_NEAR(uniforms.lights[0].pos_x, 40.0f, 0.01f);
+  EXPECT_NEAR(uniforms.lights[0].pos_y, 35.0f, 0.01f);
+  EXPECT_NEAR(uniforms.lights[0].range, 123.0f, 0.01f);
 
   sa.stop();
 }
