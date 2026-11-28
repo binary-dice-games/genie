@@ -54,6 +54,14 @@ Review sheets: `python3 tools/demo_content/contact_sheet.py <atlas> out.png`.
   budget at the top (a character in front of a trunk also covers the
   canopy); ground uses relief. Budgets: ground 0.05, world 0.10, fx/items/UI
   0. Scenes place objects in the depth bands of DESIGN section 5.3.
+- **Pivots and sorting.** Standing sprites (props, characters, enemies) get
+  a feet pivot in their atlas `.meta` (`pivot_px = [w/2, h - 4]`, from
+  `write_atlas_meta(..., feet=...)` in the atlas module), so their object
+  origin is their feet and the World layer's `YSort` orders them correctly.
+  Scene scripts still pass sprite centres; `genie_scene.image()`/`anim()`
+  move the origin to the pivot. A flame or fire drawn over a prop passes
+  `sort_y=gs.feet_y(...) + 1`; flat images go in `FLAT`. See
+  spec/27_sprite_sorting.
 - **Emissive.** Glowing parts are separate sprites (flames, crystals, wisps,
   UI): give their object `emissive` 1. Particles are always unlit.
 - **Lights.** A point light's pose depth is its height: 40-80 shows
@@ -67,7 +75,9 @@ Review sheets: `python3 tools/demo_content/contact_sheet.py <atlas> out.png`.
    lines; each takes a palette ramp and a shade, and gives the pixels an
    analytic height the normal map is derived from).
 2. Save it from the module's `build()` with `Canvas.save()` (use
-   `frame_name()` for animation frames) and an appropriate depth mode.
+   `frame_name()` for animation frames) and an appropriate depth mode. If it
+   stands on the ground, add its base name to the `feet` list passed to
+   `write_atlas_meta()`.
 3. Regenerate the atlas, check the contact sheet, run
    `ctest -R DemoContent` (channel sizes, normals, depth budgets, frame
    numbering) and commit the PNGs.

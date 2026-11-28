@@ -25,7 +25,7 @@
       {
         "class": "PoseComponent",
         "fields": {
-          "depth": 0.800000011920929,
+          "depth": 0.5,
           "position": [
             -1000.0,
             -1000.0
@@ -36,6 +36,6 @@
     "fields": {
       "name": "CoinTemplate"
     },
-    "node": "#84262bc5"
+    "node": "#fe1900ac"
   }
 }

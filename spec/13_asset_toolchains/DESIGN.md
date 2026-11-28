@@ -316,6 +316,16 @@ into the file format):
 }
 ```
 
+### Pivots
+
+The atlas `.meta` may set `"default_pivot"` and `"pivots"` (entries
+`{"image", "pivot" | "pivot_px"}` matching a logical image, an animation or
+a base name; most specific wins). Each image with a non-centre pivot gets
+`"pivot": [x, y]` (normalized, +y down) in the manifest, read into
+`atlas_image_entry::pivot`. Unknown images, duplicate entries and malformed
+values fail the bake. See
+[spec/27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md) section 3.4.
+
 ## CLI & CMake integration
 
 `genie_asset_processor` (`tools/asset_processor/main.cpp`, gflags-based like

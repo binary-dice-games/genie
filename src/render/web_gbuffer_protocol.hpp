@@ -48,13 +48,18 @@ enum class web_gbuffer_msg_type : uint8_t {
 };
 
 /// @brief One vertex of the deferred geometry pass: clip-space (NDC)
-///        position, texture uv, this quad's base depth and emissive -- mirrors
-///        genie_ui_renderer.cpp's `geometry_vertex` field-for-field.
+///        position, texture uv, this quad's base depth and emissive, and the
+///        depth-test bias/scale (spec/27_sprite_sorting/DESIGN.md section
+///        6.3) -- mirrors genie_ui_renderer.cpp's `geometry_vertex`
+///        field-for-field.
 struct gbuffer_geometry_vertex {
   float x = 0.0f, y = 0.0f;
   float u = 0.0f, v = 0.0f, depth = 0.0f;
   float emissive = 0.0f; ///< 0 = fully lit, 1 = unlit albedo (material/animated mesh "emissive").
+  float depth_bias = 0.0f;  ///< Depth-test value = bias + scale * clamp(depth + offset, 0, 1).
+  float depth_scale = 1.0f;
 };
+static_assert(sizeof(gbuffer_geometry_vertex) == 8 * sizeof(float), "keep in step with client.js's geometry STRIDE");
 
 /// @brief One vertex of the deferred lighting pass's full-screen quad --
 ///        mirrors genie_ui_renderer.cpp's `fullscreen_vertex` field-for-field.
@@ -103,9 +108,10 @@ struct gbuffer_lighting_draw {
 };
 
 /// @brief One vertex of the alpha-blended particle pass: clip-space
-///        position, texture uv, this quad's depth (used only for the CPU
-///        painter's-algorithm sort upstream, never written to the depth
-///        buffer -- the particle pipeline is depth-test-on/depth-write-off),
+///        position, texture uv, this quad's depth (already mapped into its
+///        layer's depth slice; drives the CPU painter's-algorithm sort
+///        upstream and the depth test via `gl_FragDepth` -- the particle
+///        pipeline is depth-test-on/depth-write-off),
 ///        and a per-vertex RGBA tint -- the deferred path's first vertex
 ///        color, finally letting a particle's sampled/curved tint
 ///        (`particle_manager::particle_draw_info::tint`) reach this path.

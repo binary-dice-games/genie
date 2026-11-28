@@ -1,1 +1,1 @@
-{"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "characters"}], "output_name": "characters", "page_size": 4096, "filter": "nearest", "padding": 2}
+{"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "characters"}], "output_name": "characters", "page_size": 4096, "filter": "nearest", "padding": 2, "pivots": [{"image": "hero", "pivot_px": [32.0, 60]}, {"image": "villager", "pivot_px": [32.0, 60]}, {"image": "merchant", "pivot_px": [32.0, 60]}, {"image": "sage", "pivot_px": [32.0, 60]}]}

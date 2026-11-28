@@ -8,8 +8,10 @@ FLAME_TINT = [0.0, 1.0, 0.95, 0.6, 1.0, 0.5, 1.0, 0.45, 0.1, 0.9, 1.0, 0.5, 0.0,
 SMOKE_TINT = [0.0, 0.5, 0.5, 0.5, 0.0, 0.2, 0.45, 0.45, 0.45, 0.5, 1.0, 0.4, 0.4, 0.4, 0.0]
 
 
-def emitter(b, name, x, y, rotation=0.0, depth=0.3, **fields):
-    o = b.obj(name, x, y, depth, rotation=rotation)
+def emitter(b, name, x, y, rotation=0.0, depth=0.3, sort_y=None, **fields):
+    """A particle emitter; ``sort_y``: sorted just in front of the prop it
+    sits on (spec/27_sprite_sorting)."""
+    o = b.obj(name, x, y, depth, rotation=rotation, sort_y=sort_y)
     b.component(o, "ParticleEmitterComponent", **fields)
     return o
 
@@ -22,17 +24,18 @@ def build(b: gs.SceneBuilder) -> None:
     up = -1.5708
     # Campfire: fire, embers, smoke.
     b.image("Campfire", "environment", "campfire", -150, 40)
-    emitter(b, "Fire", -150, 34, rotation=up, image="textures/fx.atlas#flame", size=[10.0, 18.0], life=[0.5, 1.0],
+    fire_y = gs.feet_y("environment", "campfire", 40) + 1
+    emitter(b, "Fire", -150, 34, rotation=up, sort_y=fire_y, image="textures/fx.atlas#flame", size=[10.0, 18.0], life=[0.5, 1.0],
             spawn_rate=70.0, max_particles=120, initial_speed=[20.0, 45.0], initial_direction_spread_degrees=40.0,
             tint_curve=FLAME_TINT)
-    emitter(b, "Embers", -150, 30, rotation=up, image="textures/fx.atlas#ember", size=[2.0, 4.0], life=[1.0, 2.0],
+    emitter(b, "Embers", -150, 30, rotation=up, sort_y=fire_y, image="textures/fx.atlas#ember", size=[2.0, 4.0], life=[1.0, 2.0],
             spawn_rate=12.0, initial_speed=[30.0, 70.0], initial_direction_spread_degrees=70.0)
-    emitter(b, "Smoke", -150, 10, rotation=up, image="textures/fx.atlas#smoke-2", size=[10.0, 24.0], life=[1.5, 3.0],
+    emitter(b, "Smoke", -150, 10, rotation=up, sort_y=fire_y, image="textures/fx.atlas#smoke-2", size=[10.0, 24.0], life=[1.5, 3.0],
             spawn_rate=8.0, initial_speed=[10.0, 25.0], initial_direction_spread_degrees=30.0, tint_curve=SMOKE_TINT)
     b.light("FireLight", -150, 20, depth=45, color=(1.0, 0.6, 0.3), intensity=1.4, range=200)
     # Anvil sparks (a fast, narrow fountain).
     b.image("Anvil", "environment", "rock-small", 150, 60)
-    emitter(b, "Sparks", 150, 50, rotation=up, image="textures/fx.atlas#spark", size=[4.0, 7.0], life=[0.3, 0.7],
+    emitter(b, "Sparks", 150, 50, rotation=up, sort_y=gs.feet_y("environment", "rock-small", 60) + 1, image="textures/fx.atlas#spark", size=[4.0, 7.0], life=[0.3, 0.7],
             spawn_rate=60.0, initial_speed=[80.0, 160.0], initial_direction_spread_degrees=80.0)
     # Wind and leaves across the top of the scene.
     wind = b.obj("Wind", 0, -120, 0.5)

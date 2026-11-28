@@ -32,13 +32,16 @@ def build(b: gs.SceneBuilder) -> None:
                 range=120.0)
     make(torch, "prefabs/torch.prefab")
     # The nested prefab: a house with a torch prefab instance as a child.
+    # The house's origin is its feet (atlas pivot, spec/27_sprite_sorting):
+    # positions below are its centre plus feet_dy.
+    feet_dy = gs.feet_y("environment", "house", 0.0)
     house = b.image("HouseTemplate", "environment", "house", -1000, -1000)
     b.call(prefabs, "instantiate", prefab="prefabs/torch.prefab", scene=K(b.name), parent=house, name="Torch",
-           position=[-70.0, 70.0])
+           position=[-70.0, 70.0 - feet_dy])
     make(house, "prefabs/house.prefab")
     for i, (x, y) in enumerate([(-220, -90), (0, -110), (220, -90)]):
         r = b.call(prefabs, "instantiate", prefab="prefabs/house.prefab", scene=K(b.name), layer=K("World"),
-                   name=f"House{i}", position=[float(x), float(y)])
+                   name=f"House{i}", position=[float(x), float(y) + feet_dy])
     # Hide the templates (they stay as linked instances, off screen).
     spawner = b.obj("Spawner", 0, 0, 0.5)
     b.script(spawner, "scripts/demos/spawner.py")

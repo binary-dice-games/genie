@@ -16,6 +16,11 @@
 layout(location = 0) in vec2 v_uv;
 layout(location = 1) in float v_base_depth;
 layout(location = 2) in float v_emissive;
+// spec/27_sprite_sorting/DESIGN.md 6.3: the depth test uses
+// bias + scale * clamp(depth, 0, 1) -- the layer's depth slice, or a
+// sorted layer's rank depth (scale 0). Lighting reads the unmapped depth.
+layout(location = 3) in float v_depth_bias;
+layout(location = 4) in float v_depth_scale;
 
 layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_normal;
@@ -45,5 +50,5 @@ void main() {
   out_normal = vec4(normal, 1.0 - v_emissive);
   out_depth = vec4(final_depth, final_depth, final_depth, 1.0);
 
-  gl_FragDepth = final_depth;
+  gl_FragDepth = v_depth_bias + v_depth_scale * clamp(final_depth, 0.0, 1.0);
 }

@@ -95,6 +95,25 @@ TEST(WebGBufferProtocolTest, GeometryDraw_RoundTripsAllFields) {
   EXPECT_EQ(decoded->indices, draw.indices);
 }
 
+TEST(WebGBufferProtocolTest, GeometryDraw_RoundTripsDepthBiasAndScale) {
+  // spec/27_sprite_sorting: the depth-test mapping travels with each vertex.
+  auto draw = make_geometry_draw();
+  for (auto& v : draw.vertices) {
+    v.emissive = 0.5f;
+    v.depth_bias = 0.25f;
+    v.depth_scale = 0.125f;
+  }
+  auto decoded = genie::web_gbuffer_protocol::decode_geometry_draw(
+      genie::web_gbuffer_protocol::encode_geometry_draw(draw));
+  ASSERT_TRUE(decoded.has_value());
+  ASSERT_EQ(decoded->vertices.size(), draw.vertices.size());
+  for (const auto& v : decoded->vertices) {
+    EXPECT_FLOAT_EQ(v.emissive, 0.5f);
+    EXPECT_FLOAT_EQ(v.depth_bias, 0.25f);
+    EXPECT_FLOAT_EQ(v.depth_scale, 0.125f);
+  }
+}
+
 TEST(WebGBufferProtocolTest, GeometryDraw_EnvelopeUsesExpectedMsgType) {
   auto bytes = genie::web_gbuffer_protocol::encode_geometry_draw(make_geometry_draw());
   ASSERT_FALSE(bytes.empty());

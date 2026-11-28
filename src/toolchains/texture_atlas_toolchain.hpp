@@ -85,6 +85,23 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  *  - `<output_name>.atlas` -- a hand-written JSON manifest (`page_size`,
  *    which channels are present, and each logical image's page index +
  *    pixel rect -- see this toolchain's `.cpp` for the exact shape).
+ *
+ * **Pivots** (spec/27_sprite_sorting/DESIGN.md section 3.4). Two optional
+ * `.meta` fields set each image's pivot, a point normalized to the image
+ * (`{0, 0}` top-left, `{1, 1}` bottom-right):
+ *  - `"default_pivot"`: `[x, y]` for images no entry matches (default
+ *    `[0.5, 0.5]`).
+ *  - `"pivots"`: an array of `{"image": <name>, "pivot": [x, y]}` or
+ *    `{"image": <name>, "pivot_px": [x, y]}` (pixels from the source
+ *    image's top-left, normalized per matched image). `<name>` is a base
+ *    name (`fire`), an animation (`fire_burn`) or a logical image
+ *    (`fire_burn_02`); the most specific match wins.
+ *
+ * A non-centre pivot is written as `"pivot": [x, y]` on the image's
+ * manifest entry; centre pivots are omitted, so atlases without pivots bake
+ * the same manifest as before. `process()` fails on an entry matching no
+ * image, a duplicate entry, both/neither pivot forms, or a value that is
+ * not two finite numbers.
  */
 class texture_atlas_toolchain : public toolchain {
  public:

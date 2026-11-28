@@ -35,10 +35,17 @@ struct mesh_cell_ref {
  *
  * Fields (registered by `register_layer()`):
  *  - `"objects"` (`dynamic_ptr`) -- named collection of nested `object`s,
- *    same collection pattern as `object::"children"`. Objects within one
- *    layer render in no particular guaranteed order -- only layers
- *    themselves are depth-sorted (via `"order"`, at the `scene` level; see
- *    `scene::refresh_layers_order()`/`for_each_layer_ordered()`).
+ *    same collection pattern as `object::"children"`. Layers themselves are
+ *    depth-sorted via `"order"` at the `scene` level (see
+ *    `scene::refresh_layers_order()`/`for_each_layer_ordered()`); objects
+ *    within one layer are ordered by `"sort_mode"` below.
+ *  - `"sort_mode"` (key: `"Index"`, `"Depth"`, `"YSort"`, `"Axis"`,
+ *    default `"Depth"`) -- how objects within the layer are ordered, by
+ *    sorting group (spec/27_sprite_sorting/DESIGN.md section 4,
+ *    `sort_order.hpp`). `"Depth"` keeps the per-quad `pose_component`
+ *    depth order (and Deferred's per-pixel depth test).
+ *  - `"sort_axis"` (`vec2`, default `{0, 1}`) -- the axis `"Axis"` mode
+ *    sorts along; a larger projection is in front.
  *  - `"order"` (`int32_t`, default `0`) -- depth-sort key read by the
  *    owning `scene`; layers render back-to-front by ascending `"order"`.
  *  - `"visible"` (`bool`, default `true`) -- toggles rendering of the whole
@@ -104,6 +111,17 @@ class layer : public bison::cloneable_dynamic<layer> {
 
   /// @brief `1 / camera_distance()`, or `1` for a screen-space layer.
   float parallax_scale() const { return screen_space() ? 1.0f : 1.0f / camera_distance(); }
+
+  /// @brief `"sort_mode"` as a key (`"Index"`, `"Depth"`, `"YSort"` or
+  ///        `"Axis"`; default `"Depth"`), cached. See `sort_order.hpp`'s
+  ///        `layer_sort_mode()` for the parsed enum.
+  bison::key_t sort_mode_key() const {
+    return cached_field_or<bison::key_t>(*this, sort_mode_field_, bison::key_t{"sort_mode"}, bison::key_t{"Depth"});
+  }
+
+  /// @brief `"sort_axis"` normalized; a zero, non-finite or malformed value
+  ///        reads as `{0, 1}`.
+  vec2 sort_axis() const;
 
   /// @brief Where layer point @p point appears on the reference plane for a
   ///        camera at @p camera: `camera + (point - camera) * s`, or
@@ -236,6 +254,8 @@ class layer : public bison::cloneable_dynamic<layer> {
   mutable bison::field* locked_field_ = nullptr;
   mutable bison::field* camera_distance_field_ = nullptr;
   mutable bison::field* screen_space_field_ = nullptr;
+  mutable bison::field* sort_mode_field_ = nullptr;
+  mutable bison::field* sort_axis_field_ = nullptr;
 
   // One component_index_ entry: the component instance plus its owning
   // object, captured together at rebuild_component_index() time -- not

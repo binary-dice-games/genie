@@ -88,7 +88,11 @@ camera. Depth and layer `"order"` are unchanged by distance. See
   a shader branch, so the fragment shader always samples three textures
   unconditionally.
 - **`pose_component::"depth"`** — the geometry pass's base depth for an
-  object's quad.
+  object's quad (what lighting sees); the depth *test* maps it into the
+  layer's depth slice (below).
+- **`layer::"sort_mode"`** and the pose's `"sort_order"`/`"sort_offset"` —
+  a sorted layer's draw order, turned into rank depths
+  ([../27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md)).
 
 ### Geometry pass
 
@@ -100,12 +104,23 @@ reads `pose_component::"depth"` as the quad's base depth, builds 4 vertices
 sub-rect) and appends them into a batch grouped by GPU state (see
 "Draw-call batching" below) instead of issuing `draw_gpu()` per cell. The
 geometry fragment shader writes albedo·tint / normal / `base_depth +
-depth_offset` to the three color targets *and* that summed value as the
-real fragment depth output (`gl_FragDepth`) — the mechanism that makes
-overlapping quads interleave by actual depth instead of draw order.
+depth_offset` to the three color targets, and
+`depth_bias + depth_scale * clamp(base_depth + depth_offset, 0, 1)` as the
+real fragment depth output (`gl_FragDepth`).
+
+**Per-layer depth slices** ([../27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md)
+section 6.3). Every visible layer owns a disjoint slice of `[0, 0.999]`,
+later layers nearer, so layer order holds in Deferred exactly as in
+Forward although all layers share one depth buffer and batches cross
+layers. A `Depth` layer passes its slice as `depth_bias`/`depth_scale`, so
+overlapping quads inside it still interleave by per-pixel depth; a sorted
+layer passes each item's slice-mapped rank depth as `depth_bias` with
+`depth_scale = 0`, which makes the depth test reproduce its sort order.
+The depth colour target keeps the unmapped value, so lighting is
+unaffected.
 
 **Emissive.** Each geometry vertex carries `(x, y, u, v, base_depth,
-emissive)` — `emissive` from the `material_asset` or the
+emissive, depth_bias, depth_scale)` — `emissive` from the `material_asset` or the
 `animated_mesh_component` (video: 0). The fragment shader writes the
 normal target's alpha as `1 - emissive`. Albedo alpha already carries
 transparency and custom material shaders fill every channel of the depth
@@ -117,13 +132,12 @@ section 5.2): world +y points down the screen; normals use image axes (+x
 right, +y down, +z toward larger depth, where lights sit); a larger depth
 value is further back.
 
-**Known limit: no world-space near/far depth normalization.** Depth is
-written directly to `gl_FragDepth` with no remapping step; an
-out-of-`[0,1]` value clamps and can fail the depth test against the clear
-value. Every `pose_component::"depth"` feeding this pipeline must currently
-stay within roughly `[0, 1]` minus the depth channel's own maximum sampled
-offset. A real fix would normalize world/scene depth into `[0,1]` via a
-configured near/far range before the final write.
+**Depth range.** A `Depth` layer's `base_depth + depth_offset` is clamped
+to `[0, 1]` before it is mapped into the layer's slice, so out-of-range
+values flatten within their own layer instead of leaking into a
+neighbour's or failing against the clear value. Keep pose depths inside
+`[0, 1]` minus the depth texture's own maximum offset to keep per-pixel
+interleaving inside a layer.
 
 ### Lighting pass
 
@@ -170,7 +184,10 @@ the only caller of, letting it composite onto the lighting pass's own
 1-color target (same cached group, same shape) while depth-testing against
 the geometry pass's depth-stencil attachment instead of allocating its own.
 Particles are collected scene-wide (not per-cell/per-layer like the passes
-above), CPU-sorted back-to-front by depth, and drawn through a
+above), each with its emitter's depth mapped into its layer's slice (on a
+sorted layer, the emitter's own rank, just in front of its object), CPU-
+sorted back-to-front by that depth, written by the particle fragment shader
+as `gl_FragDepth` for the depth test, and drawn through a
 `blend_enabled` pipeline (`depth_test=true, depth_write=false`) — real alpha
 blending, unlike the geometry/lighting passes above, which need none (an
 opaque G-buffer and a full-screen composite respectively). Full detail
@@ -225,7 +242,9 @@ and `tests/web/web_deferred_lighting.test.mjs` (`web_deferred`).
 
 Used when `"render_mode"` is `"Forward"`. Draws each visible mesh cell as
 one alpha-blended textured quad, with no lighting and no real depth test —
-overlap is resolved purely by scene-traversal draw order. This path exists
+overlap is resolved purely by draw order: layers in `"order"`, and within a
+layer the `"sort_mode"` order (`sort_cells()`, or for `Depth` layers pose
+depth back to front, ties by texture). This path exists
 as a fallback for a renderer that cannot support the deferred G-buffer
 pipeline; it is **not exercised by either of genie's own renderers today**
 (see below) and carries no testing requirement. New scene-graph rendering
@@ -566,6 +585,13 @@ identical to the no-shader path), then one entry per declared shader texture
 `Custom` reads the material's `"shader_params"`; every other usage is
 computed fresh from camera/viewport/the scene's primary light.
 
+**Depth contract.** A material fragment shader writes `gl_FragDepth` itself,
+so it must apply the same mapping as the built-in one:
+`v_depth_bias + v_depth_scale * clamp(final_depth, 0.0, 1.0)` (inputs at
+locations 3 and 4). A shader that writes the raw depth ignores layer order
+and sorted-layer ranks ([../27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md)
+section 6.3).
+
 **`web_deferred_renderer` is fixed-function** (see above) — a material's
 custom fragment logic and `"params"` have no visual effect there today; the
 web wire protocol doesn't even carry uniform bytes for a `GEOMETRY_DRAW`
@@ -601,7 +627,8 @@ visible quad's vertices/indices into a shared batch instead of calling
 `draw_gpu()` per quad, starting a new chunk of the same key once appending
 would exceed the 16-bit index limit (`kMaxQuadsPerBatch = 16000`). Because
 the deferred path's overlap correctness comes from a real depth test rather
-than draw order, quads can be freely reordered and merged **across layers**,
+than draw order (layer order included, via per-layer depth slices),
+quads can be freely reordered and merged **across layers**,
 not just within one — a strictly larger batching opportunity than forward
 gets. One `draw_gpu()` call is issued per accumulated batch after the full
 scene walk. `web_deferred_renderer`'s `draw_gpu()` override already forwards

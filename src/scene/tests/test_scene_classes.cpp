@@ -177,6 +177,90 @@ TEST_F(SceneClassesTest, MeshComponentCachedAccessorsSurviveWritesAfterFirstRead
   EXPECT_FLOAT_EQ(cell0.max.y, -1.0f);
 }
 
+// ── mesh_component pivot (spec/27_sprite_sorting step 3) ─────────────────────
+
+TEST_F(SceneClassesTest, MeshComponentCentrePivotMatchesLegacyRect) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["width"_key] = 4.0f;
+  (*mesh)["height"_key] = 6.0f;
+  EXPECT_FLOAT_EQ(mesh->pivot().x, 0.5f);
+  EXPECT_FLOAT_EQ(mesh->pivot().y, 0.5f);
+  EXPECT_EQ(mesh->pivot_source().id, "Mesh"_key.id);
+  genie::rect r = mesh->local_cell_rect(0);
+  EXPECT_FLOAT_EQ(r.min.x, -2.0f);
+  EXPECT_FLOAT_EQ(r.min.y, -3.0f);
+  EXPECT_FLOAT_EQ(r.max.x, 2.0f);
+  EXPECT_FLOAT_EQ(r.max.y, 3.0f);
+}
+
+TEST_F(SceneClassesTest, MeshComponentFeetPivotPlacesRectAboveOrigin) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["width"_key] = 4.0f;
+  (*mesh)["height"_key] = 6.0f;
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 1.0f};
+  genie::rect r = mesh->local_cell_rect(0);
+  EXPECT_FLOAT_EQ(r.min.x, -2.0f);
+  EXPECT_FLOAT_EQ(r.min.y, -6.0f);
+  EXPECT_FLOAT_EQ(r.max.x, 2.0f);
+  EXPECT_FLOAT_EQ(r.max.y, 0.0f);
+}
+
+TEST_F(SceneClassesTest, ReadVec2OrAcceptsIntegerAndFloatVectors) {
+  // from_json stores an all-integer array ([0, 1]) as std::vector<int32_t>.
+  bison::field ints{std::vector<int32_t>{0, 1}};
+  genie::vec2 v = genie::read_vec2_or(&ints, {0.5f, 0.5f});
+  EXPECT_FLOAT_EQ(v.x, 0.0f);
+  EXPECT_FLOAT_EQ(v.y, 1.0f);
+  bison::field floats{std::vector<float>{0.25f, 0.75f}};
+  EXPECT_FLOAT_EQ(genie::read_vec2_or(&floats, {}).y, 0.75f);
+  bison::field wrong_size{std::vector<float>{1.0f}};
+  EXPECT_FLOAT_EQ(genie::read_vec2_or(&wrong_size, {0.5f, 0.5f}).x, 0.5f);
+  EXPECT_FLOAT_EQ(genie::read_vec2_or(nullptr, {0.5f, 0.5f}).y, 0.5f);
+}
+
+TEST_F(SceneClassesTest, MeshComponentGridCellsFollowPivot) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["width"_key] = 4.0f;
+  (*mesh)["height"_key] = 4.0f;
+  (*mesh)["grid_cols"_key] = int32_t{2};
+  (*mesh)["grid_rows"_key] = int32_t{2};
+  (*mesh)["pivot"_key] = std::vector<float>{0.0f, 0.0f};
+  genie::rect last = mesh->local_cell_rect(3);
+  EXPECT_FLOAT_EQ(last.min.x, 2.0f);
+  EXPECT_FLOAT_EQ(last.min.y, 2.0f);
+  EXPECT_FLOAT_EQ(last.max.x, 4.0f);
+  EXPECT_FLOAT_EQ(last.max.y, 4.0f);
+}
+
+TEST_F(SceneClassesTest, MeshComponentImageSourceUsesImagePivotOnceSet) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["pivot_source"_key] = "Image"_key;
+  mesh->set_image_pivot({0.25f, 1.0f});
+  EXPECT_FLOAT_EQ(mesh->pivot().x, 0.25f);
+  EXPECT_FLOAT_EQ(mesh->pivot().y, 1.0f);
+}
+
+TEST_F(SceneClassesTest, MeshComponentImageSourceFallsBackToFieldPivot) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["pivot_source"_key] = "Image"_key;
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 0.75f};
+  EXPECT_FLOAT_EQ(mesh->pivot().y, 0.75f);
+  // A Mesh-source component ignores an image pivot.
+  auto plain = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  plain->set_image_pivot({0.0f, 0.0f});
+  EXPECT_FLOAT_EQ(plain->pivot().x, 0.5f);
+}
+
+TEST_F(SceneClassesTest, MeshComponentImagePivotIsNotCloned) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["pivot_source"_key] = "Image"_key;
+  mesh->set_image_pivot({0.25f, 1.0f});
+  auto clone = std::dynamic_pointer_cast<genie::mesh_component>(mesh->clone_ptr());
+  ASSERT_NE(clone, nullptr);
+  EXPECT_FALSE(clone->image_pivot().has_value());
+  EXPECT_FLOAT_EQ(clone->pivot().y, 0.5f);
+}
+
 // ── material_component ───────────────────────────────────────────────────────
 
 TEST_F(SceneClassesTest, MaterialComponentStoresANameNotAPointer) {

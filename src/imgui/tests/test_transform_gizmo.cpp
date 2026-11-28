@@ -659,6 +659,23 @@ TEST_F(GizmoTest, ClickPicksTopmostByDepthAmongOverlappingObjects) {
   EXPECT_EQ(sel->object_id.id, c_id.id);
 }
 
+TEST_F(GizmoTest, ClickPicksFrontmostByYSortOnASortedLayer) {
+  // spec/27_sprite_sorting: on a YSort layer the lowest sort point is in
+  // front, whatever the depths say ("C" has the smallest depth).
+  bison::key_t b_id = add_object_with_mesh("B", 0.0f, 8.0f, /*depth=*/5.0f);
+  add_object_with_mesh("C", 0.0f, -8.0f, /*depth=*/-10.0f);
+  auto sc = ctx_->scene_manager->find("GizmoScene"_key);
+  sc->for_each_layer_ordered([&](bison::key_t, genie::layer& l) { l["sort_mode"_key] = "YSort"_key; });
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, b_id.id);
+}
+
 TEST_F(GizmoTest, ClickPublishesTheSameEventChannelHierarchyWindowSubscribesTo) {
   bool fired = false;
   auto sub =

@@ -321,3 +321,91 @@ TEST(SceneSerializationLayerNames, AddLayerRecordsARegisteredKeyName) {
   sc->add_layer(bdg::bison::key_t{"Foreground_c2d1"}, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
   EXPECT_EQ(lyr->get_as<std::string>("name"_key, ""), "Foreground_c2d1");
 }
+
+// ── Mesh pivot (spec/27_sprite_sorting step 3) ──────────────────────────────
+
+namespace {
+
+genie::mesh_component* loaded_parent_mesh(const genie::scene_ptr& loaded) {
+  auto* layers = (*loaded)["layers"_key].as<dynamic_ptr>().get();
+  auto* loaded_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
+  auto* objects = (*loaded_layer)["objects"_key].as<dynamic_ptr>().get();
+  auto* parent = dynamic_cast<genie::object*>(objects->findField<dynamic_ptr>("parent"_key)->get());
+  return dynamic_cast<genie::mesh_component*>(parent->find_component("MeshComponent"_key));
+}
+
+} // namespace
+
+TEST_F(SceneSerializationTest, MeshPivotFieldsRoundTrip) {
+  auto s = build_test_scene();
+  auto* layers = (*s)["layers"_key].as<dynamic_ptr>().get();
+  auto* game_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
+  auto* parent = dynamic_cast<genie::object*>(
+      (*game_layer)["objects"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("parent"_key)->get());
+  auto* mesh = dynamic_cast<genie::mesh_component*>(parent->find_component("MeshComponent"_key));
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 0.875f};
+  (*mesh)["pivot_source"_key] = "Image"_key;
+  s->save("test.scene", resource_dir);
+
+  auto loaded = genie::scene::load("test.scene", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+  auto* loaded_mesh = loaded_parent_mesh(loaded);
+  ASSERT_NE(loaded_mesh, nullptr);
+  EXPECT_FLOAT_EQ(loaded_mesh->field_pivot().x, 0.5f);
+  EXPECT_FLOAT_EQ(loaded_mesh->field_pivot().y, 0.875f);
+  EXPECT_TRUE(loaded_mesh->uses_image_pivot());
+}
+
+TEST_F(SceneSerializationTest, LegacyMeshLoadsCentred) {
+  auto s = build_test_scene(); // sets no pivot fields
+  s->save("test.scene", resource_dir);
+  auto loaded = genie::scene::load("test.scene", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+  auto* loaded_mesh = loaded_parent_mesh(loaded);
+  ASSERT_NE(loaded_mesh, nullptr);
+  EXPECT_FLOAT_EQ(loaded_mesh->pivot().x, 0.5f);
+  EXPECT_FLOAT_EQ(loaded_mesh->pivot().y, 0.5f);
+  EXPECT_FALSE(loaded_mesh->uses_image_pivot());
+  genie::rect r = loaded_mesh->local_cell_rect(0); // 64x32 mesh, 2x3 grid
+  EXPECT_FLOAT_EQ(r.min.x, -32.0f);
+  EXPECT_FLOAT_EQ(r.min.y, -16.0f);
+}
+
+// ── Sort fields (spec/27_sprite_sorting step 5) ─────────────────────────────
+
+TEST_F(SceneSerializationTest, SortFieldsRoundTrip) {
+  auto s = build_test_scene();
+  auto* layers = (*s)["layers"_key].as<dynamic_ptr>().get();
+  auto* game_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
+  (*game_layer)["sort_mode"_key] = "Axis"_key;
+  (*game_layer)["sort_axis"_key] = std::vector<float>{1.0f, 1.0f};
+  auto* parent = dynamic_cast<genie::object*>(
+      (*game_layer)["objects"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("parent"_key)->get());
+  auto* pose = dynamic_cast<genie::pose_component*>(parent->find_component("PoseComponent"_key));
+  (*pose)["sort_order"_key] = int32_t{3};
+  (*pose)["sort_offset"_key] = std::vector<float>{0.0f, 12.0f};
+  s->save("test.scene", resource_dir);
+
+  auto loaded = genie::scene::load("test.scene", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+  auto* loaded_layers = (*loaded)["layers"_key].as<dynamic_ptr>().get();
+  auto* loaded_layer = dynamic_cast<genie::layer*>(loaded_layers->findField<dynamic_ptr>("game"_key)->get());
+  EXPECT_EQ(loaded_layer->sort_mode_key().id, "Axis"_key.id);
+  EXPECT_NEAR(loaded_layer->sort_axis().x, 0.70710678f, 1e-5f);
+  auto* loaded_parent = dynamic_cast<genie::object*>(
+      (*loaded_layer)["objects"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("parent"_key)->get());
+  auto* loaded_pose = dynamic_cast<genie::pose_component*>(loaded_parent->find_component("PoseComponent"_key));
+  EXPECT_EQ(loaded_pose->sort_order(), 3);
+  EXPECT_FLOAT_EQ(loaded_pose->sort_offset().y, 12.0f);
+}
+
+TEST_F(SceneSerializationTest, LegacyLayerLoadsInDepthMode) {
+  auto s = build_test_scene(); // sets no sort fields
+  s->save("test.scene", resource_dir);
+  auto loaded = genie::scene::load("test.scene", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+  auto* loaded_layers = (*loaded)["layers"_key].as<dynamic_ptr>().get();
+  auto* loaded_layer = dynamic_cast<genie::layer*>(loaded_layers->findField<dynamic_ptr>("game"_key)->get());
+  EXPECT_EQ(loaded_layer->sort_mode_key().id, "Depth"_key.id);
+  EXPECT_FLOAT_EQ(loaded_layer->sort_axis().y, 1.0f);
+}

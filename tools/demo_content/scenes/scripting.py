@@ -11,7 +11,7 @@ def build(b: gs.SceneBuilder) -> None:
            color=(0.7, 1.0, 0.8, 1.0), parent=cam)
     b.text("Prompt", "", -60, 70, w=200, h=14, font="fonts/GenieSpritePx.ttf", size=10,
            color=(1.0, 1.0, 0.6, 1.0), parent=cam)
-    b.image("Dialog", "ui", "dialog", 0, 115, w=560, h=60, emissive=0.95, depth=0.99, parent=cam)
+    b.image("Dialog", "ui", "dialog", 0, 115, w=560, h=60, emissive=0.95, scale=(0.0, 0.0), parent=cam)  # story.py scales it to 1 while talking
     b.text("DialogText", "", -265, 95, w=530, h=40, font="fonts/GenieSpritePx.ttf", size=10, parent=cam)
     for i, x in enumerate((-512, 0, 512)):
         b.image(f"Ground{i}", "terrain", "chunk-village" if i == 1 else "chunk-meadow", x, 0,

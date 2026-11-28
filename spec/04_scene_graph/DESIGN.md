@@ -22,7 +22,10 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     (`float`, radians), `vec2 scale` (default `{1, 1}`), `depth` (`float`,
     default `0` — base depth for the deferred rendering pipeline's geometry
     pass, see `spec/07_rendering/DESIGN.md`; has no dedicated setter since it
-    doesn't affect the XY culling AABB). For *array*-shaped fields (a list
+    doesn't affect the XY culling AABB), `sort_order` (`int32_t`) and
+    `vec2 sort_offset` (draw-order key and sort point on a sorted layer,
+    [spec/27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md)
+    section 3.2). For *array*-shaped fields (a list
     of points/AABBs/transforms), use `field_array_view`/`as_array` instead
     (`spec/02_math/DESIGN.md`) — that is a different adaptor from the
     single-vector one `position`/`scale` use.
@@ -74,6 +77,16 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     `material_asset`'s tint field — see `spec/03_assets/DESIGN.md`).
     `resolved_font()` lazily resolves and caches the referenced `font_asset`,
     invalidated by `set_font_name()`.
+
+### Draw order within a layer
+
+Layers render in `"order"`. Within a layer, `"sort_mode"` (`Depth` by
+default, `Index`, `YSort`, `Axis`) orders the objects, a top-level object
+and its subtree sorting as one group; `mesh_component`'s `"pivot"`/
+`"pivot_source"` place a quad around a pivot, usually its atlas image's
+feet. One shared implementation (`src/scene/sort_order.hpp`) serves Forward,
+Deferred and picking. See
+[spec/27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md).
 
 ### Referencing assets from the scene tree
 

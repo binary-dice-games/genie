@@ -44,17 +44,23 @@ namespace bdg::genie::gl_gbuffer_shaders {
 // See spec/07_rendering/DESIGN.md's "Geometry pass" section.
 
 // Vertex layout matches genie_ui_renderer.cpp's geometry_vertex: location 0 =
-// clip-space xy, location 1 = uv + this quad's pose_component base depth.
+// clip-space xy, location 1 = uv + this quad's pose_component base depth +
+// emissive, location 2 = depth-test bias/scale (spec/27_sprite_sorting 6.3).
 inline constexpr std::string_view kGeometryVertSrc = R"GLSL(#version 330 core
 layout(location = 0) in vec2 in_position;
 layout(location = 1) in vec4 in_uv_depth;
+layout(location = 2) in vec2 in_depth_map;
 out vec2 v_uv;
 out float v_base_depth;
 out float v_emissive;
+out float v_depth_bias;
+out float v_depth_scale;
 void main() {
   v_uv = in_uv_depth.xy;
   v_base_depth = in_uv_depth.z;
   v_emissive = in_uv_depth.w;
+  v_depth_bias = in_depth_map.x;
+  v_depth_scale = in_depth_map.y;
   gl_Position = vec4(in_position, 0.0, 1.0);
 }
 )GLSL";
@@ -66,6 +72,8 @@ inline constexpr std::string_view kGeometryFragSrc = R"GLSL(#version 330 core
 in vec2 v_uv;
 in float v_base_depth;
 in float v_emissive;
+in float v_depth_bias;
+in float v_depth_scale;
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
 uniform sampler2D uDepth;
@@ -85,7 +93,7 @@ void main() {
   out_albedo = albedo;
   out_normal = vec4(normal, 1.0 - v_emissive); // alpha = 1 - emissive
   out_depth = vec4(final_depth, final_depth, final_depth, 1.0);
-  gl_FragDepth = final_depth;
+  gl_FragDepth = v_depth_bias + v_depth_scale * clamp(final_depth, 0.0, 1.0);
 }
 )GLSL";
 
@@ -185,17 +193,19 @@ void main() {
 // See spec/07_rendering/DESIGN.md's "Particle pass" section.
 
 // Vertex layout matches genie_ui_renderer.cpp's particle_vertex: location 0 =
-// clip-space xy, location 1 = uv + unused quad depth (CPU sort only),
-// location 2 = per-particle RGBA tint.
+// clip-space xy, location 1 = uv + slice-mapped depth (written as
+// gl_FragDepth), location 2 = per-particle RGBA tint.
 inline constexpr std::string_view kParticleVertSrc = R"GLSL(#version 330 core
 layout(location = 0) in vec2 in_position;
 layout(location = 1) in vec3 in_uv_depth;
 layout(location = 2) in vec4 in_color;
 out vec2 v_uv;
 out vec4 v_color;
+out float v_depth;
 void main() {
   v_uv = in_uv_depth.xy;
   v_color = in_color;
+  v_depth = in_uv_depth.z;
   gl_Position = vec4(in_position, 0.0, 1.0);
 }
 )GLSL";
@@ -206,10 +216,12 @@ void main() {
 inline constexpr std::string_view kParticleFragSrc = R"GLSL(#version 330 core
 in vec2 v_uv;
 in vec4 v_color;
+in float v_depth;
 uniform sampler2D uAlbedo;
 out vec4 out_color;
 void main() {
   out_color = v_color * texture(uAlbedo, v_uv);
+  gl_FragDepth = v_depth;
 }
 )GLSL";
 

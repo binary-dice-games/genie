@@ -27,6 +27,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/sort_order.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -35,6 +36,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -65,6 +67,9 @@ struct captured_geometry_vertex {
   float x, y;
   float u, v, depth;
   float emissive;
+  float depth_bias, depth_scale; // spec/27_sprite_sorting: depth-test mapping
+  /// @brief The depth-test value for a zero depth-texture offset.
+  float test_depth() const { return depth_bias + depth_scale * std::clamp(depth, 0.0f, 1.0f); }
 };
 
 // Mirrors genie_ui_renderer.cpp's `gpu_light_uniform`/`gpu_lighting_uniforms`
@@ -1165,5 +1170,113 @@ TEST_F(RenderViewportDeferredTest, LightOnScreenSpaceLayerFollowsTheCamera) {
   EXPECT_NEAR(uniforms.lights[0].pos_y, 35.0f, 0.01f);
   EXPECT_NEAR(uniforms.lights[0].range, 123.0f, 0.01f);
 
+  sa.stop();
+}
+
+// ── Per-layer depth slices and rank depth (spec/27_sprite_sorting step 7) ────
+
+namespace {
+
+/// @brief A 10x10 textured quad at (0, @p y) with pose depth @p depth.
+std::shared_ptr<genie::object> make_sorting_quad(float y, float depth) {
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(0.0f, y);
+  (*pose)["depth"_key] = depth;
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["width"_key] = 10.0f;
+  (*mesh)["height"_key] = 10.0f;
+  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+  matc->set_material_name("materials/test.mat");
+  obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+  return obj;
+}
+
+void prepare_sorting_material(genie::context& gs) {
+  write_test_atlas(gs, "textures/test.atlas", "chair", "linear");
+  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+      gs.asset_manager->load("materials/test.mat", "MaterialAsset"_key));
+  ASSERT_NE(mat, nullptr);
+  mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
+  wait_for_atlas_loaded(gs, "textures/test.atlas");
+}
+
+const captured_geometry_vertex* vertex_with_depth(const std::vector<captured_geometry_vertex>& verts, float depth) {
+  for (const auto& v : verts)
+    if (std::abs(v.depth - depth) < 1e-4f)
+      return &v;
+  return nullptr;
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  prepare_sorting_material(*gs);
+  // The back layer's quad has the *smaller* pose depth; before depth slices
+  // it would have won the depth test over the front layer's quad.
+  auto back = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*back)["order"_key] = int32_t{0};
+  back->add_object("Back"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(0.0f, 0.1f))});
+  auto front = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*front)["order"_key] = int32_t{1};
+  front->add_object("Front"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(0.0f, 0.9f))});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("BackLayer"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(back)});
+  sc->add_layer("FrontLayer"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(front)});
+  sc->save("slices.bin", gs->resource_dir);
+  ASSERT_NE(gs->scene_manager->load("slices.bin", "DeferredTestScene"_key), nullptr);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto verts = geometry_vertices(renderer);
+  const auto* back_v = vertex_with_depth(verts, 0.1f);
+  const auto* front_v = vertex_with_depth(verts, 0.9f);
+  ASSERT_NE(back_v, nullptr);
+  ASSERT_NE(front_v, nullptr);
+  EXPECT_GT(back_v->test_depth(), front_v->test_depth());
+  // The unmapped depth (what lighting reads) is untouched.
+  EXPECT_FLOAT_EQ(back_v->depth, 0.1f);
+  EXPECT_GT(back_v->depth_scale, 0.0f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, SortedLayerVerticesCarryRankDepth) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  prepare_sorting_material(*gs);
+  // YSort: "Low" (y = 4) is in front of "High" (y = -4) although its pose
+  // depth says the opposite -- the same order Forward draws them in
+  // (RenderViewportTest.YSortLayerDrawsLowerSpriteLast).
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["sort_mode"_key] = "YSort"_key;
+  lyr->add_object("Low"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(4.0f, 0.9f))});
+  lyr->add_object("High"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(-4.0f, 0.1f))});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("ranks.bin", gs->resource_dir);
+  ASSERT_NE(gs->scene_manager->load("ranks.bin", "DeferredTestScene"_key), nullptr);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto verts = geometry_vertices(renderer);
+  const auto* low = vertex_with_depth(verts, 0.9f);
+  const auto* high = vertex_with_depth(verts, 0.1f);
+  ASSERT_NE(low, nullptr);
+  ASSERT_NE(high, nullptr);
+  EXPECT_FLOAT_EQ(low->depth_scale, 0.0f); // flat rank depth
+  EXPECT_FLOAT_EQ(high->depth_scale, 0.0f);
+  EXPECT_LT(low->test_depth(), high->test_depth());
+  EXPECT_GT(low->test_depth(), 0.0f);
+  EXPECT_LT(high->test_depth(), genie::kMaxSliceDepth);
   sa.stop();
 }

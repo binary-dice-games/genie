@@ -4,6 +4,7 @@
 #include "src/editor/editor_icons.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <unordered_set>
@@ -116,6 +117,18 @@ bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
         {static_cast<float>(x + w) * inv, static_cast<float>(y + h) * inv}};
     image.anim = entry->get_as<std::string>("anim"_key, "");
     image.frame = entry->get_as<int32_t>("frame"_key, -1);
+    // "pivot" (spec/27_sprite_sorting/DESIGN.md section 3.4): only written
+    // for non-centre pivots; absent or malformed reads as the centre.
+    if (const field* pivot = entry->findField("pivot"_key)) {
+      std::vector<float> v;
+      if (pivot->is<std::vector<float>>())
+        v = pivot->as<std::vector<float>>();
+      else if (pivot->is<std::vector<int32_t>>())
+        for (int32_t c : pivot->as<std::vector<int32_t>>())
+          v.push_back(static_cast<float>(c));
+      if (v.size() == 2 && std::isfinite(v[0]) && std::isfinite(v[1]))
+        image.pivot = {v[0], v[1]};
+    }
     images[name] = image;
   }
   if (images.empty())

@@ -287,6 +287,8 @@ add_library(genie_core STATIC
   scene/prefab_links.cpp
   scene/layer.hpp
   scene/layer.cpp
+  scene/sort_order.hpp
+  scene/sort_order.cpp
   scene/scene.hpp
   scene/scene.cpp
   scene/ref_param.hpp
@@ -299,6 +301,8 @@ add_library(genie_core STATIC
   imgui/genie_ui_renderer.cpp
   imgui/genie_theme.hpp
   imgui/genie_theme.cpp
+  imgui/image_pivot_sync.hpp
+  imgui/image_pivot_sync.cpp
   editor/prefab_commands.hpp
   editor/prefab_commands.cpp
   editor/prefab_mode.hpp

@@ -77,15 +77,19 @@ class SceneBuilder:
             d.release()
 
     # ── Structure ────────────────────────────────────────────────────────
-    def layer(self, name: str, order: Optional[int] = None, camera_distance: float = 1.0):
+    def layer(self, name: str, order: Optional[int] = None, camera_distance: float = 1.0,
+              sort_mode: Optional[str] = None):
         """The layer named ``name``, created (in call order) on first use.
         ``camera_distance`` != 1 makes it a parallax layer
-        (spec/25_camera_parallax/DESIGN.md)."""
+        (spec/25_camera_parallax/DESIGN.md); ``sort_mode`` ("YSort", ...)
+        orders its objects (spec/27_sprite_sorting/DESIGN.md)."""
         if name not in self.layers:
             lyr = self.s.instantiate("Layer")
             self.set(lyr, order=self._order if order is None else order)
             if camera_distance != 1.0:
                 self.set(lyr, camera_distance=camera_distance)
+            if sort_mode:
+                self.set(lyr, sort_mode=K(sort_mode))
             self._order += 1
             # A string name (not K()) registers the readable key name,
             # which the layer then saves with the scene.
@@ -94,13 +98,20 @@ class SceneBuilder:
         return self.layers[name]
 
     def obj(self, name: str, x: float = 0.0, y: float = 0.0, depth: float = 0.5,
-            layer: str = "World", parent=None, rotation: float = 0.0, scale=None):
+            layer: str = "World", parent=None, rotation: float = 0.0, scale=None, sort_order: int = 0,
+            sort_y: Optional[float] = None):
         """An Object with a PoseComponent, added to ``layer`` (or as a
-        child of ``parent``)."""
+        child of ``parent``). ``sort_y``: the y it is sorted by on a YSort
+        layer instead of its own (an overlay such as a torch flame passes
+        its prop's feet; sets the pose's "sort_offset")."""
         o = self.s.instantiate("Object", params={"name": name})
         pose = self.component(o, "PoseComponent")
         self.call(pose, "set_position", x=float(x), y=float(y))
         self.set(pose, depth=float(depth))
+        if sort_order:
+            self.set(pose, sort_order=int(sort_order))
+        if sort_y is not None:
+            self.set(pose, sort_offset=[0.0, float(sort_y) - float(y)])
         if rotation:
             self.call(pose, "set_rotation", radians=float(rotation))
         if scale is not None:
@@ -123,17 +134,22 @@ class SceneBuilder:
         self.set(obj, tags=tags)
 
     # ── Common recipes ───────────────────────────────────────────────────
-    def sprite(self, name, material, x, y, w, h, depth=0.5, layer="World", parent=None, **pose):
+    def sprite(self, name, material, x, y, w, h, depth=0.5, layer="World", parent=None, image_pivot=False, **pose):
+        """A textured quad; ``image_pivot``: placed around its atlas image's
+        pivot (MeshComponent "pivot_source" Image) instead of its centre."""
         o = self.obj(name, x, y, depth, layer=layer, parent=parent, **pose)
-        self.component(o, "MeshComponent", width=float(w), height=float(h))
+        mesh = {"pivot_source": K("Image")} if image_pivot else {}
+        self.component(o, "MeshComponent", width=float(w), height=float(h), **mesh)
         m = self.component(o, "MaterialComponent")
         self.call(m, "set_material_name", name=material)
         return o
 
     def animated(self, name, image, animation, x, y, w, h, depth=0.5, frame_rate=8.0,
-                 loop=True, emissive=0.0, layer="World", parent=None, playing=True):
-        o = self.obj(name, x, y, depth, layer=layer, parent=parent)
-        self.component(o, "MeshComponent", width=float(w), height=float(h))
+                 loop=True, emissive=0.0, layer="World", parent=None, playing=True, image_pivot=False,
+                 **pose):
+        o = self.obj(name, x, y, depth, layer=layer, parent=parent, **pose)
+        mesh = {"pivot_source": K("Image")} if image_pivot else {}
+        self.component(o, "MeshComponent", width=float(w), height=float(h), **mesh)
         self.component(o, "AnimatedMeshComponent", image=image, animation=animation,
                        frame_rate=float(frame_rate), loop=loop, emissive=float(emissive), playing=playing)
         return o
@@ -157,7 +173,9 @@ class SceneBuilder:
 
     def camera(self, name="Main Camera", x=0.0, y=0.0, size=180.0, pixel_snap=True,
                background=(0.05, 0.06, 0.08, 1.0), priority=0, parent=None, **post):
-        o = self.obj(name, x, y, 0.0, parent=parent)
+        # A high sort order keeps the camera's subtree (HUD images parented
+        # to it) in front of everything on a YSort layer.
+        o = self.obj(name, x, y, 0.0, parent=parent, sort_order=CAMERA_SORT_ORDER)
         self.component(o, "CameraComponent", orthographic_size=float(size), pixel_snap=pixel_snap,
                        background_color=list(background), priority=int(priority), **post)
         return o
@@ -197,27 +215,32 @@ class SceneBuilder:
                 f.write("\n")
         return f"materials/{name}.mat"
 
-    def image(self, name, atlas, image, x, y, w=None, h=None, depth=None, emissive=0.0, layer="World",
-              parent=None, size=None, **pose):
-        """A static sprite of atlas image ``image`` at its native size
-        (from SIZES, or explicit w/h). ``depth=None``: the World band depth
-        of the sprite's feet (its bottom edge, see world_depth())."""
+    def image(self, name, atlas, image, x, y, w=None, h=None, depth=0.5, emissive=0.0, layer="World",
+              parent=None, size=None, sort_y=None, **pose):
+        """A static sprite of atlas image ``image`` at its native size (from
+        SIZES, or explicit w/h), CENTRED at (x, y). An image with an atlas
+        pivot (a standing prop, see image_pivot()) gets its object origin
+        at that pivot -- its feet -- and keeps the same on-screen position;
+        a flat image (FLAT) sorts behind standing ones."""
         if w is None:
             w, h = SIZES.get((atlas, image), SIZES.get((atlas, image.split("_")[0]), (32, 32)))
-        if depth is None:
-            depth = world_depth(y + h / 2 - 4)
+        x, y, pivot = place(atlas, image, x, y, w, h)
+        if (atlas, image) in FLAT:
+            pose.setdefault("sort_order", -1)
         return self.sprite(name, self.mat(atlas, image, emissive), x, y, w, h, depth=depth, layer=layer,
-                           parent=parent, **pose)
+                           parent=parent, image_pivot=pivot, sort_y=sort_y, **pose)
 
-    def anim(self, name, atlas, base, animation, x, y, depth=None, frame_rate=8.0, loop=True, emissive=0.0,
-             layer="World", parent=None, w=None, h=None, playing=True):
+    def anim(self, name, atlas, base, animation, x, y, depth=0.5, frame_rate=8.0, loop=True, emissive=0.0,
+             layer="World", parent=None, w=None, h=None, playing=True, sort_y=None, **pose):
+        """An animated sprite, CENTRED at (x, y) -- placed like image()."""
         if w is None:
             w, h = SIZES.get((atlas, base), (64, 64))
-        if depth is None:
-            depth = world_depth(y + h / 2 - 4)
+        x, y, pivot = place(atlas, base, x, y, w, h)
+        if (atlas, base) in FLAT:
+            pose.setdefault("sort_order", -1)
         return self.animated(name, f"textures/{atlas}.atlas#{base}", animation, x, y, w, h, depth=depth,
                              frame_rate=frame_rate, loop=loop, emissive=emissive, layer=layer, parent=parent,
-                             playing=playing)
+                             playing=playing, image_pivot=pivot, sort_y=sort_y, **pose)
 
     # ── Output ───────────────────────────────────────────────────────────
     def register(self):
@@ -284,15 +307,58 @@ SIZES = {
     ("ui", "button-normal"): (48, 16), ("ui", "button-hover"): (48, 16),
 }
 
-# Depth bands (spec/26 DESIGN 5.3).
+# Depth bands (spec/26 DESIGN 5.3). Layers are kept apart by per-layer depth
+# slices (spec/27_sprite_sorting); within the World layer, YSort orders
+# standing sprites, so their depth only feeds lighting.
 DEPTH_HUD, DEPTH_OVERHEAD, DEPTH_GROUND = 0.02, 0.06, 0.93
 
+# The camera's sort order (camera()).
+CAMERA_SORT_ORDER = 1000
 
-def world_depth(y: float, y_min: float = -400.0, y_max: float = 400.0) -> float:
-    """A base depth in the World band for an object standing at screen y:
-    lower on screen (larger y) is nearer -- authored once per placement."""
-    t = (min(max(y, y_min), y_max) - y_min) / (y_max - y_min)
-    return 0.80 - 0.68 * t
+# Flat images lying on the ground: drawn behind standing sprites on a YSort
+# layer (pose "sort_order" -1).
+FLAT = {("environment", "flowers"), ("environment", "plate")}
+
+_PIVOTS: Dict[str, Dict[str, Any]] = {}
+
+
+def image_pivot(atlas: str, image: str):
+    """The normalized atlas pivot of base image ``image`` from the atlas
+    .meta's "pivots" (written by tools/demo_content/pixelkit.py's
+    feet_pivots()), or None for a centred image."""
+    if atlas not in _PIVOTS:
+        meta_path = os.path.join(PROJECT, "assets", "textures", atlas + ".meta")
+        entries = {}
+        if os.path.exists(meta_path):
+            with open(meta_path) as f:
+                for e in json.load(f).get("pivots", []):
+                    entries[e["image"]] = e
+        _PIVOTS[atlas] = entries
+    e = _PIVOTS[atlas].get(image) or _PIVOTS[atlas].get(image.split("_")[0])
+    if not e:
+        return None
+    if "pivot" in e:
+        return tuple(e["pivot"])
+    w, h = SIZES[(atlas, e["image"])]
+    return e["pivot_px"][0] / w, e["pivot_px"][1] / h
+
+
+def place(atlas: str, image: str, x: float, y: float, w: float, h: float):
+    """(origin x, origin y, uses image pivot) for a sprite centred at
+    (x, y): the origin moves to the image's pivot, so the sprite stays put."""
+    p = image_pivot(atlas, image)
+    if p is None:
+        return x, y, False
+    return x - w / 2 + p[0] * w, y - h / 2 + p[1] * h, True
+
+
+def feet_y(atlas: str, image: str, y: float, h: Optional[float] = None) -> float:
+    """The feet y of image ``image`` centred at y (where a flame or fire
+    drawn over it should sort, via ``sort_y``)."""
+    if h is None:
+        h = SIZES[(atlas, image)][1]
+    p = image_pivot(atlas, image)
+    return y - h / 2 + (p[1] if p else 0.5) * h
 
 
 def demo_frame(b: "SceneBuilder", title: str, help_text: str, size: float = 180.0, music: str = "",
@@ -300,7 +366,7 @@ def demo_frame(b: "SceneBuilder", title: str, help_text: str, size: float = 180.
     """Layers, camera (with the Demo script and an optional Follow), HUD
     title/help text parented to the camera, and default lighting."""
     b.layer("Ground")
-    b.layer("World")
+    b.layer("World", sort_mode="YSort")
     cam = b.camera(size=size)
     scripts = ["scripts/common/demo.py"]
     if follow:
@@ -340,6 +406,7 @@ def hero(b: "SceneBuilder", x: float, y: float, name: str = "Hero", physics: boo
 
 
 def wall(b: "SceneBuilder", name: str, x: float, y: float, w: float, h: float, layer: str = "World"):
+    # (x, y) is the collider centre.
     """An invisible static box collider (also blocks navigation)."""
     o = b.obj(name, x, y, 0.5, layer=layer)
     b.component(o, "RigidbodyComponent", body_type=K("Static"), shape=K("Box"), width=float(w), height=float(h))

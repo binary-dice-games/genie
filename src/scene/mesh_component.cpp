@@ -5,6 +5,9 @@
 #include "src/scene/mesh_component.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
+#include "src/math/field_vector_view.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
 
 namespace bdg::genie {
 
@@ -25,8 +28,37 @@ rect mesh_component::local_cell_rect(int cell_index) const {
   float cell_w = w / static_cast<float>(cols);
   float cell_h = h / static_cast<float>(rows);
 
-  vec2 origin{-w * 0.5f + static_cast<float>(col) * cell_w, -h * 0.5f + static_cast<float>(row) * cell_h};
+  vec2 p = pivot();
+  vec2 origin{-w * p.x + static_cast<float>(col) * cell_w, -h * p.y + static_cast<float>(row) * cell_h};
   return rect{origin, {origin.x + cell_w, origin.y + cell_h}};
+}
+
+vec2 mesh_component::field_pivot() const {
+  return read_vec2_or(cached_field(*this, pivot_field_, "pivot"_key), {0.5f, 0.5f});
+}
+
+vec2 mesh_component::pivot() const {
+  if (image_pivot_ && uses_image_pivot())
+    return *image_pivot_;
+  return field_pivot();
+}
+
+void mesh_component::set_image_pivot(vec2 image_pivot) {
+  const vec2 before = pivot();
+  image_pivot_ = image_pivot;
+  const vec2 after = pivot();
+  if (before.x != after.x || before.y != after.y)
+    mark_owner_dirty();
+}
+
+void mesh_component::mark_owner_dirty() const {
+  auto owner_ud = std::dynamic_pointer_cast<component_owner>(getUserdata());
+  if (!owner_ud || !owner_ud->owner)
+    return;
+  object& obj = *owner_ud->owner;
+  auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+  if (parent_ud && parent_ud->owning_layer)
+    parent_ud->owning_layer->mark_dirty(obj);
 }
 
 void register_mesh_component() {
@@ -68,6 +100,26 @@ void register_mesh_component() {
           attr<Step>(1.0),
           attr<Category>("Geometry"),
           attr<Order>(1)});
+  proto->addField(
+      "pivot"_rkey,
+      field{
+          std::vector<float>{0.5f, 0.5f},
+          attr<DisplayName>("Pivot"),
+          attr<Description>("Normalized point of the mesh placed at the object origin: (0, 0) is the "
+                            "top-left corner, (1, 1) the bottom-right, (0.5, 0.5) the centre. Used when "
+                            "\"pivot_source\" is \"Mesh\", and as the fallback for \"Image\"."),
+          attr<Category>("Geometry"),
+          attr<Order>(4)});
+  proto->addField(
+      "pivot_source"_rkey,
+      field{
+          "Mesh"_rkey,
+          attr<DisplayName>("Pivot Source"),
+          attr<Description>("\"Mesh\": use \"pivot\". \"Image\": use the pivot of the atlas image the "
+                            "object currently shows (set in the atlas .meta), falling back to \"pivot\"."),
+          attr<Category>("Geometry"),
+          attr<Order>(5)});
+  (void)"Image"_rkey; // register the name for the Inspector and saved scenes
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Mesh Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("sprite"), 10));

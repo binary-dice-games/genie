@@ -94,6 +94,24 @@ T as_vector(const bison::field& f) {
 }
 
 using vec2_field_view = field_vector_view<vec2>;
+
+/// @brief Read-only, type-tolerant read of a two-number field as `vec2`:
+///        accepts a `std::vector<float>` or `std::vector<int32_t>` (what
+///        `from_json` produces for an all-integer array such as `[0, 1]`)
+///        of exactly two elements. Never writes the field.
+/// @return @p fallback if @p f is null or holds anything else.
+inline vec2 read_vec2_or(const bison::field* f, vec2 fallback) {
+  if (f && f->is<std::vector<float>>()) {
+    const auto& v = f->as<std::vector<float>>();
+    if (v.size() == 2)
+      return {v[0], v[1]};
+  } else if (f && f->is<std::vector<int32_t>>()) {
+    const auto& v = f->as<std::vector<int32_t>>();
+    if (v.size() == 2)
+      return {static_cast<float>(v[0]), static_cast<float>(v[1])};
+  }
+  return fallback;
+}
 using color3_field_view = field_vector_view<color3>;
 using color4_field_view = field_vector_view<color4>;
 using rect_field_view = field_vector_view<rect>;

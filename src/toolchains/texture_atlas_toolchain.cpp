@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <iomanip>
 #include <map>
 #include <sstream>
 #include <unordered_map>
@@ -105,6 +107,10 @@ struct logical_image {
   std::unordered_map<int, std::filesystem::path> channel_files; // keyed by atlas_channel, cast to int
   int width = 0;
   int height = 0;
+  /// Normalized pivot (`[0,1]` of width/height, +y down), resolved from the
+  /// `.meta`'s `"default_pivot"`/`"pivots"` by `resolve_pivots()`.
+  float pivot_x = 0.5f;
+  float pivot_y = 0.5f;
 };
 
 std::string logical_image_key(const std::string& base_name, const std::string& anim_name, int frame) {
@@ -151,6 +157,152 @@ std::vector<uint8_t> make_filled_page(int page_size, uint8_t r, uint8_t g, uint8
   return page;
 }
 
+/// @brief Shortest round-trippable-enough text for a manifest float, always
+///        with a decimal point so a JSON reader keeps it a float (`1.0`,
+///        not `1`).
+std::string format_float(float v) {
+  std::ostringstream oss;
+  oss << std::setprecision(7) << v;
+  std::string out = oss.str();
+  if (out.find_first_of(".eE") == std::string::npos)
+    out += ".0";
+  return out;
+}
+
+// ── Pivots ──────────────────────────────────────────────────────────────
+
+/// @brief Reads a two-number JSON array field (`[x, y]`, stored by
+///        `from_json` as `std::vector<int32_t>` when every element is an
+///        integer, `std::vector<float>` otherwise).
+/// @return `std::nullopt` if @p key is absent; sets @p error (and returns
+///         `std::nullopt`) if present but not two finite numbers.
+std::optional<std::pair<float, float>> read_pair(
+    const dynamic& d, const bdg::bison::key_t& key, const std::string& what, std::string& error) {
+  const field* f = d.findField(key);
+  if (!f)
+    return std::nullopt;
+  std::vector<float> v;
+  if (f->is<std::vector<float>>()) {
+    v = f->as<std::vector<float>>();
+  } else if (f->is<std::vector<int32_t>>()) {
+    for (int32_t i : f->as<std::vector<int32_t>>())
+      v.push_back(static_cast<float>(i));
+  }
+  if (v.size() != 2 || !std::isfinite(v[0]) || !std::isfinite(v[1])) {
+    error = "texture_atlas toolchain: " + what + " must be an array of two finite numbers";
+    return std::nullopt;
+  }
+  return std::make_pair(v[0], v[1]);
+}
+
+/// @brief One `.meta` `"pivots"` entry.
+struct pivot_rule {
+  std::string image;
+  float x = 0.5f;
+  float y = 0.5f;
+  bool pixels = false; ///< `"pivot_px"` (pixels) rather than `"pivot"`.
+  bool used = false;
+};
+
+/// @brief Applies the `.meta`'s `"default_pivot"`/`"pivots"` to every
+///        image's `pivot_x`/`pivot_y` (spec/27_sprite_sorting/DESIGN.md
+///        section 3.4): the most specific match wins -- logical image name,
+///        then `<base>_<anim>`, then base name, then `"default_pivot"`, then
+///        the centre. `"pivot_px"` is normalized by each matched image's own
+///        size.
+/// @return false (with @p error set) for a malformed field, an entry with
+///         both or neither pivot form, a duplicate entry, or an entry that
+///         matches no image.
+bool resolve_pivots(const dynamic_ptr& meta, std::vector<logical_image>& images, std::string& error) {
+  if (!meta)
+    return true;
+  float default_x = 0.5f, default_y = 0.5f;
+  if (meta->findField("default_pivot"_key)) {
+    auto p = read_pair(*meta, "default_pivot"_key, "\"default_pivot\"", error);
+    if (!p)
+      return false;
+    default_x = p->first;
+    default_y = p->second;
+  }
+
+  std::vector<pivot_rule> rules;
+  if (const field* arr_field = meta->findField("pivots"_key)) {
+    if (!arr_field->is<dynamic_ptr>() || !arr_field->as<dynamic_ptr>()) {
+      error = "texture_atlas toolchain: \"pivots\" must be an array of {image, pivot | pivot_px} objects";
+      return false;
+    }
+    const dynamic_ptr& arr = arr_field->as<dynamic_ptr>();
+    for (size_t i = 0; i < arr->size(); ++i) {
+      const field& f = (*arr)[i];
+      if (!f.is<dynamic_ptr>() || !f.as<dynamic_ptr>()) {
+        error = "texture_atlas toolchain: \"pivots\" entries must be objects";
+        return false;
+      }
+      const dynamic& entry = *f.as<dynamic_ptr>();
+      pivot_rule rule;
+      rule.image = entry.get_as<std::string>("image"_key, std::string{});
+      if (rule.image.empty()) {
+        error = "texture_atlas toolchain: a \"pivots\" entry has no \"image\"";
+        return false;
+      }
+      const std::string what = "pivot of \"" + rule.image + "\"";
+      const bool has_norm = entry.findField("pivot"_key) != nullptr;
+      const bool has_px = entry.findField("pivot_px"_key) != nullptr;
+      if (has_norm == has_px) {
+        error = "texture_atlas toolchain: " + what + " needs exactly one of \"pivot\" or \"pivot_px\"";
+        return false;
+      }
+      auto p = read_pair(entry, has_px ? "pivot_px"_key : "pivot"_key, what, error);
+      if (!p)
+        return false;
+      rule.x = p->first;
+      rule.y = p->second;
+      rule.pixels = has_px;
+      for (const auto& other : rules) {
+        if (other.image == rule.image) {
+          error = "texture_atlas toolchain: duplicate \"pivots\" entry for \"" + rule.image + "\"";
+          return false;
+        }
+      }
+      rules.push_back(std::move(rule));
+    }
+  }
+
+  for (auto& img : images) {
+    const std::string logical =
+        atlas_logical_image_name({img.base_name, atlas_channel::Albedo, img.anim_name, img.frame});
+    const std::string anim = img.anim_name.empty() ? std::string{} : img.base_name + "_" + img.anim_name;
+    pivot_rule* best = nullptr;
+    int best_rank = 0;
+    for (auto& rule : rules) {
+      int rank = rule.image == logical ? 3 : (!anim.empty() && rule.image == anim) ? 2 : rule.image == img.base_name ? 1 : 0;
+      if (rank > best_rank) {
+        best_rank = rank;
+        best = &rule;
+      }
+      if (rank > 0)
+        rule.used = true;
+    }
+    if (!best) {
+      img.pivot_x = default_x;
+      img.pivot_y = default_y;
+    } else if (best->pixels) {
+      img.pivot_x = img.width > 0 ? best->x / static_cast<float>(img.width) : 0.5f;
+      img.pivot_y = img.height > 0 ? best->y / static_cast<float>(img.height) : 0.5f;
+    } else {
+      img.pivot_x = best->x;
+      img.pivot_y = best->y;
+    }
+  }
+  for (const auto& rule : rules) {
+    if (!rule.used) {
+      error = "texture_atlas toolchain: \"pivots\" entry \"" + rule.image + "\" matches no image";
+      return false;
+    }
+  }
+  return true;
+}
+
 std::string serialize_images(const std::vector<logical_image>& images, const std::vector<int>& page_of,
     const std::vector<int>& x_of, const std::vector<int>& y_of) {
   std::ostringstream oss;
@@ -168,6 +320,8 @@ std::string serialize_images(const std::vector<logical_image>& images, const std
       oss << ", \"anim\": " << json_string(img.base_name + "_" + img.anim_name);
     if (img.frame >= 0)
       oss << ", \"frame\": " << img.frame;
+    if (img.pivot_x != 0.5f || img.pivot_y != 0.5f)
+      oss << ", \"pivot\": [" << format_float(img.pivot_x) << ", " << format_float(img.pivot_y) << "]";
     oss << "}";
   }
   oss << "\n  ]";
@@ -308,6 +462,9 @@ bool texture_atlas_toolchain::process(
     if (img.channel_files.count(static_cast<int>(atlas_channel::Depth)))
       use_depth = true;
   }
+
+  if (!resolve_pivots(input.meta, images, error))
+    return false;
 
   // ── Pack (largest-first, opening a new page whenever the current one
   //    fills; see stb_rect_pack.h's own recommended usage) ──────────────

@@ -17,13 +17,13 @@ def build(b: gs.SceneBuilder) -> None:
     # Camp: fire in the middle, torches around, crystals and a statue.
     b.image("Campfire", "environment", "campfire", 0, 40)
     b.anim("Fire", "environment", "bonfire", "burn", 0, 16, frame_rate=10, emissive=1.0,
-           depth=gs.world_depth(40) - 0.01)
+           sort_y=gs.feet_y("environment", "campfire", 40) + 1)
     fire = b.light("FireLight", 0, 20, depth=45, color=(1.0, 0.6, 0.25), intensity=2.0, range=240)
     b.set_tags(fire, "light")
     for i, (x, y) in enumerate([(-150, -40), (150, -40), (-150, 130), (150, 130)]):
         b.image(f"Torch{i}", "environment", "torch", x, y)
         b.anim(f"Flame{i}", "environment", "flame", "burn", x, y - 30, frame_rate=10, emissive=1.0,
-               depth=gs.world_depth(y) - 0.01)
+               sort_y=gs.feet_y("environment", "torch", y) + 1)
         t = b.light(f"TorchLight{i}", x, y - 32, depth=40, color=(1.0, 0.72, 0.38), intensity=1.3, range=150)
         b.set_tags(t, "light")
     for i, (x, y) in enumerate([(-260, 40), (260, 50), (-60, -150)]):
@@ -32,8 +32,9 @@ def build(b: gs.SceneBuilder) -> None:
         b.set_tags(c, "light")
     b.image("Statue", "environment", "statue", 90, -150)
     # A material shader (demo_tint, loaded by lights.py) tints this statue.
-    b.sprite("ShadedStatue", b.mat("environment", "statue", shader="shaders/demo_tint.shader.json"), -150, -150,
-             48, 96, depth=gs.world_depth(-150 + 44))
+    sx, sy, pivot = gs.place("environment", "statue", -150, -150, 48, 96)
+    b.sprite("ShadedStatue", b.mat("environment", "statue", shader="shaders/demo_tint.shader.json"), sx, sy,
+             48, 96, image_pivot=pivot)
     for i, (img, x, y) in enumerate([("rock-large", -230, -130), ("rock-large", 230, 170), ("rock-small", 60, 170),
                                      ("pillar", -300, -60), ("pillar", 300, -60), ("barrel", 60, -20)]):
         b.image(f"Prop{i}", "environment", img, x, y)

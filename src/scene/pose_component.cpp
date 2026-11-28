@@ -23,6 +23,10 @@ transform2d pose_component::local_transform() {
   return transform2d::from_trs(position, rotation, scale);
 }
 
+vec2 pose_component::sort_offset() const {
+  return read_vec2_or(cached_field(*this, sort_offset_field_, "sort_offset"_key), {0.0f, 0.0f});
+}
+
 void pose_component::set_position(float x, float y) {
   vec2_field_view(*ensured_field(*this, position_field_, "position"_key)) = vec2{x, y};
   mark_owner_dirty();
@@ -91,6 +95,25 @@ void register_pose_component() {
           attr<Category>("Transform"),
           attr<Step>(0.1),
           attr<Order>(3)});
+  proto->addField(
+      "sort_order"_rkey,
+      field{
+          int32_t{0},
+          attr<DisplayName>("Sort Order"),
+          attr<Description>("In a layer sorted by Index, YSort or Axis: compared before position, higher "
+                            "is drawn in front. Among an object's children, orders them before hierarchy "
+                            "order. Ignored in Depth mode."),
+          attr<Category>("Sorting"),
+          attr<Order>(4)});
+  proto->addField(
+      "sort_offset"_rkey,
+      field{
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Sort Offset"),
+          attr<Description>("Local offset from the object origin to the point it is sorted by (its feet). "
+                            "Leave at (0, 0) when the mesh pivot already puts the origin at the feet."),
+          attr<Category>("Sorting"),
+          attr<Order>(5)});
   proto->addMethod(
       "set_position"_rkey,
       method{
