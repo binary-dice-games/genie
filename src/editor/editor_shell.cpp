@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <limits>
@@ -187,6 +188,25 @@ std::optional<rect> selection_world_bounds(context& ctx, const std::vector<objec
   if (!any)
     return std::nullopt;
   return bounds;
+}
+
+/// @brief The Scene bar's active-layer label, e.g. "Layer: Far (x0.5)".
+static std::string active_layer_label(context& gs, key_t scene_name) {
+  if (!gs.editor_manager)
+    return {};
+  auto key = gs.editor_manager->active_layer(gs, scene_name);
+  layer* lyr = key ? resolve_layer(gs, scene_name, *key) : nullptr;
+  if (!lyr)
+    return {};
+  std::string label = "Layer: " + lookup_registered_key_name(key->id).value_or("#" + std::to_string(key->id));
+  if (lyr->screen_space()) {
+    label += " (screen)";
+  } else if (lyr->camera_distance() != 1.0f) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), " (x%g)", static_cast<double>(lyr->parallax_scale()));
+    label += buf;
+  }
+  return label;
 }
 
 std::pair<vec2, float> frame_camera(const rect& bounds, float view_w, float view_h, float current_zoom) {
@@ -367,7 +387,10 @@ std::string editor_shell::build_layout_json(context& gs) {
           "\"type\":\"MenuButton\",\"label\":\"Icons\",\"tooltip\":\"Which component icons the Scene view draws\"," +
               gizmo_items.str())
       .add("frame", icon_button(genie_icon("frame"), "Frame Selected (F)"))
-      .add("reset", icon_button(genie_icon("center"), "Reset Camera"));
+      .add("reset", icon_button(genie_icon("center"), "Reset Camera"))
+      // Which layer the grid, pan/zoom and Create use
+      // (spec/24_camera_parallax/DESIGN.md section 6.3).
+      .add("layer", "\"type\":\"Label\",\"text\":\"\"");
   std::string scene_name = lookup_registered_key_name(scene_name_.id).value_or(std::string{});
   children_builder scene_children;
   scene_children.add("bar", "\"type\":\"HorizontalLayout\",\"spacing\":4.0," + bar.str())
@@ -649,6 +672,7 @@ void editor_shell::refresh_chrome(context& gs) {
     const std::string& name = debug_view_names()[mode];
     set("scene.bar.mode", "label"_key, name.substr(0, name.find(" (")));
   }
+  set("scene.bar.layer", "text"_key, active_layer_label(gs, scene_name_));
 
   // Play mode: Play is checked while playing or paused (Unity), Pause
   // while paused; the Scene tab says which.
@@ -927,8 +951,20 @@ void editor_shell::frame_selection(context& gs) {
     return;
   float vw = float(view->get_as<int32_t>("__view_width"_key, 0));
   float vh = float(view->get_as<int32_t>("__view_height"_key, 0));
-  auto [center, zoom] = frame_camera(*bounds, vw, vh, view->get_as<float>("camera_zoom"_key, 1.0f));
-  (*view)["camera_position"_key] = std::vector<float>{center.x, center.y};
+  // The bounds are in the active (= primary selection's) layer's
+  // coordinates, which draw at zoom * parallax_scale: fit that, and centre
+  // the camera on them (all layers coincide at the camera centre). A
+  // screen-space layer cannot be centred by the camera; only its zoom fits
+  // (spec/24_camera_parallax/DESIGN.md section 4).
+  layer* lyr = nullptr;
+  if (auto key = gs.editor_manager->active_layer(gs, scene_name_))
+    lyr = resolve_layer(gs, scene_name_, *key);
+  const float s = lyr ? lyr->parallax_scale() : 1.0f;
+  const float current = view->get_as<float>("camera_zoom"_key, 1.0f);
+  auto [center, layer_zoom] = frame_camera(*bounds, vw, vh, current * s);
+  const float zoom = std::clamp(layer_zoom / s, 0.05f, 20.0f);
+  if (!lyr || !lyr->screen_space())
+    (*view)["camera_position"_key] = std::vector<float>{center.x, center.y};
   (*view)["camera_zoom"_key] = zoom;
 }
 

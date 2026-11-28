@@ -105,7 +105,8 @@ TEST_F(GenieAppTest, ClientBuildsTheEditorUi) {
               dynamic::CLASS, bdg::bison::key_t{}) == "Viewport"_key)
         has_viewport = true;
     EXPECT_TRUE(has_viewport);
-    // Layer "L" plus every object in it.
-    EXPECT_EQ(hierarchy_rows(gs), 1 + genie::app::demo_client::object_count());
+    // Every layer row plus every object in them.
+    EXPECT_EQ(hierarchy_rows(gs),
+        genie::app::demo_client::layer_count() + genie::app::demo_client::object_count());
   });
 }

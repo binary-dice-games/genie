@@ -5,6 +5,7 @@ add_executable(genie_math_tests
   test_rect.cpp
   test_random.cpp
   test_curve.cpp
+  test_view_2d.cpp
 )
 target_include_directories(genie_math_tests PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_math_tests PRIVATE genie_math gtest gtest_main)
@@ -21,6 +22,7 @@ add_executable(genie_math_tests_scalar_fallback
   test_rect.cpp
   test_random.cpp
   test_curve.cpp
+  test_view_2d.cpp
 )
 target_include_directories(genie_math_tests_scalar_fallback PRIVATE ${CMAKE_SOURCE_DIR})
 target_compile_definitions(genie_math_tests_scalar_fallback PRIVATE GENIE_MATH_FORCE_SCALAR=1)

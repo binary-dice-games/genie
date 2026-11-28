@@ -849,3 +849,120 @@ TEST(EditorManagerGizmoTest, IconCategoriesAreVisibleUntilHidden) {
   em->set_gizmo_category_visible("Lights", true);
   EXPECT_TRUE(em->gizmo_category_visible("Lights"));
 }
+
+// ── Active and selected layer (spec/24_camera_parallax/PLAN.md step 6) ──────
+
+namespace {
+
+struct EditorLayerTest : public test::GenieSessionTest {
+  void SetUp() override {
+    test::GenieSessionTest::SetUp();
+    auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    auto front = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    auto back = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    (*back)["order"_key] = int32_t{1};
+    s->add_layer("Front"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(front)});
+    s->add_layer("Back"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(back)});
+    s->save("layers.bin", ctx_->resource_dir);
+    ctx_->scene_manager->load("layers.bin", "Demo"_key);
+  }
+
+  genie::object_ref create_in(bison::key_t layer_key, const char* name) {
+    auto cmd = std::make_unique<genie::create_object_command>(
+        "Demo"_key, layer_key, std::nullopt, bison::key_t{name}, name);
+    auto* raw = cmd.get();
+    ctx_->editor_manager->execute(*ctx_, std::move(cmd));
+    return genie::object_ref{"Demo"_key, raw->created_id()};
+  }
+};
+
+} // namespace
+
+TEST_F(EditorLayerTest, ActiveLayerFallsBackToFirstLayer) {
+  auto active = ctx_->editor_manager->active_layer(*ctx_, "Demo"_key);
+  ASSERT_TRUE(active.has_value());
+  EXPECT_EQ(active->id, "Front"_key.id);
+  EXPECT_FALSE(ctx_->editor_manager->active_layer(*ctx_, "Missing"_key).has_value());
+}
+
+TEST_F(EditorLayerTest, SelectingObjectActivatesItsLayer) {
+  auto ref = create_in("Back"_key, "Tree");
+  ctx_->editor_manager->select(ref);
+  auto active = ctx_->editor_manager->active_layer(*ctx_, "Demo"_key);
+  ASSERT_TRUE(active.has_value());
+  EXPECT_EQ(active->id, "Back"_key.id);
+
+  // The layer stays active once the selection is cleared.
+  ctx_->editor_manager->clear_selection();
+  active = ctx_->editor_manager->active_layer(*ctx_, "Demo"_key);
+  ASSERT_TRUE(active.has_value());
+  EXPECT_EQ(active->id, "Back"_key.id);
+}
+
+TEST_F(EditorLayerTest, SelectLayerClearsObjectAndAssetSelection) {
+  auto ref = create_in("Front"_key, "Rock");
+  ctx_->editor_manager->select(ref);
+  ctx_->editor_manager->select_layer("Demo"_key, "Back"_key);
+
+  EXPECT_FALSE(ctx_->editor_manager->current_selection().has_value());
+  EXPECT_FALSE(ctx_->editor_manager->current_asset().has_value());
+  auto selected = ctx_->editor_manager->selected_layer();
+  ASSERT_TRUE(selected.has_value());
+  EXPECT_EQ(selected->second.id, "Back"_key.id);
+  EXPECT_EQ(ctx_->editor_manager->active_layer(*ctx_, "Demo"_key)->id, "Back"_key.id);
+
+  // Selecting an object (or an asset) clears the layer selection again.
+  ctx_->editor_manager->select(ref);
+  EXPECT_FALSE(ctx_->editor_manager->selected_layer().has_value());
+  ctx_->editor_manager->select_layer("Demo"_key, "Back"_key);
+  ctx_->editor_manager->select_asset("MaterialAsset", "materials/a.mat");
+  EXPECT_FALSE(ctx_->editor_manager->selected_layer().has_value());
+}
+
+TEST_F(EditorLayerTest, RemovedActiveLayerFallsBack) {
+  ctx_->editor_manager->set_active_layer("Demo"_key, "Gone"_key);
+  auto active = ctx_->editor_manager->active_layer(*ctx_, "Demo"_key);
+  ASSERT_TRUE(active.has_value());
+  EXPECT_EQ(active->id, "Front"_key.id);
+}
+
+TEST_F(EditorLayerTest, SetLayerFieldUndoRedo) {
+  dynamic value;
+  value["camera_distance"_key] = 3.0f;
+  ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::set_layer_field_command>("Demo"_key, "Back"_key, "camera_distance"_key, value));
+  genie::layer* back = genie::resolve_layer(*ctx_, "Demo"_key, "Back"_key);
+  ASSERT_NE(back, nullptr);
+  EXPECT_FLOAT_EQ(back->camera_distance(), 3.0f);
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_FLOAT_EQ(back->camera_distance(), 1.0f);
+  ASSERT_TRUE(ctx_->editor_manager->redo(*ctx_));
+  EXPECT_FLOAT_EQ(back->camera_distance(), 3.0f);
+}
+
+TEST_F(EditorLayerTest, SetLayerOrderRefreshesLayerOrder) {
+  dynamic value;
+  value["order"_key] = int32_t{-1};
+  ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::set_layer_field_command>("Demo"_key, "Back"_key, "order"_key, value));
+  auto sc = ctx_->scene_manager->find("Demo"_key);
+  std::vector<uint32_t> order;
+  sc->for_each_layer_ordered([&](bison::key_t key, genie::layer&) { order.push_back(key.id); });
+  ASSERT_EQ(order.size(), 2u);
+  EXPECT_EQ(order[0], "Back"_key.id);
+  // First layer in order is now the fallback active layer.
+  EXPECT_EQ(ctx_->editor_manager->active_layer(*ctx_, "Demo"_key)->id, "Back"_key.id);
+}
+
+TEST_F(EditorLayerTest, ActiveLayerFallbackPrefersReferencePlaneLayer) {
+  // "Front" comes first in draw order but is a parallax layer: the fallback
+  // picks the gameplay (distance 1) layer instead.
+  genie::layer* front = genie::resolve_layer(*ctx_, "Demo"_key, "Front"_key);
+  ASSERT_NE(front, nullptr);
+  (*front)["camera_distance"_key] = 3.0f;
+  EXPECT_EQ(ctx_->editor_manager->active_layer(*ctx_, "Demo"_key)->id, "Back"_key.id);
+  (*front)["camera_distance"_key] = 1.0f;
+  (*front)["screen_space"_key] = true;
+  EXPECT_EQ(ctx_->editor_manager->active_layer(*ctx_, "Demo"_key)->id, "Back"_key.id);
+}

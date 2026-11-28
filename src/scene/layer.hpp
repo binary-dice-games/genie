@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/view_2d.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/object.hpp"
 #include "src/spatial/quad_tree.hpp"
@@ -42,6 +43,14 @@ struct mesh_cell_ref {
  *    owning `scene`; layers render back-to-front by ascending `"order"`.
  *  - `"visible"` (`bool`, default `true`) -- toggles rendering of the whole
  *    layer.
+ *  - `"camera_distance"` (`float`, default `1.0`) -- distance from the camera
+ *    relative to the reference plane (spec/24_camera_parallax/DESIGN.md
+ *    section 3.1): the layer is drawn scaled by `1 / camera_distance` around
+ *    the camera centre, so it moves less (farther, `> 1`) or more (nearer,
+ *    `< 1`) when the camera moves.
+ *  - `"screen_space"` (`bool`, default `false`) -- the layer ignores the
+ *    camera position (keeps its zoom) and `"camera_distance"`: a sky backdrop
+ *    or HUD (DESIGN section 3.4).
  *
  * A `layer` also owns a `quad_tree<mesh_cell_ref>` spatial index over
  * every mesh cell in its object subtree (spec/07_rendering/DESIGN.md's
@@ -71,6 +80,30 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        `nav_manager::bake()` check this once per layer per frame --
   ///        see `component.hpp`'s "Hot field pointer cache" section.
   bool visible() const { return cached_field_or<bool>(*this, visible_field_, bison::key_t{"visible"}, true); }
+
+  /// @brief Smallest distance `camera_distance()` returns.
+  static constexpr float kMinCameraDistance = 0.01f;
+
+  /// @brief `"camera_distance"` clamped to `[kMinCameraDistance, FLT_MAX]`;
+  ///        NaN reads as `1`. Never makes `parallax_scale()` infinite or NaN.
+  ///        Cached like `visible()`: read once per layer per frame.
+  float camera_distance() const;
+
+  /// @brief Cached `"screen_space"` (default `false`).
+  bool screen_space() const {
+    return cached_field_or<bool>(*this, screen_space_field_, bison::key_t{"screen_space"}, false);
+  }
+
+  /// @brief `1 / camera_distance()`, or `1` for a screen-space layer.
+  float parallax_scale() const { return screen_space() ? 1.0f : 1.0f / camera_distance(); }
+
+  /// @brief Where layer point @p point appears on the reference plane for a
+  ///        camera at @p camera: `camera + (point - camera) * s`, or
+  ///        `camera + point` for a screen-space layer.
+  vec2 layer_to_view(vec2 point, vec2 camera) const;
+
+  /// @brief Inverse of `layer_to_view()`.
+  vec2 view_to_layer(vec2 point, vec2 camera) const;
 
   /// @brief Attach or replace a named child object, then re-run
   ///        `link_objects()` so the new subtree knows this layer as its
@@ -192,6 +225,8 @@ class layer : public bison::cloneable_dynamic<layer> {
   bool built_ = false;
 
   mutable bison::field* visible_field_ = nullptr;
+  mutable bison::field* camera_distance_field_ = nullptr;
+  mutable bison::field* screen_space_field_ = nullptr;
 
   // One component_index_ entry: the component instance plus its owning
   // object, captured together at rebuild_component_index() time -- not
@@ -211,6 +246,14 @@ class layer : public bison::cloneable_dynamic<layer> {
   std::unordered_map<bison::key_t, std::vector<component_entry>, bison::key_t, bison::key_t> component_index_;
   bool component_index_built_ = false;
 };
+
+/**
+ * @brief The view @p lyr is drawn with, given a viewport's base view @p base
+ *        (spec/24_camera_parallax/DESIGN.md section 3.2): `fixed_to_camera()`
+ *        for a screen-space layer, else `for_scale(parallax_scale())`. The
+ *        only place a layer's fields turn into a view.
+ */
+view_2d layer_view(const view_2d& base, const layer& lyr);
 
 /**
  * @brief Register `layer` as `"Layer"` in the `"genie"` bison namespace,

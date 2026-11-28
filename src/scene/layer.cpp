@@ -11,6 +11,8 @@
 #include "src/scene/mesh_component.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace bdg::genie {
 
@@ -192,6 +194,42 @@ void layer::for_each_descendant(const std::function<void(object&)>& fn) const {
   (*objects)->forEachChild<object>([&visit](key_t, object& root_obj) { visit(root_obj); });
 }
 
+float layer::camera_distance() const {
+  float d = cached_field_or<float>(*this, camera_distance_field_, bison::key_t{"camera_distance"}, 1.0f);
+  if (std::isnan(d))
+    return 1.0f;
+  return std::clamp(d, kMinCameraDistance, std::numeric_limits<float>::max());
+}
+
+vec2 layer::layer_to_view(vec2 point, vec2 camera) const {
+  if (screen_space())
+    return camera + point;
+  return camera + (point - camera) * parallax_scale();
+}
+
+vec2 layer::view_to_layer(vec2 point, vec2 camera) const {
+  if (screen_space())
+    return point - camera;
+  return camera + (point - camera) / parallax_scale();
+}
+
+view_2d layer_view(const view_2d& base, const layer& lyr) {
+  if (lyr.screen_space())
+    return base.fixed_to_camera();
+  return base.for_scale(lyr.parallax_scale());
+}
+
+namespace {
+
+dynamic vec2_result(vec2 v) {
+  dynamic result;
+  result["x"_key] = v.x;
+  result["y"_key] = v.y;
+  return result;
+}
+
+} // namespace
+
 void register_layer() {
   auto proto = dynamic_ptr{"Layer"_rkey, {}};
   // Every field/method of this class and its subclasses is reachable from
@@ -203,7 +241,10 @@ void register_layer() {
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Objects"),
           attr<Description>("Nested objects belonging to this layer."),
-          attr<Category>("Content")});
+          attr<Category>("Content"),
+          // Structural -- shown by the Hierarchy window's tree, not as a raw
+          // Inspector field (same as Object's "children").
+          attr<Hidden>()});
   proto->addField(
       "order"_rkey,
       field{
@@ -218,6 +259,60 @@ void register_layer() {
           attr<DisplayName>("Visible"),
           attr<Description>("Whether this layer is rendered."),
           attr<Category>("Behavior")});
+  proto->addField(
+      "camera_distance"_rkey,
+      field{
+          1.0f,
+          attr<DisplayName>("Camera Distance"),
+          attr<Description>("Distance from the camera relative to the reference plane (1). Farther layers "
+                            "(> 1) move less and look smaller when the camera moves; nearer layers (< 1) "
+                            "move more and look bigger."),
+          attr<Range>(0.01, 1000.0),
+          attr<Category>("Parallax")});
+  proto->addField(
+      "screen_space"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Screen Space"),
+          attr<Description>("Fixed to the camera: ignores the camera position (keeps its zoom) and the "
+                            "camera distance. For a sky backdrop or a HUD."),
+          attr<Category>("Parallax")});
+  proto->addMethod(
+      "parallax_scale"_rkey,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            dynamic result;
+            result["value"_key] = static_cast<layer&>(self).parallax_scale();
+            return result;
+          },
+          attr<DisplayName>("parallax_scale"),
+          attr<Description>("1 / camera_distance, or 1 for a screen-space layer. Returns \"value\" (float).")});
+  proto->addMethod(
+      "layer_to_view"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            return vec2_result(static_cast<layer&>(self).layer_to_view(
+                vec2{p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f)},
+                vec2{p.get_as<float>("camera_x"_key, 0.0f), p.get_as<float>("camera_y"_key, 0.0f)}));
+          },
+          attr<DisplayName>("layer_to_view"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float", "camera_x:float", "camera_y:float"}),
+          attr<Description>("Where a point of this layer appears on the reference plane for a camera at "
+                            "(camera_x, camera_y). Params: \"x\", \"y\", \"camera_x\", \"camera_y\" "
+                            "(float). Returns \"x\"/\"y\" (float).")});
+  proto->addMethod(
+      "view_to_layer"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            return vec2_result(static_cast<layer&>(self).view_to_layer(
+                vec2{p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f)},
+                vec2{p.get_as<float>("camera_x"_key, 0.0f), p.get_as<float>("camera_y"_key, 0.0f)}));
+          },
+          attr<DisplayName>("view_to_layer"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float", "camera_x:float", "camera_y:float"}),
+          attr<Description>("Inverse of layer_to_view: the point of this layer that appears at reference-plane "
+                            "point (x, y) for a camera at (camera_x, camera_y). Params and result as "
+                            "layer_to_view.")});
   proto->addMethod(
       "add_object"_rkey,
       method{

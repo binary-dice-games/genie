@@ -123,8 +123,11 @@ Inspector.
 - Selecting an object makes the object's owning layer active (the layer
   stays active when the selection is later cleared).
 - With no active layer set, or after the active layer is removed, the
-  active layer resolves to the first layer in `"layers"` order, the same
-  fallback "Create" uses today (`spec/21_editor_ux/DESIGN.md`).
+  active layer resolves to the first reference-plane layer (distance 1, not
+  screen-space) in draw order, else the first layer. In a scene with no
+  parallax layers that is the first layer, the fallback "Create" already
+  used (`spec/21_editor_ux/DESIGN.md`); in a parallax scene it is the
+  gameplay layer rather than a background that happens to sort first.
 - Invariant: whenever an object is selected, the active layer is that
   object's layer, so the drawn grid and the gizmo's move snap always agree.
 

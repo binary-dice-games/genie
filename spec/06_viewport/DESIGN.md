@@ -25,8 +25,11 @@ from a `"wish"`-namespace class.
 - `"scene"` (`std::string`) — name of the scene to render, looked up via
   `genie::context::scene_manager`.
 - `"camera_position"` (`vec2`, a single vector field — see
-  `spec/02_math/DESIGN.md`) — world-space camera center.
-- `"camera_zoom"` (`float`, default `1.0`).
+  `spec/02_math/DESIGN.md`) — camera center on the reference plane (layers
+  at camera distance 1); each layer is drawn with its own view of it
+  (spec/24_camera_parallax/DESIGN.md section 4).
+- `"camera_zoom"` (`float`, default `1.0`) — pixels per unit on the
+  reference plane; a layer at distance `d` draws at `camera_zoom / d`.
 - `"width"`, `"height"` (`int32_t`) — viewport size in pixels, same
   convention as `Image`. A **negative** value is fill mode: that axis takes
   the remaining content region of the enclosing window each frame

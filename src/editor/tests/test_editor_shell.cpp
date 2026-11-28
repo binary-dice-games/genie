@@ -324,3 +324,47 @@ TEST_F(EditorShellTest, ViewFollowsTheActiveSceneAndLeavesAnUnloadedOne) {
   server_->pump_editor_events();
   EXPECT_EQ(widget("scene.view")->get_as<std::string>("scene"_key, std::string{}), "Demo");
 }
+
+// ── Camera parallax (spec/24_camera_parallax/PLAN.md step 7) ────────────────
+
+TEST_F(EditorShellTest, SceneBarShowsActiveLayerDistance) {
+  fire("toolbar.grid"); // any action resyncs the bar
+  EXPECT_EQ(widget("scene.bar.layer")->get_as<std::string>("text"_key, std::string{}), "Layer: L");
+
+  genie::layer* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
+  ASSERT_NE(lyr, nullptr);
+  (*lyr)["camera_distance"_key] = 4.0f;
+  fire("toolbar.grid");
+  EXPECT_EQ(widget("scene.bar.layer")->get_as<std::string>("text"_key, std::string{}), "Layer: L (x0.25)");
+
+  (*lyr)["screen_space"_key] = true;
+  fire("toolbar.grid");
+  EXPECT_EQ(widget("scene.bar.layer")->get_as<std::string>("text"_key, std::string{}), "Layer: L (screen)");
+}
+
+TEST_F(EditorShellTest, FrameSelectedOnFarLayerFitsItsOnScreenSize) {
+  genie::object* obj = resolve(a_);
+  if (auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key)))
+    pose->set_position(100.0f, 40.0f);
+  auto mesh = dynamic::create_instance("genie"_key, "MeshComponent"_key);
+  (*mesh)["width"_key] = 100.0f;
+  (*mesh)["height"_key] = 20.0f;
+  obj->set_component("MeshComponent"_key, mesh);
+  genie::layer* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
+  ASSERT_NE(lyr, nullptr);
+  (*lyr)["camera_distance"_key] = 2.0f;
+
+  auto view = widget("scene.view");
+  (*view)["__view_width"_key] = int32_t{600};
+  (*view)["__view_height"_key] = int32_t{400};
+  ctx_->editor_manager->select(a_);
+  fire("scene.bar.frame");
+
+  // Centred on the object (layers coincide at the camera centre); the layer
+  // zoom that fits it is 600 / 120 = 5, i.e. a camera zoom of 10 at half scale.
+  auto cam = view->get_as<std::vector<float>>("camera_position"_key, std::vector<float>{});
+  ASSERT_EQ(cam.size(), 2u);
+  EXPECT_FLOAT_EQ(cam[0], 100.0f);
+  EXPECT_FLOAT_EQ(cam[1], 40.0f);
+  EXPECT_FLOAT_EQ(view->get_as<float>("camera_zoom"_key, 0.0f), 10.0f);
+}

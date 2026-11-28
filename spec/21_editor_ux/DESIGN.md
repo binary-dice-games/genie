@@ -271,7 +271,7 @@ flat `rows_` vector it builds a node tree:
 
 | Gesture | Effect |
 |---|---|
-| Click label | `select()` |
+| Click label | `select()`; on a layer row, `select_layer()`: the layer's fields show in the Inspector and it becomes the active layer (spec/24_camera_parallax/DESIGN.md section 3.3). A layer row's label also shows its parallax and the active marker, e.g. "Far  [x0.33, active]". |
 | Ctrl+click / Shift+click | `toggle_selection()` / range select. Needs `ctrl`/`shift` in `clicked`'s payload. |
 | Double-click label | Frame the object in the Scene view (Unity). Needs `activated`. |
 | Drag a node onto a node | Reparent (unchanged command and guards). Needs drag/drop on the node's own item. |
@@ -285,7 +285,8 @@ A row above the tree holds:
 - a `+` icon `MenuButton`: the create-by-class menu (09 §3's
   `populate_create_choices()`), with an icon per item and one `Menu` per
   class `Category`. It creates under the primary selection when one
-  exists, and in the first layer otherwise, as Unity does.
+  exists, and in the editor's active layer otherwise
+  (spec/24_camera_parallax/DESIGN.md section 3.3).
 - a search `InputText` (hint "Search"). A non-empty filter shows matching
   objects plus their ancestors, all expanded, and is applied in
   `refresh_from_scene()`.

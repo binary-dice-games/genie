@@ -356,6 +356,41 @@ class set_field_command : public editor_command {
 };
 
 /**
+ * @brief Sets a single field on a scene `layer` (`"camera_distance"`,
+ * `"screen_space"`, `"order"`, `"visible"`, ...), capturing the prior value
+ * for undo -- the layer Inspector's edit path
+ * (spec/24_camera_parallax/DESIGN.md section 7.3). Addresses the layer by
+ * `(scene, layer key)`, re-resolved each call like `set_field_command`'s
+ * `object_ref`. An `"order"` edit refreshes the scene's layer order.
+ */
+class set_layer_field_command : public editor_command {
+ public:
+  /**
+   * @param scene_name  Scene owning the layer.
+   * @param layer_key   The layer's own `scene::"layers"` collection key.
+   * @param field_name  Field key to set.
+   * @param new_value   Single-entry wrapper (`new_value[field_name] = ...`),
+   *                    same convention as `set_field_command`.
+   */
+  set_layer_field_command(bison::key_t scene_name, bison::key_t layer_key, bison::key_t field_name,
+                          bison::dynamic new_value);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+
+ private:
+  void apply(context& ctx, const bison::dynamic& value);
+
+  bison::key_t scene_name_;
+  bison::key_t layer_key_;
+  bison::key_t field_name_;
+  bison::dynamic new_value_;
+  bison::dynamic old_value_;
+  bool captured_{false};
+};
+
+/**
  * @brief Sets a single field on a loaded asset (e.g. a `material_asset`, or
  * one of its `"shader_params"`/`"shader_textures"` nested sub-objects) to a
  * new value, capturing the prior value for undo.

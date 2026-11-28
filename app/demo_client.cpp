@@ -120,6 +120,37 @@ constexpr overlap_quad kOverlapQuads[] = {
     {"Shaded", 0.4f, 90.0f, 90.0f, 110.0f, kDemoShaderPath},
 };
 
+// One object of a parallax demo layer (spec/24_camera_parallax/DESIGN.md):
+// coordinates and size in that layer's own units.
+struct parallax_quad {
+  const char* name;
+  const char* material;
+  float x, y;
+  float size;
+  float depth;
+};
+
+// "Far": three big trees at camera distance 3 -- they move a third as much as
+// the gameplay layer and look a third of their size. Deep in the depth range
+// so the gameplay quads cover them.
+constexpr parallax_quad kFarQuads[] = {
+    {"FarTreeLeft", "Tree", -600.0f, -150.0f, 300.0f, 0.9f},
+    {"FarTreeMid", "Tree", 0.0f, -150.0f, 300.0f, 0.9f},
+    {"FarTreeRight", "Tree", 600.0f, -150.0f, 300.0f, 0.9f},
+};
+
+// "Near": two foreground props at camera distance 0.6 -- they move faster
+// than the gameplay layer. Kept off the quads the lighting tests sample.
+constexpr parallax_quad kNearQuads[] = {
+    {"NearPropLeft", "BinaryDice", -420.0f, 330.0f, 80.0f, 0.05f},
+    {"NearPropRight", "BinaryDice", 420.0f, 330.0f, 80.0f, 0.05f},
+};
+
+// "Hud": a screen-space logo that never moves with the camera.
+constexpr parallax_quad kHudQuads[] = {
+    {"HudLogo", "Genie", -290.0f, -210.0f, 64.0f, 0.01f},
+};
+
 // One demo Text object.
 struct text_def {
   const char* name;
@@ -154,7 +185,12 @@ bison::dynamic params_xy(float x, float y) {
 // ── demo_client ───────────────────────────────────────────────────────────
 
 size_t demo_client::object_count() {
-  return std::size(kDemoQuads) + std::size(kOverlapQuads) + 1 + 1 + 2; // + the light, + the camera, + two texts
+  return std::size(kDemoQuads) + std::size(kOverlapQuads) + 1 + 1 + 3 // + the light, + the camera, + three texts
+      + std::size(kFarQuads) + std::size(kNearQuads) + std::size(kHudQuads);
+}
+
+size_t demo_client::layer_count() {
+  return 4;
 }
 
 void demo_client::on_session() {
@@ -468,6 +504,31 @@ void demo_client::build_scene() {
   // window looks up layer names (key_t's hash is one-way). That registry is
   // per process: it works because the genie app's server shares this one.
   attach(sc, "add_layer"_key, "name", "L"_rkey, "layer", lyr);
+
+  // Parallax layers (spec/24_camera_parallax/DESIGN.md): each holds a few
+  // quads in its own coordinates; "order" sorts them around the gameplay
+  // layer (order 0).
+  auto add_parallax_layer = [&](bison::key_t name, int32_t order, float distance, bool screen_space,
+                                const parallax_quad* quads, size_t count) {
+    remote_id layer_id = create("Layer");
+    bison::dynamic fields;
+    fields["order"_key] = order;
+    fields["camera_distance"_key] = distance;
+    fields["screen_space"_key] = screen_space;
+    set(layer_id, std::move(fields));
+    for (size_t i = 0; i < count; ++i) {
+      const parallax_quad& q = quads[i];
+      auto qd = make_quad(q.name, q.x, q.y, q.size, q.size, q.material);
+      bison::dynamic depth;
+      depth["depth"_key] = q.depth;
+      set(qd.pose, std::move(depth));
+      attach(layer_id, "add_object"_key, "name", bison::key_t{q.name}, "object", qd.obj);
+    }
+    attach(sc, "add_layer"_key, "name", name, "layer", layer_id);
+  };
+  add_parallax_layer("Far"_rkey, -1, 3.0f, false, kFarQuads, std::size(kFarQuads));
+  add_parallax_layer("Near"_rkey, 1, 0.6f, false, kNearQuads, std::size(kNearQuads));
+  add_parallax_layer("Hud"_rkey, 2, 1.0f, true, kHudQuads, std::size(kHudQuads));
 
   auto scenes = find_manager("scene_manager").get();
   bison::dynamic params;

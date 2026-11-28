@@ -315,6 +315,34 @@ class editor_manager : public bison::dynamic {
   /// @return `true` if @p ref is currently part of the selection.
   bool is_selected(const object_ref& ref) const;
 
+  /// @name Active and selected layer (spec/24_camera_parallax/DESIGN.md 3.3)
+  /// Transient like the object selection: no undo.
+  /// @{
+  /// @brief Make @p layer_key of @p scene_name the active layer: the one
+  ///        whose grid is drawn, that pan/zoom anchor to and that "Create"
+  ///        uses with nothing selected. Publishes no event (read per frame).
+  void set_active_layer(bison::key_t scene_name, bison::key_t layer_key);
+
+  /// @brief The active layer of @p scene_name: the primary selected
+  ///        object's layer when an object of that scene is selected (which
+  ///        also becomes the stored active layer), else the stored active
+  ///        layer if it still exists, else the first reference-plane layer
+  ///        (camera distance 1, not screen-space) in
+  ///        `for_each_layer_ordered()` order, else the first layer;
+  ///        `std::nullopt` if the scene is missing or has no layer.
+  std::optional<bison::key_t> active_layer(context& ctx, bison::key_t scene_name);
+
+  /// @brief Select layer @p layer_key of @p scene_name (a Hierarchy layer
+  ///        row click) for the Inspector and make it active. Clears the
+  ///        object and asset selection. Publishes
+  ///        `"on_editor_select_object"_key` with a null payload.
+  void select_layer(bison::key_t scene_name, bison::key_t layer_key);
+
+  /// @return The selected layer as `{scene, layer}`, or `std::nullopt` --
+  ///         always empty while objects or an asset are selected.
+  std::optional<std::pair<bison::key_t, bison::key_t>> selected_layer() const;
+  /// @}
+
   /**
    * @brief Set the transient current transform tool (not undo-tracked, same
    *        rationale as selection). Unlike `select()`/`clear_selection()`,
@@ -394,6 +422,11 @@ class editor_manager : public bison::dynamic {
   /// Selected asset `{class, path}`; mutually exclusive with `selection_`
   /// (every object-selection change clears it).
   bison::synchronized<std::optional<std::pair<std::string, std::string>>> asset_selection_;
+  /// Selected layer `{scene, layer}`; mutually exclusive with `selection_`
+  /// and `asset_selection_`.
+  bison::synchronized<std::optional<std::pair<bison::key_t, bison::key_t>>> layer_selection_;
+  /// Stored active layer `{scene, layer}` (see `active_layer()`).
+  bison::synchronized<std::optional<std::pair<bison::key_t, bison::key_t>>> active_layer_;
   bison::synchronized<uint64_t> frame_requests_{0};
   bison::synchronized<uint64_t> revision_{0};
   /// Open command group (see begin_group()); null when none is open.

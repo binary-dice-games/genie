@@ -747,3 +747,58 @@ TEST_F(HierarchyWindowTest, RowIdentityIsStableAcrossRebuilds) {
   EXPECT_EQ(path_of("vbox.tree.scene"), root_node);
 }
 
+
+// ── Layers: selection and active layer (spec/24_camera_parallax/PLAN.md) ────
+
+namespace {
+bool ends_with(const std::string& s, const std::string& suffix) {
+  return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+} // namespace
+
+TEST_F(HierarchyWindowTest, LayerRowClickSelectsAndActivatesLayer) {
+  click_create();
+  ASSERT_TRUE(ctx_->editor_manager->current_selection().has_value());
+
+  select_row(0); // the layer row
+  auto selected = ctx_->editor_manager->selected_layer();
+  ASSERT_TRUE(selected.has_value());
+  EXPECT_EQ(selected->second.id, "L"_key.id);
+  EXPECT_FALSE(ctx_->editor_manager->current_selection().has_value());
+  EXPECT_EQ(ctx_->editor_manager->active_layer(*ctx_, "Demo"_key)->id, "L"_key.id);
+
+  refresh_tree();
+  EXPECT_TRUE(row_node(0)->get_as<bool>("selected"_key, false));
+}
+
+TEST_F(HierarchyWindowTest, LayerRowLabelShowsParallaxAndActiveMarker) {
+  refresh_tree();
+  EXPECT_TRUE(ends_with(row_label(0), "  [active]")) << row_label(0);
+
+  genie::layer* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
+  ASSERT_NE(lyr, nullptr);
+  (*lyr)["camera_distance"_key] = 2.0f;
+  refresh_tree();
+  EXPECT_TRUE(ends_with(row_label(0), "  [x0.5, active]")) << row_label(0);
+
+  (*lyr)["screen_space"_key] = true;
+  refresh_tree();
+  EXPECT_TRUE(ends_with(row_label(0), "  [screen, active]")) << row_label(0);
+}
+
+TEST_F(HierarchyWindowTest, CreateWithNoSelectionUsesActiveLayer) {
+  auto sc = ctx_->scene_manager->find("Demo"_key);
+  auto back = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*back)["order"_key] = int32_t{5};
+  sc->add_layer("Back"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(back)});
+  refresh_tree();
+  ASSERT_EQ(table_row_count(), 2u);
+
+  select_row(1); // "Back": selected and active, no object selected
+  click_create();
+  auto* objects = (*back)["objects"_key].as<dynamic_ptr>().get();
+  ASSERT_NE(objects, nullptr);
+  size_t count = 0;
+  objects->forEachChild<genie::object>([&](bison::key_t, genie::object&) { ++count; });
+  EXPECT_EQ(count, 1u);
+}
