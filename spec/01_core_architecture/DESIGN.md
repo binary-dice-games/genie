@@ -95,9 +95,8 @@ code the rest of the way to this target architecture.
   `sdl3_gpu_renderer` and `web_deferred_renderer` (`spec/07_rendering/DESIGN.md`).
   wish's own forward-only `sdl3_renderer`/`web_renderer` are not a supported
   configuration — no feature, test, or code path needs to remain compatible
-  with them. `Deferred` is the primary, default render mode; `Forward`
-  exists only as a fallback for a renderer that cannot support the deferred
-  G-buffer pipeline, not as a wish-compatibility path.
+  with them. There is one render pipeline, Deferred; the Forward fallback
+  was removed (`spec/28_unified_deferred_rendering/DESIGN.md`).
 
 ## Core abstractions
 
@@ -151,15 +150,14 @@ code the rest of the way to this target architecture.
   hold only data, never live subsystem state. See each subsystem's own
   `DESIGN.md` for details.
 
-## Render-mode parity policy (project-wide)
+## One render path (project-wide)
 
-A `Viewport` picks a `"render_mode"`: `Forward` or `Deferred` (see
-`spec/07_rendering/DESIGN.md`). Any renderable scene-graph capability genie adds
-(text, particles, ...) must work under **every** render mode — prefer a
-single mode-agnostic implementation (e.g. the shared text overlay) over
-duplicating draw logic per mode. See "Architectural decisions" above for
-why `Deferred` is the primary mode and wish's own renderers are out of
-scope.
+Every `Viewport` renders through the single deferred pipeline
+(`spec/07_rendering/DESIGN.md`, `spec/28_unified_deferred_rendering/DESIGN.md`)
+on genie's own backends. A renderable scene-graph capability genie adds
+(text, particles, ...) has exactly one implementation, and must behave the
+same on every backend. (This section replaced the former "render-mode
+parity policy" when the Forward pipeline was removed.)
 
 ## Directory / build layout
 

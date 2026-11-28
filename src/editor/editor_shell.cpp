@@ -400,7 +400,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add(
           "view",
           "\"type\":\"Viewport\",\"scene\":" + q(scene_name) +
-              ",\"width\":-1,\"height\":-1,\"render_mode\":\"Deferred\"");
+              ",\"width\":-1,\"height\":-1");
 
   // Default dock layout (DESIGN section 3): Hierarchy | Scene | Inspector,
   // Assets + Navigation tabbed below the Scene.
@@ -447,7 +447,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "\"type\":\"Window\",\"title\":\"Game\",\"width\":800,\"height\":600,\"flags\":" +
               std::to_string(8 | 16) +
               ",\"children\":{\"view\":{\"type\":\"Viewport\",\"scene\":" + q(scene_name) +
-              ",\"width\":-1,\"height\":-1,\"render_mode\":\"Deferred\",\"game_view\":true,\"order\":0}}")
+              ",\"width\":-1,\"height\":-1,\"game_view\":true,\"order\":0}}")
       .add(
           "layout",
           "\"type\":\"DockLayout\",\"version\":" + std::to_string(kEditorDockLayoutVersion) + "," + layout.str());

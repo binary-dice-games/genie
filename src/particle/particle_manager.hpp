@@ -58,7 +58,7 @@ using particle_manager_ptr = std::shared_ptr<particle_manager>;
  * **Per-frame tick.** `tick()` is called once per loaded scene per frame,
  * from `genie::update_session()` (`src/imgui/genie_ui_renderer.cpp`),
  * immediately after `animation_manager::tick()` and *before*
- * `render_viewport_forward()`/`render_viewport_deferred()` draw anything
+ * `render_viewport_deferred()` draw anything
  * this frame -- a particle's position/size/tint must be current the very
  * same frame it is drawn, the same reasoning `animation_manager`'s own doc
  * comment gives for its identical placement.

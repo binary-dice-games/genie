@@ -44,23 +44,19 @@ enum class transform_tool { none, move, rotate, scale };
 /**
  * @brief Which visualization the Viewport's render pass should composite,
  * driven by `TransformToolbar`'s render-mode dropdown (added alongside the
- * Move/Rotate/Scale tool buttons) and read by `render_viewport_forward()`/
+ * Move/Rotate/Scale tool buttons) and read by
  * `render_viewport_deferred()` every frame -- the same "transient toolbar
  * state, no event needed" contract `transform_tool` already established
  * (see its own doc comment).
  *
  * `normal` is the ordinary lit/textured draw, unchanged from before this
  * field existed. `wireframe` draws every visible mesh cell's outline as an
- * overlay on top of the normal composite, identically under both render
- * modes (`src/imgui/genie_ui_renderer.cpp`'s shared `render_wireframe_overlay()`
+ * overlay on top of the normal composite
+ * (`src/imgui/genie_ui_renderer.cpp`'s `render_wireframe_overlay()`
  * -- see its doc comment for why an overlay, not a real GPU polygon-mode
  * change, was chosen). `color_buffer`/`normal_buffer`/`depth_buffer`
  * composite one of the deferred G-buffer's three attachments directly,
- * skipping the lighting pass -- meaningful only for a `"Deferred"` Viewport;
- * a `"Forward"` Viewport has no G-buffer to show, so it degrades to
- * `normal` for these three, the same safe-degrade contract `"render_mode"`
- * itself already has for a non-deferred-capable renderer
- * (spec/06_viewport/DESIGN.md's "Fields" section).
+ * skipping the lighting pass.
  */
 enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer, depth_buffer };
 

@@ -74,11 +74,17 @@ TEST_F(ViewportTest, HasGammaFieldDefaultingToOne) {
   EXPECT_FLOAT_EQ(obj.findField("gamma"_key)->as<float>(), 1.0f);
 }
 
-TEST_F(ViewportTest, HasRenderModeFieldDefaultingToDeferred) {
+TEST_F(ViewportTest, HasNoRenderModeField) {
   auto obj = dynamic::instantiate("wish"_key, "Viewport"_key);
-  auto* f = obj.findField("render_mode"_key);
-  ASSERT_NE(f, nullptr);
-  EXPECT_EQ(f->as<bdg::bison::key_t>().id, "Deferred"_key.id);
+  EXPECT_EQ(obj.findField("render_mode"_key), nullptr);
+}
+
+TEST_F(ViewportTest, LegacyRenderModeFieldStillImports) {
+  auto result = wish::import_json(
+      R"({"type": "Viewport", "scene": "main", "width": 64, "height": 64, "render_mode": "Forward"})");
+  auto& view = result[""];
+  ASSERT_NE(view, nullptr);
+  EXPECT_EQ((*view)["scene"_key].as<std::string>(), "main");
 }
 
 // ── Composition with an existing wish widget ──────────────────────────────────

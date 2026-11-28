@@ -281,7 +281,7 @@ void sdl3_gpu_renderer::render_server_frame(const std::vector<bdg::wish::sync_co
   // Ticks every session's managers exactly once per frame, before any
   // Viewport renders below -- see update_session()'s doc comment
   // (genie_ui_renderer.hpp) for why this must live here rather than in
-  // render_viewport_forward()/render_viewport_deferred().
+  // render_viewport_deferred().
   for (const auto& sc : sessions) {
     if (!sc)
       continue;

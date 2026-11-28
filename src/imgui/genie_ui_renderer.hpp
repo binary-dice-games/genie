@@ -32,8 +32,8 @@ namespace bdg::genie {
  * override calls this once per session, since `wish::renderer::
  * render_server_frame()` is itself already called exactly once per frame,
  * before any session's UI tree is rendered (see `wish::server::
- * render_loop()`). `render_viewport()`/`render_viewport_forward()`/
- * `render_viewport_deferred()` (below) only ever draw whatever state this
+ * render_loop()`). `render_viewport()`/`render_viewport_deferred()`
+ * (below) only ever draw whatever state this
  * call left the scene in -- they never advance simulation themselves, so a
  * scene shown by zero, one, or several `Viewport`s in the same frame is
  * simulated exactly once either way.
@@ -48,9 +48,9 @@ namespace bdg::genie {
 void update_session(bdg::wish::imgui_renderer& r, const bdg::wish::context& s);
 
 /**
- * @brief Renders a `Viewport` node, dispatching on its `"render_mode"` field
- * to `render_viewport_forward()` (default) or `render_viewport_deferred()`
- * (spec/06_viewport/DESIGN.md's "Render dispatch" section).
+ * @brief Renders a `Viewport` node through genie's single pipeline,
+ * `render_viewport_deferred()` (spec/28_unified_deferred_rendering/DESIGN.md).
+ * A legacy `"render_mode"` field on @p node is ignored.
  *
  * Matches `bdg::wish::render_fn`'s uniform signature, so it is passed as an
  * `extra_render_fns` entry (`{"Viewport"_key.id, render_viewport}`) at
@@ -59,30 +59,14 @@ void update_session(bdg::wish::imgui_renderer& r, const bdg::wish::context& s);
  *
  * A no-op that reserves the declared width/height via a `Dummy` item (same
  * convention as `wish::render_image`) if `"width"`/`"height"` are
- * non-positive, or the node's `"scene"` field is empty or doesn't name a
- * scene currently loaded in `genie::context::scene_manager`. The forward/
- * deferred functions each apply their own further no-op contract on top of
- * this shared check (see their own doc comments).
+ * non-positive, the node's `"scene"` field is empty or doesn't name a
+ * scene currently loaded in `genie::context::scene_manager`, or the
+ * renderer doesn't implement `deferred_capable_renderer`.
  *
- * Both `render_viewport_forward()` and `render_viewport_deferred()` draw
- * any `TextComponent`s in the scene via the same shared, mode-agnostic text
- * overlay pass (`render_text_overlay()`, `genie_ui_renderer.cpp`), called
- * right after each one's own composite. This is a deliberate structural
- * choice, not an implementation detail: spec/01_core_architecture/DESIGN.md's
- * "Render-mode parity policy" section requires every renderable scene-graph
- * capability to work under every `"render_mode"`, and a single shared
- * implementation is how that's enforced here rather than by remembering to
- * duplicate logic in both functions.
- * `render_grid_overlay()`/`render_wireframe_overlay()` (also
- * `genie_ui_renderer.cpp`, driven by
- * `editor_manager::show_grid()`/`current_debug_view()`,
- * `spec/09_editor/DESIGN.md`) follow the exact same shared-overlay shape.
- * `render_viewport_deferred()` additionally composites a raw G-buffer channel
- * instead of the lit result for
- * `viewport_debug_view::color_buffer`/`normal_buffer`/`depth_buffer` --
- * meaningless under `render_viewport_forward()` (no G-buffer exists there), so
- * those three degrade to the ordinary composite there, same as `"render_mode":
- * "Deferred"` itself degrading for a non-deferred-capable renderer.
+ * After the lit composite, `TextComponent`s, the grid/wireframe/nav
+ * overlays, editor icons, the selection outline and the transform gizmo are
+ * drawn onto the window draw list. `viewport_debug_view::color_buffer`/
+ * `normal_buffer` composite a raw G-buffer target instead of the lit result.
  *
  * @param s  Must actually be a `genie::context` (the session established by
  *           `genie::server`) -- statically downcast
@@ -104,45 +88,18 @@ void render_viewport(bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& 
 std::pair<int32_t, int32_t> resolve_viewport_size(const bdg::wish::ui_element& node);
 
 /**
- * @brief The classic forward path (spec/07_rendering/DESIGN.md's "Forward
- * pipeline" section): queries the scene's visible layers' mesh cells, draws
- * them as alpha-blended textured quads into an offscreen render target obtained
- * from `imgui_renderer::begin_render_target()`, applies the `"gamma"`
- * post-process, then composites the result into the `Viewport`'s position in
- * the UI.
- *
- * A no-op (on top of `render_viewport()`'s own checks) if the renderer
- * doesn't support offscreen render targets (`begin_render_target()` returns
- * a null handle -- the base headless `imgui_renderer`/`web_renderer`).
- *
- * Exposed directly (not just through `render_viewport()`'s dispatch) so
- * tests can exercise it without depending on a `Viewport` node's
- * `"render_mode"` field.
- */
-void render_viewport_forward(
-    bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
-
-/**
  * @brief The deferred path (spec/07_rendering/DESIGN.md's "Deferred pipeline"
  * section): a geometry pass writes albedo/normal/depth G-buffers (real
  * per-pixel depth = the drawn object's `pose_component::"depth"` plus a
  * per-pixel offset sampled from the material's `"depth_texture"`, so
  * overlapping quads interleave correctly via a real depth test), then a
  * lighting pass combines them using the scene's `light_component`s, and the lit
- * result is composited into the `Viewport`'s position in the UI exactly like
- * the forward path's single offscreen texture.
+ * result is composited into the `Viewport`'s position in the UI.
  *
  * A no-op (on top of `render_viewport()`'s own checks) if the active
- * renderer doesn't implement `deferred_capable_renderer` -- i.e. every
- * renderer except `sdl3_gpu_renderer` for now (spec/07_rendering/DESIGN.md's
- * "Deferred pipeline" section). Do not silently fall back to
- * `render_viewport_forward()`: a visibly blank reserved space is less confusing
- * during debugging than a silently different visual pipeline than what the
- * scene author configured.
- *
- * Exposed directly (not just through `render_viewport()`'s dispatch) so
- * tests can exercise it without depending on a `Viewport` node's
- * `"render_mode"` field.
+ * renderer doesn't implement `deferred_capable_renderer` (genie's own
+ * backends are `sdl3_gpu_renderer` and `sdl3_gl_renderer`): the reserved
+ * space stays blank.
  */
 void render_viewport_deferred(
     bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);

@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file genie_ui_renderer.cpp
-/// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's "Forward
-///        pipeline" and "Deferred pipeline" sections).
+/// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's
+///        "Deferred pipeline" section).
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
 
@@ -152,9 +152,8 @@ struct resolved_material_image {
 /// @brief Resolves @p mat's `"image"` reference end to end: the referenced
 ///        `atlas_asset` (via `material_asset::resolved_atlas()`), the named
 ///        logical image's page/UV rect within it, and each present
-///        channel's page texture. Shared by both `render_viewport_forward()`
-///        and `render_viewport_deferred()`'s per-cell loops -- only what
-///        each does with the result differs.
+///        channel's page texture. Used by `render_viewport_deferred()`'s
+///        per-cell loop and by picking.
 /// @return `std::nullopt` if `"image"` is empty/malformed, the atlas
 ///         doesn't resolve, the atlas has no image with that name, or the
 ///         albedo page itself fails to load.
@@ -316,102 +315,6 @@ std::optional<resolved_material_image> resolve_video_image(
   return result;
 }
 #endif // GENIE_VIDEO_ENABLED
-
-/// @brief One forward-path quad's fully computed draw data, accumulated
-///        per-layer so the layer's quads can be sorted by texture before
-///        being emitted (see `render_viewport_forward()`'s per-layer
-///        batching comment).
-struct forward_quad_draw {
-  ImTextureID tex;
-  ImVec2 p1, p2, p3, p4;
-  ImVec2 uv1, uv2, uv3, uv4;
-  ImU32 tint;
-  // PoseComponent::"depth" (0 if the object has none) -- milestone (f)'s
-  // primary sort key, ahead of texture (see render_viewport_forward()'s
-  // sort comment). The forward path already alpha-blends correctly via
-  // ImDrawList's own compositing; this only adds correct back-to-front
-  // *ordering* for overlapping transparent quads (particles, in practice --
-  // opaque mesh quads don't care about draw order within one layer, same as
-  // before this field existed).
-  float depth = 0.0f;
-  // Point-sample this quad's texture (deferred_capable_renderer::filter_of()).
-  bool nearest = false;
-};
-
-/// @brief Appends one `forward_quad_draw` per live particle of every
-///        `ParticleEmitterComponent` in @p lyr's subtree into @p layer_quads,
-///        so they get swept up by `render_viewport_forward()`'s existing
-///        per-layer texture sort/emit right alongside ordinary mesh quads --
-///        milestone (a)'s "reuse existing opaque batching" rendering
-///        strategy (see `spec/19_particles/DESIGN.md`). Unlike a
-///        `MeshComponent`, one emitter can produce many quads (one per live
-///        particle), so this walks @p lyr's own component index
-///        (`layer::for_each_component()`, `spec/04_scene_graph/DESIGN.md`'s
-///        "Component index" section) rather than `lyr.query()` -- no quad-tree
-///        entry exists per particle.
-///
-///        Resolves the atlas image **per particle**, not once per emitter,
-///        as of milestone (c): each live particle carries its own
-///        `sprite_frame_name` (empty unless `"sprite_animation"`/
-///        `"frame_curve"` are set), which can differ particle to particle
-///        since each has its own age -- see `resolve_particle_image()`'s
-///        doc comment.
-/// @param view  @p lyr's own view (`layer_view()`), the same one
-///              `render_viewport_forward()` draws the layer's mesh quads with.
-/// @brief One emitter's part of `append_particle_quads_forward()` (below):
-///        appends a quad per live particle of @p emitter, owned by @p obj.
-void append_emitter_quads_forward(wish::imgui_renderer& r, object& obj, particle_emitter_component& emitter,
-    asset_manager& am, const wish::context& s, particle_manager& pm, const view_2d& view,
-    std::vector<forward_quad_draw>& layer_quads) {
-  const rect camera_rect = view.visible_rect();
-  auto to_screen = [&](vec2 world) {
-    vec2 p = view.to_screen(world);
-    return ImVec2(p.x, p.y);
-  };
-  auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
-  float base_depth = pose_comp ? pose_comp->depth() : 0.0f;
-  key_t id = obj.id();
-  pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
-    std::string image_name = p.sprite_frame_name.empty() ? emitter.base_name() : p.sprite_frame_name;
-    auto image = resolve_particle_image(r, emitter, image_name, am, s);
-    if (!image)
-      return;
-
-    float half = p.size * 0.5f;
-    rect world_rect{{p.world_position.x - half, p.world_position.y - half},
-        {p.world_position.x + half, p.world_position.y + half}};
-    // Camera-rect AABB cull, mirroring the quad-tree's own culling for
-    // ordinary mesh cells -- particles have no spatial index of their
-    // own to query, so this per-particle check is the direct substitute.
-    if (world_rect.max.x < camera_rect.min.x || world_rect.min.x > camera_rect.max.x ||
-        world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
-      return;
-
-    ImVec2 p1 = to_screen({world_rect.min.x, world_rect.min.y});
-    ImVec2 p2 = to_screen({world_rect.max.x, world_rect.min.y});
-    ImVec2 p3 = to_screen({world_rect.max.x, world_rect.max.y});
-    ImVec2 p4 = to_screen({world_rect.min.x, world_rect.max.y});
-    ImVec2 uv1(image->uv.min.x, image->uv.min.y);
-    ImVec2 uv2(image->uv.max.x, image->uv.min.y);
-    ImVec2 uv3(image->uv.max.x, image->uv.max.y);
-    ImVec2 uv4(image->uv.min.x, image->uv.max.y);
-    ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(p.tint.r, p.tint.g, p.tint.b, p.tint.a));
-
-    layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint, base_depth});
-  });
-}
-
-/// @brief Every emitter of @p lyr through `append_emitter_quads_forward()`
-///        (the behaviour documented above), for a `Depth`-mode layer; a
-///        sorted layer draws each emitter at its place in `sort_cells()`
-///        order instead.
-void append_particle_quads_forward(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
-    particle_manager& pm, const view_2d& view, std::vector<forward_quad_draw>& layer_quads) {
-  lyr.for_each_component<particle_emitter_component>(
-      "ParticleEmitterComponent"_key, [&](object& obj, particle_emitter_component& emitter) {
-        append_emitter_quads_forward(r, obj, emitter, am, s, pm, view, layer_quads);
-      });
-}
 
 /// @brief Adds one `{emitter, kEmitterCell}` cell per particle emitter of
 ///        @p lyr to @p cells, so `sort_cells()` places each emitter's
@@ -1000,7 +903,7 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
 
   // An AnimatedMeshComponent's currently-playing frame takes precedence
   // over a MaterialComponent, mirroring the draw loops' own resolution
-  // order (see render_viewport_forward()'s identical branch) -- picking
+  // order (see render_viewport_deferred()'s identical branch) -- picking
   // must sample whatever frame is actually on screen this frame, not a
   // stale material image.
   std::optional<atlas_image_entry> entry;
@@ -1756,12 +1659,9 @@ namespace {
 //
 // Both driven by editor_manager (show_grid()/current_debug_view(), src/
 // editor/DESIGN.md), and both, like render_text_overlay() below, called
-// from *both* render_viewport_forward() and render_viewport_deferred()
-// right after each one's own composite ImGui::ImageWithBg() call -- one
-// shared implementation instead of two that could drift apart
-// (spec/01_core_architecture/DESIGN.md's "Render-mode parity policy" section),
-// drawn directly onto the window's real draw list rather than baked into either
-// path's offscreen render target.
+// from render_viewport_deferred() right after its composite
+// ImGui::ImageWithBg() call, drawn directly onto the window's real draw list
+// rather than baked into the offscreen render target.
 //
 // Wireframe is deliberately an overlay, not a real GPU polygon-mode switch:
 // a true wireframe fill mode would need a new field on the genie-owned
@@ -1773,8 +1673,8 @@ namespace {
 // "Architectural decisions" section), for a debug visualization this
 // iteration's scope is a mesh-cell outline view, not a render-pipeline feature.
 // Drawing outlines the same way the gizmo/grid already do gets a mode-agnostic
-// wireframe view "for free": zero GPU-pipeline changes, works identically under
-// Forward and Deferred, and is exactly as useful for spotting a mesh cell's
+// wireframe view "for free": zero GPU-pipeline changes, independent of the
+// G-buffer, and is exactly as useful for spotting a mesh cell's
 // actual bounds. The composited image is dimmed first (a scrim rect) so the
 // outlines read clearly against it, rather than competing with full-brightness
 // shading underneath.
@@ -1885,13 +1785,10 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
 
 // ── Text overlay (shared, mode-agnostic -- spec/07_rendering/DESIGN.md) ─────
 //
-// Called from *both* render_viewport_forward() and render_viewport_deferred()
-// right after each one's own composite ImGui::ImageWithBg() call, so text
-// rendering has exactly one implementation instead of two that could drift
-// out of sync -- see spec/01_core_architecture/DESIGN.md's "Render-mode parity
-// policy" section. Draws directly onto the current window's draw list (the same
+// Called from render_viewport_deferred() right after its composite
+// ImGui::ImageWithBg() call. Draws directly onto the current window's draw list (the same
 // one every other wish widget already flows through at end_frame()), rather
-// than baking into either path's pre-composite offscreen texture, so it needs
+// than baking into the pre-composite offscreen texture, so it needs
 // no new render-target/flush support on any backend, at the deliberate cost of
 // text being unaffected by the `"gamma"` post-process and never lit by the
 // deferred pass's lighting -- see the doc comment on render_viewport() for the
@@ -1904,9 +1801,8 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
 /// Must be called immediately after the caller's own `ImGui::ImageWithBg()`/
 /// `ImGui::Image()` composite call (before any other widget call) -- like
 /// `draw_and_handle_gizmo()`, it reads `ImGui::GetItemRectMin()` to find
-/// that image's on-screen position, since neither `render_viewport_forward()`
-/// nor `render_viewport_deferred()` has any other way to report it back
-/// through their `void` return type.
+/// that image's on-screen position, since `render_viewport_deferred()` has no
+/// other way to report it back through its `void` return type.
 void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, const view_2d& base, scene& sc) {
   const auto& gs = static_cast<const context&>(s);
   asset_manager* am = gs.asset_manager.get();
@@ -2746,17 +2642,16 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
 
   // Every loaded scene is ticked exactly once per frame here, regardless of
   // how many (if any) Viewport widgets currently display it -- render_viewport()
-  // /render_viewport_forward()/render_viewport_deferred() (below) only draw
+  // /render_viewport_deferred() (below) only draw
   // whatever state the scene is already in; they never advance simulation
   // themselves. A scene with zero Viewports is still simulated (unlike the
   // old per-Viewport-tick design), consistent with an ordinary game loop
   // decoupling simulation from rendering.
   gs.scene_manager->for_each_scene([&](key_t, scene& sc) {
     // Animation (spec/14_animation/DESIGN.md's "`animation_manager`" section):
-    // ticked before physics/audio below, same relative order
-    // render_viewport_forward()/_deferred() used to apply -- an animated
-    // sprite's current frame must already be current by the time
-    // render_viewport_forward()/_deferred() draw it later this frame.
+    // ticked before physics/audio below -- an animated sprite's current
+    // frame must already be current by the time render_viewport_deferred()
+    // draws it later this frame.
     if (gs.animation_manager)
       gs.animation_manager->tick(sc);
 
@@ -2834,302 +2729,9 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) 
 }
 
 void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
-  auto mode = node.get_as<key_t>("render_mode"_key, "Forward"_key);
-  if (mode.id == "Deferred"_key.id) {
-    render_viewport_deferred(r, node, s);
-    return;
-  }
-  render_viewport_forward(r, node, s);
-}
-
-void render_viewport_forward(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
-  auto [width, height] = resolve_viewport_size(node);
-
-  auto reserve = [&] {
-    if (width > 0 && height > 0)
-      ImGui::Dummy(ImVec2(float(width), float(height)));
-  };
-
-  auto scene_name = node.get_as<std::string>("scene"_key, "");
-  const auto& gs = static_cast<const context&>(s);
-
-  if (width <= 0 || height <= 0 || scene_name.empty() || !gs.scene_manager) {
-    reserve();
-    return;
-  }
-
-  scene_ptr sc = gs.scene_manager->find(key_t{scene_name});
-  if (!sc) {
-    reserve();
-    return;
-  }
-
-  ImTextureID target_tex = r.begin_render_target(width, height);
-  if (!target_tex) {
-    reserve();
-    return;
-  }
-
-  if (gs.event_manager)
-    gs.event_manager->dispatch({"scene_will_render"_key});
-
-  // Per-texture filtering registered by resolve_atlas_page_texture().
-  auto* gpu_for_filter = dynamic_cast<deferred_capable_renderer*>(&r);
-
-  vec2 camera_pos = as_vector<vec2>(node["camera_position"_key]);
-  float camera_x = camera_pos.x;
-  float camera_y = camera_pos.y;
-  float camera_zoom = node.get_as<float>("camera_zoom"_key, 1.0f);
-  if (camera_zoom <= 0.0f)
-    camera_zoom = 1.0f;
-
-  const bool game_view = node.get_as<bool>("game_view"_key, false);
-  game_camera game_cam;
-  if (game_view) {
-    game_cam = resolve_game_camera(*sc, float(width), float(height));
-    if (game_cam.found) {
-      camera_x = game_cam.position.x;
-      camera_y = game_cam.position.y;
-      camera_zoom = game_cam.zoom;
-    }
-  }
-
-  // The viewport's base view (reference plane); each layer draws with its
-  // own layer_view() of it (spec/25_camera_parallax/DESIGN.md section 5).
-  // World -> screen, top-left origin (matches ImGui's own Y-down convention).
-  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(width), float(height)}, {}};
-
-  ImDrawList draw_list(ImGui::GetDrawListSharedData());
-  draw_list._ResetForNewFrame();
-  draw_list.PushClipRect(ImVec2(0.0f, 0.0f), ImVec2(float(width), float(height)));
-
-  asset_manager* am = gs.asset_manager.get();
-
-  // Animation/particle/video/physics/nav/audio are all ticked once per
-  // frame per loaded scene by update_session() (called from each renderer
-  // backend's render_server_frame(), before any Viewport renders) rather
-  // than here -- see that function's doc comment. render_viewport_forward()
-  // only draws whatever state the scene is already in.
-
-#ifdef GENIE_VIDEO_ENABLED
-  // video only produces a texture on a deferred_capable_renderer backend
-  // (sdl3_gpu/web_deferred) -- see resolve_video_image()'s doc comment --
-  // so this cast is checked again per-object below rather than bailing out
-  // of the whole viewport here, matching this function's existing "keep
-  // drawing whatever else the scene has" tolerance for a single missing
-  // capability.
-  auto* video_gpu = dynamic_cast<deferred_capable_renderer*>(&r);
-#endif
-
-  // Accumulated per-cell draw data for the *current* layer only, sorted by
-  // texture and emitted after the layer's own quad-tree walk finishes (see
-  // below) -- reused across layer iterations to avoid a fresh allocation
-  // per layer.
-  std::vector<forward_quad_draw> layer_quads;
-  sc->for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.visible())
-      return;
-    if (!am)
-      return;
-
-    layer_quads.clear();
-    const view_2d lv = layer_view(base_view, lyr);
-    auto to_screen = [&](vec2 world) { return to_im(lv.to_screen(world)); };
-    // A sorted layer (spec/27_sprite_sorting) draws in sort_cells() order,
-    // its emitters' particles at their objects' places; a Depth layer keeps
-    // the depth/texture sort below.
-    const bool sorted = layer_sort_mode(lyr) != sort_mode::Depth;
-    std::vector<mesh_cell_ref> cells = lyr.query(lv.visible_rect());
-    if (sorted) {
-      if (gs.particle_manager)
-        add_emitter_cells(lyr, cells);
-      sort_cells(lyr, cells);
-    }
-    for (const mesh_cell_ref& cell : cells) {
-      object* obj = cell.obj;
-      if (cell.cell_index == kEmitterCell) {
-        if (auto* emitter = dynamic_cast<particle_emitter_component*>(
-                obj->find_component("ParticleEmitterComponent"_key)))
-          append_emitter_quads_forward(r, *obj, *emitter, *am, s, *gs.particle_manager, lv, layer_quads);
-        continue;
-      }
-      auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
-      if (!mesh)
-        continue;
-
-      // A VideoComponent takes precedence over an AnimatedMeshComponent,
-      // which in turn takes precedence over a MaterialComponent, for
-      // texture/tint resolution -- an object with more than one is unusual
-      // but not rejected; the highest-precedence one simply wins (mirrors
-      // object_passes_alpha_test()'s identical resolution order).
-      std::optional<resolved_material_image> image;
-      float tint_r = 1.0f, tint_g = 1.0f, tint_b = 1.0f, tint_a = 1.0f;
-      auto* video_comp = dynamic_cast<video_component*>(obj->find_component("VideoComponent"_key));
-      auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj->find_component("AnimatedMeshComponent"_key));
-#ifdef GENIE_VIDEO_ENABLED
-      if (video_comp && gs.video_manager) {
-        image = resolve_video_image(video_gpu, *gs.video_manager, obj->id());
-      } else if (anim_comp && gs.animation_manager) {
-#else
-      (void)video_comp;
-      if (anim_comp && gs.animation_manager) {
-#endif
-        image = resolve_animated_mesh_image(
-            r, *anim_comp, *gs.animation_manager, obj->id(), *am, s);
-        color4 anim_tint = anim_comp->color();
-        tint_r = anim_tint.r;
-        tint_g = anim_tint.g;
-        tint_b = anim_tint.b;
-        tint_a = anim_tint.a;
-      } else {
-        auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
-        if (!mat_comp)
-          continue;
-        material_asset* mat = mat_comp->resolved_material(*am);
-        if (!mat)
-          continue;
-        image = resolve_material_image(r, *mat, *am, s);
-        if (image) {
-          color4 mat_tint = static_cast<color4>(color4_field_view((*mat)["color"_key]));
-          tint_r = mat_tint.r;
-          tint_g = mat_tint.g;
-          tint_b = mat_tint.b;
-          tint_a = mat_tint.a;
-        }
-      }
-      if (!image)
-        continue;
-
-      rect local = mesh->local_cell_rect(cell.cell_index);
-      transform2d world = obj->world_transform();
-      ImVec2 p1 = to_screen(world.apply({local.min.x, local.min.y}));
-      ImVec2 p2 = to_screen(world.apply({local.max.x, local.min.y}));
-      ImVec2 p3 = to_screen(world.apply({local.max.x, local.max.y}));
-      ImVec2 p4 = to_screen(world.apply({local.min.x, local.max.y}));
-
-      // Grid cells share one material image, subdivided proportionally to
-      // their (col, row) position -- see mesh_component::local_cell_rect()'s
-      // doc comment for the matching world-space partition. The cell's UV
-      // range is a lerp *within* the atlas image's own UV sub-rect
-      // (image->uv), not the full [0,1] page range: a non-atlased texture
-      // used to occupy a whole page, but now every material samples some
-      // sub-rect of a shared page.
-      int32_t cols = mesh->grid_cols();
-      int32_t rows = mesh->grid_rows();
-      cols = cols > 0 ? cols : 1;
-      rows = rows > 0 ? rows : 1;
-      int col = cell.cell_index % cols;
-      int row = cell.cell_index / cols;
-      float uv_w = image->uv.max.x - image->uv.min.x;
-      float uv_h = image->uv.max.y - image->uv.min.y;
-      ImVec2 uv1(image->uv.min.x + uv_w * float(col) / float(cols), image->uv.min.y + uv_h * float(row) / float(rows));
-      ImVec2 uv3(image->uv.min.x + uv_w * float(col + 1) / float(cols),
-          image->uv.min.y + uv_h * float(row + 1) / float(rows));
-      ImVec2 uv2(uv3.x, uv1.y);
-      ImVec2 uv4(uv1.x, uv3.y);
-
-      ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(tint_r, tint_g, tint_b, tint_a));
-
-      // Same "read the object's own PoseComponent::depth, 0 if absent"
-      // source render_viewport_deferred() already uses for its own quads --
-      // see forward_quad_draw::depth's doc comment.
-      auto* pose_comp = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key));
-      float depth = pose_comp ? pose_comp->depth() : 0.0f;
-
-      layer_quads.push_back({image->albedo, p1, p2, p3, p4, uv1, uv2, uv3, uv4, tint, depth});
-    }
-
-    if (gs.particle_manager && !sorted)
-      append_particle_quads_forward(r, lyr, *am, s, *gs.particle_manager, lv, layer_quads);
-
-    // Primary sort: back-to-front by depth (descending), so overlapping
-    // transparent quads within this layer -- particles, in practice, since
-    // ordinary opaque mesh quads don't care about draw order -- composite
-    // correctly via ImDrawList's own alpha blending (milestone (f);
-    // spec/19_particles/DESIGN.md). Secondary sort (ties only, the common case
-    // for same-depth opaque mesh quads sharing a page): by texture, so
-    // ImGui's own ImDrawList still merges consecutive AddImageQuad calls
-    // sharing one texture into a single ImDrawCmd -- preserves the batching
-    // benefit the texture-only sort used to provide, without breaking
-    // painter's-algorithm correctness for overlapping transparent ones.
-    // Safe across the *whole* layer, not just adjacent cells:
-    // spec/04_scene_graph/DESIGN.md's "Core types" section already documents
-    // "objects within one layer render in no particular guaranteed order"
-    // beyond what this sort now imposes -- only layer order itself (untouched
-    // by this sort) is a real compositing guarantee otherwise, in the forward
-    // path's ImDrawList-based compositing.
-    if (!sorted) {
-      std::stable_sort(layer_quads.begin(), layer_quads.end(),
-          [](const forward_quad_draw& a, const forward_quad_draw& b) {
-            return a.depth != b.depth ? a.depth > b.depth : a.tex < b.tex;
-          });
-    }
-    // Pixel-art textures are point-sampled through ImGui's standard sampler
-    // callbacks (platform_io.DrawCallback_SetSampler*), set by the SDL GPU
-    // and OpenGL ImGui backends; a backend without them (wish's web draw
-    // protocol) keeps linear sampling in this fallback path.
-    const ImGuiPlatformIO& pio = ImGui::GetPlatformIO();
-    const bool can_switch = pio.DrawCallback_SetSamplerNearest && pio.DrawCallback_SetSamplerLinear;
-    bool sampling_nearest = false;
-    for (auto& q : layer_quads) {
-      q.nearest = gpu_for_filter && gpu_for_filter->filter_of(q.tex) == texture_filter::Nearest;
-      if (can_switch && q.nearest != sampling_nearest) {
-        draw_list.AddCallback(q.nearest ? pio.DrawCallback_SetSamplerNearest : pio.DrawCallback_SetSamplerLinear, nullptr);
-        sampling_nearest = q.nearest;
-      }
-      draw_list.AddImageQuad(q.tex, q.p1, q.p2, q.p3, q.p4, q.uv1, q.uv2, q.uv3, q.uv4, q.tint);
-    }
-    if (sampling_nearest)
-      draw_list.AddCallback(pio.DrawCallback_SetSamplerLinear, nullptr);
-  });
-
-  draw_list.PopClipRect();
-  r.flush_draw_list(draw_list, width, height);
-  r.end_render_target();
-
-  if (gs.event_manager)
-    gs.event_manager->dispatch({"scene_rendered"_key});
-
-  // The resolved gamma post-process (spec/07_rendering/DESIGN.md's "Forward
-  // pipeline" section): an SDL_SetTextureColorMod-level approximation (a flat
-  // per-channel brightness multiply), applied here as the composite's tint
-  // color instead of a literal SDL call, since imgui_renderer's public API has
-  // no backend-specific texture handle to call SDL_SetTextureColorMod on --
-  // ImGui::Image()'s tint_col parameter is itself a vertex-color multiply over
-  // the sampled texture, the same effect SDL_SetTextureColorMod would have,
-  // without genie needing raw SDL access.
-  float gamma = node.get_as<float>("gamma"_key, 1.0f);
-  ImVec4 tint_col = game_cam.found ? game_cam.tint : ImVec4(gamma, gamma, gamma, 1.0f);
-  ImGui::ImageWithBg(
-      target_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), game_cam.background, tint_col);
-
-  // Grid + wireframe overlays (see their own doc comments) -- "Color/Normal/
-  // Depth buffer" debug views have no meaning here (no G-buffer under
-  // Forward) and degrade to this same normal composite, matching
-  // render_viewport_deferred()'s own contract for a non-deferred-capable
-  // renderer.
-  const view_2d screen_view = on_item(base_view);
-  if (!game_view && gs.editor_manager && gs.editor_manager->show_grid())
-    render_grid_overlay(grid_view(const_cast<context&>(gs), key_t{scene_name}, screen_view));
-  if (!game_view && gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
-    render_wireframe_overlay(*sc, screen_view);
-  if (!game_view && gs.editor_manager && gs.editor_manager->show_nav_overlay())
-    render_nav_overlay(gs, *sc, screen_view);
-
-  // Input/coroutines/physics/nav/audio are all ticked once per frame by
-  // update_session() (see that function's doc comment), not here -- this
-  // draw walk always reflects whatever state the most recent update_session()
-  // call left the scene in, the same accepted one-frame-relative-to-input
-  // lag the old per-Viewport tick already had for physics/audio.
-
-  render_text_overlay(r, s, screen_view, *sc);
-  publish_pointer_events(node, s, screen_view, *sc);
-  if (game_view)
-    return;
-  render_viewport_icons(r, s, screen_view, *sc);
-  render_selection_outline(s, screen_view, *sc);
-
-  draw_and_handle_gizmo(node, s, screen_view, *sc, key_t{scene_name});
+  // One pipeline (spec/28_unified_deferred_rendering/DESIGN.md): a legacy
+  // "render_mode" field on the node is ignored.
+  render_viewport_deferred(r, node, s);
 }
 
 #if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
@@ -3189,8 +2791,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // own layer_view() of it (spec/25_camera_parallax/DESIGN.md section 5).
   const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(width), float(height)}, {}};
 
-  // World -> screen pixels (same convention as render_viewport_forward's
-  // to_screen()) -> clip space (NDC in [-1,1]), screen Y mapped straight
+  // World -> screen pixels (view_2d::to_screen()) -> clip space (NDC in [-1,1]), screen Y mapped straight
   // through: NDC y = -1 is the screen's top row. Each backend's vertex
   // shaders turn that into "render-target row v=0 is the screen's top" --
   // the orientation the lighting pass's UV -> world reconstruction and the
@@ -3288,8 +2889,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   asset_manager* am = gs.asset_manager.get();
 
   // Animation/particle/video are ticked once per frame per loaded scene by
-  // update_session() (see that function's doc comment; same rationale as
-  // render_viewport_forward()'s identical note), not here.
+  // update_session() (see that function's doc comment), not here.
 
   // Per-layer depth slices (spec/27_sprite_sorting/DESIGN.md section 6.3):
   // every layer's depths map into its own slice, later layers nearer, so
@@ -3341,7 +2941,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
       // A VideoComponent takes precedence over an AnimatedMeshComponent,
       // which in turn takes precedence over a MaterialComponent, mirroring
-      // render_viewport_forward()'s identical resolution order. Neither
+      // object_passes_alpha_test()'s identical resolution order. Neither
       // integrates with the material shader system
       // (spec/14_animation/DESIGN.md's "Rendering integration & scope" section)
       // -- `mat` stays null for them, so the shader lookup below is skipped and
@@ -3412,7 +3012,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       ImVec2 c3 = to_clip(world.apply({local.max.x, local.max.y}));
       ImVec2 c4 = to_clip(world.apply({local.min.x, local.max.y}));
 
-      // Same grid-cell UV partition as render_viewport_forward, lerped
+      // Grid cells share one material image, subdivided proportionally to
+      // their (col, row) position (mesh_component::local_cell_rect()), lerped
       // within the atlas image's own UV sub-rect rather than [0,1].
       int32_t cols = mesh->grid_cols();
       int32_t rows = mesh->grid_rows();
@@ -3577,13 +3178,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   ImVec4 tint_col = game_cam.found ? game_cam.tint : ImVec4(gamma, gamma, gamma, 1.0f);
   // Every backend's passes leave the screen's top row at v=0 (see to_clip()
   // above), the same top-to-bottom order ImGui's Image expects -- no UV flip
-  // needed here, matching render_viewport_forward()'s zero-flip
-  // ImageWithBg() call.
+  // needed here.
   ImGui::ImageWithBg(
       composite_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
 
-  // Grid + wireframe overlays -- see render_viewport_forward()'s identical
-  // call site (right after its own composite) for the shared rationale.
+  // Grid + wireframe overlays, drawn on the window draw list right after
+  // the composite (see their own doc comments).
   const view_2d screen_view = on_item(base_view);
   if (!game_view && gs.editor_manager && gs.editor_manager->show_grid())
     render_grid_overlay(grid_view(const_cast<context&>(gs), key_t{scene_name}, screen_view));
@@ -3593,7 +3193,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     render_nav_overlay(gs, *sc, screen_view);
 
   // Input/coroutines/physics/nav/audio are ticked once per frame by
-  // update_session() -- see render_viewport_forward()'s identical note.
+  // update_session(), not here: this draw walk always reflects whatever
+  // state the most recent update_session() call left the scene in.
 
   render_text_overlay(r, s, screen_view, *sc);
   publish_pointer_events(node, s, screen_view, *sc);

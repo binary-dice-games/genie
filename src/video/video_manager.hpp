@@ -54,7 +54,7 @@ using video_manager_ptr = std::shared_ptr<video_manager>;
  *
  * **Per-frame tick.** `tick()` is called once per loaded scene per frame,
  * from `update_session()` (`src/imgui/genie_ui_renderer.cpp`) -- before
- * `render_viewport_forward()`/`render_viewport_deferred()` draw anything
+ * `render_viewport_deferred()` draw anything
  * this frame, exactly like `animation_manager::tick()`, since a video's
  * current frame is read back the very same frame it's computed.
  *

@@ -46,7 +46,7 @@ using animation_manager_ptr = std::shared_ptr<animation_manager>;
  * **Per-frame tick.** `tick()` is called once per loaded scene per frame,
  * from `genie::update_session()` (`src/imgui/genie_ui_renderer.cpp`) --
  * the same call-site shape `audio_manager`/`physics_manager` already use --
- * *before* `render_viewport_forward()`/`render_viewport_deferred()` draw
+ * *before* `render_viewport_deferred()` draw
  * anything this frame (spec/14_animation/DESIGN.md's "`animation_manager`"
  * section explains why: unlike physics/audio's accepted one-frame lag, an
  * animated sprite's current frame is read back the very same frame it's
@@ -102,8 +102,7 @@ class animation_manager : public bison::dynamic {
    * @brief The atlas image name of the frame currently being displayed for
    *        @p object_id's `animated_mesh_component` (e.g.
    *        `"enemy_attack_03"`), refreshed by the most recent `tick()`/
-   *        `debug_step()` call. `render_viewport_forward()`/
-   *        `render_viewport_deferred()` pass this to
+   *        `debug_step()` call. `render_viewport_deferred()` pass this to
    *        `atlas_asset::find_image()` to resolve the quad's UV rect, in
    *        place of `material_asset::image_name()`.
    * @return Empty if @p object_id isn't currently tracked, has no

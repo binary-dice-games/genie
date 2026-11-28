@@ -13,7 +13,7 @@ makes stale in the same change (spec 07, 19, 27, 01, `README.md`,
 `docs/`, `CLAUDE.md`). Until step 4, rendered output is unchanged, so the
 existing screenshot tests are the regression check.
 
-## Step 1: Remove the Forward pipeline
+## Step 1: Remove the Forward pipeline [done, deviated: the editor's "Render Mode" combo/"Lit" menu select debug views, not pipelines, so they stay; tests ported onto a shared `src/imgui/tests/mock_deferred_renderer.hpp`, and the renderer/gizmo test targets are now built only with a GPU backend; `TextOverlayRendersInDeferred` and `LegacyRenderModeFieldIsIgnored` live in the deferred test file; deferred geometry never carried the material tint, so the tint assertion returns in step 4]
 
 **Goal:** `render_viewport()` always runs the Deferred pipeline and no
 Forward code remains.

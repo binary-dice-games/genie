@@ -28,17 +28,10 @@ key_t wish_id_of(const Element& element) {
 // pos_y=110) so the toolbar reads as sitting "at the top of the viewport" even
 // though it is, architecturally, its own top-level Window like
 // Hierarchy/Inspector (see spec/09_editor/DESIGN.md) rather than embedded
-// inside the Viewport window's own layout. "Color Buffer"/"Normal Buffer"/"Depth
-// Buffer" only actually do anything under a "Deferred" Viewport
-// (editor_manager::viewport_debug_view's doc comment) -- offered here
-// unconditionally anyway (this toolbar has no reference to any particular
-// Viewport's own "render_mode" field to gate on, the
-// single-toolbar-drives-whichever-Viewport-is-rendering convention in
-// spec/09_editor/DESIGN.md's "Render-mode debug view + grid overlay" section)
-// rather than needing a second, Viewport-aware widget set; a Forward Viewport
-// just degrades to "Normal" for those three, same as
-// render_viewport_deferred()'s own contract for a non-deferred-capable
-// renderer.
+// inside the Viewport window's own layout. Its "Render Mode" combo picks the
+// debug view (editor_manager::viewport_debug_view) for whichever Viewport is
+// rendering (spec/09_editor/DESIGN.md's "Render-mode debug view + grid
+// overlay" section).
 constexpr const char* kToolbarLayout = R"({
   "type": "Window",
   "title": "Transform Tools",
