@@ -154,6 +154,8 @@ std::vector<std::byte> encode_geometry_draw(const gbuffer_geometry_draw& draw) {
     put_f32(payload, v.v);
     put_f32(payload, v.depth);
     put_f32(payload, v.emissive);
+    put_f32(payload, v.depth_bias);
+    put_f32(payload, v.depth_scale);
   }
 
   put_u32(payload, static_cast<uint32_t>(draw.indices.size()));
@@ -194,9 +196,10 @@ std::optional<gbuffer_geometry_draw> decode_geometry_draw(std::span<const std::b
   draw.vertices.reserve(*vtx_count);
   for (uint32_t i = 0; i < *vtx_count; ++i) {
     auto x = r.f32(), y = r.f32(), u = r.f32(), v = r.f32(), depth = r.f32(), emissive = r.f32();
-    if (!x || !y || !u || !v || !depth || !emissive)
+    auto depth_bias = r.f32(), depth_scale = r.f32();
+    if (!x || !y || !u || !v || !depth || !emissive || !depth_bias || !depth_scale)
       return std::nullopt;
-    draw.vertices.push_back({*x, *y, *u, *v, *depth, *emissive});
+    draw.vertices.push_back({*x, *y, *u, *v, *depth, *emissive, *depth_bias, *depth_scale});
   }
 
   auto idx_count = r.u32();

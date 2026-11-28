@@ -155,7 +155,7 @@ overlapping sprites swaps when one walks past the other);
 new fields set); `RenderViewportTest.ParticlesDrawWithTheirEmitterGroup`;
 `RenderViewportTest.PickSelectsFrontmostByYSort`.
 
-## Step 7: Deferred per-layer depth slices
+## Step 7: Deferred per-layer depth slices [done, deviated: slices leave a 1% gap at their far end so adjacent layers never tie; `ForwardAndDeferredAgreeOnOrder` is covered by `SortedLayerVerticesCarryRankDepth` asserting the same order as `RenderViewportTest.YSortLayerDrawsLowerSpriteLast`; web shaders (header mirror and `client.js`) validated with `glslangValidator`; the overlapping-trees screenshot check moved to step 9, where the demo actually uses a sorted layer]
 
 **Goal:** in Deferred, layers keep their order like in Forward (each
 visible layer owns a depth slice), and sorted layers resolve overlap by
@@ -197,7 +197,7 @@ layer's quad with depth 0.1 maps farther than a front layer's with 0.9);
 screenshot check on `sdl3_gl` (offscreen) of two overlapping trees whose
 depth textures used to interleave: no interleaved pixels in the overlap.
 
-## Step 8: Editor sort-point marker
+## Step 8: Editor sort-point marker [done, deviated: the marker is the group root's sort point; both plan tests are one test, `RenderViewportTest.SortPointMarkerDrawnForSelectionOnSortedLayer`, comparing a YSort and a Depth layer; the automation visual check moved to step 9]
 
 **Goal:** a selected object on a sorted layer shows where it is sorted
 from.

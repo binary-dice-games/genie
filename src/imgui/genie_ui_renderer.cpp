@@ -2070,6 +2070,18 @@ std::optional<rect> object_local_bounds(object& obj) {
   return out;
 }
 
+/// @brief Size, in screen pixels, of each arm of the sort-point marker.
+constexpr float kSortPointMarkerArm = 5.0f;
+
+/// @brief Draws the selection's sort-point marker: a small cyan cross at
+///        @p center (screen space).
+void draw_sort_point_marker(ImDrawList& dl, ImVec2 center) {
+  const ImU32 col = IM_COL32(60, 220, 255, 255);
+  const float k = kSortPointMarkerArm;
+  dl.AddLine(ImVec2(center.x - k, center.y), ImVec2(center.x + k, center.y), col, 2.0f);
+  dl.AddLine(ImVec2(center.x, center.y - k), ImVec2(center.x, center.y + k), col, 2.0f);
+}
+
 void render_selection_outline(const wish::context& s, const view_2d& base, scene& sc) {
   auto& gs = const_cast<context&>(static_cast<const context&>(s));
   if (!gs.editor_manager || gs.editor_manager->current_play_state(gs) == editor_manager::play_state::playing)
@@ -2083,10 +2095,16 @@ void render_selection_outline(const wish::context& s, const view_2d& base, scene
     object* obj = resolve_object(gs, ref);
     if (!obj)
       continue;
+    const view_2d view = object_view(base, *obj);
+    // On a sorted layer, a cross marks the point the object is sorted by:
+    // its group root's sort point (spec/27_sprite_sorting/DESIGN.md
+    // section 9), drawn even for objects without visible bounds.
+    layer* lyr = owning_layer_of(*obj);
+    if (lyr && layer_sort_mode(*lyr) != sort_mode::Depth)
+      draw_sort_point_marker(*dl, to_im(view.to_screen(sort_point(group_root(*obj)))));
     auto bounds = object_local_bounds(*obj);
     if (!bounds)
       continue;
-    const view_2d view = object_view(base, *obj);
     transform2d world = obj->world_transform();
     ImVec2 pts[4] = {
         to_im(view.to_screen(world.apply({bounds->min.x, bounds->min.y}))),
@@ -2110,7 +2128,12 @@ struct geometry_vertex {
   float x, y;
   float u, v, depth;
   float emissive; // 0 = lit, 1 = unlit albedo (geometry pass writes normal.a = 1 - emissive)
+  // Depth-test value = depth_bias + depth_scale * clamp(depth + offset, 0, 1):
+  // the layer's depth slice, or a sorted layer's rank depth with scale 0
+  // (spec/27_sprite_sorting/DESIGN.md section 6.3).
+  float depth_bias, depth_scale;
 };
+static_assert(sizeof(geometry_vertex) == 8 * sizeof(float), "mirrors web_gbuffer_protocol's gbuffer_geometry_vertex");
 
 // Deferred lighting pass vertex: a hardcoded full-screen quad needs only
 // clip-space position and uv, no per-object data.
@@ -2121,10 +2144,13 @@ struct fullscreen_vertex {
 // Deferred particle pass vertex (milestone (f)): like geometry_vertex, plus
 // a per-vertex RGBA tint -- the deferred path's first vertex color, letting
 // a particle's sampled/curved tint (particle_manager::particle_draw_info::
-// tint) finally reach this path. `depth` is carried only for the CPU
-// painter's-algorithm sort in append_particle_quads_transparent()'s caller,
-// never written to the depth buffer (the particle pipeline is
-// depth-test-on/depth-write-off -- see particle_pipeline_desc()).
+// tint) finally reach this path. `depth` is already mapped into the
+// particle's layer depth slice (spec/27_sprite_sorting/DESIGN.md section
+// 6.4): it orders the CPU painter's-algorithm sort in
+// append_particle_quads_transparent()'s caller and is the fragment's depth
+// for the depth test, but is never written to the depth buffer (the
+// particle pipeline is depth-test-on/depth-write-off -- see
+// particle_pipeline_desc()).
 struct particle_vertex {
   float x, y;
   float u, v, depth;
@@ -2229,8 +2255,15 @@ struct transparent_particle_entry {
 ///                     depth for now; genuine per-particle depth is future
 ///                     work, same v1 scope cut milestones (a)-(e) already
 ///                     accepted for this same value.
+/// @param slice           @p lyr's depth slice (spec/27_sprite_sorting/DESIGN.md
+///                        section 6.3); every particle depth is mapped into it.
+/// @param emitter_depths  On a sorted layer, each emitter's already-mapped
+///                        rank depth (section 6.4); an emitter missing from it
+///                        (or a null map, on a `Depth` layer) uses its pose
+///                        depth mapped into @p slice.
 void append_particle_quads_transparent(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
-    particle_manager& pm, const view_2d& view, std::vector<transparent_particle_entry>& out) {
+    particle_manager& pm, const view_2d& view, const depth_slice& slice,
+    const std::unordered_map<const object*, float>* emitter_depths, std::vector<transparent_particle_entry>& out) {
   // Same clip-space convention as render_viewport_deferred()'s own
   // to_clip() -- see the comment there. @p view is @p lyr's layer_view().
   const rect camera_rect = view.visible_rect();
@@ -2239,7 +2272,11 @@ void append_particle_quads_transparent(wish::imgui_renderer& r, layer& lyr, asse
   lyr.for_each_component<particle_emitter_component>(
       "ParticleEmitterComponent"_key, [&](object& obj, particle_emitter_component& emitter) {
         auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
-        float base_depth = pose_comp ? pose_comp->depth() : 0.0f;
+        float base_depth = slice.map(pose_comp ? pose_comp->depth() : 0.0f);
+        if (emitter_depths) {
+          if (auto it = emitter_depths->find(&obj); it != emitter_depths->end())
+            base_depth = it->second;
+        }
         key_t id = obj.id();
 
         pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
@@ -2323,6 +2360,7 @@ gpu_pipeline_desc geometry_pipeline_desc() {
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, x))},
       {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(geometry_vertex, u))},
+      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, depth_bias))},
   };
   desc.vertex_stride = sizeof(geometry_vertex);
   desc.color_target_count = 3;
@@ -3253,19 +3291,53 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // update_session() (see that function's doc comment; same rationale as
   // render_viewport_forward()'s identical note), not here.
 
+  // Per-layer depth slices (spec/27_sprite_sorting/DESIGN.md section 6.3):
+  // every layer's depths map into its own slice, later layers nearer, so
+  // layer order holds in Deferred as in Forward despite the shared depth
+  // buffer and cross-layer batching.
+  int32_t visible_layer_count = 0;
+  sc->for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (lyr.visible())
+      ++visible_layer_count;
+  });
+  int32_t visible_layer_index = 0;
+
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible())
       return;
+    const depth_slice slice = layer_depth_slice(visible_layer_index++, visible_layer_count);
     if (!am)
       return;
 
     const view_2d lv = layer_view(base_view, lyr);
     auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
-    for (const mesh_cell_ref& cell : lyr.query(lv.visible_rect())) {
+
+    // A sorted layer takes its draw order from sort_cells(), turned into
+    // strictly increasing rank depths in its slice; emitters join as
+    // kEmitterCell cells so their particles get their own rank (6.4).
+    const bool sorted = layer_sort_mode(lyr) != sort_mode::Depth;
+    std::vector<mesh_cell_ref> cells = lyr.query(lv.visible_rect());
+    std::vector<sort_rank> ranks;
+    std::unordered_map<const object*, float> emitter_depths;
+    if (sorted) {
+      if (gs.particle_manager)
+        add_emitter_cells(lyr, cells);
+      sort_cells(lyr, cells, &ranks);
+      for (size_t i = 0; i < cells.size(); ++i) {
+        if (cells[i].cell_index == kEmitterCell)
+          emitter_depths[cells[i].obj] = slice.map(rank_depth(ranks[i]));
+      }
+    }
+    for (size_t cell_pos = 0; cell_pos < cells.size(); ++cell_pos) {
+      const mesh_cell_ref& cell = cells[cell_pos];
+      if (cell.cell_index == kEmitterCell)
+        continue;
       object* obj = cell.obj;
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
       if (!mesh)
         continue;
+      const float depth_bias = sorted ? slice.map(rank_depth(ranks[cell_pos])) : slice.near_depth;
+      const float depth_scale = sorted ? 0.0f : slice.size;
 
       // A VideoComponent takes precedence over an AnimatedMeshComponent,
       // which in turn takes precedence over a MaterialComponent, mirroring
@@ -3365,16 +3437,17 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       emissive = std::clamp(emissive, 0.0f, 1.0f);
 
       geometry_vertex verts[4] = {
-          {c1.x, c1.y, u0, v0, base_depth, emissive},
-          {c2.x, c2.y, u1, v0, base_depth, emissive},
-          {c3.x, c3.y, u1, v1, base_depth, emissive},
-          {c4.x, c4.y, u0, v1, base_depth, emissive},
+          {c1.x, c1.y, u0, v0, base_depth, emissive, depth_bias, depth_scale},
+          {c2.x, c2.y, u1, v0, base_depth, emissive, depth_bias, depth_scale},
+          {c3.x, c3.y, u1, v1, base_depth, emissive, depth_bias, depth_scale},
+          {c4.x, c4.y, u0, v1, base_depth, emissive, depth_bias, depth_scale},
       };
       append_geometry_quad(batches, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
     }
 
     if (gs.particle_manager) {
-      append_particle_quads_transparent(r, lyr, *am, s, *gs.particle_manager, lv, transparent_particles);
+      append_particle_quads_transparent(r, lyr, *am, s, *gs.particle_manager, lv, slice,
+          sorted ? &emitter_depths : nullptr, transparent_particles);
     }
   });
 

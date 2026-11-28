@@ -55,13 +55,18 @@ inline constexpr std::string_view kGeometryVertSrc = R"GLSL(#version 300 es
 precision highp float;
 in vec2 aPos;
 in vec4 aUVDepth;
+in vec2 aDepthMap;
 out vec2 vUV;
 out float vBaseDepth;
 out float vEmissive;
+out float vDepthBias;
+out float vDepthScale;
 void main() {
   vUV = aUVDepth.xy;
   vBaseDepth = aUVDepth.z;
   vEmissive = aUVDepth.w;
+  vDepthBias = aDepthMap.x;
+  vDepthScale = aDepthMap.y;
   gl_Position = vec4(aPos, 0.0, 1.0);
 }
 )GLSL";
@@ -74,6 +79,8 @@ precision highp float;
 in vec2 vUV;
 in float vBaseDepth;
 in float vEmissive;
+in float vDepthBias;
+in float vDepthScale;
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
 uniform sampler2D uDepth;
@@ -93,7 +100,7 @@ void main() {
   outAlbedo = albedo;
   outNormal = vec4(normal, 1.0 - vEmissive);
   outDepth = vec4(finalDepth, finalDepth, finalDepth, 1.0);
-  gl_FragDepth = finalDepth;
+  gl_FragDepth = vDepthBias + vDepthScale * clamp(finalDepth, 0.0, 1.0);
 }
 )GLSL";
 
@@ -203,8 +210,8 @@ void main() {
 // above, matching this header's own stated purpose.
 
 // Vertex layout matches genie_ui_renderer.cpp's particle_vertex: aPos
-// (clip-space x,y) + aUVDepth (texture u,v, unused quad depth -- CPU sort
-// only) + aColor (per-particle RGBA tint).
+// (clip-space x,y) + aUVDepth (texture u,v, slice-mapped depth written as
+// gl_FragDepth) + aColor (per-particle RGBA tint).
 // aPos used as-is, for the same reason as kGeometryVertSrc above.
 inline constexpr std::string_view kParticleVertSrc = R"GLSL(#version 300 es
 precision highp float;
@@ -213,9 +220,11 @@ in vec3 aUVDepth;
 in vec4 aColor;
 out vec2 vUV;
 out vec4 vColor;
+out float vDepth;
 void main() {
   vUV = aUVDepth.xy;
   vColor = aColor;
+  vDepth = aUVDepth.z;
   gl_Position = vec4(aPos, 0.0, 1.0);
 }
 )GLSL";
@@ -227,10 +236,12 @@ inline constexpr std::string_view kParticleFragSrc = R"GLSL(#version 300 es
 precision mediump float;
 in vec2 vUV;
 in vec4 vColor;
+in highp float vDepth;
 uniform sampler2D uAlbedo;
 out vec4 outColor;
 void main() {
   outColor = vColor * texture(uAlbedo, vUV);
+  gl_FragDepth = vDepth;
 }
 )GLSL";
 

@@ -248,13 +248,18 @@
     precision highp float;
     in vec2 aPos;
     in vec4 aUVDepth;
+    in vec2 aDepthMap;
     out vec2 vUV;
     out float vBaseDepth;
     out float vEmissive;
+    out float vDepthBias;
+    out float vDepthScale;
     void main() {
       vUV = aUVDepth.xy;
       vBaseDepth = aUVDepth.z;
       vEmissive = aUVDepth.w;
+      vDepthBias = aDepthMap.x;
+      vDepthScale = aDepthMap.y;
       gl_Position = vec4(aPos, 0.0, 1.0);
     }`;
 
@@ -263,6 +268,8 @@
     in vec2 vUV;
     in float vBaseDepth;
     in float vEmissive;
+    in float vDepthBias;
+    in float vDepthScale;
     uniform sampler2D uAlbedo;
     uniform sampler2D uNormal;
     uniform sampler2D uDepth;
@@ -278,7 +285,7 @@
       outAlbedo = albedo;
       outNormal = vec4(normal, 1.0 - vEmissive);
       outDepth = vec4(finalDepth, finalDepth, finalDepth, 1.0);
-      gl_FragDepth = finalDepth;
+      gl_FragDepth = vDepthBias + vDepthScale * clamp(finalDepth, 0.0, 1.0);
     }`;
 
   // Mirrors web_gbuffer_shaders.hpp's kLightingVertSrc/kLightingFragSrc.
@@ -353,9 +360,11 @@
     in vec4 aColor;
     out vec2 vUV;
     out vec4 vColor;
+    out float vDepth;
     void main() {
       vUV = aUVDepth.xy;
       vColor = aColor;
+      vDepth = aUVDepth.z;
       gl_Position = vec4(aPos, 0.0, 1.0);
     }`;
 
@@ -363,10 +372,12 @@
     precision mediump float;
     in vec2 vUV;
     in vec4 vColor;
+    in highp float vDepth;
     uniform sampler2D uAlbedo;
     out vec4 outColor;
     void main() {
       outColor = vColor * texture(uAlbedo, vUV);
+      gl_FragDepth = vDepth;
     }`;
 
   function compileShader(gl, type, src) {
@@ -446,6 +457,7 @@
       this.geometryProgram = createProgram(gl, GEOMETRY_VERTEX_SHADER_SRC, GEOMETRY_FRAGMENT_SHADER_SRC);
       this.geomLocPos = gl.getAttribLocation(this.geometryProgram, "aPos");
       this.geomLocUVDepth = gl.getAttribLocation(this.geometryProgram, "aUVDepth");
+      this.geomLocDepthMap = gl.getAttribLocation(this.geometryProgram, "aDepthMap");
       this.geomLocAlbedo = gl.getUniformLocation(this.geometryProgram, "uAlbedo");
       this.geomLocNormal = gl.getUniformLocation(this.geometryProgram, "uNormal");
       this.geomLocDepth = gl.getUniformLocation(this.geometryProgram, "uDepth");
@@ -455,11 +467,14 @@
       this.geomEbo = gl.createBuffer();
       gl.bindVertexArray(this.geomVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.geomVbo);
-      const STRIDE = 24; // gbuffer_geometry_vertex: x,y,u,v,depth,emissive (6 floats)
+      // gbuffer_geometry_vertex: x,y,u,v,depth,emissive,depth_bias,depth_scale
+      const STRIDE = 32; // 8 floats
       gl.enableVertexAttribArray(this.geomLocPos);
       gl.vertexAttribPointer(this.geomLocPos, 2, gl.FLOAT, false, STRIDE, 0);
       gl.enableVertexAttribArray(this.geomLocUVDepth);
       gl.vertexAttribPointer(this.geomLocUVDepth, 4, gl.FLOAT, false, STRIDE, 8);
+      gl.enableVertexAttribArray(this.geomLocDepthMap);
+      gl.vertexAttribPointer(this.geomLocDepthMap, 2, gl.FLOAT, false, STRIDE, 24);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.geomEbo);
       gl.bindVertexArray(null);
     }
@@ -1031,8 +1046,8 @@
     const textureIds = [];
     for (let i = 0; i < texCount; ++i) { textureIds.push(view.getUint32(o, true)); o += 4; }
     const vtxCount = view.getUint32(o, true); o += 4;
-    const vtx = new Float32Array(view.buffer, view.byteOffset + o, vtxCount * 6);
-    o += vtxCount * 6 * 4;
+    const vtx = new Float32Array(view.buffer, view.byteOffset + o, vtxCount * 8);
+    o += vtxCount * 8 * 4;
     const idxCount = view.getUint32(o, true); o += 4;
     const idx = new Uint16Array(view.buffer, view.byteOffset + o, idxCount);
     return { groupId, width, height, textureIds, vtxCount, vtx, idxCount, idx };

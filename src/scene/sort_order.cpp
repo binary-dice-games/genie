@@ -220,8 +220,13 @@ float depth_slice::map(float d) const {
 depth_slice layer_depth_slice(int32_t layer_index, int32_t layer_count) {
   const float n = static_cast<float>(std::max(layer_count, 1));
   const float i = static_cast<float>(std::clamp(layer_index, 0, std::max(layer_count, 1) - 1));
+  // Each layer owns [near, near + band); its depths use all but a small
+  // gap at the far end, so no depth of a front layer ever equals one of the
+  // layer behind it (draw order between batches is arbitrary, so a tie
+  // could go either way).
+  const float band = kMaxSliceDepth / n;
   depth_slice slice;
-  slice.size = kMaxSliceDepth / n;
+  slice.size = band * 0.99f;
   slice.near_depth = kMaxSliceDepth * (1.0f - (i + 1.0f) / n);
   return slice;
 }

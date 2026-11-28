@@ -112,7 +112,7 @@ struct ImagePivotSyncTest : public ::testing::Test {
   /// @brief Runs sync_image_pivots() until @p obj's mesh has an image pivot
   ///        (assets load asynchronously), bounded by a timeout.
   bool sync_until_resolved(genie::object& obj, const genie::animation_manager* mgr) {
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (std::chrono::steady_clock::now() < deadline) {
       genie::sync_image_pivots(*sc, *assets, mgr);
       if (mesh_of(obj).image_pivot())

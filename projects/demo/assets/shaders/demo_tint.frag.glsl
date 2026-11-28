@@ -19,6 +19,10 @@
 
 layout(location = 0) in vec2 v_uv;
 layout(location = 1) in float v_base_depth;
+// spec/27_sprite_sorting: the depth test uses the layer's depth slice (or a
+// sorted layer's rank depth); see geometry.frag.glsl.
+layout(location = 3) in float v_depth_bias;
+layout(location = 4) in float v_depth_scale;
 
 layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_normal;
@@ -45,5 +49,5 @@ void main() {
   out_normal = vec4(normal, 1.0);
   out_depth = vec4(final_depth, final_depth, final_depth, 1.0);
 
-  gl_FragDepth = final_depth;
+  gl_FragDepth = v_depth_bias + v_depth_scale * clamp(final_depth, 0.0, 1.0);
 }

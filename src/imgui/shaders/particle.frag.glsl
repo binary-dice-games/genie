@@ -19,6 +19,9 @@
 
 layout(location = 0) in vec2 v_uv;
 layout(location = 1) in vec4 v_color;
+// Slice-mapped depth (spec/27_sprite_sorting/DESIGN.md 6.4), so particles
+// are occluded by whatever is in front of their emitter.
+layout(location = 2) in float v_depth;
 
 layout(location = 0) out vec4 out_color;
 
@@ -26,4 +29,5 @@ layout(set = 2, binding = 0) uniform sampler2D albedo_tex;
 
 void main() {
   out_color = v_color * texture(albedo_tex, v_uv);
+  gl_FragDepth = v_depth;
 }

@@ -454,8 +454,8 @@ void build_sorting_test_scene(genie::context& gs, bison::key_t sort_mode) {
   mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
   wait_for_atlas_loaded(gs, "textures/test.atlas");
 
-  auto make_object = [](float y, float depth) {
-    auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto make_object = [](const std::string& name, float y, float depth) {
+    auto obj = genie::object::create(name); // named, with a stable id
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(0.0f, y);
     (*pose)["depth"_key] = depth;
@@ -471,8 +471,8 @@ void build_sorting_test_scene(genie::context& gs, bison::key_t sort_mode) {
   };
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   (*lyr)["sort_mode"_key] = sort_mode;
-  lyr->add_object("Low"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object(4.0f, 5.0f))});
-  lyr->add_object("High"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object(-4.0f, -5.0f))});
+  lyr->add_object("Low"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object("Low", 4.0f, 5.0f))});
+  lyr->add_object("High"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object("High", -4.0f, -5.0f))});
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
   sc->save("sorting.bin", gs.resource_dir);
@@ -512,6 +512,56 @@ TEST_F(RenderViewportTest, DepthLayerOrderUnchanged) {
   ASSERT_EQ(ys.size(), 2u);
   EXPECT_GT(ys[0], ys[1]); // larger depth ("Low") drawn first, as before
   sa.stop();
+}
+
+namespace {
+
+/// @brief Window draw-list vertices added by one Forward render of the
+///        sorting scene with "Low" selected.
+int selection_overlay_vertices(
+    genie::context& gs, const std::function<void(const std::function<void()>&)>& in_frame) {
+  auto sc = gs.scene_manager->find("TestScene"_key);
+  bison::key_t low_id{};
+  sc->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
+    lyr.for_each_descendant([&](genie::object& obj) {
+      if (obj.get_as<std::string>("name"_key, "") == "Low")
+        low_id = obj.id();
+    });
+  });
+  gs.editor_manager->enter_edit_mode(gs);
+  gs.editor_manager->select(genie::object_ref{"TestScene"_key, low_id});
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+  int added = 0;
+  in_frame([&] {
+    const int before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    genie::render_viewport(renderer, *vp, gs);
+    added = ImGui::GetWindowDrawList()->VtxBuffer.Size - before;
+  });
+  return added;
+}
+
+} // namespace
+
+TEST_F(RenderViewportTest, SortPointMarkerDrawnForSelectionOnSortedLayer) {
+  int with_marker = 0, without_marker = 0;
+  {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    build_sorting_test_scene(*sa.ctx, "YSort"_key);
+    with_marker = selection_overlay_vertices(*sa.ctx, in_frame);
+    sa.stop();
+  }
+  {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    build_sorting_test_scene(*sa.ctx, "Depth"_key);
+    without_marker = selection_overlay_vertices(*sa.ctx, in_frame);
+    sa.stop();
+  }
+  // Two marker lines; a thick ImDrawList line is one 4-vertex quad.
+  EXPECT_EQ(with_marker - without_marker, 8);
+  EXPECT_GT(without_marker, 0);
 }
 
 // ── Grid + wireframe overlays (editor_manager::show_grid()/current_debug_view()) ──

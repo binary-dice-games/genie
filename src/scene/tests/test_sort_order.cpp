@@ -226,14 +226,15 @@ TEST_F(SortOrderTest, LayerDepthSlicesAreOrderedAndDisjoint) {
   for (int i = 0; i < n; ++i) {
     genie::depth_slice slice = genie::layer_depth_slice(i, n);
     EXPECT_GT(slice.size, 0.0f);
-    // Layer i's farthest depth is at most layer i-1's nearest.
-    EXPECT_LE(slice.near_depth + slice.size, previous_near + 1e-6f);
+    // Layer i's farthest depth is strictly nearer than layer i-1's nearest.
+    EXPECT_LT(slice.near_depth + slice.size, previous_near);
     previous_near = slice.near_depth;
   }
-  EXPECT_NEAR(genie::layer_depth_slice(0, n).map(1.0f), genie::kMaxSliceDepth, 1e-6f);
+  EXPECT_LT(genie::layer_depth_slice(0, n).map(1.0f), genie::kMaxSliceDepth);
+  EXPECT_GT(genie::layer_depth_slice(0, n).map(1.0f), genie::kMaxSliceDepth * 0.99f);
   EXPECT_NEAR(genie::layer_depth_slice(n - 1, n).map(0.0f), 0.0f, 1e-6f);
   // A back layer's nearest depth is behind a front layer's farthest.
-  EXPECT_GE(genie::layer_depth_slice(0, 2).map(0.0f), genie::layer_depth_slice(1, 2).map(1.0f) - 1e-6f);
+  EXPECT_GT(genie::layer_depth_slice(0, 2).map(0.0f), genie::layer_depth_slice(1, 2).map(1.0f));
 }
 
 TEST_F(SortOrderTest, DepthSliceMapClampsIntoSlice) {

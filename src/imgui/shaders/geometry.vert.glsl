@@ -21,15 +21,22 @@
 
 layout(location = 0) in vec2 in_position; // clip-space (NDC) x, y
 layout(location = 1) in vec4 in_uv_depth; // texture u, v, base depth, emissive
+// Layer depth slice / rank depth (spec/27_sprite_sorting/DESIGN.md 6.3):
+// x = bias, y = scale of the depth-test value.
+layout(location = 2) in vec2 in_depth_map;
 
 layout(location = 0) out vec2 v_uv;
 layout(location = 1) out float v_base_depth;
 layout(location = 2) out float v_emissive;
+layout(location = 3) out float v_depth_bias;
+layout(location = 4) out float v_depth_scale;
 
 void main() {
   v_uv = in_uv_depth.xy;
   v_base_depth = in_uv_depth.z;
   v_emissive = in_uv_depth.w;
+  v_depth_bias = in_depth_map.x;
+  v_depth_scale = in_depth_map.y;
   // to_clip() (genie_ui_renderer.cpp) emits NDC with -1 = the screen's top
   // row. SDL_GPU's NDC is Y-up with a top-left texture origin, so negate Y:
   // render-target row v=0 is then the screen's top, the orientation the
