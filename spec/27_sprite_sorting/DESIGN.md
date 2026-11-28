@@ -54,9 +54,9 @@ Source files owned or changed:
 
 | Path | Change |
 |---|---|
-| `src/scene/sort_order.hpp/.cpp` (new) | `sort_mode` enum, `sort_key`, `sort_cells()`/`group_root()`/`group_key()` (section 7.1). |
+| `src/scene/sort_order.hpp/.cpp` (new) | `sort_mode` enum, `sort_key`, `sort_point()`, `sort_cells()`/`group_root()`/`group_key()` (section 7.1). |
 | `src/scene/layer.hpp/.cpp` | Sort fields and cached accessors; hierarchy index for `Index` mode. |
-| `src/scene/pose_component.hpp/.cpp` | `"sort_order"`, `"sort_offset"` fields; `sort_point()`. |
+| `src/scene/pose_component.hpp/.cpp` | `"sort_order"`, `"sort_offset"` fields. |
 | `src/scene/mesh_component.hpp/.cpp` | `"pivot"`, `"pivot_source"`; `pivot()`; `local_cell_rect()` uses the pivot; resolved image pivot cache. |
 | `src/toolchains/texture_atlas_toolchain.hpp/.cpp` | `"default_pivot"`/`"pivots"` in `.meta`, `"pivot"` per image in the manifest. |
 | `src/assets/atlas_asset.hpp/.cpp` | `atlas_image_entry::pivot`. |
