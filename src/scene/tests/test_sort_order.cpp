@@ -43,8 +43,10 @@ class SortOrderTest : public ::testing::Test {
     (*mesh)["width"_key] = 1.0f;
     (*mesh)["height"_key] = 1.0f;
     obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-    if (add)
+    if (add) {
       lyr->add_object(bdg::bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+      lyr->mark_dirty(*obj); // inserted even if the quad-tree is already built
+    }
     return obj;
   }
 
@@ -90,6 +92,7 @@ TEST_F(SortOrderTest, EqualYTieBreaksByXThenId) {
   auto a = make("a", 0.0f, 20.0f);
   auto b = make("b", 0.0f, 20.0f);
   auto order = sorted_names();
+  ASSERT_EQ(order.size(), 4u);
   const bool a_first = a->id().id < b->id().id;
   EXPECT_EQ(order[2], a_first ? "a" : "b");
   EXPECT_EQ(order[3], a_first ? "b" : "a");

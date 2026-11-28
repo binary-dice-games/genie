@@ -205,11 +205,17 @@ TEST_F(SceneClassesTest, MeshComponentFeetPivotPlacesRectAboveOrigin) {
   EXPECT_FLOAT_EQ(r.max.y, 0.0f);
 }
 
-TEST_F(SceneClassesTest, MeshComponentIntegerPivotFieldIsRead) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
-  (*mesh)["pivot"_key] = std::vector<int32_t>{0, 1};
-  EXPECT_FLOAT_EQ(mesh->pivot().x, 0.0f);
-  EXPECT_FLOAT_EQ(mesh->pivot().y, 1.0f);
+TEST_F(SceneClassesTest, ReadVec2OrAcceptsIntegerAndFloatVectors) {
+  // from_json stores an all-integer array ([0, 1]) as std::vector<int32_t>.
+  bison::field ints{std::vector<int32_t>{0, 1}};
+  genie::vec2 v = genie::read_vec2_or(&ints, {0.5f, 0.5f});
+  EXPECT_FLOAT_EQ(v.x, 0.0f);
+  EXPECT_FLOAT_EQ(v.y, 1.0f);
+  bison::field floats{std::vector<float>{0.25f, 0.75f}};
+  EXPECT_FLOAT_EQ(genie::read_vec2_or(&floats, {}).y, 0.75f);
+  bison::field wrong_size{std::vector<float>{1.0f}};
+  EXPECT_FLOAT_EQ(genie::read_vec2_or(&wrong_size, {0.5f, 0.5f}).x, 0.5f);
+  EXPECT_FLOAT_EQ(genie::read_vec2_or(nullptr, {0.5f, 0.5f}).y, 0.5f);
 }
 
 TEST_F(SceneClassesTest, MeshComponentGridCellsFollowPivot) {

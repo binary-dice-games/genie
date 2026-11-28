@@ -106,8 +106,8 @@ in spec 25).
 | `"sort_order"` | `int32_t` | `0` | Primary key in `Index`/`YSort`/`Axis` layers; higher is in front. Within a group, orders the children (section 3.3). Ignored in `Depth` mode. |
 | `"sort_offset"` | `vec2` | `{0, 0}` | Local-space offset from the object origin to its sort point. |
 
-`pose_component::sort_point()` returns the world (layer-unit) position of
-`world_transform().apply(sort_offset)`, so the point follows the object's
+`sort_point(object&)` (`sort_order.hpp`) returns the world (layer-unit)
+position of `world_transform().apply(sort_offset)`, so the point follows the object's
 scale and rotation. With an image pivot at the feet (section 3.5) the origin
 already is the sort point and `"sort_offset"` stays zero; it exists for
 objects whose origin cannot be moved (physics-driven, shared prefabs) or
@@ -426,8 +426,8 @@ keys once per group per call.
 
 - `layer`: `sort_mode() const`, `sort_axis() const` (normalized),
   `sort_depth_range() const` (clamped to `[0, 1]`, `near <= far`).
-- `pose_component`: `sort_order() const`, `sort_offset() const`,
-  `vec2 sort_point()`.
+- `pose_component`: `sort_order() const`, `sort_offset() const`; the sort
+  point is `sort_point(object&)` in `sort_order.hpp`.
 - `mesh_component`: `vec2 pivot() const` (effective),
   `pivot_source() const`, `void set_image_pivot(vec2)` (used by
   `sync_image_pivots()`; marks the owner dirty when the value changes),
@@ -462,7 +462,7 @@ prefab-overridable, editable in the Inspector, reachable from scripts
   editors for the vec2 fields), edited through the existing undoable
   commands (`set_layer_field_command`, component field commands).
 - Selected objects on a non-`Depth` layer show a small sort-point marker
-  (a cross at `sort_point()`) in the Scene view, with the selection
+  (a cross at `sort_point(obj)`) in the Scene view, with the selection
   outline.
 - Move/rotate/scale gizmos stay at the object origin, which is now the
   pivot.

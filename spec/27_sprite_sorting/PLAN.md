@@ -12,7 +12,7 @@ Every step keeps the native build, the `wasm` preset and all existing tests
 green. Until step 9, the demo content is untouched, so every existing scene
 must render, pick and light exactly as before (DESIGN 2.1, 8).
 
-## Step 1: Atlas pivots in the toolchain
+## Step 1: Atlas pivots in the toolchain [done, deviated: added `CentrePivotIsNotWritten` and `MalformedPivotFails` tests; a duplicate `"pivots"` entry is also an error]
 
 **Goal:** an atlas `.meta` can declare pivots, and the baked `.atlas`
 manifest carries a normalized `"pivot"` per image that has a non-centre
@@ -39,7 +39,7 @@ base over default); `TextureAtlasToolchain.PivotPxIsNormalizedPerImage`;
 `TextureAtlasToolchain.UnknownPivotImageFails`;
 `TextureAtlasToolchain.PivotWithBothFormsFails`.
 
-## Step 2: `atlas_asset` reads pivots
+## Step 2: `atlas_asset` reads pivots [done]
 
 **Goal:** a loaded atlas reports each image's pivot.
 
@@ -52,7 +52,7 @@ base over default); `TextureAtlasToolchain.PivotPxIsNormalizedPerImage`;
 (an existing manifest without `"pivot"`); `AtlasAsset.ReadsImagePivot`;
 `AtlasAsset.MalformedPivotFallsBackToCentre`.
 
-## Step 3: Mesh pivot
+## Step 3: Mesh pivot [done, deviated: `field_pivot()`/`image_pivot()` accessors added; vec2 fields read through a new type-tolerant `read_vec2_or()` in `src/math/field_vector_view.hpp`; quad-tree tests are `QueryFindsMeshByPivotedBounds` and `SetImagePivotMovesQueriedBounds`, plus `MeshComponentImagePivotIsNotCloned` and `ReadVec2OrAcceptsIntegerAndFloatVectors`]
 
 **Goal:** a mesh is placed around its pivot, and every consumer of
 `local_cell_rect()` follows it.
@@ -77,7 +77,7 @@ base over default); `TextureAtlasToolchain.PivotPxIsNormalizedPerImage`;
 `SceneSerialization.LegacyMeshLoadsCentred`;
 `QuadTree.QueryFindsMeshByPivotedBounds`.
 
-## Step 4: `sync_image_pivots()`
+## Step 4: `sync_image_pivots()` [done, deviated: test `UnresolvedImageKeepsLastPivot` uses an unknown image name rather than an unloaded atlas]
 
 **Goal:** meshes with `pivot_source == Image` show their current image's
 pivot every frame, in edit and play mode.
@@ -100,7 +100,7 @@ pivot every frame, in edit and play mode.
 `ImagePivotSync.MeshSourceIsLeftAlone`;
 `ImagePivotSync.UnresolvedAtlasKeepsLastPivot`.
 
-## Step 5: Sort fields and `sort_order`
+## Step 5: Sort fields and `sort_order` [done, deviated: the sort point is the free function `sort_point(object&)` in `sort_order.hpp`, not a `pose_component` method (a pose has no direct handle on its object's world transform); `layer_sort_mode()` parses the key; `Layer.SortDepthRangeClampedAndOrdered` lives in `test_sort_order.cpp`]
 
 **Goal:** layers and poses carry the sort fields, and `sort_cells()`
 produces the order of DESIGN 4 with groups (DESIGN 3.3).
