@@ -24,8 +24,7 @@ the engine.
    depth channels in the `texture_atlas` naming convention.
 3. **The demo scenes** (section 6): a hub scene plus one scene per subsystem
    (rendering, lighting, particles, animation, physics, triggers, audio,
-   input, navigation, scripting, prefabs, camera, text/UI, video) and a
-   small playable adventure combining them.
+   input, navigation, scripting, prefabs, camera, text/UI, video).
 
 Building these exposed engine gaps a pixel-art top-down game cannot work
 around. Closing them is in scope, each as a minimal change to its own
@@ -35,12 +34,18 @@ subsystem (section 4).
 
 - Export/packaging of standalone game builds (Godot export templates, Unity
   build settings), a project manager/creation wizard GUI, asset store.
-- Tile painting in the editor. Tilemaps are edited through the Inspector's
-  fields, MCP or scripts; a paint tool is a follow-up project.
+- Tilemaps. They are on the roadmap as their own project; until then
+  terrain is built from pre-composed ground chunks (5.4), and the tile art is
+  laid out on a regular grid so the future tilemap can reuse it.
+- A playable adventure demo, a player controller and enemy AI. Each needs
+  its own design; the demos here use small, scene-local scripts (6.1) that
+  are explicitly not reusable controllers.
+- Y-sorting. Occlusion comes from the depth buffer: each object's
+  `pose_component` depth plus its per-pixel depth texture (5.2, 5.3).
 - Shadows, post-processing filters beyond the camera tint, new renderer
   backends.
 - Recreating any existing game. The art direction is "top-down action
-  adventure in the style of 8/16-bit classics"; every character, creature,
+  adventure in a modern pixel-art style"; every character, creature,
   item, name and tune is an original design.
 - Opening projects through the C ABI/bindings (`genie_create()` keeps its
   current behavior; a `project` parameter is a follow-up).
@@ -57,14 +62,14 @@ subsystem (section 4).
 | `projects/demo/` | New: the demo project (manifest, `assets/`, baked `resources/` gitignored). |
 | root `assets/` demo content | Moved into `projects/demo/assets/` (fonts) or deleted (placeholder icons, demo scripts, `demo_tint` shader moves to the lighting demo). README logo path updated. |
 | `tools/demo_content/` | New: Python art/audio/video generators, palette, sprite definitions, scene bootstrap scripts. |
-| `src/toolchains/copy_toolchain.*` | New `"copy"` toolchain (G6). |
+| `src/toolchains/copy_toolchain.*` | New `"copy"` toolchain (G4). |
 | `src/toolchains/texture_atlas_toolchain.*` | `"filter"`, `"padding"` options (G1). |
-| `src/render/*`, `src/imgui/genie_ui_renderer.*`, `src/imgui/shaders/*` | Nearest sampling, ambient light, emissive, y-sort, pivot, tilemap draw, pixel snap (G1-G5, G7, G8). |
-| `src/scene/` | `light_component` Ambient type, `mesh_component` pivot, `layer` y-sort fields, `camera_component` pixel snap, new `tilemap_component`. |
-| `src/assets/tileset_asset.*`, `material_asset` | New tileset asset; `"emissive"` field. |
-| `src/physics`, `src/navigation` | Tilemap colliders and nav costs. |
-| `src/server/genie_server.*`, `src/server/genie_context.*` | Project-rooted session sandbox, source write-back (G9). |
-| `src/config/config.*` | Layered load (G10). |
+| `src/render/*`, `src/imgui/genie_ui_renderer.*`, `src/imgui/shaders/*` | Nearest sampling, ambient light, emissive, pixel snap (G1-G3, G5). |
+| `src/scene/` | `light_component` Ambient type, `camera_component` pixel snap, `animated_mesh_component` emissive. |
+| `src/assets/material_asset.*` | `"emissive"` field. |
+| `src/server/genie_server.*`, `src/server/genie_context.*` | Project-rooted session sandbox, source write-back (G6). |
+| `src/config/config.*` | Layered load (G7). |
+| `extern/wish` | Window options and per-server sandbox root, if missing (G8, G6; section 8). |
 | `tests/` | App, project, asset-pack validation, demo-scene smoke and screenshot tests. |
 | `docs/examples.md`, `docs/demo_content.md` (new), `docs/building.md`, `README.md` | Updated. |
 
@@ -84,8 +89,7 @@ subsystem (section 4).
    deterministic (fixed seeds, pinned palette); outputs are committed so a
    build needs no Python; a test re-checks the channel invariants.
 5. **Each demo isolates one system** and is reachable from the hub, so a
-   regression is visible by opening one scene; the adventure demo proves
-   the systems compose.
+   regression is visible by opening one scene.
 6. **Engine gaps are closed in the engine, under render-mode parity**
    (spec/01_core_architecture/DESIGN.md), not worked around in demo scripts.
 
@@ -173,7 +177,7 @@ The browser build runs the same sequence; `run_in_browser()` keeps its
 threading (spec/20_webassembly/DESIGN.md section 2) and the project is
 preloaded at `/project`.
 
-### 3.4 Project-rooted sandbox and write-back
+### 3.4 Project-rooted sandbox and write-back (G6)
 
 Today the client uploads every resource into a per-session sandbox. With a
 project, `genie::server::set_project()` makes each session's `resource_dir`
@@ -211,78 +215,40 @@ Deferred and on `sdl3_gpu`, `sdl3_gl` (desktop and GLES) and
 |---|---|---|---|
 | G1 | Pixel-art sampling | Atlas `.meta` gains `"filter": "linear"\|"nearest"` (default linear) and `"padding"` (px, default 0; edge pixels extruded into the padding). The manifest records `filter`; the renderer picks a nearest or linear sampler per atlas page. | 13, 07 |
 | G2 | Ambient light | `light_component.light_type` gains `"Ambient"`: adds `color * intensity` to every lit pixel, no position, no N·L. Several ambients add. Counts toward the 16-light cap. | 04, 07 |
-| G3 | Y-sort | `layer` fields `"y_sort"` (bool, default false) and `"depth_range"` (vec2 `[near, far]`, default `[0.1, 0.9]`) plus `"y_range"` (vec2 world y mapped onto it). At draw time a y-sorted layer's object base depth = `pose.depth + lerp(near, far, inverse_lerp(y_range, world_y))`, larger y (lower on screen) nearer. Derived per frame; `pose.depth` is never rewritten. Picking uses the same value. | 04, 07 |
-| G4 | Mesh pivot | `mesh_component` `"pivot"` (vec2, default `[0.5, 0.5]`; `[0.5, 1]` = feet). Rotation/scale and y-sort use the pivot as origin. | 04, 07 |
-| G5 | Emissive | `material_asset` and `animated_mesh_component` gain `"emissive"` (float 0..1, default 0). Deferred: written to the albedo target's alpha; the lighting pass outputs `mix(lit, albedo, emissive)`. Forward: same mix. `1` = unlit (HUD, flames, lava, crystals). | 03, 07, 14 |
-| G6 | Copy toolchain | `"copy"` toolchain: copies its `"file"` source unchanged to the output path. Used for `.wav`, `.scene`, `.prefab`, `.inputmap`, `.tileset`, `.mp4`, `.webm`. | 13 |
-| G7 | Tilemap | `tileset_asset` + `tilemap_component`, section 4.1. | 04, 07, 11, 17 |
-| G8 | Pixel snap | `camera_component` `"pixel_snap"` (bool, default false): rounds the camera position to a whole screen pixel and its zoom to an integer, so texels stay square. | 21 (section 15) |
-| G9 | Project sandbox | Section 3.4. | 05 |
-| G10 | Layered config | `genie::config::load_layers(span<dynamic>)`: later layers override earlier ones key by key; still immutable after load. `load(path)` stays as a one-layer wrapper. | 01 (config) |
-| G11 | Window options | Renderer constructors take fullscreen and vsync. If wish's SDL window setup has no hook for them, that is a wish change (section 8). | 07 |
-
-### 4.1 Tilemaps
-
-**`tileset_asset`** (`.tileset`, JSON, `"copy"` toolchain): `"atlas"` (atlas
-path), `"tile_size"` (vec2, px), `"tiles"`: an array whose index is the tile
-id; each entry is `{"image": "<atlas image name>", "collision": "none" |
-"solid" | "water", "nav_cost": float (default 1), "animation": "<atlas
-animation name>" (optional), "frame_rate": float, "emissive": float}`.
-
-**`tilemap_component`** (`"TilemapComponent"`), on an object with a
-`pose_component` and no `mesh_component`:
-
-| Field | Type | Meaning |
-|---|---|---|
-| `tileset` | string | Tileset path. |
-| `cols`, `rows` | int32 | Map size in tiles. |
-| `tiles` | int32[] | Row-major tile ids, `-1` = empty; length `cols*rows`. |
-| `collision` | bool (true) | Build static colliders from `solid`/`water` tiles. |
-| `color` | color4 | Tint. |
-
-Methods: `set_tile(col, row, id)`, `get_tile(col, row)`, `fill(col, row, w,
-h, id)`; out-of-range throws `std::runtime_error`. A tile change marks the
-component dirty for render, physics and nav.
-
-- **Render.** One quad-tree entry for the map's bounds; the draw loops
-  iterate only the visible tile range and append quads into the existing
-  batches (one draw per atlas page per layer). Animated tiles share
-  `animation_manager`'s clock. Tiles take the object's base depth (a ground
-  tilemap is not y-sorted).
-- **Physics.** `physics_manager` builds one static body per tilemap from
-  greedy-merged rectangles of collidable tiles, rebuilt when dirty.
-  `water` tiles are colliders on a `"water"` collision category so a
-  future swim/projectile rule can filter them.
-- **Navigation.** `nav_manager` bakes collidable tiles as blocked cells (via
-  the colliders above) and each tile's `nav_cost` as terrain cost, the same
-  as a `nav_terrain_component` zone.
-- **Editor.** Inspector shows the fields; the Hierarchy icon comes from the
-  class icon map. Painting is out of scope (1.1).
-
-Rejected: one object per tile. A 64×48 demo map would be 3072 objects in
-the Hierarchy, RMI and the quad-tree, and per-tile physics bodies.
+| G3 | Emissive | `material_asset` and `animated_mesh_component` gain `"emissive"` (float 0..1, default 0). Deferred: written to the albedo target's alpha; the lighting pass outputs `mix(lit, albedo, emissive)`. Forward: same mix. `1` = unlit (HUD, flames, lava, crystals). | 03, 07, 14 |
+| G4 | Copy toolchain | `"copy"` toolchain: copies its `"file"` source unchanged to the output path. Used for `.wav`, `.scene`, `.prefab`, `.inputmap`, `.mp4`, `.webm`. | 13 |
+| G5 | Pixel snap | `camera_component` `"pixel_snap"` (bool, default false): rounds the camera position to a whole screen pixel and its zoom to an integer, so texels stay square. | 21 (section 15) |
+| G6 | Project sandbox | Section 3.4. | 05 |
+| G7 | Layered config | `genie::config::load_layers(span<dynamic>)`: later layers override earlier ones key by key; still immutable after load. `load(path)` stays as a one-layer wrapper. | 01 (config) |
+| G8 | Window options | Renderer constructors take fullscreen and vsync, through wish's SDL window creation (changed in wish if it lacks them, section 8). | 07 |
 
 ## 5. Demo asset pack
 
 ### 5.1 Art direction and conventions
 
-- **Grid and scale.** 16×16 px tiles; characters 16×16 (32×32 for the boss
-  and large props). One world unit = one source pixel. Reference view is
-  320×180 world units (camera `orthographic_size` 90, `pixel_snap` on): 4×
-  at 720p, 6× at 1080p.
-- **Palette.** One fixed palette of at most 48 colors
-  (`tools/demo_content/palette.json`), hue-shifted ramps (shadows cooler,
-  highlights warmer), 1 px dark outline on characters and props, none on
-  terrain.
-- **Perspective.** Top-down 3/4: ground tiles seen from above, standing
-  objects (trees, characters, walls) show their front face. Standing
-  sprites use pivot `[0.5, 1]` (feet) and live on a y-sorted layer.
+- **Modern pixel art.** No console-era limits: high-resolution sprites,
+  rich palettes, smooth multi-frame animation, sub-pixel animation and
+  selective (colored) outlines, in the style of current indie top-down
+  games.
+- **Grid and scale.** 32×32 px terrain grid; characters in 64×64 frames
+  (hero and NPCs about 32×48 px of body), regular enemies 48-64 px, the
+  large creature 128×128, trees up to 128×160, houses 192×192. One world
+  unit = one source pixel. Reference view is 640×360 world units (camera
+  `orthographic_size` 180, `pixel_snap` on): 2× at 720p, 3× at 1080p, 6× at
+  4K.
+- **Palette.** A curated master palette of up to 128 colors
+  (`tools/demo_content/palette.json`) organized as hue-shifted ramps
+  (shadows cooler, highlights warmer); every sprite draws from it so the
+  pack stays coherent. Dithering only for textures (stone, sand), never for
+  shading gradients.
+- **Perspective.** Top-down 3/4: ground seen from above, standing objects
+  (trees, characters, walls) show their front face.
 - **Directions.** Characters have explicit down/up/left/right frames. No
   sprite is mirrored at runtime: a negative x scale would flip the albedo
   but not the normal map's x component, so mirrored lighting would be wrong.
 - **Atlases.** `filter: nearest`, `padding: 2`. One atlas per category so a
   scene loads only what it uses: `terrain`, `environment`, `characters`,
-  `enemies`, `fx`, `items`, `ui`.
+  `enemies`, `fx`, `items`, `ui`. Page size 4096.
 - **Naming.** `texture_atlas` convention (spec/13_asset_toolchains/DESIGN.md):
   `<base>_<channel>[_<anim>_<frame>]`, where `<anim>` is one token
   `<action>-<direction>` (e.g. `hero_color_walk-down_02.png`). Step 1 of
@@ -302,10 +268,15 @@ painted:
   strength (strong for stone and metal, soft for cloth and foliage),
   normalized, encoded `rgb = n * 0.5 + 0.5`. Transparent pixels get the
   flat normal.
-- **Depth.** Height scaled into a small per-pixel depth offset (at most
-  0.03, i.e. 8-bit values 0..8) so pixels raised toward the viewer are
-  nearer. It refines occlusion inside an object's own depth band (a
-  character's head over a bush top); the object's band comes from G3.
+- **Depth.** Per-pixel depth offset in the object's band (5.3), so two
+  overlapping sprites interleave by the depth test, not by draw order. For
+  ground and flat props it is the height map scaled toward the viewer. For
+  standing objects (trees, walls, characters) it also encodes the object's
+  footprint: pixels of the part that stands over the ground behind it
+  (a canopy, a wall's top) are pushed back so a character standing in front
+  of the trunk covers them, while the trunk base stays near. The exact
+  ramp is fixed by step 1 (see below) and documented per sprite class in
+  `docs/demo_content.md`.
 - **Conventions are verified, not assumed.** The normal axis orientation
   (screen +y up or down, sign of z) and the depth direction must match the
   lighting shader (spec/07_rendering/DESIGN.md "Lighting pass"). The plan's
@@ -319,13 +290,16 @@ Flat UI art ships with flat normal and zero depth maps and `emissive` 1.
 
 All base depths stay inside `[0, 1]` (the geometry pass's known limit).
 
-| Band | Depth | Contents |
-|---|---|---|
-| HUD | 0.00-0.04 | Camera-parented UI objects, emissive. |
-| Overhead | 0.05 | Tree canopies, roofs, bridges over the player. |
-| World (y-sorted) | 0.10-0.90 | Characters, enemies, props, walls. |
-| Ground decals | 0.93 | Paths, shadows, flowers flat on the ground. |
-| Ground | 0.95 | Terrain tilemap. |
+Scenes assign `pose_component` depths; the depth textures add at most the
+band's per-pixel budget on top.
+
+| Band | Base depth | Per-pixel budget | Contents |
+|---|---|---|---|
+| HUD | 0.00-0.04 | 0 | Camera-parented UI objects, emissive. |
+| Overhead | 0.05-0.08 | 0.02 | Roofs, bridges and canopies the player always walks under. |
+| World | 0.10-0.80 | 0.10 | Characters, enemies, props, walls, trees. |
+| Ground decals | 0.90 | 0.02 | Paths, shadows, flowers flat on the ground. |
+| Ground | 0.93 | 0.05 | Terrain chunks. |
 
 ### 5.4 Catalog
 
@@ -333,16 +307,20 @@ Counts are targets; the generator definitions are the source of truth.
 
 | Atlas | Contents | Animated |
 |---|---|---|
-| `terrain` | Grass (3 variants), tall grass, dirt path, sand, stone floor, dungeon brick floor, cliff faces/edges/corners, wall tops/sides, stairs, bridge, 16-tile edge transitions (grass↔dirt, grass↔sand, grass↔water, floor↔wall) | Water and lava (4 frames), shoreline foam |
+| `terrain` | 32×32 tile sheet on a regular grid (grass variants, tall grass, dirt, sand, stone floor, dungeon brick, cliffs, wall tops/sides, stairs, bridge, edge transitions grass↔dirt/sand/water, floor↔wall), and ground **chunks** (512×512) composed from those tiles by the generator: meadow, village square, forest floor, shore, dungeon room | Water and lava chunks and tiles (8 frames), shoreline foam |
 | `environment` | Oak and pine (32×32), bush, rocks (small/large), flowers, fence, sign, house pieces (walls, roof, door), well, statue, pillar, chest, pot, barrel, crate, pressure plate, lever, door (open/closed), crystal, brazier | Torch and campfire flames, flowers sway (2), chest open (3), door open (3), crystal pulse (4) |
-| `characters` | Hero; villager, merchant, sage (original designs) | Hero: idle, walk, attack, hurt per direction; death. NPCs: idle, walk-down/up/left/right |
-| `enemies` | Moss slime, cave bat, bone knight, spitter plant, fire wisp, stone golem boss (32×32) | Each: idle/move, attack, hurt, death; directional where it moves in 4 directions |
+| `characters` | Hero; villager, merchant, sage (original designs) | Hero per direction: idle (6), walk (8), run (8), attack (8), cast (6), hurt (3); death (10). NPCs per direction: idle (6), walk (8); talk (4) |
+| `enemies` | Moss slime, cave bat, bone knight, spitter plant, fire wisp, stone golem (128×128) | Each: idle (6), move (8), attack (8), hurt (3), death (8-12); per direction where it moves in 4 directions |
 | `fx` | Particle sprites: flame, ember, spark, smoke puff (4 sizes), leaf, raindrop, splash, dust, sparkle, magic orb; hit flash; explosion; arrow, seed, fireball | Explosion (6), splash (4), sparkle (4) |
 | `items` | Heart, gems (3 colors), key, coin, potion, bomb, sword, shield | Coin spin (4), gem glint (4) |
 | `ui` | 9-slice panel and dialog frames, buttons (normal/hover/pressed), heart container (full/half/empty), icons (sword, shield, bomb, key, coin, gem), cursor, minimap frame, title logo | Cursor blink (2) |
 
-Fonts: a generated pixel font (`GenieSpritePx`, 8 px cap height, ASCII
-32-126) built to TTF from glyph grids with `fontTools`; Karla and Cousine
+Terrain chunks are drawn as plain textured quads (one object per chunk);
+water and lava chunks use `animated_mesh_component`; collisions are static
+`rigidbody_component`s placed in the scene.
+
+Fonts: a generated pixel font (`GenieSpritePx`, 12 px cap height, ASCII
+32-126 plus Latin-1) built to TTF from glyph grids with `fontTools`; Karla and Cousine
 move from the root `assets/fonts/` for the editor-facing demos.
 
 ### 5.5 Audio
@@ -362,12 +340,13 @@ written as WAV (`sound_asset` accepts WAV/MP3/FLAC; WAV needs no encoder).
   score is reviewable text.
 
 Size budget: the whole demo project's committed binary content stays under
-30 MB; music is the bulk (~2.6 MB per minute of stereo 22.05 kHz).
+80 MB (art about 40 MB at three channels per image; music about 2.6 MB per
+minute of stereo 22.05 kHz).
 
 ### 5.6 Video
 
 One packed-grid clip (spec/16_video/DESIGN.md: 2×2 color/mask/normal/depth)
-of a swirling magic portal, 128×128 per cell, 4 s loop with a hum track,
+of a swirling magic portal, 256×256 per cell, 4 s loop with a hum track,
 rendered from the generators' frames and encoded with the `ffmpeg` CLI
 (developer-time only). The video demo is skipped when `GENIE_ENABLE_VIDEO`
 is off.
@@ -404,31 +383,32 @@ projects/demo/
 ```
 
 Common scripts: `demo_base.py` (Esc/Back returns to the hub, a HUD title and
-key-help line, F1 toggles the help), `player.py` (8-way movement from the
-`Move` action, facing animation selection, sword attack), `follow_camera.py`
-(smoothed follow with dead zone, clamped to the map). Shared prefabs:
-`hero`, each enemy, each pickup, `torch`, `campfire`, `chest`, `door`.
+key-help line, F1 toggles the help), `demo_mover.py` (moves an object from
+the `Move` action and picks the matching walk/idle animation by direction;
+no combat, no state machine), `follow_camera.py` (smoothed follow, clamped
+to the scene bounds). These are demo scaffolding, not the engine's player
+controller (1.1). Shared prefabs are visual: `hero`, each enemy, each
+pickup, `torch`, `campfire`, `chest`, `door`, `house`.
 
 ### 6.2 Scene list
 
 | Scene | Showcases | Content |
 |---|---|---|
 | `hub` | Text, UI art, menu input map, `genie.scene.load`, music | Title logo, a menu of every demo navigable by keyboard, gamepad, mouse and touch. |
-| `sprites` | Tilemap, materials, atlases, batching, y-sort, pivot, pixel snap | A village map; walk around and behind trees and houses; an overlay prints draw calls and object count. |
+| `sprites` | Materials, atlases, batching, depth-texture occlusion, pixel snap | A village of ground chunks, trees and houses; walk in front of and behind them; an overlay prints draw calls and object count. |
 | `lighting` | Point, directional, ambient lights; normal and depth maps; emissive; Forward vs Deferred; G-buffer debug views; material shader | Night camp: flickering torches (script), moonlight, glowing crystals, a day/night cycle on a key; keys switch render mode and G-buffer view. |
 | `particles` | Emitters, curves, attractors, force fields, collision, bounds | Campfire (fire + embers + smoke), anvil sparks, wind field with leaves, rain with ground-collision splashes, magic orb with an attractor, click-to-explode burst. |
-| `animation` | `animated_mesh_component`, frame rate, loop/iterations, start/end events | A gallery of every character and enemy animation, keys to cycle actions and directions, an end event playing a sound. |
+| `animation` | `animated_mesh_component`, frame rate, loop/iterations, start/end events | A gallery of every character, enemy and animated prop, keys to cycle actions and directions, an end event playing a sound. |
 | `physics` | Dynamic/kinematic/static bodies, shapes, impulses, collision events | Push crates and barrels, a kinematic moving platform-style log bridge, bombs applying radial impulses, collision sounds. |
 | `triggers` | `trigger_component`, `on_enter`/`on_exit`, events | Pressure plates opening doors, a chest room, pickups that update the HUD. |
 | `audio` | Spatial sources, listener, music crossfade | River, waterfall and campfire loops panned by position; crossing zone triggers crossfades village → forest music. |
 | `input` | Action maps, composites, gamepad, touch gestures, map switching | Live display of every action's value; pinch zooms and pan drags the camera; Tab switches to the menu map. |
-| `navigation` | Nav grid bake, weighted A*, terrain costs, dynamic blockers | Bats and knights chasing the hero around walls; a road vs mud cost difference; doors that block and unblock. |
+| `navigation` | Nav grid bake, weighted A*, terrain costs, dynamic blockers | Click a point: agents follow `find_path` around walls to it (a path follower, not AI); a road vs mud cost difference; doors that block and unblock; the path overlay. |
 | `scripting` | Behaviours, generator coroutines, messages, save data | NPC patrols and a coroutine-driven dialog (walk, face, talk, wait for input); a save counter persisted across runs. |
 | `prefabs` | Instantiation, overrides, nested prefabs | Spawner instantiating enemy and pickup prefabs; houses as nested prefabs (house > door + torch) with per-instance overrides. |
 | `camera` | `camera_component` priority, size, tint, pixel snap | Follow camera, zoom levels, a second camera switched by priority, underwater and night tints. |
 | `text_ui` | Fonts, size, wrapping, rotation, HUD | Dialog boxes, a 9-slice panel, pixel and vector fonts, rotating and wrapped text. |
 | `video` | `video_component`, packed grid, audio track | The magic portal lit by a moving light, with its hum spatialized. |
-| `adventure` | Everything together | A small overworld and one dungeon room: hero combat, enemies with navigation, pickups, HUD hearts, a lever puzzle, the golem boss, music changes, a victory screen. |
 
 ### 6.3 Authoring
 
@@ -443,6 +423,19 @@ so in its header, and is not run by any build or test.
 Rejected: keeping the bootstrap scripts as the source of truth. Scenes would
 then be uneditable in the editor, defeating the point of showcasing it.
 
+### 6.4 Design decisions
+
+- **No y-sort.** Rejected: deriving depth from screen y per layer. genie
+  already resolves occlusion per pixel with the depth buffer and depth
+  textures, so authored base depths plus depth maps are enough; sorting
+  would duplicate that and fight hand-authored depths. A moving object that
+  must change its depth relative to props sets its pose depth from a script
+  (a player-controller concern, 1.1).
+- **Ground chunks, not tiles, until the tilemap project.** One object per
+  32×32 tile would flood the Hierarchy and RMI; 512×512 chunks keep scenes
+  small and still exercise batching.
+- **No mirrored sprites** (5.1).
+
 ## 7. Testing
 
 - **Options and project.** `app_options` precedence (CLI over project over
@@ -450,13 +443,13 @@ then be uneditable in the editor, defeating the point of showcasing it.
   `project::open` on good, missing-key, wrong-type and future-format
   manifests.
 - **Engine prerequisites.** Each G-item adds tests in its subsystem's suite
-  (tilemap set/get/fill/range errors, merged colliders, nav costs, y-sort
-  depth mapping, layered config, copy toolchain, atlas padding/filter
-  manifest).
+  (ambient and emissive output, pixel snap rounding, layered config, copy
+  toolchain, atlas padding/filter manifest, project sandbox and
+  write-back).
 - **Asset pack validation** (`tests/demo_content/`, GoogleTest, reads the
   committed files): every logical image has color, normal and depth of equal
   size; normals decode to unit length (±2/255) and are flat where alpha is
-  0; depth within the 0.03 cap; animation frames contiguous from 01; every
+  0; depth within its band's budget (5.3); animation frames contiguous from 01; every
   `.meta` bakes; every WAV parses with the documented rate/channels; music
   loops start and end within a click threshold.
 - **Generator determinism.** `generate.py --check` (Python, run in CI when
@@ -469,8 +462,8 @@ then be uneditable in the editor, defeating the point of showcasing it.
   sdl3_gpu with a software device; skipped otherwise): the lighting scene
   differs measurably between lights on/off and Forward vs Deferred agrees
   within tolerance on lit regions; the sprites scene samples nearest
-  (texel edges are sharp at 4×); y-sort puts the hero in front of a tree
-  when below it and behind when above.
+  (texel edges are sharp at 2× and 3×); the hero placed at the front and
+  the back depth of a tree is drawn over and under its canopy.
 - **App end-to-end.** `genie --project projects/demo --mode game --scene
   scenes/hub.scene --exit_after_frames 60` exits 0; a missing scene exits 3.
 
@@ -486,20 +479,24 @@ then be uneditable in the editor, defeating the point of showcasing it.
 - **Updates:** each design named in section 4's table, plus
   spec/05_server/DESIGN.md and spec/20_webassembly/DESIGN.md for the app
   and sandbox change.
-- **wish changes (need approval, propose-then-approve per CLAUDE.md):**
-  - W1: renderer window options (fullscreen, vsync) if wish's SDL window
-    creation exposes no parameter for them (G11).
-  - W2: choosing a session's sandbox root per server (G9) if `wish::context`
-    has no hook for it today.
-  - Neither is needed for anything else in this project; both are checked
-    against the wish checkout before the steps that use them.
+- **wish changes (approved for this project by the user):**
+  - W1: renderer window options, fullscreen and vsync (G8), if wish's SDL
+    window creation exposes no parameter for them.
+  - W2: choosing a session's sandbox root per server (G6) if
+    `wish::context` has no hook for it today.
+  - Each is made in the wish repository, committed and pushed there first,
+    then the `extern/wish` submodule pointer is updated in genie (the same
+    order CLAUDE.md prescribes for bison), and documented in wish's own
+    docs.
 - **bison:** no changes expected.
-- **Depends on this project:** the bindings' future `project` parameter,
-  a tile-painting editor tool, an export/packaging project.
+- **Depends on this project:** the tilemap project (reuses the terrain tile
+  sheet), the player controller and enemy AI projects (reuse the character
+  and enemy animations), a later playable adventure demo, the bindings'
+  future `project` parameter, an export/packaging project.
 
 ## 9. Constraints and invariants
 
-- Render-mode parity: every G-item renders in Forward and Deferred, on all
+- Render-mode parity: every rendering G-item renders in Forward and Deferred, on all
   three backends, including `web_deferred`'s wire protocol (emissive and
   nearest-filter flags must travel with the draw data).
 - Every new capability is a bison field or method with `Description`

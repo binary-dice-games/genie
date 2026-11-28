@@ -7,10 +7,10 @@ Steps that change an existing subsystem update that subsystem's `DESIGN.md`
 in the same step (DESIGN section 4's "Owning design" column).
 
 The order front-loads the risky parts: the lighting conventions the whole
-asset pack depends on (step 1), then the engine gaps (steps 2-5), then the
-app (steps 6-7), then content (steps 8-11), then scenes (steps 12-16), and
+asset pack depends on (step 1), then the engine gaps (steps 2-3), then the
+app (steps 4-5), then content (steps 6-9), then scenes (steps 10-13), and
 removes the old demo only once the new app covers everything it did
-(step 17).
+(step 14).
 
 ## Step 1. Conventions spike and pixel-art sampling (G1)
 
@@ -18,12 +18,14 @@ removes the old demo only once the new app covers everything it did
 pixel art render sharp.
 
 **Deliverables:**
-- A throwaway generated test sprite (lit sphere from a height map, plus a
-  16×16 checker) in a scratch atlas; screenshots under a point light placed
-  left/right/above/below and at two depths, on sdl3_gl and web_deferred.
-  The resulting axis and sign conventions and the depth direction written
-  into DESIGN section 5.2 (replacing "verified, not assumed" with the
-  result).
+- Throwaway generated test sprites in a scratch atlas: a lit sphere from a
+  height map, a 32×32 checker, and a tree and a character with candidate
+  depth ramps (DESIGN 5.2). Screenshots under a point light placed
+  left/right/above/below and at two depths, and with the character at the
+  front and back depth of the tree, on sdl3_gl and web_deferred. The
+  resulting normal axis/sign convention, depth direction and standing-object
+  depth ramp written into DESIGN section 5.2 (replacing "verified, not
+  assumed" with the result).
 - Confirm `parse_atlas_image_name()` keeps `walk-down` as one animation
   token; if not, change DESIGN 5.1's naming rule before step 8.
 - Atlas `.meta` `"filter"` and `"padding"` (edge extrusion), manifest
@@ -35,36 +37,22 @@ pixel art render sharp.
 manifest records the filter; render: a 1-texel checker magnified 4× has no
 intermediate colors with `nearest` (screenshot, skipped without readback).
 
-## Step 2. Ambient light and emissive (G2, G5)
+## Step 2. Ambient light, emissive, pixel snap (G2, G3, G5)
 
 **Goal:** dark scenes with glowing objects and a readable HUD.
 
 **Deliverables:** `"Ambient"` light type; `"emissive"` on `material_asset`
 and `animated_mesh_component`; albedo alpha carries emissive in the
 G-buffer; lighting pass and forward path mix it; `web_deferred` protocol
-field; Inspector shows both. spec/04, 03, 07, 14 updated.
+field; Inspector shows both; `camera_component."pixel_snap"`. spec/04, 03,
+07, 14, 21 updated.
 
 **Tests:** ambient-only scene lights a quad by `color*intensity`; two
 ambients add; emissive 1 renders the albedo unchanged with no lights;
 emissive 0 is unchanged from today (existing lighting tests stay green);
-Forward and Deferred agree.
+Forward and Deferred agree; pixel snap rounds position and zoom.
 
-## Step 3. Mesh pivot, layer y-sort, camera pixel snap (G3, G4, G8)
-
-**Goal:** standing sprites occlude correctly by their feet; texels stay
-square.
-
-**Deliverables:** `mesh_component."pivot"`; `layer."y_sort"`,
-`"depth_range"`, `"y_range"`; derived base depth in both draw loops and in
-picking; `camera_component."pixel_snap"`. spec/04, 07, 21 updated.
-
-**Tests:** pivot `[0.5,1]` places the quad above the pose position and
-rotates about the feet; y-sort maps `y_range` ends to `depth_range` ends and
-clamps outside; an object lower on screen draws in front of one above it
-regardless of insertion order; picking returns the front one; pixel snap
-rounds position and zoom.
-
-## Step 4. Copy toolchain and layered config (G6, G10)
+## Step 3. Copy toolchain and layered config (G4, G7)
 
 **Deliverables:** `"copy"` toolchain registered in `toolchain_registry`;
 `genie::config::load_layers()`, `load()` reimplemented on it. spec/13 and
@@ -74,33 +62,16 @@ spec/01 (config) updated.
 layers override key by key, nested objects merge, arrays replace; missing
 file layer is skipped as today.
 
-## Step 5. Tilemaps (G7)
-
-**Goal:** terrain as data, with collision and navigation.
-
-**Deliverables:** `tileset_asset` (`.tileset`), `tilemap_component` with
-fields and methods of DESIGN 4.1; visible-range draw into existing batches
-in Forward and Deferred; animated tiles on `animation_manager`'s clock;
-merged static colliders in `physics_manager`; nav blocking and costs in
-`nav_manager`; class icon; registration. spec/04, 07, 11, 17 updated (DESIGN
-4.1 moves into spec/04 and stays referenced from here).
-
-**Tests:** set/get/fill and range errors; `tiles` length validation;
-collider merge produces the minimal rectangle count for an L-shaped wall;
-rebuild on tile change; nav path avoids solid tiles and prefers low-cost
-tiles; draw count for a 64×48 map is one per atlas page; a tilemap saves
-and loads through `scene::save`/`load`.
-
-## Step 6. Project model and project-rooted sandbox (G9)
+## Step 4. Project model and project-rooted sandbox (G6)
 
 **Goal:** a server session works directly on a project's files.
 
 **Deliverables:** `app/project.*` (`project::open`, DESIGN 3.1);
 `genie::server::set_project()` rooting each session's `resource_dir` at
 `resources_dir` and calling `set_assets_dir(assets_dir)`; scene and prefab
-save write-back to the mapped source file. Check the wish checkout for a
-sandbox-root hook first; if missing, stop and propose W2 to the user.
-spec/05 updated.
+save write-back to the mapped source file. If wish has no sandbox-root hook,
+add it in wish (W2: commit and push in the wish repository, then update the
+`extern/wish` pointer). spec/05 updated.
 
 **Tests:** manifest good/missing key/wrong type/future format/missing
 startup scene; a session with a project loads a scene by its project path
@@ -108,7 +79,7 @@ with no upload; saving a scene that maps to `assets/scenes/x.scene` writes
 both files; an unmapped save writes only `resources/`; a session without a
 project keeps the per-session sandbox.
 
-## Step 7. The application (options, client, main)
+## Step 5. The application (options, client, main)
 
 **Goal:** `genie --project <dir> --mode editor|game --scene ...` works;
 the old demo still builds alongside.
@@ -118,8 +89,8 @@ precedence, validation, exit codes); `app/app_client.*` (DESIGN 3.3 step 5,
 `[genie] project ready` marker); `app/main.cpp` rewritten on both;
 `--render_mode` applied to shell viewports; `--rebake`; `--exit_after_frames`
 and `--screenshot`; `--list_scenes`, `--version`; `genie.app.quit()` script
-API; window fullscreen/vsync (G11; propose W1 first if wish lacks the
-hook). A minimal `projects/demo/` (manifest, one scene with a camera and a
+API; window fullscreen/vsync (G8; W1 in wish if it lacks the hook, same
+commit order as W2). A minimal `projects/demo/` (manifest, one scene with a camera and a
 text object) so the app has something to open. Wasm: preload the project at
 `/project`. `demo_client` is no longer linked into `genie` but still
 compiled for its tests. spec/20 updated.
@@ -129,14 +100,16 @@ headless server builds the editor shell and the game shell for the minimal
 project; e2e: `--mode game --exit_after_frames 30` exits 0, a missing scene
 exits 3, an unknown renderer exits 4, a bad project exits 2.
 
-## Step 8. Generator framework and palette
+## Step 6. Generator framework and palette
 
 **Goal:** the pipeline from text definitions to committed color/normal/depth
 PNGs.
 
 **Deliverables:** `tools/demo_content/` with `generate.py`, `palette.json`,
-the sprite-definition format (palette grid + region tags), height
-primitives, Sobel normal and depth derivation using step 1's conventions,
+the sprite-definition format (layered palette-indexed grids with region
+tags, frame deltas for animation so 64×64 multi-frame sheets stay
+reviewable), height primitives, chunk composition from the tile sheet,
+Sobel normal and depth derivation using step 1's conventions,
 `--check`, deterministic PNG writing; `docs/demo_content.md` (conventions,
 how to add a sprite, how to regenerate) with its README row; the
 asset-pack validation test target (`tests/demo_content/`).
@@ -144,52 +117,55 @@ asset-pack validation test target (`tests/demo_content/`).
 **Tests:** `--check` passes twice in a row; validation test passes on a
 first handful of sprites (one terrain tile, one prop, one character frame).
 
-## Step 9. Art content
+## Step 7. Art content
 
 **Deliverables:** every atlas of DESIGN 5.4 with its `.meta` (`nearest`,
-`padding: 2`), tilesets for terrain (with collision and nav costs, animated
-water and lava), the pixel font. Reviewed by screenshot: a contact sheet
+`padding: 2`), including the terrain tile sheet and the composed ground
+chunks (animated water and lava), and the pixel font. Delivered in three
+reviewable batches: terrain and environment; characters and enemies; fx,
+items and UI. Reviewed by screenshot: a contact sheet
 scene showing every image lit by one moving light.
 
 **Tests:** asset-pack validation over everything; every atlas bakes; every
-animation named by a prefab or scene resolves (checked again in step 16).
+animation named by a prefab or scene resolves (checked again in step 13).
 
-## Step 10. Audio and music
+## Step 8. Audio and music
 
 **Deliverables:** SFX, loops and music of DESIGN 5.5 as generated WAVs with
 `"copy"` metas; the note-pattern scores under `tools/demo_content/audio/`.
 
 **Tests:** validation test's audio checks (format, loop seam, size budget).
 
-## Step 11. Video (optional when ffmpeg is absent)
+## Step 9. Video (optional when ffmpeg is absent)
 
 **Deliverables:** the packed-grid portal clip and its hum track.
 
 **Tests:** the clip opens with `video_asset`; skipped when
 `GENIE_ENABLE_VIDEO` is off.
 
-## Step 12. Demo project foundation and hub
+## Step 10. Demo project foundation and hub
 
 **Deliverables:** `genie.project` (startup `scenes/hub.scene`), input maps
-(player, menu), common scripts (`demo_base`, `player`, `follow_camera`),
-shared prefabs (hero, enemies, pickups, torch, campfire, chest, door), the
+(player, menu), common scripts (`demo_base`, `demo_mover`,
+`follow_camera`), shared visual prefabs (hero, enemies, pickups, torch,
+campfire, chest, door, house), the
 `hub` scene with its menu listing all demos (entries for unbuilt scenes are
 disabled), bootstrap script `tools/demo_content/scenes/hub.py`.
 
 **Tests:** scene smoke test target, parameterized over the scene list,
 running `hub`; selecting a menu entry by injected input loads that scene.
 
-## Step 13. Rendering demos: sprites, lighting, camera, text_ui
+## Step 11. Rendering demos: sprites, lighting, camera, text_ui
 
 **Deliverables:** the four scenes of DESIGN 6.2 with their scripts and
 bootstrap scripts; the `demo_tint` shader moves here from the root assets.
 `test_demo_lighting.cpp` is rewritten against the `lighting` scene.
 
 **Tests:** smoke for each; screenshots: lights on/off differ, Forward and
-Deferred agree on lit regions, y-sort hero-in-front/behind, nearest
-sampling sharp.
+Deferred agree on lit regions, the hero is drawn over or under the tree
+canopy according to its depth, nearest sampling sharp.
 
-## Step 14. Simulation demos: particles, animation, physics, triggers
+## Step 12. Simulation demos: particles, animation, physics, triggers
 
 **Deliverables:** the four scenes with scripts and bootstrap scripts.
 
@@ -198,27 +174,18 @@ sampling sharp.
 triggers: entering a plate opens its door; animation: each listed animation
 plays and fires its end event.
 
-## Step 15. Systems demos: audio, input, navigation, scripting, prefabs, video
+## Step 13. Systems demos: audio, input, navigation, scripting, prefabs, video
 
 **Deliverables:** the six scenes with scripts and bootstrap scripts (video
 gated on `GENIE_ENABLE_VIDEO`).
 
 **Tests:** smoke for each; audio: crossing the zone trigger starts a
-crossfade; input: an injected `Move` updates the display; navigation: a
-chaser's path length decreases over time; scripting: the save counter
-persists across two loads; prefabs: the spawner's instances are linked.
+crossfade; input: an injected `Move` updates the display; navigation: an
+agent sent to a clicked point reaches it around a wall; scripting: the save counter
+persists across two loads; prefabs: the spawner's instances are linked;
+every animation, sound and prefab referenced by any demo scene resolves.
 
-## Step 16. The adventure demo
-
-**Deliverables:** the `adventure` scene (overworld + dungeon room + boss)
-using the shared prefabs and scripts; music changes per area; victory
-screen returning to the hub.
-
-**Tests:** smoke; a scripted playthrough with injected input reaches the
-boss room trigger; every animation, sound and prefab referenced by any demo
-scene resolves.
-
-## Step 17. Remove the old demo
+## Step 14. Remove the old demo
 
 **Deliverables:** delete `app/demo_client.*` and `genie_demo_client`;
 remove the old root `assets/` demo content (fonts moved, placeholders and
@@ -242,7 +209,7 @@ spec plans; the wasm smoke test passes.
   error log in game mode, and passes its scene-specific test.
 - The asset pack passes validation and `generate.py --check`; it is
   original, committed and within the size budget.
-- G1-G11 are implemented under render-mode parity on all backends, and the
+- G1-G8 are implemented under render-mode parity on all backends, and the
   owning subsystem designs and `spec/INDEX.md` describe them.
 - README, `docs/examples.md`, `docs/demo_content.md` and `docs/building.md`
   describe the app and the demo project.
