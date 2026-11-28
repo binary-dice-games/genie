@@ -35,7 +35,7 @@ since 2018.3, decision D5); a Unity-style "overrides comparison" diff
 window; prefab thumbnails rendered from content (the type icon is used).
 
 Owns (new): `src/scene/prefab_instance_component.*`,
-`src/scene/field_json.*` (moved from `src/mcp/`), `src/scene/prefab_codec.*`,
+`src/scene/field_codec.*`, `src/scene/prefab_codec.*`,
 `src/assets/prefab_asset.*`, `src/server/prefab_manager.*`,
 `src/editor/prefab_commands.*`, `docs/prefabs.md`.
 Changes: `src/scene/object.*` (`"prefab_node"` field),
@@ -82,8 +82,8 @@ addressing), `spec/21_editor_ux/DESIGN.md` section 15 (create templates),
 | `PrefabInstanceComponent` (`prefab_instance_component`) | On the root object of every instance (and of every nested instance). Fields: `"prefab"` (string, sandbox path of the `.prefab`), `"synced_revision"` (uint64, section 6.5), `"overrides"`, `"added_components"`, `"removed_components"` (lists of override records, section 6.2). Holds data only; no manager ticks it. Its own fields are never overridable or synced from an outer prefab (section 6.3). |
 | Override record | `{path: [key_t...], component: key_t, field: key_t}`. `path` addresses a node relative to the instance root (section 6.1); `component` is a component class key, or `0` for the object's own fields; `field` is omitted for added/removed component records. |
 | `prefab_asset` (`"PrefabAsset"`, parent `"Asset"`) | Fields: `"path"`, read-only `"revision"` (content hash of the file). Holds the parsed subtree as a non-field C++ member (`std::shared_ptr<const object>`, guarded by its own mutex), never as a bison field. Bison method `root()` returns a fresh deep copy for inspection. |
-| `prefab_codec` | Object subtree <-> prefab JSON (section 5.1). Uses `field_json` for values. Pure functions, no session state beyond the context needed for asset-reference fields. |
-| `field_json` | The reflection-driven bison field <-> JSON value codec, moved from `src/mcp/` to `src/scene/` so prefabs do not depend on the optional MCP build. MCP and `object_templates` both use it. Adds a lossless fallback (section 5.1). |
+| `prefab_codec` | Object subtree <-> prefab JSON (section 5.1). Uses `field_codec` for values. Pure functions, no session state. |
+| `field_codec` | Exact bison field <-> JSON value codec (section 5.1). Separate from MCP's `field_json`, which validates agent input and writes lossy summaries, so it cannot round-trip a value. |
 | `prefab_manager` (`"__GeniePrefabManager"`) | Per-session singleton service on `genie::context`. Owns the expand cache, instantiation, create, sync, apply, revert, unpack. Every operation is a bison method (section 5.2). Not undoable by itself; editor commands wrap it. |
 | `prefab_commands` | Editor commands: `instantiate_prefab_command`, `create_prefab_command`, `apply_prefab_command`, `revert_prefab_command`, `unpack_prefab_command`, plus the override-tracking hook used by existing commands (section 7.1). |
 
@@ -152,12 +152,14 @@ rebuild or external edit) and on `scene_manager.load` for instances whose
 
 - `"node"` is the node's `"prefab_node"`. Object `"id"`s are never
   written; instantiation assigns them.
-- `"fields"` holds every field the instance holds, in `field_json`'s
-  shapes (`spec/22_mcp_server/DESIGN.md` section 5.3), class and field
-  keys as registered names. `"children"` keeps `"sibling_order"`.
-- A value `field_json` cannot express is written as
-  `{"$bison": "<base64 of the bison-serialized field>"}` and read back
-  exactly, so the format is lossless for every field type.
+- `"fields"` holds every field the instance itself holds (not prototype
+  defaults), keyed by registered name (`"#hex"` for an unregistered key).
+  Values are plain JSON for bool, int, float, string, key and number
+  arrays; anything else (nested objects, byte arrays) is written as
+  `{"$bison": "<base64 of the bison-serialized field>"}`, so the format is
+  lossless for every field type.
+- `"key"` on a child or component entry is its collection key when it
+  differs from the default (child: its name; component: its class).
 - Unknown classes or fields on read are skipped with a logged warning (the
   `object_templates` rule), so an old prefab still loads after a class
   loses a field.
@@ -412,9 +414,8 @@ command keeps the exact old bytes so undo is exact.
   playing; instantiate is allowed (scripts spawn at runtime).
 - No per-frame cost: no manager iterates `PrefabInstanceComponent`.
 - Works on Linux, MSYS2, MSVC and wasm (Emscripten FS); no new
-  dependency: `field_json` and its `mcp_json.hpp` alias move into
-  `genie_core` together with their include of bison's vendored
-  `nlohmann_json` (today only `genie_mcp` uses it).
+  dependency: `genie_core` includes bison's vendored `nlohmann_json`
+  (already used by `genie_mcp`).
 
 ## 10. Integration boundaries
 
@@ -423,7 +424,7 @@ command keeps the exact old bytes so undo is exact.
   `spec/03_assets/DESIGN.md` (asset base, `asset_manager`, gains
   `load_sync`), `spec/09_editor/DESIGN.md` (command pattern, groups,
   selection), `spec/21_editor_ux/DESIGN.md` section 15 (templates,
-  Create menu), `spec/22_mcp_server/DESIGN.md` (`field_json`, moved),
+  Create menu), `spec/22_mcp_server/DESIGN.md` (tools),
   `spec/23_scripting/DESIGN.md` section 9.2.
 - **wish changes (propose first, per CLAUDE.md):** the Inspector's
   override markers and per-field Revert/Apply menu need a hook in

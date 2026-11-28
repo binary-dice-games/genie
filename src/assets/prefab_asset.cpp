@@ -1,0 +1,147 @@
+// MIT License © 2026 Binary Dice Games
+/// @file prefab_asset.cpp
+/// @brief Implementation and registration of PrefabAsset.
+#include "src/assets/prefab_asset.hpp"
+#include "src/editor/editor_icons.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/prefab_codec.hpp"
+#include "src/scene/ref_param.hpp"
+#include "src/scripting/script_attributes.hpp"
+
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+/// Upper bound on a .prefab file, mirroring script_asset's source cap.
+constexpr std::uintmax_t kMaxPrefabBytes = 16U * 1024U * 1024U;
+
+} // namespace
+
+std::string prefab_content_hash(const std::string& text) {
+  std::uint64_t h = 0xcbf29ce484222325ULL;
+  for (unsigned char c : text) {
+    h ^= c;
+    h *= 0x00000100000001b3ULL;
+  }
+  char buf[20];
+  std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(h));
+  return buf;
+}
+
+bool prefab_asset::load_contents(const std::filesystem::path& resolved_path) {
+  std::error_code ec;
+  auto size = std::filesystem::file_size(resolved_path, ec);
+  if (ec || size > kMaxPrefabBytes)
+    return false;
+  std::ifstream file(resolved_path, std::ios::binary);
+  if (!file)
+    return false;
+  std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  if (!set_text(text)) {
+    log_error(kLogAssets, "invalid prefab: " + resolved_path.string());
+    return false;
+  }
+  return true;
+}
+
+bool prefab_asset::set_text(const std::string& text) {
+  std::shared_ptr<object> parsed;
+  try {
+    parsed = from_prefab_text(text);
+  } catch (const std::exception& e) {
+    log_error(kLogAssets, std::string("prefab: ") + e.what());
+    return false;
+  }
+  const std::string rev = prefab_content_hash(text);
+  {
+    std::lock_guard lock(content_mutex_);
+    root_ = std::move(parsed);
+    text_ = text;
+    revision_ = rev;
+  }
+  (*this)["revision"_key] = rev;
+  return true;
+}
+
+std::shared_ptr<object> prefab_asset::root_copy() const {
+  std::shared_ptr<const object> root;
+  {
+    std::lock_guard lock(content_mutex_);
+    root = root_;
+  }
+  if (!root)
+    return nullptr;
+  auto copy = std::dynamic_pointer_cast<object>(std::shared_ptr<dynamic>(root->clone_ptr()));
+  if (copy)
+    link_parents(*copy);
+  return copy;
+}
+
+std::string prefab_asset::text() const {
+  std::lock_guard lock(content_mutex_);
+  return text_;
+}
+
+std::string prefab_asset::revision() const {
+  std::lock_guard lock(content_mutex_);
+  return revision_;
+}
+
+void register_prefab_asset() {
+  auto proto = dynamic_ptr{"PrefabAsset"_rkey, {}};
+  proto->addField(
+      "path"_rkey,
+      field{
+          std::string{""},
+          attr<DisplayName>("Path"),
+          attr<Description>("Resource-relative path of the .prefab file."),
+          attr<Category>("Content"),
+          attr<Required>()});
+  proto->addField(
+      "revision"_rkey,
+      field{
+          std::string{""},
+          attr<DisplayName>("Revision"),
+          attr<Description>("Hex hash of the file content; changes whenever the prefab changes."),
+          attr<Category>("Content"),
+          attr<ScriptReadOnly>()});
+  proto->addMethod(
+      "root"_rkey,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            dynamic result;
+            if (auto copy = static_cast<prefab_asset&>(self).root_copy())
+              set_ref_result(result, "root"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(copy)});
+            return result;
+          },
+          attr<DisplayName>("root"),
+          attr<Description>("A fresh deep copy of the prefab's object subtree (object ids 0), for "
+                            "inspection. Returns \"root\" (object), absent if not loaded.")});
+  proto->addMethod(
+      "get_text"_rkey,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            dynamic result;
+            result["text"_key] = static_cast<prefab_asset&>(self).text();
+            return result;
+          },
+          attr<DisplayName>("get_text"),
+          attr<Description>("Return the prefab file text as \"text\" (str).")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Prefab Asset"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("object")));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("A saved object subtree (.prefab JSON) that scenes instantiate and stay "
+                        "linked to (spec/24_prefabs)."));
+  dynamic::addClass(
+      "genie"_key, std::move(proto), "Asset"_key, dynamic::make_factory<prefab_asset>("genie"_key, "PrefabAsset"_key));
+}
+
+} // namespace bdg::genie

@@ -4,25 +4,29 @@ Implements [DESIGN.md](DESIGN.md). Follow the steps in order; each ends
 green (build plus the named tests) before the next starts. Update this plan
 before diverging from it, and tag each step with its result when done.
 
-## Step 1. Shared field <-> JSON codec
+## Step 1. Lossless field <-> JSON value codec
 
-**Goal:** prefabs can serialize field values without depending on the MCP
-module, losslessly.
+**Goal:** prefabs can serialize field values losslessly, without depending
+on the MCP module.
+
+**Revised before implementation:** the first draft moved `src/mcp/field_json`
+into `genie_core`. That codec validates input for agents (ranges, tool
+errors, asset loading) and writes lossy summaries (`"<object>"`,
+`"<n bytes>"`), so it cannot round-trip a field. Prefabs get their own small
+exact codec instead; `field_json` and `object_templates` stay as they are.
 
 **Deliverables:**
-- Move `src/mcp/field_json.*` (and the `json` alias in `mcp_json.hpp`) to
-  `src/scene/field_json.*` in `genie_core`, namespace `bdg::genie`; keep
-  `src/mcp/` working through the new location (no behavior change to MCP
-  tools).
-- Add the `{"$bison": "<base64>"}` fallback for values the codec cannot
-  express, both directions (DESIGN section 5.1).
-- `object_templates.cpp` converts its field values through `field_json`
-  instead of its own conversion code, keeping its accepted shapes.
+- `src/scene/field_codec.*`: `field_to_value(const field&) -> json` and
+  `value_to_field(const json&, const field* proto) -> field`. Plain JSON for
+  bool, int, float, string, key (registered name or `"#hex"`), float and int
+  arrays; `{"$bison": "<base64>"}` (bison's buffer serializer) for every other
+  type, including nested `dynamic_ptr` values.
+- bison's vendored `nlohmann_json` included from `genie_core`.
 
-**Tests:** round-trip every field of every registered component class
-through JSON and back (value equality); `$bison` round-trip for a field
-type without a JSON shape; existing `genie_mcp_tests` and object-template
-tests pass unchanged.
+**Tests:** every scalar/array type round-trips exactly; a nested
+`dynamic_ptr` field and a byte vector round-trip through `$bison`; an
+unregistered key round-trips through `"#hex"`; a JSON number read for an int
+or float prototype keeps the prototype's type.
 
 ## Step 2. `"prefab_node"`, `PrefabInstanceComponent`, `prefab_codec`
 

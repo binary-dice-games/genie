@@ -65,6 +65,8 @@ std::string type_icon(const std::string& filename) {
     return genie_icon("shader");
   if (has(".scene"))
     return genie_icon("scene");
+  if (has(".prefab"))
+    return genie_icon("object"); // a prefab (spec/24_prefabs)
   if (has(".mat"))
     return genie_icon("material");
   if (has(".ttf") || has(".otf"))

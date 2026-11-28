@@ -42,6 +42,8 @@
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
+#include "src/assets/prefab_asset.hpp"
+#include "src/scene/prefab_instance_component.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/nav_terrain_component.hpp"
 #include "src/scene/object.hpp"
@@ -77,6 +79,7 @@ void register_engine_classes() {
   register_sound_asset();
   register_video_asset();
   register_script_asset();
+  register_prefab_asset();
   register_asset_manager();
 
   // component before its subclasses, then object, layer, scene.
@@ -99,6 +102,7 @@ void register_engine_classes() {
   register_script_component();
   register_nav_blocking_component();
   register_nav_terrain_component();
+  register_prefab_instance_component();
   register_object();
   register_layer();
   register_scene();
