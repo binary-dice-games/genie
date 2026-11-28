@@ -60,6 +60,15 @@ class context;
  * (`editor_manager::request_frame()`), `dropped` reparents, and each object
  * node's `ContextMenu` offers Create Child, Rename, Duplicate, Delete and
  * Frame Selected.
+ *
+ * ## Layer visibility and lock
+ *
+ * Each layer row carries two buttons at its right end (wish `TreeNode`
+ * `row_buttons`): an eye toggling the layer's `"visible"` and a padlock
+ * toggling its `"locked"`, each one undoable `set_layer_field_command`. A
+ * locked layer's rows are neither drag sources nor drop targets and their
+ * context menus keep only Frame Selected; `editor_manager::execute()` refuses
+ * every other edit to the layer (spec/09_editor/DESIGN.md section 3).
  */
 class hierarchy_window : public wish::form {
  public:
@@ -98,6 +107,12 @@ class hierarchy_window : public wish::form {
     /// instance root, and whether it is a locked node of an instance.
     std::string prefab_path;
     bool prefab_locked = false;
+    /// Layer state (spec/09_editor/DESIGN.md section 3, "Layer visibility
+    /// and lock"): a layer row's own `"visible"`/`"locked"`; an object row
+    /// carries its layer's, so a locked layer's objects take no drag/drop
+    /// and offer no editing actions.
+    bool layer_visible = true;
+    bool layer_locked = false;
     /// The row's TreeNode element (rebuilt every refresh).
     wish::ui_element_ptr node;
   };
@@ -121,6 +136,19 @@ class hierarchy_window : public wish::form {
     int32_t row = -1;
     size_t choice = 0; ///< index into `create_choices_` for create_child
   };
+  /// A layer row's visibility/lock toggle button: which layer, which field.
+  struct layer_toggle {
+    bison::key_t layer_key;
+    bison::key_t field; ///< `"visible"` or `"locked"`
+  };
+
+  /// @brief Flip @p toggle's layer field through an undoable
+  ///        `set_layer_field_command`.
+  void toggle_layer_field(context& gs, const layer_toggle& toggle);
+  /// @brief Stamps the visibility and lock buttons of layer row @p row
+  ///        (wish `TreeNode` `row_buttons`) into @p children at orders 1, 2.
+  void add_layer_buttons(context& gs, const std::string& path, const hierarchy_row& row,
+                         const bison::dynamic_ptr& children);
 
   /// @brief A Hierarchy prefab menu action on @p target (spec/24_prefabs).
   void run_prefab_action(context& gs, row_action action, const object_ref& target);
@@ -167,6 +195,8 @@ class hierarchy_window : public wish::form {
   std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> row_id_to_index_;
   /// Context-menu item wish id -> what it does.
   std::unordered_map<bison::key_t, menu_binding, bison::key_t, bison::key_t> menu_items_;
+  /// Layer row button wish id -> the layer field it toggles.
+  std::unordered_map<bison::key_t, layer_toggle, bison::key_t, bison::key_t> layer_toggles_;
 
   bison::key_t scene_name_;
   std::string filter_;

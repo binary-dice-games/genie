@@ -955,8 +955,7 @@ void asset_window::create_prefab_from_drop(context& gs, const std::string& folde
   const std::string path = unique_prefab_path(gs.resource_dir, folder, obj->get_as<std::string>("name"_key));
   auto cmd = std::make_unique<create_prefab_command>(object_ref{scene_name, key_t{id}}, path, false);
   auto* raw = cmd.get();
-  gs.editor_manager->execute(gs, std::move(cmd));
-  if (!raw->error().empty())
+  if (gs.editor_manager->execute(gs, std::move(cmd)) && !raw->error().empty())
     log_warning(kLogEditor, "cannot create prefab: " + raw->error());
   refresh_from_disk(gs);
 }

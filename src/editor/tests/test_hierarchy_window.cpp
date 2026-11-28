@@ -802,3 +802,76 @@ TEST_F(HierarchyWindowTest, CreateWithNoSelectionUsesActiveLayer) {
   objects->forEachChild<genie::object>([&](bison::key_t, genie::object&) { ++count; });
   EXPECT_EQ(count, 1u);
 }
+
+// ── Layer visibility and lock buttons ────────────────────────────────────────
+
+TEST_F(HierarchyWindowTest, LayerRowsCarryVisibilityAndLockRowButtons) {
+  auto node = row_node(0);
+  ASSERT_TRUE(node);
+  EXPECT_TRUE(node->get_as<bool>("row_buttons"_key, false));
+  for (const char* key : {"visible", "lock"}) {
+    auto it = ctx_->ui_objects.find(root_ + ".vbox.tree.rows.0." + key);
+    ASSERT_NE(it, ctx_->ui_objects.end()) << key;
+    EXPECT_NE(dynamic_cast<wish::ui_button*>(it->second.get()), nullptr) << key;
+    EXPECT_FALSE(it->second->get_as<bool>("checked"_key, true)) << key;
+  }
+  EXPECT_EQ(ctx_->ui_objects[root_ + ".vbox.tree.rows.0.visible"]->get_as<std::string>("icon"_key, std::string{}),
+            genie::wish_icon("visibility"));
+  EXPECT_EQ(ctx_->ui_objects[root_ + ".vbox.tree.rows.0.lock"]->get_as<std::string>("icon"_key, std::string{}),
+            genie::wish_icon("lock_open"));
+
+  click_create(); // object rows get no buttons
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.1.visible"));
+  EXPECT_FALSE(row_node(1)->get_as<bool>("row_buttons"_key, false));
+}
+
+TEST_F(HierarchyWindowTest, VisibilityButtonTogglesTheLayerUndoably) {
+  genie::layer* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
+  ASSERT_NE(lyr, nullptr);
+  fire("vbox.tree.rows.0.visible", "clicked"_key);
+  EXPECT_FALSE(lyr->visible());
+  auto eye = ctx_->ui_objects[root_ + ".vbox.tree.rows.0.visible"];
+  EXPECT_EQ(eye->get_as<std::string>("icon"_key, std::string{}), genie::wish_icon("visibility_off"));
+  EXPECT_TRUE(eye->get_as<bool>("checked"_key, false));
+  EXPECT_EQ(eye->get_as<std::string>("tooltip"_key, std::string{}), "Show layer");
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_TRUE(lyr->visible());
+}
+
+TEST_F(HierarchyWindowTest, LockedLayerRowsTakeNoDragDropOrEditingActions) {
+  click_create();
+  auto obj_id = ctx_->editor_manager->current_selection()->object_id;
+  ASSERT_EQ(table_row_count(), 2u);
+
+  fire("vbox.tree.rows.0.lock", "clicked"_key);
+  genie::layer* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
+  ASSERT_NE(lyr, nullptr);
+  ASSERT_TRUE(lyr->locked());
+  auto lock = ctx_->ui_objects[root_ + ".vbox.tree.rows.0.lock"];
+  EXPECT_EQ(lock->get_as<std::string>("icon"_key, std::string{}), genie::wish_icon("lock"));
+  EXPECT_TRUE(lock->get_as<bool>("checked"_key, false));
+
+  EXPECT_TRUE(row_node(0)->get_as<std::string>("drop_type"_key, std::string{}).empty());
+  EXPECT_TRUE(row_node(1)->get_as<std::string>("drop_type"_key, std::string{}).empty());
+  EXPECT_TRUE(row_node(1)->get_as<std::string>("drag_type"_key, std::string{}).empty());
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.0.menu.create")) << "no Create Child";
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.1.menu.delete"));
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.1.menu.duplicate"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.1.menu.frame"));
+
+  // Create (the + menu) into the locked active layer is refused.
+  deselect();
+  click_create();
+  EXPECT_EQ(table_row_count(), 2u);
+  // So is a drop that would move the object (sent anyway, e.g. by a stale UI).
+  drop_onto_row(0, obj_id);
+  EXPECT_NE(genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, obj_id}), nullptr);
+
+  // The lock button still works on a locked layer: unlocking restores editing.
+  fire("vbox.tree.rows.0.lock", "clicked"_key);
+  EXPECT_FALSE(lyr->locked());
+  EXPECT_EQ(row_node(1)->get_as<std::string>("drag_type"_key, std::string{}), "HierarchyObject");
+  click_create();
+  EXPECT_EQ(table_row_count(), 3u);
+}

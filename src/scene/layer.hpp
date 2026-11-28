@@ -43,6 +43,8 @@ struct mesh_cell_ref {
  *    owning `scene`; layers render back-to-front by ascending `"order"`.
  *  - `"visible"` (`bool`, default `true`) -- toggles rendering of the whole
  *    layer.
+ *  - `"locked"` (`bool`, default `false`) -- editor-only lock: the editor
+ *    refuses every edit to the layer and its objects while set.
  *  - `"camera_distance"` (`float`, default `1.0`) -- distance from the camera
  *    relative to the reference plane (spec/25_camera_parallax/DESIGN.md
  *    section 3.1): the layer is drawn scaled by `1 / camera_distance` around
@@ -80,6 +82,12 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        `nav_manager::bake()` check this once per layer per frame --
   ///        see `component.hpp`'s "Hot field pointer cache" section.
   bool visible() const { return cached_field_or<bool>(*this, visible_field_, bison::key_t{"visible"}, true); }
+
+  /// @brief Cached `"locked"` (default `false`): the editor refuses every
+  ///        edit to this layer and its objects (spec/09_editor/DESIGN.md
+  ///        section 3, "Layer visibility and lock"). Read per layer per
+  ///        frame by viewport picking and the gizmo.
+  bool locked() const { return cached_field_or<bool>(*this, locked_field_, bison::key_t{"locked"}, false); }
 
   /// @brief Smallest distance `camera_distance()` returns.
   static constexpr float kMinCameraDistance = 0.01f;
@@ -225,6 +233,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   bool built_ = false;
 
   mutable bison::field* visible_field_ = nullptr;
+  mutable bison::field* locked_field_ = nullptr;
   mutable bison::field* camera_distance_field_ = nullptr;
   mutable bison::field* screen_space_field_ = nullptr;
 

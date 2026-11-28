@@ -246,10 +246,17 @@ void hierarchy_window::refresh_from_scene(context& gs) {
       layer_row.name = layer_name ? *layer_name : ("Layer #" + std::to_string(layer_key.id));
       layer_row.parallax = parallax_label(lyr);
       layer_row.icon = genie_icon("layers");
+      layer_row.layer_visible = lyr.visible();
+      layer_row.layer_locked = lyr.locked();
       rows.push_back(std::move(layer_row));
 
+      const size_t first_object_row = rows.size();
       for (auto& [k, obj] : top_objects)
         collect_rows(rows, *obj, k, layer_key, std::nullopt, 1);
+      for (size_t r = first_object_row; r < rows.size(); ++r) {
+        rows[r].layer_visible = lyr.visible();
+        rows[r].layer_locked = lyr.locked();
+      }
     });
   }
   rows_ = std::move(rows);
@@ -318,6 +325,22 @@ wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std
     e["order"_key] = order;
     (*items)[static_cast<size_t>(order++)] = dynamic_ptr{e};
   };
+
+  const auto& menu_row = rows_[static_cast<size_t>(row)];
+  // A locked layer's rows only offer Frame Selected (nothing that edits).
+  if (menu_row.layer_locked) {
+    if (menu_row.target) {
+      auto e = tree_elements_.stamp(c, gs, "MenuItem"_key, path + ".frame");
+      e["label"_key] = std::string{"Frame Selected"};
+      e["icon"_key] = genie_icon("frame");
+      e["shortcut"_key] = std::string{"F"};
+      menu_items_[element_id(e)] = menu_binding{row_action::frame, row, 0};
+      add(e);
+    }
+    menu["children"_key] = items;
+    menu->refresh_children_order();
+    return menu;
+  }
 
   // Create Child > <category> > <class>
   auto create = tree_elements_.stamp(c, gs, "Menu"_key, path + ".create");
@@ -404,6 +427,7 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
   tree_elements_.clear(c, gs);
   row_id_to_index_.clear();
   menu_items_.clear();
+  layer_toggles_.clear();
 
   const std::string base = internal_root_key_ + ".vbox.tree";
   const auto show = filter_mask();
@@ -476,12 +500,15 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
                            selected_layer->second.id == row.layer_key.id)
                      : (row.target && std::find(selected.begin(), selected.end(), *row.target) != selected.end());
     // Every node is a drop target (onto an object: nest under it; onto a
-    // layer: make top-level); only objects are drag sources.
-    node["drop_type"_key] = std::string{kRowDragType};
-    node["drop_zones"_key] = true; // insertion line vs box feedback
+    // layer: make top-level); only objects are drag sources. A locked
+    // layer's rows are neither.
+    if (!row.layer_locked) {
+      node["drop_type"_key] = std::string{kRowDragType};
+      node["drop_zones"_key] = true; // insertion line vs box feedback
+    }
     if (row.target) {
       // A prefab's own node cannot be moved (spec/24_prefabs D5): no drag.
-      if (!row.prefab_locked) {
+      if (!row.prefab_locked && !row.layer_locked) {
         node["drag_type"_key] = std::string{kRowDragType};
         node["drag_payload"_key] = std::to_string(row.target->object_id.id);
       }
@@ -496,12 +523,17 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     auto menu = build_context_menu(gs, path + ".menu", static_cast<int32_t>(i));
     menu["order"_key] = -1;
     (*node_children)[size_t{0}] = dynamic_ptr{menu};
+    int32_t first_child_order = 1;
+    if (row.is_layer) {
+      add_layer_buttons(gs, path, row, node_children);
+      first_child_order = 3;
+    }
     node["children"_key] = node_children;
 
     auto& parent = stack.back();
     node["order"_key] = parent.next_order;
     (*parent.children)[static_cast<size_t>(parent.next_order++)] = dynamic_ptr{node};
-    stack.push_back(frame{row.depth, node_children, 1});
+    stack.push_back(frame{row.depth, node_children, first_child_order});
   }
 
   // Children collections were filled after assignment: refresh every
@@ -516,6 +548,39 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
   (*tree_children)[size_t{0}] = dynamic_ptr{root};
   tree_ptr_["children"_key] = tree_children;
   tree_ptr_->refresh_children_order();
+}
+
+void hierarchy_window::add_layer_buttons(context& gs, const std::string& path, const hierarchy_row& row,
+                                         const dynamic_ptr& children) {
+  auto& c = ctx();
+  row.node["row_buttons"_key] = true;
+  auto button = [&](const char* key, int32_t order, key_t field, bool on, const char* icon_on,
+                    const char* icon_off, const char* tip_on, const char* tip_off) {
+    auto b = tree_elements_.stamp(c, gs, "Button"_key, path + "." + key);
+    b["label"_key] = std::string{};
+    b["icon"_key] = wish_icon(on ? icon_on : icon_off);
+    b["tooltip"_key] = std::string{on ? tip_on : tip_off};
+    b["order"_key] = order;
+    layer_toggles_[element_id(b)] = layer_toggle{row.layer_key, field};
+    (*children)[static_cast<size_t>(order)] = dynamic_ptr{b};
+    return b;
+  };
+  // Hidden/locked (the non-default states) draw pressed, so they stand out.
+  button("visible", 1, "visible"_key, row.layer_visible, "visibility", "visibility_off", "Hide layer", "Show layer")
+      ["checked"_key] = !row.layer_visible;
+  button("lock", 2, "locked"_key, row.layer_locked, "lock", "lock_open", "Unlock layer", "Lock layer")
+      ["checked"_key] = row.layer_locked;
+}
+
+void hierarchy_window::toggle_layer_field(context& gs, const layer_toggle& toggle) {
+  layer* lyr = resolve_layer(gs, scene_name_, toggle.layer_key);
+  if (!lyr || !gs.editor_manager)
+    return;
+  const bool current = toggle.field.id == "locked"_key.id ? lyr->locked() : lyr->visible();
+  dynamic value;
+  value[toggle.field] = !current;
+  gs.editor_manager->execute(
+      gs, std::make_unique<set_layer_field_command>(scene_name_, toggle.layer_key, toggle.field, std::move(value)));
 }
 
 // ── Event routing ────────────────────────────────────────────────────────────
@@ -565,6 +630,8 @@ void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic
       }
     } else if (auto mi = menu_items_.find(widget_id); mi != menu_items_.end() && event_name == "clicked"_key) {
       run_row_action(gs, mi->second);
+    } else if (auto lt = layer_toggles_.find(widget_id); lt != layer_toggles_.end() && event_name == "clicked"_key) {
+      toggle_layer_field(gs, lt->second);
     } else if (auto ci = create_menu_items_.find(widget_id); ci != create_menu_items_.end() &&
                                                               event_name == "clicked"_key) {
       create_object(gs, ci->second, std::nullopt);
@@ -783,8 +850,7 @@ void hierarchy_window::duplicate_selected(context& gs) {
       continue;
     auto cmd = std::make_unique<duplicate_object_command>(ref, *loc);
     auto* raw = cmd.get();
-    gs.editor_manager->execute(gs, std::move(cmd));
-    if (raw->created_id().id)
+    if (gs.editor_manager->execute(gs, std::move(cmd)) && raw->created_id().id)
       clones.push_back(object_ref{ref.scene_name, raw->created_id()});
   }
   if (!clones.empty())
@@ -886,8 +952,7 @@ void hierarchy_window::instantiate_dropped_prefab(context& gs, const dynamic& pa
   auto cmd = std::make_unique<instantiate_prefab_command>(
       text.substr(bar + 1), scene_name_, layer_key, std::nullopt, std::string{}, std::nullopt);
   auto* raw = cmd.get();
-  gs.editor_manager->execute(gs, std::move(cmd));
-  if (raw->created_id().id != 0U)
+  if (gs.editor_manager->execute(gs, std::move(cmd)) && raw->created_id().id != 0U)
     gs.editor_manager->select(object_ref{scene_name_, raw->created_id()});
 }
 

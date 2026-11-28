@@ -50,6 +50,16 @@ class editor_command {
   /// @brief Short human-readable label (e.g. for a future Edit-menu undo
   ///        entry); not used for equality or dispatch.
   virtual std::string description() const = 0;
+
+  /// @brief Whether running this command now would edit a locked layer or
+  ///        an object in one (`layer::locked()`). `editor_manager::execute()`
+  ///        refuses such a command (it never runs or enters the undo
+  ///        stack); undo/redo of commands already on the stack is not
+  ///        checked. Default: false (commands that touch no layer).
+  virtual bool edits_locked_layer(context& ctx) const {
+    (void)ctx;
+    return false;
+  }
 };
 
 /**
@@ -84,6 +94,7 @@ class create_object_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  bool edits_locked_layer(context& ctx) const override;
 
   /// @brief The id assigned to the created object -- valid after the first
   ///        `redo()` call, so a caller (e.g. the hierarchy window) can
@@ -138,6 +149,7 @@ class remove_object_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  bool edits_locked_layer(context& ctx) const override;
 
  private:
   object_ref target_;
@@ -173,6 +185,7 @@ class duplicate_object_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  bool edits_locked_layer(context& ctx) const override;
 
   /// @brief The clone's id; valid after the first redo() (0 if the source
   ///        could not be resolved).
@@ -243,6 +256,7 @@ class reparent_object_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  bool edits_locked_layer(context& ctx) const override;
 
  private:
   /// Set when redo() refused to move a prefab-owned node (spec/24_prefabs D5).
@@ -283,6 +297,7 @@ class add_component_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  bool edits_locked_layer(context& ctx) const override;
 
  private:
   /// Prefab override mark this redo recorded, undone with it (spec/24_prefabs).
@@ -307,6 +322,7 @@ class remove_component_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  bool edits_locked_layer(context& ctx) const override;
 
  private:
   /// Prefab override mark this redo recorded, undone with it (spec/24_prefabs).
@@ -352,6 +368,7 @@ class set_field_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  bool edits_locked_layer(context& ctx) const override;
 
  private:
   /// Whether this redo recorded a prefab override mark (spec/24_prefabs).
@@ -387,6 +404,7 @@ class set_layer_field_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  bool edits_locked_layer(context& ctx) const override;
 
  private:
   void apply(context& ctx, const bison::dynamic& value);
@@ -551,6 +569,7 @@ class call_method_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  bool edits_locked_layer(context& ctx) const override;
 
  private:
   /// Whether this redo recorded a prefab override mark (spec/24_prefabs).

@@ -383,6 +383,10 @@ class inspector_window : public wish::form {
   /// they raise must not rebuild the widgets, or the edited text box loses
   /// keyboard focus after every keystroke.
   bool suppress_refresh_ = false;
+  /// The shown object (or layer) is in a locked layer
+  /// (spec/09_editor/DESIGN.md section 3): every `object_inspector` this
+  /// rebuild stamps is `read_only` and Add Component is hidden.
+  bool read_only_ = false;
   /// Which material + nested sub-object field a hand-built
   /// `"shader_params"`/`"shader_textures"` widget (see
   /// `build_material_section()`) edits -- these are per-instance fields

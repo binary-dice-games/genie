@@ -269,6 +269,15 @@ void register_layer() {
           attr<Description>("Whether this layer is rendered."),
           attr<Category>("Behavior")});
   proto->addField(
+      "locked"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Locked"),
+          attr<Description>("Editor lock: the layer and every object in it cannot be edited (no "
+                            "selection in the Scene view, gizmo, Inspector edits, create, delete or "
+                            "reparent) until it is unlocked. Has no effect on the running game."),
+          attr<Category>("Behavior")});
+  proto->addField(
       "camera_distance"_rkey,
       field{
           1.0f,

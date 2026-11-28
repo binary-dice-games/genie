@@ -80,4 +80,20 @@ std::optional<object_location> locate_object(context& ctx, const object_ref& ref
   return out;
 }
 
+bool is_layer_locked(context& ctx, key_t scene_name, key_t layer_key) {
+  auto* lyr = resolve_layer(ctx, scene_name, layer_key);
+  return lyr && lyr->locked();
+}
+
+bool is_object_locked(context& ctx, const object_ref& ref) {
+  auto* obj = resolve_object(ctx, ref);
+  if (!obj)
+    return false;
+  auto ud = std::dynamic_pointer_cast<object_parent>(obj->getUserdata());
+  if (ud && ud->owning_layer)
+    return ud->owning_layer->locked();
+  auto loc = locate_object(ctx, ref);
+  return loc && is_layer_locked(ctx, ref.scene_name, loc->layer_key);
+}
+
 } // namespace bdg::genie

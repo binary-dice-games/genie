@@ -506,6 +506,13 @@ layer* owning_layer_of(object& obj) {
   return ud ? ud->owning_layer : nullptr;
 }
 
+/// @brief Whether @p obj belongs to a locked layer (`layer::locked()`): the
+///        editor neither picks it in the viewport nor shows its gizmo.
+bool in_locked_layer(object& obj) {
+  layer* lyr = owning_layer_of(obj);
+  return lyr && lyr->locked();
+}
+
 /// @brief The view @p obj is drawn with: its owning layer's
 ///        `layer_view()`, or @p base for an unlinked object.
 view_2d object_view(const view_2d& base, object& obj) {
@@ -1244,6 +1251,8 @@ std::vector<viewport_icon_item> collect_viewport_icons(context& gs, scene& sc, c
     if (!gs.editor_manager->gizmo_category_visible(cls.category))
       continue;
     sc.for_each_component<component>(cls.klass, [&](layer& lyr, object& obj, component& comp) {
+      if (!lyr.visible()) // a hidden layer hides its icons too
+        return;
       viewport_icon_item item;
       item.obj = &obj;
       item.center = to_im(layer_view(base, lyr).to_screen(obj.world_transform().apply(vec2{0.0f, 0.0f})));
@@ -1301,7 +1310,7 @@ bool try_select_viewport_icon_at(context& gs, scene& sc, key_t scene_name, const
   for (auto it = items.rbegin(); it != items.rend(); ++it) {
     const float dx = mouse.x - it->center.x;
     const float dy = mouse.y - it->center.y;
-    if (dx * dx + dy * dy > radius * radius)
+    if (dx * dx + dy * dy > radius * radius || in_locked_layer(*it->obj))
       continue;
     object_ref ref{scene_name, it->obj->id()};
     auto current = gs.editor_manager->current_selection();
@@ -1328,7 +1337,9 @@ bool try_select_viewport_icon_at(context& gs, scene& sc, key_t scene_name, const
 void try_select_object_at(context& gs, scene& sc, key_t scene_name, const view_2d& base, vec2 screen_point) {
   if (!gs.editor_manager)
     return;
-  object* obj = find_object_at_point(gs, sc, base, screen_point);
+  // A locked layer's objects are not pickable: the click falls through to
+  // whatever unlocked object is behind them.
+  object* obj = find_object_at_point(gs, sc, base, screen_point, [](object& o) { return !in_locked_layer(o); });
   if (!obj)
     return;
   object_ref ref{scene_name, obj->id()};
@@ -1458,7 +1469,10 @@ void draw_and_handle_gizmo(
 
   if (tool != transform_tool::none && selection) {
     obj = resolve_object(mut_gs, *selection);
-    pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
+    // No gizmo for an object in a locked layer (spec/09_editor/DESIGN.md
+    // section 3, "Layer visibility and lock"): its drag writes live.
+    pose = obj && !in_locked_layer(*obj) ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key))
+                                         : nullptr;
     if (pose) {
       have_gizmo = true;
       view = object_view(base, *obj);

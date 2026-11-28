@@ -1163,3 +1163,31 @@ TEST_F(InspectorWindowTest, EditingCameraDistanceRecordsUndoableCommand) {
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
   EXPECT_FLOAT_EQ(lyr->camera_distance(), 1.0f);
 }
+
+// ── Locked layer (spec/09_editor/DESIGN.md section 3) ───────────────────────
+
+TEST_F(InspectorWindowTest, AnObjectInALockedLayerShowsReadOnly) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  dynamic locked;
+  locked["locked"_key] = true;
+  ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::set_layer_field_command>("Demo"_key, "L"_key, "locked"_key, locked));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  EXPECT_NE(header_text().find("locked"), std::string::npos) << header_text();
+  auto fields = find_element("vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".fields");
+  ASSERT_TRUE(fields);
+  EXPECT_TRUE(fields->get_as<bool>("read_only"_key, false));
+
+  // Unlocking makes it editable again.
+  locked["locked"_key] = false;
+  ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::set_layer_field_command>("Demo"_key, "L"_key, "locked"_key, locked));
+  pump();
+  fields = find_element("vbox.sections.c" + std::to_string(bison::key_t{"PoseComponent"_key}.id) + ".fields");
+  ASSERT_TRUE(fields);
+  EXPECT_FALSE(fields->get_as<bool>("read_only"_key, true));
+  EXPECT_EQ(header_text().find("locked"), std::string::npos) << header_text();
+}

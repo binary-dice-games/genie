@@ -963,8 +963,7 @@ void editor_shell::duplicate_selection(context& gs) {
       continue;
     auto cmd = std::make_unique<duplicate_object_command>(ref, *loc);
     auto* raw = cmd.get();
-    em->execute(gs, std::move(cmd));
-    if (raw->created_id().id)
+    if (em->execute(gs, std::move(cmd)) && raw->created_id().id)
       clones.push_back(object_ref{ref.scene_name, raw->created_id()});
   }
   if (!clones.empty())

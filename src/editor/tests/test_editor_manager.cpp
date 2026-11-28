@@ -966,3 +966,65 @@ TEST_F(EditorLayerTest, ActiveLayerFallbackPrefersReferencePlaneLayer) {
   (*front)["screen_space"_key] = true;
   EXPECT_EQ(ctx_->editor_manager->active_layer(*ctx_, "Demo"_key)->id, "Back"_key.id);
 }
+
+// ── Layer lock (spec/09_editor/DESIGN.md section 3) ─────────────────────────
+
+namespace {
+
+void set_layer_bool(genie::context& ctx, bison::key_t field_name, bool value) {
+  dynamic v;
+  v[field_name] = value;
+  ctx.editor_manager->execute(ctx, std::make_unique<genie::set_layer_field_command>("Demo"_key, "L"_key, field_name, v));
+}
+
+} // namespace
+
+TEST_F(EditorManagerTest, ExecuteRefusesEveryEditToALockedLayer) {
+  auto create = std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "a"_key, "A");
+  auto* raw = create.get();
+  ASSERT_TRUE(ctx_->editor_manager->execute(*ctx_, std::move(create)));
+  const genie::object_ref ref{"Demo"_key, raw->created_id()};
+  set_layer_bool(*ctx_, "locked"_key, true);
+  ASSERT_TRUE(genie::is_layer_locked(*ctx_, "Demo"_key, "L"_key));
+  ASSERT_TRUE(genie::is_object_locked(*ctx_, ref));
+  const auto revision = ctx_->editor_manager->revision();
+
+  dynamic name;
+  name["name"_key] = std::string{"Renamed"};
+  EXPECT_FALSE(ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::set_field_command>(ref, "name"_key, name)));
+  EXPECT_FALSE(ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "b"_key, "B")));
+  EXPECT_FALSE(ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::remove_object_command>(ref, "L"_key, std::nullopt, "a"_key)));
+  EXPECT_FALSE(ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key)));
+  dynamic order;
+  order["order"_key] = int32_t{3};
+  EXPECT_FALSE(ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::set_layer_field_command>("Demo"_key, "L"_key, "order"_key, order)));
+
+  EXPECT_EQ(ctx_->editor_manager->revision(), revision) << "nothing ran";
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  EXPECT_EQ(obj->get_as<std::string>("name"_key), "A");
+  EXPECT_EQ(obj->find_component("PoseComponent"_key), nullptr);
+}
+
+TEST_F(EditorManagerTest, LockAndVisibilityStayEditableOnALockedLayer) {
+  set_layer_bool(*ctx_, "locked"_key, true);
+  auto* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
+  ASSERT_NE(lyr, nullptr);
+
+  set_layer_bool(*ctx_, "visible"_key, false);
+  EXPECT_FALSE(lyr->visible());
+  set_layer_bool(*ctx_, "locked"_key, false);
+  EXPECT_FALSE(lyr->locked());
+  EXPECT_TRUE(ctx_->editor_manager->execute(
+      *ctx_, std::make_unique<genie::create_object_command>("Demo"_key, "L"_key, std::nullopt, "a"_key, "A")));
+
+  // Undo walks back through the lock history like any edit.
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_)); // create
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_)); // unlock
+  EXPECT_TRUE(lyr->locked());
+}

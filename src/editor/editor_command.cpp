@@ -957,4 +957,47 @@ std::string create_material_command::description() const {
   return "Create Material \"" + path_ + "\"";
 }
 
+// ── Layer lock (spec/09_editor/DESIGN.md section 3) ─────────────────────────
+
+bool create_object_command::edits_locked_layer(context& ctx) const {
+  return is_layer_locked(ctx, scene_name_, parent_layer_);
+}
+
+bool remove_object_command::edits_locked_layer(context& ctx) const {
+  return is_layer_locked(ctx, target_.scene_name, parent_layer_) || is_object_locked(ctx, target_);
+}
+
+bool duplicate_object_command::edits_locked_layer(context& ctx) const {
+  return is_layer_locked(ctx, source_.scene_name, location_.layer_key) || is_object_locked(ctx, source_);
+}
+
+bool reparent_object_command::edits_locked_layer(context& ctx) const {
+  return is_layer_locked(ctx, target_.scene_name, old_parent_layer_) ||
+         is_layer_locked(ctx, target_.scene_name, new_parent_layer_) || is_object_locked(ctx, target_);
+}
+
+bool add_component_command::edits_locked_layer(context& ctx) const {
+  return is_object_locked(ctx, target_);
+}
+
+bool remove_component_command::edits_locked_layer(context& ctx) const {
+  return is_object_locked(ctx, target_);
+}
+
+bool set_field_command::edits_locked_layer(context& ctx) const {
+  return is_object_locked(ctx, target_);
+}
+
+bool set_layer_field_command::edits_locked_layer(context& ctx) const {
+  // The lock and visibility toggles stay usable on a locked layer (the
+  // Hierarchy's row buttons): they are view state, not content.
+  if (field_name_.id == "locked"_key.id || field_name_.id == "visible"_key.id)
+    return false;
+  return is_layer_locked(ctx, scene_name_, layer_key_);
+}
+
+bool call_method_command::edits_locked_layer(context& ctx) const {
+  return is_object_locked(ctx, target_);
+}
+
 } // namespace bdg::genie

@@ -154,8 +154,11 @@ class editor_manager : public bison::dynamic {
    *             Not stored -- session state is never held as a
    *             long-lived member.
    * @param cmd  Command to execute; ownership transfers to the undo stack.
+   * @return False (and nothing runs) when @p cmd would edit a locked layer
+   *         or an object in one (`editor_command::edits_locked_layer()`);
+   *         a warning is logged. True otherwise.
    */
-  void execute(context& ctx, std::unique_ptr<editor_command> cmd);
+  bool execute(context& ctx, std::unique_ptr<editor_command> cmd);
 
   /// @brief Pop the undo stack, call its `undo(ctx)`, and push it onto the
   ///        redo stack.

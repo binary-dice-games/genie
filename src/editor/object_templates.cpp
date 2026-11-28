@@ -293,8 +293,7 @@ std::optional<object_ref> instantiate_object_template(context& gs, const object_
     auto cmd = std::make_unique<instantiate_prefab_command>(
         tmpl.prefab, scene_name, parent_layer, parent_object, std::string{}, std::nullopt);
     auto* raw = cmd.get();
-    em->execute(gs, std::move(cmd));
-    if (raw->created_id().id == 0U)
+    if (!em->execute(gs, std::move(cmd)) || raw->created_id().id == 0U)
       return std::nullopt;
     return object_ref{scene_name, raw->created_id()};
   }
@@ -304,7 +303,11 @@ std::optional<object_ref> instantiate_object_template(context& gs, const object_
   auto create = std::make_unique<create_object_command>(
       scene_name, parent_layer, parent_object, rmi::shared::generate_id(), tmpl.name, tmpl.object_class);
   auto* created = create.get();
-  em->execute(gs, std::move(create));
+  if (!em->execute(gs, std::move(create))) { // a locked layer refused it
+    if (own_group)
+      em->end_group();
+    return std::nullopt;
+  }
   object_ref ref{scene_name, created->created_id()};
 
   if (tmpl.spec) {

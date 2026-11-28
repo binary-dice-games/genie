@@ -318,6 +318,11 @@ background, gamma/exposure/filter) drives the **Game** panel and the
 game-mode player (`GameShell`: only the in-game view). See
 [spec/21_editor_ux/DESIGN.md](spec/21_editor_ux/DESIGN.md) section 15.
 
+Hierarchy layer rows carry **visibility** and **lock** toggles: a locked
+layer (`layer::"locked"`) and its objects cannot be edited -- the editor
+refuses every command that would change them. See
+[spec/09_editor/DESIGN.md](spec/09_editor/DESIGN.md) section 3.
+
 Iteration 29 adds **game scripting**: Unity-style Python scripts, run by a
 sandboxed [PocketPy](https://github.com/pocketpy/pocketpy) VM (vendored as
 `extern/pocketpy`, works in the wasm build too). A `ScriptAsset` (`.py`) is

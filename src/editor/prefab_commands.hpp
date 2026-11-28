@@ -53,6 +53,7 @@ class prefab_snapshot_command : public editor_command {
  public:
   void redo(context& ctx) override;
   void undo(context& ctx) override;
+  bool edits_locked_layer(context& ctx) const override;
 
   /// @brief The error message if the first redo() failed (the command then
   ///        does nothing on later redo/undo); empty on success.
@@ -183,6 +184,7 @@ class instantiate_prefab_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  bool edits_locked_layer(context& ctx) const override;
 
   /// @brief The new root's id (0 before the first redo, or if it failed).
   bison::key_t created_id() const {

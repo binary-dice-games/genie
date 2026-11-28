@@ -56,7 +56,8 @@ key_t new_key() {
 template <typename Cmd>
 Cmd* run(tool_context& tc, std::unique_ptr<Cmd> cmd) {
   Cmd* raw = cmd.get();
-  tc.em.execute(tc.ctx, std::move(cmd));
+  if (!tc.em.execute(tc.ctx, std::move(cmd)))
+    throw tool_error("wrong_state", "the layer is locked; unlock it first");
   return raw;
 }
 
