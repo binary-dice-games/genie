@@ -46,6 +46,11 @@ struct atlas_image_entry {
   /// Frame number within `anim`, or -1 if `anim` is empty or the source
   /// image had no numeric frame suffix.
   int32_t frame = -1;
+  /// Normalized pivot within the image (`{0, 0}` top-left, `{1, 1}`
+  /// bottom-right, +y down): the manifest's optional `"pivot"`, baked from
+  /// the atlas `.meta`'s `"pivots"` (spec/27_sprite_sorting/DESIGN.md
+  /// section 3.4). The centre when the manifest has none.
+  vec2 pivot{0.5f, 0.5f};
 };
 
 /// @brief Splits a `"<atlas path>#<image name>"` reference (the form the

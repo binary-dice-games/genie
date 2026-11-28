@@ -30,6 +30,13 @@ namespace bdg::genie {
  *    there's nothing to mark dirty -- write it as a plain field, the same as
  *    `mesh_component`'s `width`/`height`; read it via the cached `depth()`
  *    accessor below, which every render pass calls once per object per frame.
+ *  - `"sort_order"` (`int32_t`, default `0`) -- primary sort key in a
+ *    layer whose `"sort_mode"` is not `"Depth"`: higher is drawn in front.
+ *    Among a group's children it orders them before hierarchy order
+ *    (spec/27_sprite_sorting/DESIGN.md section 3.2).
+ *  - `"sort_offset"` (`vec2`, default `{0, 0}`) -- local-space offset from
+ *    the object origin to its sort point (`genie::sort_point()` in
+ *    `sort_order.hpp`).
  *
  * Per the vector-field decision in spec/01_core_architecture/DESIGN.md's
  * "Architectural decisions" section, a vector-shaped value is always one field,
@@ -84,6 +91,14 @@ class pose_component : public component {
   ///        `component.hpp`'s "Hot field pointer cache" section.
   float depth() const { return cached_field_or<float>(*this, depth_field_, bison::key_t{"depth"}, 0.0f); }
 
+  /// @brief Cached `"sort_order"` (default `0`).
+  int32_t sort_order() const {
+    return cached_field_or<int32_t>(*this, sort_order_field_, bison::key_t{"sort_order"}, 0);
+  }
+
+  /// @brief `"sort_offset"` (default `{0, 0}`), read without writing.
+  vec2 sort_offset() const;
+
  private:
   /// @brief Looks up this component's owning object (via `component_owner`
   ///        userdata) and its owning layer (via `object_parent` userdata),
@@ -98,6 +113,8 @@ class pose_component : public component {
   mutable bison::field* rotation_field_ = nullptr;
   mutable bison::field* scale_field_ = nullptr;
   mutable bison::field* depth_field_ = nullptr;
+  mutable bison::field* sort_order_field_ = nullptr;
+  mutable bison::field* sort_offset_field_ = nullptr;
 };
 
 /**

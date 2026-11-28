@@ -419,3 +419,144 @@ TEST_F(TextureAtlasToolchainTest, PaddingExtrudesEdgePixelsAndKeepsRectSize) {
   EXPECT_EQ(px(x0 - kPadding, y0 - kPadding)[0], 255);
   stbi_image_free(page);
 }
+
+// ── Pivots (spec/27_sprite_sorting step 1) ─────────────────────────────────
+
+namespace {
+
+std::string read_manifest_text(const std::filesystem::path& output_dir) {
+  std::ifstream manifest_file(output_dir / "atlas.atlas");
+  return std::string((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+}
+
+/// @brief The manifest's `"pivot"` of image @p name as `{x, y}`, or
+///        `{-1, -1}` when the entry has no `"pivot"` (or doesn't exist).
+std::pair<float, float> manifest_pivot(const std::filesystem::path& output_dir, const std::string& name) {
+  auto manifest = extensions::from_json(read_manifest_text(output_dir));
+  if (!manifest)
+    return {-2.0f, -2.0f};
+  auto* images = manifest->findField<dynamic_ptr>("images"_key);
+  if (!images)
+    return {-2.0f, -2.0f};
+  for (size_t i = 0; i < (*images)->size(); ++i) {
+    const field& f = (**images)[i];
+    if (!f.is<dynamic_ptr>())
+      continue;
+    const dynamic_ptr& entry = f.as<dynamic_ptr>();
+    if (entry->get_as<std::string>("name"_key, "") != name)
+      continue;
+    const field* p = entry->findField("pivot"_key);
+    if (!p || !p->is<std::vector<float>>())
+      return {-1.0f, -1.0f};
+    const auto& v = p->as<std::vector<float>>();
+    return v.size() == 2 ? std::make_pair(v[0], v[1]) : std::make_pair(-3.0f, -3.0f);
+  }
+  return {-4.0f, -4.0f};
+}
+
+} // namespace
+
+TEST_F(TextureAtlasToolchainTest, NoPivotsBakesUnchangedManifest) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+  EXPECT_EQ(read_manifest_text(output_dir).find("pivot"), std::string::npos);
+}
+
+TEST_F(TextureAtlasToolchainTest, BaseNamePivotAppliesToAllFrames) {
+  write_solid_png(images_dir / "fire_color_burn_01.png", 8, 8, 255, 0, 0, 255);
+  write_solid_png(images_dir / "fire_color_burn_02.png", 8, 8, 255, 0, 0, 255);
+  write_solid_png(images_dir / "fire_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(
+      make_input(256, ", \"pivots\": [{\"image\": \"fire\", \"pivot\": [0.5, 0.875]}]"), outputs, error))
+      << error;
+  for (const char* name : {"fire", "fire_burn_01", "fire_burn_02"}) {
+    auto p = manifest_pivot(output_dir, name);
+    EXPECT_FLOAT_EQ(p.first, 0.5f) << name;
+    EXPECT_FLOAT_EQ(p.second, 0.875f) << name;
+  }
+}
+
+TEST_F(TextureAtlasToolchainTest, MostSpecificPivotWins) {
+  write_solid_png(images_dir / "fire_color_burn_01.png", 8, 8, 255, 0, 0, 255);
+  write_solid_png(images_dir / "fire_color_burn_02.png", 8, 8, 255, 0, 0, 255);
+  write_solid_png(images_dir / "fire_color_idle_01.png", 8, 8, 255, 0, 0, 255);
+  write_solid_png(images_dir / "rock_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256,
+                                    ", \"default_pivot\": [0.25, 0.25], \"pivots\": ["
+                                    "{\"image\": \"fire\", \"pivot\": [0.5, 1.0]},"
+                                    "{\"image\": \"fire_burn\", \"pivot\": [0.5, 0.75]},"
+                                    "{\"image\": \"fire_burn_02\", \"pivot\": [0.5, 0.625]}]"),
+      outputs, error))
+      << error;
+  EXPECT_FLOAT_EQ(manifest_pivot(output_dir, "fire_burn_01").second, 0.75f);  // animation
+  EXPECT_FLOAT_EQ(manifest_pivot(output_dir, "fire_burn_02").second, 0.625f); // frame
+  EXPECT_FLOAT_EQ(manifest_pivot(output_dir, "fire_idle_01").second, 1.0f);   // base
+  EXPECT_FLOAT_EQ(manifest_pivot(output_dir, "rock").first, 0.25f);           // default
+  EXPECT_FLOAT_EQ(manifest_pivot(output_dir, "rock").second, 0.25f);
+}
+
+TEST_F(TextureAtlasToolchainTest, PivotPxIsNormalizedPerImage) {
+  write_solid_png(images_dir / "house_color.png", 16, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(
+      make_input(256, ", \"pivots\": [{\"image\": \"house\", \"pivot_px\": [4, 6]}]"), outputs, error))
+      << error;
+  auto p = manifest_pivot(output_dir, "house");
+  EXPECT_FLOAT_EQ(p.first, 0.25f);
+  EXPECT_FLOAT_EQ(p.second, 0.75f);
+}
+
+TEST_F(TextureAtlasToolchainTest, DefaultPivotAppliesToUnlistedImages) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256, ", \"default_pivot\": [0.5, 1]"), outputs, error)) << error;
+  auto p = manifest_pivot(output_dir, "chair");
+  EXPECT_FLOAT_EQ(p.first, 0.5f);
+  EXPECT_FLOAT_EQ(p.second, 1.0f);
+}
+
+TEST_F(TextureAtlasToolchainTest, CentrePivotIsNotWritten) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(
+      make_input(256, ", \"pivots\": [{\"image\": \"chair\", \"pivot\": [0.5, 0.5]}]"), outputs, error))
+      << error;
+  EXPECT_EQ(read_manifest_text(output_dir).find("pivot"), std::string::npos);
+}
+
+TEST_F(TextureAtlasToolchainTest, UnknownPivotImageFails) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, ", \"pivots\": [{\"image\": \"chiar\", \"pivot\": [0.5, 1.0]}]"), outputs, error));
+  EXPECT_NE(error.find("chiar"), std::string::npos);
+}
+
+TEST_F(TextureAtlasToolchainTest, PivotWithBothFormsFails) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, ", \"pivots\": [{\"image\": \"chair\", \"pivot\": [0.5, 1.0], \"pivot_px\": [4, 8]}]"), outputs,
+      error));
+  EXPECT_NE(error.find("exactly one"), std::string::npos);
+}
+
+TEST_F(TextureAtlasToolchainTest, MalformedPivotFails) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, ", \"pivots\": [{\"image\": \"chair\", \"pivot\": [0.5]}]"), outputs, error));
+  EXPECT_NE(error.find("two finite numbers"), std::string::npos);
+}

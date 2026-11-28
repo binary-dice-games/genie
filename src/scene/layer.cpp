@@ -4,6 +4,7 @@
 ///        implements its quad-tree culling index (spec/07_rendering/DESIGN.md's
 ///        "Quad-tree culling" section).
 #include "src/scene/layer.hpp"
+#include "src/math/field_vector_view.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/scene/ref_param.hpp"
@@ -201,6 +202,25 @@ float layer::camera_distance() const {
   return std::clamp(d, kMinCameraDistance, std::numeric_limits<float>::max());
 }
 
+vec2 layer::sort_axis() const {
+  vec2 axis = read_vec2_or(cached_field(*this, sort_axis_field_, "sort_axis"_key), {0.0f, 1.0f});
+  const float len = std::sqrt(axis.x * axis.x + axis.y * axis.y);
+  if (!std::isfinite(len) || len < 1e-6f)
+    return {0.0f, 1.0f};
+  return {axis.x / len, axis.y / len};
+}
+
+vec2 layer::sort_depth_range() const {
+  vec2 range = read_vec2_or(cached_field(*this, sort_depth_range_field_, "sort_depth_range"_key), {0.12f, 0.80f});
+  if (!std::isfinite(range.x) || !std::isfinite(range.y))
+    return {0.12f, 0.80f};
+  float near_d = std::clamp(range.x, 0.0f, 1.0f);
+  float far_d = std::clamp(range.y, 0.0f, 1.0f);
+  if (near_d > far_d)
+    std::swap(near_d, far_d);
+  return {near_d, far_d};
+}
+
 vec2 layer::layer_to_view(vec2 point, vec2 camera) const {
   if (screen_space())
     return camera + point;
@@ -295,6 +315,36 @@ void register_layer() {
           attr<Description>("Fixed to the camera: ignores the camera position (keeps its zoom) and the "
                             "camera distance. For a sky backdrop or a HUD."),
           attr<Category>("Parallax")});
+  proto->addField(
+      "sort_mode"_rkey,
+      field{
+          "Depth"_rkey,
+          attr<DisplayName>("Sort Mode"),
+          attr<Description>("How objects in this layer are ordered: \"Depth\" (pose depth, the default), "
+                            "\"Index\" (hierarchy order), \"YSort\" (lower sort point in front) or \"Axis\" "
+                            "(along \"sort_axis\"). Objects sort with their children as one group; a pose's "
+                            "\"sort_order\" wins over position in every mode but Depth."),
+          attr<Category>("Sorting")});
+  proto->addField(
+      "sort_axis"_rkey,
+      field{
+          std::vector<float>{0.0f, 1.0f},
+          attr<DisplayName>("Sort Axis"),
+          attr<Description>("Axis for the \"Axis\" sort mode: a larger projection of the sort point on it "
+                            "is drawn in front. (0, 1) is YSort; (1, 1) an isometric diamond."),
+          attr<Category>("Sorting")});
+  proto->addField(
+      "sort_depth_range"_rkey,
+      field{
+          std::vector<float>{0.12f, 0.80f},
+          attr<DisplayName>("Sort Depth Range"),
+          attr<Description>("Deferred rendering: the [near, far] depth range a sorted layer spreads its "
+                            "objects over, front-most nearest. Inside [0, 1]. Unused in Depth mode."),
+          attr<Category>("Sorting")});
+  // Register the mode names so the Inspector and saved scenes show them.
+  (void)"Index"_rkey;
+  (void)"YSort"_rkey;
+  (void)"Axis"_rkey;
   proto->addMethod(
       "parallax_scale"_rkey,
       method{

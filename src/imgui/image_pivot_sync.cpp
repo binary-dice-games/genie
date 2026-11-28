@@ -1,0 +1,75 @@
+// MIT License © 2026 Binary Dice Games
+/// @file image_pivot_sync.cpp
+#include "src/imgui/image_pivot_sync.hpp"
+
+#include "src/animation/animation_manager.hpp"
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_asset.hpp"
+#include "src/assets/material_asset.hpp"
+#include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/material_component.hpp"
+#include "src/scene/mesh_component.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
+
+#include <optional>
+#include <string>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+/// @brief The pivot of the image an animated mesh currently shows (see
+///        `sync_image_pivots()`'s doc comment for the fallback order).
+std::optional<vec2> animated_pivot(
+    object& obj, animated_mesh_component& anim, asset_manager& am, const animation_manager* anim_mgr) {
+  atlas_asset* atlas = anim.resolved_atlas(am);
+  if (!atlas)
+    return std::nullopt;
+  std::string frame = anim_mgr ? anim_mgr->current_frame_image_name(obj.id()) : std::string{};
+  if (frame.empty() && !anim.animation().empty()) {
+    auto frames = atlas->animation_frame_names(anim.base_name(), anim.animation());
+    if (!frames.empty())
+      frame = frames.front();
+  }
+  if (frame.empty())
+    frame = anim.base_name();
+  auto entry = atlas->find_image(frame);
+  if (!entry)
+    return std::nullopt;
+  return entry->pivot;
+}
+
+/// @brief The pivot of a material-textured object's image.
+std::optional<vec2> material_pivot(material_component& mat_comp, asset_manager& am) {
+  material_asset* mat = mat_comp.resolved_material(am);
+  if (!mat)
+    return std::nullopt;
+  atlas_asset* atlas = mat->resolved_atlas(am);
+  if (!atlas)
+    return std::nullopt;
+  auto entry = atlas->find_image(mat->image_name());
+  if (!entry)
+    return std::nullopt;
+  return entry->pivot;
+}
+
+} // namespace
+
+void sync_image_pivots(scene& sc, asset_manager& am, const animation_manager* anim_mgr) {
+  sc.for_each_component<mesh_component>("MeshComponent"_key, [&](layer&, object& obj, mesh_component& mesh) {
+    if (!mesh.uses_image_pivot())
+      return;
+    std::optional<vec2> pivot;
+    if (auto* anim = dynamic_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key)))
+      pivot = animated_pivot(obj, *anim, am, anim_mgr);
+    else if (auto* mat = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key)))
+      pivot = material_pivot(*mat, am);
+    if (pivot)
+      mesh.set_image_pivot(*pivot);
+  });
+}
+
+} // namespace bdg::genie

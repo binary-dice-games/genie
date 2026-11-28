@@ -138,6 +138,51 @@ TEST(AtlasAssetLoadContents, ParsesNearestFilter) {
   EXPECT_EQ(atlas->filter(), genie::texture_filter::Nearest);
 }
 
+TEST(AtlasAssetLoadContents, PivotDefaultsToCentre) {
+  auto path = write_temp_atlas(kValidManifest);
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  auto chair = atlas->find_image("chair");
+  ASSERT_TRUE(chair.has_value());
+  EXPECT_FLOAT_EQ(chair->pivot.x, 0.5f);
+  EXPECT_FLOAT_EQ(chair->pivot.y, 0.5f);
+}
+
+TEST(AtlasAssetLoadContents, ReadsImagePivot) {
+  auto path = write_temp_atlas(R"({
+  "page_size": 64,
+  "channels": {"albedo": 1, "normal": 0, "depth": 0},
+  "images": [
+    {"name": "tree", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32, "pivot": [0.5, 0.9375]},
+    {"name": "sign", "page": 0, "x": 32, "y": 0, "w": 16, "h": 16, "pivot": [0, 1]}
+  ]
+})");
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  auto tree = atlas->find_image("tree");
+  ASSERT_TRUE(tree.has_value());
+  EXPECT_FLOAT_EQ(tree->pivot.x, 0.5f);
+  EXPECT_FLOAT_EQ(tree->pivot.y, 0.9375f);
+  auto sign = atlas->find_image("sign"); // all-integer array
+  ASSERT_TRUE(sign.has_value());
+  EXPECT_FLOAT_EQ(sign->pivot.x, 0.0f);
+  EXPECT_FLOAT_EQ(sign->pivot.y, 1.0f);
+}
+
+TEST(AtlasAssetLoadContents, MalformedPivotFallsBackToCentre) {
+  auto path = write_temp_atlas(R"({
+  "page_size": 64,
+  "channels": {"albedo": 1, "normal": 0, "depth": 0},
+  "images": [{"name": "tree", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32, "pivot": [0.25]}]
+})");
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  auto tree = atlas->find_image("tree");
+  ASSERT_TRUE(tree.has_value());
+  EXPECT_FLOAT_EQ(tree->pivot.x, 0.5f);
+  EXPECT_FLOAT_EQ(tree->pivot.y, 0.5f);
+}
+
 TEST(AtlasAssetLoadContents, MissingFileFails) {
   auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
   EXPECT_FALSE(atlas->load_contents("/does/not/exist.atlas"));

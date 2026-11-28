@@ -204,3 +204,30 @@ TEST_F(QuadTreeTest, RemoveSubtreeIsANoOpForAnObjectNeverQueried) {
 
   EXPECT_NO_THROW(game_layer->remove_subtree(*obj_ptr));
 }
+
+// ── Mesh pivot (spec/27_sprite_sorting step 3) ───────────────────────────────
+
+TEST_F(QuadTreeTest, QueryFindsMeshByPivotedBounds) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_positioned_object(0.0f, 0.0f, 2.0f, 10.0f);
+  auto* mesh = dynamic_cast<genie::mesh_component*>(obj->find_component("MeshComponent"_key));
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 1.0f}; // feet at the origin
+  game_layer->add_object("tree"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  EXPECT_EQ(game_layer->query(genie::rect{{-0.1f, -8.1f}, {0.1f, -7.9f}}).size(), 1u);
+  EXPECT_EQ(game_layer->query(genie::rect{{-0.1f, 2.9f}, {0.1f, 3.1f}}).size(), 0u);
+}
+
+TEST_F(QuadTreeTest, SetImagePivotMovesQueriedBounds) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_positioned_object(0.0f, 0.0f, 2.0f, 10.0f);
+  auto* mesh = dynamic_cast<genie::mesh_component*>(obj->find_component("MeshComponent"_key));
+  (*mesh)["pivot_source"_key] = "Image"_key;
+  game_layer->add_object("tree"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  const genie::rect below{{-0.1f, 2.9f}, {0.1f, 3.1f}};
+  ASSERT_EQ(game_layer->query(below).size(), 1u); // centred: spans y [-5, 5]
+
+  mesh->set_image_pivot({0.5f, 1.0f}); // now spans y [-10, 0]
+  EXPECT_EQ(game_layer->query(below).size(), 0u);
+  EXPECT_EQ(game_layer->query(genie::rect{{-0.1f, -9.1f}, {0.1f, -8.9f}}).size(), 1u);
+}

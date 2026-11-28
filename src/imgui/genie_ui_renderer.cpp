@@ -3,6 +3,7 @@
 /// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's "Forward
 ///        pipeline" and "Deferred pipeline" sections).
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/image_pivot_sync.hpp"
 
 #ifdef WISH_IMGUI_ENABLED
 
@@ -2564,6 +2565,17 @@ void ingest_web_input_if_available(wish::imgui_renderer& r, input_manager& mgr) 
     mgr.ingest_web_motion_sample(*motion);
 }
 
+/// @brief Runs `sync_image_pivots()` on every loaded scene -- every frame,
+///        in edit and play mode, after simulation and before any Viewport
+///        culls (spec/27_sprite_sorting/DESIGN.md section 6.5).
+void sync_scene_image_pivots(const context& gs) {
+  if (!gs.scene_manager || !gs.asset_manager)
+    return;
+  const animation_manager* anim_mgr = gs.animation_manager ? &*gs.animation_manager : nullptr;
+  gs.scene_manager->for_each_scene(
+      [&](key_t, scene& sc) { sync_image_pivots(sc, *gs.asset_manager, anim_mgr); });
+}
+
 } // namespace
 
 void update_session(wish::imgui_renderer& r, const wish::context& s) {
@@ -2611,6 +2623,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.script_manager->clear();
     if (gs.scene_manager && gs.audio_manager)
       gs.scene_manager->for_each_scene([&](key_t, scene& sc) { gs.audio_manager->tick(sc); });
+    sync_scene_image_pivots(gs);
     return;
   }
 
@@ -2709,6 +2722,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // channels, deferred destroy/load (spec/23_scripting/DESIGN.md section 8.2).
   if (gs.script_manager)
     gs.script_manager->late_tick();
+
+  sync_scene_image_pivots(gs);
 }
 
 std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) {
