@@ -40,6 +40,21 @@ std::string lowercase(std::string_view s) {
 
 } // namespace
 
+namespace {
+std::atomic<int> g_echo_level{static_cast<int>(log_level::warning)};
+} // namespace
+
+void set_log_echo_level(log_level level) {
+  g_echo_level.store(static_cast<int>(level), std::memory_order_relaxed);
+}
+
+std::optional<log_level> parse_log_level(std::string_view name) {
+  for (log_level l : {log_level::debug, log_level::info, log_level::warning, log_level::error})
+    if (name == log_level_name(l))
+      return l;
+  return std::nullopt;
+}
+
 const char* log_level_name(log_level level) {
   switch (level) {
   case log_level::debug:
@@ -74,7 +89,7 @@ void log_write(log_level level, std::string_view component,
         s.entries.pop_front();
       s.last_seq.store(entry.seq, std::memory_order_release);
     }
-    if (level >= log_level::warning)
+    if (static_cast<int>(level) >= g_echo_level.load(std::memory_order_relaxed))
       std::fprintf(stderr, "[genie] %s [%s] %s\n", log_level_name(level),
                    entry.component.c_str(), entry.message.c_str());
   } catch (...) {

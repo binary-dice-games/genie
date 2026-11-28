@@ -96,3 +96,25 @@ TEST_F(GenieLogTest, ConcurrentWritersLoseNothing) {
     t.join();
   EXPECT_EQ(genie::log_snapshot({}).size(), 400u);
 }
+
+TEST(GenieLogLevelTest, ParseLogLevelAcceptsTheFourNamesOnly) {
+  EXPECT_EQ(genie::parse_log_level("debug"), genie::log_level::debug);
+  EXPECT_EQ(genie::parse_log_level("info"), genie::log_level::info);
+  EXPECT_EQ(genie::parse_log_level("warning"), genie::log_level::warning);
+  EXPECT_EQ(genie::parse_log_level("error"), genie::log_level::error);
+  EXPECT_FALSE(genie::parse_log_level("verbose").has_value());
+  EXPECT_FALSE(genie::parse_log_level("").has_value());
+}
+
+TEST(GenieLogLevelTest, EchoLevelChangesStderrOutputButNotRecording) {
+  genie::set_log_echo_level(genie::log_level::error);
+  testing::internal::CaptureStderr();
+  genie::log_warning("test", "quiet warning");
+  genie::log_error("test", "loud error");
+  std::string err = testing::internal::GetCapturedStderr();
+  genie::set_log_echo_level(genie::log_level::warning);
+  EXPECT_EQ(err.find("quiet warning"), std::string::npos);
+  EXPECT_NE(err.find("loud error"), std::string::npos);
+  auto entries = genie::log_snapshot(genie::log_filter{genie::log_level::warning, "test", "quiet"});
+  EXPECT_EQ(entries.size(), 1u);
+}

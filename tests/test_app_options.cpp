@@ -1,0 +1,152 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file test_app_options.cpp
+ * @brief The genie app's options: parsing, validation, precedence
+ *        (command line > --config file > project settings > default) and
+ *        project resolution (spec/25_genie_app_and_demos/DESIGN.md 3.1-3.2).
+ */
+#include <gtest/gtest.h>
+
+#include "app/app_options.hpp"
+#include "src/config/config.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+namespace app = bdg::genie::app;
+namespace config = bdg::genie::config;
+namespace bison = bdg::bison;
+
+namespace {
+
+/// Flags as a command line would set them (from_command_line = true).
+app::flag_map cli(std::initializer_list<std::pair<const char*, const char*>> values) {
+  app::flag_map m;
+  for (const auto& [k, v] : values)
+    m[k] = app::flag_value{v, true};
+  return m;
+}
+
+/// The error code and message parse_app_options() throws for @p flags.
+std::pair<int, std::string> parse_error(const app::flag_map& flags) {
+  try {
+    app::parse_app_options(flags);
+  } catch (const app::app_error& e) {
+    return {e.code(), e.what()};
+  }
+  return {0, ""};
+}
+
+} // namespace
+
+// ── Parsing and validation ───────────────────────────────────────────────────
+
+TEST(AppOptionsTest, DefaultsAreEditorModeWithRebake) {
+  auto o = app::parse_app_options({});
+  EXPECT_EQ(o.mode, app::app_mode::editor);
+  EXPECT_TRUE(o.rebake);
+  EXPECT_EQ(o.width, 1280);
+  EXPECT_EQ(o.height, 720);
+  EXPECT_FALSE(o.vsync);
+  EXPECT_EQ(o.exit_after_frames, 0);
+  EXPECT_EQ(o.echo_level, bdg::genie::log_level::warning);
+}
+
+TEST(AppOptionsTest, GameModeSkipsRebakeUnlessAsked) {
+  EXPECT_FALSE(app::parse_app_options(cli({{"mode", "game"}})).rebake);
+  EXPECT_TRUE(app::parse_app_options(cli({{"mode", "game"}, {"rebake", "true"}})).rebake);
+  EXPECT_FALSE(app::parse_app_options(cli({{"rebake", "false"}})).rebake);
+}
+
+TEST(AppOptionsTest, DeprecatedGameFlagIsAnAliasOfModeGame) {
+  EXPECT_EQ(app::parse_app_options(cli({{"game", "true"}})).mode, app::app_mode::game);
+  EXPECT_EQ(parse_error(cli({{"game", "true"}, {"mode", "editor"}})).first, app::kExitBadOption);
+}
+
+TEST(AppOptionsTest, EveryInvalidValueIsABadOptionNamingTheFlag) {
+  const std::pair<const char*, const char*> bad[] = {{"mode", "play"}, {"width", "0"}, {"height", "-5"},
+      {"width", "wide"}, {"max_fps", "-1"}, {"renderer", "opengl"}, {"log_level", "loud"},
+      {"exit_after_frames", "-3"}, {"fullscreen", "maybe"}, {"web_port", "70000"}, {"font_size", "0"}};
+  for (const auto& [flag, value] : bad) {
+    auto [code, message] = parse_error(cli({{flag, value}}));
+    EXPECT_EQ(code, app::kExitBadOption) << flag << "=" << value;
+    EXPECT_NE(message.find(std::string("--") + flag), std::string::npos) << message;
+  }
+}
+
+TEST(AppOptionsTest, ScreenshotNeedsExitAfterFrames) {
+  EXPECT_EQ(parse_error(cli({{"screenshot", "out.png"}})).first, app::kExitBadOption);
+  auto o = app::parse_app_options(cli({{"screenshot", "out.png"}, {"exit_after_frames", "30"}}));
+  EXPECT_EQ(o.screenshot, "out.png");
+  EXPECT_EQ(o.exit_after_frames, 30);
+}
+
+// ── Precedence ───────────────────────────────────────────────────────────────
+
+TEST(AppOptionsPrecedenceTest, CommandLineBeatsConfigFileBeatsProjectSettings) {
+  auto project_settings =
+      bison::extensions::from_json(R"({"video": {"width": 800, "height": 600, "vsync": true}, "render": {"fps": 30}})");
+  auto config_file = bison::extensions::from_json(R"({"video": {"width": 1024}, "audio": {"mute": true}})");
+  auto flags = cli({{"width", "1600"}});
+  config::load_layers({project_settings, config_file, app::command_line_config_layer(flags)});
+  auto o = app::parse_app_options(flags);
+  app::resolve_from_config(o);
+  EXPECT_EQ(o.width, 1600);  // command line
+  EXPECT_EQ(o.height, 600);  // project settings
+  EXPECT_TRUE(o.vsync);      // project settings
+  EXPECT_EQ(o.max_fps, 30);  // project settings
+  EXPECT_TRUE(o.mute);       // config file
+}
+
+TEST(AppOptionsPrecedenceTest, FlagsLeftAtTheirDefaultsAreNotACommandLineLayer) {
+  app::flag_map flags;
+  flags["width"] = app::flag_value{"1280", false};
+  flags["mute"] = app::flag_value{"true", true};
+  auto layer = app::command_line_config_layer(flags);
+  EXPECT_EQ(layer->findField<bison::dynamic_ptr>(bison::key_t{"video"}), nullptr);
+  auto* audio = layer->findField<bison::dynamic_ptr>(bison::key_t{"audio"});
+  ASSERT_TRUE(audio && *audio);
+  EXPECT_TRUE((*audio)->get_as<bool>(bison::key_t{"mute"}, false));
+}
+
+TEST(AppOptionsPrecedenceTest, InvalidConfiguredValueIsABadOption) {
+  config::load_layers({bison::extensions::from_json(R"({"video": {"width": -4}})")});
+  auto o = app::parse_app_options({});
+  try {
+    app::resolve_from_config(o);
+    FAIL() << "expected an app_error";
+  } catch (const app::app_error& e) {
+    EXPECT_EQ(e.code(), app::kExitBadOption);
+  }
+}
+
+// ── Project resolution ───────────────────────────────────────────────────────
+
+TEST(AppProjectPathTest, OptionThenWorkingDirectoryThenFallback) {
+  auto dir = std::filesystem::temp_directory_path() /
+      ("genie_app_options_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir / "here");
+  std::filesystem::create_directories(dir / "fallback");
+  std::ofstream(dir / "here" / "genie.project") << "{}";
+
+  EXPECT_EQ(app::resolve_project_path((dir / "fallback").string(), (dir / "here").string(), ""),
+      (dir / "fallback").string());
+  EXPECT_EQ(app::resolve_project_path("", (dir / "here").string(), (dir / "fallback").string()),
+      (dir / "here" / "genie.project").string());
+  EXPECT_EQ(app::resolve_project_path("", dir.string(), (dir / "fallback").string()), (dir / "fallback").string());
+  try {
+    app::resolve_project_path("", dir.string(), "");
+    FAIL() << "expected an app_error";
+  } catch (const app::app_error& e) {
+    EXPECT_EQ(e.code(), app::kExitBadOption);
+  }
+  try {
+    app::resolve_project_path((dir / "missing").string(), dir.string(), "");
+    FAIL() << "expected an app_error";
+  } catch (const app::app_error& e) {
+    EXPECT_EQ(e.code(), app::kExitBadOption);
+  }
+  std::filesystem::remove_all(dir);
+}

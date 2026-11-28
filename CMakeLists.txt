@@ -226,6 +226,18 @@ add_custom_target(genie_assets ALL
   COMMENT "Baking source assets (assets/) into resources/"
   VERBATIM)
 
+# Bakes the demo project (projects/demo/assets -> projects/demo/resources,
+# spec/25_genie_app_and_demos) so `genie` opens it right after a build; the
+# app also rebakes a project itself in editor mode (--rebake).
+add_custom_target(genie_demo_assets ALL
+  COMMAND ${genie_asset_processor_cmd}
+          --assets_dir=${CMAKE_SOURCE_DIR}/projects/demo/assets
+          --output_dir=${CMAKE_SOURCE_DIR}/projects/demo/resources
+  DEPENDS ${genie_asset_processor_dep}
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  COMMENT "Baking the demo project (projects/demo/assets) into projects/demo/resources"
+  VERBATIM)
+
 add_subdirectory(app)
 
 if(GENIE_BUILD_TESTS)

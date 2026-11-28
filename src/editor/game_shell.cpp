@@ -18,8 +18,11 @@ namespace {
 
 /// Imgui window flags: NoTitleBar | NoScrollbar | NoScrollWithMouse | NoBackground.
 constexpr int32_t kPlayerWindowFlags = 1 | 8 | 16 | 128;
-/// ImGuiDockNodeFlags_NoWindowMenuButton: no tab/menu arrow on the single panel.
-constexpr int32_t kDockspaceFlags = 16384;
+/// ImGuiDockNodeFlags_NoWindowMenuButton | ImGuiDockNodeFlags_NoTabBar: the
+/// player is chrome-free -- no tab or menu arrow over the game, and the
+/// whole window height goes to it (so a pixel-snapped camera gets whole
+/// zoom steps: 720 px / 360 units = 2x).
+constexpr int32_t kDockspaceFlags = 16384 | 4096;
 
 std::string layout_json(const std::string& scene, const std::string& window_path) {
   return "{\"type\":\"DockSpaceViewport\",\"id\":\"genie_game\",\"flags\":" + std::to_string(kDockspaceFlags) +

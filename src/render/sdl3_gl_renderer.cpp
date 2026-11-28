@@ -141,8 +141,10 @@ void sdl3_gl_renderer::setup() {
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
 
-  window_ = SDL_CreateWindow(
-      title_.c_str(), width_, height_, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+  SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  if (fullscreen_)
+    flags |= SDL_WINDOW_FULLSCREEN; // desktop-resolution fullscreen
+  window_ = SDL_CreateWindow(title_.c_str(), width_, height_, flags);
   if (!window_)
     throw std::runtime_error(std::string("sdl3_gl_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
 
@@ -171,7 +173,8 @@ void sdl3_gl_renderer::setup() {
   // can't happen here.
   SDL_GL_SetSwapInterval(1);
 #else
-  SDL_GL_SetSwapInterval(0);
+  // Opt-in (set_window_options()), for drivers known to deliver vblanks.
+  SDL_GL_SetSwapInterval(vsync_ ? 1 : 0);
 #endif
 
   load_gl_functions();
@@ -248,7 +251,7 @@ void sdl3_gl_renderer::teardown() {
 }
 
 bool sdl3_gl_renderer::should_quit() const {
-  return quit_.load(std::memory_order_acquire);
+  return quit_.load(std::memory_order_acquire) || close_requested();
 }
 
 bool sdl3_gl_renderer::poll_events() {
@@ -306,6 +309,7 @@ void sdl3_gl_renderer::render_server_frame(const std::vector<bdg::wish::sync_con
 }
 
 void sdl3_gl_renderer::end_frame() {
+  count_presented_frame();
   ImGui::Render();
   ImDrawData* draw_data = ImGui::GetDrawData();
 

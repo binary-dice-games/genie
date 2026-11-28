@@ -13,6 +13,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,6 +25,14 @@ enum class log_level { debug = 0, info, warning, error };
 
 /// @brief Display name of @p level ("debug", "info", "warning", "error").
 const char* log_level_name(log_level level);
+
+/// @brief The level named @p name ("debug", "info", "warning", "error"),
+///        or `std::nullopt` for anything else.
+std::optional<log_level> parse_log_level(std::string_view name);
+
+/// @brief Entries at @p level or above are also printed to stderr
+///        (default `warning`). Every entry is recorded regardless. Any thread.
+void set_log_echo_level(log_level level);
 
 /// @name Well-known component tags
 /// Free-form strings are accepted too; these keep spellings consistent.

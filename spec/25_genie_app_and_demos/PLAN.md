@@ -134,6 +134,27 @@ headless server builds the editor shell and the game shell for the minimal
 project; e2e: `--mode game --exit_after_frames 30` exits 0, a missing scene
 exits 3, an unknown renderer exits 4, a bad project exits 2.
 
+**Result:** done. `app/app_options.*` (flags, validation, the command line
+as the top config layer), `app/app_client.*`, `app/main.cpp`; exit codes
+0-4; `--version` is gflags' own; `--vsync` defaults off (some GL drivers
+hang on swap interval 1). Revisions: rebaking runs `genie_asset_processor`
+as a subprocess (in-process would link a second stb copy); W1 was not
+needed (genie's renderers own their windows: `set_window_options()`);
+input maps are `.json`/`.yaml` (the input manager's formats), not
+`.inputmap`. Also needed and done: frame counter and `request_close()` on
+`deferred_capable_renderer`, `genie.app.quit()` (ignored inside the
+editor), `--log_level` echo threshold, `audio.mute`, a chrome-free
+GameShell (no tab bar: whole zoom steps), EditorShell `"scene_path"`,
+layer names persisted in scenes, `genie_resource_dir()` /
+`Session.resource_dir` for the scene bootstrap scripts, and a fix for
+`editor_manager::ui_attached_` being uninitialized. The minimal
+`projects/demo` (manifest, fonts, a bootstrap-built `hub` scene) runs in
+both modes. Tests: `test_app_options`, `test_app_client`,
+`genie_app_*` ctest cases running the real binary (exit codes, list,
+30-frame game run), `GenieLogLevelTest`, `SceneSerializationLayerNames`,
+`ScriptManagerTest.AppQuitCallsTheQuitService`, `genie_project_tests`.
+`demo_client` is still built for its old tests (removed in step 14).
+
 ## Step 6. Generator framework and palette
 
 **Goal:** the pipeline from text definitions to committed color/normal/depth

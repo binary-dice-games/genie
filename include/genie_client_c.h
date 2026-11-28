@@ -193,6 +193,18 @@ GENIE_API void genie_destroy(genie_handle g);
  */
 GENIE_API const char* genie_last_error(genie_handle g);
 
+/**
+ * @brief The session's resource directory: the sandbox every resource-
+ *        relative path (scenes, assets) resolves against. Lets a host
+ *        application put files where `genie_load_scene()` finds them, or
+ *        collect what `genie_save_scene()` wrote.
+ *
+ * @param g  Session handle.
+ * @return Null-terminated absolute path, valid until the next call on @p g
+ *         (never NULL; empty if @p g is NULL or has no session yet).
+ */
+GENIE_API const char* genie_resource_dir(genie_handle g);
+
 /* ── Generic object model ─────────────────────────────────────────────────── */
 
 /**

@@ -92,6 +92,8 @@ add_library(genie_toolchains STATIC
   toolchains/script_toolchain.cpp
   toolchains/copy_toolchain.hpp
   toolchains/copy_toolchain.cpp
+  toolchains/builtin_toolchains.hpp
+  toolchains/builtin_toolchains.cpp
   toolchains/texture_atlas_toolchain.hpp
   toolchains/texture_atlas_toolchain.cpp
   toolchains/stb_impl.cpp

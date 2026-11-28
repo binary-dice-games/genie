@@ -310,7 +310,7 @@ The baked `resources/` tree is packaged with
 - **Browser smoke test.** `tests/wasm/smoke_test.cjs` (Node Playwright,
   the variant available in the cloud environment) serves the bundle with
   `tools/wasm/serve.py`, opens it in headless Chromium (WebGL2 via
-  SwiftShader), waits for the demo client's `[genie] demo scene ready`
+  SwiftShader), waits for the app client's `[genie] project ready`
   console line, checks cross-origin isolation, that the canvas is not
   blank, that a click resumes Web Audio and a key press is harmless, and
   that nothing aborted. Test executables link with `-sPROXY_TO_PTHREAD

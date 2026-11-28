@@ -10,6 +10,7 @@
 
 #include <imgui.h>
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -252,7 +253,26 @@ class deferred_capable_renderer {
     return nearest_textures_.count(tex) ? texture_filter::Nearest : texture_filter::Linear;
   }
 
+  // ── Application control (spec/25_genie_app_and_demos section 3.2) ───────
+
+  /// @brief Ask the render loop to stop, as closing the window does: the
+  ///        backend's `should_quit()` turns true. Any thread.
+  void request_close() { close_requested_.store(true, std::memory_order_release); }
+
+  /// @brief Whether `request_close()` was called. Any thread.
+  bool close_requested() const { return close_requested_.load(std::memory_order_acquire); }
+
+  /// @brief Frames this backend has finished (`end_frame()` calls) since
+  ///        construction -- what `--exit_after_frames` counts. Any thread.
+  uint64_t frames_presented() const { return frames_presented_.load(std::memory_order_acquire); }
+
+ protected:
+  /// @brief Backends call this once per `end_frame()`.
+  void count_presented_frame() { frames_presented_.fetch_add(1, std::memory_order_acq_rel); }
+
  private:
+  std::atomic<bool> close_requested_{false};
+  std::atomic<uint64_t> frames_presented_{0};
   std::unordered_set<ImTextureID> nearest_textures_;
 };
 

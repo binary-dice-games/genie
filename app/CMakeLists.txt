@@ -16,23 +16,44 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
   target_link_libraries(genie_demo_client PUBLIC genie_client)
   set_target_properties(genie_demo_client PROPERTIES FOLDER app)
 
+  # The app's own halves (spec/25_genie_app_and_demos/DESIGN.md section 3):
+  # options parsing/precedence (needs genie::config and genie::project, so
+  # genie_core) and the content-free client (client only, like any wish
+  # client). Libraries so tests drive them without main().
+  add_library(genie_app_options STATIC
+      app_options.hpp
+      app_options.cpp
+  )
+  target_include_directories(genie_app_options PUBLIC ${CMAKE_SOURCE_DIR})
+  target_link_libraries(genie_app_options PUBLIC genie_core gflags)
+  set_target_properties(genie_app_options PROPERTIES FOLDER app)
+
+  add_library(genie_app_client STATIC
+      app_client.hpp
+      app_client.cpp
+  )
+  target_include_directories(genie_app_client PUBLIC ${CMAKE_SOURCE_DIR})
+  target_link_libraries(genie_app_client PUBLIC genie_client)
+  set_target_properties(genie_app_client PROPERTIES FOLDER app)
+
   add_executable(genie main.cpp)
   target_include_directories(genie PRIVATE
       ${CMAKE_SOURCE_DIR}
       ${CMAKE_SOURCE_DIR}/extern/wish/src
       ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison
   )
-  target_link_libraries(genie PRIVATE genie_server genie_demo_client gflags)
+  target_link_libraries(genie PRIVATE genie_server genie_app_options genie_app_client gflags)
+  target_compile_definitions(genie PRIVATE GENIE_VERSION_STRING="${PROJECT_VERSION}")
   set_target_properties(genie PROPERTIES FOLDER app)
   # Keeps resources/ freshly baked from assets/ before genie can be run
   # (spec/13_asset_toolchains/DESIGN.md) -- see the top-level CMakeLists.txt's
   # genie_assets target.
-  add_dependencies(genie genie_assets)
+  add_dependencies(genie genie_assets genie_demo_assets)
   if(EMSCRIPTEN)
     # Browser build (spec/20_webassembly/DESIGN.md): genie.html + .js +
     # .wasm + .data. resources/ is packaged into the virtual filesystem at
     # /resources (MEMFS).
-    target_compile_definitions(genie PRIVATE GENIE_RESOURCES_DIR="/resources")
+    target_compile_definitions(genie PRIVATE GENIE_RESOURCES_DIR="/resources" GENIE_DEFAULT_PROJECT="/project")
     set_target_properties(genie PROPERTIES SUFFIX ".html")
     set(genie_wasm_shell ${CMAKE_CURRENT_SOURCE_DIR}/wasm/shell.html)
     set(GENIE_WASM_PTHREAD_POOL_SIZE 16 CACHE STRING
@@ -54,6 +75,8 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
         -sENVIRONMENT=web,worker
         "-sEXPORTED_RUNTIME_METHODS=['callMain']"
         --shell-file ${genie_wasm_shell}
+        "--preload-file=${CMAKE_SOURCE_DIR}/projects/demo/genie.project@/project/genie.project"
+        "--preload-file=${CMAKE_SOURCE_DIR}/projects/demo/resources@/project/resources"
         "--preload-file=${CMAKE_SOURCE_DIR}/resources@/resources"
         --exclude-file=${CMAKE_SOURCE_DIR}/resources/embedded
     )
@@ -67,6 +90,7 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
     # Where the demo client finds the baked resources/ it uploads to the
     # session, regardless of the process's working directory.
     target_compile_definitions(genie PRIVATE
+      GENIE_DEFAULT_PROJECT="${CMAKE_SOURCE_DIR}/projects/demo"
       GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources"
       GENIE_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets"
       GENIE_ASSET_PROCESSOR="$<TARGET_FILE:genie_asset_processor>")

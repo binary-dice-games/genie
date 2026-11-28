@@ -208,6 +208,10 @@ hot caller.
 - **`class layer : public bison::cloneable_dynamic<layer>`** — `"objects"`
   field (nested `object` children; objects within one layer render in no
   particular guaranteed order — only layers themselves are depth-sorted),
+  hidden `"name"` field (the readable name of the layer's key in its scene:
+  `scene::add_layer()` records it from bison's key-name registry and
+  `scene::load()` re-registers it, so a scene loaded in a fresh process
+  shows and addresses its layers by name),
   `"order"` field (`int32_t`, depth-sort key; layers render back-to-front by
   ascending `order`), `"visible"` field (`bool`). Holds its render-culling
   `quad_tree` instance(s) as plain (non-`userdata`, non-field) C++ members —

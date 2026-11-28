@@ -14,6 +14,7 @@
 #include "src/scripting/script_attributes.hpp"
 
 #include "src/audio/audio_manager.hpp"
+#include "src/config/config.hpp"
 
 #include "src/assets/sound_asset.hpp"
 #include "src/math/transform2d.hpp"
@@ -303,6 +304,13 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
   }
   if (result != MA_SUCCESS)
     throw std::runtime_error("genie::audio_manager: failed to initialize miniaudio engine");
+  // Process-wide master volume (genie::config; the genie app's --mute sets
+  // "audio.mute"). Applied to the engine's endpoint, so every source and
+  // the music path follow it.
+  const float master = genie::config::get_as<bool>("audio.mute", false)
+      ? 0.0f
+      : std::clamp(genie::config::get_as<float>("audio.master_volume", 1.0f), 0.0f, 4.0f);
+  ma_engine_set_volume(&impl_->engine, master);
 
   if (ma_sound_group_init(&impl_->engine, 0, nullptr, &impl_->spatial_group) != MA_SUCCESS ||
       ma_sound_group_init(&impl_->engine, 0, nullptr, &impl_->music_group) != MA_SUCCESS) {

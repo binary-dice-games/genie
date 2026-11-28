@@ -2,45 +2,48 @@
 
 ## Running the genie app
 
-The `genie` app is a `genie::server` (`app/main.cpp`: renderer and engine state)
-and a `genie::client` (`app/demo_client.cpp`: the demo's logic) in one process,
-connected through bison's in-memory transport. On startup the client uploads the
-demo's baked atlas and material shader into the session sandbox, then builds the
-materials and the scene on the server with RMI calls
-(`instantiate`/`set`/`call`), registers them with `asset_manager`/
-`scene_manager`, and instantiates the editor workspace (`EditorShell`): the
-Scene view shows four textured quads (one per icon in
-[resources/](../resources), laid out in a 2x2 grid with varied
-position/rotation/scale), docked between the Hierarchy, Inspector, Assets and
-Navigation panels -- so a manual run has something to look at. The demo
-also runs four game scripts (`assets/scripts/demo/`, [scripting.md](scripting.md)):
-the Genie quad spins, the Bison quad bobs (a coroutine), clicking the
-BinaryDice quad counts clicks, and a status line shows the script frame
-counter. Scripts run while the simulation runs: press Play in the editor, or
-start with `--game`. The renderer backend is selected at runtime
-with `--renderer`. genie's own `sdl3_gpu`/`web_deferred` backends
-(`spec/01_core_architecture/DESIGN.md`'s "Architectural decisions" section) are
-the only two `--renderer` values the app accepts -- wish's forward-only
-`sdl3`/`web` renderers are no longer offered here
-(spec/18_architecture_migration/PLAN.md step 2):
+`genie` opens a **project** -- a directory with a `genie.project` manifest,
+its source `assets/` and its baked `resources/` -- and runs it in one of two
+modes (spec/25_genie_app_and_demos/DESIGN.md section 3):
+
+- `--mode editor` (default): the docked editor workspace (`EditorShell`).
+- `--mode game`: the player (`GameShell`), only the game view, simulating
+  from the first frame.
+
+The app has no content of its own. With no `--project`, it opens a
+`genie.project` in the working directory, else the bundled demo project
+(`projects/demo`):
 
 ```sh
-# Linux / MSYS2 -- SDL_GPU deferred rendering window (default; needs a
-# Vulkan-capable device, or a software one -- see docs/building.md)
-./build/app/genie
-
-# native Windows (Visual Studio generator)
-./build/app/Release/genie.exe
-
-# browser via WebSocket, deferred (genie's own web renderer)
-./build/app/genie --renderer web_deferred
-# then open http://127.0.0.1:8080 in a browser
+./build/app/genie                                  # demo project, editor
+./build/app/genie --mode game                      # demo project, player
+./build/app/genie --project path/to/game --scene scenes/level2.scene
+./build/app/genie --renderer web_deferred          # then open http://127.0.0.1:8080
+./build/app/genie --list_scenes                    # print the project's scenes
 ```
 
-Both backends additionally light the demo scene with a point light and render an
-overlapping "Tree"/"Character" quad pair whose per-pixel depth/normal textures
-resolve via a real depth test (`spec/07_rendering/DESIGN.md`'s "Geometry pass"
-section) rather than draw order.
+In editor mode the app first bakes any stale source assets of the project
+(`--rebake`, needs `genie_asset_processor`, built alongside); game mode
+opens what is already baked. File > Save in the editor writes the scene
+back into `assets/`, so edits are committed with the project.
+
+A `genie.project` manifest:
+
+```json
+{
+  "name": "My Game",
+  "version": "1.0.0",
+  "startup_scene": "scenes/title.scene",
+  "input_maps": ["input/player.json"],
+  "settings": { "video": { "width": 1600, "height": 900 }, "render": { "fps": 60 } }
+}
+```
+
+`"settings"` uses the same keys as `genie.json` (below). Precedence:
+command-line flag > `--config` file > project settings > built-in default.
+
+Scripts can end the game with `genie.app.quit()` (ignored while playing
+inside the editor).
 
 ### Driving the editor from an AI agent
 
@@ -80,17 +83,29 @@ click or key press (browsers keep it suspended until then).
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--title` | `Genie` | Window title. |
-| `--width` | `1280` | Initial window width in pixels. |
-| `--height` | `720` | Initial window height in pixels. |
-| `--font_size` | `16` | Base font size in pixels. |
-| `--renderer` | `sdl3_gpu` (`sdl3_gl` in the browser build) | Rendering backend: `sdl3_gpu`, `sdl3_gl` or `web_deferred` (genie's own); only `sdl3_gl` in the browser build. |
-| `--web_port` | `8080` | HTTP/WebSocket port for `--renderer web_deferred`. |
-| `--web_bind` | `127.0.0.1` | Bind address for `--renderer web_deferred`. |
-| `--config` | `./genie.json` | Path to a JSON file of global runtime config parameters (see below). |
+| `--project` | `./genie.project`, then the demo | Project directory or `genie.project` file. |
+| `--mode` | `editor` | `editor` or `game` (`--game` is a deprecated alias). |
+| `--scene` | project `startup_scene` | Resource-relative scene to open. |
+| `--renderer` | `sdl3_gpu` (`sdl3_gl` in the browser) | `sdl3_gpu`, `sdl3_gl` or `web_deferred`. |
+| `--width`, `--height` | `1280`, `720` | Window size (config `video.width`/`video.height`). |
+| `--fullscreen` | `false` | Desktop-fullscreen window (config `video.fullscreen`). |
+| `--vsync` | `false` | Present with vsync; otherwise `--max_fps` paces frames (config `video.vsync`). |
+| `--max_fps` | `60` | Render rate cap (config `render.fps`). |
+| `--title` | project name | Window title. |
+| `--log_level` | `warning` | Engine log entries at this level or above are printed to stderr. |
+| `--mute` | `false` | Silence all audio (config `audio.mute`). |
+| `--rebake` | on in editor, off in game | Bake stale project assets first. |
+| `--exit_after_frames` | `0` | Quit after N rendered frames (automated runs). |
+| `--screenshot` | | With `--exit_after_frames`: save the last frame as PNG (needs `WISH_ENABLE_AUTOMATION`). |
+| `--list_scenes` | | Print the project's scenes and exit. |
+| `--version` | | Print the engine and project format versions. |
+| `--font_size` | `16` | UI font size. |
+| `--config` | `./genie.json` | Runtime config file (below). |
+| `--web_port`, `--web_bind` | `8080`, `127.0.0.1` | `web_deferred` HTTP/WebSocket endpoint. |
+| `--mcp_port`, `--mcp_bind`, `--mcp_token` | off | MCP server for AI agents ([mcp.md](mcp.md)). |
 
-With `--renderer sdl3_gpu`, close the window to stop the app. With
-`--renderer web_deferred`, stop it with Ctrl+C.
+Exit codes: `0` ok, `1` runtime error, `2` bad option or project, `3` scene
+failed to load, `4` renderer unavailable.
 
 ## Global runtime configuration
 

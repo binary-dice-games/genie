@@ -83,6 +83,14 @@ source tree with a `"copy"` `.meta`, so editor saves survive a rebake. A
 server with no project keeps per-session temp sandboxes filled by
 `upload_file()`. See spec/25_genie_app_and_demos/DESIGN.md section 3.
 
+**App control.** `set_quit_handler(fn)` (before `start()`) is what a
+script's `genie.app.quit()` runs (the `genie` app passes the renderer's
+`request_close()`); the session context hands it to `script_services`
+wrapped so that quitting is ignored, with a log line, while an editor UI is
+attached. The C ABI's `genie_resource_dir()` returns a session's sandbox
+path, so a host can place files `genie_load_scene()` finds or collect what
+`genie_save_scene()` wrote.
+
 **MCP server.** `start_mcp()` (after `start()`) runs the Model Context
 Protocol server of `spec/22_mcp_server/DESIGN.md` on a localhost HTTP port
 (`--mcp_port`); `stop()` tears it down first. It operates on the session whose

@@ -213,6 +213,14 @@ class _Scenes:
 
 scene = _Scenes()
 
+class _App:
+    def quit(self):
+        """End the game: closes the player (GameShell). Ignored, with a log
+        line, while playing inside the editor, like Unity's Application.Quit."""
+        _genie.quit()
+
+app = _App()
+
 audio = _genie.manager('audio')
 input = _genie.manager('input')
 nav = _genie.manager('nav')

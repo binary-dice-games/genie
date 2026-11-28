@@ -643,7 +643,10 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
   rounds down to an integer (at least 1) and the position snaps so integer
   world coordinates land on integer screen pixels, odd viewport sizes
   included (`camera_component::snap_to_pixels()`).
-- **GameShell.** `src/editor/game_shell.*`, `--game`: one full-window game
-  Viewport, no editor panels; the scene simulates from the first frame.
+- **GameShell.** `src/editor/game_shell.*`, `--mode=game`: one full-window
+  game Viewport, no editor panels and no tab bar (`ImGuiDockNodeFlags_NoTabBar`),
+  so the whole window height goes to the game; the scene simulates from the
+  first frame. EditorShell's `"scene_path"` field names the file the scene
+  came from, so File > Save writes back to it.
 
 - **Continuous redraw.** wish only draws while a session is dirty. `update_session()` keeps the session dirty while the simulation is `running` (play mode, `GameShell`), so viewports refresh without input; edit mode stays idle. The rate cap is `wish::server::set_max_fps()`, set from config `render.fps` (default 60).

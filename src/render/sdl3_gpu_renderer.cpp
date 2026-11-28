@@ -100,7 +100,10 @@ sdl3_gpu_renderer::~sdl3_gpu_renderer() {
 
 void sdl3_gpu_renderer::setup() {
   SDL_Init(SDL_INIT_VIDEO);
-  window_ = SDL_CreateWindow(title_.c_str(), width_, height_, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+  SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  if (fullscreen_)
+    flags |= SDL_WINDOW_FULLSCREEN; // desktop-resolution fullscreen
+  window_ = SDL_CreateWindow(title_.c_str(), width_, height_, flags);
   if (!window_)
     throw std::runtime_error(std::string("sdl3_gpu_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
 
@@ -154,6 +157,17 @@ void sdl3_gpu_renderer::setup() {
   // confirm the exact symbol against the real vendored imgui_impl_sdl3.h
   // once buildable and adjust this call if it differs.
   ImGui_ImplSDL3_InitForSDLGPU(window_);
+
+  // Vsync is opt-in (set_window_options()): without it, prefer a present
+  // mode that never blocks and let the render loop's fps cap pace frames.
+  if (!vsync_) {
+    for (SDL_GPUPresentMode mode : {SDL_GPU_PRESENTMODE_MAILBOX, SDL_GPU_PRESENTMODE_IMMEDIATE}) {
+      if (SDL_WindowSupportsGPUPresentMode(device_, window_, mode)) {
+        SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
+        break;
+      }
+    }
+  }
 
   swapchain_format_ = SDL_GetGPUSwapchainTextureFormat(device_, window_);
 
@@ -218,7 +232,7 @@ void sdl3_gpu_renderer::teardown() {
 }
 
 bool sdl3_gpu_renderer::should_quit() const {
-  return quit_.load(std::memory_order_acquire);
+  return quit_.load(std::memory_order_acquire) || close_requested();
 }
 
 bool sdl3_gpu_renderer::poll_events() {
@@ -278,6 +292,7 @@ void sdl3_gpu_renderer::render_server_frame(const std::vector<bdg::wish::sync_co
 }
 
 void sdl3_gpu_renderer::end_frame() {
+  count_presented_frame();
   ImGui::Render();
   ImDrawData* draw_data = ImGui::GetDrawData();
 

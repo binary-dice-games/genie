@@ -87,6 +87,15 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
       const bdg::wish::render_fn_map& extra_render_fns = {});
   ~sdl3_gl_renderer() override;
 
+  /// @brief Window options applied by `setup()`: desktop fullscreen, and
+  ///        vsync (off by default: some GL drivers never deliver a vblank,
+  ///        so swap interval 1 would hang; the render loop's fps cap paces
+  ///        frames instead). Ignored in the browser build.
+  void set_window_options(bool fullscreen, bool vsync) {
+    fullscreen_ = fullscreen;
+    vsync_ = vsync;
+  }
+
   // ── bdg::wish::renderer / imgui_renderer ────────────────────────────────
   void setup() override;
   void teardown() override;
@@ -244,6 +253,8 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   SDL_Window* window_ = nullptr;
   SDL_GLContext gl_context_ = nullptr;
   std::atomic<bool> quit_{false};
+  bool fullscreen_ = false;
+  bool vsync_ = false;
   gl_functions gl_;
 
   // Keyed by a content hash of (width, height, color_count, depth_stencil),

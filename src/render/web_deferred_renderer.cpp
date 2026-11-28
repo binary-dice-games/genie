@@ -277,6 +277,7 @@ void web_deferred_renderer::render_server_frame(const std::vector<bdg::wish::syn
 }
 
 void web_deferred_renderer::end_frame() {
+  count_presented_frame();
   ImGui::Render();
 
   const ImDrawData* draw_data = ImGui::GetDrawData();
@@ -348,7 +349,7 @@ void web_deferred_renderer::end_frame() {
 }
 
 bool web_deferred_renderer::should_quit() const {
-  return quit_.load(std::memory_order_acquire);
+  return quit_.load(std::memory_order_acquire) || close_requested();
 }
 
 void web_deferred_renderer::request_quit() {

@@ -156,6 +156,7 @@ void server::on_session_created(wish::context& s) {
   // before attach_managers(), which hands resource_dir to every manager.
   if (project_)
     s.adopt_persistent_resource_dir(project_->resources_dir);
+  static_cast<context&>(s).on_quit_requested = quit_handler_;
   // bison::rmi::server::client_worker has already inserted this session into
   // session_contexts() before firing on_session_created -- look up its own
   // sync_context_ptr the same way wish::server::on_create_object() does, so

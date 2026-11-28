@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <condition_variable>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -87,6 +88,11 @@ class server : public wish::server {
    * @param processor  `genie_asset_processor` for the editor's Rebuild.
    */
   void set_project(project p, std::filesystem::path processor = {});
+
+  /// @brief What a script's `genie.app.quit()` runs (e.g. close the
+  ///        renderer's window). Call before `start()`. Without one, quit
+  ///        requests are logged and ignored.
+  void set_quit_handler(std::function<void()> handler) { quit_handler_ = std::move(handler); }
 
   /// @brief The project set by `set_project()`, if any.
   const std::optional<genie::project>& current_project() const { return project_; }
@@ -189,6 +195,7 @@ class server : public wish::server {
   std::filesystem::path assets_dir_;
   std::filesystem::path processor_path_;
   std::optional<genie::project> project_;
+  std::function<void()> quit_handler_;
 
   // Factory hook: construct genie::context instead of wish::context.
   std::unique_ptr<bison::rmi::context> on_create_context(

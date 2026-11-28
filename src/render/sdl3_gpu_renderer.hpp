@@ -81,6 +81,13 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
       const bdg::wish::render_fn_map& extra_render_fns = {});
   ~sdl3_gpu_renderer() override;
 
+  /// @brief Window options applied by `setup()`: desktop fullscreen, and
+  ///        vsync (off by default: the render loop's fps cap paces frames).
+  void set_window_options(bool fullscreen, bool vsync) {
+    fullscreen_ = fullscreen;
+    vsync_ = vsync;
+  }
+
   // ── bdg::wish::renderer / imgui_renderer ────────────────────────────────
   void setup() override;
   void teardown() override;
@@ -193,6 +200,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   SDL_GPUSampler* default_sampler_ = nullptr;
   SDL_GPUSampler* nearest_sampler_ = nullptr; ///< For texture_filter::Nearest textures.
   std::atomic<bool> quit_{false};
+  bool fullscreen_ = false;
+  bool vsync_ = false;
   // Queried once in setup() -- SDL_GPU's swapchain format is platform/driver
   // dependent (commonly B8G8R8A8 on Linux/Vulkan); capture_frame_png() reads
   // this to swizzle to RGBA if needed.

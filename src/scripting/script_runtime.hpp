@@ -49,6 +49,9 @@ struct script_services {
   /// make_instance(); spec/24_prefabs), for genie.scene.instantiate().
   /// Throws std::runtime_error on failure.
   std::function<std::shared_ptr<object>(const std::string& path)> make_prefab_instance;
+  /// genie.app.quit(): ends the application. Empty when nothing can quit
+  /// (the call is then logged and ignored).
+  std::function<void()> request_quit;
 };
 
 /// @brief Script-visible state of one slot (DESIGN 8.4), for status().

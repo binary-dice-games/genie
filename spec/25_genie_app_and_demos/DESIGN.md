@@ -69,7 +69,9 @@ subsystem (section 4).
 | `src/assets/material_asset.*` | `"emissive"` field. |
 | `src/server/genie_server.*`, `src/server/genie_context.*` | Project-rooted session sandbox, source write-back (G6). |
 | `src/config/config.*` | Layered load (G7). |
-| `extern/wish` | Window options, if missing (G8; section 8). |
+| `src/scene/layer.*`, `src/scene/scene.cpp` | Layers save their key's readable name (`"name"`), re-registered on load, so a scene loaded in a fresh process shows its layer names. |
+| `include/genie_client_c.h`, `bindings/python` | `genie_resource_dir()` / `Session.resource_dir`, for the scene bootstrap scripts (6.3). |
+| `src/logging/genie_log.*` | `parse_log_level()`, `set_log_echo_level()` for `--log_level`. |
 | `tests/` | App, project, asset-pack validation, demo-scene smoke and screenshot tests. |
 | `docs/examples.md`, `docs/demo_content.md` (new), `docs/building.md`, `README.md` | Updated. |
 
@@ -134,7 +136,7 @@ gflags, as today. Flags not listed keep their current meaning
 | `--renderer` | `sdl3_gpu` (`sdl3_gl` in wasm) | Unchanged values. |
 | `--width`, `--height` | `1280`, `720` | Window size (config `video.width`/`video.height`). |
 | `--fullscreen` | `false` | Desktop-fullscreen window (config `video.fullscreen`). |
-| `--vsync` | `true` | Present with vsync (config `video.vsync`). |
+| `--vsync` | `false` | Present with vsync (config `video.vsync`). Opt-in: swap interval 1 hangs some GL drivers that never deliver a vblank, and the render loop's `--max_fps` cap already paces frames. |
 | `--max_fps` | `60` | Render rate cap (config `render.fps`). |
 | `--title` | project `name` | Window title. |
 | `--log_level` | `info` | Minimum engine log level (`src/logging/genie_log.hpp` levels). |
@@ -143,34 +145,50 @@ gflags, as today. Flags not listed keep their current meaning
 | `--exit_after_frames` | `0` | Quit after N rendered frames (0 = never); for CI smoke runs. |
 | `--screenshot` | `""` | With `--exit_after_frames`, write the last frame as PNG to this path (through the renderer's automation readback, spec/07_rendering/DESIGN.md). |
 | `--list_scenes` | `false` | Print the project's `.scene` files and exit 0. |
-| `--version` | — | Print engine and project format version, exit 0. |
+| `--version` | — | Print engine and project format version, exit 0 (gflags' own `--version`, fed by `gflags::SetVersionString()`). |
 
-`app_options parse_app_options(argc, argv)` applies precedence once
-(`gflags::GetCommandLineFlagInfoOrDie(...).is_default` distinguishes "set on
-the command line" from "default", as `main.cpp` already does for
-`--width`); nothing else in the app reads `FLAGS_*`.
+`app/app_options.*` owns the flags. `collect_flags()` snapshots them into a
+`flag_map` (value text plus "set on the command line"), and everything after
+is plain, testable functions: `parse_app_options()` validates,
+`command_line_config_layer()` turns the explicitly set config-backed flags
+into the **top** `genie::config` layer, and `resolve_from_config()` reads
+every config-backed option back from the layered config (project settings <
+`--config` file < command line). Because the command line is a config layer,
+engine code reading `genie::config` (the audio manager's `audio.mute`, the
+server's `render.fps`) honors the flags too. Nothing else reads `FLAGS_*`.
 
 Exit codes: `0` ok, `1` runtime error, `2` bad option or project, `3` scene
 failed to load, `4` renderer unavailable in this build or failed to start.
 
 ### 3.3 Startup sequence
 
-1. `parse_app_options()`; `--version`/`--list_scenes` exit here.
+1. `parse_app_options()` (gflags handles `--version` itself).
 2. `project::open()`; `genie::config::load_layers({project.settings,
-   --config file})`, then CLI overrides already applied by step 1.
-3. If `rebake`: run the asset processor on `assets_dir` → `resources_dir`,
-   streaming its output to the log; a failure is fatal in game mode and a
-   logged error in editor mode (the editor can still open what is baked).
-4. Construct the renderer (`make_renderer()`, now taking `app_options`),
-   `genie::server`, `set_project(project)` (3.4), theme, `start()`, optional
-   MCP.
+   --config file, command-line layer})`; `resolve_from_config()`.
+   `--list_scenes` prints `project::list_scenes()` and exits here.
+3. If `rebake`: run `genie_asset_processor` on `assets_dir` →
+   `resources_dir` as a subprocess (in-process baking would link the atlas
+   toolchain's stb copy next to wish's); a failure is fatal in game mode
+   and a logged error in editor mode. Then the scene must exist in
+   `resources_dir`, else exit 3 before any window opens.
+4. Construct the renderer (`make_renderer()`, taking `app_options`; window
+   options via `set_window_options()`), `genie::server`,
+   `set_project(project)` (3.4), `set_quit_handler()` (closes the
+   renderer), theme, `start()`, optional MCP.
 5. Run `app_client` over the in-memory transport:
-   `scene_manager.load(scene, name)`, `input_manager` load+enable of each
-   `input_maps` entry, then instantiate `EditorShell` or `GameShell` with
-   `"scene"`. Game mode starts the simulation running;
-   editor mode starts in edit mode (spec/21_editor_ux/DESIGN.md section 11).
-6. Wait for quit (window close, `--exit_after_frames`, or a script's
-   `genie.app.quit()`), write `--screenshot`, `stop()`.
+   `scene_manager.load(scene, <file stem>)`, `input_manager` load+enable of
+   each map in each `input_maps` file (`.json`/`.yaml`), then instantiate
+   `EditorShell` (`"scene"`, `"scene_path"` so Save writes back to the
+   file) or `GameShell` (`"scene"`), and print `[genie] project ready`.
+   Game mode starts the simulation running; editor mode starts in edit mode
+   (spec/21_editor_ux/DESIGN.md section 11). The player is chrome-free: no
+   tab bar, so the whole window height goes to the game view.
+6. Wait for quit: window close, a script's `genie.app.quit()` (ignored
+   while an editor UI is attached, like Unity's `Application.Quit`), or
+   `--exit_after_frames` (counted by `deferred_capable_renderer::
+   frames_presented()`; the idle editor is asked for frames meanwhile). The
+   `--screenshot` is captured right then, while the session still draws.
+   `stop()`.
 
 The browser build runs the same sequence; `run_in_browser()` keeps its
 threading (spec/20_webassembly/DESIGN.md section 2) and the project is
@@ -224,11 +242,11 @@ lighting demo compares lights and debug views, not render modes.
 | G1 | Pixel-art sampling | Atlas `.meta` gains `"filter": "linear"\|"nearest"` (default linear) and `"padding"` (px, default 1 -- the fixed border atlases always had; edge pixels extruded into it). The manifest records `filter`; a nearest atlas also gets point-sampled thumbnails and channel resampling. `deferred_capable_renderer::set_texture_filter()` registers each page texture's filter; `sdl3_gpu` binds a second (nearest) sampler, `sdl3_gl` sets the texture's filter at bind, `web_deferred` tags the texture id with bit 30 and `client.js` binds a WebGL2 sampler object, and the forward path brackets quads with ImGui's `DrawCallback_SetSampler*` callbacks. | 13, 07 |
 | G2 | Ambient light, directional elevation | `light_component.light_type` gains `"Ambient"`: adds `color * intensity` to every lit pixel, no position, no N·L. Several ambients add. Counts toward the 16-light cap. Directional lights were purely horizontal (`light_dir = -normalize(dir.xy, 0)`), so they never lit flat surfaces; a new `"elevation"` field (degrees, default 0 = old behavior) tilts them toward the light side: the uniform's `dir.xy` is scaled by `cos`, `dir.z = sin`. | 04, 07 |
 | G3 | Emissive | `material_asset` (and its `.material`/`.mat` files) and `animated_mesh_component` gain `"emissive"` (float 0..1, default 0; video stays 0). It rides in the geometry vertex (`uv_depth` grows to vec4) and the geometry pass writes `normal.a = 1 - emissive`; the lighting pass outputs `mix(albedo * lit, albedo, 1 - normal.a)`. The normal alpha (not albedo alpha, which carries transparency, nor the depth target, which custom material shaders fill with `final_depth` in every channel) keeps existing material shaders working: they write 1.0, i.e. fully lit. `1` = unlit (HUD, flames, lava, crystals). Particles stay unlit as before. | 03, 07, 14 |
-| G4 | Copy toolchain | `"copy"` toolchain: copies its `"file"` source unchanged to the output path. Used for `.wav`, `.scene`, `.prefab`, `.inputmap`, `.mp4`, `.webm`. | 13 |
+| G4 | Copy toolchain | `"copy"` toolchain: copies its `"file"` source unchanged to the output path. Used for `.wav`, `.scene`, `.prefab`, `.mp4`, `.webm`. | 13 |
 | G5 | Pixel snap | `camera_component` `"pixel_snap"` (bool, default false): rounds the camera position to a whole screen pixel and its zoom to an integer, so texels stay square. | 21 (section 15) |
 | G6 | Project sandbox | Section 3.4. | 05 |
 | G7 | Layered config | `genie::config::load_layers(span<dynamic>)`: later layers override earlier ones key by key; still immutable after load. `load(path)` stays as a one-layer wrapper. | 01 (config) |
-| G8 | Window options | Renderer constructors take fullscreen and vsync, through wish's SDL window creation (changed in wish if it lacks them, section 8). | 07 |
+| G8 | Window options and app control | `sdl3_gpu_renderer`/`sdl3_gl_renderer::set_window_options(fullscreen, vsync)` before `setup()`. `deferred_capable_renderer` gains `request_close()` (OR-ed into each backend's `should_quit()`) and `frames_presented()` (counted in each `end_frame()`), for `genie.app.quit()` and `--exit_after_frames`. | 07 |
 
 ## 5. Demo asset pack
 
@@ -395,7 +413,7 @@ projects/demo/
     textures/<atlas>/ + <atlas>.meta
     tilesets/*.tileset     scenes/*.scene      prefabs/*.prefab
     scripts/common/*.py    scripts/<demo>/*.py
-    input/player.inputmap  input/menu.inputmap
+    input/player.json  input/menu.json
     audio/sfx/*.wav  audio/loops/*.wav  audio/music/*.wav
     fonts/   video/
   resources/               baked, gitignored
@@ -499,14 +517,13 @@ then be uneditable in the editor, defeating the point of showcasing it.
   spec/05_server/DESIGN.md and spec/20_webassembly/DESIGN.md for the app
   and sandbox change.
 - **wish changes (approved for this project by the user):**
-  - W1: renderer window options, fullscreen and vsync (G8), if wish's SDL
-    window creation exposes no parameter for them.
-  - W2 (choosing a session's sandbox root) turned out unnecessary:
-    `wish::context::adopt_persistent_resource_dir()` already does it.
-  - Each is made in the wish repository, committed and pushed there first,
-    then the `extern/wish` submodule pointer is updated in genie (the same
-    order CLAUDE.md prescribes for bison), and documented in wish's own
-    docs.
+  - Neither turned out necessary. W1 (window options): genie's own
+    renderers create their SDL windows, so fullscreen and vsync are
+    `set_window_options()` on them. W2 (sandbox root):
+    `wish::context::adopt_persistent_resource_dir()` already exists.
+  - Any later wish change is made in the wish repository, committed and
+    pushed there first, then the `extern/wish` submodule pointer is
+    updated in genie (the order CLAUDE.md prescribes for bison).
 - **bison:** no changes expected.
 - **Depends on this project:** the tilemap project (reuses the terrain tile
   sheet), the player controller and enemy AI projects (reuse the character

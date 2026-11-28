@@ -62,6 +62,7 @@ struct genie_handle_ {
   std::unique_ptr<genie::server> server;
   std::unique_ptr<genie::client> client;
   std::string last_error;
+  std::string resource_dir; // genie_resource_dir()'s returned storage
 #ifdef WISH_AUTOMATION_ENABLED
   // Non-owning pointer to the windowed session's renderer, captured (via
   // renderer::as_automation_backend()) *before* ownership of the renderer
@@ -186,6 +187,23 @@ extern "C" const char* genie_last_error(genie_handle g) {
   if (!g)
     return "";
   return g->last_error.c_str();
+}
+
+extern "C" const char* genie_resource_dir(genie_handle g) {
+  if (!g)
+    return "";
+  try {
+    // The handle's one session; its context holds the sandbox path.
+    auto contexts = g->server->session_contexts().rlock();
+    for (const auto& [id, sync_ctx] : *contexts) {
+      (void)id;
+      g->resource_dir = wish::context_rlock{*sync_ctx}->resource_dir.string();
+      return g->resource_dir.c_str();
+    }
+  } catch (const std::exception& e) {
+    g->last_error = e.what();
+  }
+  return "";
 }
 
 // Maps rmi_error (rmi_c.h's error vocabulary) onto genie_error, so
