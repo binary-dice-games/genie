@@ -238,7 +238,7 @@ scene's trunk-through-canopy stripes gone; the hero passes in front of and
 behind a tree as it walks past. Physics and navigation demos: hero still
 blocked by walls and crates, paths still reachable (DESIGN 6.7).
 
-## Step 10: Documentation and wrap-up
+## Step 10: Documentation and wrap-up [done, deviated: spec 07 also documents the material-shader depth contract and the particle depth write]
 
 **Goal:** documents describe the shipped behaviour.
 

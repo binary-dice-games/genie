@@ -360,6 +360,13 @@ of demo scenes, one per engine system. See [docs/examples.md](docs/examples.md),
 [docs/demo_content.md](docs/demo_content.md) and
 [spec/26_genie_app_and_demos/DESIGN.md](spec/26_genie_app_and_demos/DESIGN.md).
 
+Iteration 33 adds **sprite sorting**: each layer has a `"sort_mode"`
+(`Depth`, `Index`, `YSort`, `Axis`; an object sorts with its children), atlas
+images carry a pivot (set in the atlas `.meta`) so standing sprites sort by
+their feet, and Deferred gives every layer its own depth slice so layer order
+matches Forward. See
+[spec/27_sprite_sorting/DESIGN.md](spec/27_sprite_sorting/DESIGN.md).
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.

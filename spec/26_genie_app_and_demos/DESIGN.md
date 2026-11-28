@@ -327,6 +327,12 @@ Flat UI art ships with flat normal and zero depth maps and `emissive` 1.
 
 All base depths stay inside `[0, 1]` (the geometry pass's known limit).
 
+Since spec/27_sprite_sorting, layers no longer rely on these bands to stay
+apart: Deferred gives each layer its own depth slice. The World layer is
+`YSort`, so its standing sprites are ordered by their feet, not by the
+World band below; their depth only feeds lighting and the depth textures'
+per-pixel relief.
+
 Scenes assign `pose_component` depths; the depth textures add at most the
 band's per-pixel budget on top.
 
