@@ -1,0 +1,204 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file test_project.cpp
+ * @brief genie::project manifests and project-rooted sessions
+ *        (spec/25_genie_app_and_demos/DESIGN.md sections 3.1 and 3.4).
+ */
+#include <gtest/gtest.h>
+
+#include "src/scene/layer.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_registry.hpp"
+#include "src/server/project.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+using namespace bdg::bison;
+
+namespace genie = bdg::genie;
+namespace test = bdg::genie::test;
+namespace fs = std::filesystem;
+
+namespace {
+
+/// A fresh project directory named after the running test.
+fs::path make_project_dir() {
+  auto dir = fs::temp_directory_path() /
+      ("genie_project_test_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "assets" / "scenes");
+  return dir;
+}
+
+void write(const fs::path& p, const std::string& text) {
+  fs::create_directories(p.parent_path());
+  std::ofstream(p, std::ios::binary | std::ios::trunc) << text;
+}
+
+/// A project with a placeholder startup scene file and @p manifest.
+fs::path project_with(const std::string& manifest) {
+  auto dir = make_project_dir();
+  write(dir / "assets" / "scenes" / "start.scene", "x");
+  write(dir / "genie.project", manifest);
+  return dir;
+}
+
+std::string open_error(const fs::path& path) {
+  try {
+    genie::project::open(path);
+  } catch (const std::runtime_error& e) {
+    return e.what();
+  }
+  return "";
+}
+
+} // namespace
+
+// ── Manifest ─────────────────────────────────────────────────────────────────
+
+TEST(ProjectTest, OpensDirectoryWithDefaults) {
+  auto dir = project_with(R"({"startup_scene": "scenes/start.scene"})");
+  auto p = genie::project::open(dir);
+  EXPECT_EQ(p.name, dir.filename().string());
+  EXPECT_EQ(p.version, "0.0.0");
+  EXPECT_EQ(p.startup_scene, "scenes/start.scene");
+  EXPECT_EQ(p.assets_dir, (dir / "assets").lexically_normal());
+  EXPECT_EQ(p.resources_dir, (dir / "resources").lexically_normal());
+  EXPECT_TRUE(p.input_maps.empty());
+  ASSERT_TRUE(p.settings);
+  fs::remove_all(dir);
+}
+
+TEST(ProjectTest, OpensManifestFileWithEveryKey) {
+  auto dir = project_with(R"({"name": "Demo", "version": "1.2.0", "format": 1,
+      "startup_scene": "scenes/start.scene", "assets_dir": "assets", "resources_dir": "baked",
+      "input_maps": ["input/player.inputmap", "input/menu.inputmap"],
+      "settings": {"video": {"width": 1600}}})");
+  auto p = genie::project::open(dir / "genie.project");
+  EXPECT_EQ(p.name, "Demo");
+  EXPECT_EQ(p.version, "1.2.0");
+  EXPECT_EQ(p.resources_dir, (dir / "baked").lexically_normal());
+  EXPECT_EQ(p.input_maps, (std::vector<std::string>{"input/player.inputmap", "input/menu.inputmap"}));
+  auto* video = p.settings->findField<dynamic_ptr>("video"_key);
+  ASSERT_TRUE(video && *video);
+  EXPECT_EQ((*video)->get_as<int32_t>("width"_key, 0), 1600);
+  fs::remove_all(dir);
+}
+
+TEST(ProjectTest, RejectsMissingWrongTypedAndFutureManifests) {
+  auto missing = make_project_dir();
+  EXPECT_NE(open_error(missing).find("no such project manifest"), std::string::npos);
+  fs::remove_all(missing);
+
+  auto no_scene = project_with(R"({"name": "x"})");
+  EXPECT_NE(open_error(no_scene).find("\"startup_scene\" is required"), std::string::npos);
+  fs::remove_all(no_scene);
+
+  auto wrong_type = project_with(R"({"startup_scene": "scenes/start.scene", "name": 3})");
+  EXPECT_NE(open_error(wrong_type).find("\"name\" must be a string"), std::string::npos);
+  fs::remove_all(wrong_type);
+
+  auto bad_maps = project_with(R"({"startup_scene": "scenes/start.scene", "input_maps": [1, 2]})");
+  EXPECT_NE(open_error(bad_maps).find("\"input_maps\""), std::string::npos);
+  fs::remove_all(bad_maps);
+
+  auto future = project_with(R"({"startup_scene": "scenes/start.scene", "format": 99})");
+  EXPECT_NE(open_error(future).find("newer than this engine"), std::string::npos);
+  fs::remove_all(future);
+
+  auto not_json = project_with("{nope");
+  EXPECT_NE(open_error(not_json).find("not valid JSON"), std::string::npos);
+  fs::remove_all(not_json);
+}
+
+TEST(ProjectTest, StartupSceneMayExistOnlyAsABakedResource) {
+  auto dir = make_project_dir();
+  write(dir / "genie.project", R"({"startup_scene": "scenes/baked.scene"})");
+  EXPECT_NE(open_error(dir).find("not found"), std::string::npos);
+  write(dir / "resources" / "scenes" / "baked.scene", "x");
+  EXPECT_NO_THROW(genie::project::open(dir));
+  fs::remove_all(dir);
+}
+
+TEST(ProjectTest, ListScenesMergesSourceAndBakedTrees) {
+  auto dir = project_with(R"({"startup_scene": "scenes/start.scene"})");
+  write(dir / "assets" / "scenes" / "demos" / "b.scene", "x");
+  write(dir / "resources" / "scenes" / "start.scene", "x");
+  write(dir / "resources" / "scenes" / "only_baked.scene", "x");
+  write(dir / "assets" / "scenes" / "notes.txt", "x");
+  EXPECT_EQ(genie::project::open(dir).list_scenes(),
+      (std::vector<std::string>{"scenes/demos/b.scene", "scenes/only_baked.scene", "scenes/start.scene"}));
+  fs::remove_all(dir);
+}
+
+// ── Project-rooted sessions ─────────────────────────────────────────────────
+
+namespace {
+
+class ProjectSessionTest : public test::GenieServerTest {
+ protected:
+  void configure_server(genie::server& srv) override {
+    genie::register_engine_classes();
+    dir_ = project_with(R"({"startup_scene": "scenes/start.scene"})");
+    // A real scene file in the baked tree, as a rebake would leave it.
+    auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+    fs::create_directories(dir_ / "resources" / "scenes");
+    sc->save("scenes/level.scene", dir_ / "resources");
+    srv.set_project(genie::project::open(dir_));
+  }
+  void TearDown() override {
+    test::GenieServerTest::TearDown();
+    fs::remove_all(dir_);
+  }
+  fs::path dir_;
+};
+
+} // namespace
+
+TEST_F(ProjectSessionTest, SessionWorksInTheProjectsResourcesWithoutUploads) {
+  with_context([&](genie::context& gs) {
+    EXPECT_EQ(gs.resource_dir, (dir_ / "resources").lexically_normal());
+    EXPECT_EQ(gs.asset_manager->source_dir(), (dir_ / "assets").lexically_normal());
+  });
+  auto scenes = client_->find_manager("scene_manager").get();
+  dynamic params;
+  params["path"_key] = std::string{"scenes/level.scene"};
+  params["name"_key] = "Level"_key;
+  scenes.call("load"_key, std::move(params)).get();
+  with_context([](genie::context& gs) { EXPECT_NE(gs.scene_manager->find("Level"_key), nullptr); });
+}
+
+TEST_F(ProjectSessionTest, WriteBackCopiesTheBakedFileAndAddsACopyMeta) {
+  with_context([&](genie::context& gs) {
+    gs.scene_manager->load("scenes/level.scene", "Level"_key);
+    gs.scene_manager->save("Level"_key, "scenes/saved.scene");
+    ASSERT_TRUE(gs.asset_manager->write_back_copy("scenes/saved.scene"));
+  });
+  EXPECT_TRUE(fs::exists(dir_ / "assets" / "scenes" / "saved.scene"));
+  EXPECT_EQ(fs::file_size(dir_ / "assets" / "scenes" / "saved.scene"),
+      fs::file_size(dir_ / "resources" / "scenes" / "saved.scene"));
+  std::ifstream meta(dir_ / "assets" / "scenes" / "saved.meta");
+  std::string text((std::istreambuf_iterator<char>(meta)), std::istreambuf_iterator<char>());
+  EXPECT_NE(text.find("\"copy\""), std::string::npos);
+  EXPECT_NE(text.find("saved.scene"), std::string::npos);
+}
+
+TEST_F(ProjectSessionTest, WriteBackRejectsMissingAndEscapingPaths) {
+  with_context([](genie::context& gs) {
+    EXPECT_FALSE(gs.asset_manager->write_back_copy("scenes/none.scene"));
+    EXPECT_FALSE(gs.asset_manager->write_back_copy("../outside.scene"));
+    EXPECT_FALSE(gs.asset_manager->write_back_copy(""));
+  });
+}
+
+TEST_F(ProjectSessionTest, ProjectResourcesOutliveTheSession) {
+  client_->disconnect();
+  client_.reset();
+  server_->stop();
+  EXPECT_TRUE(fs::exists(dir_ / "resources" / "scenes" / "level.scene"));
+}

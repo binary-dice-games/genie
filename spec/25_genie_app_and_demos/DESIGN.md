@@ -56,7 +56,7 @@ subsystem (section 4).
 |---|---|
 | `app/main.cpp` | Rewritten: option parsing, project open, server start, mode dispatch. |
 | `app/app_options.{hpp,cpp}` | New: CLI flag parsing and precedence into one `app_options` struct, unit-testable without `main()`. |
-| `app/project.{hpp,cpp}` | New: `genie.project` manifest parsing and validation. |
+| `src/server/project.{hpp,cpp}` | New: `genie::project`, the `genie.project` manifest parsing and validation (in `genie_core`: `genie::server::set_project()` takes one). |
 | `app/app_client.{hpp,cpp}` | New: the generic `genie::client` (opens the startup scene, enables input maps, instantiates the shell). Replaces `demo_client`. |
 | `app/demo_client.*`, `genie_demo_client` target | Removed (last plan step). |
 | `projects/demo/` | New: the demo project (manifest, `assets/`, baked `resources/` gitignored). |
@@ -111,7 +111,7 @@ A project is a directory holding a `genie.project` manifest (JSON, read with
 | `input_maps` | string[] | `[]` | Action maps loaded and enabled at startup, in order. |
 | `settings` | object | `{}` | Same dotted-key tree as `genie.json` (`video.width`, `render.mode`, `render.fps`, `audio.master_volume`, ...), lowest-precedence layer of `genie::config`. |
 
-`project::open(path)` accepts the directory or the manifest file itself,
+`genie::project::open(path)` (`src/server/project.hpp`) accepts the directory or the manifest file itself,
 resolves `assets_dir`/`resources_dir` relative to the manifest, and throws
 `std::runtime_error` naming the file and key on a missing required key, a
 wrong type or a missing `startup_scene` file.
@@ -180,15 +180,20 @@ preloaded at `/project`.
 
 Today the client uploads every resource into a per-session sandbox. With a
 project, `genie::server::set_project()` makes each session's `resource_dir`
-the project's `resources_dir` directly, so nothing is copied and large
-assets (music, video) cost nothing at startup. `set_assets_dir()` (the
-existing material write-back path) is set to the project's `assets_dir`.
+the project's `resources_dir` directly (wish's
+`context::adopt_persistent_resource_dir()`, before the managers attach), so
+nothing is copied and large assets (music, video) cost nothing at startup.
+`set_assets_dir()` (the existing material write-back path) is set to the
+project's `assets_dir`.
 
-Editor saves follow that write-back path: File > Save of a scene whose path
-maps to a source asset (`assets/<path>` with a `"copy"` `.meta`) writes the
-source file and its baked copy, so a saved scene survives a rebake and is
-committed with the project. Prefab saves do the same. A file with no source
-mapping (scratch saves) is written to `resources_dir` only.
+Editor saves follow that write-back path: File > Save of a scene writes the
+baked file, then `asset_manager::write_back_copy()` copies it to
+`assets/<path>` and adds a `"copy"` `.meta` (named after the file's stem)
+if there is none, so a saved scene survives a rebake and is committed with
+the project. `prefab_manager`'s prefab writes do the same. Without a
+project (no source directory) only the baked file is written. Play mode's
+temporary scene saves go straight through `scene_manager` and are never
+written back.
 
 `app_client` therefore uploads nothing; `upload_file()` stays available for
 remote clients over a socket transport, which keep the old per-session

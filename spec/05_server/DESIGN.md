@@ -71,6 +71,18 @@ client works over a socket or pipe transport.
   instance (the same special-casing wish applies to `file_service`/
   `style_service`); everything else goes to `wish::server`.
 
+**Projects.** `set_project(project, processor)` (before `start()`) runs every
+session on a `genie::project`'s files (`src/server/project.hpp`, the parsed
+`genie.project` manifest): `on_session_created()` first calls
+`wish::context::adopt_persistent_resource_dir(resources_dir)`, so the
+session's sandbox *is* the project's baked tree (kept on disk, nothing
+uploaded), and the asset manager's source directory is the project's
+`assets_dir`. `asset_manager::write_back_copy(path)` mirrors a saved baked
+file (EditorShell's scene save, `prefab_manager`'s prefab writes) into the
+source tree with a `"copy"` `.meta`, so editor saves survive a rebake. A
+server with no project keeps per-session temp sandboxes filled by
+`upload_file()`. See spec/25_genie_app_and_demos/DESIGN.md section 3.
+
 **MCP server.** `start_mcp()` (after `start()`) runs the Model Context
 Protocol server of `spec/22_mcp_server/DESIGN.md` on a localhost HTTP port
 (`--mcp_port`); `stop()` tears it down first. It operates on the session whose

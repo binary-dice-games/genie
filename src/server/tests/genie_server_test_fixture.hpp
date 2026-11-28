@@ -135,10 +135,14 @@ class GenieServerTest : public ::testing::Test {
     return true;
   }
 
+  /// @brief Configure the server before `start()` (e.g. `set_project()`).
+  virtual void configure_server(genie::server&) {}
+
   void SetUp() override {
     server_ = std::make_unique<tracking_server>(
         transport_, std::make_unique<wish::null_renderer>());
     server_->set_editor_event_pump(editor_event_pump());
+    configure_server(*server_);
     server_->start();
     client_ = make_client(transport_.connect());
     bison::dynamic params;

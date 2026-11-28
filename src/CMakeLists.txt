@@ -149,6 +149,8 @@ add_library(genie_core STATIC
   server/scene_manager.cpp
   server/prefab_manager.hpp
   server/prefab_manager.cpp
+  server/project.hpp
+  server/project.cpp
   assets/asset.hpp
   assets/asset.cpp
   assets/prefab_asset.hpp

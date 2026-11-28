@@ -7,6 +7,7 @@
 
 #include "src/mcp/mcp_service.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/server/project.hpp"
 
 #include <server/server.hpp>
 
@@ -18,6 +19,7 @@
 #include <condition_variable>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 namespace bdg::genie {
@@ -73,6 +75,21 @@ class server : public wish::server {
     assets_dir_ = std::move(dir);
     processor_path_ = std::move(processor);
   }
+
+  /**
+   * @brief Run every session directly on @p p's files: each session's
+   *        `resource_dir` becomes `p.resources_dir` (kept on disk, never
+   *        deleted with the session; `wish::context::
+   *        adopt_persistent_resource_dir()`), so nothing is uploaded, and
+   *        `p.assets_dir` becomes the source directory editor edits write
+   *        back to (`set_assets_dir()`). Call before `start()`.
+   *        spec/25_genie_app_and_demos/DESIGN.md section 3.4.
+   * @param processor  `genie_asset_processor` for the editor's Rebuild.
+   */
+  void set_project(project p, std::filesystem::path processor = {});
+
+  /// @brief The project set by `set_project()`, if any.
+  const std::optional<genie::project>& current_project() const { return project_; }
 
   /**
    * @brief Register every genie class, start the editor event pump, then
@@ -171,6 +188,7 @@ class server : public wish::server {
  private:
   std::filesystem::path assets_dir_;
   std::filesystem::path processor_path_;
+  std::optional<genie::project> project_;
 
   // Factory hook: construct genie::context instead of wish::context.
   std::unique_ptr<bison::rmi::context> on_create_context(

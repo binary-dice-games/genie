@@ -976,6 +976,9 @@ bool editor_shell::save_scene(context& gs, const std::string& path) {
     std::error_code ec;
     std::filesystem::create_directories((gs.resource_dir / path).parent_path(), ec);
     gs.scene_manager->save(scene_name_, path);
+    // A project's scenes are source assets: keep assets/ in step.
+    if (gs.asset_manager)
+      gs.asset_manager->write_back_copy(path);
     scene_path_ = path;
     log_info(kLogScene, "saved scene " + path);
     return true;

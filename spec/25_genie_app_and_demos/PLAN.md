@@ -100,6 +100,13 @@ save write-back to the mapped source file. If wish has no sandbox-root hook,
 use `wish::context::adopt_persistent_resource_dir()` (wish already has it,
 so W2 is not needed). spec/05 updated.
 
+**Result:** done. The model lives in `src/server/project.*` (in
+`genie_core`) instead of `app/`, since `genie::server` takes one.
+`genie_project_tests`: manifest parsing/validation, `list_scenes()`,
+project-rooted session loading a scene with no upload, write-back of a saved
+scene with its `"copy"` meta, rejected write-backs, resources kept after the
+session ends.
+
 **Tests:** manifest good/missing key/wrong type/future format/missing
 startup scene; a session with a project loads a scene by its project path
 with no upload; saving a scene that maps to `assets/scenes/x.scene` writes
