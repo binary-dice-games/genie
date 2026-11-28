@@ -279,6 +279,7 @@ std::shared_ptr<wish::object_inspector> inspector_window::stamp_object_inspector
   // columns, descriptions as name tooltips instead of a panel per section.
   (*oi)["label_ratio"_key] = 0.4f;
   (*oi)["show_description_panel"_key] = false;
+  (*oi)["read_only"_key] = read_only_;
   auto& c = ctx();
   key_t id = rmi::shared::generate_id();
   c.put_object(id, dynamic_ptr{oi});
@@ -880,21 +881,25 @@ void inspector_window::refresh_from_selection(context& gs) {
     }
   }
 
+  // A locked layer's object (or the locked layer itself) shows read-only.
+  read_only_ = (obj && is_object_locked(gs, *selection)) || (selected_layer && selected_layer->locked());
+  const std::string locked_suffix = read_only_ ? "  |  locked" : "";
+
   // Header: icon + editable name + object menu, and a dim "Class | #id"
   // line below it (Unity's header row).
   (*title_ptr_)["visible"_key] = obj != nullptr;
-  (*add_ptr_)["visible"_key] = obj != nullptr;
+  (*add_ptr_)["visible"_key] = obj != nullptr && !read_only_;
   if (obj) {
     key_t obj_class = obj->as<key_t>(dynamic::CLASS);
     (*title_icon_ptr_)["src"_key] = object_icon(*obj);
     (*name_ptr_)["value"_key] = obj->get_as<std::string>("name"_key, std::string{});
     (*header_ptr_)["text"_key] =
-        class_display_name("genie"_key, obj_class) + "  |  #" + std::to_string(obj->id().id);
+        class_display_name("genie"_key, obj_class) + "  |  #" + std::to_string(obj->id().id) + locked_suffix;
     (*copy_id_ptr_)["copy_text"_key] = std::to_string(obj->id().id);
   } else if (asset_selection) {
     (*header_ptr_)["text"_key] = class_label(asset_selection->first) + "  |  " + asset_selection->second;
   } else if (selected_layer) {
-    (*header_ptr_)["text"_key] = "Layer  |  " + layer_name;
+    (*header_ptr_)["text"_key] = "Layer  |  " + layer_name + locked_suffix;
   } else {
     (*header_ptr_)["text"_key] = std::string{"No object selected."};
   }
@@ -1336,8 +1341,7 @@ void inspector_window::on_object_menu(context& gs, key_t widget_id) {
   if (widget_id == duplicate_id_) {
     auto cmd = std::make_unique<duplicate_object_command>(*selection, *loc);
     auto* raw = cmd.get();
-    gs.editor_manager->execute(gs, std::move(cmd));
-    if (raw->created_id().id)
+    if (gs.editor_manager->execute(gs, std::move(cmd)) && raw->created_id().id)
       gs.editor_manager->select(object_ref{selection->scene_name, raw->created_id()});
   } else if (widget_id == delete_id_) {
     gs.editor_manager->execute(

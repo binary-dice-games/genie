@@ -74,4 +74,18 @@ struct object_location {
  */
 std::optional<object_location> locate_object(context& ctx, const object_ref& ref);
 
+/**
+ * @brief Whether layer @p layer_key of scene @p scene_name is locked
+ *        (`layer::locked()`, spec/09_editor/DESIGN.md section 3, "Layer
+ *        visibility and lock"). False when the scene or layer is not loaded.
+ */
+bool is_layer_locked(context& ctx, bison::key_t scene_name, bison::key_t layer_key);
+
+/**
+ * @brief Whether @p ref's object lives in a locked layer. Uses the object's
+ *        owning-layer back-pointer, falling back to `locate_object()` when
+ *        it is not linked. False when the object is not found.
+ */
+bool is_object_locked(context& ctx, const object_ref& ref);
+
 } // namespace bdg::genie

@@ -86,7 +86,8 @@ json instantiate_prefab(tool_context& tc, const json& a) {
   auto cmd = std::make_unique<instantiate_prefab_command>(
       path, sc.key, layer, parent, a.value("name", std::string{}), pos);
   auto* raw = cmd.get();
-  tc.em.execute(tc.ctx, std::move(cmd));
+  if (!tc.em.execute(tc.ctx, std::move(cmd)))
+    throw tool_error("wrong_state", "the layer is locked; unlock it first");
   if (!raw->error().empty())
     throw tool_error("invalid_argument", raw->error());
   object_ref created{sc.key, raw->created_id()};
@@ -106,7 +107,8 @@ json create_prefab(tool_context& tc, const json& a) {
   auto cmd = std::make_unique<create_prefab_command>(
       ref, path, a.value("overwrite", false));
   auto* raw = cmd.get();
-  tc.em.execute(tc.ctx, std::move(cmd));
+  if (!tc.em.execute(tc.ctx, std::move(cmd)))
+    throw tool_error("wrong_state", "the layer is locked; unlock it first");
   if (!raw->error().empty())
     throw tool_error("invalid_argument", raw->error());
   return {{"prefab", path}, {"id", ref.object_id.id}};
@@ -123,13 +125,15 @@ json apply_or_revert(tool_context& tc, const json& a, bool apply) {
     auto cmd =
         std::make_unique<apply_prefab_command>(inst, prefab, ref, filter);
     auto* raw = cmd.get();
-    tc.em.execute(tc.ctx, std::move(cmd));
+    if (!tc.em.execute(tc.ctx, std::move(cmd)))
+    throw tool_error("wrong_state", "the layer is locked; unlock it first");
     count = raw->count();
     error = raw->error();
   } else {
     auto cmd = std::make_unique<revert_prefab_command>(inst, ref, filter);
     auto* raw = cmd.get();
-    tc.em.execute(tc.ctx, std::move(cmd));
+    if (!tc.em.execute(tc.ctx, std::move(cmd)))
+    throw tool_error("wrong_state", "the layer is locked; unlock it first");
     count = raw->count();
     error = raw->error();
   }
@@ -152,7 +156,8 @@ json unpack_prefab(tool_context& tc, const json& a) {
   auto cmd = std::make_unique<unpack_prefab_command>(
       ref, a.value("completely", false));
   auto* raw = cmd.get();
-  tc.em.execute(tc.ctx, std::move(cmd));
+  if (!tc.em.execute(tc.ctx, std::move(cmd)))
+    throw tool_error("wrong_state", "the layer is locked; unlock it first");
   if (!raw->error().empty())
     throw tool_error("invalid_argument", raw->error());
   return {{"id", ref.object_id.id}, {"unpacked", true}};

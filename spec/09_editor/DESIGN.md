@@ -339,6 +339,37 @@ expanded.
 `TreeNode` gained `clicked` with modifiers, `activated`, row-level
 drag/drop and a `ContextMenu` child (21_editor_ux §12, W1).
 
+### Layer visibility and lock
+
+Each layer row carries two icon buttons at its right end, via wish
+`TreeNode`'s `row_buttons` (Button children drawn on the node's own row,
+not as content): an eye toggling the layer's `"visible"` and a padlock
+toggling its `"locked"`. Each click is one undoable
+`set_layer_field_command`; the non-default state (hidden, locked) draws the
+button `checked`. Hiding a layer hides it in every render pass, from
+picking and from the viewport's component icons.
+
+`layer::"locked"` (serialized, default `false`, no effect on the running
+game) makes the layer and its whole subtree read-only in the editor. The
+rule is enforced in one place, `editor_manager::execute()`: every command
+answers `edits_locked_layer(ctx)` (create/remove/duplicate/reparent by
+their source and destination layers; component, field, method and prefab
+commands by their target's layer, via `is_object_locked()` in
+`scene_path.hpp`), and a command that would edit a locked layer is refused
+-- it never runs, never enters the undo stack, `execute()` returns `false`
+and logs a warning. `set_layer_field_command` exempts `"locked"` and
+`"visible"` so the row buttons keep working on a locked layer. Undo/redo of
+commands already on the stack is not checked: the history stays consistent
+and locking is itself an undoable step. MCP tools see a refusal as a
+`wrong_state` error, which aborts their group.
+
+The UI then avoids offering what would be refused: a locked layer's rows are
+neither drag sources nor drop targets and their context menus keep only
+Frame Selected; the Viewport neither picks its objects (a click falls
+through to an unlocked object behind) nor draws a gizmo for them; the
+Inspector shows them (and a locked layer) with `read_only`
+`object_inspector`s, no Add Component and "locked" in the header line.
+
 ### Multi-selection
 
 A node's `clicked` payload carries `ctrl`/`shift` booleans (captured by

@@ -45,7 +45,13 @@ editor_manager::editor_manager(dynamic&& base, scene_manager_ptr scene_mgr, even
 
 editor_manager::~editor_manager() = default;
 
-void editor_manager::execute(context& ctx, std::unique_ptr<editor_command> cmd) {
+bool editor_manager::execute(context& ctx, std::unique_ptr<editor_command> cmd) {
+  // A locked layer refuses every edit, whichever UI (or MCP tool) sent it
+  // (spec/09_editor/DESIGN.md section 3, "Layer visibility and lock").
+  if (cmd->edits_locked_layer(ctx)) {
+    log_warning(kLogEditor, "'" + cmd->description() + "' refused: the layer is locked (unlock it in the Hierarchy)");
+    return false;
+  }
   cmd->redo(ctx);
   ++*revision_.wlock();
   {
@@ -54,13 +60,14 @@ void editor_manager::execute(context& ctx, std::unique_ptr<editor_command> cmd) 
       (*grp)->add(std::move(cmd));
       if (event_manager_)
         event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
-      return;
+      return true;
     }
   }
   undo_stack_.wlock()->push_back(std::move(cmd));
   redo_stack_.wlock()->clear();
   if (event_manager_)
     event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+  return true;
 }
 
 bool editor_manager::begin_group(std::string label) {
