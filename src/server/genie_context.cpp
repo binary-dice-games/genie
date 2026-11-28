@@ -2,6 +2,7 @@
 /// @file genie_context.cpp
 /// @brief Implementation of genie::context.
 #include "src/server/genie_context.hpp"
+#include "src/logging/genie_log.hpp"
 
 namespace bdg::genie {
 
@@ -43,6 +44,17 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
     if (!prefabs)
       throw std::runtime_error("no prefab manager");
     return prefabs->make_instance(path);
+  };
+  std::weak_ptr<genie::editor_manager> weak_editor = editor_manager;
+  services.request_quit = [handler = on_quit_requested, weak_editor] {
+    if (auto em = weak_editor.lock(); em && em->ui_attached()) {
+      log_info(kLogScripting, "genie.app.quit() ignored while playing in the editor");
+      return;
+    }
+    if (handler)
+      handler();
+    else
+      log_info(kLogScripting, "genie.app.quit(): this application cannot quit");
   };
   script_manager = script_manager::instantiate(std::move(services));
   // A scene loaded after its prefabs changed is brought up to date on load

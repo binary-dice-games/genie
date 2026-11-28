@@ -1,0 +1,48 @@
+{
+  "action_maps": [
+    {
+      "name": "Player",
+      "actions": [
+        {"name": "Move", "kind": "axis2d", "deadzone": 0.2, "channels": ["player_move"],
+         "bindings": [
+           {"device": "keyboard", "control": "w", "axis_role": "negative_y"},
+           {"device": "keyboard", "control": "s", "axis_role": "positive_y"},
+           {"device": "keyboard", "control": "a", "axis_role": "negative_x"},
+           {"device": "keyboard", "control": "d", "axis_role": "positive_x"},
+           {"device": "keyboard", "control": "up", "axis_role": "negative_y"},
+           {"device": "keyboard", "control": "down", "axis_role": "positive_y"},
+           {"device": "keyboard", "control": "left", "axis_role": "negative_x"},
+           {"device": "keyboard", "control": "right", "axis_role": "positive_x"},
+           {"device": "gamepad", "control": "left_stick_x", "axis_role": "x"},
+           {"device": "gamepad", "control": "left_stick_y", "axis_role": "y"},
+           {"device": "gamepad", "control": "dpad_up", "axis_role": "negative_y"},
+           {"device": "gamepad", "control": "dpad_down", "axis_role": "positive_y"},
+           {"device": "gamepad", "control": "dpad_left", "axis_role": "negative_x"},
+           {"device": "gamepad", "control": "dpad_right", "axis_role": "positive_x"}
+         ]},
+        {"name": "Run", "kind": "button", "channels": ["player_run"],
+         "bindings": [{"device": "keyboard", "control": "left_shift"}, {"device": "gamepad", "control": "left_shoulder"}]},
+        {"name": "Action", "kind": "button", "channels": ["player_action"],
+         "bindings": [{"device": "keyboard", "control": "space"}, {"device": "keyboard", "control": "j"},
+                      {"device": "gamepad", "control": "button_south"}, {"device": "mouse", "control": "mouse_left"}]},
+        {"name": "Interact", "kind": "button", "channels": ["player_interact"],
+         "bindings": [{"device": "keyboard", "control": "e"}, {"device": "keyboard", "control": "enter"},
+                      {"device": "gamepad", "control": "button_west"}]},
+        {"name": "Next", "kind": "button", "channels": ["demo_next"],
+         "bindings": [{"device": "keyboard", "control": "tab"}, {"device": "keyboard", "control": "n"},
+                      {"device": "gamepad", "control": "right_shoulder"}]},
+        {"name": "Toggle", "kind": "button", "channels": ["demo_toggle"],
+         "bindings": [{"device": "keyboard", "control": "t"}, {"device": "gamepad", "control": "button_north"}]},
+        {"name": "Help", "kind": "button", "channels": ["demo_help"],
+         "bindings": [{"device": "keyboard", "control": "h"}, {"device": "gamepad", "control": "button_back"}]},
+        {"name": "Back", "kind": "button", "channels": ["demo_back"],
+         "bindings": [{"device": "keyboard", "control": "escape"}, {"device": "keyboard", "control": "backspace"},
+                      {"device": "gamepad", "control": "button_east"}]},
+        {"name": "Pinch", "kind": "gesture", "channels": ["demo_pinch"],
+         "bindings": [{"device": "gesture", "control": "pinch"}]},
+        {"name": "Pan", "kind": "gesture", "channels": ["demo_pan"],
+         "bindings": [{"device": "gesture", "control": "pan"}]}
+      ]
+    }
+  ]
+}

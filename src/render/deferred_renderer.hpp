@@ -10,9 +10,11 @@
 
 #include <imgui.h>
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <unordered_set>
 
 namespace bdg::genie {
 
@@ -138,6 +140,10 @@ struct gpu_pass_desc {
  * interface -- and the `sdl3_gpu_renderer` backend implementing it -- can
  * live entirely in genie's own tree.
  */
+/// @brief How a texture is sampled: bilinear (`Linear`, the default) or
+///        point-sampled (`Nearest`, for pixel art).
+enum class texture_filter : uint8_t { Linear, Nearest };
+
 class deferred_capable_renderer {
  public:
   virtual ~deferred_capable_renderer() = default;
@@ -221,6 +227,53 @@ class deferred_capable_renderer {
 
   /// @brief Releases @p tex. @p tex must not be used again after this call.
   virtual void destroy_dynamic_texture(gpu_dynamic_texture tex) = 0;
+
+  // ── Texture filtering ──────────────────────────────────────────────────
+
+  /**
+   * @brief Sets how @p tex is sampled wherever this renderer draws it:
+   *        `draw_gpu()`'s bound samplers and the forward path's ImGui draw
+   *        (which brackets such quads with ImGui's
+   *        `DrawCallback_SetSamplerNearest`/`Linear` callbacks). Textures
+   *        default to `texture_filter::Linear`. Pixel-art atlases
+   *        (`"filter": "nearest"` in their `.meta`,
+   *        spec/13_asset_toolchains/DESIGN.md) register `Nearest` here once
+   *        their page texture is resolved. Render thread only.
+   */
+  void set_texture_filter(ImTextureID tex, texture_filter filter) {
+    if (filter == texture_filter::Nearest)
+      nearest_textures_.insert(tex);
+    else
+      nearest_textures_.erase(tex);
+  }
+
+  /// @brief The filter registered for @p tex via `set_texture_filter()`
+  ///        (`Linear` if none). Render thread only.
+  texture_filter filter_of(ImTextureID tex) const {
+    return nearest_textures_.count(tex) ? texture_filter::Nearest : texture_filter::Linear;
+  }
+
+  // ── Application control (spec/26_genie_app_and_demos section 3.2) ───────
+
+  /// @brief Ask the render loop to stop, as closing the window does: the
+  ///        backend's `should_quit()` turns true. Any thread.
+  void request_close() { close_requested_.store(true, std::memory_order_release); }
+
+  /// @brief Whether `request_close()` was called. Any thread.
+  bool close_requested() const { return close_requested_.load(std::memory_order_acquire); }
+
+  /// @brief Frames this backend has finished (`end_frame()` calls) since
+  ///        construction -- what `--exit_after_frames` counts. Any thread.
+  uint64_t frames_presented() const { return frames_presented_.load(std::memory_order_acquire); }
+
+ protected:
+  /// @brief Backends call this once per `end_frame()`.
+  void count_presented_frame() { frames_presented_.fetch_add(1, std::memory_order_acq_rel); }
+
+ private:
+  std::atomic<bool> close_requested_{false};
+  std::atomic<uint64_t> frames_presented_{0};
+  std::unordered_set<ImTextureID> nearest_textures_;
 };
 
 } // namespace bdg::genie

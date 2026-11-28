@@ -1,4 +1,4 @@
-<img src="assets/textures/demo/Genie_color.png" alt="Genie" height="200"/>
+<img src="docs/images/genie_logo.png" alt="Genie" height="200"/>
 
 # genie
 
@@ -17,9 +17,7 @@ Iteration 1 (rendering) is implemented: a scene graph (objects, layers,
 components), an asset manager, a `Viewport` UI element, and a render
 pipeline that draws textured quads via the active renderer. `genie::server`
 extends its wish counterpart with genie's own session-scoped
-services (`asset_manager`, `scene_manager`, `event_manager`, ...), and the
-`genie` app's client (`app/demo_client.cpp`) uploads and loads a small demo
-scene over RMI so a manual run shows something.
+services (`asset_manager`, `scene_manager`, `event_manager`, ...).
 
 Iteration 2 adds an optional **deferred rendering** pipeline for the SDL3
 platform (`--renderer sdl3_gpu`, `GENIE_ENABLE_SDL3_GPU`): a `light_component`,
@@ -142,11 +140,9 @@ bakes it, and the new `genie_asset_processor` CLI tool (`src/toolchains/`,
 by a persisted timestamp/size signature over the `.meta` file and every
 source it references -- via a thread pool, and writes the result into
 `resources/`, unchanged from the engine's own point of view. CMake runs it
-automatically on every build (the `genie` app depends on a `genie_assets`
-target); it's equally runnable by hand. As a proof of concept, this
-replaces Iteration 11's manual `glslc` step: the `"shader"` toolchain now
-compiles `assets/shaders/demo_tint.frag.glsl` into
-`resources/shaders/demo_tint.frag.spv`/`demo_tint.shader.json` itself.
+automatically on every build (the `genie` app depends on a
+`genie_demo_assets` target); it's equally runnable by hand. The `"shader"`
+toolchain replaces Iteration 11's manual `glslc` step.
 
 Iteration 13 adds **texture atlases + draw-call batching**:
 a new `"texture_atlas"` toolchain packs a directory of per-image
@@ -279,8 +275,8 @@ step) mirroring the existing SPIR-V/GLSL ES 300 shader pairs. See
 
 Iteration 24 moves the `genie` app onto wish's client/server layout: a
 `genie::server` (renderer + engine state, editor event pump) and a
-`genie::client` (`app/demo_client.cpp`) over the in-memory transport. The
-client links no engine code: it builds the demo scene and its materials on
+`genie::client` over the in-memory transport. The
+client links no engine code: it builds scenes and materials on
 the server with RMI calls (`instantiate`/`set`/`call`, passing objects by
 their RMI id) and uploads only binary content. The embedded C ABI and its
 C++/Python bindings follow the same split, and `genie::standalone` is gone.
@@ -319,7 +315,7 @@ mouse wheel; **Create** menus are driven by JSON templates
 reorder by dragging onto a row's top/bottom edge; asset rebuilds run on a
 worker thread with a progress bar; a new `camera_component` (priority, size,
 background, gamma/exposure/filter) drives the **Game** panel and the
-`--game` player (`GameShell`: only the in-game view). See
+game-mode player (`GameShell`: only the in-game view). See
 [spec/21_editor_ux/DESIGN.md](spec/21_editor_ux/DESIGN.md) section 15.
 
 Iteration 29 adds **game scripting**: Unity-style Python scripts, run by a
@@ -350,6 +346,15 @@ game; `"screen_space"` layers ignore the camera. The editor grid, snapping,
 gizmo, picking and pan/zoom follow the active layer (selected in the
 Hierarchy). See [spec/25_camera_parallax/DESIGN.md](spec/25_camera_parallax/DESIGN.md).
 
+Iteration 32 makes `genie` a **data-driven application** (Unity/Godot
+style): it opens a *project* (`genie.project` + `assets/`) in editor or game
+mode, with flags for scene, renderer, resolution and more, and no content
+compiled in. The **demo project** (`projects/demo/`) ships an original
+pixel-art asset pack (normal and depth maps, audio, music, video) and a hub
+of demo scenes, one per engine system. See [docs/examples.md](docs/examples.md),
+[docs/demo_content.md](docs/demo_content.md) and
+[spec/26_genie_app_and_demos/DESIGN.md](spec/26_genie_app_and_demos/DESIGN.md).
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.
@@ -367,15 +372,17 @@ See [docs/building.md](docs/building.md) for prerequisites and CMake options.
 ## Quick Start
 
 The `genie` app is a `genie::server` and a `genie::client` in one
-process, connected through bison's in-memory transport -- the same layout
-as wish's own single-binary apps. The client builds the demo scene and
-editor UI purely with RMI calls:
+process, connected through bison's in-memory transport. With no arguments
+it opens the demo project's hub in the editor:
 
 ```sh
-./build/app/genie
+./build/app/genie                                   # editor, projects/demo
+./build/app/genie --mode=game                       # play the demo hub
+./build/app/genie --mode=game --scene=scenes/lighting.scene --renderer=sdl3_gl
+./build/app/genie --project=path/to/my_game         # any project
 ```
 
-See [docs/examples.md](docs/examples.md) for run instructions and flags.
+See [docs/examples.md](docs/examples.md) for every flag and exit code.
 
 ## Core Concepts
 
@@ -399,5 +406,6 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |
 | [docs/prefabs.md](docs/prefabs.md) | Prefabs: linked, overridable object templates (editor, scripts, RMI, MCP, file format). |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
+| [docs/demo_content.md](docs/demo_content.md) | The demo project's generated asset pack: conventions, regenerating, adding sprites. |
 | [docs/known-issues.md](docs/known-issues.md) | Confirmed but unresolved bugs, with reproduction notes. |
 | [spec/INDEX.md](spec/INDEX.md) | Index of project designs (`DESIGN.md`) and implementation plans (`PLAN.md`). |

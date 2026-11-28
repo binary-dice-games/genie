@@ -1,0 +1,76 @@
+# genie — Demo content
+
+The demo project (`projects/demo/`) ships an original asset pack: top-down
+pixel art with normal and depth maps, sound effects, ambient loops, music, a
+pixel font and a packed-channel video. Everything is **generated** by the
+deterministic Python scripts in `tools/demo_content/` and committed; builds
+never run them. Design: [spec/26_genie_app_and_demos/DESIGN.md](../spec/26_genie_app_and_demos/DESIGN.md)
+section 5.
+
+## Regenerating
+
+Needs Python 3 with `numpy`, `Pillow` and `fontTools` (font only), and the
+`ffmpeg` CLI (video only):
+
+```sh
+python3 tools/demo_content/generate.py                      # everything
+python3 tools/demo_content/generate.py --only art --atlas characters
+python3 tools/demo_content/generate.py --only audio
+python3 tools/demo_content/generate.py --check              # committed == regenerated?
+```
+
+`--check` (also a ctest case, skipped without the Python modules) leaves the
+video out: its bytes depend on the local ffmpeg build. After regenerating,
+`cmake --build build` (or the editor) rebakes `projects/demo/resources/`.
+
+Review sheets: `python3 tools/demo_content/contact_sheet.py <atlas> out.png`.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `assets/textures/<atlas>/` + `<atlas>.meta` | Source PNGs per atlas: `terrain`, `environment`, `characters`, `enemies`, `fx`, `items`, `ui` (`filter: nearest`, `padding: 2`). |
+| `assets/fonts/` | `GenieSpritePx.ttf` (pixel font, 10 px per em: use multiples of 10), Karla, Cousine. |
+| `assets/audio/sfx/`, `loops/`, `music/` | WAV, 22.05 kHz 16-bit; SFX and loops mono, music stereo. |
+| `assets/video/portal.mp4` | 4 s portal loop in the `Grid2x2` layout (colour, mask, normal, depth). |
+| `assets/scenes/` | Demo scenes (see [examples.md](examples.md)). |
+
+## Conventions
+
+- **Scale.** One world unit = one source pixel. Terrain tiles are 32×32,
+  ground chunks 512×512, characters 64×64 frames with the feet on row 60.
+  A camera `orthographic_size` of 180 with `pixel_snap` shows 640×360 world
+  units: 2× at 720p, 3× at 1080p.
+- **Names.** `<base>_<channel>[_<anim>_<frame>]` where `<anim>` is one
+  token `<action>-<direction>` (`hero_color_walk-down_03.png`); frames count
+  from 01. Every animated base also has a still image `<base>` for previews.
+  Directions are drawn explicitly (down/up/left/right); never mirror a
+  sprite at runtime -- its normal map would light the wrong side.
+- **Normals** (verified against the lighting shader): image axes, +x right,
+  +y **down**, +z toward larger depth (where lights sit); `rgb = n*0.5+0.5`;
+  transparent pixels are flat `(128,128,255)`.
+- **Depth.** `value / 255` is added to the object's pose depth; larger is
+  further back. Standing sprites ramp from 0 at their base row to the band
+  budget at the top (a character in front of a trunk also covers the
+  canopy); ground uses relief. Budgets: ground 0.05, world 0.10, fx/items/UI
+  0. Scenes place objects in the depth bands of DESIGN section 5.3.
+- **Emissive.** Glowing parts are separate sprites (flames, crystals, wisps,
+  UI): give their object `emissive` 1. Particles are always unlit.
+- **Lights.** A point light's pose depth is its height: 40-80 shows
+  normal-map relief on 32-128 px sprites. Directional lights need an
+  `elevation` (30-60) to light flat ground.
+
+## Adding a sprite
+
+1. Add a function to the atlas module in `tools/demo_content/sprites/`
+   drawing into a `pixelkit.Canvas` (domes, capsules, boxes, polygons,
+   lines; each takes a palette ramp and a shade, and gives the pixels an
+   analytic height the normal map is derived from).
+2. Save it from the module's `build()` with `Canvas.save()` (use
+   `frame_name()` for animation frames) and an appropriate depth mode.
+3. Regenerate the atlas, check the contact sheet, run
+   `ctest -R DemoContent` (channel sizes, normals, depth budgets, frame
+   numbering) and commit the PNGs.
+
+The palette is `tools/demo_content/palette.json` (written by the
+generator): 20 hue-shifted ramps of 6 shades.

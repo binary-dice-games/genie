@@ -277,6 +277,7 @@ void web_deferred_renderer::render_server_frame(const std::vector<bdg::wish::syn
 }
 
 void web_deferred_renderer::end_frame() {
+  count_presented_frame();
   ImGui::Render();
 
   const ImDrawData* draw_data = ImGui::GetDrawData();
@@ -348,7 +349,7 @@ void web_deferred_renderer::end_frame() {
 }
 
 bool web_deferred_renderer::should_quit() const {
-  return quit_.load(std::memory_order_acquire);
+  return quit_.load(std::memory_order_acquire) || close_requested();
 }
 
 void web_deferred_renderer::request_quit() {
@@ -530,8 +531,15 @@ void web_deferred_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* verte
 
   std::vector<uint32_t> texture_ids;
   texture_ids.reserve(textures.size());
-  for (ImTextureID t : textures)
-    texture_ids.push_back(static_cast<uint32_t>(t));
+  for (ImTextureID t : textures) {
+    uint32_t id = static_cast<uint32_t>(t);
+    // Bit 30 asks client.js to point-sample this texture (set_texture_filter(),
+    // web_gbuffer_protocol.hpp's kNearestTextureIdFlag). G-buffer ids (bit 31)
+    // are never registered Nearest.
+    if (filter_of(t) == texture_filter::Nearest)
+      id |= web_gbuffer_protocol::kNearestTextureIdFlag;
+    texture_ids.push_back(id);
+  }
 
   if (compiled->kind == pipeline_kind::geometry) {
     gbuffer_geometry_draw draw;

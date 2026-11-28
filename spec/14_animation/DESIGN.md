@@ -50,6 +50,9 @@ geometry (`"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`), the same way
 - `color4 color` (a single vector field, default `{1, 1, 1, 1}`) — tint
   applied over the current frame's texture, mirroring `material_asset`'s
   own tint field (`spec/03_assets/DESIGN.md`).
+- `"emissive"` (`float`, 0..1, default 0) — 0 lit, 1 drawn at full albedo
+  regardless of lighting (flames, glowing creatures), mirroring
+  `material_asset`'s own field.
 
 It resolves its own `atlas_asset` (`resolved_atlas()`, mirroring
 `material_asset::resolved_atlas()`) rather than going through a shared,

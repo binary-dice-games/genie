@@ -3,6 +3,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
@@ -20,6 +21,7 @@
 #include <context/context.hpp>
 
 #include <atomic>
+#include <cmath>
 #include <memory>
 
 using namespace bdg::bison;
@@ -981,4 +983,34 @@ TEST_F(SceneClassesTest, CoreSceneGraphCapabilitiesReachableViaGenericBisonDispa
   dynamic remove_subtree_params;
   remove_subtree_params["object"_key] = std::static_pointer_cast<dynamic>(parent);
   lyr_dyn.call("remove_subtree"_key, remove_subtree_params);
+}
+
+
+// ── camera_component::snap_to_pixels (spec/26_genie_app_and_demos G5) ──────
+
+TEST(CameraPixelSnap, ZoomRoundsDownToAnIntegerOfAtLeastOne) {
+  using cam = genie::camera_component;
+  EXPECT_FLOAT_EQ(cam::snap_to_pixels({0, 0}, 3.7f, 640, 360).zoom, 3.0f);
+  EXPECT_FLOAT_EQ(cam::snap_to_pixels({0, 0}, 2.0f, 640, 360).zoom, 2.0f);
+  EXPECT_FLOAT_EQ(cam::snap_to_pixels({0, 0}, 0.4f, 640, 360).zoom, 1.0f);
+  // A padded 712 px panel over 360 units is still 2x, not 1x.
+  EXPECT_FLOAT_EQ(cam::snap_to_pixels({0, 0}, 712.0f / 360.0f, 640, 712).zoom, 2.0f);
+}
+
+TEST(CameraPixelSnap, IntegerWorldCoordinatesLandOnIntegerScreenPixels) {
+  using cam = genie::camera_component;
+  for (float w : {640.0f, 641.0f}) {
+    for (float h : {360.0f, 361.0f}) {
+      auto v = cam::snap_to_pixels({10.37f, -4.81f}, 3.0f, w, h);
+      for (float world : {-5.0f, 0.0f, 12.0f}) {
+        float sx = (world - v.position.x) * v.zoom + w * 0.5f;
+        float sy = (world - v.position.y) * v.zoom + h * 0.5f;
+        EXPECT_NEAR(sx, std::round(sx), 1e-3f) << "w=" << w;
+        EXPECT_NEAR(sy, std::round(sy), 1e-3f) << "h=" << h;
+      }
+      // Moves by less than one screen pixel.
+      EXPECT_LE(std::abs(v.position.x - 10.37f) * v.zoom, 0.5f + 1e-4f);
+      EXPECT_LE(std::abs(v.position.y + 4.81f) * v.zoom, 0.5f + 1e-4f);
+    }
+  }
 }

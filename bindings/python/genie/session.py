@@ -244,6 +244,12 @@ class Session:
 
     # ── Generic object model ────────────────────────────────────────────────
 
+    @property
+    def resource_dir(self) -> str:
+        """The session's sandbox directory, which resource-relative paths
+        (``load_scene()``, ``save_scene()``, asset paths) resolve against."""
+        return self._lib.genie_resource_dir(self._handle).decode()
+
     def instantiate(self, klass_name: str, ns_name: str = "genie", params: Optional[dict] = None) -> GenieObject:
         """Instantiate a registered genie (or wish) class by name.
 

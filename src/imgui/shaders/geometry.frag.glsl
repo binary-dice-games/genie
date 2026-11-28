@@ -15,6 +15,7 @@
 
 layout(location = 0) in vec2 v_uv;
 layout(location = 1) in float v_base_depth;
+layout(location = 2) in float v_emissive;
 
 layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_normal;
@@ -39,7 +40,9 @@ void main() {
   float final_depth = v_base_depth + depth_offset;
 
   out_albedo = albedo;
-  out_normal = vec4(normal, 1.0);
+  // Alpha = 1 - emissive ("how lit"): the lighting pass mixes toward plain
+  // albedo as it drops. Material shaders writing 1.0 stay fully lit.
+  out_normal = vec4(normal, 1.0 - v_emissive);
   out_depth = vec4(final_depth, final_depth, final_depth, 1.0);
 
   gl_FragDepth = final_depth;

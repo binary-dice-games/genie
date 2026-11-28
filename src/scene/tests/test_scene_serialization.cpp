@@ -290,3 +290,34 @@ TEST_F(SceneSerializationTest, ObjectSubclassRoundTripsWithConcreteTypeAndFields
   EXPECT_EQ(loaded_gadget->get_as<std::string>("name"_key, std::string{}), "Gadget");
   EXPECT_EQ((*loaded_gadget)["charge"_key].as<int32_t>(), 42);
 }
+
+// ── Layer names (spec/26_genie_app_and_demos) ────────────────────────────────
+
+TEST(SceneSerializationLayerNames, LoadRegistersTheSavedLayerName) {
+  genie::register_engine_classes();
+  // A key never registered by name in this process (key_t{} hashes only).
+  const std::string readable = "LayerNameRoundTrip_7f3a";
+  const bdg::bison::key_t layer_key{readable};
+  ASSERT_FALSE(bdg::bison::lookup_registered_key_name(layer_key.id).has_value());
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["name"_key] = readable;
+  sc->add_layer(layer_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  auto dir = std::filesystem::temp_directory_path() / "genie_layer_name_round_trip";
+  std::filesystem::create_directories(dir);
+  sc->save("s.scene", dir);
+  auto loaded = genie::scene::load("s.scene", dir);
+  std::filesystem::remove_all(dir);
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_EQ(bdg::bison::lookup_registered_key_name(layer_key.id).value_or(""), readable);
+}
+
+TEST(SceneSerializationLayerNames, AddLayerRecordsARegisteredKeyName) {
+  genie::register_engine_classes();
+  bdg::bison::register_key_name(bdg::bison::hash("Foreground_c2d1"), "Foreground_c2d1");
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  sc->add_layer(bdg::bison::key_t{"Foreground_c2d1"}, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  EXPECT_EQ(lyr->get_as<std::string>("name"_key, ""), "Foreground_c2d1");
+}

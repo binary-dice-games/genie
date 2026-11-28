@@ -53,7 +53,7 @@ every session's `genie::context`; **`genie::client : public wish::client`**
 (`src/client/genie_client.hpp/.cpp`, target `genie_client`) holds the
 application logic and reaches the server only through RMI. The `genie` app
 runs both in one process over a `memory_server_transport`
-(`app/main.cpp` + `app/demo_client.cpp`), exactly like wish's own
+(`app/main.cpp` + `app/app_client.cpp`), exactly like wish's own
 single-binary examples; nothing in either half assumes that, so the same
 client works over a socket or pipe transport.
 
@@ -70,6 +70,26 @@ client works over a socket or pipe transport.
   a client instantiating a manager class gets the session's existing
   instance (the same special-casing wish applies to `file_service`/
   `style_service`); everything else goes to `wish::server`.
+
+**Projects.** `set_project(project, processor)` (before `start()`) runs every
+session on a `genie::project`'s files (`src/server/project.hpp`, the parsed
+`genie.project` manifest): `on_session_created()` first calls
+`wish::context::adopt_persistent_resource_dir(resources_dir)`, so the
+session's sandbox *is* the project's baked tree (kept on disk, nothing
+uploaded), and the asset manager's source directory is the project's
+`assets_dir`. `asset_manager::write_back_copy(path)` mirrors a saved baked
+file (EditorShell's scene save, `prefab_manager`'s prefab writes) into the
+source tree with a `"copy"` `.meta`, so editor saves survive a rebake. A
+server with no project keeps per-session temp sandboxes filled by
+`upload_file()`. See spec/26_genie_app_and_demos/DESIGN.md section 3.
+
+**App control.** `set_quit_handler(fn)` (before `start()`) is what a
+script's `genie.app.quit()` runs (the `genie` app passes the renderer's
+`request_close()`); the session context hands it to `script_services`
+wrapped so that quitting is ignored, with a log line, while an editor UI is
+attached. The C ABI's `genie_resource_dir()` returns a session's sandbox
+path, so a host can place files `genie_load_scene()` finds or collect what
+`genie_save_scene()` wrote.
 
 **MCP server.** `start_mcp()` (after `start()`) runs the Model Context
 Protocol server of `spec/22_mcp_server/DESIGN.md` on a localhost HTTP port
@@ -106,8 +126,8 @@ sandbox with `upload_file()` and loaded through `asset_manager.load`/
 manager proxy by friendly name. UI is built with wish templates
 (`register_template_from_json()`/`instantiate_template()`) and
 `instantiate()` of genie's editor windows -- the client keeps those
-proxies alive for as long as the UI should exist. `app/demo_client.cpp` is
-the reference example.
+proxies alive for as long as the UI should exist. `app/app_client.cpp` is
+the reference example (spec/26_genie_app_and_demos/DESIGN.md section 3.3).
 
 ## Object references over RMI (`src/scene/ref_param.hpp`)
 

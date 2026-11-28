@@ -146,6 +146,12 @@ class context : public wish::context {
   /// Session-scoped singleton: runs every `ScriptComponent` slot's
   /// sandboxed Python script -- see spec/23_scripting/DESIGN.md.
   script_manager_ptr script_manager;
+
+  /// @brief What `genie.app.quit()` does in this session (set by
+  ///        `genie::server` from `set_quit_handler()` before the managers
+  ///        attach). Scripts' quit requests are ignored while an editor UI
+  ///        is attached (play mode inside the editor).
+  std::function<void()> on_quit_requested;
   /// Prefabs (spec/24_prefabs): instantiate, sync, apply, revert.
   prefab_manager_ptr prefab_manager;
 

@@ -12,6 +12,7 @@
 
 namespace genie = bdg::genie;
 namespace bison = bdg::bison;
+using bdg::bison::operator""_key;
 
 namespace {
 
@@ -105,4 +106,49 @@ TEST(ConfigTest, ReadableConcurrentlyFromMultipleThreadsWithNoLocking) {
 
   EXPECT_EQ(mismatches.load(), 0);
   std::filesystem::remove(path);
+}
+
+// ── load_layers() (spec/26_genie_app_and_demos G7) ──────────────────────────
+
+namespace {
+
+bison::dynamic_ptr layer_from(const std::string& json) {
+  return bison::extensions::from_json(json);
+}
+
+} // namespace
+
+TEST(ConfigLayersTest, LaterLayerOverridesScalarsKeyByKey) {
+  genie::config::load_layers({layer_from(R"({"video": {"width": 800, "height": 600}, "render": {"fps": 30}})"),
+      layer_from(R"({"video": {"width": 1920}})")});
+  EXPECT_EQ(genie::config::get_as<int32_t>("video.width", 0), 1920);
+  EXPECT_EQ(genie::config::get_as<int32_t>("video.height", 0), 600);
+  EXPECT_EQ(genie::config::get_as<int32_t>("render.fps", 0), 30);
+}
+
+TEST(ConfigLayersTest, ArraysAndScalarsReplaceRatherThanMerge) {
+  genie::config::load_layers(
+      {layer_from(R"({"maps": ["a", "b"], "mode": {"x": 1}})"), layer_from(R"({"maps": ["c"], "mode": 5})")});
+  EXPECT_EQ(genie::config::get_as<int32_t>("mode", 0), 5);
+  // String arrays load as an indexed dynamic: the second layer's
+  // one-element array must replace, not merge into, the first's.
+  const auto* maps = genie::config::root().findField<bison::dynamic_ptr>("maps"_key);
+  ASSERT_TRUE(maps && *maps);
+  EXPECT_EQ((*maps)->get_as<std::string>(bison::key_t{0U}, ""), "c");
+  EXPECT_EQ((*maps)->findField<std::string>(bison::key_t{1U}), nullptr);
+}
+
+TEST(ConfigLayersTest, LayersAreNotModified) {
+  auto base = layer_from(R"({"video": {"width": 800}})");
+  genie::config::load_layers({base, layer_from(R"({"video": {"width": 1024, "height": 9}})")});
+  auto* video = base->findField<bison::dynamic_ptr>("video"_key);
+  ASSERT_TRUE(video && *video);
+  EXPECT_EQ((*video)->get_as<int32_t>("width"_key, 0), 800);
+  EXPECT_EQ((*video)->findField<int32_t>("height"_key), nullptr);
+}
+
+TEST(ConfigLayersTest, ReadFileOfMissingPathIsAnEmptyLayer) {
+  auto missing = genie::config::read_file("/definitely/not/here/genie.json");
+  genie::config::load_layers({layer_from(R"({"video": {"width": 640}})"), missing});
+  EXPECT_EQ(genie::config::get_as<int32_t>("video.width", 0), 640);
 }

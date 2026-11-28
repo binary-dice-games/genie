@@ -129,6 +129,10 @@ class animated_mesh_component : public component {
   }
   /// @brief Cached read of `"color"` via `color4_field_view`.
   color4 color() const;
+  /// @brief `"emissive"` in [0, 1] (see `material_asset::emissive()`).
+  float emissive() const {
+    return cached_field_or<float>(*this, emissive_field_, bison::key_t{"emissive"}, 0.0f);
+  }
 
  private:
   std::shared_ptr<atlas_asset> resolved_atlas_;
@@ -140,6 +144,7 @@ class animated_mesh_component : public component {
   mutable bison::field* iterations_field_ = nullptr;
   mutable bison::field* frame_rate_field_ = nullptr;
   mutable bison::field* color_field_ = nullptr;
+  mutable bison::field* emissive_field_ = nullptr;
 };
 
 /**

@@ -438,7 +438,7 @@ class editor_manager : public bison::dynamic {
   /// Open command group (see begin_group()); null when none is open.
   bison::synchronized<std::unique_ptr<group_command>> group_;
   bison::synchronized<bison::key_t> active_scene_;
-  bison::synchronized<bool> ui_attached_;
+  bison::synchronized<bool> ui_attached_{false}; // explicit: synchronized<bool>{} leaves it indeterminate
   /// Play-mode snapshots: (scene name, sandbox-relative file), and the undo
   /// stack depth when play() started.
   bison::synchronized<std::vector<std::pair<bison::key_t, std::string>>> play_snapshots_;

@@ -1,0 +1,11 @@
+{
+  "image": "textures/environment.atlas#well",
+  "color": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "shader_name": "",
+  "emissive": 0.0
+}

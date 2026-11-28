@@ -1,0 +1,74 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file app_client.hpp
+ * @brief The `genie` application's client half: opens a project's scene
+ *        and shows it in the editor workspace or the player, purely over
+ *        RMI (spec/26_genie_app_and_demos/DESIGN.md section 3.3).
+ */
+#pragma once
+
+#include "app/app_options.hpp"
+#include "src/client/genie_client.hpp"
+
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace bdg::genie::app {
+
+/// @brief What `app_client` opens.
+struct app_client_options {
+  /// Resource-relative scene file, e.g. `scenes/hub.scene`.
+  std::string scene_path;
+  app_mode mode = app_mode::editor;
+  /// Input action-map files to load and enable, in order.
+  std::vector<std::string> input_maps;
+};
+
+/**
+ * @brief A `genie::client` with no content of its own: everything it shows
+ *        comes from the project the server runs on.
+ *
+ * `setup()`:
+ *  1. `scene_manager.load(scene_path, <file stem>)`;
+ *  2. `input_manager.load_action_maps` + `enable_action_map` for every map
+ *     of every listed file;
+ *  3. instantiates `EditorShell` (with `"scene"` and `"scene_path"`, so Save
+ *     writes back to the file) or `GameShell` (with `"scene"`).
+ *
+ * `run()` (inherited) connects, calls `setup()`, prints
+ * `[genie] project ready`, then waits until @p should_quit returns true.
+ */
+class app_client : public genie::client {
+ public:
+  /// @brief Marker printed to stdout once the scene and shell are up.
+  static constexpr const char* kReadyMarker = "[genie] project ready";
+
+  template <typename Transport>
+  app_client(Transport transport, app_client_options options, std::function<bool()> should_quit)
+      : genie::client(std::move(transport)), options_(std::move(options)), should_quit_(std::move(should_quit)) {}
+
+  /**
+   * @brief Load the scene and input maps and instantiate the shell.
+   *
+   * Requires a connected client. Public so tests can drive it without the
+   * blocking wait in `on_session()`.
+   * @throws app_error `kExitSceneLoad` if the scene does not load;
+   *         `kExitError` if an input map or the shell fails.
+   */
+  void setup();
+
+  /// @brief Name the scene is registered under: the scene file's stem
+  ///        (`scenes/hub.scene` -> `hub`).
+  static std::string scene_name_for(const std::string& scene_path);
+
+ protected:
+  void on_session() override;
+
+ private:
+  app_client_options options_;
+  std::function<bool()> should_quit_;
+  std::vector<bison::rmi::proxy::dynamic> proxies_; // keeps the shell alive
+};
+
+} // namespace bdg::genie::app

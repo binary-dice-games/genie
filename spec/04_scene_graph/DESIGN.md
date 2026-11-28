@@ -52,7 +52,11 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     member, invalidated when `material_name` changes. See "Referencing
     assets from the scene tree" below.
   - **`light_component`** — a light source for the deferred rendering
-    pipeline. `key_t light_type` (`"Point"` or `"Directional"`), `color3
+    pipeline. `key_t light_type` (`"Point"`, `"Directional"` or
+    `"Ambient"` -- a flat `color * intensity` added to every lit pixel),
+    `float elevation` (degrees, Directional only: tilts the light out of the
+    scene plane so it also lights flat surfaces; 0 = purely horizontal),
+    `color3
     color` (a single vector field, default `{1, 1, 1}`; see
     `spec/02_math/DESIGN.md`'s note on adding a `color3` math type), `intensity`
     (`float`, default `1.0`), `range` (`float`, default `200.0`, meaningful
@@ -204,6 +208,10 @@ hot caller.
 - **`class layer : public bison::cloneable_dynamic<layer>`** — `"objects"`
   field (nested `object` children; objects within one layer render in no
   particular guaranteed order — only layers themselves are depth-sorted),
+  hidden `"name"` field (the readable name of the layer's key in its scene:
+  `scene::add_layer()` records it from bison's key-name registry and
+  `scene::load()` re-registers it, so a scene loaded in a fresh process
+  shows and addresses its layers by name),
   `"order"` field (`int32_t`, depth-sort key; layers render back-to-front by
   ascending `order`), `"visible"` field (`bool`), and the parallax fields
   `"camera_distance"` (`float`, default 1) and `"screen_space"` (`bool`) with

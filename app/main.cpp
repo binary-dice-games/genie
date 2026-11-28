@@ -1,16 +1,18 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file main.cpp
- * @brief genie app -- a genie::server and a genie::client in one process,
- *        connected through an in-memory bison RMI transport.
+ * @brief The `genie` application: opens a project and runs it in the
+ *        editor workspace or the player (spec/26_genie_app_and_demos/DESIGN.md
+ *        section 3).
  *
- * Same layout as wish's own single-binary apps (examples/common/
- * example_app.cpp): main() owns the server half -- the renderer, the engine
- * state, the editor event pump -- and runs the client half
- * (app/demo_client.hpp), which uploads the demo content and builds the demo
- * scene and editor UI purely over RMI, until the window closes.
+ * Same layout as wish's own single-binary apps: main() owns the server half
+ * -- renderer, engine state on the project's files, editor event pump --
+ * and runs the client half (app/app_client.hpp), which opens the scene and
+ * the shell purely over RMI, until the window closes. The app has no
+ * content of its own.
  */
-#include "app/demo_client.hpp"
+#include "app/app_client.hpp"
+#include "app/app_options.hpp"
 #include "src/config/config.hpp"
 #include "src/imgui/genie_theme.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
@@ -18,6 +20,7 @@
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/render/web_deferred_renderer.hpp"
 #include "src/server/genie_server.hpp"
+#include "src/server/project.hpp"
 
 #include "src/rmi/transport/memory_transport.hpp"
 
@@ -28,60 +31,27 @@
 #endif
 
 #include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <future>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
 
-#ifndef GENIE_RESOURCES_DIR
-#define GENIE_RESOURCES_DIR "resources"
+#ifndef GENIE_DEFAULT_PROJECT
+#define GENIE_DEFAULT_PROJECT ""
 #endif
-
 #ifndef GENIE_ASSET_PROCESSOR
 #define GENIE_ASSET_PROCESSOR ""
 #endif
-#ifndef GENIE_ASSETS_DIR
-#define GENIE_ASSETS_DIR ""
+#ifndef GENIE_VERSION_STRING
+#define GENIE_VERSION_STRING "0.0"
 #endif
-
-DEFINE_string(
-    assets_dir,
-    GENIE_ASSETS_DIR,
-    "Source-asset directory (with .meta files) the editor rewrites and rebakes when a "
-    "material is edited; empty edits the baked files directly");
-DEFINE_string(title, "Genie", "Window title");
-DEFINE_int32(width, 1280, "Initial window width in pixels");
-DEFINE_int32(height, 720, "Initial window height in pixels");
-DEFINE_int32(font_size, 16, "Font size in pixels");
-// Global read-only runtime config (src/config/config.hpp): --width/--height
-// above stay the effective defaults when this file doesn't set "video.width"/
-// "video.height" (or doesn't exist at all, the common case).
-DEFINE_string(config, "./genie.json", "Path to a JSON file of global runtime config parameters (e.g. { \"video\": { \"width\": 1920, \"height\": 1080 } })");
-// sdl3_gpu/web_deferred/sdl3_gl are genie's own renderers
-// (spec/01_core_architecture/DESIGN.md's "Architectural decisions" section) --
-// wish's forward-only sdl3/web renderers are no longer offered here
-// (spec/18_architecture_migration/PLAN.md step 2): genie targets its own
-// deferred-rendering backends exclusively. sdl3_gl is a desktop-OpenGL
-// alternative to sdl3_gpu for environments with no working Vulkan driver (e.g.
-// WSL without a passthrough driver) but a working OpenGL stack.
-#ifdef __EMSCRIPTEN__
-// The browser build only has sdl3_gl (GLES 3.0 / WebGL2 profile, see
-// spec/20_webassembly/DESIGN.md section 3).
-DEFINE_string(renderer, "sdl3_gl", "Rendering backend: sdl3_gl (the only one in the browser build)");
-#else
-DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu, sdl3_gl, or web_deferred (genie's own)");
-#endif
-// Separate from the RMI transport (in-memory here, so it has no address) --
-// this is the web renderer's own HTTP/WebSocket endpoint (see wish's
-// src/web/DESIGN.md), an unrelated concept.
-DEFINE_bool(game, false, "Run as the player: only the in-game view (GameShell), no editor panels");
-DEFINE_int32(web_port, 8080, "HTTP/WebSocket port for --renderer web_deferred");
-DEFINE_string(web_bind, "127.0.0.1", "Bind address for --renderer web_deferred (localhost-only by default)");
-// MCP server for AI agents (spec/22_mcp_server/DESIGN.md). Off unless a port is set.
-DEFINE_int32(mcp_port, 0, "Port of the MCP server (http://<mcp_bind>:<port>/mcp); 0 = off. Config key mcp.port");
-DEFINE_string(mcp_bind, "127.0.0.1", "Bind address of the MCP server (localhost-only by default)");
-DEFINE_string(mcp_token, "", "If set, MCP clients must send 'Authorization: Bearer <token>'. Config key mcp.token");
 
 namespace {
 
@@ -89,47 +59,141 @@ using bdg::bison::operator""_key;
 namespace bison = bdg::bison;
 namespace wish = bdg::wish;
 namespace genie = bdg::genie;
+namespace app = bdg::genie::app;
 
-// Selects the concrete renderer backend named by --renderer: throws if the
-// requested backend wasn't compiled into this binary or the value is
-// unrecognized. All three backends share the same render_fn_map construction
-// parameter, so the Viewport hookup itself is identical across them.
-// Per spec/18_architecture_migration/PLAN.md step 2, only genie's own
-// sdl3_gpu/sdl3_gl/web_deferred (deferred-rendering) backends are offered --
-// wish's forward-only sdl3/web renderers are no longer a supported runtime
-// option.
-std::unique_ptr<wish::renderer> make_renderer() {
+/// A renderer plus genie's control surface on it (frame count, close).
+struct renderer_pair {
+  std::unique_ptr<wish::renderer> renderer;
+  genie::deferred_capable_renderer* gpu = nullptr;
+};
+
+// Only genie's own deferred backends are offered
+// (spec/01_core_architecture/DESIGN.md's "Architectural decisions").
+renderer_pair make_renderer(const app::app_options& o, const std::string& title) {
   wish::render_fn_map render_fns{
       {"Viewport"_key.id, genie::render_viewport}, {"CurveEditor"_key.id, genie::render_curve_editor}};
-
-  if (FLAGS_renderer == "sdl3_gpu") {
+  renderer_pair out;
+  if (o.renderer == "sdl3_gpu") {
 #ifdef GENIE_SDL3_GPU_ENABLED
-    return std::make_unique<genie::sdl3_gpu_renderer>(
-        FLAGS_title.c_str(), FLAGS_width, FLAGS_height, FLAGS_font_size, render_fns);
-#else
-    throw std::runtime_error(
-        "--renderer=sdl3_gpu requested but this binary was built with GENIE_ENABLE_SDL3_GPU=OFF");
+    auto r = std::make_unique<genie::sdl3_gpu_renderer>(title.c_str(), o.width, o.height, o.font_size, render_fns);
+    r->set_window_options(o.fullscreen, o.vsync);
+    out.gpu = r.get();
+    out.renderer = std::move(r);
+    return out;
 #endif
-  }
-  if (FLAGS_renderer == "web_deferred") {
-#ifdef GENIE_WEB_DEFERRED_ENABLED
-    return std::make_unique<genie::web_deferred_renderer>(FLAGS_web_bind, FLAGS_web_port, FLAGS_font_size, render_fns);
-#else
-    throw std::runtime_error(
-        "--renderer=web_deferred requested but this binary was built with GENIE_ENABLE_WEB_DEFERRED=OFF");
-#endif
-  }
-  if (FLAGS_renderer == "sdl3_gl") {
+  } else if (o.renderer == "sdl3_gl") {
 #ifdef GENIE_SDL3_GL_ENABLED
-    return std::make_unique<genie::sdl3_gl_renderer>(
-        FLAGS_title.c_str(), FLAGS_width, FLAGS_height, FLAGS_font_size, render_fns);
-#else
-    throw std::runtime_error(
-        "--renderer=sdl3_gl requested but this binary was built with GENIE_ENABLE_SDL3_GL=OFF");
+    auto r = std::make_unique<genie::sdl3_gl_renderer>(title.c_str(), o.width, o.height, o.font_size, render_fns);
+    r->set_window_options(o.fullscreen, o.vsync);
+    out.gpu = r.get();
+    out.renderer = std::move(r);
+    return out;
+#endif
+  } else if (o.renderer == "web_deferred") {
+#ifdef GENIE_WEB_DEFERRED_ENABLED
+    auto r = std::make_unique<genie::web_deferred_renderer>(o.web_bind, o.web_port, o.font_size, render_fns);
+    out.gpu = r.get();
+    out.renderer = std::move(r);
+    return out;
 #endif
   }
-  throw std::runtime_error(
-      "unknown --renderer value '" + FLAGS_renderer + "' (expected sdl3_gpu, sdl3_gl, or web_deferred)");
+  throw app::app_error(app::kExitRenderer, "--renderer=" + o.renderer + " is not available in this build");
+}
+
+/// Bakes the project's stale assets with `genie_asset_processor` (out of
+/// process: the atlas toolchain's stb objects would collide with wish's).
+/// @return whether everything baked; true when there is nothing to bake.
+bool rebake(const genie::project& p) {
+  std::error_code ec;
+  if (!std::filesystem::is_directory(p.assets_dir, ec))
+    return true; // a project shipped pre-baked
+  const std::filesystem::path processor = GENIE_ASSET_PROCESSOR;
+  if (processor.empty() || !std::filesystem::exists(processor, ec)) {
+    std::cerr << "[genie] no genie_asset_processor in this build; opening the project as baked\n";
+    return true;
+  }
+  auto quote = [](const std::filesystem::path& path) { return "\"" + path.string() + "\""; };
+  const std::string cmd = quote(processor) + " --assets_dir=" + quote(p.assets_dir) +
+      " --output_dir=" + quote(p.resources_dir);
+  return std::system(cmd.c_str()) == 0;
+}
+
+void start_mcp(genie::server& server, const app::app_options& o) {
+  if (o.mcp_port == 0)
+    return;
+  genie::mcp::mcp_config cfg;
+  cfg.port = o.mcp_port;
+  cfg.bind = o.mcp_bind;
+  cfg.token = o.mcp_token;
+  cfg.allow_play_edits = genie::config::get_as<bool>("mcp.allow_play_edits", false);
+  try {
+    server.start_mcp(cfg);
+    std::cout << "[genie] MCP server at http://" << cfg.bind << ':' << server.mcp()->port() << "/mcp" << std::endl;
+  } catch (const std::exception& e) {
+    std::cerr << "[genie] MCP server not started: " << e.what() << "\n";
+  }
+}
+
+/// Everything up to (not including) starting the renderer: options,
+/// project, config layers, early-exit commands, rebake.
+struct prepared {
+  app::app_options options;
+  genie::project project;
+  std::string scene;
+  std::string title;
+  bool exit_now = false; ///< --list_scenes handled
+};
+
+prepared prepare(int argc, char** argv) {
+  gflags::SetUsageMessage("genie [--project=<dir>] [--mode=editor|game] [--scene=<path>] [options]");
+  // gflags' own --version prints this and exits.
+  gflags::SetVersionString(std::string(GENIE_VERSION_STRING) + " (project format " +
+      std::to_string(genie::kProjectFormat) + ")");
+  gflags::ParseCommandLineFlags(&argc, &argv, true);
+  const app::flag_map flags = app::collect_flags();
+
+  prepared out;
+  out.options = app::parse_app_options(flags);
+  for (const std::string& w : out.options.warnings)
+    std::fprintf(stderr, "[genie] warning: %s\n", w.c_str());
+  genie::set_log_echo_level(out.options.echo_level);
+
+  const std::string path =
+      app::resolve_project_path(out.options.project, std::filesystem::current_path().string(), GENIE_DEFAULT_PROJECT);
+  try {
+    out.project = genie::project::open(path);
+  } catch (const std::runtime_error& e) {
+    throw app::app_error(app::kExitBadOption, e.what());
+  }
+
+  // Project settings < --config file < explicit command-line flags.
+  genie::config::load_layers({out.project.settings, genie::config::read_file(out.options.config),
+      app::command_line_config_layer(flags)});
+  app::resolve_from_config(out.options);
+
+  if (out.options.list_scenes) {
+    for (const auto& s : out.project.list_scenes())
+      std::cout << s << "\n";
+    std::cout << std::flush;
+    out.exit_now = true;
+    return out;
+  }
+
+  if (out.options.rebake && !rebake(out.project) && out.options.mode == app::app_mode::game)
+    throw app::app_error(app::kExitError, "asset bake failed");
+
+  out.scene = out.options.scene.empty() ? out.project.startup_scene : out.options.scene;
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(out.project.resources_dir / out.scene, ec))
+    throw app::app_error(app::kExitSceneLoad,
+        "scene " + out.scene + " is not in " + out.project.resources_dir.generic_string() +
+            (out.options.rebake ? "" : " (bake the project first, or pass --rebake)"));
+  out.title = out.options.title.empty() ? out.project.name : out.options.title;
+  return out;
+}
+
+app::app_client_options client_options(const prepared& p) {
+  return app::app_client_options{p.scene, p.options.mode, p.project.input_maps};
 }
 
 #ifdef __EMSCRIPTEN__
@@ -149,124 +213,155 @@ struct browser_app {
 };
 
 void browser_frame(void* arg) {
-  auto* app = static_cast<browser_app*>(arg);
+  auto* a = static_cast<browser_app*>(arg);
   bool running = false;
   try {
-    running = app->server->run_frame();
+    running = a->server->run_frame();
   } catch (const std::exception& e) {
     std::cerr << "[genie] render error: " << e.what() << "\n";
   }
-  if (running && !app->client_done.load())
+  if (running && !a->client_done.load())
     return;
-  // Quit (window closed or the client gave up): stop on this thread, the
-  // renderer's, then let the client thread finish.
   emscripten_cancel_main_loop();
-  app->server->stop();
-  if (app->client_thread.joinable())
-    app->client_thread.join();
-  std::cout << "[genie] exited (" << app->rc.load() << ")" << std::endl;
+  a->server->stop();
+  if (a->client_thread.joinable())
+    a->client_thread.join();
+  std::cout << "[genie] exited (" << a->rc.load() << ")" << std::endl;
 }
 
-int run_in_browser() {
-  auto* app = new browser_app; // lives for the rest of the page
-  app->server = std::make_unique<genie::server>(app->transport, make_renderer());
+int run_in_browser(prepared p) {
+  auto* a = new browser_app; // lives for the rest of the page
+  auto rp = make_renderer(p.options, p.title);
+  auto* gpu = rp.gpu;
+  a->server = std::make_unique<genie::server>(a->transport, std::move(rp.renderer));
+  a->server->set_project(p.project);
+  a->server->set_quit_handler([gpu] { gpu->request_close(); });
   genie::register_genie_theme();
-  app->server->set_default_theme(genie::kGenieThemeName);
-  app->server->set_external_render_loop(true);
-  app->server->start(); // RMI accept loop + editor event pump; no render thread
+  a->server->set_default_theme(genie::kGenieThemeName);
+  a->server->set_external_render_loop(true);
+  a->server->start();
 
-  app->client_thread = std::thread([app] {
+  a->client_thread = std::thread([a, opts = client_options(p)] {
     try {
-      genie::app::demo_client client{
-          app->transport.connect(), GENIE_RESOURCES_DIR, [app] {
-            return app->server->should_quit();
-          }};
-      client.set_game_mode(FLAGS_game);
+      app::app_client client{a->transport.connect(), opts, [a] { return a->server->should_quit(); }};
       client.run();
+    } catch (const app::app_error& e) {
+      std::cerr << "[genie] " << e.what() << "\n";
+      a->rc.store(e.code());
     } catch (const std::exception& e) {
       std::cerr << "[genie] error: " << e.what() << "\n";
-      app->rc.store(1);
+      a->rc.store(app::kExitError);
     }
-    app->client_done.store(true);
+    a->client_done.store(true);
   });
-
-  // fps 0: paced by requestAnimationFrame. simulate_infinite_loop false:
-  // main() returns (EXIT_RUNTIME is off, so the runtime keeps running).
-  emscripten_set_main_loop_arg(browser_frame, app, 0, false);
+  emscripten_set_main_loop_arg(browser_frame, a, 0, false);
   return 0;
 }
 #endif
 
-} // namespace
-
-int main(int argc, char** argv) {
-  gflags::ParseCommandLineFlags(&argc, &argv, true);
-
-  // Loaded before any other thread starts (see config.hpp's threading
-  // contract). A "video.width"/"video.height" config value overrides
-  // --width/--height's own default, but an explicit --width/--height on the
-  // command line still wins over both (gflags has already parsed argv by
-  // this point, so is_default tells the two cases apart).
-  genie::config::load(FLAGS_config);
-  if (gflags::GetCommandLineFlagInfoOrDie("width").is_default)
-    FLAGS_width = genie::config::get_as<int32_t>("video.width", FLAGS_width);
-  if (gflags::GetCommandLineFlagInfoOrDie("height").is_default)
-    FLAGS_height = genie::config::get_as<int32_t>("video.height", FLAGS_height);
+int run(int argc, char** argv) {
+  prepared p = prepare(argc, argv);
+  if (p.exit_now)
+    return app::kExitOk;
 
 #ifdef __EMSCRIPTEN__
-  return run_in_browser();
+  return run_in_browser(std::move(p));
 #endif
 
-  if (FLAGS_renderer == "web_deferred")
-    std::cout << "[genie] open http://" << FLAGS_web_bind << ':' << FLAGS_web_port << " in a browser\n"
-              << std::flush;
+  const app::app_options& o = p.options;
+  if (o.renderer == "web_deferred")
+    std::cout << "[genie] open http://" << o.web_bind << ':' << o.web_port << " in a browser" << std::endl;
 
-  // ── Server half: renderer + engine state ──
+  // ── Server half: renderer + engine state on the project's files ──
+  auto rp = make_renderer(o, p.title);
+  genie::deferred_capable_renderer* gpu = rp.gpu;
+  wish::renderer* renderer = rp.renderer.get();
   bison::rmi::transport::memory_server_transport transport;
-  genie::server server{transport, make_renderer()};
-  server.set_assets_dir(FLAGS_assets_dir, GENIE_ASSET_PROCESSOR);
-  // The editor's dark theme (spec/21_editor_ux/DESIGN.md section 10).
-  genie::register_genie_theme();
+  genie::server server{transport, std::move(rp.renderer)};
+  server.set_project(p.project, GENIE_ASSET_PROCESSOR);
+  server.set_quit_handler([gpu] { gpu->request_close(); });
+  genie::register_genie_theme(); // the editor's dark theme (spec/21_editor_ux section 10)
   server.set_default_theme(genie::kGenieThemeName);
-  server.start(); // render thread + RMI accept loop + editor event pump
-
-  // Optional MCP server: lets an AI agent inspect and edit the editor.
-  {
-    genie::mcp::mcp_config mcp_cfg;
-    mcp_cfg.port = gflags::GetCommandLineFlagInfoOrDie("mcp_port").is_default
-                       ? genie::config::get_as<int32_t>("mcp.port", FLAGS_mcp_port)
-                       : FLAGS_mcp_port;
-    mcp_cfg.bind = FLAGS_mcp_bind;
-    mcp_cfg.token = FLAGS_mcp_token.empty() ? genie::config::get_as<std::string>("mcp.token", std::string{})
-                                            : FLAGS_mcp_token;
-    mcp_cfg.allow_play_edits = genie::config::get_as<bool>("mcp.allow_play_edits", false);
-    if (mcp_cfg.port != 0) {
-      try {
-        server.start_mcp(mcp_cfg);
-        std::cout << "[genie] MCP server at http://" << mcp_cfg.bind << ':' << server.mcp()->port() << "/mcp\n"
-                  << std::flush;
-      } catch (const std::exception& e) {
-        std::cerr << "[genie] MCP server not started: " << e.what() << "\n";
-      }
-    }
-  }
-
-  // ── Client half: application logic, over the in-memory transport ──
-  // run() connects, builds the demo in on_session(), and returns once the
-  // window is closed.
-  int rc = 0;
   try {
-    genie::app::demo_client client{
-        transport.connect(), GENIE_RESOURCES_DIR, [&server] {
-          return server.should_quit();
-        }};
-    client.set_game_mode(FLAGS_game);
+    server.start(); // render thread + RMI accept loop + editor event pump
+  } catch (const std::exception& e) {
+    throw app::app_error(app::kExitRenderer, std::string("cannot start the renderer: ") + e.what());
+  }
+  start_mcp(server, o);
+
+  // --exit_after_frames counts frames the backend finished; an idle editor
+  // only draws on demand, so keep asking for frames while counting. The
+  // --screenshot is taken right there, while the session is still alive
+  // (after the client disconnects there is nothing left to draw).
+  const uint64_t target = static_cast<uint64_t>(o.exit_after_frames);
+  int rc = app::kExitOk;
+  bool screenshot_taken = o.screenshot.empty();
+  auto take_screenshot = [&] {
+    screenshot_taken = true;
+#ifdef WISH_AUTOMATION_ENABLED
+    auto* automation = renderer->as_automation_backend();
+    if (!automation) {
+      std::cerr << "[genie] --screenshot: this renderer has no screenshot support\n";
+      rc = app::kExitError;
+      return;
+    }
+    auto future = automation->capture_screenshot();
+    server.request_render();
+    if (future.wait_for(std::chrono::seconds{10}) != std::future_status::ready) {
+      std::cerr << "[genie] screenshot timed out\n";
+      rc = app::kExitError;
+      return;
+    }
+    auto png = future.get();
+    std::ofstream out{o.screenshot, std::ios::binary};
+    out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    std::cout << "[genie] screenshot " << o.screenshot << " (" << png.size() << " bytes)" << std::endl;
+#else
+    (void)renderer;
+    std::cerr << "[genie] --screenshot needs a build with WISH_ENABLE_AUTOMATION=ON\n";
+    rc = app::kExitBadOption;
+#endif
+  };
+  auto should_quit = [&] {
+    if (server.should_quit())
+      return true;
+    if (target == 0)
+      return false;
+    if (gpu->frames_presented() < target) {
+      server.request_render();
+      return false;
+    }
+    if (!screenshot_taken)
+      take_screenshot();
+    return true;
+  };
+
+  // ── Client half: opens the scene and the shell over RMI ──
+  try {
+    app::app_client client{transport.connect(), client_options(p), should_quit};
     client.run();
+  } catch (const app::app_error& e) {
+    std::cerr << "[genie] " << e.what() << "\n";
+    rc = e.code();
   } catch (const std::exception& e) {
     std::cerr << "[genie] error: " << e.what() << "\n";
-    rc = 1;
+    rc = app::kExitError;
   }
 
   server.stop();
   return rc;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  try {
+    return run(argc, argv);
+  } catch (const app::app_error& e) {
+    std::cerr << "[genie] " << e.what() << "\n";
+    return e.code();
+  } catch (const std::exception& e) {
+    std::cerr << "[genie] error: " << e.what() << "\n";
+    return app::kExitError;
+  }
 }

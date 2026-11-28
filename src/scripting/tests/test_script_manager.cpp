@@ -86,6 +86,7 @@ class ScriptManagerTest : public ::testing::Test {
     svc.physics = physics_;
     svc.resource_dir = res_;
     svc.make_prefab_instance = [p = prefabs_](const std::string& path) { return p->make_instance(path); };
+    svc.request_quit = [this] { ++quit_requests_; };
     scripts_ = genie::script_manager::instantiate(svc, limits);
   }
 
@@ -180,11 +181,26 @@ class ScriptManagerTest : public ::testing::Test {
   genie::script_manager_ptr scripts_;
   genie::scene_ptr scene_;
   std::shared_ptr<genie::layer> layer_;
+  int quit_requests_ = 0; ///< genie.app.quit() calls (script_services::request_quit)
 };
 
 } // namespace
 
 // ── Lifecycle (DESIGN 8.1) ───────────────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, AppQuitCallsTheQuitService) {
+  write("scripts/quit.py", R"(
+import genie
+from genie import Behaviour
+class Quitter(Behaviour):
+    def on_start(self):
+        genie.app.quit()
+)");
+  auto obj = add_object("Quitter", 0, 0, {"scripts/quit.py"});
+  frames(2);
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(quit_requests_, 1);
+}
 
 TEST_F(ScriptManagerTest, LifecycleOrder) {
   write("scripts/life.py", R"(

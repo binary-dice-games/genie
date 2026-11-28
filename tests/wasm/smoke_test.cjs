@@ -6,7 +6,7 @@
  *
  * Serves build-wasm/app/ with tools/wasm/serve.py (COOP/COEP headers),
  * opens genie.html in headless Chromium (WebGL2 via SwiftShader) and checks:
- *   1. the demo client reports "[genie] demo scene ready";
+ *   1. the app client reports "[genie] project ready";
  *   2. nothing aborted and no uncaught page error was raised;
  *   3. the canvas shows more than the clear colour (something rendered);
  *   4. input reaches the app: a click resumes Web Audio (an AudioContext is
@@ -28,7 +28,7 @@ const args = process.argv.slice(2);
 const shotIdx = args.indexOf('--screenshot');
 const screenshotPath = shotIdx >= 0 ? args.splice(shotIdx, 2)[1] : null;
 const appDir = path.resolve(args[0] || path.join(repoRoot, 'build-wasm', 'app'));
-const READY_LINE = '[genie] demo scene ready';
+const READY_LINE = '[genie] project ready';
 const READY_TIMEOUT_MS = 180000;
 
 function fail(msg) {

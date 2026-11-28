@@ -180,6 +180,19 @@ class asset_manager : public bison::dynamic {
   /// @return The source-asset directory, or an empty path if unset.
   const std::filesystem::path& source_dir() const { return source_dir_; }
 
+  /**
+   * @brief Mirror the baked file @p path (resource-relative) back into the
+   *        source directory as a `"copy"`-toolchain asset: copies it to
+   *        `<source_dir>/<path>` and, when missing, writes
+   *        `<source_dir>/<dir>/<stem>.meta` naming it -- so an editor save of
+   *        a scene or prefab survives the next rebake and is committed with
+   *        the project (spec/26_genie_app_and_demos/DESIGN.md section 3.4).
+   * @return `false` (and nothing written) when no source directory is set,
+   *         @p path escapes the sandbox or the baked file is missing; also
+   *         `false`, with an error logged, if a copy fails. Never throws.
+   */
+  bool write_back_copy(const std::string& path) const;
+
   /// @brief Path of the `genie_asset_processor` executable the editor runs
   ///        to rebuild assets (empty: rebuilding is unavailable).
   void set_processor_path(std::filesystem::path path) { processor_path_ = std::move(path); }

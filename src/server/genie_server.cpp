@@ -144,7 +144,19 @@ std::unique_ptr<bison::rmi::context> server::on_create_context(
   return std::make_unique<genie::context>(session_id);
 }
 
+void server::set_project(project p, std::filesystem::path processor) {
+  std::error_code ec;
+  std::filesystem::create_directories(p.resources_dir, ec);
+  set_assets_dir(p.assets_dir, std::move(processor));
+  project_ = std::move(p);
+}
+
 void server::on_session_created(wish::context& s) {
+  // A project's sessions work on its baked tree in place (set_project());
+  // before attach_managers(), which hands resource_dir to every manager.
+  if (project_)
+    s.adopt_persistent_resource_dir(project_->resources_dir);
+  static_cast<context&>(s).on_quit_requested = quit_handler_;
   // bison::rmi::server::client_worker has already inserted this session into
   // session_contexts() before firing on_session_created -- look up its own
   // sync_context_ptr the same way wish::server::on_create_object() does, so

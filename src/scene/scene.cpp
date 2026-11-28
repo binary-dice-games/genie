@@ -65,6 +65,10 @@ std::filesystem::path resolve_or_throw(const std::string& path, const std::files
 } // namespace
 
 void scene::add_layer(key_t name, dynamic_ptr child_layer) {
+  // Persist the key's readable name with the layer (scene::load() re-registers it).
+  if (child_layer && child_layer->get_as<std::string>("name"_key, std::string{}).empty())
+    if (auto readable = lookup_registered_key_name(name.id))
+      (*child_layer)["name"_key] = *readable;
   set_collection_entry(*this, "layers"_key, name, std::move(child_layer));
   refresh_layers_order();
 }
@@ -156,7 +160,13 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
   // link_objects() sets every root object's owning-layer back-pointer and
   // runs link_parents() on its subtree, so both world_transform() and
   // pose_component's dirty-tracking setters work immediately post-load.
-  loaded->for_each_layer_ordered([](key_t, layer& l) { l.link_objects(); });
+  loaded->for_each_layer_ordered([](key_t key, layer& l) {
+    l.link_objects();
+    // Layer keys are one-way hashes; the saved name makes them readable again.
+    auto readable = l.get_as<std::string>("name"_key, std::string{});
+    if (!readable.empty())
+      register_key_name(key.id, readable);
+  });
   loaded->reindex_objects();
 
   return loaded;

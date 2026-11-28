@@ -1,0 +1,124 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file app_options.hpp
+ * @brief The `genie` application's options: command-line flags, their
+ *        precedence over project settings and the `--config` file, and
+ *        validation (spec/26_genie_app_and_demos/DESIGN.md section 3.2).
+ *
+ * Flags are gflags (defined in app_options.cpp). Nothing else in the app
+ * reads `FLAGS_*`: `collect_flags()` snapshots them into a `flag_map`, and
+ * everything after that is plain, testable functions over it.
+ */
+#pragma once
+
+#include "src/bison/bison_object.hpp"
+#include "src/logging/genie_log.hpp"
+
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace bdg::genie::app {
+
+/// @name Process exit codes
+/// @{
+inline constexpr int kExitOk = 0;           ///< Normal shutdown.
+inline constexpr int kExitError = 1;        ///< Unexpected runtime error.
+inline constexpr int kExitBadOption = 2;    ///< Invalid option or project.
+inline constexpr int kExitSceneLoad = 3;    ///< The scene failed to load.
+inline constexpr int kExitRenderer = 4;     ///< Renderer unavailable or failed to start.
+/// @}
+
+/// @brief An error that ends the app with a specific exit code.
+class app_error : public std::runtime_error {
+ public:
+  app_error(int code, const std::string& message) : std::runtime_error(message), code_(code) {}
+  /// @brief One of the `kExit*` codes.
+  int code() const { return code_; }
+
+ private:
+  int code_;
+};
+
+/// @brief Editor workspace or player.
+enum class app_mode { editor, game };
+
+/// @brief One flag's value as text, and whether the command line set it.
+struct flag_value {
+  std::string value;
+  bool from_command_line = false;
+};
+
+/// @brief Flag name (without dashes) -> value.
+using flag_map = std::map<std::string, flag_value>;
+
+/// @brief Every option, after precedence and validation.
+struct app_options {
+  std::string project;            ///< `--project`; empty: resolve_project_path() decides.
+  app_mode mode = app_mode::editor;
+  std::string scene;              ///< `--scene`; empty: the project's startup scene.
+  std::string renderer;           ///< `--renderer`.
+  int32_t width = 1280;           ///< `--width` / `video.width`.
+  int32_t height = 720;           ///< `--height` / `video.height`.
+  bool fullscreen = false;        ///< `--fullscreen` / `video.fullscreen`.
+  bool vsync = false;             ///< `--vsync` / `video.vsync` (opt-in).
+  int32_t max_fps = 60;           ///< `--max_fps` / `render.fps`.
+  std::string title;              ///< `--title`; empty: the project's name.
+  log_level echo_level = log_level::warning; ///< `--log_level`.
+  bool mute = false;              ///< `--mute` / `audio.mute`.
+  bool rebake = true;             ///< `--rebake`; default: editor yes, game no.
+  int32_t exit_after_frames = 0;  ///< `--exit_after_frames` (0 = never).
+  std::string screenshot;         ///< `--screenshot` (needs exit_after_frames).
+  bool list_scenes = false;       ///< `--list_scenes`.
+  int32_t font_size = 16;         ///< `--font_size`.
+  std::string config = "./genie.json"; ///< `--config`.
+  int32_t web_port = 8080;        ///< `--web_port`.
+  std::string web_bind = "127.0.0.1"; ///< `--web_bind`.
+  int32_t mcp_port = 0;           ///< `--mcp_port` / `mcp.port`.
+  std::string mcp_bind = "127.0.0.1"; ///< `--mcp_bind`.
+  std::string mcp_token;          ///< `--mcp_token` / `mcp.token`.
+  std::vector<std::string> warnings; ///< Non-fatal notes for stderr (deprecated flags).
+};
+
+/// @brief Snapshot of every app flag gflags parsed (call after
+///        `gflags::ParseCommandLineFlags()`).
+flag_map collect_flags();
+
+/**
+ * @brief Build options from @p flags, validating every value.
+ *
+ * Config-backed options (width, height, ...) hold their flag value here;
+ * `resolve_from_config()` applies project settings and the config file
+ * once those are loaded. `--game` is a deprecated alias of `--mode=game`:
+ * it adds a note to `app_options::warnings`.
+ * @throws app_error (`kExitBadOption`) naming the flag and the bad value.
+ */
+app_options parse_app_options(const flag_map& flags);
+
+/**
+ * @brief The `genie::config` layer of every config-backed flag the command
+ *        line set explicitly (`--width=900` -> `{"video": {"width": 900}}`),
+ *        loaded above the project settings and the config file so the
+ *        command line wins. Flags left at their defaults are absent.
+ */
+bison::dynamic_ptr command_line_config_layer(const flag_map& flags);
+
+/**
+ * @brief Read every config-backed option from the loaded `genie::config`
+ *        (which already layers project settings, the config file and the
+ *        command line), falling back to @p options' current value, then
+ *        validate again.
+ * @throws app_error (`kExitBadOption`) for an invalid configured value.
+ */
+void resolve_from_config(app_options& options);
+
+/**
+ * @brief The project path to open: `--project` if set, else a
+ *        `genie.project` in @p working_dir, else @p fallback.
+ * @throws app_error (`kExitBadOption`) when none of them exists.
+ */
+std::string resolve_project_path(
+    const std::string& option, const std::string& working_dir, const std::string& fallback);
+
+} // namespace bdg::genie::app

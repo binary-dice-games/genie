@@ -138,6 +138,9 @@ def _setup_genie_signatures(lib: ctypes.CDLL) -> None:
     lib.genie_last_error.restype = ctypes.c_char_p
     lib.genie_last_error.argtypes = [SessionHandle]
 
+    lib.genie_resource_dir.restype = ctypes.c_char_p
+    lib.genie_resource_dir.argtypes = [SessionHandle]
+
     # ── Generic object model ────────────────────────────────────────────────
     lib.genie_instantiate.restype = ObjectHandle
     lib.genie_instantiate.argtypes = [SessionHandle, Hash, Hash, Handle]

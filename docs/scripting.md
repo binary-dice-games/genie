@@ -47,7 +47,7 @@ class Door(Behaviour):
    Script component's **Add Script** slot (add the component from **Add
    Component > Script**). From code, instantiate a `ScriptComponent` and call
    `add_slot(script="scripts/door.py")`.
-3. Press **Play** (or run `genie --game`). Scripts only run while the
+3. Press **Play** (or run `genie --mode=game`). Scripts only run while the
    simulation runs. Stop destroys every instance.
 
 An object can run several scripts: each is a slot of its one

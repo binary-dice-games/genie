@@ -100,7 +100,10 @@ sdl3_gpu_renderer::~sdl3_gpu_renderer() {
 
 void sdl3_gpu_renderer::setup() {
   SDL_Init(SDL_INIT_VIDEO);
-  window_ = SDL_CreateWindow(title_.c_str(), width_, height_, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+  SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  if (fullscreen_)
+    flags |= SDL_WINDOW_FULLSCREEN; // desktop-resolution fullscreen
+  window_ = SDL_CreateWindow(title_.c_str(), width_, height_, flags);
   if (!window_)
     throw std::runtime_error(std::string("sdl3_gpu_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
 
@@ -120,6 +123,11 @@ void sdl3_gpu_renderer::setup() {
   sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   sampler_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   default_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
+  // Point sampling for textures registered via set_texture_filter(Nearest)
+  // (pixel-art atlases, spec/13_asset_toolchains/DESIGN.md).
+  sampler_info.min_filter = SDL_GPU_FILTER_NEAREST;
+  sampler_info.mag_filter = SDL_GPU_FILTER_NEAREST;
+  nearest_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
 
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
@@ -131,8 +139,7 @@ void sdl3_gpu_renderer::setup() {
   // MoveFromTitleBarOnly keeps a click-drag over a Window's *body* -- e.g.
   // the Viewport's borderless scene image -- from also dragging the window
   // (ImGui's default without this flag), while a title-bar drag still moves
-  // it and edge-hover resize is unaffected either way (see
-  // app/demo_client.cpp's kDemoWindowTemplate comment).
+  // it and edge-hover resize is unaffected either way.
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
   // Editor convention (Godot/Unity): dragging a panel's tab docks it
   // without holding Shift (spec/21_editor_ux/DESIGN.md section 10).
@@ -149,6 +156,17 @@ void sdl3_gpu_renderer::setup() {
   // confirm the exact symbol against the real vendored imgui_impl_sdl3.h
   // once buildable and adjust this call if it differs.
   ImGui_ImplSDL3_InitForSDLGPU(window_);
+
+  // Vsync is opt-in (set_window_options()): without it, prefer a present
+  // mode that never blocks and let the render loop's fps cap pace frames.
+  if (!vsync_) {
+    for (SDL_GPUPresentMode mode : {SDL_GPU_PRESENTMODE_MAILBOX, SDL_GPU_PRESENTMODE_IMMEDIATE}) {
+      if (SDL_WindowSupportsGPUPresentMode(device_, window_, mode)) {
+        SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
+        break;
+      }
+    }
+  }
 
   swapchain_format_ = SDL_GetGPUSwapchainTextureFormat(device_, window_);
 
@@ -189,6 +207,9 @@ void sdl3_gpu_renderer::teardown() {
   if (default_sampler_)
     SDL_ReleaseGPUSampler(device_, default_sampler_);
   default_sampler_ = nullptr;
+  if (nearest_sampler_)
+    SDL_ReleaseGPUSampler(device_, nearest_sampler_);
+  nearest_sampler_ = nullptr;
 
   // Only when setup() got as far as creating the ImGui context (same guard
   // as sdl3_gl_renderer::teardown()): a setup() that threw earlier (e.g. no
@@ -210,7 +231,7 @@ void sdl3_gpu_renderer::teardown() {
 }
 
 bool sdl3_gpu_renderer::should_quit() const {
-  return quit_.load(std::memory_order_acquire);
+  return quit_.load(std::memory_order_acquire) || close_requested();
 }
 
 bool sdl3_gpu_renderer::poll_events() {
@@ -270,6 +291,7 @@ void sdl3_gpu_renderer::render_server_frame(const std::vector<bdg::wish::sync_co
 }
 
 void sdl3_gpu_renderer::end_frame() {
+  count_presented_frame();
   ImGui::Render();
   ImDrawData* draw_data = ImGui::GetDrawData();
 
@@ -676,7 +698,8 @@ void sdl3_gpu_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_da
     std::vector<SDL_GPUTextureSamplerBinding> samplers(textures.size());
     for (size_t i = 0; i < textures.size(); ++i) {
       samplers[i].texture = reinterpret_cast<SDL_GPUTexture*>(textures[i]);
-      samplers[i].sampler = default_sampler_;
+      samplers[i].sampler =
+          filter_of(textures[i]) == texture_filter::Nearest ? nearest_sampler_ : default_sampler_;
     }
     SDL_BindGPUFragmentSamplers(current_render_pass_, 0, samplers.data(), static_cast<Uint32>(samplers.size()));
   }

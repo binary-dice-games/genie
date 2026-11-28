@@ -1,0 +1,58 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file project.hpp
+ * @brief genie::project -- a game project on disk: a directory holding a
+ *        `genie.project` manifest, its source assets and its baked
+ *        resources (spec/26_genie_app_and_demos/DESIGN.md section 3.1).
+ */
+#pragma once
+
+#include "src/bison/bison_object.hpp"
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace bdg::genie {
+
+/// @brief Newest `genie.project` `"format"` this engine reads.
+inline constexpr int32_t kProjectFormat = 1;
+
+/// @brief File name of a project's manifest.
+inline constexpr const char* kProjectManifestName = "genie.project";
+
+/**
+ * @brief A parsed, validated `genie.project` manifest.
+ *
+ * Paths are absolute, resolved against the manifest's directory; scene and
+ * input-map paths stay resource-relative, as the managers load them.
+ */
+struct project {
+  std::filesystem::path root;          ///< Directory holding the manifest.
+  std::filesystem::path manifest;      ///< The manifest file itself.
+  std::string name;                    ///< `"name"`, default: the directory name.
+  std::string version = "0.0.0";       ///< `"version"`, informational.
+  int32_t format = kProjectFormat;     ///< `"format"`.
+  std::string startup_scene;           ///< `"startup_scene"`, resource-relative.
+  std::filesystem::path assets_dir;    ///< `"assets_dir"` (default `assets`).
+  std::filesystem::path resources_dir; ///< `"resources_dir"` (default `resources`).
+  std::vector<std::string> input_maps; ///< `"input_maps"`, resource-relative.
+  bison::dynamic_ptr settings;         ///< `"settings"`, a `genie::config` layer (never null).
+
+  /**
+   * @brief Read and validate a project.
+   * @param path  The project directory or its `genie.project` file.
+   * @throws std::runtime_error naming the file (and key, where one is at
+   *         fault) when the manifest is missing or not a JSON object, a
+   *         key has the wrong type, `"format"` is newer than
+   *         `kProjectFormat`, `"startup_scene"` is missing, or the startup
+   *         scene exists neither as a source asset nor as a baked resource.
+   */
+  static project open(const std::filesystem::path& path);
+
+  /// @brief Every `.scene` file of the project, resource-relative and
+  ///        sorted, gathered from both the source and the baked tree.
+  std::vector<std::string> list_scenes() const;
+};
+
+} // namespace bdg::genie

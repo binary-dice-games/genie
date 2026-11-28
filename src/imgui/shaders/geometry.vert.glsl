@@ -20,14 +20,16 @@
 // sdl3_gpu_renderer.cpp's pipeline creation to match.
 
 layout(location = 0) in vec2 in_position; // clip-space (NDC) x, y
-layout(location = 1) in vec3 in_uv_depth; // texture u, v, base depth
+layout(location = 1) in vec4 in_uv_depth; // texture u, v, base depth, emissive
 
 layout(location = 0) out vec2 v_uv;
 layout(location = 1) out float v_base_depth;
+layout(location = 2) out float v_emissive;
 
 void main() {
   v_uv = in_uv_depth.xy;
   v_base_depth = in_uv_depth.z;
+  v_emissive = in_uv_depth.w;
   // to_clip() (genie_ui_renderer.cpp) emits NDC with -1 = the screen's top
   // row. SDL_GPU's NDC is Y-up with a top-left texture origin, so negate Y:
   // render-target row v=0 is then the screen's top, the orientation the

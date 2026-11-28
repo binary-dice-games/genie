@@ -84,3 +84,19 @@ TEST_F(MaterialToolchainTest, MissingSourceRoleFails) {
   EXPECT_FALSE(toolchains::material_toolchain{}.process(input, outputs, err));
   EXPECT_FALSE(err.empty());
 }
+
+TEST_F(MaterialToolchainTest, EmissiveIsBakedAndDefaultsToZero) {
+  ASSERT_TRUE(bake(R"({"emissive": 0.25})")) << error;
+  EXPECT_FLOAT_EQ(extensions::from_json(baked_text())->get_as<float>("emissive"_key, -1.0f), 0.25f);
+  ASSERT_TRUE(bake(R"({"emissive": 1})")) << error; // JSON integer accepted
+  EXPECT_FLOAT_EQ(extensions::from_json(baked_text())->get_as<float>("emissive"_key, -1.0f), 1.0f);
+  ASSERT_TRUE(bake("{}")) << error;
+  EXPECT_FLOAT_EQ(extensions::from_json(baked_text())->get_as<float>("emissive"_key, -1.0f), 0.0f);
+}
+
+TEST_F(MaterialToolchainTest, RejectsOutOfRangeOrNonNumericEmissive) {
+  EXPECT_FALSE(bake(R"({"emissive": 1.5})"));
+  EXPECT_NE(error.find("emissive"), std::string::npos);
+  EXPECT_FALSE(bake(R"({"emissive": "bright"})"));
+  EXPECT_NE(error.find("emissive"), std::string::npos);
+}

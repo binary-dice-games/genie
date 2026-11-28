@@ -246,6 +246,15 @@ void register_layer() {
           // Inspector field (same as Object's "children").
           attr<Hidden>()});
   proto->addField(
+      "name"_rkey,
+      field{
+          std::string{},
+          attr<DisplayName>("Name"),
+          attr<Description>("Readable name of the layer's key in its scene, saved with the scene so a "
+                            "reloaded scene shows (and scripts can address) the layer by name."),
+          attr<Hidden>(),
+          attr<Category>("Layout")});
+  proto->addField(
       "order"_rkey,
       field{
           int32_t{0},

@@ -1083,6 +1083,9 @@ void prefab_manager::write_prefab(
           "genie::prefab_manager: cannot write '" + path + "'");
     out << text;
   }
+  // A project's prefabs are source assets: keep assets/ in step.
+  if (assets_)
+    assets_->write_back_copy(path);
   auto a = std::dynamic_pointer_cast<prefab_asset>(
       assets_->load_sync(path, "PrefabAsset"_key));
   if (a) {

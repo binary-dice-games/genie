@@ -83,7 +83,7 @@ code:
   `src/imgui/genie_ui_renderer.cpp` (`Viewport` fill mode),
   `src/server/genie_server.*` (icon extraction, theme),
   `src/server/genie_registry.cpp`, class registration of every component
-  and object class (`EditorIcon`, class `Category`), `app/demo_client.cpp`.
+  and object class (`EditorIcon`, class `Category`), `app/app_client.cpp`.
 - wish changes (§12), each proposed and approved before implementation.
 
 ## 2. Design goals
@@ -189,8 +189,9 @@ shell is a composition root, not a rewrite.
 
 ### 3.3 Client and app wiring
 
-`demo_client::build_ui()` registers no `GenieDockSpace`/`GenieDemoWindow`
-templates any more. It instantiates `EditorShell` with `"scene": "Demo"`.
+The app's client (`app/app_client.cpp`) registers no dock or window
+templates. In editor mode it instantiates `EditorShell` with the loaded
+scene's name as `"scene"`; in game mode a `GameShell`.
 The scene's `Viewport` lives in the shell's Scene panel, so the client
 creates no UI of its own. `app/main.cpp`'s `__genie_dockspace` container
 (see `docs/known-issues.md`) is replaced by the shell's
@@ -640,8 +641,14 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
   overlays. Post-processing is limited to what a tint can express; real
   filters (bloom, vignette) would need new shader passes per backend. Camera
   rotation is not applied yet. EditorShell docks a "Game" panel with the
-  Scene view (dock layout version 3).
-- **GameShell.** `src/editor/game_shell.*`, `--game`: one full-window game
-  Viewport, no editor panels; the scene simulates from the first frame.
+  Scene view (dock layout version 3). `"pixel_snap"` (pixel art): the zoom
+  rounds down to an integer (at least 1) and the position snaps so integer
+  world coordinates land on integer screen pixels, odd viewport sizes
+  included (`camera_component::snap_to_pixels()`).
+- **GameShell.** `src/editor/game_shell.*`, `--mode=game`: one full-window
+  game Viewport, no editor panels and no tab bar (`ImGuiDockNodeFlags_NoTabBar`),
+  so the whole window height goes to the game; the scene simulates from the
+  first frame. EditorShell's `"scene_path"` field names the file the scene
+  came from, so File > Save writes back to it.
 
 - **Continuous redraw.** wish only draws while a session is dirty. `update_session()` keeps the session dirty while the simulation is `running` (play mode, `GameShell`), so viewports refresh without input; edit mode stays idle. The rate cap is `wish::server::set_max_fps()`, set from config `render.fps` (default 60).

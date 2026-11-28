@@ -20,6 +20,7 @@
 #include "src/bison/bison_object.hpp"
 
 #include <string>
+#include <vector>
 
 namespace bdg::genie::config {
 
@@ -50,6 +51,28 @@ void load(const std::string& path);
  * Safe to call from any thread with no locking, subject to `load()`'s
  * threading contract above.
  */
+/**
+ * @brief Read @p path as one config layer for `load_layers()`.
+ * @return The parsed JSON tree, or an empty tree if @p path doesn't exist.
+ * @throws std::exception if the file exists but isn't valid JSON (the same
+ *         contract as `load()`).
+ */
+bison::dynamic_ptr read_file(const std::string& path);
+
+/**
+ * @brief Replace the process-wide config tree with @p layers merged in
+ *        order, later layers overriding earlier ones key by key.
+ *
+ * Objects merge recursively (`{"video": {"width": 1}}` then
+ * `{"video": {"height": 2}}` gives both keys); any other value, arrays
+ * included, replaces the earlier one. The layers themselves are never
+ * modified. Same threading contract as `load()`: call once, before any
+ * other thread reads config. The `genie` app passes the project's
+ * `"settings"` then the `--config` file (spec/26_genie_app_and_demos/DESIGN.md
+ * section 3.3).
+ */
+void load_layers(const std::vector<bison::dynamic_ptr>& layers);
+
 const bison::dynamic& root();
 
 /**

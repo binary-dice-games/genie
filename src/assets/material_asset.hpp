@@ -78,8 +78,9 @@ class material_asset : public asset {
    * @brief Load this material's fields from a `.mat` JSON file.
    *
    * The file is a JSON object with any of `"image"` (atlas image reference,
-   * see `set_image()`), `"color"` (`[r, g, b, a]`, see `set_color()`) and
-   * `"shader_name"` (see `set_shader_name()`); a missing key keeps the
+   * see `set_image()`), `"color"` (`[r, g, b, a]`, see `set_color()`),
+   * `"shader_name"` (see `set_shader_name()`) and `"emissive"` (a number,
+   * clamped to [0, 1]); a missing key keeps the
    * field's default. This is how a client process authors materials: it
    * uploads `.mat` files into the session sandbox and `asset_manager::load()`s
    * them, since the in-process setters above aren't reachable over RMI.
@@ -94,7 +95,7 @@ class material_asset : public asset {
 
   /**
    * @brief Write this material to @p resolved_path as a `.mat` JSON file
-   *        (`"image"`, `"color"`, `"shader_name"`), the format
+   *        (`"image"`, `"color"`, `"shader_name"`, `"emissive"`), the format
    *        `load_contents()` reads back. Creates missing parent directories.
    *        Per-shader `"shader_params"`/`"shader_textures"` are not saved.
    * @return `false` if the file could not be written.
@@ -156,6 +157,10 @@ class material_asset : public asset {
   ///        every write goes through `write_lock()` -- see `asset`'s
   ///        "Thread safety" doc comment.
   void set_color(const color4& value);
+
+  /// @brief `"emissive"` in [0, 1]: 0 = lit, 1 = unlit full albedo
+  ///        (spec/07_rendering/DESIGN.md "Lighting pass").
+  float emissive() const { return get_as<float>(bison::key_t{"emissive"}, 0.0f); }
 
   /**
    * @brief The `atlas_asset` named by the part of `"image"` before `#`,

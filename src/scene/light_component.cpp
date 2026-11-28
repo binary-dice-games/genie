@@ -24,8 +24,9 @@ void register_light_component() {
       field{
           "Point"_key,
           attr<DisplayName>("Light Type"),
-          attr<Description>("\"Point\" (attenuated over \"range\") or \"Directional\" "
-                            "(direction derived from the owning object's world rotation)."),
+          attr<Description>("\"Point\" (attenuated over \"range\"), \"Directional\" "
+                            "(direction derived from the owning object's world rotation, tilted by "
+                            "\"elevation\") or \"Ambient\" (color * intensity added to every lit pixel)."),
           attr<Category>("Light")});
   proto->addField(
       "color"_rkey,
@@ -48,6 +49,15 @@ void register_light_component() {
           float{200.0f},
           attr<DisplayName>("Range"),
           attr<Description>("World-space attenuation radius. Meaningful only for \"Point\" lights."),
+          attr<Category>("Light")});
+  proto->addField(
+      "elevation"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Elevation"),
+          attr<Description>("Degrees the light tilts out of the scene plane toward the viewer side, "
+                            "\"Directional\" only: 0 lights only normal-mapped slopes, 90 lights flat "
+                            "surfaces fully, 30-60 suits sunlight or moonlight."),
           attr<Category>("Light")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Light Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));

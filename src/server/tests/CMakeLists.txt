@@ -1,3 +1,4 @@
 genie_add_test(genie_context_tests test_genie_context.cpp)
 genie_add_test(genie_server_tests test_genie_server.cpp)
 genie_add_test(genie_prefab_manager_tests test_prefab_manager.cpp)
+genie_add_test(genie_project_tests test_project.cpp)

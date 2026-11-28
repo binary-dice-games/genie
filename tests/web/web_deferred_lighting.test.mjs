@@ -2,15 +2,15 @@
 /**
  * @file web_deferred_lighting.test.mjs
  * @brief Regression test: web_deferred_renderer's deferred lighting pass
- *        lights the demo scene's quads nearest the light.
+ *        lights the demo project's lighting scene.
  *
  * The browser counterpart of tests/test_demo_lighting.cpp (which covers
- * sdl3_gl/sdl3_gpu): launches the `genie` app with `--renderer web_deferred`,
- * screenshots it in headless Chromium and samples the composited pixels. The
- * demo's point light sits at world (0, -220), the top of the screen, so the
- * top "Character" quad must come out lit and the bottom "BinaryDice" quad,
- * beyond the light's range, black (spec/07_rendering/DESIGN.md's
- * "Clip-space orientation").
+ * sdl3_gl/sdl3_gpu): launches the `genie` app in game mode on
+ * `scenes/lighting.scene` with `--renderer web_deferred`, screenshots it in
+ * headless Chromium and samples the composited pixels. Ground in a torch's
+ * light must be much brighter than an unlit corner of the night, and the
+ * emissive crystal must stay bright (spec/07_rendering/DESIGN.md's
+ * "Clip-space orientation": a flip would swap the sampled regions).
  *
  * Node + Playwright rather than Python's wish.automation.AutomationClient:
  * under this renderer's per-frame load the page's main thread rarely yields,
@@ -38,12 +38,10 @@ import zlib from 'node:zlib';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const GENIE = process.env.GENIE_APP || path.join(ROOT, 'build', 'app', 'genie');
 
-// The demo window's rect, from app/demo_client.cpp's kDemoWindowTemplate
-// (pos 20,110, 840x680). Its 800x600 Viewport fills it but for the title bar
-// and padding, so the window's center is within a few pixels of world (0, 0)
-// at the default camera.
-const CENTER_X = 20 + 840 / 2;
-const CENTER_Y = 110 + 680 / 2;
+// The game view fills the 1280x720 page; the scene's camera (size 180,
+// pixel snap) is centred on world (0, 0) at 2x.
+const sx = (wx) => Math.round(640 + wx * 2);
+const sy = (wy) => Math.round(360 + wy * 2);
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -91,6 +89,17 @@ function decodePng(buf) {
   return { width, height, channels, px };
 }
 
+/** Mean luminance over the box [x0, x1) x [y0, y1). */
+function meanLuma(img, x0, y0, x1, y1) {
+  let sum = 0, n = 0;
+  for (let y = y0; y < y1; ++y)
+    for (let x = x0; x < x1; ++x, ++n) {
+      const i = (y * img.width + x) * img.channels;
+      sum += 0.2126 * img.px[i] + 0.7152 * img.px[i + 1] + 0.0722 * img.px[i + 2];
+    }
+  return n ? sum / n : 0;
+}
+
 /** Brightest RGB channel within a (2r+1)^2 box centered on (cx, cy). */
 function brightest(img, cx, cy, r) {
   let best = 0;
@@ -126,13 +135,14 @@ async function waitForPort(port, timeoutMs) {
 
 // ── Test ─────────────────────────────────────────────────────────────────
 
-test('web_deferred: light at top lights top quad, not bottom quad',
+test('web_deferred: torches light the lighting scene, crystals glow',
     { skip: process.env.GENIE_WEB_AUTOMATION_TEST !== '1' && 'set GENIE_WEB_AUTOMATION_TEST=1 to run' },
     async () => {
       // Resolved from the working directory so a global/NODE_PATH install works.
       const { chromium } = createRequire(path.join(process.cwd(), 'noop.js'))('playwright');
       const port = await freePort();
-      const server = spawn(GENIE, ['--renderer', 'web_deferred', '--web_port', String(port)],
+      const server = spawn(GENIE, ['--renderer', 'web_deferred', '--web_port', String(port), '--mode=game',
+          '--scene=scenes/lighting.scene', '--rebake=false'],
           { env: { ...process.env, SDL_VIDEODRIVER: 'dummy', SDL_AUDIODRIVER: 'dummy' }, stdio: 'ignore' });
       let browser;
       try {
@@ -140,22 +150,24 @@ test('web_deferred: light at top lights top quad, not bottom quad',
         browser = await chromium.launch({
           args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
         });
-        const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+        const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
         await page.goto(`http://127.0.0.1:${port}`);
 
-        // Texture uploads stream in over a few frames: poll until the top
-        // quad has content, then judge that frame.
-        let top = 0, bottom = 0;
+        // Texture uploads stream in over a few frames: poll until the
+        // crystal has content, then judge that frame.
+        let torch = 0, corner = 0, crystal = 0;
         const deadline = Date.now() + 30000;
         for (;;) {
           const img = decodePng(await page.screenshot());
-          top = brightest(img, CENTER_X, CENTER_Y - 220, 20); // Character, (0, -220)
-          bottom = brightest(img, CENTER_X + 80, CENTER_Y + 80, 40); // BinaryDice, (80, 80)
-          if (top > 100 || Date.now() > deadline) break;
+          // Ground below the north-east torch (150, -40) vs a dark corner.
+          torch = meanLuma(img, sx(155), sy(-12), sx(175), sy(8));
+          corner = meanLuma(img, sx(250), sy(-120), sx(300), sy(-100));
+          crystal = brightest(img, sx(-260), sy(40), 12); // emissive, (-260, 40)
+          if ((crystal > 200 && torch > 1.8 * corner) || Date.now() > deadline) break;
           await page.waitForTimeout(500);
         }
-        assert.ok(top > 100, `top quad (next to the light) is not lit (max channel ${top})`);
-        assert.ok(bottom < 60, `bottom quad (out of the light's range) is lit (max channel ${bottom})`);
+        assert.ok(crystal > 200, `emissive crystal is not bright (max channel ${crystal})`);
+        assert.ok(torch > 1.8 * corner, `torch-lit ground (${torch}) is not brighter than the dark corner (${corner})`);
       } finally {
         if (browser) await browser.close();
         server.kill('SIGKILL');

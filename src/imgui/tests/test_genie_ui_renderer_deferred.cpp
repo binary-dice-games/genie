@@ -36,6 +36,7 @@
 #include <imgui.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -63,6 +64,7 @@ namespace {
 struct captured_geometry_vertex {
   float x, y;
   float u, v, depth;
+  float emissive;
 };
 
 // Mirrors genie_ui_renderer.cpp's `gpu_light_uniform`/`gpu_lighting_uniforms`
@@ -267,11 +269,12 @@ class RenderViewportDeferredTest : public ::testing::Test {
 // spanning the whole page) directly under gs.resource_dir -- mock_deferred_renderer
 // never touches disk for GPU texture handles, but atlas_asset::load_contents()
 // does real file I/O + JSON parsing, so this one file must actually exist.
-std::string write_test_atlas(const genie::context& gs, const std::string& rel_path, const std::string& image_name) {
+std::string write_test_atlas(const genie::context& gs, const std::string& rel_path, const std::string& image_name,
+    const std::string& filter = "linear") {
   auto full = gs.resource_dir / rel_path;
   std::filesystem::create_directories(full.parent_path());
   std::ofstream out(full, std::ios::trunc);
-  out << "{\"page_size\": 64, \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
+  out << "{\"page_size\": 64, \"filter\": \"" << filter << "\", \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
          "\"images\": [{\"name\": \""
       << image_name << "\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 64, \"h\": 64}]}";
   return rel_path;
@@ -296,8 +299,8 @@ void wait_for_atlas_loaded(genie::context& gs, const std::string& path) {
 // (10x10 mesh at world origin) but distinct pose depths, proving the
 // geometry pass carries each quad's own base depth -- plus one light-only
 // object (no mesh) at a known position/color/intensity/range.
-void build_test_scene(genie::context& gs) {
-  write_test_atlas(gs, "textures/test.atlas", "chair");
+void build_test_scene(genie::context& gs, const std::string& atlas_filter = "linear") {
+  write_test_atlas(gs, "textures/test.atlas", "chair", atlas_filter);
 
   auto mat = std::dynamic_pointer_cast<genie::material_asset>(
       gs.asset_manager->load("materials/test.mat", "MaterialAsset"_key));
@@ -703,6 +706,68 @@ TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTex
   sa.stop();
 }
 
+// ── Texture filtering (spec/26_genie_app_and_demos G1) ───────────────────────
+
+TEST_F(RenderViewportDeferredTest, NearestAtlasPagesAreRegisteredNearestForTheGeometryPass) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs, "nearest");
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  bool saw_geometry = false;
+  for (const auto& draw : renderer.draws) {
+    if (draw.pass_index != 0)
+      continue;
+    saw_geometry = true;
+    ASSERT_FALSE(draw.textures.empty());
+    EXPECT_EQ(renderer.filter_of(draw.textures[0]), genie::texture_filter::Nearest);
+  }
+  EXPECT_TRUE(saw_geometry);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, LinearAtlasPagesStayLinear) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 0 && !draw.textures.empty())
+      EXPECT_EQ(renderer.filter_of(draw.textures[0]), genie::texture_filter::Linear);
+  sa.stop();
+}
+
+TEST(DeferredCapableRendererFilter, SetAndResetTextureFilter) {
+  struct filter_only : genie::deferred_capable_renderer {
+    genie::gpu_target_group begin_gpu_pass(const genie::gpu_pass_desc&) override { return nullptr; }
+    void end_gpu_pass() override {}
+    genie::gpu_pipeline_id create_gpu_pipeline(const genie::gpu_pipeline_desc&) override { return nullptr; }
+    void draw_gpu(genie::gpu_pipeline_id, const void*, int, const uint16_t*, int, const std::vector<ImTextureID>&,
+        const void*, size_t) override {}
+    ImTextureID gpu_target_texture(genie::gpu_target_group, int) override { return ImTextureID{}; }
+    ImTextureID create_solid_texture(uint8_t, uint8_t, uint8_t, uint8_t) override { return ImTextureID{}; }
+    genie::gpu_dynamic_texture create_dynamic_texture(int, int) override { return nullptr; }
+    void update_dynamic_texture(genie::gpu_dynamic_texture, const uint8_t*) override {}
+    ImTextureID dynamic_texture_handle(genie::gpu_dynamic_texture) override { return ImTextureID{}; }
+    void destroy_dynamic_texture(genie::gpu_dynamic_texture) override {}
+  } r;
+  EXPECT_EQ(r.filter_of(ImTextureID{7}), genie::texture_filter::Linear);
+  r.set_texture_filter(ImTextureID{7}, genie::texture_filter::Nearest);
+  EXPECT_EQ(r.filter_of(ImTextureID{7}), genie::texture_filter::Nearest);
+  EXPECT_EQ(r.filter_of(ImTextureID{8}), genie::texture_filter::Linear);
+  r.set_texture_filter(ImTextureID{7}, genie::texture_filter::Linear);
+  EXPECT_EQ(r.filter_of(ImTextureID{7}), genie::texture_filter::Linear);
+}
+
 // ── Lighting pass uniforms ────────────────────────────────────────────────────
 
 TEST_F(RenderViewportDeferredTest, LightingPassUniformReflectsLightComponentColorIntensityRange) {
@@ -738,6 +803,101 @@ TEST_F(RenderViewportDeferredTest, LightingPassUniformReflectsLightComponentColo
   EXPECT_EQ(light.light_type, 0); // Point
 
   sa.stop();
+}
+
+// ── Ambient light, directional elevation, emissive (spec/26 G2/G3) ──────────
+
+namespace {
+
+/// Renders build_test_scene() after @p tweak edits its one LightComponent;
+/// returns the lighting pass's decoded uniforms.
+captured_lighting_uniforms render_with_light(
+    genie::context& gs, const std::function<void(genie::light_component&)>& tweak) {
+  build_test_scene(gs);
+  auto sc = gs.scene_manager->find("DeferredTestScene"_key);
+  EXPECT_NE(sc, nullptr);
+  sc->for_each_component<genie::light_component>(
+      "LightComponent"_key, [&](genie::layer&, genie::object&, genie::light_component& l) { tweak(l); });
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  ImGui::NewFrame();
+  ImGui::Begin("TestWindow", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+  genie::render_viewport(renderer, *vp, gs);
+  ImGui::End();
+  ImGui::EndFrame();
+  captured_lighting_uniforms uniforms{};
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 1 && draw.uniform_bytes.size() == sizeof(uniforms))
+      std::memcpy(&uniforms, draw.uniform_bytes.data(), sizeof(uniforms));
+  return uniforms;
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, AmbientLightPacksLightTypeTwo) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  auto u = render_with_light(*sa.ctx, [](genie::light_component& l) { l["light_type"_key] = "Ambient"_key; });
+  ASSERT_EQ(u.light_count, 1);
+  EXPECT_EQ(u.lights[0].light_type, 2);
+  EXPECT_NEAR(u.lights[0].intensity, 2.5f, 1e-4f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, DirectionalElevationTiltsTheLightTowardTheViewerSide) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  auto u = render_with_light(*sa.ctx, [](genie::light_component& l) {
+    l["light_type"_key] = "Directional"_key;
+    l["elevation"_key] = 30.0f;
+  });
+  ASSERT_EQ(u.light_count, 1);
+  const auto& light = u.lights[0];
+  EXPECT_EQ(light.light_type, 1);
+  EXPECT_NEAR(std::sqrt(light.dir_x * light.dir_x + light.dir_y * light.dir_y), std::cos(0.5235988f), 1e-4f);
+  EXPECT_NEAR(light._pad1, 0.5f, 1e-4f); // sin(30 degrees)
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, DirectionalWithoutElevationStaysHorizontal) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  auto u = render_with_light(*sa.ctx, [](genie::light_component& l) { l["light_type"_key] = "Directional"_key; });
+  const auto& light = u.lights[0];
+  EXPECT_NEAR(std::sqrt(light.dir_x * light.dir_x + light.dir_y * light.dir_y), 1.0f, 1e-4f);
+  EXPECT_FLOAT_EQ(light._pad1, 0.0f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, MaterialEmissiveReachesEveryGeometryVertex) {
+  for (float emissive : {0.0f, 0.75f}) {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    genie::context* gs = sa.ctx;
+    build_test_scene(*gs);
+    auto mat = gs->asset_manager->find("materials/test.mat", "MaterialAsset"_key);
+    ASSERT_NE(mat, nullptr);
+    (*mat)["emissive"_key] = emissive;
+
+    auto vp = make_deferred_viewport();
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+    size_t checked = 0;
+    for (const auto& draw : renderer.draws) {
+      if (draw.pass_index != 0)
+        continue;
+      std::vector<captured_geometry_vertex> verts(draw.vertex_bytes.size() / sizeof(captured_geometry_vertex));
+      std::memcpy(verts.data(), draw.vertex_bytes.data(), verts.size() * sizeof(captured_geometry_vertex));
+      for (const auto& v : verts) {
+        EXPECT_FLOAT_EQ(v.emissive, emissive);
+        ++checked;
+      }
+    }
+    EXPECT_GT(checked, 0u);
+    sa.stop();
+  }
 }
 
 // ── Per-material shader binding (spec/07_rendering/DESIGN.md) ───────────────

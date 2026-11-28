@@ -10,6 +10,7 @@
 #include <context/file_service.hpp>
 
 #include <chrono>
+#include <fstream>
 #include <future>
 #include <stdexcept>
 #include <utility>
@@ -220,6 +221,36 @@ std::filesystem::path asset_manager::file_path(const std::string& path) const {
   if (path.empty())
     return {};
   return wish::file_service::resolve_path(path, resource_dir_, /*allow_absolute=*/false);
+}
+
+bool asset_manager::write_back_copy(const std::string& path) const {
+  if (source_dir_.empty())
+    return false;
+  const auto baked = file_path(path);
+  std::error_code ec;
+  if (baked.empty() || !std::filesystem::is_regular_file(baked, ec))
+    return false;
+  const auto rel = std::filesystem::path{path}.lexically_normal();
+  if (rel.is_absolute() || (!rel.empty() && *rel.begin() == ".."))
+    return false;
+  const auto source = source_dir_ / rel;
+  std::filesystem::create_directories(source.parent_path(), ec);
+  std::filesystem::copy_file(baked, source, std::filesystem::copy_options::overwrite_existing, ec);
+  if (ec) {
+    log_error(kLogAssets, "cannot write source " + source.string() + ": " + ec.message());
+    return false;
+  }
+  const auto meta = source.parent_path() / (source.stem().string() + ".meta");
+  if (!std::filesystem::exists(meta, ec)) {
+    std::ofstream out(meta, std::ios::trunc);
+    out << "{\"toolchain\": \"copy\", \"sources\": [{\"role\": \"file\", \"path\": \""
+        << source.filename().generic_string() << "\"}]}\n";
+    if (!out) {
+      log_error(kLogAssets, "cannot write " + meta.string());
+      return false;
+    }
+  }
+  return true;
 }
 
 asset_ptr asset_manager::find(const std::string& name, key_t klass) const {

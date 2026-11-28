@@ -111,6 +111,15 @@ void register_animated_mesh_component() {
           attr<Description>("Tint, multiplied over the current frame's texture."),
           attr<Category>("Appearance"),
           attr<ColorField>()});
+  proto->addField(
+      "emissive"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Emissive"),
+          attr<Description>("0 = lit by the scene's lights, 1 = drawn at full albedo regardless of "
+                            "lighting (flames, glowing creatures); values between blend the two."),
+          attr<Range>(0.0, 1.0),
+          attr<Category>("Appearance")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animated Mesh Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Animation"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("animation"), 60));

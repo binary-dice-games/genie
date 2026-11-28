@@ -12,11 +12,7 @@
  * iterating on asset content.
  */
 #include "src/toolchains/asset_processor.hpp"
-#include "src/toolchains/font_toolchain.hpp"
-#include "src/toolchains/material_toolchain.hpp"
-#include "src/toolchains/script_toolchain.hpp"
-#include "src/toolchains/shader_toolchain.hpp"
-#include "src/toolchains/texture_atlas_toolchain.hpp"
+#include "src/toolchains/builtin_toolchains.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
 #include <gflags/gflags.h>
@@ -59,11 +55,7 @@ int main(int argc, char** argv) {
   namespace toolchains = bdg::genie::toolchains;
 
   toolchains::toolchain_registry registry;
-  toolchains::register_shader_toolchain(registry, FLAGS_glslc);
-  toolchains::register_texture_atlas_toolchain(registry);
-  toolchains::register_material_toolchain(registry);
-  toolchains::register_font_toolchain(registry);
-  toolchains::register_script_toolchain(registry);
+  toolchains::register_builtin_toolchains(registry, FLAGS_glslc);
 
   toolchains::asset_processor_options options;
   options.assets_dir = std::filesystem::absolute(FLAGS_assets_dir);

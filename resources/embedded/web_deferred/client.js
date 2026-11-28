@@ -66,6 +66,9 @@
   // web_deferred_renderer.cpp's gpu_target_texture()) rather than an
   // ordinary uploaded texture id (always small, from next_texture_id_).
   const GBUFFER_TEXTURE_ID_FLAG = 0x80000000;
+  // Bit 30 on a GEOMETRY_DRAW/PARTICLE_DRAW texture id requests point
+  // sampling (web_gbuffer_protocol.hpp's kNearestTextureIdFlag).
+  const NEAREST_TEXTURE_ID_FLAG = 0x40000000;
 
   // ImGuiKey enum values (see imgui.h) for the subset of keys this client
   // maps from DOM KeyboardEvent.code. Named keys start at 512
@@ -244,12 +247,14 @@
   const GEOMETRY_VERTEX_SHADER_SRC = `#version 300 es
     precision highp float;
     in vec2 aPos;
-    in vec3 aUVDepth;
+    in vec4 aUVDepth;
     out vec2 vUV;
     out float vBaseDepth;
+    out float vEmissive;
     void main() {
       vUV = aUVDepth.xy;
       vBaseDepth = aUVDepth.z;
+      vEmissive = aUVDepth.w;
       gl_Position = vec4(aPos, 0.0, 1.0);
     }`;
 
@@ -257,6 +262,7 @@
     precision highp float;
     in vec2 vUV;
     in float vBaseDepth;
+    in float vEmissive;
     uniform sampler2D uAlbedo;
     uniform sampler2D uNormal;
     uniform sampler2D uDepth;
@@ -270,7 +276,7 @@
       float depthOffset = texture(uDepth, vUV).r;
       float finalDepth = vBaseDepth + depthOffset;
       outAlbedo = albedo;
-      outNormal = vec4(normal, 1.0);
+      outNormal = vec4(normal, 1.0 - vEmissive);
       outDepth = vec4(finalDepth, finalDepth, finalDepth, 1.0);
       gl_FragDepth = finalDepth;
     }`;
@@ -291,6 +297,7 @@
     precision highp float;
     #define MAX_LIGHTS 16
     #define LIGHT_TYPE_DIRECTIONAL 1
+    #define LIGHT_TYPE_AMBIENT 2
     in vec2 vUV;
     out vec4 outColor;
     uniform sampler2D uAlbedo;
@@ -305,7 +312,9 @@
     uniform vec4 uLightRangeType[MAX_LIGHTS];
     void main() {
       vec4 albedo = texture(uAlbedo, vUV);
-      vec3 normal = normalize(texture(uNormal, vUV).xyz * 2.0 - 1.0);
+      vec4 normalSample = texture(uNormal, vUV);
+      vec3 normal = normalize(normalSample.xyz * 2.0 - 1.0);
+      float emissive = clamp(1.0 - normalSample.a, 0.0, 1.0);
       float depth = texture(uDepth, vUV).r;
       vec2 screenPx = vUV * uViewportSize;
       vec2 worldXY = uCamera.xy + (screenPx - uViewportSize * 0.5) / uCamera.z;
@@ -314,10 +323,14 @@
       for (int i = 0; i < MAX_LIGHTS; ++i) {
         if (i >= uLightCount) break;
         int lightType = int(uLightRangeType[i].y);
+        if (lightType == LIGHT_TYPE_AMBIENT) {
+          lit += uLightColorIntensity[i].rgb * uLightColorIntensity[i].a;
+          continue;
+        }
         vec3 lightDir;
         float attenuation = 1.0;
         if (lightType == LIGHT_TYPE_DIRECTIONAL) {
-          lightDir = -normalize(vec3(uLightDir[i].xy, 0.0));
+          lightDir = normalize(vec3(-uLightDir[i].xy, uLightDir[i].z));
         } else {
           vec3 toLight = uLightPos[i].xyz - fragPos;
           float dist = length(toLight);
@@ -328,7 +341,7 @@
         float ndotl = max(dot(normal, lightDir), 0.0);
         lit += uLightColorIntensity[i].rgb * uLightColorIntensity[i].a * ndotl * attenuation;
       }
-      outColor = vec4(albedo.rgb * lit, albedo.a);
+      outColor = vec4(mix(albedo.rgb * lit, albedo.rgb, emissive), albedo.a);
     }`;
 
   // Mirrors web_gbuffer_shaders.hpp's kParticleVertSrc/kParticleFragSrc.
@@ -442,11 +455,11 @@
       this.geomEbo = gl.createBuffer();
       gl.bindVertexArray(this.geomVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.geomVbo);
-      const STRIDE = 20; // gbuffer_geometry_vertex: x,y,u,v,depth (5 floats)
+      const STRIDE = 24; // gbuffer_geometry_vertex: x,y,u,v,depth,emissive (6 floats)
       gl.enableVertexAttribArray(this.geomLocPos);
       gl.vertexAttribPointer(this.geomLocPos, 2, gl.FLOAT, false, STRIDE, 0);
       gl.enableVertexAttribArray(this.geomLocUVDepth);
-      gl.vertexAttribPointer(this.geomLocUVDepth, 3, gl.FLOAT, false, STRIDE, 8);
+      gl.vertexAttribPointer(this.geomLocUVDepth, 4, gl.FLOAT, false, STRIDE, 8);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.geomEbo);
       gl.bindVertexArray(null);
     }
@@ -764,8 +777,7 @@
       const samplerLocs = [gl.TEXTURE0, gl.TEXTURE1, gl.TEXTURE2];
       for (let i = 0; i < 3 && i < draw.textureIds.length; ++i) {
         gl.activeTexture(samplerLocs[i]);
-        const entry = this.textures.get(draw.textureIds[i]) || this.whiteTexture;
-        gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+        this._bindFilteredTexture(i, draw.textureIds[i]);
       }
 
       gl.bindVertexArray(this.geomVao);
@@ -775,8 +787,29 @@
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, draw.idx, gl.DYNAMIC_DRAW);
       gl.drawElements(gl.TRIANGLES, draw.idxCount, gl.UNSIGNED_SHORT, 0);
       gl.bindVertexArray(null);
+      for (let i = 0; i < 3; ++i)
+        gl.bindSampler(i, null);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+
+    // Binds texture `id` (possibly tagged NEAREST_TEXTURE_ID_FLAG) on the
+    // active unit `unit`, with a point-sampling sampler object when tagged
+    // and none (the texture's own linear parameters) otherwise.
+    _bindFilteredTexture(unit, id) {
+      const gl = this.gl;
+      const nearest = (id & NEAREST_TEXTURE_ID_FLAG) !== 0 && (id & GBUFFER_TEXTURE_ID_FLAG) === 0;
+      const key = nearest ? (id & ~NEAREST_TEXTURE_ID_FLAG) >>> 0 : id;
+      const entry = this.textures.get(key) || this.whiteTexture;
+      gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+      if (nearest && !this.nearestSampler) {
+        this.nearestSampler = gl.createSampler();
+        gl.samplerParameteri(this.nearestSampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.samplerParameteri(this.nearestSampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.samplerParameteri(this.nearestSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.samplerParameteri(this.nearestSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      }
+      gl.bindSampler(unit, nearest ? this.nearestSampler : null);
     }
 
     // One LIGHTING_DRAW: the full-screen lighting pass, sampling the
@@ -859,8 +892,7 @@
       gl.useProgram(this.particleProgram);
       gl.uniform1i(this.particleLocAlbedo, 0);
       gl.activeTexture(gl.TEXTURE0);
-      const entry = this.textures.get(draw.textureIds[0]) || this.whiteTexture;
-      gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+      this._bindFilteredTexture(0, draw.textureIds[0]);
 
       gl.bindVertexArray(this.particleVao);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.particleVbo);
@@ -870,6 +902,7 @@
       gl.drawElements(gl.TRIANGLES, draw.idxCount, gl.UNSIGNED_SHORT, 0);
       gl.bindVertexArray(null);
 
+      gl.bindSampler(0, null);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, null);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
@@ -907,6 +940,7 @@
       pos[i * 4 + 2] = dv.getFloat32(base + 8, true);
       dir[i * 4 + 0] = dv.getFloat32(base + 16, true);
       dir[i * 4 + 1] = dv.getFloat32(base + 20, true);
+      dir[i * 4 + 2] = dv.getFloat32(base + 24, true); // sin(elevation), Directional
       colorIntensity[i * 4 + 0] = dv.getFloat32(base + 32, true);
       colorIntensity[i * 4 + 1] = dv.getFloat32(base + 36, true);
       colorIntensity[i * 4 + 2] = dv.getFloat32(base + 40, true);
@@ -997,8 +1031,8 @@
     const textureIds = [];
     for (let i = 0; i < texCount; ++i) { textureIds.push(view.getUint32(o, true)); o += 4; }
     const vtxCount = view.getUint32(o, true); o += 4;
-    const vtx = new Float32Array(view.buffer, view.byteOffset + o, vtxCount * 5);
-    o += vtxCount * 5 * 4;
+    const vtx = new Float32Array(view.buffer, view.byteOffset + o, vtxCount * 6);
+    o += vtxCount * 6 * 4;
     const idxCount = view.getUint32(o, true); o += 4;
     const idx = new Uint16Array(view.buffer, view.byteOffset + o, idxCount);
     return { groupId, width, height, textureIds, vtxCount, vtx, idxCount, idx };

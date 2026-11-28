@@ -9,6 +9,7 @@
 
 #include "src/math/field_vector_view.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -58,6 +59,11 @@ bool material_asset::load_contents(const std::filesystem::path& resolved_path) {
     (*this)["image"_key] = *image;
   if (const auto* shader = parsed->findField<std::string>("shader_name"_key))
     (*this)["shader_name"_key] = *shader;
+  // "emissive" may be written as a JSON integer (0/1) or float.
+  if (const auto* em = parsed->findField<float>("emissive"_key))
+    (*this)["emissive"_key] = std::clamp(*em, 0.0f, 1.0f);
+  else if (const auto* emi = parsed->findField<int32_t>("emissive"_key))
+    (*this)["emissive"_key] = std::clamp(static_cast<float>(*emi), 0.0f, 1.0f);
   if (!color.empty()) {
     color4_field_view tint{(*this)["color"_key]};
     tint = color4{color[0], color[1], color[2], color[3]};
@@ -81,11 +87,13 @@ bool material_asset::save_contents(const std::filesystem::path& resolved_path) {
 
   std::string image, shader;
   std::vector<float> color;
+  float emissive_value = 0.0f;
   {
     auto lk = read_lock();
     image = (*this)["image"_key].get_as<std::string>();
     shader = (*this)["shader_name"_key].get_as<std::string>();
     color = (*this)["color"_key].get_as<std::vector<float>>();
+    emissive_value = get_as<float>("emissive"_key, 0.0f);
   }
   if (color.size() != 4)
     color = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -93,7 +101,7 @@ bool material_asset::save_contents(const std::filesystem::path& resolved_path) {
   std::string text = "{\n  \"image\": " + quote(image) + ",\n  \"color\": [";
   for (size_t i = 0; i < color.size(); ++i)
     text += (i ? ", " : "") + std::to_string(color[i]);
-  text += "],\n  \"shader_name\": " + quote(shader) + "\n}\n";
+  text += "],\n  \"shader_name\": " + quote(shader) + ",\n  \"emissive\": " + std::to_string(emissive_value) + "\n}\n";
 
   std::error_code ec;
   std::filesystem::create_directories(resolved_path.parent_path(), ec);
@@ -276,6 +284,15 @@ void register_material_asset() {
           attr<Description>("Tint, multiplied over the texture."),
           attr<Category>("Appearance"),
           attr<ColorField>()});
+  proto->addField(
+      "emissive"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Emissive"),
+          attr<Description>("0 = lit by the scene's lights, 1 = drawn at full albedo regardless of lighting "
+                            "(HUD, flames, glowing crystals); values between blend the two."),
+          attr<Range>(0.0, 1.0),
+          attr<Category>("Appearance")});
   proto->addField(
       "shader_name"_rkey,
       field{

@@ -47,12 +47,14 @@ namespace bdg::genie::gl_gbuffer_shaders {
 // clip-space xy, location 1 = uv + this quad's pose_component base depth.
 inline constexpr std::string_view kGeometryVertSrc = R"GLSL(#version 330 core
 layout(location = 0) in vec2 in_position;
-layout(location = 1) in vec3 in_uv_depth;
+layout(location = 1) in vec4 in_uv_depth;
 out vec2 v_uv;
 out float v_base_depth;
+out float v_emissive;
 void main() {
   v_uv = in_uv_depth.xy;
   v_base_depth = in_uv_depth.z;
+  v_emissive = in_uv_depth.w;
   gl_Position = vec4(in_position, 0.0, 1.0);
 }
 )GLSL";
@@ -63,6 +65,7 @@ void main() {
 inline constexpr std::string_view kGeometryFragSrc = R"GLSL(#version 330 core
 in vec2 v_uv;
 in float v_base_depth;
+in float v_emissive;
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
 uniform sampler2D uDepth;
@@ -80,7 +83,7 @@ void main() {
   float depth_offset = texture(uDepth, v_uv).r;
   float final_depth = v_base_depth + depth_offset;
   out_albedo = albedo;
-  out_normal = vec4(normal, 1.0);
+  out_normal = vec4(normal, 1.0 - v_emissive); // alpha = 1 - emissive
   out_depth = vec4(final_depth, final_depth, final_depth, 1.0);
   gl_FragDepth = final_depth;
 }
@@ -110,6 +113,7 @@ inline constexpr std::string_view kLightingFragSrc = R"GLSL(#version 330 core
 #define MAX_LIGHTS 16
 #define LIGHT_TYPE_POINT 0
 #define LIGHT_TYPE_DIRECTIONAL 1
+#define LIGHT_TYPE_AMBIENT 2
 
 in vec2 v_uv;
 out vec4 out_color;
@@ -120,10 +124,10 @@ uniform sampler2D uDepth;
 
 struct GpuLight {
   vec4 pos;             // xyz = world pos (z = pose depth), w unused
-  vec4 dir;              // xy = direction (Directional only), zw unused
+  vec4 dir;              // xy = direction * cos(elevation), z = sin(elevation)
   vec4 color_intensity; // rgb = color, a = intensity
   float range;
-  int light_type;       // 0 = Point, 1 = Directional
+  int light_type;       // 0 = Point, 1 = Directional, 2 = Ambient
   vec2 _pad;
 };
 
@@ -136,7 +140,9 @@ layout(std140) uniform LightingUniforms {
 
 void main() {
   vec4 albedo = texture(uAlbedo, v_uv);
-  vec3 normal = normalize(texture(uNormal, v_uv).xyz * 2.0 - 1.0);
+  vec4 normal_sample = texture(uNormal, v_uv);
+  vec3 normal = normalize(normal_sample.xyz * 2.0 - 1.0);
+  float emissive = clamp(1.0 - normal_sample.a, 0.0, 1.0);
   float depth = texture(uDepth, v_uv).r;
 
   // Inverse of render_viewport_deferred()'s world -> screen mapping:
@@ -150,10 +156,15 @@ void main() {
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {
     GpuLight light = lights[i];
 
+    if (light.light_type == LIGHT_TYPE_AMBIENT) {
+      lit += light.color_intensity.rgb * light.color_intensity.a;
+      continue;
+    }
+
     vec3 light_dir;
     float attenuation = 1.0;
     if (light.light_type == LIGHT_TYPE_DIRECTIONAL) {
-      light_dir = -normalize(vec3(light.dir.xy, 0.0));
+      light_dir = normalize(vec3(-light.dir.xy, light.dir.z));
     } else {
       vec3 to_light = light.pos.xyz - frag_pos;
       float dist = length(to_light);
@@ -166,7 +177,7 @@ void main() {
     lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation;
   }
 
-  out_color = vec4(albedo.rgb * lit, albedo.a);
+  out_color = vec4(mix(albedo.rgb * lit, albedo.rgb, emissive), albedo.a);
 }
 )GLSL";
 

@@ -70,7 +70,7 @@ target_link_libraries(genie_script_vm PUBLIC genie_pocketpy)
 # named toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.
 # Deliberately independent of wish/genie_core -- it's linked into the
 # genie_asset_processor CLI tool (tools/asset_processor), which runs at build
-# time (see the top-level CMakeLists.txt's genie_assets target) and has no
+# time (see the top-level CMakeLists.txt's genie_demo_assets target) and has no
 # business pulling in SDL3/civetweb/box2d/miniaudio -- only bison, for parsing
 # .meta JSON the same way shader_asset.cpp already does.
 add_library(genie_toolchains STATIC
@@ -90,6 +90,10 @@ add_library(genie_toolchains STATIC
   toolchains/font_toolchain.cpp
   toolchains/script_toolchain.hpp
   toolchains/script_toolchain.cpp
+  toolchains/copy_toolchain.hpp
+  toolchains/copy_toolchain.cpp
+  toolchains/builtin_toolchains.hpp
+  toolchains/builtin_toolchains.cpp
   toolchains/texture_atlas_toolchain.hpp
   toolchains/texture_atlas_toolchain.cpp
   toolchains/stb_impl.cpp
@@ -147,6 +151,8 @@ add_library(genie_core STATIC
   server/scene_manager.cpp
   server/prefab_manager.hpp
   server/prefab_manager.cpp
+  server/project.hpp
+  server/project.cpp
   assets/asset.hpp
   assets/asset.cpp
   assets/prefab_asset.hpp

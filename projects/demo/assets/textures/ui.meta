@@ -1,0 +1,1 @@
+{"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "ui"}], "output_name": "ui", "page_size": 1024, "filter": "nearest", "padding": 2}

@@ -104,6 +104,19 @@ depth_offset` to the three color targets *and* that summed value as the
 real fragment depth output (`gl_FragDepth`) — the mechanism that makes
 overlapping quads interleave by actual depth instead of draw order.
 
+**Emissive.** Each geometry vertex carries `(x, y, u, v, base_depth,
+emissive)` — `emissive` from the `material_asset` or the
+`animated_mesh_component` (video: 0). The fragment shader writes the
+normal target's alpha as `1 - emissive`. Albedo alpha already carries
+transparency and custom material shaders fill every channel of the depth
+target with `final_depth`, so the normal alpha is the one free slot, and
+existing material shaders (which write 1.0) stay fully lit.
+
+**Conventions** (verified on `sdl3_gpu`, spec/26_genie_app_and_demos/DESIGN.md
+section 5.2): world +y points down the screen; normals use image axes (+x
+right, +y down, +z toward larger depth, where lights sit); a larger depth
+value is further back.
+
 **Known limit: no world-space near/far depth normalization.** Depth is
 written directly to `gl_FragDepth` with no remapping step; an
 out-of-`[0,1]` value clamps and can fail the depth test against the clear
@@ -122,7 +135,23 @@ alongside the camera's position/zoom/viewport size (so the lighting
 fragment shader can reconstruct each pixel's world XY from screen UV). A
 full-screen quad samples the geometry pass's three G-buffer textures plus
 this uniform buffer; the fragment shader sums each light's `N·L`-weighted,
-range-attenuated contribution.
+range-attenuated contribution. `light_type` 2 (`"Ambient"`) adds `color *
+intensity` unconditionally. A directional light's `dir.xy` is its direction
+times `cos(elevation)` and `dir.z = sin(elevation)`, so `light_dir =
+normalize(-dir.xy, dir.z)` (elevation 0 reproduces the old horizontal-only
+light). The output is `mix(albedo * lit, albedo, 1 - normal.a)` — emissive
+texels keep their albedo.
+
+**Texture filtering.** `deferred_capable_renderer::set_texture_filter(tex,
+Nearest)` marks a texture for point sampling; `resolve_atlas_page_texture()`
+registers every page of an atlas whose manifest says `"filter": "nearest"`.
+`sdl3_gpu_renderer::draw_gpu()` binds a second, nearest `SDL_GPUSampler` for
+such textures; `sdl3_gl_renderer::draw_gpu()` sets `GL_NEAREST` on the
+texture object at bind; `web_deferred_renderer` sets bit 30 of the texture id
+in `GEOMETRY_DRAW`/`PARTICLE_DRAW` (`kNearestTextureIdFlag`) and `client.js`
+binds a WebGL2 sampler object for it. The forward path brackets such quads
+with ImGui's `DrawCallback_SetSamplerNearest`/`Linear` callbacks when the
+ImGui backend provides them.
 
 **Composite**: `ImGui::ImageWithBg(lit_tex, ..., tint_col=(gamma,gamma,gamma,1))`
 — `"gamma"` applied as a flat per-channel brightness multiply (see

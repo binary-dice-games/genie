@@ -112,6 +112,10 @@ code the rest of the way to this target architecture.
   It exists specifically for code that has no `genie::context`/session in
   scope yet (e.g. renderer setup in `main()`), and for values that are
   process-wide by nature (video resolution) rather than per-session.
+  `load_layers()` merges several trees in order (later keys win, objects
+  merge recursively, arrays and scalars replace); the `genie` app layers a
+  project's `"settings"` under the `--config` file
+  (spec/26_genie_app_and_demos/DESIGN.md section 3.3).
 - **`genie::context`** (`src/server/genie_context.hpp/.cpp`, extends
   `wish::context`) — per-session game state: `scene_manager`, `asset_manager`,
   `event_manager`, and one manager per gameplay subsystem
@@ -130,7 +134,7 @@ code the rest of the way to this target architecture.
   `find_manager(name)` and `ref_proxy()` (wrap an object a method returned
   by reference). Object parameters/results over RMI follow
   `src/scene/ref_param.hpp`. The `genie` app (`app/main.cpp`,
-  `app/demo_client.cpp`) is one of each over `memory_transport`.
+  `app/app_client.cpp`) is one of each over `memory_transport`.
   `register_engine_classes()`
   (`src/server/genie_registry.hpp/.cpp`) registers every genie bison class
   into a `"genie"` namespace, kept separate from wish's `"wish"` namespace —

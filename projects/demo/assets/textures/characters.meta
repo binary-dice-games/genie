@@ -1,0 +1,1 @@
+{"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "characters"}], "output_name": "characters", "page_size": 4096, "filter": "nearest", "padding": 2}

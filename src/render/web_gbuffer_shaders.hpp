@@ -54,12 +54,14 @@ namespace bdg::genie::web_gbuffer_shaders {
 inline constexpr std::string_view kGeometryVertSrc = R"GLSL(#version 300 es
 precision highp float;
 in vec2 aPos;
-in vec3 aUVDepth;
+in vec4 aUVDepth;
 out vec2 vUV;
 out float vBaseDepth;
+out float vEmissive;
 void main() {
   vUV = aUVDepth.xy;
   vBaseDepth = aUVDepth.z;
+  vEmissive = aUVDepth.w;
   gl_Position = vec4(aPos, 0.0, 1.0);
 }
 )GLSL";
@@ -71,6 +73,7 @@ inline constexpr std::string_view kGeometryFragSrc = R"GLSL(#version 300 es
 precision highp float;
 in vec2 vUV;
 in float vBaseDepth;
+in float vEmissive;
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
 uniform sampler2D uDepth;
@@ -88,7 +91,7 @@ void main() {
   float depthOffset = texture(uDepth, vUV).r;
   float finalDepth = vBaseDepth + depthOffset;
   outAlbedo = albedo;
-  outNormal = vec4(normal, 1.0);
+  outNormal = vec4(normal, 1.0 - vEmissive);
   outDepth = vec4(finalDepth, finalDepth, finalDepth, 1.0);
   gl_FragDepth = finalDepth;
 }
@@ -126,6 +129,7 @@ precision highp float;
 #define MAX_LIGHTS 16
 #define LIGHT_TYPE_POINT 0
 #define LIGHT_TYPE_DIRECTIONAL 1
+#define LIGHT_TYPE_AMBIENT 2
 
 in vec2 vUV;
 out vec4 outColor;
@@ -144,7 +148,9 @@ uniform vec4 uLightRangeType[MAX_LIGHTS];      // x = range, y = type (as float)
 
 void main() {
   vec4 albedo = texture(uAlbedo, vUV);
-  vec3 normal = normalize(texture(uNormal, vUV).xyz * 2.0 - 1.0);
+  vec4 normalSample = texture(uNormal, vUV);
+  vec3 normal = normalize(normalSample.xyz * 2.0 - 1.0);
+  float emissive = clamp(1.0 - normalSample.a, 0.0, 1.0);
   float depth = texture(uDepth, vUV).r;
 
   // Inverse of render_viewport_deferred()'s world -> screen mapping:
@@ -159,10 +165,18 @@ void main() {
       break;
     int lightType = int(uLightRangeType[i].y);
 
+    if (lightType == LIGHT_TYPE_AMBIENT) {
+
+      lit += uLightColorIntensity[i].rgb * uLightColorIntensity[i].a;
+
+      continue;
+
+    }
+
     vec3 lightDir;
     float attenuation = 1.0;
     if (lightType == LIGHT_TYPE_DIRECTIONAL) {
-      lightDir = -normalize(vec3(uLightDir[i].xy, 0.0));
+      lightDir = normalize(vec3(-uLightDir[i].xy, uLightDir[i].z));
     } else {
       vec3 toLight = uLightPos[i].xyz - fragPos;
       float dist = length(toLight);
@@ -175,7 +189,7 @@ void main() {
     lit += uLightColorIntensity[i].rgb * uLightColorIntensity[i].a * ndotl * attenuation;
   }
 
-  outColor = vec4(albedo.rgb * lit, albedo.a);
+  outColor = vec4(mix(albedo.rgb * lit, albedo.rgb, emissive), albedo.a);
 }
 )GLSL";
 

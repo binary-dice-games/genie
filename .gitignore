@@ -9,20 +9,6 @@ __pycache__/
 # Runtime-generated files
 imgui.ini
 wish_logs/
-# Baked by genie_asset_processor (spec/13_asset_toolchains/DESIGN.md) from
-# assets/ -- not source.
-resources/shaders/*.spv
-resources/shaders/*.frag.es300
-resources/shaders/*.shader.json
-resources/.genie_asset_cache.json
-resources/materials/*.mat
-resources/fonts/
-resources/scripts/
-resources/textures/*.atlas
-resources/textures/*.albedo.*.png
-resources/textures/*.normal.*.png
-resources/textures/*.depth.*.png
-resources/textures/*.thumbnails/
 # .NET build artifacts
 bindings/csharp/obj/
 bindings/csharp/bin/
@@ -30,3 +16,5 @@ bindings/csharp/tests/obj/
 bindings/csharp/tests/bin/
 # Java build artifacts
 bindings/java/target/
+# Baked by genie_asset_processor from each project's assets/ (spec/26_genie_app_and_demos).
+projects/*/resources/

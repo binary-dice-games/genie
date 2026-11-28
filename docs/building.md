@@ -66,11 +66,12 @@ cmake --build build
 The `genie` app binary lands at `build/app/genie` (`build/app/genie.exe` on
 Windows).
 
-`cmake --build build` also bakes `assets/` into `resources/`
-(`spec/13_asset_toolchains/DESIGN.md`) via the `genie_assets` target, which
+`cmake --build build` also bakes the demo project
+(`projects/demo/assets` into `projects/demo/resources`,
+`spec/13_asset_toolchains/DESIGN.md`) via the `genie_demo_assets` target, which
 `genie` depends on -- no extra step needed, and cheap on an unchanged tree (the
-baker skips anything already up to date). The shader toolchain (its only
-toolchain so far, used to bake the checked-in demo shader) needs `glslc` on
+baker skips anything already up to date). The shader toolchain (used to bake
+the demo project's material shader) needs `glslc` on
 `PATH` -- the same prerequisite `GENIE_ENABLE_SDL3_GPU` already documents, but
 required *unconditionally* here, independent of that option:
 `genie_asset_processor` exits non-zero if any asset fails to bake, which fails
@@ -161,9 +162,10 @@ with Session(renderer="sdl3_gpu", title="genie automation demo") as s:
 Without a display, SDL3's offscreen video driver opens both backends
 (`sdl3_gpu` via Mesa's lavapipe Vulkan driver, `mesa-vulkan-drivers`):
 `SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy`. The same applies to
-`tests/test_demo_lighting.cpp`, a lighting regression test that renders the
-demo on both backends. Set `GENIE_DEMO_LIGHTING_SCREENSHOT_DIR=<dir>` to keep
-its screenshots. Its `web_deferred` counterpart is
+`tests/test_demo_lighting.cpp`, screenshot regression tests that render the
+demo project's lighting and sprites scenes on both backends, and to the
+`demo_scene_*` smoke tests. Set `GENIE_DEMO_SCREENSHOT_DIR=<dir>` to keep
+the screenshots. Its `web_deferred` counterpart is
 `GENIE_WEB_AUTOMATION_TEST=1 node --test tests/web/*.test.mjs`, which needs
 Node Playwright. The Python binding tests need `GENIE_LIB`/`BISON_LIB`
 pointing at `build/src/libgenie_client.so` and
@@ -267,7 +269,7 @@ Playwright smoke test (needs the `playwright` npm package with Chromium):
 node tests/wasm/smoke_test.cjs build-wasm/app
 ```
 
-It serves the bundle, waits for the demo scene, checks the canvas is not
+It serves the bundle, waits for the demo project's hub, checks the canvas is not
 blank, clicks and types into it, and fails on any abort or page error.
 
 **Not in the browser build:** video playback (no FFmpeg), the C ABI and

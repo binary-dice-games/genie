@@ -1746,6 +1746,14 @@ struct script_runtime::impl
       py_newnone(py_retval());
       return true;
     });
+    py_bindfunc(m, "quit", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(0);
+      impl* rt = current();
+      if (rt->svc.request_quit)
+        rt->svc.request_quit();
+      py_newnone(py_retval());
+      return true;
+    });
     py_bindfunc(m, "scene_names", [](int argc, py_StackRef argv) -> bool {
       PY_CHECK_ARGC(0);
       impl* rt = current();

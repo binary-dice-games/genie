@@ -574,6 +574,9 @@ dynamic editor_shell::on_set(const dynamic& patch) {
     register_key_name(hash(v->c_str()), *v);
     retarget_scene(static_cast<context&>(sess()), key_t{*v});
   }
+  // The file the scene came from: File > Save writes back to it.
+  if (auto* p = patch.findField<std::string>("scene_path"_key); p)
+    scene_path_ = *p;
   return patch;
 }
 
@@ -1012,6 +1015,9 @@ bool editor_shell::save_scene(context& gs, const std::string& path) {
     std::error_code ec;
     std::filesystem::create_directories((gs.resource_dir / path).parent_path(), ec);
     gs.scene_manager->save(scene_name_, path);
+    // A project's scenes are source assets: keep assets/ in step.
+    if (gs.asset_manager)
+      gs.asset_manager->write_back_copy(path);
     scene_path_ = path;
     log_info(kLogScene, "saved scene " + path);
     return true;
@@ -1114,6 +1120,14 @@ void register_editor_shell() {
           attr<DisplayName>("Scene"),
           attr<Description>("Name of the loaded scene the workspace edits (Scene view, Hierarchy, "
                             "Navigation)."),
+          attr<Category>("Content")});
+  proto->addField(
+      "scene_path"_rkey,
+      field{
+          std::string{},
+          attr<DisplayName>("Scene Path"),
+          attr<Description>("Resource-relative file the scene was loaded from; File > Save writes back "
+                            "to it (empty: Save asks for a path)."),
           attr<Category>("Content")});
   proto->addMethod(
       "__setter"_rkey,

@@ -94,20 +94,50 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests_dynamic" "${CMAKE_BINARY_DI
 # never genie_engine/gtest.
 add_subdirectory("${CMAKE_SOURCE_DIR}/tests/c_abi" "${CMAKE_BINARY_DIR}/tests/c_abi")
 
-# End-to-end: the genie app's client half (app/demo_client) against a
-# headless genie::server over memory_transport.
-if(TARGET genie_demo_client)
-  genie_add_test(test_genie_app test_genie_app.cpp)
-  target_link_libraries(test_genie_app PRIVATE genie_demo_client)
-  target_compile_definitions(test_genie_app PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
+# The genie application (spec/26_genie_app_and_demos): its options, its
+# client half against a headless server on a project, and the real binary.
+if(TARGET genie_app_options)
+  genie_add_test(test_app_options test_app_options.cpp)
+  target_link_libraries(test_app_options PRIVATE genie_app_options)
+  genie_add_test(test_app_client test_app_client.cpp)
+  target_link_libraries(test_app_client PRIVATE genie_app_client)
+endif()
+if(TARGET genie AND NOT EMSCRIPTEN)
+  # Exit codes need no window: they are checked before the renderer starts.
+  add_test(NAME genie_app_exit_code_bad_option
+      COMMAND ${CMAKE_COMMAND} -DEXPECTED=2 "-DCMD=$<TARGET_FILE:genie>;--mode=bogus"
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+  add_test(NAME genie_app_exit_code_missing_scene
+      COMMAND ${CMAKE_COMMAND} -DEXPECTED=3
+              "-DCMD=$<TARGET_FILE:genie>;--mode=game;--scene=scenes/none.scene"
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+  add_test(NAME genie_app_list_scenes
+      COMMAND ${CMAKE_COMMAND} -DEXPECTED=0 "-DCMD=$<TARGET_FILE:genie>;--list_scenes" -DOUTPUT_MATCH=scenes/hub.scene
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+  # Plays the demo hub for 30 frames in an offscreen window; exit code 4
+  # (no renderer in this environment) skips instead of failing.
+  add_test(NAME genie_app_runs_demo_hub_in_game_mode
+      COMMAND $<TARGET_FILE:genie> --mode=game --exit_after_frames=30)
+  set_tests_properties(genie_app_runs_demo_hub_in_game_mode PROPERTIES
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
+      SKIP_RETURN_CODE 4 TIMEOUT 120)
 endif()
 
-# Regression test: deferred lighting lights the demo's quads nearest the
-# light on every native SDL3 backend (skips without a GL context/GPU device).
-if(TARGET genie_demo_client)
-  genie_add_test(test_demo_lighting test_demo_lighting.cpp)
-  target_link_libraries(test_demo_lighting PRIVATE genie_demo_client stb_image)
-  target_include_directories(test_demo_lighting PRIVATE
-      ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/single_include)
-  target_compile_definitions(test_demo_lighting PRIVATE GENIE_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/resources")
+add_subdirectory("${CMAKE_SOURCE_DIR}/tests/demo_content" "${CMAKE_BINARY_DIR}/tests/demo_content")
+if(TARGET genie AND NOT EMSCRIPTEN)
+  add_subdirectory("${CMAKE_SOURCE_DIR}/tests/demo_scenes" "${CMAKE_BINARY_DIR}/tests/demo_scenes")
+endif()
+
+# Screenshot regression tests of the demo project (spec/26_genie_app_and_demos
+# DESIGN.md section 7): run the real genie app per native backend; a backend
+# this environment cannot open is skipped.
+if(TARGET genie AND NOT EMSCRIPTEN)
+  add_executable(test_demo_lighting test_demo_lighting.cpp)
+  target_include_directories(test_demo_lighting PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
+  target_link_libraries(test_demo_lighting PRIVATE gtest gtest_main stb_image)
+  target_compile_definitions(test_demo_lighting PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
+      GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
+  add_dependencies(test_demo_lighting genie)
+  gtest_discover_tests(test_demo_lighting PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  set_target_properties(test_demo_lighting PROPERTIES FOLDER tests)
 endif()

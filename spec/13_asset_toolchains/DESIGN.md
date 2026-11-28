@@ -216,28 +216,32 @@ the same field shape `shader_asset.cpp`'s `populate_params()`/
 is hand-written JSON text rather than routed through
 `bison::extensions::to_json()`.
 
-`resources/shaders/demo_tint.*` is this toolchain's worked example:
-`assets/shaders/demo_tint.frag.glsl` plus `assets/shaders/demo_tint.meta`
-produce the build-generated (`.gitignore`d), no-longer-committed
-`demo_tint.frag.spv`/`demo_tint.shader.json` pair that the `genie` app's
-client (`app/demo_client.cpp`) uploads into the session, unchanged.
+The demo project's `shaders/demo_tint.*` is this toolchain's worked example:
+`projects/demo/assets/shaders/demo_tint.frag.glsl` plus its `.meta` produce
+the build-generated (`.gitignore`d) `demo_tint.frag.spv`/`demo_tint.shader.json`
+pair that the lighting scene's statue material references.
 
 ## `material_toolchain` and `font_toolchain`
 
 `"material"` (`material_toolchain.hpp/.cpp`): source role `"material"`, a JSON
-`{ "image", "color": [r,g,b,a], "shader_name" }` (every key optional);
-validates types and that `color` is four finite numbers, and writes
+`{ "image", "color": [r,g,b,a], "shader_name", "emissive" }` (every key
+optional); validates types, that `color` is four finite numbers and that
+`emissive` is a number in [0, 1], and writes
 `<output_name>.mat` with defaults filled in (white, empty strings) -- the file
 `material_asset::load_contents()` reads. `"font"` (`font_toolchain.hpp/.cpp`):
 source role `"font"` (`.ttf`/`.otf`/`.ttc`); checks the SFNT signature and
-copies it to `<output_name><ext>`. Demo content: `assets/materials/*` and
-`assets/fonts/{Karla,Cousine}` (imgui's bundled OFL/Apache fonts).
+copies it to `<output_name><ext>`. Demo content: the demo project's `materials/*` and `fonts/*`
+(`projects/demo/assets/`).
 `"script"` (`script_toolchain.hpp/.cpp`): source role `"script"` (`.py`);
 rejects files over 1 MiB or not UTF-8, compiles the source with the same
 sandboxed PocketPy VM the engine uses (one shared VM, so a syntax error
 fails the build with `file:line`), and copies it to `<output_name>.py`
-(spec/23_scripting/DESIGN.md section 6.1). Demo content:
-`assets/scripts/demo/*`.
+(spec/23_scripting/DESIGN.md section 6.1). Demo content: the demo
+project's `scripts/**/*.py`.
+
+`"copy"` (`copy_toolchain.hpp/.cpp`): source role `"file"`; copies it
+byte-for-byte to `<output_name><ext>`, for content the engine reads as-is
+(sounds, scenes, prefabs, input maps, video).
 
 The editor reruns these toolchains in-process after every material edit and
 from its "Rebuild" menu through `genie_asset_processor`; for that,
@@ -266,6 +270,16 @@ toolchain error, matching how a `material_asset` with no image behaves
 already. `anim`/`frame` are recorded in the manifest but not yet played
 back — the naming/manifest shape doesn't need to be revisited when
 animated-texture playback is eventually built.
+
+**Options.** `"page_size"` (default 4096); `"padding"` (default 1, range
+0-64): pixels of extruded edge around each packed image, so filtering and
+sub-texel UV error never sample a neighbour; `"filter"`: `"linear"` (default)
+or `"nearest"` for pixel art. The filter is written into the manifest
+(`"filter"` key, read by `atlas_asset::filter()`; the renderer then
+point-samples the pages, spec/07_rendering/DESIGN.md "Texture filtering");
+a nearest atlas also point-samples its thumbnails and any channel image it
+has to resample. An animation name may contain hyphens (`walk-down`); only
+underscores split tokens.
 
 **Packing.** Vendors `stb_rect_pack.h`/`stb_image.h`/`stb_image_write.h`/
 `stb_image_resize2.h` from `extern/wish/extern/stb` (no duplicate copy) via
