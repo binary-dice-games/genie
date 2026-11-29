@@ -45,12 +45,13 @@ class hierarchy_window;
 class inspector_window;
 class asset_window;
 class nav_mesh_editor_window;
+class history_window;
 class log_window;
 
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 3;
+inline constexpr int32_t kEditorDockLayoutVersion = 4;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -100,6 +101,9 @@ class editor_shell : public wish::form {
   }
   log_window* log() const {
     return log_.get();
+  }
+  history_window* history() const {
+    return history_.get();
   }
   /// @}
 
@@ -183,6 +187,7 @@ class editor_shell : public wish::form {
   std::shared_ptr<asset_window> assets_;
   std::shared_ptr<nav_mesh_editor_window> navigation_;
   std::shared_ptr<log_window> log_;
+  std::shared_ptr<history_window> history_;
   std::map<std::string, std::string> panel_paths_;
   std::vector<create_choice> create_choices_; ///< Create menu entries by flat index.
   /// `ViewportIcon` categories listed in the Scene bar's "Icons" menu.
@@ -195,6 +200,7 @@ class editor_shell : public wish::form {
   uint64_t frame_requests_seen_ = 0; ///< editor_manager::frame_requests() handled
   uint64_t scene_changed_sub_ = 0;
   uint64_t select_sub_ = 0;
+  uint64_t history_sub_ = 0;
 };
 
 /// @brief Registers `"EditorShell"` in the `"genie"` namespace.

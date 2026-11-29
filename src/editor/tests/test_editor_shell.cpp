@@ -260,6 +260,91 @@ TEST_F(EditorShellTest, SaveAsThenOpenRoundTripsAndClearsHistory) {
   EXPECT_FALSE(ctx_->editor_manager->can_undo());
 }
 
+// ── History panel and save points (spec/29_undo_history) ────────────────────
+
+TEST_F(EditorShellTest, HistoryPanelIsDockedWithTheInspector) {
+  ASSERT_NE(shell_->history(), nullptr);
+  ASSERT_TRUE(shell_->panel_paths().count("history"));
+  const std::string& history_path = shell_->panel_paths().at("history");
+  const std::string& inspector_path = shell_->panel_paths().at("inspector");
+  bool same_area = false;
+  for (auto& [path, elem] : ctx_->ui_objects)
+    if (path.rfind(root_ + ".layout", 0) == 0 && elem->class_key() == "DockArea"_key) {
+      const std::string windows = elem->get_as<std::string>("windows"_key, std::string{}) + "\n";
+      if (windows.find(history_path + "\n") != std::string::npos &&
+          windows.find(inspector_path + "\n") != std::string::npos) {
+        same_area = true;
+        EXPECT_EQ(elem->get_as<std::string>("focused"_key, std::string{}), inspector_path);
+      }
+    }
+  EXPECT_TRUE(same_area);
+  EXPECT_EQ(genie::kEditorDockLayoutVersion, 4);
+}
+
+TEST_F(EditorShellTest, WindowMenuTogglesHistory) {
+  auto history = ctx_->ui_objects.at(shell_->panel_paths().at("history"));
+  fire("menu.window.history");
+  EXPECT_FALSE(history->get_as<bool>("visible"_key, true));
+  fire("menu.window.history");
+  EXPECT_TRUE(history->get_as<bool>("visible"_key, false));
+}
+
+TEST_F(EditorShellTest, SaveAndSaveAsRecordSavePointsAndStatusTracksUnsaved) {
+  auto save_as = [&](const std::string& path) {
+    fire("menu.file.save_as");
+    std::string dialog = root_ + "_dialog";
+    (*ctx_->ui_objects.at(dialog + ".vbox.path"))["value"_key] = path;
+    auto ok = ctx_->ui_objects.at(dialog + ".vbox.buttons.ok");
+    handler()->on_event((*ok)["__wish_id"_key].as<bison::key_t>(), "clicked"_key, dynamic{});
+  };
+  save_as("scenes/one.scene");
+  ctx_->editor_manager->select(a_);
+  fire("menu.edit.delete");
+  EXPECT_NE(widget("menu.status")->get_as<std::string>("text"_key, std::string{}).find(" *"), std::string::npos);
+  save_as("scenes/two.scene");
+  fire("menu.file.save"); // same file, same position: no new point
+  auto points = ctx_->editor_manager->history(10).save_points;
+  ASSERT_EQ(points.size(), 2u);
+  EXPECT_EQ(points[0].path, "scenes/one.scene");
+  EXPECT_EQ(points[0].position, 0u);
+  EXPECT_EQ(points[1].path, "scenes/two.scene");
+  EXPECT_EQ(points[1].position, 1u);
+  EXPECT_EQ(widget("menu.status")->get_as<std::string>("text"_key, std::string{}).find(" *"), std::string::npos);
+}
+
+TEST_F(EditorShellTest, OpenRecordsAnOpenedPoint) {
+  fire("menu.file.save_as");
+  std::string dialog = root_ + "_dialog";
+  auto ok = ctx_->ui_objects.at(dialog + ".vbox.buttons.ok");
+  handler()->on_event((*ok)["__wish_id"_key].as<bison::key_t>(), "clicked"_key, dynamic{});
+  fire("menu.file.open");
+  ok = ctx_->ui_objects.at(dialog + ".vbox.buttons.ok");
+  (*ctx_->ui_objects.at(dialog + ".vbox.path"))["value"_key] = std::string{"scenes/Demo.scene"};
+  handler()->on_event((*ok)["__wish_id"_key].as<bison::key_t>(), "clicked"_key, dynamic{});
+  auto points = ctx_->editor_manager->history(10).save_points;
+  ASSERT_EQ(points.size(), 1u);
+  EXPECT_TRUE(points[0].opened);
+  EXPECT_EQ(points[0].path, "scenes/Demo.scene");
+}
+
+TEST_F(EditorShellTest, FailedSaveRecordsNothing) {
+  fire("menu.file.save_as");
+  std::string dialog = root_ + "_dialog";
+  // A directory where the file should go makes the write fail.
+  std::filesystem::create_directories(ctx_->resource_dir / "scenes" / "dir.scene");
+  (*ctx_->ui_objects.at(dialog + ".vbox.path"))["value"_key] = std::string{"scenes/dir.scene"};
+  auto ok = ctx_->ui_objects.at(dialog + ".vbox.buttons.ok");
+  handler()->on_event((*ok)["__wish_id"_key].as<bison::key_t>(), "clicked"_key, dynamic{});
+  EXPECT_TRUE(ctx_->editor_manager->history(10).save_points.empty());
+}
+
+TEST_F(EditorShellTest, UndoMenuShowsTheDescriptiveLabel) {
+  ctx_->editor_manager->select(a_);
+  fire("menu.edit.delete");
+  ctx_->event_manager->dispatch();
+  EXPECT_EQ(widget("menu.edit.undo")->get_as<std::string>("label"_key, std::string{}), "&Undo Delete \"A\"");
+}
+
 TEST_F(EditorShellTest, NewSceneStartsEmptyWithOneLayer) {
   fire("menu.file.new");
   EXPECT_EQ(layer_object_count(*ctx_), 0u);

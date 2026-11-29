@@ -241,6 +241,7 @@ add_library(genie_core STATIC
   editor/nav_mesh_editor_window.hpp
   editor/nav_mesh_editor_window.cpp
   editor/log_window.hpp
+  editor/history_window.cpp
   editor/log_window.cpp
   editor/editor_icons.hpp
   editor/editor_icons.cpp
