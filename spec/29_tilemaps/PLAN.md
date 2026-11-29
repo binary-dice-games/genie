@@ -330,7 +330,7 @@ and applies `nav_cost` (DESIGN 5.3).
 `NavManager.BakeHandlesIsometricTilemap`;
 `NavManager.PathAvoidsTileWall`.
 
-## Step 13: Scene-view tile tool
+## Step 13: Scene-view tile tool [done, deviated: the tool lives in `genie_ui_renderer.cpp` beside the gizmo (it shares the Viewport's `gizmo_drag_state` userdata); `tile_brush` is a struct `{kind, id, variant}`; Shift on a terrain brush paints weighted full tiles without transitions; the ghost preview draws translucent tile images, erase previews as red outlines; tests in `test_tile_tool.cpp` plus `ShiftErasesSinglePiece` and `FillPaintsConnectedRegion`; also fixed: a terrain tile without explicit `corners` in a file is a full tile (`TilesetAssetTest.TerrainTileWithoutCornersIsFullTile`)]
 
 **Goal:** with a tile tool active, the Scene view paints terrain, stamps
 or exact tiles with brush, rectangle, fill, eraser and picker, with a

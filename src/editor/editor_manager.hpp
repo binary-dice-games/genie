@@ -41,6 +41,19 @@ using editor_manager_ptr = std::shared_ptr<editor_manager>;
  */
 enum class transform_tool { none, move, rotate, scale };
 
+/// @brief The Scene view's tile tool (spec/29_tilemaps/DESIGN.md section
+///        6.1); `none` leaves clicks to the transform tools.
+enum class tile_tool { none, brush, rect, fill, erase, pick };
+
+/// @brief What a tile tool paints with.
+struct tile_brush {
+  enum class kind_t { terrain, stamp, tile };
+  kind_t kind = kind_t::terrain;
+  int32_t id = 0;        ///< Terrain/stamp group id, or tile id.
+  int32_t variant = -1;  ///< Stamp variant, -1 = random per placement.
+  friend bool operator==(const tile_brush&, const tile_brush&) = default;
+};
+
 /**
  * @brief Which visualization the Viewport's render pass should composite,
  * driven by `TransformToolbar`'s render-mode dropdown (added alongside the
@@ -362,6 +375,25 @@ class editor_manager : public bison::dynamic {
   /// @return The current transform tool (`transform_tool::none` initially).
   transform_tool current_tool() const;
 
+  /// @brief Selects the tile tool (DESIGN 6.1). A tool other than `none`
+  ///        clears the transform tool, and `set_tool()` with a transform
+  ///        tool clears this. Transient like `set_tool()`: no undo, no
+  ///        event.
+  void set_tile_tool(tile_tool tool);
+  tile_tool current_tile_tool() const;
+
+  /// @brief Sets what the tile tool paints with.
+  void set_tile_brush(tile_brush brush);
+  tile_brush current_tile_brush() const;
+
+  /// @brief Brush size, clamped to 1..9.
+  void set_tile_brush_size(int32_t size);
+  int32_t tile_brush_size() const;
+
+  /// @brief Toggles the tile grid overlay drawn over the selected tilemap.
+  void set_show_tile_grid(bool show);
+  bool show_tile_grid() const;
+
   /// @brief Set the transient current debug view (not undo-tracked, same
   ///        rationale as `set_tool()` -- no event published, since the
   ///        Viewport re-derives everything from `current_debug_view()` on
@@ -466,6 +498,10 @@ class editor_manager : public bison::dynamic {
   /// constructor initialization needed, unlike `tool_`/`debug_view_`/
   /// `show_grid_`/`show_nav_overlay_` above.
   bison::synchronized<std::vector<vec2>> nav_test_path_;
+  bison::synchronized<tile_tool> tile_tool_{tile_tool::none};
+  bison::synchronized<tile_brush> tile_brush_{};
+  bison::synchronized<int32_t> tile_brush_size_{1};
+  bison::synchronized<bool> show_tile_grid_{true};
 };
 
 /**

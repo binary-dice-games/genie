@@ -433,3 +433,9 @@ TEST_F(TilesetAssetTest, BisonMethodsEditTheDefinition) {
   int32_t tid = ts->call("add_tile"_key, tile).get_as<int32_t>("id"_key, 0);
   EXPECT_EQ(ts->collision(tid), genie::tile_collision::Full);
 }
+
+TEST_F(TilesetAssetTest, TerrainTileWithoutCornersIsFullTile) {
+  auto ts = load(R"({"atlas": "a", "groups": [{"id": 1, "name": "grass"}], "tiles": [{"id": 1, "image": "g", "group": 1}]})");
+  EXPECT_EQ(ts->tile(1)->corners, (std::vector<int32_t>{1, 1, 1, 1}));
+  EXPECT_EQ(ts->candidates({1, 1, 1, 1}).size(), 1u);
+}

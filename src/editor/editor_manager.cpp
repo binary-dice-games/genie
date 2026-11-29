@@ -509,6 +509,42 @@ bool editor_manager::is_selected(const object_ref& ref) const {
 
 void editor_manager::set_tool(transform_tool tool) {
   *tool_.wlock() = tool;
+  if (tool != transform_tool::none)
+    *tile_tool_.wlock() = tile_tool::none;
+}
+
+void editor_manager::set_tile_tool(tile_tool tool) {
+  *tile_tool_.wlock() = tool;
+  if (tool != tile_tool::none)
+    *tool_.wlock() = transform_tool::none;
+}
+
+tile_tool editor_manager::current_tile_tool() const {
+  return *tile_tool_.rlock();
+}
+
+void editor_manager::set_tile_brush(tile_brush brush) {
+  *tile_brush_.wlock() = brush;
+}
+
+tile_brush editor_manager::current_tile_brush() const {
+  return *tile_brush_.rlock();
+}
+
+void editor_manager::set_tile_brush_size(int32_t size) {
+  *tile_brush_size_.wlock() = std::clamp<int32_t>(size, 1, 9);
+}
+
+int32_t editor_manager::tile_brush_size() const {
+  return *tile_brush_size_.rlock();
+}
+
+void editor_manager::set_show_tile_grid(bool show) {
+  *show_tile_grid_.wlock() = show;
+}
+
+bool editor_manager::show_tile_grid() const {
+  return *show_tile_grid_.rlock();
 }
 
 transform_tool editor_manager::current_tool() const {

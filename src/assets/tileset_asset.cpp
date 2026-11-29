@@ -424,8 +424,16 @@ bool normalize(tileset_definition& def, std::string& error) {
       g.anchor = {0, 0};
     }
   }
-  for (auto& t : def.tiles)
+  // A terrain group's tile without explicit corners is a full tile of it.
+  const size_t vertex_count = def.grid.orientation == tile_orientation::Hexagonal ? 6 : 4;
+  for (auto& t : def.tiles) {
     fix(t.properties);
+    if (t.corners.empty() && t.group) {
+      auto g = std::find_if(def.groups.begin(), def.groups.end(), [&](const auto& x) { return x.id == t.group; });
+      if (g != def.groups.end() && g->kind == tile_group_kind::Terrain)
+        t.corners.assign(vertex_count, t.group);
+    }
+  }
   return true;
 }
 

@@ -1,0 +1,357 @@
+// MIT License © 2026 Binary Dice Games
+//
+// The Scene view's tile tool (spec/29_tilemaps/DESIGN.md sections 4.5,
+// 6.1): strokes, rectangles, stamps, erase, picker and their undo, driven
+// through simulated ImGui mouse input like test_transform_gizmo.cpp.
+#include <gtest/gtest.h>
+
+#include "src/assets/tileset_asset.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/editor/scene_path.hpp"
+#include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/tests/mock_deferred_renderer.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/mesh_component.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/scene/tile_autotile.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/server/genie_registry.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
+
+#include <imgui.h>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+
+using namespace bdg::bison;
+namespace bison = bdg::bison;
+namespace wish = bdg::wish;
+namespace genie = bdg::genie;
+namespace test = bdg::genie::test;
+
+using genie::tile_coord;
+
+namespace {
+
+constexpr float kCell = 10.0f;
+
+class TileToolTest : public test::GenieSessionTest {
+ protected:
+  void SetUp() override {
+    test::GenieSessionTest::SetUp();
+    imgui_ctx_ = ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(800.0f, 600.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    unsigned char* pixels;
+    int fw, fh;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &fw, &fh);
+    io.Fonts->SetTexID(ImTextureID{1});
+    io.MousePos = ImVec2(-1.0f, -1.0f);
+  }
+
+  void TearDown() override {
+    ImGui::DestroyContext(imgui_ctx_);
+    test::GenieSessionTest::TearDown();
+  }
+
+  /// Writes the atlas and a tileset on @p grid: terrain grass (1, tile 1)
+  /// and water (2, tile 2) with all corner transitions (tiles 100+bits),
+  /// and a 2x2 stamp "house" (group 3, tiles 10-13, anchor bottom-left).
+  void write_tileset(const std::string& grid = R"({"orientation": "Orthogonal", "tile_size": [16, 16]})",
+      int corners = 4) {
+    auto dir = ctx_->resource_dir;
+    std::filesystem::create_directories(dir / "textures");
+    std::filesystem::create_directories(dir / "tilesets");
+    std::ofstream(dir / "textures/t.atlas", std::ios::trunc)
+        << R"({"page_size": 64, "channels": {"albedo": 1}, "images": [{"name": "x", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16}]})";
+    std::string tiles = R"({"id": 1, "image": "x", "group": 1}, {"id": 2, "image": "x", "group": 2})";
+    for (int bits = 1; bits < (1 << corners) - 1; ++bits) {
+      tiles += ", {\"id\": " + std::to_string(100 + bits) + ", \"image\": \"x\", \"corners\": [";
+      for (int i = 0; i < corners; ++i)
+        tiles += std::string(i ? ", " : "") + ((bits >> i) & 1 ? "2" : "1");
+      tiles += "]}";
+    }
+    for (int i = 0; i < 4; ++i)
+      tiles += ", {\"id\": " + std::to_string(10 + i) + ", \"image\": \"x\", \"group\": 3, \"stamp_cell\": [" +
+          std::to_string(i % 2) + ", " + std::to_string(i / 2) + "]}";
+    std::ofstream(dir / "tilesets/t.tileset", std::ios::trunc)
+        << R"({"atlas": "textures/t.atlas", "grid": )" << grid << R"(,
+          "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"},
+                     {"id": 3, "name": "house", "kind": "Stamp", "size": [2, 2], "variants": [[10, 11, 12, 13]]}],
+          "tiles": [)" << tiles << "]}";
+    for (auto [path, klass] : {std::pair{"textures/t.atlas", "AtlasAsset"_key},
+             std::pair{"tilesets/t.tileset", "TilesetAsset"_key}}) {
+      ctx_->asset_manager->load(path, klass);
+      auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+      while (std::chrono::steady_clock::now() < deadline) {
+        auto a = ctx_->asset_manager->find(path, klass);
+        if (a && a->state() != "loading"_key)
+          break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+    }
+  }
+
+  /// One layer with the tilemap "Map" (10-unit cells at the origin) and a
+  /// 20x20 mesh object "A" at (150, 150); the tilemap is selected.
+  void build_scene() {
+    auto map_obj = genie::object::create("Map");
+    map_id_ = map_obj->id();
+    auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+    map->set_tileset("tilesets/t.tileset");
+    (*map)["cell_size"_key] = std::vector<float>{kCell, kCell};
+    map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+    auto a = genie::object::create("A");
+    a_id_ = a->id();
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(-50.0f, -50.0f);
+    a->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 20.0f;
+    (*mesh)["height"_key] = 20.0f;
+    a->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+    lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(a)});
+    auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+    sc->save("tile_tool.scene", ctx_->resource_dir);
+    ASSERT_NE(ctx_->scene_manager->load("tile_tool.scene", "TileScene"_key), nullptr);
+    vp_ = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
+    (*vp_)["width"_key] = int32_t{200};
+    (*vp_)["height"_key] = int32_t{200};
+    (*vp_)["camera_zoom"_key] = 1.0f;
+    (*vp_)["scene"_key] = std::string{"TileScene"};
+    ctx_->editor_manager->select(genie::object_ref{"TileScene"_key, map_id_});
+    frame(ImVec2(-1.0f, -1.0f));
+  }
+
+  genie::tilemap_component& map() {
+    auto* obj = genie::resolve_object(*ctx_, genie::object_ref{"TileScene"_key, map_id_});
+    return *dynamic_cast<genie::tilemap_component*>(obj->find_component("TilemapComponent"_key));
+  }
+
+  void frame(ImVec2 mouse, bool left = false, bool alt = false, bool shift = false) {
+    ImGuiIO& io = ImGui::GetIO();
+    io.MousePos = mouse;
+    io.MouseDown[ImGuiMouseButton_Left] = left;
+    io.AddKeyEvent(ImGuiMod_Alt, alt);
+    io.AddKeyEvent(ImGuiMod_Shift, shift);
+    ImGui::NewFrame();
+    ImGui::Begin("W", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+    genie::render_viewport(renderer_, *vp_, *ctx_);
+    item_min_ = ImGui::GetItemRectMin();
+    ImGui::End();
+    ImGui::EndFrame();
+  }
+
+  /// Screen position of cell @p c's centre (orthogonal grid).
+  ImVec2 cell_screen(tile_coord c) const {
+    return ImVec2(item_min_.x + 100.0f + (static_cast<float>(c.x) + 0.5f) * kCell,
+        item_min_.y + 100.0f + (static_cast<float>(c.y) + 0.5f) * kCell);
+  }
+
+  /// Hover, press, drag through @p path, release.
+  void stroke(const std::vector<tile_coord>& path, bool alt = false, bool shift = false) {
+    frame(cell_screen(path.front()), false, alt, shift);
+    frame(cell_screen(path.front()), true, alt, shift);
+    for (size_t i = 1; i < path.size(); ++i)
+      frame(cell_screen(path[i]), true, alt, shift);
+    frame(cell_screen(path.back()), false, alt, shift);
+  }
+
+  void use(genie::tile_tool tool, genie::tile_brush brush) {
+    ctx_->editor_manager->set_tile_tool(tool);
+    ctx_->editor_manager->set_tile_brush(brush);
+  }
+
+  int painted() {
+    int n = 0;
+    map().for_each_chunk([&](tile_coord, const int32_t* ids) {
+      for (int i = 0; i < genie::kTileChunkCells; ++i)
+        n += ids[i] != 0;
+    });
+    return n;
+  }
+
+  ImGuiContext* imgui_ctx_ = nullptr;
+  test::mock_deferred_renderer renderer_;
+  std::shared_ptr<wish::ui_element> vp_;
+  ImVec2 item_min_{};
+  bison::key_t map_id_{};
+  bison::key_t a_id_{};
+};
+
+const genie::tile_brush kTile1{genie::tile_brush::kind_t::tile, 1, -1};
+const genie::tile_brush kWater{genie::tile_brush::kind_t::terrain, 2, -1};
+const genie::tile_brush kHouse{genie::tile_brush::kind_t::stamp, 3, 0};
+
+} // namespace
+
+TEST_F(TileToolTest, BrushStrokeIsOneUndoStep) {
+  write_tileset();
+  build_scene();
+  use(genie::tile_tool::brush, kTile1);
+  stroke({{0, 0}, {1, 0}, {2, 0}, {3, 0}});
+  for (int32_t x = 0; x < 4; ++x)
+    EXPECT_EQ(map().get_tile({x, 0}), 1) << x;
+  ASSERT_TRUE(ctx_->editor_manager->can_undo());
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(painted(), 0);
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+}
+
+TEST_F(TileToolTest, UndoRedoRestoreExactIds) {
+  write_tileset();
+  build_scene();
+  map().set_tiles({{0, 0}, {1, 0}, {2, 0}, {0, 1}, {1, 1}, {2, 1}}, {1, 1, 1, 1, 1, 1});
+  use(genie::tile_tool::brush, kWater);
+  stroke({{1, 0}});
+  std::vector<int32_t> after;
+  for (int32_t y = 0; y < 2; ++y)
+    for (int32_t x = 0; x < 3; ++x)
+      after.push_back(map().get_tile({x, y}));
+  EXPECT_EQ(map().get_tile({1, 0}), 2);
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  for (int32_t y = 0; y < 2; ++y)
+    for (int32_t x = 0; x < 3; ++x)
+      EXPECT_EQ(map().get_tile({x, y}), 1);
+  ASSERT_TRUE(ctx_->editor_manager->redo(*ctx_));
+  size_t i = 0;
+  for (int32_t y = 0; y < 2; ++y)
+    for (int32_t x = 0; x < 3; ++x)
+      EXPECT_EQ(map().get_tile({x, y}), after[i++]);
+}
+
+TEST_F(TileToolTest, FastStrokeLeavesNoGaps) {
+  write_tileset();
+  build_scene();
+  use(genie::tile_tool::brush, kTile1);
+  stroke({{0, 0}, {6, 3}});  // one frame jump
+  EXPECT_EQ(map().get_tile({0, 0}), 1);
+  EXPECT_EQ(map().get_tile({6, 3}), 1);
+  EXPECT_EQ(painted(), 10);  // a 4-connected line of 6 + 3 steps
+}
+
+TEST_F(TileToolTest, RectanglePaintsOnRelease) {
+  write_tileset();
+  build_scene();
+  use(genie::tile_tool::rect, kTile1);
+  frame(cell_screen({0, 0}));
+  frame(cell_screen({0, 0}), true);
+  frame(cell_screen({2, 1}), true);
+  EXPECT_EQ(painted(), 0);
+  frame(cell_screen({2, 1}), false);
+  EXPECT_EQ(painted(), 6);
+  EXPECT_TRUE(ctx_->editor_manager->can_undo());
+}
+
+TEST_F(TileToolTest, StampDragDoesNotOverlap) {
+  write_tileset();
+  build_scene();
+  use(genie::tile_tool::brush, kHouse);
+  stroke({{0, 1}, {1, 1}, {2, 1}, {3, 1}});
+  // Stamps at anchors x = 0 and x = 2; the drag through x = 1 and 3 would
+  // have overlapped the previous stamp.
+  EXPECT_EQ(painted(), 8);
+  EXPECT_TRUE(genie::find_intact_stamp(map(), *map().cached_tileset(), {0, 0}).has_value());
+  EXPECT_TRUE(genie::find_intact_stamp(map(), *map().cached_tileset(), {2, 0}).has_value());
+}
+
+TEST_F(TileToolTest, EraserRemovesWholeStamp) {
+  write_tileset();
+  build_scene();
+  genie::apply_paint(map(), genie::place_stamp(map(), *map().cached_tileset(), {0, 1}, 3, 0, 0));
+  ASSERT_EQ(painted(), 4);
+  use(genie::tile_tool::erase, kTile1);
+  stroke({{1, 0}});
+  EXPECT_EQ(painted(), 0);
+}
+
+TEST_F(TileToolTest, ShiftErasesSinglePiece) {
+  write_tileset();
+  build_scene();
+  genie::apply_paint(map(), genie::place_stamp(map(), *map().cached_tileset(), {0, 1}, 3, 0, 0));
+  use(genie::tile_tool::erase, kTile1);
+  stroke({{1, 0}}, false, /*shift=*/true);
+  EXPECT_EQ(painted(), 3);
+}
+
+TEST_F(TileToolTest, PickerSelectsGroupOrStamp) {
+  write_tileset();
+  build_scene();
+  genie::apply_paint(map(), genie::place_stamp(map(), *map().cached_tileset(), {0, 1}, 3, 0, 0));
+  map().set_tiles({{5, 5}}, {2});
+  use(genie::tile_tool::brush, kTile1);
+  stroke({{1, 1}}, /*alt=*/true);
+  auto brush = ctx_->editor_manager->current_tile_brush();
+  EXPECT_EQ(brush.kind, genie::tile_brush::kind_t::stamp);
+  EXPECT_EQ(brush.id, 3);
+  stroke({{5, 5}}, /*alt=*/true);
+  brush = ctx_->editor_manager->current_tile_brush();
+  EXPECT_EQ(brush.kind, genie::tile_brush::kind_t::terrain);
+  EXPECT_EQ(brush.id, 2);
+  EXPECT_EQ(painted(), 5);  // picking paints nothing
+}
+
+TEST_F(TileToolTest, LockedLayerIsNotPainted) {
+  write_tileset();
+  build_scene();
+  auto sc = ctx_->scene_manager->find("TileScene"_key);
+  sc->for_each_layer_ordered([](bison::key_t, genie::layer& l) { l["locked"_key] = true; });
+  use(genie::tile_tool::brush, kTile1);
+  stroke({{0, 0}});
+  EXPECT_EQ(painted(), 0);
+}
+
+TEST_F(TileToolTest, TileToolSuppressesSelectionClick) {
+  write_tileset();
+  build_scene();
+  use(genie::tile_tool::brush, kTile1);
+  // "A" covers world [-60, -40]; clicking it paints instead of selecting.
+  stroke({{-5, -5}});
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, map_id_.id);
+  EXPECT_EQ(map().get_tile({-5, -5}), 1);
+}
+
+TEST_F(TileToolTest, TransformToolClearsTileTool) {
+  ctx_->editor_manager->set_tile_tool(genie::tile_tool::brush);
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+  EXPECT_EQ(ctx_->editor_manager->current_tile_tool(), genie::tile_tool::none);
+  ctx_->editor_manager->set_tile_tool(genie::tile_tool::fill);
+  EXPECT_EQ(ctx_->editor_manager->current_tool(), genie::transform_tool::none);
+  ctx_->editor_manager->set_tile_brush_size(40);
+  EXPECT_EQ(ctx_->editor_manager->tile_brush_size(), 9);
+}
+
+TEST_F(TileToolTest, FillPaintsConnectedRegion) {
+  write_tileset();
+  build_scene();
+  map().set_tiles({{0, 0}, {1, 0}, {2, 0}, {3, 0}, {0, 1}, {1, 1}}, {1, 1, 1, 2, 1, 1});
+  use(genie::tile_tool::fill, genie::tile_brush{genie::tile_brush::kind_t::tile, 2, -1});
+  stroke({{0, 0}});
+  for (tile_coord c : {tile_coord{0, 0}, tile_coord{2, 0}, tile_coord{1, 1}})
+    EXPECT_EQ(map().get_tile(c), 2);
+  EXPECT_TRUE(ctx_->editor_manager->can_undo());
+}
+
+TEST_F(TileToolTest, HexBrushPaintsHexRadius) {
+  write_tileset(R"({"orientation": "Hexagonal", "tile_size": [16, 16], "hex_side": 8})", 6);
+  build_scene();
+  use(genie::tile_tool::brush, kTile1);
+  ctx_->editor_manager->set_tile_brush_size(2);
+  // The cell under the viewport centre, whatever its hex offset.
+  ImVec2 centre(item_min_.x + 104.0f, item_min_.y + 104.0f);
+  frame(centre);
+  frame(centre, true);
+  frame(centre, false);
+  EXPECT_EQ(painted(), 7);
+}
