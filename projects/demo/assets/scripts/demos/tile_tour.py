@@ -1,4 +1,4 @@
-"""Tilemap demos tour (spec/29_tilemaps): Tab or N (Next) opens the next
+"""Tilemap demos tour (spec/30_tilemaps): Tab or N (Next) opens the next
 tilemap demo -- orthogonal village, side-view ramps, isometric, hex."""
 import genie
 from genie import Behaviour

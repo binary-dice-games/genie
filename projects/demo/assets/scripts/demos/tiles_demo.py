@@ -1,4 +1,4 @@
-"""Tilemap demo (spec/29_tilemaps): shows the ground tile under the hero
+"""Tilemap demo (spec/30_tilemaps): shows the ground tile under the hero
 (its "footstep" property) and repaints the cell under the hero with
 water/grass on Space, through the same auto-tiling the editor uses."""
 import genie
