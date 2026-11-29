@@ -41,56 +41,42 @@ namespace bdg::genie::gl_gbuffer_shaders {
 // See spec/07_rendering/DESIGN.md's "Geometry pass" section.
 
 // Vertex layout matches genie_ui_renderer.cpp's geometry_vertex: location 0 =
-// clip-space xy, location 1 = uv + this quad's pose_component base depth +
-// emissive, location 2 = depth-test bias/scale (spec/27_sprite_sorting 6.3).
+// clip-space xy, location 1 = uv + emissive, location 2 = RGBA tint.
 inline constexpr std::string_view kGeometryVertSrc = R"GLSL(#version 330 core
 layout(location = 0) in vec2 in_position;
-layout(location = 1) in vec4 in_uv_depth;
-layout(location = 2) in vec2 in_depth_map;
+layout(location = 1) in vec3 in_uv_emissive;
+layout(location = 2) in vec4 in_color;
 out vec2 v_uv;
-out float v_base_depth;
 out float v_emissive;
-out float v_depth_bias;
-out float v_depth_scale;
+out vec4 v_color;
 void main() {
-  v_uv = in_uv_depth.xy;
-  v_base_depth = in_uv_depth.z;
-  v_emissive = in_uv_depth.w;
-  v_depth_bias = in_depth_map.x;
-  v_depth_scale = in_depth_map.y;
+  v_uv = in_uv_emissive.xy;
+  v_emissive = in_uv_emissive.z;
+  v_color = in_color;
   gl_Position = vec4(in_position, 0.0, 1.0);
 }
 )GLSL";
 
-// Writes the same three G-buffer color targets (albedo, normal, depth-as-
-// color) plus gl_FragDepth as geometry.frag.glsl -- a real depth test is what
-// makes overlapping quads interleave by depth instead of draw order.
+// Writes the same two G-buffer color targets (albedo, normal) as
+// geometry.frag.glsl. No depth output: draw order decides overlap
+// (spec/28_unified_deferred_rendering/DESIGN.md).
 inline constexpr std::string_view kGeometryFragSrc = R"GLSL(#version 330 core
 in vec2 v_uv;
-in float v_base_depth;
 in float v_emissive;
-in float v_depth_bias;
-in float v_depth_scale;
+in vec4 v_color;
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
-uniform sampler2D uDepth;
 layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_normal;
-layout(location = 2) out vec4 out_depth;
 void main() {
-  vec4 albedo = texture(uAlbedo, v_uv);
+  vec4 albedo = v_color * texture(uAlbedo, v_uv);
   if (albedo.a < 0.001)
     discard;
-  // uNormal/uDepth are always bound -- render_viewport_deferred() substitutes
-  // a shared flat-normal/zero-depth placeholder when a material doesn't set
-  // normal_texture/depth_texture, so this shader never branches on presence.
+  // uNormal is always bound -- render_viewport_deferred() substitutes a
+  // shared flat-normal placeholder when an image has no normal page.
   vec3 normal = texture(uNormal, v_uv).xyz;
-  float depth_offset = texture(uDepth, v_uv).r;
-  float final_depth = v_base_depth + depth_offset;
   out_albedo = albedo;
   out_normal = vec4(normal, 1.0 - v_emissive); // alpha = 1 - emissive
-  out_depth = vec4(final_depth, final_depth, final_depth, 1.0);
-  gl_FragDepth = v_depth_bias + v_depth_scale * clamp(final_depth, 0.0, 1.0);
 }
 )GLSL";
 
@@ -109,7 +95,7 @@ void main() {
 }
 )GLSL";
 
-// Samples the geometry pass's three G-buffers and combines them with the
+// Samples the geometry pass's two G-buffers and combines them with the
 // scene's lights, mirroring lighting.frag.glsl's math field-for-field. The
 // LightingUniforms block's layout matches gpu_lighting_uniforms/
 // gpu_light_uniform (genie_ui_renderer.cpp) byte-for-byte -- see this file's
@@ -125,10 +111,9 @@ out vec4 out_color;
 
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
-uniform sampler2D uDepth;
 
 struct GpuLight {
-  vec4 pos;             // xyz = world pos (z = pose depth), w unused
+  vec4 pos;             // xyz = world pos (z = height above the z = 0 plane), w unused
   vec4 dir;              // xy = direction * cos(elevation), z = sin(elevation)
   vec4 color_intensity; // rgb = color, a = intensity
   float range;
@@ -148,13 +133,12 @@ void main() {
   vec4 normal_sample = texture(uNormal, v_uv);
   vec3 normal = normalize(normal_sample.xyz * 2.0 - 1.0);
   float emissive = clamp(1.0 - normal_sample.a, 0.0, 1.0);
-  float depth = texture(uDepth, v_uv).r;
 
   // Inverse of render_viewport_deferred()'s world -> screen mapping:
   // screen = (world - camera) * zoom + viewport_size * 0.5.
   vec2 screen_px = v_uv * viewport_size.xy;
   vec2 world_xy = camera.xy + (screen_px - viewport_size.xy * 0.5) / camera.z;
-  vec3 frag_pos = vec3(world_xy, depth);
+  vec3 frag_pos = vec3(world_xy, 0.0);
 
   vec3 lit = vec3(0.0);
   int count = light_count.x;
@@ -190,35 +174,28 @@ void main() {
 // See spec/07_rendering/DESIGN.md's "Particle pass" section.
 
 // Vertex layout matches genie_ui_renderer.cpp's particle_vertex: location 0 =
-// clip-space xy, location 1 = uv + slice-mapped depth (written as
-// gl_FragDepth), location 2 = per-particle RGBA tint.
+// clip-space xy, location 1 = uv, location 2 = per-particle RGBA tint.
 inline constexpr std::string_view kParticleVertSrc = R"GLSL(#version 330 core
 layout(location = 0) in vec2 in_position;
-layout(location = 1) in vec3 in_uv_depth;
+layout(location = 1) in vec2 in_uv;
 layout(location = 2) in vec4 in_color;
 out vec2 v_uv;
 out vec4 v_color;
-out float v_depth;
 void main() {
-  v_uv = in_uv_depth.xy;
+  v_uv = in_uv;
   v_color = in_color;
-  v_depth = in_uv_depth.z;
   gl_Position = vec4(in_position, 0.0, 1.0);
 }
 )GLSL";
 
-// Unlit: tint * sampled texture, no per-pixel scene lighting -- the accepted
-// trade-off for real alpha blending after the deferred lighting composite
-// (see spec/19_particles/DESIGN.md's rendering integration section).
+// Unlit: tint * sampled texture, alpha-blended onto the lit composite.
 inline constexpr std::string_view kParticleFragSrc = R"GLSL(#version 330 core
 in vec2 v_uv;
 in vec4 v_color;
-in float v_depth;
 uniform sampler2D uAlbedo;
 out vec4 out_color;
 void main() {
   out_color = v_color * texture(uAlbedo, v_uv);
-  gl_FragDepth = v_depth;
 }
 )GLSL";
 

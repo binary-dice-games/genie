@@ -54,11 +54,11 @@ enum class transform_tool { none, move, rotate, scale };
  * overlay on top of the normal composite
  * (`src/imgui/genie_ui_renderer.cpp`'s `render_wireframe_overlay()`
  * -- see its doc comment for why an overlay, not a real GPU polygon-mode
- * change, was chosen). `color_buffer`/`normal_buffer`/`depth_buffer`
- * composite one of the deferred G-buffer's three attachments directly,
+ * change, was chosen). `color_buffer`/`normal_buffer`
+ * composite one of the deferred G-buffer's two attachments directly,
  * skipping the lighting pass.
  */
-enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer, depth_buffer };
+enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer };
 
 /**
  * @brief Per-session undo/redo command queue plus transient selection state.

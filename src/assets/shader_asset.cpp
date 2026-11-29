@@ -251,12 +251,12 @@ void register_shader_texture_desc() {
           std::string{""},
           attr<DisplayName>("Name"),
           attr<Description>("The sampler's name; also the field key synthesized on a material's "
-                            "\"shader_textures\". Bound at sampler binding 3+, in declared order, "
-                            "after the material's fixed albedo/normal/depth textures (bindings 0-2).")});
+                            "\"shader_textures\". Bound at sampler binding 2+, in declared order, "
+                            "after the material's fixed albedo/normal textures (bindings 0-1).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Shader Texture Desc"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("One declared additional texture sampler slot on a shader_asset, appended "
-                        "after the material's fixed albedo/normal/depth textures."));
+                        "after the material's fixed albedo/normal textures."));
   dynamic::addClass(
       "genie"_key, std::move(proto), key_t{0U},
       dynamic::make_factory<shader_texture_desc>("genie"_key, "ShaderTextureDesc"_key));

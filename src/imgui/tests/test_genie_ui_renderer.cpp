@@ -358,6 +358,11 @@ TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) 
       EXPECT_NEAR(q.uv1.y, 0.0f, 0.01f);
       EXPECT_NEAR(q.uv3.x, 1.0f, 0.01f);
       EXPECT_NEAR(q.uv3.y, 1.0f, 0.01f);
+      // Tint matches material_asset's r/g/b/a (the geometry vertex colour).
+      EXPECT_NEAR(q.v0.r, 0.5f, 0.01f);
+      EXPECT_NEAR(q.v0.g, 0.25f, 0.01f);
+      EXPECT_NEAR(q.v0.b, 0.75f, 0.01f);
+      EXPECT_NEAR(q.v0.a, 1.0f, 0.01f);
     } else if (std::abs(q.center.x - expected_center_b.x) < 0.01f &&
                std::abs(q.center.y - expected_center_b.y) < 0.01f) {
       found_b = true;

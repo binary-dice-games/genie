@@ -51,7 +51,7 @@ constexpr const char* kToolbarLayout = R"({
     "render_mode": {
       "type": "Combo",
       "label": "Render Mode",
-      "items": "Normal\nWireframe\nColor Buffer\nNormal Buffer\nDepth Buffer",
+      "items": "Normal\nWireframe\nColor Buffer\nNormal Buffer",
       "value": 0
     },
     "show_grid": {
@@ -130,7 +130,6 @@ void transform_toolbar::select_debug_view(context& gs, int32_t combo_index) {
       viewport_debug_view::wireframe,
       viewport_debug_view::color_buffer,
       viewport_debug_view::normal_buffer,
-      viewport_debug_view::depth_buffer,
   };
   viewport_debug_view view = viewport_debug_view::normal;
   if (combo_index >= 0 && static_cast<size_t>(combo_index) < std::size(kViews))
@@ -180,7 +179,7 @@ void register_transform_toolbar() {
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "Unity-style Move/Rotate/Scale toolbar: drives editor_manager::set_tool(), read by "
       "render_viewport() to draw/drive the selected object's transform gizmo. Also drives "
-      "set_debug_view() (render mode: Normal/Wireframe/Color/Normal/Depth buffer) and "
+      "set_debug_view() (render mode: Normal/Wireframe/Color/Normal buffer) and "
       "set_show_grid() (viewport grid overlay + gizmo Ctrl-snap). See spec/09_editor/DESIGN.md."));
   dynamic::addClass(
       "genie"_key,

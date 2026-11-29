@@ -97,16 +97,16 @@ class shader_param_desc : public bison::cloneable_dynamic<shader_param_desc> {
  *        `shader_asset`, registered as `"ShaderTextureDesc"` (no parent).
  *
  * Every material's geometry-pass fragment shader always samples the
- * material's own `"texture"`/`"normal_texture"`/`"depth_texture"` fields
- * first, at fixed sampler bindings 0/1/2 -- unconditionally, whether or not
- * a shader is assigned, matching the built-in fixed geometry shader's
- * existing contract exactly (spec/07_rendering/DESIGN.md's "Geometry pass"
- * section). `shader_texture_desc` entries declare *further* samplers beyond
- * those three, appended in order starting at binding 3, each authored on the
+ * material image's albedo and normal pages first, at fixed sampler bindings
+ * 0/1 -- unconditionally, whether or not a shader is assigned, matching the
+ * built-in fixed geometry shader's contract exactly
+ * (spec/28_unified_deferred_rendering/DESIGN.md section 3.7).
+ * `shader_texture_desc` entries declare *further* samplers beyond those
+ * two, appended in order starting at binding 2, each authored on the
  * material via `"shader_textures"`.
  *
  * This fixed-then-custom split (rather than letting a shader freely reorder
- * or omit the standard three) is deliberate: `sdl3_gl_renderer` runs the
+ * or omit the standard two) is deliberate: `sdl3_gl_renderer` runs the
  * built-in fragment shader for every material (it has no GLSL source for
  * material shaders) and binds the first textures as the standard ones, so
  * appending strictly after them keeps every material's baseline appearance
@@ -118,7 +118,7 @@ class shader_param_desc : public bison::cloneable_dynamic<shader_param_desc> {
  *    synthesized on `"shader_textures"`.
  *
  * A `shader_asset`'s `"textures"` array's *order* defines the sampler
- * binding order (starting at 3) the geometry pass's fragment shader is
+ * binding order (starting at 2) the geometry pass's fragment shader is
  * expected to declare its additional samplers in.
  */
 class shader_texture_desc : public bison::cloneable_dynamic<shader_texture_desc> {
@@ -132,11 +132,12 @@ class shader_texture_desc : public bison::cloneable_dynamic<shader_texture_desc>
  *
  * Customizes only the deferred geometry pass's **fragment** stage --
  * spec/07_rendering/DESIGN.md's "Geometry pass" section's vertex shader/vertex
- * layout and 3-color-target + depth-stencil output contract stay fixed and
- * shared, so a material shader's fragment source is compiled against (and must
- * match the varying interface of) the same built-in vertex shader every
- * material already uses. Has no effect on the forward render path or the shared
- * lighting pass. Fields (registered by `register_shader_asset()`):
+ * layout and 2-color-target output contract (albedo, normal; no depth
+ * output -- spec/28_unified_deferred_rendering/DESIGN.md section 3.7) stay
+ * fixed and shared, so a material shader's fragment source is compiled
+ * against (and must match the varying interface of) the same built-in vertex
+ * shader every material already uses. Has no effect on the shared lighting
+ * pass. Fields (registered by `register_shader_asset()`):
  *  - `"fragment_spv_path"` (`std::string`) -- path, relative to this
  *    manifest's own directory, to pre-compiled SPIR-V for
  *    `sdl3_gpu_renderer`'s fragment stage. The content author compiles this

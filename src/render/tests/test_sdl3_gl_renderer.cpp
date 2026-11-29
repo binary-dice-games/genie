@@ -53,6 +53,61 @@ TEST(Sdl3GlRendererLifecycleTest, PollEvents_DoesNotThrowWithNoWindowEvents) {
   renderer.teardown();
 }
 
+// ── No depth buffer (spec/28_unified_deferred_rendering step 4) ─────────────
+
+TEST(Sdl3GlRendererLifecycleTest, GeometryPassHasNoDepthAttachmentOrDepthTest) {
+  genie::sdl3_gl_renderer renderer{"sdl3_gl_renderer test", 320, 240, 16};
+  try {
+    renderer.setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+  }
+  auto get_attachment = reinterpret_cast<PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC>(
+      SDL_GL_GetProcAddress("glGetFramebufferAttachmentParameteriv"));
+  ASSERT_NE(get_attachment, nullptr);
+
+  renderer.begin_frame();
+  renderer.begin_gpu_pass(genie::gpu_pass_desc{64, 64, /*color_count=*/2});
+  GLint depth_type = -1;
+  get_attachment(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &depth_type);
+  EXPECT_EQ(depth_type, GL_NONE);
+  GLint color1_type = -1;
+  get_attachment(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &color1_type);
+  EXPECT_EQ(color1_type, GL_TEXTURE);
+
+  // Any pipeline draws with the depth test off.
+  genie::gpu_pipeline_desc desc;
+  desc.vertex_shader.glsl_desktop_source = R"GLSL(#version 330 core
+layout(location = 0) in vec2 in_position;
+void main() { gl_Position = vec4(in_position, 0.0, 1.0); }
+)GLSL";
+  desc.fragment_shader.glsl_desktop_source = R"GLSL(#version 330 core
+layout(location = 0) out vec4 out_a;
+layout(location = 1) out vec4 out_b;
+void main() { out_a = vec4(1.0); out_b = vec4(1.0); }
+)GLSL";
+  desc.vertex_layout = {{genie::gpu_vertex_attr::format::float2, 0}};
+  desc.vertex_stride = 2 * sizeof(float);
+  desc.color_target_count = 2;
+  genie::gpu_pipeline_id pipeline = nullptr;
+  try {
+    pipeline = renderer.create_gpu_pipeline(desc);
+  } catch (const std::exception& e) {
+    renderer.end_gpu_pass();
+    renderer.end_frame();
+    renderer.teardown();
+    GTEST_SKIP() << "GLSL 3.30 unavailable (GLES profile?): " << e.what();
+  }
+  const float verts[] = {-1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f};
+  const uint16_t indices[] = {0, 1, 2};
+  glEnable(GL_DEPTH_TEST); // stale state a previous draw might have left
+  renderer.draw_gpu(pipeline, verts, 3, indices, 3, {});
+  EXPECT_EQ(glIsEnabled(GL_DEPTH_TEST), GL_FALSE);
+  renderer.end_gpu_pass();
+  renderer.end_frame();
+  renderer.teardown();
+}
+
 // ── automation ─────────────────────────────────────────────────────────────
 //
 // Only built when WISH_ENABLE_AUTOMATION is also ON (this file is compiled

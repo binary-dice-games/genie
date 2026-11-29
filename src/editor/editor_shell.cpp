@@ -103,7 +103,7 @@ constexpr const char* kSeparator = "\"type\":\"Separator\"";
 /// Display names of `viewport_debug_view`, by enum index.
 const std::vector<std::string>& debug_view_names() {
   static const std::vector<std::string> names{
-      "Lit", "Wireframe", "Albedo (Color Buffer)", "Normals (Normal Buffer)", "Depth (Depth Buffer)"};
+      "Lit", "Wireframe", "Albedo (Color Buffer)", "Normals (Normal Buffer)"};
   return names;
 }
 

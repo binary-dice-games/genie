@@ -29,11 +29,9 @@ namespace bdg::genie::test {
 ///        decoded. Keep in sync if the production layout changes.
 struct captured_geometry_vertex {
   float x, y;
-  float u, v, depth;
+  float u, v;
   float emissive;
-  float depth_bias, depth_scale; // spec/27_sprite_sorting: depth-test mapping
-  /// @brief The depth-test value for a zero depth-texture offset.
-  float test_depth() const { return depth_bias + depth_scale * std::clamp(depth, 0.0f, 1.0f); }
+  float r, g, b, a; ///< Tint: material/animated-mesh colour or particle colour.
 };
 
 /// @brief Captures every `begin_gpu_pass()`/`draw_gpu()` call instead of

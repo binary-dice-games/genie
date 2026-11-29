@@ -93,7 +93,7 @@ Normal z is rebuilt in the lighting shader as
 spec 07 "Conventions"). Emissive moves from normal alpha into normal B so
 that alpha is free to carry coverage in both targets (section 6.2).
 
-**Geometry vertex.** `(x, y, u, v, r, g, b, a, emissive)`, nine floats:
+**Geometry vertex.** `(x, y, u, v, emissive, r, g, b, a)`, nine floats:
 `base_depth`, `depth_bias` and `depth_scale` go, a per-vertex RGBA tint
 (the particle vertex's, today) comes in. Sprites put their material's
 `"color"` there, particles their sampled colour, so both use one vertex
@@ -144,7 +144,7 @@ when its atlas has one), and the emitter's `"emissive"`
 ### 3.7 Custom material shaders
 
 The fixed contract (`shader_asset.hpp`, spec 03 "Material shaders")
-becomes: geometry varyings in (`v_uv`, `v_color`, `v_emissive`), **two**
+becomes: geometry varyings in (`v_uv`, `v_emissive`, `v_color`), **two**
 outputs packed as in section 3.2, **two** samplers (albedo, normal) at
 set 2 bindings 0–1, the material's `"params"` block at set 3 binding 0.
 No `gl_FragDepth`. `projects/demo/assets/shaders/demo_tint.frag.glsl` is

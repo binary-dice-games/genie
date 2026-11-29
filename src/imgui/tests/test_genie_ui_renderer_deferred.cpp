@@ -148,7 +148,7 @@ void wait_for_atlas_loaded(genie::context& gs, const std::string& path) {
 
 // Builds a scene with one layer: two objects sharing the same XY footprint
 // (10x10 mesh at world origin) but distinct pose depths, proving the
-// geometry pass carries each quad's own base depth -- plus one light-only
+// geometry pass draws them in depth order -- plus one light-only
 // object (no mesh) at a known position/color/intensity/range.
 void build_test_scene(genie::context& gs, const std::string& atlas_filter = "linear") {
   write_test_atlas(gs, "textures/test.atlas", "chair", atlas_filter);
@@ -352,7 +352,7 @@ std::shared_ptr<wish::ui_element> make_text_viewport() {
 
 // ── Pass sequencing ───────────────────────────────────────────────────────────
 
-TEST_F(RenderViewportDeferredTest, GeometryPassUsesThreeColorTargetsPlusDepthThenLightingUsesOne) {
+TEST_F(RenderViewportDeferredTest, GeometryPassUsesTwoColorTargetsWithoutDepthThenLightingUsesOne) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -362,11 +362,17 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesThreeColorTargetsPlusDepthThe
   mock_deferred_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
+  // spec/28_unified_deferred_rendering section 3.2: albedo + normal, no
+  // depth attachment exists in gpu_pass_desc at all.
   ASSERT_EQ(renderer.pass_descs.size(), 2u);
-  EXPECT_EQ(renderer.pass_descs[0].color_count, 3);
-  EXPECT_TRUE(renderer.pass_descs[0].depth_stencil);
+  EXPECT_EQ(renderer.pass_descs[0].color_count, 2);
   EXPECT_EQ(renderer.pass_descs[1].color_count, 1);
-  EXPECT_FALSE(renderer.pass_descs[1].depth_stencil);
+  for (const auto& draw : renderer.draws) {
+    const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
+    ASSERT_NE(desc, nullptr);
+    EXPECT_EQ(desc->color_target_count, draw.pass_index == 0 ? 2 : 1);
+    EXPECT_EQ(desc->fragment_shader.sampler_count, 2u); // albedo, normal (both passes)
+  }
 
   sa.stop();
 }
@@ -453,79 +459,36 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNo
   sa.stop();
 }
 
-TEST_F(RenderViewportDeferredTest, DebugViewDepthBufferCompositesGeometryPassDepthChannel) {
+// ── Geometry vertex contents ──────────────────────────────────────────────────
+
+TEST_F(RenderViewportDeferredTest, GeometryVertexCarriesMaterialColorAndEmissive) {
+  // spec/28_unified_deferred_rendering section 3.2: the vertex carries the
+  // material colour as its tint and the material's emissive; overlap comes
+  // from draw order, so "Far" (pose depth 5) is drawn before "Near" (1).
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
-
-  auto vp = make_deferred_viewport();
-  mock_deferred_renderer renderer;
-  gs->editor_manager->set_debug_view(genie::viewport_debug_view::depth_buffer);
-  ImTextureID expected_depth = renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{1}), 2);
-  // See DebugViewNormalCompositesTheLightingPassResult above for why this
-  // check runs inside in_frame() rather than after it.
-  bool composited_depth = false;
-  in_frame([&] {
-    genie::render_viewport(renderer, *vp, *gs);
-    composited_depth = window_draw_list_references_texture(expected_depth);
-  });
-
-  EXPECT_TRUE(composited_depth);
-
-  sa.stop();
-}
-
-// ── Geometry pass depth ───────────────────────────────────────────────────────
-
-TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDepth) {
-  // This asserts the CPU-side half of the deferred pipeline's
-  // overlap-resolution mechanism: each quad's vertex data carries its own
-  // pose_component depth as the geometry shader's "base depth" input. The other
-  // half -- adding the depth_texture-sampled per-pixel offset and the resulting
-  // hardware depth test -- executes inside the real fragment shader, which this
-  // CPU-only mock cannot run; that half is verified by a manual `--renderer
-  // sdl3_gpu` run instead (spec/07_rendering/DESIGN.md's "Geometry pass"
-  // section).
-  test::session_host sa{std::make_unique<wish::null_renderer>()};
-  sa.start();
-  genie::context* gs = sa.ctx;
-  build_test_scene(*gs);
+  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+      gs->asset_manager->find("materials/test.mat", "MaterialAsset"_key));
+  ASSERT_NE(mat, nullptr);
+  mat->set_color(genie::color4{0.5f, 0.25f, 0.75f, 1.0f});
+  (*mat)["emissive"_key] = 0.4f;
 
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
-  // Both quads share the same fixed pipeline + atlas page textures, so the
-  // batching change (spec/07_rendering/DESIGN.md's "Draw-call batching"
-  // section) now accumulates them into one geometry_batch and submits a single
-  // draw_gpu() call carrying both quads' 8 vertices, rather than one call of 4
-  // vertices each -- extract every vertex from every geometry-pass draw instead
-  // of assuming exactly 4 per draw.
-  std::vector<float> depths;
-  for (const auto& draw : renderer.draws) {
-    if (draw.pass_index != 0)
-      continue; // geometry pass only
-    ASSERT_EQ(draw.vertex_bytes.size() % sizeof(captured_geometry_vertex), 0u);
-    size_t count = draw.vertex_bytes.size() / sizeof(captured_geometry_vertex);
-    std::vector<captured_geometry_vertex> verts(count);
-    std::memcpy(verts.data(), draw.vertex_bytes.data(), draw.vertex_bytes.size());
-    for (const auto& v : verts)
-      depths.push_back(v.depth);
+  auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+  ASSERT_EQ(quads.size(), 2u);
+  for (const auto& q : quads) {
+    const auto& v = q.v0;
+    EXPECT_FLOAT_EQ(v.r, 0.5f);
+    EXPECT_FLOAT_EQ(v.g, 0.25f);
+    EXPECT_FLOAT_EQ(v.b, 0.75f);
+    EXPECT_FLOAT_EQ(v.a, 1.0f);
+    EXPECT_FLOAT_EQ(v.emissive, 0.4f);
   }
-
-  // Two quads, 4 identical-depth vertices each -> depths {1,1,1,1,5,5,5,5} in
-  // some order.
-  ASSERT_EQ(depths.size(), 8u);
-  int near_count = 0, far_count = 0;
-  for (float d : depths) {
-    if (std::abs(d - 1.0f) < 0.01f)
-      ++near_count;
-    else if (std::abs(d - 5.0f) < 0.01f)
-      ++far_count;
-  }
-  EXPECT_EQ(near_count, 4);
-  EXPECT_EQ(far_count, 4);
 
   sa.stop();
 }
@@ -836,7 +799,7 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureA
     if (draw.pass_index != 0)
       continue;
     ++geometry_draw_count;
-    if (draw.textures.size() == 3)
+    if (draw.textures.size() == 2)
       plain_draw = &draw;
     else
       shaded_draw = &draw;
@@ -845,23 +808,23 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureA
   ASSERT_NE(plain_draw, nullptr);
   ASSERT_NE(shaded_draw, nullptr);
 
-  // "Plain" (no shader): the fixed pipeline/3-texture/no-uniform path,
+  // "Plain" (no shader): the fixed pipeline/2-texture/no-uniform path,
   // completely unaffected by this feature.
-  EXPECT_EQ(plain_draw->textures.size(), 3u);
+  EXPECT_EQ(plain_draw->textures.size(), 2u);
   EXPECT_TRUE(plain_draw->uniform_bytes.empty());
 
-  // "Shaded": fixed albedo/normal/depth first (bindings 0-2, same as
+  // "Shaded": fixed albedo/normal first (bindings 0-1, same as
   // "Plain"'s), then the shader's one declared Custom texture ("mask")
-  // appended at binding 3 -- never reordered (shader_texture_desc's doc
+  // appended at binding 2 -- never reordered (shader_texture_desc's doc
   // comment). "mask" is a plain texture_asset (shader-declared custom
   // texture slots are out of scope for the atlas refactor,
   // spec/07_rendering/DESIGN.md's "Draw-call batching" section), a genuinely
   // different resolved texture than the atlas page "Plain"/"Shaded" share as
   // their fixed albedo -- so it's asserted as present-and-distinct here, not
   // equal to the albedo id the way both once coincidentally were.
-  ASSERT_EQ(shaded_draw->textures.size(), 4u);
+  ASSERT_EQ(shaded_draw->textures.size(), 3u);
   EXPECT_EQ(shaded_draw->textures[0], plain_draw->textures[0]); // same atlas page as albedo
-  EXPECT_NE(shaded_draw->textures[3], shaded_draw->textures[0]); // "mask" is its own distinct texture
+  EXPECT_NE(shaded_draw->textures[2], shaded_draw->textures[0]); // "mask" is its own distinct texture
 
   // A different (real, content-hashed) pipeline than the shared built-in one.
   EXPECT_NE(shaded_draw->pipeline, plain_draw->pipeline);
@@ -881,7 +844,7 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderPacksCustomParamValue
 
   const mock_deferred_renderer::draw_record* shaded_draw = nullptr;
   for (const auto& draw : renderer.draws) {
-    if (draw.pass_index == 0 && draw.textures.size() == 4)
+    if (draw.pass_index == 0 && draw.textures.size() == 3)
       shaded_draw = &draw;
   }
   ASSERT_NE(shaded_draw, nullptr);
@@ -1011,9 +974,10 @@ TEST_F(RenderViewportDeferredTest, FarLayerGeometryVerticesUseLayerView) {
 
   // Two 10x10 quads at the origin, drawn at half size: 5 px of a 200 px
   // viewport -> clip x in [-0.025, 0.025].
-  auto verts = geometry_vertices(renderer);
-  ASSERT_EQ(verts.size(), 8u);
-  for (const auto& v : verts) {
+  auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+  ASSERT_EQ(quads.size(), 2u);
+  for (const auto& q : quads) {
+    const auto& v = q.v0;
     EXPECT_NEAR(std::abs(v.x), 0.025f, 1e-4f);
     EXPECT_NEAR(std::abs(v.y), 0.025f, 1e-4f);
   }
@@ -1067,7 +1031,7 @@ TEST_F(RenderViewportDeferredTest, LightOnScreenSpaceLayerFollowsTheCamera) {
   sa.stop();
 }
 
-// ── Per-layer depth slices and rank depth (spec/27_sprite_sorting step 7) ────
+// ── Layer order without a depth buffer (spec/28_unified_deferred_rendering) ──
 
 namespace {
 
@@ -1097,13 +1061,6 @@ void prepare_sorting_material(genie::context& gs) {
   wait_for_atlas_loaded(gs, "textures/test.atlas");
 }
 
-const captured_geometry_vertex* vertex_with_depth(const std::vector<captured_geometry_vertex>& verts, float depth) {
-  for (const auto& v : verts)
-    if (std::abs(v.depth - depth) < 1e-4f)
-      return &v;
-  return nullptr;
-}
-
 } // namespace
 
 TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
@@ -1111,14 +1068,14 @@ TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
   sa.start();
   genie::context* gs = sa.ctx;
   prepare_sorting_material(*gs);
-  // The back layer's quad has the *smaller* pose depth; before depth slices
-  // it would have won the depth test over the front layer's quad.
+  // The back layer's quad has the *smaller* pose depth; layer order still
+  // puts it behind: it is submitted first.
   auto back = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   (*back)["order"_key] = int32_t{0};
   back->add_object("Back"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(0.0f, 0.1f))});
   auto front = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   (*front)["order"_key] = int32_t{1};
-  front->add_object("Front"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(0.0f, 0.9f))});
+  front->add_object("Front"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(2.0f, 0.9f))});
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer("BackLayer"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(back)});
   sc->add_layer("FrontLayer"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(front)});
@@ -1129,48 +1086,9 @@ TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
   mock_deferred_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
-  auto verts = geometry_vertices(renderer);
-  const auto* back_v = vertex_with_depth(verts, 0.1f);
-  const auto* front_v = vertex_with_depth(verts, 0.9f);
-  ASSERT_NE(back_v, nullptr);
-  ASSERT_NE(front_v, nullptr);
-  EXPECT_GT(back_v->test_depth(), front_v->test_depth());
-  // The unmapped depth (what lighting reads) is untouched.
-  EXPECT_FLOAT_EQ(back_v->depth, 0.1f);
-  EXPECT_GT(back_v->depth_scale, 0.0f);
-  sa.stop();
-}
-
-TEST_F(RenderViewportDeferredTest, SortedLayerVerticesCarryRankDepth) {
-  test::session_host sa{std::make_unique<wish::null_renderer>()};
-  sa.start();
-  genie::context* gs = sa.ctx;
-  prepare_sorting_material(*gs);
-  // YSort: "Low" (y = 4) is in front of "High" (y = -4) although its pose
-  // depth says the opposite -- the same order Forward draws them in
-  // (RenderViewportTest.YSortLayerDrawsLowerSpriteLast).
-  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
-  (*lyr)["sort_mode"_key] = "YSort"_key;
-  lyr->add_object("Low"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(4.0f, 0.9f))});
-  lyr->add_object("High"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(-4.0f, 0.1f))});
-  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
-  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
-  sc->save("ranks.bin", gs->resource_dir);
-  ASSERT_NE(gs->scene_manager->load("ranks.bin", "DeferredTestScene"_key), nullptr);
-
-  auto vp = make_deferred_viewport();
-  mock_deferred_renderer renderer;
-  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-
-  auto verts = geometry_vertices(renderer);
-  const auto* low = vertex_with_depth(verts, 0.9f);
-  const auto* high = vertex_with_depth(verts, 0.1f);
-  ASSERT_NE(low, nullptr);
-  ASSERT_NE(high, nullptr);
-  EXPECT_FLOAT_EQ(low->depth_scale, 0.0f); // flat rank depth
-  EXPECT_FLOAT_EQ(high->depth_scale, 0.0f);
-  EXPECT_LT(low->test_depth(), high->test_depth());
-  EXPECT_GT(low->test_depth(), 0.0f);
-  EXPECT_LT(high->test_depth(), genie::kMaxSliceDepth);
+  auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+  ASSERT_EQ(quads.size(), 2u);
+  EXPECT_NEAR(quads[0].center.y, 100.0f, 0.01f); // Back (y = 0) first
+  EXPECT_NEAR(quads[1].center.y, 102.0f, 0.01f); // then Front (y = 2)
   sa.stop();
 }

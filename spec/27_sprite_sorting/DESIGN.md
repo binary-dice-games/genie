@@ -266,6 +266,11 @@ out until a case needs it.
 
 ### 6.3 Deferred: per-layer depth slices and rank depth
 
+> **Superseded** by [../28_unified_deferred_rendering/DESIGN.md](../28_unified_deferred_rendering/DESIGN.md):
+> the depth buffer is gone and the renderer draws in `sort_cells()` order,
+> so depth slices, rank depth and `sort_rank` were removed. Kept for the
+> history of the decision.
+
 **The problem.** Deferred draws every layer into one G-buffer pass with one
 depth buffer, and batches quads across layers (spec 07, "Draw-call
 batching"), so overlap is decided only by the depth test. Before this

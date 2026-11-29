@@ -20,16 +20,16 @@ namespace bdg::genie {
  *  - `"rotation"` (`float`, default `0`) -- local rotation, radians.
  *  - `"scale"` (`vec2`, a single vector field, default `{1, 1}`) -- local
  *    scale.
- *  - `"depth"` (`float`, default `0`) -- base depth for the deferred
- *    rendering pipeline's geometry pass (spec/07_rendering/DESIGN.md's
- *    "Geometry pass" section). The final per-pixel depth is this value plus a
- *    per-pixel offset sampled from the material's `depth_texture`, so
- *    overlapping quads interleave correctly via a real depth test instead of
- *    draw order. Unlike position/rotation/scale, this has no dedicated setter:
+ *  - `"depth"` (`float`, default `0`) -- the sort key of a layer whose
+ *    `"sort_mode"` is `"Depth"`: larger is further back and drawn first
+ *    (`sort_cells()`, spec/28_unified_deferred_rendering/DESIGN.md section
+ *    3.5). On a light it is the light's height above the scene plane. There
+ *    is no depth buffer: draw order alone decides overlap. Unlike
+ *    position/rotation/scale, this has no dedicated setter:
  *    it doesn't affect the XY culling AABB `layer`'s quad-tree tracks, so
  *    there's nothing to mark dirty -- write it as a plain field, the same as
  *    `mesh_component`'s `width`/`height`; read it via the cached `depth()`
- *    accessor below, which every render pass calls once per object per frame.
+ *    accessor below.
  *  - `"sort_order"` (`int32_t`, default `0`) -- primary sort key in a
  *    layer whose `"sort_mode"` is not `"Depth"`: higher is drawn in front.
  *    Among a group's children it orders them before hierarchy order

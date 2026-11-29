@@ -90,7 +90,7 @@ texture page interleaved with another texture → three runs, in order);
 (replaces `GeometryPassBatchesQuadsSharingPipelineAndTexturesIntoOneDrawCall`).
 Picking test: on a `Depth` layer the topmost drawn quad is picked.
 
-## Step 4: Remove the depth buffer and the depth target
+## Step 4: Remove the depth buffer and the depth target [done, deviated: `gpu_pass_desc::depth_source` went here (it borrowed the removed depth attachment) and `sort_rank` went with rank depth; the particle pass keeps running after lighting but is no longer occluded by geometry until step 6, and particles are collected per emitter at their `kEmitterCell` place in draw order instead of a depth sort; backend test is `Sdl3GlRendererLifecycleTest.GeometryPassHasNoDepthAttachmentOrDepthTest`; deferred geometry now carries the animated-mesh colour as well as the material colour; spec 07's pass sections are rewritten once, in step 8]
 
 **Goal:** the geometry pass has two colour targets and no depth
 attachment; overlap comes from draw order alone.
@@ -102,7 +102,8 @@ attachment; overlap comes from draw order alone.
   renderbuffer for geometry groups.
 - Geometry shaders (`src/imgui/shaders/geometry.*.glsl`,
   `gl_gbuffer_shaders.hpp`): vertex format `(x, y, u, v, r, g, b, a,
-  emissive)` (DESIGN 3.2), material tint from the vertex colour, no
+  emissive)` (DESIGN 3.2; implemented as `(x, y, u, v, emissive, r, g, b, a)`
+  so uv + emissive form one `float3` attribute), material tint from the vertex colour, no
   `gl_FragDepth`, no depth sampler or output. Lighting shaders: two
   samplers, `frag_pos.z = 0` (DESIGN 3.4).
 - `sort_order.hpp/.cpp`: remove `rank_depth()`, `depth_slice`,

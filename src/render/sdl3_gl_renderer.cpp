@@ -39,8 +39,6 @@ uint64_t pass_shape_key(const gpu_pass_desc& desc) {
   uint64_t hash = fnv1a(&desc.width, sizeof(desc.width));
   hash = fnv1a(&desc.height, sizeof(desc.height), hash);
   hash = fnv1a(&desc.color_count, sizeof(desc.color_count), hash);
-  bool ds = desc.depth_stencil;
-  hash = fnv1a(&ds, sizeof(ds), hash);
   return hash;
 }
 
@@ -50,8 +48,6 @@ uint64_t pipeline_desc_key(const gpu_pipeline_desc& desc) {
       desc.fragment_shader.glsl_desktop_source.data(), desc.fragment_shader.glsl_desktop_source.size(), hash);
   hash = fnv1a(&desc.vertex_stride, sizeof(desc.vertex_stride), hash);
   hash = fnv1a(&desc.color_target_count, sizeof(desc.color_target_count), hash);
-  hash = fnv1a(&desc.depth_test, sizeof(desc.depth_test), hash);
-  hash = fnv1a(&desc.depth_write, sizeof(desc.depth_write), hash);
   hash = fnv1a(&desc.blend_enabled, sizeof(desc.blend_enabled), hash);
   return hash;
 }
@@ -119,7 +115,6 @@ void sdl3_gl_renderer::load_gl_functions() {
   GENIE_GL_LOAD(UniformBlockBinding, "glUniformBlockBinding");
   GENIE_GL_LOAD(ActiveTexture, "glActiveTexture");
   GENIE_GL_LOAD(BlendFuncSeparate, "glBlendFuncSeparate");
-  GENIE_GL_LOAD(ClearDepthf, "glClearDepthf");
 #undef GENIE_GL_LOAD
 }
 
@@ -420,17 +415,6 @@ sdl3_gl_renderer::target_group_state& sdl3_gl_renderer::target_group_for(const g
   }
   gl_.DrawBuffers(static_cast<GLsizei>(draw_buffers.size()), draw_buffers.data());
 
-  if (desc.depth_stencil) {
-    glGenTextures(1, &group.depth_texture);
-    glBindTexture(GL_TEXTURE_2D, group.depth_texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, static_cast<GLsizei>(desc.width),
-        static_cast<GLsizei>(desc.height), 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, group.depth_texture, 0);
-  }
-
   gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
 
   if (it != target_groups_.end())
@@ -444,8 +428,6 @@ void sdl3_gl_renderer::destroy_target_group(target_group_state& group) {
     if (tex)
       glDeleteTextures(1, &tex);
   }
-  if (group.depth_texture)
-    glDeleteTextures(1, &group.depth_texture);
   if (group.fbo)
     gl_.DeleteFramebuffers(1, &group.fbo);
 }
@@ -460,39 +442,7 @@ gpu_target_group sdl3_gl_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
     draw_buffers[i] = GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(i);
   gl_.DrawBuffers(static_cast<GLsizei>(draw_buffers.size()), draw_buffers.data());
 
-  if (desc.depth_source) {
-    // Reuse a foreign group's already-written depth attachment (the
-    // geometry pass's, for the particle pass's occlusion test) instead of
-    // this pass's own -- absent here since depth_stencil is false for a
-    // pass that borrows its depth this way.
-    auto* source_group = reinterpret_cast<target_group_state*>(desc.depth_source);
-    if (source_group->depth_texture)
-      gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, source_group->depth_texture, 0);
-  } else if (group.depth_texture) {
-    gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, group.depth_texture, 0);
-  }
-
   GLbitfield clear_mask = desc.load_existing_color ? 0 : GL_COLOR_BUFFER_BIT;
-  if (!desc.depth_source && group.depth_texture) {
-    // glClear(GL_DEPTH_BUFFER_BIT) is a silent no-op whenever GL_DEPTH_WRITEMASK
-    // is currently false -- and draw_gpu() leaves it false as global GL state
-    // after any depth_write=false pipeline draws (the lighting/particle
-    // passes both set one). Without this, the *next* frame's geometry pass
-    // clear here would be swallowed, leaving the depth buffer holding the
-    // previous frame's already-written values: new geometry then depth-tests
-    // (GL_LESS) against stale-but-often-identical depth, failing outright for
-    // an unchanged scene (nothing redrawn -> black) or against spatially
-    // stale values once the camera moves (partially-failing tests -> the
-    // "corrupted meshes" artifact). glDepthMask only needs to be true for the
-    // clear itself; draw_gpu() sets the correct mask again before every draw.
-    glDepthMask(GL_TRUE);
-#ifdef GENIE_GL_ES
-    gl_.ClearDepthf(1.0f); // GLES has no double-precision glClearDepth
-#else
-    glClearDepth(1.0);
-#endif
-    clear_mask |= GL_DEPTH_BUFFER_BIT;
-  }
   if (clear_mask != 0) {
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(clear_mask);
@@ -503,14 +453,6 @@ gpu_target_group sdl3_gl_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
 }
 
 void sdl3_gl_renderer::end_gpu_pass() {
-  // Detach a borrowed depth attachment so the source group's own FBO stays
-  // the sole owner of that texture object between passes -- gpu_pass_desc::
-  // depth_source's contract only asks for a read/depth-test-against, not a
-  // multi-FBO shared attachment left dangling after this pass ends.
-  if (current_group_) {
-    gl_.BindFramebuffer(GL_FRAMEBUFFER, current_group_->fbo);
-    gl_.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, current_group_->depth_texture, 0);
-  }
   gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
   current_group_ = nullptr;
 }
@@ -565,8 +507,6 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
   compiled_pipeline compiled;
   compiled.program = program;
   compiled.vertex_stride = desc.vertex_stride;
-  compiled.depth_test = desc.depth_test;
-  compiled.depth_write = desc.depth_write;
   compiled.blend_enabled = desc.blend_enabled;
 
   gl_.GenVertexArrays(1, &compiled.vao);
@@ -584,16 +524,16 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
   }
   gl_.BindVertexArray(0);
 
-  // Sampler uniform locations, in declared texture order (albedo/normal/
-  // depth for geometry+lighting, albedo only for particle, then any
-  // material-shader-declared textures beyond the fixed three) -- queried
+  // Sampler uniform locations, in declared texture order (albedo/normal for
+  // geometry+lighting, albedo only for particle, then any
+  // material-shader-declared textures beyond the fixed two) -- queried
   // generically by a fixed candidate-name list rather than requiring the
   // shader to name them a specific way, since a material's own custom
   // fragment shader isn't compiled on this backend (see
   // material_geometry_pipeline_desc()'s doc comment: no glsl_desktop_source
   // override exists for per-material shaders yet, so this backend always
   // falls back to the built-in geometry fragment shader).
-  static const char* const kSamplerNames[] = {"uAlbedo", "uNormal", "uDepth"};
+  static const char* const kSamplerNames[] = {"uAlbedo", "uNormal"};
   for (const char* name : kSamplerNames) {
     GLint loc = gl_.GetUniformLocation(program, name);
     if (loc >= 0)
@@ -649,13 +589,9 @@ void sdl3_gl_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_dat
     gl_.BindBufferBase(GL_UNIFORM_BUFFER, 0, uniform_buffer_);
   }
 
-  if (compiled->depth_test) {
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-  } else {
-    glDisable(GL_DEPTH_TEST);
-  }
-  glDepthMask(compiled->depth_write ? GL_TRUE : GL_FALSE);
+  // No depth test anywhere: overlap is decided by draw order
+  // (spec/28_unified_deferred_rendering/DESIGN.md).
+  glDisable(GL_DEPTH_TEST);
 
   if (compiled->blend_enabled) {
     glEnable(GL_BLEND);

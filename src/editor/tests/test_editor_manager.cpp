@@ -696,8 +696,8 @@ TEST_F(EditorManagerTest, DebugViewDefaultsToNormal) {
 TEST_F(EditorManagerTest, SetDebugViewChangesCurrentDebugView) {
   ctx_->editor_manager->set_debug_view(genie::viewport_debug_view::wireframe);
   EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::wireframe);
-  ctx_->editor_manager->set_debug_view(genie::viewport_debug_view::depth_buffer);
-  EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::depth_buffer);
+  ctx_->editor_manager->set_debug_view(genie::viewport_debug_view::normal_buffer);
+  EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::normal_buffer);
 }
 
 TEST_F(EditorManagerTest, SetDebugViewDoesNotAffectUndoRedoStacks) {

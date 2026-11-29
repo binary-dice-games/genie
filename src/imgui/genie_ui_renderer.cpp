@@ -1994,20 +1994,17 @@ void render_selection_outline(const wish::context& s, const view_2d& base, scene
 
 constexpr int kMaxLights = 16;
 
-// Deferred geometry pass vertex: clip-space (NDC) position, texture uv, and
-// this quad's base depth (pose_component::"depth" -- the geometry
-// fragment shader adds a per-pixel offset sampled from the material's
-// depth_texture, spec/07_rendering/DESIGN.md's "Geometry pass" section).
+// Deferred geometry pass vertex (spec/28_unified_deferred_rendering/DESIGN.md
+// section 3.2): clip-space (NDC) position, texture uv, emissive and an RGBA
+// tint (the material/animated-mesh colour, or a particle's colour). There
+// is no depth: draw order decides overlap.
 struct geometry_vertex {
   float x, y;
-  float u, v, depth;
+  float u, v;
   float emissive; // 0 = lit, 1 = unlit albedo (geometry pass writes normal.a = 1 - emissive)
-  // Depth-test value = depth_bias + depth_scale * clamp(depth + offset, 0, 1):
-  // the layer's depth slice, or a sorted layer's rank depth with scale 0
-  // (spec/27_sprite_sorting/DESIGN.md section 6.3).
-  float depth_bias, depth_scale;
+  float r, g, b, a;
 };
-static_assert(sizeof(geometry_vertex) == 8 * sizeof(float), "mirrors the vertex layout in the geometry shaders");
+static_assert(sizeof(geometry_vertex) == 9 * sizeof(float), "mirrors the vertex layout in the geometry shaders");
 
 // Deferred lighting pass vertex: a hardcoded full-screen quad needs only
 // clip-space position and uv, no per-object data.
@@ -2015,19 +2012,13 @@ struct fullscreen_vertex {
   float x, y, u, v;
 };
 
-// Deferred particle pass vertex (milestone (f)): like geometry_vertex, plus
-// a per-vertex RGBA tint -- the deferred path's first vertex color, letting
-// a particle's sampled/curved tint (particle_manager::particle_draw_info::
-// tint) finally reach this path. `depth` is already mapped into the
-// particle's layer depth slice (spec/27_sprite_sorting/DESIGN.md section
-// 6.4): it orders the CPU painter's-algorithm sort in
-// append_particle_quads_transparent()'s caller and is the fragment's depth
-// for the depth test, but is never written to the depth buffer (the
-// particle pipeline is depth-test-on/depth-write-off -- see
-// particle_pipeline_desc()).
+// Deferred particle pass vertex (milestone (f)): clip-space position, uv
+// and the particle's RGBA tint. Particles are collected in draw order (at
+// their emitter's place, spec/27_sprite_sorting 6.4) and blended in that
+// order onto the lit composite.
 struct particle_vertex {
   float x, y;
-  float u, v, depth;
+  float u, v;
   float r, g, b, a;
 };
 
@@ -2076,92 +2067,53 @@ void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key ke
     run.indices.push_back(static_cast<uint16_t>(base + offset));
 }
 
-/// @brief One live particle's alpha-blended quad, collected by
-///        `append_particle_quads_transparent()` for
-///        `render_viewport_deferred()`'s caller to depth-sort and batch
-///        after the lighting pass (milestone (f)) -- unlike
-///        `append_geometry_quad()`'s free-reorder opaque batching, order
-///        matters here (painter's algorithm for particle-vs-particle
-///        blending), so entries are collected into a flat, sortable vector
-///        rather than an unordered batch map.
+/// @brief One live particle's alpha-blended quad, collected in draw order
+///        by `append_emitter_particles_transparent()` for
+///        `render_viewport_deferred()`'s particle pass.
 struct transparent_particle_entry {
-  float depth = 0.0f;
   ImTextureID tex = ImTextureID{};
   particle_vertex verts[4];
 };
 
-/// @brief Deferred-path counterpart to `append_particle_quads_forward()`, as
-///        of milestone (f): collects one `particle_vertex` quad per live
-///        particle into @p out, for the caller to depth-sort across the
-///        *whole* scene (not just this layer) and batch into the
-///        alpha-blended particle pass that runs after the lighting
-///        composite -- see `render_viewport_deferred()`'s particle-pass call
-///        site for that sort/batch step. Resolves the atlas image **per
-///        particle**, as of milestone (c) -- see `resolve_particle_image()`'s
-///        doc comment.
-/// @param base_depth  Used both as this quad's CPU depth-sort key and its
-///                     `particle_vertex::depth` field: the owning emitter
-///                     object's own `PoseComponent::"depth"`, or 0 if it has
-///                     none -- every particle from one emitter shares one
-///                     depth for now; genuine per-particle depth is future
-///                     work, same v1 scope cut milestones (a)-(e) already
-///                     accepted for this same value.
-/// @param slice           @p lyr's depth slice (spec/27_sprite_sorting/DESIGN.md
-///                        section 6.3); every particle depth is mapped into it.
-/// @param emitter_depths  On a sorted layer, each emitter's already-mapped
-///                        rank depth (section 6.4); an emitter missing from it
-///                        (or a null map, on a `Depth` layer) uses its pose
-///                        depth mapped into @p slice.
-void append_particle_quads_transparent(wish::imgui_renderer& r, layer& lyr, asset_manager& am, const wish::context& s,
-    particle_manager& pm, const view_2d& view, const depth_slice& slice,
-    const std::unordered_map<const object*, float>* emitter_depths, std::vector<transparent_particle_entry>& out) {
-  // Same clip-space convention as render_viewport_deferred()'s own
-  // to_clip() -- see the comment there. @p view is @p lyr's layer_view().
+/// @brief Appends one `particle_vertex` quad per live particle of @p
+///        emitter (owned by @p obj) to @p out, in the order
+///        `particle_manager` yields them. Called at the emitter's
+///        `kEmitterCell` place in `sort_cells()` order, so the particle
+///        pass blends particles back to front in draw order. Resolves the
+///        atlas image **per particle**, as of milestone (c) -- see
+///        `resolve_particle_image()`'s doc comment.
+/// @param view  The emitter's layer view (`layer_view()`).
+void append_emitter_particles_transparent(wish::imgui_renderer& r, object& obj, particle_emitter_component& emitter,
+    asset_manager& am, const wish::context& s, particle_manager& pm, const view_2d& view,
+    std::vector<transparent_particle_entry>& out) {
   const rect camera_rect = view.visible_rect();
   auto to_clip = [&](vec2 world) { return to_im(view.to_clip(world)); };
+  pm.for_each_live_particle(obj.id(), [&](const particle_manager::particle_draw_info& p) {
+    std::string image_name = p.sprite_frame_name.empty() ? emitter.base_name() : p.sprite_frame_name;
+    auto image = resolve_particle_image(r, emitter, image_name, am, s);
+    if (!image)
+      return;
 
-  lyr.for_each_component<particle_emitter_component>(
-      "ParticleEmitterComponent"_key, [&](object& obj, particle_emitter_component& emitter) {
-        auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
-        float base_depth = slice.map(pose_comp ? pose_comp->depth() : 0.0f);
-        if (emitter_depths) {
-          if (auto it = emitter_depths->find(&obj); it != emitter_depths->end())
-            base_depth = it->second;
-        }
-        key_t id = obj.id();
+    float half = p.size * 0.5f;
+    rect world_rect{{p.world_position.x - half, p.world_position.y - half},
+        {p.world_position.x + half, p.world_position.y + half}};
+    if (world_rect.max.x < camera_rect.min.x || world_rect.min.x > camera_rect.max.x ||
+        world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
+      return;
 
-        pm.for_each_live_particle(id, [&](const particle_manager::particle_draw_info& p) {
-          std::string image_name = p.sprite_frame_name.empty() ? emitter.base_name() : p.sprite_frame_name;
-          auto image = resolve_particle_image(r, emitter, image_name, am, s);
-          if (!image)
-            return;
+    ImVec2 c1 = to_clip({world_rect.min.x, world_rect.min.y});
+    ImVec2 c2 = to_clip({world_rect.max.x, world_rect.min.y});
+    ImVec2 c3 = to_clip({world_rect.max.x, world_rect.max.y});
+    ImVec2 c4 = to_clip({world_rect.min.x, world_rect.max.y});
 
-          float half = p.size * 0.5f;
-          rect world_rect{{p.world_position.x - half, p.world_position.y - half},
-              {p.world_position.x + half, p.world_position.y + half}};
-          if (world_rect.max.x < camera_rect.min.x || world_rect.min.x > camera_rect.max.x ||
-              world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
-            return;
-
-          ImVec2 c1 = to_clip({world_rect.min.x, world_rect.min.y});
-          ImVec2 c2 = to_clip({world_rect.max.x, world_rect.min.y});
-          ImVec2 c3 = to_clip({world_rect.max.x, world_rect.max.y});
-          ImVec2 c4 = to_clip({world_rect.min.x, world_rect.max.y});
-
-          transparent_particle_entry entry;
-          entry.depth = base_depth;
-          entry.tex = image->albedo;
-          entry.verts[0] = {
-              c1.x, c1.y, image->uv.min.x, image->uv.min.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-          entry.verts[1] = {
-              c2.x, c2.y, image->uv.max.x, image->uv.min.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-          entry.verts[2] = {
-              c3.x, c3.y, image->uv.max.x, image->uv.max.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-          entry.verts[3] = {
-              c4.x, c4.y, image->uv.min.x, image->uv.max.y, base_depth, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-          out.push_back(entry);
-        });
-      });
+    transparent_particle_entry entry;
+    entry.tex = image->albedo;
+    entry.verts[0] = {c1.x, c1.y, image->uv.min.x, image->uv.min.y, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+    entry.verts[1] = {c2.x, c2.y, image->uv.max.x, image->uv.min.y, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+    entry.verts[2] = {c3.x, c3.y, image->uv.max.x, image->uv.max.y, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+    entry.verts[3] = {c4.x, c4.y, image->uv.min.x, image->uv.max.y, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
+    out.push_back(entry);
+  });
 }
 
 // Mirrors lighting.frag.glsl's `gpu_light` struct field-for-field. Packed as
@@ -2202,16 +2154,14 @@ gpu_pipeline_desc geometry_pipeline_desc() {
   desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kGeometryVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kGeometryFragSrc);
 #endif
-  desc.fragment_shader.sampler_count = 3; // albedo, normal, depth
+  desc.fragment_shader.sampler_count = 2; // albedo, normal
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, x))},
-      {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(geometry_vertex, u))},
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, depth_bias))},
+      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(geometry_vertex, u))},
+      {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(geometry_vertex, r))},
   };
   desc.vertex_stride = sizeof(geometry_vertex);
-  desc.color_target_count = 3;
-  desc.depth_test = true;
-  desc.depth_write = true;
+  desc.color_target_count = 2; // albedo, normal (spec/28 section 3.2)
   return desc;
 }
 
@@ -2220,8 +2170,8 @@ gpu_pipeline_desc geometry_pipeline_desc() {
 //
 // Customizes only geometry_pipeline_desc()'s fragment stage/sampler count/
 // uniform size, per the resolved material_asset's shader_asset (if any) --
-// the vertex shader, vertex layout, and 3-color-target + depth-stencil
-// contract above stay fixed and shared by every material.
+// the vertex shader, vertex layout, and 2-color-target contract above stay
+// fixed and shared by every material.
 
 /// @brief Seconds since this process's first deferred-mode frame -- the
 ///        value bound to a `Time`-usage shader parameter. A plain
@@ -2291,11 +2241,11 @@ gpu_pipeline_desc material_geometry_pipeline_desc(shader_asset* shader) {
   if (!shader->fragment_spv().empty())
     desc.fragment_shader.bytecode = shader->fragment_spv();
 #endif
-  // 3 fixed (albedo/normal/depth, bindings 0-2) + this shader's own
-  // declared additional textures (bindings 3+) -- see build_geometry_
-  // textures()/shader_texture_desc's doc comment on why the fixed three
-  // are never reordered or omitted.
-  desc.fragment_shader.sampler_count = 3 + static_cast<uint32_t>(shader->texture_count());
+  // 2 fixed (albedo/normal, bindings 0-1) + this shader's own declared
+  // additional textures (bindings 2+) -- see build_geometry_textures()/
+  // shader_texture_desc's doc comment on why the fixed two are never
+  // reordered or omitted.
+  desc.fragment_shader.sampler_count = 2 + static_cast<uint32_t>(shader->texture_count());
   desc.fragment_shader.uniform_buffer_size = static_cast<uint32_t>(geometry_uniform_buffer_size(*shader));
   return desc;
 }
@@ -2374,17 +2324,16 @@ std::vector<uint8_t> pack_geometry_uniforms(shader_asset& shader, material_asset
 }
 
 /// @brief Builds the ordered `textures` vector `draw_gpu()`'s geometry-pass
-///        call needs: @p albedo_tex/@p normal_tex/@p depth_tex first
-///        (bindings 0-2, identical to the no-shader path, always -- see
+///        call needs: @p albedo_tex/@p normal_tex first (bindings 0-1,
+///        identical to the no-shader path, always -- see
 ///        `shader_texture_desc`'s doc comment on why this order is never
 ///        reshuffled), then one entry per @p shader's declared
-///        `"textures"` list (bindings 3+), resolved from @p mat's
+///        `"textures"` list (bindings 2+), resolved from @p mat's
 ///        `"shader_textures"` and falling back to @p white_tex when unset.
 std::vector<ImTextureID> build_geometry_textures(wish::imgui_renderer& r, shader_asset& shader, material_asset& mat,
-    const wish::context& s, ImTextureID albedo_tex, ImTextureID normal_tex, ImTextureID depth_tex,
-    ImTextureID white_tex) {
-  std::vector<ImTextureID> textures{albedo_tex, normal_tex, depth_tex};
-  textures.reserve(3 + shader.texture_count());
+    const wish::context& s, ImTextureID albedo_tex, ImTextureID normal_tex, ImTextureID white_tex) {
+  std::vector<ImTextureID> textures{albedo_tex, normal_tex};
+  textures.reserve(2 + shader.texture_count());
   for (size_t i = 0; i < shader.texture_count(); ++i) {
     shader_texture_desc* desc = shader.texture_at(i);
     std::string slot_name = desc ? desc->get_as<std::string>("name"_key, "") : "";
@@ -2416,7 +2365,7 @@ gpu_pipeline_desc lighting_pipeline_desc() {
   desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingFragSrc);
 #endif
-  desc.fragment_shader.sampler_count = 3; // albedo, normal, depth G-buffers
+  desc.fragment_shader.sampler_count = 2; // albedo, normal G-buffers
   desc.fragment_shader.uniform_buffer_size = sizeof(gpu_lighting_uniforms);
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, x))},
@@ -2424,17 +2373,14 @@ gpu_pipeline_desc lighting_pipeline_desc() {
   };
   desc.vertex_stride = sizeof(fullscreen_vertex);
   desc.color_target_count = 1;
-  desc.depth_test = false;
-  desc.depth_write = false;
   return desc;
 }
 
-// Milestone (f)'s alpha-blended particle pass: depth-tests (not writes)
-// against the geometry pass's reused depth attachment (occluded by opaque
-// scene geometry) and blends onto the lighting pass's already-composited
-// 1-color target (loaded, not cleared) -- see render_viewport_deferred()'s
-// particle-pass call site for the begin_gpu_pass()/gpu_pass_desc wiring
-// that makes this depth/color reuse work.
+// Milestone (f)'s alpha-blended particle pass: blends onto the lighting
+// pass's already-composited 1-color target (loaded, not cleared) -- see
+// render_viewport_deferred()'s particle-pass call site. Without a depth
+// buffer it is not occluded by geometry until particles move into the
+// geometry pass (spec/28_unified_deferred_rendering PLAN step 6).
 gpu_pipeline_desc particle_pipeline_desc() {
   gpu_pipeline_desc desc;
   desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
@@ -2451,13 +2397,11 @@ gpu_pipeline_desc particle_pipeline_desc() {
       1; // albedo only -- unlit (spec/19_particles/DESIGN.md).
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(particle_vertex, x))},
-      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(particle_vertex, u))},
+      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(particle_vertex, u))},
       {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(particle_vertex, r))},
   };
   desc.vertex_stride = sizeof(particle_vertex);
   desc.color_target_count = 1;
-  desc.depth_test = true;
-  desc.depth_write = false;
   desc.blend_enabled = true;
   return desc;
 }
@@ -2682,7 +2626,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     return;
   }
 
-  gpu_target_group gbuffer = gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/3, /*depth_stencil=*/true});
+  // Two G-buffer targets (albedo, normal), no depth attachment
+  // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
+  gpu_target_group gbuffer = gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/2});
 
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_will_render"_key});
@@ -2785,7 +2731,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   gpu_pipeline_id default_geom_pipeline = gpu->create_gpu_pipeline(geometry_pipeline_desc());
   ImTextureID flat_normal = gpu->create_solid_texture(128, 128, 255, 255);
-  ImTextureID zero_depth = gpu->create_solid_texture(0, 0, 0, 255);
   ImTextureID white_tex = gpu->create_solid_texture(255, 255, 255, 255);
 
   // The frame's geometry in draw order (layers back to front, each in
@@ -2794,11 +2739,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // draw_gpu() in order after the walk below.
   std::vector<geometry_run> runs;
 
-  // Milestone (f): collected across the *whole* scene like `runs` above,
-  // but kept as a flat, order-preserving vector rather than folded into
-  // `runs` -- particles render in a separate, later, alpha-blended pass
-  // (after the lighting composite, see this function's particle-pass call
-  // site below), not the opaque geometry pass `runs` feeds.
+  // Milestone (f): collected in the same draw order as `runs` above (at
+  // each emitter's kEmitterCell place), but drawn in a separate, later,
+  // alpha-blended pass after the lighting composite.
   std::vector<transparent_particle_entry> transparent_particles;
 
   asset_manager* am = gs.asset_manager.get();
@@ -2806,54 +2749,32 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Animation/particle/video are ticked once per frame per loaded scene by
   // update_session() (see that function's doc comment), not here.
 
-  // Per-layer depth slices (spec/27_sprite_sorting/DESIGN.md section 6.3):
-  // every layer's depths map into its own slice, later layers nearer, so
-  // layer order holds in Deferred as in Forward despite the shared depth
-  // buffer and cross-layer batching.
-  int32_t visible_layer_count = 0;
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (lyr.visible())
-      ++visible_layer_count;
-  });
-  int32_t visible_layer_index = 0;
-
-  sc->for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.visible())
-      return;
-    const depth_slice slice = layer_depth_slice(visible_layer_index++, visible_layer_count);
-    if (!am)
+    if (!lyr.visible() || !am)
       return;
 
     const view_2d lv = layer_view(base_view, lyr);
     auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
 
-    // Every layer draws in sort_cells() order; a sorted layer's order is
-    // also turned into strictly increasing rank depths in its slice, and
-    // emitters join as kEmitterCell cells so their particles get their own
-    // rank (spec/27_sprite_sorting 6.4).
-    const bool sorted = layer_sort_mode(lyr) != sort_mode::Depth;
+    // Every layer draws in sort_cells() order, the only thing that decides
+    // overlap; emitters join as kEmitterCell cells so their particles take
+    // their object's place (spec/27_sprite_sorting 6.4).
     std::vector<mesh_cell_ref> cells = lyr.query(lv.visible_rect());
-    std::vector<sort_rank> ranks;
-    std::unordered_map<const object*, float> emitter_depths;
     if (gs.particle_manager)
       add_emitter_cells(lyr, cells);
-    sort_cells(lyr, cells, &ranks);
-    if (sorted) {
-      for (size_t i = 0; i < cells.size(); ++i) {
-        if (cells[i].cell_index == kEmitterCell)
-          emitter_depths[cells[i].obj] = slice.map(rank_depth(ranks[i]));
-      }
-    }
-    for (size_t cell_pos = 0; cell_pos < cells.size(); ++cell_pos) {
-      const mesh_cell_ref& cell = cells[cell_pos];
-      if (cell.cell_index == kEmitterCell)
-        continue;
+    sort_cells(lyr, cells);
+    for (const mesh_cell_ref& cell : cells) {
       object* obj = cell.obj;
+      if (cell.cell_index == kEmitterCell) {
+        if (auto* emitter = dynamic_cast<particle_emitter_component*>(
+                obj->find_component("ParticleEmitterComponent"_key)))
+          append_emitter_particles_transparent(
+              r, *obj, *emitter, *am, s, *gs.particle_manager, lv, transparent_particles);
+        continue;
+      }
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
       if (!mesh)
         continue;
-      const float depth_bias = sorted ? slice.map(rank_depth(ranks[cell_pos])) : slice.near_depth;
-      const float depth_scale = sorted ? 0.0f : slice.size;
 
       // A VideoComponent takes precedence over an AnimatedMeshComponent,
       // which in turn takes precedence over a MaterialComponent, mirroring
@@ -2864,6 +2785,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // they always use the fixed pipeline.
       material_asset* mat = nullptr;
       std::optional<resolved_material_image> image;
+      color4 tint{1.0f, 1.0f, 1.0f, 1.0f}; // video: untinted
       auto* video_comp = dynamic_cast<video_component*>(obj->find_component("VideoComponent"_key));
       auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj->find_component("AnimatedMeshComponent"_key));
 #ifdef GENIE_VIDEO_ENABLED
@@ -2876,6 +2798,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 #endif
         image = resolve_animated_mesh_image(
             r, *anim_comp, *gs.animation_manager, obj->id(), *am, s);
+        tint = anim_comp->color();
       } else {
         auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
         if (!mat_comp)
@@ -2884,42 +2807,36 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         if (!mat)
           continue;
         image = resolve_material_image(r, *mat, *am, s);
+        tint = static_cast<color4>(color4_field_view((*mat)["color"_key]));
       }
       if (!image)
         continue;
 
-      // Fixed albedo/normal/depth resolution -- identical whether or not a
-      // shader is assigned (spec/07_rendering/DESIGN.md's "Material shaders"
-      // section): these three always occupy sampler bindings 0-2, never
-      // reordered or dropped by a material shader's own declared textures. A
-      // channel this atlas doesn't have (image->normal/image->depth left at 0)
-      // falls back to the same flat-normal/zero-depth placeholder an unset
-      // normal_texture/depth_texture used before this material system's atlas
-      // refactor.
+      // Fixed albedo/normal resolution -- identical whether or not a shader
+      // is assigned (spec/07_rendering/DESIGN.md's "Material shaders"
+      // section): these two always occupy sampler bindings 0-1, never
+      // reordered or dropped by a material shader's own declared textures. An
+      // image without a normal page gets the shared flat-normal placeholder.
       ImTextureID albedo_tex = image->albedo;
       ImTextureID normal_tex = image->normal ? image->normal : flat_normal;
-      ImTextureID depth_tex = image->depth ? image->depth : zero_depth;
 
       // Per-material shader (spec/07_rendering/DESIGN.md's "Material shaders"
       // section): a resolved shader_asset swaps the geometry pass's fragment
       // stage and appends its declared textures/params to the draw_gpu() call
       // below; no shader (the common case, and every scene predating this
       // feature, plus every animated mesh -- see above) falls straight back to
-      // the fixed 3-texture pipeline, unchanged from before.
+      // the fixed 2-texture pipeline.
       shader_asset* shader = mat ? mat->resolved_shader(*am) : nullptr;
 
       gpu_pipeline_id pipeline = default_geom_pipeline;
-      std::vector<ImTextureID> textures{albedo_tex, normal_tex, depth_tex};
+      std::vector<ImTextureID> textures{albedo_tex, normal_tex};
       std::vector<uint8_t> uniform_bytes;
       if (shader && mat) {
         pipeline = gpu->create_gpu_pipeline(material_geometry_pipeline_desc(shader));
-        textures = build_geometry_textures(r, *shader, *mat, s, albedo_tex, normal_tex, depth_tex, white_tex);
+        textures = build_geometry_textures(r, *shader, *mat, s, albedo_tex, normal_tex, white_tex);
         uniform_bytes =
             pack_geometry_uniforms(*shader, *mat, camera_x, camera_y, float(width), float(height), primary_light);
       }
-
-      auto* pose_comp = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key));
-      float base_depth = pose_comp ? pose_comp->depth() : 0.0f;
 
       rect local = mesh->local_cell_rect(cell.cell_index);
       transform2d world = obj->world_transform();
@@ -2954,17 +2871,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       emissive = std::clamp(emissive, 0.0f, 1.0f);
 
       geometry_vertex verts[4] = {
-          {c1.x, c1.y, u0, v0, base_depth, emissive, depth_bias, depth_scale},
-          {c2.x, c2.y, u1, v0, base_depth, emissive, depth_bias, depth_scale},
-          {c3.x, c3.y, u1, v1, base_depth, emissive, depth_bias, depth_scale},
-          {c4.x, c4.y, u0, v1, base_depth, emissive, depth_bias, depth_scale},
+          {c1.x, c1.y, u0, v0, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c2.x, c2.y, u1, v0, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c3.x, c3.y, u1, v1, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c4.x, c4.y, u0, v1, emissive, tint.r, tint.g, tint.b, tint.a},
       };
       append_geometry_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
-    }
-
-    if (gs.particle_manager) {
-      append_particle_quads_transparent(r, lyr, *am, s, *gs.particle_manager, lv, slice,
-          sorted ? &emitter_depths : nullptr, transparent_particles);
     }
   });
 
@@ -2978,12 +2890,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   gpu->end_gpu_pass();
 
   gpu_target_group lit_targets =
-      gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1, /*depth_stencil=*/false});
+      gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1});
 
   gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc());
   ImTextureID albedo_g = gpu->gpu_target_texture(gbuffer, 0);
   ImTextureID normal_g = gpu->gpu_target_texture(gbuffer, 1);
-  ImTextureID depth_g = gpu->gpu_target_texture(gbuffer, 2);
 
   static constexpr fullscreen_vertex kFullscreenVerts[4] = {
       {-1.0f, -1.0f, 0.0f, 0.0f},
@@ -2992,37 +2903,27 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       {-1.0f, 1.0f, 0.0f, 1.0f},
   };
   static constexpr uint16_t kFullscreenIndices[6] = {0, 1, 2, 0, 2, 3};
-  gpu->draw_gpu(lit_pipeline, kFullscreenVerts, 4, kFullscreenIndices, 6, {albedo_g, normal_g, depth_g}, &uniforms,
+  gpu->draw_gpu(lit_pipeline, kFullscreenVerts, 4, kFullscreenIndices, 6, {albedo_g, normal_g}, &uniforms,
       sizeof(uniforms));
 
   gpu->end_gpu_pass();
 
   // Milestone (f): alpha-blended particle pass, after the lighting
-  // composite -- see particle_pipeline_desc()'s doc comment for why
-  // (occluded by, but never occluding, opaque scene geometry) and
-  // gpu_pass_desc::load_existing_color/depth_source for how this composites
-  // onto lit_targets (the *same* cached target group the lighting pass just
-  // wrote into, per pass_shape_key()'s shape-only cache key) while
-  // depth-testing against gbuffer's already-populated depth attachment.
+  // composite, onto lit_targets (the *same* cached target group the
+  // lighting pass just wrote into, per pass_shape_key()'s shape-only cache
+  // key; gpu_pass_desc::load_existing_color). Particles blend in the draw
+  // order they were collected in; with no depth buffer they are not
+  // occluded by geometry until they move into the geometry pass
+  // (spec/28_unified_deferred_rendering PLAN step 6).
   if (!transparent_particles.empty()) {
-    // Painter's algorithm, farthest first: particle-vs-particle blending
-    // order comes from this CPU sort; particle-vs-opaque-geometry occlusion
-    // comes independently from the real depth test above, regardless of
-    // draw order.
-    std::stable_sort(transparent_particles.begin(), transparent_particles.end(),
-        [](const transparent_particle_entry& a, const transparent_particle_entry& b) { return a.depth > b.depth; });
-
-    gpu_target_group particle_targets = gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1,
-        /*depth_stencil=*/false, /*load_existing_color=*/true, /*depth_source=*/gbuffer});
+    gpu_target_group particle_targets =
+        gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1, /*load_existing_color=*/true});
     (void)particle_targets; // Same cached group as lit_targets -- composite_tex below needs no change.
     gpu_pipeline_id particle_pipeline = gpu->create_gpu_pipeline(particle_pipeline_desc());
 
     // One draw_gpu() call per maximal run of consecutive same-texture
-    // entries -- never reordered across a depth-sort boundary, unlike
-    // append_geometry_quad()'s free-reorder assumption (not applicable
-    // here, see transparent_particle_entry's doc comment). Same
-    // kMaxQuadsPerBatch limit as append_geometry_quad() (16-bit index
-    // buffer) also starts a fresh run.
+    // entries, never reordered. Same kMaxQuadsPerBatch limit as
+    // append_geometry_quad() (16-bit index buffer) also starts a fresh run.
     std::vector<particle_vertex> run_verts;
     std::vector<uint16_t> run_indices;
     static constexpr uint16_t kQuadIndexOffsets[6] = {0, 1, 2, 0, 2, 3};
@@ -3054,12 +2955,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     gs.event_manager->dispatch({"scene_rendered"_key});
 
   // Debug view (editor_manager::viewport_debug_view, spec/09_editor/DESIGN.md):
-  // "Color/Normal/Depth buffer" skip the lighting pass's result entirely
-  // and composite one of the geometry pass's own three G-buffer attachments
+  // "Color/Normal buffer" skip the lighting pass's result entirely and
+  // composite one of the geometry pass's own two G-buffer attachments
   // instead -- gbuffer's textures are still valid to sample here (its own
   // render pass already ended above; gpu_target_texture() has the same
   // "read the finished pass's result" contract the lighting pass itself
-  // just used for albedo_g/normal_g/depth_g). The lighting pass still runs
+  // just used for albedo_g/normal_g). The lighting pass still runs
   // unconditionally either way -- this only changes which already-computed
   // texture gets shown, not the pipeline itself, keeping this a
   // single-branch change at the composite step rather than a restructure.
@@ -3071,9 +2972,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         break;
       case viewport_debug_view::normal_buffer:
         composite_tex = gpu->gpu_target_texture(gbuffer, 1);
-        break;
-      case viewport_debug_view::depth_buffer:
-        composite_tex = gpu->gpu_target_texture(gbuffer, 2);
         break;
       default:
         break;

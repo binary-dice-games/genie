@@ -18,7 +18,7 @@
 
 namespace bdg::genie {
 
-/// @brief Opaque handle to a bound set of color (+ optional depth-stencil)
+/// @brief Opaque handle to a bound set of color
 ///        attachments returned by `begin_gpu_pass()`.
 using gpu_target_group = void*;
 
@@ -71,38 +71,29 @@ struct gpu_pipeline_desc {
   std::vector<gpu_vertex_attr> vertex_layout;
   uint32_t vertex_stride = 0;
   int color_target_count = 1;
-  bool depth_test = false;
-  bool depth_write = false;
   /// Standard alpha blending (src_alpha, one_minus_src_alpha, add) on every
   /// color target -- milestone (f)'s particle pass is the only caller that
-  /// sets this today.
+  /// sets this today. There is no depth test or depth attachment at all:
+  /// overlap is decided by draw order
+  /// (spec/28_unified_deferred_rendering/DESIGN.md).
   bool blend_enabled = false;
 };
 
 /// @brief Describes the render targets a `begin_gpu_pass()` call should
 ///        bind: @p color_count simultaneous color attachments, all
-///        @p width x @p height, plus an optional depth-stencil attachment.
+///        @p width x @p height. No depth attachment.
 struct gpu_pass_desc {
   int width = 0;
   int height = 0;
   int color_count = 1;
-  bool depth_stencil = false;
   /// LOAD instead of CLEAR this pass's own color attachment(s) -- needed so
   /// milestone (f)'s particle pass composites onto, rather than erases, a
   /// prior pass's already-written result (the lit-result target, in
   /// particular). Not hashed into either backend's pass/group cache key, by
   /// design: a particle pass and the lit-result pass request the identical
-  /// shape (`color_count`/`depth_stencil`/dimensions), so they intentionally
-  /// resolve to the *same* cached target group.
+  /// shape (`color_count`/dimensions), so they intentionally resolve to the
+  /// *same* cached target group.
   bool load_existing_color = false;
-  /// If set, depth-test against *this other* group's already-populated
-  /// depth-stencil attachment instead of this pass's own (which is absent
-  /// when `depth_stencil` is false, as it is for the particle pass) -- lets
-  /// the particle pass occlude against the opaque G-buffer pass's depth
-  /// without that pass's color/normal targets being touched. Must be a
-  /// `gpu_target_group` returned by an earlier `begin_gpu_pass()` call in
-  /// the same frame whose `depth_stencil` was true.
-  gpu_target_group depth_source = nullptr;
 };
 
 /**
