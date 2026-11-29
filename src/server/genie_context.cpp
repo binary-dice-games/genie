@@ -17,6 +17,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   physics_manager = physics_manager::instantiate(event_manager);
   physics_manager->set_asset_manager(asset_manager);
   nav_manager = nav_manager::instantiate(event_manager);
+  nav_manager->set_asset_manager(asset_manager);
   input_manager = input_manager::instantiate(event_manager, resource_dir);
   animation_manager =
       animation_manager::instantiate(event_manager, asset_manager);

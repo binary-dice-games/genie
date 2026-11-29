@@ -315,7 +315,7 @@ circle passes every seam and reaches flat ground within N steps);
 `PhysicsManager.TilemapCollisionEventNamesTilemap`;
 `PhysicsManager.IsoRampTreatedAsFull`.
 
-## Step 12: Navigation bake
+## Step 12: Navigation bake [done, deviated: `nav_manager::set_asset_manager()` (as physics) so a bake resolves tilesets itself; tile chunks also feed the auto-derived bake bounds]
 
 **Goal:** `nav_manager::bake()` blocks cells under non-`None` tile shapes
 and applies `nav_cost` (DESIGN 5.3).
