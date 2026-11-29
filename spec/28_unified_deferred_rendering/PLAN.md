@@ -196,7 +196,7 @@ maps.
 `AtlasAsset.ManifestWithDepthPagesStillLoads`; update tests that
 expected depth pages. Demo-scene screenshot tests pass.
 
-## Step 8: Final sweep [done, deviated: spec 07 was rewritten here once instead of per step; specs 04/09/10/14/16/21 were updated where they described current behaviour, finished projects (25-27) got superseded notes instead of rewrites; no doc or README image shows the viewport, so no screenshot was regenerated; the `wasm` preset was not built in this environment (no emsdk), only the native GLES-compatible shader sources were kept in the shared GLSL subset]
+## Step 8: Final sweep [done, deviated: spec 07 was rewritten here once instead of per step; specs 04/09/10/14/16/21 were updated where they described current behaviour, finished projects (25-27) got superseded notes instead of rewrites; no doc or README image shows the viewport, so no screenshot was regenerated; the `wasm` preset was not built in this environment (no emsdk); instead the `to_gles300()` output of both programs was compiled and linked on Mesa's real GLES 3.0 driver (offscreen SDL context), which passed]
 
 **Goal:** documents, indexes and screenshots describe the single path.
 
