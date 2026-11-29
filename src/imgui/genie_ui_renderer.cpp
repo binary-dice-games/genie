@@ -2395,10 +2395,13 @@ std::optional<rect> object_local_bounds(object& obj) {
     out->max = {std::max(out->max.x, r.max.x), std::max(out->max.y, r.max.y)};
   };
   if (auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key))) {
-    float w = mesh->width() * 0.5f;
-    float h = mesh->height() * 0.5f;
+    // Same placement as mesh_component::local_cell_rect(): the pivot (0..1 of
+    // the mesh size) sits at the object's origin, not the mesh center.
+    float w = mesh->width();
+    float h = mesh->height();
+    vec2 p = mesh->pivot();
     if (w > 0.0f && h > 0.0f)
-      grow(rect{{-w, -h}, {w, h}});
+      grow(rect{{-w * p.x, -h * p.y}, {w * (1.0f - p.x), h * (1.0f - p.y)}});
   }
   if (auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key))) {
     rect r = text->local_rect();

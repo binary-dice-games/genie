@@ -326,6 +326,7 @@ void register_layer() {
                             "\"Index\" (hierarchy order), \"YSort\" (lower sort point in front) or \"Axis\" "
                             "(along \"sort_axis\"). Objects sort with their children as one group; a pose's "
                             "\"sort_order\" wins over position in every mode but Depth."),
+          attr<Enum>(Enum::table{{"Depth", 0}, {"Index", 1}, {"YSort", 2}, {"Axis", 3}}),
           attr<Category>("Sorting")});
   proto->addField(
       "sort_axis"_rkey,
