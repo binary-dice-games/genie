@@ -11,6 +11,7 @@
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/log_window.hpp"
+#include "src/editor/tile_palette_window.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -338,6 +339,7 @@ std::string editor_shell::build_layout_json(context& gs) {
   children_builder view;
   view.add("grid", menu_item("Show &Grid", {}, genie_icon("grid")))
       .add("nav", menu_item("Show &Navigation Overlay", {}, genie_icon("navigation")))
+      .add("tile_grid", menu_item("Show &Tile Grid", {}, genie_icon("tilemap")))
       .add("sep", kSeparator)
       .add("mode", "\"type\":\"Menu\",\"label\":\"&Render Mode\"," + modes.str());
 
@@ -349,6 +351,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("assets", menu_item("&Assets", {}, wish_icon("folder")))
       .add("navigation", menu_item("&Navigation", {}, genie_icon("navigation")))
       .add("log", menu_item("&Log", {}, wish_icon("document")))
+      .add("tiles", menu_item("&Tiles", {}, genie_icon("tilemap")))
       .add("sep", kSeparator)
       .add("reset", menu_item("&Reset Layout", {}, wish_icon("refresh")));
 
@@ -372,6 +375,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("sep2", "\"type\":\"Label\",\"text\":\" \"")
       .add("grid", icon_button(genie_icon("grid"), "Show Grid"))
       .add("nav", icon_button(genie_icon("navigation"), "Show Navigation Overlay"))
+      .add("tiles", icon_button(genie_icon("tile_brush"), "Paint Tiles (select a tilemap)"))
       .add("spring_l", "\"type\":\"Spring\"")
       .add("play", icon_button(wish_icon("play"), "Play (Ctrl+P)"))
       .add("pause", icon_button(wish_icon("pause"), "Pause (Ctrl+Shift+P)"))
@@ -430,7 +434,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       split(
           "right",
           0.30f,
-          area({"inspector"}),
+          area({"tiles", "inspector"}, "inspector"),
           split("down", 0.30f, area({"log", "navigation", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
   children_builder layout;
   layout.add("root", tree);
@@ -477,6 +481,7 @@ void editor_shell::on_init() {
   assets_ = make_panel<asset_window>("AssetWindow"_key, "assets");
   navigation_ = make_panel<nav_mesh_editor_window>("NavMeshEditorWindow"_key, "navigation");
   log_ = make_panel<log_window>("LogWindow"_key, "log");
+  tiles_ = make_panel<tile_palette_window>("TilePaletteWindow"_key, "tiles");
   panel_paths_["scene"] = internal_root_key_ + "_scene";
   panel_paths_["game"] = internal_root_key_ + "_game";
 
@@ -511,13 +516,15 @@ void editor_shell::on_init() {
   bind("menu.edit.scale", action::tool_scale);
   bind("menu.view.grid", action::toggle_grid);
   bind("menu.view.nav", action::toggle_nav_overlay);
+  bind("menu.view.tile_grid", action::toggle_tile_grid);
+  bind("toolbar.tiles", action::toggle_tile_tool);
   for (size_t i = 0; i < debug_view_names().size(); ++i) {
     bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
     bind("scene.bar.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
   }
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
-  for (const char* p : {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log"})
+  for (const char* p : {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
   {
@@ -564,7 +571,7 @@ void editor_shell::on_init() {
 void editor_shell::destruct_panels() {
   for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(inspector_.get()),
                          static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get()),
-                         static_cast<dynamic*>(log_.get())})
+                         static_cast<dynamic*>(log_.get()), static_cast<dynamic*>(tiles_.get())})
     if (panel && panel->findMethod("__destruct"_key))
       panel->call("__destruct"_key, dynamic{});
 }
@@ -676,6 +683,8 @@ void editor_shell::refresh_chrome(context& gs) {
   set("toolbar.nav", "checked"_key, em->show_nav_overlay());
   set("menu.view.grid", "checked"_key, em->show_grid());
   set("menu.view.nav", "checked"_key, em->show_nav_overlay());
+  set("menu.view.tile_grid", "checked"_key, em->show_tile_grid());
+  set("toolbar.tiles", "checked"_key, em->current_tile_tool() != tile_tool::none);
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     set("scene.bar.gizmos.g" + std::to_string(i), "checked"_key, em->gizmo_category_visible(gizmo_categories_[i]));
   auto mode = static_cast<size_t>(em->current_debug_view());
@@ -858,6 +867,15 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::toggle_nav_overlay:
     em->set_show_nav_overlay(!em->show_nav_overlay());
+    break;
+  case action::toggle_tile_tool:
+    em->set_tile_tool(em->current_tile_tool() == tile_tool::none ? tile_tool::brush : tile_tool::none);
+    if (em->current_tile_tool() != tile_tool::none)
+      if (auto it = gs.ui_objects.find(panel_paths_["tiles"]); it != gs.ui_objects.end() && it->second)
+        (*it->second)["focus_request"_key] = it->second->get_as<int32_t>("focus_request"_key, 0) + 1;
+    break;
+  case action::toggle_tile_grid:
+    em->set_show_tile_grid(!em->show_tile_grid());
     break;
   case action::toggle_gizmo_category:
     em->set_gizmo_category_visible(a.arg, !em->gizmo_category_visible(a.arg));

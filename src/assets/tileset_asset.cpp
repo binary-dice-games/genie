@@ -1588,7 +1588,7 @@ void register_tileset_asset() {
       "Resolved property {name} of tile {id}. Returns \"value\" (absent for unknown names).");
 
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Tileset Asset"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("grid")));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("tileset")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Assets"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "Tiles of one atlas grouped into terrain groups (with transition tiles) and stamps, with typed "

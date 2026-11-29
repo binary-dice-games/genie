@@ -35,5 +35,12 @@
   "render_mode": "visibility",
   "camera": "videocam",
   "script": "code",
-  "prefab": "deployed_code"
+  "prefab": "deployed_code",
+  "tileset": "view_quilt",
+  "tilemap": "grid_4x4",
+  "tile_brush": "brush",
+  "tile_rect": "crop_square",
+  "tile_fill": "format_color_fill",
+  "tile_erase": "ink_eraser",
+  "tile_pick": "colorize"
 }

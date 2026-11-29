@@ -362,7 +362,7 @@ preview and grid overlay, one undo step per stroke (DESIGN 4.5, 5.4, 6.1).
 `TileToolTest.TransformToolClearsTileTool`;
 `TileToolTest.HexBrushPaintsHexRadius`.
 
-## Step 14: Tiles panel
+## Step 14: Tiles panel [done, deviated: brush buttons use the atlas toolchain's thumbnails as untinted Button icons; "Edit Tileset" publishes `on_editor_edit_tileset` (handled by step 15); new Material icons `tileset`, `tilemap`, `tile_brush`/`rect`/`fill`/`erase`/`pick`; extra test `ToolButtonsAndSize`; the automation screenshot moved to step 17, once the demo tilesets exist]
 
 **Goal:** a docked Tiles panel selects tools, brush size, terrain groups,
 stamps (with variants) and exact tiles for the selected tilemap

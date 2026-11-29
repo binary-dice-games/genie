@@ -112,10 +112,11 @@ TEST_F(EditorShellTest, CreatesEveryPanelUnpositionedAndDockLayout) {
   ASSERT_NE(shell_->inspector(), nullptr);
   ASSERT_NE(shell_->assets(), nullptr);
   ASSERT_NE(shell_->navigation(), nullptr);
-  for (const char* name : {"scene", "hierarchy", "inspector", "assets", "navigation"})
+  ASSERT_NE(shell_->tiles(), nullptr);
+  for (const char* name : {"scene", "hierarchy", "inspector", "assets", "navigation", "tiles"})
     EXPECT_TRUE(shell_->panel_paths().count(name)) << name;
 
-  for (const char* name : {"hierarchy", "inspector", "assets", "navigation"}) {
+  for (const char* name : {"hierarchy", "inspector", "assets", "navigation", "tiles"}) {
     auto it = ctx_->ui_objects.find(shell_->panel_paths().at(name));
     ASSERT_NE(it, ctx_->ui_objects.end()) << name;
     EXPECT_EQ(it->second->get_as<int32_t>("pos_x"_key, -1), -1) << name << " must dock, not float";
@@ -367,4 +368,15 @@ TEST_F(EditorShellTest, FrameSelectedOnFarLayerFitsItsOnScreenSize) {
   EXPECT_FLOAT_EQ(cam[0], 100.0f);
   EXPECT_FLOAT_EQ(cam[1], 40.0f);
   EXPECT_FLOAT_EQ(view->get_as<float>("camera_zoom"_key, 0.0f), 10.0f);
+}
+
+TEST_F(EditorShellTest, TilesPanelDocksBesideInspector) {
+  std::string area;
+  for (auto& [path, elem] : ctx_->ui_objects)
+    if (path.rfind(root_ + ".layout", 0) == 0 && elem->class_key() == "DockArea"_key) {
+      auto windows = elem->get_as<std::string>("windows"_key, std::string{});
+      if (windows.find(shell_->panel_paths().at("inspector")) != std::string::npos)
+        area = windows;
+    }
+  EXPECT_NE(area.find(shell_->panel_paths().at("tiles")), std::string::npos);
 }

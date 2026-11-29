@@ -243,6 +243,8 @@ add_library(genie_core STATIC
   editor/nav_mesh_editor_window.cpp
   editor/log_window.hpp
   editor/log_window.cpp
+  editor/tile_palette_window.hpp
+  editor/tile_palette_window.cpp
   editor/editor_icons.hpp
   editor/editor_icons.cpp
   scene/component.hpp

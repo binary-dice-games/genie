@@ -657,7 +657,7 @@ void register_tilemap_component() {
 
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Tilemap Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("terrain"), 70));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("tilemap"), 70));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "One tile layer: a sparse grid of tiles from a tileset, drawn, collided and painted as a whole "
       "(spec/29_tilemaps)."));
