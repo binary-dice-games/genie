@@ -35,6 +35,10 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/text_component.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
+#include "src/scene/tile_autotile.hpp"
+#include "src/assets/tileset_asset.hpp"
 #include "src/scene/video_component.hpp"
 #include "src/server/genie_context.hpp"
 
@@ -59,7 +63,9 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
+#include <set>
 #include <optional>
 #include <string>
 #include <limits>
@@ -466,6 +472,16 @@ class gizmo_drag_state : public bison::userdata {
  public:
   gizmo_handle handle = gizmo_handle::none;
   object_ref target{};
+  // Tile tool stroke (spec/30_tilemaps/DESIGN.md section 4.5): the first
+  // old id of every cell the stroke changed, committed as one
+  // call_method_command(set_tiles) on release.
+  bool tile_stroke = false;
+  object_ref tile_target{};
+  std::map<std::pair<int32_t, int32_t>, int32_t> tile_old;
+  tile_coord tile_last{};
+  tile_coord tile_rect_start{};
+  std::vector<tile_coord> tile_last_stamp;
+  std::vector<tile_coord> tile_unresolved;
   /// World position under the cursor at the moment the drag began.
   vec2 start_mouse_world{};
   /// The object's world position at the moment the drag began (the gizmo's
@@ -954,6 +970,33 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
   return (*texel_alpha) * tint_a > kAlphaPickThreshold;
 }
 
+/// @brief Whether tile image @p image (local rect @p local_rect) of
+///        @p map is solid at @p local_point: samples the decoded atlas page
+///        alpha times the map tint's alpha, like `object_passes_alpha_test()`
+///        (spec/30_tilemaps/DESIGN.md section 4.4). Undecodable pages count
+///        as solid.
+bool tile_passes_alpha_test(
+    context& gs, tilemap_component& map, const std::string& image, const rect& local_rect, vec2 local_point) {
+  atlas_asset* atlas = map.cached_atlas();
+  tileset_asset* ts = map.cached_tileset();
+  if (!atlas || !ts)
+    return true;
+  auto entry = atlas->find_image(image);
+  if (!entry)
+    return true;
+  std::string path = atlas_page_relative_path(ts->definition().atlas, atlas_channel::Albedo, entry->page);
+  float w = local_rect.max.x - local_rect.min.x;
+  float h = local_rect.max.y - local_rect.min.y;
+  float tx = w != 0.0f ? std::clamp((local_point.x - local_rect.min.x) / w, 0.0f, 1.0f) : 0.0f;
+  float ty = h != 0.0f ? std::clamp((local_point.y - local_rect.min.y) / h, 0.0f, 1.0f) : 0.0f;
+  float u = entry->uv.min.x + tx * (entry->uv.max.x - entry->uv.min.x);
+  float v = entry->uv.min.y + ty * (entry->uv.max.y - entry->uv.min.y);
+  auto alpha = sample_texture_alpha(path, gs, u, v);
+  if (!alpha)
+    return true;
+  return (*alpha) * map.color().a > kAlphaPickThreshold;
+}
+
 /// @brief Finds the object drawn at screen point @p screen_point,
 ///        the same "which object is under the cursor" query a real editor's
 ///        viewport click needs. Walks every visible layer's mesh cells the
@@ -998,6 +1041,9 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     vec2 layer_point{};   ///< The point in the candidate's layer coordinates.
     int layer_rank = 0;   ///< Layer draw position: larger is in front.
     int sort_pos = 0;     ///< Draw position inside its layer.
+    tilemap_component* map = nullptr; ///< A tile hit (spec/30_tilemaps).
+    std::string tile_image;           ///< The tile's atlas image.
+    rect tile_rect{};                 ///< The tile's local image rect.
   };
   std::vector<candidate> candidates;
   std::unordered_map<const layer*, int> layer_ranks;
@@ -1009,13 +1055,43 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     layer_ranks.emplace(&lyr, layer_rank);
     const vec2 world_point = layer_view(base, lyr).to_world(screen_point);
     rect point_rect{world_point, world_point};
+    if (gs.asset_manager)
+      sync_tilemap_geometry(lyr, *gs.asset_manager);
     std::vector<mesh_cell_ref> cells = lyr.query(point_rect);
+    tilemap_visibility tile_vis;
+    expand_tilemap_cells(lyr, cells, point_rect, tile_vis);
     // sort_cells() is a total order, so sorting only the hit cells gives
     // their relative draw order.
     sort_cells(lyr, cells);
     for (size_t pos = 0; pos < cells.size(); ++pos) {
       const mesh_cell_ref& cell = cells[pos];
       object* obj = cell.obj;
+      if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
+        auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
+        if (!map)
+          continue;
+        transform2d world = obj->world_transform();
+        float det = world.m00 * world.m11 - world.m01 * world.m10;
+        if (std::abs(det) < 1e-8f)
+          continue;
+        const vec2 local_point = world.inverse().apply(world_point);
+        auto tiles = cell.cell_index == kTilemapCell ? visible_tiles(*map, tile_vis[obj], point_rect, 0.0)
+                                                     : tile_at(*map, {cell.tile_x, cell.tile_y}, 0.0);
+        // Tiles later in draw order are in front: each is a candidate at
+        // its own position, the frontmost tried first below.
+        for (size_t t = 0; t < tiles.size(); ++t) {
+          if (!tiles[t].local.contains(local_point))
+            continue;
+          candidate c{obj, nullptr, 0, local_point, false, world_point, layer_rank, static_cast<int>(pos)};
+          c.map = map;
+          c.tile_image = *tiles[t].image;
+          c.tile_rect = tiles[t].local;
+          // Keep the in-map order below the next sort entry.
+          c.sort_pos = static_cast<int>(pos);
+          candidates.push_back(std::move(c));
+        }
+        continue;
+      }
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
       if (!mesh)
         continue;
@@ -1050,6 +1126,9 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         rank == layer_ranks.end() ? 0 : rank->second, std::numeric_limits<int>::max()});
   });
 
+  // Equal positions (tiles of one tilemap entry) keep their reverse
+  // insertion order, so a later-drawn tile is tried first.
+  std::reverse(candidates.begin(), candidates.end());
   std::stable_sort(candidates.begin(), candidates.end(), [](const candidate& a, const candidate& b) {
     if (a.layer_rank != b.layer_rank)
       return a.layer_rank > b.layer_rank;
@@ -1059,7 +1138,10 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
   for (candidate& c : candidates) {
     if (accept && !accept(*c.obj))
       continue;
-    if (c.is_text || object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point)) {
+    const bool solid = c.is_text ||
+        (c.map ? tile_passes_alpha_test(gs, *c.map, c.tile_image, c.tile_rect, c.local_point)
+               : object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point));
+    if (solid) {
       if (hit_layer_point)
         *hit_layer_point = c.layer_point;
       return c.obj;
@@ -1289,6 +1371,390 @@ view_2d grid_view(context& gs, key_t scene_name, const view_2d& base) {
   return active ? layer_view(base, *active) : base;
 }
 
+// ── Tile tool (spec/30_tilemaps/DESIGN.md sections 4.5, 6.1) ────────────────
+
+/// @brief The selected tilemap the tile tool paints on: a selected object
+///        with a `TilemapComponent` on an unlocked layer whose tileset (and
+///        atlas) is loaded.
+struct tile_target {
+  object* obj = nullptr;
+  tilemap_component* map = nullptr;
+  tileset_asset* ts = nullptr;
+  atlas_asset* atlas = nullptr;
+  object_ref ref{};
+};
+
+std::optional<tile_target> selected_tilemap(context& gs) {
+  if (!gs.editor_manager || !gs.asset_manager)
+    return std::nullopt;
+  auto selection = gs.editor_manager->current_selection();
+  if (!selection)
+    return std::nullopt;
+  object* obj = resolve_object(gs, *selection);
+  if (!obj || in_locked_layer(*obj))
+    return std::nullopt;
+  auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
+  if (!map)
+    return std::nullopt;
+  tileset_asset* ts = map->resolved_tileset(*gs.asset_manager);
+  if (!ts || ts->state() != "loaded"_key)
+    return std::nullopt;
+  return tile_target{obj, map, ts, map->resolved_atlas(*gs.asset_manager), *selection};
+}
+
+/// @brief Whether the tile tool owns left clicks this frame (a tile tool is
+///        selected and a paintable tilemap is the selection).
+bool tile_tool_owns_clicks(context& gs) {
+  return gs.editor_manager && gs.editor_manager->current_tile_tool() != tile_tool::none && selected_tilemap(gs);
+}
+
+/// @brief Cells of the grid-space rectangle spanned by @p a and @p b.
+std::vector<tile_coord> rect_cells(tile_coord a, tile_coord b) {
+  std::vector<tile_coord> out;
+  for (int32_t y = std::min(a.y, b.y); y <= std::max(a.y, b.y); ++y)
+    for (int32_t x = std::min(a.x, b.x); x <= std::max(a.x, b.x); ++x)
+      out.push_back({x, y});
+  return out;
+}
+
+/// @brief What the current brush would write over @p cells (not applied).
+///        Terrain paints with transitions (or, with @p exact, weighted
+///        full tiles without transitions); a tile brush writes its tile;
+///        a stamp brush places one stamp at each of @p cells (callers pass
+///        anchor cells); erase clears (@p exact: single stamp pieces).
+paint_result tile_brush_result(const tile_target& t, tile_tool tool, const tile_brush& brush,
+    const std::vector<tile_coord>& cells, bool exact) {
+  paint_result r;
+  if (tool == tile_tool::erase)
+    return erase_cells(*t.map, *t.ts, cells, /*whole_stamps=*/!exact);
+  const int32_t seed = t.map->seed();
+  auto write_each = [&](const std::function<int32_t(tile_coord)>& id_at) {
+    for (tile_coord c : cells) {
+      int32_t id = id_at(c);
+      if (id && t.map->get_tile(c) != id) {
+        r.cells.push_back(c);
+        r.ids.push_back(id);
+      }
+    }
+  };
+  switch (brush.kind) {
+  case tile_brush::kind_t::terrain:
+    if (!exact)
+      return paint_terrain(*t.map, *t.ts, cells, brush.id, seed);
+    {
+      std::vector<int32_t> full(static_cast<size_t>(t.ts->grid().vertex_count()), brush.id);
+      const auto& cands = t.ts->candidates(full);
+      write_each([&](tile_coord c) { return pick_weighted(cands, c, seed); });
+    }
+    break;
+  case tile_brush::kind_t::tile:
+    write_each([&](tile_coord) { return brush.id; });
+    break;
+  case tile_brush::kind_t::stamp:
+    for (tile_coord c : cells) {
+      paint_result one = place_stamp(*t.map, *t.ts, c, brush.id, brush.variant, seed);
+      r.cells.insert(r.cells.end(), one.cells.begin(), one.cells.end());
+      r.ids.insert(r.ids.end(), one.ids.begin(), one.ids.end());
+    }
+    break;
+  }
+  return r;
+}
+
+/// @brief Anchor cells that tile @p area with stamps of @p brush's group
+///        (one per stamp size step from the area's top-left).
+std::vector<tile_coord> stamp_anchors(const tile_target& t, const tile_brush& brush, tile_coord a, tile_coord b) {
+  const tile_group* g = t.ts->group(brush.id);
+  if (!g)
+    return {};
+  std::vector<tile_coord> out;
+  for (int32_t y = std::min(a.y, b.y); y + g->size[1] - 1 <= std::max(a.y, b.y); y += g->size[1])
+    for (int32_t x = std::min(a.x, b.x); x + g->size[0] - 1 <= std::max(a.x, b.x); x += g->size[0])
+      out.push_back({x + g->anchor[0], y + g->anchor[1]});
+  return out;
+}
+
+/// @brief Writes @p r live, remembering each cell's first old id.
+void apply_tile_stroke(gizmo_drag_state& state, const tile_target& t, const paint_result& r) {
+  for (tile_coord c : r.cells)
+    state.tile_old.try_emplace({c.x, c.y}, t.map->get_tile(c));
+  apply_paint(*t.map, r);
+  state.tile_unresolved = r.unresolved;
+}
+
+/// @brief Ends a stroke: one undoable `set_tiles` call for its net diff.
+void commit_tile_stroke(gizmo_drag_state& state, context& gs) {
+  state.tile_stroke = false;
+  if (state.tile_old.empty())
+    return;
+  object* obj = resolve_object(gs, state.tile_target);
+  auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key)) : nullptr;
+  if (!map) {
+    state.tile_old.clear();
+    return;
+  }
+  std::vector<int32_t> cells, old_ids, new_ids;
+  for (const auto& [key, old_id] : state.tile_old) {
+    int32_t now = map->get_tile({key.first, key.second});
+    if (now == old_id)
+      continue;
+    cells.push_back(key.first);
+    cells.push_back(key.second);
+    old_ids.push_back(old_id);
+    new_ids.push_back(now);
+  }
+  state.tile_old.clear();
+  if (old_ids.empty())
+    return;
+  dynamic redo;
+  redo["cells"_key] = cells;
+  redo["ids"_key] = new_ids;
+  dynamic undo;
+  undo["cells"_key] = cells;
+  undo["ids"_key] = old_ids;
+  gs.editor_manager->execute(gs, std::make_unique<call_method_command>(state.tile_target, "set_tiles"_key,
+                                     std::move(redo), "set_tiles"_key, std::move(undo), "TilemapComponent"_key));
+}
+
+/// @brief Draws @p poly (local tilemap space) as a closed outline.
+void draw_tile_outline(ImDrawList* dl, const view_2d& view, const transform2d& world, const tile_polygon& poly,
+    ImU32 color, float thickness) {
+  ImVec2 pts[6];
+  for (int i = 0; i < poly.count; ++i)
+    pts[i] = to_im(view.to_screen(world.apply(poly.points[i])));
+  dl->AddPolyline(pts, poly.count, color, ImDrawFlags_Closed, thickness);
+}
+
+/// @brief Draws translucent images of the tiles @p r would write.
+void draw_tile_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawList* dl, const view_2d& view,
+    const tile_target& t, const paint_result& result) {
+  const transform2d world = t.map->world_transform();
+  const tile_grid grid = t.map->grid(t.ts);
+  for (size_t i = 0; i < result.cells.size(); ++i) {
+    if (!result.ids[i]) {
+      draw_tile_outline(dl, view, world, grid.cell_polygon(result.cells[i]), IM_COL32(255, 80, 80, 220), 2.0f);
+      continue;
+    }
+    const tile_def* def = t.ts->tile(result.ids[i]);
+    if (!def || !t.atlas)
+      continue;
+    auto entry = t.atlas->find_image(tile_frame_image(*def, *t.atlas, 0.0));
+    if (!entry)
+      continue;
+    ImTextureID tex =
+        resolve_atlas_page_texture(r, *t.atlas, t.ts->definition().atlas, atlas_channel::Albedo, entry->page, s);
+    if (!tex)
+      continue;
+    const float page = static_cast<float>(t.atlas->page_size());
+    rect local = tile_image_rect(grid, t.ts->definition().grid.tile_size, result.cells[i],
+        {(entry->uv.max.x - entry->uv.min.x) * page, (entry->uv.max.y - entry->uv.min.y) * page});
+    auto at = [&](float x, float y) { return to_im(view.to_screen(world.apply({x, y}))); };
+    dl->AddImageQuad(tex, at(local.min.x, local.min.y), at(local.max.x, local.min.y), at(local.max.x, local.max.y),
+        at(local.min.x, local.max.y), ImVec2(entry->uv.min.x, entry->uv.min.y), ImVec2(entry->uv.max.x, entry->uv.min.y),
+        ImVec2(entry->uv.max.x, entry->uv.max.y), ImVec2(entry->uv.min.x, entry->uv.max.y), IM_COL32(255, 255, 255, 160));
+  }
+}
+
+/// @brief Draws the tile grid over the visible part of @p t's map.
+void draw_tile_grid(ImDrawList* dl, const view_2d& view, const tile_target& t) {
+  const transform2d world = t.map->world_transform();
+  const transform2d inv = inverse_transform(world);
+  const tile_grid grid = t.map->grid(t.ts);
+  const rect vis = view.visible_rect();
+  int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
+  for (vec2 corner : {vis.min, vec2{vis.max.x, vis.min.y}, vis.max, vec2{vis.min.x, vis.max.y}}) {
+    tile_coord c = grid.local_to_cell(inv.apply(corner));
+    x0 = std::min(x0, c.x);
+    y0 = std::min(y0, c.y);
+    x1 = std::max(x1, c.x);
+    y1 = std::max(y1, c.y);
+  }
+  // Too many cells on screen (zoomed far out): skip the grid.
+  if (static_cast<int64_t>(x1 - x0 + 3) * static_cast<int64_t>(y1 - y0 + 3) > 6000)
+    return;
+  for (int32_t y = y0 - 1; y <= y1 + 1; ++y)
+    for (int32_t x = x0 - 1; x <= x1 + 1; ++x)
+      draw_tile_outline(dl, view, world, grid.cell_polygon({x, y}), IM_COL32(255, 255, 255, 40), 1.0f);
+}
+
+/// @brief Sets the brush from what is at @p cell (the picker): the intact
+///        stamp there, else the cell's terrain group (exact: its tile).
+void pick_tile_brush(context& gs, const tile_target& t, tile_coord cell, bool exact) {
+  const int32_t id = t.map->get_tile(cell);
+  const tile_def* def = t.ts->tile(id);
+  if (!def)
+    return;
+  tile_brush brush;
+  if (exact) {
+    brush = {tile_brush::kind_t::tile, id, -1};
+  } else if (auto stamp = find_intact_stamp(*t.map, *t.ts, cell)) {
+    brush = {tile_brush::kind_t::stamp, stamp->group, stamp->variant};
+  } else if (const tile_group* g = t.ts->group(def->group); g && g->kind == tile_group_kind::Terrain) {
+    brush = {tile_brush::kind_t::terrain, g->id, -1};
+  } else {
+    brush = {tile_brush::kind_t::tile, id, -1};
+  }
+  gs.editor_manager->set_tile_brush(brush);
+}
+
+/// @brief Keyboard shortcuts while a tilemap is selected and the viewport
+///        hovered: B/R/G/E/I pick a tile tool, `[`/`]` cycle a stamp's
+///        variant.
+void handle_tile_tool_keys(context& gs, const tile_target& t) {
+  auto& em = *gs.editor_manager;
+  const std::pair<ImGuiKey, tile_tool> keys[] = {{ImGuiKey_B, tile_tool::brush}, {ImGuiKey_R, tile_tool::rect},
+      {ImGuiKey_G, tile_tool::fill}, {ImGuiKey_E, tile_tool::erase}, {ImGuiKey_I, tile_tool::pick}};
+  for (const auto& [key, tool] : keys)
+    if (ImGui::IsKeyPressed(key, false))
+      em.set_tile_tool(tool);
+  tile_brush brush = em.current_tile_brush();
+  if (brush.kind != tile_brush::kind_t::stamp)
+    return;
+  const tile_group* g = t.ts->group(brush.id);
+  const int32_t n = g ? static_cast<int32_t>(g->variants.size()) : 0;
+  if (n == 0)
+    return;
+  if (ImGui::IsKeyPressed(ImGuiKey_RightBracket, false))
+    brush.variant = brush.variant + 1 >= n ? -1 : brush.variant + 1;
+  else if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket, false))
+    brush.variant = brush.variant < 0 ? n - 1 : brush.variant - 1;
+  else
+    return;
+  em.set_tile_brush(brush);
+}
+
+/**
+ * @brief The Scene view's tile tool (spec/30_tilemaps/DESIGN.md section
+ *        6.1): grid overlay, brush preview, and brush/rectangle/fill/
+ *        erase/picker input on the selected tilemap, each stroke committed
+ *        as one undoable `set_tiles` call. Alt held picks; Shift paints
+ *        exact (no transitions) or erases single stamp pieces.
+ */
+void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s,
+    const view_2d& base) {
+  auto& gs = const_cast<context&>(static_cast<const context&>(s));
+  if (!gs.editor_manager)
+    return;
+  gizmo_drag_state& state = gizmo_state_for(node);
+  auto target = selected_tilemap(gs);
+  if (!target) {
+    if (state.tile_stroke)
+      commit_tile_stroke(state, gs);
+    return;
+  }
+  if (ImGui::IsItemHovered())
+    handle_tile_tool_keys(gs, *target);
+  tile_tool tool = gs.editor_manager->current_tile_tool();
+  if (tool == tile_tool::none) {
+    if (state.tile_stroke)
+      commit_tile_stroke(state, gs);
+    return;
+  }
+  ImGuiIO& io = ImGui::GetIO();
+  if (io.KeyAlt && !state.tile_stroke)
+    tool = tile_tool::pick;
+  const bool exact = io.KeyShift;
+  const tile_brush brush = gs.editor_manager->current_tile_brush();
+  const int32_t size = gs.editor_manager->tile_brush_size();
+  const view_2d view = object_view(base, *target->obj);
+  const tile_grid grid = target->map->grid(target->ts);
+  const transform2d world = target->map->world_transform();
+  const tile_coord cell = target->map->world_to_cell(target->ts, view.to_world(to_vec(io.MousePos)));
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+
+  if (gs.editor_manager->show_tile_grid())
+    draw_tile_grid(dl, view, *target);
+  for (tile_coord c : state.tile_unresolved)
+    draw_tile_outline(dl, view, world, grid.cell_polygon(c), IM_COL32(255, 40, 40, 255), 2.0f);
+
+  auto brush_cells = [&](tile_coord c) {
+    return brush.kind == tile_brush::kind_t::stamp && tool != tile_tool::erase ? std::vector<tile_coord>{c}
+                                                                               : grid.brush(c, size);
+  };
+  auto stamp_overlaps_last = [&](const paint_result& p) {
+    for (tile_coord c : p.cells)
+      if (std::find(state.tile_last_stamp.begin(), state.tile_last_stamp.end(), c) != state.tile_last_stamp.end())
+        return true;
+    return false;
+  };
+
+  // Continue or finish a stroke.
+  if (state.tile_stroke) {
+    if (tool == tile_tool::rect) {
+      std::vector<tile_coord> area = brush.kind == tile_brush::kind_t::stamp
+          ? stamp_anchors(*target, brush, state.tile_rect_start, cell)
+          : rect_cells(state.tile_rect_start, cell);
+      paint_result preview = tile_brush_result(*target, tool, brush, area, exact);
+      draw_tile_ghosts(r, s, dl, view, *target, preview);
+      if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        apply_tile_stroke(state, *target, preview);
+        commit_tile_stroke(state, gs);
+      }
+      return;
+    }
+    if (!(cell == state.tile_last)) {
+      auto path = grid.line(state.tile_last, cell);
+      for (size_t i = 1; i < path.size(); ++i) {
+        paint_result step = tile_brush_result(*target, tool, brush, brush_cells(path[i]), exact);
+        if (brush.kind == tile_brush::kind_t::stamp && tool == tile_tool::brush) {
+          if (stamp_overlaps_last(step))
+            continue;
+          state.tile_last_stamp = step.cells;
+        }
+        apply_tile_stroke(state, *target, step);
+      }
+      state.tile_last = cell;
+    }
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) || !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+      commit_tile_stroke(state, gs);
+    return;
+  }
+
+  if (!ImGui::IsItemHovered())
+    return;
+
+  // Hover: brush outline and a ghost of what a click would paint.
+  for (tile_coord c : brush_cells(cell))
+    draw_tile_outline(dl, view, world, grid.cell_polygon(c), IM_COL32(255, 220, 60, 200), 1.5f);
+  if (tool == tile_tool::brush || tool == tile_tool::erase)
+    draw_tile_ghosts(r, s, dl, view, *target, tile_brush_result(*target, tool, brush, brush_cells(cell), exact));
+
+  if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    return;
+  state.tile_target = target->ref;
+  state.tile_old.clear();
+  state.tile_last_stamp.clear();
+  switch (tool) {
+  case tile_tool::pick:
+    pick_tile_brush(gs, *target, cell, exact);
+    break;
+  case tile_tool::fill: {
+    std::vector<tile_coord> region = fill_region(*target->map, *target->ts, cell, brush.kind == tile_brush::kind_t::tile);
+    if (brush.kind != tile_brush::kind_t::stamp) {
+      apply_tile_stroke(state, *target, tile_brush_result(*target, tile_tool::brush, brush, region, exact));
+      commit_tile_stroke(state, gs);
+    }
+    break;
+  }
+  case tile_tool::rect:
+    state.tile_stroke = true;
+    state.tile_rect_start = cell;
+    break;
+  case tile_tool::brush:
+  case tile_tool::erase: {
+    state.tile_stroke = true;
+    state.tile_last = cell;
+    paint_result first = tile_brush_result(*target, tool, brush, brush_cells(cell), exact);
+    if (brush.kind == tile_brush::kind_t::stamp && tool == tile_tool::brush)
+      state.tile_last_stamp = first.cells;
+    apply_tile_stroke(state, *target, first);
+    break;
+  }
+  case tile_tool::none:
+    break;
+  }
+}
+
 /// @brief Draws the current tool's gizmo for the current selection (if any)
 ///        and drives its click-and-drag interaction, plus the "Pan" tool's
 ///        click-and-drag camera control and viewport click-to-select --
@@ -1422,7 +1888,9 @@ void draw_and_handle_gizmo(
   //    (see IsItemHovered()'s doc comment on why step 1 above doesn't need
   //    this same check for an *ongoing* drag).
   if (state.handle == gizmo_handle::none && ImGui::IsItemHovered()) {
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && tile_tool_owns_clicks(mut_gs)) {
+      // The tile tool paints instead (draw_and_handle_tile_tool()).
+    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
       if (have_gizmo) {
         try_begin_gizmo_drag(state, tool, *obj, *selection, view, ImGui::GetMousePos(), pivot_world, pivot_screen,
             axis_x, axis_y, x_tip, y_tip);
@@ -2106,6 +2574,50 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
   }
 }
 
+/// @brief Appends one quad per tile of @p tiles (already in draw order) of
+///        tilemap @p map: atlas albedo/normal pages, the map's tint and
+///        emissive (spec/30_tilemaps/DESIGN.md section 4.2). Called at the
+///        tilemap's `kTilemapCell` place, or per `kTilemapTileCell`.
+void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const std::vector<tile_draw>& tiles,
+    const wish::context& s, const view_2d& view, gpu_pipeline_id pipeline, ImTextureID flat_normal,
+    std::vector<geometry_run>& runs) {
+  atlas_asset* atlas = map.cached_atlas();
+  tileset_asset* ts = map.cached_tileset();
+  if (!atlas || !ts || tiles.empty())
+    return;
+  const std::string& atlas_path = ts->definition().atlas;
+  const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
+  const transform2d world = map.world_transform();
+  const color4 t = map.color();
+  const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
+  auto to_clip = [&](vec2 w) { return to_im(view.to_clip(w)); };
+  for (const tile_draw& tile : tiles) {
+    auto entry = atlas->find_image(*tile.image);
+    if (!entry)
+      continue;
+    ImTextureID albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+    if (!albedo)
+      continue;
+    ImTextureID normal = has_normal
+        ? resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s)
+        : ImTextureID{};
+    if (!normal)
+      normal = flat_normal;
+    const rect& l = tile.local;
+    ImVec2 c1 = to_clip(world.apply({l.min.x, l.min.y}));
+    ImVec2 c2 = to_clip(world.apply({l.max.x, l.min.y}));
+    ImVec2 c3 = to_clip(world.apply({l.max.x, l.max.y}));
+    ImVec2 c4 = to_clip(world.apply({l.min.x, l.max.y}));
+    geometry_vertex verts[4] = {
+        {c1.x, c1.y, entry->uv.min.x, entry->uv.min.y, emissive, t.r, t.g, t.b, t.a},
+        {c2.x, c2.y, entry->uv.max.x, entry->uv.min.y, emissive, t.r, t.g, t.b, t.a},
+        {c3.x, c3.y, entry->uv.max.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
+        {c4.x, c4.y, entry->uv.min.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
+    };
+    append_geometry_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, verts);
+  }
+}
+
 // Mirrors lighting.frag.glsl's `gpu_light` struct field-for-field. Packed as
 // four 16-byte (4-float) groups throughout so std140 uniform-block layout
 // rules can't introduce implicit padding surprises -- verify against the
@@ -2725,12 +3237,25 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     // overlap; emitters join as kEmitterCell cells so their particles are
     // drawn (and lit) as geometry at their object's place
     // (spec/28_unified_deferred_rendering/DESIGN.md section 3.6).
+    sync_tilemap_geometry(lyr, *am);
     std::vector<mesh_cell_ref> cells = lyr.query(lv.visible_rect());
+    tilemap_visibility tile_vis;
+    expand_tilemap_cells(lyr, cells, lv.visible_rect(), tile_vis);
     if (gs.particle_manager)
       add_emitter_cells(lyr, cells);
     sort_cells(lyr, cells);
+    const double tile_time = current_time_seconds();
     for (const mesh_cell_ref& cell : cells) {
       object* obj = cell.obj;
+      if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
+        if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key))) {
+          auto tiles = cell.cell_index == kTilemapCell
+              ? visible_tiles(*map, tile_vis[obj], lv.visible_rect(), tile_time)
+              : tile_at(*map, {cell.tile_x, cell.tile_y}, tile_time);
+          append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs);
+        }
+        continue;
+      }
       if (cell.cell_index == kEmitterCell) {
         if (auto* emitter = dynamic_cast<particle_emitter_component*>(
                 obj->find_component("ParticleEmitterComponent"_key)))
@@ -2916,6 +3441,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   render_viewport_icons(r, s, screen_view, *sc);
   render_selection_outline(s, screen_view, *sc);
 
+  draw_and_handle_tile_tool(r, node, s, screen_view);
   draw_and_handle_gizmo(node, s, screen_view, *sc, key_t{scene_name});
 }
 

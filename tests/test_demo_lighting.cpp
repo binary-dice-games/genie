@@ -9,6 +9,8 @@
  *
  *  - Lighting scene (night): ground in a torch's light is much brighter than
  *    an unlit corner, and the emissive crystals keep their bright albedo.
+ *  - Hex tilemap scene: the map is drawn at its object's position, lakes
+ *    painted by terrain group.
  *  - Sprites scene: with `pixel_snap` at 2x, texels land on whole 2x2
  *    screen-pixel blocks -- nearest sampling, no interpolated colours.
  *
@@ -181,6 +183,30 @@ TEST_P(DemoScreenshotTest, ParticlesSceneShowsTheCampfireFlames) {
       orange += p[0] > 200 && p[1] < 140 && p[2] < 90;
     }
   EXPECT_GT(orange, 300) << orange << " deep orange pixels above the campfire";
+}
+
+TEST_P(DemoScreenshotTest, HexTilemapSceneDrawsAtItsObjectWithLakes) {
+  // spec/30_tilemaps: the hex map's object sits at (-312, -150); a map
+  // drawn at the origin instead (its component_owner unset after loading)
+  // would leave the top-left quarter empty. Grass there, water in the big
+  // lake around (130, 50).
+  auto r = render(GetParam(), "tilemap_hex");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  ASSERT_EQ(r.img.w, 1280);
+  ASSERT_EQ(r.img.h, 720);
+  auto count = [&](float x0, float y0, float x1, float y1, auto pred) {
+    int n = 0;
+    for (int y = sy(y0); y < sy(y1); ++y)
+      for (int x = sx(x0); x < sx(x1); ++x)
+        n += pred(r.img.px(x, y));
+    return n;
+  };
+  const int area = (sx(-150) - sx(-250)) * (sy(-60) - sy(-120));
+  int green = count(-250, -120, -150, -60, [](const uint8_t* p) { return p[1] > p[0] + 20 && p[1] > p[2] + 20; });
+  EXPECT_GT(green, area / 2) << green << " grass pixels in the top-left quarter";
+  int blue = count(110, 30, 150, 70, [](const uint8_t* p) { return p[2] > p[0] + 60 && p[2] > p[1]; });
+  EXPECT_GT(blue, (sx(150) - sx(110)) * (sy(70) - sy(30)) / 2) << blue << " water pixels in the lake";
 }
 
 INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("sdl3_gpu", "sdl3_gl"),

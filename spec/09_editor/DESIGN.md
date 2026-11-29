@@ -952,6 +952,28 @@ test path as a polyline. Full navigation-system detail (bake parameters,
 grid representation, pathfinding) lives in `spec/17_navigation/DESIGN.md`, not
 here.
 
+### Tile tool, Tiles and Tileset panels
+
+With a tile tool selected (`editor_manager::set_tile_tool()`: brush,
+rectangle, fill, eraser, picker; keys B/R/G/E/I, Alt-click picks) and a
+`TilemapComponent` object selected on an unlocked layer, left clicks in the
+Viewport paint instead of selecting, and the gizmo ignores them. The tool
+lives in `genie_ui_renderer.cpp` beside the gizmo and shares its
+`gizmo_drag_state` userdata. While dragging it paints in-process (live,
+like the gizmo's pose writes); on release the stroke's net diff is
+committed as one `call_method_command(set_tiles)`, so a stroke is one
+undo step and redo is exact despite random variants. It also draws the
+tile grid (`set_show_tile_grid()`), a translucent ghost of the resolved
+tiles or stamp, and red outlines for erasing. Selecting a tile tool
+clears the transform tool and vice versa.
+
+`tile_palette_window` ("Tiles", docked beside the Inspector) sets the
+brush (`set_tile_brush()`: terrain group, stamp group and variant, or
+exact tile) and the brush size. `tileset_editor_window` ("Tileset", in the
+bottom tab area) creates and edits tilesets; each change is one
+`edit_tileset_command` (definition before/after), which also saves the
+file. See [spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 6.
+
 ## 6. Asset window
 
 `asset_window` (`src/editor/asset_window.hpp/.cpp`, registered as

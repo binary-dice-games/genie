@@ -47,11 +47,13 @@ class asset_window;
 class nav_mesh_editor_window;
 class history_window;
 class log_window;
+class tile_palette_window;
+class tileset_editor_window;
 
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 4;
+inline constexpr int32_t kEditorDockLayoutVersion = 6;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -102,6 +104,12 @@ class editor_shell : public wish::form {
   log_window* log() const {
     return log_.get();
   }
+  tile_palette_window* tiles() const {
+    return tiles_.get();
+  }
+  tileset_editor_window* tileset() const {
+    return tileset_.get();
+  }
   history_window* history() const {
     return history_.get();
   }
@@ -147,6 +155,8 @@ class editor_shell : public wish::form {
     tool_scale,
     toggle_grid,
     toggle_nav_overlay,
+    toggle_tile_tool, ///< brush on/off (spec/30_tilemaps)
+    toggle_tile_grid,
     toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category
     debug_view, ///< `action_arg_` holds the viewport_debug_view index
     toggle_panel, ///< `action_arg_` holds the panel's short name
@@ -187,6 +197,8 @@ class editor_shell : public wish::form {
   std::shared_ptr<asset_window> assets_;
   std::shared_ptr<nav_mesh_editor_window> navigation_;
   std::shared_ptr<log_window> log_;
+  std::shared_ptr<tile_palette_window> tiles_;
+  std::shared_ptr<tileset_editor_window> tileset_;
   std::shared_ptr<history_window> history_;
   std::map<std::string, std::string> panel_paths_;
   std::vector<create_choice> create_choices_; ///< Create menu entries by flat index.

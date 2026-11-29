@@ -2,6 +2,11 @@
 /// @file nav_manager.cpp
 /// @brief Registers and implements the per-session navigation-mesh driver.
 #include "src/navigation/nav_manager.hpp"
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/tileset_asset.hpp"
+#include "src/scene/tilemap_collision.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/scene/ref_param.hpp"
 
@@ -80,6 +85,57 @@ void for_each_cell_in_shape(const nav_grid& grid, object& obj, const dynamic& co
         fn(c);
     }
   }
+}
+
+/// @brief Point-in-convex-polygon test (either winding).
+bool point_in_convex(const std::vector<vec2>& poly, vec2 p) {
+  bool pos = false, neg = false;
+  for (size_t i = 0; i < poly.size(); ++i) {
+    const vec2 a = poly[i];
+    const vec2 b = poly[(i + 1) % poly.size()];
+    const float cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    pos = pos || cross > 0.0f;
+    neg = neg || cross < 0.0f;
+    if (pos && neg)
+      return false;
+  }
+  return true;
+}
+
+/// @brief Calls @p fn for every grid cell whose centre lies in the world
+///        polygon @p poly (spec/30_tilemaps/DESIGN.md section 5.3).
+void for_each_cell_in_polygon(const nav_grid& grid, const std::vector<vec2>& poly,
+                              const std::function<void(nav_cell_coord)>& fn) {
+  if (poly.size() < 3)
+    return;
+  rect box{poly[0], poly[0]};
+  for (vec2 p : poly) {
+    box.min = {std::min(box.min.x, p.x), std::min(box.min.y, p.y)};
+    box.max = {std::max(box.max.x, p.x), std::max(box.max.y, p.y)};
+  }
+  nav_cell_coord min_c = grid.world_to_cell(box.min);
+  nav_cell_coord max_c = grid.world_to_cell(box.max);
+  for (std::int32_t cy = min_c.cy; cy <= max_c.cy; ++cy)
+    for (std::int32_t cx = min_c.cx; cx <= max_c.cx; ++cx)
+      if (point_in_convex(poly, grid.cell_to_world({cx, cy})))
+        fn({cx, cy});
+}
+
+/// @brief The tilemaps of @p sc's visible layers with a loaded tileset.
+void for_each_baked_tilemap(scene& sc, asset_manager* assets,
+    const std::function<void(object&, tilemap_component&, const tileset_asset&)>& fn) {
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.visible())
+      return;
+    lyr.for_each_descendant([&](object& obj) {
+      auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
+      if (!map)
+        return;
+      tileset_asset* ts = assets ? map->resolved_tileset(*assets) : map->cached_tileset();
+      if (ts && ts->state() == "loaded"_key)
+        fn(obj, *map, *ts);
+    });
+  });
 }
 
 /// @brief Per-scene baked state. `dynamic_saved_cells` holds exactly the
@@ -166,6 +222,11 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   };
 
   for_each_static_and_terrain([&](object& obj, dynamic& comp, bool) { expand_bounds(shape_world_aabb(obj.world_transform(), comp)); });
+  auto assets = assets_.lock();
+  for_each_baked_tilemap(sc, assets.get(), [&](object&, tilemap_component& map, const tileset_asset&) {
+    for (tile_coord chunk : map.chunk_coords())
+      expand_bounds(tilemap_chunk_world_rect(map, chunk));
+  });
 
   if (!bounds)
     return; // nothing to bake -- state stays a fresh, un-baked scene_nav_state.
@@ -192,6 +253,21 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
       newly_blocked.push_back(c);
     });
   });
+  // Tile collision (spec/30_tilemaps/DESIGN.md section 5.3): every
+  // non-None shape blocks, ramps included (navigation is top-down).
+  for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
+    const transform2d world = obj.world_transform();
+    for (tile_coord chunk : map.chunk_coords())
+      for (const collision_polygon& poly : tilemap_chunk_collision(map, ts, chunk)) {
+        std::vector<vec2> world_poly;
+        for (vec2 p : poly)
+          world_poly.push_back(world.apply(p));
+        for_each_cell_in_polygon(grid, world_poly, [&](nav_cell_coord c) {
+          grid.mark_blocked(c);
+          newly_blocked.push_back(c);
+        });
+      }
+  });
 
   // Pass 3: grow every blocked cell outward by agent_radius (Minkowski-sum
   // padding), so a point-based A* still respects agent size.
@@ -216,6 +292,27 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
       return;
     float multiplier = comp.get_as<float>("cost_multiplier"_key, 1.0f);
     for_each_cell_in_shape(grid, obj, comp, [&](nav_cell_coord c) { grid.apply_terrain_cost(c, multiplier); });
+  });
+  // Tile "nav_cost" multipliers.
+  for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
+    const transform2d world = obj.world_transform();
+    const tile_grid tgrid = map.grid(&ts);
+    map.for_each_chunk([&](tile_coord chunk, const int32_t* ids) {
+      for (int32_t i = 0; i < kTileChunkCells; ++i) {
+        if (!ids[i])
+          continue;
+        auto cost = ts.property(ids[i], "nav_cost");
+        if (!cost || !std::holds_alternative<float>(*cost) || std::get<float>(*cost) == 1.0f)
+          continue;
+        auto poly = tgrid.cell_polygon(
+            {chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize});
+        std::vector<vec2> world_poly;
+        for (int k = 0; k < poly.count; ++k)
+          world_poly.push_back(world.apply(poly.points[static_cast<size_t>(k)]));
+        const float multiplier = std::get<float>(*cost);
+        for_each_cell_in_polygon(grid, world_poly, [&](nav_cell_coord c) { grid.apply_terrain_cost(c, multiplier); });
+      }
+    });
   });
 
   if (params.mode == nav_mode::sideview)

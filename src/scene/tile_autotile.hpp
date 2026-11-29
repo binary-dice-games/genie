@@ -1,0 +1,109 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file tile_autotile.hpp
+ * @brief Terrain painting with corner-based transitions, bucket fill and
+ *        stamp placement on a tilemap (spec/30_tilemaps/DESIGN.md section
+ *        4.3). Pure functions over a `tilemap_component` and its
+ *        `tileset_asset`: they compute the cells to write, and the caller
+ *        applies them with `tilemap_component::set_tiles()` (or
+ *        `apply_paint()`), so the editor can also preview a result.
+ */
+#pragma once
+
+#include "src/assets/tileset_asset.hpp"
+#include "src/math/tile_grid.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace bdg::genie {
+
+class tilemap_component;
+
+/// @brief Cells to write and the ids to write there (only cells whose id
+///        changes), plus cells that got a best-match tile because no tile
+///        has their exact corners.
+struct paint_result {
+  std::vector<tile_coord> cells;
+  std::vector<int32_t> ids;
+  std::vector<tile_coord> unresolved;
+};
+
+/// @brief An intact stamp on the map: every non-zero cell of variant
+///        `variant` of stamp group `group`, laid out from `origin`.
+struct stamp_instance {
+  int32_t group = 0;
+  int32_t variant = 0;
+  tile_coord origin;
+};
+
+/// @brief How many rings of neighbouring cells transition propagation may
+///        change (DESIGN 4.3 step 3).
+inline constexpr int kMaxTransitionRings = 8;
+
+/// @brief Deterministic `[0, 1)` value for cell @p c and @p seed, so
+///        repainting a cell picks the same variant.
+float tile_random(tile_coord c, int32_t seed, uint32_t salt = 0);
+
+/// @brief Weighted pick among @p candidates using `tile_random(c, seed)`;
+///        zero-weight candidates are never chosen.
+/// @return The chosen id, or 0 if no candidate has a positive weight.
+int32_t pick_weighted(const std::vector<tile_candidate>& candidates, tile_coord c, int32_t seed);
+
+/**
+ * @brief Paints terrain group @p group over @p cells (DESIGN 4.3): sets
+ *        every vertex of the painted cells to @p group, propagates
+ *        intermediate groups outward (at most `kMaxTransitionRings` rings)
+ *        where neighbouring vertices have no transition with it, and
+ *        resolves every affected cell to a weighted-random tile with
+ *        matching corners (a best match, reported in `unresolved`, when
+ *        none exists). Empty neighbouring cells stay empty; stamp pieces
+ *        outside @p cells are left untouched.
+ * @return The cells to change. Empty if @p group is not a terrain group.
+ */
+paint_result paint_terrain(const tilemap_component& map, const tileset_asset& tileset,
+    const std::vector<tile_coord>& cells, int32_t group, int32_t seed);
+
+/**
+ * @brief Clears @p cells. With @p whole_stamps, a cell of an intact stamp
+ *        clears every cell of that stamp. Neighbouring tiles keep their
+ *        tiles (their corners at the cleared vertices become unknown).
+ */
+paint_result erase_cells(const tilemap_component& map, const tileset_asset& tileset,
+    const std::vector<tile_coord>& cells, bool whole_stamps);
+
+/**
+ * @brief The connected region (`tile_grid::neighbours()`) of cells around
+ *        @p start that match @p start: the same exact tile with @p exact,
+ *        else the same group (terrain or stamp), transition tiles by their
+ *        id, empty cells together. Bounded by the map's used bounds grown
+ *        by one chunk.
+ */
+std::vector<tile_coord> fill_region(const tilemap_component& map, const tileset_asset& tileset, tile_coord start,
+    bool exact);
+
+/**
+ * @brief Places stamp group @p group with its anchor at @p cell (DESIGN
+ *        4.3): variant @p variant, or a weighted-random one for -1. Cells
+ *        whose layout entry is 0 keep their tiles. On hexagonal grids the
+ *        origin is moved to an even row (pointy-top) or column (flat-top)
+ *        so offset layouts keep their shape.
+ * @return The cells to change. Empty if @p group is not a stamp group or
+ *         has no variants.
+ */
+paint_result place_stamp(const tilemap_component& map, const tileset_asset& tileset, tile_coord cell,
+    int32_t group, int32_t variant, int32_t seed);
+
+/// @brief The origin cell @p place_stamp would use for anchor cell
+///        @p cell (hex parity snapping included).
+tile_coord stamp_origin(const tileset_asset& tileset, const tile_group& group, tile_coord cell);
+
+/// @brief The intact stamp covering @p cell, if any.
+std::optional<stamp_instance> find_intact_stamp(
+    const tilemap_component& map, const tileset_asset& tileset, tile_coord cell);
+
+/// @brief Writes @p result into @p map. @return The previous ids.
+std::vector<int32_t> apply_paint(tilemap_component& map, const paint_result& result);
+
+} // namespace bdg::genie

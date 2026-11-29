@@ -761,6 +761,7 @@ void register_write_tools(tool_registry& reg) {
 
   register_batch_tool(reg);
   register_prefab_tools(reg);
+  register_tilemap_tools(reg);
 }
 
 } // namespace bdg::genie::mcp

@@ -33,6 +33,18 @@ namespace bdg::genie {
 ///        (written before spec/28_unified_deferred_rendering) is ignored.
 enum class atlas_channel { Albedo, Normal };
 
+/// @brief Where a piece of a sliced image sits in its source
+///        (spec/30_tilemaps/DESIGN.md section 3.5): the manifest's
+///        `"slice"` entry, written by the atlas toolchain's `"slices"`
+///        option.
+struct atlas_slice {
+  std::string source;  ///< The source image's base name, e.g. `"house"`.
+  int32_t col = 0;
+  int32_t row = 0;
+  int32_t cols = 0;    ///< Pieces per row of the whole source image.
+  int32_t rows = 0;
+};
+
 /// @brief One logical image's location within its atlas: which page (per
 ///        channel -- every channel of one logical image shares the same
 ///        page index and rect, see `texture_atlas_toolchain.hpp`) and its
@@ -53,6 +65,8 @@ struct atlas_image_entry {
   /// the atlas `.meta`'s `"pivots"` (spec/27_sprite_sorting/DESIGN.md
   /// section 3.4). The centre when the manifest has none.
   vec2 pivot{0.5f, 0.5f};
+  /// Set when this image is a piece of a sliced source image.
+  std::optional<atlas_slice> slice;
 };
 
 /// @brief Splits a `"<atlas path>#<image name>"` reference (the form the
@@ -126,6 +140,24 @@ class atlas_asset : public asset {
   ///         image entry matches.
   std::vector<std::string> animation_frame_names(const std::string& base_name, const std::string& animation_name) const;
 
+  /// @brief Frames of animation @p full_anim (an entry's `anim` value,
+  ///        `"<base>_<anim>"`), sorted by frame number; cached per name.
+  ///        Empty if no image has that animation.
+  const std::vector<std::string>& animation_frames(const std::string& full_anim) const;
+
+  /// @brief Every image name in this atlas, sorted.
+  std::vector<std::string> image_names() const;
+
+  /// @brief The pieces of sliced source @p source as
+  ///        `{image name, slice}` pairs, row-major (non-animated pieces and
+  ///        the first frame of animated ones; transparent pieces the
+  ///        toolchain skipped are absent). Empty if @p source was not
+  ///        sliced.
+  std::vector<std::pair<std::string, atlas_slice>> slices_of(const std::string& source) const;
+
+  /// @brief Every sliced source name in this atlas, sorted, deduplicated.
+  std::vector<std::string> slice_sources() const;
+
   /// @brief The page's edge length in pixels (both dimensions -- pages are
   ///        always square), or 0 if this atlas hasn't loaded successfully.
   int32_t page_size() const {
@@ -165,6 +197,7 @@ class atlas_asset : public asset {
   // deliberately not a bison field (never serialized/cloned; see clone_ptr()
   // above, which leaves this default-constructed empty on a clone).
   std::unordered_map<uint64_t, ImTextureID> page_texture_cache_;
+  mutable std::unordered_map<std::string, std::vector<std::string>> animation_frames_cache_;
 };
 
 /**

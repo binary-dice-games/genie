@@ -9,9 +9,13 @@
 #include "src/mcp/mcp_service.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/editor/scene_path.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace genie = bdg::genie;
@@ -293,6 +297,59 @@ TEST_F(McpTest, PrefabToolsCreateInstantiateApplyAndUndo) {
 }
 
 }  // namespace
+
+// ── Tilemaps (spec/30_tilemaps step 16) ──────────────────────────────────────
+
+namespace {
+
+void write_mcp_tileset(genie::context& gs) {
+  std::filesystem::create_directories(gs.resource_dir / "tilesets");
+  std::ofstream(gs.resource_dir / "tilesets/m.tileset") << R"({"atlas": "textures/m.atlas",
+    "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"}],
+    "tiles": [{"id": 1, "image": "g", "group": 1}, {"id": 2, "image": "w", "group": 2}]})";
+}
+
+} // namespace
+
+TEST_F(McpTest, PaintTilesIsOneUndoStep) {
+  with_context([](genie::context& gs) { write_mcp_tileset(gs); });
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object",
+      {{"name", "Map"},
+       {"components", json::array({json{{"class", "TilemapComponent"}, {"fields", {{"tileset", "tilesets/m.tileset"}}}}})}})
+                ["id"]
+                    .get<uint32_t>();
+  size_t depth = undo_depth();
+  json r = ok("paint_tiles", {{"object", id}, {"group", 1}, {"rect", {0, 0, 2, 1}}});
+  EXPECT_EQ(r["changed"], 6);
+  EXPECT_EQ(undo_depth(), depth + 1);
+  int32_t tile = -1;
+  with_context([&](genie::context& gs) {
+    auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
+    auto* map = dynamic_cast<genie::tilemap_component*>(obj->find_component(bdg::bison::key_t{"TilemapComponent"}));
+    tile = map->get_tile({2, 1});
+  });
+  EXPECT_EQ(tile, 1);
+  ok("undo");
+  with_context([&](genie::context& gs) {
+    auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
+    auto* map = dynamic_cast<genie::tilemap_component*>(obj->find_component(bdg::bison::key_t{"TilemapComponent"}));
+    tile = map->get_tile({2, 1});
+  });
+  EXPECT_EQ(tile, 0);
+}
+
+TEST_F(McpTest, PaintTilesRejectsUnknownGroup) {
+  with_context([](genie::context& gs) { write_mcp_tileset(gs); });
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object",
+      {{"name", "Map"},
+       {"components", json::array({json{{"class", "TilemapComponent"}, {"fields", {{"tileset", "tilesets/m.tileset"}}}}})}})
+                ["id"]
+                    .get<uint32_t>();
+  EXPECT_EQ(fail("paint_tiles", {{"object", id}, {"group", 99}, {"rect", {0, 0, 1, 1}}})["code"], "not_found");
+  EXPECT_EQ(fail("paint_tiles", {{"object", id}, {"group", 1}})["code"], "invalid_argument");
+}
 
 // ── Undo history (spec/29_undo_history section 7) ────────────────────────────
 

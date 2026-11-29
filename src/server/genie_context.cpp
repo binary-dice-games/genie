@@ -15,7 +15,9 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   editor_manager = editor_manager::instantiate(scene_manager, event_manager);
   audio_manager = audio_manager::instantiate(asset_manager, resource_dir);
   physics_manager = physics_manager::instantiate(event_manager);
+  physics_manager->set_asset_manager(asset_manager);
   nav_manager = nav_manager::instantiate(event_manager);
+  nav_manager->set_asset_manager(asset_manager);
   input_manager = input_manager::instantiate(event_manager, resource_dir);
   animation_manager =
       animation_manager::instantiate(event_manager, asset_manager);

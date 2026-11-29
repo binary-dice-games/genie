@@ -12,6 +12,8 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/assets/tileset_asset.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <memory>
@@ -411,4 +413,125 @@ TEST_F(NavManagerTest, BakeAndFindPathReachableViaGenericBisonDispatch) {
   find_params["end_y"_key] = 30.0f;
   dynamic result = nav_dyn.call("find_path"_key, find_params);
   EXPECT_TRUE(result.get_as<bool>("found"_key, false));
+}
+
+// ── Tilemaps (spec/30_tilemaps step 12) ──────────────────────────────────────
+
+namespace {
+
+/// Tiles: 1 Full, 2 None, 3 RampRight, 4 None with nav_cost 25.
+std::shared_ptr<genie::tileset_asset> nav_tileset(genie::tile_orientation o = genie::tile_orientation::Orthogonal) {
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.orientation = o;
+  def.grid.tile_size = {20, 20};
+  auto add = [&](int32_t id, const char* collision, float cost = 1.0f) {
+    genie::tile_def t;
+    t.id = id;
+    t.image = "t";
+    t.properties["collision"] = std::string{collision};
+    if (cost != 1.0f)
+      t.properties["nav_cost"] = cost;
+    def.tiles.push_back(t);
+  };
+  add(1, "Full");
+  add(2, "None");
+  add(3, "RampRight");
+  add(4, "None", 25.0f);
+  def.next_tile_id = 5;
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  return ts;
+}
+
+std::shared_ptr<genie::tilemap_component> add_tilemap(genie::layer& lyr, std::shared_ptr<genie::tileset_asset> ts) {
+  auto obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr.add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  map->use_assets(ts, nullptr);
+  return map;
+}
+
+/// Fills cells x in [x0, x1], y in [y0, y1] with @p id.
+void fill(genie::tilemap_component& map, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t id) {
+  std::vector<genie::tile_coord> cells;
+  for (int32_t y = y0; y <= y1; ++y)
+    for (int32_t x = x0; x <= x1; ++x)
+      cells.push_back({x, y});
+  map.set_tiles(cells, std::vector<int32_t>(cells.size(), id));
+}
+
+} // namespace
+
+TEST_F(NavManagerTest, BakeBlocksFullTiles) {
+  auto [sc, lyr] = make_scene();
+  auto map = add_tilemap(*lyr, nav_tileset());
+  fill(*map, 0, 0, 3, 0, 2);
+  map->set_tiles({{0, 0}}, {1});
+  genie::nav_bake_params params;
+  params.cell_size = 5.0f;
+  nav->bake(*sc, params);
+  ASSERT_TRUE(nav->debug_is_baked(*sc));
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {10.0f, 10.0f}));
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {50.0f, 10.0f}));
+}
+
+TEST_F(NavManagerTest, BakeBlocksRampTiles) {
+  auto [sc, lyr] = make_scene();
+  auto map = add_tilemap(*lyr, nav_tileset());
+  fill(*map, 0, 0, 2, 0, 2);
+  map->set_tiles({{0, 0}}, {3});  // solid below the diagonal from (0, 20) to (20, 0)
+  genie::nav_bake_params params;
+  params.cell_size = 2.0f;
+  nav->bake(*sc, params);
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {17.0f, 17.0f}));
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {3.0f, 3.0f}));  // above the slope
+}
+
+TEST_F(NavManagerTest, BakeAppliesTileNavCost) {
+  auto [sc, lyr] = make_scene();
+  auto map = add_tilemap(*lyr, nav_tileset());
+  // A costly strip at x in [0, 20], y in [-60, 60], in an open field.
+  fill(*map, -4, -4, 4, 3, 2);
+  fill(*map, 0, -3, 0, 2, 4);
+  genie::nav_bake_params params;
+  params.cell_size = 5.0f;
+  params.bounds_margin = 60.0f;
+  nav->bake(*sc, params);
+  auto path = nav->find_path(*sc, {-40.0f, 0.0f}, {60.0f, 0.0f});
+  ASSERT_TRUE(path.has_value());
+  bool detoured = false;
+  for (const auto& p : *path)
+    detoured = detoured || std::abs(p.y) > 55.0f;
+  EXPECT_TRUE(detoured) << "crossing the 25x strip costs more than going around it";
+}
+
+TEST_F(NavManagerTest, BakeHandlesIsometricTilemap) {
+  auto [sc, lyr] = make_scene();
+  auto map = add_tilemap(*lyr, nav_tileset(genie::tile_orientation::Isometric));
+  fill(*map, -2, -2, 2, 2, 2);
+  map->set_tiles({{0, 0}}, {1});  // diamond centred at (0, 10)
+  genie::nav_bake_params params;
+  params.cell_size = 2.0f;
+  nav->bake(*sc, params);
+  ASSERT_TRUE(nav->debug_is_baked(*sc));
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {0.0f, 10.0f}));
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {0.0f, 30.0f}));
+}
+
+TEST_F(NavManagerTest, PathAvoidsTileWall) {
+  auto [sc, lyr] = make_scene();
+  auto map = add_tilemap(*lyr, nav_tileset());
+  fill(*map, -3, -3, 3, 3, 2);
+  fill(*map, 0, -2, 0, 2, 1);  // a wall at x in [0, 20], y in [-40, 60]
+  genie::nav_bake_params params;
+  params.cell_size = 5.0f;
+  params.bounds_margin = 40.0f;
+  nav->bake(*sc, params);
+  auto path = nav->find_path(*sc, {-40.0f, 10.0f}, {60.0f, 10.0f});
+  ASSERT_TRUE(path.has_value());
+  for (const auto& p : *path)
+    EXPECT_FALSE(p.x > 0.0f && p.x < 20.0f && p.y > -40.0f && p.y < 60.0f) << p.x << "," << p.y;
 }

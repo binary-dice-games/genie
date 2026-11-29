@@ -1,0 +1,204 @@
+// MIT License © 2026 Binary Dice Games
+
+#include <gtest/gtest.h>
+
+#include "src/editor/editor_manager.hpp"
+#include "src/editor/tile_palette_window.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/server/genie_context.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
+
+#include <ui/ui_element.hpp>
+
+#include "src/rmi/rmi.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <thread>
+
+using namespace bdg::bison;
+using namespace bdg::bison::rmi;
+
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace bison = bdg::bison;
+namespace test = bdg::genie::test;
+
+namespace {
+
+// A TilePaletteWindow instantiated over RMI, like LogWindowTest.
+class TilePaletteWindowTest : public test::GenieSessionTest {
+  using proxy_t = bison::rmi::proxy::dynamic;
+
+ protected:
+  void TearDown() override {
+    proxy_.reset();
+    test::GenieSessionTest::TearDown();
+  }
+
+  void SetUp() override {
+    test::GenieSessionTest::SetUp();
+    with_context([&](genie::context&) {
+      auto dir = ctx_->resource_dir;
+      std::filesystem::create_directories(dir / "tilesets");
+      std::ofstream(dir / "tilesets/t.tileset") << R"({"atlas": "textures/t.atlas",
+        "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"},
+                   {"id": 3, "name": "well", "kind": "Stamp", "variants": [[5]]},
+                   {"id": 4, "name": "house", "kind": "Stamp", "size": [2, 1], "variants": [[6, 7], [8, 0]]}],
+        "tiles": [{"id": 1, "image": "g", "group": 1}, {"id": 2, "image": "w", "group": 2},
+                  {"id": 3, "image": "g2", "group": 1}, {"id": 5, "image": "well", "group": 3},
+                  {"id": 6, "image": "h0", "group": 4, "stamp_cell": [0, 0]},
+                  {"id": 7, "image": "h1", "group": 4, "stamp_cell": [1, 0]},
+                  {"id": 8, "image": "h2", "group": 4, "stamp_cell": [0, 0]}]})";
+    });
+    ctx_->asset_manager->load("tilesets/t.tileset", "TilesetAsset"_key);
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline) {
+      auto a = ctx_->asset_manager->find("tilesets/t.tileset", "TilesetAsset"_key);
+      if (a && a->state() != "loading"_key)
+        break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    with_context([&](genie::context& gs) {
+      auto obj = genie::object::create("Map");
+      map_id_ = obj->id();
+      auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+      map->set_tileset("tilesets/t.tileset");
+      obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+      auto plain = genie::object::create("Plain");
+      plain_id_ = plain->id();
+      auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+      lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+      lyr->add_object("Plain"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(plain)});
+      auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+      sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+      sc->save("palette.scene", gs.resource_dir);
+      gs.scene_manager->load("palette.scene", "PaletteScene"_key);
+    });
+  }
+
+  void instantiate_window() {
+    proxy_.emplace(client_->instantiate("genie"_key, "TilePaletteWindow"_key).get());
+    ASSERT_TRUE(proxy_->valid());
+    root_ = test::find_form_root(ctx_->ui_objects);
+    ASSERT_FALSE(root_.empty());
+  }
+
+  genie::tile_palette_window& window() {
+    auto h = ctx_->top_level_handlers.find(root_);
+    return dynamic_cast<genie::tile_palette_window&>(*h->second);
+  }
+
+  wish::ui_element_ptr widget(const std::string& path) const {
+    auto it = ctx_->ui_objects.find(root_ + "." + path);
+    return it == ctx_->ui_objects.end() ? wish::ui_element_ptr{} : it->second;
+  }
+
+  void fire(const std::string& widget_path, bison::key_t event_name, dynamic payload = dynamic{}) {
+    auto w = widget(widget_path);
+    ASSERT_TRUE(w) << widget_path;
+    auto h = ctx_->top_level_handlers.find(root_);
+    ASSERT_NE(h, ctx_->top_level_handlers.end());
+    h->second->on_event((*w)["__wish_id"_key].as<bison::key_t>(), event_name, std::move(payload));
+  }
+
+  void select(bison::key_t id) {
+    with_context([&](genie::context& gs) { gs.editor_manager->select(genie::object_ref{"PaletteScene"_key, id}); });
+    // Dispatch outside the session lock: the panel's handler takes it.
+    ctx_->event_manager->dispatch({"on_editor_select_object"_key});
+  }
+
+  std::optional<proxy_t> proxy_;
+  std::string root_;
+  bison::key_t map_id_{};
+  bison::key_t plain_id_{};
+};
+
+} // namespace
+
+TEST_F(TilePaletteWindowTest, EmptyWithoutTilemapSelection) {
+  instantiate_window();
+  select(plain_id_);
+  EXPECT_FALSE(widget("vbox.body")->get_as<bool>("visible"_key, true));
+  EXPECT_EQ(window().debug_button_counts(), (std::array<size_t, 3>{0, 0, 0}));
+}
+
+TEST_F(TilePaletteWindowTest, ListsGroupsByKind) {
+  instantiate_window();
+  select(map_id_);
+  EXPECT_TRUE(widget("vbox.body")->get_as<bool>("visible"_key, false));
+  EXPECT_EQ(window().debug_button_counts(), (std::array<size_t, 3>{2, 2, 7}));
+  EXPECT_NE(widget("vbox.target")->get_as<std::string>("text"_key, "").find("tilesets/t.tileset"), std::string::npos);
+}
+
+TEST_F(TilePaletteWindowTest, ClickSelectsTerrainBrush) {
+  instantiate_window();
+  select(map_id_);
+  fire("vbox.body.terrains.g2", "clicked"_key);
+  auto brush = ctx_->editor_manager->current_tile_brush();
+  EXPECT_EQ(brush.kind, genie::tile_brush::kind_t::terrain);
+  EXPECT_EQ(brush.id, 2);
+  EXPECT_EQ(ctx_->editor_manager->current_tile_tool(), genie::tile_tool::brush);
+  EXPECT_TRUE(widget("vbox.body.terrains.g2")->get_as<bool>("checked"_key, false));
+}
+
+TEST_F(TilePaletteWindowTest, ClickSelectsStampAndVariant) {
+  instantiate_window();
+  select(map_id_);
+  fire("vbox.body.stamps.g4", "clicked"_key);
+  EXPECT_EQ(ctx_->editor_manager->current_tile_brush().kind, genie::tile_brush::kind_t::stamp);
+  auto variant = widget("vbox.body.variant");
+  EXPECT_TRUE(variant->get_as<bool>("visible"_key, false));
+  EXPECT_EQ(variant->get_as<std::string>("items"_key, ""), "Random\nVariant 1\nVariant 2");
+  dynamic p;
+  p["value"_key] = int32_t{2};
+  fire("vbox.body.variant", "changed"_key, p);
+  EXPECT_EQ(ctx_->editor_manager->current_tile_brush().variant, 1);
+}
+
+TEST_F(TilePaletteWindowTest, ExactModeListsTilesFilteredByGroup) {
+  instantiate_window();
+  select(map_id_);
+  dynamic p;
+  p["value"_key] = int32_t{1};  // "grass"
+  fire("vbox.body.filter", "changed"_key, p);
+  EXPECT_EQ(window().debug_button_counts()[2], 2u);
+  fire("vbox.body.tiles.t3", "clicked"_key);
+  auto brush = ctx_->editor_manager->current_tile_brush();
+  EXPECT_EQ(brush.kind, genie::tile_brush::kind_t::tile);
+  EXPECT_EQ(brush.id, 3);
+}
+
+TEST_F(TilePaletteWindowTest, ToolButtonsAndSize) {
+  instantiate_window();
+  select(map_id_);
+  fire("vbox.body.tools.fill", "clicked"_key);
+  EXPECT_EQ(ctx_->editor_manager->current_tile_tool(), genie::tile_tool::fill);
+  EXPECT_TRUE(widget("vbox.body.tools.fill")->get_as<bool>("checked"_key, false));
+  fire("vbox.body.tools.fill", "clicked"_key);  // toggles off
+  EXPECT_EQ(ctx_->editor_manager->current_tile_tool(), genie::tile_tool::none);
+  dynamic p;
+  p["value"_key] = int32_t{4};
+  fire("vbox.body.size", "changed"_key, p);
+  EXPECT_EQ(ctx_->editor_manager->tile_brush_size(), 4);
+}
+
+TEST_F(TilePaletteWindowTest, RefreshesOnTilesetRevision) {
+  instantiate_window();
+  select(map_id_);
+  with_context([&](genie::context& gs) {
+    auto ts = std::dynamic_pointer_cast<genie::tileset_asset>(
+        gs.asset_manager->find("tilesets/t.tileset", "TilesetAsset"_key));
+    ts->add_group("sand", genie::tile_group_kind::Terrain);
+  });
+  // Scene-changed events are published by every command; send one directly.
+  ctx_->event_manager->send("on_editor_scene_changed"_key, bison::key_t{0U}, nullptr);
+  ctx_->event_manager->dispatch({"on_editor_scene_changed"_key});
+  EXPECT_EQ(window().debug_button_counts()[0], 3u);
+}

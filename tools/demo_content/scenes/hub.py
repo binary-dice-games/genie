@@ -6,7 +6,7 @@ Overwrites projects/demo/assets/scenes/hub.scene -- see genie_scene.py.
 import genie_scene as gs
 
 ENTRIES = ["Sprites & depth", "Lighting", "Particles", "Animation", "Physics", "Triggers", "Audio", "Input",
-           "Navigation", "Scripting", "Prefabs", "Camera", "Text & UI", "Video"]
+           "Navigation", "Scripting", "Prefabs", "Camera", "Text & UI", "Video", "Tilemaps"]
 
 
 def build(b: gs.SceneBuilder) -> None:
@@ -31,7 +31,7 @@ def build(b: gs.SceneBuilder) -> None:
 
     # HUD: logo and menu, children of the camera (always on screen).
     b.image("Logo", "ui", "logo", 0, -140, emissive=1.0, depth=gs.DEPTH_HUD, parent=cam)
-    b.image("MenuPanel", "ui", "panel", 0, 16, w=200, h=236, emissive=1.0, depth=gs.DEPTH_HUD + 0.01, parent=cam)
+    b.image("MenuPanel", "ui", "panel", 0, 24, w=200, h=252, emissive=1.0, depth=gs.DEPTH_HUD + 0.01, parent=cam)
     menu = b.obj("Menu", 0, 0, gs.DEPTH_HUD, parent=cam)
     b.script(menu, "scripts/common/menu.py")
     for i, label in enumerate(ENTRIES):

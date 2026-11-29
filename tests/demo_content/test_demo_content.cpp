@@ -12,6 +12,7 @@
 #include "src/toolchains/builtin_toolchains.hpp"
 #include "src/toolchains/texture_atlas_toolchain.hpp"
 
+#include <nlohmann/json.hpp>
 #include <stb_image.h>
 
 #include <algorithm>
@@ -224,6 +225,116 @@ TEST(DemoContentAudio, LoopsAndMusicCloseWithoutAClick) {
 }
 
 // ── Whole pack ───────────────────────────────────────────────────────────────
+
+// ── Tilesets (spec/30_tilemaps) ─────────────────────────────────────────────
+
+namespace {
+
+/// Every `.tileset` of the demo project, parsed.
+std::map<std::string, nlohmann::json> load_tilesets() {
+  std::map<std::string, nlohmann::json> out;
+  for (const auto& f : fs::directory_iterator(kAssets / "tilesets"))
+    if (f.path().extension() == ".tileset") {
+      std::ifstream in(f.path());
+      out[f.path().filename().string()] = nlohmann::json::parse(in);
+    }
+  return out;
+}
+
+/// The image names an atlas source directory provides: its logical images
+/// plus the "<base>@<col>,<row>" pieces its meta's "slices" cut (opaque or
+/// not; the generator skips names the bake drops).
+std::set<std::string> atlas_image_names(const std::string& atlas) {
+  std::set<std::string> names;
+  auto atlases = scan_atlases();
+  auto it = atlases.find(atlas);
+  if (it == atlases.end())
+    return names;
+  for (const auto& [name, img] : it->second)
+    names.insert(name);
+  std::ifstream in(kAssets / "textures" / (atlas + ".meta"));
+  auto meta = nlohmann::json::parse(in);
+  for (const auto& slice : meta.value("slices", nlohmann::json::array())) {
+    const std::string base = slice["image"];
+    auto src = it->second.find(base);
+    if (src == it->second.end() || !src->second.channels.count(tc::atlas_channel::Albedo))
+      continue;
+    image img = load(src->second.channels.at(tc::atlas_channel::Albedo));
+    const int tw = slice["tile_size"][0], th = slice["tile_size"][1];
+    for (int r = 0; r * th < img.h; ++r)
+      for (int c = 0; c * tw < img.w; ++c)
+        names.insert(base + "@" + std::to_string(c) + "," + std::to_string(r));
+  }
+  return names;
+}
+
+} // namespace
+
+TEST(DemoContentTilesets, ExpectedTilesetsExist) {
+  auto sets = load_tilesets();
+  for (const char* name : {"terrain.tileset", "village.tileset", "ramps.tileset", "iso.tileset", "hex.tileset"})
+    EXPECT_TRUE(sets.count(name)) << name;
+}
+
+TEST(DemoContentTilesets, TilesReferenceExistingImagesAndGroups) {
+  for (const auto& [file, ts] : load_tilesets()) {
+    const std::string atlas = fs::path(ts["atlas"].get<std::string>()).stem().string();
+    const auto images = atlas_image_names(atlas);
+    ASSERT_FALSE(images.empty()) << file << ": atlas " << atlas;
+    std::set<int> groups;
+    for (const auto& g : ts["groups"])
+      groups.insert(g["id"].get<int>());
+    std::set<int> ids;
+    for (const auto& t : ts["tiles"]) {
+      EXPECT_TRUE(ids.insert(t["id"].get<int>()).second) << file << ": duplicate tile " << t["id"];
+      EXPECT_TRUE(images.count(t["image"].get<std::string>())) << file << ": " << t["image"];
+      if (t.contains("group"))
+        EXPECT_TRUE(groups.count(t["group"].get<int>())) << file << ": tile " << t["id"];
+      for (const auto& c : t.value("corners", nlohmann::json::array()))
+        EXPECT_TRUE(groups.count(c.get<int>())) << file << ": tile " << t["id"] << " corner " << c;
+    }
+    EXPECT_GT(ts["next_tile_id"].get<int>(), *ids.rbegin()) << file;
+  }
+}
+
+TEST(DemoContentTilesets, TerrainPairsHaveEveryCornerPattern) {
+  for (const auto& [file, ts] : load_tilesets()) {
+    const std::string orientation = ts["grid"]["orientation"];
+    const size_t n = orientation == "Hexagonal" ? 6 : 4;
+    // Pairs that have any transition must have all 2^n - 2 mixed patterns.
+    std::map<std::pair<int, int>, std::set<std::vector<int>>> patterns;
+    for (const auto& t : ts["tiles"]) {
+      if (!t.contains("corners"))
+        continue;
+      std::vector<int> c = t["corners"].get<std::vector<int>>();
+      ASSERT_EQ(c.size(), n) << file << ": tile " << t["id"];
+      std::set<int> distinct(c.begin(), c.end());
+      if (distinct.size() == 2)
+        patterns[{*distinct.begin(), *distinct.rbegin()}].insert(c);
+    }
+    for (const auto& [pair, set] : patterns)
+      EXPECT_EQ(set.size(), (size_t{1} << n) - 2) << file << ": pair " << pair.first << "/" << pair.second;
+  }
+}
+
+TEST(DemoContentTilesets, StampLayoutsMatchTheirSizeAndGroup) {
+  for (const auto& [file, ts] : load_tilesets()) {
+    std::map<int, int> tile_group;
+    for (const auto& t : ts["tiles"])
+      tile_group[t["id"]] = t.value("group", 0);
+    for (const auto& g : ts["groups"]) {
+      if (g.value("kind", "Terrain") != "Stamp")
+        continue;
+      const auto size = g.value("size", std::vector<int>{1, 1});
+      for (const auto& v : g["variants"]) {
+        ASSERT_EQ(v.size(), static_cast<size_t>(size[0] * size[1])) << file << ": " << g["name"];
+        for (const auto& id : v)
+          if (id.get<int>() != 0)
+            EXPECT_EQ(tile_group[id.get<int>()], g["id"].get<int>()) << file << ": " << g["name"];
+      }
+    }
+  }
+}
 
 TEST(DemoContentPack, StaysWithinTheSizeBudget) {
   uintmax_t total = 0;

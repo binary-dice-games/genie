@@ -163,6 +163,8 @@ add_library(genie_core STATIC
   assets/material_asset.cpp
   assets/atlas_asset.hpp
   assets/atlas_asset.cpp
+  assets/tileset_asset.hpp
+  assets/tileset_asset.cpp
   assets/shader_asset.hpp
   assets/shader_asset.cpp
   assets/font_asset.hpp
@@ -243,6 +245,10 @@ add_library(genie_core STATIC
   editor/log_window.hpp
   editor/history_window.cpp
   editor/log_window.cpp
+  editor/tile_palette_window.hpp
+  editor/tile_palette_window.cpp
+  editor/tileset_editor_window.hpp
+  editor/tileset_editor_window.cpp
   editor/editor_icons.hpp
   editor/editor_icons.cpp
   scene/component.hpp
@@ -261,6 +267,14 @@ add_library(genie_core STATIC
   scene/light_component.cpp
   scene/text_component.hpp
   scene/text_component.cpp
+  scene/tilemap_component.hpp
+  scene/tilemap_component.cpp
+  scene/tile_autotile.hpp
+  scene/tile_autotile.cpp
+  scene/tilemap_draw.hpp
+  scene/tilemap_draw.cpp
+  scene/tilemap_collision.hpp
+  scene/tilemap_collision.cpp
   scene/audio_source.hpp
   scene/audio_source.cpp
   scene/audio_listener.hpp
@@ -546,6 +560,7 @@ add_library(genie_mcp STATIC
   mcp/tools_write.cpp
   mcp/tools_batch.cpp
   mcp/tools_prefab.cpp
+  mcp/tools_tilemap.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp
   mcp/mcp_http.cpp

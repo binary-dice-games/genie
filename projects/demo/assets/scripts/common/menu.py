@@ -19,6 +19,7 @@ ENTRIES = [
     ('Camera', 'scenes/camera.scene'),
     ('Text & UI', 'scenes/text_ui.scene'),
     ('Video', 'scenes/video.scene'),
+    ('Tilemaps', 'scenes/tilemap.scene'),
 ]
 
 

@@ -77,6 +77,16 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     `material_asset`'s tint field — see `spec/03_assets/DESIGN.md`).
     `resolved_font()` lazily resolves and caches the referenced `font_asset`,
     invalidated by `set_font_name()`.
+  - **`tilemap_component`** (`"TilemapComponent"`, script alias
+    `tilemap`) — one tile layer: `tileset` (lookup name), `cell_size`,
+    sparse `chunks` (one `[cx, cy, 256 ids]` vector per non-empty 16 × 16
+    chunk), tint, emissive, collision settings and a paint `seed`. Each
+    chunk is its own quad-tree entry (`kTilemapChunkCell`); writes go
+    through `set_tiles()`, which bumps chunk revisions and marks the
+    object dirty. `layer::insert_object_cells()` also binds the
+    component's unserialized `component_owner` userdata, so a tilemap
+    loaded from disk follows its object's transform. See
+    [spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 3.3.
 
 ### Draw order within a layer
 

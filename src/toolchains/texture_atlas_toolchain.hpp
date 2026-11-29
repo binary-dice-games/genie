@@ -105,6 +105,19 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * the same manifest as before. `process()` fails on an entry matching no
  * image, a duplicate entry, both/neither pivot forms, or a value that is
  * not two finite numbers.
+ *
+ * **Slices** (spec/30_tilemaps/DESIGN.md section 3.5). An optional `.meta`
+ * `"slices"` array of `{"image": <name>, "tile_size": [w, h]}` (`<name>`
+ * matched like `"pivots"`) cuts each matched image -- every channel, so
+ * normals line up -- into `w x h` pieces, row-major from the top-left,
+ * each packed (and padded) as its own logical image named
+ * `<base>@<col>,<row>` (an animation frame keeps its `_<anim>_<frame>`
+ * suffix after that). A piece whose albedo is fully transparent is not
+ * packed. Each piece's manifest entry carries
+ * `"slice": {"source": <base>, "col", "row", "cols", "rows"}`. `process()`
+ * fails on an image whose size is not a multiple of its `tile_size`, an
+ * entry matching no image, a duplicate entry, a malformed `tile_size`, or
+ * any source file name containing `@` or `,` (reserved for pieces).
  */
 class texture_atlas_toolchain : public toolchain {
  public:

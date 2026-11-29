@@ -56,6 +56,7 @@ class SceneBuilder:
 
     def __init__(self, session: Session, name: str):
         self.s = session
+        self._stamps = {}  # id(tilemap) -> (tilemap, [(group, x, y)]) for check_stamps()
         self.name = name
         self.scene = session.instantiate("Scene")
         self.layers: Dict[str, Any] = {}
@@ -129,6 +130,55 @@ class SceneBuilder:
             self.set(c, **fields)
         self.call(obj, "set_component", **{"class": K(klass), "component": c})
         return c
+
+    def tilemap(self, name: str, tileset: str, x: float = 0.0, y: float = 0.0, layer: str = "Ground",
+                depth: float = 0.9, cell_size=None, collision: bool = True):
+        """An object with a TilemapComponent drawing ``tileset``
+        (spec/30_tilemaps). The tileset is copied into this session and
+        loaded so the map can be painted here with paint_group/place_stamp/
+        set_tiles (the real auto-tiling); returns the component."""
+        src = os.path.join(PROJECT, "assets", tileset)
+        dst = os.path.join(self.s.resource_dir, tileset)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
+        self.call(self.s.find_manager("asset_manager"), "load_sync", path=tileset, **{"class": K("TilesetAsset")})
+        o = self.obj(name, x, y, depth, layer=layer)
+        fields = {"collision": collision}
+        if cell_size is not None:
+            fields["cell_size"] = [float(cell_size[0]), float(cell_size[1])]
+        tm = self.component(o, "TilemapComponent", **fields)
+        self.call(tm, "set_tileset", name=tileset)
+        return tm
+
+    def paint(self, tm, group: int, cells):
+        """Paint terrain ``group`` over ``cells`` ([(x, y), ...]). Raises
+        when a cell is left unresolved (no transition tile for its
+        corners): demo maps must have continuous borders."""
+        flat = [v for c in cells for v in c]
+        for i in range(0, len(flat), 2048):  # keep RMI messages small
+            r = self.call(tm, "paint_group", cells=flat[i:i + 2048], group=int(group))
+            unresolved = list(r["unresolved"] or [])
+            if unresolved:
+                raise RuntimeError(f"paint_group {group}: unresolved cells {unresolved[:16]}")
+
+    def stamp(self, tm, group: int, x: int, y: int, variant: int = 0):
+        """Place stamp ``group`` anchored at cell (x, y); check_stamps()
+        later verifies it is still whole."""
+        self.call(tm, "place_stamp", x=int(x), y=int(y), group=int(group), variant=int(variant))
+        self._stamps.setdefault(id(tm), (tm, []))[1].append((group, x, y))
+
+    def check_stamps(self):
+        """Raises unless every stamp() placed is still intact (no later
+        stamp or paint broke it)."""
+        for tm, placed in self._stamps.values():
+            for group, x, y in placed:
+                found = self.call(tm, "stamp_at", x=int(x), y=int(y))["stamp"]
+                if not found or int(found[0]) != int(group):
+                    raise RuntimeError(f"stamp {group} at ({x}, {y}) is broken")
+
+    def tiles(self, tm, cells, ids):
+        """Exact tile ids at ``cells``."""
+        self.call(tm, "set_tiles", cells=[v for c in cells for v in c], ids=[float(i) for i in ids])
 
     def set_tags(self, obj, tags: str):
         self.set(obj, tags=tags)
@@ -427,4 +477,5 @@ def build(name: str, fn) -> str:
     with Session() as s:
         b = SceneBuilder(s, name)
         fn(b)
+        b.check_stamps()
         return b.save()

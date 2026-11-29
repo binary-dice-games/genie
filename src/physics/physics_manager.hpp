@@ -19,6 +19,7 @@ namespace bdg::genie {
 
 class scene;
 
+class asset_manager;
 class physics_manager;
 using physics_manager_ptr = std::shared_ptr<physics_manager>;
 
@@ -132,6 +133,21 @@ class physics_manager : public bison::dynamic {
   ///        `debug_live_body_count()`.
   std::size_t debug_live_trigger_count(scene& sc) const;
 
+  /// @brief Number of Box2D shapes built for tilemap @p object_id's tile
+  ///        collision (spec/30_tilemaps/DESIGN.md section 5.3), 0 if none.
+  std::size_t debug_tilemap_shape_count(scene& sc, bison::key_t object_id) const;
+
+  /// @brief Number of times a tilemap chunk's shapes were (re)built in
+  ///        @p sc since its world was created (test introspection).
+  std::size_t debug_tilemap_chunk_builds(scene& sc) const;
+
+  /// @brief Sets the asset manager tilemaps resolve their tilesets through
+  ///        (held weakly; without one, only tilesets another system already
+  ///        resolved are used).
+  void set_asset_manager(std::weak_ptr<asset_manager> assets) {
+    assets_ = std::move(assets);
+  }
+
   /// @brief The engine-reported world position of the live body tracked
   ///        for @p object_id in @p sc, or `{0, 0}` if none exists.
   ///        Test-only introspection hook.
@@ -162,6 +178,7 @@ class physics_manager : public bison::dynamic {
 
  private:
   event_manager_ptr events_;
+  std::weak_ptr<asset_manager> assets_;
 
   struct impl;
   std::unique_ptr<impl> impl_;

@@ -195,6 +195,79 @@ TEST(AtlasAssetLoadContents, MalformedPivotFallsBackToCentre) {
   EXPECT_FLOAT_EQ(tree->pivot.y, 0.5f);
 }
 
+// ── Slices (spec/30_tilemaps step 3) ───────────────────────────────────────
+
+namespace {
+
+const char* kSlicedManifest = R"({
+  "page_size": 64,
+  "channels": {"albedo": 1, "normal": 0},
+  "images": [
+    {"name": "house@1,0", "page": 0, "x": 16, "y": 0, "w": 16, "h": 16, "slice": {"source": "house", "col": 1, "row": 0, "cols": 2, "rows": 2}},
+    {"name": "house@0,0", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16, "slice": {"source": "house", "col": 0, "row": 0, "cols": 2, "rows": 2}},
+    {"name": "house@0,1", "page": 0, "x": 0, "y": 16, "w": 16, "h": 16, "slice": {"source": "house", "col": 0, "row": 1, "cols": 2, "rows": 2}},
+    {"name": "well@0,0", "page": 0, "x": 32, "y": 0, "w": 16, "h": 16, "slice": {"source": "well", "col": 0, "row": 0, "cols": 1, "rows": 1}},
+    {"name": "rock", "page": 0, "x": 48, "y": 0, "w": 16, "h": 16},
+    {"name": "bad", "page": 0, "x": 48, "y": 16, "w": 16, "h": 16, "slice": {"source": "bad", "col": 3, "row": 0, "cols": 2, "rows": 1}}
+  ]
+})";
+
+} // namespace
+
+TEST(AtlasAssetLoadContents, ImageWithoutSliceHasNone) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kSlicedManifest)));
+  auto rock = atlas->find_image("rock");
+  ASSERT_TRUE(rock.has_value());
+  EXPECT_FALSE(rock->slice.has_value());
+}
+
+TEST(AtlasAssetLoadContents, ReadsSliceMetadata) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kSlicedManifest)));
+  auto piece = atlas->find_image("house@0,1");
+  ASSERT_TRUE(piece.has_value());
+  ASSERT_TRUE(piece->slice.has_value());
+  EXPECT_EQ(piece->slice->source, "house");
+  EXPECT_EQ(piece->slice->col, 0);
+  EXPECT_EQ(piece->slice->row, 1);
+  EXPECT_EQ(piece->slice->cols, 2);
+  EXPECT_EQ(piece->slice->rows, 2);
+}
+
+TEST(AtlasAssetLoadContents, SlicesOfListsPiecesRowMajor) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kSlicedManifest)));
+  auto pieces = atlas->slices_of("house");
+  ASSERT_EQ(pieces.size(), 3u);  // house@1,1 was transparent and skipped
+  EXPECT_EQ(pieces[0].first, "house@0,0");
+  EXPECT_EQ(pieces[1].first, "house@1,0");
+  EXPECT_EQ(pieces[2].first, "house@0,1");
+  EXPECT_TRUE(atlas->slices_of("rock").empty());
+}
+
+TEST(AtlasAssetLoadContents, SliceSourcesAreDeduplicated) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kSlicedManifest)));
+  EXPECT_EQ(atlas->slice_sources(), (std::vector<std::string>{"house", "well"}));
+}
+
+TEST(AtlasAssetLoadContents, MalformedSliceIsIgnored) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kSlicedManifest)));
+  auto bad = atlas->find_image("bad");
+  ASSERT_TRUE(bad.has_value());
+  EXPECT_FALSE(bad->slice.has_value());
+}
+
+TEST(AtlasAssetLoadContents, ImageNamesAreSorted) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kSlicedManifest)));
+  auto names = atlas->image_names();
+  ASSERT_EQ(names.size(), 6u);
+  EXPECT_TRUE(std::is_sorted(names.begin(), names.end()));
+}
+
 TEST(AtlasAssetLoadContents, MissingFileFails) {
   auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
   EXPECT_FALSE(atlas->load_contents("/does/not/exist.atlas"));

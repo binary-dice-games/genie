@@ -129,11 +129,19 @@ DockSpaceViewport "genie_editor"            (id stable; holds imgui.ini state)
 ├─ Window "Navigation" → NavMeshEditorWindow (§8)
 ├─ Window "Log"        → LogWindow (spec/09_editor/DESIGN.md §6b)
 ├─ Window "History"    → HistoryWindow (spec/29_undo_history/DESIGN.md §4)
-└─ DockLayout version N
+├─ Window "Tiles"      → TilePaletteWindow (spec/30_tilemaps §6.2)
+├─ Window "Tileset"    → TilesetEditorWindow (spec/30_tilemaps §6.3)
+└─ DockLayout version N (6 since tilemaps and history)
      DockSplit left 0.20 ─ DockArea "Hierarchy"
-       DockSplit right 0.27 ─ DockArea "Inspector\nHistory" (Inspector focused)
-         DockSplit down 0.28 ─ DockArea "Assets\nNavigation\nLog" (Assets focused)
-           DockArea "Scene"
+       DockSplit right 0.30 ─ DockArea "Tiles
+Inspector
+History" (Inspector focused)
+         DockSplit down 0.30 ─ DockArea "Log
+Navigation
+Tileset
+Assets" (Assets focused)
+           DockArea "Scene
+Game" (Scene focused)
 ```
 
 The default arrangement is Godot's/Unity's: the hierarchy on the left, the
@@ -162,7 +170,7 @@ shell is a composition root, not a rewrite.
 | File | New Scene (Ctrl+N), Open Scene… (Ctrl+O), Save Scene (Ctrl+S), Save Scene As… (Ctrl+Shift+S), Exit |
 | Edit | Undo *description* (Ctrl+Z), Redo *description* (Ctrl+Y, Ctrl+Shift+Z), Duplicate (Ctrl+D), Delete (Del), Rename (F2), Frame Selected (F) |
 | Create | The same category-grouped class menu as the Hierarchy's "+" button (§5.3) |
-| View | Grid (toggle), Snap (toggle), Render Mode ▸ (Normal/Wireframe/Color/Normal Buffer), Gizmos ▸ Nav Overlay |
+| View | Grid (toggle), Snap (toggle), Tile Grid (toggle), Render Mode ▸ (Normal/Wireframe/Color/Normal Buffer), Gizmos ▸ Nav Overlay |
 | Window | One checked item per panel (shows/hides it; a hidden panel's `Window.visible = false`), Reset Layout (bumps `DockSpaceViewport.layout_reset_request`) |
 
 - Undo/Redo labels and enabled state come from `editor_manager`'s
@@ -182,7 +190,7 @@ shell is a composition root, not a rewrite.
   `DockSpaceViewport`: wish renders such children as a header strip above
   the dock area (W6). It holds icon buttons for undo/redo, the transform
   tools (toggle look via `Button.checked`), Grid and Navigation overlay
-  toggles, and, centered between `Spring`s, Play/Pause/Step.
+  toggles, the tile tool toggle (`toggle_tile_tool`: brush on/off), and, centered between `Spring`s, Play/Pause/Step.
 - Every menu shortcut is a `MenuItem.shortcut` with `shortcut_scope:
   "app"`, so it fires from any docked panel (W7).
 - **Status text** is the `MenuBar`'s trailing right-aligned `Label`, a
@@ -475,6 +483,7 @@ namespace bdg::genie { class EditorIcon : public bison::attribute { … std::str
 | Video | `video.png` | `videocam` | genie |
 | Particle emitter / attractor / force field | `particles.png` / `attractor.png` / `wind.png` | `grain` / `adjust` / `air` | genie |
 | Nav terrain / blocking | `terrain.png` / `block.png` | `landscape` / `block` | genie |
+| Tileset / tilemap / tile tools | `tileset.png` / `tilemap.png` / `tile_brush.png`, `tile_rect.png`, `tile_fill.png`, `tile_erase.png`, `tile_pick.png` | Material Symbols (see `icons.json`) | genie |
 | Pan / Move / Rotate / Scale | `pan.png` / `move.png` / `rotate.png` / `scale.png` | `pan_tool` / `open_with` / `rotate_right` / `open_in_full` | genie |
 | Grid / Snap | `grid.png` / `snap.png` | `grid_on` / `straighten` | genie |
 | Frame selected / reset camera | `frame.png` / `center.png` | `center_focus_strong` / `filter_center_focus` | genie |

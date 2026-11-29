@@ -1,0 +1,356 @@
+// MIT License © 2026 Binary Dice Games
+/// @file tile_autotile.cpp
+/// @brief Terrain painting, transition resolution, fill and stamps
+///        (spec/30_tilemaps/DESIGN.md section 4.3).
+#include "src/scene/tile_autotile.hpp"
+
+#include "src/scene/tilemap_component.hpp"
+
+#include <algorithm>
+#include <deque>
+#include <map>
+#include <set>
+#include <unordered_map>
+#include <utility>
+
+namespace bdg::genie {
+
+namespace {
+
+using cell_key = std::pair<int32_t, int32_t>;
+
+cell_key key_of(tile_coord c) {
+  return {c.y, c.x};  // row-major order for deterministic iteration
+}
+
+tile_coord coord_of(cell_key k) {
+  return {k.second, k.first};
+}
+
+uint64_t mix(uint64_t x) {
+  // splitmix64 finalizer
+  x += 0x9E3779B97F4A7C15ull;
+  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+  x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+  return x ^ (x >> 31);
+}
+
+/// @brief The corners of the tile at @p c, or empty for an empty cell, a
+///        stamp piece or a loose tile.
+const std::vector<int32_t>* tile_corners(const tilemap_component& map, const tileset_asset& ts, tile_coord c) {
+  const tile_def* t = ts.tile(map.get_tile(c));
+  return t && !t->corners.empty() ? &t->corners : nullptr;
+}
+
+/// @brief Weighted random tile with exactly @p corners, else the best match
+///        (fewest mismatching corners, then highest weight, then lowest id).
+/// @param exact  Set to whether the result matches every corner.
+int32_t resolve_tile(const tileset_asset& ts, const std::vector<int32_t>& corners, tile_coord c, int32_t seed,
+    bool& exact) {
+  exact = true;
+  if (int32_t id = pick_weighted(ts.candidates(corners), c, seed))
+    return id;
+  exact = false;
+  int32_t best = 0;
+  size_t best_mismatch = SIZE_MAX;
+  float best_weight = 0.0f;
+  for (int32_t id : ts.corner_tiles()) {
+    const tile_def* t = ts.tile(id);
+    if (!t || t->weight <= 0.0f || t->corners.size() != corners.size())
+      continue;
+    size_t mismatch = 0;
+    for (size_t i = 0; i < corners.size(); ++i)
+      mismatch += t->corners[i] != corners[i];
+    if (mismatch < best_mismatch || (mismatch == best_mismatch && t->weight > best_weight)) {
+      best = id;
+      best_mismatch = mismatch;
+      best_weight = t->weight;
+    }
+  }
+  return best;
+}
+
+} // namespace
+
+float tile_random(tile_coord c, int32_t seed, uint32_t salt) {
+  uint64_t h = mix(static_cast<uint64_t>(static_cast<uint32_t>(c.x)) |
+      (static_cast<uint64_t>(static_cast<uint32_t>(c.y)) << 32));
+  h = mix(h ^ (static_cast<uint64_t>(static_cast<uint32_t>(seed)) << 16) ^ salt);
+  return static_cast<float>(h >> 40) / static_cast<float>(1ull << 24);
+}
+
+int32_t pick_weighted(const std::vector<tile_candidate>& candidates, tile_coord c, int32_t seed) {
+  float total = 0.0f;
+  for (const auto& cand : candidates)
+    if (cand.weight > 0.0f)
+      total += cand.weight;
+  if (total <= 0.0f)
+    return 0;
+  float r = tile_random(c, seed) * total;
+  int32_t last = 0;
+  for (const auto& cand : candidates) {
+    if (cand.weight <= 0.0f)
+      continue;
+    last = cand.id;
+    if (r < cand.weight)
+      return cand.id;
+    r -= cand.weight;
+  }
+  return last;
+}
+
+// ── Terrain painting ─────────────────────────────────────────────────────────
+
+paint_result paint_terrain(const tilemap_component& map, const tileset_asset& ts,
+    const std::vector<tile_coord>& cells, int32_t group, int32_t seed) {
+  paint_result result;
+  const tile_group* g = ts.group(group);
+  if (!g || g->kind != tile_group_kind::Terrain || cells.empty())
+    return result;
+  const tile_grid grid = map.grid(&ts);
+
+  std::set<cell_key> painted;
+  for (tile_coord c : cells)
+    painted.insert(key_of(c));
+
+  // 1-2. Every vertex of every painted cell takes the group.
+  std::unordered_map<int64_t, int32_t> fixed;
+  for (const auto& k : painted) {
+    auto v = grid.vertex_ids(coord_of(k));
+    for (int i = 0; i < v.count; ++i)
+      fixed[v.ids[i]] = group;
+  }
+
+  // 3. Propagate intermediate groups ring by ring.
+  std::set<cell_key> processed = painted;
+  std::set<cell_key> changed_cells;  // non-painted cells with a changed vertex
+  std::set<cell_key> frontier;
+  for (const auto& k : painted)
+    for (tile_coord n : grid.touching(coord_of(k)))
+      if (!processed.count(key_of(n)))
+        frontier.insert(key_of(n));
+  for (int ring = 0; ring < kMaxTransitionRings && !frontier.empty(); ++ring) {
+    std::set<cell_key> ring_changed;
+    for (const auto& k : frontier) {
+      processed.insert(k);
+      tile_coord c = coord_of(k);
+      const std::vector<int32_t>* own = tile_corners(map, ts, c);
+      if (!own)
+        continue;  // empty cell or stamp piece: does not constrain or change
+      auto v = grid.vertex_ids(c);
+      if (static_cast<size_t>(v.count) != own->size())
+        continue;
+      for (int i = 0; i < v.count; ++i) {
+        if (fixed.count(v.ids[i]))
+          continue;
+        const int32_t current = (*own)[static_cast<size_t>(i)];
+        for (int j = 0; j < v.count; ++j) {
+          auto f = fixed.find(v.ids[j]);
+          if (f == fixed.end() || ts.has_transition(f->second, current))
+            continue;
+          auto path = ts.transition_path(f->second, current);
+          if (path.size() < 2)
+            continue;  // no chain of transitions: leave it (reported unresolved)
+          fixed[v.ids[i]] = path[1];
+          ring_changed.insert(k);
+          break;
+        }
+      }
+    }
+    changed_cells.insert(ring_changed.begin(), ring_changed.end());
+    std::set<cell_key> next;
+    for (const auto& k : ring_changed)
+      for (tile_coord n : grid.touching(coord_of(k)))
+        if (!processed.count(key_of(n)))
+          next.insert(key_of(n));
+    frontier = std::move(next);
+  }
+
+  // 4. Resolve every cell touching a fixed vertex.
+  std::set<cell_key> to_resolve = painted;
+  for (const auto& k : painted)
+    for (tile_coord n : grid.touching(coord_of(k)))
+      to_resolve.insert(key_of(n));
+  for (const auto& k : changed_cells) {
+    to_resolve.insert(k);
+    for (tile_coord n : grid.touching(coord_of(k)))
+      to_resolve.insert(key_of(n));
+  }
+  for (const auto& k : to_resolve) {
+    tile_coord c = coord_of(k);
+    const int32_t current_id = map.get_tile(c);
+    auto v = grid.vertex_ids(c);
+    std::vector<int32_t> corners(static_cast<size_t>(v.count), 0);
+    if (painted.count(k)) {
+      for (int i = 0; i < v.count; ++i)
+        corners[static_cast<size_t>(i)] = fixed.at(v.ids[i]);
+    } else {
+      const std::vector<int32_t>* own = tile_corners(map, ts, c);
+      if (!own || own->size() != corners.size())
+        continue;
+      bool differs = false;
+      for (int i = 0; i < v.count; ++i) {
+        auto f = fixed.find(v.ids[i]);
+        corners[static_cast<size_t>(i)] = f != fixed.end() ? f->second : (*own)[static_cast<size_t>(i)];
+        differs = differs || corners[static_cast<size_t>(i)] != (*own)[static_cast<size_t>(i)];
+      }
+      if (!differs)
+        continue;
+    }
+    bool exact = true;
+    int32_t id = resolve_tile(ts, corners, c, seed, exact);
+    if (!id)
+      continue;
+    if (!exact)
+      result.unresolved.push_back(c);
+    if (id != current_id) {
+      result.cells.push_back(c);
+      result.ids.push_back(id);
+    }
+  }
+  return result;
+}
+
+// ── Erase and fill ───────────────────────────────────────────────────────────
+
+paint_result erase_cells(const tilemap_component& map, const tileset_asset& ts,
+    const std::vector<tile_coord>& cells, bool whole_stamps) {
+  std::set<cell_key> targets;
+  for (tile_coord c : cells) {
+    targets.insert(key_of(c));
+    if (!whole_stamps)
+      continue;
+    if (auto stamp = find_intact_stamp(map, ts, c)) {
+      const tile_group* g = ts.group(stamp->group);
+      const auto& layout = g->variants[static_cast<size_t>(stamp->variant)];
+      for (size_t i = 0; i < layout.size(); ++i)
+        if (layout[i])
+          targets.insert(key_of({stamp->origin.x + static_cast<int32_t>(i) % g->size[0],
+              stamp->origin.y + static_cast<int32_t>(i) / g->size[0]}));
+    }
+  }
+  paint_result result;
+  for (const auto& k : targets) {
+    tile_coord c = coord_of(k);
+    if (map.get_tile(c)) {
+      result.cells.push_back(c);
+      result.ids.push_back(0);
+    }
+  }
+  return result;
+}
+
+std::vector<tile_coord> fill_region(const tilemap_component& map, const tileset_asset& ts, tile_coord start,
+    bool exact) {
+  const tile_grid grid = map.grid(&ts);
+  std::array<int32_t, 4> limit{start.x, start.y, start.x, start.y};
+  if (auto b = map.bounds())
+    limit = {std::min((*b)[0], start.x), std::min((*b)[1], start.y), std::max((*b)[2], start.x),
+        std::max((*b)[3], start.y)};
+  limit = {limit[0] - kTileChunkSize, limit[1] - kTileChunkSize, limit[2] + kTileChunkSize,
+      limit[3] + kTileChunkSize};
+
+  // Region key: (kind, value). Kinds: 0 empty, 1 group, 2 exact/other id.
+  auto region_of = [&](tile_coord c) -> std::pair<int, int32_t> {
+    int32_t id = map.get_tile(c);
+    if (!id)
+      return {0, 0};
+    if (exact)
+      return {2, id};
+    const tile_def* t = ts.tile(id);
+    if (t && t->group)
+      return {1, t->group};
+    return {2, id};
+  };
+  const auto target = region_of(start);
+  std::vector<tile_coord> region;
+  std::set<cell_key> seen{key_of(start)};
+  std::deque<tile_coord> queue{start};
+  while (!queue.empty()) {
+    tile_coord c = queue.front();
+    queue.pop_front();
+    region.push_back(c);
+    for (tile_coord n : grid.neighbours(c)) {
+      if (n.x < limit[0] || n.y < limit[1] || n.x > limit[2] || n.y > limit[3])
+        continue;
+      if (seen.count(key_of(n)) || region_of(n) != target)
+        continue;
+      seen.insert(key_of(n));
+      queue.push_back(n);
+    }
+  }
+  std::sort(region.begin(), region.end(), [](tile_coord a, tile_coord b) { return key_of(a) < key_of(b); });
+  return region;
+}
+
+// ── Stamps ───────────────────────────────────────────────────────────────────
+
+tile_coord stamp_origin(const tileset_asset& ts, const tile_group& group, tile_coord cell) {
+  tile_coord origin{cell.x - group.anchor[0], cell.y - group.anchor[1]};
+  const tileset_grid& g = ts.definition().grid;
+  if (g.orientation == tile_orientation::Hexagonal) {
+    if (g.axis == stagger_axis::Y && (origin.y & 1))
+      origin.y -= 1;
+    if (g.axis == stagger_axis::X && (origin.x & 1))
+      origin.x -= 1;
+  }
+  return origin;
+}
+
+paint_result place_stamp(const tilemap_component& map, const tileset_asset& ts, tile_coord cell, int32_t group,
+    int32_t variant, int32_t seed) {
+  paint_result result;
+  const tile_group* g = ts.group(group);
+  if (!g || g->kind != tile_group_kind::Stamp || g->variants.empty())
+    return result;
+  if (variant < 0 || variant >= static_cast<int32_t>(g->variants.size())) {
+    std::vector<tile_candidate> choices;
+    for (size_t i = 0; i < g->variants.size(); ++i)
+      choices.push_back({static_cast<int32_t>(i) + 1, g->variant_weights.empty() ? 1.0f : g->variant_weights[i]});
+    int32_t picked = pick_weighted(choices, cell, seed ^ 0x5A17);
+    variant = picked ? picked - 1 : 0;
+  }
+  const tile_coord origin = stamp_origin(ts, *g, cell);
+  const auto& layout = g->variants[static_cast<size_t>(variant)];
+  for (size_t i = 0; i < layout.size(); ++i) {
+    if (!layout[i])
+      continue;
+    tile_coord c{origin.x + static_cast<int32_t>(i) % g->size[0], origin.y + static_cast<int32_t>(i) / g->size[0]};
+    if (map.get_tile(c) != layout[i]) {
+      result.cells.push_back(c);
+      result.ids.push_back(layout[i]);
+    }
+  }
+  return result;
+}
+
+std::optional<stamp_instance> find_intact_stamp(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord cell) {
+  const tile_def* t = ts.tile(map.get_tile(cell));
+  const tile_group* g = t ? ts.group(t->group) : nullptr;
+  if (!g || g->kind != tile_group_kind::Stamp)
+    return std::nullopt;
+  tile_coord origin{cell.x - t->stamp_cell[0], cell.y - t->stamp_cell[1]};
+  for (size_t v = 0; v < g->variants.size(); ++v) {
+    const auto& layout = g->variants[v];
+    const size_t own = static_cast<size_t>(t->stamp_cell[1] * g->size[0] + t->stamp_cell[0]);
+    if (own >= layout.size() || layout[own] != t->id)
+      continue;
+    bool intact = true;
+    for (size_t i = 0; i < layout.size() && intact; ++i) {
+      if (!layout[i])
+        continue;
+      tile_coord c{origin.x + static_cast<int32_t>(i) % g->size[0], origin.y + static_cast<int32_t>(i) / g->size[0]};
+      intact = map.get_tile(c) == layout[i];
+    }
+    if (intact)
+      return stamp_instance{g->id, static_cast<int32_t>(v), origin};
+  }
+  return std::nullopt;
+}
+
+std::vector<int32_t> apply_paint(tilemap_component& map, const paint_result& result) {
+  return map.set_tiles(result.cells, result.ids);
+}
+
+} // namespace bdg::genie

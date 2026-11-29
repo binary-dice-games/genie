@@ -170,3 +170,12 @@ TEST_F(ObjectTemplatesTest, GameShellBuildsOnlyAGameViewport) {
   EXPECT_EQ(viewports, 1);
   EXPECT_EQ(menu_bars, 0); // no editor chrome
 }
+
+TEST(ObjectTemplatesParse, BuiltInSetHasATilemap) {
+  // spec/30_tilemaps step 15: Create > 2D > Tilemap.
+  auto templates = genie::parse_object_templates(genie::builtin_object_templates_json());
+  auto it = std::find_if(templates.begin(), templates.end(), [](const auto& t) { return t.name == "Tilemap"; });
+  ASSERT_NE(it, templates.end());
+  EXPECT_EQ(it->category, "2D");
+  EXPECT_NE(genie::builtin_object_templates_json().find("TilemapComponent"), std::string::npos);
+}

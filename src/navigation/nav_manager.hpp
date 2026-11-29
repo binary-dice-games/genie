@@ -23,6 +23,8 @@
 
 namespace bdg::genie {
 
+class asset_manager;
+
 class scene;
 
 class nav_manager;
@@ -120,6 +122,13 @@ struct nav_overlay_cell {
  */
 class nav_manager : public bison::dynamic {
  public:
+  /// @brief Sets the asset manager `bake()` resolves tilemaps' tilesets
+  ///        through (held weakly; without one, only already-resolved
+  ///        tilesets are baked). spec/30_tilemaps/DESIGN.md section 5.3.
+  void set_asset_manager(std::weak_ptr<asset_manager> assets) {
+    assets_ = std::move(assets);
+  }
+
   /// @brief Construct a new instance.
   static nav_manager_ptr instantiate(event_manager_ptr events);
 
@@ -186,6 +195,7 @@ class nav_manager : public bison::dynamic {
 
  private:
   event_manager_ptr events_;
+  std::weak_ptr<asset_manager> assets_;
 
   struct impl;
   std::unique_ptr<impl> impl_;

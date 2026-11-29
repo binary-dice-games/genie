@@ -4,6 +4,8 @@
 #include "src/editor/editor_icons.hpp"
 
 #include <algorithm>
+#include <map>
+#include <set>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -126,6 +128,18 @@ bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
       if (v.size() == 2 && std::isfinite(v[0]) && std::isfinite(v[1]))
         image.pivot = {v[0], v[1]};
     }
+    // "slice" (spec/30_tilemaps/DESIGN.md section 3.5); malformed entries
+    // are ignored, leaving an ordinary image.
+    if (const dynamic_ptr* slice = entry->findField<dynamic_ptr>("slice"_key); slice && *slice) {
+      atlas_slice sl;
+      sl.source = (*slice)->get_as<std::string>("source"_key, "");
+      sl.col = (*slice)->get_as<int32_t>("col"_key, -1);
+      sl.row = (*slice)->get_as<int32_t>("row"_key, -1);
+      sl.cols = (*slice)->get_as<int32_t>("cols"_key, 0);
+      sl.rows = (*slice)->get_as<int32_t>("rows"_key, 0);
+      if (!sl.source.empty() && sl.col >= 0 && sl.row >= 0 && sl.col < sl.cols && sl.row < sl.rows)
+        image.slice = sl;
+    }
     images[name] = image;
   }
   if (images.empty())
@@ -140,6 +154,7 @@ bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
   albedo_pages_ = albedo_pages;
   normal_pages_ = normal_pages;
   images_ = std::move(images);
+  animation_frames_cache_.clear();
   return true;
 }
 
@@ -148,6 +163,57 @@ std::optional<atlas_image_entry> atlas_asset::find_image(const std::string& name
   if (it == images_.end())
     return std::nullopt;
   return it->second;
+}
+
+const std::vector<std::string>& atlas_asset::animation_frames(const std::string& full_anim) const {
+  auto it = animation_frames_cache_.find(full_anim);
+  if (it != animation_frames_cache_.end())
+    return it->second;
+  std::vector<std::pair<int32_t, std::string>> frames;
+  for (const auto& [name, entry] : images_)
+    if (entry.anim == full_anim)
+      frames.emplace_back(entry.frame, name);
+  std::sort(frames.begin(), frames.end());
+  std::vector<std::string> names;
+  for (auto& [frame, name] : frames)
+    names.push_back(std::move(name));
+  return animation_frames_cache_.emplace(full_anim, std::move(names)).first->second;
+}
+
+std::vector<std::string> atlas_asset::image_names() const {
+  std::vector<std::string> names;
+  names.reserve(images_.size());
+  for (const auto& [name, entry] : images_)
+    names.push_back(name);
+  std::sort(names.begin(), names.end());
+  return names;
+}
+
+std::vector<std::pair<std::string, atlas_slice>> atlas_asset::slices_of(const std::string& source) const {
+  // One entry per piece position: the plain piece, or the lowest frame of an
+  // animated one.
+  std::map<std::pair<int32_t, int32_t>, std::pair<int32_t, std::pair<std::string, atlas_slice>>> pieces;
+  for (const auto& [name, entry] : images_) {
+    if (!entry.slice || entry.slice->source != source)
+      continue;
+    auto key = std::make_pair(entry.slice->row, entry.slice->col);
+    auto it = pieces.find(key);
+    if (it == pieces.end() || entry.frame < it->second.first)
+      pieces[key] = {entry.frame, {name, *entry.slice}};
+  }
+  std::vector<std::pair<std::string, atlas_slice>> result;
+  result.reserve(pieces.size());
+  for (auto& [key, value] : pieces)
+    result.push_back(std::move(value.second));
+  return result;
+}
+
+std::vector<std::string> atlas_asset::slice_sources() const {
+  std::set<std::string> sources;
+  for (const auto& [name, entry] : images_)
+    if (entry.slice)
+      sources.insert(entry.slice->source);
+  return {sources.begin(), sources.end()};
 }
 
 std::vector<std::string> atlas_asset::animation_names(const std::string& base_name) const {
