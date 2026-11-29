@@ -3,72 +3,111 @@
 Builds on [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md)
 (client/server, every capability a bison field or method, vector fields,
 one render path). Reference for the feature set: the
-[Tiled](https://www.mapeditor.org/) map editor (tilesets, tile layers,
-terrain/Wang sets, custom properties, brush/fill/eraser/picker tools).
+[Tiled](https://www.mapeditor.org/) map editor (tilesets, orthogonal/
+isometric/hexagonal maps, terrain/Wang sets, stamps, custom properties,
+brush/fill/eraser/picker tools).
 
 ## 1. Purpose / Scope
 
 Tile-based level building in genie's editor:
 
 1. **`tileset_asset`** (`"TilesetAsset"`, `.tileset` JSON): the tiles of one
-   texture atlas grouped into named **groups** (forest, beach, field, ...),
-   each tile with editable **properties** (collision, navigation cost,
-   custom ones), plus the **transition tiles** between groups.
-2. **`tilemap_component`** (`"TilemapComponent"`): a grid of tile ids on an
-   object, drawn by the deferred geometry pass, feeding physics and
-   navigation from tile properties.
-3. **Editor tooling**: a tile tool in the Scene view (brush, rectangle,
-   bucket fill, eraser, picker) that paints *groups* — choosing a random
-   member tile and resolving transitions automatically — or exact tiles; a
-   **Tiles** palette panel; a **Tileset** editor panel for groups,
-   transitions and properties.
+   texture atlas, on one grid shape (orthogonal, isometric or hexagonal),
+   grouped into named **groups**: *terrain* groups (forest, beach, field,
+   ...) with their **transition tiles**, and *stamp* groups (a single tile,
+   or a multi-tile object such as a house, placed as a whole). Every tile
+   has editable **properties** (collision, navigation cost, custom ones).
+2. **Atlas slicing**: the `texture_atlas` toolchain cuts a large image (a
+   128 × 128 house) into tile-sized pieces and records their layout, so a
+   stamp is built from them in the right order.
+3. **`tilemap_component`** (`"TilemapComponent"`): a grid of tile ids on an
+   object, drawn by the deferred geometry pass, feeding physics (none,
+   full and ramp collisions) and navigation from tile properties.
+4. **Editor tooling**: a tile tool in the Scene view (brush, rectangle,
+   bucket fill, eraser, picker) that paints terrain groups — choosing a
+   random member tile and resolving transitions automatically — places
+   stamps, or paints exact tiles; a **Tiles** palette panel; a **Tileset**
+   editor panel for groups, transitions, stamps and properties.
 
-Not in scope (section 11 lists follow-ups): isometric/hexagonal grids,
+Not in scope (section 11 lists follow-ups): staggered isometric maps,
 flipped/rotated tiles (normal maps would need flipping too; spec 26 has no
-mirrored sprites), edge-based and mixed Wang sets, multi-cell stamps,
-per-cell instance properties, Tiled `.tmx`/`.tsx` import/export, a
-grid-slicing atlas toolchain, custom material shaders on tilemaps.
+mirrored sprites), edge-based and mixed Wang sets, per-cell instance
+properties, Tiled `.tmx`/`.tsx` import/export, custom material shaders on
+tilemaps, polygon collision shapes beyond full cells and ramps.
 
 ### 1.1 Files owned or changed
 
 | Path | Change |
 |---|---|
+| `src/math/tile_grid.hpp` | New, header-only (`genie_math`): cell/vertex/world geometry for the three orientations (section 3.1). |
 | `src/assets/tileset_asset.{hpp,cpp}` | New asset class, `.tileset` parse/serialize, lookup indices. |
+| `src/assets/atlas_asset.{hpp,cpp}` | Slice metadata on `atlas_image_entry`, `slices_of(source)`. |
+| `src/toolchains/texture_atlas_toolchain.{hpp,cpp}`, `asset_meta` | `"slices"` `.meta` option (section 3.5). |
 | `src/scene/tilemap_component.{hpp,cpp}` | New component: chunked tile storage, cell/world mapping, bison methods. |
-| `src/scene/tile_autotile.{hpp,cpp}` | Pure C++ group painting and transition resolution (section 4.3); no renderer/editor dependency, unit-testable. |
+| `src/scene/tile_autotile.{hpp,cpp}` | Pure C++ terrain painting, transition resolution and stamp placement (section 4.3); no renderer/editor dependency. |
 | `src/scene/layer.hpp`, `src/scene/sort_order.{hpp,cpp}` | `mesh_cell_ref` tile coordinates, `kTilemapCell`, per-tile sort points (section 4.4). |
 | `src/imgui/genie_ui_renderer.cpp` | Tilemap cells in the draw list and picking; tile tool input, brush preview and grid overlay. |
-| `src/physics/physics_manager.{hpp,cpp}` | Static collision bodies from collidable tiles. |
+| `src/physics/physics_manager.{hpp,cpp}` | Static collision bodies from collidable tiles (section 5.3). |
 | `src/navigation/nav_manager.cpp` | Bake reads tile collision and `nav_cost`. |
 | `src/editor/` | `tile_palette_window`, `tileset_editor_window`, `edit_tileset_command`, `editor_manager` tile tool state, EditorShell wiring, Create menu and Assets entries. |
 | `src/server/genie_registry.cpp` | Registration. |
 | `src/scripting/` | Script exposure via `Scriptable` (no new bridge code). |
-| `projects/demo/assets/tilesets/terrain.tileset`, a `tilemap` demo scene | Demo content built from the existing `terrain` atlas. |
+| `projects/demo/assets/tilesets/`, demo scenes | An orthogonal terrain tileset from the existing `terrain` atlas, a sliced stamp, a ramp set, and small isometric and hex sample tilesets; one `tilemap` demo scene per orientation. |
 | `docs/tilemaps.md` | User guide (README "Further Documentation" row). |
 
 ## 2. Design Goals
 
 1. **Painting by group, not by tile.** The common action is "paint forest
-   here"; the editor picks a weighted-random member tile and chooses the
-   transition tiles that keep borders continuous. Exact-tile painting stays
-   available for details and unique tiles.
-2. **One source of truth per cell.** A cell stores only a tile id. Group
-   and corner information is looked up in the tileset, so maps never carry
-   stale derived data and a tileset fix updates every map.
-3. **Tilemaps are cheap at scene scale.** Tiles are not objects: no
+   here" or "place a house"; the editor picks a weighted-random variant and
+   the transition tiles that keep borders continuous. Exact-tile painting
+   stays available for details.
+2. **One source of truth per cell.** A cell stores only a tile id. Group,
+   corner and stamp-position information is looked up in the tileset, so
+   maps never carry stale derived data and a tileset fix updates every map.
+3. **One algorithm for every grid.** Painting, transitions, stamps,
+   culling, sorting and collision work on a grid abstraction
+   (`tile_grid`), not on orthogonal-only arithmetic.
+4. **Tilemaps are cheap at scene scale.** Tiles are not objects: no
    Hierarchy rows, no per-tile RMI objects, chunked culling, one batch run
    per tileset atlas page in the common case.
-4. **Properties drive gameplay.** `collision` and `nav_cost` feed physics
-   and navigation directly; custom properties are readable from scripts.
-5. **Every edit is undoable and every capability is a bison method**, so
-   the editor, MCP, scripts and the C ABI share one API.
-6. **Reuse the existing pipelines**: atlases (spec 13/03) for images and
-   animation frames, the single deferred pass (spec 28), `sort_cells()`
-   (spec 27), existing editor commands (spec 09).
+5. **Properties drive gameplay.** `collision` (none, full, ramps) and
+   `nav_cost` feed physics and navigation directly; custom properties are
+   readable from scripts.
+6. **Every edit is undoable and every capability is a bison method**, so
+   the editor, MCP, scripts and the C ABI share one API; existing
+   pipelines (atlases, the deferred pass, `sort_cells()`, editor commands)
+   are reused.
 
 ## 3. Key Abstractions
 
-### 3.1 `tileset_asset`
+### 3.1 `tile_grid` (grid geometry)
+
+A small value type built from a tileset's `"grid"` and a tilemap's
+`"cell_size"`; every other part of this project goes through it.
+
+| Orientation | Cell shape | Coordinates | Vertices per cell |
+|---|---|---|---|
+| `Orthogonal` | Square/rectangle | `(x, y)`, +x right, +y down | 4: TL, TR, BR, BL |
+| `Isometric` | Diamond (Tiled "isometric", not staggered) | `(x, y)` along the two diamond axes; screen x = (x − y) · w/2, screen y = (x + y) · h/2 | 4: top, right, bottom, left (the grid-space TL, TR, BR, BL) |
+| `Hexagonal` | Hexagon, pointy-top (`stagger_axis` `Y`) or flat-top (`X`) | Offset `(col, row)`, odd rows (pointy) or odd columns (flat) shifted by half a cell | 6, clockwise from the top (pointy) or top-left (flat) |
+
+Operations: `cell_to_local(c)` (cell bounding box and polygon),
+`local_to_cell(p)` (orthogonal/iso by inverse transform; hex by
+cube-coordinate rounding), `vertex_ids(c)` (canonical lattice ids, so the
+cells sharing a vertex agree on its id: 4 cells per vertex on
+orthogonal/iso, 3 on hex), `neighbours(c)` (4 or 6),
+`render_order(range)` (back to front: orthogonal row by row; isometric by
+`x + y` then `x`; hex row by row, and on flat-top within a row the
+unshifted columns before the shifted ones), `brush(c, n)` (an n × n
+grid-space square on orthogonal/iso, a hex-distance radius on hex) and
+`line(a, b)` (cells between two mouse samples). `cell_size` is the cell's
+bounding box in world units; hex also uses `hex_side` (the length of the
+flat edges, Tiled's "hex side length") scaled the same way.
+
+Chunks are 16 × 16 in cell coordinates for every orientation; their world
+AABB comes from `tile_grid`.
+
+### 3.2 `tileset_asset`
 
 An `asset` subclass (spec/03_assets/DESIGN.md pattern), registered
 `"TilesetAsset"`, loaded with `asset_manager.load(path, "TilesetAsset")`.
@@ -78,24 +117,32 @@ serialization see it; lookup tables built from them are C++ members.
 | Field | Type | Meaning |
 |---|---|---|
 | `"atlas"` | `string` | Sandbox-relative `.atlas` path; every tile image comes from it. |
-| `"tile_size"` | `vec2` (`vector<float>`) | Tile size in atlas pixels (default `[32, 32]`). |
+| `"grid"` | `dynamic_ptr` | `{orientation, tile_size, hex_side, stagger_axis}`: `orientation` `key_t` (`Orthogonal` default), `tile_size` `vec2` in atlas pixels (default `[32, 32]`; for iso/hex the cell's bounding box), `hex_side` `float` px, `stagger_axis` `key_t` (`X`/`Y`, hex only). |
 | `"next_tile_id"` | `int32` | Next id to assign; ids are never reused. |
 | `"groups"` | `dynamic_ptr` array | Group records (below), in palette order. |
 | `"tiles"` | `dynamic_ptr` array | Tile records (below). |
-| `"properties"` | `dynamic_ptr` array | Property schema (section 3.3). |
+| `"properties"` | `dynamic_ptr` array | Property schema (section 3.4). |
 | `"revision"` | `int32`, read-only | Bumped on every definition change. |
 
-**Group** (`"TileGroup"` record): `"id"` (`int32`, stable, > 0),
-`"name"`, `"kind"` (`key_t`: `Terrain` or `Unique`), `"color"` (`color4`,
-the editor overlay/palette colour), `"properties"` (values, section 3.3).
+The grid lives on the tileset, not the map, because the art is drawn for
+one cell shape and its transition tiles have that shape's corner count; a
+map using the tileset cannot disagree with it (section 7, decision 3).
 
-- `Terrain` groups take part in transitions. Their **full tiles** (all
-  four corners the group) are the random pool.
-- `Unique` groups are single objects (a well, a sign, a single rock) or
-  hand-placed variants. They never take part in transitions: painting
-  one writes a member tile and leaves neighbours alone. A one-tile `Unique`
-  group is the "single tile group" case; several tiles in a `Unique` group
-  are random variants of the same object.
+**Group** (`"TileGroup"` record): `"id"` (`int32`, stable, > 0), `"name"`,
+`"kind"` (`key_t`: `Terrain` or `Stamp`), `"color"` (`color4`, overlay and
+palette colour), `"properties"` (values, section 3.4), and for stamps
+`"size"` (`[cols, rows]`, default `[1, 1]`), `"anchor"` (`[col, row]`, the
+stamp cell under the cursor; default bottom-left, `[0, rows − 1]`) and
+`"variants"` (array of layouts, each a row-major `vector<int32>` of
+`cols × rows` tile ids, 0 = leave the cell as it is).
+
+- `Terrain` groups take part in transitions. Their **full tiles** (every
+  corner the group) are the random pool.
+- `Stamp` groups are placed as a whole and never take part in
+  transitions. A 1 × 1 stamp is a unique tile (a well, a sign, a rock); a
+  1 × 1 stamp with several variants is random variants of one object; an
+  8 × 8 stamp is the house in section 3.5. One variant is chosen per
+  placement, weighted by `"variant_weights"` (default all 1).
 
 **Tile** (`"Tile"` record):
 
@@ -105,49 +152,53 @@ the editor overlay/palette colour), `"properties"` (values, section 3.3).
 | `"image"` | `string` | Atlas image name. |
 | `"animation"` | `string` | Optional atlas animation name (`"<base>_<anim>"`, spec 14); frames replace `"image"` while drawing. |
 | `"frame_rate"` | `float` | Animation frames per second (default 8). |
-| `"group"` | `int32` | Owning group id for a full/unique tile; 0 for a transition tile. |
-| `"corners"` | `vector<int32>` [TL, TR, BR, BL] | Group id at each corner. Full tile: four times its group. Transition tile: two or more distinct terrain groups. Unique tile: empty. |
-| `"weight"` | `float` | Relative probability among the tiles that match the same corners (default 1; 0 = never chosen randomly, exact painting only). |
-| `"properties"` | `dynamic_ptr` | Per-tile overrides (section 3.3). |
+| `"group"` | `int32` | Owning group: a terrain group for a full tile, a stamp group for a stamp piece, 0 for a transition tile. |
+| `"corners"` | `vector<int32>` | Terrain group at each cell vertex, in `tile_grid` vertex order (4 or 6 entries). Full tile: all its group. Transition tile: two or more distinct terrain groups. Stamp piece: empty. |
+| `"stamp_cell"` | `[col, row]` | Position within its stamp (stamp pieces only). |
+| `"weight"` | `float` | Relative probability among tiles with the same corners (default 1; 0 = exact painting only). |
+| `"properties"` | `dynamic_ptr` | Per-tile overrides (section 3.4). |
 
 Invariants:
 
-- Tile and group ids are unique and stable for the asset's lifetime; deleting
-  a tile does not renumber others. A map referencing a deleted id draws
-  nothing at that cell and logs one warning per map and id.
-- A tile is a full tile of exactly one group, or a transition tile, or a
-  unique tile; the same atlas image may back several tile records (for
-  example a sand tile that is also the "all sand" slot of a transition).
-- All of a tileset's images are on one atlas, so a tilemap is normally
-  one batch run per atlas page (spec 07 "Draw-call batching").
+- Tile and group ids are unique and stable for the asset's lifetime;
+  deleting a tile does not renumber others. A map referencing a deleted id
+  draws nothing at that cell and logs one warning per map and id.
+- Every `"corners"` array has exactly the grid's vertex count; a stamp
+  piece appears in its group's variants at its `"stamp_cell"` (validated
+  on load and by every editing method).
+- All of a tileset's images are on one atlas, so a tilemap is normally one
+  batch run per atlas page (spec 07 "Draw-call batching").
 
 C++ lookup (rebuilt when `"revision"` changes, under the asset's lock):
-`tile(id)`, `group(id)`, `candidates(corners)` (weighted list of tile ids
-whose corners equal a [TL, TR, BR, BL] tuple), `has_transition(a, b)` and
+`grid()`, `tile(id)`, `group(id)`, `candidates(corners)` (weighted tile
+ids whose corners equal a tuple), `has_transition(a, b)`,
 `transition_path(a, b)` (section 4.3), `property(tile_id, name)` with
 inheritance resolved.
 
 Bison methods (the editing API, all bump `"revision"`):
 `add_group(name, kind) -> id`, `remove_group(id)`, `set_group(id, fields)`,
 `add_tile(image, group, corners) -> id`, `remove_tile(id)`,
-`set_tile(id, fields)`, `set_property_schema(list)`,
-`set_property(target, name, value)` (target: tile or group id, tagged),
-`fill_transitions_from_pattern(a, b, pattern)` (section 6.4),
-`save(path)` (writes the `.tileset` JSON through the sandbox, as
-`prefab_manager` writes `.prefab` files), plus read-only queries
-`find_candidates(corners)`, `tile_property(id, name)`.
+`set_tile(id, fields)`, `add_stamp_from_slices(source, name) -> group id`
+(section 3.5), `add_stamp_variant(group, layout)`,
+`set_property_schema(list)`, `set_property(target, name, value)` (target:
+a tile or group id, tagged), `fill_transitions_from_pattern(a, b,
+pattern)` (section 6.4), `save(path)` (writes the `.tileset` JSON through
+the sandbox, as `prefab_manager` writes `.prefab` files), plus read-only
+`find_candidates(corners)` and `tile_property(id, name)`.
 
-### 3.2 `tilemap_component`
+### 3.3 `tilemap_component`
 
 A data-only component (spec/04_scene_graph/DESIGN.md pattern) on an object.
 One component is one tile layer; several tile layers are several objects
 (usually children of one "Tilemap" object), so each sits in the genie layer
 whose sort mode suits it (section 4.4) and has its own collision settings.
+Ground goes on one tile layer and stamps with transparent pixels (a house
+roof's edges) on a layer above it, since a cell holds one tile.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `"tileset"` | `string` | Tileset lookup path (a name, never a `dynamic_ptr`; spec 04 "Referencing assets"). |
-| `"cell_size"` | `vec2` | World size of one cell (default `[32, 32]`, the demo's 1 px = 1 unit). |
+| `"cell_size"` | `vec2` | World size of one cell's bounding box (default: the tileset's `tile_size`, the demo's 1 px = 1 unit). |
 | `"chunks"` | `dynamic_ptr` | Sparse map: key `"<cx>,<cy>"` → `vector<int32>` of 16 × 16 tile ids, row-major, 0 = empty. |
 | `"color"` | `color4` | Tint (default white). |
 | `"emissive"` | `float` | As `material_asset::"emissive"` (default 0). |
@@ -155,57 +206,97 @@ whose sort mode suits it (section 4.4) and has its own collision settings.
 | `"friction"`, `"restitution"` | `float` | Box2D material of those bodies (Box2D defaults). |
 | `"seed"` | `int32` | Random seed for group painting (section 4.3). |
 
-Cell `(0, 0)` covers local `[0, cell_size)`; +y is down (spec 07
-conventions). The owning object's world transform places, rotates and
-scales the grid. The map is unbounded (sparse chunks) within the
+Cell `(0, 0)`'s bounding box starts at the local origin; +y is down
+(spec 07 conventions). The owning object's world transform places, rotates
+and scales the grid. The map is unbounded (sparse chunks) within the
 `int16` cell range ±32767. Empty chunks are erased.
 
 Invariants:
 
 - `"chunks"` is the only serialized tile state. Derived state (per-chunk
-  revision counters, chunk AABBs, the resolved tileset pointer) is C++
-  members, never fields (01 "Fields for persisted state").
+  revision counters, chunk AABBs, the resolved tileset pointer and its
+  `tile_grid`) is C++ members, never fields (01 "Fields for persisted
+  state").
 - All writes go through `set_tiles()`, which bumps the changed chunks'
   revisions and marks the object's quad-tree cells dirty. A raw write to
   `"chunks"` (deserialization, prefab revert) is followed by
   `invalidate()`; loading rebuilds lazily as layers already do.
 - Holds no physics or GPU handles (spec 11's "zero live engine state").
 
-Bison methods (`Scriptable`; object/array params through
-`ref_param.hpp`'s helpers):
+Bison methods (`Scriptable`; array params are flat `vector<int32>`
+`[x0, y0, x1, y1, ...]`):
 
 | Method | Result |
 |---|---|
 | `get_tile(x, y) -> int32` | Tile id or 0. |
-| `set_tiles(cells, ids)` | Write exact ids; `cells` is a flat `[x0, y0, x1, y1, ...]` `vector<int32>`. Returns the previous ids (the undo payload). |
-| `paint_group(cells, group_id) -> cells, ids` | Auto-tiling paint (section 4.3) applied to the map; returns every cell it changed and the new ids. |
-| `erase(cells)` | `paint_group` with group 0 semantics: clears the cells and re-resolves their neighbours' transitions. |
+| `set_tiles(cells, ids)` | Write exact ids. Returns the previous ids (the undo payload). |
+| `paint_group(cells, group_id) -> cells, ids` | Terrain painting (section 4.3); returns every cell it changed and the new ids. |
+| `place_stamp(x, y, group_id, variant) -> cells, ids` | Places a stamp with its anchor at `(x, y)`; `variant` −1 = weighted random. |
+| `erase(cells)` | Clears cells and re-resolves neighbouring transitions; a cell of an intact stamp clears the whole stamp (section 4.3). |
 | `fill(x, y, group_id)` | Bucket fill (section 6.1). |
-| `world_to_cell(x, y) -> [x, y]`, `cell_to_world(x, y) -> [x, y]` | Through the object's world transform; cell centre. |
+| `world_to_cell(x, y) -> [x, y]`, `cell_to_world(x, y) -> [x, y]` | Through the object's world transform and `tile_grid`; cell centre. |
 | `tile_property(x, y, name)` | Resolved property of the cell's tile; null when empty. |
+| `stamp_at(x, y) -> [group, variant, origin_x, origin_y]` | The intact stamp covering the cell, or empty. |
 | `bounds() -> [x0, y0, x1, y1]` | Used-cell bounds. |
 | `invalidate()` | Rebuild derived state after a raw field write. |
 
-### 3.3 Properties
+### 3.4 Properties
 
 The tileset's `"properties"` schema is a list of `{name, type, default}`
-(`type`: `bool`, `int`, `float`, `string`, `key`). Two names are built in
-and always present:
+(`type`: `bool`, `int`, `float`, `string`, `key`). Three names are built
+in and always present:
 
 | Name | Type | Default | Used by |
 |---|---|---|---|
-| `collision` | `key` | `None` | `None`, `Full` (whole cell), `Rect` (with `collision_rect`). |
-| `collision_rect` | `vector<float>` | `[0, 0, 1, 1]` | Normalized x, y, w, h within the cell for `Rect`. |
+| `collision` | `key` | `None` | `None`, `Full`, `RampLeft`, `RampRight` (section 5.3). |
+| `ramp_heights` | `vector<float>` | `[0, 1]` | Low and high edge of a ramp as a fraction of the cell height, for gentle slopes spanning several tiles. |
 | `nav_cost` | `float` | `1` | Navigation cost multiplier (spec 17). |
 
 The user adds custom names (`damage`, `footstep_sound`, `slippery`, ...)
 in the Tileset panel. A value resolves **tile → its group → schema
-default**; a transition tile has no group, so it inherits per corner
-majority (ties: the corner group with the higher palette index) — so a
-water↔grass edge tile is collidable when most of its corners are water,
-unless the tile overrides it. Values are stored as typed fields on the
-tile's or group's `"properties"` object; the schema's type is enforced by
-`set_property()`.
+default**. A transition tile has no group, so it inherits from the
+majority of its corner groups (ties: the group later in palette order), so
+a water↔grass edge tile is collidable when most of its corners are water,
+unless the tile overrides it. Stamp pieces inherit from their stamp group
+and are usually overridden per piece (a house's walls `Full`, its roof
+overhang `None`). Values are typed fields on the tile's or group's
+`"properties"` object; `set_property()` enforces the schema's type.
+
+### 3.5 Atlas slicing (stamp source)
+
+The atlas `.meta` gains `"slices"`, entries `{"image", "tile_size"}`
+matched like `"pivots"` (a logical image, animation or base name; spec 13
+"Pivots"):
+
+```json
+{"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "buildings"}],
+ "output_name": "buildings", "filter": "nearest", "padding": 2,
+ "slices": [{"image": "house", "tile_size": [16, 16]}]}
+```
+
+The toolchain cuts each matched logical image (every channel, so normals
+line up) into `tile_size` pieces before packing, row-major from the
+top-left, and packs each piece as its own logical image named
+`<image>@<col>,<row>` (`@` and `,` never appear in source names; `_` would
+be read as an animation frame suffix). Each piece gets the usual padding,
+so pieces never bleed into each other. A fully transparent piece is not
+packed. A size that is not a multiple of `tile_size` fails the bake.
+Every piece's manifest entry carries
+`"slice": {"source": "house", "col": c, "row": r, "cols": 8, "rows": 8}`,
+read into `atlas_image_entry::slice`; `atlas_asset::slices_of("house")`
+lists them. A sliced animation keeps its `anim`/`frame` per piece, so an
+animated stamp (a windmill) animates every piece in step.
+
+`tileset_asset::add_stamp_from_slices("house", name)` creates the stamp
+group (`"size"` = `[cols, rows]`), one tile per packed piece with its
+`"stamp_cell"`, and one variant in source order (0 for unpacked transparent
+pieces), so the house is always reassembled exactly as drawn. A
+`"house-b"` sliced the same way is added as a second variant of the same
+group with `add_stamp_variant()`, provided its size matches.
+
+Slicing is rectangular, which suits orthogonal maps. On isometric and hex
+maps a large object is usually one oversized tile (section 6.5); a stamp of
+pre-cut pieces also works there, laid out in that grid's cell coordinates.
 
 ## 4. Data Flow / Architecture
 
@@ -227,7 +318,7 @@ render_viewport_deferred()
   per layer: quad-tree query -> tile chunk cells
              expand to kTilemapCell / per-tile cells (4.4)
              sort_cells()
-             draw list: one quad per visible non-empty tile
+             draw list: one quad per visible non-empty tile, in render_order
   editor overlays: tile grid, brush preview, unresolved-transition markers
 ```
 
@@ -238,49 +329,57 @@ rect. An animated tile picks its frame from the session clock
 (`frame = floor(t * frame_rate) mod n`), so every copy animates in step and
 no per-cell state exists.
 
-### 4.3 Group painting and transitions (`tile_autotile`)
+### 4.3 Terrain painting, transitions and stamps (`tile_autotile`)
 
-The model is Tiled's **corner Wang set**: every map vertex (tile corner)
-carries a group, and a cell's tile is the one whose `"corners"` match its
-four vertices. The demo's `edge-<a>-<b>-NN` tiles already follow it
+**Terrain.** The model is Tiled's **corner Wang set**, on `tile_grid`
+vertices: every map vertex carries a terrain group, and a cell's tile is
+the one whose `"corners"` match its vertices (4 on orthogonal/iso, 6 on
+hex). The demo's `edge-<a>-<b>-NN` tiles already follow it on orthogonal
 (`tools/demo_content/sprites/terrain.py`: bit TL = 1, TR = 2, BR = 4,
-BL = 8 marks the corners of group *b*; 14 transitions plus the two full
-tiles cover a pair).
+BL = 8 marks the corners of group *b*; 14 transitions plus two full tiles
+cover a pair). A complete hex pair needs 62 transitions plus two full
+tiles; fewer still paints, with best matches (step 4).
 
 Vertices are not stored (goal 2). `paint_group(cells, g)`:
 
 1. **Read** the vertex groups around the affected area from the current
-   tiles' `"corners"` (a cell with a unique tile or no tile contributes
-   "unknown" corners).
+   tiles' `"corners"` (a stamp piece or empty cell contributes "unknown").
 2. **Set** every vertex of every painted cell to `g`.
 3. **Propagate.** Two vertices of one cell are *compatible* when their
-   groups are equal or the tileset has at least one tile containing both
+   groups are equal or the tileset has a tile containing both
    (`has_transition`). Breadth-first from the painted vertices, a
-   neighbouring vertex incompatible with an already-fixed one is set to the
-   next group on the shortest path from the fixed group to its own
+   neighbouring vertex incompatible with a fixed one is set to the next
+   group on the shortest path from the fixed group to its own
    (`transition_path`, BFS over the group transition graph). Painting
    forest next to beach with only forest↔field and field↔beach tiles
-   inserts a ring of field. Propagation stops after 8 rings; vertices
-   left incompatible are reported.
-4. **Resolve** every cell touching a changed vertex: `candidates(corners)`;
-   choose by weight with a hash of `(x, y, seed)`, so repainting a cell
+   inserts a ring of field. Propagation stops after 8 rings.
+4. **Resolve** every cell touching a changed vertex: `candidates(corners)`,
+   chosen by weight with a hash of `(x, y, seed)`, so repainting a cell
    gives the same tile and dragging over it does not flicker. No exact
-   candidate: take the tile with the fewest mismatching corners (ties by
-   weight) and mark the cell **unresolved** (an editor overlay, a
-   `tile_autotile` result flag; nothing stored).
+   candidate: the tile with the fewest mismatching corners (ties by
+   weight), and the cell is reported **unresolved** (an editor overlay;
+   nothing stored).
 5. Return the changed cells and ids; the caller writes them with
    `set_tiles()`.
 
-`Unique` groups skip steps 1-3: each painted cell gets a weighted random
-member, neighbours are untouched, and the cell's vertices read as unknown
-to later terrain painting (terrain flows around the object without
-replacing it unless painted over directly). Erase is painting "no group":
-cleared cells' vertices become unknown and neighbours are resolved with
-unknown corners matching anything.
+**Stamps.** `place_stamp` writes the chosen variant's non-zero ids at
+`origin = anchor cell − "anchor"` plus each layout position, overwriting
+whatever is there (including pieces of other stamps), and leaves
+neighbours alone. Stamp pieces read as "unknown" vertices to later terrain
+painting, so terrain flows around a stamp without replacing it unless
+painted over directly.
+
+**Stamp integrity.** A cell holding a stamp piece knows its group and
+`"stamp_cell"` from the tileset, so `stamp_at()` recovers the origin and
+checks that every non-zero cell of some variant matches: that is an
+*intact* stamp. Erase and the picker act on intact stamps as a whole
+(Shift erases a single piece); painting over part of a stamp replaces only
+the painted cells, and the remainder is no longer intact. Nothing about
+stamp instances is stored.
 
 This runs in C++ on the server: the editor calls it in-process, scripts
-and MCP through `paint_group`, so runtime level generation gets the same
-auto-tiling.
+and MCP through the bison methods, so runtime level generation gets the
+same results.
 
 ### 4.4 Draw order
 
@@ -290,13 +389,15 @@ auto-tiling.
 - **`Index`/`Depth` layers**: the visible chunks of a tilemap collapse into
   one `{object, kTilemapCell}` entry, sorted like any object (its pose
   depth or hierarchy index); at that entry the renderer draws all visible
-  tiles row by row. Ground layers live here.
+  tiles in `tile_grid::render_order()`, which is what makes overlapping
+  isometric and hex tiles correct. Ground layers live here.
 - **`YSort`/`Axis` layers**: each visible non-empty tile is its own entry
-  `{object, cell index, tile_x, tile_y}` whose sort point is the cell's
-  bottom-centre in world space (plus the tile's optional `sort_offset`
-  property) and which forms its own sorting group. Tall tiles (tree
-  trunks, walls) on the characters' layer then sort per tile against
-  characters, as in Godot's y-sorted tile layers.
+  `{object, cell index, tile_x, tile_y}`, its sort point the bottom-centre
+  of its cell's bounding box in world space (the bottom vertex of an
+  isometric diamond; plus the tile's optional `sort_offset` property), each
+  its own sorting group. Tall tiles and stamp pieces on the characters'
+  layer then sort per tile against characters, as in Godot's y-sorted tile
+  layers.
 
 `sort_cells()` reads the per-tile sort point when `tile_x/tile_y` are set;
 everything else in spec 27's ordering is unchanged. Picking follows the
@@ -306,8 +407,8 @@ same order; a hit on a tile selects the tilemap object.
 
 ```
 tile tool drag (Scene view)
-  per frame: cells under the brush -> tilemap.paint_group() in-process
-             (live, like the gizmo's direct pose writes, spec 09 §5)
+  per frame: cells under the brush -> paint_group()/place_stamp()/erase()
+             in-process (live, like the gizmo's direct pose writes, spec 09 §5)
   mouse up:  editor_manager.execute(call_method_command{
                redo: set_tiles(cells, new_ids), undo: set_tiles(cells, old_ids)})
 ```
@@ -322,9 +423,9 @@ randomness. Tileset edits go through `edit_tileset_command` (section 6.3).
 
 | Class | Namespace / parent | Notes |
 |---|---|---|
-| `TilesetAsset` | `genie` / `Asset` | Section 3.1. `EditorIcon`, `Category "Assets"`. |
-| `TileGroup`, `Tile`, `TileProperty` | `genie` / plain records | Section 3.1, 3.3. |
-| `TilemapComponent` | `genie` / `Component` | Section 3.2. `ScriptAlias "tilemap"`, `EditorIcon`, `Category "Rendering"`. |
+| `TilesetAsset` | `genie` / `Asset` | Section 3.2. `EditorIcon`, `Category "Assets"`. |
+| `TileGroup`, `Tile`, `TileProperty` | `genie` / plain records | Sections 3.2, 3.4. |
+| `TilemapComponent` | `genie` / `Component` | Section 3.3. `ScriptAlias "tilemap"`, `EditorIcon`, `Category "Rendering"`. |
 
 `"chunks"` is `Hidden` in the Inspector (spec 09 §4: bespoke editing via
 the tile tool); `"tileset"` accepts an Assets-panel drop of a `.tileset`.
@@ -335,57 +436,86 @@ the tile tool); `"tileset"` accepts an Assets-panel drop of a `.tileset`.
 {
   "format": 1,
   "atlas": "textures/terrain.atlas",
-  "tile_size": [32, 32],
+  "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
   "properties": [{"name": "footstep", "type": "string", "default": "grass"}],
   "groups": [
     {"id": 1, "name": "grass", "kind": "Terrain", "color": [0.3, 0.7, 0.3, 1]},
     {"id": 2, "name": "water", "kind": "Terrain", "color": [0.2, 0.4, 0.9, 1],
      "properties": {"collision": "Full", "footstep": "splash"}},
-    {"id": 3, "name": "well", "kind": "Unique", "color": [0.6, 0.6, 0.6, 1],
-     "properties": {"collision": "Full"}}
+    {"id": 3, "name": "well", "kind": "Stamp", "color": [0.6, 0.6, 0.6, 1],
+     "variants": [[5]], "properties": {"collision": "Full"}},
+    {"id": 4, "name": "house", "kind": "Stamp", "size": [2, 2], "anchor": [0, 1],
+     "variants": [[6, 7, 8, 9]]}
   ],
   "tiles": [
     {"id": 1, "image": "tile-grass", "group": 1, "corners": [1, 1, 1, 1]},
     {"id": 2, "image": "tile-grass-1", "group": 1, "corners": [1, 1, 1, 1], "weight": 0.3},
     {"id": 3, "image": "tile-water", "animation": "tile-water_flow", "group": 2, "corners": [2, 2, 2, 2]},
-    {"id": 4, "image": "edge-grass-water-01", "corners": [2, 1, 1, 1]}
+    {"id": 4, "image": "edge-grass-water-01", "corners": [2, 1, 1, 1]},
+    {"id": 5, "image": "well", "group": 3, "stamp_cell": [0, 0]},
+    {"id": 6, "image": "house@0,0", "group": 4, "stamp_cell": [0, 0]},
+    {"id": 7, "image": "house@1,0", "group": 4, "stamp_cell": [1, 0]},
+    {"id": 8, "image": "house@0,1", "group": 4, "stamp_cell": [0, 1], "properties": {"collision": "Full"}},
+    {"id": 9, "image": "house@1,1", "group": 4, "stamp_cell": [1, 1], "properties": {"collision": "Full"}}
   ],
-  "next_tile_id": 5
+  "next_tile_id": 10
 }
 ```
 
-Unknown keys are ignored; a `"format"` newer than supported fails the load
-(`state = failed`, logged). Every key but `"atlas"` is optional.
+A hex tileset's `"grid"` is e.g. `{"orientation": "Hexagonal",
+"tile_size": [32, 28], "hex_side": 16, "stagger_axis": "Y"}` and its
+`"corners"` have six entries. Unknown keys are ignored; a `"format"` newer
+than supported fails the load (`state = failed`, logged). Every key but
+`"atlas"` is optional.
 
 ### 5.3 Physics and navigation
 
-- `physics_manager` keeps one static Box2D body per tilemap object (owned in
-  its id-keyed map, like rigidbodies). Per chunk it merges `Full` cells into
-  rectangles (greedy row-then-column merge) and adds `Rect` cells as their
-  own boxes; a chunk whose revision, or the tileset's revision, changed
-  since its last build has its shapes destroyed and rebuilt before the
-  step. Collision events (spec 11) name the tilemap object; a script
-  finds the tile with `world_to_cell()`.
-- `nav_manager::bake()` treats `Full`/`Rect` tile areas as static blockers
-  and multiplies cell costs by `nav_cost`, rasterized like
-  `NavTerrainComponent`. Tile data is baked, not live, as for terrain
-  components: repainting at runtime needs a re-bake.
+`collision` values (ramps are side-view slopes; "left"/"right" name the
+high side, +y down):
+
+| Value | Solid shape within the cell |
+|---|---|
+| `None` | Nothing. |
+| `Full` | The whole cell polygon (square, diamond or hexagon). |
+| `RampRight` | Triangle/trapezoid under a line rising to the right: from the bottom-left corner at height `ramp_heights[0]` to the right edge at `ramp_heights[1]` (default a 45° diagonal on square cells). |
+| `RampLeft` | The mirror image: rising to the left. |
+
+Ramp heights let a gentle slope span tiles (`[0, 0.5]` then `[0.5, 1]`).
+Ramps are defined on orthogonal grids; on isometric and hex grids
+(top-down views) they are treated as `Full`, with one load warning.
+
+- `physics_manager` keeps one static Box2D body per tilemap object (owned
+  in its id-keyed map, like rigidbodies). Per chunk it merges shapes so
+  bodies slide along runs without catching on cell seams: `Full` cells into
+  rectangles (orthogonal: greedy row-then-column) or row parallelograms
+  (isometric); a row of ramps whose surface lines continue (same direction,
+  matching heights at the shared edge) into one polygon, closed down to the
+  cells' bottom edge and merged with the `Full` cells directly beneath when
+  the result stays convex; hex cells as one hexagon each. A chunk whose
+  revision, or the tileset's revision, changed since its last build has its
+  shapes destroyed and rebuilt before the step. Collision events (spec 11)
+  name the tilemap object; a script finds the tile with `world_to_cell()`.
+- `nav_manager::bake()` rasterizes non-`None` tile shapes onto the nav grid
+  as static blockers (nav is top-down, so a ramp blocks like a wall) and
+  multiplies cell costs by `nav_cost`, like `NavTerrainComponent`. Tile
+  data is baked, not live: repainting at runtime needs a re-bake.
 
 ### 5.4 Editor manager additions
 
 `set_tile_tool(tool)` (`none`, `brush`, `rect`, `fill`, `erase`, `pick`),
-`set_tile_brush(group_id | tile_id, exact)`, `set_tile_brush_size(n)`
-(1-9, square), `set_show_tile_grid(bool)` and their getters — transient,
-not undo-tracked, like `set_tool()`/`set_show_grid()`. Selecting a tile
-tool clears the transform tool and vice versa.
+`set_tile_brush(kind, id)` (terrain group, stamp group + variant, or exact
+tile), `set_tile_brush_size(n)` (1-9), `set_show_tile_grid(bool)` and
+their getters — transient, not undo-tracked, like `set_tool()`/
+`set_show_grid()`. Selecting a tile tool clears the transform tool and
+vice versa.
 
 ### 5.5 MCP and scripts
 
 No new transport: scripts reach the methods by `Scriptable` reflection
-(`obj.tilemap.paint_group([x, y], forest)`), MCP through its generic
-method-call tool. One MCP tool, `paint_tiles {object, group, rect | cells}`,
-wraps `paint_group` + `set_tiles` in an undoable command, as spec 22 does
-for other edits.
+(`obj.tilemap.place_stamp(4, 7, house, -1)`), MCP through its generic
+method-call tool. One MCP tool, `paint_tiles {object, group | tile, rect |
+cells}`, wraps the painting methods and `set_tiles` in an undoable command,
+as spec 22 does for other edits.
 
 ## 6. Editor
 
@@ -393,144 +523,166 @@ for other edits.
 
 Active when a tile tool is selected and the selected object has a
 `TilemapComponent` on an unlocked layer; otherwise clicks behave as
-before. While active, clicks paint instead of selecting.
+before. While active, clicks paint instead of selecting. Brush shapes,
+lines and the grid overlay follow the map's orientation.
 
-| Tool | Key | Behavior |
-|---|---|---|
-| Brush | B | Paints the active group (auto-tiling) or exact tile under an N × N square brush, continuously while dragging; cells are interpolated between mouse positions so fast strokes leave no gaps. |
-| Rectangle | R | Drag a rectangle, paint it on release. |
-| Bucket fill | G | Fills the 4-connected region whose cells have the same group (or same exact tile in exact mode), bounded by the used-cell bounds grown by one chunk. |
-| Eraser | E | Clears cells; with auto-tiling, neighbours re-resolve. |
-| Picker | I, or Alt-click in any tile tool | Sets the brush to the group (or, in exact mode, the tile) under the cursor. |
+| Tool | Key | Terrain brush | Stamp brush |
+|---|---|---|---|
+| Brush | B | Paints under an N-cell brush while dragging; cells between mouse samples are interpolated (`tile_grid::line`). | Places one stamp per click; dragging places further stamps only where they no longer overlap the last one. |
+| Rectangle | R | Drag a grid-space rectangle, paint on release. | Tiles the rectangle with stamps. |
+| Bucket fill | G | Fills the connected region of the same terrain group (or same exact tile), bounded by the used-cell bounds grown by one chunk. | — |
+| Eraser | E | Clears cells; neighbours re-resolve. An intact stamp is erased whole (Shift: one piece). | |
+| Picker | I, or Alt-click | Sets the brush to the cell's terrain group, the intact stamp under it, or (exact mode) its tile. | |
 
-Shift held while painting toggles exact/auto mode for that stroke. A
-ghost preview of the resolved tiles follows the cursor before clicking.
-The tile grid overlay (toggle, default on with a tile tool) and red
-corner marks on unresolved cells are drawn like the existing grid overlay
-(spec 09 §5). The main toolbar gains a "Tiles" toggle button; the View
-menu gains Tile Grid.
+Shift while painting a terrain toggles exact/auto mode for that stroke;
+`[`/`]` cycle a stamp's variant (default: random per placement). A ghost
+preview of the resolved tiles or stamp follows the cursor. The tile grid
+overlay (default on with a tile tool) and red marks on unresolved cells
+are drawn like the existing grid overlay (spec 09 §5). The main toolbar
+gains a "Tiles" toggle; the View menu gains Tile Grid.
 
 ### 6.2 Tiles panel (`tile_palette_window`, `"TilePaletteWindow"`)
 
 Docked as a tab beside the Inspector and focused when a tilemap object is
-selected with a tile tool. It shows:
+selected with a tile tool. It shows the target tilemap and its tileset
+(with "Edit Tileset"), the tool buttons and brush size, and:
 
-- the target tilemap (selected object) and its tileset, with an
-  "Edit Tileset" button;
-- the tool buttons and brush size;
-- **Groups** (default view): one large thumbnail per group (its first full
-  tile, or first tile for `Unique`), name and colour; clicking selects the
-  group as the brush. Terrain and Unique groups are listed in separate
-  sections;
-- **Tiles** (exact mode): every tile of the tileset as a thumbnail grid,
-  filterable by group; clicking selects the exact tile.
+- **Terrains**: one thumbnail per terrain group (its first full tile),
+  name and colour; click to select;
+- **Stamps**: one thumbnail per stamp group, the whole object composed from
+  its first variant, with its size; click to select, variant picker below;
+- **Tiles** (exact mode): every tile as a thumbnail grid, filterable by
+  group.
 
-Thumbnails reuse the Asset window's atlas sub-image rendering (spec 09
-§6 "Texture atlas tile expansion").
+Thumbnails reuse the Asset window's atlas sub-image rendering (spec 09 §6
+"Texture atlas tile expansion"); composed stamp thumbnails are drawn as a
+grid of those sub-images.
 
 ### 6.3 Tileset panel (`tileset_editor_window`, `"TilesetEditorWindow"`)
 
 Opened by double-clicking a `.tileset` in Assets or from the Tiles panel.
-Three tabs:
+Four tabs:
 
-- **Groups**: add/rename/remove/reorder groups, kind, colour; drag atlas
-  images (from an atlas image list of the tileset's atlas, or the Assets
-  panel) into a group to add them as full/unique tiles; per-tile weight
-  and animation.
-- **Transitions**: pick a group pair (A, B); a fixed 4 × 4 template shows
-  the 16 corner patterns, each slot listing its tiles (several tiles per
-  slot are random variants). Drag an atlas image onto a slot to add a
-  transition tile with those corners; "Fill from names…" calls
-  `fill_transitions_from_pattern()` (section 6.4). Missing slots are
-  highlighted.
+- **Terrains**: add/rename/remove/reorder terrain groups, colour; drag
+  atlas images into a group to add them as full tiles; per-tile weight and
+  animation.
+- **Transitions**: pick a pair (A, B); a template shows every corner
+  pattern in the tileset's cell shape (16 squares or diamonds; 64
+  hexagons, with the patterns grouped by how many corners are B), each slot
+  listing its tiles (several per slot are random variants). Drag an atlas
+  image onto a slot to add a transition tile with those corners; "Fill from
+  names…" calls `fill_transitions_from_pattern()` (section 6.4). Missing
+  slots are highlighted.
+- **Stamps**: add a stamp from a sliced image (a list of
+  `atlas_asset::slices_of()` sources: one click runs
+  `add_stamp_from_slices()`), or build one by hand on a cols × rows grid by
+  dropping atlas images into cells; set the anchor by clicking a cell; add
+  variants; click a piece to edit its properties (e.g. walls `Full`).
 - **Properties**: the schema (add/remove/rename custom properties, type,
   default) and, for the selected group or tile, a property grid (an
   `ObjectInspector` over its `"properties"`) showing inherited values
-  greyed out.
+  greyed out. The collision field shows a small preview of the shape
+  (full, ramp left/right with its heights).
 
 Each edit is one `edit_tileset_command` holding the tileset's definition
-before and after (a deep clone of its fields; tilesets are small) and
+before and after (a deep clone of its fields; tilesets are small),
 addressed by `(class, path)` like `set_asset_field_command`, so undo/redo
 restore it and bump `"revision"`. Edits change the loaded asset; the
 panel's Save, and File ▸ Save Scene for every modified tileset, write the
 file (`tileset_asset::save`). Unsaved tilesets mark the status bar.
 
 Creating a tileset: Create ▸ Tileset… (and the Assets context menu) asks
-for an atlas and a path, writes an empty tileset with that atlas, and opens
-the panel. Create ▸ Tilemap creates an object with a `TilemapComponent`
-(an `object_templates.json` entry, spec 21 §15), using the last tileset.
+for an atlas, an orientation with its grid parameters, and a path; writes
+an empty tileset and opens the panel. Create ▸ Tilemap creates an object
+with a `TilemapComponent` (an `object_templates.json` entry, spec 21 §15),
+using the last tileset.
 
 ### 6.4 Name patterns
 
 `fill_transitions_from_pattern(a, b, "edge-grass-water-{bits:02}")` adds
-transition tiles for every `bits` in 1..14 whose image exists, with the
-corners set to `b` where the bit is set (TL = 1, TR = 2, BR = 4, BL = 8)
+transition tiles for every `bits` in 1..2ⁿ−2 (n = vertex count) whose
+image exists, with corner i set to `b` where bit i is set (orthogonal and
+iso: TL = 1, TR = 2, BR = 4, BL = 8; hex: clockwise from the first vertex)
 and `a` elsewhere — the demo pack's convention, and a two-click setup for
 any art following it. Tokens: `{bits}`, `{bits:02}`, `{a}`, `{b}` (group
 names).
 
 ### 6.5 Oversized tiles
 
-An image larger than `tile_size` (a 32 × 64 tree) is drawn anchored at the
-cell's bottom-left, extending up and right (Tiled's convention), scaled by
-`cell_size / tile_size`. Chunk culling AABBs grow by the tileset's
-largest overhang.
+An image larger than `tile_size` (a 32 × 64 tree) is scaled by
+`cell_size / tile_size` and anchored at its cell's bounding box: bottom-left
+on orthogonal maps, bottom-centre on isometric and hex maps (Tiled's
+conventions). Chunk culling AABBs grow by the tileset's largest overhang.
+A single oversized tile is the simple choice for decoration that needs no
+per-cell collision; a sliced stamp is the choice when parts need different
+collision or must sort separately against characters.
 
 ## 7. Design Decisions
 
-1. **Corner Wang sets, not 47-tile blob or edge sets.** Corners need 16
-   tiles per pair and match the existing demo art exactly; blob (47) sets
-   need art the project does not have, and edge sets suit roads/fences
-   rather than terrain. Edge/mixed sets are a follow-up that fits the same
-   `"corners"` record with four more labels.
-2. **Store tile ids only; derive vertex groups.** Rejected: storing a
-   vertex-group grid beside the ids. It doubles map data and can disagree
-   with the tiles after an exact-tile edit or a tileset change. Deriving
-   from the tile is what Tiled does.
-3. **A component per tile layer; layers are objects.** Rejected: several
-   grids inside one component. Separate objects reuse genie layers, sort
-   modes, visibility/lock, parallax and per-layer collision settings for
-   free.
-4. **Chunks of 16 × 16 in a sparse map.** Unbounded maps without resizing,
-   a natural culling and physics rebuild unit, and small prefab/serialize
+1. **Corner Wang sets on any grid, not blob or edge sets.** Corners need 16
+   tiles per pair on square/diamond cells and match the existing demo art
+   exactly; generalizing "corners" to the grid's vertices gives hex the same
+   algorithm. Blob (47-tile) sets need art the project does not have; edge
+   sets suit roads/fences and are a follow-up in the same record shape.
+2. **Store tile ids only; derive vertex groups and stamp instances.**
+   Rejected: storing a vertex-group grid or stamp-instance list beside the
+   ids. Both can disagree with the tiles after an exact edit or a tileset
+   change; deriving them from the tile, as Tiled does, cannot.
+3. **The grid belongs to the tileset.** Rejected: orientation on the
+   tilemap. Tiles are drawn for one cell shape and transition tiles have
+   its corner count, so a map with a different orientation could only
+   render garbage. The map keeps only `cell_size` (world scale).
+4. **Not staggered isometric.** Diamond isometric and hex cover the common
+   cases; staggered isometric is a coordinate variant `tile_grid` can add
+   later without touching anything else.
+5. **Stamps are groups; a unique tile is a 1 × 1 stamp.** One concept for
+   "place this object", whether one tile or 64. Slicing happens in the
+   toolchain, which already pads, packs and pairs normals; recording each
+   piece's `col`/`row` in the manifest is what guarantees reassembly in the
+   original order.
+6. **Ramps as named collision values, merged along runs.** `RampLeft`/
+   `RampRight` plus optional heights cover 45° and gentle slopes with no
+   polygon editing. Merging continuous runs avoids bodies catching on
+   seams between cells. Rejected for now: per-tile polygon editing (Tiled's
+   collision editor) and Box2D chain outlines; both are follow-ups if
+   seams still snag.
+7. **A component per tile layer; layers are objects.** Separate objects
+   reuse genie layers, sort modes, visibility/lock, parallax and per-layer
+   collision settings.
+8. **Chunks of 16 × 16 in a sparse map.** Unbounded maps without resizing,
+   a natural culling and physics rebuild unit, small prefab/serialize
    diffs. Rejected: one dense array (resizes rewrite everything) and one
-   field per cell (field count).
-5. **Strokes commit through `call_method_command(set_tiles)`.** No new
-   primitive command kind for maps (spec 09 keeps that set closed); the
-   command's params are the stroke's diff. Tilesets get one new command,
-   `edit_tileset_command`, because a field-level command cannot keep the
-   lookup indices and `"revision"` in step, the same reason
-   `set_material_image_command` exists.
-6. **Deterministic per-cell randomness.** A hash of `(x, y, seed)` instead
-   of a running RNG: dragging back and forth is stable, and two maps with
-   the same seed paint identically. Users re-roll by changing `"seed"`
-   (repaint to apply).
-7. **Per-tile sort entries only on sorted layers.** Ground on `Index`/
-   `Depth` layers stays one entry and one batch; only tall-tile layers pay
-   for per-tile sorting.
-8. **Auto-tiling lives in `src/scene`, not the editor.** Scripts and MCP
-   need runtime painting with the same result, and pure C++ keeps it
-   unit-testable without a renderer.
-9. **Tiles reference atlas images.** No separate tile sheet format: the
-   existing atlas toolchain packs, pads and supplies normals and animation
-   frames; the tileset adds only grouping and metadata.
+   field per cell.
+9. **Strokes commit through `call_method_command(set_tiles)`.** No new
+   primitive command kind for maps (spec 09 keeps that set closed).
+   Tilesets get one new command, `edit_tileset_command`, because a
+   field-level command cannot keep the lookup indices and `"revision"` in
+   step, the same reason `set_material_image_command` exists.
+10. **Deterministic per-cell randomness.** A hash of `(x, y, seed)` keeps
+    dragging stable and makes painting reproducible; users re-roll by
+    changing `"seed"` and repainting.
+11. **Per-tile sort entries only on sorted layers.** Ground on `Index`/
+    `Depth` layers stays one entry and one batch.
+12. **Auto-tiling lives in `src/scene`, not the editor**, so scripts and MCP
+    get the same results, and it is unit-testable without a renderer.
 
 ## 8. Constraints and Invariants
 
 - Session locking: all map and tileset mutation happens under the session
   write lock (dispatch or render-loop update); the tileset's own
-  `read_lock()` guards reads that may race its background load
-  (spec 03 "Thread safety").
+  `read_lock()` guards reads that may race its background load (spec 03
+  "Thread safety").
 - Box2D calls only inside `physics_manager` (spec 11).
-- One render path: tilemaps draw through the geometry pass on `sdl3_gpu`
-  and `sdl3_gl` (and the wasm GLES profile) identically; no backend-
-  specific code.
+- One render path: tilemaps of every orientation draw through the geometry
+  pass on `sdl3_gpu` and `sdl3_gl` (and the wasm GLES profile)
+  identically; no backend-specific code.
 - Hot paths: `tilemap_component` reads `"cell_size"`, `"color"`,
-  `"emissive"` and the chunk map through cached field pointers
-  (spec 04 "Hot field pointer cache"); per-tile work iterates only visible
-  chunks.
+  `"emissive"` and the chunk map through cached field pointers (spec 04
+  "Hot field pointer cache"); per-tile work iterates only visible chunks.
 - `"chunks"` keys and arrays are validated on load: wrong-length arrays
   are padded/truncated with a warning, unparsable keys are dropped.
+- The atlas toolchain stays free of wish/genie runtime dependencies
+  (spec 13); slice metadata is a JSON contract, not a shared C++ type.
 - File writes go through the sandbox resolver (wish CLAUDE.md security
   rules); `.tileset` `"atlas"` paths are relative and resolved like any
   asset path.
@@ -538,53 +690,64 @@ largest overhang.
 
 ## 9. Integration Boundaries
 
-- **Depends on:** spec 03 (asset base, atlases), spec 04 (components,
-  quad tree, asset references), spec 07/28 (draw list, batching), spec 27
-  (`sort_cells()`, extended here), spec 11 (static bodies, collision
-  events), spec 17 (bake inputs), spec 09/21 (commands, Inspector, shell,
-  Assets, Create menu), spec 22 (MCP), spec 23 (script reflection),
-  spec 24 (a tilemap inside a prefab overrides `"chunks"` as a whole),
-  spec 26 (terrain art, project sandbox write-back).
+- **Depends on:** spec 02 (math, new `tile_grid`), spec 03 (asset base,
+  atlases), spec 13 (atlas toolchain, extended with slicing), spec 04
+  (components, quad tree, asset references), spec 07/28 (draw list,
+  batching), spec 27 (`sort_cells()`, extended here), spec 11 (static
+  bodies, collision events), spec 17 (bake inputs), spec 09/21 (commands,
+  Inspector, shell, Assets, Create menu), spec 22 (MCP), spec 23 (script
+  reflection), spec 24 (a tilemap inside a prefab overrides `"chunks"` as a
+  whole), spec 26 (terrain art, project sandbox write-back).
 - **Changes to earlier designs** (update their `DESIGN.md` when
-  implemented): spec 27 section 7.1 (`mesh_cell_ref` tile fields,
-  `kTilemapCell`, per-tile sort points); spec 11 (tilemap bodies);
-  spec 17 (tile blockers and costs); spec 09/21 (tile tool, two panels,
-  toolbar/menu items, dock layout version bump).
+  implemented): spec 13 (`"slices"` option, manifest `"slice"` entries),
+  spec 03 (`atlas_image_entry::slice`), spec 27 section 7.1
+  (`mesh_cell_ref` tile fields, `kTilemapCell`, per-tile sort points),
+  spec 11 (tilemap bodies, ramps), spec 17 (tile blockers and costs),
+  spec 09/21 (tile tool, two panels, toolbar/menu items, dock layout
+  version bump).
 - **wish:** none expected. Thumbnail grids, tabs, drag-and-drop and the
-  property grid use existing widgets. If an implementation step finds a
-  gap (for example a selectable image grid), it is proposed to the user
+  property grid use existing widgets; the hex/diamond transition template
+  and shape previews are drawn in the Viewport-style canvas genie already
+  owns. If an implementation step finds a gap, it is proposed to the user
   first, per CLAUDE.md.
 - **bison:** none expected.
-- **Depends on this project:** a future adventure demo and level
-  generation scripts.
+- **Depends on this project:** a future adventure demo, platformer demos
+  using ramps, and level-generation scripts.
 
 ## 10. Testing
 
-- `tile_autotile` unit tests: two-group corner resolution for all 16
-  patterns, weighted choice determinism, propagation inserting an
-  intermediate group, unresolved reporting, unique groups leaving
-  neighbours alone, erase.
+- `tile_grid`: `local_to_cell(cell_to_local(c)) == c` and vertex sharing
+  (4 or 3 cells agree on a vertex id) for each orientation and hex stagger
+  axis; render order back to front.
+- `tile_autotile`: all 16 square patterns and a sample of hex patterns
+  resolve; weighted choice determinism; propagation inserting an
+  intermediate group; unresolved reporting; stamp placement with anchor,
+  variant choice, overwriting, intact detection and whole-stamp erase.
+- Toolchain: slicing a 64 × 64 image at 16 px yields 16 named pieces with
+  correct rects and `"slice"` metadata, normals sliced identically,
+  transparent pieces skipped, a non-multiple size failing the bake.
 - `tileset_asset`: parse/serialize round trip, id stability on removal,
   property inheritance (tile → group → default, transition majority),
-  `fill_transitions_from_pattern` against the demo names, future `"format"`
-  failing the load.
+  `add_stamp_from_slices` order, `fill_transitions_from_pattern` against the
+  demo names, corner-count validation, future `"format"` failing.
 - `tilemap_component`: chunk creation/erasure, `world_to_cell` under a
-  rotated/scaled parent, save/load round trip, `set_tiles` return values.
-- Sorting: per-tile entries interleave with a character on a `YSort`
-  layer; one `kTilemapCell` on `Depth`.
-- Physics: greedy merge counts, rebuild after repaint, a dynamic body
-  resting on a collidable tile row.
+  rotated/scaled parent for each orientation, save/load round trip,
+  `set_tiles` return values.
+- Sorting: per-tile entries interleave with a character on a `YSort` layer;
+  one `kTilemapCell` on `Depth`; isometric overlap order.
+- Physics: merge counts for `Full` runs and continuous ramp runs; a dynamic
+  circle rolls down a `RampRight` run and onto flat ground without
+  stopping at seams; rebuild after repaint.
 - Editor: a brush stroke is one undo step; undo/redo restore exact ids;
   `edit_tileset_command` undo restores the definition.
-- Render: screenshot of the demo tilemap scene on both backends
-  (`tests/test_demo_lighting.cpp` pattern), checked for continuous
-  grass↔water borders.
+- Render: screenshots of the orthogonal (with a house stamp), isometric and
+  hex demo scenes on both backends (`tests/test_demo_lighting.cpp`
+  pattern), checked for continuous terrain borders and an intact house.
 
 ## 11. Future Work
 
-Edge and mixed Wang sets; multi-cell stamps and Tiled-style random
-"stamp" brushes; flipped/rotated tiles with normal-map correction;
-isometric and hex grids; per-cell instance properties; Tiled `.tmx`/`.tsx`
-import; a grid-slicing source role in the atlas toolchain; live
-(non-baked) navigation updates from repainting; custom material shaders on
-tilemaps.
+Staggered isometric; edge and mixed Wang sets; per-tile polygon collision
+editing and Box2D chain outlines; flipped/rotated tiles with normal-map
+correction; per-cell instance properties; Tiled `.tmx`/`.tsx` import;
+live (non-baked) navigation updates from repainting; custom material
+shaders on tilemaps.
