@@ -180,7 +180,8 @@ channel(s) packed into the same frame as extra grid cells --
   is color, the other a grayscale alpha mask.
 - `"Grid2x2"` (2x2, four equal quadrants, doubling both dimensions):
   top-left is color, top-right a grayscale alpha mask, bottom-left a
-  tangent-space normal map, bottom-right grayscale depth.
+  tangent-space normal map; bottom-right is unused (it held depth until
+  spec/28_unified_deferred_rendering removed depth maps).
 
 Compositing happens **on the decode thread** (`composite_channels()`),
 immediately after `sws_scale()` converts the native decoded frame to RGBA
@@ -190,10 +191,9 @@ thread, keeping `tick()` cheap. Each grid cell is extracted via one shared
 exists) are then combined via `combine_color_and_mask()` into one real RGBA
 albedo buffer -- the mask cell's red channel becomes the output alpha
 channel (the mask is grayscale, so any channel works). `"Grid2x2"`'s
-normal/depth cells are copied through as their own plain RGBA buffers,
-unmodified: no special encoding, since the deferred lighting shader already
-treats an unset normal/depth texture's placeholder the same way for every
-other component type, and only ever reads normal's `.rgb`/depth's `.r`. No
+normal cell is copied through as its own plain RGBA buffer, unmodified: no
+special encoding, since the geometry pass reads a normal texture's `.xy`
+the same way for every component type. No
 renderer/shader change was needed for any of this -- every buffer
 `video_manager` produces is already real, straight RGBA by the time it
 reaches the GPU-upload step below.
@@ -236,11 +236,10 @@ albedo/normal/depth shape, via a shared `resolve_video_channel_texture()`
 helper called once per channel) can create each channel's texture once,
 `update_dynamic_texture()` it every call thereafter, and
 `destroy_dynamic_texture()` it once its owning track is torn down --
-normal/depth are skipped (left at a null `ImTextureID`, falling back to the
-usual flat-normal/zero-depth placeholder) whenever `current_frame()`'s
-`normal_pixels`/`depth_pixels` are null, i.e. every `channel_layout` except
-`"Grid2x2"`. `video_component` takes **top precedence** in both draw loops'
-existing resolution chain (`video_component` > `animated_mesh_component` >
+normal is skipped (left at a null `ImTextureID`, falling back to the usual
+flat-normal placeholder) whenever `current_frame()`'s `normal_pixels` is
+null, i.e. every `channel_layout` except `"Grid2x2"`. `video_component`
+takes **top precedence** in the geometry pass's resolution chain (`video_component` > `animated_mesh_component` >
 `material_component`) -- an object's own generated texture always wins when
 present, mirroring the chain's existing "highest-precedence one wins" rule.
 
@@ -272,8 +271,8 @@ genuinely asynchronous the same way real audio device playback is. It also
 covers the `"Grid2x2"` channel layout: a dedicated test decodes a clip with
 `channel_layout = "Grid2x2"_key` and asserts the resulting `frame_view` is
 cropped to half the native decoded resolution and carries non-null
-`normal_pixels`/`depth_pixels`, while the default `"None"` layout (covered
-by the autoplay test) asserts those pointers stay null.
+`normal_pixels`, while the default `"None"` layout (covered by the autoplay
+test) asserts that pointer stays null.
 `test_audio_manager.cpp` covers the push-PCM extension separately: a
 non-null handle, cursor `std::nullopt` for a null handle, no-op
 teardown/sync on an untracked id, and pushed frames' cursor eventually
@@ -284,9 +283,9 @@ advancing once the mixer consumes them.
 - [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) -- the `component` base pattern
   `video_component` follows.
 - [../03_assets/DESIGN.md](../03_assets/DESIGN.md) -- the `asset`/`asset_manager`
-  pattern `video_asset` follows, and `material_asset`'s albedo/normal/depth
+  pattern `video_asset` follows, and `material_asset`'s albedo/normal
   channel convention this subsystem mirrors.
 - [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) -- `deferred_capable_renderer`
-  and the forward/deferred draw loops that resolve a video's texture.
+  and the geometry pass that resolves a video's texture.
 - [../10_audio/DESIGN.md](../10_audio/DESIGN.md) -- `audio_manager`, including the
   push-PCM extension a video's audio track is played through.

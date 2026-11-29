@@ -161,7 +161,7 @@ shell is a composition root, not a rewrite.
 | File | New Scene (Ctrl+N), Open Scene… (Ctrl+O), Save Scene (Ctrl+S), Save Scene As… (Ctrl+Shift+S), Exit |
 | Edit | Undo *description* (Ctrl+Z), Redo *description* (Ctrl+Y, Ctrl+Shift+Z), Duplicate (Ctrl+D), Delete (Del), Rename (F2), Frame Selected (F) |
 | Create | The same category-grouped class menu as the Hierarchy's "+" button (§5.3) |
-| View | Grid (toggle), Snap (toggle), Render Mode ▸ (Normal/Wireframe/Color/Normal/Depth Buffer), Gizmos ▸ Nav Overlay |
+| View | Grid (toggle), Snap (toggle), Render Mode ▸ (Normal/Wireframe/Color/Normal Buffer), Gizmos ▸ Nav Overlay |
 | Window | One checked item per panel (shows/hides it; a hidden panel's `Window.visible = false`), Reset Layout (bumps `DockSpaceViewport.layout_reset_request`) |
 
 - Undo/Redo labels and enabled state come from `editor_manager`. That
@@ -575,9 +575,9 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
   destructor follows 09 §3's dispatch-aware unsubscribe pattern.
 - **Stamped elements** use `ui_element_ptr::create()` (09 §3) and both
   automation registrations.
-- **Render-mode parity.** Viewport fill, Frame Selected and the overlay
-  toolbar behave identically under Forward and Deferred and on all three
-  genie renderers (`sdl3_gpu`, `sdl3_gl`, `web_deferred`), plus wasm.
+- **Backend parity.** Viewport fill, Frame Selected and the overlay
+  toolbar behave identically on both genie renderers (`sdl3_gpu`,
+  `sdl3_gl`), plus wasm.
 - **The dock layout version** is bumped whenever the default arrangement
   or a panel's root key changes, or users keep a stale `imgui.ini`
   arrangement.

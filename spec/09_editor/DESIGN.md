@@ -234,14 +234,14 @@ explicit constructor initialization — see the gotcha below):
 
 ```cpp
 void set_tool(transform_tool tool);              // none | move | rotate | scale
-void set_debug_view(viewport_debug_view view);    // normal | wireframe | color_buffer | normal_buffer | depth_buffer
+void set_debug_view(viewport_debug_view view);    // normal | wireframe | color_buffer | normal_buffer
 void set_show_grid(bool show);
 void set_show_nav_overlay(bool show);
 void set_nav_test_path(std::vector<vec2> path);
 ```
 
-None of these publish an event: `render_viewport_forward()`/
-`render_viewport_deferred()` already re-derive everything they draw from
+None of these publish an event: `render_viewport_deferred()` already
+re-derives everything they draw from
 scratch on **every** render frame, so they read `current_tool()` etc.
 synchronously each frame regardless of whether anything changed — a push
 notification would be a strictly redundant second delivery path for
@@ -739,7 +739,7 @@ class, out of scope for now.
 ## 5. Viewport interaction
 
 Everything in this section lives in `src/imgui/genie_ui_renderer.cpp`,
-called from `render_viewport_forward()`/`render_viewport_deferred()` — see
+called from `render_viewport_deferred()` — see
 `spec/07_rendering/DESIGN.md` for the render pipeline itself.
 
 ### Transform gizmo
@@ -817,9 +817,10 @@ quad-tree cells for a zero-size (point) query, inverse-transforms the point
 into each candidate's local space, and tests it against the object's exact
 (rotated/scaled) mesh-cell rect, not just the quad-tree's conservative AABB.
 Only requires a `MeshComponent` — an untextured object is still selectable
-by its footprint. Candidates are sorted by `PoseComponent::"depth"` (smaller
-= closer to camera, matching the deferred pipeline's convention, applied
-uniformly even though it's cosmetic-only in Forward mode).
+by its footprint. Candidates are tried front to back in draw order: front
+layer first, then the reverse of `sort_cells()` order inside a layer (pose
+depth, smaller in front, on a `Depth` layer) -- exactly what is drawn on
+top (spec/28_unified_deferred_rendering).
 
 **Alpha-aware picking**: rather than stopping at the first (smallest-depth)
 geometric hit, `find_object_at_point()` walks candidates in depth order and
@@ -885,11 +886,10 @@ questions).
 
 The EditorShell's Scene panel bar and View menu (and the standalone
 Transform Tools window) carry a render-mode control
-(Normal/Wireframe/Color Buffer/Normal Buffer/Depth Buffer, driving
+(Normal/Wireframe/Color Buffer/Normal Buffer, driving
 `editor_manager::set_debug_view()`) and a "Show Grid" `Checkbox` (driving
 `set_show_grid()`). Both are read every frame by
-`render_viewport_forward()`/`render_viewport_deferred()`, right after the
-scene's own composite:
+`render_viewport_deferred()`, right after the scene's own composite:
 
 - **Grid**: `render_grid_overlay()` draws lines every `kGridSize` (50) units
   of the editor's **active layer** across that layer's visible rect — the
@@ -901,25 +901,15 @@ scene's own composite:
   dims the composite with a scrim, then draws every visible mesh cell's
   outline via `ImDrawList::AddQuad()`) rather than a real GPU polygon-mode
   switch — a true wireframe fill mode would need new renderer-interface
-  support on *both* `sdl3_gpu_renderer` and wish's WebGL2 `client.js`
-  (which has no polygon-mode primitive at all) for what is scoped as a
-  debug view. The overlay is mode-agnostic (identical under Forward and
-  Deferred) and needs only a mesh cell rect and `world_transform()` — the
+  support on *both* `sdl3_gpu_renderer` and `sdl3_gl_renderer` (whose
+  WebGL2/GLES profile has no polygon-mode primitive at all) for what is
+  scoped as a debug view. The overlay needs only a mesh cell rect and `world_transform()` — the
   same "requires only a mesh" contract click-to-select's hit-test has.
-- **G-buffer debug views**: `color_buffer`/`normal_buffer`/`depth_buffer`
-  only apply in `render_viewport_deferred()`, at the final composite step —
-  sampling the geometry pass's own G-buffer attachment directly instead of
-  the lighting pass's result. The lighting pass still runs unconditionally
-  either way (a single-branch change at the composite step, not a pipeline
-  restructure). Under Forward these three have no G-buffer to read, so they
-  degrade to the ordinary composite — see `spec/07_rendering/DESIGN.md` for the
-  render-mode safe-degrade contract this follows.
-
-The render-mode `Combo`'s three G-buffer items are offered unconditionally
-even though they only mean anything for a Deferred `Viewport` —
-`transform_toolbar` has no reference to any particular Viewport, so there's
-no per-Viewport item list to gate without a larger redesign; a Forward
-Viewport just degrades them to `normal`.
+- **G-buffer debug views**: `color_buffer` composites the geometry pass's
+  albedo target instead of the lighting pass's result; `normal_buffer` runs
+  the lighting pass in its normal-decoding mode (the normal target is
+  packed, spec/07_rendering/DESIGN.md "Composite, debug views"). There is no
+  depth view: there is no depth buffer (spec/28_unified_deferred_rendering).
 
 ### NavMeshEditorWindow
 
