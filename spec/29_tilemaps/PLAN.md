@@ -14,7 +14,7 @@ test changes behavior: a `.meta` without `"slices"` bakes a byte-identical
 manifest, and a layer without tilemaps sorts, draws and picks exactly as
 before.
 
-## Step 1: `tile_grid` geometry
+## Step 1: `tile_grid` geometry [done, deviated: the cell type is `tile_coord` (`cell` is too generic in `bdg::genie`); added `touching()`, `distance()`, `contains()`, `chunk_of()` and tests `OrthogonalCellBounds`, `IsometricOriginIsTopVertexOfCellZero`, `HexPolygonMatchesCellSize`, `SharedVertexIdsHaveSamePosition`, `NeighboursShareAnEdge`, `ChunkOfHandlesNegativeCells`]
 
 **Goal:** one header computes cell, vertex and world geometry for
 orthogonal, isometric and hexagonal grids (DESIGN 3.1).
