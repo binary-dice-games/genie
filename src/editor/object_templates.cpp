@@ -38,6 +38,10 @@ const char* const kBuiltinJson = R"JSON({
         { "class": "PoseComponent" },
         { "class": "TextComponent",
           "fields": { "width": 200, "height": 60, "font_size": 24, "text": "Text" } } ] },
+    { "name": "Tilemap", "category": "2D", "icon": "tilemap",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "TilemapComponent" } ] },
     { "name": "Point Light", "category": "Lighting", "icon": "light",
       "components": [
         { "class": "PoseComponent" },

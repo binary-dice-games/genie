@@ -389,7 +389,7 @@ stamps (with variants) and exact tiles for the selected tilemap
 Verify with the automation module: screenshot of the panel and a painted
 map (`docs/automation.md` workflow).
 
-## Step 15: Tileset panel, `edit_tileset_command`, save and create
+## Step 15: Tileset panel, `edit_tileset_command`, save and create [done, deviated: like material edits, every `edit_tileset_command` redo/undo writes the `.tileset` file (and its source copy), so there is no separate Save button, unsaved marker or save-with-scene; tilesets are created from the panel's "New tileset" section (path, atlas, grid, tile size) rather than a Create-menu dialog; images are added and assigned to transition slots by picking them in a combo instead of drag-and-drop; Create > 2D > Tilemap makes an empty tilemap (assign the tileset by dropping a `.tileset` on its slot); the panel docks in the bottom tab area beside Assets; tests in `test_tileset_editor_window.cpp` (`TilesetEditorTest.*`, which also covers `edit_tileset_command`) and `ObjectTemplatesParse.BuiltInSetHasATilemap`]
 
 **Goal:** tilesets are created and edited in the editor with undo, and
 saved explicitly or with the scene (DESIGN 6.3).

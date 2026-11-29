@@ -23,6 +23,7 @@
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/tile_palette_window.hpp"
+#include "src/editor/tileset_editor_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/editor/transform_toolbar.hpp"
 #include "src/events/event_manager.hpp"
@@ -138,6 +139,7 @@ void register_engine_classes() {
   register_nav_mesh_editor_window();
   register_log_window();
   register_tile_palette_window();
+  register_tileset_editor_window();
   register_editor_shell();
   register_game_shell();
 

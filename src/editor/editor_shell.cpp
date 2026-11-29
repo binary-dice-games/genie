@@ -12,6 +12,7 @@
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/tile_palette_window.hpp"
+#include "src/editor/tileset_editor_window.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -352,6 +353,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("navigation", menu_item("&Navigation", {}, genie_icon("navigation")))
       .add("log", menu_item("&Log", {}, wish_icon("document")))
       .add("tiles", menu_item("&Tiles", {}, genie_icon("tilemap")))
+      .add("tileset", menu_item("Tile&set", {}, genie_icon("tileset")))
       .add("sep", kSeparator)
       .add("reset", menu_item("&Reset Layout", {}, wish_icon("refresh")));
 
@@ -435,7 +437,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "right",
           0.30f,
           area({"tiles", "inspector"}, "inspector"),
-          split("down", 0.30f, area({"log", "navigation", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
+          split("down", 0.30f, area({"log", "navigation", "tileset", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
   children_builder layout;
   layout.add("root", tree);
 
@@ -482,6 +484,7 @@ void editor_shell::on_init() {
   navigation_ = make_panel<nav_mesh_editor_window>("NavMeshEditorWindow"_key, "navigation");
   log_ = make_panel<log_window>("LogWindow"_key, "log");
   tiles_ = make_panel<tile_palette_window>("TilePaletteWindow"_key, "tiles");
+  tileset_ = make_panel<tileset_editor_window>("TilesetEditorWindow"_key, "tileset");
   panel_paths_["scene"] = internal_root_key_ + "_scene";
   panel_paths_["game"] = internal_root_key_ + "_game";
 
@@ -524,7 +527,7 @@ void editor_shell::on_init() {
   }
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
-  for (const char* p : {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles"})
+  for (const char* p : {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "tileset"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
   {
@@ -571,7 +574,8 @@ void editor_shell::on_init() {
 void editor_shell::destruct_panels() {
   for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(inspector_.get()),
                          static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get()),
-                         static_cast<dynamic*>(log_.get()), static_cast<dynamic*>(tiles_.get())})
+                         static_cast<dynamic*>(log_.get()), static_cast<dynamic*>(tiles_.get()),
+                         static_cast<dynamic*>(tileset_.get())})
     if (panel && panel->findMethod("__destruct"_key))
       panel->call("__destruct"_key, dynamic{});
 }

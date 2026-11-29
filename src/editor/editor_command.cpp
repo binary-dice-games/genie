@@ -795,6 +795,66 @@ std::string set_material_image_command::description() const {
   return "Set Material Image";
 }
 
+// ── edit_tileset_command ─────────────────────────────────────────────────────
+
+edit_tileset_command::edit_tileset_command(
+    std::string path, tileset_definition before, tileset_definition after, std::string description)
+    : path_(std::move(path)), before_(std::move(before)), after_(std::move(after)),
+      description_(std::move(description)) {}
+
+void edit_tileset_command::apply(context& ctx, const tileset_definition& def) {
+  if (!ctx.asset_manager)
+    return;
+  auto* ts = dynamic_cast<tileset_asset*>(ctx.asset_manager->find(path_, "TilesetAsset"_key).get());
+  if (!ts)
+    return;
+  if (!(ts->definition() == def))
+    ts->set_definition(def);
+  auto file = ctx.asset_manager->file_path(path_);
+  if (file.empty())
+    return;
+  try {
+    ts->save_to(file);
+    ctx.asset_manager->write_back_copy(path_);
+  } catch (const std::exception& e) {
+    log_error(kLogAssets, std::string("cannot save tileset: ") + e.what());
+  }
+}
+
+void edit_tileset_command::redo(context& ctx) {
+  apply(ctx, after_);
+}
+
+void edit_tileset_command::undo(context& ctx) {
+  apply(ctx, before_);
+}
+
+std::string edit_tileset_command::description() const {
+  return description_;
+}
+
+bool edit_tileset(context& ctx, const std::string& path, const std::string& description,
+    const std::function<void(tileset_asset&)>& edit) {
+  if (!ctx.asset_manager || !ctx.editor_manager)
+    return false;
+  auto* ts = dynamic_cast<tileset_asset*>(ctx.asset_manager->find(path, "TilesetAsset"_key).get());
+  if (!ts)
+    return false;
+  tileset_definition before = ts->definition();
+  try {
+    edit(*ts);
+  } catch (...) {
+    ts->set_definition(before);
+    throw;
+  }
+  tileset_definition after = ts->definition();
+  if (after == before)
+    return false;
+  ctx.editor_manager->execute(
+      ctx, std::make_unique<edit_tileset_command>(path, std::move(before), std::move(after), description));
+  return true;
+}
+
 // ── call_method_command ──────────────────────────────────────────────────────
 
 namespace {
