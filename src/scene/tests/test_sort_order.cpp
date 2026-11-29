@@ -146,7 +146,7 @@ TEST_F(SortOrderTest, SortOffsetFollowsScaleAndRotation) {
   genie::vec2 p = genie::sort_point(*obj);
   EXPECT_NEAR(p.x, 10.0f, 1e-4f);
   EXPECT_NEAR(p.y, 6.0f, 1e-4f);
-  pose.set_rotation(static_cast<float>(M_PI) * 0.5f);
+  pose.set_rotation(3.14159265358979f * 0.5f);
   p = genie::sort_point(*obj);
   EXPECT_NEAR(std::abs(p.x - 10.0f), 6.0f, 1e-3f); // rotated onto the x axis
   EXPECT_NEAR(p.y, 0.0f, 1e-3f);
