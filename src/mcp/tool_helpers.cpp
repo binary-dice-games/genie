@@ -11,6 +11,9 @@
 #include "src/server/genie_context.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <ctime>
 
 namespace bdg::genie::mcp {
 
@@ -116,6 +119,24 @@ std::string object_path(tool_context& tc, const object_ref& ref) {
   for (size_t i = 0; i < parts.size(); ++i)
     out += (i ? "/" : "") + parts[i];
   return out;
+}
+
+json save_point_json(const save_point& p) {
+  const std::time_t secs = std::chrono::system_clock::to_time_t(p.time);
+  std::tm tm_utc{};
+#if defined(_WIN32)
+  gmtime_s(&tm_utc, &secs);
+#else
+  gmtime_r(&secs, &tm_utc);
+#endif
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02dZ", tm_utc.tm_year + 1900, tm_utc.tm_mon + 1,
+                tm_utc.tm_mday, tm_utc.tm_hour, tm_utc.tm_min, tm_utc.tm_sec);
+  return {{"position", p.position},
+          {"path", p.path},
+          {"scene", key_name(p.scene)},
+          {"time", std::string{buf}},
+          {"opened", p.opened}};
 }
 
 key_t class_of(const dynamic& d) {

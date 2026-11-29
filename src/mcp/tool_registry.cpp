@@ -6,6 +6,9 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/server/genie_context.hpp"
 
+#include <optional>
+#include <string>
+
 namespace bdg::genie::mcp {
 
 void tool_registry::add(tool_def def) {
@@ -61,7 +64,12 @@ json tool_registry::invoke(tool_context& tc, const std::string& name, const json
         "current revision is " + std::to_string(tc.em.revision()) + "; re-read the state and retry");
 
   std::string label = a.value("label", def->default_label.empty() ? def->name : def->default_label);
-  if (!tc.em.begin_group("AI: " + label))
+  // Without an explicit label, a call that made one change is labelled by
+  // that change (spec/29_undo_history section 7).
+  std::optional<std::string> single_child_prefix;
+  if (!a.contains("label"))
+    single_child_prefix = "AI: ";
+  if (!tc.em.begin_group("AI: " + label, single_child_prefix))
     throw tool_error("internal", "another command group is open");
   json result;
   try {

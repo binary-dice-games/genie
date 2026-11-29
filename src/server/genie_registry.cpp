@@ -20,6 +20,7 @@
 #include "src/editor/game_shell.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/editor/transform_toolbar.hpp"
@@ -132,6 +133,7 @@ void register_engine_classes() {
   register_asset_window();
   register_nav_mesh_editor_window();
   register_log_window();
+  register_history_window();
   register_editor_shell();
   register_game_shell();
 

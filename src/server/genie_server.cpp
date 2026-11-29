@@ -6,6 +6,7 @@
 #include "src/editor/editor_icons.hpp"
 
 #include "src/logging/genie_log.hpp"
+#include "src/editor/editor_manager.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/config/config.hpp"
 #include "src/server/genie_registry.hpp"
@@ -122,6 +123,7 @@ void server::pump_editor_events() {
       em->send(log_window::kLogEventChannel, key_t{0U}, nullptr);
     em->dispatch({"on_editor_scene_changed"_key,
                   "on_editor_select_object"_key,
+                  editor_manager::kHistoryChannel,
                   log_window::kLogEventChannel});
   }
 }

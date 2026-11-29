@@ -1057,6 +1057,17 @@ void inspector_window::refresh_from_selection(context& gs) {
 
 // ── Event routing ─────────────────────────────────────────────────────────────
 
+namespace {
+
+/// Merge id for the Inspector's property edits (spec/29_undo_history
+/// section 6): consecutive edits of the same property (a number drag, a
+/// color drag, typing a name) become one history entry. wish reports no
+/// gesture start/end for these widgets, so the gesture is "until something
+/// else happens": another property, undo/redo, a save, any other command.
+constexpr uint64_t kInspectorMergeId = 0x1a5bec7001ULL;
+
+} // namespace
+
 void inspector_window::on_field_changed(
     context& gs, const wish::object_inspector::field_edit& edit, std::optional<key_t> component_class) {
   if (!gs.editor_manager)
@@ -1066,12 +1077,13 @@ void inspector_window::on_field_changed(
     // The layer section (refresh_from_selection()): an undoable layer edit.
     if (auto sel = gs.editor_manager->selected_layer()) {
       gs.editor_manager->execute(
-          gs, std::make_unique<set_layer_field_command>(sel->first, sel->second, edit.field_name, edit.new_value));
+          gs, std::make_unique<set_layer_field_command>(sel->first, sel->second, edit.field_name, edit.new_value),
+          kInspectorMergeId);
     }
     return;
   }
   auto cmd = std::make_unique<set_field_command>(*selection, edit.field_name, edit.new_value, component_class);
-  gs.editor_manager->execute(gs, std::move(cmd));
+  gs.editor_manager->execute(gs, std::move(cmd), kInspectorMergeId);
 }
 
 void inspector_window::on_field_dropped(
@@ -1125,7 +1137,7 @@ void inspector_window::on_material_field_changed(
   }
   auto cmd = std::make_unique<set_asset_field_command>(
       "MaterialAsset"_key, material_name, edit.field_name, edit.new_value, std::nullopt);
-  gs.editor_manager->execute(gs, std::move(cmd));
+  gs.editor_manager->execute(gs, std::move(cmd), kInspectorMergeId);
 }
 
 void inspector_window::on_material_field_dropped(
@@ -1326,7 +1338,8 @@ void inspector_window::on_name_changed(context& gs, const dynamic& payload) {
     return;
   dynamic new_value;
   new_value["name"_key] = name;
-  gs.editor_manager->execute(gs, std::make_unique<set_field_command>(*selection, "name"_key, new_value, std::nullopt));
+  gs.editor_manager->execute(gs, std::make_unique<set_field_command>(*selection, "name"_key, new_value, std::nullopt),
+                             kInspectorMergeId);
 }
 
 void inspector_window::on_object_menu(context& gs, key_t widget_id) {

@@ -95,7 +95,7 @@ alongside `scene_manager`/`asset_manager`/`event_manager`, and is the hub
 every editor window routes mutations and selection through.
 
 ```cpp
-void execute(context&, std::unique_ptr<editor_command> cmd);
+bool execute(context&, std::unique_ptr<editor_command> cmd, uint64_t merge_id = 0);
 bool undo(context&);
 bool redo(context&);
 bool can_undo() const;
@@ -106,6 +106,15 @@ Two `bison::synchronized<std::vector<std::unique_ptr<editor_command>>>`
 stacks. `execute()` runs `cmd->redo(ctx)` synchronously, pushes onto the
 undo stack, and clears the redo stack (standard "a new action invalidates
 pending redo"). `undo()`/`redo()` pop/push symmetrically.
+
+History view (spec/29_undo_history/DESIGN.md): `execute()` captures each
+command's descriptive `label()` before running it; `history()`,
+`jump_to()`, save points (`mark_saved()`, `is_saved()`), `collapse_before()`
+and the `"on_editor_history_changed"` channel serve the History panel and
+MCP. A non-zero `merge_id` equal to the previous execute's folds a
+consecutive edit of the same property into the top entry (`try_merge()`),
+so the Inspector's number drags and name typing are one undo step each:
+Ctrl+Z undoes the whole edit.
 
 ### Command types
 

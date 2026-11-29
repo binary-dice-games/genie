@@ -54,6 +54,9 @@ class prefab_snapshot_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   bool edits_locked_layer(context& ctx) const override;
+  history_kind kind() const override {
+    return history_kind::prefab;
+  }
 
   /// @brief The error message if the first redo() failed (the command then
   ///        does nothing on later redo/undo); empty on success.
@@ -74,6 +77,11 @@ class prefab_snapshot_command : public editor_command {
   /// @brief The file to snapshot, if only known at perform() time.
   void set_file(std::string file) {
     file_ = std::move(file);
+  }
+
+  /// @brief The instance (or object) the call changes.
+  const object_ref& root_ref() const {
+    return root_;
   }
 
  private:
@@ -98,6 +106,7 @@ class create_prefab_command : public prefab_snapshot_command {
  public:
   create_prefab_command(object_ref target, std::string path, bool overwrite);
   std::string description() const override;
+  std::string describe(context& ctx) const override;
 
  protected:
   void perform(context& ctx, prefab_manager& prefabs, object& root) override;
@@ -119,6 +128,7 @@ class apply_prefab_command : public prefab_snapshot_command {
       object_ref node,
       override_filter filter);
   std::string description() const override;
+  std::string describe(context& ctx) const override;
   size_t count() const {
     return count_;
   }
@@ -140,6 +150,7 @@ class revert_prefab_command : public prefab_snapshot_command {
       object_ref node,
       override_filter filter);
   std::string description() const override;
+  std::string describe(context& ctx) const override;
   size_t count() const {
     return count_;
   }
@@ -158,6 +169,7 @@ class unpack_prefab_command : public prefab_snapshot_command {
  public:
   unpack_prefab_command(object_ref instance_root, bool completely);
   std::string description() const override;
+  std::string describe(context& ctx) const override;
 
  protected:
   void perform(context& ctx, prefab_manager& prefabs, object& root) override;
@@ -184,6 +196,10 @@ class instantiate_prefab_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override {
+    return history_kind::create;
+  }
   bool edits_locked_layer(context& ctx) const override;
 
   /// @brief The new root's id (0 before the first redo, or if it failed).

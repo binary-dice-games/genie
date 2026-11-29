@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/editor/history_kind.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/math/vec2.hpp"
@@ -15,6 +16,8 @@
 #include "src/bison/bison_object.hpp"
 #include "src/bison/bison_sync.hpp"
 
+#include <chrono>
+#include <cstddef>
 #include <memory>
 #include <cstdint>
 #include <optional>
@@ -59,6 +62,37 @@ enum class transform_tool { none, move, rotate, scale };
  * skipping the lighting pass.
  */
 enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer };
+
+/// @brief One undo/redo history entry (spec/29_undo_history section 3.1).
+struct history_entry {
+  std::string label;                 ///< Full descriptive label.
+  history_kind kind = history_kind::other;
+  std::vector<std::string> children; ///< A group's child labels, oldest first (capped).
+  size_t child_count = 0;            ///< All of a group's children (0: not a group).
+};
+
+/// @brief A history position that was written to a file (section 2, 3.4).
+struct save_point {
+  size_t position = 0;  ///< History position (undo depth) that was saved.
+  std::string path;     ///< Resource-relative file written (or opened).
+  bison::key_t scene{}; ///< Scene that was saved.
+  std::chrono::system_clock::time_point time{};
+  bool opened = false;  ///< Recorded by opening the file, not saving it.
+};
+
+/// @brief Both stacks as one list plus the save points (section 3.1).
+struct history_snapshot {
+  /// Entries `[first_index, first_index + entries.size())` of the full
+  /// history: index 0 is the oldest applied command, then the redo stack,
+  /// next redo first.
+  std::vector<history_entry> entries;
+  std::vector<save_point> save_points; ///< All of them, by position then time.
+  size_t position = 0;                 ///< undo_depth(): indices [0, position) are applied.
+  size_t first_index = 0;              ///< Full-history index of entries[0].
+  size_t total = 0;                    ///< undo_depth() + redo_depth().
+  uint64_t serial = 0;                 ///< history_serial() at the snapshot.
+  bool in_group = false;               ///< A command group is open.
+};
 
 /**
  * @brief Per-session undo/redo command queue plus transient selection state.
@@ -150,11 +184,17 @@ class editor_manager : public bison::dynamic {
    *             Not stored -- session state is never held as a
    *             long-lived member.
    * @param cmd  Command to execute; ownership transfers to the undo stack.
+   *             Its descriptive label is captured just before it runs.
+   * @param merge_id  Gesture id (spec/29_undo_history section 6): when
+   *             non-zero and equal to the previous execute()'s id, @p cmd is
+   *             offered to the top of the undo stack (`try_merge()`) instead
+   *             of being pushed, so one drag or one typed name is one entry.
+   *             Never merges inside a group or onto a saved position.
    * @return False (and nothing runs) when @p cmd would edit a locked layer
    *         or an object in one (`editor_command::edits_locked_layer()`);
    *         a warning is logged. True otherwise.
    */
-  bool execute(context& ctx, std::unique_ptr<editor_command> cmd);
+  bool execute(context& ctx, std::unique_ptr<editor_command> cmd, uint64_t merge_id = 0);
 
   /// @brief Pop the undo stack, call its `undo(ctx)`, and push it onto the
   ///        redo stack.
@@ -172,11 +212,11 @@ class editor_manager : public bison::dynamic {
   /// @return `true` if `redo()` would do something.
   bool can_redo() const;
 
-  /// @brief `description()` of the command undo() would revert next, or
+  /// @brief `label()` of the command undo() would revert next, or
   ///        empty when there is none (e.g. for an "Undo Move Object" label).
   std::string undo_description() const;
 
-  /// @brief `description()` of the command redo() would re-apply next, or
+  /// @brief `label()` of the command redo() would re-apply next, or
   ///        empty when there is none.
   std::string redo_description() const;
 
@@ -187,7 +227,9 @@ class editor_manager : public bison::dynamic {
   /// for the whole group (so no UI edit interleaves). One group at a time.
   /// @{
   /// @brief Open a group labelled @p label. @return `false` if one is open.
-  bool begin_group(std::string label);
+  ///        With @p single_child_prefix, a group that ends up holding one
+  ///        command is labelled prefix + that command's label instead.
+  bool begin_group(std::string label, std::optional<std::string> single_child_prefix = std::nullopt);
   /// @brief Push the open group as one undo step (nothing if it is empty).
   void end_group();
   /// @brief Undo the open group's commands in reverse and discard them.
@@ -203,10 +245,62 @@ class editor_manager : public bison::dynamic {
   /// @brief Number of commands on the undo / redo stack.
   size_t undo_depth() const;
   size_t redo_depth() const;
-  /// @brief Descriptions of the undo / redo stack, newest first, at most
+  /// @brief Labels of the undo / redo stack, newest first, at most
   ///        @p limit entries.
   std::vector<std::string> undo_descriptions(size_t limit) const;
   std::vector<std::string> redo_descriptions(size_t limit) const;
+
+  /// @name History view (spec/29_undo_history/DESIGN.md section 3)
+  /// @{
+  /// Channel sent (payload-free, enqueue-only) after every history_serial()
+  /// bump.
+  static constexpr bison::key_t kHistoryChannel{bison::hash("on_editor_history_changed")};
+  /// Most child labels a snapshot entry carries for a group.
+  static constexpr size_t kMaxGroupChildren = 10;
+
+  /// @brief Both stacks as one list, at most @p limit entries around the
+  ///        current position, plus every save point.
+  history_snapshot history(size_t limit) const;
+
+  /// @brief Counter bumped by every change to the stacks or save points
+  ///        (execute, undo, redo, a pushed group, abort_group,
+  ///        clear_history, mark_saved, collapse_before, jump_to, play stop).
+  uint64_t history_serial() const;
+
+  /**
+   * @brief Undo or redo until `undo_depth() == target_position`.
+   *
+   * Runs the same per-command steps as undo()/redo(), bumping revision()
+   * per step, then sends one "on_editor_scene_changed" and one
+   * `kHistoryChannel` event.
+   * @param expected_serial  history_serial() the caller's view came from.
+   * @return false (no-op) if the serial is stale, a group is open, the
+   *         target is out of range or already current.
+   */
+  bool jump_to(context& ctx, size_t target_position, uint64_t expected_serial);
+
+  /**
+   * @brief Record that the current position of @p scene was written to (or,
+   *        with @p opened, read from) @p path. Saving the same path at the
+   *        same position again only refreshes the point's time.
+   */
+  void mark_saved(bison::key_t scene, std::string path, bool opened = false);
+
+  /// @brief Whether the current position is the newest save point of
+  ///        @p path (no unsaved changes against that file). False when the
+  ///        file has no save point.
+  bool is_saved(bison::key_t scene, const std::string& path) const;
+
+  /**
+   * @brief Discard every entry older than entry @p index; entry @p index
+   *        and newer stay. The scene is not touched (no revision bump).
+   *        Save points shift down; one exactly at @p index moves to the new
+   *        initial state, older ones are dropped.
+   * @return Number of entries discarded: 0 (no-op) if the serial is stale,
+   *         a group is open, @p index is 0 or past undo_depth().
+   */
+  size_t collapse_before(size_t index, uint64_t expected_serial);
+  /// @}
 
   /// @brief The scene tools and views default to (transient, not undoable).
   ///        Unset (id 0) means "the first loaded scene".
@@ -231,8 +325,9 @@ class editor_manager : public bison::dynamic {
   /// @brief Monotonic count of `request_rename()` calls.
   uint64_t rename_requests() const;
 
-  /// @brief Drops both undo and redo history (e.g. after loading another
-  ///        scene, where undoing across the swap is meaningless).
+  /// @brief Drops both undo and redo history and every save point (e.g.
+  ///        after loading another scene, where undoing across the swap is
+  ///        meaningless).
   void clear_history();
 
   /// @name Play mode (spec/21_editor_ux/DESIGN.md section 11)
@@ -415,8 +510,22 @@ class editor_manager : public bison::dynamic {
   std::vector<vec2> nav_test_path() const;
 
  private:
+  /// Pops/runs/pushes one undo (redo) step without events; false if none.
+  bool undo_step(context& ctx);
+  bool redo_step(context& ctx);
+  /// Bumps history_serial() and sends kHistoryChannel.
+  void history_changed();
+  /// Drops save points whose position is above @p max_position.
+  void drop_save_points_above(size_t max_position);
+  bool has_save_point_at(size_t position) const;
+
   scene_manager_ptr scene_manager_;
   event_manager_ptr event_manager_;
+
+  bison::synchronized<std::vector<save_point>> save_points_;
+  bison::synchronized<uint64_t> history_serial_{0};
+  /// merge_id of the last execute() (0: the next execute never merges).
+  bison::synchronized<uint64_t> merge_id_{0};
 
   bison::synchronized<std::vector<std::unique_ptr<editor_command>>> undo_stack_;
   bison::synchronized<std::vector<std::unique_ptr<editor_command>>> redo_stack_;
