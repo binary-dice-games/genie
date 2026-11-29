@@ -132,8 +132,9 @@ class shader_texture_desc : public bison::cloneable_dynamic<shader_texture_desc>
  *
  * Customizes only the deferred geometry pass's **fragment** stage --
  * spec/07_rendering/DESIGN.md's "Geometry pass" section's vertex shader/vertex
- * layout and 2-color-target output contract (albedo, normal; no depth
- * output -- spec/28_unified_deferred_rendering/DESIGN.md section 3.7) stay
+ * layout and 2-color-target output contract (albedo = rgb + coverage,
+ * normal = x, y, emissive, coverage; no depth output --
+ * spec/28_unified_deferred_rendering/DESIGN.md sections 3.2 and 3.7) stay
  * fixed and shared, so a material shader's fragment source is compiled
  * against (and must match the varying interface of) the same built-in vertex
  * shader every material already uses. Has no effect on the shared lighting

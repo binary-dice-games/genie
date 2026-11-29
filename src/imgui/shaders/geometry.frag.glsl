@@ -4,9 +4,13 @@
 // Deferred rendering geometry pass -- fragment shader
 // (spec/07_rendering/DESIGN.md's "Geometry pass" section).
 //
-// Writes the two G-buffer targets (albedo, normal). There is no depth
-// output: quads are submitted in sort order and later ones cover earlier
-// ones (spec/28_unified_deferred_rendering/DESIGN.md).
+// Writes the two G-buffer targets, blended over what is already there
+// (spec/28_unified_deferred_rendering/DESIGN.md sections 3.2-3.3):
+//   albedo = (albedo.rgb, coverage)
+//   normal = (normal.x, normal.y as stored in the [0,1] normal map, emissive,
+//             coverage)
+// There is no depth output: quads are submitted in sort order and later
+// ones cover earlier ones.
 //
 // Descriptor set/binding numbers follow SDL_GPU's resource-binding
 // convention (samplers at set 2, uniform buffers at set 3, per stage).
@@ -29,10 +33,10 @@ void main() {
   // normal_tex is always bound -- render_viewport_deferred() substitutes a
   // shared flat-normal placeholder when an image has no normal page, so
   // this shader never branches on its presence.
-  vec3 normal = texture(normal_tex, v_uv).xyz;
+  vec2 normal_xy = texture(normal_tex, v_uv).xy;
 
   out_albedo = albedo;
-  // Alpha = 1 - emissive ("how lit"): the lighting pass mixes toward plain
-  // albedo as it drops.
-  out_normal = vec4(normal, 1.0 - v_emissive);
+  // Emissive in B, so alpha can carry coverage for the blend; the lighting
+  // pass rebuilds normal z.
+  out_normal = vec4(normal_xy, v_emissive, albedo.a);
 }

@@ -126,7 +126,7 @@ delete `DebugViewDepthBufferCompositesGeometryPassDepthChannel`,
 `tests/test_demo_lighting.cpp` passes on both backends with its existing
 tolerances (DESIGN 6.4).
 
-## Step 5: Blended G-buffer with packed normals
+## Step 5: Blended G-buffer with packed normals [done, deviated: both backends already blended with separate colour/alpha factors, so only the geometry pipeline's `blend_enabled` changed; the lighting pass divides both targets by coverage (they are blended over a cleared target); the "Normal Buffer" view is the lighting pass with `gpu_lighting_uniforms::debug_view` = 1 (`DebugViewNormalBufferDecodesNormalsInTheLightingPass`); the screenshot test was replaced by a GL readback test of the MRT blend, `Sdl3GlRendererLifecycleTest.GeometryBlendIsSeparateColorAndAlpha`, since no demo scene has a half-transparent sprite; `test_demo_lighting` now fails instead of skipping when the app crashes]
 
 **Goal:** translucent texels blend into both targets and lighting reads
 the DESIGN 3.2 packing.

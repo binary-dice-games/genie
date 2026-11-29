@@ -108,6 +108,78 @@ void main() { out_a = vec4(1.0); out_b = vec4(1.0); }
   renderer.teardown();
 }
 
+// ── G-buffer blending (spec/28_unified_deferred_rendering step 5) ──────────
+
+TEST(Sdl3GlRendererLifecycleTest, GeometryBlendIsSeparateColorAndAlpha) {
+  // Both targets blend colour by (src_alpha, 1 - src_alpha) and alpha by
+  // (1, 1 - src_alpha): over a cleared target that leaves coverage-weighted
+  // colour and the "over" coverage, on every MRT attachment.
+  genie::sdl3_gl_renderer renderer{"sdl3_gl_renderer test", 320, 240, 16};
+  try {
+    renderer.setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+  }
+  using read_buffer_fn = void (*)(GLenum);
+  using read_pixels_fn = void (*)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*);
+  auto read_buffer = reinterpret_cast<read_buffer_fn>(SDL_GL_GetProcAddress("glReadBuffer"));
+  auto read_pixels = reinterpret_cast<read_pixels_fn>(SDL_GL_GetProcAddress("glReadPixels"));
+  ASSERT_NE(read_buffer, nullptr);
+  ASSERT_NE(read_pixels, nullptr);
+
+  renderer.begin_frame();
+  renderer.begin_gpu_pass(genie::gpu_pass_desc{8, 8, /*color_count=*/2});
+  genie::gpu_pipeline_desc desc;
+  desc.vertex_shader.glsl_desktop_source = R"GLSL(#version 330 core
+layout(location = 0) in vec2 in_position;
+layout(location = 1) in vec4 in_color;
+out vec4 v_color;
+void main() { v_color = in_color; gl_Position = vec4(in_position, 0.0, 1.0); }
+)GLSL";
+  desc.fragment_shader.glsl_desktop_source = R"GLSL(#version 330 core
+in vec4 v_color;
+layout(location = 0) out vec4 out_a;
+layout(location = 1) out vec4 out_b;
+void main() { out_a = v_color; out_b = v_color; }
+)GLSL";
+  desc.vertex_layout = {{genie::gpu_vertex_attr::format::float2, 0},
+      {genie::gpu_vertex_attr::format::float4, 2 * sizeof(float)}};
+  desc.vertex_stride = 6 * sizeof(float);
+  desc.color_target_count = 2;
+  desc.blend_enabled = true;
+  genie::gpu_pipeline_id pipeline = nullptr;
+  try {
+    pipeline = renderer.create_gpu_pipeline(desc);
+  } catch (const std::exception& e) {
+    renderer.end_gpu_pass();
+    renderer.end_frame();
+    renderer.teardown();
+    GTEST_SKIP() << "GLSL 3.30 unavailable (GLES profile?): " << e.what();
+  }
+  // Opaque red over the left half, then 50% green over everything.
+  const float red[] = {-1, -1, 1, 0, 0, 1, 0, -1, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, -1, 1, 1, 0, 0, 1};
+  const float green[] = {-1, -1, 0, 1, 0, 0.5f, 1, -1, 0, 1, 0, 0.5f, 1, 1, 0, 1, 0, 0.5f, -1, 1, 0, 1, 0, 0.5f};
+  const uint16_t quad[] = {0, 1, 2, 0, 2, 3};
+  renderer.draw_gpu(pipeline, red, 4, quad, 6, {});
+  renderer.draw_gpu(pipeline, green, 4, quad, 6, {});
+
+  for (GLenum attachment : {GLenum(GL_COLOR_ATTACHMENT0), GLenum(GL_COLOR_ATTACHMENT1)}) {
+    read_buffer(attachment);
+    uint8_t left[4] = {}, right[4] = {};
+    read_pixels(1, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, left);
+    read_pixels(6, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, right);
+    EXPECT_NEAR(left[0], 128, 2);  // red * (1 - 0.5)
+    EXPECT_NEAR(left[1], 128, 2);  // green * 0.5
+    EXPECT_NEAR(left[3], 255, 2);  // 0.5 + 1 * (1 - 0.5)
+    EXPECT_NEAR(right[0], 0, 2);
+    EXPECT_NEAR(right[1], 128, 2); // coverage-weighted green
+    EXPECT_NEAR(right[3], 128, 2); // coverage 0.5
+  }
+  renderer.end_gpu_pass();
+  renderer.end_frame();
+  renderer.teardown();
+}
+
 // ── automation ─────────────────────────────────────────────────────────────
 //
 // Only built when WISH_ENABLE_AUTOMATION is also ON (this file is compiled

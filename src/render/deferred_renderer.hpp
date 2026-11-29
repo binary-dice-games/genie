@@ -71,11 +71,13 @@ struct gpu_pipeline_desc {
   std::vector<gpu_vertex_attr> vertex_layout;
   uint32_t vertex_stride = 0;
   int color_target_count = 1;
-  /// Standard alpha blending (src_alpha, one_minus_src_alpha, add) on every
-  /// color target -- milestone (f)'s particle pass is the only caller that
-  /// sets this today. There is no depth test or depth attachment at all:
-  /// overlap is decided by draw order
-  /// (spec/28_unified_deferred_rendering/DESIGN.md).
+  /// "Over" blending with the same state on every color target: colour
+  /// `src * src_alpha + dst * (1 - src_alpha)`, alpha
+  /// `src_alpha + dst_alpha * (1 - src_alpha)` (coverage). Set by the
+  /// geometry pass (both G-buffer targets) and the particle pass. One state
+  /// for all targets because GLES 3.0 has no per-target blend functions.
+  /// There is no depth test or depth attachment at all: overlap is decided
+  /// by draw order (spec/28_unified_deferred_rendering/DESIGN.md 3.3).
   bool blend_enabled = false;
 };
 

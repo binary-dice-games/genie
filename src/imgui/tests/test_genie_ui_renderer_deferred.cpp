@@ -73,7 +73,7 @@ struct captured_light {
 };
 struct captured_lighting_uniforms {
   float camera_x, camera_y, camera_zoom, _pad0;
-  float viewport_width, viewport_height, _pad1, _pad2;
+  float viewport_width, viewport_height, debug_view, _pad2;
   int32_t light_count;
   int32_t _pad2b[3];
   captured_light lights[16];
@@ -377,6 +377,31 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesTwoColorTargetsWithoutDepthTh
   sa.stop();
 }
 
+TEST_F(RenderViewportDeferredTest, GeometryPipelineUsesCoverageBlend) {
+  // spec/28_unified_deferred_rendering section 3.3: with no depth test,
+  // translucent texels must blend into both G-buffer targets; the lighting
+  // pass does not blend.
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  bool saw_geometry = false;
+  for (const auto& draw : renderer.draws) {
+    const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
+    ASSERT_NE(desc, nullptr);
+    EXPECT_EQ(desc->blend_enabled, draw.pass_index == 0);
+    saw_geometry = saw_geometry || draw.pass_index == 0;
+  }
+  EXPECT_TRUE(saw_geometry);
+
+  sa.stop();
+}
+
 // ── Debug view (editor_manager::viewport_debug_view) ─────────────────────────
 //
 // Relies on the pass ordering the test above just proved: group 1 (the
@@ -435,7 +460,10 @@ TEST_F(RenderViewportDeferredTest, DebugViewColorBufferCompositesGeometryPassAlb
   sa.stop();
 }
 
-TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNormalChannel) {
+TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferDecodesNormalsInTheLightingPass) {
+  // The normal target is packed (spec/28_unified_deferred_rendering section
+  // 3.2), so the "Normal Buffer" view is the lighting pass in its
+  // normal-decoding mode, composited like the lit result.
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -444,17 +472,23 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNo
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
   gs->editor_manager->set_debug_view(genie::viewport_debug_view::normal_buffer);
-  ImTextureID expected_normal =
-      renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{1}), 1);
-  // See DebugViewNormalCompositesTheLightingPassResult above for why this
-  // check runs inside in_frame() rather than after it.
-  bool composited_normal = false;
+  ImTextureID expected_lit = renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{2}), 0);
+  bool composited_lit = false;
   in_frame([&] {
     genie::render_viewport(renderer, *vp, *gs);
-    composited_normal = window_draw_list_references_texture(expected_normal);
+    composited_lit = window_draw_list_references_texture(expected_lit);
   });
+  EXPECT_TRUE(composited_lit);
 
-  EXPECT_TRUE(composited_normal);
+  const mock_deferred_renderer::draw_record* lighting = nullptr;
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 1)
+      lighting = &draw;
+  ASSERT_NE(lighting, nullptr);
+  ASSERT_GE(lighting->uniform_bytes.size(), sizeof(captured_lighting_uniforms));
+  captured_lighting_uniforms u{};
+  std::memcpy(&u, lighting->uniform_bytes.data(), sizeof(u));
+  EXPECT_FLOAT_EQ(u.debug_view, 1.0f);
 
   sa.stop();
 }

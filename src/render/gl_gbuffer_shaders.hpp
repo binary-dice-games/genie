@@ -57,9 +57,10 @@ void main() {
 }
 )GLSL";
 
-// Writes the same two G-buffer color targets (albedo, normal) as
-// geometry.frag.glsl. No depth output: draw order decides overlap
-// (spec/28_unified_deferred_rendering/DESIGN.md).
+// Writes the same two blended G-buffer color targets as geometry.frag.glsl:
+// albedo = (rgb, coverage), normal = (x, y, emissive, coverage). No depth
+// output: draw order decides overlap
+// (spec/28_unified_deferred_rendering/DESIGN.md sections 3.2-3.3).
 inline constexpr std::string_view kGeometryFragSrc = R"GLSL(#version 330 core
 in vec2 v_uv;
 in float v_emissive;
@@ -74,9 +75,9 @@ void main() {
     discard;
   // uNormal is always bound -- render_viewport_deferred() substitutes a
   // shared flat-normal placeholder when an image has no normal page.
-  vec3 normal = texture(uNormal, v_uv).xyz;
+  vec2 normal_xy = texture(uNormal, v_uv).xy;
   out_albedo = albedo;
-  out_normal = vec4(normal, 1.0 - v_emissive); // alpha = 1 - emissive
+  out_normal = vec4(normal_xy, v_emissive, albedo.a);
 }
 )GLSL";
 
@@ -123,16 +124,28 @@ struct GpuLight {
 
 layout(std140) uniform LightingUniforms {
   vec4 camera;         // x, y, zoom, unused
-  vec4 viewport_size;  // width, height, unused, unused
+  vec4 viewport_size;  // width, height, debug view (1 = normals), unused
   ivec4 light_count;   // x = count, yzw unused
   GpuLight lights[MAX_LIGHTS];
 };
 
 void main() {
-  vec4 albedo = texture(uAlbedo, v_uv);
+  // Both targets were blended "over" a cleared (0,0,0,0) target, so their
+  // colour channels hold coverage-weighted values: divide by coverage
+  // (spec/28_unified_deferred_rendering/DESIGN.md sections 3.2-3.4).
+  vec4 albedo_sample = texture(uAlbedo, v_uv);
   vec4 normal_sample = texture(uNormal, v_uv);
-  vec3 normal = normalize(normal_sample.xyz * 2.0 - 1.0);
-  float emissive = clamp(1.0 - normal_sample.a, 0.0, 1.0);
+  float coverage = albedo_sample.a;
+  float inv_coverage = coverage > 0.0001 ? 1.0 / coverage : 0.0;
+  vec3 albedo = albedo_sample.rgb * inv_coverage;
+  vec2 normal_xy = normal_sample.rg * inv_coverage * 2.0 - 1.0;
+  vec3 normal = vec3(normal_xy, sqrt(max(0.0, 1.0 - dot(normal_xy, normal_xy))));
+  float emissive = clamp(normal_sample.b * inv_coverage, 0.0, 1.0);
+  // viewport_size.z = 1: the editor's "Normal Buffer" debug view.
+  if (viewport_size.z > 0.5) {
+    out_color = vec4(normal * 0.5 + 0.5, coverage);
+    return;
+  }
 
   // Inverse of render_viewport_deferred()'s world -> screen mapping:
   // screen = (world - camera) * zoom + viewport_size * 0.5.
@@ -166,7 +179,7 @@ void main() {
     lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation;
   }
 
-  out_color = vec4(mix(albedo.rgb * lit, albedo.rgb, emissive), albedo.a);
+  out_color = vec4(mix(albedo * lit, albedo, emissive), coverage);
 }
 )GLSL";
 

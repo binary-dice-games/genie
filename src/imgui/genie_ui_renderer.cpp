@@ -2132,7 +2132,9 @@ static_assert(sizeof(gpu_light_uniform) == 64, "keep gpu_light_uniform a whole n
 
 struct gpu_lighting_uniforms {
   float camera_x, camera_y, camera_zoom, _pad0;
-  float viewport_width, viewport_height, _pad1, _pad2;
+  float viewport_width, viewport_height;
+  float debug_view; ///< 1: output the decoded normals ("Normal Buffer" debug view).
+  float _pad2;
   int32_t light_count;
   int32_t _pad2b[3];
   gpu_light_uniform lights[kMaxLights];
@@ -2162,6 +2164,10 @@ gpu_pipeline_desc geometry_pipeline_desc() {
   };
   desc.vertex_stride = sizeof(geometry_vertex);
   desc.color_target_count = 2; // albedo, normal (spec/28 section 3.2)
+  // Coverage blend on both targets (spec/28 section 3.3): translucent texels
+  // and particles blend over what is already drawn, since there is no
+  // depth test.
+  desc.blend_enabled = true;
   return desc;
 }
 
@@ -2679,6 +2685,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.viewport_width = float(width);
   uniforms.viewport_height = float(height);
   uniforms.light_count = 0;
+  const viewport_debug_view debug_view = (gs.editor_manager && !game_view) ? gs.editor_manager->current_debug_view()
+                                                                         : viewport_debug_view::normal;
+  uniforms.debug_view = debug_view == viewport_debug_view::normal_buffer ? 1.0f : 0.0f;
 
   // Lights are projected into the reference plane with their own layer's
   // view (position and range), so the lighting shader's UV -> world
@@ -2955,28 +2964,15 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     gs.event_manager->dispatch({"scene_rendered"_key});
 
   // Debug view (editor_manager::viewport_debug_view, spec/09_editor/DESIGN.md):
-  // "Color/Normal buffer" skip the lighting pass's result entirely and
-  // composite one of the geometry pass's own two G-buffer attachments
-  // instead -- gbuffer's textures are still valid to sample here (its own
-  // render pass already ended above; gpu_target_texture() has the same
-  // "read the finished pass's result" contract the lighting pass itself
-  // just used for albedo_g/normal_g). The lighting pass still runs
-  // unconditionally either way -- this only changes which already-computed
-  // texture gets shown, not the pipeline itself, keeping this a
-  // single-branch change at the composite step rather than a restructure.
+  // "Color buffer" skips the lighting pass's result and composites the
+  // geometry pass's albedo target instead -- gbuffer's textures are still
+  // valid to sample here (its own render pass already ended above). "Normal
+  // buffer" is the lighting pass itself in its normal-decoding mode
+  // (gpu_lighting_uniforms::debug_view), since the normal target is packed
+  // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
   ImTextureID composite_tex = gpu->gpu_target_texture(lit_targets, 0);
-  if (gs.editor_manager && !game_view) {
-    switch (gs.editor_manager->current_debug_view()) {
-      case viewport_debug_view::color_buffer:
-        composite_tex = gpu->gpu_target_texture(gbuffer, 0);
-        break;
-      case viewport_debug_view::normal_buffer:
-        composite_tex = gpu->gpu_target_texture(gbuffer, 1);
-        break;
-      default:
-        break;
-    }
-  }
+  if (debug_view == viewport_debug_view::color_buffer)
+    composite_tex = gpu->gpu_target_texture(gbuffer, 0);
   float gamma = node.get_as<float>("gamma"_key, 1.0f);
   ImVec4 tint_col = game_cam.found ? game_cam.tint : ImVec4(gamma, gamma, gamma, 1.0f);
   // Every backend's passes leave the screen's top row at v=0 (see to_clip()

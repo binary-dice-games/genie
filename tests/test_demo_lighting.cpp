@@ -70,8 +70,16 @@ render_result render(const std::string& renderer, const std::string& scene) {
       out.string() + "\" > /dev/null 2>&1";
   int status = std::system(cmd.c_str());
   int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-  if (code == 4 || !fs::exists(out)) {
-    r.why = renderer + " unavailable here (exit " + std::to_string(code) + ")";
+  if (code == 4) {
+    r.why = renderer + " unavailable here (exit 4)";
+    return r;
+  }
+  // Any other failure (a crash, e.g. a shader that fails to compile) is a
+  // test failure, not an unavailable backend.
+  EXPECT_EQ(code, 0) << renderer << " exited with " << code;
+  if (!fs::exists(out)) {
+    ADD_FAILURE() << renderer << " wrote no screenshot (exit " << code << ")";
+    r.why = "no screenshot";
     return r;
   }
   int comp = 0;

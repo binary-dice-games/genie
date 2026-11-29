@@ -13,9 +13,10 @@
 // 2-sampler-plus-uniform-block contract every material's geometry draw
 // sends (shader_texture_desc's doc comment,
 // spec/28_unified_deferred_rendering/DESIGN.md section 3.7): v_uv/
-// v_emissive/v_color in, two G-buffer colour outputs (albedo, normal), no
-// depth output, albedo/normal samplers at set=2 bindings 0-1, and this
-// shader's own declared "params" uniform block at set=3 binding 0.
+// v_emissive/v_color in, two blended G-buffer colour outputs (albedo =
+// rgb + coverage, normal = x, y, emissive, coverage), no depth output,
+// albedo/normal samplers at set=2 bindings 0-1, and this shader's own
+// declared "params" uniform block at set=3 binding 0.
 
 layout(location = 0) in vec2 v_uv;
 layout(location = 1) in float v_emissive;
@@ -36,8 +37,10 @@ void main() {
   if (albedo.a < 0.001)
     discard;
 
-  vec3 normal = texture(normal_tex, v_uv).xyz;
+  vec2 normal_xy = texture(normal_tex, v_uv).xy;
 
   out_albedo = vec4(mix(albedo.rgb, vec3(1.0, 0.0, 1.0), clamp(u.rim_power, 0.0, 1.0)), albedo.a);
-  out_normal = vec4(normal, 1.0 - v_emissive);
+  // Packed as (normal.x, normal.y, emissive, coverage) --
+  // spec/28_unified_deferred_rendering/DESIGN.md section 3.2.
+  out_normal = vec4(normal_xy, v_emissive, albedo.a);
 }
