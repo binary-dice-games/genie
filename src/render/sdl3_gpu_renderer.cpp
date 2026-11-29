@@ -51,8 +51,6 @@ uint64_t pass_shape_key(const gpu_pass_desc& desc) {
   uint64_t hash = fnv1a(&desc.width, sizeof(desc.width));
   hash = fnv1a(&desc.height, sizeof(desc.height), hash);
   hash = fnv1a(&desc.color_count, sizeof(desc.color_count), hash);
-  bool ds = desc.depth_stencil;
-  hash = fnv1a(&ds, sizeof(ds), hash);
   return hash;
 }
 
@@ -61,8 +59,6 @@ uint64_t pipeline_desc_key(const gpu_pipeline_desc& desc) {
   hash = fnv1a(desc.fragment_shader.bytecode.data(), desc.fragment_shader.bytecode.size(), hash);
   hash = fnv1a(&desc.vertex_stride, sizeof(desc.vertex_stride), hash);
   hash = fnv1a(&desc.color_target_count, sizeof(desc.color_target_count), hash);
-  hash = fnv1a(&desc.depth_test, sizeof(desc.depth_test), hash);
-  hash = fnv1a(&desc.depth_write, sizeof(desc.depth_write), hash);
   hash = fnv1a(&desc.blend_enabled, sizeof(desc.blend_enabled), hash);
   return hash;
 }
@@ -79,14 +75,9 @@ SDL_GPUVertexElementFormat to_sdl_format(gpu_vertex_attr::format fmt) {
   return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
 }
 
-// One shared color format for every G-buffer/lit-result target. A real
-// per-channel-precision G-buffer would want a floating-point format for
-// the depth-as-color target specifically (see genie_ui_renderer.cpp's
-// geometry pass writing depth as vec4(final_depth,final_depth,final_depth,1.0))
-// -- flagged as a follow-on precision improvement, not required for
-// correctness (the lighting shader only ever reads .r).
+// One shared color format for every G-buffer/lit-result target; there is no
+// depth attachment (spec/28_unified_deferred_rendering/DESIGN.md).
 constexpr SDL_GPUTextureFormat kColorTargetFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-constexpr SDL_GPUTextureFormat kDepthStencilFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 
 } // namespace
 
@@ -281,7 +272,7 @@ void sdl3_gpu_renderer::render_server_frame(const std::vector<bdg::wish::sync_co
   // Ticks every session's managers exactly once per frame, before any
   // Viewport renders below -- see update_session()'s doc comment
   // (genie_ui_renderer.hpp) for why this must live here rather than in
-  // render_viewport_forward()/render_viewport_deferred().
+  // render_viewport_deferred().
   for (const auto& sc : sessions) {
     if (!sc)
       continue;
@@ -470,18 +461,6 @@ sdl3_gpu_renderer::target_group_state& sdl3_gpu_renderer::target_group_for(const
     info.sample_count = SDL_GPU_SAMPLECOUNT_1;
     group.color_textures[static_cast<size_t>(i)] = SDL_CreateGPUTexture(device_, &info);
   }
-  if (desc.depth_stencil) {
-    SDL_GPUTextureCreateInfo info{};
-    info.type = SDL_GPU_TEXTURETYPE_2D;
-    info.format = kDepthStencilFormat;
-    info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-    info.width = static_cast<Uint32>(desc.width);
-    info.height = static_cast<Uint32>(desc.height);
-    info.layer_count_or_depth = 1;
-    info.num_levels = 1;
-    info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-    group.depth_texture = SDL_CreateGPUTexture(device_, &info);
-  }
 
   if (it != target_groups_.end())
     destroy_target_group(it->second);
@@ -494,8 +473,6 @@ void sdl3_gpu_renderer::destroy_target_group(target_group_state& group) {
     if (tex)
       SDL_ReleaseGPUTexture(device_, tex);
   }
-  if (group.depth_texture)
-    SDL_ReleaseGPUTexture(device_, group.depth_texture);
 }
 
 gpu_target_group sdl3_gpu_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
@@ -505,35 +482,13 @@ gpu_target_group sdl3_gpu_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
   for (size_t i = 0; i < color_targets.size(); ++i) {
     color_targets[i] = SDL_GPUColorTargetInfo{};
     color_targets[i].texture = group.color_textures[i];
-    color_targets[i].load_op = desc.load_existing_color ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
+    color_targets[i].load_op = SDL_GPU_LOADOP_CLEAR;
     color_targets[i].store_op = SDL_GPU_STOREOP_STORE;
     color_targets[i].clear_color = SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f};
   }
 
-  SDL_GPUDepthStencilTargetInfo depth_info{};
-  SDL_GPUDepthStencilTargetInfo* depth_ptr = nullptr;
-  if (desc.depth_source) {
-    // Reuse a foreign group's already-written depth-stencil attachment (the
-    // geometry pass's, for the particle pass's occlusion test) instead of
-    // this pass's own -- absent here since depth_stencil is false for a
-    // pass that borrows its depth this way.
-    auto* source_group = reinterpret_cast<target_group_state*>(desc.depth_source);
-    if (source_group->depth_texture) {
-      depth_info.texture = source_group->depth_texture;
-      depth_info.load_op = SDL_GPU_LOADOP_LOAD; // Preserve the geometry pass's written values.
-      depth_info.store_op = SDL_GPU_STOREOP_STORE;
-      depth_ptr = &depth_info;
-    }
-  } else if (group.depth_texture) {
-    depth_info.texture = group.depth_texture;
-    depth_info.load_op = SDL_GPU_LOADOP_CLEAR;
-    depth_info.store_op = SDL_GPU_STOREOP_STORE;
-    depth_info.clear_depth = 1.0f;
-    depth_ptr = &depth_info;
-  }
-
   current_render_pass_ =
-      SDL_BeginGPURenderPass(cmd_, color_targets.data(), static_cast<Uint32>(color_targets.size()), depth_ptr);
+      SDL_BeginGPURenderPass(cmd_, color_targets.data(), static_cast<Uint32>(color_targets.size()), nullptr);
   return reinterpret_cast<gpu_target_group>(&group);
 }
 
@@ -609,13 +564,9 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
   pipeline_info.vertex_input_state.vertex_attributes = attrs.data();
   pipeline_info.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(attrs.size());
   pipeline_info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-  pipeline_info.depth_stencil_state.enable_depth_test = desc.depth_test;
-  pipeline_info.depth_stencil_state.enable_depth_write = desc.depth_write;
-  pipeline_info.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
   pipeline_info.target_info.color_target_descriptions = color_targets.data();
   pipeline_info.target_info.num_color_targets = static_cast<Uint32>(color_targets.size());
-  pipeline_info.target_info.depth_stencil_format = kDepthStencilFormat;
-  pipeline_info.target_info.has_depth_stencil_target = desc.depth_test;
+  pipeline_info.target_info.has_depth_stencil_target = false;
 
   SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(device_, &pipeline_info);
 

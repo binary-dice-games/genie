@@ -70,8 +70,16 @@ render_result render(const std::string& renderer, const std::string& scene) {
       out.string() + "\" > /dev/null 2>&1";
   int status = std::system(cmd.c_str());
   int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-  if (code == 4 || !fs::exists(out)) {
-    r.why = renderer + " unavailable here (exit " + std::to_string(code) + ")";
+  if (code == 4) {
+    r.why = renderer + " unavailable here (exit 4)";
+    return r;
+  }
+  // Any other failure (a crash, e.g. a shader that fails to compile) is a
+  // test failure, not an unavailable backend.
+  EXPECT_EQ(code, 0) << renderer << " exited with " << code;
+  if (!fs::exists(out)) {
+    ADD_FAILURE() << renderer << " wrote no screenshot (exit " << code << ")";
+    r.why = "no screenshot";
     return r;
   }
   int comp = 0;
@@ -138,6 +146,24 @@ TEST_P(DemoScreenshotTest, SpritesSceneSamplesNearestOnWholePixelBlocks) {
     best = std::max(best, uniform);
   }
   EXPECT_GT(best, total * 95 / 100) << best << " of " << total << " 2x2 blocks uniform";
+}
+
+TEST_P(DemoScreenshotTest, ParticlesSceneShowsTheCampfireFlames) {
+  // spec/28_unified_deferred_rendering step 6: particles are drawn in the
+  // geometry pass, blended at their emitter's sort position. The campfire
+  // (-150, 40) flames are emissive particles rising above it: deep orange.
+  auto r = render(GetParam(), "particles");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  ASSERT_EQ(r.img.w, 1280);
+  ASSERT_EQ(r.img.h, 720);
+  int orange = 0;
+  for (int y = sy(-15); y < sy(40); ++y)
+    for (int x = sx(-165); x < sx(-130); ++x) {
+      const uint8_t* p = r.img.px(x, y);
+      orange += p[0] > 200 && p[1] < 140 && p[2] < 90;
+    }
+  EXPECT_GT(orange, 300) << orange << " deep orange pixels above the campfire";
 }
 
 INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("sdl3_gpu", "sdl3_gl"),

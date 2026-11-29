@@ -230,12 +230,11 @@ TEST_F(VideoManagerTest, AutoplayVideoStartsAndProducesADecodedFrame) {
   ASSERT_NE(frame.rgba_pixels, nullptr);
   EXPECT_GT(frame.width, 0);
   EXPECT_GT(frame.height, 0);
-  // Default channel_layout ("None") has no normal/depth channel.
+  // Default channel_layout ("None") has no normal channel.
   EXPECT_EQ(frame.normal_pixels, nullptr);
-  EXPECT_EQ(frame.depth_pixels, nullptr);
 }
 
-TEST_F(VideoManagerTest, Grid2x2LayoutProducesNormalAndDepthChannelsAtHalfNativeResolution) {
+TEST_F(VideoManagerTest, Grid2x2LayoutProducesNormalChannelAtHalfNativeResolution) {
   auto path = write_sandboxed_clip("clips/grid2x2.avi");
   assets->load(path, "VideoAsset"_key);
 
@@ -256,12 +255,11 @@ TEST_F(VideoManagerTest, Grid2x2LayoutProducesNormalAndDepthChannelsAtHalfNative
   auto frame = video->current_frame(id);
   ASSERT_NE(frame.rgba_pixels, nullptr);
   // write_sandboxed_clip() encodes a 32x32 native frame -- a 2x2 grid
-  // layout's cells (color/mask/normal/depth) are each half that in both
+  // layout's cells (color/mask/normal/unused) are each half that in both
   // dimensions.
   EXPECT_EQ(frame.width, 16);
   EXPECT_EQ(frame.height, 16);
   EXPECT_NE(frame.normal_pixels, nullptr);
-  EXPECT_NE(frame.depth_pixels, nullptr);
 }
 
 TEST_F(VideoManagerTest, ExplicitPlayPauseStopDriveTransitionsAcrossTicks) {

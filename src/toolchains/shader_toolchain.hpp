@@ -22,14 +22,10 @@ namespace bdg::genie::toolchains {
  *        shaders" section, spec/13_asset_toolchains/DESIGN.md).
  *
  * Registered under the name `"shader"`. Expects a `"fragment"` source role
- * (GLSL source for `sdl3_gpu_renderer`, compiled to SPIR-V via `glslc`) and
- * optionally a `"fragment_es300"` role (hand-authored GLSL ES 300 source
- * for `web_deferred_renderer`, copied through verbatim -- genie never
- * compiles that stage itself, matching spec/03_assets/DESIGN.md's "Material
- * shaders" section). Writes `<output_name>.frag.spv` (and
- * `<output_name>.frag.es300` if provided) plus `<output_name>.shader.json`, a
- * manifest in exactly the shape `shader_asset::load_contents()` expects:
- * `"fragment_spv"`, `"fragment_es300"`, and `"params"`/`"textures"` copied
+ * (GLSL source for `sdl3_gpu_renderer`, compiled to SPIR-V via `glslc`);
+ * other roles are ignored. Writes `<output_name>.frag.spv` plus
+ * `<output_name>.shader.json`, a manifest in exactly the shape
+ * `shader_asset::load_contents()` expects: `"fragment_spv"` and `"params"`/`"textures"` copied
  * straight from the `.meta` file's own `"shader_params"`/`"shader_textures"`
  * fields (already the same shape `shader_asset.cpp`'s
  * `populate_params()`/`populate_textures()` expect, since both are parsed by

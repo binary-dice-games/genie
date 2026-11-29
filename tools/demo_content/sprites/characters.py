@@ -15,7 +15,6 @@ from pixelkit import Canvas, atlas_dir, clear_dir, frame_name, write_atlas_meta
 ATLAS = "characters"
 SIZE = 64
 FEET = 60
-WORLD_BUDGET = 0.10
 DIRS = ["down", "up", "left", "right"]
 
 
@@ -294,20 +293,18 @@ def save_humanoid_set(out: str, name: str, style: Style, actions: Dict[str, int]
         for d in DIRS:
             for f in range(frames):
                 humanoid(style, d, pose_for(action, f, frames)).save(
-                    out, frame_name(name, f"{action}-{d}", f + 1), depth_budget=WORLD_BUDGET)
+                    out, frame_name(name, f"{action}-{d}", f + 1))
                 count += 1
     for f in range(death_frames):
         fall = min(1.0, (f + 1) / (death_frames * 0.7))
-        humanoid(style, "down", Pose(fall=fall)).save(out, frame_name(name, "death", f + 1),
-                                                      depth_budget=WORLD_BUDGET)
+        humanoid(style, "down", Pose(fall=fall)).save(out, frame_name(name, "death", f + 1))
         count += 1
     if talk:
         for f in range(4):
-            humanoid(style, "down", pose_for("talk", f, 4)).save(out, frame_name(name, "talk", f + 1),
-                                                                 depth_budget=WORLD_BUDGET)
+            humanoid(style, "down", pose_for("talk", f, 4)).save(out, frame_name(name, "talk", f + 1))
             count += 1
     # A still image named after the character (Inspector/Assets preview).
-    humanoid(style, "down", Pose()).save(out, name, depth_budget=WORLD_BUDGET)
+    humanoid(style, "down", Pose()).save(out, name)
     return count + 1
 
 

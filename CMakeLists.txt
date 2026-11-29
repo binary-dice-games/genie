@@ -60,26 +60,6 @@ option(GENIE_SDL3_GL_ES "Run sdl3_gl_renderer on an OpenGL ES 3.0 context instea
 # with LTO and Closure (the `wasm-release` preset turns it on).
 option(GENIE_WASM_RELEASE "Optimize the WebAssembly genie app for size/speed (LTO, Closure)" OFF)
 
-# web_deferred_renderer (spec/07_rendering/DESIGN.md's "`web_deferred_renderer`"
-# section) is genie's own web backend and, like the two SDL3 backends above, one
-# of genie's deferred-rendering-capable renderers -- ON by default. Needs
-# WISH_ENABLE_WEB=ON (wish's own web renderer plumbing -- civetweb_server,
-# draw_protocol -- this backend reuses directly), seeded below since wish's own
-# default is OFF; WISH_ENABLE_AUTOMATION=ON additionally enables this backend's
-# automation (get_tree/screenshot) support, mirroring wish::web_renderer's own
-# automation gating.
-option(GENIE_ENABLE_WEB_DEFERRED "Build the WebGL2 MRT deferred rendering web backend" ON)
-
-# wish's own web renderer defaults OFF (extern/wish/CMakeLists.txt) --
-# genie needs it ON by default now that GENIE_ENABLE_WEB_DEFERRED defaults ON
-# too (web_deferred_renderer reuses wish's civetweb_server/draw_protocol
-# machinery directly, spec/07_rendering/DESIGN.md's "`web_deferred_renderer`"
-# section). A plain `set(... CACHE ...)` here (no FORCE) only seeds the
-# *default* -- an explicit `-DWISH_ENABLE_WEB=OFF` still wins, in which case the
-# FATAL_ERROR check below tells the user to also turn GENIE_ENABLE_WEB_DEFERRED
-# off.
-set(WISH_ENABLE_WEB ON CACHE BOOL "Build wish's web renderer")
-
 # genie's own sdl3_gpu_renderer/sdl3_gl_renderer (below) don't use
 # wish::sdl3_renderer itself (see spec/18_architecture_migration/PLAN.md
 # step 2: wish's forward-only sdl3/web renderers are no longer offered by
@@ -105,14 +85,6 @@ set(WISH_BUILD_TESTS OFF CACHE BOOL "Build the wish tests" FORCE)
 set(WISH_ENABLE_MEDIA OFF CACHE BOOL "Server-side audio playback (miniaudio)" FORCE)
 
 add_subdirectory(extern/wish)
-
-# WISH_ENABLE_WEB is wish's own option (extern/wish/CMakeLists.txt), only
-# defined once add_subdirectory(extern/wish) above has run -- this check
-# must come after that call, unlike GENIE_ENABLE_SDL3_GPU (which has no such
-# cross-project dependency).
-if(GENIE_ENABLE_WEB_DEFERRED AND NOT WISH_ENABLE_WEB)
-  message(FATAL_ERROR "GENIE_ENABLE_WEB_DEFERRED requires WISH_ENABLE_WEB=ON")
-endif()
 
 # miniaudio (spec/10_audio/DESIGN.md): genie's own submodule -- wish has no use
 # for it, so it is vendored directly here rather than through extern/wish,

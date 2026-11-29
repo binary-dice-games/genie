@@ -229,6 +229,14 @@ void register_particle_emitter_component() {
           attr<Description>("Restitution multiplier applied to a particle's reflected velocity on "
                             "collision."),
           attr<Category>("Collision")});
+  proto->addField(
+      "emissive"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Emissive"),
+          attr<Description>("0 = particles are lit by the scene's lights like sprites, 1 = they show "
+                            "their own colour unlit (fire, sparks). Clamped to [0, 1]."),
+          attr<Category>("Rendering")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Emitter Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("particles"), 85));

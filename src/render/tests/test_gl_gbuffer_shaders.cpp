@@ -31,8 +31,6 @@ constexpr named_shader kShaders[] = {
     {"geometry.frag", shaders::kGeometryFragSrc},
     {"lighting.vert", shaders::kLightingVertSrc},
     {"lighting.frag", shaders::kLightingFragSrc},
-    {"particle.vert", shaders::kParticleVertSrc},
-    {"particle.frag", shaders::kParticleFragSrc},
 };
 
 bool have_glslang() {
@@ -48,11 +46,11 @@ bool have_glslang() {
 // ── to_gles300() ──────────────────────────────────────────────────────────────
 
 TEST(GlGbufferShadersTest, Gles300ReplacesOnlyTheVersionLine) {
-  std::string es = shaders::to_gles300(shaders::kParticleFragSrc);
+  std::string es = shaders::to_gles300(shaders::kGeometryFragSrc);
   ASSERT_EQ(es.rfind("#version 300 es\n", 0), 0u);
   EXPECT_NE(es.find("precision highp float;"), std::string::npos);
   EXPECT_EQ(es.find("#version 330 core"), std::string::npos);
-  std::string_view body = shaders::kParticleFragSrc.substr(shaders::kDesktopVersionLine.size());
+  std::string_view body = shaders::kGeometryFragSrc.substr(shaders::kDesktopVersionLine.size());
   EXPECT_EQ(es.substr(es.size() - body.size()), body);
 }
 

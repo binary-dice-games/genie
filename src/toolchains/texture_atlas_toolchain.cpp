@@ -413,9 +413,14 @@ bool texture_atlas_toolchain::process(
     auto parsed = parse_atlas_image_name(stem);
     if (!parsed) {
       error = "texture_atlas toolchain: \"" + entry.path().filename().string() +
-          "\" has no recognizable _color/_albedo/_normal/_depth suffix";
+          "\" has no recognizable _color/_albedo/_normal suffix";
       return false;
     }
+    // Depth maps fed the removed depth buffer
+    // (spec/28_unified_deferred_rendering): legacy *_depth sources are
+    // recognized and skipped, so older asset directories still bake.
+    if (parsed->channel == atlas_channel::Depth)
+      continue;
 
     std::string key = logical_image_key(parsed->base_name, parsed->anim_name, parsed->frame);
     logical_image& img = grouped[key];
@@ -441,7 +446,7 @@ bool texture_atlas_toolchain::process(
   for (auto& [key, img] : grouped)
     images.push_back(std::move(img));
 
-  bool use_normal = false, use_depth = false;
+  bool use_normal = false;
   for (auto& img : images) {
     auto albedo_it = img.channel_files.find(static_cast<int>(atlas_channel::Albedo));
     if (albedo_it == img.channel_files.end()) {
@@ -459,8 +464,6 @@ bool texture_atlas_toolchain::process(
     img.height = h;
     if (img.channel_files.count(static_cast<int>(atlas_channel::Normal)))
       use_normal = true;
-    if (img.channel_files.count(static_cast<int>(atlas_channel::Depth)))
-      use_depth = true;
   }
 
   if (!resolve_pivots(input.meta, images, error))
@@ -509,28 +512,24 @@ bool texture_atlas_toolchain::process(
   size_t page_area = static_cast<size_t>(page_size) * static_cast<size_t>(page_size) * 4;
   std::vector<std::vector<uint8_t>> albedo_pages(static_cast<size_t>(num_pages), std::vector<uint8_t>(page_area, 0));
   // Flat-normal (128,128,255) / zero-depth (0,0,0) defaults match the
-  // renderer's own existing no-normal/no-depth placeholder colors
-  // (deferred_capable_renderer::create_solid_texture() calls in
+  // renderer's own flat-normal placeholder colour
+  // (deferred_capable_renderer::create_solid_texture() in
   // genie_ui_renderer.cpp's render_viewport_deferred()) -- an image with no
-  // normal/depth source correctly falls back to the same appearance at
-  // atlas granularity that a materal with no normal/depth texture at all
-  // already falls back to today.
-  std::vector<std::vector<uint8_t>> normal_pages, depth_pages;
+  // normal source falls back to the same appearance as an atlas with no
+  // normal pages at all.
+  std::vector<std::vector<uint8_t>> normal_pages;
   if (use_normal)
     normal_pages.assign(static_cast<size_t>(num_pages), make_filled_page(page_size, 128, 128, 255, 255));
-  if (use_depth)
-    depth_pages.assign(static_cast<size_t>(num_pages), make_filled_page(page_size, 0, 0, 0, 255));
 
   for (size_t i = 0; i < images.size(); ++i) {
     logical_image& img = images[i];
-    for (int c = 0; c < 3; ++c) {
+    for (int c : {static_cast<int>(atlas_channel::Albedo), static_cast<int>(atlas_channel::Normal)}) {
       auto file_it = img.channel_files.find(c);
       if (file_it == img.channel_files.end())
         continue;
       std::vector<uint8_t>* target = c == static_cast<int>(atlas_channel::Albedo)
           ? &albedo_pages[static_cast<size_t>(page_of[i])]
-          : (c == static_cast<int>(atlas_channel::Normal) ? &normal_pages[static_cast<size_t>(page_of[i])]
-                                                            : &depth_pages[static_cast<size_t>(page_of[i])]);
+          : &normal_pages[static_cast<size_t>(page_of[i])];
       int dw = 0, dh = 0, dcomp = 0;
       unsigned char* pixels = stbi_load(file_it->second.string().c_str(), &dw, &dh, &dcomp, 4);
       if (!pixels) {
@@ -577,8 +576,6 @@ bool texture_atlas_toolchain::process(
     return false;
   if (use_normal && !write_pages(normal_pages, "normal"))
     return false;
-  if (use_depth && !write_pages(depth_pages, "depth"))
-    return false;
 
   // ── Write per-image thumbnails ─────────────────────────────────────────
   constexpr int kThumbSize = 64;
@@ -622,7 +619,7 @@ bool texture_atlas_toolchain::process(
            << "  \"page_size\": " << page_size << ",\n"
            << "  \"filter\": \"" << filter << "\",\n"
            << "  \"channels\": {\"albedo\": " << num_pages << ", \"normal\": " << (use_normal ? num_pages : 0)
-           << ", \"depth\": " << (use_depth ? num_pages : 0) << "},\n"
+           << "},\n"
            << "  \"images\": " << serialize_images(images, page_of, x_of, y_of) << "\n"
            << "}\n";
   std::filesystem::path manifest_out = input.output_dir / (input.output_name + ".atlas");

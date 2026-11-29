@@ -30,7 +30,7 @@ std::string layout_json(const std::string& scene, const std::string& window_path
       "\"game\":{\"type\":\"Window\",\"title\":\"Game\",\"width\":800,\"height\":600,\"flags\":" +
       std::to_string(kPlayerWindowFlags) +
       ",\"children\":{\"view\":{\"type\":\"Viewport\",\"scene\":\"" + scene +
-      "\",\"width\":-1,\"height\":-1,\"render_mode\":\"Deferred\",\"game_view\":true,\"order\":0}}},"
+      "\",\"width\":-1,\"height\":-1,\"game_view\":true,\"order\":0}}},"
       "\"layout\":{\"type\":\"DockLayout\",\"version\":1,\"children\":{"
       "\"root\":{\"type\":\"DockArea\",\"windows\":\"" + window_path + "\",\"focused\":\"" + window_path +
       "\"}}}}}";

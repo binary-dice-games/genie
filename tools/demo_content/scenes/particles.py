@@ -1,6 +1,8 @@
 """Particles demo: campfire fire/embers/smoke, anvil sparks, wind with leaves
 (force field), rain bouncing off rocks (collision), a magic orb pulled by an
-attractor, and explosion bursts (Space). Overwrites scenes/particles.scene."""
+attractor, and explosion bursts (Space). Particles are lit like sprites
+unless "emissive" (fire, embers, sparks, sparkles glow; leaves, rain and smoke
+take the scene's light). Overwrites scenes/particles.scene."""
 import genie_scene as gs
 from genie_scene import K
 
@@ -27,16 +29,16 @@ def build(b: gs.SceneBuilder) -> None:
     fire_y = gs.feet_y("environment", "campfire", 40) + 1
     emitter(b, "Fire", -150, 34, rotation=up, sort_y=fire_y, image="textures/fx.atlas#flame", size=[10.0, 18.0], life=[0.5, 1.0],
             spawn_rate=70.0, max_particles=120, initial_speed=[20.0, 45.0], initial_direction_spread_degrees=40.0,
-            tint_curve=FLAME_TINT)
+            tint_curve=FLAME_TINT, emissive=1.0)
     emitter(b, "Embers", -150, 30, rotation=up, sort_y=fire_y, image="textures/fx.atlas#ember", size=[2.0, 4.0], life=[1.0, 2.0],
-            spawn_rate=12.0, initial_speed=[30.0, 70.0], initial_direction_spread_degrees=70.0)
+            spawn_rate=12.0, initial_speed=[30.0, 70.0], initial_direction_spread_degrees=70.0, emissive=1.0)
     emitter(b, "Smoke", -150, 10, rotation=up, sort_y=fire_y, image="textures/fx.atlas#smoke-2", size=[10.0, 24.0], life=[1.5, 3.0],
             spawn_rate=8.0, initial_speed=[10.0, 25.0], initial_direction_spread_degrees=30.0, tint_curve=SMOKE_TINT)
     b.light("FireLight", -150, 20, depth=45, color=(1.0, 0.6, 0.3), intensity=1.4, range=200)
     # Anvil sparks (a fast, narrow fountain).
     b.image("Anvil", "environment", "rock-small", 150, 60)
     emitter(b, "Sparks", 150, 50, rotation=up, sort_y=gs.feet_y("environment", "rock-small", 60) + 1, image="textures/fx.atlas#spark", size=[4.0, 7.0], life=[0.3, 0.7],
-            spawn_rate=60.0, initial_speed=[80.0, 160.0], initial_direction_spread_degrees=80.0)
+            spawn_rate=60.0, initial_speed=[80.0, 160.0], initial_direction_spread_degrees=80.0, emissive=1.0)
     # Wind and leaves across the top of the scene.
     wind = b.obj("Wind", 0, -120, 0.5)
     b.component(wind, "ParticleForceFieldComponent", direction=[1.0, 0.2], strength=40.0, turbulence=25.0)
@@ -56,7 +58,7 @@ def build(b: gs.SceneBuilder) -> None:
     b.component(orb, "ParticleAttractorComponent", shape=K("Point"), strength=140.0, falloff_radius=110.0)
     emitter(b, "Sparkles", 0, 70, image="textures/fx.atlas#orb", size=[3.0, 6.0], life=[1.5, 2.5], spawn_rate=30.0,
             initial_speed=[40.0, 70.0], initial_direction_spread_degrees=360.0,
-            tint_min=[0.5, 0.8, 1.0, 1.0], tint_max=[1.0, 1.0, 1.0, 1.0])
+            tint_min=[0.5, 0.8, 1.0, 1.0], tint_max=[1.0, 1.0, 1.0, 1.0], emissive=1.0)
     gs.hero(b, -40, 140)
     ctl = b.obj("BurstController", 0, 0, 0.5)
     b.script(ctl, "scripts/demos/burst.py")

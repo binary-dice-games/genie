@@ -203,12 +203,11 @@ predicates on one cv.
 Registered as `"shader"`. Requires a `"fragment"` source role (GLSL source,
 compiled via `glslc -fshader-stage=fragment ... -o <output_name>.frag.spv`
 — `std::system()`, quoted arguments, checked for a nonzero exit code or a
-missing/empty output file); an optional `"fragment_es300"` role
-(hand-authored GLSL ES 300 source for `web_deferred_renderer`) is copied
-through verbatim — genie never compiles that stage itself, at any point.
+missing/empty output file); other roles are ignored (a
+`"fragment_es300"` role fed the removed `web_deferred_renderer`).
 Writes `<output_name>.shader.json` in precisely the shape
 `shader_asset::load_contents()` expects (`"fragment_spv"`/
-`"fragment_es300"`/`"params"`/`"textures"`, the last two copied straight
+`"params"`/`"textures"`, the last two copied straight
 from the `.meta`'s own `"shader_params"`/`"shader_textures"` — both already
 the same field shape `shader_asset.cpp`'s `populate_params()`/
 `populate_textures()` parse, since both are produced by the same generic
@@ -261,7 +260,8 @@ for this toolchain.
 **Naming convention.** Each source file is named
 `<base>_<channel>[_<anim>_<frame>]`, where `channel` is the first token
 matching `{color, albedo, normal, depth}` (`color`/`albedo` are the same
-channel) scanning left to right — e.g. `chair_color.png`,
+channel; `depth` sources are recognized and skipped since
+spec/28_unified_deferred_rendering removed depth maps) scanning left to right — e.g. `chair_color.png`,
 `chair_normal.png`, `enemy_color_attack_01.png`. `parse_atlas_image_name()`
 is a small, independently unit-tested pure function; every source file
 sharing a `(base, anim, frame)` tuple is one **logical image**, and only its
@@ -288,7 +288,7 @@ macro once, linked `PRIVATE` into `genie_toolchains`. `stbrp_pack_rects()`
 packs every logical image's pixel size (from its albedo file) largest-first,
 opening additional `page_size × page_size` pages as needed. **The same
 packed rect is reused for every channel of a logical image** — this is what
-makes albedo/normal/depth UV-identical per material, and is the actual
+makes albedo/normal UV-identical per material, and is the actual
 point of packing against albedo sizes once rather than per-channel: a
 channel image whose own pixel dimensions don't match its logical image's
 albedo size is resampled into that rect via `stbir_resize_uint8_linear()`
@@ -298,7 +298,7 @@ would block it). A channel with no contributing image anywhere in the atlas
 gets no page file at all.
 
 Outputs, all `.gitignore`d like the shader toolchain's `.spv`s:
-`<name>.albedo.<n>.png`/`.normal.<n>.png`/`.depth.<n>.png` (packed pages),
+`<name>.albedo.<n>.png`/`.normal.<n>.png` (packed pages),
 `<name>.thumbnails/<image>.png` (a small downscaled crop per logical image,
 so an asset browser never has to sample a sub-rect out of a shared page for
 a preview), and `<name>.atlas` — hand-written JSON (not routed through
@@ -309,7 +309,7 @@ into the file format):
 ```json
 {
   "page_size": 4096,
-  "channels": { "albedo": 1, "normal": 1, "depth": 0 },
+  "channels": { "albedo": 1, "normal": 1 },
   "images": {
     "chair": { "page": 0, "x": 0, "y": 0, "w": 128, "h": 128 }
   }

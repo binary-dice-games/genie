@@ -53,16 +53,6 @@ void register_viewport() {
           attr<Description>("Render through the scene's active CameraComponent (position, size, background, "
                             "post-processing) and hide all editor overlays: the in-game view."),
           attr<Category>("Camera")});
-  proto->addField(
-      "render_mode"_rkey,
-      field{
-          "Deferred"_key,
-          attr<DisplayName>("Render Mode"),
-          attr<Description>("\"Deferred\" (default, G-buffer + lighting pass, requires a renderer "
-                            "implementing genie::deferred_capable_renderer -- see "
-                            "spec/07_rendering/DESIGN.md's \"Deferred pipeline\" section) or "
-                            "\"Forward\" (classic textured-quad draw list)."),
-          attr<Category>("Rendering")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Viewport"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Renders a scene into the UI tree."));
   dynamic::addClass(

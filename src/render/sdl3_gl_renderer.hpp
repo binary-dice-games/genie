@@ -166,7 +166,6 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     int height = 0;
     GLuint fbo = 0;
     std::vector<GLuint> color_textures;
-    GLuint depth_texture = 0;
   };
   struct compiled_pipeline {
     GLuint program = 0;
@@ -176,8 +175,6 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     uint32_t vertex_stride = 0;
     std::vector<GLint> sampler_locations;
     GLuint uniform_block_index = GL_INVALID_INDEX;
-    bool depth_test = false;
-    bool depth_write = false;
     bool blend_enabled = false;
   };
   /// @brief Mirrors `sdl3_gpu_renderer::FontKey` -- (path, size) cache key.
@@ -234,8 +231,6 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     PFNGLUNIFORMBLOCKBINDINGPROC UniformBlockBinding = nullptr;
     PFNGLACTIVETEXTUREPROC ActiveTexture = nullptr;
     PFNGLBLENDFUNCSEPARATEPROC BlendFuncSeparate = nullptr;
-    // GLES has only the float overload of glClearDepth.
-    PFNGLCLEARDEPTHFPROC ClearDepthf = nullptr;
   };
 
   void load_gl_functions();
@@ -257,7 +252,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   bool vsync_ = false;
   gl_functions gl_;
 
-  // Keyed by a content hash of (width, height, color_count, depth_stencil),
+  // Keyed by a content hash of (width, height, color_count),
   // mirroring sdl3_gpu_renderer's target_groups_ cache -- repeated
   // begin_gpu_pass() calls with the same shape/size reuse the same FBO
   // across frames (recreated only on an actual size/shape change).

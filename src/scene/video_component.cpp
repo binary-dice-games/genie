@@ -120,11 +120,11 @@ void register_video_component() {
           "None"_key,
           attr<DisplayName>("Channel Layout"),
           attr<Description>("How the decoded frame is split into a grid of cells feeding the "
-                            "material system's albedo/alpha/normal/depth channels: \"None\" (1x1, "
+                            "material system's albedo/alpha/normal channels: \"None\" (1x1, "
                             "opaque color only), \"SideBySideRightIsMask\" (1x2, left color/right "
                             "alpha mask), \"StackedBottomIsMask\" (1x2, top color/bottom alpha "
                             "mask), or \"Grid2x2\" (2x2: top-left color, top-right alpha mask, "
-                            "bottom-left normal map, bottom-right depth). Most video codecs carry "
+                            "bottom-left normal map, bottom-right unused). Most video codecs carry "
                             "none of these channels natively, so this packed convention is how "
                             "they're authored for video."),
           attr<Category>("Content")});

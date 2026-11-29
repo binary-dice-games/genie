@@ -18,7 +18,7 @@
 
 namespace bdg::genie {
 
-/// @brief Opaque handle to a bound set of color (+ optional depth-stencil)
+/// @brief Opaque handle to a bound set of color
 ///        attachments returned by `begin_gpu_pass()`.
 using gpu_target_group = void*;
 
@@ -31,11 +31,10 @@ using gpu_pipeline_id = void*;
 ///        same way `gpu_target_group` is distinct from it -- see
 ///        `dynamic_texture_handle()`'s bridging role, mirroring
 ///        `gpu_target_texture()`'s. A plain `ImTextureID` doesn't work here:
-///        `sdl3_gpu_renderer`'s `ImTextureID` is pointer-stable from the
-///        moment a texture is created, but `web_deferred_renderer`'s isn't
-///        assigned until the *next* `end_frame()`'s texture walk resolves
-///        it -- a texture that's updated every frame from the moment it's
-///        created needs a handle stable before that first resolution.
+///        a backend may only assign a texture's `ImTextureID` once
+///        it is first uploaded, while a texture updated every frame from
+///        the moment it is created needs a handle that is stable before
+///        that.
 using gpu_dynamic_texture = void*;
 
 /// @brief One vertex attribute's shape within a `gpu_pipeline_desc`'s vertex
@@ -51,20 +50,13 @@ struct gpu_shader_desc {
   /// SPIR-V, for `sdl3_gpu_renderer` (spec/07_rendering/DESIGN.md's "Shaders"
   /// section).
   std::vector<uint8_t> bytecode;
-  /// GLSL ES 300 source, for `web_deferred_renderer`
-  /// (spec/07_rendering/DESIGN.md's "`web_deferred_renderer`" section). Empty
-  /// for a backend that doesn't need it (e.g. `sdl3_gpu_renderer` reads only
-  /// `bytecode`). A caller building one `gpu_pipeline_desc` for use across
-  /// multiple backends -- see
-  /// `geometry_pipeline_desc()`/`lighting_pipeline_desc()` in
-  /// genie_ui_renderer.cpp -- populates whichever of
-  /// `bytecode`/`glsl_es300_source`/`glsl_desktop_source` each enabled backend
-  /// needs; each backend's `create_gpu_pipeline()` reads only its own field.
-  std::string glsl_es300_source;
   /// Desktop GLSL (`#version 330 core`) source, for `sdl3_gl_renderer`
-  /// (spec/07_rendering/DESIGN.md's "`sdl3_gl_renderer`" section). Empty for a
-  /// backend that doesn't need it. See `glsl_es300_source`'s doc comment above
-  /// for the shared multi-backend population pattern.
+  /// (spec/07_rendering/DESIGN.md's "`sdl3_gl_renderer`" section), which
+  /// rewrites it to GLSL ES 3.00 for its GLES profile. A caller building one
+  /// `gpu_pipeline_desc` for both backends (`geometry_pipeline_desc()`/
+  /// `lighting_pipeline_desc()` in genie_ui_renderer.cpp) populates both
+  /// `bytecode` and this; each backend's `create_gpu_pipeline()` reads only
+  /// its own field.
   std::string glsl_desktop_source;
   std::string entry_point = "main";
   uint32_t sampler_count = 0;        ///< Bound textures this stage reads.
@@ -79,41 +71,23 @@ struct gpu_pipeline_desc {
   std::vector<gpu_vertex_attr> vertex_layout;
   uint32_t vertex_stride = 0;
   int color_target_count = 1;
-  bool depth_test = false;
-  bool depth_write = false;
-  /// Standard alpha blending (src_alpha, one_minus_src_alpha, add) on every
-  /// color target -- milestone (f)'s particle pass is the only caller that
-  /// sets this today. Also doubles as `web_deferred_renderer`'s
-  /// `pipeline_kind::particle` discriminator, since `color_target_count`
-  /// alone can't tell a particle pipeline apart from the lighting one (both
-  /// use 1 color target) -- see that file's `create_gpu_pipeline()`.
+  /// "Over" blending with the same state on every color target: colour
+  /// `src * src_alpha + dst * (1 - src_alpha)`, alpha
+  /// `src_alpha + dst_alpha * (1 - src_alpha)` (coverage). Set by the
+  /// geometry pass (both G-buffer targets). One state
+  /// for all targets because GLES 3.0 has no per-target blend functions.
+  /// There is no depth test or depth attachment at all: overlap is decided
+  /// by draw order (spec/28_unified_deferred_rendering/DESIGN.md 3.3).
   bool blend_enabled = false;
 };
 
 /// @brief Describes the render targets a `begin_gpu_pass()` call should
 ///        bind: @p color_count simultaneous color attachments, all
-///        @p width x @p height, plus an optional depth-stencil attachment.
+///        @p width x @p height. No depth attachment.
 struct gpu_pass_desc {
   int width = 0;
   int height = 0;
   int color_count = 1;
-  bool depth_stencil = false;
-  /// LOAD instead of CLEAR this pass's own color attachment(s) -- needed so
-  /// milestone (f)'s particle pass composites onto, rather than erases, a
-  /// prior pass's already-written result (the lit-result target, in
-  /// particular). Not hashed into either backend's pass/group cache key, by
-  /// design: a particle pass and the lit-result pass request the identical
-  /// shape (`color_count`/`depth_stencil`/dimensions), so they intentionally
-  /// resolve to the *same* cached target group.
-  bool load_existing_color = false;
-  /// If set, depth-test against *this other* group's already-populated
-  /// depth-stencil attachment instead of this pass's own (which is absent
-  /// when `depth_stencil` is false, as it is for the particle pass) -- lets
-  /// the particle pass occlude against the opaque G-buffer pass's depth
-  /// without that pass's color/normal targets being touched. Must be a
-  /// `gpu_target_group` returned by an earlier `begin_gpu_pass()` call in
-  /// the same frame whose `depth_stencil` was true.
-  gpu_target_group depth_source = nullptr;
 };
 
 /**
@@ -122,13 +96,11 @@ struct gpu_pass_desc {
  *
  * `render_viewport_deferred()` (`genie_ui_renderer.cpp`) `dynamic_cast`s the
  * `wish::imgui_renderer&` it's given to this interface and treats a null
- * result as "this backend can't do deferred rendering" -- the same
- * safe-no-op contract the forward path already has for a headless
- * renderer.
+ * result as "this backend can't do deferred rendering" -- a
+ * safe no-op.
  *
- * This is genie's own extension seam for a future web/WebGPU deferred
- * backend: that backend would implement this same interface alongside
- * `wish::web_renderer`, with no change to this file or to wish. Nothing here
+ * This is genie's own extension seam for a renderer backend: a new backend
+ * implements this same interface, with no change to wish. Nothing here
  * knows about "albedo," "normal," or "light" -- only "N color attachments,"
  * "a compiled pipeline for these bytes/layout," "draw this vertex data." All
  * scene-specific meaning lives entirely in genie's `render_viewport_deferred()`.
@@ -186,8 +158,8 @@ class deferred_capable_renderer {
 
   /// @brief Returns a cached 1x1 solid-color texture for color
   ///        @p r/@p g/@p b/@p a (each 0-255), creating it on first request.
-  ///        Used for the geometry pass's placeholder normal/depth textures
-  ///        when a material doesn't set `"normal_texture"`/`"depth_texture"`
+  ///        Used for the geometry pass's placeholder normal texture when an
+  ///        atlas has no normal pages
   ///        -- deliberately a raw-pixel primitive rather than a file-path
   ///        load like `get_or_load_texture()`, so genie's engine-level
   ///        fallback doesn't depend on a placeholder asset file being

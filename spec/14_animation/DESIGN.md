@@ -109,7 +109,7 @@ scene per frame by `update_session()` (`src/imgui/genie_ui_renderer.cpp`),
 *before* any `Viewport` draws that frame: the current frame
 (`current_frame_image_name()`) is read back the very same frame it's
 computed, so it must already be current by the time
-`render_viewport_forward()`/`render_viewport_deferred()`'s quad-drawing walk
+`render_viewport_deferred()`'s quad-drawing walk
 runs, not one frame later. `current_frame_image_name()` is also exposed as a
 bison method (spec/18_architecture_migration/PLAN.md step 7's public-API-surface audit).
 
@@ -125,26 +125,24 @@ instead — see `spec/09_editor/DESIGN.md` for the full mechanism.
 
 ## Rendering integration & scope
 
-Both render paths' per-cell texture resolution check for an
+The geometry pass's per-cell texture resolution checks for an
 `AnimatedMeshComponent` (after any higher-precedence image-producing
 component — see each render-order note in `spec/07_rendering/DESIGN.md`) before
 falling back to the `MaterialComponent` path: if present, the quad's albedo
 texture/UV comes from `resolve_animated_mesh_image()` (mirrors
 `resolve_material_image()`'s shape — resolves the component's own atlas,
 looks up `animation_manager::current_frame_image_name()`'s frame by name)
-instead, and forward-path tint comes from the component's own
-`"color"` field. Click-to-select picking gets the identical
+instead, and the quad's tint comes from the component's own `"color"`
+field. Click-to-select picking gets the identical
 resolution-order change, so picking always samples whatever frame is
 actually on screen.
 
 An animated mesh has **no material/shader-system integration**: the deferred
 path's per-cell shader resolution only ever runs when a `MaterialComponent`
 resolved the quad's image — an `AnimatedMeshComponent` always renders through
-the fixed 3-texture geometry pipeline, with placeholder flat-normal/zero-depth
-channels (an atlas image has no per-frame normal/depth channel of its own).
-This also means, like every other non-materialed object, an animated mesh's
-tint isn't applied in the deferred path's fixed pipeline — only the forward
-path's per-vertex tint uses it.
+the fixed geometry pipeline with the flat-normal placeholder (an atlas
+image has no per-frame normal channel of its own). Its `"color"` tint and
+`"emissive"` ride in the geometry vertex like a material's.
 
 ## See also
 

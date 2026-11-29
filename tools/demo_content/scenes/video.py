@@ -6,7 +6,7 @@ from genie_scene import K
 
 
 def build(b: gs.SceneBuilder) -> None:
-    gs.demo_frame(b, "Video", "A Grid2x2 video: colour, mask, normal and depth   WASD: walk   Esc: hub",
+    gs.demo_frame(b, "Video", "A Grid2x2 video: colour, mask and normal   WASD: walk   Esc: hub",
                   music="", daylight=False)
     for i, x in enumerate((-512, 0, 512)):
         b.image(f"Ground{i}", "terrain", "chunk-dungeon" if i == 1 else "chunk-forest", x, 0,

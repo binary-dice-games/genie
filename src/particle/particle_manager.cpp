@@ -333,7 +333,7 @@ void particle_manager::for_each_live_particle(
   if (it == tracks_.end())
     return;
   for (const live_particle& p : it->second.particles)
-    fn(particle_draw_info{p.position, p.size, p.display_tint, p.sprite_frame_name});
+    fn(particle_draw_info{p.position, p.size, p.display_tint, p.sprite_frame_name, p.age});
 }
 
 std::size_t particle_manager::debug_live_particle_count(key_t emitter_object_id) const {

@@ -23,12 +23,12 @@ namespace bdg::genie {
  *  - `"image"` (`std::string`, default `""`) -- a `"<atlas path>#<image
  *    name>"` reference (`atlas_asset.hpp`'s `split_atlas_reference()`),
  *    naming one logical image inside a texture atlas. Every present channel
- *    of that image (albedo always; normal/depth only if the atlas has them)
- *    shares this one reference -- there is no separate normal/depth
- *    reference field, unlike before this material system's atlas refactor:
- *    an atlas image's normal/depth variants (if any) always live at the
- *    same UV rect as its albedo, on their own channel pages, so one name
- *    resolves all three. A name, not a `dynamic_ptr`, for the same reason
+ *    of that image (albedo always; normal only if the atlas has it) shares
+ *    this one reference -- there is no separate normal reference field:
+ *    an atlas image's normal variant (if any) always lives at the same UV
+ *    rect as its albedo, on its own channel page, so one name resolves
+ *    both. (There are no depth maps since
+ *    spec/28_unified_deferred_rendering.) A name, not a `dynamic_ptr`, for the same reason
  *    `material_component::"material_name"` is (spec/04_scene_graph/DESIGN.md's
  *    "Referencing assets from the scene tree" section) -- two materials
  *    referencing "the same atlas image" share the *atlas asset's* one cached
@@ -53,8 +53,8 @@ namespace bdg::genie {
  *    declares, named after the slot, tagged `attr<ShaderParam>()`.
  *  - `"shader_textures"` (`dynamic_ptr` to an anonymous `dynamic`) -- one
  *    `dynamic_ptr` field per additional `shader_texture_desc` the current
- *    shader declares (beyond this material's own fixed `"texture"`/
- *    `"normal_texture"`/`"depth_texture"`, always sampled first), named
+ *    shader declares (beyond the image's fixed albedo/normal textures,
+ *    always sampled first), named
  *    after the slot, tagged `attr<ShaderTexture>()`.
  */
 class material_asset : public asset {

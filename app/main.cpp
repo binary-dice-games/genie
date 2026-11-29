@@ -18,7 +18,6 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
-#include "src/render/web_deferred_renderer.hpp"
 #include "src/server/genie_server.hpp"
 #include "src/server/project.hpp"
 
@@ -85,13 +84,6 @@ renderer_pair make_renderer(const app::app_options& o, const std::string& title)
 #ifdef GENIE_SDL3_GL_ENABLED
     auto r = std::make_unique<genie::sdl3_gl_renderer>(title.c_str(), o.width, o.height, o.font_size, render_fns);
     r->set_window_options(o.fullscreen, o.vsync);
-    out.gpu = r.get();
-    out.renderer = std::move(r);
-    return out;
-#endif
-  } else if (o.renderer == "web_deferred") {
-#ifdef GENIE_WEB_DEFERRED_ENABLED
-    auto r = std::make_unique<genie::web_deferred_renderer>(o.web_bind, o.web_port, o.font_size, render_fns);
     out.gpu = r.get();
     out.renderer = std::move(r);
     return out;
@@ -269,8 +261,6 @@ int run(int argc, char** argv) {
 #endif
 
   const app::app_options& o = p.options;
-  if (o.renderer == "web_deferred")
-    std::cout << "[genie] open http://" << o.web_bind << ':' << o.web_port << " in a browser" << std::endl;
 
   // ── Server half: renderer + engine state on the project's files ──
   auto rp = make_renderer(o, p.title);

@@ -3,11 +3,9 @@
 // sdl3_gl_renderer tests (spec/07_rendering/DESIGN.md's "`sdl3_gl_renderer`"
 // section).
 //
-// Unlike web_deferred_renderer's tests (test_web_deferred_renderer.cpp),
-// there is no context-free unit-test tier available here: every
+// There is no context-free unit-test tier available here: every
 // deferred_capable_renderer method on this backend makes real OpenGL calls
-// against a current GL context, not the pure caching/id-encoding logic
-// web_deferred_renderer's methods reduce to with no live server attached.
+// against a current GL context.
 // sdl3_gpu_renderer has the identical problem and has zero existing tests
 // for the same reason -- this repo has no established context-dependent
 // renderer-backend test pattern yet.
@@ -52,6 +50,133 @@ TEST(Sdl3GlRendererLifecycleTest, PollEvents_DoesNotThrowWithNoWindowEvents) {
 
   EXPECT_NO_THROW(renderer.poll_events());
   EXPECT_FALSE(renderer.should_quit());
+  renderer.teardown();
+}
+
+// ── No depth buffer (spec/28_unified_deferred_rendering step 4) ─────────────
+
+TEST(Sdl3GlRendererLifecycleTest, GeometryPassHasNoDepthAttachmentOrDepthTest) {
+  genie::sdl3_gl_renderer renderer{"sdl3_gl_renderer test", 320, 240, 16};
+  try {
+    renderer.setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+  }
+  auto get_attachment = reinterpret_cast<PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC>(
+      SDL_GL_GetProcAddress("glGetFramebufferAttachmentParameteriv"));
+  ASSERT_NE(get_attachment, nullptr);
+
+  renderer.begin_frame();
+  renderer.begin_gpu_pass(genie::gpu_pass_desc{64, 64, /*color_count=*/2});
+  GLint depth_type = -1;
+  get_attachment(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &depth_type);
+  EXPECT_EQ(depth_type, GL_NONE);
+  GLint color1_type = -1;
+  get_attachment(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &color1_type);
+  EXPECT_EQ(color1_type, GL_TEXTURE);
+
+  // Any pipeline draws with the depth test off.
+  genie::gpu_pipeline_desc desc;
+  desc.vertex_shader.glsl_desktop_source = R"GLSL(#version 330 core
+layout(location = 0) in vec2 in_position;
+void main() { gl_Position = vec4(in_position, 0.0, 1.0); }
+)GLSL";
+  desc.fragment_shader.glsl_desktop_source = R"GLSL(#version 330 core
+layout(location = 0) out vec4 out_a;
+layout(location = 1) out vec4 out_b;
+void main() { out_a = vec4(1.0); out_b = vec4(1.0); }
+)GLSL";
+  desc.vertex_layout = {{genie::gpu_vertex_attr::format::float2, 0}};
+  desc.vertex_stride = 2 * sizeof(float);
+  desc.color_target_count = 2;
+  genie::gpu_pipeline_id pipeline = nullptr;
+  try {
+    pipeline = renderer.create_gpu_pipeline(desc);
+  } catch (const std::exception& e) {
+    renderer.end_gpu_pass();
+    renderer.end_frame();
+    renderer.teardown();
+    GTEST_SKIP() << "GLSL 3.30 unavailable (GLES profile?): " << e.what();
+  }
+  const float verts[] = {-1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f};
+  const uint16_t indices[] = {0, 1, 2};
+  glEnable(GL_DEPTH_TEST); // stale state a previous draw might have left
+  renderer.draw_gpu(pipeline, verts, 3, indices, 3, {});
+  EXPECT_EQ(glIsEnabled(GL_DEPTH_TEST), GL_FALSE);
+  renderer.end_gpu_pass();
+  renderer.end_frame();
+  renderer.teardown();
+}
+
+// ── G-buffer blending (spec/28_unified_deferred_rendering step 5) ──────────
+
+TEST(Sdl3GlRendererLifecycleTest, GeometryBlendIsSeparateColorAndAlpha) {
+  // Both targets blend colour by (src_alpha, 1 - src_alpha) and alpha by
+  // (1, 1 - src_alpha): over a cleared target that leaves coverage-weighted
+  // colour and the "over" coverage, on every MRT attachment.
+  genie::sdl3_gl_renderer renderer{"sdl3_gl_renderer test", 320, 240, 16};
+  try {
+    renderer.setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+  }
+  using read_buffer_fn = void (*)(GLenum);
+  using read_pixels_fn = void (*)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*);
+  auto read_buffer = reinterpret_cast<read_buffer_fn>(SDL_GL_GetProcAddress("glReadBuffer"));
+  auto read_pixels = reinterpret_cast<read_pixels_fn>(SDL_GL_GetProcAddress("glReadPixels"));
+  ASSERT_NE(read_buffer, nullptr);
+  ASSERT_NE(read_pixels, nullptr);
+
+  renderer.begin_frame();
+  renderer.begin_gpu_pass(genie::gpu_pass_desc{8, 8, /*color_count=*/2});
+  genie::gpu_pipeline_desc desc;
+  desc.vertex_shader.glsl_desktop_source = R"GLSL(#version 330 core
+layout(location = 0) in vec2 in_position;
+layout(location = 1) in vec4 in_color;
+out vec4 v_color;
+void main() { v_color = in_color; gl_Position = vec4(in_position, 0.0, 1.0); }
+)GLSL";
+  desc.fragment_shader.glsl_desktop_source = R"GLSL(#version 330 core
+in vec4 v_color;
+layout(location = 0) out vec4 out_a;
+layout(location = 1) out vec4 out_b;
+void main() { out_a = v_color; out_b = v_color; }
+)GLSL";
+  desc.vertex_layout = {{genie::gpu_vertex_attr::format::float2, 0},
+      {genie::gpu_vertex_attr::format::float4, 2 * sizeof(float)}};
+  desc.vertex_stride = 6 * sizeof(float);
+  desc.color_target_count = 2;
+  desc.blend_enabled = true;
+  genie::gpu_pipeline_id pipeline = nullptr;
+  try {
+    pipeline = renderer.create_gpu_pipeline(desc);
+  } catch (const std::exception& e) {
+    renderer.end_gpu_pass();
+    renderer.end_frame();
+    renderer.teardown();
+    GTEST_SKIP() << "GLSL 3.30 unavailable (GLES profile?): " << e.what();
+  }
+  // Opaque red over the left half, then 50% green over everything.
+  const float red[] = {-1, -1, 1, 0, 0, 1, 0, -1, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1, -1, 1, 1, 0, 0, 1};
+  const float green[] = {-1, -1, 0, 1, 0, 0.5f, 1, -1, 0, 1, 0, 0.5f, 1, 1, 0, 1, 0, 0.5f, -1, 1, 0, 1, 0, 0.5f};
+  const uint16_t quad[] = {0, 1, 2, 0, 2, 3};
+  renderer.draw_gpu(pipeline, red, 4, quad, 6, {});
+  renderer.draw_gpu(pipeline, green, 4, quad, 6, {});
+
+  for (GLenum attachment : {GLenum(GL_COLOR_ATTACHMENT0), GLenum(GL_COLOR_ATTACHMENT1)}) {
+    read_buffer(attachment);
+    uint8_t left[4] = {}, right[4] = {};
+    read_pixels(1, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, left);
+    read_pixels(6, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, right);
+    EXPECT_NEAR(left[0], 128, 2);  // red * (1 - 0.5)
+    EXPECT_NEAR(left[1], 128, 2);  // green * 0.5
+    EXPECT_NEAR(left[3], 255, 2);  // 0.5 + 1 * (1 - 0.5)
+    EXPECT_NEAR(right[0], 0, 2);
+    EXPECT_NEAR(right[1], 128, 2); // coverage-weighted green
+    EXPECT_NEAR(right[3], 128, 2); // coverage 0.5
+  }
+  renderer.end_gpu_pass();
+  renderer.end_frame();
   renderer.teardown();
 }
 

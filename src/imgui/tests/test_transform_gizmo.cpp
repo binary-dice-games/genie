@@ -1,13 +1,10 @@
 // MIT License © 2026 Binary Dice Games
 //
 // Transform gizmo tests (iteration 3, spec/09_editor/DESIGN.md): drives
-// render_viewport_forward() across several simulated ImGui frames with a
+// render_viewport() across several simulated ImGui frames with a
 // real ImGuiIO mouse state (click/drag/release), the same technique
 // test_genie_ui_renderer.cpp uses for a single frame -- exercising the
-// gizmo's hit-testing, live drag math, and undo-commit end-to-end. Kept in
-// its own file with its own small mock renderer (mirrors
-// test_genie_ui_renderer_deferred.cpp's "decoupled test doubles" rationale)
-// rather than extending test_genie_ui_renderer.cpp's suite.
+// gizmo's hit-testing, live drag math, and undo-commit end-to-end.
 #ifndef _USE_MATH_DEFINES
 #define _USE_MATH_DEFINES // M_PI on MSVC
 #endif
@@ -20,6 +17,7 @@
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
@@ -54,19 +52,9 @@ namespace test = bdg::genie::test;
 
 namespace {
 
-// A minimal test seam: the gizmo overlay never touches begin_render_target()/
-// flush_draw_list() (it draws via ImGui::GetWindowDrawList() directly), so
-// this only needs to report offscreen-render-target support via a non-null
-// fake handle -- unlike test_genie_ui_renderer.cpp's mock_scene_renderer, it
-// doesn't need to capture the scene draw list at all.
-class mock_scene_renderer : public wish::imgui_renderer {
- public:
-  ImTextureID begin_render_target(int, int) override {
-    return ImTextureID{0xBEEF};
-  }
-  void end_render_target() override {}
-  void flush_draw_list(ImDrawList&, int, int) override {}
-};
+// The gizmo overlay draws via ImGui::GetWindowDrawList() after the
+// Viewport's composite, so any deferred-capable renderer will do.
+using mock_scene_renderer = bdg::genie::test::mock_deferred_renderer;
 
 class GizmoTest : public test::GenieSessionTest {
  protected:
@@ -111,13 +99,6 @@ class GizmoTest : public test::GenieSessionTest {
     (*vp_)["height"_key] = int32_t{200};
     (*vp_)["camera_zoom"_key] = 1.0f;
     (*vp_)["scene"_key] = std::string{"GizmoScene"};
-    // mock_scene_renderer above doesn't implement deferred_capable_renderer,
-    // so it must be driven via the forward path explicitly now that
-    // "render_mode" defaults to "Deferred"_key
-    // (spec/18_architecture_migration/PLAN.md step 2) -- a Deferred viewport
-    // rendered by a non-deferred-capable renderer is a safe no-op, which would
-    // silently break this file's gizmo hit-testing.
-    (*vp_)["render_mode"_key] = "Forward"_key;
   }
 
   void TearDown() override {

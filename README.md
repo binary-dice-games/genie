@@ -19,11 +19,10 @@ pipeline that draws textured quads via the active renderer. `genie::server`
 extends its wish counterpart with genie's own session-scoped
 services (`asset_manager`, `scene_manager`, `event_manager`, ...).
 
-Iteration 2 adds an optional **deferred rendering** pipeline for the SDL3
-platform (`--renderer sdl3_gpu`, `GENIE_ENABLE_SDL3_GPU`): a `light_component`,
-per-material normal/depth textures, and a `pose_component` depth field feed a
-G-buffer geometry pass + lighting pass combo instead of the default forward
-draw. See [spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md).
+Iteration 2 adds **deferred rendering** for the SDL3 platform
+(`--renderer sdl3_gpu`, `GENIE_ENABLE_SDL3_GPU`): `light_component`s and
+per-material normal maps feed a G-buffer geometry pass + lighting pass --
+genie's only pipeline today. See [spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md).
 
 Iteration 3 builds a Unity/Godot-style **editor** (`src/editor/`): a
 Hierarchy window to visualize a scene's layer/object tree, select nodes,
@@ -46,8 +45,8 @@ a new generic drag-and-drop primitive added to the `wish` UI framework.
 
 Iteration 5 adds **text rendering**: a `font_asset` (a TTF/OTF file plus a
 base pixel size) and a `text_component` (a box, a string, a tint, and a
-font reference) render via Dear ImGui's own font atlas, drawn by one shared
-overlay pass used by *both* the forward and deferred render paths -- see
+font reference) render via Dear ImGui's own font atlas, drawn by one
+overlay pass after the lit composite -- see
 [spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md) ("Text overlay").
 
 Iteration 6 closes two of the editor's original non-goals: **reparenting
@@ -70,8 +69,7 @@ per-session `audio_manager` alongside `scene_manager`/
 `asset_manager`/`event_manager` that mixes every `audio_source` relative to
 the scene's `audio_listener` (distance attenuation, stereo panning) and
 drives an independent music-playback path with crossfade control
-(`play_music`/`crossfade_to`/`stop_music`). Scoped to the `sdl3_gpu`
-renderer backend; `--renderer web_deferred` is a safe no-op. See
+(`play_music`/`crossfade_to`/`stop_music`). See
 [spec/10_audio/DESIGN.md](spec/10_audio/DESIGN.md).
 
 Iteration 8 adds **physics/collision** built on
@@ -85,7 +83,9 @@ through `event_manager` so collisions are a
 script-visible feature, not just an internal solver detail. See
 [spec/11_physics/DESIGN.md](spec/11_physics/DESIGN.md).
 
-Iteration 9 adds `web_deferred_renderer`: a WebGL2
+Iteration 9 adds `web_deferred_renderer` (removed again by
+[spec 28](spec/28_unified_deferred_rendering/DESIGN.md); the browser build
+now runs `sdl3_gl`): a WebGL2
 multi-render-target backend bringing deferred rendering to the browser
 (`--renderer web_deferred`, `GENIE_ENABLE_WEB_DEFERRED`), alongside the
 existing SDL3 one (`sdl3_gpu_renderer`). genie now only targets renderers
@@ -107,23 +107,20 @@ and lets several stay enabled concurrently (e.g. a player map and a menu
 map at once), resolving and dispatching every enabled map's actions once
 per frame, before physics steps so a script reacting to input this frame
 can still influence this frame's simulation. Keyboard/mouse/gamepad are
-sampled via SDL3's polling APIs and scoped to the `sdl3_gpu` renderer
-backend (`--renderer web_deferred` is a safe no-op for those); touch/
-gesture/accelerometer work on both backends, via SDL3 on `sdl3_gpu` and
-via the browser's touch/`devicemotion` events on `web_deferred`. See
+sampled via SDL3's polling APIs, as are touch/gesture/accelerometer. See
 [spec/12_input/DESIGN.md](spec/12_input/DESIGN.md).
 
 Iteration 11 adds a **material shader system**: a
 `material_asset` can reference a `shader_asset` (pre-compiled SPIR-V for
-`sdl3_gpu`, GLSL ES 300 source for `web_deferred`) that customizes the
+`sdl3_gpu`) that customizes the
 deferred geometry pass's fragment stage, with declared parameters/textures
 bound to material fields via reflection -- two new bison attributes,
 `ShaderParam`/`ShaderTexture`, mark which fields on a material instance are
 shader inputs. A parameter can be author-set or auto-bound each frame
 (`Time`/`CameraPosition`/`PrimaryLightPosition`/...); a texture is always
-sampled after the material's fixed albedo/normal/depth (`web_deferred`'s
-browser client has no dynamic shader compilation yet, so
-this keeps every material's baseline appearance correct on both backends).
+sampled after the material's fixed albedo/normal textures (so a backend
+without material shaders, `sdl3_gl`, still draws every material's baseline
+appearance correctly).
 See [spec/03_assets/DESIGN.md](spec/03_assets/DESIGN.md) and
 [spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md). Also closes a previously-open
 editor gap: the Inspector now drills one level into a selected object's
@@ -150,16 +147,14 @@ albedo/normal/depth PNGs into a handful of large pages plus a `.atlas` JSON
 manifest, and `material_asset` now references one atlas image
 (`"path/to.atlas#name"`) instead of three separate texture fields. The
 Asset window expands an atlas into its per-image tiles, draggable onto the
-Inspector's material Image field. `render_viewport_forward()`/
-`render_viewport_deferred()` group quads by resolved GPU state (shared
-atlas pages, pipeline, params) and emit one draw call per group instead of
-one per quad. See [spec/13_asset_toolchains/DESIGN.md](spec/13_asset_toolchains/DESIGN.md) and
+Inspector's material Image field. The renderer merges consecutive quads
+sharing GPU state (atlas page, pipeline, params) into one draw call. See [spec/13_asset_toolchains/DESIGN.md](spec/13_asset_toolchains/DESIGN.md) and
 [spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md).
 
 Iteration 14 adds a **render-mode debug view + viewport grid** to the
 editor's Transform Tools window (see [spec/09_editor/DESIGN.md](spec/09_editor/DESIGN.md)): a dropdown
-for Normal/Wireframe/Color/Normal/Depth Buffer (the last three visualizing
-one G-buffer channel directly under deferred rendering), a "Show Grid"
+for Normal/Wireframe/Color/Normal Buffer (the last two visualizing a
+G-buffer channel directly), a "Show Grid"
 toggle, and grid/angle/scale snapping for the Move/Rotate/Scale gizmo while
 holding Ctrl.
 
@@ -216,7 +211,7 @@ color+mask+normal+depth, matching `material_asset`'s own channel trio.
 A new `video_manager` (alongside `asset_manager`/.../`animation_manager`)
 owns each playing video's decode thread, mirroring `animation_manager`'s
 "component holds no live state" pattern. Only renders on genie's own
-`sdl3_gpu`/`web_deferred` backends (needs `deferred_capable_renderer`'s new
+`sdl3_gpu`/`sdl3_gl` backends (needs `deferred_capable_renderer`'s new
 dynamic-texture primitive); requires FFmpeg dev packages at build time
 (docs/building.md), gracefully absent otherwise. See
 [spec/16_video/DESIGN.md](spec/16_video/DESIGN.md).
@@ -254,10 +249,9 @@ with optional per-tick turbulence) that pull, push, and blow every live
 particle in the scene, world-space bounds (kill or clamp a particle that
 leaves the play area), and optional Box2D collision (a new
 `physics_manager::query_static_overlap()`) that bounces particles off
-static/dynamic bodies in the scene. Particles now render through a real
-alpha-blended, depth-sorted pass in both Forward and Deferred `Viewport`
-modes (a new blend-enabled GPU pipeline in both backends, a `PARTICLE_DRAW`
-wire message for the web backend, and a CPU back-to-front sort). Curve
+static/dynamic bodies in the scene. Particles render alpha-blended and
+sorted (since iteration 34, as lit geometry at their emitter's sort
+position). Curve
 fields (`"frame_curve"`/`"tint_curve"`) are now drag-editable directly in
 the Inspector via a new `CurveEditor` widget, instead of hand-edited as
 comma-separated text -- the particle system's feature set is now complete.
@@ -355,7 +349,7 @@ Iteration 32 makes `genie` a **data-driven application** (Unity/Godot
 style): it opens a *project* (`genie.project` + `assets/`) in editor or game
 mode, with flags for scene, renderer, resolution and more, and no content
 compiled in. The **demo project** (`projects/demo/`) ships an original
-pixel-art asset pack (normal and depth maps, audio, music, video) and a hub
+pixel-art asset pack (normal maps, audio, music, video) and a hub
 of demo scenes, one per engine system. See [docs/examples.md](docs/examples.md),
 [docs/demo_content.md](docs/demo_content.md) and
 [spec/26_genie_app_and_demos/DESIGN.md](spec/26_genie_app_and_demos/DESIGN.md).
@@ -363,9 +357,17 @@ of demo scenes, one per engine system. See [docs/examples.md](docs/examples.md),
 Iteration 33 adds **sprite sorting**: each layer has a `"sort_mode"`
 (`Depth`, `Index`, `YSort`, `Axis`; an object sorts with its children), atlas
 images carry a pivot (set in the atlas `.meta`) so standing sprites sort by
-their feet, and Deferred gives every layer its own depth slice so layer order
-matches Forward. See
+their feet. See
 [spec/27_sprite_sorting/DESIGN.md](spec/27_sprite_sorting/DESIGN.md).
+
+Iteration 34 **unifies rendering**: one deferred pipeline on the two SDL3
+backends (`sdl3_gpu`, `sdl3_gl`; the browser build runs `sdl3_gl`), with no
+Forward path, no `web_deferred` backend and no depth buffer. Draw order
+(layer order, then each layer's sort mode) alone decides overlap; the
+albedo + normal G-buffer is alpha-blended; particles are drawn and lit with
+the sprites at their emitter's sort position (`"emissive"` for glowing
+ones). See
+[spec/28_unified_deferred_rendering/DESIGN.md](spec/28_unified_deferred_rendering/DESIGN.md).
 
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)

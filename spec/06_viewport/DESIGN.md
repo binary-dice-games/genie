@@ -40,15 +40,12 @@ from a `"wish"`-namespace class.
   Selected); render targets are re-requested at that size every frame.
 - `"gamma"` (`float`, default `1.0`) — a flat per-channel brightness
   post-process multiply applied at composite time (`spec/07_rendering/DESIGN.md`).
-- `"render_mode"` (`key_t`) — `"Forward"_key` or `"Deferred"_key`
-  (`spec/07_rendering/DESIGN.md`). `"Deferred"` is the primary, intended mode (see
-  the root [DESIGN.md](../01_core_architecture/DESIGN.md#architectural-decisions)'s
-  renderer decision); an application should set it explicitly rather than
-  relying on the field's historical `"Forward"_key` default. A `"Deferred"`
+- There is no render-mode field: every `Viewport` renders through the one
+  deferred pipeline (`spec/28_unified_deferred_rendering/DESIGN.md`). A layout
+  that still sets the removed `"render_mode"` loads; the field is ignored. A
   viewport rendered by a backend that doesn't implement
   `genie::deferred_capable_renderer` is a safe no-op (reserves layout
-  space, draws nothing) — the same contract the Forward pipeline has for a
-  headless renderer.
+  space, draws nothing).
 
 ## Render dispatch
 
@@ -69,6 +66,5 @@ renderer's lifetime.
 The `render_viewport` function body lives in genie's own
 `src/imgui/genie_ui_renderer.cpp`, linked into `genie_core` — wish only
 provides the construction-time mechanism, never a `Viewport`-specific hook.
-`render_viewport()` itself is a thin dispatcher that reads `"render_mode"`
-and calls `render_viewport_forward()` or `render_viewport_deferred()`; see
-[../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) for both.
+`render_viewport()` itself just calls `render_viewport_deferred()`; see
+[../07_rendering/DESIGN.md](../07_rendering/DESIGN.md).

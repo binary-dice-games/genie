@@ -4,20 +4,16 @@
 // Deferred rendering lighting pass -- fragment shader
 // (spec/07_rendering/DESIGN.md's "Lighting pass" section).
 //
-// Samples the geometry pass's three G-buffers and combines them with the
+// Samples the geometry pass's two G-buffers and combines them with the
 // scene's light_components (packed into the uniform block below by
 // render_viewport_deferred()). The fragment's world position is
 // reconstructed from screen UV + the camera uniforms below (the inverse of
-// the forward path's to_screen()/render_viewport_deferred()'s equivalent
-// world -> screen mapping); its "world Z" is the depth G-buffer's sampled
-// value (pose_component base depth + per-pixel depth_texture offset),
-// giving point lights a pseudo-3D falloff against genie's 2D scenes.
+// view_2d's world -> screen mapping). The scene is a plane at z = 0 and
+// each light sits at its pose depth above it, giving point lights a
+// pseudo-3D falloff (spec/28_unified_deferred_rendering/DESIGN.md 3.4).
 //
-// See geometry.vert.glsl's note on unverified set/binding numbers -- the
-// exact layout(set=..., binding=...) values, and the uniform block's
-// std140 field alignment (mirrored from gpu_light_uniform/
-// gpu_lighting_uniforms in genie_ui_renderer.cpp -- keep both in sync),
-// need verification against a real SDL_GPU/shader-compiler build.
+// The uniform block's std140 layout mirrors gpu_light_uniform/
+// gpu_lighting_uniforms in genie_ui_renderer.cpp -- keep both in sync.
 
 #define MAX_LIGHTS 16
 #define LIGHT_TYPE_POINT 0
@@ -29,11 +25,11 @@ layout(location = 0) out vec4 out_color;
 
 layout(set = 2, binding = 0) uniform sampler2D albedo_tex;
 layout(set = 2, binding = 1) uniform sampler2D normal_tex;
-layout(set = 2, binding = 2) uniform sampler2D depth_tex;
 
 // One entry's layout mirrors gpu_light_uniform exactly (four vec4-sized
 // 16-byte groups, so no implicit std140 padding surprises):
-//   pos.xyz = world position (z = the light's own pose depth), pos.w unused
+//   pos.xyz = world position (z = the light's pose depth: its height
+//             above the z = 0 scene plane), pos.w unused
 //   dir.xy  = direction * cos(elevation), dir.z = sin(elevation) (Directional only)
 //   color_intensity.rgb = light color, .a = intensity
 //   range = range, light_type = 0 Point, 1 Directional, 2 Ambient (an int)
@@ -52,23 +48,34 @@ struct gpu_light {
 
 layout(set = 3, binding = 0) uniform LightingUniforms {
   vec4 camera; // x, y, zoom, unused
-  vec4 viewport_size; // width, height, unused, unused
+  vec4 viewport_size; // width, height, debug view (1 = normals), unused
   ivec4 light_count; // x = count, yzw unused
   gpu_light lights[MAX_LIGHTS];
 } u;
 
 void main() {
-  vec4 albedo = texture(albedo_tex, v_uv);
+  // Both targets were blended "over" a cleared (0,0,0,0) target, so their
+  // colour channels hold coverage-weighted values: divide by coverage
+  // (spec/28_unified_deferred_rendering/DESIGN.md sections 3.2-3.4).
+  vec4 albedo_sample = texture(albedo_tex, v_uv);
   vec4 normal_sample = texture(normal_tex, v_uv);
-  vec3 normal = normalize(normal_sample.xyz * 2.0 - 1.0);
-  float emissive = clamp(1.0 - normal_sample.a, 0.0, 1.0);
-  float depth = texture(depth_tex, v_uv).r;
+  float coverage = albedo_sample.a;
+  float inv_coverage = coverage > 0.0001 ? 1.0 / coverage : 0.0;
+  vec3 albedo = albedo_sample.rgb * inv_coverage;
+  vec2 normal_xy = normal_sample.rg * inv_coverage * 2.0 - 1.0;
+  vec3 normal = vec3(normal_xy, sqrt(max(0.0, 1.0 - dot(normal_xy, normal_xy))));
+  float emissive = clamp(normal_sample.b * inv_coverage, 0.0, 1.0);
+  // viewport_size.z = 1: the editor's "Normal Buffer" debug view.
+  if (u.viewport_size.z > 0.5) {
+    out_color = vec4(normal * 0.5 + 0.5, coverage);
+    return;
+  }
 
   // Inverse of render_viewport_deferred()'s world -> screen mapping:
   // screen = (world - camera) * zoom + viewport_size * 0.5.
   vec2 screen_px = v_uv * u.viewport_size.xy;
   vec2 world_xy = u.camera.xy + (screen_px - u.viewport_size.xy * 0.5) / u.camera.z;
-  vec3 frag_pos = vec3(world_xy, depth);
+  vec3 frag_pos = vec3(world_xy, 0.0);
 
   vec3 lit = vec3(0.0);
   int count = u.light_count.x;
@@ -99,5 +106,5 @@ void main() {
     lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation;
   }
 
-  out_color = vec4(mix(albedo.rgb * lit, albedo.rgb, emissive), albedo.a);
+  out_color = vec4(mix(albedo * lit, albedo, emissive), coverage);
 }
