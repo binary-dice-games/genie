@@ -74,9 +74,10 @@ class HistoryWindowTest : public test::GenieSessionTest {
     em().execute(*ctx_, std::make_unique<genie::set_field_command>(ref, "name"_key, std::move(v)));
   }
 
-  /// Delivers the history channel, as the per-frame pump does.
+  /// Runs the server's editor event pump, which delivers the history
+  /// channel in the real app.
   void pump() {
-    ctx_->event_manager->dispatch({genie::editor_manager::kHistoryChannel});
+    server_->pump_editor_events();
   }
 
   wish::ui_element_ptr element(const std::string& path) const {
@@ -120,7 +121,7 @@ class HistoryWindowTest : public test::GenieSessionTest {
       auto text = element("vbox.table.r" + std::to_string(i) + ".text");
       if (!row || !text)
         break;
-      out.push_back(shown_row{text->get_as<std::string>("text"_key, ""), row->get_as<bool>("selected"_key, false),
+      out.push_back(shown_row{text->get_as<std::string>("text"_key, ""), row->get_as<bool>("current"_key, false),
                               text->get_as<std::string>("text_color"_key, ""),
                               row->get_as<std::string>("background_color"_key, "")});
     }
@@ -160,6 +161,8 @@ TEST_F(HistoryWindowTest, RowsNewestFirstWithOneSelectedAndRedoGrayed) {
   EXPECT_EQ(texts(), (std::vector<std::string>{"Create \"C\"", "Create \"B\"", "Create \"A\"", "Initial state"}));
   EXPECT_EQ(std::count_if(r.begin(), r.end(), [](const shown_row& x) { return x.selected; }), 1);
   EXPECT_TRUE(r[1].selected); // last applied
+  EXPECT_EQ(r[1].background, genie::history_window::kCurrentRowColor);
+  EXPECT_TRUE(r[0].background.empty());
   EXPECT_EQ(r[0].text_color, genie::history_window::kRedoTextColor);
   EXPECT_TRUE(r[1].text_color.empty());
   EXPECT_TRUE(r[2].text_color.empty());
@@ -235,7 +238,7 @@ TEST_F(HistoryWindowTest, SaveRowSitsAboveItsCommandWithABackgroundBand) {
   EXPECT_EQ(r[2].text, "Create \"A\"");
   EXPECT_EQ(r[1].background, genie::history_window::kSaveRowTint);
   EXPECT_EQ(r[1].text_color, genie::history_window::kSaveTextColor);
-  EXPECT_TRUE(r[0].background.empty());
+  EXPECT_EQ(r[0].background, genie::history_window::kCurrentRowColor); // current
   EXPECT_TRUE(r[2].background.empty());
 }
 

@@ -47,6 +47,9 @@ class history_window : public wish::form {
   /// the current position.
   static constexpr const char* kSaveRowTint = "#478CBF40";
   static constexpr const char* kSaveRowTintRedo = "#478CBF1C";
+  /// Fill of the current row: a neutral band, clearly stronger than the
+  /// theme's faint selection color and distinct from the blue save bands.
+  static constexpr const char* kCurrentRowColor = "#4E5768";
   /// Save-row text and icon tint (theme accent, light).
   static constexpr const char* kSaveTextColor = "#60A3D6";
   /// Text and icon tint of rows above the current position.

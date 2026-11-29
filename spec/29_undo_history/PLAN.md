@@ -290,7 +290,7 @@ point, and collapse.
 `McpCollapseHistory.DiscardsOlder`; `McpCollapseHistory.RefusesRedoIndex`;
 `McpSaveScene.ReturnsAndRecordsSavePoint`.
 
-## Step 11: Visual check and documentation
+## Step 11: Visual check and documentation [done, deviated: driven over MCP (`genie --mcp_port` + `--screenshot`, editor mode, `sdl3_gl` offscreen) instead of `genie.Session` clicks, with the History tab focused by a temporary local edit; it found two bugs, both fixed with tests: the server's editor pump did not deliver the history channel (the panel never refreshed in the app), and the theme's selection highlight was too faint and hid the current-row band (the current row now has its own band, DESIGN 4.1). It also led to single-change MCP calls being labelled by their change (DESIGN 7). No wish automation gotcha to record]
 
 **Goal:** the panel is verified in the running app and documented.
 

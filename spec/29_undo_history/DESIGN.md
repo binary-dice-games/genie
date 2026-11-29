@@ -326,8 +326,12 @@ Window "History"
   a `TableRow` whose click (`row_selected`, with its index) jumps; rows
   carry a `ContextMenu` child for "Collapse Older History". Icons are
   `genie_icon()`/`wish_icon()` (`spec/21_editor_ux/DESIGN.md` section 9).
-  The current row has `selected = true` (the theme's accent highlight);
-  only it is selected.
+  The current row is marked by a neutral band (`kCurrentRowColor`,
+  `#4E5768`), clearly stronger than the genie theme's faint gray selection
+  color and distinct from the blue save bands; exactly one row has it
+  (plus a `"current": true` marker field for tests and automation). It is
+  not `TableRow.selected`: ImGui's selection highlight is opaque and would
+  cover the band.
 - Redoable rows draw their icon (`Image.tint`) and text (`Label.text_color`)
   in the theme's disabled text color (`kRedoTextColor`, `#787E88`), without
   being disabled, so they stay clickable and keep their tooltip.
@@ -661,6 +665,11 @@ works on the session's `editor_manager`, like the existing tools
   so clients that confirm destructive tools ask the user first.
 - Labels in `entries` are the full, uncut labels (section 5.2); `kind` is
   the `history_kind` name.
+- An edit tool call without an explicit `label` that made exactly one
+  change is labelled by that change (`AI: Move "Torch" to (120, 48)`, with
+  its kind), not by the tool name (`AI: Set transform`):
+  `begin_group(label, single_child_prefix)`. With a `label`, or with
+  several changes, the entry keeps `AI: <label>` and its kind `group`.
 
 *Why one read tool, not separate stack/save-point tools:* the agent needs
 the entries, the save points and the position together, from one serial,

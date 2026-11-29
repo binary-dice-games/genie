@@ -243,9 +243,14 @@ void history_window::refresh(context& gs, bool force) {
                      bool selected, row_action action) {
     const std::string row_path = base + ".r" + std::to_string(row_index);
     auto row = stamp("TableRow", row_path);
-    (*row)["selected"_key] = selected;
+    // The current row is marked by its own band, not TableRow.selected:
+    // ImGui's selection highlight is opaque and would hide the band.
+    // "current" is a plain marker field for tests and automation.
+    (*row)["current"_key] = selected;
     if (!background.empty())
       (*row)["background_color"_key] = background;
+    else if (selected)
+      (*row)["background_color"_key] = std::string{kCurrentRowColor};
     if (!tooltip.empty())
       (*row)["tooltip"_key] = tooltip;
     auto cells = dynamic_ptr{key_t{0U}, {}};

@@ -227,7 +227,9 @@ class editor_manager : public bison::dynamic {
   /// for the whole group (so no UI edit interleaves). One group at a time.
   /// @{
   /// @brief Open a group labelled @p label. @return `false` if one is open.
-  bool begin_group(std::string label);
+  ///        With @p single_child_prefix, a group that ends up holding one
+  ///        command is labelled prefix + that command's label instead.
+  bool begin_group(std::string label, std::optional<std::string> single_child_prefix = std::nullopt);
   /// @brief Push the open group as one undo step (nothing if it is empty).
   void end_group();
   /// @brief Undo the open group's commands in reverse and discard them.

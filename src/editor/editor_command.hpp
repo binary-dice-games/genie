@@ -678,7 +678,15 @@ class call_method_command : public editor_command {
  */
 class group_command : public editor_command {
  public:
-  explicit group_command(std::string label) : group_label_(std::move(label)) {}
+  /**
+   * @param label  The group's label.
+   * @param single_child_prefix  If set and the group ends up holding exactly
+   *        one command, the label is this prefix plus that command's own
+   *        descriptive label (an MCP tool call without an explicit label:
+   *        `AI: Move "Torch" to (120, 48)` rather than `AI: Set transform`).
+   */
+  explicit group_command(std::string label, std::optional<std::string> single_child_prefix = std::nullopt)
+      : group_label_(std::move(label)), single_child_prefix_(std::move(single_child_prefix)) {}
 
   /// @brief Append @p cmd (already executed by the caller).
   void add(std::unique_ptr<editor_command> cmd) {
@@ -692,10 +700,12 @@ class group_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override {
+    if (single_child_prefix_ && children_.size() == 1)
+      return *single_child_prefix_ + children_.front()->label();
     return group_label_;
   }
   history_kind kind() const override {
-    return history_kind::group;
+    return single_child_prefix_ && children_.size() == 1 ? children_.front()->kind() : history_kind::group;
   }
   std::vector<std::string> child_labels(size_t limit) const override;
   size_t child_count() const override {
@@ -704,6 +714,7 @@ class group_command : public editor_command {
 
  private:
   std::string group_label_;
+  std::optional<std::string> single_child_prefix_;
   std::vector<std::unique_ptr<editor_command>> children_;
 };
 

@@ -89,11 +89,11 @@ bool editor_manager::execute(context& ctx, std::unique_ptr<editor_command> cmd, 
   return true;
 }
 
-bool editor_manager::begin_group(std::string label) {
+bool editor_manager::begin_group(std::string label, std::optional<std::string> single_child_prefix) {
   auto grp = group_.wlock();
   if (*grp)
     return false;
-  *grp = std::make_unique<group_command>(std::move(label));
+  *grp = std::make_unique<group_command>(std::move(label), std::move(single_child_prefix));
   return true;
 }
 

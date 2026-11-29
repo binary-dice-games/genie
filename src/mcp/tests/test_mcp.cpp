@@ -306,8 +306,9 @@ TEST_F(McpTest, UndoHistoryReportsEntriesSavePointsAndPosition) {
   EXPECT_EQ(h["position"], 2);
   EXPECT_EQ(h["total"], 3);
   ASSERT_EQ(h["entries"].size(), 3u);
-  EXPECT_EQ(h["entries"][0]["label"], "AI: Create scene");
-  EXPECT_EQ(h["entries"][0]["kind"], "group");
+  // One change and no explicit label: the entry is named by that change.
+  EXPECT_EQ(h["entries"][0]["label"], "AI: Create scene \"S\"");
+  EXPECT_EQ(h["entries"][0]["kind"], "create");
   EXPECT_EQ(h["entries"][1]["applied"], true);
   EXPECT_EQ(h["entries"][2]["applied"], false);
   ASSERT_EQ(h["save_points"].size(), 1u);
@@ -316,6 +317,15 @@ TEST_F(McpTest, UndoHistoryReportsEntriesSavePointsAndPosition) {
   EXPECT_TRUE(h.contains("serial"));
   EXPECT_FALSE(h["entries"][1].contains("children"));
   EXPECT_EQ(ok("get_undo_history", {{"include_children", true}})["entries"][1]["children"][0], "Create \"A\"");
+}
+
+TEST_F(McpTest, SingleChangeCallsAreLabelledByTheChangeUnlessLabelled) {
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object", {{"name", "Torch"}, {"components", kEnemyComponents}})["id"];
+  json r = ok("set_transform", {{"object", id}, {"position", {120, 48}}});
+  EXPECT_EQ(r["undo_label"], "AI: Move \"Torch\" to (120, 48)");
+  r = ok("set_transform", {{"object", id}, {"position", {1, 2}}, {"label", "Nudge"}});
+  EXPECT_EQ(r["undo_label"], "AI: Nudge");
 }
 
 TEST_F(McpTest, SaveSceneReturnsItsSavePoint) {
@@ -361,6 +371,6 @@ TEST_F(McpTest, CollapseHistoryDiscardsOlderEntries) {
   EXPECT_EQ(r["position"], 1);
   json h = ok("get_undo_history");
   ASSERT_EQ(h["entries"].size(), 1u);
-  EXPECT_EQ(h["entries"][0]["label"], "AI: Create object");
+  EXPECT_EQ(h["entries"][0]["label"], "AI: Create \"B\"");
   EXPECT_EQ(ok("find_objects", {{"name", "A"}})["objects"].size(), 1u) << "the scene does not change";
 }
