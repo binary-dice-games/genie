@@ -149,7 +149,7 @@ one skipped piece as 0); `TilesetAsset.StampVariantSizeMustMatch`;
 `TilesetAsset.SetPropertyRejectsWrongType`;
 `TilesetAsset.BuiltInPropertiesCannotBeRemoved`.
 
-## Step 6: `tilemap_component` — storage and mapping
+## Step 6: `tilemap_component` — storage and mapping [done, deviated: `"chunks"` is an index-keyed array of `[cx, cy, 256 ids]` vectors, not a `"<cx>,<cy>"`-keyed map (scene files store hashed keys, so chunk coordinates must live in the value); `"cell_size"` `[0, 0]` means the tileset's tile size; the Create-menu template moves to step 15; extra tests `ChunkRevisionTracksChanges`, `OutOfRangeCellsAreSkipped`, `RawFieldWriteIsPickedUp`, `CellSizeDefaultsToTilesetTileSize`, `BisonMethods`]
 
 **Goal:** a tilemap stores tile ids in sparse 16 × 16 chunks, maps cells
 to world space through its object and tileset grid, and round-trips
