@@ -40,7 +40,7 @@ above an earlier overlapping one); `TileGrid.BrushSizes` (n × n on
 orthogonal/iso, hex radius counts 1, 7, 19); `TileGrid.LineHasNoGaps`
 (consecutive cells are neighbours); `TileGrid.ChunkBoundsContainTheirCells`.
 
-## Step 2: Atlas slicing in the toolchain
+## Step 2: Atlas slicing in the toolchain [done, deviated: added `ReservedCharacterInSourceNameFails`; pixel loading for all images now goes through one `load_channel_pixels()` helper (resample, then crop for pieces)]
 
 **Goal:** an atlas `.meta` can slice images into tile-sized pieces, and
 the manifest records each piece's place (DESIGN 3.5).
@@ -70,7 +70,7 @@ equals its source sub-rect);
 `TextureAtlasToolchain.SliceSizeNotMultipleFails`;
 `TextureAtlasToolchain.UnknownSliceImageFails`.
 
-## Step 3: `atlas_asset` reads slices
+## Step 3: `atlas_asset` reads slices [done, deviated: also `image_names()` (needed by `fill_transitions_from_pattern`), test `ImageNamesAreSorted`; tests live in the `AtlasAssetLoadContents` suite]
 
 **Goal:** a loaded atlas reports each piece's slice metadata and lists a
 source's pieces.
@@ -86,7 +86,7 @@ source's pieces.
 `AtlasAsset.SliceSourcesAreDeduplicated`;
 `AtlasAsset.MalformedSliceIsIgnored`.
 
-## Step 4: `tileset_asset` — format, lookup and properties
+## Step 4: `tileset_asset` — format, lookup and properties [done, deviated: the definition is a C++ `tileset_definition` mirrored into read-only bison fields (bison keys are hashes, so property maps parsed by `from_json` lose their names; the file is parsed with nlohmann JSON); groups also get stable ids (`next_group_id`); a group-0 tile without corners is a loose tile (exact painting only); extra tests `HexGridRoundTrips`, `MissingAtlasFails`, `CornersMustNameTerrainGroups`, `UnknownPropertyFails`, `SaveToWritesLoadableFile`, `CloneKeepsDefinition`. `SaveRejectsPathOutsideSandbox` is covered by the `save` method's `asset_manager::file_path()` check and moves to step 15's editor tests]
 
 **Goal:** a `.tileset` file loads into a `TilesetAsset` with validated
 groups, tiles and properties, indexed for lookup, and saves back
@@ -121,7 +121,7 @@ groups, tiles and properties, indexed for lookup, and saves back
 rule); `TilesetAsset.BuiltInPropertiesAlwaysPresent`;
 `TilesetAsset.SaveRejectsPathOutsideSandbox`.
 
-## Step 5: `tileset_asset` — editing API
+## Step 5: `tileset_asset` — editing API [done, deviated: `add_stamp_from_slices` takes an optional `into_group` to add a variant; editing methods take/return C++ structs, with bison-method wrappers converting known parameter keys; extra tests `AddTileToTerrainGroupFillsCorners`, `InvalidEditLeavesDefinitionUnchanged`, `BisonMethodsEditTheDefinition`]
 
 **Goal:** every tileset edit the editor needs is a bison method that keeps
 the definition valid and bumps `"revision"` (DESIGN 3.2, 3.5, 6.4).

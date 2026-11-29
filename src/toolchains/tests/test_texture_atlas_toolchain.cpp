@@ -9,6 +9,7 @@
 #include <stb_image_write.h>
 
 #include <fstream>
+#include <functional>
 #include <vector>
 
 namespace toolchains = bdg::genie::toolchains;
@@ -577,4 +578,183 @@ TEST_F(TextureAtlasToolchainTest, MalformedPivotFails) {
   EXPECT_FALSE(toolchain.process(
       make_input(256, ", \"pivots\": [{\"image\": \"chair\", \"pivot\": [0.5]}]"), outputs, error));
   EXPECT_NE(error.find("two finite numbers"), std::string::npos);
+}
+
+// ── Slices (spec/29_tilemaps step 2) ───────────────────────────────────────
+
+namespace {
+
+/// @brief Writes a @p w x @p h RGBA PNG whose pixel (x, y) is
+///        `(x, y, 7, alpha(x, y))`, so any packed sub-rect can be checked
+///        against its source position.
+void write_coord_png(const std::filesystem::path& path, int w, int h, uint8_t blue = 7,
+    std::function<uint8_t(int, int)> alpha = [](int, int) { return uint8_t{255}; }) {
+  std::vector<uint8_t> pixels(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      uint8_t* p = &pixels[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4];
+      p[0] = static_cast<uint8_t>(x);
+      p[1] = static_cast<uint8_t>(y);
+      p[2] = blue;
+      p[3] = alpha(x, y);
+    }
+  ASSERT_TRUE(stbi_write_png(path.string().c_str(), w, h, 4, pixels.data(), w * 4));
+}
+
+/// @brief The manifest entry of image @p name, or null.
+dynamic_ptr manifest_entry(const std::filesystem::path& output_dir, const std::string& name) {
+  auto manifest = extensions::from_json(read_manifest_text(output_dir));
+  if (!manifest)
+    return nullptr;
+  auto* images = manifest->findField<dynamic_ptr>("images"_key);
+  if (!images)
+    return nullptr;
+  for (size_t i = 0; i < (*images)->size(); ++i) {
+    const field& f = (**images)[i];
+    if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>()->get_as<std::string>("name"_key, "") == name)
+      return f.as<dynamic_ptr>();
+  }
+  return nullptr;
+}
+
+size_t manifest_image_count(const std::filesystem::path& output_dir) {
+  auto manifest = extensions::from_json(read_manifest_text(output_dir));
+  auto* images = manifest ? manifest->findField<dynamic_ptr>("images"_key) : nullptr;
+  return images ? (*images)->size() : 0;
+}
+
+const std::string kHouseSlice = ", \"filter\": \"nearest\", \"slices\": [{\"image\": \"house\", \"tile_size\": [16, 16]}]";
+
+} // namespace
+
+TEST_F(TextureAtlasToolchainTest, NoSlicesBakesUnchangedManifest) {
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+  EXPECT_EQ(read_manifest_text(output_dir).find("slice"), std::string::npos);
+  EXPECT_NE(manifest_entry(output_dir, "chair"), nullptr);
+}
+
+TEST_F(TextureAtlasToolchainTest, SliceCutsImageIntoNamedPieces) {
+  write_coord_png(images_dir / "house_color.png", 64, 64);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(512, kHouseSlice), outputs, error)) << error;
+  EXPECT_EQ(manifest_image_count(output_dir), 16u);
+  EXPECT_EQ(manifest_entry(output_dir, "house"), nullptr);
+  for (int row = 0; row < 4; ++row)
+    for (int col = 0; col < 4; ++col) {
+      std::string name = "house@" + std::to_string(col) + "," + std::to_string(row);
+      auto entry = manifest_entry(output_dir, name);
+      ASSERT_NE(entry, nullptr) << name;
+      EXPECT_EQ(entry->get_as<int32_t>("w"_key, -1), 16);
+      EXPECT_EQ(entry->get_as<int32_t>("h"_key, -1), 16);
+      auto* slice = entry->findField<dynamic_ptr>("slice"_key);
+      ASSERT_NE(slice, nullptr) << name;
+      EXPECT_EQ((*slice)->get_as<std::string>("source"_key, ""), "house");
+      EXPECT_EQ((*slice)->get_as<int32_t>("col"_key, -1), col);
+      EXPECT_EQ((*slice)->get_as<int32_t>("row"_key, -1), row);
+      EXPECT_EQ((*slice)->get_as<int32_t>("cols"_key, -1), 4);
+      EXPECT_EQ((*slice)->get_as<int32_t>("rows"_key, -1), 4);
+      EXPECT_TRUE(std::filesystem::exists(output_dir / "atlas.thumbnails" / (name + ".png")));
+    }
+}
+
+TEST_F(TextureAtlasToolchainTest, SlicePiecesMatchSourcePixels) {
+  write_coord_png(images_dir / "house_color.png", 64, 32);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(512, kHouseSlice), outputs, error)) << error;
+  int pw = 0, ph = 0, comp = 0;
+  unsigned char* page = stbi_load((output_dir / "atlas.albedo.0.png").string().c_str(), &pw, &ph, &comp, 4);
+  ASSERT_NE(page, nullptr);
+  for (int row = 0; row < 2; ++row)
+    for (int col = 0; col < 4; ++col) {
+      auto entry = manifest_entry(output_dir, "house@" + std::to_string(col) + "," + std::to_string(row));
+      ASSERT_NE(entry, nullptr);
+      int x0 = entry->get_as<int32_t>("x"_key, -1);
+      int y0 = entry->get_as<int32_t>("y"_key, -1);
+      for (int y = 0; y < 16; y += 5)
+        for (int x = 0; x < 16; x += 5) {
+          const unsigned char* p = page + (static_cast<size_t>(y0 + y) * static_cast<size_t>(pw) + static_cast<size_t>(x0 + x)) * 4;
+          EXPECT_EQ(p[0], col * 16 + x);
+          EXPECT_EQ(p[1], row * 16 + y);
+        }
+    }
+  stbi_image_free(page);
+}
+
+TEST_F(TextureAtlasToolchainTest, SliceCutsNormalChannelIdentically) {
+  write_coord_png(images_dir / "house_color.png", 32, 32, 7);
+  write_coord_png(images_dir / "house_normal.png", 32, 32, 200);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(512, kHouseSlice), outputs, error)) << error;
+  int pw = 0, ph = 0, comp = 0;
+  unsigned char* page = stbi_load((output_dir / "atlas.normal.0.png").string().c_str(), &pw, &ph, &comp, 4);
+  ASSERT_NE(page, nullptr);
+  auto entry = manifest_entry(output_dir, "house@1,1");
+  ASSERT_NE(entry, nullptr);
+  int x0 = entry->get_as<int32_t>("x"_key, -1);
+  int y0 = entry->get_as<int32_t>("y"_key, -1);
+  const unsigned char* p = page + (static_cast<size_t>(y0 + 3) * static_cast<size_t>(pw) + static_cast<size_t>(x0 + 2)) * 4;
+  EXPECT_EQ(p[0], 16 + 2);
+  EXPECT_EQ(p[1], 16 + 3);
+  EXPECT_EQ(p[2], 200);
+  stbi_image_free(page);
+}
+
+TEST_F(TextureAtlasToolchainTest, TransparentSlicePiecesAreSkipped) {
+  // Only the left half is opaque: the right column of pieces is skipped.
+  write_coord_png(images_dir / "house_color.png", 32, 32, 7, [](int x, int) { return uint8_t(x < 16 ? 255 : 0); });
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(512, kHouseSlice), outputs, error)) << error;
+  EXPECT_EQ(manifest_image_count(output_dir), 2u);
+  EXPECT_NE(manifest_entry(output_dir, "house@0,0"), nullptr);
+  EXPECT_NE(manifest_entry(output_dir, "house@0,1"), nullptr);
+  EXPECT_EQ(manifest_entry(output_dir, "house@1,0"), nullptr);
+}
+
+TEST_F(TextureAtlasToolchainTest, SlicedAnimationKeepsFrames) {
+  write_coord_png(images_dir / "mill_color_spin_01.png", 32, 16);
+  write_coord_png(images_dir / "mill_color_spin_02.png", 32, 16);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(
+      make_input(512, ", \"slices\": [{\"image\": \"mill\", \"tile_size\": [16, 16]}]"), outputs, error))
+      << error;
+  EXPECT_EQ(manifest_image_count(output_dir), 4u);
+  auto entry = manifest_entry(output_dir, "mill@1,0_spin_02");
+  ASSERT_NE(entry, nullptr);
+  EXPECT_EQ(entry->get_as<std::string>("anim"_key, ""), "mill@1,0_spin");
+  EXPECT_EQ(entry->get_as<int32_t>("frame"_key, -1), 2);
+  auto* slice = entry->findField<dynamic_ptr>("slice"_key);
+  ASSERT_NE(slice, nullptr);
+  EXPECT_EQ((*slice)->get_as<std::string>("source"_key, ""), "mill");
+}
+
+TEST_F(TextureAtlasToolchainTest, SliceSizeNotMultipleFails) {
+  write_coord_png(images_dir / "house_color.png", 40, 32);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(make_input(512, kHouseSlice), outputs, error));
+  EXPECT_NE(error.find("multiple"), std::string::npos) << error;
+}
+
+TEST_F(TextureAtlasToolchainTest, UnknownSliceImageFails) {
+  write_coord_png(images_dir / "barn_color.png", 32, 32);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(make_input(512, kHouseSlice), outputs, error));
+  EXPECT_NE(error.find("matches no image"), std::string::npos) << error;
+}
+
+TEST_F(TextureAtlasToolchainTest, ReservedCharacterInSourceNameFails) {
+  write_solid_png(images_dir / "a@b_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(make_input(), outputs, error));
+  EXPECT_NE(error.find("reserved"), std::string::npos) << error;
 }

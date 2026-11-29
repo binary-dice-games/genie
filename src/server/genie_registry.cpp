@@ -7,6 +7,7 @@
 #include "src/assets/asset.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
+#include "src/assets/tileset_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/shader_asset.hpp"
@@ -52,6 +53,7 @@
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
+#include "src/scene/tilemap_component.hpp"
 #include "src/scene/trigger_component.hpp"
 #include "src/scene/video_component.hpp"
 #include "src/scripting/coroutine_manager.hpp"
@@ -75,6 +77,7 @@ void register_engine_classes() {
   register_texture_asset();
   register_shader_asset();
   register_atlas_asset();
+  register_tileset_asset();
   register_material_asset();
   register_font_asset();
   register_sound_asset();
@@ -95,6 +98,7 @@ void register_engine_classes() {
   register_light_component();
   register_camera_component();
   register_text_component();
+  register_tilemap_component();
   register_audio_source();
   register_audio_listener();
   register_video_component();

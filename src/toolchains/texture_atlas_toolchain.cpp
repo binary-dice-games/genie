@@ -111,6 +111,20 @@ struct logical_image {
   /// `.meta`'s `"default_pivot"`/`"pivots"` by `resolve_pivots()`.
   float pivot_x = 0.5f;
   float pivot_y = 0.5f;
+  /// Set on a piece cut out of a larger image by a `.meta` `"slices"`
+  /// entry (spec/29_tilemaps/DESIGN.md section 3.5): `width`/`height` are
+  /// the piece's, the channel files are the source's, and the piece is the
+  /// `(crop_x, crop_y)` sub-rect of the source at `source_w x source_h`.
+  bool sliced = false;
+  std::string slice_source;
+  int slice_col = 0;
+  int slice_row = 0;
+  int slice_cols = 0;
+  int slice_rows = 0;
+  int crop_x = 0;
+  int crop_y = 0;
+  int source_w = 0;
+  int source_h = 0;
 };
 
 std::string logical_image_key(const std::string& base_name, const std::string& anim_name, int frame) {
@@ -303,6 +317,188 @@ bool resolve_pivots(const dynamic_ptr& meta, std::vector<logical_image>& images,
   return true;
 }
 
+// ── Pixel loading ───────────────────────────────────────────────────────
+
+/// @brief Loads channel @p channel of @p img as tightly packed RGBA at the
+///        image's own `width x height`: the source file, resampled to the
+///        logical size when its resolution differs (point sampling for
+///        nearest atlases), then cropped for a sliced piece.
+bool load_channel_pixels(const logical_image& img, int channel, bool nearest, std::vector<uint8_t>& out,
+    std::string& error) {
+  const std::filesystem::path& file = img.channel_files.at(channel);
+  int dw = 0, dh = 0, dcomp = 0;
+  unsigned char* pixels = stbi_load(file.string().c_str(), &dw, &dh, &dcomp, 4);
+  if (!pixels) {
+    error = "texture_atlas toolchain: failed decoding " + file.string();
+    return false;
+  }
+  const int full_w = img.sliced ? img.source_w : img.width;
+  const int full_h = img.sliced ? img.source_h : img.height;
+  std::vector<uint8_t> full;
+  if (dw == full_w && dh == full_h) {
+    full.assign(pixels, pixels + static_cast<size_t>(dw) * static_cast<size_t>(dh) * 4);
+    stbi_image_free(pixels);
+  } else {
+    // A channel image doesn't need to be authored at its logical image's
+    // exact albedo resolution -- only the *packed rect* (and therefore the
+    // UV sub-rect every channel shares) needs to match, so resample to fit
+    // rather than requiring pixel-perfect source dimensions from authors.
+    unsigned char* resized = nearest
+        ? static_cast<unsigned char*>(stbir_resize(pixels, dw, dh, 0, nullptr, full_w, full_h, 0, STBIR_RGBA,
+              STBIR_TYPE_UINT8, STBIR_EDGE_CLAMP, STBIR_FILTER_POINT_SAMPLE))
+        : stbir_resize_uint8_linear(pixels, dw, dh, 0, nullptr, full_w, full_h, 0, STBIR_RGBA);
+    stbi_image_free(pixels);
+    if (!resized) {
+      error = "texture_atlas toolchain: failed resampling " + file.string();
+      return false;
+    }
+    full.assign(resized, resized + static_cast<size_t>(full_w) * static_cast<size_t>(full_h) * 4);
+    free(resized);
+  }
+  if (!img.sliced) {
+    out = std::move(full);
+    return true;
+  }
+  out.assign(static_cast<size_t>(img.width) * static_cast<size_t>(img.height) * 4, 0);
+  for (int y = 0; y < img.height; ++y) {
+    const uint8_t* row = full.data() + (static_cast<size_t>(img.crop_y + y) * static_cast<size_t>(full_w) +
+                                           static_cast<size_t>(img.crop_x)) * 4;
+    std::copy(row, row + static_cast<size_t>(img.width) * 4,
+        out.data() + static_cast<size_t>(y) * static_cast<size_t>(img.width) * 4);
+  }
+  return true;
+}
+
+// ── Slices ──────────────────────────────────────────────────────────────
+
+/// @brief Replaces every image a `.meta` `"slices"` entry matches (by
+///        logical image, `<base>_<anim>` or base name, like `"pivots"`)
+///        with its `tile_size` pieces, row-major from the top-left, named
+///        `<base>@<col>,<row>` (anim/frame kept), skipping pieces whose
+///        albedo is fully transparent (spec/29_tilemaps/DESIGN.md
+///        section 3.5).
+/// @return false (with @p error set) for a malformed entry, a duplicate
+///         entry, an entry matching no image, or an image whose size is
+///         not a multiple of its `tile_size`.
+bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_image>& images, std::string& error) {
+  if (!meta)
+    return true;
+  const field* arr_field = meta->findField("slices"_key);
+  if (!arr_field)
+    return true;
+  if (!arr_field->is<dynamic_ptr>() || !arr_field->as<dynamic_ptr>()) {
+    error = "texture_atlas toolchain: \"slices\" must be an array of {image, tile_size} objects";
+    return false;
+  }
+  struct slice_rule {
+    std::string image;
+    int w = 0;
+    int h = 0;
+    bool used = false;
+  };
+  std::vector<slice_rule> rules;
+  const dynamic_ptr& arr = arr_field->as<dynamic_ptr>();
+  for (size_t i = 0; i < arr->size(); ++i) {
+    const field& f = (*arr)[i];
+    if (!f.is<dynamic_ptr>() || !f.as<dynamic_ptr>()) {
+      error = "texture_atlas toolchain: \"slices\" entries must be objects";
+      return false;
+    }
+    const dynamic& entry = *f.as<dynamic_ptr>();
+    slice_rule rule;
+    rule.image = entry.get_as<std::string>("image"_key, std::string{});
+    if (rule.image.empty()) {
+      error = "texture_atlas toolchain: a \"slices\" entry has no \"image\"";
+      return false;
+    }
+    auto size = read_pair(entry, "tile_size"_key, "tile_size of slice \"" + rule.image + "\"", error);
+    if (!size) {
+      if (error.empty())
+        error = "texture_atlas toolchain: slice \"" + rule.image + "\" has no \"tile_size\"";
+      return false;
+    }
+    rule.w = static_cast<int>(size->first);
+    rule.h = static_cast<int>(size->second);
+    if (rule.w <= 0 || rule.h <= 0 || rule.w != size->first || rule.h != size->second) {
+      error = "texture_atlas toolchain: tile_size of slice \"" + rule.image + "\" must be two positive integers";
+      return false;
+    }
+    for (const auto& other : rules) {
+      if (other.image == rule.image) {
+        error = "texture_atlas toolchain: duplicate \"slices\" entry for \"" + rule.image + "\"";
+        return false;
+      }
+    }
+    rules.push_back(std::move(rule));
+  }
+
+  std::vector<logical_image> result;
+  for (auto& img : images) {
+    const std::string logical =
+        atlas_logical_image_name({img.base_name, atlas_channel::Albedo, img.anim_name, img.frame});
+    const std::string anim = img.anim_name.empty() ? std::string{} : img.base_name + "_" + img.anim_name;
+    slice_rule* best = nullptr;
+    int best_rank = 0;
+    for (auto& rule : rules) {
+      int rank = rule.image == logical ? 3 : (!anim.empty() && rule.image == anim) ? 2 : rule.image == img.base_name ? 1 : 0;
+      if (rank > best_rank) {
+        best_rank = rank;
+        best = &rule;
+      }
+      if (rank > 0)
+        rule.used = true;
+    }
+    if (!best) {
+      result.push_back(std::move(img));
+      continue;
+    }
+    if (img.width % best->w != 0 || img.height % best->h != 0) {
+      error = "texture_atlas toolchain: image \"" + logical + "\" (" + std::to_string(img.width) + "x" +
+          std::to_string(img.height) + ") is not a multiple of its slice tile_size " + std::to_string(best->w) +
+          "x" + std::to_string(best->h);
+      return false;
+    }
+    const int cols = img.width / best->w;
+    const int rows = img.height / best->h;
+    for (int row = 0; row < rows; ++row) {
+      for (int col = 0; col < cols; ++col) {
+        logical_image piece = img;
+        piece.sliced = true;
+        piece.slice_source = img.base_name;
+        piece.slice_col = col;
+        piece.slice_row = row;
+        piece.slice_cols = cols;
+        piece.slice_rows = rows;
+        piece.crop_x = col * best->w;
+        piece.crop_y = row * best->h;
+        piece.source_w = img.width;
+        piece.source_h = img.height;
+        piece.width = best->w;
+        piece.height = best->h;
+        piece.base_name = img.base_name + "@" + std::to_string(col) + "," + std::to_string(row);
+        piece.pivot_x = 0.5f;
+        piece.pivot_y = 0.5f;
+        std::vector<uint8_t> albedo;
+        if (!load_channel_pixels(piece, static_cast<int>(atlas_channel::Albedo), nearest, albedo, error))
+          return false;
+        bool opaque = false;
+        for (size_t a = 3; a < albedo.size() && !opaque; a += 4)
+          opaque = albedo[a] != 0;
+        if (opaque)
+          result.push_back(std::move(piece));
+      }
+    }
+  }
+  for (const auto& rule : rules) {
+    if (!rule.used) {
+      error = "texture_atlas toolchain: \"slices\" entry \"" + rule.image + "\" matches no image";
+      return false;
+    }
+  }
+  images = std::move(result);
+  return true;
+}
+
 std::string serialize_images(const std::vector<logical_image>& images, const std::vector<int>& page_of,
     const std::vector<int>& x_of, const std::vector<int>& y_of) {
   std::ostringstream oss;
@@ -322,6 +518,10 @@ std::string serialize_images(const std::vector<logical_image>& images, const std
       oss << ", \"frame\": " << img.frame;
     if (img.pivot_x != 0.5f || img.pivot_y != 0.5f)
       oss << ", \"pivot\": [" << format_float(img.pivot_x) << ", " << format_float(img.pivot_y) << "]";
+    if (img.sliced)
+      oss << ", \"slice\": {\"source\": " << json_string(img.slice_source) << ", \"col\": " << img.slice_col
+          << ", \"row\": " << img.slice_row << ", \"cols\": " << img.slice_cols << ", \"rows\": " << img.slice_rows
+          << "}";
     oss << "}";
   }
   oss << "\n  ]";
@@ -422,6 +622,12 @@ bool texture_atlas_toolchain::process(
     if (parsed->channel == atlas_channel::Depth)
       continue;
 
+    // '@' and ',' name slice pieces (`<image>@<col>,<row>`).
+    if (stem.find_first_of("@,") != std::string::npos) {
+      error = "texture_atlas toolchain: \"" + entry.path().filename().string() +
+          "\" contains '@' or ',', which are reserved for sliced pieces";
+      return false;
+    }
     std::string key = logical_image_key(parsed->base_name, parsed->anim_name, parsed->frame);
     logical_image& img = grouped[key];
     img.base_name = parsed->base_name;
@@ -467,6 +673,8 @@ bool texture_atlas_toolchain::process(
   }
 
   if (!resolve_pivots(input.meta, images, error))
+    return false;
+  if (!apply_slices(input.meta, nearest, images, error))
     return false;
 
   // ── Pack (largest-first, opening a new page whenever the current one
@@ -530,33 +738,10 @@ bool texture_atlas_toolchain::process(
       std::vector<uint8_t>* target = c == static_cast<int>(atlas_channel::Albedo)
           ? &albedo_pages[static_cast<size_t>(page_of[i])]
           : &normal_pages[static_cast<size_t>(page_of[i])];
-      int dw = 0, dh = 0, dcomp = 0;
-      unsigned char* pixels = stbi_load(file_it->second.string().c_str(), &dw, &dh, &dcomp, 4);
-      if (!pixels) {
-        error = "texture_atlas toolchain: failed decoding " + file_it->second.string();
+      std::vector<uint8_t> pixels;
+      if (!load_channel_pixels(img, c, nearest, pixels, error))
         return false;
-      }
-      if (dw == img.width && dh == img.height) {
-        blit_padded(*target, page_size, x_of[i], y_of[i], img.width, img.height, pixels, kPad);
-        stbi_image_free(pixels);
-      } else {
-        // A channel image doesn't need to be authored at its logical
-        // image's exact albedo resolution -- only the *packed rect* (and
-        // therefore the UV sub-rect every channel shares) needs to match,
-        // so resample to fit rather than requiring pixel-perfect source
-        // dimensions from content authors.
-        unsigned char* resized = nearest
-            ? static_cast<unsigned char*>(stbir_resize(pixels, dw, dh, 0, nullptr, img.width, img.height, 0,
-                  STBIR_RGBA, STBIR_TYPE_UINT8, STBIR_EDGE_CLAMP, STBIR_FILTER_POINT_SAMPLE))
-            : stbir_resize_uint8_linear(pixels, dw, dh, 0, nullptr, img.width, img.height, 0, STBIR_RGBA);
-        stbi_image_free(pixels);
-        if (!resized) {
-          error = "texture_atlas toolchain: failed resampling " + file_it->second.string();
-          return false;
-        }
-        blit_padded(*target, page_size, x_of[i], y_of[i], img.width, img.height, resized, kPad);
-        free(resized);
-      }
+      blit_padded(*target, page_size, x_of[i], y_of[i], img.width, img.height, pixels.data(), kPad);
     }
   }
 
@@ -583,18 +768,15 @@ bool texture_atlas_toolchain::process(
   std::filesystem::create_directories(thumb_dir);
   for (auto& img : images) {
     const auto& albedo_path = img.channel_files.at(static_cast<int>(atlas_channel::Albedo));
-    int dw = 0, dh = 0, dcomp = 0;
-    unsigned char* pixels = stbi_load(albedo_path.string().c_str(), &dw, &dh, &dcomp, 4);
-    if (!pixels) {
-      error = "texture_atlas toolchain: failed decoding " + albedo_path.string() + " for its thumbnail";
+    std::vector<uint8_t> pixels;
+    if (!load_channel_pixels(img, static_cast<int>(atlas_channel::Albedo), nearest, pixels, error))
       return false;
-    }
+    const int dw = img.width, dh = img.height;
     // Pixel art keeps hard texel edges in its thumbnail too.
     unsigned char* thumb = nearest
-        ? static_cast<unsigned char*>(stbir_resize(pixels, dw, dh, 0, nullptr, kThumbSize, kThumbSize, 0, STBIR_RGBA,
-              STBIR_TYPE_UINT8_SRGB, STBIR_EDGE_CLAMP, STBIR_FILTER_POINT_SAMPLE))
-        : stbir_resize_uint8_linear(pixels, dw, dh, 0, nullptr, kThumbSize, kThumbSize, 0, STBIR_RGBA);
-    stbi_image_free(pixels);
+        ? static_cast<unsigned char*>(stbir_resize(pixels.data(), dw, dh, 0, nullptr, kThumbSize, kThumbSize, 0,
+              STBIR_RGBA, STBIR_TYPE_UINT8_SRGB, STBIR_EDGE_CLAMP, STBIR_FILTER_POINT_SAMPLE))
+        : stbir_resize_uint8_linear(pixels.data(), dw, dh, 0, nullptr, kThumbSize, kThumbSize, 0, STBIR_RGBA);
     if (!thumb) {
       error = "texture_atlas toolchain: failed generating a thumbnail for " + albedo_path.string();
       return false;

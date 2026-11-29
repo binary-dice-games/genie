@@ -163,6 +163,8 @@ add_library(genie_core STATIC
   assets/material_asset.cpp
   assets/atlas_asset.hpp
   assets/atlas_asset.cpp
+  assets/tileset_asset.hpp
+  assets/tileset_asset.cpp
   assets/shader_asset.hpp
   assets/shader_asset.cpp
   assets/font_asset.hpp
@@ -259,6 +261,8 @@ add_library(genie_core STATIC
   scene/light_component.cpp
   scene/text_component.hpp
   scene/text_component.cpp
+  scene/tilemap_component.hpp
+  scene/tilemap_component.cpp
   scene/audio_source.hpp
   scene/audio_source.cpp
   scene/audio_listener.hpp
