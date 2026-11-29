@@ -2,7 +2,8 @@
 # DESIGN.md section 7). Needs only genie_toolchains (no wish/SDL), like
 # src/toolchains/tests.
 add_executable(test_demo_content test_demo_content.cpp)
-target_include_directories(test_demo_content PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
+target_include_directories(test_demo_content PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
+    ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/single_include)
 target_link_libraries(test_demo_content PRIVATE genie_toolchains gtest gtest_main)
 target_compile_definitions(test_demo_content PRIVATE GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
 gtest_discover_tests(test_demo_content DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 300)

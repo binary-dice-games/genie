@@ -420,6 +420,7 @@ void destroy_chunk(tracked_tilemap& tm, const std::pair<int32_t, int32_t>& key) 
 void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
   std::unordered_set<key_t, key_t, key_t> seen;
   sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object& obj, tilemap_component& map) {
+    map.bind_owner(obj);
     if (!map.collision_enabled())
       return;
     tileset_asset* ts = assets ? map.resolved_tileset(*assets) : map.cached_tileset();

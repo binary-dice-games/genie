@@ -350,6 +350,14 @@ object* tilemap_component::owner() const {
   return ud ? ud->owner : nullptr;
 }
 
+void tilemap_component::bind_owner(object& obj) {
+  if (owner() == &obj)
+    return;
+  auto ud = std::make_shared<component_owner>();
+  ud->owner = &obj;
+  setUserdata(std::move(ud));
+}
+
 transform2d tilemap_component::world_transform() const {
   object* obj = owner();
   return obj ? obj->world_transform() : transform2d{};

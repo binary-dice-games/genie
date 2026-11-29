@@ -166,6 +166,12 @@ class tilemap_component : public component {
   /// @brief The owning object, or null.
   object* owner() const;
 
+  /// @brief Points the `component_owner` back-pointer at @p obj. It is
+  ///        never serialized, so a tilemap loaded from disk has none until
+  ///        its layer indexes it (`layer::insert_object_cells()`), which
+  ///        calls this; without it the map would draw at the origin.
+  void bind_owner(object& obj);
+
   /// @brief Cell under world point @p world.
   tile_coord world_to_cell(const tileset_asset* tileset, vec2 world) const;
 

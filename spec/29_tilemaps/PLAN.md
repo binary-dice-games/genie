@@ -442,7 +442,7 @@ same methods (DESIGN 5.5).
 `place_stamp`, `get_tile`, `tile_property`, `world_to_cell` from Python);
 `Mcp.PaintTilesIsOneUndoStep`; `Mcp.PaintTilesRejectsUnknownGroup`.
 
-## Step 17: Demo content
+## Step 17: Demo content [done, deviated: `tools/demo_content/tilesets.py` writes the `.tileset` files (transition names follow the `fill_transitions_from_pattern` convention) and `sprites/tiles.py` a new `tiles` atlas (house, props, ramps, iso and hex sets); the terrain groups stay on the existing `terrain` atlas while the house and props are a separate `village.tileset` on the `tiles` atlas; the hub gets one "Tilemaps" entry and Tab cycles the four scenes (`scripts/demos/tile_tour.py`); "no unresolved cells" and "stamps intact" are checked when `genie_scene.py` builds a scene (it raises), tileset files by `DemoContentTilesets.*`; the hex scene has an automated screenshot test (`HexTilemapSceneDrawsAtItsObjectWithLakes`), the other scenes and the ball rolling down both ramps were checked by inspecting screenshots on both backends; the panel screenshot is a plain editor screenshot. Also fixed: a tilemap loaded from a scene file drew at the origin because its `component_owner` is not serialized; `layer::insert_object_cells()` now binds it (`tilemap_component::bind_owner()`, `TilemapDraw.LayerBindsOwnerOfDeserializedTilemap`)]
 
 **Goal:** the demo project shows tilemaps on all three grids, with
 transitions, a sliced house stamp and ramps.

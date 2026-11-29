@@ -300,3 +300,28 @@ TEST_F(TilemapDraw, IsometricTileSortPointIsBottomVertex) {
   EXPECT_FLOAT_EQ(p.x, 32.0f);
   EXPECT_FLOAT_EQ(p.y, 48.0f);
 }
+
+// A tilemap loaded from disk has no component_owner back-pointer (it is
+// never serialized); the layer binds it, so the map draws at its object's
+// position instead of the origin.
+TEST_F(TilemapDraw, LayerBindsOwnerOfDeserializedTilemap) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  pose->set_position(100.0f, -50.0f);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  map->set_tiles({{0, 0}}, {1});
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  map->setUserdata(nullptr);  // as after scene::load()
+  ASSERT_EQ(map->owner(), nullptr);
+
+  lyr->add_object("map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  ASSERT_EQ(lyr->query({{-1000, -1000}, {1000, 1000}}).size(), 1u);
+  EXPECT_EQ(map->owner(), obj.get());
+  const genie::vec2 origin = map->world_transform().apply({0.0f, 0.0f});
+  EXPECT_FLOAT_EQ(origin.x, 100.0f);
+  EXPECT_FLOAT_EQ(origin.y, -50.0f);
+  EXPECT_EQ(lyr->query({{100, -50}, {101, -49}}).size(), 1u);
+}
