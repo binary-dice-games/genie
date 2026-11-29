@@ -59,7 +59,7 @@ void register_camera_component() {
       "clear_flags"_rkey,
       field{"SolidColor"_key, attr<DisplayName>("Clear Flags"),
           attr<Description>("\"SolidColor\" paints the background colour first; \"DontClear\" leaves it."),
-          attr<Category>("Camera")});
+          attr<Enum>(Enum::table{{"SolidColor", 0}, {"DontClear", 1}}), attr<Category>("Camera")});
   proto->addField(
       "background_color"_rkey,
       field{std::vector<float>{0.1f, 0.1f, 0.12f, 1.0f}, attr<DisplayName>("Background"),
