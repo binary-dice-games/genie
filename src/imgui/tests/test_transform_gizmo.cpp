@@ -25,6 +25,7 @@
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/tilemap_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -246,6 +247,45 @@ class GizmoTest : public test::GenieSessionTest {
         return;
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
+  }
+
+  // Adds a tilemap object at (@p x, @p y) whose one tile, at cell (0, 0),
+  // is ensure_half_transparent_texture()'s image drawn in a 20x20 cell
+  // (spec/29_tilemaps step 9): its left half is transparent.
+  bison::key_t add_tilemap_object(const std::string& name, float x, float y) {
+    ensure_half_transparent_texture();
+    auto dir = ctx_->resource_dir / "tilesets";
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "half.tileset", std::ios::trunc)
+        << R"({"atlas": "textures/half_transparent.atlas", "grid": {"tile_size": [2, 2]},
+               "tiles": [{"id": 1, "image": "obj"}], "next_tile_id": 2})";
+    ctx_->asset_manager->load("tilesets/half.tileset", "TilesetAsset"_key);
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline) {
+      auto found = ctx_->asset_manager->find("tilesets/half.tileset", "TilesetAsset"_key);
+      if (found && found->state() != "loading"_key)
+        break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    auto obj = genie::object::create(name);
+    bison::key_t id = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(x, y);
+    (*pose)["depth"_key] = -5.0f;
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+    map->set_tileset("tilesets/half.tileset");
+    (*map)["cell_size"_key] = std::vector<float>{20.0f, 20.0f};
+    map->set_tiles({{0, 0}}, {1});
+    obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+    auto sc = ctx_->scene_manager->find("GizmoScene"_key);
+    genie::layer* lyr = nullptr;
+    sc->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
+      if (!lyr)
+        lyr = &l;
+    });
+    lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return id;
   }
 
   // Adds an object with Pose+Mesh+Material components (a 20x20 single-cell
@@ -912,4 +952,28 @@ TEST_F(GizmoTest, WheelZoomKeepsActiveLayerPointUnderCursor) {
   genie::vec2 camera_position = vp_camera_position();
   // Layer point 100 is still drawn 50 px right of the centre.
   EXPECT_NEAR((100.0f - camera_position.x) * zoom * 0.5f, 50.0f, 0.01f);
+}
+
+// ── Tilemap picking (spec/29_tilemaps step 9) ────────────────────────────────
+
+TEST_F(GizmoTest, ClickOnTileSelectsTilemap) {
+  // The tile covers world [50, 70] x [50, 70]; its right half is opaque.
+  bison::key_t map_id = add_tilemap_object("M", 50.0f, 50.0f);
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + 65.0f, kPivotY + 60.0f), false);
+  frame(local_to_screen(kPivotX + 65.0f, kPivotY + 60.0f), /*left_down=*/true);
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, map_id.id);
+}
+
+TEST_F(GizmoTest, ClickOnTransparentTileTexelFallsThrough) {
+  add_tilemap_object("M", 50.0f, 50.0f);
+  select_object();  // "A" selected beforehand
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + 54.0f, kPivotY + 60.0f), false);
+  frame(local_to_screen(kPivotX + 54.0f, kPivotY + 60.0f), /*left_down=*/true);
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, object_id_.id);  // unchanged
 }

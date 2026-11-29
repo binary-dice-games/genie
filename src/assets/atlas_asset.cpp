@@ -154,6 +154,7 @@ bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
   albedo_pages_ = albedo_pages;
   normal_pages_ = normal_pages;
   images_ = std::move(images);
+  animation_frames_cache_.clear();
   return true;
 }
 
@@ -162,6 +163,21 @@ std::optional<atlas_image_entry> atlas_asset::find_image(const std::string& name
   if (it == images_.end())
     return std::nullopt;
   return it->second;
+}
+
+const std::vector<std::string>& atlas_asset::animation_frames(const std::string& full_anim) const {
+  auto it = animation_frames_cache_.find(full_anim);
+  if (it != animation_frames_cache_.end())
+    return it->second;
+  std::vector<std::pair<int32_t, std::string>> frames;
+  for (const auto& [name, entry] : images_)
+    if (entry.anim == full_anim)
+      frames.emplace_back(entry.frame, name);
+  std::sort(frames.begin(), frames.end());
+  std::vector<std::string> names;
+  for (auto& [frame, name] : frames)
+    names.push_back(std::move(name));
+  return animation_frames_cache_.emplace(full_anim, std::move(names)).first->second;
 }
 
 std::vector<std::string> atlas_asset::image_names() const {

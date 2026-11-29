@@ -10,6 +10,9 @@
 #include "src/scene/ref_param.hpp"
 
 #include "src/scene/mesh_component.hpp"
+#include "src/scene/sort_order.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -44,6 +47,15 @@ void layer::link_objects() {
 }
 
 void layer::insert_object_cells(object& obj) {
+  // A tilemap indexes one entry per stored chunk
+  // (spec/29_tilemaps/DESIGN.md section 4.2).
+  if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key))) {
+    auto& ids = object_entries_[&obj];
+    for (tile_coord chunk : map->chunk_coords())
+      ids.push_back(quad_tree_.insert(tilemap_chunk_world_rect(*map, chunk),
+          mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(chunk.x),
+              static_cast<std::int16_t>(chunk.y)}));
+  }
   auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key));
   if (!mesh)
     return;

@@ -27,6 +27,10 @@ namespace bdg::genie {
 struct mesh_cell_ref {
   object* obj = nullptr;
   std::uint16_t cell_index = 0;
+  /// Tile or chunk coordinates for tilemap entries (`kTilemapTileCell`,
+  /// `kTilemapChunkCell` in `sort_order.hpp`); 0 otherwise.
+  std::int16_t tile_x = 0;
+  std::int16_t tile_y = 0;
 };
 
 /**

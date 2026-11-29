@@ -35,6 +35,8 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/text_component.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
 #include "src/scene/video_component.hpp"
 #include "src/server/genie_context.hpp"
 
@@ -954,6 +956,33 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
   return (*texel_alpha) * tint_a > kAlphaPickThreshold;
 }
 
+/// @brief Whether tile image @p image (local rect @p local_rect) of
+///        @p map is solid at @p local_point: samples the decoded atlas page
+///        alpha times the map tint's alpha, like `object_passes_alpha_test()`
+///        (spec/29_tilemaps/DESIGN.md section 4.4). Undecodable pages count
+///        as solid.
+bool tile_passes_alpha_test(
+    context& gs, tilemap_component& map, const std::string& image, const rect& local_rect, vec2 local_point) {
+  atlas_asset* atlas = map.cached_atlas();
+  tileset_asset* ts = map.cached_tileset();
+  if (!atlas || !ts)
+    return true;
+  auto entry = atlas->find_image(image);
+  if (!entry)
+    return true;
+  std::string path = atlas_page_relative_path(ts->definition().atlas, atlas_channel::Albedo, entry->page);
+  float w = local_rect.max.x - local_rect.min.x;
+  float h = local_rect.max.y - local_rect.min.y;
+  float tx = w != 0.0f ? std::clamp((local_point.x - local_rect.min.x) / w, 0.0f, 1.0f) : 0.0f;
+  float ty = h != 0.0f ? std::clamp((local_point.y - local_rect.min.y) / h, 0.0f, 1.0f) : 0.0f;
+  float u = entry->uv.min.x + tx * (entry->uv.max.x - entry->uv.min.x);
+  float v = entry->uv.min.y + ty * (entry->uv.max.y - entry->uv.min.y);
+  auto alpha = sample_texture_alpha(path, gs, u, v);
+  if (!alpha)
+    return true;
+  return (*alpha) * map.color().a > kAlphaPickThreshold;
+}
+
 /// @brief Finds the object drawn at screen point @p screen_point,
 ///        the same "which object is under the cursor" query a real editor's
 ///        viewport click needs. Walks every visible layer's mesh cells the
@@ -998,6 +1027,9 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     vec2 layer_point{};   ///< The point in the candidate's layer coordinates.
     int layer_rank = 0;   ///< Layer draw position: larger is in front.
     int sort_pos = 0;     ///< Draw position inside its layer.
+    tilemap_component* map = nullptr; ///< A tile hit (spec/29_tilemaps).
+    std::string tile_image;           ///< The tile's atlas image.
+    rect tile_rect{};                 ///< The tile's local image rect.
   };
   std::vector<candidate> candidates;
   std::unordered_map<const layer*, int> layer_ranks;
@@ -1009,13 +1041,43 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     layer_ranks.emplace(&lyr, layer_rank);
     const vec2 world_point = layer_view(base, lyr).to_world(screen_point);
     rect point_rect{world_point, world_point};
+    if (gs.asset_manager)
+      sync_tilemap_geometry(lyr, *gs.asset_manager);
     std::vector<mesh_cell_ref> cells = lyr.query(point_rect);
+    tilemap_visibility tile_vis;
+    expand_tilemap_cells(lyr, cells, point_rect, tile_vis);
     // sort_cells() is a total order, so sorting only the hit cells gives
     // their relative draw order.
     sort_cells(lyr, cells);
     for (size_t pos = 0; pos < cells.size(); ++pos) {
       const mesh_cell_ref& cell = cells[pos];
       object* obj = cell.obj;
+      if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
+        auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
+        if (!map)
+          continue;
+        transform2d world = obj->world_transform();
+        float det = world.m00 * world.m11 - world.m01 * world.m10;
+        if (std::abs(det) < 1e-8f)
+          continue;
+        const vec2 local_point = world.inverse().apply(world_point);
+        auto tiles = cell.cell_index == kTilemapCell ? visible_tiles(*map, tile_vis[obj], point_rect, 0.0)
+                                                     : tile_at(*map, {cell.tile_x, cell.tile_y}, 0.0);
+        // Tiles later in draw order are in front: each is a candidate at
+        // its own position, the frontmost tried first below.
+        for (size_t t = 0; t < tiles.size(); ++t) {
+          if (!tiles[t].local.contains(local_point))
+            continue;
+          candidate c{obj, nullptr, 0, local_point, false, world_point, layer_rank, static_cast<int>(pos)};
+          c.map = map;
+          c.tile_image = *tiles[t].image;
+          c.tile_rect = tiles[t].local;
+          // Keep the in-map order below the next sort entry.
+          c.sort_pos = static_cast<int>(pos);
+          candidates.push_back(std::move(c));
+        }
+        continue;
+      }
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
       if (!mesh)
         continue;
@@ -1050,6 +1112,9 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         rank == layer_ranks.end() ? 0 : rank->second, std::numeric_limits<int>::max()});
   });
 
+  // Equal positions (tiles of one tilemap entry) keep their reverse
+  // insertion order, so a later-drawn tile is tried first.
+  std::reverse(candidates.begin(), candidates.end());
   std::stable_sort(candidates.begin(), candidates.end(), [](const candidate& a, const candidate& b) {
     if (a.layer_rank != b.layer_rank)
       return a.layer_rank > b.layer_rank;
@@ -1059,7 +1124,10 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
   for (candidate& c : candidates) {
     if (accept && !accept(*c.obj))
       continue;
-    if (c.is_text || object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point)) {
+    const bool solid = c.is_text ||
+        (c.map ? tile_passes_alpha_test(gs, *c.map, c.tile_image, c.tile_rect, c.local_point)
+               : object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point));
+    if (solid) {
       if (hit_layer_point)
         *hit_layer_point = c.layer_point;
       return c.obj;
@@ -2106,6 +2174,50 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
   }
 }
 
+/// @brief Appends one quad per tile of @p tiles (already in draw order) of
+///        tilemap @p map: atlas albedo/normal pages, the map's tint and
+///        emissive (spec/29_tilemaps/DESIGN.md section 4.2). Called at the
+///        tilemap's `kTilemapCell` place, or per `kTilemapTileCell`.
+void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const std::vector<tile_draw>& tiles,
+    const wish::context& s, const view_2d& view, gpu_pipeline_id pipeline, ImTextureID flat_normal,
+    std::vector<geometry_run>& runs) {
+  atlas_asset* atlas = map.cached_atlas();
+  tileset_asset* ts = map.cached_tileset();
+  if (!atlas || !ts || tiles.empty())
+    return;
+  const std::string& atlas_path = ts->definition().atlas;
+  const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
+  const transform2d world = map.world_transform();
+  const color4 t = map.color();
+  const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
+  auto to_clip = [&](vec2 w) { return to_im(view.to_clip(w)); };
+  for (const tile_draw& tile : tiles) {
+    auto entry = atlas->find_image(*tile.image);
+    if (!entry)
+      continue;
+    ImTextureID albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+    if (!albedo)
+      continue;
+    ImTextureID normal = has_normal
+        ? resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s)
+        : ImTextureID{};
+    if (!normal)
+      normal = flat_normal;
+    const rect& l = tile.local;
+    ImVec2 c1 = to_clip(world.apply({l.min.x, l.min.y}));
+    ImVec2 c2 = to_clip(world.apply({l.max.x, l.min.y}));
+    ImVec2 c3 = to_clip(world.apply({l.max.x, l.max.y}));
+    ImVec2 c4 = to_clip(world.apply({l.min.x, l.max.y}));
+    geometry_vertex verts[4] = {
+        {c1.x, c1.y, entry->uv.min.x, entry->uv.min.y, emissive, t.r, t.g, t.b, t.a},
+        {c2.x, c2.y, entry->uv.max.x, entry->uv.min.y, emissive, t.r, t.g, t.b, t.a},
+        {c3.x, c3.y, entry->uv.max.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
+        {c4.x, c4.y, entry->uv.min.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
+    };
+    append_geometry_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, verts);
+  }
+}
+
 // Mirrors lighting.frag.glsl's `gpu_light` struct field-for-field. Packed as
 // four 16-byte (4-float) groups throughout so std140 uniform-block layout
 // rules can't introduce implicit padding surprises -- verify against the
@@ -2725,12 +2837,25 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     // overlap; emitters join as kEmitterCell cells so their particles are
     // drawn (and lit) as geometry at their object's place
     // (spec/28_unified_deferred_rendering/DESIGN.md section 3.6).
+    sync_tilemap_geometry(lyr, *am);
     std::vector<mesh_cell_ref> cells = lyr.query(lv.visible_rect());
+    tilemap_visibility tile_vis;
+    expand_tilemap_cells(lyr, cells, lv.visible_rect(), tile_vis);
     if (gs.particle_manager)
       add_emitter_cells(lyr, cells);
     sort_cells(lyr, cells);
+    const double tile_time = current_time_seconds();
     for (const mesh_cell_ref& cell : cells) {
       object* obj = cell.obj;
+      if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
+        if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key))) {
+          auto tiles = cell.cell_index == kTilemapCell
+              ? visible_tiles(*map, tile_vis[obj], lv.visible_rect(), tile_time)
+              : tile_at(*map, {cell.tile_x, cell.tile_y}, tile_time);
+          append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs);
+        }
+        continue;
+      }
       if (cell.cell_index == kEmitterCell) {
         if (auto* emitter = dynamic_cast<particle_emitter_component*>(
                 obj->find_component("ParticleEmitterComponent"_key)))

@@ -4,6 +4,8 @@
 
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -148,6 +150,8 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells) {
     mesh_cell_ref cell;
     object* root;
     int32_t in_group = 0;
+    bool own_key = false;  ///< A tilemap tile: sorted by its own point.
+    sort_key key;
   };
   std::vector<item> items;
   items.reserve(cells.size());
@@ -158,7 +162,24 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells) {
       auto idx = top_index.find(&root);
       it->second.key = group_key(lyr, root, idx == top_index.end() ? 0 : idx->second);
     }
-    items.push_back({cell, &root, 0});
+    item entry{cell, &root, 0};
+    // A tile of a tilemap on a YSort/Axis layer is its own group at its
+    // own sort point (spec/29_tilemaps/DESIGN.md section 4.4).
+    if (cell.cell_index == kTilemapTileCell) {
+      if (auto* map = dynamic_cast<tilemap_component*>(cell.obj->find_component("TilemapComponent"_key))) {
+        const vec2 p = tile_sort_point(*map, {cell.tile_x, cell.tile_y});
+        entry.own_key = true;
+        entry.key = it->second.key;
+        if (mode == sort_mode::Axis) {
+          const vec2 axis = lyr.sort_axis();
+          entry.key.primary = p.x * axis.x + p.y * axis.y;
+        } else {
+          entry.key.primary = p.y;
+        }
+        entry.key.secondary = p.x;
+      }
+    }
+    items.push_back(entry);
   }
   for (auto& it : items) {
     if (it.cell.obj == it.root)
@@ -171,6 +192,17 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells) {
   }
 
   std::stable_sort(items.begin(), items.end(), [&](const item& a, const item& b) {
+    if (a.own_key || b.own_key) {
+      const sort_key& ka = a.own_key ? a.key : groups[a.root].key;
+      const sort_key& kb = b.own_key ? b.key : groups[b.root].key;
+      if (ka != kb)
+        return ka < kb;
+      if (a.own_key != b.own_key)
+        return b.own_key;  // an object before a tile at the same point
+      if (a.cell.tile_y != b.cell.tile_y)
+        return a.cell.tile_y < b.cell.tile_y;
+      return a.cell.tile_x < b.cell.tile_x;
+    }
     if (a.root != b.root)
       return groups[a.root].key < groups[b.root].key;
     if (a.in_group != b.in_group)

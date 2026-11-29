@@ -228,7 +228,7 @@ overwritten); `TileAutotile.EraseRemovesWholeIntactStamp`;
 `TileAutotile.TerrainFlowsAroundStamp` (painting next to a stamp leaves
 its pieces); `TileAutotile.OneByOneStampIsUniqueTile`.
 
-## Step 9: Rendering on `Index`/`Depth` layers and picking
+## Step 9: Rendering on `Index`/`Depth` layers and picking [done, deviated: three reserved cell indices (`kTilemapChunkCell` quad-tree entries, expanded by `expand_tilemap_cells()` into `kTilemapCell`/`kTilemapTileCell`); shared draw/pick helpers live in `src/scene/tilemap_draw`; `sync_tilemap_geometry()` resolves tileset/atlas per layer and re-indexes on load or tileset change; `tilemap_component::use_assets()` for in-process callers; render tests are in `test_tilemap_render.cpp` (`RenderViewportTest.*` names became `TilemapRenderTest.*`, hex split into pointy/flat), `AnimatedTileAdvancesWithClock` is a `tile_frame_image()` unit test; the real-backend screenshot moved to step 17's demo scenes]
 
 **Goal:** tilemaps draw through the deferred geometry pass, culled per
 chunk, in grid render order, with animation and oversized tiles, and
@@ -265,7 +265,7 @@ clicking a tile selects its tilemap (DESIGN 4.2, 4.4, 6.5).
 screenshot on `sdl3_gl` and `sdl3_gpu` has non-background pixels in every
 painted cell.
 
-## Step 10: Per-tile sorting on `YSort`/`Axis` layers
+## Step 10: Per-tile sorting on `YSort`/`Axis` layers [done, deviated: tests live in `test_tilemap_draw.cpp` (`TilemapDraw.*`); the render check is `TilemapRenderTest.YSortLayerDrawsTilesPerTile` (tile order and one batch run) since a mixed sprite/tile render needs no extra coverage beyond the sort tests]
 
 **Goal:** on sorted layers each visible tile is its own sort entry at its
 cell's bottom-centre, so tall tiles and stamp pieces sort against

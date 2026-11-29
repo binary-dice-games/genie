@@ -1,0 +1,302 @@
+// MIT License © 2026 Binary Dice Games
+#include <gtest/gtest.h>
+
+#include "src/assets/atlas_asset.hpp"
+#include "src/assets/tileset_asset.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/sort_order.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
+#include "src/server/genie_registry.hpp"
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+
+using namespace bdg::bison;
+
+namespace genie = bdg::genie;
+
+using genie::tile_coord;
+
+namespace {
+
+struct TilemapDraw : public ::testing::Test {
+  void SetUp() override {
+    genie::register_engine_classes();
+  }
+
+  std::filesystem::path temp(const std::string& ext) {
+    static std::atomic<int> n{0};
+    return std::filesystem::temp_directory_path() /
+        ("genie_tilemap_draw_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "_" +
+         std::to_string(n++) + ext);
+  }
+
+  /// An atlas with "a" (16x16), "tall" (16x32) and animation "w_flow"
+  /// frames 1-3.
+  std::shared_ptr<genie::atlas_asset> atlas() {
+    auto p = temp(".atlas");
+    std::ofstream(p) << R"({"page_size": 256, "channels": {"albedo": 1}, "images": [
+      {"name": "a", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16},
+      {"name": "tall", "page": 0, "x": 16, "y": 0, "w": 16, "h": 32},
+      {"name": "w_flow_02", "page": 0, "x": 32, "y": 0, "w": 16, "h": 16, "anim": "w_flow", "frame": 2},
+      {"name": "w_flow_01", "page": 0, "x": 48, "y": 0, "w": 16, "h": 16, "anim": "w_flow", "frame": 1},
+      {"name": "w_flow_03", "page": 0, "x": 64, "y": 0, "w": 16, "h": 16, "anim": "w_flow", "frame": 3}]})";
+    auto a = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+    EXPECT_TRUE(a->load_contents(p));
+    (*a)["state"_key] = "loaded"_key;
+    std::filesystem::remove(p);
+    return a;
+  }
+};
+
+genie::tile_def tile(int32_t id, const std::string& image) {
+  genie::tile_def t;
+  t.id = id;
+  t.image = image;
+  return t;
+}
+
+} // namespace
+
+TEST_F(TilemapDraw, OrthogonalImageAnchoredBottomLeft) {
+  genie::tile_grid grid{genie::tile_orientation::Orthogonal, {32, 32}};
+  // A 16x32 px image in a 16 px tileset drawn at 32 world units per cell.
+  genie::rect r = genie::tile_image_rect(grid, {16, 16}, {1, 2}, {16, 32});
+  EXPECT_FLOAT_EQ(r.min.x, 32.0f);
+  EXPECT_FLOAT_EQ(r.max.x, 64.0f);
+  EXPECT_FLOAT_EQ(r.max.y, 96.0f);  // cell bottom
+  EXPECT_FLOAT_EQ(r.min.y, 32.0f);  // two cells tall
+}
+
+TEST_F(TilemapDraw, IsometricImageAnchoredBottomCentre) {
+  genie::tile_grid grid{genie::tile_orientation::Isometric, {64, 32}};
+  genie::rect r = genie::tile_image_rect(grid, {64, 32}, {0, 0}, {64, 64});
+  EXPECT_FLOAT_EQ(r.min.x, -32.0f);
+  EXPECT_FLOAT_EQ(r.max.x, 32.0f);
+  EXPECT_FLOAT_EQ(r.max.y, 32.0f);
+  EXPECT_FLOAT_EQ(r.min.y, -32.0f);
+}
+
+TEST_F(TilemapDraw, AnimatedTileAdvancesWithClock) {
+  auto a = atlas();
+  genie::tile_def t = tile(1, "w_flow_01");
+  t.animation = "w_flow";
+  t.frame_rate = 2.0f;
+  EXPECT_EQ(genie::tile_frame_image(t, *a, 0.0), "w_flow_01");
+  EXPECT_EQ(genie::tile_frame_image(t, *a, 0.6), "w_flow_02");
+  EXPECT_EQ(genie::tile_frame_image(t, *a, 1.2), "w_flow_03");
+  EXPECT_EQ(genie::tile_frame_image(t, *a, 1.6), "w_flow_01");  // wraps
+  t.animation = "missing";
+  EXPECT_EQ(genie::tile_frame_image(t, *a, 5.0), "w_flow_01");
+}
+
+TEST_F(TilemapDraw, ChunksAreQuadTreeEntriesAndCollapseOnDepthLayers) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  map->set_tiles({{0, 0}, {20, 0}}, {1, 1});  // chunks (0, 0) and (1, 0)
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto all = lyr->query({{-1000, -1000}, {1000, 1000}});
+  ASSERT_EQ(all.size(), 2u);
+  for (const auto& c : all)
+    EXPECT_EQ(c.cell_index, genie::kTilemapChunkCell);
+  auto first = lyr->query({{5, 5}, {6, 6}});
+  ASSERT_EQ(first.size(), 1u);
+  EXPECT_EQ(first[0].tile_x, 0);
+
+  genie::tilemap_visibility vis;
+  genie::expand_tilemap_cells(*lyr, all, {{-1000, -1000}, {1000, 1000}}, vis);
+  ASSERT_EQ(all.size(), 1u);
+  EXPECT_EQ(all[0].cell_index, genie::kTilemapCell);
+  EXPECT_EQ(vis[obj.get()].size(), 2u);
+
+  // A new chunk is indexed after set_tiles().
+  map->set_tiles({{-40, 0}}, {1});
+  EXPECT_EQ(lyr->query({{-1000, -1000}, {1000, 1000}}).size(), 3u);
+}
+
+TEST_F(TilemapDraw, VisibleTilesAreCulledAndOrdered) {
+  auto a = atlas();
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {16, 16};
+  def.tiles = {tile(1, "a"), tile(2, "tall")};
+  def.next_tile_id = 3;
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  map->set_tiles({{2, 1}, {0, 0}, {1, 0}, {40, 0}}, {2, 1, 1, 1});
+  EXPECT_TRUE(genie::visible_tiles(*map, {{0, 0}}, {{0, 0}, {100, 100}}, 0.0).empty());  // not resolved yet
+  map->use_assets(ts, a);
+  auto tiles = genie::visible_tiles(*map, {{0, 0}, {2, 0}}, {{0, 0}, {100, 100}}, 0.0);
+  ASSERT_EQ(tiles.size(), 3u);  // (40, 0) is in a chunk not listed
+  EXPECT_EQ(tiles[0].cell, (tile_coord{0, 0}));
+  EXPECT_EQ(tiles[1].cell, (tile_coord{1, 0}));
+  EXPECT_EQ(tiles[2].cell, (tile_coord{2, 1}));
+  EXPECT_EQ(*tiles[2].image, "tall");
+  EXPECT_FLOAT_EQ(tiles[2].local.min.y, 0.0f);  // 32 px tall, bottom at y = 32
+  // A view rect covering only cell (1, 0) culls the others.
+  auto one = genie::visible_tiles(*map, {{0, 0}}, {{17, 1}, {30, 14}}, 0.0);
+  ASSERT_EQ(one.size(), 1u);
+  EXPECT_EQ(one[0].cell, (tile_coord{1, 0}));
+}
+
+TEST_F(TilemapDraw, OverhangGrowsChunkEntries) {
+  auto a = atlas();
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {16, 16};
+  def.tiles = {tile(1, "tall")};
+  def.next_tile_id = 2;
+  ts->set_definition(def);
+  EXPECT_EQ(ts->overhang(a.get())[1], 16.0f);  // 16 px above the cell
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  map->set_tiles({{0, 0}}, {1});
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  map->use_assets(ts, a);
+  map->update_geometry(42, {0, 16, 0, 0});
+  lyr->mark_dirty(*obj);
+  // A point 8 units above the chunk still finds it.
+  EXPECT_EQ(lyr->query({{4, -8}, {4, -8}}).size(), 1u);
+}
+
+TEST_F(TilemapDraw, YSortLayerExpandsToTiles) {
+  auto a = atlas();
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {16, 16};
+  def.tiles = {tile(1, "a")};
+  def.next_tile_id = 2;
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["sort_mode"_key] = "YSort"_key;
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  map->set_tiles({{0, 0}, {1, 3}}, {1, 1});
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  map->use_assets(ts, a);
+  auto cells = lyr->query({{-100, -100}, {100, 100}});
+  genie::tilemap_visibility vis;
+  genie::expand_tilemap_cells(*lyr, cells, {{-100, -100}, {100, 100}}, vis);
+  ASSERT_EQ(cells.size(), 2u);
+  for (const auto& c : cells)
+    EXPECT_EQ(c.cell_index, genie::kTilemapTileCell);
+}
+
+// ── Per-tile sorting (spec/29_tilemaps step 10) ──────────────────────────────
+
+namespace {
+
+/// A YSort layer with a 16 px tilemap (tiles at rows 0 and 3) and a
+/// character whose sort point is at y = @p char_y.
+struct ysort_fixture {
+  std::shared_ptr<genie::layer> lyr;
+  std::shared_ptr<genie::object> map_obj;
+  std::shared_ptr<genie::object> character;
+  std::shared_ptr<genie::tilemap_component> map;
+};
+
+ysort_fixture make_ysort(std::shared_ptr<genie::atlas_asset> a, float char_y, const char* sort_offset = nullptr) {
+  ysort_fixture f;
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {16, 16};
+  def.tiles = {tile(1, "a")};
+  def.next_tile_id = 2;
+  if (sort_offset) {
+    def.schema.push_back({"sort_offset", genie::tile_property_type::FloatList, std::vector<float>{0, 0}});
+    def.tiles[0].properties["sort_offset"] = std::vector<float>{0.0f, std::stof(sort_offset)};
+  }
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  f.lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*f.lyr)["sort_mode"_key] = "YSort"_key;
+  f.map_obj = genie::object::create("Map");
+  f.map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  f.map->set_tiles({{0, 0}, {0, 3}}, {1, 1});
+  f.map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(f.map)});
+  f.character = genie::object::create("Hero");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(8.0f, char_y);
+  f.character->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  f.lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(f.map_obj)});
+  f.lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(f.character)});
+  f.map->use_assets(ts, a);
+  return f;
+}
+
+std::vector<genie::mesh_cell_ref> sorted_cells(ysort_fixture& f) {
+  auto cells = f.lyr->query({{-100, -100}, {100, 100}});
+  genie::tilemap_visibility vis;
+  genie::expand_tilemap_cells(*f.lyr, cells, {{-100, -100}, {100, 100}}, vis);
+  cells.push_back({f.character.get(), 0});  // stands in for the hero's mesh cell
+  genie::sort_cells(*f.lyr, cells);
+  return cells;
+}
+
+} // namespace
+
+TEST_F(TilemapDraw, TileEntriesInterleaveWithCharacter) {
+  // Row 0's sort point is y = 16, row 3's y = 64; the hero stands at 40.
+  auto f = make_ysort(atlas(), 40.0f);
+  auto cells = sorted_cells(f);
+  ASSERT_EQ(cells.size(), 3u);
+  EXPECT_EQ(cells[0].cell_index, genie::kTilemapTileCell);
+  EXPECT_EQ(cells[0].tile_y, 0);
+  EXPECT_EQ(cells[1].obj, f.character.get());
+  EXPECT_EQ(cells[2].tile_y, 3);
+}
+
+TEST_F(TilemapDraw, TileSortOffsetMovesSortPoint) {
+  // A sort offset of -40 lifts row 3's sort point to y = 24, above the hero.
+  auto f = make_ysort(atlas(), 40.0f, "-40");
+  auto cells = sorted_cells(f);
+  ASSERT_EQ(cells.size(), 3u);
+  EXPECT_EQ(cells[2].obj, f.character.get());
+}
+
+TEST_F(TilemapDraw, DepthLayerTilemapIsOneEntry) {
+  auto f = make_ysort(atlas(), 40.0f);
+  (*f.lyr)["sort_mode"_key] = "Depth"_key;
+  auto cells = sorted_cells(f);
+  ASSERT_EQ(cells.size(), 2u);
+  EXPECT_TRUE(cells[0].cell_index == genie::kTilemapCell || cells[1].cell_index == genie::kTilemapCell);
+}
+
+TEST_F(TilemapDraw, IsometricTileSortPointIsBottomVertex) {
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.orientation = genie::tile_orientation::Isometric;
+  def.grid.tile_size = {64, 32};
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  map->use_assets(ts, atlas());
+  genie::vec2 p = genie::tile_sort_point(*map, {0, 0});
+  EXPECT_FLOAT_EQ(p.x, 0.0f);
+  EXPECT_FLOAT_EQ(p.y, 32.0f);
+  p = genie::tile_sort_point(*map, {1, 0});
+  EXPECT_FLOAT_EQ(p.x, 32.0f);
+  EXPECT_FLOAT_EQ(p.y, 48.0f);
+}

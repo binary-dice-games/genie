@@ -40,6 +40,22 @@ struct sort_key {
 ///        place (spec/27_sprite_sorting/DESIGN.md section 6.4).
 inline constexpr uint16_t kEmitterCell = 0xFFFF;
 
+/// @brief Cell index of a whole tilemap's single sort entry on `Index`/
+///        `Depth` layers: the renderer draws all its visible tiles there
+///        (spec/29_tilemaps/DESIGN.md section 4.4).
+inline constexpr uint16_t kTilemapCell = 0xFFFE;
+
+/// @brief Cell index of one tile of a tilemap on `YSort`/`Axis` layers;
+///        `mesh_cell_ref::tile_x/tile_y` name the cell, and the tile sorts
+///        at its own sort point as its own group (DESIGN 4.4).
+inline constexpr uint16_t kTilemapTileCell = 0xFFFD;
+
+/// @brief Cell index of a tilemap chunk's quad-tree entry;
+///        `mesh_cell_ref::tile_x/tile_y` name the chunk. Expanded into
+///        `kTilemapCell`/`kTilemapTileCell` entries before sorting
+///        (`expand_tilemap_cells()` in `src/scene/tilemap_draw.hpp`).
+inline constexpr uint16_t kTilemapChunkCell = 0xFFFC;
+
 /// @brief The top-level object of @p obj's layer whose subtree contains
 ///        @p obj (@p obj itself when it has no parent).
 object& group_root(object& obj);
@@ -61,6 +77,10 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index);
  *        group by child `"sort_order"` and hierarchy order (parent before
  *        children; siblings by `"sibling_order"`, then key -- the
  *        Hierarchy window's order), then cell index.
+ *
+ * A `kTilemapTileCell` entry (YSort/Axis layers) is its own group, keyed
+ * by its tile's sort point (`tile_sort_point()`) with its tilemap root's
+ * `"sort_order"`; at equal keys an object draws before a tile.
  *
  * A `sort_mode::Depth` layer instead orders each object by its own pose
  * `"depth"`, larger (further back) first, ties by object id then cell

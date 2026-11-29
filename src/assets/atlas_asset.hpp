@@ -140,6 +140,11 @@ class atlas_asset : public asset {
   ///         image entry matches.
   std::vector<std::string> animation_frame_names(const std::string& base_name, const std::string& animation_name) const;
 
+  /// @brief Frames of animation @p full_anim (an entry's `anim` value,
+  ///        `"<base>_<anim>"`), sorted by frame number; cached per name.
+  ///        Empty if no image has that animation.
+  const std::vector<std::string>& animation_frames(const std::string& full_anim) const;
+
   /// @brief Every image name in this atlas, sorted.
   std::vector<std::string> image_names() const;
 
@@ -192,6 +197,7 @@ class atlas_asset : public asset {
   // deliberately not a bison field (never serialized/cloned; see clone_ptr()
   // above, which leaves this default-constructed empty on a clone).
   std::unordered_map<uint64_t, ImTextureID> page_texture_cache_;
+  mutable std::unordered_map<std::string, std::vector<std::string>> animation_frames_cache_;
 };
 
 /**

@@ -6,6 +6,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/asset_ref.hpp"
+#include "src/assets/atlas_asset.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
@@ -272,6 +273,7 @@ std::optional<std::array<int32_t, 4>> tilemap_component::bounds() const {
 void tilemap_component::set_tileset(const std::string& path) {
   *ensured_field(*this, tileset_field_, "tileset"_key) = path;
   tileset_.reset();
+  atlas_.reset();
   ++revision_;
   mark_owner_dirty();
 }
@@ -294,6 +296,32 @@ tileset_asset* tilemap_component::resolved_tileset(asset_manager& manager) {
     }
   }
   return tileset_.get();
+}
+
+void tilemap_component::use_assets(std::shared_ptr<tileset_asset> tileset, std::shared_ptr<atlas_asset> atlas) {
+  tileset_ = std::move(tileset);
+  atlas_ = std::move(atlas);
+  atlas_path_ = tileset_ ? tileset_->definition().atlas : std::string{};
+  ++revision_;
+  mark_owner_dirty();
+}
+
+atlas_asset* tilemap_component::resolved_atlas(asset_manager& manager) {
+  tileset_asset* ts = resolved_tileset(manager);
+  if (!ts || ts->state() != "loaded"_key) {
+    atlas_.reset();
+    return nullptr;
+  }
+  const std::string& path = ts->definition().atlas;
+  if (!atlas_ || path != atlas_path_) {
+    atlas_path_ = path;
+    try {
+      atlas_ = std::dynamic_pointer_cast<atlas_asset>(manager.load(path, "AtlasAsset"_key));
+    } catch (const std::runtime_error&) {
+      atlas_.reset();
+    }
+  }
+  return atlas_.get();
 }
 
 vec2 tilemap_component::cell_size(const tileset_asset* tileset) const {

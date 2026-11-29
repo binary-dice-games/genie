@@ -265,6 +265,10 @@ add_library(genie_core STATIC
   scene/tilemap_component.cpp
   scene/tile_autotile.hpp
   scene/tile_autotile.cpp
+  scene/tilemap_draw.hpp
+  scene/tilemap_draw.cpp
+  scene/tilemap_collision.hpp
+  scene/tilemap_collision.cpp
   scene/audio_source.hpp
   scene/audio_source.cpp
   scene/audio_listener.hpp

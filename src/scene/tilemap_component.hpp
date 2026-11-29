@@ -14,6 +14,7 @@
 #include "src/math/transform2d.hpp"
 #include "src/scene/component.hpp"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -26,6 +27,7 @@
 namespace bdg::genie {
 
 class asset_manager;
+class atlas_asset;
 class object;
 
 /// @brief Tiles per chunk (`kTileChunkSize` squared).
@@ -111,10 +113,44 @@ class tilemap_component : public component {
   ///        It may still be loading -- check its `state()`.
   tileset_asset* resolved_tileset(asset_manager& manager);
 
+  /// @brief Uses already-resolved @p tileset and @p atlas (in-process
+  ///        callers and tests that hold the assets themselves) instead of
+  ///        loading them through an asset manager.
+  void use_assets(std::shared_ptr<tileset_asset> tileset, std::shared_ptr<atlas_asset> atlas);
+
   /// @brief The cached tileset pointer, without loading (null if never
   ///        resolved).
   tileset_asset* cached_tileset() const {
     return tileset_.get();
+  }
+
+  /// @brief The tileset's atlas, loaded through @p manager (and re-resolved
+  ///        when the tileset's `"atlas"` changes); null without a tileset.
+  ///        It may still be loading.
+  atlas_asset* resolved_atlas(asset_manager& manager);
+
+  /// @brief The cached atlas pointer, without loading.
+  atlas_asset* cached_atlas() const {
+    return atlas_.get();
+  }
+
+  /// @brief Records the render geometry inputs (DESIGN 6.5): @p stamp
+  ///        identifies tileset/atlas identity, revision and load state;
+  ///        @p overhang is how far tile images reach past their cells in
+  ///        local units (left, up, right, down).
+  /// @return Whether @p stamp differs from the last recorded one (the
+  ///         owner's quad-tree entries then need rebuilding).
+  bool update_geometry(uint64_t stamp, std::array<float, 4> overhang) {
+    overhang_ = overhang;
+    if (stamp == geometry_stamp_)
+      return false;
+    geometry_stamp_ = stamp;
+    return true;
+  }
+
+  /// @brief The last recorded overhang (all 0 before `update_geometry()`).
+  std::array<float, 4> overhang() const {
+    return overhang_;
   }
 
   /// @brief `"cell_size"`, or @p tileset's `tile_size` when it is zero.
@@ -166,6 +202,10 @@ class tilemap_component : public component {
   mutable const bison::dynamic* indexed_array_ = nullptr;
   mutable uint64_t revision_ = 0;
   std::shared_ptr<tileset_asset> tileset_;
+  std::shared_ptr<atlas_asset> atlas_;
+  std::string atlas_path_;
+  uint64_t geometry_stamp_ = 0;
+  std::array<float, 4> overhang_{0, 0, 0, 0};
   mutable bison::field* chunks_field_ = nullptr;
   mutable bison::field* tileset_field_ = nullptr;
   mutable bison::field* cell_size_field_ = nullptr;
