@@ -103,7 +103,7 @@ bool point_in_convex(const std::vector<vec2>& poly, vec2 p) {
 }
 
 /// @brief Calls @p fn for every grid cell whose centre lies in the world
-///        polygon @p poly (spec/29_tilemaps/DESIGN.md section 5.3).
+///        polygon @p poly (spec/30_tilemaps/DESIGN.md section 5.3).
 void for_each_cell_in_polygon(const nav_grid& grid, const std::vector<vec2>& poly,
                               const std::function<void(nav_cell_coord)>& fn) {
   if (poly.size() < 3)
@@ -253,7 +253,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
       newly_blocked.push_back(c);
     });
   });
-  // Tile collision (spec/29_tilemaps/DESIGN.md section 5.3): every
+  // Tile collision (spec/30_tilemaps/DESIGN.md section 5.3): every
   // non-None shape blocks, ramps included (navigation is top-down).
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
     const transform2d world = obj.world_transform();

@@ -2,7 +2,7 @@
 /**
  * @file tilemap_component.hpp
  * @brief genie::tilemap_component -- one tile layer: a sparse grid of tile
- *        ids drawn with a tileset (spec/29_tilemaps/DESIGN.md section 3.3),
+ *        ids drawn with a tileset (spec/30_tilemaps/DESIGN.md section 3.3),
  *        registered as "TilemapComponent" in the "genie" bison namespace.
  */
 #pragma once

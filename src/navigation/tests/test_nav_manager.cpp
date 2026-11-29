@@ -415,7 +415,7 @@ TEST_F(NavManagerTest, BakeAndFindPathReachableViaGenericBisonDispatch) {
   EXPECT_TRUE(result.get_as<bool>("found"_key, false));
 }
 
-// ── Tilemaps (spec/29_tilemaps step 12) ──────────────────────────────────────
+// ── Tilemaps (spec/30_tilemaps step 12) ──────────────────────────────────────
 
 namespace {
 

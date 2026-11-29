@@ -1,4 +1,4 @@
-"""Isometric tilemap demo (spec/29_tilemaps): diamond tiles painted by
+"""Isometric tilemap demo (spec/30_tilemaps): diamond tiles painted by
 terrain group, grass with sand islands joined by automatic corner
 transitions, drawn back to front. Overwrites scenes/tilemap_iso.scene."""
 import math

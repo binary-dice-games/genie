@@ -1,4 +1,4 @@
-"""Writes the demo project's tilesets (spec/29_tilemaps/DESIGN.md section
+"""Writes the demo project's tilesets (spec/30_tilemaps/DESIGN.md section
 5.2) into projects/demo/assets/tilesets/, each with a "copy" meta:
 
 - terrain.tileset  -- the terrain atlas: grass, dirt, sand and animated

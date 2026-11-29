@@ -251,7 +251,7 @@ class GizmoTest : public test::GenieSessionTest {
 
   // Adds a tilemap object at (@p x, @p y) whose one tile, at cell (0, 0),
   // is ensure_half_transparent_texture()'s image drawn in a 20x20 cell
-  // (spec/29_tilemaps step 9): its left half is transparent.
+  // (spec/30_tilemaps step 9): its left half is transparent.
   bison::key_t add_tilemap_object(const std::string& name, float x, float y) {
     ensure_half_transparent_texture();
     auto dir = ctx_->resource_dir / "tilesets";
@@ -954,7 +954,7 @@ TEST_F(GizmoTest, WheelZoomKeepsActiveLayerPointUnderCursor) {
   EXPECT_NEAR((100.0f - camera_position.x) * zoom * 0.5f, 50.0f, 0.01f);
 }
 
-// ── Tilemap picking (spec/29_tilemaps step 9) ────────────────────────────────
+// ── Tilemap picking (spec/30_tilemaps step 9) ────────────────────────────────
 
 TEST_F(GizmoTest, ClickOnTileSelectsTilemap) {
   // The tile covers world [50, 70] x [50, 70]; its right half is opaque.

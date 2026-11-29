@@ -1008,7 +1008,7 @@ TEST_F(ScriptManagerTest, StatusIsBisonReachable) {
   EXPECT_EQ(first->get_as<std::string>("script"_key), "scripts/ok.py");
 }
 
-// ── Tilemaps (spec/29_tilemaps step 16) ─────────────────────────────────────
+// ── Tilemaps (spec/30_tilemaps step 16) ─────────────────────────────────────
 
 TEST_F(ScriptManagerTest, ScriptPaintsTilemap) {
   write("scripts/tiles.py", R"(

@@ -96,7 +96,7 @@ void register_write_tools(tool_registry& reg);
 ///        Called by register_write_tools().
 void register_prefab_tools(tool_registry& reg);
 
-/// @brief Registers `paint_tiles` (spec/29_tilemaps).
+/// @brief Registers `paint_tiles` (spec/30_tilemaps).
 void register_tilemap_tools(tool_registry& reg);
 
 /// @brief The `"prefab"` entry of get_object: the object's prefab link, or

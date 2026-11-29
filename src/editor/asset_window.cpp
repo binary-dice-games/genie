@@ -70,7 +70,7 @@ std::string type_icon(const std::string& filename) {
   if (has(".prefab"))
     return genie_icon("prefab"); // spec/24_prefabs
   if (has(".tileset"))
-    return genie_icon("tileset"); // spec/29_tilemaps
+    return genie_icon("tileset"); // spec/30_tilemaps
   if (has(".mat"))
     return genie_icon("material");
   if (has(".ttf") || has(".otf"))
@@ -399,7 +399,7 @@ void asset_window::refresh_from_disk(context& gs) {
       else if (ext == "prefab")
         entry.drag_class = "PrefabAsset"; // drop onto the Hierarchy to instantiate (spec/24_prefabs)
       else if (ext == "tileset")
-        entry.drag_class = "TilesetAsset"; // a Tilemap's Tileset slot; opens the Tileset panel (spec/29_tilemaps)
+        entry.drag_class = "TilesetAsset"; // a Tilemap's Tileset slot; opens the Tileset panel (spec/30_tilemaps)
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))
         entry.thumbnail_src = sidecar;

@@ -45,6 +45,7 @@ class hierarchy_window;
 class inspector_window;
 class asset_window;
 class nav_mesh_editor_window;
+class history_window;
 class log_window;
 class tile_palette_window;
 class tileset_editor_window;
@@ -52,7 +53,7 @@ class tileset_editor_window;
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 5;
+inline constexpr int32_t kEditorDockLayoutVersion = 6;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -109,6 +110,9 @@ class editor_shell : public wish::form {
   tileset_editor_window* tileset() const {
     return tileset_.get();
   }
+  history_window* history() const {
+    return history_.get();
+  }
   /// @}
 
   /// @brief Window paths (`__path__`) of every docked panel, keyed by its
@@ -151,7 +155,7 @@ class editor_shell : public wish::form {
     tool_scale,
     toggle_grid,
     toggle_nav_overlay,
-    toggle_tile_tool, ///< brush on/off (spec/29_tilemaps)
+    toggle_tile_tool, ///< brush on/off (spec/30_tilemaps)
     toggle_tile_grid,
     toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category
     debug_view, ///< `action_arg_` holds the viewport_debug_view index
@@ -195,6 +199,7 @@ class editor_shell : public wish::form {
   std::shared_ptr<log_window> log_;
   std::shared_ptr<tile_palette_window> tiles_;
   std::shared_ptr<tileset_editor_window> tileset_;
+  std::shared_ptr<history_window> history_;
   std::map<std::string, std::string> panel_paths_;
   std::vector<create_choice> create_choices_; ///< Create menu entries by flat index.
   /// `ViewportIcon` categories listed in the Scene bar's "Icons" menu.
@@ -207,6 +212,7 @@ class editor_shell : public wish::form {
   uint64_t frame_requests_seen_ = 0; ///< editor_manager::frame_requests() handled
   uint64_t scene_changed_sub_ = 0;
   uint64_t select_sub_ = 0;
+  uint64_t history_sub_ = 0;
 };
 
 /// @brief Registers `"EditorShell"` in the `"genie"` namespace.

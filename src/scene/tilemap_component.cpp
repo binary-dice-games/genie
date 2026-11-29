@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tilemap_component.cpp
 /// @brief tilemap_component storage, mapping and registration
-///        (spec/29_tilemaps/DESIGN.md section 3.3).
+///        (spec/30_tilemaps/DESIGN.md section 3.3).
 #include "src/scene/tilemap_component.hpp"
 
 #include "src/assets/asset_manager.hpp"
@@ -688,7 +688,7 @@ void register_tilemap_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("tilemap"), 70));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "One tile layer: a sparse grid of tiles from a tileset, drawn, collided and painted as a whole "
-      "(spec/29_tilemaps)."));
+      "(spec/30_tilemaps)."));
   dynamic::addClass(
       "genie"_key,
       std::move(proto),

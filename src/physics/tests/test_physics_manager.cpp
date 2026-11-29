@@ -470,7 +470,7 @@ TEST_F(PhysicsManagerTest, QueryStaticOverlapOnUnknownSceneReturnsFalse) {
   EXPECT_FALSE(physics->query_static_overlap(*sc, {0.0f, 0.0f}, 1.0f, body_center));
 }
 
-// ── Tilemap collision (spec/29_tilemaps step 11) ────────────────────────────
+// ── Tilemap collision (spec/30_tilemaps step 11) ────────────────────────────
 
 namespace {
 

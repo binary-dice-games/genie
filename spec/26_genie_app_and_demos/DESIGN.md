@@ -35,7 +35,7 @@ subsystem (section 4).
 - Export/packaging of standalone game builds (Godot export templates, Unity
   build settings), a project manager/creation wizard GUI, asset store.
 - Tilemaps themselves: they are their own project
-  ([spec/29_tilemaps](../29_tilemaps/DESIGN.md)), which added the `tiles`
+  ([spec/30_tilemaps](../30_tilemaps/DESIGN.md)), which added the `tiles`
   atlas, the demo tilesets and the four tilemap scenes below. The older
   scenes still build terrain from pre-composed ground chunks (5.4).
 - A playable adventure demo, a player controller and enemy AI. Each needs
@@ -479,7 +479,7 @@ other props are built per scene by the bootstrap helpers (6.3).
 | `camera` | `camera_component` priority, size, tint, pixel snap; layer parallax (spec/25_camera_parallax) | Follow camera, zoom levels, a second camera switched by priority, underwater and night tints, a foreground canopy layer at `camera_distance` 0.6. |
 | `text_ui` | Fonts, size, wrapping, rotation, HUD | Dialog boxes, a 9-slice panel, pixel and vector fonts, rotating and wrapped text. |
 | `video` | `video_component`, packed grid, audio track | The magic portal lit by a moving light, with its hum spatialized. |
-| `tilemap` | Tilesets, terrain painting with transitions, stamps, YSort tiles, tile properties from scripts (spec/29_tilemaps) | Painted grass, pond, beach and dirt path; a village of sliced house stamps, props and tall pines the hero walks around; the ground's `footstep` under the hero, Space digs or fills a pond. Tab cycles the four tilemap scenes; the hub has one "Tilemaps" entry. |
+| `tilemap` | Tilesets, terrain painting with transitions, stamps, YSort tiles, tile properties from scripts (spec/30_tilemaps) | Painted grass, pond, beach and dirt path; a village of sliced house stamps, props and tall pines the hero walks around; the ground's `footstep` under the hero, Space digs or fills a pond. Tab cycles the four tilemap scenes; the hub has one "Tilemaps" entry. |
 | `tilemap_platformer` | Ramp collision | Side-view ground with 45° and gentle two-tile ramps; barrels roll down them. |
 | `tilemap_iso` | Isometric grid | Diamond grass with sand islands. |
 | `tilemap_hex` | Hexagonal grid | Pointy-top grass with lakes. |
@@ -510,7 +510,7 @@ then be uneditable in the editor, defeating the point of showcasing it.
 - **Ground chunks in the pre-tilemap scenes.** One object per 32×32 tile
   would flood the Hierarchy and RMI; 512×512 chunks keep scenes small and
   still exercise batching. Tilemap scenes store tiles in one component per
-  tile layer instead (spec/29_tilemaps).
+  tile layer instead (spec/30_tilemaps).
 - **No mirrored sprites** (5.1).
 
 ## 7. Testing

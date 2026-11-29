@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tile_autotile.cpp
 /// @brief Terrain painting, transition resolution, fill and stamps
-///        (spec/29_tilemaps/DESIGN.md section 4.3).
+///        (spec/30_tilemaps/DESIGN.md section 4.3).
 #include "src/scene/tile_autotile.hpp"
 
 #include "src/scene/tilemap_component.hpp"

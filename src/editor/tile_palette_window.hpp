@@ -2,7 +2,7 @@
 /**
  * @file tile_palette_window.hpp
  * @brief genie::tile_palette_window -- the editor's Tiles panel
- *        (spec/29_tilemaps/DESIGN.md section 6.2): tile tools, brush size,
+ *        (spec/30_tilemaps/DESIGN.md section 6.2): tile tools, brush size,
  *        and the terrain groups, stamps and tiles of the selected tilemap's
  *        tileset, registered as "TilePaletteWindow".
  */

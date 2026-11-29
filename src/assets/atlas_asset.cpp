@@ -128,7 +128,7 @@ bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
       if (v.size() == 2 && std::isfinite(v[0]) && std::isfinite(v[1]))
         image.pivot = {v[0], v[1]};
     }
-    // "slice" (spec/29_tilemaps/DESIGN.md section 3.5); malformed entries
+    // "slice" (spec/30_tilemaps/DESIGN.md section 3.5); malformed entries
     // are ignored, leaving an ordinary image.
     if (const dynamic_ptr* slice = entry->findField<dynamic_ptr>("slice"_key); slice && *slice) {
       atlas_slice sl;

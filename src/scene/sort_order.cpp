@@ -164,7 +164,7 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells) {
     }
     item entry{cell, &root, 0};
     // A tile of a tilemap on a YSort/Axis layer is its own group at its
-    // own sort point (spec/29_tilemaps/DESIGN.md section 4.4).
+    // own sort point (spec/30_tilemaps/DESIGN.md section 4.4).
     if (cell.cell_index == kTilemapTileCell) {
       if (auto* map = dynamic_cast<tilemap_component*>(cell.obj->find_component("TilemapComponent"_key))) {
         const vec2 p = tile_sort_point(*map, {cell.tile_x, cell.tile_y});

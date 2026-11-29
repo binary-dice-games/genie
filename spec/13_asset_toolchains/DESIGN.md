@@ -338,7 +338,7 @@ into `atlas_image_entry::slice`. A size that is not a multiple of
 `tile_size`, or a source name containing `@` or `,`, fails the bake.
 All channels go through one `load_channel_pixels()` helper (resample to
 the albedo size, then crop the piece). Tilesets build multi-tile stamps
-from slices: [spec/29_tilemaps/DESIGN.md](../29_tilemaps/DESIGN.md)
+from slices: [spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md)
 section 3.5.
 
 ## CLI & CMake integration

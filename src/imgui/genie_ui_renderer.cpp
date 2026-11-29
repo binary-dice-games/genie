@@ -472,7 +472,7 @@ class gizmo_drag_state : public bison::userdata {
  public:
   gizmo_handle handle = gizmo_handle::none;
   object_ref target{};
-  // Tile tool stroke (spec/29_tilemaps/DESIGN.md section 4.5): the first
+  // Tile tool stroke (spec/30_tilemaps/DESIGN.md section 4.5): the first
   // old id of every cell the stroke changed, committed as one
   // call_method_command(set_tiles) on release.
   bool tile_stroke = false;
@@ -973,7 +973,7 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
 /// @brief Whether tile image @p image (local rect @p local_rect) of
 ///        @p map is solid at @p local_point: samples the decoded atlas page
 ///        alpha times the map tint's alpha, like `object_passes_alpha_test()`
-///        (spec/29_tilemaps/DESIGN.md section 4.4). Undecodable pages count
+///        (spec/30_tilemaps/DESIGN.md section 4.4). Undecodable pages count
 ///        as solid.
 bool tile_passes_alpha_test(
     context& gs, tilemap_component& map, const std::string& image, const rect& local_rect, vec2 local_point) {
@@ -1041,7 +1041,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     vec2 layer_point{};   ///< The point in the candidate's layer coordinates.
     int layer_rank = 0;   ///< Layer draw position: larger is in front.
     int sort_pos = 0;     ///< Draw position inside its layer.
-    tilemap_component* map = nullptr; ///< A tile hit (spec/29_tilemaps).
+    tilemap_component* map = nullptr; ///< A tile hit (spec/30_tilemaps).
     std::string tile_image;           ///< The tile's atlas image.
     rect tile_rect{};                 ///< The tile's local image rect.
   };
@@ -1371,7 +1371,7 @@ view_2d grid_view(context& gs, key_t scene_name, const view_2d& base) {
   return active ? layer_view(base, *active) : base;
 }
 
-// ── Tile tool (spec/29_tilemaps/DESIGN.md sections 4.5, 6.1) ────────────────
+// ── Tile tool (spec/30_tilemaps/DESIGN.md sections 4.5, 6.1) ────────────────
 
 /// @brief The selected tilemap the tile tool paints on: a selected object
 ///        with a `TilemapComponent` on an unlocked layer whose tileset (and
@@ -1624,7 +1624,7 @@ void handle_tile_tool_keys(context& gs, const tile_target& t) {
 }
 
 /**
- * @brief The Scene view's tile tool (spec/29_tilemaps/DESIGN.md section
+ * @brief The Scene view's tile tool (spec/30_tilemaps/DESIGN.md section
  *        6.1): grid overlay, brush preview, and brush/rectangle/fill/
  *        erase/picker input on the selected tilemap, each stroke committed
  *        as one undoable `set_tiles` call. Alt held picks; Shift paints
@@ -2576,7 +2576,7 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
 
 /// @brief Appends one quad per tile of @p tiles (already in draw order) of
 ///        tilemap @p map: atlas albedo/normal pages, the map's tint and
-///        emissive (spec/29_tilemaps/DESIGN.md section 4.2). Called at the
+///        emissive (spec/30_tilemaps/DESIGN.md section 4.2). Called at the
 ///        tilemap's `kTilemapCell` place, or per `kTilemapTileCell`.
 void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const std::vector<tile_draw>& tiles,
     const wish::context& s, const view_2d& view, gpu_pipeline_id pipeline, ImTextureID flat_normal,

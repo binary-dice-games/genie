@@ -1,4 +1,4 @@
-"""Tilemap demo (spec/29_tilemaps): a ground tilemap painted by terrain
+"""Tilemap demo (spec/30_tilemaps): a ground tilemap painted by terrain
 group -- grass with random variants, a pond, a beach and a dirt path, the
 transitions chosen automatically (sand meets water through a grass ring:
 the art has no sand<->water tiles) -- and a village tile layer on the

@@ -3,6 +3,8 @@
 /// @brief Implementation of the four editor_command subclasses.
 #include "src/editor/editor_command.hpp"
 
+#include "src/editor/command_text.hpp"
+
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/scene/component.hpp"
@@ -18,6 +20,7 @@
 
 #include "src/rmi/shared/ids.hpp"
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
@@ -1058,6 +1061,361 @@ bool set_layer_field_command::edits_locked_layer(context& ctx) const {
 
 bool call_method_command::edits_locked_layer(context& ctx) const {
   return is_object_locked(ctx, target_);
+}
+
+// ── History labels, kinds and merging (spec/29_undo_history) ────────────────
+
+const char* history_kind_name(history_kind kind) {
+  switch (kind) {
+  case history_kind::create:
+    return "create";
+  case history_kind::remove:
+    return "remove";
+  case history_kind::component:
+    return "component";
+  case history_kind::move:
+    return "move";
+  case history_kind::rotate:
+    return "rotate";
+  case history_kind::scale:
+    return "scale";
+  case history_kind::hierarchy:
+    return "hierarchy";
+  case history_kind::property:
+    return "property";
+  case history_kind::prefab:
+    return "prefab";
+  case history_kind::group:
+    return "group";
+  case history_kind::other:
+    break;
+  }
+  return "other";
+}
+
+namespace {
+
+/// @brief `"Name"` of @p ref's object (quoted), or `"object"` if unresolved.
+std::string object_name(context& ctx, const object_ref& ref) {
+  auto* obj = resolve_object(ctx, ref);
+  return quoted(obj ? object_label(*obj) : std::string{"object"});
+}
+
+/// @brief The object or its @p component_class component, or null.
+dynamic* field_owner(context& ctx, const object_ref& ref, const std::optional<key_t>& component_class) {
+  auto* obj = resolve_object(ctx, ref);
+  if (!obj || !component_class)
+    return obj;
+  return obj->find_component(*component_class);
+}
+
+/// @brief The value held under @p key in a single-entry wrapper, as text.
+std::string wrapped_value(const dynamic& wrapper, key_t key) {
+  const field* f = wrapper.findField(key);
+  return f ? format_value(*f) : std::string{"-"};
+}
+
+/// @brief `"Set <target> [<Comp>.]<Field> = <value>"` for a field write.
+std::string set_text(const std::string& target, const std::string& component, const std::string& field_name,
+                     const std::string& value) {
+  std::string out = "Set " + target + " ";
+  if (!component.empty())
+    out += component + ".";
+  return out + field_name + " = " + value;
+}
+
+/// @brief Text of a setter method's params: `(x, y)`, degrees for
+///        `"radians"`, a single value as is, else `{...}`.
+std::string params_text(const dynamic& params) {
+  if (params.findField("x"_key) && params.findField("y"_key))
+    return "(" + format_number(params.get_as<float>("x"_key, 0.0f)) + ", " +
+           format_number(params.get_as<float>("y"_key, 0.0f)) + ")";
+  if (params.findField("radians"_key))
+    return format_number(params.get_as<float>("radians"_key, 0.0f) * 57.29577951308232f) + " deg";
+  const field* only = nullptr;
+  size_t count = 0;
+  params.forEach([&](key_t k, const field& f) {
+    if (k.id == dynamic::CLASS)
+      return;
+    only = &f;
+    ++count;
+  });
+  return count == 1 && only ? format_value(*only) : std::string{"{...}"};
+}
+
+/// @brief "material" for a MaterialAsset, else the class's lower-case label.
+std::string asset_noun(key_t asset_class) {
+  if (asset_class == "MaterialAsset"_key)
+    return "material";
+  std::string name = class_label("genie"_key, asset_class);
+  const std::string suffix = "Asset";
+  if (name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+    name.resize(name.size() - suffix.size());
+  while (!name.empty() && name.back() == ' ')
+    name.pop_back();
+  for (auto& c : name)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return name.empty() ? std::string{"asset"} : name;
+}
+
+/// @brief Hide/Show (or Lock/Unlock) text for a bool view-state field, or
+///        empty when @p field_name is not one.
+std::string toggle_text(key_t field_name, const dynamic& wrapper, const std::string& target) {
+  const field* f = wrapper.findField(field_name);
+  if (!f || !f->is<bool>())
+    return {};
+  const bool on = f->as<bool>();
+  if (field_name.id == "visible"_key.id)
+    return (on ? "Show " : "Hide ") + target;
+  if (field_name.id == "locked"_key.id)
+    return (on ? "Lock " : "Unlock ") + target;
+  return {};
+}
+
+} // namespace
+
+std::string create_object_command::describe(context& ctx) const {
+  std::string out = "Create ";
+  if (object_class_ != "Object"_key)
+    out += class_label("genie"_key, object_class_) + " ";
+  out += quoted(name_);
+  if (parent_object_)
+    out += " under " + object_name(ctx, *parent_object_);
+  return out;
+}
+
+history_kind create_object_command::kind() const {
+  return history_kind::create;
+}
+
+std::string remove_object_command::describe(context& ctx) const {
+  return "Delete " + object_name(ctx, target_);
+}
+
+history_kind remove_object_command::kind() const {
+  return history_kind::remove;
+}
+
+std::string duplicate_object_command::describe(context& ctx) const {
+  return "Duplicate " + object_name(ctx, source_);
+}
+
+history_kind duplicate_object_command::kind() const {
+  return history_kind::create;
+}
+
+std::string reparent_object_command::describe(context& ctx) const {
+  const std::string name = object_name(ctx, target_);
+  const bool same_parent = old_parent_layer_ == new_parent_layer_ &&
+                           old_parent_object_.has_value() == new_parent_object_.has_value() &&
+                           (!old_parent_object_ || *old_parent_object_ == *new_parent_object_);
+  if (same_parent)
+    return "Reorder " + name;
+  if (new_parent_object_)
+    return "Move " + name + " under " + object_name(ctx, *new_parent_object_);
+  return "Move " + name + " to layer " + quoted(key_text(new_parent_layer_));
+}
+
+history_kind reparent_object_command::kind() const {
+  return history_kind::hierarchy;
+}
+
+std::string add_component_command::describe(context& ctx) const {
+  return "Add " + class_label("genie"_key, component_class_) + " to " + object_name(ctx, target_);
+}
+
+history_kind add_component_command::kind() const {
+  return history_kind::component;
+}
+
+std::string remove_component_command::describe(context& ctx) const {
+  return "Remove " + class_label("genie"_key, component_class_) + " from " + object_name(ctx, target_);
+}
+
+history_kind remove_component_command::kind() const {
+  return history_kind::remove;
+}
+
+std::string set_field_command::describe(context& ctx) const {
+  const std::string target = object_name(ctx, target_);
+  if (!component_class_) {
+    if (field_name_.id == "name"_key.id) {
+      return "Rename " + target + " to " + quoted(new_value_.get_as<std::string>(field_name_, std::string{}));
+    }
+    if (auto t = toggle_text(field_name_, new_value_, target); !t.empty())
+      return t;
+  }
+  dynamic* owner = field_owner(ctx, target_, component_class_);
+  const std::string field_name = owner ? field_label(*owner, field_name_) : humanize_key(key_text(field_name_));
+  const std::string component = component_class_ ? class_label("genie"_key, *component_class_) : std::string{};
+  return set_text(target, component, field_name, wrapped_value(new_value_, field_name_));
+}
+
+history_kind set_field_command::kind() const {
+  return history_kind::property;
+}
+
+bool set_field_command::try_merge(editor_command& next) {
+  auto* other = dynamic_cast<set_field_command*>(&next);
+  if (!other || !(other->target_ == target_) || other->field_name_ != field_name_ ||
+      other->component_class_ != component_class_)
+    return false;
+  new_value_ = std::move(other->new_value_);
+  recorded_override_ = recorded_override_ || other->recorded_override_;
+  if (!component_class_ && field_name_.id == "name"_key.id) {
+    // The newer label names the object by its intermediate name; a merged
+    // rename reads from the name before the gesture to the latest one.
+    label_ = "Rename " + quoted(old_value_.get_as<std::string>(field_name_, std::string{})) + " to " +
+             quoted(new_value_.get_as<std::string>(field_name_, std::string{}));
+  } else {
+    label_ = other->label();
+  }
+  return true;
+}
+
+std::string set_layer_field_command::describe(context& ctx) const {
+  const std::string target = "layer " + quoted(key_text(layer_key_));
+  if (auto t = toggle_text(field_name_, new_value_, target); !t.empty())
+    return t;
+  layer* lyr = resolve_layer(ctx, scene_name_, layer_key_);
+  const std::string field_name = lyr ? field_label(*lyr, field_name_) : humanize_key(key_text(field_name_));
+  return set_text(target, {}, field_name, wrapped_value(new_value_, field_name_));
+}
+
+history_kind set_layer_field_command::kind() const {
+  return history_kind::property;
+}
+
+bool set_layer_field_command::try_merge(editor_command& next) {
+  auto* other = dynamic_cast<set_layer_field_command*>(&next);
+  if (!other || other->scene_name_ != scene_name_ || other->layer_key_ != layer_key_ ||
+      other->field_name_ != field_name_)
+    return false;
+  new_value_ = std::move(other->new_value_);
+  label_ = other->label();
+  return true;
+}
+
+std::string set_asset_field_command::describe(context& ctx) const {
+  dynamic* target = resolve_asset_field_target(ctx, asset_class_, asset_name_, nested_field_);
+  const std::string field_name = target ? field_label(*target, field_name_) : humanize_key(key_text(field_name_));
+  return set_text(asset_noun(asset_class_) + " " + quoted(file_name_of(asset_name_)), {}, field_name,
+                  wrapped_value(new_value_, field_name_));
+}
+
+history_kind set_asset_field_command::kind() const {
+  return history_kind::property;
+}
+
+bool set_asset_field_command::try_merge(editor_command& next) {
+  auto* other = dynamic_cast<set_asset_field_command*>(&next);
+  if (!other || other->asset_class_ != asset_class_ || other->asset_name_ != asset_name_ ||
+      other->field_name_ != field_name_ || other->nested_field_ != nested_field_)
+    return false;
+  new_value_ = std::move(other->new_value_);
+  label_ = other->label();
+  return true;
+}
+
+std::string set_material_shader_command::describe(context&) const {
+  return "Set material " + quoted(file_name_of(material_name_)) + " shader to " + quoted(new_shader_name_);
+}
+
+history_kind set_material_shader_command::kind() const {
+  return history_kind::property;
+}
+
+std::string set_material_image_command::describe(context&) const {
+  field image{new_image_};
+  return "Set material " + quoted(file_name_of(material_name_)) + " image to " + format_value(image);
+}
+
+history_kind set_material_image_command::kind() const {
+  return history_kind::property;
+}
+
+namespace {
+
+/// @brief The pose setter @p method is (move/rotate/scale), or `other`.
+history_kind pose_setter_kind(key_t method, const std::optional<key_t>& component_class) {
+  if (!component_class || *component_class != "PoseComponent"_key)
+    return history_kind::other;
+  if (method == "set_position"_key)
+    return history_kind::move;
+  if (method == "set_rotation"_key)
+    return history_kind::rotate;
+  if (method == "set_scale"_key)
+    return history_kind::scale;
+  return history_kind::other;
+}
+
+} // namespace
+
+std::string call_method_command::describe(context& ctx) const {
+  const std::string target = object_name(ctx, target_);
+  const std::string value = params_text(redo_params_);
+  switch (pose_setter_kind(redo_method_, component_class_)) {
+  case history_kind::move:
+    return "Move " + target + " to " + value;
+  case history_kind::rotate:
+    return "Rotate " + target + " to " + value;
+  case history_kind::scale:
+    return "Scale " + target + " to " + value;
+  default:
+    break;
+  }
+  const std::string component = component_class_ ? class_label("genie"_key, *component_class_) : std::string{};
+  if (dynamic* owner = field_owner(ctx, target_, component_class_))
+    if (auto field_key = setter_field(*owner, redo_method_))
+      return set_text(target, component, field_label(*owner, *field_key), value);
+  return "Call " + (component.empty() ? std::string{} : component + ".") + key_text(redo_method_) + " on " + target;
+}
+
+history_kind call_method_command::kind() const {
+  const history_kind k = pose_setter_kind(redo_method_, component_class_);
+  if (k != history_kind::other)
+    return k;
+  auto name = lookup_registered_key_name(redo_method_.id);
+  return name && name->rfind("set_", 0) == 0 ? history_kind::property : history_kind::other;
+}
+
+bool call_method_command::try_merge(editor_command& next) {
+  auto* other = dynamic_cast<call_method_command*>(&next);
+  // Only a setter (same method both ways) merges: the kept undo call still
+  // restores the value from before the gesture.
+  if (!other || !(other->target_ == target_) || other->component_class_ != component_class_ ||
+      other->redo_method_ != redo_method_ || redo_method_ != undo_method_ || other->undo_method_ != undo_method_)
+    return false;
+  redo_params_ = std::move(other->redo_params_);
+  recorded_override_ = recorded_override_ || other->recorded_override_;
+  label_ = other->label();
+  return true;
+}
+
+std::vector<std::string> group_command::child_labels(size_t limit) const {
+  std::vector<std::string> out;
+  for (const auto& c : children_) {
+    if (out.size() >= limit)
+      break;
+    out.push_back(c->label());
+  }
+  return out;
+}
+
+std::string create_scene_command::describe(context&) const {
+  return "Create scene " + quoted(name_);
+}
+
+history_kind create_scene_command::kind() const {
+  return history_kind::create;
+}
+
+std::string create_material_command::describe(context&) const {
+  return "Create material " + quoted(file_name_of(path_));
+}
+
+history_kind create_material_command::kind() const {
+  return history_kind::create;
 }
 
 } // namespace bdg::genie

@@ -2,7 +2,7 @@
 /**
  * @file tile_autotile.hpp
  * @brief Terrain painting with corner-based transitions, bucket fill and
- *        stamp placement on a tilemap (spec/29_tilemaps/DESIGN.md section
+ *        stamp placement on a tilemap (spec/30_tilemaps/DESIGN.md section
  *        4.3). Pure functions over a `tilemap_component` and its
  *        `tileset_asset`: they compute the cells to write, and the caller
  *        applies them with `tilemap_component::set_tiles()` (or

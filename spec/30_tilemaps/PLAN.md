@@ -1,4 +1,4 @@
-# 29_tilemaps — implementation plan
+# 30_tilemaps — implementation plan
 
 Implements [DESIGN.md](DESIGN.md): the `tile_grid` geometry, atlas
 slicing, `tileset_asset`, `tilemap_component`, terrain/stamp painting,

@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tools_tilemap.cpp
-/// @brief MCP tool `paint_tiles` (spec/29_tilemaps/DESIGN.md section 5.5).
+/// @brief MCP tool `paint_tiles` (spec/30_tilemaps/DESIGN.md section 5.5).
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"

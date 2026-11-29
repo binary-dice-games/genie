@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 //
-// Tilemap drawing in the deferred geometry pass (spec/29_tilemaps/DESIGN.md
+// Tilemap drawing in the deferred geometry pass (spec/30_tilemaps/DESIGN.md
 // sections 4.2, 4.4, 6.5), checked through mock_deferred_renderer.
 #include <gtest/gtest.h>
 

@@ -86,7 +86,7 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     object dirty. `layer::insert_object_cells()` also binds the
     component's unserialized `component_owner` userdata, so a tilemap
     loaded from disk follows its object's transform. See
-    [spec/29_tilemaps/DESIGN.md](../29_tilemaps/DESIGN.md) section 3.3.
+    [spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 3.3.
 
 ### Draw order within a layer
 

@@ -63,6 +63,26 @@ Editor state, not undoable: `select_objects`, `set_active_scene`,
 `set_play_state`, `undo`, `redo`, `save_scene`, `load_scene`, `unload_scene`
 (`load_scene`/`unload_scene` clear the undo history, like the File menu).
 
+Undo history, as the editor's History panel shows it
+([spec/29_undo_history](../spec/29_undo_history/DESIGN.md)):
+
+- `get_undo_history` returns `entries` (oldest first: `index`, descriptive
+  `label` such as `Move "Player" to (120, 48)`, `kind`, `applied`), the
+  current `position` (entries `[0, position)` are applied), `save_points`
+  (`{position, path, time, opened}`, one per Save / Save As / open) and a
+  `serial`. `include_children` adds the steps inside grouped entries.
+- `jump_to_history {position | save_point: {path}}` moves the scene to that
+  state (0 = initial state; a save point = the newest state written to that
+  file), undoing or redoing as many steps as needed.
+- `collapse_history {before_index}` permanently discards every entry older
+  than `before_index` (destructive; the scene does not change).
+- `save_scene` records a save point and returns it.
+
+Pass the `serial` from `get_undo_history` to `jump_to_history` /
+`collapse_history`; they fail with `conflict` if the history changed in
+between (e.g. the user edited), and with `busy` while a batch runs. Neither
+can run inside `batch`.
+
 Edits are refused while the editor is playing (`wrong_state`), because
 stopping restores the edit-time scene. Pass `expected_revision` (from
 `get_editor_state`) to fail with `stale_state` if someone else edited in the

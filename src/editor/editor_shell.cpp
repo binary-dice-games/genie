@@ -10,6 +10,7 @@
 #include "src/editor/editor_ui_util.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/tileset_editor_window.hpp"
@@ -239,6 +240,7 @@ editor_shell::~editor_shell() {
     if (gs.event_manager) {
       gs.event_manager->unsubscribe(scene_changed_sub_);
       gs.event_manager->unsubscribe(select_sub_);
+      gs.event_manager->unsubscribe(history_sub_);
     }
   };
   if (wish::detail::current_context) {
@@ -354,6 +356,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("log", menu_item("&Log", {}, wish_icon("document")))
       .add("tiles", menu_item("&Tiles", {}, genie_icon("tilemap")))
       .add("tileset", menu_item("Tile&set", {}, genie_icon("tileset")))
+      .add("history", menu_item("Hi&story", {}, wish_icon("history")))
       .add("sep", kSeparator)
       .add("reset", menu_item("&Reset Layout", {}, wish_icon("refresh")));
 
@@ -436,7 +439,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       split(
           "right",
           0.30f,
-          area({"tiles", "inspector"}, "inspector"),
+          area({"tiles", "inspector", "history"}, "inspector"),
           split("down", 0.30f, area({"log", "navigation", "tileset", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
   children_builder layout;
   layout.add("root", tree);
@@ -485,6 +488,7 @@ void editor_shell::on_init() {
   log_ = make_panel<log_window>("LogWindow"_key, "log");
   tiles_ = make_panel<tile_palette_window>("TilePaletteWindow"_key, "tiles");
   tileset_ = make_panel<tileset_editor_window>("TilesetEditorWindow"_key, "tileset");
+  history_ = make_panel<history_window>("HistoryWindow"_key, "history");
   panel_paths_["scene"] = internal_root_key_ + "_scene";
   panel_paths_["game"] = internal_root_key_ + "_game";
 
@@ -527,7 +531,8 @@ void editor_shell::on_init() {
   }
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
-  for (const char* p : {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "tileset"})
+  for (const char* p :
+      {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "tileset", "history"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
   {
@@ -567,6 +572,9 @@ void editor_shell::on_init() {
     };
     scene_changed_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, on_change);
     select_sub_ = gs.event_manager->subscribe("on_editor_select_object"_key, on_change);
+    // Saves and collapses change only the history (the status line's
+    // saved/unsaved marker).
+    history_sub_ = gs.event_manager->subscribe(editor_manager::kHistoryChannel, on_change);
   }
   refresh_chrome(gs);
 }
@@ -575,7 +583,7 @@ void editor_shell::destruct_panels() {
   for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(inspector_.get()),
                          static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get()),
                          static_cast<dynamic*>(log_.get()), static_cast<dynamic*>(tiles_.get()),
-                         static_cast<dynamic*>(tileset_.get())})
+                         static_cast<dynamic*>(tileset_.get()), static_cast<dynamic*>(history_.get())})
     if (panel && panel->findMethod("__destruct"_key))
       panel->call("__destruct"_key, dynamic{});
 }
@@ -586,8 +594,14 @@ dynamic editor_shell::on_set(const dynamic& patch) {
     retarget_scene(static_cast<context&>(sess()), key_t{*v});
   }
   // The file the scene came from: File > Save writes back to it.
-  if (auto* p = patch.findField<std::string>("scene_path"_key); p)
+  if (auto* p = patch.findField<std::string>("scene_path"_key); p) {
     scene_path_ = *p;
+    // The app opened this file: the history starts from it (spec/29_undo_history).
+    auto& gs = static_cast<context&>(sess());
+    if (!scene_path_.empty() && gs.editor_manager && gs.editor_manager->undo_depth() == 0 &&
+        gs.editor_manager->redo_depth() == 0)
+      gs.editor_manager->mark_saved(scene_name_, scene_path_, /*opened=*/true);
+  }
   return patch;
 }
 
@@ -735,6 +749,9 @@ void editor_shell::refresh_chrome(context& gs) {
   std::string status = lookup_registered_key_name(scene_name_.id).value_or(std::string{});
   if (!scene_path_.empty())
     status += " (" + scene_path_ + ")";
+  // Unsaved changes against the scene's file (its newest save point).
+  if (!scene_path_.empty() && !em->is_saved(scene_name_, scene_path_))
+    status += " *";
   auto selected = em->selected_objects();
   if (!selected.empty()) {
     status += "  |  " + std::to_string(selected.size()) + " selected";
@@ -1040,6 +1057,8 @@ bool editor_shell::save_scene(context& gs, const std::string& path) {
     if (gs.asset_manager)
       gs.asset_manager->write_back_copy(path);
     scene_path_ = path;
+    if (gs.editor_manager)
+      gs.editor_manager->mark_saved(scene_name_, path);
     log_info(kLogScene, "saved scene " + path);
     return true;
   } catch (const std::exception& e) {
@@ -1056,6 +1075,7 @@ bool editor_shell::open_scene(context& gs, const std::string& path) {
     scene_path_ = path;
     gs.editor_manager->clear_selection();
     gs.editor_manager->clear_history();
+    gs.editor_manager->mark_saved(scene_name_, path, /*opened=*/true);
     log_info(kLogScene, "opened scene " + path);
     return true;
   } catch (const std::exception& e) {

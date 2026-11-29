@@ -1,4 +1,4 @@
-"""Hexagonal tilemap demo (spec/29_tilemaps): pointy-top hexagons painted
+"""Hexagonal tilemap demo (spec/30_tilemaps): pointy-top hexagons painted
 by terrain group, grass with lakes whose six-corner transitions are chosen
 automatically. Overwrites scenes/tilemap_hex.scene."""
 import math

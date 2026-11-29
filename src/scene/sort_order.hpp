@@ -42,7 +42,7 @@ inline constexpr uint16_t kEmitterCell = 0xFFFF;
 
 /// @brief Cell index of a whole tilemap's single sort entry on `Index`/
 ///        `Depth` layers: the renderer draws all its visible tiles there
-///        (spec/29_tilemaps/DESIGN.md section 4.4).
+///        (spec/30_tilemaps/DESIGN.md section 4.4).
 inline constexpr uint16_t kTilemapCell = 0xFFFE;
 
 /// @brief Cell index of one tile of a tilemap on `YSort`/`Axis` layers;

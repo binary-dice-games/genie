@@ -66,12 +66,29 @@ render_result render(const std::string& renderer, const std::string& scene) {
   if (const char* dir = std::getenv("GENIE_DEMO_SCREENSHOT_DIR"))
     out = fs::path(dir) / (renderer + "_" + scene + ".png");
   fs::remove(out);
-  const std::string cmd = "SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-offscreen} SDL_AUDIODRIVER=dummy \"" +
-      std::string(GENIE_APP) + "\" --project=\"" + GENIE_DEMO_PROJECT_DIR + "\" --mode=game --renderer=" +
-      renderer + " --scene=scenes/" + scene + ".scene --exit_after_frames=45 --rebake=false --screenshot=\"" +
-      out.string() + "\" > /dev/null 2>&1";
+#ifdef _WIN32
+  // cmd.exe has no `VAR=value cmd` prefix: set the environment directly.
+  if (!std::getenv("SDL_VIDEODRIVER")) _putenv_s("SDL_VIDEODRIVER", "offscreen");
+  _putenv_s("SDL_AUDIODRIVER", "dummy");
+  // The outer quotes keep cmd.exe from stripping the inner ones.
+  const std::string env_prefix = "\"";
+  const std::string env_suffix = "\"";
+  const std::string null_dev = "NUL";
+#else
+  const std::string env_prefix = "SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-offscreen} SDL_AUDIODRIVER=dummy ";
+  const std::string env_suffix;
+  const std::string null_dev = "/dev/null";
+#endif
+  const std::string cmd = env_prefix + "\"" + std::string(GENIE_APP) + "\" --project=\"" +
+      GENIE_DEMO_PROJECT_DIR + "\" --mode=game --renderer=" + renderer + " --scene=scenes/" + scene +
+      ".scene --exit_after_frames=45 --rebake=false --screenshot=\"" + out.string() + "\" > " + null_dev +
+      " 2>&1" + env_suffix;
   int status = std::system(cmd.c_str());
+#ifdef _WIN32
+  int code = status;
+#else
   int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
   if (code == 4) {
     r.why = renderer + " unavailable here (exit 4)";
     return r;
@@ -169,7 +186,7 @@ TEST_P(DemoScreenshotTest, ParticlesSceneShowsTheCampfireFlames) {
 }
 
 TEST_P(DemoScreenshotTest, HexTilemapSceneDrawsAtItsObjectWithLakes) {
-  // spec/29_tilemaps: the hex map's object sits at (-312, -150); a map
+  // spec/30_tilemaps: the hex map's object sits at (-312, -150); a map
   // drawn at the origin instead (its component_owner unset after loading)
   // would leave the top-left quarter empty. Grass there, water in the big
   // lake around (130, 50).

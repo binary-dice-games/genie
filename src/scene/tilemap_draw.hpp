@@ -2,7 +2,7 @@
 /**
  * @file tilemap_draw.hpp
  * @brief Geometry shared by drawing and picking tilemaps
- *        (spec/29_tilemaps/DESIGN.md sections 4.2, 4.4 and 6.5): the
+ *        (spec/30_tilemaps/DESIGN.md sections 4.2, 4.4 and 6.5): the
  *        quad-tree chunk entries, their expansion into sort entries, tile
  *        image rectangles, animation frames and visible-tile culling.
  */

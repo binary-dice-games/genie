@@ -2,7 +2,7 @@
 /**
  * @file tileset_editor_window.hpp
  * @brief genie::tileset_editor_window -- the editor's Tileset panel
- *        (spec/29_tilemaps/DESIGN.md section 6.3), registered as
+ *        (spec/30_tilemaps/DESIGN.md section 6.3), registered as
  *        "TilesetEditorWindow".
  */
 #pragma once

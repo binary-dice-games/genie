@@ -3,7 +3,7 @@
  * @file tile_grid.hpp
  * @brief genie::tile_grid -- cell, vertex and world geometry of an
  *        orthogonal, isometric or hexagonal tile grid
- *        (spec/29_tilemaps/DESIGN.md section 3.1).
+ *        (spec/30_tilemaps/DESIGN.md section 3.1).
  */
 #pragma once
 

@@ -21,6 +21,7 @@
 #include "src/editor/game_shell.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/tileset_editor_window.hpp"
@@ -140,6 +141,7 @@ void register_engine_classes() {
   register_log_window();
   register_tile_palette_window();
   register_tileset_editor_window();
+  register_history_window();
   register_editor_shell();
   register_game_shell();
 

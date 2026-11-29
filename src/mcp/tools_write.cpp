@@ -529,7 +529,74 @@ json save_scene(tool_context& tc, const json& a) {
   } catch (const std::exception& e) {
     throw tool_error("invalid_argument", std::string("cannot save scene: ") + e.what());
   }
-  return {{"scene", name}, {"path", path}};
+  // A stable point the user (and agent) can roll back to (spec/29_undo_history).
+  tc.em.mark_saved(sc.key, path);
+  json point = json::object();
+  for (const auto& p : tc.em.history(0).save_points)
+    if (p.path == path && p.position == tc.em.undo_depth())
+      point = save_point_json(p);
+  return {{"scene", name}, {"path", path}, {"save_point", point}};
+}
+
+json jump_to_history(tool_context& tc, const json& a) {
+  const uint64_t serial =
+      a.contains("serial") && a["serial"].is_number_unsigned() ? a["serial"].get<uint64_t>() : tc.em.history_serial();
+  if (tc.em.in_group())
+    throw tool_error("busy", "a command group is open");
+  if (serial != tc.em.history_serial())
+    throw tool_error("conflict", "the history changed since serial " + std::to_string(serial),
+                     "current serial is " + std::to_string(tc.em.history_serial()) + "; call get_undo_history again");
+  const history_snapshot h = tc.em.history(0);
+  size_t target = 0;
+  if (a.contains("save_point")) {
+    const json& sp = a["save_point"];
+    const std::string path = sp.is_object() ? sp.value("path", std::string{}) : sp.is_string() ? sp.get<std::string>() : "";
+    const save_point* newest = nullptr;
+    for (const auto& p : h.save_points)
+      if (p.path == path && (!newest || p.time >= newest->time))
+        newest = &p;
+    if (!newest)
+      throw tool_error("not_found", "no save point for '" + path + "'", "see save_points in get_undo_history");
+    target = newest->position;
+  } else if (a.contains("position") && a["position"].is_number_integer() && a["position"].get<int64_t>() >= 0) {
+    target = a["position"].get<size_t>();
+  } else {
+    throw tool_error("invalid_argument", "give 'position' (0 = initial state) or 'save_point'");
+  }
+  if (target > h.total)
+    throw tool_error("invalid_argument", "position " + std::to_string(target) + " is past the history (" +
+                                             std::to_string(h.total) + " entries)");
+  if (target != h.position)
+    tc.em.jump_to(tc.ctx, target, serial);
+  return {{"position", tc.em.undo_depth()},
+          {"serial", tc.em.history_serial()},
+          {"revision", tc.em.revision()},
+          {"undo_label", tc.em.undo_description()},
+          {"redo_label", tc.em.redo_description()},
+          {"saved", [&] {
+             for (const auto& p : tc.em.history(0).save_points)
+               if (p.position == tc.em.undo_depth())
+                 return true;
+             return false;
+           }()}};
+}
+
+json collapse_history(tool_context& tc, const json& a) {
+  const uint64_t serial =
+      a.contains("serial") && a["serial"].is_number_unsigned() ? a["serial"].get<uint64_t>() : tc.em.history_serial();
+  if (tc.em.in_group())
+    throw tool_error("busy", "a command group is open");
+  if (serial != tc.em.history_serial())
+    throw tool_error("conflict", "the history changed since serial " + std::to_string(serial),
+                     "current serial is " + std::to_string(tc.em.history_serial()) + "; call get_undo_history again");
+  if (!a.contains("before_index") || !a["before_index"].is_number_integer() || a["before_index"].get<int64_t>() < 1)
+    throw tool_error("invalid_argument", "'before_index' must be an entry index of at least 1");
+  const size_t index = a["before_index"].get<size_t>();
+  if (index > tc.em.undo_depth())
+    throw tool_error("invalid_argument", "only applied entries can be collapsed below",
+                     "before_index must be at most the current position (" + std::to_string(tc.em.undo_depth()) + ")");
+  const size_t discarded = tc.em.collapse_before(index, serial);
+  return {{"discarded", discarded}, {"position", tc.em.undo_depth()}, {"serial", tc.em.history_serial()}};
 }
 
 json load_scene(tool_context& tc, const json& a) {
@@ -543,6 +610,7 @@ json load_scene(tool_context& tc, const json& a) {
     throw tool_error("invalid_argument", std::string("cannot load scene: ") + e.what());
   }
   tc.em.clear_history();
+  tc.em.mark_saved(make_key(name), path, /*opened=*/true);
   tc.em.set_active_scene(make_key(name));
   return {{"scene", name}, {"note", "undo history was cleared"}};
 }
@@ -669,7 +737,22 @@ void register_write_tools(tool_registry& reg) {
       {{"count", {{"type", "integer"}}}}, {}, S, "", [](tool_context& tc, const json& a) { return undo_redo(tc, a, true); });
   add("redo", "Redo previously undone action(s).",
       {{"count", {{"type", "integer"}}}}, {}, S, "", [](tool_context& tc, const json& a) { return undo_redo(tc, a, false); });
-  add("save_scene", "Save a scene to a file in the resource directory (default scenes/<name>.scene). Not undoable.",
+  add("jump_to_history",
+      "Move the scene to a state in the undo history, like clicking a row of the editor's History panel: "
+      "'position' is an undo depth (0 = initial state, see get_undo_history), or 'save_point' {path} goes back to "
+      "the newest state saved to that file. Undoes or redoes as many steps as needed; not itself undoable.",
+      {{"position", {{"type", "integer"}}},
+       {"save_point", {{"type", "object"}, {"properties", {{"path", {{"type", "string"}}}}}}},
+       {"serial", {{"type", "integer"}, {"description", "history serial from get_undo_history; fails with conflict if stale."}}}},
+      {}, S, "", jump_to_history);
+  add("collapse_history",
+      "Permanently discard every history entry older than entry 'before_index' (which stays undoable); the "
+      "scene does not change. Cannot be undone.",
+      {{"before_index", {{"type", "integer"}}},
+       {"serial", {{"type", "integer"}, {"description", "history serial from get_undo_history; fails with conflict if stale."}}}},
+      {"before_index"}, S, "", collapse_history, /*destructive=*/true);
+  add("save_scene", "Save a scene to a file in the resource directory (default scenes/<name>.scene). Not undoable; "
+      "records a save point in the undo history.",
       {{"scene", kSceneProp}, {"path", {{"type", "string"}}}}, {}, S, "", save_scene);
   add("load_scene", "Load a scene file under a name and make it active. Not undoable; clears the undo history.",
       {{"path", {{"type", "string"}}}, {"name", {{"type", "string"}}}}, {"path", "name"}, S, "", load_scene, true);

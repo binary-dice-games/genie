@@ -156,7 +156,7 @@ along without catching on tile seams. Once per tick, before the step, a
 chunk whose revision (or the tileset's) changed is rebuilt; repainting at
 run time takes effect on the next step. Contacts name the tilemap object.
 `set_asset_manager()` lets the manager resolve tilesets itself. See
-[spec/29_tilemaps/DESIGN.md](../29_tilemaps/DESIGN.md) section 5.3.
+[spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 5.3.
 
 ### Test-only introspection
 

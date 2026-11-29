@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tileset_editor_window.cpp
-/// @brief The editor's Tileset panel (spec/29_tilemaps/DESIGN.md section 6.3).
+/// @brief The editor's Tileset panel (spec/30_tilemaps/DESIGN.md section 6.3).
 
 #include "src/editor/tileset_editor_window.hpp"
 
@@ -809,7 +809,7 @@ void register_tileset_editor_window() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("TilesetEditorWindow"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "Creates and edits tilesets: terrains, transitions, stamps and properties. See "
-      "spec/29_tilemaps/DESIGN.md section 6.3."));
+      "spec/30_tilemaps/DESIGN.md section 6.3."));
   dynamic::addClass("genie"_key, std::move(proto), key_t{0U},
       dynamic::make_factory<tileset_editor_window>("genie"_key, "TilesetEditorWindow"_key));
 }

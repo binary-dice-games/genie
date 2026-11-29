@@ -2,7 +2,7 @@
 /**
  * @file tilemap_collision.hpp
  * @brief Collision polygons of a tilemap chunk from its tiles' `collision`
- *        properties (spec/29_tilemaps/DESIGN.md section 5.3), shared by
+ *        properties (spec/30_tilemaps/DESIGN.md section 5.3), shared by
  *        `physics_manager` (static Box2D shapes) and `nav_manager::bake()`
  *        (blocked cells).
  */

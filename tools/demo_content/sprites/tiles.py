@@ -1,4 +1,4 @@
-"""Tiles atlas for the tilemap demos (spec/29_tilemaps): a 128x128 house the
+"""Tiles atlas for the tilemap demos (spec/30_tilemaps): a 128x128 house the
 atlas toolchain slices into a 4x4 stamp, small village props, side-view
 ramps, and isometric (64x32 diamond) and hexagonal (32x28 pointy-top)
 terrain sets with every corner transition.

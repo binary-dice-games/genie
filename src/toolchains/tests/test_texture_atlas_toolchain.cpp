@@ -580,7 +580,7 @@ TEST_F(TextureAtlasToolchainTest, MalformedPivotFails) {
   EXPECT_NE(error.find("two finite numbers"), std::string::npos);
 }
 
-// ── Slices (spec/29_tilemaps step 2) ───────────────────────────────────────
+// ── Slices (spec/30_tilemaps step 2) ───────────────────────────────────────
 
 namespace {
 

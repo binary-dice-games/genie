@@ -134,7 +134,7 @@ class SceneBuilder:
     def tilemap(self, name: str, tileset: str, x: float = 0.0, y: float = 0.0, layer: str = "Ground",
                 depth: float = 0.9, cell_size=None, collision: bool = True):
         """An object with a TilemapComponent drawing ``tileset``
-        (spec/29_tilemaps). The tileset is copied into this session and
+        (spec/30_tilemaps). The tileset is copied into this session and
         loaded so the map can be painted here with paint_group/place_stamp/
         set_tiles (the real auto-tiling); returns the component."""
         src = os.path.join(PROJECT, "assets", tileset)

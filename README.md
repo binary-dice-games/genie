@@ -376,11 +376,20 @@ with typed per-tile properties and `None`/`Full`/ramp collision; a
 `TilemapComponent` draws orthogonal, isometric or hex maps, feeds physics
 and navigation, and is painted in the editor's Scene view. See
 [docs/tilemaps.md](docs/tilemaps.md) and
-[spec/29_tilemaps/DESIGN.md](spec/29_tilemaps/DESIGN.md).
+[spec/30_tilemaps/DESIGN.md](spec/30_tilemaps/DESIGN.md).
 
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.
+
+Iteration 35 adds an editor **History panel**: the undo/redo stack as one
+newest-first list with descriptive labels (`Move "Player" to (120, 48)`),
+the current state highlighted and redoable steps grayed. Click any row to go
+to that state. Every Save / Save As / open is a highlighted save row you can
+roll back to, and Collapse discards older steps. Dragging a value or typing
+a name is one entry. MCP agents read and drive the same history
+(`get_undo_history`, `jump_to_history`, `collapse_history`). See
+[spec/29_undo_history/DESIGN.md](spec/29_undo_history/DESIGN.md).
 
 ## Quick Build
 

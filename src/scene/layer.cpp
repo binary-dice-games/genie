@@ -48,7 +48,7 @@ void layer::link_objects() {
 
 void layer::insert_object_cells(object& obj) {
   // A tilemap indexes one entry per stored chunk
-  // (spec/29_tilemaps/DESIGN.md section 4.2).
+  // (spec/30_tilemaps/DESIGN.md section 4.2).
   if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key))) {
     map->bind_owner(obj);
     auto& ids = object_entries_[&obj];

@@ -2,6 +2,7 @@
 /// @file prefab_commands.cpp
 /// @brief Implementation of the undoable prefab editor commands.
 #include "src/editor/prefab_commands.hpp"
+#include "src/editor/command_text.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/prefab_codec.hpp"
@@ -422,6 +423,37 @@ bool instantiate_prefab_command::edits_locked_layer(context& ctx) const {
   if (parent_ && is_object_locked(ctx, *parent_))
     return true;
   return layer_key_ && is_layer_locked(ctx, scene_name_, *layer_key_);
+}
+
+// ── History labels (spec/29_undo_history) ────────────────────────────────────
+
+namespace {
+
+std::string root_name(context& ctx, const object_ref& ref) {
+  auto* obj = resolve_object(ctx, ref);
+  return quoted(obj ? object_label(*obj) : std::string{"object"});
+}
+
+} // namespace
+
+std::string create_prefab_command::describe(context& ctx) const {
+  return "Create prefab " + quoted(file_name_of(path_)) + " from " + root_name(ctx, root_ref());
+}
+
+std::string apply_prefab_command::describe(context& ctx) const {
+  return "Apply overrides of " + root_name(ctx, node_);
+}
+
+std::string revert_prefab_command::describe(context& ctx) const {
+  return "Revert overrides of " + root_name(ctx, node_);
+}
+
+std::string unpack_prefab_command::describe(context& ctx) const {
+  return "Unpack " + root_name(ctx, root_ref()) + (completely_ ? " completely" : "");
+}
+
+std::string instantiate_prefab_command::describe(context&) const {
+  return "Instantiate prefab " + quoted(file_name_of(path_));
 }
 
 } // namespace bdg::genie

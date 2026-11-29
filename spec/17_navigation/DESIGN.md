@@ -224,7 +224,7 @@ blocks like a wall) as static blockers, multiplies cell costs by each
 tile's `nav_cost` property, and grows the auto-derived bake bounds by the
 tiles' extent. Baked like `NavTerrainComponent`: repainting at run time
 needs a re-bake. `set_asset_manager()` lets the bake resolve tilesets. See
-[spec/29_tilemaps/DESIGN.md](../29_tilemaps/DESIGN.md) section 5.3.
+[spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 5.3.
 
 ## `NavMeshEditorWindow`
 

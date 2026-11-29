@@ -137,7 +137,7 @@ deadlock; this was hit and reproduced during implementation before the fix.
   hashes, so names would be lost), mirrored into read-only fields; it is
   changed only through its editing methods, which bump `"revision"`, and
   written back with `save()`. See
-  [../29_tilemaps/DESIGN.md](../29_tilemaps/DESIGN.md) section 3.2.
+  [../30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 3.2.
 
 ## Texture atlases (`atlas_asset`)
 

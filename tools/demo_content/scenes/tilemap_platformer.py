@@ -1,4 +1,4 @@
-"""Tilemap ramps demo (spec/29_tilemaps): a side-view tile layer with
+"""Tilemap ramps demo (spec/30_tilemaps): a side-view tile layer with
 ground blocks, 45-degree ramps and two-tile gentle slopes, whose
 RampLeft/RampRight collision lets balls roll down without catching on the
 seams between tiles. Overwrites scenes/tilemap_platformer.scene."""

@@ -124,7 +124,7 @@ class nav_manager : public bison::dynamic {
  public:
   /// @brief Sets the asset manager `bake()` resolves tilemaps' tilesets
   ///        through (held weakly; without one, only already-resolved
-  ///        tilesets are baked). spec/29_tilemaps/DESIGN.md section 5.3.
+  ///        tilesets are baked). spec/30_tilemaps/DESIGN.md section 5.3.
   void set_asset_manager(std::weak_ptr<asset_manager> assets) {
     assets_ = std::move(assets);
   }

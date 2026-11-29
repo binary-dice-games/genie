@@ -3,7 +3,7 @@
 genie paints 2D levels from a **tileset** (`.tileset`, an asset built on a
 texture atlas) onto **tilemaps** (a `TilemapComponent` on an object), in
 the spirit of [Tiled](https://www.mapeditor.org/). Grids can be orthogonal,
-isometric or hexagonal. Design: [spec/29_tilemaps/DESIGN.md](../spec/29_tilemaps/DESIGN.md).
+isometric or hexagonal. Design: [spec/30_tilemaps/DESIGN.md](../spec/30_tilemaps/DESIGN.md).
 
 The demo project has four tilemap scenes (hub entry "Tilemaps", Tab cycles
 them): `tilemap` (terrain painting and a village of house stamps),

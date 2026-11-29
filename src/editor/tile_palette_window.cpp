@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tile_palette_window.cpp
-/// @brief The editor's Tiles panel (spec/29_tilemaps/DESIGN.md section 6.2).
+/// @brief The editor's Tiles panel (spec/30_tilemaps/DESIGN.md section 6.2).
 
 #include "src/editor/tile_palette_window.hpp"
 
@@ -349,7 +349,7 @@ void register_tile_palette_window() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("TilePaletteWindow"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "Tile tools, brush size and the terrain groups, stamps and tiles of the selected tilemap's tileset. "
-      "See spec/29_tilemaps/DESIGN.md section 6.2."));
+      "See spec/30_tilemaps/DESIGN.md section 6.2."));
   dynamic::addClass("genie"_key, std::move(proto), key_t{0U},
       dynamic::make_factory<tile_palette_window>("genie"_key, "TilePaletteWindow"_key));
 }

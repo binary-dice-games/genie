@@ -10,6 +10,7 @@
 #pragma once
 
 #include "src/assets/tileset_asset.hpp"
+#include "src/editor/history_kind.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/scene/prefab_links.hpp"
 
@@ -49,9 +50,61 @@ class editor_command {
   /// @brief Reverse this command's forward action, restoring prior state.
   virtual void undo(context& ctx) = 0;
 
-  /// @brief Short human-readable label (e.g. for a future Edit-menu undo
-  ///        entry); not used for equality or dispatch.
+  /// @brief Short generic text ("Set Field"); the fallback when no
+  ///        descriptive label was captured. Not used for equality or dispatch.
   virtual std::string description() const = 0;
+
+  /**
+   * @brief Builds the descriptive history label (spec/29_undo_history
+   *        section 5.2) from the current state, e.g. `Move "Player" to
+   *        (120, 48)`. Called before the command mutates anything. Default:
+   *        `description()`.
+   */
+  virtual std::string describe(context& ctx) const {
+    (void)ctx;
+    return description();
+  }
+
+  /// @brief The label captured by `capture_label()`, else `description()`.
+  std::string label() const {
+    return label_.empty() ? description() : label_;
+  }
+
+  /// @brief Caches `describe(ctx)` as the label; later calls keep the first
+  ///        one. `editor_manager::execute()` calls it before `redo()`.
+  void capture_label(context& ctx) {
+    if (label_.empty())
+      label_ = describe(ctx);
+  }
+
+  /// @brief Icon category for the History panel. Default: `other`.
+  virtual history_kind kind() const {
+    return history_kind::other;
+  }
+
+  /// @brief Labels of a group's children, oldest first, at most @p limit.
+  ///        Default: none (not a group).
+  virtual std::vector<std::string> child_labels(size_t limit) const {
+    (void)limit;
+    return {};
+  }
+
+  /// @brief Number of a group's children (0: not a group).
+  virtual size_t child_count() const {
+    return 0;
+  }
+
+  /**
+   * @brief Absorbs @p next, a later edit of the same property in the same
+   *        gesture (spec/29_undo_history section 6): on success this command
+   *        keeps its own undo state, takes @p next's new value and label,
+   *        and @p next is discarded. @p next has already run.
+   * @return Whether @p next was absorbed. Default: never.
+   */
+  virtual bool try_merge(editor_command& next) {
+    (void)next;
+    return false;
+  }
 
   /// @brief Whether running this command now would edit a locked layer or
   ///        an object in one (`layer::locked()`). `editor_manager::execute()`
@@ -62,6 +115,10 @@ class editor_command {
     (void)ctx;
     return false;
   }
+
+ protected:
+  /// Label captured by capture_label() (or replaced by a merge).
+  std::string label_;
 };
 
 /**
@@ -96,6 +153,8 @@ class create_object_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
   bool edits_locked_layer(context& ctx) const override;
 
   /// @brief The id assigned to the created object -- valid after the first
@@ -151,6 +210,8 @@ class remove_object_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
   bool edits_locked_layer(context& ctx) const override;
 
  private:
@@ -187,6 +248,8 @@ class duplicate_object_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
   bool edits_locked_layer(context& ctx) const override;
 
   /// @brief The clone's id; valid after the first redo() (0 if the source
@@ -258,6 +321,8 @@ class reparent_object_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
   bool edits_locked_layer(context& ctx) const override;
 
  private:
@@ -299,6 +364,8 @@ class add_component_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
   bool edits_locked_layer(context& ctx) const override;
 
  private:
@@ -324,6 +391,8 @@ class remove_component_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
   bool edits_locked_layer(context& ctx) const override;
 
  private:
@@ -370,6 +439,9 @@ class set_field_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
+  bool try_merge(editor_command& next) override;
   bool edits_locked_layer(context& ctx) const override;
 
  private:
@@ -406,6 +478,9 @@ class set_layer_field_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
+  bool try_merge(editor_command& next) override;
   bool edits_locked_layer(context& ctx) const override;
 
  private:
@@ -456,6 +531,9 @@ class set_asset_field_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
+  bool try_merge(editor_command& next) override;
 
  private:
   bison::key_t asset_class_;
@@ -491,6 +569,8 @@ class set_material_shader_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
 
  private:
   std::string material_name_;
@@ -524,6 +604,8 @@ class set_material_image_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
 
  private:
   std::string material_name_;
@@ -533,7 +615,7 @@ class set_material_image_command : public editor_command {
 };
 
 /**
- * @brief Replaces a tileset's whole definition (spec/29_tilemaps/DESIGN.md
+ * @brief Replaces a tileset's whole definition (spec/30_tilemaps/DESIGN.md
  *        section 6.3): the Tileset panel applies an edit to the loaded
  *        `tileset_asset`, then records the definition before and after.
  *        Addressed by path, re-resolved through `asset_manager::find()` in
@@ -606,6 +688,9 @@ class call_method_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
+  bool try_merge(editor_command& next) override;
   bool edits_locked_layer(context& ctx) const override;
 
  private:
@@ -630,7 +715,15 @@ class call_method_command : public editor_command {
  */
 class group_command : public editor_command {
  public:
-  explicit group_command(std::string label) : label_(std::move(label)) {}
+  /**
+   * @param label  The group's label.
+   * @param single_child_prefix  If set and the group ends up holding exactly
+   *        one command, the label is this prefix plus that command's own
+   *        descriptive label (an MCP tool call without an explicit label:
+   *        `AI: Move "Torch" to (120, 48)` rather than `AI: Set transform`).
+   */
+  explicit group_command(std::string label, std::optional<std::string> single_child_prefix = std::nullopt)
+      : group_label_(std::move(label)), single_child_prefix_(std::move(single_child_prefix)) {}
 
   /// @brief Append @p cmd (already executed by the caller).
   void add(std::unique_ptr<editor_command> cmd) {
@@ -644,11 +737,21 @@ class group_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override {
-    return label_;
+    if (single_child_prefix_ && children_.size() == 1)
+      return *single_child_prefix_ + children_.front()->label();
+    return group_label_;
+  }
+  history_kind kind() const override {
+    return single_child_prefix_ && children_.size() == 1 ? children_.front()->kind() : history_kind::group;
+  }
+  std::vector<std::string> child_labels(size_t limit) const override;
+  size_t child_count() const override {
+    return children_.size();
   }
 
  private:
-  std::string label_;
+  std::string group_label_;
+  std::optional<std::string> single_child_prefix_;
   std::vector<std::unique_ptr<editor_command>> children_;
 };
 
@@ -668,6 +771,8 @@ class create_scene_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
 
  private:
   std::string name_;
@@ -693,6 +798,8 @@ class create_material_command : public editor_command {
   void redo(context& ctx) override;
   void undo(context& ctx) override;
   std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
 
  private:
   std::string path_;

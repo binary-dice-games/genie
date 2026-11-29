@@ -112,6 +112,8 @@ void save_prefab_scene(context& gs, key_t scene_name) {
   gs.prefab_manager->check_nesting(*path, *copy);
   gs.prefab_manager->write_prefab(*path, to_prefab_text(*copy));
   gs.prefab_manager->sync_all();
+  if (gs.editor_manager)
+    gs.editor_manager->mark_saved(scene_name, *path);
   log_info(kLogEditor, "saved prefab " + *path);
 }
 

@@ -132,7 +132,7 @@ struct tracked_trigger {
   float last_rotation = 0.0f;
 };
 
-// A tilemap's static body (spec/29_tilemaps/DESIGN.md section 5.3): one
+// A tilemap's static body (spec/30_tilemaps/DESIGN.md section 5.3): one
 // body at the world origin whose shapes are the tile collision polygons in
 // world space, kept per chunk so a repaint rebuilds only that chunk.
 // config_stamp covers what invalidates every chunk at once (tileset
@@ -412,7 +412,7 @@ void destroy_chunk(tracked_tilemap& tm, const std::pair<int32_t, int32_t>& key) 
 }
 
 // Builds/rebuilds every tilemap's static collision body
-// (spec/29_tilemaps/DESIGN.md section 5.3): a chunk whose revision changed
+// (spec/30_tilemaps/DESIGN.md section 5.3): a chunk whose revision changed
 // is rebuilt; a changed tileset, transform or material rebuilds them all.
 // Runs once per tick, before the sub-steps, since tiles change per frame at
 // most. Tilemaps with "collision" off, an unloaded tileset or no collidable

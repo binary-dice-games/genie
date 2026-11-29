@@ -4,7 +4,7 @@
  * @brief genie::tileset_asset -- a `.tileset` file: the tiles of one atlas
  *        on one grid shape, grouped into terrain and stamp groups, with
  *        transition corners and typed properties
- *        (spec/29_tilemaps/DESIGN.md sections 3.2, 3.4, 5.2), registered as
+ *        (spec/30_tilemaps/DESIGN.md sections 3.2, 3.4, 5.2), registered as
  *        "TilesetAsset" in the "genie" bison namespace.
  */
 #pragma once

@@ -172,7 +172,7 @@ TEST_F(ObjectTemplatesTest, GameShellBuildsOnlyAGameViewport) {
 }
 
 TEST(ObjectTemplatesParse, BuiltInSetHasATilemap) {
-  // spec/29_tilemaps step 15: Create > 2D > Tilemap.
+  // spec/30_tilemaps step 15: Create > 2D > Tilemap.
   auto templates = genie::parse_object_templates(genie::builtin_object_templates_json());
   auto it = std::find_if(templates.begin(), templates.end(), [](const auto& t) { return t.name == "Tilemap"; });
   ASSERT_NE(it, templates.end());

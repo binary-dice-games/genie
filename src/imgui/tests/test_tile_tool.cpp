@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 //
-// The Scene view's tile tool (spec/29_tilemaps/DESIGN.md sections 4.5,
+// The Scene view's tile tool (spec/30_tilemaps/DESIGN.md sections 4.5,
 // 6.1): strokes, rectangles, stamps, erase, picker and their undo, driven
 // through simulated ImGui mouse input like test_transform_gizmo.cpp.
 #include <gtest/gtest.h>

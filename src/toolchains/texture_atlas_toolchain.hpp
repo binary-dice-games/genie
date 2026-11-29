@@ -106,7 +106,7 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * image, a duplicate entry, both/neither pivot forms, or a value that is
  * not two finite numbers.
  *
- * **Slices** (spec/29_tilemaps/DESIGN.md section 3.5). An optional `.meta`
+ * **Slices** (spec/30_tilemaps/DESIGN.md section 3.5). An optional `.meta`
  * `"slices"` array of `{"image": <name>, "tile_size": [w, h]}` (`<name>`
  * matched like `"pivots"`) cuts each matched image -- every channel, so
  * normals line up -- into `w x h` pieces, row-major from the top-left,

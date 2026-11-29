@@ -226,7 +226,7 @@ TEST(DemoContentAudio, LoopsAndMusicCloseWithoutAClick) {
 
 // ── Whole pack ───────────────────────────────────────────────────────────────
 
-// ── Tilesets (spec/29_tilemaps) ─────────────────────────────────────────────
+// ── Tilesets (spec/30_tilemaps) ─────────────────────────────────────────────
 
 namespace {
 

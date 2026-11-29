@@ -430,7 +430,7 @@ struct sort_rank { int32_t group, group_count, item, item_count; };
 
 /// Cell index marking an emitter object's particles in sort_cells().
 inline constexpr uint16_t kEmitterCell = 0xFFFF;
-/// Tilemap cells (spec/29_tilemaps section 4.4): a whole tilemap drawn at
+/// Tilemap cells (spec/30_tilemaps section 4.4): a whole tilemap drawn at
 /// one place (Index/Depth), one tile (YSort/Axis), one chunk's quad-tree
 /// entry (expanded into the other two before sorting).
 inline constexpr uint16_t kTilemapCell = 0xFFFE;

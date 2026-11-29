@@ -1,4 +1,4 @@
-# 29_tilemaps — tilesets, tilemaps and the tile painting editor
+# 30_tilemaps — tilesets, tilemaps and the tile painting editor
 
 Builds on [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md)
 (client/server, every capability a bison field or method, vector fields,

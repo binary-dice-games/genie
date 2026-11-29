@@ -202,7 +202,7 @@ TEST_F(TilemapDraw, YSortLayerExpandsToTiles) {
     EXPECT_EQ(c.cell_index, genie::kTilemapTileCell);
 }
 
-// ── Per-tile sorting (spec/29_tilemaps step 10) ──────────────────────────────
+// ── Per-tile sorting (spec/30_tilemaps step 10) ──────────────────────────────
 
 namespace {
 

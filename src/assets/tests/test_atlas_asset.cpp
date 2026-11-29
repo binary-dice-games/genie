@@ -195,7 +195,7 @@ TEST(AtlasAssetLoadContents, MalformedPivotFallsBackToCentre) {
   EXPECT_FLOAT_EQ(tree->pivot.y, 0.5f);
 }
 
-// ── Slices (spec/29_tilemaps step 3) ───────────────────────────────────────
+// ── Slices (spec/30_tilemaps step 3) ───────────────────────────────────────
 
 namespace {
 

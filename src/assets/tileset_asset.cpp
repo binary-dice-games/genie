@@ -1592,7 +1592,7 @@ void register_tileset_asset() {
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Assets"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
       "Tiles of one atlas grouped into terrain groups (with transition tiles) and stamps, with typed "
-      "properties (spec/29_tilemaps)."));
+      "properties (spec/30_tilemaps)."));
   dynamic::addClass("genie"_key, std::move(proto), "Asset"_key,
       dynamic::make_factory<tileset_asset>("genie"_key, "TilesetAsset"_key));
 }

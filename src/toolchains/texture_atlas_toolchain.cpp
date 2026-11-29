@@ -112,7 +112,7 @@ struct logical_image {
   float pivot_x = 0.5f;
   float pivot_y = 0.5f;
   /// Set on a piece cut out of a larger image by a `.meta` `"slices"`
-  /// entry (spec/29_tilemaps/DESIGN.md section 3.5): `width`/`height` are
+  /// entry (spec/30_tilemaps/DESIGN.md section 3.5): `width`/`height` are
   /// the piece's, the channel files are the source's, and the piece is the
   /// `(crop_x, crop_y)` sub-rect of the source at `source_w x source_h`.
   bool sliced = false;
@@ -375,7 +375,7 @@ bool load_channel_pixels(const logical_image& img, int channel, bool nearest, st
 ///        logical image, `<base>_<anim>` or base name, like `"pivots"`)
 ///        with its `tile_size` pieces, row-major from the top-left, named
 ///        `<base>@<col>,<row>` (anim/frame kept), skipping pieces whose
-///        albedo is fully transparent (spec/29_tilemaps/DESIGN.md
+///        albedo is fully transparent (spec/30_tilemaps/DESIGN.md
 ///        section 3.5).
 /// @return false (with @p error set) for a malformed entry, a duplicate
 ///         entry, an entry matching no image, or an image whose size is

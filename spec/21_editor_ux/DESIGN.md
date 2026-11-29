@@ -128,13 +128,20 @@ DockSpaceViewport "genie_editor"            (id stable; holds imgui.ini state)
 ├─ Window "Assets"     → AssetWindow     (§7)
 ├─ Window "Navigation" → NavMeshEditorWindow (§8)
 ├─ Window "Log"        → LogWindow (spec/09_editor/DESIGN.md §6b)
-├─ Window "Tiles"      → TilePaletteWindow (spec/29_tilemaps §6.2)
-├─ Window "Tileset"    → TilesetEditorWindow (spec/29_tilemaps §6.3)
-└─ DockLayout version N (5 since tilemaps)
+├─ Window "History"    → HistoryWindow (spec/29_undo_history/DESIGN.md §4)
+├─ Window "Tiles"      → TilePaletteWindow (spec/30_tilemaps §6.2)
+├─ Window "Tileset"    → TilesetEditorWindow (spec/30_tilemaps §6.3)
+└─ DockLayout version N (6 since tilemaps and history)
      DockSplit left 0.20 ─ DockArea "Hierarchy"
-       DockSplit right 0.30 ─ DockArea "Tiles\nInspector" (Inspector focused)
-         DockSplit down 0.30 ─ DockArea "Log\nNavigation\nTileset\nAssets" (Assets focused)
-           DockArea "Scene\nGame" (Scene focused)
+       DockSplit right 0.30 ─ DockArea "Tiles
+Inspector
+History" (Inspector focused)
+         DockSplit down 0.30 ─ DockArea "Log
+Navigation
+Tileset
+Assets" (Assets focused)
+           DockArea "Scene
+Game" (Scene focused)
 ```
 
 The default arrangement is Godot's/Unity's: the hierarchy on the left, the
@@ -166,10 +173,11 @@ shell is a composition root, not a rewrite.
 | View | Grid (toggle), Snap (toggle), Tile Grid (toggle), Render Mode ▸ (Normal/Wireframe/Color/Normal Buffer), Gizmos ▸ Nav Overlay |
 | Window | One checked item per panel (shows/hides it; a hidden panel's `Window.visible = false`), Reset Layout (bumps `DockSpaceViewport.layout_reset_request`) |
 
-- Undo/Redo labels and enabled state come from `editor_manager`. That
-  needs a new `undo_description()`/`redo_description()` pair, read from the
-  top command's `description()`. The shell refreshes them on
-  `on_editor_scene_changed`.
+- Undo/Redo labels and enabled state come from `editor_manager`'s
+  `undo_description()`/`redo_description()`, the top command's descriptive
+  `label()` (spec/29_undo_history/DESIGN.md section 5). The shell refreshes
+  them on `on_editor_scene_changed`; the status line shows ` *` while the
+  scene differs from its file's newest save point.
 - Open/Save As open the shell's own modal (a sandbox-relative path field,
   default `scenes/<scene>.scene`, over the list of `*.scene` files in the
   sandbox) and call `scene_manager::save(name, path)`/`load(path, name)`;

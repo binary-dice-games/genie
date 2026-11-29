@@ -34,7 +34,7 @@ namespace bdg::genie {
 enum class atlas_channel { Albedo, Normal };
 
 /// @brief Where a piece of a sliced image sits in its source
-///        (spec/29_tilemaps/DESIGN.md section 3.5): the manifest's
+///        (spec/30_tilemaps/DESIGN.md section 3.5): the manifest's
 ///        `"slice"` entry, written by the atlas toolchain's `"slices"`
 ///        option.
 struct atlas_slice {
