@@ -1,4 +1,4 @@
-# 28_undo_history — History panel and descriptive command labels
+# 28_undo_history — History panel, save points and descriptive command labels
 
 Builds on the editor's command model (`spec/09_editor/DESIGN.md` section 2)
 and the docked workspace (`spec/21_editor_ux/DESIGN.md` sections 3 and 10).
@@ -28,16 +28,29 @@ This project adds:
 3. **Edit merging**: consecutive edits of the same property in one gesture
    (dragging a number, typing a name) become one history entry, so the
    panel is not flooded by one row per frame or keystroke.
-4. An `editor_manager` **history snapshot and jump API** the panel uses,
-   also exposed to MCP (`get_undo_history` gains the current index,
-   a new `jump_to_history` tool).
+4. **Save points**: every save (Save, Save As, MCP `save_scene`) marks the
+   position it saved as a stable point, shown as a `Saved "level1.scene"`
+   row. Each Save As adds its own row, so the user can roll back to any
+   state that was written to a file. Opening a file marks the initial
+   state the same way.
+5. **Collapse**: discard every history entry older than a chosen row, so
+   the user can drop actions they no longer want to keep.
+6. An `editor_manager` **history snapshot, jump, save-point and collapse
+   API** the panel uses, all exposed to AI agents over MCP: read the whole
+   stack (entries, save points, current position), jump to any state,
+   collapse.
+
+Persisting the history to a file in the project, so it survives a
+restart, was investigated (section 10). It is feasible but is left to a
+follow-up project; section 10 records the analysis and the recommended
+design.
 
 ### 1.1 Not in scope
 
 - Branching history (keeping redo entries after a new action). A new
   action still clears the redo stack (`spec/09_editor/DESIGN.md` section 2).
-- Persisting history across sessions or scene loads (`clear_history()`
-  keeps its meaning).
+- Persisting history across runs (investigated in section 10, deferred).
+  Opening or creating a scene still clears the history.
 - Expanding a group's child commands inline as tree rows (a tooltip lists
   them, section 4.3); selection changes in history (selection stays
   untracked, `spec/09_editor/DESIGN.md` "Selection is not undo-tracked").
@@ -56,7 +69,8 @@ This project adds:
   `src/editor/editor_shell.{hpp,cpp}` (panel, Window menu item, dock
   layout), `src/editor/inspector_window.cpp` (merge hints),
   `src/imgui/genie_ui_renderer.cpp` (gizmo labels only, through
-  `call_method_command`), `src/mcp/tools_read.cpp`, `src/mcp/tools_write.cpp`,
+  `call_method_command`), `src/editor/prefab_mode.cpp` (save point on
+  prefab save), `src/mcp/tools_read.cpp`, `src/mcp/tools_write.cpp`,
   `docs/mcp.md`, `spec/09_editor/DESIGN.md`, `spec/21_editor_ux/DESIGN.md`.
 
 ## 2. History model
@@ -66,12 +80,14 @@ The panel shows one ordered list built from the two stacks:
 ```
 index  row                                  state
   5    redo_stack[0]   (oldest redo)        grayed   <- top of the panel
+       Saved "level1_b.scene"   (pos 5)     grayed
   4    redo_stack[1]
   3    redo_stack[2]   (next redo)          grayed
   2    undo_stack[2]   (last applied)       CURRENT  <- highlighted
+       Saved "level1.scene"     (pos 2)              <- stable point
   1    undo_stack[1]
   0    undo_stack[0]
-  -    "Initial state"                       (current when undo_depth == 0)
+  -    Opened "level1.scene"    (pos 0)     (current when undo_depth == 0)
 ```
 
 - **Position** is the undo depth the scene is at: `undo_depth()`. Row *i*
@@ -88,6 +104,30 @@ index  row                                  state
 commands "on top of" the current one. Photoshop lists oldest-first; Unity's
 Undo History lists newest-first. Newest-first also keeps the most relevant
 rows at the top of a short panel without auto-scrolling.
+
+A **save point** `{position, path, scene, time}` records that the state
+at `position` was written to `path`. It is drawn as its own row directly
+above the command row at that position (above "Initial state" for
+position 0). Several save points can share a position (Save As to two
+files without editing in between); repeating a save of the same path at
+the same position updates the existing point's time instead of adding a
+row. Save points are history annotations, not commands: they never change
+the scene, are never undone, and `undo_depth()` ignores them.
+
+A save point is a stable point only while the history can still reach its
+state, so it is dropped together with the entries that lead to it:
+
+- A new `execute()` clears the redo stack, so every save point with
+  `position > undo_depth()` (before the push) is dropped. The files stay
+  on disk; only the history can no longer reach them.
+- A collapse (section 3.5) drops the save points below the cut.
+- The play-mode stop that drops play-time entries drops their save points.
+- `clear_history()` drops all of them.
+
+*Why rows, not a badge on the command row:* the request asks that each
+saved file shows in the history, and two saves at one position name two
+files. A row also gives the click target "go back to what I saved", which
+is what the user is looking for when rolling back.
 
 An **open command group** (`begin_group()` until `end_group()`, used by MCP
 batches and object templates) is not on either stack yet. The snapshot
@@ -107,9 +147,18 @@ struct history_entry {
   size_t child_count = 0;               ///< All children (0: not a group).
 };
 
+struct save_point {
+  size_t position = 0;                  ///< History position that was saved.
+  std::string path;                     ///< Resource-relative file written.
+  bison::key_t scene;                   ///< Scene that was saved.
+  std::chrono::system_clock::time_point time;
+  bool opened = false;                  ///< Recorded by an open, not a save.
+};
+
 struct history_snapshot {
   std::vector<history_entry> entries;   ///< index 0 = oldest applied command,
                                         ///< then the redo stack, next redo first.
+  std::vector<save_point> save_points;  ///< Ordered by position, then time.
   size_t position = 0;                  ///< undo_depth(): entries [0, position) are applied.
   size_t first_index = 0;               ///< index of entries[0] when the snapshot was
                                         ///< limited (older entries omitted).
@@ -122,9 +171,10 @@ struct history_snapshot {
 ///        the newest undo entries).
 history_snapshot history(size_t limit) const;
 
-/// @brief Monotonic counter bumped by every change to either stack:
-///        execute, undo, redo, end_group, abort_group, clear_history, and
-///        the play-mode stop that drops play-time edits.
+/// @brief Monotonic counter bumped by every change to either stack or to
+///        the save points: execute, undo, redo, end_group, abort_group,
+///        clear_history, mark_saved, collapse, and the play-mode stop that
+///        drops play-time edits.
 uint64_t history_serial() const;
 ```
 
@@ -180,6 +230,74 @@ subscribers of either channel need no changes. `clear_history()` and the
 play-mode stop path now also send it (today they send nothing or only the
 scene event).
 
+### 3.4 Save points
+
+```cpp
+/// @brief Record that the current position of @p scene was written to
+///        @p path (section 2). Call after the file was written.
+void mark_saved(bison::key_t scene, std::string path, bool opened = false);
+
+/// @brief Whether the current position equals the newest save point of
+///        @p path, i.e. @p scene has no unsaved changes against that file.
+bool is_saved(bison::key_t scene, const std::string& path) const;
+```
+
+Callers: `editor_shell::save_scene()` (Save and Save As) after a
+successful `scene_manager::save()`; `editor_shell::open_scene()` after its
+`clear_history()` (`opened = true`, drawn as `Opened "level1.scene"` in
+place of "Initial state"); `save_prefab_scene()` in prefab edit mode; and
+MCP `save_scene`. A failed save records nothing. Saves while playing are
+recorded like any other and dropped with the play-time entries on Stop.
+
+`is_saved()` lets the EditorShell show an unsaved marker (`*`) after the
+scene name in its status label; the History panel shows the same state in
+its toolbar (section 4.1).
+
+*Why not a command:* making a save undoable would mean undoing a save
+deletes or restores a file, which no editor does, and it would add a no-op
+step to every Ctrl+Z. A save point only annotates a position.
+
+*Limitation:* a save point means "the scene's state at that position",
+which holds for scene edits. Commands that write other files (material and
+prefab commands, `set_asset_field_command`) are not part of the scene file,
+so jumping to a save point restores the scene as saved and those files as
+the history last left them, the same as pressing Ctrl+Z that many times.
+
+### 3.5 Collapse
+
+```cpp
+/// @brief Discard every history entry older than entry @p index
+///        (entries [0, index) of the snapshot); entry @p index and newer
+///        stay, and the state before entry @p index becomes the new
+///        initial state.
+/// @param expected_serial  As for jump_to().
+/// @return Number of entries discarded; 0 (no-op) if the serial is stale,
+///         a group is open, @p index == 0, or @p index > undo_depth()
+///         (only applied entries can be cut below; see below).
+size_t collapse_before(size_t index, uint64_t expected_serial);
+```
+
+- Only the bottom of the undo stack is erased; the scene is not touched,
+  so no scene event and no `revision()` bump (the serial and
+  `on_editor_history_changed` are). The current position shifts down by
+  the number of entries discarded, and so does every save point.
+- Save points below the new base are dropped. A save point exactly at the
+  new base (position `index` before the shift) moves onto the new
+  "Initial state" row, so the file the user saved there stays a reachable
+  stable point.
+- `index > undo_depth()` is refused: cutting into the redo entries would
+  discard applied commands *and* leave redo entries whose starting state no
+  longer exists.
+- Discarded commands are destroyed (releasing their clones), which is the
+  memory a long editing session gets back.
+
+*Why "older than the chosen row" keeps the chosen row:* the request says
+anything older than the selected action is discarded, so the selected
+action itself stays undoable. The common case, "keep only what I have
+now", is the toolbar's Collapse on the current row
+(`collapse_before(position - 1)`, section 4.3): the last applied command
+stays undoable, everything older goes.
+
 ## 4. History panel (`HistoryWindow`)
 
 ### 4.1 Layout
@@ -190,12 +308,13 @@ by the EditorShell:
 
 ```
 Window "History"
-├─ toolbar (HBox): [Undo] [Redo]   "12 steps"          [Clear History]
+├─ toolbar (HBox): [Undo] [Redo] [Collapse]   "12 steps · unsaved"   [Clear]
 └─ list (ScrollChild, fills the panel)
    ├─ row  (Selectable, full width)  [icon] Move "Player" to (120, 48)      grayed
    ├─ row                            [icon] Set "Lamp" Light.Radius = 96     CURRENT
+   ├─ save row                       [save] Saved "level1.scene"  14:02
    ├─ row                            [icon] Add Rigidbody to "Crate"
-   └─ row                            [icon] Initial state
+   └─ row                            [save] Opened "level1.scene"
 ```
 
 - Each row is a `Selectable` (wish) with a leading icon (`genie_icon()` /
@@ -208,13 +327,22 @@ Window "History"
 - A row's tooltip holds the full label (labels are capped, section 5.3),
   and for a group the child labels, one per line, plus "... and N more"
   when `child_count > kMaxGroupChildren` (10).
+- **Save rows** use the `save` icon, the file name (full path in the
+  tooltip, with the time and "Opened" or "Saved") and a short local time.
+  They are drawn in the accent text color so stable points stand out, or
+  grayed like redo rows when their position is above the current one.
+  When the current position has a save point, the current *command* row
+  is still the selected one; the save row just below it shows the state is
+  saved.
 - The toolbar's Undo/Redo buttons call `editor_manager::undo()`/`redo()`
-  and mirror the toolbar's enabled state; "Clear History" asks for
-  confirmation (wish `MessageBox`), then calls `clear_history()`. The
-  step count is `undo_depth() + redo_depth()`.
-- The "Initial state" label is "Initial state" for a scene loaded from a
-  file or created empty; the EditorShell does not track which, so the text
-  is fixed.
+  and mirror the toolbar's enabled state; Collapse and Clear are described
+  in section 4.3. The status text is the step count
+  (`undo_depth() + redo_depth()`) followed by "saved" or "unsaved"
+  (`is_saved()` for the shell's scene and path; omitted when the scene has
+  never been saved or opened).
+- The bottom row is `Opened "<file>"` when the history starts at an opened
+  file, otherwise "Initial state" (new scene, after a collapse with no save
+  point at the base, after MCP `load_scene`).
 
 Docking: the panel is a tab in the Inspector's area, Inspector focused
 (`area({"inspector", "history"}, "inspector")` in
@@ -252,13 +380,30 @@ Missing icons are added to genie's Material Symbols set
 | Action | Effect |
 |---|---|
 | Click a command row | `jump_to(ctx, index + 1, serial)` |
-| Click "Initial state" | `jump_to(ctx, 0, serial)` |
+| Click a save row | `jump_to(ctx, point.position, serial)`: roll back (or forward) to what was saved |
+| Click "Initial state" / "Opened" | `jump_to(ctx, 0, serial)` |
 | Click the current row | nothing |
-| Hover a row | tooltip: full label, group children |
+| Right-click an applied row > "Collapse Older History" | confirm, then `collapse_before(index, serial)` |
+| Toolbar Collapse | confirm, then `collapse_before(position - 1, serial)`: keep only the current (last applied) command and the redo entries; disabled when `position < 2` |
+| Toolbar Clear | confirm, then `clear_history()` |
+| Hover a row | tooltip: full label, group children, save time |
 | Ctrl+Z / Ctrl+Y anywhere | unchanged; the panel follows via the event |
 
-While `in_group` is true every row's click is ignored and the panel shows
-"Applying..." in place of the step count. A jump never changes the
+"Select an action, then Collapse" works in two ways: click the row (it
+becomes current) and press the toolbar Collapse, or right-click the row,
+which collapses below it without moving the scene. The confirmation names
+the count: "Discard the 37 older steps? This cannot be undone."
+"Collapse Older History" is disabled on redo rows (section 3.5) and on the
+bottom row.
+
+*Why click still jumps instead of selecting:* jumping is the common action
+and the one the request names first; a separate selection would make it
+two clicks and add a second highlight next to the current one. The context
+menu covers collapsing at a row without moving to it.
+
+While `in_group` is true every row's click and the Collapse/Clear actions
+are ignored and the panel shows "Applying..." in place of the status
+text. A jump never changes the
 selection; objects that no longer exist simply stop resolving, as after a
 plain undo.
 
@@ -421,7 +566,9 @@ if (!undo->empty() && merge_allowed && undo->back()->try_merge(*cmd)) {
   the name box uses one id per focus. Anything else passes 0 (never
   merges). An `undo()`/`redo()`/`jump_to()` or any other `execute()` in
   between also ends merging, because the top of the stack is then a
-  different command.
+  different command. So does a save: a command never merges when a save
+  point sits at the current position, otherwise the saved state would
+  silently change under its save row.
 - A merge bumps `revision()` and `history_serial()` like an execute (the
   scene and the top label changed).
 
@@ -440,17 +587,36 @@ The transform gizmo already pushes one command per drag
 
 ## 7. MCP
 
-- `get_undo_history` returns, in addition to today's `undo`/`redo` label
-  lists, `position` (undo depth) and `serial`. The label lists use the new
-  descriptive labels; their shape is unchanged.
-- New write tool `jump_to_history {position, serial?}`: calls `jump_to()`
-  (with the current serial when none is given) outside any group (it is
-  not itself undoable: it moves through history). Returns the same fields
-  as `undo`/`redo` (`revision`, `undo_label`, `redo_label`) plus
-  `position`. Errors: `invalid_argument` (out of range), `conflict` (stale
-  serial), `busy` (group open).
+AI agents get the same view and the same actions as the panel. Every tool
+works on the session's `editor_manager`, like the existing tools
+(`spec/22_mcp_server/DESIGN.md`).
 
-`docs/mcp.md` lists the tool.
+| Tool | Kind | Arguments | Result |
+|---|---|---|---|
+| `get_undo_history` (extended) | read | `limit?` (default 50), `include_children?` | `serial`, `position`, `first_index`, `in_group`, `entries[]` `{index, label, kind, applied, children?, child_count}` oldest first, `save_points[]` `{position, path, scene, time, opened}`, plus today's `undo`/`redo` label lists (newest first, kept for compatibility) |
+| `jump_to_history` (new) | write | `position` or `save_point` `{path}` (newest point of that file), `serial?` | `position`, `revision`, `undo_label`, `redo_label`, `saved` (`is_saved()`) |
+| `collapse_history` (new) | write | `before_index`, `serial?` | `discarded`, `position`, `serial` |
+| `save_scene` (changed) | write | unchanged | adds `save_point` to its result; records the point (section 3.4) |
+
+- `serial` is optional on the write tools. When given and stale, the tool
+  fails with `conflict` and the agent re-reads the history; when omitted
+  the current serial is used (an agent that just read the history should
+  pass it).
+- `jump_to_history` and `collapse_history` are not undoable themselves
+  (they move through or trim the history) and are refused with `busy`
+  inside a `batch` or while a group is open; `invalid_argument` for an
+  out-of-range position or index, `not_found` for an unknown save-point
+  path.
+- `collapse_history` is destructive and says so in its tool description,
+  so clients that confirm destructive tools ask the user first.
+- Labels in `entries` are the full, uncut labels (section 5.2); `kind` is
+  the `history_kind` name.
+
+*Why one read tool, not separate stack/save-point tools:* the agent needs
+the entries, the save points and the position together, from one serial,
+to choose a target; split tools could disagree.
+
+`docs/mcp.md` documents the tools.
 
 ## 8. Constraints and invariants
 
@@ -462,6 +628,10 @@ The transform gizmo already pushes one command per drag
 - Exactly one row is current; redoable rows are exactly the rows above it.
 - Labels never change after a command's first run, except through a merge
   (section 6).
+- Every save point's position is within `[0, undo_depth() + redo_depth()]`
+  and jumping to it restores the scene state that was written to its file,
+  as far as scene-local commands are concerned (section 3.4).
+- A collapse never changes the scene.
 - The panel holds no session lock of its own: it runs in dispatch (session
   write lock held) or in its event handler, like the other panels
   (`CLAUDE.md` "Session threading model").
@@ -481,7 +651,114 @@ The transform gizmo already pushes one command per drag
   ignored and the panel rebuilds, group tooltip, "... N older steps" row.
 - `test_editor_shell.cpp`: the panel exists, Window > History toggles it,
   layout version 4 places it with the Inspector.
-- MCP tests: `get_undo_history` position/serial, `jump_to_history`
-  success and each error.
+- `test_editor_manager.cpp` (save points and collapse): save records a
+  point; same path and position updates it; Save As adds a second point;
+  a new action after undo drops points above; jumping to a point restores
+  the saved field values; `is_saved()`; collapse shifts positions and save
+  points, keeps a point at the base, refuses redo indices and stale
+  serials, does not bump `revision()`.
+- `test_history_window.cpp` (save rows and collapse): save rows placed
+  above their position's command, grayed when above current, click jumps;
+  "Opened" bottom row; context-menu collapse and toolbar collapse with
+  confirmation; disabled on redo rows.
+- `test_editor_shell.cpp`: Save, Save As and Open record points; a failed
+  save records none; status shows the unsaved marker.
+- MCP tests: `get_undo_history` entries/save points/position/serial;
+  `jump_to_history` by position and by save point; `collapse_history`;
+  `save_scene` result; each error.
 - Automation (native SDL3 or `web_deferred`): screenshot of the panel
-  after a few edits and one undo, showing the highlight and grayed rows.
+  after a few edits, a save, more edits, a Save As and one undo, showing
+  the highlight, grayed rows and both save rows.
+
+## 10. Investigation: persisting history between runs
+
+**Question:** should the history be written to a file in the project, so
+that closing and reopening the editor keeps the undo stack and save
+points?
+
+### 10.1 What it would take
+
+- **Every command must serialize.** The command set is closed (about 20
+  classes, `editor_command.hpp`, `prefab_commands.hpp`), and their state is
+  ids (`object_ref` = scene name + stable object id, which scene files
+  already persist), keys (hashes, stable across runs), `bison::dynamic`
+  values and `dynamic_ptr` clones. bison's `stream_serializer`, which
+  `scene::save()` already uses, can write all of it; the `field_codec`
+  JSON codec (`.prefab` files) could too. Each command gets
+  `serialize()`/a registered factory by type tag; labels are stored as
+  text. This is the bulk of the work and a new contract every future
+  command has to keep.
+- **The history must match the file it is loaded against.** A history is
+  only valid on the exact scene state it was recorded from. The file can
+  change outside the editor (git checkout or merge, a teammate's commit, a
+  script, the asset pipeline). So the history file stores a content hash
+  of the scene file at its newest save point, and is only restored when
+  the opened file's hash matches; otherwise it is discarded with a log
+  message. The position restored is that save point's position: redo
+  entries above it and older entries below both come back.
+- **Only the save point is restorable.** Edits after the last save are not
+  in the scene file, so a history written at exit would have to be written
+  at save time (or also write the unsaved scene, which is a recovery/
+  autosave feature, not history). Writing it on every save is the simple
+  rule: the file always pairs with the saved scene.
+- **Commands that touch other files** (material, prefab, asset-field and
+  create-scene commands) break the "matches its file" check: their targets
+  can change independently. Options: hash those files too and drop the
+  history below the oldest mismatching command, or persist only
+  scene-local commands and cut the persisted history at the newest
+  non-local one (a forced collapse). The second is simpler and loses
+  little, since those edits are rarer.
+- **Multi-scene sessions.** The history is per session and MCP can edit
+  several scenes in one history. A persisted history would be per scene
+  file; it can be written only when every entry targets that scene, or be
+  cut at the newest entry that targets another one.
+- **Size.** Remove/duplicate commands hold full subtree clones, so a long
+  session's history can be many times the scene's size. It needs a cap
+  (entry count or bytes, oldest dropped first) on top of the user's
+  Collapse.
+- **Where.** Not next to the scene in `assets/` (scenes there are source
+  assets, `asset_manager::write_back_copy()`, and would get committed), but
+  in a per-project, VCS-ignored cache: `<project>/.genie/history/<scene
+  path>.history`, created on demand, with a format version; an
+  unreadable or newer-version file is discarded, never trusted. The file
+  lives in the project sandbox and is read through the same path checks as
+  any sandbox file (wish `file_service::resolve_path()`).
+
+### 10.2 Value
+
+- Users get undo across restarts and keep their save points, which the
+  rollback-to-a-saved-file feature makes more valuable: "go back to what I
+  had yesterday" works without version control.
+- Collapse becomes more useful (it bounds the file).
+- An AI agent's work from an earlier session stays inspectable through
+  `get_undo_history`.
+
+Unity and Godot do not persist undo history; Photoshop does not either.
+Blender doesn't by default. Tools that do (some IDEs' local history) keep
+file snapshots rather than command logs, because snapshots stay valid
+whatever changes the file.
+
+### 10.3 Recommendation
+
+It makes sense, but as its own project (`spec/29_...`) after this one
+ships, with these choices:
+
+1. Write the history on every successful save to the scene's own path, in
+   `<project>/.genie/history/`, with the scene file's content hash; restore
+   it on open only when the hash matches, at that save point's position.
+2. Persist scene-local commands only, for that one scene; cut the
+   persisted history at the newest command that is not (a forced collapse,
+   logged).
+3. Cap it (default 200 entries or 32 MB, oldest dropped), and an editor
+   setting turns it off.
+4. Every command gets a serialization round-trip test; a command without
+   one makes persisting cut the history there, so a new command can never
+   corrupt a restore.
+
+A cheaper alternative that delivers most of the "roll back to an earlier
+save" value: keep the *save points* only, as a list of snapshot copies of
+the saved files (`.genie/history/<scene>/<time>.scene`), restorable as
+"Open this version". That needs no command serialization and survives any
+outside change, at the cost of losing the individual steps between saves.
+If the per-step history turns out too costly to keep correct, this is the
+fallback.

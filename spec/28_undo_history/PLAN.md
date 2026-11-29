@@ -1,8 +1,9 @@
 # 28_undo_history — implementation plan
 
 Implements [DESIGN.md](DESIGN.md): descriptive command labels, the
-`editor_manager` history snapshot/jump API, edit merging, the History
-panel and the MCP additions. Section references ("DESIGN 5.2") point into
+`editor_manager` history snapshot/jump API, save points, collapse, edit
+merging, the History panel and the MCP tools. Persisting history (DESIGN
+10) is not part of this plan. Section references ("DESIGN 5.2") point into
 that document. Follow the steps in order. Update this plan before
 diverging from it, and tag each step with its result when done (`[done]`,
 `[done, deviated: ...]`).
@@ -110,7 +111,56 @@ the same number of `undo()` calls); `EditorHistoryJump.ForwardIntoRedo`;
 `EditorHistoryJump.RevisionCountsSteps`;
 `EditorHistoryJump.NewActionAfterJumpClearsRedo`.
 
-## Step 5: Merging consecutive edits
+## Step 5: Save points
+
+**Goal:** every save and open records a stable point that the history can
+jump back to.
+
+**Deliverables:**
+- `src/editor/editor_manager.hpp/.cpp`: `save_point`, `mark_saved()`,
+  `is_saved()`, `history_snapshot::save_points`; drop points above the
+  position on a redo-clearing `execute()`, on play-mode stop and on
+  `clear_history()` (DESIGN 2, 3.4); serial bump and channel on every
+  change.
+- `src/editor/editor_shell.cpp`: `save_scene()` (Save and Save As) and
+  `open_scene()` call `mark_saved()` after success; unsaved `*` in the
+  status label from `is_saved()`.
+- `src/editor/prefab_mode.cpp`: prefab save records a point.
+
+**Tests (`test_editor_manager.cpp`, `test_editor_shell.cpp`):**
+`EditorSavePoints.SaveRecordsPointAtPosition`;
+`EditorSavePoints.SameFileSamePositionUpdatesTime`;
+`EditorSavePoints.SaveAsAddsSecondPoint`;
+`EditorSavePoints.NewActionAfterUndoDropsHigherPoints`;
+`EditorSavePoints.JumpToPointRestoresSavedValues`;
+`EditorSavePoints.IsSavedTracksPosition`;
+`EditorSavePoints.ClearHistoryDropsPoints`;
+`EditorSavePoints.PlayStopDropsPlayTimePoints`;
+`EditorShellTest.SaveAndSaveAsRecordPoints`;
+`EditorShellTest.OpenRecordsOpenedPoint`;
+`EditorShellTest.FailedSaveRecordsNothing`;
+`EditorShellTest.StatusShowsUnsavedMarker`.
+
+## Step 6: Collapse
+
+**Goal:** the history can be cut below any applied entry without changing
+the scene.
+
+**Deliverables:**
+- `src/editor/editor_manager.hpp/.cpp`: `collapse_before(index,
+  expected_serial)` (DESIGN 3.5): erase the bottom of the undo stack,
+  shift save points, keep a point at the new base, drop the ones below.
+
+**Tests (`test_editor_manager.cpp`):**
+`EditorCollapse.DiscardsOlderEntriesKeepsChosen` (count returned, position
+shifted, chosen entry still undoable, undo stops there);
+`EditorCollapse.SceneUntouchedAndRevisionUnchanged`;
+`EditorCollapse.ShiftsSavePoints`; `EditorCollapse.KeepsPointAtNewBase`;
+`EditorCollapse.DropsPointsBelowBase`;
+`EditorCollapse.RefusesRedoIndex`; `EditorCollapse.RefusesStaleSerial`;
+`EditorCollapse.RefusesWhileGroupOpen`; `EditorCollapse.IndexZeroIsNoOp`.
+
+## Step 7: Merging consecutive edits
 
 **Goal:** one gesture on one property is one history entry.
 
@@ -122,7 +172,8 @@ the same number of `undo()` calls); `EditorHistoryJump.ForwardIntoRedo`;
 - `src/editor/editor_manager.hpp/.cpp`: `execute(ctx, cmd, merge_id = 0)`;
   merge into the top of the undo stack when ids match and no group is
   open; remember the last merge id and clear it on undo/redo/jump/any
-  non-merging execute.
+  non-merging execute; never merge when a save point sits at the current
+  position.
 - `src/editor/inspector_window.cpp`: one merge id per widget activation
   (and per name-box focus); new id on selection change.
 - `spec/09_editor/DESIGN.md` section 2: note the merge rule and that
@@ -132,13 +183,13 @@ the same number of `undo()` calls); `EditorHistoryJump.ForwardIntoRedo`;
 `EditorMerge.SameFieldSameIdMerges` (one entry; undo restores the
 pre-gesture value; redo the last value); `EditorMerge.ZeroIdNeverMerges`;
 `EditorMerge.DifferentIdDoesNotMerge`; `EditorMerge.DifferentFieldOrTargetDoesNotMerge`;
-`EditorMerge.UndoBetweenBreaksMerging`; `EditorMerge.LabelTakesNewValue`;
+`EditorMerge.UndoBetweenBreaksMerging`; `EditorMerge.SaveBetweenBreaksMerging`; `EditorMerge.LabelTakesNewValue`;
 `EditorMerge.NotInsideGroup`;
 `InspectorWindowTest.DragOnNumberIsOneHistoryEntry` (several `"changed"`
 events on one field widget, then another field: two entries);
 `InspectorWindowTest.TypingNameIsOneRename`.
 
-## Step 6: History panel
+## Step 8: History panel
 
 **Goal:** a standalone `HistoryWindow` lists the history, highlights the
 current row, grays redo rows and jumps on click.
@@ -148,7 +199,10 @@ current row, grays redo rows and jumps on click.
   `"HistoryWindow"` (DESIGN 4.1-4.4): toolbar (Undo, Redo, step count,
   Clear History with confirmation), stamped `Selectable` rows with icon,
   label, tooltip, current-row selection, disabled text color for redo
-  rows, "Initial state" and "... N older steps" rows, rebuild on
+  rows, save rows (accent color, grayed above current, click jumps to the
+  point), `Opened`/"Initial state" and "... N older steps" rows, toolbar
+  Collapse and per-row "Collapse Older History" context item with
+  confirmation, saved/unsaved status, rebuild on
   `on_editor_history_changed` when the serial changed, scroll-to-current.
 - `src/editor/editor_icons.cpp`: any missing icons from DESIGN 4.2.
 - Server registration next to `register_log_window()`.
@@ -167,9 +221,17 @@ and click);
 `HistoryWindowTest.OlderStepsRowWhenOverLimit`;
 `HistoryWindowTest.ClicksIgnoredWhileGroupOpen`;
 `HistoryWindowTest.ToolbarUndoRedoClear`;
+`HistoryWindowTest.SaveRowAboveItsCommand`;
+`HistoryWindowTest.SaveRowAboveCurrentIsGrayed`;
+`HistoryWindowTest.ClickSaveRowJumpsToPoint`;
+`HistoryWindowTest.OpenedBottomRow`;
+`HistoryWindowTest.ContextCollapseKeepsSceneAndCutsHistory`;
+`HistoryWindowTest.ToolbarCollapseKeepsCurrentCommand`;
+`HistoryWindowTest.CollapseDisabledOnRedoRows`;
+`HistoryWindowTest.StatusShowsSavedUnsaved`;
 `HistoryWindowTest.RebuildsOnlyWhenSerialChanged`.
 
-## Step 7: EditorShell integration
+## Step 9: EditorShell integration
 
 **Goal:** the History panel is part of the default workspace.
 
@@ -187,33 +249,45 @@ and click);
 `EditorShellTest.LayoutVersionIsFour`;
 `EditorShellTest.UndoMenuShowsDescriptiveLabel`.
 
-## Step 8: MCP
+## Step 10: MCP
 
-**Goal:** agents see the position and can jump in history.
+**Goal:** AI agents can read the whole history, jump to any state or save
+point, and collapse.
 
 **Deliverables:**
-- `src/mcp/tools_read.cpp`: `get_undo_history` adds `position` and
-  `serial` (DESIGN 7).
-- `src/mcp/tools_write.cpp` (+ registry): `jump_to_history {position,
-  serial?}` with `invalid_argument`/`conflict`/`busy` errors.
-- `docs/mcp.md`: document both.
+- `src/mcp/tools_read.cpp`: `get_undo_history` returns `serial`,
+  `position`, `first_index`, `in_group`, `entries[]` and `save_points[]`
+  as in DESIGN 7, keeping the `undo`/`redo` lists.
+- `src/mcp/tools_write.cpp` (+ registry): `jump_to_history {position |
+  save_point, serial?}`, `collapse_history {before_index, serial?}`
+  (described as destructive), `save_scene` records a point and returns it;
+  errors `invalid_argument`/`not_found`/`conflict`/`busy`; both new tools
+  refused inside `batch`.
+- `docs/mcp.md`: document the tools.
 
 **Tests (`src/mcp/tests/`):**
-`McpUndoHistory.ReportsPositionAndSerial`;
-`McpJumpToHistory.MovesToPosition`; `McpJumpToHistory.OutOfRange`;
-`McpJumpToHistory.StaleSerialConflict`; `McpJumpToHistory.BusyInGroup`.
+`McpUndoHistory.ReportsEntriesSavePointsAndPosition`;
+`McpUndoHistory.EntriesOldestFirstWithAppliedFlag`;
+`McpUndoHistory.IncludeChildren`;
+`McpJumpToHistory.MovesToPosition`; `McpJumpToHistory.MovesToSavePoint`;
+`McpJumpToHistory.UnknownSavePointNotFound`;
+`McpJumpToHistory.OutOfRange`; `McpJumpToHistory.StaleSerialConflict`;
+`McpJumpToHistory.BusyInBatch`;
+`McpCollapseHistory.DiscardsOlder`; `McpCollapseHistory.RefusesRedoIndex`;
+`McpSaveScene.ReturnsAndRecordsSavePoint`.
 
-## Step 9: Visual check and documentation
+## Step 11: Visual check and documentation
 
 **Goal:** the panel is verified in the running app and documented.
 
 **Deliverables:**
 - Automation check (native `sdl3_gl` via `genie.Session`, or
   `web_deferred`): open the demo hub in the editor, make three edits
-  (move an object with the gizmo, rename it, add a component), undo once;
-  screenshot the History panel; confirm the current row is highlighted,
-  the add-component row is grayed above it, and clicking "Initial state"
-  restores the scene. Record any automation gotcha in
+  (move an object with the gizmo, rename it), Save, add a component, Save
+  As a second file, undo once; screenshot the History panel; confirm the
+  current row is highlighted, the add-component row and the second save
+  row are grayed above it, clicking the first save row restores the saved
+  state, and Collapse on the rename row leaves two entries. Record any automation gotcha in
   `extern/wish/docs/automation.md` per wish's `CLAUDE.md`.
 - `README.md`: one short paragraph for the History panel (link to this
   spec); `spec/09_editor/DESIGN.md` section 2: labels, snapshot, jump,
@@ -233,7 +307,11 @@ and click);
 - A stale click (history changed since the panel was built) changes
   nothing.
 - Dragging an Inspector number or typing a name yields one history entry.
-- `get_undo_history` reports the position; `jump_to_history` works and
-  reports its errors.
+- Every Save, Save As and Open shows a save row; clicking it restores the
+  scene state written to that file; a new action drops the save rows it
+  makes unreachable.
+- Collapse discards exactly the older entries without changing the scene.
+- MCP exposes the full stack, save points and position, and can jump and
+  collapse.
 - All tests listed above pass; existing editor, MCP and prefab tests pass;
   `wasm` preset builds.
