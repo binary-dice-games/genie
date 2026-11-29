@@ -45,26 +45,45 @@ editor_manager::editor_manager(dynamic&& base, scene_manager_ptr scene_mgr, even
 
 editor_manager::~editor_manager() = default;
 
-bool editor_manager::execute(context& ctx, std::unique_ptr<editor_command> cmd) {
+bool editor_manager::execute(context& ctx, std::unique_ptr<editor_command> cmd, uint64_t merge_id) {
   // A locked layer refuses every edit, whichever UI (or MCP tool) sent it
   // (spec/09_editor/DESIGN.md section 3, "Layer visibility and lock").
   if (cmd->edits_locked_layer(ctx)) {
-    log_warning(kLogEditor, "'" + cmd->description() + "' refused: the layer is locked (unlock it in the Hierarchy)");
+    log_warning(kLogEditor, "'" + cmd->describe(ctx) + "' refused: the layer is locked (unlock it in the Hierarchy)");
     return false;
   }
+  // The label describes the state before the command runs (a removed
+  // object's name), so it is captured first (spec/29_undo_history 5.1).
+  cmd->capture_label(ctx);
   cmd->redo(ctx);
   ++*revision_.wlock();
   {
     auto grp = group_.wlock();
     if (*grp) {
       (*grp)->add(std::move(cmd));
+      *merge_id_.wlock() = 0;
       if (event_manager_)
         event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
       return true;
     }
   }
-  undo_stack_.wlock()->push_back(std::move(cmd));
-  redo_stack_.wlock()->clear();
+  // One gesture on one property is one entry (spec/29_undo_history 6).
+  const uint64_t previous_merge_id = std::exchange(*merge_id_.wlock(), merge_id);
+  bool merged = false;
+  if (merge_id != 0 && merge_id == previous_merge_id) {
+    const size_t depth = undo_depth();
+    if (depth > 0 && !has_save_point_at(depth)) {
+      auto lp = undo_stack_.wlock();
+      merged = !lp->empty() && lp->back()->try_merge(*cmd);
+    }
+  }
+  if (!merged) {
+    const size_t depth = undo_depth();
+    drop_save_points_above(depth);
+    undo_stack_.wlock()->push_back(std::move(cmd));
+    redo_stack_.wlock()->clear();
+  }
+  history_changed();
   if (event_manager_)
     event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
   return true;
@@ -86,8 +105,11 @@ void editor_manager::end_group() {
   }
   if (!grp || grp->empty())
     return;
+  drop_save_points_above(undo_depth());
   undo_stack_.wlock()->push_back(std::move(grp));
   redo_stack_.wlock()->clear();
+  *merge_id_.wlock() = 0;
+  history_changed();
 }
 
 void editor_manager::abort_group(context& ctx) {
@@ -100,6 +122,7 @@ void editor_manager::abort_group(context& ctx) {
     return;
   grp->undo(ctx);
   ++*revision_.wlock();
+  history_changed();
   if (event_manager_)
     event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
 }
@@ -124,7 +147,7 @@ std::vector<std::string> editor_manager::undo_descriptions(size_t limit) const {
   std::vector<std::string> out;
   auto lp = undo_stack_.rlock();
   for (auto it = lp->rbegin(); it != lp->rend() && out.size() < limit; ++it)
-    out.push_back((*it)->description());
+    out.push_back((*it)->label());
   return out;
 }
 
@@ -132,7 +155,7 @@ std::vector<std::string> editor_manager::redo_descriptions(size_t limit) const {
   std::vector<std::string> out;
   auto lp = redo_stack_.rlock();
   for (auto it = lp->rbegin(); it != lp->rend() && out.size() < limit; ++it)
-    out.push_back((*it)->description());
+    out.push_back((*it)->label());
   return out;
 }
 
@@ -152,7 +175,7 @@ bool editor_manager::ui_attached() const {
   return *ui_attached_.rlock();
 }
 
-bool editor_manager::undo(context& ctx) {
+bool editor_manager::undo_step(context& ctx) {
   std::unique_ptr<editor_command> cmd;
   {
     auto lp = undo_stack_.wlock();
@@ -164,12 +187,11 @@ bool editor_manager::undo(context& ctx) {
   cmd->undo(ctx);
   ++*revision_.wlock();
   redo_stack_.wlock()->push_back(std::move(cmd));
-  if (event_manager_)
-    event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+  *merge_id_.wlock() = 0;
   return true;
 }
 
-bool editor_manager::redo(context& ctx) {
+bool editor_manager::redo_step(context& ctx) {
   std::unique_ptr<editor_command> cmd;
   {
     auto lp = redo_stack_.wlock();
@@ -181,9 +203,162 @@ bool editor_manager::redo(context& ctx) {
   cmd->redo(ctx);
   ++*revision_.wlock();
   undo_stack_.wlock()->push_back(std::move(cmd));
+  *merge_id_.wlock() = 0;
+  return true;
+}
+
+bool editor_manager::undo(context& ctx) {
+  if (!undo_step(ctx))
+    return false;
+  history_changed();
   if (event_manager_)
     event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
   return true;
+}
+
+bool editor_manager::redo(context& ctx) {
+  if (!redo_step(ctx))
+    return false;
+  history_changed();
+  if (event_manager_)
+    event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+  return true;
+}
+
+// ── History view (spec/29_undo_history/DESIGN.md section 3) ─────────────────
+
+void editor_manager::history_changed() {
+  ++*history_serial_.wlock();
+  if (event_manager_)
+    event_manager_->send(kHistoryChannel, key_t{0U}, nullptr);
+}
+
+void editor_manager::drop_save_points_above(size_t max_position) {
+  auto lp = save_points_.wlock();
+  lp->erase(std::remove_if(lp->begin(), lp->end(), [&](const save_point& p) { return p.position > max_position; }),
+            lp->end());
+}
+
+bool editor_manager::has_save_point_at(size_t position) const {
+  auto lp = save_points_.rlock();
+  return std::any_of(lp->begin(), lp->end(), [&](const save_point& p) { return p.position == position; });
+}
+
+uint64_t editor_manager::history_serial() const {
+  return *history_serial_.rlock();
+}
+
+namespace {
+
+history_entry make_entry(const editor_command& cmd) {
+  history_entry e;
+  e.label = cmd.label();
+  e.kind = cmd.kind();
+  e.child_count = cmd.child_count();
+  if (e.child_count)
+    e.children = cmd.child_labels(editor_manager::kMaxGroupChildren);
+  return e;
+}
+
+} // namespace
+
+history_snapshot editor_manager::history(size_t limit) const {
+  history_snapshot out;
+  out.serial = history_serial();
+  out.in_group = in_group();
+  out.save_points = *save_points_.rlock();
+  auto undo = undo_stack_.rlock();
+  auto redo = redo_stack_.rlock();
+  out.position = undo->size();
+  out.total = undo->size() + redo->size();
+  // A window of at most `limit` entries around the position: favor the
+  // entries just above and below it, which are the ones a user jumps to.
+  size_t hi = std::min(out.total, out.position + std::max(limit / 2, limit > out.position ? limit - out.position : 0));
+  size_t lo = hi > limit ? hi - limit : 0;
+  out.first_index = lo;
+  out.entries.reserve(hi - lo);
+  for (size_t i = lo; i < hi; ++i) {
+    const editor_command& cmd = i < undo->size() ? *(*undo)[i] : *(*redo)[redo->size() - 1 - (i - undo->size())];
+    out.entries.push_back(make_entry(cmd));
+  }
+  return out;
+}
+
+bool editor_manager::jump_to(context& ctx, size_t target_position, uint64_t expected_serial) {
+  if (expected_serial != history_serial() || in_group())
+    return false;
+  const size_t position = undo_depth();
+  if (target_position == position || target_position > position + redo_depth())
+    return false;
+  while (undo_depth() > target_position)
+    if (!undo_step(ctx))
+      break;
+  while (undo_depth() < target_position)
+    if (!redo_step(ctx))
+      break;
+  history_changed();
+  if (event_manager_)
+    event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
+  return true;
+}
+
+void editor_manager::mark_saved(key_t scene, std::string path, bool opened) {
+  const size_t position = undo_depth();
+  const auto now = std::chrono::system_clock::now();
+  {
+    auto lp = save_points_.wlock();
+    auto it = std::find_if(lp->begin(), lp->end(), [&](const save_point& p) {
+      return p.position == position && p.path == path && p.scene == scene;
+    });
+    if (it != lp->end()) {
+      it->time = now;
+      it->opened = it->opened && opened;
+    } else {
+      lp->push_back(save_point{position, std::move(path), scene, now, opened});
+    }
+    std::stable_sort(lp->begin(), lp->end(), [](const save_point& a, const save_point& b) {
+      return a.position != b.position ? a.position < b.position : a.time < b.time;
+    });
+  }
+  // A save ends the current gesture: a later edit must not merge into the
+  // saved state (spec/29_undo_history 6).
+  *merge_id_.wlock() = 0;
+  history_changed();
+}
+
+bool editor_manager::is_saved(key_t scene, const std::string& path) const {
+  const size_t position = undo_depth();
+  auto lp = save_points_.rlock();
+  const save_point* newest = nullptr;
+  for (const auto& p : *lp)
+    if (p.path == path && p.scene == scene && (!newest || p.time >= newest->time))
+      newest = &p;
+  return newest && newest->position == position;
+}
+
+size_t editor_manager::collapse_before(size_t index, uint64_t expected_serial) {
+  if (expected_serial != history_serial() || in_group() || index == 0 || index > undo_depth())
+    return 0;
+  {
+    auto lp = undo_stack_.wlock();
+    lp->erase(lp->begin(), lp->begin() + static_cast<std::ptrdiff_t>(index));
+  }
+  {
+    auto lp = save_points_.wlock();
+    lp->erase(std::remove_if(lp->begin(), lp->end(), [&](const save_point& p) { return p.position < index; }),
+              lp->end());
+    for (auto& p : *lp)
+      p.position -= index;
+  }
+  {
+    // Play-mode stop truncates back to this mark: keep it pointing at the
+    // same command.
+    auto mark = play_undo_mark_.wlock();
+    *mark = *mark > index ? *mark - index : 0;
+  }
+  *merge_id_.wlock() = 0;
+  history_changed();
+  return index;
 }
 
 bool editor_manager::can_undo() const {
@@ -192,12 +367,12 @@ bool editor_manager::can_undo() const {
 
 std::string editor_manager::undo_description() const {
   auto lp = undo_stack_.rlock();
-  return lp->empty() ? std::string{} : lp->back()->description();
+  return lp->empty() ? std::string{} : lp->back()->label();
 }
 
 std::string editor_manager::redo_description() const {
   auto lp = redo_stack_.rlock();
-  return lp->empty() ? std::string{} : lp->back()->description();
+  return lp->empty() ? std::string{} : lp->back()->label();
 }
 
 void editor_manager::request_frame() {
@@ -320,11 +495,16 @@ void editor_manager::stop(context& ctx) {
   // drop them from the history (Unity discards play-mode changes too).
   {
     size_t mark = *play_undo_mark_.rlock();
-    auto lp = undo_stack_.wlock();
-    if (lp->size() > mark)
-      lp->resize(mark);
+    {
+      auto lp = undo_stack_.wlock();
+      if (lp->size() > mark)
+        lp->resize(mark);
+    }
+    drop_save_points_above(mark);
   }
   redo_stack_.wlock()->clear();
+  *merge_id_.wlock() = 0;
+  history_changed();
   // The selection survives by stable id; drop entries that no longer exist.
   {
     auto lp = selection_.wlock();
@@ -341,6 +521,9 @@ void editor_manager::stop(context& ctx) {
 void editor_manager::clear_history() {
   undo_stack_.wlock()->clear();
   redo_stack_.wlock()->clear();
+  save_points_.wlock()->clear();
+  *merge_id_.wlock() = 0;
+  history_changed();
 }
 
 bool editor_manager::can_redo() const {

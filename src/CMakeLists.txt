@@ -228,6 +228,7 @@ add_library(genie_core STATIC
   editor/object_templates.hpp
   editor/object_templates.cpp
   editor/editor_manager.hpp
+  editor/command_text.cpp
   editor/editor_manager.cpp
   editor/hierarchy_window.hpp
   editor/hierarchy_window.cpp

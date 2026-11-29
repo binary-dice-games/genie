@@ -72,6 +72,8 @@ design.
   `call_method_command`), `src/editor/prefab_mode.cpp` (save point on
   prefab save), `src/mcp/tools_read.cpp`, `src/mcp/tools_write.cpp`,
   `docs/mcp.md`, `spec/09_editor/DESIGN.md`, `spec/21_editor_ux/DESIGN.md`.
+- wish (submodule `extern/wish`): `Selectable.background_color`
+  (section 4.5).
 
 ## 2. History model
 
@@ -327,13 +329,19 @@ Window "History"
 - A row's tooltip holds the full label (labels are capped, section 5.3),
   and for a group the child labels, one per line, plus "... and N more"
   when `child_count > kMaxGroupChildren` (10).
-- **Save rows** use the `save` icon, the file name (full path in the
-  tooltip, with the time and "Opened" or "Saved") and a short local time.
-  They are drawn in the accent text color so stable points stand out, or
-  grayed like redo rows when their position is above the current one.
-  When the current position has a save point, the current *command* row
-  is still the selected one; the save row just below it shows the state is
-  saved.
+- **Save rows are highlighted** so stable points are easy to find in a
+  long stack. Each one is drawn as a tinted band across the full row width
+  (the theme accent at low alpha, `kSaveRowTint`, through the new wish
+  `Selectable.background_color`, section 4.5), with the `save` icon and
+  its text in the accent color: `Saved "level1.scene"` plus a short local
+  time (`14:02`). The tooltip holds the full path, the time and "Saved" or
+  "Opened". Command rows have no background, so the bands read as markers
+  between them, like bookmarks. A save row above the current position
+  (reachable only by redo) keeps a fainter band and gray text, matching
+  the redo rows around it.
+- When the current position has a save point, the current *command* row
+  is still the selected one; the save band right below it shows the state
+  is saved.
 - The toolbar's Undo/Redo buttons call `editor_manager::undo()`/`redo()`
   and mirror the toolbar's enabled state; Collapse and Clear are described
   in section 4.3. The status text is the step count
@@ -426,6 +434,24 @@ the wish equivalent used by the Hierarchy's frame-selected).
 diffing rows adds state for no visible gain, and the Log panel already
 rebuilds 500 rows this way at 10 Hz.
 
+### 4.5 wish change: `Selectable.background_color`
+
+No wish widget can paint a row background today (`Selectable` draws only
+its hover/selected highlight; `Table` has no per-row color), so wish gets
+one optional field:
+
+- `Selectable.background_color` (`"#RRGGBBAA"`, default empty), with
+  `background_color_light`/`background_color_dark` variants resolved like
+  `Label.text_color_light`/`_dark`. When set, the renderer fills the
+  Selectable's rectangle with it (rounded by `rounding`) before drawing,
+  on every frame; the hover and selected highlights still draw on top.
+- Empty keeps today's rendering exactly.
+
+*Why a background, not only a colored label:* in a few hundred rows,
+color in the text alone is easy to miss; a band changes the row's shape,
+which the eye picks out while scrolling. The field is generic (any list
+can mark rows), so it belongs in wish rather than a genie-only widget.
+
 ## 5. Descriptive labels
 
 ### 5.1 `editor_command` additions
@@ -433,32 +459,31 @@ rebuilds 500 rows this way at 10 Hz.
 ```cpp
 class editor_command {
  public:
-  /// Existing: the label. Now returns the label captured by
-  /// capture_label(), or the generic text (today's) if none was captured.
-  std::string description() const;
+  /// Existing, unchanged: short generic text ("Set Field"). Used as the
+  /// fallback label.
+  virtual std::string description() const = 0;
 
   /// Builds the descriptive label (section 5.2) from the current state.
-  /// Called before the command mutates anything. Default: generic text.
+  /// Called before the command mutates anything. Default: description().
   virtual std::string describe(context& ctx) const;
+
+  /// The label captured by capture_label(), else description().
+  std::string label() const;
 
   /// Caches describe(ctx) as the label (first call only).
   void capture_label(context& ctx);
 
   /// Icon category for the History panel (section 4.2). Default: other.
-  virtual history_kind kind() const { return history_kind::other; }
+  virtual history_kind kind() const;
 
   /// Child commands' labels, oldest first (groups only). Default: none.
-  virtual std::vector<std::string> child_descriptions(size_t limit) const { return {}; }
-  virtual size_t child_count() const { return 0; }
+  virtual std::vector<std::string> child_labels(size_t limit) const;
+  virtual size_t child_count() const;
 
   /// Merge support (section 6). Default: never merges.
-  virtual bool try_merge(const editor_command& next) { return false; }
+  virtual bool try_merge(editor_command& next);
 
  protected:
-  /// Generic label used before capture (today's description() text).
-  virtual std::string generic_description() const = 0;
-
- private:
   std::string label_;
 };
 ```
@@ -467,9 +492,10 @@ class editor_command {
 `cmd->redo(ctx)`, so every command on either stack has a label that
 describes the state before it ran (a removed object's name, a field's
 target). The locked-layer refusal message uses `describe(ctx)` too.
-Commands run directly (some unit tests) keep the generic text. Each
-subclass's current `description()` override becomes
-`generic_description()`; `group_command` returns its label from both.
+Commands run directly (some unit tests) fall back to `description()`.
+`undo_description()`, `redo_description()` and the `*_descriptions()`
+lists return labels, so the Edit menu, toolbar and MCP improve with no
+change of their own. `group_command`'s label is its group label.
 
 *Why capture once, before the first run:* constructors do not have the
 context, so they only know ids. Re-resolving names each time the panel
@@ -666,7 +692,7 @@ to choose a target; split tools could disagree.
 - MCP tests: `get_undo_history` entries/save points/position/serial;
   `jump_to_history` by position and by save point; `collapse_history`;
   `save_scene` result; each error.
-- Automation (native SDL3 or `web_deferred`): screenshot of the panel
+- Automation (native `sdl3_gl`): screenshot of the panel
   after a few edits, a save, more edits, a Save As and one undo, showing
   the highlight, grayed rows and both save rows.
 

@@ -43,13 +43,14 @@ formats of DESIGN 5.2, captured once before it first runs.
 
 **Deliverables:**
 - `src/editor/editor_command.hpp/.cpp`: `history_kind` enum;
-  `description()` (non-virtual), `describe(ctx)`, `capture_label(ctx)`,
-  `kind()`, `child_descriptions()`/`child_count()`,
-  `generic_description()` (DESIGN 5.1); a `describe()` and `kind()`
+  `describe(ctx)`, `label()`, `capture_label(ctx)`, `kind()`,
+  `child_labels()`/`child_count()` (DESIGN 5.1); a `describe()` and `kind()`
   override for every command; `group_command` children accessors.
 - `src/editor/prefab_commands.hpp/.cpp`: same for the prefab commands.
 - `src/editor/editor_manager.cpp`: `execute()` calls `capture_label()`
-  before `redo()`; the locked-layer warning uses `describe(ctx)`.
+  before `redo()`; the locked-layer warning uses `describe(ctx)`;
+  `undo_description()`/`redo_description()`/`*_descriptions()` return
+  labels.
 - Update tests that assert the old generic strings.
 
 **Tests (`test_editor_manager.cpp`, `test_prefab_commands.cpp`):**
@@ -191,6 +192,18 @@ events on one field widget, then another field: two entries);
 
 ## Step 8: History panel
 
+(Preceded by the wish change below, committed in wish and pulled in by a
+submodule bump.)
+
+**wish deliverables:** `src/ui/ui_elements/selectable.cpp`:
+`background_color` (+ `_light`/`_dark`) fields;
+`src/imgui/imgui_ui_renderer.cpp` `render_selectable()`: fill the row
+rectangle when set (DESIGN 4.5); wish `CHANGELOG.md`.
+**wish tests:** a renderer test that a Selectable with a
+`background_color` renders without error and one without it is unchanged
+(existing Selectable tests stay green).
+
+
 **Goal:** a standalone `HistoryWindow` lists the history, highlights the
 current row, grays redo rows and jumps on click.
 
@@ -199,8 +212,8 @@ current row, grays redo rows and jumps on click.
   `"HistoryWindow"` (DESIGN 4.1-4.4): toolbar (Undo, Redo, step count,
   Clear History with confirmation), stamped `Selectable` rows with icon,
   label, tooltip, current-row selection, disabled text color for redo
-  rows, save rows (accent color, grayed above current, click jumps to the
-  point), `Opened`/"Initial state" and "... N older steps" rows, toolbar
+  rows, save rows (tinted `background_color` band, accent icon and text,
+  fainter and gray above current, click jumps to the point), `Opened`/"Initial state" and "... N older steps" rows, toolbar
   Collapse and per-row "Collapse Older History" context item with
   confirmation, saved/unsaved status, rebuild on
   `on_editor_history_changed` when the serial changed, scroll-to-current.
@@ -222,6 +235,7 @@ and click);
 `HistoryWindowTest.ClicksIgnoredWhileGroupOpen`;
 `HistoryWindowTest.ToolbarUndoRedoClear`;
 `HistoryWindowTest.SaveRowAboveItsCommand`;
+`HistoryWindowTest.SaveRowHasBackgroundBand` (command rows have none);
 `HistoryWindowTest.SaveRowAboveCurrentIsGrayed`;
 `HistoryWindowTest.ClickSaveRowJumpsToPoint`;
 `HistoryWindowTest.OpenedBottomRow`;
@@ -281,8 +295,7 @@ point, and collapse.
 **Goal:** the panel is verified in the running app and documented.
 
 **Deliverables:**
-- Automation check (native `sdl3_gl` via `genie.Session`, or
-  `web_deferred`): open the demo hub in the editor, make three edits
+- Automation check (native `sdl3_gl`): open the demo hub in the editor, make three edits
   (move an object with the gizmo, rename it), Save, add a component, Save
   As a second file, undo once; screenshot the History panel; confirm the
   current row is highlighted, the add-component row and the second save

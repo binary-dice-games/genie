@@ -535,6 +535,46 @@ TEST_F(InspectorWindowTest, EditingTheObjectsOwnNameFieldGoesThroughSetFieldComm
   EXPECT_EQ(obj->get_as<std::string>("name"_key, ""), "Old");
 }
 
+// ── One gesture, one history entry (spec/29_undo_history section 6) ─────────
+
+TEST_F(InspectorWindowTest, TypingANameIsOneRenameEntry) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->select(ref);
+  pump();
+  const size_t depth = ctx_->editor_manager->undo_depth();
+  for (const char* text : {"T", "To", "Tor", "Torch"}) {
+    dynamic payload;
+    payload["value"_key] = std::string{text};
+    fire("vbox.title.name", "changed"_key, std::move(payload));
+  }
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), depth + 1);
+  EXPECT_EQ(ctx_->editor_manager->undo_description(), "Rename \"A\" to \"Torch\"");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(genie::resolve_object(*ctx_, ref)->get_as<std::string>("name"_key, ""), "A");
+}
+
+TEST_F(InspectorWindowTest, DraggingOneFieldIsOneEntryAndAnotherFieldIsANewOne) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  const size_t depth = ctx_->editor_manager->undo_depth();
+  auto position = find_component_field_widget("PoseComponent"_key, "Position");
+  ASSERT_TRUE(position);
+  for (const char* text : {"1, 0", "2, 0", "3, 0"}) {
+    dynamic payload;
+    payload["value"_key] = std::string{text};
+    fire_on(position, "changed"_key, std::move(payload));
+  }
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), depth + 1);
+  auto scale = find_component_field_widget("PoseComponent"_key, "Scale");
+  ASSERT_TRUE(scale);
+  dynamic payload;
+  payload["value"_key] = std::string{"2, 2"};
+  fire_on(scale, "changed"_key, std::move(payload));
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), depth + 2);
+}
+
 // ── Fields stay visible across a rebuild ─────────────────────────────────────
 
 TEST_F(InspectorWindowTest, FieldsStayVisibleAfterAFieldEditRebuild) {
