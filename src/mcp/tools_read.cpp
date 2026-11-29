@@ -380,8 +380,33 @@ json get_asset(tool_context& tc, const json& a) {
 }
 
 json get_undo_history(tool_context& tc, const json& a) {
-  const size_t limit = a.value("limit", size_t{20});
+  const size_t limit = a.value("limit", size_t{50});
+  const bool include_children = a.value("include_children", false);
+  const history_snapshot h = tc.em.history(limit);
+  json entries = json::array();
+  for (size_t i = 0; i < h.entries.size(); ++i) {
+    const history_entry& e = h.entries[i];
+    const size_t index = h.first_index + i;
+    json entry = {{"index", index},
+                  {"label", e.label},
+                  {"kind", history_kind_name(e.kind)},
+                  {"applied", index < h.position},
+                  {"child_count", e.child_count}};
+    if (include_children && e.child_count)
+      entry["children"] = e.children;
+    entries.push_back(std::move(entry));
+  }
+  json points = json::array();
+  for (const auto& p : h.save_points)
+    points.push_back(save_point_json(p));
   return {{"revision", tc.em.revision()},
+          {"serial", h.serial},
+          {"position", h.position},
+          {"first_index", h.first_index},
+          {"total", h.total},
+          {"in_group", h.in_group},
+          {"entries", std::move(entries)},
+          {"save_points", std::move(points)},
           {"undo", tc.em.undo_descriptions(limit)},
           {"redo", tc.em.redo_descriptions(limit)}};
 }
@@ -468,8 +493,12 @@ void register_read_tools(tool_registry& reg) {
                {"path"}),
     get_asset);
   q("get_undo_history",
-    "Labels of the undo and redo stacks, newest first. Agent actions are prefixed \"AI:\".",
-    obj_schema({{"limit", {{"type", "integer"}}}}),
+    "The undo/redo history as the editor's History panel shows it: entries oldest first with index, label, "
+    "kind and whether each is applied; the current position (entries [0, position) are applied); save points "
+    "(a position written to a file, e.g. by Save or Save As); and the serial to pass to jump_to_history / "
+    "collapse_history. Also the undo/redo label lists, newest first. Agent actions are prefixed \"AI:\".",
+    obj_schema({{"limit", {{"type", "integer"}, {"description", "Most entries around the position (default 50)."}}},
+                {"include_children", {{"type", "boolean"}, {"description", "Child labels of grouped entries."}}}}),
     get_undo_history);
   q("get_log",
     "Recent engine log entries (newest first), e.g. to find out why an asset failed to load.",

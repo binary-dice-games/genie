@@ -60,9 +60,10 @@ design.
 ### 1.2 Files owned or changed
 
 - New: `src/editor/history_window.{hpp,cpp}`,
-  `src/editor/command_text.{hpp,cpp}`,
+  `src/editor/command_text.{hpp,cpp}`, `src/editor/history_kind.hpp`,
   `src/editor/tests/test_history_window.cpp`,
-  `src/editor/tests/test_command_text.cpp`.
+  `src/editor/tests/test_command_text.cpp`,
+  `src/editor/tests/test_undo_history.cpp`.
 - Changed: `src/editor/editor_command.{hpp,cpp}`,
   `src/editor/prefab_commands.{hpp,cpp}`,
   `src/editor/editor_manager.{hpp,cpp}`,
@@ -72,7 +73,7 @@ design.
   `call_method_command`), `src/editor/prefab_mode.cpp` (save point on
   prefab save), `src/mcp/tools_read.cpp`, `src/mcp/tools_write.cpp`,
   `docs/mcp.md`, `spec/09_editor/DESIGN.md`, `spec/21_editor_ux/DESIGN.md`.
-- wish (submodule `extern/wish`): `Selectable.background_color`
+- wish (submodule `extern/wish`): `TableRow.background_color`
   (section 4.5).
 
 ## 2. History model
@@ -310,29 +311,33 @@ by the EditorShell:
 
 ```
 Window "History"
-├─ toolbar (HBox): [Undo] [Redo] [Collapse]   "12 steps · unsaved"   [Clear]
-└─ list (ScrollChild, fills the panel)
-   ├─ row  (Selectable, full width)  [icon] Move "Player" to (120, 48)      grayed
-   ├─ row                            [icon] Set "Lamp" Light.Radius = 96     CURRENT
-   ├─ save row                       [save] Saved "level1.scene"  14:02
-   ├─ row                            [icon] Add Rigidbody to "Crate"
-   └─ row                            [save] Opened "level1.scene"
+├─ toolbar (HBox): [Undo] [Redo] [Collapse] [Clear]  "12 steps  -  unsaved"
+├─ confirm (HBox, hidden): "Discard the 3 older steps? ..." [Discard] [Cancel]
+└─ table (Table, 3 columns, ScrollY, fills the panel)
+   ├─ TableRow  [icon] Move "Player" to (120, 48)                 grayed
+   ├─ TableRow  [icon] Set "Lamp" Light.Radius = 96               CURRENT
+   ├─ TableRow  [save] Saved "level1.scene"             14:02     tinted band
+   ├─ TableRow  [icon] Add Rigidbody to "Crate"
+   └─ TableRow  [open] Opened "level1.scene"            13:40     tinted band
 ```
 
-- Each row is a `Selectable` (wish) with a leading icon (`genie_icon()` /
-  `wish_icon()`, `spec/21_editor_ux/DESIGN.md` section 9) and the label.
+- The list is a `Table` (the only scrolling list container wish has, as in
+  the Log panel) with columns icon (`Image`), label and time. Each row is
+  a `TableRow` whose click (`row_selected`, with its index) jumps; rows
+  carry a `ContextMenu` child for "Collapse Older History". Icons are
+  `genie_icon()`/`wish_icon()` (`spec/21_editor_ux/DESIGN.md` section 9).
   The current row has `selected = true` (the theme's accent highlight);
   only it is selected.
-- Redoable rows draw their icon and text in the theme's disabled text
-  color (`text_color` set from the `"genie"` theme's `TextDisabled`),
-  without being disabled, so they stay clickable and keep their tooltip.
+- Redoable rows draw their icon (`Image.tint`) and text (`Label.text_color`)
+  in the theme's disabled text color (`kRedoTextColor`, `#787E88`), without
+  being disabled, so they stay clickable and keep their tooltip.
 - A row's tooltip holds the full label (labels are capped, section 5.3),
   and for a group the child labels, one per line, plus "... and N more"
   when `child_count > kMaxGroupChildren` (10).
 - **Save rows are highlighted** so stable points are easy to find in a
   long stack. Each one is drawn as a tinted band across the full row width
   (the theme accent at low alpha, `kSaveRowTint`, through the new wish
-  `Selectable.background_color`, section 4.5), with the `save` icon and
+  `TableRow.background_color`, section 4.5), with the `save` icon and
   its text in the accent color: `Saved "level1.scene"` plus a short local
   time (`14:02`). The tooltip holds the full path, the time and "Saved" or
   "Opened". Command rows have no background, so the bands read as markers
@@ -345,9 +350,10 @@ Window "History"
 - The toolbar's Undo/Redo buttons call `editor_manager::undo()`/`redo()`
   and mirror the toolbar's enabled state; Collapse and Clear are described
   in section 4.3. The status text is the step count
-  (`undo_depth() + redo_depth()`) followed by "saved" or "unsaved"
-  (`is_saved()` for the shell's scene and path; omitted when the scene has
-  never been saved or opened).
+  (`undo_depth() + redo_depth()`) followed by "saved" or "unsaved" against
+  the newest save point (the file last saved or opened; omitted when there
+  is none). The EditorShell's status line shows the same as a trailing
+  ` *` for its own scene file (`is_saved()`).
 - The bottom row is `Opened "<file>"` when the history starts at an opened
   file, otherwise "Initial state" (new scene, after a collapse with no save
   point at the base, after MCP `load_scene`).
@@ -355,7 +361,7 @@ Window "History"
 Docking: the panel is a tab in the Inspector's area, Inspector focused
 (`area({"inspector", "history"}, "inspector")` in
 `editor_shell.cpp`), and has a Window > History menu item
-(`genie_icon("history")`). The layout version
+(`wish_icon("history")`). The layout version
 (`kEditorDockLayoutVersion`) goes from 3 to 4 so existing users get the
 new tab (wish `docs/dock-layout.md`, "Versioning and re-applying").
 
@@ -370,18 +376,20 @@ free of overlap (21's goal 1).
 
 | Kind | Commands | Icon |
 |---|---|---|
-| `create` | create/duplicate object, create scene/material, instantiate prefab | `add` |
-| `remove` | remove object, remove component | `delete` |
-| `component` | add component | `extension` |
-| `transform` | move/rotate/scale (gizmo `call_method_command` on a pose setter) | `open_with` / `rotate_right` / `fit_screen` |
-| `hierarchy` | reparent, reorder | `account_tree` |
-| `property` | set field, set layer field, set asset field, material shader/image | `edit` |
-| `prefab` | create/apply/revert/unpack prefab | `deployed_code` |
-| `group` | `group_command` (MCP batches show `smart_toy` when the label starts with "AI:") | `stacks` |
-| `other` | any other method call | `bolt` |
+| `create` | create/duplicate object, create scene/material, instantiate prefab | wish `add` |
+| `remove` | remove object, remove component | wish `delete` |
+| `component` | add component | genie `component` |
+| `move` / `rotate` / `scale` | gizmo and MCP `call_method_command` on a pose setter | genie `move` / `rotate` / `scale` |
+| `hierarchy` | reparent, reorder | wish `tree` |
+| `property` | set field, set layer field, set asset field, material shader/image, other `set_<field>` methods | wish `edit` |
+| `prefab` | create/apply/revert/unpack prefab | genie `prefab` |
+| `group` | `group_command`; MCP batches (label starts with "AI:") show wish `terminal` | wish `package` |
+| `other` | any other method call | wish `settings` |
 
-Missing icons are added to genie's Material Symbols set
-(`src/editor/editor_icons.cpp`, `spec/21_editor_ux/DESIGN.md` section 9.2).
+Save rows use wish `save`, an opened file wish `folder_open`, "Initial
+state" wish `history`. Every icon already exists in wish's or genie's set,
+so none were added. The kinds are in `src/editor/history_kind.hpp` so
+`editor_manager.hpp` needs no command header.
 
 ### 4.3 Interaction
 
@@ -399,8 +407,11 @@ Missing icons are added to genie's Material Symbols set
 
 "Select an action, then Collapse" works in two ways: click the row (it
 becomes current) and press the toolbar Collapse, or right-click the row,
-which collapses below it without moving the scene. The confirmation names
-the count: "Discard the 37 older steps? This cannot be undone."
+which collapses below it without moving the scene. The confirmation is an
+inline bar under the toolbar naming the count ("Discard the 37 older steps?
+This cannot be undone." [Discard] [Cancel]); any history change hides it.
+A save row's context menu collapses below its position, so the saved state
+becomes the new initial state.
 "Collapse Older History" is disabled on redo rows (section 3.5) and on the
 bottom row.
 
@@ -434,23 +445,27 @@ the wish equivalent used by the Hierarchy's frame-selected).
 diffing rows adds state for no visible gain, and the Log panel already
 rebuilds 500 rows this way at 10 Hz.
 
-### 4.5 wish change: `Selectable.background_color`
+### 4.5 wish change: `TableRow.background_color`
 
-No wish widget can paint a row background today (`Selectable` draws only
-its hover/selected highlight; `Table` has no per-row color), so wish gets
-one optional field:
+No wish widget could paint a row background (`TableRow` has only its
+selected/hover highlight, `Selectable` the same), so wish gets one
+optional field:
 
-- `Selectable.background_color` (`"#RRGGBBAA"`, default empty), with
+- `TableRow.background_color` (`"#RRGGBBAA"`, default empty), with
   `background_color_light`/`background_color_dark` variants resolved like
-  `Label.text_color_light`/`_dark`. When set, the renderer fills the
-  Selectable's rectangle with it (rounded by `rounding`) before drawing,
-  on every frame; the hover and selected highlights still draw on top.
+  `Label.text_color_light`/`_dark`. When set, the renderer fills the row
+  with it (`TableSetBgColor(RowBg1)`): over the table's alternating stripe,
+  under the selection and hover highlight.
 - Empty keeps today's rendering exactly.
 
 *Why a background, not only a colored label:* in a few hundred rows,
 color in the text alone is easy to miss; a band changes the row's shape,
 which the eye picks out while scrolling. The field is generic (any list
 can mark rows), so it belongs in wish rather than a genie-only widget.
+
+*Deviation:* the first version of this design put the field on
+`Selectable`, for a list of Selectables. A scrolling list needs a `Table`
+(section 4.1), so the field moved to `TableRow`.
 
 ## 5. Descriptive labels
 
@@ -587,10 +602,14 @@ if (!undo->empty() && merge_allowed && undo->back()->try_merge(*cmd)) {
 - **Gesture boundary:** callers tag commands with a merge id
   (`execute(ctx, std::move(cmd), merge_id)`); merging needs equal non-zero
   ids. The Inspector uses one id per widget activation: it starts a new id
-  when a widget becomes active (wish emits `"changed"` while dragging and
-  the widget's activation ends the drag) and when the selection changes;
-  the name box uses one id per focus. Anything else passes 0 (never
-  merges). An `undo()`/`redo()`/`jump_to()` or any other `execute()` in
+  per property edit: wish emits `"changed"` while dragging or typing but
+  no gesture start/end event for these widgets, so the Inspector passes one
+  constant id (`kInspectorMergeId`) for its field, layer-field,
+  material-field and name edits, and the gesture lasts "until something
+  else happens" (another property, any other command, undo/redo, a jump, a
+  save). Two separate drags of the same field with nothing in between
+  therefore become one entry; `DragFloatN` (vectors, colors) already
+  commits once per drag. Anything else passes 0 (never merges). An `undo()`/`redo()`/`jump_to()` or any other `execute()` in
   between also ends merging, because the top of the stack is then a
   different command. So does a save: a command never merges when a save
   point sits at the current position, otherwise the saved state would
@@ -600,9 +619,13 @@ if (!undo->empty() && merge_allowed && undo->back()->try_merge(*cmd)) {
 
 *Why an explicit merge id, not a time window:* a time window (Unity groups
 by frame, Godot's `MERGE_ENDS` by action) would make tests timing-
-dependent and would merge two quick, separate edits of the same field. The
-widget already knows where a gesture starts; passing that down is
-deterministic.
+dependent. The id keeps merging opt-in per caller (MCP, the gizmo and
+scripts never merge); a widget activation event in wish would let the
+Inspector start a new id per gesture later.
+
+A merged rename reads from the name before the gesture to the latest one
+(`Rename "A" to "Torch"`); other merged labels take the newest label,
+whose target text is unchanged.
 
 *Consequence:* Ctrl+Z after a slider drag now undoes the whole drag instead
 of one frame of it. That is the behavior both reference editors have and
@@ -619,7 +642,7 @@ works on the session's `editor_manager`, like the existing tools
 
 | Tool | Kind | Arguments | Result |
 |---|---|---|---|
-| `get_undo_history` (extended) | read | `limit?` (default 50), `include_children?` | `serial`, `position`, `first_index`, `in_group`, `entries[]` `{index, label, kind, applied, children?, child_count}` oldest first, `save_points[]` `{position, path, scene, time, opened}`, plus today's `undo`/`redo` label lists (newest first, kept for compatibility) |
+| `get_undo_history` (extended) | read | `limit?` (default 50), `include_children?` | `serial`, `position`, `first_index`, `total`, `in_group`, `entries[]` `{index, label, kind, applied, children?, child_count}` oldest first, `save_points[]` `{position, path, scene, time, opened}`, plus today's `undo`/`redo` label lists (newest first, kept for compatibility) |
 | `jump_to_history` (new) | write | `position` or `save_point` `{path}` (newest point of that file), `serial?` | `position`, `revision`, `undo_label`, `redo_label`, `saved` (`is_saved()`) |
 | `collapse_history` (new) | write | `before_index`, `serial?` | `discarded`, `position`, `serial` |
 | `save_scene` (changed) | write | unchanged | adds `save_point` to its result; records the point (section 3.4) |
@@ -629,8 +652,9 @@ works on the session's `editor_manager`, like the existing tools
   the current serial is used (an agent that just read the history should
   pass it).
 - `jump_to_history` and `collapse_history` are not undoable themselves
-  (they move through or trim the history) and are refused with `busy`
-  inside a `batch` or while a group is open; `invalid_argument` for an
+  (they move through or trim the history); like every editor-state tool
+  they cannot run inside a `batch`, and fail with `busy` while a group is
+  open; `invalid_argument` for an
   out-of-range position or index, `not_found` for an unknown save-point
   path.
 - `collapse_history` is destructive and says so in its tool description,
@@ -666,7 +690,7 @@ to choose a target; split tools could disagree.
 
 - `test_command_text.cpp`: `format_value`/`humanize_key`/`ellipsize`
   cases from section 5.3.
-- `test_editor_manager.cpp`: each command's label (section 5.2 rows),
+- `test_undo_history.cpp`: each command's label (section 5.2 rows),
   label stable after rename, `history()` order/position/limit, serial bumps
   for each mutation, `jump_to()` back/forward/to 0/stale serial/group open,
   one event per jump, merge rules (same/different target, field, merge id;
@@ -677,7 +701,7 @@ to choose a target; split tools could disagree.
   ignored and the panel rebuilds, group tooltip, "... N older steps" row.
 - `test_editor_shell.cpp`: the panel exists, Window > History toggles it,
   layout version 4 places it with the Inspector.
-- `test_editor_manager.cpp` (save points and collapse): save records a
+- `test_undo_history.cpp` (save points and collapse): save records a
   point; same path and position updates it; Save As adds a second point;
   a new action after undo drops points above; jumping to a point restores
   the saved field values; `is_saved()`; collapse shifts positions and save

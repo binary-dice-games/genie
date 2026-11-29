@@ -293,3 +293,74 @@ TEST_F(McpTest, PrefabToolsCreateInstantiateApplyAndUndo) {
 }
 
 }  // namespace
+
+// ── Undo history (spec/29_undo_history section 7) ────────────────────────────
+
+TEST_F(McpTest, UndoHistoryReportsEntriesSavePointsAndPosition) {
+  ok("create_scene", {{"name", "S"}});
+  ok("create_object", {{"name", "A"}});
+  ok("save_scene", {{"scene", "S"}, {"path", "scenes/s.scene"}});
+  ok("create_object", {{"name", "B"}});
+  ok("undo");
+  json h = ok("get_undo_history");
+  EXPECT_EQ(h["position"], 2);
+  EXPECT_EQ(h["total"], 3);
+  ASSERT_EQ(h["entries"].size(), 3u);
+  EXPECT_EQ(h["entries"][0]["label"], "AI: Create scene");
+  EXPECT_EQ(h["entries"][0]["kind"], "group");
+  EXPECT_EQ(h["entries"][1]["applied"], true);
+  EXPECT_EQ(h["entries"][2]["applied"], false);
+  ASSERT_EQ(h["save_points"].size(), 1u);
+  EXPECT_EQ(h["save_points"][0]["path"], "scenes/s.scene");
+  EXPECT_EQ(h["save_points"][0]["position"], 2);
+  EXPECT_TRUE(h.contains("serial"));
+  EXPECT_FALSE(h["entries"][1].contains("children"));
+  EXPECT_EQ(ok("get_undo_history", {{"include_children", true}})["entries"][1]["children"][0], "Create \"A\"");
+}
+
+TEST_F(McpTest, SaveSceneReturnsItsSavePoint) {
+  ok("create_scene", {{"name", "S"}});
+  json r = ok("save_scene", {{"scene", "S"}, {"path", "scenes/s.scene"}});
+  EXPECT_EQ(r["save_point"]["path"], "scenes/s.scene");
+  EXPECT_EQ(r["save_point"]["position"], 1);
+}
+
+TEST_F(McpTest, JumpToHistoryByPositionAndBySavePoint) {
+  ok("create_scene", {{"name", "S"}});
+  ok("create_object", {{"name", "A"}});
+  ok("save_scene", {{"scene", "S"}, {"path", "scenes/s.scene"}});
+  ok("create_object", {{"name", "B"}});
+  json r = ok("jump_to_history", {{"position", 1}});
+  EXPECT_EQ(r["position"], 1);
+  EXPECT_EQ(ok("find_objects", {{"name", "A"}})["objects"].size(), 0u);
+  r = ok("jump_to_history", {{"save_point", {{"path", "scenes/s.scene"}}}});
+  EXPECT_EQ(r["position"], 2);
+  EXPECT_EQ(r["saved"], true);
+  EXPECT_EQ(ok("find_objects", {{"name", "A"}})["objects"].size(), 1u);
+  EXPECT_EQ(ok("find_objects", {{"name", "B"}})["objects"].size(), 0u);
+}
+
+TEST_F(McpTest, JumpToHistoryErrors) {
+  ok("create_scene", {{"name", "S"}});
+  const auto serial = ok("get_undo_history")["serial"].get<uint64_t>();
+  EXPECT_EQ(fail("jump_to_history", {{"position", 5}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("jump_to_history", {{"save_point", {{"path", "nope.scene"}}}})["code"], "not_found");
+  ok("create_object", {{"name", "A"}});
+  EXPECT_EQ(fail("jump_to_history", {{"position", 0}, {"serial", serial}})["code"], "conflict");
+  json e = fail("batch", {{"operations", {{{"tool", "jump_to_history"}, {"arguments", {{"position", 0}}}}}}});
+  EXPECT_NE(e["message"].get<std::string>().find("cannot run inside a batch"), std::string::npos);
+}
+
+TEST_F(McpTest, CollapseHistoryDiscardsOlderEntries) {
+  ok("create_scene", {{"name", "S"}});
+  ok("create_object", {{"name", "A"}});
+  ok("create_object", {{"name", "B"}});
+  EXPECT_EQ(fail("collapse_history", {{"before_index", 4}})["code"], "invalid_argument");
+  json r = ok("collapse_history", {{"before_index", 2}});
+  EXPECT_EQ(r["discarded"], 2);
+  EXPECT_EQ(r["position"], 1);
+  json h = ok("get_undo_history");
+  ASSERT_EQ(h["entries"].size(), 1u);
+  EXPECT_EQ(h["entries"][0]["label"], "AI: Create object");
+  EXPECT_EQ(ok("find_objects", {{"name", "A"}})["objects"].size(), 1u) << "the scene does not change";
+}

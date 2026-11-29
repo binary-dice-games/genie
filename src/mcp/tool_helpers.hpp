@@ -9,6 +9,7 @@
 #include "src/mcp/mcp_json.hpp"
 #include "src/mcp/tool_registry.hpp"
 
+#include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/scene/scene.hpp"
 
@@ -61,6 +62,10 @@ std::string object_path(tool_context& tc, const object_ref& ref);
 
 /// @brief `{id, name, class, path}`.
 json object_brief(tool_context& tc, const object_ref& ref, object& obj);
+
+/// @brief `{position, path, scene, time (UTC ISO 8601), opened}` of a
+///        history save point (spec/29_undo_history section 7).
+json save_point_json(const save_point& p);
 
 /// @brief Class key of any bison instance.
 bison::key_t class_of(const bison::dynamic& d);

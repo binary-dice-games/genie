@@ -12,7 +12,7 @@ Every step keeps the native build, the `wasm` preset and all existing
 tests green. Existing tests that assert today's generic labels (e.g.
 `"Set Field"`) are updated in the step that changes that label.
 
-## Step 1: Value and name formatting helpers
+## Step 1: Value and name formatting helpers [done]
 
 **Goal:** one formatter turns field values, keys and long labels into
 short display text.
@@ -36,7 +36,7 @@ short display text.
 `CommandText.FieldLabelPrefersDisplayName`;
 `CommandText.ClassLabelDropsComponentSuffix`.
 
-## Step 2: Descriptive labels on every command
+## Step 2: Descriptive labels on every command [done, deviated: label tests are in `test_undo_history.cpp` (`UndoHistoryTest.*Label*`), several DESIGN 5.2 rows per test]
 
 **Goal:** every command on the stacks describes what it did in the
 formats of DESIGN 5.2, captured once before it first runs.
@@ -66,7 +66,7 @@ object after a set; the stacked label keeps the old name);
 `EditorCommandLabel.KindPerCommand`;
 `EditorManagerTest.LockedLayerWarningIsDescriptive`.
 
-## Step 3: History snapshot, serial and channel
+## Step 3: History snapshot, serial and channel [done, deviated: tests in `test_undo_history.cpp`; the snapshot also reports `total`, and a limited window keeps entries on both sides of the position]
 
 **Goal:** `editor_manager` reports both stacks as one ordered list with
 the current position, and announces every stack change.
@@ -91,7 +91,7 @@ once; a refused locked-layer execute does not);
 `EditorHistory.ChannelSentOnEveryStackChange` (via
 `tests/session_event_recorder.hpp`-style recording on the event manager).
 
-## Step 4: Jump to a history position
+## Step 4: Jump to a history position [done, deviated: tests in `test_undo_history.cpp`, refusals combined in `JumpRefusals`]
 
 **Goal:** `jump_to()` moves to any position in one call, safely against a
 stale view.
@@ -112,7 +112,7 @@ the same number of `undo()` calls); `EditorHistoryJump.ForwardIntoRedo`;
 `EditorHistoryJump.RevisionCountsSteps`;
 `EditorHistoryJump.NewActionAfterJumpClearsRedo`.
 
-## Step 5: Save points
+## Step 5: Save points [done, deviated: manager tests in `test_undo_history.cpp`; the shell also records an opened point when the app sets its `scene_path` on an empty history; MCP `load_scene` records one too]
 
 **Goal:** every save and open records a stable point that the history can
 jump back to.
@@ -142,7 +142,7 @@ jump back to.
 `EditorShellTest.FailedSaveRecordsNothing`;
 `EditorShellTest.StatusShowsUnsavedMarker`.
 
-## Step 6: Collapse
+## Step 6: Collapse [done, deviated: tests in `test_undo_history.cpp`, refusals combined in `CollapseRefusals`]
 
 **Goal:** the history can be cut below any applied entry without changing
 the scene.
@@ -161,7 +161,7 @@ shifted, chosen entry still undoable, undo stops there);
 `EditorCollapse.RefusesRedoIndex`; `EditorCollapse.RefusesStaleSerial`;
 `EditorCollapse.RefusesWhileGroupOpen`; `EditorCollapse.IndexZeroIsNoOp`.
 
-## Step 7: Merging consecutive edits
+## Step 7: Merging consecutive edits [done, deviated: wish has no gesture start/end events for these widgets, so the Inspector uses one constant merge id and a gesture lasts until anything else happens (DESIGN 6); a merged rename reads from the name before the gesture]
 
 **Goal:** one gesture on one property is one history entry.
 
@@ -190,18 +190,18 @@ pre-gesture value; redo the last value); `EditorMerge.ZeroIdNeverMerges`;
 events on one field widget, then another field: two entries);
 `InspectorWindowTest.TypingNameIsOneRename`.
 
-## Step 8: History panel
+## Step 8: History panel [done, deviated: rows are `TableRow`s in a scrolling `Table` and the wish field is `TableRow.background_color` (DESIGN 4.5); the confirmation is an inline bar, not a MessageBox; no icons were missing]
 
 (Preceded by the wish change below, committed in wish and pulled in by a
 submodule bump.)
 
-**wish deliverables:** `src/ui/ui_elements/selectable.cpp`:
+**wish deliverables:** `src/ui/ui_elements/table.cpp`: `TableRow`
 `background_color` (+ `_light`/`_dark`) fields;
-`src/imgui/imgui_ui_renderer.cpp` `render_selectable()`: fill the row
-rectangle when set (DESIGN 4.5); wish `CHANGELOG.md`.
-**wish tests:** a renderer test that a Selectable with a
-`background_color` renders without error and one without it is unchanged
-(existing Selectable tests stay green).
+`src/imgui/imgui_ui_renderer.cpp` `render_table()`: fill the row when set
+(DESIGN 4.5); wish `CHANGELOG.md`.
+**wish tests:** `ImguiRendererTest.TableRowBackgroundColorFillsTheRow`
+(the row color is drawn when set and absent otherwise; existing renderer
+tests stay green).
 
 
 **Goal:** a standalone `HistoryWindow` lists the history, highlights the
@@ -245,7 +245,7 @@ and click);
 `HistoryWindowTest.StatusShowsSavedUnsaved`;
 `HistoryWindowTest.RebuildsOnlyWhenSerialChanged`.
 
-## Step 9: EditorShell integration
+## Step 9: EditorShell integration [done]
 
 **Goal:** the History panel is part of the default workspace.
 
@@ -263,7 +263,7 @@ and click);
 `EditorShellTest.LayoutVersionIsFour`;
 `EditorShellTest.UndoMenuShowsDescriptiveLabel`.
 
-## Step 10: MCP
+## Step 10: MCP [done, deviated: the batch refusal is the existing editor-tool rule (`invalid_argument`, "cannot run inside a batch"); tests are `McpTest.*` in `test_mcp.cpp`]
 
 **Goal:** AI agents can read the whole history, jump to any state or save
 point, and collapse.

@@ -128,9 +128,10 @@ DockSpaceViewport "genie_editor"            (id stable; holds imgui.ini state)
 ├─ Window "Assets"     → AssetWindow     (§7)
 ├─ Window "Navigation" → NavMeshEditorWindow (§8)
 ├─ Window "Log"        → LogWindow (spec/09_editor/DESIGN.md §6b)
+├─ Window "History"    → HistoryWindow (spec/29_undo_history/DESIGN.md §4)
 └─ DockLayout version N
      DockSplit left 0.20 ─ DockArea "Hierarchy"
-       DockSplit right 0.27 ─ DockArea "Inspector"
+       DockSplit right 0.27 ─ DockArea "Inspector\nHistory" (Inspector focused)
          DockSplit down 0.28 ─ DockArea "Assets\nNavigation\nLog" (Assets focused)
            DockArea "Scene"
 ```
@@ -164,10 +165,11 @@ shell is a composition root, not a rewrite.
 | View | Grid (toggle), Snap (toggle), Render Mode ▸ (Normal/Wireframe/Color/Normal Buffer), Gizmos ▸ Nav Overlay |
 | Window | One checked item per panel (shows/hides it; a hidden panel's `Window.visible = false`), Reset Layout (bumps `DockSpaceViewport.layout_reset_request`) |
 
-- Undo/Redo labels and enabled state come from `editor_manager`. That
-  needs a new `undo_description()`/`redo_description()` pair, read from the
-  top command's `description()`. The shell refreshes them on
-  `on_editor_scene_changed`.
+- Undo/Redo labels and enabled state come from `editor_manager`'s
+  `undo_description()`/`redo_description()`, the top command's descriptive
+  `label()` (spec/29_undo_history/DESIGN.md section 5). The shell refreshes
+  them on `on_editor_scene_changed`; the status line shows ` *` while the
+  scene differs from its file's newest save point.
 - Open/Save As open the shell's own modal (a sandbox-relative path field,
   default `scenes/<scene>.scene`, over the list of `*.scene` files in the
   sandbox) and call `scene_manager::save(name, path)`/`load(path, name)`;
