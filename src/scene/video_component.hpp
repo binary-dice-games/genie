@@ -54,23 +54,22 @@ namespace bdg::genie {
  *  - `"channel_layout"` (`key_t`, default `"None"_key`) -- how the decoded
  *    video frame is split into a grid of cells, each cell feeding one of
  *    the material system's own texture channels (`atlas_channel::Albedo`/
- *    `Normal`/`Depth`, spec/03_assets/DESIGN.md's "Concrete asset classes"
+ *    `Normal`, spec/03_assets/DESIGN.md's "Concrete asset classes"
  *    section) plus an alpha mask -- mainstream video codecs carry none of
  *    those, so this packed-grid convention is genie's supported way to author
  *    them for video (spec/16_video/DESIGN.md's "Packed-channel compositing"
  *    section); `video_manager` splits the grid and composites each channel's
  *    real texture on its decode thread. One of:
  *      - `"None"_key` (1x1 grid: the whole decoded frame is color, opaque,
- *        no mask/normal/depth -- the common case).
+ *        no mask/normal -- the common case).
  *      - `"SideBySideRightIsMask"_key` (1x2 grid, split left/right: left
  *        half is color, right half is a grayscale alpha mask).
  *      - `"StackedBottomIsMask"_key` (1x2 grid, split top/bottom: top half
  *        is color, bottom half is a grayscale alpha mask).
  *      - `"Grid2x2"_key` (2x2 grid, four equal quadrants: top-left is
  *        color, top-right is a grayscale alpha mask, bottom-left is a
- *        tangent-space normal map, bottom-right is grayscale depth --
- *        matching `material_asset`'s own albedo/normal/depth channel
- *        trio plus alpha).
+ *        tangent-space normal map, bottom-right is unused (it held depth
+ *        before spec/28_unified_deferred_rendering removed depth maps).
  *  - `"play_state"` (`key_t`, default `"stopped"_key`) -- one of
  *    `"stopped"_key`/`"playing"_key`/`"paused"_key`, identical contract to
  *    `audio_source::"play_state"`.

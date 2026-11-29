@@ -55,18 +55,15 @@ namespace {
 constexpr std::size_t kMaxQueuedFrames = 4;
 
 /// @brief One decoded, channel-composited video frame handed from the
-///        decode thread to `tick()`'s AV-sync frame selection. `normal`/
-///        `depth` are only ever populated (and `has_normal`/`has_depth`
-///        set) for `"Grid2x2"_key`'s channel_layout -- every other layout
-///        leaves them empty, since videos don't need those channels.
+///        decode thread to `tick()`'s AV-sync frame selection. `normal` is
+///        only ever populated (and `has_normal` set) for `"Grid2x2"_key`'s
+///        channel_layout -- every other layout leaves it empty.
 struct decoded_frame {
   std::vector<std::uint8_t> rgba; // Albedo, with real alpha when a mask cell exists (else opaque).
   int width = 0;
   int height = 0;
   bool has_normal = false;
   std::vector<std::uint8_t> normal_rgba;
-  bool has_depth = false;
-  std::vector<std::uint8_t> depth_rgba;
   // Monotonically increasing across loop restarts (spec/16_video/DESIGN.md's
   // "`video_manager` & the AV-sync algorithm" section) -- never resets to 0
   // after the first loop, so it stays directly comparable to the audio cursor's
@@ -102,16 +99,17 @@ void combine_color_and_mask(const std::vector<std::uint8_t>& color, const std::v
 }
 
 /// @brief Splits a decoded native-resolution RGBA frame into @p out's
-///        albedo(+alpha)/normal/depth channel buffers per
+///        albedo(+alpha)/normal channel buffers per
 ///        @p channel_layout (spec/16_video/DESIGN.md's "Packed-channel
 ///        compositing" section, video_component::"channel_layout"'s doc comment
 ///        for the exact grid each layout describes): a 1x1 pass-through for
 ///        `"None"_key`, a 1x2 color+mask split for the two `"...IsMask"_key`
-///        layouts, or a 2x2 color/mask/normal/depth split for `"Grid2x2"_key`.
+///        layouts, or a 2x2 color/mask/normal split for `"Grid2x2"_key`
+///        (its bottom-right cell, once a depth map, is ignored:
+///        spec/28_unified_deferred_rendering).
 void composite_channels(const std::uint8_t* native_rgba, int native_w, int native_h, key_t channel_layout,
     decoded_frame& out) {
   out.has_normal = false;
-  out.has_depth = false;
 
   if (channel_layout.id == "SideBySideRightIsMask"_key.id && native_w >= 2) {
     int w = native_w / 2;
@@ -138,12 +136,10 @@ void composite_channels(const std::uint8_t* native_rgba, int native_w, int nativ
     extract_cell(native_rgba, native_w, w, h, 0, 0, color);            // Top-left.
     extract_cell(native_rgba, native_w, w, h, w, 0, mask);              // Top-right.
     extract_cell(native_rgba, native_w, w, h, 0, h, out.normal_rgba);   // Bottom-left.
-    extract_cell(native_rgba, native_w, w, h, w, h, out.depth_rgba);    // Bottom-right.
     combine_color_and_mask(color, mask, w, h, out.rgba);
     out.width = w;
     out.height = h;
     out.has_normal = true;
-    out.has_depth = true;
   } else {
     out.rgba.assign(native_rgba, native_rgba + static_cast<std::size_t>(native_w) * native_h * 4);
     out.width = native_w;
@@ -197,18 +193,16 @@ struct video_track {
 
   // Render-thread-owned "currently displayed" frame -- current_frame()
   // reads this; only tick()'s frame-selection step ever writes it.
-  // front_normal_rgba/front_depth_rgba share front_width/front_height with
-  // front_rgba (every layout's grid cells are equal-sized) and are only
-  // ever populated when front_has_normal/front_has_depth is true (i.e. this
-  // track's channel_layout is "Grid2x2"_key).
+  // front_normal_rgba shares front_width/front_height with front_rgba
+  // (every layout's grid cells are equal-sized) and is only ever populated
+  // when front_has_normal is true (i.e. this track's channel_layout is
+  // "Grid2x2"_key).
   std::vector<std::uint8_t> front_rgba;
   int front_width = 0;
   int front_height = 0;
   std::uint64_t front_version = 0;
   bool front_has_normal = false;
   std::vector<std::uint8_t> front_normal_rgba;
-  bool front_has_depth = false;
-  std::vector<std::uint8_t> front_depth_rgba;
 
   bool finished = false; // True once a non-looping video has held its last frame.
   key_t last_play_state{0U};
@@ -218,7 +212,6 @@ struct video_track {
   // to this class, see video_manager.hpp's cached_gpu_texture() doc comment.
   void* cached_gpu_texture_albedo = nullptr;
   void* cached_gpu_texture_normal = nullptr;
-  void* cached_gpu_texture_depth = nullptr;
 };
 
 // ── decode thread ─────────────────────────────────────────────────────────────
@@ -520,8 +513,6 @@ void orphan_cached_textures(video_track& track, std::vector<void*>& orphaned) {
     orphaned.push_back(track.cached_gpu_texture_albedo);
   if (track.cached_gpu_texture_normal)
     orphaned.push_back(track.cached_gpu_texture_normal);
-  if (track.cached_gpu_texture_depth)
-    orphaned.push_back(track.cached_gpu_texture_depth);
 }
 
 void stop_decode_and_audio(key_t id, video_track& track, audio_manager& audio) {
@@ -567,8 +558,6 @@ void select_display_frame(video_track& track, double t) {
     track.front_height = best.height;
     track.front_has_normal = best.has_normal;
     track.front_normal_rgba = std::move(best.normal_rgba);
-    track.front_has_depth = best.has_depth;
-    track.front_depth_rgba = std::move(best.depth_rgba);
     ++track.front_version;
   }
 }
@@ -721,8 +710,6 @@ video_manager::frame_view video_manager::current_frame(key_t object_id) const {
   frame_view view{track.front_rgba.data(), track.front_width, track.front_height, track.front_version};
   if (track.front_has_normal)
     view.normal_pixels = track.front_normal_rgba.data();
-  if (track.front_has_depth)
-    view.depth_pixels = track.front_depth_rgba.data();
   return view;
 }
 
@@ -731,8 +718,6 @@ void*& cached_texture_slot(video_track& track, video_manager::texture_channel ch
   switch (channel) {
     case video_manager::texture_channel::Normal:
       return track.cached_gpu_texture_normal;
-    case video_manager::texture_channel::Depth:
-      return track.cached_gpu_texture_depth;
     case video_manager::texture_channel::Albedo:
     default:
       return track.cached_gpu_texture_albedo;

@@ -3,7 +3,7 @@
  * @file test_demo_content.cpp
  * @brief Validates the committed demo asset pack (projects/demo/assets,
  *        spec/26_genie_app_and_demos DESIGN.md sections 5 and 7): channel
- *        sets, normal/depth encoding, animation numbering, audio formats,
+ *        sets, normal encoding, animation numbering, audio formats,
  *        loop seams, size budget, and that every .meta bakes.
  */
 #include <gtest/gtest.h>
@@ -49,15 +49,6 @@ image load(const fs::path& p) {
   return img;
 }
 
-/// Atlas name -> max depth byte (DESIGN 5.3 band budgets).
-int depth_limit(const std::string& atlas) {
-  if (atlas == "terrain")
-    return static_cast<int>(std::lround(0.05 * 255));
-  if (atlas == "fx" || atlas == "items" || atlas == "ui")
-    return 0;
-  return static_cast<int>(std::lround(0.10 * 255));
-}
-
 struct logical {
   std::map<tc::atlas_channel, fs::path> channels;
 };
@@ -92,16 +83,16 @@ TEST(DemoContentImages, EveryAtlasHasImages) {
   }
 }
 
-TEST(DemoContentImages, EveryImageHasThreeEqualSizedChannels) {
+TEST(DemoContentImages, EveryImageHasTwoEqualSizedChannels) {
+  // Colour and normal; no depth maps (spec/28_unified_deferred_rendering).
   for (const auto& [atlas, images] : scan_atlases()) {
     for (const auto& [name, img] : images) {
-      ASSERT_EQ(img.channels.size(), 3u) << atlas << "/" << name;
+      ASSERT_EQ(img.channels.size(), 2u) << atlas << "/" << name;
+      EXPECT_FALSE(img.channels.count(tc::atlas_channel::Depth)) << atlas << "/" << name;
       image color = load(img.channels.at(tc::atlas_channel::Albedo));
-      for (auto ch : {tc::atlas_channel::Normal, tc::atlas_channel::Depth}) {
-        image other = load(img.channels.at(ch));
-        EXPECT_EQ(other.w, color.w) << atlas << "/" << name;
-        EXPECT_EQ(other.h, color.h) << atlas << "/" << name;
-      }
+      image normal = load(img.channels.at(tc::atlas_channel::Normal));
+      EXPECT_EQ(normal.w, color.w) << atlas << "/" << name;
+      EXPECT_EQ(normal.h, color.h) << atlas << "/" << name;
     }
   }
 }
@@ -127,19 +118,6 @@ TEST(DemoContentImages, NormalsAreUnitLengthAndFlatWhereTransparent) {
         }
       EXPECT_EQ(bad_length, 0) << atlas << "/" << name;
       EXPECT_EQ(bad_flat, 0) << atlas << "/" << name;
-    }
-  }
-}
-
-TEST(DemoContentImages, DepthStaysWithinTheBandBudget) {
-  for (const auto& [atlas, images] : scan_atlases()) {
-    const int limit = depth_limit(atlas);
-    for (const auto& [name, img] : images) {
-      image depth = load(img.channels.at(tc::atlas_channel::Depth));
-      int max_v = 0;
-      for (int i = 0; i < depth.w * depth.h; ++i)
-        max_v = std::max<int>(max_v, depth.rgba[static_cast<size_t>(i) * 4]);
-      EXPECT_LE(max_v, limit) << atlas << "/" << name;
     }
   }
 }

@@ -282,6 +282,13 @@ lighting demo compares lights and debug views, not render modes.
 
 ### 5.2 Normal and depth maps
 
+> **Superseded in part** by [../28_unified_deferred_rendering/DESIGN.md](../28_unified_deferred_rendering/DESIGN.md):
+> there is no depth buffer and no depth map any more. Overlap comes from
+> layer order and each layer's `sort_mode` (spec 27); pose depth only orders
+> `Depth`-mode layers and gives lights their height. The demo pack ships
+> colour and normal maps only.
+
+
 Each sprite is authored as a palette-indexed pixel grid plus a **height map**
 of the same size; normal and depth channels are derived from height, never
 painted:
@@ -324,6 +331,13 @@ painted:
 Flat UI art ships with flat normal and zero depth maps and `emissive` 1.
 
 ### 5.3 Depth bands
+
+> **Superseded in part** by [../28_unified_deferred_rendering/DESIGN.md](../28_unified_deferred_rendering/DESIGN.md):
+> there is no depth buffer and no depth map any more. Overlap comes from
+> layer order and each layer's `sort_mode` (spec 27); pose depth only orders
+> `Depth`-mode layers and gives lights their height. The demo pack ships
+> colour and normal maps only.
+
 
 All base depths stay inside `[0, 1]` (the geometry pass's known limit).
 

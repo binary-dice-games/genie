@@ -158,8 +158,8 @@ class deferred_capable_renderer {
 
   /// @brief Returns a cached 1x1 solid-color texture for color
   ///        @p r/@p g/@p b/@p a (each 0-255), creating it on first request.
-  ///        Used for the geometry pass's placeholder normal/depth textures
-  ///        when a material doesn't set `"normal_texture"`/`"depth_texture"`
+  ///        Used for the geometry pass's placeholder normal texture when an
+  ///        atlas has no normal pages
   ///        -- deliberately a raw-pixel primitive rather than a file-path
   ///        load like `get_or_load_texture()`, so genie's engine-level
   ///        fallback doesn't depend on a placeholder asset file being

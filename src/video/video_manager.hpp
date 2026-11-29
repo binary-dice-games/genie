@@ -113,10 +113,6 @@ class video_manager : public bison::dynamic {
     /// normal-map channel, sharing `width`/`height` with `rgba_pixels`
     /// (every channel_layout's grid cells are equal-sized).
     const std::uint8_t* normal_pixels = nullptr;
-    /// Non-null only when this track's `"channel_layout"` is
-    /// `"Grid2x2"_key` -- the decoded depth channel, sharing
-    /// `width`/`height` with `rgba_pixels`.
-    const std::uint8_t* depth_pixels = nullptr;
   };
 
   /// @brief The frame most recently selected by `tick()`'s AV-sync
@@ -130,7 +126,7 @@ class video_manager : public bison::dynamic {
   ///        "Texture atlases" section's `atlas_channel`) a cached GPU texture
   ///        handle feeds -- `cached_gpu_texture()`/`set_cached_gpu_texture()`'s
   ///        selector.
-  enum class texture_channel { Albedo, Normal, Depth };
+  enum class texture_channel { Albedo, Normal };
 
   /// @brief The renderer-created GPU texture handle previously cached for
   ///        @p object_id's track's @p channel via `set_cached_gpu_texture()`

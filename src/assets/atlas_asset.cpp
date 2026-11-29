@@ -21,8 +21,6 @@ const char* channel_suffix(atlas_channel c) {
       return "albedo";
     case atlas_channel::Normal:
       return "normal";
-    case atlas_channel::Depth:
-      return "depth";
   }
   return "albedo";
 }
@@ -80,7 +78,6 @@ bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
   const dynamic_ptr& channels = *channels_field;
   int32_t albedo_pages = channels->get_as<int32_t>(channel_field_key(atlas_channel::Albedo), 0);
   int32_t normal_pages = channels->get_as<int32_t>(channel_field_key(atlas_channel::Normal), 0);
-  int32_t depth_pages = channels->get_as<int32_t>(channel_field_key(atlas_channel::Depth), 0);
   if (albedo_pages <= 0)
     return false; // Every atlas has at least an albedo page set.
 
@@ -142,7 +139,6 @@ bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
   page_size_ = page_size;
   albedo_pages_ = albedo_pages;
   normal_pages_ = normal_pages;
-  depth_pages_ = depth_pages;
   images_ = std::move(images);
   return true;
 }
@@ -189,8 +185,6 @@ int32_t atlas_asset::page_count(atlas_channel channel) const {
       return albedo_pages_;
     case atlas_channel::Normal:
       return normal_pages_;
-    case atlas_channel::Depth:
-      return depth_pages_;
   }
   return 0;
 }

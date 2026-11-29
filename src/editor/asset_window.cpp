@@ -142,7 +142,8 @@ bool under_thumbnails_dir(const std::string& rel_path) {
 }
 
 // If @p filename matches "<stem>.<channel>.<page>.png" for one of the
-// texture_atlas toolchain's three channel suffixes and <stem> is a known
+// texture_atlas toolchain's channel suffixes (".depth." only appears in
+// resources baked before spec/28_unified_deferred_rendering) and <stem> is a known
 // atlas (@p atlas_stems, populated from every "*.atlas" manifest found this
 // scan), returns <stem> -- i.e. "this file is a packed page belonging to
 // that atlas, exclude it from the flat listing." Returns empty otherwise.

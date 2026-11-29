@@ -134,14 +134,12 @@ ImTextureID resolve_atlas_page_texture(wish::imgui_renderer& r, atlas_asset& atl
 
 /// @brief A material's fully resolved atlas image: the GPU handle for each
 ///        present channel's page (0 if that channel is unused anywhere in
-///        the atlas -- callers substitute the usual flat-normal/zero-depth
-///        placeholder, same as an unset `normal_texture`/`depth_texture`
-///        did before this material system's atlas refactor) plus the
-///        normalized UV sub-rect every channel shares.
+///        the atlas -- callers substitute the shared flat-normal
+///        placeholder) plus the normalized UV sub-rect every channel
+///        shares.
 struct resolved_material_image {
   ImTextureID albedo = ImTextureID{};
   ImTextureID normal = ImTextureID{};
-  ImTextureID depth = ImTextureID{};
   rect uv{};
 };
 
@@ -170,8 +168,6 @@ std::optional<resolved_material_image> resolve_material_image(
     return std::nullopt;
   if (atlas->page_count(atlas_channel::Normal) > 0)
     result.normal = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s);
-  if (atlas->page_count(atlas_channel::Depth) > 0)
-    result.depth = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Depth, entry->page, s);
   return result;
 }
 
@@ -180,12 +176,10 @@ std::optional<resolved_material_image> resolve_material_image(
 ///        resolved_atlas()`), @p anim_mgr's cached current frame's page/UV
 ///        rect within it, and the albedo page texture -- mirrors
 ///        `resolve_material_image()`'s exact shape and is shared the same
-///        way between both render paths. Unlike `resolve_material_image()`,
-///        `normal`/`depth` are always left unset: an animated mesh has no
-///        material/shader-system integration (spec/14_animation/DESIGN.md's
-///        "Rendering integration & scope" section), so callers fall back to the
-///        same flat-normal/zero-depth placeholder an unset
-///        `normal_texture`/`depth_texture` already used.
+///        way. Unlike `resolve_material_image()`, `normal` is always left
+///        unset: an animated mesh has no material/shader-system integration
+///        (spec/14_animation/DESIGN.md's "Rendering integration & scope"
+///        section), so callers fall back to the flat-normal placeholder.
 /// @return `std::nullopt` if the atlas doesn't resolve, `animation_manager`
 ///         has no current frame recorded for @p object_id (not yet ticked,
 ///         or no animation selected/resolved), or the frame's albedo page
@@ -251,9 +245,9 @@ std::optional<resolved_material_image> resolve_particle_image(wish::imgui_render
 /// @brief Creates (once, via `create_dynamic_texture()`) and updates (every
 ///        call, via `update_dynamic_texture()`) the GPU texture backing
 ///        @p object_id's @p channel -- the shared plumbing
-///        `resolve_video_image()` uses for each of its up to three channels
-///        (albedo always; normal/depth only when @p pixels is non-null,
-///        i.e. the track's `"channel_layout"` is `"Grid2x2"_key`).
+///        `resolve_video_image()` uses for each of its up to two channels
+///        (albedo always; normal only when @p pixels is non-null, i.e. the
+///        track's `"channel_layout"` is `"Grid2x2"_key`).
 /// @return A null `ImTextureID` if @p pixels is null (this channel is
 ///         absent for the current layout) or the handle hasn't resolved to
 ///         a real `ImTextureID` yet this frame (see `resolve_video_image()`'s
@@ -272,16 +266,16 @@ ImTextureID resolve_video_channel_texture(deferred_capable_renderer& gpu, video_
 }
 
 /// @brief Resolves @p object_id's currently-decoded video frame
-///        (`video_manager::current_frame()`) into up to three live GPU
-///        textures (albedo always; normal/depth only when the track's
+///        (`video_manager::current_frame()`) into up to two live GPU
+///        textures (albedo always; normal only when the track's
 ///        `"channel_layout"` is `"Grid2x2"_key`, spec/16_video/DESIGN.md's
 ///        "Packed-channel compositing" section) via
 ///        `resolve_video_channel_texture()` -- mirrors
 ///        `resolve_animated_mesh_image()`'s shape, but the "atlas page" this
 ///        pulls from is runtime-decoded rather than baked, and (unlike an
-///        animated mesh) a video genuinely can supply its own normal/depth
-///        channels, the same trio `resolve_material_image()` resolves from a
-///        baked atlas. Takes precedence over both `AnimatedMeshComponent` and
+///        animated mesh) a video genuinely can supply its own normal
+///        channel, as `resolve_material_image()` resolves from a baked
+///        atlas. Takes precedence over both `AnimatedMeshComponent` and
 ///        `MaterialComponent` when present (spec/16_video/DESIGN.md's
 ///        "`video_asset` + `video_component`" section) -- an object with more
 ///        than one image-producing component is unusual but not rejected; the
@@ -309,8 +303,6 @@ std::optional<resolved_material_image> resolve_video_image(
     return std::nullopt;
   result.normal = resolve_video_channel_texture(*gpu, video_mgr, object_id, video_manager::texture_channel::Normal,
       frame.normal_pixels, frame.width, frame.height);
-  result.depth = resolve_video_channel_texture(*gpu, video_mgr, object_id, video_manager::texture_channel::Depth,
-      frame.depth_pixels, frame.width, frame.height);
   return result;
 }
 #endif // GENIE_VIDEO_ENABLED
@@ -1080,7 +1072,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
 ///        topmost object under the mouse whose scripts define a pointer
 ///        callback (spec/23_scripting/DESIGN.md section 8.6), while the
 ///        simulation runs. Reuses `find_object_at_point()`'s alpha-aware,
-///        depth-ordered picking, restricted to those objects, so a click
+///        draw-ordered picking, restricted to those objects, so a click
 ///        falls through decorative sprites to the clickable one behind.
 ///        The events are queued; `script_manager` dispatches them at the
 ///        start of its next tick, never mid-render.

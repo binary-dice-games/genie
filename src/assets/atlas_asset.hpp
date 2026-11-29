@@ -29,7 +29,9 @@ namespace bdg::genie {
 ///        targets (`genie_toolchains` has no `wish`/`genie_server`
 ///        dependency) and, like the shader-manifest toolchain/runtime pair
 ///        before this, only share a JSON text contract, never a C++ type.
-enum class atlas_channel { Albedo, Normal, Depth };
+///        There is no depth channel: a manifest's `"channels": {"depth": n}`
+///        (written before spec/28_unified_deferred_rendering) is ignored.
+enum class atlas_channel { Albedo, Normal };
 
 /// @brief One logical image's location within its atlas: which page (per
 ///        channel -- every channel of one logical image shares the same
@@ -158,7 +160,6 @@ class atlas_asset : public asset {
   texture_filter filter_ = texture_filter::Linear;
   int32_t albedo_pages_ = 0;
   int32_t normal_pages_ = 0;
-  int32_t depth_pages_ = 0;
   std::unordered_map<std::string, atlas_image_entry> images_;
   // Per-renderer/per-session GPU handles -- like texture_asset::texture_id_,
   // deliberately not a bison field (never serialized/cloned; see clone_ptr()

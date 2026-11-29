@@ -41,8 +41,8 @@ class ShaderParam : public bison::attribute {
  *        field as a shader-bound texture reference.
  *
  * Same role as `ShaderParam`, for each `shader_texture_desc` slot
- * synthesized into `"shader_textures"` -- the material's own fixed
- * `"texture"`/`"normal_texture"`/`"depth_texture"` fields are untagged
+ * synthesized into `"shader_textures"` -- the image's fixed albedo/normal
+ * textures are untagged
  * (they're not shader-declared slots; see `shader_texture_desc`'s doc
  * comment on why they're always sampled first, unconditionally).
  */

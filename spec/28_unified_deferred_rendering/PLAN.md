@@ -176,7 +176,7 @@ run sits between them); `ParticlesDrawOldestFirst`;
 `DemoLighting.ParticleNearLightIsLit` (both backends: a white particle in
 a coloured light's range takes the light's colour).
 
-## Step 7: Remove the depth channel from assets and content
+## Step 7: Remove the depth channel from assets and content [done, deviated: `material_asset` had no `"depth_texture"` field left (the atlas refactor removed it), so there was nothing to ignore there; the toolchain keeps `atlas_channel::Depth` only to recognize and skip legacy `*_depth` sources (it has no warning channel, so they are skipped silently); the video `Grid2x2` layout's depth cell is now unused and the portal clip was regenerated with a black cell; `pixelkit`'s depth writer and every generator's depth arguments were removed and the art regenerated (colour/normal PNGs byte-identical, 829 depth PNGs deleted); `DemoContentImages.DepthStaysWithinTheBandBudget` was removed and `EveryImageHasThreeEqualSizedChannels` became `EveryImageHasTwoEqualSizedChannels`; spec 26 got superseded notes instead of a rewrite]
 
 **Goal:** no material, atlas, toolchain or demo asset carries depth
 maps.

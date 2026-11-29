@@ -49,8 +49,6 @@ TEST(AtlasPageRelativePath, DerivesFromAtlasStem) {
   EXPECT_EQ(
       genie::atlas_page_relative_path("textures/demo.atlas", genie::atlas_channel::Normal, 2),
       "textures/demo.normal.2.png");
-  EXPECT_EQ(
-      genie::atlas_page_relative_path("demo.atlas", genie::atlas_channel::Depth, 0), "demo.depth.0.png");
 }
 
 // ── atlas_asset::load_contents() ────────────────────────────────────────────
@@ -98,6 +96,21 @@ constexpr const char* kAnimatedManifest = R"({
 
 } // namespace
 
+TEST(AtlasAssetLoadContents, ManifestWithDepthPagesStillLoads) {
+  // Atlases baked before spec/28_unified_deferred_rendering list depth
+  // pages; the channel no longer exists and is ignored.
+  auto path = write_temp_atlas(R"({
+  "page_size": 64,
+  "channels": {"albedo": 1, "normal": 1, "depth": 1},
+  "images": [{"name": "chair", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32}]
+})");
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  EXPECT_EQ(atlas->page_count(genie::atlas_channel::Albedo), 1);
+  EXPECT_EQ(atlas->page_count(genie::atlas_channel::Normal), 1);
+  EXPECT_TRUE(atlas->find_image("chair").has_value());
+}
+
 TEST(AtlasAssetLoadContents, ParsesPageSizeChannelsAndImages) {
   auto path = write_temp_atlas(kValidManifest);
   auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
@@ -106,7 +119,6 @@ TEST(AtlasAssetLoadContents, ParsesPageSizeChannelsAndImages) {
   EXPECT_EQ(atlas->page_size(), 4096);
   EXPECT_EQ(atlas->page_count(genie::atlas_channel::Albedo), 1);
   EXPECT_EQ(atlas->page_count(genie::atlas_channel::Normal), 1);
-  EXPECT_EQ(atlas->page_count(genie::atlas_channel::Depth), 0);
 
   auto chair = atlas->find_image("chair");
   ASSERT_TRUE(chair.has_value());

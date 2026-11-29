@@ -173,24 +173,22 @@ TEST_F(TextureAtlasToolchainTest, PacksAlbedoOnlyImagesAndWritesManifest) {
   ASSERT_NE(channels, nullptr);
   EXPECT_EQ((*channels)->get_as<int32_t>("albedo"_key, -1), 1);
   EXPECT_EQ((*channels)->get_as<int32_t>("normal"_key, -1), 0);
-  EXPECT_EQ((*channels)->get_as<int32_t>("depth"_key, -1), 0);
+  EXPECT_EQ((*channels)->findField("depth"_key), nullptr);
 
   auto* images = manifest->findField<dynamic_ptr>("images"_key);
   ASSERT_NE(images, nullptr);
   ASSERT_EQ((*images)->size(), 2u);
 }
 
-TEST_F(TextureAtlasToolchainTest, SharesLayoutAcrossAlbedoNormalDepthChannels) {
+TEST_F(TextureAtlasToolchainTest, SharesLayoutAcrossAlbedoNormalChannels) {
   write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
   write_solid_png(images_dir / "chair_normal.png", 8, 8, 10, 20, 30, 255);
-  write_solid_png(images_dir / "chair_depth.png", 8, 8, 40, 40, 40, 255);
 
   std::vector<std::filesystem::path> outputs;
   std::string error;
   ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
 
   ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.normal.0.png"));
-  ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.depth.0.png"));
 
   std::ifstream manifest_file(output_dir / "atlas.atlas");
   std::string manifest_text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
@@ -206,7 +204,7 @@ TEST_F(TextureAtlasToolchainTest, SharesLayoutAcrossAlbedoNormalDepthChannels) {
   int y = chair->get_as<int32_t>("y"_key, -1);
   ASSERT_GE(page, 0);
 
-  // The albedo/normal/depth pages must agree on the packed rect: sample the
+  // The albedo/normal pages must agree on the packed rect: sample the
   // recorded (page, x, y) from each page image and confirm it matches the
   // corresponding solid source color.
   int w = 0, h = 0, comp = 0;
@@ -224,15 +222,35 @@ TEST_F(TextureAtlasToolchainTest, SharesLayoutAcrossAlbedoNormalDepthChannels) {
   EXPECT_EQ(normal[idx + 1], 20);
   EXPECT_EQ(normal[idx + 2], 30);
   stbi_image_free(normal);
+}
 
-  unsigned char* depth = stbi_load((output_dir / "atlas.depth.0.png").string().c_str(), &w, &h, &comp, 4);
-  ASSERT_NE(depth, nullptr);
-  EXPECT_EQ(depth[idx + 0], 40);
-  stbi_image_free(depth);
+TEST_F(TextureAtlasToolchainTest, DepthSourcesAreIgnored) {
+  // spec/28_unified_deferred_rendering: legacy *_depth sources still bake,
+  // but no depth pages or manifest channel are written.
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  write_solid_png(images_dir / "chair_depth.png", 8, 8, 40, 40, 40, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+  EXPECT_FALSE(std::filesystem::exists(output_dir / "atlas.depth.0.png"));
+  for (const auto& out : outputs)
+    EXPECT_EQ(out.filename().string().find(".depth."), std::string::npos) << out;
+
+  std::ifstream manifest_file(output_dir / "atlas.atlas");
+  std::string manifest_text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  auto manifest = extensions::from_json(manifest_text);
+  ASSERT_NE(manifest, nullptr);
+  auto* channels = manifest->findField<dynamic_ptr>("channels"_key);
+  ASSERT_NE(channels, nullptr);
+  EXPECT_EQ((*channels)->findField("depth"_key), nullptr);
+  auto* images = manifest->findField<dynamic_ptr>("images"_key);
+  ASSERT_NE(images, nullptr);
+  EXPECT_EQ((*images)->size(), 1u);
 }
 
 TEST_F(TextureAtlasToolchainTest, MismatchedChannelResolutionIsResampledNotRejected) {
-  // A normal/depth source doesn't need to be authored at its logical
+  // A normal source doesn't need to be authored at its logical
   // image's exact albedo resolution -- content authors realistically won't
   // always match pixel-for-pixel, so a mismatch is resampled to fit rather
   // than a toolchain error.

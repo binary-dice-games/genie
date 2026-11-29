@@ -89,8 +89,9 @@ deadlock; this was hit and reproduced during implementation before the fix.
   field or serialized — texture handles are per-session/per-renderer.
 - **`material_asset`** — `std::string image` (an atlas image reference,
   `"<atlas path>#<image name>"`, see "Texture atlases" below; resolves to
-  up to three textures — albedo always, normal/depth only if present, a
-  missing channel meaning a flat `(0,0,1)` normal / zero depth offset),
+  up to two textures — albedo always, normal only if present, a missing
+  normal meaning a flat `(0,0,1)` normal; depth maps were removed by
+  spec/28_unified_deferred_rendering),
   `color4 color` (tint, a single vector field — see `spec/02_math/DESIGN.md`'s
   note on adding a `color4` math type — not separate `r`/`g`/`b`/`a`
   fields), `std::string shader_name` (see "Material shaders"
@@ -155,7 +156,7 @@ torn down and re-`load()`ed when `set_image()` changes it) — it calls
 `asset_manager::load()` rather than `find()`, since an atlas may never have
 been referenced by anything else yet at the point a material needs it.
 `shader_textures`/`shader_params` (below) are unaffected — they still
-reference plain `texture_asset`s; only the fixed albedo/normal/depth path
+reference plain `texture_asset`s; only the fixed albedo/normal path
 goes through an atlas.
 
 ## Material shaders (`shader_asset`)
@@ -164,10 +165,9 @@ goes through an atlas.
 customizing the deferred geometry pass's fragment stage (the rendering side
 lives in [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md); this section covers
 only the asset/reflection side). Scope: **fragment stage only** — vertex
-shader, vertex layout, and the 3-color-target + depth-stencil output
-contract stay fixed and shared by every material. The forward render path
-is unaffected (texture + tint only) since `SDL_Renderer`'s classic 2D API
-has no programmable shader stage.
+shader, vertex layout, and the 2-color-target output contract (albedo,
+normal; no depth -- spec/28_unified_deferred_rendering/DESIGN.md section
+3.7) stay fixed and shared by every material.
 
 SDL3 GPU backend shaders ship as pre-compiled SPIR-V (authored offline via
 `glslc`, per-asset instead of baked into the binary); genie never invokes a
@@ -191,11 +191,11 @@ such materials with the built-in shader. (A GLSL ES 300 path for the former
   `PrimaryLightIntensity`, for which no material field is synthesized).
 - **`shader_texture_desc`** (`"ShaderTextureDesc"`): `"name"` only. Every
   declared texture slot is an *additional* sampler, appended after a
-  material's fixed `texture`/`normal_texture`/`depth_texture` (bindings
-  0-2, always sampled first) — see `spec/07_rendering/DESIGN.md` for why this
-  fixed-then-custom ordering matters on the web backend.
+  material image's fixed albedo/normal textures (bindings 0-1, always
+  sampled first) — `sdl3_gl` runs the built-in shader for every material,
+  so the fixed textures must keep their bindings.
 - **`shader_asset`** (`"ShaderAsset"`, parent `"Asset"`) —
-  `"fragment_spv_path"`/`"fragment_es300_path"` plus numeric-indexed
+  `"fragment_spv_path"` plus numeric-indexed
   `"params"`/`"textures"` arrays, in binding order. `load_contents()` parses
   a small JSON manifest via `bison::extensions::from_json()`, resolving each
   referenced sub-path relative to the manifest's own containing directory
@@ -207,7 +207,6 @@ Example manifest:
 ```json
 {
   "fragment_spv": "shaders/toon.frag.spv",
-  "fragment_es300": "shaders/toon.frag.es300.glsl",
   "params": [
     {"name": "rim_power", "component_count": 1, "default_value": [2.0], "usage": "Custom"},
     {"name": "light_pos", "component_count": 3, "default_value": [0,0,0], "usage": "PrimaryLightPosition"}
