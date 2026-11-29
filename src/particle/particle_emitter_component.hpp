@@ -151,6 +151,9 @@ class ParticleCurve : public bison::attribute {
  *    it.
  *  - `"collision_bounce"` (`float`, default `0.5`) -- restitution
  *    multiplier applied to a particle's reflected velocity on collision.
+ *  - `"emissive"` (`float`, default `0`) -- 0 = the particles are lit by
+ *    the scene's lights like any sprite, 1 = they show their own colour
+ *    unlit (spec/28_unified_deferred_rendering/DESIGN.md section 3.6).
  *
  * **Holds zero live particle state** -- no particle positions/velocities/
  * ages are stored here, the same "component is pure config, manager owns
@@ -249,6 +252,12 @@ class particle_emitter_component : public component {
   float collision_bounce() const {
     return cached_field_or<float>(*this, collision_bounce_field_, bison::key_t{"collision_bounce"}, 0.5f);
   }
+  /// @brief `"emissive"` clamped to [0, 1]; read once per emitter per frame
+  ///        by the geometry pass.
+  float emissive() const {
+    const float e = cached_field_or<float>(*this, emissive_field_, bison::key_t{"emissive"}, 0.0f);
+    return e < 0.0f ? 0.0f : (e > 1.0f ? 1.0f : e);
+  }
 
  private:
   std::shared_ptr<atlas_asset> resolved_atlas_;
@@ -270,6 +279,7 @@ class particle_emitter_component : public component {
   mutable bison::field* bounds_mode_field_ = nullptr;
   mutable bison::field* collide_with_geometry_field_ = nullptr;
   mutable bison::field* collision_bounce_field_ = nullptr;
+  mutable bison::field* emissive_field_ = nullptr;
 };
 
 /**

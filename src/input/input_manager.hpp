@@ -22,36 +22,6 @@
 
 namespace bdg::genie {
 
-/**
- * @brief One browser-reported touch's down/move/up/cancel state, as
- * ingested via `input_manager::ingest_web_touch_samples()`.
- *
- * A plain, wish-independent struct (not `wish::web_input_event` directly)
- * so `input_manager.hpp` stays buildable with `WISH_ENABLE_WEB=OFF` --
- * mirrors this file's existing "no SDL type visible outside
- * input_manager.cpp" isolation, extended to "no wish-web type visible
- * here either". The web renderer bridge (`genie::web_input_source`,
- * `src/render/web_input_source.hpp`) is what actually depends on
- * `wish::web_input_event`, translating into this type before calling in.
- */
-struct web_touch_event {
-  uint64_t touch_id = 0;
-  float x = 0.0f; ///< Normalized `[0, 1]`, canvas-relative (matches SDL's
-                  ///< own `SDL_Finger` convention -- see
-                  ///< input_gesture_recognizer.hpp's `touch_point`).
-  float y = 0.0f;
-  bool down = true; ///< `false` for an up/cancel event (the touch lifted).
-};
-
-/// @brief One accelerometer sample, as ingested via
-///        `input_manager::ingest_web_motion_sample()` -- same
-///        wish-independence rationale as `web_touch_event`.
-struct web_motion_sample {
-  float accel_x = 0.0f; ///< Meters/second^2, matching SDL3's
-  float accel_y = 0.0f; ///< `SDL_SENSOR_ACCEL` convention (and the
-  float accel_z = 0.0f; ///< browser's `DeviceMotionEvent.acceleration`).
-};
-
 class input_manager;
 using input_manager_ptr = std::shared_ptr<input_manager>;
 
@@ -111,21 +81,11 @@ using input_manager_ptr = std::shared_ptr<input_manager>;
  * them, so the sampled state is unchanged) naturally resolves to "nothing
  * changed" and emits nothing.
  *
- * **Keyboard/mouse/gamepad stay a safe no-op under web.** Under
- * `--renderer web_deferred`, no SDL events subsystem receives real input
- * (no window exists to receive it), so those controls simply sample as
- * false/zero -- mirrors `audio_manager`'s device-less degradation
- * (spec/10_audio/DESIGN.md's "Library: miniaudio" section). **Touch, gesture,
- * and accelerometer are the exception**: they work under both backends.
- * `sdl3_gpu` samples them directly from SDL3's own touch/sensor global-query
- * APIs (same principle as keyboard/mouse/gamepad above); `web_deferred` has no
- * such APIs, so `ingest_web_touch_samples()`/`ingest_web_motion_sample()` let
- * the renderer push browser-reported samples in instead (see those methods' doc
- * comments, and `genie::web_input_source` in `src/render/`, for the
- * renderer-side bridge). Either source ends up in the same `touch0`.."touch3"
- * bindable controls, `accel_x`/`accel_y`/`accel_z` controls, and gesture
- * recognizer (`input_gesture_recognizer.hpp`) -- `resolve_action()` and the
- * gesture recognizer never know which source a given tick's samples came from.
+ * **Touch, gesture and accelerometer** are sampled from SDL3's own
+ * touch/sensor global-query APIs, on desktop and in the browser build
+ * (spec/20_webassembly/DESIGN.md) alike, into the `touch0`.."touch3"
+ * bindable controls, the `accel_x`/`accel_y`/`accel_z` controls and the
+ * gesture recognizer (`input_gesture_recognizer.hpp`).
  */
 class input_manager : public bison::dynamic {
  public:
@@ -200,25 +160,6 @@ class input_manager : public bison::dynamic {
    */
   void tick();
 
-  /**
-   * @brief Feed browser-reported touch down/move/up/cancel samples into
-   *        this session's active-touch set, applied on the *next*
-   *        `tick()` call (see `resolve_and_emit()`'s ordering note on why
-   *        this can't write directly into `sample_real_sdl()`'s
-   *        clear-then-repopulate maps).
-   *
-   * A no-op on `sdl3`/`sdl3_gpu` (nothing calls this there -- touch is
-   * sampled directly from SDL instead). Safe to call with an empty vector.
-   * @param events  Zero or more touch events accumulated since the last
-   *                call, in arrival order.
-   */
-  void ingest_web_touch_samples(const std::vector<web_touch_event>& events);
-
-  /// @brief Feed one browser-reported accelerometer sample, applied on the
-  ///        next `tick()` call -- same ordering/no-op-on-SDL rationale as
-  ///        `ingest_web_touch_samples()`.
-  void ingest_web_motion_sample(const web_motion_sample& sample);
-
   /// @brief Test-only: set @p control's digital (key/button) state without
   ///        touching real SDL state. @p control is the same name a
   ///        binding's own `"control"` field uses (e.g. `"w"_key`,
@@ -234,8 +175,8 @@ class input_manager : public bison::dynamic {
   /**
    * @brief Test-only: replace the full set of active touch points (for
    *        gesture recognition and the `touch0`.."touch3" bindable
-   *        controls) without touching real SDL state or the web ingestion
-   *        buffers -- a snapshot, not an incremental event, so a test
+   *        controls) without touching real SDL state
+   *        -- a snapshot, not an incremental event, so a test
    *        calls this once per `debug_tick()` with the complete set of
    *        fingers currently "down".
    */

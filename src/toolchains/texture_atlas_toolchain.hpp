@@ -21,6 +21,9 @@ namespace bdg::genie::toolchains {
 ///        `Albedo` are the same channel spelled two ways in a source
 ///        filename (`chair_color.png`/`chair_albedo.png` both mean the same
 ///        thing) -- `parse_atlas_image_name()` normalizes both to `Albedo`.
+///        `Depth` is only recognized so legacy `*_depth` sources can be
+///        skipped: depth maps are no longer baked
+///        (spec/28_unified_deferred_rendering).
 enum class atlas_channel { Albedo, Normal, Depth };
 
 /// @brief One source filename, decoded per the naming convention
@@ -67,16 +70,16 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
 /**
  * @brief Packs every source image in a `.meta`-declared directory source
  *        into the smallest number of fixed-size pages, one page set per
- *        channel (albedo always; normal/depth only if any source image
- *        supplies them), all channels of one logical image sharing the same
- *        packed rect across their respective pages.
+ *        channel (albedo always; normal only if any source image supplies
+ *        it), both channels of one logical image sharing the same packed
+ *        rect across their respective pages. `*_depth` sources are skipped.
  *
  * Registered as `"texture_atlas"`. Expects an `"images"` source role naming
  * a directory (not a file -- see `asset_processor.cpp`'s directory-source
  * handling) of loose PNGs following `parse_atlas_image_name()`'s
  * convention, and reads an optional `"page_size"` field (`int32_t`, default
  * 4096) off the `.meta` document directly. Writes:
- *  - `<output_name>.albedo.<n>.png` / `.normal.<n>.png` / `.depth.<n>.png`
+ *  - `<output_name>.albedo.<n>.png` / `.normal.<n>.png`
  *    for each page `<n>` and each channel actually used anywhere in this
  *    atlas.
  *  - `<output_name>.thumbnails/<image name>.png` -- a small, standalone,

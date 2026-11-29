@@ -149,7 +149,7 @@ no real device is available.
 calls `gs.audio_manager->tick(sc)` once for every scene `scene_manager`
 currently has loaded, before any `Viewport` renders — genie's only real
 per-frame hook outside rendering itself. Ticking lives in `update_session()`
-rather than `render_viewport_forward()`/`render_viewport_deferred()`
+rather than `render_viewport_deferred()`
 specifically so a scene shown by more than one `Viewport` in the same frame
 is still only ticked once (see that function's doc comment). `event_manager`'s
 `"scene_will_render"`/`"scene_rendered"` channels

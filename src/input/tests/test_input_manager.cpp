@@ -470,45 +470,6 @@ TEST_F(InputManagerTest, AccelerometerControlsDriveAnAxis1DAction) {
   EXPECT_FLOAT_EQ(input->action_value("TiltForward"), 0.6f);
 }
 
-// ── web ingestion ────────────────────────────────────────────────────────
-
-TEST_F(InputManagerTest, IngestWebTouchSamplesDriveButtonControlOnRealTick) {
-  auto map = make_map("Player");
-  map->add_action(make_button_action("Touch0Down", bison::key_t{"touch0_down"}, {"on_touch0_down"_key}));
-  input->add_action_map(map);
-  input->enable_action_map("Player");
-
-  std::vector<genie::event> received;
-  events->subscribe("on_touch0_down"_key, [&](const genie::event& e) { received.push_back(e); });
-
-  input->ingest_web_touch_samples({{7, 0.2f, 0.3f, /*down=*/true}});
-  input->tick(); // a real tick -- exercises sample_real_sdl()'s web-merge path
-  ASSERT_EQ(received.size(), 1u);
-  EXPECT_TRUE((*received[0].params)["pressed"_key].as<bool>());
-
-  input->ingest_web_touch_samples({{7, 0.2f, 0.3f, /*down=*/false}});
-  input->tick();
-  ASSERT_EQ(received.size(), 2u);
-  EXPECT_FALSE((*received[1].params)["pressed"_key].as<bool>());
-}
-
-TEST_F(InputManagerTest, IngestWebMotionSampleDrivesAccelerometerControlOnRealTick) {
-  auto map = make_map("Player");
-  auto action = dynamic::instantiate<genie::input_action>("genie"_key, "InputAction"_key);
-  (*action)["name"_key] = "TiltForward";
-  (*action)["kind"_key] = "axis1d"_key;
-  (*action)["deadzone"_key] = 0.0f;
-  action->add_binding(bison::key_t{0U}, make_device_binding("accelerometer"_key, bison::key_t{"accel_x"}));
-  action->add_channel("on_tilt"_key);
-  map->add_action(action);
-  input->add_action_map(map);
-  input->enable_action_map("Player");
-
-  input->ingest_web_motion_sample({0.42f, -0.1f, 9.8f});
-  input->tick();
-  EXPECT_FLOAT_EQ(input->action_value("TiltForward"), 0.42f);
-}
-
 // ── gestures ─────────────────────────────────────────────────────────────
 
 TEST_F(InputManagerTest, TapGestureActionEmitsOnQuickShortTouch) {

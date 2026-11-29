@@ -131,8 +131,8 @@ def build():
     out = atlas_dir(ATLAS)
     clear_dir(out)
 
-    def save(c, name, mode="flat"):
-        c.save(out, name, outline=False, depth_mode=mode, depth_budget=0)
+    def save(c, name):
+        c.save(out, name, outline=False)
 
     save(blob(8, "flame", 0.8), "flame")
     save(blob(4, "flame", 0.95, soft=False), "ember")
@@ -156,6 +156,6 @@ def build():
     save(explosion(1), "explosion")
     save(fireball(0), "fireball")
     a = arrow()
-    a.save(out, "arrow", outline=True, depth_mode="flat", depth_budget=0)
-    seed().save(out, "seed", outline=True, depth_mode="flat", depth_budget=0)
+    a.save(out, "arrow", outline=True)
+    seed().save(out, "seed", outline=True)
     write_atlas_meta(ATLAS, page_size=1024)

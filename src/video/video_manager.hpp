@@ -54,7 +54,7 @@ using video_manager_ptr = std::shared_ptr<video_manager>;
  *
  * **Per-frame tick.** `tick()` is called once per loaded scene per frame,
  * from `update_session()` (`src/imgui/genie_ui_renderer.cpp`) -- before
- * `render_viewport_forward()`/`render_viewport_deferred()` draw anything
+ * `render_viewport_deferred()` draw anything
  * this frame, exactly like `animation_manager::tick()`, since a video's
  * current frame is read back the very same frame it's computed.
  *
@@ -113,10 +113,6 @@ class video_manager : public bison::dynamic {
     /// normal-map channel, sharing `width`/`height` with `rgba_pixels`
     /// (every channel_layout's grid cells are equal-sized).
     const std::uint8_t* normal_pixels = nullptr;
-    /// Non-null only when this track's `"channel_layout"` is
-    /// `"Grid2x2"_key` -- the decoded depth channel, sharing
-    /// `width`/`height` with `rgba_pixels`.
-    const std::uint8_t* depth_pixels = nullptr;
   };
 
   /// @brief The frame most recently selected by `tick()`'s AV-sync
@@ -130,7 +126,7 @@ class video_manager : public bison::dynamic {
   ///        "Texture atlases" section's `atlas_channel`) a cached GPU texture
   ///        handle feeds -- `cached_gpu_texture()`/`set_cached_gpu_texture()`'s
   ///        selector.
-  enum class texture_channel { Albedo, Normal, Depth };
+  enum class texture_channel { Albedo, Normal };
 
   /// @brief The renderer-created GPU texture handle previously cached for
   ///        @p object_id's track's @p channel via `set_cached_gpu_texture()`

@@ -43,7 +43,7 @@ constexpr int kSubStepCount = 4;
 constexpr int kMaxStepsPerTick = 5;
 
 // genie's world is Y-down, matching screen space (see
-// render_viewport_forward()'s to_screen() comment,
+// view_2d::to_screen() and spec/07_rendering/DESIGN.md's "Clip-space orientation",
 // src/imgui/genie_ui_renderer.cpp) -- the opposite of Box2D's own
 // b2DefaultWorldDef() gravity, {0, -10} (a Y-up assumption). Flip the sign
 // so a Dynamic body falls down the screen, not up through it.

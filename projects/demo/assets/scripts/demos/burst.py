@@ -28,7 +28,7 @@ class Burst(Behaviour):
             'image': 'textures/fx.atlas#spark', 'size': [6.0, 10.0], 'life': [0.4, 0.9],
             'spawn_rate': 400.0, 'max_particles': 120, 'initial_speed': [60.0, 160.0],
             'initial_direction_spread_degrees': 360.0,
-            'tint_curve': [0.0, 1.0, 0.9, 0.5, 1.0, 1.0, 1.0, 0.3, 0.1, 0.0]}})
+            'tint_curve': [0.0, 1.0, 0.9, 0.5, 1.0, 1.0, 1.0, 0.3, 0.1, 0.0], 'emissive': 1.0}})
         boom = genie.scene.spawn('Boom', at=at, components={
             'MeshComponent': {'width': 64.0, 'height': 64.0},
             'AnimatedMeshComponent': {'image': 'textures/fx.atlas#explosion', 'animation': 'burst',

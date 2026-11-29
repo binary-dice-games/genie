@@ -164,17 +164,8 @@ struct input_manager::impl {
   // browser Touch.identifier, neither of which is a small/stable number).
   std::array<std::optional<uint64_t>, input_controls::kMaxTouchSlots> touch_slot_ids;
 
-  // Persistent web-ingested state, applied by sample_real_sdl() after its
-  // own clear()+SDL-repopulate block -- see ingest_web_touch_samples()'s
-  // doc comment for why this can't just write into digital/analog
-  // directly. Empty/nullopt on sdl3, where nothing ever calls
-  // ingest_web_*().
-  std::unordered_map<uint64_t, touch_point> web_active_touches;
-  std::optional<web_motion_sample> pending_web_motion;
-
   // The full set of active touch points as of the most recent apply_
-  // touch_points() call (real SDL + web-ingested merged, or the debug-
-  // injected snapshot) -- gesture_recognizer's input, independent of the
+  // touch_points() call (real SDL, or the debug-injected snapshot) -- gesture_recognizer's input, independent of the
   // touch0..touch3 slot assignment above (gestures don't care which
   // bindable slot a finger landed in).
   std::vector<touch_point> current_touches;
@@ -233,14 +224,8 @@ struct input_manager::impl {
     return 0.0f;
   }
 
-  // Re-samples digital/analog from real SDL state, then applies whatever
-  // touch/accelerometer state the web renderer has ingested (see
-  // ingest_web_touch_samples()/ingest_web_motion_sample()'s doc comments)
-  // -- keyboard/mouse/gamepad stay all-false/all-zero if sdl_available is
-  // false, e.g. under --renderer web_deferred (see the class doc comment's
-  // "keyboard/mouse/gamepad stay a safe no-op"), but touch/gesture/
-  // accelerometer still work there via the web-ingested path below, which
-  // runs unconditionally.
+  // Re-samples digital/analog from real SDL state -- everything stays
+  // all-false/all-zero if sdl_available is false (no video subsystem).
   void sample_real_sdl() {
     digital.clear();
     analog.clear();
@@ -252,21 +237,7 @@ struct input_manager::impl {
       sample_accelerometer_from_sdl();
     }
 
-    // Merge in whatever the web renderer has ingested -- empty on sdl3,
-    // where nothing ever calls ingest_web_*(). Applied after the SDL
-    // sampling above (and after this function's own clear() at the top)
-    // so it can never be clobbered by either; harmless/additive when both
-    // happen to be populated, which shouldn't occur in practice (one
-    // renderer backend is active at a time).
-    for (const auto& [id, tp] : web_active_touches)
-      touches.push_back(tp);
     apply_touch_points(touches);
-
-    if (pending_web_motion) {
-      analog[key_t{"accel_x"}] = pending_web_motion->accel_x;
-      analog[key_t{"accel_y"}] = pending_web_motion->accel_y;
-      analog[key_t{"accel_z"}] = pending_web_motion->accel_z;
-    }
   }
 
   void sample_keyboard_mouse_gamepad() {
@@ -364,7 +335,7 @@ struct input_manager::impl {
     }
   }
 
-  // Shared tail for both the real-SDL and debug/web-ingestion paths:
+  // Shared tail for both the real-SDL and debug-injection paths:
   // assigns each touch in @p touches a stable touch0..touch3 slot (first-
   // seen-first-slot; a slot's id is released the tick its touch disappears
   // from @p touches), writes the resulting touchN_down/x/y controls, and
@@ -631,19 +602,6 @@ void input_manager::tick() {
   resolve_and_emit(/*use_real_sdl=*/true);
 }
 
-void input_manager::ingest_web_touch_samples(const std::vector<web_touch_event>& events) {
-  for (const web_touch_event& e : events) {
-    if (e.down)
-      impl_->web_active_touches[e.touch_id] = touch_point{e.touch_id, e.x, e.y};
-    else
-      impl_->web_active_touches.erase(e.touch_id);
-  }
-}
-
-void input_manager::ingest_web_motion_sample(const web_motion_sample& sample) {
-  impl_->pending_web_motion = sample;
-}
-
 void input_manager::debug_set_key_down(key_t control, bool down) {
   impl_->digital[control] = down;
 }
@@ -730,8 +688,8 @@ void input_manager::resolve_and_emit(bool use_real_sdl) {
           } else if (kind.id == "axis1d"_key.id) {
             payload["value"_key] = resolved.value;
           } else if (kind.id == "gesture"_key.id) {
-            // Every field is always present (mirrors web_input_event's own
-            // "flat, not a tagged union" convention) -- only the ones
+            // Every field is always present ("flat, not a tagged
+            // union") -- only the ones
             // documented for the bound gesture type are meaningful, see
             // gesture_result's doc comment. "gesture" names which type
             // fired, for a channel fed by more than one gesture-bound

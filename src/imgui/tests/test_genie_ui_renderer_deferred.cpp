@@ -1,15 +1,13 @@
 // MIT License © 2026 Binary Dice Games
 //
-// Deferred rendering path tests (spec/07_rendering/DESIGN.md's "Deferred
-// pipeline" section). Kept in a separate file with its own mock renderer
-// (mock_deferred_renderer), not an extension of test_genie_ui_renderer.cpp's
-// mock_scene_renderer -- the two render paths' test doubles are deliberately
-// decoupled so the existing forward suite needs zero changes.
+// Deferred pipeline tests (spec/07_rendering/DESIGN.md's "Deferred
+// pipeline" section): pass shapes, G-buffer inputs, lighting uniforms,
+// batching, material shaders and debug views. test_genie_ui_renderer.cpp
+// covers what the scene draws and the overlays, with the same
+// mock_deferred_renderer (mock_deferred_renderer.hpp).
 //
-// Only built when GENIE_ENABLE_SDL3_GPU is ON (src/imgui/tests/CMakeLists.txt):
-// without it, render_viewport_deferred() compiles to the same reserve-space
-// no-op every unsupported renderer already falls back to, so there is
-// nothing deferred-specific to assert.
+// Only built with a GPU backend compiled in (src/imgui/tests/CMakeLists.txt):
+// without one, render_viewport_deferred() is a reserve-space no-op.
 #include <gtest/gtest.h>
 
 #include "src/assets/atlas_asset.hpp"
@@ -18,7 +16,10 @@
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/particle/particle_emitter_component.hpp"
+#include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
@@ -59,18 +60,8 @@ namespace test = bdg::genie::test;
 
 namespace {
 
-// Mirrors genie_ui_renderer.cpp's anonymous-namespace `geometry_vertex`
-// layout byte-for-byte (not shared -- that struct is private to its
-// translation unit) so a captured draw's raw vertex bytes can be decoded.
-// Keep in sync if the production layout changes.
-struct captured_geometry_vertex {
-  float x, y;
-  float u, v, depth;
-  float emissive;
-  float depth_bias, depth_scale; // spec/27_sprite_sorting: depth-test mapping
-  /// @brief The depth-test value for a zero depth-texture offset.
-  float test_depth() const { return depth_bias + depth_scale * std::clamp(depth, 0.0f, 1.0f); }
-};
+using bdg::genie::test::captured_geometry_vertex;
+using bdg::genie::test::mock_deferred_renderer;
 
 // Mirrors genie_ui_renderer.cpp's `gpu_light_uniform`/`gpu_lighting_uniforms`
 // layout byte-for-byte. Keep in sync if the production layout changes.
@@ -84,153 +75,10 @@ struct captured_light {
 };
 struct captured_lighting_uniforms {
   float camera_x, camera_y, camera_zoom, _pad0;
-  float viewport_width, viewport_height, _pad1, _pad2;
+  float viewport_width, viewport_height, debug_view, _pad2;
   int32_t light_count;
   int32_t _pad2b[3];
   captured_light lights[16];
-};
-
-// Captures every begin_gpu_pass()/draw_gpu() call instead of requiring a
-// real GPU backend, mirroring test_genie_ui_renderer.cpp's mock_scene_renderer
-// for the forward path.
-class mock_deferred_renderer : public wish::imgui_renderer, public genie::deferred_capable_renderer {
- public:
-  struct draw_record {
-    int pass_index;
-    genie::gpu_pipeline_id pipeline;
-    std::vector<uint8_t> vertex_bytes;
-    int vertex_count;
-    std::vector<uint16_t> indices;
-    std::vector<ImTextureID> textures;
-    std::vector<uint8_t> uniform_bytes;
-  };
-
-  genie::gpu_target_group begin_gpu_pass(const genie::gpu_pass_desc& desc) override {
-    pass_descs.push_back(desc);
-    current_pass_ = static_cast<int>(pass_descs.size()) - 1;
-    return reinterpret_cast<genie::gpu_target_group>(
-        static_cast<uintptr_t>(pass_descs.size())); // 1-based, never null
-  }
-
-  void end_gpu_pass() override { current_pass_ = -1; }
-
-  genie::gpu_pipeline_id create_gpu_pipeline(const genie::gpu_pipeline_desc& desc) override {
-    std::string key;
-    key.append(desc.vertex_shader.bytecode.begin(), desc.vertex_shader.bytecode.end());
-    key.push_back('|');
-    key.append(desc.fragment_shader.bytecode.begin(), desc.fragment_shader.bytecode.end());
-    key += "|" + std::to_string(desc.vertex_stride) + "|" + std::to_string(desc.color_target_count);
-
-    auto it = pipeline_ids_by_key.find(key);
-    if (it != pipeline_ids_by_key.end())
-      return it->second;
-
-    auto id = reinterpret_cast<genie::gpu_pipeline_id>(static_cast<uintptr_t>(++next_pipeline_id));
-    pipeline_ids_by_key[key] = id;
-    pipeline_descs_by_id[id] = desc;
-    return id;
-  }
-
-  void draw_gpu(genie::gpu_pipeline_id pipeline, const void* vertex_data, int vertex_count,
-      const uint16_t* indices, int index_count, const std::vector<ImTextureID>& textures,
-      const void* uniform_data, size_t uniform_bytes) override {
-    draw_record rec;
-    rec.pass_index = current_pass_;
-    rec.pipeline = pipeline;
-    rec.vertex_count = vertex_count;
-    auto stride_it = pipeline_descs_by_id.find(pipeline);
-    ASSERT_NE(stride_it, pipeline_descs_by_id.end());
-    size_t stride = stride_it->second.vertex_stride;
-    auto* bytes = static_cast<const uint8_t*>(vertex_data);
-    rec.vertex_bytes.assign(bytes, bytes + stride * static_cast<size_t>(vertex_count));
-    rec.indices.assign(indices, indices + index_count);
-    rec.textures = textures;
-    if (uniform_data && uniform_bytes > 0) {
-      auto* ubytes = static_cast<const uint8_t*>(uniform_data);
-      rec.uniform_bytes.assign(ubytes, ubytes + uniform_bytes);
-    }
-    draws.push_back(std::move(rec));
-  }
-
-  ImTextureID gpu_target_texture(genie::gpu_target_group targets, int color_index) override {
-    return ImTextureID{(reinterpret_cast<uintptr_t>(targets) << 8) | static_cast<uintptr_t>(color_index)};
-  }
-
-  ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) override {
-    uint32_t key = (uint32_t(r) << 24) | (uint32_t(g) << 16) | (uint32_t(b) << 8) | uint32_t(a);
-    auto it = solid_textures.find(key);
-    if (it != solid_textures.end())
-      return it->second;
-    ImTextureID id{0x50000000u + key};
-    solid_textures[key] = id;
-    return id;
-  }
-
-  ImTextureID get_or_load_texture(const std::string& src, const std::filesystem::path&,
-      const std::unordered_map<std::string, uint32_t>*) override {
-    auto it = texture_ids.find(src);
-    if (it != texture_ids.end())
-      return it->second;
-    ImTextureID id{next_texture_id++};
-    texture_ids[src] = id;
-    return id;
-  }
-
-  // video_component's GPU texture primitive (spec/16_video/DESIGN.md's
-  // "Renderer integration" section) -- these tests don't exercise
-  // VideoComponent, but deferred_capable_renderer is pure-virtual, so this mock
-  // must implement every method regardless. A trivial fake handle/id (never
-  // touching a real GPU) is enough, mirroring create_solid_texture()'s
-  // identical fake-id approach just above.
-  genie::gpu_dynamic_texture create_dynamic_texture(int width, int height) override {
-    auto handle = reinterpret_cast<genie::gpu_dynamic_texture>(static_cast<uintptr_t>(++next_dynamic_texture_id_));
-    dynamic_texture_dims[handle] = {width, height};
-    return handle;
-  }
-  void update_dynamic_texture(genie::gpu_dynamic_texture tex, const uint8_t*) override {
-    ASSERT_TRUE(dynamic_texture_dims.count(tex));
-  }
-  ImTextureID dynamic_texture_handle(genie::gpu_dynamic_texture tex) override {
-    return ImTextureID{0x60000000u + static_cast<uint32_t>(reinterpret_cast<uintptr_t>(tex))};
-  }
-  void destroy_dynamic_texture(genie::gpu_dynamic_texture tex) override { dynamic_texture_dims.erase(tex); }
-
-  // Real, already-`Build()`'d font from the test's own ImGui context --
-  // same role as mock_scene_renderer's identical override in
-  // test_genie_ui_renderer.cpp, so render_text_overlay()'s AddText() call
-  // produces real glyph vertices under the deferred path too.
-  ImFont* get_or_load_font(const std::string&, float) override {
-    auto& fonts = ImGui::GetIO().Fonts->Fonts;
-    return fonts.empty() ? nullptr : fonts[0];
-  }
-
-  // Not overridden by the rest of this mock (deferred rendering never calls
-  // these), but needed for the parity test below, which exercises the SAME
-  // renderer instance under render_mode: Forward too -- mirrors
-  // mock_scene_renderer's implementation exactly; the offscreen target
-  // itself is discarded (flush_draw_list() is a no-op) since these tests
-  // only care that the shared text overlay pass ran, not mesh-quad output.
-  ImTextureID begin_render_target(int w, int h) override {
-    (void)w;
-    (void)h;
-    return ImTextureID{0xBEEF};
-  }
-  void end_render_target() override {}
-  void flush_draw_list(ImDrawList&, int, int) override {}
-
-  std::vector<genie::gpu_pass_desc> pass_descs;
-  std::vector<draw_record> draws;
-  std::unordered_map<std::string, ImTextureID> texture_ids;
-  uint64_t next_texture_id = 1;
-
- private:
-  int current_pass_ = -1;
-  std::unordered_map<std::string, genie::gpu_pipeline_id> pipeline_ids_by_key;
-  std::unordered_map<genie::gpu_pipeline_id, genie::gpu_pipeline_desc> pipeline_descs_by_id;
-  uint64_t next_pipeline_id = 0;
-  std::unordered_map<uint32_t, ImTextureID> solid_textures;
-  std::unordered_map<genie::gpu_dynamic_texture, std::pair<int, int>> dynamic_texture_dims;
-  uint64_t next_dynamic_texture_id_ = 0;
 };
 
 class RenderViewportDeferredTest : public ::testing::Test {
@@ -302,7 +150,7 @@ void wait_for_atlas_loaded(genie::context& gs, const std::string& path) {
 
 // Builds a scene with one layer: two objects sharing the same XY footprint
 // (10x10 mesh at world origin) but distinct pose depths, proving the
-// geometry pass carries each quad's own base depth -- plus one light-only
+// geometry pass draws them in depth order -- plus one light-only
 // object (no mesh) at a known position/color/intensity/range.
 void build_test_scene(genie::context& gs, const std::string& atlas_filter = "linear") {
   write_test_atlas(gs, "textures/test.atlas", "chair", atlas_filter);
@@ -466,13 +314,12 @@ std::shared_ptr<wish::ui_element> make_deferred_viewport(
   (*vp)["width"_key] = width;
   (*vp)["height"_key] = height;
   (*vp)["scene"_key] = scene;
-  (*vp)["render_mode"_key] = "Deferred"_key;
   return vp;
 }
 
 // Mirrors test_genie_ui_renderer.cpp's build_text_test_scene() -- a single
 // TextComponent object referencing a FontAsset, saved/reloaded as
-// "TextScene". Used by the forward/deferred parity test below.
+// "TextScene". Used by the text overlay test below.
 void build_text_test_scene(genie::context& gs) {
   gs.asset_manager->load("fonts/test.ttf", "FontAsset"_key);
 
@@ -495,12 +342,11 @@ void build_text_test_scene(genie::context& gs) {
   ASSERT_NE(gs.scene_manager->load("text_scene.bin", "TextScene"_key), nullptr);
 }
 
-std::shared_ptr<wish::ui_element> make_text_viewport(bison::key_t render_mode) {
+std::shared_ptr<wish::ui_element> make_text_viewport() {
   auto vp = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
   (*vp)["width"_key] = int32_t{200};
   (*vp)["height"_key] = int32_t{200};
   (*vp)["scene"_key] = std::string{"TextScene"};
-  (*vp)["render_mode"_key] = render_mode;
   return vp;
 }
 
@@ -508,7 +354,7 @@ std::shared_ptr<wish::ui_element> make_text_viewport(bison::key_t render_mode) {
 
 // ── Pass sequencing ───────────────────────────────────────────────────────────
 
-TEST_F(RenderViewportDeferredTest, GeometryPassUsesThreeColorTargetsPlusDepthThenLightingUsesOne) {
+TEST_F(RenderViewportDeferredTest, GeometryPassUsesTwoColorTargetsWithoutDepthThenLightingUsesOne) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -518,11 +364,42 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesThreeColorTargetsPlusDepthThe
   mock_deferred_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
+  // spec/28_unified_deferred_rendering section 3.2: albedo + normal, no
+  // depth attachment exists in gpu_pass_desc at all.
   ASSERT_EQ(renderer.pass_descs.size(), 2u);
-  EXPECT_EQ(renderer.pass_descs[0].color_count, 3);
-  EXPECT_TRUE(renderer.pass_descs[0].depth_stencil);
+  EXPECT_EQ(renderer.pass_descs[0].color_count, 2);
   EXPECT_EQ(renderer.pass_descs[1].color_count, 1);
-  EXPECT_FALSE(renderer.pass_descs[1].depth_stencil);
+  for (const auto& draw : renderer.draws) {
+    const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
+    ASSERT_NE(desc, nullptr);
+    EXPECT_EQ(desc->color_target_count, draw.pass_index == 0 ? 2 : 1);
+    EXPECT_EQ(desc->fragment_shader.sampler_count, 2u); // albedo, normal (both passes)
+  }
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, GeometryPipelineUsesCoverageBlend) {
+  // spec/28_unified_deferred_rendering section 3.3: with no depth test,
+  // translucent texels must blend into both G-buffer targets; the lighting
+  // pass does not blend.
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  bool saw_geometry = false;
+  for (const auto& draw : renderer.draws) {
+    const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
+    ASSERT_NE(desc, nullptr);
+    EXPECT_EQ(desc->blend_enabled, draw.pass_index == 0);
+    saw_geometry = saw_geometry || draw.pass_index == 0;
+  }
+  EXPECT_TRUE(saw_geometry);
 
   sa.stop();
 }
@@ -585,7 +462,10 @@ TEST_F(RenderViewportDeferredTest, DebugViewColorBufferCompositesGeometryPassAlb
   sa.stop();
 }
 
-TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNormalChannel) {
+TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferDecodesNormalsInTheLightingPass) {
+  // The normal target is packed (spec/28_unified_deferred_rendering section
+  // 3.2), so the "Normal Buffer" view is the lighting pass in its
+  // normal-decoding mode, composited like the lit result.
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -594,104 +474,65 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferCompositesGeometryPassNo
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
   gs->editor_manager->set_debug_view(genie::viewport_debug_view::normal_buffer);
-  ImTextureID expected_normal =
-      renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{1}), 1);
-  // See DebugViewNormalCompositesTheLightingPassResult above for why this
-  // check runs inside in_frame() rather than after it.
-  bool composited_normal = false;
+  ImTextureID expected_lit = renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{2}), 0);
+  bool composited_lit = false;
   in_frame([&] {
     genie::render_viewport(renderer, *vp, *gs);
-    composited_normal = window_draw_list_references_texture(expected_normal);
+    composited_lit = window_draw_list_references_texture(expected_lit);
   });
+  EXPECT_TRUE(composited_lit);
 
-  EXPECT_TRUE(composited_normal);
+  const mock_deferred_renderer::draw_record* lighting = nullptr;
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 1)
+      lighting = &draw;
+  ASSERT_NE(lighting, nullptr);
+  ASSERT_GE(lighting->uniform_bytes.size(), sizeof(captured_lighting_uniforms));
+  captured_lighting_uniforms u{};
+  std::memcpy(&u, lighting->uniform_bytes.data(), sizeof(u));
+  EXPECT_FLOAT_EQ(u.debug_view, 1.0f);
 
   sa.stop();
 }
 
-TEST_F(RenderViewportDeferredTest, DebugViewDepthBufferCompositesGeometryPassDepthChannel) {
+// ── Geometry vertex contents ──────────────────────────────────────────────────
+
+TEST_F(RenderViewportDeferredTest, GeometryVertexCarriesMaterialColorAndEmissive) {
+  // spec/28_unified_deferred_rendering section 3.2: the vertex carries the
+  // material colour as its tint and the material's emissive; overlap comes
+  // from draw order, so "Far" (pose depth 5) is drawn before "Near" (1).
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
-
-  auto vp = make_deferred_viewport();
-  mock_deferred_renderer renderer;
-  gs->editor_manager->set_debug_view(genie::viewport_debug_view::depth_buffer);
-  ImTextureID expected_depth = renderer.gpu_target_texture(reinterpret_cast<genie::gpu_target_group>(uintptr_t{1}), 2);
-  // See DebugViewNormalCompositesTheLightingPassResult above for why this
-  // check runs inside in_frame() rather than after it.
-  bool composited_depth = false;
-  in_frame([&] {
-    genie::render_viewport(renderer, *vp, *gs);
-    composited_depth = window_draw_list_references_texture(expected_depth);
-  });
-
-  EXPECT_TRUE(composited_depth);
-
-  sa.stop();
-}
-
-// ── Geometry pass depth ───────────────────────────────────────────────────────
-
-TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDepth) {
-  // This asserts the CPU-side half of the deferred pipeline's
-  // overlap-resolution mechanism: each quad's vertex data carries its own
-  // pose_component depth as the geometry shader's "base depth" input. The other
-  // half -- adding the depth_texture-sampled per-pixel offset and the resulting
-  // hardware depth test -- executes inside the real fragment shader, which this
-  // CPU-only mock cannot run; that half is verified by a manual `--renderer
-  // sdl3_gpu` run instead (spec/07_rendering/DESIGN.md's "Geometry pass"
-  // section).
-  test::session_host sa{std::make_unique<wish::null_renderer>()};
-  sa.start();
-  genie::context* gs = sa.ctx;
-  build_test_scene(*gs);
+  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+      gs->asset_manager->find("materials/test.mat", "MaterialAsset"_key));
+  ASSERT_NE(mat, nullptr);
+  mat->set_color(genie::color4{0.5f, 0.25f, 0.75f, 1.0f});
+  (*mat)["emissive"_key] = 0.4f;
 
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
-  // Both quads share the same fixed pipeline + atlas page textures, so the
-  // batching change (spec/07_rendering/DESIGN.md's "Draw-call batching"
-  // section) now accumulates them into one geometry_batch and submits a single
-  // draw_gpu() call carrying both quads' 8 vertices, rather than one call of 4
-  // vertices each -- extract every vertex from every geometry-pass draw instead
-  // of assuming exactly 4 per draw.
-  std::vector<float> depths;
-  for (const auto& draw : renderer.draws) {
-    if (draw.pass_index != 0)
-      continue; // geometry pass only
-    ASSERT_EQ(draw.vertex_bytes.size() % sizeof(captured_geometry_vertex), 0u);
-    size_t count = draw.vertex_bytes.size() / sizeof(captured_geometry_vertex);
-    std::vector<captured_geometry_vertex> verts(count);
-    std::memcpy(verts.data(), draw.vertex_bytes.data(), draw.vertex_bytes.size());
-    for (const auto& v : verts)
-      depths.push_back(v.depth);
+  auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+  ASSERT_EQ(quads.size(), 2u);
+  for (const auto& q : quads) {
+    const auto& v = q.v0;
+    EXPECT_FLOAT_EQ(v.r, 0.5f);
+    EXPECT_FLOAT_EQ(v.g, 0.25f);
+    EXPECT_FLOAT_EQ(v.b, 0.75f);
+    EXPECT_FLOAT_EQ(v.a, 1.0f);
+    EXPECT_FLOAT_EQ(v.emissive, 0.4f);
   }
-
-  // Two quads, 4 identical-depth vertices each -> depths {1,1,1,1,5,5,5,5} in
-  // some order.
-  ASSERT_EQ(depths.size(), 8u);
-  int near_count = 0, far_count = 0;
-  for (float d : depths) {
-    if (std::abs(d - 1.0f) < 0.01f)
-      ++near_count;
-    else if (std::abs(d - 5.0f) < 0.01f)
-      ++far_count;
-  }
-  EXPECT_EQ(near_count, 4);
-  EXPECT_EQ(far_count, 4);
 
   sa.stop();
 }
 
-TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTexturesIntoOneDrawCall) {
-  // The whole point of the batching change (spec/07_rendering/DESIGN.md's
-  // "Draw-call batching" section): build_test_scene()'s "Near" and "Far" quads
-  // share the same fixed pipeline and the same atlas page textures (both
-  // reference "textures/test.atlas#chair"), so they must collapse into a single
-  // draw_gpu() call instead of one each.
+TEST_F(RenderViewportDeferredTest, ConsecutiveSameStateQuadsShareOneRun) {
+  // build_test_scene()'s "Near" and "Far" quads share the fixed pipeline and
+  // the same atlas page ("textures/test.atlas#chair") and are consecutive in
+  // draw order, so they collapse into a single draw_gpu() call.
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -708,6 +549,255 @@ TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTex
   }
   EXPECT_EQ(geometry_draw_count, 1);
 
+  sa.stop();
+}
+
+namespace {
+
+/// @brief A YSort layer of three 10x10 sprites, back to front: "A" (atlas
+///        one) at y = 0, "B" (atlas two) at y = 10, "C" (atlas one) at y = 20.
+void build_interleaved_scene(genie::context& gs) {
+  write_test_atlas(gs, "textures/one.atlas", "chair");
+  write_test_atlas(gs, "textures/two.atlas", "chair");
+  for (const char* name : {"one", "two"}) {
+    auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+        gs.asset_manager->load(std::string("materials/") + name + ".mat", "MaterialAsset"_key));
+    ASSERT_NE(mat, nullptr);
+    mat->set_image(std::string("textures/") + name + ".atlas#chair", *gs.asset_manager);
+    wait_for_atlas_loaded(gs, std::string("textures/") + name + ".atlas");
+  }
+  auto make = [](const std::string& name, float y, const std::string& material) {
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(0.0f, y);
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 10.0f;
+    (*mesh)["height"_key] = 10.0f;
+    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+    matc->set_material_name(material);
+    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+    return obj;
+  };
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["sort_mode"_key] = "YSort"_key;
+  lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("A", 0.0f, "materials/one.mat"))});
+  lyr->add_object("B"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("B", 10.0f, "materials/two.mat"))});
+  lyr->add_object("C"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("C", 20.0f, "materials/one.mat"))});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("interleaved.bin", gs.resource_dir);
+  ASSERT_NE(gs.scene_manager->load("interleaved.bin", "DeferredTestScene"_key), nullptr);
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, GeometryRunsFollowSortOrder) {
+  // spec/28_unified_deferred_rendering section 3.1: A and C share a texture
+  // but B sits between them in draw order, so batching must not merge A and
+  // C -- three runs, submitted back to front.
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_interleaved_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  std::vector<const mock_deferred_renderer::draw_record*> geometry;
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 0)
+      geometry.push_back(&draw);
+  ASSERT_EQ(geometry.size(), 3u);
+  ASSERT_FALSE(geometry[0]->textures.empty());
+  EXPECT_EQ(geometry[0]->textures[0], geometry[2]->textures[0]);
+  EXPECT_NE(geometry[0]->textures[0], geometry[1]->textures[0]);
+  auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+  ASSERT_EQ(quads.size(), 3u);
+  EXPECT_LT(quads[0].center.y, quads[1].center.y);
+  EXPECT_LT(quads[1].center.y, quads[2].center.y);
+
+  sa.stop();
+}
+
+// ── Particles as geometry (spec/28_unified_deferred_rendering step 6) ───────
+
+namespace {
+
+/// @brief A YSort layer, back to front: sprite "Back" (atlas one) at y = -20,
+///        a particle emitter (atlas two, no mesh) at y = 0 whose particles
+///        fly along +X, and sprite "Front" (atlas one) at y = 20. Two
+///        debug_step()s spawn two particles of different ages.
+genie::scene_ptr build_particle_scene(genie::context& gs, float emissive = 0.0f) {
+  write_test_atlas(gs, "textures/one.atlas", "chair");
+  write_test_atlas(gs, "textures/two.atlas", "chair");
+  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+      gs.asset_manager->load("materials/one.mat", "MaterialAsset"_key));
+  mat->set_image("textures/one.atlas#chair", *gs.asset_manager);
+  wait_for_atlas_loaded(gs, "textures/one.atlas");
+  auto sprite = [](const std::string& name, float y) {
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(0.0f, y);
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 10.0f;
+    (*mesh)["height"_key] = 10.0f;
+    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+    matc->set_material_name("materials/one.mat");
+    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+    return obj;
+  };
+  auto emitter_obj = genie::object::create("Emitter");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  emitter_obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto emitter = dynamic::instantiate<genie::particle_emitter_component>("genie"_key, "ParticleEmitterComponent"_key);
+  (*emitter)["spawn_rate"_key] = 10.0f;
+  (*emitter)["emissive"_key] = emissive;
+  genie::vec2_field_view life((*emitter)["life"_key]);
+  life = genie::vec2{10.0f, 10.0f};
+  genie::vec2_field_view speed((*emitter)["initial_speed"_key]);
+  speed = genie::vec2{100.0f, 100.0f};
+  genie::vec2_field_view size((*emitter)["size"_key]);
+  size = genie::vec2{4.0f, 4.0f};
+  emitter->set_image("textures/two.atlas#chair", *gs.asset_manager);
+  wait_for_atlas_loaded(gs, "textures/two.atlas");
+  emitter_obj->set_component("ParticleEmitterComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(emitter)});
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["sort_mode"_key] = "YSort"_key;
+  lyr->add_object("Back"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite("Back", -20.0f))});
+  lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(emitter_obj)});
+  lyr->add_object("Front"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite("Front", 20.0f))});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("particles.bin", gs.resource_dir);
+  auto loaded = gs.scene_manager->load("particles.bin", "DeferredTestScene"_key);
+  if (loaded) {
+    gs.particle_manager->debug_step(*loaded, 0.1f);
+    gs.particle_manager->debug_step(*loaded, 0.1f);
+  }
+  return loaded;
+}
+
+/// @brief The atlas-two (particle) quads among @p quads, with their
+///        positions in submission order.
+std::vector<size_t> particle_quad_positions(
+    const std::vector<genie::test::captured_quad>& quads, ImTextureID particle_tex) {
+  std::vector<size_t> out;
+  for (size_t i = 0; i < quads.size(); ++i)
+    if (quads[i].albedo == particle_tex)
+      out.push_back(i);
+  return out;
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, ParticlesDrawRightAfterTheirEmitter) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+  ASSERT_GE(quads.size(), 4u);
+  const ImTextureID sprite_tex = quads.front().albedo;
+  const ImTextureID particle_tex = quads[1].albedo;
+  ASSERT_NE(sprite_tex, particle_tex);
+  // Back, then every particle, then Front.
+  EXPECT_NEAR(quads.front().center.y, 180.0f, 0.01f);
+  EXPECT_NEAR(quads.back().center.y, 220.0f, 0.01f);
+  EXPECT_EQ(quads.back().albedo, sprite_tex);
+  auto positions = particle_quad_positions(quads, particle_tex);
+  EXPECT_EQ(positions.size(), quads.size() - 2);
+  EXPECT_EQ(positions.front(), 1u);
+  EXPECT_EQ(positions.back(), quads.size() - 2);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ParticlesDrawOldestFirst) {
+  // Particles fly along +X, so an older one is further right; oldest first
+  // means x decreases in submission order (newer particles cover older).
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+  ASSERT_GE(quads.size(), 4u);
+  auto positions = particle_quad_positions(quads, quads[1].albedo);
+  ASSERT_GE(positions.size(), 2u);
+  for (size_t i = 1; i < positions.size(); ++i)
+    EXPECT_GE(quads[positions[i - 1]].center.x, quads[positions[i]].center.x);
+  EXPECT_GT(quads[positions.front()].center.x, quads[positions.back()].center.x);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ParticlesShareOneRunPerEmitter) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  std::vector<const mock_deferred_renderer::draw_record*> geometry;
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 0)
+      geometry.push_back(&draw);
+  // Back | all particles | Front.
+  ASSERT_EQ(geometry.size(), 3u);
+  EXPECT_GE(geometry[1]->vertex_count, 8);
+  EXPECT_EQ(geometry[0]->pipeline, geometry[1]->pipeline); // particles use the geometry pipeline
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, NoParticlePassIsOpened) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ASSERT_EQ(renderer.pass_descs.size(), 2u); // geometry + lighting only
+  for (const auto& draw : renderer.draws)
+    EXPECT_LE(draw.pass_index, 1);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ParticleEmissiveReachesVertex) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs, /*emissive=*/0.7f), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+  ASSERT_GE(quads.size(), 4u);
+  auto positions = particle_quad_positions(quads, quads[1].albedo);
+  ASSERT_FALSE(positions.empty());
+  for (size_t i : positions)
+    EXPECT_FLOAT_EQ(quads[i].v0.emissive, 0.7f);
+  EXPECT_FLOAT_EQ(quads.front().v0.emissive, 0.0f); // the sprites stay lit
   sa.stop();
 }
 
@@ -924,7 +1014,7 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureA
     if (draw.pass_index != 0)
       continue;
     ++geometry_draw_count;
-    if (draw.textures.size() == 3)
+    if (draw.textures.size() == 2)
       plain_draw = &draw;
     else
       shaded_draw = &draw;
@@ -933,23 +1023,23 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureA
   ASSERT_NE(plain_draw, nullptr);
   ASSERT_NE(shaded_draw, nullptr);
 
-  // "Plain" (no shader): the fixed pipeline/3-texture/no-uniform path,
+  // "Plain" (no shader): the fixed pipeline/2-texture/no-uniform path,
   // completely unaffected by this feature.
-  EXPECT_EQ(plain_draw->textures.size(), 3u);
+  EXPECT_EQ(plain_draw->textures.size(), 2u);
   EXPECT_TRUE(plain_draw->uniform_bytes.empty());
 
-  // "Shaded": fixed albedo/normal/depth first (bindings 0-2, same as
+  // "Shaded": fixed albedo/normal first (bindings 0-1, same as
   // "Plain"'s), then the shader's one declared Custom texture ("mask")
-  // appended at binding 3 -- never reordered (shader_texture_desc's doc
+  // appended at binding 2 -- never reordered (shader_texture_desc's doc
   // comment). "mask" is a plain texture_asset (shader-declared custom
   // texture slots are out of scope for the atlas refactor,
   // spec/07_rendering/DESIGN.md's "Draw-call batching" section), a genuinely
   // different resolved texture than the atlas page "Plain"/"Shaded" share as
   // their fixed albedo -- so it's asserted as present-and-distinct here, not
   // equal to the albedo id the way both once coincidentally were.
-  ASSERT_EQ(shaded_draw->textures.size(), 4u);
+  ASSERT_EQ(shaded_draw->textures.size(), 3u);
   EXPECT_EQ(shaded_draw->textures[0], plain_draw->textures[0]); // same atlas page as albedo
-  EXPECT_NE(shaded_draw->textures[3], shaded_draw->textures[0]); // "mask" is its own distinct texture
+  EXPECT_NE(shaded_draw->textures[2], shaded_draw->textures[0]); // "mask" is its own distinct texture
 
   // A different (real, content-hashed) pipeline than the shared built-in one.
   EXPECT_NE(shaded_draw->pipeline, plain_draw->pipeline);
@@ -969,7 +1059,7 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderPacksCustomParamValue
 
   const mock_deferred_renderer::draw_record* shaded_draw = nullptr;
   for (const auto& draw : renderer.draws) {
-    if (draw.pass_index == 0 && draw.textures.size() == 4)
+    if (draw.pass_index == 0 && draw.textures.size() == 3)
       shaded_draw = &draw;
   }
   ASSERT_NE(shaded_draw, nullptr);
@@ -1000,11 +1090,9 @@ TEST_F(RenderViewportDeferredTest, DeferredModeIsSafeNoOpWhenRendererLacksGpuPas
   sa.stop();
 }
 
-TEST_F(RenderViewportDeferredTest, ForwardModeIgnoresDeferredCapabilityEvenIfRendererHasIt) {
-  // A backend capable of deferred rendering must still behave exactly like
-  // any other renderer when render_viewport_forward() is called directly
-  // (e.g. a Forward-mode Viewport pointed at sdl3_gpu_renderer) -- it must
-  // never touch the gpu_* interface.
+TEST_F(RenderViewportDeferredTest, LegacyRenderModeFieldIsIgnored) {
+  // spec/28_unified_deferred_rendering: one pipeline; a layout still
+  // setting the removed "render_mode": "Forward" renders the same way.
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -1012,23 +1100,18 @@ TEST_F(RenderViewportDeferredTest, ForwardModeIgnoresDeferredCapabilityEvenIfRen
 
   auto vp = make_deferred_viewport();
   (*vp)["render_mode"_key] = "Forward"_key;
-  mock_deferred_renderer renderer; // begin_render_target()/flush_draw_list() not overridden -> base no-ops
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
-  EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
-  EXPECT_TRUE(renderer.pass_descs.empty());
-  EXPECT_TRUE(renderer.draws.empty());
+  ASSERT_GE(renderer.pass_descs.size(), 2u);
+  EXPECT_FALSE(renderer.draws.empty());
 
   sa.stop();
 }
 
-// ── Text overlay parity (spec/01_core_architecture/DESIGN.md) ───────────────
+// ── Text overlay ────────────────────────────────────────────────────────────
 
-// The structural proof that text rendering is NOT forward-only: the exact
-// same scene, rendered through the exact same renderer instance, produces
-// a text draw under both render_mode values -- because both dispatch paths
-// call the one shared render_text_overlay() implementation, not two
-// separately-maintained ones that could drift out of sync.
-TEST_F(RenderViewportDeferredTest, TextOverlayRendersUnderBothForwardAndDeferredRenderMode) {
+TEST_F(RenderViewportDeferredTest, TextOverlayRendersInDeferred) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -1036,27 +1119,16 @@ TEST_F(RenderViewportDeferredTest, TextOverlayRendersUnderBothForwardAndDeferred
 
   mock_deferred_renderer renderer;
 
-  int vtx_before = 0, vtx_forward = 0, vtx_deferred = 0;
-
-  // Both paths' composite (ImGui::ImageWithBg()) always adds exactly one
-  // quad (4 vertices) to the window draw list on its own, regardless of
-  // text -- assert strictly more than that baseline so this proves the
-  // text glyphs themselves drew under both modes, not just each composite.
-  auto vp_forward = make_text_viewport("Forward"_key);
+  // The composite (ImGui::ImageWithBg()) adds one quad (4 vertices) on its
+  // own; strictly more proves the text glyphs drew too.
+  int vtx_before = 0, vtx_after = 0;
+  auto vp = make_text_viewport();
   in_frame([&] {
     vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
-    genie::render_viewport(renderer, *vp_forward, *gs);
-    vtx_forward = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    genie::render_viewport(renderer, *vp, *gs);
+    vtx_after = ImGui::GetWindowDrawList()->VtxBuffer.Size;
   });
-  EXPECT_GT(vtx_forward - vtx_before, 4);
-
-  auto vp_deferred = make_text_viewport("Deferred"_key);
-  in_frame([&] {
-    vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
-    genie::render_viewport(renderer, *vp_deferred, *gs);
-    vtx_deferred = ImGui::GetWindowDrawList()->VtxBuffer.Size;
-  });
-  EXPECT_GT(vtx_deferred - vtx_before, 4);
+  EXPECT_GT(vtx_after - vtx_before, 4);
 
   sa.stop();
 }
@@ -1117,9 +1189,10 @@ TEST_F(RenderViewportDeferredTest, FarLayerGeometryVerticesUseLayerView) {
 
   // Two 10x10 quads at the origin, drawn at half size: 5 px of a 200 px
   // viewport -> clip x in [-0.025, 0.025].
-  auto verts = geometry_vertices(renderer);
-  ASSERT_EQ(verts.size(), 8u);
-  for (const auto& v : verts) {
+  auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+  ASSERT_EQ(quads.size(), 2u);
+  for (const auto& q : quads) {
+    const auto& v = q.v0;
     EXPECT_NEAR(std::abs(v.x), 0.025f, 1e-4f);
     EXPECT_NEAR(std::abs(v.y), 0.025f, 1e-4f);
   }
@@ -1173,7 +1246,7 @@ TEST_F(RenderViewportDeferredTest, LightOnScreenSpaceLayerFollowsTheCamera) {
   sa.stop();
 }
 
-// ── Per-layer depth slices and rank depth (spec/27_sprite_sorting step 7) ────
+// ── Layer order without a depth buffer (spec/28_unified_deferred_rendering) ──
 
 namespace {
 
@@ -1203,13 +1276,6 @@ void prepare_sorting_material(genie::context& gs) {
   wait_for_atlas_loaded(gs, "textures/test.atlas");
 }
 
-const captured_geometry_vertex* vertex_with_depth(const std::vector<captured_geometry_vertex>& verts, float depth) {
-  for (const auto& v : verts)
-    if (std::abs(v.depth - depth) < 1e-4f)
-      return &v;
-  return nullptr;
-}
-
 } // namespace
 
 TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
@@ -1217,14 +1283,14 @@ TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
   sa.start();
   genie::context* gs = sa.ctx;
   prepare_sorting_material(*gs);
-  // The back layer's quad has the *smaller* pose depth; before depth slices
-  // it would have won the depth test over the front layer's quad.
+  // The back layer's quad has the *smaller* pose depth; layer order still
+  // puts it behind: it is submitted first.
   auto back = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   (*back)["order"_key] = int32_t{0};
   back->add_object("Back"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(0.0f, 0.1f))});
   auto front = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   (*front)["order"_key] = int32_t{1};
-  front->add_object("Front"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(0.0f, 0.9f))});
+  front->add_object("Front"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(2.0f, 0.9f))});
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer("BackLayer"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(back)});
   sc->add_layer("FrontLayer"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(front)});
@@ -1235,48 +1301,9 @@ TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
   mock_deferred_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
-  auto verts = geometry_vertices(renderer);
-  const auto* back_v = vertex_with_depth(verts, 0.1f);
-  const auto* front_v = vertex_with_depth(verts, 0.9f);
-  ASSERT_NE(back_v, nullptr);
-  ASSERT_NE(front_v, nullptr);
-  EXPECT_GT(back_v->test_depth(), front_v->test_depth());
-  // The unmapped depth (what lighting reads) is untouched.
-  EXPECT_FLOAT_EQ(back_v->depth, 0.1f);
-  EXPECT_GT(back_v->depth_scale, 0.0f);
-  sa.stop();
-}
-
-TEST_F(RenderViewportDeferredTest, SortedLayerVerticesCarryRankDepth) {
-  test::session_host sa{std::make_unique<wish::null_renderer>()};
-  sa.start();
-  genie::context* gs = sa.ctx;
-  prepare_sorting_material(*gs);
-  // YSort: "Low" (y = 4) is in front of "High" (y = -4) although its pose
-  // depth says the opposite -- the same order Forward draws them in
-  // (RenderViewportTest.YSortLayerDrawsLowerSpriteLast).
-  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
-  (*lyr)["sort_mode"_key] = "YSort"_key;
-  lyr->add_object("Low"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(4.0f, 0.9f))});
-  lyr->add_object("High"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_sorting_quad(-4.0f, 0.1f))});
-  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
-  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
-  sc->save("ranks.bin", gs->resource_dir);
-  ASSERT_NE(gs->scene_manager->load("ranks.bin", "DeferredTestScene"_key), nullptr);
-
-  auto vp = make_deferred_viewport();
-  mock_deferred_renderer renderer;
-  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-
-  auto verts = geometry_vertices(renderer);
-  const auto* low = vertex_with_depth(verts, 0.9f);
-  const auto* high = vertex_with_depth(verts, 0.1f);
-  ASSERT_NE(low, nullptr);
-  ASSERT_NE(high, nullptr);
-  EXPECT_FLOAT_EQ(low->depth_scale, 0.0f); // flat rank depth
-  EXPECT_FLOAT_EQ(high->depth_scale, 0.0f);
-  EXPECT_LT(low->test_depth(), high->test_depth());
-  EXPECT_GT(low->test_depth(), 0.0f);
-  EXPECT_LT(high->test_depth(), genie::kMaxSliceDepth);
+  auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+  ASSERT_EQ(quads.size(), 2u);
+  EXPECT_NEAR(quads[0].center.y, 100.0f, 0.01f); // Back (y = 0) first
+  EXPECT_NEAR(quads[1].center.y, 102.0f, 0.01f); // then Front (y = 2)
   sa.stop();
 }

@@ -13,7 +13,6 @@ from characters import ACTIONS, DIRS, Pose, Style, humanoid, pose_for, save_huma
 from pixelkit import Canvas, atlas_dir, clear_dir, frame_name, value_noise, write_atlas_meta
 
 ATLAS = "enemies"
-WORLD_BUDGET = 0.10
 
 
 def _shadow(c, cx, cy, rx):
@@ -173,7 +172,7 @@ def build() -> None:
     clear_dir(out)
 
     def save(c, name):
-        c.save(out, name, depth_budget=WORLD_BUDGET)
+        c.save(out, name)
 
     simple = {"slime": (slime, {"idle": 6, "move": 8, "attack": 8, "hurt": 3, "death": 8}),
               "bat": (bat, {"fly": 6, "attack": 8, "hurt": 3, "death": 8}),

@@ -7,11 +7,10 @@ manager) **and** `genie::client` (`app/app_client.cpp`) over
 `memory_transport` -- to WebAssembly with Emscripten, so it runs entirely
 inside a browser tab with no native process behind it.
 
-This is a different thing from `web_deferred_renderer`
-(`spec/07_rendering/DESIGN.md`'s "`web_deferred_renderer`" section): there,
-a *native* genie server streams draw commands over a WebSocket to a thin
-JavaScript client. Here the engine itself runs in the browser; nothing is
-streamed.
+This replaced the former `web_deferred_renderer`, where a *native* genie
+server streamed draw commands over a WebSocket to a thin JavaScript client
+(removed by spec/28_unified_deferred_rendering). Here the engine itself
+runs in the browser; nothing is streamed.
 
 In scope: a `genie.html`/`.js`/`.wasm`/`.data` bundle built from the same
 sources as the native app, rendering through WebGL2, with input, audio and
@@ -253,8 +252,7 @@ The baked `resources/` tree is packaged with
 
 - **Input.** SDL3's Emscripten port delivers keyboard, mouse, touch and
   Gamepad API events, so `input_manager`'s SDL polling path works as on
-  desktop -- more than `web_deferred` offers today.
-  `src/render/web_input_source.hpp` is not used.
+  desktop.
 - **Audio.** miniaudio's Web Audio backend. Its JavaScript side only
   exists on the browser main thread, but `audio_manager` is created on an
   RMI worker, so `ma_engine_init()`/teardown are proxied to the main thread
@@ -275,7 +273,7 @@ The baked `resources/` tree is packaged with
 
 - `emcmake cmake -S . -B build-wasm` with a checked-in preset
   (`CMakePresets.json` `wasm` preset) holding the options below.
-- Options: `GENIE_ENABLE_SDL3_GPU=OFF`, `GENIE_ENABLE_WEB_DEFERRED=OFF`,
+- Options: `GENIE_ENABLE_SDL3_GPU=OFF`,
   `GENIE_ENABLE_VIDEO=OFF`, `GENIE_BUILD_SHARED=OFF`,
   `WISH_ENABLE_WEB=OFF`, `WISH_BUILD_SHARED=OFF`,
   `WISH_ENABLE_AUTOMATION=OFF` (initially).

@@ -22,11 +22,9 @@ namespace bdg::genie {
 /// @brief One active touch's position, in normalized `[0, 1]` window/canvas
 ///        coordinates -- matches SDL3's own `SDL_Finger` convention, so
 ///        `input_manager`'s SDL sampling path needs no pixel/window-size
-///        conversion; the web ingestion path normalizes by canvas size
-///        client-side instead (see input_manager.hpp's ingest methods).
+///        conversion.
 /// @a id  A stable identifier for one finger's whole down-move*-up
-///        lifetime (an SDL `SDL_FingerID`, or a browser `Touch.identifier`
-///        widened to 64 bits) -- never reused across slots this
+///        lifetime (an SDL `SDL_FingerID`) -- never reused across slots this
 ///        recognizer already assigned, unlike `input_manager`'s bindable
 ///        `touch0`.."touch3" slot indices, which are.
 struct touch_point {
@@ -71,7 +69,7 @@ struct gesture_result {
 
 /**
  * @brief Recognizes tap/long_press/pan/swipe/pinch/rotate gestures from a
- * per-tick list of active touch points -- pure logic, no SDL/web
+ * per-tick list of active touch points -- pure logic, no SDL
  * dependency (mirrors `input_controls.hpp`'s isolation), consumed by
  * `input_manager`'s `"gesture"`-kind action resolution.
  *

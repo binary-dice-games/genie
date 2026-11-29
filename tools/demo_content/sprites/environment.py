@@ -12,7 +12,6 @@ import numpy as np
 from pixelkit import Canvas, atlas_dir, clear_dir, frame_name, rng, value_noise, write_atlas_meta
 
 ATLAS = "environment"
-WORLD_BUDGET = 0.10
 
 
 def _shadow(c: Canvas, cx, cy, rx, ry=None):
@@ -300,8 +299,8 @@ def build() -> None:
     out = atlas_dir(ATLAS)
     clear_dir(out)
 
-    def save(c, name, mode="standing"):
-        c.save(out, name, depth_mode=mode, depth_budget=WORLD_BUDGET)
+    def save(c, name):
+        c.save(out, name)
 
     save(oak(0), "oak")
     save(oak(1), "oak-b")
@@ -327,17 +326,17 @@ def build() -> None:
     save(barrel(), "barrel")
     save(crate(), "crate")
     for f in (1, 2):
-        save(plate(f), frame_name("plate", "press", f), mode="flat")
+        save(plate(f), frame_name("plate", "press", f))
         save(lever(f), frame_name("lever", "pull", f))
-    save(plate(1), "plate", mode="flat")
+    save(plate(1), "plate")
     save(lever(1), "lever")
     save(crystal(), "crystal")
     save(brazier(), "brazier")
     save(torch_post(), "torch")
     save(campfire_logs(), "campfire")
     for f in range(4):
-        save(flame(f), frame_name("flame", "burn", f + 1), mode="flat")
-        save(flame(f, size=24, tall=1.2), frame_name("bonfire", "burn", f + 1), mode="flat")
+        save(flame(f), frame_name("flame", "burn", f + 1))
+        save(flame(f, size=24, tall=1.2), frame_name("bonfire", "burn", f + 1))
     # Standing props sort by their feet (spec/27_sprite_sorting); flat or
     # floating images (flowers, plate, door, flame, bonfire) keep the centre.
     write_atlas_meta(ATLAS, feet=STANDING)

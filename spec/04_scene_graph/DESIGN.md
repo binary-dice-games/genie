@@ -84,8 +84,8 @@ Layers render in `"order"`. Within a layer, `"sort_mode"` (`Depth` by
 default, `Index`, `YSort`, `Axis`) orders the objects, a top-level object
 and its subtree sorting as one group; `mesh_component`'s `"pivot"`/
 `"pivot_source"` place a quad around a pivot, usually its atlas image's
-feet. One shared implementation (`src/scene/sort_order.hpp`) serves Forward,
-Deferred and picking. See
+feet. One shared implementation (`src/scene/sort_order.hpp`) serves drawing
+(it is the only thing that decides overlap, spec 28) and picking. See
 [spec/27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md).
 
 ### Referencing assets from the scene tree

@@ -11,22 +11,17 @@ bevelled boxes, polygons, lines) each write, per pixel,
   profile;
 * a normal-map **strength** (stone/metal strong, cloth/foliage soft).
 
-:meth:`Canvas.save` then writes the three channels the ``texture_atlas``
-toolchain expects, ``<name>_color.png``, ``<name>_normal.png`` and
-``<name>_depth.png``:
+:meth:`Canvas.save` then writes the two channels the ``texture_atlas``
+toolchain expects, ``<name>_color.png`` and ``<name>_normal.png`` (depth
+maps were dropped with genie's depth buffer,
+spec/28_unified_deferred_rendering):
 
 * colour: the quantized palette colours, with a selective (ramp-darkened)
   1 px outline around opaque pixels when ``outline`` is set;
 * normal: ``n = normalize(-dh/dx, -dh/dy, 1 / strength)`` in image axes
   (+x right, +y DOWN, +z toward larger depth, where genie's lights sit),
   encoded ``rgb = n * 0.5 + 0.5``; transparent pixels get the flat normal --
-  the convention verified in DESIGN section 5.2;
-* depth: a per-pixel offset (8-bit, ``value / 255`` is added to the
-  object's base depth; larger = further back). ``depth_mode="standing"``
-  ramps from 0 at the sprite's base row (its feet) up to ``depth_budget`` at
-  the top row, so a character in front of the trunk also covers the canopy;
-  ``"relief"`` pushes low (un-raised) pixels back by up to the budget, for
-  ground and flat props; ``"flat"`` writes zeros.
+  the convention verified in DESIGN section 5.2.
 
 Everything is deterministic: randomness comes from :func:`rng` seeded by
 name, and PNGs are written without timestamps.
@@ -363,34 +358,13 @@ class Canvas:
         out[self.emit & (self.ramp >= 0), :3] = (128, 128, 255)
         return out
 
-    def depths(self, mode: str = "standing", budget: float = 0.10) -> np.ndarray:
-        """8-bit depth offsets (value / 255 is added to the base depth)."""
-        out = np.zeros((self.h, self.w, 4), dtype=np.uint8)
-        out[..., 3] = 255
-        if mode == "flat" or budget <= 0:
-            return out
-        if mode == "standing":
-            rows = np.arange(self.h)[:, None] * np.ones((1, self.w))
-            frac = np.clip((self.base_row - rows) / max(self.base_row, 1), 0, 1)
-            val = frac * budget
-        elif mode == "relief":
-            hmax = max(float(self.height.max()), 1e-6)
-            val = (1 - np.clip(self.height / hmax, 0, 1)) * budget
-        else:
-            raise ValueError(mode)
-        v = np.clip(np.round(val * 255), 0, 255).astype(np.uint8)
-        out[..., 0] = out[..., 1] = out[..., 2] = v
-        return out
-
-    def save(self, directory: str, name: str, outline: bool = True, depth_mode: str = "standing",
-             depth_budget: float = 0.10) -> None:
-        """Write ``<name>_color/_normal/_depth.png`` (``name`` may carry the
+    def save(self, directory: str, name: str, outline: bool = True) -> None:
+        """Write ``<name>_color/_normal.png`` (``name`` may carry the
         ``_<anim>_<frame>`` suffix *after* the channel, see :func:`frame_name`)."""
         os.makedirs(directory, exist_ok=True)
         base, suffix = split_frame_name(name)
         write_png(os.path.join(directory, f"{base}_color{suffix}.png"), self.colors(outline))
         write_png(os.path.join(directory, f"{base}_normal{suffix}.png"), self.normals(outline))
-        write_png(os.path.join(directory, f"{base}_depth{suffix}.png"), self.depths(depth_mode, depth_budget))
 
 
 # ── Naming ───────────────────────────────────────────────────────────────────

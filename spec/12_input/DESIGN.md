@@ -12,21 +12,12 @@ APIs (`SDL_GetKeyboardState()`, `SDL_GetMouseState()`, `SDL_GetGamepad*()`,
 dependency, since SDL3 is already a `genie_core` dependency (transitively
 via `wish_server`, directly via `sdl3_gpu_renderer`).
 
-**Keyboard/mouse/gamepad are scoped to `sdl3`/`sdl3_gpu`** — under
-`--renderer web_deferred` there is no SDL events subsystem receiving real
-input (no window exists to receive it), so those controls sample as
-false/zero (a safe no-op, not a crash). **Touch, gesture, and
-accelerometer work under both backends**: `web_deferred_renderer`
-(`src/render/`) decodes browser-reported touch/`devicemotion` samples from
-the wire protocol (`wish::draw_protocol`'s `touch_down`/`touch_move`/
-`touch_up`/`touch_cancel`/`motion` message kinds) and exposes them via the
-`genie::web_input_source` interface; `genie_ui_renderer.cpp`'s
-`input_manager->tick()` call sites bridge them in via
-`input_manager::ingest_web_touch_samples()`/`ingest_web_motion_sample()`
-before every tick, the same way `sdl3_gpu` samples SDL3's touch/sensor
-APIs directly. Either source ends up in the same bindable controls and
-gesture recognizer — `resolve_action()` and the recognizer never know
-which source a given tick's samples came from.
+**Every device family is sampled from SDL3**, on both of genie's
+backends (`sdl3_gpu`, `sdl3_gl`) and in the browser build, where SDL3's
+Emscripten port turns browser events into SDL state (see "Browser
+(WebAssembly) build" below). The former `web_deferred` backend's
+browser-sample bridge (`web_input_source`, `ingest_web_*()`) was removed
+with that backend (spec/28_unified_deferred_rendering/DESIGN.md).
 
 ## Data model (`input_action_map.hpp/.cpp`)
 
@@ -143,8 +134,7 @@ gesture-bound actions share a channel), `"x"`/`"y"` (tap, long_press),
 `"delta_x"`/`"delta_y"`/`"value_x"`/`"value_y"` (pan: this-tick delta,
 cumulative since start), `"direction"`/`"speed"` (swipe), `"scale"`/
 `"delta_scale"` (pinch), `"rotation"`/`"delta_rotation"` (rotate, radians).
-Every field is always present, mirroring `wish::web_input_event`'s own
-"flat, not a tagged union" convention — only the ones documented for the
+Every field is always present ("flat, not a tagged union") — only the ones documented for the
 actual bound gesture type are meaningful.
 
 ## Config format and loading (`input_config.hpp/.cpp`)
@@ -213,12 +203,6 @@ a button/axis does, so gesture results are reachable only through the
 event-driven path (`"channels"`), never `action_pressed()`/`action_value()`/
 `action_value2d()`.
 
-`ingest_web_touch_samples()`/`ingest_web_motion_sample()` are plain C++
-methods, not bison methods -- they're renderer-internal plumbing
-(`genie_ui_renderer.cpp`'s bridge calls them directly on the
-`input_manager_ptr` it already holds), not part of the app-facing action
-API `load_action_maps()` and friends expose.
-
 ## Runtime resolution algorithm
 
 **Sampling** (`tick()` only, never `debug_tick()`, below): `SDL_GetKeyboardState()`,
@@ -234,20 +218,7 @@ gamepad** and the **first `SDL_SENSOR_ACCEL` device** are sampled (no
 per-device `source_id`/local-multiplayer scoping, see "Known limitations"
 below).
 
-**Web ingestion runs after SDL sampling, every real `tick()`, regardless of
-`sdl_available`.** `sample_real_sdl()` clears `digital`/`analog` and
-repopulates them from SDL (a no-op under `web_deferred`, where no window
-ever receives real input), then unconditionally applies whatever
-`ingest_web_touch_samples()`/`ingest_web_motion_sample()` most recently
-staged into `impl`'s own persistent `web_active_touches`/
-`pending_web_motion` state — applying this *after* the clear (not writing
-into `digital`/`analog` directly from the ingest methods themselves) is
-what keeps a web-ingested touch from being wiped out by the very next
-tick's clear-and-resample. Touch samples from either source funnel through
-the same `apply_touch_points()` helper (slot assignment +
-`touchN_down`/`x`/`y` control writes + stashing the raw list for
-`gesture_recognizer::update()`), so resolution never needs to know which
-source populated them.
+
 
 **Resolution**, once per `tick()`/`debug_tick()`, over every enabled map's
 every action:
@@ -344,33 +315,6 @@ frame (e.g. calling `rigidbody_component::set_linear_velocity()` from an
 `"on_player_jump"` handler) needs that call to land before physics steps
 this same frame, not one frame late.
 
-**The web renderer → `input_manager` bridge** (`genie::web_input_source`,
-`src/render/web_input_source.hpp`): a small interface, mirroring
-`deferred_capable_renderer`'s own "genie-owned interface,
-`dynamic_cast` at the call site" pattern (see that file's doc comment).
-`web_deferred_renderer` implements it, decoding
-`wish::draw_protocol`'s `touch_down`/`touch_move`/`touch_up`/
-`touch_cancel`/`motion` message kinds in `begin_frame()`'s existing input
-switch into two small `bison::synchronized` buffers (not ImGui `io`
-events, unlike mouse/keyboard) and draining them via
-`poll_touch_samples()`/`poll_motion_sample()`. `sdl3_gpu_renderer` does
-*not* implement the interface (it feeds `input_manager` by sampling SDL3's
-own touch/sensor APIs directly instead), so `update_session()`'s
-`dynamic_cast<web_input_source*>(&r)` naturally no-ops there. `update_session()`
-runs this bridge immediately before `tick()`:
-```cpp
-if (auto* web_input = dynamic_cast<web_input_source*>(&r)) {
-  mgr.ingest_web_touch_samples(web_input->poll_touch_samples());
-  if (auto motion = web_input->poll_motion_sample())
-    mgr.ingest_web_motion_sample(*motion);
-}
-```
-`web_input_source`'s methods return genie's own plain `web_touch_event`/
-`web_motion_sample` (`input_manager.hpp`), not `wish::web_input_event` --
-the implementing renderer (which already depends on the wish type to
-decode the wire protocol) does that translation, so `input_manager.hpp`
-itself never needs `WISH_ENABLE_WEB`.
-
 ## Known limitations
 
 1. **No per-entity/local-multiplayer scoping** — `source_id` is always
@@ -381,10 +325,7 @@ itself never needs `WISH_ENABLE_WEB`.
 3. **No mouse relative/locked mode.** Mouse position/delta as a plain analog
    control is in scope; window-relative capture is not — no per-session
    manager currently has access to the renderer's `SDL_Window*` (owned by
-   the renderer, not session state). Keyboard/mouse/gamepad also remain a
-   no-op under `web_deferred` (unlike touch/gesture/accelerometer, which
-   this feature wired up) — no window ever receives real input there for
-   SDL to sample.
+   the renderer, not session state).
 4. **No diagonal-magnitude normalization for Axis2D** — a WASD diagonal
    press resolves to `(±1,±1)`, not a unit vector.
 5. **Cross-map action-name collisions**: the polling API's "first enabled
@@ -430,12 +371,7 @@ resolving independently, the polling API, disable/re-enable-while-held, an
 end-to-end `load_action_maps()` run against a real file, raw touch/
 accelerometer controls driving button/axis actions (via
 `debug_inject_touch_points()`/`debug_set_axis_value()`), a "gesture"-kind
-action resolved end-to-end through `debug_tick()`, and
-`ingest_web_touch_samples()`/`ingest_web_motion_sample()` round-tripping
-into resolved actions through a real `tick()` (the only tests in this file
-that don't use `debug_tick()`, since web ingestion is deliberately
-independent of `sdl_available` — see "Web ingestion runs after SDL
-sampling" above). `test_input_gesture_recognizer.cpp` covers the
+action resolved end-to-end through `debug_tick()`. `test_input_gesture_recognizer.cpp` covers the
 recognizer standalone (no `input_manager`, no SDL): tap/long_press timing
 thresholds, pan's started/performed/canceled lifecycle, swipe's four
 directions, pinch scale and rotate angle from synthetic two-finger
@@ -449,19 +385,12 @@ sequences, and a second finger aborting single-finger candidacy.
 - [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) — the Y-down world convention and
   the named-collection mutation pitfall shared by `input_action`/
   `input_action_map`'s `"bindings"`/`"actions"` fields.
-- [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) — `web_deferred_renderer`'s
-  frame lifecycle and `deferred_capable_renderer`'s "small genie-owned
-  interface" pattern, which `web_input_source` mirrors.
-- `wish`'s own `src/web/DESIGN.md` (sibling repo, `extern/wish/src/web/DESIGN.md`
-  in this checkout) — the wire protocol's `touch_down`/`touch_move`/
-  `touch_up`/`touch_cancel`/`motion` message kinds this feature added.
 
 ## Browser (WebAssembly) build
 
 The browser build (spec/20_webassembly/DESIGN.md) runs `sdl3_gl_renderer`
 on SDL3's Emscripten port, which turns the browser's keyboard, mouse, touch
 and Gamepad API events into ordinary SDL events. `input_manager`'s SDL
-polling path therefore works there as on desktop -- unlike `web_deferred`,
-where only touch/gesture/accelerometer reach it. Keyboard input needs the
+polling path therefore works there as on desktop. Keyboard input needs the
 canvas focused; the page shell focuses it on the first pointer press.
 

@@ -11,7 +11,6 @@ from pixelkit import Canvas, atlas_dir, clear_dir, frame_name, rng, value_noise,
 
 ATLAS = "terrain"
 T = 32  # tile size
-GROUND_BUDGET = 0.05  # depth band budget (DESIGN 5.3, "Ground")
 
 
 # ── Materials ────────────────────────────────────────────────────────────────
@@ -250,19 +249,15 @@ def build() -> None:
     for name in TILES:
         for variant in range(2 if name in ("grass", "dirt") else 1):
             t = tile(name, ox=variant * 97, oy=variant * 53)
-            t.save(out, f"tile-{name}{'-' + str(variant) if variant else ''}", outline=False,
-                   depth_mode="relief", depth_budget=GROUND_BUDGET)
+            t.save(out, f"tile-{name}{'-' + str(variant) if variant else ''}", outline=False)
     for base, overlay in PAIRS:
         for bits in range(1, 15):
-            transition(base, overlay, bits).save(out, f"edge-{base}-{overlay}-{bits:02d}", outline=False,
-                                                 depth_mode="relief", depth_budget=GROUND_BUDGET)
+            transition(base, overlay, bits).save(out, f"edge-{base}-{overlay}-{bits:02d}", outline=False)
     for kind in CHUNKS:
-        chunk(kind).save(out, f"chunk-{kind}", outline=False, depth_mode="relief", depth_budget=GROUND_BUDGET)
+        chunk(kind).save(out, f"chunk-{kind}", outline=False)
     for material in ("water", "lava"):
         for f in range(8):
-            tile(material, frame=f).save(out, frame_name(f"tile-{material}", "flow", f + 1), outline=False,
-                                         depth_mode="relief", depth_budget=GROUND_BUDGET)
+            tile(material, frame=f).save(out, frame_name(f"tile-{material}", "flow", f + 1), outline=False)
             tile(material, frame=f, size=128).save(out, frame_name(f"pool-{material}", "flow", f + 1),
-                                                   outline=False, depth_mode="relief",
-                                                   depth_budget=GROUND_BUDGET)
+                                                   outline=False)
     write_atlas_meta(ATLAS)

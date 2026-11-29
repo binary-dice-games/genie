@@ -10,6 +10,7 @@
 #include "src/events/event.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/audio_listener.hpp"
@@ -47,83 +48,29 @@ namespace test = bdg::genie::test;
 
 namespace {
 
-// A test seam: captures render_viewport()'s output instead of requiring a
-// real GPU backend (matches PLAN.md Step 12's "test seam/mock draw list"
-// note) -- reports offscreen render targets/textures as supported via fake
-// non-null handles, and records the ImDrawList flush_draw_list() submits so
-// a test can inspect exactly what AddImageQuad() calls were made.
-class mock_scene_renderer : public wish::imgui_renderer {
+using bdg::genie::test::captured_quad;
+
+// A test seam: records render_viewport()'s GPU passes instead of requiring a
+// real backend (mock_deferred_renderer.hpp) and decodes the geometry pass
+// back into Viewport-local screen-space quads, in submission order.
+class mock_scene_renderer : public bdg::genie::test::mock_deferred_renderer {
  public:
-  ImTextureID begin_render_target(int w, int h) override {
-    (void)w;
-    (void)h;
-    return ImTextureID{0xBEEF};
+  /// @brief True once a frame opened its geometry pass.
+  bool rendered() const { return !pass_descs.empty(); }
+  int target_w() const { return pass_descs.empty() ? 0 : pass_descs[0].width; }
+  int target_h() const { return pass_descs.empty() ? 0 : pass_descs[0].height; }
+  /// @brief Indices submitted by the geometry pass (6 per quad).
+  int geometry_index_count() const {
+    int n = 0;
+    for (const auto& d : draws)
+      if (d.pass_index == 0)
+        n += static_cast<int>(d.indices.size());
+    return n;
   }
-  void end_render_target() override {}
-
-  ImTextureID get_or_load_texture(const std::string& src, const std::filesystem::path&,
-      const std::unordered_map<std::string, uint32_t>*) override {
-    auto it = texture_ids.find(src);
-    if (it != texture_ids.end())
-      return it->second;
-    ImTextureID id{next_texture_id++};
-    texture_ids[src] = id;
-    return id;
+  std::vector<captured_quad> quads() const {
+    return bdg::genie::test::geometry_quads(*this, float(target_w()), float(target_h()));
   }
-
-  void flush_draw_list(ImDrawList& draw_list, int w, int h) override {
-    flushed = true;
-    flushed_w = w;
-    flushed_h = h;
-    vtx.assign(draw_list.VtxBuffer.Data, draw_list.VtxBuffer.Data + draw_list.VtxBuffer.Size);
-    idx_count = draw_list.IdxBuffer.Size;
-  }
-
-  // Returns a real, already-`Build()`'d font from the test's own ImGui
-  // context (RenderViewportTest::SetUp() builds the default atlas via
-  // GetTexDataAsRGBA32()) regardless of path/size, so render_text_overlay()'s
-  // ImDrawList::AddText() call produces real glyph vertices instead of
-  // dereferencing a dangling fake ImFont*.
-  ImFont* get_or_load_font(const std::string&, float) override {
-    auto& fonts = ImGui::GetIO().Fonts->Fonts;
-    return fonts.empty() ? nullptr : fonts[0];
-  }
-
-  std::unordered_map<std::string, ImTextureID> texture_ids;
-  uint64_t next_texture_id = 1;
-  bool flushed = false;
-  int flushed_w = 0;
-  int flushed_h = 0;
-  std::vector<ImDrawVert> vtx;
-  int idx_count = 0;
 };
-
-// One quad's 4 vertices, as consecutive entries in mock_scene_renderer::vtx
-// (ImDrawList::PrimQuadUV() always writes a quad's 4 verts back-to-back --
-// see imgui_draw.cpp).
-struct captured_quad {
-  ImVec2 center;
-  ImVec2 p1, p2, p3, p4;
-  ImVec2 uv1, uv3;
-  ImU32 col;
-};
-
-std::vector<captured_quad> group_into_quads(const std::vector<ImDrawVert>& vtx) {
-  std::vector<captured_quad> quads;
-  for (std::size_t i = 0; i + 3 < vtx.size(); i += 4) {
-    captured_quad q;
-    q.p1 = vtx[i].pos;
-    q.p2 = vtx[i + 1].pos;
-    q.p3 = vtx[i + 2].pos;
-    q.p4 = vtx[i + 3].pos;
-    q.uv1 = vtx[i].uv;
-    q.uv3 = vtx[i + 2].uv;
-    q.col = vtx[i].col;
-    q.center = ImVec2((q.p1.x + q.p3.x) * 0.5f, (q.p1.y + q.p3.y) * 0.5f);
-    quads.push_back(q);
-  }
-  return quads;
-}
 
 class RenderViewportTest : public ::testing::Test {
  protected:
@@ -189,7 +136,7 @@ std::string write_test_atlas(const genie::context& gs, const std::string& rel_pa
 // entirely) runs for real on asset_manager's background worker -- polls
 // until it settles so callers can rely on material_asset::resolved_atlas()
 // finding a fully-populated atlas_asset on the very next call, rather than
-// racing the very first render_viewport_forward()/_deferred() call after
+// racing the very first render_viewport() call after
 // build_test_scene().
 void wait_for_atlas_loaded(genie::context& gs, const std::string& path) {
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
@@ -367,11 +314,6 @@ std::shared_ptr<wish::ui_element> make_viewport(int32_t width = 200, int32_t hei
   (*vp)["camera_zoom"_key] = camera_zoom;
   (*vp)["gamma"_key] = gamma;
   (*vp)["scene"_key] = scene;
-  // This file exercises the forward pipeline specifically (its deferred
-  // counterpart is test_genie_ui_renderer_deferred.cpp) -- set explicitly
-  // now that "render_mode" defaults to "Deferred"_key
-  // (spec/18_architecture_migration/PLAN.md step 2).
-  (*vp)["render_mode"_key] = "Forward"_key;
   return vp;
 }
 
@@ -390,11 +332,11 @@ TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) 
 
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
-  ASSERT_TRUE(renderer.flushed);
-  EXPECT_EQ(renderer.flushed_w, 200);
-  EXPECT_EQ(renderer.flushed_h, 200);
-  ASSERT_EQ(renderer.idx_count, 12); // 6 indices/quad * 2 quads
-  auto quads = group_into_quads(renderer.vtx);
+  ASSERT_TRUE(renderer.rendered());
+  EXPECT_EQ(renderer.target_w(), 200);
+  EXPECT_EQ(renderer.target_h(), 200);
+  ASSERT_EQ(renderer.geometry_index_count(), 12); // 6 indices/quad * 2 quads
+  auto quads = renderer.quads();
   ASSERT_EQ(quads.size(), 2u);
 
   // width=200,height=200,camera at origin,zoom=1 -> screen = world + (100,100).
@@ -416,12 +358,11 @@ TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) 
       EXPECT_NEAR(q.uv1.y, 0.0f, 0.01f);
       EXPECT_NEAR(q.uv3.x, 1.0f, 0.01f);
       EXPECT_NEAR(q.uv3.y, 1.0f, 0.01f);
-      // Tint matches material_asset's r/g/b/a.
-      ImVec4 col = ImGui::ColorConvertU32ToFloat4(q.col);
-      EXPECT_NEAR(col.x, 0.5f, 0.01f);
-      EXPECT_NEAR(col.y, 0.25f, 0.01f);
-      EXPECT_NEAR(col.z, 0.75f, 0.01f);
-      EXPECT_NEAR(col.w, 1.0f, 0.01f);
+      // Tint matches material_asset's r/g/b/a (the geometry vertex colour).
+      EXPECT_NEAR(q.v0.r, 0.5f, 0.01f);
+      EXPECT_NEAR(q.v0.g, 0.25f, 0.01f);
+      EXPECT_NEAR(q.v0.b, 0.75f, 0.01f);
+      EXPECT_NEAR(q.v0.a, 1.0f, 0.01f);
     } else if (std::abs(q.center.x - expected_center_b.x) < 0.01f &&
                std::abs(q.center.y - expected_center_b.y) < 0.01f) {
       found_b = true;
@@ -487,7 +428,7 @@ std::vector<float> drawn_center_ys(
   mock_scene_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, gs); });
   std::vector<float> ys;
-  for (const auto& q : group_into_quads(renderer.vtx))
+  for (const auto& q : renderer.quads())
     ys.push_back(q.center.y);
   return ys;
 }
@@ -516,7 +457,7 @@ TEST_F(RenderViewportTest, DepthLayerOrderUnchanged) {
 
 namespace {
 
-/// @brief Window draw-list vertices added by one Forward render of the
+/// @brief Window draw-list vertices added by one render of the
 ///        sorting scene with "Low" selected.
 int selection_overlay_vertices(
     genie::context& gs, const std::function<void(const std::function<void()>&)>& in_frame) {
@@ -620,30 +561,6 @@ TEST_F(RenderViewportTest, WireframeDebugViewDrawsExtraOverlayGeometryOnTheWindo
   sa.stop();
 }
 
-TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRenderMode) {
-  // Forward has no G-buffer to show -- editor_manager::viewport_debug_view's
-  // doc comment documents color_buffer/normal_buffer/depth_buffer as a
-  // no-op degrade to "normal" here, the same safe-degrade contract
-  // "render_mode" itself already has for a non-deferred-capable renderer.
-  // Proven by re-running DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates'
-  // own assertions with color_buffer selected: the forward quads must still
-  // draw exactly as if debug view were "normal".
-  test::session_host sa{std::make_unique<wish::null_renderer>()};
-  sa.start();
-  genie::context* gs = sa.ctx;
-  build_test_scene(*gs);
-  gs->editor_manager->set_debug_view(genie::viewport_debug_view::color_buffer);
-
-  auto vp = make_viewport();
-  mock_scene_renderer renderer;
-  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-
-  ASSERT_TRUE(renderer.flushed);
-  ASSERT_EQ(renderer.idx_count, 12); // 6 indices/quad * 2 quads, same as the "normal" debug view.
-
-  sa.stop();
-}
-
 // ── Audio: update_session() actually drives audio_manager::tick() ────────────
 //
 // Complements src/audio/tests/test_audio_manager.cpp (which calls tick()
@@ -654,7 +571,7 @@ TEST_F(RenderViewportTest, GBufferDebugViewsDegradeToNormalDrawUnderForwardRende
 // produce two different engine-reported positions. update_session() -- not
 // render_viewport() -- is what ticks managers now (see that function's doc
 // comment): manager ticking was moved out of
-// render_viewport_forward()/render_viewport_deferred() so a scene shown by more
+// render_viewport_deferred() so a scene shown by more
 // than one Viewport in the same frame is still only simulated once (the bug
 // this whole call-site move fixes).
 
@@ -695,7 +612,7 @@ TEST_F(RenderViewportTest, UpdateSessionDrivesAudioManagerTickAndPushesPositionU
 // ── The manager-duplication fix itself: render_viewport() never ticks ────────
 //
 // Direct regression test for the reported bug: previously, ticking managers
-// inside render_viewport_forward()/render_viewport_deferred() meant a scene
+// inside render_viewport_deferred() meant a scene
 // shown by more than one Viewport was simulated once per Viewport per frame.
 // Proves the fix two ways: (1) render_viewport() alone, called repeatedly,
 // never advances audio state (nothing ticks without an update_session() call
@@ -773,7 +690,7 @@ TEST_F(RenderViewportTest, EmptySceneFieldReservesSpaceWithoutThrowing) {
   auto vp = make_viewport(200, 200, 0, 0, 1.0f, 1.0f, /*scene=*/"");
   mock_scene_renderer renderer;
   EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
-  EXPECT_FALSE(renderer.flushed);
+  EXPECT_FALSE(renderer.rendered());
 
   sa.stop();
 }
@@ -786,7 +703,7 @@ TEST_F(RenderViewportTest, UnknownSceneNameIsSafeNoOp) {
   auto vp = make_viewport(200, 200, 0, 0, 1.0f, 1.0f, "NoSuchScene");
   mock_scene_renderer renderer;
   EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
-  EXPECT_FALSE(renderer.flushed);
+  EXPECT_FALSE(renderer.rendered());
 
   sa.stop();
 }
@@ -800,23 +717,21 @@ TEST_F(RenderViewportTest, NonPositiveSizeIsSafeNoOp) {
   auto vp = make_viewport(0, 0);
   mock_scene_renderer renderer;
   EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
-  EXPECT_FALSE(renderer.flushed);
+  EXPECT_FALSE(renderer.rendered());
 
   sa.stop();
 }
 
-// A renderer with no offscreen-render-target support (the real headless
-// imgui_renderer base -- the no-op stub spec/07_rendering/DESIGN.md's
-// "Forward pipeline" section describes) must degrade to the reserve-space
-// no-op, never throw.
-TEST_F(RenderViewportTest, RendererWithoutOffscreenSupportIsSafeNoOp) {
+// A renderer that doesn't implement deferred_capable_renderer (the headless
+// imgui_renderer base) must degrade to the reserve-space no-op, never throw.
+TEST_F(RenderViewportTest, RendererWithoutDeferredSupportIsSafeNoOp) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
 
   auto vp = make_viewport();
-  wish::imgui_renderer renderer; // base class: begin_render_target() returns null
+  wish::imgui_renderer renderer; // base class: not deferred-capable
   EXPECT_NO_THROW(in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }));
 
   sa.stop();
@@ -944,9 +859,9 @@ TEST_F(RenderViewportTest, NegativeSizeFillsTheWindowContentRegion) {
     avail = ImGui::GetContentRegionAvail();
     genie::render_viewport(renderer, *vp, *gs);
   });
-  ASSERT_TRUE(renderer.flushed);
-  EXPECT_EQ(renderer.flushed_w, static_cast<int>(avail.x));
-  EXPECT_EQ(renderer.flushed_h, static_cast<int>(avail.y));
+  ASSERT_TRUE(renderer.rendered());
+  EXPECT_EQ(renderer.target_w(), static_cast<int>(avail.x));
+  EXPECT_EQ(renderer.target_h(), static_cast<int>(avail.y));
   EXPECT_EQ((*vp)["__view_width"_key].as<int32_t>(), static_cast<int32_t>(avail.x));
   EXPECT_EQ((*vp)["__view_height"_key].as<int32_t>(), static_cast<int32_t>(avail.y));
   sa.stop();
@@ -989,7 +904,7 @@ TEST_F(RenderViewportTest, FarLayerQuadMovesHalfAsFarWhenCameraMoves) {
   auto vp = make_viewport();
   mock_scene_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-  auto quads = group_into_quads(renderer.vtx);
+  auto quads = renderer.quads();
   const captured_quad* b = quad_near(quads, 130.0f, 100.0f);
   ASSERT_NE(b, nullptr);
   EXPECT_NEAR(b->p3.x - b->p1.x, 5.0f, 0.01f);
@@ -999,7 +914,7 @@ TEST_F(RenderViewportTest, FarLayerQuadMovesHalfAsFarWhenCameraMoves) {
   auto moved = make_viewport(200, 200, 20.0f, 0.0f);
   mock_scene_renderer renderer2;
   in_frame([&] { genie::render_viewport(renderer2, *moved, *gs); });
-  EXPECT_NE(quad_near(group_into_quads(renderer2.vtx), 90.0f, 100.0f), nullptr);
+  EXPECT_NE(quad_near(renderer2.quads(), 90.0f, 100.0f), nullptr);
 
   sa.stop();
 }
@@ -1014,7 +929,7 @@ TEST_F(RenderViewportTest, NearLayerQuadIsDrawnTwiceAsLarge) {
   auto vp = make_viewport();
   mock_scene_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-  auto quads = group_into_quads(renderer.vtx);
+  auto quads = renderer.quads();
   const captured_quad* a = quad_near(quads, 100.0f, 100.0f);
   ASSERT_NE(a, nullptr);
   EXPECT_NEAR(a->p1.x, 90.0f, 0.01f);
@@ -1033,7 +948,7 @@ TEST_F(RenderViewportTest, ScreenSpaceLayerIgnoresCameraPosition) {
   auto vp = make_viewport(200, 200, 400.0f, -300.0f);
   mock_scene_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-  auto quads = group_into_quads(renderer.vtx);
+  auto quads = renderer.quads();
   EXPECT_NE(quad_near(quads, 100.0f, 100.0f), nullptr);
   EXPECT_NE(quad_near(quads, 160.0f, 100.0f), nullptr);
 
@@ -1052,7 +967,7 @@ TEST_F(RenderViewportTest, FarLayerCullsWithItsOwnVisibleRect) {
   auto vp = make_viewport(200, 200, -120.0f, 0.0f);
   mock_scene_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-  auto quads = group_into_quads(renderer.vtx);
+  auto quads = renderer.quads();
   EXPECT_EQ(quads.size(), 2u);
   EXPECT_NE(quad_near(quads, 160.0f, 100.0f), nullptr); // A: 100 + 120 * 0.5
   EXPECT_NE(quad_near(quads, 190.0f, 100.0f), nullptr); // B: 100 + 180 * 0.5

@@ -2,8 +2,7 @@
 /**
  * @file sort_order.hpp
  * @brief genie::sort_cells() and friends -- the one draw order of a
- *        layer's objects, shared by Forward drawing, Deferred rank depth
- *        and picking (spec/27_sprite_sorting/DESIGN.md sections 3-5, 7.1).
+ *        layer's objects, shared by drawing and picking (spec/27_sprite_sorting/DESIGN.md sections 3-5, 7.1).
  */
 #pragma once
 
@@ -34,18 +33,9 @@ struct sort_key {
   auto operator<=>(const sort_key&) const = default;
 };
 
-/// @brief Where one sorted cell sits: its group's rank among the visible
-///        groups, and its object's rank among the group's visible objects.
-struct sort_rank {
-  int32_t group = 0;
-  int32_t group_count = 0;
-  int32_t item = 0;
-  int32_t item_count = 0;
-};
-
 /// @brief Cell index of an emitter object's extra cell in `sort_cells()`:
 ///        the renderer adds one `{emitter_object, kEmitterCell}` cell per
-///        particle emitter of a sorted layer, which sorts right after that
+///        particle emitter of a layer, which sorts right after that
 ///        object's own mesh cells, and draws the emitter's particles at its
 ///        place (spec/27_sprite_sorting/DESIGN.md section 6.4).
 inline constexpr uint16_t kEmitterCell = 0xFFFF;
@@ -72,44 +62,12 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index);
  *        children; siblings by `"sibling_order"`, then key -- the
  *        Hierarchy window's order), then cell index.
  *
- * A no-op for `sort_mode::Depth`, whose callers keep their own per-quad
- * depth sort. The result is independent of the input order.
- *
- * @param rank_out  Optional: resized to `cells.size()` and filled, per
- *                  sorted cell, with its `sort_rank`.
+ * A `sort_mode::Depth` layer instead orders each object by its own pose
+ * `"depth"`, larger (further back) first, ties by object id then cell
+ * index. The result is independent of the input order, and it is the
+ * only thing that decides overlap: the renderer draws in this order with
+ * no depth test (spec/28_unified_deferred_rendering/DESIGN.md).
  */
-void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, std::vector<sort_rank>* rank_out = nullptr);
-
-/**
- * @brief The layer-local Deferred rank depth of a sorted item (DESIGN
- *        section 6.3), in `(0, 1)` with 0 nearest: one slot per visible
- *        group, the front-most group nearest, and the objects of a group
- *        stepping slightly nearer in draw order. Strictly decreasing in
- *        draw order; map it into the layer's `depth_slice` before use.
- */
-float rank_depth(const sort_rank& rank);
-
-/// @brief One visible layer's share of the Deferred depth range (DESIGN
-///        section 6.3). Layer depths in `[0, 1]` map into
-///        `[near_depth, near_depth + size]`.
-struct depth_slice {
-  float near_depth = 0.0f;
-  float size = 1.0f;
-  /// @brief @p d clamped to `[0, 1]` and mapped into this slice.
-  float map(float d) const;
-};
-
-/// @brief Largest depth any slice reaches: just below the depth buffer's
-///        clear value 1, so the farthest layer still passes a less-than
-///        test against an empty pixel.
-inline constexpr float kMaxSliceDepth = 0.999f;
-
-/**
- * @brief The depth slice of visible layer @p layer_index (0 = drawn first,
- *        furthest back) of @p layer_count: disjoint slices of
- *        `[0, kMaxSliceDepth]`, later layers nearer, so a front layer's
- *        pixel always wins the depth test against a back layer's.
- */
-depth_slice layer_depth_slice(int32_t layer_index, int32_t layer_count);
+void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells);
 
 } // namespace bdg::genie

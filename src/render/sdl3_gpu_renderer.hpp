@@ -168,7 +168,6 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
     int width = 0;
     int height = 0;
     std::vector<SDL_GPUTexture*> color_textures;
-    SDL_GPUTexture* depth_texture = nullptr;
   };
   struct compiled_pipeline {
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
@@ -216,12 +215,12 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   SDL_GPUCommandBuffer* cmd_ = nullptr;
   SDL_GPURenderPass* current_render_pass_ = nullptr;
 
-  // Keyed by a content hash of (width, height, color_count, depth_stencil)
+  // Keyed by a content hash of (width, height, color_count)
   // so repeated begin_gpu_pass() calls with the same shape reuse the same
   // textures across frames (recreated only on an actual size/shape
   // change), mirroring sdl3_renderer's single-target recreate-on-resize
   // behavior, generalized to N named groups (genie only ever uses two:
-  // the 3-target-plus-depth G-buffer and the 1-target lit result).
+  // the 2-target G-buffer and the 1-target lit result).
   std::unordered_map<uint64_t, target_group_state> target_groups_;
 
   std::unordered_map<uint64_t, compiled_pipeline> pipeline_cache_;

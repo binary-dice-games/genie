@@ -23,7 +23,5 @@ const std::vector<uint8_t>& geometry_vert_spv();
 const std::vector<uint8_t>& geometry_frag_spv();
 const std::vector<uint8_t>& lighting_vert_spv();
 const std::vector<uint8_t>& lighting_frag_spv();
-const std::vector<uint8_t>& particle_vert_spv();
-const std::vector<uint8_t>& particle_frag_spv();
 
 } // namespace bdg::genie

@@ -111,7 +111,7 @@ helper. `asset_manager::load()`'s background task now holds `write_lock()`
 for the whole `load_contents()` call and the `"state"` flip
 (`src/assets/asset_manager.cpp`). `shader_asset`'s field accessors
 (`param_count()`/`param_at()`/`texture_count()`/`texture_at()`/
-`fragment_spv()`/`fragment_es300_source()`) and `material_asset`'s
+`fragment_spv()`) and `material_asset`'s
 (`set_shader_name()`/`resolved_shader()`/`set_image()`/`resolved_atlas()`/
 `image_name()`/`atlas_path()`/`rebuild_shader_bindings()`, plus a new
 `set_color()` replacing a raw field write in `app/main.cpp`) now take
@@ -141,13 +141,13 @@ repro this section used to document — it is far more direct for this class
 of bug and does not require driving the UI at all:
 
 ```sh
-cmake -S . -B build -DWISH_ENABLE_AUTOMATION=ON -DWISH_ENABLE_WEB=ON \
-    -DWISH_ENABLE_SDL3=ON -DGENIE_ENABLE_SDL3_GPU=OFF -DGENIE_ENABLE_SDL3_GL=OFF \
-    -DGENIE_ENABLE_WEB_DEFERRED=ON -DCMAKE_BUILD_TYPE=Debug \
+cmake -S . -B build -DWISH_ENABLE_AUTOMATION=ON \
+    -DWISH_ENABLE_SDL3=ON -DGENIE_ENABLE_SDL3_GPU=OFF -DGENIE_ENABLE_SDL3_GL=ON \
+    -DCMAKE_BUILD_TYPE=Debug \
     -DCMAKE_CXX_FLAGS="-fsanitize=thread -g -O1" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
 cmake --build build --target genie
-SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
-  TSAN_OPTIONS="halt_on_error=0" ./build/app/genie --renderer web_deferred --web_port 8099
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \
+  TSAN_OPTIONS="halt_on_error=0" ./build/app/genie --renderer sdl3_gl
 ```
 
 Before the fix, this crashed inside `ImGui::TableNextRow` within seconds of
@@ -155,24 +155,11 @@ startup, with no interaction needed (`build_dock_container()`'s dockspace
 element and `hierarchy_window`'s `Table` both relying on the same shared
 "children" default was enough on its own). After the fix, the same build
 runs cleanly through startup and through a scripted burst of Hierarchy-window
-row clicks (driving raw `INPUT`/`QUERY_TREE` WebSocket messages per
-`src/automation/DESIGN.md` — Playwright/`AutomationClient` was unreliable
-against this renderer's large per-frame payload in earlier attempts, as
-previously noted here) with zero ThreadSanitizer warnings beyond one
+row clicks (driven through the since-removed `web_deferred` backend's
+automation at the time) with zero ThreadSanitizer warnings beyond one
 pre-existing, unrelated race in `miniaudio`'s zero-silence buffer
 (`extern/miniaudio/miniaudio.h`, audio device callback thread vs.
 `audio_manager` construction — not investigated as part of this issue).
 
 `genie_editor_hierarchy_window_tests` and `genie_assets_tests` both pass
 (25 and 48 tests respectively) under the same ThreadSanitizer build.
-
-## `web_deferred`: page main thread starves browser automation
-
-Under `--renderer web_deferred`'s per-frame load, the page's main thread
-rarely yields in headless Chromium. Any `page.evaluate()` then stalls,
-including `wish.automation.AutomationClient`'s `ready` wait and its
-`get_tree()`. Python Playwright (1.63) was also seen to stall on *every* call
-(even `wait_for_timeout()`) once the stream starts. Node Playwright's
-`page.screenshot()` keeps working, which is why
-`tests/web/web_deferred_lighting.test.mjs` is a Node test that only
-screenshots. Not investigated further.

@@ -83,7 +83,7 @@ struct asset_manager_fixture : public ::testing::Test {
   }
 
   // Writes a shader_asset JSON manifest (plus whichever of a dummy
-  // fragment_spv/fragment_es300 sibling file @p with_spv/@p with_es300
+  // fragment_spv/legacy fragment_es300 sibling file @p with_spv/@p with_es300
   // request -- content doesn't matter, shader_asset::load_contents() just
   // checks the file is non-empty) under @p dir, and returns the manifest's
   // own sandboxed path (what gets passed to manager->load()). @p params_json/
@@ -269,7 +269,7 @@ TEST_F(asset_manager_fixture, FontAssetGetsItsOwnCollectionSeparateFromTextureAs
 
 // ── shader_asset load ────────────────────────────────────────────────────────
 
-TEST_F(asset_manager_fixture, ShaderAssetLoadsSpvAndEs300AndParsesParamsAndTextures) {
+TEST_F(asset_manager_fixture, ShaderAssetLoadsSpvAndParsesParamsAndTextures) {
   auto path = write_shader_manifest("shaders/a", /*with_spv=*/true, /*with_es300=*/true,
       R"({"name": "tint", "component_count": 3, "default_value": [1, 2, 3], "usage": "Custom"},)"
       R"({"name": "light_pos", "component_count": 3, "usage": "PrimaryLightPosition"})",
@@ -283,7 +283,6 @@ TEST_F(asset_manager_fixture, ShaderAssetLoadsSpvAndEs300AndParsesParamsAndTextu
   auto* shader = dynamic_cast<genie::shader_asset*>(settled.get());
   ASSERT_NE(shader, nullptr);
   EXPECT_FALSE(shader->fragment_spv().empty());
-  EXPECT_FALSE(shader->fragment_es300_source().empty());
 
   ASSERT_EQ(shader->param_count(), 2u);
   auto* tint = shader->param_at(0);
@@ -307,18 +306,16 @@ TEST_F(asset_manager_fixture, ShaderAssetLoadsSpvAndEs300AndParsesParamsAndTextu
   EXPECT_EQ(mask->get_as<std::string>("name"_key, ""), "mask_tex");
 }
 
-TEST_F(asset_manager_fixture, ShaderAssetWithOnlyEs300SourceHasEmptySpv) {
+TEST_F(asset_manager_fixture, ShaderAssetWithOnlyLegacyEs300SourceFails) {
+  // The GLSL ES 3.00 stage only fed the removed web renderer
+  // (spec/28_unified_deferred_rendering): without SPIR-V nothing can run it.
   auto path = write_shader_manifest("shaders/web_only", /*with_spv=*/false, /*with_es300=*/true);
 
   manager->load(path, kShaderAsset);
   auto settled = wait_until_settled(path, std::chrono::seconds(5), kShaderAsset);
 
   ASSERT_NE(settled, nullptr);
-  EXPECT_EQ(state_of(settled).id, "loaded"_key.id);
-  auto* shader = dynamic_cast<genie::shader_asset*>(settled.get());
-  ASSERT_NE(shader, nullptr);
-  EXPECT_TRUE(shader->fragment_spv().empty());
-  EXPECT_FALSE(shader->fragment_es300_source().empty());
+  EXPECT_EQ(state_of(settled).id, "failed"_key.id);
 }
 
 TEST_F(asset_manager_fixture, ShaderAssetFailsWhenNeitherStageProvided) {

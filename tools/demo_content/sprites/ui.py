@@ -1,6 +1,6 @@
 """UI atlas: 9-slice panels, buttons, hearts, icons, cursor and the title
 logo (spec/26_genie_app_and_demos DESIGN.md 5.4). UI art is flat (flat
-normals, zero depth) and meant for emissive materials."""
+normals) and meant for emissive materials."""
 
 from pixelkit import Canvas, atlas_dir, clear_dir, frame_name, write_atlas_meta
 import items
@@ -58,7 +58,7 @@ def build():
 
     def save(c, name):
         c.emit[c.ramp >= 0] = True
-        c.save(out, name, outline=True, depth_mode="flat", depth_budget=0)
+        c.save(out, name, outline=True)
 
     save(panel(48, 48), "panel")
     save(panel(96, 48, "wood", fill=0.6, border=0.35, corner=4), "dialog")

@@ -1,6 +1,7 @@
 """The magic portal clip (spec/26_genie_app_and_demos DESIGN.md 5.6): a
 4 s loop in video_component's "Grid2x2" packed layout -- top-left colour,
-top-right alpha mask, bottom-left normal map, bottom-right depth -- with a
+top-right alpha mask, bottom-left normal map, bottom-right unused (black;
+it held depth before spec/28_unified_deferred_rendering) -- with a
 hum audio track, encoded by the ffmpeg CLI (developer-time only)."""
 
 import math
@@ -69,7 +70,7 @@ def build():
         img[:CELL, :CELL] = rgba[..., :3]
         img[:CELL, CELL:] = rgba[..., 3:4]                      # mask (grayscale)
         img[CELL:, :CELL] = c.normals(outline=False)[..., :3]
-        img[CELL:, CELL:] = c.depths("relief", 0.05)[..., :3]
+        # Bottom-right cell unused (zeros): genie no longer reads depth.
         proc.stdin.write(img.tobytes())
     proc.stdin.close()
     if proc.wait() != 0:

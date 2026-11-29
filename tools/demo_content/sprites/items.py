@@ -83,7 +83,7 @@ def build():
     clear_dir(out)
 
     def save(c, name):
-        c.save(out, name, depth_mode="flat", depth_budget=0)
+        c.save(out, name)
 
     save(heart(1.0), "heart")
     save(heart(0.5), "heart-half")
