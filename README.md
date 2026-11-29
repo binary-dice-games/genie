@@ -369,6 +369,15 @@ the sprites at their emitter's sort position (`"emissive"` for glowing
 ones). See
 [spec/28_unified_deferred_rendering/DESIGN.md](spec/28_unified_deferred_rendering/DESIGN.md).
 
+Iteration 35 adds **tilemaps** (Tiled-style): a `.tileset` asset on an
+atlas groups tiles into terrains (random variants, automatic corner
+transitions) and multi-tile stamps (a house sliced by the atlas toolchain),
+with typed per-tile properties and `None`/`Full`/ramp collision; a
+`TilemapComponent` draws orthogonal, isometric or hex maps, feeds physics
+and navigation, and is painted in the editor's Scene view. See
+[docs/tilemaps.md](docs/tilemaps.md) and
+[spec/29_tilemaps/DESIGN.md](spec/29_tilemaps/DESIGN.md).
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.
@@ -419,6 +428,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
 | [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |
 | [docs/prefabs.md](docs/prefabs.md) | Prefabs: linked, overridable object templates (editor, scripts, RMI, MCP, file format). |
+| [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/demo_content.md](docs/demo_content.md) | The demo project's generated asset pack: conventions, regenerating, adding sprites. |
 | [docs/known-issues.md](docs/known-issues.md) | Confirmed but unresolved bugs, with reproduction notes. |

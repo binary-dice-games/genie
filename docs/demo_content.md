@@ -25,11 +25,19 @@ video out: its bytes depend on the local ffmpeg build. After regenerating,
 
 Review sheets: `python3 tools/demo_content/contact_sheet.py <atlas> out.png`.
 
+Tilesets are written by a separate script, after baking (it reads which
+house slices the `tiles` atlas kept):
+`python3 tools/demo_content/tilesets.py`. The tilemap scenes are built by
+`tools/demo_content/scenes/tilemap*.py` like the other scenes; their
+builder raises if a painted cell has no transition tile or a stamp ends
+up broken.
+
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `assets/textures/<atlas>/` + `<atlas>.meta` | Source PNGs per atlas: `terrain`, `environment`, `characters`, `enemies`, `fx`, `items`, `ui` (`filter: nearest`, `padding: 2`). |
+| `assets/textures/<atlas>/` + `<atlas>.meta` | Source PNGs per atlas: `terrain`, `environment`, `characters`, `enemies`, `fx`, `items`, `ui`, `tiles` (`filter: nearest`, `padding: 2`). `tiles` holds the tilemap art: a 128×128 house sliced into 32×32 stamp pieces, props, side-view ramps, and 64×32 isometric and 32×28 hex terrain sets with every corner transition. |
+| `assets/tilesets/` | `terrain`, `village`, `ramps`, `iso` and `hex` tilesets ([tilemaps.md](tilemaps.md)), copied as-is by the bake. |
 | `assets/fonts/` | `GenieSpritePx.ttf` (pixel font, 10 px per em: use multiples of 10), Karla, Cousine. |
 | `assets/audio/sfx/`, `loops/`, `music/` | WAV, 22.05 kHz 16-bit; SFX and loops mono, music stereo. |
 | `assets/video/portal.mp4` | 4 s portal loop in the `Grid2x2` layout (colour, mask, normal; the fourth cell is unused). |
@@ -44,6 +52,10 @@ Review sheets: `python3 tools/demo_content/contact_sheet.py <atlas> out.png`.
 - **Names.** `<base>_<channel>[_<anim>_<frame>]` where `<anim>` is one
   token `<action>-<direction>` (`hero_color_walk-down_03.png`); frames count
   from 01. Every animated base also has a still image `<base>` for previews.
+  Transition tiles are `edge-<a>-<b>-NN` (`iso-`/`hex-` sets likewise),
+  where bit *i* of `NN` marks corner *i* as `<b>` (top-left 1, top-right 2,
+  bottom-right 4, bottom-left 8; hexagons clockwise from the top), the
+  pattern the Tileset panel's "Fill from Names" reads.
   Directions are drawn explicitly (down/up/left/right); never mirror a
   sprite at runtime -- its normal map would light the wrong side.
 - **Normals** (verified against the lighting shader): image axes, +x right,

@@ -470,7 +470,7 @@ screenshots of the four scenes on `sdl3_gl` and `sdl3_gpu`
 borders, an intact house, correct iso/hex overlap; the platformer ball
 reaches the bottom of the ramp.
 
-## Step 18: Documentation and wrap-up
+## Step 18: Documentation and wrap-up [done, deviated: the `wasm` preset was not built (no Emscripten SDK in the implementation environment); spec 21's dock diagram was also brought in line with the code (Game tab, split ratios); `build_all.py` lists the tilemap scenes]
 
 **Goal:** every affected document describes the implemented behavior.
 
@@ -494,6 +494,10 @@ reaches the bottom of the ramp.
 **Tests:** none beyond the full suite and `wasm` preset build.
 
 ## Completion Criteria
+
+Status: all met on the native build (full suite passing, both SDL3
+backends screenshotted) except the `wasm` preset build and the tilemap
+scene in the browser, which are still to be verified.
 
 - All new and existing tests pass on the native build; the `wasm` preset
   builds and the tilemap demo scene renders there.

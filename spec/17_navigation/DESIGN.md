@@ -216,6 +216,16 @@ runtime-live**: changing `"cost_multiplier"` (or moving/resizing the
 object) at runtime has no effect until the next `bake()`, since terrain
 cost is authored/derived data, not a dynamic obstacle.
 
+## Tilemaps
+
+`bake()` also rasterizes every tilemap's solid tiles (the polygons
+`tilemap_chunk_collision()` builds for physics; nav is top-down, so a ramp
+blocks like a wall) as static blockers, multiplies cell costs by each
+tile's `nav_cost` property, and grows the auto-derived bake bounds by the
+tiles' extent. Baked like `NavTerrainComponent`: repainting at run time
+needs a re-bake. `set_asset_manager()` lets the bake resolve tilesets. See
+[spec/29_tilemaps/DESIGN.md](../29_tilemaps/DESIGN.md) section 5.3.
+
 ## `NavMeshEditorWindow`
 
 Implemented in `src/editor/nav_mesh_editor_window.hpp/.cpp` as this

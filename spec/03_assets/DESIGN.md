@@ -130,6 +130,14 @@ deadlock; this was hit and reproduced during implementation before the fix.
   read-only `revision` (content hash). The parsed object subtree is a
   mutex-guarded C++ member, never a field. See
   [../24_prefabs/DESIGN.md](../24_prefabs/DESIGN.md).
+- **`tileset_asset`** (`"TilesetAsset"`) — a `.tileset` JSON file: an
+  atlas path, a grid (orthogonal, isometric, hexagonal), terrain and stamp
+  groups, tiles with corner groups, and a typed property schema. The
+  definition is a C++ struct parsed with nlohmann JSON (bison keys are
+  hashes, so names would be lost), mirrored into read-only fields; it is
+  changed only through its editing methods, which bump `"revision"`, and
+  written back with `save()`. See
+  [../29_tilemaps/DESIGN.md](../29_tilemaps/DESIGN.md) section 3.2.
 
 ## Texture atlases (`atlas_asset`)
 
@@ -158,6 +166,12 @@ been referenced by anything else yet at the point a material needs it.
 `shader_textures`/`shader_params` (below) are unaffected — they still
 reference plain `texture_asset`s; only the fixed albedo/normal path
 goes through an atlas.
+
+Images cut by the toolchain's `"slices"` carry `atlas_image_entry::slice`
+(source, column, row, grid size); `slices_of(source)` lists the pieces in
+row-major order, `slice_sources()` the sliced images, and `image_names()`
+every image (sorted), for the tileset editor.
+`animation_frames(anim)` is a lookup cached per atlas and cleared on load.
 
 ## Material shaders (`shader_asset`)
 

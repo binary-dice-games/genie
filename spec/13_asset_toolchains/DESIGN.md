@@ -326,6 +326,21 @@ a base name; most specific wins). Each image with a non-centre pivot gets
 values fail the bake. See
 [spec/27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md) section 3.4.
 
+### Slices
+
+`"slices"` (entries `{"image", "tile_size"}`, matched like `"pivots"`)
+cuts each matched logical image, every channel alike, into `tile_size`
+pieces before packing, row-major from the top-left. Each piece is packed as
+its own logical image `<image>@<col>,<row>` with the usual padding, so
+pieces never bleed; fully transparent pieces are not packed. Its manifest
+entry carries `"slice": {"source", "col", "row", "cols", "rows"}`, read
+into `atlas_image_entry::slice`. A size that is not a multiple of
+`tile_size`, or a source name containing `@` or `,`, fails the bake.
+All channels go through one `load_channel_pixels()` helper (resample to
+the albedo size, then crop the piece). Tilesets build multi-tile stamps
+from slices: [spec/29_tilemaps/DESIGN.md](../29_tilemaps/DESIGN.md)
+section 3.5.
+
 ## CLI & CMake integration
 
 `genie_asset_processor` (`tools/asset_processor/main.cpp`, gflags-based like

@@ -1,0 +1,151 @@
+# Tilemaps
+
+genie paints 2D levels from a **tileset** (`.tileset`, an asset built on a
+texture atlas) onto **tilemaps** (a `TilemapComponent` on an object), in
+the spirit of [Tiled](https://www.mapeditor.org/). Grids can be orthogonal,
+isometric or hexagonal. Design: [spec/29_tilemaps/DESIGN.md](../spec/29_tilemaps/DESIGN.md).
+
+The demo project has four tilemap scenes (hub entry "Tilemaps", Tab cycles
+them): `tilemap` (terrain painting and a village of house stamps),
+`tilemap_platformer` (ramps), `tilemap_iso` and `tilemap_hex`.
+
+## Concepts
+
+| Term | Meaning |
+|---|---|
+| **Tile** | One atlas image with an id, an optional group, its four corner groups (six on hex grids) and properties. |
+| **Terrain group** | Grass, sand, water...: painting a terrain picks one of its full tiles at random (by `weight`) and the transition tiles around it. |
+| **Transition tile** | A tile whose corners belong to two groups (grass in the top-left corner, water elsewhere). Painting chooses it automatically. |
+| **Stamp group** | A multi-tile object placed whole: a house sliced into 4 x 4 pieces, or a single-tile prop (rock, well). Variants are alternative layouts of the same size. |
+| **Property** | A typed value per tile, inherited from its group, then the tileset default. Built in: `collision`, `ramp_heights`, `nav_cost`. |
+
+## Making a tileset
+
+1. **Art.** Put the images in an atlas source directory as usual
+   ([demo_content.md](demo_content.md)). To use a large drawing as a stamp,
+   slice it in the atlas `.meta`; each piece becomes an image named
+   `<image>@<col>,<row>` (fully transparent pieces are dropped):
+
+   ```json
+   {"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "tiles"}],
+    "output_name": "tiles", "filter": "nearest", "padding": 2,
+    "slices": [{"image": "house", "tile_size": [32, 32]}]}
+   ```
+
+2. **Create.** Window > Tileset opens the Tileset panel. Its "New tileset"
+   section takes a path, the atlas, the grid (orthogonal, isometric,
+   pointy or flat hexagons) and the tile size; "Create Tileset" writes the
+   file and opens it. Selecting a `.tileset` in the Assets panel, or "Edit
+   Tileset" in the Tiles panel, opens an existing one.
+3. **Terrains tab.** Add terrain groups and add atlas images to them as
+   full tiles (several = random variants).
+4. **Transitions tab.** Pick a pair A/B. The template shows every corner
+   pattern (16 for squares and diamonds, 64 for hexagons); missing ones are
+   marked "?". Assign an image to a slot, or fill every slot at once with
+   "Fill from Names" when the art follows a naming pattern, e.g.
+   `edge-{a}-{b}-{bits:02}`: `{a}`/`{b}` are the group names and bit *i*
+   of `bits` marks corner *i* as B (squares and diamonds: top-left 1,
+   top-right 2, bottom-right 4, bottom-left 8; hexagons: clockwise from the
+   first vertex). Groups with no transitions between them are joined
+   through an intermediate group when one exists (sand to water through
+   grass); otherwise the cell is reported unresolved.
+5. **Stamps tab.** "Add Stamp from Slices" turns a sliced image into a
+   stamp group with every piece in place; "Add as Variant" adds another
+   image of the same size as a variant. Set the anchor cell (the cell
+   under the mouse when placing, usually the door or base).
+6. **Properties tab.** Add custom properties (bool, int, float, string,
+   key, float list) and set values on the selected group or tile.
+
+Every edit is undoable and saves the `.tileset` file at once.
+
+### Collision
+
+| `collision` | Solid part of the cell |
+|---|---|
+| `None` | Nothing (default). |
+| `Full` | The whole cell (square, diamond or hexagon). |
+| `RampRight` | Below a slope rising to the right. |
+| `RampLeft` | Below a slope rising to the left. |
+
+`ramp_heights` `[low, high]` (fractions of the cell height, default
+`[0, 1]`) makes gentle slopes over several tiles: `[0, 0.5]` then
+`[0.5, 1]`. Ramps apply to orthogonal (side-view) maps; on isometric and
+hex maps they count as `Full`. Neighbouring solid cells and continuing
+ramps merge into one shape, so bodies roll along without catching on tile
+seams. Set collision on a group (water) or on single tiles (a house's
+walls but not its roof). The navigation bake treats solid tiles as walls
+and multiplies costs by `nav_cost`.
+
+## Painting a map
+
+Create > 2D > Tilemap makes an object with a `TilemapComponent`; drop a
+`.tileset` from Assets on its `tileset` slot in the Inspector. One
+tilemap holds one tile per cell, so put ground on one tilemap and stamps
+with transparent edges (houses, trees) on a second one above it. Put that
+second one on a `YSort` layer so characters sort against each house piece
+and tall tiles.
+
+With the tilemap selected, the Tiles panel (Window > Tiles, or the "tiles"
+toolbar toggle) shows its terrains, stamps and tiles; click one to choose
+the brush.
+
+| Tool | Key | Effect |
+|---|---|---|
+| Brush | B | Paint while dragging, N x N cells (brush size 1-9). Stamps: one per click, or each time the drag clears the last one. |
+| Rectangle | R | Drag a rectangle, paint on release. |
+| Fill | G | Fill the connected region of the same terrain or tile. |
+| Eraser | E | Clear cells; an intact stamp is erased whole (Shift: one piece). |
+| Picker | I, or Alt-click | Take the terrain, stamp or tile under the cursor as the brush. |
+
+Shift while painting a terrain places its full tiles without transitions.
+`[` and `]` cycle a stamp's variant (default random). View > Tile Grid
+toggles the grid overlay. Each stroke is one undo step.
+
+## Scripts and MCP
+
+A script reaches the component as `obj.tilemap`; cells are flat lists
+`[x0, y0, x1, y1, ...]`:
+
+```python
+tiles = genie.scene.find('Ground Tiles').tilemap
+cell = tiles.world_to_cell(p.x, p.y)                     # [x, y]
+step = tiles.tile_property(cell[0], cell[1], 'footstep')
+tiles.paint_group([cell[0] + 1, cell[1]], WATER)          # auto transitions
+tiles.place_stamp(4, 7, HOUSE, -1)                        # -1: random variant
+```
+
+Other methods: `get_tile`, `set_tiles`, `erase`, `fill`, `stamp_at`,
+`cell_to_world`, `bounds`. Painting at run time changes collision on the
+next physics step; navigation needs a re-bake. Over MCP, `paint_tiles`
+paints a rectangle or cell list in one undoable step
+([mcp.md](mcp.md)).
+
+## `.tileset` file
+
+JSON, written by the editor; readable by hand:
+
+```json
+{
+  "format": 1,
+  "atlas": "textures/terrain.atlas",
+  "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
+  "properties": [{"name": "footstep", "type": "string", "default": "grass"}],
+  "groups": [
+    {"id": 1, "name": "grass", "kind": "Terrain"},
+    {"id": 2, "name": "water", "kind": "Terrain", "properties": {"collision": "Full"}},
+    {"id": 3, "name": "house", "kind": "Stamp", "size": [2, 2], "anchor": [0, 1],
+     "variants": [[5, 6, 7, 8]]}
+  ],
+  "tiles": [
+    {"id": 1, "image": "tile-grass", "group": 1, "weight": 1.0},
+    {"id": 2, "image": "tile-water_flow_01", "group": 2, "animation": "tile-water_flow", "frame_rate": 6},
+    {"id": 3, "image": "edge-grass-water-01", "corners": [2, 1, 1, 1]},
+    {"id": 5, "image": "house@0,0", "group": 3, "stamp_cell": [0, 0]}
+  ],
+  "next_tile_id": 9, "next_group_id": 4
+}
+```
+
+Hex grids add `"hex_side"` and `"stagger_axis"` (`"Y"` pointy-top, `"X"`
+flat-top) and use six corners. A large image (a 32 x 64 tree) is drawn
+anchored at the bottom of its cell and overlaps the cells above.

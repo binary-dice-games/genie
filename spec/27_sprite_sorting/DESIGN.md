@@ -430,6 +430,12 @@ struct sort_rank { int32_t group, group_count, item, item_count; };
 
 /// Cell index marking an emitter object's particles in sort_cells().
 inline constexpr uint16_t kEmitterCell = 0xFFFF;
+/// Tilemap cells (spec/29_tilemaps section 4.4): a whole tilemap drawn at
+/// one place (Index/Depth), one tile (YSort/Axis), one chunk's quad-tree
+/// entry (expanded into the other two before sorting).
+inline constexpr uint16_t kTilemapCell = 0xFFFE;
+inline constexpr uint16_t kTilemapTileCell = 0xFFFD;
+inline constexpr uint16_t kTilemapChunkCell = 0xFFFC;
 
 object& group_root(object& obj);   // top-level object containing obj
 vec2 sort_point(object& obj);      // world_transform().apply(sort_offset)
@@ -454,6 +460,13 @@ depth_slice layer_depth_slice(int32_t layer_index, int32_t layer_count);
 
 `sort_cells()` computes one key per visible group and the in-group order
 only for groups that show more than their root.
+
+`mesh_cell_ref` carries `int16_t tile_x, tile_y`. A `kTilemapTileCell`
+entry is its own sorting group, keyed by its tile's sort point (the bottom
+centre of its cell, plus the tile's `sort_offset` property) instead of the
+object's, so tall tiles and stamp pieces interleave with characters on a
+`YSort` layer. A `kTilemapCell` sorts like any object and draws all its
+visible tiles in `tile_grid::render_order()`.
 
 ### 7.2 Layer, pose, mesh, atlas
 

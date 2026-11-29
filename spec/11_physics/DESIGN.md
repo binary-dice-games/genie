@@ -144,10 +144,25 @@ directly into that pointer at creation
 every genie target (all 64-bit) — giving contact/sensor-event resolution an
 O(1) lookup with no separate reverse map to maintain.
 
+### Tilemap bodies
+
+Each `tilemap_component` with `"collision"` on gets one static body, its
+shapes built in world space per 16 × 16 chunk from the tiles' `collision`
+property (`None`, `Full`, `RampLeft`, `RampRight`, with `ramp_heights`) by
+the pure `tilemap_chunk_collision()` (`src/scene/tilemap_collision`):
+`Full` runs merge into rectangles (isometric: row parallelograms, hex: one
+hexagon per cell) and continuing ramps into one polygon, so bodies roll
+along without catching on tile seams. Once per tick, before the step, a
+chunk whose revision (or the tileset's) changed is rebuilt; repainting at
+run time takes effect on the next step. Contacts name the tilemap object.
+`set_asset_manager()` lets the manager resolve tilesets itself. See
+[spec/29_tilemaps/DESIGN.md](../29_tilemaps/DESIGN.md) section 5.3.
+
 ### Test-only introspection
 
 `debug_live_body_count(scene&)`, `debug_live_trigger_count(scene&)`,
-`debug_body_position(scene&, key_t)`, `debug_body_rotation(scene&, key_t)` —
+`debug_body_position(scene&, key_t)`, `debug_body_rotation(scene&, key_t)`,
+`debug_tilemap_shape_count(scene&, key_t)`, `debug_tilemap_chunk_builds(scene&)` —
 mirror `audio_manager`'s `debug_*` hooks exactly, same "test-only, not part
 of the real gameplay API" contract.
 
