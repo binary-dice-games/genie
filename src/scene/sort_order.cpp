@@ -30,6 +30,11 @@ std::vector<std::pair<bison::key_t, object*>> ordered_entries(const dynamic& own
   return out;
 }
 
+float pose_depth(const object& obj) {
+  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  return pose ? pose->depth() : 0.0f;
+}
+
 int32_t pose_sort_order(const object& obj) {
   auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
   return pose ? pose->sort_order() : 0;
@@ -105,7 +110,25 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index) {
 
 void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, std::vector<sort_rank>* rank_out) {
   const sort_mode mode = layer_sort_mode(lyr);
-  if (mode == sort_mode::Depth || cells.empty()) {
+  if (mode == sort_mode::Depth) {
+    // Each object by its own pose depth, larger (further back) first; ties
+    // by object id, then cell index (an emitter cell after its object's
+    // mesh cells). spec/28_unified_deferred_rendering/DESIGN.md section 3.5.
+    if (rank_out)
+      rank_out->clear();
+    std::stable_sort(cells.begin(), cells.end(), [](const mesh_cell_ref& a, const mesh_cell_ref& b) {
+      if (a.obj != b.obj) {
+        const float da = pose_depth(*a.obj);
+        const float db = pose_depth(*b.obj);
+        if (da != db)
+          return da > db;
+        return a.obj->id().id < b.obj->id().id;
+      }
+      return a.cell_index < b.cell_index;
+    });
+    return;
+  }
+  if (cells.empty()) {
     if (rank_out)
       rank_out->clear();
     return;

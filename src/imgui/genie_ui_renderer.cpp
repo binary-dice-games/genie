@@ -983,14 +983,11 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
 ///        (spec/09_editor/DESIGN.md's "Click-to-select and alpha-aware picking"
 ///        section).
 ///
-///        Overlapping objects are tried front to back in draw order, the
-///        same in both render modes (spec/27_sprite_sorting/DESIGN.md
-///        section 5): a front layer before a back layer; inside a sorted
-///        layer, the reverse of `sort_cells()`'s order (a text box, drawn
-///        in the overlay on top, first); inside a `Depth` layer, smaller
-///        `PoseComponent::"depth"` first, matching the deferred pipeline's
-///        "smaller depth = closer to camera" convention
-///        (spec/07_rendering/DESIGN.md's "Geometry pass" section).
+///        Overlapping objects are tried front to back in draw order
+///        (spec/27_sprite_sorting/DESIGN.md section 5): a front layer
+///        before a back layer; inside a layer, the reverse of
+///        `sort_cells()`'s order, for every sort mode (a text box, drawn in
+///        the overlay on top, first).
 /// @return The winning object, or `nullptr` if nothing solid is under the
 ///         point.
 object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 screen_point,
@@ -1001,12 +998,10 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     mesh_component* mesh;
     int cell_index;
     vec2 local_point;
-    float depth;
     bool is_text = false; ///< Text boxes are solid: no alpha test.
     vec2 layer_point{};   ///< The point in the candidate's layer coordinates.
     int layer_rank = 0;   ///< Layer draw position: larger is in front.
-    bool sorted = false;  ///< In a layer whose sort_mode is not Depth.
-    int sort_pos = 0;     ///< Draw position inside a sorted layer.
+    int sort_pos = 0;     ///< Draw position inside its layer.
   };
   std::vector<candidate> candidates;
   std::unordered_map<const layer*, int> layer_ranks;
@@ -1016,14 +1011,12 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       return;
     const int layer_rank = static_cast<int>(layer_ranks.size());
     layer_ranks.emplace(&lyr, layer_rank);
-    const bool sorted = layer_sort_mode(lyr) != sort_mode::Depth;
     const vec2 world_point = layer_view(base, lyr).to_world(screen_point);
     rect point_rect{world_point, world_point};
     std::vector<mesh_cell_ref> cells = lyr.query(point_rect);
     // sort_cells() is a total order, so sorting only the hit cells gives
     // their relative draw order.
-    if (sorted)
-      sort_cells(lyr, cells);
+    sort_cells(lyr, cells);
     for (size_t pos = 0; pos < cells.size(); ++pos) {
       const mesh_cell_ref& cell = cells[pos];
       object* obj = cell.obj;
@@ -1039,11 +1032,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       if (!mesh->local_cell_rect(cell.cell_index).contains(local_point))
         continue;
 
-      float depth = 0.0f;
-      if (auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)))
-        depth = pose->depth();
-      candidates.push_back(
-          {obj, mesh, cell.cell_index, local_point, depth, false, world_point, layer_rank, sorted, static_cast<int>(pos)});
+      candidates.push_back({obj, mesh, cell.cell_index, local_point, false, world_point, layer_rank, static_cast<int>(pos)});
     }
   });
 
@@ -1060,21 +1049,15 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     vec2 local_point = world.inverse().apply(world_point);
     if (!text.local_rect().contains(local_point))
       return;
-    float depth = 0.0f;
-    if (auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key)))
-      depth = pose->depth();
     auto rank = layer_ranks.find(&lyr);
-    const bool sorted = layer_sort_mode(lyr) != sort_mode::Depth;
-    candidates.push_back({&obj, nullptr, 0, local_point, depth, true, world_point,
-        rank == layer_ranks.end() ? 0 : rank->second, sorted, std::numeric_limits<int>::max()});
+    candidates.push_back({&obj, nullptr, 0, local_point, true, world_point,
+        rank == layer_ranks.end() ? 0 : rank->second, std::numeric_limits<int>::max()});
   });
 
   std::stable_sort(candidates.begin(), candidates.end(), [](const candidate& a, const candidate& b) {
     if (a.layer_rank != b.layer_rank)
       return a.layer_rank > b.layer_rank;
-    if (a.sorted)
-      return a.sort_pos > b.sort_pos;
-    return a.depth < b.depth;
+    return a.sort_pos > b.sort_pos;
   });
 
   for (candidate& c : candidates) {
@@ -2049,12 +2032,10 @@ struct particle_vertex {
 };
 
 /// @brief Everything about a deferred geometry-pass draw that must match
-///        exactly for two quads to share one draw_gpu() call: pipeline,
-///        bound textures (in order), and uniform bytes. Quads with a
-///        material shader whose declared "Custom" params differ naturally
-///        land in different batches (different uniform_bytes) -- batching
-///        never changes what gets drawn, only how many draw_gpu() calls it
-///        takes.
+///        exactly for two consecutive quads to share one draw_gpu() call:
+///        pipeline, bound textures (in order), and uniform bytes. Batching
+///        never changes what gets drawn or in which order, only how many
+///        draw_gpu() calls it takes.
 struct geometry_batch_key {
   gpu_pipeline_id pipeline = nullptr;
   std::vector<ImTextureID> textures;
@@ -2065,55 +2046,34 @@ struct geometry_batch_key {
   }
 };
 
-struct geometry_batch_key_hash {
-  size_t operator()(const geometry_batch_key& k) const {
-    uint64_t h = 1469598103934665603ull; // FNV-1a offset basis, mirrors sdl3_gpu_renderer.cpp's own pipeline-cache hash.
-    auto mix = [&](uint64_t v) {
-      h ^= v;
-      h *= 1099511628211ull;
-    };
-    mix(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(k.pipeline)));
-    for (ImTextureID t : k.textures)
-      mix(static_cast<uint64_t>(t));
-    for (uint8_t b : k.uniform_bytes)
-      mix(static_cast<uint64_t>(b));
-    return static_cast<size_t>(h);
-  }
-};
-
-/// @brief One draw_gpu() call's worth of accumulated quads for a given
-///        `geometry_batch_key`. A key may span more than one `geometry_batch`
-///        (see `kMaxQuadsPerBatch`) once its quad count would overflow
-///        `draw_gpu()`'s 16-bit vertex index space.
-struct geometry_batch {
+/// @brief One draw_gpu() call's worth of consecutive same-key quads.
+struct geometry_run {
+  geometry_batch_key key;
   std::vector<geometry_vertex> vertices;
   std::vector<uint16_t> indices;
 };
 
-/// @brief Max quads per `geometry_batch`: each quad contributes 4 unique
+/// @brief Max quads per `geometry_run`: each quad contributes 4 unique
 ///        vertices, and `draw_gpu()`'s index buffer is `uint16_t` (max
 ///        value 65535), so this stays comfortably under `65536 / 4`.
 constexpr size_t kMaxQuadsPerBatch = 16000;
 
-/// @brief Appends one quad's 4 vertices + 6 indices into whichever chunk of
-///        `batches[key]` still has room, starting a fresh chunk first if
-///        needed. This is the accumulation step
-///        `render_viewport_deferred()`'s geometry pass uses instead of
-///        calling `draw_gpu()` per quad -- see that function's own comment
-///        on why deferred quads can batch across the whole scene, not just
-///        within one layer.
-void append_geometry_quad(std::unordered_map<geometry_batch_key, std::vector<geometry_batch>, geometry_batch_key_hash>&
-        batches,
-    geometry_batch_key key, const geometry_vertex (&verts)[4]) {
-  std::vector<geometry_batch>& chunks = batches[std::move(key)];
-  if (chunks.empty() || chunks.back().vertices.size() + 4 > kMaxQuadsPerBatch * 4)
-    chunks.emplace_back();
-  geometry_batch& batch = chunks.back();
-  auto base = static_cast<uint16_t>(batch.vertices.size());
-  batch.vertices.insert(batch.vertices.end(), std::begin(verts), std::end(verts));
+/// @brief Appends one quad's 4 vertices + 6 indices in submission order
+///        (spec/28_unified_deferred_rendering/DESIGN.md section 3.1): it
+///        extends the last run when @p key matches it and the run has room,
+///        and starts a new run otherwise. Runs are drawn in order, so
+///        batching never reorders quads.
+void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key key, const geometry_vertex (&verts)[4]) {
+  if (runs.empty() || !(runs.back().key == key) || runs.back().vertices.size() + 4 > kMaxQuadsPerBatch * 4) {
+    runs.emplace_back();
+    runs.back().key = std::move(key);
+  }
+  geometry_run& run = runs.back();
+  auto base = static_cast<uint16_t>(run.vertices.size());
+  run.vertices.insert(run.vertices.end(), std::begin(verts), std::end(verts));
   static constexpr uint16_t kQuadIndexOffsets[6] = {0, 1, 2, 0, 2, 3};
   for (uint16_t offset : kQuadIndexOffsets)
-    batch.indices.push_back(static_cast<uint16_t>(base + offset));
+    run.indices.push_back(static_cast<uint16_t>(base + offset));
 }
 
 /// @brief One live particle's alpha-blended quad, collected by
@@ -2828,20 +2788,17 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   ImTextureID zero_depth = gpu->create_solid_texture(0, 0, 0, 255);
   ImTextureID white_tex = gpu->create_solid_texture(255, 255, 255, 255);
 
-  // Accumulated across the *whole* scene (every visible layer), not
-  // per-layer like the forward path's texture sort: the geometry pass's
-  // overlap correctness comes from a real depth test on gl_FragDepth
-  // (spec/07_rendering/DESIGN.md's "Geometry pass" section), not draw order, so
-  // quads never need to stay in layer-relative submission order here -- a
-  // strictly larger batching opportunity than the forward path gets. Flushed to
-  // draw_gpu() once per batch after the walk below finishes.
-  std::unordered_map<geometry_batch_key, std::vector<geometry_batch>, geometry_batch_key_hash> batches;
+  // The frame's geometry in draw order (layers back to front, each in
+  // sort_cells() order) as runs of consecutive same-state quads
+  // (spec/28_unified_deferred_rendering/DESIGN.md section 3.1), flushed to
+  // draw_gpu() in order after the walk below.
+  std::vector<geometry_run> runs;
 
-  // Milestone (f): collected across the *whole* scene like `batches` above,
+  // Milestone (f): collected across the *whole* scene like `runs` above,
   // but kept as a flat, order-preserving vector rather than folded into
-  // `batches` -- particles render in a separate, later, alpha-blended pass
+  // `runs` -- particles render in a separate, later, alpha-blended pass
   // (after the lighting composite, see this function's particle-pass call
-  // site below), not the opaque geometry pass `batches` feeds.
+  // site below), not the opaque geometry pass `runs` feeds.
   std::vector<transparent_particle_entry> transparent_particles;
 
   asset_manager* am = gs.asset_manager.get();
@@ -2870,17 +2827,18 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     const view_2d lv = layer_view(base_view, lyr);
     auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
 
-    // A sorted layer takes its draw order from sort_cells(), turned into
-    // strictly increasing rank depths in its slice; emitters join as
-    // kEmitterCell cells so their particles get their own rank (6.4).
+    // Every layer draws in sort_cells() order; a sorted layer's order is
+    // also turned into strictly increasing rank depths in its slice, and
+    // emitters join as kEmitterCell cells so their particles get their own
+    // rank (spec/27_sprite_sorting 6.4).
     const bool sorted = layer_sort_mode(lyr) != sort_mode::Depth;
     std::vector<mesh_cell_ref> cells = lyr.query(lv.visible_rect());
     std::vector<sort_rank> ranks;
     std::unordered_map<const object*, float> emitter_depths;
+    if (gs.particle_manager)
+      add_emitter_cells(lyr, cells);
+    sort_cells(lyr, cells, &ranks);
     if (sorted) {
-      if (gs.particle_manager)
-        add_emitter_cells(lyr, cells);
-      sort_cells(lyr, cells, &ranks);
       for (size_t i = 0; i < cells.size(); ++i) {
         if (cells[i].cell_index == kEmitterCell)
           emitter_depths[cells[i].obj] = slice.map(rank_depth(ranks[i]));
@@ -3001,7 +2959,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           {c3.x, c3.y, u1, v1, base_depth, emissive, depth_bias, depth_scale},
           {c4.x, c4.y, u0, v1, base_depth, emissive, depth_bias, depth_scale},
       };
-      append_geometry_quad(batches, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
+      append_geometry_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
     }
 
     if (gs.particle_manager) {
@@ -3010,15 +2968,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
   });
 
-  // One draw_gpu() call per accumulated batch (chunk) instead of one per
-  // quad -- see append_geometry_quad()'s and geometry_batch_key's doc
-  // comments.
-  for (auto& [key, chunks] : batches) {
-    for (auto& batch : chunks) {
-      gpu->draw_gpu(key.pipeline, batch.vertices.data(), static_cast<int>(batch.vertices.size()), batch.indices.data(),
-          static_cast<int>(batch.indices.size()), key.textures,
-          key.uniform_bytes.empty() ? nullptr : key.uniform_bytes.data(), key.uniform_bytes.size());
-    }
+  // One draw_gpu() call per run, in order -- see append_geometry_quad().
+  for (const geometry_run& run : runs) {
+    gpu->draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
+        static_cast<int>(run.indices.size()), run.key.textures,
+        run.key.uniform_bytes.empty() ? nullptr : run.key.uniform_bytes.data(), run.key.uniform_bytes.size());
   }
 
   gpu->end_gpu_pass();

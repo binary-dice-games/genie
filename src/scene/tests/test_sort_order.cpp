@@ -184,21 +184,55 @@ TEST_F(SortOrderTest, IndexModeFollowsObjectsOrder) {
   EXPECT_EQ(sorted_names(), (names{"b", "a"}));
 }
 
-TEST_F(SortOrderTest, DepthModeLeavesCellsUntouched) {
+// ── Depth mode (spec/28_unified_deferred_rendering step 3) ──────────────────
+
+TEST_F(SortOrderTest, DepthLayerSortsByDepthDescending) {
   (*lyr)["sort_mode"_key] = "Depth"_key;
-  make("low", 0.0f, 50.0f);
-  make("high", 0.0f, -50.0f);
-  auto cells = lyr->query(genie::rect{{-1e5f, -1e5f}, {1e5f, 1e5f}});
-  auto before = cells;
+  auto near = make("near", 0.0f, 50.0f);
+  auto far = make("far", 0.0f, -50.0f);
+  auto mid = make("mid", 0.0f, 0.0f);
+  pose_of(*near)["depth"_key] = 0.1f;
+  pose_of(*far)["depth"_key] = 0.9f;
+  pose_of(*mid)["depth"_key] = 0.5f;
   std::vector<genie::sort_rank> ranks{genie::sort_rank{}};
-  genie::sort_cells(*lyr, cells, &ranks);
-  for (size_t i = 0; i < cells.size(); ++i)
-    EXPECT_EQ(cells[i].obj, before[i].obj);
+  EXPECT_EQ(sorted_names(&ranks), (names{"far", "mid", "near"}));
   EXPECT_TRUE(ranks.empty());
   EXPECT_EQ(genie::layer_sort_mode(*lyr), genie::sort_mode::Depth);
   // A missing or unknown mode is Depth too.
   auto fresh = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   EXPECT_EQ(genie::layer_sort_mode(*fresh), genie::sort_mode::Depth);
+}
+
+TEST_F(SortOrderTest, DepthLayerTiesBreakById) {
+  (*lyr)["sort_mode"_key] = "Depth"_key;
+  auto a = make("a", 0.0f, 0.0f);
+  auto b = make("b", 5.0f, -5.0f);
+  auto order = sorted_names();
+  ASSERT_EQ(order.size(), 2u);
+  const bool a_first = a->id().id < b->id().id;
+  EXPECT_EQ(order[0], a_first ? "a" : "b");
+  // Independent of the input order.
+  auto cells = lyr->query(genie::rect{{-1e5f, -1e5f}, {1e5f, 1e5f}});
+  std::reverse(cells.begin(), cells.end());
+  genie::sort_cells(*lyr, cells);
+  EXPECT_EQ(cells[0].obj->get_as<std::string>("name"_key, ""), order[0]);
+}
+
+TEST_F(SortOrderTest, DepthLayerEmitterCellFollowsItsObject) {
+  (*lyr)["sort_mode"_key] = "Depth"_key;
+  auto back = make("back", 0.0f, 0.0f);
+  auto front = make("front", 0.0f, 0.0f);
+  pose_of(*back)["depth"_key] = 0.8f;
+  pose_of(*front)["depth"_key] = 0.2f;
+  auto cells = lyr->query(genie::rect{{-1e5f, -1e5f}, {1e5f, 1e5f}});
+  cells.insert(cells.begin(), genie::mesh_cell_ref{back.get(), genie::kEmitterCell});
+  genie::sort_cells(*lyr, cells);
+  ASSERT_EQ(cells.size(), 3u);
+  EXPECT_EQ(cells[0].obj, back.get());
+  EXPECT_EQ(cells[0].cell_index, 0);
+  EXPECT_EQ(cells[1].obj, back.get());
+  EXPECT_EQ(cells[1].cell_index, genie::kEmitterCell);
+  EXPECT_EQ(cells[2].obj, front.get());
 }
 
 TEST_F(SortOrderTest, RankDepthStrictlyDecreasesInDrawOrder) {

@@ -2,8 +2,7 @@
 /**
  * @file sort_order.hpp
  * @brief genie::sort_cells() and friends -- the one draw order of a
- *        layer's objects, shared by Forward drawing, Deferred rank depth
- *        and picking (spec/27_sprite_sorting/DESIGN.md sections 3-5, 7.1).
+ *        layer's objects, shared by drawing and picking (spec/27_sprite_sorting/DESIGN.md sections 3-5, 7.1).
  */
 #pragma once
 
@@ -45,7 +44,7 @@ struct sort_rank {
 
 /// @brief Cell index of an emitter object's extra cell in `sort_cells()`:
 ///        the renderer adds one `{emitter_object, kEmitterCell}` cell per
-///        particle emitter of a sorted layer, which sorts right after that
+///        particle emitter of a layer, which sorts right after that
 ///        object's own mesh cells, and draws the emitter's particles at its
 ///        place (spec/27_sprite_sorting/DESIGN.md section 6.4).
 inline constexpr uint16_t kEmitterCell = 0xFFFF;
@@ -72,8 +71,10 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index);
  *        children; siblings by `"sibling_order"`, then key -- the
  *        Hierarchy window's order), then cell index.
  *
- * A no-op for `sort_mode::Depth`, whose callers keep their own per-quad
- * depth sort. The result is independent of the input order.
+ * A `sort_mode::Depth` layer instead orders each object by its own pose
+ * `"depth"`, larger (further back) first, ties by object id then cell
+ * index, and leaves @p rank_out empty. The result is independent of the
+ * input order.
  *
  * @param rank_out  Optional: resized to `cells.size()` and filled, per
  *                  sorted cell, with its `sort_rank`.

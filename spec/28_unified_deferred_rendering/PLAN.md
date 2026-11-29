@@ -66,14 +66,14 @@ remaining widgets. New `RenderViewportDeferredTest.LegacyRenderModeFieldIsIgnore
 **Tests:** `test_app_options.cpp`: `RendererWebDeferredIsRejected`.
 Existing `sdl3_gl`/`sdl3_gpu`, wasm and demo-scene tests pass unchanged.
 
-## Step 3: Ordered draw list (depth test still on)
+## Step 3: Ordered draw list (depth test still on) [done, deviated: `sort_order` has no texture information, so `Depth` ties break by object id only (`SortOrder.DepthLayerTiesBreakById`), and the emitter test is `DepthLayerEmitterCellFollowsItsObject`; Depth-layer picking is covered by the existing `GizmoTest.ClickPicksTopmostByDepthAmongOverlappingObjects`. Geometry draw calls per frame, before -> after: hub 5 -> 6, lighting 5 -> 12, sprites 4 -> 5, particles 4 -> 3; demo screenshots differ from the step 2 ones only by run-to-run animation noise]
 
 **Goal:** geometry is submitted in exact `sort_cells()` order as
 consecutive-state runs, `Depth` layers included, with output unchanged.
 
 **Deliverables:**
 - `src/scene/sort_order.hpp/.cpp`: `sort_cells()` orders `Depth` layers
-  by pose depth descending, then texture, then object id, and adds
+  by pose depth descending, then object id, and adds
   `kEmitterCell` entries on `Depth` layers too (DESIGN 3.5, 3.6).
 - `genie_ui_renderer.cpp`: replace the `geometry_batch_key` hash map with
   the ordered run list (DESIGN 3.1); picking uses `sort_cells()` on

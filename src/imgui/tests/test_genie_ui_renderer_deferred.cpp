@@ -530,12 +530,10 @@ TEST_F(RenderViewportDeferredTest, GeometryPassVertexDepthMatchesPoseComponentDe
   sa.stop();
 }
 
-TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTexturesIntoOneDrawCall) {
-  // The whole point of the batching change (spec/07_rendering/DESIGN.md's
-  // "Draw-call batching" section): build_test_scene()'s "Near" and "Far" quads
-  // share the same fixed pipeline and the same atlas page textures (both
-  // reference "textures/test.atlas#chair"), so they must collapse into a single
-  // draw_gpu() call instead of one each.
+TEST_F(RenderViewportDeferredTest, ConsecutiveSameStateQuadsShareOneRun) {
+  // build_test_scene()'s "Near" and "Far" quads share the fixed pipeline and
+  // the same atlas page ("textures/test.atlas#chair") and are consecutive in
+  // draw order, so they collapse into a single draw_gpu() call.
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -551,6 +549,76 @@ TEST_F(RenderViewportDeferredTest, GeometryPassBatchesQuadsSharingPipelineAndTex
       ++geometry_draw_count;
   }
   EXPECT_EQ(geometry_draw_count, 1);
+
+  sa.stop();
+}
+
+namespace {
+
+/// @brief A YSort layer of three 10x10 sprites, back to front: "A" (atlas
+///        one) at y = 0, "B" (atlas two) at y = 10, "C" (atlas one) at y = 20.
+void build_interleaved_scene(genie::context& gs) {
+  write_test_atlas(gs, "textures/one.atlas", "chair");
+  write_test_atlas(gs, "textures/two.atlas", "chair");
+  for (const char* name : {"one", "two"}) {
+    auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+        gs.asset_manager->load(std::string("materials/") + name + ".mat", "MaterialAsset"_key));
+    ASSERT_NE(mat, nullptr);
+    mat->set_image(std::string("textures/") + name + ".atlas#chair", *gs.asset_manager);
+    wait_for_atlas_loaded(gs, std::string("textures/") + name + ".atlas");
+  }
+  auto make = [](const std::string& name, float y, const std::string& material) {
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(0.0f, y);
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 10.0f;
+    (*mesh)["height"_key] = 10.0f;
+    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+    matc->set_material_name(material);
+    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+    return obj;
+  };
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["sort_mode"_key] = "YSort"_key;
+  lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("A", 0.0f, "materials/one.mat"))});
+  lyr->add_object("B"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("B", 10.0f, "materials/two.mat"))});
+  lyr->add_object("C"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("C", 20.0f, "materials/one.mat"))});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("interleaved.bin", gs.resource_dir);
+  ASSERT_NE(gs.scene_manager->load("interleaved.bin", "DeferredTestScene"_key), nullptr);
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, GeometryRunsFollowSortOrder) {
+  // spec/28_unified_deferred_rendering section 3.1: A and C share a texture
+  // but B sits between them in draw order, so batching must not merge A and
+  // C -- three runs, submitted back to front.
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_interleaved_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  std::vector<const mock_deferred_renderer::draw_record*> geometry;
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 0)
+      geometry.push_back(&draw);
+  ASSERT_EQ(geometry.size(), 3u);
+  ASSERT_FALSE(geometry[0]->textures.empty());
+  EXPECT_EQ(geometry[0]->textures[0], geometry[2]->textures[0]);
+  EXPECT_NE(geometry[0]->textures[0], geometry[1]->textures[0]);
+  auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+  ASSERT_EQ(quads.size(), 3u);
+  EXPECT_LT(quads[0].center.y, quads[1].center.y);
+  EXPECT_LT(quads[1].center.y, quads[2].center.y);
 
   sa.stop();
 }

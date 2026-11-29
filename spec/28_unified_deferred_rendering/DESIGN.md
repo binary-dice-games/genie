@@ -123,8 +123,8 @@ plane (the demo authors 35–45). The composite is
 ### 3.5 Sort modes
 
 `sort_cells()` now orders `Depth` layers too: by pose `"depth"`
-descending (larger is further back, drawn first), ties by texture then
-object id — the order the Forward pipeline used. `pose_component::"depth"`
+descending (larger is further back, drawn first), ties by object id
+(`sort_order` knows nothing about textures). `pose_component::"depth"`
 stays as the `Depth` mode's sort key; its doc comment loses the per-pixel
 depth-test meaning. `rank_depth()`, `depth_slice` and
 `layer_depth_slice()` are removed with the depth buffer.
