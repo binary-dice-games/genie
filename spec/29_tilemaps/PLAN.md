@@ -425,7 +425,7 @@ saved explicitly or with the scene (DESIGN 6.3).
 `EditorShell.CreateTilesetWritesEmptyTileset`;
 `ObjectTemplates.CreateTilemapAddsComponent`.
 
-## Step 16: Scripts and MCP
+## Step 16: Scripts and MCP [done, deviated: tilemap methods got `ScriptArgs` for positional script calls; `paint_tiles` lives in `src/mcp/tools_tilemap.cpp` and also takes `tile`, `erase` and stamp groups; the sample game script moves to step 17's demo scene]
 
 **Goal:** game scripts and MCP agents paint and query tilemaps through the
 same methods (DESIGN 5.5).

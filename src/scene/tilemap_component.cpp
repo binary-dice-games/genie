@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <stdexcept>
 
 namespace bdg::genie {
@@ -517,9 +518,28 @@ void register_tilemap_component() {
           attr<Description>("Random seed for group painting; change and repaint to re-roll variants."),
           attr<Category>("Tiles")});
 
+  // Script positional arguments per method (spec/23_scripting ScriptArgs).
+  const std::map<std::string, std::vector<std::string>> script_args{
+      {"set_tileset", {"name:str"}},
+      {"get_tile", {"x:int", "y:int"}},
+      {"set_tiles", {"cells", "ids"}},
+      {"paint_group", {"cells", "group:int"}},
+      {"place_stamp", {"x:int", "y:int", "group:int", "variant:int"}},
+      {"erase", {"cells", "single_piece:bool"}},
+      {"fill", {"x:int", "y:int", "group:int", "tile:int"}},
+      {"stamp_at", {"x:int", "y:int"}},
+      {"world_to_cell", {"x:float", "y:float"}},
+      {"cell_to_world", {"x:int", "y:int"}},
+      {"tile_property", {"x:int", "y:int", "name:str"}},
+      {"bounds", {}},
+      {"invalidate", {}},
+  };
   auto method_of = [&](const char* name, method_fn fn, const char* description) {
     register_key_name(hash(name), name);
-    proto->addMethod(key_t{name}, method{std::move(fn), attr<DisplayName>(name), attr<Description>(description)});
+    auto it = script_args.find(name);
+    proto->addMethod(key_t{name}, method{std::move(fn), attr<DisplayName>(name), attr<Description>(description),
+                                         attr<ScriptArgs>(it != script_args.end() ? it->second
+                                                                                   : std::vector<std::string>{})});
   };
   method_of(
       "set_tileset",

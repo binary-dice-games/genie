@@ -53,6 +53,12 @@ instance root, the object's node path, and on a root its override marks).
 Objects that belong to a prefab instance cannot be deleted or reparented
 (`wrong_state`).
 
+Tilemaps ([tilemaps.md](tilemaps.md)), one undo step: `paint_tiles` paints a
+`TilemapComponent` with a terrain group (random variants and automatic
+transitions), a stamp group, an exact tile id, or `erase`, over a `rect`
+`[x0, y0, x1, y1]` or a list of `cells`; it returns the changed-cell count
+and the cells left without an exact transition tile.
+
 Editor state, not undoable: `select_objects`, `set_active_scene`,
 `set_play_state`, `undo`, `redo`, `save_scene`, `load_scene`, `unload_scene`
 (`load_scene`/`unload_scene` clear the undo history, like the File menu).

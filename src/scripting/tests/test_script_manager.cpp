@@ -13,6 +13,8 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/assets/tileset_asset.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/script_component.hpp"
@@ -1004,4 +1006,70 @@ TEST_F(ScriptManagerTest, StatusIsBisonReachable) {
   ASSERT_TRUE(first);
   EXPECT_EQ(first->get_as<std::string>("state"_key), "ok");
   EXPECT_EQ(first->get_as<std::string>("script"_key), "scripts/ok.py");
+}
+
+// ── Tilemaps (spec/29_tilemaps step 16) ─────────────────────────────────────
+
+TEST_F(ScriptManagerTest, ScriptPaintsTilemap) {
+  write("scripts/tiles.py", R"(
+from genie import Behaviour
+class Tiles(Behaviour):
+    def on_start(self):
+        m = self.object.tilemap
+        r = m.paint_group([0, 0, 1, 0], 2)
+        self.changed = len(r.ids)
+        m.place_stamp(5, 5, 3, 0)
+        self.stamp = m.get_tile(5, 5)
+        self.collision = m.tile_property(0, 0, 'collision')
+        cell = m.world_to_cell(40.0, 8.0)
+        self.cx = cell[0]
+        self.cy = cell[1]
+        self.empty = m.get_tile(9, 9)
+)");
+  auto obj = add_object("Map", 0, 0, {"scripts/tiles.py"});
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  for (int32_t id : {1, 2}) {
+    genie::tile_group g;
+    g.id = id;
+    g.name = id == 1 ? "grass" : "water";
+    if (id == 2)
+      g.properties["collision"] = std::string{"Full"};
+    def.groups.push_back(g);
+    genie::tile_def t;
+    t.id = id;
+    t.image = g.name;
+    t.group = id;
+    t.corners.assign(4, id);
+    def.tiles.push_back(t);
+  }
+  genie::tile_group well;
+  well.id = 3;
+  well.name = "well";
+  well.kind = genie::tile_group_kind::Stamp;
+  well.variants = {{9}};
+  def.groups.push_back(well);
+  genie::tile_def w;
+  w.id = 9;
+  w.image = "well";
+  w.group = 3;
+  def.tiles.push_back(w);
+  def.next_group_id = 4;
+  def.next_tile_id = 10;
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  map->use_assets(ts, nullptr);
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<int32_t>(*obj, "changed"), 2);
+  EXPECT_EQ(map->get_tile({0, 0}), 2);
+  EXPECT_EQ(var<int32_t>(*obj, "stamp"), 9);
+  EXPECT_EQ(var<std::string>(*obj, "collision"), "Full");
+  EXPECT_EQ(var<int32_t>(*obj, "empty"), 0);
+  EXPECT_EQ(var<int32_t>(*obj, "cx", -1), 2);
+  EXPECT_EQ(var<int32_t>(*obj, "cy", -1), 0);
 }

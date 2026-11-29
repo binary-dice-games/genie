@@ -558,6 +558,7 @@ add_library(genie_mcp STATIC
   mcp/tools_write.cpp
   mcp/tools_batch.cpp
   mcp/tools_prefab.cpp
+  mcp/tools_tilemap.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp
   mcp/mcp_http.cpp
