@@ -178,7 +178,7 @@ through scene save/load (DESIGN 3.3).
 `TilemapComponent.TilePropertyResolvesThroughTileset`;
 `TilemapComponent.CloneCopiesTilesNotDerivedState`.
 
-## Step 7: Terrain painting (`tile_autotile`)
+## Step 7: Terrain painting (`tile_autotile`) [done, deviated: propagation leaves a vertex unchanged when no transition chain exists (reported unresolved) instead of overwriting it; erase keeps neighbouring tiles (their corners become unknown), so `EraseReresolvesNeighbours` became `EraseClearsCellsAndKeepsNeighbours`; extra tests `SingleCellGetsTransitionRing`, `EmptyNeighboursStayEmpty`; the bison methods return the changed cells/ids]
 
 **Goal:** painting a terrain group picks weighted random full tiles and
 resolves transitions on every grid, inserting intermediate groups where
@@ -207,7 +207,7 @@ with only forest↔field and field↔beach transitions);
 `TileAutotile.EraseReresolvesNeighbours`;
 `TileAutotile.FillStopsAtOtherGroups`; `TileAutotile.FillIsBounded`.
 
-## Step 8: Stamps
+## Step 8: Stamps [done, deviated: hex stamp origins snap to an even row/column (`stamp_origin()`, test `HexStampOriginKeepsEvenRow`)]
 
 **Goal:** stamps are placed as a whole, recognized when intact, and erased
 or picked as a whole (DESIGN 4.3).

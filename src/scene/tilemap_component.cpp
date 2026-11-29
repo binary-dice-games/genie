@@ -10,6 +10,7 @@
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/tile_autotile.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/server/genie_context.hpp"
 
@@ -385,6 +386,24 @@ tile_coord coord_param(const dynamic& p) {
   return {p.get_as<int32_t>("x"_key, 0), p.get_as<int32_t>("y"_key, 0)};
 }
 
+/// @brief The loaded tileset painting needs.
+/// @throws std::runtime_error when unset or not loaded yet.
+const tileset_asset& loaded_tileset(tilemap_component& tm) {
+  tileset_asset* ts = session_tileset(tm);
+  if (!ts || ts->state() != "loaded"_key)
+    throw std::runtime_error("genie::tilemap_component: tileset \"" + tm.tileset_path() + "\" is not loaded");
+  return *ts;
+}
+
+dynamic paint_reply(tilemap_component& tm, const paint_result& r) {
+  apply_paint(tm, r);
+  dynamic out;
+  out["cells"_key] = pack_cells(r.cells);
+  out["ids"_key] = r.ids;
+  out["unresolved"_key] = pack_cells(r.unresolved);
+  return out;
+}
+
 field property_field(const tile_property_value& v) {
   return std::visit([](const auto& x) { return field{x}; }, v);
 }
@@ -497,6 +516,66 @@ void register_tilemap_component() {
         return r;
       },
       "Write exact tile {ids} at {cells} (flat [x0, y0, x1, y1, ...]). Returns \"previous\" ids.");
+  method_of(
+      "paint_group",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        auto& tm = self_of(self);
+        const auto& ts = loaded_tileset(tm);
+        return paint_reply(tm, paint_terrain(tm, ts, unpack_cells(ints_param(p, "cells"_key)),
+            p.get_as<int32_t>("group"_key, 0), tm.seed()));
+      },
+      "Paint terrain group {group} over {cells} with random variants and automatic transitions. Returns the "
+      "changed \"cells\"/\"ids\" and \"unresolved\" cells (no exact transition tile).");
+  method_of(
+      "place_stamp",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        auto& tm = self_of(self);
+        const auto& ts = loaded_tileset(tm);
+        return paint_reply(tm, place_stamp(tm, ts, coord_param(p), p.get_as<int32_t>("group"_key, 0),
+            p.get_as<int32_t>("variant"_key, -1), tm.seed()));
+      },
+      "Place stamp group {group} with its anchor at {x, y}; {variant} -1 (default) picks a random one. Returns the "
+      "changed \"cells\"/\"ids\".");
+  method_of(
+      "erase",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        auto& tm = self_of(self);
+        const auto& ts = loaded_tileset(tm);
+        return paint_reply(tm, erase_cells(tm, ts, unpack_cells(ints_param(p, "cells"_key)),
+            !p.get_as<bool>("single_piece"_key, false)));
+      },
+      "Clear {cells}; a cell of an intact stamp clears the whole stamp unless {single_piece}. Returns the changed "
+      "\"cells\"/\"ids\".");
+  method_of(
+      "fill",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        auto& tm = self_of(self);
+        const auto& ts = loaded_tileset(tm);
+        auto region = fill_region(tm, ts, coord_param(p), p.get_as<int32_t>("tile"_key, 0) != 0);
+        paint_result r;
+        if (int32_t tile = p.get_as<int32_t>("tile"_key, 0)) {
+          for (tile_coord c : region)
+            if (tm.get_tile(c) != tile) {
+              r.cells.push_back(c);
+              r.ids.push_back(tile);
+            }
+        } else {
+          r = paint_terrain(tm, ts, region, p.get_as<int32_t>("group"_key, 0), tm.seed());
+        }
+        return paint_reply(tm, r);
+      },
+      "Bucket-fill the region around {x, y} with terrain {group}, or exact {tile}. Returns the changed "
+      "\"cells\"/\"ids\".");
+  method_of(
+      "stamp_at",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        auto& tm = self_of(self);
+        dynamic r;
+        if (auto s = find_intact_stamp(tm, loaded_tileset(tm), coord_param(p)))
+          r["stamp"_key] = std::vector<int32_t>{s->group, s->variant, s->origin.x, s->origin.y};
+        return r;
+      },
+      "The intact stamp covering {x, y}. Returns \"stamp\" [group, variant, origin_x, origin_y] (absent if none).");
   method_of(
       "world_to_cell",
       [](dynamic& self, const dynamic& p) -> dynamic {
