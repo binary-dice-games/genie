@@ -40,7 +40,7 @@ and Forward-only cases in `test_genie_ui_renderer.cpp`; rename
 remaining widgets. New `RenderViewportDeferredTest.LegacyRenderModeFieldIsIgnored`
 (a Viewport with `"render_mode": "Forward"` still runs the geometry pass).
 
-## Step 2: Remove `web_deferred_renderer`
+## Step 2: Remove `web_deferred_renderer` [done, deviated: the material-shader GLSL ES 3.00 path (`shader_asset::fragment_es300_source()`, the shader toolchain's `fragment_es300` role) only fed this backend and was removed too, so `sdl3_gl` keeps drawing material-shader materials with the built-in shader as before; `--web_bind` went with `--web_port`; `AppOptionsTest.RendererWebDeferredIsRejected` added; spec 07's leftover web notes are cleared by its step 8 rewrite]
 
 **Goal:** genie builds and runs with only `sdl3_gpu_renderer` and
 `sdl3_gl_renderer`.

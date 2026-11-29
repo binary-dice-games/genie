@@ -28,7 +28,7 @@ namespace bdg::genie {
  *
  * Must be called exactly once per frame, before any `Viewport` in the
  * session's UI tree renders -- each of `sdl3_gpu_renderer`/
- * `sdl3_gl_renderer`/`web_deferred_renderer`'s `render_server_frame()`
+ * `sdl3_gl_renderer`'s `render_server_frame()`
  * override calls this once per session, since `wish::renderer::
  * render_server_frame()` is itself already called exactly once per frame,
  * before any session's UI tree is rendered (see `wish::server::
@@ -38,10 +38,7 @@ namespace bdg::genie {
  * scene shown by zero, one, or several `Viewport`s in the same frame is
  * simulated exactly once either way.
  *
- * @param r  The active renderer -- forwarded to `input_manager` for
- *           `web_input_source`-capable backends (`web_deferred_renderer`)
- *           to bridge browser-reported touch/motion samples in before
- *           `input_manager::tick()` resolves this frame's actions.
+ * @param r  The active renderer (video textures are created through it).
  * @param s  Must actually be a `genie::context`, same requirement
  *           `render_viewport()` documents below.
  */

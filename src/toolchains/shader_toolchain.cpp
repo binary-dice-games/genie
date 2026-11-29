@@ -160,25 +160,6 @@ bool shader_toolchain::process(
   }
   outputs.push_back(spv_out);
 
-  std::string es300_rel;
-  if (auto es300_it = input.sources.find("fragment_es300");
-      es300_it != input.sources.end()) {
-    std::filesystem::path es300_out =
-        input.output_dir / (input.output_name + ".frag.es300");
-    std::filesystem::copy_file(
-        es300_it->second,
-        es300_out,
-        std::filesystem::copy_options::overwrite_existing,
-        ec);
-    if (ec) {
-      error =
-          "failed copying " + es300_it->second.string() + ": " + ec.message();
-      return false;
-    }
-    outputs.push_back(es300_out);
-    es300_rel = es300_out.filename().string();
-  }
-
   dynamic_ptr params_arr, textures_arr;
   if (input.meta) {
     if (const auto* p = input.meta->findField<dynamic_ptr>("shader_params"_key))
@@ -192,7 +173,6 @@ bool shader_toolchain::process(
   manifest << "{\n"
            << "  \"fragment_spv\": " << json_string(spv_out.filename().string())
            << ",\n"
-           << "  \"fragment_es300\": " << json_string(es300_rel) << ",\n"
            << "  \"params\": " << serialize_params(params_arr) << ",\n"
            << "  \"textures\": " << serialize_textures(textures_arr) << "\n"
            << "}\n";

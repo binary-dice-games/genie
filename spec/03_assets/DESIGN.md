@@ -170,9 +170,10 @@ is unaffected (texture + tint only) since `SDL_Renderer`'s classic 2D API
 has no programmable shader stage.
 
 SDL3 GPU backend shaders ship as pre-compiled SPIR-V (authored offline via
-`glslc`, per-asset instead of baked into the binary); `web_deferred` backend
-shaders are hand-authored GLSL ES 300 source. Neither path invokes a shader
-compiler from genie itself at runtime.
+`glslc`, per-asset instead of baked into the binary); genie never invokes a
+shader compiler at runtime. `sdl3_gl` has no material-shader path and draws
+such materials with the built-in shader. (A GLSL ES 300 path for the former
+`web_deferred` backend was removed by spec/28.)
 
 - **`ShaderParam`/`ShaderTexture`** (`shader_asset.hpp`) — pure-marker
   `bison::attribute` subclasses, attached to every field

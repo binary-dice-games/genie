@@ -73,8 +73,6 @@ struct app_options {
   bool list_scenes = false;       ///< `--list_scenes`.
   int32_t font_size = 16;         ///< `--font_size`.
   std::string config = "./genie.json"; ///< `--config`.
-  int32_t web_port = 8080;        ///< `--web_port`.
-  std::string web_bind = "127.0.0.1"; ///< `--web_bind`.
   int32_t mcp_port = 0;           ///< `--mcp_port` / `mcp.port`.
   std::string mcp_bind = "127.0.0.1"; ///< `--mcp_bind`.
   std::string mcp_token;          ///< `--mcp_token` / `mcp.token`.

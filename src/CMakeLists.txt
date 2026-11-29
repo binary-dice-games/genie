@@ -296,7 +296,6 @@ add_library(genie_core STATIC
   ui/viewport.hpp
   ui/viewport.cpp
   render/deferred_renderer.hpp
-  render/web_input_source.hpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
   imgui/genie_theme.hpp
@@ -429,8 +428,7 @@ endif()
 # by default (GENIE_ENABLE_SDL3_GL, top-level CMakeLists.txt). Unlike
 # GENIE_ENABLE_SDL3_GPU, no shader-compile step is needed: its GLSL
 # (src/render/gl_gbuffer_shaders.hpp) is hand-authored text compiled at runtime,
-# mirroring GENIE_ENABLE_WEB_DEFERRED's web_gbuffer_shaders.hpp -- so this block
-# needs no glslc dependency.
+# so this block needs no glslc dependency.
 if(GENIE_ENABLE_SDL3_GL)
   find_package(OpenGL REQUIRED)
 
@@ -465,15 +463,6 @@ if(GENIE_ENABLE_SDL3_GL)
   endif()
 endif()
 
-# Deferred rendering's WebGL2 MRT web backend
-# (spec/01_core_architecture/DESIGN.md's "Architectural decisions" section,
-# spec/07_rendering/DESIGN.md's "`web_deferred_renderer`" section) -- genie's
-# main web renderer, ON by default (GENIE_ENABLE_WEB_DEFERRED, top-level
-# CMakeLists.txt), mirroring GENIE_ENABLE_SDL3_GPU's identical gating just
-# above. render_viewport_deferred() (imgui/genie_ui_renderer.cpp) is compiled
-# whenever ANY of the three GPU backend options is on (see that file's broadened
-# #if guard) -- without any of them, it stays the same no-op every other
-# renderer already falls back to.
 # Editor icon set (spec/21_editor_ux/DESIGN.md section 9): every
 # resources/embedded/icons/*.png is bundled into one generated header and
 # written into each session's sandbox at genie/icons/ by
@@ -493,44 +482,6 @@ add_custom_command(
 target_sources(genie_core PRIVATE ${genie_icons_header})
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/genie_icons)
 
-if(GENIE_ENABLE_WEB_DEFERRED)
-  set(genie_web_deferred_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/genie_web_deferred_assets)
-  file(MAKE_DIRECTORY ${genie_web_deferred_gen_dir})
-
-  set(genie_web_deferred_assets_dir ${CMAKE_CURRENT_SOURCE_DIR}/../resources/embedded/web_deferred)
-
-  # bin2header.cmake is a standalone `cmake -P` script (see cmake/CompileShader.cmake's
-  # identical use), not a function to include() -- invoked once per asset file
-  # here rather than via a shared helper function, since (unlike the SPIR-V
-  # shader case) there's no compile step first: the source IS the file to embed.
-  foreach(asset_pair "index.html|web_deferred_index_html" "client.js|web_deferred_client_js" "style.css|web_deferred_style_css")
-    string(REPLACE "|" ";" asset_parts "${asset_pair}")
-    list(GET asset_parts 0 asset_file)
-    list(GET asset_parts 1 asset_var)
-    set(asset_header ${genie_web_deferred_gen_dir}/${asset_var}.h)
-    add_custom_command(
-      OUTPUT "${asset_header}"
-      COMMAND "${CMAKE_COMMAND}" -DIN_FILE=${genie_web_deferred_assets_dir}/${asset_file}
-              -DOUT_FILE=${asset_header} -DVAR_NAME=${asset_var}
-              -P "${CMAKE_SOURCE_DIR}/cmake/bin2header.cmake"
-      DEPENDS "${genie_web_deferred_assets_dir}/${asset_file}" "${CMAKE_SOURCE_DIR}/cmake/bin2header.cmake"
-      COMMENT "Embedding ${asset_file} as ${asset_header}"
-      VERBATIM)
-    list(APPEND genie_web_deferred_gen_headers "${asset_header}")
-  endforeach()
-
-  target_sources(genie_core PRIVATE
-    render/web_gbuffer_protocol.hpp
-    render/web_gbuffer_protocol.cpp
-    render/web_gbuffer_shaders.hpp
-    render/web_deferred_renderer.hpp
-    render/web_deferred_renderer.cpp
-    ${genie_web_deferred_gen_headers}
-  )
-  target_include_directories(genie_core PRIVATE ${genie_web_deferred_gen_dir})
-  target_compile_definitions(genie_core PUBLIC GENIE_WEB_DEFERRED_ENABLED)
-endif()
-
 # Video playback (spec/16_video/DESIGN.md) -- decodes video_component's files
 # via FFmpeg (libavformat/avcodec/avutil/swscale/swresample) directly, chosen
 # over libmpv/libvlc for licensing (libvlc is GPL, incompatible with linking
@@ -540,7 +491,7 @@ endif()
 # of its own, so it isn't vendored as a extern/ submodule the same way -- found
 # instead as a system-installed dependency via pkg-config, mirroring the
 # Vulkan/glslc external-tool-prerequisite precedent already documented in
-# docs/building.md rather than GENIE_ENABLE_SDL3_GPU/GENIE_ENABLE_WEB_DEFERRED's
+# docs/building.md rather than the renderer backends'
 # own add_subdirectory() pattern. Gracefully downgrades to OFF (not a hard
 # FATAL_ERROR) when the dev packages aren't installed, since -- unlike a missing
 # renderer backend -- the rest of the engine builds and runs completely fine

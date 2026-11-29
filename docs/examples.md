@@ -18,7 +18,7 @@ The app has no content of its own. With no `--project`, it opens a
 ./build/app/genie                                  # demo project, editor
 ./build/app/genie --mode game                      # demo project, player
 ./build/app/genie --project path/to/game --scene scenes/level2.scene
-./build/app/genie --renderer web_deferred          # then open http://127.0.0.1:8080
+./build/app/genie --renderer sdl3_gl               # OpenGL instead of Vulkan
 ./build/app/genie --list_scenes                    # print the project's scenes
 ```
 
@@ -86,7 +86,7 @@ click or key press (browsers keep it suspended until then).
 | `--project` | `./genie.project`, then the demo | Project directory or `genie.project` file. |
 | `--mode` | `editor` | `editor` or `game` (`--game` is a deprecated alias). |
 | `--scene` | project `startup_scene` | Resource-relative scene to open. |
-| `--renderer` | `sdl3_gpu` (`sdl3_gl` in the browser) | `sdl3_gpu`, `sdl3_gl` or `web_deferred`. |
+| `--renderer` | `sdl3_gpu` (`sdl3_gl` in the browser) | `sdl3_gpu` or `sdl3_gl`. |
 | `--width`, `--height` | `1280`, `720` | Window size (config `video.width`/`video.height`). |
 | `--fullscreen` | `false` | Desktop-fullscreen window (config `video.fullscreen`). |
 | `--vsync` | `false` | Present with vsync; otherwise `--max_fps` paces frames (config `video.vsync`). |
@@ -101,7 +101,6 @@ click or key press (browsers keep it suspended until then).
 | `--version` | | Print the engine and project format versions. |
 | `--font_size` | `16` | UI font size. |
 | `--config` | `./genie.json` | Runtime config file (below). |
-| `--web_port`, `--web_bind` | `8080`, `127.0.0.1` | `web_deferred` HTTP/WebSocket endpoint. |
 | `--mcp_port`, `--mcp_bind`, `--mcp_token` | off | MCP server for AI agents ([mcp.md](mcp.md)). |
 
 Exit codes: `0` ok, `1` runtime error, `2` bad option or project, `3` scene
@@ -150,7 +149,6 @@ asset is a small JSON manifest, loaded via
 ```json
 {
   "fragment_spv": "toon.frag.spv",
-  "fragment_es300": "toon.frag.es300.glsl",
   "params": [
     {"name": "rim_power", "component_count": 1, "default_value": [2.0], "usage": "Custom"},
     {"name": "light_pos", "component_count": 3, "default_value": [0, 0, 0], "usage": "PrimaryLightPosition"}
@@ -161,12 +159,11 @@ asset is a small JSON manifest, loaded via
 }
 ```
 
-- `fragment_spv`/`fragment_es300`, paths relative to the manifest's own
-  directory: pre-compiled SPIR-V for `sdl3_gpu` (compile offline with
+- `fragment_spv`, a path relative to the manifest's own directory:
+  pre-compiled SPIR-V for `sdl3_gpu` (compile offline with
   `glslc toon.frag.glsl -fshader-stage=fragment -o toon.frag.spv`, the same
-  tool genie's own build already requires) and hand-authored GLSL ES 300
-  source for `web_deferred`. Either may be omitted; the shader simply has
-  no effect on the backend it doesn't cover.
+  tool genie's own build already requires). `sdl3_gl` has no material
+  shader support and draws such materials with the built-in shader.
 - `params`: declared uniform parameters, in the exact order/types the
   fragment shader's `std140` uniform block must declare them. `usage:
   "Custom"` is author-set on the material (edited in the Inspector as a

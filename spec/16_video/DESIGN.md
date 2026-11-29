@@ -218,11 +218,9 @@ void destroy_dynamic_texture(gpu_dynamic_texture tex);
 `gpu_dynamic_texture` is a handle distinct from `ImTextureID`, the same way
 `gpu_target_group` is distinct from it (bridged back via
 `dynamic_texture_handle()`, mirroring `gpu_target_texture()`) -- necessary
-because the two backends assign texture identity on different schedules:
-`sdl3_gpu_renderer`'s `ImTextureID` *is*
-`reinterpret_cast<ImTextureID>(SDL_GPUTexture*)`, stable from the moment the
-texture is created, but `web_deferred_renderer`'s `TexID` isn't assigned
-until the *next* `end_frame()`'s texture walk resolves it. A texture
+backends may assign texture identity on different schedules (the former
+`web_deferred_renderer`'s `TexID` was only assigned at the *next*
+`end_frame()`). A texture
 created once and rewritten every frame from the moment it exists needs a
 handle stable *before* that first resolution -- a plain `ImTextureID`,
 `create_solid_texture()`'s own return type, doesn't work here.
@@ -247,7 +245,7 @@ existing resolution chain (`video_component` > `animated_mesh_component` >
 present, mirroring the chain's existing "highest-precedence one wins" rule.
 
 **Scope cut.** Video only renders on a `deferred_capable_renderer` backend
-(`sdl3_gpu`/`web_deferred`) -- wish's plain `sdl3`/`web` renderers have no
+(`sdl3_gpu`/`sdl3_gl`) -- wish's plain `sdl3`/`web` renderers have no
 raw-pixel-upload hook and never will without a wish-level change
 (deliberately avoided, same scope cut as the deferred renderer interface
 itself). It does not (yet) special-case `video_component` in

@@ -109,8 +109,7 @@ TEST_F(ShaderToolchainTest, CompilesValidFragmentShaderAndWritesManifest) {
   ASSERT_NE(manifest, nullptr);
   EXPECT_EQ(
       manifest->get_as<std::string>("fragment_spv"_key, ""), "out.frag.spv");
-  EXPECT_EQ(
-      manifest->get_as<std::string>("fragment_es300"_key, "sentinel"), "");
+  EXPECT_EQ(manifest->findField("fragment_es300"_key), nullptr);
 
   auto* params = manifest->findField<dynamic_ptr>("params"_key);
   ASSERT_NE(params, nullptr);
@@ -123,7 +122,10 @@ TEST_F(ShaderToolchainTest, CompilesValidFragmentShaderAndWritesManifest) {
   EXPECT_EQ(first_param->get_as<std::string>("usage"_key, ""), "Custom");
 }
 
-TEST_F(ShaderToolchainTest, CopiesEs300SourceThrough) {
+TEST_F(ShaderToolchainTest, IgnoresLegacyEs300Role) {
+  // The GLSL ES 3.00 stage only fed the removed web renderer
+  // (spec/28_unified_deferred_rendering): a .meta still naming it bakes,
+  // and nothing is copied for it.
   auto frag_path = write("a.frag.glsl", kValidFragmentSource);
   auto es300_path =
       write("a.frag.es300.glsl", "precision mediump float;\nvoid main() {}\n");
@@ -138,18 +140,7 @@ TEST_F(ShaderToolchainTest, CopiesEs300SourceThrough) {
   std::vector<std::filesystem::path> outputs;
   std::string error;
   ASSERT_TRUE(toolchain.process(input, outputs, error)) << error;
-
-  EXPECT_TRUE(std::filesystem::exists(output_dir / "out.frag.es300"));
-
-  std::ifstream manifest_file(output_dir / "out.shader.json");
-  std::string manifest_text(
-      (std::istreambuf_iterator<char>(manifest_file)),
-      std::istreambuf_iterator<char>());
-  auto manifest = extensions::from_json(manifest_text);
-  ASSERT_NE(manifest, nullptr);
-  EXPECT_EQ(
-      manifest->get_as<std::string>("fragment_es300"_key, ""),
-      "out.frag.es300");
+  EXPECT_FALSE(std::filesystem::exists(output_dir / "out.frag.es300"));
 }
 
 TEST_F(ShaderToolchainTest, MissingFragmentRoleFails) {

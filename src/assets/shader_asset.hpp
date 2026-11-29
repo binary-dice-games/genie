@@ -106,15 +106,12 @@ class shader_param_desc : public bison::cloneable_dynamic<shader_param_desc> {
  * material via `"shader_textures"`.
  *
  * This fixed-then-custom split (rather than letting a shader freely reorder
- * or omit the standard three) is deliberate, not just simplicity: the
- * `web_deferred_renderer` backend's browser client is a fixed-function
- * WebGL2 program that always binds `texture_ids[0..2]` as albedo/normal/
- * depth (confirmed by inspection -- it has no dynamic per-material shader
- * compilation yet, spec/03_assets/DESIGN.md's "Material shaders" section), so
- * reordering or dropping those three would silently corrupt rendering
- * there; appending strictly after them keeps every material's baseline
- * appearance correct on both backends even where a shader's own custom
- * fragment logic only takes visual effect on `sdl3_gpu_renderer`.
+ * or omit the standard three) is deliberate: `sdl3_gl_renderer` runs the
+ * built-in fragment shader for every material (it has no GLSL source for
+ * material shaders) and binds the first textures as the standard ones, so
+ * appending strictly after them keeps every material's baseline appearance
+ * correct on both backends even though a shader's own custom fragment logic
+ * only takes visual effect on `sdl3_gpu_renderer`.
  *
  * Fields (registered by `register_shader_texture_desc()`):
  *  - `"name"` (`std::string`) -- the slot's name; also the field key
@@ -148,16 +145,12 @@ class shader_texture_desc : public bison::cloneable_dynamic<shader_texture_desc>
  *    runtime. Empty means this material's shader has no effect on the SDL3
  *    GPU backend (falls back to the built-in fixed geometry fragment
  *    shader there).
- *  - `"fragment_es300_path"` (`std::string`) -- path to hand-authored GLSL
- *    ES 300 source for `web_deferred_renderer`'s fragment stage, compiled
- *    by the browser at runtime. Empty means no effect on the web backend.
  *  - `"params"` (numeric-indexed array of `shader_param_desc` children) --
  *    declared uniform parameter slots, in binding order.
  *  - `"textures"` (numeric-indexed array of `shader_texture_desc`
  *    children) -- declared texture sampler slots, in binding order.
  *
- * The resolved shader byte/text content (`fragment_spv`/
- * `fragment_es300_source`) is deliberately **not** a bison field -- like
+ * The resolved shader byte/text content (`fragment_spv`) is deliberately **not** a bison field -- like
  * `texture_asset::texture_id_`, it's loaded content, not authoring data,
  * and a large binary payload has no business flowing through bison's
  * generic field/attribute machinery. Held as a plain C++ member instead.
@@ -206,14 +199,6 @@ class shader_asset : public asset {
     return fragment_spv_;
   }
 
-  /// @brief GLSL ES 300 source for the WebGL2 backend's fragment stage, or
-  ///        empty if this shader has no effect there (or it hasn't finished
-  ///        loading yet). Returned by value -- see `fragment_spv()`.
-  std::string fragment_es300_source() const {
-    auto lk = read_lock();
-    return fragment_es300_source_;
-  }
-
   /// @brief Number of declared parameter slots in `"params"`.
   size_t param_count() const;
 
@@ -232,7 +217,6 @@ class shader_asset : public asset {
 
  private:
   std::vector<uint8_t> fragment_spv_;
-  std::string fragment_es300_source_;
 };
 
 /**

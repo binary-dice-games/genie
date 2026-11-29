@@ -23,7 +23,6 @@
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
-#include "src/render/web_input_source.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
@@ -69,9 +68,6 @@
 
 #ifdef GENIE_SDL3_GPU_ENABLED
 #include "src/imgui/genie_shaders.hpp"
-#endif
-#ifdef GENIE_WEB_DEFERRED_ENABLED
-#include "src/render/web_gbuffer_shaders.hpp"
 #endif
 #ifdef GENIE_SDL3_GL_ENABLED
 #include "src/render/gl_gbuffer_shaders.hpp"
@@ -288,8 +284,7 @@ ImTextureID resolve_video_channel_texture(deferred_capable_renderer& gpu, video_
 ///        video always wins.
 /// @return `std::nullopt` if @p gpu is null (the active renderer backend
 ///         doesn't implement `deferred_capable_renderer` -- video only
-///         renders on genie's own `sdl3_gpu`/`web_deferred` backends, never
-///         wish's plain `sdl3`/`web` ones), `video_manager` has no decoded
+///         renders on genie's own `sdl3_gpu`/`sdl3_gl` backends), `video_manager` has no decoded
 ///         frame yet for @p object_id, or the albedo texture handle hasn't
 ///         resolved to a real `ImTextureID` yet this frame (the same
 ///         "not ready, skip" contract `resolve_texture()`/`resolve_font()`
@@ -1667,9 +1662,9 @@ namespace {
 // a true wireframe fill mode would need a new field on the genie-owned
 // deferred_capable_renderer/gpu_pipeline_desc interface, an
 // SDL_GPU_FILLMODE_LINE-based implementation in sdl3_gpu_renderer, *and* a
-// client-side line-emulation rewrite in web_deferred_renderer's client.js
-// (WebGL2 has no polygon-mode primitive at all) -- real work, on both of
-// genie's two "main" renderers (spec/01_core_architecture/DESIGN.md's
+// line-emulation path in sdl3_gl_renderer's GLES profile (WebGL2 has no
+// polygon-mode primitive at all) -- real work, on both of genie's
+// renderers (spec/01_core_architecture/DESIGN.md's
 // "Architectural decisions" section), for a debug visualization this
 // iteration's scope is a mesh-cell outline view, not a render-pipeline feature.
 // Drawing outlines the same way the gizmo/grid already do gets a mode-agnostic
@@ -2012,7 +2007,7 @@ void render_selection_outline(const wish::context& s, const view_2d& base, scene
   dl->PopClipRect();
 }
 
-#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
+#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
 
 constexpr int kMaxLights = 16;
 
@@ -2029,7 +2024,7 @@ struct geometry_vertex {
   // (spec/27_sprite_sorting/DESIGN.md section 6.3).
   float depth_bias, depth_scale;
 };
-static_assert(sizeof(geometry_vertex) == 8 * sizeof(float), "mirrors web_gbuffer_protocol's gbuffer_geometry_vertex");
+static_assert(sizeof(geometry_vertex) == 8 * sizeof(float), "mirrors the vertex layout in the geometry shaders");
 
 // Deferred lighting pass vertex: a hardcoded full-screen quad needs only
 // clip-space position and uv, no per-object data.
@@ -2232,10 +2227,9 @@ struct gpu_lighting_uniforms {
 };
 
 // Populates whichever of gpu_shader_desc::bytecode (SPIR-V, sdl3_gpu_renderer)
-// / glsl_es300_source (web_deferred_renderer) each enabled GPU backend
-// needs, so this one function serves every backend without render_viewport_
-// deferred() itself needing to know which concrete backend is active --
-// see deferred_renderer.hpp's doc comment on gpu_shader_desc::glsl_es300_source.
+// / glsl_desktop_source (sdl3_gl_renderer) each enabled GPU backend needs, so
+// this one function serves every backend without render_viewport_deferred()
+// itself needing to know which concrete backend is active.
 gpu_pipeline_desc geometry_pipeline_desc() {
   gpu_pipeline_desc desc;
   desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
@@ -2243,10 +2237,6 @@ gpu_pipeline_desc geometry_pipeline_desc() {
 #ifdef GENIE_SDL3_GPU_ENABLED
   desc.vertex_shader.bytecode = geometry_vert_spv();
   desc.fragment_shader.bytecode = geometry_frag_spv();
-#endif
-#ifdef GENIE_WEB_DEFERRED_ENABLED
-  desc.vertex_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kGeometryVertSrc);
-  desc.fragment_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kGeometryFragSrc);
 #endif
 #ifdef GENIE_SDL3_GL_ENABLED
   desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kGeometryVertSrc);
@@ -2326,11 +2316,10 @@ size_t geometry_uniform_buffer_size(shader_asset& shader) {
 }
 
 /// @brief `geometry_pipeline_desc()`, with its fragment stage swapped for
-///        @p shader's (if non-null and it has a usable stage for whichever
-///        backend is compiled in -- each backend's own field is only
-///        overwritten when @p shader actually supplies one, so a
-///        web-only or sdl3-only material shader still falls back to the
-///        built-in fragment shader on the backend it doesn't cover).
+///        @p shader's SPIR-V (if non-null and it has one). Only
+///        `sdl3_gpu_renderer` runs material shaders; `sdl3_gl_renderer`
+///        keeps the built-in fragment shader (it has no GLSL source for
+///        them).
 ///        `nullptr` (no shader assigned/resolved) returns the untouched
 ///        built-in pipeline -- zero behavior change from before this
 ///        feature existed.
@@ -2341,10 +2330,6 @@ gpu_pipeline_desc material_geometry_pipeline_desc(shader_asset* shader) {
 #ifdef GENIE_SDL3_GPU_ENABLED
   if (!shader->fragment_spv().empty())
     desc.fragment_shader.bytecode = shader->fragment_spv();
-#endif
-#ifdef GENIE_WEB_DEFERRED_ENABLED
-  if (!shader->fragment_es300_source().empty())
-    desc.fragment_shader.glsl_es300_source = shader->fragment_es300_source();
 #endif
   // 3 fixed (albedo/normal/depth, bindings 0-2) + this shader's own
   // declared additional textures (bindings 3+) -- see build_geometry_
@@ -2467,10 +2452,6 @@ gpu_pipeline_desc lighting_pipeline_desc() {
   desc.vertex_shader.bytecode = lighting_vert_spv();
   desc.fragment_shader.bytecode = lighting_frag_spv();
 #endif
-#ifdef GENIE_WEB_DEFERRED_ENABLED
-  desc.vertex_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kLightingVertSrc);
-  desc.fragment_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kLightingFragSrc);
-#endif
 #ifdef GENIE_SDL3_GL_ENABLED
   desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingFragSrc);
@@ -2502,10 +2483,6 @@ gpu_pipeline_desc particle_pipeline_desc() {
   desc.vertex_shader.bytecode = particle_vert_spv();
   desc.fragment_shader.bytecode = particle_frag_spv();
 #endif
-#ifdef GENIE_WEB_DEFERRED_ENABLED
-  desc.vertex_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kParticleVertSrc);
-  desc.fragment_shader.glsl_es300_source = std::string(web_gbuffer_shaders::kParticleFragSrc);
-#endif
 #ifdef GENIE_SDL3_GL_ENABLED
   desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kParticleVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kParticleFragSrc);
@@ -2525,24 +2502,7 @@ gpu_pipeline_desc particle_pipeline_desc() {
   return desc;
 }
 
-#endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED || GENIE_SDL3_GL_ENABLED
-
-// Input (spec/12_input/DESIGN.md's "Multitouch, accelerometer, and gestures"
-// section): bridges a web_input_source-capable renderer's browser-reported
-// touch/motion samples into input_manager before tick() resolves this frame's
-// actions. dynamic_cast<web_input_source*>(&r) mirrors the existing
-// dynamic_cast<deferred_capable_renderer*>(&r) capability check elsewhere in
-// this file -- sdl3_gpu_renderer doesn't implement the interface, so this
-// naturally no-ops there (it feeds input_manager by sampling SDL3's own
-// touch/sensor APIs directly instead).
-void ingest_web_input_if_available(wish::imgui_renderer& r, input_manager& mgr) {
-  auto* web_input = dynamic_cast<web_input_source*>(&r);
-  if (!web_input)
-    return;
-  mgr.ingest_web_touch_samples(web_input->poll_touch_samples());
-  if (auto motion = web_input->poll_motion_sample())
-    mgr.ingest_web_motion_sample(*motion);
-}
+#endif // GENIE_SDL3_GPU_ENABLED || GENIE_SDL3_GL_ENABLED
 
 /// @brief Runs `sync_image_pivots()` on every loaded scene -- every frame,
 ///        in edit and play mode, after simulation and before any Viewport
@@ -2612,10 +2572,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // before physics steps this same frame. Ticked exactly once per frame
   // here, unlike every scene-scoped manager below -- there is only ever one
   // input_manager per session, not one per scene.
-  if (gs.input_manager) {
-    ingest_web_input_if_available(r, *gs.input_manager);
+  if (gs.input_manager)
     gs.input_manager->tick();
-  }
 
   // Coroutines (spec/15_coroutines/DESIGN.md): ticked after input so a
   // coroutine reacting to this frame's resolved input
@@ -2663,7 +2621,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
 #ifdef GENIE_VIDEO_ENABLED
     // Video (spec/16_video/DESIGN.md's "`video_asset` + `video_component`"
     // section): same reasoning as animation above. video only produces a
-    // texture on a deferred_capable_renderer backend (sdl3_gpu/web_deferred) --
+    // texture on a deferred_capable_renderer backend (sdl3_gpu/sdl3_gl) --
     // see resolve_video_image()'s doc comment -- so a null video_gpu here just
     // means take_orphaned_gpu_textures() below has nothing to hand off to;
     // tick() itself still runs regardless.
@@ -2734,7 +2692,7 @@ void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, cons
   render_viewport_deferred(r, node, s);
 }
 
-#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_WEB_DEFERRED_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
+#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
 
 void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   auto [width, height] = resolve_viewport_size(node);
@@ -3054,10 +3012,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // One draw_gpu() call per accumulated batch (chunk) instead of one per
   // quad -- see append_geometry_quad()'s and geometry_batch_key's doc
-  // comments. On web_deferred_renderer, this collapses what used to be one
-  // GEOMETRY_DRAW WebSocket message per quad into one per batch too, with
-  // no wire-protocol change needed (gbuffer_geometry_draw::vertices/indices
-  // are already generically-sized vectors).
+  // comments.
   for (auto& [key, chunks] : batches) {
     for (auto& batch : chunks) {
       gpu->draw_gpu(key.pipeline, batch.vertices.data(), static_cast<int>(batch.vertices.size()), batch.indices.data(),
@@ -3095,10 +3050,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // onto lit_targets (the *same* cached target group the lighting pass just
   // wrote into, per pass_shape_key()'s shape-only cache key) while
   // depth-testing against gbuffer's already-populated depth attachment.
-  // This call's position -- after the lighting pass's end_gpu_pass(), before
-  // "scene_rendered" -- is itself the only thing guaranteeing correct
-  // layering on the web backend too; see web_gbuffer_protocol.hpp's
-  // message-order doc comment.
   if (!transparent_particles.empty()) {
     // Painter's algorithm, farthest first: particle-vs-particle blending
     // order comes from this CPU sort; particle-vs-opaque-geometry occlusion
@@ -3206,12 +3157,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   draw_and_handle_gizmo(node, s, screen_view, *sc, key_t{scene_name});
 }
 
-#else // !(GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED || GENIE_SDL3_GL_ENABLED)
+#else // !(GENIE_SDL3_GPU_ENABLED || GENIE_SDL3_GL_ENABLED)
 
 // With neither GPU backend compiled in, no backend can ever implement
 // deferred_capable_renderer, so this reproduces the same reserve-space
 // no-op contract directly rather than pulling in genie_shaders.hpp/
-// web_gbuffer_shaders.hpp -- keeps glslc off the default build's dependency
+// gl_gbuffer_shaders.hpp -- keeps glslc off the default build's dependency
 // list entirely (spec/07_rendering/DESIGN.md's "Deferred pipeline" section).
 void render_viewport_deferred(wish::imgui_renderer&, const wish::ui_element& node, const wish::context&) {
   auto [width, height] = resolve_viewport_size(node);
@@ -3219,7 +3170,7 @@ void render_viewport_deferred(wish::imgui_renderer&, const wish::ui_element& nod
     ImGui::Dummy(ImVec2(float(width), float(height)));
 }
 
-#endif // GENIE_SDL3_GPU_ENABLED || GENIE_WEB_DEFERRED_ENABLED || GENIE_SDL3_GL_ENABLED
+#endif // GENIE_SDL3_GPU_ENABLED || GENIE_SDL3_GL_ENABLED
 
 } // namespace bdg::genie
 

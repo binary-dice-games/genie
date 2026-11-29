@@ -71,12 +71,19 @@ TEST(AppOptionsTest, DeprecatedGameFlagIsAnAliasOfModeGame) {
 TEST(AppOptionsTest, EveryInvalidValueIsABadOptionNamingTheFlag) {
   const std::pair<const char*, const char*> bad[] = {{"mode", "play"}, {"width", "0"}, {"height", "-5"},
       {"width", "wide"}, {"max_fps", "-1"}, {"renderer", "opengl"}, {"log_level", "loud"},
-      {"exit_after_frames", "-3"}, {"fullscreen", "maybe"}, {"web_port", "70000"}, {"font_size", "0"}};
+      {"exit_after_frames", "-3"}, {"fullscreen", "maybe"}, {"mcp_port", "70000"}, {"font_size", "0"}};
   for (const auto& [flag, value] : bad) {
     auto [code, message] = parse_error(cli({{flag, value}}));
     EXPECT_EQ(code, app::kExitBadOption) << flag << "=" << value;
     EXPECT_NE(message.find(std::string("--") + flag), std::string::npos) << message;
   }
+}
+
+TEST(AppOptionsTest, RendererWebDeferredIsRejected) {
+  // spec/28_unified_deferred_rendering: only the two SDL3 backends remain.
+  auto [code, message] = parse_error(cli({{"renderer", "web_deferred"}}));
+  EXPECT_EQ(code, app::kExitBadOption);
+  EXPECT_NE(message.find("sdl3_gpu or sdl3_gl"), std::string::npos) << message;
 }
 
 TEST(AppOptionsTest, ScreenshotNeedsExitAfterFrames) {

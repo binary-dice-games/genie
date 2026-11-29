@@ -70,8 +70,7 @@ per-session `audio_manager` alongside `scene_manager`/
 `asset_manager`/`event_manager` that mixes every `audio_source` relative to
 the scene's `audio_listener` (distance attenuation, stereo panning) and
 drives an independent music-playback path with crossfade control
-(`play_music`/`crossfade_to`/`stop_music`). Scoped to the `sdl3_gpu`
-renderer backend; `--renderer web_deferred` is a safe no-op. See
+(`play_music`/`crossfade_to`/`stop_music`). See
 [spec/10_audio/DESIGN.md](spec/10_audio/DESIGN.md).
 
 Iteration 8 adds **physics/collision** built on
@@ -85,7 +84,9 @@ through `event_manager` so collisions are a
 script-visible feature, not just an internal solver detail. See
 [spec/11_physics/DESIGN.md](spec/11_physics/DESIGN.md).
 
-Iteration 9 adds `web_deferred_renderer`: a WebGL2
+Iteration 9 adds `web_deferred_renderer` (removed again by
+[spec 28](spec/28_unified_deferred_rendering/DESIGN.md); the browser build
+now runs `sdl3_gl`): a WebGL2
 multi-render-target backend bringing deferred rendering to the browser
 (`--renderer web_deferred`, `GENIE_ENABLE_WEB_DEFERRED`), alongside the
 existing SDL3 one (`sdl3_gpu_renderer`). genie now only targets renderers
@@ -107,23 +108,20 @@ and lets several stay enabled concurrently (e.g. a player map and a menu
 map at once), resolving and dispatching every enabled map's actions once
 per frame, before physics steps so a script reacting to input this frame
 can still influence this frame's simulation. Keyboard/mouse/gamepad are
-sampled via SDL3's polling APIs and scoped to the `sdl3_gpu` renderer
-backend (`--renderer web_deferred` is a safe no-op for those); touch/
-gesture/accelerometer work on both backends, via SDL3 on `sdl3_gpu` and
-via the browser's touch/`devicemotion` events on `web_deferred`. See
+sampled via SDL3's polling APIs, as are touch/gesture/accelerometer. See
 [spec/12_input/DESIGN.md](spec/12_input/DESIGN.md).
 
 Iteration 11 adds a **material shader system**: a
 `material_asset` can reference a `shader_asset` (pre-compiled SPIR-V for
-`sdl3_gpu`, GLSL ES 300 source for `web_deferred`) that customizes the
+`sdl3_gpu`) that customizes the
 deferred geometry pass's fragment stage, with declared parameters/textures
 bound to material fields via reflection -- two new bison attributes,
 `ShaderParam`/`ShaderTexture`, mark which fields on a material instance are
 shader inputs. A parameter can be author-set or auto-bound each frame
 (`Time`/`CameraPosition`/`PrimaryLightPosition`/...); a texture is always
-sampled after the material's fixed albedo/normal/depth (`web_deferred`'s
-browser client has no dynamic shader compilation yet, so
-this keeps every material's baseline appearance correct on both backends).
+sampled after the material's fixed albedo/normal textures (so a backend
+without material shaders, `sdl3_gl`, still draws every material's baseline
+appearance correctly).
 See [spec/03_assets/DESIGN.md](spec/03_assets/DESIGN.md) and
 [spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md). Also closes a previously-open
 editor gap: the Inspector now drills one level into a selected object's
@@ -216,7 +214,7 @@ color+mask+normal+depth, matching `material_asset`'s own channel trio.
 A new `video_manager` (alongside `asset_manager`/.../`animation_manager`)
 owns each playing video's decode thread, mirroring `animation_manager`'s
 "component holds no live state" pattern. Only renders on genie's own
-`sdl3_gpu`/`web_deferred` backends (needs `deferred_capable_renderer`'s new
+`sdl3_gpu`/`sdl3_gl` backends (needs `deferred_capable_renderer`'s new
 dynamic-texture primitive); requires FFmpeg dev packages at build time
 (docs/building.md), gracefully absent otherwise. See
 [spec/16_video/DESIGN.md](spec/16_video/DESIGN.md).

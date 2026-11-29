@@ -21,7 +21,7 @@ DEFINE_string(scene, "", "Resource-relative .scene to open instead of the projec
 #ifdef __EMSCRIPTEN__
 DEFINE_string(renderer, "sdl3_gl", "Rendering backend: sdl3_gl (the only one in the browser build)");
 #else
-DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu, sdl3_gl or web_deferred");
+DEFINE_string(renderer, "sdl3_gpu", "Rendering backend: sdl3_gpu or sdl3_gl");
 #endif
 DEFINE_int32(width, 1280, "Window width in pixels (config video.width)");
 DEFINE_int32(height, 720, "Window height in pixels (config video.height)");
@@ -37,8 +37,6 @@ DEFINE_string(screenshot, "", "With --exit_after_frames: save the last frame as 
 DEFINE_bool(list_scenes, false, "Print the project's .scene files and exit");
 DEFINE_int32(font_size, 16, "UI font size in pixels");
 DEFINE_string(config, "./genie.json", "JSON file of runtime config parameters, layered above the project's settings");
-DEFINE_int32(web_port, 8080, "HTTP/WebSocket port for --renderer web_deferred");
-DEFINE_string(web_bind, "127.0.0.1", "Bind address for --renderer web_deferred (localhost-only by default)");
 DEFINE_int32(mcp_port, 0, "Port of the MCP server (http://<mcp_bind>:<port>/mcp); 0 = off (config mcp.port)");
 DEFINE_string(mcp_bind, "127.0.0.1", "Bind address of the MCP server (localhost-only by default)");
 DEFINE_string(mcp_token, "", "If set, MCP clients must send 'Authorization: Bearer <token>' (config mcp.token)");
@@ -52,7 +50,7 @@ namespace bison = bdg::bison;
 
 constexpr const char* kFlagNames[] = {"project", "mode", "game", "scene", "renderer", "width", "height",
     "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot",
-    "list_scenes", "font_size", "config", "web_port", "web_bind", "mcp_port", "mcp_bind", "mcp_token"};
+    "list_scenes", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token"};
 
 /// Config-backed flags: flag name -> dotted genie::config key.
 struct config_key {
@@ -115,12 +113,10 @@ void validate(const app_options& o) {
     bad("screenshot", o.screenshot, "needs --exit_after_frames");
   if (o.font_size <= 0)
     bad("font_size", std::to_string(o.font_size), "must be positive");
-  if (o.web_port <= 0 || o.web_port > 65535)
-    bad("web_port", std::to_string(o.web_port), "must be a TCP port");
   if (o.mcp_port < 0 || o.mcp_port > 65535)
     bad("mcp_port", std::to_string(o.mcp_port), "must be a TCP port or 0");
-  if (o.renderer != "sdl3_gpu" && o.renderer != "sdl3_gl" && o.renderer != "web_deferred")
-    bad("renderer", o.renderer, "expected sdl3_gpu, sdl3_gl or web_deferred");
+  if (o.renderer != "sdl3_gpu" && o.renderer != "sdl3_gl")
+    bad("renderer", o.renderer, "expected sdl3_gpu or sdl3_gl");
 }
 
 /// Sets dotted @p path in @p root to @p value (creating parent objects).
@@ -198,8 +194,6 @@ app_options parse_app_options(const flag_map& flags) {
   o.list_scenes = boolean(flags, "list_scenes", false);
   o.font_size = integer(flags, "font_size", o.font_size);
   o.config = str(flags, "config", o.config);
-  o.web_port = integer(flags, "web_port", o.web_port);
-  o.web_bind = str(flags, "web_bind", o.web_bind);
   o.mcp_port = integer(flags, "mcp_port", o.mcp_port);
   o.mcp_bind = str(flags, "mcp_bind", o.mcp_bind);
   o.mcp_token = str(flags, "mcp_token", "");

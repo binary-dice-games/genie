@@ -375,63 +375,13 @@ default framebuffer right after `ImGui_ImplOpenGL3_RenderDrawData()`, with a
 manual row flip (GL's bottom-left origin vs. PNG's top-down), no GPU
 copy-pass/fence round trip needed.
 
-### `web_deferred_renderer` (`web_deferred_renderer.hpp/.cpp`)
+### Removed: `web_deferred_renderer`
 
-Brings deferred rendering to the browser (`--renderer web_deferred`) via
-WebGL2 multiple-render-targets (`gl.drawBuffers`) and a real depth-stencil
-renderbuffer — preferred over WebGPU since it's the same API family the
-existing ordinary-widget path already depends on, with no need to
-verify WebGPU availability in the automation module's headless Chromium.
-Subclasses `wish::imgui_renderer` directly (not `wish::web_renderer`, whose
-frame/texture-streaming orchestration has no protected/virtual extension
-seam), `deferred_capable_renderer`, and `web_input_source`
-(`spec/12_input/DESIGN.md`'s multitouch/gesture/accelerometer section); reuses
-wish's public `web/civetweb_server.hpp` and `web/draw_protocol.hpp`
-unmodified for its HTTP/WebSocket listener, ordinary-widget streaming, and
-(as of that feature) touch/`devicemotion` decoding — `begin_frame()`'s
-existing input-message switch routes `touch_down`/`touch_move`/`touch_up`/
-`touch_cancel`/`motion` into two small buffers instead of ImGui `io`
-(they aren't ImGui input concepts), drained by `poll_touch_samples()`/
-`poll_motion_sample()` once per frame from `genie_ui_renderer.cpp`'s
-`input_manager` bridge.
-
-Adds three new wire message types (`GEOMETRY_DRAW`, `LIGHTING_DRAW`,
-`PARTICLE_DRAW` — the last added in the particle system's alpha-blended
-rendering milestone, `spec/19_particles/DESIGN.md`, `src/render/web_gbuffer_protocol.hpp/.cpp`)
-in a disjoint byte range on the same WebSocket connection, each carrying its
-target group's id/width/height so the browser client
-(`resources/embedded/web_deferred/client.js`) lazily allocates/resizes that
-group's framebuffer. `PARTICLE_DRAW` additionally carries a
-`depth_source_group_id`, since it borrows another group's depth-stencil
-attachment for occlusion rather than allocating its own — the browser
-temporarily reattaches that renderbuffer to the target FBO for the draw,
-detaching it again afterward.
-
-**Fixed-function, not dynamically compiled.** Only three pipelines ever
-exist (geometry, lighting, particle — the last two both use one color
-target, disambiguated by `gpu_pipeline_desc::blend_enabled`, which only the
-particle pipeline sets), so `create_gpu_pipeline()` doesn't compile
-anything — it returns a stable id tagged by pipeline kind, and the JS client
-hardcodes all three GLSL ES 300 programs at startup, always using them
-regardless of what `gpu_shader_desc` a call carried. **Consequence: a
-material's custom fragment logic has no visual effect on `web_deferred`** —
-it always renders through the built-in fixed geometry shader on this
-backend (see "Material shaders" below). This is why the texture binding
-order is "fixed three,
-then appended" rather than freely reorderable: the JS client always binds
-`texture_ids[0..2]` as albedo/normal/depth no matter what a pipeline was
-created with.
-
-Texture ids share one 32-bit namespace: `gpu_target_texture()` encodes
-`(group_id, color_index)` with the top bit set, disambiguating a G-buffer
-attachment from an ordinary uploaded texture id (always small). No
-persistent browser resource cache, no OS clipboard bridging, and no ordinary
-offscreen-target support (mirroring `sdl3_gpu_renderer`'s identical choice).
-Carries the same `#ifdef WISH_AUTOMATION_ENABLED`-gated hooks
-`wish::web_renderer` has, so `AutomationClient` works against a
-`Deferred`-mode `Viewport` exactly as it does against a `Forward`-mode one.
-Gated behind `GENIE_ENABLE_WEB_DEFERRED` (default `ON`, requires
-`WISH_ENABLE_WEB=ON`).
+A WebGL2 backend that streamed draw commands to a browser over a WebSocket
+used to sit here. It duplicated every shader and the pass protocol a third
+time; the browser build (spec/20) runs `sdl3_gl_renderer`'s GLES profile
+instead, so it was removed by
+[../28_unified_deferred_rendering/DESIGN.md](../28_unified_deferred_rendering/DESIGN.md).
 
 ## Per-cell image resolution order
 

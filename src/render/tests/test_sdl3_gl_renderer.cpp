@@ -3,11 +3,9 @@
 // sdl3_gl_renderer tests (spec/07_rendering/DESIGN.md's "`sdl3_gl_renderer`"
 // section).
 //
-// Unlike web_deferred_renderer's tests (test_web_deferred_renderer.cpp),
-// there is no context-free unit-test tier available here: every
+// There is no context-free unit-test tier available here: every
 // deferred_capable_renderer method on this backend makes real OpenGL calls
-// against a current GL context, not the pure caching/id-encoding logic
-// web_deferred_renderer's methods reduce to with no live server attached.
+// against a current GL context.
 // sdl3_gpu_renderer has the identical problem and has zero existing tests
 // for the same reason -- this repo has no established context-dependent
 // renderer-backend test pattern yet.

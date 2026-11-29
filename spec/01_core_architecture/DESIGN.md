@@ -90,9 +90,11 @@ code the rest of the way to this target architecture.
   This supersedes this codebase's earlier per-iteration convention of
   storing position/scale/tint as separate `*_x`/`*_y`/`r`/`g`/`b`/`a`
   fields — new and updated fields follow the vector-field convention.
-- **Only genie's own renderers are supported; `Deferred` is the primary
-  mode.** genie targets exactly the renderers it implements itself,
-  `sdl3_gpu_renderer` and `web_deferred_renderer` (`spec/07_rendering/DESIGN.md`).
+- **Only genie's own renderers are supported, with one pipeline.** genie
+  targets exactly the renderers it implements itself, `sdl3_gpu_renderer`
+  and `sdl3_gl_renderer` (`spec/07_rendering/DESIGN.md`; the browser build
+  runs the latter's GLES profile). The former `web_deferred_renderer` was
+  removed with the Forward pipeline.
   wish's own forward-only `sdl3_renderer`/`web_renderer` are not a supported
   configuration — no feature, test, or code path needs to remain compatible
   with them. There is one render pipeline, Deferred; the Forward fallback
@@ -174,8 +176,8 @@ New CMake targets in `src/CMakeLists.txt`:
 - `GENIE_ENABLE_SDL3_GPU` (default `ON`) — genie's main SDL3 renderer;
   compiles `src/render/sdl3_gpu_renderer.*` and the deferred-rendering
   shaders. See `spec/07_rendering/DESIGN.md`.
-- `GENIE_ENABLE_WEB_DEFERRED` (default `ON`, requires `WISH_ENABLE_WEB=ON`)
-  — genie's main web renderer; compiles `src/render/web_deferred_renderer.*`.
+- `GENIE_ENABLE_SDL3_GL` (default `ON`) — the OpenGL 3.3 / GLES 3.0
+  renderer (desktop and browser); compiles `src/render/sdl3_gl_renderer.*`.
   See `spec/07_rendering/DESIGN.md`.
 - `genie_toolchains` (unconditional) — the wish/SDL3/box2d/miniaudio-free
   asset-baking library (`src/toolchains/*`), linked into

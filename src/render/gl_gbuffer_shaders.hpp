@@ -4,22 +4,19 @@
  * @brief Desktop OpenGL 3.3 core GLSL source for the deferred rendering
  *        geometry/lighting/particle pass shaders (spec/07_rendering/DESIGN.md's
  *        "`sdl3_gl_renderer`" section) -- the `sdl3_gl_renderer` counterpart to
- *        `sdl3_gpu_renderer`'s SPIR-V shaders (`src/imgui/shaders/*.glsl`) and
- *        `web_deferred_renderer`'s GLSL ES 300 shaders
- *        (`web_gbuffer_shaders.hpp`).
+ *        `sdl3_gpu_renderer`'s SPIR-V shaders (`src/imgui/shaders/*.glsl`).
  *
- * Hand-ported, not compiled from either of those -- `sdl3_gl_renderer`
+ * Hand-ported, not compiled from those -- `sdl3_gl_renderer`
  * compiles this text directly at runtime via `glCompileShader()`/
- * `glLinkProgram()` (no `glslc`/SPIR-V step, same "plain GLSL text, no
- * build-time compile" model `web_gbuffer_shaders.hpp` already established
- * for its own ES 300 variant). Populated into `gpu_shader_desc::
+ * `glLinkProgram()` (no `glslc`/SPIR-V step); `to_gles300()` below derives
+ * the GLES 3.0 profile from the same text. Populated into `gpu_shader_desc::
  * glsl_desktop_source` by `geometry_pipeline_desc()`/`lighting_pipeline_desc()`/
  * `particle_pipeline_desc()` in genie_ui_renderer.cpp, read only by
  * `sdl3_gl_renderer::create_gpu_pipeline()`.
  *
  * Math and vertex/varying layout mirror `src/imgui/shaders/*.glsl` field-for-
- * field; kept in sync by hand with that file and `web_gbuffer_shaders.hpp` --
- * no automated cross-check exists between any of the three, per the
+ * field; kept in sync by hand with those files -- no automated cross-check
+ * exists between the two, per the
  * note in spec/07_rendering/DESIGN.md's "Shaders" section on
  * `gpu_light_uniform`/`gpu_lighting_uniforms`.
  *

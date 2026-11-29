@@ -53,21 +53,6 @@ bool try_load_sibling_bytes(
   return true;
 }
 
-/// @brief Reads `base_dir / rel` as text into @p out. Same contract as
-///        `try_load_sibling_bytes()`.
-bool try_load_sibling_text(const std::filesystem::path& base_dir, const std::string& rel, std::string& out) {
-  if (rel.empty())
-    return true;
-  if (!is_safe_relative_path(rel))
-    return false;
-  std::ifstream file(base_dir / rel, std::ios::binary);
-  std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  if (!file || text.empty())
-    return false;
-  out = std::move(text);
-  return true;
-}
-
 /// @brief Reads a parsed-JSON array field that round-trips as either
 ///        `std::vector<int32_t>` or `std::vector<float>` -- an
 ///        all-integer-valued JSON array (e.g. `[0,0,0]`) parses as the
@@ -160,18 +145,13 @@ bool shader_asset::load_contents(const std::filesystem::path& resolved_path) {
   std::filesystem::path base_dir = resolved_path.parent_path();
 
   std::string fragment_spv_path = manifest->get_as<std::string>("fragment_spv"_key, "");
-  std::string fragment_es300_path = manifest->get_as<std::string>("fragment_es300"_key, "");
 
-  bool ok = try_load_sibling_bytes(base_dir, fragment_spv_path, fragment_spv_);
-  ok = try_load_sibling_text(base_dir, fragment_es300_path, fragment_es300_source_) && ok;
-  if (!ok)
+  if (!try_load_sibling_bytes(base_dir, fragment_spv_path, fragment_spv_))
     return false;
-
-  if (fragment_spv_.empty() && fragment_es300_source_.empty())
-    return false; // Neither backend has a usable fragment shader.
+  if (fragment_spv_.empty())
+    return false; // No usable fragment shader.
 
   (*this)["fragment_spv_path"_key] = fragment_spv_path;
-  (*this)["fragment_es300_path"_key] = fragment_es300_path;
 
   auto* raw_params = manifest->findField<dynamic_ptr>("params"_key);
   populate_params(*this, raw_params ? *raw_params : dynamic_ptr{});
@@ -295,14 +275,6 @@ void register_shader_asset() {
           attr<Description>("Path (relative to this manifest) to pre-compiled SPIR-V for the SDL3 GPU "
                             "backend's fragment stage (paired with the built-in fixed vertex shader). "
                             "Empty means no effect on that backend."),
-          attr<Category>("Content")});
-  proto->addField(
-      "fragment_es300_path"_rkey,
-      field{
-          std::string{""},
-          attr<DisplayName>("Fragment ES300 Path"),
-          attr<Description>("Path (relative to this manifest) to GLSL ES 300 source for the WebGL2 "
-                            "backend's fragment stage. Empty means no effect on that backend."),
           attr<Category>("Content")});
   proto->addField(
       "params"_rkey,
