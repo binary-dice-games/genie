@@ -2,7 +2,7 @@
 /**
  * @file gl_gbuffer_shaders.hpp
  * @brief Desktop OpenGL 3.3 core GLSL source for the deferred rendering
- *        geometry/lighting/particle pass shaders (spec/07_rendering/DESIGN.md's
+ *        geometry/lighting pass shaders (spec/07_rendering/DESIGN.md's
  *        "`sdl3_gl_renderer`" section) -- the `sdl3_gl_renderer` counterpart to
  *        `sdl3_gpu_renderer`'s SPIR-V shaders (`src/imgui/shaders/*.glsl`).
  *
@@ -10,8 +10,8 @@
  * compiles this text directly at runtime via `glCompileShader()`/
  * `glLinkProgram()` (no `glslc`/SPIR-V step); `to_gles300()` below derives
  * the GLES 3.0 profile from the same text. Populated into `gpu_shader_desc::
- * glsl_desktop_source` by `geometry_pipeline_desc()`/`lighting_pipeline_desc()`/
- * `particle_pipeline_desc()` in genie_ui_renderer.cpp, read only by
+ * glsl_desktop_source` by `geometry_pipeline_desc()`/`lighting_pipeline_desc()`
+ * in genie_ui_renderer.cpp, read only by
  * `sdl3_gl_renderer::create_gpu_pipeline()`.
  *
  * Math and vertex/varying layout mirror `src/imgui/shaders/*.glsl` field-for-
@@ -180,35 +180,6 @@ void main() {
   }
 
   out_color = vec4(mix(albedo * lit, albedo, emissive), coverage);
-}
-)GLSL";
-
-// ── particle pass (particle.vert.glsl+particle.frag.glsl) ────────────────────
-// See spec/07_rendering/DESIGN.md's "Particle pass" section.
-
-// Vertex layout matches genie_ui_renderer.cpp's particle_vertex: location 0 =
-// clip-space xy, location 1 = uv, location 2 = per-particle RGBA tint.
-inline constexpr std::string_view kParticleVertSrc = R"GLSL(#version 330 core
-layout(location = 0) in vec2 in_position;
-layout(location = 1) in vec2 in_uv;
-layout(location = 2) in vec4 in_color;
-out vec2 v_uv;
-out vec4 v_color;
-void main() {
-  v_uv = in_uv;
-  v_color = in_color;
-  gl_Position = vec4(in_position, 0.0, 1.0);
-}
-)GLSL";
-
-// Unlit: tint * sampled texture, alpha-blended onto the lit composite.
-inline constexpr std::string_view kParticleFragSrc = R"GLSL(#version 330 core
-in vec2 v_uv;
-in vec4 v_color;
-uniform sampler2D uAlbedo;
-out vec4 out_color;
-void main() {
-  out_color = v_color * texture(uAlbedo, v_uv);
 }
 )GLSL";
 

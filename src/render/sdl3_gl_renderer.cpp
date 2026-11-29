@@ -442,11 +442,8 @@ gpu_target_group sdl3_gl_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
     draw_buffers[i] = GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(i);
   gl_.DrawBuffers(static_cast<GLsizei>(draw_buffers.size()), draw_buffers.data());
 
-  GLbitfield clear_mask = desc.load_existing_color ? 0 : GL_COLOR_BUFFER_BIT;
-  if (clear_mask != 0) {
-    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-    glClear(clear_mask);
-  }
+  glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+  glClear(GL_COLOR_BUFFER_BIT);
 
   current_group_ = &group;
   return reinterpret_cast<gpu_target_group>(&group);
@@ -525,7 +522,7 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
   gl_.BindVertexArray(0);
 
   // Sampler uniform locations, in declared texture order (albedo/normal for
-  // geometry+lighting, albedo only for particle, then any
+  // geometry+lighting, then any
   // material-shader-declared textures beyond the fixed two) -- queried
   // generically by a fixed candidate-name list rather than requiring the
   // shader to name them a specific way, since a material's own custom

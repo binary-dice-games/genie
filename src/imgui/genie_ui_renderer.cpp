@@ -240,6 +240,10 @@ std::optional<resolved_material_image> resolve_particle_image(wish::imgui_render
   result.albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
   if (!result.albedo)
     return std::nullopt;
+  // Particles are lit like sprites (spec/28_unified_deferred_rendering
+  // section 3.6), so they use the atlas' normal page when it has one.
+  if (atlas->page_count(atlas_channel::Normal) > 0)
+    result.normal = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s);
   return result;
 }
 
@@ -2012,16 +2016,6 @@ struct fullscreen_vertex {
   float x, y, u, v;
 };
 
-// Deferred particle pass vertex (milestone (f)): clip-space position, uv
-// and the particle's RGBA tint. Particles are collected in draw order (at
-// their emitter's place, spec/27_sprite_sorting 6.4) and blended in that
-// order onto the lit composite.
-struct particle_vertex {
-  float x, y;
-  float u, v;
-  float r, g, b, a;
-};
-
 /// @brief Everything about a deferred geometry-pass draw that must match
 ///        exactly for two consecutive quads to share one draw_gpu() call:
 ///        pipeline, bound textures (in order), and uniform bytes. Batching
@@ -2067,53 +2061,57 @@ void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key ke
     run.indices.push_back(static_cast<uint16_t>(base + offset));
 }
 
-/// @brief One live particle's alpha-blended quad, collected in draw order
-///        by `append_emitter_particles_transparent()` for
-///        `render_viewport_deferred()`'s particle pass.
-struct transparent_particle_entry {
-  ImTextureID tex = ImTextureID{};
-  particle_vertex verts[4];
-};
+/// @brief Appends one geometry quad per live particle of @p emitter (owned
+///        by @p obj) to @p runs, **oldest first** so newer particles cover
+///        older ones (spec/28_unified_deferred_rendering/DESIGN.md section
+///        3.6). Called at the emitter's `kEmitterCell` place in
+///        `sort_cells()` order, so the particles are drawn, blended and lit
+///        exactly like sprites. Resolves the atlas image **per particle**,
+///        as of milestone (c) -- see `resolve_particle_image()`'s doc
+///        comment.
+/// @param view         The emitter's layer view (`layer_view()`).
+/// @param pipeline     The fixed geometry pipeline.
+/// @param flat_normal  Placeholder for an atlas without normal pages.
+void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particle_emitter_component& emitter,
+    asset_manager& am, const wish::context& s, particle_manager& pm, const view_2d& view, gpu_pipeline_id pipeline,
+    ImTextureID flat_normal, std::vector<geometry_run>& runs) {
+  std::vector<particle_manager::particle_draw_info> particles;
+  pm.for_each_live_particle(obj.id(), [&](const particle_manager::particle_draw_info& p) { particles.push_back(p); });
+  std::stable_sort(particles.begin(), particles.end(),
+      [](const particle_manager::particle_draw_info& a, const particle_manager::particle_draw_info& b) {
+        return a.age > b.age;
+      });
 
-/// @brief Appends one `particle_vertex` quad per live particle of @p
-///        emitter (owned by @p obj) to @p out, in the order
-///        `particle_manager` yields them. Called at the emitter's
-///        `kEmitterCell` place in `sort_cells()` order, so the particle
-///        pass blends particles back to front in draw order. Resolves the
-///        atlas image **per particle**, as of milestone (c) -- see
-///        `resolve_particle_image()`'s doc comment.
-/// @param view  The emitter's layer view (`layer_view()`).
-void append_emitter_particles_transparent(wish::imgui_renderer& r, object& obj, particle_emitter_component& emitter,
-    asset_manager& am, const wish::context& s, particle_manager& pm, const view_2d& view,
-    std::vector<transparent_particle_entry>& out) {
   const rect camera_rect = view.visible_rect();
   auto to_clip = [&](vec2 world) { return to_im(view.to_clip(world)); };
-  pm.for_each_live_particle(obj.id(), [&](const particle_manager::particle_draw_info& p) {
+  const float emissive = emitter.emissive();
+  for (const auto& p : particles) {
     std::string image_name = p.sprite_frame_name.empty() ? emitter.base_name() : p.sprite_frame_name;
     auto image = resolve_particle_image(r, emitter, image_name, am, s);
     if (!image)
-      return;
+      continue;
 
     float half = p.size * 0.5f;
     rect world_rect{{p.world_position.x - half, p.world_position.y - half},
         {p.world_position.x + half, p.world_position.y + half}};
     if (world_rect.max.x < camera_rect.min.x || world_rect.min.x > camera_rect.max.x ||
         world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
-      return;
+      continue;
 
     ImVec2 c1 = to_clip({world_rect.min.x, world_rect.min.y});
     ImVec2 c2 = to_clip({world_rect.max.x, world_rect.min.y});
     ImVec2 c3 = to_clip({world_rect.max.x, world_rect.max.y});
     ImVec2 c4 = to_clip({world_rect.min.x, world_rect.max.y});
-
-    transparent_particle_entry entry;
-    entry.tex = image->albedo;
-    entry.verts[0] = {c1.x, c1.y, image->uv.min.x, image->uv.min.y, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-    entry.verts[1] = {c2.x, c2.y, image->uv.max.x, image->uv.min.y, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-    entry.verts[2] = {c3.x, c3.y, image->uv.max.x, image->uv.max.y, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-    entry.verts[3] = {c4.x, c4.y, image->uv.min.x, image->uv.max.y, p.tint.r, p.tint.g, p.tint.b, p.tint.a};
-    out.push_back(entry);
-  });
+    const color4& t = p.tint;
+    geometry_vertex verts[4] = {
+        {c1.x, c1.y, image->uv.min.x, image->uv.min.y, emissive, t.r, t.g, t.b, t.a},
+        {c2.x, c2.y, image->uv.max.x, image->uv.min.y, emissive, t.r, t.g, t.b, t.a},
+        {c3.x, c3.y, image->uv.max.x, image->uv.max.y, emissive, t.r, t.g, t.b, t.a},
+        {c4.x, c4.y, image->uv.min.x, image->uv.max.y, emissive, t.r, t.g, t.b, t.a},
+    };
+    ImTextureID normal = image->normal ? image->normal : flat_normal;
+    append_geometry_quad(runs, geometry_batch_key{pipeline, {image->albedo, normal}, {}}, verts);
+  }
 }
 
 // Mirrors lighting.frag.glsl's `gpu_light` struct field-for-field. Packed as
@@ -2379,36 +2377,6 @@ gpu_pipeline_desc lighting_pipeline_desc() {
   };
   desc.vertex_stride = sizeof(fullscreen_vertex);
   desc.color_target_count = 1;
-  return desc;
-}
-
-// Milestone (f)'s alpha-blended particle pass: blends onto the lighting
-// pass's already-composited 1-color target (loaded, not cleared) -- see
-// render_viewport_deferred()'s particle-pass call site. Without a depth
-// buffer it is not occluded by geometry until particles move into the
-// geometry pass (spec/28_unified_deferred_rendering PLAN step 6).
-gpu_pipeline_desc particle_pipeline_desc() {
-  gpu_pipeline_desc desc;
-  desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
-  desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
-#ifdef GENIE_SDL3_GPU_ENABLED
-  desc.vertex_shader.bytecode = particle_vert_spv();
-  desc.fragment_shader.bytecode = particle_frag_spv();
-#endif
-#ifdef GENIE_SDL3_GL_ENABLED
-  desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kParticleVertSrc);
-  desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kParticleFragSrc);
-#endif
-  desc.fragment_shader.sampler_count =
-      1; // albedo only -- unlit (spec/19_particles/DESIGN.md).
-  desc.vertex_layout = {
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(particle_vertex, x))},
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(particle_vertex, u))},
-      {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(particle_vertex, r))},
-  };
-  desc.vertex_stride = sizeof(particle_vertex);
-  desc.color_target_count = 1;
-  desc.blend_enabled = true;
   return desc;
 }
 
@@ -2748,10 +2716,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // draw_gpu() in order after the walk below.
   std::vector<geometry_run> runs;
 
-  // Milestone (f): collected in the same draw order as `runs` above (at
-  // each emitter's kEmitterCell place), but drawn in a separate, later,
-  // alpha-blended pass after the lighting composite.
-  std::vector<transparent_particle_entry> transparent_particles;
 
   asset_manager* am = gs.asset_manager.get();
 
@@ -2766,8 +2730,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
 
     // Every layer draws in sort_cells() order, the only thing that decides
-    // overlap; emitters join as kEmitterCell cells so their particles take
-    // their object's place (spec/27_sprite_sorting 6.4).
+    // overlap; emitters join as kEmitterCell cells so their particles are
+    // drawn (and lit) as geometry at their object's place
+    // (spec/28_unified_deferred_rendering/DESIGN.md section 3.6).
     std::vector<mesh_cell_ref> cells = lyr.query(lv.visible_rect());
     if (gs.particle_manager)
       add_emitter_cells(lyr, cells);
@@ -2777,8 +2742,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       if (cell.cell_index == kEmitterCell) {
         if (auto* emitter = dynamic_cast<particle_emitter_component*>(
                 obj->find_component("ParticleEmitterComponent"_key)))
-          append_emitter_particles_transparent(
-              r, *obj, *emitter, *am, s, *gs.particle_manager, lv, transparent_particles);
+          append_emitter_particle_quads(
+              r, *obj, *emitter, *am, s, *gs.particle_manager, lv, default_geom_pipeline, flat_normal, runs);
         continue;
       }
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
@@ -2916,49 +2881,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       sizeof(uniforms));
 
   gpu->end_gpu_pass();
-
-  // Milestone (f): alpha-blended particle pass, after the lighting
-  // composite, onto lit_targets (the *same* cached target group the
-  // lighting pass just wrote into, per pass_shape_key()'s shape-only cache
-  // key; gpu_pass_desc::load_existing_color). Particles blend in the draw
-  // order they were collected in; with no depth buffer they are not
-  // occluded by geometry until they move into the geometry pass
-  // (spec/28_unified_deferred_rendering PLAN step 6).
-  if (!transparent_particles.empty()) {
-    gpu_target_group particle_targets =
-        gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1, /*load_existing_color=*/true});
-    (void)particle_targets; // Same cached group as lit_targets -- composite_tex below needs no change.
-    gpu_pipeline_id particle_pipeline = gpu->create_gpu_pipeline(particle_pipeline_desc());
-
-    // One draw_gpu() call per maximal run of consecutive same-texture
-    // entries, never reordered. Same kMaxQuadsPerBatch limit as
-    // append_geometry_quad() (16-bit index buffer) also starts a fresh run.
-    std::vector<particle_vertex> run_verts;
-    std::vector<uint16_t> run_indices;
-    static constexpr uint16_t kQuadIndexOffsets[6] = {0, 1, 2, 0, 2, 3};
-    ImTextureID run_tex = ImTextureID{};
-    auto flush_run = [&] {
-      if (run_verts.empty())
-        return;
-      gpu->draw_gpu(particle_pipeline, run_verts.data(), static_cast<int>(run_verts.size()), run_indices.data(),
-          static_cast<int>(run_indices.size()), {run_tex});
-      run_verts.clear();
-      run_indices.clear();
-    };
-    for (const transparent_particle_entry& entry : transparent_particles) {
-      if (entry.tex != run_tex || run_verts.size() + 4 > kMaxQuadsPerBatch * 4) {
-        flush_run();
-        run_tex = entry.tex;
-      }
-      auto base = static_cast<uint16_t>(run_verts.size());
-      run_verts.insert(run_verts.end(), std::begin(entry.verts), std::end(entry.verts));
-      for (uint16_t offset : kQuadIndexOffsets)
-        run_indices.push_back(static_cast<uint16_t>(base + offset));
-    }
-    flush_run();
-
-    gpu->end_gpu_pass();
-  }
 
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_rendered"_key});

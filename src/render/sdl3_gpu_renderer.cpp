@@ -482,7 +482,7 @@ gpu_target_group sdl3_gpu_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
   for (size_t i = 0; i < color_targets.size(); ++i) {
     color_targets[i] = SDL_GPUColorTargetInfo{};
     color_targets[i].texture = group.color_textures[i];
-    color_targets[i].load_op = desc.load_existing_color ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_CLEAR;
+    color_targets[i].load_op = SDL_GPU_LOADOP_CLEAR;
     color_targets[i].store_op = SDL_GPU_STOREOP_STORE;
     color_targets[i].clear_color = SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f};
   }

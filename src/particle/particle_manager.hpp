@@ -123,12 +123,16 @@ class particle_manager : public bison::dynamic {
     /// the emitter's plain `"image"` base name (milestones (a)/(b)'s
     /// behavior).
     std::string sprite_frame_name;
+    /// Seconds since this particle spawned. The renderer draws an
+    /// emitter's particles oldest first (largest age first), so newer ones
+    /// cover older ones (spec/28_unified_deferred_rendering/DESIGN.md 3.6).
+    float age = 0.0f;
   };
 
   /// @brief Invokes @p fn once per live particle currently tracked for
-  ///        @p emitter_object_id, in no particular order. `render_viewport_
-  ///        forward()`/`render_viewport_deferred()` use this to build one
-  ///        draw quad per particle. A no-op if @p emitter_object_id isn't
+  ///        @p emitter_object_id, in no particular order (removal swaps
+  ///        with the last particle). `render_viewport_deferred()` uses this
+  ///        to build one draw quad per particle, sorted by `age`. A no-op if @p emitter_object_id isn't
   ///        currently tracked.
   void for_each_live_particle(bison::key_t emitter_object_id,
       const std::function<void(const particle_draw_info&)>& fn) const;

@@ -148,7 +148,7 @@ the DESIGN 3.2 packing.
 `DemoLighting.HalfTransparentSpriteBlendsOverLitSprite` (both backends:
 the overlap pixel is between the two lit colours, not either one).
 
-## Step 6: Particles in the geometry pass
+## Step 6: Particles in the geometry pass [done, deviated: `particle_manager` keeps particles unordered, so `particle_draw_info` gained `age` and the renderer sorts each emitter oldest first; `gpu_pass_desc::load_existing_color` went too; the screenshot test is `DemoScreenshotTest.ParticlesSceneShowsTheCampfireFlames` (random particle positions make a per-particle "is lit" check flaky), lighting of particles is covered by them sharing the sprite vertex/pipeline path in the unit tests; the demo's fire, embers, sparks, sparkles and explosion burst emitters are now `"emissive": 1` (`tools/demo_content/scenes/particles.py`, `scripts/demos/burst.py`) so they keep their own colour]
 
 **Goal:** particles draw at their emitter's sort position, oldest first,
 lit, and the particle pass is gone.

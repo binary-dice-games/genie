@@ -18,6 +18,8 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/particle/particle_emitter_component.hpp"
+#include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
@@ -617,6 +619,185 @@ TEST_F(RenderViewportDeferredTest, GeometryRunsFollowSortOrder) {
   EXPECT_LT(quads[0].center.y, quads[1].center.y);
   EXPECT_LT(quads[1].center.y, quads[2].center.y);
 
+  sa.stop();
+}
+
+// ── Particles as geometry (spec/28_unified_deferred_rendering step 6) ───────
+
+namespace {
+
+/// @brief A YSort layer, back to front: sprite "Back" (atlas one) at y = -20,
+///        a particle emitter (atlas two, no mesh) at y = 0 whose particles
+///        fly along +X, and sprite "Front" (atlas one) at y = 20. Two
+///        debug_step()s spawn two particles of different ages.
+genie::scene_ptr build_particle_scene(genie::context& gs, float emissive = 0.0f) {
+  write_test_atlas(gs, "textures/one.atlas", "chair");
+  write_test_atlas(gs, "textures/two.atlas", "chair");
+  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+      gs.asset_manager->load("materials/one.mat", "MaterialAsset"_key));
+  mat->set_image("textures/one.atlas#chair", *gs.asset_manager);
+  wait_for_atlas_loaded(gs, "textures/one.atlas");
+  auto sprite = [](const std::string& name, float y) {
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(0.0f, y);
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 10.0f;
+    (*mesh)["height"_key] = 10.0f;
+    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+    matc->set_material_name("materials/one.mat");
+    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+    return obj;
+  };
+  auto emitter_obj = genie::object::create("Emitter");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  emitter_obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto emitter = dynamic::instantiate<genie::particle_emitter_component>("genie"_key, "ParticleEmitterComponent"_key);
+  (*emitter)["spawn_rate"_key] = 10.0f;
+  (*emitter)["emissive"_key] = emissive;
+  genie::vec2_field_view life((*emitter)["life"_key]);
+  life = genie::vec2{10.0f, 10.0f};
+  genie::vec2_field_view speed((*emitter)["initial_speed"_key]);
+  speed = genie::vec2{100.0f, 100.0f};
+  genie::vec2_field_view size((*emitter)["size"_key]);
+  size = genie::vec2{4.0f, 4.0f};
+  emitter->set_image("textures/two.atlas#chair", *gs.asset_manager);
+  wait_for_atlas_loaded(gs, "textures/two.atlas");
+  emitter_obj->set_component("ParticleEmitterComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(emitter)});
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["sort_mode"_key] = "YSort"_key;
+  lyr->add_object("Back"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite("Back", -20.0f))});
+  lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(emitter_obj)});
+  lyr->add_object("Front"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite("Front", 20.0f))});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("particles.bin", gs.resource_dir);
+  auto loaded = gs.scene_manager->load("particles.bin", "DeferredTestScene"_key);
+  if (loaded) {
+    gs.particle_manager->debug_step(*loaded, 0.1f);
+    gs.particle_manager->debug_step(*loaded, 0.1f);
+  }
+  return loaded;
+}
+
+/// @brief The atlas-two (particle) quads among @p quads, with their
+///        positions in submission order.
+std::vector<size_t> particle_quad_positions(
+    const std::vector<genie::test::captured_quad>& quads, ImTextureID particle_tex) {
+  std::vector<size_t> out;
+  for (size_t i = 0; i < quads.size(); ++i)
+    if (quads[i].albedo == particle_tex)
+      out.push_back(i);
+  return out;
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, ParticlesDrawRightAfterTheirEmitter) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+  ASSERT_GE(quads.size(), 4u);
+  const ImTextureID sprite_tex = quads.front().albedo;
+  const ImTextureID particle_tex = quads[1].albedo;
+  ASSERT_NE(sprite_tex, particle_tex);
+  // Back, then every particle, then Front.
+  EXPECT_NEAR(quads.front().center.y, 180.0f, 0.01f);
+  EXPECT_NEAR(quads.back().center.y, 220.0f, 0.01f);
+  EXPECT_EQ(quads.back().albedo, sprite_tex);
+  auto positions = particle_quad_positions(quads, particle_tex);
+  EXPECT_EQ(positions.size(), quads.size() - 2);
+  EXPECT_EQ(positions.front(), 1u);
+  EXPECT_EQ(positions.back(), quads.size() - 2);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ParticlesDrawOldestFirst) {
+  // Particles fly along +X, so an older one is further right; oldest first
+  // means x decreases in submission order (newer particles cover older).
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+  ASSERT_GE(quads.size(), 4u);
+  auto positions = particle_quad_positions(quads, quads[1].albedo);
+  ASSERT_GE(positions.size(), 2u);
+  for (size_t i = 1; i < positions.size(); ++i)
+    EXPECT_GE(quads[positions[i - 1]].center.x, quads[positions[i]].center.x);
+  EXPECT_GT(quads[positions.front()].center.x, quads[positions.back()].center.x);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ParticlesShareOneRunPerEmitter) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  std::vector<const mock_deferred_renderer::draw_record*> geometry;
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 0)
+      geometry.push_back(&draw);
+  // Back | all particles | Front.
+  ASSERT_EQ(geometry.size(), 3u);
+  EXPECT_GE(geometry[1]->vertex_count, 8);
+  EXPECT_EQ(geometry[0]->pipeline, geometry[1]->pipeline); // particles use the geometry pipeline
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, NoParticlePassIsOpened) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ASSERT_EQ(renderer.pass_descs.size(), 2u); // geometry + lighting only
+  for (const auto& draw : renderer.draws)
+    EXPECT_LE(draw.pass_index, 1);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ParticleEmissiveReachesVertex) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs, /*emissive=*/0.7f), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+  ASSERT_GE(quads.size(), 4u);
+  auto positions = particle_quad_positions(quads, quads[1].albedo);
+  ASSERT_FALSE(positions.empty());
+  for (size_t i : positions)
+    EXPECT_FLOAT_EQ(quads[i].v0.emissive, 0.7f);
+  EXPECT_FLOAT_EQ(quads.front().v0.emissive, 0.0f); // the sprites stay lit
   sa.stop();
 }
 

@@ -74,7 +74,7 @@ struct gpu_pipeline_desc {
   /// "Over" blending with the same state on every color target: colour
   /// `src * src_alpha + dst * (1 - src_alpha)`, alpha
   /// `src_alpha + dst_alpha * (1 - src_alpha)` (coverage). Set by the
-  /// geometry pass (both G-buffer targets) and the particle pass. One state
+  /// geometry pass (both G-buffer targets). One state
   /// for all targets because GLES 3.0 has no per-target blend functions.
   /// There is no depth test or depth attachment at all: overlap is decided
   /// by draw order (spec/28_unified_deferred_rendering/DESIGN.md 3.3).
@@ -88,14 +88,6 @@ struct gpu_pass_desc {
   int width = 0;
   int height = 0;
   int color_count = 1;
-  /// LOAD instead of CLEAR this pass's own color attachment(s) -- needed so
-  /// milestone (f)'s particle pass composites onto, rather than erases, a
-  /// prior pass's already-written result (the lit-result target, in
-  /// particular). Not hashed into either backend's pass/group cache key, by
-  /// design: a particle pass and the lit-result pass request the identical
-  /// shape (`color_count`/dimensions), so they intentionally resolve to the
-  /// *same* cached target group.
-  bool load_existing_color = false;
 };
 
 /**

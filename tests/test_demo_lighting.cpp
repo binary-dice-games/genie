@@ -148,5 +148,23 @@ TEST_P(DemoScreenshotTest, SpritesSceneSamplesNearestOnWholePixelBlocks) {
   EXPECT_GT(best, total * 95 / 100) << best << " of " << total << " 2x2 blocks uniform";
 }
 
+TEST_P(DemoScreenshotTest, ParticlesSceneShowsTheCampfireFlames) {
+  // spec/28_unified_deferred_rendering step 6: particles are drawn in the
+  // geometry pass, blended at their emitter's sort position. The campfire
+  // (-150, 40) flames are emissive particles rising above it: deep orange.
+  auto r = render(GetParam(), "particles");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  ASSERT_EQ(r.img.w, 1280);
+  ASSERT_EQ(r.img.h, 720);
+  int orange = 0;
+  for (int y = sy(-15); y < sy(40); ++y)
+    for (int x = sx(-165); x < sx(-130); ++x) {
+      const uint8_t* p = r.img.px(x, y);
+      orange += p[0] > 200 && p[1] < 140 && p[2] < 90;
+    }
+  EXPECT_GT(orange, 300) << orange << " deep orange pixels above the campfire";
+}
+
 INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("sdl3_gpu", "sdl3_gl"),
     [](const ::testing::TestParamInfo<const char*>& info) { return std::string(info.param); });
