@@ -14,7 +14,9 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tilemap_component.hpp"
 #include "src/scene/trigger_component.hpp"
+#include "src/assets/tileset_asset.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <cstdint>
@@ -466,4 +468,163 @@ TEST_F(PhysicsManagerTest, QueryStaticOverlapOnUnknownSceneReturnsFalse) {
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   genie::vec2 body_center{};
   EXPECT_FALSE(physics->query_static_overlap(*sc, {0.0f, 0.0f}, 1.0f, body_center));
+}
+
+// ── Tilemap collision (spec/29_tilemaps step 11) ────────────────────────────
+
+namespace {
+
+std::shared_ptr<genie::tileset_asset> physics_tileset() {
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {1, 1};
+  auto add = [&](int32_t id, const char* collision, std::vector<float> heights = {}) {
+    genie::tile_def t;
+    t.id = id;
+    t.image = "t";
+    t.properties["collision"] = std::string{collision};
+    if (!heights.empty())
+      t.properties["ramp_heights"] = heights;
+    def.tiles.push_back(t);
+  };
+  add(1, "Full");
+  add(2, "RampLeft", {0.75f, 1.0f});
+  add(3, "RampLeft", {0.5f, 0.75f});
+  add(4, "RampLeft", {0.25f, 0.5f});
+  add(5, "RampLeft", {0.0f, 0.25f});
+  add(6, "None");
+  def.next_tile_id = 7;
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  return ts;
+}
+
+/// A tilemap with a floor row of Full tiles at y = 1 (top surface y = 1)
+/// from x = -2 to 40.
+std::shared_ptr<genie::tilemap_component> add_floor_map(genie::layer& lyr, std::shared_ptr<genie::object>& obj,
+    std::shared_ptr<genie::tileset_asset> ts) {
+  obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  std::vector<genie::tile_coord> cells;
+  for (int32_t x = -2; x <= 40; ++x)
+    cells.push_back({x, 1});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1));
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr.add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  map->use_assets(ts, nullptr);
+  return map;
+}
+
+float position_x(genie::object& obj) {
+  auto* pose = dynamic_cast<genie::pose_component*>(obj.find_component("PoseComponent"_key));
+  return static_cast<genie::vec2>(genie::vec2_field_view((*pose)["position"_key])).x;
+}
+
+} // namespace
+
+TEST_F(PhysicsManagerTest, BoxRestsOnTileFloor) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  add_floor_map(*lyr, map_obj, physics_tileset());
+  auto box = make_object_with_pose("Box", 3.0f, -3.0f);
+  add_rigidbody(*box, "Dynamic"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (int i = 0; i < 240; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(position_y(*box), 0.5f, 0.1f);  // resting on the floor at y = 1
+  // The floor row is one rectangle per chunk (cells -2..40 span chunks -1..2).
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 4u);
+}
+
+TEST_F(PhysicsManagerTest, CircleRollsDownRampWithoutStopping) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  auto map = add_floor_map(*lyr, map_obj, physics_tileset());
+  // A gentle 4-cell ramp on the floor, high on the left, descending to x = 4.
+  map->set_tiles({{0, 0}, {1, 0}, {2, 0}, {3, 0}}, {2, 3, 4, 5});
+  auto ball = make_object_with_pose("Ball", 0.4f, -0.6f);
+  auto rb = add_rigidbody(*ball, "Dynamic"_key);
+  (*rb)["shape"_key] = "Circle"_key;
+  (*rb)["radius"_key] = 0.3f;
+  lyr->add_object("Ball"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ball)});
+  for (int i = 0; i < 300; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_GT(position_x(*ball), 6.0f);              // rolled off the ramp and kept going
+  EXPECT_NEAR(position_y(*ball), 0.7f, 0.1f);      // on the floor
+  EXPECT_GT(rb->get_as<std::vector<float>>("velocity"_key, {0, 0})[0], 0.5f);
+}
+
+TEST_F(PhysicsManagerTest, RepaintRebuildsOnlyDirtyChunk) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  auto map = add_floor_map(*lyr, map_obj, physics_tileset());
+  physics->debug_step(*sc, kFixedDt);
+  size_t builds = physics->debug_tilemap_chunk_builds(*sc);
+  EXPECT_EQ(builds, 4u);  // chunks x = -1..2 (cells -2..40)
+  map->set_tiles({{5, 3}}, {1});
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_tilemap_chunk_builds(*sc), builds + 1);
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 5u);
+}
+
+TEST_F(PhysicsManagerTest, TilesetEditRebuildsTilemap) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  auto ts = physics_tileset();
+  add_floor_map(*lyr, map_obj, ts);
+  physics->debug_step(*sc, kFixedDt);
+  ASSERT_GT(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 0u);
+  ts->set_property(false, 1, "collision", std::string{"None"});
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 0u);
+}
+
+TEST_F(PhysicsManagerTest, TilemapCollisionDisabled) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  auto map = add_floor_map(*lyr, map_obj, physics_tileset());
+  (*map)["collision"_key] = false;
+  auto box = make_object_with_pose("Box", 3.0f, -3.0f);
+  add_rigidbody(*box, "Dynamic"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (int i = 0; i < 120; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_GT(position_y(*box), 2.0f);  // fell through
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 0u);
+}
+
+TEST_F(PhysicsManagerTest, TilemapCollisionEventNamesTilemap) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  add_floor_map(*lyr, map_obj, physics_tileset());
+  auto box = make_object_with_pose("Box", 3.0f, -1.0f);
+  add_rigidbody(*box, "Dynamic"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  std::vector<genie::event> begin_events;
+  events->subscribe("collision_begin"_key, [&](const genie::event& e) { begin_events.push_back(e); });
+  for (int i = 0; i < 120 && begin_events.empty(); ++i)
+    physics->debug_step(*sc, kFixedDt);
+  bool saw = false;
+  for (const auto& e : begin_events)
+    saw = saw || (e.source_id.id == box->id().id && e.params &&
+                     (*e.params)["other_id"_key].as<bison::key_t>().id == map_obj->id().id);
+  EXPECT_TRUE(saw);
+}
+
+TEST_F(PhysicsManagerTest, IsoRampTreatedAsFull) {
+  auto [sc, lyr] = make_scene();
+  auto ts = physics_tileset();
+  auto def = ts->definition();
+  def.grid.orientation = genie::tile_orientation::Isometric;
+  def.grid.tile_size = {2, 1};
+  ts->set_definition(def);
+  auto obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  map->set_tiles({{0, 0}}, {2});
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  map->use_assets(ts, nullptr);
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, obj->id()), 1u);
 }

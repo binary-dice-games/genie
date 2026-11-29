@@ -285,7 +285,7 @@ between two tile rows draws between them);
 `SortOrder.IsometricTileSortPointIsBottomVertex`;
 `RenderViewportTest.StampOnYSortLayerSortsPerPiece`.
 
-## Step 11: Physics — full and ramp collisions
+## Step 11: Physics — full and ramp collisions [done, deviated: polygons come from a shared pure `tilemap_chunk_collision()` (`src/scene/tilemap_collision`, unit tests `TilemapCollision.*`), also used by step 12; shapes are built in world space on one static body per tilemap and rebuilt per tick (not per sub-step); merging ramps with the `Full` cells beneath was dropped (a ball rolls from a merged ramp onto the floor without catching, `CircleRollsDownRampWithoutStopping`); `physics_manager::set_asset_manager()` lets tilemaps resolve tilesets without a Viewport; extra introspection `debug_tilemap_shape_count()`/`debug_tilemap_chunk_builds()`]
 
 **Goal:** collidable tiles become merged static Box2D shapes, including
 continuous ramp runs, rebuilt when tiles or the tileset change

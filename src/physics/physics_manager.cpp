@@ -16,14 +16,21 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tilemap_collision.hpp"
+#include "src/scene/tilemap_component.hpp"
 #include "src/scene/trigger_component.hpp"
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/tileset_asset.hpp"
 
 #include <chrono>
+#include <cstring>
+#include <map>
 #include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <set>
 #include <unordered_set>
 #include <utility>
 
@@ -125,8 +132,22 @@ struct tracked_trigger {
   float last_rotation = 0.0f;
 };
 
+// A tilemap's static body (spec/29_tilemaps/DESIGN.md section 5.3): one
+// body at the world origin whose shapes are the tile collision polygons in
+// world space, kept per chunk so a repaint rebuilds only that chunk.
+// config_stamp covers what invalidates every chunk at once (tileset
+// identity/revision, the object's world transform, friction/restitution).
+struct tracked_tilemap {
+  b2BodyId body{};
+  uint64_t config_stamp = 0;
+  std::map<std::pair<int32_t, int32_t>, std::vector<b2ShapeId>> chunk_shapes;
+  std::map<std::pair<int32_t, int32_t>, uint64_t> chunk_revisions;
+};
+
 struct world_state {
   b2WorldId world{};
+  std::unordered_map<key_t, tracked_tilemap, key_t, key_t> tilemaps;
+  std::size_t tilemap_chunk_builds = 0;
   float accumulator = 0.0f;
   std::chrono::steady_clock::time_point last_tick;
   bool has_last_tick = false;
@@ -320,6 +341,10 @@ void resync_body(tracked_body& tb, rigidbody_component& rb) {
 // to a real object& later this same step.
 void sync_pre_step(scene& sc, world_state& state) {
   state.current_objects.clear();
+  sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object& obj, tilemap_component&) {
+    if (state.tilemaps.count(obj.id()))
+      state.current_objects[obj.id()] = &obj;
+  });
   std::unordered_set<key_t, key_t, key_t> seen_body_ids;
   std::unordered_set<key_t, key_t, key_t> seen_trigger_ids;
 
@@ -360,6 +385,123 @@ void sync_pre_step(scene& sc, world_state& state) {
     if (!seen_trigger_ids.count(it->first)) {
       b2DestroyBody(it->second.body);
       it = state.triggers.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+uint64_t stamp_mix(uint64_t h, uint64_t v) {
+  return h ^ (v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2));
+}
+
+uint64_t stamp_float(float f) {
+  uint32_t u = 0;
+  std::memcpy(&u, &f, sizeof(u));
+  return u;
+}
+
+void destroy_chunk(tracked_tilemap& tm, const std::pair<int32_t, int32_t>& key) {
+  auto it = tm.chunk_shapes.find(key);
+  if (it == tm.chunk_shapes.end())
+    return;
+  for (b2ShapeId shape : it->second)
+    if (b2Shape_IsValid(shape))
+      b2DestroyShape(shape, /*updateBodyMass=*/false);
+  tm.chunk_shapes.erase(it);
+}
+
+// Builds/rebuilds every tilemap's static collision body
+// (spec/29_tilemaps/DESIGN.md section 5.3): a chunk whose revision changed
+// is rebuilt; a changed tileset, transform or material rebuilds them all.
+// Runs once per tick, before the sub-steps, since tiles change per frame at
+// most. Tilemaps with "collision" off, an unloaded tileset or no collidable
+// tiles have no body; tilemaps no longer present are destroyed.
+void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
+  std::unordered_set<key_t, key_t, key_t> seen;
+  sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object& obj, tilemap_component& map) {
+    if (!map.collision_enabled())
+      return;
+    tileset_asset* ts = assets ? map.resolved_tileset(*assets) : map.cached_tileset();
+    if (!ts || ts->state() != "loaded"_key)
+      return;
+    const key_t obj_id = obj.id();
+    seen.insert(obj_id);
+    const transform2d world = obj.world_transform();
+    const float friction = map.get_as<float>("friction"_key, 0.6f);
+    const float restitution = map.get_as<float>("restitution"_key, 0.0f);
+    uint64_t stamp = 1;
+    stamp = stamp_mix(stamp, reinterpret_cast<std::uintptr_t>(ts));
+    stamp = stamp_mix(stamp, static_cast<uint64_t>(ts->revision()));
+    for (float f : {world.m00, world.m01, world.m10, world.m11, world.tx, world.ty, friction, restitution})
+      stamp = stamp_mix(stamp, stamp_float(f));
+    const vec2 cell = map.cell_size(ts);
+    stamp = stamp_mix(stamp, stamp_float(cell.x));
+    stamp = stamp_mix(stamp, stamp_float(cell.y));
+
+    auto [it, inserted] = state.tilemaps.try_emplace(obj_id);
+    tracked_tilemap& tm = it->second;
+    if (inserted) {
+      b2BodyDef body_def = b2DefaultBodyDef();
+      body_def.type = b2_staticBody;
+      body_def.userData = pack_id(obj_id);
+      tm.body = b2CreateBody(state.world, &body_def);
+    }
+    if (tm.config_stamp != stamp) {
+      while (!tm.chunk_shapes.empty())
+        destroy_chunk(tm, tm.chunk_shapes.begin()->first);
+      tm.chunk_revisions.clear();
+      tm.config_stamp = stamp;
+    }
+
+    b2ShapeDef shape_def = b2DefaultShapeDef();
+    shape_def.material.friction = friction;
+    shape_def.material.restitution = restitution;
+    shape_def.enableContactEvents = true;
+    shape_def.enableSensorEvents = true;
+    shape_def.userData = pack_id(obj_id);
+
+    std::set<std::pair<int32_t, int32_t>> present;
+    for (tile_coord chunk : map.chunk_coords()) {
+      const std::pair<int32_t, int32_t> key{chunk.x, chunk.y};
+      present.insert(key);
+      const uint64_t rev = map.chunk_revision(chunk);
+      auto rit = tm.chunk_revisions.find(key);
+      if (rit != tm.chunk_revisions.end() && rit->second == rev)
+        continue;
+      destroy_chunk(tm, key);
+      tm.chunk_revisions[key] = rev;
+      ++state.tilemap_chunk_builds;
+      std::vector<b2ShapeId> shapes;
+      for (const collision_polygon& poly : tilemap_chunk_collision(map, *ts, chunk)) {
+        if (poly.size() < 3 || poly.size() > B2_MAX_POLYGON_VERTICES)
+          continue;
+        b2Vec2 points[B2_MAX_POLYGON_VERTICES];
+        for (size_t i = 0; i < poly.size(); ++i) {
+          vec2 w = world.apply(poly[i]);
+          points[i] = {w.x, w.y};
+        }
+        b2Hull hull = b2ComputeHull(points, static_cast<int>(poly.size()));
+        if (hull.count < 3)
+          continue;
+        b2Polygon polygon = b2MakePolygon(&hull, 0.0f);
+        shapes.push_back(b2CreatePolygonShape(tm.body, &shape_def, &polygon));
+      }
+      tm.chunk_shapes[key] = std::move(shapes);
+    }
+    std::vector<std::pair<int32_t, int32_t>> gone;
+    for (const auto& [key, shapes] : tm.chunk_shapes)
+      if (!present.count(key))
+        gone.push_back(key);
+    for (const auto& key : gone) {
+      destroy_chunk(tm, key);
+      tm.chunk_revisions.erase(key);
+    }
+  });
+  for (auto it = state.tilemaps.begin(); it != state.tilemaps.end();) {
+    if (!seen.count(it->first)) {
+      b2DestroyBody(it->second.body);
+      it = state.tilemaps.erase(it);
     } else {
       ++it;
     }
@@ -595,6 +737,8 @@ physics_manager::~physics_manager() = default;
 
 void physics_manager::step_scene(scene& sc, float total_dt) {
   world_state& state = impl_->world_for(scene_key(sc));
+  auto assets = assets_.lock();
+  sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
   int steps = 0;
   while (state.accumulator >= kFixedTimeStep && steps < kMaxStepsPerTick) {
@@ -631,6 +775,8 @@ void physics_manager::tick(scene& sc) {
 
 void physics_manager::debug_step(scene& sc, float dt_seconds) {
   world_state& state = impl_->world_for(scene_key(sc));
+  auto assets = assets_.lock();
+  sync_tilemaps(sc, state, assets.get());
   run_one_step(state, events_.get(), sc, dt_seconds);
 }
 
@@ -644,6 +790,24 @@ std::size_t physics_manager::debug_live_body_count(scene& sc) const {
 std::size_t physics_manager::debug_live_trigger_count(scene& sc) const {
   auto it = impl_->worlds.find(scene_key(sc));
   return it == impl_->worlds.end() ? 0 : it->second.triggers.size();
+}
+
+std::size_t physics_manager::debug_tilemap_shape_count(scene& sc, key_t object_id) const {
+  auto world_it = impl_->worlds.find(scene_key(sc));
+  if (world_it == impl_->worlds.end())
+    return 0;
+  auto it = world_it->second.tilemaps.find(object_id);
+  if (it == world_it->second.tilemaps.end())
+    return 0;
+  std::size_t n = 0;
+  for (const auto& [key, shapes] : it->second.chunk_shapes)
+    n += shapes.size();
+  return n;
+}
+
+std::size_t physics_manager::debug_tilemap_chunk_builds(scene& sc) const {
+  auto world_it = impl_->worlds.find(scene_key(sc));
+  return world_it == impl_->worlds.end() ? 0 : world_it->second.tilemap_chunk_builds;
 }
 
 vec2 physics_manager::debug_body_position(scene& sc, key_t object_id) const {
