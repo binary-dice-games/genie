@@ -117,6 +117,7 @@ void register_mesh_component() {
           attr<DisplayName>("Pivot Source"),
           attr<Description>("\"Mesh\": use \"pivot\". \"Image\": use the pivot of the atlas image the "
                             "object currently shows (set in the atlas .meta), falling back to \"pivot\"."),
+          attr<Enum>(Enum::table{{"Mesh", 0}, {"Image", 1}}),
           attr<Category>("Geometry"),
           attr<Order>(5)});
   (void)"Image"_rkey; // register the name for the Inspector and saved scenes

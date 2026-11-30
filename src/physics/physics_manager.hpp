@@ -105,6 +105,16 @@ class physics_manager : public bison::dynamic {
   void reset_clock(float preroll_seconds = 0.0f);
 
   /**
+   * @brief Discards every scene's Box2D world (bodies, velocities, contacts),
+   *        so the next tick() rebuilds them from the scene's current field
+   *        values. The editor calls this when entering and leaving play mode
+   *        so each Play starts from the edit-time state. Thread-safe to call
+   *        from any thread: the worlds are destroyed lazily by the next
+   *        tick()/debug_step(), on the render thread.
+   */
+  void reset_worlds();
+
+  /**
    * @brief Advance @p sc's physics world by however much wall-clock time
    *        has elapsed since this scene was last ticked, in fixed `1/60s`
    *        sub-steps -- called once per loaded scene per frame (see the

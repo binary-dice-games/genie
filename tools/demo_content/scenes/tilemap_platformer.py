@@ -29,8 +29,12 @@ def build(b: gs.SceneBuilder) -> None:
     b.tiles(tm, [(7, 3), (8, 3)], [DEEP, DEEP])
     for i, (x, y) in enumerate(((-236, -20), (-190, -60), (250, -40))):
         o = b.image(f"Ball{i}", "environment", "barrel", x, y)
+        # The barrel's origin is its image pivot (feet); the collider is
+        # centred on the sprite, so offset it by (sprite centre - origin).
+        w, h = gs.SIZES[("environment", "barrel")]
+        px, py = gs.image_pivot("environment", "barrel") or (0.5, 0.5)
         b.component(o, "RigidbodyComponent", body_type=K("Dynamic"), shape=K("Circle"), radius=12.0,
-                    gravity_scale=30.0, friction=0.4, density=1.0)
+                    offset=[w * (0.5 - px), h * (0.5 - py)], gravity_scale=30.0, friction=0.4, density=1.0)
 
     tour = b.obj("TileTour", 0, 0, 0.5, parent=cam)
     b.script(tour, ("scripts/demos/tile_tour.py", {"next_scene": "scenes/tilemap_iso.scene"}))

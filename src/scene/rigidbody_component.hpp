@@ -23,6 +23,8 @@ namespace bdg::genie {
  *    `"Static"_key`/`"Dynamic"_key`/`"Kinematic"_key`, mapped to
  *    `b2BodyType` by `physics_manager`.
  *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`.
+ *  - `"offset"` (`vec2`, default `{0, 0}`) -- collider centre relative to the
+ *    object origin, in object-local space (scaled with the object).
  *  - `"width"`/`"height"` (`float`, default `1.0`) -- box full extents
  *    (matches `mesh_component::"width"/"height"`'s convention; halved by
  *    `physics_manager` for `b2MakeBox()`'s half-extent params). Ignored
@@ -133,12 +135,15 @@ class rigidbody_component : public component {
   std::int32_t impulse_request_id() const {
     return cached_field_or<std::int32_t>(*this, impulse_request_id_field_, bison::key_t{"impulse_request_id"}, 0);
   }
+  /// @brief Cached read of `"offset"` (collider centre in object-local space).
+  vec2 offset() const;
   /// @brief Cached read of `"pending_velocity"` via `vec2_field_view`.
   vec2 pending_velocity() const;
   /// @brief Cached read of `"pending_impulse"` via `vec2_field_view`.
   vec2 pending_impulse() const;
 
  private:
+  mutable bison::field* offset_field_ = nullptr;
   mutable bison::field* density_field_ = nullptr;
   mutable bison::field* friction_field_ = nullptr;
   mutable bison::field* restitution_field_ = nullptr;

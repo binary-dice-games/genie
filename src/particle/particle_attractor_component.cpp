@@ -19,6 +19,7 @@ void register_particle_attractor_component() {
           attr<DisplayName>("Shape"),
           attr<Description>("\"Point\" (this object's own world position) or \"Line\" (a segment "
                             "starting there, extending Length along local +X)."),
+          attr<Enum>(Enum::table{{"Point", 0}, {"Line", 1}}),
           attr<Category>("Attraction")});
   proto->addField(
       "strength"_rkey,

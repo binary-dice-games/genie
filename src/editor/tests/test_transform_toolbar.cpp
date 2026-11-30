@@ -144,6 +144,13 @@ TEST_F(TransformToolbarTest, ChangingRenderModeComboSetsDebugView) {
   EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::normal_buffer);
 }
 
+TEST_F(TransformToolbarTest, LightingOnlyRenderModeSetsLightingDebugView) {
+  dynamic payload;
+  payload["value"_key] = int32_t{4}; // "Lighting Only"
+  fire("render_mode", "changed"_key, payload);
+  EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::lighting);
+}
+
 TEST_F(TransformToolbarTest, OutOfRangeRenderModeIndexFallsBackToNormal) {
   dynamic payload;
   payload["value"_key] = int32_t{2}; // "Color Buffer" first, to prove the fallback below actually changes it.

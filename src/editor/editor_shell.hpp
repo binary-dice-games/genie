@@ -155,6 +155,7 @@ class editor_shell : public wish::form {
     tool_scale,
     toggle_grid,
     toggle_nav_overlay,
+    toggle_physics_overlay,
     toggle_tile_tool, ///< brush on/off (spec/30_tilemaps)
     toggle_tile_grid,
     toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category

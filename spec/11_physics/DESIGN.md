@@ -24,8 +24,10 @@ struct defined only in that translation unit.
 A `component` (`spec/04_scene_graph/DESIGN.md` for the base pattern) that configures a
 Box2D body + shape for the owning `object`. Fields: `"body_type"` (`key_t`,
 `"Static"_key`/`"Dynamic"_key`/`"Kinematic"_key`, mapped to `b2BodyType`),
-`"shape"` (`key_t`, `"Box"_key`/`"Circle"_key`), box `"width"`/`"height"` or
-circle `"radius"`, material fields `"density"`/`"friction"`/`"restitution"`
+`"shape"` (`key_t`, `"Box"_key`/`"Circle"_key`), `"offset"` (`vec2`, the
+collider centre in object-local space, scaled with the object — needed when
+the origin is an image pivot rather than the sprite centre), box
+`"width"`/`"height"` or circle `"radius"`, material fields `"density"`/`"friction"`/`"restitution"`
 (defaulted to match Box2D's own `b2DefaultShapeDef()` values — `1.0`/`0.6`/
 `0.0` — rather than inventing new defaults), `"fixed_rotation"`,
 `"gravity_scale"`, `"linear_damping"`/`"angular_damping"`.

@@ -144,6 +144,47 @@ TEST_F(PhysicsManagerTest, DynamicBoxFallsOntoStaticGroundAndComesToRest) {
   EXPECT_NEAR(velocity.y, 0.0f, 1.0f); // settled, not still falling
 }
 
+TEST_F(PhysicsManagerTest, ColliderOffsetShiftsTheShapeRelativeToTheObjectOrigin) {
+  auto [sc, lyr] = make_scene();
+
+  // Ground top surface at y=0.
+  auto ground = make_object_with_pose("Ground", 0.0f, 10.0f);
+  add_rigidbody(*ground, "Static"_key);
+  (*ground->find_component("RigidbodyComponent"_key))["width"_key] = 100.0f;
+  (*ground->find_component("RigidbodyComponent"_key))["height"_key] = 20.0f;
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+
+  // A 1x1 box whose collider centre is 2 units *above* its origin (-y) rests
+  // with the origin 2 units below the centre: origin y = 0 - 0.5 + 2 = 1.5.
+  auto box = make_object_with_pose("Box", 0.0f, -4.0f);
+  auto rb = add_rigidbody(*box, "Dynamic"_key);
+  genie::vec2_field_view((*rb)["offset"_key]) = genie::vec2{0.0f, -2.0f};
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+
+  for (int i = 0; i < 300; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(position_y(*box), 1.5f, 0.3f);
+}
+
+TEST_F(PhysicsManagerTest, ResetWorldsRestartsTheSimulationFromSceneState) {
+  auto [sc, lyr] = make_scene();
+  auto box = make_object_with_pose("Box", 0.0f, -4.0f);
+  add_rigidbody(*box, "Dynamic"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+
+  for (int i = 0; i < 60; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  ASSERT_GT(position_y(*box), -3.0f); // fell
+
+  // Like play-mode Stop: the scene is restored, then the worlds are reset.
+  dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key))->set_position(0.0f, -4.0f);
+  physics->reset_worlds();
+  physics->debug_step(*sc, kFixedDt);
+
+  // Restarted at rest from y=-4 (one step of gravity), not still falling.
+  EXPECT_NEAR(position_y(*box), -4.0f, 0.1f);
+}
+
 TEST_F(PhysicsManagerTest, StaticBodyPositionIsNeverOverwritten) {
   auto [sc, lyr] = make_scene();
   auto ground = make_object_with_pose("Ground", 3.0f, 7.0f);

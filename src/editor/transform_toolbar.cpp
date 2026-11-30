@@ -51,7 +51,7 @@ constexpr const char* kToolbarLayout = R"({
     "render_mode": {
       "type": "Combo",
       "label": "Render Mode",
-      "items": "Normal\nWireframe\nColor Buffer\nNormal Buffer",
+      "items": "Normal\nWireframe\nColor Buffer\nNormal Buffer\nLighting Only",
       "value": 0
     },
     "show_grid": {
@@ -130,6 +130,7 @@ void transform_toolbar::select_debug_view(context& gs, int32_t combo_index) {
       viewport_debug_view::wireframe,
       viewport_debug_view::color_buffer,
       viewport_debug_view::normal_buffer,
+      viewport_debug_view::lighting,
   };
   viewport_debug_view view = viewport_debug_view::normal;
   if (combo_index >= 0 && static_cast<size_t>(combo_index) < std::size(kViews))

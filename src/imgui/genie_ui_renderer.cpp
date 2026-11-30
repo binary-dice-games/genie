@@ -32,11 +32,14 @@
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/text_component.hpp"
+#include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
+#include "src/scene/trigger_component.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/video_component.hpp"
@@ -2184,6 +2187,89 @@ void render_wireframe_overlay(scene& sc, const view_2d& base) {
   });
 }
 
+/// @brief Outlines every collider the physics system builds -- rigidbody
+///        shapes (green static, orange dynamic, blue kinematic, including
+///        their `"offset"`), trigger volumes (cyan) and tilemap collision
+///        polygons (green) -- gated by `editor_manager::show_physics_overlay()`.
+///        Drawn from the same component fields `physics_manager` reads, so it
+///        matches the simulated shapes (bodies move because play mode writes
+///        their pose back).
+void render_physics_overlay(scene& sc, const view_2d& base) {
+  constexpr ImU32 kStaticColor = IM_COL32(80, 230, 110, 255);
+  constexpr ImU32 kDynamicColor = IM_COL32(255, 150, 40, 255);
+  constexpr ImU32 kKinematicColor = IM_COL32(90, 160, 255, 255);
+  constexpr ImU32 kTriggerColor = IM_COL32(60, 230, 230, 255);
+  constexpr int kCircleSegments = 24;
+
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(to_im(base.origin), to_im(base.origin + base.size), true);
+
+  // One closed outline of local-space points, transformed to the screen.
+  auto draw_outline = [&](const view_2d& view, const transform2d& world, const std::vector<vec2>& local,
+                          ImU32 color) {
+    std::vector<ImVec2> points;
+    points.reserve(local.size());
+    for (vec2 p : local)
+      points.push_back(to_im(view.to_screen(world.apply(p))));
+    dl->AddPolyline(points.data(), static_cast<int>(points.size()), color, ImDrawFlags_Closed, 1.5f);
+  };
+  // Box or circle outline in local space around `center`.
+  auto shape_points = [&](key_t shape, vec2 center, float width, float height, float radius) {
+    std::vector<vec2> pts;
+    if (shape.id == "Circle"_key.id) {
+      for (int i = 0; i < kCircleSegments; ++i) {
+        const float a = 6.2831853f * float(i) / float(kCircleSegments);
+        pts.push_back({center.x + radius * std::cos(a), center.y + radius * std::sin(a)});
+      }
+    } else {
+      const float hw = 0.5f * width;
+      const float hh = 0.5f * height;
+      pts = {{center.x - hw, center.y - hh}, {center.x + hw, center.y - hh}, {center.x + hw, center.y + hh},
+          {center.x - hw, center.y + hh}};
+    }
+    return pts;
+  };
+
+  sc.for_each_component<rigidbody_component>(
+      "RigidbodyComponent"_key, [&](layer& lyr, object& obj, rigidbody_component& rb) {
+        const view_2d view = layer_view(base, lyr);
+        const key_t type = rb.get_as<key_t>("body_type"_key, "Static"_key);
+        const ImU32 color = type.id == "Dynamic"_key.id     ? kDynamicColor
+                            : type.id == "Kinematic"_key.id ? kKinematicColor
+                                                            : kStaticColor;
+        draw_outline(view, obj.world_transform(),
+            shape_points(rb.get_as<key_t>("shape"_key, "Box"_key), rb.offset(), rb.get_as<float>("width"_key, 1.0f),
+                rb.get_as<float>("height"_key, 1.0f), rb.get_as<float>("radius"_key, 0.5f)),
+            color);
+      });
+
+  sc.for_each_component<trigger_component>(
+      "TriggerComponent"_key, [&](layer& lyr, object& obj, trigger_component& tr) {
+        const view_2d view = layer_view(base, lyr);
+        draw_outline(view, obj.world_transform(),
+            shape_points(tr.get_as<key_t>("shape"_key, "Box"_key), {0.0f, 0.0f}, tr.get_as<float>("width"_key, 1.0f),
+                tr.get_as<float>("height"_key, 1.0f), tr.get_as<float>("radius"_key, 0.5f)),
+            kTriggerColor);
+      });
+
+  sc.for_each_component<tilemap_component>(
+      "TilemapComponent"_key, [&](layer& lyr, object& obj, tilemap_component& map) {
+        if (!map.collision_enabled())
+          return;
+        tileset_asset* ts = map.cached_tileset();
+        if (!ts || ts->state() != "loaded"_key)
+          return;
+        const view_2d view = layer_view(base, lyr);
+        const transform2d world = obj.world_transform();
+        for (tile_coord chunk : map.chunk_coords())
+          for (const collision_polygon& poly : tilemap_chunk_collision(map, *ts, chunk))
+            if (poly.size() >= 3)
+              draw_outline(view, world, poly, kStaticColor);
+      });
+
+  dl->PopClipRect();
+}
+
 /// @brief Draws `NavMeshEditorWindow`'s baked navigation grid -- every
 ///        visible cell tinted by walkable/blocked/dynamically-blocked/cost
 ///        state (see `kNavWalkableColor`'s doc comment for the color
@@ -2638,7 +2724,7 @@ static_assert(sizeof(gpu_light_uniform) == 64, "keep gpu_light_uniform a whole n
 struct gpu_lighting_uniforms {
   float camera_x, camera_y, camera_zoom, _pad0;
   float viewport_width, viewport_height;
-  float debug_view; ///< 1: output the decoded normals ("Normal Buffer" debug view).
+  float debug_view; ///< 1: output the decoded normals ("Normal Buffer"); 2: lighting only (white albedo).
   float _pad2;
   int32_t light_count;
   int32_t _pad2b[3];
@@ -3162,7 +3248,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.light_count = 0;
   const viewport_debug_view debug_view = (gs.editor_manager && !game_view) ? gs.editor_manager->current_debug_view()
                                                                          : viewport_debug_view::normal;
-  uniforms.debug_view = debug_view == viewport_debug_view::normal_buffer ? 1.0f : 0.0f;
+  uniforms.debug_view = debug_view == viewport_debug_view::normal_buffer ? 1.0f
+                        : debug_view == viewport_debug_view::lighting    ? 2.0f
+                                                                         : 0.0f;
 
   // Lights are projected into the reference plane with their own layer's
   // view (position and range), so the lighting shader's UV -> world
@@ -3432,6 +3520,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     render_wireframe_overlay(*sc, screen_view);
   if (!game_view && gs.editor_manager && gs.editor_manager->show_nav_overlay())
     render_nav_overlay(gs, *sc, screen_view);
+  if (!game_view && gs.editor_manager && gs.editor_manager->show_physics_overlay())
+    render_physics_overlay(*sc, screen_view);
 
   // Input/coroutines/physics/nav/audio are ticked once per frame by
   // update_session(), not here: this draw walk always reflects whatever

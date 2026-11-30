@@ -170,7 +170,7 @@ shell is a composition root, not a rewrite.
 | File | New Scene (Ctrl+N), Open Scene… (Ctrl+O), Save Scene (Ctrl+S), Save Scene As… (Ctrl+Shift+S), Exit |
 | Edit | Undo *description* (Ctrl+Z), Redo *description* (Ctrl+Y, Ctrl+Shift+Z), Duplicate (Ctrl+D), Delete (Del), Rename (F2), Frame Selected (F) |
 | Create | The same category-grouped class menu as the Hierarchy's "+" button (§5.3) |
-| View | Grid (toggle), Snap (toggle), Tile Grid (toggle), Render Mode ▸ (Normal/Wireframe/Color/Normal Buffer), Gizmos ▸ Nav Overlay |
+| View | Grid (toggle), Snap (toggle), Tile Grid (toggle), Render Mode ▸ (Normal/Wireframe/Color/Normal Buffer/Lighting Only), Colliders (toggle), Gizmos ▸ Nav Overlay |
 | Window | One checked item per panel (shows/hides it; a hidden panel's `Window.visible = false`), Reset Layout (bumps `DockSpaceViewport.layout_reset_request`) |
 
 - Undo/Redo labels and enabled state come from `editor_manager`'s

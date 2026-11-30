@@ -8,6 +8,7 @@
 #include <box2d/math_functions.h>
 
 #include "src/logging/genie_log.hpp"
+#include "src/math/field_vector_view.hpp"
 
 #include "src/physics/physics_manager.hpp"
 
@@ -22,6 +23,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <map>
@@ -205,14 +207,18 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   tb.last_velocity_request_id = rb.velocity_request_id();
   tb.last_impulse_request_id = rb.impulse_request_id();
 
+  // Collider centre in body-local space: the component's offset, scaled with
+  // the object (the body itself carries the rotation).
+  const vec2 offset = rb.offset();
+  const b2Vec2 center{offset.x * scale.x, offset.y * scale.y};
   if (rb.get_as<key_t>("shape"_key, "Box"_key).id == "Circle"_key.id) {
     float radius = rb.get_as<float>("radius"_key, 0.5f) * std::max(scale.x, scale.y);
-    b2Circle circle{{0.0f, 0.0f}, radius};
+    b2Circle circle{center, radius};
     tb.shape = b2CreateCircleShape(body, &shape_def, &circle);
   } else {
     float half_w = 0.5f * rb.get_as<float>("width"_key, 1.0f) * scale.x;
     float half_h = 0.5f * rb.get_as<float>("height"_key, 1.0f) * scale.y;
-    b2Polygon box = b2MakeBox(half_w, half_h);
+    b2Polygon box = b2MakeOffsetBox(half_w, half_h, center, b2MakeRot(0.0f));
     tb.shape = b2CreatePolygonShape(body, &shape_def, &box);
   }
 
@@ -703,8 +709,21 @@ struct physics_manager::impl {
   std::unordered_map<key_t, world_state, key_t, key_t> worlds;
   uint64_t clock_generation = 0; ///< bumped by reset_clock()
   float clock_preroll = 0.0f;
+  std::atomic<uint64_t> reset_generation{0}; ///< bumped by reset_worlds()
+  uint64_t applied_reset_generation = 0;
+
+  void destroy_worlds() {
+    for (auto& [name, state] : worlds)
+      b2DestroyWorld(state.world);
+    worlds.clear();
+  }
 
   world_state& world_for(key_t scene_name) {
+    const uint64_t requested = reset_generation.load(std::memory_order_acquire);
+    if (requested != applied_reset_generation) {
+      destroy_worlds();
+      applied_reset_generation = requested;
+    }
     auto it = worlds.find(scene_name);
     if (it != worlds.end())
       return it->second;
@@ -716,10 +735,7 @@ struct physics_manager::impl {
     return worlds.emplace(scene_name, std::move(state)).first->second;
   }
 
-  ~impl() {
-    for (auto& [name, state] : worlds)
-      b2DestroyWorld(state.world);
-  }
+  ~impl() { destroy_worlds(); }
 };
 
 // ── construction ──────────────────────────────────────────────────────────────
@@ -753,6 +769,10 @@ void physics_manager::reset_clock(float preroll_seconds) {
   // Applied lazily by tick(), so a world created after the reset honors it.
   ++impl_->clock_generation;
   impl_->clock_preroll = preroll_seconds;
+}
+
+void physics_manager::reset_worlds() {
+  impl_->reset_generation.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void physics_manager::tick(scene& sc) {

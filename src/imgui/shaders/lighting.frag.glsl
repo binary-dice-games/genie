@@ -66,9 +66,15 @@ void main() {
   vec3 normal = vec3(normal_xy, sqrt(max(0.0, 1.0 - dot(normal_xy, normal_xy))));
   float emissive = clamp(normal_sample.b * inv_coverage, 0.0, 1.0);
   // viewport_size.z = 1: the editor's "Normal Buffer" debug view.
-  if (u.viewport_size.z > 0.5) {
+  if (u.viewport_size.z > 0.5 && u.viewport_size.z < 1.5) {
     out_color = vec4(normal * 0.5 + 0.5, coverage);
     return;
+  }
+  // viewport_size.z = 2: the "Lighting" debug view -- illumination only, so
+  // the surface colour is white and emissive is ignored.
+  if (u.viewport_size.z > 1.5) {
+    albedo = vec3(1.0);
+    emissive = 0.0;
   }
 
   // Inverse of render_viewport_deferred()'s world -> screen mapping:

@@ -106,7 +106,8 @@ constexpr const char* kSeparator = "\"type\":\"Separator\"";
 /// Display names of `viewport_debug_view`, by enum index.
 const std::vector<std::string>& debug_view_names() {
   static const std::vector<std::string> names{
-      "Lit", "Wireframe", "Albedo (Color Buffer)", "Normals (Normal Buffer)"};
+      "Lit", "Wireframe", "Albedo (Color Buffer)", "Normals (Normal Buffer)",
+      "Lighting Only"};
   return names;
 }
 
@@ -342,6 +343,7 @@ std::string editor_shell::build_layout_json(context& gs) {
   children_builder view;
   view.add("grid", menu_item("Show &Grid", {}, genie_icon("grid")))
       .add("nav", menu_item("Show &Navigation Overlay", {}, genie_icon("navigation")))
+      .add("physics", menu_item("Show &Colliders", {}, genie_icon("rigidbody")))
       .add("tile_grid", menu_item("Show &Tile Grid", {}, genie_icon("tilemap")))
       .add("sep", kSeparator)
       .add("mode", "\"type\":\"Menu\",\"label\":\"&Render Mode\"," + modes.str());
@@ -380,6 +382,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("sep2", "\"type\":\"Label\",\"text\":\" \"")
       .add("grid", icon_button(genie_icon("grid"), "Show Grid"))
       .add("nav", icon_button(genie_icon("navigation"), "Show Navigation Overlay"))
+      .add("physics", icon_button(genie_icon("rigidbody"), "Show Colliders"))
       .add("tiles", icon_button(genie_icon("tile_brush"), "Paint Tiles (select a tilemap)"))
       .add("spring_l", "\"type\":\"Spring\"")
       .add("play", icon_button(wish_icon("play"), "Play (Ctrl+P)"))
@@ -523,6 +526,7 @@ void editor_shell::on_init() {
   bind("menu.edit.scale", action::tool_scale);
   bind("menu.view.grid", action::toggle_grid);
   bind("menu.view.nav", action::toggle_nav_overlay);
+  bind("menu.view.physics", action::toggle_physics_overlay);
   bind("menu.view.tile_grid", action::toggle_tile_grid);
   bind("toolbar.tiles", action::toggle_tile_tool);
   for (size_t i = 0; i < debug_view_names().size(); ++i) {
@@ -555,6 +559,7 @@ void editor_shell::on_init() {
   bind("toolbar.scale", action::tool_scale);
   bind("toolbar.grid", action::toggle_grid);
   bind("toolbar.nav", action::toggle_nav_overlay);
+  bind("toolbar.physics", action::toggle_physics_overlay);
   bind("scene.bar.frame", action::frame_selected);
   bind("scene.bar.reset", action::reset_camera);
 
@@ -701,6 +706,8 @@ void editor_shell::refresh_chrome(context& gs) {
   set("toolbar.nav", "checked"_key, em->show_nav_overlay());
   set("menu.view.grid", "checked"_key, em->show_grid());
   set("menu.view.nav", "checked"_key, em->show_nav_overlay());
+  set("toolbar.physics", "checked"_key, em->show_physics_overlay());
+  set("menu.view.physics", "checked"_key, em->show_physics_overlay());
   set("menu.view.tile_grid", "checked"_key, em->show_tile_grid());
   set("toolbar.tiles", "checked"_key, em->current_tile_tool() != tile_tool::none);
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
@@ -888,6 +895,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::toggle_nav_overlay:
     em->set_show_nav_overlay(!em->show_nav_overlay());
+    break;
+  case action::toggle_physics_overlay:
+    em->set_show_physics_overlay(!em->show_physics_overlay());
     break;
   case action::toggle_tile_tool:
     em->set_tile_tool(em->current_tile_tool() == tile_tool::none ? tile_tool::brush : tile_tool::none);

@@ -18,6 +18,7 @@ void register_nav_terrain_component() {
           "Box"_key,
           attr<DisplayName>("Shape"),
           attr<Description>("One of \"Box\", \"Circle\"."),
+          attr<Enum>(Enum::table{{"Box", 0}, {"Circle", 1}}),
           attr<Category>("Terrain")});
   proto->addField(
       "width"_rkey,

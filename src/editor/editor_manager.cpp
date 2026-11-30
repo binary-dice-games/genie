@@ -41,6 +41,7 @@ editor_manager::editor_manager(dynamic&& base, scene_manager_ptr scene_mgr, even
   *debug_view_.wlock() = viewport_debug_view::normal;
   *show_grid_.wlock() = false;
   *show_nav_overlay_.wlock() = false;
+  *show_physics_overlay_.wlock() = false;
 }
 
 editor_manager::~editor_manager() = default;
@@ -447,6 +448,9 @@ void editor_manager::play(context& ctx) {
     }
     *play_snapshots_.wlock() = std::move(snapshots);
     *play_undo_mark_.wlock() = undo_stack_.rlock()->size();
+    // Every Play starts the simulation over from the edit-time scene.
+    if (ctx.physics_manager)
+      ctx.physics_manager->reset_worlds();
   }
   set_simulation(ctx, context::simulation_state::running);
   if (event_manager_)
@@ -491,6 +495,9 @@ void editor_manager::stop(context& ctx) {
       std::filesystem::remove(ctx.resource_dir / path, ec);
     }
   }
+  // The restored scene must not be driven by the play-time bodies.
+  if (ctx.physics_manager)
+    ctx.physics_manager->reset_worlds();
   // Edits made while playing applied to the discarded play-time scene:
   // drop them from the history (Unity discards play-mode changes too).
   {
@@ -765,6 +772,14 @@ bool editor_manager::gizmo_category_visible(const std::string& category) const {
 
 void editor_manager::set_show_nav_overlay(bool show) {
   *show_nav_overlay_.wlock() = show;
+}
+
+void editor_manager::set_show_physics_overlay(bool show) {
+  *show_physics_overlay_.wlock() = show;
+}
+
+bool editor_manager::show_physics_overlay() const {
+  return *show_physics_overlay_.rlock();
 }
 
 bool editor_manager::show_nav_overlay() const {

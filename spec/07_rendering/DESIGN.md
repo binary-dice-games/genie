@@ -170,7 +170,8 @@ A game view uses its camera's tint instead.
 Editor debug views (`editor_manager::viewport_debug_view`): `color_buffer`
 composites G-buffer target 0; `normal_buffer` runs the lighting pass with
 `gpu_lighting_uniforms::debug_view = 1`, which outputs the decoded normals;
-`wireframe` is an overlay (below).
+`lighting` runs it with `debug_view = 2` (white albedo, no emissive), showing
+illumination only; `wireframe` is an overlay (below).
 
 `"scene_will_render"_key` is dispatched right after the geometry pass
 begins and `"scene_rendered"_key` after the lighting pass ends (see

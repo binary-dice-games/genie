@@ -919,6 +919,17 @@ Transform Tools window) carry a render-mode control
   the lighting pass in its normal-decoding mode (the normal target is
   packed, spec/07_rendering/DESIGN.md "Composite, debug views"). There is no
   depth view: there is no depth buffer (spec/28_unified_deferred_rendering).
+  `lighting` ("Lighting Only") is the same pass with white albedo and no
+  emissive, so only the light contribution is visible.
+- **Collider overlay**: `editor_manager::show_physics_overlay()` (View menu /
+  toolbar "Show Colliders", transient like the grid) outlines rigidbody
+  shapes (including their `"offset"`; green static, orange dynamic, blue
+  kinematic), trigger volumes (cyan) and tilemap collision polygons, drawn
+  by `render_physics_overlay()` from the same fields `physics_manager`
+  reads.
+- **Play mode and physics**: entering and leaving play mode calls
+  `physics_manager::reset_worlds()`, so every Play starts from the edit-time
+  scene instead of continuing the previous simulation.
 
 ### NavMeshEditorWindow
 

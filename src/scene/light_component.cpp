@@ -27,6 +27,7 @@ void register_light_component() {
           attr<Description>("\"Point\" (attenuated over \"range\"), \"Directional\" "
                             "(direction derived from the owning object's world rotation, tilted by "
                             "\"elevation\") or \"Ambient\" (color * intensity added to every lit pixel)."),
+          attr<Enum>(Enum::table{{"Point", 0}, {"Directional", 1}, {"Ambient", 2}}),
           attr<Category>("Light")});
   proto->addField(
       "color"_rkey,

@@ -26,6 +26,10 @@ void rigidbody_component::observe_velocity(float x, float y) {
   vec2_field_view(*ensured_field(*this, velocity_field_, "velocity"_key)) = vec2{x, y};
 }
 
+vec2 rigidbody_component::offset() const {
+  return static_cast<vec2>(vec2_field_view(*cached_field(*this, offset_field_, "offset"_key)));
+}
+
 vec2 rigidbody_component::pending_velocity() const {
   return static_cast<vec2>(vec2_field_view(*cached_field(*this, pending_velocity_field_, "pending_velocity"_key)));
 }
@@ -43,6 +47,7 @@ void register_rigidbody_component() {
           "Static"_key,
           attr<DisplayName>("Body Type"),
           attr<Description>("One of \"Static\", \"Dynamic\", \"Kinematic\"."),
+          attr<Enum>(Enum::table{{"Static", 0}, {"Dynamic", 1}, {"Kinematic", 2}}),
           attr<Category>("Body")});
   proto->addField(
       "shape"_rkey,
@@ -50,6 +55,16 @@ void register_rigidbody_component() {
           "Box"_key,
           attr<DisplayName>("Shape"),
           attr<Description>("One of \"Box\", \"Circle\"."),
+          attr<Enum>(Enum::table{{"Box", 0}, {"Circle", 1}}),
+          attr<Category>("Body")});
+  proto->addField(
+      "offset"_rkey,
+      field{
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Offset"),
+          attr<Description>("Collider centre relative to the object origin, in the object's local space "
+                            "(scaled and rotated with it). Use it when the origin is not the sprite's "
+                            "centre, e.g. an image pivot at the feet."),
           attr<Category>("Body")});
   proto->addField(
       "width"_rkey,

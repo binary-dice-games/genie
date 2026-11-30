@@ -706,6 +706,13 @@ TEST_F(EditorManagerTest, SetDebugViewDoesNotAffectUndoRedoStacks) {
   EXPECT_FALSE(ctx_->editor_manager->can_redo());
 }
 
+TEST_F(EditorManagerTest, ShowPhysicsOverlayDefaultsToFalseAndToggles) {
+  EXPECT_FALSE(ctx_->editor_manager->show_physics_overlay());
+  ctx_->editor_manager->set_show_physics_overlay(true);
+  EXPECT_TRUE(ctx_->editor_manager->show_physics_overlay());
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+}
+
 TEST_F(EditorManagerTest, ShowGridDefaultsToFalse) {
   EXPECT_FALSE(ctx_->editor_manager->show_grid());
 }

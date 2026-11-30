@@ -18,6 +18,7 @@ void register_nav_blocking_component() {
           "Box"_key,
           attr<DisplayName>("Shape"),
           attr<Description>("One of \"Box\", \"Circle\"."),
+          attr<Enum>(Enum::table{{"Box", 0}, {"Circle", 1}}),
           attr<Category>("Obstacle")});
   proto->addField(
       "width"_rkey,

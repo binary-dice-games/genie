@@ -74,7 +74,7 @@ struct tile_brush {
  * composite one of the deferred G-buffer's two attachments directly,
  * skipping the lighting pass.
  */
-enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer };
+enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer, lighting };
 
 /// @brief One undo/redo history entry (spec/29_undo_history section 3.1).
 struct history_entry {
@@ -529,6 +529,15 @@ class editor_manager : public bison::dynamic {
   ///         (`false` initially).
   bool show_nav_overlay() const;
 
+  /// @brief Toggle the transient "outline every collider (rigidbodies,
+  ///        triggers, tilemap collision) in the Viewport" state. Same
+  ///        contract as `set_show_grid()`: not undo-tracked, no event.
+  void set_show_physics_overlay(bool show);
+
+  /// @return `true` if the Viewport should draw collider outlines (`false`
+  ///         initially).
+  bool show_physics_overlay() const;
+
   /// @brief Sets the world-space waypoints of `NavMeshEditorWindow`'s last
   ///        test-path query, drawn as a polyline by `render_nav_overlay()`
   ///        (`src/imgui/genie_ui_renderer.cpp`) whenever `show_nav_overlay()`
@@ -601,6 +610,7 @@ class editor_manager : public bison::dynamic {
   /// Explicitly initialized in the constructor, same reasoning as
   /// `show_grid_`.
   bison::synchronized<bool> show_nav_overlay_;
+  bison::synchronized<bool> show_physics_overlay_;
   /// `ViewportIcon` categories the user hid (empty: all shown).
   bison::synchronized<std::set<std::string>> hidden_gizmo_categories_;
   /// Empty by default (`std::vector`'s own safe default) -- no explicit
