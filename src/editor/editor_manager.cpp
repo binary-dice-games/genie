@@ -4,6 +4,7 @@
 #include "src/editor/editor_manager.hpp"
 
 #include "src/editor/editor_command.hpp"
+#include "src/editor/sketch_tool.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/scene.hpp"
@@ -42,6 +43,10 @@ editor_manager::editor_manager(dynamic&& base, scene_manager_ptr scene_mgr, even
   *show_grid_.wlock() = false;
   *show_nav_overlay_.wlock() = false;
   *show_physics_overlay_.wlock() = false;
+  *show_sketch_.wlock() = true;
+  *sketch_inactive_alpha_.wlock() = 0.35f;
+  *sketch_mode_.wlock() = false;
+  sketch_tool_ = std::make_unique<sketch_tool>();
 }
 
 editor_manager::~editor_manager() = default;
@@ -206,6 +211,23 @@ bool editor_manager::redo_step(context& ctx) {
   undo_stack_.wlock()->push_back(std::move(cmd));
   *merge_id_.wlock() = 0;
   return true;
+}
+
+bool editor_manager::history_crosses_sketch(size_t from, size_t to) const {
+  auto undo = undo_stack_.rlock();
+  auto redo = redo_stack_.rlock();
+  const size_t depth = undo->size();
+  if (to < from) {
+    for (size_t i = to; i < from && i < depth; ++i)
+      if ((*undo)[i]->is_sketch())
+        return true;
+  } else {
+    // redo_stack_ keeps the next redo at the back.
+    for (size_t k = 0; k < to - from && k < redo->size(); ++k)
+      if ((*redo)[redo->size() - 1 - k]->is_sketch())
+        return true;
+  }
+  return false;
 }
 
 bool editor_manager::undo(context& ctx) {
@@ -560,7 +582,9 @@ void publish_selection_changed(event_manager& em, const std::vector<object_ref>&
 } // namespace
 
 void editor_manager::select(object_ref ref) {
+  note_selection_changed();
   *layer_selection_.wlock() = std::nullopt;
+  *scene_selection_.wlock() = std::nullopt;
   *asset_selection_.wlock() = std::nullopt;
   *selection_.wlock() = std::vector<object_ref>{ref};
   if (event_manager_)
@@ -568,7 +592,9 @@ void editor_manager::select(object_ref ref) {
 }
 
 void editor_manager::toggle_selection(object_ref ref) {
+  note_selection_changed();
   *layer_selection_.wlock() = std::nullopt;
+  *scene_selection_.wlock() = std::nullopt;
   *asset_selection_.wlock() = std::nullopt;
   std::vector<object_ref> updated;
   {
@@ -585,7 +611,9 @@ void editor_manager::toggle_selection(object_ref ref) {
 }
 
 void editor_manager::set_selection(std::vector<object_ref> refs) {
+  note_selection_changed();
   *layer_selection_.wlock() = std::nullopt;
+  *scene_selection_.wlock() = std::nullopt;
   *asset_selection_.wlock() = std::nullopt;
   *selection_.wlock() = refs;
   if (event_manager_)
@@ -593,7 +621,9 @@ void editor_manager::set_selection(std::vector<object_ref> refs) {
 }
 
 void editor_manager::select_asset(std::string asset_class, std::string path) {
+  note_selection_changed();
   *layer_selection_.wlock() = std::nullopt;
+  *scene_selection_.wlock() = std::nullopt;
   selection_.wlock()->clear();
   *asset_selection_.wlock() = std::make_pair(std::move(asset_class), std::move(path));
   if (event_manager_)
@@ -615,7 +645,9 @@ std::optional<std::pair<std::string, std::string>> editor_manager::current_asset
 }
 
 void editor_manager::clear_selection() {
+  note_selection_changed();
   *layer_selection_.wlock() = std::nullopt;
+  *scene_selection_.wlock() = std::nullopt;
   *asset_selection_.wlock() = std::nullopt;
   selection_.wlock()->clear();
   if (event_manager_)
@@ -669,12 +701,28 @@ std::optional<key_t> editor_manager::active_layer(context& ctx, key_t scene_name
 }
 
 void editor_manager::select_layer(key_t scene_name, key_t layer_key) {
+  note_selection_changed();
+  *scene_selection_.wlock() = std::nullopt;
   *asset_selection_.wlock() = std::nullopt;
   selection_.wlock()->clear();
   *layer_selection_.wlock() = std::make_pair(scene_name, layer_key);
   set_active_layer(scene_name, layer_key);
   if (event_manager_)
     event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+void editor_manager::select_scene(key_t scene_name) {
+  note_selection_changed();
+  *asset_selection_.wlock() = std::nullopt;
+  *layer_selection_.wlock() = std::nullopt;
+  selection_.wlock()->clear();
+  *scene_selection_.wlock() = scene_name;
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+std::optional<key_t> editor_manager::selected_scene() const {
+  return *scene_selection_.rlock();
 }
 
 std::optional<std::pair<key_t, key_t>> editor_manager::selected_layer() const {
@@ -780,6 +828,68 @@ void editor_manager::set_show_physics_overlay(bool show) {
 
 bool editor_manager::show_physics_overlay() const {
   return *show_physics_overlay_.rlock();
+}
+
+void editor_manager::note_selection_changed() {
+  sketch_selection_.wlock()->ids.clear();
+  selection_revision_.fetch_add(1);
+}
+
+void editor_manager::set_sketch_selection(key_t scene_name, key_t layer_key, std::vector<int32_t> ids) {
+  if (!ids.empty()) {
+    *layer_selection_.wlock() = std::nullopt;
+  *scene_selection_.wlock() = std::nullopt;
+    *asset_selection_.wlock() = std::nullopt;
+    selection_.wlock()->clear();
+  }
+  *sketch_selection_.wlock() = sketch_selection_state{scene_name, layer_key, std::move(ids)};
+  selection_revision_.fetch_add(1);
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+sketch_selection_state editor_manager::sketch_selection() const {
+  return *sketch_selection_.rlock();
+}
+
+uint64_t editor_manager::selection_revision() const {
+  return selection_revision_.load();
+}
+
+void editor_manager::set_viewport_state(const viewport_state& state) {
+  *viewport_state_.wlock() = state;
+}
+
+viewport_state editor_manager::current_viewport_state() const {
+  return *viewport_state_.rlock();
+}
+
+void editor_manager::set_show_sketch(bool show) {
+  *show_sketch_.wlock() = show;
+}
+
+bool editor_manager::show_sketch() const {
+  return *show_sketch_.rlock();
+}
+
+void editor_manager::set_sketch_inactive_alpha(float alpha) {
+  *sketch_inactive_alpha_.wlock() = std::clamp(alpha, 0.1f, 1.0f);
+}
+
+float editor_manager::sketch_inactive_alpha() const {
+  return *sketch_inactive_alpha_.rlock();
+}
+
+sketch_tool& editor_manager::sketch() {
+  return *sketch_tool_;
+}
+
+void editor_manager::set_sketch_mode(bool on) {
+  *sketch_mode_.wlock() = on;
+}
+
+bool editor_manager::sketch_mode() const {
+  return *sketch_mode_.rlock();
 }
 
 bool editor_manager::show_nav_overlay() const {

@@ -422,7 +422,7 @@ bool prefab_snapshot_command::edits_locked_layer(context& ctx) const {
 bool instantiate_prefab_command::edits_locked_layer(context& ctx) const {
   if (parent_ && is_object_locked(ctx, *parent_))
     return true;
-  return layer_key_ && is_layer_locked(ctx, scene_name_, *layer_key_);
+  return layer_key_ && (is_layer_locked(ctx, scene_name_, *layer_key_) || is_sketch_layer(ctx, scene_name_, *layer_key_));
 }
 
 // ── History labels (spec/29_undo_history) ────────────────────────────────────

@@ -10,6 +10,7 @@
 #include "src/editor/history_kind.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/math/rect.hpp"
 #include "src/math/vec2.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -19,6 +20,7 @@
 #include <chrono>
 #include <cstddef>
 #include <memory>
+#include <atomic>
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -27,6 +29,8 @@
 #include <vector>
 
 namespace bdg::genie {
+
+class sketch_tool;
 
 class context;
 class editor_command;
@@ -47,6 +51,27 @@ enum class transform_tool { none, move, rotate, scale };
 /// @brief The Scene view's tile tool (spec/30_tilemaps/DESIGN.md section
 ///        6.1); `none` leaves clicks to the transform tools.
 enum class tile_tool { none, brush, rect, fill, erase, pick };
+
+/// @brief The sketch elements currently selected (spec/32_sketch_layer DESIGN
+///        6.4): ids within one sketch layer of one scene. Mutually exclusive
+///        with the object selection.
+struct sketch_selection_state {
+  bison::key_t scene_name{0U};
+  bison::key_t layer_key{0U}; ///< The sketch layer's stable collection key.
+  std::vector<int32_t> ids;
+};
+
+/// @brief What the Scene view currently shows, published by the viewport each
+///        frame so an agent can resolve "here" (spec/32_sketch_layer DESIGN 8).
+struct viewport_state {
+  bool valid = false;
+  bison::key_t scene_name{0U};
+  vec2 center{};
+  float zoom = 1.0f;
+  rect visible{};
+  bool has_cursor = false; ///< The pointer is over the Scene view.
+  vec2 cursor_world{};
+};
 
 /// @brief What a tile tool paints with.
 struct tile_brush {
@@ -292,6 +317,13 @@ class editor_manager : public bison::dynamic {
    */
   bool jump_to(context& ctx, size_t target_position, uint64_t expected_serial);
 
+  /// @brief True if moving the history position from @p from to @p to (both
+  ///        in `[0, total]`; undo when `to < from`, redo otherwise) would
+  ///        undo or redo a command with `is_sketch()`. MCP uses it so an
+  ///        agent can never revert or replay the user's sketch edits
+  ///        (spec/32_sketch_layer DESIGN 9).
+  bool history_crosses_sketch(size_t from, size_t to) const;
+
   /**
    * @brief Record that the current position of @p scene was written to (or,
    *        with @p opened, read from) @p path. Saving the same path at the
@@ -451,6 +483,12 @@ class editor_manager : public bison::dynamic {
   ///        `"on_editor_select_object"_key` with a null payload.
   void select_layer(bison::key_t scene_name, bison::key_t layer_key);
 
+  /// @brief Selects the scene itself (the Hierarchy's root row): the Inspector
+  ///        then shows the scene's fields. Clears the other selections.
+  void select_scene(bison::key_t scene_name);
+  /// @brief The selected scene, if the scene root is what is selected.
+  std::optional<bison::key_t> selected_scene() const;
+
   /// @return The selected layer as `{scene, layer}`, or `std::nullopt` --
   ///         always empty while objects or an asset are selected.
   std::optional<std::pair<bison::key_t, bison::key_t>> selected_layer() const;
@@ -538,6 +576,42 @@ class editor_manager : public bison::dynamic {
   ///         initially).
   bool show_physics_overlay() const;
 
+  /// @brief Toggles drawing of sketch layers in the Scene view (View menu
+  ///        "Show Sketch"; on initially). Transient like `set_show_grid()`.
+  ///        See spec/32_sketch_layer/DESIGN.md section 5.4.
+  void set_show_sketch(bool show);
+  bool show_sketch() const;
+
+  /// @brief Opacity multiplier applied to every visible sketch layer other
+  ///        than the active one (the onion-paper effect, DESIGN 5.5).
+  ///        Clamped to [0.1, 1]; 1 disables the effect. Default 0.35.
+  void set_sketch_inactive_alpha(float alpha);
+  float sketch_inactive_alpha() const;
+
+  /// @brief True while the editor is in sketch mode (DESIGN 6.1): sketch
+  ///        tools replace the transform tools. Transient.
+  void set_sketch_mode(bool on);
+  bool sketch_mode() const;
+
+  /// @brief The sketch-mode tool state machine (spec/32_sketch_layer DESIGN 6.2).
+  sketch_tool& sketch();
+
+  /// @brief Selects sketch elements @p ids of @p layer_name in @p scene_name,
+  ///        clearing the object/asset/layer selection (the two selections are
+  ///        mutually exclusive, DESIGN D7). An empty list clears the sketch
+  ///        selection only.
+  void set_sketch_selection(bison::key_t scene_name, bison::key_t layer_key, std::vector<int32_t> ids);
+  /// @brief The current sketch selection (empty `ids` when none).
+  sketch_selection_state sketch_selection() const;
+
+  /// @brief Counter bumped by every selection change (objects, sketch
+  ///        elements, assets, layers): a cheap "did it change" for agents.
+  uint64_t selection_revision() const;
+
+  /// @brief Published by the Scene view every frame.
+  void set_viewport_state(const viewport_state& state);
+  viewport_state current_viewport_state() const;
+
   /// @brief Sets the world-space waypoints of `NavMeshEditorWindow`'s last
   ///        test-path query, drawn as a polyline by `render_nav_overlay()`
   ///        (`src/imgui/genie_ui_renderer.cpp`) whenever `show_nav_overlay()`
@@ -580,6 +654,7 @@ class editor_manager : public bison::dynamic {
   /// Selected layer `{scene, layer}`; mutually exclusive with `selection_`
   /// and `asset_selection_`.
   bison::synchronized<std::optional<std::pair<bison::key_t, bison::key_t>>> layer_selection_;
+  bison::synchronized<std::optional<bison::key_t>> scene_selection_;
   /// Stored active layer `{scene, layer}` (see `active_layer()`).
   bison::synchronized<std::optional<std::pair<bison::key_t, bison::key_t>>> active_layer_;
   bison::synchronized<uint64_t> frame_requests_{0};
@@ -611,6 +686,14 @@ class editor_manager : public bison::dynamic {
   /// `show_grid_`.
   bison::synchronized<bool> show_nav_overlay_;
   bison::synchronized<bool> show_physics_overlay_;
+  bison::synchronized<bool> show_sketch_;
+  bison::synchronized<float> sketch_inactive_alpha_;
+  bison::synchronized<bool> sketch_mode_;
+  std::unique_ptr<sketch_tool> sketch_tool_;
+  void note_selection_changed();
+  bison::synchronized<sketch_selection_state> sketch_selection_;
+  std::atomic<uint64_t> selection_revision_{0};
+  bison::synchronized<viewport_state> viewport_state_;
   /// `ViewportIcon` categories the user hid (empty: all shown).
   bison::synchronized<std::set<std::string>> hidden_gizmo_categories_;
   /// Empty by default (`std::vector`'s own safe default) -- no explicit

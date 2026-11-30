@@ -1023,7 +1023,8 @@ std::string create_material_command::description() const {
 // ── Layer lock (spec/09_editor/DESIGN.md section 3) ─────────────────────────
 
 bool create_object_command::edits_locked_layer(context& ctx) const {
-  return is_layer_locked(ctx, scene_name_, parent_layer_);
+  // A sketch layer holds sketch elements only: refuse objects like a lock would.
+  return is_layer_locked(ctx, scene_name_, parent_layer_) || is_sketch_layer(ctx, scene_name_, parent_layer_);
 }
 
 bool remove_object_command::edits_locked_layer(context& ctx) const {
@@ -1036,7 +1037,8 @@ bool duplicate_object_command::edits_locked_layer(context& ctx) const {
 
 bool reparent_object_command::edits_locked_layer(context& ctx) const {
   return is_layer_locked(ctx, target_.scene_name, old_parent_layer_) ||
-         is_layer_locked(ctx, target_.scene_name, new_parent_layer_) || is_object_locked(ctx, target_);
+         is_layer_locked(ctx, target_.scene_name, new_parent_layer_) ||
+         is_sketch_layer(ctx, target_.scene_name, new_parent_layer_) || is_object_locked(ctx, target_);
 }
 
 bool add_component_command::edits_locked_layer(context& ctx) const {
@@ -1087,6 +1089,8 @@ const char* history_kind_name(history_kind kind) {
     return "prefab";
   case history_kind::group:
     return "group";
+  case history_kind::sketch:
+    return "sketch";
   case history_kind::other:
     break;
   }

@@ -22,6 +22,7 @@ enum class history_kind {
   property,
   prefab,
   group,
+  sketch,
 };
 
 /// @brief Stable lower-case name of @p kind ("property", ...).

@@ -55,6 +55,37 @@ add_library(genie_navigation INTERFACE
 target_include_directories(genie_navigation INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_navigation INTERFACE genie_math)
 
+# Sketch layer geometry (spec/32_sketch_layer/DESIGN.md): cell masks, spatial
+# queries, palette. Pure C++ like genie_math/genie_navigation (no wish/bison), so
+# it is unit-testable on its own; the bison-facing SketchElement/SketchLayer
+# classes live in genie_core and convert to these types.
+add_library(genie_sketch STATIC
+  sketch/sketch_cells.hpp
+  sketch/sketch_cells.cpp
+  sketch/sketch_geometry.hpp
+  sketch/sketch_geometry.cpp
+  sketch/sketch_palette.hpp
+  sketch/sketch_palette.cpp
+  sketch/sketch_rough.hpp
+  sketch/sketch_rough.cpp
+  sketch/sketch_primitives.hpp
+  sketch/sketch_primitives.cpp
+  sketch/svg_shapes.hpp
+  sketch/svg_shapes.cpp
+  sketch/sketch_symbols.hpp
+  sketch/sketch_symbols.cpp
+  sketch/sketch_library.hpp
+  sketch/sketch_library.cpp
+  sketch/sketch_raster.hpp
+  sketch/sketch_raster.cpp
+)
+target_include_directories(genie_sketch PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_sketch PUBLIC genie_math)
+target_compile_definitions(genie_sketch PRIVATE GENIE_SKETCH_DEFAULT_DIR="${CMAKE_SOURCE_DIR}/resources/sketch")
+# nanosvg (zlib licence, single header) is vendored for SVG symbols (DESIGN 5.3).
+target_include_directories(genie_sketch PRIVATE ${CMAKE_SOURCE_DIR}/extern/nanosvg ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
+    ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
+
 # Sandboxed script VM (spec/23_scripting/DESIGN.md): script_vm is its own
 # small library so the asset toolchain (no genie_core) can syntax-check
 # script assets with the same sandboxed VM.
@@ -228,6 +259,14 @@ add_library(genie_core STATIC
   editor/scene_path.hpp
   editor/scene_path.cpp
   editor/editor_command.hpp
+  editor/layer_commands.hpp
+  editor/layer_commands.cpp
+  editor/sketch_commands.hpp
+  editor/sketch_commands.cpp
+  editor/sketch_tool.hpp
+  editor/sketch_tool.cpp
+  editor/sketch_panel.hpp
+  editor/sketch_panel.cpp
   editor/editor_command.cpp
   editor/object_templates.hpp
   editor/object_templates.cpp
@@ -289,6 +328,12 @@ add_library(genie_core STATIC
   scene/trigger_component.cpp
   scene/script_component.hpp
   scene/script_component.cpp
+  scene/sketch_element.hpp
+  scene/sketch_element.cpp
+  scene/sketch_layer.hpp
+  scene/sketch_layer.cpp
+  scene/sketch_draw.hpp
+  scene/sketch_draw.cpp
   scene/nav_blocking_component.hpp
   scene/nav_blocking_component.cpp
   scene/nav_terrain_component.hpp
@@ -335,7 +380,7 @@ target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR})
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
-target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation genie_script_vm)
+target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_script_vm)
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture
@@ -565,6 +610,7 @@ add_library(genie_mcp STATIC
   mcp/tools_batch.cpp
   mcp/tools_prefab.cpp
   mcp/tools_tilemap.cpp
+  mcp/tools_sketch.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp
   mcp/mcp_http.cpp

@@ -140,6 +140,10 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        owner.
   void add_object(bison::key_t name, bison::dynamic_ptr obj);
 
+  /// @brief False for a layer that holds no objects (`sketch_layer`);
+  ///        `add_object()` then throws `std::logic_error`.
+  virtual bool accepts_objects() const { return true; }
+
   /// @brief (Re)links every top-level object in `"objects"` (and, via
   ///        `link_parents()`, its full descendant subtree) so each object
   ///        knows this layer as its owning layer -- required before
@@ -287,6 +291,12 @@ class layer : public bison::cloneable_dynamic<layer> {
  *        only place a layer's fields turn into a view.
  */
 view_2d layer_view(const view_2d& base, const layer& lyr);
+
+/// @brief The layer's display name: its `"name"` field (kept current by a
+///        rename), else the name registered for its collection @p key. The
+///        key-name registry never changes a name once registered, so after a
+///        rename only the field is current.
+std::string layer_display_name(const layer& lyr, bison::key_t key);
 
 /**
  * @brief Register `layer` as `"Layer"` in the `"genie"` bison namespace,

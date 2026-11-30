@@ -2,6 +2,7 @@
 /// @file inspector_window.cpp
 /// @brief Implementation of the InspectorWindow form.
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/layer_commands.hpp"
 #include "src/editor/prefab_commands.hpp"
 #include "src/editor/prefab_mode.hpp"
 #include "src/logging/genie_log.hpp"
@@ -877,10 +878,21 @@ void inspector_window::refresh_from_selection(context& gs) {
   if (!obj && !asset_selection && gs.editor_manager) {
     if (auto sel = gs.editor_manager->selected_layer()) {
       selected_layer = resolve_layer(gs, sel->first, sel->second);
-      layer_name = lookup_registered_key_name(sel->second.id).value_or("Layer #" + std::to_string(sel->second.id));
+      layer_name = selected_layer ? layer_display_name(*selected_layer, sel->second) : std::string{};
+      if (layer_name.empty())
+        layer_name = "Layer #" + std::to_string(sel->second.id);
     }
   }
 
+  // The scene itself, picked by clicking the Hierarchy's root row.
+  scene* selected_scene = nullptr;
+  std::string scene_label;
+  if (!obj && !asset_selection && !selected_layer && gs.editor_manager && gs.scene_manager)
+    if (auto sk = gs.editor_manager->selected_scene())
+      if (auto sc = gs.scene_manager->find(*sk)) {
+        selected_scene = sc.get();
+        scene_label = lookup_registered_key_name(sk->id).value_or(std::string{"Scene"});
+      }
   // A locked layer's object (or the locked layer itself) shows read-only.
   read_only_ = (obj && is_object_locked(gs, *selection)) || (selected_layer && selected_layer->locked());
   const std::string locked_suffix = read_only_ ? "  |  locked" : "";
@@ -900,6 +912,8 @@ void inspector_window::refresh_from_selection(context& gs) {
     (*header_ptr_)["text"_key] = class_label(asset_selection->first) + "  |  " + asset_selection->second;
   } else if (selected_layer) {
     (*header_ptr_)["text"_key] = "Layer  |  " + layer_name + locked_suffix;
+  } else if (selected_scene) {
+    (*header_ptr_)["text"_key] = "Scene  |  " + scene_label;
   } else {
     (*header_ptr_)["text"_key] = std::string{"No object selected."};
   }
@@ -977,6 +991,24 @@ void inspector_window::refresh_from_selection(context& gs) {
         ++section_idx;
       });
     }
+  }
+  if (selected_scene) {
+    // The scene's own fields (name, navigation grid, ...), edited through
+    // set_scene_field_command (on_field_changed()).
+    std::string base_path = internal_root_key_ + ".vbox.sections.scene";
+    auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+    (*header)["label"_key] = std::string{"Scene"};
+    (*header)["icon"_key] = genie_icon("scene");
+    (*header)["open"_key] = !collapsed_sections_.count("Scene"_key);
+    section_headers_[wish_id_of(header)] = "Scene"_key;
+    auto section_children = dynamic_ptr{key_t{0U}, {}};
+    auto oi = stamp_object_inspector(gs, base_path + ".fields");
+    oi->set_target(gs, alias_ptr(selected_scene));
+    sections_.push_back(inspector_section{std::nullopt, oi});
+    (*section_children)[size_t{0}] = dynamic_ptr{oi};
+    (*header)["children"_key] = section_children;
+    (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{header};
+    ++section_idx;
   }
   if (selected_layer) {
     // The layer's own fields (order, visibility, parallax), edited through
@@ -1074,8 +1106,23 @@ void inspector_window::on_field_changed(
     return;
   auto selection = gs.editor_manager->current_selection();
   if (!selection) {
+    // The scene section: an undoable scene field edit.
+    if (auto sk = gs.editor_manager->selected_scene()) {
+      gs.editor_manager->execute(
+          gs, std::make_unique<set_scene_field_command>(*sk, edit.field_name, edit.new_value), kInspectorMergeId);
+      return;
+    }
     // The layer section (refresh_from_selection()): an undoable layer edit.
     if (auto sel = gs.editor_manager->selected_layer()) {
+      if (edit.field_name.id == "name"_key.id) {
+        // Renaming keeps the layer's identity and refuses a taken or empty name.
+        auto new_name = edit.new_value.get_as<std::string>("name"_key, std::string{});
+        if (auto sc = gs.scene_manager ? gs.scene_manager->find(sel->first) : nullptr)
+          if (!layer_name_taken(*sc, new_name, &sel->second))
+            gs.editor_manager->execute(
+                gs, std::make_unique<rename_layer_command>(sel->first, sel->second, new_name), kInspectorMergeId);
+        return;
+      }
       gs.editor_manager->execute(
           gs, std::make_unique<set_layer_field_command>(sel->first, sel->second, edit.field_name, edit.new_value),
           kInspectorMergeId);

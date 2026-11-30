@@ -23,6 +23,7 @@
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
+#include "src/editor/sketch_panel.hpp"
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/tileset_editor_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
@@ -50,6 +51,8 @@
 #include "src/server/prefab_manager.hpp"
 #include "src/scene/prefab_instance_component.hpp"
 #include "src/scene/nav_blocking_component.hpp"
+#include "src/scene/sketch_element.hpp"
+#include "src/scene/sketch_layer.hpp"
 #include "src/scene/nav_terrain_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -113,6 +116,8 @@ void register_engine_classes() {
   register_prefab_instance_component();
   register_object();
   register_layer();
+  register_sketch_element();
+  register_sketch_layer();
   register_scene();
   register_scene_manager();
   register_prefab_manager();
@@ -140,6 +145,7 @@ void register_engine_classes() {
   register_nav_mesh_editor_window();
   register_log_window();
   register_tile_palette_window();
+  register_sketch_panel();
   register_tileset_editor_window();
   register_history_window();
   register_editor_shell();

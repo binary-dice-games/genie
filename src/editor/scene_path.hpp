@@ -79,6 +79,10 @@ std::optional<object_location> locate_object(context& ctx, const object_ref& ref
  *        (`layer::locked()`, spec/09_editor/DESIGN.md section 3, "Layer
  *        visibility and lock"). False when the scene or layer is not loaded.
  */
+/// @brief True if @p layer_key of @p scene_name is a sketch layer: it holds
+///        sketch elements, never objects (spec/32_sketch_layer DESIGN 3.1).
+bool is_sketch_layer(context& ctx, bison::key_t scene_name, bison::key_t layer_key);
+
 bool is_layer_locked(context& ctx, bison::key_t scene_name, bison::key_t layer_key);
 
 /**

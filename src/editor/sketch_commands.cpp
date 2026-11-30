@@ -1,0 +1,110 @@
+// MIT License © 2026 Binary Dice Games
+/// @file sketch_commands.cpp
+/// @brief Undoable sketch commands (spec/32_sketch_layer/DESIGN.md 6.4).
+#include "src/editor/sketch_commands.hpp"
+
+#include "src/editor/scene_path.hpp"
+#include "src/scene/object.hpp"
+#include "src/server/genie_context.hpp"
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+scene_ptr find_scene(context& ctx, key_t scene_name) {
+  return ctx.scene_manager ? ctx.scene_manager->find(scene_name) : nullptr;
+}
+
+std::string active_of(scene& sc) {
+  return sc.get_as<std::string>("active_sketch"_key, std::string{});
+}
+
+} // namespace
+
+std::shared_ptr<sketch_element> snapshot_sketch_element(const sketch_element* e) {
+  return e ? std::dynamic_pointer_cast<sketch_element>(e->clone_ptr()) : nullptr;
+}
+
+// ── sketch_edit_command ─────────────────────────────────────────────────────
+
+sketch_edit_command::sketch_edit_command(
+    key_t scene_name, key_t layer_key, std::vector<change> changes, std::string label)
+    : scene_name_(scene_name),
+      layer_key_(layer_key),
+      changes_(std::move(changes)),
+      label_text_(std::move(label)) {}
+
+void sketch_edit_command::apply(context& ctx, bool forward) {
+  scene_ptr sc = find_scene(ctx, scene_name_);
+  if (!sc)
+    return;
+  sketch_layer* lyr = find_sketch_layer_by_key(*sc, layer_key_);
+  if (!lyr)
+    return;
+  for (const auto& c : changes_) {
+    const auto& target = forward ? c.after : c.before;
+    if (!target) {
+      lyr->remove_element(c.id);
+      continue;
+    }
+    // Store a fresh clone so later edits never alias the stored snapshot.
+    auto copy = snapshot_sketch_element(target.get());
+    if (copy)
+      lyr->put_element(copy);
+  }
+}
+
+void sketch_edit_command::redo(context& ctx) {
+  apply(ctx, true);
+}
+
+void sketch_edit_command::undo(context& ctx) {
+  apply(ctx, false);
+}
+
+bool sketch_edit_command::edits_locked_layer(context& ctx) const {
+  scene_ptr sc = find_scene(ctx, scene_name_);
+  if (!sc)
+    return false;
+  sketch_layer* lyr = find_sketch_layer_by_key(*sc, layer_key_);
+  return lyr && lyr->locked();
+}
+
+// ── create / rename / remove ────────────────────────────────────────────────
+
+create_sketch_layer_command::create_sketch_layer_command(key_t scene_name, std::string name)
+    : scene_name_(scene_name), name_(std::move(name)) {}
+
+void create_sketch_layer_command::redo(context& ctx) {
+  scene_ptr sc = find_scene(ctx, scene_name_);
+  if (!sc)
+    return;
+  previous_active_ = active_of(*sc);
+  if (layer_) {
+    // Redo after undo: put the very same layer (same key) back.
+    sc->add_layer(key_, dynamic_ptr{layer_});
+  } else {
+    sketch_layer* created = create_sketch_layer(*sc, name_);
+    name_ = created->get_as<std::string>("name"_key, name_);
+    if (auto k = sketch_layer_key(*sc, created))
+      key_ = *k;
+    if (auto* layers = sc->findField<dynamic_ptr>("layers"_key); layers && *layers)
+      if (auto* f = (*layers)->findField<dynamic_ptr>(key_))
+        layer_ = *f;
+  }
+  if (active_of(*sc).empty())
+    (*sc)["active_sketch"_key] = name_;
+}
+
+void create_sketch_layer_command::undo(context& ctx) {
+  scene_ptr sc = find_scene(ctx, scene_name_);
+  if (!sc)
+    return;
+  remove_collection_entry(*sc, "layers"_key, key_);
+  sc->refresh_layers_order();
+  (*sc)["active_sketch"_key] = previous_active_;
+}
+
+} // namespace bdg::genie

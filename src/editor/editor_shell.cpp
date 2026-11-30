@@ -2,6 +2,9 @@
 /// @file editor_shell.cpp
 /// @brief Implementation of the EditorShell form (editor_shell.hpp).
 #include "src/editor/editor_shell.hpp"
+#include "src/editor/layer_commands.hpp"
+#include "src/editor/sketch_commands.hpp"
+#include "src/scene/sketch_layer.hpp"
 #include "src/editor/prefab_mode.hpp"
 
 #include "src/editor/asset_window.hpp"
@@ -12,6 +15,8 @@
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
+#include "src/editor/sketch_panel.hpp"
+#include "src/editor/sketch_tool.hpp"
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/tileset_editor_window.hpp"
 #include "src/logging/genie_log.hpp"
@@ -325,6 +330,9 @@ std::string editor_shell::build_layout_json(context& gs) {
   // Create menu: JSON templates (object_templates.hpp) + Object subclasses.
   create_choices_.clear();
   children_builder create;
+  create.add("layer", menu_item("&Layer", {}, genie_icon("layers")))
+      .add("sketch_layer", menu_item("S&ketch Layer", {}, wish_icon("edit")))
+      .add("layer_sep", kSeparator);
   int cat_index = 0;
   for (auto& [category, list] : object_create_choices(gs.resource_dir)) {
     children_builder items;
@@ -345,6 +353,8 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("nav", menu_item("Show &Navigation Overlay", {}, genie_icon("navigation")))
       .add("physics", menu_item("Show &Colliders", {}, genie_icon("rigidbody")))
       .add("tile_grid", menu_item("Show &Tile Grid", {}, genie_icon("tilemap")))
+      .add("sketch_mode", menu_item("S&ketch Mode", "K", wish_icon("edit")))
+      .add("show_sketch", menu_item("Show S&ketches", {}, wish_icon("edit")))
       .add("sep", kSeparator)
       .add("mode", "\"type\":\"Menu\",\"label\":\"&Render Mode\"," + modes.str());
 
@@ -357,6 +367,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("navigation", menu_item("&Navigation", {}, genie_icon("navigation")))
       .add("log", menu_item("&Log", {}, wish_icon("document")))
       .add("tiles", menu_item("&Tiles", {}, genie_icon("tilemap")))
+      .add("sketch", menu_item("S&ketch", {}, wish_icon("edit")))
       .add("tileset", menu_item("Tile&set", {}, genie_icon("tileset")))
       .add("history", menu_item("Hi&story", {}, wish_icon("history")))
       .add("sep", kSeparator)
@@ -442,7 +453,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       split(
           "right",
           0.30f,
-          area({"tiles", "inspector", "history"}, "inspector"),
+          area({"tiles", "sketch", "inspector", "history"}, "inspector"),
           split("down", 0.30f, area({"log", "navigation", "tileset", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
   children_builder layout;
   layout.add("root", tree);
@@ -490,6 +501,7 @@ void editor_shell::on_init() {
   navigation_ = make_panel<nav_mesh_editor_window>("NavMeshEditorWindow"_key, "navigation");
   log_ = make_panel<log_window>("LogWindow"_key, "log");
   tiles_ = make_panel<tile_palette_window>("TilePaletteWindow"_key, "tiles");
+  sketch_ = make_panel<sketch_panel>("SketchPanel"_key, "sketch");
   tileset_ = make_panel<tileset_editor_window>("TilesetEditorWindow"_key, "tileset");
   history_ = make_panel<history_window>("HistoryWindow"_key, "history");
   panel_paths_["scene"] = internal_root_key_ + "_scene";
@@ -528,6 +540,8 @@ void editor_shell::on_init() {
   bind("menu.view.nav", action::toggle_nav_overlay);
   bind("menu.view.physics", action::toggle_physics_overlay);
   bind("menu.view.tile_grid", action::toggle_tile_grid);
+  bind("menu.view.sketch_mode", action::toggle_sketch_mode);
+  bind("menu.view.show_sketch", action::toggle_show_sketch);
   bind("toolbar.tiles", action::toggle_tile_tool);
   for (size_t i = 0; i < debug_view_names().size(); ++i) {
     bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
@@ -536,7 +550,7 @@ void editor_shell::on_init() {
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
   for (const char* p :
-      {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "tileset", "history"})
+      {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "sketch", "tileset", "history"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
   {
@@ -551,6 +565,8 @@ void editor_shell::on_init() {
       ++cat_index;
     }
   }
+  bind("menu.create.layer", action::create_layer);
+  bind("menu.create.sketch_layer", action::create_sketch_layer);
   bind("toolbar.undo", action::undo);
   bind("toolbar.redo", action::redo);
   bind("toolbar.pan", action::tool_pan);
@@ -709,6 +725,8 @@ void editor_shell::refresh_chrome(context& gs) {
   set("toolbar.physics", "checked"_key, em->show_physics_overlay());
   set("menu.view.physics", "checked"_key, em->show_physics_overlay());
   set("menu.view.tile_grid", "checked"_key, em->show_tile_grid());
+  set("menu.view.sketch_mode", "checked"_key, em->sketch_mode());
+  set("menu.view.show_sketch", "checked"_key, em->show_sketch());
   set("toolbar.tiles", "checked"_key, em->current_tile_tool() != tile_tool::none);
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     set("scene.bar.gizmos.g" + std::to_string(i), "checked"_key, em->gizmo_category_visible(gizmo_categories_[i]));
@@ -905,6 +923,34 @@ void editor_shell::run(context& gs, const bound_action& a) {
       if (auto it = gs.ui_objects.find(panel_paths_["tiles"]); it != gs.ui_objects.end() && it->second)
         (*it->second)["focus_request"_key] = it->second->get_as<int32_t>("focus_request"_key, 0) + 1;
     break;
+  case action::toggle_sketch_mode: {
+    const bool on = !em->sketch_mode();
+    em->set_sketch_mode(on);
+    if (on) {
+      // Sketching needs a sketch: make one if the scene has none.
+      if (gs.scene_manager && scene_name_.id)
+        if (auto sc = gs.scene_manager->find(scene_name_))
+          if (sketch_layers(*sc).empty()) {
+            auto cmd = std::make_unique<create_sketch_layer_command>(scene_name_, "Sketch");
+            auto* raw = cmd.get();
+            if (em->execute(gs, std::move(cmd)))
+              (*sc)["active_sketch"_key] = raw->used_name();
+          }
+      em->sketch().set_tool(sketch_tool_kind::select);
+      if (auto it = gs.ui_objects.find(panel_paths_["sketch"]); it != gs.ui_objects.end() && it->second)
+        (*it->second)["focus_request"_key] = it->second->get_as<int32_t>("focus_request"_key, 0) + 1;
+    } else {
+      em->sketch().cancel(gs, *em);
+    }
+    if (gs.event_manager) {
+      gs.event_manager->send(kSketchChangedChannel, key_t{0U}, nullptr);
+      gs.event_manager->dispatch({kSketchChangedChannel});
+    }
+    break;
+  }
+  case action::toggle_show_sketch:
+    em->set_show_sketch(!em->show_sketch());
+    break;
   case action::toggle_tile_grid:
     em->set_show_tile_grid(!em->show_tile_grid());
     break;
@@ -936,6 +982,12 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::create_object:
     create_object(gs, static_cast<size_t>(std::stoull(a.arg)));
+    break;
+  case action::create_layer:
+    create_layer(gs, false);
+    break;
+  case action::create_sketch_layer:
+    create_layer(gs, true);
     break;
   case action::dialog_pick:
     if (auto input = gs.ui_objects.find(dialog_root_ + ".vbox.path"); input != gs.ui_objects.end())
@@ -974,9 +1026,13 @@ void editor_shell::create_object(context& gs, size_t choice) {
       parent = *sel; // Unity: create under the selected object
     }
   }
+  if (layer_key.id && is_sketch_layer(gs, scene_name_, layer_key)) {
+    layer_key = key_t{0U}; // a sketch layer holds sketch elements, never objects
+    parent.reset();
+  }
   if (!layer_key.id) {
-    sc->for_each_layer_ordered([&](key_t k, layer&) {
-      if (!layer_key.id)
+    sc->for_each_layer_ordered([&](key_t k, layer& l) {
+      if (!layer_key.id && !dynamic_cast<sketch_layer*>(&l))
         layer_key = k;
     });
   }
@@ -986,9 +1042,35 @@ void editor_shell::create_object(context& gs, size_t choice) {
     em->select(*created);
 }
 
+void editor_shell::create_layer(context& gs, bool sketch) {
+  auto* em = gs.editor_manager.get();
+  if (!em || !gs.scene_manager || !scene_name_.id || !gs.scene_manager->find(scene_name_))
+    return;
+  if (sketch) {
+    auto cmd = std::make_unique<create_sketch_layer_command>(scene_name_, "Sketch");
+    auto* raw = cmd.get();
+    if (em->execute(gs, std::move(cmd)))
+      if (auto sc = gs.scene_manager->find(scene_name_))
+        (*sc)["active_sketch"_key] = raw->used_name(); // the new sketch is the one to draw in
+  } else {
+    auto cmd = std::make_unique<create_layer_command>(scene_name_, "Layer");
+    auto* raw = cmd.get();
+    if (em->execute(gs, std::move(cmd)))
+      em->select_layer(scene_name_, key_t{raw->used_name()});
+  }
+}
+
 void editor_shell::remove_selection(context& gs) {
   auto* em = gs.editor_manager.get();
   auto selected = em->selected_objects();
+  if (selected.empty()) {
+    // Nothing but a layer is selected: Delete removes the layer.
+    if (auto layer_sel = em->selected_layer()) {
+      em->execute(gs, std::make_unique<remove_layer_command>(layer_sel->first, layer_sel->second));
+      em->clear_selection();
+    }
+    return;
+  }
   for (const auto& ref : selected) {
     if (has_selected_ancestor(gs, ref, selected))
       continue; // removed with its ancestor's subtree

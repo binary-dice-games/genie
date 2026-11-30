@@ -112,9 +112,10 @@ physics, no picking or sorting, and must not clutter the Hierarchy. Fields:
 | Group | Field | Notes |
 |---|---|---|
 | Identity | `id` (`uint32_t`), `order` (`int32_t`), `group` (`uint32_t`, 0 = none) | `group` is a flat tag; no nesting. |
-| Shape | `kind` (`Enum`) | `Freehand`, `Line`, `Arrow`, `Rectangle`, `Ellipse`, `Polygon`, `Text`, `Symbol`. |
+| Shape | `kind` (`Enum`) | `Freehand`, `Line`, `Arrow`, `Rectangle`, `Ellipse`, `Polygon`, `CellShape`, `Text`, `Symbol`. |
 | | `origin` (`vec2`), `angle` (radians), `size` (`vec2`) | World space. `size` is the local box for Rectangle/Ellipse/Text/Symbol. |
 | | `points` (vector of `vec2`, local to `origin`) | Freehand, Line, Arrow, Polygon (closed). <= 2000 points; freehand input is simplified on commit. |
+| | `cell_size` (float), `cells` (sparse chunks), `corners` (`Enum`: `Sharp`, `Rounded`) | Kind `CellShape` only (3.2a). `origin` is the world position of cell (0,0); `angle` and `size` are unused. |
 | | `closed` (`bool`) | Polygon is closed; a Freehand stroke that ends near its start may be closed (becomes an *area*). |
 | Style | `stroke_color`, `fill_color` (`color4`), `fill_style` (`Enum`: `None`, `Solid`, `Hachure`, `CrossHatch`) | |
 | | `stroke_width` (float, world units), `stroke_style` (`Solid`, `Dashed`, `Dotted`) | Drawn at >= 1 px at any zoom. |
@@ -127,6 +128,39 @@ The meaning fields are always **human-authored**; there is no `authored_by`
 because no agent write path exists. `role` is free text; the library presets
 (`spawn_point`, `enemy_spawn`, `goal`, `zone`, `wall`, `water`, `forest`, ...)
 make users converge, and `get_project_context` lists roles in use.
+
+### 3.2a `CellShape`: shapes painted cell by cell
+
+Rectangles, ellipses and polygons are awkward for the shapes level designers
+actually want (an irregular lake with an island, an L-shaped courtyard, a forest
+edge). `CellShape` follows the tile tool's model
+([../30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md)): the user **paints cells on a
+grid and the shape is whatever encloses the painted cells**; to change the shape,
+paint or erase cells.
+
+- **Storage:** a sparse set of cells on an unbounded grid of `cell_size` world
+  units (default: the editor grid size at creation, snapped so cells line up with
+  the editor grid). Cells live in 16 x 16 chunks like tilemap chunks; each chunk is
+  `[cx, cy, 8 x uint32]` (a 256-bit mask), cell coordinates `int16`, empty chunks
+  are erased. At most 20000 cells per element. Per-chunk revision counters
+  invalidate caches.
+- **Outline:** the boundary of the union of cells, traced into closed rectilinear
+  contours: outer contours and **hole** contours (an island in a lake is a hole in
+  the lake's cells). Cells connect through edges only (4-connectivity), so cells
+  touching at a corner are separate contours; several disconnected groups
+  ("archipelago") are legal and are one element.
+- **Authored geometry vs. look:** the contours are exact and grid-aligned; that is
+  what the agent receives. `corners: Rounded` only softens the *drawn* outline
+  (corner cutting for an organic look); the roughening applies on top as for every
+  other shape. Hit-testing, `contains`, `area` and `objects_inside` use the cells,
+  never the softened outline.
+- **Fill:** the same fill styles as other areas; `Solid` is drawn as merged
+  per-row rectangles, `Hachure`/`CrossHatch` clip to the contours with the
+  even-odd rule so holes stay empty.
+- **Transform:** a cell shape is moved as a whole (origin translation, optionally
+  snapped to a cell multiple). It has no rotate/resize handles (rotation would break
+  the grid); a *Cell size* field in the panel rescales it uniformly.
+- A cell shape that becomes empty is deleted when the tool or selection leaves it.
 
 ### 3.3 Why a separate record type and a layer subclass
 
@@ -142,7 +176,7 @@ make users converge, and `get_project_context` lists roles in use.
 
 ### 3.4 Limits (enforced on every write path)
 
-5000 elements per layer, 2000 points per element, 500 text chars, 80 name
+5000 elements per layer, 2000 points per element, 20000 cells per cell shape, 500 text chars, 80 name
 chars, SVG file <= 256 KiB / 2000 path segments. Exceeding a limit rejects the
 edit with a Log message (the editor stops a freehand stroke at the point cap).
 
@@ -191,6 +225,10 @@ every frame, in the editor and in the agent image:
   clip parallel rough strokes to the polygon (angle -41 degrees, gap proportional to
   stroke width, as Excalidraw does).
 - **Freehand:** Chaikin-smoothed polyline with round joins.
+- **Cell shapes:** contours from `sketch_geometry` (grid-exact) drawn like
+  polygon edges (two rough passes); `Rounded` corners are cut before roughening;
+  cell-size lines are not drawn by the shape itself (the tool's grid overlay
+  does, while painting).
 - `Architect` (roughness 0) is clean geometry, for users who want straight lines.
 - **Text** uses a bundled handwriting font (an OFL-licensed face such as
   Caveat; the licence file ships with it, confirmed at integration) via
@@ -295,9 +333,24 @@ sketch active is not.
 | `R` | Rectangle | Drag; `Shift` = square. |
 | `O` | Ellipse | Drag; `Shift` = circle. |
 | `G` | Polygon | Click vertices, double-click or click the first to close: areas (lake, forest, no-go zone). |
+| `C` | Cells | Paint a **cell shape** (3.2a): see below. |
 | `T` | Text | Click, type inline; double-click a text element to edit. |
 | `S` | Symbol | Armed with the palette's current symbol; click places at default size, drag sets size. |
 | `X` | Eraser | Drag across elements to delete (one undo step per drag). |
+
+**Cells tool.** Cell painting is a mode of its own, with a small option row in the
+panel and the tile tool's gestures: *Brush* (1-5 cells square via `1`-`5`), *Rectangle*
+(drag fills a block), *Bucket* (fills the contiguous empty area enclosed by painted
+cells, refusing to flood an unbounded area: it stops at 20000 cells and reports
+"area is not enclosed") and *Cell eraser* (also: right-click or `Alt` while painting
+erases; `Shift`-click draws a straight run). A faint cell grid and a brush preview
+show under the cursor while the tool is active. Painting edits the **selected cell
+shape**; with none selected, the first stroke creates one (grid aligned to the editor
+grid) and selects it, and `Esc` then deselects so the next stroke starts a new shape.
+Cells can be painted anywhere on the grid, so an element may become several islands.
+Each stroke is one history step (`Sketch: paint 14 cells`, `Sketch: erase 6 cells`), stored
+as per-chunk deltas. The Cells tool also edits a cell shape chosen by clicking it with
+Select and pressing `C`.
 
 Tools return to Select after one use; double-click a tool (or `Q`, "keep tool")
 locks it. `Esc` cancels the current gesture, then clears the selection. `Ctrl`
@@ -407,7 +460,7 @@ filterable (`color?` matches either name or hex).
 | Tool | Arguments | Returns |
 |---|---|---|
 | `list_sketches` | `scene?` (default active; `"*"` all loaded) | One entry per sketch: `name`, `description`, `tags`, `visible`, `locked`, `active`, `element_count`, `bounds`, and the names of its elements' roles in use. The cheap "which sketches exist" call. |
-| `get_sketch` | `scene?`, `sketch?` / `sketches?` (by **name**, default all), `region?` [x0,y0,x1,y1], `kinds?`, `tags?`, `role?`, `color?`, `near?` {point, radius}, `detail?` (`summary` default, `geometry`), `limit?` | Per sketch: name, description, tags, `visible`, `locked`, `active`, bounds, element count. Per element: `id`, `kind`, `name`, `description`, `tags`, `role`, `notes`, `bounds`, `center`, `area` (closed shapes), `closed`, `symbol`, `text`, `group`; with `geometry`: exact world-space vertices (simplified to <= 64 points, `simplified: true`), or origin/size/angle for rectangles/ellipses. |
+| `get_sketch` | `scene?`, `sketch?` / `sketches?` (by **name**, default all), `region?` [x0,y0,x1,y1], `kinds?`, `tags?`, `role?`, `color?`, `near?` {point, radius}, `detail?` (`summary` default, `geometry`), `limit?` | Per sketch: name, description, tags, `visible`, `locked`, `active`, bounds, element count. Per element: `id`, `kind`, `name`, `description`, `tags`, `role`, `notes`, `bounds`, `center`, `area` (closed shapes), `closed`, `symbol`, `text`, `group`; with `geometry`: exact world-space vertices (simplified to <= 64 points, `simplified: true`), or origin/size/angle for rectangles/ellipses. For `CellShape`: `cell_size`, `cell_count`, exact `contours` (outer rings and `holes`, world-space, corner vertices only, capped at 512 vertices with `truncated`), `area` (`cell_count * cell_size^2`), and with `detail: cells` the cells as row runs `[y, x0, x1]` in world cell coordinates (<= 2000 runs). |
 | `get_sketch_element` | `sketch`, `id`, `scene?` | Everything above, full geometry, plus `objects_inside` (scene objects whose position lies in a closed shape, or within the radius of a marker: id, name, class, role; <= 50, counted) and `overlapping_elements`. This is "what is already built here". |
 | `sample_sketch_area` | `sketch`, `id`, `count`, `min_spacing?`, `margin?`, `seed?`, `avoid_objects?` | Up to `count` world points inside a closed shape (blue-noise spacing, deterministic per seed), so the agent can scatter trees in the forest without computing polygon geometry by hand. Pure read: it places nothing. |
 | `get_sketch_image` | `sketch?` / `sketches?` (by name; default: the visible sketches, composited in `order`, each at full strength, **no onion fading**: the agent sees what the user drew, not the editor's focus effect), `region?` (default: bounds of the chosen sketches), `width?` (default 768, max 1536), `labels?` (default true), `ids?` | PNG image content item plus a text legend: the `world_rect`, `pixels_per_unit` (convert pixels to world), and a numbered badge per element mapping to `{id, name, role}`. Lets the agent *see* the sketch. Rendered by the CPU rasterizer, so it works headless and in wasm. |
@@ -514,6 +567,12 @@ coding agent editing the `.scene` JSON) is outside the MCP boundary.
 - **D11. Onion fading is an editor focus effect, not data.** The active sketch
   is the one being edited; the others recede (opacity only, colors intact) and
   are inert. The agent's image and JSON never apply it.
+- **D13. Cell shapes are a kind of element, painted like tiles.** Complex
+  outlines are built by editing a mask, which is exactly how people already think
+  about the tile tool, and the agent gets the same exact answer (cells, contours,
+  area, containment) without polygon arithmetic. Rejected: boolean ops on
+  primitives (union/subtract UI is heavy and non-obvious) and a freehand "lasso fill"
+  (the result cannot be edited later by adding or removing a bit).
 - **D12. Sketches are named layers, not a separate container.** Reusing
   layer rows gives visibility, lock, ordering, rename and undo behavior for
   free; the unique-name rule makes the name a safe address for the agent.
@@ -563,6 +622,24 @@ coding agent editing the `.scene` JSON) is outside the MCP boundary.
   lists the new tools; `docs/sketch.md` documents the workflow; `README.md` gets
   an iteration line and a docs row on completion.
 
+## 12a. Layer management in the editor (added during implementation)
+
+Sketches are layers, so the Hierarchy and Create menu manage layers of both
+kinds: *Create > Layer* and *Create > Sketch Layer*; dragging a layer row onto
+another reorders layers (`reorder_layer_command`, renumbering every layer's
+`order`); *Delete Layer* or `Del` on a selected layer removes it with its
+content (`remove_layer_command`); the layer's **Name** is an editable Inspector
+field (`rename_layer_command`: names unique across all layer kinds,
+case-insensitive; typing merges into one history entry). Clicking the scene root
+selects the scene and the Inspector shows its fields (`set_scene_field_command`).
+A sketch layer holds sketch elements only: object creation, reparenting and
+prefab instantiation into one are refused (the editor commands and the MCP
+tools alike).
+
+Layers are identified by their collection key; the name is display data (see
+`layer_display_name()`), which keeps the sketch selection, the active sketch and
+undo entries valid across a rename.
+
 ## 13. Known limitations / deferred
 
 - **Agent highlighting**: letting the agent select or point at (not modify)
@@ -571,6 +648,7 @@ coding agent editing the `.scene` JSON) is outside the MCP boundary.
 - **Realization links**: marking which sketch elements the agent has already
   built (and where) would need a user-confirmed link; deferred with spec 31's
   object relations.
+- Converting rectangles, ellipses and polygons to cell shapes (and back to a polygon), multi-material or per-cell colors, diagonal-connected cells, rotated grids.
 - Raster reference images, elbow and bound arrows, frames, nested groups,
   per-element layers, copy/paste across scenes and layers, pressure-sensitive
   strokes, collaborative sketching.

@@ -32,6 +32,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -345,6 +346,22 @@ int run(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
+  // An exception escaping a worker thread ends in abort() with no message;
+  // name it first so the cause shows up in the console and in bug reports.
+  std::set_terminate([] {
+    if (auto ex = std::current_exception()) {
+      try {
+        std::rethrow_exception(ex);
+      } catch (const std::exception& e) {
+        std::cerr << "[genie] fatal: uncaught exception: " << e.what() << std::endl;
+      } catch (...) {
+        std::cerr << "[genie] fatal: uncaught non-standard exception" << std::endl;
+      }
+    } else {
+      std::cerr << "[genie] fatal: terminate called without an active exception" << std::endl;
+    }
+    std::abort();
+  });
   try {
     return run(argc, argv);
   } catch (const app::app_error& e) {

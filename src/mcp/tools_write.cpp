@@ -6,6 +6,7 @@
 ///        (spec/22_mcp_server/DESIGN.md sections 4 and 5.2).
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/tool_helpers.hpp"
+#include "src/scene/sketch_layer.hpp"
 #include "src/mcp/tool_registry.hpp"
 
 #include "src/assets/asset_manager.hpp"
@@ -145,18 +146,23 @@ key_t layer_key_for(tool_context& tc, scene_handle& sc, const json& a) {
   const std::string name = a.value("layer", std::string{});
   if (name.empty()) {
     std::optional<key_t> first;
-    sc.sc->for_each_layer_ordered([&](key_t k, layer&) {
-      if (!first)
-        first = k;
+    sc.sc->for_each_layer_ordered([&](key_t k, layer& l) {
+      if (!first && !dynamic_cast<sketch_layer*>(&l))
+        first = k; // the default target is the first game layer, never a sketch
     });
     if (!first)
       throw tool_error("not_found", "scene has no layers");
     return *first;
   }
   auto k = find_layer_key(*sc.sc, name);
+  if (k)
+    sc.sc->for_each_layer_ordered([&](key_t lk, layer& l) {
+      if (lk == *k)
+        require_not_sketch(l);
+    });
   if (!k) {
     std::vector<std::string> names;
-    sc.sc->for_each_layer_ordered([&](key_t lk, layer&) { names.push_back(key_name(lk)); });
+    sc.sc->for_each_layer_ordered([&](key_t lk, layer& l) { names.push_back(layer_display_name(l, lk)); });
     throw tool_error("not_found", "no layer '" + name + "'", "layers: " + json(names).dump());
   }
   return *k;
@@ -505,6 +511,14 @@ json set_play_state(tool_context& tc, const json& a) {
 
 json undo_redo(tool_context& tc, const json& a, bool undo) {
   const int count = std::clamp(a.value("count", 1), 1, 20);
+  {
+    // The user's sketch is never the agent's to revert or replay (spec 32).
+    const size_t depth = tc.em.undo_depth();
+    const size_t to = undo ? (depth > static_cast<size_t>(count) ? depth - count : 0) : depth + count;
+    if (tc.em.history_crosses_sketch(depth, to))
+      throw tool_error("protected", "that step edits a sketch, which only the user can change",
+                       "ask the user to undo or redo their own sketch edits");
+  }
   json labels = json::array();
   for (int i = 0; i < count; ++i) {
     std::string label = undo ? tc.em.undo_description() : tc.em.redo_description();
@@ -566,6 +580,9 @@ json jump_to_history(tool_context& tc, const json& a) {
   if (target > h.total)
     throw tool_error("invalid_argument", "position " + std::to_string(target) + " is past the history (" +
                                              std::to_string(h.total) + " entries)");
+  if (tc.em.history_crosses_sketch(h.position, target))
+    throw tool_error("protected", "jumping there would undo or redo a sketch edit, which only the user can change",
+                     "pick a position that does not cross a sketch step");
   if (target != h.position)
     tc.em.jump_to(tc.ctx, target, serial);
   return {{"position", tc.em.undo_depth()},

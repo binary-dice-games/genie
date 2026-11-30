@@ -38,6 +38,13 @@ Read-only: `get_editor_state`, `get_scene_hierarchy`, `get_object`,
 `find_objects`, `list_classes`, `describe_class`, `list_assets`, `get_asset`,
 `get_undo_history`, `get_log`.
 
+Sketches (read-only; see [sketch.md](sketch.md)): `list_sketches`, `get_sketch`,
+`get_sketch_element`, `sample_sketch_area`, `get_sketch_image` (PNG + legend),
+and `get_selection` (what the user selected and is looking at). Sketch layers
+are written by the user only: every mutating tool refuses them with the error
+code `protected`, and `undo`/`redo`/`jump_to_history` refuse to cross a sketch
+step.
+
 Editing (each call is **one undo step**, labelled `AI: <label>`):
 `create_scene`, `create_object` (components, fields and transform inline),
 `create_material`, `set_fields`, `set_transform`, `set_material`,

@@ -41,6 +41,8 @@
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 #include "src/scene/trigger_component.hpp"
+#include "src/scene/sketch_draw.hpp"
+#include "src/editor/sketch_tool.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/video_component.hpp"
@@ -2282,6 +2284,284 @@ void render_physics_overlay(scene& sc, const view_2d& base) {
   dl->PopClipRect();
 }
 
+/// @brief ImGui color from a `color4`, with its alpha scaled by @p alpha.
+ImU32 sketch_im_color(const color4& c, float alpha) {
+  auto b = [](float v) { return static_cast<int>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+  return IM_COL32(b(c.r), b(c.g), b(c.b), b(c.a * alpha));
+}
+
+/// @brief Draws a stroke primitive, splitting it into dashes when needed.
+void draw_sketch_stroke(ImDrawList* dl, const std::vector<ImVec2>& pts, bool closed, ImU32 color, float width_px,
+    int dash) {
+  if (pts.size() < 2)
+    return;
+  if (dash == 0) {
+    dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, closed ? ImDrawFlags_Closed : ImDrawFlags_None,
+        width_px);
+    return;
+  }
+  const float on = dash == 1 ? 10.0f : width_px;
+  const float off = dash == 1 ? 7.0f : width_px * 2.5f;
+  std::vector<ImVec2> run;
+  float phase = 0.0f;
+  bool drawing = true;
+  const std::size_t n = closed ? pts.size() + 1 : pts.size();
+  for (std::size_t i = 0; i + 1 < n; ++i) {
+    ImVec2 a = pts[i];
+    ImVec2 b = pts[(i + 1) % pts.size()];
+    float len = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+    if (len < 1e-3f)
+      continue;
+    float pos = 0.0f;
+    if (drawing && run.empty())
+      run.push_back(a);
+    while (pos < len) {
+      float limit = drawing ? on : off;
+      float step = std::min(limit - phase, len - pos);
+      pos += step;
+      phase += step;
+      ImVec2 p{a.x + (b.x - a.x) * pos / len, a.y + (b.y - a.y) * pos / len};
+      if (drawing)
+        run.push_back(p);
+      if (phase >= limit - 1e-4f) {
+        if (drawing && run.size() >= 2)
+          dl->AddPolyline(run.data(), static_cast<int>(run.size()), color, ImDrawFlags_None, width_px);
+        run.clear();
+        drawing = !drawing;
+        phase = 0.0f;
+        if (drawing)
+          run.push_back(p);
+      }
+    }
+  }
+  if (drawing && run.size() >= 2)
+    dl->AddPolyline(run.data(), static_cast<int>(run.size()), color, ImDrawFlags_None, width_px);
+}
+
+/// @brief Draws every visible sketch layer (spec/32_sketch_layer/DESIGN.md 5.4,
+///        5.5): inactive sketches first at `opacity * inactive_alpha` (the
+///        onion-paper effect, only when several are visible), the active
+///        sketch last at its own opacity. Elements are culled to the view.
+void render_sketch_overlay(scene& sc, const view_2d& view, float inactive_alpha) {
+  struct entry {
+    sketch_layer* layer;
+    bool active;
+  };
+  std::vector<entry> visible;
+  const std::string active_name = sc.get_as<std::string>("active_sketch"_key, std::string{});
+  for (auto& [name, sl] : sketch_layers(sc))
+    if (sl->visible())
+      visible.push_back({sl, name == active_name});
+  if (visible.empty())
+    return;
+  const bool onion = visible.size() > 1;
+  std::stable_sort(visible.begin(), visible.end(), [](const entry& a, const entry& b) { return !a.active && b.active; });
+
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(to_im(view.origin), to_im(view.origin + view.size), true);
+  const rect vis = view.visible_rect();
+  std::vector<sketch_prim> prims;
+  std::vector<ImVec2> pts;
+  for (const entry& en : visible) {
+    const float layer_alpha = en.layer->opacity() * ((onion && !en.active) ? inactive_alpha : 1.0f);
+    for (sketch_element* e : en.layer->elements()) {
+      sketch_shape shape = e->to_shape();
+      rect b = shape_bounds(shape);
+      const float pad = e->get_as<float>("stroke_width"_key, 2.0f) + 40.0f;
+      if (!vis.intersects(rect{{b.min.x - pad, b.min.y - pad}, {b.max.x + pad, b.max.y + pad}}))
+        continue;
+      prims.clear();
+      build_element_primitives(*e, prims);
+      for (const sketch_prim& p : prims) {
+        const ImU32 color = sketch_im_color(p.color, layer_alpha);
+        switch (p.type) {
+          case sketch_prim::kind::Fill:
+            for (std::size_t i = 0; i + 2 < p.points.size(); i += 3)
+              dl->AddTriangleFilled(to_im(view.to_screen(p.points[i])), to_im(view.to_screen(p.points[i + 1])),
+                  to_im(view.to_screen(p.points[i + 2])), color);
+            break;
+          case sketch_prim::kind::Stroke:
+            pts.clear();
+            for (vec2 v : p.points)
+              pts.push_back(to_im(view.to_screen(v)));
+            draw_sketch_stroke(dl, pts, p.closed, color, std::max(1.0f, p.width * view.zoom), p.dash);
+            break;
+          case sketch_prim::kind::Text: {
+            const float size_px = p.font_size * view.zoom;
+            if (size_px < 4.0f || p.points.empty() || p.text.empty())
+              break;
+            ImVec2 pos = to_im(view.to_screen(p.points[0]));
+            if (p.centered) {
+              ImVec2 ext = ImGui::GetFont()->CalcTextSizeA(size_px, FLT_MAX, 0.0f, p.text.c_str());
+              pos.x -= ext.x * 0.5f;
+              pos.y -= ext.y * 0.5f;
+            }
+            dl->AddText(ImGui::GetFont(), size_px, pos, color, p.text.c_str());
+            break;
+          }
+        }
+      }
+    }
+  }
+  dl->PopClipRect();
+}
+
+/// @brief Sketch mode's Scene-view input and overlay (spec/32_sketch_layer
+///        DESIGN 6): pointer events become `sketch_tool` gestures in world
+///        coordinates, shortcut keys pick tools and run actions, and the
+///        in-progress shape, the selection boxes and the cell/brush guides
+///        are drawn. Wheel zoom and middle-drag / Space-drag panning stay.
+void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::context& s, const view_2d& base) {
+  auto& gs = const_cast<context&>(static_cast<const context&>(s));
+  if (!gs.editor_manager)
+    return;
+  auto& em = *gs.editor_manager;
+  auto& tool = em.sketch();
+  ImGuiIO& io = ImGui::GetIO();
+  const bool hovered = ImGui::IsItemHovered();
+  auto& mut_node = const_cast<wish::ui_element&>(node);
+
+  // Wheel zoom about the cursor.
+  if (hovered && io.MouseWheel != 0.0f && !tool.gesture_active()) {
+    const float new_zoom = std::clamp(base.zoom * std::pow(1.15f, io.MouseWheel), kMinCameraZoom, kMaxCameraZoom);
+    const vec2 mouse = to_vec(ImGui::GetMousePos());
+    const vec2 under = base.to_world(mouse);
+    mut_node["camera_zoom"_key] = new_zoom;
+    vec2_field_view cam(mut_node["camera_position"_key]);
+    cam = vec2{under.x - (mouse.x - base.origin.x - base.size.x * 0.5f) / new_zoom,
+        under.y - (mouse.y - base.origin.y - base.size.y * 0.5f) / new_zoom};
+  }
+  // Pan: middle drag, Space + left drag, or the hand tool.
+  const bool panning = (hovered || ImGui::IsMouseDown(ImGuiMouseButton_Middle)) &&
+      (ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
+          (ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+              (ImGui::IsKeyDown(ImGuiKey_Space) || tool.tool() == sketch_tool_kind::hand)));
+  if (panning && base.zoom != 0.0f) {
+    vec2_field_view cam(mut_node["camera_position"_key]);
+    cam = vec2{base.camera.x - io.MouseDelta.x / base.zoom, base.camera.y - io.MouseDelta.y / base.zoom};
+    return;
+  }
+
+  const vec2 world = base.to_world(to_vec(io.MousePos));
+  const sketch_modifiers mods{io.KeyShift, io.KeyCtrl, io.KeyAlt};
+  auto notify = [&] {
+    if (gs.event_manager) {
+      gs.event_manager->send("on_editor_sketch_changed"_key, key_t{0U}, nullptr);
+      gs.event_manager->dispatch({"on_editor_sketch_changed"_key});
+    }
+  };
+
+  if (tool.gesture_active() || hovered) {
+    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+      tool.double_click(gs, em, world, base.zoom);
+      notify();
+    } else if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+      tool.pointer_down(gs, em, world, base.zoom, mods);
+    }
+    if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f || hovered)
+      tool.pointer_move(gs, em, world, base.zoom, mods);
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+      tool.pointer_up(gs, em, world, base.zoom, mods);
+      notify();
+    }
+  }
+
+  // Keys (only while the pointer is over the Scene view, like the tile tool).
+  if (hovered && !io.WantTextInput) {
+    auto key = [](ImGuiKey k) { return ImGui::IsKeyPressed(k, false); };
+    const struct {
+      ImGuiKey key;
+      sketch_tool_kind tool;
+    } letters[] = {{ImGuiKey_V, sketch_tool_kind::select}, {ImGuiKey_H, sketch_tool_kind::hand},
+        {ImGuiKey_P, sketch_tool_kind::pen}, {ImGuiKey_L, sketch_tool_kind::line},
+        {ImGuiKey_A, sketch_tool_kind::arrow}, {ImGuiKey_R, sketch_tool_kind::rectangle},
+        {ImGuiKey_O, sketch_tool_kind::ellipse}, {ImGuiKey_G, sketch_tool_kind::polygon},
+        {ImGuiKey_C, sketch_tool_kind::cells}, {ImGuiKey_T, sketch_tool_kind::text},
+        {ImGuiKey_S, sketch_tool_kind::symbol}, {ImGuiKey_X, sketch_tool_kind::eraser}};
+    bool changed = false;
+    if (!io.KeyCtrl) {
+      for (const auto& l : letters)
+        if (key(l.key)) {
+          tool.set_tool(l.tool);
+          changed = true;
+        }
+      for (int n = 1; n <= 5 && tool.tool() == sketch_tool_kind::cells; ++n)
+        if (key(static_cast<ImGuiKey>(ImGuiKey_1 + n - 1))) {
+          tool.set_brush_size(n);
+          changed = true;
+        }
+    }
+    if (key(ImGuiKey_Escape)) {
+      if (tool.gesture_active())
+        tool.cancel(gs, em);
+      else
+        em.set_sketch_selection(em.active_scene(), em.sketch_selection().layer_key, {});
+      changed = true;
+    }
+    if (!tool.gesture_active()) {
+      const float step = io.KeyShift ? 10.0f : 1.0f;
+      if (key(ImGuiKey_Delete) || key(ImGuiKey_Backspace))
+        changed = tool.delete_selection(gs, em) || changed;
+      if (io.KeyCtrl && key(ImGuiKey_D))
+        changed = tool.duplicate_selection(gs, em) || changed;
+      if (io.KeyCtrl && key(ImGuiKey_A))
+        changed = tool.select_all(gs, em) || changed;
+      if (io.KeyCtrl && key(ImGuiKey_G))
+        changed = tool.group_selection(gs, em, !io.KeyShift) || changed;
+      if (key(ImGuiKey_RightBracket))
+        changed = tool.reorder_selection(gs, em,
+                      io.KeyCtrl ? sketch_tool::reorder::to_front : sketch_tool::reorder::forward) ||
+            changed;
+      if (key(ImGuiKey_LeftBracket))
+        changed = tool.reorder_selection(gs, em,
+                      io.KeyCtrl ? sketch_tool::reorder::to_back : sketch_tool::reorder::backward) ||
+            changed;
+      if (key(ImGuiKey_LeftArrow))
+        changed = tool.nudge_selection(gs, em, {-step, 0}) || changed;
+      if (key(ImGuiKey_RightArrow))
+        changed = tool.nudge_selection(gs, em, {step, 0}) || changed;
+      if (key(ImGuiKey_UpArrow))
+        changed = tool.nudge_selection(gs, em, {0, -step}) || changed;
+      if (key(ImGuiKey_DownArrow))
+        changed = tool.nudge_selection(gs, em, {0, step}) || changed;
+    }
+    if (changed)
+      notify();
+  }
+
+  // Overlay: guides, the shape being made, and the selection.
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(to_im(base.origin), to_im(base.origin + base.size), true);
+  std::vector<ImVec2> pts;
+  for (const sketch_prim& p : tool.preview()) {
+    const ImU32 color = sketch_im_color(p.color, 1.0f);
+    if (p.type == sketch_prim::kind::Fill) {
+      for (std::size_t i = 0; i + 2 < p.points.size(); i += 3)
+        dl->AddTriangleFilled(to_im(base.to_screen(p.points[i])), to_im(base.to_screen(p.points[i + 1])),
+            to_im(base.to_screen(p.points[i + 2])), color);
+    } else if (p.type == sketch_prim::kind::Stroke) {
+      pts.clear();
+      for (vec2 v : p.points)
+        pts.push_back(to_im(base.to_screen(v)));
+      draw_sketch_stroke(dl, pts, p.closed, color, std::max(1.0f, p.width * base.zoom), p.dash);
+    }
+  }
+  auto sel = em.sketch_selection();
+  if (!sel.ids.empty() && gs.scene_manager) {
+    if (scene_ptr sc = gs.scene_manager->find(sel.scene_name))
+      if (auto* sl = find_sketch_layer_by_key(*sc, sel.layer_key))
+        for (int32_t id : sel.ids)
+          if (auto* e = sl->find_element(id)) {
+            rect b = shape_bounds(e->to_shape());
+            const float pad = 4.0f / std::max(base.zoom, 1e-4f);
+            ImVec2 a = to_im(base.to_screen({b.min.x - pad, b.min.y - pad}));
+            ImVec2 c = to_im(base.to_screen({b.max.x + pad, b.max.y + pad}));
+            draw_sketch_stroke(dl, {a, ImVec2(c.x, a.y), c, ImVec2(a.x, c.y)}, true, IM_COL32(60, 130, 255, 230), 1.5f, 1);
+          }
+  }
+  dl->PopClipRect();
+}
+
 /// @brief Draws `NavMeshEditorWindow`'s baked navigation grid -- every
 ///        visible cell tinted by walkable/blocked/dynamically-blocked/cost
 ///        state (see `kNavWalkableColor`'s doc comment for the color
@@ -3586,6 +3866,25 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Grid + wireframe overlays, drawn on the window draw list right after
   // the composite (see their own doc comments).
   const view_2d screen_view = on_item(base_view);
+  if (!game_view && gs.editor_manager) {
+    // Publish what the Scene view shows so an agent can resolve "here"
+    // (spec/32_sketch_layer DESIGN 8, get_selection).
+    viewport_state vs;
+    vs.valid = true;
+    vs.scene_name = key_t{scene_name};
+    vs.center = screen_view.camera;
+    vs.zoom = screen_view.zoom;
+    vs.visible = screen_view.visible_rect();
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const ImVec2 item_min = ImGui::GetItemRectMin();
+    const ImVec2 item_max = ImGui::GetItemRectMax();
+    if (ImGui::IsMousePosValid() && mouse.x >= item_min.x && mouse.y >= item_min.y && mouse.x <= item_max.x &&
+        mouse.y <= item_max.y && screen_view.zoom != 0.0f) {
+      vs.has_cursor = true;
+      vs.cursor_world = screen_view.to_world({mouse.x, mouse.y});
+    }
+    gs.editor_manager->set_viewport_state(vs);
+  }
   if (!game_view && gs.editor_manager && gs.editor_manager->show_grid())
     render_grid_overlay(grid_view(const_cast<context&>(gs), key_t{scene_name}, screen_view));
   if (!game_view && gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
@@ -3600,9 +3899,17 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // state the most recent update_session() call left the scene in.
 
   render_text_overlay(r, s, screen_view, *sc);
+  if (!game_view && gs.editor_manager && gs.editor_manager->show_sketch())
+    render_sketch_overlay(*sc, screen_view, gs.editor_manager->sketch_inactive_alpha());
   publish_pointer_events(node, s, screen_view, *sc);
   if (game_view)
     return;
+  if (gs.editor_manager && gs.editor_manager->sketch_mode()) {
+    // Sketch mode: the sketch tools own the Scene view (no object picking,
+    // gizmo or tile painting).
+    draw_and_handle_sketch_tool(node, s, screen_view);
+    return;
+  }
   render_viewport_icons(r, s, screen_view, *sc);
   render_selection_outline(s, screen_view, *sc);
 

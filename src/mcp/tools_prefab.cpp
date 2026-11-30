@@ -75,6 +75,10 @@ json instantiate_prefab(tool_context& tc, const json& a) {
     layer = find_layer_key(*sc.sc, require_string(a, "layer"));
     if (!layer)
       throw tool_error("not_found", "no such layer");
+    sc.sc->for_each_layer_ordered([&](key_t k, genie::layer& l) {
+      if (k == *layer)
+        require_not_sketch(l);
+    });
   }
   std::optional<std::array<float, 2>> pos;
   if (a.contains("position")) {

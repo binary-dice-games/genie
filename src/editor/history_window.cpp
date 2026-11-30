@@ -78,6 +78,8 @@ std::string kind_icon(history_kind kind, const std::string& label) {
   case history_kind::group:
     // MCP batches are labelled "AI: ..." (spec/22_mcp_server).
     return label.rfind("AI:", 0) == 0 ? wish_icon("terminal") : wish_icon("package");
+  case history_kind::sketch:
+    return wish_icon("edit");
   case history_kind::other:
     break;
   }

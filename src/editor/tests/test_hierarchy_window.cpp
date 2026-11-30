@@ -8,6 +8,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/sketch_layer.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
@@ -93,6 +94,13 @@ class HierarchyWindowTest : public test::GenieSessionTest {
     return node ? node->get_as<std::string>("label"_key, std::string{}) : std::string{};
   }
 
+  /// A row's label without the " [active]" marker.
+  std::string label_name(size_t row_idx) const {
+    std::string l = row_label(row_idx);
+    auto pos = l.find("  [");
+    return pos == std::string::npos ? l : l.substr(0, pos);
+  }
+
   void fire(const std::string& widget_path, bison::key_t event_name, dynamic payload = dynamic{}) {
     auto id = widget_id(widget_path);
     auto h = ctx_->top_level_handlers.find(root_);
@@ -162,6 +170,32 @@ class HierarchyWindowTest : public test::GenieSessionTest {
     ASSERT_NE(h, ctx_->top_level_handlers.end());
     h->second->on_event(
         widget_id("vbox.tree.rows." + std::to_string(target_row_idx)), "dropped"_key, std::move(payload));
+  }
+
+  /// A layer row dragged onto another row (layer reorder, "layer:<key id>" payload).
+  void drop_layer_onto_row(int32_t target_row_idx, bison::key_t dragged_layer, float rel_y = 0.5f) {
+    dynamic payload;
+    payload["rel_y"_key] = rel_y;
+    payload["type"_key] = std::string{"HierarchyObject"};
+    payload["payload"_key] = "layer:" + std::to_string(dragged_layer.id);
+    auto h = ctx_->top_level_handlers.find(root_);
+    ASSERT_NE(h, ctx_->top_level_handlers.end());
+    h->second->on_event(
+        widget_id("vbox.tree.rows." + std::to_string(target_row_idx)), "dropped"_key, std::move(payload));
+  }
+
+  /// Adds a second game layer "M" and a sketch layer "Plan" to the scene, then rebuilds the rows.
+  void add_layers() {
+    auto scene = ctx_->scene_manager->find("Demo"_key);
+    bison::register_key_name(bison::hash("M"), "M");
+    bison::register_key_name(bison::hash("L"), "L");
+    auto m = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    (*m)["order"_key] = int32_t{1};
+    scene->add_layer("M"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(m)});
+    auto* plan = genie::create_sketch_layer(*scene, "Plan");
+    (*plan)["order"_key] = int32_t{2};
+    scene->refresh_layers_order();
+    refresh_tree();
   }
 
   std::optional<proxy_t> proxy_;
@@ -874,4 +908,110 @@ TEST_F(HierarchyWindowTest, LockedLayerRowsTakeNoDragDropOrEditingActions) {
   EXPECT_EQ(row_node(1)->get_as<std::string>("drag_type"_key, std::string{}), "HierarchyObject");
   click_create();
   EXPECT_EQ(table_row_count(), 3u);
+}
+
+// ── Layers: root selection, reorder, delete, rename, sketch rows ─────────────
+
+TEST_F(HierarchyWindowTest, ClickingTheSceneRootSelectsTheScene) {
+  fire("vbox.tree.scene", "clicked"_key);
+  auto sel = ctx_->editor_manager->selected_scene();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->id, "Demo"_key.id);
+  EXPECT_FALSE(ctx_->editor_manager->selected_layer().has_value());
+  EXPECT_TRUE(ctx_->editor_manager->selected_objects().empty());
+  // Selecting a layer (or an object) leaves the scene selection.
+  select_row(0);
+  EXPECT_FALSE(ctx_->editor_manager->selected_scene().has_value());
+  EXPECT_TRUE(ctx_->editor_manager->selected_layer().has_value());
+}
+
+TEST_F(HierarchyWindowTest, SketchLayersAreListedWithAPencilAndTheirElementCount) {
+  add_layers();
+  ASSERT_EQ(table_row_count(), 3u);
+  EXPECT_EQ(label_name(0), "L");
+  EXPECT_EQ(label_name(1), "M");
+  EXPECT_EQ(label_name(2), "Plan  (0)");
+  EXPECT_EQ(row_node(2)->get_as<std::string>("icon"_key, std::string{}), genie::wish_icon("edit"));
+}
+
+TEST_F(HierarchyWindowTest, DraggingALayerRowReordersLayersUndoably) {
+  add_layers();
+  auto scene = ctx_->scene_manager->find("Demo"_key);
+  auto names = [&] {
+    std::vector<std::string> out;
+    scene->for_each_layer_ordered([&](bison::key_t, genie::layer& l) { out.push_back(l.get_as<std::string>("name"_key, "?")); });
+    return out;
+  };
+  drop_layer_onto_row(0, "M"_key, 0.1f); // M above L
+  EXPECT_EQ(label_name(0), "M");
+  EXPECT_EQ(label_name(1), "L");
+  EXPECT_EQ(label_name(2), "Plan  (0)");
+  drop_layer_onto_row(2, "M"_key, 0.9f); // M below the sketch
+  EXPECT_EQ(label_name(2), "M");
+  EXPECT_EQ(ctx_->editor_manager->undo_description(), "Reorder Layer \"M\"");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  refresh_tree();
+  EXPECT_EQ(label_name(0), "M");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  refresh_tree();
+  EXPECT_EQ(label_name(0), "L");
+  EXPECT_EQ(label_name(1), "M");
+  (void)names;
+}
+
+TEST_F(HierarchyWindowTest, DroppingALayerOnItselfDoesNothing) {
+  add_layers();
+  const size_t depth = ctx_->editor_manager->undo_depth();
+  drop_layer_onto_row(1, "M"_key);
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), depth);
+}
+
+TEST_F(HierarchyWindowTest, DeleteLayerFromTheContextMenuIsUndoableAndTakesItsObjectsAlong) {
+  add_layers();
+  select_row(1); // M
+  click_create();  // an object in the selected layer? (creates under the active layer)
+  deselect();
+  refresh_tree();
+  const size_t rows_before = table_row_count();
+  row_menu(1, "delete_layer");
+  EXPECT_LT(table_row_count(), rows_before);
+  EXPECT_EQ(genie::resolve_layer(*ctx_, "Demo"_key, "M"_key), nullptr);
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  refresh_tree();
+  EXPECT_EQ(table_row_count(), rows_before);
+  EXPECT_NE(genie::resolve_layer(*ctx_, "Demo"_key, "M"_key), nullptr);
+}
+
+TEST_F(HierarchyWindowTest, SketchLayerRowsOfferNoCreateChildAndObjectsNeverLandInThem) {
+  add_layers();
+  // The context menu of the sketch row has Rename/Delete, no "create" sub menu.
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.2.menu.delete_layer"));
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.2.menu.create"));
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.0.menu.create"));
+  // Create with the sketch layer selected lands in a game layer instead.
+  select_row(2);
+  click_create();
+  auto scene = ctx_->scene_manager->find("Demo"_key);
+  size_t in_sketch = 0, in_game = 0;
+  scene->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
+    l.for_each_descendant([&](genie::object&) { (dynamic_cast<genie::sketch_layer*>(&l) ? in_sketch : in_game)++; });
+  });
+  EXPECT_EQ(in_sketch, 0u);
+  EXPECT_EQ(in_game, 1u);
+}
+
+TEST_F(HierarchyWindowTest, DroppingAnObjectOnASketchRowIsRefused) {
+  click_create();
+  const auto selected = ctx_->editor_manager->selected_objects();
+  ASSERT_EQ(selected.size(), 1u);
+  add_layers();
+  const size_t depth = ctx_->editor_manager->undo_depth();
+  drop_onto_row(3, selected[0].object_id); // rows: L, the object, M, the sketch layer
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), depth);
+  size_t in_sketch = 0;
+  ctx_->scene_manager->find("Demo"_key)->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
+    if (dynamic_cast<genie::sketch_layer*>(&l))
+      l.for_each_descendant([&](genie::object&) { ++in_sketch; });
+  });
+  EXPECT_EQ(in_sketch, 0u);
 }

@@ -378,6 +378,15 @@ and navigation, and is painted in the editor's Scene view. See
 [docs/tilemaps.md](docs/tilemaps.md) and
 [spec/30_tilemaps/DESIGN.md](spec/30_tilemaps/DESIGN.md).
 
+Iteration 36 adds **sketch layers**: named, hand-drawn overlays (rough
+Excalidraw-style shapes, a palette of level-design SVG symbols, shapes painted
+cell by cell, per-element name/role/tags/description, colors, onion-skin
+fading of the inactive sketches) that an MCP agent can read, but never change,
+together with a `get_selection` tool for what the user has selected. The editor
+also gains Create > Layer, layer drag-reorder/rename/delete and an editable
+scene root. See [docs/sketch.md](docs/sketch.md) and
+[spec/32_sketch_layer/DESIGN.md](spec/32_sketch_layer/DESIGN.md).
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.
@@ -437,6 +446,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
 | [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |
 | [docs/prefabs.md](docs/prefabs.md) | Prefabs: linked, overridable object templates (editor, scripts, RMI, MCP, file format). |
+| [docs/sketch.md](docs/sketch.md) | Sketch layers: drawing tools, symbols, cells, several sketches, what the agent can read. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/demo_content.md](docs/demo_content.md) | The demo project's generated asset pack: conventions, regenerating, adding sprites. |

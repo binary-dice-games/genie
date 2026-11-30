@@ -43,6 +43,13 @@ scene_handle find_scene(tool_context& tc, const std::string& name);
  */
 scene_handle resolve_scene(tool_context& tc, const json& args);
 
+/**
+ * @brief Refuses with `protected` when @p lyr is a sketch layer: sketches are
+ *        written by the user only (spec/32_sketch_layer DESIGN 9). Call from
+ *        every mutating tool that takes a layer (or an object in one).
+ */
+void require_not_sketch(const layer& lyr);
+
 /// @brief Collection key of the layer named @p name; nullopt if none.
 std::optional<bison::key_t> find_layer_key(scene& sc, const std::string& name);
 

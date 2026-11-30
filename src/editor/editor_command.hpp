@@ -77,6 +77,13 @@ class editor_command {
       label_ = describe(ctx);
   }
 
+  /// @brief True for a command that edits sketch content
+  ///        (spec/32_sketch_layer DESIGN 9): MCP `undo`/`redo`/
+  ///        `jump_to_history` refuse to traverse it, so an agent can never
+  ///        revert or replay the user's drawing. Groups report true when any
+  ///        child does.
+  virtual bool is_sketch() const { return false; }
+
   /// @brief Icon category for the History panel. Default: `other`.
   virtual history_kind kind() const {
     return history_kind::other;
@@ -743,6 +750,12 @@ class group_command : public editor_command {
   }
   history_kind kind() const override {
     return single_child_prefix_ && children_.size() == 1 ? children_.front()->kind() : history_kind::group;
+  }
+  bool is_sketch() const override {
+    for (const auto& c : children_)
+      if (c->is_sketch())
+        return true;
+    return false;
   }
   std::vector<std::string> child_labels(size_t limit) const override;
   size_t child_count() const override {

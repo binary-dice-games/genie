@@ -3,6 +3,7 @@
 /// @brief The read-only MCP tools (spec/22_mcp_server/DESIGN.md section 5.2).
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/tool_helpers.hpp"
+#include "src/scene/sketch_layer.hpp"
 #include "src/mcp/tool_registry.hpp"
 
 #include "src/assets/asset_manager.hpp"
@@ -70,6 +71,7 @@ json get_editor_state(tool_context& tc, const json&) {
           {"active_scene", active},
           {"scenes", scene_names(tc)},
           {"selection", sel},
+          {"selection_revision", tc.em.selection_revision()},
           {"revision", tc.em.revision()},
           {"undo_depth", tc.em.undo_depth()},
           {"redo_depth", tc.em.redo_depth()},
@@ -129,6 +131,14 @@ json get_scene_hierarchy(tool_context& tc, const json& a) {
   } else {
     json layers = json::array();
     sc.sc->for_each_layer_ordered([&](key_t lk, layer& lyr) {
+      if (auto* sk = dynamic_cast<sketch_layer*>(&lyr)) {
+        // Sketch layers hold drawn elements, not objects: summarize them;
+        // read the content with get_sketch (spec/32_sketch_layer DESIGN 8).
+        layers.push_back({{"layer", layer_display_name(lyr, lk)}, {"kind", "sketch"}, {"visible", lyr.visible()},
+            {"locked", lyr.locked()}, {"element_count", sk->element_count()},
+            {"description", sk->get_as<std::string>("description"_key, std::string{})}, {"objects", json::array()}});
+        return;
+      }
       json objs = json::array();
       for_each_layer_object(lyr, [&](key_t, object& o) {
         if (lim.emitted >= lim.limit) {
@@ -137,7 +147,7 @@ json get_scene_hierarchy(tool_context& tc, const json& a) {
         }
         objs.push_back(object_node(tc, sc, o, 0, lim));
       });
-      layers.push_back({{"layer", key_name(lk)}, {"visible", lyr.visible()}, {"objects", objs}});
+      layers.push_back({{"layer", layer_display_name(lyr, lk)}, {"visible", lyr.visible()}, {"objects", objs}});
     });
     out["layers"] = layers;
   }
@@ -506,6 +516,7 @@ void register_read_tools(tool_registry& reg) {
                 {"component", {{"type", "string"}}},
                 {"limit", {{"type", "integer"}}}}),
     get_log);
+  register_sketch_tools(reg);
 }
 
 } // namespace bdg::genie::mcp

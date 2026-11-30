@@ -1204,6 +1204,43 @@ TEST_F(InspectorWindowTest, EditingCameraDistanceRecordsUndoableCommand) {
   EXPECT_FLOAT_EQ(lyr->camera_distance(), 1.0f);
 }
 
+TEST_F(InspectorWindowTest, TheLayerNameIsAnEditableFieldAndRenamesUndoably) {
+  ctx_->editor_manager->select_layer("Demo"_key, "L"_key);
+  pump();
+  auto name_field = find_table_value_widget(find_element("vbox.sections.layer.fields"), "Name");
+  ASSERT_TRUE(name_field) << "the layer's Name must be editable";
+  dynamic payload;
+  payload["value"_key] = std::string{"Gameplay"};
+  fire_on(name_field, "changed"_key, std::move(payload));
+  genie::layer* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key); // identity (the key) is unchanged
+  ASSERT_NE(lyr, nullptr);
+  EXPECT_EQ(lyr->get_as<std::string>("name"_key, std::string{}), "Gameplay");
+  EXPECT_EQ(genie::layer_display_name(*lyr, "L"_key), "Gameplay");
+  EXPECT_EQ(ctx_->editor_manager->undo_description(), "Rename Layer \"Gameplay\"");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_NE(lyr->get_as<std::string>("name"_key, std::string{}), "Gameplay");
+}
+
+TEST_F(InspectorWindowTest, ClickingTheSceneShowsItsFieldsAndEditsThemUndoably) {
+  ctx_->editor_manager->select_scene("Demo"_key);
+  pump();
+  EXPECT_EQ(header_text().rfind("Scene  |  ", 0), 0u) << header_text();
+  auto fields = find_element("vbox.sections.scene.fields");
+  ASSERT_TRUE(fields);
+  auto name_field = find_table_value_widget(fields, "Name");
+  ASSERT_TRUE(name_field) << "the scene's name must be editable";
+  EXPECT_TRUE(find_table_value_widget(fields, "Nav Grid Cell Size"));
+  EXPECT_FALSE(find_table_value_widget(fields, "Layers")) << "layers are shown by the Hierarchy";
+
+  dynamic payload;
+  payload["value"_key] = std::string{"Forest level"};
+  fire_on(name_field, "changed"_key, std::move(payload));
+  auto sc = ctx_->scene_manager->find("Demo"_key);
+  EXPECT_EQ(sc->get_as<std::string>("name"_key, std::string{}), "Forest level");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(sc->get_as<std::string>("name"_key, std::string{}), "");
+}
+
 // ── Locked layer (spec/09_editor/DESIGN.md section 3) ───────────────────────
 
 TEST_F(InspectorWindowTest, AnObjectInALockedLayerShowsReadOnly) {

@@ -48,12 +48,13 @@ class nav_mesh_editor_window;
 class history_window;
 class log_window;
 class tile_palette_window;
+class sketch_panel;
 class tileset_editor_window;
 
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 6;
+inline constexpr int32_t kEditorDockLayoutVersion = 7;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -158,11 +159,15 @@ class editor_shell : public wish::form {
     toggle_physics_overlay,
     toggle_tile_tool, ///< brush on/off (spec/30_tilemaps)
     toggle_tile_grid,
+    toggle_sketch_mode, ///< View > Sketch Mode (K): spec/32_sketch_layer
+    toggle_show_sketch, ///< View > Show Sketch
     toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category
     debug_view, ///< `action_arg_` holds the viewport_debug_view index
     toggle_panel, ///< `action_arg_` holds the panel's short name
     reset_layout,
     create_object, ///< `action_arg_` holds the class key id
+    create_layer,        ///< Create > Layer
+    create_sketch_layer, ///< Create > Sketch Layer
     dialog_confirm,
     dialog_cancel,
     dialog_pick, ///< `action_arg_` holds the picked file path
@@ -181,6 +186,8 @@ class editor_shell : public wish::form {
   void run(context& gs, const bound_action& a);
   void refresh_chrome(context& gs);
   void create_object(context& gs, size_t choice);
+  /// @brief Create > Layer / Sketch Layer: adds an undoable layer to the open scene.
+  void create_layer(context& gs, bool sketch);
   void remove_selection(context& gs);
   void duplicate_selection(context& gs);
   void frame_selection(context& gs);
@@ -199,6 +206,7 @@ class editor_shell : public wish::form {
   std::shared_ptr<nav_mesh_editor_window> navigation_;
   std::shared_ptr<log_window> log_;
   std::shared_ptr<tile_palette_window> tiles_;
+  std::shared_ptr<sketch_panel> sketch_;
   std::shared_ptr<tileset_editor_window> tileset_;
   std::shared_ptr<history_window> history_;
   std::map<std::string, std::string> panel_paths_;

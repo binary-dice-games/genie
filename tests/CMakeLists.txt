@@ -57,6 +57,10 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/toolchains/tests" "${CMAKE_BINARY_DIR}
 # src/navigation/tests/CMakeLists.txt).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/navigation/tests" "${CMAKE_BINARY_DIR}/src/navigation/tests")
 
+# genie_sketch (cell masks, geometry, palette) has no wish/bison dependency
+# either: wired in directly (see src/sketch/tests/CMakeLists.txt).
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/sketch/tests" "${CMAKE_BINARY_DIR}/src/sketch/tests")
+
 # Colocated with their source, like src/math/tests -- but these do need
 # genie_engine (bison classes), so they use genie_add_test (defined above).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/config/tests" "${CMAKE_BINARY_DIR}/src/config/tests")

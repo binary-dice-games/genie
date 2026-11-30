@@ -3,6 +3,7 @@
 /// @brief Registers the Scene prototype and implements scene's layer
 ///        collection and render-order cache.
 #include "src/scene/scene.hpp"
+#include "src/scene/sketch_layer.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/scene/layer.hpp"
@@ -168,6 +169,7 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
       register_key_name(key.id, readable);
   });
   loaded->reindex_objects();
+  clamp_sketch_limits(*loaded);
 
   return loaded;
 }
@@ -199,7 +201,16 @@ void register_scene() {
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Layers"),
           attr<Description>("Depth-ordered layers making up this scene."),
+          attr<Hidden>(), // structural: edited by the Hierarchy, not as a raw Inspector field
           attr<Category>("Content")});
+  proto->addField(
+      "active_sketch"_rkey,
+      field{
+          std::string{},
+          attr<DisplayName>("Active Sketch"),
+          attr<Description>("Name of the sketch layer being edited (editor state saved with the scene)."),
+          attr<Hidden>(),
+          attr<Category>("Sketch")});
   proto->addField(
       "name"_rkey,
       field{

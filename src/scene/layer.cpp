@@ -17,12 +17,15 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
 void layer::add_object(key_t name, dynamic_ptr obj) {
+  if (!accepts_objects())
+    throw std::logic_error("genie::layer: this layer kind holds no objects");
   set_collection_entry(*this, "objects"_key, name, std::move(obj));
   link_objects();
 }
@@ -252,6 +255,14 @@ dynamic vec2_result(vec2 v) {
 
 } // namespace
 
+std::string layer_display_name(const layer& lyr, bison::key_t key) {
+  std::string name = lyr.get_as<std::string>("name"_key, std::string{});
+  if (name.empty())
+    if (auto readable = lookup_registered_key_name(key.id))
+      name = *readable;
+  return name;
+}
+
 void register_layer() {
   auto proto = dynamic_ptr{"Layer"_rkey, {}};
   // Every field/method of this class and its subclasses is reachable from
@@ -274,7 +285,7 @@ void register_layer() {
           attr<DisplayName>("Name"),
           attr<Description>("Readable name of the layer's key in its scene, saved with the scene so a "
                             "reloaded scene shows (and scripts can address) the layer by name."),
-          attr<Hidden>(),
+          
           attr<Category>("Layout")});
   proto->addField(
       "order"_rkey,

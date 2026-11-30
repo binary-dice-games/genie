@@ -89,6 +89,8 @@ class hierarchy_window : public wish::form {
   ///        enough addressing to act on it without re-walking the scene.
   struct hierarchy_row {
     bool is_layer = false;
+    /// Layer rows only: a sketch layer (holds sketch elements, never objects).
+    bool is_sketch = false;
     /// Layer rows only: parallax summary shown in the label (e.g. "x0.5").
     std::string parallax;
     /// This row's own layer key if `is_layer`; otherwise the owning layer's.
@@ -155,6 +157,8 @@ class hierarchy_window : public wish::form {
   /// @brief Instantiate the `.prefab` a "GenieAsset" drop @p payload names
   ///        at the top level of the scene's first layer.
   void instantiate_dropped_prefab(context& gs, const bison::dynamic& payload);
+  /// @brief A layer row dropped on another row: reorder the layers.
+  void on_layer_dropped(context& gs, size_t target_idx, const std::string& dragged, float rel_y);
   void refresh_from_scene(context& gs);
   void collect_rows(std::vector<hierarchy_row>& rows, object& obj, bison::key_t own_key, bison::key_t layer_key,
                     std::optional<object_ref> parent_object, int depth);

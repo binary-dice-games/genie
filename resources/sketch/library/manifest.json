@@ -1,0 +1,718 @@
+{
+  "format": 1,
+  "symbols": [
+    {
+      "id": "lib:tree",
+      "file": "nature/tree.svg",
+      "name": "Tree",
+      "category": "Nature",
+      "tags": [
+        "kind:vegetation",
+        "forest"
+      ],
+      "default_size": [
+        48,
+        64
+      ],
+      "default_role": "decoration",
+      "description": "A single broadleaf tree."
+    },
+    {
+      "id": "lib:pine",
+      "file": "nature/pine.svg",
+      "name": "Pine tree",
+      "category": "Nature",
+      "tags": [
+        "kind:vegetation",
+        "forest",
+        "cold"
+      ],
+      "default_size": [
+        40,
+        64
+      ],
+      "default_role": "decoration",
+      "description": "A pine or fir tree."
+    },
+    {
+      "id": "lib:bush",
+      "file": "nature/bush.svg",
+      "name": "Bush",
+      "category": "Nature",
+      "tags": [
+        "kind:vegetation"
+      ],
+      "default_size": [
+        48,
+        40
+      ],
+      "default_role": "decoration",
+      "description": "A low bush."
+    },
+    {
+      "id": "lib:rock",
+      "file": "nature/rock.svg",
+      "name": "Rock",
+      "category": "Nature",
+      "tags": [
+        "kind:terrain",
+        "obstacle"
+      ],
+      "default_size": [
+        48,
+        40
+      ],
+      "default_role": "obstacle",
+      "description": "A boulder."
+    },
+    {
+      "id": "lib:mountain",
+      "file": "nature/mountain.svg",
+      "name": "Mountain",
+      "category": "Nature",
+      "tags": [
+        "kind:terrain",
+        "obstacle"
+      ],
+      "default_size": [
+        64,
+        48
+      ],
+      "default_role": "obstacle",
+      "description": "A mountain peak."
+    },
+    {
+      "id": "lib:grass",
+      "file": "nature/grass.svg",
+      "name": "Grass tuft",
+      "category": "Nature",
+      "tags": [
+        "kind:vegetation"
+      ],
+      "default_size": [
+        32,
+        32
+      ],
+      "default_role": "decoration",
+      "description": "A tuft of grass."
+    },
+    {
+      "id": "lib:cactus",
+      "file": "nature/cactus.svg",
+      "name": "Cactus",
+      "category": "Nature",
+      "tags": [
+        "kind:vegetation",
+        "desert"
+      ],
+      "default_size": [
+        32,
+        56
+      ],
+      "default_role": "decoration",
+      "description": "A desert cactus."
+    },
+    {
+      "id": "lib:flowers",
+      "file": "nature/flowers.svg",
+      "name": "Flower patch",
+      "category": "Nature",
+      "tags": [
+        "kind:vegetation"
+      ],
+      "default_size": [
+        48,
+        40
+      ],
+      "default_role": "decoration",
+      "description": "A patch of flowers."
+    },
+    {
+      "id": "lib:lake",
+      "file": "water/lake.svg",
+      "name": "Lake",
+      "category": "Water",
+      "tags": [
+        "kind:water",
+        "zone"
+      ],
+      "default_size": [
+        96,
+        64
+      ],
+      "default_role": "water",
+      "description": "A lake or pond: draw it as an area."
+    },
+    {
+      "id": "lib:river",
+      "file": "water/river.svg",
+      "name": "River",
+      "category": "Water",
+      "tags": [
+        "kind:water"
+      ],
+      "default_size": [
+        48,
+        96
+      ],
+      "default_role": "water",
+      "description": "A stretch of river."
+    },
+    {
+      "id": "lib:waves",
+      "file": "water/waves.svg",
+      "name": "Waves",
+      "category": "Water",
+      "tags": [
+        "kind:water"
+      ],
+      "default_size": [
+        48,
+        24
+      ],
+      "default_role": "water",
+      "description": "Water waves."
+    },
+    {
+      "id": "lib:bridge",
+      "file": "water/bridge.svg",
+      "name": "Bridge",
+      "category": "Water",
+      "tags": [
+        "kind:structure",
+        "crossing"
+      ],
+      "default_size": [
+        64,
+        32
+      ],
+      "default_role": "crossing",
+      "description": "A bridge over water."
+    },
+    {
+      "id": "lib:wall",
+      "file": "structures/wall.svg",
+      "name": "Wall segment",
+      "category": "Structures",
+      "tags": [
+        "kind:structure",
+        "obstacle"
+      ],
+      "default_size": [
+        96,
+        24
+      ],
+      "default_role": "wall",
+      "description": "A wall: solid, blocks movement."
+    },
+    {
+      "id": "lib:door",
+      "file": "structures/door.svg",
+      "name": "Door",
+      "category": "Structures",
+      "tags": [
+        "kind:structure",
+        "entrance"
+      ],
+      "default_size": [
+        32,
+        48
+      ],
+      "default_role": "door",
+      "description": "A door."
+    },
+    {
+      "id": "lib:gate",
+      "file": "structures/gate.svg",
+      "name": "Gate",
+      "category": "Structures",
+      "tags": [
+        "kind:structure",
+        "entrance"
+      ],
+      "default_size": [
+        64,
+        48
+      ],
+      "default_role": "gate",
+      "description": "A gate in a wall."
+    },
+    {
+      "id": "lib:house",
+      "file": "structures/house.svg",
+      "name": "House",
+      "category": "Structures",
+      "tags": [
+        "kind:structure",
+        "building"
+      ],
+      "default_size": [
+        56,
+        56
+      ],
+      "default_role": "building",
+      "description": "A house."
+    },
+    {
+      "id": "lib:tower",
+      "file": "structures/tower.svg",
+      "name": "Tower",
+      "category": "Structures",
+      "tags": [
+        "kind:structure",
+        "building"
+      ],
+      "default_size": [
+        40,
+        72
+      ],
+      "default_role": "building",
+      "description": "A watch tower."
+    },
+    {
+      "id": "lib:castle",
+      "file": "structures/castle.svg",
+      "name": "Castle",
+      "category": "Structures",
+      "tags": [
+        "kind:structure",
+        "building"
+      ],
+      "default_size": [
+        80,
+        64
+      ],
+      "default_role": "building",
+      "description": "A castle."
+    },
+    {
+      "id": "lib:tent",
+      "file": "structures/tent.svg",
+      "name": "Tent",
+      "category": "Structures",
+      "tags": [
+        "kind:structure",
+        "camp"
+      ],
+      "default_size": [
+        56,
+        48
+      ],
+      "default_role": "decoration",
+      "description": "A tent."
+    },
+    {
+      "id": "lib:fence",
+      "file": "structures/fence.svg",
+      "name": "Fence",
+      "category": "Structures",
+      "tags": [
+        "kind:structure",
+        "obstacle"
+      ],
+      "default_size": [
+        96,
+        32
+      ],
+      "default_role": "wall",
+      "description": "A wooden fence."
+    },
+    {
+      "id": "lib:stairs",
+      "file": "structures/stairs.svg",
+      "name": "Stairs",
+      "category": "Structures",
+      "tags": [
+        "kind:structure",
+        "transition"
+      ],
+      "default_size": [
+        48,
+        48
+      ],
+      "default_role": "transition",
+      "description": "Stairs up or down."
+    },
+    {
+      "id": "lib:ladder",
+      "file": "structures/ladder.svg",
+      "name": "Ladder",
+      "category": "Structures",
+      "tags": [
+        "kind:structure",
+        "transition"
+      ],
+      "default_size": [
+        32,
+        64
+      ],
+      "default_role": "transition",
+      "description": "A ladder."
+    },
+    {
+      "id": "lib:player_spawn",
+      "file": "gameplay/player_spawn.svg",
+      "name": "Player spawn",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "player"
+      ],
+      "default_size": [
+        40,
+        56
+      ],
+      "default_role": "spawn_point",
+      "description": "Where the player starts."
+    },
+    {
+      "id": "lib:enemy_spawn",
+      "file": "gameplay/enemy_spawn.svg",
+      "name": "Enemy spawn",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "enemy"
+      ],
+      "default_size": [
+        40,
+        56
+      ],
+      "default_role": "enemy_spawn",
+      "description": "Where an enemy appears."
+    },
+    {
+      "id": "lib:boss",
+      "file": "gameplay/boss.svg",
+      "name": "Boss",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "enemy",
+        "boss"
+      ],
+      "default_size": [
+        56,
+        56
+      ],
+      "default_role": "boss",
+      "description": "A boss encounter."
+    },
+    {
+      "id": "lib:npc",
+      "file": "gameplay/npc.svg",
+      "name": "NPC",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "character"
+      ],
+      "default_size": [
+        40,
+        56
+      ],
+      "default_role": "npc",
+      "description": "A non-player character."
+    },
+    {
+      "id": "lib:goal",
+      "file": "gameplay/goal.svg",
+      "name": "Goal flag",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "objective"
+      ],
+      "default_size": [
+        40,
+        64
+      ],
+      "default_role": "goal",
+      "description": "The level goal."
+    },
+    {
+      "id": "lib:checkpoint",
+      "file": "gameplay/checkpoint.svg",
+      "name": "Checkpoint",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "objective"
+      ],
+      "default_size": [
+        40,
+        56
+      ],
+      "default_role": "checkpoint",
+      "description": "A checkpoint."
+    },
+    {
+      "id": "lib:chest",
+      "file": "gameplay/chest.svg",
+      "name": "Chest",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "loot"
+      ],
+      "default_size": [
+        48,
+        40
+      ],
+      "default_role": "pickup",
+      "description": "A treasure chest."
+    },
+    {
+      "id": "lib:key",
+      "file": "gameplay/key.svg",
+      "name": "Key",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "pickup"
+      ],
+      "default_size": [
+        48,
+        24
+      ],
+      "default_role": "pickup",
+      "description": "A key."
+    },
+    {
+      "id": "lib:coin",
+      "file": "gameplay/coin.svg",
+      "name": "Coin",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "pickup"
+      ],
+      "default_size": [
+        28,
+        28
+      ],
+      "default_role": "pickup",
+      "description": "A coin."
+    },
+    {
+      "id": "lib:health",
+      "file": "gameplay/health.svg",
+      "name": "Health",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "pickup"
+      ],
+      "default_size": [
+        28,
+        28
+      ],
+      "default_role": "pickup",
+      "description": "A health pickup."
+    },
+    {
+      "id": "lib:trap",
+      "file": "gameplay/trap.svg",
+      "name": "Spike trap",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "hazard"
+      ],
+      "default_size": [
+        56,
+        32
+      ],
+      "default_role": "hazard",
+      "description": "Spikes that hurt."
+    },
+    {
+      "id": "lib:lever",
+      "file": "gameplay/lever.svg",
+      "name": "Lever / switch",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "mechanism"
+      ],
+      "default_size": [
+        40,
+        48
+      ],
+      "default_role": "switch",
+      "description": "A lever or switch."
+    },
+    {
+      "id": "lib:portal",
+      "file": "gameplay/portal.svg",
+      "name": "Portal",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "transition"
+      ],
+      "default_size": [
+        48,
+        64
+      ],
+      "default_role": "portal",
+      "description": "A portal to elsewhere."
+    },
+    {
+      "id": "lib:trigger",
+      "file": "gameplay/trigger.svg",
+      "name": "Trigger zone",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "zone"
+      ],
+      "default_size": [
+        64,
+        64
+      ],
+      "default_role": "trigger",
+      "description": "An invisible area that triggers something."
+    },
+    {
+      "id": "lib:waypoint",
+      "file": "gameplay/waypoint.svg",
+      "name": "Waypoint",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "path"
+      ],
+      "default_size": [
+        32,
+        40
+      ],
+      "default_role": "waypoint",
+      "description": "A waypoint on a path."
+    },
+    {
+      "id": "lib:camera_anchor",
+      "file": "gameplay/camera_anchor.svg",
+      "name": "Camera anchor",
+      "category": "Gameplay",
+      "tags": [
+        "kind:marker",
+        "camera"
+      ],
+      "default_size": [
+        48,
+        40
+      ],
+      "default_role": "camera_anchor",
+      "description": "Where the camera should sit or look."
+    },
+    {
+      "id": "lib:platform",
+      "file": "platformer/platform.svg",
+      "name": "Platform",
+      "category": "Platformer",
+      "tags": [
+        "kind:structure",
+        "platformer"
+      ],
+      "default_size": [
+        96,
+        20
+      ],
+      "default_role": "platform",
+      "description": "A static platform."
+    },
+    {
+      "id": "lib:moving_platform",
+      "file": "platformer/moving_platform.svg",
+      "name": "Moving platform",
+      "category": "Platformer",
+      "tags": [
+        "kind:structure",
+        "platformer"
+      ],
+      "default_size": [
+        96,
+        28
+      ],
+      "default_role": "platform",
+      "description": "A moving platform."
+    },
+    {
+      "id": "lib:spring",
+      "file": "platformer/spring.svg",
+      "name": "Spring",
+      "category": "Platformer",
+      "tags": [
+        "kind:structure",
+        "platformer"
+      ],
+      "default_size": [
+        32,
+        48
+      ],
+      "default_role": "spring",
+      "description": "A bounce pad."
+    },
+    {
+      "id": "lib:star",
+      "file": "marks/star.svg",
+      "name": "Star",
+      "category": "Marks",
+      "tags": [
+        "kind:mark"
+      ],
+      "default_size": [
+        32,
+        32
+      ],
+      "default_role": "",
+      "description": "A star mark for something important."
+    },
+    {
+      "id": "lib:exclamation",
+      "file": "marks/exclamation.svg",
+      "name": "Exclamation",
+      "category": "Marks",
+      "tags": [
+        "kind:mark"
+      ],
+      "default_size": [
+        24,
+        40
+      ],
+      "default_role": "",
+      "description": "Attention."
+    },
+    {
+      "id": "lib:question",
+      "file": "marks/question.svg",
+      "name": "Question",
+      "category": "Marks",
+      "tags": [
+        "kind:mark"
+      ],
+      "default_size": [
+        28,
+        40
+      ],
+      "default_role": "",
+      "description": "Needs a decision."
+    },
+    {
+      "id": "lib:badge",
+      "file": "marks/badge.svg",
+      "name": "Number badge",
+      "category": "Marks",
+      "tags": [
+        "kind:mark"
+      ],
+      "default_size": [
+        28,
+        28
+      ],
+      "default_role": "",
+      "description": "A numbered marker (write the number as text on top)."
+    }
+  ]
+}

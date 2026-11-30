@@ -9,6 +9,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/sketch_layer.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
@@ -195,6 +196,28 @@ TEST_F(EditorShellTest, DeleteRemovesTheSelectionUndoably) {
   EXPECT_NE(resolve(a_), nullptr);
 }
 
+TEST_F(EditorShellTest, DeleteRemovesASelectedLayerUndoablyAndCreateMenuAddsLayers) {
+  auto count_layers = [&] {
+    size_t n = 0;
+    ctx_->scene_manager->find("Demo"_key)->for_each_layer_ordered([&](bison::key_t, genie::layer&) { ++n; });
+    return n;
+  };
+  const size_t base = count_layers();
+  fire("menu.create.layer");
+  EXPECT_EQ(count_layers(), base + 1);
+  auto sel = ctx_->editor_manager->selected_layer();
+  ASSERT_TRUE(sel.has_value()); // the new layer is selected
+  fire("menu.create.sketch_layer");
+  EXPECT_EQ(count_layers(), base + 2);
+  EXPECT_EQ(genie::sketch_layers(*ctx_->scene_manager->find("Demo"_key)).size(), 1u);
+  ctx_->editor_manager->select_layer(sel->first, sel->second);
+  fire("menu.edit.delete");
+  EXPECT_EQ(count_layers(), base + 1);
+  EXPECT_FALSE(ctx_->editor_manager->selected_layer().has_value());
+  fire("menu.edit.undo");
+  EXPECT_EQ(count_layers(), base + 2);
+}
+
 // ── Tools, view toggles, panels ──────────────────────────────────────────────
 
 TEST_F(EditorShellTest, ToolButtonsAndShortcutItemsDriveTheTransformTool) {
@@ -279,7 +302,7 @@ TEST_F(EditorShellTest, HistoryPanelIsDockedWithTheInspector) {
       }
     }
   EXPECT_TRUE(same_area);
-  EXPECT_EQ(genie::kEditorDockLayoutVersion, 6);
+  EXPECT_EQ(genie::kEditorDockLayoutVersion, 7); // bumped when the Sketch tab joined the dock
 }
 
 TEST_F(EditorShellTest, WindowMenuTogglesHistory) {

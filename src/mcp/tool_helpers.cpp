@@ -2,6 +2,7 @@
 /// @file tool_helpers.cpp
 /// @brief Implementation of the MCP tool helpers.
 #include "src/mcp/tool_helpers.hpp"
+#include "src/scene/sketch_layer.hpp"
 
 #include "src/editor/editor_manager.hpp"
 #include "src/mcp/field_json.hpp"
@@ -63,10 +64,16 @@ scene_handle resolve_scene(tool_context& tc, const json& args) {
   return first;
 }
 
+void require_not_sketch(const layer& lyr) {
+  if (dynamic_cast<const sketch_layer*>(&lyr))
+    throw tool_error("protected", "sketch layers are written by the user only",
+        "build on a game layer; read the sketch with get_sketch");
+}
+
 std::optional<key_t> find_layer_key(scene& sc, const std::string& name) {
   std::optional<key_t> found;
-  sc.for_each_layer_ordered([&](key_t k, layer&) {
-    if (!found && (key_name(k) == name || k == key_t{name}))
+  sc.for_each_layer_ordered([&](key_t k, layer& l) {
+    if (!found && (layer_display_name(l, k) == name || key_name(k) == name || k == key_t{name}))
       found = k;
   });
   return found;

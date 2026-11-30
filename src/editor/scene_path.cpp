@@ -2,6 +2,7 @@
 /// @file scene_path.cpp
 /// @brief Implementation of resolve_object()/resolve_layer().
 #include "src/editor/scene_path.hpp"
+#include "src/scene/sketch_layer.hpp"
 
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -78,6 +79,10 @@ std::optional<object_location> locate_object(context& ctx, const object_ref& ref
       find_in_children(lyr, ref.scene_name, ref.object_id, std::nullopt, layer_key, out, "objects"_key);
   });
   return out;
+}
+
+bool is_sketch_layer(context& ctx, key_t scene_name, key_t layer_key) {
+  return dynamic_cast<sketch_layer*>(resolve_layer(ctx, scene_name, layer_key)) != nullptr;
 }
 
 bool is_layer_locked(context& ctx, key_t scene_name, key_t layer_key) {
