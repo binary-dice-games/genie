@@ -8,7 +8,9 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <utility>
+#include <vector>
 
 #ifdef WISH_IMGUI_ENABLED
 
@@ -100,6 +102,36 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const bdg::wish::ui_element& n
  */
 void render_viewport_deferred(
     bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
+
+/// @brief How `render_scene_offscreen()` frames the scene.
+struct offscreen_view {
+  /// Use the scene's highest-priority enabled `CameraComponent` (as the game
+  /// view does); falls back to @ref center / @ref zoom if the scene has none.
+  bool use_scene_camera = false;
+  float center_x = 0.0f; ///< World-space camera center.
+  float center_y = 0.0f;
+  float zoom = 1.0f;
+};
+
+/**
+ * @brief Renders the loaded scene named @p scene_name into an offscreen
+ *        @p size x @p size target through the normal deferred pipeline
+ *        (geometry + lighting passes, no overlays/gizmos) and reads it back.
+ *
+ * Nothing is drawn to the window and no `Viewport` widget is involved. Must be
+ * called on the render thread inside a frame (between `begin_frame()` and
+ * `end_frame()`, e.g. from `update_session()`), with the session lock held.
+ * A scene with no lights is lit by a white ambient light so unlit content
+ * shows. Assets still decoding render as if absent: callers wait until
+ * `asset_manager::loading_count()` is 0 and render again.
+ *
+ * @param[out] rgba  `size * size * 4` bytes, top row first, transparent where
+ *                   nothing was drawn.
+ * @return `false` if the renderer is not a `deferred_capable_renderer`, the
+ *         scene is not loaded, or the readback failed.
+ */
+bool render_scene_offscreen(bdg::wish::imgui_renderer& r, const bdg::wish::context& s,
+    const std::string& scene_name, int size, const offscreen_view& view, std::vector<uint8_t>& rgba);
 
 /**
  * @brief Renders a `CurveEditor` node (milestone (g),

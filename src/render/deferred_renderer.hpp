@@ -156,6 +156,26 @@ class deferred_capable_renderer {
   ///        needs a second texture-id type.
   virtual ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) = 0;
 
+  /**
+   * @brief Reads color attachment @p color_index of a prior `begin_gpu_pass()`
+   *        back to the CPU (offscreen rendering, e.g. asset thumbnails).
+   *
+   * Must be called after the pass has ended (`end_gpu_pass()`) and before the
+   * frame is presented, on the render thread. Blocks until the GPU finishes,
+   * so callers budget it (one small readback per frame). Does not touch the
+   * window's swapchain.
+   *
+   * @param[out] rgba  Tightly packed RGBA8, `width * height * 4` bytes, top
+   *                   row first (the same orientation `ImGui::Image` shows).
+   * @return `false` (with @p rgba empty) if unsupported or the readback failed.
+   */
+  virtual bool read_gpu_target(gpu_target_group targets, int color_index, std::vector<uint8_t>& rgba) {
+    (void)targets;
+    (void)color_index;
+    rgba.clear();
+    return false;
+  }
+
   /// @brief Returns a cached 1x1 solid-color texture for color
   ///        @p r/@p g/@p b/@p a (each 0-255), creating it on first request.
   ///        Used for the geometry pass's placeholder normal texture when an

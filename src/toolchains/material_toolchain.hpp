@@ -31,6 +31,9 @@ class material_toolchain : public toolchain {
       const toolchain_input& input,
       std::vector<std::filesystem::path>& outputs,
       std::string& error) const override;
+
+  /// Renders the material's color as a swatch (checkerboard behind alpha).
+  bool make_thumbnail(const toolchain_input& input, thumbnail_image& out) const override;
 };
 
 /// @brief Registers a `material_toolchain` under `"material"` into

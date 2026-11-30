@@ -2,7 +2,9 @@
 /// @file material_toolchain.cpp
 #include "src/toolchains/material_toolchain.hpp"
 #include "src/toolchains/json_write.hpp"
+#include "src/toolchains/thumbnail.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -114,6 +116,36 @@ bool material_toolchain::process(
     return false;
   }
   outputs.push_back(out);
+  return true;
+}
+
+bool material_toolchain::make_thumbnail(const toolchain_input& input, thumbnail_image& out) const {
+  auto source_it = input.sources.find("material");
+  if (source_it == input.sources.end())
+    return false;
+  std::ifstream file(source_it->second);
+  std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  dynamic_ptr parsed;
+  try {
+    parsed = extensions::from_json(text);
+  } catch (const std::exception&) {
+    return false;
+  }
+  if (!parsed)
+    return false;
+
+  // Same two array shapes process() accepts; anything else (already rejected
+  // by process()) falls back to white.
+  float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+  if (const auto* f = parsed->findField<std::vector<float>>("color"_key)) {
+    if (f->size() == 4)
+      std::copy(f->begin(), f->end(), color);
+  } else if (const auto* fi = parsed->findField<std::vector<int32_t>>("color"_key)) {
+    if (fi->size() == 4)
+      for (size_t i = 0; i < 4; ++i)
+        color[i] = static_cast<float>((*fi)[i]);
+  }
+  render_color_thumbnail(color, out);
   return true;
 }
 

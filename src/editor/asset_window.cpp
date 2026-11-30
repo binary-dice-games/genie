@@ -9,11 +9,13 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/editor_ui_util.hpp"
 #include "src/editor/prefab_commands.hpp"
+#include "src/imgui/thumbnail_generator.hpp"
 #include "src/scene/scene.hpp"
 
 #include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/toolchains/asset_meta.hpp"
+#include "src/events/event_manager.hpp"
 
 #include "src/rmi/shared/ids.hpp"
 
@@ -277,7 +279,16 @@ void asset_window::on_init() {
 
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
 
-  refresh_from_disk(static_cast<context&>(sess()));
+  auto& init_gs = static_cast<context&>(sess());
+  if (init_gs.event_manager) {
+    thumbnails_sub_ = init_gs.event_manager->subscribe("on_asset_thumbnails_ready"_key, [this](const event&) {
+      auto sess_lock = wish::context_wlock{*sync_ctx_};
+      dispatch_scope scope{*sess_lock};
+      refresh_from_disk(static_cast<context&>(*sess_lock));
+    });
+  }
+
+  refresh_from_disk(init_gs);
 }
 
 // ── Disk scan -> tile grid ───────────────────────────────────────────────────
@@ -403,6 +414,12 @@ void asset_window::refresh_from_disk(context& gs) {
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))
         entry.thumbnail_src = sidecar;
+      bool video_thumbs = false;
+#ifdef GENIE_VIDEO_ENABLED
+      video_thumbs = ext == "mp4" || ext == "webm" || ext == "mkv" || ext == "avi";
+#endif
+      if (ext == "scene" || ext == "prefab" || ext == "mat" || ext == "ttf" || ext == "otf" || video_thumbs)
+        request_thumbnail(gs, rel_path);
       // No assignable asset kind for a non-image file this iteration --
       // entry.drag_class stays empty (see the class doc comment).
     }
@@ -454,6 +471,45 @@ std::string asset_window::folder_of(const std::string& relative_path) {
     return relative_path.substr(0, hash); // atlas image: the atlas is its folder
   auto slash = relative_path.rfind('/');
   return slash == std::string::npos ? std::string{} : relative_path.substr(0, slash);
+}
+
+namespace {
+
+/// @brief Whether @p rel_path's thumbnail may be rendered by the editor: not
+///        when its `.meta` sets `"thumbnail": false`, nor when the user made
+///        one by hand (`<meta stem>.thumbnail.png` beside the `.meta`, which
+///        the asset processor installs and must not be overwritten).
+bool thumbnail_wanted(context& gs, const std::string& rel_path) {
+  namespace fs = std::filesystem;
+  if (!gs.asset_manager || gs.asset_manager->source_dir().empty())
+    return true; // no source tree: nothing opts out
+  auto slash = rel_path.rfind('/');
+  const std::string dir = slash == std::string::npos ? std::string{} : rel_path.substr(0, slash + 1);
+  const std::string name = rel_path.substr(slash == std::string::npos ? 0 : slash + 1);
+  const fs::path stem = fs::path(gs.asset_manager->source_dir()) / (dir + name.substr(0, name.rfind('.')));
+  std::error_code ec;
+  if (fs::exists(fs::path(stem.string() + ".thumbnail.png"), ec))
+    return false;
+  std::string error;
+  auto meta = toolchains::parse_asset_meta(fs::path(stem.string() + ".meta"), error);
+  return !meta || meta->thumbnail;
+}
+
+} // namespace
+
+void asset_window::request_thumbnail(context& gs, const std::string& rel_path) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  const fs::path file = gs.resource_dir / rel_path;
+  const fs::path sidecar = gs.resource_dir / (rel_path + kThumbnailSuffix);
+  if (fs::exists(sidecar, ec) && fs::last_write_time(sidecar, ec) >= fs::last_write_time(file, ec))
+    return; // up to date
+  if (!thumbnail_wanted(gs, rel_path))
+    return;
+  if (!gs.thumbnails)
+    gs.thumbnails = std::make_shared<thumbnail_generator>();
+  gs.thumbnails->request(rel_path);
+  gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release); // wake the render loop to pump it
 }
 
 std::filesystem::path asset_source_location(context& gs, const std::string& relative_path, const std::string& folder_rel) {
@@ -661,6 +717,20 @@ bool asset_window::rebuild_running() const {
 }
 
 asset_window::~asset_window() {
+  if (sync_ctx_) {
+    auto unsubscribe = [&](const context& gs) {
+      if (gs.event_manager)
+        gs.event_manager->unsubscribe(thumbnails_sub_);
+    };
+    // Same rule as hierarchy_window's destructor: it may run with the session
+    // lock already held (disconnect cleanup).
+    if (wish::detail::current_context) {
+      unsubscribe(static_cast<const context&>(*wish::detail::current_context));
+    } else {
+      auto sess_lock = wish::context_rlock{*sync_ctx_};
+      unsubscribe(static_cast<const context&>(*sess_lock));
+    }
+  }
   // The detached worker may outlive the window: cut its pointer back first.
   if (job_) {
     std::lock_guard<std::mutex> lock(job_->mtx);

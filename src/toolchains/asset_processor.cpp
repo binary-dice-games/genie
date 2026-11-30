@@ -5,6 +5,7 @@
 #include "src/toolchains/asset_meta.hpp"
 #include "src/toolchains/json_write.hpp"
 #include "src/toolchains/thread_pool.hpp"
+#include "src/toolchains/thumbnail.hpp"
 
 #include "src/bison/bison_sync.hpp"
 
@@ -279,6 +280,16 @@ std::vector<asset_process_result> asset_processor::run() {
       continue;
     }
 
+    // A hand-made thumbnail beside the .meta is a tracked input too, so
+    // adding/editing/removing it rebakes the asset's sidecar.
+    std::filesystem::path manual_thumbnail =
+        meta_path.parent_path() / (meta_path.stem().string() + ".thumbnail.png");
+    std::error_code thumb_ec;
+    if (!std::filesystem::is_regular_file(manual_thumbnail, thumb_ec))
+      manual_thumbnail.clear();
+    else
+      signature_files.push_back(manual_thumbnail);
+
     std::string signature;
     try {
       signature = compute_signature(signature_files);
@@ -332,12 +343,33 @@ std::vector<asset_process_result> asset_processor::run() {
                   resolved_sources,
                   asset_output_dir,
                   tc,
+                  manual_thumbnail,
                   signature]() {
       toolchain_input input{
-          meta.output_name, meta.raw, resolved_sources, asset_output_dir};
+          meta.output_name, meta.raw, resolved_sources, asset_output_dir, meta.thumbnail};
       std::vector<std::filesystem::path> outputs;
       std::string error;
       bool ok = tc->process(input, outputs, error);
+
+      // Thumbnail sidecar next to the primary output: a hand-made one wins,
+      // else the toolchain's own render when "thumbnail" is true. Failing to
+      // produce one never fails the bake (the panel falls back to its icon).
+      if (ok && !outputs.empty() && tc->supports_thumbnail()) {
+        const auto sidecar = thumbnail_sidecar_path(outputs.front());
+        std::error_code ec;
+        bool written = false;
+        if (!manual_thumbnail.empty()) {
+          written = std::filesystem::copy_file(
+              manual_thumbnail, sidecar, std::filesystem::copy_options::overwrite_existing, ec);
+        } else if (input.thumbnail) {
+          thumbnail_image image;
+          written = tc->make_thumbnail(input, image) && write_thumbnail_png(sidecar, image);
+        }
+        if (written)
+          outputs.push_back(sidecar);
+        else
+          std::filesystem::remove(sidecar, ec); // stale sidecar of an earlier bake
+      }
 
       results[i].processed = true;
       results[i].success = ok;

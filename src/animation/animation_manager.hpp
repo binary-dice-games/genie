@@ -134,6 +134,7 @@ class animation_manager : public bison::dynamic {
     float elapsed = 0.0f;
     bool finished = false;
     std::string current_frame_name;
+    const scene* owner = nullptr; // Scene that last stepped this track (eviction is per scene).
   };
 
   event_manager_ptr events_;

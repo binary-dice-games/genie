@@ -57,6 +57,12 @@ struct asset_meta {
   /// `.meta` file's own stem when the file doesn't set `"output_name"`.
   std::string output_name;
 
+  /// `"thumbnail"` (bool, default true): whether the toolchain should
+  /// auto-generate a `<output>.thumbnail.png` preview for the asset panel.
+  /// A hand-made `<meta stem>.thumbnail.png` next to the `.meta` is used
+  /// regardless of this flag.
+  bool thumbnail = true;
+
   /// The full parsed document, for toolchain-specific fields beyond the
   /// generic ones above (e.g. the shader toolchain's `"shader_params"`/
   /// `"shader_textures"`).

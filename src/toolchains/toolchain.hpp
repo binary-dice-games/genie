@@ -43,6 +43,19 @@ struct toolchain_input {
   /// (created by `asset_processor` before dispatch) -- `process()` does not
   /// need to create it itself.
   std::filesystem::path output_dir;
+
+  /// The `.meta`'s `"thumbnail"` flag (default true). Only consulted by
+  /// `asset_processor`, which decides whether to call
+  /// `toolchain::make_thumbnail()`.
+  bool thumbnail = true;
+};
+
+/// @brief An RGBA8 preview image (row-major, top-left origin) a toolchain
+///        returns from `toolchain::make_thumbnail()`.
+struct thumbnail_image {
+  int width = 0;
+  int height = 0;
+  std::vector<unsigned char> rgba; ///< width * height * 4 bytes.
 };
 
 /**
@@ -79,6 +92,30 @@ class toolchain {
       const toolchain_input& input,
       std::vector<std::filesystem::path>& outputs,
       std::string& error) const = 0;
+
+  /// @brief Whether baked assets of this toolchain get a
+  ///        `<primary output>.thumbnail.png` sidecar (generated or
+  ///        hand-made). The atlas overrides this to false: its per-image
+  ///        crops are its thumbnails.
+  virtual bool supports_thumbnail() const {
+    return true;
+  }
+
+  /**
+   * @brief Render a preview of the asset described by @p input, called after
+   *        a successful `process()` when the `.meta`'s `"thumbnail"` is true
+   *        and no hand-made thumbnail exists. Same thread-safety rules as
+   *        `process()`.
+   * @param input  The same input `process()` got.
+   * @param out    Filled with the preview on success.
+   * @return `false` if this toolchain cannot render one (the default) or
+   *         rendering failed -- never an error for the bake itself.
+   */
+  virtual bool make_thumbnail(const toolchain_input& input, thumbnail_image& out) const {
+    (void)input;
+    (void)out;
+    return false;
+  }
 };
 
 /// @brief Convenience alias, mirroring `asset_ptr`/`toolchain_ptr`-style

@@ -1,0 +1,344 @@
+// MIT License © 2026 Binary Dice Games
+/// @file thumbnail_generator.cpp
+#include "src/imgui/thumbnail_generator.hpp"
+
+#ifdef WISH_IMGUI_ENABLED
+
+#include "src/assets/asset_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/imgui/genie_ui_renderer.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/render/png_encode.hpp"
+#include "src/scene/camera_component.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/material_component.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/toolchains/thumbnail.hpp"
+#ifdef GENIE_VIDEO_ENABLED
+#include "src/video/video_manager.hpp"
+#endif
+#include "src/scene/mesh_component.hpp"
+#include "src/scene/prefab_codec.hpp"
+#include "src/scene/scene.hpp"
+#include "src/scene/sort_order.hpp"
+#include "src/server/genie_context.hpp"
+#include "src/server/prefab_manager.hpp"
+#include "src/server/scene_manager.hpp"
+
+#include "src/rmi/shared/ids.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+constexpr int kThumbnailSize = 128;
+constexpr int kMaxFramesPerJob = 240; ///< gives up waiting for asset loads
+const key_t kScratchScene{"__thumbnail_scene"};
+
+bool has_suffix(const std::string& s, const std::string& suffix) {
+  return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+/// @brief World-space bounds of everything drawable (mesh cells; other cell
+///        kinds contribute their object's origin). Empty if nothing is.
+bool scene_bounds(scene& sc, rect& out) {
+  constexpr float inf = std::numeric_limits<float>::infinity();
+  rect b{{inf, inf}, {-inf, -inf}};
+  auto grow = [&](vec2 p) {
+    b.min.x = std::min(b.min.x, p.x);
+    b.min.y = std::min(b.min.y, p.y);
+    b.max.x = std::max(b.max.x, p.x);
+    b.max.y = std::max(b.max.y, p.y);
+  };
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    for (const mesh_cell_ref& cell : lyr.query(rect{{-1e7f, -1e7f}, {1e7f, 1e7f}})) {
+      if (!cell.obj)
+        continue;
+      const transform2d world = cell.obj->world_transform();
+      auto* mesh = dynamic_cast<mesh_component*>(cell.obj->find_component("MeshComponent"_key));
+      if (cell.cell_index >= kTilemapCell || !mesh) {
+        grow(world.apply({0.0f, 0.0f}));
+        continue;
+      }
+      const rect local = mesh->local_cell_rect(cell.cell_index);
+      grow(world.apply({local.min.x, local.min.y}));
+      grow(world.apply({local.max.x, local.min.y}));
+      grow(world.apply({local.max.x, local.max.y}));
+      grow(world.apply({local.min.x, local.max.y}));
+    }
+  });
+  if (b.min.x > b.max.x)
+    return false;
+  out = b;
+  return true;
+}
+
+bool has_enabled_camera(scene& sc) {
+  bool found = false;
+  sc.for_each_component<camera_component>(
+      "CameraComponent"_key, [&](layer&, object&, camera_component& cam) { found = found || cam.enabled(); });
+  return found;
+}
+
+bool any_visible_pixel(const std::vector<uint8_t>& rgba) {
+  for (size_t i = 3; i < rgba.size(); i += 4)
+    if (rgba[i] != 0)
+      return true;
+  return false;
+}
+
+
+} // namespace
+
+thumbnail_generator::write_result thumbnail_generator::write_png_atomically(
+    const std::string& path, const std::filesystem::path& target, const std::vector<uint8_t>& rgba) {
+  write_result result{path, false};
+  auto png = encode_png_rgba(rgba.data(), kThumbnailSize, kThumbnailSize, kThumbnailSize * 4);
+  if (png.empty())
+    return result;
+  auto tmp = target;
+  tmp += ".tmp";
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    if (!out)
+      return result;
+  }
+  std::error_code ec;
+  std::filesystem::rename(tmp, target, ec);
+  result.ok = !ec;
+  return result;
+}
+
+bool thumbnail_generator::is_direct(const std::string& path) {
+  return has_suffix(path, ".ttf") || has_suffix(path, ".otf") || has_suffix(path, ".mp4") ||
+      has_suffix(path, ".webm") || has_suffix(path, ".mkv") || has_suffix(path, ".avi");
+}
+
+void thumbnail_generator::request(const std::string& path) {
+  if (!known_.insert(path).second)
+    return;
+  (is_direct(path) ? direct_queue_ : queue_).push_back(path);
+}
+
+void thumbnail_generator::start_direct(context& gs, const std::string& path) {
+  // Fonts and video need no GPU: render/decode and write on a worker thread.
+  const std::filesystem::path source = gs.resource_dir / path;
+  const std::filesystem::path target = gs.resource_dir / (path + ".thumbnail.png");
+  writers_.push_back(std::async(std::launch::async, [path, source, target]() -> write_result {
+    write_result result{path, false};
+    std::vector<uint8_t> rgba;
+    if (has_suffix(path, ".ttf") || has_suffix(path, ".otf")) {
+      toolchains::thumbnail_image image;
+      if (!toolchains::render_text_thumbnail(source, "Abc", image))
+        return result;
+      rgba = std::move(image.rgba);
+    } else {
+#ifdef GENIE_VIDEO_ENABLED
+      if (!decode_video_thumbnail(source, kThumbnailSize, rgba))
+        return result;
+#else
+      return result;
+#endif
+    }
+    return write_png_atomically(path, target, rgba);
+  }));
+}
+
+void thumbnail_generator::forget(const std::string& path) {
+  known_.erase(path);
+}
+
+std::vector<std::string> thumbnail_generator::take_finished() {
+  return std::exchange(finished_, {});
+}
+
+bool thumbnail_generator::busy() const {
+  return !queue_.empty() || !direct_queue_.empty() || current_ || !writers_.empty();
+}
+
+bool thumbnail_generator::start(context& gs, const std::string& path) {
+  std::shared_ptr<scene> sc;
+  if (has_suffix(path, ".scene")) {
+    sc = scene::load(path, gs.resource_dir);
+  } else if (has_suffix(path, ".prefab")) {
+    if (!gs.prefab_manager)
+      throw std::runtime_error("no prefab manager");
+    auto expanded = gs.prefab_manager->expand(path);
+    for_each_subtree_object(*expanded.root, [](object& o) { o["id"_key] = rmi::shared::generate_id(); });
+    sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
+    auto lyr = dynamic::create_instance("genie"_key, "Layer"_key);
+    register_key_name(hash("Prefab"), "Prefab");
+    sc->add_layer(key_t{"Prefab"}, lyr);
+    const std::string root_name = expanded.root->get_as<std::string>("name"_key);
+    static_cast<layer*>(lyr.get())
+        ->add_object(key_t{root_name.empty() ? std::string{"Root"} : root_name},
+            dynamic_ptr{std::static_pointer_cast<dynamic>(expanded.root)});
+  } else if (has_suffix(path, ".mat")) {
+    // A unit quad wearing the material, so its image/atlas/shader/tint show.
+    auto obj = dynamic::instantiate<object>("genie"_key, "Object"_key);
+    obj->set_component("PoseComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(
+            dynamic::instantiate<pose_component>("genie"_key, "PoseComponent"_key))});
+    auto mesh = dynamic::instantiate<mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 10.0f;
+    (*mesh)["height"_key] = 10.0f;
+    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    auto matc = dynamic::instantiate<material_component>("genie"_key, "MaterialComponent"_key);
+    matc->set_material_name(path);
+    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+    auto lyr = dynamic::instantiate<layer>("genie"_key, "Layer"_key);
+    lyr->add_object(key_t{"Material"}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
+    sc->add_layer(key_t{"Material"}, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  } else {
+    throw std::runtime_error("not a scene, prefab or material");
+  }
+  if (!sc)
+    throw std::runtime_error("could not load");
+  current_ = std::make_unique<job>();
+  current_->path = path;
+  current_->scene_ptr = std::move(sc);
+  return true;
+}
+
+void thumbnail_generator::finish(context& gs, bool ok, std::vector<uint8_t> rgba) {
+  const std::string path = current_->path;
+  current_.reset();
+  if (!ok || !any_visible_pixel(rgba)) {
+    log_warning(kLogAssets, "thumbnail: nothing to draw for " + path);
+    return;
+  }
+  const std::filesystem::path target = gs.resource_dir / (path + ".thumbnail.png");
+  writers_.push_back(std::async(std::launch::async, [path, target, rgba = std::move(rgba)]() -> write_result {
+    return write_png_atomically(path, target, rgba);
+  }));
+}
+
+void thumbnail_generator::pump(wish::imgui_renderer& r, context& gs) {
+  // Never let an exception reach the render loop (it would terminate the app).
+  try {
+    step(r, gs);
+  } catch (const std::exception& e) {
+    log_warning(kLogAssets, std::string("thumbnail: ") + e.what());
+    current_.reset();
+  } catch (...) {
+    log_warning(kLogAssets, "thumbnail: unknown error");
+    current_.reset();
+  }
+}
+
+void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
+  resource_dir_ = gs.resource_dir.string();
+  // The render loop only draws frames while something is dirty: keep it going
+  // for as long as there is work (renders, texture loads, file writes).
+  if (busy())
+    gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+
+  bool wrote = false;
+  for (auto it = writers_.begin(); it != writers_.end();) {
+    if (it->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+      ++it;
+      continue;
+    }
+    write_result result = it->get();
+    if (result.ok) {
+      finished_.push_back(result.path);
+      known_.erase(result.path); // a later edit makes the sidecar stale: allow a new request
+      wrote = true;
+    } else
+      log_warning(kLogAssets, "thumbnail: could not write the preview of " + result.path);
+    it = writers_.erase(it);
+  }
+
+  if (wrote && gs.event_manager)
+    gs.event_manager->send("on_asset_thumbnails_ready"_key, key_t{0U}, nullptr);
+
+  if (!direct_queue_.empty() && writers_.size() < 2) {
+    const std::string path = direct_queue_.front();
+    direct_queue_.pop_front();
+    start_direct(gs, path);
+  }
+
+  if (!gs.scene_manager)
+    return;
+  if (!current_) {
+    if (queue_.empty())
+      return;
+    const std::string path = queue_.front();
+    queue_.pop_front();
+    try {
+      start(gs, path);
+    } catch (const std::exception& e) {
+      log_warning(kLogAssets, "thumbnail: " + path + ": " + e.what());
+      return;
+    }
+  }
+
+  job& j = *current_;
+  ++j.frames;
+
+  // The scratch scene is registered only around the render so no per-frame
+  // manager ever ticks it.
+  scene& sc = *j.scene_ptr;
+  rect bounds{};
+  const bool bounded = scene_bounds(sc, bounds);
+  const bool camera = has_enabled_camera(sc);
+  if (!bounded && !camera) {
+    // Meshes can size themselves from an image that is still decoding: retry.
+    if (j.frames >= kMaxFramesPerJob) {
+      log_warning(kLogAssets, "thumbnail: nothing to draw for " + j.path);
+      current_.reset();
+    }
+    return;
+  }
+  offscreen_view view;
+  view.use_scene_camera = camera;
+  if (bounded) {
+    const float extent = std::max({bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y, 1e-3f});
+    view.center_x = (bounds.min.x + bounds.max.x) * 0.5f;
+    view.center_y = (bounds.min.y + bounds.max.y) * 0.5f;
+    view.zoom = std::clamp(static_cast<float>(kThumbnailSize) * 0.85f / extent, 0.001f, 64.0f);
+  }
+
+  // One animation tick picks each animated mesh's frame (no manager ticks the
+  // scratch scene otherwise); harmless for scenes without any.
+  if (gs.animation_manager)
+    gs.animation_manager->tick(sc);
+
+  const bool idle_before = !gs.asset_manager || gs.asset_manager->loading_count() == 0;
+  gs.scene_manager->add(kScratchScene, j.scene_ptr);
+  std::vector<uint8_t> rgba;
+  bool rendered = false;
+  try {
+    rendered = render_scene_offscreen(r, gs, "__thumbnail_scene", kThumbnailSize, view, rgba);
+  } catch (const std::exception& e) {
+    log_warning(kLogAssets, std::string("thumbnail: render failed: ") + e.what());
+  }
+  gs.scene_manager->unload(kScratchScene);
+  ++j.renders;
+
+  if (!rendered) {
+    log_warning(kLogAssets, "thumbnail: offscreen rendering is unavailable for " + j.path);
+    current_.reset();
+    return;
+  }
+  const bool idle_after = !gs.asset_manager || gs.asset_manager->loading_count() == 0;
+  // Final once an earlier render has already requested every asset and
+  // nothing was loading before or after this one (or we ran out of patience).
+  if ((idle_before && idle_after && j.renders >= 2) || j.frames >= kMaxFramesPerJob)
+    finish(gs, true, std::move(rgba));
+}
+
+} // namespace bdg::genie
+
+#endif // WISH_IMGUI_ENABLED

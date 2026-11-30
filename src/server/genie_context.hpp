@@ -31,6 +31,8 @@
 
 namespace bdg::genie {
 
+class thumbnail_generator;
+
 /**
  * @brief Holds genie's session-scoped singleton services, on top of
  * everything `wish::context` already provides.
@@ -154,6 +156,11 @@ class context : public wish::context {
   std::function<void()> on_quit_requested;
   /// Prefabs (spec/24_prefabs): instantiate, sync, apply, revert.
   prefab_manager_ptr prefab_manager;
+
+  /// Renders scene/prefab thumbnails for the asset panel on demand; created by
+  /// the first `asset_window` that asks (spec/13_asset_toolchains/DESIGN.md
+  /// "Thumbnails"). Null in a game with no editor.
+  std::shared_ptr<thumbnail_generator> thumbnails;
 
   /// @brief Whether the per-frame simulation (input, coroutines, animation,
   ///        particles, video, physics, navigation) advances -- editor play

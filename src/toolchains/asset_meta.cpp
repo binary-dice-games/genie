@@ -89,6 +89,15 @@ std::optional<asset_meta> parse_asset_meta(
   if (meta.output_name.empty())
     meta.output_name = meta_path.stem().string();
 
+  if (raw->findField("thumbnail"_key)) {
+    const auto* f = raw->findField<bool>("thumbnail"_key);
+    if (!f) {
+      error = meta_path.string() + ": \"thumbnail\" must be true or false";
+      return std::nullopt;
+    }
+    meta.thumbnail = *f;
+  }
+
   meta.raw = raw;
   return meta;
 }

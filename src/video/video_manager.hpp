@@ -181,6 +181,15 @@ class video_manager : public bison::dynamic {
 };
 
 /**
+ * @brief Decodes the first video frame of @p path into a @p size x @p size
+ *        RGBA square (aspect preserved, centered, transparent bars). Runs on
+ *        the calling thread, no audio, no session state: safe on a worker.
+ * @param[out] rgba  `size * size * 4` bytes, top row first.
+ * @return `false` if the file cannot be opened/decoded.
+ */
+bool decode_video_thumbnail(const std::filesystem::path& path, int size, std::vector<std::uint8_t>& rgba);
+
+/**
  * @brief Register `"__GenieVideoManager"` in the `"genie"` bison namespace.
  *
  * Safe to call more than once (see `register_asset()`).

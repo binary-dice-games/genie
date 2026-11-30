@@ -323,3 +323,29 @@ TEST_F(AnimationManagerTest, TwoScenesTickIndependentlyNotSharingOneWallClockCur
   anim_mgr->tick(*scene_a);
   EXPECT_GE(anim_mgr->debug_current_frame_index(id_a), 1);
 }
+
+TEST_F(AnimationManagerTest, SteppingAnotherSceneKeepsThisScenesTracks) {
+  auto [sc_a, lyr_a] = make_scene();
+  auto a = genie::object::create("A");
+  add_anim(*a, "attack");
+  lyr_a->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(a)});
+  auto [sc_b, lyr_b] = make_scene();
+  auto b = genie::object::create("B");
+  add_anim(*b, "attack");
+  lyr_b->add_object("B"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(b)});
+  wait_for_atlas_loaded();
+
+  const auto id_a = a->get_as<bdg::bison::key_t>("id"_key);
+  anim_mgr->debug_step(*sc_a, 0.0f);
+  ASSERT_EQ(anim_mgr->current_frame_image_name(id_a), "enemy_attack_01");
+  anim_mgr->debug_step(*sc_b, 0.0f); // e.g. the editor's offscreen thumbnail scene
+  EXPECT_EQ(anim_mgr->current_frame_image_name(id_a), "enemy_attack_01");
+
+  // A removed object is still evicted from its own scene's tracks.
+  const auto id_b = b->get_as<bdg::bison::key_t>("id"_key);
+  ASSERT_EQ(anim_mgr->current_frame_image_name(id_b), "enemy_attack_01");
+  lyr_b->remove_subtree(*b);
+  (*lyr_b->findField<dynamic_ptr>("objects"_key))->erase("B"_key);
+  anim_mgr->debug_step(*sc_b, 0.0f);
+  EXPECT_EQ(anim_mgr->current_frame_image_name(id_b), "");
+}

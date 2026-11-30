@@ -127,14 +127,18 @@ void animation_manager::step_scene(scene& sc, float dt) {
         key_t id = obj.id();
         seen_ids.insert(id);
         advance(id, obj, anim, dt);
+        if (auto t = tracks_.find(id); t != tracks_.end())
+          t->second.owner = &sc;
       });
 
   // Evict anything tracked from a previous tick that this tick's fresh walk
   // didn't visit (object removed from the scene, or its
   // AnimatedMeshComponent detached) -- mirrors audio_manager::tick()'s
-  // identical self-healing eviction.
+  // identical self-healing eviction. Only this scene's own tracks: another
+  // loaded scene's (or the editor's offscreen thumbnail scene's) tick must not
+  // wipe them.
   for (auto it = tracks_.begin(); it != tracks_.end();) {
-    if (!seen_ids.count(it->first))
+    if (it->second.owner == &sc && !seen_ids.count(it->first))
       it = tracks_.erase(it);
     else
       ++it;

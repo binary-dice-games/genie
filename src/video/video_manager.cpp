@@ -772,4 +772,65 @@ void register_video_manager() {
   dynamic::addClass("genie"_key, std::move(proto));
 }
 
+bool decode_video_thumbnail(const std::filesystem::path& path, int size, std::vector<std::uint8_t>& rgba) {
+  rgba.clear();
+  AVFormatContext* fmt_ctx = nullptr;
+  if (avformat_open_input(&fmt_ctx, path.string().c_str(), nullptr, nullptr) != 0)
+    return false;
+  if (avformat_find_stream_info(fmt_ctx, nullptr) < 0) {
+    avformat_close_input(&fmt_ctx);
+    return false;
+  }
+  open_codec_result video = open_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO);
+  if (video.stream_index < 0) {
+    avformat_close_input(&fmt_ctx);
+    return false;
+  }
+
+  const int src_w = video.codec_ctx->width, src_h = video.codec_ctx->height;
+  const double fit = src_w > 0 && src_h > 0 ? std::min(double(size) / src_w, double(size) / src_h) : 0.0;
+  const int dst_w = std::max(1, int(src_w * fit)), dst_h = std::max(1, int(src_h * fit));
+  SwsContext* sws = fit > 0.0 ? sws_getContext(src_w, src_h, video.codec_ctx->pix_fmt, dst_w, dst_h, AV_PIX_FMT_RGBA,
+                                    SWS_BILINEAR, nullptr, nullptr, nullptr)
+                              : nullptr;
+  AVPacket* packet = av_packet_alloc();
+  AVFrame* frame = av_frame_alloc();
+  bool ok = false;
+  auto convert = [&] {
+    std::vector<std::uint8_t> scaled(static_cast<std::size_t>(dst_w) * dst_h * 4);
+    std::uint8_t* planes[4] = {scaled.data(), nullptr, nullptr, nullptr};
+    int strides[4] = {dst_w * 4, 0, 0, 0};
+    sws_scale(sws, frame->data, frame->linesize, 0, src_h, planes, strides);
+    rgba.assign(static_cast<std::size_t>(size) * size * 4, 0);
+    const int ox = (size - dst_w) / 2, oy = (size - dst_h) / 2;
+    for (int y = 0; y < dst_h; ++y)
+      std::memcpy(&rgba[(static_cast<std::size_t>(oy + y) * size + ox) * 4], &scaled[static_cast<std::size_t>(y) * dst_w * 4],
+          static_cast<std::size_t>(dst_w) * 4);
+    ok = true;
+  };
+  if (sws && packet && frame) {
+    // A few packets at most: the first picture normally arrives immediately.
+    for (int reads = 0; !ok && reads < 200 && av_read_frame(fmt_ctx, packet) >= 0; ++reads) {
+      if (packet->stream_index == video.stream_index && avcodec_send_packet(video.codec_ctx, packet) == 0 &&
+          avcodec_receive_frame(video.codec_ctx, frame) == 0)
+        convert();
+      av_packet_unref(packet);
+    }
+    if (!ok) { // decoders that buffer: flush
+      avcodec_send_packet(video.codec_ctx, nullptr);
+      if (avcodec_receive_frame(video.codec_ctx, frame) == 0)
+        convert();
+    }
+  }
+  if (sws)
+    sws_freeContext(sws);
+  av_frame_free(&frame);
+  av_packet_free(&packet);
+  avcodec_free_context(&video.codec_ctx);
+  avformat_close_input(&fmt_ctx);
+  if (!ok)
+    rgba.clear();
+  return ok;
+}
+
 } // namespace bdg::genie

@@ -341,6 +341,67 @@ the albedo size, then crop the piece). Tilesets build multi-tile stamps
 from slices: [spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md)
 section 3.5.
 
+## Thumbnails (`thumbnail.hpp/.cpp`)
+
+The asset panel shows `<baked file>.thumbnail.png` next to a baked file in
+place of its type icon (`asset_window::refresh_from_disk()`). `asset_processor`
+writes that sidecar after a successful `process()`, for the toolchain's first
+output, in this priority order:
+
+1. **Hand-made:** `<meta stem>.thumbnail.png` beside the `.meta` is copied
+   as the sidecar. It is a tracked input (in the staleness signature), so
+   adding, editing or removing it rebakes the asset.
+2. **Generated:** if the `.meta`'s `"thumbnail"` (bool, default `true`) is
+   true, `toolchain::make_thumbnail()` renders a 128x128 RGBA preview
+   (`thumbnail_image`). The default returns `false` (no preview).
+3. Neither: any stale sidecar is deleted and the panel keeps its icon.
+
+`"thumbnail": false` therefore means "don't generate"; a hand-made file still
+applies. A failed or absent thumbnail never fails the bake. The sidecar is
+recorded in the cache's `outputs`, so deleting it rebakes. A toolchain opts
+out entirely with `supports_thumbnail() == false` (the atlas: its
+`.thumbnails/` crops are its previews).
+
+Implemented generators: `font` renders "Abc" with `stb_truetype`
+(compiled `STBTT_STATIC` in `thumbnail.cpp`; wish's `sq_chart_render.cpp`
+also defines the implementation), `material` a swatch of its `color` over a
+checkerboard. Other toolchains (`copy`, `script`, `shader`) get hand-made
+thumbnails only.
+
+### Scenes and prefabs: rendered lazily in the editor
+
+They need a real render, which `genie_toolchains` must not link, so
+`thumbnail_generator` (`src/imgui/`, owned by `context::thumbnails`) renders
+them instead:
+
+- `asset_window::refresh_from_disk()` calls `request_thumbnail()` for each
+  `.scene`/`.prefab` whose `.thumbnail.png` is missing or older than the file,
+  unless the `.meta` sets `"thumbnail": false` or a hand-made
+  `<meta stem>.thumbnail.png` exists in the source tree. Until the sidecar
+  exists the tile shows the type icon.
+- `update_session()` calls `thumbnail_generator::pump()` once per frame (also
+  in editor edit mode). One job at a time: load the scene (or expand the
+  prefab into a private scratch scene), frame its drawable bounds (or use its
+  camera), render offscreen, and repeat until assets stop loading; PNG
+  encoding and the file write run on a worker thread (write then rename).
+  Failures are logged once and not retried this session.
+- `render_scene_offscreen()` (`genie_ui_renderer.cpp`) runs the normal
+  `render_viewport_deferred()` path on a transient `Viewport` node with a
+  thread-local capture flag: same geometry + lighting passes, no window
+  composite or overlays, a white ambient light when the scene has none, then
+  `deferred_capable_renderer::read_gpu_target()` reads the lit target back
+  (GL: `glReadPixels` from the FBO; SDL_GPU: copy pass + fence wait, then a
+  fresh command buffer continues the frame). One blocking 128x128 readback
+  per frame at most.
+- The scratch scene is registered with `scene_manager` only during each render,
+  so no manager ticks it (no scripts, physics, audio); only the
+  `animation_manager` is ticked on it so animated meshes pick a frame.
+- When a sidecar is written, `on_asset_thumbnails_ready` makes open asset
+  panels rescan.
+
+Known gap: `scenes/tilemap_platformer.scene` renders fully transparent and gets
+no thumbnail (investigate; likely tilemap geometry needing a tick/sync).
+
 ## CLI & CMake integration
 
 `genie_asset_processor` (`tools/asset_processor/main.cpp`, gflags-based like

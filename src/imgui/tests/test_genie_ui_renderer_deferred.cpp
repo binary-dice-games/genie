@@ -16,6 +16,7 @@
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/thumbnail_generator.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
@@ -1305,5 +1306,139 @@ TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
   ASSERT_EQ(quads.size(), 2u);
   EXPECT_NEAR(quads[0].center.y, 100.0f, 0.01f); // Back (y = 0) first
   EXPECT_NEAR(quads[1].center.y, 102.0f, 0.01f); // then Front (y = 2)
+  sa.stop();
+}
+
+// ── Offscreen rendering and lazy thumbnails ──────────────────────────────────
+
+namespace {
+
+/// A saved ".scene" with one 10x10 mesh object at the origin.
+void save_thumbnail_scene(genie::context& gs, const std::string& path) {
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  obj->set_component("PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(
+          dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["width"_key] = 10.0f;
+  (*mesh)["height"_key] = 10.0f;
+  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Thing"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  std::filesystem::create_directories((gs.resource_dir / path).parent_path());
+  sc->save(path, gs.resource_dir);
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, RenderSceneOffscreenReadsTheLitTargetAndDrawsNoWindowImage) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+
+  mock_deferred_renderer renderer;
+  std::vector<uint8_t> rgba;
+  genie::offscreen_view view;
+  bool ok = false;
+  int draw_cmds_before = 0;
+  in_frame([&] {
+    draw_cmds_before = ImGui::GetWindowDrawList()->CmdBuffer.Size;
+    ok = genie::render_scene_offscreen(renderer, *gs, "DeferredTestScene", 128, view, rgba);
+    EXPECT_EQ(ImGui::GetWindowDrawList()->CmdBuffer.Size, draw_cmds_before); // nothing composited to the window
+  });
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(rgba.size(), 128u * 128u * 4u);
+  ASSERT_EQ(renderer.pass_descs.size(), 2u); // same geometry + lighting passes
+  EXPECT_EQ(renderer.pass_descs[0].width, 128);
+  EXPECT_EQ(renderer.readbacks, 1);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, RenderSceneOffscreenLightsAnUnlitSceneWithAmbient) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  save_thumbnail_scene(*gs, "unlit.bin");
+  ASSERT_NE(gs->scene_manager->load("unlit.bin", "Unlit"_key), nullptr);
+
+  mock_deferred_renderer renderer;
+  std::vector<uint8_t> rgba;
+  in_frame([&] { genie::render_scene_offscreen(renderer, *gs, "Unlit", 64, {}, rgba); });
+  const mock_deferred_renderer::draw_record* lighting = nullptr;
+  for (const auto& d : renderer.draws)
+    if (d.pass_index == 1)
+      lighting = &d;
+  ASSERT_NE(lighting, nullptr);
+  ASSERT_GE(lighting->uniform_bytes.size(), sizeof(captured_lighting_uniforms));
+  captured_lighting_uniforms u;
+  std::memcpy(&u, lighting->uniform_bytes.data(), sizeof(u));
+  ASSERT_EQ(u.light_count, 1);
+  EXPECT_EQ(u.lights[0].light_type, 2); // ambient
+  EXPECT_FLOAT_EQ(u.lights[0].intensity, 1.0f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, RenderSceneOffscreenFailsCleanly) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  mock_deferred_renderer renderer;
+  std::vector<uint8_t> rgba{1, 2, 3};
+  in_frame([&] {
+    EXPECT_FALSE(genie::render_scene_offscreen(renderer, *gs, "NoSuchScene", 64, {}, rgba));
+    EXPECT_TRUE(rgba.empty());
+    EXPECT_FALSE(genie::render_scene_offscreen(renderer, *gs, "NoSuchScene", 0, {}, rgba));
+  });
+  EXPECT_TRUE(renderer.pass_descs.empty());
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ThumbnailGeneratorWritesASidecarForAScene) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  save_thumbnail_scene(*gs, "scenes/pretty.scene");
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+
+  gs->thumbnails->request("scenes/pretty.scene");
+  gs->thumbnails->request("scenes/pretty.scene"); // duplicate: ignored
+  mock_deferred_renderer renderer;
+  const auto sidecar = gs->resource_dir / "scenes/pretty.scene.thumbnail.png";
+  for (int frame = 0; frame < 400 && !std::filesystem::exists(sidecar); ++frame) {
+    in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+    if (gs->thumbnails->busy())
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  ASSERT_TRUE(std::filesystem::exists(sidecar));
+  EXPECT_GT(std::filesystem::file_size(sidecar), 0u);
+
+  in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+  EXPECT_EQ(gs->thumbnails->take_finished(), std::vector<std::string>{"scenes/pretty.scene"});
+  EXPECT_FALSE(gs->thumbnails->busy());
+  // The scratch scene never stays registered (so no manager ticks it).
+  EXPECT_EQ(gs->scene_manager->find("__thumbnail_scene"_key), nullptr);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ThumbnailGeneratorSkipsAnUnloadableFileAndKeepsGoing) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  save_thumbnail_scene(*gs, "good.scene");
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+  gs->thumbnails->request("missing.scene");
+  gs->thumbnails->request("good.scene");
+
+  mock_deferred_renderer renderer;
+  const auto sidecar = gs->resource_dir / "good.scene.thumbnail.png";
+  for (int frame = 0; frame < 400 && !std::filesystem::exists(sidecar); ++frame) {
+    in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_TRUE(std::filesystem::exists(sidecar));
+  EXPECT_FALSE(std::filesystem::exists(gs->resource_dir / "missing.scene.thumbnail.png"));
   sa.stop();
 }

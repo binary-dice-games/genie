@@ -454,6 +454,23 @@ void sdl3_gl_renderer::end_gpu_pass() {
   current_group_ = nullptr;
 }
 
+bool sdl3_gl_renderer::read_gpu_target(gpu_target_group targets, int color_index, std::vector<uint8_t>& rgba) {
+  rgba.clear();
+  auto* group = reinterpret_cast<target_group_state*>(targets);
+  if (!group || !group->fbo || color_index < 0 || static_cast<size_t>(color_index) >= group->color_textures.size())
+    return false;
+
+  rgba.resize(static_cast<size_t>(group->width) * static_cast<size_t>(group->height) * 4);
+  gl_.BindFramebuffer(GL_FRAMEBUFFER, group->fbo);
+  glReadBuffer(GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(color_index));
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  // Row 0 of the texture is the screen's top row (see begin_gpu_pass()'s
+  // callers), which is also the first row glReadPixels returns: no flip.
+  glReadPixels(0, 0, group->width, group->height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+  gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
+  return true;
+}
+
 gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& desc) {
   uint64_t key = pipeline_desc_key(desc);
   auto it = pipeline_cache_.find(key);

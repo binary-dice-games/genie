@@ -56,6 +56,24 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
 
   void end_gpu_pass() override { current_pass_ = -1; }
 
+  /// Offscreen readback: an opaque green target of the pass's size, counted in
+  /// `readbacks`. `fail_readback` makes it report failure.
+  bool read_gpu_target(gpu_target_group targets, int color_index, std::vector<uint8_t>& rgba) override {
+    rgba.clear();
+    auto index = reinterpret_cast<uintptr_t>(targets);
+    if (fail_readback || index == 0 || index > pass_descs.size() || color_index < 0 ||
+        color_index >= pass_descs[index - 1].color_count)
+      return false;
+    ++readbacks;
+    const auto& desc = pass_descs[index - 1];
+    rgba.assign(static_cast<size_t>(desc.width) * desc.height * 4, 0);
+    for (size_t i = 0; i < rgba.size(); i += 4) {
+      rgba[i + 1] = 255;
+      rgba[i + 3] = 255;
+    }
+    return true;
+  }
+
   gpu_pipeline_id create_gpu_pipeline(const gpu_pipeline_desc& desc) override {
     std::string key;
     key.append(desc.vertex_shader.bytecode.begin(), desc.vertex_shader.bytecode.end());
@@ -154,6 +172,8 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   }
 
   std::vector<gpu_pass_desc> pass_descs;
+  int readbacks = 0;
+  bool fail_readback = false;
   std::vector<draw_record> draws;
   std::unordered_map<std::string, ImTextureID> texture_ids;
   uint64_t next_texture_id = 1;

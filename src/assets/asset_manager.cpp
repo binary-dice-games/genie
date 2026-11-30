@@ -196,6 +196,14 @@ asset_ptr asset_manager::add(const std::string& path, asset_ptr a) {
   return a;
 }
 
+size_t asset_manager::loading_count() const {
+  size_t n = 0;
+  auto lock = in_flight_->rlock();
+  for (const auto& [klass, keys] : *lock)
+    n += keys.size();
+  return n;
+}
+
 size_t asset_manager::reload_all() {
   std::vector<std::pair<std::string, asset_ptr>> loaded;
   {

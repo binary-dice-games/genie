@@ -206,6 +206,10 @@ class asset_manager : public bison::dynamic {
    */
   size_t reload_all();
 
+  /// @brief Number of assets whose background load has been requested but not
+  ///        finished (offscreen rendering waits for this to reach 0).
+  size_t loading_count() const;
+
   /// @brief Number of background `load_contents()` calls started so far.
   ///        Test-only hook confirming concurrent `load()` calls for the same
   ///        (class, path) only ever start one.

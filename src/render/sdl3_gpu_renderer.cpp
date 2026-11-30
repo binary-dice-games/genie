@@ -499,6 +499,52 @@ void sdl3_gpu_renderer::end_gpu_pass() {
   }
 }
 
+bool sdl3_gpu_renderer::read_gpu_target(gpu_target_group targets, int color_index, std::vector<uint8_t>& rgba) {
+  rgba.clear();
+  auto* group = reinterpret_cast<target_group_state*>(targets);
+  if (!group || !cmd_ || current_render_pass_ || color_index < 0 ||
+      static_cast<size_t>(color_index) >= group->color_textures.size())
+    return false;
+
+  const Uint32 byte_size = static_cast<Uint32>(group->width) * static_cast<Uint32>(group->height) * 4;
+  SDL_GPUTransferBufferCreateInfo info{};
+  info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+  info.size = byte_size;
+  SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device_, &info);
+  if (!transfer)
+    return false;
+
+  // Copy into a download buffer, then submit this frame's commands so far
+  // (the render passes that produced the target) with a fence and wait. The
+  // swapchain has not been acquired yet this frame (end_frame() does that),
+  // so a fresh command buffer carries on with the rest of the frame.
+  SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd_);
+  SDL_GPUTextureRegion src{};
+  src.texture = group->color_textures[static_cast<size_t>(color_index)];
+  src.w = static_cast<Uint32>(group->width);
+  src.h = static_cast<Uint32>(group->height);
+  src.d = 1;
+  SDL_GPUTextureTransferInfo dst{};
+  dst.transfer_buffer = transfer;
+  SDL_DownloadFromGPUTexture(copy_pass, &src, &dst);
+  SDL_EndGPUCopyPass(copy_pass);
+
+  SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd_);
+  cmd_ = SDL_AcquireGPUCommandBuffer(device_);
+  bool ok = false;
+  if (fence) {
+    SDL_WaitForGPUFences(device_, true, &fence, 1);
+    SDL_ReleaseGPUFence(device_, fence);
+    if (void* mapped = SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false)) {
+      rgba.assign(static_cast<const uint8_t*>(mapped), static_cast<const uint8_t*>(mapped) + byte_size);
+      SDL_UnmapGPUTransferBuffer(device_, transfer);
+      ok = true; // kColorTargetFormat is R8G8B8A8: already RGBA order
+    }
+  }
+  SDL_ReleaseGPUTransferBuffer(device_, transfer);
+  return ok;
+}
+
 gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& desc) {
   uint64_t key = pipeline_desc_key(desc);
   auto it = pipeline_cache_.find(key);

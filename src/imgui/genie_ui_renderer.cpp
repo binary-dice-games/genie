@@ -4,6 +4,7 @@
 ///        "Deferred pipeline" section).
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
+#include "src/imgui/thumbnail_generator.hpp"
 
 #ifdef WISH_IMGUI_ENABLED
 
@@ -83,6 +84,17 @@
 #endif
 
 namespace bdg::genie {
+namespace {
+
+/// Set by render_scene_offscreen() around its render_viewport_deferred() call.
+struct offscreen_capture {
+  std::vector<uint8_t>* rgba = nullptr;
+  bool done = false;
+};
+thread_local offscreen_capture* g_offscreen = nullptr;
+
+} // namespace
+
 
 using namespace bdg::bison;
 namespace wish = bdg::wish;
@@ -3033,7 +3045,13 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.script_manager->clear();
     if (gs.scene_manager && gs.audio_manager)
       gs.scene_manager->for_each_scene([&](key_t, scene& sc) { gs.audio_manager->tick(sc); });
+    // Animated meshes only draw once the animation manager has picked a frame:
+    // a zero-time step shows each one's current frame without advancing it.
+    if (gs.scene_manager && gs.animation_manager)
+      gs.scene_manager->for_each_scene([&](key_t, scene& sc) { gs.animation_manager->debug_step(sc, 0.0f); });
     sync_scene_image_pivots(gs);
+    if (gs.thumbnails)
+      gs.thumbnails->pump(r, mgs); // the editor is in edit mode while browsing assets
     return;
   }
 
@@ -3131,6 +3149,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     gs.script_manager->late_tick();
 
   sync_scene_image_pivots(gs);
+
+  // Asset-panel thumbnails: one offscreen render step per frame, after every
+  // manager has ticked (spec/13_asset_toolchains/DESIGN.md "Thumbnails").
+  if (gs.thumbnails)
+    gs.thumbnails->pump(r, mgs);
 }
 
 std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) {
@@ -3155,6 +3178,38 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) 
   if (mut.get_as<int32_t>("__view_height"_key, -1) != height)
     mut["__view_height"_key] = height;
   return {width, height};
+}
+
+bool render_scene_offscreen(wish::imgui_renderer& r, const wish::context& s, const std::string& scene_name, int size,
+    const offscreen_view& view, std::vector<uint8_t>& rgba) {
+  rgba.clear();
+  const auto& gs = static_cast<const context&>(s);
+  if (size <= 0 || !gs.scene_manager || !gs.scene_manager->find(key_t{scene_name}) ||
+      !dynamic_cast<deferred_capable_renderer*>(&r))
+    return false; // checked up front: the render path's own early-outs draw ImGui placeholders
+
+  // A transient Viewport node carries the camera/size parameters the shared
+  // render path reads; it is never added to any UI tree.
+  wish::ui_element_ptr node = wish::ui_element_ptr::create("wish"_key, "Viewport"_key);
+  (*node)["scene"_key] = scene_name;
+  (*node)["width"_key] = static_cast<int32_t>(size);
+  (*node)["height"_key] = static_cast<int32_t>(size);
+  (*node)["game_view"_key] = view.use_scene_camera;
+  (*node)["camera_position"_key] = std::vector<float>{view.center_x, view.center_y};
+  (*node)["camera_zoom"_key] = view.zoom;
+
+  offscreen_capture capture{&rgba, false};
+  g_offscreen = &capture;
+  try {
+    render_viewport_deferred(r, *node, s);
+  } catch (...) {
+    g_offscreen = nullptr;
+    throw;
+  }
+  g_offscreen = nullptr;
+  if (!capture.done)
+    rgba.clear();
+  return capture.done;
 }
 
 void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
@@ -3299,6 +3354,16 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     u.light_type = ambient ? 2 : (directional ? 1 : 0);
     ++uniforms.light_count;
   });
+  // Offscreen thumbnails: a scene with no lights would render black, so give it
+  // a white ambient light.
+  if (g_offscreen && uniforms.light_count == 0) {
+    gpu_light_uniform& u = uniforms.lights[0];
+    u = gpu_light_uniform{};
+    u.color_r = u.color_g = u.color_b = 1.0f;
+    u.intensity = 1.0f;
+    u.light_type = 2; // ambient
+    uniforms.light_count = 1;
+  }
   const gpu_light_uniform* primary_light = uniforms.light_count > 0 ? &uniforms.lights[0] : nullptr;
 
   gpu_pipeline_id default_geom_pipeline = gpu->create_gpu_pipeline(geometry_pipeline_desc());
@@ -3492,6 +3557,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_rendered"_key});
+
+  // Offscreen capture (render_scene_offscreen()): read the lit target back and
+  // skip the window composite and every overlay.
+  if (g_offscreen) {
+    g_offscreen->done = gpu->read_gpu_target(lit_targets, 0, *g_offscreen->rgba);
+    return;
+  }
 
   // Debug view (editor_manager::viewport_debug_view, spec/09_editor/DESIGN.md):
   // "Color buffer" skips the lighting pass's result and composites the

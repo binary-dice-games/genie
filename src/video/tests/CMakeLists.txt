@@ -8,3 +8,4 @@ genie_add_test(genie_video_tests test_ffmpeg_smoke.cpp test_video_classes.cpp te
 # src/audio/tests/CMakeLists.txt's identical miniaudio link for
 # test_miniaudio_smoke.cpp.
 target_link_libraries(genie_video_tests PRIVATE PkgConfig::FFMPEG)
+target_compile_definitions(genie_video_tests PRIVATE GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")

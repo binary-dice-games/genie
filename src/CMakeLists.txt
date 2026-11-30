@@ -97,6 +97,8 @@ add_library(genie_toolchains STATIC
   toolchains/texture_atlas_toolchain.hpp
   toolchains/texture_atlas_toolchain.cpp
   toolchains/stb_impl.cpp
+  toolchains/thumbnail.hpp
+  toolchains/thumbnail.cpp
   toolchains/asset_processor.hpp
   toolchains/asset_processor.cpp
 )
@@ -314,6 +316,8 @@ add_library(genie_core STATIC
   render/deferred_renderer.hpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
+  imgui/thumbnail_generator.hpp
+  imgui/thumbnail_generator.cpp
   imgui/genie_theme.hpp
   imgui/genie_theme.cpp
   imgui/image_pivot_sync.hpp

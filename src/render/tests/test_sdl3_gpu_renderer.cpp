@@ -46,6 +46,33 @@ TEST(Sdl3GpuRendererLifecycleTest, PollEvents_DoesNotThrowWithNoWindowEvents) {
   renderer.teardown();
 }
 
+// ── Offscreen readback (read_gpu_target) ────────────────────────────────────
+
+TEST(Sdl3GpuRendererLifecycleTest, ReadGpuTargetReadsAClearedTargetAndFrameContinues) {
+  genie::sdl3_gpu_renderer renderer{"sdl3_gpu_renderer test", 320, 240, 16};
+  try {
+    renderer.setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable SDL_GPU device in this environment: " << e.what();
+  }
+  renderer.begin_frame();
+  genie::gpu_target_group targets = renderer.begin_gpu_pass(genie::gpu_pass_desc{16, 8, /*color_count=*/1});
+  renderer.end_gpu_pass();
+
+  std::vector<uint8_t> rgba;
+  ASSERT_TRUE(renderer.read_gpu_target(targets, 0, rgba));
+  ASSERT_EQ(rgba.size(), 16u * 8u * 4u);
+  for (uint8_t v : rgba)
+    ASSERT_EQ(v, 0); // begin_gpu_pass() clears to transparent black
+  EXPECT_FALSE(renderer.read_gpu_target(targets, 3, rgba));
+
+  // The mid-frame submit must leave a usable command buffer for the rest of
+  // the frame (a second readback and end_frame()).
+  EXPECT_TRUE(renderer.read_gpu_target(targets, 0, rgba));
+  EXPECT_NO_THROW(renderer.end_frame());
+  renderer.teardown();
+}
+
 // ── automation ─────────────────────────────────────────────────────────────
 //
 // Only built when WISH_ENABLE_AUTOMATION is also ON. Mirrors

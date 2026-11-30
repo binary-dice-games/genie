@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file font_toolchain.cpp
 #include "src/toolchains/font_toolchain.hpp"
+#include "src/toolchains/thumbnail.hpp"
 
 #include <array>
 #include <fstream>
@@ -50,6 +51,11 @@ bool font_toolchain::process(
   }
   outputs.push_back(out);
   return true;
+}
+
+bool font_toolchain::make_thumbnail(const toolchain_input& input, thumbnail_image& out) const {
+  auto it = input.sources.find("font");
+  return it != input.sources.end() && render_text_thumbnail(it->second, "Abc", out);
 }
 
 void register_font_toolchain(toolchain_registry& registry) {

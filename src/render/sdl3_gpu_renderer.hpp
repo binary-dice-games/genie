@@ -157,6 +157,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
       int index_count, const std::vector<ImTextureID>& textures, const void* uniform_data = nullptr,
       size_t uniform_bytes = 0) override;
   ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) override;
+  bool read_gpu_target(gpu_target_group targets, int color_index, std::vector<uint8_t>& rgba) override;
   ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) override;
   gpu_dynamic_texture create_dynamic_texture(int width, int height) override;
   void update_dynamic_texture(gpu_dynamic_texture tex, const uint8_t* rgba_pixels) override;

@@ -25,6 +25,9 @@ class font_toolchain : public toolchain {
       const toolchain_input& input,
       std::vector<std::filesystem::path>& outputs,
       std::string& error) const override;
+
+  /// Renders "Abc" in the font.
+  bool make_thumbnail(const toolchain_input& input, thumbnail_image& out) const override;
 };
 
 /// @brief Registers a `font_toolchain` under `"font"` into @p registry.

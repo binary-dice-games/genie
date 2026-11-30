@@ -382,3 +382,25 @@ TEST_F(VideoManagerTest, LoopingVideoKeepsPlayingPastItsNaturalDuration) {
   EXPECT_FALSE(video->debug_is_finished(id));
   EXPECT_TRUE(video->debug_is_playing(id));
 }
+
+TEST(VideoThumbnailTest, DecodesTheDemoVideosFirstFrameIntoACenteredSquare) {
+  const std::filesystem::path demo = std::filesystem::path(GENIE_DEMO_PROJECT_DIR) / "resources/video/portal.mp4";
+  if (!std::filesystem::exists(demo))
+    GTEST_SKIP() << "demo project not baked";
+  std::vector<std::uint8_t> rgba;
+  ASSERT_TRUE(bdg::genie::decode_video_thumbnail(demo, 128, rgba));
+  ASSERT_EQ(rgba.size(), 128u * 128u * 4u);
+  bool opaque = false;
+  for (size_t i = 3; i < rgba.size(); i += 4)
+    opaque = opaque || rgba[i] != 0;
+  EXPECT_TRUE(opaque);
+}
+
+TEST(VideoThumbnailTest, FailsOnANonVideoFile) {
+  const auto p = std::filesystem::temp_directory_path() / "not_a_video.mp4";
+  std::ofstream(p) << "plain text";
+  std::vector<std::uint8_t> rgba{1};
+  EXPECT_FALSE(bdg::genie::decode_video_thumbnail(p, 64, rgba));
+  EXPECT_TRUE(rgba.empty());
+  std::filesystem::remove(p);
+}

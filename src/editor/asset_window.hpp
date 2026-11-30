@@ -45,8 +45,9 @@ class context;
  * For each on-disk file `xxx` (excluding `*.thumbnail.png` sidecars, which
  * are never listed as their own row): (1) if `xxx` is itself an image file,
  * it is its own thumbnail; else (2) if a sibling `xxx.thumbnail.png` exists,
- * that is the thumbnail; else (3) a generic placeholder showing the file's
- * extension is shown instead (no icon-image pipeline exists in genie).
+ * that is the thumbnail (written by `asset_processor` for fonts and materials,
+ * rendered lazily by `thumbnail_generator` for scenes and prefabs, or hand-made; spec/13_asset_toolchains/DESIGN.md "Thumbnails"); else (3) a
+ * generic placeholder showing the file's type icon.
  *
  * ## Drag payload and the Inspector's scope cut
  *
@@ -91,6 +92,10 @@ class asset_window : public wish::form {
   };
 
   void refresh_from_disk(context& gs);
+  /// @brief Queues an offscreen render of scene/prefab @p rel_path when it has
+  ///        no up-to-date thumbnail and its `.meta` does not opt out (see
+  ///        `thumbnail_wanted()`). No-op without a renderer to draw it.
+  void request_thumbnail(context& gs, const std::string& rel_path);
   /// @brief "New Material": writes a white `materials/Material<N>.mat`
   ///        file through an undoable `create_material_command`, then shows
   ///        it in the grid.
@@ -178,6 +183,9 @@ class asset_window : public wish::form {
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> caption_targets_;
   /// Last file tile picked; the "Selected Asset"/"Same Type" rebuilds act on it.
   std::string selected_path_;
+  /// "on_asset_thumbnails_ready" subscription (a lazily rendered scene/prefab
+  /// thumbnail was written): rescans so the tile shows it.
+  subscription_id thumbnails_sub_{0};
   /// "Show in Explorer" toolbar button.
   bison::key_t btn_explorer_id_;
   static inline std::atomic<bool> reveal_enabled_{true};

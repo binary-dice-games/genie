@@ -121,6 +121,11 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  */
 class texture_atlas_toolchain : public toolchain {
  public:
+  /// An atlas is browsed as its images' own `.thumbnails/` crops, not as one tile.
+  bool supports_thumbnail() const override {
+    return false;
+  }
+
   std::string name() const override {
     return "texture_atlas";
   }

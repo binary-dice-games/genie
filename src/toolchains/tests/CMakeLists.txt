@@ -14,8 +14,12 @@ add_executable(genie_toolchains_tests
   test_script_toolchain.cpp
   test_copy_toolchain.cpp
   test_texture_atlas_toolchain.cpp
+  test_thumbnail.cpp
   test_support.hpp
 )
+# A real TTF for the "Abc" thumbnail test (imgui's bundled demo font).
+target_compile_definitions(genie_toolchains_tests PRIVATE
+  GENIE_TEST_FONT="${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/Cousine-Regular.ttf")
 target_include_directories(genie_toolchains_tests PRIVATE
   ${CMAKE_SOURCE_DIR}
   # test_texture_atlas_toolchain.cpp writes tiny synthetic PNG fixtures via

@@ -180,6 +180,56 @@ void main() { out_a = v_color; out_b = v_color; }
   renderer.teardown();
 }
 
+// ── Offscreen readback (read_gpu_target) ────────────────────────────────────
+
+TEST(Sdl3GlRendererLifecycleTest, ReadGpuTargetReturnsTopRowFirst) {
+  genie::sdl3_gl_renderer renderer{"sdl3_gl_renderer test", 320, 240, 16};
+  try {
+    renderer.setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+  }
+  renderer.begin_frame();
+  genie::gpu_target_group targets = renderer.begin_gpu_pass(genie::gpu_pass_desc{8, 4, /*color_count=*/1});
+  genie::gpu_pipeline_desc desc;
+  desc.vertex_shader.glsl_desktop_source = R"GLSL(#version 330 core
+layout(location = 0) in vec2 in_position;
+void main() { gl_Position = vec4(in_position, 0.0, 1.0); }
+)GLSL";
+  desc.fragment_shader.glsl_desktop_source = R"GLSL(#version 330 core
+layout(location = 0) out vec4 out_a;
+void main() { out_a = vec4(1.0, 0.0, 0.0, 1.0); }
+)GLSL";
+  desc.vertex_layout = {{genie::gpu_vertex_attr::format::float2, 0}};
+  desc.vertex_stride = 2 * sizeof(float);
+  genie::gpu_pipeline_id pipeline = nullptr;
+  try {
+    pipeline = renderer.create_gpu_pipeline(desc);
+  } catch (const std::exception& e) {
+    renderer.end_gpu_pass();
+    renderer.end_frame();
+    renderer.teardown();
+    GTEST_SKIP() << "GLSL 3.30 unavailable (GLES profile?): " << e.what();
+  }
+  // NDC y in [-1, 0] only: the pipeline's "screen top" half (render-target
+  // rows 0..1), see to_clip() in genie_ui_renderer.cpp.
+  const float verts[] = {-1, -1, 1, -1, 1, 0, -1, 0};
+  const uint16_t quad[] = {0, 1, 2, 0, 2, 3};
+  renderer.draw_gpu(pipeline, verts, 4, quad, 6, {});
+  renderer.end_gpu_pass();
+
+  std::vector<uint8_t> rgba;
+  ASSERT_TRUE(renderer.read_gpu_target(targets, 0, rgba));
+  ASSERT_EQ(rgba.size(), 8u * 4u * 4u);
+  EXPECT_EQ(rgba[0], 255);                 // first row, first pixel: red
+  EXPECT_EQ(rgba[3], 255);
+  EXPECT_EQ(rgba[(3 * 8 + 0) * 4 + 0], 0); // last row: cleared
+  EXPECT_FALSE(renderer.read_gpu_target(targets, 5, rgba)); // no such attachment
+  EXPECT_TRUE(rgba.empty());
+  renderer.end_frame();
+  renderer.teardown();
+}
+
 // ── automation ─────────────────────────────────────────────────────────────
 //
 // Only built when WISH_ENABLE_AUTOMATION is also ON (this file is compiled
