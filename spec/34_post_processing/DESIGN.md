@@ -1,0 +1,635 @@
+# 34_post_processing — camera post-processing stack
+
+## 1. Purpose / Scope
+
+Replace the camera's tint-only post-process (`"gamma"`, `"exposure"`,
+`"color_filter"` folded into the composite's `ImageWithBg()` tint,
+spec/07_rendering/DESIGN.md "Composite, debug views, post-process and frame
+events") with a full post-processing stack:
+
+- **Post effects are assets** (`post_effect_asset`, `.postfx`): one or more
+  full-screen fragment passes, declared parameters with defaults, extra
+  textures (LUTs, noise, bezels), and the frame inputs they need.
+- **A camera holds an ordered list of effect slots.** Each slot names an
+  effect, has an enabled flag and a blend weight, and can override that
+  effect's parameters and textures. The Game view (and `GameShell`) runs the
+  active camera's stack every frame.
+- **Effects see the whole frame.** They get the lit scene, the G-buffer
+  (albedo, normals, emissive, coverage), optional motion vectors, a
+  per-pixel distance from the camera, user mask channels, earlier frames
+  (history), their own previous output (feedback), lights, camera, time and
+  pointer state.
+- **HDR, tone mapping and internal resolution** on the camera, so bloom has
+  values above 1 to work with and retro effects can render at a fixed low
+  resolution.
+- **A built-in effect library** (section 9) shipped with the engine, plus a
+  `postfx` toolchain so projects author their own.
+
+Not in scope: post-processing of `text_component`s and wish UI (they are
+drawn after the composite; section 6.9, open question 11.1); volumes that
+blend effects by camera position (section 11); post-processing in the editor
+Scene view beyond an opt-in preview (section 5.6); per-material custom
+shaders on `sdl3_gl` (unchanged; section 6.3 makes it possible later).
+
+Source directories this project owns or changes:
+
+| Path | Change |
+|---|---|
+| `src/assets/post_effect_asset.*` | New: `"PostEffectAsset"`, `"PostPassDesc"`, `"PostTextureDesc"`. |
+| `src/assets/shader_asset.*` | `shader_param_desc` gains optional editor metadata (section 5.2). |
+| `src/scene/camera_component.*` | Effect slots, HDR, tonemapper, internal resolution, distance range, methods. |
+| `src/scene/layer.*`, `src/scene/mesh_component.*`, `src/particle/particle_emitter_component.*` | `"post_mask"` field. |
+| `src/render/post_chain.*` | New: the pure chain planner and the per-viewport post state (targets, history, pipelines). |
+| `src/render/post_shader_prelude.*` | New: the generated shader prelude (both dialects). |
+| `src/render/deferred_renderer.hpp`, `sdl3_gpu_renderer.*`, `sdl3_gl_renderer.*` | Persistent targets, target formats, per-sampler filter/wrap. |
+| `src/imgui/genie_ui_renderer.cpp`, `src/imgui/shaders/aux.*.glsl`, `src/render/gl_gbuffer_shaders.hpp` | Aux pass, post chain, composite. |
+| `src/toolchains/postfx_toolchain.*` | New `"postfx"` toolchain. |
+| `resources/postfx/` | New: built-in effect library (sources; baked at build time). |
+| `src/editor/` | Inspector effect-slot editor, library picker, Scene-view preview toggle, solo-slot debug view. |
+| `src/mcp/tools_postfx.cpp` | New: list effects, describe one. |
+| `docs/post_processing.md` | New: authoring guide. |
+
+## 2. Design Goals
+
+1. **One implementation, both backends.** Every effect, built-in or
+   project-authored, runs identically on `sdl3_gpu`, `sdl3_gl` and the
+   browser's GLES 3.0 profile (spec/01_core_architecture/DESIGN.md "One
+   render path"). No effect is SPIR-V-only.
+2. **Effects are data.** Adding an effect, a preset or a parameter is an
+   asset change; no engine code knows any effect by name. The engine only
+   knows frame inputs.
+3. **Pay for what is used.** A camera with no effect slots, `hdr` off and no
+   internal resolution renders exactly as today (same passes, same pixels).
+   Optional frame inputs (motion vectors, distance, masks, history, lights)
+   cost nothing unless an enabled effect declares them.
+4. **Everything public is a bison field or method.** Slots, overrides and
+   camera settings are fields; editing operations are methods reachable by
+   RMI, the C ABI, scripts and MCP.
+5. **A broken effect never breaks the frame.** A missing asset, a failed
+   pipeline or an unsupported input makes that slot a pass-through, logged
+   once.
+
+## 3. Key Abstractions
+
+### 3.1 `post_effect_asset` (`"PostEffectAsset"`, parent `"Asset"`)
+
+A self-contained effect: its passes, its parameter and texture declarations,
+and their default values. Loaded from the `<name>.postfx.json` manifest the
+`postfx` toolchain writes (section 5.3). Fields:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `"display_name"`, `"description"`, `"category"` | `string` | Library picker / Inspector text. |
+| `"stage"` | `int32_t` enum `Scene` / `Final` | Where the effect runs (section 3.4). |
+| `"passes"` | array of `"PostPassDesc"` | In order; the last pass's output is the effect's output. |
+| `"params"` | array of `"ShaderParamDesc"` | Uniform parameters shared by all passes, in block order. |
+| `"textures"` | array of `"PostTextureDesc"` | Extra textures with default asset paths. |
+| `"history"` | `int32_t` 0-4 | Earlier final frames the effect samples. |
+| `"feedback"` | `bool` | The effect samples its own previous output. |
+| `"base"` | `string` | Preset only: path of the effect this one derives from. |
+| `"param_values"`, `"texture_values"` | nested `dynamic` | Preset only: overridden defaults. |
+
+`"PostPassDesc"`: `"name"`, `"scale"` (`float`, output size relative to the
+effect's input, e.g. 0.5 for a bloom downsample), `"format"` (`Auto` /
+`LDR` / `HDR`; `Auto` = the stage's format), `"inputs"` (`vector<string>`,
+the samplers in binding order, section 3.3), and the loaded fragment code
+(C++ members, not fields: `fragment_spv` and `fragment_glsl`, like
+`shader_asset`'s `fragment_spv`).
+
+`"PostTextureDesc"`: `"name"`, `"default"` (asset path), `"filter"`
+(`Linear`/`Nearest`), `"wrap"` (`Clamp`/`Repeat`).
+
+**Presets.** A `.postfx` with `"base"` has no passes of its own: it inherits
+the base effect's passes and declarations and replaces default values
+(`"crt_amber"` = `"crt"` with an amber phosphor colour). One level of `base`
+only. `resolved()` returns the effective declaration (base passes, preset
+defaults); the editor and the renderer only ever read that.
+
+Invariants: every name in a pass's `"inputs"` is a known frame input
+(section 3.3), a declared texture, or `pass:<name>` of an *earlier* pass;
+parameter and texture names are unique; at most 8 passes and 16 samplers per
+pass. Violations fail `load_contents()` with a logged reason.
+
+### 3.2 Camera effect slots
+
+`camera_component::"post_effects"` follows `script_component::"slots"`
+(spec/23_scripting/DESIGN.md section 6.2): a `dynamic_ptr` whose consecutive
+non-null children `"0"`, `"1"`, ... are slots. A slot holds:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `"effect"` | `string` | Effect asset path (`postfx/crt.postfx`, or a built-in `genie:postfx/crt.postfx`). |
+| `"enabled"` | `bool` | Disabled slots are skipped and allocate nothing. |
+| `"weight"` | `float` 0-1 | Output = `mix(input, effect output, weight)`, applied by the engine. |
+| `"params"` | nested `dynamic` | Overrides: a key present here replaces the effect's value. |
+| `"textures"` | nested `dynamic` | Texture overrides by slot name (asset paths). |
+
+A slot's effective parameter value is: slot override, else preset default,
+else base default. Removing an override replaces `"params"` wholesale (bison
+has no named-field erase), the way `script_component::clone_slots()` edits
+work, so one edit is one undo step.
+
+### 3.3 Frame inputs
+
+A pass names the samplers it reads in `"inputs"`. The engine binds them in
+that order and the prelude (section 5.4) declares them under these names.
+
+| Input | Content | Cost when used |
+|---|---|---|
+| `source` | The previous slot's output (the first slot: the scene). | none |
+| `scene` | The scene as it entered the chain (lit, background applied). | none |
+| `albedo` | G-buffer target 0 (coverage-weighted; decode helpers). | none |
+| `normal` | G-buffer target 1: normal xy, emissive, coverage. | none |
+| `light` | Illumination only (lighting pass's second output: `lit` before albedo). | 1 extra lighting target |
+| `motion` | Aux target 0: RG screen velocity, B distance, A coverage (section 3.5). | aux pass + previous-position tracking |
+| `distance` | The same aux target 0, for effects that only read distance; velocity reads 0 unless another slot needs `motion`. | aux pass |
+| `mask` | Aux target 1: RGB user mask channels, A coverage. | aux pass |
+| `history0`..`history3` | The camera's final chain output 1-4 frames ago. | ring of persistent targets |
+| `feedback` | This slot's own output from the previous frame. | 1 persistent target per slot |
+| `pass:<name>` | An earlier pass of the same effect. | its target |
+| `<texture name>` | A declared texture (`"textures"`), overridable per slot. | none |
+
+Uniform values every pass receives (std140 block, fixed layout, section 5.4):
+output/source/scene/viewport sizes and texel sizes; game time, real time,
+delta time, frame index, a per-frame random seed; camera position, zoom,
+orthographic size and their previous-frame values; pointer position in
+output UV, buttons, inside flag; slot weight; history-valid flag; whether
+the chain is HDR; the distance range; up to 16 lights projected to output UV
+(position, radius, colour times intensity, type). Then the effect's own
+`"params"`.
+
+### 3.4 Stages, HDR, tone mapping and the resolve
+
+The chain has two stages separated by the built-in **resolve** pass:
+
+```
+scene (lit over background) -> Scene-stage slots -> resolve -> Final-stage slots -> composite
+```
+
+- **Scene stage**: linear colour, HDR when the camera's `"hdr"` is on
+  (`RGBA16F`). Physical-ish effects belong here: bloom, depth of field,
+  motion blur, fog, distortion, god rays, outlines.
+- **Resolve**: exposure, tonemapper (`None` / `Reinhard` / `ACES` / `AgX`),
+  then the existing `"color_filter"` and `"gamma"` with today's math (a
+  multiply, spec/07 "Composite..."), clamped to `RGBA8`.
+- **Final stage**: display-referred `RGBA8`. Stylization belongs here:
+  colour grading LUTs, CRT, VHS, dithering, palettes, vignette, grain,
+  transitions.
+
+Slots run in slot order within their stage: the planner stable-partitions
+the slot list by stage, so a Final effect listed before a Scene effect still
+runs after it (the Inspector shows the two groups; section 5.6).
+
+When the chain runs at all (section 4, step 4), `"gamma"`/`"exposure"`/
+`"color_filter"` move from the composite tint into the resolve and the
+composite tint is white. With no chain, today's tint path is unchanged
+(goal 3).
+
+**HDR availability.** `RGBA16F` colour targets exist on SDL_GPU and GL 3.3;
+GLES 3.0 needs `EXT_color_buffer_float` (WebGL2: `EXT_color_buffer_float`).
+Without it the chain falls back to `RGBA8` for the Scene stage, logged once,
+and `"pp_hdr"` reads 0 so effects can adapt (bloom thresholds below 1).
+
+### 3.5 The aux pass (motion and mask targets)
+
+When an enabled slot needs `motion`, `distance` or `mask`, the renderer re-submits the
+geometry pass's draw runs (spec/07 "Draw-call batching") into a second
+two-target pass with a built-in aux pipeline:
+
+| Target | R | G | B | A |
+|---|---|---|---|---|
+| 0 `motion` | velocity.x | velocity.y | distance | coverage |
+| 1 `mask` | mask.r | mask.g | mask.b | coverage |
+
+- Coverage is the albedo texel's alpha times the tint alpha, blended
+  "over" like the G-buffer, so edges match it.
+- **Velocity** is current minus previous screen position in pixels per
+  frame, encoded `0.5 + v / 128` (±64 px, 0.5 px steps). Previous positions
+  come from a per-viewport map of last frame's mesh-cell clip corners keyed
+  by `(object id, cell)`; particles use `position - velocity * dt`; an entry
+  seen for the first time has zero velocity. The previous camera view is
+  part of it, so camera motion produces velocity on static geometry.
+- **Distance** is the layer's `"camera_distance"` (spec/25_camera_parallax)
+  mapped linearly from the camera's `"distance_range"` to [0, 1].
+- **Mask** is the per-channel max of the layer's, the object's
+  `mesh_component`'s (or `particle_emitter_component`'s) `"post_mask"`
+  (`color3`, default black). Gameplay marks objects for effects: outline
+  the player in red channel, distort fire sprites in green.
+
+### 3.6 History and feedback
+
+Per `(Viewport, camera)` the renderer keeps a ring of up to 4 persistent
+targets holding the chain's final output (the max `"history"` of enabled
+slots); each frame writes the next ring entry and `historyN` binds the entry
+N+1 frames back. A slot with `"feedback"` gets a pair of persistent targets
+it ping-pongs. All are invalidated (and `pp_history_valid` reads 0 for one
+frame, with the history bound to the current scene) when: the viewport
+resizes, the active camera changes, the scene loads, the slot list changes
+shape, or `camera_component::reset_history()` is called (a cut).
+
+### 3.7 Internal resolution
+
+`camera_component::"internal_resolution"` (`vec2`, `(0, 0)` = the Viewport's
+size) renders geometry, lighting and the Scene stage at a fixed size; the
+resolve and Final stage also run at that size, and the composite upscales
+with `"upscale_filter"` (`Nearest`/`Linear`). Combined with `"pixel_snap"`,
+pixel art keeps whole texels at the internal size. `pp_viewport_size` lets
+Final effects (CRT) draw per-screen-pixel detail when the composite is
+larger: they can opt into running at viewport size with the pass `"scale"`
+semantics `"viewport"` (section 5.3).
+
+## 4. Data Flow
+
+Per `Viewport` frame in `render_viewport_deferred()` (spec/07 "Pipeline"),
+for a game view whose active camera has a non-empty plan:
+
+1. `resolve_game_camera()` also returns the camera's slots. `plan_post_chain()`
+   (pure, `src/render/post_chain.hpp`) resolves each enabled slot's effect
+   through `asset_manager` (skipping unloaded or invalid ones), partitions by
+   stage and returns a **post plan**: ordered passes with their input
+   bindings and output sizes/formats, plus the frame inputs required
+   (`light`, `motion`/`distance`, `mask`, history depth,
+   feedback slots, HDR). An empty plan with `hdr` off and no internal
+   resolution means "no chain".
+2. Geometry pass at the internal size (unchanged).
+3. Aux pass if the plan needs `motion`, `distance` or `mask` (section 3.5).
+4. Lighting pass; it writes the extra `light` target when required.
+   `"scene_rendered"` fires as today.
+5. **Chain** (`post_state::run()`, per `(Viewport, camera)` state owning the
+   targets): a scene pass draws `lit` over the camera background (or keeps
+   coverage alpha for `DontClear`) into the first chain target; then each
+   planned pass is one `begin_gpu_pass()` on its persistent target, one
+   full-screen `draw_gpu()` with the bound inputs and the uniform block, and
+   `end_gpu_pass()`; a slot's weight is applied in its last pass by the
+   prelude's `pp_finish()`; the resolve pass runs between the stages; the
+   final output is written into the history ring entry.
+6. `"post_processed"` fires (new event, `spec/08_events`).
+7. Composite: `ImageWithBg(chain output, ..., bg = transparent when the
+   chain applied the background, tint = white)`; overlays as today. The
+   offscreen capture (`render_scene_offscreen()`) reads the chain output
+   instead of `lit`, so screenshots and MCP previews include post effects.
+
+Editor Scene view: no chain unless the preview toggle is on (section 5.6).
+Debug views (`color_buffer`, `normal_buffer`, `lighting`) never run it.
+
+## 5. Public API Contract
+
+### 5.1 `camera_component` (`"CameraComponent"`)
+
+New fields (category "Post-processing" unless noted):
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `"post_effects"` | `dynamic_ptr` slots | empty | Section 3.2. |
+| `"hdr"` | `bool` | `false` | `RGBA16F` lit target and Scene stage. |
+| `"tonemapper"` | enum `None`/`Reinhard`/`ACES`/`AgX` | `None` | Resolve tone curve. |
+| `"internal_resolution"` | `vec2` | `(0, 0)` | Section 3.7. Category "Camera". |
+| `"upscale_filter"` | enum `Nearest`/`Linear` | `Nearest` | Composite upscale. Category "Camera". |
+| `"distance_range"` | `vec2` | `(0.5, 4)` | `camera_distance` mapped to the distance channel. |
+
+`"gamma"`, `"exposure"`, `"color_filter"` keep their keys, defaults and
+math.
+
+Methods (bison methods; RMI, C ABI, scripts):
+
+| Method | Effect / failure |
+|---|---|
+| `effect_count() -> int32` | Slot count. |
+| `add_effect(path) -> int32` | Appends an enabled slot, weight 1, no overrides; returns its index. Does not validate the path (it may load later). |
+| `insert_effect(index, path) -> int32` | Same, at `index` (clamped). |
+| `remove_effect(index)` / `move_effect(from, to)` | No-op if out of range. |
+| `find_effect(path) -> int32` | First slot with that effect, or -1. |
+| `set_effect_enabled(index, bool)` / `set_effect_weight(index, float)` | Weight clamped to [0, 1]. |
+| `set_effect_param(index, name, value)` | Adds/replaces an override. Value shape must match the declaration once resolved; a mismatch is ignored at render time and logged once. |
+| `clear_effect_param(index, name)` | Removes one override (wholesale rebuild). |
+| `set_effect_texture(index, name, path)` / `clear_effect_texture(index, name)` | Texture overrides. |
+| `reset_history()` | Invalidates history and feedback next frame (camera cuts). |
+
+Script access follows spec/23_scripting's reflection (`Scriptable`
+methods), e.g. `cam.set_effect_param(cam.find_effect("genie:postfx/hit_flash.postfx"), "amount", 0.8)`.
+
+### 5.2 `ShaderParamDesc` additions (spec/03_assets)
+
+Optional, additive, also usable by material shaders: `"display_name"`,
+`"description"`, `"min"`/`"max"` (`float`), `"kind"` (`Float`, `Color`,
+`Bool`, `Int`, `Enum`, `Direction`, `WorldPosition`) and `"options"`
+(`vector<string>`, for `Enum`). `kind` only changes the Inspector widget;
+the uniform is always 1-4 floats. Post effects use `usage = Custom` only;
+the computed usages are covered by the built-in block.
+
+### 5.3 Authoring format: the `postfx` toolchain
+
+A source effect is a folder (or files) under a project's `assets/` with a
+`.meta` naming toolchain `"postfx"`:
+
+```json
+{
+  "toolchain": "postfx",
+  "display_name": "CRT Monitor", "category": "Retro", "stage": "Final",
+  "description": "Curved CRT: scanlines, aperture mask, phosphor glow and persistence.",
+  "feedback": true,
+  "params": [
+    {"name": "curvature", "component_count": 1, "default_value": [0.08], "min": 0, "max": 0.3},
+    {"name": "mask_type", "component_count": 1, "default_value": [1], "kind": "Enum",
+     "options": ["None", "Aperture grille", "Slot mask", "Shadow mask"]},
+    {"name": "persistence", "component_count": 1, "default_value": [0.35], "min": 0, "max": 0.95}
+  ],
+  "textures": [{"name": "bezel", "default": "genie:postfx/textures/bezel.png"}],
+  "passes": [
+    {"name": "glow", "source": "crt_glow.post.glsl", "scale": 0.5, "inputs": ["source"]},
+    {"name": "main", "source": "crt.post.glsl", "scale": "viewport",
+     "inputs": ["source", "pass:glow", "feedback", "bezel"]}
+  ]
+}
+```
+
+`"scale"` is a number (relative to the stage size) or `"viewport"` (the
+Viewport's pixel size, for Final effects under an internal resolution).
+A preset is a `.meta` with `"toolchain": "postfx"`, `"base"` and
+`"param_values"`/`"texture_values"` only.
+
+The toolchain, per pass: wraps the author's source in the generated prelude
+twice (section 5.4), compiles the `#version 450` unit with `glslc` to
+`<effect>.<pass>.frag.spv`, writes the `#version 330 core` unit as
+`<effect>.<pass>.frag.glsl`, validates it with `glslangValidator` when
+found (as `test_gl_gbuffer_shaders.cpp` does) including its GLSL ES 3.00
+rewrite, and writes `<effect>.postfx.json` for `load_contents()`. A
+compile error fails the toolchain with the author's line numbers (the
+prelude is inserted under a `#line` reset).
+
+### 5.4 Shader authoring contract
+
+An author's `.post.glsl` contains no `#version`, no declarations of the
+engine's inputs, and a `void main()` that calls `pp_finish(color)`. The
+prelude provides, in both dialects (the common GLSL 3.30 / ES 3.00 subset,
+as for the built-in shaders):
+
+- `in vec2 v_uv;` (top row at `v = 0`, spec/07 "Clip-space orientation") and
+  the output; `pp_finish(vec4 c)` writes `mix(texture(source, v_uv), c,
+  pp_weight)` on the slot's last pass and `c` otherwise.
+- The uniform block (SDL_GPU: set 3 binding 0; GL: one named block):
+  `pp_output_size`, `pp_source_size`, `pp_scene_size`, `pp_viewport_size`
+  (each `vec4(w, h, 1/w, 1/h)`), `pp_time` (`game, real, delta, frame`),
+  `pp_camera` / `pp_prev_camera` (`pos.xy, zoom, ortho_size`), `pp_pointer`
+  (`uv.xy, buttons, inside`), `pp_misc` (`weight, history_valid, seed, hdr`),
+  `pp_distance_range`, `pp_light_count`, `pp_lights[16]` (two `vec4`:
+  `uv.xy, radius_uv, type` and `rgb * intensity, 0`), then the effect's
+  params under their declared names.
+- One `sampler2D` per pass input, under the input's name (`pass:glow`
+  becomes `pass_glow`), at SDL_GPU set 2 bindings 0.., GL units 0.. .
+- Helpers, emitted only when their input is bound: `genie_albedo(uv)`,
+  `genie_normal(uv)` (decoded, z rebuilt), `genie_emissive(uv)`,
+  `genie_coverage(uv)`, `genie_light(uv)`, `genie_velocity(uv)` (pixels;
+  `motion`), `genie_distance(uv)` (`motion` or `distance`), `genie_mask(uv)`; always: `genie_uv_to_world(uv)`,
+  `genie_world_to_uv(p)`, `genie_luma(rgb)`, `genie_hash(vec2)`,
+  `genie_noise(vec2)`.
+
+The prelude's block layout is versioned (`PP_PRELUDE_VERSION`); the
+manifest records it and `load_contents()` rejects a mismatch, so a stale
+bake fails loudly instead of reading shifted uniforms.
+
+### 5.5 Renderer interface additions (`deferred_renderer.hpp`)
+
+Additive, genie-owned (no wish change):
+
+- `gpu_pass_desc::target_id` (`uint64_t`, 0 = today's shape-keyed cache).
+  Non-zero ids name persistent target groups that survive across frames and
+  are never shared with another id; `release_gpu_targets(id)` frees one.
+- `gpu_pass_desc::format` (`RGBA8` / `RGBA16F`) and
+  `supports_target_format(format) -> bool`.
+- `gpu_shader_desc::samplers` (`vector<{filter, wrap}>`, per binding);
+  empty keeps today's behaviour. Post samplers default to linear, clamp.
+
+### 5.6 Editor and MCP
+
+- **Inspector**: the camera's "Post-processing" category lists slots grouped
+  by stage with enable toggle, weight slider, drag reordering, remove, and
+  an "Add effect" picker over the library (built-in + project, by
+  category). Expanding a slot shows every declared parameter with an
+  override checkbox (Unity Volume style): unchecked shows the asset value
+  read-only, checked edits the slot's override. Every change is one
+  undoable editor command (spec/29_undo_history).
+- **Assets window**: `.postfx` entries get a thumbnail rendered by applying
+  the effect to a reference image (`thumbnail.cpp`).
+- **Scene view**: a "Post FX" toolbar toggle previews the active camera's
+  chain on the Scene view (history/feedback included); off by default.
+- **Debug view** `post_slot`: shows the chain output after a chosen slot
+  ("solo up to here").
+- **MCP** (`tools_postfx.cpp`): `list_post_effects` (path, name, category,
+  stage, description, params) and `describe_post_effect`; slots are edited
+  with the existing undoable property/method tools.
+
+## 6. Design Decisions
+
+### 6.1 Effects are self-contained assets, not materials over a shader
+
+Chosen: one `post_effect_asset` holds passes, declarations and defaults;
+presets derive by `"base"`. Rejected: reusing `material_asset` +
+`shader_asset`. A post effect is often several passes sharing one parameter
+set (bloom, CRT), which a single-shader material cannot express, and a
+material's albedo/normal bindings and geometry output contract do not apply.
+Presets give the material/shader split's benefit (many looks, one shader)
+without a second asset type.
+
+### 6.2 Overrides live on the camera slot
+
+Chosen: per-slot sparse overrides. Rejected: editing the shared asset at
+runtime. A hit flash animated by a script must not change every other
+camera using the same effect, and overrides persist with the scene like
+script slot params.
+
+### 6.3 Generated prelude, two dialects, compiled offline
+
+Chosen: authors write the body; the toolchain generates the declarations
+for `#version 450` (SPIR-V via `glslc`) and `#version 330 core` (runtime GL
+compile, rewritten to ES 3.00 by the existing `to_gles300()`). Rejected:
+SPIR-V only (breaks goal 1: material shaders already have this gap on
+`sdl3_gl`), SPIRV-Cross at build time (a new dependency for what a fixed
+prelude solves), runtime compilation on SDL_GPU (genie never runs a shader
+compiler at runtime, spec/03 "Material shaders"). The same scheme can later
+give material shaders GL support.
+
+### 6.4 One fixed built-in uniform block
+
+Chosen: every pass gets the same block, built once per frame, plus its
+params. Rejected: Unity-style per-param `usage` declarations. The block is
+under 1 KB, removes a whole class of "forgot to declare it" bugs, and keeps
+pipelines identical in layout so the cache key is the shader alone.
+
+### 6.5 Motion and mask through a separate aux pass
+
+Chosen: re-submit the draw runs with a built-in pipeline into two extra
+targets, only when needed. Rejected: two more G-buffer targets on the
+geometry pass. That would reach GLES 3.0's minimum of 4 draw buffers,
+widen the geometry vertex layout for every frame, and break every custom
+material shader (which writes exactly two outputs, spec/28 section 3.7).
+The aux pass costs one more geometry submission only for cameras that use
+these inputs.
+
+### 6.6 Velocity from cached previous clip positions
+
+Chosen: per-viewport cache of last frame's cell corners; particles from
+their own velocity. Rejected: previous world transforms stored on objects
+(engine state the scene graph should not carry) and camera-only motion blur
+(misses moving sprites). Teleports produce one frame of large velocity,
+clamped by the encoding; `reset_history()` also clears the cache.
+
+### 6.7 Two stages around a built-in resolve
+
+Chosen: Scene (linear/HDR) and Final (display) stages, resolve between.
+Rejected: a free-form ordering where each effect is responsible for tone
+mapping. Bloom before tone mapping and CRT/dithering after it are the
+common correct order; fixing it in the planner means a user cannot get it
+wrong by slot order, and the existing gamma/exposure/filter fields have a
+single home.
+
+### 6.8 Background folded into the chain input
+
+Chosen: the first chain pass composes `lit` over the camera background.
+Rejected: keeping the background in `ImageWithBg()`. Vignettes, CRT
+curvature, grading and transitions must affect empty areas of the screen
+too.
+
+### 6.9 Text and UI are not post-processed (v1)
+
+`text_component`s are an ImGui overlay drawn after the composite and game
+UI is wish widgets; post-processing them requires rendering ImGui draw data
+into an offscreen target. Deferred (open question 11.1); CRT-style effects
+apply to the scene only.
+
+### 6.10 History is the final chain output
+
+Chosen: one ring of final outputs per camera, plus opt-in per-slot
+feedback. Rejected: history of the raw lit scene. Frame-blend motion blur,
+afterimages and temporal smoothing want what the player saw; an effect that
+needs its own intermediate (CRT phosphor persistence) uses feedback.
+
+## 7. Constraints and Invariants
+
+- **Goal 3 is tested**: a camera without slots, `hdr` off and no internal
+  resolution issues exactly today's passes; a slot whose effect is the
+  built-in `passthrough` produces pixel-identical output on both backends.
+- **Locking**: the planner reads the camera and assets under the session's
+  render-time read access already held by `render_viewport_deferred()`;
+  asset resolution never blocks on loading (an unloaded effect is skipped
+  this frame).
+- **Ownership**: persistent targets and pipelines belong to the renderer,
+  keyed by `(Viewport node id, camera object id)`; state not used for 120
+  consecutive frames is released.
+  Components hold only data.
+- **Limits**: 16 slots per camera, 8 passes per effect, 16 samplers per
+  pass, 4 history frames, 16 lights in the block. Over-limit slots are
+  skipped with a log.
+- **Orientation**: every chain pass keeps `v = 0` at the screen's top
+  (spec/07 "Clip-space orientation"); the full-screen quad is the lighting
+  pass's.
+- **Clamp at stage boundaries**: the resolve clamps to [0, 1]; Final-stage
+  targets are `RGBA8`.
+- **Determinism for tests**: `pp_seed` derives from the frame index;
+  `--exit_after_frames` screenshots are reproducible.
+- **Platforms**: no new third-party runtime dependency; the toolchain needs
+  `glslc` (already required) and optionally `glslangValidator`; MSVC/MSYS2
+  builds unchanged.
+
+## 8. Integration Boundaries
+
+Depends on:
+- spec/07_rendering, spec/28_unified_deferred_rendering: pipeline, G-buffer
+  encoding, draw runs, backends. spec/07's "Composite..." section must be
+  updated to describe the chain when this is implemented.
+- spec/03_assets: asset loading, `shader_param_desc` (extended, section 5.2).
+- spec/13_asset_toolchains: new `postfx` toolchain registered with the
+  others.
+- spec/21_editor_ux: `camera_component`, Game view, Inspector.
+- spec/25_camera_parallax: `camera_distance` feeds the distance channel.
+- spec/23_scripting, spec/22_mcp_server, spec/29_undo_history: method
+  exposure, tools, undoable commands.
+- spec/20_webassembly: GLES 3.0 limits (HDR extension, draw buffers).
+- spec/08_events: new `"post_processed"_key` event.
+
+Interacts with spec/33_2d_shadows (designed): its shadow mask could become
+a frame input later; nothing here depends on it.
+
+wish/bison: no change expected. The Inspector slot list reuses the widgets
+the script-slot editor uses; if a missing widget turns up, it follows the
+propose-then-approve process in CLAUDE.md.
+
+## 9. Built-in Effect Library
+
+Ships under `resources/postfx/` (sources and `.meta`), baked at build time,
+addressed as `genie:postfx/<name>.postfx`; a project's `assets/postfx/`
+entry with the same name overrides it (the sketch library's two-root model,
+spec/32_sketch_layer). Each effect gets a `.info` sidecar
+(spec/31_agent_metadata) so agents can pick effects by description.
+
+| Effect | Stage | Inputs beyond `source` | Notes |
+|---|---|---|---|
+| `passthrough` | Final | | Test fixture and template. |
+| `bloom` | Scene | `pass:*` | Threshold, 5-level down/up chain, intensity, tint, lens-dirt texture. Best with `hdr`. |
+| `depth_of_field` | Scene | `distance` | Focus distance/range on parallax layers; `tilt_shift` preset (screen-band focus). |
+| `motion_blur` | Scene | `motion` | Per-pixel velocity, sample count, shutter. |
+| `camera_motion_blur` | Scene | | From `pp_prev_camera` only; cheap. |
+| `fog` | Scene | `distance` | Colour by layer distance, height gradient, scrolling noise. |
+| `heat_haze` | Scene | `mask`, noise texture | Distortion where the mask's green channel is set. |
+| `outline` | Scene | `mask`, `normal` | Per-mask-channel colour and width; silhouette from coverage. |
+| `god_rays` | Scene | `light` | Radial blur from projected lights. |
+| `lens_flare` | Scene | | Ghosts and halo from bright lights in `pp_lights`. |
+| `underwater` | Scene | noise texture | Wobble, tint, caustics in world space. |
+| `shockwave` | Scene | | Ring distortion at a `WorldPosition` param, animated by `progress`. |
+| `color_grading` | Final | LUT texture | Lift/gamma/gain, contrast, saturation, temperature, 32³ LUT strip. |
+| `vignette` | Final | | Colour, intensity, roundness, smoothness. |
+| `film_grain` | Final | | Luma-weighted animated grain. |
+| `chromatic_aberration` | Final | | Radial RGB split. |
+| `crt` | Final | `feedback`, bezel texture | Curvature, scanlines, aperture/slot/shadow mask, glow, phosphor persistence, flicker, rolling band, bezel; presets `crt_consumer`, `crt_arcade`, `crt_mono_green`, `crt_mono_amber`. |
+| `vhs` | Final | `feedback` | Tracking noise, chroma bleed, tape wobble, head-switch line. |
+| `old_film` | Final | | Sepia, scratches, dust, gate weave, flicker. |
+| `pixelate` | Final | | Block size in screen or world units. |
+| `palette` | Final | palette texture | Nearest-colour or ordered (Bayer) dithering to a palette strip; presets `four_shade_green`, `one_bit`, `16_color`. |
+| `posterize` | Final | | Levels per channel, optional dither. |
+| `halftone` | Final | | Rotated CMYK dot screens. |
+| `toon_ink` | Final | `normal` | Edge detection on luma and normals. |
+| `sharpen` | Final | | Contrast-adaptive sharpening. |
+| `night_vision` | Final | | Green amplification, noise, scope mask. |
+| `thermal` | Final | `light` | False-colour by illumination plus emissive. |
+| `glitch` | Final | | Block displacement, RGB split, scan tears; `intensity` for script-driven bursts. |
+| `afterimage` | Final | `feedback` | Trails with decay. |
+| `hit_flash` | Final | | Edge-weighted colour pulse, `amount` driven by scripts. |
+| `transition` | Final | mask texture | Fade, wipe, iris (around a `WorldPosition`), dissolve, pixel-dissolve by `progress`. |
+| `letterbox` | Final | | Cinematic bars with animated `amount`. |
+| `ascii` | Final | glyph texture | Luma to glyph cells. |
+| `kuwahara` | Final | | Painterly filter. |
+
+## 10. Testing Strategy
+
+- **Unit (no GPU)**: `.postfx` parsing and validation errors; preset
+  resolution; slot override precedence and wholesale clear;
+  `plan_post_chain()` (stage partition, required inputs, history depth,
+  feedback, internal resolution sizes, skipping invalid slots, limits);
+  camera methods and their bounds behaviour.
+- **Toolchain**: a fixture effect produces SPIR-V and GLSL; both dialects
+  validate with `glslangValidator`; an author error reports the author's
+  line; prelude-version mismatch is rejected.
+- **Render, both backends** (headless, as `tests/test_demo_lighting.cpp`):
+  `passthrough` equals no chain pixel-for-pixel; an invert fixture inverts;
+  weight 0.5 blends; history fixture output at frame N equals the scene at
+  N-1; feedback accumulates; aux `mask` and `motion` read expected values on
+  a moving sprite; HDR fallback path forced via `supports_target_format`;
+  internal resolution with nearest upscale keeps hard texel edges.
+- **Library smoke test**: every built-in effect renders a demo scene on both
+  backends without errors and differs from its input
+  (`GENIE_DEMO_SCREENSHOT_DIR` keeps PNGs for review).
+- **Editor**: slot add/remove/reorder/override commands undo and redo.
+
+## 11. Open Questions and Future Work
+
+1. **Post-processing text and game UI** (section 6.9): render the ImGui draw
+   data of the Game view (text overlay, optionally the `GameShell` HUD) into
+   the chain before the Final stage, so a CRT covers the HUD. Needs an
+   offscreen ImGui render path in both backends.
+2. **Post volumes**: a `post_volume_component` (area + falloff) whose slots
+   blend into the camera's by position (Unity Volumes / Godot
+   WorldEnvironment areas).
+3. **Audio-reactive inputs**: master level and three bands from
+   `audio_manager` in the uniform block, for music visualizers.
+4. **Shadow mask input** from spec/33_2d_shadows.
+5. **GL material shaders** using the section 6.3 prelude scheme.

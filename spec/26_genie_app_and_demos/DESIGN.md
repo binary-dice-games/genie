@@ -43,7 +43,7 @@ subsystem (section 4).
   are explicitly not reusable controllers.
 - Y-sorting. Occlusion comes from the depth buffer: each object's
   `pose_component` depth plus its per-pixel depth texture (5.2, 5.3).
-- Shadows, post-processing filters beyond the camera tint, new renderer
+- Shadows, post-processing filters beyond the camera tint (now spec/34_post_processing), new renderer
   backends.
 - Recreating any existing game. The art direction is "top-down action
   adventure in a modern pixel-art style"; every character, creature,
