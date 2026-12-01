@@ -50,6 +50,7 @@
 #include "src/assets/prefab_asset.hpp"
 #include "src/server/prefab_manager.hpp"
 #include "src/scene/prefab_instance_component.hpp"
+#include "src/scene/agent_info_component.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/sketch_element.hpp"
 #include "src/scene/sketch_layer.hpp"
@@ -112,6 +113,7 @@ void register_engine_classes() {
   register_trigger_component();
   register_script_component();
   register_nav_blocking_component();
+  register_agent_info_component();
   register_nav_terrain_component();
   register_prefab_instance_component();
   register_object();

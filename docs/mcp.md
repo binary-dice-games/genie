@@ -38,6 +38,11 @@ Read-only: `get_editor_state`, `get_scene_hierarchy`, `get_object`,
 `find_objects`, `list_classes`, `describe_class`, `list_assets`, `get_asset`,
 `get_undo_history`, `get_log`.
 
+Metadata (see [agent_metadata.md](agent_metadata.md)): `get_project_context`, `get_info`,
+`search_metadata`, `list_tags` (read) and `set_info` (edit: describe assets, objects, layers
+and scenes; role and `agent_access` on objects). `get_object`, `get_scene_hierarchy`,
+`find_objects` and `create_object` carry/accept an `info`.
+
 Sketches (read-only; see [sketch.md](sketch.md)): `list_sketches`, `get_sketch`,
 `get_sketch_element`, `sample_sketch_area`, `get_sketch_image` (PNG + legend),
 and `get_selection` (what the user selected and is looking at). Sketch layers

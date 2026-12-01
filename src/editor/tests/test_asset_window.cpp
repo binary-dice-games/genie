@@ -103,8 +103,10 @@ class AssetWindowTest : public test::GenieSessionTest {
         continue;
       if (path.compare(path.size() - caption_suffix.size(), caption_suffix.size(), caption_suffix) != 0)
         continue;
-      // Long captions are ellipsized; the tooltip keeps the full path.
-      const std::string tip = elem->get_as<std::string>("tooltip"_key, "");
+      // Long captions are ellipsized; the tooltip keeps the full path
+      // (first line: a described asset adds its description below).
+      std::string tip = elem->get_as<std::string>("tooltip"_key, "");
+      tip = tip.substr(0, tip.find('\n'));
       const bool tip_matches = tip.size() >= filename.size() &&
           tip.compare(tip.size() - filename.size(), filename.size(), filename) == 0 &&
           (tip.size() == filename.size() || tip[tip.size() - filename.size() - 1] == '/');
@@ -446,4 +448,39 @@ TEST_F(AssetWindowTest, StampedTileIsARealVerticalLayoutWithAWidth) {
   ASSERT_TRUE(it->second);
   EXPECT_EQ(it->second->as<bison::key_t>(dynamic::CLASS), "VerticalLayout"_key);
   EXPECT_GT(it->second->get_as<float>("width"_key, 0.0f), 0.0f) << "WrapLayout needs each tile's width";
+}
+
+// ── Agent info (spec/31): tooltip and search ─────────────────────────────────
+
+TEST_F(AssetWindowTest, DescribedAssetsShowTheirInfoInTheTooltipAndAreFoundBySearch) {
+  namespace fs = std::filesystem;
+  auto src = fs::temp_directory_path() / "genie_info_src";
+  fs::remove_all(src);
+  fs::create_directories(src / "textures");
+  std::ofstream(src / "ship.meta") << "{}";
+  std::ofstream(src / "ship.info")
+      << R"({"format":1,"description":"A pirate galleon","tags":["theme:pirate"],"authored_by":"human"})";
+  ctx_->asset_manager->set_source_dir(src);
+  write_file("ship.png");
+  write_file("plain.png");
+  instantiate_window();
+  auto ship = find_thumb_for("ship.png");
+  ASSERT_TRUE(ship);
+  const std::string tip = ship->get_as<std::string>("tooltip"_key, "");
+  EXPECT_NE(tip.find("A pirate galleon"), std::string::npos) << tip;
+  EXPECT_NE(tip.find("theme:pirate"), std::string::npos) << tip;
+  auto plain = find_thumb_for("plain.png");
+  ASSERT_TRUE(plain);
+  EXPECT_EQ(plain->get_as<std::string>("tooltip"_key, "").find("Tags:"), std::string::npos);
+
+  dynamic payload;
+  payload["value"_key] = std::string{"galleon"}; // by description
+  fire("vbox.toolbar.search", "changed"_key, std::move(payload));
+  EXPECT_TRUE(find_thumb_for("ship.png"));
+  EXPECT_FALSE(find_thumb_for("plain.png"));
+  dynamic tag;
+  tag["value"_key] = std::string{"pirate"}; // by tag
+  fire("vbox.toolbar.search", "changed"_key, std::move(tag));
+  EXPECT_TRUE(find_thumb_for("ship.png"));
+  fs::remove_all(src);
 }

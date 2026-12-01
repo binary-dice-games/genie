@@ -9,6 +9,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/sketch_layer.hpp"
+#include "src/scene/agent_info_component.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
@@ -1014,4 +1015,24 @@ TEST_F(HierarchyWindowTest, DroppingAnObjectOnASketchRowIsRefused) {
       l.for_each_descendant([&](genie::object&) { ++in_sketch; });
   });
   EXPECT_EQ(in_sketch, 0u);
+}
+
+// ── Agent info (spec/31) ─────────────────────────────────────────────────────
+
+TEST_F(HierarchyWindowTest, ObjectsWithAgentInfoShowADescriptionTooltipAndAReadOnlyMarker) {
+  click_create();
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel);
+  auto* obj = genie::resolve_object(*ctx_, *sel);
+  ASSERT_NE(obj, nullptr);
+  auto info = dynamic::instantiate<genie::agent_info_component>("genie"_key, "AgentInfoComponent"_key);
+  (*info)["description"_key] = std::string{"The pirate spawn"};
+  obj->set_component("AgentInfoComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(info)});
+  refresh_tree();
+  EXPECT_EQ(row_label(1).find("AI: read-only"), std::string::npos);
+  EXPECT_EQ(row_node(1)->get_as<std::string>("tooltip"_key, ""), "The pirate spawn");
+  (*info)["agent_access"_key] = "ReadOnly"_key;
+  refresh_tree();
+  EXPECT_NE(row_label(1).find("[AI: read-only]"), std::string::npos);
+  EXPECT_NE(row_node(1)->get_as<std::string>("tooltip"_key, "").find("AI agents cannot change"), std::string::npos);
 }

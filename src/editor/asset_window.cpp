@@ -2,6 +2,9 @@
 /// @file asset_window.cpp
 /// @brief Implementation of the AssetWindow form.
 #include "src/editor/asset_window.hpp"
+#include "src/metadata/asset_info.hpp"
+#include "src/metadata/info_paths.hpp"
+#include "src/metadata/tags.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_command.hpp"
@@ -914,7 +917,7 @@ void asset_window::rebuild_view(context& gs) {
   }
   for (const auto& entry : entries_) {
     if (needle.empty() ? folder_of(entry.relative_path) != current_folder_
-                       : lowercase(entry.filename).find(needle) == std::string::npos)
+                       : !matches_search(gs, entry, needle))
       continue;
     std::string tile_path = grid_base + ".t" + std::to_string(ti);
     // A file with no thumbnail is a clickable tile; one with a thumbnail is
@@ -936,7 +939,16 @@ void asset_window::rebuild_view(context& gs) {
     }
     (*thumb)["width"_key] = tile;
     (*thumb)["height"_key] = tile;
-    (*thumb)["tooltip"_key] = entry.relative_path;
+    std::string tip = entry.relative_path;
+    {
+      // Agent metadata (spec/31): show the description and tags of a described asset.
+      auto info = asset_info_for(gs, entry.relative_path);
+      if (!info.description.empty())
+        tip += "\n\n" + info.description;
+      if (!info.tags.empty())
+        tip += "\nTags: " + metadata::join_tags(info.tags);
+    }
+    (*thumb)["tooltip"_key] = tip;
     if (!entry.drag_class.empty()) {
       (*thumb)["drag_type"_key] = std::string{"GenieAsset"};
       (*thumb)["drag_payload"_key] = entry.drag_class + "|" + entry.relative_path;
@@ -945,6 +957,32 @@ void asset_window::rebuild_view(context& gs) {
   }
   grid_ptr_["children"_key] = children;
   grid_ptr_->refresh_children_order();
+}
+
+metadata::asset_info asset_window::asset_info_for(context& gs, const std::string& relative_path) const {
+  if (!gs.asset_manager || gs.asset_manager->source_dir().empty())
+    return {};
+  auto file = metadata::resolve_info_path(gs.asset_manager->source_dir(), relative_path.substr(0, relative_path.find('#')));
+  if (!file)
+    return {};
+  try {
+    return metadata::read_asset_info(*file);
+  } catch (const metadata::info_error&) {
+    return {};
+  }
+}
+
+bool asset_window::matches_search(context& gs, const asset_entry& entry, const std::string& needle) const {
+  if (lowercase(entry.filename).find(needle) != std::string::npos)
+    return true;
+  // Search also finds assets by their description and tags (spec/31).
+  auto info = asset_info_for(gs, entry.relative_path);
+  if (lowercase(info.description).find(needle) != std::string::npos)
+    return true;
+  for (const auto& t : info.tags)
+    if (t.find(needle) != std::string::npos)
+      return true;
+  return false;
 }
 
 void asset_window::resize_tiles() {

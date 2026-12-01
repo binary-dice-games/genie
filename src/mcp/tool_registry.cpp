@@ -2,6 +2,7 @@
 /// @file tool_registry.cpp
 /// @brief Implementation of tool_registry.
 #include "src/mcp/tool_registry.hpp"
+#include "src/mcp/tool_helpers.hpp"
 
 #include "src/editor/editor_manager.hpp"
 #include "src/server/genie_context.hpp"
@@ -43,6 +44,9 @@ json tool_registry::invoke(tool_context& tc, const std::string& name, const json
     throw tool_error("invalid_argument", "arguments must be an object");
   const json empty = json::object();
   const json& a = args.is_null() ? empty : args;
+  // An object the user marked ReadOnly for agents is off limits (spec 31).
+  if (def->kind == tool_kind::edit)
+    check_agent_access(tc, a);
 
   if (def->kind != tool_kind::edit || nested) {
     if (def->kind == tool_kind::edit && nested && !tc.em.in_group())

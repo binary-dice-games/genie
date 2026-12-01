@@ -3,6 +3,7 @@
 /// @brief Registers the Scene prototype and implements scene's layer
 ///        collection and render-order cache.
 #include "src/scene/scene.hpp"
+#include "src/scene/agent_info_component.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
@@ -218,6 +219,7 @@ void register_scene() {
           attr<DisplayName>("Name"),
           attr<Description>("Name for lookup/debugging."),
           attr<Category>("Identity")});
+  add_agent_text_fields(*proto); // description / tags / notes for AI agents (spec 31)
   proto->addField(
       "nav_grid_cell_size"_rkey,
       field{

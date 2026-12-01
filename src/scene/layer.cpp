@@ -4,6 +4,7 @@
 ///        implements its quad-tree culling index (spec/07_rendering/DESIGN.md's
 ///        "Quad-tree culling" section).
 #include "src/scene/layer.hpp"
+#include "src/scene/agent_info_component.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
@@ -339,6 +340,7 @@ void register_layer() {
                             "\"sort_order\" wins over position in every mode but Depth."),
           attr<Enum>(Enum::table{{"Depth", 0}, {"Index", 1}, {"YSort", 2}, {"Axis", 3}}),
           attr<Category>("Sorting")});
+  add_agent_text_fields(*proto); // description / tags / notes for AI agents (spec 31)
   proto->addField(
       "sort_axis"_rkey,
       field{

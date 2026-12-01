@@ -99,6 +99,11 @@ void register_prefab_tools(tool_registry& reg);
 /// @brief Registers `paint_tiles` (spec/30_tilemaps).
 void register_tilemap_tools(tool_registry& reg);
 
+/// @brief Registers the agent-metadata tools (spec/31): `get_project_context`,
+///        `get_info`, `set_info`, `search_metadata`, `list_tags`. Called by
+///        register_read_tools().
+void register_metadata_tools(tool_registry& reg);
+
 /// @brief Registers the read-only sketch tools and `get_selection`
 ///        (spec/32_sketch_layer DESIGN 8). Called by register_read_tools().
 void register_sketch_tools(tool_registry& reg);

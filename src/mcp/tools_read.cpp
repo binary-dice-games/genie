@@ -84,6 +84,7 @@ struct hierarchy_limits {
   int max_depth;
   size_t limit;
   bool components;
+  bool info = true;
   size_t emitted = 0;
   bool truncated = false;
 };
@@ -94,6 +95,11 @@ json object_node(tool_context& tc, scene_handle& sc, object& obj, int depth, hie
   json n = {{"id", ref.object_id.id},
             {"name", obj.get_as<std::string>("name"_key, std::string{})},
             {"class", key_name(class_of(obj))}};
+  if (lim.info) {
+    json info = object_info_summary(obj, false);
+    if (!info.is_null())
+      n["info"] = std::move(info);
+  }
   if (lim.components) {
     json comps = json::array();
     for_each_component_of(obj, [&](key_t k, component&) { comps.push_back(key_name(k)); });
@@ -123,7 +129,7 @@ json object_node(tool_context& tc, scene_handle& sc, object& obj, int depth, hie
 
 json get_scene_hierarchy(tool_context& tc, const json& a) {
   auto sc = resolve_scene(tc, a);
-  hierarchy_limits lim{a.value("depth", 8), a.value("limit", size_t{500}), a.value("include_components", true)};
+  hierarchy_limits lim{a.value("depth", 8), a.value("limit", size_t{500}), a.value("include_components", true), a.value("include_info", true)};
   json out = {{"scene", key_name(sc.key)}};
   if (a.contains("root")) {
     auto ref = parse_object_ref(tc, a["root"], sc);
@@ -181,12 +187,15 @@ json get_object(tool_context& tc, const json& a) {
   });
   out["children"] = kids;
   out["prefab"] = prefab_info(obj);
+  out["info"] = object_info_summary(obj, true);
   return out;
 }
 
 json find_objects(tool_context& tc, const json& a) {
   auto sc = resolve_scene(tc, a);
   const std::string name = lower(a.value("name", std::string{}));
+  const std::string want_tag = lower(a.value("tag", std::string{}));
+  const std::string want_role = lower(a.value("role", std::string{}));
   std::optional<key_t> klass, comp;
   if (a.contains("class"))
     klass = require_class(a["class"].get<std::string>());
@@ -199,6 +208,21 @@ json find_objects(tool_context& tc, const json& a) {
     bool ok = true;
     if (!name.empty() && lower(o.get_as<std::string>("name"_key, std::string{})).find(name) == std::string::npos)
       ok = false;
+    if (ok && (!want_tag.empty() || !want_role.empty() || a.contains("has_info"))) {
+      json info = object_info_summary(o, true);
+      const bool has = !info.is_null();
+      if (a.contains("has_info") && a["has_info"].is_boolean() && a["has_info"].get<bool>() != has)
+        ok = false;
+      if (ok && !want_tag.empty()) {
+        ok = false;
+        if (has)
+          for (const auto& t : info["tags"])
+            if (lower(t.get<std::string>()) == want_tag)
+              ok = true;
+      }
+      if (ok && !want_role.empty())
+        ok = has && lower(info["role"].get<std::string>()) == want_role;
+    }
     if (ok && klass && !class_descends_from(class_of(o), *klass))
       ok = false;
     if (ok && comp) {
@@ -463,7 +487,8 @@ void register_read_tools(tool_registry& reg) {
                 {"root", kObjectAddr},
                 {"depth", {{"type", "integer"}, {"description", "Max nesting depth (default 8)."}}},
                 {"limit", {{"type", "integer"}, {"description", "Max objects returned (default 500)."}}},
-                {"include_components", {{"type", "boolean"}}}}),
+                {"include_components", {{"type", "boolean"}}},
+                {"include_info", {{"type", "boolean"}, {"description", "Add each described object's description/tags/role (default true)."}}}}),
     get_scene_hierarchy);
   q("get_object",
     "One object: class, own fields, every component with all field values, parent, layer and children.",
@@ -475,6 +500,9 @@ void register_read_tools(tool_registry& reg) {
                 {"name", {{"type", "string"}}},
                 {"class", {{"type", "string"}}},
                 {"component", {{"type", "string"}}},
+                {"tag", {{"type", "string"}, {"description", "Agent-info tag (also matches the object's gameplay tags)."}}},
+                {"role", {{"type", "string"}}},
+                {"has_info", {{"type", "boolean"}}},
                 {"limit", {{"type", "integer"}}}}),
     find_objects);
   q("list_classes",
@@ -517,6 +545,7 @@ void register_read_tools(tool_registry& reg) {
                 {"limit", {{"type", "integer"}}}}),
     get_log);
   register_sketch_tools(reg);
+  register_metadata_tools(reg);
 }
 
 } // namespace bdg::genie::mcp

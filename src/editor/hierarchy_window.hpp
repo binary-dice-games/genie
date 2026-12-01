@@ -109,6 +109,10 @@ class hierarchy_window : public wish::form {
     /// instance root, and whether it is a locked node of an instance.
     std::string prefab_path;
     bool prefab_locked = false;
+    /// Agent metadata (spec/31): the object's description (tooltip) and whether
+    /// it is ReadOnly for AI agents (shown as a marker).
+    std::string agent_description;
+    bool agent_read_only = false;
     /// Layer state (spec/09_editor/DESIGN.md section 3, "Layer visibility
     /// and lock"): a layer row's own `"visible"`/`"locked"`; an object row
     /// carries its layer's, so a locked layer's objects take no drag/drop

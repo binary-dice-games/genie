@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/events/event.hpp"
+#include "src/metadata/asset_info.hpp"
 
 #include <ui/forms/form.hpp>
 #include <ui/ui_element.hpp>
@@ -142,6 +143,11 @@ class asset_window : public wish::form {
   ///        slider fires `changed` on every drag step; rebuilding every
   ///        widget per step made the thumbnails flicker.
   void resize_tiles();
+  /// @brief The asset's `.info` record (empty when it has none, spec/31).
+  metadata::asset_info asset_info_for(context& gs, const std::string& relative_path) const;
+  /// @brief Whether @p entry matches the lower-case search @p needle by file
+  ///        name, description or tag.
+  bool matches_search(context& gs, const asset_entry& entry, const std::string& needle) const;
 
   /// Shared state of the running rebuild worker (see rebuild()).
   struct rebuild_job;

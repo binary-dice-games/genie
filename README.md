@@ -378,6 +378,16 @@ and navigation, and is painted in the editor's Scene view. See
 [docs/tilemaps.md](docs/tilemaps.md) and
 [spec/30_tilemaps/DESIGN.md](spec/30_tilemaps/DESIGN.md).
 
+Iteration 37 adds **agent metadata**: what things *mean*, so an MCP agent picks
+the right assets and leaves protected things alone. Assets get a `.info`
+sidecar (description, tags, notes, per-part annotations; editing never rebakes),
+objects get an **Agent Info** component (description, tags, role, notes, *Agent
+Access: ReadOnly* freezes an object and its children against agents), and layers
+and scenes get description/tags/notes. New MCP tools: `get_project_context`,
+`get_info`, `set_info`, `search_metadata`, `list_tags`. See
+[docs/agent_metadata.md](docs/agent_metadata.md) and
+[spec/31_agent_metadata/DESIGN.md](spec/31_agent_metadata/DESIGN.md).
+
 Iteration 36 adds **sketch layers**: named, hand-drawn overlays (rough
 Excalidraw-style shapes, a palette of level-design SVG symbols, shapes painted
 cell by cell, per-element name/role/tags/description, colors, onion-skin
@@ -446,6 +456,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
 | [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |
 | [docs/prefabs.md](docs/prefabs.md) | Prefabs: linked, overridable object templates (editor, scripts, RMI, MCP, file format). |
+| [docs/agent_metadata.md](docs/agent_metadata.md) | Agent metadata: Agent Info component, `.info` sidecars, tags, search, protecting objects from agents. |
 | [docs/sketch.md](docs/sketch.md) | Sketch layers: drawing tools, symbols, cells, several sketches, what the agent can read. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |

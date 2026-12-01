@@ -1268,3 +1268,37 @@ TEST_F(InspectorWindowTest, AnObjectInALockedLayerShowsReadOnly) {
   EXPECT_FALSE(fields->get_as<bool>("read_only"_key, true));
   EXPECT_EQ(header_text().find("locked"), std::string::npos) << header_text();
 }
+
+// ── Agent info of an asset (spec/31) ─────────────────────────────────────────
+
+TEST_F(InspectorWindowTest, ASelectedAssetWithAMetaShowsEditableAgentInfoWrittenToItsSidecar) {
+  namespace fs = std::filesystem;
+  auto src = fs::temp_directory_path() / "genie_inspector_info";
+  fs::remove_all(src);
+  fs::create_directories(src / "fonts");
+  std::ofstream(src / "fonts/Face.meta") << R"({"toolchain": "font", "sources": []})";
+  ctx_->asset_manager->set_source_dir(src);
+  ctx_->editor_manager->select_asset("FontAsset", "fonts/Face.ttf");
+  pump();
+  auto desc = find_element("vbox.sections.agent_info.description");
+  ASSERT_TRUE(desc) << "assets with a .meta get an Agent Info section";
+  dynamic payload;
+  payload["value"_key] = std::string{"Handwriting font"};
+  fire_on(desc, "changed"_key, std::move(payload));
+  ASSERT_TRUE(fs::exists(src / "fonts/Face.info"));
+  std::string text;
+  {
+    std::ifstream in(src / "fonts/Face.info");
+    text.assign((std::istreambuf_iterator<char>(in)), {});
+  }
+  EXPECT_NE(text.find("Handwriting font"), std::string::npos);
+  EXPECT_NE(text.find("\"human\""), std::string::npos); // written by a person
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_FALSE(fs::exists(src / "fonts/Face.info"));
+
+  // No .meta: no section.
+  ctx_->editor_manager->select_asset("FontAsset", "fonts/Other.ttf");
+  pump();
+  EXPECT_FALSE(find_element("vbox.sections.agent_info.description"));
+  fs::remove_all(src);
+}

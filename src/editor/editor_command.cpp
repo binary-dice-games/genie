@@ -1013,6 +1013,10 @@ void create_material_command::undo(context& ctx) {
   if (!source.empty()) {
     std::filesystem::remove(source, ec);
     std::filesystem::remove(meta, ec);
+    // Its agent-metadata sidecar (spec/31) goes with it.
+    std::filesystem::path info_file = meta;
+    info_file.replace_extension(".info");
+    std::filesystem::remove(info_file, ec);
   }
 }
 

@@ -2,6 +2,10 @@
 /// @file inspector_window.cpp
 /// @brief Implementation of the InspectorWindow form.
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/info_commands.hpp"
+#include "src/metadata/asset_info.hpp"
+#include "src/metadata/info_paths.hpp"
+#include "src/metadata/tags.hpp"
 #include "src/editor/layer_commands.hpp"
 #include "src/editor/prefab_commands.hpp"
 #include "src/editor/prefab_mode.hpp"
@@ -711,6 +715,73 @@ void inspector_window::build_asset_info_section(context& gs, const std::string& 
   }
   (*header)["children"_key] = children;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
+  build_agent_info_section(gs, path, section_children, idx);
+}
+
+void inspector_window::build_agent_info_section(
+    context& gs, const std::string& path, dynamic_ptr& section_children, int32_t& idx) {
+  // Agent metadata of the asset (spec/31): description, tags, notes, license,
+  // written to its `.info` sidecar. Only assets with a `.meta` can hold it.
+  if (!gs.asset_manager || gs.asset_manager->source_dir().empty())
+    return;
+  const std::string file = path.substr(0, path.find('#'));
+  auto info_file = metadata::resolve_info_path(gs.asset_manager->source_dir(), file);
+  if (!info_file)
+    return;
+  metadata::asset_info info;
+  try {
+    info = metadata::read_asset_info(*info_file);
+  } catch (const metadata::info_error&) {
+    return; // a corrupt sidecar is never edited from here
+  }
+  info_asset_path_ = file;
+  const std::string base_path = internal_root_key_ + ".vbox.sections.agent_info";
+  auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+  (*header)["label"_key] = std::string{"Agent Info"};
+  (*header)["icon"_key] = genie_icon("component");
+  (*header)["open"_key] = true;
+  auto children = dynamic_ptr{key_t{0U}, {}};
+  int32_t ci = 0;
+  auto field = [&](const char* name, const char* caption, const std::string& value, int max_length) {
+    auto row = stamp_widget(gs, "InputText"_key, base_path + "." + name);
+    (*row)["label"_key] = std::string{caption};
+    (*row)["value"_key] = value;
+    (*row)["flags"_key] = int32_t{64}; // EnterReturnsTrue
+    (*row)["max_length"_key] = max_length;
+    (*row)["hint"_key] = std::string{"press Enter to apply"};
+    info_fields_[wish_id_of(row)] = name;
+    (*children)[static_cast<size_t>(ci++)] = dynamic_ptr{row};
+  };
+  field("description", "Description", info.description, 2000);
+  field("tags", "Tags", metadata::join_tags(info.tags), 1600);
+  field("notes", "Notes", info.notes, 2000);
+  field("license", "License", info.license, 200);
+  (*header)["children"_key] = children;
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
+}
+
+void inspector_window::on_asset_info_changed(context& gs, const std::string& field, const std::string& value) {
+  if (!gs.asset_manager || gs.asset_manager->source_dir().empty() || info_asset_path_.empty() || !gs.editor_manager)
+    return;
+  auto info_file = metadata::resolve_info_path(gs.asset_manager->source_dir(), info_asset_path_);
+  if (!info_file)
+    return;
+  try {
+    metadata::asset_info info = metadata::read_asset_info(*info_file);
+    nlohmann::json patch = nlohmann::json::object();
+    if (field == "tags")
+      patch["tags"] = metadata::split_tags(value);
+    else
+      patch[field] = value;
+    patch["authored_by"] = "human"; // edited in the editor: a person wrote it
+    if (!metadata::apply_patch(info, patch))
+      return;
+    const std::string text = info.empty() && info.extra.empty() ? std::string{} : metadata::serialize_asset_info(info);
+    gs.editor_manager->execute(
+        gs, std::make_unique<set_asset_info_command>(*info_file, text, info_asset_path_), 0);
+  } catch (const std::exception& e) {
+    log_warning("editor", std::string{"cannot save asset info: "} + e.what());
+  }
 }
 
 void inspector_window::build_prefab_section(context& gs, object& obj, dynamic_ptr& section_children, int32_t& idx) {
@@ -954,6 +1025,7 @@ void inspector_window::refresh_from_selection(context& gs) {
   script_remove_widgets_.clear();
   asset_open_buttons_.clear();
   prefab_buttons_.clear();
+  info_fields_.clear();
   prefab_component_items_.clear();
   shader_param_widgets_.clear();
   shader_texture_drop_widgets_.clear();
@@ -1433,7 +1505,10 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       }
       return;
     }
-    if (widget_id == name_id_ && event_name == "changed"_key) {
+    if (event_name == "changed"_key && info_fields_.count(widget_id)) {
+      suppress_refresh_ = true;
+      on_asset_info_changed(gs, info_fields_.at(widget_id), payload.get_as<std::string>("value"_key, std::string{}));
+    } else if (widget_id == name_id_ && event_name == "changed"_key) {
       suppress_refresh_ = true;
       on_name_changed(gs, payload);
     } else if (event_name == "clicked"_key && (widget_id == duplicate_id_ || widget_id == delete_id_)) {

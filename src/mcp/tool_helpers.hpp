@@ -50,6 +50,28 @@ scene_handle resolve_scene(tool_context& tc, const json& args);
  */
 void require_not_sketch(const layer& lyr);
 
+/**
+ * @brief Refuses with `protected` when @p obj or one of its ancestors carries a
+ *        `ReadOnly` `AgentInfoComponent` (spec/31_agent_metadata DESIGN 6.4).
+ *        The hint names the locking object.
+ */
+void require_agent_editable(object& obj);
+
+/**
+ * @brief Runs the agent-access check for every object address in the arguments
+ *        of an editing tool (`object`, `objects`, `parent`, `new_parent`, `root`).
+ *        Unresolvable addresses are left for the tool itself to report.
+ */
+void check_agent_access(tool_context& tc, const json& args);
+
+/// @brief `{description (<= 100 chars unless @p full), tags, role, ...}` of an
+///        object's agent info, or null when it has none (spec 31).
+json object_info_summary(object& obj, bool full = false);
+
+/// @brief Applies `{description, tags, role, notes}` to a freshly made object
+///        (create_object's `info` shorthand), inside the caller's command group.
+void apply_object_info(tool_context& tc, const object_ref& ref, const json& info);
+
 /// @brief Collection key of the layer named @p name; nullopt if none.
 std::optional<bison::key_t> find_layer_key(scene& sc, const std::string& name);
 

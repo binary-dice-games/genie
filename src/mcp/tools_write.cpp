@@ -251,6 +251,8 @@ json create_object(tool_context& tc, const json& a) {
     apply_fields(tc, ref, std::nullopt, a["fields"]);
   if (a.contains("transform"))
     apply_transform(tc, ref, a["transform"]);
+  if (a.contains("info"))
+    apply_object_info(tc, ref, a["info"]);
   if (a.value("select", false))
     tc.em.select(ref);
   return object_brief(tc, ref, require_object(tc, ref));
@@ -693,6 +695,7 @@ void register_write_tools(tool_registry& reg) {
          {"description", "[{class, fields}] components to attach and configure."},
          {"items", {{"type", "object"}}}}},
        {"fields", kFieldsProp},
+       {"info", {{"type", "object"}, {"description", "{description, tags, role, notes}: describe the new object for the next reader."}}},
        {"transform",
         {{"type", "object"},
          {"description", "{position: [x,y], rotation_degrees: n, scale: [x,y]} (local space)."},

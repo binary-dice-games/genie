@@ -12,6 +12,7 @@
 #include "src/logging/genie_log.hpp"
 #include "src/scene/prefab_links.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/agent_info_component.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/editor/layer_commands.hpp"
 #include "src/scene/object.hpp"
@@ -219,6 +220,10 @@ void hierarchy_window::collect_rows(std::vector<hierarchy_row>& rows, object& ob
     row.icon = genie_icon("prefab");
   }
   row.prefab_locked = is_locked_prefab_node(obj);
+  if (auto* info = dynamic_cast<agent_info_component*>(obj.find_component("AgentInfoComponent"_key))) {
+    row.agent_description = info->get_as<std::string>("description"_key, std::string{});
+    row.agent_read_only = info->read_only();
+  }
   rows.push_back(std::move(row));
 
   for (auto& [k, child] : children)
@@ -516,8 +521,16 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
       if (!info.empty())
         label += "  [" + info + "]";
     }
+    if (row.agent_read_only)
+      label += "  [AI: read-only]";
     node["label"_key] = label;
     node["icon"_key] = row.icon;
+    if (!row.agent_description.empty() || row.agent_read_only) {
+      std::string tip = row.agent_description;
+      if (row.agent_read_only)
+        tip += std::string{tip.empty() ? "" : "\n\n"} + "Agent Access: ReadOnly - AI agents cannot change this object or anything under it.";
+      node["tooltip"_key] = tip;
+    }
     node["open_on_arrow"_key] = true;
     node["double_click_toggles"_key] = false;
     node["leaf"_key] = !row.has_children;

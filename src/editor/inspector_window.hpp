@@ -375,6 +375,13 @@ class inspector_window : public wish::form {
   /// Prefab section buttons, keyed by `__wish_id`: "open", "apply",
   /// "revert", "unpack".
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> prefab_buttons_;
+  /// Agent Info fields of the selected asset, keyed by `__wish_id`: field name
+  /// (`description`, `tags`, `notes`, `license`) -> applied on Enter (spec/31).
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> info_fields_;
+  std::string info_asset_path_; ///< The asset those fields edit.
+  /// @brief Writes one `.info` field of the selected asset (undoable).
+  void build_agent_info_section(context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+  void on_asset_info_changed(context& gs, const std::string& field, const std::string& value);
   /// Component header menu items for an added prefab-instance component:
   /// widget -> (component class, "revert"/"apply").
   std::unordered_map<bison::key_t, std::pair<bison::key_t, std::string>, bison::key_t, bison::key_t>
