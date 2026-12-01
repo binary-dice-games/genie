@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "An orthogonal tilemap with terrain brushes, stamps and ramps.",
+  "tags": [
+    "kind:scene",
+    "topic:tilemaps"
+  ],
+  "authored_by": "human"
+}

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Effect sprites: flames, smoke, sparks and glows for particles.",
+  "tags": [
+    "kind:atlas",
+    "kind:fx"
+  ],
+  "authored_by": "human"
+}

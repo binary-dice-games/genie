@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "A campfire with flame, smoke and spark particle emitters.",
+  "tags": [
+    "kind:scene",
+    "topic:particles"
+  ],
+  "authored_by": "human"
+}

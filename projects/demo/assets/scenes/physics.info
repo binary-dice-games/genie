@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Rigid bodies, triggers and collisions.",
+  "tags": [
+    "kind:scene",
+    "topic:physics"
+  ],
+  "authored_by": "human"
+}

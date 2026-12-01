@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "description": "A hexagonal tileset: grass, water and path terrains with automatic transitions.",
+  "tags": [
+    "kind:tileset",
+    "topology:hex",
+    "biome:meadow"
+  ],
+  "authored_by": "human",
+  "notes": "Hex grid: use the tile tool's terrain brushes so corners transition correctly."
+}

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Reusable object templates (prefabs) used across the demo scenes.",
+  "tags": [
+    "kind:folder",
+    "kind:prefab"
+  ],
+  "authored_by": "human"
+}

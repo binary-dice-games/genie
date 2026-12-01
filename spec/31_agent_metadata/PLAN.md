@@ -1,23 +1,18 @@
 # 31_agent_metadata — implementation plan
 
-> **Implementation status.** Done: steps 1-6 in a reduced form and step 8 (editor
-> surfaces, below). Not done: `asset::list_parts()` and derived facts (step 2),
-> `genie://project` and `list_assets` info/`described`/folder info (step 6),
-> `get_asset_preview` (step 7), and demo content (step 9). Step 8 deviations: the
-> asset "Edit Info" is an Agent Info section in the Inspector (select the asset)
-> rather than a modal from the Assets context menu; the read-only marker is a
-> `[AI: read-only]` label suffix, not a glyph. The `.meta` audit found one deleting
-> path (undo of Create Material), which now removes the `.info` too; the editor
-> has no move/rename of assets.
-> Implemented: `src/metadata/` (tags, `.info` read/patch/write, path
-> resolution), `AgentInfoComponent` and layer/scene fields, `set_asset_info_command`,
-> `get_project_context`/`get_info`/`set_info`/`search_metadata`/`list_tags`,
-> `agent_access` enforcement (`protected`, central in `tool_registry::invoke`),
-> and the `info` hooks of `get_object`/`get_scene_hierarchy`/`find_objects`/`create_object`.
-> Deviations: there is no `metadata_manager`; the MCP layer reads sidecars
-> directly (the directory walk per search as designed); asset search addresses a
-> `.meta` by its stem path (`atlases/pirate`) because the processor cache is not
-> consulted; `search_metadata` also covers sketch layers and elements (spec 32).
+> **Implementation status.** Done, in a reduced form: steps 1-9 except `asset::list_parts()`
+> with derived facts (step 2), the `Agent Info` component on the demo hub's objects
+> (step 9: the hub is generated, see `tools/demo_content`) and animation previews (step 7:
+> `get_asset_preview` covers textures and atlas images). Editor surfaces (step 8):
+> "Edit Info" is an Agent Info section in the Inspector rather than a modal; the
+> read-only marker is a label suffix, not a glyph. `list_assets` gained `info`, folder info,
+> `tags` and `described`; `genie://project` exists; project `info`/`guide` are read from
+> `genie.project`; the demo ships `.info` for its prefabs, scenes, atlases and tileset and a
+> project `info`. Other deviations: no `metadata_manager` (the MCP layer reads sidecars
+> directly); asset search addresses a `.meta` by its stem path; `search_metadata` also
+> covers sketch layers and elements (spec 32). The `.meta` audit found one deleting path
+> (undo of Create Material), which now removes the `.info` too; the editor has no asset
+> move/rename.
 
 Implements [DESIGN.md](DESIGN.md): asset `.info` sidecars, `AgentInfoComponent`
 and layer/scene fields, `metadata_manager`, `agent_access` enforcement and the

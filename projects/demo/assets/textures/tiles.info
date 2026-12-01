@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Individual 16 px tiles and ramps used by the tilemap demos.",
+  "tags": [
+    "kind:atlas",
+    "kind:tileset-source"
+  ],
+  "authored_by": "human"
+}

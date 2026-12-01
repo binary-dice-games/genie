@@ -356,6 +356,11 @@ json list_assets(tool_context& tc, const json& a) {
   const std::string type = a.value("type", std::string{});
   const std::string search = lower(a.value("search", std::string{}));
   const size_t limit = a.value("limit", size_t{200});
+  std::vector<std::string> want_tags;
+  if (a.contains("tags") && a["tags"].is_array())
+    for (const auto& t : a["tags"])
+      if (t.is_string())
+        want_tags.push_back(lower(t.get<std::string>()));
   namespace fs = std::filesystem;
   fs::path root = tc.ctx.resource_dir;
   fs::path start = root;
@@ -389,6 +394,27 @@ json list_assets(tool_context& tc, const json& a) {
     json entry = {{"path", rel}, {"type", t}};
     if (t == "atlas")
       entry.update(read_atlas(it->path()));
+    // Agent metadata (spec/31): the asset's own info, and the described/tag filters.
+    {
+      json info = asset_info_summary(tc, rel);
+      const bool described = !info.is_null();
+      if (a.contains("described") && a["described"].is_boolean() && a["described"].get<bool>() != described)
+        continue;
+      if (!want_tags.empty()) {
+        bool all = described;
+        for (const auto& wt : want_tags)
+          if (all) {
+            bool hit = false;
+            for (const auto& t2 : info["tags"])
+              hit = hit || metadata_tag_matches(t2.get<std::string>(), wt);
+            all = hit;
+          }
+        if (!all)
+          continue;
+      }
+      if (described)
+        entry["info"] = std::move(info);
+    }
     if (!search.empty() && lower(entry.dump()).find(search) == std::string::npos)
       continue;
     if (items.size() >= limit) {
@@ -397,7 +423,13 @@ json list_assets(tool_context& tc, const json& a) {
     }
     items.push_back(std::move(entry));
   }
-  return {{"assets", items}, {"truncated", truncated}};
+  json out = {{"assets", items}, {"truncated", truncated}};
+  if (!folder.empty()) {
+    json fi = folder_info_summary(tc, folder);
+    if (!fi.is_null())
+      out["folder_info"] = std::move(fi);
+  }
+  return out;
 }
 
 json get_asset(tool_context& tc, const json& a) {
@@ -523,6 +555,8 @@ void register_read_tools(tool_registry& reg) {
     obj_schema({{"folder", {{"type", "string"}}},
                 {"type", {{"type", "string"}, {"description", "texture, atlas, font, sound, video, scene, shader, data"}}},
                 {"search", {{"type", "string"}}},
+                {"tags", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Only assets with all of these tags (theme:* prefix)."}}},
+                {"described", {{"type", "boolean"}, {"description", "false lists what still needs a description."}}},
                 {"limit", {{"type", "integer"}}}}),
     list_assets);
   q("get_asset",

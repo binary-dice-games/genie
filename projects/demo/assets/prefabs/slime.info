@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "description": "A green slime enemy that wanders and chases the player; the demo's basic enemy.",
+  "tags": [
+    "kind:prefab",
+    "kind:enemy",
+    "theme:slime"
+  ],
+  "authored_by": "human",
+  "notes": "Has an AI script; keep a few tiles away from the player spawn."
+}

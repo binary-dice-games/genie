@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Ground tiles and terrain chunks: meadow, forest, shore, village and dungeon floors.",
+  "tags": [
+    "kind:atlas",
+    "kind:terrain"
+  ],
+  "authored_by": "human"
+}

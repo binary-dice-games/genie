@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "UI panels, buttons, hearts, icons and the logo.",
+  "tags": [
+    "kind:atlas",
+    "kind:ui"
+  ],
+  "authored_by": "human"
+}

@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "description": "A small village house with a door and chimney, drawn in the pixel-art style of the demo.",
+  "tags": [
+    "kind:prefab",
+    "kind:structure",
+    "biome:village"
+  ],
+  "authored_by": "human",
+  "notes": "Solid: has a static collider; do not place on water."
+}

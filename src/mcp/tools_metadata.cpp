@@ -11,6 +11,8 @@
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/tool_helpers.hpp"
 #include "src/mcp/tool_registry.hpp"
+#include "src/render/png_encode.hpp"
+#include "src/scene/field_codec.hpp"
 #include "src/metadata/asset_info.hpp"
 #include "src/metadata/info_paths.hpp"
 #include "src/metadata/tags.hpp"
@@ -20,9 +22,12 @@
 #include "src/scene/sketch_layer.hpp"
 #include "src/server/genie_context.hpp"
 
+#include <stb_image.h>
+
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 #include <string>
@@ -35,6 +40,42 @@ namespace md = bdg::genie::metadata;
 namespace fs = std::filesystem;
 
 // ── agent_access ─────────────────────────────────────────────────────────────
+
+json asset_info_summary(tool_context& tc, const std::string& rel) {
+  if (!tc.ctx.asset_manager || tc.ctx.asset_manager->source_dir().empty())
+    return nullptr;
+  auto file = md::resolve_info_path(tc.ctx.asset_manager->source_dir(), md::split_address(rel).path);
+  if (!file)
+    return nullptr;
+  try {
+    md::asset_info i = md::read_asset_info(*file);
+    if (i.empty())
+      return nullptr;
+    return {{"description", i.description.substr(0, 160)}, {"tags", i.tags}, {"authored_by", i.authored_by}};
+  } catch (const md::info_error&) {
+    return nullptr;
+  }
+}
+
+json folder_info_summary(tool_context& tc, const std::string& folder) {
+  if (!tc.ctx.asset_manager || tc.ctx.asset_manager->source_dir().empty())
+    return nullptr;
+  auto file = md::folder_info_path(tc.ctx.asset_manager->source_dir(), folder);
+  if (!file)
+    return nullptr;
+  try {
+    md::asset_info i = md::read_asset_info(*file);
+    if (i.empty())
+      return nullptr;
+    return {{"description", i.description}, {"tags", i.tags}, {"notes", i.notes}};
+  } catch (const md::info_error&) {
+    return nullptr;
+  }
+}
+
+bool metadata_tag_matches(const std::string& tag, const std::string& pattern) {
+  return md::tag_matches(tag, pattern);
+}
 
 void require_agent_editable(object& obj) {
   object* cur = &obj;
@@ -724,6 +765,76 @@ json search_metadata(tool_context& tc, const json& a) {
   return {{"hits", out}, {"total", hits.size()}, {"truncated", truncated}};
 }
 
+// ── get_asset_preview ────────────────────────────────────────────────────────
+
+json get_asset_preview(tool_context& tc, const json& a) {
+  std::string path = require_string(a, "path");
+  std::string part = a.value("part", std::string{});
+  auto addr = md::split_address(path);
+  path = addr.path;
+  if (part.empty())
+    part = addr.part;
+  const int width = std::clamp(a.value("width", 256), 16, 512);
+  fs::path rel = fs::path(path).lexically_normal();
+  if (path.empty() || rel.is_absolute() || rel.has_root_name() || *rel.begin() == "..")
+    throw tool_error("invalid_argument", "path must stay inside the resource directory");
+  fs::path file = tc.ctx.resource_dir / rel;
+  std::error_code ec;
+  std::string ext = lower(rel.extension().string());
+  if (ext == ".atlas") {
+    fs::path dir = file.parent_path() / (file.stem().string() + ".thumbnails");
+    std::vector<std::string> parts;
+    if (fs::is_directory(dir, ec))
+      for (const auto& e : fs::directory_iterator(dir, ec))
+        if (e.path().extension() == ".png")
+          parts.push_back(e.path().stem().string());
+    std::sort(parts.begin(), parts.end());
+    if (part.empty())
+      throw tool_error("invalid_argument", "an atlas needs a 'part' (image name)", "parts: " + json(parts).dump());
+    fs::path thumb = dir / (part + ".png");
+    if (!fs::is_regular_file(thumb, ec))
+      throw tool_error("not_found", "no image '" + part + "' in " + path, "parts: " + json(parts).dump());
+    file = thumb;
+  } else if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".bmp" && ext != ".tga") {
+    throw tool_error("not_supported", "previews cover textures and atlas images, not '" + ext + "' files");
+  }
+  if (!fs::is_regular_file(file, ec))
+    throw tool_error("not_found", "no such file: " + path);
+  int w = 0, h = 0, comp = 0;
+  stbi_uc* px = stbi_load(file.string().c_str(), &w, &h, &comp, 4);
+  if (!px)
+    throw tool_error("invalid_argument", "the image could not be decoded");
+  // Box-filter downscale to at most `width` wide (never upscale).
+  const int ow = std::min(width, w);
+  const int oh = std::max(1, static_cast<int>(static_cast<long long>(h) * ow / w));
+  std::vector<uint8_t> out(static_cast<std::size_t>(ow) * oh * 4);
+  for (int y = 0; y < oh; ++y) {
+    const int y0 = static_cast<int>(static_cast<long long>(y) * h / oh);
+    const int y1 = std::max(y0 + 1, static_cast<int>(static_cast<long long>(y + 1) * h / oh));
+    for (int x = 0; x < ow; ++x) {
+      const int x0 = static_cast<int>(static_cast<long long>(x) * w / ow);
+      const int x1 = std::max(x0 + 1, static_cast<int>(static_cast<long long>(x + 1) * w / ow));
+      long long sum[4] = {0, 0, 0, 0};
+      int n = 0;
+      for (int yy = y0; yy < y1 && yy < h; ++yy)
+        for (int xx = x0; xx < x1 && xx < w; ++xx, ++n)
+          for (int c = 0; c < 4; ++c)
+            sum[c] += px[(static_cast<std::size_t>(yy) * w + xx) * 4 + c];
+      for (int c = 0; c < 4; ++c)
+        out[(static_cast<std::size_t>(y) * ow + x) * 4 + c] = static_cast<uint8_t>(n ? sum[c] / n : 0);
+    }
+  }
+  stbi_image_free(px);
+  auto png = encode_png_rgba(out.data(), ow, oh, ow * 4);
+  if (png.empty())
+    throw tool_error("internal", "could not encode the preview");
+  json res = {{"path", path}, {"source_size", json::array({w, h})}, {"image_size", json::array({ow, oh})}};
+  if (!part.empty())
+    res["part"] = part;
+  res["__image_png_base64"] = base64_encode(buffer(png.begin(), png.end()));
+  return res;
+}
+
 // ── list_tags / project context ──────────────────────────────────────────────
 
 json list_tags(tool_context& tc, const json& a) {
@@ -751,6 +862,40 @@ json list_tags(tool_context& tc, const json& a) {
   for (size_t i = 0; i < sorted.size() && i < limit; ++i)
     out.push_back({{"tag", sorted[i].first}, {"count", sorted[i].second.first}, {"kinds", sorted[i].second.second}});
   return {{"tags", out}, {"truncated", sorted.size() > limit}};
+}
+
+/// The manifest's optional "info" object and "guide" file (spec/31 DESIGN 4.3),
+/// read from genie.project beside the assets folder. Read-only for agents.
+json project_info(tool_context& tc) {
+  fs::path src = source_dir_of(tc);
+  if (src.empty())
+    return nullptr;
+  fs::path manifest = src.parent_path() / "genie.project";
+  std::error_code ec;
+  if (!fs::is_regular_file(manifest, ec))
+    return nullptr;
+  json out = json::object();
+  try {
+    std::ifstream in(manifest, std::ios::binary);
+    json doc = json::parse(in);
+    out["name"] = doc.value("name", std::string{});
+    if (doc.contains("info") && doc["info"].is_object())
+      out["info"] = doc["info"];
+    if (doc.contains("guide") && doc["guide"].is_string()) {
+      fs::path guide = (manifest.parent_path() / doc["guide"].get<std::string>()).lexically_normal();
+      auto rel = guide.lexically_relative(manifest.parent_path().lexically_normal());
+      if (!rel.empty() && *rel.begin() != ".." && fs::is_regular_file(guide, ec)) {
+        std::ifstream g(guide, std::ios::binary);
+        std::string text(16 * 1024, ' ');
+        g.read(text.data(), static_cast<std::streamsize>(text.size()));
+        text.resize(static_cast<std::size_t>(g.gcount()));
+        out["guide"] = text;
+      }
+    }
+  } catch (const std::exception&) {
+    out["invalid_manifest"] = true;
+  }
+  return out;
 }
 
 json get_project_context(tool_context& tc, const json&) {
@@ -789,6 +934,8 @@ json get_project_context(tool_context& tc, const json&) {
   json out = {{"scenes", scenes}, {"sketches", sketches}, {"tags", tag_json}, {"roles", roles},
       {"coverage", {{"assets_total", assets}, {"assets_described", assets_described}, {"objects_with_info", objects_with_info}}},
       {"assets_writable", !source_dir_of(tc).empty()}};
+  if (json p = project_info(tc); !p.is_null())
+    out["project"] = std::move(p);
   return out;
 }
 
@@ -858,6 +1005,12 @@ void register_metadata_tools(tool_registry& reg) {
           {"mode", {{"type", "string"}, {"enum", json::array({"all", "any"})}}},
           {"include_undescribed", {{"type", "boolean"}}}, {"limit", {{"type", "integer"}}}},
       {}, tool_kind::query, "", search_metadata);
+  add("get_asset_preview",
+      "A PNG of a texture or an atlas image (path, and part for an atlas) so you can look at an asset before "
+      "describing it with set_info. Never describe an asset from its file name alone.",
+      {{"path", {{"type", "string"}}}, {"part", {{"type", "string"}, {"description", "Atlas image name."}}},
+          {"width", {{"type", "integer"}, {"description", "Pixels, default 256, max 512."}}}},
+      {"path"}, tool_kind::query, "", get_asset_preview);
   add("list_tags", "The tag vocabulary in use with counts, so new tags reuse existing ones.",
       {{"kind", {{"type", "string"}}}, {"prefix", {{"type", "string"}}}, {"scene", {{"type", "string"}}},
           {"limit", {{"type", "integer"}}}},

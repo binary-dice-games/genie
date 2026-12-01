@@ -111,6 +111,16 @@ json mcp_service::read_resource(const json& params) {
     for (const char* kind : {"object", "component", "asset"})
       all[kind] = tools_.invoke(tc, "list_classes", json{{"kind", kind}})["classes"];
     text = all.dump(2);
+  } else if (uri == "genie://project") {
+    // Project orientation (spec/31): the same data as get_project_context.
+    wish::sync_context_ptr sync = provider_ ? provider_() : nullptr;
+    if (!sync)
+      throw tool_error("wrong_state", "no editor session is connected yet");
+    std::lock_guard<std::mutex> serialize{call_mutex_};
+    wish::context_wlock sess{*sync};
+    auto& ctx = static_cast<genie::context&>(*sess);
+    tool_context tc{ctx, *ctx.editor_manager, cfg_.allow_play_edits};
+    text = tools_.invoke(tc, "get_project_context", json::object()).dump(2);
   } else {
     throw tool_error("not_found", "unknown resource '" + uri + "'");
   }
@@ -168,7 +178,8 @@ json mcp_service::handle_message(const json& msg, bool& respond) {
       return rpc_result(id,
                         {{"resources",
                           json::array({json{{"uri", "genie://guide"}, {"name", "Editor guide"}, {"mimeType", "text/markdown"}},
-                                       json{{"uri", "genie://classes"}, {"name", "All classes"}, {"mimeType", "application/json"}}})}});
+                                       json{{"uri", "genie://classes"}, {"name", "All classes"}, {"mimeType", "application/json"}},
+                                       json{{"uri", "genie://project"}, {"name", "Project context (descriptions, tags, roles)"}, {"mimeType", "application/json"}}})}});
     if (method == "resources/read") {
       try {
         return rpc_result(id, read_resource(params));

@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "description": "A spinning gold coin the player collects for score.",
+  "tags": [
+    "kind:prefab",
+    "kind:pickup",
+    "theme:treasure"
+  ],
+  "authored_by": "human",
+  "notes": "Place in groups; trigger fires on_enter when the player touches it."
+}

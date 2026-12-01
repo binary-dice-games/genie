@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Night scene showing deferred lighting: torches, emissive crystals and a dark ambient.",
+  "tags": [
+    "kind:scene",
+    "topic:lighting"
+  ],
+  "authored_by": "human"
+}

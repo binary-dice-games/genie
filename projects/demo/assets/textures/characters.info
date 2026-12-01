@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "The player character animations (idle, walk, attack) in four directions.",
+  "tags": [
+    "kind:atlas",
+    "kind:character",
+    "role:player"
+  ],
+  "authored_by": "human"
+}

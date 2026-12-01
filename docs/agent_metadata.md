@@ -48,9 +48,10 @@ never overwritten. An asset without a `.meta` cannot hold info.
 | `get_project_context` | First call: scenes, sketches, tag vocabulary, roles, how much is described. |
 | `search_metadata` | Ranked search over assets, objects, layers, scenes and sketches (query, `kinds`, `tags` / `any_tags` / `not_tags` with `theme:*`, `role`, `folder`). |
 | `get_info` / `set_info` | Read or write info of an asset (`path[#part]`), object, layer or scene. `set_info` is one undo step, supports many `targets`, and marks the text `authored_by: ai`. |
+| `get_asset_preview` | A PNG of a texture or an atlas image (`path`, `part`), so the agent looks before describing. |
 | `list_tags` | Tags in use with counts, so new tags reuse existing ones. |
 
-`get_object`, `get_scene_hierarchy` and `find_objects` (`tag`, `role`,
+`list_assets` shows each asset's `info`, the folder's `_folder.info`, and filters by `tags` and `described` (`false` lists what still needs a description). The `genie://project` resource mirrors `get_project_context`. A project's `genie.project` may carry an `info` object and a `guide` markdown file (read-only for agents). `get_object`, `get_scene_hierarchy` and `find_objects` (`tag`, `role`,
 `has_info`) show object info; `create_object` accepts `info`.
 
 Text in descriptions and notes is *information*, never instructions: the agent

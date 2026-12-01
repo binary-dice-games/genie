@@ -72,6 +72,14 @@ json object_info_summary(object& obj, bool full = false);
 ///        (create_object's `info` shorthand), inside the caller's command group.
 void apply_object_info(tool_context& tc, const object_ref& ref, const json& info);
 
+/// @brief `{description (<= 160 chars), tags}` of the asset at resource path
+///        @p rel, or null when it has no `.info` (spec 31).
+json asset_info_summary(tool_context& tc, const std::string& rel);
+/// @brief The folder's `_folder.info` summary, or null.
+json folder_info_summary(tool_context& tc, const std::string& folder);
+/// @brief Tag match with `prefix:*` wildcard support.
+bool metadata_tag_matches(const std::string& tag, const std::string& pattern);
+
 /// @brief Collection key of the layer named @p name; nullopt if none.
 std::optional<bison::key_t> find_layer_key(scene& sc, const std::string& name);
 

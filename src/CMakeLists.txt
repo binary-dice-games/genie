@@ -637,6 +637,8 @@ target_include_directories(genie_mcp PUBLIC
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include
 )
 target_link_libraries(genie_mcp PUBLIC genie_core)
+# get_asset_preview decodes images with stb_image (implementation lives in genie_core's deps).
+target_link_libraries(genie_mcp PRIVATE stb_image)
 if(TARGET civetweb-c-library)
   target_link_libraries(genie_mcp PRIVATE civetweb-c-library)
   target_include_directories(genie_mcp PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/civetweb/include)

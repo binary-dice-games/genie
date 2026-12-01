@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "The demo hub: a plaza with a doorway to each demo scene, one per engine system.",
+  "tags": [
+    "kind:scene",
+    "role:hub"
+  ],
+  "authored_by": "human",
+  "notes": "The startup scene."
+}

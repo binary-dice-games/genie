@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "description": "A wall or ground torch with a flickering warm point light and flame particles.",
+  "tags": [
+    "kind:prefab",
+    "kind:light",
+    "theme:dungeon"
+  ],
+  "authored_by": "human",
+  "notes": "Emits light: lighting-heavy scenes need ambient light below 0.4 to read well."
+}

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Collectible items: coins, gems, keys, potions and bombs.",
+  "tags": [
+    "kind:atlas",
+    "kind:pickup"
+  ],
+  "authored_by": "human"
+}

@@ -3,9 +3,26 @@
   "version": "1.0.0",
   "format": 1,
   "startup_scene": "scenes/hub.scene",
-  "input_maps": ["input/player.json", "input/menu.json"],
+  "input_maps": [
+    "input/player.json",
+    "input/menu.json"
+  ],
   "settings": {
-    "video": { "width": 1280, "height": 720 },
-    "render": { "fps": 60 }
+    "video": {
+      "width": 1280,
+      "height": 720
+    },
+    "render": {
+      "fps": 60
+    }
+  },
+  "info": {
+    "description": "Engine demo project: a hub plus one scene per subsystem (lighting, particles, tilemaps, physics, scripting...). Original generated top-down pixel-art. World units are pixels; the default camera is 2x on a 1280x720 window.",
+    "tags": [
+      "genre:demo",
+      "style:pixel-art",
+      "view:top-down"
+    ],
+    "notes": "Scenes live in assets/scenes; reusable objects are prefabs."
   }
 }

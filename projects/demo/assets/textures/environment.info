@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "description": "Top-down props: trees (oak, pine), bushes, rocks, house, well, fence, barrel, crate, chest, campfire, torch, statue and signs.",
+  "tags": [
+    "kind:atlas",
+    "theme:nature",
+    "theme:village"
+  ],
+  "authored_by": "human",
+  "notes": "Each image has a pivot at its feet so y-sorting works."
+}

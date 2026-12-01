@@ -6,6 +6,8 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/mcp_service.hpp"
+#include "src/metadata/asset_info.hpp"
+#include "src/render/png_encode.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/sketch_layer.hpp"
@@ -272,4 +274,113 @@ TEST_F(McpMetadataTest, SketchElementsAreSearchableButNotWritable) {
   ASSERT_EQ(r["hits"].size(), 1u);
   EXPECT_EQ(r["hits"][0]["address"]["sketch"], "Map design");
   EXPECT_EQ(ok("get_project_context")["sketches"][0]["sketch"], "Map design");
+}
+
+TEST_F(McpMetadataTest, ListAssetsCarriesInfoAndFiltersByDescribedAndTags) {
+  // The scan lists baked files in the resource dir; info comes from the source tree.
+  with_context([&](genie::context& gs) {
+    fs::create_directories(gs.resource_dir / "atlases");
+    std::ofstream(gs.resource_dir / "atlases" / "pirate.png") << "x";
+    std::ofstream(gs.resource_dir / "atlases" / "bare.png") << "x";
+  });
+  ok("set_info", {{"target", {{"asset", "atlases/pirate.png"}}}, {"description", "Pirate tiles"}, {"tags", {"theme:pirate"}}});
+  std::ofstream(src_ / "atlases" / "_folder.info") << R"({"format":1,"description":"The pirate pack","authored_by":"human"})";
+
+  json all = ok("list_assets", {{"folder", "atlases"}});
+  EXPECT_EQ(all["folder_info"]["description"], "The pirate pack");
+  size_t with_info = 0;
+  for (const auto& a : all["assets"])
+    if (a.contains("info")) {
+      ++with_info;
+      EXPECT_EQ(a["path"], "atlases/pirate.png");
+      EXPECT_EQ(a["info"]["description"], "Pirate tiles");
+    }
+  EXPECT_EQ(with_info, 1u);
+
+  json undescribed = ok("list_assets", {{"folder", "atlases"}, {"described", false}});
+  for (const auto& a : undescribed["assets"])
+    EXPECT_FALSE(a.contains("info"));
+  EXPECT_EQ(ok("list_assets", {{"folder", "atlases"}, {"described", true}})["assets"].size(), 1u);
+  EXPECT_EQ(ok("list_assets", {{"folder", "atlases"}, {"tags", {"theme:*"}}})["assets"].size(), 1u);
+  EXPECT_EQ(ok("list_assets", {{"folder", "atlases"}, {"tags", {"kind:other"}}})["assets"].size(), 0u);
+}
+
+TEST_F(McpMetadataTest, AssetPreviewReturnsAPngCapsTheSizeAndExplainsMistakes) {
+  std::vector<uint8_t> rgba(64 * 32 * 4, 200);
+  auto png = genie::encode_png_rgba(rgba.data(), 64, 32, 64 * 4);
+  ASSERT_FALSE(png.empty());
+  with_context([&](genie::context& gs) {
+    fs::create_directories(gs.resource_dir / "textures" / "ship.thumbnails");
+    for (const auto& p : {gs.resource_dir / "textures" / "hero.png", gs.resource_dir / "textures" / "ship.thumbnails" / "hull.png"})
+      std::ofstream(p, std::ios::binary).write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    std::ofstream(gs.resource_dir / "textures" / "ship.atlas") << "{}";
+  });
+  auto call_raw = [&](json args) {
+    json req = {{"jsonrpc", "2.0"}, {"id", ++id_}, {"method", "tools/call"}, {"params", {{"name", "get_asset_preview"}, {"arguments", args}}}};
+    return json::parse(svc_->handle(req.dump()));
+  };
+  json r = call_raw({{"path", "textures/hero.png"}, {"width", 16}});
+  ASSERT_FALSE(r["result"]["isError"].get<bool>()) << r.dump();
+  ASSERT_EQ(r["result"]["content"].size(), 2u);
+  EXPECT_EQ(r["result"]["content"][1]["mimeType"], "image/png");
+  EXPECT_EQ(r["result"]["structuredContent"]["image_size"], json::array({16, 8}));
+  EXPECT_EQ(r["result"]["structuredContent"]["source_size"], json::array({64, 32}));
+  // Never upscaled, and the width is capped.
+  EXPECT_EQ(call_raw({{"path", "textures/hero.png"}, {"width", 9999}})["result"]["structuredContent"]["image_size"], json::array({64, 32}));
+  // An atlas image comes from its baked thumbnail; a bad part lists the valid ones.
+  EXPECT_FALSE(call_raw({{"path", "textures/ship.atlas#hull"}})["result"]["isError"].get<bool>());
+  json bad = fail("get_asset_preview", {{"path", "textures/ship.atlas"}, {"part", "nope"}});
+  EXPECT_EQ(bad["code"], "not_found");
+  EXPECT_NE(bad["hint"].get<std::string>().find("hull"), std::string::npos);
+  EXPECT_EQ(fail("get_asset_preview", {{"path", "textures/ship.atlas"}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("get_asset_preview", {{"path", "../secret.png"}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("get_asset_preview", {{"path", "textures/missing.png"}})["code"], "not_found");
+  EXPECT_EQ(fail("get_asset_preview", {{"path", "textures/ship.atlas.json"}})["code"], "not_supported");
+}
+
+TEST_F(McpMetadataTest, TheProjectResourceMirrorsTheContextTool) {
+  make("Gate", {{"info", {{"role", "entrance"}}}});
+  json resp = json::parse(svc_->handle(R"({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"genie://project"}})"));
+  ASSERT_TRUE(resp.contains("result")) << resp.dump();
+  json body = json::parse(resp["result"]["contents"][0]["text"].get<std::string>());
+  EXPECT_EQ(body["roles"]["entrance"], 1);
+  json list = json::parse(svc_->handle(R"({"jsonrpc":"2.0","id":6,"method":"resources/list"})"));
+  EXPECT_NE(list.dump().find("genie://project"), std::string::npos);
+}
+
+TEST_F(McpMetadataTest, ProjectInfoAndGuideComeFromTheManifestAndStayInsideTheProject) {
+  fs::path root = src_ / "proj";
+  fs::create_directories(root / "assets");
+  fs::path assets = root / "assets";
+  std::ofstream(root / "genie.project")
+      << R"({"name":"Pirates","info":{"description":"2D pirate roguelike, 1 unit = 1 pixel","tags":["genre:roguelike"]},"guide":"GUIDE.md"})";
+  std::ofstream(root / "GUIDE.md") << "Keep the palette small.";
+  with_context([&](genie::context& gs) { gs.asset_manager->set_source_dir(assets); });
+  json ctx = ok("get_project_context");
+  EXPECT_EQ(ctx["project"]["name"], "Pirates");
+  EXPECT_EQ(ctx["project"]["info"]["tags"][0], "genre:roguelike");
+  EXPECT_EQ(ctx["project"]["guide"], "Keep the palette small.");
+  std::ofstream(root / "genie.project") << R"({"name":"X","guide":"../outside.md"})";
+  std::ofstream(src_ / "outside.md") << "secret";
+  EXPECT_FALSE(ok("get_project_context")["project"].contains("guide"));
+}
+
+// The demo project's shipped sidecars parse, and search finds the described assets.
+TEST_F(McpMetadataTest, TheShippedDemoSidecarsParseAndSearchFindsThem) {
+  const fs::path assets = fs::path(GENIE_DEMO_PROJECT_DIR) / "assets";
+  size_t parsed = 0;
+  for (auto it = fs::recursive_directory_iterator(assets); it != fs::recursive_directory_iterator(); ++it)
+    if (it->path().extension() == ".info") {
+      EXPECT_NO_THROW(bdg::genie::metadata::read_asset_info(it->path())) << it->path();
+      ++parsed;
+    }
+  EXPECT_GE(parsed, 15u);
+  with_context([&](genie::context& gs) { gs.asset_manager->set_source_dir(assets); });
+  json r = ok("search_metadata", {{"query", "slime enemy"}, {"kinds", {"asset"}}});
+  ASSERT_FALSE(r["hits"].empty());
+  EXPECT_EQ(r["hits"][0]["address"], "prefabs/slime");
+  EXPECT_FALSE(ok("search_metadata", {{"tags", {"topic:lighting"}}, {"kinds", {"asset"}}})["hits"].empty());
+  json ctx = ok("get_project_context");
+  EXPECT_EQ(ctx["project"]["name"], "Genie Demos");
+  EXPECT_GE(ctx["coverage"]["assets_described"].get<int>(), 15);
 }

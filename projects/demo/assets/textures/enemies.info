@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Enemy sprites and animations, including the slime.",
+  "tags": [
+    "kind:atlas",
+    "kind:character",
+    "role:enemy"
+  ],
+  "authored_by": "human"
+}
