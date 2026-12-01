@@ -65,14 +65,14 @@ class SketchPanelTest : public test::GenieSessionTest {
 } // namespace
 
 TEST_F(SketchPanelTest, ShowsTheSketchListToolsAndTheSymbolPalette) {
-  EXPECT_EQ(el("vbox.sk_row.sketch")->get_as<std::string>("items"_key, ""), "Map design");
+  EXPECT_FALSE(el("vbox.sk_row")); // no sketch selector: the Hierarchy selects sketch layers
   for (const char* t : {"select", "pen", "line", "arrow", "rectangle", "ellipse", "polygon", "cells", "text", "symbol", "eraser"})
     EXPECT_TRUE(el(std::string{"vbox.tools."} + t)) << t;
   auto* panel = dynamic_cast<genie::sketch_panel*>(ctx_->top_level_handlers.at(root_));
   ASSERT_NE(panel, nullptr);
   EXPECT_GE(panel->debug_symbol_count(), 40u);
-  EXPECT_TRUE(el("vbox.swatches.c_red"));
-  EXPECT_NE(el("vbox.hint")->get_as<std::string>("text"_key, "").find("Sketch mode is off"), std::string::npos);
+  EXPECT_TRUE(el("vbox.h_style.stroke.c_red"));
+  EXPECT_NE(el("vbox.h_sketch.hint")->get_as<std::string>("text"_key, "").find("Sketch mode is off"), std::string::npos);
 }
 
 TEST_F(SketchPanelTest, ToolButtonsSwitchToSketchModeAndSelectTheTool) {
@@ -82,13 +82,13 @@ TEST_F(SketchPanelTest, ToolButtonsSwitchToSketchModeAndSelectTheTool) {
   EXPECT_TRUE(el("vbox.tools.rectangle")->get_as<bool>("checked"_key, false));
   EXPECT_FALSE(el("vbox.tools.pen")->get_as<bool>("checked"_key, true));
   fire("vbox.tools.cells", "clicked"_key);
-  EXPECT_TRUE(el("vbox.cells_box")->get_as<bool>("visible"_key, false)); // the Cells options appear
+  EXPECT_TRUE(el("vbox.h_cells")->get_as<bool>("visible"_key, false)); // the Cells options appear
   fire("vbox.tools.pen", "clicked"_key);
-  EXPECT_FALSE(el("vbox.cells_box")->get_as<bool>("visible"_key, true));
+  EXPECT_FALSE(el("vbox.h_cells")->get_as<bool>("visible"_key, true));
 }
 
 TEST_F(SketchPanelTest, SwatchesAndColorPickersSetTheDefaultsAndTheSelection) {
-  fire("vbox.swatches.c_red", "clicked"_key);
+  fire("vbox.h_style.stroke.c_red", "clicked"_key);
   EXPECT_FLOAT_EQ(em().sketch().style().stroke_color.r, 224.0f / 255.0f);
   em().set_sketch_mode(true);
   em().sketch().set_tool(genie::sketch_tool_kind::rectangle);
@@ -101,11 +101,39 @@ TEST_F(SketchPanelTest, SwatchesAndColorPickersSetTheDefaultsAndTheSelection) {
   // Painting the element blue through the fill picker.
   dynamic payload;
   payload["value"_key] = std::vector<float>{0.1f, 0.44f, 0.76f, 0.5f};
-  fire("vbox.fill", "changed"_key, std::move(payload));
+  const size_t before = em().undo_depth();
+  fire("vbox.h_style.fill.custom", "changed"_key, payload);
   auto* e = sketch()->elements()[0];
-  EXPECT_FLOAT_EQ(e->fill_color().b, 0.76f);
+  EXPECT_FLOAT_EQ(e->fill_color().b, 0.76f); // live: visible at once
+  EXPECT_EQ(em().undo_depth(), before);        // but no history while dragging
+  fire("vbox.h_style.fill.custom", "committed"_key, payload);
+  EXPECT_EQ(em().undo_depth(), before + 1);
+  e = sketch()->elements()[0];
   EXPECT_EQ(e->fill_style(), genie::sketch_fill_style::Solid);
-  EXPECT_EQ(em().undo_description(), "Sketch: recolor");
+  ASSERT_TRUE(em().undo(*ctx_));
+  EXPECT_FLOAT_EQ(sketch()->elements()[0]->fill_color().a, 0.0f);
+}
+
+TEST_F(SketchPanelTest, SliderDragEditsLiveAndCommitsOneUndoStepOnRelease) {
+  em().set_sketch_mode(true);
+  em().sketch().set_tool(genie::sketch_tool_kind::rectangle);
+  em().sketch().pointer_down(*ctx_, em(), {0, 0}, 1.0f, {});
+  em().sketch().pointer_up(*ctx_, em(), {60, 40}, 1.0f, {});
+  const int32_t id = sketch()->elements()[0]->id();
+  const size_t before = em().undo_depth();
+  for (float w : {3.0f, 5.0f, 8.0f, 10.0f}) {
+    dynamic p;
+    p["value"_key] = w;
+    fire("vbox.h_style.t.width.w", "changed"_key, std::move(p));
+    EXPECT_FLOAT_EQ(sketch()->find_element(id)->get_as<float>("stroke_width"_key, 0), w);
+  }
+  EXPECT_EQ(em().undo_depth(), before); // nothing recorded per tick
+  dynamic done;
+  done["value"_key] = 10.0f;
+  fire("vbox.h_style.t.width.w", "committed"_key, std::move(done));
+  EXPECT_EQ(em().undo_depth(), before + 1);
+  ASSERT_TRUE(em().undo(*ctx_));
+  EXPECT_FLOAT_EQ(sketch()->find_element(id)->get_as<float>("stroke_width"_key, 0), 2.0f);
 }
 
 TEST_F(SketchPanelTest, SelectedElementMeaningFieldsEditThroughUndoableCommands) {
@@ -113,21 +141,19 @@ TEST_F(SketchPanelTest, SelectedElementMeaningFieldsEditThroughUndoableCommands)
   em().sketch().set_tool(genie::sketch_tool_kind::ellipse);
   em().sketch().pointer_down(*ctx_, em(), {0, 0}, 1.0f, {});
   em().sketch().pointer_up(*ctx_, em(), {80, 50}, 1.0f, {});
-  fire("vbox.sk_row.add", "clicked"_key); // unrelated widget: panel must stay consistent
-  ASSERT_TRUE(el("vbox.sel_box")->get_as<bool>("visible"_key, false) || true);
 
   // select again (adding a sketch made the new one active and cleared nothing relevant)
   auto sl = genie::find_sketch_layer(*scene(), "Map design");
   ASSERT_NE(sl, nullptr);
   em().set_sketch_selection("Demo"_key, *genie::sketch_layer_key(*scene(), sl), {sl->elements()[0]->id()});
   (*scene())["active_sketch"_key] = std::string{"Map design"};
-  fire("vbox.sel_box.name", "changed"_key, [] {
+  fire("vbox.h_sel.t.name.w", "changed"_key, [] {
     dynamic p;
     p["value"_key] = std::string{"Enchanted Forest"};
     return p;
   }());
   EXPECT_EQ(sl->elements()[0]->name(), "Enchanted Forest");
-  fire("vbox.sel_box.tags", "changed"_key, [] {
+  fire("vbox.h_sel.t.tags.w", "changed"_key, [] {
     dynamic p;
     p["value"_key] = std::string{"Biome:Forest, magic"};
     return p;
@@ -141,7 +167,7 @@ TEST_F(SketchPanelTest, ChoosingASymbolArmsTheSymbolToolWithItsDefaults) {
   auto* panel = dynamic_cast<genie::sketch_panel*>(ctx_->top_level_handlers.at(root_));
   ASSERT_NE(panel, nullptr);
   // The first symbol button's id -> its library entry.
-  auto kids = el("vbox.symbols")->findField<dynamic_ptr>("children"_key);
+  auto kids = el("vbox.h_symbols.symbols")->findField<dynamic_ptr>("children"_key);
   ASSERT_NE(kids, nullptr);
   auto first = (**kids)[size_t{0}].as<dynamic_ptr>();
   ASSERT_TRUE(first);
@@ -157,26 +183,14 @@ TEST_F(SketchPanelTest, SearchFiltersThePalette) {
   const size_t all = panel->debug_symbol_count();
   dynamic p;
   p["value"_key] = std::string{"spawn"};
-  fire("vbox.search", "changed"_key, std::move(p));
+  fire("vbox.h_symbols.t.search.w", "changed"_key, std::move(p));
   EXPECT_LT(panel->debug_symbol_count(), all);
   EXPECT_GE(panel->debug_symbol_count(), 2u); // player and enemy spawn
 }
 
-TEST_F(SketchPanelTest, VisibleAndLockedTogglesAreUndoableLayerEdits) {
-  dynamic p;
-  p["value"_key] = false;
-  fire("vbox.flags.visible", "changed"_key, std::move(p));
-  EXPECT_FALSE(sketch()->visible());
-  EXPECT_NE(el("vbox.hint")->get_as<std::string>("text"_key, "").find("hidden"), std::string::npos);
-  EXPECT_TRUE(em().undo(*ctx_));
-  EXPECT_TRUE(sketch()->visible());
-}
-
-TEST_F(SketchPanelTest, NewAndDeleteSketches) {
-  fire("vbox.sk_row.add", "clicked"_key);
-  EXPECT_EQ(genie::sketch_layers(*scene()).size(), 2u);
-  EXPECT_EQ(scene()->get_as<std::string>("active_sketch"_key, ""), "Sketch");
-  fire("vbox.sk_row.del", "clicked"_key);
-  EXPECT_EQ(genie::sketch_layers(*scene()).size(), 1u);
-  EXPECT_EQ(scene()->get_as<std::string>("active_sketch"_key, ""), "Map design");
+TEST_F(SketchPanelTest, TheNoFillSwatchClearsTheFillAndThePanelHasNoCreateButtons) {
+  fire("vbox.h_style.fill.c_blue", "clicked"_key);
+  EXPECT_GT(em().sketch().style().fill_color.a, 0.0f);
+  fire("vbox.h_style.fill.none", "clicked"_key);
+  EXPECT_FLOAT_EQ(em().sketch().style().fill_color.a, 0.0f);
 }

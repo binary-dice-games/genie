@@ -69,7 +69,7 @@ TEST_F(SketchToolTest, RectangleDragMakesOneElementOneUndoStepThenReturnsToSelec
   EXPECT_FLOAT_EQ(e->size().y, 50);
   EXPECT_EQ(depth(), 1u);
   EXPECT_EQ(em().undo_description(), "Sketch: draw rectangle");
-  EXPECT_EQ(tool().tool(), sketch_tool_kind::select);
+  EXPECT_EQ(tool().tool(), sketch_tool_kind::rectangle); // stays armed: draw several shapes in a row
   EXPECT_EQ(selection(), std::vector<int32_t>{e->id()});
   ASSERT_TRUE(em().undo(*ctx_));
   EXPECT_EQ(sketch()->element_count(), 0u);
@@ -230,7 +230,7 @@ TEST_F(SketchToolTest, SelectClickShiftToggleAndRubberBand) {
   tool().set_tool(sketch_tool_kind::rectangle);
   drag({200, 0}, {250, 50});
   int32_t a = sketch()->elements()[0]->id(), b = sketch()->elements()[1]->id();
-  EXPECT_EQ(tool().tool(), sketch_tool_kind::select);
+  tool().set_tool(sketch_tool_kind::select);
 
   click({0, 25}); // on the outline of the first (hollow: the interior would miss)
   EXPECT_EQ(selection(), std::vector<int32_t>{a});
@@ -251,6 +251,7 @@ TEST_F(SketchToolTest, MoveDragIsOneStepAndUndoRestores) {
   tool().set_tool(sketch_tool_kind::rectangle);
   drag({0, 0}, {50, 50});
   int32_t id = last()->id();
+  tool().set_tool(sketch_tool_kind::select);
   size_t d = depth();
   drag({0, 25}, {30, 45}); // grab the outline, move by (30, 20)
   EXPECT_FLOAT_EQ(sketch()->find_element(id)->origin().x, 30);
@@ -688,4 +689,31 @@ TEST_F(SketchToolTest, SelectingTheSceneClearsOtherSelectionsAndBack) {
   em().select_layer("Demo"_key, key());
   EXPECT_FALSE(em().selected_scene().has_value());
   EXPECT_TRUE(em().selected_layer().has_value());
+}
+
+TEST_F(SketchToolTest, DraggingAStyleSliderIsOneUndoStep) {
+  tool().set_tool(sketch_tool_kind::rectangle);
+  drag({0, 0}, {50, 50});
+  const int32_t id = last()->id();
+  const size_t d = depth();
+  for (float w : {3.0f, 4.0f, 5.0f, 6.0f}) {
+    genie::sketch_style_change c;
+    c.stroke_width = w;
+    tool().apply_style(*ctx_, em(), c, 0x99ULL);
+  }
+  EXPECT_EQ(depth(), d + 1);
+  EXPECT_FLOAT_EQ(sketch()->find_element(id)->get_as<float>("stroke_width"_key, 0), 6.0f);
+  ASSERT_TRUE(em().undo(*ctx_));
+  EXPECT_FLOAT_EQ(sketch()->find_element(id)->get_as<float>("stroke_width"_key, 0), 2.0f);
+  ASSERT_TRUE(em().redo(*ctx_));
+  EXPECT_FLOAT_EQ(sketch()->find_element(id)->get_as<float>("stroke_width"_key, 0), 6.0f);
+}
+
+TEST_F(SketchToolTest, TheDrawingToolStaysArmedForSeveralShapes) {
+  tool().set_tool(sketch_tool_kind::ellipse);
+  drag({0, 0}, {40, 40});
+  drag({100, 0}, {140, 40});
+  drag({200, 0}, {240, 40});
+  EXPECT_EQ(sketch()->element_count(), 3u);
+  EXPECT_EQ(tool().tool(), sketch_tool_kind::ellipse);
 }

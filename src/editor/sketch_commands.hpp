@@ -43,6 +43,9 @@ class sketch_edit_command : public editor_command {
   history_kind kind() const override { return history_kind::sketch; }
   bool is_sketch() const override { return true; }
   bool edits_locked_layer(context& ctx) const override;
+  /// @brief Merges a later edit of the same elements (a slider drag): keeps this
+  ///        command's "before" and takes @p next's "after" and label.
+  bool try_merge(editor_command& next) override;
 
   /// @brief The changes (tests, tools).
   const std::vector<change>& changes() const { return changes_; }

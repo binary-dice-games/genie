@@ -2338,6 +2338,61 @@ void draw_sketch_stroke(ImDrawList* dl, const std::vector<ImVec2>& pts, bool clo
     dl->AddPolyline(run.data(), static_cast<int>(run.size()), color, ImDrawFlags_None, width_px);
 }
 
+/// @brief Draw primitives of @p e, cached per element: rebuilding the rough
+///        geometry every frame made slider drags lag. The cache key is the
+///        element's address plus a signature of every field that changes how it
+///        looks, so an edit (a command swaps in a fresh element) rebuilds it.
+const std::vector<sketch_prim>& cached_element_primitives(const sketch_element& e) {
+  struct entry {
+    std::size_t signature = 0;
+    std::vector<sketch_prim> prims;
+  };
+  static std::unordered_map<const sketch_element*, entry> cache;
+  std::size_t sig = 1469598103934665603ull;
+  auto mix = [&sig](std::size_t v) { sig = (sig ^ v) * 1099511628211ull; };
+  auto mix_f = [&](float v) { mix(std::hash<float>{}(v)); };
+  const sketch_shape shape = e.to_shape();
+  mix(static_cast<std::size_t>(shape.kind));
+  mix_f(shape.origin.x);
+  mix_f(shape.origin.y);
+  mix_f(shape.angle);
+  mix_f(shape.size.x);
+  mix_f(shape.size.y);
+  mix(shape.points.size());
+  for (const vec2& p : shape.points) {
+    mix_f(p.x);
+    mix_f(p.y);
+  }
+  mix(shape.closed);
+  mix_f(shape.cell_size);
+  mix(shape.cells.count());
+  for (const auto& c : shape.cells.chunks())
+    for (int r = 0; r < 16; ++r)
+      mix(c.rows[r] ^ (static_cast<std::size_t>(c.cx) << 20) ^ (static_cast<std::size_t>(c.cy) << 40));
+  const sketch_style st = sketch_element_style(e);
+  for (float v : {st.stroke_color.r, st.stroke_color.g, st.stroke_color.b, st.stroke_color.a, st.fill_color.r,
+           st.fill_color.g, st.fill_color.b, st.fill_color.a, st.stroke_width, st.opacity, st.font_size})
+    mix_f(v);
+  mix(static_cast<std::size_t>(st.fill_style));
+  mix(static_cast<std::size_t>(st.stroke_style));
+  mix(static_cast<std::size_t>(st.roughness));
+  mix(static_cast<std::size_t>(st.seed));
+  mix(st.rounded_corners);
+  mix(std::hash<std::string>{}(st.text));
+  mix(std::hash<std::string>{}(e.get_as<std::string>("symbol"_key, std::string{})));
+  mix(std::hash<std::string>{}(e.name()));
+  mix(e.get_as<bool>("show_label"_key, false));
+  if (cache.size() > 6000)
+    cache.clear();
+  entry& en = cache[&e];
+  if (en.signature != sig || en.prims.empty()) {
+    en.signature = sig;
+    en.prims.clear();
+    build_element_primitives(e, en.prims);
+  }
+  return en.prims;
+}
+
 /// @brief Draws every visible sketch layer (spec/32_sketch_layer/DESIGN.md 5.4,
 ///        5.5): inactive sketches first at `opacity * inactive_alpha` (the
 ///        onion-paper effect, only when several are visible), the active
@@ -2370,9 +2425,8 @@ void render_sketch_overlay(scene& sc, const view_2d& view, float inactive_alpha)
       const float pad = e->get_as<float>("stroke_width"_key, 2.0f) + 40.0f;
       if (!vis.intersects(rect{{b.min.x - pad, b.min.y - pad}, {b.max.x + pad, b.max.y + pad}}))
         continue;
-      prims.clear();
-      build_element_primitives(*e, prims);
-      for (const sketch_prim& p : prims) {
+      const std::vector<sketch_prim>& cached = cached_element_primitives(*e);
+      for (const sketch_prim& p : cached) {
         const ImU32 color = sketch_im_color(p.color, layer_alpha);
         switch (p.type) {
           case sketch_prim::kind::Fill:
@@ -2445,10 +2499,10 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
   const vec2 world = base.to_world(to_vec(io.MousePos));
   const sketch_modifiers mods{io.KeyShift, io.KeyCtrl, io.KeyAlt};
   auto notify = [&] {
-    if (gs.event_manager) {
+    // Enqueue only: the render holds the session lock, and the panel's handler
+    // takes it; the event pump thread dispatches once the lock is released.
+    if (gs.event_manager)
       gs.event_manager->send("on_editor_sketch_changed"_key, key_t{0U}, nullptr);
-      gs.event_manager->dispatch({"on_editor_sketch_changed"_key});
-    }
   };
 
   if (tool.gesture_active() || hovered) {

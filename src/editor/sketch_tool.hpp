@@ -123,9 +123,15 @@ class sketch_tool {
   /// @brief Applies @p change to the selected elements, or to the defaults
   ///        when nothing is selected. A fill color on an area whose fill
   ///        style is None switches it to Solid.
-  bool apply_style(context& ctx, editor_manager& em, const sketch_style_change& change);
+  bool apply_style(context& ctx, editor_manager& em, const sketch_style_change& change, uint64_t merge_id = 0);
   /// @brief Sets a text/meaning field (`name`, `description`, `tags`, `role`,
   ///        `notes`, `text`) or `show_label` ("true"/"false") on the selection.
+  /// @brief Live style edit for a slider/picker drag: changes the selected
+  ///        elements in place (and the defaults) with no command, history entry
+  ///        or event, so each tick is cheap. Finish with `commit_style_live()`.
+  bool apply_style_live(context& ctx, editor_manager& em, const sketch_style_change& change);
+  /// @brief Ends a live edit: records one undo step from before the drag to now.
+  bool commit_style_live(context& ctx, editor_manager& em);
   bool set_text_field(context& ctx, editor_manager& em, const std::string& field, const std::string& value);
   bool select_all(context& ctx, editor_manager& em);
 
@@ -144,6 +150,7 @@ class sketch_tool {
   void select_ids(editor_manager& em, const target& t, std::vector<int32_t> ids);
   std::shared_ptr<sketch_element> make_element(const target& t, sketch_kind kind);
   void apply_style_to(sketch_element& e) const;
+  void mutate_style(sketch_element* e, const sketch_style_change& c);
   bool commit_new(context& ctx, editor_manager& em, const target& t, std::shared_ptr<sketch_element> e,
       const std::string& label);
   void finish_use(editor_manager& em);
@@ -160,7 +167,7 @@ class sketch_tool {
   int brush_size_ = 1;
   float cell_size_ = kGridSize;
   bool rounded_ = false;
-  bool keep_tool_ = false;
+  bool keep_tool_ = true; ///< The drawing tool stays armed after each shape (Esc / V to leave).
   sketch_symbol_choice symbol_;
   std::string status_;
 
@@ -182,6 +189,10 @@ class sketch_tool {
   cell_coord cells_rect_start_{};
   bool cells_erasing_ = false;
   bool drag_moved_ = false;
+  bool live_active_ = false;                       ///< A live style edit is in progress.
+  std::vector<std::shared_ptr<sketch_element>> live_before_;
+  bison::key_t live_scene_{0U};
+  bison::key_t live_layer_{0U};
   bool shift_select_ = false;
   std::optional<target> gesture_target_;
 };

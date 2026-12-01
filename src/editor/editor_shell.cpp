@@ -395,6 +395,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("nav", icon_button(genie_icon("navigation"), "Show Navigation Overlay"))
       .add("physics", icon_button(genie_icon("rigidbody"), "Show Colliders"))
       .add("tiles", icon_button(genie_icon("tile_brush"), "Paint Tiles (select a tilemap)"))
+      .add("sketch", icon_button(genie_icon("sketch"), "Sketch Mode (K)"))
       .add("spring_l", "\"type\":\"Spring\"")
       .add("play", icon_button(wish_icon("play"), "Play (Ctrl+P)"))
       .add("pause", icon_button(wish_icon("pause"), "Pause (Ctrl+Shift+P)"))
@@ -543,6 +544,7 @@ void editor_shell::on_init() {
   bind("menu.view.sketch_mode", action::toggle_sketch_mode);
   bind("menu.view.show_sketch", action::toggle_show_sketch);
   bind("toolbar.tiles", action::toggle_tile_tool);
+  bind("toolbar.sketch", action::toggle_sketch_mode);
   for (size_t i = 0; i < debug_view_names().size(); ++i) {
     bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
     bind("scene.bar.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
@@ -728,6 +730,7 @@ void editor_shell::refresh_chrome(context& gs) {
   set("menu.view.sketch_mode", "checked"_key, em->sketch_mode());
   set("menu.view.show_sketch", "checked"_key, em->show_sketch());
   set("toolbar.tiles", "checked"_key, em->current_tile_tool() != tile_tool::none);
+  set("toolbar.sketch", "checked"_key, em->sketch_mode());
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     set("scene.bar.gizmos.g" + std::to_string(i), "checked"_key, em->gizmo_category_visible(gizmo_categories_[i]));
   auto mode = static_cast<size_t>(em->current_debug_view());
@@ -820,7 +823,7 @@ void editor_shell::on_event(key_t widget_id, key_t event_name, const dynamic& pa
     dispatch = true;
   }
   if (dispatch && em)
-    em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key});
+    em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key, kSketchChangedChannel});
 }
 
 void editor_shell::run(context& gs, const bound_action& a) {
@@ -942,10 +945,10 @@ void editor_shell::run(context& gs, const bound_action& a) {
     } else {
       em->sketch().cancel(gs, *em);
     }
-    if (gs.event_manager) {
+    // Enqueue only: dispatching here would call the panel's handler while this
+    // handler holds the session lock (the end of on_event() dispatches).
+    if (gs.event_manager)
       gs.event_manager->send(kSketchChangedChannel, key_t{0U}, nullptr);
-      gs.event_manager->dispatch({kSketchChangedChannel});
-    }
     break;
   }
   case action::toggle_show_sketch:

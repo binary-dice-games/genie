@@ -64,6 +64,20 @@ void sketch_edit_command::undo(context& ctx) {
   apply(ctx, false);
 }
 
+bool sketch_edit_command::try_merge(editor_command& next) {
+  auto* o = dynamic_cast<sketch_edit_command*>(&next);
+  if (!o || o->scene_name_.id != scene_name_.id || o->layer_key_.id != layer_key_.id ||
+      o->changes_.size() != changes_.size())
+    return false;
+  for (std::size_t i = 0; i < changes_.size(); ++i)
+    if (o->changes_[i].id != changes_[i].id || !o->changes_[i].after || !changes_[i].after)
+      return false;
+  for (std::size_t i = 0; i < changes_.size(); ++i)
+    changes_[i].after = o->changes_[i].after;
+  label_text_ = o->label_text_;
+  return true;
+}
+
 bool sketch_edit_command::edits_locked_layer(context& ctx) const {
   scene_ptr sc = find_scene(ctx, scene_name_);
   if (!sc)

@@ -1021,26 +1021,8 @@ bool sketch_tool::group_selection(context& ctx, editor_manager& em, bool group) 
       group ? "Sketch: group elements" : "Sketch: ungroup elements"));
 }
 
-bool sketch_tool::apply_style(context& ctx, editor_manager& em, const sketch_style_change& c) {
-  // Defaults always follow, so the next element picks the choice up too.
-  if (c.stroke_color) style_.stroke_color = *c.stroke_color;
-  if (c.fill_color) style_.fill_color = *c.fill_color;
-  if (c.fill_style) style_.fill_style = *c.fill_style;
-  if (c.stroke_width) style_.stroke_width = *c.stroke_width;
-  if (c.stroke_style) style_.stroke_style = *c.stroke_style;
-  if (c.roughness) style_.roughness = *c.roughness;
-  if (c.opacity) style_.opacity = *c.opacity;
-  if (c.rounded_corners) rounded_ = *c.rounded_corners;
-  auto t = resolve(ctx, em);
-  if (!t)
-    return false;
-  auto sel = selected(ctx, em, *t);
-  if (sel.empty())
-    return true; // only the defaults changed
-  std::vector<sketch_edit_command::change> ch;
-  for (auto* e : sel) {
-    auto before = snapshot_sketch_element(e);
-    auto after = snapshot_sketch_element(e);
+void sketch_tool::mutate_style(sketch_element* after_ptr, const sketch_style_change& c) {
+  sketch_element* after = after_ptr;
     if (c.stroke_color)
       after->set_stroke_color(*c.stroke_color);
     if (c.fill_color) {
@@ -1065,12 +1047,90 @@ bool sketch_tool::apply_style(context& ctx, editor_manager& em, const sketch_sty
       (*after)["opacity"_key] = *c.opacity;
     if (c.rounded_corners && after->kind() == sketch_kind::CellShape)
       (*after)["corners"_key] = *c.rounded_corners ? "Rounded"_key : "Sharp"_key;
+}
+
+bool sketch_tool::apply_style(context& ctx, editor_manager& em, const sketch_style_change& c, uint64_t merge_id) {
+  // Defaults always follow, so the next element picks the choice up too.
+  if (c.stroke_color) style_.stroke_color = *c.stroke_color;
+  if (c.fill_color) style_.fill_color = *c.fill_color;
+  if (c.fill_style) style_.fill_style = *c.fill_style;
+  if (c.stroke_width) style_.stroke_width = *c.stroke_width;
+  if (c.stroke_style) style_.stroke_style = *c.stroke_style;
+  if (c.roughness) style_.roughness = *c.roughness;
+  if (c.opacity) style_.opacity = *c.opacity;
+  if (c.rounded_corners) rounded_ = *c.rounded_corners;
+  auto t = resolve(ctx, em);
+  if (!t)
+    return false;
+  auto sel = selected(ctx, em, *t);
+  if (sel.empty())
+    return true; // only the defaults changed
+  std::vector<sketch_edit_command::change> ch;
+  for (auto* e : sel) {
+    auto before = snapshot_sketch_element(e);
+    auto after = snapshot_sketch_element(e);
+    mutate_style(after.get(), c);
     ch.push_back({e->id(), before, after});
   }
   const bool recolor = c.stroke_color || c.fill_color;
   return em.execute(ctx, std::make_unique<sketch_edit_command>(t->scene_name, t->layer_key, std::move(ch),
-      recolor ? "Sketch: recolor" : "Sketch: change style"));
+      recolor ? "Sketch: recolor" : "Sketch: change style"), merge_id);
 }
+
+bool sketch_tool::apply_style_live(context& ctx, editor_manager& em, const sketch_style_change& c) {
+  if (c.stroke_color) style_.stroke_color = *c.stroke_color;
+  if (c.fill_color) style_.fill_color = *c.fill_color;
+  if (c.fill_style) style_.fill_style = *c.fill_style;
+  if (c.stroke_width) style_.stroke_width = *c.stroke_width;
+  if (c.stroke_style) style_.stroke_style = *c.stroke_style;
+  if (c.roughness) style_.roughness = *c.roughness;
+  if (c.opacity) style_.opacity = *c.opacity;
+  if (c.rounded_corners) rounded_ = *c.rounded_corners;
+  auto t = resolve(ctx, em);
+  if (!t)
+    return false;
+  auto sel = selected(ctx, em, *t);
+  if (sel.empty())
+    return true;
+  if (!live_active_) {
+    // First tick of a drag: remember how everything looked.
+    live_before_.clear();
+    for (auto* e : sel)
+      live_before_.push_back(snapshot_sketch_element(e));
+    live_active_ = true;
+    live_scene_ = t->scene_name;
+    live_layer_ = t->layer_key;
+  }
+  // Cheap in-place edit: no command, no history, no events. The overlay redraws
+  // the changed elements next frame.
+  for (auto* e : sel)
+    mutate_style(e, c);
+  return true;
+}
+
+bool sketch_tool::commit_style_live(context& ctx, editor_manager& em) {
+  if (!live_active_)
+    return false;
+  live_active_ = false;
+  std::vector<std::shared_ptr<sketch_element>> before = std::move(live_before_);
+  live_before_.clear();
+  scene_ptr sc = ctx.scene_manager ? ctx.scene_manager->find(live_scene_) : nullptr;
+  sketch_layer* lyr = sc ? find_sketch_layer_by_key(*sc, live_layer_) : nullptr;
+  if (!lyr)
+    return false;
+  std::vector<sketch_edit_command::change> ch;
+  for (auto& b : before) {
+    auto* now = lyr->find_element(b->id());
+    if (now)
+      ch.push_back({b->id(), b, snapshot_sketch_element(now)});
+  }
+  if (ch.empty())
+    return false;
+  // The live edits already changed the elements; the command re-applies the
+  // same "after" and records the "before" for undo.
+  return em.execute(ctx, std::make_unique<sketch_edit_command>(live_scene_, live_layer_, std::move(ch), "Sketch: change style"));
+}
+
 
 bool sketch_tool::set_text_field(context& ctx, editor_manager& em, const std::string& field, const std::string& value) {
   static const std::set<std::string> allowed{"name", "description", "tags", "role", "notes", "text", "show_label", "font_size"};

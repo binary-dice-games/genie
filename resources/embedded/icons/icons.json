@@ -42,5 +42,17 @@
   "tile_rect": "crop_square",
   "tile_fill": "format_color_fill",
   "tile_erase": "ink_eraser",
-  "tile_pick": "colorize"
+  "tile_pick": "colorize",
+  "sketch": "draw",
+  "sketch_select": "near_me",
+  "sketch_pen": "stylus_note",
+  "sketch_line": "horizontal_rule",
+  "sketch_arrow": "arrow_right_alt",
+  "sketch_rect": "crop_square",
+  "sketch_ellipse": "circle",
+  "sketch_polygon": "pentagon",
+  "sketch_cells": "grid_view",
+  "sketch_text": "text_fields",
+  "sketch_symbol": "category",
+  "sketch_eraser": "ink_eraser"
 }
