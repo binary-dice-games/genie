@@ -855,6 +855,10 @@ TEST(DeferredCapableRendererFilter, SetAndResetTextureFilter) {
     void update_dynamic_texture(genie::gpu_dynamic_texture, const uint8_t*) override {}
     ImTextureID dynamic_texture_handle(genie::gpu_dynamic_texture) override { return ImTextureID{}; }
     void destroy_dynamic_texture(genie::gpu_dynamic_texture) override {}
+    void release_gpu_targets(uint64_t) override {}
+
+   protected:
+    bool backend_supports_target_format(genie::gpu_target_format) const override { return true; }
   } r;
   EXPECT_EQ(r.filter_of(ImTextureID{7}), genie::texture_filter::Linear);
   r.set_texture_filter(ImTextureID{7}, genie::texture_filter::Nearest);

@@ -204,3 +204,76 @@ TEST_F(Sdl3GpuAutomationTest, InjectTextIsDrainedByBeginFrameWithoutThrowing) {
 }
 
 #endif // WISH_AUTOMATION_ENABLED
+
+// ── Post-processing primitives (spec/34_post_processing step 1) ────────────
+
+#include "src/render/tests/persistent_target_tests.hpp"
+
+#include "test_color_frag_spv.h"
+#include "test_fill_vert_spv.h"
+#include "test_sample_frag_spv.h"
+
+namespace {
+
+std::vector<uint8_t> spv(const unsigned char* bytes, size_t size) { return {bytes, bytes + size}; }
+
+genie::gpu_pipeline_desc gpu_test_pipeline(
+    genie::test::test_pipeline kind, genie::gpu_target_format format, std::vector<genie::gpu_sampler_state> samplers) {
+  genie::gpu_pipeline_desc desc;
+  desc.vertex_shader.stage = genie::gpu_shader_desc::shader_stage::vertex;
+  desc.fragment_shader.stage = genie::gpu_shader_desc::shader_stage::fragment;
+  desc.vertex_shader.bytecode = spv(test_fill_vert_spv_bytes, test_fill_vert_spv_bytes_size);
+  if (kind == genie::test::test_pipeline::color) {
+    desc.fragment_shader.bytecode = spv(test_color_frag_spv_bytes, test_color_frag_spv_bytes_size);
+  } else {
+    desc.fragment_shader.bytecode = spv(test_sample_frag_spv_bytes, test_sample_frag_spv_bytes_size);
+    desc.fragment_shader.sampler_count = 1;
+  }
+  desc.fragment_shader.uniform_buffer_size = sizeof(genie::test::test_uniforms);
+  desc.fragment_shader.samplers = std::move(samplers);
+  desc.vertex_layout = {{genie::gpu_vertex_attr::format::float2, 0}, {genie::gpu_vertex_attr::format::float2, 8}};
+  desc.vertex_stride = 4 * sizeof(float);
+  desc.color_target_count = 1;
+  desc.target_format = format;
+  return desc;
+}
+
+class Sdl3GpuPostPrimitivesTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    try {
+      renderer_.setup();
+    } catch (const std::exception& e) {
+      GTEST_SKIP() << "No usable SDL_GPU device in this environment: " << e.what();
+    }
+    ready_ = true;
+    renderer_.begin_frame();
+  }
+  void TearDown() override {
+    if (!ready_)
+      return;
+    renderer_.end_frame();
+    renderer_.teardown();
+  }
+  void next_frame() {
+    renderer_.end_frame();
+    renderer_.begin_frame();
+  }
+
+  genie::sdl3_gpu_renderer renderer_{"sdl3_gpu_renderer test", 320, 240, 16};
+  bool ready_ = false;
+};
+
+} // namespace
+
+TEST_F(Sdl3GpuPostPrimitivesTest, PersistentTargetsAreDistinctAndKeepContents) {
+  genie::test::check_persistent_targets(renderer_, [this] { next_frame(); }, gpu_test_pipeline);
+}
+
+TEST_F(Sdl3GpuPostPrimitivesTest, Rgba16fTargetHoldsValuesAboveOne) {
+  genie::test::check_hdr_target(renderer_, gpu_test_pipeline);
+}
+
+TEST_F(Sdl3GpuPostPrimitivesTest, SamplerWrapOverrideRepeatsOrClamps) {
+  genie::test::check_sampler_wrap(renderer_, gpu_test_pipeline);
+}

@@ -154,6 +154,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
       int index_count, const std::vector<ImTextureID>& textures, const void* uniform_data = nullptr,
       size_t uniform_bytes = 0) override;
   ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) override;
+  void release_gpu_targets(uint64_t target_id) override;
   bool read_gpu_target(gpu_target_group targets, int color_index, std::vector<uint8_t>& rgba) override;
   ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) override;
   gpu_dynamic_texture create_dynamic_texture(int width, int height) override;
@@ -161,12 +162,16 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   ImTextureID dynamic_texture_handle(gpu_dynamic_texture tex) override;
   void destroy_dynamic_texture(gpu_dynamic_texture tex) override;
 
+ protected:
+  bool backend_supports_target_format(gpu_target_format format) const override;
+
  private:
   struct target_group_state {
     int width = 0;
     int height = 0;
     GLuint fbo = 0;
     std::vector<GLuint> color_textures;
+    gpu_target_format format = gpu_target_format::RGBA8;
   };
   struct compiled_pipeline {
     GLuint program = 0;
@@ -177,6 +182,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     std::vector<GLint> sampler_locations;
     GLuint uniform_block_index = GL_INVALID_INDEX;
     bool blend_enabled = false;
+    std::vector<gpu_sampler_state> samplers; ///< Per-binding overrides (gpu_shader_desc::samplers).
   };
   /// @brief Mirrors `sdl3_gpu_renderer::FontKey` -- (path, size) cache key.
   struct FontKey {
@@ -232,6 +238,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     PFNGLUNIFORMBLOCKBINDINGPROC UniformBlockBinding = nullptr;
     PFNGLACTIVETEXTUREPROC ActiveTexture = nullptr;
     PFNGLBLENDFUNCSEPARATEPROC BlendFuncSeparate = nullptr;
+    PFNGLGETSTRINGIPROC GetStringi = nullptr;
   };
 
   void load_gl_functions();
@@ -240,6 +247,8 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   void destroy_target_group(target_group_state& group);
   void upload_pixels_to_texture(GLuint tex, uint32_t width, uint32_t height, const void* pixels);
   GLuint create_rgba8_texture(uint32_t width, uint32_t height, const void* pixels);
+  /// @brief An RGBA16F render-target texture (no initial contents).
+  GLuint create_rgba16f_texture(uint32_t width, uint32_t height);
 
   std::string title_;
   int width_ = 0;
@@ -258,6 +267,11 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   // begin_gpu_pass() calls with the same shape/size reuse the same FBO
   // across frames (recreated only on an actual size/shape change).
   std::unordered_map<uint64_t, target_group_state> target_groups_;
+  /// Persistent groups (gpu_pass_desc::target_id), keyed by that id.
+  std::unordered_map<uint64_t, target_group_state> persistent_groups_;
+  /// RGBA16F colour targets are renderable (always on desktop GL 3.3; GLES
+  /// 3.0 needs EXT_color_buffer_float). Set in setup().
+  bool float_targets_supported_ = false;
   target_group_state* current_group_ = nullptr;
 
   std::unordered_map<uint64_t, compiled_pipeline> pipeline_cache_;

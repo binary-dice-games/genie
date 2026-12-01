@@ -10,6 +10,7 @@
 #include "src/assets/tileset_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
+#include "src/assets/post_effect_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/sound_asset.hpp"
 #include "src/assets/texture_asset.hpp"
@@ -83,6 +84,7 @@ void register_engine_classes() {
   register_asset();
   register_texture_asset();
   register_shader_asset();
+  register_post_effect_asset();
   register_atlas_asset();
   register_tileset_asset();
   register_material_asset();

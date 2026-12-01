@@ -1,0 +1,165 @@
+# 34_post_processing — implementation plan
+
+Implements [DESIGN.md](DESIGN.md). Steps run in order; each ends with its
+tests green on both backends (`sdl3_gpu` on lavapipe, `sdl3_gl` on
+llvmpipe, headless as in `tests/test_demo_lighting.cpp`). Update this plan
+before diverging from it and tag each step with its result.
+
+## Step 1 — Renderer: persistent targets, formats, sampler state
+
+**Goal.** The backend primitives the chain needs (DESIGN section 5.5).
+
+**Deliverables.**
+- `gpu_pass_desc::target_id` (persistent, never shared with another id),
+  `gpu_pass_desc::format` (`RGBA8`/`RGBA16F`), `release_gpu_targets(id)`,
+  `supports_target_format()`, `gpu_pipeline_desc::target_format`.
+- `gpu_shader_desc::samplers` (per-binding filter/wrap overrides).
+- Both backends: target creation per format, pipeline target formats,
+  repeat/clamp × linear/nearest samplers (SDL_GPU) / texture parameters at
+  bind (GL), `read_gpu_target()` for `RGBA16F` (converted to RGBA8).
+
+**Tests.** Backend tests: two ids with the same shape are distinct and keep
+their contents across frames; `RGBA16F` target stores values > 1; a
+`Repeat` sampler wraps.
+
+**Status: done.** Also added `gpu_shader_desc::glsl_sampler_names`/
+`glsl_uniform_block` (`sdl3_gl` binds samplers and the uniform block by
+name) and the `force_rgba8_targets()` test hook. Shared checks in
+`src/render/tests/persistent_target_tests.hpp` pass on lavapipe and llvmpipe.
+
+## Step 2 — `post_effect_asset`, prelude, `postfx` toolchain
+
+**Goal.** Effects as data, compiled for both backends (sections 3.1, 5.2-5.4).
+
+**Deliverables.**
+- `ShaderParamDesc` metadata fields (`display_name`, `description`,
+  `min`/`max`, `kind`, `options`).
+- `src/render/post_shader_prelude.*`: prelude generator for both dialects,
+  `PP_PRELUDE_VERSION`, the `post_frame_uniforms` C++ mirror of the block.
+- `src/assets/post_effect_asset.*`: `"PostEffectAsset"`, `"PostPassDesc"`,
+  `"PostTextureDesc"`, manifest loading, validation, presets (`base`).
+- `src/toolchains/postfx_toolchain.*`: wraps sources, `glslc` to SPIR-V,
+  GLSL 330 text, `glslangValidator` validation, `#line`-correct errors,
+  `.postfx.json` manifest; presets copied as manifests.
+
+**Tests.** Prelude unit tests (both dialects validate with
+`glslangValidator` for each input set); asset parsing/validation/preset
+tests; toolchain bake of a fixture effect, author error line numbers.
+
+**Status: done, with deviations (DESIGN updated):** the `distance` frame
+input is named `depth` (GLSL ES 3.00 rejects a sampler named after the
+built-in `distance()`); a pass's source is the `.meta` source whose role is
+the pass name; a preset is a `"preset"`-role source baked by the same
+toolchain; effects are referenced by their baked manifest path
+(`postfx/crt.postfx.json`); `"PostPassDesc"::"inputs"` is a comma-joined
+string (bison has no string-vector field); `toolchain_input` gained
+`meta_path`.
+
+## Step 3 — Camera slots, fields and methods
+
+**Goal.** The public camera API (sections 3.2, 5.1).
+
+**Deliverables.** `camera_component` fields `post_effects`, `hdr`,
+`tonemapper`, `internal_resolution`, `upscale_filter`, `distance_range`;
+the slot methods as bison methods; `reset_history()` (a generation counter).
+
+**Tests.** Method behaviour and bounds, override set/clear, persistence
+round trip through `scene::save()`/`load()`.
+
+**Status: done** (`src/render/tests/test_post_chain.cpp`; persistence is
+checked through `clone_ptr()`, the scene save path's deep copy).
+
+## Step 4 — Chain planner
+
+**Goal.** `plan_post_chain()` (section 4 step 1), pure and GPU-free.
+
+**Deliverables.** `src/render/post_chain.*`: resolved slot list → ordered
+passes, input bindings, sizes/formats, required inputs, history depth,
+feedback, limits; effective parameter values (override > preset > base).
+
+**Tests.** Stage partition, sizes with scale and internal resolution,
+required inputs, invalid/unloaded slots skipped, limits, value precedence.
+
+**Status: done** (`src/render/tests/test_post_chain.cpp`).
+
+## Step 5 — Chain execution, resolve, history, feedback
+
+**Goal.** The Game view runs the chain (section 4 steps 5-8 except overlay).
+
+**Deliverables.** Per-(Viewport, camera) post state; scene pass (lit over
+background); passes with uniform block and bindings; weight; resolve
+(exposure, tonemappers, colour filter, gamma); history ring; feedback;
+invalidation; `"post_processed"` event; composite and offscreen capture of
+the chain output; the no-chain path unchanged; HDR lit target and
+fallback; internal resolution with a present/upscale pass.
+
+**Tests.** Both backends: `passthrough` equals no chain; invert; weight
+0.5; history fixture equals the previous frame; feedback accumulates;
+resolve tint matches the old composite tint; HDR fallback forced;
+internal-resolution nearest upscale.
+
+## Step 6 — Light target and aux pass
+
+**Goal.** Optional inputs `light`, `motion`, `distance`, `mask` (section 3.5).
+
+**Deliverables.** Lighting pass second output when required; aux pass and
+pipeline; previous-position cache; `"post_mask"` on `mesh_component` and
+`particle_emitter_component`.
+
+**Tests.** Mask and distance values read back through a fixture effect;
+a moving sprite has non-zero velocity, a static one zero; inputs unused
+cost no pass (pass count instrumentation).
+
+## Step 7 — Text in the frame
+
+**Goal.** Section 3.8.
+
+**Deliverables.** `text_layout` (pure), `glyph_atlas` (SDF/Bitmap) per
+renderer, `text.frag.glsl` + GL port, `kTextCell`, `text_component` fields,
+`font_asset::"rendering"`, removal of `render_text_overlay()` and
+`font_asset`'s `ImFont*`.
+
+**Tests.** Layout unit tests; render tests: sprite covers a later-sorted
+label and vice versa, unlit colour, HUD text inverted by an effect.
+
+## Step 8 — Layers drawn after post-processing
+
+**Goal.** Section 3.9.
+
+**Deliverables.** `layer::"after_post_processing"`; split of overlay
+layers, their geometry/lighting passes, present pass; resolve-only chain
+for tinted cameras; picking order; Inspector warning.
+
+**Tests.** Invert leaves the overlay layer untouched; ignored on world
+layers; history excludes it; screenshot includes it; tint does not reach it.
+
+## Step 9 — Built-in effect library
+
+**Goal.** Section 9.
+
+**Deliverables.** `resources/postfx/` sources and presets, baked at build
+time into the engine's resources; `genie:` asset prefix resolution with
+project override; `.info` sidecars.
+
+**Tests.** Every built-in effect bakes; smoke test renders each on both
+backends without errors and differing from its input.
+
+## Step 10 — Editor, MCP, scripting, docs
+
+**Goal.** Section 5.6 and documentation.
+
+**Deliverables.** Inspector slot editor (groups, toggle, weight, reorder,
+remove, add picker, parameter overrides), undoable commands; Scene-view
+"Post FX" preview toggle; `post_slot` debug view; MCP `list_post_effects`/
+`describe_post_effect`; `docs/post_processing.md`; README and spec updates
+(07 composite and text sections, 03, 04, INDEX).
+
+**Tests.** Editor command undo/redo; MCP tool output; script access to the
+camera methods.
+
+## Completion Criteria
+
+All steps tagged; the full test suite passes on both backends; the demo
+renders unchanged with no effects; every built-in effect renders; spec/07,
+spec/03 and spec/04 describe the implemented behaviour; INDEX status
+updated.

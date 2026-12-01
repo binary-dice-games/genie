@@ -127,6 +127,10 @@ add_library(genie_toolchains STATIC
   toolchains/json_write.hpp
   toolchains/shader_toolchain.hpp
   toolchains/shader_toolchain.cpp
+  toolchains/postfx_toolchain.hpp
+  toolchains/postfx_toolchain.cpp
+  render/post_shader_prelude.hpp
+  render/post_shader_prelude.cpp
   toolchains/material_toolchain.hpp
   toolchains/material_toolchain.cpp
   toolchains/font_toolchain.hpp
@@ -171,6 +175,9 @@ target_link_libraries(genie_toolchains PUBLIC bison genie_script_vm)
 # .cpp files include stb headers, never its public headers.
 target_include_directories(genie_toolchains PRIVATE
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
+  # nlohmann_json (header-only, vendored by bison): the postfx toolchain
+  # reads its nested .meta declaration with it (spec/34_post_processing).
+  ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include
 )
 
 # The `genie` script API module (Python), embedded into genie_core.
@@ -212,6 +219,10 @@ add_library(genie_core STATIC
   assets/tileset_asset.cpp
   assets/shader_asset.hpp
   assets/shader_asset.cpp
+  assets/post_effect_asset.hpp
+  assets/post_effect_asset.cpp
+  render/post_chain.hpp
+  render/post_chain.cpp
   assets/font_asset.hpp
   assets/font_asset.cpp
   assets/sound_asset.hpp

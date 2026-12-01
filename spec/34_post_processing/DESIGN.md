@@ -104,9 +104,10 @@ and their default values. Loaded from the `<name>.postfx.json` manifest the
 | `"param_values"`, `"texture_values"` | nested `dynamic` | Preset only: overridden defaults. |
 
 `"PostPassDesc"`: `"name"`, `"scale"` (`float`, output size relative to the
-effect's input, e.g. 0.5 for a bloom downsample), `"format"` (`Auto` /
-`LDR` / `HDR`; `Auto` = the stage's format), `"inputs"` (`vector<string>`,
-the samplers in binding order, section 3.3), and the loaded fragment code
+effect's input, e.g. 0.5 for a bloom downsample), `"viewport_scale"`
+(`bool`), `"format"` (`Auto` / `LDR` / `HDR`; `Auto` = the stage's format),
+`"inputs"` (the samplers in binding order, section 3.3, comma-joined since
+bison has no string-vector field), and the loaded fragment code
 (C++ members, not fields: `fragment_spv` and `fragment_glsl`, like
 `shader_asset`'s `fragment_spv`).
 
@@ -132,7 +133,7 @@ non-null children `"0"`, `"1"`, ... are slots. A slot holds:
 
 | Key | Type | Meaning |
 |---|---|---|
-| `"effect"` | `string` | Effect asset path (`postfx/crt.postfx`, or a built-in `genie:postfx/crt.postfx`). |
+| `"effect"` | `string` | Effect asset path: the baked manifest (`postfx/crt.postfx.json`, or a built-in `genie:postfx/crt.postfx.json`). |
 | `"enabled"` | `bool` | Disabled slots are skipped and allocate nothing. |
 | `"weight"` | `float` 0-1 | Output = `mix(input, effect output, weight)`, applied by the engine. |
 | `"params"` | nested `dynamic` | Overrides: a key present here replaces the effect's value. |
@@ -156,7 +157,7 @@ that order and the prelude (section 5.4) declares them under these names.
 | `normal` | G-buffer target 1: normal xy, emissive, coverage. | none |
 | `light` | Illumination only (lighting pass's second output: `lit` before albedo). | 1 extra lighting target |
 | `motion` | Aux target 0: RG screen velocity, B distance, A coverage (section 3.5). | aux pass + previous-position tracking |
-| `distance` | The same aux target 0, for effects that only read distance; velocity reads 0 unless another slot needs `motion`. | aux pass |
+| `depth` | The same aux target 0, for effects that only read distance; velocity reads 0 unless another slot needs `motion`. (Not `distance`: GLSL ES 3.00 rejects a sampler named after the built-in `distance()`.) | aux pass |
 | `mask` | Aux target 1: RGB user mask channels, A coverage. | aux pass |
 | `history0`..`history3` | The camera's final chain output 1-4 frames ago. | ring of persistent targets |
 | `feedback` | This slot's own output from the previous frame. | 1 persistent target per slot |
@@ -206,7 +207,7 @@ and `"pp_hdr"` reads 0 so effects can adapt (bloom thresholds below 1).
 
 ### 3.5 The aux pass (motion and mask targets)
 
-When an enabled slot needs `motion`, `distance` or `mask`, the renderer re-submits the
+When an enabled slot needs `motion`, `depth` or `mask`, the renderer re-submits the
 geometry pass's draw runs (spec/07 "Draw-call batching") into a second
 two-target pass with a built-in aux pipeline:
 
@@ -340,14 +341,14 @@ for a game view whose active camera has a non-empty plan:
    through `asset_manager` (skipping unloaded or invalid ones), partitions by
    stage and returns a **post plan**: ordered passes with their input
    bindings and output sizes/formats, plus the frame inputs required
-   (`light`, `motion`/`distance`, `mask`, history depth,
+   (`light`, `motion`/`depth`, `mask`, history depth,
    feedback slots, HDR). An empty plan with `hdr` off and no internal
    resolution means "no chain" (but see section 3.9's tint exception). With
    a chain, visible overlay layers (section 3.9) are split off the layer
    list.
 2. Geometry pass at the internal size over the remaining layers; text cells
    draw with the font shader at their sort position (section 3.8).
-3. Aux pass if the plan needs `motion`, `distance` or `mask` (section 3.5).
+3. Aux pass if the plan needs `motion`, `depth` or `mask` (section 3.5).
 4. Lighting pass; it writes the extra `light` target when required.
    `"scene_rendered"` fires as today.
 5. **Chain** (`post_state::run()`, per `(Viewport, camera)` state owning the
@@ -448,6 +449,8 @@ A source effect is a folder (or files) under a project's `assets/` with a
 ```json
 {
   "toolchain": "postfx",
+  "sources": [{"role": "glow", "path": "crt_glow.post.glsl"},
+              {"role": "main", "path": "crt.post.glsl"}],
   "display_name": "CRT Monitor", "category": "Retro", "stage": "Final",
   "description": "Curved CRT: scanlines, aperture mask, phosphor glow and persistence.",
   "feedback": true,
@@ -459,17 +462,20 @@ A source effect is a folder (or files) under a project's `assets/` with a
   ],
   "textures": [{"name": "bezel", "default": "genie:postfx/textures/bezel.png"}],
   "passes": [
-    {"name": "glow", "source": "crt_glow.post.glsl", "scale": 0.5, "inputs": ["source"]},
-    {"name": "main", "source": "crt.post.glsl", "scale": "viewport",
+    {"name": "glow", "scale": 0.5, "inputs": ["source"]},
+    {"name": "main", "scale": "viewport",
      "inputs": ["source", "pass:glow", "feedback", "bezel"]}
   ]
 }
 ```
 
-`"scale"` is a number (relative to the stage size) or `"viewport"` (the
-Viewport's pixel size, for Final effects under an internal resolution).
-A preset is a `.meta` with `"toolchain": "postfx"`, `"base"` and
-`"param_values"`/`"texture_values"` only.
+Each pass's GLSL body is the `.meta` source whose `"role"` is the pass
+name. `"scale"` is a number (relative to the effect's input size) or
+`"viewport"` (the Viewport's pixel size, for Final effects under an
+internal resolution). A preset is a `.meta` with `"toolchain": "postfx"`
+and one `"preset"`-role source: a JSON file with `"base"` (the base
+effect's manifest path), optional display text and
+`"param_values"`/`"texture_values"`.
 
 The toolchain, per pass: wraps the author's source in the generated prelude
 twice (section 5.4), compiles the `#version 450` unit with `glslc` to
@@ -503,7 +509,7 @@ as for the built-in shaders):
 - Helpers, emitted only when their input is bound: `genie_albedo(uv)`,
   `genie_normal(uv)` (decoded, z rebuilt), `genie_emissive(uv)`,
   `genie_coverage(uv)`, `genie_light(uv)`, `genie_velocity(uv)` (pixels;
-  `motion`), `genie_distance(uv)` (`motion` or `distance`), `genie_mask(uv)`; always: `genie_uv_to_world(uv)`,
+  `motion`), `genie_distance(uv)` (`motion` or `depth`), `genie_mask(uv)`; always: `genie_uv_to_world(uv)`,
   `genie_world_to_uv(p)`, `genie_luma(rgb)`, `genie_hash(vec2)`,
   `genie_noise(vec2)`.
 
@@ -722,10 +728,10 @@ spec/32_sketch_layer). Each effect gets a `.info` sidecar
 |---|---|---|---|
 | `passthrough` | Final | | Test fixture and template. |
 | `bloom` | Scene | `pass:*` | Threshold, 5-level down/up chain, intensity, tint, lens-dirt texture. Best with `hdr`. |
-| `depth_of_field` | Scene | `distance` | Focus distance/range on parallax layers; `tilt_shift` preset (screen-band focus). |
+| `depth_of_field` | Scene | `depth` | Focus distance/range on parallax layers; `tilt_shift` preset (screen-band focus). |
 | `motion_blur` | Scene | `motion` | Per-pixel velocity, sample count, shutter. |
 | `camera_motion_blur` | Scene | | From `pp_prev_camera` only; cheap. |
-| `fog` | Scene | `distance` | Colour by layer distance, height gradient, scrolling noise. |
+| `fog` | Scene | `depth` | Colour by layer distance, height gradient, scrolling noise. |
 | `heat_haze` | Scene | `mask`, noise texture | Distortion where the mask's green channel is set. |
 | `outline` | Scene | `mask`, `normal` | Per-mask-channel colour and width; silhouette from coverage. |
 | `god_rays` | Scene | `light` | Radial blur from projected lights. |
