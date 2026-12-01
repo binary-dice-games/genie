@@ -25,8 +25,8 @@ events") with a full post-processing stack:
 - **A built-in effect library** (section 9) shipped with the engine, plus a
   `postfx` toolchain so projects author their own.
 
-Not in scope: post-processing of `text_component`s and wish UI (they are
-drawn after the composite; section 6.9, open question 11.1); volumes that
+Not in scope: post-processing the editor's own wish widgets (they are not
+part of the game frame); volumes that
 blend effects by camera position (section 11); post-processing in the editor
 Scene view beyond an opt-in preview (section 5.6); per-material custom
 shaders on `sdl3_gl` (unchanged; section 6.3 makes it possible later).
@@ -490,12 +490,23 @@ Rejected: keeping the background in `ImageWithBg()`. Vignettes, CRT
 curvature, grading and transitions must affect empty areas of the screen
 too.
 
-### 6.9 Text and UI are not post-processed (v1)
+### 6.9 Game UI is a layer, so it is post-processed (open)
 
-`text_component`s are an ImGui overlay drawn after the composite and game
-UI is wish widgets; post-processing them requires rendering ImGui draw data
-into an offscreen target. Deferred (open question 11.1); CRT-style effects
-apply to the scene only.
+The game HUD is an ordinary `"screen_space"` layer
+(spec/25_camera_parallax section 3.4) drawn in the same geometry pass as the
+world, so the chain processes it like any other layer: a CRT curves it,
+bloom and depth of field touch it, and it is lit. The camera has no notion
+of "UI"; any exclusion has to be declared on the layer. Two problems remain
+open (section 11, question 1):
+
+- **Opting a layer out.** Sometimes the HUD should go through everything
+  (a CRT covers the whole screen), sometimes it must stay crisp over a
+  blurred, bloomed world.
+- **Text escapes the chain today.** `text_component` glyphs are drawn by
+  `render_text_overlay()` on ImGui's draw list after the composite
+  (spec/07 "Text overlay"), so a HUD panel would be curved by a CRT while
+  its label is not. Text must enter the frame at its layer's place in the
+  chain.
 
 ### 6.10 History is the final chain output
 
@@ -622,10 +633,20 @@ spec/32_sketch_layer). Each effect gets a `.info` sidecar
 
 ## 11. Open Questions and Future Work
 
-1. **Post-processing text and game UI** (section 6.9): render the ImGui draw
-   data of the Game view (text overlay, optionally the `GameShell` HUD) into
-   the chain before the Final stage, so a CRT covers the HUD. Needs an
-   offscreen ImGui render path in both backends.
+1. **Per-layer post-processing and text** (section 6.9). Proposed: a
+   `layer::"post_processing"` enum, `All` (default) / `FinalOnly` (skips the
+   Scene stage: no bloom, blur or distortion, still graded and CRT'd) /
+   `None` (drawn over the finished chain). Layers not `All` render in a
+   second, late geometry + lighting pass (only allocated when such layers
+   exist) and are composited over the chain output at their stage boundary:
+   `FinalOnly` after the resolve, `None` after the Final stage. They
+   therefore draw above every `All` layer whatever their `"order"`; the
+   editor warns when that changes the visible order. `text_component`s move
+   from the post-composite ImGui overlay into the frame: each layer's text
+   is drawn as unlit glyph quads into that layer's stage target right after
+   its lighting pass, which needs the ImGui font atlas to be sampleable by
+   a `draw_gpu()` pipeline on both backends (to verify; spec/07 currently
+   says it is not).
 2. **Post volumes**: a `post_volume_component` (area + falloff) whose slots
    blend into the camera's by position (Unity Volumes / Godot
    WorldEnvironment areas).
