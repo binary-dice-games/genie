@@ -28,8 +28,12 @@ events") with a full post-processing stack:
   drawn after the composite: their glyphs are drawn in the geometry pass at
   their object's place in the layer order and sort order, with a font
   shader over a genie-owned glyph atlas (section 3.8). Everything in the
-  frame, HUD layers and their text included, goes through the same chain;
-  there is no per-layer opt-out (section 6.9).
+  frame goes through the same chain, unless it is on a screen-space layer
+  flagged to draw after post-processing.
+- **HUD layers can opt out.** A `"screen_space"` layer with
+  `"after_post_processing"` set is drawn, lit, over the finished chain
+  output, so a HUD stays crisp over a bloomed, blurred or CRT-curved world
+  (section 3.9).
 
 Not in scope: post-processing the editor's own wish widgets (they are not
 part of the game frame); volumes that
@@ -44,7 +48,8 @@ Source directories this project owns or changes:
 | `src/assets/post_effect_asset.*` | New: `"PostEffectAsset"`, `"PostPassDesc"`, `"PostTextureDesc"`. |
 | `src/assets/shader_asset.*` | `shader_param_desc` gains optional editor metadata (section 5.2). |
 | `src/scene/camera_component.*` | Effect slots, HDR, tonemapper, internal resolution, distance range, methods. |
-| `src/scene/layer.*`, `src/scene/mesh_component.*`, `src/particle/particle_emitter_component.*` | `"post_mask"` field. |
+| `src/scene/layer.*` | `"after_post_processing"` flag (screen-space layers). |
+| `src/scene/mesh_component.*`, `src/particle/particle_emitter_component.*` | `"post_mask"` field. |
 | `src/render/post_chain.*` | New: the pure chain planner and the per-viewport post state (targets, history, pipelines). |
 | `src/render/post_shader_prelude.*` | New: the generated shader prelude (both dialects). |
 | `src/render/deferred_renderer.hpp`, `sdl3_gpu_renderer.*`, `sdl3_gl_renderer.*` | Persistent targets, target formats, per-sampler filter/wrap. |
@@ -220,9 +225,8 @@ two-target pass with a built-in aux pipeline:
   part of it, so camera motion produces velocity on static geometry.
 - **Distance** is the layer's `"camera_distance"` (spec/25_camera_parallax)
   mapped linearly from the camera's `"distance_range"` to [0, 1].
-- **Mask** is the per-channel max of the layer's, the object's
-  `mesh_component`'s (or `particle_emitter_component`'s) `"post_mask"`
-  (`color3`, default black). Gameplay marks objects for effects: outline
+- **Mask** is the object's `mesh_component`'s (or
+  `particle_emitter_component`'s) `"post_mask"` (`color3`, default black). Gameplay marks objects for effects: outline
   the player in red channel, distort fire sprites in green.
 
 ### 3.6 History and feedback
@@ -296,6 +300,36 @@ a label on a HUD panel sits on it, and the chain sees both.
 - **Picking**: click-to-select keeps using the text box (`object_local_bounds()`),
   now tried in the same front-to-back order as the drawing.
 
+### 3.9 Layers drawn after post-processing
+
+`layer::"after_post_processing"` (`bool`, default `false`) takes effect only
+on a `"screen_space"` layer (spec/25_camera_parallax section 3.4); on a
+world layer it is ignored and the Inspector hides it. Such a layer
+(an **overlay layer**) skips the whole chain, including the resolve's
+exposure, tone mapping, colour filter and gamma, and is not in the aux
+targets, history or feedback, so motion blur and afterimages never smear
+the HUD.
+
+- **Drawing.** Overlay layers, in their `"order"`, go through their own
+  geometry pass (text cells included) and lighting pass, with the same
+  lights and internal resolution as the main pass, into a separate
+  G-buffer and `overlay_lit` target. Only allocated when an overlay layer
+  is visible.
+- **Present pass.** One more target, `present`: a copy of the chain output,
+  then `overlay_lit` blended "over" it. It is what the composite shows and
+  what the offscreen capture reads, so screenshots contain the HUD. The
+  history ring keeps the chain output without the HUD.
+- **Order.** Overlay layers always draw above every post-processed layer,
+  whatever their `"order"`. The Inspector shows a warning on an overlay
+  layer that has a post-processed layer above it, since the visible order
+  then differs from the Hierarchy. Click-to-select tries overlay layers
+  first, matching what is on screen.
+- **No chain, no split.** When the camera runs no chain (section 4, step
+  1), overlay layers draw in the main pass at their normal order, as today.
+  The one exception: a camera with non-identity `"gamma"`/`"exposure"`/
+  `"color_filter"` and a visible overlay layer runs a resolve-only chain,
+  so the overlay layer is never tinted.
+
 ## 4. Data Flow
 
 Per `Viewport` frame in `render_viewport_deferred()` (spec/07 "Pipeline"),
@@ -308,9 +342,11 @@ for a game view whose active camera has a non-empty plan:
    bindings and output sizes/formats, plus the frame inputs required
    (`light`, `motion`/`distance`, `mask`, history depth,
    feedback slots, HDR). An empty plan with `hdr` off and no internal
-   resolution means "no chain".
-2. Geometry pass at the internal size; text cells draw with the font
-   shader at their sort position (section 3.8).
+   resolution means "no chain" (but see section 3.9's tint exception). With
+   a chain, visible overlay layers (section 3.9) are split off the layer
+   list.
+2. Geometry pass at the internal size over the remaining layers; text cells
+   draw with the font shader at their sort position (section 3.8).
 3. Aux pass if the plan needs `motion`, `distance` or `mask` (section 3.5).
 4. Lighting pass; it writes the extra `light` target when required.
    `"scene_rendered"` fires as today.
@@ -323,11 +359,13 @@ for a game view whose active camera has a non-empty plan:
    prelude's `pp_finish()`; the resolve pass runs between the stages; the
    final output is written into the history ring entry.
 6. `"post_processed"` fires (new event, `spec/08_events`).
-7. Composite: `ImageWithBg(chain output, ..., bg = transparent when the
-   chain applied the background, tint = white)`; editor overlays as today
-   (there is no text overlay any more). The
-   offscreen capture (`render_scene_offscreen()`) reads the chain output
-   instead of `lit`, so screenshots and MCP previews include post effects.
+7. If overlay layers were split off: their geometry and lighting passes,
+   then the present pass (section 3.9).
+8. Composite: `ImageWithBg(present or chain output, ..., bg = transparent
+   when the chain applied the background, tint = white)`; editor overlays as
+   today (there is no text overlay any more). The offscreen capture
+   (`render_scene_offscreen()`) reads the same image instead of `lit`, so
+   screenshots and MCP previews include post effects and the HUD.
 
 Editor Scene view: no chain unless the preview toggle is on (section 5.6).
 Debug views (`color_buffer`, `normal_buffer`, `lighting`) never run it.
@@ -386,6 +424,12 @@ methods), e.g. `cam.set_effect_param(cam.find_effect("genie:postfx/hit_flash.pos
 `ImFont*` member and `set_font()`/`font()` are removed; the renderer owns
 the glyph atlas. Text output changes slightly from today's ImGui
 rasterization (own layout and AA); the demo screenshots are re-baselined.
+
+### 5.1.2 `layer` addition
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `"after_post_processing"` | `bool` | `false` | Screen-space layers only: drawn over the finished post-processing (section 3.9). Category "Rendering". |
 
 ### 5.2 `ShaderParamDesc` additions (spec/03_assets)
 
@@ -569,20 +613,27 @@ Rejected: keeping the background in `ImageWithBg()`. Vignettes, CRT
 curvature, grading and transitions must affect empty areas of the screen
 too.
 
-### 6.9 Everything in the frame is post-processed, text included
+### 6.9 Screen-space layers opt out; everything else is post-processed
 
 The game HUD is an ordinary `"screen_space"` layer (spec/25_camera_parallax
 section 3.4) drawn in the same geometry pass as the world, and the camera
-has no notion of "UI". Chosen: no per-layer opt-out; every layer goes
-through every effect, so a CRT curves the HUD with the world. An effect
-that must spare something reads the `mask` input (mark HUD layers with a
-`"post_mask"` channel and have the effect skip it). Rejected: a per-layer
-`"post_processing"` stage setting, which would need a second geometry and
-lighting pass composited at stage boundaries and would draw opted-out
-layers above every other layer regardless of `"order"`.
+has no notion of "UI". Chosen: by default every layer goes through every
+effect (a CRT curves the HUD with the world); a screen-space layer can set
+`"after_post_processing"` to be drawn over the finished image instead
+(section 3.9). Rejected:
 
-For this to hold, text must be in the frame: drawn by ImGui after the
-composite, a label would stay flat while its HUD panel curves, and it
+- Masking the HUD per effect (mark it in a mask channel, every effect
+  skips masked pixels): every effect would have to implement it, and
+  effects that move pixels (curvature, distortion, blur) cannot skip a
+  region cleanly.
+- A per-layer stage choice (`All`/`FinalOnly`/`None`) open to world
+  layers: more passes and more ordering surprises for a case no one asked
+  for. Restricting the flag to screen-space layers keeps the ordering rule
+  intuitive, since a HUD sits on top anyway.
+
+Either way text must be in the frame: drawn by ImGui after the
+composite, a label on a post-processed layer would stay flat while its
+panel curves, and it
 ignored sort order anyway (a sprite could never cover a label). Text
 therefore moves into the geometry pass (section 3.8) with a genie-owned
 glyph atlas. Rejected: sampling ImGui's font atlas from `draw_gpu()`
@@ -600,6 +651,8 @@ needs its own intermediate (CRT phosphor persistence) uses feedback.
 
 ## 7. Constraints and Invariants
 
+- **Overlay layers** are screen-space only, never enter the chain, aux
+  targets, history or feedback, and draw above every post-processed layer.
 - **Goal 3 is tested**: a camera without slots, `hdr` off and no internal
   resolution issues exactly today's passes; a slot whose effect is the
   built-in `passthrough` produces pixel-identical output on both backends.
@@ -726,6 +779,11 @@ spec/32_sketch_layer). Each effect gets a `.info` sidecar
   sort order covers a label, a label after its own sprite covers it,
   `"lit"` false matches unlit colour, a HUD layer's text is changed by an
   invert effect, `Bitmap` glyph edges are hard at integer zoom.
+- **Overlay layers**: on both backends, an invert effect changes a normal
+  HUD layer but not an `"after_post_processing"` one; the flag is ignored on
+  a world layer; the history fixture never contains the overlay; a
+  screenshot contains it; a camera tint with an overlay layer and no slots
+  leaves the overlay untinted.
 - **Editor**: slot add/remove/reorder/override commands undo and redo.
 
 ## 11. Open Questions and Future Work
