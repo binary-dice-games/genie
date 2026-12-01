@@ -24,6 +24,12 @@ events") with a full post-processing stack:
   resolution.
 - **A built-in effect library** (section 9) shipped with the engine, plus a
   `postfx` toolchain so projects author their own.
+- **Text joins the scene.** `text_component`s stop being an ImGui overlay
+  drawn after the composite: their glyphs are drawn in the geometry pass at
+  their object's place in the layer order and sort order, with a font
+  shader over a genie-owned glyph atlas (section 3.8). Everything in the
+  frame, HUD layers and their text included, goes through the same chain;
+  there is no per-layer opt-out (section 6.9).
 
 Not in scope: post-processing the editor's own wish widgets (they are not
 part of the game frame); volumes that
@@ -44,6 +50,9 @@ Source directories this project owns or changes:
 | `src/render/deferred_renderer.hpp`, `sdl3_gpu_renderer.*`, `sdl3_gl_renderer.*` | Persistent targets, target formats, per-sampler filter/wrap. |
 | `src/imgui/genie_ui_renderer.cpp`, `src/imgui/shaders/aux.*.glsl`, `src/render/gl_gbuffer_shaders.hpp` | Aux pass, post chain, composite. |
 | `src/toolchains/postfx_toolchain.*` | New `"postfx"` toolchain. |
+| `src/scene/text_component.*`, `src/scene/sort_order.*` | Text fields (lit, outline, shadow); `kTextCell` sort entry. |
+| `src/assets/font_asset.*`, `src/render/glyph_atlas.*`, `src/render/text_layout.*` | New: glyph atlas (SDF or bitmap) and text layout; `font_asset` drops its `ImFont*`. |
+| `src/imgui/shaders/text.frag.glsl` (+ GL port) | New: the font shader (geometry-pass outputs). `render_text_overlay()` is removed. |
 | `resources/postfx/` | New: built-in effect library (sources; baked at build time). |
 | `src/editor/` | Inspector effect-slot editor, library picker, Scene-view preview toggle, solo-slot debug view. |
 | `src/mcp/tools_postfx.cpp` | New: list effects, describe one. |
@@ -238,6 +247,55 @@ Final effects (CRT) draw per-screen-pixel detail when the composite is
 larger: they can opt into running at viewport size with the pass `"scale"`
 semantics `"viewport"` (section 5.3).
 
+### 3.8 Text in the frame
+
+`text_component` glyphs become geometry: they are drawn into the G-buffer
+in painter's order like sprites, so a sprite in front of a label covers it,
+a label on a HUD panel sits on it, and the chain sees both.
+
+- **Sort position.** Each visible text component adds one
+  `{object, kTextCell}` cell (`kTextCell = 0xFFFE`) to its layer's cells
+  before `sort_cells()`, the way particle emitters add `kEmitterCell`
+  (spec/19_particles, spec/27_sprite_sorting section 4). It sorts with its
+  object's sort point, right after that object's own mesh cells, so a label
+  on a sprite draws over it. Text cells are culled by the text box against
+  the layer view (no quad-tree entry, as today).
+- **Glyph atlas** (`glyph_atlas`, one per `(font_asset, mode)` per
+  renderer). Glyphs are rasterized on the render thread with
+  `stb_truetype` (already in-tree: `sketch_raster.cpp`, `thumbnail.cpp`)
+  on first use and packed into a 1024x1024 `RGBA8` page held as a
+  `create_dynamic_texture()` texture (spec/16_video's extension), new
+  pages added when full. Two modes from `font_asset::"rendering"`:
+  - `Sdf` (default): signed-distance glyphs rasterized once at 48 px with an
+    8 px spread (`stbtt_GetCodepointSDF`), sharp at any camera zoom, and
+    outline/shadow are cheap.
+  - `Bitmap`: coverage glyphs rasterized at the exact on-screen pixel size
+    (quantized to whole pixels), sampled `Nearest`; for pixel-art fonts,
+    which SDF would blur.
+- **Layout** (`text_layout`, pure, CPU): UTF-8 decoding, advances and
+  kerning from `stb_truetype`, `'\n'` breaks, word wrap at the box width,
+  lines beyond the box height dropped, glyph quads in the component's local
+  space (box-centred, as today). Cached per component and rebuilt when the
+  text, font, size or box changes. Glyph corners go through the object's
+  world transform and `layer_view()` like mesh-cell corners, so rotation
+  and scale need no special case.
+- **Font shader** (`text.frag.glsl`, built-in, GLSL 450 + hand-ported
+  330 like the other built-ins): same vertex shader and layout as the
+  geometry pass; coverage from the SDF with `fwidth()` anti-aliasing
+  (`Sdf`) or the texel (`Bitmap`), then optional outline and drop shadow
+  from the same sample. Outputs follow the G-buffer contract:
+  `out_albedo = (color.rgb, color.a * coverage)`, `out_normal = (0.5, 0.5,
+  emissive, color.a * coverage)` (flat normal). `emissive` is 1 unless the
+  component is `"lit"`, which keeps today's unlit look by default through
+  the existing emissive path instead of a separate overlay.
+- **Batching**: text quads join the draw runs (spec/07 "Draw-call
+  batching"); consecutive labels on one atlas page with the same
+  outline/shadow settings form one run.
+- **Aux pass**: text runs use a text variant of the aux pipeline that takes
+  coverage from the SDF, so masks and motion match the glyphs.
+- **Picking**: click-to-select keeps using the text box (`object_local_bounds()`),
+  now tried in the same front-to-back order as the drawing.
+
 ## 4. Data Flow
 
 Per `Viewport` frame in `render_viewport_deferred()` (spec/07 "Pipeline"),
@@ -251,7 +309,8 @@ for a game view whose active camera has a non-empty plan:
    (`light`, `motion`/`distance`, `mask`, history depth,
    feedback slots, HDR). An empty plan with `hdr` off and no internal
    resolution means "no chain".
-2. Geometry pass at the internal size (unchanged).
+2. Geometry pass at the internal size; text cells draw with the font
+   shader at their sort position (section 3.8).
 3. Aux pass if the plan needs `motion`, `distance` or `mask` (section 3.5).
 4. Lighting pass; it writes the extra `light` target when required.
    `"scene_rendered"` fires as today.
@@ -265,7 +324,8 @@ for a game view whose active camera has a non-empty plan:
    final output is written into the history ring entry.
 6. `"post_processed"` fires (new event, `spec/08_events`).
 7. Composite: `ImageWithBg(chain output, ..., bg = transparent when the
-   chain applied the background, tint = white)`; overlays as today. The
+   chain applied the background, tint = white)`; editor overlays as today
+   (there is no text overlay any more). The
    offscreen capture (`render_scene_offscreen()`) reads the chain output
    instead of `lit`, so screenshots and MCP previews include post effects.
 
@@ -307,6 +367,25 @@ Methods (bison methods; RMI, C ABI, scripts):
 
 Script access follows spec/23_scripting's reflection (`Scriptable`
 methods), e.g. `cam.set_effect_param(cam.find_effect("genie:postfx/hit_flash.postfx"), "amount", 0.8)`.
+
+### 5.1.1 `text_component` and `font_asset` additions
+
+`text_component` (`"TextComponent"`), existing fields unchanged:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `"lit"` | `bool` | `false` | Lit by scene lights; `false` writes emissive 1 (today's unlit look). |
+| `"outline_width"` | `float` | `0` | Outline in glyph-size fractions (0-0.4). `Sdf` only. |
+| `"outline_color"` | `color4` | black | |
+| `"shadow_offset"` | `vec2` | `(0, 0)` | Drop shadow offset in world units; zero disables. |
+| `"shadow_color"` | `color4` | `(0, 0, 0, 0.5)` | |
+| `"align"` | enum `Left`/`Center`/`Right` | `Left` | Horizontal alignment per line. |
+
+`font_asset` (`"FontAsset"`): new `"rendering"` enum `Sdf`/`Bitmap`
+(default `Sdf`). `"size"` stays the default glyph size. The C++-only
+`ImFont*` member and `set_font()`/`font()` are removed; the renderer owns
+the glyph atlas. Text output changes slightly from today's ImGui
+rasterization (own layout and AA); the demo screenshots are re-baselined.
 
 ### 5.2 `ShaderParamDesc` additions (spec/03_assets)
 
@@ -490,23 +569,27 @@ Rejected: keeping the background in `ImageWithBg()`. Vignettes, CRT
 curvature, grading and transitions must affect empty areas of the screen
 too.
 
-### 6.9 Game UI is a layer, so it is post-processed (open)
+### 6.9 Everything in the frame is post-processed, text included
 
-The game HUD is an ordinary `"screen_space"` layer
-(spec/25_camera_parallax section 3.4) drawn in the same geometry pass as the
-world, so the chain processes it like any other layer: a CRT curves it,
-bloom and depth of field touch it, and it is lit. The camera has no notion
-of "UI"; any exclusion has to be declared on the layer. Two problems remain
-open (section 11, question 1):
+The game HUD is an ordinary `"screen_space"` layer (spec/25_camera_parallax
+section 3.4) drawn in the same geometry pass as the world, and the camera
+has no notion of "UI". Chosen: no per-layer opt-out; every layer goes
+through every effect, so a CRT curves the HUD with the world. An effect
+that must spare something reads the `mask` input (mark HUD layers with a
+`"post_mask"` channel and have the effect skip it). Rejected: a per-layer
+`"post_processing"` stage setting, which would need a second geometry and
+lighting pass composited at stage boundaries and would draw opted-out
+layers above every other layer regardless of `"order"`.
 
-- **Opting a layer out.** Sometimes the HUD should go through everything
-  (a CRT covers the whole screen), sometimes it must stay crisp over a
-  blurred, bloomed world.
-- **Text escapes the chain today.** `text_component` glyphs are drawn by
-  `render_text_overlay()` on ImGui's draw list after the composite
-  (spec/07 "Text overlay"), so a HUD panel would be curved by a CRT while
-  its label is not. Text must enter the frame at its layer's place in the
-  chain.
+For this to hold, text must be in the frame: drawn by ImGui after the
+composite, a label would stay flat while its HUD panel curves, and it
+ignored sort order anyway (a sprite could never cover a label). Text
+therefore moves into the geometry pass (section 3.8) with a genie-owned
+glyph atlas. Rejected: sampling ImGui's font atlas from `draw_gpu()`
+pipelines. Its texture handle and contents belong to the ImGui backend,
+glyphs are baked at one pixel size per `ImFont`, and the atlas can be
+rebuilt during the ImGui frame; owning the atlas also gives SDF scaling,
+outlines and shadows.
 
 ### 6.10 History is the final chain output
 
@@ -538,6 +621,10 @@ needs its own intermediate (CRT phosphor persistence) uses feedback.
   targets are `RGBA8`.
 - **Determinism for tests**: `pp_seed` derives from the frame index;
   `--exit_after_frames` screenshots are reproducible.
+- **Text is geometry**: nothing scene-related is drawn on the ImGui draw
+  list after the composite; text has exactly one implementation, in the
+  geometry pass, identical on both backends (`fwidth()` is core in GLSL
+  3.30 and ES 3.00).
 - **Platforms**: no new third-party runtime dependency; the toolchain needs
   `glslc` (already required) and optionally `glslangValidator`; MSVC/MSYS2
   builds unchanged.
@@ -557,6 +644,11 @@ Depends on:
   exposure, tools, undoable commands.
 - spec/20_webassembly: GLES 3.0 limits (HDR extension, draw buffers).
 - spec/08_events: new `"post_processed"_key` event.
+- spec/04_scene_graph, spec/03_assets, spec/27_sprite_sorting,
+  spec/19_particles: `text_component`/`font_asset` fields, `kTextCell`
+  alongside `kEmitterCell`. spec/07's "Text overlay" section (and its
+  "deliberate trade-off" of unlit, unsorted text) is replaced by section
+  3.8 when this is implemented.
 
 Interacts with spec/33_2d_shadows (designed): its shadow mask could become
 a frame input later; nothing here depends on it.
@@ -629,28 +721,19 @@ spec/32_sketch_layer). Each effect gets a `.info` sidecar
 - **Library smoke test**: every built-in effect renders a demo scene on both
   backends without errors and differs from its input
   (`GENIE_DEMO_SCREENSHOT_DIR` keeps PNGs for review).
+- **Text**: `text_layout` unit tests (wrap, newlines, kerning, alignment,
+  height cut-off, UTF-8); render tests on both backends: a sprite later in
+  sort order covers a label, a label after its own sprite covers it,
+  `"lit"` false matches unlit colour, a HUD layer's text is changed by an
+  invert effect, `Bitmap` glyph edges are hard at integer zoom.
 - **Editor**: slot add/remove/reorder/override commands undo and redo.
 
 ## 11. Open Questions and Future Work
 
-1. **Per-layer post-processing and text** (section 6.9). Proposed: a
-   `layer::"post_processing"` enum, `All` (default) / `FinalOnly` (skips the
-   Scene stage: no bloom, blur or distortion, still graded and CRT'd) /
-   `None` (drawn over the finished chain). Layers not `All` render in a
-   second, late geometry + lighting pass (only allocated when such layers
-   exist) and are composited over the chain output at their stage boundary:
-   `FinalOnly` after the resolve, `None` after the Final stage. They
-   therefore draw above every `All` layer whatever their `"order"`; the
-   editor warns when that changes the visible order. `text_component`s move
-   from the post-composite ImGui overlay into the frame: each layer's text
-   is drawn as unlit glyph quads into that layer's stage target right after
-   its lighting pass, which needs the ImGui font atlas to be sampleable by
-   a `draw_gpu()` pipeline on both backends (to verify; spec/07 currently
-   says it is not).
-2. **Post volumes**: a `post_volume_component` (area + falloff) whose slots
+1. **Post volumes**: a `post_volume_component` (area + falloff) whose slots
    blend into the camera's by position (Unity Volumes / Godot
    WorldEnvironment areas).
-3. **Audio-reactive inputs**: master level and three bands from
+2. **Audio-reactive inputs**: master level and three bands from
    `audio_manager` in the uniform block, for music visualizers.
-4. **Shadow mask input** from spec/33_2d_shadows.
-5. **GL material shaders** using the section 6.3 prelude scheme.
+3. **Shadow mask input** from spec/33_2d_shadows.
+4. **GL material shaders** using the section 6.3 prelude scheme.
