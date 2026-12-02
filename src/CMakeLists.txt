@@ -388,6 +388,8 @@ add_library(genie_core STATIC
   render/deferred_renderer.hpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
+  imgui/post_processing.hpp
+  imgui/post_processing.cpp
   imgui/thumbnail_generator.hpp
   imgui/thumbnail_generator.cpp
   imgui/genie_theme.hpp
@@ -478,6 +480,15 @@ if(GENIE_ENABLE_SDL3_GPU)
   genie_compile_shader_to_header(
     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.frag.glsl fragment
     lighting_frag_spv_bytes ${genie_shader_gen_dir}/lighting_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_compose.frag.glsl fragment
+    post_compose_frag_spv_bytes ${genie_shader_gen_dir}/post_compose_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_resolve.frag.glsl fragment
+    post_resolve_frag_spv_bytes ${genie_shader_gen_dir}/post_resolve_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_present.frag.glsl fragment
+    post_present_frag_spv_bytes ${genie_shader_gen_dir}/post_present_frag_spv.h)
 
   # wish's own imgui_core target only compiles imgui_impl_sdl3.cpp/
   # imgui_impl_sdlrenderer3.cpp (extern/wish/CMakeLists.txt) -- the vendored
@@ -501,6 +512,9 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${genie_shader_gen_dir}/geometry_frag_spv.h
     ${genie_shader_gen_dir}/lighting_vert_spv.h
     ${genie_shader_gen_dir}/lighting_frag_spv.h
+    ${genie_shader_gen_dir}/post_compose_frag_spv.h
+    ${genie_shader_gen_dir}/post_resolve_frag_spv.h
+    ${genie_shader_gen_dir}/post_present_frag_spv.h
   )
   target_include_directories(genie_core PRIVATE ${genie_shader_gen_dir})
   target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GPU_ENABLED)
@@ -529,6 +543,7 @@ if(GENIE_ENABLE_SDL3_GL)
 
   target_sources(genie_core PRIVATE
     render/gl_gbuffer_shaders.hpp
+    render/post_builtin_shaders.hpp
     render/sdl3_gl_renderer.hpp
     render/sdl3_gl_renderer.cpp
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.h

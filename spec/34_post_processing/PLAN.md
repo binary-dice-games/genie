@@ -98,6 +98,17 @@ fallback; internal resolution with a present/upscale pass.
 resolve tint matches the old composite tint; HDR fallback forced;
 internal-resolution nearest upscale.
 
+**Status: done** (`src/imgui/post_processing.*`, built-in passes
+`src/imgui/shaders/post_{compose,resolve,present}.frag.glsl` + GL ports in
+`src/render/post_builtin_shaders.hpp`; tests
+`src/imgui/tests/test_post_processing_render.cpp`, 10 cases x 2 backends).
+Notes: offscreen renders key their chain state by scene and size (the
+transient node has no stable address); `sdl3_gpu_renderer::
+create_gpu_pipeline()` now returns null on a failed compile; game time is
+the same clock as real time until genie has a pausable game clock; the
+resolve tints the background too (the old composite tint did not), as
+DESIGN 6.8 intends.
+
 ## Step 6 — Light target and aux pass
 
 **Goal.** Optional inputs `light`, `motion`, `distance`, `mask` (section 3.5).

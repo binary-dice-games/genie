@@ -154,9 +154,16 @@ struct gpu_pass_desc {
  * interface -- and the `sdl3_gpu_renderer` backend implementing it -- can
  * live entirely in genie's own tree.
  */
+class deferred_capable_renderer;
+
+/// @brief Drops the post-processing chain states that hold @p gpu's target
+///        handles (`src/imgui/post_processing.cpp`); called when a renderer
+///        is destroyed so a later renderer never sees stale handles.
+void forget_post_states(const deferred_capable_renderer* gpu);
+
 class deferred_capable_renderer {
  public:
-  virtual ~deferred_capable_renderer() = default;
+  virtual ~deferred_capable_renderer() { forget_post_states(this); }
 
   /// @brief Creates/binds @p desc's render targets, returning an opaque
   ///        handle for use with `draw_gpu()`/`gpu_target_texture()`/
@@ -172,6 +179,10 @@ class deferred_capable_renderer {
   ///        for @p desc -- callers may call this once per frame without
   ///        worrying about recompilation cost; the backend owns the cache,
   ///        mirroring `get_or_load_texture()`'s cache-by-key idiom.
+  ///        A pipeline that fails to compile is null (`sdl3_gpu_renderer`)
+  ///        or throws `std::runtime_error` with the compiler log
+  ///        (`sdl3_gl_renderer`); callers that accept user shaders handle
+  ///        both (spec/34_post_processing/DESIGN.md goal 5).
   virtual gpu_pipeline_id create_gpu_pipeline(const gpu_pipeline_desc& desc) = 0;
 
   /// @brief Uploads @p vertex_data (raw bytes, @p vertex_count vertices of

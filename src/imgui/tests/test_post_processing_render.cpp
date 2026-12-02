@@ -1,0 +1,339 @@
+// MIT License © 2026 Binary Dice Games
+//
+// Post-processing chain rendered on the real backends (spec/34_post_processing
+// PLAN step 5): sdl3_gl on llvmpipe and sdl3_gpu on lavapipe, through
+// render_scene_offscreen() with the scene's camera. The scene is empty, so
+// the camera background (painted by the chain's compose pass) is a
+// deterministic input every effect transforms. Effects are baked by the real
+// postfx toolchain (glslc) into the session's resource dir; tests skip when
+// glslc or the backend is unavailable.
+#include <gtest/gtest.h>
+
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/post_effect_asset.hpp"
+#include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/post_processing.hpp"
+#include "src/scene/camera_component.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_registry.hpp"
+#include "src/server/scene_manager.hpp"
+#include "src/server/tests/genie_server_test_fixture.hpp"
+#include "src/toolchains/asset_meta.hpp"
+#include "src/toolchains/postfx_toolchain.hpp"
+
+#ifdef GENIE_SDL3_GL_ENABLED
+#include "src/render/sdl3_gl_renderer.hpp"
+#endif
+#ifdef GENIE_SDL3_GPU_ENABLED
+#include "src/render/sdl3_gpu_renderer.hpp"
+#endif
+
+#include <server/renderer.hpp>
+
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <memory>
+#include <thread>
+
+using namespace bdg::bison;
+namespace genie = bdg::genie;
+namespace wish = bdg::wish;
+namespace toolchains = bdg::genie::toolchains;
+namespace test = bdg::genie::test;
+
+namespace {
+
+bool have_glslc() {
+#ifdef _WIN32
+  return std::system("glslc --version >NUL 2>&1") == 0;
+#else
+  return std::system("glslc --version >/dev/null 2>&1") == 0;
+#endif
+}
+
+/// @brief One test effect: GLSL body plus its declaration (without sources).
+struct effect_source {
+  std::string name;
+  std::string declaration; ///< .meta fields after "sources", e.g. "\"stage\": \"Scene\", ..."
+  std::string body;
+};
+
+const std::vector<effect_source>& test_effects() {
+  static const std::vector<effect_source> effects = {
+      {"passthrough", R"("passes": [{"name": "main"}])", "void main() { pp_finish(texture(source, v_uv)); }\n"},
+      {"invert", R"("passes": [{"name": "main"}])",
+          "void main() { vec4 c = texture(source, v_uv); pp_finish(vec4(1.0 - c.rgb, c.a)); }\n"},
+      {"scale", R"("stage": "Scene", "params": [{"name": "factor", "default_value": [4]}],
+                   "passes": [{"name": "main"}])",
+          "void main() { vec4 c = texture(source, v_uv); pp_finish(vec4(c.rgb * factor, c.a)); }\n"},
+      {"history", R"("history": 1, "passes": [{"name": "main", "inputs": ["history0"]}])",
+          "void main() { pp_finish(texture(history0, v_uv)); }\n"},
+      {"accumulate", R"("feedback": true, "passes": [{"name": "main", "inputs": ["feedback"]}])",
+          "void main() { vec4 f = texture(feedback, v_uv); pp_finish(vec4(f.r + 0.1, 0.0, 0.0, 1.0)); }\n"},
+      {"checker", R"("passes": [{"name": "main"}])",
+          "void main() {\n"
+          "  vec2 cell = floor(v_uv * pp_output_size.xy);\n"
+          "  float c = mod(cell.x + cell.y, 2.0);\n"
+          "  pp_finish(vec4(c, c, c, 1.0));\n"
+          "}\n"},
+      {"twopass", R"("passes": [{"name": "half", "scale": 0.5, "inputs": ["source"]}, {"name": "main", "inputs": ["pass:half"]}])",
+          ""}, // bodies per pass below
+  };
+  return effects;
+}
+
+/// @brief Bakes every test effect into @p resource_dir/postfx.
+bool bake_effects(const std::filesystem::path& resource_dir, std::string& error) {
+  const auto src = resource_dir / "postfx_src";
+  const auto out = resource_dir / "postfx";
+  std::filesystem::create_directories(src);
+  std::filesystem::create_directories(out);
+  toolchains::postfx_toolchain toolchain{"glslc"};
+  for (const effect_source& fx : test_effects()) {
+    std::string sources;
+    if (fx.name == "twopass") {
+      std::ofstream(src / "twopass_half.post.glsl")
+          << "void main() { pp_finish(texture(source, v_uv) * 0.5); }\n";
+      std::ofstream(src / "twopass_main.post.glsl") << "void main() { pp_finish(texture(pass_half, v_uv) * 2.0); }\n";
+      sources = R"([{"role": "half", "path": "twopass_half.post.glsl"}, {"role": "main", "path": "twopass_main.post.glsl"}])";
+    } else {
+      std::ofstream(src / (fx.name + ".post.glsl")) << fx.body;
+      sources = R"([{"role": "main", "path": ")" + fx.name + R"(.post.glsl"}])";
+    }
+    const auto meta_path = src / (fx.name + ".meta");
+    std::ofstream(meta_path) << R"({"toolchain": "postfx", "sources": )" << sources << ", " << fx.declaration << "}";
+    std::string parse_error;
+    auto meta = toolchains::parse_asset_meta(meta_path, parse_error);
+    if (!meta) {
+      error = parse_error;
+      return false;
+    }
+    std::unordered_map<std::string, std::filesystem::path> resolved;
+    for (const auto& s : meta->sources)
+      resolved[s.role] = src / s.relative_path;
+    std::vector<std::filesystem::path> outputs;
+    toolchains::toolchain_input input{meta->output_name, meta->raw, resolved, out, false, meta_path};
+    if (!toolchain.process(input, outputs, error))
+      return false;
+  }
+  return true;
+}
+
+const std::array<float, 4> kBackground{0.2f, 0.4f, 0.6f, 1.0f};
+
+/// @brief Saves and loads "PostScene": an empty layer plus a camera object.
+void make_scene(genie::context& gs) {
+  auto cam_obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  cam_obj->set_component("PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(
+          dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  auto cam = dynamic::instantiate<genie::camera_component>("genie"_key, "CameraComponent"_key);
+  (*cam)["background_color"_key] = std::vector<float>(kBackground.begin(), kBackground.end());
+  cam_obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Camera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam_obj)});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("post_scene.bin", gs.resource_dir);
+  ASSERT_NE(gs.scene_manager->load("post_scene.bin", "PostScene"_key), nullptr);
+}
+
+genie::camera_component* scene_camera(genie::context& gs) {
+  genie::camera_component* found = nullptr;
+  gs.scene_manager->find("PostScene"_key)
+      ->for_each_component<genie::camera_component>("CameraComponent"_key,
+          [&](genie::layer&, genie::object&, genie::camera_component& c) { found = &c; });
+  return found;
+}
+
+/// @brief Requests @p path and waits until it settles.
+bool wait_loaded(genie::asset_manager& am, const std::string& path) {
+  auto a = am.load(path, "PostEffectAsset"_key);
+  for (int i = 0; i < 400 && a && a->state().id == "loading"_key.id; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  return a && a->state().id == "loaded"_key.id;
+}
+
+std::string fx(const std::string& name) {
+  return "postfx/" + name + ".postfx.json";
+}
+
+enum class backend { gl, gpu };
+
+class PostProcessingRenderTest : public ::testing::TestWithParam<backend> {
+ protected:
+  void SetUp() override {
+    genie::register_engine_classes();
+    if (!have_glslc())
+      GTEST_SKIP() << "glslc not on PATH";
+    const backend kind = GetParam();
+#ifdef GENIE_SDL3_GL_ENABLED
+    if (kind == backend::gl)
+      renderer_ = std::make_unique<genie::sdl3_gl_renderer>("post test", 64, 64, 16);
+#endif
+#ifdef GENIE_SDL3_GPU_ENABLED
+    if (kind == backend::gpu)
+      renderer_ = std::make_unique<genie::sdl3_gpu_renderer>("post test", 64, 64, 16);
+#endif
+    if (!renderer_)
+      GTEST_SKIP() << "backend not compiled in";
+    try {
+      renderer_->setup();
+    } catch (const std::exception& e) {
+      renderer_.reset();
+      GTEST_SKIP() << "backend unavailable: " << e.what();
+    }
+    gpu_ = dynamic_cast<genie::deferred_capable_renderer*>(renderer_.get());
+    host_.start();
+    gs_ = host_.ctx;
+    std::string error;
+    ASSERT_TRUE(bake_effects(gs_->resource_dir, error)) << error;
+    for (const effect_source& e : test_effects())
+      ASSERT_TRUE(wait_loaded(*gs_->asset_manager, fx(e.name))) << e.name;
+    make_scene(*gs_);
+    cam_ = scene_camera(*gs_);
+    ASSERT_NE(cam_, nullptr);
+  }
+
+  void TearDown() override {
+    host_.stop();
+    if (renderer_)
+      renderer_->teardown();
+  }
+
+  /// @brief One frame; returns the offscreen image's pixel (@p x, @p y).
+  std::array<int, 4> frame(int size = 16, int x = 8, int y = 8) {
+    std::vector<uint8_t> rgba;
+    genie::offscreen_view view;
+    view.use_scene_camera = true;
+    renderer_->begin_frame();
+    ImGui::Begin("post test");
+    const bool ok = genie::render_scene_offscreen(*renderer_, *gs_, "PostScene", size, view, rgba);
+    ImGui::End();
+    renderer_->end_frame();
+    last_ = rgba;
+    last_size_ = size;
+    EXPECT_TRUE(ok);
+    if (!ok || rgba.size() < static_cast<size_t>(size * size * 4))
+      return {-1, -1, -1, -1};
+    const uint8_t* p = &rgba[(static_cast<size_t>(y) * size + x) * 4];
+    return {p[0], p[1], p[2], p[3]};
+  }
+
+  static void expect_near(const std::array<int, 4>& px, float r, float g, float b, int tolerance = 3) {
+    EXPECT_NEAR(px[0], r * 255.0f, tolerance);
+    EXPECT_NEAR(px[1], g * 255.0f, tolerance);
+    EXPECT_NEAR(px[2], b * 255.0f, tolerance);
+  }
+
+  test::session_host host_{std::make_unique<wish::null_renderer>()};
+  genie::context* gs_ = nullptr;
+  std::unique_ptr<wish::imgui_renderer> renderer_;
+  genie::deferred_capable_renderer* gpu_ = nullptr;
+  genie::camera_component* cam_ = nullptr;
+  std::vector<uint8_t> last_;
+  int last_size_ = 0;
+};
+
+} // namespace
+
+TEST_P(PostProcessingRenderTest, NoSlotsKeepsTheLitTarget) {
+  // Goal 3: no chain -- the readback is the lit target (nothing drawn: clear).
+  const auto px = frame();
+  EXPECT_EQ(px[3], 0);
+}
+
+TEST_P(PostProcessingRenderTest, PassthroughShowsTheBackground) {
+  cam_->add_effect(fx("passthrough"));
+  const auto px = frame();
+  expect_near(px, kBackground[0], kBackground[1], kBackground[2]);
+  EXPECT_EQ(px[3], 255);
+}
+
+TEST_P(PostProcessingRenderTest, InvertAndWeight) {
+  cam_->add_effect(fx("invert"));
+  expect_near(frame(), 1.0f - kBackground[0], 1.0f - kBackground[1], 1.0f - kBackground[2]);
+  cam_->set_effect_weight(0, 0.5f);
+  expect_near(frame(), 0.5f, 0.5f, 0.5f);
+  cam_->set_effect_enabled(0, false);
+  EXPECT_EQ(frame()[3], 0); // disabled: no chain at all
+}
+
+TEST_P(PostProcessingRenderTest, ParamOverrideAndResolveTint) {
+  cam_->add_effect(fx("scale"));          // Scene stage, x4 by default
+  cam_->set_effect_param(0, "factor", {0.5f});
+  expect_near(frame(), kBackground[0] * 0.5f, kBackground[1] * 0.5f, kBackground[2] * 0.5f);
+  cam_->set_effect_param(0, "factor", {1.0f});
+  (*cam_)["exposure"_key] = 0.5f;          // the resolve's exposure
+  expect_near(frame(), kBackground[0] * 0.5f, kBackground[1] * 0.5f, kBackground[2] * 0.5f);
+  (*cam_)["exposure"_key] = 1.0f;
+  (*cam_)["color_filter"_key] = std::vector<float>{1.0f, 0.0f, 1.0f};
+  expect_near(frame(), kBackground[0], 0.0f, kBackground[2]);
+}
+
+TEST_P(PostProcessingRenderTest, HdrKeepsValuesAboveOneAndFallsBackToClamping) {
+  if (!gpu_->supports_target_format(genie::gpu_target_format::RGBA16F))
+    GTEST_SKIP() << "no RGBA16F targets";
+  // Scene stage: x4 then x0.25 -- exact with HDR, clamped without.
+  cam_->add_effect(fx("scale"));
+  cam_->add_effect(fx("scale"));
+  cam_->set_effect_param(1, "factor", {0.25f});
+  (*cam_)["hdr"_key] = true;
+  expect_near(frame(), kBackground[0], kBackground[1], kBackground[2]);
+  gpu_->force_rgba8_targets(true);
+  expect_near(frame(), 0.25f * std::min(1.0f, 4 * kBackground[0]), 0.25f, 0.25f);
+  gpu_->force_rgba8_targets(false);
+}
+
+TEST_P(PostProcessingRenderTest, HistoryIsThePreviousFinalFrameAndResetsOnACut) {
+  cam_->add_effect(fx("history"));
+  // Frame 1: no history yet -> the current scene.
+  expect_near(frame(), kBackground[0], kBackground[1], kBackground[2]);
+  // Frame 2 with a new background: history0 is frame 1's output.
+  (*cam_)["background_color"_key] = std::vector<float>{1.0f, 0.0f, 0.0f, 1.0f};
+  expect_near(frame(), kBackground[0], kBackground[1], kBackground[2]);
+  // A cut: history is the current scene again.
+  cam_->reset_history();
+  expect_near(frame(), 1.0f, 0.0f, 0.0f);
+}
+
+TEST_P(PostProcessingRenderTest, FeedbackAccumulatesAcrossFrames) {
+  cam_->add_effect(fx("accumulate"));
+  EXPECT_NEAR(frame()[0], (kBackground[0] + 0.1f) * 255.0f, 3); // no feedback yet: the input
+  EXPECT_NEAR(frame()[0], (kBackground[0] + 0.2f) * 255.0f, 3);
+  EXPECT_NEAR(frame()[0], (kBackground[0] + 0.3f) * 255.0f, 3);
+}
+
+TEST_P(PostProcessingRenderTest, InternalResolutionUpscalesWithHardTexelEdges) {
+  cam_->add_effect(fx("checker"));
+  (*cam_)["internal_resolution"_key] = std::vector<float>{4.0f, 4.0f};
+  frame(16);
+  ASSERT_EQ(last_.size(), 16u * 16u * 4u);
+  auto px = [&](int x, int y) { return last_[(static_cast<size_t>(y) * 16 + x) * 4]; };
+  // Each internal texel covers a 4x4 block of one value.
+  for (int by = 0; by < 4; ++by)
+    for (int bx = 0; bx < 4; ++bx) {
+      const uint8_t expected = ((bx + by) % 2) ? 255 : 0;
+      for (int y = by * 4; y < by * 4 + 4; ++y)
+        for (int x = bx * 4; x < bx * 4 + 4; ++x)
+          ASSERT_EQ(px(x, y), expected) << x << "," << y;
+    }
+}
+
+TEST_P(PostProcessingRenderTest, MultiPassEffectSamplesItsEarlierPass) {
+  cam_->add_effect(fx("twopass")); // half-size pass x0.5, then x2
+  expect_near(frame(), kBackground[0], kBackground[1], kBackground[2], 4);
+}
+
+TEST_P(PostProcessingRenderTest, AMissingEffectIsSkipped) {
+  cam_->add_effect(fx("no_such_effect"));
+  cam_->add_effect(fx("invert"));
+  expect_near(frame(), 1.0f - kBackground[0], 1.0f - kBackground[1], 1.0f - kBackground[2]);
+}
+
+INSTANTIATE_TEST_SUITE_P(Backends, PostProcessingRenderTest, ::testing::Values(backend::gl, backend::gpu),
+    [](const ::testing::TestParamInfo<backend>& info) { return info.param == backend::gl ? "sdl3_gl" : "sdl3_gpu"; });

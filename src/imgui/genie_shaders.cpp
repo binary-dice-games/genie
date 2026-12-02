@@ -10,6 +10,9 @@
 #include "geometry_vert_spv.h"
 #include "lighting_frag_spv.h"
 #include "lighting_vert_spv.h"
+#include "post_compose_frag_spv.h"
+#include "post_resolve_frag_spv.h"
+#include "post_present_frag_spv.h"
 
 namespace bdg::genie {
 
@@ -30,6 +33,21 @@ const std::vector<uint8_t>& lighting_vert_spv() {
 
 const std::vector<uint8_t>& lighting_frag_spv() {
   static const std::vector<uint8_t> kBytes(lighting_frag_spv_bytes, lighting_frag_spv_bytes + lighting_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& post_compose_frag_spv() {
+  static const std::vector<uint8_t> kBytes(post_compose_frag_spv_bytes, post_compose_frag_spv_bytes + post_compose_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& post_resolve_frag_spv() {
+  static const std::vector<uint8_t> kBytes(post_resolve_frag_spv_bytes, post_resolve_frag_spv_bytes + post_resolve_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& post_present_frag_spv() {
+  static const std::vector<uint8_t> kBytes(post_present_frag_spv_bytes, post_present_frag_spv_bytes + post_present_frag_spv_bytes_size);
   return kBytes;
 }
 

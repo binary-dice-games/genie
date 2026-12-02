@@ -4,6 +4,8 @@
 ///        "Deferred pipeline" section).
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
+#include "src/imgui/post_processing.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
 
 #ifdef WISH_IMGUI_ENABLED
@@ -12,6 +14,7 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
+#include "src/assets/post_effect_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/audio/audio_manager.hpp"
@@ -21,6 +24,7 @@
 #include "src/editor/scene_path.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/math/view_2d.hpp"
+#include "src/render/post_chain.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
@@ -2774,6 +2778,11 @@ struct game_camera {
   float zoom = 1.0f;
   ImVec4 tint{1, 1, 1, 1};   ///< gamma x exposure x colour filter.
   ImVec4 background{0, 0, 0, 0};
+  camera_component* component = nullptr; ///< The active camera (post-processing).
+  uint64_t object_id = 0;
+  float exposure = 1.0f;      ///< For the post-processing resolve.
+  ImVec4 filter_gamma{1, 1, 1, 1}; ///< Colour filter x gamma (resolve, after the tone curve).
+  bool clears = true;
 };
 
 /// @brief The enabled camera with the highest priority (first wins ties),
@@ -2786,6 +2795,8 @@ game_camera resolve_game_camera(scene& sc, float width, float height) {
       return;
     best = cam.priority();
     out.found = true;
+    out.component = &cam;
+    out.object_id = static_cast<uint64_t>(obj.id());
     out.position = obj.world_transform().apply({0.0f, 0.0f});
     const float size = std::max(cam.orthographic_size(), 0.001f);
     out.zoom = height / (2.0f * size);
@@ -2798,6 +2809,9 @@ game_camera resolve_game_camera(scene& sc, float width, float height) {
     const float k = g * cam.exposure();
     const color3 f = cam.color_filter();
     out.tint = ImVec4(k * f.r, k * f.g, k * f.b, 1.0f);
+    out.exposure = cam.exposure();
+    out.filter_gamma = ImVec4(g * f.r, g * f.g, g * f.b, 1.0f);
+    out.clears = cam.clears();
     if (cam.clears()) {
       const color4 b = cam.background_color();
       out.background = ImVec4(b.r, b.g, b.b, b.a);
@@ -3296,8 +3310,9 @@ std::vector<ImTextureID> build_geometry_textures(wish::imgui_renderer& r, shader
   return textures;
 }
 
-gpu_pipeline_desc lighting_pipeline_desc() {
+gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format = gpu_target_format::RGBA8) {
   gpu_pipeline_desc desc;
+  desc.target_format = format;
   desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
   desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
 #ifdef GENIE_SDL3_GPU_ENABLED
@@ -3554,6 +3569,52 @@ void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, cons
 
 #if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
 
+namespace {
+
+/// @brief Plans @p cam's post-processing chain (spec/34_post_processing
+///        DESIGN section 4 step 1): each slot's effect is requested from
+///        @p am (asynchronously; unloaded effects are skipped this frame).
+post::post_plan plan_camera_post(camera_component& cam, asset_manager& am, deferred_capable_renderer& gpu,
+    int scene_w, int scene_h, int view_w, int view_h, bool internal_resolution) {
+  std::vector<post::resolved_slot> slots;
+  const int32_t count = cam.effect_count();
+  slots.reserve(static_cast<size_t>(count));
+  for (int32_t i = 0; i < count; ++i) {
+    post::resolved_slot slot;
+    slot.state = cam.effect_state(i, nullptr);
+    if (slot.state.enabled && !slot.state.effect.empty()) {
+      asset_ptr a = am.load(slot.state.effect, "PostEffectAsset"_key);
+      if (auto* fx = dynamic_cast<post_effect_asset*>(a.get()))
+        slot.definition = fx->resolved_definition(am);
+      if (slot.definition)
+        slot.state = cam.effect_state(i, slot.definition.get());
+    }
+    slots.push_back(std::move(slot));
+  }
+  post::plan_settings settings;
+  settings.scene_width = scene_w;
+  settings.scene_height = scene_h;
+  settings.viewport_width = view_w;
+  settings.viewport_height = view_h;
+  settings.hdr_requested = cam.hdr();
+  settings.hdr_supported = gpu.supports_target_format(gpu_target_format::RGBA16F);
+  settings.internal_resolution = internal_resolution;
+  settings.tone = cam.tone_mapper();
+  post::post_plan plan = post::plan_post_chain(slots, settings);
+  // Each distinct warning once (a slot waiting for its asset is normal for a
+  // few frames, so only warnings about loaded effects are logged).
+  static std::set<std::string> logged;
+  for (const std::string& warning : plan.warnings) {
+    if (warning.find("not loaded") == std::string::npos && logged.insert(warning).second)
+      log_warning(kLogRendering, "post-processing: " + warning);
+  }
+  if (plan.hdr_fallback && logged.insert("hdr-fallback").second)
+    log_warning(kLogRendering, "post-processing: RGBA16F targets unsupported; HDR falls back to RGBA8");
+  return plan;
+}
+
+} // namespace
+
 void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   auto [width, height] = resolve_viewport_size(node);
 
@@ -3582,13 +3643,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     return;
   }
 
-  // Two G-buffer targets (albedo, normal), no depth attachment
-  // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
-  gpu_target_group gbuffer = gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/2});
-
-  if (gs.event_manager)
-    gs.event_manager->dispatch({"scene_will_render"_key});
-
   vec2 camera_pos = as_vector<vec2>(node["camera_position"_key]);
   float camera_x = camera_pos.x;
   float camera_y = camera_pos.y;
@@ -3598,18 +3652,48 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   const bool game_view = node.get_as<bool>("game_view"_key, false);
   game_camera game_cam;
+  // Render size: the Viewport's, or the active camera's internal resolution
+  // (spec/34_post_processing/DESIGN.md section 3.7).
+  int rw = width;
+  int rh = height;
+  post::post_plan post_plan;
   if (game_view) {
     game_cam = resolve_game_camera(*sc, float(width), float(height));
+    if (game_cam.found && game_cam.component) {
+      const vec2 internal = game_cam.component->internal_resolution();
+      const bool has_internal = internal.x >= 1.0f && internal.y >= 1.0f;
+      if (has_internal) {
+        rw = static_cast<int>(internal.x);
+        rh = static_cast<int>(internal.y);
+        game_cam = resolve_game_camera(*sc, float(rw), float(rh));
+      }
+      if (gs.asset_manager && game_cam.component)
+        post_plan = plan_camera_post(*game_cam.component, *gs.asset_manager, *gpu, rw, rh, width, height, has_internal);
+    }
     if (game_cam.found) {
       camera_x = game_cam.position.x;
       camera_y = game_cam.position.y;
       camera_zoom = game_cam.zoom;
     }
   }
+  if (!post_plan.runs) {
+    rw = width;
+    rh = height;
+  }
+
+  // Two G-buffer targets (albedo, normal), no depth attachment
+  // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
+  gpu_target_group gbuffer = gpu->begin_gpu_pass(gpu_pass_desc{rw, rh, /*color_count=*/2});
+
+  if (gs.event_manager)
+    gs.event_manager->dispatch({"scene_will_render"_key});
 
   // The viewport's base view (reference plane); each layer draws with its
   // own layer_view() of it (spec/25_camera_parallax/DESIGN.md section 5).
-  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(width), float(height)}, {}};
+  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(rw), float(rh)}, {}};
+  // The same view at the Viewport's on-screen size (overlays, picking).
+  const view_2d display_view{
+      {camera_x, camera_y}, camera_zoom * float(height) / float(rh), {float(width), float(height)}, {}};
 
   // World -> screen pixels (view_2d::to_screen()) -> clip space (NDC in [-1,1]), screen Y mapped straight
   // through: NDC y = -1 is the screen's top row. Each backend's vertex
@@ -3632,8 +3716,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.camera_x = camera_x;
   uniforms.camera_y = camera_y;
   uniforms.camera_zoom = camera_zoom;
-  uniforms.viewport_width = float(width);
-  uniforms.viewport_height = float(height);
+  uniforms.viewport_width = float(rw);
+  uniforms.viewport_height = float(rh);
   uniforms.light_count = 0;
   const viewport_debug_view debug_view = (gs.editor_manager && !game_view) ? gs.editor_manager->current_debug_view()
                                                                          : viewport_debug_view::normal;
@@ -3816,7 +3900,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         pipeline = gpu->create_gpu_pipeline(material_geometry_pipeline_desc(shader));
         textures = build_geometry_textures(r, *shader, *mat, s, albedo_tex, normal_tex, white_tex);
         uniform_bytes =
-            pack_geometry_uniforms(*shader, *mat, camera_x, camera_y, float(width), float(height), primary_light);
+            pack_geometry_uniforms(*shader, *mat, camera_x, camera_y, float(rw), float(rh), primary_light);
       }
 
       rect local = mesh->local_cell_rect(cell.cell_index);
@@ -3870,10 +3954,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   gpu->end_gpu_pass();
 
-  gpu_target_group lit_targets =
-      gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1});
+  const gpu_target_format lit_format = post_plan.runs ? post_plan.scene_format : gpu_target_format::RGBA8;
+  gpu_target_group lit_targets = gpu->begin_gpu_pass(gpu_pass_desc{rw, rh, /*color_count=*/1, lit_format});
 
-  gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc());
+  gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc(lit_format));
   ImTextureID albedo_g = gpu->gpu_target_texture(gbuffer, 0);
   ImTextureID normal_g = gpu->gpu_target_texture(gbuffer, 1);
 
@@ -3892,10 +3976,72 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_rendered"_key});
 
-  // Offscreen capture (render_scene_offscreen()): read the lit target back and
-  // skip the window composite and every overlay.
+  // Post-processing chain (spec/34_post_processing/DESIGN.md section 4).
+  gpu_target_group final_group = lit_targets;
+  ImTextureID post_tex{};
+  if (post_plan.runs) {
+    post_frame_inputs in;
+    in.lit = gpu->gpu_target_texture(lit_targets, 0);
+    in.albedo = gpu->gpu_target_texture(gbuffer, 0);
+    in.normal = gpu->gpu_target_texture(gbuffer, 1);
+    in.clears = game_cam.clears;
+    in.background = {game_cam.background.x, game_cam.background.y, game_cam.background.z, game_cam.background.w};
+    in.exposure = game_cam.exposure;
+    in.tint = {game_cam.filter_gamma.x, game_cam.filter_gamma.y, game_cam.filter_gamma.z};
+    in.tone = game_cam.component ? game_cam.component->tone_mapper() : post::tonemapper::None;
+    in.viewport_width = width;
+    in.viewport_height = height;
+    in.upscale_nearest = game_cam.component ? game_cam.component->upscale_nearest() : true;
+    const float ortho = game_cam.component ? game_cam.component->orthographic_size() : 360.0f;
+    in.camera = {camera_x, camera_y, camera_zoom, ortho};
+    if (game_cam.component) {
+      const vec2 range = game_cam.component->distance_range();
+      in.distance_range = {range.x, range.y};
+    }
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const ImVec2 mouse = ImGui::GetMousePos();
+    if (ImGui::IsMousePosValid()) {
+      const float u = (mouse.x - origin.x) / float(width);
+      const float v = (mouse.y - origin.y) / float(height);
+      const float buttons = (ImGui::IsMouseDown(0) ? 1.0f : 0.0f) + (ImGui::IsMouseDown(1) ? 2.0f : 0.0f) +
+          (ImGui::IsMouseDown(2) ? 4.0f : 0.0f);
+      const bool inside = u >= 0.0f && v >= 0.0f && u <= 1.0f && v <= 1.0f;
+      in.pointer = {u, v, buttons, inside ? 1.0f : 0.0f};
+    }
+    for (int32_t li = 0; li < uniforms.light_count; ++li) {
+      const gpu_light_uniform& l = uniforms.lights[li];
+      in.lights.push_back({(l.pos_x - camera_x) * camera_zoom / float(rw) + 0.5f,
+          (l.pos_y - camera_y) * camera_zoom / float(rh) + 0.5f, l.range * camera_zoom / float(rh),
+          static_cast<float>(l.light_type), l.color_r * l.intensity, l.color_g * l.intensity,
+          l.color_b * l.intensity, 0.0f});
+    }
+    in.time_seconds = current_time_seconds();
+    in.frame_index = gpu->frames_presented();
+    auto resolve_post_texture = [&](const std::string& path) -> ImTextureID {
+      auto full = wish::file_service::resolve_or_fetch(
+          path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, image_extensions());
+      return full.empty() ? ImTextureID{} : r.get_or_load_texture(full.string(), s.resource_dir, &s.embedded_crc32s);
+    };
+    // A Viewport node lives as long as its window, so its address keys the
+    // chain state; render_scene_offscreen() builds a transient node per
+    // call, so an offscreen render is keyed by scene and size instead.
+    const uint64_t node_key = g_offscreen
+        ? static_cast<uint64_t>(std::hash<std::string>{}(scene_name)) * 31u + static_cast<uint64_t>(width)
+        : static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&node));
+    const uint64_t state_key = (node_key * 1099511628211ull) ^ game_cam.object_id;
+    post_frame_result post = run_post_chain(*gpu, state_key,
+        game_cam.component ? game_cam.component->history_generation() : 0, post_plan, in, resolve_post_texture);
+    release_idle_post_states(*gpu, in.frame_index);
+    final_group = post.group;
+    post_tex = post.texture;
+    if (gs.event_manager)
+      gs.event_manager->dispatch({"post_processed"_key});
+  }
+
+  // Offscreen capture (render_scene_offscreen()): read the final image back
+  // and skip the window composite and every overlay.
   if (g_offscreen) {
-    g_offscreen->done = gpu->read_gpu_target(lit_targets, 0, *g_offscreen->rgba);
+    g_offscreen->done = gpu->read_gpu_target(final_group, 0, *g_offscreen->rgba);
     return;
   }
 
@@ -3911,6 +4057,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     composite_tex = gpu->gpu_target_texture(gbuffer, 0);
   float gamma = node.get_as<float>("gamma"_key, 1.0f);
   ImVec4 tint_col = game_cam.found ? game_cam.tint : ImVec4(gamma, gamma, gamma, 1.0f);
+  if (post_plan.runs) {
+    // The chain's resolve applied the camera's tint (spec/34 DESIGN 3.4).
+    composite_tex = post_tex;
+    tint_col = ImVec4(1, 1, 1, 1);
+  }
   // Every backend's passes leave the screen's top row at v=0 (see to_clip()
   // above), the same top-to-bottom order ImGui's Image expects -- no UV flip
   // needed here.
@@ -3919,7 +4070,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // Grid + wireframe overlays, drawn on the window draw list right after
   // the composite (see their own doc comments).
-  const view_2d screen_view = on_item(base_view);
+  const view_2d screen_view = on_item(display_view);
   if (!game_view && gs.editor_manager) {
     // Publish what the Scene view shows so an agent can resolve "here"
     // (spec/32_sketch_layer DESIGN 8, get_selection).

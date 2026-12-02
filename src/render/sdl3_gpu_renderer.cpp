@@ -639,7 +639,7 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
   uint64_t key = pipeline_desc_key(desc);
   auto it = pipeline_cache_.find(key);
   if (it != pipeline_cache_.end())
-    return reinterpret_cast<gpu_pipeline_id>(&it->second);
+    return it->second.pipeline ? reinterpret_cast<gpu_pipeline_id>(&it->second) : nullptr;
 
   SDL_GPUShaderCreateInfo vs_info{};
   vs_info.code_size = desc.vertex_shader.bytecode.size();
@@ -704,10 +704,22 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
   pipeline_info.target_info.num_color_targets = static_cast<Uint32>(color_targets.size());
   pipeline_info.target_info.has_depth_stencil_target = false;
 
-  SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(device_, &pipeline_info);
+  SDL_GPUGraphicsPipeline* pipeline = (vertex_shader && fragment_shader)
+      ? SDL_CreateGPUGraphicsPipeline(device_, &pipeline_info)
+      : nullptr;
 
-  SDL_ReleaseGPUShader(device_, vertex_shader);
-  SDL_ReleaseGPUShader(device_, fragment_shader);
+  if (vertex_shader)
+    SDL_ReleaseGPUShader(device_, vertex_shader);
+  if (fragment_shader)
+    SDL_ReleaseGPUShader(device_, fragment_shader);
+
+  // A failed compile (missing or invalid bytecode) returns null so callers
+  // can fall back (spec/34_post_processing/DESIGN.md goal 5); the failure is
+  // cached too, so it is not retried every frame.
+  if (!pipeline) {
+    pipeline_cache_.emplace(key, compiled_pipeline{});
+    return nullptr;
+  }
 
   compiled_pipeline compiled;
   compiled.pipeline = pipeline;
