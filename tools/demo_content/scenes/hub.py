@@ -25,7 +25,7 @@ def build(b: gs.SceneBuilder) -> None:
         b.image(f"Torch{i}", "environment", "torch", x, 150)
         b.anim(f"Flame{i}", "environment", "flame", "burn", x, 118, sort_y=gs.feet_y("environment", "torch", 150) + 1,
                frame_rate=10, emissive=1.0)
-        b.light(f"TorchLight{i}", x, 110, depth=50, color=(1.0, 0.7, 0.35), intensity=1.2, range=160)
+        b.light(f"TorchLight{i}", x, 110, height=60, color=(1.0, 0.7, 0.35), intensity=1.2, range=160)
     b.light("Ambient", 0, 0, kind="Ambient", color=(0.7, 0.75, 0.9), intensity=0.65)
     b.light("Sun", 0, 0, kind="Directional", color=(1.0, 0.95, 0.85), intensity=0.55, elevation=55, rotation=-0.6)
 

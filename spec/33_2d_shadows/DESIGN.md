@@ -264,12 +264,14 @@ the blur fringes it) and a second sprite pass (redraws, can drift out of step).
 ### 3.7 Where a Point light is
 
 A light glows above the floor, so its screen position is not where it stands.
-`light_component` `"floor_pivot"` (object-local offset, default `{0, 0}`) names
+`light_component` `"floor_pivot"` (object-local offset, default `{0, 40}`) names
 the floor point under it. `placement()` yields that point and the height (its
 screen distance below the light, at least 1), and lighting, shadows and the
-front/behind test (3.6) all use those. It supersedes pose depth as a Point
-light's height; depth remains the fallback while the pivot is unset, so older
-scenes are unchanged. The Scene view draws a stem from the light icon to the
+front/behind test (3.6) all use those. Pose depth no longer affects lights
+(it still sorts sprites); scenes saved with only a depth get the default pivot.
+Elsewhere in this document, a Point light's "depth" means this height.
+Directional lights keep `"elevation"`: they have no position, and one 2D offset
+cannot express both their azimuth (the object's rotation) and their angle. The Scene view draws a stem from the light icon to the
 floor point.
 
 ## 4. Data Flow

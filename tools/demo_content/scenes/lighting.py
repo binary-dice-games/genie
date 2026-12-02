@@ -18,17 +18,17 @@ def build(b: gs.SceneBuilder) -> None:
     b.image("Campfire", "environment", "campfire", 0, 40)
     b.anim("Fire", "environment", "bonfire", "burn", 0, 16, frame_rate=10, emissive=1.0,
            sort_y=gs.feet_y("environment", "campfire", 40) + 1)
-    fire = b.light("FireLight", 0, 20, depth=45, color=(1.0, 0.6, 0.25), intensity=2.0, range=240)
+    fire = b.light("FireLight", 0, 20, height=32, color=(1.0, 0.6, 0.25), intensity=2.0, range=240)
     b.set_tags(fire, "light")
     for i, (x, y) in enumerate([(-150, -40), (150, -40), (-150, 130), (150, 130)]):
         b.image(f"Torch{i}", "environment", "torch", x, y)
         b.anim(f"Flame{i}", "environment", "flame", "burn", x, y - 30, frame_rate=10, emissive=1.0,
                sort_y=gs.feet_y("environment", "torch", y) + 1)
-        t = b.light(f"TorchLight{i}", x, y - 32, depth=40, color=(1.0, 0.72, 0.38), intensity=1.3, range=150)
+        t = b.light(f"TorchLight{i}", x, y - 32, height=52, color=(1.0, 0.72, 0.38), intensity=1.3, range=150)
         b.set_tags(t, "light")
     for i, (x, y) in enumerate([(-260, 40), (260, 50), (-60, -150)]):
         b.image(f"Crystal{i}", "environment", "crystal", x, y, emissive=0.6)
-        c = b.light(f"CrystalLight{i}", x, y - 10, depth=35, color=(0.4, 0.85, 1.0), intensity=1.2, range=120)
+        c = b.light(f"CrystalLight{i}", x, y - 10, height=30, color=(0.4, 0.85, 1.0), intensity=1.2, range=120)
         b.set_tags(c, "light")
     b.image("Statue", "environment", "statue", 90, -150)
     # A material shader (demo_tint, loaded by lights.py) tints this statue.

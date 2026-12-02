@@ -29,7 +29,7 @@ def build(b: gs.SceneBuilder) -> None:
     b.component(torch, "AnimatedMeshComponent", image="textures/environment.atlas#flame", animation="burn",
                 frame_rate=10.0, emissive=1.0)
     b.component(torch, "LightComponent", light_type=K("Point"), color=[1.0, 0.7, 0.35], intensity=1.0,
-                range=120.0)
+                range=120.0, floor_pivot=[0.0, 24.0])
     make(torch, "prefabs/torch.prefab")
     # The nested prefab: a house with a torch prefab instance as a child.
     # The house's origin is its feet (atlas pivot, spec/27_sprite_sorting):

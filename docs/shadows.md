@@ -42,8 +42,9 @@ frame.
 glows (the flame) and set **Floor Pivot** to the offset down to the floor under
 it, such as `(0, 40)`. That floor point decides which sprites the light is in
 front of, and the distance is its height. The Scene view draws a stem from the
-light's icon to the floor marker. With the pivot at `(0, 0)` the object's
-position is the floor and its pose **Depth** is the height.
+light's icon to the floor marker. A new light stands 40 units above its floor
+point. An object's pose **Depth** no longer affects lights (it still sorts
+sprites).
 
 **Shadow length follows the light's height.** A Directional light's height is
 its **Elevation** (low sun,

@@ -76,14 +76,12 @@ class light_component : public component {
   }
   /// @brief Cached `get_as<float>("range"_key, 200.0f)`.
   float range() const { return cached_field_or<float>(*this, range_field_, bison::key_t{"range"}, 200.0f); }
-  /// @brief `"floor_pivot"`: object-local offset from the light (where it
-  ///        glows) down to the point of the floor it stands on; {0, 0} = unset.
+  /// @brief `"floor_pivot"` (Point only): object-local offset from the light
+  ///        (where it glows) down to the point of the floor it stands on.
   vec2 floor_pivot() const;
-  /// @brief Resolves floor point and height for an object at @p world. With a
-  ///        `floor_pivot()` the height is the screen distance down to it (at
-  ///        least 1). Without one, the floor is the object's position and the
-  ///        height is @p pose_depth.
-  light_placement placement(const transform2d& world, float pose_depth) const;
+  /// @brief Resolves floor point and height for an object at @p world: the
+  ///        height is the screen distance down to the floor point, at least 1.
+  light_placement placement(const transform2d& world) const;
   /// @brief `"cast_shadows"`: whether this light produces shadows
   ///        (spec/33_2d_shadows/DESIGN.md section 5.1). Ambient lights ignore it.
   bool casts_shadows() const {

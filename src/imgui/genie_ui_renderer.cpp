@@ -1243,7 +1243,7 @@ struct viewport_icon_item {
   ImVec2 center{};
   std::string icon;
   ImU32 tint = IM_COL32_WHITE;
-  /// Point lights with a floor pivot: where that floor point is on screen.
+  /// Point lights: where their floor point is on screen.
   std::optional<ImVec2> floor;
 };
 
@@ -1285,9 +1285,8 @@ std::vector<viewport_icon_item> collect_viewport_icons(context& gs, scene& sc, c
       item.center = to_im(layer_view(base, lyr).to_screen(obj.world_transform().apply(vec2{0.0f, 0.0f})));
       item.icon = cls.icon;
       if (auto* light = dynamic_cast<light_component*>(&comp)) {
-        const vec2 pivot = light->floor_pivot();
-        if (light->light_type() == "Point"_key && (pivot.x != 0.0f || pivot.y != 0.0f))
-          item.floor = to_im(layer_view(base, lyr).to_screen(light->placement(obj.world_transform(), 0.0f).floor));
+        if (light->light_type() == "Point"_key)
+          item.floor = to_im(layer_view(base, lyr).to_screen(light->placement(obj.world_transform()).floor));
       }
       if (!cls.tint_field.empty()) {
         const auto* rgb = comp.findField<std::vector<float>>(key_t{cls.tint_field});
@@ -3689,15 +3688,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       return;
 
     transform2d world = obj.world_transform();
-    auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
-    float depth = pose_comp ? pose_comp->depth() : 0.0f;
     // A Point light is placed by the floor point it stands on and its height
     // above it (spec/33 section 3.7).
-    const light_placement place = light.placement(world, depth);
+    const light_placement place = light.placement(world);
     const vec2 light_pos = light_layer.layer_to_view(place.floor, base_view.camera);
-    float light_height = place.height;
-    if (place.floor.y != world.ty) // measured on screen: scale like the layer
-      light_height = light_pos.y - light_layer.layer_to_view({place.floor.x, world.ty}, base_view.camera).y;
+    // The height is measured on screen, so it scales like its layer.
+    const float light_height = place.height * light_layer.parallax_scale();
 
     auto light_type = light.light_type();
     bool directional = light_type.id == "Directional"_key.id;

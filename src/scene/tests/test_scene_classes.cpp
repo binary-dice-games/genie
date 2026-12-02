@@ -1182,14 +1182,14 @@ TEST(LightComponent, FloorPivotSetsFloorPointAndHeight) {
   genie::transform2d world;
   world.tx = 10.0f;
   world.ty = 20.0f;
-  // Unset: the object's position is the floor and the pose depth the height.
-  auto p = light->placement(world, 35.0f);
-  EXPECT_FLOAT_EQ(p.floor.y, 20.0f);
-  EXPECT_FLOAT_EQ(p.height, 35.0f);
-
-  (*light)["floor_pivot"_key] = std::vector<float>{0.0f, 40.0f};
-  p = light->placement(world, 35.0f);
-  EXPECT_FLOAT_EQ(p.floor.x, 10.0f);
+  // The default: a light 40 units above its floor point.
+  auto p = light->placement(world);
   EXPECT_FLOAT_EQ(p.floor.y, 60.0f);
   EXPECT_FLOAT_EQ(p.height, 40.0f);
+
+  (*light)["floor_pivot"_key] = std::vector<float>{5.0f, 12.0f};
+  p = light->placement(world);
+  EXPECT_FLOAT_EQ(p.floor.x, 15.0f);
+  EXPECT_FLOAT_EQ(p.floor.y, 32.0f);
+  EXPECT_FLOAT_EQ(p.height, 12.0f);
 }

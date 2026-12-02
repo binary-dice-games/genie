@@ -193,6 +193,8 @@ void build_test_scene(genie::context& gs, const std::string& atlas_filter = "lin
     light_color = genie::color3{0.2f, 0.4f, 0.6f};
     (*light)["intensity"_key] = 2.5f;
     (*light)["range"_key] = 123.0f;
+    // Floor point at the object, so position checks are not offset.
+    (*light)["floor_pivot"_key] = std::vector<float>{0.0f, 0.0f};
     obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
 
     return obj;
@@ -1458,9 +1460,7 @@ void enable_test_shadows(genie::context& gs, bool light_casts, bool mesh_casts, 
       "LightComponent"_key, [&](genie::layer&, genie::object& obj, genie::light_component& l) {
         l["cast_shadows"_key] = light_casts;
         l["shadow_softness"_key] = softness;
-        auto* pose = dynamic_cast<genie::pose_component*>(obj.find_component("PoseComponent"_key));
-        ASSERT_NE(pose, nullptr);
-        (*pose)["depth"_key] = light_height;
+        l["floor_pivot"_key] = std::vector<float>{0.0f, light_height};
       });
   sc->for_each_component<genie::mesh_component>(
       "MeshComponent"_key, [&](genie::layer&, genie::object&, genie::mesh_component& m) {
@@ -1595,7 +1595,6 @@ TEST_F(RenderViewportDeferredTest, OnlyTheFourBrightestShadowLightsGetChannels) 
     for (int i = 0; i < 5; ++i) {
       auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
       auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-      (*pose)["depth"_key] = 40.0f;
       obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
       auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
       (*light)["intensity"_key] = 3.0f + float(i);

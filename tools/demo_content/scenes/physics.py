@@ -34,7 +34,7 @@ def build(b: gs.SceneBuilder) -> None:
     b.script(log, ("scripts/demos/bomb.py", {"speed": 50.0, "span": 120.0}, "Shuttle"))
     for i, (x, y) in enumerate([(-200, -190), (200, -190), (-200, 190), (200, 190)]):
         b.anim(f"Flame{i}", "environment", "flame", "burn", x, y, frame_rate=10, emissive=1.0)
-        b.light(f"Light{i}", x, y, depth=50, color=(1.0, 0.7, 0.4), intensity=0.9, range=220)
+        b.light(f"Light{i}", x, y - 50, height=50, color=(1.0, 0.7, 0.4), intensity=0.9, range=220)
     gs.hero(b, 0, 0)
     ctl = b.obj("BombController", 0, 0, 0.5)
     b.script(ctl, ("scripts/demos/bomb.py", {}, "Bombs"))
