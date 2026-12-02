@@ -43,7 +43,7 @@ Out of scope:
 
 Owns `src/packaging/` (new: virtual file system, package reader and
 writer, build pipeline, `package_manager`). Changes `src/assets` (every
-`load_contents()`), `src/scene` (scene file reading, `"packages"` field),
+`load_contents()`), `src/scene` (scene file reading),
 `src/server` (`project`, `genie_context`, `scene_manager`, `prefab_manager`),
 `src/loading/scene_loader`, `src/render` (texture reads), `src/audio`,
 `src/video`, `src/input`, `src/scripting`, `src/toolchains/asset_processor`
@@ -120,14 +120,13 @@ the scene, which itself lives in a package.
 | `scenes` | array of `{path, packages}`: every packed `.scene` and the packages it needs, its own first |
 | `files` | array of `{path, package}`, for error messages and `find_package()` |
 
-### 3.4 Scene `"packages"` field
+### 3.4 Scene package sets are computed, never authored
 
-`scene` gains `"packages"` (string array, persisted, default empty): the
-packages the author says the scene needs, beyond those the build finds
-(section 5.3), e.g. content named only by script code. Edited in the
-Inspector's scene section as a list of names picked from the project's
-declarations. The build stores the union in the catalog; it does not
-rewrite the scene file.
+A scene's packages are determined only by the assets it uses: there is no
+scene field or editor control to list them. The build computes the set
+(section 5.3) and stores it in the catalog; the scene file is unchanged.
+The editor shows the computed set (read-only) in the Inspector's scene
+section after a build, so an author can see why a package is pulled in.
 
 ### 3.5 `vfs` — the virtual file system (C++ only)
 
@@ -245,10 +244,9 @@ the user store) do not go through packages.
    scratch scene (not registered, as thumbnails do), run spec/35's
    dependency discovery, and map each dependency's files to packages. The
    scene's package set is its own package, the packages of its
-   dependencies and its `"packages"` field. Prefabs and the startup
-   package's input maps are walked the same way.
-5. **Validate.** Errors: a dependency in no package, an unknown package in
-   a `"packages"` field, a file claimed twice, a startup scene, input map or
+   dependencies (section 5.3). Prefabs and the startup package's input maps
+   are walked the same way.
+5. **Validate.** Errors: a dependency in no package, a file claimed twice, a startup scene, input map or
    loading scene outside the startup package's closure, a package with no
    files. Warnings: baked files in no package (listed once, with counts by
    directory), packages no scene references.
@@ -289,13 +287,31 @@ cached, keyed by the scene's `(size, mtime)` and the signatures of the
 dependency files it found last time; an unchanged scene skips the scratch
 load. Packages of deleted declarations are deleted from `packages_dir`.
 
-### 5.3 Why computed plus authored scene packages
+### 5.3 Computing a scene's packages
 
-The author cannot be trusted to list every atlas a prefab's material uses,
-and the build can find those; the build cannot see assets named only in
-script strings, so the author lists those packages (or the asset's package
-is the scene's own). The union covers both, and validation catches the
-first kind.
+The set is the scene file's own package plus the package of every file in
+its dependency closure. The closure starts from spec/35's dependency
+discovery (materials, atlases and pages, shaders, tilesets, prefabs and
+their contents, post effects, fonts, sounds, videos, scripts, ...),
+followed transitively. Two sources are added because discovery alone does
+not see them:
+
+1. **Script references.** Every string literal in an attached script (and
+   in the scripts it reaches the same way) that equals a packed file's
+   path, or a `<atlas>#<image>` reference, is a dependency. This covers
+   `genie.scene.instantiate("prefabs/bat.prefab")` and
+   `genie.audio.play("audio/hit.ogg")`. A string literal that equals a
+   packed `.scene` path (`genie.scene.load(...)`) is **not** a dependency:
+   that scene is loaded later and mounts its own packages.
+2. **The startup package's content** (input maps, the loading scene) is
+   always mounted, so it is never added.
+
+A path built at run time (string concatenation) cannot be seen. Such a
+load fails in the player with an error naming the path and the package
+that holds it (from the catalog), and `docs/packages.md` tells authors to
+write asset paths as literals, or to keep such assets in the scene's own
+package or the startup package. Scripts can still `genie.packages.mount()`
+explicitly (section 6.1) for content chosen at run time.
 
 ## 6. Public API contract
 
@@ -400,9 +416,12 @@ declarations go through ordinary file write-back.
   reading loose files after all. Per-library adapters (`ma_vfs`,
   `AVIOContext`, `stbi_load_from_memory`) are standard hooks.
 - **D3. A catalog outside the packages.** A scene's package list must be
-  known before reading the scene, which is inside a package. The scene's
-  `"packages"` field stays the authored source; the catalog is the built,
-  complete answer.
+  known before reading the scene, which is inside a package.
+- **D3a. Scene package sets are computed, not authored.** A hand-written
+  list goes stale the moment someone drags a new material into a scene;
+  the build can see every asset a scene uses (plus literal paths in its
+  scripts), so the author never has to. Paths assembled at run time are the
+  one gap, covered by explicit `genie.packages.mount()`.
 - **D4. One owner package per file.** Overlapping packages would make the
   file served depend on mount order. Shared content is a separate package
   that scenes list.
@@ -470,8 +489,9 @@ declarations go through ordinary file write-back.
 - `package_archive`: stored and deflated reads, seeks, CRC mismatch,
   zip-slip entries rejected, files written by a plain zip tool readable.
 - Build: file assignment with nested declarations, include/exclude,
-  validation errors and warnings, scene package sets (authored plus
-  computed), startup closure.
+  validation errors and warnings, computed scene package sets (through
+  prefabs, materials and atlases, and script string literals; scene paths
+  in scripts excluded), startup closure.
 - Incremental: a second build writes nothing; touching one file rewrites
   only its package, compresses one file and reuses the rest; deleting a
   declaration deletes its package; `clean` recompresses all; a cancelled
