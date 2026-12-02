@@ -1,0 +1,40 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "halftone.post.glsl"
+    }
+  ],
+  "display_name": "Halftone",
+  "category": "Stylize",
+  "stage": "Final",
+  "description": "Comic-print look: rotated dot screens per CMY channel.",
+  "params": [
+    {
+      "name": "dot_size",
+      "component_count": 1,
+      "default_value": [
+        6.0
+      ],
+      "description": "Screen period in pixels.",
+      "min": 2,
+      "max": 32
+    },
+    {
+      "name": "strength",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

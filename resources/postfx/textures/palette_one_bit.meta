@@ -1,0 +1,10 @@
+{
+  "toolchain": "copy",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "file",
+      "path": "palette_one_bit.png"
+    }
+  ]
+}

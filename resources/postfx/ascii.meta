@@ -1,0 +1,42 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "ascii.post.glsl"
+    }
+  ],
+  "display_name": "ASCII",
+  "category": "Stylize",
+  "stage": "Final",
+  "description": "Turns the image into character cells by brightness.",
+  "params": [
+    {
+      "name": "cell_size",
+      "component_count": 1,
+      "default_value": [
+        8.0
+      ],
+      "min": 4,
+      "max": 32
+    },
+    {
+      "name": "color_mode",
+      "component_count": 1,
+      "default_value": [
+        0.0
+      ],
+      "kind": "Enum",
+      "options": [
+        "Green",
+        "Source Colour"
+      ]
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

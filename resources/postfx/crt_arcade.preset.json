@@ -1,0 +1,28 @@
+{
+  "base": "genie:postfx/crt.postfx.json",
+  "display_name": "CRT: Arcade",
+  "description": "A flat arcade monitor: sharp scanlines, aperture grille.",
+  "param_values": {
+    "curvature": [
+      0.03
+    ],
+    "mask_type": [
+      1
+    ],
+    "scanline_strength": [
+      0.5
+    ],
+    "scanlines": [
+      224
+    ],
+    "glow": [
+      0.3
+    ],
+    "flicker": [
+      0.0
+    ],
+    "rolling_band": [
+      0.0
+    ]
+  }
+}

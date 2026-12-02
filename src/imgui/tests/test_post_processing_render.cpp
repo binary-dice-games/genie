@@ -638,3 +638,113 @@ TEST_P(PostProcessingRenderTest, TintedCameraLeavesTheOverlayUntinted) {
 
 INSTANTIATE_TEST_SUITE_P(Backends, PostProcessingRenderTest, ::testing::Values(backend::gl, backend::gpu),
     [](const ::testing::TestParamInfo<backend>& info) { return info.param == backend::gl ? "sdl3_gl" : "sdl3_gpu"; });
+
+// ── Built-in library smoke test (PLAN step 9) ────────────────────────────────
+
+namespace {
+
+/// Every built-in effect and preset (resources/postfx), by manifest name.
+const std::vector<std::string>& builtin_effects() {
+  static const std::vector<std::string> names = {"passthrough", "bloom", "depth_of_field", "tilt_shift",
+      "motion_blur", "camera_motion_blur", "fog", "heat_haze", "outline", "god_rays", "lens_flare", "underwater",
+      "shockwave", "color_grading", "vignette", "film_grain", "chromatic_aberration", "crt", "crt_consumer",
+      "crt_arcade", "crt_mono_green", "crt_mono_amber", "vhs", "old_film", "pixelate", "palette",
+      "four_shade_green", "one_bit", "sixteen_color", "posterize", "halftone", "toon_ink", "sharpen",
+      "night_vision", "thermal", "glitch", "afterimage", "hit_flash", "transition", "letterbox", "ascii",
+      "kuwahara"};
+  return names;
+}
+
+/// Effects whose defaults visibly change the smoke scene.
+bool expected_to_change(const std::string& name) {
+  static const std::vector<std::string> unchanged = {"passthrough", "motion_blur", "camera_motion_blur",
+      "outline", "heat_haze", "hit_flash", "transition", "afterimage", "depth_of_field", "tilt_shift", "sharpen",
+      "lens_flare", "god_rays", "kuwahara", "bloom", "color_grading", "shockwave"};
+  return std::find(unchanged.begin(), unchanged.end(), name) == unchanged.end();
+}
+
+} // namespace
+
+TEST_P(PostProcessingRenderTest, EveryBuiltinEffectRenders) {
+  add_sprite(*gs_);
+  add_label(*gs_, "Text", 10, {1.0f, 0.0f, 0.0f, 1.0f});
+  (*cam_)["orthographic_size"_key] = 16.0f;
+  cam_->add_effect(fx("passthrough"));
+  frame(32);
+  const std::vector<uint8_t> reference = last_;
+  cam_->remove_effect(0);
+  ASSERT_EQ(reference.size(), 32u * 32u * 4u);
+
+  for (const std::string& name : builtin_effects()) {
+    SCOPED_TRACE(name);
+    const std::string path = "genie:postfx/" + name + ".postfx.json";
+    ASSERT_TRUE(wait_loaded(*gs_->asset_manager, path));
+    cam_->add_effect(path);
+    frame(32); // presets resolve their base on first use
+    frame(32);
+    ASSERT_EQ(last_.size(), reference.size());
+    if (expected_to_change(name))
+      EXPECT_NE(last_, reference) << "the effect left the image unchanged";
+    else if (name == "passthrough")
+      EXPECT_EQ(last_, reference);
+    cam_->remove_effect(0);
+  }
+}
+
+// ── Gallery (opt-in) ────────────────────────────────────────────────────────
+//
+// Set GENIE_POST_SCREENSHOT_DIR to render the demo's lighting scene through
+// each built-in effect into that directory (<backend>_<effect>.png), for a
+// visual review or the documentation. Skipped otherwise.
+
+TEST_P(PostProcessingRenderTest, GalleryOfBuiltinEffectsOnTheDemo) {
+  const char* out_dir = std::getenv("GENIE_POST_SCREENSHOT_DIR");
+  if (!out_dir)
+    GTEST_SKIP() << "set GENIE_POST_SCREENSHOT_DIR to render the gallery";
+  std::filesystem::copy(GENIE_DEMO_RESOURCES, gs_->resource_dir,
+      std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing);
+  auto sc = gs_->scene_manager->load("scenes/lighting.scene", "Gallery"_key);
+  ASSERT_NE(sc, nullptr);
+  genie::camera_component* cam = nullptr;
+  sc->for_each_component<genie::camera_component>(
+      "CameraComponent"_key, [&](genie::layer&, genie::object&, genie::camera_component& c) { cam = &c; });
+  if (!cam) {
+    auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+    obj->set_component("PoseComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(
+            dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+    auto c = dynamic::instantiate<genie::camera_component>("genie"_key, "CameraComponent"_key);
+    obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(c)});
+    auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    lyr->add_object("GalleryCamera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    sc->add_layer("GalleryCamera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+    cam = c.get();
+  }
+  (*cam)["hdr"_key] = true;
+  const std::string backend_name = GetParam() == backend::gl ? "sdl3_gl" : "sdl3_gpu";
+  std::vector<std::string> names{"none"};
+  for (const std::string& n : builtin_effects())
+    names.push_back(n);
+  for (const std::string& name : names) {
+    if (name != "none") {
+      const std::string path = "genie:postfx/" + name + ".postfx.json";
+      ASSERT_TRUE(wait_loaded(*gs_->asset_manager, path)) << name;
+      cam->add_effect(path);
+    }
+    std::vector<uint8_t> rgba;
+    genie::offscreen_view view;
+    view.use_scene_camera = true;
+    for (int i = 0; i < 6; ++i) { // assets, feedback and history settle
+      renderer_->begin_frame();
+      ImGui::Begin("gallery");
+      genie::render_scene_offscreen(*renderer_, *gs_, "Gallery", 384, view, rgba);
+      ImGui::End();
+      renderer_->end_frame();
+    }
+    ASSERT_EQ(rgba.size(), 384u * 384u * 4u) << name;
+    const std::string file = (std::filesystem::path(out_dir) / (backend_name + "_" + name + ".png")).string();
+    stbi_write_png(file.c_str(), 384, 384, 4, rgba.data(), 384 * 4);
+    if (name != "none")
+      cam->remove_effect(0);
+  }
+}

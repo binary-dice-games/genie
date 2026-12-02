@@ -1,0 +1,31 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "chromatic_aberration.post.glsl"
+    }
+  ],
+  "display_name": "Chromatic Aberration",
+  "category": "Camera",
+  "stage": "Final",
+  "description": "Splits red and blue radially, growing toward the edges.",
+  "params": [
+    {
+      "name": "strength",
+      "component_count": 1,
+      "default_value": [
+        4.0
+      ],
+      "description": "Split at the corners, in pixels.",
+      "min": 0,
+      "max": 30
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

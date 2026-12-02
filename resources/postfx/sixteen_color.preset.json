@@ -1,0 +1,13 @@
+{
+  "base": "genie:postfx/palette.postfx.json",
+  "display_name": "Palette: 16 Colours",
+  "description": "A bright 16-colour palette.",
+  "param_values": {
+    "colors": [
+      16
+    ],
+    "dither": [
+      0.4
+    ]
+  }
+}

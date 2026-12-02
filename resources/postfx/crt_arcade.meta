@@ -1,0 +1,10 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "preset",
+      "path": "crt_arcade.preset.json"
+    }
+  ]
+}

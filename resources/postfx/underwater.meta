@@ -1,0 +1,59 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "underwater.post.glsl"
+    }
+  ],
+  "display_name": "Underwater",
+  "category": "Atmosphere",
+  "stage": "Scene",
+  "description": "Wobbling image, blue-green tint and moving caustic light, anchored in world space.",
+  "params": [
+    {
+      "name": "wobble",
+      "component_count": 1,
+      "default_value": [
+        2.0
+      ],
+      "description": "Offset in pixels.",
+      "min": 0,
+      "max": 10
+    },
+    {
+      "name": "tint",
+      "component_count": 3,
+      "default_value": [
+        0.45,
+        0.8,
+        0.9
+      ],
+      "kind": "Color"
+    },
+    {
+      "name": "tint_strength",
+      "component_count": 1,
+      "default_value": [
+        0.6
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "caustics",
+      "component_count": 1,
+      "default_value": [
+        0.12
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

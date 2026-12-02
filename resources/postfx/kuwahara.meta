@@ -1,0 +1,31 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "kuwahara.post.glsl"
+    }
+  ],
+  "display_name": "Kuwahara",
+  "category": "Stylize",
+  "stage": "Final",
+  "description": "Painterly smoothing that keeps edges.",
+  "params": [
+    {
+      "name": "radius",
+      "component_count": 1,
+      "default_value": [
+        3.0
+      ],
+      "min": 1,
+      "max": 6,
+      "kind": "Int"
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

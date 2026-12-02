@@ -1,0 +1,90 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "fog.post.glsl"
+    }
+  ],
+  "display_name": "Fog",
+  "category": "Atmosphere",
+  "stage": "Scene",
+  "description": "Colours far layers with fog by camera distance, with a height gradient and drifting noise.",
+  "params": [
+    {
+      "name": "color",
+      "component_count": 3,
+      "default_value": [
+        0.62,
+        0.7,
+        0.8
+      ],
+      "kind": "Color"
+    },
+    {
+      "name": "density",
+      "component_count": 1,
+      "default_value": [
+        0.8
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "start",
+      "component_count": 1,
+      "default_value": [
+        0.2
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "height_fog",
+      "component_count": 1,
+      "default_value": [
+        0.0
+      ],
+      "description": "Extra fog toward the bottom of the screen.",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "noise",
+      "component_count": 1,
+      "default_value": [
+        0.4
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "noise_scale",
+      "component_count": 1,
+      "default_value": [
+        120.0
+      ],
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "name": "drift",
+      "component_count": 1,
+      "default_value": [
+        10.0
+      ],
+      "min": -100,
+      "max": 100
+    }
+  ],
+  "passes": [
+    {
+      "name": "main",
+      "inputs": [
+        "source",
+        "depth"
+      ]
+    }
+  ]
+}

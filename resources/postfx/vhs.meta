@@ -1,0 +1,71 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "vhs.post.glsl"
+    }
+  ],
+  "display_name": "VHS",
+  "category": "Retro",
+  "stage": "Final",
+  "description": "Tape look: tracking noise, chroma bleed, horizontal wobble, a head-switch band and smear.",
+  "feedback": true,
+  "params": [
+    {
+      "name": "tracking_noise",
+      "component_count": 1,
+      "default_value": [
+        0.6
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "chroma_bleed",
+      "component_count": 1,
+      "default_value": [
+        2.0
+      ],
+      "min": 0,
+      "max": 10
+    },
+    {
+      "name": "wobble",
+      "component_count": 1,
+      "default_value": [
+        1.5
+      ],
+      "min": 0,
+      "max": 10
+    },
+    {
+      "name": "head_switch",
+      "component_count": 1,
+      "default_value": [
+        0.6
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "smear",
+      "component_count": 1,
+      "default_value": [
+        0.25
+      ],
+      "min": 0,
+      "max": 0.9
+    }
+  ],
+  "passes": [
+    {
+      "name": "main",
+      "inputs": [
+        "source",
+        "feedback"
+      ]
+    }
+  ]
+}

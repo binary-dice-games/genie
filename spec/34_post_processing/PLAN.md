@@ -180,6 +180,21 @@ project override; `.info` sidecars.
 **Tests.** Every built-in effect bakes; smoke test renders each on both
 backends without errors and differing from its input.
 
+**Status: done.** 35 effects (`tilt_shift` is its own effect, not a
+`depth_of_field` preset) and 8 presets in `resources/postfx`, baked by the
+`genie_builtin_assets` target into `build/builtin_resources/postfx`;
+`genie:` paths resolve through `src/assets/builtin_resources.*` (project
+file at the same relative path wins; `$GENIE_BUILTIN_DIR` /
+`set_builtin_resources_dir()` override the root). Palettes are tiny PNG
+strips copied by the copy toolchain; everything else is procedural (no
+bezel/noise/glyph textures). Deviation: no `.info` sidecars -- the metadata
+manager only scans a project's `assets/`; descriptions live in each
+manifest and step 10's MCP tools list them. `EveryBuiltinEffectRenders`
+checks all 43 on both backends; the opt-in
+`GalleryOfBuiltinEffectsOnTheDemo` (`GENIE_POST_SCREENSHOT_DIR`) renders
+the lighting demo through each for review; defaults of crt (scanline
+count), god_rays, lens_flare, underwater and toon_ink were tuned from it.
+
 ## Step 10 — Editor, MCP, scripting, docs
 
 **Goal.** Section 5.6 and documentation.

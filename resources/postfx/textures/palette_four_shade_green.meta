@@ -1,0 +1,10 @@
+{
+  "toolchain": "copy",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "file",
+      "path": "palette_four_shade_green.png"
+    }
+  ]
+}
