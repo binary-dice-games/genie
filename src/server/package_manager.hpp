@@ -122,6 +122,23 @@ class package_manager : public bison::dynamic {
   ///        frame boundary (`context::begin_scene_frame()`).
   void process_pending();
 
+  // ── Declarations (editor, spec/36 section 6.6) ──────────────────────────
+
+  /// @brief Every package name: the catalog's (packaged) or the project's
+  ///        declarations (loose mode), sorted.
+  std::vector<std::string> package_names() const;
+  /// @brief The project's startup package (empty when none is set).
+  std::string startup_package() const;
+  /// @brief The packages a scene at @p scene_path with links @p linked may
+  ///        use: its own package, the startup package, then @p linked.
+  std::vector<std::string> visible_set_of(const std::string& scene_path, const std::vector<std::string>& linked) const;
+  /// @brief Re-scan the project's declarations and the asset cache (loose
+  ///        mode; after a bake or a new declaration). No-op when packaged.
+  void refresh_declarations();
+  /// @brief The declaration file of @p name, relative to the assets
+  ///        directory (loose mode), or empty.
+  std::string declaration_file(const std::string& name) const;
+
   /// @brief A hint for a missing file: the package that holds it, and
   ///        whether it is mounted. Empty when nothing is known.
   std::string missing_file_hint(const std::string& path) const;
@@ -132,6 +149,9 @@ class package_manager : public bison::dynamic {
     std::filesystem::path packages_dir;
     std::optional<package_catalog> catalog;
     std::optional<package_lookup> lookup; ///< loose mode
+    std::filesystem::path assets_dir;     ///< loose mode
+    std::filesystem::path resources_dir;  ///< loose mode
+    std::string startup_package;
     /// holder -> package -> count
     std::map<std::string, std::map<std::string, int>> holders;
     std::map<std::string, int> counts;

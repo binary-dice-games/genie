@@ -2,6 +2,8 @@
 /// @file asset_window.cpp
 /// @brief Implementation of the AssetWindow form.
 #include "src/editor/asset_window.hpp"
+#include "src/editor/package_commands.hpp"
+#include "src/server/package_manager.hpp"
 #include "src/metadata/asset_info.hpp"
 #include "src/metadata/info_paths.hpp"
 #include "src/metadata/tags.hpp"
@@ -213,11 +215,18 @@ constexpr const char* kAssetWindowLayout = R"({
                            "all": { "type": "MenuItem", "label": "All Assets", "order": 3 } } },
             "btn_explorer": { "type": "Button", "label": "Show in Explorer", "order": 3,
                               "tooltip": "Open the selected asset's source file location in the file explorer" },
-            "crumbs": { "type": "HorizontalLayout", "spacing": 2.0, "order": 4 },
-            "spring": { "type": "Spring", "order": 5 },
+            "packages": { "type": "Combo", "label": "##packages", "items": "Linked Packages\nAll Packages",
+                          "value": 0, "width": 140, "visible": false, "order": 4,
+                          "tooltip": "Linked Packages: files the edited scene may use. All Packages: also files of unlinked packages, dimmed" },
+            "btn_link_package": { "type": "Button", "label": "Link Package", "visible": false, "order": 5,
+                                  "tooltip": "Link the selected file's package to the edited scene" },
+            "btn_create_package": { "type": "Button", "label": "Create Package Here", "visible": false, "order": 6,
+                                    "tooltip": "Declare a package for this folder: writes <name>.package.meta" },
+            "crumbs": { "type": "HorizontalLayout", "spacing": 2.0, "order": 7 },
+            "spring": { "type": "Spring", "order": 8 },
             "size": { "type": "SliderInt", "label": "##size", "min": 40, "max": 128, "value": 64,
-                      "width": 90, "tooltip": "Tile size", "order": 6 },
-            "search": { "type": "InputText", "label": "##search", "hint": "Search", "width": 180, "order": 7 }
+                      "width": 90, "tooltip": "Tile size", "order": 9 },
+            "search": { "type": "InputText", "label": "##search", "hint": "Search", "width": 180, "order": 10 }
           }
         },
         "progress": { "type": "ProgressBar", "label": "", "value": 0.0, "width": -1,
@@ -284,6 +293,20 @@ void asset_window::on_init() {
     btn_explorer_id_ = wish_id_of(e);
     (*e)["icon"_key] = wish_icon("folder_open");
   });
+  tree.with("vbox.toolbar.packages", [&](const auto& e) {
+    packages_combo_id_ = wish_id_of(e);
+    packages_combo_ptr_ = e;
+  });
+  tree.with("vbox.toolbar.btn_link_package", [&](const auto& e) {
+    btn_link_package_id_ = wish_id_of(e);
+    btn_link_package_ptr_ = e;
+    (*e)["icon"_key] = genie_icon("package");
+  });
+  tree.with("vbox.toolbar.btn_create_package", [&](const auto& e) {
+    btn_create_package_id_ = wish_id_of(e);
+    btn_create_package_ptr_ = e;
+    (*e)["icon"_key] = genie_icon("package");
+  });
   tree.with("vbox.progress", [&](const auto& e) { progress_ptr_ = e; });
   tree.with("vbox.toolbar.crumbs", [&](const auto& e) { crumbs_ptr_ = e; });
   tree.with("vbox.toolbar.search", [&](const auto& e) { search_id_ = wish_id_of(e); });
@@ -299,6 +322,14 @@ void asset_window::on_init() {
       auto sess_lock = wish::context_wlock{*sync_ctx_};
       dispatch_scope scope{*sess_lock};
       refresh_from_disk(static_cast<context&>(*sess_lock));
+    });
+    // A link or another edited scene changes which files are listed.
+    scene_changed_sub_ = init_gs.event_manager->subscribe("on_editor_scene_changed"_key, [this](const event&) {
+      auto sess_lock = wish::context_wlock{*sync_ctx_};
+      dispatch_scope scope{*sess_lock};
+      auto& gs = static_cast<context&>(*sess_lock);
+      if (package_signature(gs) != package_signature_)
+        rebuild_view(gs);
     });
   }
 
@@ -738,8 +769,10 @@ bool asset_window::rebuild_running() const {
 asset_window::~asset_window() {
   if (sync_ctx_) {
     auto unsubscribe = [&](const context& gs) {
-      if (gs.event_manager)
+      if (gs.event_manager) {
         gs.event_manager->unsubscribe(thumbnails_sub_);
+        gs.event_manager->unsubscribe(scene_changed_sub_);
+      }
     };
     // Same rule as hierarchy_window's destructor: it may run with the session
     // lock already held (disconnect cleanup).
@@ -786,9 +819,36 @@ void asset_window::rebuild_view(context& gs) {
   caption_targets_.clear();
   tiles_.clear();
 
-  // Every folder: each entry's folder and all of its ancestors.
-  std::set<std::string> folders{""};
+  // ── Packages (spec/36_asset_packages section 6.6): the edited scene's
+  // visible set filters the files; folders holding a declaration show it.
+  package_signature_ = package_signature(gs);
+  const key_t scene = edited_scene(gs);
+  const auto visible = scene_visible_set(gs, scene);
+  const bool filtering = !visible.empty();
+  std::map<std::string, std::string> package_folders; // folder -> package
+  if (gs.package_manager)
+    for (const auto& name : gs.package_manager->package_names()) {
+      const std::string decl = gs.package_manager->declaration_file(name);
+      if (!decl.empty())
+        package_folders[folder_of(decl)] = name;
+    }
+  std::vector<const asset_entry*> shown;
+  std::vector<std::string> shown_package; // parallel to shown
   for (const auto& e : entries_) {
+    std::string package =
+        gs.package_manager ? gs.package_manager->find_package(e.relative_path.substr(0, e.relative_path.find('#')))
+                           : std::string{};
+    const bool linked = package.empty() || std::find(visible.begin(), visible.end(), package) != visible.end();
+    if (filtering && !linked && !all_packages_)
+      continue;
+    shown.push_back(&e);
+    shown_package.push_back(std::move(package));
+  }
+
+  // Every folder: each listed entry's folder and all of its ancestors.
+  std::set<std::string> folders{""};
+  for (const auto* ep : shown) {
+    const auto& e = *ep;
     std::string f = folder_of(e.relative_path);
     while (!f.empty()) {
       folders.insert(f);
@@ -807,7 +867,17 @@ void asset_window::rebuild_view(context& gs) {
   auto is_atlas = [](const std::string& f) {
     return f.size() > 6 && f.compare(f.size() - 6, 6, ".atlas") == 0;
   };
-  auto folder_icon = [&](const std::string& f) { return is_atlas(f) ? genie_icon("atlas") : wish_icon("folder"); };
+  auto folder_icon = [&](const std::string& f) {
+    if (package_folders.count(f))
+      return genie_icon("package");
+    return is_atlas(f) ? genie_icon("atlas") : wish_icon("folder");
+  };
+  // A package folder shows its package name when it differs from the folder.
+  auto folder_label = [&](const std::string& f) {
+    auto it = package_folders.find(f);
+    std::string leaf = leaf_name(f);
+    return it == package_folders.end() || it->second == leaf ? leaf : leaf + " (" + it->second + ")";
+  };
 
   // ── Folder tree (left pane): nested TreeNodes, a click navigates.
   const std::string tree_base = internal_root_key_ + ".vbox.body.folders";
@@ -816,7 +886,7 @@ void asset_window::rebuild_view(context& gs) {
   int32_t ni = 0;
   for (const auto& f : folders) { // std::set order: a parent before its children
     auto node = stamp_widget(gs, "TreeNode"_key, tree_base + ".n" + std::to_string(ni++));
-    (*node)["label"_key] = f.empty() ? std::string{"Assets"} : leaf_name(f);
+    (*node)["label"_key] = f.empty() ? std::string{"Assets"} : folder_label(f);
     (*node)["icon"_key] = f.empty() ? wish_icon("folder_open") : folder_icon(f);
     (*node)["open_on_arrow"_key] = true;
     (*node)["open"_key] = f.empty() || current_folder_ == f || current_folder_.rfind(f + "/", 0) == 0;
@@ -926,12 +996,14 @@ void asset_window::rebuild_view(context& gs) {
       (*thumb)["icon"_key] = folder_icon(f);
       (*thumb)["width"_key] = tile;
       (*thumb)["height"_key] = tile;
-      (*thumb)["tooltip"_key] = f;
+      (*thumb)["tooltip"_key] = package_folders.count(f) ? f + "\nPackage \"" + package_folders[f] + "\"" : f;
       folder_targets_[wish_id_of(thumb)] = f;
-      add_tile(thumb, leaf_name(f), f, tile_path, {});
+      add_tile(thumb, folder_label(f), f, tile_path, {});
     }
   }
-  for (const auto& entry : entries_) {
+  for (size_t si = 0; si < shown.size(); ++si) {
+    const auto& entry = *shown[si];
+    const std::string& package = shown_package[si];
     if (needle.empty() ? folder_of(entry.relative_path) != current_folder_
                        : !matches_search(gs, entry, needle))
       continue;
@@ -959,15 +1031,100 @@ void asset_window::rebuild_view(context& gs) {
       if (!info.tags.empty())
         tip += "\nTags: " + metadata::join_tags(info.tags);
     }
+    const bool unlinked =
+        filtering && !package.empty() && std::find(visible.begin(), visible.end(), package) == visible.end();
+    const bool unpackaged = filtering && package.empty();
+    if (unlinked)
+      tip += "\n\nPackage \"" + package + "\" (not linked to the edited scene; dropping it links it)";
+    else if (unpackaged)
+      tip += "\n\nNot packaged: in no package, so it will not ship";
+    else if (!package.empty())
+      tip += "\n\nPackage \"" + package + "\"";
     (*thumb)["tooltip"_key] = tip;
     if (!entry.drag_class.empty()) {
       (*thumb)["drag_type"_key] = std::string{"GenieAsset"};
       (*thumb)["drag_payload"_key] = entry.drag_class + "|" + entry.relative_path;
     }
+    if (unlinked)
+      (*thumb)["icon_color"_key] = std::string{"#5C6068"};
     add_tile(thumb, entry.filename, entry.relative_path, tile_path, entry.relative_path);
+    if (unlinked || unpackaged) {
+      auto& caption = tiles_.back().caption;
+      (*caption)["text_color"_key] = std::string{unlinked ? "#8A909A" : "#D8A657"};
+      if (unlinked)
+        tiles_.back().caption_text = entry.filename + " [" + package + "]";
+      else
+        tiles_.back().caption_text = entry.filename + " *";
+      (*caption)["text"_key] = ellipsize(tiles_.back().caption_text, caption_chars);
+      if (!tiles_.back().select_path.empty())
+        (*caption)["label"_key] = ellipsize(tiles_.back().caption_text, caption_chars);
+    }
   }
   grid_ptr_["children"_key] = children;
   grid_ptr_->refresh_children_order();
+  update_package_controls(gs);
+}
+
+std::string asset_window::package_signature(context& gs) const {
+  const key_t scene = edited_scene(gs);
+  std::string sig = std::to_string(scene.id);
+  for (const auto& p : scene_visible_set(gs, scene))
+    sig += "|" + p;
+  return sig;
+}
+
+void asset_window::update_package_controls(context& gs) {
+  const key_t scene = edited_scene(gs);
+  const bool filtering = !scene_visible_set(gs, scene).empty();
+  if (packages_combo_ptr_) {
+    (*packages_combo_ptr_)["visible"_key] = filtering;
+    (*packages_combo_ptr_)["value"_key] = all_packages_ ? 1 : 0;
+  }
+  link_package_ = selected_path_.empty() ? std::string{} : unlinked_package_of(gs, scene, selected_path_);
+  if (btn_link_package_ptr_) {
+    (*btn_link_package_ptr_)["visible"_key] = !link_package_.empty();
+    (*btn_link_package_ptr_)["label"_key] = "Link \"" + link_package_ + "\"";
+  }
+  // Create Package Here: a source folder with no declaration of its own.
+  bool can_create = false;
+  if (btn_create_package_ptr_ && gs.package_manager && !gs.package_manager->packaged() && gs.asset_manager &&
+      !gs.asset_manager->source_dir().empty() && !current_folder_.empty() &&
+      current_folder_.find(".atlas") == std::string::npos) {
+    std::error_code ec;
+    can_create = std::filesystem::is_directory(gs.asset_manager->source_dir() / current_folder_, ec);
+    for (const auto& name : gs.package_manager->package_names())
+      if (folder_of(gs.package_manager->declaration_file(name)) == current_folder_)
+        can_create = false;
+  }
+  if (btn_create_package_ptr_)
+    (*btn_create_package_ptr_)["visible"_key] = can_create;
+}
+
+void asset_window::create_package_here(context& gs) {
+  if (!gs.package_manager || !gs.asset_manager || current_folder_.empty())
+    return;
+  // The folder's name, made a valid package name; numbered when taken.
+  std::string base = current_folder_.substr(current_folder_.rfind('/') + 1);
+  for (auto& ch : base)
+    if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-' || ch == '.'))
+      ch = '_';
+  if (base.empty() || base[0] == '.')
+    base = "package" + base;
+  const auto names = gs.package_manager->package_names();
+  std::string name = base;
+  for (int n = 2; std::find(names.begin(), names.end(), name) != names.end(); ++n)
+    name = base + std::to_string(n);
+  const auto file = gs.asset_manager->source_dir() / current_folder_ / (name + ".package.meta");
+  std::ofstream out(file, std::ios::binary);
+  out << "{}\n";
+  out.close();
+  if (!out) {
+    log_warning(kLogEditor, "cannot write " + file.generic_string());
+    return;
+  }
+  log_info(kLogEditor, "created package \"" + name + "\": " + file.generic_string());
+  gs.package_manager->refresh_declarations();
+  rebuild_view(gs);
 }
 
 metadata::asset_info asset_window::asset_info_for(context& gs, const std::string& relative_path) const {
@@ -1019,48 +1176,66 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
   // local disk rescan) never needs to publish/drain a channel -- no
   // dispatch() call after the lock releases, unlike hierarchy_window/
   // inspector_window.
-  auto sess = wish::context_wlock{*sync_ctx_};
-  dispatch_scope scope{*sess};
-  auto& gs = static_cast<context&>(*sess);
+  event_manager_ptr linked_em; // set when Link Package edited the scene
+  {
+    auto sess = wish::context_wlock{*sync_ctx_};
+    dispatch_scope scope{*sess};
+    auto& gs = static_cast<context&>(*sess);
 
-  if (widget_id == window_id_ && event_name == "closed"_key) {
-    remove_internal_objects();
-    return;
+    if (widget_id == window_id_ && event_name == "closed"_key) {
+      remove_internal_objects();
+      return;
+    }
+    if (widget_id == packages_combo_id_ && event_name == "changed"_key) {
+      all_packages_ = payload.get_as<int32_t>("value"_key, 0) == 1;
+      rebuild_view(gs);
+    } else if (widget_id == btn_link_package_id_ && event_name == "clicked"_key) {
+      const key_t scene = edited_scene(gs);
+      if (!link_package_.empty() && gs.editor_manager && scene.id != 0U &&
+          gs.editor_manager->execute(gs, set_scene_packages_command::link(gs, scene, link_package_)))
+        linked_em = gs.event_manager;
+      rebuild_view(gs);
+    } else if (widget_id == btn_create_package_id_ && event_name == "clicked"_key) {
+      create_package_here(gs);
+    } else if (widget_id == btn_refresh_id_ && event_name == "clicked"_key) {
+      refresh_from_disk(gs);
+    } else if (widget_id == btn_explorer_id_ && event_name == "clicked"_key) {
+      show_in_explorer(gs);
+    } else if (widget_id == btn_new_material_id_ && event_name == "clicked"_key) {
+      create_material(gs);
+    } else if (auto sc = rebuild_items_.find(widget_id); sc != rebuild_items_.end() && event_name == "clicked"_key) {
+      rebuild(gs, sc->second);
+    } else if (auto cap = caption_targets_.find(widget_id);
+               cap != caption_targets_.end() && event_name == "changed"_key) {
+      selected_path_ = cap->second;
+      for (auto& t : tiles_)
+        if (!t.select_path.empty())
+          (*t.caption)["selected"_key] = t.select_path == selected_path_;
+      for (const auto& e : entries_)
+        if (e.relative_path == selected_path_ && gs.editor_manager)
+          gs.editor_manager->select_asset(e.drag_class, e.relative_path);
+      update_package_controls(gs);
+    } else if (auto it = asset_targets_.find(widget_id);
+               it != asset_targets_.end() && event_name == "clicked"_key) {
+      if (gs.editor_manager)
+        gs.editor_manager->select_asset(it->second.first, it->second.second);
+    } else if (auto it = folder_targets_.find(widget_id); it != folder_targets_.end() && event_name == "dropped"_key) {
+      create_prefab_from_drop(gs, it->second, payload);
+    } else if (auto it = folder_targets_.find(widget_id); it != folder_targets_.end() && event_name == "clicked"_key) {
+      current_folder_ = it->second;
+      filter_.clear();
+      rebuild_view(gs);
+    } else if (widget_id == search_id_ && event_name == "changed"_key) {
+      filter_ = payload.get_as<std::string>("value"_key, std::string{});
+      rebuild_view(gs);
+    } else if (widget_id == size_id_ && event_name == "changed"_key) {
+      tile_size_ = payload.get_as<int32_t>("value"_key, tile_size_);
+      resize_tiles();
+    }
   }
-  if (widget_id == btn_refresh_id_ && event_name == "clicked"_key) {
-    refresh_from_disk(gs);
-  } else if (widget_id == btn_explorer_id_ && event_name == "clicked"_key) {
-    show_in_explorer(gs);
-  } else if (widget_id == btn_new_material_id_ && event_name == "clicked"_key) {
-    create_material(gs);
-  } else if (auto sc = rebuild_items_.find(widget_id); sc != rebuild_items_.end() && event_name == "clicked"_key) {
-    rebuild(gs, sc->second);
-  } else if (auto cap = caption_targets_.find(widget_id);
-             cap != caption_targets_.end() && event_name == "changed"_key) {
-    selected_path_ = cap->second;
-    for (auto& t : tiles_)
-      if (!t.select_path.empty())
-        (*t.caption)["selected"_key] = t.select_path == selected_path_;
-    for (const auto& e : entries_)
-      if (e.relative_path == selected_path_ && gs.editor_manager)
-        gs.editor_manager->select_asset(e.drag_class, e.relative_path);
-  } else if (auto it = asset_targets_.find(widget_id);
-             it != asset_targets_.end() && event_name == "clicked"_key) {
-    if (gs.editor_manager)
-      gs.editor_manager->select_asset(it->second.first, it->second.second);
-  } else if (auto it = folder_targets_.find(widget_id); it != folder_targets_.end() && event_name == "dropped"_key) {
-    create_prefab_from_drop(gs, it->second, payload);
-  } else if (auto it = folder_targets_.find(widget_id); it != folder_targets_.end() && event_name == "clicked"_key) {
-    current_folder_ = it->second;
-    filter_.clear();
-    rebuild_view(gs);
-  } else if (widget_id == search_id_ && event_name == "changed"_key) {
-    filter_ = payload.get_as<std::string>("value"_key, std::string{});
-    rebuild_view(gs);
-  } else if (widget_id == size_id_ && event_name == "changed"_key) {
-    tile_size_ = payload.get_as<int32_t>("value"_key, tile_size_);
-    resize_tiles();
-  }
+  // Lock released: let the Inspector and Hierarchy see the new link.
+  if (linked_em)
+    linked_em->dispatch({"on_editor_scene_changed"_key});
 }
 
 void asset_window::create_prefab_from_drop(context& gs, const std::string& folder, const dynamic& payload) {

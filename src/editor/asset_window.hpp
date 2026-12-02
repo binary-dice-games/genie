@@ -145,6 +145,17 @@ class asset_window : public wish::form {
   void resize_tiles();
   /// @brief The asset's `.info` record (empty when it has none, spec/31).
   metadata::asset_info asset_info_for(context& gs, const std::string& relative_path) const;
+  // ── Packages (spec/36_asset_packages section 6.6) ─────────────────────────
+  /// @brief Edited scene and its visible set, as one string: the view is
+  ///        rebuilt when it changes (a link, another scene).
+  std::string package_signature(context& gs) const;
+  /// @brief Shows or hides the Packages dropdown, Link Package and Create
+  ///        Package Here for the current folder and selection.
+  void update_package_controls(context& gs);
+  /// @brief Writes `<folder>/<name>.package.meta` into the source directory
+  ///        for the current folder and rescans the declarations.
+  void create_package_here(context& gs);
+
   /// @brief Whether @p entry matches the lower-case search @p needle by file
   ///        name, description or tag.
   bool matches_search(context& gs, const asset_entry& entry, const std::string& needle) const;
@@ -195,6 +206,21 @@ class asset_window : public wish::form {
   /// "Show in Explorer" toolbar button.
   bison::key_t btn_explorer_id_;
   static inline std::atomic<bool> reveal_enabled_{true};
+  /// Packages: "Linked Packages" / "All Packages" dropdown, buttons.
+  bison::key_t packages_combo_id_;
+  bison::key_t btn_link_package_id_;
+  bison::key_t btn_create_package_id_;
+  wish::ui_element_ptr packages_combo_ptr_;
+  wish::ui_element_ptr btn_link_package_ptr_;
+  wish::ui_element_ptr btn_create_package_ptr_;
+  /// Show files of unlinked packages too (dimmed).
+  bool all_packages_ = false;
+  /// Package the Link Package button links (the selected file's).
+  std::string link_package_;
+  /// package_signature() at the last rebuild_view().
+  std::string package_signature_;
+  /// "on_editor_scene_changed": rebuilds when package_signature() changed.
+  subscription_id scene_changed_sub_{0};
   /// "Rebuild" menu entries -> scope.
   std::unordered_map<bison::key_t, rebuild_scope, bison::key_t, bison::key_t> rebuild_items_;
 

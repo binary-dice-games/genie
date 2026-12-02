@@ -329,6 +329,15 @@ bool editor_manager::jump_to(context& ctx, size_t target_position, uint64_t expe
   return true;
 }
 
+std::string editor_manager::scene_path(key_t scene) const {
+  auto lp = save_points_.rlock();
+  const save_point* newest = nullptr;
+  for (const auto& p : *lp)
+    if (p.scene == scene && (!newest || p.time >= newest->time))
+      newest = &p;
+  return newest ? newest->path : std::string{};
+}
+
 void editor_manager::mark_saved(key_t scene, std::string path, bool opened) {
   const size_t position = undo_depth();
   const auto now = std::chrono::system_clock::now();

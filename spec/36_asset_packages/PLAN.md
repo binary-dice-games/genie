@@ -281,6 +281,21 @@ visible set (widget tree via automation); dropping an unlinked asset links
 and undoes as one step; Create Package Here writes a declaration; a
 screenshot of the panel in both views.
 
+**Status: done, with simplifications.** `set_scene_packages_command` and
+`objects_using_package()` live in `src/editor/package_commands.*`; the
+Inspector's scene section has the package rows, the **Link Package...**
+combo and an inline "Unlink anyway" confirmation. The Assets panel filters
+by the edited scene's visible set (`edited_scene()`: the editor's active
+scene), marks files in no package with `*` and a tooltip, and has the
+**Linked Packages / All Packages** dropdown. Deviations: wish has no
+per-tile context menu here, so **Link Package** is a toolbar button for
+the selected file and **Create Package Here** a toolbar button for the
+current folder; dropping an unlinked asset links its package without a
+prompt (logged, one undo step, `drop_link_scope`) on the Inspector and the
+Hierarchy; **Package Settings**, filtered Inspector pickers and the
+prefab-mode visible set are not done. The screenshot moves to step 13,
+once the demo declares packages.
+
 ## Step 10 — Play-mode visible-set enforcement
 
 **Goal.** Play mode rehearses the player's package boundaries (DESIGN

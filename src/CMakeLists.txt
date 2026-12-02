@@ -307,6 +307,8 @@ add_library(genie_core STATIC
   editor/asset_settings_commands.hpp
   editor/asset_settings_commands.cpp
   editor/layer_commands.hpp
+  editor/package_commands.hpp
+  editor/package_commands.cpp
   editor/layer_commands.cpp
   editor/sketch_commands.hpp
   editor/sketch_commands.cpp

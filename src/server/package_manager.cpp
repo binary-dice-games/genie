@@ -7,6 +7,7 @@
 
 #include "src/logging/genie_log.hpp"
 #include "src/packaging/package_archive.hpp"
+#include "src/packaging/package_links.hpp"
 #include "src/scripting/script_attributes.hpp"
 
 #include <nlohmann/json.hpp>
@@ -30,7 +31,11 @@ void package_manager::configure(const project& p) {
   if (!p.packaged) {
     package_lookup lookup;
     lookup.refresh(p.assets_dir, p.resources_dir);
-    state_.wlock()->lookup = std::move(lookup);
+    auto s = state_.wlock();
+    s->lookup = std::move(lookup);
+    s->assets_dir = p.assets_dir;
+    s->resources_dir = p.resources_dir;
+    s->startup_package = p.startup_package;
     return;
   }
   auto catalog = package_catalog::read(p.catalog_file());
@@ -40,6 +45,7 @@ void package_manager::configure(const project& p) {
     auto s = state_.wlock();
     s->packaged = true;
     s->packages_dir = p.packages_dir;
+    s->startup_package = catalog.startup_package;
     s->catalog = std::move(catalog);
   }
   const std::string startup = state_.rlock()->catalog->startup_package;
@@ -241,6 +247,52 @@ void package_manager::process_pending() {
       log_info(kLogAssets, "unmounted package \"" + name + "\"");
   }
   s->pending.clear();
+}
+
+std::vector<std::string> package_manager::package_names() const {
+  auto s = state_.rlock();
+  std::vector<std::string> out;
+  if (s->catalog)
+    for (const auto& p : s->catalog->packages)
+      out.push_back(p.name);
+  if (s->lookup)
+    for (const auto& d : s->lookup->declarations())
+      out.push_back(d.name);
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+std::string package_manager::startup_package() const {
+  return state_.rlock()->startup_package;
+}
+
+std::vector<std::string> package_manager::visible_set_of(
+    const std::string& scene_path, const std::vector<std::string>& linked) const {
+  return visible_set(find_package(scene_path), startup_package(), linked);
+}
+
+void package_manager::refresh_declarations() {
+  std::filesystem::path assets, resources;
+  {
+    auto s = state_.rlock();
+    if (s->packaged || !s->lookup)
+      return;
+    assets = s->assets_dir;
+    resources = s->resources_dir;
+  }
+  package_lookup lookup;
+  lookup.refresh(assets, resources);
+  state_.wlock()->lookup = std::move(lookup);
+}
+
+std::string package_manager::declaration_file(const std::string& name) const {
+  auto s = state_.rlock();
+  if (!s->lookup)
+    return {};
+  const auto* d = s->lookup->declaration(name);
+  if (!d)
+    return {};
+  return d->dir.empty() ? d->name + kPackageMetaSuffix : d->dir + "/" + d->name + kPackageMetaSuffix;
 }
 
 std::string package_manager::missing_file_hint(const std::string& path) const {
