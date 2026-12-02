@@ -394,6 +394,8 @@ add_library(genie_core STATIC
   render/deferred_renderer.hpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
+  imgui/shadow_pass.hpp
+  imgui/shadow_pass.cpp
   imgui/post_processing.hpp
   imgui/post_processing.cpp
   imgui/thumbnail_generator.hpp
@@ -489,14 +491,30 @@ if(GENIE_ENABLE_SDL3_GPU)
   genie_compile_shader_to_header(
     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.frag.glsl fragment
     lighting_frag_spv_bytes ${genie_shader_gen_dir}/lighting_frag_spv.h)
+  # Shadow pass (spec/33_2d_shadows/DESIGN.md).
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_stamp.vert.glsl vertex
+    shadow_stamp_vert_spv_bytes ${genie_shader_gen_dir}/shadow_stamp_vert_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_stamp_ground.frag.glsl fragment
+    shadow_stamp_ground_frag_spv_bytes ${genie_shader_gen_dir}/shadow_stamp_ground_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_stamp_receive.frag.glsl fragment
+    shadow_stamp_receive_frag_spv_bytes ${genie_shader_gen_dir}/shadow_stamp_receive_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_erase.frag.glsl fragment
+    shadow_erase_frag_spv_bytes ${genie_shader_gen_dir}/shadow_erase_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_blur.frag.glsl fragment
+    shadow_blur_frag_spv_bytes ${genie_shader_gen_dir}/shadow_blur_frag_spv.h)
   genie_compile_shader_to_header(
     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/text.frag.glsl fragment
     text_frag_spv_bytes ${genie_shader_gen_dir}/text_frag_spv.h)
   genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/aux.vert.glsl vertex
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/aux_pass.vert.glsl vertex
     aux_vert_spv_bytes ${genie_shader_gen_dir}/aux_vert_spv.h)
   genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/aux.frag.glsl fragment
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/aux_pass.frag.glsl fragment
     aux_frag_spv_bytes ${genie_shader_gen_dir}/aux_frag_spv.h)
   genie_compile_shader_to_header(
     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_compose.frag.glsl fragment
@@ -530,6 +548,11 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${genie_shader_gen_dir}/geometry_frag_spv.h
     ${genie_shader_gen_dir}/lighting_vert_spv.h
     ${genie_shader_gen_dir}/lighting_frag_spv.h
+    ${genie_shader_gen_dir}/shadow_stamp_vert_spv.h
+    ${genie_shader_gen_dir}/shadow_stamp_ground_frag_spv.h
+    ${genie_shader_gen_dir}/shadow_stamp_receive_frag_spv.h
+    ${genie_shader_gen_dir}/shadow_erase_frag_spv.h
+    ${genie_shader_gen_dir}/shadow_blur_frag_spv.h
     ${genie_shader_gen_dir}/text_frag_spv.h
     ${genie_shader_gen_dir}/aux_vert_spv.h
     ${genie_shader_gen_dir}/aux_frag_spv.h

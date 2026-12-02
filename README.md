@@ -398,6 +398,15 @@ also gains Create > Layer, layer drag-reorder/rename/delete and an editable
 scene root. See [docs/sketch.md](docs/sketch.md) and
 [spec/32_sketch_layer/DESIGN.md](spec/32_sketch_layer/DESIGN.md).
 
+Iteration 38 adds **2D shadows**: a light's `cast_shadows` makes every sprite
+with `cast_shadows` throw its silhouette away from it, longer under a low light
+(a Point light's pose depth, a Directional light's `elevation`) and shorter
+under a high one; shadows fall on other sprites at their own height (up a wall,
+across a character), opt out per sprite with `receive_shadows`, and are soft
+(`shadow_softness`) or hard. The "Lighting Only" view shows them. See
+[docs/shadows.md](docs/shadows.md) and
+[spec/33_2d_shadows/DESIGN.md](spec/33_2d_shadows/DESIGN.md).
+
 Design and plan documents live in [spec/](spec/INDEX.md), one folder per
 project: [spec/01_core_architecture/DESIGN.md](spec/01_core_architecture/DESIGN.md)
 for the overall architecture, then one folder per subsystem.
@@ -470,6 +479,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/prefabs.md](docs/prefabs.md) | Prefabs: linked, overridable object templates (editor, scripts, RMI, MCP, file format). |
 | [docs/agent_metadata.md](docs/agent_metadata.md) | Agent metadata: Agent Info component, `.info` sidecars, tags, search, protecting objects from agents. |
 | [docs/sketch.md](docs/sketch.md) | Sketch layers: drawing tools, symbols, cells, several sketches, what the agent can read. |
+| [docs/shadows.md](docs/shadows.md) | 2D shadows: lights and sprites that cast/receive, light height and shadow length, softness, limits, settings. |
 | [docs/post_processing.md](docs/post_processing.md) | Camera post-processing: effect slots, the built-in library, writing effects, HUD layers. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |

@@ -32,6 +32,7 @@ struct captured_geometry_vertex {
   float u, v;
   float emissive;
   float r, g, b, a; ///< Tint: material/animated-mesh colour or particle colour.
+  float height, upright; ///< Upright sprites: height above the base, 1.
 };
 
 /// @brief Captures every `begin_gpu_pass()`/`draw_gpu()` call instead of

@@ -112,7 +112,7 @@ constexpr const char* kSeparator = "\"type\":\"Separator\"";
 const std::vector<std::string>& debug_view_names() {
   static const std::vector<std::string> names{
       "Lit", "Wireframe", "Albedo (Color Buffer)", "Normals (Normal Buffer)",
-      "Lighting Only"};
+      "Lighting Only", "Shadow Buffer"};
   return names;
 }
 

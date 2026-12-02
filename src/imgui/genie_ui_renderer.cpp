@@ -3,7 +3,9 @@
 /// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's
 ///        "Deferred pipeline" section).
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/config/config.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
+#include "src/imgui/shadow_pass.hpp"
 #include "src/imgui/post_processing.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
@@ -1239,6 +1241,8 @@ struct viewport_icon_item {
   ImVec2 center{};
   std::string icon;
   ImU32 tint = IM_COL32_WHITE;
+  /// Point lights: where their floor point is on screen.
+  std::optional<ImVec2> floor;
 };
 
 /// A registered component class that has a `ViewportIcon`.
@@ -1278,6 +1282,10 @@ std::vector<viewport_icon_item> collect_viewport_icons(context& gs, scene& sc, c
       item.obj = &obj;
       item.center = to_im(layer_view(base, lyr).to_screen(obj.world_transform().apply(vec2{0.0f, 0.0f})));
       item.icon = cls.icon;
+      if (auto* light = dynamic_cast<light_component*>(&comp)) {
+        if (light->light_type() == "Point"_key)
+          item.floor = to_im(layer_view(base, lyr).to_screen(light->placement(obj.world_transform()).floor));
+      }
       if (!cls.tint_field.empty()) {
         const auto* rgb = comp.findField<std::vector<float>>(key_t{cls.tint_field});
         if (rgb && rgb->size() >= 3)
@@ -1304,6 +1312,15 @@ void render_viewport_icons(wish::imgui_renderer& r, const wish::context& s, cons
   dl->PushClipRect(to_im(view.origin), to_im(view.origin + view.size), true);
   const float half = kViewportIconSize * 0.5f;
   for (const auto& item : items) {
+    // A light's height: a stem from the icon down to a marker on its floor.
+    if (item.floor) {
+      const ImVec2 f = *item.floor;
+      const ImU32 outline = IM_COL32(20, 22, 28, 200);
+      dl->AddLine(item.center, f, outline, 3.0f);
+      dl->AddLine(item.center, f, item.tint, 1.0f);
+      dl->AddEllipseFilled(f, ImVec2(8.0f, 4.0f), outline);
+      dl->AddEllipse(f, ImVec2(8.0f, 4.0f), item.tint, 0.0f, 0, 1.5f);
+    }
     ImTextureID tex_id{};
     try {
       auto asset = gs.asset_manager->load(item.icon, "TextureAsset"_key);
@@ -2807,8 +2824,12 @@ struct geometry_vertex {
   float u, v;
   float emissive; // 0 = lit, 1 = unlit albedo (geometry pass writes normal.a = 1 - emissive)
   float r, g, b, a;
+  // Upright sprites only (zero for tiles, particles and flat decals): height
+  // above the sprite's base in reference-plane units, and the upright flag.
+  float height = 0.0f;
+  float upright = 0.0f;
 };
-static_assert(sizeof(geometry_vertex) == 9 * sizeof(float), "mirrors the vertex layout in the geometry shaders");
+static_assert(sizeof(geometry_vertex) == 11 * sizeof(float), "mirrors the vertex layout in the geometry shaders");
 
 // Deferred lighting pass vertex: a hardcoded full-screen quad needs only
 // clip-space position and uv, no per-object data.
@@ -2854,7 +2875,7 @@ constexpr size_t kMaxQuadsPerBatch = 16000;
 // geometry walk appends also gets aux vertices, kept in runs parallel to the
 // geometry runs so the aux pass re-submits the same quads in the same order.
 
-/// One aux-pass vertex (aux.vert.glsl's layout).
+/// One aux-pass vertex (aux_pass.vert.glsl's layout).
 struct aux_vertex {
   float x, y;        ///< clip position (as the geometry vertex)
   float u, v, alpha; ///< atlas uv and tint alpha (coverage)
@@ -3223,7 +3244,7 @@ static_assert(sizeof(gpu_light_uniform) == 64, "keep gpu_light_uniform a whole n
 struct gpu_lighting_uniforms {
   float camera_x, camera_y, camera_zoom, _pad0;
   float viewport_width, viewport_height;
-  float debug_view; ///< 1: output the decoded normals ("Normal Buffer"); 2: lighting only (white albedo).
+  float debug_view; ///< 1: output the decoded normals ("Normal Buffer"); 2: lighting only (white albedo); 3: the shadow mask.
   float _pad2;
   int32_t light_count;
   int32_t _pad2b[3];
@@ -3251,10 +3272,11 @@ gpu_pipeline_desc geometry_pipeline_desc() {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, x))},
       {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(geometry_vertex, u))},
       {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(geometry_vertex, r))},
+      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, height))},
   };
   desc.vertex_stride = sizeof(geometry_vertex);
-  desc.color_target_count = 2; // albedo, normal (spec/28 section 3.2)
-  // Coverage blend on both targets (spec/28 section 3.3): translucent texels
+  desc.color_target_count = 3; // albedo, normal, facing (spec/28 3.2, spec/33 3.6)
+  // Coverage blend on every target (spec/28 section 3.3): translucent texels
   // and particles blend over what is already drawn, since there is no
   // depth test.
   desc.blend_enabled = true;
@@ -3334,8 +3356,10 @@ gpu_pipeline_desc material_geometry_pipeline_desc(shader_asset* shader) {
   if (!shader)
     return desc;
 #ifdef GENIE_SDL3_GPU_ENABLED
-  if (!shader->fragment_spv().empty())
+  if (!shader->fragment_spv().empty()) {
     desc.fragment_shader.bytecode = shader->fragment_spv();
+    desc.written_color_targets = 2; // material shaders write albedo and normal only
+  }
 #endif
   // 2 fixed (albedo/normal, bindings 0-1) + this shader's own declared
   // additional textures (bindings 2+) -- see build_geometry_textures()/
@@ -3462,7 +3486,7 @@ gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format = gpu_target_f
   desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingFragSrc);
 #endif
-  desc.fragment_shader.sampler_count = 2; // albedo, normal G-buffers
+  desc.fragment_shader.sampler_count = 4; // albedo, normal, shadow mask, facing
   desc.fragment_shader.uniform_buffer_size = sizeof(gpu_lighting_uniforms);
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, x))},
@@ -3473,7 +3497,7 @@ gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format = gpu_target_f
   return desc;
 }
 
-/// @brief The post-processing aux pass (aux.vert/frag.glsl): two blended
+/// @brief The post-processing aux pass (aux_pass.vert/frag.glsl): two blended
 ///        targets, motion/depth and mask (spec/34 DESIGN 3.5).
 gpu_pipeline_desc aux_pipeline_desc() {
   gpu_pipeline_desc desc;
@@ -3887,9 +3911,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   const uint64_t post_state_key = (node_key * 1099511628211ull) ^ game_cam.object_id;
   const uint64_t post_generation = game_cam.component ? game_cam.component->history_generation() : 0;
 
-  // Two G-buffer targets (albedo, normal), no depth attachment
+  // Three G-buffer targets (albedo, normal, facing), no depth attachment
   // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
-  gpu_target_group gbuffer = gpu->begin_gpu_pass(gpu_pass_desc{rw, rh, /*color_count=*/2});
+  gpu_target_group gbuffer = gpu->begin_gpu_pass(gpu_pass_desc{rw, rh, /*color_count=*/3});
 
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_will_render"_key});
@@ -3929,7 +3953,19 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
                                                                          : viewport_debug_view::normal;
   uniforms.debug_view = debug_view == viewport_debug_view::normal_buffer ? 1.0f
                         : debug_view == viewport_debug_view::lighting    ? 2.0f
+                        : debug_view == viewport_debug_view::shadow_buffer ? 3.0f
                                                                          : 0.0f;
+
+  const shadow_quality shadow_quality_setting =
+      parse_shadow_quality(genie::config::get_as<std::string>("render.shadow_quality", "soft"));
+  struct shadow_candidate {
+    int uniform_index = 0;
+    bool directional = false;
+    float score = 0, height = 0, elevation = 0, max_length = 0, range = 0, strength = 1, softness = 0;
+    uint64_t id = 0;
+    vec2 world_pos{}, travel{};
+  };
+  std::vector<shadow_candidate> shadow_candidates;
 
   // Lights are projected into the reference plane with their own layer's
   // view (position and range), so the lighting shader's UV -> world
@@ -3941,14 +3977,18 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       return;
 
     transform2d world = obj.world_transform();
-    const vec2 light_pos = light_layer.layer_to_view({world.tx, world.ty}, base_view.camera);
-    auto* pose_comp = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
-    float depth = pose_comp ? pose_comp->depth() : 0.0f;
+    // A Point light is placed by the floor point it stands on and its height
+    // above it (spec/33 section 3.7).
+    const light_placement place = light.placement(world);
+    const vec2 light_pos = light_layer.layer_to_view(place.floor, base_view.camera);
+    // The height is measured on screen, so it scales like its layer.
+    const float light_height = place.height * light_layer.parallax_scale();
 
     auto light_type = light.light_type();
     bool directional = light_type.id == "Directional"_key.id;
     bool ambient = light_type.id == "Ambient"_key.id;
     vec2 dir{0.0f, -1.0f};
+    vec2 travel_dir{0.0f, -1.0f};
     float dir_z = 0.0f;
     if (directional) {
       // "elevation" tilts the light toward the viewer side (+depth), so it
@@ -3957,6 +3997,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
       if (len > 1e-6f)
         dir = {dir.x / len, dir.y / len};
+      travel_dir = dir;
       float elevation = light.elevation_radians();
       dir = {dir.x * std::cos(elevation), dir.y * std::cos(elevation)};
       dir_z = std::sin(elevation);
@@ -3965,7 +4006,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     gpu_light_uniform& u = uniforms.lights[uniforms.light_count];
     u.pos_x = light_pos.x;
     u.pos_y = light_pos.y;
-    u.pos_z = depth;
+    u.pos_z = light_height;
     u.dir_x = dir.x;
     u.dir_y = dir.y;
     u._pad1 = dir_z;
@@ -3976,8 +4017,64 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     u.intensity = light.intensity();
     u.range = light.range() * light_layer.parallax_scale();
     u.light_type = ambient ? 2 : (directional ? 1 : 0);
+    u._pad0 = -1.0f; // shadow channel: none (spec/33_2d_shadows/DESIGN.md 3.4)
+    u._pad2 = 0.0f;  // shadow strength
+    if (shadow_quality_setting != shadow_quality::Off && !ambient && light.casts_shadows()) {
+      shadow_candidate cand;
+      cand.uniform_index = uniforms.light_count;
+      cand.directional = directional;
+      cand.score = light.intensity() * (light_color.r * 0.2126f + light_color.g * 0.7152f + light_color.b * 0.0722f);
+      cand.id = obj.id().id;
+      cand.world_pos = place.floor;
+      cand.height = place.height;
+      cand.travel = travel_dir;
+      cand.elevation = light.elevation_radians();
+      cand.max_length = light.shadow_max_length();
+      cand.range = directional ? 0.0f : (light.shadow_range() > 0.0f ? light.shadow_range() : light.range());
+      cand.strength = std::clamp(light.shadow_strength(), 0.0f, 1.0f);
+      cand.softness = std::max(light.shadow_softness(), 0.0f);
+      shadow_candidates.push_back(cand);
+    }
     ++uniforms.light_count;
   });
+
+  // Pick the (at most kMaxShadowLights) lights that cast shadows this frame:
+  // Directional first, then by brightness, ties by object id
+  // (spec/33_2d_shadows/DESIGN.md section 3.4).
+  std::vector<shadow_light> shadow_lights;
+  std::stable_sort(shadow_candidates.begin(), shadow_candidates.end(),
+      [](const shadow_candidate& l, const shadow_candidate& r) {
+        if (l.directional != r.directional)
+          return l.directional;
+        if (l.score != r.score)
+          return l.score > r.score;
+        return l.id < r.id;
+      });
+  for (size_t i = 0; i < shadow_candidates.size() && i < static_cast<size_t>(kMaxShadowLights); ++i) {
+    const shadow_candidate& c = shadow_candidates[i];
+    shadow_light sl;
+    sl.channel = static_cast<int>(i);
+    sl.softness_world = c.softness;
+    sl.desc.directional = c.directional;
+    sl.desc.position = c.world_pos;
+    sl.desc.height = c.height;
+    sl.desc.travel = c.travel;
+    sl.desc.elevation = c.elevation;
+    sl.desc.max_length = c.max_length;
+    sl.desc.range = c.range;
+    shadow_lights.push_back(sl);
+    uniforms.lights[c.uniform_index]._pad0 = static_cast<float>(i);
+    uniforms.lights[c.uniform_index]._pad2 = c.strength;
+  }
+  if (shadow_candidates.size() > static_cast<size_t>(kMaxShadowLights)) {
+    static bool warned = false;
+    if (!warned) {
+      warned = true;
+      log_warning(kLogRendering,
+          "more than 4 lights have \"Cast Shadows\" on; only the 4 brightest cast shadows");
+    }
+  }
+  const bool shadows_active = !shadow_lights.empty();
   // Offscreen thumbnails: a scene with no lights would render black, so give it
   // a white ambient light.
   if (g_offscreen && uniforms.light_count == 0) {
@@ -3986,6 +4083,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     u.color_r = u.color_g = u.color_b = 1.0f;
     u.intensity = 1.0f;
     u.light_type = 2; // ambient
+    u._pad0 = -1.0f;  // no shadow channel
     uniforms.light_count = 1;
   }
   const gpu_light_uniform* primary_light = uniforms.light_count > 0 ? &uniforms.lights[0] : nullptr;
@@ -4026,6 +4124,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
 
   asset_manager* am = gs.asset_manager.get();
+  const bool sprite_backlight = genie::config::get_as<bool>("render.sprite_backlight", true);
 
   // Layers drawn after post-processing (DESIGN 3.9) go to their own runs,
   // drawn into their own G-buffer after the main lighting pass; with no
@@ -4036,6 +4135,69 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // Animation/particle/video are ticked once per frame per loaded scene by
   // update_session() (see that function's doc comment), not here.
+
+  // What an object's mesh draws: its image and tint, resolved video >
+  // animated mesh > material. Neither video nor animated meshes integrate with
+  // the material shader system (spec/14_animation/DESIGN.md's "Rendering
+  // integration & scope" section) -- `mat` stays null for them, so the shader
+  // lookup in the cell loop is skipped and they always use the fixed
+  // pipeline. Shared by the draw loop and the shadow caster collection.
+  struct visual {
+    material_asset* mat = nullptr;
+    std::optional<resolved_material_image> image;
+    color4 tint{1.0f, 1.0f, 1.0f, 1.0f}; // video: untinted
+    video_component* video_comp = nullptr;
+    animated_mesh_component* anim_comp = nullptr;
+    bool ok = false;
+  };
+  auto resolve_visual = [&](object& obj) -> visual {
+    visual out;
+    if (!am)
+      return out;
+    out.video_comp = dynamic_cast<video_component*>(obj.find_component("VideoComponent"_key));
+    out.anim_comp = dynamic_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key));
+#ifdef GENIE_VIDEO_ENABLED
+    if (out.video_comp && gs.video_manager) {
+      out.image = resolve_video_image(gpu, *gs.video_manager, obj.id());
+    } else if (out.anim_comp && gs.animation_manager) {
+#else
+    if (out.anim_comp && gs.animation_manager) {
+#endif
+      out.image = resolve_animated_mesh_image(r, *out.anim_comp, *gs.animation_manager, obj.id(), *am, s);
+      out.tint = out.anim_comp->color();
+    } else {
+      auto* mat_comp = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key));
+      if (!mat_comp)
+        return out;
+      out.mat = mat_comp->resolved_material(*am);
+      if (!out.mat)
+        return out;
+      out.image = resolve_material_image(r, *out.mat, *am, s);
+      out.tint = static_cast<color4>(color4_field_view((*out.mat)["color"_key]));
+    }
+    out.ok = out.image.has_value();
+    return out;
+  };
+
+  // The cell's uv rect inside its image: grid cells subdivide the image
+  // proportionally to their (col, row).
+  auto cell_uv_rect = [](const mesh_component& m, int cell_index, const rect& uv) {
+    int32_t cols = std::max<int32_t>(m.grid_cols(), 1);
+    int32_t rows = std::max<int32_t>(m.grid_rows(), 1);
+    int col = cell_index % cols;
+    int row = cell_index / cols;
+    float uv_w = uv.max.x - uv.min.x;
+    float uv_h = uv.max.y - uv.min.y;
+    return rect{{uv.min.x + uv_w * float(col) / float(cols), uv.min.y + uv_h * float(row) / float(rows)},
+        {uv.min.x + uv_w * float(col + 1) / float(cols), uv.min.y + uv_h * float(row + 1) / float(rows)}};
+  };
+
+  // Shadow records (spec/33_2d_shadows/DESIGN.md section 3.3), one entry per
+  // visible layer, only filled when some light casts shadows.
+  std::vector<shadow_layer> shadow_layers;
+  float shadow_reach = 0.0f;
+  for (const shadow_light& l : shadow_lights)
+    shadow_reach = std::max(shadow_reach, l.desc.max_length);
 
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible() || !am)
@@ -4055,6 +4217,32 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       g_aux = nullptr;
 
     const view_2d lv = layer_view(base_view, lyr);
+    shadow_layer* shadow_rec = nullptr;
+    // Layers drawn after post-processing are outside the shadow mask.
+    if (shadows_active && !overlay_layer) {
+      shadow_layers.emplace_back();
+      shadow_rec = &shadow_layers.back();
+      shadow_rec->view = lv;
+      // Casters just outside the viewport still throw shadows into it.
+      rect reach = lv.visible_rect();
+      reach.min = reach.min - vec2{shadow_reach, shadow_reach};
+      reach.max = reach.max + vec2{shadow_reach, shadow_reach};
+      for (const mesh_cell_ref& c : lyr.query(reach)) {
+        if (c.cell_index >= kTilemapTileCell)
+          continue;
+        auto* cm = dynamic_cast<mesh_component*>(c.obj->find_component("MeshComponent"_key));
+        if (!cm || !cm->casts_shadows() || cm->shadow_surface_flat())
+          continue;
+        visual cv = resolve_visual(*c.obj);
+        if (!cv.ok)
+          continue;
+        const rect cuv = cell_uv_rect(*cm, c.cell_index, cv.image->uv);
+        ImTextureID calbedo = cv.image->albedo;
+        shadow_caster caster;
+        if (make_shadow_caster(*cm, c.cell_index, c.obj->world_transform(), c.obj, cuv.min, cuv.max, calbedo, caster))
+          shadow_rec->casters.push_back(caster);
+      }
+    }
     auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
     if (g_aux) {
       aux.lv = lv;
@@ -4123,40 +4311,16 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         continue;
 
       // A VideoComponent takes precedence over an AnimatedMeshComponent,
-      // which in turn takes precedence over a MaterialComponent, mirroring
-      // object_passes_alpha_test()'s identical resolution order. Neither
-      // integrates with the material shader system
-      // (spec/14_animation/DESIGN.md's "Rendering integration & scope" section)
-      // -- `mat` stays null for them, so the shader lookup below is skipped and
-      // they always use the fixed pipeline.
-      material_asset* mat = nullptr;
-      std::optional<resolved_material_image> image;
-      color4 tint{1.0f, 1.0f, 1.0f, 1.0f}; // video: untinted
-      auto* video_comp = dynamic_cast<video_component*>(obj->find_component("VideoComponent"_key));
-      auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj->find_component("AnimatedMeshComponent"_key));
-#ifdef GENIE_VIDEO_ENABLED
-      if (video_comp && gs.video_manager) {
-        image = resolve_video_image(gpu, *gs.video_manager, obj->id());
-      } else if (anim_comp && gs.animation_manager) {
-#else
-      (void)video_comp;
-      if (anim_comp && gs.animation_manager) {
-#endif
-        image = resolve_animated_mesh_image(
-            r, *anim_comp, *gs.animation_manager, obj->id(), *am, s);
-        tint = anim_comp->color();
-      } else {
-        auto* mat_comp = dynamic_cast<material_component*>(obj->find_component("MaterialComponent"_key));
-        if (!mat_comp)
-          continue;
-        mat = mat_comp->resolved_material(*am);
-        if (!mat)
-          continue;
-        image = resolve_material_image(r, *mat, *am, s);
-        tint = static_cast<color4>(color4_field_view((*mat)["color"_key]));
-      }
-      if (!image)
+      // which in turn takes precedence over a MaterialComponent (see
+      // resolve_visual() above).
+      visual vis = resolve_visual(*obj);
+      if (!vis.ok)
         continue;
+      material_asset* mat = vis.mat;
+      std::optional<resolved_material_image>& image = vis.image;
+      color4 tint = vis.tint;
+      auto* video_comp = vis.video_comp;
+      auto* anim_comp = vis.anim_comp;
 
       // Fixed albedo/normal resolution -- identical whether or not a shader
       // is assigned (spec/07_rendering/DESIGN.md's "Material shaders"
@@ -4222,7 +4386,19 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           {c3.x, c3.y, u1, v1, emissive, tint.r, tint.g, tint.b, tint.a},
           {c4.x, c4.y, u0, v1, emissive, tint.r, tint.g, tint.b, tint.a},
       };
+      // Upright sprites record where they stand, so the lighting pass can tell
+      // whether a light is in front of or behind them (spec/33 section 3.6).
+      if (sprite_backlight && mesh->receives_shadows() && !mesh->shadow_surface_flat()) {
+        const float base_y = lv.to_clip(world.apply({0.0f, 0.0f})).y;
+        for (geometry_vertex& vert : verts) {
+          vert.height = (base_y - vert.y) * 0.5f * float(rh) / camera_zoom;
+          vert.upright = 1.0f;
+        }
+      }
       append_geometry_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
+      if (shadow_rec)
+        shadow_rec->cells.push_back(make_shadow_receiver(
+            *mesh, cell.cell_index, world, obj, vec2{u0, v0}, vec2{u1, v1}, albedo_tex));
     }
   });
 
@@ -4256,6 +4432,24 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     gpu->end_gpu_pass();
   }
 
+  // Shadow pass (spec/33_2d_shadows/DESIGN.md): the mask the lighting pass
+  // samples. Without a shadow light it is a cached 1x1 zero texture (no
+  // shadow, no extra pass).
+  ImTextureID shadow_mask_tex = gpu->create_solid_texture(0, 0, 0, 0);
+  if (shadows_active) {
+    shadow_pass_params sp;
+    sp.width = rw;
+    sp.height = rh;
+    sp.scale = std::clamp(genie::config::get_as<float>("render.shadow_scale", 0.5f), 0.125f, 1.0f);
+    sp.zoom = camera_zoom;
+    sp.quality = shadow_quality_setting;
+    sp.max_casters = genie::config::get_as<int32_t>("render.shadow_max_casters", 256);
+    shadow_pass_result shadow_result = render_shadow_pass(*gpu, shadow_layers, shadow_lights, sp);
+    if (shadow_result.rendered)
+      shadow_mask_tex = shadow_result.mask;
+  }
+
+
   const gpu_target_format lit_format = post_plan.runs ? post_plan.scene_format : gpu_target_format::RGBA8;
   const int lit_count = post_plan.runs && post_plan.needs_light ? 2 : 1;
   gpu_pass_desc lit_desc{rw, rh, lit_count, lit_format};
@@ -4268,6 +4462,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc(lit_format, lit_count));
   ImTextureID albedo_g = gpu->gpu_target_texture(gbuffer, 0);
   ImTextureID normal_g = gpu->gpu_target_texture(gbuffer, 1);
+  ImTextureID facing_g = gpu->gpu_target_texture(gbuffer, 2);
 
   static constexpr fullscreen_vertex kFullscreenVerts[4] = {
       {-1.0f, -1.0f, 0.0f, 0.0f},
@@ -4276,7 +4471,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       {-1.0f, 1.0f, 0.0f, 1.0f},
   };
   static constexpr uint16_t kFullscreenIndices[6] = {0, 1, 2, 0, 2, 3};
-  gpu->draw_gpu(lit_pipeline, kFullscreenVerts, 4, kFullscreenIndices, 6, {albedo_g, normal_g}, &uniforms,
+  gpu->draw_gpu(lit_pipeline, kFullscreenVerts, 4, kFullscreenIndices, 6, {albedo_g, normal_g, shadow_mask_tex, facing_g},
+      &uniforms,
       sizeof(uniforms));
 
   gpu->end_gpu_pass();
@@ -4288,7 +4484,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // pass, laid over the chain's result by its present pass (DESIGN 3.9).
   ImTextureID overlay_lit{};
   if (post_plan.runs && !overlay_runs.empty()) {
-    gpu_pass_desc overlay_desc{rw, rh, /*color_count=*/2};
+    gpu_pass_desc overlay_desc{rw, rh, /*color_count=*/3};
     overlay_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetOverlayGbuffer);
     gpu_target_group overlay_gbuffer = gpu->begin_gpu_pass(overlay_desc);
     for (const geometry_run& run : overlay_runs) {
@@ -4301,8 +4497,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     overlay_lit_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetOverlayLit);
     gpu_target_group overlay_lit_group = gpu->begin_gpu_pass(overlay_lit_desc);
     gpu->draw_gpu(gpu->create_gpu_pipeline(lighting_pipeline_desc()), kFullscreenVerts, 4, kFullscreenIndices, 6,
-        {gpu->gpu_target_texture(overlay_gbuffer, 0), gpu->gpu_target_texture(overlay_gbuffer, 1)}, &uniforms,
-        sizeof(uniforms));
+        {gpu->gpu_target_texture(overlay_gbuffer, 0), gpu->gpu_target_texture(overlay_gbuffer, 1),
+            gpu->create_solid_texture(0, 0, 0, 0), gpu->gpu_target_texture(overlay_gbuffer, 2)},
+        &uniforms, sizeof(uniforms));
     gpu->end_gpu_pass();
     overlay_lit = gpu->gpu_target_texture(overlay_lit_group, 0);
   }

@@ -52,6 +52,7 @@ uint64_t pass_shape_key(const gpu_pass_desc& desc) {
   uint64_t hash = fnv1a(&desc.width, sizeof(desc.width));
   hash = fnv1a(&desc.height, sizeof(desc.height), hash);
   hash = fnv1a(&desc.color_count, sizeof(desc.color_count), hash);
+  hash = fnv1a(&desc.slot, sizeof(desc.slot), hash);
   hash = fnv1a(&desc.format, sizeof(desc.format), hash);
   return hash;
 }
@@ -61,7 +62,9 @@ uint64_t pipeline_desc_key(const gpu_pipeline_desc& desc) {
   hash = fnv1a(desc.fragment_shader.bytecode.data(), desc.fragment_shader.bytecode.size(), hash);
   hash = fnv1a(&desc.vertex_stride, sizeof(desc.vertex_stride), hash);
   hash = fnv1a(&desc.color_target_count, sizeof(desc.color_target_count), hash);
+  hash = fnv1a(&desc.written_color_targets, sizeof(desc.written_color_targets), hash);
   hash = fnv1a(&desc.blend_enabled, sizeof(desc.blend_enabled), hash);
+  hash = fnv1a(&desc.blend_mode, sizeof(desc.blend_mode), hash);
   hash = fnv1a(&desc.target_format, sizeof(desc.target_format), hash);
   hash = fnv1a(&desc.fragment_shader.sampler_count, sizeof(desc.fragment_shader.sampler_count), hash);
   hash = fnv1a(&desc.fragment_shader.uniform_buffer_size, sizeof(desc.fragment_shader.uniform_buffer_size), hash);
@@ -678,7 +681,26 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
   for (auto& t : color_targets) {
     t = SDL_GPUColorTargetDescription{};
     t.format = to_sdl_target_format(desc.target_format);
-    if (desc.blend_enabled) {
+    const gpu_blend_mode blend = desc.effective_blend();
+    if (blend == gpu_blend_mode::Max) {
+      // Shadow stamps: keep the larger value per channel (factors are ignored).
+      t.blend_state.enable_blend = true;
+      t.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+      t.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+      t.blend_state.color_blend_op = SDL_GPU_BLENDOP_MAX;
+      t.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+      t.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+      t.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_MAX;
+    } else if (blend == gpu_blend_mode::Erase) {
+      // dst *= 1 - src_alpha in every channel.
+      t.blend_state.enable_blend = true;
+      t.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+      t.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+      t.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+      t.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+      t.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+      t.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    } else if (blend == gpu_blend_mode::Over) {
       // Standard alpha blending, matching the proven blendFuncSeparate() the
       // wish base client already uses for widget compositing
       // (extern/wish/resources/embedded/web/client.js).
@@ -689,6 +711,15 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
       t.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
       t.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
       t.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    }
+  }
+
+  // Targets the fragment shader does not write must not receive its undefined
+  // outputs.
+  for (size_t i = 0; i < color_targets.size(); ++i) {
+    if (desc.written_color_targets > 0 && i >= static_cast<size_t>(desc.written_color_targets)) {
+      color_targets[i].blend_state.enable_color_write_mask = true;
+      color_targets[i].blend_state.color_write_mask = 0;
     }
   }
 

@@ -163,6 +163,16 @@ registers every page of an atlas whose manifest says `"filter": "nearest"`.
 such textures; `sdl3_gl_renderer::draw_gpu()` sets `GL_NEAREST` on the
 texture object at bind.
 
+### Shadow pass
+
+Between the geometry and lighting passes, a light with `"cast_shadows"` makes
+`render_viewport_deferred()` run a half-resolution shadow pass into an
+`RGBA8` mask (one channel per shadow light, at most 4), plus two blur passes
+when a light has `"shadow_softness"`; the lighting pass samples the mask
+(third sampler) and scales each shadow light's contribution by
+`1 - strength * mask[channel]`. Without a shadow light nothing is added. See
+[../33_2d_shadows/DESIGN.md](../33_2d_shadows/DESIGN.md).
+
 ### Composite, debug views, post-process and frame events
 
 **Post-processing.** When the game view's active camera (or, with the

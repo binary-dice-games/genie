@@ -1,0 +1,330 @@
+// MIT License © 2026 Binary Dice Games
+/// @file test_shadow_pass_gl.cpp
+/// @brief Renders the shadow pass (spec/33_2d_shadows/DESIGN.md section 3.3)
+///        and the lighting shader's use of its mask on a real
+///        `sdl3_gl_renderer`, reading pixels back. Skipped when no OpenGL
+///        context can be created.
+#include <gtest/gtest.h>
+
+#include "src/imgui/shadow_pass.hpp"
+#include "src/render/gl_gbuffer_shaders.hpp"
+#include "src/render/sdl3_gl_renderer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace genie = bdg::genie;
+
+namespace {
+
+constexpr int kSize = 100;
+
+/// A 100x100 view at zoom 1 centred on the origin: world (x, y) is pixel
+/// (x + 50, y + 50).
+genie::view_2d test_view() {
+  genie::view_2d v;
+  v.camera = {0, 0};
+  v.zoom = 1.0f;
+  v.size = {float(kSize), float(kSize)};
+  return v;
+}
+
+class ShadowPassGlTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    renderer_ = std::make_unique<genie::sdl3_gl_renderer>("shadow pass test", 320, 240, 16);
+    try {
+      renderer_->setup();
+    } catch (const std::exception& e) {
+      renderer_.reset();
+      GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+    }
+    renderer_->begin_frame();
+    white_ = renderer_->create_solid_texture(255, 255, 255, 255);
+  }
+
+  void TearDown() override {
+    if (renderer_) {
+      renderer_->end_frame();
+      renderer_->teardown();
+    }
+  }
+
+  /// A 10x10 card (lateral -5..5, height 0..10) of a solid sprite at @p base.
+  genie::shadow_caster caster_at(genie::vec2 base, const void* owner) const {
+    genie::shadow_caster c;
+    c.owner = owner;
+    c.base = base;
+    c.u0 = -5;
+    c.u1 = 5;
+    c.z_bottom = 0;
+    c.z_top = 10;
+    c.albedo = white_;
+    return c;
+  }
+
+  /// Sun travelling +y at 45 degrees: a height-h point lands h further down.
+  static genie::shadow_light sun(float softness = 0.0f, int channel = 0) {
+    genie::shadow_light l;
+    l.desc.directional = true;
+    l.desc.travel = {0, 1};
+    l.desc.elevation = 0.7853982f;
+    l.desc.max_length = 1000.0f;
+    l.channel = channel;
+    l.softness_world = softness;
+    return l;
+  }
+
+  genie::shadow_pass_params params() const {
+    genie::shadow_pass_params p;
+    p.width = kSize;
+    p.height = kSize;
+    p.scale = 1.0f;
+    p.zoom = 1.0f;
+    return p;
+  }
+
+  /// The mask pixel at world (x, y), channel @p ch (0 = r).
+  int mask_at(const genie::shadow_pass_result& r, float x, float y, int ch = 0) {
+    std::vector<uint8_t> rgba;
+    EXPECT_TRUE(renderer_->read_gpu_target(r.mask_group, 0, rgba));
+    const int px = static_cast<int>(x + 50), py = static_cast<int>(y + 50);
+    return rgba.empty() ? -1 : rgba[(static_cast<size_t>(py) * kSize + px) * 4 + ch];
+  }
+
+  std::unique_ptr<genie::sdl3_gl_renderer> renderer_;
+  ImTextureID white_{};
+};
+
+} // namespace
+
+TEST_F(ShadowPassGlTest, GroundShadowLandsWhereTheProjectionSaysAndOnlyInItsChannel) {
+  int owner = 0;
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  layer.casters.push_back(caster_at({0, 0}, &owner));
+  auto r = genie::render_shadow_pass(*renderer_, {layer}, {sun()}, params());
+  ASSERT_TRUE(r.rendered);
+  EXPECT_EQ(r.passes, 1); // hard shadow: no blur
+  // The card's top lands 10 units below its base, spanning x -5..5.
+  EXPECT_GT(mask_at(r, 0, 5), 200);
+  EXPECT_GT(mask_at(r, 3, 8), 200);
+  EXPECT_EQ(mask_at(r, 0, -5), 0); // behind the base
+  EXPECT_EQ(mask_at(r, 20, 5), 0); // beside the shadow
+  EXPECT_EQ(mask_at(r, 0, 40), 0); // beyond its length
+  EXPECT_EQ(mask_at(r, 0, 5, /*ch=*/1), 0); // other channels untouched
+}
+
+TEST_F(ShadowPassGlTest, LowerSunThrowsALongerShadow) {
+  int owner = 0;
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  layer.casters.push_back(caster_at({0, 0}, &owner));
+  genie::shadow_light low = sun();
+  low.desc.elevation = 0.3f; // cot(0.3) ~ 3.2: reaches ~32 units
+  auto r_low = genie::render_shadow_pass(*renderer_, {layer}, {low}, params());
+  ASSERT_TRUE(r_low.rendered);
+  const int far_low = mask_at(r_low, 0, 25);
+  auto r_high = genie::render_shadow_pass(*renderer_, {layer}, {sun()}, params());
+  const int far_high = mask_at(r_high, 0, 25);
+  EXPECT_GT(far_low, 100);
+  EXPECT_EQ(far_high, 0);
+}
+
+TEST_F(ShadowPassGlTest, AnUprightSpriteHidesTheFloorShadowBehindIt) {
+  int caster_owner = 0, wall_owner = 1;
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  layer.casters.push_back(caster_at({0, 0}, &caster_owner));
+  // A wall sprite covering world x -2..2, y 4..8 that does not receive.
+  genie::shadow_receiver wall;
+  wall.owner = &wall_owner;
+  wall.world = {};
+  wall.world.ty = 6.0f;
+  wall.local = {{-2, -2}, {2, 2}};
+  wall.uv_min = {0, 0};
+  wall.uv_max = {1, 1};
+  wall.albedo = white_;
+  wall.receives = false;
+  layer.cells.push_back(wall);
+  auto r = genie::render_shadow_pass(*renderer_, {layer}, {sun()}, params());
+  ASSERT_TRUE(r.rendered);
+  EXPECT_GT(r.erases, 0);
+  EXPECT_GT(mask_at(r, 0, 2), 200); // floor shadow in front of the wall
+  EXPECT_EQ(mask_at(r, 0, 6), 0);   // hidden by the wall
+  EXPECT_GT(mask_at(r, 0, 9), 200); // and visible again past it
+}
+
+TEST_F(ShadowPassGlTest, ShadowFallsOnAnUprightReceiverClippedToItsShape) {
+  int caster_owner = 0, wall_owner = 1;
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  // Light travelling south; the caster stands at y=-20, the receiver wall
+  // card at y=0, 30 wide and 20 tall (above y=0).
+  layer.casters.push_back(caster_at({0, -20}, &caster_owner));
+  genie::shadow_receiver wall;
+  wall.owner = &wall_owner;
+  wall.world = {};
+  wall.local = {{-15, -20}, {15, 0}}; // pivot at its feet: the card spans screen y -20..0
+  wall.uv_min = {0, 0};
+  wall.uv_max = {1, 1};
+  wall.albedo = white_;
+  layer.cells.push_back(wall);
+  genie::shadow_light south = sun();
+  auto r = genie::render_shadow_pass(*renderer_, {layer}, {south}, params());
+  ASSERT_TRUE(r.rendered);
+  // A 45 degree sun drops the caster's shadow 20 units below the wall's plane:
+  // it lands under the floor, so nothing is on the wall.
+  EXPECT_EQ(mask_at(r, 0, -5), 0);
+  // A low sun (about 10 degrees) reaches the wall.
+  south.desc.elevation = 0.17f;
+  auto r2 = genie::render_shadow_pass(*renderer_, {layer}, {south}, params());
+  ASSERT_TRUE(r2.rendered);
+  int on_wall = 0;
+  for (int y = -19; y < 0; ++y)
+    on_wall = std::max(on_wall, mask_at(r2, 0, float(y)));
+  EXPECT_GT(on_wall, 100);
+  EXPECT_EQ(mask_at(r2, 40, -5), 0); // outside the wall's silhouette
+}
+
+TEST_F(ShadowPassGlTest, SoftnessBlursTheEdgeAndHardStaysCrisp) {
+  int owner = 0;
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  layer.casters.push_back(caster_at({0, 0}, &owner));
+  auto hard = genie::render_shadow_pass(*renderer_, {layer}, {sun(0.0f)}, params());
+  ASSERT_TRUE(hard.rendered);
+  // Just outside the parallelogram's left edge (x = -5): crisp.
+  const int hard_outside = mask_at(hard, -7, 5);
+  auto soft = genie::render_shadow_pass(*renderer_, {layer}, {sun(3.0f)}, params());
+  ASSERT_TRUE(soft.rendered);
+  EXPECT_EQ(soft.passes, 3); // mask + two blur passes
+  const int soft_outside = mask_at(soft, -7, 5);
+  const int soft_inside = mask_at(soft, 0, 5);
+  EXPECT_EQ(hard_outside, 0);
+  EXPECT_GT(soft_outside, 5);  // the penumbra reaches out
+  EXPECT_GT(soft_inside, 200); // the core stays dark
+}
+
+TEST_F(ShadowPassGlTest, TwoLightsUseTheirOwnChannels) {
+  int owner = 0;
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  layer.casters.push_back(caster_at({0, 0}, &owner));
+  genie::shadow_light up = sun(0.0f, /*channel=*/2);
+  up.desc.travel = {0, -1}; // throws upwards
+  auto r = genie::render_shadow_pass(*renderer_, {layer}, {sun(0.0f, 0), up}, params());
+  ASSERT_TRUE(r.rendered);
+  EXPECT_GT(mask_at(r, 0, 5, 0), 200);
+  EXPECT_EQ(mask_at(r, 0, 5, 2), 0);
+  EXPECT_GT(mask_at(r, 0, -5, 2), 200);
+  EXPECT_EQ(mask_at(r, 0, -5, 0), 0);
+}
+
+TEST_F(ShadowPassGlTest, NoShadowPassWithoutLightsOrCasters) {
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  EXPECT_FALSE(genie::render_shadow_pass(*renderer_, {layer}, {sun()}, params()).rendered);
+  int owner = 0;
+  layer.casters.push_back(caster_at({0, 0}, &owner));
+  EXPECT_FALSE(genie::render_shadow_pass(*renderer_, {layer}, {}, params()).rendered);
+  auto off = params();
+  off.quality = genie::shadow_quality::Off;
+  EXPECT_FALSE(genie::render_shadow_pass(*renderer_, {layer}, {sun()}, off).rendered);
+}
+
+// -- The lighting shader samples the mask -------------------------------------
+
+namespace {
+
+struct test_light {
+  float pos[4];
+  float dir[4];
+  float color_intensity[4];
+  float range;
+  int32_t light_type;
+  float pad[2];
+};
+struct test_lighting_uniforms {
+  float camera[4];
+  float viewport[4];
+  int32_t light_count[4];
+  test_light lights[16];
+};
+static_assert(sizeof(test_lighting_uniforms) == 48 + 16 * 64, "mirrors gpu_lighting_uniforms");
+
+struct fullscreen_vertex {
+  float x, y, u, v;
+};
+
+/// Lights one white pixel with a point light that has shadow channel 0 and
+/// returns its red value for a mask texel of @p mask_r.
+int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float strength, float light_y = 0.0f,
+    bool upright = false, bool directional = false) {
+  genie::gpu_pipeline_desc desc;
+  desc.vertex_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kLightingVertSrc);
+  desc.fragment_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kLightingFragSrc);
+  desc.fragment_shader.sampler_count = 4;
+  desc.fragment_shader.uniform_buffer_size = sizeof(test_lighting_uniforms);
+  desc.vertex_layout = {{genie::gpu_vertex_attr::format::float2, 0}, {genie::gpu_vertex_attr::format::float2, 8}};
+  desc.vertex_stride = sizeof(fullscreen_vertex);
+  desc.color_target_count = 1;
+  genie::gpu_pipeline_id pipeline = renderer.create_gpu_pipeline(desc);
+
+  test_lighting_uniforms u{};
+  u.camera[2] = 1.0f;
+  u.viewport[0] = u.viewport[1] = 8.0f;
+  u.light_count[0] = 1;
+  u.lights[0].pos[2] = 40.0f; // height
+  u.lights[0].pos[3] = 0.0f;  // shadow channel 0
+  u.lights[0].dir[3] = strength;
+  u.lights[0].color_intensity[0] = u.lights[0].color_intensity[1] = u.lights[0].color_intensity[2] = 1.0f;
+  u.lights[0].color_intensity[3] = 1.0f;
+  u.lights[0].range = 200.0f;
+  u.lights[0].light_type = directional ? 1 : 0;
+  u.lights[0].pos[1] = light_y;
+  if (directional) {
+    // Travels along +/-y at 45 degrees; a negative light_y means "from the top".
+    u.lights[0].dir[1] = light_y < 0 ? 0.7071f : -0.7071f;
+    u.lights[0].dir[2] = 0.7071f;
+  }
+
+  genie::gpu_pass_desc pass{8, 8, 1};
+  pass.slot = 7;
+  genie::gpu_target_group target = renderer.begin_gpu_pass(pass);
+  static constexpr fullscreen_vertex kQuad[4] = {{-1, -1, 0, 0}, {1, -1, 1, 0}, {1, 1, 1, 1}, {-1, 1, 0, 1}};
+  static constexpr uint16_t kIdx[6] = {0, 1, 2, 0, 2, 3};
+  renderer.draw_gpu(pipeline, kQuad, 4, kIdx, 6,
+      {renderer.create_solid_texture(255, 255, 255, 255), renderer.create_solid_texture(128, 128, 0, 255),
+          renderer.create_solid_texture(mask_r, 0, 0, 0),
+          renderer.create_solid_texture(32, upright ? 255 : 0, 0, 255)}, // 32 -> height 0
+      &u, sizeof(u));
+  renderer.end_gpu_pass();
+  std::vector<uint8_t> rgba;
+  EXPECT_TRUE(renderer.read_gpu_target(target, 0, rgba));
+  return rgba.empty() ? -1 : rgba[(4 * 8 + 4) * 4];
+}
+
+} // namespace
+
+TEST_F(ShadowPassGlTest, LightingShaderScalesAShadowLightByTheMask) {
+  const int lit = lit_red_with_mask(*renderer_, 0, 1.0f);
+  const int shadowed = lit_red_with_mask(*renderer_, 255, 1.0f);
+  const int half = lit_red_with_mask(*renderer_, 255, 0.5f);
+  EXPECT_GT(lit, 150);           // the point light lights the pixel
+  EXPECT_EQ(shadowed, 0);        // mask 1, strength 1: the light is gone
+  EXPECT_NEAR(half, lit / 2, 6); // strength 0.5 removes half of it
+}
+
+TEST_F(ShadowPassGlTest, ALightBehindAnUprightSpriteDoesNotLightIt) {
+  // The pixel stands at y ~ 0.5; y = -30 is up the screen (behind), +30 in front.
+  for (bool directional : {false, true}) {
+    EXPECT_EQ(lit_red_with_mask(*renderer_, 0, 1.0f, -30.0f, true, directional), 0);
+    EXPECT_GT(lit_red_with_mask(*renderer_, 0, 1.0f, 30.0f, true, directional), 50);
+    // Floor and flat decals are lit from every side.
+    EXPECT_GT(lit_red_with_mask(*renderer_, 0, 1.0f, -30.0f, false, directional), 50);
+  }
+}

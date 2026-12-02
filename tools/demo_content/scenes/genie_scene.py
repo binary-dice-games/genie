@@ -214,10 +214,12 @@ class SceneBuilder:
         self.call(t, "set_font_name", name=font)
         return o
 
-    def light(self, name, x, y, depth=60.0, kind="Point", color=(1, 1, 1), intensity=1.0,
+    def light(self, name, x, y, height=40.0, kind="Point", color=(1, 1, 1), intensity=1.0,
               range=300.0, elevation=0.0, rotation=0.0, layer="World", parent=None):
-        o = self.obj(name, x, y, depth, layer=layer, parent=parent, rotation=rotation)
-        self.component(o, "LightComponent", light_type=K(kind), color=list(color),
+        """A light glowing at (x, y); a Point light stands on the floor
+        ``height`` units below that."""
+        o = self.obj(name, x, y, 0.5, layer=layer, parent=parent, rotation=rotation)
+        self.component(o, "LightComponent", light_type=K(kind), color=list(color), floor_pivot=[0.0, float(height)],
                        intensity=float(intensity), range=float(range), elevation=float(elevation))
         return o
 

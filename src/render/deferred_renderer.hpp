@@ -87,12 +87,23 @@ struct gpu_shader_desc {
   /// the texture's registered `filter_of()` and clamp-to-edge.
   std::vector<gpu_sampler_state> samplers;
   /// `sdl3_gl_renderer` only: the sampler uniform names in binding order.
-  /// Empty means the built-in G-buffer names (`uAlbedo`, `uNormal`).
+  /// Empty means the built-in names (`uAlbedo`, `uNormal`, `uShadow`,
+  /// `uFacing`).
   std::vector<std::string> glsl_sampler_names;
   /// `sdl3_gl_renderer` only: the uniform block bound to the uniform
   /// buffer. Empty means the lighting pass's `LightingUniforms`.
   std::string glsl_uniform_block;
 };
+
+/// @brief Blend state of a pipeline's color targets (the same on every target;
+///        GLES 3.0 has no per-target blend functions).
+///        `Over` is the geometry pass's coverage blend (see
+///        `gpu_pipeline_desc::blend_enabled`); `Max` keeps the larger of source
+///        and destination per channel (shadow stamps accumulate without
+///        double-darkening); `Erase` multiplies the destination by
+///        `1 - src_alpha` in every channel (an opaque sprite hides the shadow
+///        behind it). See spec/33_2d_shadows/DESIGN.md section 3.3.
+enum class gpu_blend_mode : uint8_t { None, Over, Max, Erase };
 
 /// @brief Describes a graphics pipeline to compile (or fetch from cache) via
 ///        `create_gpu_pipeline()`.
@@ -102,6 +113,9 @@ struct gpu_pipeline_desc {
   std::vector<gpu_vertex_attr> vertex_layout;
   uint32_t vertex_stride = 0;
   int color_target_count = 1;
+  /// Targets the fragment shader writes, from the first; 0 = all. The others
+  /// are masked off (a material shader without the third G-buffer output).
+  int written_color_targets = 0;
   /// "Over" blending with the same state on every color target: colour
   /// `src * src_alpha + dst * (1 - src_alpha)`, alpha
   /// `src_alpha + dst_alpha * (1 - src_alpha)` (coverage). Set by the
@@ -110,6 +124,12 @@ struct gpu_pipeline_desc {
   /// There is no depth test or depth attachment at all: overlap is decided
   /// by draw order (spec/28_unified_deferred_rendering/DESIGN.md 3.3).
   bool blend_enabled = false;
+  /// Blend state used when `blend_enabled` is false; `blend_enabled == true`
+  /// is the same as `gpu_blend_mode::Over`.
+  gpu_blend_mode blend_mode = gpu_blend_mode::None;
+
+  /// @brief The blend state this pipeline resolves to.
+  gpu_blend_mode effective_blend() const { return blend_enabled ? gpu_blend_mode::Over : blend_mode; }
   /// Format of every colour target this pipeline draws into; must match
   /// the `gpu_pass_desc::format` of the passes it is used in.
   gpu_target_format target_format = gpu_target_format::RGBA8;
@@ -130,6 +150,9 @@ struct gpu_pass_desc {
   /// spec/34_post_processing/DESIGN.md section 5.5), recreated only when its
   /// shape changes, freed by `release_gpu_targets()`.
   uint64_t target_id = 0;
+  /// Distinguishes passes of the same shape that must not share targets
+  /// (a pass that samples the previous pass's output, e.g. the shadow blur).
+  int slot = 0;
 };
 
 /**

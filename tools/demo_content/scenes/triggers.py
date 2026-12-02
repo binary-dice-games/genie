@@ -40,7 +40,7 @@ def build(b: gs.SceneBuilder) -> None:
     b.image("ChestDeco", "environment", "chest", 190, -200)
     for i, (x, y) in enumerate([(-200, -190), (200, 190), (-200, 190)]):
         b.anim(f"Flame{i}", "environment", "flame", "burn", x, y, frame_rate=10, emissive=1.0)
-        b.light(f"Light{i}", x, y, depth=50, color=(1.0, 0.7, 0.4), intensity=0.9, range=240)
+        b.light(f"Light{i}", x, y - 50, height=50, color=(1.0, 0.7, 0.4), intensity=0.9, range=240)
     gs.hero(b, -150, 60)
 
 

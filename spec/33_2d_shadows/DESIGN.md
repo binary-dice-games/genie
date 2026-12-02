@@ -91,69 +91,70 @@ A sprite whose `"shadow_surface"` is `"Flat"` is instead a decal **on** the
 floor (rug, puddle, floor tile): `H = 0`, it never casts, it receives on the
 floor plane.
 
-**Light-facing casters.** A real card seen edge-on from the light would cast a
-zero-width shadow (sun from the east: every texel of a tree lies on one
-screen row). genie therefore turns a *caster* about its vertical axis to face
-the light, like a Y-axis billboard: its card plane passes through `B`
-perpendicular to the horizontal direction `a` from the light to `B`
-(`a` = the light's travel direction for a Directional light). Lateral offset `u`
-maps to the horizontal unit vector `p = (-a.y, a.x)`. The shadow therefore
-never collapses, and an elongated shadow of a tree is the tree's silhouette
-stretched away from the light. *Receivers* are not turned: they are drawn
-facing the camera, so their card plane is the screen-aligned plane `y = B_R.y`.
+**Screen-aligned casters.** The card is never turned toward the light: its
+bottom edge is the sprite's bottom edge, so a shadow always starts where the
+sprite stands, and only its upper part is skewed away from the light (the
+classic fake 2D shadow). Lateral offset `u` is world x. A light shining along
+the card (`a` horizontal) would flatten the shadow to a line, so shadow alpha
+is multiplied by `smoothstep(0.05, 0.4, |a.y|)` and it fades out there.
+*Receivers* are screen-aligned too: their card plane is `y = B_R.y`.
 
 ### 3.2 Projecting a caster texel onto a surface
 
-A caster texel `(u, z)` is the 3D point `Q = (B + u*p, z)`. Its shadow on a
-surface is `Q` projected from the light onto that surface.
+A caster texel `(u, z)` is the 3D point `Q = (B + (u, 0), z)`. Its shadow is
+`Q` carried along the sheared rays below onto a surface.
 
 **Ground (z = 0), Point light `L = (Lx, Ly, Lz)`**, `Lz` = pose depth
-(clamped to at least 1; it must exceed `z`, rows with `z >= 0.98 * Lz` are cut):
+(clamped to at least 1). The exact perspective map `s = Lz / (Lz - z)` was
+tried first and rejected: for a sprite as tall as, or taller than, a low light
+near it, the rows blow up, hit the length cap together and collapse onto one
+line, so the shadow no longer resembles the sprite. Instead the card is
+**sheared**, like the shadow of a distant light whose elevation matches the
+light's angle over the caster's base:
 
 ```
-s        = Lz / (Lz - z)
-G(u, z)  = L.xy + (B - L.xy + u * p) * s       // ground point, drawn at screen G
+G(u, z)  = B + (u, 0) + z * (d / Lz) * a        // d = |B - L.xy|, drawn at screen G
 ```
 
-The shadow of the texel's base is itself; the farther up the texel, the larger
-`s` and the farther the shadow lands beyond the base, along `a`:
-`|G - B| = d * (s - 1)` for a base at horizontal distance `d` from the light.
-**A light twice as high gives roughly half the shadow length**; a light directly
-above the caster (`d = 0`) throws no displacement at all, only the card's own
-silhouette widened by `s`.
+The shadow of the texel's base is itself; the farther up the texel, the farther
+the shadow lands beyond the base, along `a`. **A light twice as high gives half
+the shadow length**, a light farther from the caster gives a longer one, and a
+light directly above the caster (`d = 0`) throws no displacement. The shadow is
+always the sprite's own silhouette, stretched. The lateral widening of true
+perspective is dropped on purpose.
 
 **Ground, Directional light** with horizontal travel `a` and elevation `e`
 (the existing `"elevation"`: 0 horizontal, 90 vertical):
 
 ```
-G(u, z) = B + u * p + z * cot(e) * a           // clamp e to [1 deg, 90 deg]
+G(u, z) = B + (u, 0) + z * cot(e) * a           // clamp e to [1 deg, 90 deg]
 ```
 
-**Receiver card plane `y = R.y`.** The same projection from `L`, solving for
-the ray's crossing of that plane instead of `z = 0`. With `Q.y = (B + u*p).y`:
+**Receiver card plane `y = R.y`.** The same sheared ray, with `cot` the
+horizontal travel per unit height (`d / Lz`, or `cot(e)`), stopped at that
+plane instead of at `z = 0`:
 
 ```
-lambda   = (R.y - Q.y) / (Q.y - L.y)           // Directional: (R.y - Q.y) / w.y,
-                                               // w = travel direction in 3D
-shadow   = Q + lambda * (Q - L)  =>  (x', R.y, z')   drawn at screen (x', R.y - z')
+travel = (R.y - B.y) / a.y
+x'     = B.x + u + a.x * travel
+z'     = z - travel / cot                      // drawn at screen (x', R.y - z')
 ```
 
-Valid only for `lambda > 0` (the caster is between the light and the
-receiver's plane); rows with `lambda <= 0` or a denominator near 0 (light
-travelling parallel to the plane) are dropped. This is why a receiver at a
-different `y` sees the same caster's shadow at a different place and height:
-**the shadow is a property of the receiver's surface, not a flat decal**.
+Valid only for `travel > 0` (the plane is ahead of the caster) and `a.y` not
+near 0. A receiver at a different `y` sees the same caster's shadow at a
+different place and height: **the shadow is a property of the receiver's
+surface, not a flat decal**. It joins the floor shadow because both use the
+same rays.
 
-Both are planar projective maps, so a caster quad cut into a few **strips**
-along `z` and projected strip corner by strip corner is a visually exact
-textured mesh (4-16 strips by `H / Lz`; a Directional ground projection is
-affine, so one strip suffices).
+A caster quad is cut into a few **strips** along `z` (4-16) and projected
+strip corner by strip corner, which follows the soft length cap below.
 
-**Length cap and fade.** Shadow travel from the base is capped at the light's
-`"shadow_max_length"`; shadow alpha fades to 0 over the last 25% of the cap and
-over the last 20% of `"shadow_range"` (the cut is never visible). The cap is
-what keeps grazing lights (elevation near 0, `Lz` near the caster's height)
-finite.
+**Length cap and fade.** Ground shadow travel from the base is limited to the
+light's `"shadow_max_length"` M by a soft cap: identity up to `M/2`, then a
+smooth strictly increasing approach to `M`, so the rows of a tall card keep
+their order instead of collapsing. Shadow alpha fades to 0 over the last 25% of
+`M` and over the last 20% of `"shadow_range"` (the cut is never visible). The
+cap is what keeps grazing lights (elevation near 0) finite.
 
 ### 3.3 Shadows on other objects: the draw-order shadow pass
 
@@ -239,6 +240,40 @@ Penumbra is a separable blur of the mask, done at half resolution:
 *Not done here:* a physically right penumbra that grows with caster height
 (contact hardening). Section 9 describes how to add it later.
 
+### 3.6 Lights behind an upright sprite
+
+An upright card shows the side facing down the screen, so a light whose floor
+position is above the card's base `y` (or a Directional light travelling down
+the screen) only reaches the hidden side. The geometry pass writes a third
+`RGBA8` target, **facing**: `r` = height above the base in reference-plane
+units, stored as `(h + 64) / 512`; `g` = upright flag; `a` = coverage, the blend
+weight (the other targets' alphas serve the same purpose for their own blend, so
+none was free). The lighting pass rebuilds the base `y` and, for every
+non-ambient light, multiplies visibility by
+`1 - upright * smoothstep(0, 0.4, t.y)`, `t` being the unit floor direction in
+which the light travels to the base.
+
+The flag is set for mesh sprites that are `Upright` with `"receive_shadows"` on,
+while `render.sprite_backlight` is true. Tiles and particles write 0. Material
+shaders write only albedo and normal, so their pipelines mask the third target
+(`gpu_pipeline_desc::written_color_targets`); their pixels keep what is below.
+No separate rule is needed for cast shadows: a backlit surface already gets
+nothing from that light. *Rejected:* reusing the shadow mask (only 4 lights, and
+the blur fringes it) and a second sprite pass (redraws, can drift out of step).
+
+### 3.7 Where a Point light is
+
+A light glows above the floor, so its screen position is not where it stands.
+`light_component` `"floor_pivot"` (object-local offset, default `{0, 40}`) names
+the floor point under it. `placement()` yields that point and the height (its
+screen distance below the light, at least 1), and lighting, shadows and the
+front/behind test (3.6) all use those. Pose depth no longer affects lights
+(it still sorts sprites); scenes saved with only a depth get the default pivot.
+Elsewhere in this document, a Point light's "depth" means this height.
+Directional lights keep `"elevation"`: they have no position, and one 2D offset
+cannot express both their azimuth (the object's rotation) and their angle. The Scene view draws a stem from the light icon to the
+floor point.
+
 ## 4. Data Flow
 
 ```
@@ -295,9 +330,10 @@ shader does not alter it.
 | Surface | Change |
 |---|---|
 | `gpu_pipeline_desc` | `blend_enabled` stays ("over", spec 28 3.3). New `blend_mode` enum `{None, Over, Max, Erase}`; `blend_enabled == true` equals `Over`. |
+| `gpu_pass_desc` | New `slot` (default 0): passes of one shape with different slots get separate targets (mask = 1, blur = 2 and 3). |
 | `gpu_light_uniform` | `pos.w` = shadow channel, `dir.w` = shadow strength (no size change). |
 | lighting shader | Third sampler (set 2 binding 2): the shadow mask. |
-| New shaders | `shadow_stamp.vert/frag.glsl` (ground and receiver variants via a clip flag), `shadow_erase.frag.glsl`, `shadow_blur.frag.glsl`, each with a hand-ported `sdl3_gl` copy (spec 07 "Shaders"). |
+| New shaders | `shadow_stamp.vert.glsl` with `shadow_stamp_ground.frag.glsl`, `shadow_stamp_receive.frag.glsl` and `shadow_erase.frag.glsl` (one shared vertex format), `shadow_blur.frag.glsl` (uniform block `ShaderUniforms`), each with a hand-ported `sdl3_gl` copy (spec 07 "Shaders"). |
 | `viewport_debug_view` | New `shadow_buffer` (the mask as RGB). `lighting` unchanged but now shows shadows. |
 | `src/render/shadow_projection.hpp` | Pure functions of section 3.2, no GPU dependency (testable). |
 | Config | `render.shadow_quality`, `render.shadow_scale`, `render.shadow_max_casters`. |
@@ -326,15 +362,13 @@ would need thickness hacks. The card-projection model is analytic.
 light entirely. A "blob" style could still be offered later as a cheaper
 `"shadow_style"`.
 
-### 6.2 Light-facing casters
+### 6.2 Screen-aligned, skewed casters
 
-A camera-facing caster collapses to a line when the light is level with its
-card (section 3.1), which is exactly the sunset case the length feature
-exists for. Turning casters toward the light is the classic fix (Y-axis
-billboard) and costs nothing at runtime: it only changes the lateral axis
-`p`. The price is that a very wide sprite's shadow is as wide as the sprite
-from every direction, which suits trees, characters and props, not long walls
-(walls are a tile-caster job, section 9).
+Rotating the card to face the light (a Y-axis billboard) and true perspective
+projection were both built first and rejected on sight: the rotated base no
+longer matched the sprite's feet, and perspective smeared tall sprites near low
+lights. The skew keeps the base attached and the silhouette readable; its one
+degenerate case (light parallel to the sprite) is handled by fading.
 
 ### 6.3 Shadows per receiver surface, drawn in painter's order
 
@@ -387,7 +421,7 @@ arise: soft is cheap enough to be the default and hard is its zero setting.
   `d * H / (Lz - H)` for a point light and `H / tan(e)` for a directional one;
   doubling `Lz` roughly halves a point shadow; a light overhead gives zero
   displacement; length cap and fade; receiver-plane projection drops rows with
-  `lambda <= 0`; light-facing axis is stable at `d == 0`.
+  `lambda <= 0`; the shadow direction is stable at `d == 0`.
 - **Component tests** (`src/scene/tests`): defaults, round trip, clone, field
   attributes, accessors.
 - **Recording-renderer tests** (`src/imgui/tests`): no shadow light means no
@@ -408,7 +442,7 @@ arise: soft is cheap enough to be the default and hard is its zero setting.
 ## 9. Future work
 
 - **Tile casters**: a per-tile `"shadow_height"` property in `.tileset` so wall
-  tiles shadow (spec 30). Needs a long-wall caster, not the light-facing card
+  tiles shadow (spec 30). Needs a long-wall caster, not the screen-aligned card
   (6.2): a base segment with a height, extruded.
 - **Particle shadows** (a blob under particles) and **cast-only** sprites.
 - **More than 4 shadow lights** with a second mask target.

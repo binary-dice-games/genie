@@ -87,6 +87,30 @@ class mesh_component : public component {
   /// @brief Whether `pivot_source()` is `"Image"`.
   bool uses_image_pivot() const { return pivot_source().id == bison::key_t{"Image"}.id; }
 
+  /// @brief `"cast_shadows"`: the object projects a shadow
+  ///        (spec/33_2d_shadows/DESIGN.md section 5.2).
+  bool casts_shadows() const {
+    return cached_field_or<bool>(*this, cast_shadows_field_, bison::key_t{"cast_shadows"}, false);
+  }
+  /// @brief `"receive_shadows"`: shadows falling on the object darken it.
+  bool receives_shadows() const {
+    return cached_field_or<bool>(*this, receive_shadows_field_, bison::key_t{"receive_shadows"}, true);
+  }
+  /// @brief Whether `"shadow_surface"` is `"Flat"` (a floor decal, never casts).
+  bool shadow_surface_flat() const {
+    return cached_field_or<bison::key_t>(
+               *this, shadow_surface_field_, bison::key_t{"shadow_surface"}, bison::key_t{"Upright"})
+               .id == bison::key_t{"Flat"}.id;
+  }
+  /// @brief The shadow card height `H` in world units, before the object's
+  ///        scale (DESIGN 3.1): `"shadow_height"` when > 0, else the mesh
+  ///        height above the pivot (`height() * pivot().y`); 0 for `"Flat"`.
+  float shadow_card_height() const;
+  /// @brief The raw `"shadow_height"` field (0 = auto).
+  float shadow_height_override() const {
+    return cached_field_or<float>(*this, shadow_height_field_, bison::key_t{"shadow_height"}, 0.0f);
+  }
+
   /// @brief The `"pivot"` field (default `{0.5, 0.5}`).
   vec2 field_pivot() const;
 
@@ -113,6 +137,10 @@ class mesh_component : public component {
   std::optional<vec2> image_pivot_;
   mutable bison::field* pivot_field_ = nullptr;
   mutable bison::field* pivot_source_field_ = nullptr;
+  mutable bison::field* cast_shadows_field_ = nullptr;
+  mutable bison::field* receive_shadows_field_ = nullptr;
+  mutable bison::field* shadow_surface_field_ = nullptr;
+  mutable bison::field* shadow_height_field_ = nullptr;
   mutable bison::field* grid_cols_field_ = nullptr;
   mutable bison::field* grid_rows_field_ = nullptr;
   mutable bison::field* width_field_ = nullptr;

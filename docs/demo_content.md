@@ -75,8 +75,10 @@ up broken.
 - **Emissive.** Glowing parts are separate sprites (flames, crystals, wisps,
   UI): give their object `emissive` 1. Particles are lit like sprites; give
   a glowing emitter (fire, sparks) `emissive` 1.
-- **Lights.** A point light's pose depth is its height: 40-80 shows
-  normal-map relief on 32-128 px sprites. Directional lights need an
+- **Lights.** A point light glows at its object's position and stands on the
+  floor at its `floor_pivot` offset; that distance is its height (30-80 shows
+  normal-map relief on 32-128 px sprites). `genie_scene.light(..., height=)`
+  sets it; put it at the base of the prop the light sits on. Directional lights need an
   `elevation` (30-60) to light flat ground.
 
 ## Adding a sprite

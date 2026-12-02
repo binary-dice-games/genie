@@ -150,6 +150,7 @@ in vec4 v_color;
 
 layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_normal;
+layout(location = 2) out vec4 out_facing;
 
 uniform sampler2D glyph_tex;
 
@@ -181,6 +182,7 @@ void main() {
   vec3 rgb = (v_color.rgb * a_fill + outline_color.rgb * a_outline * (1.0 - a_fill)) / alpha;
   out_albedo = vec4(rgb, alpha);
   out_normal = vec4(0.5, 0.5, v_emissive, alpha);
+  out_facing = vec4(0.0, 0.0, 0.0, alpha);
 }
 )GLSL";
 

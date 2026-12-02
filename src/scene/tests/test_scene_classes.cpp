@@ -485,6 +485,83 @@ TEST_F(SceneClassesTest, LightComponentCachedAccessorsSurviveWritesAfterFirstRea
   EXPECT_FLOAT_EQ(light->range(), 42.0f);
 }
 
+// ── shadow fields (spec/33_2d_shadows) ───────────────────────────────────────
+
+TEST_F(SceneClassesTest, LightComponentShadowDefaults) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  ASSERT_NE(light, nullptr);
+  EXPECT_FALSE(light->casts_shadows());
+  EXPECT_FLOAT_EQ(light->shadow_range(), 0.0f);
+  EXPECT_FLOAT_EQ(light->shadow_max_length(), 128.0f);
+  EXPECT_FLOAT_EQ(light->shadow_strength(), 1.0f);
+  EXPECT_FLOAT_EQ(light->shadow_softness(), 0.0f);
+}
+
+TEST_F(SceneClassesTest, LightComponentShadowAccessorsSurviveWritesAndClone) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  ASSERT_NE(light, nullptr);
+  EXPECT_FALSE(light->casts_shadows()); // warm the caches
+  (void)light->shadow_softness();
+  (*light)["cast_shadows"_key] = true;
+  (*light)["shadow_range"_key] = 90.0f;
+  (*light)["shadow_max_length"_key] = 40.0f;
+  (*light)["shadow_strength"_key] = 0.5f;
+  (*light)["shadow_softness"_key] = 6.0f;
+  EXPECT_TRUE(light->casts_shadows());
+  EXPECT_FLOAT_EQ(light->shadow_range(), 90.0f);
+  EXPECT_FLOAT_EQ(light->shadow_max_length(), 40.0f);
+  EXPECT_FLOAT_EQ(light->shadow_strength(), 0.5f);
+  EXPECT_FLOAT_EQ(light->shadow_softness(), 6.0f);
+
+  auto clone = std::dynamic_pointer_cast<genie::light_component>(light->clone_ptr());
+  ASSERT_NE(clone, nullptr);
+  EXPECT_TRUE(clone->casts_shadows());
+  EXPECT_FLOAT_EQ(clone->shadow_softness(), 6.0f);
+}
+
+TEST_F(SceneClassesTest, MeshComponentShadowDefaults) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  ASSERT_NE(mesh, nullptr);
+  EXPECT_FALSE(mesh->casts_shadows());
+  EXPECT_TRUE(mesh->receives_shadows());
+  EXPECT_FALSE(mesh->shadow_surface_flat());
+  EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 0.0f); // zero-height mesh
+}
+
+TEST_F(SceneClassesTest, MeshComponentShadowCardHeight) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  ASSERT_NE(mesh, nullptr);
+  (*mesh)["height"_key] = 40.0f;
+
+  // Auto: mesh height above the pivot.
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 1.0f}; // feet
+  EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 40.0f);
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 0.5f}; // centre
+  EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 20.0f);
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 0.0f}; // top
+  EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 0.0f);
+
+  // Explicit override wins over auto.
+  (*mesh)["shadow_height"_key] = 64.0f;
+  EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 64.0f);
+
+  // Flat surfaces have no card.
+  (*mesh)["shadow_surface"_key] = "Flat"_key;
+  EXPECT_TRUE(mesh->shadow_surface_flat());
+  EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 0.0f);
+}
+
+TEST_F(SceneClassesTest, MeshComponentShadowFieldsClone) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  ASSERT_NE(mesh, nullptr);
+  (*mesh)["cast_shadows"_key] = true;
+  (*mesh)["receive_shadows"_key] = false;
+  auto clone = std::dynamic_pointer_cast<genie::mesh_component>(mesh->clone_ptr());
+  ASSERT_NE(clone, nullptr);
+  EXPECT_TRUE(clone->casts_shadows());
+  EXPECT_FALSE(clone->receives_shadows());
+}
+
 TEST_F(SceneClassesTest, LightComponentClonePreservesConcreteType) {
   auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
   (*light)["intensity"_key] = 2.5f;
@@ -1097,4 +1174,22 @@ TEST(CameraPixelSnap, IntegerWorldCoordinatesLandOnIntegerScreenPixels) {
       EXPECT_LE(std::abs(v.position.y + 4.81f) * v.zoom, 0.5f + 1e-4f);
     }
   }
+}
+
+TEST(LightComponent, FloorPivotSetsFloorPointAndHeight) {
+  genie::register_light_component();
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  genie::transform2d world;
+  world.tx = 10.0f;
+  world.ty = 20.0f;
+  // The default: a light 40 units above its floor point.
+  auto p = light->placement(world);
+  EXPECT_FLOAT_EQ(p.floor.y, 60.0f);
+  EXPECT_FLOAT_EQ(p.height, 40.0f);
+
+  (*light)["floor_pivot"_key] = std::vector<float>{5.0f, 12.0f};
+  p = light->placement(world);
+  EXPECT_FLOAT_EQ(p.floor.x, 15.0f);
+  EXPECT_FLOAT_EQ(p.floor.y, 32.0f);
+  EXPECT_FLOAT_EQ(p.height, 12.0f);
 }

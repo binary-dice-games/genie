@@ -41,23 +41,27 @@ namespace bdg::genie::gl_gbuffer_shaders {
 // See spec/07_rendering/DESIGN.md's "Geometry pass" section.
 
 // Vertex layout matches genie_ui_renderer.cpp's geometry_vertex: location 0 =
-// clip-space xy, location 1 = uv + emissive, location 2 = RGBA tint.
+// clip-space xy, location 1 = uv + emissive, location 2 = RGBA tint, location 3 = height above
+// the sprite base + upright flag.
 inline constexpr std::string_view kGeometryVertSrc = R"GLSL(#version 330 core
 layout(location = 0) in vec2 in_position;
 layout(location = 1) in vec3 in_uv_emissive;
 layout(location = 2) in vec4 in_color;
+layout(location = 3) in vec2 in_facing;
 out vec2 v_uv;
 out float v_emissive;
 out vec4 v_color;
+out vec2 v_facing;
 void main() {
   v_uv = in_uv_emissive.xy;
   v_emissive = in_uv_emissive.z;
   v_color = in_color;
+  v_facing = vec2((in_facing.x + 64.0) / 512.0, in_facing.y);
   gl_Position = vec4(in_position, 0.0, 1.0);
 }
 )GLSL";
 
-// Writes the same two blended G-buffer color targets as geometry.frag.glsl:
+// Writes the same three blended G-buffer color targets as geometry.frag.glsl:
 // albedo = (rgb, coverage), normal = (x, y, emissive, coverage). No depth
 // output: draw order decides overlap
 // (spec/28_unified_deferred_rendering/DESIGN.md sections 3.2-3.3).
@@ -65,10 +69,12 @@ inline constexpr std::string_view kGeometryFragSrc = R"GLSL(#version 330 core
 in vec2 v_uv;
 in float v_emissive;
 in vec4 v_color;
+in vec2 v_facing;
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
 layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_normal;
+layout(location = 2) out vec4 out_facing;
 void main() {
   vec4 albedo = v_color * texture(uAlbedo, v_uv);
   if (albedo.a < 0.001)
@@ -78,6 +84,7 @@ void main() {
   vec2 normal_xy = texture(uNormal, v_uv).xy;
   out_albedo = albedo;
   out_normal = vec4(normal_xy, v_emissive, albedo.a);
+  out_facing = vec4(v_facing, 0.0, albedo.a);
 }
 )GLSL";
 
@@ -113,10 +120,12 @@ layout(location = 1) out vec4 out_light;
 
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
+uniform sampler2D uShadow; // shadow mask, one channel per shadow light (spec/33)
+uniform sampler2D uFacing; // encoded height above the sprite base, upright (spec/33)
 
 struct GpuLight {
-  vec4 pos;             // xyz = world pos (z = height above the z = 0 plane), w unused
-  vec4 dir;              // xy = direction * cos(elevation), z = sin(elevation)
+  vec4 pos;             // xyz = world pos (z = height above the z = 0 plane), w = shadow channel (-1 none)
+  vec4 dir;              // xy = direction * cos(elevation), z = sin(elevation), w = shadow strength
   vec4 color_intensity; // rgb = color, a = intensity
   float range;
   int light_type;       // 0 = Point, 1 = Directional, 2 = Ambient
@@ -160,6 +169,19 @@ void main() {
   vec2 world_xy = camera.xy + (screen_px - viewport_size.xy * 0.5) / camera.z;
   vec3 frag_pos = vec3(world_xy, 0.0);
 
+  vec4 shadow_mask = texture(uShadow, v_uv);
+  // viewport_size.z = 3: the "Shadow Buffer" debug view (the mask itself).
+  if (viewport_size.z > 2.5) {
+    out_color = vec4(max(shadow_mask.rgb, vec3(shadow_mask.a)), 1.0);
+    out_light = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+  // Where the sprite at this pixel stands: an upright card shows the side
+  // facing down the screen, so a light farther up than its base is behind it.
+  vec4 facing = texture(uFacing, v_uv);
+  float inv_facing = facing.a > 0.0001 ? 1.0 / facing.a : 0.0;
+  float upright = clamp(facing.g * inv_facing, 0.0, 1.0);
+  float base_y = world_xy.y + facing.r * inv_facing * 512.0 - 64.0;
   vec3 lit = vec3(0.0);
   int count = light_count.x;
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {
@@ -182,12 +204,120 @@ void main() {
       attenuation = clamp(1.0 - dist / range, 0.0, 1.0);
     }
 
+    float visibility = 1.0;
+    if (light.pos.w > -0.5) {
+      int ch = int(light.pos.w + 0.5);
+      float m = ch == 0 ? shadow_mask.r : (ch == 1 ? shadow_mask.g : (ch == 2 ? shadow_mask.b : shadow_mask.a));
+      visibility = 1.0 - clamp(light.dir.w, 0.0, 1.0) * m;
+    }
+    // Direction the light travels along the floor to reach the sprite's base;
+    // positive y (down the screen) means it arrives from behind.
+    vec2 travel = light.light_type == LIGHT_TYPE_DIRECTIONAL ? light.dir.xy : vec2(world_xy.x, base_y) - light.pos.xy;
+    float travel_length = length(travel);
+    if (travel_length > 0.0001)
+      visibility *= 1.0 - upright * smoothstep(0.0, 0.4, travel.y / travel_length);
     float ndotl = max(dot(normal, light_dir), 0.0);
-    lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation;
+    lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation * visibility;
   }
 
   out_color = vec4(mix(albedo * lit, albedo, emissive), coverage);
   out_light = vec4(lit, coverage);
+}
+)GLSL";
+
+// ── shadow pass (shadow_*.glsl, spec/33_2d_shadows/DESIGN.md) ─────────────────
+
+// Vertex layout matches genie_ui_renderer.cpp's shadow_vertex: location 0 =
+// clip-space xy, 1 = caster uv, 2 = receiver-local xy, 3 = receiver uv rect,
+// 4 = one-hot light channel * fade.
+inline constexpr std::string_view kShadowStampVertSrc = R"GLSL(#version 330 core
+layout(location = 0) in vec2 in_position;
+layout(location = 1) in vec2 in_caster_uv;
+layout(location = 2) in vec2 in_local;
+layout(location = 3) in vec4 in_rect;
+layout(location = 4) in vec4 in_color;
+out vec2 v_caster_uv;
+out vec2 v_local;
+flat out vec4 v_rect;
+out vec4 v_color;
+void main() {
+  v_caster_uv = in_caster_uv;
+  v_local = in_local;
+  v_rect = in_rect;
+  v_color = in_color;
+  gl_Position = vec4(in_position, 0.0, 1.0);
+}
+)GLSL";
+
+// Sampler naming: the GL backend binds samplers by the fixed names uAlbedo,
+// uNormal, uShadow in that order, so the shadow shaders reuse them:
+// uAlbedo = caster / sprite / mask texture, uNormal = receiver texture.
+inline constexpr std::string_view kShadowStampGroundFragSrc = R"GLSL(#version 330 core
+in vec2 v_caster_uv;
+in vec2 v_local;
+flat in vec4 v_rect;
+in vec4 v_color;
+out vec4 out_color;
+uniform sampler2D uAlbedo;
+void main() {
+  float a = texture(uAlbedo, v_caster_uv).a;
+  out_color = v_color * a;
+}
+)GLSL";
+
+inline constexpr std::string_view kShadowStampReceiveFragSrc = R"GLSL(#version 330 core
+in vec2 v_caster_uv;
+in vec2 v_local;
+flat in vec4 v_rect;
+in vec4 v_color;
+out vec4 out_color;
+uniform sampler2D uAlbedo;
+uniform sampler2D uNormal;
+void main() {
+  float a = texture(uAlbedo, v_caster_uv).a;
+  bool inside = v_local.x >= 0.0 && v_local.x <= 1.0 && v_local.y >= 0.0 && v_local.y <= 1.0;
+  vec2 ruv = mix(v_rect.xy, v_rect.zw, clamp(v_local, 0.0, 1.0));
+  float r = inside ? texture(uNormal, ruv).a : 0.0;
+  out_color = v_color * (a * r);
+}
+)GLSL";
+
+inline constexpr std::string_view kShadowEraseFragSrc = R"GLSL(#version 330 core
+in vec2 v_caster_uv;
+in vec2 v_local;
+flat in vec4 v_rect;
+in vec4 v_color;
+out vec4 out_color;
+uniform sampler2D uAlbedo;
+void main() {
+  out_color = vec4(0.0, 0.0, 0.0, texture(uAlbedo, v_caster_uv).a);
+}
+)GLSL";
+
+// Uses the fullscreen vertex shader (kLightingVertSrc). Its uniform block is
+// named ShaderUniforms; sdl3_gl_renderer binds it like LightingUniforms.
+inline constexpr std::string_view kShadowBlurFragSrc = R"GLSL(#version 330 core
+in vec2 v_uv;
+out vec4 out_color;
+uniform sampler2D uAlbedo;
+layout(std140) uniform ShaderUniforms {
+  vec4 step_uv;
+  vec4 radius_px;
+};
+void main() {
+  vec4 sum = vec4(0.0);
+  float wsum = 0.0;
+  for (int k = -4; k <= 4; ++k) {
+    float fk = float(k);
+    float w = exp(-0.125 * fk * fk);
+    wsum += w;
+    vec4 r = radius_px * 0.25 * fk;
+    sum.r += w * texture(uAlbedo, v_uv + step_uv.xy * r.r).r;
+    sum.g += w * texture(uAlbedo, v_uv + step_uv.xy * r.g).g;
+    sum.b += w * texture(uAlbedo, v_uv + step_uv.xy * r.b).b;
+    sum.a += w * texture(uAlbedo, v_uv + step_uv.xy * r.a).a;
+  }
+  out_color = sum / wsum;
 }
 )GLSL";
 

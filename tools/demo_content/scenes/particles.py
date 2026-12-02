@@ -34,7 +34,7 @@ def build(b: gs.SceneBuilder) -> None:
             spawn_rate=12.0, initial_speed=[30.0, 70.0], initial_direction_spread_degrees=70.0, emissive=1.0)
     emitter(b, "Smoke", -150, 10, rotation=up, sort_y=fire_y, image="textures/fx.atlas#smoke-2", size=[10.0, 24.0], life=[1.5, 3.0],
             spawn_rate=8.0, initial_speed=[10.0, 25.0], initial_direction_spread_degrees=30.0, tint_curve=SMOKE_TINT)
-    b.light("FireLight", -150, 20, depth=45, color=(1.0, 0.6, 0.3), intensity=1.4, range=200)
+    b.light("FireLight", -150, 20, height=32, color=(1.0, 0.6, 0.3), intensity=1.4, range=200)
     # Anvil sparks (a fast, narrow fountain).
     b.image("Anvil", "environment", "rock-small", 150, 60)
     emitter(b, "Sparks", 150, 50, rotation=up, sort_y=gs.feet_y("environment", "rock-small", 60) + 1, image="textures/fx.atlas#spark", size=[4.0, 7.0], life=[0.3, 0.7],
