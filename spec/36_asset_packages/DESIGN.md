@@ -1,0 +1,484 @@
+# 36_asset_packages — packing game content into mountable package files
+
+Status: design in progress.
+
+Builds on [01_core_architecture](../01_core_architecture/DESIGN.md),
+[03_assets](../03_assets/DESIGN.md), [04_scene_graph](../04_scene_graph/DESIGN.md),
+[05_server](../05_server/DESIGN.md),
+[13_asset_toolchains](../13_asset_toolchains/DESIGN.md),
+[21_editor_ux](../21_editor_ux/DESIGN.md),
+[26_genie_app_and_demos](../26_genie_app_and_demos/DESIGN.md) and
+[35_async_loading](../35_async_loading/DESIGN.md).
+
+## 1. Purpose and scope
+
+Ship a game's baked content as a few **package files** (`<name>.package`,
+zip format) instead of a loose `resources/` tree, like Unity asset bundles
+or Godot `.pck` files. A package is declared by a package `.meta` in a
+directory of the project's `assets/`; a **build** step writes one package
+per declaration. The **player** (`genie --mode=game` on a built project)
+mounts packages into a per-session virtual file system and reads every
+engine file through it, as if the files were on disk. Scenes name the
+packages they need, so loading a scene mounts them and unloading it
+unmounts them. A **startup package** is mounted at launch and holds the
+first scene.
+
+The editor keeps working on loose files in `assets/` and `resources/`; it
+never mounts packages. It gets a **Build** button and menu item that run
+the build with a modal progress window (progress bar plus a log of every
+packed file). The build is **incremental**: unchanged packages are not
+rewritten, and unchanged files inside a changed package are not
+recompressed (section 6.3).
+
+Out of scope:
+
+- exporting a standalone player (copying the executable, installers,
+  platform bundles). The build produces a directory that the existing
+  `genie` binary runs (section 6.5);
+- downloading packages on demand (HTTP, browser fetch), patches and DLC
+  versioning beyond a format number and a build id;
+- encryption, signing and obfuscation;
+- asset memory budgets and eviction (as in spec/35);
+- mounting packages in the editor or in editor play mode.
+
+Owns `src/packaging/` (new: virtual file system, package reader and
+writer, build pipeline, `package_manager`). Changes `src/assets` (every
+`load_contents()`), `src/scene` (scene file reading, `"packages"` field),
+`src/server` (`project`, `genie_context`, `scene_manager`, `prefab_manager`),
+`src/loading/scene_loader`, `src/render` (texture reads), `src/audio`,
+`src/video`, `src/input`, `src/scripting`, `src/toolchains/asset_processor`
+(ignore package metas), `src/editor` (Build button, Build window, Assets
+panel package marker), `app/` (flags, player startup), `projects/demo`,
+`docs/packages.md` (new).
+
+## 2. Design goals
+
+1. Engine code reads a file the same way in the editor (loose files) and in
+   the player (packages); no reader knows where its bytes come from.
+2. A built player reads no file from `assets/` or `resources/`.
+3. Loading a scene mounts exactly the packages it needs; a missing package
+   or a file in no package is a **build** error, not a runtime surprise.
+4. Rebuilding after a small change costs time proportional to the change:
+   unchanged packages are skipped, unchanged files are copied without
+   recompression.
+5. Packages are plain zip files: any zip tool can list and extract them.
+6. Same behaviour on Linux, MSYS2, MSVC and wasm (player only on wasm).
+
+## 3. Key abstractions
+
+### 3.1 Package declaration (`<name>.package.meta`)
+
+A JSON file in a directory under `assets/`. The package covers that
+directory recursively. Package name = file stem (`forest.package.meta` ->
+`forest`), unique in the project, `[A-Za-z0-9_.-]`.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `exclude` | string[] | `[]` | Globs, relative to the directory, of baked files left out. |
+| `include` | string[] | `[]` | Extra resource-relative files or globs outside the directory (e.g. a shared font) added to this package. |
+| `compression` | string | `"auto"` | `auto`, `store` or `deflate` (section 7, D5). |
+| `description` | string | `""` | Shown in the Build window and the catalog. |
+
+A nested declaration carves its subtree out of the enclosing package: every
+baked file belongs to the nearest package directory above it. A file
+claimed twice (through `include`) is a build error.
+
+`asset_processor` skips `*.package.meta`: it is not a toolchain meta.
+
+### 3.2 Package contents
+
+Packages hold **baked** files (the `resources/` side), at their
+resource-relative paths, because that is what the engine reads. The build
+maps a package directory `assets/<d>` to its baked files through the asset
+cache (`resources/.genie_asset_cache.json`): the outputs of every toolchain
+`.meta` under `assets/<d>` (excluding nested package directories), plus
+`include`, minus `exclude`. Never packed: thumbnails (`*.thumbnail.png`,
+`.thumbnails/`), `.info` sidecars (spec/31), the asset cache and anything
+under `private/`.
+
+Each package also contains `.genie/package.json` (written last):
+
+| Key | Meaning |
+|---|---|
+| `format` | package format, `1` |
+| `name`, `description` | from the declaration |
+| `build_id` | unique id of the build that wrote the package |
+| `engine_version` | genie version that built it |
+| `files` | array of `{path, size, crc32}` |
+
+### 3.3 Catalog (`catalog.json`)
+
+Written by the build next to the packages; read by the player before any
+mount. It answers "which packages does this scene need" without reading
+the scene, which itself lives in a package.
+
+| Key | Meaning |
+|---|---|
+| `format`, `build_id` | as above |
+| `startup_package` | name |
+| `packages` | array of `{name, file, size, crc32, build_id}` |
+| `scenes` | array of `{path, packages}`: every packed `.scene` and the packages it needs, its own first |
+| `files` | array of `{path, package}`, for error messages and `find_package()` |
+
+### 3.4 Scene `"packages"` field
+
+`scene` gains `"packages"` (string array, persisted, default empty): the
+packages the author says the scene needs, beyond those the build finds
+(section 5.3), e.g. content named only by script code. Edited in the
+Inspector's scene section as a list of names picked from the project's
+declarations. The build stores the union in the catalog; it does not
+rewrite the scene file.
+
+### 3.5 `vfs` — the virtual file system (C++ only)
+
+Per-session (`genie::context::vfs`), used by every engine reader instead of
+`std::ifstream`/`fopen`/file paths. Paths are sandbox-relative, already
+checked by the existing sandbox rules (`file_service::resolve_path()`'s
+lexical check).
+
+- `open(path) -> std::unique_ptr<file_reader>` (`read`, `seek`, `tell`,
+  `size`; null if not found);
+- `read_all(path) -> std::optional<std::string>`;
+- `exists(path)`, `list(dir)` (mounted entries merged with disk);
+- `native_path(path) -> std::optional<std::filesystem::path>`: the disk
+  file, only when the path is not served by a package (editor tools that
+  must write files use this).
+
+Resolution order: mounted packages, newest mount first, then the sandbox
+directory on disk. In the player the sandbox directory is the writable
+per-session directory, so files a game writes at runtime are still found.
+`vfs` is safe for concurrent use: the mount table is a
+`bison::synchronized<>` snapshot (`std::shared_ptr` swapped on mount and
+unmount), so readers never block on each other.
+
+### 3.6 `package_archive`
+
+An opened `.package`: the zip central directory parsed once (with miniz,
+already vendored by wish) into an immutable `path -> {offset, sizes,
+method, crc32}` map. Each `file_reader` opens its own file handle, so
+concurrent readers share no state; stored entries are read and seeked in
+place, deflated entries are inflated (`tinfl`) as they are read, and a
+backwards seek in a deflated entry restarts it. Archives are cached
+process-wide by canonical path and shared between sessions; a reader holds
+a `shared_ptr` to its archive, so unmounting never invalidates an open
+stream (music, video).
+
+### 3.7 `package_manager`
+
+Per-session manager (`"__GeniePackageManager"`, `genie::context`), section
+4. Mounts are reference counted: the startup package holds a permanent
+reference, each loaded scene one reference per package it needs.
+
+### 3.8 `package_builder`
+
+The build pipeline (section 5), in `genie_core` because computing scene
+dependencies needs the engine's classes and spec/35's dependency discovery.
+Runs on its own worker thread, cancellable, reporting progress through a
+callback. Used by the editor's Build window and the `--build` command-line
+mode.
+
+## 4. Runtime
+
+### 4.1 Player startup
+
+A project runs **packaged** when its manifest has `"packaged": true`
+(written by the build, section 6.5). Then:
+
+1. `project::open()` reads `packages_dir` and `catalog.json`; a missing
+   catalog or a format newer than the engine knows is exit code 2.
+2. The session sandbox is a fresh writable directory (as for a socket
+   client), not `resources_dir`.
+3. `package_manager` mounts the startup package (permanent reference). The
+   build guarantees it holds the startup scene, the `input_maps`, the
+   loading scene (`loading.scene`, spec/35) and everything they need.
+4. Startup continues as in spec/26 section 3.3 (no rebake), reading
+   through `vfs`.
+
+### 4.2 Scene load and unload
+
+- `scene_manager::load(path, name)` and `scene_loader::load_async` (spec/35
+  `reading` stage) first call `package_manager.acquire_scene(path)`: look up
+  the scene in the catalog and mount each listed package (reference +1).
+  A scene not in the catalog in packaged mode fails the load naming the
+  path. Opening an archive is cheap (one central-directory read) so this
+  runs on the loader's worker.
+- `scene_manager::unload(name)` and replacing a scene release its
+  references. A package whose count drops to zero is unmounted at the next
+  frame boundary, after the scene switch, so a level that replaces another
+  using the same packages never unmounts them in between.
+- A failed or cancelled async load releases what it acquired.
+- In loose-file mode (editor, game mode on an unbuilt project) both calls
+  are no-ops: nothing to mount, `vfs` reads disk.
+
+Assets already loaded from a package stay cached after the package is
+unmounted (no eviction, as in spec/35); a later *new* load of a path from
+an unmounted package fails like a missing file.
+
+### 4.3 Readers that change
+
+Every reader in the engine goes through `vfs`:
+
+| Reader | Change |
+|---|---|
+| `asset::load_contents()` (all asset classes) | takes `(vfs&, path)` instead of a resolved `std::filesystem::path`; shader/post-effect sub-files resolve relative to the manifest's path through `vfs` |
+| `scene::load`, `prefab_manager::read_file`, `input_manager` maps, `tileset_asset` | `vfs::read_all` |
+| `sdl3_gpu`/`sdl3_gl` texture load, `scene_loader` decode | `stbi_load_from_memory` |
+| `audio_manager` | a miniaudio `ma_vfs` over `vfs` (streaming kept) |
+| `video_manager` | an FFmpeg `AVIOContext` over `file_reader` |
+| fonts, scripts, sketch symbols, metadata reads | `vfs::read_all` |
+
+Files outside the session's content (engine `resources/embedded`, `genie:`
+built-ins, `genie.json` config, the project manifest, script save data in
+the user store) do not go through packages.
+
+## 5. The build
+
+### 5.1 Steps
+
+1. **Bake.** Run `genie_asset_processor` on the project (as the editor's
+   Rebuild does), so `resources/` and the asset cache are current. A bake
+   failure stops the build.
+2. **Declarations.** Scan `assets/` for `*.package.meta`; validate names,
+   globs, the startup package (`genie.project` `"startup_package"`).
+3. **Assign files.** Map every baked file to its package (section 3.2).
+4. **Scene dependencies.** For every packed `.scene`: load it into a
+   scratch scene (not registered, as thumbnails do), run spec/35's
+   dependency discovery, and map each dependency's files to packages. The
+   scene's package set is its own package, the packages of its
+   dependencies and its `"packages"` field. Prefabs and the startup
+   package's input maps are walked the same way.
+5. **Validate.** Errors: a dependency in no package, an unknown package in
+   a `"packages"` field, a file claimed twice, a startup scene, input map or
+   loading scene outside the startup package's closure, a package with no
+   files. Warnings: baked files in no package (listed once, with counts by
+   directory), packages no scene references.
+6. **Write packages**, incrementally (section 5.2), in parallel on the
+   toolchain `thread_pool`, each to `<name>.package.tmp` then renamed over
+   the old file, so a cancelled or failed build never leaves a torn
+   package.
+7. **Write** `catalog.json`, the player manifest (section 6.5) and the
+   build cache, in that order, each through a temporary file and rename.
+
+Each step logs; step 6 logs one line per file (`packed`, `reused` or
+`skipped package (up to date)`). Progress is weighted by bytes: steps 1-5
+take 0.3, step 6 0.65, step 7 0.05.
+
+### 5.2 Incremental packing
+
+The build cache `<build_dir>/.genie_package_cache.json` holds, per package,
+a **signature** and, per file, `{path, size, mtime, crc32}` as packed. The
+package signature is a hash over: the declaration file's content, the
+sorted list of `(path, size, mtime)` of every assigned file, the
+compression settings and the package format. Then, per package:
+
+- **Unchanged** (signature equal, the `.package` exists with the cached
+  size and the same `build_id` in its manifest): not written. Its
+  `build_id` and entries carry over into the new catalog.
+- **Changed**: a new zip is written. A file whose `(size, mtime)` matches
+  the cache entry is copied from the previous `.package` as its raw
+  compressed bytes (miniz `mz_zip_writer_add_from_zip_reader`: no
+  decompression, no recompression). Only new and changed files are read
+  from `resources/` and compressed. Removed files are simply not copied.
+- **No previous package, a corrupt one, or `Clean Build`**: every file is
+  compressed.
+
+`(size, mtime)` is the same staleness test `asset_processor` uses (spec/13);
+the CRC stored in the zip is checked on reuse, and a mismatch falls back to
+recompressing that file. Scene dependency discovery (step 4) is also
+cached, keyed by the scene's `(size, mtime)` and the signatures of the
+dependency files it found last time; an unchanged scene skips the scratch
+load. Packages of deleted declarations are deleted from `packages_dir`.
+
+### 5.3 Why computed plus authored scene packages
+
+The author cannot be trusted to list every atlas a prefab's material uses,
+and the build can find those; the build cannot see assets named only in
+script strings, so the author lists those packages (or the asset's package
+is the scene's own). The union covers both, and validation catches the
+first kind.
+
+## 6. Public API contract
+
+### 6.1 `package_manager` (bison methods)
+
+| Method | Parameters | Result and failure |
+|---|---|---|
+| `mount` | `name` | Mounts the package (reference +1). Throws if unknown in the catalog, the file is missing, its CRC or `build_id` differs from the catalog, or its format is newer than the engine. |
+| `unmount` | `name` | Reference -1; unmounted at zero at the next frame boundary. Throws if not mounted. The startup package's permanent reference cannot be dropped. |
+| `mounted` | | array of `{name, references}` |
+| `packaged` | | bool: the session reads from packages |
+| `find_package` | `path` | the package containing `path`, or none |
+| `scene_packages` | `path` | the catalog's package list for a scene |
+
+`mount`/`unmount` let a game preload a package before a scene needs it
+(e.g. behind a loading screen) and are exposed to scripts as
+`genie.packages.mount(name)` / `unmount(name)` / `mounted()`. In loose-file
+mode `mount`/`unmount` only count references.
+
+### 6.2 `package_builder` (bison methods on `package_manager`, editor and CLI)
+
+| Method | Parameters | Result |
+|---|---|---|
+| `build` | `clean` (bool, default false), `run` (bool, default false) | starts a build job; throws if one is running or the project is packaged |
+| `cancel_build` | | no-op when idle |
+| `build_status` | | `state` (`idle`/`running`/`succeeded`/`failed`/`cancelled`), `progress`, `stage`, `error`, `log_since` |
+
+Events on `event_manager`: `package_build_progress` (`progress`, `stage`,
+`lines`), `package_build_finished` (`state`, `error`, `packages_written`,
+`packages_skipped`, `files_compressed`, `files_reused`, `seconds`).
+
+### 6.3 Project manifest additions (`genie.project`)
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `startup_package` | string | required to build | Package mounted at launch. |
+| `build_dir` | string | `"build"` | Build output directory (player project). |
+| `packaged` | bool | `false` | Written `true` only in the built player manifest. |
+| `packages_dir` | string | `"packages"` | Relative to the manifest; set in the player manifest. |
+
+### 6.4 Command line
+
+| Flag | Meaning |
+|---|---|
+| `--build` | Build packages for `--project` headlessly and exit (0 ok, 1 build error). No window. For CI. |
+| `--clean_build` | With `--build`: ignore the build cache. |
+
+### 6.5 Build output
+
+```
+<build_dir>/
+  genie.project            player manifest: name, version, startup_scene,
+                           input_maps, settings, startup_package,
+                           "packaged": true, "packages_dir": "packages"
+  packages/
+    catalog.json
+    <name>.package ...
+  .genie_package_cache.json
+```
+
+`genie --project=<build_dir> --mode=game` runs it. `--mode=editor` on a
+packaged project is exit code 2. The wasm build preloads `<build_dir>` at
+`/project` instead of the source project.
+
+### 6.6 Editor
+
+- **Build** toolbar button (next to Play) and **File > Build** (Ctrl+B),
+  **File > Build and Run** (Ctrl+Shift+B; starts `genie --project=<build_dir>
+  --mode=game` as a child process after a successful build), **File > Clean
+  Build**. Disabled while a build runs, in play mode, and in the wasm
+  editor (no subprocesses, no persistent disk).
+- Starting a build saves nothing implicitly; with unsaved scene changes it
+  first asks Save / Build Without Saving / Cancel, since the build packs the
+  files on disk.
+- The **Build window** is wish's `ProgressBox` form (modal, progress bar,
+  scrolling log, Cancel), driven by `package_build_progress`: determinate
+  bar with `detail` "packing 312/1040 files, 84 MB", one log line per
+  packed file (`+ textures/hero.atlas (deflate, 1.2 MB -> 0.4 MB)`,
+  `= audio/theme.ogg (reused)`, `skip forest (up to date)`), warnings and
+  errors. On failure it stays open with the error. The summary line names
+  packages written/skipped and files compressed/reused.
+- The **Assets panel** marks folders holding a package declaration with a
+  package icon and the package name, and adds **Create Package Here** and
+  **Package Settings** (opens the declaration in the Inspector) to a
+  folder's context menu.
+
+### 6.7 MCP
+
+`list_packages` (declarations, files, size, last build state) and
+`build_packages` (`clean`), returning the build status; edits to
+declarations go through ordinary file write-back.
+
+## 7. Design decisions
+
+- **D1. Packages hold baked files, declared beside sources.** The engine
+  reads baked files, and packing sources would require baking in the
+  player. Declaring in `assets/` keeps the declaration with the content the
+  author organizes and under version control.
+- **D2. A virtual file system under every reader, not extraction.**
+  Extracting packages to a temp directory on mount was rejected: it doubles
+  disk use, costs the copy time at every scene load and leaves the player
+  reading loose files after all. Per-library adapters (`ma_vfs`,
+  `AVIOContext`, `stbi_load_from_memory`) are standard hooks.
+- **D3. A catalog outside the packages.** A scene's package list must be
+  known before reading the scene, which is inside a package. The scene's
+  `"packages"` field stays the authored source; the catalog is the built,
+  complete answer.
+- **D4. One owner package per file.** Overlapping packages would make the
+  file served depend on mount order. Shared content is a separate package
+  that scenes list.
+- **D5. Compression by file type.** `auto` stores already-compressed
+  formats (`png`, `ogg`, `mp3`, `mp4`, `webm`, `spv`) and deflates the rest
+  (JSON scenes, atlases, prefabs, scripts). Streamed media must be stored
+  so seeks are direct; `deflate` on a streamed type is overridden with a
+  warning.
+- **D6. Incremental at two levels.** Skipping unchanged packages covers
+  the common edit-one-level case; raw entry copy covers a changed package
+  with mostly unchanged files without paying deflate again. Content hashes
+  instead of `(size, mtime)` were rejected for the first test: hashing every
+  file costs as much I/O as packing; the stored CRC guards reuse.
+- **D7. Reference-counted mounts released at a frame boundary.** Avoids
+  unmount-then-remount churn on scene switches, and the order of the scene
+  switch and the release stays deterministic.
+- **D8. The build runs in the editor process**, because dependency
+  discovery needs engine classes; baking stays a subprocess as in spec/26.
+  `--build` reuses the same code headlessly.
+- **D9. The build output is a project.** Reusing `genie.project` for the
+  player keeps one startup path and lets the same binary run either form.
+
+## 8. Constraints and invariants
+
+- A reader never sees a partially mounted package: archives are opened and
+  validated before being published in the mount table.
+- `vfs` and archive readers hold no session lock; loader workers may read
+  while the render thread mounts.
+- The mount table changes only through `package_manager`, on the thread
+  holding the session write lock or at the frame boundary.
+- Sandbox rules are unchanged: package entries are looked up by the same
+  normalized relative path; entries with `..`, absolute paths or
+  backslashes are rejected when the archive is opened (zip-slip), and the
+  archive is rejected as corrupt.
+- The build never modifies `assets/` or `resources/` except through step 1
+  (the bake).
+- Build output files are replaced atomically (temp file + rename;
+  `std::filesystem::rename` replaces on POSIX; on Windows close all readers
+  of the target first, which the editor never mounts).
+- Paths in packages and the catalog use `/` on every platform.
+- wasm: the player only; archives are read from Emscripten's preloaded
+  file system with the same code.
+
+## 9. Integration boundaries
+
+- **wish:** reuses `ProgressBox` and miniz as they are. wish widgets that
+  load files themselves (`Image::src` through `file_service`) do not see
+  mounted packages; genie game UI that needs images in the player must use
+  genie's own components until wish's `file_service` gains a read hook (a
+  wish change, proposed and approved separately per CLAUDE.md).
+- **bison:** none expected.
+- **spec/35:** the loader's `reading` stage gains the mount step; its
+  dependency discovery is reused by the build.
+- **spec/13:** `asset_processor` ignores `*.package.meta`; its cache's
+  output lists are the build's file assignment input.
+- **spec/26:** the project manifest, startup sequence and exit codes gain
+  the packaged mode; `--rebake` does not apply to packaged projects.
+- **spec/31:** `.info` sidecars and thumbnails are editor-only, never
+  packed.
+
+## 10. Testing
+
+- `vfs`: resolution order, newest mount first, disk fallback, concurrent
+  reads during mount/unmount, unmount with an open reader.
+- `package_archive`: stored and deflated reads, seeks, CRC mismatch,
+  zip-slip entries rejected, files written by a plain zip tool readable.
+- Build: file assignment with nested declarations, include/exclude,
+  validation errors and warnings, scene package sets (authored plus
+  computed), startup closure.
+- Incremental: a second build writes nothing; touching one file rewrites
+  only its package, compresses one file and reuses the rest; deleting a
+  declaration deletes its package; `clean` recompresses all; a cancelled
+  build leaves the previous packages valid.
+- Runtime: loading and unloading scenes mounts and unmounts the catalog's
+  packages; a scene switch sharing packages does not unmount them; failed
+  async load releases its references.
+- The demo project, built and run with `--exit_after_frames
+  --screenshot`, matches the loose-file screenshot on both backends; the
+  editor Build window screenshotted mid-build through automation.
