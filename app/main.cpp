@@ -22,6 +22,7 @@
 #include "src/packaging/package_catalog.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/genie_server.hpp"
+#include "src/server/package_manager.hpp"
 #include "src/server/project.hpp"
 
 #include "src/rmi/transport/memory_transport.hpp"
@@ -307,10 +308,31 @@ int run_in_browser(prepared p) {
 }
 #endif
 
+/// @brief Build and Run (spec/36 section 6.6): start this executable on the
+///        build's player project as a separate process.
+void install_player_launcher(const char* argv0) {
+  std::error_code ec;
+  const auto exe = std::filesystem::absolute(argv0, ec);
+  genie::package_manager::set_player_launcher([exe](const std::filesystem::path& build_dir, std::string& error) {
+    if (exe.empty() || !std::filesystem::exists(exe)) {
+      error = "cannot find the genie executable to run the build";
+      return false;
+    }
+    const std::string cmd = "\"" + exe.string() + "\" --project=\"" + build_dir.string() + "\" --mode=game";
+    std::cout << "[genie] build and run: " << cmd << std::endl;
+    // A detached waiter: the player runs beside the editor.
+    std::thread([cmd] { (void)std::system(cmd.c_str()); }).detach();
+    return true;
+  });
+}
+
 int run(int argc, char** argv) {
   prepared p = prepare(argc, argv);
   if (p.exit_now)
     return p.exit_code;
+#ifndef __EMSCRIPTEN__
+  install_player_launcher(argv[0]);
+#endif
 
 #ifdef __EMSCRIPTEN__
   return run_in_browser(std::move(p));

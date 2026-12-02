@@ -446,8 +446,10 @@ packaged project is exit code 2. The wasm build preloads `<build_dir>` at
 - Starting a build saves nothing implicitly; with unsaved scene changes it
   first asks Save / Build Without Saving / Cancel, since the build packs the
   files on disk.
-- The **Build window** is wish's `ProgressBox` form (modal, progress bar,
-  scrolling log, Cancel), driven by `package_build_progress`: determinate
+- The **Build window** (`src/editor/build_window.*`) is modelled on wish's
+  `ProgressBox` (modal, progress bar, scrolling log, Cancel) but is its own
+  form, since `ProgressBox` is driven by its client over RMI; it follows
+  `package_build_progress`: determinate
   bar with `detail` "packing 312/1040 files, 84 MB", one log line per
   packed file (`+ textures/hero.atlas (deflate, 1.2 MB -> 0.4 MB)`,
   `= audio/theme.ogg (reused)`, `skip forest (up to date)`), warnings and

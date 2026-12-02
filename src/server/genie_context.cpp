@@ -21,6 +21,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   scene_manager = scene_manager::instantiate(resource_dir);
   scene_manager->set_package_manager(package_manager);
   event_manager = event_manager::instantiate();
+  package_manager->set_event_manager(event_manager);
   scene_loader = scene_loader::instantiate(scene_manager, asset_manager, event_manager, resource_dir);
   editor_manager = editor_manager::instantiate(scene_manager, event_manager);
   audio_manager = audio_manager::instantiate(asset_manager, resource_dir);

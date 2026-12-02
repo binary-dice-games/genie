@@ -178,6 +178,7 @@ void server::on_session_created(wish::context& s) {
     am->set_processor_path(processor_path_);
   }
   if (auto& pm = static_cast<context&>(s).package_manager; pm && project_) {
+    pm->set_processor(processor_path_);
     try {
       pm->configure(*project_);
     } catch (const std::exception& e) {

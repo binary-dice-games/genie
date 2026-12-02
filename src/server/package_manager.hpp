@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/packaging/package_builder.hpp"
 #include "src/packaging/package_catalog.hpp"
 #include "src/packaging/package_declaration.hpp"
 #include "src/packaging/vfs.hpp"
@@ -14,8 +15,12 @@
 #include "src/bison/bison_object.hpp"
 #include "src/bison/bison_sync.hpp"
 
+#include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
+#include <thread>
+#include <chrono>
 #include <optional>
 #include <set>
 #include <string>
@@ -23,6 +28,7 @@
 
 namespace bdg::genie {
 
+class event_manager;
 class package_manager;
 using package_manager_ptr = std::shared_ptr<package_manager>;
 
@@ -52,6 +58,8 @@ class package_manager : public bison::dynamic {
 
   static package_manager_ptr instantiate(file_system_ptr files);
   package_manager(bison::dynamic&& base, file_system_ptr files);
+  /// @brief Cancels and joins a running build.
+  ~package_manager() override;
 
   /**
    * @brief Attach the session's project. For a packaged project, read its
@@ -154,6 +162,48 @@ class package_manager : public bison::dynamic {
   ///        whether it is mounted. Empty when nothing is known.
   std::string missing_file_hint(const std::string& path) const;
 
+  // ── Build (spec/36 section 6.2) ─────────────────────────────────────────
+
+  /// @brief Snapshot of the current (or last) build.
+  struct build_status {
+    package_build_state state = package_build_state::idle;
+    float progress = 0.0f;
+    std::string stage;
+    std::string detail;
+    std::string error;
+    std::vector<std::string> log; ///< every line so far
+    package_build_result result;  ///< once finished
+  };
+
+  /// @brief Where build events go (`package_build_progress`,
+  ///        `package_build_finished`); set by the context.
+  void set_event_manager(std::shared_ptr<event_manager> events);
+  /// @brief The asset processor the build bakes with (empty: no bake).
+  void set_processor(std::filesystem::path processor);
+  /// @brief Starts a Build and Run's player (`<build_dir>` as the project);
+  ///        process-wide, set by the app. Returns false with a message when
+  ///        it cannot.
+  using player_launcher = std::function<bool(const std::filesystem::path& build_dir, std::string& error)>;
+  static void set_player_launcher(player_launcher launcher);
+
+  /**
+   * @brief Start a build of the configured source project on a worker
+   *        thread; progress and the end are reported as events.
+   * @param clean  Recompress every package (ignore the build cache).
+   * @param run    Launch the player on success (set_player_launcher()).
+   * @throws std::runtime_error when a build is running, the session is
+   *         packaged or has no source project.
+   */
+  void build(bool clean, bool run);
+  /// @brief Ask the running build to stop (no-op when idle). Packages and
+  ///        the catalog of the previous build stay intact.
+  void cancel_build();
+  /// @brief The current or last build.
+  build_status current_build() const;
+  /// @brief Wait up to @p timeout for the running build to end.
+  /// @return false on timeout.
+  bool wait_build(std::chrono::milliseconds timeout) const;
+
   // ── Play-mode rehearsal (editor, spec/36 section 4.4) ───────────────────
 
   /**
@@ -183,6 +233,7 @@ class package_manager : public bison::dynamic {
     std::map<std::string, int> counts;
     std::set<std::string> pending;
     bool play_filter = false;
+    std::optional<project> source; ///< loose mode: the project to build
     std::set<std::string> reported; ///< files the play filter logged
   };
 
@@ -195,6 +246,17 @@ class package_manager : public bison::dynamic {
   file_system_ptr files_;
   bison::synchronized<state> state_;
   std::weak_ptr<package_manager> self_; ///< for the play filter's callback
+
+  /// @brief The build thread's body.
+  void run_build(project source, bool clean, bool run);
+  /// @brief Record a progress report and send its event.
+  void on_build_progress(const package_build_progress& p);
+
+  bison::synchronized<build_status> build_;
+  bison::synchronized<std::shared_ptr<event_manager>> events_;
+  bison::synchronized<std::filesystem::path> processor_;
+  std::atomic<bool> cancel_{false};
+  std::thread build_thread_; ///< touched only by build() and the destructor
 };
 
 /// @brief Registers `__GeniePackageManager` and its RMI methods.

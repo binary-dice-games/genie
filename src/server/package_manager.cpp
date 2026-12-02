@@ -5,6 +5,7 @@
  */
 #include "src/server/package_manager.hpp"
 
+#include "src/events/event_manager.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/packaging/package_archive.hpp"
 #include "src/packaging/package_links.hpp"
@@ -13,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <mutex>
 #include <stdexcept>
 
 namespace bdg::genie {
@@ -29,6 +31,12 @@ package_manager_ptr package_manager::instantiate(file_system_ptr files) {
 package_manager::package_manager(dynamic&& base, file_system_ptr files)
     : dynamic(std::move(base)), files_(std::move(files)) {}
 
+package_manager::~package_manager() {
+  cancel_ = true;
+  if (build_thread_.joinable())
+    build_thread_.join();
+}
+
 void package_manager::configure(const project& p) {
   if (!p.packaged) {
     package_lookup lookup;
@@ -38,6 +46,8 @@ void package_manager::configure(const project& p) {
     s->assets_dir = p.assets_dir;
     s->resources_dir = p.resources_dir;
     s->startup_package = p.startup_package;
+    if (!p.assets_dir.empty() && !p.root.empty())
+      s->source = p;
     return;
   }
   auto catalog = package_catalog::read(p.catalog_file());
@@ -395,6 +405,159 @@ std::optional<std::string> package_manager::play_filter_check(const std::string&
   return message;
 }
 
+// ── Build ────────────────────────────────────────────────────────────────────
+
+namespace {
+
+package_manager::player_launcher& launcher_slot() {
+  static package_manager::player_launcher launcher;
+  return launcher;
+}
+
+std::mutex& launcher_mutex() {
+  static std::mutex m;
+  return m;
+}
+
+} // namespace
+
+void package_manager::set_event_manager(std::shared_ptr<event_manager> events) {
+  *events_.wlock() = std::move(events);
+}
+
+void package_manager::set_processor(std::filesystem::path processor) {
+  *processor_.wlock() = std::move(processor);
+}
+
+void package_manager::set_player_launcher(player_launcher launcher) {
+  std::lock_guard<std::mutex> lock(launcher_mutex());
+  launcher_slot() = std::move(launcher);
+}
+
+void package_manager::build(bool clean, bool run) {
+  std::optional<project> source;
+  {
+    auto s = state_.rlock();
+    if (s->packaged)
+      throw std::runtime_error("this is a built (packaged) project: build its source project instead");
+    source = s->source;
+  }
+  if (!source)
+    throw std::runtime_error("no source project to build (start genie with --project)");
+  {
+    auto b = build_.wlock();
+    if (b->state == package_build_state::running)
+      throw std::runtime_error("a build is already running");
+    *b = build_status{};
+    b->state = package_build_state::running;
+    b->stage = "start";
+  }
+  if (build_thread_.joinable())
+    build_thread_.join(); // the previous build has ended
+  cancel_ = false;
+  build_thread_ = std::thread([this, src = std::move(*source), clean, run]() { run_build(src, clean, run); });
+}
+
+void package_manager::cancel_build() {
+  if (build_.rlock()->state == package_build_state::running)
+    cancel_ = true;
+}
+
+package_manager::build_status package_manager::current_build() const {
+  return *build_.rlock();
+}
+
+bool package_manager::wait_build(std::chrono::milliseconds timeout) const {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (build_.rlock()->state == package_build_state::running) {
+    if (std::chrono::steady_clock::now() >= deadline)
+      return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return true;
+}
+
+void package_manager::on_build_progress(const package_build_progress& p) {
+  {
+    auto b = build_.wlock();
+    b->progress = std::max(b->progress, p.fraction);
+    b->stage = p.stage;
+    b->detail = p.detail;
+    b->log.insert(b->log.end(), p.lines.begin(), p.lines.end());
+  }
+  auto events = *events_.rlock();
+  if (!events)
+    return;
+  auto payload = dynamic_ptr{key_t{0U}, {}};
+  (*payload)["progress"_key] = p.fraction;
+  (*payload)["stage"_key] = p.stage;
+  (*payload)["detail"_key] = p.detail;
+  std::string lines;
+  for (const auto& l : p.lines)
+    lines += (lines.empty() ? "" : "\n") + l;
+  (*payload)["lines"_key] = lines;
+  events->send("package_build_progress"_key, key_t{0U}, payload);
+}
+
+void package_manager::run_build(project source, bool clean, bool run) {
+  package_build_options o;
+  o.source = source;
+  o.clean = clean;
+  const auto processor = *processor_.rlock();
+  if (!processor.empty())
+    o.bake = [this, source, processor](std::string& error) {
+      return bake_project(source, processor, [this](const std::string& line) {
+        package_build_progress p;
+        p.stage = "bake";
+        p.fraction = build_.rlock()->progress;
+        p.lines = {line};
+        on_build_progress(p);
+      }, error);
+    };
+  package_build_result result;
+  try {
+    package_builder builder(o, [this](const package_build_progress& p) { on_build_progress(p); });
+    result = builder.run(cancel_);
+  } catch (const std::exception& e) {
+    result.state = package_build_state::failed;
+    result.error = e.what();
+  }
+  if (result.state == package_build_state::succeeded) {
+    refresh_declarations(); // the bake may have changed the asset cache
+    if (run) {
+      player_launcher launcher;
+      {
+        std::lock_guard<std::mutex> lock(launcher_mutex());
+        launcher = launcher_slot();
+      }
+      std::string error = "Build and Run is not available here";
+      if (!launcher || !launcher(source.build_dir, error))
+        log_error(kLogAssets, "build and run: " + error);
+    }
+  }
+  if (!result.error.empty())
+    log_error(kLogAssets, "package build " + std::string(to_string(result.state)) + ": " + result.error);
+  {
+    auto b = build_.wlock();
+    b->result = result;
+    b->error = result.error;
+    if (result.state == package_build_state::succeeded)
+      b->progress = 1.0f;
+    b->state = result.state; // last: wait_build() sees a complete status
+  }
+  if (auto events = *events_.rlock()) {
+    auto payload = dynamic_ptr{key_t{0U}, {}};
+    (*payload)["state"_key] = std::string(to_string(result.state));
+    (*payload)["error"_key] = result.error;
+    (*payload)["packages_written"_key] = result.packages_written;
+    (*payload)["packages_skipped"_key] = result.packages_skipped;
+    (*payload)["files_compressed"_key] = result.files_compressed;
+    (*payload)["files_reused"_key] = result.files_reused;
+    (*payload)["seconds"_key] = static_cast<float>(result.seconds);
+    events->send("package_build_finished"_key, key_t{0U}, payload);
+  }
+}
+
 void register_package_manager() {
   auto proto = dynamic_ptr{"__GeniePackageManager"_rkey, {}};
   auto name_of = [](const dynamic& p) {
@@ -450,6 +613,46 @@ void register_package_manager() {
           attr<DisplayName>("mounted_json"),
           attr<Scriptable>(),
           attr<Description>("mounted() as JSON text, for genie.packages.mounted().")});
+  proto->addMethod("build"_rkey,
+      method{[](dynamic& self, const dynamic& p) -> dynamic {
+               static_cast<package_manager&>(self).build(
+                   p.get_as<bool>("clean"_key, false), p.get_as<bool>("run"_key, false));
+               return dynamic{};
+             },
+          attr<DisplayName>("build"),
+          attr<Description>("Start a package build of the source project (spec/36 section 6.2). Params: \"clean\" "
+                            "(bool), \"run\" (bool: launch the player on success). Throws when one is running "
+                            "or the project is packaged. Progress: package_build_progress / package_build_finished "
+                            "events.")});
+  proto->addMethod("cancel_build"_rkey,
+      method{[](dynamic& self, const dynamic&) -> dynamic {
+               static_cast<package_manager&>(self).cancel_build();
+               return dynamic{};
+             },
+          attr<DisplayName>("cancel_build"),
+          attr<Description>("Stop the running build; the previous build stays intact. No-op when idle.")});
+  proto->addMethod("build_status"_rkey,
+      method{[](dynamic& self, const dynamic& p) -> dynamic {
+               const auto st = static_cast<package_manager&>(self).current_build();
+               const auto since = static_cast<size_t>(std::max(0, p.get_as<int32_t>("log_since"_key, 0)));
+               nlohmann::json j{{"state", to_string(st.state)}, {"progress", st.progress}, {"stage", st.stage},
+                   {"detail", st.detail}, {"error", st.error}, {"log_size", st.log.size()},
+                   {"packages_written", st.result.packages_written},
+                   {"packages_skipped", st.result.packages_skipped},
+                   {"files_compressed", st.result.files_compressed}, {"files_reused", st.result.files_reused},
+                   {"seconds", st.result.seconds}};
+               nlohmann::json lines = nlohmann::json::array();
+               for (size_t i = since; i < st.log.size(); ++i)
+                 lines.push_back(st.log[i]);
+               j["log"] = lines;
+               dynamic result;
+               result["value"_key] = j.dump();
+               return result;
+             },
+          attr<DisplayName>("build_status"),
+          attr<Description>("The current or last build as JSON text in \"value\": state (idle/running/succeeded/"
+                            "failed/cancelled), progress, stage, detail, error, counts, and the log lines from "
+                            "param \"log_since\" on (log_size: the total).")});
   proto->addMethod("packaged"_rkey,
       method{[](dynamic& self, const dynamic&) -> dynamic {
                dynamic result;

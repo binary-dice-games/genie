@@ -343,6 +343,18 @@ event with correct counts; Cancel ends in `cancelled` with packages
 intact; a second build while running is refused; the Build window
 screenshotted mid-build through automation on both backends.
 
+**Status: done, with one deviation.** `package_manager::build()` runs the
+bake and `package_builder` on a worker thread, records the log and status
+(`current_build()`, RMI `build_status` as JSON) and sends the two events;
+`set_player_launcher()` (installed by `app/main.cpp`) starts the player
+for Build and Run. The Build window is `src/editor/build_window.*`, its
+own form modelled on wish's `ProgressBox`: `ProgressBox` is driven by its
+client over RMI, while this window follows server-side events. The shell
+has File > Build / Build and Run / Clean Build and a toolbar Build button
+next to Play, disabled while building, in play mode, in a built project
+and in the browser editor. The mid-build screenshot moves to step 13,
+with the demo's packages.
+
 ## Step 12 — MCP tools
 
 **Goal.** Agents can inspect and build packages (DESIGN section 6.7).

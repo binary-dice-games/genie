@@ -50,6 +50,7 @@ class log_window;
 class tile_palette_window;
 class sketch_panel;
 class tileset_editor_window;
+class build_window;
 
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
@@ -114,6 +115,9 @@ class editor_shell : public wish::form {
   history_window* history() const {
     return history_.get();
   }
+  build_window* builder() const {
+    return build_.get();
+  }
   /// @}
 
   /// @brief Window paths (`__path__`) of every docked panel, keyed by its
@@ -147,6 +151,9 @@ class editor_shell : public wish::form {
     rename,
     frame_selected,
     reset_camera,
+    build,       ///< File > Build (spec/36_asset_packages)
+    build_run,   ///< File > Build and Run
+    clean_build, ///< File > Clean Build
     play, ///< toggles Play/Stop
     pause,
     step,
@@ -199,6 +206,8 @@ class editor_shell : public wish::form {
   void show_dialog(context& gs, bool save);
   void close_dialog();
   void retarget_scene(context& gs, bison::key_t scene);
+  /// @brief File > Build / Build and Run / Clean Build.
+  void start_build(context& gs, bool clean, bool run);
 
   bison::key_t scene_name_;
   std::string scene_path_; ///< sandbox-relative path last saved/opened
@@ -211,6 +220,7 @@ class editor_shell : public wish::form {
   std::shared_ptr<sketch_panel> sketch_;
   std::shared_ptr<tileset_editor_window> tileset_;
   std::shared_ptr<history_window> history_;
+  std::shared_ptr<build_window> build_;
   std::map<std::string, std::string> panel_paths_;
   std::vector<create_choice> create_choices_; ///< Create menu entries by flat index.
   /// `ViewportIcon` categories listed in the Scene bar's "Icons" menu.

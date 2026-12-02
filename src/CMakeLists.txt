@@ -309,6 +309,7 @@ add_library(genie_core STATIC
   editor/layer_commands.hpp
   editor/package_commands.hpp
   editor/package_commands.cpp
+  editor/build_window.cpp
   editor/layer_commands.cpp
   editor/sketch_commands.hpp
   editor/sketch_commands.cpp

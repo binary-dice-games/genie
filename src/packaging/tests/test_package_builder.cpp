@@ -11,7 +11,9 @@
 #include "src/scene/material_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/events/event_manager.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/server/package_manager.hpp"
 #include "src/toolchains/asset_processor.hpp"
 
 #include <gtest/gtest.h>
@@ -330,4 +332,82 @@ TEST_F(PackageBuilderTest, SceneLinksRoundTripThroughSaveAndLoad) {
   save_scene("core/main.scene", "core/hero.mat", {"level", "extra"});
   auto sc = bdg::genie::scene::load("core/main.scene", dir.path / "resources");
   EXPECT_EQ(sc->packages(), (std::vector<std::string>{"level", "extra"}));
+}
+
+// ── package_manager::build (spec/36 step 11) ─────────────────────────────────
+
+namespace {
+
+/// @brief The fixture's project built through a session's package_manager,
+///        recording its events.
+class PackageManagerBuildTest : public PackageBuilderTest {
+ protected:
+  file_system_ptr files;
+  package_manager_ptr pm;
+  event_manager_ptr events = event_manager::instantiate();
+  std::vector<float> progress;
+  std::vector<std::string> progress_lines;
+  std::optional<dynamic> finished;
+
+  void SetUp() override {
+    PackageBuilderTest::SetUp();
+    files = std::make_shared<file_system>(dir.path / "resources");
+    pm = package_manager::instantiate(files);
+    pm->configure(proj);
+    pm->set_event_manager(events);
+    events->subscribe("package_build_progress"_key, [this](const event& e) {
+      progress.push_back(e.params->get_as<float>("progress"_key, -1.0f));
+      progress_lines.push_back(e.params->get_as<std::string>("lines"_key, std::string{}));
+    });
+    events->subscribe("package_build_finished"_key, [this](const event& e) { finished = *e.params; });
+  }
+
+  void finish() {
+    ASSERT_TRUE(pm->wait_build(std::chrono::seconds(60)));
+    events->dispatch();
+  }
+};
+
+} // namespace
+
+TEST_F(PackageManagerBuildTest, BuildReportsMonotonicProgressAndAFinishWithCounts) {
+  pm->build(false, false);
+  finish();
+  ASSERT_TRUE(finished);
+  EXPECT_EQ(finished->get_as<std::string>("state"_key, std::string{}), "succeeded");
+  EXPECT_EQ(finished->get_as<int32_t>("packages_written"_key, -1), 2);
+  ASSERT_FALSE(progress.empty());
+  for (size_t i = 1; i < progress.size(); ++i)
+    EXPECT_GE(progress[i], progress[i - 1]);
+  const auto st = pm->current_build();
+  EXPECT_EQ(st.state, package_build_state::succeeded);
+  EXPECT_FLOAT_EQ(st.progress, 1.0f);
+  EXPECT_FALSE(st.log.empty());
+  EXPECT_TRUE(package_catalog::read(proj.catalog_file()).find_package("level"));
+}
+
+TEST_F(PackageManagerBuildTest, ASecondBuildWhileRunningIsRefusedAndCancelKeepsTheLastBuild) {
+  pm->build(false, false);
+  finish();
+  const std::string catalog = dir.read("build/packages/catalog.json");
+  dir.write("resources/level/tree.mat", "changed");
+  finished.reset();
+  pm->build(false, false);
+  EXPECT_THROW(pm->build(false, false), std::runtime_error);
+  pm->cancel_build();
+  finish();
+  ASSERT_TRUE(finished);
+  EXPECT_EQ(finished->get_as<std::string>("state"_key, std::string{}), "cancelled");
+  EXPECT_EQ(dir.read("build/packages/catalog.json"), catalog);
+  EXPECT_NO_THROW(pm->build(false, false)) << "idle again";
+  finish();
+}
+
+TEST_F(PackageManagerBuildTest, APackagedSessionCannotBuild) {
+  pm->build(false, false);
+  finish();
+  project player = project::open(proj.build_dir);
+  auto player_pm = package_manager::instantiate(std::make_shared<file_system>(proj.build_dir));
+  player_pm->configure(player);
+  EXPECT_THROW(player_pm->build(false, false), std::runtime_error);
 }
