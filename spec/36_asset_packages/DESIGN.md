@@ -1,6 +1,6 @@
 # 36_asset_packages — packing game content into mountable package files
 
-Status: design in progress.
+Status: designed; implementation planned in [PLAN.md](PLAN.md).
 
 Builds on [01_core_architecture](../01_core_architecture/DESIGN.md),
 [03_assets](../03_assets/DESIGN.md), [04_scene_graph](../04_scene_graph/DESIGN.md),
