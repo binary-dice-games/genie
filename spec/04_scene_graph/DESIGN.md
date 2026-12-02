@@ -68,8 +68,9 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     directional light's direction is *derived* by applying that transform to
     the canonical local vector `{0, -1}`. No spatial index of its own — see
     `spec/07_rendering/DESIGN.md`.
-  - **`text_component`** — a world-space text label drawn by the shared text
-    overlay pass (`spec/07_rendering/DESIGN.md`). `width`/`height` (default `0`,
+  - **`text_component`** — a world-space text label drawn as geometry at its
+    object's sort position (spec/34_post_processing/DESIGN.md section 3.8;
+    `lit`, `align`, `outline_*`, `shadow_*` fields). `width`/`height` (default `0`,
     world-space box size, centered on the owning object's local origin —
     same convention as `mesh_component`), `std::string text`, `std::string
     font_name` (lookup name, same pattern as `material_name`), `color4

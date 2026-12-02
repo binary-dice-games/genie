@@ -68,6 +68,8 @@ std::string type_icon(const std::string& filename) {
     std::string sfx = suffix;
     return filename.size() >= sfx.size() && filename.compare(filename.size() - sfx.size(), sfx.size(), sfx) == 0;
   };
+  if (has(".postfx.json"))
+    return genie_icon("shader"); // a post-processing effect (spec/34_post_processing)
   if (has(".shader.json") || has(".glsl") || has(".spv") || has(".frag") || has(".vert"))
     return genie_icon("shader");
   if (has(".scene"))
@@ -414,6 +416,8 @@ void asset_window::refresh_from_disk(context& gs) {
         entry.drag_class = "PrefabAsset"; // drop onto the Hierarchy to instantiate (spec/24_prefabs)
       else if (ext == "tileset")
         entry.drag_class = "TilesetAsset"; // a Tilemap's Tileset slot; opens the Tileset panel (spec/30_tilemaps)
+      else if (entry.filename.size() > 12 && entry.filename.compare(entry.filename.size() - 12, 12, ".postfx.json") == 0)
+        entry.drag_class = "PostEffectAsset"; // a camera's effect slot (spec/34_post_processing)
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))
         entry.thumbnail_src = sidecar;

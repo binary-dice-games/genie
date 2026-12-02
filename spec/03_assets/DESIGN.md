@@ -111,9 +111,13 @@ deadlock; this was hit and reproduced during implementation before the fix.
   `float size` (default `16.0`, base pixel size before any camera/object
   scaling). `load_contents()` validates the file's leading bytes against
   known SFNT/OpenType signatures rather than a full parse, since real glyph
-  rasterization only happens later, on the render thread, through the
-  renderer's own font cache. The resolved `ImFont*` is a plain C++ member,
-  never serialized.
+  rasterization only happens later, on the render thread, in the renderer's
+  glyph atlas. `"rendering"` (`Sdf`/`Bitmap`) picks signed-distance or
+  pixel-exact glyphs (spec/34_post_processing/DESIGN.md section 3.8).
+- **`post_effect_asset`** (`"PostEffectAsset"`) — a post-processing effect
+  baked by the `postfx` toolchain, and `genie:` built-in asset paths: see
+  [../34_post_processing/DESIGN.md](../34_post_processing/DESIGN.md)
+  sections 3.1 and 9.
 - **`sound_asset`**, **`video_asset`** — see
   [../10_audio/DESIGN.md](../10_audio/DESIGN.md) and
   [../16_video/DESIGN.md](../16_video/DESIGN.md) respectively for their fields and
@@ -202,7 +206,10 @@ such materials with the built-in shader. (A GLSL ES 300 path for the former
   `"default_value"` (`vector<float>`), `"usage"` (`Custom` — authored on the
   material — or a computed-per-frame value: `Time`/`CameraPosition`/
   `ViewportSize`/`PrimaryLightPosition`/`PrimaryLightColor`/
-  `PrimaryLightIntensity`, for which no material field is synthesized).
+  `PrimaryLightIntensity`, for which no material field is synthesized), and
+  optional editor metadata shared with post effects: `"display_name"`,
+  `"description"`, `"min"`/`"max"`, `"kind"` (Inspector widget) and
+  `"options"` (`|`-separated enum labels).
 - **`shader_texture_desc`** (`"ShaderTextureDesc"`): `"name"` only. Every
   declared texture slot is an *additional* sampler, appended after a
   material image's fixed albedo/normal textures (bindings 0-1, always

@@ -806,6 +806,22 @@ bool editor_manager::show_grid() const {
   return *show_grid_.rlock();
 }
 
+void editor_manager::set_post_preview(bool on) {
+  post_preview_.store(on, std::memory_order_relaxed);
+}
+
+bool editor_manager::post_preview() const {
+  return post_preview_.load(std::memory_order_relaxed);
+}
+
+void editor_manager::set_post_solo_slot(int32_t slot) {
+  post_solo_slot_.store(slot, std::memory_order_relaxed);
+}
+
+int32_t editor_manager::post_solo_slot() const {
+  return post_solo_slot_.load(std::memory_order_relaxed);
+}
+
 void editor_manager::set_gizmo_category_visible(const std::string& category, bool visible) {
   auto hidden = hidden_gizmo_categories_.wlock();
   if (visible)

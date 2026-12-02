@@ -223,6 +223,8 @@ add_library(genie_core STATIC
   assets/post_effect_asset.cpp
   assets/builtin_resources.hpp
   assets/builtin_resources.cpp
+  assets/post_effect_library.hpp
+  assets/post_effect_library.cpp
   render/post_chain.hpp
   render/post_chain.cpp
   render/text_layout.hpp
@@ -672,6 +674,7 @@ add_library(genie_mcp STATIC
   mcp/tools_prefab.cpp
   mcp/tools_tilemap.cpp
   mcp/tools_sketch.cpp
+  mcp/tools_postfx.cpp
   mcp/tools_metadata.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp

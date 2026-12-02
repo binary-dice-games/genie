@@ -529,22 +529,39 @@ Additive, genie-owned (no wish change):
   `supports_target_format(format) -> bool`.
 - `gpu_shader_desc::samplers` (`vector<{filter, wrap}>`, per binding);
   empty keeps today's behaviour. Post samplers default to linear, clamp.
+- `gpu_pipeline_desc::target_format` (must match the passes it draws in),
+  and for `sdl3_gl_renderer`, which binds by name,
+  `gpu_shader_desc::glsl_sampler_names`/`glsl_uniform_block`.
+- `create_gpu_pipeline()` returns null on a failed compile on
+  `sdl3_gpu_renderer` (`sdl3_gl_renderer` throws); the chain treats both as
+  "pass this slot through".
+- `~deferred_capable_renderer()` calls `forget_post_states()` (and the
+  registered `renderer_forget_hook`s, e.g. the glyph atlas), so no cached
+  target or texture handle outlives its renderer.
+- `force_rgba8_targets()`: a test hook for the HDR fallback.
 
 ### 5.6 Editor and MCP
 
-- **Inspector**: the camera's "Post-processing" category lists slots grouped
-  by stage with enable toggle, weight slider, drag reordering, remove, and
-  an "Add effect" picker over the library (built-in + project, by
-  category). Expanding a slot shows every declared parameter with an
-  override checkbox (Unity Volume style): unchecked shows the asset value
-  read-only, checked edits the slot's override. Every change is one
-  undoable editor command (spec/29_undo_history).
-- **Assets window**: `.postfx` entries get a thumbnail rendered by applying
-  the effect to a reference image (`thumbnail.cpp`).
-- **Scene view**: a "Post FX" toolbar toggle previews the active camera's
-  chain on the Scene view (history/feedback included); off by default.
-- **Debug view** `post_slot`: shows the chain output after a chosen slot
-  ("solo up to here").
+- **Inspector**: the camera section lists its slots in order, each an
+  effect drop slot (caption shows the stage) plus a table of Enabled,
+  Weight and every declared parameter at its effective value, typed from
+  the declaration's `kind` (Enum combo, Bool, Color, ranged float). Editing
+  a value writes a slot override and marks the row `*`; the component menu
+  has per-slot Move Up/Down, Clear Overrides, Remove and Solo Up To. "Add
+  Effect" accepts a dropped `.postfx.json`; a Library combo lists the
+  built-in and project effects (`list_post_effects()`). Every edit is one
+  undoable `set_field_command` on `"post_effects"` (spec/29_undo_history).
+  The table is an instance of a bison class registered per effect
+  declaration, because wish's `object_inspector` reflects registered
+  prototypes only. Not done: the Unity-style per-row override checkbox.
+- **Assets window**: `.postfx.json` files get the shader icon and the
+  `PostEffectAsset` drag class. Not done: effect thumbnails.
+- **Scene view**: View > Preview Post-Processing (and a toolbar button)
+  runs the active camera's chain over the editor's view at the Viewport's
+  size; off by default.
+- **"Solo up to"**: `editor_manager::post_solo_slot()`, toggled per slot
+  from the Inspector menu, makes cameras run only slots `0..N` (in every
+  view) instead of being a separate `viewport_debug_view`.
 - **MCP** (`tools_postfx.cpp`): `list_post_effects` (path, name, category,
   stage, description, params) and `describe_post_effect`; slots are edited
   with the existing undoable property/method tools.
@@ -680,7 +697,11 @@ needs its own intermediate (CRT phosphor persistence) uses feedback.
 - **Clamp at stage boundaries**: the resolve clamps to [0, 1]; Final-stage
   targets are `RGBA8`.
 - **Determinism for tests**: `pp_seed` derives from the frame index;
-  `--exit_after_frames` screenshots are reproducible.
+  `--exit_after_frames` screenshots are reproducible. `pp_time` game and
+  real time are the same clock until genie has a pausable game clock.
+- **Chain state keys**: a Viewport's node address plus the camera's object
+  id; an offscreen render (a transient node per call) uses the scene name
+  and size instead, so history and feedback work there too.
 - **Text is geometry**: nothing scene-related is drawn on the ImGui draw
   list after the composite; text has exactly one implementation, in the
   geometry pass, identical on both backends (`fwidth()` is core in GLSL
@@ -719,11 +740,17 @@ propose-then-approve process in CLAUDE.md.
 
 ## 9. Built-in Effect Library
 
-Ships under `resources/postfx/` (sources and `.meta`), baked at build time,
-addressed as `genie:postfx/<name>.postfx`; a project's `assets/postfx/`
-entry with the same name overrides it (the sketch library's two-root model,
-spec/32_sketch_layer). Each effect gets a `.info` sidecar
-(spec/31_agent_metadata) so agents can pick effects by description.
+Ships under `resources/postfx/` (sources and `.meta`), baked at build time
+by the `genie_builtin_assets` target into `build/builtin_resources/postfx`,
+addressed as `genie:postfx/<name>.postfx.json` (`src/assets/
+builtin_resources.*`: `$GENIE_BUILTIN_DIR` or `set_builtin_resources_dir()`
+moves the root); a project file at the same relative path under its
+resources overrides it (the sketch library's two-root model,
+spec/32_sketch_layer). Descriptions live in each manifest and reach agents
+through `list_post_effects`/`describe_post_effect` (no `.info` sidecars:
+the metadata manager scans a project's `assets/` only). Palettes are small
+PNG strips; every other texture an effect needs is procedural. `tilt_shift`
+is its own effect.
 
 | Effect | Stage | Inputs beyond `source` | Notes |
 |---|---|---|---|
@@ -739,15 +766,15 @@ spec/32_sketch_layer). Each effect gets a `.info` sidecar
 | `lens_flare` | Scene | | Ghosts and halo from bright lights in `pp_lights`. |
 | `underwater` | Scene | noise texture | Wobble, tint, caustics in world space. |
 | `shockwave` | Scene | | Ring distortion at a `WorldPosition` param, animated by `progress`. |
-| `color_grading` | Final | LUT texture | Lift/gamma/gain, contrast, saturation, temperature, 32³ LUT strip. |
+| `color_grading` | Final | `lut` texture (optional) | Lift/gamma/gain, contrast, saturation, temperature, 32³ LUT strip (1024x32). |
 | `vignette` | Final | | Colour, intensity, roundness, smoothness. |
 | `film_grain` | Final | | Luma-weighted animated grain. |
 | `chromatic_aberration` | Final | | Radial RGB split. |
-| `crt` | Final | `feedback`, bezel texture | Curvature, scanlines, aperture/slot/shadow mask, glow, phosphor persistence, flicker, rolling band, bezel; presets `crt_consumer`, `crt_arcade`, `crt_mono_green`, `crt_mono_amber`. |
+| `crt` | Final | `feedback`, `pass:glow` | Curvature, scanline count, aperture/slot/shadow mask, glow, phosphor persistence, flicker, rolling band, edge darkening, monochrome phosphor; presets `crt_consumer`, `crt_arcade`, `crt_mono_green`, `crt_mono_amber`. |
 | `vhs` | Final | `feedback` | Tracking noise, chroma bleed, tape wobble, head-switch line. |
 | `old_film` | Final | | Sepia, scratches, dust, gate weave, flicker. |
 | `pixelate` | Final | | Block size in screen or world units. |
-| `palette` | Final | palette texture | Nearest-colour or ordered (Bayer) dithering to a palette strip; presets `four_shade_green`, `one_bit`, `16_color`. |
+| `palette` | Final | palette texture | Nearest-colour or ordered (Bayer) dithering to a palette strip; presets `four_shade_green`, `one_bit`, `sixteen_color`. |
 | `posterize` | Final | | Levels per channel, optional dither. |
 | `halftone` | Final | | Rotated CMYK dot screens. |
 | `toon_ink` | Final | `normal` | Edge detection on luma and normals. |
@@ -759,7 +786,7 @@ spec/32_sketch_layer). Each effect gets a `.info` sidecar
 | `hit_flash` | Final | | Edge-weighted colour pulse, `amount` driven by scripts. |
 | `transition` | Final | mask texture | Fade, wipe, iris (around a `WorldPosition`), dissolve, pixel-dissolve by `progress`. |
 | `letterbox` | Final | | Cinematic bars with animated `amount`. |
-| `ascii` | Final | glyph texture | Luma to glyph cells. |
+| `ascii` | Final | | Luma to procedural glyph cells. |
 | `kuwahara` | Final | | Painterly filter. |
 
 ## 10. Testing Strategy

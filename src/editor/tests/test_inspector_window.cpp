@@ -10,6 +10,8 @@
 #include "src/editor/scene_path.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
+#include "src/render/post_chain.hpp"
+#include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/object.hpp"
@@ -1301,4 +1303,110 @@ TEST_F(InspectorWindowTest, ASelectedAssetWithAMetaShowsEditableAgentInfoWritten
   pump();
   EXPECT_FALSE(find_element("vbox.sections.agent_info.description"));
   fs::remove_all(src);
+}
+
+// ── Camera effect slots (spec/34_post_processing PLAN step 10) ───────────────
+
+namespace {
+
+/// @brief A one-pass effect manifest in the session's resource dir (fake
+///        shader files: the Inspector never compiles them), loaded.
+std::string write_test_effect(genie::context& ctx) {
+  const auto dir = ctx.resource_dir / "postfx";
+  std::filesystem::create_directories(dir);
+  std::ofstream(dir / "fx.frag.spv") << "SPIRV";
+  std::ofstream(dir / "fx.frag.glsl") << "#version 330 core\n";
+  std::ofstream(dir / "fx.postfx.json") << R"({"prelude_version": 1, "display_name": "Test FX", "stage": "Scene",
+      "params": [{"name": "strength", "component_count": 1, "default_value": [0.5], "display_name": "Strength",
+                  "min": 0, "max": 2}],
+      "passes": [{"name": "main", "inputs": ["source"], "fragment_spv": "fx.frag.spv",
+                  "fragment_glsl": "fx.frag.glsl"}]})";
+  auto a = ctx.asset_manager->load("postfx/fx.postfx.json", "PostEffectAsset"_key);
+  for (int i = 0; i < 200 && a->state().id == "loading"_key.id; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  return "postfx/fx.postfx.json";
+}
+
+} // namespace
+
+class InspectorCameraEffectsTest : public InspectorWindowTest {
+ protected:
+  genie::camera_component* camera_ = nullptr;
+  genie::object_ref ref_;
+  std::string base_;
+
+  void select_camera_with_effect(bool with_effect = true) {
+    const std::string path = write_test_effect(*ctx_);
+    ref_ = create_object("Cam");
+    ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref_, "CameraComponent"_key));
+    auto* obj = genie::resolve_object(*ctx_, ref_);
+    camera_ = dynamic_cast<genie::camera_component*>(obj->find_component("CameraComponent"_key));
+    if (with_effect)
+      camera_->add_effect(path);
+    ctx_->editor_manager->select(ref_);
+    pump();
+    base_ = "vbox.sections.c" + std::to_string(bison::key_t{"CameraComponent"_key}.id);
+  }
+};
+
+TEST_F(InspectorCameraEffectsTest, ShowsEachSlotWithItsEffectiveParameters) {
+  select_camera_with_effect();
+  ASSERT_TRUE(find_element(base_ + ".effect0.params"));
+  auto strength = find_table_value_widget(find_element(base_ + ".effect0.params"), "Strength");
+  ASSERT_TRUE(strength);
+  EXPECT_TRUE(find_table_value_widget(find_element(base_ + ".effect0.params"), "Weight"));
+  EXPECT_TRUE(find_element(base_ + ".effect_library"));
+}
+
+TEST_F(InspectorCameraEffectsTest, EditingAParameterSetsAnOverrideAndUndoes) {
+  select_camera_with_effect();
+  auto strength = find_table_value_widget(find_element(base_ + ".effect0.params"), "Strength");
+  ASSERT_TRUE(strength);
+  dynamic payload;
+  payload["value"_key] = 1.5f;
+  fire_on(strength, "changed"_key, std::move(payload));
+  auto def = std::make_shared<genie::post::effect_definition>();
+  def->params = {genie::post::param_def{"strength", 1}};
+  auto* obj = genie::resolve_object(*ctx_, ref_);
+  camera_ = dynamic_cast<genie::camera_component*>(obj->find_component("CameraComponent"_key));
+  EXPECT_EQ(camera_->effect_state(0, def.get()).param_overrides["strength"], std::vector<float>{1.5f});
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(camera_->effect_state(0, def.get()).param_overrides.count("strength"), 0u);
+}
+
+TEST_F(InspectorCameraEffectsTest, DroppingAnEffectAddsASlotAndMenuItemsEditSlots) {
+  select_camera_with_effect(/*with_effect=*/false);
+  auto* obj = genie::resolve_object(*ctx_, ref_);
+  auto cam = [&] { return dynamic_cast<genie::camera_component*>(obj->find_component("CameraComponent"_key)); };
+  ASSERT_EQ(cam()->effect_count(), 0);
+
+  auto add = find_element(base_ + ".effect_add.value");
+  if (!add)
+    add = find_element(base_ + ".effect_add");
+  ASSERT_TRUE(add);
+  for (int i = 0; i < 2; ++i) {
+    dynamic payload;
+    payload["payload"_key] = std::string{"PostEffectAsset|postfx/fx.postfx.json"};
+    fire_on(add, "dropped"_key, std::move(payload));
+    pump();
+    add = find_element(base_ + ".effect_add.value");
+    if (!add)
+      add = find_element(base_ + ".effect_add");
+  }
+  ASSERT_EQ(cam()->effect_count(), 2);
+  EXPECT_EQ(cam()->effect_state(1, nullptr).effect, "postfx/fx.postfx.json");
+
+  fire(base_ + ".menu.effect1_remove", "clicked"_key);
+  EXPECT_EQ(cam()->effect_count(), 1);
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(cam()->effect_count(), 2);
+}
+
+TEST_F(InspectorCameraEffectsTest, SoloTogglesTheDebugView) {
+  select_camera_with_effect();
+  EXPECT_EQ(ctx_->editor_manager->post_solo_slot(), -1);
+  fire(base_ + ".menu.effect0_solo", "clicked"_key);
+  EXPECT_EQ(ctx_->editor_manager->post_solo_slot(), 0);
+  fire(base_ + ".menu.effect0_solo", "clicked"_key);
+  EXPECT_EQ(ctx_->editor_manager->post_solo_slot(), -1);
 }

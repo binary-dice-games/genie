@@ -350,6 +350,7 @@ std::string editor_shell::build_layout_json(context& gs) {
 
   children_builder view;
   view.add("grid", menu_item("Show &Grid", {}, genie_icon("grid")))
+      .add("post_fx", menu_item("&Preview Post-Processing", {}, genie_icon("camera")))
       .add("nav", menu_item("Show &Navigation Overlay", {}, genie_icon("navigation")))
       .add("physics", menu_item("Show &Colliders", {}, genie_icon("rigidbody")))
       .add("tile_grid", menu_item("Show &Tile Grid", {}, genie_icon("tilemap")))
@@ -392,6 +393,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("scale", icon_button(genie_icon("scale"), "Scale (R)"))
       .add("sep2", "\"type\":\"Label\",\"text\":\" \"")
       .add("grid", icon_button(genie_icon("grid"), "Show Grid"))
+      .add("post_fx", icon_button(genie_icon("camera"), "Preview the camera's post-processing"))
       .add("nav", icon_button(genie_icon("navigation"), "Show Navigation Overlay"))
       .add("physics", icon_button(genie_icon("rigidbody"), "Show Colliders"))
       .add("tiles", icon_button(genie_icon("tile_brush"), "Paint Tiles (select a tilemap)"))
@@ -538,6 +540,7 @@ void editor_shell::on_init() {
   bind("menu.edit.rotate", action::tool_rotate);
   bind("menu.edit.scale", action::tool_scale);
   bind("menu.view.grid", action::toggle_grid);
+  bind("menu.view.post_fx", action::toggle_post_preview);
   bind("menu.view.nav", action::toggle_nav_overlay);
   bind("menu.view.physics", action::toggle_physics_overlay);
   bind("menu.view.tile_grid", action::toggle_tile_grid);
@@ -576,6 +579,7 @@ void editor_shell::on_init() {
   bind("toolbar.rotate", action::tool_rotate);
   bind("toolbar.scale", action::tool_scale);
   bind("toolbar.grid", action::toggle_grid);
+  bind("toolbar.post_fx", action::toggle_post_preview);
   bind("toolbar.nav", action::toggle_nav_overlay);
   bind("toolbar.physics", action::toggle_physics_overlay);
   bind("scene.bar.frame", action::frame_selected);
@@ -721,6 +725,8 @@ void editor_shell::refresh_chrome(context& gs) {
 
   // View toggles and render mode.
   set("toolbar.grid", "checked"_key, em->show_grid());
+  set("toolbar.post_fx", "checked"_key, em->post_preview());
+  set("menu.view.post_fx", "checked"_key, em->post_preview());
   set("toolbar.nav", "checked"_key, em->show_nav_overlay());
   set("menu.view.grid", "checked"_key, em->show_grid());
   set("menu.view.nav", "checked"_key, em->show_nav_overlay());
@@ -913,6 +919,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::toggle_grid:
     em->set_show_grid(!em->show_grid());
+    break;
+  case action::toggle_post_preview:
+    em->set_post_preview(!em->post_preview());
     break;
   case action::toggle_nav_overlay:
     em->set_show_nav_overlay(!em->show_nav_overlay());

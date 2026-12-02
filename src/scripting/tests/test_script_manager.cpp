@@ -10,6 +10,7 @@
 #include "src/logging/genie_log.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/physics/physics_manager.hpp"
+#include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -1072,4 +1073,36 @@ class Tiles(Behaviour):
   EXPECT_EQ(var<int32_t>(*obj, "empty"), 0);
   EXPECT_EQ(var<int32_t>(*obj, "cx", -1), 2);
   EXPECT_EQ(var<int32_t>(*obj, "cy", -1), 0);
+}
+
+// ── Post-processing from scripts (spec/34_post_processing PLAN step 10) ──────
+
+TEST_F(ScriptManagerTest, ScriptsDriveCameraEffectSlots) {
+  write("scripts/flash.py", R"(
+from genie import Behaviour
+class Flash(Behaviour):
+    def on_start(self):
+        cam = self.object.camera
+        cam.add_effect('genie:postfx/hit_flash.postfx.json')
+        cam.add_effect(path='genie:postfx/vignette.postfx.json')
+        cam.set_effect_param(0, 'amount', 0.8)
+        cam.set_effect_param(1, 'color', [1.0, 0.0, 0.0])
+        cam.set_effect_weight(1, 0.5)
+        cam.move_effect(1, 0)
+)");
+  auto obj = add_object("Cam", 0, 0, {"scripts/flash.py"});
+  auto cam = dynamic::instantiate<genie::camera_component>("genie"_key, "CameraComponent"_key);
+  obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  ASSERT_EQ(cam->effect_count(), 2);
+  auto flash = std::make_shared<genie::post::effect_definition>();
+  flash->params = {genie::post::param_def{"amount", 1}};
+  auto vignette = std::make_shared<genie::post::effect_definition>();
+  vignette->params = {genie::post::param_def{"color", 3}};
+  const genie::post::slot_state first = cam->effect_state(0, vignette.get());
+  EXPECT_EQ(first.effect, "genie:postfx/vignette.postfx.json");
+  EXPECT_FLOAT_EQ(first.weight, 0.5f);
+  EXPECT_EQ(first.param_overrides.at("color"), (std::vector<float>{1.0f, 0.0f, 0.0f}));
+  EXPECT_EQ(cam->effect_state(1, flash.get()).param_overrides.at("amount"), std::vector<float>{0.8f});
 }

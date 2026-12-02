@@ -210,7 +210,26 @@ remove, add picker, parameter overrides), undoable commands; Scene-view
 **Tests.** Editor command undo/redo; MCP tool output; script access to the
 camera methods.
 
+**Status: done, with gaps.** Inspector effect slots (drop/add, Library
+combo, per-slot menu, typed parameter tables writing overrides marked `*`,
+Clear Overrides) as undoable `set_field_command`s; layer warning; View >
+Preview Post-Processing; "Solo Up To" as `editor_manager::post_solo_slot()`;
+`.postfx.json` drag class in the Assets window; MCP `list_post_effects` /
+`describe_post_effect`; scripts reach the camera methods by reflection;
+`docs/post_processing.md`, README, docs/mcp.md, docs/building.md, spec 03,
+04, 07 and 21 updated. Not done: `.postfx` thumbnails in the Assets window
+and the Unity-style per-row override checkbox (an edit sets an override,
+Clear Overrides removes them). Tests: `InspectorCameraEffectsTest` (4),
+`McpPostfxTest` (2), `ScriptsDriveCameraEffectSlots`.
+
 ## Completion Criteria
+
+**Status:** met except the two step-10 gaps above. The full suite passes on
+both backends apart from four test executables that did not compile before
+this project either (`test_agent_info`, `test_sketch_commands`,
+`test_sketch_tool`, `test_sketch_panel`: glibc's `key_t` is ambiguous with
+bison's).
+
 
 All steps tagged; the full test suite passes on both backends; the demo
 renders unchanged with no effects; every built-in effect renders; spec/07,

@@ -649,8 +649,8 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
   `"game_view"` renders through the enabled camera with the highest priority
   (position from its object, zoom = view height / (2 x size)), applies
   gamma x exposure x filter through the composite tint and hides all editor
-  overlays. Post-processing is limited to what a tint can express; real
-  filters (bloom, vignette) would need new shader passes per backend. Camera
+  overlays. Real post-processing (effect slots, HDR, internal resolution)
+  is spec/34_post_processing; without effects the tint path is unchanged. Camera
   rotation is not applied yet. EditorShell docks a "Game" panel with the
   Scene view (dock layout version 3). `"pixel_snap"` (pixel art): the zoom
   rounds down to an integer (at least 1) and the position snaps so integer

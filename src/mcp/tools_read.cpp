@@ -580,6 +580,7 @@ void register_read_tools(tool_registry& reg) {
     get_log);
   register_sketch_tools(reg);
   register_metadata_tools(reg);
+  register_postfx_tools(reg);
 }
 
 } // namespace bdg::genie::mcp

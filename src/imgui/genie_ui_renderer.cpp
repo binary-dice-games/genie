@@ -3742,9 +3742,12 @@ namespace {
 ///        DESIGN section 4 step 1): each slot's effect is requested from
 ///        @p am (asynchronously; unloaded effects are skipped this frame).
 post::post_plan plan_camera_post(camera_component& cam, asset_manager& am, deferred_capable_renderer& gpu,
-    int scene_w, int scene_h, int view_w, int view_h, bool internal_resolution, bool force_resolve) {
+    int scene_w, int scene_h, int view_w, int view_h, bool internal_resolution, bool force_resolve,
+    int32_t solo_slot = -1) {
   std::vector<post::resolved_slot> slots;
-  const int32_t count = cam.effect_count();
+  int32_t count = cam.effect_count();
+  if (solo_slot >= 0) // the editor's "solo up to here" debug view
+    count = std::min(count, solo_slot + 1);
   slots.reserve(static_cast<size_t>(count));
   for (int32_t i = 0; i < count; ++i) {
     post::resolved_slot slot;
@@ -3846,12 +3849,28 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       const bool tinted = t.x != 1.0f || t.y != 1.0f || t.z != 1.0f;
       if (gs.asset_manager && game_cam.component)
         post_plan = plan_camera_post(*game_cam.component, *gs.asset_manager, *gpu, rw, rh, width, height, has_internal,
-            has_overlay_layer && tinted);
+            has_overlay_layer && tinted, gs.editor_manager ? gs.editor_manager->post_solo_slot() : -1);
     }
     if (game_cam.found) {
       camera_x = game_cam.position.x;
       camera_y = game_cam.position.y;
       camera_zoom = game_cam.zoom;
+    }
+  } else if (gs.editor_manager && gs.editor_manager->post_preview() &&
+             gs.editor_manager->current_debug_view() == viewport_debug_view::normal) {
+    // Scene view preview (DESIGN 5.6): the active camera's chain over the
+    // editor's own view, at the Viewport's size (no internal resolution).
+    game_camera preview = resolve_game_camera(*sc, float(width), float(height));
+    if (preview.found && preview.component && gs.asset_manager) {
+      post_plan = plan_camera_post(*preview.component, *gs.asset_manager, *gpu, width, height, width, height, false,
+          false, gs.editor_manager->post_solo_slot());
+      game_cam.component = preview.component;
+      game_cam.object_id = preview.object_id;
+      game_cam.exposure = preview.exposure;
+      game_cam.filter_gamma = preview.filter_gamma;
+      game_cam.tint = preview.tint;
+      game_cam.clears = preview.clears;
+      game_cam.background = preview.background;
     }
   }
   if (!post_plan.runs) {
