@@ -390,6 +390,40 @@ instead of the demo, which has no declarations until step 13.
 loose-file screenshot on both backends; a no-op rebuild of the demo writes
 no package; the wasm smoke test passes on the packaged demo.
 
+**Status: done, except wasm and the editor screenshots.** The demo
+declares five packages: `core` (the startup package, at `assets/`), `sfx`,
+`ambience`, `video` and `tilesets`. Music stays in `core`, because the
+demo's scripts pick tracks by name. The scenes' links come from
+`tools/demo_content/scenes/genie_scene.py`'s `PACKAGES` table. `save()`
+applies the table, and `link_packages.py` wrote it into the saved scenes.
+Docs: `docs/packages.md`, a README paragraph and table row, and
+`docs/examples.md` (build and run, `--build` flags).
+`tests/test_demo_packages.cpp` builds a copy of the demo with `--build`
+(exit 0, five packages; a second build rewrites none). It then renders
+`tilemap` and `audio` packaged and loose on both backends.
+Deviations:
+- The screenshot comparison covers two still scenes, not every scene.
+  Animated scenes drift with wall-clock time between any two runs, so
+  even those two allow under 1% of pixels to differ. A missing package
+  still fails the test, because the scene load fails.
+- A manual run of hub, physics and video showed the same content packaged
+  and loose, apart from animation timing.
+- Not done: the wasm player preloading `build_dir`, and its browser smoke
+  test. This environment has no Emscripten.
+- Not captured: screenshots of the Assets panel's two views and of the
+  Build window mid-build. The app's `--screenshot` cannot click or type,
+  and a windowed `Session` cannot open a project. The widget-tree tests of
+  steps 9 and 11 cover both. An editor screenshot shows the toolbar Build
+  button.
+- Demo build times on this container, with the 26 MB of assets, 187
+  metas and 282 packed files:
+
+| Build | Time |
+|---|---|
+| Clean, bake included | 4.1 s |
+| No-op | 0.1 s (0 packages written) |
+| One script changed | 0.1 s (1 package written; 1 file compressed, 244 reused) |
+
 ## Completion criteria
 
 - All steps tagged done, tests green on both backends, `wasm` builds.

@@ -20,7 +20,7 @@ Run from the repository root with the binding on the path, e.g.::
 import json
 import os
 import shutil
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from bison import Dynamic
 from genie import Session, key
@@ -49,6 +49,36 @@ def _dynamic(values: Dict[str, Any]) -> Dynamic:
         else:
             d[k] = v
     return d
+
+
+# Packages linked to each demo scene (spec/36_asset_packages section 3.4),
+# besides the startup package "core" every scene can use. save() and
+# link_packages.py apply it.
+PACKAGES: Dict[str, List[str]] = {
+    "audio": ["ambience"],
+    "physics": ["sfx"],
+    "triggers": ["sfx"],
+    "video": ["video"],
+    "tilemap": ["tilesets"],
+    "tilemap_hex": ["tilesets"],
+    "tilemap_iso": ["tilesets"],
+    "tilemap_platformer": ["tilesets"],
+}
+
+
+def set_scene_packages(scene, names: List[str]) -> None:
+    """Set a Scene object's ``"packages"`` list (an index-keyed array of
+    package names)."""
+    lst = Dynamic()
+    for i, n in enumerate(names):
+        lst[i] = n
+    d = Dynamic()
+    d["packages"] = lst
+    try:
+        scene.set(d)
+    finally:
+        d.release()
+        lst.release()
 
 
 class SceneBuilder:
@@ -325,6 +355,8 @@ class SceneBuilder:
         """Register, save and copy the scene into the demo project's
         assets; returns the asset path written."""
         rel_path = rel_path or f"scenes/{self.name}.scene"
+        if self.name in PACKAGES:
+            set_scene_packages(self.scene, PACKAGES[self.name])
         self.register()
         src = os.path.join(self.s.resource_dir, rel_path)
         os.makedirs(os.path.dirname(src), exist_ok=True)

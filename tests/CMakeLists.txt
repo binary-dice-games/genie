@@ -157,3 +157,16 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   gtest_discover_tests(test_demo_lighting PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
   set_target_properties(test_demo_lighting PROPERTIES FOLDER tests)
 endif()
+
+# The demo project's packages (spec/36_asset_packages PLAN.md step 13): build a
+# copy with --build, then compare the packaged player with the loose project.
+if(TARGET genie AND NOT EMSCRIPTEN)
+  add_executable(test_demo_packages test_demo_packages.cpp)
+  target_include_directories(test_demo_packages PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
+  target_link_libraries(test_demo_packages PRIVATE gtest gtest_main stb_image)
+  target_compile_definitions(test_demo_packages PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
+      GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
+  add_dependencies(test_demo_packages genie)
+  gtest_discover_tests(test_demo_packages PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  set_target_properties(test_demo_packages PROPERTIES FOLDER tests)
+endif()
