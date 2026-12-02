@@ -254,3 +254,48 @@ TEST(GenieRegistryTest, RegisterEngineClassesRunsAtStartupAndIsIdempotent) {
   EXPECT_NO_THROW(s2.start());
   s2.stop();
 }
+
+// ── The active scene (spec/35_async_loading step 2) ─────────────────────────
+
+TEST_F(GenieContextTest, OneSceneIsActiveAndSwitchesAtTheFrameBoundary) {
+  auto& scenes = *ctx_->scene_manager;
+  const bdg::bison::key_t a{"A"}, b{"B"};
+  auto first = scenes.create(a);
+  scenes.create(b);
+  EXPECT_EQ(scenes.active(), a); // the first registered
+  EXPECT_EQ(ctx_->begin_scene_frame(), first);
+
+  scenes.set_active(b);
+  EXPECT_EQ(scenes.active(), a); // not before the next frame
+  EXPECT_EQ(ctx_->begin_scene_frame(), scenes.find(b));
+  EXPECT_EQ(scenes.active(), b);
+  EXPECT_EQ(scenes.previous(), a);
+
+  EXPECT_THROW(scenes.set_active(bdg::bison::key_t{"missing"}), std::runtime_error);
+  scenes.unload(b);
+  EXPECT_EQ(scenes.active().id, 0U);
+  EXPECT_EQ(ctx_->begin_scene_frame(), nullptr);
+}
+
+TEST_F(GenieContextTest, PreviousSkipsLoadingScreensAndScratchNeverActivates) {
+  auto& scenes = *ctx_->scene_manager;
+  const bdg::bison::key_t world{"World"}, loading{"Loading"}, next{"Next"}, scratch{"Scratch"};
+  scenes.add_scratch(scratch, scenes.create(world));
+  scenes.unload(world);
+  scenes.unload(scratch);
+  EXPECT_EQ(scenes.active().id, 0U);
+
+  scenes.add_scratch(scratch, bdg::bison::dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key));
+  EXPECT_EQ(scenes.active().id, 0U);
+
+  scenes.create(world);
+  scenes.create(loading);
+  scenes.create(next);
+  scenes.mark_loading_screen(loading);
+  scenes.set_active(loading);
+  scenes.apply_switch();
+  EXPECT_EQ(scenes.previous(), world);
+  scenes.set_active(next);
+  scenes.apply_switch();
+  EXPECT_EQ(scenes.previous(), world);
+}

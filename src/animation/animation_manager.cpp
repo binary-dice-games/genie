@@ -155,6 +155,11 @@ void animation_manager::reset_clock(float preroll_seconds) {
   clock_preroll_ = preroll_seconds;
 }
 
+void animation_manager::release_scene_state() {
+  tracks_.clear();
+  scene_tick_state_.clear();
+}
+
 void animation_manager::tick(scene& sc) {
   auto now = std::chrono::steady_clock::now();
   scene_tick_state& state = scene_tick_state_[key_t{sc.get_as<std::string>("name"_key, "")}];

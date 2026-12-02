@@ -360,6 +360,12 @@ std::filesystem::path audio_manager::resolve_sound_path(sound_asset& sa) {
 
 // ── tick() ────────────────────────────────────────────────────────────────────
 
+void audio_manager::release_scene_state() {
+  for (auto& [id, live] : impl_->live_sources)
+    ma_sound_uninit(&live.sound);
+  impl_->live_sources.clear();
+}
+
 void audio_manager::tick(scene& sc) {
   object* listener_obj = nullptr;
   audio_listener* listener_comp = nullptr;

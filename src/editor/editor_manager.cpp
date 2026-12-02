@@ -167,6 +167,10 @@ std::vector<std::string> editor_manager::redo_descriptions(size_t limit) const {
 
 void editor_manager::set_active_scene(key_t scene) {
   *active_scene_.wlock() = scene;
+  // The scene being edited is also the one simulated and shown by "*"
+  // viewports (spec/35_async_loading section 4).
+  if (scene_manager_ && scene.id != 0U && scene_manager_->find(scene))
+    scene_manager_->set_active(scene);
 }
 
 key_t editor_manager::active_scene() const {

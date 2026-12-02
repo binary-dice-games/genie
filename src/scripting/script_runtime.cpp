@@ -7,6 +7,8 @@
 #include "src/scene/prefab_links.hpp"
 #include "src/scripting/script_runtime.hpp"
 
+#include "src/loading/scene_loader.hpp"
+
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/script_asset.hpp"
 #include "src/config/config.hpp"
@@ -227,6 +229,7 @@ struct script_runtime::impl
   std::vector<pending_message> messages;
   std::set<std::uint32_t> pending_destroy;
   std::vector<std::pair<std::string, key_t>> pending_loads;
+  std::vector<key_t> pending_unloads;
   std::set<std::string> pending_reload;
   bool reload_all = false;
   std::vector<subscription_id> route_subscriptions;
@@ -278,6 +281,41 @@ struct script_runtime::impl
             if (auto self = weak.lock())
               self->on_engine_event(*route, e);
           }));
+    }
+    // Load events are not about one object: every script that asks gets them.
+    for (key_t channel : scene_load_channels()) {
+      route_subscriptions.push_back(svc.events->subscribe(channel, [weak](const event& e) {
+        if (auto self = weak.lock())
+          self->on_load_event(e);
+      }));
+    }
+  }
+
+  void on_load_event(const event& e) {
+    std::lock_guard lock(mutex);
+    if (!vm || !e.params)
+      return;
+    const char* callback = e.channel == "scene_load_started"_key ? "on_load_started"
+        : e.channel == "scene_load_progress"_key                 ? "on_load_progress"
+                                                                 : "on_load_finished";
+    // _rkey: the dict's keys must be readable names on the Python side.
+    dynamic info;
+    for (key_t k : {"name"_rkey, "path"_rkey, "stage"_rkey, "previous"_rkey, "error"_rkey})
+      info[k] = e.params->get_as<std::string>(k, std::string{});
+    info["progress"_rkey] = e.channel == "scene_load_finished"_key ? 1.0f
+                                                                   : e.params->get_as<float>("progress"_key, 0.0f);
+    if (e.channel == "scene_load_cancelled"_key)
+      info["error"_rkey] = std::string{"cancelled"};
+    std::vector<std::shared_ptr<instance_rec>> targets;
+    for (auto& [k, inst] : instances) {
+      if (inst->state == inst_state::ok && inst->enabled && inst->cls && inst->cls->callbacks.count(callback))
+        targets.push_back(inst);
+    }
+    for (auto& inst : targets) {
+      invoke(*inst, callback, [&] {
+        push_dynamic_as_dict(py_pushtmp(), &info);
+        return 1;
+      });
     }
   }
 
@@ -692,13 +730,9 @@ struct script_runtime::impl
     std::vector<desired_slot> desired;
     if (!svc.scenes)
       return desired;
-    std::vector<key_t> names;
-    svc.scenes->for_each_scene(
-        [&](key_t name, scene&) { names.push_back(name); });
-    for (key_t name : names) {
-      scene_ptr sc = svc.scenes->find(name);
-      if (!sc)
-        continue;
+    // Only the active scene's scripts run (spec/35_async_loading section 4).
+    const key_t name = svc.scenes->active();
+    if (scene_ptr sc = svc.scenes->active_scene()) {
       sc->for_each_layer_ordered([&](key_t, layer& lyr) {
         auto* objs = lyr.findField<dynamic_ptr>("objects"_key);
         if (!objs || !*objs)
@@ -1245,7 +1279,11 @@ struct script_runtime::impl
   }
 
   void apply_loads() {
-    if (pending_loads.empty() || !svc.scenes)
+    if (!svc.scenes)
+      return;
+    for (key_t name : std::exchange(pending_unloads, {}))
+      svc.scenes->unload(name);
+    if (pending_loads.empty())
       return;
     auto loads = std::move(pending_loads);
     pending_loads.clear();
@@ -1744,6 +1782,65 @@ struct script_runtime::impl
             "load(): no scene name given and no calling script scene");
       rt->pending_loads.emplace_back(py_tostr(py_arg(0)), name);
       py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "load_scene_async", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(5);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      if (!rt->svc.loader || !rt->svc.scenes)
+        return RuntimeError("load_async(): asynchronous loading is not available");
+      scene_load_request request;
+      request.path = py_tostr(py_arg(0));
+      if (py_isstr(py_arg(1)))
+        request.name = py_tostr(py_arg(1));
+      else if (rt->current_scene.id != 0)
+        request.name = key_name(rt->current_scene);
+      if (py_isstr(py_arg(2)))
+        request.loading_scene = py_tostr(py_arg(2));
+      if (py_isbool(py_arg(3)))
+        request.activate = py_tobool(py_arg(3));
+      if (!py_checktype(py_arg(4), tp_list))
+        return false;
+      for (int i = 0; i < py_list_len(py_arg(4)); ++i) {
+        py_Ref item = py_list_getitem(py_arg(4), i);
+        if (!py_isstr(item))
+          return TypeError("load_async(): preload takes asset paths");
+        request.preload.emplace_back(py_tostr(item));
+      }
+      try {
+        rt->svc.loader->load_async(request);
+      } catch (const std::exception& e) {
+        return ValueError("%s", e.what());
+      }
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "set_active_scene", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      try {
+        if (rt->svc.scenes)
+          rt->svc.scenes->set_active(key_t{std::string{py_tostr(py_arg(0))}});
+      } catch (const std::exception& e) {
+        return ValueError("%s", e.what());
+      }
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "unload_scene", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      current()->pending_unloads.emplace_back(std::string{py_tostr(py_arg(0))});
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "previous_scene", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(0);
+      impl* rt = current();
+      const key_t previous = rt->svc.scenes ? rt->svc.scenes->previous() : key_t{0U};
+      py_newstr(py_retval(), previous.id != 0 ? key_name(previous).c_str() : "");
       return true;
     });
     py_bindfunc(m, "quit", [](int argc, py_StackRef argv) -> bool {

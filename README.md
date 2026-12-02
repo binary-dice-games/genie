@@ -432,6 +432,11 @@ post-processing come with it; the demo project has a library of 35 effects
 transitions, ...). See [docs/post_processing.md](docs/post_processing.md)
 and [spec/34_post_processing/DESIGN.md](spec/34_post_processing/DESIGN.md).
 
+Iteration 39 adds **background scene loading**: only one scene is active, and
+`load_async` prepares another on worker threads with progress events and an
+optional loading screen. See [docs/loading.md](docs/loading.md) and
+[spec/35_async_loading/DESIGN.md](spec/35_async_loading/DESIGN.md).
+
 ## Quick Build
 
 ```sh
@@ -476,6 +481,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/building.md](docs/building.md) | Prerequisites, CMake options, platform notes. |
 | [docs/examples.md](docs/examples.md) | Running the `genie` app. |
 | [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
+| [docs/loading.md](docs/loading.md) | Background scene loading, loading screens, the active scene. |
 | [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |
 | [docs/prefabs.md](docs/prefabs.md) | Prefabs: linked, overridable object templates (editor, scripts, RMI, MCP, file format). |
 | [docs/agent_metadata.md](docs/agent_metadata.md) | Agent metadata: Agent Info component, `.info` sidecars, tags, search, protecting objects from agents. |

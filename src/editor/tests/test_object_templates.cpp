@@ -162,7 +162,7 @@ TEST_F(ObjectTemplatesTest, GameShellBuildsOnlyAGameViewport) {
     if (cls == "Viewport"_key) {
       ++viewports;
       EXPECT_TRUE(elem->get_as<bool>("game_view"_key, false));
-      EXPECT_EQ(elem->get_as<std::string>("scene"_key, ""), "Demo");
+      EXPECT_EQ(elem->get_as<std::string>("scene"_key, ""), "*"); // the active scene
     }
     if (cls == "MenuBar"_key)
       ++menu_bars;

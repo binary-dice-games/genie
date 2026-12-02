@@ -17,6 +17,7 @@
 #include "src/scene/tilemap_component.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/rigidbody_component.hpp"
+#include "src/loading/scene_loader.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/script_component.hpp"
 #include "src/scene/trigger_component.hpp"
@@ -1105,4 +1106,46 @@ class Flash(Behaviour):
   EXPECT_FLOAT_EQ(first.weight, 0.5f);
   EXPECT_EQ(first.param_overrides.at("color"), (std::vector<float>{1.0f, 0.0f, 0.0f}));
   EXPECT_EQ(cam->effect_state(1, flash.get()).param_overrides.at("amount"), std::vector<float>{0.8f});
+}
+
+// ── Background loading (spec/35_async_loading step 6) ────────────────────────
+
+TEST_F(ScriptManagerTest, LoadAsyncReportsToScriptsAndPreviousNamesTheOldScene) {
+  scenes_->create("level"_key);
+  scenes_->save("level"_key, "level.scene");
+  scenes_->unload("level"_key);
+  auto loader = genie::scene_loader::instantiate(scenes_, assets_, events_, res_);
+  genie::script_services svc;
+  svc.scenes = scenes_;
+  svc.loader = loader;
+  svc.events = events_;
+  svc.assets = assets_;
+  svc.coroutines = coroutines_;
+  svc.resource_dir = res_;
+  scripts_ = genie::script_manager::instantiate(svc, relaxed_limits());
+
+  write("scripts/gate.py", R"(
+import genie
+from genie import Behaviour
+class Gate(Behaviour):
+    def on_start(self):
+        self.done = ''
+        self.progress = 0.0
+        genie.scene.load_async('level.scene', 'next')
+    def on_load_progress(self, info):
+        self.progress = info['progress']
+    def on_load_finished(self, info):
+        self.done = info['name'] + ':' + info['previous'] + ':' + info['error']
+)");
+  register_key_name(bdg::bison::hash("Main"), "Main");
+  auto obj = add_object("Gate", 0, 0, {"scripts/gate.py"});
+  for (int i = 0; i < 2000 && var<std::string>(*obj, "done").empty(); ++i) {
+    frames(1);
+    loader->pump(nullptr, 4.0f);
+    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+  }
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "done"), "next:Main:");
+  EXPECT_FLOAT_EQ(var<float>(*obj, "progress"), 1.0f);
+  EXPECT_EQ(scenes_->active(), "Main"_key); // until the script calls set_active
 }

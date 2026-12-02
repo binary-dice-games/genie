@@ -23,6 +23,8 @@ struct app_client_options {
   app_mode mode = app_mode::editor;
   /// Input action-map files to load and enable, in order.
   std::vector<std::string> input_maps;
+  /// Config "loading.scene": shown while the first scene loads (game mode).
+  std::string loading_scene{};
 };
 
 /**

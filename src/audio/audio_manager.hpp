@@ -105,6 +105,10 @@ class audio_manager : public bison::dynamic {
    */
   void tick(scene& sc);
 
+  /// @brief Stop every audio_source sound (music keeps playing): the active scene changed
+  ///        (spec/35_async_loading/DESIGN.md section 4).
+  void release_scene_state();
+
   /**
    * @brief Start a non-spatialized background music track on the
    *        independent music bus, stopping whatever was previously

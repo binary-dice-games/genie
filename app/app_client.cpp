@@ -18,15 +18,23 @@ std::string app_client::scene_name_for(const std::string& scene_path) {
 
 void app_client::setup() {
   const std::string name = scene_name_for(options_.scene_path);
-  try {
-    auto scenes = find_manager("scene_manager").get();
-    bison::dynamic params;
-    params["path"_key] = options_.scene_path;
-    params["name"_key] = bison::key_t{name};
-    scenes.call("load"_key, std::move(params)).get();
-  } catch (const std::exception& e) {
-    throw app_error(kExitSceneLoad, "cannot load scene " + options_.scene_path + ": " + e.what());
-  }
+  const bool editor = options_.mode == app_mode::editor;
+  // With a loading screen (game only) the scene loads in the background and
+  // the shell shows the screen meanwhile (spec/35_async_loading section 5).
+  const bool in_background = !editor && !options_.loading_scene.empty();
+  constexpr const char* kLoadingName = "__loading";
+  auto load_now = [this](const std::string& path, const std::string& as) {
+    try {
+      auto scenes = find_manager("scene_manager").get();
+      bison::dynamic params;
+      params["path"_key] = path;
+      params["name"_key] = bison::key_t{as};
+      scenes.call("load"_key, std::move(params)).get();
+    } catch (const std::exception& e) {
+      throw app_error(kExitSceneLoad, "cannot load scene " + path + ": " + e.what());
+    }
+  };
+  load_now(in_background ? options_.loading_scene : options_.scene_path, in_background ? kLoadingName : name);
 
   if (!options_.input_maps.empty()) {
     auto input = find_manager("input_manager").get();
@@ -53,7 +61,6 @@ void app_client::setup() {
   // line (bison's key-name registry is per process, shared with the
   // in-memory server).
   bison::register_key_name(bison::hash(name.c_str()), name);
-  const bool editor = options_.mode == app_mode::editor;
   auto shell = instantiate("genie"_key, editor ? "EditorShell"_key : "GameShell"_key).get();
   bison::dynamic fields;
   fields["scene"_key] = name;
@@ -61,6 +68,30 @@ void app_client::setup() {
     fields["scene_path"_key] = options_.scene_path;
   shell.set(std::move(fields)).get();
   proxies_.push_back(std::move(shell));
+
+  if (!in_background)
+    return;
+  try {
+    auto loader = instantiate("genie"_key, "__GenieSceneLoader"_key).get();
+    bison::dynamic params;
+    params["path"_key] = options_.scene_path;
+    params["name"_key] = name;
+    params["loading_scene"_key] = std::string{kLoadingName};
+    const auto request = loader.call("load_async"_key, std::move(params)).get().get_as<int32_t>("request"_key);
+    while (!should_quit_ || !should_quit_()) {
+      bison::dynamic query;
+      query["request"_key] = request;
+      const auto status = loader.call("status"_key, std::move(query)).get();
+      const auto state = status.get_as<std::string>("state"_key, std::string{});
+      if (state == "done")
+        break;
+      if (state == "failed" || state == "cancelled")
+        throw std::runtime_error(status.get_as<std::string>("error"_key, state));
+      std::this_thread::sleep_for(std::chrono::milliseconds{16});
+    }
+  } catch (const std::exception& e) {
+    throw app_error(kExitSceneLoad, "cannot load scene " + options_.scene_path + ": " + e.what());
+  }
 }
 
 void app_client::on_session() {

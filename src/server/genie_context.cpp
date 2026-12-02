@@ -12,6 +12,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   asset_manager = asset_manager::instantiate(resource_dir, sync_ctx);
   scene_manager = scene_manager::instantiate(resource_dir);
   event_manager = event_manager::instantiate();
+  scene_loader = scene_loader::instantiate(scene_manager, asset_manager, event_manager, resource_dir);
   editor_manager = editor_manager::instantiate(scene_manager, event_manager);
   audio_manager = audio_manager::instantiate(asset_manager, resource_dir);
   physics_manager = physics_manager::instantiate(event_manager);
@@ -31,6 +32,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   prefab_manager = prefab_manager::instantiate(resource_dir, asset_manager, scene_manager, event_manager);
   script_services services;
   services.scenes = scene_manager;
+  services.loader = scene_loader;
   services.events = event_manager;
   services.assets = asset_manager;
   services.coroutines = coroutine_manager;
@@ -59,6 +61,12 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
       log_info(kLogScripting, "genie.app.quit(): this application cannot quit");
   };
   script_manager = script_manager::instantiate(std::move(services));
+  std::weak_ptr<genie::scene_loader> weak_loader = scene_loader;
+  scene_manager->set_on_claimed([weak_loader](key_t name) {
+    if (auto loader = weak_loader.lock())
+      if (auto readable = lookup_registered_key_name(name.id))
+        loader->cancel_name(*readable);
+  });
   // A scene loaded after its prefabs changed is brought up to date on load
   // (spec/24_prefabs/DESIGN.md section 6.5).
   std::weak_ptr<genie::prefab_manager> weak_prefabs = prefab_manager;
@@ -66,6 +74,36 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
     if (auto prefabs = weak_prefabs.lock())
       prefabs->sync_scene(sc);
   });
+}
+
+scene_ptr context::begin_scene_frame() {
+  if (!scene_manager)
+    return nullptr;
+  scene_manager->apply_switch();
+  scene_ptr current = scene_manager->active_scene();
+  if (has_ticked_scene && ticked_scene.lock() != current) {
+    // Scripts first: their on_destroy may still use the other managers.
+    if (script_manager)
+      script_manager->clear();
+    if (physics_manager)
+      physics_manager->reset_worlds();
+    if (nav_manager)
+      nav_manager->release_scene_state();
+    if (animation_manager)
+      animation_manager->release_scene_state();
+    if (particle_manager)
+      particle_manager->release_scene_state();
+#ifdef GENIE_VIDEO_ENABLED
+    if (video_manager)
+      video_manager->release_scene_state();
+#endif
+    if (audio_manager)
+      audio_manager->release_scene_state();
+    simulation_clock_reset.store(true, std::memory_order_release);
+  }
+  ticked_scene = current;
+  has_ticked_scene = current != nullptr;
+  return current;
 }
 
 dynamic_ptr context::find_manager(key_t klass) const {
@@ -78,6 +116,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(asset_manager);
   if (klass == "__GenieSceneManager"_key)
     return as_dynamic(scene_manager);
+  if (klass == "__GenieSceneLoader"_key)
+    return as_dynamic(scene_loader);
   if (klass == "__GenieEventManager"_key)
     return as_dynamic(event_manager);
   if (klass == "__GenieEditorManager"_key)

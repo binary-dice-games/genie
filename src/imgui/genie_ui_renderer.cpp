@@ -3646,6 +3646,25 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // the time spent paused is never simulated in one jump.
   constexpr float kStepSeconds = 1.0f / 60.0f;
   float preroll = -1.0f; // < 0: no clock reset this frame
+  // Editing: whatever play mode switched to, the edited scene is the active
+  // one again.
+  if (gs.simulation_now() == context::simulation_state::stopped && gs.scene_manager && gs.editor_manager &&
+      gs.editor_manager->ui_attached()) {
+    if (gs.scene_loader)
+      gs.scene_loader->cancel_all(); // Stop also abandons what play started
+    const key_t edited = gs.editor_manager->active_scene();
+    if (edited.id != 0U && gs.scene_manager->find(edited) && gs.scene_manager->active() != edited)
+      gs.scene_manager->set_active(edited);
+  }
+  // Asynchronous loads, in every simulation state: a finished one may ask
+  // for a switch, applied just below (spec/35_async_loading section 5).
+  if (gs.scene_loader) {
+    const float budget = genie::config::get_as<float>("loading.budget_ms", 4.0f);
+    if (gs.scene_loader->pump(dynamic_cast<deferred_capable_renderer*>(&r), budget))
+      gs.dirty.store(std::max(gs.dirty.load(std::memory_order_relaxed), 2), std::memory_order_release);
+  }
+  // Only the active scene is simulated (spec/35_async_loading section 4).
+  const scene_ptr active = mgs.begin_scene_frame();
   if (mgs.simulation_clock_reset.exchange(false, std::memory_order_acq_rel))
     preroll = 0.0f;
   bool simulate = gs.simulation_now() == context::simulation_state::running;
@@ -3679,12 +3698,12 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     // (on_disable/on_destroy), as Unity does on exiting play mode.
     if (gs.script_manager && gs.simulation_now() == context::simulation_state::stopped)
       gs.script_manager->clear();
-    if (gs.scene_manager && gs.audio_manager)
-      gs.scene_manager->for_each_scene([&](key_t, scene& sc) { gs.audio_manager->tick(sc); });
+    if (active && gs.audio_manager)
+      gs.audio_manager->tick(*active);
     // Animated meshes only draw once the animation manager has picked a frame:
     // a zero-time step shows each one's current frame without advancing it.
-    if (gs.scene_manager && gs.animation_manager)
-      gs.scene_manager->for_each_scene([&](key_t, scene& sc) { gs.animation_manager->debug_step(sc, 0.0f); });
+    if (active && gs.animation_manager)
+      gs.animation_manager->debug_step(*active, 0.0f);
     sync_scene_image_pivots(gs);
     if (gs.thumbnails)
       gs.thumbnails->pump(r, mgs); // the editor is in edit mode while browsing assets
@@ -3723,14 +3742,15 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   auto* video_gpu = dynamic_cast<deferred_capable_renderer*>(&r);
 #endif
 
-  // Every loaded scene is ticked exactly once per frame here, regardless of
+  // The active scene is ticked exactly once per frame here, regardless of
   // how many (if any) Viewport widgets currently display it -- render_viewport()
   // /render_viewport_deferred() (below) only draw
   // whatever state the scene is already in; they never advance simulation
   // themselves. A scene with zero Viewports is still simulated (unlike the
   // old per-Viewport-tick design), consistent with an ordinary game loop
   // decoupling simulation from rendering.
-  gs.scene_manager->for_each_scene([&](key_t, scene& sc) {
+  if (active) {
+    scene& sc = *active;
     // Animation (spec/14_animation/DESIGN.md's "`animation_manager`" section):
     // ticked before physics/audio below -- an animated sprite's current
     // frame must already be current by the time render_viewport_deferred()
@@ -3777,7 +3797,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     // Audio (spec/10_audio/DESIGN.md's "`audio_manager`" section).
     if (gs.audio_manager)
       gs.audio_manager->tick(sc);
-  });
+  }
 
   // Scripts' late phase: on_late_tick, genie.send messages, script-published
   // channels, deferred destroy/load (spec/23_scripting/DESIGN.md section 8.2).
@@ -3922,7 +3942,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     return;
   }
 
-  scene_ptr sc = gs.scene_manager->find(key_t{scene_name});
+  // "*" is whatever scene is active (spec/35_async_loading section 4).
+  const key_t scene_key = scene_name == "*" ? gs.scene_manager->active() : key_t{scene_name};
+  scene_ptr sc = gs.scene_manager->find(scene_key);
   if (!sc) {
     reserve();
     return;
@@ -4699,7 +4721,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     // (spec/32_sketch_layer DESIGN 8, get_selection).
     viewport_state vs;
     vs.valid = true;
-    vs.scene_name = key_t{scene_name};
+    vs.scene_name = scene_key;
     vs.center = screen_view.camera;
     vs.zoom = screen_view.zoom;
     vs.visible = screen_view.visible_rect();
@@ -4714,7 +4736,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     gs.editor_manager->set_viewport_state(vs);
   }
   if (!game_view && gs.editor_manager && gs.editor_manager->show_grid())
-    render_grid_overlay(grid_view(const_cast<context&>(gs), key_t{scene_name}, screen_view));
+    render_grid_overlay(grid_view(const_cast<context&>(gs), scene_key, screen_view));
   if (!game_view && gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
     render_wireframe_overlay(*sc, screen_view);
   if (!game_view && gs.editor_manager && gs.editor_manager->show_nav_overlay())
@@ -4741,7 +4763,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   render_selection_outline(s, screen_view, *sc);
 
   draw_and_handle_tile_tool(r, node, s, screen_view);
-  draw_and_handle_gizmo(node, s, screen_view, *sc, key_t{scene_name});
+  draw_and_handle_gizmo(node, s, screen_view, *sc, scene_key);
 }
 
 #else // !(GENIE_SDL3_GPU_ENABLED || GENIE_SDL3_GL_ENABLED)

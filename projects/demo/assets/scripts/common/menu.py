@@ -28,6 +28,8 @@ class Menu(Behaviour):
         self.index = 0
         self.buttons = Buttons('MenuUp', 'MenuDown', 'MenuConfirm', 'Back')
         genie.audio.play_music('audio/music/title.wav', 0.7, 0)
+        # Prepared in the background, dormant until a demo is opened.
+        genie.scene.load_async('scenes/loading.scene', 'loading')
         self.refresh()
 
     def refresh(self):
@@ -55,7 +57,7 @@ class Menu(Behaviour):
             genie.app.quit()
 
     def open(self, i):
-        genie.scene.load(ENTRIES[i][1])
+        genie.scene.load_async(ENTRIES[i][1], loading_scene='loading')
 
     def on_message(self, name, args, kwargs):
         # MenuItem scripts forward hover/click: ('hover', i) / ('click', i).

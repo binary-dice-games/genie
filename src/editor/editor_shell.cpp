@@ -485,7 +485,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "game",
           "\"type\":\"Window\",\"title\":\"Game\",\"width\":800,\"height\":600,\"flags\":" +
               std::to_string(8 | 16) +
-              ",\"children\":{\"view\":{\"type\":\"Viewport\",\"scene\":" + q(scene_name) +
+              ",\"children\":{\"view\":{\"type\":\"Viewport\",\"scene\":\"*\"" +
               ",\"width\":-1,\"height\":-1,\"game_view\":true,\"order\":0}}")
       .add(
           "layout",
@@ -653,8 +653,6 @@ void editor_shell::retarget_scene(context& gs, key_t scene) {
     gs.editor_manager->set_active_scene(scene);
   std::string name = lookup_registered_key_name(scene.id).value_or(std::string{});
   if (auto view = element("scene.view"))
-    (*view)["scene"_key] = name;
-  if (auto view = element("game.view"))
     (*view)["scene"_key] = name;
   dynamic patch;
   patch["scene"_key] = name;

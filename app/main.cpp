@@ -29,6 +29,12 @@
 #include <emscripten/emscripten.h>
 #endif
 
+#ifdef _MSC_VER
+#include <crtdbg.h>
+
+#include <csignal>
+#endif
+
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -189,7 +195,8 @@ prepared prepare(int argc, char** argv) {
 }
 
 app::app_client_options client_options(const prepared& p) {
-  return app::app_client_options{p.scene, p.options.mode, p.project.input_maps};
+  return app::app_client_options{
+      p.scene, p.options.mode, p.project.input_maps, genie::config::get_as<std::string>("loading.scene", "")};
 }
 
 #ifdef __EMSCRIPTEN__
@@ -348,7 +355,44 @@ int run(int argc, char** argv) {
 
 } // namespace
 
+#ifdef _MSC_VER
+namespace {
+
+/// @brief Send CRT assertion, error and abort() reports to stderr instead of
+///        blocking message boxes, naming the exception behind an abort().
+///        Process-wide, so it covers every thread.
+void report_crashes_to_stderr() {
+  _set_error_mode(_OUT_TO_STDERR);
+  for (int type : {_CRT_WARN, _CRT_ERROR, _CRT_ASSERT}) {
+    _CrtSetReportMode(type, _CRTDBG_MODE_FILE | _CRTDBG_MODE_DEBUG);
+    _CrtSetReportFile(type, _CRTDBG_FILE_STDERR);
+  }
+  _set_abort_behavior(0, _CALL_REPORTFAULT);
+  // set_terminate() is per thread with this CRT; a SIGABRT handler is not.
+  std::signal(SIGABRT, [](int) {
+    std::fputs("[genie] fatal: abort() called", stderr);
+    if (auto ex = std::current_exception()) {
+      try {
+        std::rethrow_exception(ex);
+      } catch (const std::exception& e) {
+        std::fprintf(stderr, "; uncaught exception: %s", e.what());
+      } catch (...) {
+        std::fputs("; uncaught non-standard exception", stderr);
+      }
+    }
+    std::fputs("\n", stderr);
+    std::fflush(stderr);
+    std::_Exit(3);
+  });
+}
+
+} // namespace
+#endif
+
 int main(int argc, char** argv) {
+#ifdef _MSC_VER
+  report_crashes_to_stderr();
+#endif
   // An exception escaping a worker thread ends in abort() with no message;
   // name it first so the cause shows up in the console and in bug reports.
   std::set_terminate([] {

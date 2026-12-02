@@ -24,15 +24,73 @@ scene_manager::scene_manager(dynamic&& base, std::filesystem::path resource_dir)
 
 scene_ptr scene_manager::load(const std::string& path, key_t name) {
   auto loaded = scene::load(path, resource_dir_);
-  (*scenes_.wlock())[name] = loaded;
-  if (on_loaded_)
-    on_loaded_(*loaded);
+  if (on_claimed_)
+    on_claimed_(name);
+  publish_loaded(name, loaded);
   return loaded;
+}
+
+void scene_manager::publish_loaded(key_t name, scene_ptr sc) {
+  store(name, sc, true);
+  if (on_loaded_)
+    on_loaded_(*sc);
+}
+
+void scene_manager::store(key_t name, scene_ptr sc, bool may_activate) {
+  bool replaced = false;
+  {
+    auto lk = scenes_.wlock();
+    replaced = lk->count(name) != 0;
+    (*lk)[name] = std::move(sc);
+  }
+  auto sw = switch_.wlock();
+  if (replaced && sw->previous == name)
+    sw->previous = key_t{0U};
+  if (may_activate && sw->active.id == 0U)
+    sw->active = name;
+}
+
+void scene_manager::set_active(key_t name) {
+  if (!find(name))
+    throw std::runtime_error("genie::scene_manager: set_active() needs a loaded scene");
+  switch_.wlock()->pending = name;
+}
+
+key_t scene_manager::active() const {
+  return switch_.rlock()->active;
+}
+
+scene_ptr scene_manager::active_scene() const {
+  const key_t name = active();
+  return name.id != 0U ? find(name) : nullptr;
+}
+
+key_t scene_manager::previous() const {
+  return switch_.rlock()->previous;
+}
+
+void scene_manager::apply_switch() {
+  auto sw = switch_.wlock();
+  if (!sw->pending)
+    return;
+  const key_t next = *sw->pending;
+  sw->pending.reset();
+  if (next == sw->active || !find(next))
+    return;
+  if (sw->active.id != 0U && !sw->loading_screens.count(sw->active))
+    sw->previous = sw->active;
+  if (sw->previous == next)
+    sw->previous = key_t{0U};
+  sw->active = next;
+}
+
+void scene_manager::mark_loading_screen(key_t name) {
+  switch_.wlock()->loading_screens[name] = true;
 }
 
 scene_ptr scene_manager::create(key_t name) {
   auto sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
-  (*scenes_.wlock())[name] = sc;
+  store(name, sc, true);
   return sc;
 }
 
@@ -44,12 +102,29 @@ scene_ptr scene_manager::add(key_t name, scene_ptr sc) {
   // separately created layers/objects behaves like a loaded one.
   sc->for_each_layer_ordered([](key_t, layer& l) { l.link_objects(); });
   sc->reindex_objects();
-  (*scenes_.wlock())[name] = sc;
+  store(name, sc, true);
+  return sc;
+}
+
+scene_ptr scene_manager::add_scratch(key_t name, scene_ptr sc) {
+  if (!sc)
+    throw std::runtime_error("genie::scene_manager: add() needs a Scene object");
+  sc->for_each_layer_ordered([](key_t, layer& l) { l.link_objects(); });
+  sc->reindex_objects();
+  store(name, sc, false);
   return sc;
 }
 
 void scene_manager::unload(key_t name) {
+  if (on_claimed_)
+    on_claimed_(name);
   scenes_.wlock()->erase(name);
+  auto sw = switch_.wlock();
+  if (sw->active == name)
+    sw->active = key_t{0U};
+  if (sw->previous == name)
+    sw->previous = key_t{0U};
+  sw->loading_screens.erase(name);
 }
 
 scene_ptr scene_manager::find(key_t name) const {
@@ -135,6 +210,37 @@ void register_scene_manager() {
           attr<Description>(
               "Remove a previously loaded scene so subsequent find() calls for it "
               "return null. Params: \"name\" (key_t).")});
+  proto->addMethod(
+      "set_active"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<scene_manager&>(self).set_active(key_param(p, "name"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_active"),
+          attr<Description>("Make a loaded scene the one that is simulated, from the next frame. "
+                            "Params: \"name\" (key_t).")});
+  proto->addMethod(
+      "active"_rkey,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            dynamic result;
+            result["name"_key] = static_cast<scene_manager&>(self).active();
+            return result;
+          },
+          attr<DisplayName>("active"),
+          attr<Description>("Returns \"name\" (key_t) of the active scene, zero if none.")});
+  proto->addMethod(
+      "previous"_rkey,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            dynamic result;
+            result["name"_key] = static_cast<scene_manager&>(self).previous();
+            return result;
+          },
+          attr<DisplayName>("previous"),
+          attr<Description>("Returns \"name\" (key_t) of the previously active scene (loading screens "
+                            "skipped), zero if none.")});
   proto->addMethod(
       "find"_rkey,
       method{

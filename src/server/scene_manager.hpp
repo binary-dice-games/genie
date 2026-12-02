@@ -14,6 +14,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -95,6 +96,40 @@ class scene_manager : public bison::dynamic {
   /// @return The scene, or `nullptr` if no scene is registered under @p name.
   scene_ptr find(bison::key_t name) const;
 
+  // ── the active scene (spec/35_async_loading/DESIGN.md section 4) ────────
+
+  /**
+   * @brief Make @p name the one scene that is simulated, from the next
+   *        apply_switch() (the next frame).
+   *
+   * The first scene registered while none is active becomes active at once.
+   * @throws std::runtime_error if no scene is registered under @p name.
+   */
+  void set_active(bison::key_t name);
+
+  /// @brief Key of the active scene, or a zero key if there is none.
+  bison::key_t active() const;
+
+  /// @brief The active scene, or `nullptr` if there is none.
+  scene_ptr active_scene() const;
+
+  /// @brief Key of the last active scene that was not a loading screen, or a
+  ///        zero key. Zero too once that scene is unloaded or replaced.
+  bison::key_t previous() const;
+
+  /// @brief Apply a pending set_active(). Called once per frame, before any
+  ///        scene is ticked.
+  void apply_switch();
+
+  /// @brief Mark @p name as a loading screen, which previous() skips.
+  void mark_loading_screen(bison::key_t name);
+
+  /**
+   * @brief add() for a short-lived internal scene (e.g. a thumbnail render)
+   *        that must never become the active one.
+   */
+  scene_ptr add_scratch(bison::key_t name, scene_ptr sc);
+
   /**
    * @brief Invoke @p fn once for every currently loaded scene, in
    *        unspecified order.
@@ -128,9 +163,37 @@ class scene_manager : public bison::dynamic {
     on_loaded_ = std::move(fn);
   }
 
+  /// @brief Hook run when load() or unload() takes a name over, so a pending
+  ///        asynchronous load of it can be cancelled. Must not throw.
+  void set_on_claimed(std::function<void(bison::key_t)> fn) {
+    on_claimed_ = std::move(fn);
+  }
+
+  /**
+   * @brief Register a scene assembled elsewhere (the asynchronous loader),
+   *        running the same on_loaded hook load() runs.
+   */
+  void publish_loaded(bison::key_t name, scene_ptr sc);
+
+  /// @brief Directory scene paths resolve against.
+  const std::filesystem::path& resource_dir() const {
+    return resource_dir_;
+  }
+
  private:
+  struct switch_state {
+    bison::key_t active{0U};
+    std::optional<bison::key_t> pending;
+    bison::key_t previous{0U};
+    std::unordered_map<bison::key_t, bool, bison::key_t, bison::key_t> loading_screens;
+  };
+
+  void store(bison::key_t name, scene_ptr sc, bool may_activate);
+
+  mutable bison::synchronized<switch_state> switch_;
   std::filesystem::path resource_dir_;
   std::function<void(scene&)> on_loaded_;
+  std::function<void(bison::key_t)> on_claimed_;
 
   mutable bison::synchronized<std::unordered_map<bison::key_t, scene_ptr, bison::key_t, bison::key_t>> scenes_;
 };

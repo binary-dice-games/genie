@@ -163,6 +163,10 @@ class nav_manager : public bison::dynamic {
    */
   void tick(scene& sc);
 
+  /// @brief Discard every baked grid: the active scene changed
+  ///        (spec/35_async_loading/DESIGN.md section 4).
+  void release_scene_state();
+
   /// @brief Finds a cost-weighted path between two arbitrary world points
   ///        in @p sc's already-baked grid (`nav_grid::find_path()`).
   /// @return `std::nullopt` if @p sc has never been `bake()`-d, or if no

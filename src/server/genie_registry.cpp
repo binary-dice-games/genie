@@ -67,6 +67,7 @@
 #include "src/scripting/script_manager.hpp"
 #include "src/assets/script_asset.hpp"
 #include "src/scene/script_component.hpp"
+#include "src/loading/scene_loader.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/ui/viewport.hpp"
 
@@ -123,6 +124,7 @@ void register_engine_classes() {
   register_sketch_layer();
   register_scene();
   register_scene_manager();
+  register_scene_loader();
   register_prefab_manager();
 
   register_event_manager();

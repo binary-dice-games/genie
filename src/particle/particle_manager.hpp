@@ -101,6 +101,10 @@ class particle_manager : public bison::dynamic {
    */
   void tick(scene& sc);
 
+  /// @brief Discard every live particle: the active scene changed
+  ///        (spec/35_async_loading/DESIGN.md section 4).
+  void release_scene_state();
+
   /**
    * @brief Test-only: advance every `particle_emitter_component` in @p sc by
    *        exactly @p dt_seconds, immediately, bypassing the wall-clock
