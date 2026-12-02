@@ -5,6 +5,7 @@
 ///        manifest loading (spec/03_assets/DESIGN.md's "Material shaders"
 ///        section).
 #include "src/assets/shader_asset.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include <fstream>
@@ -45,11 +46,10 @@ bool try_load_sibling_bytes(
     return true;
   if (!is_safe_relative_path(rel))
     return false;
-  std::ifstream file(base_dir / rel, std::ios::binary);
-  std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  if (!file || bytes.empty())
+  auto data = vfs::read_all(base_dir / rel);
+  if (!data || data->empty())
     return false;
-  out = std::move(bytes);
+  out.assign(data->begin(), data->end());
   return true;
 }
 
@@ -128,10 +128,10 @@ void populate_textures(shader_asset& sa, const dynamic_ptr& raw_textures) {
 } // namespace
 
 bool shader_asset::load_contents(const std::filesystem::path& resolved_path) {
-  std::ifstream file(resolved_path);
-  std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  if (!file || text.empty())
+  auto data = vfs::read_all(resolved_path);
+  if (!data || data->empty())
     return false;
+  std::string text = std::move(*data);
 
   dynamic_ptr manifest;
   try {

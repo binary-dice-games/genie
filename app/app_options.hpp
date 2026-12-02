@@ -71,6 +71,8 @@ struct app_options {
   int32_t exit_after_frames = 0;  ///< `--exit_after_frames` (0 = never).
   std::string screenshot;         ///< `--screenshot` (needs exit_after_frames).
   bool list_scenes = false;       ///< `--list_scenes`.
+  bool build = false;             ///< `--build`: build packages and exit.
+  bool clean_build = false;       ///< `--clean_build`: with `--build`, no build cache.
   int32_t font_size = 16;         ///< `--font_size`.
   std::string config = "./genie.json"; ///< `--config`.
   int32_t mcp_port = 0;           ///< `--mcp_port` / `mcp.port`.

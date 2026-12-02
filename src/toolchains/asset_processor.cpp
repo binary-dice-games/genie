@@ -211,7 +211,8 @@ std::vector<asset_process_result> asset_processor::run() {
   } else if (std::filesystem::exists(options_.assets_dir)) {
     for (const auto& entry :
          std::filesystem::recursive_directory_iterator(options_.assets_dir)) {
-      if (entry.is_regular_file() && entry.path().extension() == ".meta")
+      if (entry.is_regular_file() && entry.path().extension() == ".meta" &&
+          !is_package_meta(entry.path()))
         meta_files.push_back(entry.path());
     }
     std::sort(meta_files.begin(), meta_files.end());
@@ -405,6 +406,20 @@ std::vector<asset_process_result> asset_processor::run() {
 
   save_cache(cache_path, cache.copy());
   return results;
+}
+
+bool is_package_meta(const std::filesystem::path& path) {
+  const std::string name = path.filename().string();
+  const std::string suffix = ".package.meta";
+  return name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+std::vector<asset_cache_record> read_asset_cache(const std::filesystem::path& output_dir) {
+  std::vector<asset_cache_record> out;
+  for (auto& [meta_rel, ce] : load_cache(output_dir / kCacheFileName))
+    out.push_back({meta_rel, ce.outputs});
+  std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.meta_path < b.meta_path; });
+  return out;
 }
 
 } // namespace bdg::genie::toolchains

@@ -3,6 +3,7 @@
 /// @brief Implementation and registration of prefab_manager
 ///        (spec/24_prefabs/DESIGN.md sections 4-6).
 #include "src/server/prefab_manager.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/field_codec.hpp"
 #include "src/scene/layer.hpp"
@@ -1063,11 +1064,7 @@ size_t prefab_manager::revert(object& node, const override_filter& filter) {
 
 std::optional<std::string> prefab_manager::read_file(
     const std::string& path) const {
-  std::ifstream in(resolve(path), std::ios::binary);
-  if (!in)
-    return std::nullopt;
-  return std::string(
-      (std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  return vfs::read_all(resolve(path));
 }
 
 void prefab_manager::write_prefab(

@@ -1,6 +1,6 @@
 # 36_asset_packages — packing game content into mountable package files
 
-Status: designed; implementation planned in [PLAN.md](PLAN.md).
+Status: in progress; see [PLAN.md](PLAN.md) for each step's result.
 
 Builds on [01_core_architecture](../01_core_architecture/DESIGN.md),
 [03_assets](../03_assets/DESIGN.md), [04_scene_graph](../04_scene_graph/DESIGN.md),
@@ -144,18 +144,23 @@ scene that uses a prefab from package `enemies` whose material lives in
 
 ### 3.5 `vfs` — the virtual file system (C++ only)
 
-Per-session (`genie::context::vfs`), used by every engine reader instead of
-`std::ifstream`/`fopen`/file paths. Paths are sandbox-relative, already
-checked by the existing sandbox rules (`file_service::resolve_path()`'s
+Per-session `file_system` (`genie::context::files`, created before the
+managers attach), used by every engine reader instead of
+`std::ifstream`/`fopen`/file paths. Readers do not take it as a parameter:
+they call the `vfs::` free functions with the absolute path they already
+have, and `vfs::` routes a path under a registered session root to that
+session's `file_system` (the newest, longest matching root wins) and reads
+disk otherwise, so toolchains, tests and code without a context keep
+working unchanged. Paths are sandbox-relative inside the `file_system`,
+already checked by the existing sandbox rules (`file_service::resolve_path()`'s
 lexical check).
 
-- `open(path) -> std::unique_ptr<file_reader>` (`read`, `seek`, `tell`,
-  `size`; null if not found);
-- `read_all(path) -> std::optional<std::string>`;
-- `exists(path)`, `list(dir)` (mounted entries merged with disk);
-- `native_path(path) -> std::optional<std::filesystem::path>`: the disk
-  file, only when the path is not served by a package (editor tools that
-  must write files use this).
+- `vfs::open(path) -> file_reader_ptr` (`read`, `seek`, `tell`, `size`;
+  null if not found);
+- `vfs::read_all(path) -> std::optional<std::string>`, `read_prefix`,
+  `exists`, `file_size`;
+- `file_system::list(dir)` (mounted entries merged with disk) and
+  `source_of(path)` (the package serving a path, or disk).
 
 Resolution order: mounted packages, newest mount first, then the sandbox
 directory on disk. In the player the sandbox directory is the writable
@@ -303,7 +308,7 @@ filter to that scene's visible set, as the player would mount it.
    visible set (section 5.3). The startup package's input maps and
    loading scene are checked against the startup package alone.
 5. **Validate.** Errors: a scene using a file outside its visible set
-   (naming the scene, the object path, the file and its package), a
+   (naming the scene, the file, the dependency that led to it and its package), a
    dependency in no package, an unknown package in a `"packages"` field, a
    file claimed twice, a package with no files. Warnings: a linked package
    the scene uses nothing from (by discovery; scripts may still use it),
@@ -368,7 +373,7 @@ scene mounts its own visible set.
 
 | Method | Parameters | Result and failure |
 |---|---|---|
-| `mount` | `name` | Mounts the package (reference +1). Throws if unknown in the catalog, the file is missing, its CRC or `build_id` differs from the catalog, or its format is newer than the engine. |
+| `mount` | `name` | Mounts the package (reference +1). Throws if unknown in the catalog, the file is missing, its size or `build_id` differs from the catalog, or its format is newer than the engine. |
 | `unmount` | `name` | Reference -1; unmounted at zero at the next frame boundary. Throws if not mounted. The startup package's permanent reference cannot be dropped. |
 | `mounted` | | array of `{name, references}` |
 | `packaged` | | bool: the session reads from packages |

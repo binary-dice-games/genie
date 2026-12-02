@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file atlas_asset.cpp
 #include "src/assets/atlas_asset.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include <algorithm>
@@ -56,10 +57,10 @@ std::string atlas_page_relative_path(
 }
 
 bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
-  std::ifstream file(resolved_path);
-  std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  if (!file || text.empty())
+  auto data = vfs::read_all(resolved_path);
+  if (!data || data->empty())
     return false;
+  std::string text = std::move(*data);
 
   dynamic_ptr manifest;
   try {

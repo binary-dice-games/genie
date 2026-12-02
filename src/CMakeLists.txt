@@ -203,6 +203,18 @@ add_library(genie_core STATIC
   server/scene_manager.cpp
   loading/asset_dependencies.cpp
   loading/scene_loader.cpp
+  packaging/vfs.hpp
+  packaging/vfs.cpp
+  packaging/package_archive.hpp
+  packaging/package_archive.cpp
+  packaging/package_declaration.hpp
+  packaging/package_declaration.cpp
+  packaging/package_links.hpp
+  packaging/package_links.cpp
+  packaging/package_catalog.hpp
+  packaging/package_catalog.cpp
+  packaging/package_builder.hpp
+  packaging/package_builder.cpp
   server/prefab_manager.hpp
   server/prefab_manager.cpp
   server/project.hpp
@@ -424,7 +436,7 @@ target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/genera
 # does) -- only defined when WISH_ENABLE_IMGUI AND WISH_ENABLE_WEB are both
 # ON (extern/wish/CMakeLists.txt), which is wish's own default and genie's
 # assumed baseline.
-target_link_libraries(genie_core PRIVATE stb_image genie_toolchains)
+target_link_libraries(genie_core PRIVATE stb_image genie_toolchains miniz)
 # ... whose implementation lives in wish's web_renderer.cpp; without
 # WISH_ENABLE_WEB (e.g. the browser build) genie_core defines it itself.
 if(NOT WISH_ENABLE_WEB)

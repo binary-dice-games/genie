@@ -36,6 +36,20 @@ rejected. Existing asset, scene, audio, video, input and scripting tests
 pass unchanged. Audio streams and video seeks work through the adapters.
 The demo screenshot tests are unchanged on both backends.
 
+**Status: done.** Deviations: the per-session object is
+`genie::context::files` (a `file_system`) rather than `context::vfs`; readers
+keep `load_contents(path)` and call the `vfs::` free functions, which route an
+absolute path under a registered session root to that session's
+`file_system` (newest, longest root wins) and read disk otherwise. This
+avoided changing every asset class's signature and every caller, and lets
+code without a context (toolchains, tests) keep working. `native_path` was
+not needed. The grep check is the ctest `genie_no_direct_file_reads`
+(`tests/check_direct_file_reads.cmake`); its allowed list adds
+`src/sketch/` (`genie_sketch` is a pure library without bison, so symbol SVGs
+still read from disk; packaged sketch symbols are a follow-up).
+`PostProcessingRenderTest.EveryBuiltinEffectRenders` failed before this step
+too (its effects are not in the test sandbox) and still does.
+
 ## Step 2 — Package archive reader and writer
 
 **Goal.** Read and write `.package` zip files (DESIGN sections 3.2 and
@@ -62,6 +76,11 @@ rejected; a zip made by Python's `zipfile` reads; a raw-copied entry is
 byte-identical and not recompressed; an interrupted write leaves the old
 file intact.
 
+**Status: done.** The writer lives in `package_archive.*` (no separate
+`package_writer.*`), split into `finish()` (to `<file>.tmp`) and `commit()`
+(rename), so the builder can replace every package only after all
+succeeded.
+
 ## Step 3 — Declarations and file assignment
 
 **Goal.** From a project, know every package and the files it owns
@@ -84,6 +103,9 @@ a file claimed twice and invalid names are errors; editor-only files are
 never assigned; `asset_processor` ignores package metas; manifest keys
 parse with their defaults.
 
+**Status: done.** `scene` keeps a `packages()`/`set_packages()` pair over
+the hidden `"packages"` field.
+
 ## Step 4 — Scene links and link checking
 
 **Goal.** Scenes carry linked packages and the build can check them
@@ -102,6 +124,12 @@ parse with their defaults.
 linking it passes; an unused link warns; an unknown link fails; a scene
 using its own package and the startup package needs no links; save/load
 round-trips `"packages"`.
+
+**Status: done.** `discover_used_files()` and `check_scene_links()` are
+separate (`src/packaging/package_links.*`); `check_scene_links()` is pure.
+Issues name the scene, the file, the dependency that led to it ("via") and
+the package; spec/35's discovery does not track object paths, so the object
+path is not reported.
 
 ## Step 5 — Build pipeline and incremental packing
 
@@ -130,6 +158,15 @@ cancel mid-build leaves the previous packages and catalog valid; a link
 error fails the build without touching `packages_dir`; `--build` exit
 codes.
 
+**Status: done.** Packages are written on plain worker threads
+(`package_build_options::workers`) instead of the toolchain `thread_pool`,
+which lives in `genie_toolchains`. The catalog records each package's size
+and `build_id`, not a CRC of the whole file (computing one costs a full read
+of every package at startup); step 6 validates size, `build_id` and the
+format. `--clean_build` implies `--build`. The ctest
+`genie_app_build_needs_startup_package` checks the failure exit code; the
+success exit code is checked with the demo project in step 13.
+
 ## Step 6 — `package_manager`, mounting and the packaged player
 
 **Goal.** A built project runs from packages only (DESIGN sections 3.7,
@@ -139,7 +176,7 @@ codes.
 - `package_manager` (`"__GeniePackageManager"`): catalog load, `mount`,
   `unmount`, `mounted`, `packaged`, `find_package`, `scene_packages`;
   reference counts with holders; pending-unmount list processed at the
-  frame boundary; validation against the catalog (CRC, `build_id`,
+  frame boundary; validation against the catalog (size, `build_id`,
   format).
 - `vfs` package backends: newest mount first, then the sandbox directory.
 - Packaged startup: fresh writable sandbox, startup package mounted with a

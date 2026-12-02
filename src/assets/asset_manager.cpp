@@ -2,6 +2,7 @@
 /// @file asset_manager.cpp
 /// @brief Registers and implements the async asset loader.
 #include "src/assets/asset_manager.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/logging/genie_log.hpp"
 
@@ -214,8 +215,7 @@ size_t asset_manager::reload_all() {
   }
   size_t count = 0;
   for (const auto& [key, a] : loaded) {
-    std::error_code ec;
-    if (!a || !std::filesystem::is_regular_file(key, ec))
+    if (!a || !vfs::exists(key))
       continue;
     auto asset_lock = a->write_lock();
     const bool ok = a->load_contents(key);

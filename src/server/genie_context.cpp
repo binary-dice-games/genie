@@ -9,6 +9,8 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
+  files = std::make_shared<file_system>(resource_dir);
+  files->register_root();
   asset_manager = asset_manager::instantiate(resource_dir, sync_ctx);
   scene_manager = scene_manager::instantiate(resource_dir);
   event_manager = event_manager::instantiate();

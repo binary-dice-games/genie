@@ -35,6 +35,8 @@ DEFINE_bool(rebake, true, "Bake the project's stale assets before opening it (de
 DEFINE_int32(exit_after_frames, 0, "Quit after this many rendered frames (0 = never), for automated runs");
 DEFINE_string(screenshot, "", "With --exit_after_frames: save the last frame as a PNG to this path");
 DEFINE_bool(list_scenes, false, "Print the project's .scene files and exit");
+DEFINE_bool(build, false, "Bake, build the project's packages into its build_dir, then exit (spec/36)");
+DEFINE_bool(clean_build, false, "With --build: ignore the build cache and recompress every file");
 DEFINE_int32(font_size, 16, "UI font size in pixels");
 DEFINE_string(config, "./genie.json", "JSON file of runtime config parameters, layered above the project's settings");
 DEFINE_int32(mcp_port, 0, "Port of the MCP server (http://<mcp_bind>:<port>/mcp); 0 = off (config mcp.port)");
@@ -50,7 +52,7 @@ namespace bison = bdg::bison;
 
 constexpr const char* kFlagNames[] = {"project", "mode", "game", "scene", "renderer", "width", "height",
     "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot",
-    "list_scenes", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token"};
+    "list_scenes", "build", "clean_build", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token"};
 
 /// Config-backed flags: flag name -> dotted genie::config key.
 struct config_key {
@@ -192,6 +194,8 @@ app_options parse_app_options(const flag_map& flags) {
   o.exit_after_frames = integer(flags, "exit_after_frames", 0);
   o.screenshot = str(flags, "screenshot", "");
   o.list_scenes = boolean(flags, "list_scenes", false);
+  o.build = boolean(flags, "build", false) || boolean(flags, "clean_build", false);
+  o.clean_build = boolean(flags, "clean_build", false);
   o.font_size = integer(flags, "font_size", o.font_size);
   o.config = str(flags, "config", o.config);
   o.mcp_port = integer(flags, "mcp_port", o.mcp_port);

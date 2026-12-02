@@ -18,6 +18,7 @@ extern "C" {
 }
 
 #include "src/video/video_manager.hpp"
+#include "src/packaging/vfs.hpp"
 
 #include "src/assets/video_asset.hpp"
 #include "src/math/transform2d.hpp"
@@ -244,18 +245,99 @@ open_codec_result open_best_stream(AVFormatContext* fmt_ctx, AVMediaType type) {
   return result;
 }
 
+// ── FFmpeg custom I/O over genie's virtual file system ─────────────────────
+//
+// Videos are opened through genie::vfs (spec/36_asset_packages section 4.3)
+// with an AVIOContext whose opaque is a heap genie::file_reader. Pair
+// open_input() with close_input(), which frees the custom I/O too.
+
+int vfs_avio_read(void* opaque, uint8_t* buf, int size) {
+  auto* r = static_cast<file_reader*>(opaque);
+  const auto n = r->read(buf, static_cast<std::size_t>(size));
+  return n == 0 ? AVERROR_EOF : static_cast<int>(n);
+}
+
+int64_t vfs_avio_seek(void* opaque, int64_t offset, int whence) {
+  auto* r = static_cast<file_reader*>(opaque);
+  if (whence & AVSEEK_SIZE)
+    return static_cast<int64_t>(r->size());
+  int64_t base = 0;
+  switch (whence & ~AVSEEK_FORCE) {
+    case SEEK_CUR:
+      base = static_cast<int64_t>(r->tell());
+      break;
+    case SEEK_END:
+      base = static_cast<int64_t>(r->size());
+      break;
+    default:
+      break;
+  }
+  const int64_t target = base + offset;
+  if (target < 0 || !r->seek(static_cast<std::uint64_t>(target)))
+    return -1;
+  return target;
+}
+
+/// @brief avformat_open_input() over genie::vfs. @return 0 on success.
+int open_input(AVFormatContext** ctx, const std::filesystem::path& path) {
+  auto reader = vfs::open(path);
+  if (!reader)
+    return -1;
+  constexpr int kBufferSize = 64 * 1024;
+  auto* buffer = static_cast<unsigned char*>(av_malloc(kBufferSize));
+  if (!buffer)
+    return -1;
+  AVIOContext* io = avio_alloc_context(buffer, kBufferSize, 0, reader.get(), vfs_avio_read, nullptr, vfs_avio_seek);
+  if (!io) {
+    av_free(buffer);
+    return -1;
+  }
+  AVFormatContext* fmt = avformat_alloc_context();
+  if (!fmt) {
+    av_freep(&io->buffer);
+    avio_context_free(&io);
+    return -1;
+  }
+  fmt->pb = io;
+  fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
+  file_reader* raw = reader.release();
+  const std::string name = path.filename().string();
+  if (avformat_open_input(&fmt, name.c_str(), nullptr, nullptr) != 0) {
+    // avformat_open_input() frees fmt on failure, but not the custom I/O.
+    av_freep(&io->buffer);
+    avio_context_free(&io);
+    delete raw;
+    return -1;
+  }
+  *ctx = fmt;
+  return 0;
+}
+
+/// @brief avformat_close_input() plus the custom I/O from open_input().
+void close_input(AVFormatContext** ctx) {
+  if (!ctx || !*ctx)
+    return;
+  AVIOContext* io = (*ctx)->pb;
+  avformat_close_input(ctx);
+  if (io) {
+    delete static_cast<file_reader*>(io->opaque);
+    av_freep(&io->buffer);
+    avio_context_free(&io);
+  }
+}
+
 // Runs entirely on its own thread. @p audio is a non-owning pointer, safe
 // for the thread's lifetime because video_manager's destructor joins every
 // track's decode thread before its own members (including audio_) are torn
 // down.
 void decode_thread_main(video_track* track, std::filesystem::path path, key_t channel_layout, audio_manager* audio) {
   AVFormatContext* fmt_ctx = nullptr;
-  if (avformat_open_input(&fmt_ctx, path.string().c_str(), nullptr, nullptr) != 0) {
+  if (open_input(&fmt_ctx, path) != 0) {
     track->decode_thread_done.store(true, std::memory_order_release);
     return;
   }
   if (avformat_find_stream_info(fmt_ctx, nullptr) < 0) {
-    avformat_close_input(&fmt_ctx);
+    close_input(&fmt_ctx);
     track->decode_thread_done.store(true, std::memory_order_release);
     return;
   }
@@ -263,7 +345,7 @@ void decode_thread_main(video_track* track, std::filesystem::path path, key_t ch
   open_codec_result video = open_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO);
   if (video.stream_index < 0) {
     // No usable video stream -- nothing this track can ever display.
-    avformat_close_input(&fmt_ctx);
+    close_input(&fmt_ctx);
     track->decode_thread_done.store(true, std::memory_order_release);
     return;
   }
@@ -277,7 +359,7 @@ void decode_thread_main(video_track* track, std::filesystem::path path, key_t ch
     if (audio_stream.codec_ctx)
       avcodec_free_context(&audio_stream.codec_ctx);
     avcodec_free_context(&video.codec_ctx);
-    avformat_close_input(&fmt_ctx);
+    close_input(&fmt_ctx);
     track->decode_thread_done.store(true, std::memory_order_release);
     return;
   }
@@ -449,7 +531,7 @@ void decode_thread_main(video_track* track, std::filesystem::path path, key_t ch
   if (audio_stream.codec_ctx)
     avcodec_free_context(&audio_stream.codec_ctx);
   avcodec_free_context(&video.codec_ctx);
-  avformat_close_input(&fmt_ctx);
+  close_input(&fmt_ctx);
 
   (void)decode_error; // No dedicated error surface yet -- see
                       // spec/16_video/DESIGN.md's "`video_manager` & the
@@ -783,15 +865,15 @@ void register_video_manager() {
 bool decode_video_thumbnail(const std::filesystem::path& path, int size, std::vector<std::uint8_t>& rgba) {
   rgba.clear();
   AVFormatContext* fmt_ctx = nullptr;
-  if (avformat_open_input(&fmt_ctx, path.string().c_str(), nullptr, nullptr) != 0)
+  if (open_input(&fmt_ctx, path) != 0)
     return false;
   if (avformat_find_stream_info(fmt_ctx, nullptr) < 0) {
-    avformat_close_input(&fmt_ctx);
+    close_input(&fmt_ctx);
     return false;
   }
   open_codec_result video = open_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO);
   if (video.stream_index < 0) {
-    avformat_close_input(&fmt_ctx);
+    close_input(&fmt_ctx);
     return false;
   }
 
@@ -835,7 +917,7 @@ bool decode_video_thumbnail(const std::filesystem::path& path, int size, std::ve
   av_frame_free(&frame);
   av_packet_free(&packet);
   avcodec_free_context(&video.codec_ctx);
-  avformat_close_input(&fmt_ctx);
+  close_input(&fmt_ctx);
   if (!ok)
     rgba.clear();
   return ok;

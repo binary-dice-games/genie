@@ -3,6 +3,7 @@
 /// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's
 ///        "Deferred pipeline" section).
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/config/config.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
 #include "src/imgui/shadow_pass.hpp"
@@ -964,12 +965,11 @@ std::optional<float> sample_texture_alpha(const std::string& path, const wish::c
         wish::file_service::resolve_or_fetch(path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch,
             image_extensions());
     if (!full_path.empty()) {
-      std::ifstream file(full_path, std::ios::binary);
-      std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-      if (file && !bytes.empty()) {
+      auto data = vfs::read_all(full_path);
+      if (data && !data->empty()) {
         int w = 0, h = 0, channels = 0;
-        unsigned char* pixels =
-            stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, 4);
+        unsigned char* pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(data->data()),
+            static_cast<int>(data->size()), &w, &h, &channels, 4);
         if (pixels) {
           img.width = w;
           img.height = h;
@@ -3092,8 +3092,10 @@ gpu_font* resolve_gpu_font(deferred_capable_renderer& gpu, font_asset& fa, const
     return nullptr;
   auto full_path = wish::file_service::resolve_or_fetch(
       path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, font_extensions());
-  std::ifstream file(full_path, std::ios::binary);
-  std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  std::vector<uint8_t> bytes;
+  if (!full_path.empty())
+    if (auto data = vfs::read_all(full_path))
+      bytes.assign(data->begin(), data->end());
   font.face = full_path.empty() ? nullptr
                                 : text::font_face::load(std::move(bytes), bitmap ? text::glyph_mode::bitmap
                                                                                  : text::glyph_mode::sdf);

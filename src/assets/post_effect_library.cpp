@@ -3,6 +3,7 @@
 /// @brief Implements the effect listing (spec/34_post_processing section 9).
 #include "src/assets/post_effect_library.hpp"
 
+#include "src/packaging/vfs.hpp"
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -21,12 +22,12 @@ bool is_manifest(const std::filesystem::path& p) {
 }
 
 bool read_entry(const std::filesystem::path& file, post_effect_entry& out) {
-  std::ifstream in(file);
-  if (!in)
+  auto text = vfs::read_all(file);
+  if (!text)
     return false;
   nlohmann::json j;
   try {
-    j = nlohmann::json::parse(in);
+    j = nlohmann::json::parse(*text);
   } catch (const std::exception&) {
     return false;
   }

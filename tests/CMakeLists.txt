@@ -81,6 +81,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/server/tests" "${CMAKE_BINARY_DIR}/src
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/ui/tests" "${CMAKE_BINARY_DIR}/src/ui/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/imgui/tests" "${CMAKE_BINARY_DIR}/src/imgui/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/render/tests" "${CMAKE_BINARY_DIR}/src/render/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/packaging/tests" "${CMAKE_BINARY_DIR}/src/packaging/tests")
 
 # Only meaningful (and only buildable, since video_manager.cpp needs libav*
 # headers) when GENIE_ENABLE_VIDEO actually found FFmpeg -- see
@@ -119,6 +120,12 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_test(NAME genie_app_list_scenes
       COMMAND ${CMAKE_COMMAND} -DEXPECTED=0 "-DCMD=$<TARGET_FILE:genie>;--list_scenes" -DOUTPUT_MATCH=scenes/hub.scene
               -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+  # --build fails (exit 1) on a project that declares no startup package.
+  add_test(NAME genie_app_build_needs_startup_package
+      COMMAND ${CMAKE_COMMAND} -DEXPECTED=1
+              "-DCMD=$<TARGET_FILE:genie>;--project=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/no_startup_package;--build"
+              "-DOUTPUT_MATCH=startup_package"
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
   # Plays the demo hub for 30 frames in an offscreen window; exit code 4
   # (no renderer in this environment) skips instead of failing.
   add_test(NAME genie_app_runs_demo_hub_in_game_mode
@@ -127,6 +134,10 @@ if(TARGET genie AND NOT EMSCRIPTEN)
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
       SKIP_RETURN_CODE 4 TIMEOUT 120)
 endif()
+
+# Session-content readers go through vfs (spec/36_asset_packages step 1).
+add_test(NAME genie_no_direct_file_reads
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_direct_file_reads.cmake)
 
 add_subdirectory("${CMAKE_SOURCE_DIR}/tests/demo_content" "${CMAKE_BINARY_DIR}/tests/demo_content")
 if(TARGET genie AND NOT EMSCRIPTEN)

@@ -30,6 +30,17 @@ std::string string_member(const dynamic& doc, const char* key, const std::string
   return *s;
 }
 
+/// The optional bool member @p key of @p doc, @p dflt when absent.
+bool bool_member(const dynamic& doc, const char* key, bool dflt, const std::filesystem::path& manifest) {
+  const key_t k{key};
+  if (!doc.findField(k))
+    return dflt;
+  const auto* b = doc.findField<bool>(k);
+  if (!b)
+    fail(manifest, std::string("\"") + key + "\" must be a boolean");
+  return *b;
+}
+
 void collect_scenes(const std::filesystem::path& dir, std::set<std::string>& out) {
   std::error_code ec;
   if (!std::filesystem::is_directory(dir, ec))
@@ -105,6 +116,16 @@ project project::open(const std::filesystem::path& path) {
     if (!settings || !*settings)
       fail(p.manifest, "\"settings\" must be an object");
     p.settings = *settings;
+  }
+
+  p.startup_package = string_member(*doc, "startup_package", "", p.manifest);
+  p.build_dir = (p.root / string_member(*doc, "build_dir", "build", p.manifest)).lexically_normal();
+  p.packaged = bool_member(*doc, "packaged", false, p.manifest);
+  p.packages_dir = (p.root / string_member(*doc, "packages_dir", "packages", p.manifest)).lexically_normal();
+  if (p.packaged) {
+    if (!std::filesystem::exists(p.catalog_file(), ec))
+      fail(p.manifest, "packaged project has no catalog: " + p.catalog_file().generic_string());
+    return p;
   }
 
   if (!std::filesystem::exists(p.assets_dir / p.startup_scene, ec) &&

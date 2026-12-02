@@ -18,6 +18,8 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
+#include "src/packaging/package_builder.hpp"
+#include "src/server/genie_registry.hpp"
 #include "src/server/genie_server.hpp"
 #include "src/server/project.hpp"
 
@@ -120,6 +122,27 @@ bool rebake(const genie::project& p) {
   return std::system(cmd.c_str()) == 0;
 }
 
+/// `--build`: bake, then build the project's packages into its build_dir,
+/// printing the build log. @return the process exit code.
+int build_packages(const genie::project& p, bool clean) {
+  genie::register_engine_classes();
+  genie::package_build_options o;
+  o.source = p;
+  o.clean = clean;
+  o.bake = [&p](std::string& error) {
+    return genie::bake_project(p, GENIE_ASSET_PROCESSOR, [](const std::string& line) { std::cout << line << "\n"; },
+        error);
+  };
+  genie::package_builder builder(o, [](const genie::package_build_progress& progress) {
+    for (const auto& line : progress.lines)
+      std::cout << line << "\n";
+    std::cout << std::flush;
+  });
+  const std::atomic<bool> cancel{false};
+  const auto result = builder.run(cancel);
+  return result.state == genie::package_build_state::succeeded ? app::kExitOk : app::kExitError;
+}
+
 void start_mcp(genie::server& server, const app::app_options& o) {
   if (o.mcp_port == 0)
     return;
@@ -143,7 +166,8 @@ struct prepared {
   genie::project project;
   std::string scene;
   std::string title;
-  bool exit_now = false; ///< --list_scenes handled
+  bool exit_now = false; ///< --list_scenes or --build handled
+  int exit_code = app::kExitOk;
 };
 
 prepared prepare(int argc, char** argv) {
@@ -177,6 +201,11 @@ prepared prepare(int argc, char** argv) {
     for (const auto& s : out.project.list_scenes())
       std::cout << s << "\n";
     std::cout << std::flush;
+    out.exit_now = true;
+    return out;
+  }
+  if (out.options.build) {
+    out.exit_code = build_packages(out.project, out.options.clean_build);
     out.exit_now = true;
     return out;
   }
@@ -265,7 +294,7 @@ int run_in_browser(prepared p) {
 int run(int argc, char** argv) {
   prepared p = prepare(argc, argv);
   if (p.exit_now)
-    return app::kExitOk;
+    return p.exit_code;
 
 #ifdef __EMSCRIPTEN__
   return run_in_browser(std::move(p));

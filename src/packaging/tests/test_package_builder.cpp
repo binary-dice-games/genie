@@ -1,0 +1,333 @@
+// MIT License © 2026 Binary Dice Games
+/// @file test_package_builder.cpp
+/// @brief Tests for scene link checking and the package build (spec/36
+///        steps 4 and 5).
+#include "src/packaging/package_archive.hpp"
+#include "src/packaging/package_builder.hpp"
+#include "src/packaging/package_catalog.hpp"
+#include "src/packaging/package_links.hpp"
+#include "src/packaging/tests/scratch_dir.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/material_component.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/genie_registry.hpp"
+#include "src/toolchains/asset_processor.hpp"
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+using namespace bdg::genie;
+using namespace bdg::bison;
+using bdg::genie::testing::scratch_dir;
+
+// ── check_scene_links (pure) ─────────────────────────────────────────────────
+
+namespace {
+
+const std::map<std::string, std::string> kOwner = {{"lvl/a.scene", "lvl"}, {"lvl/a.mat", "lvl"},
+    {"ui/font.ttf", "core"}, {"forest/tree.mat", "forest"}, {"cave/rock.mat", "cave"}};
+const std::set<std::string> kKnown = {"core", "lvl", "forest", "cave"};
+
+bool has_issue(const std::vector<link_issue>& issues, bool error, const std::string& needle) {
+  for (const auto& i : issues)
+    if (i.error == error && i.message.find(needle) != std::string::npos)
+      return true;
+  return false;
+}
+
+} // namespace
+
+TEST(PackageLinks, VisibleSetIsOwnStartupThenLinkedWithoutDuplicates) {
+  EXPECT_EQ(visible_set("lvl", "core", {"forest", "core", "lvl", "cave"}),
+      (std::vector<std::string>{"lvl", "core", "forest", "cave"}));
+  EXPECT_EQ(visible_set("", "core", {}), (std::vector<std::string>{"core"}));
+}
+
+TEST(PackageLinks, OwnStartupAndLinkedPackagesAreVisible) {
+  auto issues = check_scene_links("lvl/a.scene", {"forest"},
+      {{"lvl/a.mat", ""}, {"ui/font.ttf", ""}, {"forest/tree.mat", ""}}, kOwner, kKnown, "core");
+  EXPECT_TRUE(issues.empty());
+}
+
+TEST(PackageLinks, UnlinkedPackageNamesFileDependencyAndPackage) {
+  auto issues = check_scene_links("lvl/a.scene", {}, {{"cave/rock.mat", "lvl/a.mat"}}, kOwner, kKnown, "core");
+  ASSERT_EQ(issues.size(), 1U);
+  EXPECT_TRUE(issues[0].error);
+  EXPECT_EQ(issues[0].package, "cave");
+  EXPECT_NE(issues[0].message.find("cave/rock.mat"), std::string::npos);
+  EXPECT_NE(issues[0].message.find("via lvl/a.mat"), std::string::npos);
+}
+
+TEST(PackageLinks, FileInNoPackageAndUnknownLinkAreErrors) {
+  auto issues = check_scene_links("lvl/a.scene", {"nope"}, {{"loose.png", ""}}, kOwner, kKnown, "core");
+  EXPECT_TRUE(has_issue(issues, true, "unknown package \"nope\""));
+  EXPECT_TRUE(has_issue(issues, true, "\"loose.png\", which is in no package"));
+}
+
+TEST(PackageLinks, UnusedLinkIsOnlyAWarning) {
+  auto issues = check_scene_links("lvl/a.scene", {"cave"}, {{"lvl/a.mat", ""}}, kOwner, kKnown, "core");
+  ASSERT_EQ(issues.size(), 1U);
+  EXPECT_FALSE(issues[0].error);
+}
+
+// ── package_builder ──────────────────────────────────────────────────────────
+
+namespace {
+
+/// @brief A small project: package `core` (startup: main.scene, hero.mat)
+///        and package `level` (level.scene, tree.mat, big.txt).
+class PackageBuilderTest : public ::testing::Test {
+ protected:
+  scratch_dir dir;
+  project proj;
+
+  void SetUp() override {
+    register_engine_classes();
+    dir.write("genie.project", R"({"format": 1, "name": "t", "startup_scene": "core/main.scene",
+                                   "startup_package": "core"})");
+    dir.write("assets/core/core.package.meta", R"({"description": "boot"})");
+    dir.write("assets/level/level.package.meta", "{}");
+    dir.write("resources/core/hero.mat", "not really a material");
+    dir.write("resources/level/tree.mat", "a tree");
+    dir.write("resources/level/big.txt", std::string(20000, 'x'));
+    save_scene("core/main.scene", "core/hero.mat", {});
+    save_scene("level/level.scene", "level/tree.mat", {});
+    write_cache();
+    proj.root = dir.path;
+    proj.manifest = dir.path / "genie.project";
+    proj.name = "t";
+    proj.startup_scene = "core/main.scene";
+    proj.startup_package = "core";
+    proj.assets_dir = dir.path / "assets";
+    proj.resources_dir = dir.path / "resources";
+    proj.build_dir = dir.path / "build";
+    proj.packages_dir = dir.path / "build" / "packages";
+  }
+
+  void write_cache() {
+    dir.write(std::string("resources/") + toolchains::kAssetCacheFileName, R"({"entries": [
+      {"meta_path": "core/main.meta", "signature": "0", "outputs": ["core/main.scene", "core/hero.mat"]},
+      {"meta_path": "level/level.meta", "signature": "0",
+       "outputs": ["level/level.scene", "level/tree.mat", "level/big.txt"]}]})");
+  }
+
+  /// @brief A scene with one object whose material is @p material.
+  void save_scene(const std::string& path, const std::string& material, const std::vector<std::string>& links) {
+    auto sc = dynamic::instantiate<bdg::genie::scene>("genie"_key, "Scene"_key);
+    auto lyr = dynamic::create_instance("genie"_key, "Layer"_key);
+    sc->add_layer(bdg::bison::key_t{"Layer"}, lyr);
+    auto obj = bdg::genie::object::create("thing");
+    auto mat = dynamic::instantiate<bdg::genie::material_component>("genie"_key, "MaterialComponent"_key);
+    mat->set_material_name(material);
+    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mat)});
+    dynamic_cast<bdg::genie::layer*>(lyr.get())->add_object(
+        bdg::bison::key_t{"thing"}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    sc->set_packages(links);
+    sc->save(path, dir.path / "resources");
+  }
+
+  package_build_result build(bool clean = false, bool cancel_now = false) {
+    package_build_options o;
+    o.source = proj;
+    o.clean = clean;
+    o.workers = 2;
+    std::atomic<bool> cancel{cancel_now};
+    lines.clear();
+    package_builder b(o, [this](const package_build_progress& p) {
+      EXPECT_GE(p.fraction, last_fraction);
+      last_fraction = p.fraction;
+      lines.insert(lines.end(), p.lines.begin(), p.lines.end());
+    });
+    last_fraction = 0.0f;
+    return b.run(cancel);
+  }
+
+  bool logged(const std::string& needle) const {
+    for (const auto& l : lines)
+      if (l.find(needle) != std::string::npos)
+        return true;
+    return false;
+  }
+
+  std::vector<std::string> lines;
+  float last_fraction = 0.0f;
+};
+
+std::string errors_of(const package_build_result& r) {
+  std::string out;
+  for (const auto& e : r.errors)
+    out += e + "\n";
+  return out;
+}
+
+} // namespace
+
+TEST_F(PackageBuilderTest, FirstBuildWritesPackagesCatalogAndPlayerProject) {
+  auto r = build();
+  ASSERT_EQ(r.state, package_build_state::succeeded) << errors_of(r);
+  EXPECT_EQ(r.packages_written, 2);
+  EXPECT_EQ(r.files_compressed, 5);
+  EXPECT_DOUBLE_EQ(last_fraction, 1.0);
+  EXPECT_TRUE(logged("+ level/big.txt (deflate"));
+
+  auto core = package_archive::open_file(dir.path / "build/packages/core.package");
+  ASSERT_TRUE(core);
+  EXPECT_EQ(core->name(), "core");
+  EXPECT_TRUE(core->contains("core/hero.mat"));
+  EXPECT_TRUE(core->contains("core/main.scene"));
+  EXPECT_FALSE(core->contains("level/tree.mat"));
+
+  auto cat = package_catalog::read(dir.path / "build/packages/catalog.json");
+  EXPECT_EQ(cat.startup_package, "core");
+  EXPECT_EQ(cat.package_of("level/big.txt"), "level");
+  EXPECT_EQ(cat.scenes["level/level.scene"], (std::vector<std::string>{"level"}));
+  EXPECT_TRUE(cat.scenes["core/main.scene"].empty());
+  ASSERT_TRUE(cat.find_package("core"));
+  EXPECT_EQ(cat.find_package("core")->build_id, core->build_id());
+  EXPECT_EQ(cat.find_package("core")->description, "boot");
+
+  auto player = nlohmann::json::parse(dir.read("build/genie.project"));
+  EXPECT_TRUE(player["packaged"].get<bool>());
+  EXPECT_EQ(player["packages_dir"], "packages");
+  EXPECT_EQ(player["startup_scene"], "core/main.scene");
+  EXPECT_FALSE(player.contains("assets_dir"));
+  EXPECT_NO_THROW(project::open(dir.path / "build"));
+}
+
+TEST_F(PackageBuilderTest, UnchangedRebuildSkipsEveryPackage) {
+  ASSERT_EQ(build().state, package_build_state::succeeded);
+  const auto before = std::filesystem::last_write_time(dir.path / "build/packages/level.package");
+  auto r = build();
+  ASSERT_EQ(r.state, package_build_state::succeeded) << errors_of(r);
+  EXPECT_EQ(r.packages_written, 0);
+  EXPECT_EQ(r.packages_skipped, 2);
+  EXPECT_TRUE(logged("skip level (up to date)"));
+  EXPECT_EQ(std::filesystem::last_write_time(dir.path / "build/packages/level.package"), before);
+}
+
+TEST_F(PackageBuilderTest, ChangedFileRewritesOnlyItsPackageAndReusesTheRest) {
+  ASSERT_EQ(build().state, package_build_state::succeeded);
+  dir.write("resources/level/tree.mat", "a much taller tree");
+  auto r = build();
+  ASSERT_EQ(r.state, package_build_state::succeeded) << errors_of(r);
+  EXPECT_EQ(r.packages_written, 1);
+  EXPECT_EQ(r.packages_skipped, 1);
+  EXPECT_EQ(r.files_compressed, 1);
+  EXPECT_EQ(r.files_reused, 2);
+  EXPECT_TRUE(logged("= level/big.txt (reused)"));
+  auto level = package_archive::open_file(dir.path / "build/packages/level.package");
+  ASSERT_TRUE(level);
+  auto reader = level->open("level/tree.mat");
+  ASSERT_TRUE(reader);
+  std::string text(static_cast<std::size_t>(reader->size()), '\0');
+  reader->read(text.data(), text.size());
+  EXPECT_EQ(text, "a much taller tree");
+  // The catalog names the new build for the rewritten package only.
+  auto cat = package_catalog::read(dir.path / "build/packages/catalog.json");
+  EXPECT_EQ(cat.find_package("level")->build_id, cat.build_id);
+  EXPECT_NE(cat.find_package("core")->build_id, cat.build_id);
+}
+
+TEST_F(PackageBuilderTest, CleanBuildRecompressesEverything) {
+  ASSERT_EQ(build().state, package_build_state::succeeded);
+  auto r = build(true);
+  ASSERT_EQ(r.state, package_build_state::succeeded) << errors_of(r);
+  EXPECT_EQ(r.packages_written, 2);
+  EXPECT_EQ(r.files_compressed, 5);
+  EXPECT_EQ(r.files_reused, 0);
+}
+
+TEST_F(PackageBuilderTest, CancelledBuildKeepsThePreviousBuild) {
+  ASSERT_EQ(build().state, package_build_state::succeeded);
+  const std::string catalog = dir.read("build/packages/catalog.json");
+  dir.write("resources/level/tree.mat", "changed");
+  auto r = build(false, true);
+  EXPECT_EQ(r.state, package_build_state::cancelled);
+  EXPECT_EQ(dir.read("build/packages/catalog.json"), catalog);
+  EXPECT_TRUE(package_archive::open_file(dir.path / "build/packages/level.package"));
+}
+
+TEST_F(PackageBuilderTest, UnlinkedUseFailsBeforeWritingAnything) {
+  save_scene("core/main.scene", "level/tree.mat", {});
+  auto r = build();
+  EXPECT_EQ(r.state, package_build_state::failed);
+  EXPECT_NE(errors_of(r).find("from package \"level\", which is not linked"), std::string::npos) << errors_of(r);
+  EXPECT_FALSE(std::filesystem::exists(dir.path / "build/packages/core.package"));
+}
+
+TEST_F(PackageBuilderTest, LinkedUseBuildsAndListsThePackageForTheScene) {
+  save_scene("core/main.scene", "level/tree.mat", {"level"});
+  auto r = build();
+  ASSERT_EQ(r.state, package_build_state::succeeded) << errors_of(r);
+  auto cat = package_catalog::read(dir.path / "build/packages/catalog.json");
+  EXPECT_EQ(cat.scenes["core/main.scene"], (std::vector<std::string>{"level"}));
+}
+
+TEST_F(PackageBuilderTest, StartupSceneOutsideTheStartupPackageFails) {
+  proj.startup_scene = "level/level.scene";
+  auto r = build();
+  EXPECT_EQ(r.state, package_build_state::failed);
+  EXPECT_NE(errors_of(r).find("must be in the startup package"), std::string::npos) << errors_of(r);
+}
+
+TEST_F(PackageBuilderTest, MissingStartupPackageFails) {
+  proj.startup_package.clear();
+  EXPECT_EQ(build().state, package_build_state::failed);
+  proj.startup_package = "nope";
+  auto r = build();
+  EXPECT_EQ(r.state, package_build_state::failed);
+  EXPECT_NE(errors_of(r).find("is not declared"), std::string::npos);
+}
+
+TEST_F(PackageBuilderTest, RemovedDeclarationDeletesItsPackage) {
+  dir.write("assets/extra/extra.package.meta", "{}");
+  dir.write("resources/extra/x.txt", "x");
+  dir.write(std::string("resources/") + toolchains::kAssetCacheFileName, R"({"entries": [
+      {"meta_path": "core/main.meta", "signature": "0", "outputs": ["core/main.scene", "core/hero.mat"]},
+      {"meta_path": "level/level.meta", "signature": "0",
+       "outputs": ["level/level.scene", "level/tree.mat", "level/big.txt"]},
+      {"meta_path": "extra/x.meta", "signature": "0", "outputs": ["extra/x.txt"]}]})");
+  ASSERT_EQ(build().state, package_build_state::succeeded);
+  ASSERT_TRUE(std::filesystem::exists(dir.path / "build/packages/extra.package"));
+  std::filesystem::remove(dir.path / "assets/extra/extra.package.meta");
+  write_cache();
+  auto r = build();
+  ASSERT_EQ(r.state, package_build_state::succeeded) << errors_of(r);
+  EXPECT_FALSE(std::filesystem::exists(dir.path / "build/packages/extra.package"));
+}
+
+TEST_F(PackageBuilderTest, BakeFailureStopsTheBuild) {
+  package_build_options o;
+  o.source = proj;
+  o.bake = [](std::string& error) {
+    error = "shader did not compile";
+    return false;
+  };
+  std::atomic<bool> cancel{false};
+  auto r = package_builder(o, nullptr).run(cancel);
+  EXPECT_EQ(r.state, package_build_state::failed);
+  EXPECT_NE(r.error.find("shader did not compile"), std::string::npos);
+}
+
+TEST_F(PackageBuilderTest, RemovedFileIsDroppedFromItsPackage) {
+  ASSERT_EQ(build().state, package_build_state::succeeded);
+  std::filesystem::remove(dir.path / "resources/level/big.txt");
+  dir.write(std::string("resources/") + toolchains::kAssetCacheFileName, R"({"entries": [
+      {"meta_path": "core/main.meta", "signature": "0", "outputs": ["core/main.scene", "core/hero.mat"]},
+      {"meta_path": "level/level.meta", "signature": "0", "outputs": ["level/level.scene", "level/tree.mat"]}]})");
+  auto r = build();
+  ASSERT_EQ(r.state, package_build_state::succeeded) << errors_of(r);
+  EXPECT_EQ(r.packages_written, 1);
+  auto level = package_archive::open_file(dir.path / "build/packages/level.package");
+  ASSERT_TRUE(level);
+  EXPECT_FALSE(level->contains("level/big.txt"));
+  EXPECT_TRUE(level->contains("level/tree.mat"));
+  EXPECT_EQ(package_catalog::read(dir.path / "build/packages/catalog.json").package_of("level/big.txt"), "");
+}
+
+TEST_F(PackageBuilderTest, SceneLinksRoundTripThroughSaveAndLoad) {
+  save_scene("core/main.scene", "core/hero.mat", {"level", "extra"});
+  auto sc = bdg::genie::scene::load("core/main.scene", dir.path / "resources");
+  EXPECT_EQ(sc->packages(), (std::vector<std::string>{"level", "extra"}));
+}

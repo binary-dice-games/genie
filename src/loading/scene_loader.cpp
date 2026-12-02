@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file scene_loader.cpp
 #include "src/loading/scene_loader.hpp"
+#include "src/packaging/vfs.hpp"
 
 #include "src/config/config.hpp"
 #include "src/loading/asset_dependencies.hpp"
@@ -155,9 +156,8 @@ void run_job(
       it.file = wish::file_service::resolve_path(
                     dep.path, resource_dir, /*allow_absolute=*/false)
                     .string();
-      std::error_code ec;
-      const auto size = std::filesystem::file_size(it.file, ec);
-      it.bytes = ec ? 1 : std::max<uint64_t>(size, 1);
+      const auto size = vfs::file_size(it.file);
+      it.bytes = size ? std::max<uint64_t>(*size, 1) : 1;
       items.push_back(std::move(it));
     }
 
@@ -180,8 +180,11 @@ void run_job(
             decoded_image image;
             image.file = it.file;
             int channels = 0;
-            image.rgba.reset(stbi_load(
-                it.file.c_str(), &image.width, &image.height, &channels, 4));
+            if (auto data = vfs::read_all(it.file))
+              image.rgba.reset(stbi_load_from_memory(
+                  reinterpret_cast<const stbi_uc*>(data->data()),
+                  static_cast<int>(data->size()), &image.width,
+                  &image.height, &channels, 4));
             if (image.rgba) {
               std::lock_guard lock(j.results_mutex);
               j.images.push_back(std::move(image));

@@ -1,0 +1,3 @@
+genie_add_test(genie_packaging_tests test_vfs.cpp test_package_archive.cpp test_package_declaration.cpp
+  test_package_builder.cpp)
+target_link_libraries(genie_packaging_tests PRIVATE miniz)

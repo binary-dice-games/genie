@@ -3,6 +3,7 @@
 /// @brief Implements post_effect_asset's manifest loading and registers its
 ///        bison classes (spec/34_post_processing/DESIGN.md section 3.1).
 #include "src/assets/post_effect_asset.hpp"
+#include "src/packaging/vfs.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/shader_asset.hpp"
@@ -33,10 +34,10 @@ bool is_safe_relative_path(const std::string& rel) {
 }
 
 bool read_file(const std::filesystem::path& path, std::string& out) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file)
+  auto data = vfs::read_all(path);
+  if (!data)
     return false;
-  out.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+  out = std::move(*data);
   return true;
 }
 

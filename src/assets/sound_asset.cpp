@@ -3,6 +3,7 @@
 /// @brief Registers the SoundAsset prototype in the "genie" bison namespace,
 ///        and implements its magic-bytes validation step.
 #include "src/assets/sound_asset.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include <array>
@@ -18,9 +19,7 @@ namespace {
 // Reads up to @p buf.size() bytes into @p buf, returning the number of bytes
 // actually read (may be fewer than requested for a short file).
 std::size_t read_leading_bytes(const std::filesystem::path& path, std::array<unsigned char, 12>& buf) {
-  std::ifstream file(path, std::ios::binary);
-  file.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
-  return static_cast<std::size_t>(file.gcount());
+  return vfs::read_prefix(path, buf.data(), buf.size());
 }
 
 bool looks_like_wav(const std::array<unsigned char, 12>& magic, std::size_t n) {

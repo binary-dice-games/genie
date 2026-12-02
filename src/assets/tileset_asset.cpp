@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tileset_asset.cpp
 #include "src/assets/tileset_asset.hpp"
+#include "src/packaging/vfs.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
@@ -782,10 +783,10 @@ dynamic_ptr tileset_asset::clone_ptr() const {
 }
 
 bool tileset_asset::load_contents(const std::filesystem::path& resolved_path) {
-  std::ifstream file(resolved_path, std::ios::binary);
-  std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  if (!file && text.empty())
+  auto data = vfs::read_all(resolved_path);
+  if (!data)
     return false;
+  std::string text = std::move(*data);
   tileset_definition def;
   std::string error;
   if (!parse_tileset(text, def, error))
