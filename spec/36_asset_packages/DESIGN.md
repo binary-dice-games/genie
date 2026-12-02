@@ -43,7 +43,7 @@ Out of scope:
 
 Owns `src/packaging/` (new: virtual file system, package reader and
 writer, build pipeline, `package_manager`). Changes `src/assets` (every
-`load_contents()`), `src/scene` (scene file reading),
+`load_contents()`), `src/scene` (scene file reading, `"packages"` field),
 `src/server` (`project`, `genie_context`, `scene_manager`, `prefab_manager`),
 `src/loading/scene_loader`, `src/render` (texture reads), `src/audio`,
 `src/video`, `src/input`, `src/scripting`, `src/toolchains/asset_processor`
@@ -56,8 +56,9 @@ panel package marker), `app/` (flags, player startup), `projects/demo`,
 1. Engine code reads a file the same way in the editor (loose files) and in
    the player (packages); no reader knows where its bytes come from.
 2. A built player reads no file from `assets/` or `resources/`.
-3. Loading a scene mounts exactly the packages it needs; a missing package
-   or a file in no package is a **build** error, not a runtime surprise.
+3. A scene uses only packages linked to it. The editor keeps authors
+   inside the links, play mode rehearses them, and a use outside them is a
+   **build** error, not a runtime surprise in the shipped player.
 4. Rebuilding after a small change costs time proportional to the change:
    unchanged packages are skipped, unchanged files are copied without
    recompression.
@@ -117,16 +118,25 @@ the scene, which itself lives in a package.
 | `format`, `build_id` | as above |
 | `startup_package` | name |
 | `packages` | array of `{name, file, size, crc32, build_id}` |
-| `scenes` | array of `{path, packages}`: every packed `.scene` and the packages it needs, its own first |
+| `scenes` | array of `{path, packages}`: every packed `.scene` and its visible set minus the startup package, its own package first |
 | `files` | array of `{path, package}`, for error messages and `find_package()` |
 
-### 3.4 Scene package sets are computed, never authored
+### 3.4 Scene `"packages"` field: linked packages
 
-A scene's packages are determined only by the assets it uses: there is no
-scene field or editor control to list them. The build computes the set
-(section 5.3) and stores it in the catalog; the scene file is unchanged.
-The editor shows the computed set (read-only) in the Inspector's scene
-section after a build, so an author can see why a package is pulled in.
+`scene` gains `"packages"` (string array, persisted, default empty): the
+packages **linked** to the scene. They are edited by hand in the editor
+(section 6.6), never computed. A scene's **visible set** is:
+
+1. the package that contains the scene file (implicit, always linked);
+2. the startup package (always mounted in the player);
+3. the packages in `"packages"`.
+
+The visible set is the whole contract between a scene and its content: the
+editor only offers assets from it, play mode only reads files from it
+(section 4.4), the build checks every asset the scene uses against it
+(section 5.3), and the player mounts it. Linking is not transitive: a
+scene that uses a prefab from package `enemies` whose material lives in
+`common` links both.
 
 ### 3.5 `vfs` — the virtual file system (C++ only)
 
@@ -209,6 +219,18 @@ A project runs **packaged** when its manifest has `"packaged": true`
 - In loose-file mode (editor, game mode on an unbuilt project) both calls
   are no-ops: nothing to mount, `vfs` reads disk.
 
+### 4.4 Visible-set enforcement in the editor
+
+The editor reads loose files, but in **play mode** `vfs` applies the active
+scene's visible set as a filter: a read of a file whose package (looked up
+from the declarations, no build needed) is not in the set fails, and the
+Log panel names the file, its package and the scene, with a **Link
+package** action. Files in no package are readable but logged once as a
+warning ("not in any package: will not ship"). Edit mode is not filtered,
+so editor tooling and thumbnails keep working; play mode is the player's
+rehearsal. A scene loaded from play mode (`genie.scene.load`) switches the
+filter to that scene's visible set, as the player would mount it.
+
 Assets already loaded from a package stay cached after the package is
 unmounted (no eviction, as in spec/35); a later *new* load of a path from
 an unmounted package fails like a missing file.
@@ -240,16 +262,18 @@ the user store) do not go through packages.
 2. **Declarations.** Scan `assets/` for `*.package.meta`; validate names,
    globs, the startup package (`genie.project` `"startup_package"`).
 3. **Assign files.** Map every baked file to its package (section 3.2).
-4. **Scene dependencies.** For every packed `.scene`: load it into a
+4. **Check scene links.** For every packed `.scene`: load it into a
    scratch scene (not registered, as thumbnails do), run spec/35's
-   dependency discovery, and map each dependency's files to packages. The
-   scene's package set is its own package, the packages of its
-   dependencies (section 5.3). Prefabs and the startup package's input maps
-   are walked the same way.
-5. **Validate.** Errors: a dependency in no package, a file claimed twice, a startup scene, input map or
-   loading scene outside the startup package's closure, a package with no
-   files. Warnings: baked files in no package (listed once, with counts by
-   directory), packages no scene references.
+   dependency discovery, and check each dependency against the scene's
+   visible set (section 5.3). The startup package's input maps and
+   loading scene are checked against the startup package alone.
+5. **Validate.** Errors: a scene using a file outside its visible set
+   (naming the scene, the object path, the file and its package), a
+   dependency in no package, an unknown package in a `"packages"` field, a
+   file claimed twice, a package with no files. Warnings: a linked package
+   the scene uses nothing from (by discovery; scripts may still use it),
+   baked files in no package (listed once, with counts by directory),
+   packages no scene links.
 6. **Write packages**, incrementally (section 5.2), in parallel on the
    toolchain `thread_pool`, each to `<name>.package.tmp` then renamed over
    the old file, so a cancelled or failed build never leaves a torn
@@ -287,31 +311,21 @@ cached, keyed by the scene's `(size, mtime)` and the signatures of the
 dependency files it found last time; an unchanged scene skips the scratch
 load. Packages of deleted declarations are deleted from `packages_dir`.
 
-### 5.3 Computing a scene's packages
+### 5.3 Checking a scene's links
 
-The set is the scene file's own package plus the package of every file in
-its dependency closure. The closure starts from spec/35's dependency
-discovery (materials, atlases and pages, shaders, tilesets, prefabs and
-their contents, post effects, fonts, sounds, videos, scripts, ...),
-followed transitively. Two sources are added because discovery alone does
-not see them:
+The build never adds a link; it checks them. Every file in the scene's
+dependency closure (spec/35's discovery: materials, atlases and pages,
+shaders, tilesets, prefabs and their contents, post effects, fonts,
+sounds, videos, attached scripts, followed transitively) must be in the
+visible set, else the build fails. This catches what the editor's
+filtering cannot, e.g. a link removed after the asset was placed, or a
+prefab edited to use a material from a package the scene does not link.
 
-1. **Script references.** Every string literal in an attached script (and
-   in the scripts it reaches the same way) that equals a packed file's
-   path, or a `<atlas>#<image>` reference, is a dependency. This covers
-   `genie.scene.instantiate("prefabs/bat.prefab")` and
-   `genie.audio.play("audio/hit.ogg")`. A string literal that equals a
-   packed `.scene` path (`genie.scene.load(...)`) is **not** a dependency:
-   that scene is loaded later and mounts its own packages.
-2. **The startup package's content** (input maps, the loading scene) is
-   always mounted, so it is never added.
-
-A path built at run time (string concatenation) cannot be seen. Such a
-load fails in the player with an error naming the path and the package
-that holds it (from the catalog), and `docs/packages.md` tells authors to
-write asset paths as literals, or to keep such assets in the scene's own
-package or the startup package. Scripts can still `genie.packages.mount()`
-explicitly (section 6.1) for content chosen at run time.
+Assets that scripts name in code are not discovered. They are checked at
+run time instead, in editor play mode (section 4.4), where a read outside
+the visible set fails with the same error the player would give. A script
+that loads another scene (`genie.scene.load(...)`) needs no link: that
+scene mounts its own visible set.
 
 ## 6. Public API contract
 
@@ -328,7 +342,7 @@ explicitly (section 6.1) for content chosen at run time.
 
 `mount`/`unmount` let a game preload a package before a scene needs it
 (e.g. behind a loading screen) and are exposed to scripts as
-`genie.packages.mount(name)` / `unmount(name)` / `mounted()`. In loose-file
+`genie.packages.mount(name)` / `unmount(name)` / `mounted()`. A package mounted this way joins the visible set for play-mode filtering (section 4.4). In loose-file
 mode `mount`/`unmount` only count references.
 
 ### 6.2 `package_builder` (bison methods on `package_manager`, editor and CLI)
@@ -393,10 +407,26 @@ packaged project is exit code 2. The wasm build preloads `<build_dir>` at
   `= audio/theme.ogg (reused)`, `skip forest (up to date)`), warnings and
   errors. On failure it stays open with the error. The summary line names
   packages written/skipped and files compressed/reused.
-- The **Assets panel** marks folders holding a package declaration with a
-  package icon and the package name, and adds **Create Package Here** and
-  **Package Settings** (opens the declaration in the Inspector) to a
-  folder's context menu.
+- **Linking packages.** The Inspector's scene section lists the scene's
+  visible set: its own package and the startup package (fixed, shown
+  dimmed) and the linked packages, each with a remove button, plus an
+  **Link Package...** picker over the project's declarations. Linking and
+  unlinking are undoable editor commands (`set_scene_packages_command`).
+  Unlinking a package the scene still uses asks first, listing the objects
+  that use it.
+- The **Assets panel** shows only files in the edited scene's visible set
+  (and files in no package, marked "not packaged"). A **Packages**
+  dropdown in its toolbar switches to **All packages**, where files of
+  unlinked packages are shown dimmed with their package name; dragging one
+  onto the scene or an Inspector field, or its **Link Package** context
+  item, offers to link the package first (one undo step with the drop).
+  Asset pickers in the Inspector (material, prefab, script, sound fields)
+  apply the same filter. Folders holding a package declaration show a
+  package icon and the package name; a folder's context menu adds
+  **Create Package Here** and **Package Settings** (opens the declaration
+  in the Inspector).
+- Prefab edit mode (spec/24) filters by the visible set of the scene it
+  was opened from; a prefab opened from the Assets panel is unfiltered.
 
 ### 6.7 MCP
 
@@ -417,11 +447,17 @@ declarations go through ordinary file write-back.
   `AVIOContext`, `stbi_load_from_memory`) are standard hooks.
 - **D3. A catalog outside the packages.** A scene's package list must be
   known before reading the scene, which is inside a package.
-- **D3a. Scene package sets are computed, not authored.** A hand-written
-  list goes stale the moment someone drags a new material into a scene;
-  the build can see every asset a scene uses (plus literal paths in its
-  scripts), so the author never has to. Paths assembled at run time are the
-  one gap, covered by explicit `genie.packages.mount()`.
+- **D3a. Scene packages are linked by hand, and the editor enforces the
+  links.** Computing them from asset usage was rejected because scripts
+  name assets in code the build cannot reliably see (scanning string
+  literals misses paths built at run time). Explicit links make the
+  scene's content boundary visible and stable; filtering the Assets panel
+  and pickers keeps authors inside it, the build checks discovered usage,
+  and play-mode filtering surfaces script reads outside it before
+  shipping.
+- **D3b. Play mode filters, edit mode does not.** Filtering edit mode would
+  break thumbnails, the asset browser's "All packages" view and editor
+  tools that read arbitrary files.
 - **D4. One owner package per file.** Overlapping packages would make the
   file served depend on mount order. Shared content is a separate package
   that scenes list.
@@ -489,9 +525,13 @@ declarations go through ordinary file write-back.
 - `package_archive`: stored and deflated reads, seeks, CRC mismatch,
   zip-slip entries rejected, files written by a plain zip tool readable.
 - Build: file assignment with nested declarations, include/exclude,
-  validation errors and warnings, computed scene package sets (through
-  prefabs, materials and atlases, and script string literals; scene paths
-  in scripts excluded), startup closure.
+  validation errors and warnings, link checks (a use through a prefab's
+  material in an unlinked package fails; an unused link warns), startup
+  closure.
+- Editor: link/unlink are undoable; the Assets panel and pickers show only
+  the visible set; dropping an unlinked asset links its package in the same
+  undo step; a play-mode script read from an unlinked package fails with
+  the link error, a read from the scene's own package succeeds.
 - Incremental: a second build writes nothing; touching one file rewrites
   only its package, compresses one file and reuses the rest; deleting a
   declaration deletes its package; `clean` recompresses all; a cancelled
