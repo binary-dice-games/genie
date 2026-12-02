@@ -29,5 +29,7 @@ const std::vector<uint8_t>& post_resolve_frag_spv();
 const std::vector<uint8_t>& post_present_frag_spv();
 const std::vector<uint8_t>& aux_vert_spv();
 const std::vector<uint8_t>& aux_frag_spv();
+/// The font shader (spec/34_post_processing/DESIGN.md section 3.8).
+const std::vector<uint8_t>& text_frag_spv();
 
 } // namespace bdg::genie

@@ -44,3 +44,6 @@ if(GENIE_ENABLE_SDL3_GPU)
       ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/single_include)
 endif()
 genie_add_test(genie_post_chain_tests test_post_chain.cpp)
+genie_add_test(genie_text_layout_tests test_text_layout.cpp)
+target_compile_definitions(genie_text_layout_tests PRIVATE
+  GENIE_TEST_FONT="${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/Cousine-Regular.ttf")

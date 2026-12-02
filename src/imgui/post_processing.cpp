@@ -541,7 +541,24 @@ size_t post_state_count() {
   return states().size();
 }
 
+namespace {
+
+std::vector<renderer_forget_hook>& forget_hooks() {
+  static std::vector<renderer_forget_hook> hooks;
+  return hooks;
+}
+
+} // namespace
+
+void add_renderer_forget_hook(renderer_forget_hook hook) {
+  auto& hooks = forget_hooks();
+  if (std::find(hooks.begin(), hooks.end(), hook) == hooks.end())
+    hooks.push_back(hook);
+}
+
 void forget_post_states(const deferred_capable_renderer* gpu) {
+  for (renderer_forget_hook hook : forget_hooks())
+    hook(gpu);
   auto& map = states();
   for (auto it = map.begin(); it != map.end();) {
     if (it->second.gpu == gpu)

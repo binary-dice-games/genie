@@ -99,6 +99,33 @@ void register_text_component() {
           attr<Description>("Tint."),
           attr<Category>("Appearance"),
           attr<ColorField>()});
+  // Drawn in the frame since spec/34_post_processing (DESIGN section 3.8).
+  proto->addField(
+      "lit"_rkey,
+      field{false, attr<DisplayName>("Lit"),
+          attr<Description>("Lit by scene lights like a sprite; off = always shows its own colour."),
+          attr<Category>("Appearance")});
+  proto->addField(
+      "align"_rkey,
+      field{"Left"_key, attr<DisplayName>("Align"), attr<Description>("Horizontal alignment of each line."),
+          attr<Enum>(Enum::table{{"Left", 0}, {"Center", 1}, {"Right", 2}}), attr<Category>("Appearance")});
+  proto->addField(
+      "outline_width"_rkey,
+      field{float{0.0f}, attr<DisplayName>("Outline Width"),
+          attr<Description>("Outline thickness as a fraction of the glyph size (SDF fonts only)."),
+          attr<Range>(0.0, 0.4), attr<Category>("Appearance")});
+  proto->addField(
+      "outline_color"_rkey,
+      field{std::vector<float>{0.0f, 0.0f, 0.0f, 1.0f}, attr<DisplayName>("Outline Color"),
+          attr<Category>("Appearance"), attr<ColorField>()});
+  proto->addField(
+      "shadow_offset"_rkey,
+      field{std::vector<float>{0.0f, 0.0f}, attr<DisplayName>("Shadow Offset"),
+          attr<Description>("Drop shadow offset in local units; zero = no shadow."), attr<Category>("Appearance")});
+  proto->addField(
+      "shadow_color"_rkey,
+      field{std::vector<float>{0.0f, 0.0f, 0.0f, 0.5f}, attr<DisplayName>("Shadow Color"),
+          attr<Category>("Appearance"), attr<ColorField>()});
   proto->addMethod(
       "set_font_name"_rkey,
       method{

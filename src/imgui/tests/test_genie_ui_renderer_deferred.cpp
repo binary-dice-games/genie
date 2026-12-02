@@ -323,7 +323,14 @@ std::shared_ptr<wish::ui_element> make_deferred_viewport(
 // TextComponent object referencing a FontAsset, saved/reloaded as
 // "TextScene". Used by the text overlay test below.
 void build_text_test_scene(genie::context& gs) {
-  gs.asset_manager->load("fonts/test.ttf", "FontAsset"_key);
+  // A real TTF: text is rasterized by genie's own glyph atlas
+  // (spec/34_post_processing section 3.8).
+  std::filesystem::create_directories(gs.resource_dir / "fonts");
+  std::filesystem::copy_file(GENIE_TEST_FONT, gs.resource_dir / "fonts" / "test.ttf",
+      std::filesystem::copy_options::overwrite_existing);
+  auto font = gs.asset_manager->load("fonts/test.ttf", "FontAsset"_key);
+  for (int i = 0; i < 400 && font->state().id == "loading"_key.id; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
 
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
 
@@ -1117,7 +1124,7 @@ TEST_F(RenderViewportDeferredTest, LegacyRenderModeFieldIsIgnored) {
 
 // ── Text overlay ────────────────────────────────────────────────────────────
 
-TEST_F(RenderViewportDeferredTest, TextOverlayRendersInDeferred) {
+TEST_F(RenderViewportDeferredTest, TextRendersAsGeometryInTheGbuffer) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -1125,16 +1132,20 @@ TEST_F(RenderViewportDeferredTest, TextOverlayRendersInDeferred) {
 
   mock_deferred_renderer renderer;
 
-  // The composite (ImGui::ImageWithBg()) adds one quad (4 vertices) on its
-  // own; strictly more proves the text glyphs drew too.
-  int vtx_before = 0, vtx_after = 0;
+  // Glyph quads in the geometry pass, drawn with the font shader (one
+  // sampler: the glyph page) -- not an ImGui overlay.
   auto vp = make_text_viewport();
-  in_frame([&] {
-    vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
-    genie::render_viewport(renderer, *vp, *gs);
-    vtx_after = ImGui::GetWindowDrawList()->VtxBuffer.Size;
-  });
-  EXPECT_GT(vtx_after - vtx_before, 4);
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  // "Hello" wraps in the 40x20 box: the line that leaves it is dropped.
+  EXPECT_GT(renderer.text_vertex_count(), 0);
+  EXPECT_EQ(renderer.text_vertex_count() % 4, 0);
+  for (const auto& d : renderer.draws) {
+    const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(d.pipeline);
+    if (desc && desc->fragment_shader.glsl_uniform_block == "TextUniforms") {
+      EXPECT_EQ(d.textures.size(), 1u);
+      EXPECT_EQ(desc->color_target_count, 2); // the G-buffer contract
+    }
+  }
 
   sa.stop();
 }

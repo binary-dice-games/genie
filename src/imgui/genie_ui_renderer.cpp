@@ -25,6 +25,7 @@
 #include "src/math/field_vector_view.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/render/post_chain.hpp"
+#include "src/render/text_layout.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
@@ -350,26 +351,18 @@ const std::vector<std::string>& font_extensions() {
   return kExtensions;
 }
 
-/// @brief Resolves and loads @p fa's font if it isn't already cached on the
-///        instance, mirroring `resolve_texture()`'s exact shape. A null
-///        return means "not ready this frame" -- the first call for a new
-///        (path, size) pair on any backend schedules the load and returns
-///        null; the caller must skip drawing that frame, same as
-///        `resolve_texture()`'s `if (!quad_tex) continue;` convention.
-ImFont* resolve_font(wish::imgui_renderer& r, font_asset& fa, const wish::context& s) {
-  if (fa.font())
-    return fa.font();
-  auto path = fa.get_as<std::string>("path"_key, "");
-  if (path.empty())
-    return nullptr;
-  auto full_path = wish::file_service::resolve_or_fetch(
-      path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, font_extensions());
-  if (full_path.empty())
-    return nullptr;
-  ImFont* font = r.get_or_load_font(full_path.string(), fa.get_as<float>("size"_key, 16.0f));
-  if (font)
-    fa.set_font(font);
-  return font;
+/// @brief Adds one `{object, kTextCell}` cell per `TextComponent` of @p lyr
+///        whose box intersects @p visible, so its glyphs are drawn at the
+///        object's sort position, after its own mesh cells
+///        (spec/34_post_processing/DESIGN.md section 3.8).
+void add_text_cells(layer& lyr, const rect& visible, std::vector<mesh_cell_ref>& cells) {
+  lyr.for_each_component<text_component>("TextComponent"_key, [&](object& obj, text_component& text) {
+    if (text.text().empty())
+      return;
+    const rect box = obj.world_transform().transform_rect(text.local_rect());
+    if (visible.intersects(box))
+      cells.push_back({&obj, kTextCell});
+  });
 }
 
 // ── Transform gizmo (iteration 3, spec/09_editor/DESIGN.md) ─────────────────
@@ -2662,110 +2655,6 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
   dl->PopClipRect();
 }
 
-// ── Text overlay (shared, mode-agnostic -- spec/07_rendering/DESIGN.md) ─────
-//
-// Called from render_viewport_deferred() right after its composite
-// ImGui::ImageWithBg() call. Draws directly onto the current window's draw list (the same
-// one every other wish widget already flows through at end_frame()), rather
-// than baking into the pre-composite offscreen texture, so it needs
-// no new render-target/flush support on any backend, at the deliberate cost of
-// text being unaffected by the `"gamma"` post-process and never lit by the
-// deferred pass's lighting -- see the doc comment on render_viewport() for the
-// full rationale.
-
-/// @brief Draws every visible `TextComponent` in @p sc, culled against the
-///        current camera rect, on top of whatever the caller already
-///        composited into the Viewport's on-screen rect.
-///
-/// Must be called immediately after the caller's own `ImGui::ImageWithBg()`/
-/// `ImGui::Image()` composite call (before any other widget call) -- like
-/// `draw_and_handle_gizmo()`, it reads `ImGui::GetItemRectMin()` to find
-/// that image's on-screen position, since `render_viewport_deferred()` has no
-/// other way to report it back through its `void` return type.
-void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, const view_2d& base, scene& sc) {
-  const auto& gs = static_cast<const context&>(s);
-  asset_manager* am = gs.asset_manager.get();
-  if (!am)
-    return;
-
-  const ImVec2 origin = to_im(base.origin);
-  const float width = base.size.x;
-  const float height = base.size.y;
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-
-  sc.for_each_component<text_component>("TextComponent"_key, [&](layer& lyr, object& obj, text_component& text) {
-    const auto& str = text.text();
-    if (str.empty())
-      return;
-    const view_2d view = layer_view(base, lyr);
-    const rect camera_rect = view.visible_rect();
-    const float camera_zoom = view.zoom;
-    auto to_screen = [&](vec2 world) { return to_im(view.to_screen(world)); };
-
-    font_asset* fa = text.resolved_font(*am);
-    if (!fa)
-      return;
-    ImFont* font = resolve_font(r, *fa, s);
-    if (!font)
-      return;
-
-    rect local_box = text.local_rect();
-    transform2d world = obj.world_transform();
-    rect world_box = world.transform_rect(local_box);
-    if (!camera_rect.intersects(world_box))
-      return;
-
-    // The box is drawn unrotated at its own on-screen size (object scale x
-    // camera zoom), then every glyph vertex is rotated about the box
-    // centre -- so rotating the object turns the text instead of resizing
-    // its bounding box, and the glyph size comes from "font_size" only.
-    const float sx = std::hypot(world.m00, world.m10);
-    const float sy = std::hypot(world.m01, world.m11);
-    const float angle = std::atan2(world.m10, world.m00);
-    const ImVec2 centre = to_screen(world.apply({0.0f, 0.0f}));
-    const float box_w = (local_box.max.x - local_box.min.x) * sx * camera_zoom;
-    const float box_h = (local_box.max.y - local_box.min.y) * sy * camera_zoom;
-    const ImVec2 abs_min(centre.x - box_w * 0.5f, centre.y - box_h * 0.5f);
-    const ImVec2 abs_max(centre.x + box_w * 0.5f, centre.y + box_h * 0.5f);
-
-    float glyph = text.font_size();
-    if (glyph <= 0.0f)
-      glyph = fa->get_as<float>("size"_key, 16.0f);
-    const float px = glyph * sy * camera_zoom;
-
-    color4 text_tint = text.color();
-    ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(text_tint.r, text_tint.g, text_tint.b, text_tint.a));
-
-    // Word-wraps at the box width (AddText's wrap_width; newlines always break).
-    // An unrotated box also clips to itself on the height axis, since ImGui
-    // has no vertical line-count cutoff; a rotated one cannot use the
-    // axis-aligned clip rect, so it draws unclipped.
-    // Either way the text never leaves the Viewport's own image rect (the
-    // clip rect is a scissor, so it still applies after the rotation).
-    const bool rotated = std::abs(angle) > 1e-4f;
-    const ImVec2 view_max(origin.x + width, origin.y + height);
-    if (!rotated) {
-      dl->PushClipRect(ImVec2(std::max(abs_min.x, origin.x), std::max(abs_min.y, origin.y)),
-          ImVec2(std::min(abs_max.x, view_max.x), std::min(abs_max.y, view_max.y)), false);
-    } else {
-      dl->PushClipRect(origin, view_max, false);
-    }
-    const int first_vtx = dl->VtxBuffer.Size;
-    dl->AddText(font, px, abs_min, tint, str.c_str(), nullptr, box_w);
-    if (rotated) {
-      const float c = std::cos(angle);
-      const float s_ = std::sin(angle);
-      for (int i = first_vtx; i < dl->VtxBuffer.Size; ++i) {
-        ImVec2& p = dl->VtxBuffer[i].pos;
-        const float dx = p.x - centre.x;
-        const float dy = p.y - centre.y;
-        p = ImVec2(centre.x + dx * c - dy * s_, centre.y + dx * s_ + dy * c);
-      }
-    }
-    dl->PopClipRect();
-  });
-}
-
 // ── Game camera ──────────────────────────────────────────────────────────────
 //
 // A Viewport with `"game_view"` renders through the scene's active
@@ -3040,6 +2929,183 @@ void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key ke
     run.indices.push_back(static_cast<uint16_t>(base + offset));
   if (g_aux)
     record_aux_quad(runs.size(), verts);
+}
+
+// ── Text in the frame (spec/34_post_processing/DESIGN.md section 3.8) ──────
+
+/// One font in one rendering mode on one renderer: glyph atlas + its pages
+/// on the GPU.
+struct gpu_font {
+  std::shared_ptr<text::font_face> face;
+  std::vector<gpu_dynamic_texture> pages;
+  bool failed = false;
+};
+
+using gpu_font_key = std::tuple<const deferred_capable_renderer*, std::string, bool>;
+
+std::map<gpu_font_key, gpu_font>& gpu_fonts() {
+  static std::map<gpu_font_key, gpu_font> fonts;
+  return fonts;
+}
+
+void forget_gpu_fonts(const deferred_capable_renderer* gpu) {
+  auto& fonts = gpu_fonts();
+  for (auto it = fonts.begin(); it != fonts.end();) {
+    if (std::get<0>(it->first) == gpu)
+      it = fonts.erase(it);
+    else
+      ++it;
+  }
+}
+
+/// @brief The glyph atlas of @p fa on @p gpu, loading the font file on first
+///        use; null if the file cannot be read or parsed (logged once).
+gpu_font* resolve_gpu_font(deferred_capable_renderer& gpu, font_asset& fa, const wish::context& s) {
+  static const bool hooked = (add_renderer_forget_hook(&forget_gpu_fonts), true);
+  (void)hooked;
+  const std::string path = fa.get_as<std::string>("path"_key, "");
+  if (path.empty())
+    return nullptr;
+  const bool bitmap = fa.bitmap_rendering();
+  gpu_font& font = gpu_fonts()[gpu_font_key{&gpu, path, bitmap}];
+  if (font.face)
+    return &font;
+  if (font.failed)
+    return nullptr;
+  auto full_path = wish::file_service::resolve_or_fetch(
+      path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, font_extensions());
+  std::ifstream file(full_path, std::ios::binary);
+  std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  font.face = full_path.empty() ? nullptr
+                                : text::font_face::load(std::move(bytes), bitmap ? text::glyph_mode::bitmap
+                                                                                 : text::glyph_mode::sdf);
+  if (!font.face) {
+    font.failed = true;
+    log_error(kLogRendering, "text: cannot load font \"" + path + "\"");
+    return nullptr;
+  }
+  return &font;
+}
+
+/// @brief Uploads the dirty glyph pages of @p font (creating their GPU
+///        textures) and returns page @p index's texture, or null if it is
+///        not ready this frame.
+ImTextureID glyph_page_texture(deferred_capable_renderer& gpu, gpu_font& font, int index) {
+  auto& pages = font.face->pages();
+  if (index < 0 || static_cast<size_t>(index) >= pages.size())
+    return ImTextureID{};
+  while (font.pages.size() < pages.size())
+    font.pages.push_back(gpu.create_dynamic_texture(text::kPageSize, text::kPageSize));
+  text::glyph_page& page = pages[static_cast<size_t>(index)];
+  gpu_dynamic_texture handle = font.pages[static_cast<size_t>(index)];
+  if (page.dirty) {
+    gpu.update_dynamic_texture(handle, page.rgba.data());
+    page.dirty = false;
+  }
+  ImTextureID tex = gpu.dynamic_texture_handle(handle);
+  if (tex)
+    gpu.set_texture_filter(tex, font.face->mode() == text::glyph_mode::bitmap ? texture_filter::Nearest
+                                                                              : texture_filter::Linear);
+  return tex;
+}
+
+gpu_pipeline_desc geometry_pipeline_desc();
+
+/// @brief The font shader's pipeline: the geometry pass's vertex stage and
+///        targets with text.frag.glsl (one sampler, the glyph page).
+gpu_pipeline_desc text_pipeline_desc() {
+  gpu_pipeline_desc desc = geometry_pipeline_desc();
+#ifdef GENIE_SDL3_GPU_ENABLED
+  desc.fragment_shader.bytecode = text_frag_spv();
+#endif
+#ifdef GENIE_SDL3_GL_ENABLED
+  desc.fragment_shader.glsl_desktop_source = std::string(post_builtin_shaders::kTextFragSrc);
+#endif
+  desc.fragment_shader.sampler_count = 1;
+  desc.fragment_shader.glsl_sampler_names = {"glyph_tex"};
+  desc.fragment_shader.glsl_uniform_block = "TextUniforms";
+  desc.fragment_shader.uniform_buffer_size = 32;
+  return desc;
+}
+
+color4 color4_of(const field* f, color4 fallback) {
+  return f ? static_cast<color4>(color4_field_view(const_cast<field&>(*f))) : fallback;
+}
+
+/// @brief Appends @p text's glyph quads (shadow first, then the text) to
+///        @p runs, in the font shader, at the current sort position.
+void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am, object& obj,
+    text_component& text, const view_2d& view, std::vector<geometry_run>& runs) {
+  font_asset* fa = text.resolved_font(am);
+  if (!fa || fa->state().id != "loaded"_key.id)
+    return;
+  gpu_font* font = resolve_gpu_font(gpu, *fa, s);
+  if (!font)
+    return;
+
+  const transform2d world = obj.world_transform();
+  const rect box = text.local_rect();
+  float font_size = text.font_size();
+  if (font_size <= 0.0f)
+    font_size = fa->get_as<float>("size"_key, 16.0f);
+  const float sy = std::hypot(world.m01, world.m11);
+
+  text::layout_options options;
+  options.font_size = font_size;
+  options.box_width = box.max.x - box.min.x;
+  options.box_height = box.max.y - box.min.y;
+  const uint32_t align = text.get_as<bison::key_t>("align"_key, "Left"_key).id;
+  options.align = align == "Center"_key.id ? text::text_align::center
+      : align == "Right"_key.id            ? text::text_align::right
+                                           : text::text_align::left;
+  options.pixel_size = std::max(1, static_cast<int>(std::lround(font_size * sy * view.zoom)));
+  const std::vector<text::laid_glyph> glyphs = text::layout_text(*font->face, text.text(), options);
+  if (glyphs.empty())
+    return;
+
+  const bool sdf = font->face->mode() == text::glyph_mode::sdf;
+  const float emissive = text.get_as<bool>("lit"_key, false) ? 0.0f : 1.0f;
+  const color4 color = text.color();
+  const color4 outline = color4_of(text.findField("outline_color"_key), color4{0, 0, 0, 1});
+  const color4 shadow = color4_of(text.findField("shadow_color"_key), color4{0, 0, 0, 0.5f});
+  const float outline_width = std::clamp(text.get_as<float>("outline_width"_key, 0.0f), 0.0f, 0.4f);
+  // Fraction of the em -> SDF alpha units (kSdfDistanceScale per raster pixel).
+  const float outline_sdf =
+      sdf ? std::min(outline_width * text::kSdfPixels * text::kSdfDistanceScale / 255.0f, 0.49f) : 0.0f;
+  vec2 shadow_offset{0.0f, 0.0f};
+  if (const field* f = text.findField("shadow_offset"_key))
+    shadow_offset = static_cast<vec2>(vec2_field_view(const_cast<field&>(*f)));
+
+  gpu_pipeline_id pipeline = gpu.create_gpu_pipeline(text_pipeline_desc());
+
+  auto uniforms = [&](const color4& outline_color) {
+    std::vector<uint8_t> bytes(32, 0);
+    const float data[8] = {outline_color.r, outline_color.g, outline_color.b, outline_color.a, sdf ? 1.0f : 0.0f,
+        outline_sdf, 0.0f, 0.0f};
+    std::memcpy(bytes.data(), data, sizeof(data));
+    return bytes;
+  };
+  auto emit = [&](vec2 offset, const color4& tint, const std::vector<uint8_t>& bytes) {
+    for (const text::laid_glyph& g : glyphs) {
+      ImTextureID page = glyph_page_texture(gpu, *font, g.page);
+      if (!page)
+        continue;
+      const ImVec2 c1 = to_im(view.to_clip(world.apply({g.x0 + offset.x, g.y0 + offset.y})));
+      const ImVec2 c2 = to_im(view.to_clip(world.apply({g.x1 + offset.x, g.y0 + offset.y})));
+      const ImVec2 c3 = to_im(view.to_clip(world.apply({g.x1 + offset.x, g.y1 + offset.y})));
+      const ImVec2 c4 = to_im(view.to_clip(world.apply({g.x0 + offset.x, g.y1 + offset.y})));
+      geometry_vertex verts[4] = {
+          {c1.x, c1.y, g.u0, g.v0, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c2.x, c2.y, g.u1, g.v0, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c3.x, c3.y, g.u1, g.v1, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c4.x, c4.y, g.u0, g.v1, emissive, tint.r, tint.g, tint.b, tint.a},
+      };
+      append_geometry_quad(runs, geometry_batch_key{pipeline, {page}, bytes}, verts);
+    }
+  };
+  if (shadow_offset.x != 0.0f || shadow_offset.y != 0.0f)
+    emit(shadow_offset, shadow, uniforms(shadow));
+  emit({0.0f, 0.0f}, color, uniforms(outline));
 }
 
 /// @brief Appends one geometry quad per live particle of @p emitter (owned
@@ -3957,6 +4023,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     expand_tilemap_cells(lyr, cells, lv.visible_rect(), tile_vis);
     if (gs.particle_manager)
       add_emitter_cells(lyr, cells);
+    add_text_cells(lyr, lv.visible_rect(), cells);
     sort_cells(lyr, cells);
     const double tile_time = current_time_seconds();
     for (const mesh_cell_ref& cell : cells) {
@@ -3986,6 +4053,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
               : tile_at(*map, {cell.tile_x, cell.tile_y}, tile_time);
           append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs);
         }
+        continue;
+      }
+      if (cell.cell_index == kTextCell) {
+        if (auto* text = dynamic_cast<text_component*>(obj->find_component("TextComponent"_key)))
+          append_text_quads(*gpu, s, *am, *obj, *text, lv, runs);
         continue;
       }
       if (cell.cell_index == kEmitterCell) {
@@ -4286,7 +4358,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // update_session(), not here: this draw walk always reflects whatever
   // state the most recent update_session() call left the scene in.
 
-  render_text_overlay(r, s, screen_view, *sc);
   if (!game_view && gs.editor_manager && gs.editor_manager->show_sketch())
     render_sketch_overlay(*sc, screen_view, gs.editor_manager->sketch_inactive_alpha());
   publish_pointer_events(node, s, screen_view, *sc);

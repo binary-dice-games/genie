@@ -167,6 +167,18 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     return fonts.empty() ? nullptr : fonts[0];
   }
 
+  /// @brief Vertices drawn with the font shader (spec/34_post_processing
+  ///        section 3.8) in pass @p pass_index.
+  int text_vertex_count(int pass_index = 0) const {
+    int n = 0;
+    for (const draw_record& d : draws) {
+      const gpu_pipeline_desc* desc = pipeline_desc(d.pipeline);
+      if (d.pass_index == pass_index && desc && desc->fragment_shader.glsl_uniform_block == "TextUniforms")
+        n += d.vertex_count;
+    }
+    return n;
+  }
+
   /// @brief The pipeline description a captured draw used.
   const gpu_pipeline_desc* pipeline_desc(gpu_pipeline_id id) const {
     auto it = pipeline_descs_by_id.find(id);

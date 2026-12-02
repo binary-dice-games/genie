@@ -50,6 +50,12 @@ inline constexpr uint16_t kTilemapCell = 0xFFFE;
 ///        at its own sort point as its own group (DESIGN 4.4).
 inline constexpr uint16_t kTilemapTileCell = 0xFFFD;
 
+/// @brief Cell index of a text component's glyphs: the renderer adds one
+///        `{object, kTextCell}` cell per visible `TextComponent`, which sorts
+///        after the object's own mesh cells and before its particles
+///        (spec/34_post_processing/DESIGN.md section 3.8).
+inline constexpr uint16_t kTextCell = 0xFFFB;
+
 /// @brief Cell index of a tilemap chunk's quad-tree entry;
 ///        `mesh_cell_ref::tile_x/tile_y` name the chunk. Expanded into
 ///        `kTilemapCell`/`kTilemapTileCell` entries before sorting

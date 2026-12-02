@@ -109,6 +109,12 @@ inline constexpr uint32_t kPostTargetOverlayLit = 4;
 ///        during the last @p max_idle_frames frames before @p frame_index.
 void release_idle_post_states(deferred_capable_renderer& gpu, uint64_t frame_index, uint64_t max_idle_frames = 120);
 
+/// @brief Called with a renderer that is being destroyed (from
+///        `forget_post_states()`), so other per-renderer caches -- the glyph
+///        atlas of text rendering -- drop their handles too.
+using renderer_forget_hook = void (*)(const deferred_capable_renderer*);
+void add_renderer_forget_hook(renderer_forget_hook hook);
+
 /// @brief Number of live chain states (tests).
 size_t post_state_count();
 

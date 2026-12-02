@@ -12,6 +12,7 @@
 #include "lighting_vert_spv.h"
 #include "aux_vert_spv.h"
 #include "aux_frag_spv.h"
+#include "text_frag_spv.h"
 #include "post_compose_frag_spv.h"
 #include "post_resolve_frag_spv.h"
 #include "post_present_frag_spv.h"
@@ -60,6 +61,11 @@ const std::vector<uint8_t>& aux_vert_spv() {
 
 const std::vector<uint8_t>& aux_frag_spv() {
   static const std::vector<uint8_t> kBytes(aux_frag_spv_bytes, aux_frag_spv_bytes + aux_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& text_frag_spv() {
+  static const std::vector<uint8_t> kBytes(text_frag_spv_bytes, text_frag_spv_bytes + text_frag_spv_bytes_size);
   return kBytes;
 }
 

@@ -3,7 +3,8 @@
  * @file post_builtin_shaders.hpp
  * @brief `#version 330 core` ports of the post-processing chain's built-in
  *        passes (`src/imgui/shaders/post_*.frag.glsl`: compose, resolve,
- *        present; `aux.*.glsl`: the motion/depth/mask aux pass) for `sdl3_gl_renderer` (spec/34_post_processing/DESIGN.md
+ *        present; `aux.*.glsl`: the motion/depth/mask aux pass; `text.frag.glsl`: the
+ *        font shader) for `sdl3_gl_renderer` (spec/34_post_processing/DESIGN.md
  *        section 4), kept in the common GLSL 3.30 / ES 3.00 subset like
  *        `gl_gbuffer_shaders.hpp`. Kept in sync with the SPIR-V sources by
  *        hand; the vertex stage is `gl_gbuffer_shaders::kLightingVertSrc`.
@@ -139,6 +140,47 @@ void main() {
   vec2 velocity = clamp(0.5 + v_motion.xy / 128.0, 0.0, 1.0);
   out_motion = vec4(velocity, clamp(v_motion.z, 0.0, 1.0), a);
   out_mask = vec4(clamp(v_mask, 0.0, 1.0), a);
+}
+)GLSL";
+
+inline constexpr std::string_view kTextFragSrc = R"GLSL(#version 330 core
+in vec2 v_uv;
+in float v_emissive;
+in vec4 v_color;
+
+layout(location = 0) out vec4 out_albedo;
+layout(location = 1) out vec4 out_normal;
+
+uniform sampler2D glyph_tex;
+
+layout(std140) uniform TextUniforms {
+  vec4 outline_color;
+  vec4 params; // x: 1 = SDF glyphs (else coverage), y: outline width in SDF units (0..0.5)
+};
+
+void main() {
+  float sample_a = texture(glyph_tex, v_uv).a;
+  float fill;
+  float outer;
+  if (params.x > 0.5) {
+    // Signed distance: 0.5 is the edge; fwidth() keeps it one pixel wide
+    // at any zoom.
+    float dist = sample_a - 0.5;
+    float w = max(fwidth(dist), 1e-4);
+    fill = smoothstep(-w, w, dist);
+    outer = params.y > 0.0 ? smoothstep(-w, w, dist + params.y) : fill;
+  } else {
+    fill = sample_a;
+    outer = fill;
+  }
+  float a_fill = v_color.a * fill;
+  float a_outline = outline_color.a * max(outer - fill, 0.0);
+  float alpha = a_fill + a_outline * (1.0 - a_fill);
+  if (alpha < 0.001)
+    discard;
+  vec3 rgb = (v_color.rgb * a_fill + outline_color.rgb * a_outline * (1.0 - a_fill)) / alpha;
+  out_albedo = vec4(rgb, alpha);
+  out_normal = vec4(0.5, 0.5, v_emissive, alpha);
 }
 )GLSL";
 

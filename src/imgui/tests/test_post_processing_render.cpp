@@ -17,6 +17,7 @@
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -192,6 +193,37 @@ genie::object* add_sprite(genie::context& gs, float camera_distance = 1.0f) {
   return obj.get();
 }
 
+/// @brief A "MMMM" label (font size @p size, colour @p color) at the origin,
+///        on a new layer @p layer_name with draw order @p order.
+genie::text_component* add_label(genie::context& gs, const std::string& layer_name, int32_t order,
+    std::array<float, 4> color, bool lit = false, float size = 12.0f) {
+  std::filesystem::create_directories(gs.resource_dir / "fonts");
+  std::filesystem::copy_file(GENIE_TEST_FONT, gs.resource_dir / "fonts" / "test.ttf",
+      std::filesystem::copy_options::overwrite_existing);
+  auto font = gs.asset_manager->load("fonts/test.ttf", "FontAsset"_key);
+  for (int i = 0; i < 400 && font->state().id == "loading"_key.id; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  obj->set_component("PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(
+          dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  (*text)["width"_key] = 16.0f;
+  (*text)["height"_key] = 16.0f;
+  (*text)["text"_key] = std::string{"MM\nMM"};
+  (*text)["font_size"_key] = size;
+  (*text)["color"_key] = std::vector<float>(color.begin(), color.end());
+  (*text)["lit"_key] = lit;
+  text->set_font_name("fonts/test.ttf");
+  obj->set_component("TextComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(text)});
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["order"_key] = order;
+  lyr->add_object("Label"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  gs.scene_manager->find("PostScene"_key)
+      ->add_layer(bdg::bison::key_t{layer_name}, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  return text.get();
+}
+
 genie::camera_component* scene_camera(genie::context& gs) {
   genie::camera_component* found = nullptr;
   gs.scene_manager->find("PostScene"_key)
@@ -272,6 +304,17 @@ class PostProcessingRenderTest : public ::testing::TestWithParam<backend> {
       return {-1, -1, -1, -1};
     const uint8_t* p = &rgba[(static_cast<size_t>(y) * size + x) * 4];
     return {p[0], p[1], p[2], p[3]};
+  }
+
+  /// @brief Pixels of the last frame within @p tol of (@p r, @p g, @p b).
+  int count_color(float r, float g, float b, int tol = 40) const {
+    int n = 0;
+    for (size_t i = 0; i + 3 < last_.size(); i += 4) {
+      if (std::abs(last_[i] - r * 255.0f) <= tol && std::abs(last_[i + 1] - g * 255.0f) <= tol &&
+          std::abs(last_[i + 2] - b * 255.0f) <= tol)
+        ++n;
+    }
+    return n;
   }
 
   static void expect_near(const std::array<int, 4>& px, float r, float g, float b, int tolerance = 3) {
@@ -456,6 +499,73 @@ TEST_P(PostProcessingRenderTest, LightInputIsTheIlluminationOnly) {
   (*cam_)["orthographic_size"_key] = 8.0f;
   cam_->add_effect(fx("show_light"));
   expect_near(frame(16, 8, 8), 0.5f, 0.25f, 0.0f);
+}
+
+// ── Text in the frame (PLAN step 7) ─────────────────────────────────────────
+
+TEST_P(PostProcessingRenderTest, TextIsDrawnInTheFrameWithItsColour) {
+  add_label(*gs_, "Text", 0, {1.0f, 0.0f, 0.0f, 1.0f});
+  (*cam_)["orthographic_size"_key] = 8.0f; // 1 world unit per pixel at 16 px
+  cam_->add_effect(fx("passthrough"));
+  frame(16);
+  EXPECT_GT(count_color(1.0f, 0.0f, 0.0f), 4);         // glyph texels
+  EXPECT_GT(count_color(kBackground[0], kBackground[1], kBackground[2], 3), 4); // background between
+}
+
+TEST_P(PostProcessingRenderTest, TextSortsWithSpritesByLayerOrder) {
+  add_label(*gs_, "Text", -1, {1.0f, 0.0f, 0.0f, 1.0f});
+  (*cam_)["orthographic_size"_key] = 8.0f;
+  cam_->add_effect(fx("passthrough"));
+  // A white sprite covering the whole view, on a layer drawn after the
+  // label, hides it.
+  genie::object* sprite = add_sprite(*gs_);
+  (*sprite->find_component("MeshComponent"_key))["width"_key] = 40.0f;
+  (*sprite->find_component("MeshComponent"_key))["height"_key] = 40.0f;
+  frame(16);
+  EXPECT_EQ(count_color(1.0f, 1.0f, 1.0f, 3), 16 * 16);
+  EXPECT_EQ(count_color(1.0f, 0.0f, 0.0f, 60), 0);
+}
+
+TEST_P(PostProcessingRenderTest, TextOverASpriteStaysVisible) {
+  add_sprite(*gs_);
+  add_label(*gs_, "Text", 10, {1.0f, 0.0f, 0.0f, 1.0f});
+  (*cam_)["orthographic_size"_key] = 8.0f;
+  cam_->add_effect(fx("passthrough"));
+  frame(16);
+  EXPECT_GT(count_color(1.0f, 0.0f, 0.0f), 4);
+}
+
+TEST_P(PostProcessingRenderTest, UnlitTextIgnoresDimLightAndLitTextDoesNot) {
+  auto light_obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  (*light)["light_type"_key] = "Ambient"_key;
+  (*light)["color"_key] = std::vector<float>{0.2f, 0.2f, 0.2f};
+  (*light)["intensity"_key] = 1.0f;
+  light_obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
+  light_obj->set_component("PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(
+          dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  auto lights = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lights->add_object("Light"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light_obj)});
+  gs_->scene_manager->find("PostScene"_key)->add_layer("Lights"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lights)});
+  genie::text_component* label = add_label(*gs_, "Text", 0, {1.0f, 0.0f, 0.0f, 1.0f});
+  (*cam_)["orthographic_size"_key] = 8.0f;
+  cam_->add_effect(fx("passthrough"));
+  frame(16);
+  EXPECT_GT(count_color(1.0f, 0.0f, 0.0f), 4); // unlit: full red
+  (*label)["lit"_key] = true;
+  frame(16);
+  EXPECT_EQ(count_color(1.0f, 0.0f, 0.0f, 60), 0);
+  EXPECT_GT(count_color(0.2f, 0.0f, 0.0f), 4); // lit by the 0.2 ambient
+}
+
+TEST_P(PostProcessingRenderTest, TextIsPostProcessedLikeEverythingElse) {
+  add_label(*gs_, "Text", 0, {1.0f, 0.0f, 0.0f, 1.0f});
+  (*cam_)["orthographic_size"_key] = 8.0f;
+  cam_->add_effect(fx("invert"));
+  frame(16);
+  EXPECT_GT(count_color(0.0f, 1.0f, 1.0f), 4); // red text inverted to cyan
+  EXPECT_EQ(count_color(1.0f, 0.0f, 0.0f, 60), 0);
 }
 
 INSTANTIATE_TEST_SUITE_P(Backends, PostProcessingRenderTest, ::testing::Values(backend::gl, backend::gpu),

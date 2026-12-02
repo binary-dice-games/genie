@@ -142,6 +142,16 @@ renderer, `text.frag.glsl` + GL port, `kTextCell`, `text_component` fields,
 **Tests.** Layout unit tests; render tests: sprite covers a later-sorted
 label and vice versa, unlit colour, HUD text inverted by an effect.
 
+**Status: done** (`src/render/text_layout.*`, `src/imgui/shaders/text.frag.glsl`
++ GL port, `kTextCell = 0xFFFB`; tests `test_text_layout.cpp` and 5 more
+real-backend cases). Deviations: shadows are a second set of glyph quads
+(works for bitmap fonts too) instead of a second sample; in the aux pass a
+glyph's coverage is its SDF alpha, so text masks are slightly fatter than
+the glyphs; click-to-select already used the text box and is unchanged; the
+font registry is per renderer and dropped with it (a new
+`add_renderer_forget_hook()`). The old overlay tests were rewritten to
+assert glyph quads.
+
 ## Step 8 — Layers drawn after post-processing
 
 **Goal.** Section 3.9.
