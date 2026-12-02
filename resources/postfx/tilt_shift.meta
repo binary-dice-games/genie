@@ -1,0 +1,67 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "tilt_shift.post.glsl"
+    }
+  ],
+  "display_name": "Tilt Shift",
+  "category": "Camera",
+  "stage": "Scene",
+  "description": "Miniature look: a sharp horizontal band, blur growing above and below it.",
+  "params": [
+    {
+      "name": "center",
+      "component_count": 1,
+      "default_value": [
+        0.5
+      ],
+      "description": "Vertical position of the sharp band (0 = top).",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "band",
+      "component_count": 1,
+      "default_value": [
+        0.2
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "falloff",
+      "component_count": 1,
+      "default_value": [
+        0.25
+      ],
+      "min": 0.01,
+      "max": 1
+    },
+    {
+      "name": "max_blur",
+      "component_count": 1,
+      "default_value": [
+        4.0
+      ],
+      "min": 0,
+      "max": 12
+    },
+    {
+      "name": "saturation_boost",
+      "component_count": 1,
+      "default_value": [
+        0.2
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

@@ -43,6 +43,11 @@ Metadata (see [agent_metadata.md](agent_metadata.md)): `get_project_context`, `g
 and scenes; role and `agent_access` on objects). `get_object`, `get_scene_hierarchy`,
 `find_objects` and `create_object` carry/accept an `info`.
 
+Post-processing (read-only; see [post_processing.md](post_processing.md)):
+`list_post_effects` (built-in and project effects) and `describe_post_effect`
+(parameters, textures, passes). Camera slots are edited with the camera's
+methods (`add_effect`, `set_effect_param`, ...).
+
 Sketches (read-only; see [sketch.md](sketch.md)): `list_sketches`, `get_sketch`,
 `get_sketch_element`, `sample_sketch_area`, `get_sketch_image` (PNG + legend),
 and `get_selection` (what the user selected and is looking at). Sketch layers

@@ -157,6 +157,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
       int index_count, const std::vector<ImTextureID>& textures, const void* uniform_data = nullptr,
       size_t uniform_bytes = 0) override;
   ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) override;
+  void release_gpu_targets(uint64_t target_id) override;
   bool read_gpu_target(gpu_target_group targets, int color_index, std::vector<uint8_t>& rgba) override;
   ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) override;
   gpu_dynamic_texture create_dynamic_texture(int width, int height) override;
@@ -164,15 +165,20 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   ImTextureID dynamic_texture_handle(gpu_dynamic_texture tex) override;
   void destroy_dynamic_texture(gpu_dynamic_texture tex) override;
 
+ protected:
+  bool backend_supports_target_format(gpu_target_format format) const override;
+
  private:
   struct target_group_state {
     int width = 0;
     int height = 0;
     std::vector<SDL_GPUTexture*> color_textures;
+    gpu_target_format format = gpu_target_format::RGBA8;
   };
   struct compiled_pipeline {
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
     uint32_t vertex_stride = 0;
+    std::vector<gpu_sampler_state> samplers; ///< Per-binding overrides (gpu_shader_desc::samplers).
   };
   /// @brief Mirrors `wish::sdl3_renderer::FontKey` -- (path, size) cache key.
   struct FontKey {
@@ -199,6 +205,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   SDL_GPUDevice* device_ = nullptr;
   SDL_GPUSampler* default_sampler_ = nullptr;
   SDL_GPUSampler* nearest_sampler_ = nullptr; ///< For texture_filter::Nearest textures.
+  SDL_GPUSampler* linear_repeat_sampler_ = nullptr; ///< texture_wrap::Repeat overrides.
+  SDL_GPUSampler* nearest_repeat_sampler_ = nullptr;
   std::atomic<bool> quit_{false};
   bool fullscreen_ = false;
   bool vsync_ = false;
@@ -223,6 +231,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   // behavior, generalized to N named groups (genie only ever uses two:
   // the 2-target G-buffer and the 1-target lit result).
   std::unordered_map<uint64_t, target_group_state> target_groups_;
+  /// Persistent groups (gpu_pass_desc::target_id), keyed by that id.
+  std::unordered_map<uint64_t, target_group_state> persistent_groups_;
 
   std::unordered_map<uint64_t, compiled_pipeline> pipeline_cache_;
   std::unordered_map<std::string, ImTextureID> texture_cache_;

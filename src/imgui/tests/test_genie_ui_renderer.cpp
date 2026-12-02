@@ -199,7 +199,14 @@ void build_test_scene(genie::context& gs) {
 // FontAsset, saved and reloaded as "TextScene" -- mirrors build_test_scene()'s
 // save/load-through-scene_manager convention.
 void build_text_test_scene(genie::context& gs, const std::string& text_value = "Hello") {
-  gs.asset_manager->load("fonts/test.ttf", "FontAsset"_key);
+  // A real TTF: text is rasterized by genie's own glyph atlas
+  // (spec/34_post_processing section 3.8).
+  std::filesystem::create_directories(gs.resource_dir / "fonts");
+  std::filesystem::copy_file(GENIE_TEST_FONT, gs.resource_dir / "fonts" / "test.ttf",
+      std::filesystem::copy_options::overwrite_existing);
+  auto font = gs.asset_manager->load("fonts/test.ttf", "FontAsset"_key);
+  for (int i = 0; i < 400 && font->state().id == "loading"_key.id; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
 
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
 
@@ -769,7 +776,7 @@ TEST_F(RenderViewportTest, DispatchesSceneWillRenderAndSceneRenderedAroundTheDra
 
 // ── Text overlay (shared, mode-agnostic -- spec/07_rendering/DESIGN.md) ─────
 
-TEST_F(RenderViewportTest, TextComponentDrawsIntoWindowDrawListWhenOnScreen) {
+TEST_F(RenderViewportTest, TextComponentDrawsGlyphQuadsInTheGeometryPass) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -785,11 +792,13 @@ TEST_F(RenderViewportTest, TextComponentDrawsIntoWindowDrawListWhenOnScreen) {
     vtx_after = ImGui::GetWindowDrawList()->VtxBuffer.Size;
   });
 
-  // render_viewport()'s composite (ImGui::ImageWithBg()) always adds exactly
-  // one quad (4 vertices) to the window draw list on its own, regardless of
-  // text -- assert strictly more than that baseline so this test actually
-  // proves the text glyphs themselves drew, not just the composite image.
-  EXPECT_GT(vtx_after - vtx_before, 4);
+  // Text is geometry now (spec/34_post_processing section 3.8): one quad per
+  // glyph of "Hello" in the geometry pass, and nothing on the window draw
+  // list beyond the composite image.
+  // "Hello" wraps in the 40x20 box: the line that leaves it is dropped.
+  EXPECT_GT(renderer.text_vertex_count(), 0);
+  EXPECT_EQ(renderer.text_vertex_count() % 4, 0);
+  EXPECT_EQ(vtx_after - vtx_before, 4);
 
   sa.stop();
 }
@@ -986,13 +995,10 @@ TEST_F(RenderViewportTest, TextOnFarLayerFollowsLayerView) {
   // origin, the far layer's view ([-100, 700]) does not.
   auto vp = make_viewport(200, 200, 300.0f, 0.0f, 1.0f, 1.0f, "TextScene");
   mock_scene_renderer renderer;
-  int vtx_before = 0, vtx_after = 0;
-  in_frame([&] {
-    vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
-    genie::render_viewport(renderer, *vp, *gs);
-    vtx_after = ImGui::GetWindowDrawList()->VtxBuffer.Size;
-  });
-  EXPECT_GT(vtx_after - vtx_before, 4);
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  // "Hello" wraps in the 40x20 box: the line that leaves it is dropped.
+  EXPECT_GT(renderer.text_vertex_count(), 0);
+  EXPECT_EQ(renderer.text_vertex_count() % 4, 0);
 
   sa.stop();
 }

@@ -1,0 +1,10 @@
+{
+  "toolchain": "copy",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "file",
+      "path": "palette_16.png"
+    }
+  ]
+}

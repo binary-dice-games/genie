@@ -2,6 +2,9 @@
 /// @file inspector_window.cpp
 /// @brief Implementation of the InspectorWindow form.
 #include "src/editor/inspector_window.hpp"
+#include "src/assets/post_effect_asset.hpp"
+#include "src/assets/post_effect_library.hpp"
+#include "src/scene/camera_component.hpp"
 #include "src/editor/info_commands.hpp"
 #include "src/metadata/asset_info.hpp"
 #include "src/metadata/info_paths.hpp"
@@ -550,6 +553,11 @@ wish::ui_element_ptr inspector_window::build_component_section(
     build_script_slots(gs, base_path, *scripts, section_children, idx, menu_items, menu_idx);
     menu->refresh_children_order();
   }
+  if (auto* cam = dynamic_cast<camera_component*>(&comp)) {
+    int32_t menu_idx = 1;
+    build_post_effect_slots(gs, base_path, *cam, section_children, idx, menu_items, menu_idx);
+    menu->refresh_children_order();
+  }
 
   // Hand-built rows for fields object_inspector can't produce generically
   // (see each builder's own doc comment for why).
@@ -1008,6 +1016,10 @@ void inspector_window::refresh_from_selection(context& gs) {
     if (sec.inspector)
       sec.inspector->release(gs);
   script_sections_.clear();
+  for (auto& sec : post_sections_)
+    if (sec.inspector)
+      sec.inspector->release(gs);
+  post_sections_.clear();
 
   // Erase the previous rebuild's dynamic widgets before creating fresh ones
   // -- see dynamic_widget_ids_/dynamic_widget_paths_'s doc comments.
@@ -1023,6 +1035,9 @@ void inspector_window::refresh_from_selection(context& gs) {
   asset_ref_widgets_.clear();
   script_drop_widgets_.clear();
   script_remove_widgets_.clear();
+  post_drop_widgets_.clear();
+  post_menu_widgets_.clear();
+  post_add_combos_.clear();
   asset_open_buttons_.clear();
   prefab_buttons_.clear();
   info_fields_.clear();
@@ -1096,6 +1111,27 @@ void inspector_window::refresh_from_selection(context& gs) {
     oi->set_target(gs, alias_ptr(selected_layer));
     sections_.push_back(inspector_section{std::nullopt, oi});
     (*section_children)[size_t{0}] = dynamic_ptr{oi};
+    // A layer drawn after post-processing is above every post-processed
+    // layer whatever its order (spec/34_post_processing/DESIGN.md 3.9).
+    if (selected_layer->after_post_processing() && gs.scene_manager) {
+      std::string above;
+      if (auto sel = gs.editor_manager->selected_layer()) {
+        if (auto sc = gs.scene_manager->find(sel->first)) {
+          const int32_t order = selected_layer->get_as<int32_t>("order"_key, 0);
+          sc->for_each_layer_ordered([&](key_t k, layer& l) {
+            if (&l != selected_layer && !l.after_post_processing() && l.get_as<int32_t>("order"_key, 0) > order)
+              above = layer_display_name(l, k);
+          });
+        }
+      }
+      if (!above.empty()) {
+        auto warning = stamp_widget(gs, "Label"_key, base_path + ".post_order_warning");
+        (*warning)["text"_key] = "Drawn after post-processing: shown above \"" + above +
+            "\" although that layer has a higher order.";
+        (*warning)["wrap"_key] = true;
+        (*section_children)[size_t{1}] = dynamic_ptr{warning};
+      }
+    }
     (*header)["children"_key] = section_children;
     (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{header};
     ++section_idx;
@@ -1532,6 +1568,24 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
           break;
         }
       }
+      for (auto& sec : post_sections_) {
+        if (handled || !sec.inspector)
+          continue;
+        if (auto edit = sec.inspector->handle_changed(widget_id, payload)) {
+          on_post_param_changed(gs, sec, *edit);
+          handled = true;
+        }
+      }
+      if (!handled) {
+        if (auto it = post_add_combos_.find(widget_id); it != post_add_combos_.end()) {
+          const int32_t item = payload.get_as<int32_t>("value"_key, 0);
+          if (item > 0 && static_cast<size_t>(item) < it->second.size()) {
+            const std::string path = it->second[static_cast<size_t>(item)];
+            commit_post_effects(gs, [&](camera_component& cam) { cam.add_effect(path); });
+          }
+          handled = true;
+        }
+      }
       for (auto& sec : sections_) {
         if (handled)
           break;
@@ -1571,6 +1625,24 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
           handled = true;
         }
       }
+      if (!handled && post_drop_widgets_.count(widget_id)) {
+        const int32_t index = post_drop_widgets_.at(widget_id);
+        const std::string raw = payload.as<std::string>("payload"_key);
+        const auto sep = raw.find('|');
+        if (sep != std::string::npos && raw.substr(0, sep) == "PostEffectAsset" && sep + 1 < raw.size()) {
+          const std::string path = raw.substr(sep + 1);
+          commit_post_effects(gs, [&](camera_component& cam) {
+            if (index < 0) {
+              cam.add_effect(path);
+            } else if (auto e = cam.effect_slot(index)) {
+              (*e)["effect"_key] = path;
+              (*e)["params"_key] = dynamic_ptr{std::make_shared<dynamic>()}; // another effect's names
+              (*e)["textures"_key] = dynamic_ptr{std::make_shared<dynamic>()};
+            }
+          });
+        }
+        handled = true;
+      }
       if (!handled && script_drop_widgets_.count(widget_id))
         on_script_dropped(gs, widget_id, payload);
       else if (!handled && asset_ref_widgets_.count(widget_id))
@@ -1592,6 +1664,30 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         gs.editor_manager->select_asset(target.first, target.second);
     } else if (event_name == "clicked"_key && remove_buttons_.count(widget_id)) {
       on_remove_component_clicked(gs, widget_id);
+    } else if (event_name == "clicked"_key && post_menu_widgets_.count(widget_id) &&
+               post_menu_widgets_.at(widget_id).second == "solo") {
+      // Debug view: run only slots 0..N; again to turn it off (DESIGN 5.6).
+      const int32_t slot = post_menu_widgets_.at(widget_id).first;
+      if (gs.editor_manager)
+        gs.editor_manager->set_post_solo_slot(gs.editor_manager->post_solo_slot() == slot ? -1 : slot);
+    } else if (event_name == "clicked"_key && post_menu_widgets_.count(widget_id)) {
+      const auto [slot, action] = post_menu_widgets_.at(widget_id);
+      commit_post_effects(gs, [slot = slot, action = action](camera_component& cam) {
+        if (action == "remove")
+          cam.remove_effect(slot);
+        else if (action == "up")
+          cam.move_effect(slot, slot - 1);
+        else if (action == "down")
+          cam.move_effect(slot, slot + 1);
+        else if (action == "solo") {
+          // handled below: not an edit
+        } else if (action == "clear") {
+          if (auto e = cam.effect_slot(slot)) {
+            (*e)["params"_key] = dynamic_ptr{std::make_shared<dynamic>()};
+            (*e)["textures"_key] = dynamic_ptr{std::make_shared<dynamic>()};
+          }
+        }
+      });
     } else if (event_name == "clicked"_key && script_remove_widgets_.count(widget_id)) {
       int32_t index = script_remove_widgets_.at(widget_id);
       commit_script_slots(gs, [index](dynamic& slots) {
@@ -1748,6 +1844,194 @@ void inspector_window::on_script_param_changed(context& gs, int32_t slot,
     if (!params)
       params = dynamic_ptr{std::make_shared<dynamic>()};
     (*params)[edit.field_name] = copy;
+  });
+}
+
+// ── Camera effect slots (spec/34_post_processing/DESIGN.md section 5.6) ──────
+
+void inspector_window::build_post_effect_slots(context& gs, const std::string& base_path, camera_component& cam,
+                                               dynamic_ptr& section_children, int32_t& idx, dynamic_ptr& menu_items,
+                                               int32_t& menu_idx) {
+  const int32_t count = cam.effect_count();
+  for (int32_t i = 0; i < count; ++i) {
+    const std::string slot_path = base_path + ".effect" + std::to_string(i);
+    post::slot_state state = cam.effect_state(i, nullptr);
+    std::shared_ptr<const post::effect_definition> def;
+    if (gs.asset_manager && !state.effect.empty()) {
+      try {
+        asset_ptr a = gs.asset_manager->load(state.effect, "PostEffectAsset"_key);
+        if (auto* fx = dynamic_cast<post_effect_asset*>(a.get()))
+          def = fx->resolved_definition(*gs.asset_manager);
+      } catch (const std::exception&) {
+        // an invalid path: shown as unresolved
+      }
+    }
+    if (def)
+      state = cam.effect_state(i, def.get());
+    std::string caption = "Effect " + std::to_string(i + 1);
+    if (def)
+      caption += std::string(" (") + (def->stage == post::effect_stage::Scene ? "Scene" : "Final") + ")";
+    auto drop = build_asset_slot(gs, slot_path + ".asset", caption, state.effect, "Effect", section_children, idx,
+                                 state.effect.empty() ? std::string{} : "PostEffectAsset");
+    post_drop_widgets_[wish_id_of(drop)] = i;
+
+    for (auto [action, label, icon] : {std::tuple<const char*, const char*, const char*>{"up", "Move Up", "arrow_up"},
+             {"down", "Move Down", "arrow_down"}, {"clear", "Clear Overrides", "undo"},
+             {"remove", "Remove", "delete"}, {"solo", "Solo Up To", "visibility"}}) {
+      if ((std::string(action) == "up" && i == 0) || (std::string(action) == "down" && i + 1 == count))
+        continue;
+      auto item = stamp_widget(gs, "MenuItem"_key, base_path + ".menu.effect" + std::to_string(i) + "_" + action);
+      (*item)["label"_key] = std::string{label} + " Effect " + std::to_string(i + 1);
+      (*item)["icon"_key] = wish_icon(icon);
+      (*item)["order"_key] = menu_idx;
+      post_menu_widgets_[wish_id_of(item)] = {i, action};
+      (*menu_items)[static_cast<size_t>(menu_idx++)] = dynamic_ptr{item};
+    }
+
+    // enabled, weight, then each parameter at its effective value; an
+    // overridden one is marked with "*". object_inspector reflects a
+    // registered class's prototype, so the view is an instance of a class
+    // registered per effect declaration and override set.
+    std::string class_name = "PostEffectSlotView";
+    if (def) {
+      class_name += "_" + def->display_name;
+      for (const post::param_def& param : def->params)
+        class_name += "_" + param.name + std::to_string(param.components) + param.kind;
+    }
+    for (const auto& [pname, values] : state.param_overrides)
+      class_name += "*" + pname; // overridden markers are part of the display names
+    register_key_name(hash(class_name.c_str()), class_name);
+    const key_t view_class{class_name};
+    dynamic_ptr view = dynamic::create_instance("genie"_key, view_class);
+    if (!view || view->as<key_t>(dynamic::CLASS).id != view_class.id) {
+      auto proto = dynamic_ptr{view_class, {}};
+      proto->addField("enabled"_rkey, field{true, attr<DisplayName>("Enabled")});
+      proto->addField("weight"_rkey, field{1.0f, attr<DisplayName>("Weight"),
+                                           attr<Description>("Blend with the effect's input (0 = off, 1 = full)."),
+                                           attr<Range>(0.0, 1.0)});
+      if (def) {
+        for (const post::param_def& param : def->params) {
+          const bool overridden = state.param_overrides.count(param.name) != 0;
+          const std::string name = param.display_name + (overridden ? " *" : "");
+          register_key_name(hash(param.name.c_str()), param.name);
+          const key_t k{param.name};
+          if (param.components == 1 && param.kind == "Enum" && !param.options.empty()) {
+            Enum::table table;
+            for (size_t o = 0; o < param.options.size(); ++o)
+              table.push_back({param.options[o], static_cast<int32_t>(o)});
+            proto->addField(k, field{int32_t{0}, attr<DisplayName>(name), attr<Description>(param.description),
+                                     attr<Enum>(table)});
+          } else if (param.components == 1 && param.kind == "Bool") {
+            proto->addField(k, field{false, attr<DisplayName>(name), attr<Description>(param.description)});
+          } else if (param.components == 1) {
+            field f{0.0f, attr<DisplayName>(name), attr<Description>(param.description)};
+            if (param.has_range)
+              f.addAttribute(attr<Range>(param.min, param.max));
+            proto->addField(k, std::move(f));
+          } else {
+            field f{std::vector<float>(static_cast<size_t>(param.components), 0.0f), attr<DisplayName>(name),
+                    attr<Description>(param.description)};
+            if (param.kind == "Color" && param.components >= 3)
+              f.addAttribute(attr<ColorField>());
+            proto->addField(k, std::move(f));
+          }
+        }
+      }
+      dynamic::addClass("genie"_key, std::move(proto), key_t{0U});
+      view = dynamic::create_instance("genie"_key, view_class);
+    }
+    (*view)["enabled"_key] = state.enabled;
+    (*view)["weight"_key] = state.weight;
+    if (def) {
+      for (size_t p = 0; p < def->params.size(); ++p) {
+        const post::param_def& param = def->params[p];
+        const std::array<float, 4> value = post::effective_param(*def, p, state);
+        const key_t k{param.name};
+        if (param.components == 1 && param.kind == "Enum" && !param.options.empty())
+          (*view)[k] = static_cast<int32_t>(std::lround(value[0]));
+        else if (param.components == 1 && param.kind == "Bool")
+          (*view)[k] = value[0] > 0.5f;
+        else if (param.components == 1)
+          (*view)[k] = value[0];
+        else
+          (*view)[k] = std::vector<float>(value.begin(), value.begin() + param.components);
+      }
+    }
+    auto oi = stamp_object_inspector(gs, slot_path + ".params");
+    oi->set_target(gs, view);
+    post_sections_.push_back(post_slot_section{i, oi, def});
+    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
+    if (!def && !state.effect.empty()) {
+      auto label = stamp_widget(gs, "Label"_key, slot_path + ".pending");
+      (*label)["text"_key] = std::string{"Loading or invalid effect: skipped while rendering."};
+      (*label)["wrap"_key] = true;
+      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{label};
+    }
+  }
+
+  // Add: drop a project .postfx.json, or pick from the library.
+  auto add = build_asset_slot(gs, base_path + ".effect_add", "Add Effect", std::string{}, "Effect", section_children,
+                              idx);
+  post_drop_widgets_[wish_id_of(add)] = -1;
+  std::vector<std::string> paths{std::string{}};
+  std::string items = "Add from library...";
+  for (const post_effect_entry& e : list_post_effects(gs.resource_dir)) {
+    paths.push_back(e.path);
+    items += "\n" + e.category + ": " + e.display_name;
+  }
+  auto combo = stamp_widget(gs, "Combo"_key, base_path + ".effect_library");
+  (*combo)["label"_key] = std::string{"Library"};
+  (*combo)["items"_key] = items;
+  (*combo)["value"_key] = int32_t{0};
+  post_add_combos_[wish_id_of(combo)] = std::move(paths);
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{combo};
+}
+
+void inspector_window::commit_post_effects(context& gs, const std::function<void(camera_component& scratch)>& mutate) {
+  if (!gs.editor_manager)
+    return;
+  auto selection = gs.editor_manager->current_selection();
+  auto* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  auto* cam = obj ? dynamic_cast<camera_component*>(obj->find_component("CameraComponent"_key)) : nullptr;
+  if (!cam)
+    return;
+  auto scratch = dynamic::instantiate<camera_component>("genie"_key, "CameraComponent"_key);
+  (*scratch)["post_effects"_key] = cam->clone_effects();
+  mutate(*scratch);
+  dynamic fields;
+  fields["post_effects"_key] = (*scratch)["post_effects"_key].as<dynamic_ptr>();
+  gs.editor_manager->execute(
+      gs, std::make_unique<set_field_command>(*selection, "post_effects"_key, std::move(fields), "CameraComponent"_key));
+}
+
+void inspector_window::on_post_param_changed(context& gs, const post_slot_section& section,
+                                             const wish::object_inspector::field_edit& edit) {
+  const field* value = edit.new_value.findField(edit.field_name);
+  if (!value)
+    return;
+  field copy = *value;
+  const int32_t slot = section.slot;
+  std::string param_name;
+  if (section.definition) {
+    for (const post::param_def& p : section.definition->params)
+      if (key_t{p.name}.id == edit.field_name.id)
+        param_name = p.name;
+  }
+  commit_post_effects(gs, [&](camera_component& cam) {
+    if (edit.field_name.id == "enabled"_key.id) {
+      cam.set_effect_enabled(slot, copy.get_as<bool>());
+    } else if (edit.field_name.id == "weight"_key.id) {
+      cam.set_effect_weight(slot, copy.get_as<float>());
+    } else if (!param_name.empty()) {
+      std::vector<float> v;
+      if (copy.is<std::vector<float>>())
+        v = copy.as<std::vector<float>>();
+      else if (copy.is<bool>())
+        v = {copy.as<bool>() ? 1.0f : 0.0f};
+      else
+        v = {copy.get_as<float>()};
+      cam.set_effect_param(slot, param_name, std::move(v));
+    }
   });
 }
 

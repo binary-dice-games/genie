@@ -20,11 +20,16 @@ the result.
 ```
 update_session()        managers tick once per frame (see "Renderer backends")
 render_viewport()       -> render_viewport_deferred()
+  camera + post plan    game view: active camera, its post-processing plan
   lights -> uniforms    every LightComponent, projected into the base view
-  geometry pass         2 blended targets; quads in sort order, as runs
-  lighting pass         full-screen quad -> 1 lit target
-  composite             ImageWithBg(lit or debug target, gamma tint)
-  overlays              text, grid, wireframe, nav, icons, selection, gizmo
+  geometry pass         2 blended targets; quads (sprites, tiles, particles,
+                        text glyphs) in sort order, as runs
+  [aux pass]            motion/depth/mask targets, if an effect needs them
+  lighting pass         full-screen quad -> 1 lit target (+ light output)
+  [overlay layers]      their own geometry + lighting (after post-processing)
+  [post chain]          compose, effects, resolve, present (spec/34)
+  composite             ImageWithBg(final, lit or debug target, gamma tint)
+  overlays              grid, wireframe, nav, icons, selection, gizmo
 ```
 
 Overlap is decided **only by draw order**: layers back to front by
@@ -159,6 +164,17 @@ such textures; `sdl3_gl_renderer::draw_gpu()` sets `GL_NEAREST` on the
 texture object at bind.
 
 ### Composite, debug views, post-process and frame events
+
+**Post-processing.** When the game view's active camera (or, with the
+editor's "Preview Post-Processing", the Scene view's) has enabled effect
+slots, HDR or an internal resolution, the lit target feeds the camera's
+chain and the composite shows its result with a white tint; the camera's
+gamma/exposure/colour filter move into the chain's resolve. The chain, its
+inputs (G-buffer, aux pass, light output, history, feedback) and the
+renderer primitives it added (persistent and RGBA16F targets, per-binding
+sampler state) are in
+[../34_post_processing/DESIGN.md](../34_post_processing/DESIGN.md). Without
+a chain, the rest of this section applies unchanged.
 
 The lit target is composited with `ImGui::ImageWithBg(lit, ..., bg,
 tint)`; its alpha is coverage, so the game camera's background shows where
@@ -372,35 +388,17 @@ empty/dirty like any freshly-constructed one and rebuilds from the clone's
 own (already deep-cloned) objects on first query, with no aliasing hazard
 and no custom `clone_ptr()` override needed.
 
-## Text overlay (`render_text_overlay()`)
+## Text
 
-`text_component`s are drawn by one function, called from
-`render_viewport_deferred()` right after the composite, directly onto the
-current window's draw list via `ImGui::GetWindowDrawList()` — the same draw
-list every other wish widget already flows through — so it needs no GPU
-support beyond ImGui's own font atlas, which the geometry pass's custom
-pipelines cannot sample.
-
-**Deliberate trade-off**: text lands after the composite, so it is never
-affected by `"gamma"` and never lit — an unlit, always-crisp overlay, drawn
-over every sprite regardless of sort order. Revisit if a scene ever wants
-text lit or sorted with sprites.
-
-Per-object algorithm, run once per visible layer via
-`layer::for_each_descendant()` (no quad-tree — a text label has no mesh-cell
-shape to hang an entry off of): skip if no `TextComponent` or empty text;
-resolve font (skip if unresolved or not yet GPU-uploaded); compute world AABB
-via `text_component::local_rect()` → `object::world_transform()` →
-`transform2d::transform_rect()`; cull against the camera rect; convert to
-screen space and offset by the composite image's on-screen position
-(`ImGui::GetItemRectMin()`); font pixel size = `font_asset::size` times the
-ratio of the box's on-screen height to its local height (folding in camera
-zoom, object scale, and rotation-driven AABB growth all at once — text
-visually scales with the camera and the object's transform); tint via the
-component's `color` field; `PushClipRect()` to the box's absolute screen rect
-with `intersect_with_current_clip_rect=false` (**required, not cosmetic** —
-an ancestor's unrelated clip rect would otherwise silently discard the text
-entirely), then `AddText(..., wrap_width=box width)`, then `PopClipRect()`.
+`text_component`s are geometry since spec/34: each visible one adds a
+`kTextCell` cell after its object's own cells in `sort_cells()`, and its
+glyph quads (genie's own SDF or bitmap glyph atlas, `src/render/
+text_layout.*`) are drawn by the font shader (`text.frag.glsl`) into the
+G-buffer, so text sorts, blends, lights (when `"lit"`) and post-processes
+like sprites. See
+[../34_post_processing/DESIGN.md](../34_post_processing/DESIGN.md) section
+3.8. The former post-composite ImGui overlay and its "unlit, unsorted"
+trade-off are gone.
 
 ## Material shaders — rendering side
 

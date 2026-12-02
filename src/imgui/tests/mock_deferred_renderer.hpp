@@ -122,6 +122,8 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     return ImTextureID{(reinterpret_cast<uintptr_t>(targets) << 8) | static_cast<uintptr_t>(color_index)};
   }
 
+  void release_gpu_targets(uint64_t target_id) override { released_targets.push_back(target_id); }
+
   ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) override {
     uint32_t key = (uint32_t(r) << 24) | (uint32_t(g) << 16) | (uint32_t(b) << 8) | uint32_t(a);
     auto it = solid_textures.find(key);
@@ -165,6 +167,18 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     return fonts.empty() ? nullptr : fonts[0];
   }
 
+  /// @brief Vertices drawn with the font shader (spec/34_post_processing
+  ///        section 3.8) in pass @p pass_index.
+  int text_vertex_count(int pass_index = 0) const {
+    int n = 0;
+    for (const draw_record& d : draws) {
+      const gpu_pipeline_desc* desc = pipeline_desc(d.pipeline);
+      if (d.pass_index == pass_index && desc && desc->fragment_shader.glsl_uniform_block == "TextUniforms")
+        n += d.vertex_count;
+    }
+    return n;
+  }
+
   /// @brief The pipeline description a captured draw used.
   const gpu_pipeline_desc* pipeline_desc(gpu_pipeline_id id) const {
     auto it = pipeline_descs_by_id.find(id);
@@ -172,11 +186,16 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   }
 
   std::vector<gpu_pass_desc> pass_descs;
+  std::vector<uint64_t> released_targets;
+  bool hdr_supported = true;
   int readbacks = 0;
   bool fail_readback = false;
   std::vector<draw_record> draws;
   std::unordered_map<std::string, ImTextureID> texture_ids;
   uint64_t next_texture_id = 1;
+
+ protected:
+  bool backend_supports_target_format(gpu_target_format) const override { return hdr_supported; }
 
  private:
   int current_pass_ = -1;

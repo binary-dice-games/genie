@@ -48,6 +48,11 @@ struct toolchain_input {
   /// `asset_processor`, which decides whether to call
   /// `toolchain::make_thumbnail()`.
   bool thumbnail = true;
+
+  /// Absolute path of the `.meta` file itself, for toolchains that re-read
+  /// it in a richer form than `meta` (the `postfx` toolchain parses its
+  /// nested arrays with nlohmann_json). Empty when not baked from a file.
+  std::filesystem::path meta_path;
 };
 
 /// @brief An RGBA8 preview image (row-major, top-left origin) a toolchain

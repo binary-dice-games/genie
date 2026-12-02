@@ -1,0 +1,39 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "pixelate.post.glsl"
+    }
+  ],
+  "display_name": "Pixelate",
+  "category": "Retro",
+  "stage": "Final",
+  "description": "Blocks of one colour, sized in screen pixels or world units.",
+  "params": [
+    {
+      "name": "block",
+      "component_count": 1,
+      "default_value": [
+        4.0
+      ],
+      "min": 1,
+      "max": 64
+    },
+    {
+      "name": "world_units",
+      "component_count": 1,
+      "default_value": [
+        0.0
+      ],
+      "description": "Block size in world units instead of pixels.",
+      "kind": "Bool"
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

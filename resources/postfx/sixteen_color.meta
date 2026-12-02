@@ -1,0 +1,10 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "preset",
+      "path": "sixteen_color.preset.json"
+    }
+  ]
+}

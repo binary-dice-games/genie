@@ -155,6 +155,7 @@ class editor_shell : public wish::form {
     tool_rotate,
     tool_scale,
     toggle_grid,
+    toggle_post_preview, ///< View > Preview Post-Processing (spec/34_post_processing)
     toggle_nav_overlay,
     toggle_physics_overlay,
     toggle_tile_tool, ///< brush on/off (spec/30_tilemaps)

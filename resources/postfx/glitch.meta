@@ -1,0 +1,49 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "glitch.post.glsl"
+    }
+  ],
+  "display_name": "Glitch",
+  "category": "Retro",
+  "stage": "Final",
+  "description": "Digital glitches: displaced blocks, RGB split and scan tears. Drive \"intensity\" from scripts for bursts.",
+  "params": [
+    {
+      "name": "intensity",
+      "component_count": 1,
+      "default_value": [
+        0.3
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "blocks",
+      "component_count": 1,
+      "default_value": [
+        16.0
+      ],
+      "min": 2,
+      "max": 64
+    },
+    {
+      "name": "rate",
+      "component_count": 1,
+      "default_value": [
+        12.0
+      ],
+      "description": "Changes per second.",
+      "min": 1,
+      "max": 60
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

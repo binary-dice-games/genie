@@ -235,6 +235,21 @@ void register_shader_param_desc() {
               {"PrimaryLightColor", static_cast<int32_t>(ShaderParamUsage::PrimaryLightColor)},
               {"PrimaryLightIntensity", static_cast<int32_t>(ShaderParamUsage::PrimaryLightIntensity)},
           })});
+  // Optional editor metadata (spec/34_post_processing/DESIGN.md section 5.2):
+  // only changes the Inspector widget; the uniform is always 1-4 floats.
+  proto->addField("display_name"_rkey, field{std::string{}, attr<DisplayName>("Display Name")});
+  proto->addField("description"_rkey, field{std::string{}, attr<DisplayName>("Description")});
+  proto->addField("min"_rkey, field{float{0.0f}, attr<DisplayName>("Min")});
+  proto->addField("max"_rkey, field{float{1.0f}, attr<DisplayName>("Max")});
+  proto->addField(
+      "kind"_rkey,
+      field{
+          std::string{"Float"},
+          attr<DisplayName>("Kind"),
+          attr<Description>("Inspector widget: Float, Color, Bool, Int, Enum, Direction or WorldPosition.")});
+  proto->addField(
+      "options"_rkey,
+      field{std::string{}, attr<DisplayName>("Options"), attr<Description>("Enum labels, separated by '|'.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Shader Param Desc"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("One declared scalar/vector uniform parameter slot on a shader_asset."));

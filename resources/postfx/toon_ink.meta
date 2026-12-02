@@ -1,0 +1,62 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "toon_ink.post.glsl"
+    }
+  ],
+  "display_name": "Toon Ink",
+  "category": "Stylize",
+  "stage": "Final",
+  "description": "Ink lines where brightness or normals change sharply.",
+  "params": [
+    {
+      "name": "thickness",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "min": 0.5,
+      "max": 4
+    },
+    {
+      "name": "threshold",
+      "component_count": 1,
+      "default_value": [
+        0.3
+      ],
+      "min": 0.01,
+      "max": 1
+    },
+    {
+      "name": "normal_weight",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "min": 0,
+      "max": 8
+    },
+    {
+      "name": "ink_color",
+      "component_count": 3,
+      "default_value": [
+        0.05,
+        0.04,
+        0.08
+      ],
+      "kind": "Color"
+    }
+  ],
+  "passes": [
+    {
+      "name": "main",
+      "inputs": [
+        "source",
+        "normal"
+      ]
+    }
+  ]
+}

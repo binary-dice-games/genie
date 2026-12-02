@@ -1,0 +1,66 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "heat_haze.post.glsl"
+    }
+  ],
+  "display_name": "Heat Haze",
+  "category": "Distortion",
+  "stage": "Scene",
+  "description": "Shimmers the image where objects mark the post mask (green channel by default).",
+  "params": [
+    {
+      "name": "strength",
+      "component_count": 1,
+      "default_value": [
+        4.0
+      ],
+      "description": "Offset in pixels.",
+      "min": 0,
+      "max": 20
+    },
+    {
+      "name": "speed",
+      "component_count": 1,
+      "default_value": [
+        2.0
+      ],
+      "min": 0,
+      "max": 10
+    },
+    {
+      "name": "scale",
+      "component_count": 1,
+      "default_value": [
+        12.0
+      ],
+      "min": 1,
+      "max": 200
+    },
+    {
+      "name": "channel",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "kind": "Enum",
+      "options": [
+        "Red",
+        "Green",
+        "Blue"
+      ]
+    }
+  ],
+  "passes": [
+    {
+      "name": "main",
+      "inputs": [
+        "source",
+        "mask"
+      ]
+    }
+  ]
+}

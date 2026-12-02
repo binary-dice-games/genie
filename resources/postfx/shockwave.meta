@@ -1,0 +1,68 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "shockwave.post.glsl"
+    }
+  ],
+  "display_name": "Shockwave",
+  "category": "Distortion",
+  "stage": "Scene",
+  "description": "An expanding ring of distortion around a world position; animate \"progress\" 0 to 1 from a script.",
+  "params": [
+    {
+      "name": "center",
+      "component_count": 2,
+      "default_value": [
+        0.0,
+        0.0
+      ],
+      "description": "World position of the blast.",
+      "kind": "WorldPosition"
+    },
+    {
+      "name": "progress",
+      "component_count": 1,
+      "default_value": [
+        0.5
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "max_radius",
+      "component_count": 1,
+      "default_value": [
+        200.0
+      ],
+      "min": 1,
+      "max": 4000
+    },
+    {
+      "name": "thickness",
+      "component_count": 1,
+      "default_value": [
+        24.0
+      ],
+      "min": 1,
+      "max": 400
+    },
+    {
+      "name": "strength",
+      "component_count": 1,
+      "default_value": [
+        12.0
+      ],
+      "description": "Offset in pixels at the ring.",
+      "min": 0,
+      "max": 64
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "thermal.post.glsl"
+    }
+  ],
+  "display_name": "Thermal",
+  "category": "Stylize",
+  "stage": "Final",
+  "description": "False colour by heat: illumination and brightness.",
+  "params": [
+    {
+      "name": "gain",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "name": "light_weight",
+      "component_count": 1,
+      "default_value": [
+        0.6
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "passes": [
+    {
+      "name": "main",
+      "inputs": [
+        "source",
+        "light"
+      ]
+    }
+  ]
+}

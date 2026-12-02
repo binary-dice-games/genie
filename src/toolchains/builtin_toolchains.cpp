@@ -5,6 +5,7 @@
 #include "src/toolchains/copy_toolchain.hpp"
 #include "src/toolchains/font_toolchain.hpp"
 #include "src/toolchains/material_toolchain.hpp"
+#include "src/toolchains/postfx_toolchain.hpp"
 #include "src/toolchains/script_toolchain.hpp"
 #include "src/toolchains/shader_toolchain.hpp"
 #include "src/toolchains/texture_atlas_toolchain.hpp"
@@ -13,6 +14,7 @@ namespace bdg::genie::toolchains {
 
 void register_builtin_toolchains(toolchain_registry& registry, const std::string& glslc) {
   register_shader_toolchain(registry, glslc);
+  register_postfx_toolchain(registry, glslc);
   register_texture_atlas_toolchain(registry);
   register_material_toolchain(registry);
   register_font_toolchain(registry);

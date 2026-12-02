@@ -121,6 +121,13 @@ void register_mesh_component() {
           attr<Category>("Geometry"),
           attr<Order>(5)});
   (void)"Image"_rkey; // register the name for the Inspector and saved scenes
+  // Post-processing mask (spec/34_post_processing/DESIGN.md section 3.5).
+  proto->addField(
+      "post_mask"_rkey,
+      field{std::vector<float>{0.0f, 0.0f, 0.0f}, attr<DisplayName>("Post Mask"),
+          attr<Description>("Channels this mesh writes into the post-processing mask input "
+                            "(e.g. red = outline, green = heat haze). Black = none."),
+          attr<Category>("Rendering"), attr<ColorField>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Mesh Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("sprite"), 10));

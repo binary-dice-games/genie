@@ -1,0 +1,22 @@
+{
+  "base": "genie:postfx/crt.postfx.json",
+  "display_name": "CRT: Consumer TV",
+  "description": "A curved living-room TV with a slot mask.",
+  "param_values": {
+    "curvature": [
+      0.12
+    ],
+    "mask_type": [
+      2
+    ],
+    "scanline_strength": [
+      0.3
+    ],
+    "glow": [
+      0.45
+    ],
+    "rolling_band": [
+      0.06
+    ]
+  }
+}

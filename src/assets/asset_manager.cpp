@@ -3,6 +3,7 @@
 /// @brief Registers and implements the async asset loader.
 #include "src/assets/asset_manager.hpp"
 #include "src/scripting/script_attributes.hpp"
+#include "src/assets/builtin_resources.hpp"
 #include "src/logging/genie_log.hpp"
 
 #include "src/scene/ref_param.hpp"
@@ -31,6 +32,13 @@ asset_manager::asset_manager(dynamic&& base, std::filesystem::path resource_dir,
     : dynamic(std::move(base)), resource_dir_(std::move(resource_dir)), session_(std::move(session)) {}
 
 std::string asset_manager::resolve_or_throw(const std::string& path) const {
+  // Engine-shipped assets (spec/34_post_processing/DESIGN.md section 9).
+  if (is_builtin_path(path)) {
+    auto builtin = resolve_builtin_path(path, resource_dir_);
+    if (builtin.empty())
+      throw std::runtime_error("genie::asset_manager: invalid built-in path: " + path);
+    return builtin.string();
+  }
   auto resolved = wish::file_service::resolve_path(path, resource_dir_, /*allow_absolute=*/false);
   if (resolved.empty()) {
     if (path.empty())

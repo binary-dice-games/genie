@@ -1,0 +1,49 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "hit_flash.post.glsl"
+    }
+  ],
+  "display_name": "Hit Flash",
+  "category": "Gameplay",
+  "stage": "Final",
+  "description": "A coloured pulse strongest at the edges; set \"amount\" from a script on a hit.",
+  "params": [
+    {
+      "name": "amount",
+      "component_count": 1,
+      "default_value": [
+        0.0
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "color",
+      "component_count": 3,
+      "default_value": [
+        1.0,
+        0.15,
+        0.1
+      ],
+      "kind": "Color"
+    },
+    {
+      "name": "edge",
+      "component_count": 1,
+      "default_value": [
+        0.6
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

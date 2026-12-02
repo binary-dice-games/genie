@@ -4,6 +4,8 @@
 ///        "Deferred pipeline" section).
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
+#include "src/imgui/post_processing.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
 
 #ifdef WISH_IMGUI_ENABLED
@@ -12,6 +14,8 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
+#include "src/assets/builtin_resources.hpp"
+#include "src/assets/post_effect_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/audio/audio_manager.hpp"
@@ -21,6 +25,8 @@
 #include "src/editor/scene_path.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/math/view_2d.hpp"
+#include "src/render/post_chain.hpp"
+#include "src/render/text_layout.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
@@ -83,6 +89,7 @@
 #endif
 #ifdef GENIE_SDL3_GL_ENABLED
 #include "src/render/gl_gbuffer_shaders.hpp"
+#include "src/render/post_builtin_shaders.hpp"
 #endif
 
 namespace bdg::genie {
@@ -345,26 +352,18 @@ const std::vector<std::string>& font_extensions() {
   return kExtensions;
 }
 
-/// @brief Resolves and loads @p fa's font if it isn't already cached on the
-///        instance, mirroring `resolve_texture()`'s exact shape. A null
-///        return means "not ready this frame" -- the first call for a new
-///        (path, size) pair on any backend schedules the load and returns
-///        null; the caller must skip drawing that frame, same as
-///        `resolve_texture()`'s `if (!quad_tex) continue;` convention.
-ImFont* resolve_font(wish::imgui_renderer& r, font_asset& fa, const wish::context& s) {
-  if (fa.font())
-    return fa.font();
-  auto path = fa.get_as<std::string>("path"_key, "");
-  if (path.empty())
-    return nullptr;
-  auto full_path = wish::file_service::resolve_or_fetch(
-      path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, font_extensions());
-  if (full_path.empty())
-    return nullptr;
-  ImFont* font = r.get_or_load_font(full_path.string(), fa.get_as<float>("size"_key, 16.0f));
-  if (font)
-    fa.set_font(font);
-  return font;
+/// @brief Adds one `{object, kTextCell}` cell per `TextComponent` of @p lyr
+///        whose box intersects @p visible, so its glyphs are drawn at the
+///        object's sort position, after its own mesh cells
+///        (spec/34_post_processing/DESIGN.md section 3.8).
+void add_text_cells(layer& lyr, const rect& visible, std::vector<mesh_cell_ref>& cells) {
+  lyr.for_each_component<text_component>("TextComponent"_key, [&](object& obj, text_component& text) {
+    if (text.text().empty())
+      return;
+    const rect box = obj.world_transform().transform_rect(text.local_rect());
+    if (visible.intersects(box))
+      cells.push_back({&obj, kTextCell});
+  });
 }
 
 // ── Transform gizmo (iteration 3, spec/09_editor/DESIGN.md) ─────────────────
@@ -2657,110 +2656,6 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
   dl->PopClipRect();
 }
 
-// ── Text overlay (shared, mode-agnostic -- spec/07_rendering/DESIGN.md) ─────
-//
-// Called from render_viewport_deferred() right after its composite
-// ImGui::ImageWithBg() call. Draws directly onto the current window's draw list (the same
-// one every other wish widget already flows through at end_frame()), rather
-// than baking into the pre-composite offscreen texture, so it needs
-// no new render-target/flush support on any backend, at the deliberate cost of
-// text being unaffected by the `"gamma"` post-process and never lit by the
-// deferred pass's lighting -- see the doc comment on render_viewport() for the
-// full rationale.
-
-/// @brief Draws every visible `TextComponent` in @p sc, culled against the
-///        current camera rect, on top of whatever the caller already
-///        composited into the Viewport's on-screen rect.
-///
-/// Must be called immediately after the caller's own `ImGui::ImageWithBg()`/
-/// `ImGui::Image()` composite call (before any other widget call) -- like
-/// `draw_and_handle_gizmo()`, it reads `ImGui::GetItemRectMin()` to find
-/// that image's on-screen position, since `render_viewport_deferred()` has no
-/// other way to report it back through its `void` return type.
-void render_text_overlay(wish::imgui_renderer& r, const wish::context& s, const view_2d& base, scene& sc) {
-  const auto& gs = static_cast<const context&>(s);
-  asset_manager* am = gs.asset_manager.get();
-  if (!am)
-    return;
-
-  const ImVec2 origin = to_im(base.origin);
-  const float width = base.size.x;
-  const float height = base.size.y;
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-
-  sc.for_each_component<text_component>("TextComponent"_key, [&](layer& lyr, object& obj, text_component& text) {
-    const auto& str = text.text();
-    if (str.empty())
-      return;
-    const view_2d view = layer_view(base, lyr);
-    const rect camera_rect = view.visible_rect();
-    const float camera_zoom = view.zoom;
-    auto to_screen = [&](vec2 world) { return to_im(view.to_screen(world)); };
-
-    font_asset* fa = text.resolved_font(*am);
-    if (!fa)
-      return;
-    ImFont* font = resolve_font(r, *fa, s);
-    if (!font)
-      return;
-
-    rect local_box = text.local_rect();
-    transform2d world = obj.world_transform();
-    rect world_box = world.transform_rect(local_box);
-    if (!camera_rect.intersects(world_box))
-      return;
-
-    // The box is drawn unrotated at its own on-screen size (object scale x
-    // camera zoom), then every glyph vertex is rotated about the box
-    // centre -- so rotating the object turns the text instead of resizing
-    // its bounding box, and the glyph size comes from "font_size" only.
-    const float sx = std::hypot(world.m00, world.m10);
-    const float sy = std::hypot(world.m01, world.m11);
-    const float angle = std::atan2(world.m10, world.m00);
-    const ImVec2 centre = to_screen(world.apply({0.0f, 0.0f}));
-    const float box_w = (local_box.max.x - local_box.min.x) * sx * camera_zoom;
-    const float box_h = (local_box.max.y - local_box.min.y) * sy * camera_zoom;
-    const ImVec2 abs_min(centre.x - box_w * 0.5f, centre.y - box_h * 0.5f);
-    const ImVec2 abs_max(centre.x + box_w * 0.5f, centre.y + box_h * 0.5f);
-
-    float glyph = text.font_size();
-    if (glyph <= 0.0f)
-      glyph = fa->get_as<float>("size"_key, 16.0f);
-    const float px = glyph * sy * camera_zoom;
-
-    color4 text_tint = text.color();
-    ImU32 tint = ImGui::ColorConvertFloat4ToU32(ImVec4(text_tint.r, text_tint.g, text_tint.b, text_tint.a));
-
-    // Word-wraps at the box width (AddText's wrap_width; newlines always break).
-    // An unrotated box also clips to itself on the height axis, since ImGui
-    // has no vertical line-count cutoff; a rotated one cannot use the
-    // axis-aligned clip rect, so it draws unclipped.
-    // Either way the text never leaves the Viewport's own image rect (the
-    // clip rect is a scissor, so it still applies after the rotation).
-    const bool rotated = std::abs(angle) > 1e-4f;
-    const ImVec2 view_max(origin.x + width, origin.y + height);
-    if (!rotated) {
-      dl->PushClipRect(ImVec2(std::max(abs_min.x, origin.x), std::max(abs_min.y, origin.y)),
-          ImVec2(std::min(abs_max.x, view_max.x), std::min(abs_max.y, view_max.y)), false);
-    } else {
-      dl->PushClipRect(origin, view_max, false);
-    }
-    const int first_vtx = dl->VtxBuffer.Size;
-    dl->AddText(font, px, abs_min, tint, str.c_str(), nullptr, box_w);
-    if (rotated) {
-      const float c = std::cos(angle);
-      const float s_ = std::sin(angle);
-      for (int i = first_vtx; i < dl->VtxBuffer.Size; ++i) {
-        ImVec2& p = dl->VtxBuffer[i].pos;
-        const float dx = p.x - centre.x;
-        const float dy = p.y - centre.y;
-        p = ImVec2(centre.x + dx * c - dy * s_, centre.y + dx * s_ + dy * c);
-      }
-    }
-    dl->PopClipRect();
-  });
-}
-
 // ── Game camera ──────────────────────────────────────────────────────────────
 //
 // A Viewport with `"game_view"` renders through the scene's active
@@ -2774,6 +2669,11 @@ struct game_camera {
   float zoom = 1.0f;
   ImVec4 tint{1, 1, 1, 1};   ///< gamma x exposure x colour filter.
   ImVec4 background{0, 0, 0, 0};
+  camera_component* component = nullptr; ///< The active camera (post-processing).
+  uint64_t object_id = 0;
+  float exposure = 1.0f;      ///< For the post-processing resolve.
+  ImVec4 filter_gamma{1, 1, 1, 1}; ///< Colour filter x gamma (resolve, after the tone curve).
+  bool clears = true;
 };
 
 /// @brief The enabled camera with the highest priority (first wins ties),
@@ -2786,6 +2686,8 @@ game_camera resolve_game_camera(scene& sc, float width, float height) {
       return;
     best = cam.priority();
     out.found = true;
+    out.component = &cam;
+    out.object_id = static_cast<uint64_t>(obj.id());
     out.position = obj.world_transform().apply({0.0f, 0.0f});
     const float size = std::max(cam.orthographic_size(), 0.001f);
     out.zoom = height / (2.0f * size);
@@ -2798,6 +2700,9 @@ game_camera resolve_game_camera(scene& sc, float width, float height) {
     const float k = g * cam.exposure();
     const color3 f = cam.color_filter();
     out.tint = ImVec4(k * f.r, k * f.g, k * f.b, 1.0f);
+    out.exposure = cam.exposure();
+    out.filter_gamma = ImVec4(g * f.r, g * f.g, g * f.b, 1.0f);
+    out.clears = cam.clears();
     if (cam.clears()) {
       const color4 b = cam.background_color();
       out.background = ImVec4(b.r, b.g, b.b, b.a);
@@ -2943,6 +2848,75 @@ constexpr size_t kMaxQuadsPerBatch = 16000;
 ///        extends the last run when @p key matches it and the run has room,
 ///        and starts a new run otherwise. Runs are drawn in order, so
 ///        batching never reorders quads.
+// ── Post-processing aux data (spec/34_post_processing/DESIGN.md section 3.5) ─
+//
+// When a camera's chain samples motion, depth or mask, every quad the
+// geometry walk appends also gets aux vertices, kept in runs parallel to the
+// geometry runs so the aux pass re-submits the same quads in the same order.
+
+/// One aux-pass vertex (aux.vert.glsl's layout).
+struct aux_vertex {
+  float x, y;        ///< clip position (as the geometry vertex)
+  float u, v, alpha; ///< atlas uv and tint alpha (coverage)
+  float vx, vy;      ///< velocity, pixels per frame (screen y down)
+  float depth;       ///< layer camera distance mapped to 0..1
+  float mr, mg, mb;  ///< mask channels
+};
+
+/// The walk's current cell, set before each cell's quads are appended.
+struct aux_recorder {
+  bool track_motion = false; ///< Velocity (only the motion input needs it).
+  view_2d lv;                ///< The cell's layer view now ...
+  view_2d lv_prev;           ///< ... and last frame (previous camera).
+  bool has_prev = false;
+  bool object_moved = false;
+  transform2d now_to_prev;   ///< Maps this frame's world positions to last frame's.
+  float depth = 1.0f;
+  color3 mask{0.0f, 0.0f, 0.0f};
+  std::vector<std::vector<aux_vertex>> runs; ///< Parallel to the geometry runs.
+};
+
+/// Set by render_viewport_deferred() while it walks a frame needing aux data.
+aux_recorder* g_aux = nullptr;
+
+transform2d inverse_of(const transform2d& t) {
+  transform2d inv;
+  const float det = t.m00 * t.m11 - t.m01 * t.m10;
+  if (std::abs(det) < 1e-12f)
+    return inv;
+  inv.m00 = t.m11 / det;
+  inv.m01 = -t.m01 / det;
+  inv.m10 = -t.m10 / det;
+  inv.m11 = t.m00 / det;
+  inv.tx = -(inv.m00 * t.tx + inv.m01 * t.ty);
+  inv.ty = -(inv.m10 * t.tx + inv.m11 * t.ty);
+  return inv;
+}
+
+/// @brief Records @p verts' aux vertices for the run they just joined.
+void record_aux_quad(size_t run_count, const geometry_vertex (&verts)[4]) {
+  aux_recorder& aux = *g_aux;
+  if (aux.runs.size() < run_count)
+    aux.runs.resize(run_count);
+  std::vector<aux_vertex>& out = aux.runs[run_count - 1];
+  const vec2 size = aux.lv.size;
+  for (const geometry_vertex& v : verts) {
+    float vx = 0.0f;
+    float vy = 0.0f;
+    if (aux.track_motion && aux.has_prev) {
+      // Clip -> this layer's world, back through last frame's transform and
+      // camera, -> last frame's clip.
+      const vec2 world{v.x * 0.5f * size.x / aux.lv.zoom + aux.lv.camera.x,
+          v.y * 0.5f * size.y / aux.lv.zoom + aux.lv.camera.y};
+      const vec2 prev_world = aux.object_moved ? aux.now_to_prev.apply(world) : world;
+      const vec2 prev_clip = aux.lv_prev.to_clip(prev_world);
+      vx = (v.x - prev_clip.x) * 0.5f * size.x;
+      vy = (v.y - prev_clip.y) * 0.5f * size.y;
+    }
+    out.push_back({v.x, v.y, v.u, v.v, v.a, vx, vy, aux.depth, aux.mask.r, aux.mask.g, aux.mask.b});
+  }
+}
+
 void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key key, const geometry_vertex (&verts)[4]) {
   if (runs.empty() || !(runs.back().key == key) || runs.back().vertices.size() + 4 > kMaxQuadsPerBatch * 4) {
     runs.emplace_back();
@@ -2954,6 +2928,185 @@ void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key ke
   static constexpr uint16_t kQuadIndexOffsets[6] = {0, 1, 2, 0, 2, 3};
   for (uint16_t offset : kQuadIndexOffsets)
     run.indices.push_back(static_cast<uint16_t>(base + offset));
+  if (g_aux)
+    record_aux_quad(runs.size(), verts);
+}
+
+// ── Text in the frame (spec/34_post_processing/DESIGN.md section 3.8) ──────
+
+/// One font in one rendering mode on one renderer: glyph atlas + its pages
+/// on the GPU.
+struct gpu_font {
+  std::shared_ptr<text::font_face> face;
+  std::vector<gpu_dynamic_texture> pages;
+  bool failed = false;
+};
+
+using gpu_font_key = std::tuple<const deferred_capable_renderer*, std::string, bool>;
+
+std::map<gpu_font_key, gpu_font>& gpu_fonts() {
+  static std::map<gpu_font_key, gpu_font> fonts;
+  return fonts;
+}
+
+void forget_gpu_fonts(const deferred_capable_renderer* gpu) {
+  auto& fonts = gpu_fonts();
+  for (auto it = fonts.begin(); it != fonts.end();) {
+    if (std::get<0>(it->first) == gpu)
+      it = fonts.erase(it);
+    else
+      ++it;
+  }
+}
+
+/// @brief The glyph atlas of @p fa on @p gpu, loading the font file on first
+///        use; null if the file cannot be read or parsed (logged once).
+gpu_font* resolve_gpu_font(deferred_capable_renderer& gpu, font_asset& fa, const wish::context& s) {
+  static const bool hooked = (add_renderer_forget_hook(&forget_gpu_fonts), true);
+  (void)hooked;
+  const std::string path = fa.get_as<std::string>("path"_key, "");
+  if (path.empty())
+    return nullptr;
+  const bool bitmap = fa.bitmap_rendering();
+  gpu_font& font = gpu_fonts()[gpu_font_key{&gpu, path, bitmap}];
+  if (font.face)
+    return &font;
+  if (font.failed)
+    return nullptr;
+  auto full_path = wish::file_service::resolve_or_fetch(
+      path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, font_extensions());
+  std::ifstream file(full_path, std::ios::binary);
+  std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  font.face = full_path.empty() ? nullptr
+                                : text::font_face::load(std::move(bytes), bitmap ? text::glyph_mode::bitmap
+                                                                                 : text::glyph_mode::sdf);
+  if (!font.face) {
+    font.failed = true;
+    log_error(kLogRendering, "text: cannot load font \"" + path + "\"");
+    return nullptr;
+  }
+  return &font;
+}
+
+/// @brief Uploads the dirty glyph pages of @p font (creating their GPU
+///        textures) and returns page @p index's texture, or null if it is
+///        not ready this frame.
+ImTextureID glyph_page_texture(deferred_capable_renderer& gpu, gpu_font& font, int index) {
+  auto& pages = font.face->pages();
+  if (index < 0 || static_cast<size_t>(index) >= pages.size())
+    return ImTextureID{};
+  while (font.pages.size() < pages.size())
+    font.pages.push_back(gpu.create_dynamic_texture(text::kPageSize, text::kPageSize));
+  text::glyph_page& page = pages[static_cast<size_t>(index)];
+  gpu_dynamic_texture handle = font.pages[static_cast<size_t>(index)];
+  if (page.dirty) {
+    gpu.update_dynamic_texture(handle, page.rgba.data());
+    page.dirty = false;
+  }
+  ImTextureID tex = gpu.dynamic_texture_handle(handle);
+  if (tex)
+    gpu.set_texture_filter(tex, font.face->mode() == text::glyph_mode::bitmap ? texture_filter::Nearest
+                                                                              : texture_filter::Linear);
+  return tex;
+}
+
+gpu_pipeline_desc geometry_pipeline_desc();
+
+/// @brief The font shader's pipeline: the geometry pass's vertex stage and
+///        targets with text.frag.glsl (one sampler, the glyph page).
+gpu_pipeline_desc text_pipeline_desc() {
+  gpu_pipeline_desc desc = geometry_pipeline_desc();
+#ifdef GENIE_SDL3_GPU_ENABLED
+  desc.fragment_shader.bytecode = text_frag_spv();
+#endif
+#ifdef GENIE_SDL3_GL_ENABLED
+  desc.fragment_shader.glsl_desktop_source = std::string(post_builtin_shaders::kTextFragSrc);
+#endif
+  desc.fragment_shader.sampler_count = 1;
+  desc.fragment_shader.glsl_sampler_names = {"glyph_tex"};
+  desc.fragment_shader.glsl_uniform_block = "TextUniforms";
+  desc.fragment_shader.uniform_buffer_size = 32;
+  return desc;
+}
+
+color4 color4_of(const field* f, color4 fallback) {
+  return f ? static_cast<color4>(color4_field_view(const_cast<field&>(*f))) : fallback;
+}
+
+/// @brief Appends @p text's glyph quads (shadow first, then the text) to
+///        @p runs, in the font shader, at the current sort position.
+void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am, object& obj,
+    text_component& text, const view_2d& view, std::vector<geometry_run>& runs) {
+  font_asset* fa = text.resolved_font(am);
+  if (!fa || fa->state().id != "loaded"_key.id)
+    return;
+  gpu_font* font = resolve_gpu_font(gpu, *fa, s);
+  if (!font)
+    return;
+
+  const transform2d world = obj.world_transform();
+  const rect box = text.local_rect();
+  float font_size = text.font_size();
+  if (font_size <= 0.0f)
+    font_size = fa->get_as<float>("size"_key, 16.0f);
+  const float sy = std::hypot(world.m01, world.m11);
+
+  text::layout_options options;
+  options.font_size = font_size;
+  options.box_width = box.max.x - box.min.x;
+  options.box_height = box.max.y - box.min.y;
+  const uint32_t align = text.get_as<bison::key_t>("align"_key, "Left"_key).id;
+  options.align = align == "Center"_key.id ? text::text_align::center
+      : align == "Right"_key.id            ? text::text_align::right
+                                           : text::text_align::left;
+  options.pixel_size = std::max(1, static_cast<int>(std::lround(font_size * sy * view.zoom)));
+  const std::vector<text::laid_glyph> glyphs = text::layout_text(*font->face, text.text(), options);
+  if (glyphs.empty())
+    return;
+
+  const bool sdf = font->face->mode() == text::glyph_mode::sdf;
+  const float emissive = text.get_as<bool>("lit"_key, false) ? 0.0f : 1.0f;
+  const color4 color = text.color();
+  const color4 outline = color4_of(text.findField("outline_color"_key), color4{0, 0, 0, 1});
+  const color4 shadow = color4_of(text.findField("shadow_color"_key), color4{0, 0, 0, 0.5f});
+  const float outline_width = std::clamp(text.get_as<float>("outline_width"_key, 0.0f), 0.0f, 0.4f);
+  // Fraction of the em -> SDF alpha units (kSdfDistanceScale per raster pixel).
+  const float outline_sdf =
+      sdf ? std::min(outline_width * text::kSdfPixels * text::kSdfDistanceScale / 255.0f, 0.49f) : 0.0f;
+  vec2 shadow_offset{0.0f, 0.0f};
+  if (const field* f = text.findField("shadow_offset"_key))
+    shadow_offset = static_cast<vec2>(vec2_field_view(const_cast<field&>(*f)));
+
+  gpu_pipeline_id pipeline = gpu.create_gpu_pipeline(text_pipeline_desc());
+
+  auto uniforms = [&](const color4& outline_color) {
+    std::vector<uint8_t> bytes(32, 0);
+    const float data[8] = {outline_color.r, outline_color.g, outline_color.b, outline_color.a, sdf ? 1.0f : 0.0f,
+        outline_sdf, 0.0f, 0.0f};
+    std::memcpy(bytes.data(), data, sizeof(data));
+    return bytes;
+  };
+  auto emit = [&](vec2 offset, const color4& tint, const std::vector<uint8_t>& bytes) {
+    for (const text::laid_glyph& g : glyphs) {
+      ImTextureID page = glyph_page_texture(gpu, *font, g.page);
+      if (!page)
+        continue;
+      const ImVec2 c1 = to_im(view.to_clip(world.apply({g.x0 + offset.x, g.y0 + offset.y})));
+      const ImVec2 c2 = to_im(view.to_clip(world.apply({g.x1 + offset.x, g.y0 + offset.y})));
+      const ImVec2 c3 = to_im(view.to_clip(world.apply({g.x1 + offset.x, g.y1 + offset.y})));
+      const ImVec2 c4 = to_im(view.to_clip(world.apply({g.x0 + offset.x, g.y1 + offset.y})));
+      geometry_vertex verts[4] = {
+          {c1.x, c1.y, g.u0, g.v0, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c2.x, c2.y, g.u1, g.v0, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c3.x, c3.y, g.u1, g.v1, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c4.x, c4.y, g.u0, g.v1, emissive, tint.r, tint.g, tint.b, tint.a},
+      };
+      append_geometry_quad(runs, geometry_batch_key{pipeline, {page}, bytes}, verts);
+    }
+  };
+  if (shadow_offset.x != 0.0f || shadow_offset.y != 0.0f)
+    emit(shadow_offset, shadow, uniforms(shadow));
+  emit({0.0f, 0.0f}, color, uniforms(outline));
 }
 
 /// @brief Appends one geometry quad per live particle of @p emitter (owned
@@ -3296,8 +3449,9 @@ std::vector<ImTextureID> build_geometry_textures(wish::imgui_renderer& r, shader
   return textures;
 }
 
-gpu_pipeline_desc lighting_pipeline_desc() {
+gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format = gpu_target_format::RGBA8, int targets = 1) {
   gpu_pipeline_desc desc;
+  desc.target_format = format;
   desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
   desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
 #ifdef GENIE_SDL3_GPU_ENABLED
@@ -3315,7 +3469,35 @@ gpu_pipeline_desc lighting_pipeline_desc() {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, u))},
   };
   desc.vertex_stride = sizeof(fullscreen_vertex);
-  desc.color_target_count = 1;
+  desc.color_target_count = targets; // 2: + the illumination-only `light` output
+  return desc;
+}
+
+/// @brief The post-processing aux pass (aux.vert/frag.glsl): two blended
+///        targets, motion/depth and mask (spec/34 DESIGN 3.5).
+gpu_pipeline_desc aux_pipeline_desc() {
+  gpu_pipeline_desc desc;
+  desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
+  desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
+#ifdef GENIE_SDL3_GPU_ENABLED
+  desc.vertex_shader.bytecode = aux_vert_spv();
+  desc.fragment_shader.bytecode = aux_frag_spv();
+#endif
+#ifdef GENIE_SDL3_GL_ENABLED
+  desc.vertex_shader.glsl_desktop_source = std::string(post_builtin_shaders::kAuxVertSrc);
+  desc.fragment_shader.glsl_desktop_source = std::string(post_builtin_shaders::kAuxFragSrc);
+#endif
+  desc.fragment_shader.sampler_count = 1;
+  desc.fragment_shader.glsl_sampler_names = {"albedo_tex"};
+  desc.vertex_layout = {
+      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(aux_vertex, x))},
+      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(aux_vertex, u))},
+      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(aux_vertex, vx))},
+      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(aux_vertex, mr))},
+  };
+  desc.vertex_stride = sizeof(aux_vertex);
+  desc.color_target_count = 2;
+  desc.blend_enabled = true;
   return desc;
 }
 
@@ -3554,6 +3736,56 @@ void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, cons
 
 #if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
 
+namespace {
+
+/// @brief Plans @p cam's post-processing chain (spec/34_post_processing
+///        DESIGN section 4 step 1): each slot's effect is requested from
+///        @p am (asynchronously; unloaded effects are skipped this frame).
+post::post_plan plan_camera_post(camera_component& cam, asset_manager& am, deferred_capable_renderer& gpu,
+    int scene_w, int scene_h, int view_w, int view_h, bool internal_resolution, bool force_resolve,
+    int32_t solo_slot = -1) {
+  std::vector<post::resolved_slot> slots;
+  int32_t count = cam.effect_count();
+  if (solo_slot >= 0) // the editor's "solo up to here" debug view
+    count = std::min(count, solo_slot + 1);
+  slots.reserve(static_cast<size_t>(count));
+  for (int32_t i = 0; i < count; ++i) {
+    post::resolved_slot slot;
+    slot.state = cam.effect_state(i, nullptr);
+    if (slot.state.enabled && !slot.state.effect.empty()) {
+      asset_ptr a = am.load(slot.state.effect, "PostEffectAsset"_key);
+      if (auto* fx = dynamic_cast<post_effect_asset*>(a.get()))
+        slot.definition = fx->resolved_definition(am);
+      if (slot.definition)
+        slot.state = cam.effect_state(i, slot.definition.get());
+    }
+    slots.push_back(std::move(slot));
+  }
+  post::plan_settings settings;
+  settings.scene_width = scene_w;
+  settings.scene_height = scene_h;
+  settings.viewport_width = view_w;
+  settings.viewport_height = view_h;
+  settings.hdr_requested = cam.hdr();
+  settings.hdr_supported = gpu.supports_target_format(gpu_target_format::RGBA16F);
+  settings.internal_resolution = internal_resolution;
+  settings.force_resolve = force_resolve;
+  settings.tone = cam.tone_mapper();
+  post::post_plan plan = post::plan_post_chain(slots, settings);
+  // Each distinct warning once (a slot waiting for its asset is normal for a
+  // few frames, so only warnings about loaded effects are logged).
+  static std::set<std::string> logged;
+  for (const std::string& warning : plan.warnings) {
+    if (warning.find("not loaded") == std::string::npos && logged.insert(warning).second)
+      log_warning(kLogRendering, "post-processing: " + warning);
+  }
+  if (plan.hdr_fallback && logged.insert("hdr-fallback").second)
+    log_warning(kLogRendering, "post-processing: RGBA16F targets unsupported; HDR falls back to RGBA8");
+  return plan;
+}
+
+} // namespace
+
 void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   auto [width, height] = resolve_viewport_size(node);
 
@@ -3582,13 +3814,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     return;
   }
 
-  // Two G-buffer targets (albedo, normal), no depth attachment
-  // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
-  gpu_target_group gbuffer = gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/2});
-
-  if (gs.event_manager)
-    gs.event_manager->dispatch({"scene_will_render"_key});
-
   vec2 camera_pos = as_vector<vec2>(node["camera_position"_key]);
   float camera_x = camera_pos.x;
   float camera_y = camera_pos.y;
@@ -3598,18 +3823,83 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   const bool game_view = node.get_as<bool>("game_view"_key, false);
   game_camera game_cam;
+  // Render size: the Viewport's, or the active camera's internal resolution
+  // (spec/34_post_processing/DESIGN.md section 3.7).
+  int rw = width;
+  int rh = height;
+  post::post_plan post_plan;
   if (game_view) {
     game_cam = resolve_game_camera(*sc, float(width), float(height));
+    if (game_cam.found && game_cam.component) {
+      const vec2 internal = game_cam.component->internal_resolution();
+      const bool has_internal = internal.x >= 1.0f && internal.y >= 1.0f;
+      if (has_internal) {
+        rw = static_cast<int>(internal.x);
+        rh = static_cast<int>(internal.y);
+        game_cam = resolve_game_camera(*sc, float(rw), float(rh));
+      }
+      // A tinted camera with a layer drawn after post-processing runs a
+      // resolve-only chain so that layer is never tinted (DESIGN 3.9).
+      bool has_overlay_layer = false;
+      sc->for_each_layer_ordered([&](key_t, layer& l) {
+        if (l.visible() && l.after_post_processing())
+          has_overlay_layer = true;
+      });
+      const ImVec4 t = game_cam.tint;
+      const bool tinted = t.x != 1.0f || t.y != 1.0f || t.z != 1.0f;
+      if (gs.asset_manager && game_cam.component)
+        post_plan = plan_camera_post(*game_cam.component, *gs.asset_manager, *gpu, rw, rh, width, height, has_internal,
+            has_overlay_layer && tinted, gs.editor_manager ? gs.editor_manager->post_solo_slot() : -1);
+    }
     if (game_cam.found) {
       camera_x = game_cam.position.x;
       camera_y = game_cam.position.y;
       camera_zoom = game_cam.zoom;
     }
+  } else if (gs.editor_manager && gs.editor_manager->post_preview() &&
+             gs.editor_manager->current_debug_view() == viewport_debug_view::normal) {
+    // Scene view preview (DESIGN 5.6): the active camera's chain over the
+    // editor's own view, at the Viewport's size (no internal resolution).
+    game_camera preview = resolve_game_camera(*sc, float(width), float(height));
+    if (preview.found && preview.component && gs.asset_manager) {
+      post_plan = plan_camera_post(*preview.component, *gs.asset_manager, *gpu, width, height, width, height, false,
+          false, gs.editor_manager->post_solo_slot());
+      game_cam.component = preview.component;
+      game_cam.object_id = preview.object_id;
+      game_cam.exposure = preview.exposure;
+      game_cam.filter_gamma = preview.filter_gamma;
+      game_cam.tint = preview.tint;
+      game_cam.clears = preview.clears;
+      game_cam.background = preview.background;
+    }
   }
+  if (!post_plan.runs) {
+    rw = width;
+    rh = height;
+  }
+  // The chain state of this (Viewport, camera) pair. A Viewport node lives as
+  // long as its window, so its address keys it; render_scene_offscreen()
+  // builds a transient node per call, so an offscreen render is keyed by
+  // scene and size instead.
+  const uint64_t node_key = g_offscreen
+      ? static_cast<uint64_t>(std::hash<std::string>{}(scene_name)) * 31u + static_cast<uint64_t>(width)
+      : static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&node));
+  const uint64_t post_state_key = (node_key * 1099511628211ull) ^ game_cam.object_id;
+  const uint64_t post_generation = game_cam.component ? game_cam.component->history_generation() : 0;
+
+  // Two G-buffer targets (albedo, normal), no depth attachment
+  // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
+  gpu_target_group gbuffer = gpu->begin_gpu_pass(gpu_pass_desc{rw, rh, /*color_count=*/2});
+
+  if (gs.event_manager)
+    gs.event_manager->dispatch({"scene_will_render"_key});
 
   // The viewport's base view (reference plane); each layer draws with its
   // own layer_view() of it (spec/25_camera_parallax/DESIGN.md section 5).
-  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(width), float(height)}, {}};
+  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(rw), float(rh)}, {}};
+  // The same view at the Viewport's on-screen size (overlays, picking).
+  const view_2d display_view{
+      {camera_x, camera_y}, camera_zoom * float(height) / float(rh), {float(width), float(height)}, {}};
 
   // World -> screen pixels (view_2d::to_screen()) -> clip space (NDC in [-1,1]), screen Y mapped straight
   // through: NDC y = -1 is the screen's top row. Each backend's vertex
@@ -3632,8 +3922,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.camera_x = camera_x;
   uniforms.camera_y = camera_y;
   uniforms.camera_zoom = camera_zoom;
-  uniforms.viewport_width = float(width);
-  uniforms.viewport_height = float(height);
+  uniforms.viewport_width = float(rw);
+  uniforms.viewport_height = float(rh);
   uniforms.light_count = 0;
   const viewport_debug_view debug_view = (gs.editor_manager && !game_view) ? gs.editor_manager->current_debug_view()
                                                                          : viewport_debug_view::normal;
@@ -3710,8 +4000,39 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // draw_gpu() in order after the walk below.
   std::vector<geometry_run> runs;
 
+  // Aux data for the chain's motion/depth/mask inputs (spec/34 DESIGN 3.5).
+  aux_recorder aux;
+  post_motion_history* aux_hist = nullptr;
+  std::unordered_map<uint64_t, transform2d> aux_transforms_now;
+  view_2d aux_base_prev = base_view;
+  vec2 aux_range{0.5f, 4.0f};
+  if (post_plan.runs && post_plan.needs_aux) {
+    aux.track_motion = post_plan.needs_motion;
+    aux_hist = &post_motion_history_of(*gpu, post_state_key);
+    if (aux_hist->generation != post_generation) {
+      *aux_hist = post_motion_history{};
+      aux_hist->generation = post_generation;
+    }
+    aux.has_prev = aux_hist->has_prev;
+    if (aux_hist->has_prev)
+      aux_base_prev = aux_hist->base_prev;
+    if (game_cam.component)
+      aux_range = game_cam.component->distance_range();
+    g_aux = &aux;
+  }
+  struct aux_guard {
+    ~aux_guard() { g_aux = nullptr; }
+  } aux_guard_instance;
+
 
   asset_manager* am = gs.asset_manager.get();
+
+  // Layers drawn after post-processing (DESIGN 3.9) go to their own runs,
+  // drawn into their own G-buffer after the main lighting pass; with no
+  // chain they draw in place like any layer.
+  std::vector<geometry_run>& main_runs = runs;
+  std::vector<geometry_run> overlay_runs;
+  const bool split_overlay = post_plan.runs;
 
   // Animation/particle/video are ticked once per frame per loaded scene by
   // update_session() (see that function's doc comment), not here.
@@ -3719,9 +4040,29 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible() || !am)
       return;
+    const bool overlay_layer = split_overlay && lyr.after_post_processing();
+    std::vector<geometry_run>& runs = overlay_layer ? overlay_runs : main_runs;
+    // Overlay layers are not in the aux targets (DESIGN 3.9).
+    struct aux_suspend {
+      aux_recorder* saved;
+      bool active;
+      ~aux_suspend() {
+        if (active)
+          g_aux = saved;
+      }
+    } suspend{g_aux, overlay_layer};
+    if (overlay_layer)
+      g_aux = nullptr;
 
     const view_2d lv = layer_view(base_view, lyr);
     auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
+    if (g_aux) {
+      aux.lv = lv;
+      aux.lv_prev = layer_view(aux_base_prev, lyr);
+      const float distance = lyr.screen_space() ? 1.0f : lyr.camera_distance();
+      const float span = std::max(aux_range.y - aux_range.x, 1e-4f);
+      aux.depth = std::clamp((distance - aux_range.x) / span, 0.0f, 1.0f);
+    }
 
     // Every layer draws in sort_cells() order, the only thing that decides
     // overlap; emitters join as kEmitterCell cells so their particles are
@@ -3733,10 +4074,29 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     expand_tilemap_cells(lyr, cells, lv.visible_rect(), tile_vis);
     if (gs.particle_manager)
       add_emitter_cells(lyr, cells);
+    add_text_cells(lyr, lv.visible_rect(), cells);
     sort_cells(lyr, cells);
     const double tile_time = current_time_seconds();
     for (const mesh_cell_ref& cell : cells) {
       object* obj = cell.obj;
+      if (g_aux) {
+        // The object's motion since last frame and its mask channels.
+        const transform2d now = obj->world_transform();
+        const uint64_t id = static_cast<uint64_t>(obj->id());
+        auto prev = aux_hist->transforms.find(id);
+        aux.object_moved = prev != aux_hist->transforms.end();
+        if (aux.object_moved)
+          aux.now_to_prev = transform2d::compose(prev->second, inverse_of(now));
+        aux_transforms_now[id] = now;
+        aux.mask = color3{0.0f, 0.0f, 0.0f};
+        const char* mask_owner = cell.cell_index == kEmitterCell ? "ParticleEmitterComponent" : "MeshComponent";
+        if (component* owner = obj->find_component(bison::key_t{mask_owner})) {
+          if (auto* f = owner->findField("post_mask"_key))
+            aux.mask = static_cast<color3>(color3_field_view(const_cast<field&>(*f)));
+        }
+        if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell)
+          aux.mask = color3{0.0f, 0.0f, 0.0f};
+      }
       if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
         if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key))) {
           auto tiles = cell.cell_index == kTilemapCell
@@ -3744,6 +4104,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
               : tile_at(*map, {cell.tile_x, cell.tile_y}, tile_time);
           append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs);
         }
+        continue;
+      }
+      if (cell.cell_index == kTextCell) {
+        if (auto* text = dynamic_cast<text_component*>(obj->find_component("TextComponent"_key)))
+          append_text_quads(*gpu, s, *am, *obj, *text, lv, runs);
         continue;
       }
       if (cell.cell_index == kEmitterCell) {
@@ -3816,7 +4181,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         pipeline = gpu->create_gpu_pipeline(material_geometry_pipeline_desc(shader));
         textures = build_geometry_textures(r, *shader, *mat, s, albedo_tex, normal_tex, white_tex);
         uniform_bytes =
-            pack_geometry_uniforms(*shader, *mat, camera_x, camera_y, float(width), float(height), primary_light);
+            pack_geometry_uniforms(*shader, *mat, camera_x, camera_y, float(rw), float(rh), primary_light);
       }
 
       rect local = mesh->local_cell_rect(cell.cell_index);
@@ -3870,10 +4235,37 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   gpu->end_gpu_pass();
 
-  gpu_target_group lit_targets =
-      gpu->begin_gpu_pass(gpu_pass_desc{width, height, /*color_count=*/1});
+  // Aux pass: the same runs, with motion/depth/mask (spec/34 DESIGN 3.5).
+  gpu_target_group aux_targets = nullptr;
+  if (g_aux) {
+    g_aux = nullptr;
+    aux_hist->transforms = std::move(aux_transforms_now);
+    aux_hist->base_prev = base_view;
+    aux_hist->has_prev = true;
+    gpu_pass_desc aux_desc{rw, rh, /*color_count=*/2};
+    aux_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetAux);
+    aux_targets = gpu->begin_gpu_pass(aux_desc);
+    gpu_pipeline_id aux_pipeline = gpu->create_gpu_pipeline(aux_pipeline_desc());
+    for (size_t ri = 0; ri < runs.size() && ri < aux.runs.size(); ++ri) {
+      const std::vector<aux_vertex>& verts = aux.runs[ri];
+      if (verts.empty() || runs[ri].key.textures.empty())
+        continue;
+      gpu->draw_gpu(aux_pipeline, verts.data(), static_cast<int>(verts.size()), runs[ri].indices.data(),
+          static_cast<int>(runs[ri].indices.size()), {runs[ri].key.textures[0]});
+    }
+    gpu->end_gpu_pass();
+  }
 
-  gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc());
+  const gpu_target_format lit_format = post_plan.runs ? post_plan.scene_format : gpu_target_format::RGBA8;
+  const int lit_count = post_plan.runs && post_plan.needs_light ? 2 : 1;
+  gpu_pass_desc lit_desc{rw, rh, lit_count, lit_format};
+  // With a chain the lit target is the state's own: a 2-target shape-keyed
+  // group would be the G-buffer's.
+  if (post_plan.runs)
+    lit_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetLit);
+  gpu_target_group lit_targets = gpu->begin_gpu_pass(lit_desc);
+
+  gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc(lit_format, lit_count));
   ImTextureID albedo_g = gpu->gpu_target_texture(gbuffer, 0);
   ImTextureID normal_g = gpu->gpu_target_texture(gbuffer, 1);
 
@@ -3892,10 +4284,96 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_rendered"_key});
 
-  // Offscreen capture (render_scene_offscreen()): read the lit target back and
-  // skip the window composite and every overlay.
+  // Layers drawn after post-processing: their own G-buffer and lighting
+  // pass, laid over the chain's result by its present pass (DESIGN 3.9).
+  ImTextureID overlay_lit{};
+  if (post_plan.runs && !overlay_runs.empty()) {
+    gpu_pass_desc overlay_desc{rw, rh, /*color_count=*/2};
+    overlay_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetOverlayGbuffer);
+    gpu_target_group overlay_gbuffer = gpu->begin_gpu_pass(overlay_desc);
+    for (const geometry_run& run : overlay_runs) {
+      gpu->draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
+          static_cast<int>(run.indices.size()), run.key.textures,
+          run.key.uniform_bytes.empty() ? nullptr : run.key.uniform_bytes.data(), run.key.uniform_bytes.size());
+    }
+    gpu->end_gpu_pass();
+    gpu_pass_desc overlay_lit_desc{rw, rh, /*color_count=*/1};
+    overlay_lit_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetOverlayLit);
+    gpu_target_group overlay_lit_group = gpu->begin_gpu_pass(overlay_lit_desc);
+    gpu->draw_gpu(gpu->create_gpu_pipeline(lighting_pipeline_desc()), kFullscreenVerts, 4, kFullscreenIndices, 6,
+        {gpu->gpu_target_texture(overlay_gbuffer, 0), gpu->gpu_target_texture(overlay_gbuffer, 1)}, &uniforms,
+        sizeof(uniforms));
+    gpu->end_gpu_pass();
+    overlay_lit = gpu->gpu_target_texture(overlay_lit_group, 0);
+  }
+
+  // Post-processing chain (spec/34_post_processing/DESIGN.md section 4).
+  gpu_target_group final_group = lit_targets;
+  ImTextureID post_tex{};
+  if (post_plan.runs) {
+    post_frame_inputs in;
+    in.overlay_lit = overlay_lit;
+    in.lit = gpu->gpu_target_texture(lit_targets, 0);
+    in.albedo = gpu->gpu_target_texture(gbuffer, 0);
+    in.normal = gpu->gpu_target_texture(gbuffer, 1);
+    if (lit_count == 2)
+      in.light = gpu->gpu_target_texture(lit_targets, 1);
+    if (aux_targets) {
+      in.aux_motion = gpu->gpu_target_texture(aux_targets, 0);
+      in.aux_mask = gpu->gpu_target_texture(aux_targets, 1);
+    }
+    in.clears = game_cam.clears;
+    in.background = {game_cam.background.x, game_cam.background.y, game_cam.background.z, game_cam.background.w};
+    in.exposure = game_cam.exposure;
+    in.tint = {game_cam.filter_gamma.x, game_cam.filter_gamma.y, game_cam.filter_gamma.z};
+    in.tone = game_cam.component ? game_cam.component->tone_mapper() : post::tonemapper::None;
+    in.viewport_width = width;
+    in.viewport_height = height;
+    in.upscale_nearest = game_cam.component ? game_cam.component->upscale_nearest() : true;
+    const float ortho = game_cam.component ? game_cam.component->orthographic_size() : 360.0f;
+    in.camera = {camera_x, camera_y, camera_zoom, ortho};
+    if (game_cam.component) {
+      const vec2 range = game_cam.component->distance_range();
+      in.distance_range = {range.x, range.y};
+    }
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const ImVec2 mouse = ImGui::GetMousePos();
+    if (ImGui::IsMousePosValid()) {
+      const float u = (mouse.x - origin.x) / float(width);
+      const float v = (mouse.y - origin.y) / float(height);
+      const float buttons = (ImGui::IsMouseDown(0) ? 1.0f : 0.0f) + (ImGui::IsMouseDown(1) ? 2.0f : 0.0f) +
+          (ImGui::IsMouseDown(2) ? 4.0f : 0.0f);
+      const bool inside = u >= 0.0f && v >= 0.0f && u <= 1.0f && v <= 1.0f;
+      in.pointer = {u, v, buttons, inside ? 1.0f : 0.0f};
+    }
+    for (int32_t li = 0; li < uniforms.light_count; ++li) {
+      const gpu_light_uniform& l = uniforms.lights[li];
+      in.lights.push_back({(l.pos_x - camera_x) * camera_zoom / float(rw) + 0.5f,
+          (l.pos_y - camera_y) * camera_zoom / float(rh) + 0.5f, l.range * camera_zoom / float(rh),
+          static_cast<float>(l.light_type), l.color_r * l.intensity, l.color_g * l.intensity,
+          l.color_b * l.intensity, 0.0f});
+    }
+    in.time_seconds = current_time_seconds();
+    in.frame_index = gpu->frames_presented();
+    auto resolve_post_texture = [&](const std::string& path) -> ImTextureID {
+      auto full = is_builtin_path(path)
+          ? resolve_builtin_path(path, s.resource_dir)
+          : wish::file_service::resolve_or_fetch(
+                path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, image_extensions());
+      return full.empty() ? ImTextureID{} : r.get_or_load_texture(full.string(), s.resource_dir, &s.embedded_crc32s);
+    };
+    post_frame_result post = run_post_chain(*gpu, post_state_key, post_generation, post_plan, in, resolve_post_texture);
+    release_idle_post_states(*gpu, in.frame_index);
+    final_group = post.group;
+    post_tex = post.texture;
+    if (gs.event_manager)
+      gs.event_manager->dispatch({"post_processed"_key});
+  }
+
+  // Offscreen capture (render_scene_offscreen()): read the final image back
+  // and skip the window composite and every overlay.
   if (g_offscreen) {
-    g_offscreen->done = gpu->read_gpu_target(lit_targets, 0, *g_offscreen->rgba);
+    g_offscreen->done = gpu->read_gpu_target(final_group, 0, *g_offscreen->rgba);
     return;
   }
 
@@ -3911,6 +4389,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     composite_tex = gpu->gpu_target_texture(gbuffer, 0);
   float gamma = node.get_as<float>("gamma"_key, 1.0f);
   ImVec4 tint_col = game_cam.found ? game_cam.tint : ImVec4(gamma, gamma, gamma, 1.0f);
+  if (post_plan.runs) {
+    // The chain's resolve applied the camera's tint (spec/34 DESIGN 3.4).
+    composite_tex = post_tex;
+    tint_col = ImVec4(1, 1, 1, 1);
+  }
   // Every backend's passes leave the screen's top row at v=0 (see to_clip()
   // above), the same top-to-bottom order ImGui's Image expects -- no UV flip
   // needed here.
@@ -3919,7 +4402,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // Grid + wireframe overlays, drawn on the window draw list right after
   // the composite (see their own doc comments).
-  const view_2d screen_view = on_item(base_view);
+  const view_2d screen_view = on_item(display_view);
   if (!game_view && gs.editor_manager) {
     // Publish what the Scene view shows so an agent can resolve "here"
     // (spec/32_sketch_layer DESIGN 8, get_selection).
@@ -3952,7 +4435,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // update_session(), not here: this draw walk always reflects whatever
   // state the most recent update_session() call left the scene in.
 
-  render_text_overlay(r, s, screen_view, *sc);
   if (!game_view && gs.editor_manager && gs.editor_manager->show_sketch())
     render_sketch_overlay(*sc, screen_view, gs.editor_manager->sketch_inactive_alpha());
   publish_pointer_events(node, s, screen_view, *sc);

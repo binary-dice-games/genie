@@ -22,6 +22,7 @@
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
@@ -322,7 +323,14 @@ std::shared_ptr<wish::ui_element> make_deferred_viewport(
 // TextComponent object referencing a FontAsset, saved/reloaded as
 // "TextScene". Used by the text overlay test below.
 void build_text_test_scene(genie::context& gs) {
-  gs.asset_manager->load("fonts/test.ttf", "FontAsset"_key);
+  // A real TTF: text is rasterized by genie's own glyph atlas
+  // (spec/34_post_processing section 3.8).
+  std::filesystem::create_directories(gs.resource_dir / "fonts");
+  std::filesystem::copy_file(GENIE_TEST_FONT, gs.resource_dir / "fonts" / "test.ttf",
+      std::filesystem::copy_options::overwrite_existing);
+  auto font = gs.asset_manager->load("fonts/test.ttf", "FontAsset"_key);
+  for (int i = 0; i < 400 && font->state().id == "loading"_key.id; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
 
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
 
@@ -855,6 +863,10 @@ TEST(DeferredCapableRendererFilter, SetAndResetTextureFilter) {
     void update_dynamic_texture(genie::gpu_dynamic_texture, const uint8_t*) override {}
     ImTextureID dynamic_texture_handle(genie::gpu_dynamic_texture) override { return ImTextureID{}; }
     void destroy_dynamic_texture(genie::gpu_dynamic_texture) override {}
+    void release_gpu_targets(uint64_t) override {}
+
+   protected:
+    bool backend_supports_target_format(genie::gpu_target_format) const override { return true; }
   } r;
   EXPECT_EQ(r.filter_of(ImTextureID{7}), genie::texture_filter::Linear);
   r.set_texture_filter(ImTextureID{7}, genie::texture_filter::Nearest);
@@ -1112,7 +1124,7 @@ TEST_F(RenderViewportDeferredTest, LegacyRenderModeFieldIsIgnored) {
 
 // ── Text overlay ────────────────────────────────────────────────────────────
 
-TEST_F(RenderViewportDeferredTest, TextOverlayRendersInDeferred) {
+TEST_F(RenderViewportDeferredTest, TextRendersAsGeometryInTheGbuffer) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -1120,16 +1132,20 @@ TEST_F(RenderViewportDeferredTest, TextOverlayRendersInDeferred) {
 
   mock_deferred_renderer renderer;
 
-  // The composite (ImGui::ImageWithBg()) adds one quad (4 vertices) on its
-  // own; strictly more proves the text glyphs drew too.
-  int vtx_before = 0, vtx_after = 0;
+  // Glyph quads in the geometry pass, drawn with the font shader (one
+  // sampler: the glyph page) -- not an ImGui overlay.
   auto vp = make_text_viewport();
-  in_frame([&] {
-    vtx_before = ImGui::GetWindowDrawList()->VtxBuffer.Size;
-    genie::render_viewport(renderer, *vp, *gs);
-    vtx_after = ImGui::GetWindowDrawList()->VtxBuffer.Size;
-  });
-  EXPECT_GT(vtx_after - vtx_before, 4);
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  // "Hello" wraps in the 40x20 box: the line that leaves it is dropped.
+  EXPECT_GT(renderer.text_vertex_count(), 0);
+  EXPECT_EQ(renderer.text_vertex_count() % 4, 0);
+  for (const auto& d : renderer.draws) {
+    const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(d.pipeline);
+    if (desc && desc->fragment_shader.glsl_uniform_block == "TextUniforms") {
+      EXPECT_EQ(d.textures.size(), 1u);
+      EXPECT_EQ(desc->color_target_count, 2); // the G-buffer contract
+    }
+  }
 
   sa.stop();
 }
@@ -1440,5 +1456,96 @@ TEST_F(RenderViewportDeferredTest, ThumbnailGeneratorSkipsAnUnloadableFileAndKee
   }
   EXPECT_TRUE(std::filesystem::exists(sidecar));
   EXPECT_FALSE(std::filesystem::exists(gs->resource_dir / "missing.scene.thumbnail.png"));
+  sa.stop();
+}
+
+// ── Post-processing pass counts (spec/34_post_processing PLAN steps 5-6) ─────
+
+namespace {
+
+/// @brief Writes a one-pass effect manifest reading @p inputs (fake shader
+///        files: the mock renderer never compiles them).
+std::string write_post_effect(const genie::context& gs, const std::string& name, const std::string& inputs) {
+  const auto dir = gs.resource_dir / "postfx";
+  std::filesystem::create_directories(dir);
+  std::ofstream(dir / (name + ".frag.spv")) << "SPIRV";
+  std::ofstream(dir / (name + ".frag.glsl")) << "#version 330 core\n";
+  std::ofstream(dir / (name + ".postfx.json"))
+      << R"({"prelude_version": 1, "stage": "Final", "passes": [{"name": "main", "inputs": [)" << inputs
+      << R"(], "fragment_spv": ")" << name << R"(.frag.spv", "fragment_glsl": ")" << name << R"(.frag.glsl"}]})";
+  const std::string path = "postfx/" + name + ".postfx.json";
+  auto a = gs.asset_manager->load(path, "PostEffectAsset"_key);
+  for (int i = 0; i < 400 && a->state().id == "loading"_key.id; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  return path;
+}
+
+/// @brief "Cam" scene: one camera; returns it.
+genie::camera_component* make_camera_scene(genie::context& gs) {
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  obj->set_component("PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(
+          dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  auto cam = dynamic::instantiate<genie::camera_component>("genie"_key, "CameraComponent"_key);
+  obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Camera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("cam.bin", gs.resource_dir);
+  auto loaded = gs.scene_manager->load("cam.bin", "Cam"_key);
+  genie::camera_component* found = nullptr;
+  loaded->for_each_component<genie::camera_component>(
+      "CameraComponent"_key, [&](genie::layer&, genie::object&, genie::camera_component& c) { found = &c; });
+  return found;
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, PostProcessingCostsPassesOnlyForWhatIsUsed) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  genie::camera_component* cam = make_camera_scene(*gs);
+  ASSERT_NE(cam, nullptr);
+  const std::string plain = write_post_effect(*gs, "plain", R"("source")");
+  const std::string depth = write_post_effect(*gs, "uses_depth", R"("depth", "source")");
+  const std::string light = write_post_effect(*gs, "uses_light", R"("light", "source")");
+
+  auto render = [&] {
+    mock_deferred_renderer renderer;
+    std::vector<uint8_t> rgba;
+    genie::offscreen_view view;
+    view.use_scene_camera = true;
+    in_frame([&] { genie::render_scene_offscreen(renderer, *gs, "Cam", 32, view, rgba); });
+    return renderer.pass_descs;
+  };
+
+  // No slots: exactly the geometry and lighting passes (DESIGN goal 3).
+  auto passes = render();
+  ASSERT_EQ(passes.size(), 2u);
+  EXPECT_EQ(passes[1].target_id, 0u);
+
+  // One effect without optional inputs: + compose, resolve, effect.
+  cam->add_effect(plain);
+  passes = render();
+  ASSERT_EQ(passes.size(), 5u);
+  EXPECT_EQ(passes[1].color_count, 1);  // no light output
+  EXPECT_NE(passes[1].target_id, 0u);   // the chain's own lit target
+
+  // depth: + the aux pass (2 targets) right after the geometry pass.
+  cam->set_effect_enabled(0, false);
+  cam->add_effect(depth);
+  passes = render();
+  ASSERT_EQ(passes.size(), 6u);
+  EXPECT_EQ(passes[1].color_count, 2);
+  EXPECT_NE(passes[1].target_id, 0u);
+
+  // light: the lighting pass gets a second target, no extra pass.
+  cam->set_effect_enabled(1, false);
+  cam->add_effect(light);
+  passes = render();
+  ASSERT_EQ(passes.size(), 5u);
+  EXPECT_EQ(passes[1].color_count, 2);
   sa.stop();
 }

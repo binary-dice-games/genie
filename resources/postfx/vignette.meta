@@ -1,0 +1,58 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "vignette.post.glsl"
+    }
+  ],
+  "display_name": "Vignette",
+  "category": "Camera",
+  "stage": "Final",
+  "description": "Darkens (or colours) the image toward its edges.",
+  "params": [
+    {
+      "name": "color",
+      "component_count": 3,
+      "default_value": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "kind": "Color"
+    },
+    {
+      "name": "intensity",
+      "component_count": 1,
+      "default_value": [
+        0.45
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "roundness",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "smoothness",
+      "component_count": 1,
+      "default_value": [
+        0.45
+      ],
+      "min": 0.01,
+      "max": 0.75
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

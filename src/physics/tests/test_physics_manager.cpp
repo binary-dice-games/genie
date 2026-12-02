@@ -158,7 +158,8 @@ TEST_F(PhysicsManagerTest, ColliderOffsetShiftsTheShapeRelativeToTheObjectOrigin
   // with the origin 2 units below the centre: origin y = 0 - 0.5 + 2 = 1.5.
   auto box = make_object_with_pose("Box", 0.0f, -4.0f);
   auto rb = add_rigidbody(*box, "Dynamic"_key);
-  genie::vec2_field_view((*rb)["offset"_key]) = genie::vec2{0.0f, -2.0f};
+  genie::vec2_field_view offset((*rb)["offset"_key]);
+  offset = genie::vec2{0.0f, -2.0f};
   lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
 
   for (int i = 0; i < 300; ++i)

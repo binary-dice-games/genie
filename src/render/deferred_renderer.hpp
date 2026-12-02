@@ -37,6 +37,27 @@ using gpu_pipeline_id = void*;
 ///        that.
 using gpu_dynamic_texture = void*;
 
+/// @brief How a texture is sampled: bilinear (`Linear`, the default) or
+///        point-sampled (`Nearest`, for pixel art).
+enum class texture_filter : uint8_t { Linear, Nearest };
+
+/// @brief How texture coordinates outside [0, 1] are resolved.
+enum class texture_wrap : uint8_t { Clamp, Repeat };
+
+/// @brief Pixel format of a render target (`gpu_pass_desc::format`) and of
+///        the colour targets a pipeline draws into
+///        (`gpu_pipeline_desc::target_format`). `RGBA16F` is the HDR format
+///        of the post-processing chain (spec/34_post_processing/DESIGN.md
+///        section 3.4); check `supports_target_format()` before using it.
+enum class gpu_target_format : uint8_t { RGBA8, RGBA16F };
+
+/// @brief Sampler state for one fragment-shader texture binding
+///        (`gpu_shader_desc::samplers`).
+struct gpu_sampler_state {
+  texture_filter filter = texture_filter::Linear;
+  texture_wrap wrap = texture_wrap::Clamp;
+};
+
 /// @brief One vertex attribute's shape within a `gpu_pipeline_desc`'s vertex
 ///        layout.
 struct gpu_vertex_attr {
@@ -61,6 +82,16 @@ struct gpu_shader_desc {
   std::string entry_point = "main";
   uint32_t sampler_count = 0;        ///< Bound textures this stage reads.
   uint32_t uniform_buffer_size = 0;  ///< Bytes; 0 if this stage has no uniform buffer.
+  /// Per-binding sampler state (fragment stage). Binding `i` uses
+  /// `samplers[i]` when present; bindings beyond the vector keep the default:
+  /// the texture's registered `filter_of()` and clamp-to-edge.
+  std::vector<gpu_sampler_state> samplers;
+  /// `sdl3_gl_renderer` only: the sampler uniform names in binding order.
+  /// Empty means the built-in G-buffer names (`uAlbedo`, `uNormal`).
+  std::vector<std::string> glsl_sampler_names;
+  /// `sdl3_gl_renderer` only: the uniform block bound to the uniform
+  /// buffer. Empty means the lighting pass's `LightingUniforms`.
+  std::string glsl_uniform_block;
 };
 
 /// @brief Describes a graphics pipeline to compile (or fetch from cache) via
@@ -79,6 +110,9 @@ struct gpu_pipeline_desc {
   /// There is no depth test or depth attachment at all: overlap is decided
   /// by draw order (spec/28_unified_deferred_rendering/DESIGN.md 3.3).
   bool blend_enabled = false;
+  /// Format of every colour target this pipeline draws into; must match
+  /// the `gpu_pass_desc::format` of the passes it is used in.
+  gpu_target_format target_format = gpu_target_format::RGBA8;
 };
 
 /// @brief Describes the render targets a `begin_gpu_pass()` call should
@@ -88,6 +122,14 @@ struct gpu_pass_desc {
   int width = 0;
   int height = 0;
   int color_count = 1;
+  /// Colour target format (all targets of the group).
+  gpu_target_format format = gpu_target_format::RGBA8;
+  /// 0: the group is cached by shape (size, count, format) and shared by
+  /// every pass of that shape. Non-zero: a persistent group owned by this
+  /// id alone, kept across frames (history, feedback, chain intermediates;
+  /// spec/34_post_processing/DESIGN.md section 5.5), recreated only when its
+  /// shape changes, freed by `release_gpu_targets()`.
+  uint64_t target_id = 0;
 };
 
 /**
@@ -112,13 +154,16 @@ struct gpu_pass_desc {
  * interface -- and the `sdl3_gpu_renderer` backend implementing it -- can
  * live entirely in genie's own tree.
  */
-/// @brief How a texture is sampled: bilinear (`Linear`, the default) or
-///        point-sampled (`Nearest`, for pixel art).
-enum class texture_filter : uint8_t { Linear, Nearest };
+class deferred_capable_renderer;
+
+/// @brief Drops the post-processing chain states that hold @p gpu's target
+///        handles (`src/imgui/post_processing.cpp`); called when a renderer
+///        is destroyed so a later renderer never sees stale handles.
+void forget_post_states(const deferred_capable_renderer* gpu);
 
 class deferred_capable_renderer {
  public:
-  virtual ~deferred_capable_renderer() = default;
+  virtual ~deferred_capable_renderer() { forget_post_states(this); }
 
   /// @brief Creates/binds @p desc's render targets, returning an opaque
   ///        handle for use with `draw_gpu()`/`gpu_target_texture()`/
@@ -134,6 +179,10 @@ class deferred_capable_renderer {
   ///        for @p desc -- callers may call this once per frame without
   ///        worrying about recompilation cost; the backend owns the cache,
   ///        mirroring `get_or_load_texture()`'s cache-by-key idiom.
+  ///        A pipeline that fails to compile is null (`sdl3_gpu_renderer`)
+  ///        or throws `std::runtime_error` with the compiler log
+  ///        (`sdl3_gl_renderer`); callers that accept user shaders handle
+  ///        both (spec/34_post_processing/DESIGN.md goal 5).
   virtual gpu_pipeline_id create_gpu_pipeline(const gpu_pipeline_desc& desc) = 0;
 
   /// @brief Uploads @p vertex_data (raw bytes, @p vertex_count vertices of
@@ -155,6 +204,26 @@ class deferred_capable_renderer {
   ///        G-buffer) or the final `ImGui::Image()`-style composite never
   ///        needs a second texture-id type.
   virtual ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) = 0;
+
+  /// @brief Frees the persistent target group created for
+  ///        `gpu_pass_desc::target_id` @p target_id. No-op for an unknown
+  ///        id. Must not be called while that group's pass is open.
+  virtual void release_gpu_targets(uint64_t target_id) = 0;
+
+  /**
+   * @brief Whether render targets of @p format can be created and sampled.
+   *        `RGBA8` is always supported; `RGBA16F` needs float colour
+   *        targets (GLES 3.0: `EXT_color_buffer_float`). Also `false` after
+   *        `force_rgba8_targets(true)` (tests of the HDR fallback).
+   */
+  bool supports_target_format(gpu_target_format format) const {
+    if (format == gpu_target_format::RGBA8)
+      return true;
+    return !force_rgba8_ && backend_supports_target_format(format);
+  }
+
+  /// @brief Test hook: report only `RGBA8` as supported.
+  void force_rgba8_targets(bool force) { force_rgba8_ = force; }
 
   /**
    * @brief Reads color attachment @p color_index of a prior `begin_gpu_pass()`
@@ -259,12 +328,16 @@ class deferred_capable_renderer {
   uint64_t frames_presented() const { return frames_presented_.load(std::memory_order_acquire); }
 
  protected:
+  /// @brief Backend capability behind `supports_target_format()`.
+  virtual bool backend_supports_target_format(gpu_target_format format) const = 0;
+
   /// @brief Backends call this once per `end_frame()`.
   void count_presented_frame() { frames_presented_.fetch_add(1, std::memory_order_acq_rel); }
 
  private:
   std::atomic<bool> close_requested_{false};
   std::atomic<uint64_t> frames_presented_{0};
+  bool force_rgba8_ = false;
   std::unordered_set<ImTextureID> nearest_textures_;
 };
 

@@ -364,3 +364,86 @@ TEST_F(Sdl3GlAutomationTest, InjectTextIsDrainedByBeginFrameWithoutThrowing) {
 }
 
 #endif // WISH_AUTOMATION_ENABLED
+
+// ── Post-processing primitives (spec/34_post_processing step 1) ────────────
+
+#include "src/render/tests/persistent_target_tests.hpp"
+
+namespace {
+
+genie::gpu_pipeline_desc gl_test_pipeline(
+    genie::test::test_pipeline kind, genie::gpu_target_format format, std::vector<genie::gpu_sampler_state> samplers) {
+  genie::gpu_pipeline_desc desc;
+  desc.vertex_shader.glsl_desktop_source = R"GLSL(#version 330 core
+layout(location = 0) in vec2 in_position;
+layout(location = 1) in vec2 in_uv;
+out vec2 v_uv;
+void main() { v_uv = in_uv; gl_Position = vec4(in_position, 0.0, 1.0); }
+)GLSL";
+  if (kind == genie::test::test_pipeline::color) {
+    desc.fragment_shader.glsl_desktop_source = R"GLSL(#version 330 core
+in vec2 v_uv;
+layout(location = 0) out vec4 out_color;
+layout(std140) uniform TestUniforms { vec4 color; vec4 params; };
+void main() { out_color = color; }
+)GLSL";
+  } else {
+    desc.fragment_shader.glsl_desktop_source = R"GLSL(#version 330 core
+in vec2 v_uv;
+layout(location = 0) out vec4 out_color;
+uniform sampler2D source_tex;
+layout(std140) uniform TestUniforms { vec4 color; vec4 params; };
+void main() { out_color = texture(source_tex, v_uv + params.xy) * params.z; }
+)GLSL";
+    desc.fragment_shader.sampler_count = 1;
+    desc.fragment_shader.glsl_sampler_names = {"source_tex"};
+  }
+  desc.fragment_shader.glsl_uniform_block = "TestUniforms";
+  desc.fragment_shader.uniform_buffer_size = sizeof(genie::test::test_uniforms);
+  desc.fragment_shader.samplers = std::move(samplers);
+  desc.vertex_layout = {{genie::gpu_vertex_attr::format::float2, 0}, {genie::gpu_vertex_attr::format::float2, 8}};
+  desc.vertex_stride = 4 * sizeof(float);
+  desc.color_target_count = 1;
+  desc.target_format = format;
+  return desc;
+}
+
+class Sdl3GlPostPrimitivesTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    try {
+      renderer_.setup();
+    } catch (const std::exception& e) {
+      GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+    }
+    ready_ = true;
+    renderer_.begin_frame();
+  }
+  void TearDown() override {
+    if (!ready_)
+      return;
+    renderer_.end_frame();
+    renderer_.teardown();
+  }
+  void next_frame() {
+    renderer_.end_frame();
+    renderer_.begin_frame();
+  }
+
+  genie::sdl3_gl_renderer renderer_{"sdl3_gl_renderer test", 320, 240, 16};
+  bool ready_ = false;
+};
+
+} // namespace
+
+TEST_F(Sdl3GlPostPrimitivesTest, PersistentTargetsAreDistinctAndKeepContents) {
+  genie::test::check_persistent_targets(renderer_, [this] { next_frame(); }, gl_test_pipeline);
+}
+
+TEST_F(Sdl3GlPostPrimitivesTest, Rgba16fTargetHoldsValuesAboveOne) {
+  genie::test::check_hdr_target(renderer_, gl_test_pipeline);
+}
+
+TEST_F(Sdl3GlPostPrimitivesTest, SamplerWrapOverrideRepeatsOrClamps) {
+  genie::test::check_sampler_wrap(renderer_, gl_test_pipeline);
+}

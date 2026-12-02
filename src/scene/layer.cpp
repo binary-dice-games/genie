@@ -330,6 +330,14 @@ void register_layer() {
                             "camera distance. For a sky backdrop or a HUD."),
           attr<Category>("Parallax")});
   proto->addField(
+      "after_post_processing"_rkey,
+      field{
+          false,
+          attr<DisplayName>("After Post-Processing"),
+          attr<Description>("Screen-space layers only: drawn over the camera's finished post-processing "
+                            "(a HUD that stays crisp). Always drawn above post-processed layers."),
+          attr<Category>("Rendering")});
+  proto->addField(
       "sort_mode"_rkey,
       field{
           "Depth"_rkey,

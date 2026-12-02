@@ -108,7 +108,8 @@ inline constexpr std::string_view kLightingFragSrc = R"GLSL(#version 330 core
 #define LIGHT_TYPE_AMBIENT 2
 
 in vec2 v_uv;
-out vec4 out_color;
+layout(location = 0) out vec4 out_color;
+layout(location = 1) out vec4 out_light;
 
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
@@ -144,6 +145,7 @@ void main() {
   // viewport_size.z = 1: the editor's "Normal Buffer" debug view.
   if (viewport_size.z > 0.5 && viewport_size.z < 1.5) {
     out_color = vec4(normal * 0.5 + 0.5, coverage);
+    out_light = vec4(0.0, 0.0, 0.0, coverage);
     return;
   }
   // viewport_size.z = 2: the "Lighting" debug view (illumination only).
@@ -185,6 +187,7 @@ void main() {
   }
 
   out_color = vec4(mix(albedo * lit, albedo, emissive), coverage);
+  out_light = vec4(lit, coverage);
 }
 )GLSL";
 
