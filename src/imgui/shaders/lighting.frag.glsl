@@ -28,6 +28,8 @@ layout(set = 2, binding = 1) uniform sampler2D normal_tex;
 // Shadow mask (spec/33_2d_shadows/DESIGN.md section 3.4): one channel per
 // shadow-casting light, 0 = lit, 1 = fully shadowed.
 layout(set = 2, binding = 2) uniform sampler2D shadow_tex;
+// Third G-buffer: (height above the sprite base as (h + 64) / 512, upright).
+layout(set = 2, binding = 3) uniform sampler2D facing_tex;
 
 // One entry's layout mirrors gpu_light_uniform exactly (four vec4-sized
 // 16-byte groups, so no implicit std140 padding surprises):
@@ -94,6 +96,12 @@ void main() {
     out_color = vec4(max(shadow_mask.rgb, vec3(shadow_mask.a)), 1.0);
     return;
   }
+  // Where the sprite at this pixel stands: an upright card shows the side
+  // facing down the screen, so a light farther up than its base is behind it.
+  vec4 facing = texture(facing_tex, v_uv);
+  float inv_facing = facing.a > 0.0001 ? 1.0 / facing.a : 0.0;
+  float upright = clamp(facing.g * inv_facing, 0.0, 1.0);
+  float base_y = world_xy.y + facing.r * inv_facing * 512.0 - 64.0;
   vec3 lit = vec3(0.0);
   int count = u.light_count.x;
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {
@@ -125,6 +133,12 @@ void main() {
       float m = ch == 0 ? shadow_mask.r : (ch == 1 ? shadow_mask.g : (ch == 2 ? shadow_mask.b : shadow_mask.a));
       visibility = 1.0 - clamp(light.dir.w, 0.0, 1.0) * m;
     }
+    // Direction the light travels along the floor to reach the sprite's base;
+    // positive y (down the screen) means it arrives from behind.
+    vec2 travel = light_type == LIGHT_TYPE_DIRECTIONAL ? light.dir.xy : vec2(world_xy.x, base_y) - light.pos.xy;
+    float travel_length = length(travel);
+    if (travel_length > 0.0001)
+      visibility *= 1.0 - upright * smoothstep(0.0, 0.4, travel.y / travel_length);
     float ndotl = max(dot(normal, light_dir), 0.0);
     lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation * visibility;
   }

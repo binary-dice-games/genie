@@ -81,7 +81,8 @@ particles form one run (section 6.3).
 
 ### 3.2 G-buffer layout
 
-Two `RGBA8` colour targets, no depth-stencil attachment:
+Two `RGBA8` colour targets, no depth-stencil attachment (spec 33 section 3.6
+later added a third, "facing", blended the same way):
 
 | Target | R | G | B | A |
 |---|---|---|---|---|

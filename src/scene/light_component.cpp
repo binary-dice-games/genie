@@ -8,12 +8,27 @@
 
 #include "src/math/field_vector_view.hpp"
 
+#include <algorithm>
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
 color3 light_component::color() const {
   return static_cast<color3>(color3_field_view(*cached_field(*this, color_field_, "color"_key)));
+}
+
+vec2 light_component::floor_pivot() const {
+  return read_vec2_or(cached_field(*this, floor_pivot_field_, "floor_pivot"_key), {0.0f, 0.0f});
+}
+
+light_placement light_component::placement(const transform2d& world, float pose_depth) const {
+  const vec2 position{world.tx, world.ty};
+  const vec2 pivot = floor_pivot();
+  if (pivot.x == 0.0f && pivot.y == 0.0f)
+    return {position, pose_depth};
+  const vec2 floor = world.apply(pivot);
+  return {floor, std::max(floor.y - position.y, 1.0f)};
 }
 
 void register_light_component() {
@@ -52,6 +67,16 @@ void register_light_component() {
           attr<Description>("World-space attenuation radius. Meaningful only for \"Point\" lights."),
           attr<Category>("Light")});
   proto->addField(
+      "floor_pivot"_rkey,
+      field{
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Floor Pivot"),
+          attr<Description>("\"Point\" only: offset from the light down to the floor point it stands on, "
+                            "for example {0, 40} for a torch flame 40 units up. Sets the light's height and "
+                            "decides which sprites it is in front of. {0, 0} uses the object's depth as "
+                            "height instead."),
+          attr<Category>("Light")});
+  proto->addField(
       "elevation"_rkey,
       field{
           float{0.0f},
@@ -66,7 +91,7 @@ void register_light_component() {
           false,
           attr<DisplayName>("Cast Shadows"),
           attr<Description>("Sprites with \"Cast Shadows\" on throw shadows away from this light. Shadow "
-                            "length follows the light's height (Point: the object's depth; Directional: "
+                            "length follows the light's height (Point: \"floor_pivot\"; Directional: "
                             "\"elevation\"). At most 4 lights per viewport cast shadows."),
           attr<Category>("Shadows")});
   proto->addField(

@@ -368,13 +368,13 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesTwoColorTargetsWithoutDepthTh
   // spec/28_unified_deferred_rendering section 3.2: albedo + normal, no
   // depth attachment exists in gpu_pass_desc at all.
   ASSERT_EQ(renderer.pass_descs.size(), 2u);
-  EXPECT_EQ(renderer.pass_descs[0].color_count, 2);
+  EXPECT_EQ(renderer.pass_descs[0].color_count, 3);
   EXPECT_EQ(renderer.pass_descs[1].color_count, 1);
   for (const auto& draw : renderer.draws) {
     const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
     ASSERT_NE(desc, nullptr);
-    EXPECT_EQ(desc->color_target_count, draw.pass_index == 0 ? 2 : 1);
-    EXPECT_EQ(desc->fragment_shader.sampler_count, draw.pass_index == 0 ? 2u : 3u); // albedo, normal (+ shadow mask)
+    EXPECT_EQ(desc->color_target_count, draw.pass_index == 0 ? 3 : 1);
+    EXPECT_EQ(desc->fragment_shader.sampler_count, draw.pass_index == 0 ? 2u : 4u); // albedo, normal (+ mask, facing)
   }
 
   sa.stop();
@@ -1507,7 +1507,7 @@ TEST_F(RenderViewportDeferredTest, NoShadowPassWithoutCasters) {
   EXPECT_EQ(renderer.pass_descs.size(), 2u);
   // The lighting pass still gets a (zero) mask so its third sampler is bound.
   const auto& lit = renderer.draws.back();
-  ASSERT_EQ(lit.textures.size(), 3u);
+  ASSERT_EQ(lit.textures.size(), 4u);
   EXPECT_EQ(lit.textures[2], renderer.create_solid_texture(0, 0, 0, 0));
   sa.stop();
 }
@@ -1523,7 +1523,7 @@ TEST_F(RenderViewportDeferredTest, ShadowLightAddsAHalfResolutionMaskPassBeforeL
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
 
   ASSERT_EQ(renderer.pass_descs.size(), 3u); // geometry, shadow mask, lighting
-  EXPECT_EQ(renderer.pass_descs[0].color_count, 2);
+  EXPECT_EQ(renderer.pass_descs[0].color_count, 3);
   EXPECT_EQ(renderer.pass_descs[1].width, 100);
   EXPECT_EQ(renderer.pass_descs[1].height, 100);
   EXPECT_EQ(renderer.pass_descs[1].color_count, 1);
@@ -1545,7 +1545,7 @@ TEST_F(RenderViewportDeferredTest, ShadowLightAddsAHalfResolutionMaskPassBeforeL
   // carries channel 0 / strength 1 for the light.
   const auto& lit = renderer.draws.back();
   ASSERT_EQ(lit.pass_index, 2);
-  ASSERT_EQ(lit.textures.size(), 3u);
+  ASSERT_EQ(lit.textures.size(), 4u);
   EXPECT_EQ(lit.textures[2], ImTextureID{(uintptr_t{2} << 8) | 0u});
   captured_lighting_uniforms u = lighting_uniforms_of(renderer, 2);
   EXPECT_FLOAT_EQ(u.lights[0]._pad0, 0.0f);
@@ -1635,5 +1635,66 @@ TEST_F(RenderViewportDeferredTest, DebugViewShadowBufferSetsTheLightingDebugMode
   mock_deferred_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
   EXPECT_FLOAT_EQ(lighting_uniforms_of(renderer, 2).debug_view, 3.0f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, UprightSpriteVerticesRecordTheirHeightAboveTheBase) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto verts = geometry_vertices(renderer);
+  ASSERT_GE(verts.size(), 4u);
+  // A 10 unit tall quad: its top vertices are 10 higher than its bottom ones,
+  // and heights are measured from the pivot.
+  EXPECT_FLOAT_EQ(verts[0].upright, 1.0f);
+  EXPECT_NEAR(verts[0].height - verts[3].height, 10.0f, 1e-3f);
+  EXPECT_NEAR(verts[0].height, verts[1].height, 1e-3f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, SpritesThatDoNotReceiveShadowsAreLitFromEverySide) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  deferred_scene_layer(*gs).for_each_component<genie::mesh_component>(
+      "MeshComponent"_key, [](genie::object&, genie::mesh_component& mesh) { mesh["receive_shadows"_key] = false; });
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto verts = geometry_vertices(renderer);
+  ASSERT_FALSE(verts.empty());
+  for (const auto& v : verts)
+    EXPECT_FLOAT_EQ(v.upright, 0.0f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, LightWithAFloorPivotIsPlacedOnItsFloorPoint) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  float light_y = 0.0f;
+  deferred_scene_layer(*gs).for_each_component<genie::light_component>(
+      "LightComponent"_key, [&](genie::object& obj, genie::light_component& l) {
+        l["floor_pivot"_key] = std::vector<float>{0.0f, 25.0f};
+        light_y = obj.world_transform().ty;
+      });
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  captured_lighting_uniforms u = lighting_uniforms(renderer);
+  EXPECT_NEAR(u.lights[0].pos_y, light_y + 25.0f, 1e-3f);
+  EXPECT_NEAR(u.lights[0].pos_z, 25.0f, 1e-3f);
   sa.stop();
 }

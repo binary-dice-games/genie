@@ -81,6 +81,9 @@ struct gpu_pipeline_desc {
   std::vector<gpu_vertex_attr> vertex_layout;
   uint32_t vertex_stride = 0;
   int color_target_count = 1;
+  /// Targets the fragment shader writes, from the first; 0 = all. The others
+  /// are masked off (a material shader without the third G-buffer output).
+  int written_color_targets = 0;
   /// "Over" blending with the same state on every color target: colour
   /// `src * src_alpha + dst * (1 - src_alpha)`, alpha
   /// `src_alpha + dst_alpha * (1 - src_alpha)` (coverage). Set by the

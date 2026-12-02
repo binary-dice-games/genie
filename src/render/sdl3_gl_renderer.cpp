@@ -550,7 +550,7 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
   // material_geometry_pipeline_desc()'s doc comment: no glsl_desktop_source
   // override exists for per-material shaders yet, so this backend always
   // falls back to the built-in geometry fragment shader).
-  static const char* const kSamplerNames[] = {"uAlbedo", "uNormal", "uShadow"};
+  static const char* const kSamplerNames[] = {"uAlbedo", "uNormal", "uShadow", "uFacing"};
   for (const char* name : kSamplerNames) {
     GLint loc = gl_.GetUniformLocation(program, name);
     if (loc >= 0)

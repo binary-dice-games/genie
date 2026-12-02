@@ -7,9 +7,18 @@
 #pragma once
 
 #include "src/math/color.hpp"
+#include "src/math/transform2d.hpp"
+#include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
 
 namespace bdg::genie {
+
+/// @brief Where a Point light is: the floor point it stands on and how high
+///        above it the light glows.
+struct light_placement {
+  vec2 floor{};
+  float height = 0.0f;
+};
 
 /**
  * @brief A light source contributing to the deferred lighting pass
@@ -67,6 +76,14 @@ class light_component : public component {
   }
   /// @brief Cached `get_as<float>("range"_key, 200.0f)`.
   float range() const { return cached_field_or<float>(*this, range_field_, bison::key_t{"range"}, 200.0f); }
+  /// @brief `"floor_pivot"`: object-local offset from the light (where it
+  ///        glows) down to the point of the floor it stands on; {0, 0} = unset.
+  vec2 floor_pivot() const;
+  /// @brief Resolves floor point and height for an object at @p world. With a
+  ///        `floor_pivot()` the height is the screen distance down to it (at
+  ///        least 1). Without one, the floor is the object's position and the
+  ///        height is @p pose_depth.
+  light_placement placement(const transform2d& world, float pose_depth) const;
   /// @brief `"cast_shadows"`: whether this light produces shadows
   ///        (spec/33_2d_shadows/DESIGN.md section 5.1). Ambient lights ignore it.
   bool casts_shadows() const {
@@ -102,6 +119,7 @@ class light_component : public component {
   mutable bison::field* intensity_field_ = nullptr;
   mutable bison::field* range_field_ = nullptr;
   mutable bison::field* elevation_field_ = nullptr;
+  mutable bison::field* floor_pivot_field_ = nullptr;
   mutable bison::field* cast_shadows_field_ = nullptr;
   mutable bison::field* shadow_range_field_ = nullptr;
   mutable bison::field* shadow_max_length_field_ = nullptr;

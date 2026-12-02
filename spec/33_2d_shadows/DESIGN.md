@@ -240,6 +240,38 @@ Penumbra is a separable blur of the mask, done at half resolution:
 *Not done here:* a physically right penumbra that grows with caster height
 (contact hardening). Section 9 describes how to add it later.
 
+### 3.6 Lights behind an upright sprite
+
+An upright card shows the side facing down the screen, so a light whose floor
+position is above the card's base `y` (or a Directional light travelling down
+the screen) only reaches the hidden side. The geometry pass writes a third
+`RGBA8` target, **facing**: `r` = height above the base in reference-plane
+units, stored as `(h + 64) / 512`; `g` = upright flag; `a` = coverage, the blend
+weight (the other targets' alphas serve the same purpose for their own blend, so
+none was free). The lighting pass rebuilds the base `y` and, for every
+non-ambient light, multiplies visibility by
+`1 - upright * smoothstep(0, 0.4, t.y)`, `t` being the unit floor direction in
+which the light travels to the base.
+
+The flag is set for mesh sprites that are `Upright` with `"receive_shadows"` on,
+while `render.sprite_backlight` is true. Tiles and particles write 0. Material
+shaders write only albedo and normal, so their pipelines mask the third target
+(`gpu_pipeline_desc::written_color_targets`); their pixels keep what is below.
+No separate rule is needed for cast shadows: a backlit surface already gets
+nothing from that light. *Rejected:* reusing the shadow mask (only 4 lights, and
+the blur fringes it) and a second sprite pass (redraws, can drift out of step).
+
+### 3.7 Where a Point light is
+
+A light glows above the floor, so its screen position is not where it stands.
+`light_component` `"floor_pivot"` (object-local offset, default `{0, 0}`) names
+the floor point under it. `placement()` yields that point and the height (its
+screen distance below the light, at least 1), and lighting, shadows and the
+front/behind test (3.6) all use those. It supersedes pose depth as a Point
+light's height; depth remains the fallback while the pivot is unset, so older
+scenes are unchanged. The Scene view draws a stem from the light icon to the
+floor point.
+
 ## 4. Data Flow
 
 ```

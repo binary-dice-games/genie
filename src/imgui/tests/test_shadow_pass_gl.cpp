@@ -262,11 +262,12 @@ struct fullscreen_vertex {
 
 /// Lights one white pixel with a point light that has shadow channel 0 and
 /// returns its red value for a mask texel of @p mask_r.
-int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float strength) {
+int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float strength, float light_y = 0.0f,
+    bool upright = false, bool directional = false) {
   genie::gpu_pipeline_desc desc;
   desc.vertex_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kLightingVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kLightingFragSrc);
-  desc.fragment_shader.sampler_count = 3;
+  desc.fragment_shader.sampler_count = 4;
   desc.fragment_shader.uniform_buffer_size = sizeof(test_lighting_uniforms);
   desc.vertex_layout = {{genie::gpu_vertex_attr::format::float2, 0}, {genie::gpu_vertex_attr::format::float2, 8}};
   desc.vertex_stride = sizeof(fullscreen_vertex);
@@ -283,14 +284,21 @@ int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float s
   u.lights[0].color_intensity[0] = u.lights[0].color_intensity[1] = u.lights[0].color_intensity[2] = 1.0f;
   u.lights[0].color_intensity[3] = 1.0f;
   u.lights[0].range = 200.0f;
-  u.lights[0].light_type = 0;
+  u.lights[0].light_type = directional ? 1 : 0;
+  u.lights[0].pos[1] = light_y;
+  if (directional) {
+    // Travels along +/-y at 45 degrees; a negative light_y means "from the top".
+    u.lights[0].dir[1] = light_y < 0 ? 0.7071f : -0.7071f;
+    u.lights[0].dir[2] = 0.7071f;
+  }
 
   genie::gpu_target_group target = renderer.begin_gpu_pass(genie::gpu_pass_desc{8, 8, 1, /*slot=*/7});
   static constexpr fullscreen_vertex kQuad[4] = {{-1, -1, 0, 0}, {1, -1, 1, 0}, {1, 1, 1, 1}, {-1, 1, 0, 1}};
   static constexpr uint16_t kIdx[6] = {0, 1, 2, 0, 2, 3};
   renderer.draw_gpu(pipeline, kQuad, 4, kIdx, 6,
       {renderer.create_solid_texture(255, 255, 255, 255), renderer.create_solid_texture(128, 128, 0, 255),
-          renderer.create_solid_texture(mask_r, 0, 0, 0)},
+          renderer.create_solid_texture(mask_r, 0, 0, 0),
+          renderer.create_solid_texture(32, upright ? 255 : 0, 0, 255)}, // 32 -> height 0
       &u, sizeof(u));
   renderer.end_gpu_pass();
   std::vector<uint8_t> rgba;
@@ -307,4 +315,14 @@ TEST_F(ShadowPassGlTest, LightingShaderScalesAShadowLightByTheMask) {
   EXPECT_GT(lit, 150);           // the point light lights the pixel
   EXPECT_EQ(shadowed, 0);        // mask 1, strength 1: the light is gone
   EXPECT_NEAR(half, lit / 2, 6); // strength 0.5 removes half of it
+}
+
+TEST_F(ShadowPassGlTest, ALightBehindAnUprightSpriteDoesNotLightIt) {
+  // The pixel stands at y ~ 0.5; y = -30 is up the screen (behind), +30 in front.
+  for (bool directional : {false, true}) {
+    EXPECT_EQ(lit_red_with_mask(*renderer_, 0, 1.0f, -30.0f, true, directional), 0);
+    EXPECT_GT(lit_red_with_mask(*renderer_, 0, 1.0f, 30.0f, true, directional), 50);
+    // Floor and flat decals are lit from every side.
+    EXPECT_GT(lit_red_with_mask(*renderer_, 0, 1.0f, -30.0f, false, directional), 50);
+  }
 }

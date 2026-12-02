@@ -38,8 +38,15 @@ frame.
 | Shadow Strength | 0-1: how much of the light a shadow removes. Ambient light is never shadowed, so it sets how dark shadows get. |
 | Shadow Softness | Penumbra width in world units. 0 = hard edges. |
 
-**Shadow length follows the light's height.** A Point light's height is its
-object's pose **Depth**; a Directional light's is its **Elevation** (low sun,
+**Place a Point light with its Floor Pivot.** Put the object where the light
+glows (the flame) and set **Floor Pivot** to the offset down to the floor under
+it, such as `(0, 40)`. That floor point decides which sprites the light is in
+front of, and the distance is its height. The Scene view draws a stem from the
+light's icon to the floor marker. With the pivot at `(0, 0)` the object's
+position is the floor and its pose **Depth** is the height.
+
+**Shadow length follows the light's height.** A Directional light's height is
+its **Elevation** (low sun,
 long shadows). A light twice as high throws half the shadow; one directly
 overhead throws almost none. The shadow is always the sprite's own silhouette,
 stretched away from the light in proportion to its height and to the light's
@@ -55,6 +62,19 @@ shadow would be a flat line, so it fades out.
 | Receive Shadows | Shadows falling on the sprite darken it (default on). |
 | Shadow Surface | `Upright` (a standing card) or `Flat` (a floor decal that never casts). |
 | Shadow Height | Card height in world units; 0 = mesh height above the pivot. |
+
+## Lights behind a sprite
+
+An upright sprite shows the side facing down the screen, so a light **higher on
+screen than the sprite's base** is behind it and does not light it. This holds
+for every Point and Directional light, with or without Cast Shadows, and fades
+in as the light moves behind. Ambient light is unaffected.
+
+It applies to mesh sprites with **Receive Shadows** on and **Shadow Surface**
+`Upright`. Turn either off for a sprite that should be lit from every side, for
+example a flame. (A torch light with a Floor Pivot at the torch's base lights
+its own torch.) Tilemaps, particles and
+sprites with a custom material shader are not affected.
 
 ## Limits
 
@@ -76,6 +96,7 @@ shadow would be a flat line, so it fades out.
 | `render.shadow_quality` | `"soft"` | `"off"`, `"hard"` (ignores Shadow Softness) or `"soft"`. |
 | `render.shadow_scale` | `0.5` | Shadow mask resolution relative to the viewport (0.125-1). |
 | `render.shadow_max_casters` | `256` | Casters kept per light and layer (nearest first). |
+| `render.sprite_backlight` | `true` | Lights behind an upright sprite do not light it. |
 
 ## Debug views
 

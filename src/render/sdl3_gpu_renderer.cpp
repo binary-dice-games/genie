@@ -60,6 +60,7 @@ uint64_t pipeline_desc_key(const gpu_pipeline_desc& desc) {
   hash = fnv1a(desc.fragment_shader.bytecode.data(), desc.fragment_shader.bytecode.size(), hash);
   hash = fnv1a(&desc.vertex_stride, sizeof(desc.vertex_stride), hash);
   hash = fnv1a(&desc.color_target_count, sizeof(desc.color_target_count), hash);
+  hash = fnv1a(&desc.written_color_targets, sizeof(desc.written_color_targets), hash);
   hash = fnv1a(&desc.blend_enabled, sizeof(desc.blend_enabled), hash);
   hash = fnv1a(&desc.blend_mode, sizeof(desc.blend_mode), hash);
   return hash;
@@ -620,6 +621,15 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
       t.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
       t.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
       t.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    }
+  }
+
+  // Targets the fragment shader does not write must not receive its undefined
+  // outputs.
+  for (size_t i = 0; i < color_targets.size(); ++i) {
+    if (desc.written_color_targets > 0 && i >= static_cast<size_t>(desc.written_color_targets)) {
+      color_targets[i].blend_state.enable_color_write_mask = true;
+      color_targets[i].blend_state.color_write_mask = 0;
     }
   }
 
