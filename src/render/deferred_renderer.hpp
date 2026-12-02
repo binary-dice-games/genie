@@ -293,6 +293,28 @@ class deferred_capable_renderer {
    */
   virtual gpu_dynamic_texture create_dynamic_texture(int width, int height) = 0;
 
+  // ── preloading (spec/35_async_loading) ───────────────────────────────────
+
+  /// @brief Whether `get_or_load_texture()` already holds @p src.
+  virtual bool has_cached_texture(const std::string& src) const {
+    (void)src;
+    return false;
+  }
+
+  /**
+   * @brief Upload rows [@p first_row, @p first_row + @p rows) of an image
+   *        decoded elsewhere into `get_or_load_texture()`'s cache.
+   *
+   * Call with @p first_row 0 first and continue in order; the texture is
+   * cached under @p src when the last row arrives. No-op once @p src is
+   * cached. Render thread only.
+   * @param rgba  The whole image, tightly packed RGBA8.
+   */
+  virtual void upload_texture_rows(
+      const std::string& src, int width, int height, const uint8_t* rgba, int first_row, int rows) {
+    (void)src, (void)width, (void)height, (void)rgba, (void)first_row, (void)rows;
+  }
+
   /// @brief Overwrites @p tex's entire contents with @p rgba_pixels
   ///        (tightly packed, `width * height * 4` bytes, in the dimensions
   ///        passed to `create_dynamic_texture()`).

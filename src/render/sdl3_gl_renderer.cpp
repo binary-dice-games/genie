@@ -444,6 +444,28 @@ ImTextureID sdl3_gl_renderer::get_or_load_texture(const std::string& src, const 
   return id;
 }
 
+void sdl3_gl_renderer::upload_texture_rows(
+    const std::string& src, int width, int height, const uint8_t* rgba, int first_row, int rows) {
+  if (texture_cache_.count(src))
+    return; // loaded meanwhile; a leftover partial texture dies with the context
+  auto it = partial_textures_.find(src);
+  if (it == partial_textures_.end()) {
+    if (first_row != 0)
+      return;
+    it = partial_textures_
+             .emplace(src, create_rgba8_texture(static_cast<uint32_t>(width), static_cast<uint32_t>(height), nullptr))
+             .first;
+  }
+  glBindTexture(GL_TEXTURE_2D, it->second);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, first_row, width, rows, GL_RGBA, GL_UNSIGNED_BYTE,
+      rgba + static_cast<size_t>(first_row) * static_cast<size_t>(width) * 4u);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  if (first_row + rows >= height) {
+    texture_cache_[src] = static_cast<ImTextureID>(it->second);
+    partial_textures_.erase(it);
+  }
+}
+
 ImFont* sdl3_gl_renderer::get_or_load_font(const std::string& path, float size) {
   FontKey key{path, size};
   auto it = font_cache_.find(key);

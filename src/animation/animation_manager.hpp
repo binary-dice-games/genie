@@ -90,6 +90,10 @@ class animation_manager : public bison::dynamic {
    */
   void tick(scene& sc);
 
+  /// @brief Forget every playback state: the active scene changed
+  ///        (spec/35_async_loading/DESIGN.md section 4).
+  void release_scene_state();
+
   /**
    * @brief Test-only: advance every `animated_mesh_component` in @p sc by
    *        exactly @p dt_seconds, immediately, bypassing the wall-clock

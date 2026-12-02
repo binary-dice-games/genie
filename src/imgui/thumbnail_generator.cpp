@@ -316,7 +316,7 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
     gs.animation_manager->tick(sc);
 
   const bool idle_before = !gs.asset_manager || gs.asset_manager->loading_count() == 0;
-  gs.scene_manager->add(kScratchScene, j.scene_ptr);
+  gs.scene_manager->add_scratch(kScratchScene, j.scene_ptr);
   std::vector<uint8_t> rgba;
   bool rendered = false;
   try {

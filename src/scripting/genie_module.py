@@ -56,6 +56,7 @@ class Behaviour:
     on_late_tick(dt), on_disable, on_destroy, on_enter(other), on_exit(other),
     on_collide(other), on_collide_end(other), on_animation_start(name),
     on_animation_end(name), on_particles_done(), on_click(event),
+    on_load_started(info), on_load_progress(info), on_load_finished(info),
     on_pointer_enter(event), on_pointer_exit(event),
     on_message(name, args, kwargs).
     """
@@ -207,6 +208,28 @@ class _Scenes:
         named `name` (default: the calling script's own scene)."""
         _genie.load_scene(path, name)
 
+    def load_async(self, path, name=None, loading_scene=None, activate=None, preload=None):
+        """Load a scene file in the background as `name` (default: the calling
+        script's own scene). `loading_scene` names a loaded scene to show
+        meanwhile. `activate` switches to the new scene when done (default:
+        only with a loading screen or over the current scene); otherwise call
+        set_active(). Progress arrives in Behaviour.on_load_*(info)."""
+        _genie.load_scene_async(path, name, loading_scene, activate, list(preload or []))
+
+    def set_active(self, name):
+        """Make the loaded scene `name` the running one, from the next frame."""
+        _genie.set_active_scene(name)
+
+    def unload(self, name):
+        """Unload scene `name` at the end of this frame."""
+        _genie.unload_scene(name)
+
+    @property
+    def previous(self):
+        """Name of the scene that ran before this one (loading screens are
+        skipped), or ''. Unload it to free it."""
+        return _genie.previous_scene()
+
     @property
     def names(self):
         return _genie.scene_names()
@@ -277,7 +300,8 @@ def _find_behaviour(module, class_name):
 _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', 'on_disable',
               'on_destroy', 'on_enter', 'on_exit', 'on_collide', 'on_collide_end',
               'on_animation_start', 'on_animation_end', 'on_particles_done', 'on_click',
-              'on_pointer_enter', 'on_pointer_exit', 'on_message']
+              'on_pointer_enter', 'on_pointer_exit', 'on_message',
+              'on_load_started', 'on_load_progress', 'on_load_finished']
 
 def _callbacks(cls):
     return [c for c in _CALLBACKS if hasattr(cls, c)]

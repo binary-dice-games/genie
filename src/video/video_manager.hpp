@@ -96,6 +96,10 @@ class video_manager : public bison::dynamic {
    */
   void tick(scene& sc);
 
+  /// @brief Stop every video track: the active scene changed
+  ///        (spec/35_async_loading/DESIGN.md section 4).
+  void release_scene_state();
+
   /// @brief One track's currently displayable decoded frame, as a view onto
   ///        `video_manager`-owned storage valid until the next `tick()`
   ///        call -- callers must not retain the pointer across a `tick()`.

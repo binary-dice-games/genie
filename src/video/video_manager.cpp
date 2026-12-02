@@ -677,6 +677,14 @@ void video_manager::start_or_update_track(key_t id, object& obj, video_component
   track.last_request_id = request_id;
 }
 
+void video_manager::release_scene_state() {
+  for (auto& [id, track] : impl_->tracks) {
+    stop_decode_and_audio(id, *track, *audio_);
+    orphan_cached_textures(*track, impl_->orphaned_textures);
+  }
+  impl_->tracks.clear();
+}
+
 void video_manager::tick(scene& sc) {
   std::unordered_set<key_t, key_t, key_t> seen_ids;
   sc.for_each_component<video_component>("VideoComponent"_key, [&](layer&, object& obj, video_component& comp) {

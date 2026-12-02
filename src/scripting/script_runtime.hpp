@@ -33,8 +33,12 @@ class coroutine_manager;
 class object;
 
 /// @brief Engine services a session's scripts reach (DESIGN 9).
+class scene_loader;
+
 struct script_services {
   std::shared_ptr<scene_manager> scenes;
+  /// Asynchronous loading (`genie.scene.load_async`, spec/35_async_loading).
+  std::shared_ptr<scene_loader> loader;
   std::shared_ptr<event_manager> events;
   std::shared_ptr<asset_manager> assets;
   std::shared_ptr<coroutine_manager> coroutines;

@@ -23,6 +23,8 @@
 #include "src/render/sdl3_gl_renderer.hpp"
 
 #include <stdexcept>
+#include <algorithm>
+#include <vector>
 
 namespace genie = bdg::genie;
 
@@ -446,4 +448,33 @@ TEST_F(Sdl3GlPostPrimitivesTest, Rgba16fTargetHoldsValuesAboveOne) {
 
 TEST_F(Sdl3GlPostPrimitivesTest, SamplerWrapOverrideRepeatsOrClamps) {
   genie::test::check_sampler_wrap(renderer_, gl_test_pipeline);
+}
+
+// ── Preloading in row bands (spec/35_async_loading step 5) ──────────────────
+
+TEST(Sdl3GlRendererLifecycleTest, TextureUploadedInBandsMatchesItsPixels) {
+  genie::sdl3_gl_renderer renderer{"sdl3_gl_renderer test", 320, 240, 16};
+  try {
+    renderer.setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+  }
+  constexpr int kWidth = 8;
+  constexpr int kHeight = 10;
+  std::vector<uint8_t> pixels(kWidth * kHeight * 4);
+  for (size_t i = 0; i < pixels.size(); ++i)
+    pixels[i] = static_cast<uint8_t>(i * 7);
+
+  for (int row = 0; row < kHeight; row += 4) {
+    EXPECT_FALSE(renderer.has_cached_texture("banded"));
+    renderer.upload_texture_rows("banded", kWidth, kHeight, pixels.data(), row, std::min(4, kHeight - row));
+  }
+  ASSERT_TRUE(renderer.has_cached_texture("banded"));
+
+  const ImTextureID id = renderer.get_or_load_texture("banded", {}, nullptr);
+  std::vector<uint8_t> read_back(pixels.size());
+  glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(id));
+  glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, read_back.data());
+  EXPECT_EQ(read_back, pixels);
+  renderer.teardown();
 }

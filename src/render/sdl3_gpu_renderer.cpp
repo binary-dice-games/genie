@@ -487,6 +487,59 @@ void sdl3_gpu_renderer::upload_pixels_to_texture(SDL_GPUTexture* tex, uint32_t w
   SDL_ReleaseGPUTransferBuffer(device_, transfer);
 }
 
+void sdl3_gpu_renderer::upload_texture_rows(
+    const std::string& src, int width, int height, const uint8_t* rgba, int first_row, int rows) {
+  if (texture_cache_.count(src))
+    return; // loaded meanwhile; a leftover partial texture dies with the device
+  auto it = partial_textures_.find(src);
+  if (it == partial_textures_.end()) {
+    if (first_row != 0)
+      return;
+    SDL_GPUTextureCreateInfo tex_info{};
+    tex_info.type = SDL_GPU_TEXTURETYPE_2D;
+    tex_info.format = kColorTargetFormat;
+    tex_info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    tex_info.width = static_cast<Uint32>(width);
+    tex_info.height = static_cast<Uint32>(height);
+    tex_info.layer_count_or_depth = 1;
+    tex_info.num_levels = 1;
+    tex_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
+    it = partial_textures_.emplace(src, SDL_CreateGPUTexture(device_, &tex_info)).first;
+  }
+
+  const uint32_t byte_size = static_cast<uint32_t>(width) * static_cast<uint32_t>(rows) * 4u;
+  SDL_GPUTransferBufferCreateInfo transfer_info{};
+  transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+  transfer_info.size = byte_size;
+  SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device_, &transfer_info);
+  void* mapped = SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false);
+  std::memcpy(mapped, rgba + static_cast<size_t>(first_row) * static_cast<size_t>(width) * 4u, byte_size);
+  SDL_UnmapGPUTransferBuffer(device_, transfer);
+
+  SDL_GPUCommandBuffer* upload_cmd = SDL_AcquireGPUCommandBuffer(device_);
+  SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_cmd);
+  SDL_GPUTextureTransferInfo src_info{};
+  src_info.transfer_buffer = transfer;
+  src_info.pixels_per_row = static_cast<Uint32>(width);
+  src_info.rows_per_layer = static_cast<Uint32>(rows);
+  SDL_GPUTextureRegion dst_region{};
+  dst_region.texture = it->second;
+  dst_region.y = static_cast<Uint32>(first_row);
+  dst_region.w = static_cast<Uint32>(width);
+  dst_region.h = static_cast<Uint32>(rows);
+  dst_region.d = 1;
+  // No cycling: it would discard the rows uploaded before this band.
+  SDL_UploadToGPUTexture(copy_pass, &src_info, &dst_region, /*cycle=*/false);
+  SDL_EndGPUCopyPass(copy_pass);
+  SDL_SubmitGPUCommandBuffer(upload_cmd);
+  SDL_ReleaseGPUTransferBuffer(device_, transfer);
+
+  if (first_row + rows >= height) {
+    texture_cache_[src] = reinterpret_cast<ImTextureID>(it->second);
+    partial_textures_.erase(it);
+  }
+}
+
 ImFont* sdl3_gpu_renderer::get_or_load_font(const std::string& path, float size) {
   FontKey key{path, size};
   auto it = font_cache_.find(key);

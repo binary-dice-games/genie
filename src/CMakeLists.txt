@@ -201,6 +201,8 @@ add_library(genie_core STATIC
   server/genie_context.cpp
   server/scene_manager.hpp
   server/scene_manager.cpp
+  loading/asset_dependencies.cpp
+  loading/scene_loader.cpp
   server/prefab_manager.hpp
   server/prefab_manager.cpp
   server/project.hpp

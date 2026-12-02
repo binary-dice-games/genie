@@ -325,6 +325,10 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
 
 // ── tick() ──────────────────────────────────────────────────────────────
 
+void nav_manager::release_scene_state() {
+  impl_->scenes.clear();
+}
+
 void nav_manager::tick(scene& sc) {
   scene_nav_state* state = impl_->find(scene_key(sc));
   if (!state || !state->grid)

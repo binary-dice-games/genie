@@ -13,6 +13,8 @@
 #include <context/context.hpp>
 
 #include <atomic>
+#include <vector>
+#include <thread>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -408,4 +410,39 @@ TEST_F(SceneSerializationTest, LegacyLayerLoadsInDepthMode) {
   auto* loaded_layer = dynamic_cast<genie::layer*>(loaded_layers->findField<dynamic_ptr>("game"_key)->get());
   EXPECT_EQ(loaded_layer->sort_mode_key().id, "Depth"_key.id);
   EXPECT_FLOAT_EQ(loaded_layer->sort_axis().y, 1.0f);
+}
+
+// ── Concurrent loading (spec/35_async_loading step 1) ────────────────────────
+
+// Workers build scenes while another thread instantiates and walks its own, as
+// the asynchronous loader does beside the render thread.
+TEST_F(SceneSerializationTest, ScenesLoadConcurrentlyWithOtherSceneWork) {
+  build_test_scene()->save("concurrent.scene", resource_dir);
+
+  std::atomic<int> failures{0};
+  std::atomic<bool> stop{false};
+  std::thread render([&] {
+    while (!stop.load()) {
+      auto s = build_test_scene();
+      s->reindex_objects();
+    }
+  });
+  std::vector<std::thread> workers;
+  for (int w = 0; w < 4; ++w) {
+    workers.emplace_back([&] {
+      for (int i = 0; i < 50; ++i) {
+        try {
+          if (!genie::scene::load("concurrent.scene", resource_dir))
+            ++failures;
+        } catch (const std::exception&) {
+          ++failures;
+        }
+      }
+    });
+  }
+  for (auto& t : workers)
+    t.join();
+  stop.store(true);
+  render.join();
+  EXPECT_EQ(failures.load(), 0);
 }

@@ -41,11 +41,9 @@ std::string layout_json(const std::string& scene, const std::string& window_path
 void game_shell::on_init() {
   internal_root_key_ = next_available_key("__genie_game_shell_");
   window_path_ = internal_root_key_ + "_game";
-  std::string scene;
-  if (auto* f = findField<std::string>("scene"_key))
-    scene = *f;
-
-  auto tree = wish::import_json(layout_json(scene, window_path_));
+  // The player always shows the active scene (spec/35_async_loading section
+  // 4); "scene" only names the one it starts with.
+  auto tree = wish::import_json(layout_json("*", window_path_));
   auto& c = ctx();
   for (auto& [key, elem] : tree) {
     key_t id = rmi::shared::generate_id();
@@ -58,9 +56,11 @@ void game_shell::on_init() {
 }
 
 dynamic game_shell::on_set(const dynamic& patch) {
-  if (auto* v = patch.findField<std::string>("scene"_key); v && view_) {
+  if (auto* v = patch.findField<std::string>("scene"_key); v && !v->empty()) {
     register_key_name(hash(v->c_str()), *v);
-    (*view_)["scene"_key] = *v;
+    auto& gs = static_cast<context&>(sess());
+    if (gs.scene_manager && gs.scene_manager->find(key_t{*v}))
+      gs.scene_manager->set_active(key_t{*v});
   }
   return patch;
 }

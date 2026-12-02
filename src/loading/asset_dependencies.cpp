@@ -1,0 +1,167 @@
+// MIT License © 2026 Binary Dice Games
+/// @file asset_dependencies.cpp
+#include "src/loading/asset_dependencies.hpp"
+
+#include "src/assets/atlas_asset.hpp"
+#include "src/assets/material_asset.hpp"
+#include "src/assets/post_effect_asset.hpp"
+#include "src/assets/tileset_asset.hpp"
+#include "src/scene/object.hpp"
+
+#include <filesystem>
+#include <set>
+#include <utility>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+namespace {
+
+void add(
+    std::vector<asset_dependency>& out,
+    key_t klass,
+    const std::string& path) {
+  if (!path.empty())
+    out.push_back({klass, path});
+}
+
+std::string text_of(const dynamic& d, key_t field_name) {
+  const auto* f = d.findField<std::string>(field_name);
+  return f ? *f : std::string{};
+}
+
+void add_atlas_of(
+    std::vector<asset_dependency>& out,
+    const std::string& reference) {
+  if (auto split = split_atlas_reference(reference))
+    add(out, "AtlasAsset"_key, split->first);
+}
+
+/// @brief Visit the child objects of the list field @p list_name.
+template <typename Fn>
+void for_each_entry(const dynamic& owner, key_t list_name, Fn&& fn) {
+  const auto* list = owner.findField<dynamic_ptr>(list_name);
+  if (!list || !*list)
+    return;
+  (*list)->forEach([&](key_t, const field& f) {
+    if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>())
+      fn(*f.as<dynamic_ptr>());
+  });
+}
+
+} // namespace
+
+void collect_object_dependencies(
+    object& obj,
+    std::vector<asset_dependency>& out) {
+  auto component_of = [&](key_t klass) -> dynamic* {
+    return obj.find_component(klass);
+  };
+  if (auto* c = component_of("MaterialComponent"_key))
+    add(out, "MaterialAsset"_key, text_of(*c, "material_name"_key));
+  if (auto* c = component_of("AnimatedMeshComponent"_key))
+    add_atlas_of(out, text_of(*c, "image"_key));
+  if (auto* c = component_of("ParticleEmitterComponent"_key))
+    add_atlas_of(out, text_of(*c, "image"_key));
+  if (auto* c = component_of("TilemapComponent"_key))
+    add(out, "TilesetAsset"_key, text_of(*c, "tileset"_key));
+  if (auto* c = component_of("AudioSourceComponent"_key))
+    add(out, "SoundAsset"_key, text_of(*c, "sound_name"_key));
+  if (auto* c = component_of("TextComponent"_key))
+    add(out, "FontAsset"_key, text_of(*c, "font_name"_key));
+  if (auto* c = component_of("VideoComponent"_key))
+    add(out, "VideoAsset"_key, text_of(*c, "video_name"_key));
+  if (auto* c = component_of("PrefabInstanceComponent"_key))
+    add(out, "PrefabAsset"_key, text_of(*c, "prefab"_key));
+  if (auto* c = component_of("ScriptComponent"_key))
+    for_each_entry(*c, "slots"_key, [&](const dynamic& slot) {
+      add(out, "ScriptAsset"_key, text_of(slot, "script"_key));
+    });
+  if (auto* c = component_of("CameraComponent"_key))
+    for_each_entry(*c, "post_effects"_key, [&](const dynamic& slot) {
+      add(out, "PostEffectAsset"_key, text_of(slot, "effect"_key));
+      if (const auto* textures = slot.findField<dynamic_ptr>("textures"_key);
+          textures && *textures)
+        (*textures)->forEach([&](key_t, const field& f) {
+          if (f.is<std::string>())
+            add(out, "TextureAsset"_key, f.as<std::string>());
+        });
+    });
+
+  if (const auto* children = obj.findField<dynamic_ptr>("children"_key);
+      children && *children)
+    (*children)->forEach([&](key_t, const field& f) {
+      if (f.is<dynamic_ptr>())
+        if (auto* child = dynamic_cast<object*>(f.as<dynamic_ptr>().get()))
+          collect_object_dependencies(*child, out);
+    });
+}
+
+std::vector<asset_dependency> collect_scene_dependencies(scene& sc) {
+  std::vector<asset_dependency> all;
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    const auto* objects = lyr.findField<dynamic_ptr>("objects"_key);
+    if (!objects || !*objects)
+      return;
+    (*objects)->forEach([&](key_t, const field& f) {
+      if (f.is<dynamic_ptr>())
+        if (auto* obj = dynamic_cast<object*>(f.as<dynamic_ptr>().get()))
+          collect_object_dependencies(*obj, all);
+    });
+  });
+  std::set<std::pair<uint32_t, std::string>> seen;
+  std::vector<asset_dependency> out;
+  for (auto& dep : all)
+    if (seen.emplace(static_cast<uint32_t>(dep.klass.id), dep.path).second)
+      out.push_back(std::move(dep));
+  return out;
+}
+
+void collect_asset_dependencies(
+    asset& a,
+    const std::string& path,
+    std::vector<asset_dependency>& out) {
+  if (auto* atlas = dynamic_cast<atlas_asset*>(&a)) {
+    for (atlas_channel channel : {atlas_channel::Albedo, atlas_channel::Normal})
+      for (int32_t page = 0; page < atlas->page_count(channel); ++page)
+        add(out, key_t{0U}, atlas_page_relative_path(path, channel, page));
+  } else if (dynamic_cast<material_asset*>(&a)) {
+    auto lk = a.read_lock();
+    add_atlas_of(out, text_of(a, "image"_key));
+    add(out, "ShaderAsset"_key, text_of(a, "shader_name"_key));
+  } else if (auto* tileset = dynamic_cast<tileset_asset*>(&a)) {
+    add(out, "AtlasAsset"_key, tileset->definition().atlas);
+  } else if (auto* effect = dynamic_cast<post_effect_asset*>(&a)) {
+    add(out, "PostEffectAsset"_key, effect->base_path());
+    if (auto def = effect->definition())
+      for (const auto& texture : def->textures)
+        add(out, "TextureAsset"_key, texture.default_path);
+  }
+}
+
+key_t asset_class_for_path(const std::string& path) {
+  static const std::pair<const char*, const char*> kClasses[] = {
+      {".atlas", "AtlasAsset"},
+      {".mat", "MaterialAsset"},
+      {".tileset", "TilesetAsset"},
+      {".prefab", "PrefabAsset"},
+      {".py", "ScriptAsset"},
+      {".postfx", "PostEffectAsset"},
+      {".wav", "SoundAsset"},
+      {".ogg", "SoundAsset"},
+      {".mp3", "SoundAsset"},
+      {".flac", "SoundAsset"},
+      {".ttf", "FontAsset"},
+      {".otf", "FontAsset"},
+      {".mp4", "VideoAsset"},
+      {".webm", "VideoAsset"}};
+  const std::string extension =
+      std::filesystem::path{path}.extension().string();
+  for (const auto& [ext, klass] : kClasses)
+    if (extension == ext)
+      return key_t{std::string{klass}};
+  return key_t{0U};
+}
+
+} // namespace bdg::genie

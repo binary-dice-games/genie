@@ -17,6 +17,7 @@
 #include "src/physics/physics_manager.hpp"
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/scripting/script_manager.hpp"
+#include "src/loading/scene_loader.hpp"
 #include "src/server/prefab_manager.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -68,6 +69,10 @@ class context : public wish::context {
    * `file_service`/`style_service`.
    */
   bison::dynamic_ptr find_manager(bison::key_t klass) const;
+
+  /// Session-scoped singleton: asynchronous scene loading
+  /// (spec/35_async_loading).
+  scene_loader_ptr scene_loader;
 
   /// Session-scoped singleton, mirrors `file_service`/`style_service`.
   /// Centralizes all handling of scenes -- loading, unloading, lookup by
@@ -180,6 +185,19 @@ class context : public wish::context {
   /// @brief Set on every state change: the render thread restarts the
   ///        managers' frame clocks before the next tick.
   std::atomic<bool> simulation_clock_reset{false};
+
+  /// @brief The scene instance ticked last frame; when the active one differs
+  ///        the managers' runtime state is released. Render thread only.
+  std::weak_ptr<scene> ticked_scene;
+  bool has_ticked_scene = false;
+
+  /**
+   * @brief Apply a pending scene switch and, if the active scene instance
+   *        changed (switch, replace or unload), release every manager's
+   *        runtime state for the old one (spec/35_async_loading section 4).
+   * @return The scene to tick this frame, or `nullptr`.
+   */
+  scene_ptr begin_scene_frame();
 
   /// @brief Typed view of `simulation`.
   simulation_state simulation_now() const {
