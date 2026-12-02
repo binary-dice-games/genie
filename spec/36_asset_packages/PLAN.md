@@ -311,6 +311,17 @@ link error; a read from the scene's own package succeeds; a scene loaded
 in play mode switches the filter; Stop removes it; edit mode and
 thumbnails are unaffected.
 
+**Status: done.** Implemented with references rather than a separate
+visible-set snapshot: in loose mode a scene now holds its own package
+(`scene_packages()` from the declarations) and its links
+(`acquire_links()` in `scene_manager::publish_loaded()`), and
+`package_manager::set_play_filter()` refuses files of packages with no
+reference. `editor_manager::play()` refreshes each loaded scene's holder
+from its current links, then turns the filter on; `stop()` turns it off.
+The refusal is a Log error naming the file and package with the fix in
+words; wish's Log has no clickable actions, so there is no **Link
+package** button.
+
 ## Step 11 — Editor Build window and commands
 
 **Goal.** Build from the editor with progress and a log (DESIGN section

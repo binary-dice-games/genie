@@ -90,14 +90,25 @@ class package_manager : public bison::dynamic {
 
   /**
    * @brief The packages a scene at @p path needs, from the catalog (own
-   *        package first, startup package excluded). Empty in loose-file
-   *        mode.
+   *        package first, startup package excluded). In loose-file mode
+   *        its own package from the declarations: its links are only
+   *        known once it is read (acquire_links()).
    * @throws std::runtime_error in packaged mode for a scene not in the
    *         catalog.
    */
   std::vector<std::string> scene_packages(const std::string& path) const;
   /// @brief acquire(holder, scene_packages(path)).
   void acquire_scene(const std::string& holder, const std::string& path);
+  /**
+   * @brief Loose mode: add @p holder's references to a loaded scene's linked
+   *        packages @p links (declared ones, startup excluded), as the
+   *        catalog does for a built scene. No-op when packaged (the catalog
+   *        already lists them).
+   */
+  void acquire_links(const std::string& holder, const std::vector<std::string>& links);
+  /// @brief Make @p holder hold exactly @p names: acquire them, then drop
+  ///        what @p holder held before (acquire before release).
+  void replace(const std::string& holder, const std::vector<std::string>& names);
 
   /// @brief Explicit mount (script/RMI): one more `script` reference.
   void mount(const std::string& name);
@@ -143,6 +154,21 @@ class package_manager : public bison::dynamic {
   ///        whether it is mounted. Empty when nothing is known.
   std::string missing_file_hint(const std::string& path) const;
 
+  // ── Play-mode rehearsal (editor, spec/36 section 4.4) ───────────────────
+
+  /**
+   * @brief Turn the play-mode read filter on or off (loose mode only).
+   *
+   * While on, a read of a file whose package (from the declarations) has no
+   * reference -- no loaded scene links it, no script mounted it, it is not
+   * the startup package -- fails, as the player would not have it mounted;
+   * the refusal is logged once per file. Files in no package are readable
+   * and logged once as a warning. Engine files under `genie/` are exempt.
+   */
+  void set_play_filter(bool on);
+  /// @brief Whether the play-mode filter is on.
+  bool play_filter() const;
+
  private:
   struct state {
     bool packaged = false;
@@ -156,13 +182,19 @@ class package_manager : public bison::dynamic {
     std::map<std::string, std::map<std::string, int>> holders;
     std::map<std::string, int> counts;
     std::set<std::string> pending;
+    bool play_filter = false;
+    std::set<std::string> reported; ///< files the play filter logged
   };
+
+  /// @brief The play filter's decision for @p rel (see set_play_filter()).
+  std::optional<std::string> play_filter_check(const std::string& rel);
 
   /// @brief Open and validate @p name against the catalog.
   std::shared_ptr<const mount_source> open_package(const state& s, const std::string& name) const;
 
   file_system_ptr files_;
   bison::synchronized<state> state_;
+  std::weak_ptr<package_manager> self_; ///< for the play filter's callback
 };
 
 /// @brief Registers `__GeniePackageManager` and its RMI methods.

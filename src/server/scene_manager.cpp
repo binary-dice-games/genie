@@ -49,6 +49,11 @@ scene_ptr scene_manager::load(const std::string& path, key_t name) {
 }
 
 void scene_manager::publish_loaded(key_t name, scene_ptr sc, const std::string& packages_from) {
+  // Loose mode: the links are known now that the scene is read (the
+  // catalog lists them for a built scene); acquire before the store
+  // releases the replaced scene's.
+  if (auto pm = packages(); pm && !packages_from.empty())
+    pm->acquire_links(packages_from, sc->packages());
   store(name, sc, true, packages_from);
   if (on_loaded_)
     on_loaded_(*sc);

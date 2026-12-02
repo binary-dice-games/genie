@@ -10,6 +10,7 @@
 #include "src/scene/scene.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/server/package_manager.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -483,6 +484,23 @@ void editor_manager::play(context& ctx) {
     }
     *play_snapshots_.wlock() = std::move(snapshots);
     *play_undo_mark_.wlock() = undo_stack_.rlock()->size();
+    // Rehearse the player's package boundaries (spec/36_asset_packages
+    // section 4.4): each scene holds its visible set as it is now (links
+    // may have changed since it loaded), then reads outside them fail.
+    if (ctx.package_manager && !ctx.package_manager->packaged() &&
+        !ctx.package_manager->package_names().empty()) {
+      std::vector<std::pair<key_t, std::vector<std::string>>> holders;
+      scene_manager_->for_each_scene([&](key_t name, scene& sc) { holders.emplace_back(name, sc.packages()); });
+      for (auto& [name, links] : holders) {
+        const std::string path = scene_path(name);
+        auto names = path.empty() ? std::vector<std::string>{} : ctx.package_manager->scene_packages(path);
+        names.insert(names.end(), links.begin(), links.end());
+        const std::string holder = scene_manager::holder_of(name);
+        ctx.package_manager->replace(holder, {});
+        ctx.package_manager->acquire_links(holder, names);
+      }
+      ctx.package_manager->set_play_filter(true);
+    }
     // Every Play starts the simulation over from the edit-time scene.
     if (ctx.physics_manager)
       ctx.physics_manager->reset_worlds();
@@ -517,6 +535,8 @@ void editor_manager::stop(context& ctx) {
     return;
   set_simulation(ctx, context::simulation_state::stopped);
   ctx.pending_steps.store(0, std::memory_order_release);
+  if (ctx.package_manager)
+    ctx.package_manager->set_play_filter(false); // edit mode reads everything
   auto snapshots = std::move(*play_snapshots_.wlock());
   play_snapshots_.wlock()->clear();
   if (scene_manager_) {

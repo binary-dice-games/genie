@@ -261,7 +261,9 @@ an unmounted package fails like a missing file.
 
 In loose-file mode (editor, game mode on an unbuilt project) the counts are
 kept the same way, but mounting and unmounting do nothing: `vfs` reads
-disk.
+disk. A scene's references there come from the declarations: its own
+package before it is read, its linked packages once it is
+(`package_manager::acquire_links()`), standing in for the catalog.
 
 ### 4.3 Readers that change
 
@@ -282,15 +284,19 @@ the user store) do not go through packages.
 
 ### 4.4 Visible-set enforcement in the editor
 
-The editor reads loose files, but in **play mode** `vfs` applies the active
-scene's visible set as a filter: a read of a file whose package (looked up
-from the declarations, no build needed) is not in the set fails, and the
-Log panel names the file, its package and the scene, with a **Link
-package** action. Files in no package are readable but logged once as a
-warning ("not in any package: will not ship"). Edit mode is not filtered,
-so editor tooling and thumbnails keep working; play mode is the player's
-rehearsal. A scene loaded from play mode (`genie.scene.load`) switches the
-filter to that scene's visible set, as the player would mount it.
+The editor reads loose files, but in **play mode** `vfs` refuses what the
+player would not have mounted: a file whose package (looked up from the
+declarations, no build needed) has no reference -- no loaded scene links
+it, no script mounted it, it is not the startup package -- fails, and the
+Log names the file and its package and says to link it in the scene's
+Inspector. Since loose-mode references follow scene loads and unloads
+(section 4.2), a scene loaded from play mode (`genie.scene.load`) brings
+its packages exactly as in the player. Entering play mode first refreshes
+every loaded scene's references from its current links (they may have
+changed since it loaded). Files in no package are readable but logged once
+as a warning ("not in any package: it will not ship"); engine files under
+`genie/` are exempt. Edit mode is not filtered, so editor tooling and
+thumbnails keep working; Stop removes the filter.
 
 ## 5. The build
 

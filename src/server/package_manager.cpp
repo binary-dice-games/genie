@@ -20,8 +20,10 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 package_manager_ptr package_manager::instantiate(file_system_ptr files) {
-  return std::make_shared<package_manager>(
+  auto pm = std::make_shared<package_manager>(
       dynamic::instantiate("genie"_key, "__GeniePackageManager"_key), std::move(files));
+  pm->self_ = pm;
+  return pm;
 }
 
 package_manager::package_manager(dynamic&& base, file_system_ptr files)
@@ -178,9 +180,14 @@ bool package_manager::release_one(const std::string& holder, const std::string& 
 
 std::vector<std::string> package_manager::scene_packages(const std::string& path) const {
   auto s = state_.rlock();
-  if (!s->packaged)
-    return {};
   const std::string rel = vfs::normalize(path);
+  if (!s->packaged) {
+    // Loose mode: the scene's own package, as the build would assign it.
+    const std::string own = s->lookup ? s->lookup->find(rel) : std::string{};
+    if (own.empty() || own == s->startup_package)
+      return {};
+    return {own};
+  }
   auto it = s->catalog->scenes.find(rel);
   if (it == s->catalog->scenes.end())
     throw std::runtime_error("scene \"" + path + "\" is not in the build's catalog");
@@ -189,6 +196,27 @@ std::vector<std::string> package_manager::scene_packages(const std::string& path
 
 void package_manager::acquire_scene(const std::string& holder, const std::string& path) {
   acquire(holder, scene_packages(path));
+}
+
+void package_manager::acquire_links(const std::string& holder, const std::vector<std::string>& links) {
+  std::vector<std::string> names;
+  {
+    auto s = state_.rlock();
+    if (s->packaged || !s->lookup)
+      return;
+    for (const auto& n : links)
+      if (n != s->startup_package && s->lookup->declaration(n) &&
+          std::find(names.begin(), names.end(), n) == names.end())
+        names.push_back(n);
+  }
+  if (!names.empty())
+    acquire(holder, names);
+}
+
+void package_manager::replace(const std::string& holder, const std::vector<std::string>& names) {
+  const std::string staging = "replacing:" + holder;
+  acquire(staging, names);
+  transfer(staging, holder);
 }
 
 void package_manager::mount(const std::string& name) {
@@ -308,6 +336,64 @@ std::string package_manager::missing_file_hint(const std::string& path) const {
 }
 
 // ── Registration ─────────────────────────────────────────────────────────────
+
+// ── Play-mode rehearsal ──────────────────────────────────────────────────────
+
+void package_manager::set_play_filter(bool on) {
+  {
+    auto s = state_.wlock();
+    if (s->packaged)
+      return;
+    s->play_filter = on;
+    s->reported.clear();
+  }
+  if (!files_)
+    return;
+  if (!on) {
+    files_->set_filter({});
+    return;
+  }
+  // The filter outlives nothing: the context owns both, and a reader that
+  // races session teardown finds the manager gone and allows the read.
+  std::weak_ptr<package_manager> weak = self_;
+  files_->set_filter([weak](const std::string& rel) -> std::optional<std::string> {
+    auto self = weak.lock();
+    return self ? self->play_filter_check(rel) : std::nullopt;
+  });
+}
+
+bool package_manager::play_filter() const {
+  return state_.rlock()->play_filter;
+}
+
+std::optional<std::string> package_manager::play_filter_check(const std::string& rel) {
+  if (rel.rfind("genie/", 0) == 0)
+    return std::nullopt; // engine files (icons, play snapshots, thumbnails)
+  std::string package;
+  {
+    auto s = state_.rlock();
+    if (!s->play_filter || !s->lookup)
+      return std::nullopt;
+    package = s->lookup->find(rel);
+    if (!package.empty() && (package == s->startup_package || s->counts.count(package)))
+      return std::nullopt;
+    if (s->reported.count(rel)) {
+      if (package.empty())
+        return std::nullopt;
+      return "\"" + rel + "\" is in package \"" + package + "\", which no loaded scene links";
+    }
+  }
+  state_.wlock()->reported.insert(rel);
+  if (package.empty()) {
+    log_warning(kLogAssets, "play mode: \"" + rel + "\" is not in any package: it will not ship");
+    return std::nullopt;
+  }
+  const std::string message = "\"" + rel + "\" is in package \"" + package +
+      "\", which no loaded scene links: the player would not have it mounted";
+  log_error(kLogAssets, "play mode: " + message + ". Link \"" + package +
+                            "\" in the scene's Inspector (Packages) to use it.");
+  return message;
+}
 
 void register_package_manager() {
   auto proto = dynamic_ptr{"__GeniePackageManager"_rkey, {}};
