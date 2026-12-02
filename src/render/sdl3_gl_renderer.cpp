@@ -39,6 +39,7 @@ uint64_t pass_shape_key(const gpu_pass_desc& desc) {
   uint64_t hash = fnv1a(&desc.width, sizeof(desc.width));
   hash = fnv1a(&desc.height, sizeof(desc.height), hash);
   hash = fnv1a(&desc.color_count, sizeof(desc.color_count), hash);
+  hash = fnv1a(&desc.slot, sizeof(desc.slot), hash);
   return hash;
 }
 
@@ -49,6 +50,7 @@ uint64_t pipeline_desc_key(const gpu_pipeline_desc& desc) {
   hash = fnv1a(&desc.vertex_stride, sizeof(desc.vertex_stride), hash);
   hash = fnv1a(&desc.color_target_count, sizeof(desc.color_target_count), hash);
   hash = fnv1a(&desc.blend_enabled, sizeof(desc.blend_enabled), hash);
+  hash = fnv1a(&desc.blend_mode, sizeof(desc.blend_mode), hash);
   return hash;
 }
 
@@ -115,6 +117,7 @@ void sdl3_gl_renderer::load_gl_functions() {
   GENIE_GL_LOAD(UniformBlockBinding, "glUniformBlockBinding");
   GENIE_GL_LOAD(ActiveTexture, "glActiveTexture");
   GENIE_GL_LOAD(BlendFuncSeparate, "glBlendFuncSeparate");
+  GENIE_GL_LOAD(BlendEquation, "glBlendEquation");
 #undef GENIE_GL_LOAD
 }
 
@@ -521,7 +524,7 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
   compiled_pipeline compiled;
   compiled.program = program;
   compiled.vertex_stride = desc.vertex_stride;
-  compiled.blend_enabled = desc.blend_enabled;
+  compiled.blend = desc.effective_blend();
 
   gl_.GenVertexArrays(1, &compiled.vao);
   gl_.GenBuffers(1, &compiled.vbo);
@@ -547,7 +550,7 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
   // material_geometry_pipeline_desc()'s doc comment: no glsl_desktop_source
   // override exists for per-material shaders yet, so this backend always
   // falls back to the built-in geometry fragment shader).
-  static const char* const kSamplerNames[] = {"uAlbedo", "uNormal"};
+  static const char* const kSamplerNames[] = {"uAlbedo", "uNormal", "uShadow"};
   for (const char* name : kSamplerNames) {
     GLint loc = gl_.GetUniformLocation(program, name);
     if (loc >= 0)
@@ -555,6 +558,8 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
   }
 
   compiled.uniform_block_index = gl_.GetUniformBlockIndex(program, "LightingUniforms");
+  if (compiled.uniform_block_index == GL_INVALID_INDEX) // the shadow blur's block
+    compiled.uniform_block_index = gl_.GetUniformBlockIndex(program, "ShaderUniforms");
   if (compiled.uniform_block_index != GL_INVALID_INDEX)
     gl_.UniformBlockBinding(program, compiled.uniform_block_index, /*binding=*/0);
 
@@ -607,11 +612,24 @@ void sdl3_gl_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_dat
   // (spec/28_unified_deferred_rendering/DESIGN.md).
   glDisable(GL_DEPTH_TEST);
 
-  if (compiled->blend_enabled) {
-    glEnable(GL_BLEND);
-    gl_.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-  } else {
-    glDisable(GL_BLEND);
+  switch (compiled->blend) {
+    case gpu_blend_mode::Over:
+      glEnable(GL_BLEND);
+      gl_.BlendEquation(GL_FUNC_ADD);
+      gl_.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+      break;
+    case gpu_blend_mode::Max:
+      glEnable(GL_BLEND);
+      gl_.BlendEquation(GL_MAX);
+      break;
+    case gpu_blend_mode::Erase:
+      glEnable(GL_BLEND);
+      gl_.BlendEquation(GL_FUNC_ADD);
+      gl_.BlendFuncSeparate(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
+      break;
+    case gpu_blend_mode::None:
+      glDisable(GL_BLEND);
+      break;
   }
 
   glDrawElements(GL_TRIANGLES, index_count, GL_UNSIGNED_SHORT, nullptr);

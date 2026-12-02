@@ -374,7 +374,7 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesTwoColorTargetsWithoutDepthTh
     const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
     ASSERT_NE(desc, nullptr);
     EXPECT_EQ(desc->color_target_count, draw.pass_index == 0 ? 2 : 1);
-    EXPECT_EQ(desc->fragment_shader.sampler_count, 2u); // albedo, normal (both passes)
+    EXPECT_EQ(desc->fragment_shader.sampler_count, draw.pass_index == 0 ? 2u : 3u); // albedo, normal (+ shadow mask)
   }
 
   sa.stop();
@@ -1440,5 +1440,200 @@ TEST_F(RenderViewportDeferredTest, ThumbnailGeneratorSkipsAnUnloadableFileAndKee
   }
   EXPECT_TRUE(std::filesystem::exists(sidecar));
   EXPECT_FALSE(std::filesystem::exists(gs->resource_dir / "missing.scene.thumbnail.png"));
+  sa.stop();
+}
+
+// ── Shadows (spec/33_2d_shadows/DESIGN.md) ───────────────────────────────────
+
+namespace {
+
+/// Builds build_test_scene() and switches shadows on: the light casts (with the
+/// given softness and height), and every quad casts when @p mesh_casts.
+void enable_test_shadows(genie::context& gs, bool light_casts, bool mesh_casts, float softness = 0.0f,
+    float light_height = 40.0f) {
+  build_test_scene(gs);
+  auto sc = gs.scene_manager->find("DeferredTestScene"_key);
+  ASSERT_NE(sc, nullptr);
+  sc->for_each_component<genie::light_component>(
+      "LightComponent"_key, [&](genie::layer&, genie::object& obj, genie::light_component& l) {
+        l["cast_shadows"_key] = light_casts;
+        l["shadow_softness"_key] = softness;
+        auto* pose = dynamic_cast<genie::pose_component*>(obj.find_component("PoseComponent"_key));
+        ASSERT_NE(pose, nullptr);
+        (*pose)["depth"_key] = light_height;
+      });
+  sc->for_each_component<genie::mesh_component>(
+      "MeshComponent"_key, [&](genie::layer&, genie::object&, genie::mesh_component& m) {
+        m["cast_shadows"_key] = mesh_casts;
+      });
+}
+
+captured_lighting_uniforms lighting_uniforms_of(const mock_deferred_renderer& renderer, int pass_index) {
+  captured_lighting_uniforms uniforms{};
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == pass_index && draw.uniform_bytes.size() == sizeof(uniforms))
+      std::memcpy(&uniforms, draw.uniform_bytes.data(), sizeof(uniforms));
+  return uniforms;
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, NoShadowPassWithoutAShadowCastingLight) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  enable_test_shadows(*gs, /*light_casts=*/false, /*mesh_casts=*/true);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ASSERT_EQ(renderer.pass_descs.size(), 2u); // geometry, lighting: exactly the pre-shadow frame
+  captured_lighting_uniforms u = lighting_uniforms_of(renderer, 1);
+  EXPECT_LT(u.lights[0]._pad0, 0.0f); // no shadow channel
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, NoShadowPassWithoutCasters) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  enable_test_shadows(*gs, /*light_casts=*/true, /*mesh_casts=*/false);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  EXPECT_EQ(renderer.pass_descs.size(), 2u);
+  // The lighting pass still gets a (zero) mask so its third sampler is bound.
+  const auto& lit = renderer.draws.back();
+  ASSERT_EQ(lit.textures.size(), 3u);
+  EXPECT_EQ(lit.textures[2], renderer.create_solid_texture(0, 0, 0, 0));
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ShadowLightAddsAHalfResolutionMaskPassBeforeLighting) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  enable_test_shadows(*gs, /*light_casts=*/true, /*mesh_casts=*/true);
+
+  auto vp = make_deferred_viewport(200, 200);
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ASSERT_EQ(renderer.pass_descs.size(), 3u); // geometry, shadow mask, lighting
+  EXPECT_EQ(renderer.pass_descs[0].color_count, 2);
+  EXPECT_EQ(renderer.pass_descs[1].width, 100);
+  EXPECT_EQ(renderer.pass_descs[1].height, 100);
+  EXPECT_EQ(renderer.pass_descs[1].color_count, 1);
+  EXPECT_EQ(renderer.pass_descs[2].width, 200);
+
+  // The shadow pass issues ground stamps with the "max" blend.
+  bool saw_max = false;
+  for (const auto& draw : renderer.draws) {
+    if (draw.pass_index != 1)
+      continue;
+    const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
+    ASSERT_NE(desc, nullptr);
+    EXPECT_EQ(desc->color_target_count, 1);
+    saw_max = saw_max || desc->effective_blend() == genie::gpu_blend_mode::Max;
+  }
+  EXPECT_TRUE(saw_max);
+
+  // The lighting pass samples the mask (target of pass 2 = group id 2) and
+  // carries channel 0 / strength 1 for the light.
+  const auto& lit = renderer.draws.back();
+  ASSERT_EQ(lit.pass_index, 2);
+  ASSERT_EQ(lit.textures.size(), 3u);
+  EXPECT_EQ(lit.textures[2], ImTextureID{(uintptr_t{2} << 8) | 0u});
+  captured_lighting_uniforms u = lighting_uniforms_of(renderer, 2);
+  EXPECT_FLOAT_EQ(u.lights[0]._pad0, 0.0f);
+  EXPECT_FLOAT_EQ(u.lights[0]._pad2, 1.0f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, SoftShadowsAddTwoBlurPassesAndHardOnesDoNot) {
+  {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    genie::context* gs = sa.ctx;
+    enable_test_shadows(*gs, true, true, /*softness=*/8.0f);
+    auto vp = make_deferred_viewport();
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    // geometry, mask, blur H, blur V, lighting -- blur targets are distinct slots
+    ASSERT_EQ(renderer.pass_descs.size(), 5u);
+    EXPECT_EQ(renderer.pass_descs[2].slot, 2);
+    EXPECT_EQ(renderer.pass_descs[3].slot, 3);
+    // Lighting reads the vertical blur's output, not the raw mask.
+    EXPECT_EQ(renderer.draws.back().textures[2], ImTextureID{(uintptr_t{4} << 8) | 0u});
+    sa.stop();
+  }
+  {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    genie::context* gs = sa.ctx;
+    enable_test_shadows(*gs, true, true, /*softness=*/0.0f);
+    auto vp = make_deferred_viewport();
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    EXPECT_EQ(renderer.pass_descs.size(), 3u);
+    sa.stop();
+  }
+}
+
+TEST_F(RenderViewportDeferredTest, OnlyTheFourBrightestShadowLightsGetChannels) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  enable_test_shadows(*gs, true, true);
+  auto sc = gs->scene_manager->find("DeferredTestScene"_key);
+  ASSERT_NE(sc, nullptr);
+  // Five more shadow lights of rising intensity (the scene's own is 2.5).
+  sc->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
+    for (int i = 0; i < 5; ++i) {
+      auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+      auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+      (*pose)["depth"_key] = 40.0f;
+      obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+      auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+      (*light)["intensity"_key] = 3.0f + float(i);
+      (*light)["cast_shadows"_key] = true;
+      obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
+      lyr.add_object(bison::key_t{"ExtraLight" + std::to_string(i)}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    }
+  });
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  captured_lighting_uniforms u = lighting_uniforms_of(renderer, 2);
+  ASSERT_EQ(u.light_count, 6);
+  int with_channel = 0;
+  float original_channel = 99.0f;
+  for (int i = 0; i < u.light_count; ++i) {
+    if (u.lights[i]._pad0 >= 0.0f)
+      ++with_channel;
+    if (std::fabs(u.lights[i].intensity - 2.5f) < 1e-4f)
+      original_channel = u.lights[i]._pad0;
+  }
+  EXPECT_EQ(with_channel, 4);
+  EXPECT_LT(original_channel, 0.0f); // the dimmest light lost out
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, DebugViewShadowBufferSetsTheLightingDebugMode) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  enable_test_shadows(*gs, true, true);
+  gs->editor_manager->set_debug_view(genie::viewport_debug_view::shadow_buffer);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  EXPECT_FLOAT_EQ(lighting_uniforms_of(renderer, 2).debug_view, 3.0f);
   sa.stop();
 }

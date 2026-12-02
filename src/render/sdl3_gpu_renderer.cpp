@@ -51,6 +51,7 @@ uint64_t pass_shape_key(const gpu_pass_desc& desc) {
   uint64_t hash = fnv1a(&desc.width, sizeof(desc.width));
   hash = fnv1a(&desc.height, sizeof(desc.height), hash);
   hash = fnv1a(&desc.color_count, sizeof(desc.color_count), hash);
+  hash = fnv1a(&desc.slot, sizeof(desc.slot), hash);
   return hash;
 }
 
@@ -60,6 +61,7 @@ uint64_t pipeline_desc_key(const gpu_pipeline_desc& desc) {
   hash = fnv1a(&desc.vertex_stride, sizeof(desc.vertex_stride), hash);
   hash = fnv1a(&desc.color_target_count, sizeof(desc.color_target_count), hash);
   hash = fnv1a(&desc.blend_enabled, sizeof(desc.blend_enabled), hash);
+  hash = fnv1a(&desc.blend_mode, sizeof(desc.blend_mode), hash);
   return hash;
 }
 
@@ -588,7 +590,26 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
   for (auto& t : color_targets) {
     t = SDL_GPUColorTargetDescription{};
     t.format = kColorTargetFormat;
-    if (desc.blend_enabled) {
+    const gpu_blend_mode blend = desc.effective_blend();
+    if (blend == gpu_blend_mode::Max) {
+      // Shadow stamps: keep the larger value per channel (factors are ignored).
+      t.blend_state.enable_blend = true;
+      t.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+      t.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+      t.blend_state.color_blend_op = SDL_GPU_BLENDOP_MAX;
+      t.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+      t.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+      t.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_MAX;
+    } else if (blend == gpu_blend_mode::Erase) {
+      // dst *= 1 - src_alpha in every channel.
+      t.blend_state.enable_blend = true;
+      t.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+      t.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+      t.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+      t.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+      t.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+      t.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    } else if (blend == gpu_blend_mode::Over) {
       // Standard alpha blending, matching the proven blendFuncSeparate() the
       // wish base client already uses for widget compositing
       // (extern/wish/resources/embedded/web/client.js).

@@ -9,6 +9,8 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 
+#include <algorithm>
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
@@ -31,6 +33,16 @@ rect mesh_component::local_cell_rect(int cell_index) const {
   vec2 p = pivot();
   vec2 origin{-w * p.x + static_cast<float>(col) * cell_w, -h * p.y + static_cast<float>(row) * cell_h};
   return rect{origin, {origin.x + cell_w, origin.y + cell_h}};
+}
+
+float mesh_component::shadow_card_height() const {
+  if (shadow_surface_flat())
+    return 0.0f;
+  const float explicit_height =
+      cached_field_or<float>(*this, shadow_height_field_, bison::key_t{"shadow_height"}, 0.0f);
+  if (explicit_height > 0.0f)
+    return explicit_height;
+  return std::max(0.0f, height() * pivot().y);
 }
 
 vec2 mesh_component::field_pivot() const {
@@ -120,6 +132,45 @@ void register_mesh_component() {
           attr<Enum>(Enum::table{{"Mesh", 0}, {"Image", 1}}),
           attr<Category>("Geometry"),
           attr<Order>(5)});
+  proto->addField(
+      "cast_shadows"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Cast Shadows"),
+          attr<Description>("The object throws a shadow (its image's silhouette) from every light that has "
+                            "\"Cast Shadows\" on. It stands on the floor at its pivot."),
+          attr<Category>("Shadows"),
+          attr<Order>(0)});
+  proto->addField(
+      "receive_shadows"_rkey,
+      field{
+          true,
+          attr<DisplayName>("Receive Shadows"),
+          attr<Description>("Shadows falling on this object darken it."),
+          attr<Category>("Shadows"),
+          attr<Order>(1)});
+  proto->addField(
+      "shadow_surface"_rkey,
+      field{
+          "Upright"_rkey,
+          attr<DisplayName>("Shadow Surface"),
+          attr<Description>("\"Upright\": a standing card (tree, character, wall); shadows climb it. "
+                            "\"Flat\": a decal on the floor (rug, puddle); it never casts."),
+          attr<Enum>(Enum::table{{"Upright", 0}, {"Flat", 1}}),
+          attr<Category>("Shadows"),
+          attr<Order>(2)});
+  (void)"Flat"_rkey;
+  proto->addField(
+      "shadow_height"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Shadow Height"),
+          attr<Description>("Height of the object's card in world units, which sets its shadow's length. "
+                            "0 uses the mesh height above the pivot."),
+          attr<Range>(0.0, 100000.0),
+          attr<Step>(1.0),
+          attr<Category>("Shadows"),
+          attr<Order>(3)});
   (void)"Image"_rkey; // register the name for the Inspector and saved scenes
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Mesh Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));

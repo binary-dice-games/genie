@@ -13,6 +13,9 @@
 # which backends are on.
 genie_add_test(genie_gl_gbuffer_shaders_tests test_gl_gbuffer_shaders.cpp)
 
+# Pure shadow geometry (spec/33_2d_shadows/DESIGN.md section 3.2), header-only.
+genie_add_test(genie_shadow_projection_tests test_shadow_projection.cpp)
+
 # Not under EMSCRIPTEN: the wasm tests run under Node, which has no canvas
 # for a window; the browser smoke test (tests/wasm/smoke_test.cjs) covers
 # this backend there instead.

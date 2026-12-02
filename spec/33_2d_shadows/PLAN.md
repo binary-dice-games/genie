@@ -1,5 +1,11 @@
 # 33_2d_shadows — implementation plan
 
+> **Implementation status.** Steps 1-6 are implemented and tested; step 7 is
+> partly done (docs, README, spec 07 note; editor overlays not done); step 8 is
+> not done (demo scene, screenshot tests, measurements, `wasm`). Verified here
+> with MSVC Debug builds and a real OpenGL context (`sdl3_gl`); `sdl3_gpu` and
+> the `wasm` preset were not run. Deviations are tagged per step.
+
 Implements [DESIGN.md](DESIGN.md): per-light shadow casting, per-sprite cast and
 receive, height-aware projection (light depth/elevation sets shadow length),
 shadows on other objects, soft shadows. Section references ("DESIGN 3.3")
@@ -14,6 +20,8 @@ the `wasm` preset building and all existing tests green, and lands on both
 step's result when done (`[done]`, `[done, deviated: ...]`).
 
 ## Step 1: fields and components
+
+**Status: [done]**
 
 **Goal:** the data model exists, saves, loads, clones and shows in the Inspector
 (DESIGN 5.1, 5.2).
@@ -36,6 +44,8 @@ bottom; an old scene file without the fields loads with defaults.
 
 ## Step 2: projection math
 
+**Status: [done]** `src/render/shadow_projection.hpp` (header-only), 13 tests.
+
 **Goal:** all shadow geometry in one pure library (DESIGN 3.1, 3.2).
 
 **Deliverables:** `src/render/shadow_projection.hpp/.cpp` (small static library
@@ -51,6 +61,8 @@ properties listed in DESIGN 8 "Pure math", plus an elevation-near-0 cap and a
 `Lz <= H` clamp.
 
 ## Step 3: renderer primitives
+
+**Status: [done, deviated: `gpu_pass_desc::slot` added so ping-pong passes of one shape get distinct targets; the GL backend binds samplers by the fixed names `uAlbedo`/`uNormal`/`uShadow` and finds a fragment uniform block named `LightingUniforms` or `ShaderUniforms`]** `sdl3_gpu` code written, not run.
 
 **Goal:** the backends can express the shadow pass (DESIGN 5.3) with no frame
 changing yet.
@@ -72,6 +84,8 @@ by `1 - alpha`, `Over` is unchanged; screenshot parity of
 `tests/test_demo_lighting.cpp` unchanged.
 
 ## Step 4: shadow light selection and draw-list records
+
+**Status: [done, deviated: `render.shadow_quality`/`shadow_scale`/`shadow_max_casters` are read from `genie::config` each frame; no separate `shadow_collect` file (the code is in `render_viewport_deferred()` and `shadow_pass.cpp`); no test for quality `off` through config]**
 
 **Goal:** the CPU side decides what is drawn (DESIGN 3.3, 3.4, 7).
 
@@ -96,6 +110,8 @@ order).
 
 ## Step 5: hard shadows end to end
 
+**Status: [done, deviated: shadow code is `src/imgui/shadow_pass.hpp/.cpp`; the pass is tested directly on a real GL context (`src/imgui/tests/test_shadow_pass_gl.cpp`) rather than with demo-scene screenshots]**
+
 **Goal:** a light with `"cast_shadows"` darkens ground and receivers, hard
 edged (DESIGN 3.3, 3.4).
 
@@ -118,6 +134,8 @@ screenshot tests on both backends for the DESIGN 8 cases that need no blur
 
 ## Step 6: soft shadows
 
+**Status: [done]**
+
 **Goal:** penumbra (DESIGN 3.5).
 
 **Deliverables:** `shadow_blur` shader pair, the two ping-pong half-res passes
@@ -130,6 +148,8 @@ soft edge ramp is monotonic and wider than the hard one, a hard light and a
 soft light in one scene keep their own radii (channels do not bleed).
 
 ## Step 7: editor, MCP, docs
+
+**Status: [partial]** Done: `docs/shadows.md`, README, spec 07 note, Inspector fields (reflection), `shadow_buffer` debug view. Not done: the Scene view overlays for a selected light's shadow range and a caster's card height.
 
 **Goal:** authors can use and see it.
 
@@ -152,6 +172,8 @@ soft light in one scene keep their own radii (channels do not bleed).
 overlay helper); documentation links resolve.
 
 ## Step 8: demo, performance, wasm
+
+**Status: [not done]** No demo scene, no `tests/test_demo_shadows.cpp`, no frame-time measurements, `wasm` preset not built.
 
 **Goal:** prove it on real content and measure (DESIGN 3.5, 6.3).
 

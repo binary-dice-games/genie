@@ -60,6 +60,51 @@ void register_light_component() {
                             "\"Directional\" only: 0 lights only normal-mapped slopes, 90 lights flat "
                             "surfaces fully, 30-60 suits sunlight or moonlight."),
           attr<Category>("Light")});
+  proto->addField(
+      "cast_shadows"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Cast Shadows"),
+          attr<Description>("Sprites with \"Cast Shadows\" on throw shadows away from this light. Shadow "
+                            "length follows the light's height (Point: the object's depth; Directional: "
+                            "\"elevation\"). At most 4 lights per viewport cast shadows."),
+          attr<Category>("Shadows")});
+  proto->addField(
+      "shadow_range"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Shadow Range"),
+          attr<Description>("Point lights: casters farther than this from the light are ignored and shadows "
+                            "fade out near it. 0 uses \"Range\"."),
+          attr<Range>(0.0, 100000.0),
+          attr<Category>("Shadows")});
+  proto->addField(
+      "shadow_max_length"_rkey,
+      field{
+          float{128.0f},
+          attr<DisplayName>("Shadow Max Length"),
+          attr<Description>("Longest shadow, in world units. Bounds the shadows of low (grazing) lights."),
+          attr<Range>(0.0, 100000.0),
+          attr<Category>("Shadows")});
+  proto->addField(
+      "shadow_strength"_rkey,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Shadow Strength"),
+          attr<Description>("How much of this light a shadow removes: 1 removes all of it, 0 nothing. "
+                            "Ambient light is never shadowed."),
+          attr<Range>(0.0, 1.0),
+          attr<Step>(0.05),
+          attr<Category>("Shadows")});
+  proto->addField(
+      "shadow_softness"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Shadow Softness"),
+          attr<Description>("Penumbra width in world units. 0 gives hard shadow edges."),
+          attr<Range>(0.0, 1000.0),
+          attr<Step>(0.5),
+          attr<Category>("Shadows")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Light Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("light"), 100));

@@ -67,6 +67,28 @@ class light_component : public component {
   }
   /// @brief Cached `get_as<float>("range"_key, 200.0f)`.
   float range() const { return cached_field_or<float>(*this, range_field_, bison::key_t{"range"}, 200.0f); }
+  /// @brief `"cast_shadows"`: whether this light produces shadows
+  ///        (spec/33_2d_shadows/DESIGN.md section 5.1). Ambient lights ignore it.
+  bool casts_shadows() const {
+    return cached_field_or<bool>(*this, cast_shadows_field_, bison::key_t{"cast_shadows"}, false);
+  }
+  /// @brief `"shadow_range"` (Point only): casters farther than this from the
+  ///        light are skipped. 0 means "use `range()`".
+  float shadow_range() const {
+    return cached_field_or<float>(*this, shadow_range_field_, bison::key_t{"shadow_range"}, 0.0f);
+  }
+  /// @brief `"shadow_max_length"`: cap on shadow travel, world units.
+  float shadow_max_length() const {
+    return cached_field_or<float>(*this, shadow_max_length_field_, bison::key_t{"shadow_max_length"}, 128.0f);
+  }
+  /// @brief `"shadow_strength"` in [0, 1]: how much of the light a shadow removes.
+  float shadow_strength() const {
+    return cached_field_or<float>(*this, shadow_strength_field_, bison::key_t{"shadow_strength"}, 1.0f);
+  }
+  /// @brief `"shadow_softness"`: penumbra width in world units, 0 = hard.
+  float shadow_softness() const {
+    return cached_field_or<float>(*this, shadow_softness_field_, bison::key_t{"shadow_softness"}, 0.0f);
+  }
   /// @brief `"elevation"` (degrees, Directional only) in radians: 0 is a
   ///        purely horizontal light (lights only slopes of a normal map),
   ///        90 shines straight onto the scene (lights flat surfaces fully).
@@ -80,6 +102,11 @@ class light_component : public component {
   mutable bison::field* intensity_field_ = nullptr;
   mutable bison::field* range_field_ = nullptr;
   mutable bison::field* elevation_field_ = nullptr;
+  mutable bison::field* cast_shadows_field_ = nullptr;
+  mutable bison::field* shadow_range_field_ = nullptr;
+  mutable bison::field* shadow_max_length_field_ = nullptr;
+  mutable bison::field* shadow_strength_field_ = nullptr;
+  mutable bison::field* shadow_softness_field_ = nullptr;
 };
 
 /**

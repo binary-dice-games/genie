@@ -176,7 +176,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     uint32_t vertex_stride = 0;
     std::vector<GLint> sampler_locations;
     GLuint uniform_block_index = GL_INVALID_INDEX;
-    bool blend_enabled = false;
+    gpu_blend_mode blend = gpu_blend_mode::None;
   };
   /// @brief Mirrors `sdl3_gpu_renderer::FontKey` -- (path, size) cache key.
   struct FontKey {
@@ -232,6 +232,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     PFNGLUNIFORMBLOCKBINDINGPROC UniformBlockBinding = nullptr;
     PFNGLACTIVETEXTUREPROC ActiveTexture = nullptr;
     PFNGLBLENDFUNCSEPARATEPROC BlendFuncSeparate = nullptr;
+    PFNGLBLENDEQUATIONPROC BlendEquation = nullptr;
   };
 
   void load_gl_functions();

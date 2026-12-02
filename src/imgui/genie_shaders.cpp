@@ -10,6 +10,11 @@
 #include "geometry_vert_spv.h"
 #include "lighting_frag_spv.h"
 #include "lighting_vert_spv.h"
+#include "shadow_blur_frag_spv.h"
+#include "shadow_erase_frag_spv.h"
+#include "shadow_stamp_ground_frag_spv.h"
+#include "shadow_stamp_receive_frag_spv.h"
+#include "shadow_stamp_vert_spv.h"
 
 namespace bdg::genie {
 
@@ -30,6 +35,31 @@ const std::vector<uint8_t>& lighting_vert_spv() {
 
 const std::vector<uint8_t>& lighting_frag_spv() {
   static const std::vector<uint8_t> kBytes(lighting_frag_spv_bytes, lighting_frag_spv_bytes + lighting_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& shadow_stamp_vert_spv() {
+  static const std::vector<uint8_t> kBytes(shadow_stamp_vert_spv_bytes, shadow_stamp_vert_spv_bytes + shadow_stamp_vert_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& shadow_stamp_ground_frag_spv() {
+  static const std::vector<uint8_t> kBytes(shadow_stamp_ground_frag_spv_bytes, shadow_stamp_ground_frag_spv_bytes + shadow_stamp_ground_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& shadow_stamp_receive_frag_spv() {
+  static const std::vector<uint8_t> kBytes(shadow_stamp_receive_frag_spv_bytes, shadow_stamp_receive_frag_spv_bytes + shadow_stamp_receive_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& shadow_erase_frag_spv() {
+  static const std::vector<uint8_t> kBytes(shadow_erase_frag_spv_bytes, shadow_erase_frag_spv_bytes + shadow_erase_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& shadow_blur_frag_spv() {
+  static const std::vector<uint8_t> kBytes(shadow_blur_frag_spv_bytes, shadow_blur_frag_spv_bytes + shadow_blur_frag_spv_bytes_size);
   return kBytes;
 }
 

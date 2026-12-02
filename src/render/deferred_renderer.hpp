@@ -63,6 +63,16 @@ struct gpu_shader_desc {
   uint32_t uniform_buffer_size = 0;  ///< Bytes; 0 if this stage has no uniform buffer.
 };
 
+/// @brief Blend state of a pipeline's color targets (the same on every target;
+///        GLES 3.0 has no per-target blend functions).
+///        `Over` is the geometry pass's coverage blend (see
+///        `gpu_pipeline_desc::blend_enabled`); `Max` keeps the larger of source
+///        and destination per channel (shadow stamps accumulate without
+///        double-darkening); `Erase` multiplies the destination by
+///        `1 - src_alpha` in every channel (an opaque sprite hides the shadow
+///        behind it). See spec/33_2d_shadows/DESIGN.md section 3.3.
+enum class gpu_blend_mode : uint8_t { None, Over, Max, Erase };
+
 /// @brief Describes a graphics pipeline to compile (or fetch from cache) via
 ///        `create_gpu_pipeline()`.
 struct gpu_pipeline_desc {
@@ -79,6 +89,12 @@ struct gpu_pipeline_desc {
   /// There is no depth test or depth attachment at all: overlap is decided
   /// by draw order (spec/28_unified_deferred_rendering/DESIGN.md 3.3).
   bool blend_enabled = false;
+  /// Blend state used when `blend_enabled` is false; `blend_enabled == true`
+  /// is the same as `gpu_blend_mode::Over`.
+  gpu_blend_mode blend_mode = gpu_blend_mode::None;
+
+  /// @brief The blend state this pipeline resolves to.
+  gpu_blend_mode effective_blend() const { return blend_enabled ? gpu_blend_mode::Over : blend_mode; }
 };
 
 /// @brief Describes the render targets a `begin_gpu_pass()` call should
@@ -88,6 +104,9 @@ struct gpu_pass_desc {
   int width = 0;
   int height = 0;
   int color_count = 1;
+  /// Distinguishes passes of the same shape that must not share targets
+  /// (a pass that samples the previous pass's output, e.g. the shadow blur).
+  int slot = 0;
 };
 
 /**

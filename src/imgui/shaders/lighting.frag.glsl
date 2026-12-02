@@ -25,12 +25,17 @@ layout(location = 0) out vec4 out_color;
 
 layout(set = 2, binding = 0) uniform sampler2D albedo_tex;
 layout(set = 2, binding = 1) uniform sampler2D normal_tex;
+// Shadow mask (spec/33_2d_shadows/DESIGN.md section 3.4): one channel per
+// shadow-casting light, 0 = lit, 1 = fully shadowed.
+layout(set = 2, binding = 2) uniform sampler2D shadow_tex;
 
 // One entry's layout mirrors gpu_light_uniform exactly (four vec4-sized
 // 16-byte groups, so no implicit std140 padding surprises):
 //   pos.xyz = world position (z = the light's pose depth: its height
-//             above the z = 0 scene plane), pos.w unused
-//   dir.xy  = direction * cos(elevation), dir.z = sin(elevation) (Directional only)
+//             above the z = 0 scene plane), pos.w = shadow mask channel
+//             (0-3, or -1 for a light that casts no shadow)
+//   dir.xy  = direction * cos(elevation), dir.z = sin(elevation) (Directional only),
+//   dir.w   = shadow strength (0-1)
 //   color_intensity.rgb = light color, .a = intensity
 //   range = range, light_type = 0 Point, 1 Directional, 2 Ambient (an int)
 // range + light_type are declared as float + int, exactly as C++ writes
@@ -83,6 +88,12 @@ void main() {
   vec2 world_xy = u.camera.xy + (screen_px - u.viewport_size.xy * 0.5) / u.camera.z;
   vec3 frag_pos = vec3(world_xy, 0.0);
 
+  vec4 shadow_mask = texture(shadow_tex, v_uv);
+  // viewport_size.z = 3: the "Shadow Buffer" debug view (the mask itself).
+  if (u.viewport_size.z > 2.5) {
+    out_color = vec4(max(shadow_mask.rgb, vec3(shadow_mask.a)), 1.0);
+    return;
+  }
   vec3 lit = vec3(0.0);
   int count = u.light_count.x;
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {
@@ -108,8 +119,14 @@ void main() {
       attenuation = clamp(1.0 - dist / range, 0.0, 1.0);
     }
 
+    float visibility = 1.0;
+    if (light.pos.w > -0.5) {
+      int ch = int(light.pos.w + 0.5);
+      float m = ch == 0 ? shadow_mask.r : (ch == 1 ? shadow_mask.g : (ch == 2 ? shadow_mask.b : shadow_mask.a));
+      visibility = 1.0 - clamp(light.dir.w, 0.0, 1.0) * m;
+    }
     float ndotl = max(dot(normal, light_dir), 0.0);
-    lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation;
+    lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation * visibility;
   }
 
   out_color = vec4(mix(albedo * lit, albedo, emissive), coverage);
