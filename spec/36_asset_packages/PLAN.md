@@ -365,6 +365,11 @@ with the demo's packages.
 **Tests.** Tool schemas; `list_packages` on the demo; `build_packages`
 returns the final status.
 
+**Status: done.** `src/mcp/tools_packages.cpp`. `build_packages` waits by
+default (`wait`, `timeout_seconds`) while holding the session lock, which
+the build worker never needs. The tests use a small fixture project
+instead of the demo, which has no declarations until step 13.
+
 ## Step 13 — Demo project, documentation, wasm
 
 **Goal.** The demo ships as packages and the feature is documented.

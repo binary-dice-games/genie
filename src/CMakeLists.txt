@@ -712,6 +712,7 @@ add_library(genie_mcp STATIC
   mcp/tools_tilemap.cpp
   mcp/tools_sketch.cpp
   mcp/tools_postfx.cpp
+  mcp/tools_packages.cpp
   mcp/tools_metadata.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp

@@ -9,3 +9,4 @@ target_compile_definitions(genie_mcp_metadata_tests PRIVATE GENIE_DEMO_PROJECT_D
 genie_add_test(genie_mcp_postfx_tests test_mcp_postfx.cpp)
 add_dependencies(genie_mcp_postfx_tests genie_demo_assets)
 target_compile_definitions(genie_mcp_postfx_tests PRIVATE GENIE_DEMO_RESOURCES="${CMAKE_SOURCE_DIR}/projects/demo/resources")
+genie_add_test(genie_mcp_packages_tests test_mcp_packages.cpp)

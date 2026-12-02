@@ -347,6 +347,24 @@ std::string package_manager::missing_file_hint(const std::string& path) const {
 
 // ── Registration ─────────────────────────────────────────────────────────────
 
+std::vector<std::string> package_manager::package_files(const std::string& name) const {
+  std::vector<std::string> out;
+  auto s = state_.rlock();
+  if (s->catalog) {
+    for (const auto& [path, owner] : s->catalog->files)
+      if (owner == name)
+        out.push_back(path);
+  } else if (s->lookup) {
+    out = s->lookup->files_of(name);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+std::optional<project> package_manager::source_project() const {
+  return state_.rlock()->source;
+}
+
 // ── Play-mode rehearsal ──────────────────────────────────────────────────────
 
 void package_manager::set_play_filter(bool on) {

@@ -157,6 +157,11 @@ class package_manager : public bison::dynamic {
   /// @brief The declaration file of @p name, relative to the assets
   ///        directory (loose mode), or empty.
   std::string declaration_file(const std::string& name) const;
+  /// @brief The files of package @p name, resource-relative and sorted:
+  ///        assigned by the declarations (loose) or listed by the catalog.
+  std::vector<std::string> package_files(const std::string& name) const;
+  /// @brief The source project build() builds (loose mode), if any.
+  std::optional<project> source_project() const;
 
   /// @brief A hint for a missing file: the package that holds it, and
   ///        whether it is mounted. Empty when nothing is known.
