@@ -87,6 +87,7 @@
 #endif
 #ifdef GENIE_SDL3_GL_ENABLED
 #include "src/render/gl_gbuffer_shaders.hpp"
+#include "src/render/post_builtin_shaders.hpp"
 #endif
 
 namespace bdg::genie {
@@ -2957,6 +2958,75 @@ constexpr size_t kMaxQuadsPerBatch = 16000;
 ///        extends the last run when @p key matches it and the run has room,
 ///        and starts a new run otherwise. Runs are drawn in order, so
 ///        batching never reorders quads.
+// ── Post-processing aux data (spec/34_post_processing/DESIGN.md section 3.5) ─
+//
+// When a camera's chain samples motion, depth or mask, every quad the
+// geometry walk appends also gets aux vertices, kept in runs parallel to the
+// geometry runs so the aux pass re-submits the same quads in the same order.
+
+/// One aux-pass vertex (aux.vert.glsl's layout).
+struct aux_vertex {
+  float x, y;        ///< clip position (as the geometry vertex)
+  float u, v, alpha; ///< atlas uv and tint alpha (coverage)
+  float vx, vy;      ///< velocity, pixels per frame (screen y down)
+  float depth;       ///< layer camera distance mapped to 0..1
+  float mr, mg, mb;  ///< mask channels
+};
+
+/// The walk's current cell, set before each cell's quads are appended.
+struct aux_recorder {
+  bool track_motion = false; ///< Velocity (only the motion input needs it).
+  view_2d lv;                ///< The cell's layer view now ...
+  view_2d lv_prev;           ///< ... and last frame (previous camera).
+  bool has_prev = false;
+  bool object_moved = false;
+  transform2d now_to_prev;   ///< Maps this frame's world positions to last frame's.
+  float depth = 1.0f;
+  color3 mask{0.0f, 0.0f, 0.0f};
+  std::vector<std::vector<aux_vertex>> runs; ///< Parallel to the geometry runs.
+};
+
+/// Set by render_viewport_deferred() while it walks a frame needing aux data.
+aux_recorder* g_aux = nullptr;
+
+transform2d inverse_of(const transform2d& t) {
+  transform2d inv;
+  const float det = t.m00 * t.m11 - t.m01 * t.m10;
+  if (std::abs(det) < 1e-12f)
+    return inv;
+  inv.m00 = t.m11 / det;
+  inv.m01 = -t.m01 / det;
+  inv.m10 = -t.m10 / det;
+  inv.m11 = t.m00 / det;
+  inv.tx = -(inv.m00 * t.tx + inv.m01 * t.ty);
+  inv.ty = -(inv.m10 * t.tx + inv.m11 * t.ty);
+  return inv;
+}
+
+/// @brief Records @p verts' aux vertices for the run they just joined.
+void record_aux_quad(size_t run_count, const geometry_vertex (&verts)[4]) {
+  aux_recorder& aux = *g_aux;
+  if (aux.runs.size() < run_count)
+    aux.runs.resize(run_count);
+  std::vector<aux_vertex>& out = aux.runs[run_count - 1];
+  const vec2 size = aux.lv.size;
+  for (const geometry_vertex& v : verts) {
+    float vx = 0.0f;
+    float vy = 0.0f;
+    if (aux.track_motion && aux.has_prev) {
+      // Clip -> this layer's world, back through last frame's transform and
+      // camera, -> last frame's clip.
+      const vec2 world{v.x * 0.5f * size.x / aux.lv.zoom + aux.lv.camera.x,
+          v.y * 0.5f * size.y / aux.lv.zoom + aux.lv.camera.y};
+      const vec2 prev_world = aux.object_moved ? aux.now_to_prev.apply(world) : world;
+      const vec2 prev_clip = aux.lv_prev.to_clip(prev_world);
+      vx = (v.x - prev_clip.x) * 0.5f * size.x;
+      vy = (v.y - prev_clip.y) * 0.5f * size.y;
+    }
+    out.push_back({v.x, v.y, v.u, v.v, v.a, vx, vy, aux.depth, aux.mask.r, aux.mask.g, aux.mask.b});
+  }
+}
+
 void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key key, const geometry_vertex (&verts)[4]) {
   if (runs.empty() || !(runs.back().key == key) || runs.back().vertices.size() + 4 > kMaxQuadsPerBatch * 4) {
     runs.emplace_back();
@@ -2968,6 +3038,8 @@ void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key ke
   static constexpr uint16_t kQuadIndexOffsets[6] = {0, 1, 2, 0, 2, 3};
   for (uint16_t offset : kQuadIndexOffsets)
     run.indices.push_back(static_cast<uint16_t>(base + offset));
+  if (g_aux)
+    record_aux_quad(runs.size(), verts);
 }
 
 /// @brief Appends one geometry quad per live particle of @p emitter (owned
@@ -3310,7 +3382,7 @@ std::vector<ImTextureID> build_geometry_textures(wish::imgui_renderer& r, shader
   return textures;
 }
 
-gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format = gpu_target_format::RGBA8) {
+gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format = gpu_target_format::RGBA8, int targets = 1) {
   gpu_pipeline_desc desc;
   desc.target_format = format;
   desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
@@ -3330,7 +3402,35 @@ gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format = gpu_target_f
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, u))},
   };
   desc.vertex_stride = sizeof(fullscreen_vertex);
-  desc.color_target_count = 1;
+  desc.color_target_count = targets; // 2: + the illumination-only `light` output
+  return desc;
+}
+
+/// @brief The post-processing aux pass (aux.vert/frag.glsl): two blended
+///        targets, motion/depth and mask (spec/34 DESIGN 3.5).
+gpu_pipeline_desc aux_pipeline_desc() {
+  gpu_pipeline_desc desc;
+  desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
+  desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
+#ifdef GENIE_SDL3_GPU_ENABLED
+  desc.vertex_shader.bytecode = aux_vert_spv();
+  desc.fragment_shader.bytecode = aux_frag_spv();
+#endif
+#ifdef GENIE_SDL3_GL_ENABLED
+  desc.vertex_shader.glsl_desktop_source = std::string(post_builtin_shaders::kAuxVertSrc);
+  desc.fragment_shader.glsl_desktop_source = std::string(post_builtin_shaders::kAuxFragSrc);
+#endif
+  desc.fragment_shader.sampler_count = 1;
+  desc.fragment_shader.glsl_sampler_names = {"albedo_tex"};
+  desc.vertex_layout = {
+      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(aux_vertex, x))},
+      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(aux_vertex, u))},
+      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(aux_vertex, vx))},
+      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(aux_vertex, mr))},
+  };
+  desc.vertex_stride = sizeof(aux_vertex);
+  desc.color_target_count = 2;
+  desc.blend_enabled = true;
   return desc;
 }
 
@@ -3680,6 +3780,15 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     rw = width;
     rh = height;
   }
+  // The chain state of this (Viewport, camera) pair. A Viewport node lives as
+  // long as its window, so its address keys it; render_scene_offscreen()
+  // builds a transient node per call, so an offscreen render is keyed by
+  // scene and size instead.
+  const uint64_t node_key = g_offscreen
+      ? static_cast<uint64_t>(std::hash<std::string>{}(scene_name)) * 31u + static_cast<uint64_t>(width)
+      : static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&node));
+  const uint64_t post_state_key = (node_key * 1099511628211ull) ^ game_cam.object_id;
+  const uint64_t post_generation = game_cam.component ? game_cam.component->history_generation() : 0;
 
   // Two G-buffer targets (albedo, normal), no depth attachment
   // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
@@ -3794,6 +3903,30 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // draw_gpu() in order after the walk below.
   std::vector<geometry_run> runs;
 
+  // Aux data for the chain's motion/depth/mask inputs (spec/34 DESIGN 3.5).
+  aux_recorder aux;
+  post_motion_history* aux_hist = nullptr;
+  std::unordered_map<uint64_t, transform2d> aux_transforms_now;
+  view_2d aux_base_prev = base_view;
+  vec2 aux_range{0.5f, 4.0f};
+  if (post_plan.runs && post_plan.needs_aux) {
+    aux.track_motion = post_plan.needs_motion;
+    aux_hist = &post_motion_history_of(*gpu, post_state_key);
+    if (aux_hist->generation != post_generation) {
+      *aux_hist = post_motion_history{};
+      aux_hist->generation = post_generation;
+    }
+    aux.has_prev = aux_hist->has_prev;
+    if (aux_hist->has_prev)
+      aux_base_prev = aux_hist->base_prev;
+    if (game_cam.component)
+      aux_range = game_cam.component->distance_range();
+    g_aux = &aux;
+  }
+  struct aux_guard {
+    ~aux_guard() { g_aux = nullptr; }
+  } aux_guard_instance;
+
 
   asset_manager* am = gs.asset_manager.get();
 
@@ -3806,6 +3939,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
     const view_2d lv = layer_view(base_view, lyr);
     auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
+    if (g_aux) {
+      aux.lv = lv;
+      aux.lv_prev = layer_view(aux_base_prev, lyr);
+      const float distance = lyr.screen_space() ? 1.0f : lyr.camera_distance();
+      const float span = std::max(aux_range.y - aux_range.x, 1e-4f);
+      aux.depth = std::clamp((distance - aux_range.x) / span, 0.0f, 1.0f);
+    }
 
     // Every layer draws in sort_cells() order, the only thing that decides
     // overlap; emitters join as kEmitterCell cells so their particles are
@@ -3821,6 +3961,24 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     const double tile_time = current_time_seconds();
     for (const mesh_cell_ref& cell : cells) {
       object* obj = cell.obj;
+      if (g_aux) {
+        // The object's motion since last frame and its mask channels.
+        const transform2d now = obj->world_transform();
+        const uint64_t id = static_cast<uint64_t>(obj->id());
+        auto prev = aux_hist->transforms.find(id);
+        aux.object_moved = prev != aux_hist->transforms.end();
+        if (aux.object_moved)
+          aux.now_to_prev = transform2d::compose(prev->second, inverse_of(now));
+        aux_transforms_now[id] = now;
+        aux.mask = color3{0.0f, 0.0f, 0.0f};
+        const char* mask_owner = cell.cell_index == kEmitterCell ? "ParticleEmitterComponent" : "MeshComponent";
+        if (component* owner = obj->find_component(bison::key_t{mask_owner})) {
+          if (auto* f = owner->findField("post_mask"_key))
+            aux.mask = static_cast<color3>(color3_field_view(const_cast<field&>(*f)));
+        }
+        if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell)
+          aux.mask = color3{0.0f, 0.0f, 0.0f};
+      }
       if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
         if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key))) {
           auto tiles = cell.cell_index == kTilemapCell
@@ -3954,10 +4112,37 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   gpu->end_gpu_pass();
 
-  const gpu_target_format lit_format = post_plan.runs ? post_plan.scene_format : gpu_target_format::RGBA8;
-  gpu_target_group lit_targets = gpu->begin_gpu_pass(gpu_pass_desc{rw, rh, /*color_count=*/1, lit_format});
+  // Aux pass: the same runs, with motion/depth/mask (spec/34 DESIGN 3.5).
+  gpu_target_group aux_targets = nullptr;
+  if (g_aux) {
+    g_aux = nullptr;
+    aux_hist->transforms = std::move(aux_transforms_now);
+    aux_hist->base_prev = base_view;
+    aux_hist->has_prev = true;
+    gpu_pass_desc aux_desc{rw, rh, /*color_count=*/2};
+    aux_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetAux);
+    aux_targets = gpu->begin_gpu_pass(aux_desc);
+    gpu_pipeline_id aux_pipeline = gpu->create_gpu_pipeline(aux_pipeline_desc());
+    for (size_t ri = 0; ri < runs.size() && ri < aux.runs.size(); ++ri) {
+      const std::vector<aux_vertex>& verts = aux.runs[ri];
+      if (verts.empty() || runs[ri].key.textures.empty())
+        continue;
+      gpu->draw_gpu(aux_pipeline, verts.data(), static_cast<int>(verts.size()), runs[ri].indices.data(),
+          static_cast<int>(runs[ri].indices.size()), {runs[ri].key.textures[0]});
+    }
+    gpu->end_gpu_pass();
+  }
 
-  gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc(lit_format));
+  const gpu_target_format lit_format = post_plan.runs ? post_plan.scene_format : gpu_target_format::RGBA8;
+  const int lit_count = post_plan.runs && post_plan.needs_light ? 2 : 1;
+  gpu_pass_desc lit_desc{rw, rh, lit_count, lit_format};
+  // With a chain the lit target is the state's own: a 2-target shape-keyed
+  // group would be the G-buffer's.
+  if (post_plan.runs)
+    lit_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetLit);
+  gpu_target_group lit_targets = gpu->begin_gpu_pass(lit_desc);
+
+  gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc(lit_format, lit_count));
   ImTextureID albedo_g = gpu->gpu_target_texture(gbuffer, 0);
   ImTextureID normal_g = gpu->gpu_target_texture(gbuffer, 1);
 
@@ -3984,6 +4169,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     in.lit = gpu->gpu_target_texture(lit_targets, 0);
     in.albedo = gpu->gpu_target_texture(gbuffer, 0);
     in.normal = gpu->gpu_target_texture(gbuffer, 1);
+    if (lit_count == 2)
+      in.light = gpu->gpu_target_texture(lit_targets, 1);
+    if (aux_targets) {
+      in.aux_motion = gpu->gpu_target_texture(aux_targets, 0);
+      in.aux_mask = gpu->gpu_target_texture(aux_targets, 1);
+    }
     in.clears = game_cam.clears;
     in.background = {game_cam.background.x, game_cam.background.y, game_cam.background.z, game_cam.background.w};
     in.exposure = game_cam.exposure;
@@ -4022,15 +4213,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, image_extensions());
       return full.empty() ? ImTextureID{} : r.get_or_load_texture(full.string(), s.resource_dir, &s.embedded_crc32s);
     };
-    // A Viewport node lives as long as its window, so its address keys the
-    // chain state; render_scene_offscreen() builds a transient node per
-    // call, so an offscreen render is keyed by scene and size instead.
-    const uint64_t node_key = g_offscreen
-        ? static_cast<uint64_t>(std::hash<std::string>{}(scene_name)) * 31u + static_cast<uint64_t>(width)
-        : static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&node));
-    const uint64_t state_key = (node_key * 1099511628211ull) ^ game_cam.object_id;
-    post_frame_result post = run_post_chain(*gpu, state_key,
-        game_cam.component ? game_cam.component->history_generation() : 0, post_plan, in, resolve_post_texture);
+    post_frame_result post = run_post_chain(*gpu, post_state_key, post_generation, post_plan, in, resolve_post_texture);
     release_idle_post_states(*gpu, in.frame_index);
     final_group = post.group;
     post_tex = post.texture;

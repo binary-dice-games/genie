@@ -14,6 +14,10 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/post_processing.hpp"
 #include "src/scene/camera_component.hpp"
+#include "src/scene/light_component.hpp"
+#include "src/scene/material_component.hpp"
+#include "src/scene/mesh_component.hpp"
+#include "src/assets/material_asset.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -32,6 +36,8 @@
 #endif
 
 #include <server/renderer.hpp>
+
+#include <stb_image_write.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -80,6 +86,14 @@ const std::vector<effect_source>& test_effects() {
           "  float c = mod(cell.x + cell.y, 2.0);\n"
           "  pp_finish(vec4(c, c, c, 1.0));\n"
           "}\n"},
+      {"show_mask", R"("passes": [{"name": "main", "inputs": ["mask"]}])",
+          "void main() { pp_finish(vec4(genie_mask(v_uv), 1.0)); }\n"},
+      {"show_depth", R"("stage": "Scene", "passes": [{"name": "main", "inputs": ["depth"]}])",
+          "void main() { pp_finish(vec4(vec3(genie_distance(v_uv)), 1.0)); }\n"},
+      {"show_motion", R"("passes": [{"name": "main", "inputs": ["motion"]}])",
+          "void main() { pp_finish(vec4(genie_velocity(v_uv) / 64.0 * 0.5 + 0.5, 0.0, 1.0)); }\n"},
+      {"show_light", R"("stage": "Scene", "passes": [{"name": "main", "inputs": ["light"]}])",
+          "void main() { pp_finish(vec4(genie_light(v_uv), 1.0)); }\n"},
       {"twopass", R"("passes": [{"name": "half", "scale": 0.5, "inputs": ["source"]}, {"name": "main", "inputs": ["pass:half"]}])",
           ""}, // bodies per pass below
   };
@@ -140,6 +154,42 @@ void make_scene(genie::context& gs) {
   sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
   sc->save("post_scene.bin", gs.resource_dir);
   ASSERT_NE(gs.scene_manager->load("post_scene.bin", "PostScene"_key), nullptr);
+}
+
+/// @brief A white 64x64 atlas page, a material using it, and a 10x10 sprite
+///        at the origin of a new layer "Sprites" in "PostScene" (returned).
+genie::object* add_sprite(genie::context& gs, float camera_distance = 1.0f) {
+  const auto dir = gs.resource_dir / "textures";
+  std::filesystem::create_directories(dir);
+  std::vector<uint8_t> white(64 * 64 * 4, 255);
+  stbi_write_png((dir / "white.albedo.0.png").string().c_str(), 64, 64, 4, white.data(), 64 * 4);
+  std::ofstream(dir / "white.atlas") << R"({"page_size": 64, "filter": "nearest", )"
+                                     << R"("channels": {"albedo": 1, "normal": 0, "depth": 0}, )"
+                                     << R"("images": [{"name": "w", "page": 0, "x": 0, "y": 0, "w": 64, "h": 64}]})";
+  std::filesystem::create_directories(gs.resource_dir / "materials");
+  std::ofstream(gs.resource_dir / "materials" / "white.mat")
+      << R"({"image": "textures/white.atlas#w", "color": [1, 1, 1, 1]})";
+  auto mat = gs.asset_manager->load("materials/white.mat", "MaterialAsset"_key);
+  auto atlas = gs.asset_manager->load("textures/white.atlas", "AtlasAsset"_key);
+  for (int i = 0; i < 400 && (mat->state().id == "loading"_key.id || atlas->state().id == "loading"_key.id); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  obj->set_component("PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(
+          dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["width"_key] = 10.0f;
+  (*mesh)["height"_key] = 10.0f;
+  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+  matc->set_material_name("materials/white.mat");
+  obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["camera_distance"_key] = camera_distance;
+  lyr->add_object("Sprite"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  gs.scene_manager->find("PostScene"_key)->add_layer("Sprites"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  return obj.get();
 }
 
 genie::camera_component* scene_camera(genie::context& gs) {
@@ -333,6 +383,79 @@ TEST_P(PostProcessingRenderTest, AMissingEffectIsSkipped) {
   cam_->add_effect(fx("no_such_effect"));
   cam_->add_effect(fx("invert"));
   expect_near(frame(), 1.0f - kBackground[0], 1.0f - kBackground[1], 1.0f - kBackground[2]);
+}
+
+// ── Optional inputs (PLAN step 6) ──────────────────────────────────────────
+
+TEST_P(PostProcessingRenderTest, MaskInputCarriesTheSpritesPostMask) {
+  genie::object* sprite = add_sprite(*gs_);
+  (*sprite->find_component("MeshComponent"_key))["post_mask"_key] = std::vector<float>{1.0f, 0.0f, 1.0f};
+  (*cam_)["orthographic_size"_key] = 8.0f; // 1 world unit per pixel at 16 px
+  cam_->add_effect(fx("show_mask"));
+  expect_near(frame(16, 8, 8), 1.0f, 0.0f, 1.0f);
+  expect_near(frame(16, 0, 0), 0.0f, 0.0f, 0.0f); // outside the 10x10 sprite
+}
+
+TEST_P(PostProcessingRenderTest, DepthInputIsTheLayerDistanceInTheCameraRange) {
+  add_sprite(*gs_, 2.0f);
+  (*cam_)["orthographic_size"_key] = 4.0f; // the sprite (scaled by 1/2) still covers the centre
+  cam_->add_effect(fx("show_depth"));
+  const float expected = (2.0f - 0.5f) / (4.0f - 0.5f);
+  expect_near(frame(16, 8, 8), expected, expected, expected);
+  expect_near(frame(16, 0, 0), 1.0f, 1.0f, 1.0f); // nothing drawn: far
+}
+
+TEST_P(PostProcessingRenderTest, MotionInputHasCameraAndObjectVelocity) {
+  genie::object* sprite = add_sprite(*gs_);
+  (*cam_)["orthographic_size"_key] = 8.0f; // 1 px per world unit
+  cam_->add_effect(fx("show_motion"));
+  auto encoded = [](float px) { return (px / 64.0f * 0.5f + 0.5f); };
+  {
+    SCOPED_TRACE("first frame");
+    expect_near(frame(16, 8, 8), 0.5f, 0.5f, 0.0f, 3); // first frame: no history
+  }
+  // The sprite moves 3 px right: positive x velocity.
+  auto* pose = dynamic_cast<genie::pose_component*>(sprite->find_component("PoseComponent"_key));
+  pose->set_position(3.0f, 0.0f);
+  {
+    SCOPED_TRACE("sprite moved");
+    expect_near(frame(16, 8, 8), encoded(3.0f), 0.5f, 0.0f, 3);
+  }
+  {
+    SCOPED_TRACE("static");
+    // Nothing moves: zero.
+    expect_near(frame(16, 8, 8), 0.5f, 0.5f, 0.0f, 3);
+  }
+  // The camera moves 2 px down: the static sprite moves up on screen.
+  genie::object* cam_obj = nullptr;
+  gs_->scene_manager->find("PostScene"_key)
+      ->for_each_component<genie::camera_component>("CameraComponent"_key,
+          [&](genie::layer&, genie::object& o, genie::camera_component&) { cam_obj = &o; });
+  ASSERT_NE(cam_obj, nullptr);
+  dynamic_cast<genie::pose_component*>(cam_obj->find_component("PoseComponent"_key))->set_position(0.0f, 2.0f);
+  {
+    SCOPED_TRACE("camera moved");
+    expect_near(frame(16, 8, 8), encoded(0.0f), encoded(-2.0f), 0.0f, 3);
+  }
+}
+
+TEST_P(PostProcessingRenderTest, LightInputIsTheIlluminationOnly) {
+  add_sprite(*gs_);
+  auto light_obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  (*light)["light_type"_key] = "Ambient"_key;
+  (*light)["color"_key] = std::vector<float>{0.5f, 0.25f, 0.0f};
+  (*light)["intensity"_key] = 1.0f;
+  light_obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
+  light_obj->set_component("PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(
+          dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  auto lights = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lights->add_object("Light"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light_obj)});
+  gs_->scene_manager->find("PostScene"_key)->add_layer("Lights"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lights)});
+  (*cam_)["orthographic_size"_key] = 8.0f;
+  cam_->add_effect(fx("show_light"));
+  expect_near(frame(16, 8, 8), 0.5f, 0.25f, 0.0f);
 }
 
 INSTANTIATE_TEST_SUITE_P(Backends, PostProcessingRenderTest, ::testing::Values(backend::gl, backend::gpu),

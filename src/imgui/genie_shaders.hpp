@@ -27,5 +27,7 @@ const std::vector<uint8_t>& lighting_frag_spv();
 const std::vector<uint8_t>& post_compose_frag_spv();
 const std::vector<uint8_t>& post_resolve_frag_spv();
 const std::vector<uint8_t>& post_present_frag_spv();
+const std::vector<uint8_t>& aux_vert_spv();
+const std::vector<uint8_t>& aux_frag_spv();
 
 } // namespace bdg::genie

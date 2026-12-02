@@ -481,6 +481,12 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.frag.glsl fragment
     lighting_frag_spv_bytes ${genie_shader_gen_dir}/lighting_frag_spv.h)
   genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/aux.vert.glsl vertex
+    aux_vert_spv_bytes ${genie_shader_gen_dir}/aux_vert_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/aux.frag.glsl fragment
+    aux_frag_spv_bytes ${genie_shader_gen_dir}/aux_frag_spv.h)
+  genie_compile_shader_to_header(
     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_compose.frag.glsl fragment
     post_compose_frag_spv_bytes ${genie_shader_gen_dir}/post_compose_frag_spv.h)
   genie_compile_shader_to_header(
@@ -512,6 +518,8 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${genie_shader_gen_dir}/geometry_frag_spv.h
     ${genie_shader_gen_dir}/lighting_vert_spv.h
     ${genie_shader_gen_dir}/lighting_frag_spv.h
+    ${genie_shader_gen_dir}/aux_vert_spv.h
+    ${genie_shader_gen_dir}/aux_frag_spv.h
     ${genie_shader_gen_dir}/post_compose_frag_spv.h
     ${genie_shader_gen_dir}/post_resolve_frag_spv.h
     ${genie_shader_gen_dir}/post_present_frag_spv.h

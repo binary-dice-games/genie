@@ -220,9 +220,10 @@ two-target pass with a built-in aux pipeline:
   "over" like the G-buffer, so edges match it.
 - **Velocity** is current minus previous screen position in pixels per
   frame, encoded `0.5 + v / 128` (±64 px, 0.5 px steps). Previous positions
-  come from a per-viewport map of last frame's mesh-cell clip corners keyed
-  by `(object id, cell)`; particles use `position - velocity * dt`; an entry
-  seen for the first time has zero velocity. The previous camera view is
+  come from the chain state's map of each object's last world transform
+  (keyed by object id) and last frame's camera view; particles and tiles get the
+  camera's motion only; an object seen for the first time has zero
+  velocity. The previous camera view is
   part of it, so camera motion produces velocity on static geometry.
 - **Distance** is the layer's `"camera_distance"` (spec/25_camera_parallax)
   mapped linearly from the camera's `"distance_range"` to [0, 1].

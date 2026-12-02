@@ -3,7 +3,7 @@
  * @file post_builtin_shaders.hpp
  * @brief `#version 330 core` ports of the post-processing chain's built-in
  *        passes (`src/imgui/shaders/post_*.frag.glsl`: compose, resolve,
- *        present) for `sdl3_gl_renderer` (spec/34_post_processing/DESIGN.md
+ *        present; `aux.*.glsl`: the motion/depth/mask aux pass) for `sdl3_gl_renderer` (spec/34_post_processing/DESIGN.md
  *        section 4), kept in the common GLSL 3.30 / ES 3.00 subset like
  *        `gl_gbuffer_shaders.hpp`. Kept in sync with the SPIR-V sources by
  *        hand; the vertex stage is `gl_gbuffer_shaders::kLightingVertSrc`.
@@ -106,6 +106,39 @@ void main() {
   } else {
     out_color = s;
   }
+}
+)GLSL";
+
+inline constexpr std::string_view kAuxVertSrc = R"GLSL(#version 330 core
+layout(location = 0) in vec2 in_position;
+layout(location = 1) in vec3 in_uv_alpha;
+layout(location = 2) in vec3 in_motion;
+layout(location = 3) in vec3 in_mask;
+out vec3 v_uv_alpha;
+out vec3 v_motion;
+out vec3 v_mask;
+void main() {
+  v_uv_alpha = in_uv_alpha;
+  v_motion = in_motion;
+  v_mask = in_mask;
+  gl_Position = vec4(in_position, 0.0, 1.0);
+}
+)GLSL";
+
+inline constexpr std::string_view kAuxFragSrc = R"GLSL(#version 330 core
+in vec3 v_uv_alpha;
+in vec3 v_motion;
+in vec3 v_mask;
+layout(location = 0) out vec4 out_motion;
+layout(location = 1) out vec4 out_mask;
+uniform sampler2D albedo_tex;
+void main() {
+  float a = texture(albedo_tex, v_uv_alpha.xy).a * v_uv_alpha.z;
+  if (a < 0.001)
+    discard;
+  vec2 velocity = clamp(0.5 + v_motion.xy / 128.0, 0.0, 1.0);
+  out_motion = vec4(velocity, clamp(v_motion.z, 0.0, 1.0), a);
+  out_mask = vec4(clamp(v_mask, 0.0, 1.0), a);
 }
 )GLSL";
 

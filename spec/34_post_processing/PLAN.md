@@ -121,6 +121,15 @@ pipeline; previous-position cache; `"post_mask"` on `mesh_component` and
 a moving sprite has non-zero velocity, a static one zero; inputs unused
 cost no pass (pass count instrumentation).
 
+**Status: done.** Light: the lighting shaders gained a second output
+(`out_light`); a chain's lit target is a reserved persistent group (a
+shape-keyed 2-target group would alias the G-buffer). Aux: quads record aux
+vertices in runs parallel to the geometry runs while the walk sets a
+per-cell context (layer views now/last frame, the object's motion, depth,
+mask). Deviation: particles and tiles get camera motion only (no
+per-particle velocity). Tests: 4 more real-backend cases x 2 backends and
+`PostProcessingCostsPassesOnlyForWhatIsUsed` (mock pass counts).
+
 ## Step 7 — Text in the frame
 
 **Goal.** Section 3.8.

@@ -237,6 +237,13 @@ void register_particle_emitter_component() {
           attr<Description>("0 = particles are lit by the scene's lights like sprites, 1 = they show "
                             "their own colour unlit (fire, sparks). Clamped to [0, 1]."),
           attr<Category>("Rendering")});
+  // Post-processing mask (spec/34_post_processing/DESIGN.md section 3.5).
+  proto->addField(
+      "post_mask"_rkey,
+      field{std::vector<float>{0.0f, 0.0f, 0.0f}, attr<DisplayName>("Post Mask"),
+          attr<Description>("Channels this emitter's particles write into the post-processing mask input "
+                            "(e.g. red = outline, green = heat haze). Black = none."),
+          attr<Category>("Rendering"), attr<ColorField>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Emitter Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("particles"), 85));

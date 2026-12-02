@@ -22,6 +22,7 @@
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/material_component.hpp"
@@ -1444,5 +1445,96 @@ TEST_F(RenderViewportDeferredTest, ThumbnailGeneratorSkipsAnUnloadableFileAndKee
   }
   EXPECT_TRUE(std::filesystem::exists(sidecar));
   EXPECT_FALSE(std::filesystem::exists(gs->resource_dir / "missing.scene.thumbnail.png"));
+  sa.stop();
+}
+
+// ── Post-processing pass counts (spec/34_post_processing PLAN steps 5-6) ─────
+
+namespace {
+
+/// @brief Writes a one-pass effect manifest reading @p inputs (fake shader
+///        files: the mock renderer never compiles them).
+std::string write_post_effect(const genie::context& gs, const std::string& name, const std::string& inputs) {
+  const auto dir = gs.resource_dir / "postfx";
+  std::filesystem::create_directories(dir);
+  std::ofstream(dir / (name + ".frag.spv")) << "SPIRV";
+  std::ofstream(dir / (name + ".frag.glsl")) << "#version 330 core\n";
+  std::ofstream(dir / (name + ".postfx.json"))
+      << R"({"prelude_version": 1, "stage": "Final", "passes": [{"name": "main", "inputs": [)" << inputs
+      << R"(], "fragment_spv": ")" << name << R"(.frag.spv", "fragment_glsl": ")" << name << R"(.frag.glsl"}]})";
+  const std::string path = "postfx/" + name + ".postfx.json";
+  auto a = gs.asset_manager->load(path, "PostEffectAsset"_key);
+  for (int i = 0; i < 400 && a->state().id == "loading"_key.id; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  return path;
+}
+
+/// @brief "Cam" scene: one camera; returns it.
+genie::camera_component* make_camera_scene(genie::context& gs) {
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  obj->set_component("PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(
+          dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  auto cam = dynamic::instantiate<genie::camera_component>("genie"_key, "CameraComponent"_key);
+  obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Camera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("cam.bin", gs.resource_dir);
+  auto loaded = gs.scene_manager->load("cam.bin", "Cam"_key);
+  genie::camera_component* found = nullptr;
+  loaded->for_each_component<genie::camera_component>(
+      "CameraComponent"_key, [&](genie::layer&, genie::object&, genie::camera_component& c) { found = &c; });
+  return found;
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, PostProcessingCostsPassesOnlyForWhatIsUsed) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  genie::camera_component* cam = make_camera_scene(*gs);
+  ASSERT_NE(cam, nullptr);
+  const std::string plain = write_post_effect(*gs, "plain", R"("source")");
+  const std::string depth = write_post_effect(*gs, "uses_depth", R"("depth", "source")");
+  const std::string light = write_post_effect(*gs, "uses_light", R"("light", "source")");
+
+  auto render = [&] {
+    mock_deferred_renderer renderer;
+    std::vector<uint8_t> rgba;
+    genie::offscreen_view view;
+    view.use_scene_camera = true;
+    in_frame([&] { genie::render_scene_offscreen(renderer, *gs, "Cam", 32, view, rgba); });
+    return renderer.pass_descs;
+  };
+
+  // No slots: exactly the geometry and lighting passes (DESIGN goal 3).
+  auto passes = render();
+  ASSERT_EQ(passes.size(), 2u);
+  EXPECT_EQ(passes[1].target_id, 0u);
+
+  // One effect without optional inputs: + compose, resolve, effect.
+  cam->add_effect(plain);
+  passes = render();
+  ASSERT_EQ(passes.size(), 5u);
+  EXPECT_EQ(passes[1].color_count, 1);  // no light output
+  EXPECT_NE(passes[1].target_id, 0u);   // the chain's own lit target
+
+  // depth: + the aux pass (2 targets) right after the geometry pass.
+  cam->set_effect_enabled(0, false);
+  cam->add_effect(depth);
+  passes = render();
+  ASSERT_EQ(passes.size(), 6u);
+  EXPECT_EQ(passes[1].color_count, 2);
+  EXPECT_NE(passes[1].target_id, 0u);
+
+  // light: the lighting pass gets a second target, no extra pass.
+  cam->set_effect_enabled(1, false);
+  cam->add_effect(light);
+  passes = render();
+  ASSERT_EQ(passes.size(), 5u);
+  EXPECT_EQ(passes[1].color_count, 2);
   sa.stop();
 }

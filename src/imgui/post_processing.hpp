@@ -12,6 +12,8 @@
  */
 #pragma once
 
+#include "src/math/transform2d.hpp"
+#include "src/math/view_2d.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/render/post_chain.hpp"
 
@@ -19,6 +21,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace bdg::genie {
@@ -75,6 +78,32 @@ struct post_frame_result {
  */
 post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_key, uint64_t generation,
     const post::post_plan& plan, const post_frame_inputs& in, const post_texture_resolver& resolve_texture);
+
+/**
+ * @brief A persistent target id owned by the chain state @p state_key, for
+ *        passes `render_viewport_deferred()` runs before the chain (the lit
+ *        target with its `light` output, the aux pass, overlay layers):
+ *        released with the state. @p slot distinguishes the targets.
+ */
+uint64_t reserve_post_target(deferred_capable_renderer& gpu, uint64_t state_key, uint32_t slot);
+
+/// @brief Last frame's camera view and object transforms, for the aux
+///        pass's velocity (DESIGN 3.5); kept with the chain state.
+struct post_motion_history {
+  uint64_t generation = 0;
+  bool has_prev = false;
+  view_2d base_prev;
+  std::unordered_map<uint64_t, transform2d> transforms; ///< By object id.
+};
+
+/// @brief The motion history of chain state @p state_key (created empty).
+post_motion_history& post_motion_history_of(deferred_capable_renderer& gpu, uint64_t state_key);
+
+/// @brief Slots for `reserve_post_target()`.
+inline constexpr uint32_t kPostTargetLit = 1;
+inline constexpr uint32_t kPostTargetAux = 2;
+inline constexpr uint32_t kPostTargetOverlayGbuffer = 3;
+inline constexpr uint32_t kPostTargetOverlayLit = 4;
 
 /// @brief Releases the persistent targets of every chain state not used
 ///        during the last @p max_idle_frames frames before @p frame_index.

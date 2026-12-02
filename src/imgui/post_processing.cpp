@@ -63,7 +63,7 @@ uint64_t mix(uint64_t hash, const T& value) {
 
 /// @brief Target roles of one chain state; with an index they make a
 ///        persistent target id unique to the state.
-enum class target_role : uint32_t { compose = 1, pass, resolve, history, feedback, present };
+enum class target_role : uint32_t { compose = 1, pass, resolve, history, feedback, present, reserved };
 
 gpu_pipeline_desc fullscreen_desc() {
   gpu_pipeline_desc desc;
@@ -191,6 +191,7 @@ struct post_state {
   bool has_prev_camera = false;
   std::array<float, 4> prev_camera{};
   double prev_time = 0.0;
+  post_motion_history motion;
 };
 
 std::unordered_map<uint64_t, post_state>& states() {
@@ -234,19 +235,40 @@ void set_size(float (&out)[4], int w, int h) {
 
 } // namespace
 
-post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_key, uint64_t generation,
-    const post::post_plan& plan, const post_frame_inputs& in, const post_texture_resolver& resolve_texture) {
-  post_frame_result result;
+namespace {
+
+post_state& state_for(deferred_capable_renderer& gpu, uint64_t state_key) {
   const uint64_t full_key = mix(state_key, static_cast<const void*>(&gpu));
   post_state& state = states()[full_key];
   state.gpu = &gpu;
   state.key = full_key;
+  return state;
+}
+
+} // namespace
+
+uint64_t reserve_post_target(deferred_capable_renderer& gpu, uint64_t state_key, uint32_t slot) {
+  post_state& state = state_for(gpu, state_key);
+  const uint64_t id = target_id(state, target_role::reserved, slot);
+  state.target_ids.insert(id);
+  return id;
+}
+
+post_motion_history& post_motion_history_of(deferred_capable_renderer& gpu, uint64_t state_key) {
+  return state_for(gpu, state_key).motion;
+}
+
+post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_key, uint64_t generation,
+    const post::post_plan& plan, const post_frame_inputs& in, const post_texture_resolver& resolve_texture) {
+  post_frame_result result;
+  post_state& state = state_for(gpu, state_key);
   state.last_frame = in.frame_index;
 
   // Any change of shape, size or camera generation is a cut.
   const uint64_t signature = plan_signature(plan, in);
   if (signature != state.signature || generation != state.generation) {
-    release_state(gpu, state);
+    // Targets are kept (a shape change recreates them); only their contents
+    // stop counting as history.
     state.history.clear();
     state.head = 0;
     state.frames_written = 0;
