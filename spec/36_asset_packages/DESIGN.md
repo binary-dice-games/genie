@@ -40,6 +40,10 @@ Out of scope:
 - encryption, signing and obfuscation;
 - asset memory budgets and eviction (as in spec/35);
 - mounting packages in the editor or in editor play mode.
+- wish widgets that read files through wish's `file_service` (e.g.
+  `Image::src`): they keep reading the session sandbox on disk and do not
+  see mounted packages. Game content drawn by genie components is
+  unaffected.
 
 Owns `src/packaging/` (new: virtual file system, package reader and
 writer, build pipeline, `package_manager`). Changes `src/assets` (every
@@ -503,11 +507,9 @@ declarations go through ordinary file write-back.
 
 ## 9. Integration boundaries
 
-- **wish:** reuses `ProgressBox` and miniz as they are. wish widgets that
-  load files themselves (`Image::src` through `file_service`) do not see
-  mounted packages; genie game UI that needs images in the player must use
-  genie's own components until wish's `file_service` gains a read hook (a
-  wish change, proposed and approved separately per CLAUDE.md).
+- **wish:** reuses `ProgressBox` and miniz as they are; no wish change.
+  wish widgets that load files themselves (`Image::src` through
+  `file_service`) do not read from packages (out of scope, section 1).
 - **bison:** none expected.
 - **spec/35:** the loader's `reading` stage gains the mount step; its
   dependency discovery is reused by the build.
