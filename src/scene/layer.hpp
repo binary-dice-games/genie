@@ -64,6 +64,9 @@ struct mesh_cell_ref {
  *  - `"screen_space"` (`bool`, default `false`) -- the layer ignores the
  *    camera position (keeps its zoom) and `"camera_distance"`: a sky backdrop
  *    or HUD (DESIGN section 3.4).
+ *  - `"after_post_processing"` (`bool`, default `false`) -- a screen-space
+ *    layer drawn over the finished post-processing (spec/34_post_processing
+ *    DESIGN section 3.9).
  *
  * A `layer` also owns a `quad_tree<mesh_cell_ref>` spatial index over
  * every mesh cell in its object subtree (spec/07_rendering/DESIGN.md's
@@ -111,6 +114,14 @@ class layer : public bison::cloneable_dynamic<layer> {
   /// @brief Cached `"screen_space"` (default `false`).
   bool screen_space() const {
     return cached_field_or<bool>(*this, screen_space_field_, bison::key_t{"screen_space"}, false);
+  }
+
+  /// @brief Whether this layer is drawn after the camera's post-processing:
+  ///        `"after_post_processing"` on a screen-space layer
+  ///        (spec/34_post_processing/DESIGN.md section 3.9); the flag is
+  ///        ignored on world layers.
+  bool after_post_processing() const {
+    return screen_space() && get_as<bool>(bison::key_t{"after_post_processing"}, false);
   }
 
   /// @brief `1 / camera_distance()`, or `1` for a screen-space layer.

@@ -127,6 +127,10 @@ add_library(genie_toolchains STATIC
   toolchains/json_write.hpp
   toolchains/shader_toolchain.hpp
   toolchains/shader_toolchain.cpp
+  toolchains/postfx_toolchain.hpp
+  toolchains/postfx_toolchain.cpp
+  render/post_shader_prelude.hpp
+  render/post_shader_prelude.cpp
   toolchains/material_toolchain.hpp
   toolchains/material_toolchain.cpp
   toolchains/font_toolchain.hpp
@@ -171,6 +175,9 @@ target_link_libraries(genie_toolchains PUBLIC bison genie_script_vm)
 # .cpp files include stb headers, never its public headers.
 target_include_directories(genie_toolchains PRIVATE
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
+  # nlohmann_json (header-only, vendored by bison): the postfx toolchain
+  # reads its nested .meta declaration with it (spec/34_post_processing).
+  ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include
 )
 
 # The `genie` script API module (Python), embedded into genie_core.
@@ -212,6 +219,16 @@ add_library(genie_core STATIC
   assets/tileset_asset.cpp
   assets/shader_asset.hpp
   assets/shader_asset.cpp
+  assets/post_effect_asset.hpp
+  assets/post_effect_asset.cpp
+  assets/builtin_resources.hpp
+  assets/builtin_resources.cpp
+  assets/post_effect_library.hpp
+  assets/post_effect_library.cpp
+  render/post_chain.hpp
+  render/post_chain.cpp
+  render/text_layout.hpp
+  render/text_layout.cpp
   assets/font_asset.hpp
   assets/font_asset.cpp
   assets/sound_asset.hpp
@@ -379,6 +396,8 @@ add_library(genie_core STATIC
   imgui/genie_ui_renderer.cpp
   imgui/shadow_pass.hpp
   imgui/shadow_pass.cpp
+  imgui/post_processing.hpp
+  imgui/post_processing.cpp
   imgui/thumbnail_generator.hpp
   imgui/thumbnail_generator.cpp
   imgui/genie_theme.hpp
@@ -395,6 +414,9 @@ add_library(genie_core STATIC
   editor/game_shell.cpp
 )
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR})
+# Baked built-in resources (genie:<path>, the post-processing effect library;
+# spec/34_post_processing/DESIGN.md section 9), see genie_builtin_assets.
+target_compile_definitions(genie_core PRIVATE GENIE_BUILTIN_DEFAULT_DIR="${CMAKE_BINARY_DIR}/builtin_resources")
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
@@ -485,6 +507,24 @@ if(GENIE_ENABLE_SDL3_GPU)
   genie_compile_shader_to_header(
     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_blur.frag.glsl fragment
     shadow_blur_frag_spv_bytes ${genie_shader_gen_dir}/shadow_blur_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/text.frag.glsl fragment
+    text_frag_spv_bytes ${genie_shader_gen_dir}/text_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/aux_pass.vert.glsl vertex
+    aux_vert_spv_bytes ${genie_shader_gen_dir}/aux_vert_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/aux_pass.frag.glsl fragment
+    aux_frag_spv_bytes ${genie_shader_gen_dir}/aux_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_compose.frag.glsl fragment
+    post_compose_frag_spv_bytes ${genie_shader_gen_dir}/post_compose_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_resolve.frag.glsl fragment
+    post_resolve_frag_spv_bytes ${genie_shader_gen_dir}/post_resolve_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_present.frag.glsl fragment
+    post_present_frag_spv_bytes ${genie_shader_gen_dir}/post_present_frag_spv.h)
 
   # wish's own imgui_core target only compiles imgui_impl_sdl3.cpp/
   # imgui_impl_sdlrenderer3.cpp (extern/wish/CMakeLists.txt) -- the vendored
@@ -513,6 +553,12 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${genie_shader_gen_dir}/shadow_stamp_receive_frag_spv.h
     ${genie_shader_gen_dir}/shadow_erase_frag_spv.h
     ${genie_shader_gen_dir}/shadow_blur_frag_spv.h
+    ${genie_shader_gen_dir}/text_frag_spv.h
+    ${genie_shader_gen_dir}/aux_vert_spv.h
+    ${genie_shader_gen_dir}/aux_frag_spv.h
+    ${genie_shader_gen_dir}/post_compose_frag_spv.h
+    ${genie_shader_gen_dir}/post_resolve_frag_spv.h
+    ${genie_shader_gen_dir}/post_present_frag_spv.h
   )
   target_include_directories(genie_core PRIVATE ${genie_shader_gen_dir})
   target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GPU_ENABLED)
@@ -541,6 +587,7 @@ if(GENIE_ENABLE_SDL3_GL)
 
   target_sources(genie_core PRIVATE
     render/gl_gbuffer_shaders.hpp
+    render/post_builtin_shaders.hpp
     render/sdl3_gl_renderer.hpp
     render/sdl3_gl_renderer.cpp
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.h
@@ -650,6 +697,7 @@ add_library(genie_mcp STATIC
   mcp/tools_prefab.cpp
   mcp/tools_tilemap.cpp
   mcp/tools_sketch.cpp
+  mcp/tools_postfx.cpp
   mcp/tools_metadata.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp

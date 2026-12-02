@@ -1,0 +1,35 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "afterimage.post.glsl"
+    }
+  ],
+  "display_name": "Afterimage",
+  "category": "Stylize",
+  "stage": "Final",
+  "description": "Bright trails that fade over time.",
+  "feedback": true,
+  "params": [
+    {
+      "name": "decay",
+      "component_count": 1,
+      "default_value": [
+        0.85
+      ],
+      "min": 0,
+      "max": 0.99
+    }
+  ],
+  "passes": [
+    {
+      "name": "main",
+      "inputs": [
+        "source",
+        "feedback"
+      ]
+    }
+  ]
+}

@@ -27,7 +27,26 @@ endif()
 
 # Mirrors the GENIE_ENABLE_SDL3_GL block above for the SDL_GPU backend.
 if(GENIE_ENABLE_SDL3_GPU)
-  genie_add_test(genie_sdl3_gpu_renderer_tests test_sdl3_gpu_renderer.cpp)
+  # Test-only SPIR-V for the post-processing primitive tests
+  # (persistent_target_tests.hpp, spec/34_post_processing step 1).
+  include(${CMAKE_SOURCE_DIR}/cmake/CompileShader.cmake)
+  set(genie_render_test_shader_dir ${CMAKE_CURRENT_BINARY_DIR}/test_shaders)
+  file(MAKE_DIRECTORY ${genie_render_test_shader_dir})
+  genie_compile_shader_to_header(${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_fill.vert.glsl vertex
+      test_fill_vert_spv_bytes ${genie_render_test_shader_dir}/test_fill_vert_spv.h)
+  genie_compile_shader_to_header(${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_color.frag.glsl fragment
+      test_color_frag_spv_bytes ${genie_render_test_shader_dir}/test_color_frag_spv.h)
+  genie_compile_shader_to_header(${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_sample.frag.glsl fragment
+      test_sample_frag_spv_bytes ${genie_render_test_shader_dir}/test_sample_frag_spv.h)
+  genie_add_test(genie_sdl3_gpu_renderer_tests test_sdl3_gpu_renderer.cpp
+      ${genie_render_test_shader_dir}/test_fill_vert_spv.h
+      ${genie_render_test_shader_dir}/test_color_frag_spv.h
+      ${genie_render_test_shader_dir}/test_sample_frag_spv.h)
   target_include_directories(genie_sdl3_gpu_renderer_tests PRIVATE
+      ${genie_render_test_shader_dir}
       ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/single_include)
 endif()
+genie_add_test(genie_post_chain_tests test_post_chain.cpp)
+genie_add_test(genie_text_layout_tests test_text_layout.cpp)
+target_compile_definitions(genie_text_layout_tests PRIVATE
+  GENIE_TEST_FONT="${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/Cousine-Regular.ttf")

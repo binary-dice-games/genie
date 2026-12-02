@@ -1,0 +1,100 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "color_grading.post.glsl"
+    }
+  ],
+  "display_name": "Color Grading",
+  "category": "Color",
+  "stage": "Final",
+  "description": "Lift / gamma / gain, contrast, saturation and temperature, plus an optional 32x32x32 LUT strip.",
+  "params": [
+    {
+      "name": "lift",
+      "component_count": 3,
+      "default_value": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "kind": "Color"
+    },
+    {
+      "name": "gamma",
+      "component_count": 3,
+      "default_value": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "name": "gain",
+      "component_count": 3,
+      "default_value": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "kind": "Color"
+    },
+    {
+      "name": "contrast",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "min": 0,
+      "max": 2
+    },
+    {
+      "name": "saturation",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "min": 0,
+      "max": 2
+    },
+    {
+      "name": "temperature",
+      "component_count": 1,
+      "default_value": [
+        0.0
+      ],
+      "description": "Cool (-) to warm (+).",
+      "min": -1,
+      "max": 1
+    },
+    {
+      "name": "lut_strength",
+      "component_count": 1,
+      "default_value": [
+        0.0
+      ],
+      "description": "Blend with the LUT texture (1024x32 strip of 32 slices).",
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "textures": [
+    {
+      "name": "lut",
+      "default": "",
+      "filter": "Linear",
+      "wrap": "Clamp"
+    }
+  ],
+  "passes": [
+    {
+      "name": "main",
+      "inputs": [
+        "source",
+        "lut"
+      ]
+    }
+  ]
+}

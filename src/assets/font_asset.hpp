@@ -22,11 +22,12 @@ namespace bdg::genie {
  *    font at, before any camera/object-transform scaling a consumer (e.g.
  *    `text_component`) applies on top.
  *
- * The resolved `ImFont*` is deliberately **not** a bison field: like
- * `texture_asset::texture_id_`, it's per-renderer state (glyphs are baked
- * into whichever backend's font atlas actually loaded them) and meaningless
- * to serialize. It is held as a plain C++ member, defaulting to `nullptr`,
- * until a renderer's `get_or_load_font()` resolves it.
+ *  - `"rendering"` (`key`, `Sdf`/`Bitmap`, default `Sdf`) -- how glyphs
+ *    are rasterized into the renderer's glyph atlas
+ *    (spec/34_post_processing/DESIGN.md section 3.8).
+ *
+ * The glyph atlas is per-renderer state owned by the renderer
+ * (`genie_ui_renderer.cpp`), not by this asset.
  */
 class font_asset : public asset {
  public:
@@ -34,20 +35,17 @@ class font_asset : public asset {
 
   /// @brief Manual `clone_ptr()` override so a `font_asset` clone stays a
   ///        `font_asset` (see `bison::cloneable_dynamic`'s doc comment on
-  ///        multi-level hierarchies). The C++-only `font_` member is
-  ///        intentionally not copied: it's per-renderer state, not part of
-  ///        the asset's data.
+  ///        multi-level hierarchies).
   bison::dynamic_ptr clone_ptr() const override {
     bison::dynamic_ptr result{std::make_shared<font_asset>(bison::dynamic{})};
     clone_into(*result);
     return result;
   }
 
-  /// @brief Set the resolved font handle once loaded by a renderer.
-  void set_font(ImFont* font) { font_ = font; }
-
-  /// @brief The resolved font handle, or `nullptr` if not yet loaded.
-  ImFont* font() const { return font_; }
+  /// @brief Whether `"rendering"` is `Bitmap` (else signed-distance glyphs).
+  bool bitmap_rendering() const {
+    return get_as<bison::key_t>(bison::key_t{"rendering"}, bison::key_t{"Sdf"}).id == bison::key_t{"Bitmap"}.id;
+  }
 
   /**
    * @brief Validate that @p resolved_path looks like a real SFNT/OpenType
@@ -62,9 +60,6 @@ class font_asset : public asset {
    * `texture_asset::load_contents()`'s role as a cheap validity gate.
    */
   bool load_contents(const std::filesystem::path& resolved_path) override;
-
- private:
-  ImFont* font_ = nullptr;
 };
 
 /**

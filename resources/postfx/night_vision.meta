@@ -1,0 +1,48 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "night_vision.post.glsl"
+    }
+  ],
+  "display_name": "Night Vision",
+  "category": "Stylize",
+  "stage": "Final",
+  "description": "Amplified green image with noise and a scope mask.",
+  "params": [
+    {
+      "name": "gain",
+      "component_count": 1,
+      "default_value": [
+        2.5
+      ],
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "name": "noise",
+      "component_count": 1,
+      "default_value": [
+        0.15
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "scope",
+      "component_count": 1,
+      "default_value": [
+        0.48
+      ],
+      "min": 0.1,
+      "max": 1.5
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

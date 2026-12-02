@@ -176,12 +176,20 @@ gpu_pipeline_desc blur_pipeline_desc() {
 #endif
   desc.fragment_shader.sampler_count = 1;
   desc.fragment_shader.uniform_buffer_size = sizeof(gpu_blur_uniforms);
+  desc.fragment_shader.glsl_uniform_block = "ShaderUniforms";
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, x))},
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, u))},
   };
   desc.vertex_stride = sizeof(fullscreen_vertex);
   desc.color_target_count = 1;
+  return desc;
+}
+
+/// A single-target pass that does not share its target with the other slots.
+gpu_pass_desc pass_in_slot(int width, int height, int slot) {
+  gpu_pass_desc desc{width, height, /*color_count=*/1};
+  desc.slot = slot;
   return desc;
 }
 
@@ -305,7 +313,7 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
     }
   }
 
-  gpu_target_group mask_group = gpu.begin_gpu_pass(gpu_pass_desc{mask_w, mask_h, 1, /*slot=*/1});
+  gpu_target_group mask_group = gpu.begin_gpu_pass(pass_in_slot(mask_w, mask_h, 1));
   result.passes = 1;
   const gpu_pipeline_id ground_pipe = gpu.create_gpu_pipeline(stamp_pipeline_desc(stamp_kind::Ground));
   const gpu_pipeline_id recv_pipe = gpu.create_gpu_pipeline(stamp_pipeline_desc(stamp_kind::Receive));
@@ -487,7 +495,7 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
     static constexpr uint16_t kIndices[6] = {0, 1, 2, 0, 2, 3};
     ImTextureID source = result.mask;
     for (int axis = 0; axis < 2; ++axis) {
-      gpu_target_group target = gpu.begin_gpu_pass(gpu_pass_desc{mask_w, mask_h, 1, /*slot=*/2 + axis});
+      gpu_target_group target = gpu.begin_gpu_pass(pass_in_slot(mask_w, mask_h, 2 + axis));
       gpu_blur_uniforms u{};
       u.step_u = axis == 0 ? 1.0f / static_cast<float>(mask_w) : 0.0f;
       u.step_v = axis == 1 ? 1.0f / static_cast<float>(mask_h) : 0.0f;

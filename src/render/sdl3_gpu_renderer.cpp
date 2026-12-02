@@ -27,6 +27,7 @@
 
 #include <stb_image.h>
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -52,6 +53,7 @@ uint64_t pass_shape_key(const gpu_pass_desc& desc) {
   hash = fnv1a(&desc.height, sizeof(desc.height), hash);
   hash = fnv1a(&desc.color_count, sizeof(desc.color_count), hash);
   hash = fnv1a(&desc.slot, sizeof(desc.slot), hash);
+  hash = fnv1a(&desc.format, sizeof(desc.format), hash);
   return hash;
 }
 
@@ -63,6 +65,11 @@ uint64_t pipeline_desc_key(const gpu_pipeline_desc& desc) {
   hash = fnv1a(&desc.written_color_targets, sizeof(desc.written_color_targets), hash);
   hash = fnv1a(&desc.blend_enabled, sizeof(desc.blend_enabled), hash);
   hash = fnv1a(&desc.blend_mode, sizeof(desc.blend_mode), hash);
+  hash = fnv1a(&desc.target_format, sizeof(desc.target_format), hash);
+  hash = fnv1a(&desc.fragment_shader.sampler_count, sizeof(desc.fragment_shader.sampler_count), hash);
+  hash = fnv1a(&desc.fragment_shader.uniform_buffer_size, sizeof(desc.fragment_shader.uniform_buffer_size), hash);
+  for (const gpu_sampler_state& sampler : desc.fragment_shader.samplers)
+    hash = fnv1a(&sampler, sizeof(sampler), hash);
   return hash;
 }
 
@@ -81,6 +88,39 @@ SDL_GPUVertexElementFormat to_sdl_format(gpu_vertex_attr::format fmt) {
 // One shared color format for every G-buffer/lit-result target; there is no
 // depth attachment (spec/28_unified_deferred_rendering/DESIGN.md).
 constexpr SDL_GPUTextureFormat kColorTargetFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+constexpr SDL_GPUTextureFormat kHdrTargetFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+
+SDL_GPUTextureFormat to_sdl_target_format(gpu_target_format format) {
+  return format == gpu_target_format::RGBA16F ? kHdrTargetFormat : kColorTargetFormat;
+}
+
+/// @brief IEEE half -> float (render-target readback of RGBA16F targets).
+float half_to_float(uint16_t h) {
+  const uint32_t sign = (h & 0x8000u) << 16;
+  uint32_t exponent = (h >> 10) & 0x1Fu;
+  uint32_t mantissa = h & 0x3FFu;
+  uint32_t bits = 0;
+  if (exponent == 0) {
+    if (mantissa != 0) { // subnormal: normalize
+      exponent = 127 - 15 + 1;
+      while ((mantissa & 0x400u) == 0) {
+        mantissa <<= 1;
+        --exponent;
+      }
+      mantissa &= 0x3FFu;
+      bits = sign | (exponent << 23) | (mantissa << 13);
+    } else {
+      bits = sign;
+    }
+  } else if (exponent == 31) {
+    bits = sign | 0x7F800000u | (mantissa << 13);
+  } else {
+    bits = sign | ((exponent + 127 - 15) << 23) | (mantissa << 13);
+  }
+  float out;
+  std::memcpy(&out, &bits, sizeof(out));
+  return out;
+}
 
 } // namespace
 
@@ -122,6 +162,15 @@ void sdl3_gpu_renderer::setup() {
   sampler_info.min_filter = SDL_GPU_FILTER_NEAREST;
   sampler_info.mag_filter = SDL_GPU_FILTER_NEAREST;
   nearest_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
+  // Repeat-wrapping variants for gpu_shader_desc::samplers overrides (post
+  // effects' noise textures, spec/34_post_processing/DESIGN.md section 3.1).
+  sampler_info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+  sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+  sampler_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
+  nearest_repeat_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
+  sampler_info.min_filter = SDL_GPU_FILTER_LINEAR;
+  sampler_info.mag_filter = SDL_GPU_FILTER_LINEAR;
+  linear_repeat_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
 
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
@@ -175,6 +224,9 @@ void sdl3_gpu_renderer::teardown() {
   for (auto& [key, group] : target_groups_)
     destroy_target_group(group);
   target_groups_.clear();
+  for (auto& [key, group] : persistent_groups_)
+    destroy_target_group(group);
+  persistent_groups_.clear();
 
   for (auto& [key, compiled] : pipeline_cache_) {
     if (compiled.pipeline)
@@ -204,6 +256,11 @@ void sdl3_gpu_renderer::teardown() {
   if (nearest_sampler_)
     SDL_ReleaseGPUSampler(device_, nearest_sampler_);
   nearest_sampler_ = nullptr;
+  for (SDL_GPUSampler** sampler : {&linear_repeat_sampler_, &nearest_repeat_sampler_}) {
+    if (*sampler)
+      SDL_ReleaseGPUSampler(device_, *sampler);
+    *sampler = nullptr;
+  }
 
   // Only when setup() got as far as creating the ImGui context (same guard
   // as sdl3_gl_renderer::teardown()): a setup() that threw earlier (e.g. no
@@ -443,19 +500,24 @@ ImFont* sdl3_gpu_renderer::get_or_load_font(const std::string& path, float size)
 }
 
 sdl3_gpu_renderer::target_group_state& sdl3_gpu_renderer::target_group_for(const gpu_pass_desc& desc) {
-  uint64_t key = pass_shape_key(desc);
-  auto it = target_groups_.find(key);
-  if (it != target_groups_.end() && it->second.width == desc.width && it->second.height == desc.height)
+  // Shape-keyed groups are shared by every pass of that shape; a non-zero
+  // target_id owns its own persistent group (spec/34 DESIGN 5.5).
+  auto& groups = desc.target_id != 0 ? persistent_groups_ : target_groups_;
+  const uint64_t key = desc.target_id != 0 ? desc.target_id : pass_shape_key(desc);
+  auto it = groups.find(key);
+  if (it != groups.end() && it->second.width == desc.width && it->second.height == desc.height &&
+      it->second.format == desc.format && it->second.color_textures.size() == static_cast<size_t>(desc.color_count))
     return it->second;
 
   target_group_state group;
   group.width = desc.width;
   group.height = desc.height;
+  group.format = desc.format;
   group.color_textures.resize(static_cast<size_t>(desc.color_count));
   for (int i = 0; i < desc.color_count; ++i) {
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
-    info.format = kColorTargetFormat;
+    info.format = to_sdl_target_format(desc.format);
     info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
     info.width = static_cast<Uint32>(desc.width);
     info.height = static_cast<Uint32>(desc.height);
@@ -465,10 +527,25 @@ sdl3_gpu_renderer::target_group_state& sdl3_gpu_renderer::target_group_for(const
     group.color_textures[static_cast<size_t>(i)] = SDL_CreateGPUTexture(device_, &info);
   }
 
-  if (it != target_groups_.end())
+  if (it != groups.end())
     destroy_target_group(it->second);
-  target_groups_[key] = std::move(group);
-  return target_groups_[key];
+  groups[key] = std::move(group);
+  return groups[key];
+}
+
+void sdl3_gpu_renderer::release_gpu_targets(uint64_t target_id) {
+  auto it = persistent_groups_.find(target_id);
+  if (it == persistent_groups_.end())
+    return;
+  destroy_target_group(it->second);
+  persistent_groups_.erase(it);
+}
+
+bool sdl3_gpu_renderer::backend_supports_target_format(gpu_target_format format) const {
+  if (format == gpu_target_format::RGBA8)
+    return true;
+  return device_ && SDL_GPUTextureSupportsFormat(device_, to_sdl_target_format(format), SDL_GPU_TEXTURETYPE_2D,
+                        SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER);
 }
 
 void sdl3_gpu_renderer::destroy_target_group(target_group_state& group) {
@@ -509,7 +586,9 @@ bool sdl3_gpu_renderer::read_gpu_target(gpu_target_group targets, int color_inde
       static_cast<size_t>(color_index) >= group->color_textures.size())
     return false;
 
-  const Uint32 byte_size = static_cast<Uint32>(group->width) * static_cast<Uint32>(group->height) * 4;
+  const bool hdr = group->format == gpu_target_format::RGBA16F;
+  const Uint32 pixel_count = static_cast<Uint32>(group->width) * static_cast<Uint32>(group->height);
+  const Uint32 byte_size = pixel_count * (hdr ? 8u : 4u);
   SDL_GPUTransferBufferCreateInfo info{};
   info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
   info.size = byte_size;
@@ -539,7 +618,18 @@ bool sdl3_gpu_renderer::read_gpu_target(gpu_target_group targets, int color_inde
     SDL_WaitForGPUFences(device_, true, &fence, 1);
     SDL_ReleaseGPUFence(device_, fence);
     if (void* mapped = SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false)) {
-      rgba.assign(static_cast<const uint8_t*>(mapped), static_cast<const uint8_t*>(mapped) + byte_size);
+      if (hdr) {
+        // RGBA16F: clamp each half to [0, 1] and quantize, as glReadPixels
+        // does for sdl3_gl_renderer.
+        const auto* halves = static_cast<const uint16_t*>(mapped);
+        rgba.resize(static_cast<size_t>(pixel_count) * 4);
+        for (size_t i = 0; i < rgba.size(); ++i) {
+          const float v = std::clamp(half_to_float(halves[i]), 0.0f, 1.0f);
+          rgba[i] = static_cast<uint8_t>(v * 255.0f + 0.5f);
+        }
+      } else {
+        rgba.assign(static_cast<const uint8_t*>(mapped), static_cast<const uint8_t*>(mapped) + byte_size);
+      }
       SDL_UnmapGPUTransferBuffer(device_, transfer);
       ok = true; // kColorTargetFormat is R8G8B8A8: already RGBA order
     }
@@ -552,7 +642,7 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
   uint64_t key = pipeline_desc_key(desc);
   auto it = pipeline_cache_.find(key);
   if (it != pipeline_cache_.end())
-    return reinterpret_cast<gpu_pipeline_id>(&it->second);
+    return it->second.pipeline ? reinterpret_cast<gpu_pipeline_id>(&it->second) : nullptr;
 
   SDL_GPUShaderCreateInfo vs_info{};
   vs_info.code_size = desc.vertex_shader.bytecode.size();
@@ -590,7 +680,7 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
   std::vector<SDL_GPUColorTargetDescription> color_targets(static_cast<size_t>(desc.color_target_count));
   for (auto& t : color_targets) {
     t = SDL_GPUColorTargetDescription{};
-    t.format = kColorTargetFormat;
+    t.format = to_sdl_target_format(desc.target_format);
     const gpu_blend_mode blend = desc.effective_blend();
     if (blend == gpu_blend_mode::Max) {
       // Shadow stamps: keep the larger value per channel (factors are ignored).
@@ -645,14 +735,27 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
   pipeline_info.target_info.num_color_targets = static_cast<Uint32>(color_targets.size());
   pipeline_info.target_info.has_depth_stencil_target = false;
 
-  SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(device_, &pipeline_info);
+  SDL_GPUGraphicsPipeline* pipeline = (vertex_shader && fragment_shader)
+      ? SDL_CreateGPUGraphicsPipeline(device_, &pipeline_info)
+      : nullptr;
 
-  SDL_ReleaseGPUShader(device_, vertex_shader);
-  SDL_ReleaseGPUShader(device_, fragment_shader);
+  if (vertex_shader)
+    SDL_ReleaseGPUShader(device_, vertex_shader);
+  if (fragment_shader)
+    SDL_ReleaseGPUShader(device_, fragment_shader);
+
+  // A failed compile (missing or invalid bytecode) returns null so callers
+  // can fall back (spec/34_post_processing/DESIGN.md goal 5); the failure is
+  // cached too, so it is not retried every frame.
+  if (!pipeline) {
+    pipeline_cache_.emplace(key, compiled_pipeline{});
+    return nullptr;
+  }
 
   compiled_pipeline compiled;
   compiled.pipeline = pipeline;
   compiled.vertex_stride = desc.vertex_stride;
+  compiled.samplers = desc.fragment_shader.samplers;
   auto [inserted_it, ok] = pipeline_cache_.emplace(key, compiled);
   return reinterpret_cast<gpu_pipeline_id>(&inserted_it->second);
 }
@@ -726,8 +829,17 @@ void sdl3_gpu_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_da
     std::vector<SDL_GPUTextureSamplerBinding> samplers(textures.size());
     for (size_t i = 0; i < textures.size(); ++i) {
       samplers[i].texture = reinterpret_cast<SDL_GPUTexture*>(textures[i]);
-      samplers[i].sampler =
-          filter_of(textures[i]) == texture_filter::Nearest ? nearest_sampler_ : default_sampler_;
+      if (i < compiled->samplers.size()) {
+        const gpu_sampler_state& state = compiled->samplers[i];
+        const bool nearest = state.filter == texture_filter::Nearest;
+        if (state.wrap == texture_wrap::Repeat)
+          samplers[i].sampler = nearest ? nearest_repeat_sampler_ : linear_repeat_sampler_;
+        else
+          samplers[i].sampler = nearest ? nearest_sampler_ : default_sampler_;
+      } else {
+        samplers[i].sampler =
+            filter_of(textures[i]) == texture_filter::Nearest ? nearest_sampler_ : default_sampler_;
+      }
     }
     SDL_BindGPUFragmentSamplers(current_render_pass_, 0, samplers.data(), static_cast<Uint32>(samplers.size()));
   }

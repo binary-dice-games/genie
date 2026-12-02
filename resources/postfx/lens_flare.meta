@@ -1,0 +1,49 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "lens_flare.post.glsl"
+    }
+  ],
+  "display_name": "Lens Flare",
+  "category": "Light",
+  "stage": "Scene",
+  "description": "Ghosts and a halo from bright point lights, mirrored through the screen centre.",
+  "params": [
+    {
+      "name": "intensity",
+      "component_count": 1,
+      "default_value": [
+        0.4
+      ],
+      "min": 0,
+      "max": 4
+    },
+    {
+      "name": "ghosts",
+      "component_count": 1,
+      "default_value": [
+        3.0
+      ],
+      "min": 0,
+      "max": 4,
+      "kind": "Int"
+    },
+    {
+      "name": "halo",
+      "component_count": 1,
+      "default_value": [
+        0.1
+      ],
+      "min": 0,
+      "max": 2
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

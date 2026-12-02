@@ -15,8 +15,24 @@
 
 #include <stb_image.h>
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
+
+// Float render targets (spec/34_post_processing/DESIGN.md section 3.4); not
+// in every system GL 1.1 header.
+#ifndef GL_RGBA16F
+#define GL_RGBA16F 0x881A
+#endif
+#ifndef GL_HALF_FLOAT
+#define GL_HALF_FLOAT 0x140B
+#endif
+#ifndef GL_NUM_EXTENSIONS
+#define GL_NUM_EXTENSIONS 0x821D
+#endif
+#ifndef GL_REPEAT
+#define GL_REPEAT 0x2901
+#endif
 
 namespace bdg::genie {
 
@@ -40,6 +56,7 @@ uint64_t pass_shape_key(const gpu_pass_desc& desc) {
   hash = fnv1a(&desc.height, sizeof(desc.height), hash);
   hash = fnv1a(&desc.color_count, sizeof(desc.color_count), hash);
   hash = fnv1a(&desc.slot, sizeof(desc.slot), hash);
+  hash = fnv1a(&desc.format, sizeof(desc.format), hash);
   return hash;
 }
 
@@ -51,6 +68,11 @@ uint64_t pipeline_desc_key(const gpu_pipeline_desc& desc) {
   hash = fnv1a(&desc.color_target_count, sizeof(desc.color_target_count), hash);
   hash = fnv1a(&desc.blend_enabled, sizeof(desc.blend_enabled), hash);
   hash = fnv1a(&desc.blend_mode, sizeof(desc.blend_mode), hash);
+  for (const gpu_sampler_state& sampler : desc.fragment_shader.samplers)
+    hash = fnv1a(&sampler, sizeof(sampler), hash);
+  for (const std::string& name : desc.fragment_shader.glsl_sampler_names)
+    hash = fnv1a(name.data(), name.size(), hash);
+  hash = fnv1a(desc.fragment_shader.glsl_uniform_block.data(), desc.fragment_shader.glsl_uniform_block.size(), hash);
   return hash;
 }
 
@@ -118,7 +140,29 @@ void sdl3_gl_renderer::load_gl_functions() {
   GENIE_GL_LOAD(ActiveTexture, "glActiveTexture");
   GENIE_GL_LOAD(BlendFuncSeparate, "glBlendFuncSeparate");
   GENIE_GL_LOAD(BlendEquation, "glBlendEquation");
+  GENIE_GL_LOAD(GetStringi, "glGetStringi");
 #undef GENIE_GL_LOAD
+
+#ifdef GENIE_GL_ES
+  // GLES 3.0 can sample RGBA16F but only renders to it with
+  // EXT_color_buffer_float (WebGL2 exposes the same name).
+  float_targets_supported_ = false;
+  if (gl_.GetStringi) {
+    GLint count = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+    for (GLint i = 0; i < count; ++i) {
+      const auto* name = reinterpret_cast<const char*>(gl_.GetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+      if (name && std::strcmp(name, "GL_EXT_color_buffer_float") == 0)
+        float_targets_supported_ = true;
+    }
+  }
+#else
+  float_targets_supported_ = true; // core in desktop GL 3.0+
+#endif
+}
+
+bool sdl3_gl_renderer::backend_supports_target_format(gpu_target_format format) const {
+  return format == gpu_target_format::RGBA8 || float_targets_supported_;
 }
 
 void sdl3_gl_renderer::setup() {
@@ -204,6 +248,9 @@ void sdl3_gl_renderer::teardown() {
   for (auto& [key, group] : target_groups_)
     destroy_target_group(group);
   target_groups_.clear();
+  for (auto& [key, group] : persistent_groups_)
+    destroy_target_group(group);
+  persistent_groups_.clear();
 
   for (auto& [key, compiled] : pipeline_cache_) {
     if (compiled.vao)
@@ -356,6 +403,20 @@ GLuint sdl3_gl_renderer::create_rgba8_texture(uint32_t width, uint32_t height, c
   return tex;
 }
 
+GLuint sdl3_gl_renderer::create_rgba16f_texture(uint32_t width, uint32_t height) {
+  GLuint tex = 0;
+  glGenTextures(1, &tex);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA,
+      GL_HALF_FLOAT, nullptr);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  return tex;
+}
+
 void sdl3_gl_renderer::upload_pixels_to_texture(GLuint tex, uint32_t width, uint32_t height, const void* pixels) {
   glBindTexture(GL_TEXTURE_2D, tex);
   glTexSubImage2D(
@@ -396,21 +457,28 @@ ImFont* sdl3_gl_renderer::get_or_load_font(const std::string& path, float size) 
 }
 
 sdl3_gl_renderer::target_group_state& sdl3_gl_renderer::target_group_for(const gpu_pass_desc& desc) {
-  uint64_t key = pass_shape_key(desc);
-  auto it = target_groups_.find(key);
-  if (it != target_groups_.end() && it->second.width == desc.width && it->second.height == desc.height)
+  // Shape-keyed groups are shared by every pass of that shape; a non-zero
+  // target_id owns its own persistent group (spec/34 DESIGN 5.5).
+  auto& groups = desc.target_id != 0 ? persistent_groups_ : target_groups_;
+  const uint64_t key = desc.target_id != 0 ? desc.target_id : pass_shape_key(desc);
+  auto it = groups.find(key);
+  if (it != groups.end() && it->second.width == desc.width && it->second.height == desc.height &&
+      it->second.format == desc.format && it->second.color_textures.size() == static_cast<size_t>(desc.color_count))
     return it->second;
 
   target_group_state group;
   group.width = desc.width;
   group.height = desc.height;
+  group.format = desc.format;
   gl_.GenFramebuffers(1, &group.fbo);
   gl_.BindFramebuffer(GL_FRAMEBUFFER, group.fbo);
 
   group.color_textures.resize(static_cast<size_t>(desc.color_count));
   std::vector<GLenum> draw_buffers(static_cast<size_t>(desc.color_count));
   for (int i = 0; i < desc.color_count; ++i) {
-    GLuint tex = create_rgba8_texture(static_cast<uint32_t>(desc.width), static_cast<uint32_t>(desc.height), nullptr);
+    GLuint tex = desc.format == gpu_target_format::RGBA16F
+        ? create_rgba16f_texture(static_cast<uint32_t>(desc.width), static_cast<uint32_t>(desc.height))
+        : create_rgba8_texture(static_cast<uint32_t>(desc.width), static_cast<uint32_t>(desc.height), nullptr);
     group.color_textures[static_cast<size_t>(i)] = tex;
     GLenum attachment = GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(i);
     gl_.FramebufferTexture2D(GL_FRAMEBUFFER, attachment, GL_TEXTURE_2D, tex, 0);
@@ -420,10 +488,18 @@ sdl3_gl_renderer::target_group_state& sdl3_gl_renderer::target_group_for(const g
 
   gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
 
-  if (it != target_groups_.end())
+  if (it != groups.end())
     destroy_target_group(it->second);
-  target_groups_[key] = std::move(group);
-  return target_groups_[key];
+  groups[key] = std::move(group);
+  return groups[key];
+}
+
+void sdl3_gl_renderer::release_gpu_targets(uint64_t target_id) {
+  auto it = persistent_groups_.find(target_id);
+  if (it == persistent_groups_.end())
+    return;
+  destroy_target_group(it->second);
+  persistent_groups_.erase(it);
 }
 
 void sdl3_gl_renderer::destroy_target_group(target_group_state& group) {
@@ -469,7 +545,16 @@ bool sdl3_gl_renderer::read_gpu_target(gpu_target_group targets, int color_index
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   // Row 0 of the texture is the screen's top row (see begin_gpu_pass()'s
   // callers), which is also the first row glReadPixels returns: no flip.
-  glReadPixels(0, 0, group->width, group->height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+  if (group->format == gpu_target_format::RGBA16F) {
+    // Float colour buffers read back as GL_FLOAT (GLES 3.0 allows nothing
+    // else for them); clamp and quantize like an RGBA8 read.
+    std::vector<float> floats(rgba.size());
+    glReadPixels(0, 0, group->width, group->height, GL_RGBA, GL_FLOAT, floats.data());
+    for (size_t i = 0; i < rgba.size(); ++i)
+      rgba[i] = static_cast<uint8_t>(std::clamp(floats[i], 0.0f, 1.0f) * 255.0f + 0.5f);
+  } else {
+    glReadPixels(0, 0, group->width, group->height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+  }
   gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
   return true;
 }
@@ -551,15 +636,25 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
   // override exists for per-material shaders yet, so this backend always
   // falls back to the built-in geometry fragment shader).
   static const char* const kSamplerNames[] = {"uAlbedo", "uNormal", "uShadow", "uFacing"};
-  for (const char* name : kSamplerNames) {
-    GLint loc = gl_.GetUniformLocation(program, name);
-    if (loc >= 0)
-      compiled.sampler_locations.push_back(loc);
+  if (desc.fragment_shader.glsl_sampler_names.empty()) {
+    for (const char* name : kSamplerNames) {
+      GLint loc = gl_.GetUniformLocation(program, name);
+      if (loc >= 0)
+        compiled.sampler_locations.push_back(loc);
+    }
+  } else {
+    // Named bindings (post-processing passes, spec/34 DESIGN 5.4): every
+    // binding keeps its slot even if the compiler dropped an unused sampler
+    // (location -1), so texture i always lands on unit i.
+    for (const std::string& name : desc.fragment_shader.glsl_sampler_names)
+      compiled.sampler_locations.push_back(gl_.GetUniformLocation(program, name.c_str()));
   }
+  compiled.samplers = desc.fragment_shader.samplers;
 
-  compiled.uniform_block_index = gl_.GetUniformBlockIndex(program, "LightingUniforms");
-  if (compiled.uniform_block_index == GL_INVALID_INDEX) // the shadow blur's block
-    compiled.uniform_block_index = gl_.GetUniformBlockIndex(program, "ShaderUniforms");
+  const std::string& block_name = desc.fragment_shader.glsl_uniform_block.empty()
+      ? std::string("LightingUniforms")
+      : desc.fragment_shader.glsl_uniform_block;
+  compiled.uniform_block_index = gl_.GetUniformBlockIndex(program, block_name.c_str());
   if (compiled.uniform_block_index != GL_INVALID_INDEX)
     gl_.UniformBlockBinding(program, compiled.uniform_block_index, /*binding=*/0);
 
@@ -587,13 +682,23 @@ void sdl3_gl_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_dat
   for (size_t i = 0; i < textures.size() && i < compiled->sampler_locations.size(); ++i) {
     gl_.ActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(textures[i]));
-    // Per-texture filtering (set_texture_filter(), pixel-art atlases):
-    // stored on the texture object itself, so it holds for every later
-    // sample of this texture until changed again.
-    const GLint filter = filter_of(textures[i]) == texture_filter::Nearest ? GL_NEAREST : GL_LINEAR;
+    // Per-texture filtering (set_texture_filter(), pixel-art atlases) or
+    // the pipeline's per-binding override (gpu_shader_desc::samplers):
+    // stored on the texture object itself, so it is set on every bind.
+    texture_filter tex_filter = filter_of(textures[i]);
+    texture_wrap tex_wrap = texture_wrap::Clamp;
+    if (i < compiled->samplers.size()) {
+      tex_filter = compiled->samplers[i].filter;
+      tex_wrap = compiled->samplers[i].wrap;
+    }
+    const GLint filter = tex_filter == texture_filter::Nearest ? GL_NEAREST : GL_LINEAR;
+    const GLint wrap = tex_wrap == texture_wrap::Repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-    gl_.Uniform1i(compiled->sampler_locations[i], static_cast<GLint>(i));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+    if (compiled->sampler_locations[i] >= 0)
+      gl_.Uniform1i(compiled->sampler_locations[i], static_cast<GLint>(i));
   }
 
   if (uniform_data && uniform_bytes > 0 && compiled->uniform_block_index != GL_INVALID_INDEX) {

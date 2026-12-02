@@ -9,6 +9,7 @@ add_executable(genie_toolchains_tests
   test_toolchain_registry.cpp
   test_asset_processor.cpp
   test_shader_toolchain.cpp
+  test_postfx_toolchain.cpp
   test_material_toolchain.cpp
   test_font_toolchain.cpp
   test_script_toolchain.cpp
@@ -28,6 +29,8 @@ target_include_directories(genie_toolchains_tests PRIVATE
   # stb_impl.cpp; see src/CMakeLists.txt's comment on that target's stb
   # include path).
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
+  # test_postfx_toolchain.cpp reads baked manifests with nlohmann_json.
+  ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include
 )
 target_link_libraries(genie_toolchains_tests PRIVATE genie_toolchains gtest gmock gtest_main)
 gtest_discover_tests(genie_toolchains_tests)

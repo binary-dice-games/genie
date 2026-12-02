@@ -1,0 +1,40 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "posterize.post.glsl"
+    }
+  ],
+  "display_name": "Posterize",
+  "category": "Color",
+  "stage": "Final",
+  "description": "Reduces each channel to a few levels, optionally dithered.",
+  "params": [
+    {
+      "name": "levels",
+      "component_count": 1,
+      "default_value": [
+        4.0
+      ],
+      "min": 2,
+      "max": 32,
+      "kind": "Int"
+    },
+    {
+      "name": "dither",
+      "component_count": 1,
+      "default_value": [
+        0.0
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

@@ -60,6 +60,15 @@ void register_font_asset() {
           attr<DisplayName>("Size"),
           attr<Description>("Base pixel size to rasterize the font at, before camera/object scaling."),
           attr<Category>("Content")});
+  proto->addField(
+      "rendering"_rkey,
+      field{
+          "Sdf"_key,
+          attr<DisplayName>("Rendering"),
+          attr<Description>("Sdf: signed-distance glyphs, sharp at any zoom, with outlines. Bitmap: glyphs "
+                            "rasterized at the on-screen size and sampled nearest (pixel fonts)."),
+          attr<Enum>(Enum::table{{"Sdf", 0}, {"Bitmap", 1}}),
+          attr<Category>("Content")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Font Asset"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("font")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A TTF/OTF font resource loaded from disk."));

@@ -8,7 +8,12 @@
 
 #include "src/math/color.hpp"
 #include "src/math/vec2.hpp"
+#include "src/render/post_chain.hpp"
 #include "src/scene/component.hpp"
+
+#include <atomic>
+#include <string>
+#include <vector>
 
 namespace bdg::genie {
 
@@ -34,7 +39,17 @@ namespace bdg::genie {
  *    `"gamma"` semantics), `"exposure"` (linear brightness multiplier) and
  *    `"color_filter"` (`color3` multiply tint). They apply in both render
  *    modes through the composite's tint, so text and overlays are unaffected,
- *    like the Viewport's `"gamma"` (spec/07_rendering/DESIGN.md).
+ *    like the Viewport's `"gamma"` (spec/07_rendering/DESIGN.md). With a
+ *    post-processing chain they move into its resolve pass instead.
+ *  - Post-processing stack (spec/34_post_processing/DESIGN.md sections 3.2
+ *    and 5.1): `"post_effects"` (`dynamic_ptr`; slot `i` is the child
+ *    `"<i>"` holding `"effect"` (asset path), `"enabled"`, `"weight"`,
+ *    `"params"` and `"textures"` overrides; consecutive non-null children,
+ *    no count field, like `script_component::"slots"`), `"hdr"` (`bool`),
+ *    `"tonemapper"` (`None`/`Reinhard`/`ACES`/`AgX`),
+ *    `"internal_resolution"` (`vec2`, `(0, 0)` = the Viewport's size),
+ *    `"upscale_filter"` (`Nearest`/`Linear`) and `"distance_range"`
+ *    (`vec2`, layer `camera_distance` mapped to the depth input).
  *
  * Position and rotation come from the owning object's `pose_component`, like
  * every other component; the camera looks at the object's world origin
@@ -61,6 +76,64 @@ class camera_component : public component {
   color3 color_filter() const;
   bool pixel_snap() const { return get_as<bool>(bison::key_t{"pixel_snap"}, false); }
 
+  // ── Post-processing (spec/34_post_processing/DESIGN.md section 5.1) ──────
+
+  bool hdr() const { return get_as<bool>(bison::key_t{"hdr"}, false); }
+  post::tonemapper tone_mapper() const {
+    return static_cast<post::tonemapper>(get_as<int32_t>(bison::key_t{"tonemapper"}, 0));
+  }
+  /// @brief `"internal_resolution"`; `(0, 0)` (or any non-positive axis) means
+  ///        the Viewport's own size.
+  vec2 internal_resolution() const;
+  /// @brief `"upscale_filter"` is `Nearest` (the default).
+  bool upscale_nearest() const { return get_as<int32_t>(bison::key_t{"upscale_filter"}, 0) == 0; }
+  /// @brief `"distance_range"`: (near, far) `camera_distance` for the depth input.
+  vec2 distance_range() const;
+
+  /// @brief Number of effect slots.
+  int32_t effect_count() const;
+  /// @brief Slot @p index, or null if out of range.
+  bison::dynamic_ptr effect_slot(int32_t index) const;
+  /// @brief Deep copy of `"post_effects"` (for an undoable whole-field edit).
+  bison::dynamic_ptr clone_effects() const;
+  /// @brief Appends an enabled slot for @p path (weight 1, no overrides);
+  ///        the path is not validated (it may load later).
+  /// @return The new slot's index.
+  int32_t add_effect(const std::string& path);
+  /// @brief Inserts a slot at @p index (clamped to [0, count]).
+  /// @return The new slot's index.
+  int32_t insert_effect(int32_t index, const std::string& path);
+  /// @brief Removes slot @p index, shifting later slots down. No-op if out of range.
+  void remove_effect(int32_t index);
+  /// @brief Moves slot @p from to position @p to. No-op if either is out of range.
+  void move_effect(int32_t from, int32_t to);
+  /// @brief First slot whose effect is @p path, or -1.
+  int32_t find_effect(const std::string& path) const;
+  void set_effect_enabled(int32_t index, bool enabled);
+  /// @brief Sets slot @p index's blend weight, clamped to [0, 1].
+  void set_effect_weight(int32_t index, float weight);
+  /// @brief Overrides parameter @p name (1-4 floats) on slot @p index. The
+  ///        shape is checked against the effect when it renders; a
+  ///        mismatch is ignored there.
+  void set_effect_param(int32_t index, const std::string& name, std::vector<float> value);
+  /// @brief Removes parameter override @p name (rebuilds `"params"`).
+  void clear_effect_param(int32_t index, const std::string& name);
+  /// @brief Overrides texture @p name with asset @p path on slot @p index.
+  void set_effect_texture(int32_t index, const std::string& name, const std::string& path);
+  /// @brief Removes texture override @p name (rebuilds `"textures"`).
+  void clear_effect_texture(int32_t index, const std::string& name);
+  /// @brief Invalidates history, feedback and velocity next frame (a cut).
+  void reset_history() { history_generation_.fetch_add(1, std::memory_order_relaxed); }
+  /// @brief Incremented by every `reset_history()`.
+  uint64_t history_generation() const { return history_generation_.load(std::memory_order_relaxed); }
+
+  /**
+   * @brief Slot @p index as the planner's input: its effect, flags and the
+   *        overrides of @p def's declared parameters and textures (looked up
+   *        by name). With a null @p def only the effect and flags are read.
+   */
+  post::slot_state effect_state(int32_t index, const post::effect_definition* def) const;
+
   /// @brief A snapped camera view (`snap_to_pixels()`).
   struct pixel_view {
     vec2 position;
@@ -78,6 +151,9 @@ class camera_component : public component {
    *        odd viewport sizes.
    */
   static pixel_view snap_to_pixels(vec2 position, float zoom, float viewport_w, float viewport_h);
+
+ private:
+  std::atomic<uint64_t> history_generation_{0};
 };
 
 /// @brief Register `camera_component` as `"CameraComponent"` (parent

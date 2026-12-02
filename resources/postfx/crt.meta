@@ -1,0 +1,163 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "glow",
+      "path": "crt_glow.post.glsl"
+    },
+    {
+      "role": "main",
+      "path": "crt_main.post.glsl"
+    }
+  ],
+  "display_name": "CRT Monitor",
+  "category": "Retro",
+  "stage": "Final",
+  "description": "Curved CRT: scanlines, aperture/slot/shadow mask, glow, phosphor persistence, flicker and a rolling band.",
+  "feedback": true,
+  "params": [
+    {
+      "name": "curvature",
+      "component_count": 1,
+      "default_value": [
+        0.08
+      ],
+      "min": 0,
+      "max": 0.3
+    },
+    {
+      "name": "scanline_strength",
+      "component_count": 1,
+      "default_value": [
+        0.35
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "mask_type",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "kind": "Enum",
+      "options": [
+        "None",
+        "Aperture grille",
+        "Slot mask",
+        "Shadow mask"
+      ]
+    },
+    {
+      "name": "mask_strength",
+      "component_count": 1,
+      "default_value": [
+        0.25
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "glow",
+      "component_count": 1,
+      "default_value": [
+        0.35
+      ],
+      "min": 0,
+      "max": 2
+    },
+    {
+      "name": "persistence",
+      "component_count": 1,
+      "default_value": [
+        0.0
+      ],
+      "min": 0,
+      "max": 0.95
+    },
+    {
+      "name": "flicker",
+      "component_count": 1,
+      "default_value": [
+        0.03
+      ],
+      "min": 0,
+      "max": 0.3
+    },
+    {
+      "name": "rolling_band",
+      "component_count": 1,
+      "default_value": [
+        0.04
+      ],
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "name": "vignette",
+      "component_count": 1,
+      "default_value": [
+        0.25
+      ],
+      "min": 0,
+      "max": 2
+    },
+    {
+      "name": "brightness",
+      "component_count": 1,
+      "default_value": [
+        1.25
+      ],
+      "min": 0.5,
+      "max": 2
+    },
+    {
+      "name": "monochrome",
+      "component_count": 1,
+      "default_value": [
+        0.0
+      ],
+      "kind": "Bool"
+    },
+    {
+      "name": "phosphor",
+      "component_count": 3,
+      "default_value": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "description": "Phosphor colour (monochrome screens).",
+      "kind": "Color"
+    },
+    {
+      "name": "scanlines",
+      "component_count": 1,
+      "default_value": [
+        240.0
+      ],
+      "description": "Scanlines over the screen height (0 = one per source pixel).",
+      "min": 0,
+      "max": 1080
+    }
+  ],
+  "passes": [
+    {
+      "name": "glow",
+      "scale": 0.5,
+      "inputs": [
+        "source"
+      ]
+    },
+    {
+      "name": "main",
+      "scale": "viewport",
+      "inputs": [
+        "source",
+        "pass:glow",
+        "feedback"
+      ]
+    }
+  ]
+}

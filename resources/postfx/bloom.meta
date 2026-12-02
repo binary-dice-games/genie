@@ -1,0 +1,109 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "bright",
+      "path": "bloom_bright.post.glsl"
+    },
+    {
+      "role": "down1",
+      "path": "bloom_down1.post.glsl"
+    },
+    {
+      "role": "down2",
+      "path": "bloom_down2.post.glsl"
+    },
+    {
+      "role": "main",
+      "path": "bloom_main.post.glsl"
+    }
+  ],
+  "display_name": "Bloom",
+  "category": "Light",
+  "stage": "Scene",
+  "description": "Bright areas bleed light: threshold, blurred at half, quarter and eighth size, added back tinted. Best with HDR.",
+  "params": [
+    {
+      "name": "threshold",
+      "component_count": 1,
+      "default_value": [
+        0.8
+      ],
+      "description": "Brightness where blooming starts (above 1 needs HDR).",
+      "min": 0,
+      "max": 4
+    },
+    {
+      "name": "knee",
+      "component_count": 1,
+      "default_value": [
+        0.3
+      ],
+      "description": "Softness of the threshold.",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "intensity",
+      "component_count": 1,
+      "default_value": [
+        0.8
+      ],
+      "min": 0,
+      "max": 4
+    },
+    {
+      "name": "radius",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "description": "Blur spread.",
+      "min": 0.5,
+      "max": 3
+    },
+    {
+      "name": "tint",
+      "component_count": 3,
+      "default_value": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "kind": "Color"
+    }
+  ],
+  "passes": [
+    {
+      "name": "bright",
+      "scale": 0.5,
+      "inputs": [
+        "source"
+      ]
+    },
+    {
+      "name": "down1",
+      "scale": 0.25,
+      "inputs": [
+        "pass:bright"
+      ]
+    },
+    {
+      "name": "down2",
+      "scale": 0.125,
+      "inputs": [
+        "pass:down1"
+      ]
+    },
+    {
+      "name": "main",
+      "inputs": [
+        "source",
+        "pass:bright",
+        "pass:down1",
+        "pass:down2"
+      ]
+    }
+  ]
+}

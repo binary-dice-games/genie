@@ -1,0 +1,30 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "camera_motion_blur.post.glsl"
+    }
+  ],
+  "display_name": "Camera Motion Blur",
+  "category": "Camera",
+  "stage": "Scene",
+  "description": "Cheap blur along the camera's own motion (no motion input needed).",
+  "params": [
+    {
+      "name": "strength",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

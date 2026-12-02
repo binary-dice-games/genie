@@ -22,6 +22,9 @@
 
 layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 out_color;
+// Illumination only (the post-processing `light` input, spec/34 DESIGN 3.3);
+// discarded when the pass binds a single target.
+layout(location = 1) out vec4 out_light;
 
 layout(set = 2, binding = 0) uniform sampler2D albedo_tex;
 layout(set = 2, binding = 1) uniform sampler2D normal_tex;
@@ -75,6 +78,7 @@ void main() {
   // viewport_size.z = 1: the editor's "Normal Buffer" debug view.
   if (u.viewport_size.z > 0.5 && u.viewport_size.z < 1.5) {
     out_color = vec4(normal * 0.5 + 0.5, coverage);
+    out_light = vec4(0.0, 0.0, 0.0, coverage);
     return;
   }
   // viewport_size.z = 2: the "Lighting" debug view -- illumination only, so
@@ -94,6 +98,7 @@ void main() {
   // viewport_size.z = 3: the "Shadow Buffer" debug view (the mask itself).
   if (u.viewport_size.z > 2.5) {
     out_color = vec4(max(shadow_mask.rgb, vec3(shadow_mask.a)), 1.0);
+    out_light = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
   // Where the sprite at this pixel stands: an upright card shows the side
@@ -144,4 +149,5 @@ void main() {
   }
 
   out_color = vec4(mix(albedo * lit, albedo, emissive), coverage);
+  out_light = vec4(lit, coverage);
 }

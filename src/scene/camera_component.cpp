@@ -5,6 +5,7 @@
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/scene/ref_param.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,225 @@ camera_component::pixel_view camera_component::snap_to_pixels(
 color3 camera_component::color_filter() const {
   auto* f = findField("color_filter"_key);
   return f ? static_cast<color3>(color3_field_view(const_cast<field&>(*f))) : color3{1.0f, 1.0f, 1.0f};
+}
+
+// ── Post-processing slots (spec/34_post_processing/DESIGN.md section 3.2) ────
+
+namespace {
+
+bison::key_t slot_key(int32_t index) {
+  return bison::key_t{std::to_string(index)};
+}
+
+/// @brief A key with its readable name registered, so a saved scene and the
+///        editor show "curvature" rather than a hash.
+bison::key_t named_key(const std::string& name) {
+  register_key_name(hash(name.c_str()), name);
+  return bison::key_t{name};
+}
+
+dynamic_ptr& effects_field(dynamic& self) {
+  auto& effects = self.as<dynamic_ptr>("post_effects"_key);
+  if (!effects)
+    effects = dynamic_ptr{std::make_shared<dynamic>()};
+  return effects;
+}
+
+/// @brief A copy of @p src without @p drop (bison has no named-field erase).
+dynamic_ptr copy_without(const dynamic_ptr& src, bison::key_t drop) {
+  auto out = std::make_shared<dynamic>();
+  if (src) {
+    src->forEach([&](bison::key_t k, const field& f) {
+      if (k.id != drop.id)
+        (*out)[k] = f;
+    });
+  }
+  return dynamic_ptr{out};
+}
+
+std::vector<float> read_floats(const field& f) {
+  if (f.is<std::vector<float>>())
+    return f.as<std::vector<float>>();
+  if (f.is<std::vector<int32_t>>()) {
+    std::vector<float> out;
+    for (int32_t v : f.as<std::vector<int32_t>>())
+      out.push_back(static_cast<float>(v));
+    return out;
+  }
+  if (f.is<float>())
+    return {f.as<float>()};
+  if (f.is<int32_t>())
+    return {static_cast<float>(f.as<int32_t>())};
+  if (f.is<bool>())
+    return {f.as<bool>() ? 1.0f : 0.0f};
+  return {};
+}
+
+} // namespace
+
+vec2 camera_component::internal_resolution() const {
+  auto* f = findField("internal_resolution"_key);
+  if (!f)
+    return {0.0f, 0.0f};
+  std::vector<float> v = read_floats(*f);
+  return v.size() >= 2 ? vec2{v[0], v[1]} : vec2{0.0f, 0.0f};
+}
+
+vec2 camera_component::distance_range() const {
+  auto* f = findField("distance_range"_key);
+  std::vector<float> v = f ? read_floats(*f) : std::vector<float>{};
+  return v.size() >= 2 ? vec2{v[0], v[1]} : vec2{0.5f, 4.0f};
+}
+
+int32_t camera_component::effect_count() const {
+  const auto* effects = findField<dynamic_ptr>("post_effects"_key);
+  if (!effects || !*effects)
+    return 0;
+  int32_t n = 0;
+  while (true) {
+    const auto* e = (*effects)->findField<dynamic_ptr>(slot_key(n));
+    if (!e || !*e)
+      return n;
+    ++n;
+  }
+}
+
+dynamic_ptr camera_component::effect_slot(int32_t index) const {
+  if (index < 0 || index >= effect_count())
+    return dynamic_ptr{nullptr};
+  const auto* effects = findField<dynamic_ptr>("post_effects"_key);
+  const auto* e = (*effects)->findField<dynamic_ptr>(slot_key(index));
+  return e ? *e : dynamic_ptr{nullptr};
+}
+
+dynamic_ptr camera_component::clone_effects() const {
+  auto copy = std::make_shared<dynamic>();
+  for (int32_t i = 0; i < effect_count(); ++i)
+    (*copy)[slot_key(i)] = dynamic_ptr{std::make_shared<dynamic>(effect_slot(i)->clone())};
+  return dynamic_ptr{copy};
+}
+
+int32_t camera_component::add_effect(const std::string& path) {
+  return insert_effect(effect_count(), path);
+}
+
+int32_t camera_component::insert_effect(int32_t index, const std::string& path) {
+  const int32_t count = effect_count();
+  index = std::clamp(index, 0, count);
+  dynamic& effects = *effects_field(*this);
+  for (int32_t i = count; i > index; --i)
+    effects[slot_key(i)] = effect_slot(i - 1);
+  auto entry = std::make_shared<dynamic>();
+  (*entry)["effect"_key] = path;
+  (*entry)["enabled"_key] = true;
+  (*entry)["weight"_key] = 1.0f;
+  (*entry)["params"_key] = dynamic_ptr{std::make_shared<dynamic>()};
+  (*entry)["textures"_key] = dynamic_ptr{std::make_shared<dynamic>()};
+  effects[slot_key(index)] = dynamic_ptr{entry};
+  return index;
+}
+
+void camera_component::remove_effect(int32_t index) {
+  const int32_t count = effect_count();
+  if (index < 0 || index >= count)
+    return;
+  dynamic& effects = *effects_field(*this);
+  for (int32_t i = index; i + 1 < count; ++i)
+    effects[slot_key(i)] = effect_slot(i + 1);
+  effects[slot_key(count - 1)] = dynamic_ptr{nullptr};
+}
+
+void camera_component::move_effect(int32_t from, int32_t to) {
+  const int32_t count = effect_count();
+  if (from < 0 || from >= count || to < 0 || to >= count || from == to)
+    return;
+  dynamic_ptr moving = effect_slot(from);
+  dynamic& effects = *effects_field(*this);
+  if (from < to) {
+    for (int32_t i = from; i < to; ++i)
+      effects[slot_key(i)] = effect_slot(i + 1);
+  } else {
+    for (int32_t i = from; i > to; --i)
+      effects[slot_key(i)] = effect_slot(i - 1);
+  }
+  effects[slot_key(to)] = moving;
+}
+
+int32_t camera_component::find_effect(const std::string& path) const {
+  for (int32_t i = 0; i < effect_count(); ++i) {
+    if (effect_slot(i)->get_as<std::string>("effect"_key, "") == path)
+      return i;
+  }
+  return -1;
+}
+
+void camera_component::set_effect_enabled(int32_t index, bool enabled) {
+  if (auto e = effect_slot(index))
+    (*e)["enabled"_key] = enabled;
+}
+
+void camera_component::set_effect_weight(int32_t index, float weight) {
+  if (auto e = effect_slot(index))
+    (*e)["weight"_key] = std::clamp(weight, 0.0f, 1.0f);
+}
+
+void camera_component::set_effect_param(int32_t index, const std::string& name, std::vector<float> value) {
+  auto e = effect_slot(index);
+  if (!e || name.empty())
+    return;
+  auto& params = e->as<dynamic_ptr>("params"_key);
+  if (!params)
+    params = dynamic_ptr{std::make_shared<dynamic>()};
+  (*params)[named_key(name)] = std::move(value);
+}
+
+void camera_component::clear_effect_param(int32_t index, const std::string& name) {
+  if (auto e = effect_slot(index)) {
+    const auto* params = e->findField<dynamic_ptr>("params"_key);
+    (*e)["params"_key] = copy_without(params ? *params : dynamic_ptr{}, bison::key_t{name});
+  }
+}
+
+void camera_component::set_effect_texture(int32_t index, const std::string& name, const std::string& path) {
+  auto e = effect_slot(index);
+  if (!e || name.empty())
+    return;
+  auto& textures = e->as<dynamic_ptr>("textures"_key);
+  if (!textures)
+    textures = dynamic_ptr{std::make_shared<dynamic>()};
+  (*textures)[named_key(name)] = path;
+}
+
+void camera_component::clear_effect_texture(int32_t index, const std::string& name) {
+  if (auto e = effect_slot(index)) {
+    const auto* textures = e->findField<dynamic_ptr>("textures"_key);
+    (*e)["textures"_key] = copy_without(textures ? *textures : dynamic_ptr{}, bison::key_t{name});
+  }
+}
+
+post::slot_state camera_component::effect_state(int32_t index, const post::effect_definition* def) const {
+  post::slot_state out;
+  dynamic_ptr e = effect_slot(index);
+  if (!e)
+    return out;
+  out.effect = e->get_as<std::string>("effect"_key, "");
+  out.enabled = e->get_as<bool>("enabled"_key, true);
+  out.weight = e->get_as<float>("weight"_key, 1.0f);
+  if (!def)
+    return out;
+  if (const auto* params = e->findField<dynamic_ptr>("params"_key); params && *params) {
+    for (const post::param_def& p : def->params) {
+      if (const field* f = (*params)->findField(bison::key_t{p.name}))
+        out.param_overrides[p.name] = read_floats(*f);
+    }
+  }
+  if (const auto* textures = e->findField<dynamic_ptr>("textures"_key); textures && *textures) {
+    for (const post::texture_def& t : def->textures) {
+      if (const auto* f = (*textures)->findField<std::string>(bison::key_t{t.name}))
+        out.texture_overrides[t.name] = *f;
+    }
+  }
+  return out;
 }
 
 void register_camera_component() {
@@ -83,6 +303,125 @@ void register_camera_component() {
       field{std::vector<float>{1.0f, 1.0f, 1.0f}, attr<DisplayName>("Color Filter"),
           attr<Description>("Multiplies the final image by this colour."), attr<Category>("Post-processing"),
           attr<ColorField>()});
+  // ── Post-processing stack (spec/34_post_processing/DESIGN.md 5.1) ────────
+  proto->addField(
+      "post_effects"_rkey,
+      field{dynamic_ptr{std::make_shared<dynamic>()}, attr<DisplayName>("Effects"),
+          attr<Description>("Effect slots: \"<index>\" -> {effect, enabled, weight, params, textures}."),
+          attr<Category>("Post-processing"), attr<Hidden>()});
+  proto->addField(
+      "hdr"_rkey,
+      field{false, attr<DisplayName>("HDR"),
+          attr<Description>("Render the lit scene and Scene-stage effects in RGBA16F (values above 1)."),
+          attr<Category>("Post-processing")});
+  proto->addField(
+      "tonemapper"_rkey,
+      field{int32_t{0}, attr<DisplayName>("Tonemapper"),
+          attr<Description>("Tone curve of the resolve between the Scene and Final stages."),
+          attr<Enum>(Enum::table{{"None", 0}, {"Reinhard", 1}, {"ACES", 2}, {"AgX", 3}}),
+          attr<Category>("Post-processing")});
+  proto->addField(
+      "internal_resolution"_rkey,
+      field{std::vector<float>{0.0f, 0.0f}, attr<DisplayName>("Internal Resolution"),
+          attr<Description>("Render the scene at this fixed size (0, 0 = the view's size), then upscale."),
+          attr<Category>("Camera")});
+  proto->addField(
+      "upscale_filter"_rkey,
+      field{int32_t{0}, attr<DisplayName>("Upscale Filter"),
+          attr<Description>("How an internal resolution is scaled to the view."),
+          attr<Enum>(Enum::table{{"Nearest", 0}, {"Linear", 1}}), attr<Category>("Camera")});
+  proto->addField(
+      "distance_range"_rkey,
+      field{std::vector<float>{0.5f, 4.0f}, attr<DisplayName>("Distance Range"),
+          attr<Description>("Layer camera distance mapped to 0..1 in the post-processing depth input."),
+          attr<Category>("Post-processing")});
+
+  auto slot_method = [&](const char* name, std::vector<std::string> args, const char* description, auto fn) {
+    proto->addMethod(key_t{name}, method{fn, attr<DisplayName>(name), attr<ScriptArgs>(std::move(args)),
+                                       attr<Description>(description)});
+    register_key_name(hash(name), name);
+  };
+  slot_method("effect_count", {}, "Number of effect slots, as \"count\".", [](dynamic& self, const dynamic&) {
+    dynamic r;
+    r["count"_key] = static_cast<camera_component&>(self).effect_count();
+    return r;
+  });
+  slot_method("add_effect", {"path:str"},
+      "Append an effect slot. Params: \"path\" (effect asset path). Returns \"index\".",
+      [](dynamic& self, const dynamic& p) {
+        dynamic r;
+        r["index"_key] = static_cast<camera_component&>(self).add_effect(p.get_as<std::string>("path"_key, ""));
+        return r;
+      });
+  slot_method("insert_effect", {"index:int", "path:str"},
+      "Insert an effect slot. Params: \"index\", \"path\". Returns \"index\".",
+      [](dynamic& self, const dynamic& p) {
+        dynamic r;
+        r["index"_key] = static_cast<camera_component&>(self).insert_effect(
+            p.get_as<int32_t>("index"_key, 0), p.get_as<std::string>("path"_key, ""));
+        return r;
+      });
+  slot_method("remove_effect", {"index:int"}, "Remove an effect slot. Params: \"index\".",
+      [](dynamic& self, const dynamic& p) {
+        static_cast<camera_component&>(self).remove_effect(p.get_as<int32_t>("index"_key, -1));
+        return dynamic{};
+      });
+  slot_method("move_effect", {"from:int", "to:int"}, "Move an effect slot. Params: \"from\", \"to\".",
+      [](dynamic& self, const dynamic& p) {
+        static_cast<camera_component&>(self).move_effect(
+            p.get_as<int32_t>("from"_key, -1), p.get_as<int32_t>("to"_key, -1));
+        return dynamic{};
+      });
+  slot_method("find_effect", {"path:str"}, "First slot using an effect, as \"index\" (-1 if none).",
+      [](dynamic& self, const dynamic& p) {
+        dynamic r;
+        r["index"_key] = static_cast<camera_component&>(self).find_effect(p.get_as<std::string>("path"_key, ""));
+        return r;
+      });
+  slot_method("set_effect_enabled", {"index:int", "enabled"},
+      "Enable/disable a slot. Params: \"index\", \"enabled\".", [](dynamic& self, const dynamic& p) {
+        static_cast<camera_component&>(self).set_effect_enabled(
+            p.get_as<int32_t>("index"_key, -1), p.get_as<bool>("enabled"_key, true));
+        return dynamic{};
+      });
+  slot_method("set_effect_weight", {"index:int", "weight"},
+      "Set a slot's blend weight (0-1). Params: \"index\", \"weight\".", [](dynamic& self, const dynamic& p) {
+        static_cast<camera_component&>(self).set_effect_weight(
+            p.get_as<int32_t>("index"_key, -1), p.get_as<float>("weight"_key, 1.0f));
+        return dynamic{};
+      });
+  slot_method("set_effect_param", {"index:int", "name:str", "value"},
+      "Override an effect parameter (1-4 numbers). Params: \"index\", \"name\", \"value\".",
+      [](dynamic& self, const dynamic& p) {
+        const field* value = p.findField("value"_key);
+        static_cast<camera_component&>(self).set_effect_param(p.get_as<int32_t>("index"_key, -1),
+            p.get_as<std::string>("name"_key, ""), value ? read_floats(*value) : std::vector<float>{});
+        return dynamic{};
+      });
+  slot_method("clear_effect_param", {"index:int", "name:str"},
+      "Remove a parameter override. Params: \"index\", \"name\".", [](dynamic& self, const dynamic& p) {
+        static_cast<camera_component&>(self).clear_effect_param(
+            p.get_as<int32_t>("index"_key, -1), p.get_as<std::string>("name"_key, ""));
+        return dynamic{};
+      });
+  slot_method("set_effect_texture", {"index:int", "name:str", "path:str"},
+      "Override an effect texture. Params: \"index\", \"name\", \"path\".", [](dynamic& self, const dynamic& p) {
+        static_cast<camera_component&>(self).set_effect_texture(p.get_as<int32_t>("index"_key, -1),
+            p.get_as<std::string>("name"_key, ""), p.get_as<std::string>("path"_key, ""));
+        return dynamic{};
+      });
+  slot_method("clear_effect_texture", {"index:int", "name:str"},
+      "Remove a texture override. Params: \"index\", \"name\".", [](dynamic& self, const dynamic& p) {
+        static_cast<camera_component&>(self).clear_effect_texture(
+            p.get_as<int32_t>("index"_key, -1), p.get_as<std::string>("name"_key, ""));
+        return dynamic{};
+      });
+  slot_method("reset_history", {}, "Invalidate post-processing history next frame (a camera cut).",
+      [](dynamic& self, const dynamic&) {
+        static_cast<camera_component&>(self).reset_history();
+        return dynamic{};
+      });
+
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Camera Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("camera"), 95));

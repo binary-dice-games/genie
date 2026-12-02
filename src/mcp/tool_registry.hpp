@@ -108,6 +108,11 @@ void register_metadata_tools(tool_registry& reg);
 ///        (spec/32_sketch_layer DESIGN 8). Called by register_read_tools().
 void register_sketch_tools(tool_registry& reg);
 
+/// @brief Registers the post-processing effect tools (`list_post_effects`,
+///        `describe_post_effect`; spec/34_post_processing DESIGN 5.6).
+///        Called by register_read_tools().
+void register_postfx_tools(tool_registry& reg);
+
 /// @brief The `"prefab"` entry of get_object: the object's prefab link, or
 ///        null if it is not part of an instance.
 json prefab_info(object& obj);

@@ -292,7 +292,9 @@ int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float s
     u.lights[0].dir[2] = 0.7071f;
   }
 
-  genie::gpu_target_group target = renderer.begin_gpu_pass(genie::gpu_pass_desc{8, 8, 1, /*slot=*/7});
+  genie::gpu_pass_desc pass{8, 8, 1};
+  pass.slot = 7;
+  genie::gpu_target_group target = renderer.begin_gpu_pass(pass);
   static constexpr fullscreen_vertex kQuad[4] = {{-1, -1, 0, 0}, {1, -1, 1, 0}, {1, 1, 1, 1}, {-1, 1, 0, 1}};
   static constexpr uint16_t kIdx[6] = {0, 1, 2, 0, 2, 3};
   renderer.draw_gpu(pipeline, kQuad, 4, kIdx, 6,

@@ -545,6 +545,17 @@ class editor_manager : public bison::dynamic {
   ///         initially).
   bool show_grid() const;
 
+  /// @brief Run the active camera's post-processing chain in the Scene view
+  ///        too (spec/34_post_processing/DESIGN.md section 5.6; off
+  ///        initially). Transient like `set_show_grid()`.
+  void set_post_preview(bool on);
+  bool post_preview() const;
+
+  /// @brief Debug view "solo up to here": cameras run only their effect
+  ///        slots `0..slot` (-1, the default, runs them all). Transient.
+  void set_post_solo_slot(int32_t slot);
+  int32_t post_solo_slot() const;
+
   /// @brief Show/hide the edit-mode Viewport icons of one `ViewportIcon`
   ///        category ("Lights", "Audio"...). All categories are shown
   ///        initially. Transient like `set_show_grid()`: no undo, no event.
@@ -682,6 +693,8 @@ class editor_manager : public bison::dynamic {
   /// transient-state member's initialization visible in one place rather
   /// than half implicit, half explicit.
   bison::synchronized<bool> show_grid_;
+  std::atomic<bool> post_preview_{false};
+  std::atomic<int32_t> post_solo_slot_{-1};
   /// Explicitly initialized in the constructor, same reasoning as
   /// `show_grid_`.
   bison::synchronized<bool> show_nav_overlay_;

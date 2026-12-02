@@ -1,0 +1,19 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "passthrough.post.glsl"
+    }
+  ],
+  "display_name": "Passthrough",
+  "category": "Utility",
+  "stage": "Final",
+  "description": "Copies the image unchanged. A template for new effects.",
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

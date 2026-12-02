@@ -33,6 +33,10 @@ class material_asset;
 class animated_mesh_component;
 class particle_emitter_component;
 class script_component;
+class camera_component;
+namespace post {
+struct effect_definition;
+} // namespace post
 
 /**
  * @brief Shows every component attached to the currently selected object
@@ -368,6 +372,32 @@ class inspector_window : public wish::form {
   void commit_script_slots(context& gs, const std::function<void(bison::dynamic& slots)>& mutate);
   void on_script_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_script_param_changed(context& gs, int32_t slot, const wish::object_inspector::field_edit& edit);
+
+  /// @brief One camera effect slot's table (spec/34_post_processing/DESIGN.md
+  ///        section 5.6): `enabled`, `weight` and the effect's declared
+  ///        parameters at their effective values (an edit sets a slot
+  ///        override). Edits commit as one `set_field_command` replacing
+  ///        `"post_effects"`.
+  struct post_slot_section {
+    int32_t slot = 0;
+    std::shared_ptr<wish::object_inspector> inspector;
+    std::shared_ptr<const post::effect_definition> definition;
+  };
+  std::vector<post_slot_section> post_sections_;
+  /// Effect drop slot wish id -> slot index (-1: the "add effect" slot).
+  std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> post_drop_widgets_;
+  /// Effect slot menu item wish id -> (slot, action: remove/up/down/clear).
+  std::unordered_map<bison::key_t, std::pair<int32_t, std::string>, bison::key_t, bison::key_t> post_menu_widgets_;
+  /// "Add effect" combo wish id -> the effect path of each item (item 0 is a prompt).
+  std::unordered_map<bison::key_t, std::vector<std::string>, bison::key_t, bison::key_t> post_add_combos_;
+  void build_post_effect_slots(context& gs, const std::string& base_path, camera_component& cam,
+                               bison::dynamic_ptr& section_children, int32_t& idx, bison::dynamic_ptr& menu_items,
+                               int32_t& menu_idx);
+  /// @brief Commit @p mutate, applied to a scratch camera holding a copy of
+  ///        the selected camera's slots, as one undoable edit.
+  void commit_post_effects(context& gs, const std::function<void(camera_component& scratch)>& mutate);
+  void on_post_param_changed(context& gs, const post_slot_section& section,
+                             const wish::object_inspector::field_edit& edit);
   /// The "open in Inspector" button beside each assigned asset slot, keyed by
   /// `__wish_id`: (asset class, asset path) to `editor_manager::select_asset()`.
   std::unordered_map<bison::key_t, std::pair<std::string, std::string>, bison::key_t, bison::key_t>

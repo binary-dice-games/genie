@@ -1,0 +1,41 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "letterbox.post.glsl"
+    }
+  ],
+  "display_name": "Letterbox",
+  "category": "Camera",
+  "stage": "Final",
+  "description": "Cinematic bars; animate \"amount\" for cut-scenes.",
+  "params": [
+    {
+      "name": "amount",
+      "component_count": 1,
+      "default_value": [
+        0.24
+      ],
+      "description": "Total height of both bars.",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "color",
+      "component_count": 3,
+      "default_value": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "kind": "Color"
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "base": "genie:postfx/crt.postfx.json",
+  "display_name": "CRT: Amber Monochrome",
+  "description": "An amber phosphor terminal with a long afterglow.",
+  "param_values": {
+    "monochrome": [
+      1
+    ],
+    "phosphor": [
+      1.0,
+      0.68,
+      0.2
+    ],
+    "mask_type": [
+      0
+    ],
+    "persistence": [
+      0.6
+    ],
+    "glow": [
+      0.6
+    ]
+  }
+}

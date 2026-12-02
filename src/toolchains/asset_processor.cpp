@@ -344,9 +344,10 @@ std::vector<asset_process_result> asset_processor::run() {
                   asset_output_dir,
                   tc,
                   manual_thumbnail,
-                  signature]() {
+                  signature,
+                  meta_abs = meta_path]() {
       toolchain_input input{
-          meta.output_name, meta.raw, resolved_sources, asset_output_dir, meta.thumbnail};
+          meta.output_name, meta.raw, resolved_sources, asset_output_dir, meta.thumbnail, meta_abs};
       std::vector<std::filesystem::path> outputs;
       std::string error;
       bool ok = tc->process(input, outputs, error);

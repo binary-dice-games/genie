@@ -1,0 +1,45 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "motion_blur.post.glsl"
+    }
+  ],
+  "display_name": "Motion Blur",
+  "category": "Camera",
+  "stage": "Scene",
+  "description": "Blurs pixels along their screen motion (moving sprites and camera).",
+  "params": [
+    {
+      "name": "strength",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "description": "Shutter: 1 = one frame of motion.",
+      "min": 0,
+      "max": 4
+    },
+    {
+      "name": "samples",
+      "component_count": 1,
+      "default_value": [
+        8.0
+      ],
+      "min": 2,
+      "max": 32,
+      "kind": "Int"
+    }
+  ],
+  "passes": [
+    {
+      "name": "main",
+      "inputs": [
+        "source",
+        "motion"
+      ]
+    }
+  ]
+}

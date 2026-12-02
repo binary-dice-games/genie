@@ -68,7 +68,12 @@ Windows).
 (`projects/demo/assets` into `projects/demo/resources`,
 `spec/13_asset_toolchains/DESIGN.md`) via the `genie_demo_assets` target, which
 `genie` depends on -- no extra step needed, and cheap on an unchanged tree (the
-baker skips anything already up to date). The shader toolchain (used to bake
+baker skips anything already up to date). It first bakes the engine's built-in
+post-processing effects (`resources/postfx` into `build/builtin_resources`,
+the `genie_builtin_assets` target; `genie:postfx/...` paths resolve there, or
+under `$GENIE_BUILTIN_DIR` -- docs/post_processing.md). Their `postfx`
+toolchain uses `glslc` too, and `glslangValidator` when it is on `PATH` to
+check every effect's GLSL ES 3.00 form for the browser build. The shader toolchain (used to bake
 the demo project's material shader) needs `glslc` on
 `PATH` -- the same prerequisite `GENIE_ENABLE_SDL3_GPU` already documents, but
 required *unconditionally* here, independent of that option:

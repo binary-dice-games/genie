@@ -45,9 +45,10 @@ a new generic drag-and-drop primitive added to the `wish` UI framework.
 
 Iteration 5 adds **text rendering**: a `font_asset` (a TTF/OTF file plus a
 base pixel size) and a `text_component` (a box, a string, a tint, and a
-font reference) render via Dear ImGui's own font atlas, drawn by one
-overlay pass after the lit composite -- see
-[spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md) ("Text overlay").
+font reference). Since iteration 36 text is geometry: drawn in the frame at
+its object's sort position by genie's own glyph atlas (SDF or bitmap) --
+see [spec/34_post_processing/DESIGN.md](spec/34_post_processing/DESIGN.md)
+section 3.8.
 
 Iteration 6 closes two of the editor's original non-goals: **reparenting
 via drag-and-drop** in the Hierarchy window (drag a row onto another object
@@ -419,6 +420,17 @@ a name is one entry. MCP agents read and drive the same history
 (`get_undo_history`, `jump_to_history`, `collapse_history`). See
 [spec/29_undo_history/DESIGN.md](spec/29_undo_history/DESIGN.md).
 
+Iteration 36 adds a camera **post-processing stack**: effects are
+`.postfx` assets (GLSL passes compiled for both backends by the `postfx`
+toolchain) stacked in camera slots with weights and parameter overrides;
+they see the lit scene, the G-buffer, optional motion/depth/mask inputs,
+earlier frames and their own feedback. HDR, tone mapping, internal
+resolution, text drawn in the frame and HUD layers drawn after
+post-processing come with it, plus a built-in library of 35 effects
+(`genie:postfx/...`: bloom, depth of field, CRT, VHS, palettes,
+transitions, ...). See [docs/post_processing.md](docs/post_processing.md)
+and [spec/34_post_processing/DESIGN.md](spec/34_post_processing/DESIGN.md).
+
 ## Quick Build
 
 ```sh
@@ -468,6 +480,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/agent_metadata.md](docs/agent_metadata.md) | Agent metadata: Agent Info component, `.info` sidecars, tags, search, protecting objects from agents. |
 | [docs/sketch.md](docs/sketch.md) | Sketch layers: drawing tools, symbols, cells, several sketches, what the agent can read. |
 | [docs/shadows.md](docs/shadows.md) | 2D shadows: lights and sprites that cast/receive, light height and shadow length, softness, limits, settings. |
+| [docs/post_processing.md](docs/post_processing.md) | Camera post-processing: effect slots, the built-in library, writing effects, HUD layers. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/demo_content.md](docs/demo_content.md) | The demo project's generated asset pack: conventions, regenerating, adding sprites. |
