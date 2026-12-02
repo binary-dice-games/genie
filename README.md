@@ -422,12 +422,13 @@ a name is one entry. MCP agents read and drive the same history
 
 Iteration 36 adds a camera **post-processing stack**: effects are
 `.postfx` assets (GLSL passes compiled for both backends by the `postfx`
-toolchain) stacked in camera slots with weights and parameter overrides;
+toolchain), owned by each project, edited by selecting the asset and
+stacked in camera slots;
 they see the lit scene, the G-buffer, optional motion/depth/mask inputs,
 earlier frames and their own feedback. HDR, tone mapping, internal
 resolution, text drawn in the frame and HUD layers drawn after
-post-processing come with it, plus a built-in library of 35 effects
-(`genie:postfx/...`: bloom, depth of field, CRT, VHS, palettes,
+post-processing come with it; the demo project has a library of 35 effects
+(`projects/demo/assets/postfx/`: bloom, depth of field, CRT, VHS, palettes,
 transitions, ...). See [docs/post_processing.md](docs/post_processing.md)
 and [spec/34_post_processing/DESIGN.md](spec/34_post_processing/DESIGN.md).
 

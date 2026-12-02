@@ -7,6 +7,7 @@
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/post_shader_prelude.hpp"
 
+#include <cstdio>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -51,9 +52,19 @@ bool read_text(const std::filesystem::path& path, std::string& out) {
 }
 
 bool write_text(const std::filesystem::path& path, const std::string& text) {
+#ifdef _WIN32
+  // "N": not inherited. Other bake threads spawn compilers; one holding this
+  // handle would make our own compiler fail to open the file.
+  FILE* file = _wfopen(path.c_str(), L"wbN");
+  if (!file)
+    return false;
+  const bool ok = std::fwrite(text.data(), 1, text.size(), file) == text.size();
+  return std::fclose(file) == 0 && ok;
+#else
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
   file << text;
   return static_cast<bool>(file);
+#endif
 }
 
 /// @brief Replaces every occurrence of @p from in @p text with @p to.

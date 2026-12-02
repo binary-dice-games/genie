@@ -188,8 +188,8 @@ TEST_F(AssetWindowTest, ImageFileUsesItselfAsThumbnail) {
 
   auto thumb = find_thumb_for("tex.png");
   ASSERT_TRUE(thumb);
-  EXPECT_EQ(thumb->as<bison::key_t>(dynamic::CLASS), "Image"_key);
-  EXPECT_EQ(thumb->get_as<std::string>("src"_key, ""), "tex.png");
+  EXPECT_EQ(thumb->as<bison::key_t>(dynamic::CLASS), "Button"_key);
+  EXPECT_EQ(thumb->get_as<std::string>("icon"_key, ""), "tex.png");
 }
 
 TEST_F(AssetWindowTest, SidecarThumbnailIsUsedForANonImageAsset) {
@@ -199,8 +199,8 @@ TEST_F(AssetWindowTest, SidecarThumbnailIsUsedForANonImageAsset) {
 
   auto thumb = find_thumb_for("model.fbx");
   ASSERT_TRUE(thumb);
-  EXPECT_EQ(thumb->as<bison::key_t>(dynamic::CLASS), "Image"_key);
-  EXPECT_EQ(thumb->get_as<std::string>("src"_key, ""), "model.fbx.thumbnail.png");
+  EXPECT_EQ(thumb->as<bison::key_t>(dynamic::CLASS), "Button"_key);
+  EXPECT_EQ(thumb->get_as<std::string>("icon"_key, ""), "model.fbx.thumbnail.png");
 }
 
 TEST_F(AssetWindowTest, GenericIconIsUsedWhenNoThumbnailIsAvailable) {
@@ -244,6 +244,19 @@ TEST_F(AssetWindowTest, MatFilesAreListedAndDraggable) {
   ASSERT_TRUE(thumb);
   EXPECT_EQ(thumb->get_as<std::string>("drag_type"_key, ""), "GenieAsset");
   EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "MaterialAsset|materials/Hero.mat");
+}
+
+TEST_F(AssetWindowTest, EffectsAreListedWithoutTheirCompiledPasses) {
+  write_file("postfx/crt.postfx.json", "{}");
+  write_file("postfx/crt.main.frag.spv");
+  write_file("postfx/crt.main.frag.glsl");
+  instantiate_window();
+  open_folder("postfx");
+
+  EXPECT_EQ(tile_count(), 1u);
+  auto thumb = find_thumb_for("crt.postfx.json");
+  ASSERT_TRUE(thumb);
+  EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "PostEffectAsset|postfx/crt.postfx.json");
 }
 
 TEST_F(AssetWindowTest, ClickingAMatTileSelectsItForTheInspector) {

@@ -58,7 +58,7 @@ Source directories this project owns or changes:
 | `src/scene/text_component.*`, `src/scene/sort_order.*` | Text fields (lit, outline, shadow); `kTextCell` sort entry. |
 | `src/assets/font_asset.*`, `src/render/glyph_atlas.*`, `src/render/text_layout.*` | New: glyph atlas (SDF or bitmap) and text layout; `font_asset` drops its `ImFont*`. |
 | `src/imgui/shaders/text.frag.glsl` (+ GL port) | New: the font shader (geometry-pass outputs). `render_text_overlay()` is removed. |
-| `resources/postfx/` | New: built-in effect library (sources; baked at build time). |
+| `projects/demo/assets/postfx/` | New: built-in effect library (sources; baked at build time). |
 | `src/editor/` | Inspector effect-slot editor, library picker, Scene-view preview toggle, solo-slot debug view. |
 | `src/mcp/tools_postfx.cpp` | New: list effects, describe one. |
 | `docs/post_processing.md` | New: authoring guide. |
@@ -133,7 +133,7 @@ non-null children `"0"`, `"1"`, ... are slots. A slot holds:
 
 | Key | Type | Meaning |
 |---|---|---|
-| `"effect"` | `string` | Effect asset path: the baked manifest (`postfx/crt.postfx.json`, or a built-in `genie:postfx/crt.postfx.json`). |
+| `"effect"` | `string` | Effect asset path: the baked manifest (`postfx/crt.postfx.json`, or a built-in `postfx/crt.postfx.json`). |
 | `"enabled"` | `bool` | Disabled slots are skipped and allocate nothing. |
 | `"weight"` | `float` 0-1 | Output = `mix(input, effect output, weight)`, applied by the engine. |
 | `"params"` | nested `dynamic` | Overrides: a key present here replaces the effect's value. |
@@ -406,7 +406,7 @@ Methods (bison methods; RMI, C ABI, scripts):
 | `reset_history()` | Invalidates history and feedback next frame (camera cuts). |
 
 Script access follows spec/23_scripting's reflection (`Scriptable`
-methods), e.g. `cam.set_effect_param(cam.find_effect("genie:postfx/hit_flash.postfx"), "amount", 0.8)`.
+methods), e.g. `cam.set_effect_param(cam.find_effect("postfx/hit_flash.postfx"), "amount", 0.8)`.
 
 ### 5.1.1 `text_component` and `font_asset` additions
 
@@ -461,7 +461,7 @@ A source effect is a folder (or files) under a project's `assets/` with a
      "options": ["None", "Aperture grille", "Slot mask", "Shadow mask"]},
     {"name": "persistence", "component_count": 1, "default_value": [0.35], "min": 0, "max": 0.95}
   ],
-  "textures": [{"name": "bezel", "default": "genie:postfx/textures/bezel.png"}],
+  "textures": [{"name": "bezel", "default": "postfx/textures/bezel.png"}],
   "passes": [
     {"name": "glow", "scale": 0.5, "inputs": ["source"]},
     {"name": "main", "scale": "viewport",
@@ -542,20 +542,19 @@ Additive, genie-owned (no wish change):
 
 ### 5.6 Editor and MCP
 
-- **Inspector**: the camera section lists its slots in order, each an
-  effect drop slot (caption shows the stage) plus a table of Enabled,
-  Weight and every declared parameter at its effective value, typed from
-  the declaration's `kind` (Enum combo, Bool, Color, ranged float). Editing
-  a value writes a slot override and marks the row `*`; the component menu
-  has per-slot Move Up/Down, Clear Overrides, Remove and Solo Up To. "Add
-  Effect" accepts a dropped `.postfx.json`; a Library combo lists the
-  built-in and project effects (`list_post_effects()`). Every edit is one
-  undoable `set_field_command` on `"post_effects"` (spec/29_undo_history).
-  The table is an instance of a bison class registered per effect
-  declaration, because wish's `object_inspector` reflects registered
-  prototypes only. Not done: the Unity-style per-row override checkbox.
+- **Inspector, camera**: the slots in order, each an effect drop slot with
+  Enabled, Up, Down and Remove; the component menu has Solo Up To. Every edit
+  is one undoable `set_field_command` on `"post_effects"`. Slot weight and
+  parameter/texture overrides are script/RMI only, on purpose: an effect's
+  look is edited on the asset.
+- **Inspector, effect asset**: selecting an effect shows its declared
+  parameters (typed from `kind`) and texture slots. An edit rewrites the
+  parameter's default in the `.meta` (a preset's `param_values` in its
+  `.preset.json`) and in the baked manifest, then reloads the asset -- no
+  shader recompile (`src/editor/asset_settings_commands.*`).
 - **Assets window**: `.postfx.json` files get the shader icon and the
-  `PostEffectAsset` drag class. Not done: effect thumbnails.
+  `PostEffectAsset` drag class; compiled pass shaders are hidden. Not done:
+  effect thumbnails.
 - **Scene view**: View > Preview Post-Processing (and a toolbar button)
   runs the active camera's chain over the editor's view at the Viewport's
   size; off by default.
@@ -738,19 +737,16 @@ wish/bison: no change expected. The Inspector slot list reuses the widgets
 the script-slot editor uses; if a missing widget turns up, it follows the
 propose-then-approve process in CLAUDE.md.
 
-## 9. Built-in Effect Library
+## 9. Demo Effect Library
 
-Ships under `resources/postfx/` (sources and `.meta`), baked at build time
-by the `genie_builtin_assets` target into `build/builtin_resources/postfx`,
-addressed as `genie:postfx/<name>.postfx.json` (`src/assets/
-builtin_resources.*`: `$GENIE_BUILTIN_DIR` or `set_builtin_resources_dir()`
-moves the root); a project file at the same relative path under its
-resources overrides it (the sketch library's two-root model,
-spec/32_sketch_layer). Descriptions live in each manifest and reach agents
-through `list_post_effects`/`describe_post_effect` (no `.info` sidecars:
-the metadata manager scans a project's `assets/` only). Palettes are small
-PNG strips; every other texture an effect needs is procedural. `tilt_shift`
-is its own effect.
+Effects are ordinary project assets; the engine ships none. The demo project
+holds a library under `projects/demo/assets/postfx/` (sources and `.meta`),
+baked with the rest of its assets and addressed as
+`postfx/<name>.postfx.json`. A project defines its own (copy what it needs).
+Descriptions live in each manifest and reach agents through
+`list_post_effects`/`describe_post_effect`. Palettes are small PNG strips;
+every other texture an effect needs is procedural. `tilt_shift` is its own
+effect.
 
 | Effect | Stage | Inputs beyond `source` | Notes |
 |---|---|---|---|

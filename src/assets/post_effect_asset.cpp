@@ -200,6 +200,11 @@ bool post_effect_asset::load_contents(const std::filesystem::path& resolved_path
   if (!m.is_object() || m.value("prelude_version", -1) != post::kPreludeVersion)
     return false; // a stale bake: rebuild assets (spec/34 DESIGN 5.4)
 
+  // A reload (an edit in the Inspector) starts over.
+  preset_ = {};
+  merged_from_ = nullptr;
+  base_asset_.reset();
+
   if (m.contains("base")) {
     base_ = str(m, "base");
     if (base_.empty())

@@ -16,7 +16,6 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
-#include "src/assets/builtin_resources.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
@@ -4650,10 +4649,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     in.time_seconds = current_time_seconds();
     in.frame_index = gpu->frames_presented();
     auto resolve_post_texture = [&](const std::string& path) -> ImTextureID {
-      auto full = is_builtin_path(path)
-          ? resolve_builtin_path(path, s.resource_dir)
-          : wish::file_service::resolve_or_fetch(
-                path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, image_extensions());
+      auto full = wish::file_service::resolve_or_fetch(
+          path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, image_extensions());
       return full.empty() ? ImTextureID{} : r.get_or_load_texture(full.string(), s.resource_dir, &s.embedded_crc32s);
     };
     post_frame_result post = run_post_chain(*gpu, post_state_key, post_generation, post_plan, in, resolve_post_texture);

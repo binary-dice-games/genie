@@ -1,5 +1,5 @@
 {
-  "base": "genie:postfx/palette.postfx.json",
+  "base": "postfx/palette.postfx.json",
   "display_name": "Palette: One Bit",
   "description": "Black and white with ordered dithering.",
   "param_values": {
@@ -11,6 +11,6 @@
     ]
   },
   "texture_values": {
-    "palette": "genie:postfx/textures/palette_one_bit.png"
+    "palette": "postfx/textures/palette_one_bit.png"
   }
 }

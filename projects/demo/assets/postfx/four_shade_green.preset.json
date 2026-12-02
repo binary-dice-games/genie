@@ -1,5 +1,5 @@
 {
-  "base": "genie:postfx/palette.postfx.json",
+  "base": "postfx/palette.postfx.json",
   "display_name": "Palette: Four-Shade Green",
   "description": "A four-shade green handheld screen.",
   "param_values": {
@@ -11,6 +11,6 @@
     ]
   },
   "texture_values": {
-    "palette": "genie:postfx/textures/palette_four_shade_green.png"
+    "palette": "postfx/textures/palette_four_shade_green.png"
   }
 }

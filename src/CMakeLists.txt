@@ -221,8 +221,6 @@ add_library(genie_core STATIC
   assets/shader_asset.cpp
   assets/post_effect_asset.hpp
   assets/post_effect_asset.cpp
-  assets/builtin_resources.hpp
-  assets/builtin_resources.cpp
   assets/post_effect_library.hpp
   assets/post_effect_library.cpp
   render/post_chain.hpp
@@ -290,6 +288,8 @@ add_library(genie_core STATIC
   editor/editor_command.hpp
   editor/info_commands.hpp
   editor/info_commands.cpp
+  editor/asset_settings_commands.hpp
+  editor/asset_settings_commands.cpp
   editor/layer_commands.hpp
   editor/layer_commands.cpp
   editor/sketch_commands.hpp
@@ -412,9 +412,6 @@ add_library(genie_core STATIC
   editor/game_shell.cpp
 )
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR})
-# Baked built-in resources (genie:<path>, the post-processing effect library;
-# spec/34_post_processing/DESIGN.md section 9), see genie_builtin_assets.
-target_compile_definitions(genie_core PRIVATE GENIE_BUILTIN_DEFAULT_DIR="${CMAKE_BINARY_DIR}/builtin_resources")
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)

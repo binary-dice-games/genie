@@ -36,7 +36,7 @@
   "textures": [
     {
       "name": "palette",
-      "default": "genie:postfx/textures/palette_16.png",
+      "default": "postfx/textures/palette_16.png",
       "filter": "Nearest",
       "wrap": "Clamp"
     }

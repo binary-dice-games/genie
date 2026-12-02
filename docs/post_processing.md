@@ -4,22 +4,33 @@ A camera can run a stack of full-screen effects over the frame it renders:
 bloom, depth of field, a CRT monitor, a palette, a transition. Design:
 [spec/34_post_processing/DESIGN.md](../spec/34_post_processing/DESIGN.md).
 
+## Effects are project assets
+
+Effects belong to a project, like its materials and atlases: sources in
+`assets/postfx/`, listed in the Assets panel under **postfx**. The demo
+project ships a library of them; copy the files you want into your project.
+
+**Click an effect in the Assets panel** to edit its parameters and textures
+in the Inspector. This changes the effect itself, so every camera using it
+changes too; edits are undoable and written to the effect's source. For two
+looks of one effect, make a preset (see below).
+
 ## Adding effects to a camera
 
 Select the object with the **Camera** component. Its Inspector section lists
 the camera's **effect slots**, in order:
 
-- **Add**: pick an effect from the **Library** combo (the built-in effects
-  and your project's), or drag a `.postfx.json` from the Assets panel onto
-  **Add Effect**.
-- Each slot shows **Enabled**, **Weight** (0 = no effect, 1 = full) and the
-  effect's parameters. Editing a parameter overrides it for this camera
-  only (marked `*`); the component menu's **Clear Overrides** restores the
-  effect's values. **Move Up/Down** and **Remove** are in the same menu.
-- **Solo Up To** (debug): run only the slots up to that one, in every view,
-  until clicked again.
+- **Add**: drag an effect from the Assets panel onto **Add Effect**.
+- Each slot's line has icon buttons to open the effect, enable/disable it
+  (eye), move it up or down and remove it. Dropping another
+  effect on a slot replaces it.
+- **Solo Up To** (component menu, debug): run only the slots up to that one,
+  in every view, until clicked again.
 - **View > Preview Post-Processing** (or the camera toolbar button) runs the
   active camera's stack in the Scene view too.
+
+Per-camera weight and parameter overrides still exist for scripts and RMI
+(below); the Inspector does not show them.
 
 Effects run in two stages, whatever their slot order: **Scene** effects
 (bloom, blur, fog, distortion) work on linear colour, then the camera's
@@ -37,10 +48,9 @@ the finished image instead -- a HUD that stays readable over a blurred or
 CRT-curved world. Such a layer is always on top; the Inspector warns when
 that differs from its order.
 
-## Built-in library
+## The demo project's effects
 
-Addressed as `genie:postfx/<name>.postfx.json`. A project file at
-`postfx/<name>.postfx.json` (under its resources) overrides one.
+Addressed as `postfx/<name>.postfx.json`.
 
 | Category | Effects |
 |---|---|
@@ -69,7 +79,7 @@ from genie import Behaviour
 class Hurt(Behaviour):
     def on_start(self):
         self.cam = self.object.camera
-        self.cam.add_effect('genie:postfx/hit_flash.postfx.json')
+        self.cam.add_effect('postfx/hit_flash.postfx.json')
 
     def on_tick(self, dt):
         self.cam.set_effect_param(0, 'amount', 0.8)
@@ -137,7 +147,7 @@ resolution); `"format"` is `Auto`, `LDR` or `HDR`.
 
 **Presets** reuse an effect with other defaults: a `.meta` with one
 `"preset"` source, a JSON file
-`{"base": "genie:postfx/crt.postfx.json", "display_name": "...", "param_values": {"curvature": [0.1]}}`.
+`{"base": "postfx/crt.postfx.json", "display_name": "...", "param_values": {"curvature": [0.1]}}`.
 
 To review effects on the demo, run the opt-in gallery test:
 `GENIE_POST_SCREENSHOT_DIR=out ./build/src/imgui/tests/genie_post_processing_render_tests --gtest_filter='*Gallery*'`.

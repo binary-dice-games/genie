@@ -1083,8 +1083,8 @@ from genie import Behaviour
 class Flash(Behaviour):
     def on_start(self):
         cam = self.object.camera
-        cam.add_effect('genie:postfx/hit_flash.postfx.json')
-        cam.add_effect(path='genie:postfx/vignette.postfx.json')
+        cam.add_effect('postfx/hit_flash.postfx.json')
+        cam.add_effect(path='postfx/vignette.postfx.json')
         cam.set_effect_param(0, 'amount', 0.8)
         cam.set_effect_param(1, 'color', [1.0, 0.0, 0.0])
         cam.set_effect_weight(1, 0.5)
@@ -1101,7 +1101,7 @@ class Flash(Behaviour):
   auto vignette = std::make_shared<genie::post::effect_definition>();
   vignette->params = {genie::post::param_def{"color", 3}};
   const genie::post::slot_state first = cam->effect_state(0, vignette.get());
-  EXPECT_EQ(first.effect, "genie:postfx/vignette.postfx.json");
+  EXPECT_EQ(first.effect, "postfx/vignette.postfx.json");
   EXPECT_FLOAT_EQ(first.weight, 0.5f);
   EXPECT_EQ(first.param_overrides.at("color"), (std::vector<float>{1.0f, 0.0f, 0.0f}));
   EXPECT_EQ(cam->effect_state(1, flash.get()).param_overrides.at("amount"), std::vector<float>{0.8f});

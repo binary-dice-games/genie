@@ -206,19 +206,6 @@ add_custom_target(genie_demo_assets ALL
   COMMENT "Baking the demo project (projects/demo/assets) into projects/demo/resources"
   VERBATIM)
 
-# Bakes the engine's built-in resources -- the post-processing effect library
-# (resources/postfx, spec/34_post_processing/DESIGN.md section 9) -- into
-# build/builtin_resources, addressed as genie:postfx/<name>.postfx.json.
-add_custom_target(genie_builtin_assets ALL
-  COMMAND ${genie_asset_processor_cmd}
-          --assets_dir=${CMAKE_SOURCE_DIR}/resources/postfx
-          --output_dir=${CMAKE_BINARY_DIR}/builtin_resources/postfx
-  DEPENDS ${genie_asset_processor_dep}
-  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-  COMMENT "Baking the built-in post-processing effects (resources/postfx)"
-  VERBATIM)
-add_dependencies(genie_demo_assets genie_builtin_assets)
-
 add_subdirectory(app)
 
 if(GENIE_BUILD_TESTS)

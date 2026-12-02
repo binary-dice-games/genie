@@ -737,6 +737,26 @@ non-texture asset onto an image field) is a real, open gap, not a rejected
 one — closing it would need a new field attribute carrying the expected
 class, out of scope for now.
 
+### Asset settings
+
+Clicking any file tile (picture or caption) selects the asset, and the
+Inspector edits what that asset itself owns: a material's fields, a post
+effect's parameters (spec/34 section 5.6), a texture atlas's `filter` /
+`padding` / `page_size`, a shader's parameter defaults. The last two rewrite
+the `.meta` and rebake synchronously. Types with no settings (fonts, sounds,
+video, scripts) show their source and Agent Info; tilesets and prefabs keep
+their own editors.
+
+### Asset lists
+
+A component field that is an ordered list of assets (script slots, camera
+effects) uses one UI, `inspector_window::build_asset_list_row()` /
+`edit_asset_list()`: per entry a drop target (replaces the asset) with open,
+enable (eye), up, down and remove icon buttons on the same line, then an
+"Add" drop target. Each action is one undoable `set_field_command` on the
+whole list. A new list describes itself with an `asset_list` record (field,
+path key, accepted drag class, entry defaults).
+
 ## 5. Viewport interaction
 
 Everything in this section lives in `src/imgui/genie_ui_renderer.cpp`,

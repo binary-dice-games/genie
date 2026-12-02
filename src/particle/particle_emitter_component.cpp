@@ -211,6 +211,7 @@ void register_particle_emitter_component() {
           attr<Description>("\"Kill\" removes a particle the tick it leaves Bounds. \"Clamp\" keeps "
                             "it at the boundary instead, zeroing the outward component of its "
                             "velocity."),
+          attr<Enum>(Enum::table{{"Kill", 0}, {"Clamp", 1}}),
           attr<Category>("Bounds")});
   proto->addField(
       "collide_with_geometry"_rkey,

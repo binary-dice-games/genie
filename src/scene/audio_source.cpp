@@ -90,6 +90,7 @@ void register_audio_source() {
           attr<DisplayName>("Attenuation Model"),
           attr<Description>("One of \"None\", \"Inverse\", \"Linear\", \"Exponential\" -- how "
                             "volume falls off with distance from the listener."),
+          attr<Enum>(Enum::table{{"None", 0}, {"Inverse", 1}, {"Linear", 2}, {"Exponential", 3}}),
           attr<Category>("Spatialization")});
   proto->addField(
       "min_distance"_rkey,
@@ -112,6 +113,7 @@ void register_audio_source() {
           attr<DisplayName>("Play State"),
           attr<Description>("One of \"stopped\"/\"playing\"/\"paused\". Written by play()/pause()/"
                             "stop(), or by audio_manager when a non-looping sound finishes."),
+          attr<Enum>(Enum::table{{"stopped", 0}, {"playing", 1}, {"paused", 2}}),
           attr<Category>("Behavior")});
   proto->addField(
       "play_request_id"_rkey,

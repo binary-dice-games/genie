@@ -180,6 +180,9 @@ project override; `.info` sidecars.
 **Tests.** Every built-in effect bakes; smoke test renders each on both
 backends without errors and differing from its input.
 
+> Later change: the built-in library and `genie:` paths were removed; effects
+> are ordinary project assets (DESIGN section 9).
+
 **Status: done.** 35 effects (`tilt_shift` is its own effect, not a
 `depth_of_field` preset) and 8 presets in `resources/postfx`, baked by the
 `genie_builtin_assets` target into `build/builtin_resources/postfx`;

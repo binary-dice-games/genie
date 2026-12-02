@@ -106,8 +106,11 @@ bool rebake(const genie::project& p) {
     return true;
   }
   auto quote = [](const std::filesystem::path& path) { return "\"" + path.string() + "\""; };
-  const std::string cmd = quote(processor) + " --assets_dir=" + quote(p.assets_dir) +
+  std::string cmd = quote(processor) + " --assets_dir=" + quote(p.assets_dir) +
       " --output_dir=" + quote(p.resources_dir);
+#ifdef _WIN32
+  cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
+#endif
   return std::system(cmd.c_str()) == 0;
 }
 

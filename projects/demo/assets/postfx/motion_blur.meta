@@ -16,7 +16,7 @@
       "name": "strength",
       "component_count": 1,
       "default_value": [
-        1.0
+        5.0
       ],
       "description": "Shutter: 1 = one frame of motion.",
       "min": 0,
@@ -26,7 +26,7 @@
       "name": "samples",
       "component_count": 1,
       "default_value": [
-        8.0
+        4.0
       ],
       "min": 2,
       "max": 32,

@@ -20,7 +20,7 @@ namespace {
 
 json entry_json(const post_effect_entry& e) {
   json j = {{"path", e.path}, {"name", e.display_name}, {"category", e.category}, {"stage", e.stage},
-      {"description", e.description}, {"builtin", e.builtin}};
+      {"description", e.description}};
   if (!e.base.empty())
     j["preset_of"] = e.base;
   return j;
@@ -86,7 +86,7 @@ void register_postfx_tools(tool_registry& reg) {
   tool_def list;
   list.name = "list_post_effects";
   list.description =
-      "Post-processing effects a camera can stack: the built-in library (genie:postfx/...) and the project's own "
+      "Post-processing effects a camera can stack: the project's "
       "baked .postfx.json effects, with category, stage (Scene: before tone mapping, Final: after) and description.";
   list.input_schema = {{"type", "object"}, {"properties", json::object()}};
   list.kind = tool_kind::query;
@@ -99,7 +99,7 @@ void register_postfx_tools(tool_registry& reg) {
       "Full declaration of one effect (a path from list_post_effects): its parameters (name, size, default, range, "
       "kind, enum options), textures, passes and frame inputs. A preset shows its base with the preset's defaults.";
   describe.input_schema = {{"type", "object"},
-      {"properties", {{"path", {{"type", "string"}, {"description", "Effect path, e.g. genie:postfx/crt.postfx.json"}}}}},
+      {"properties", {{"path", {{"type", "string"}, {"description", "Effect path, e.g. postfx/crt.postfx.json"}}}}},
       {"required", json::array({"path"})}};
   describe.kind = tool_kind::query;
   describe.fn = describe_effect;

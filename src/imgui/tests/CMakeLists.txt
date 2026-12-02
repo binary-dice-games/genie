@@ -19,7 +19,7 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
   if(NOT EMSCRIPTEN)
     genie_add_test(genie_post_processing_render_tests test_post_processing_render.cpp)
     target_link_libraries(genie_post_processing_render_tests PRIVATE genie_toolchains)
-    add_dependencies(genie_post_processing_render_tests genie_builtin_assets)
+    add_dependencies(genie_post_processing_render_tests genie_demo_assets)
     target_include_directories(genie_post_processing_render_tests PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
     target_compile_definitions(genie_post_processing_render_tests PRIVATE
       GENIE_TEST_FONT="${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/Cousine-Regular.ttf"

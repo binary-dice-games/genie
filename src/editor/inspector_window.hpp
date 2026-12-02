@@ -34,9 +34,6 @@ class animated_mesh_component;
 class particle_emitter_component;
 class script_component;
 class camera_component;
-namespace post {
-struct effect_definition;
-} // namespace post
 
 /**
  * @brief Shows every component attached to the currently selected object
@@ -226,11 +223,13 @@ class inspector_window : public wish::form {
   ///        showing @p current, or a "None - drop @p kind here" hint) to
   ///        @p section_children; shared by the material image row and the
   ///        shader texture rows.
+  /// @param actions Icon buttons added on the same line, after the open button.
   /// @return The drop-target widget, for the caller to register for routing.
   wish::ui_element_ptr build_asset_slot(context& gs, const std::string& field_path, const std::string& caption,
                                         const std::string& current, const std::string& kind,
                                         bison::dynamic_ptr& section_children, int32_t& idx,
-                                        const std::string& open_class = {});
+                                        const std::string& open_class = {},
+                                        const std::vector<wish::ui_element_ptr>& actions = {});
   /// @brief Info section for a picked asset with no editable parameters
   ///        (its type, file and the source files/toolchain from its `.meta`).
   void build_asset_info_section(context& gs, const std::string& asset_class, const std::string& path,
@@ -360,44 +359,72 @@ class inspector_window : public wish::form {
     std::shared_ptr<wish::object_inspector> inspector;
   };
   std::vector<script_slot_section> script_sections_;
-  /// Script drop slot wish id -> slot index (-1: the "add script" slot).
-  std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> script_drop_widgets_;
-  /// "Remove script" menu item wish id -> slot index.
-  std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> script_remove_widgets_;
+  // ── Asset lists ──
+  /// @brief A component field holding an ordered list of asset entries
+  ///        (children "0".."n-1", each with a path and an "enabled" flag):
+  ///        script slots and camera effects. `build_asset_list_row()` gives
+  ///        every one the same add / replace / enable / reorder / remove UI.
+  struct asset_list {
+    bison::key_t component_class;
+    bison::key_t field_name; ///< The component field holding the entries.
+    bison::key_t path_key;   ///< The entry field holding the asset path.
+    std::string drag_class;  ///< Accepted Assets-panel tiles.
+    std::function<bison::dynamic_ptr(component&)> clone; ///< Deep copy of the entries.
+    std::function<void(bison::dynamic& entry)> init;     ///< Other fields of a new entry.
+    std::function<void(bison::dynamic& entry)> replaced; ///< After another asset is dropped on one.
+  };
+  /// One widget of a list: its drop target or a button.
+  struct asset_list_binding {
+    size_t list = 0;
+    int32_t index = -1; ///< -1: the "add" slot.
+    std::string action; ///< "toggle", "up", "down", "remove"; empty for a drop target.
+  };
+  std::vector<asset_list> asset_lists_;
+  std::unordered_map<bison::key_t, asset_list_binding, bison::key_t, bison::key_t> list_drop_widgets_;
+  std::unordered_map<bison::key_t, asset_list_binding, bison::key_t, bison::key_t> list_button_widgets_;
+  /// @brief Entry @p index of list @p list: caption, drop target and the
+  ///        open / enable / up / down / remove icon buttons on one line.
+  void build_asset_list_row(context& gs, const std::string& field_path, const std::string& row_path, size_t list,
+                            int32_t index, int32_t count, const std::string& caption, const std::string& current,
+                            bool enabled, const std::string& kind, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief The "Add <kind>" drop target below list @p list.
+  void build_asset_list_add(context& gs, const std::string& field_path, size_t list, const std::string& kind,
+                            bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief Apply @p binding's action, or a drop of @p path, as one undoable edit.
+  void edit_asset_list(context& gs, const asset_list_binding& binding, const std::string& path);
   void build_script_slots(context& gs, const std::string& base_path, script_component& comp,
                           bison::dynamic_ptr& section_children, int32_t& idx, bison::dynamic_ptr& menu_items,
                           int32_t& menu_idx);
   /// @brief Commit @p mutate applied to a copy of the selected object's
   ///        script slots, as one undoable edit.
   void commit_script_slots(context& gs, const std::function<void(bison::dynamic& slots)>& mutate);
-  void on_script_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_script_param_changed(context& gs, int32_t slot, const wish::object_inspector::field_edit& edit);
 
-  /// @brief One camera effect slot's table (spec/34_post_processing/DESIGN.md
-  ///        section 5.6): `enabled`, `weight` and the effect's declared
-  ///        parameters at their effective values (an edit sets a slot
-  ///        override). Edits commit as one `set_field_command` replacing
-  ///        `"post_effects"`.
-  struct post_slot_section {
-    int32_t slot = 0;
-    std::shared_ptr<wish::object_inspector> inspector;
-    std::shared_ptr<const post::effect_definition> definition;
-  };
-  std::vector<post_slot_section> post_sections_;
-  /// Effect drop slot wish id -> slot index (-1: the "add effect" slot).
-  std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> post_drop_widgets_;
-  /// Effect slot menu item wish id -> (slot, action: remove/up/down/clear).
-  std::unordered_map<bison::key_t, std::pair<int32_t, std::string>, bison::key_t, bison::key_t> post_menu_widgets_;
-  /// "Add effect" combo wish id -> the effect path of each item (item 0 is a prompt).
-  std::unordered_map<bison::key_t, std::vector<std::string>, bison::key_t, bison::key_t> post_add_combos_;
+  /// "Solo Up To" effect menu item wish id -> slot index.
+  std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> solo_widgets_;
+  /// @brief The camera's effect stack: add (drop), enable, reorder, remove.
+  ///        An effect's parameters are edited on the asset itself.
   void build_post_effect_slots(context& gs, const std::string& base_path, camera_component& cam,
                                bison::dynamic_ptr& section_children, int32_t& idx, bison::dynamic_ptr& menu_items,
                                int32_t& menu_idx);
-  /// @brief Commit @p mutate, applied to a scratch camera holding a copy of
-  ///        the selected camera's slots, as one undoable edit.
-  void commit_post_effects(context& gs, const std::function<void(camera_component& scratch)>& mutate);
-  void on_post_param_changed(context& gs, const post_slot_section& section,
-                             const wish::object_inspector::field_edit& edit);
+
+  // ── Selected asset settings ──
+  /// @brief The selected effect's parameters and textures.
+  void build_effect_asset_section(
+      context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief The `.meta` settings of a selected texture atlas or shader.
+  void build_meta_settings_section(
+      context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+  void on_asset_setting_changed(context& gs, const wish::object_inspector::field_edit& edit);
+  /// What `asset_settings_` edits.
+  struct asset_settings_section {
+    std::string path;
+    std::string toolchain; ///< "postfx", "texture_atlas" or "shader".
+    std::shared_ptr<wish::object_inspector> inspector;
+  };
+  std::optional<asset_settings_section> asset_settings_;
+  /// Effect texture drop slot wish id -> texture name.
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> effect_texture_widgets_;
   /// The "open in Inspector" button beside each assigned asset slot, keyed by
   /// `__wish_id`: (asset class, asset path) to `editor_manager::select_asset()`.
   std::unordered_map<bison::key_t, std::pair<std::string, std::string>, bison::key_t, bison::key_t>

@@ -3,8 +3,6 @@
 /// @brief Implements the effect listing (spec/34_post_processing section 9).
 #include "src/assets/post_effect_library.hpp"
 
-#include "src/assets/builtin_resources.hpp"
-
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -50,19 +48,6 @@ bool read_entry(const std::filesystem::path& file, post_effect_entry& out) {
 std::vector<post_effect_entry> list_post_effects(const std::filesystem::path& project_dir) {
   std::map<std::string, post_effect_entry> by_path;
   std::error_code ec;
-  const std::filesystem::path builtin = builtin_resources_dir() / "postfx";
-  if (std::filesystem::is_directory(builtin, ec)) {
-    for (const auto& it : std::filesystem::directory_iterator(builtin, ec)) {
-      if (!it.is_regular_file() || !is_manifest(it.path()))
-        continue;
-      post_effect_entry e;
-      if (!read_entry(it.path(), e))
-        continue;
-      e.path = std::string(kBuiltinPrefix) + "postfx/" + it.path().filename().string();
-      e.builtin = true;
-      by_path[e.path] = e;
-    }
-  }
   if (!project_dir.empty() && std::filesystem::is_directory(project_dir, ec)) {
     for (auto it = std::filesystem::recursive_directory_iterator(project_dir, ec);
          it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
@@ -75,12 +60,6 @@ std::vector<post_effect_entry> list_post_effects(const std::filesystem::path& pr
         continue;
       const std::string rel = std::filesystem::relative(it->path(), project_dir, ec).generic_string();
       e.path = rel;
-      // A project file overriding a built-in one is what genie: resolves to.
-      auto builtin_twin = by_path.find(std::string(kBuiltinPrefix) + rel);
-      if (builtin_twin != by_path.end()) {
-        e.path = builtin_twin->first;
-        by_path.erase(builtin_twin);
-      }
       by_path[e.path] = e;
     }
   }

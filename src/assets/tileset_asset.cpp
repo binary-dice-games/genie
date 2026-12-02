@@ -1368,7 +1368,8 @@ void register_records() {
     proto->addField("id"_rkey, field{int32_t{0}, attr<DisplayName>("Id")});
     proto->addField("name"_rkey, field{std::string{}, attr<DisplayName>("Name")});
     proto->addField("kind"_rkey, field{"Terrain"_key, attr<DisplayName>("Kind"),
-                                       attr<Description>("\"Terrain\" or \"Stamp\".")});
+                                       attr<Description>("\"Terrain\" or \"Stamp\"."),
+                                       attr<Enum>(Enum::table{{"Terrain", 0}, {"Stamp", 1}})});
     proto->addField("color"_rkey, field{std::vector<float>{1, 1, 1, 1}, attr<DisplayName>("Color")});
     proto->addField("size"_rkey, field{std::vector<int32_t>{1, 1}, attr<DisplayName>("Size")});
     proto->addField("anchor"_rkey, field{std::vector<int32_t>{0, 0}, attr<DisplayName>("Anchor")});

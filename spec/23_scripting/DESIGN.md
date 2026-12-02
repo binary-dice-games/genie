@@ -809,12 +809,11 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
 ## 11. Editor, client and tooling integration
 
 - **Inspector** (`spec/09_editor/DESIGN.md` section 4): the `ScriptComponent`
-  section shows, per slot, a script drop slot (drag a `.py` tile from the
-  Assets panel), an `object_inspector` over a view built from
-  `param_schema()` (defaults overlaid with saved values) plus `enabled` and
-  `class_name`, and the slot's compile error or fault inline; the
-  component's menu has "Remove Script N", and an "Add Script" drop slot
-  appends a slot. Every edit is one undoable `set_field_command` replacing
+  section shows each slot as an asset-list row (spec/09_editor "Asset lists":
+  drop slot, open, enable, move up/down, remove), an `object_inspector` over a
+  view built from `param_schema()` (defaults overlaid with saved values) plus
+  `class_name`, and the slot's compile error or fault inline; an "Add Script"
+  drop slot appends a slot. Every edit is one undoable `set_field_command` replacing
   `"slots"` with an edited copy.
 - **Assets panel**: `.py` files are `ScriptAsset` drag tiles.
 - **Log panel**: script errors and `print()` output, component `script`,

@@ -677,7 +677,7 @@ TEST_P(PostProcessingRenderTest, EveryBuiltinEffectRenders) {
 
   for (const std::string& name : builtin_effects()) {
     SCOPED_TRACE(name);
-    const std::string path = "genie:postfx/" + name + ".postfx.json";
+    const std::string path = "postfx/" + name + ".postfx.json";
     ASSERT_TRUE(wait_loaded(*gs_->asset_manager, path));
     cam_->add_effect(path);
     frame(32); // presets resolve their base on first use
@@ -727,7 +727,7 @@ TEST_P(PostProcessingRenderTest, GalleryOfBuiltinEffectsOnTheDemo) {
     names.push_back(n);
   for (const std::string& name : names) {
     if (name != "none") {
-      const std::string path = "genie:postfx/" + name + ".postfx.json";
+      const std::string path = "postfx/" + name + ".postfx.json";
       ASSERT_TRUE(wait_loaded(*gs_->asset_manager, path)) << name;
       cam->add_effect(path);
     }

@@ -51,7 +51,9 @@ class Door(Behaviour):
    simulation runs. Stop destroys every instance.
 
 An object can run several scripts: each is a slot of its one
-`ScriptComponent`, called in slot order.
+`ScriptComponent`, called in slot order. In the Inspector, drag a `.py` onto
+**Add Script**; each slot's icon buttons open, enable/disable (eye), reorder
+and remove it.
 
 ## Callbacks
 

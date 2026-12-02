@@ -21,6 +21,9 @@ class McpPostfxTest : public test::GenieSessionTest {
  protected:
   void SetUp() override {
     test::GenieSessionTest::SetUp();
+    // The demo project's effects, as this session's project.
+    std::filesystem::copy(std::filesystem::path{GENIE_DEMO_RESOURCES} / "postfx", ctx_->resource_dir / "postfx",
+        std::filesystem::copy_options::recursive);
     with_context([&](genie::context& gs) {
       gs.editor_manager->mark_ui_attached();
       gs.editor_manager->enter_edit_mode(gs);
@@ -46,21 +49,20 @@ class McpPostfxTest : public test::GenieSessionTest {
 
 } // namespace
 
-TEST_F(McpPostfxTest, ListsTheBuiltinLibrary) {
+TEST_F(McpPostfxTest, ListsTheProjectEffects) {
   bool is_error = true;
   json r = call("list_post_effects", json::object(), is_error);
   ASSERT_FALSE(is_error) << r.dump();
   bool found_crt = false, found_preset = false;
   for (const json& e : r["effects"]) {
-    if (e["path"] == "genie:postfx/crt.postfx.json") {
+    if (e["path"] == "postfx/crt.postfx.json") {
       found_crt = true;
       EXPECT_EQ(e["category"], "Retro");
       EXPECT_EQ(e["stage"], "Final");
-      EXPECT_TRUE(e["builtin"].get<bool>());
     }
-    if (e["path"] == "genie:postfx/crt_mono_amber.postfx.json") {
+    if (e["path"] == "postfx/crt_mono_amber.postfx.json") {
       found_preset = true;
-      EXPECT_EQ(e["preset_of"], "genie:postfx/crt.postfx.json");
+      EXPECT_EQ(e["preset_of"], "postfx/crt.postfx.json");
       EXPECT_EQ(e["stage"], "Final"); // the base's
     }
   }
@@ -70,7 +72,7 @@ TEST_F(McpPostfxTest, ListsTheBuiltinLibrary) {
 
 TEST_F(McpPostfxTest, DescribesAnEffectAndAPreset) {
   bool is_error = true;
-  json crt = call("describe_post_effect", {{"path", "genie:postfx/crt.postfx.json"}}, is_error);
+  json crt = call("describe_post_effect", {{"path", "postfx/crt.postfx.json"}}, is_error);
   ASSERT_FALSE(is_error) << crt.dump();
   EXPECT_TRUE(crt["feedback"].get<bool>());
   bool has_mask_type = false;
@@ -84,14 +86,14 @@ TEST_F(McpPostfxTest, DescribesAnEffectAndAPreset) {
   EXPECT_EQ(crt["passes"].size(), 2u);
   EXPECT_EQ(crt["passes"][1]["scale"], "viewport");
 
-  json amber = call("describe_post_effect", {{"path", "genie:postfx/crt_mono_amber.postfx.json"}}, is_error);
+  json amber = call("describe_post_effect", {{"path", "postfx/crt_mono_amber.postfx.json"}}, is_error);
   ASSERT_FALSE(is_error) << amber.dump();
-  EXPECT_EQ(amber["preset_of"], "genie:postfx/crt.postfx.json");
+  EXPECT_EQ(amber["preset_of"], "postfx/crt.postfx.json");
   for (const json& p : amber["params"])
     if (p["name"] == "monochrome")
       EXPECT_FLOAT_EQ(p["default"][0].get<float>(), 1.0f);
 
-  call("describe_post_effect", {{"path", "genie:postfx/no_such.postfx.json"}}, is_error);
+  call("describe_post_effect", {{"path", "postfx/no_such.postfx.json"}}, is_error);
   EXPECT_TRUE(is_error);
   call("describe_post_effect", {{"path", "genie:../escape.postfx.json"}}, is_error);
   EXPECT_TRUE(is_error);

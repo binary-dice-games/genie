@@ -206,6 +206,9 @@ class asset_manager : public bison::dynamic {
    */
   size_t reload_all();
 
+  /// @brief Reloads every loaded asset read from @p file (after an edit).
+  void reload(const std::filesystem::path& file);
+
   /// @brief Number of assets whose background load has been requested but not
   ///        finished (offscreen rendering waits for this to reach 0).
   size_t loading_count() const;

@@ -233,6 +233,7 @@ void register_scene() {
           "Topdown"_key,
           attr<DisplayName>("Nav Mode"),
           attr<Description>("One of \"Topdown\" (omnidirectional) or \"Sideview\" (ground/jump/fall-aware)."),
+          attr<Enum>(Enum::table{{"Topdown", 0}, {"Sideview", 1}}),
           attr<Category>("Navigation")});
   proto->addField(
       "nav_jump_height"_rkey,

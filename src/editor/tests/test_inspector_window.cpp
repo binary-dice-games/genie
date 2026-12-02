@@ -11,6 +11,8 @@
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/render/post_chain.hpp"
+#include "src/scene/script_component.hpp"
+#include "src/assets/post_effect_asset.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
@@ -1314,6 +1316,107 @@ TEST_F(InspectorWindowTest, ASelectedAssetWithAMetaShowsEditableAgentInfoWritten
   fs::remove_all(src);
 }
 
+// ── Generic property editing ────────────────────────────────────────────────
+
+TEST_F(InspectorWindowTest, DraggedNumbersCommitOnReleaseNotWhileDragging) {
+  auto ref = create_object("Dragged");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  auto depth = find_component_field_widget("PoseComponent"_key, "Depth");
+  ASSERT_TRUE(depth);
+  EXPECT_EQ(depth->as<bison::key_t>(dynamic::CLASS), "DragFloat"_key);
+  EXPECT_FALSE(depth->get_as<bool>("live"_key, true));
+}
+
+TEST_F(InspectorWindowTest, TheSceneNavModeIsADropdown) {
+  ctx_->editor_manager->select_scene("Demo"_key);
+  pump();
+  auto mode = find_table_value_widget(find_element("vbox.sections.scene.fields"), "Nav Mode");
+  ASSERT_TRUE(mode);
+  EXPECT_EQ(mode->as<bison::key_t>(dynamic::CLASS), "Combo"_key);
+}
+
+TEST_F(InspectorWindowTest, ASelectedMaterialShowsAgentInfo) {
+  namespace fs = std::filesystem;
+  auto src = fs::temp_directory_path() / "genie_inspector_material_info";
+  fs::remove_all(src);
+  fs::create_directories(src / "materials");
+  std::ofstream(src / "materials/info.meta") << R"({"toolchain": "material", "sources": []})";
+  ctx_->asset_manager->set_source_dir(src);
+  ASSERT_TRUE(open_material("materials/info.mat"));
+  EXPECT_TRUE(find_element("vbox.sections.agent_info.description"));
+}
+
+// A key or integer field with fixed choices needs an Enum attribute, or the
+// Inspector can only show it as a number.
+TEST_F(InspectorWindowTest, EveryKeyFieldOfAnObjectOrComponentIsAnEnum) {
+  std::vector<std::string> missing;
+  auto registry = dynamic::getRegistry().rlock();
+  const auto& classes = registry->at("genie"_key);
+  // Only what the Inspector shows as a section: objects, components, the
+  // scene and layers (and their subclasses).
+  auto inspected = [&](bison::key_t klass) {
+    while (klass.id != 0U) {
+      if (klass == "Object"_key || klass == "Component"_key || klass == "Scene"_key || klass == "Layer"_key)
+        return true;
+      auto it = classes.find(klass);
+      if (it == classes.end())
+        return false;
+      klass = it->second->as<bison::key_t>(dynamic::PARENT);
+    }
+    return false;
+  };
+  for (const auto& [klass, proto] : classes) {
+    if (!inspected(klass))
+      continue;
+    proto->forEach([&](bison::key_t key, const field& f) {
+      if (key == dynamic::CLASS || key == dynamic::PARENT || key == dynamic::NAMESPACE)
+        return;
+      if (f.is<bison::key_t>() && !f.findAttribute<Enum>() && !f.findAttribute<Hidden>())
+        missing.push_back(lookup_registered_key_name(klass.id).value_or("?") + "." +
+            lookup_registered_key_name(key.id).value_or("?"));
+    });
+  }
+  EXPECT_TRUE(missing.empty()) << ::testing::PrintToString(missing);
+}
+
+TEST_F(InspectorWindowTest, ScriptSlotsAreDisabledReorderedAndRemovedLikeEffects) {
+  auto ref = create_object("Scripted");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "ScriptComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  auto scripts = [&] { return dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key)); };
+  const std::string base = "vbox.sections.c" + std::to_string(("ScriptComponent"_key).id);
+  auto fire_on = [&](const std::string& path, bison::key_t event, dynamic payload = dynamic{}) {
+    auto widget = find_element(path);
+    ASSERT_TRUE(widget) << path;
+    ctx_->top_level_handlers.at(root_)->on_event(
+        (*widget)["__wish_id"_key].as<bison::key_t>(), event, std::move(payload));
+    pump();
+  };
+  auto script_at = [&](int32_t i) { return scripts()->slot(i)->get_as<std::string>("script"_key); };
+
+  for (const char* path : {"a.py", "b.py"}) {
+    dynamic payload;
+    payload["payload"_key] = std::string{"ScriptAsset|"} + path;
+    fire_on(base + ".slot_add", "dropped"_key, std::move(payload));
+  }
+  ASSERT_EQ(scripts()->slot_count(), 2);
+
+  fire_on(base + ".slot0.toggle", "clicked"_key);
+  EXPECT_FALSE(scripts()->slot(0)->get_as<bool>("enabled"_key, true));
+  fire_on(base + ".slot0.down", "clicked"_key);
+  EXPECT_EQ(script_at(0), "b.py");
+  EXPECT_EQ(script_at(1), "a.py");
+  fire_on(base + ".slot0.remove", "clicked"_key);
+  ASSERT_EQ(scripts()->slot_count(), 1);
+  EXPECT_EQ(script_at(0), "a.py");
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_EQ(scripts()->slot_count(), 2);
+}
+
 // ── Camera effect slots (spec/34_post_processing PLAN step 10) ───────────────
 
 namespace {
@@ -1358,29 +1461,33 @@ class InspectorCameraEffectsTest : public InspectorWindowTest {
   }
 };
 
-TEST_F(InspectorCameraEffectsTest, ShowsEachSlotWithItsEffectiveParameters) {
+TEST_F(InspectorCameraEffectsTest, SlotsOfferOnlyEnableReorderAndRemove) {
   select_camera_with_effect();
-  ASSERT_TRUE(find_element(base_ + ".effect0.params"));
-  auto strength = find_table_value_widget(find_element(base_ + ".effect0.params"), "Strength");
-  ASSERT_TRUE(strength);
-  EXPECT_TRUE(find_table_value_widget(find_element(base_ + ".effect0.params"), "Weight"));
-  EXPECT_TRUE(find_element(base_ + ".effect_library"));
+  EXPECT_TRUE(find_element(base_ + ".effect0.toggle"));
+  EXPECT_TRUE(find_element(base_ + ".effect0.remove"));
+  EXPECT_FALSE(find_element(base_ + ".effect0.params"));
+  EXPECT_FALSE(find_element(base_ + ".effect_library"));
+  fire(base_ + ".effect0.toggle", "clicked"_key);
+  EXPECT_FALSE(camera_->effect_state(0, nullptr).enabled);
 }
 
-TEST_F(InspectorCameraEffectsTest, EditingAParameterSetsAnOverrideAndUndoes) {
+TEST_F(InspectorCameraEffectsTest, SelectingAnEffectAssetEditsItsDefaultsUndoably) {
   select_camera_with_effect();
-  auto strength = find_table_value_widget(find_element(base_ + ".effect0.params"), "Strength");
+  ctx_->editor_manager->select_asset("PostEffectAsset", "postfx/fx.postfx.json");
+  pump();
+  auto strength = find_table_value_widget(find_element("vbox.sections.effect.fields"), "Strength");
   ASSERT_TRUE(strength);
+
   dynamic payload;
   payload["value"_key] = 1.5f;
-  fire_on(strength, "changed"_key, std::move(payload));
-  auto def = std::make_shared<genie::post::effect_definition>();
-  def->params = {genie::post::param_def{"strength", 1}};
-  auto* obj = genie::resolve_object(*ctx_, ref_);
-  camera_ = dynamic_cast<genie::camera_component*>(obj->find_component("CameraComponent"_key));
-  EXPECT_EQ(camera_->effect_state(0, def.get()).param_overrides["strength"], std::vector<float>{1.5f});
-  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_EQ(camera_->effect_state(0, def.get()).param_overrides.count("strength"), 0u);
+  ctx_->top_level_handlers.at(root_)->on_event(
+      (*strength)["__wish_id"_key].as<bison::key_t>(), "changed"_key, std::move(payload));
+  auto* fx = dynamic_cast<genie::post_effect_asset*>(
+      ctx_->asset_manager->load("postfx/fx.postfx.json", "PostEffectAsset"_key).get());
+  ASSERT_TRUE(fx && fx->definition());
+  EXPECT_FLOAT_EQ(fx->definition()->params[0].default_value[0], 1.5f);
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_NE(fx->definition()->params[0].default_value[0], 1.5f);
 }
 
 TEST_F(InspectorCameraEffectsTest, DroppingAnEffectAddsASlotAndMenuItemsEditSlots) {
@@ -1405,7 +1512,7 @@ TEST_F(InspectorCameraEffectsTest, DroppingAnEffectAddsASlotAndMenuItemsEditSlot
   ASSERT_EQ(cam()->effect_count(), 2);
   EXPECT_EQ(cam()->effect_state(1, nullptr).effect, "postfx/fx.postfx.json");
 
-  fire(base_ + ".menu.effect1_remove", "clicked"_key);
+  fire(base_ + ".effect1.remove", "clicked"_key);
   EXPECT_EQ(cam()->effect_count(), 1);
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
   EXPECT_EQ(cam()->effect_count(), 2);

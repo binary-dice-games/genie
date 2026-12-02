@@ -150,6 +150,15 @@ bool under_thumbnails_dir(const std::string& rel_path) {
   return false;
 }
 
+// "<effect>.<pass>.frag.{spv,glsl}" beside "<effect>.postfx.json".
+bool is_effect_pass_shader(const std::filesystem::path& file) {
+  const std::string name = file.filename().string();
+  if (!has_suffix(name, ".frag.spv") && !has_suffix(name, ".frag.glsl"))
+    return false;
+  std::error_code ec;
+  return std::filesystem::exists(file.parent_path() / (name.substr(0, name.find('.')) + ".postfx.json"), ec);
+}
+
 // If @p filename matches "<stem>.<channel>.<page>.png" for one of the
 // texture_atlas toolchain's channel suffixes (".depth." only appears in
 // resources baked before spec/28_unified_deferred_rendering) and <stem> is a known
@@ -391,6 +400,9 @@ void asset_window::refresh_from_disk(context& gs) {
       continue; // an atlas's per-image thumbnail crop, not its own asset
     if (!atlas_owning_stem(rel_path, atlas_stems).empty())
       continue; // a packed atlas page, not its own asset
+
+    if (is_effect_pass_shader(it->path()))
+      continue; // an effect's compiled passes, not their own assets
 
     asset_entry entry;
     entry.relative_path = rel_path;
@@ -924,23 +936,18 @@ void asset_window::rebuild_view(context& gs) {
                        : !matches_search(gs, entry, needle))
       continue;
     std::string tile_path = grid_base + ".t" + std::to_string(ti);
-    // A file with no thumbnail is a clickable tile; one with a thumbnail is
-    // picked through its caption. Either opens the asset in the Inspector.
-    const bool selectable = entry.thumbnail_src.empty();
-    wish::ui_element_ptr thumb =
-        stamp_widget(gs, selectable ? "Button"_key : "Image"_key, tile_path + ".thumb");
-    if (selectable) {
-      (*thumb)["label"_key] = std::string{};
+    // Every file tile is a button, so clicking its picture (or type icon)
+    // opens the asset in the Inspector.
+    wish::ui_element_ptr thumb = stamp_widget(gs, "Button"_key, tile_path + ".thumb");
+    (*thumb)["label"_key] = std::string{};
+    if (entry.thumbnail_src.empty()) {
       (*thumb)["icon"_key] = type_icon(entry.filename);
-      asset_targets_[wish_id_of(thumb)] = {entry.drag_class, entry.relative_path};
-    } else if (!entry.thumbnail_src.empty()) {
-      (*thumb)["src"_key] = entry.thumbnail_src;
     } else {
-      // No image and no sidecar thumbnail: the file type's icon, tinted to
-      // the theme's text color.
-      (*thumb)["src"_key] = type_icon(entry.filename);
-      (*thumb)["tint"_key] = std::string{"#C8CCD4"};
+      (*thumb)["icon"_key] = entry.thumbnail_src;
+      (*thumb)["icon_color"_key] = std::string{"#FFFFFF"}; // untinted
+      (*thumb)["icon_size"_key] = static_cast<float>(tile - 8);
     }
+    asset_targets_[wish_id_of(thumb)] = {entry.drag_class, entry.relative_path};
     (*thumb)["width"_key] = tile;
     (*thumb)["height"_key] = tile;
     std::string tip = entry.relative_path;
@@ -996,6 +1003,8 @@ void asset_window::resize_tiles() {
     (*t.box)["width"_key] = static_cast<float>(tile + 12);
     (*t.thumb)["width"_key] = tile;
     (*t.thumb)["height"_key] = tile;
+    if (t.thumb->findField("icon_size"_key))
+      (*t.thumb)["icon_size"_key] = static_cast<float>(tile - 8);
     (*t.caption)["text"_key] = ellipsize(t.caption_text, caption_chars);
     if (!t.select_path.empty())
       (*t.caption)["label"_key] = ellipsize(t.caption_text, caption_chars);
