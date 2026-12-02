@@ -488,3 +488,11 @@ TEST_F(EditorShellTest, TilesPanelDocksBesideInspector) {
     }
   EXPECT_NE(area.find(shell_->panel_paths().at("tiles")), std::string::npos);
 }
+
+TEST_F(EditorShellTest, ToolbarPivotMenuSetsThePivotModeAndItsLabel) {
+  fire("toolbar.pivot.p1");
+  EXPECT_EQ(ctx_->editor_manager->current_pivot_mode(), genie::pivot_mode::individual);
+  EXPECT_EQ(widget("toolbar.pivot")->get_as<std::string>("label"_key, ""), "Individual");
+  EXPECT_TRUE(widget("toolbar.pivot.p1")->get_as<bool>("checked"_key, false));
+  EXPECT_FALSE(widget("toolbar.pivot.p0")->get_as<bool>("checked"_key, true));
+}

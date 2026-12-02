@@ -61,6 +61,7 @@ class SceneBuilder:
         self.scene = session.instantiate("Scene")
         self.layers: Dict[str, Any] = {}
         self._order = 0
+        self._siblings = 0  # creation order, the objects' "sibling_order"
 
     # ── RMI helpers ──────────────────────────────────────────────────────
     def call(self, obj, method: str, **params):
@@ -106,6 +107,10 @@ class SceneBuilder:
         layer instead of its own (an overlay such as a torch flame passes
         its prop's feet; sets the pose's "sort_offset")."""
         o = self.s.instantiate("Object", params={"name": name})
+        # Siblings draw and list in creation order (a label made after its
+        # button is drawn over it).
+        self._siblings += 1
+        self.set(o, sibling_order=self._siblings)
         pose = self.component(o, "PoseComponent")
         self.call(pose, "set_position", x=float(x), y=float(y))
         self.set(pose, depth=float(depth))

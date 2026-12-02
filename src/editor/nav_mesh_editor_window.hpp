@@ -23,11 +23,11 @@ class context;
  * query a test path between two typed-in points -- the fifth component of
  * genie's editor (see `spec/17_navigation/DESIGN.md`).
  *
- * Built the same way `transform_toolbar` is (`wish::form`, a hardcoded JSON
+ * Built as a `wish::form` with a hardcoded JSON
  * layout imported in `on_init()`) -- the simplest of the editor windows
  * structurally: like `hierarchy_window`, it reads a `"scene"` field (set
  * externally, e.g. by the EditorShell) to know which scene to operate on,
- * but like `transform_toolbar` it neither subscribes to any
+ * but it neither subscribes to any
  * `editor_manager` event channel nor needs one itself, since **Bake** and
  * **Find Path** are both explicit, one-shot button actions rather than
  * something that needs to stay in sync with a live event stream.

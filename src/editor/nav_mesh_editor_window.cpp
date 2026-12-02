@@ -114,8 +114,7 @@ constexpr const char* kNavMeshEditorLayout = R"NAVMESH({
 
 nav_mesh_editor_window::nav_mesh_editor_window(dynamic&& base) : form(std::move(base)) {}
 
-// No event subscriptions to tear down (see the class doc comment) -- same
-// reasoning as ~transform_toolbar().
+// No event subscriptions to tear down (see the class doc comment).
 nav_mesh_editor_window::~nav_mesh_editor_window() = default;
 
 void nav_mesh_editor_window::on_init() {
@@ -252,7 +251,7 @@ void nav_mesh_editor_window::on_find_path_clicked(context& gs) {
 // ── Event routing ─────────────────────────────────────────────────────────
 
 void nav_mesh_editor_window::on_event(key_t widget_id, key_t event_name, const dynamic& payload) {
-  // Mirrors transform_toolbar::on_event()'s locked-scope pattern -- Bake/
+  // Own lock scope -- Bake/
   // Find Path both mutate scene/nav_manager/editor_manager state, none of
   // which publishes an event to drain, so no dispatch() call follows.
   auto sess = wish::context_wlock{*sync_ctx_};

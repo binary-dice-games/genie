@@ -381,17 +381,9 @@ Inspector shows them (and a locked layer) with `read_only`
 
 ### Multi-selection
 
-A node's `clicked` payload carries `ctrl`/`shift` booleans (captured by
-wish's `TreeNode` at click time, since by the time the event drains,
-`ImGuiIO`'s own key state has moved on). A plain click
-calls `editor_manager::select()`; ctrl-click calls `toggle_selection()`;
-shift-click range-selects from `last_selected_row_` (the last row acted on
-by a plain or ctrl click — never moved by a shift-click itself, matching
-Explorer/Finder's anchor convention) to the clicked row, via
-`set_selection()` — computing the range requires row *order*, which only
-this window (via `rows_`) has. `rebuild_table_rows()` marks every
-currently-selected row (`editor_manager::is_selected()`), not just the
-primary one.
+Ctrl-click toggles a row and Shift-click selects a range of visible rows; see
+the "Multi-selection" section at the end for dragging, transforms and the
+Inspector.
 
 ### Reparenting via drag-and-drop
 
@@ -753,16 +745,10 @@ called from `render_viewport_deferred()` — see
 
 ### Transform gizmo
 
-`transform_toolbar` (`src/editor/transform_toolbar.hpp/.cpp`, registered as
-`"TransformToolbar"`) is a small toolbar window: four exclusive
-`RadioButton`s (Pan/Move/Rotate/Scale) driving `editor_manager::set_tool()`,
-plus a render-mode `Combo` and "Show Grid" `Checkbox` (below). It is the
-simplest of the editor windows — no scene reads, no `editor_manager` event
-subscriptions (nothing publishes one for transient toolbar state, §2) — so
-its `on_event()` only needs its own lock scope, no `dispatch()` call.
-`RadioButton`'s contract ("the server maintains mutual exclusivity within a
-group") is enforced by `select_tool()` setting the clicked button active and
-the other three inactive in one locked scope.
+The `EditorShell`'s toolbar and Edit menu pick the tool
+(Pan/Move/Rotate/Scale, `editor_manager::set_tool()`) and, from the toolbar's
+pivot button, the `pivot_mode` of multi-object transforms. (A separate
+"Transform Tools" window did this before the shell and has been removed.)
 
 The gizmo overlay itself is drawn and driven directly in
 `render_viewport()` (`draw_and_handle_gizmo()`), for whichever object is
@@ -893,8 +879,7 @@ questions).
 
 ### Render-mode debug view + grid overlay
 
-The EditorShell's Scene panel bar and View menu (and the standalone
-Transform Tools window) carry a render-mode control
+The EditorShell's Scene panel bar and View menu carry a render-mode control
 (Normal/Wireframe/Color Buffer/Normal Buffer, driving
 `editor_manager::set_debug_view()`) and a "Show Grid" `Checkbox` (driving
 `set_show_grid()`). Both are read every frame by
@@ -935,8 +920,7 @@ Transform Tools window) carry a render-mode control
 
 `nav_mesh_editor_window` (`src/editor/nav_mesh_editor_window.hpp/.cpp`,
 registered as `"NavMeshEditorWindow"`) is a bake/test panel for a scene's
-navigation grid — structurally the simplest editor window: like
-`transform_toolbar`, it has no `editor_manager` event subscription and no
+navigation grid — structurally the simplest editor window: it has no `editor_manager` event subscription and no
 scene-tree refresh, since **Bake** and **Find Path** are one-shot button
 actions, not something needing to stay in sync with a live event stream. It
 reads a `"scene"` field (set by the client, e.g. `app/app_client.cpp`), the same
@@ -1134,7 +1118,7 @@ worked around in genie). Full field/event contracts live in wish's own
   `"__GenieEditorManager"_key` to it for `on_create_object()`.
 - `src/server/genie_registry.cpp`: `register_editor_manager()`,
   `register_hierarchy_window()`, `register_inspector_window()`,
-  `register_transform_toolbar()`, `register_asset_window()`,
+  `register_asset_window()`,
   `register_nav_mesh_editor_window()`, `register_editor_shell()` in
   `register_engine_classes()`. `MenuButton` is registered by wish's own
   `register_menu()`.
@@ -1143,8 +1127,7 @@ worked around in genie). Full field/event contracts live in wish's own
   (`spec/21_editor_ux/DESIGN.md` section 3) creates the Hierarchy,
   Inspector, Assets and Navigation panels server-side (their layouts carry
   no `pos_x`/`pos_y`, so they dock), owns the menu bar, toolbar, Scene panel
-  and `DockLayout`. `TransformToolbar` stays registered as a standalone
-  window but the shell does not use it (its toolbar covers the tools).
+  and `DockLayout`.
 
 ### Window move/resize vs. Viewport input
 
@@ -1175,3 +1158,27 @@ The same three renderer setup blocks also add
 `io.ConfigFlags |= ImGuiConfigFlags_DockingEnable` — off by default for
 genie's own renderers since they don't share wish's `sdl3_renderer.cpp`/
 `web_renderer.cpp` setup code, unlike a generic wish app.
+
+## Multi-selection
+
+`editor_manager` holds an ordered selection set; the last entry is the primary.
+
+- **Selecting.** Ctrl/Shift click in the Hierarchy (toggle / range); Ctrl or
+  Shift click in the Scene view (toggle). A plain click on an object that is
+  already part of a multi-selection keeps the selection, so the group can be
+  dragged; in the Hierarchy a double click narrows it to that row. (The tree
+  reports the press, not the release, so a press cannot both keep a group for
+  dragging and collapse it.)
+- **Hierarchy drag.** Dragging a selected row moves every selected row, in
+  listed order, as one undo step; rows inside a moved subtree travel with it.
+- **Multi-selection transforms.** The gizmo applies to every selected object
+  with a pose on an unlocked layer, skipping those inside another selected
+  object (they follow their parent). Move shifts all by the same world delta.
+  `pivot_mode` (the editor toolbar's pivot button) decides rotate and scale: `center`
+  (bounding-box center of the objects' origins, world axes) and `active` (the
+  primary object's pivot and axes) also move the others around that point;
+  `individual` turns/scales each in place. Scale factors apply to each object's
+  own axes. Ctrl-snap measures on the primary object for moves, and snaps the
+  angle or factor applied for rotate/scale. One drag is one undo step.
+- **Inspector.** With more than one object selected it shows only a message;
+  editing needs a single selection.

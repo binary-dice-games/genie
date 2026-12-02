@@ -372,6 +372,15 @@ TEST_F(InspectorWindowTest, InstantiationBuildsExpectedWindowTree) {
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.add"));
 }
 
+TEST_F(InspectorWindowTest, SeveralSelectedObjectsShowOnlyAMessage) {
+  ctx_->editor_manager->set_selection(
+      {genie::object_ref{"Demo"_key, "one"_key}, genie::object_ref{"Demo"_key, "two"_key}});
+  ctx_->event_manager->dispatch({"on_editor_select_object"_key});
+  EXPECT_EQ(header_text(), "2 objects selected. Select a single object to edit it.");
+  EXPECT_EQ(section_count(), 0u);
+  EXPECT_FALSE(find_element("vbox.title")->get_as<bool>("visible"_key, true));
+}
+
 TEST_F(InspectorWindowTest, NoSelectionShowsPlaceholderHeaderAndEmptySections) {
   EXPECT_EQ(header_text(), "No object selected.");
   EXPECT_EQ(section_count(), 0u);

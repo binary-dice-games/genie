@@ -943,6 +943,11 @@ void inspector_window::refresh_from_selection(context& gs) {
   if (gs.editor_manager)
     selection = gs.editor_manager->current_selection();
 
+  // Only a single selected object is shown and edited.
+  const size_t selected_count = gs.editor_manager ? gs.editor_manager->selected_objects().size() : 0;
+  if (selected_count > 1)
+    selection.reset();
+
   object* obj = selection ? resolve_object(gs, *selection) : nullptr;
 
   // An asset picked in the Assets panel (a material) replaces the object
@@ -993,6 +998,9 @@ void inspector_window::refresh_from_selection(context& gs) {
     (*header_ptr_)["text"_key] = "Layer  |  " + layer_name + locked_suffix;
   } else if (selected_scene) {
     (*header_ptr_)["text"_key] = "Scene  |  " + scene_label;
+  } else if (selected_count > 1) {
+    (*header_ptr_)["text"_key] =
+        std::to_string(selected_count) + " objects selected. Select a single object to edit it.";
   } else {
     (*header_ptr_)["text"_key] = std::string{"No object selected."};
   }

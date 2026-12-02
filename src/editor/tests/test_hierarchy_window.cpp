@@ -449,7 +449,7 @@ TEST_F(HierarchyWindowTest, ExternalSelectionChangeIsSyncedByPumpEditorEvents) {
 
 // ── Multi-selection ───────────────────────────────────────────────────────────
 
-TEST_F(HierarchyWindowTest, PlainClickReplacesTheWholeSelectionWithOneRow) {
+TEST_F(HierarchyWindowTest, PlainClickKeepsAMultiSelectionAndDoubleClickNarrowsIt) {
   click_create();
   deselect(); // "Create" leaves what it just made selected; start clean
   click_create();
@@ -460,7 +460,10 @@ TEST_F(HierarchyWindowTest, PlainClickReplacesTheWholeSelectionWithOneRow) {
   select_row_with_mods(2, /*ctrl=*/true, /*shift=*/false);
   ASSERT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
 
+  // A press on a selected row keeps both, so they can be dragged together.
   select_row_with_mods(1, /*ctrl=*/false, /*shift=*/false);
+  EXPECT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
+  fire("vbox.tree.rows.1", "activated"_key, dynamic{});
   EXPECT_EQ(ctx_->editor_manager->selected_objects().size(), 1u);
 }
 
@@ -1035,4 +1038,39 @@ TEST_F(HierarchyWindowTest, ObjectsWithAgentInfoShowADescriptionTooltipAndAReadO
   refresh_tree();
   EXPECT_NE(row_label(1).find("[AI: read-only]"), std::string::npos);
   EXPECT_NE(row_node(1)->get_as<std::string>("tooltip"_key, "").find("AI agents cannot change"), std::string::npos);
+}
+
+TEST_F(HierarchyWindowTest, DraggingASelectedRowMovesTheWholeSelectionAsOneUndoStep) {
+  std::vector<bison::key_t> ids;
+  for (int i = 0; i < 3; ++i) {
+    click_create();
+    ids.push_back(ctx_->editor_manager->current_selection()->object_id);
+    deselect();
+  }
+  ASSERT_EQ(table_row_count(), 4u);
+  const genie::object_ref a{"Demo"_key, ids[0]}, b{"Demo"_key, ids[1]}, target{"Demo"_key, ids[2]};
+  ctx_->editor_manager->set_selection({a, b});
+  const size_t depth = ctx_->editor_manager->undo_depth();
+
+  // Rows are listed by sibling order: find the target's row and nest onto it.
+  int32_t target_row = -1;
+  for (int32_t i = 1; i < 4; ++i) {
+    select_row_with_mods(i, false, false);
+    if (*ctx_->editor_manager->current_selection() == target)
+      target_row = i;
+    ctx_->editor_manager->set_selection({a, b});
+  }
+  ASSERT_GE(target_row, 0);
+  drop_onto_row(target_row, ids[0]);
+
+  auto* parent = genie::resolve_object(*ctx_, target);
+  ASSERT_NE(parent, nullptr);
+  for (const auto& ref : {a, b}) {
+    auto* child = genie::resolve_object(*ctx_, ref);
+    ASSERT_NE(child, nullptr);
+    auto ud = std::dynamic_pointer_cast<genie::object_parent>(child->getUserdata());
+    ASSERT_NE(ud, nullptr);
+    EXPECT_EQ(ud->parent, parent);
+  }
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), depth + 1);
 }

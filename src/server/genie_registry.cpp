@@ -28,7 +28,6 @@
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/tileset_editor_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
-#include "src/editor/transform_toolbar.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
@@ -144,7 +143,6 @@ void register_engine_classes() {
   register_editor_manager();
   register_hierarchy_window();
   register_inspector_window();
-  register_transform_toolbar();
   register_asset_window();
   register_nav_mesh_editor_window();
   register_log_window();

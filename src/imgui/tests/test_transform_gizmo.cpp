@@ -977,3 +977,92 @@ TEST_F(GizmoTest, ClickOnTransparentTileTexelFallsThrough) {
   ASSERT_TRUE(sel.has_value());
   EXPECT_EQ(sel->object_id.id, object_id_.id);  // unchanged
 }
+
+// ── Multi-selection (spec/09_editor/DESIGN.md) ───────────────────────────────
+
+namespace {
+
+genie::pose_component* pose_of(genie::context& ctx, bison::key_t id) {
+  auto* obj = genie::resolve_object(ctx, genie::object_ref{"GizmoScene"_key, id});
+  return obj ? dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
+}
+
+genie::vec2 position_of(genie::context& ctx, bison::key_t id) {
+  return static_cast<genie::vec2>(genie::vec2_field_view((*pose_of(ctx, id))["position"_key]));
+}
+
+} // namespace
+
+// "A" sits at the origin (viewport center, 100,100) and "B" 40 units right.
+TEST_F(GizmoTest, MovingAMultiSelectionMovesEveryObjectAsOneUndoStep) {
+  const auto b = add_object_with_mesh("B", 40.0f, 0.0f);
+  ctx_->scene_manager->find("GizmoScene"_key)->reindex_objects();
+  ctx_->editor_manager->set_selection({{"GizmoScene"_key, object_id_}, {"GizmoScene"_key, b}});
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+  frame(ImVec2(-1.0f, -1.0f));
+  const size_t depth = ctx_->editor_manager->undo_depth();
+
+  // The default pivot is the selection center, (20, 0).
+  frame(local_to_screen(120.0f, 100.0f), false);
+  frame(local_to_screen(120.0f, 100.0f), true);
+  frame(local_to_screen(130.0f, 115.0f), true);
+  frame(local_to_screen(130.0f, 115.0f), false);
+
+  EXPECT_NEAR(position_of(*ctx_, object_id_).x, 10.0f, 1e-3f);
+  EXPECT_NEAR(position_of(*ctx_, object_id_).y, 15.0f, 1e-3f);
+  EXPECT_NEAR(position_of(*ctx_, b).x, 50.0f, 1e-3f);
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), depth + 1);
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_NEAR(position_of(*ctx_, b).x, 40.0f, 1e-3f);
+}
+
+TEST_F(GizmoTest, PivotModeDecidesWhetherAGroupRotationMovesObjects) {
+  const auto b = add_object_with_mesh("B", 40.0f, 0.0f);
+  ctx_->scene_manager->find("GizmoScene"_key)->reindex_objects();
+  ctx_->editor_manager->set_tool(genie::transform_tool::rotate);
+  const genie::object_ref a_ref{"GizmoScene"_key, object_id_}, b_ref{"GizmoScene"_key, b};
+  auto quarter_turn = [&](float cx) {
+    // Grab the ring to the right of the gizmo, drag to below it.
+    frame(local_to_screen(cx + 40.0f, 100.0f), false);
+    frame(local_to_screen(cx + 40.0f, 100.0f), true);
+    frame(local_to_screen(cx, 140.0f), true);
+    frame(local_to_screen(cx, 140.0f), false);
+  };
+
+  // Individual pivots: both turn, neither moves. The gizmo is on B (primary).
+  ctx_->editor_manager->set_pivot_mode(genie::pivot_mode::individual);
+  ctx_->editor_manager->set_selection({a_ref, b_ref});
+  frame(ImVec2(-1.0f, -1.0f));
+  quarter_turn(140.0f);
+  EXPECT_NEAR(pose_of(*ctx_, object_id_)->get_as<float>("rotation"_key, 0.0f), float(M_PI_2), 1e-3f);
+  EXPECT_NEAR(position_of(*ctx_, object_id_).x, 0.0f, 1e-3f);
+  EXPECT_NEAR(position_of(*ctx_, b).x, 40.0f, 1e-3f);
+  ctx_->editor_manager->undo(*ctx_);
+
+  // Selection center (20, 0): both orbit it.
+  ctx_->editor_manager->set_pivot_mode(genie::pivot_mode::center);
+  frame(ImVec2(-1.0f, -1.0f));
+  quarter_turn(120.0f);
+  EXPECT_NEAR(position_of(*ctx_, object_id_).x, 20.0f, 1e-3f);
+  EXPECT_NEAR(position_of(*ctx_, object_id_).y, -20.0f, 1e-3f);
+  EXPECT_NEAR(position_of(*ctx_, b).y, 20.0f, 1e-3f);
+}
+
+TEST_F(GizmoTest, CtrlClickAddsAndRemovesObjectsAndAPlainClickKeepsTheGroup) {
+  const auto b = add_object_with_mesh("B", 40.0f, 0.0f);
+  ctx_->scene_manager->find("GizmoScene"_key)->reindex_objects();
+  select_object();
+  frame(ImVec2(-1.0f, -1.0f));
+  auto click = [&](float x, bool ctrl) {
+    frame(local_to_screen(x, 100.0f), false, false, ctrl);
+    frame(local_to_screen(x, 100.0f), true, false, ctrl);
+    frame(local_to_screen(x, 100.0f), false, false, ctrl);
+  };
+  click(140.0f, true);
+  EXPECT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
+  EXPECT_EQ(ctx_->editor_manager->current_selection()->object_id.id, b.id);
+  click(100.0f, false);
+  EXPECT_EQ(ctx_->editor_manager->selected_objects().size(), 2u);
+  click(140.0f, true);
+  EXPECT_EQ(ctx_->editor_manager->selected_objects().size(), 1u);
+}

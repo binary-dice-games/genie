@@ -478,6 +478,17 @@ enum class gizmo_handle {
   camera_zoom,
 };
 
+/// @brief One object a gizmo drag transforms, with its pre-drag pose.
+struct gizmo_target {
+  object_ref ref{};
+  /// Parent's world transform, cached at drag start (identity at top level).
+  transform2d parent_world{};
+  vec2 start_world{};    ///< World position of the object's pivot.
+  vec2 start_position{}; ///< Local "position".
+  vec2 start_scale{1.0f, 1.0f};
+  float start_rotation = 0.0f;
+};
+
 /// @brief Persists a Viewport's in-progress drag across frames.
 ///
 /// `render_viewport()` is a free function, not a `wish::form` instance, so
@@ -490,6 +501,11 @@ class gizmo_drag_state : public bison::userdata {
  public:
   gizmo_handle handle = gizmo_handle::none;
   object_ref target{};
+  /// Everything the drag transforms; the first entry is the one snapping is
+  /// measured on (the primary object, when it is transformed).
+  std::vector<gizmo_target> targets;
+  /// Whether rotate/scale also move the objects around `pivot_world`.
+  bool orbit = false;
   // Tile tool stroke (spec/30_tilemaps/DESIGN.md section 4.5): the first
   // old id of every cell the stroke changed, committed as one
   // call_method_command(set_tiles) on release.
@@ -502,23 +518,13 @@ class gizmo_drag_state : public bison::userdata {
   std::vector<tile_coord> tile_unresolved;
   /// World position under the cursor at the moment the drag began.
   vec2 start_mouse_world{};
-  /// The object's world position at the moment the drag began (the gizmo's
-  /// pivot for move/rotate/scale).
+  /// Where the gizmo was when the drag began (the pivot for move/rotate/
+  /// scale).
   vec2 pivot_world{};
-  /// Cached at drag start (not re-read every frame) so a moving parent
-  /// mid-drag can't change the local<->world conversion out from under an
-  /// in-progress move -- an accepted simplification, see
-  /// spec/09_editor/DESIGN.md's "Transform gizmo" section.
-  transform2d parent_world{};
   /// World-space direction of the axis being dragged (move_x/scale_x use
   /// the object's world +X; move_y/scale_y use world +Y; unused for the
   /// free/rotate handles).
   vec2 axis_dir_world{1.0f, 0.0f};
-  float start_position_x = 0.0f;
-  float start_position_y = 0.0f;
-  float start_rotation = 0.0f;
-  float start_scale_x = 1.0f;
-  float start_scale_y = 1.0f;
   /// World-space angle from the pivot to the mouse at drag start (rotate).
   float start_mouse_angle = 0.0f;
   /// Signed distance from the pivot to the mouse, projected onto
@@ -614,11 +620,35 @@ void draw_rotate_gizmo(ImDrawList* dl, ImVec2 pivot, float radius, float current
 
 // ── Hit-testing / drag lifecycle ─────────────────────────────────────────
 
+/// @brief The selected objects a transform applies to: those with a pose, on
+///        an unlocked layer and not inside another one (a child follows its
+///        parent). The primary (last selected) object comes first.
+std::vector<std::pair<object_ref, object*>> transform_targets(context& gs) {
+  std::vector<std::pair<object_ref, object*>> candidates;
+  for (const object_ref& ref : gs.editor_manager->selected_objects()) {
+    object* obj = resolve_object(gs, ref);
+    if (obj && !in_locked_layer(*obj) && dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)))
+      candidates.emplace_back(ref, obj);
+  }
+  std::vector<std::pair<object_ref, object*>> out;
+  for (const auto& candidate : candidates) {
+    bool inside = false;
+    for (auto ud = std::dynamic_pointer_cast<object_parent>(candidate.second->getUserdata());
+         ud && ud->parent && !inside; ud = std::dynamic_pointer_cast<object_parent>(ud->parent->getUserdata()))
+      for (const auto& other : candidates)
+        inside = inside || other.second == ud->parent;
+    if (!inside)
+      out.push_back(candidate);
+  }
+  std::reverse(out.begin(), out.end()); // selection order: primary is last
+  return out;
+}
+
 /// @brief Hit-tests @p tool's gizmo (already drawn at @p pivot_screen/
 ///        @p x_tip/@p y_tip by the caller) against @p mouse, and -- if a
 ///        handle was hit -- fills in @p state to begin dragging it.
-void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool, object& obj, const object_ref& target,
-    const view_2d& view, ImVec2 mouse, vec2 pivot_world, ImVec2 pivot_screen, vec2 axis_x, vec2 axis_y,
+void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
+    const std::vector<std::pair<object_ref, object*>>& targets, bool orbit, const view_2d& view, ImVec2 mouse, vec2 pivot_world, ImVec2 pivot_screen, vec2 axis_x, vec2 axis_y,
     ImVec2 x_tip, ImVec2 y_tip) {
   auto dist = [](ImVec2 a, ImVec2 b) {
     float dx = a.x - b.x, dy = a.y - b.y;
@@ -645,30 +675,33 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool, object& 
   if (picked == gizmo_handle::none)
     return;
 
-  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
-  if (!pose)
+  state.targets.clear();
+  for (const auto& [ref, obj] : targets) {
+    auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key));
+    if (!pose)
+      continue;
+    gizmo_target t;
+    t.ref = ref;
+    if (auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj->getUserdata()); parent_ud && parent_ud->parent)
+      t.parent_world = parent_ud->parent->world_transform();
+    t.start_world = obj->world_transform().apply({0.0f, 0.0f});
+    t.start_position = static_cast<vec2>(vec2_field_view((*pose)["position"_key]));
+    t.start_rotation = pose->get_as<float>("rotation"_key, 0.0f);
+    t.start_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
+    state.targets.push_back(t);
+  }
+  if (state.targets.empty())
     return;
-
-  transform2d parent_wt; // identity if no parent (top-level object).
-  if (auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata()); parent_ud && parent_ud->parent)
-    parent_wt = parent_ud->parent->world_transform();
 
   vec2 mouse_world = view.to_world(to_vec(mouse));
   vec2 d = mouse_world - pivot_world;
 
   state.handle = picked;
-  state.target = target;
+  state.target = state.targets.front().ref;
+  state.orbit = orbit;
   state.pivot_world = pivot_world;
-  state.parent_world = parent_wt;
   state.axis_dir_world = picked_axis;
   state.start_mouse_world = mouse_world;
-  vec2 start_position = static_cast<vec2>(vec2_field_view((*pose)["position"_key]));
-  state.start_position_x = start_position.x;
-  state.start_position_y = start_position.y;
-  state.start_rotation = pose->get_as<float>("rotation"_key, 0.0f);
-  vec2 start_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
-  state.start_scale_x = start_scale.x;
-  state.start_scale_y = start_scale.y;
   state.start_mouse_angle = std::atan2(d.y, d.x);
   state.start_axis_dist = d.dot(picked_axis);
   state.start_radial_dist = d.length();
@@ -697,8 +730,7 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool, object& 
 /// (unparented) object.
 void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base) {
   object* obj = resolve_object(gs, state.target);
-  auto* pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
-  if (!pose) {
+  if (!obj || !dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key))) {
     // The dragged object vanished mid-drag (e.g. removed via the Hierarchy
     // window in the same session) -- abort cleanly rather than dereference
     // a dangling target.
@@ -706,60 +738,104 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
     return;
   }
 
-  // The dragged object's own layer view: mouse motion converts into that
+  // The primary object's own layer view: mouse motion converts into that
   // layer's units, so snapping to kGridSize lands on the active layer's grid
   // (spec/25_camera_parallax/DESIGN.md section 5).
   const view_2d view = object_view(base, *obj);
   vec2 mouse_world = view.to_world(to_vec(ImGui::GetMousePos()));
-  bool snap = ImGui::GetIO().KeyCtrl;
+  const bool snap = ImGui::GetIO().KeyCtrl;
+  const gizmo_target& primary = state.targets.front();
+  const bool single = state.targets.size() == 1;
+  auto pose_of = [&](const gizmo_target& t) {
+    object* o = resolve_object(gs, t.ref);
+    return o ? dynamic_cast<pose_component*>(o->find_component("PoseComponent"_key)) : nullptr;
+  };
+  auto move_to = [](pose_component& pose, const gizmo_target& t, vec2 world) {
+    vec2 local = t.parent_world.inverse().apply(world);
+    pose.set_position(local.x, local.y);
+  };
 
   switch (state.handle) {
     case gizmo_handle::move_x:
     case gizmo_handle::move_y:
     case gizmo_handle::move_free: {
       vec2 total = mouse_world - state.start_mouse_world;
-      vec2 world_delta =
+      vec2 delta =
           state.handle == gizmo_handle::move_free ? total : state.axis_dir_world * total.dot(state.axis_dir_world);
-      vec2 new_world_pos = state.pivot_world + world_delta;
       if (snap) {
-        new_world_pos.x = snap_to_step(new_world_pos.x, kGridSize);
-        new_world_pos.y = snap_to_step(new_world_pos.y, kGridSize);
+        // The primary object lands on the grid; the others keep their offsets.
+        vec2 snapped = primary.start_world + delta;
+        snapped.x = snap_to_step(snapped.x, kGridSize);
+        snapped.y = snap_to_step(snapped.y, kGridSize);
+        delta = snapped - primary.start_world;
       }
-      vec2 local_pos = state.parent_world.inverse().apply(new_world_pos);
-      pose->set_position(local_pos.x, local_pos.y);
+      for (const gizmo_target& t : state.targets)
+        if (pose_component* pose = pose_of(t))
+          move_to(*pose, t, t.start_world + delta);
       break;
     }
     case gizmo_handle::rotate: {
       vec2 d = mouse_world - state.pivot_world;
-      float angle = std::atan2(d.y, d.x);
-      float new_rotation = state.start_rotation + (angle - state.start_mouse_angle);
-      if (snap)
-        new_rotation = snap_to_step(new_rotation, kRotationSnapDegrees * (kPi / 180.0f));
-      pose->set_rotation(new_rotation);
+      float turn = std::atan2(d.y, d.x) - state.start_mouse_angle;
+      if (snap) {
+        // One object snaps its resulting angle, a group the angle turned by.
+        const float step = kRotationSnapDegrees * (kPi / 180.0f);
+        turn = single ? snap_to_step(primary.start_rotation + turn, step) - primary.start_rotation
+                      : snap_to_step(turn, step);
+      }
+      const float c = std::cos(turn), sn = std::sin(turn);
+      for (const gizmo_target& t : state.targets) {
+        pose_component* pose = pose_of(t);
+        if (!pose)
+          continue;
+        pose->set_rotation(t.start_rotation + turn);
+        if (state.orbit) {
+          vec2 off = t.start_world - state.pivot_world;
+          move_to(*pose, t, state.pivot_world + vec2{off.x * c - off.y * sn, off.x * sn + off.y * c});
+        }
+      }
       break;
     }
     case gizmo_handle::scale_x:
     case gizmo_handle::scale_y:
     case gizmo_handle::scale_free: {
       vec2 d = mouse_world - state.pivot_world;
+      vec2 ratio{1.0f, 1.0f};
       if (state.handle == gizmo_handle::scale_free) {
-        float ratio = d.length() / std::max(state.start_radial_dist, 1e-3f);
-        float nsx = clamp_scale(state.start_scale_x * ratio);
-        float nsy = clamp_scale(state.start_scale_y * ratio);
-        if (snap) {
-          nsx = snap_scale(nsx);
-          nsy = snap_scale(nsy);
-        }
-        pose->set_scale(nsx, nsy);
+        const float r = d.length() / std::max(state.start_radial_dist, 1e-3f);
+        ratio = {r, r};
       } else {
         float basis = std::abs(state.start_axis_dist) < 1e-3f ? 1e-3f : state.start_axis_dist;
-        float ratio = d.dot(state.axis_dir_world) / basis;
-        if (state.handle == gizmo_handle::scale_x) {
-          float nsx = clamp_scale(state.start_scale_x * ratio);
-          pose->set_scale(snap ? snap_scale(nsx) : nsx, state.start_scale_y);
-        } else {
-          float nsy = clamp_scale(state.start_scale_y * ratio);
-          pose->set_scale(state.start_scale_x, snap ? snap_scale(nsy) : nsy);
+        const float r = d.dot(state.axis_dir_world) / basis;
+        (state.handle == gizmo_handle::scale_x ? ratio.x : ratio.y) = r;
+      }
+      const bool scales_x = state.handle != gizmo_handle::scale_y;
+      const bool scales_y = state.handle != gizmo_handle::scale_x;
+      if (snap && !single)
+        ratio = {scales_x ? snap_scale(ratio.x) : 1.0f, scales_y ? snap_scale(ratio.y) : 1.0f};
+      // The gizmo's axes, for moving objects away from / toward the pivot.
+      vec2 ax{1.0f, 0.0f}, ay{0.0f, 1.0f};
+      if (state.handle == gizmo_handle::scale_x) {
+        ax = state.axis_dir_world;
+        ay = {-ax.y, ax.x};
+      } else if (state.handle == gizmo_handle::scale_y) {
+        ay = state.axis_dir_world;
+        ax = {ay.y, -ay.x};
+      }
+      for (const gizmo_target& t : state.targets) {
+        pose_component* pose = pose_of(t);
+        if (!pose)
+          continue;
+        float nsx = scales_x ? clamp_scale(t.start_scale.x * ratio.x) : t.start_scale.x;
+        float nsy = scales_y ? clamp_scale(t.start_scale.y * ratio.y) : t.start_scale.y;
+        if (snap && single) {
+          nsx = scales_x ? snap_scale(nsx) : nsx;
+          nsy = scales_y ? snap_scale(nsy) : nsy;
+        }
+        pose->set_scale(nsx, nsy);
+        if (state.orbit) {
+          vec2 off = t.start_world - state.pivot_world;
+          move_to(*pose, t, state.pivot_world + ax * (off.dot(ax) * ratio.x) + ay * (off.dot(ay) * ratio.y));
         }
       }
       break;
@@ -776,69 +852,75 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
 ///        from its pre-drag value (e.g. a click-release with no drag in
 ///        between), so a stray click doesn't add a useless undo entry.
 void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
-  gizmo_handle handle = state.handle;
+  const gizmo_handle handle = state.handle;
   state.handle = gizmo_handle::none; // reset first: an early return below must not wedge the drag open.
   if (!gs.editor_manager)
     return;
-  object* obj = resolve_object(gs, state.target);
-  auto* pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
-  if (!pose)
+
+  std::vector<std::unique_ptr<editor_command>> commands;
+  for (const gizmo_target& t : state.targets) {
+    object* obj = resolve_object(gs, t.ref);
+    auto* pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
+    if (!pose)
+      continue;
+    auto add = [&](key_t method, dynamic new_params, dynamic old_params) {
+      commands.push_back(std::make_unique<call_method_command>(
+          t.ref, method, std::move(new_params), method, std::move(old_params), "PoseComponent"_key));
+    };
+    auto add_pair = [&](key_t method, vec2 now, vec2 before) {
+      if (!changed(now.x, before.x) && !changed(now.y, before.y))
+        return;
+      dynamic new_p, old_p;
+      new_p["x"_key] = now.x;
+      new_p["y"_key] = now.y;
+      old_p["x"_key] = before.x;
+      old_p["y"_key] = before.y;
+      add(method, std::move(new_p), std::move(old_p));
+    };
+
+    if (handle == gizmo_handle::rotate) {
+      const float now = pose->get_as<float>("rotation"_key, 0.0f);
+      if (changed(now, t.start_rotation)) {
+        dynamic new_p, old_p;
+        new_p["radians"_key] = now;
+        old_p["radians"_key] = t.start_rotation;
+        add("set_rotation"_key, std::move(new_p), std::move(old_p));
+      }
+    } else if (handle == gizmo_handle::scale_x || handle == gizmo_handle::scale_y ||
+        handle == gizmo_handle::scale_free) {
+      add_pair("set_scale"_key, static_cast<vec2>(vec2_field_view((*pose)["scale"_key])), t.start_scale);
+    }
+    // Moves, and the orbit of a group rotate/scale.
+    add_pair("set_position"_key, static_cast<vec2>(vec2_field_view((*pose)["position"_key])), t.start_position);
+  }
+  if (commands.empty())
     return;
 
-  auto make_cmd = [&](key_t method, dynamic new_params, dynamic old_params) {
-    return std::make_unique<call_method_command>(
-        state.target, method, std::move(new_params), method, std::move(old_params), "PoseComponent"_key);
-  };
-
-  switch (handle) {
-    case gizmo_handle::move_x:
-    case gizmo_handle::move_y:
-    case gizmo_handle::move_free: {
-      vec2 new_position = static_cast<vec2>(vec2_field_view((*pose)["position"_key]));
-      float nx = new_position.x;
-      float ny = new_position.y;
-      if (!changed(nx, state.start_position_x) && !changed(ny, state.start_position_y))
-        return;
-      dynamic new_p, old_p;
-      new_p["x"_key] = nx;
-      new_p["y"_key] = ny;
-      old_p["x"_key] = state.start_position_x;
-      old_p["y"_key] = state.start_position_y;
-      gs.editor_manager->execute(gs, make_cmd("set_position"_key, std::move(new_p), std::move(old_p)));
-      break;
-    }
-    case gizmo_handle::rotate: {
-      float nr = pose->get_as<float>("rotation"_key, 0.0f);
-      if (!changed(nr, state.start_rotation))
-        return;
-      dynamic new_p, old_p;
-      new_p["radians"_key] = nr;
-      old_p["radians"_key] = state.start_rotation;
-      gs.editor_manager->execute(gs, make_cmd("set_rotation"_key, std::move(new_p), std::move(old_p)));
-      break;
-    }
-    case gizmo_handle::scale_x:
-    case gizmo_handle::scale_y:
-    case gizmo_handle::scale_free: {
-      vec2 new_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
-      float nx = new_scale.x;
-      float ny = new_scale.y;
-      if (!changed(nx, state.start_scale_x) && !changed(ny, state.start_scale_y))
-        return;
-      dynamic new_p, old_p;
-      new_p["x"_key] = nx;
-      new_p["y"_key] = ny;
-      old_p["x"_key] = state.start_scale_x;
-      old_p["y"_key] = state.start_scale_y;
-      gs.editor_manager->execute(gs, make_cmd("set_scale"_key, std::move(new_p), std::move(old_p)));
-      break;
-    }
-    default:
-      break;
-  }
+  // Several changes are one undo step.
+  const char* verb = handle == gizmo_handle::rotate ? "Rotate "
+      : handle == gizmo_handle::scale_x || handle == gizmo_handle::scale_y || handle == gizmo_handle::scale_free
+      ? "Scale "
+      : "Move ";
+  const bool grouped = commands.size() > 1 &&
+      gs.editor_manager->begin_group(verb + std::to_string(state.targets.size()) + " objects");
+  for (auto& command : commands)
+    gs.editor_manager->execute(gs, std::move(command));
+  if (grouped)
+    gs.editor_manager->end_group();
 }
 
 // ── Click-to-select ──────────────────────────────────────────────────────
+
+/// @brief A click on the object @p ref: Ctrl or Shift adds it to / removes it
+///        from the selection; a plain click selects just it, unless it is
+///        already part of the selection (which is then kept).
+void click_select(context& gs, const object_ref& ref) {
+  const ImGuiIO& io = ImGui::GetIO();
+  if (io.KeyCtrl || io.KeyShift)
+    gs.editor_manager->toggle_selection(ref);
+  else if (!gs.editor_manager->is_selected(ref))
+    gs.editor_manager->select(ref);
+}
 
 /// @brief Alpha below this (in [0,1], after multiplying by the material's
 ///        tint alpha) counts as "transparent" for click-to-select purposes
@@ -1306,7 +1388,7 @@ void render_viewport_icons(wish::imgui_renderer& r, const wish::context& s, cons
   auto items = collect_viewport_icons(gs, sc, view);
   if (items.empty())
     return;
-  auto selection = gs.editor_manager->current_selection();
+  const auto selected = gs.editor_manager->selected_objects();
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->PushClipRect(to_im(view.origin), to_im(view.origin + view.size), true);
@@ -1332,7 +1414,8 @@ void render_viewport_icons(wish::imgui_renderer& r, const wish::context& s, cons
     if (tex_id)
       dl->AddImage(tex_id, ImVec2(item.center.x - half, item.center.y - half),
           ImVec2(item.center.x + half, item.center.y + half), ImVec2(0, 0), ImVec2(1, 1), item.tint);
-    if (selection && selection->object_id == item.obj->id())
+    if (std::any_of(selected.begin(), selected.end(),
+            [&](const object_ref& ref) { return ref.object_id == item.obj->id(); }))
       dl->AddCircle(item.center, half + 3.0f, IM_COL32(255, 200, 60, 255), 0, 2.0f);
   }
   dl->PopClipRect();
@@ -1350,10 +1433,7 @@ bool try_select_viewport_icon_at(context& gs, scene& sc, key_t scene_name, const
     const float dy = mouse.y - it->center.y;
     if (dx * dx + dy * dy > radius * radius || in_locked_layer(*it->obj))
       continue;
-    object_ref ref{scene_name, it->obj->id()};
-    auto current = gs.editor_manager->current_selection();
-    if (!(current && *current == ref))
-      gs.editor_manager->select(ref);
+    click_select(gs, object_ref{scene_name, it->obj->id()});
     return true;
   }
   return false;
@@ -1380,11 +1460,7 @@ void try_select_object_at(context& gs, scene& sc, key_t scene_name, const view_2
   object* obj = find_object_at_point(gs, sc, base, screen_point, [](object& o) { return !in_locked_layer(o); });
   if (!obj)
     return;
-  object_ref ref{scene_name, obj->id()};
-  auto current = gs.editor_manager->current_selection();
-  if (current && *current == ref)
-    return; // Already selected -- avoid a redundant select()/event churn.
-  gs.editor_manager->select(ref);
+  click_select(gs, object_ref{scene_name, obj->id()});
 }
 
 /// @brief The editor's active layer of scene @p scene_name
@@ -1878,8 +1954,6 @@ void draw_and_handle_gizmo(
   }
 
   // 2. Draw the gizmo for the current tool/selection, if any.
-  object* obj = nullptr;
-  pose_component* pose = nullptr;
   vec2 pivot_world{};
   vec2 axis_x{1.0f, 0.0f};
   vec2 axis_y{0.0f, 1.0f};
@@ -1889,19 +1963,42 @@ void draw_and_handle_gizmo(
   bool have_gizmo = false;
   view_2d view = base;
 
-  if (tool != transform_tool::none && selection) {
-    obj = resolve_object(mut_gs, *selection);
-    // No gizmo for an object in a locked layer (spec/09_editor/DESIGN.md
-    // section 3, "Layer visibility and lock"): its drag writes live.
-    pose = obj && !in_locked_layer(*obj) ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key))
-                                         : nullptr;
-    if (pose) {
+  std::vector<std::pair<object_ref, object*>> targets;
+  bool orbit = false;
+  if (tool != transform_tool::none && selection)
+    targets = transform_targets(mut_gs);
+  {
+    if (!targets.empty()) {
+      // The gizmo sits on the primary object, or on the center of the
+      // selection; with several objects, the pivot mode decides how rotate
+      // and scale treat their positions.
+      object* obj = targets.front().second;
+      const pivot_mode mode = gs.editor_manager->current_pivot_mode();
       have_gizmo = true;
       view = object_view(base, *obj);
       transform2d world = obj->world_transform();
       pivot_world = world.apply({0.0f, 0.0f});
       axis_x = safe_normalized(world.apply_vector({1.0f, 0.0f}), {1.0f, 0.0f});
       axis_y = safe_normalized(world.apply_vector({0.0f, 1.0f}), {0.0f, 1.0f});
+      if (targets.size() > 1) {
+        orbit = mode != pivot_mode::individual;
+        if (mode == pivot_mode::center) {
+          vec2 lo = pivot_world, hi = pivot_world;
+          for (const auto& target : targets) {
+            const vec2 p = target.second->world_transform().apply({0.0f, 0.0f});
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
+          }
+          // Mid-drag the gizmo stays where the drag began (plus a move's
+          // delta, which shifts the center itself).
+          pivot_world = (lo + hi) * 0.5f;
+          if (state.handle == gizmo_handle::rotate || state.handle == gizmo_handle::scale_x ||
+              state.handle == gizmo_handle::scale_y || state.handle == gizmo_handle::scale_free)
+            pivot_world = state.pivot_world;
+          axis_x = {1.0f, 0.0f};
+          axis_y = {0.0f, 1.0f};
+        }
+      }
       pivot_screen = to_im(view.to_screen(pivot_world));
       x_tip = to_im(view.to_screen(pivot_world + axis_x * (kGizmoArmLength / view.zoom)));
       y_tip = to_im(view.to_screen(pivot_world + axis_y * (kGizmoArmLength / view.zoom)));
@@ -1925,7 +2022,7 @@ void draw_and_handle_gizmo(
       // The tile tool paints instead (draw_and_handle_tile_tool()).
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
       if (have_gizmo) {
-        try_begin_gizmo_drag(state, tool, *obj, *selection, view, ImGui::GetMousePos(), pivot_world, pivot_screen,
+        try_begin_gizmo_drag(state, tool, targets, orbit, view, ImGui::GetMousePos(), pivot_world, pivot_screen,
             axis_x, axis_y, x_tip, y_tip);
       }
       // Click-to-select: whenever the click didn't grab a gizmo handle --

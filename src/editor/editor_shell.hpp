@@ -154,6 +154,7 @@ class editor_shell : public wish::form {
     tool_move,
     tool_rotate,
     tool_scale,
+    pivot_mode, ///< `action_arg_` holds the pivot_mode index
     toggle_grid,
     toggle_post_preview, ///< View > Preview Post-Processing (spec/34_post_processing)
     toggle_nav_overlay,

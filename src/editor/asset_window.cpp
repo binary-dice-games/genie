@@ -1005,7 +1005,7 @@ void asset_window::resize_tiles() {
 // ── Event routing ─────────────────────────────────────────────────────────────
 
 void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& payload) {
-  // Mirrors transform_toolbar::on_event()'s locked-scope pattern: this form
+  // Own lock scope, no dispatch: this form
   // has no editor_manager subscriptions, so refresh_from_disk() (a purely
   // local disk rescan) never needs to publish/drain a channel -- no
   // dispatch() call after the lock releases, unlike hierarchy_window/

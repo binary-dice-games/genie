@@ -33,8 +33,7 @@ namespace {
 // loaded and a NavMeshEditorWindow instantiated and pointed at it --
 // exercises the exact same instantiate()/init()/on_event() path production
 // code goes through: a genie::client instantiating it over RMI against a
-// headless genie::server (GenieSessionTest, mirroring HierarchyWindowTest/
-// TransformToolbarTest).
+// headless genie::server (GenieSessionTest, mirroring HierarchyWindowTest).
 class NavMeshEditorWindowTest : public test::GenieSessionTest {
   using proxy_t = bison::rmi::proxy::dynamic;
 
@@ -84,8 +83,7 @@ class NavMeshEditorWindowTest : public test::GenieSessionTest {
   }
 
   // Simulates the client having already committed a value edit -- exactly
-  // like TransformToolbarTest's ChangingRenderModeComboSetsDebugView test
-  // relies on the payload being "already applied client-side" by the time
+  // relying on the payload being "already applied client-side" by the time
   // on_event() fires, this writes straight into the widget's own stored
   // field rather than routing through a real SetField RMI call.
   template <typename T>

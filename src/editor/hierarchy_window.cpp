@@ -661,7 +661,10 @@ void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic
         select_row(gs, idx, payload.get_as<bool>("ctrl"_key, false), payload.get_as<bool>("shift"_key, false));
       } else if (event_name == "activated"_key) {
         // Unity: double click frames the object in the Scene view.
-        select_row(gs, idx, false, false);
+        if (gs.editor_manager && rows_[static_cast<size_t>(idx)].target)
+          gs.editor_manager->select(*rows_[static_cast<size_t>(idx)].target);
+        else
+          select_row(gs, idx, false, false);
         if (gs.editor_manager && rows_[static_cast<size_t>(idx)].target)
           gs.editor_manager->request_frame();
       } else if (event_name == "toggled"_key) {
@@ -729,7 +732,10 @@ void hierarchy_window::select_row(context& gs, int32_t idx, bool ctrl, bool shif
     gs.editor_manager->toggle_selection(*row.target);
     last_selected_row_ = idx;
   } else {
-    gs.editor_manager->select(*row.target);
+    // A press on a row of a multi-selection keeps it, so it can be dragged as
+    // a whole; double click (or a click elsewhere first) narrows it.
+    if (!(gs.editor_manager->is_selected(*row.target) && gs.editor_manager->selected_objects().size() > 1))
+      gs.editor_manager->select(*row.target);
     last_selected_row_ = idx;
   }
 }
@@ -758,27 +764,46 @@ void hierarchy_window::on_row_dropped(context& gs, int32_t target_idx_i, const d
   if (src_it == rows_.end())
     return;
   auto src_idx = static_cast<size_t>(src_it - rows_.begin());
+
+  // A row's subtree is the contiguous run of rows after it with greater depth.
+  auto subtree_end = [&](size_t i) {
+    size_t end = i + 1;
+    while (end < rows_.size() && rows_[end].depth > rows_[i].depth)
+      ++end;
+    return end;
+  };
   if (target_idx == src_idx)
     return; // dropped onto itself
 
-  // Never under its own descendant: src's subtree is the contiguous run of
-  // rows after it with greater depth.
-  size_t subtree_end = src_idx + 1;
-  while (subtree_end < rows_.size() && rows_[subtree_end].depth > src_it->depth)
-    ++subtree_end;
-  if (target_idx > src_idx && target_idx < subtree_end)
+  // Dragging a selected row moves the whole selection, in the listed order.
+  // A row inside another moved row's subtree travels with it.
+  const bool drag_selection = gs.editor_manager->is_selected(*src_it->target);
+  std::vector<size_t> moved;
+  for (size_t i = 0; i < rows_.size(); ++i) {
+    const hierarchy_row& r = rows_[i];
+    const bool wanted = drag_selection ? r.target && gs.editor_manager->is_selected(*r.target) : i == src_idx;
+    if (!wanted || !r.target || r.prefab_locked || r.layer_locked)
+      continue;
+    if (!moved.empty() && i < subtree_end(moved.back()))
+      continue;
+    moved.push_back(i);
+  }
+  // Never onto a moved row or under its own descendant.
+  for (size_t i : moved)
+    if (target_idx >= i && target_idx < subtree_end(i))
+      return;
+  if (moved.empty())
     return;
 
   // Where in the row the drop landed: the top/bottom quarter reorders as a
   // sibling before/after the row, the middle nests under it (layer rows
-  // always take the object as a top-level child).
+  // always take the objects as top-level children).
   const float rel_y = payload.get_as<float>("rel_y"_key, 0.5f);
   enum class place { before, after, child };
   place where = place::child;
   if (!target_row.is_layer)
     where = rel_y < 0.25f ? place::before : (rel_y > 0.75f ? place::after : place::child);
 
-  object_ref dragged_ref = *src_it->target;
   key_t new_parent_layer = target_row.layer_key;
   std::optional<object_ref> new_parent_object;
   if (where == place::child)
@@ -787,35 +812,47 @@ void hierarchy_window::on_row_dropped(context& gs, int32_t target_idx_i, const d
     new_parent_object = target_row.parent_object;
 
   // Final sibling order under the new parent (entry keys), with the moved
-  // object's fresh key inserted at the drop position.
-  const key_t new_key = rmi::shared::generate_id();
+  // objects' fresh keys inserted at the drop position.
+  std::vector<key_t> new_keys;
+  for (size_t i = 0; i < moved.size(); ++i)
+    new_keys.push_back(rmi::shared::generate_id());
   std::vector<key_t> order;
   bool inserted = false;
+  auto insert_moved = [&] {
+    order.insert(order.end(), new_keys.begin(), new_keys.end());
+    inserted = true;
+  };
   for (size_t i = 0; i < rows_.size(); ++i) {
     const hierarchy_row& r = rows_[i];
-    if (r.is_layer || i == src_idx || r.layer_key.id != new_parent_layer.id ||
+    if (r.is_layer || r.layer_key.id != new_parent_layer.id ||
         r.parent_object.has_value() != new_parent_object.has_value() ||
         (r.parent_object && !(*r.parent_object == *new_parent_object)))
       continue;
-    if (where == place::before && i == target_idx) {
-      order.push_back(new_key);
-      inserted = true;
-    }
-    order.push_back(r.own_key);
-    if (where == place::after && i == target_idx) {
-      order.push_back(new_key);
-      inserted = true;
-    }
+    if (where == place::before && i == target_idx)
+      insert_moved();
+    if (std::find(moved.begin(), moved.end(), i) == moved.end())
+      order.push_back(r.own_key);
+    if (where == place::after && i == target_idx)
+      insert_moved();
   }
   if (!inserted)
-    order.push_back(new_key);
+    insert_moved();
 
-  auto cmd = std::make_unique<reparent_object_command>(
-      dragged_ref, src_it->layer_key, src_it->parent_object, src_it->own_key, new_parent_layer, new_parent_object,
-      new_key);
-  cmd->set_sibling_order(std::move(order));
-  gs.editor_manager->execute(gs, std::move(cmd));
-  // Keep the moved object visible under its new parent.
+  // Several objects move as one undo step; the order is set by the last one,
+  // once every new key exists.
+  const bool grouped =
+      moved.size() > 1 && gs.editor_manager->begin_group("Move " + std::to_string(moved.size()) + " objects");
+  for (size_t m = 0; m < moved.size(); ++m) {
+    const hierarchy_row& r = rows_[moved[m]];
+    auto cmd = std::make_unique<reparent_object_command>(
+        *r.target, r.layer_key, r.parent_object, r.own_key, new_parent_layer, new_parent_object, new_keys[m]);
+    if (m + 1 == moved.size())
+      cmd->set_sibling_order(order);
+    gs.editor_manager->execute(gs, std::move(cmd));
+  }
+  if (grouped)
+    gs.editor_manager->end_group();
+  // Keep the moved objects visible under their new parent.
   if (new_parent_object)
     collapsed_.erase(new_parent_object->object_id);
 }

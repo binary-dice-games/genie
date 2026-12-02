@@ -32,6 +32,7 @@
 #include "src/bison/bison_common.hpp"
 #include "src/rmi/shared/ids.hpp"
 
+#include <iterator>
 #include <ui/ui_importer.hpp>
 
 #include <algorithm>
@@ -107,6 +108,10 @@ std::string icon_button(const std::string& icon, const std::string& tooltip) {
 }
 
 constexpr const char* kSeparator = "\"type\":\"Separator\"";
+
+/// Names of `pivot_mode`, by enum index: the menu items and the button label.
+constexpr const char* kPivotItems[] = {"Selection Center", "Individual Pivots", "Active Object"};
+constexpr const char* kPivotLabels[] = {"Center", "Individual", "Active"};
 
 /// Display names of `viewport_debug_view`, by enum index.
 const std::vector<std::string>& debug_view_names() {
@@ -382,6 +387,11 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("window", "\"type\":\"Menu\",\"label\":\"&Window\"," + window.str())
       .add("status", "\"type\":\"Label\",\"text\":\"\"");
 
+  // Where rotate and scale act from when several objects are selected.
+  children_builder pivots;
+  for (size_t i = 0; i < std::size(kPivotItems); ++i)
+    pivots.add("p" + std::to_string(i), menu_item(kPivotItems[i]));
+
   // Main toolbar (the DockSpaceViewport header strip).
   children_builder toolbar;
   toolbar.add("undo", icon_button(wish_icon("undo"), "Undo (Ctrl+Z)"))
@@ -391,6 +401,9 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("move", icon_button(genie_icon("move"), "Move (W)"))
       .add("rotate", icon_button(genie_icon("rotate"), "Rotate (E)"))
       .add("scale", icon_button(genie_icon("scale"), "Scale (R)"))
+      .add("pivot",
+          "\"type\":\"MenuButton\",\"label\":\"Center\",\"icon\":" + q(genie_icon("center")) +
+              ",\"tooltip\":\"Pivot for rotating and scaling several objects\"," + pivots.str())
       .add("sep2", "\"type\":\"Label\",\"text\":\" \"")
       .add("grid", icon_button(genie_icon("grid"), "Show Grid"))
       .add("post_fx", icon_button(genie_icon("camera"), "Preview the camera's post-processing"))
@@ -579,6 +592,8 @@ void editor_shell::on_init() {
   bind("toolbar.rotate", action::tool_rotate);
   bind("toolbar.scale", action::tool_scale);
   bind("toolbar.grid", action::toggle_grid);
+  for (size_t i = 0; i < std::size(kPivotItems); ++i)
+    bind("toolbar.pivot.p" + std::to_string(i), action::pivot_mode, std::to_string(i));
   bind("toolbar.post_fx", action::toggle_post_preview);
   bind("toolbar.nav", action::toggle_nav_overlay);
   bind("toolbar.physics", action::toggle_physics_overlay);
@@ -722,6 +737,11 @@ void editor_shell::refresh_chrome(context& gs) {
   set("menu.edit.move", "checked"_key, tool == transform_tool::move);
   set("menu.edit.rotate", "checked"_key, tool == transform_tool::rotate);
   set("menu.edit.scale", "checked"_key, tool == transform_tool::scale);
+
+  const auto pivot = static_cast<size_t>(em->current_pivot_mode());
+  for (size_t i = 0; i < std::size(kPivotItems); ++i)
+    set("toolbar.pivot.p" + std::to_string(i), "checked"_key, i == pivot);
+  set("toolbar.pivot", "label"_key, std::string{kPivotLabels[pivot]});
 
   // View toggles and render mode.
   set("toolbar.grid", "checked"_key, em->show_grid());
@@ -916,6 +936,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::tool_scale:
     em->set_tool(transform_tool::scale);
+    break;
+  case action::pivot_mode:
+    em->set_pivot_mode(static_cast<pivot_mode>(std::stoi(a.arg)));
     break;
   case action::toggle_grid:
     em->set_show_grid(!em->show_grid());

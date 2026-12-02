@@ -41,7 +41,7 @@ using editor_manager_ptr = std::shared_ptr<editor_manager>;
 
 /**
  * @brief Which transform gizmo the Viewport should draw/drive for the
- * current selection -- set by `TransformToolbar` (iteration 3), read by
+ * current selection -- set by the `EditorShell` toolbar and menu, read by
  * `render_viewport()`. `none` means the toolbar's "Pan" tool is active: no
  * gizmo is drawn, and click-drag on the viewport pans/zooms the camera
  * instead (see `spec/09_editor/DESIGN.md`).
@@ -84,8 +84,7 @@ struct tile_brush {
 
 /**
  * @brief Which visualization the Viewport's render pass should composite,
- * driven by `TransformToolbar`'s render-mode dropdown (added alongside the
- * Move/Rotate/Scale tool buttons) and read by
+ * driven by the `EditorShell`'s render-mode menus and read by
  * `render_viewport_deferred()` every frame -- the same "transient toolbar
  * state, no event needed" contract `transform_tool` already established
  * (see its own doc comment).
@@ -100,6 +99,15 @@ struct tile_brush {
  * skipping the lighting pass.
  */
 enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer, lighting, shadow_buffer };
+
+/**
+ * @brief Where the transform gizmo rotates and scales a multi-object
+ * selection from (spec/09_editor/DESIGN.md, "Multi-selection transforms").
+ *  - `center`: the center of the selected objects' bounding box.
+ *  - `individual`: every object about its own pivot.
+ *  - `active`: every object about the primary (last selected) object's pivot.
+ */
+enum class pivot_mode { center, individual, active };
 
 /// @brief One undo/redo history entry (spec/29_undo_history section 3.1).
 struct history_entry {
@@ -167,13 +175,11 @@ struct history_snapshot {
  * caller-supplied list (a shift-click range-select, computed by the Hierarchy
  * window from its own visible row order -- `editor_manager` has no notion of
  * "rows" or their order, so it cannot compute a range itself).
- * `current_selection()` keeps its iteration-1 single-object contract for the
- * consumers that only ever care about one object regardless of how many are
- * selected (`inspector_window`'s field display, the transform gizmo, viewport
- * click-to-select): it returns the *primary* selection, defined as the most
- * recently added entry (`selected_objects().back()`) -- the same object a
- * single plain `select()` would have produced, so existing single-selection
- * consumers need no changes to keep working exactly as before this iteration.
+ * `current_selection()` returns the *primary* selection, the most recently
+ * added entry (`selected_objects().back()`), for consumers that act on one
+ * object (tile tool, snapping). The transform gizmo and the outlines use the
+ * whole set, and the Inspector shows only a message when it holds more than
+ * one (spec/09_editor/DESIGN.md, "Multi-selection").
  *
  * ## Event delivery is enqueue-only
  *
@@ -501,9 +507,14 @@ class editor_manager : public bison::dynamic {
    *        `current_tool()` synchronously on every render frame regardless
    *        (it already does the same for `current_selection()`), so there is
    *        no dispatch-driven refresh for any subscriber to miss -- see
-   *        `TransformToolbar` in `spec/09_editor/DESIGN.md`.
+   *        "Transform gizmo" in `spec/09_editor/DESIGN.md`.
    */
   void set_tool(transform_tool tool);
+
+  /// @brief Set the transient pivot mode of multi-object transforms.
+  void set_pivot_mode(pivot_mode mode) { *pivot_mode_.wlock() = mode; }
+  /// @return The pivot mode (`pivot_mode::center` initially).
+  pivot_mode current_pivot_mode() const { return *pivot_mode_.rlock(); }
 
   /// @return The current transform tool (`transform_tool::none` initially).
   transform_tool current_tool() const;
@@ -568,7 +579,7 @@ class editor_manager : public bison::dynamic {
   ///        blocked/cost-tinted cells, plus the last queried test path) in
   ///        the Viewport" state -- same independent-toggle contract as
   ///        `set_show_grid()` (not undo-tracked, no event published), driven
-  ///        by `NavMeshEditorWindow` rather than `TransformToolbar`. Kept
+  ///        by `NavMeshEditorWindow` rather than the toolbar. Kept
   ///        independent of `show_grid()`/`current_debug_view()` (not folded
   ///        into either) so the reference grid and the nav mesh can be shown
   ///        together, e.g. to sanity-check nav grid cell size against it.
@@ -683,6 +694,7 @@ class editor_manager : public bison::dynamic {
   /// mirrors `selection_`'s reliance on `std::optional`'s empty default
   /// rather than an explicit `synchronized<T>` initializer.
   bison::synchronized<transform_tool> tool_;
+  bison::synchronized<pivot_mode> pivot_mode_;
   /// Explicitly initialized in the constructor, same reasoning as `tool_`
   /// (a bare `enum class` has no reliably-zeroed default under
   /// `synchronized<T>` -- see `editor_manager.cpp`).

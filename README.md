@@ -153,7 +153,7 @@ sharing GPU state (atlas page, pipeline, params) into one draw call. See [spec/1
 [spec/07_rendering/DESIGN.md](spec/07_rendering/DESIGN.md).
 
 Iteration 14 adds a **render-mode debug view + viewport grid** to the
-editor's Transform Tools window (see [spec/09_editor/DESIGN.md](spec/09_editor/DESIGN.md)): a dropdown
+editor (see [spec/09_editor/DESIGN.md](spec/09_editor/DESIGN.md)): a dropdown
 for Normal/Wireframe/Color/Normal Buffer (the last two visualizing a
 G-buffer channel directly), a "Show Grid"
 toggle, and grid/angle/scale snapping for the Move/Rotate/Scale gizmo while

@@ -308,8 +308,6 @@ add_library(genie_core STATIC
   editor/hierarchy_window.cpp
   editor/inspector_window.hpp
   editor/inspector_window.cpp
-  editor/transform_toolbar.hpp
-  editor/transform_toolbar.cpp
   editor/asset_window.hpp
   editor/asset_window.cpp
   editor/nav_mesh_editor_window.hpp

@@ -72,6 +72,9 @@ up broken.
   move the origin to the pivot. A flame or fire drawn over a prop passes
   `sort_y=gs.feet_y(...) + 1`; flat images go in `FLAT`. See
   spec/27_sprite_sorting.
+- **Draw order.** Text is drawn at its object's sort position, so a label
+  must come after its panel or button among its siblings (the Hierarchy's
+  order). `genie_scene.obj()` numbers objects in creation order.
 - **Emissive.** Glowing parts are separate sprites (flames, crystals, wisps,
   UI): give their object `emissive` 1. Particles are lit like sprites; give
   a glowing emitter (fire, sparks) `emissive` 1.

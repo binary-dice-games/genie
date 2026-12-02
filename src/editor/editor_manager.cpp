@@ -34,10 +34,10 @@ editor_manager::editor_manager(dynamic&& base, scene_manager_ptr scene_mgr, even
   // plain enum with no inherent empty state -- synchronized<T>'s default
   // construction of a bare enum leaves it value-initialized only if
   // synchronized<T> itself value-initializes T, which is not guaranteed
-  // (and was observed not to happen: TransformToolbarTest.
-  // PanStartsActiveAndOthersDoNot caught current_tool() returning
+  // (and was observed not to happen: a test caught current_tool() returning
   // uninitialized garbage before this line was added).
   *tool_.wlock() = transform_tool::none;
+  *pivot_mode_.wlock() = pivot_mode::center;
   // Same explicit-initialization rationale as tool_ above.
   *debug_view_.wlock() = viewport_debug_view::normal;
   *show_grid_.wlock() = false;
