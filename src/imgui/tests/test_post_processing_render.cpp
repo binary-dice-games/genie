@@ -568,5 +568,73 @@ TEST_P(PostProcessingRenderTest, TextIsPostProcessedLikeEverythingElse) {
   EXPECT_EQ(count_color(1.0f, 0.0f, 0.0f, 60), 0);
 }
 
+// ── Layers drawn after post-processing (PLAN step 8) ─────────────────────────
+
+namespace {
+
+genie::layer* layer_named(genie::context& gs, const std::string& name) {
+  genie::layer* found = nullptr;
+  gs.scene_manager->find("PostScene"_key)->for_each_layer_ordered([&](bdg::bison::key_t k, genie::layer& l) {
+    if (k.id == bdg::bison::key_t{name}.id)
+      found = &l;
+  });
+  return found;
+}
+
+/// A red label on a screen-space layer "Hud", optionally drawn after
+/// post-processing.
+void add_hud_label(genie::context& gs, bool after_post_processing, bool screen_space = true) {
+  add_label(gs, "Hud", 100, {1.0f, 0.0f, 0.0f, 1.0f});
+  genie::layer* hud = layer_named(gs, "Hud");
+  (*hud)["screen_space"_key] = screen_space;
+  (*hud)["after_post_processing"_key] = after_post_processing;
+}
+
+} // namespace
+
+TEST_P(PostProcessingRenderTest, AfterPostProcessingLayerIsNotInverted) {
+  add_hud_label(*gs_, true);
+  (*cam_)["orthographic_size"_key] = 8.0f;
+  cam_->add_effect(fx("invert"));
+  frame(16);
+  EXPECT_GT(count_color(1.0f, 0.0f, 0.0f), 4); // the HUD keeps its red (and is in the readback)
+  EXPECT_GT(count_color(1.0f - kBackground[0], 1.0f - kBackground[1], 1.0f - kBackground[2], 3), 4);
+  // The same layer without the flag is post-processed.
+  (*layer_named(*gs_, "Hud"))["after_post_processing"_key] = false;
+  frame(16);
+  EXPECT_EQ(count_color(1.0f, 0.0f, 0.0f, 60), 0);
+  EXPECT_GT(count_color(0.0f, 1.0f, 1.0f), 4);
+}
+
+TEST_P(PostProcessingRenderTest, AfterPostProcessingIsIgnoredOnWorldLayers) {
+  add_hud_label(*gs_, true, /*screen_space=*/false);
+  (*cam_)["orthographic_size"_key] = 8.0f;
+  cam_->add_effect(fx("invert"));
+  frame(16);
+  EXPECT_EQ(count_color(1.0f, 0.0f, 0.0f, 60), 0);
+  EXPECT_GT(count_color(0.0f, 1.0f, 1.0f), 4);
+}
+
+TEST_P(PostProcessingRenderTest, HistoryDoesNotContainTheOverlay) {
+  add_hud_label(*gs_, true);
+  (*cam_)["orthographic_size"_key] = 8.0f;
+  cam_->add_effect(fx("history"));
+  frame(16);
+  EXPECT_GT(count_color(1.0f, 0.0f, 0.0f), 4);
+  // Hide the HUD: the history (last frame's chain output) shows no label.
+  (*layer_named(*gs_, "Hud"))["visible"_key] = false;
+  frame(16);
+  EXPECT_EQ(count_color(1.0f, 0.0f, 0.0f, 60), 0);
+}
+
+TEST_P(PostProcessingRenderTest, TintedCameraLeavesTheOverlayUntinted) {
+  add_hud_label(*gs_, true);
+  (*cam_)["orthographic_size"_key] = 8.0f;
+  (*cam_)["color_filter"_key] = std::vector<float>{0.0f, 1.0f, 1.0f}; // no slots: a resolve-only chain
+  frame(16);
+  EXPECT_GT(count_color(1.0f, 0.0f, 0.0f), 4);                        // overlay keeps its red
+  EXPECT_GT(count_color(0.0f, kBackground[1], kBackground[2], 3), 4);  // background tinted
+}
+
 INSTANTIATE_TEST_SUITE_P(Backends, PostProcessingRenderTest, ::testing::Values(backend::gl, backend::gpu),
     [](const ::testing::TestParamInfo<backend>& info) { return info.param == backend::gl ? "sdl3_gl" : "sdl3_gpu"; });

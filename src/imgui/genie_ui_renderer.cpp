@@ -3741,7 +3741,7 @@ namespace {
 ///        DESIGN section 4 step 1): each slot's effect is requested from
 ///        @p am (asynchronously; unloaded effects are skipped this frame).
 post::post_plan plan_camera_post(camera_component& cam, asset_manager& am, deferred_capable_renderer& gpu,
-    int scene_w, int scene_h, int view_w, int view_h, bool internal_resolution) {
+    int scene_w, int scene_h, int view_w, int view_h, bool internal_resolution, bool force_resolve) {
   std::vector<post::resolved_slot> slots;
   const int32_t count = cam.effect_count();
   slots.reserve(static_cast<size_t>(count));
@@ -3765,6 +3765,7 @@ post::post_plan plan_camera_post(camera_component& cam, asset_manager& am, defer
   settings.hdr_requested = cam.hdr();
   settings.hdr_supported = gpu.supports_target_format(gpu_target_format::RGBA16F);
   settings.internal_resolution = internal_resolution;
+  settings.force_resolve = force_resolve;
   settings.tone = cam.tone_mapper();
   post::post_plan plan = post::plan_post_chain(slots, settings);
   // Each distinct warning once (a slot waiting for its asset is normal for a
@@ -3833,8 +3834,18 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         rh = static_cast<int>(internal.y);
         game_cam = resolve_game_camera(*sc, float(rw), float(rh));
       }
+      // A tinted camera with a layer drawn after post-processing runs a
+      // resolve-only chain so that layer is never tinted (DESIGN 3.9).
+      bool has_overlay_layer = false;
+      sc->for_each_layer_ordered([&](key_t, layer& l) {
+        if (l.visible() && l.after_post_processing())
+          has_overlay_layer = true;
+      });
+      const ImVec4 t = game_cam.tint;
+      const bool tinted = t.x != 1.0f || t.y != 1.0f || t.z != 1.0f;
       if (gs.asset_manager && game_cam.component)
-        post_plan = plan_camera_post(*game_cam.component, *gs.asset_manager, *gpu, rw, rh, width, height, has_internal);
+        post_plan = plan_camera_post(*game_cam.component, *gs.asset_manager, *gpu, rw, rh, width, height, has_internal,
+            has_overlay_layer && tinted);
     }
     if (game_cam.found) {
       camera_x = game_cam.position.x;
@@ -3996,12 +4007,32 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   asset_manager* am = gs.asset_manager.get();
 
+  // Layers drawn after post-processing (DESIGN 3.9) go to their own runs,
+  // drawn into their own G-buffer after the main lighting pass; with no
+  // chain they draw in place like any layer.
+  std::vector<geometry_run>& main_runs = runs;
+  std::vector<geometry_run> overlay_runs;
+  const bool split_overlay = post_plan.runs;
+
   // Animation/particle/video are ticked once per frame per loaded scene by
   // update_session() (see that function's doc comment), not here.
 
   sc->for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible() || !am)
       return;
+    const bool overlay_layer = split_overlay && lyr.after_post_processing();
+    std::vector<geometry_run>& runs = overlay_layer ? overlay_runs : main_runs;
+    // Overlay layers are not in the aux targets (DESIGN 3.9).
+    struct aux_suspend {
+      aux_recorder* saved;
+      bool active;
+      ~aux_suspend() {
+        if (active)
+          g_aux = saved;
+      }
+    } suspend{g_aux, overlay_layer};
+    if (overlay_layer)
+      g_aux = nullptr;
 
     const view_2d lv = layer_view(base_view, lyr);
     auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
@@ -4233,11 +4264,35 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_rendered"_key});
 
+  // Layers drawn after post-processing: their own G-buffer and lighting
+  // pass, laid over the chain's result by its present pass (DESIGN 3.9).
+  ImTextureID overlay_lit{};
+  if (post_plan.runs && !overlay_runs.empty()) {
+    gpu_pass_desc overlay_desc{rw, rh, /*color_count=*/2};
+    overlay_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetOverlayGbuffer);
+    gpu_target_group overlay_gbuffer = gpu->begin_gpu_pass(overlay_desc);
+    for (const geometry_run& run : overlay_runs) {
+      gpu->draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
+          static_cast<int>(run.indices.size()), run.key.textures,
+          run.key.uniform_bytes.empty() ? nullptr : run.key.uniform_bytes.data(), run.key.uniform_bytes.size());
+    }
+    gpu->end_gpu_pass();
+    gpu_pass_desc overlay_lit_desc{rw, rh, /*color_count=*/1};
+    overlay_lit_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetOverlayLit);
+    gpu_target_group overlay_lit_group = gpu->begin_gpu_pass(overlay_lit_desc);
+    gpu->draw_gpu(gpu->create_gpu_pipeline(lighting_pipeline_desc()), kFullscreenVerts, 4, kFullscreenIndices, 6,
+        {gpu->gpu_target_texture(overlay_gbuffer, 0), gpu->gpu_target_texture(overlay_gbuffer, 1)}, &uniforms,
+        sizeof(uniforms));
+    gpu->end_gpu_pass();
+    overlay_lit = gpu->gpu_target_texture(overlay_lit_group, 0);
+  }
+
   // Post-processing chain (spec/34_post_processing/DESIGN.md section 4).
   gpu_target_group final_group = lit_targets;
   ImTextureID post_tex{};
   if (post_plan.runs) {
     post_frame_inputs in;
+    in.overlay_lit = overlay_lit;
     in.lit = gpu->gpu_target_texture(lit_targets, 0);
     in.albedo = gpu->gpu_target_texture(gbuffer, 0);
     in.normal = gpu->gpu_target_texture(gbuffer, 1);

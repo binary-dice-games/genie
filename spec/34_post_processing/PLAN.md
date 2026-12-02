@@ -163,6 +163,12 @@ for tinted cameras; picking order; Inspector warning.
 **Tests.** Invert leaves the overlay layer untouched; ignored on world
 layers; history excludes it; screenshot includes it; tint does not reach it.
 
+**Status: done**, except the Inspector warning, moved to step 10 (editor).
+Overlay layers' quads go to their own runs during the one walk; their
+G-buffer and lit target are reserved chain targets. Click-to-select keeps
+layer order (the warning steers HUD layers to the top, where both orders
+agree). Tests: 4 more real-backend cases x 2 backends.
+
 ## Step 9 — Built-in effect library
 
 **Goal.** Section 9.
@@ -178,7 +184,9 @@ backends without errors and differing from its input.
 
 **Goal.** Section 5.6 and documentation.
 
-**Deliverables.** Inspector slot editor (groups, toggle, weight, reorder,
+**Deliverables.** Layer Inspector warning for an `"after_post_processing"`
+layer with a post-processed layer above it (from step 8). Inspector slot
+editor (groups, toggle, weight, reorder,
 remove, add picker, parameter overrides), undoable commands; Scene-view
 "Post FX" preview toggle; `post_slot` debug view; MCP `list_post_effects`/
 `describe_post_effect`; `docs/post_processing.md`; README and spec updates
