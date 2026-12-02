@@ -180,7 +180,9 @@ stream (music, video).
 
 Per-session manager (`"__GeniePackageManager"`, `genie::context`), section
 4. Mounts are reference counted: the startup package holds a permanent
-reference, each loaded scene one reference per package it needs.
+reference, each loaded scene and each in-flight load job one reference
+per package in its catalog entry, each explicit `mount` one more. Unloading
+a scene only drops references (section 4.2).
 
 ### 3.8 `package_builder`
 
@@ -207,37 +209,54 @@ A project runs **packaged** when its manifest has `"packaged": true`
 4. Startup continues as in spec/26 section 3.3 (no rebake), reading
    through `vfs`.
 
-### 4.2 Scene load and unload
+### 4.2 Scene load and unload: reference-counted mounts
 
-- `scene_manager::load(path, name)` and `scene_loader::load_async` (spec/35
-  `reading` stage) first call `package_manager.acquire_scene(path)`: look up
-  the scene in the catalog and mount each listed package (reference +1).
-  A scene not in the catalog in packaged mode fails the load naming the
-  path. Opening an archive is cheap (one central-directory read) so this
-  runs on the loader's worker.
-- `scene_manager::unload(name)` and replacing a scene release its
-  references. A package whose count drops to zero is unmounted at the next
-  frame boundary, after the scene switch, so a level that replaces another
-  using the same packages never unmounts them in between.
-- A failed or cancelled async load releases what it acquired.
-- In loose-file mode (editor, game mode on an unbuilt project) both calls
-  are no-ops: nothing to mount, `vfs` reads disk.
+Unloading a scene never unmounts a package directly; it only drops the
+scene's references. A package is unmounted only when no holder references
+it any more.
 
-### 4.4 Visible-set enforcement in the editor
+**Holders.** Each holder takes one reference per package:
 
-The editor reads loose files, but in **play mode** `vfs` applies the active
-scene's visible set as a filter: a read of a file whose package (looked up
-from the declarations, no build needed) is not in the set fails, and the
-Log panel names the file, its package and the scene, with a **Link
-package** action. Files in no package are readable but logged once as a
-warning ("not in any package: will not ship"). Edit mode is not filtered,
-so editor tooling and thumbnails keep working; play mode is the player's
-rehearsal. A scene loaded from play mode (`genie.scene.load`) switches the
-filter to that scene's visible set, as the player would mount it.
+- each loaded scene (active or dormant, spec/35), for every package in its
+  catalog entry;
+- an in-flight async load job, from its `reading` stage until it ends;
+- each explicit `mount` call (scripts, RMI), until the matching `unmount`;
+- the session, for the startup package (permanent).
+
+**Order: acquire before release.** Every path that replaces one scene with
+another takes the new scene's references before it drops the old ones:
+
+1. `scene_manager::load(path, name)` and `scene_loader::load_async`
+   (spec/35 `reading` stage) call `package_manager.acquire_scene(path)`:
+   look up the scene in the catalog and add one reference to each listed
+   package, mounting it if it was not mounted. A scene not in the catalog
+   in packaged mode fails the load naming the path. Opening an archive is
+   cheap (one central-directory read), so this runs on the loader's worker.
+2. The old scene is unloaded or replaced (`scene_manager::unload(name)`,
+   a load over the same name, the previous scene freed by the game):
+   `release_scene()` drops its references.
+3. A package that is still referenced by the new scene therefore never
+   reaches zero, and is never closed or reopened during the switch.
+
+**Deferred unmount.** A package whose count reaches zero is not closed at
+once: it moves to a pending-unmount list processed at the next frame
+boundary, after spec/35's scene switch. An `acquire` before then takes it
+back off the list. This also covers the order a game cannot control, such
+as a script that unloads the current scene and loads the next one in the
+same frame, or `genie.scene.load()` over the active name (which releases
+the old instance and acquires the new one inside one call).
+
+**Failure.** A failed or cancelled async load releases exactly what its
+job acquired; the scenes still loaded keep their references, so their
+packages stay mounted.
 
 Assets already loaded from a package stay cached after the package is
 unmounted (no eviction, as in spec/35); a later *new* load of a path from
 an unmounted package fails like a missing file.
+
+In loose-file mode (editor, game mode on an unbuilt project) the counts are
+kept the same way, but mounting and unmounting do nothing: `vfs` reads
+disk.
 
 ### 4.3 Readers that change
 
@@ -255,6 +274,18 @@ Every reader in the engine goes through `vfs`:
 Files outside the session's content (engine `resources/embedded`, `genie:`
 built-ins, `genie.json` config, the project manifest, script save data in
 the user store) do not go through packages.
+
+### 4.4 Visible-set enforcement in the editor
+
+The editor reads loose files, but in **play mode** `vfs` applies the active
+scene's visible set as a filter: a read of a file whose package (looked up
+from the declarations, no build needed) is not in the set fails, and the
+Log panel names the file, its package and the scene, with a **Link
+package** action. Files in no package are readable but logged once as a
+warning ("not in any package: will not ship"). Edit mode is not filtered,
+so editor tooling and thumbnails keep working; play mode is the player's
+rehearsal. A scene loaded from play mode (`genie.scene.load`) switches the
+filter to that scene's visible set, as the player would mount it.
 
 ## 5. The build
 
@@ -475,9 +506,13 @@ declarations go through ordinary file write-back.
   with mostly unchanged files without paying deflate again. Content hashes
   instead of `(size, mtime)` were rejected for the first test: hashing every
   file costs as much I/O as packing; the stored CRC guards reuse.
-- **D7. Reference-counted mounts released at a frame boundary.** Avoids
-  unmount-then-remount churn on scene switches, and the order of the scene
-  switch and the release stays deterministic.
+- **D7. Reference-counted mounts; acquire before release; unmount at a
+  frame boundary.** Unmounting on scene unload was rejected: consecutive
+  levels usually share packages (common art, music, UI), and closing and
+  reopening them would invalidate open streams and waste I/O. Counting
+  references, taking the new scene's before dropping the old scene's, and
+  deferring the close to the frame boundary keep a shared package mounted
+  across any switch order.
 - **D8. The build runs in the editor process**, because dependency
   discovery needs engine classes; baking stays a subprocess as in spec/26.
   `--build` reuses the same code headlessly.
@@ -539,8 +574,12 @@ declarations go through ordinary file write-back.
   declaration deletes its package; `clean` recompresses all; a cancelled
   build leaves the previous packages valid.
 - Runtime: loading and unloading scenes mounts and unmounts the catalog's
-  packages; a scene switch sharing packages does not unmount them; failed
-  async load releases its references.
+  packages; switching between two scenes that share a package never
+  unmounts it (synchronous load, async load, load over the active name,
+  unload then load in one frame), and its open streams keep playing; a
+  package used only by the old scene is unmounted at the next frame
+  boundary; an explicit `mount` keeps a package mounted after its last
+  scene unloads; a failed async load releases only its own references.
 - The demo project, built and run with `--exit_after_frames
   --screenshot`, matches the loose-file screenshot on both backends; the
   editor Build window screenshotted mid-build through automation.
