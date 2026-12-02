@@ -295,6 +295,7 @@ package_build_result package_builder::run(const std::atomic<bool>& cancel) {
   st.report(0.0f, "bake");
   if (options_.bake) {
     st.log("baking " + proj.assets_dir.generic_string());
+    st.report(0.0f, "bake"); // flush before the processor's own output
     std::string error;
     if (!options_.bake(error)) {
       st.error("bake failed" + (error.empty() ? std::string{} : ": " + error));

@@ -6,6 +6,8 @@
 #include "src/config/config.hpp"
 #include "src/loading/asset_dependencies.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/server/package_manager.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
 
 #include <context/file_service.hpp>
@@ -399,6 +401,15 @@ void scene_loader::report_progress(job& j) {
   send(j, "scene_load_progress"_key, std::move(params));
 }
 
+namespace {
+
+/// @brief Package holder of an async load job (spec/36 section 4.2).
+std::string job_holder(const scene_loader::job& j) {
+  return "job:" + std::to_string(j.id);
+}
+
+} // namespace
+
 void scene_loader::start(job& j) {
   send(j, "scene_load_started"_key, dynamic_ptr{key_t{0U}, {}});
   if (!j.request.loading_scene.empty()) {
@@ -415,6 +426,16 @@ void scene_loader::start(job& j) {
       ? static_cast<unsigned>(configured)
       : (hardware > 3 ? std::min(hardware - 2, 8u) : 1u);
   j.state.store(scene_load_state::reading);
+  // The job holds its scene's packages until it ends (spec/36 section 4.2).
+  if (auto pm = scenes_->packages()) {
+    try {
+      pm->acquire_scene(job_holder(j), j.request.path);
+    } catch (const std::exception& e) {
+      j.error = e.what();
+      j.state.store(scene_load_state::failed);
+      return; // thread_done stays true: pump() ends the job
+    }
+  }
   j.thread_done.store(false);
   job* raw = &j; // queue_ / finished_ own it until the thread is joined
   j.thread = std::thread([raw, assets = assets_, dir = resource_dir_, workers] {
@@ -470,7 +491,7 @@ void scene_loader::complete(job& j) {
       j.request.loading_scene.empty() ? scenes_->active() : j.return_scene;
   if (previous == name || !scenes_->find(previous))
     previous = key_t{0U};
-  scenes_->publish_loaded(name, std::move(j.loaded));
+  scenes_->publish_loaded(name, std::move(j.loaded), scenes_->packages() ? job_holder(j) : std::string{});
   j.loaded = nullptr;
   if (j.activate)
     scenes_->set_active(name);
@@ -489,6 +510,9 @@ void scene_loader::complete(job& j) {
 }
 
 void scene_loader::end_unsuccessfully(job& j, scene_load_state state) {
+  // Only this job's references: loaded scenes keep their packages.
+  if (auto pm = scenes_->packages())
+    pm->release(job_holder(j));
   // Give the screen back to what was running before the loading screen.
   if (j.return_scene.id != 0U && scenes_->find(j.return_scene))
     scenes_->set_active(j.return_scene);

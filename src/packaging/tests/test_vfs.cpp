@@ -195,3 +195,28 @@ TEST(VfsRouting, DestroyedFileSystemFallsBackToDisk) {
   }
   EXPECT_EQ(vfs::read_all(dir.path / "f.txt").value_or(""), "disk");
 }
+
+TEST(VfsMounts, DirectoriesComeFromEntryPrefixesAndDisk) {
+  scratch_dir dir;
+  dir.write("disk_dir/x.txt", "x");
+  auto fs = std::make_shared<file_system>(dir.path);
+  fs->mount(std::make_shared<memory_source>("pkg", std::map<std::string, std::string>{{"scripts/common/a.py", "a"}}));
+  EXPECT_TRUE(fs->is_directory("scripts"));
+  EXPECT_TRUE(fs->is_directory("scripts/common"));
+  EXPECT_FALSE(fs->is_directory("scripts/common/a.py"));
+  EXPECT_FALSE(fs->is_directory("scripts/com"));
+  EXPECT_TRUE(fs->is_directory("disk_dir"));
+  fs->register_root();
+  EXPECT_TRUE(vfs::is_directory(dir.path / "scripts" / "common"));
+}
+
+TEST(VfsMounts, DescribeMissingUsesTheFilterThenTheHint) {
+  scratch_dir dir;
+  auto fs = std::make_shared<file_system>(dir.path);
+  fs->register_root();
+  EXPECT_EQ(vfs::describe_missing(dir.path / "a.png"), "");
+  fs->set_missing_hint([](const std::string& rel) { return "in package \"p\" (" + rel + ")"; });
+  EXPECT_EQ(vfs::describe_missing(dir.path / "a.png"), " (in package \"p\" (a.png))");
+  fs->set_filter([](const std::string&) { return std::optional<std::string>{"not linked"}; });
+  EXPECT_EQ(fs->describe_missing("a.png"), "not linked");
+}

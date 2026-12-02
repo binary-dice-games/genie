@@ -3,6 +3,7 @@
 // ScriptComponent, lifecycle callbacks, the bison bridge, engine event
 // routing, generator coroutines and the genie API
 // (spec/23_scripting/DESIGN.md sections 6-9, PLAN steps 3-10).
+#include "src/server/package_manager.hpp"
 #include "src/server/prefab_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/script_asset.hpp"
@@ -64,6 +65,13 @@ class ScriptManagerTest : public ::testing::Test {
     coroutines_ = genie::coroutine_manager::instantiate();
     physics_ = genie::physics_manager::instantiate(events_);
     prefabs_ = genie::prefab_manager::instantiate(res_, assets_, scenes_, events_);
+    // Loose-file mode with one declared package, "cave".
+    write("assets/cave/cave.package.meta", "{}");
+    genie::project loose;
+    loose.assets_dir = res_ / "assets";
+    loose.resources_dir = res_;
+    packages_ = genie::package_manager::instantiate(std::make_shared<genie::file_system>(res_));
+    packages_->configure(loose);
     make_manager();
     scene_ = scenes_->create("Main"_key);
     layer_ = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -88,6 +96,7 @@ class ScriptManagerTest : public ::testing::Test {
     svc.assets = assets_;
     svc.coroutines = coroutines_;
     svc.physics = physics_;
+    svc.packages = packages_;
     svc.resource_dir = res_;
     svc.make_prefab_instance = [p = prefabs_](const std::string& path) { return p->make_instance(path); };
     svc.request_quit = [this] { ++quit_requests_; };
@@ -182,6 +191,7 @@ class ScriptManagerTest : public ::testing::Test {
   genie::coroutine_manager_ptr coroutines_;
   genie::physics_manager_ptr physics_;
   genie::prefab_manager_ptr prefabs_;
+  genie::package_manager_ptr packages_;
   genie::script_manager_ptr scripts_;
   genie::scene_ptr scene_;
   std::shared_ptr<genie::layer> layer_;
@@ -442,6 +452,39 @@ class Mgr(Behaviour):
   ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
   EXPECT_TRUE(var<bool>(*obj, "unload_denied"));
   EXPECT_EQ(var<std::string>(*obj, "found_class"), "ScriptAsset");
+}
+
+TEST_F(ScriptManagerTest, ScriptsMountAndUnmountPackages) {
+  write("scripts/pkg.py", R"(
+import genie
+from genie import Behaviour
+class Pkg(Behaviour):
+    def on_start(self):
+        genie.packages.mount('cave')
+        genie.packages.mount('cave')
+        genie.packages.unmount('cave')
+        rows = genie.packages.mounted()
+        self.first = rows[0]['name']
+        self.refs = rows[0]['references']
+        try:
+            genie.packages.unmount('nope')
+            self.unmount_error = ''
+        except RuntimeError as e:
+            self.unmount_error = str(e)
+        try:
+            genie.packages.mount('nope')
+            self.mount_error = ''
+        except RuntimeError as e:
+            self.mount_error = str(e)
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/pkg.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "first"), "cave");
+  EXPECT_EQ(var<int32_t>(*obj, "refs"), 1);
+  EXPECT_NE(var<std::string>(*obj, "unmount_error").find("not mounted"), std::string::npos);
+  EXPECT_NE(var<std::string>(*obj, "mount_error").find("unknown package"), std::string::npos);
+  EXPECT_EQ(packages_->references("cave"), 1); // loose mode: counted only
 }
 
 TEST_F(ScriptManagerTest, RefToDestroyedObjectIsDead) {

@@ -106,7 +106,7 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
           if (ok)
             log_debug(kLogAssets, "loaded " + resolved_path.string());
           else
-            log_error(kLogAssets, "failed to load " + resolved_path.string());
+            log_error(kLogAssets, "failed to load " + resolved_path.string() + vfs::describe_missing(resolved_path));
           if (auto sess = weak_session.lock()) {
             auto lock = wish::context_wlock{*sess};
             lock->dirty.store(wish::kDirtySettleFrames, std::memory_order_release);

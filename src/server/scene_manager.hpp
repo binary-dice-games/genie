@@ -22,6 +22,7 @@ namespace bdg::genie {
 
 class scene_manager;
 using scene_manager_ptr = std::shared_ptr<scene_manager>;
+class package_manager;
 
 /**
  * @brief Per-session service centralizing all handling of loaded `scene`s.
@@ -172,8 +173,19 @@ class scene_manager : public bison::dynamic {
   /**
    * @brief Register a scene assembled elsewhere (the asynchronous loader),
    *        running the same on_loaded hook load() runs.
+   * @param packages_from  Package holder whose references the scene takes
+   *        over (spec/36 section 4.2), e.g. the load job's; empty: the
+   *        scene holds none.
    */
-  void publish_loaded(bison::key_t name, scene_ptr sc);
+  void publish_loaded(bison::key_t name, scene_ptr sc, const std::string& packages_from = {});
+
+  /// @brief Use @p pm for package references (spec/36 section 4.2): each
+  ///        registered scene holds `holder_of(name)`.
+  void set_package_manager(std::weak_ptr<package_manager> pm) { packages_ = std::move(pm); }
+  /// @brief The package manager, or null.
+  std::shared_ptr<package_manager> packages() const { return packages_.lock(); }
+  /// @brief Package holder name of the scene registered under @p name.
+  static std::string holder_of(bison::key_t name);
 
   /// @brief Directory scene paths resolve against.
   const std::filesystem::path& resource_dir() const {
@@ -188,7 +200,8 @@ class scene_manager : public bison::dynamic {
     std::unordered_map<bison::key_t, bool, bison::key_t, bison::key_t> loading_screens;
   };
 
-  void store(bison::key_t name, scene_ptr sc, bool may_activate);
+  void store(bison::key_t name, scene_ptr sc, bool may_activate, const std::string& packages_from = {});
+  std::weak_ptr<package_manager> packages_;
 
   mutable bison::synchronized<switch_state> switch_;
   std::filesystem::path resource_dir_;

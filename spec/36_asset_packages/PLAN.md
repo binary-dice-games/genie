@@ -193,6 +193,20 @@ The demo, built and started packaged with `--exit_after_frames
 --screenshot`, reads no file under `assets/` or `resources/` (checked by
 running from a copy of `build_dir` only).
 
+**Status: done.** `package_manager` lives in `src/server/`. Holders are
+strings (`startup`, `script`, `scene:<id>`, `job:<id>`); a packaged session
+keeps its own fresh sandbox and `server::on_session_created()` calls
+`configure()`, which mounts the startup package. A packaged project runs
+in game mode by default (`app::apply_packaged_project()`); an explicit
+`--mode=editor` or `--build` is exit code 2, and `--list_scenes` lists the
+catalog. Missing-file errors get the package hint through
+`file_system::set_missing_hint()` / `vfs::describe_missing()`. Python
+namespace packages inside archives needed `vfs::is_directory()` (entry
+prefixes). Verified by hand: the demo with one all-in package, built with
+`--build` and run from a copy of `build/` only (source project hidden),
+renders the hub with no errors; the automated version of that check comes
+with the demo's packages in step 13.
+
 ## Step 7 — Scene load and unload integration
 
 **Goal.** Scenes mount and release their packages with acquire-before-
@@ -212,6 +226,17 @@ through the switch; a package used only by the old scene unmounts at the
 next frame boundary; a failed async load leaves other scenes' packages
 mounted; dormant scenes keep their packages.
 
+**Status: done.** `scene_manager::load()` acquires into a temporary
+holder before reading and `publish_loaded(name, sc, from)` transfers it to
+the scene's holder (`package_manager::transfer()`, which drops the replaced
+scene's references only afterwards); `unload()` releases; `create()`/`add()`
+drop the replaced scene's references. The loader acquires `job:<id>` when a
+job starts reading (on the pump thread: opening an archive is one
+central-directory read), transfers it on completion and releases it on
+failure or cancel. In loose-file mode scenes take no references (only
+explicit mounts are counted); step 10's filter uses the declarations.
+The music-stream case is covered by an open reader surviving the switch.
+
 ## Step 8 — Script API
 
 **Goal.** Scripts can mount packages for content chosen at run time
@@ -224,6 +249,12 @@ dropped at session end; `docs/scripting.md` section.
 **Tests.** A script mount keeps a package mounted after its scene unloads;
 unmount of an unmounted package raises a script error; loose-file mode
 counts only.
+
+**Status: done.** `genie.packages` is a small Python wrapper in
+`genie_module.py` over the manager's scriptable `mount`/`unmount`/
+`find_package` and `mounted_json` (bison arrays reach scripts as opaque
+refs, so `mounted()` returns parsed JSON rows). `docs/scripting.md` links
+`docs/packages.md`, written in step 13.
 
 ## Step 9 — Editor: linking and filtered assets
 

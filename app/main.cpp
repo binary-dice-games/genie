@@ -19,6 +19,7 @@
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/packaging/package_builder.hpp"
+#include "src/packaging/package_catalog.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/genie_server.hpp"
 #include "src/server/project.hpp"
@@ -38,6 +39,7 @@
 #endif
 
 #include <atomic>
+#include <optional>
 #include <chrono>
 #include <cstdio>
 #include <exception>
@@ -186,8 +188,15 @@ prepared prepare(int argc, char** argv) {
 
   const std::string path =
       app::resolve_project_path(out.options.project, std::filesystem::current_path().string(), GENIE_DEFAULT_PROJECT);
+  std::optional<genie::package_catalog> catalog;
   try {
     out.project = genie::project::open(path);
+    if (out.project.packaged) {
+      app::apply_packaged_project(out.options, flags);
+      catalog = genie::package_catalog::read(out.project.catalog_file());
+    }
+  } catch (const app::app_error&) {
+    throw;
   } catch (const std::runtime_error& e) {
     throw app::app_error(app::kExitBadOption, e.what());
   }
@@ -214,6 +223,13 @@ prepared prepare(int argc, char** argv) {
     throw app::app_error(app::kExitError, "asset bake failed");
 
   out.scene = out.options.scene.empty() ? out.project.startup_scene : out.options.scene;
+  if (catalog) {
+    if (!catalog->scenes.count(out.scene))
+      throw app::app_error(app::kExitSceneLoad, "scene " + out.scene + " is not in the build's catalog " +
+                                                    out.project.catalog_file().generic_string());
+    out.title = out.options.title.empty() ? out.project.name : out.options.title;
+    return out;
+  }
   std::error_code ec;
   if (!std::filesystem::is_regular_file(out.project.resources_dir / out.scene, ec))
     throw app::app_error(app::kExitSceneLoad,

@@ -114,6 +114,15 @@ bison::dynamic_ptr command_line_config_layer(const flag_map& flags);
 void resolve_from_config(app_options& options);
 
 /**
+ * @brief Adjust @p options for a packaged (built) project
+ *        (spec/36_asset_packages section 6.5): it runs in game mode, never
+ *        rebakes and cannot be built again.
+ * @throws app_error (`kExitBadOption`) for an explicit `--mode=editor` or
+ *         `--build`.
+ */
+void apply_packaged_project(app_options& options, const flag_map& flags);
+
+/**
  * @brief The project path to open: `--project` if set, else a
  *        `genie.project` in @p working_dir, else @p fallback.
  * @throws app_error (`kExitBadOption`) when none of them exists.

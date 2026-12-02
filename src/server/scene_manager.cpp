@@ -2,6 +2,7 @@
 /// @file scene_manager.cpp
 /// @brief Registers and implements the per-session scene manager.
 #include "src/server/scene_manager.hpp"
+#include "src/server/package_manager.hpp"
 
 #include "src/scene/ref_param.hpp"
 
@@ -22,27 +23,46 @@ scene_manager_ptr scene_manager::instantiate(std::filesystem::path resource_dir)
 scene_manager::scene_manager(dynamic&& base, std::filesystem::path resource_dir)
     : dynamic(std::move(base)), resource_dir_(std::move(resource_dir)) {}
 
+std::string scene_manager::holder_of(key_t name) {
+  return "scene:" + std::to_string(name.id);
+}
+
 scene_ptr scene_manager::load(const std::string& path, key_t name) {
-  auto loaded = scene::load(path, resource_dir_);
+  // Acquire the new scene's packages before the scene it replaces releases
+  // its own (spec/36_asset_packages section 4.2).
+  auto pm = packages();
+  const std::string loading = "loading:" + holder_of(name);
+  if (pm)
+    pm->acquire_scene(loading, path);
+  scene_ptr loaded;
+  try {
+    loaded = scene::load(path, resource_dir_);
+  } catch (...) {
+    if (pm)
+      pm->release(loading);
+    throw;
+  }
   if (on_claimed_)
     on_claimed_(name);
-  publish_loaded(name, loaded);
+  publish_loaded(name, loaded, pm ? loading : std::string{});
   return loaded;
 }
 
-void scene_manager::publish_loaded(key_t name, scene_ptr sc) {
-  store(name, sc, true);
+void scene_manager::publish_loaded(key_t name, scene_ptr sc, const std::string& packages_from) {
+  store(name, sc, true, packages_from);
   if (on_loaded_)
     on_loaded_(*sc);
 }
 
-void scene_manager::store(key_t name, scene_ptr sc, bool may_activate) {
+void scene_manager::store(key_t name, scene_ptr sc, bool may_activate, const std::string& packages_from) {
   bool replaced = false;
   {
     auto lk = scenes_.wlock();
     replaced = lk->count(name) != 0;
     (*lk)[name] = std::move(sc);
   }
+  if (auto pm = packages())
+    pm->transfer(packages_from, holder_of(name)); // empty from: drops the replaced scene's
   auto sw = switch_.wlock();
   if (replaced && sw->previous == name)
     sw->previous = key_t{0U};
@@ -119,6 +139,8 @@ void scene_manager::unload(key_t name) {
   if (on_claimed_)
     on_claimed_(name);
   scenes_.wlock()->erase(name);
+  if (auto pm = packages())
+    pm->release(holder_of(name));
   auto sw = switch_.wlock();
   if (sw->active == name)
     sw->active = key_t{0U};

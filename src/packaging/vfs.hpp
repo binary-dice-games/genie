@@ -127,6 +127,9 @@ class file_system : public std::enable_shared_from_this<file_system> {
   std::optional<std::string> read_all(const std::string& rel) const;
   /// @brief Whether @p rel exists in a mount or on disk (ignores the filter).
   bool exists(const std::string& rel) const;
+  /// @brief Whether @p rel is a directory: a prefix of a mounted entry
+  ///        (zips have no directory entries) or a directory on disk.
+  bool is_directory(const std::string& rel) const;
   /// @brief Name of the mounted source serving @p rel, or empty when served
   ///        from disk or missing.
   std::string source_of(const std::string& rel) const;
@@ -136,6 +139,15 @@ class file_system : public std::enable_shared_from_this<file_system> {
 
   /// @brief The last message a filter produced (for error reporting).
   std::string last_filter_error() const;
+
+  /// @brief Explains a missing file (e.g. "in package X, which is not
+  ///        mounted"); returns empty when it has nothing to add.
+  using hint_fn = std::function<std::string(const std::string& rel)>;
+  /// @brief Install (or clear) the missing-file hint.
+  void set_missing_hint(hint_fn hint);
+  /// @brief Why @p rel cannot be read: the filter's refusal or the hint.
+  ///        Empty when nothing is known.
+  std::string describe_missing(const std::string& rel) const;
 
  private:
   struct state;
@@ -173,8 +185,14 @@ std::optional<std::string> read_all(const std::filesystem::path& path);
 std::size_t read_prefix(const std::filesystem::path& path, void* out, std::size_t n);
 /// @brief Whether @p path exists (mounted or on disk).
 bool exists(const std::filesystem::path& path);
+/// @brief Whether @p path is a directory (mounted or on disk).
+bool is_directory(const std::filesystem::path& path);
 /// @brief Size in bytes of the file at @p path, or nullopt when missing.
 std::optional<std::uint64_t> file_size(const std::filesystem::path& path);
+/// @brief file_system::describe_missing() for @p path, prefixed with " (" and
+///        suffixed with ")"; empty when nothing is known or @p path is not
+///        under a registered root. For appending to error messages.
+std::string describe_missing(const std::filesystem::path& path);
 
 } // namespace vfs
 

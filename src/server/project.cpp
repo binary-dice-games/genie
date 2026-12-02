@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file project.cpp
 #include "src/server/project.hpp"
+#include "src/packaging/package_catalog.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -137,6 +138,14 @@ project project::open(const std::filesystem::path& path) {
 
 std::vector<std::string> project::list_scenes() const {
   std::set<std::string> scenes;
+  if (packaged) {
+    try {
+      for (const auto& [path, packages] : package_catalog::read(catalog_file()).scenes)
+        scenes.insert(path);
+    } catch (const std::exception&) {
+    }
+    return {scenes.begin(), scenes.end()};
+  }
   collect_scenes(assets_dir, scenes);
   collect_scenes(resources_dir, scenes);
   return {scenes.begin(), scenes.end()};

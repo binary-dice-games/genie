@@ -156,7 +156,9 @@ void server::set_project(project p, std::filesystem::path processor) {
 void server::on_session_created(wish::context& s) {
   // A project's sessions work on its baked tree in place (set_project());
   // before attach_managers(), which hands resource_dir to every manager.
-  if (project_)
+  // A packaged project keeps the session's own fresh, writable sandbox and
+  // reads content from mounted packages (spec/36 section 4.1).
+  if (project_ && !project_->packaged)
     s.adopt_persistent_resource_dir(project_->resources_dir);
   static_cast<context&>(s).on_quit_requested = quit_handler_;
   // bison::rmi::server::client_worker has already inserted this session into
@@ -174,6 +176,13 @@ void server::on_session_created(wish::context& s) {
   if (auto& am = static_cast<context&>(s).asset_manager; am && !assets_dir_.empty()) {
     am->set_source_dir(assets_dir_);
     am->set_processor_path(processor_path_);
+  }
+  if (auto& pm = static_cast<context&>(s).package_manager; pm && project_) {
+    try {
+      pm->configure(*project_);
+    } catch (const std::exception& e) {
+      log_error(kLogAssets, std::string("packages: ") + e.what());
+    }
   }
   // The editor's icon set (spec/21_editor_ux/DESIGN.md section 9.2).
   install_editor_icons(s.resource_dir);

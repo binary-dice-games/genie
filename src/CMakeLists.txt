@@ -217,6 +217,8 @@ add_library(genie_core STATIC
   packaging/package_builder.cpp
   server/prefab_manager.hpp
   server/prefab_manager.cpp
+  server/package_manager.hpp
+  server/package_manager.cpp
   server/project.hpp
   server/project.cpp
   assets/asset.hpp

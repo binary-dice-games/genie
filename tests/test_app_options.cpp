@@ -67,6 +67,22 @@ TEST(AppOptionsTest, BuildFlagsDefaultOffAndCleanBuildImpliesBuild) {
   EXPECT_TRUE(clean.clean_build);
 }
 
+TEST(AppOptionsTest, PackagedProjectRunsInGameModeWithoutRebake) {
+  app::app_options o = app::parse_app_options({});
+  app::apply_packaged_project(o, {});
+  EXPECT_EQ(o.mode, app::app_mode::game);
+  EXPECT_FALSE(o.rebake);
+
+  const auto editor = cli({{"mode", "editor"}});
+  app::app_options e = app::parse_app_options(editor);
+  try {
+    app::apply_packaged_project(e, editor);
+    FAIL() << "expected app_error";
+  } catch (const app::app_error& err) {
+    EXPECT_EQ(err.code(), app::kExitBadOption);
+  }
+}
+
 TEST(AppOptionsTest, DeprecatedGameFlagIsAnAliasOfModeGame) {
   const app::app_options o = app::parse_app_options(cli({{"game", "true"}}));
   EXPECT_EQ(o.mode, app::app_mode::game);

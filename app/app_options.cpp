@@ -232,6 +232,15 @@ bison::dynamic_ptr command_line_config_layer(const flag_map& flags) {
   return layer;
 }
 
+void apply_packaged_project(app_options& o, const flag_map& flags) {
+  if (get(flags, "mode").from_command_line && o.mode == app_mode::editor)
+    bad("mode", "editor", "a packaged (built) project runs in game mode only; open the source project to edit");
+  if (o.build)
+    throw app_error(kExitBadOption, "--build: the project is already a packaged build");
+  o.mode = app_mode::game;
+  o.rebake = false;
+}
+
 void resolve_from_config(app_options& o) {
   o.width = config::get_as<int32_t>("video.width", o.width);
   o.height = config::get_as<int32_t>("video.height", o.height);

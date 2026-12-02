@@ -48,6 +48,7 @@
 #include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/assets/prefab_asset.hpp"
+#include "src/server/package_manager.hpp"
 #include "src/server/prefab_manager.hpp"
 #include "src/scene/prefab_instance_component.hpp"
 #include "src/scene/agent_info_component.hpp"
@@ -126,6 +127,7 @@ void register_engine_classes() {
   register_scene_manager();
   register_scene_loader();
   register_prefab_manager();
+  register_package_manager();
 
   register_event_manager();
   register_input_binding();

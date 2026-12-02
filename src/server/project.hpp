@@ -61,7 +61,8 @@ struct project {
   static project open(const std::filesystem::path& path);
 
   /// @brief Every `.scene` file of the project, resource-relative and
-  ///        sorted, gathered from both the source and the baked tree.
+  ///        sorted, gathered from both the source and the baked tree (for
+  ///        a packaged project: from the catalog).
   std::vector<std::string> list_scenes() const;
 };
 

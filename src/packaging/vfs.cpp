@@ -113,6 +113,7 @@ std::optional<std::string> relative_under(const std::filesystem::path& abs, cons
 struct file_system::state {
   std::vector<mount_source_ptr> mounts; // newest first
   filter_fn filter;
+  hint_fn hint;
 };
 
 file_system::file_system(std::filesystem::path root)
@@ -190,6 +191,22 @@ void file_system::set_filter(filter_fn filter) {
   *lk = std::move(next);
 }
 
+void file_system::set_missing_hint(hint_fn hint) {
+  auto lk = state_.wlock();
+  auto next = std::make_shared<state>(**lk);
+  next->hint = std::move(hint);
+  *lk = std::move(next);
+}
+
+std::string file_system::describe_missing(const std::string& rel_in) const {
+  const std::string rel = vfs::normalize(rel_in);
+  auto snap = snapshot();
+  if (snap->filter)
+    if (auto refused = snap->filter(rel))
+      return *refused;
+  return snap->hint && !rel.empty() ? snap->hint(rel) : std::string{};
+}
+
 file_reader_ptr file_system::open(const std::string& rel_in) const {
   const std::string rel = vfs::normalize(rel_in);
   if (rel.empty())
@@ -234,6 +251,19 @@ bool file_system::exists(const std::string& rel_in) const {
       return true;
   std::error_code ec;
   return std::filesystem::exists(root_ / std::filesystem::path(rel), ec);
+}
+
+bool file_system::is_directory(const std::string& rel_in) const {
+  const std::string rel = vfs::normalize(rel_in);
+  if (rel.empty())
+    return false;
+  const std::string prefix = rel + "/";
+  for (const auto& m : snapshot()->mounts)
+    for (const auto& e : m->entries())
+      if (e.compare(0, prefix.size(), prefix) == 0)
+        return true;
+  std::error_code ec;
+  return std::filesystem::is_directory(root_ / std::filesystem::path(rel), ec);
 }
 
 std::string file_system::source_of(const std::string& rel_in) const {
@@ -383,11 +413,27 @@ bool exists(const std::filesystem::path& path) {
   return std::filesystem::exists(path, ec);
 }
 
+bool is_directory(const std::filesystem::path& path) {
+  auto [fs, rel] = route(path);
+  if (fs)
+    return fs->is_directory(rel);
+  std::error_code ec;
+  return std::filesystem::is_directory(path, ec);
+}
+
 std::optional<std::uint64_t> file_size(const std::filesystem::path& path) {
   auto r = open(path);
   if (!r)
     return std::nullopt;
   return r->size();
+}
+
+std::string describe_missing(const std::filesystem::path& path) {
+  auto [fs, rel] = route(path);
+  if (!fs)
+    return {};
+  const std::string why = fs->describe_missing(rel);
+  return why.empty() ? why : " (" + why + ")";
 }
 
 } // namespace vfs
