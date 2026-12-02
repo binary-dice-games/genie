@@ -1417,6 +1417,32 @@ TEST_F(InspectorWindowTest, ScriptSlotsAreDisabledReorderedAndRemovedLikeEffects
   EXPECT_EQ(scripts()->slot_count(), 2);
 }
 
+TEST_F(InspectorWindowTest, AScriptShowsAParameterTableOnlyWhenItHasParameters) {
+  std::filesystem::create_directories(ctx_->resource_dir / "scripts");
+  std::ofstream(ctx_->resource_dir / "scripts/plain.py")
+      << "from genie import Behaviour\nclass Plain(Behaviour):\n    pass\n";
+  std::ofstream(ctx_->resource_dir / "scripts/tuned.py")
+      << "from genie import Behaviour\nclass Tuned(Behaviour):\n    speed: float = 2.0\n";
+  auto ref = create_object("Scripted");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "ScriptComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  const std::string base = "vbox.sections.c" + std::to_string(("ScriptComponent"_key).id);
+  for (const char* path : {"scripts/plain.py", "scripts/tuned.py"}) {
+    auto add = find_element(base + ".slot_add");
+    ASSERT_TRUE(add);
+    dynamic payload;
+    payload["payload"_key] = std::string{"ScriptAsset|"} + path;
+    ctx_->top_level_handlers.at(root_)->on_event(
+        (*add)["__wish_id"_key].as<bison::key_t>(), "dropped"_key, std::move(payload));
+    pump();
+  }
+  EXPECT_FALSE(find_element(base + ".slot0.params"));
+  auto params = find_element(base + ".slot1.params");
+  ASSERT_TRUE(params);
+  EXPECT_TRUE(find_table_value_widget(params, "speed") || find_table_value_widget(params, "Speed"));
+}
+
 // ── Camera effect slots (spec/34_post_processing PLAN step 10) ───────────────
 
 namespace {

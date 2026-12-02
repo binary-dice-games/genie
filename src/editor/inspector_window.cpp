@@ -154,6 +154,26 @@ constexpr const char* kInspectorLayout = R"({
   }
 })";
 
+/// An instance of a class registered with exactly these fields, for
+/// object_inspector to reflect over; @p signature must differ when they do.
+dynamic_ptr make_view(const std::string& signature, const std::vector<std::pair<std::string, field>>& fields) {
+  register_key_name(hash(signature.c_str()), signature);
+  const key_t view_class{signature};
+  dynamic_ptr view = dynamic::create_instance("genie"_key, view_class);
+  if (!view || view->as<key_t>(dynamic::CLASS).id != view_class.id) {
+    auto proto = dynamic_ptr{view_class, {}};
+    for (const auto& [name, f] : fields) {
+      register_key_name(hash(name.c_str()), name);
+      proto->addField(key_t{name}, field{f});
+    }
+    dynamic::addClass("genie"_key, std::move(proto), key_t{0U});
+    view = dynamic::create_instance("genie"_key, view_class);
+  }
+  for (const auto& [name, f] : fields)
+    static_cast<field_base&>((*view)[key_t{name}]) = static_cast<const field_base&>(f);
+  return view;
+}
+
 } // namespace
 
 // ── inspector_window ─────────────────────────────────────────────────────────
@@ -1714,17 +1734,19 @@ void inspector_window::build_script_slots(context& gs, const std::string& base_p
                          "Script " + std::to_string(i + 1), script, slot->get_as<bool>("enabled"_key, true), "Script",
                          section_children, idx);
 
-    // Parameter view: class_name + the script's declared params
-    // (defaults from its schema, overlaid with the slot's saved values).
-    auto view = std::make_shared<dynamic>();
-    (*view)["class_name"_key] =
-        field{class_name, attr<DisplayName>("Class"),
-              attr<Description>("Behaviour subclass to run; empty = the script's only Behaviour subclass.")};
+    // The script's declared params (defaults from its schema, overlaid with
+    // the slot's saved values), preceded by "class_name" when one is set or
+    // needed. Nothing to show: no table, so list rows stay together.
     std::string error;
     dynamic_ptr schema;
     if (!script.empty() && gs.script_manager && gs.script_manager->runtime())
       schema = gs.script_manager->runtime()->param_schema(script, class_name, &error);
     const auto* saved = slot->findField<dynamic_ptr>("params"_key);
+    std::vector<std::pair<std::string, field>> fields;
+    if (!class_name.empty() || !error.empty())
+      fields.emplace_back("class_name",
+          field{class_name, attr<DisplayName>("Class"),
+                attr<Description>("Behaviour subclass to run; empty = the script's only Behaviour subclass.")});
     if (schema) {
       schema->forEach([&](key_t k, const field& f) {
         if (k.id == "__kind"_key.id || k.id == dynamic::CLASS || k.id == dynamic::NAMESPACE)
@@ -1734,13 +1756,18 @@ void inspector_window::build_script_slots(context& gs, const std::string& base_p
           if (const field* v = (*saved)->findField(k); v && v->index() == f.index())
             static_cast<field_base&>(value) = static_cast<const field_base&>(*v);
         }
-        (*view)[k] = std::move(value);
+        fields.emplace_back(lookup_registered_key_name(k.id).value_or("#" + std::to_string(k.id)), std::move(value));
       });
     }
-    auto oi = stamp_object_inspector(gs, slot_path + ".params");
-    oi->set_target(gs, dynamic_ptr{view});
-    script_sections_.push_back(script_slot_section{i, oi});
-    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
+    if (!fields.empty()) {
+      std::string signature = "ScriptParamsView_" + script;
+      for (const auto& [name, f] : fields)
+        signature += "_" + name + std::to_string(f.index());
+      auto oi = stamp_object_inspector(gs, slot_path + ".params");
+      oi->set_target(gs, make_view(signature, fields));
+      script_sections_.push_back(script_slot_section{i, oi});
+      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
+    }
 
     // Compile errors and faults, inline (DESIGN 8.4).
     std::string problem = error;
@@ -1918,30 +1945,6 @@ void inspector_window::edit_asset_list(context& gs, const asset_list_binding& bi
 }
 
 // ── Selected asset settings (spec/09_editor/DESIGN.md "Asset settings") ──────
-
-namespace {
-
-/// An instance of a class registered with exactly these fields, for
-/// object_inspector to reflect over; @p signature must differ when they do.
-dynamic_ptr make_view(const std::string& signature, const std::vector<std::pair<std::string, field>>& fields) {
-  register_key_name(hash(signature.c_str()), signature);
-  const key_t view_class{signature};
-  dynamic_ptr view = dynamic::create_instance("genie"_key, view_class);
-  if (!view || view->as<key_t>(dynamic::CLASS).id != view_class.id) {
-    auto proto = dynamic_ptr{view_class, {}};
-    for (const auto& [name, f] : fields) {
-      register_key_name(hash(name.c_str()), name);
-      proto->addField(key_t{name}, field{f});
-    }
-    dynamic::addClass("genie"_key, std::move(proto), key_t{0U});
-    view = dynamic::create_instance("genie"_key, view_class);
-  }
-  for (const auto& [name, f] : fields)
-    static_cast<field_base&>((*view)[key_t{name}]) = static_cast<const field_base&>(f);
-  return view;
-}
-
-} // namespace
 
 void inspector_window::build_effect_asset_section(
     context& gs, const std::string& path, dynamic_ptr& section_children, int32_t& idx) {
