@@ -5,6 +5,7 @@
 #include "src/packaging/vfs.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/perf/perf_monitor.hpp"
 
 #include "src/scene/ref_param.hpp"
 
@@ -84,6 +85,7 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
         std::launch::async,
         [in_flight, decode_count, weak_session, klass, key, asset_to_update, resolved_path,
          on_complete = std::move(on_complete)] {
+          perf::background_scope perf_scope(perf::background_id::asset_decode);
           decode_count->fetch_add(1, std::memory_order_relaxed);
 
           // asset_to_update->write_lock() covers load_contents() (asset_to_update

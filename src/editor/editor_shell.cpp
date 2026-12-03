@@ -18,6 +18,7 @@
 #include "src/editor/animation_window.hpp"
 #include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
+#include "src/editor/performance_window.hpp"
 #include "src/editor/sketch_panel.hpp"
 #include "src/editor/sketch_tool.hpp"
 #include "src/editor/tile_palette_window.hpp"
@@ -380,6 +381,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("assets", menu_item("&Assets", {}, wish_icon("folder")))
       .add("navigation", menu_item("&Navigation", {}, genie_icon("navigation")))
       .add("log", menu_item("&Log", {}, wish_icon("document")))
+      .add("performance", menu_item("&Performance", {}, genie_icon("camera")))
       .add("tiles", menu_item("&Tiles", {}, genie_icon("tilemap")))
       .add("sketch", menu_item("S&ketch", {}, wish_icon("edit")))
       .add("tileset", menu_item("Tile&set", {}, genie_icon("tileset")))
@@ -481,7 +483,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "right",
           0.30f,
           area({"tiles", "sketch", "inspector", "history"}, "inspector"),
-          split("down", 0.30f, area({"log", "navigation", "tileset", "animation", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
+          split("down", 0.30f, area({"log", "performance", "navigation", "tileset", "animation", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
   children_builder layout;
   layout.add("root", tree);
 
@@ -527,6 +529,10 @@ void editor_shell::on_init() {
   assets_ = make_panel<asset_window>("AssetWindow"_key, "assets");
   navigation_ = make_panel<nav_mesh_editor_window>("NavMeshEditorWindow"_key, "navigation");
   log_ = make_panel<log_window>("LogWindow"_key, "log");
+  performance_ = make_panel<performance_window>("PerformanceWindow"_key, "performance");
+  if (auto it = gs.ui_objects.find(panel_paths_["performance"]); it != gs.ui_objects.end() && it->second)
+    (*it->second)["visible"_key] = false;
+  sync_performance_collection(gs);
   tiles_ = make_panel<tile_palette_window>("TilePaletteWindow"_key, "tiles");
   sketch_ = make_panel<sketch_panel>("SketchPanel"_key, "sketch");
   tileset_ = make_panel<tileset_editor_window>("TilesetEditorWindow"_key, "tileset");
@@ -588,7 +594,7 @@ void editor_shell::on_init() {
     bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
   for (const char* p :
       {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "sketch", "tileset", "history",
-           "animation"})
+           "animation", "performance"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
   {
@@ -642,12 +648,18 @@ void editor_shell::on_init() {
   refresh_chrome(gs);
 }
 
+void editor_shell::sync_performance_collection(context& gs) {
+  auto it = gs.ui_objects.find(panel_paths_["performance"]);
+  if (performance_ && it != gs.ui_objects.end() && it->second)
+    performance_->set_collecting(it->second->get_as<bool>("visible"_key, true));
+}
+
 void editor_shell::destruct_panels() {
   for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(inspector_.get()),
                          static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get()),
                          static_cast<dynamic*>(log_.get()), static_cast<dynamic*>(tiles_.get()),
                          static_cast<dynamic*>(tileset_.get()), static_cast<dynamic*>(history_.get()),
-                         static_cast<dynamic*>(animation_.get())})
+                         static_cast<dynamic*>(animation_.get()), static_cast<dynamic*>(performance_.get())})
     if (panel && panel->findMethod("__destruct"_key))
       panel->call("__destruct"_key, dynamic{});
 }
@@ -1045,6 +1057,7 @@ void editor_shell::run(context& gs, const bound_action& a) {
       if (!visible) // bring a re-shown panel to the front
         (*it->second)["focus_request"_key] = it->second->get_as<int32_t>("focus_request"_key, 0) + 1;
     }
+    sync_performance_collection(gs);
     break;
   }
   case action::reset_layout:
@@ -1055,6 +1068,10 @@ void editor_shell::run(context& gs, const bound_action& a) {
       if (it != gs.ui_objects.end() && it->second)
         (*it->second)["visible"_key] = true;
     }
+    // The Performance panel stays opt-in: showing it starts collection.
+    if (auto it = gs.ui_objects.find(panel_paths_["performance"]); it != gs.ui_objects.end() && it->second)
+      (*it->second)["visible"_key] = false;
+    sync_performance_collection(gs);
     break;
   case action::create_object:
     create_object(gs, static_cast<size_t>(std::stoull(a.arg)));

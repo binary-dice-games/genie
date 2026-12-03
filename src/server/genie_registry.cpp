@@ -27,6 +27,7 @@
 #include "src/editor/animation_window.hpp"
 #include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
+#include "src/editor/performance_window.hpp"
 #include "src/editor/build_window.hpp"
 #include "src/editor/sketch_panel.hpp"
 #include "src/editor/tile_palette_window.hpp"
@@ -53,6 +54,7 @@
 #include "src/scene/mesh_component.hpp"
 #include "src/assets/prefab_asset.hpp"
 #include "src/server/package_manager.hpp"
+#include "src/server/performance_manager.hpp"
 #include "src/server/prefab_manager.hpp"
 #include "src/scene/prefab_instance_component.hpp"
 #include "src/scene/agent_info_component.hpp"
@@ -135,6 +137,7 @@ void register_engine_classes() {
   register_scene_loader();
   register_prefab_manager();
   register_package_manager();
+  register_performance_manager();
 
   register_event_manager();
   register_input_binding();
@@ -157,6 +160,7 @@ void register_engine_classes() {
   register_asset_window();
   register_nav_mesh_editor_window();
   register_log_window();
+  register_performance_window();
   register_build_window();
   register_tile_palette_window();
   register_sketch_panel();

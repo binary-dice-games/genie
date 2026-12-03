@@ -145,6 +145,9 @@ class particle_manager : public bison::dynamic {
   ///        Test-only introspection hook.
   std::size_t debug_live_particle_count(bison::key_t emitter_object_id) const;
 
+  /// @brief Live particles across every emitter (performance counter).
+  std::size_t live_particle_total() const;
+
  private:
   struct live_particle {
     vec2 position;

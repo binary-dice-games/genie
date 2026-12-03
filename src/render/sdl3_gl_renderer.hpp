@@ -24,6 +24,7 @@
 
 #ifdef GENIE_SDL3_GL_ENABLED
 
+#include "src/perf/perf_monitor.hpp"
 #include "src/render/deferred_renderer.hpp"
 
 #include <imgui/imgui_renderer.hpp>
@@ -48,6 +49,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -104,6 +106,8 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   void begin_frame() override;
   void render_server_frame(const std::vector<bdg::wish::sync_context_ptr>& sessions) override;
   void end_frame() override;
+  /// Times the performance panel's own drawing as its own system row.
+  void render_session(const bdg::wish::ui_element& root, const bdg::wish::context& s) override;
 
   ImTextureID get_or_load_texture(const std::string& src, const std::filesystem::path& resource_dir,
       const std::unordered_map<std::string, uint32_t>* embedded_crc32s = nullptr) override;
@@ -282,6 +286,22 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   target_group_state* current_group_ = nullptr;
 
   std::unordered_map<uint64_t, compiled_pipeline> pipeline_cache_;
+  /// Performance monitor (spec/38_performance_panel): UI time between
+  /// render_server_frame() and end_frame(), and resident texture totals.
+  std::optional<perf::scope> perf_ui_;
+  size_t resident_textures_ = 0;
+  uint64_t resident_texture_bytes_ = 0;
+  /// Whole-frame GL_TIME_ELAPSED queries, read when ready (never stalls).
+  /// Desktop GL only; elsewhere "gpu_ms" stays unavailable.
+  void begin_gpu_timer();
+  void end_gpu_timer();
+  void destroy_gpu_timer();
+  static constexpr int kTimerQueries = 3;
+  GLuint timer_queries_[kTimerQueries]{};
+  bool timer_pending_[kTimerQueries]{};
+  int timer_index_ = 0;
+  bool timer_open_ = false;
+  double gpu_ms_ = -1.0; ///< newest result
   std::unordered_map<std::string, ImTextureID> texture_cache_;
   std::unordered_map<std::string, GLuint> partial_textures_; ///< being uploaded in rows
   std::unordered_map<uint32_t, ImTextureID> solid_texture_cache_;

@@ -28,6 +28,7 @@
 
 #ifdef GENIE_SDL3_GPU_ENABLED
 
+#include "src/perf/perf_monitor.hpp"
 #include "src/render/deferred_renderer.hpp"
 
 #include <imgui/imgui_renderer.hpp>
@@ -45,6 +46,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -96,6 +98,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   void begin_frame() override;
   void render_server_frame(const std::vector<bdg::wish::sync_context_ptr>& sessions) override;
   void end_frame() override;
+  /// Times the performance panel's own drawing as its own system row.
+  void render_session(const bdg::wish::ui_element& root, const bdg::wish::context& s) override;
 
   ImTextureID get_or_load_texture(const std::string& src, const std::filesystem::path& resource_dir,
       const std::unordered_map<std::string, uint32_t>* embedded_crc32s = nullptr) override;
@@ -241,6 +245,11 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   std::unordered_map<uint64_t, target_group_state> persistent_groups_;
 
   std::unordered_map<uint64_t, compiled_pipeline> pipeline_cache_;
+  /// Performance monitor (spec/38_performance_panel): UI time between
+  /// render_server_frame() and end_frame(), and resident texture totals.
+  std::optional<perf::scope> perf_ui_;
+  size_t resident_textures_ = 0;
+  uint64_t resident_texture_bytes_ = 0;
   std::unordered_map<std::string, ImTextureID> texture_cache_;
   std::unordered_map<std::string, SDL_GPUTexture*> partial_textures_; ///< being uploaded in rows
   std::unordered_map<uint32_t, ImTextureID> solid_texture_cache_;

@@ -19,6 +19,7 @@ extern "C" {
 
 #include "src/video/video_manager.hpp"
 #include "src/packaging/vfs.hpp"
+#include "src/perf/perf_monitor.hpp"
 
 #include "src/assets/video_asset.hpp"
 #include "src/math/transform2d.hpp"
@@ -512,7 +513,12 @@ void decode_thread_main(video_track* track, std::filesystem::path path, key_t ch
     }
 
     if (packet->stream_index == video.stream_index) {
-      if (avcodec_send_packet(video.codec_ctx, packet) == 0)
+      int sent;
+      {
+        perf::background_scope perf_scope(perf::background_id::video_decode);
+        sent = avcodec_send_packet(video.codec_ctx, packet);
+      }
+      if (sent == 0)
         drain_video_frames();
     } else if (audio_stream.codec_ctx && packet->stream_index == audio_stream.stream_index && swr_ctx) {
       if (avcodec_send_packet(audio_stream.codec_ctx, packet) == 0)

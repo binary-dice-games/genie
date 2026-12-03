@@ -94,6 +94,13 @@ class server : public wish::server {
   ///        requests are logged and ignored.
   void set_quit_handler(std::function<void()> handler) { quit_handler_ = std::move(handler); }
 
+  /**
+   * @brief Allow Perfetto captures, written into @p dir
+   *        (spec/38_performance_panel/DESIGN.md section 5.5). Call before
+   *        `start()`; without it `start_capture` is an error.
+   */
+  void enable_trace_capture(std::filesystem::path dir);
+
   /// @brief The project set by `set_project()`, if any.
   const std::optional<genie::project>& current_project() const { return project_; }
 
@@ -177,6 +184,9 @@ class server : public wish::server {
   ///        log output costs the Log panel one rebuild per interval.
   static constexpr std::chrono::milliseconds kLogRefreshInterval{100};
 
+  /// @brief Minimum time between `"on_editor_perf"` events.
+  static constexpr std::chrono::milliseconds kPerfRefreshInterval{250};
+
  protected:
   /**
    * @brief Returns the session's manager instance for genie's manager
@@ -191,11 +201,19 @@ class server : public wish::server {
   /// Attaches the session's managers (`genie::context::attach_managers()`).
   void on_session_created(wish::context& s) override;
 
+  /// Releases the session's performance collection reference.
+  void on_session_destroyed(wish::context& s) override;
+
  private:
   std::filesystem::path assets_dir_;
   std::filesystem::path processor_path_;
   std::optional<genie::project> project_;
   std::function<void()> quit_handler_;
+  std::string start_trace_capture(const std::string& label);
+  std::string stop_trace_capture();
+  std::filesystem::path trace_dir_;
+  std::filesystem::path capture_path_;
+  std::mutex capture_mtx_;
 
   // Factory hook: construct genie::context instead of wish::context.
   std::unique_ptr<bison::rmi::context> on_create_context(
@@ -216,6 +234,8 @@ class server : public wish::server {
   /// Pump-thread only: last log sequence announced to the Log panels.
   std::uint64_t last_log_seq_sent_{0};
   std::chrono::steady_clock::time_point last_log_event_{};
+  std::uint64_t last_perf_seq_sent_ = 0;
+  std::chrono::steady_clock::time_point last_perf_event_{};
 };
 
 } // namespace bdg::genie

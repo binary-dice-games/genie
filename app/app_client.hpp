@@ -25,6 +25,8 @@ struct app_client_options {
   std::vector<std::string> input_maps;
   /// Config "loading.scene": shown while the first scene loads (game mode).
   std::string loading_scene{};
+  /// Game mode: start with the compact performance overlay (`--perf`).
+  bool perf = false;
 };
 
 /**

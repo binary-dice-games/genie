@@ -42,6 +42,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
       video_manager::instantiate(asset_manager, audio_manager, resource_dir);
 #endif
   coroutine_manager = coroutine_manager::instantiate();
+  performance_manager = performance_manager::instantiate(capture);
   prefab_manager = prefab_manager::instantiate(resource_dir, asset_manager, scene_manager, event_manager);
   script_services services;
   services.scenes = scene_manager;
@@ -164,6 +165,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(prefab_manager);
   if (klass == "__GeniePackageManager"_key)
     return as_dynamic(package_manager);
+  if (klass == "__GeniePerformance"_key)
+    return as_dynamic(performance_manager);
   return dynamic_ptr{nullptr};
 }
 

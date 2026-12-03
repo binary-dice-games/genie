@@ -143,6 +143,12 @@ class physics_manager : public bison::dynamic {
   ///        `debug_live_body_count()`.
   std::size_t debug_live_trigger_count(scene& sc) const;
 
+  /// @brief Contacts in @p sc's world (performance counter).
+  std::size_t live_contact_count(scene& sc) const;
+
+  /// @brief Fixed sub-steps the last step of @p sc's world ran.
+  int32_t last_step_count(scene& sc) const;
+
   /// @brief Number of Box2D shapes built for tilemap @p object_id's tile
   ///        collision (spec/30_tilemaps/DESIGN.md section 5.3), 0 if none.
   std::size_t debug_tilemap_shape_count(scene& sc, bison::key_t object_id) const;

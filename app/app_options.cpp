@@ -34,6 +34,7 @@ DEFINE_bool(mute, false, "Silence all audio (config audio.mute)");
 DEFINE_bool(rebake, true, "Bake the project's stale assets before opening it (default: on in editor mode, off in game mode)");
 DEFINE_int32(exit_after_frames, 0, "Quit after this many rendered frames (0 = never), for automated runs");
 DEFINE_string(screenshot, "", "With --exit_after_frames: save the last frame as a PNG to this path");
+DEFINE_bool(perf, false, "Game mode: start with the compact performance overlay (F3 cycles it)");
 DEFINE_bool(list_scenes, false, "Print the project's .scene files and exit");
 DEFINE_bool(build, false, "Bake, build the project's packages into its build_dir, then exit (spec/36)");
 DEFINE_bool(clean_build, false, "With --build: ignore the build cache and recompress every file");
@@ -51,7 +52,7 @@ using bdg::bison::operator""_key;
 namespace bison = bdg::bison;
 
 constexpr const char* kFlagNames[] = {"project", "mode", "game", "scene", "renderer", "width", "height",
-    "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot",
+    "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot", "perf",
     "list_scenes", "build", "clean_build", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token"};
 
 /// Config-backed flags: flag name -> dotted genie::config key.
@@ -193,6 +194,7 @@ app_options parse_app_options(const flag_map& flags) {
   o.rebake = get(flags, "rebake").from_command_line ? boolean(flags, "rebake", true) : o.mode == app_mode::editor;
   o.exit_after_frames = integer(flags, "exit_after_frames", 0);
   o.screenshot = str(flags, "screenshot", "");
+  o.perf = boolean(flags, "perf", false);
   o.list_scenes = boolean(flags, "list_scenes", false);
   o.build = boolean(flags, "build", false) || boolean(flags, "clean_build", false);
   o.clean_build = boolean(flags, "clean_build", false);

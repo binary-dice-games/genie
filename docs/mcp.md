@@ -38,6 +38,12 @@ Read-only: `get_editor_state`, `get_scene_hierarchy`, `get_object`,
 `find_objects`, `list_classes`, `describe_class`, `list_assets`, `get_asset`,
 `get_undo_history`, `get_log`.
 
+Performance: `get_performance_stats` (`window`, default 600 frames) returns FPS,
+time per engine system with percentiles, scene/draw/texture counters, per-layer
+object counts, the most expensive scripts and post effects, and advice
+([spec/38_performance_panel](../spec/38_performance_panel/DESIGN.md)). The first
+call starts collection; frames are sampled only while the game draws.
+
 Metadata (see [agent_metadata.md](agent_metadata.md)): `get_project_context`, `get_info`,
 `search_metadata`, `list_tags` (read) and `set_info` (edit: describe assets, objects, layers
 and scenes; role and `agent_access` on objects). `get_object`, `get_scene_hierarchy`,

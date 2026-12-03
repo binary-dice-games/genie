@@ -28,6 +28,7 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
   endif()
   genie_add_test(genie_tilemap_render_tests test_tilemap_render.cpp)
   genie_add_test(genie_tile_tool_tests test_tile_tool.cpp)
+  genie_add_test(genie_perf_render_tests test_perf_render.cpp)
 endif()
 
 # The shadow pass rendered on a real OpenGL context (skips when none exists).

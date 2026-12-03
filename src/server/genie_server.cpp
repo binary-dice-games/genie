@@ -8,10 +8,13 @@
 #include "src/logging/genie_log.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/log_window.hpp"
+#include "src/editor/performance_window.hpp"
+#include "src/perf/perf_monitor.hpp"
 #include "src/config/config.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <memory>
+#include <cctype>
 #include <utility>
 #include <vector>
 
@@ -81,6 +84,49 @@ void server::start_mcp(mcp::mcp_config config) {
   mcp_ = std::move(svc);
 }
 
+void server::enable_trace_capture(std::filesystem::path dir) {
+  trace_dir_ = std::move(dir);
+  enable_profiling(trace_dir_);
+}
+
+std::string server::start_trace_capture(const std::string& label) {
+  std::lock_guard<std::mutex> lk{capture_mtx_};
+  if (is_capture_active_now())
+    return capture_path_.string();
+  // The label becomes part of a file name.
+  std::string safe;
+  for (const char ch : label.substr(0, 40))
+    safe += std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_' ? ch : '_';
+  if (!start_capture_now(safe))
+    throw std::runtime_error("cannot write a trace in " + trace_dir_.string());
+  // bison reports only success; the file is the newest trace with this label.
+  std::error_code ec;
+  std::filesystem::file_time_type newest{};
+  capture_path_.clear();
+  const std::string suffix = (safe.empty() ? std::string{} : "-" + safe) + ".perfetto-trace";
+  for (const auto& e : std::filesystem::directory_iterator(trace_dir_, ec)) {
+    const std::string name = e.path().filename().string();
+    if (name.rfind("trace-", 0) != 0 || name.size() < suffix.size() ||
+        name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0)
+      continue;
+    const auto time = e.last_write_time(ec);
+    if (capture_path_.empty() || time > newest ||
+        (time == newest && name > capture_path_.filename().string())) {
+      newest = time;
+      capture_path_ = e.path();
+    }
+  }
+  return capture_path_.string();
+}
+
+std::string server::stop_trace_capture() {
+  std::lock_guard<std::mutex> lk{capture_mtx_};
+  if (!is_capture_active_now())
+    return {};
+  stop_capture_now();
+  return capture_path_.string();
+}
+
 void server::stop_event_pump() {
   {
     std::lock_guard<std::mutex> lk{pump_mtx_};
@@ -111,6 +157,14 @@ void server::pump_editor_events() {
     last_log_seq_sent_ = log_seq;
     last_log_event_ = now;
   }
+  // The performance panels: only after new frames, at most 4 times a second.
+  const std::uint64_t perf_seq = perf::monitor::instance().last_sequence();
+  const bool perf_changed = perf_seq != last_perf_seq_sent_ &&
+                            now - last_perf_event_ >= kPerfRefreshInterval;
+  if (perf_changed) {
+    last_perf_seq_sent_ = perf_seq;
+    last_perf_event_ = now;
+  }
   for (const auto& sync_ctx : sessions) {
     event_manager_ptr em;
     {
@@ -121,10 +175,13 @@ void server::pump_editor_events() {
       continue;
     if (log_changed)
       em->send(log_window::kLogEventChannel, key_t{0U}, nullptr);
+    if (perf_changed)
+      em->send(performance_window::kPerfEventChannel, key_t{0U}, nullptr);
     em->dispatch({"on_editor_scene_changed"_key,
                   "on_editor_select_object"_key,
                   editor_manager::kHistoryChannel,
-                  log_window::kLogEventChannel});
+                  log_window::kLogEventChannel,
+                  performance_window::kPerfEventChannel});
   }
 }
 
@@ -161,6 +218,10 @@ void server::on_session_created(wish::context& s) {
   if (project_ && !project_->packaged)
     s.adopt_persistent_resource_dir(project_->resources_dir);
   static_cast<context&>(s).on_quit_requested = quit_handler_;
+  if (!trace_dir_.empty())
+    static_cast<context&>(s).capture = {
+        [this](const std::string& label) { return start_trace_capture(label); },
+        [this] { return stop_trace_capture(); }};
   // bison::rmi::server::client_worker has already inserted this session into
   // session_contexts() before firing on_session_created -- look up its own
   // sync_context_ptr the same way wish::server::on_create_object() does, so
@@ -187,6 +248,17 @@ void server::on_session_created(wish::context& s) {
   }
   // The editor's icon set (spec/21_editor_ux/DESIGN.md section 9.2).
   install_editor_icons(s.resource_dir);
+}
+
+void server::on_session_destroyed(wish::context& s) {
+  // Explicit: asset_manager's strong session pointer keeps the context (and
+  // so this object's destructor) from running on disconnect.
+  if (auto& perf = static_cast<context&>(s).performance_manager)
+    perf->stop();
+  for (const auto& [key, handler] : s.top_level_handlers)
+    if (auto* panel = dynamic_cast<performance_window*>(handler))
+      panel->set_collecting(false);
+  wish::server::on_session_destroyed(s);
 }
 
 bison::dynamic_ptr server::on_create_object(

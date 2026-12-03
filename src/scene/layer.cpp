@@ -145,6 +145,8 @@ void layer::remove_subtree_components(object& obj) {
   // walks whatever is attached at that time, which no longer includes obj.
   if (!component_index_built_)
     return;
+  if (object_count_ > 0)
+    --object_count_;
 
   auto* comps = obj.findField<dynamic_ptr>("components"_key);
   if (comps && *comps) {
@@ -177,7 +179,9 @@ void layer::rebuild_component_index() {
   if (component_index_built_)
     return;
   component_index_.clear();
+  object_count_ = 0;
   for_each_descendant([this](object& obj) {
+    ++object_count_;
     auto* comps = obj.findField<dynamic_ptr>("components"_key);
     if (!comps || !*comps)
       return;

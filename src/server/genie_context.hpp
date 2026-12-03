@@ -21,6 +21,7 @@
 #include "src/loading/scene_loader.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/server/package_manager.hpp"
+#include "src/server/performance_manager.hpp"
 #include "src/server/prefab_manager.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -32,6 +33,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 
 namespace bdg::genie {
 
@@ -181,6 +183,12 @@ class context : public wish::context {
   /// the project is known; loose-file mode until then.
   package_manager_ptr package_manager;
 
+  /// How `__GeniePerformance` reaches the server's trace capture; set by
+  /// `genie::server` before the managers attach.
+  capture_hooks capture;
+  /// Performance statistics and capture (spec/38_performance_panel).
+  performance_manager_ptr performance_manager;
+
   /// Renders scene/prefab thumbnails for the asset panel on demand; created by
   /// the first `asset_window` that asks (spec/13_asset_toolchains/DESIGN.md
   /// "Thumbnails"). Null in a game with no editor.
@@ -209,6 +217,9 @@ class context : public wish::context {
   ///        the managers' runtime state is released. Render thread only.
   std::weak_ptr<scene> ticked_scene;
   bool has_ticked_scene = false;
+  /// @brief Whether the simulation was stopped last frame (the performance
+  ///        history restarts on Play/Stop). Render thread only.
+  std::optional<bool> perf_was_stopped;
 
   /**
    * @brief Apply a pending scene switch and, if the active scene instance

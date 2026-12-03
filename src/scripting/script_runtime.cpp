@@ -6,6 +6,7 @@
 ///        operations.
 #include "src/scene/prefab_links.hpp"
 #include "src/scripting/script_runtime.hpp"
+#include "src/perf/perf_monitor.hpp"
 #include "src/packaging/vfs.hpp"
 
 #include "src/loading/scene_loader.hpp"
@@ -643,6 +644,7 @@ struct script_runtime::impl
       return false;
     if (!budget_ok())
       return false;
+    perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst.script);
     script_vm::entry e(*vm);
     stack_mark mark;
     caller_scope caller(*this, inst);
@@ -1109,6 +1111,7 @@ struct script_runtime::impl
     split_args(params, positional, kwargs);
     if (inst.state != inst_state::ok || !budget_ok())
       return;
+    perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst.script);
     script_vm::entry e(*vm);
     stack_mark mark;
     caller_scope caller(*this, inst);
@@ -1351,6 +1354,7 @@ struct script_runtime::impl
       wish::net::http_response resp = it->result.get();
       auto inst = by_key.count(it->inst) ? by_key[it->inst].lock() : nullptr;
       if (inst && inst->state == inst_state::ok && budget_ok()) {
+        perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst->script);
         script_vm::entry e(*vm);
         stack_mark mark;
         py_Ref cb = py_pushtmp();
@@ -1395,6 +1399,7 @@ struct script_runtime::impl
     stack_mark mark;
     caller_scope caller(*this, *inst);
     py_Ref g = py_pushtmp();
+    perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst->script);
     if (!fetch(gen, g)) {
       py_pop();
       return out;
@@ -1463,6 +1468,7 @@ struct script_runtime::impl
       return true; // resume so the coroutine notices and ends
     if (!budget_ok())
       return false;
+    perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst->script);
     script_vm::entry e(*vm);
     stack_mark mark;
     caller_scope caller(*this, *inst);
@@ -2287,6 +2293,7 @@ struct script_runtime::impl
     if (!inst || inst->state != inst_state::ok || !vm || !budget_ok())
       return;
     script_vm::entry en(*vm);
+    perf::attributed_scope perf_scope(perf::system_id::scripts, perf::attribution_kind::script, inst->script);
     stack_mark mark;
     py_Ref f = py_pushtmp();
     if (!fetch(fn, f)) {

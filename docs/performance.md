@@ -1,0 +1,64 @@
+# Performance panel
+
+Shows where each frame's CPU time goes, what the scene costs to draw, and what
+to change. Design: [spec/38_performance_panel](../spec/38_performance_panel/DESIGN.md).
+
+## Opening it
+
+| Where | How |
+|---|---|
+| Editor | Window > Performance (docks beside Log and Assets). |
+| Player | F3 cycles hidden, compact, full; `--perf` starts compact. |
+| Over RMI | the `performance` manager: `start`, `get_stats(window)`, `start_capture(label)`, `stop_capture`, `stop`. |
+| MCP agent | `get_performance_stats` ([mcp.md](mcp.md)). |
+
+Data is collected only while something asks for it, so a hidden panel costs
+almost nothing. The history is cleared on Play, Stop and scene changes. Only
+drawn frames are sampled: an idle editor adds none.
+
+## Reading it
+
+- **Headline:** FPS, the FPS of the slowest 1% of frames, the median frame
+  time and the share of frames over budget.
+- **Graph:** CPU milliseconds per frame, stacked by group, with the budget
+  line. The budget starts at `1000 / render.fps` and can be edited.
+- **Table:** each group and system with the last, average and P10 to P99 times
+  over the window (120, 600 or 1800 frames). `P90 = 4` means 9 frames in 10
+  took 4 ms or less.
+  - Times are self time: a script run by a physics collision counts under
+    scripts only.
+  - **Work** is the CPU time of the frame; **Present** is time spent handing
+    the frame to the GPU or waiting for it; **Idle** is the frame cap's sleep.
+  - **Other** is work no system claims.
+- **Pause** freezes the display to inspect a spike.
+- **View** limits render times and counters to the Scene or Game viewport.
+
+## Sections
+
+| Section | What to watch |
+|---|---|
+| Advice | Problems found over the window, most severe first, each with the number behind it. Needs 30 frames. |
+| Scene | Objects, drawable and visible after culling (approximate for drawable), tiles, glyphs, per-layer counts. |
+| Draw | Draw calls (full-screen, shadow and post passes included), render passes, triangles, batch breaks by cause, overdraw (1 = each pixel once), GPU time (`sdl3_gl` desktop only). |
+| Textures & memory | Textures bound and resident, texture and render-target memory, assets loading, process memory (Windows, Linux). |
+| Particles, physics & logic | Emitters, particles, bodies, contacts, substeps, scripts, coroutines, sounds, videos. |
+| Lights & post | Lights, shadow lights and casters, lights dropped by the shadow limit, post passes. |
+| Scripts, effects & background | The costliest scripts and post effects by name; asset and video decode time on other threads. |
+
+## Configuration
+
+Project settings or the `--config` file:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `perf.key` | `F3` | The player's shortcut. |
+| `perf.allow` | `true` | `false` disables the player overlay in a shipped game. |
+| `perf.trace_dir` | `profiles` | Where traces are written (relative to the project; to the temp directory for a packaged one). |
+| `perf.texture_budget_mb` | `512` | Texture memory that triggers advice. |
+| `perf.advice.*` | | `draw_calls` 200, `batch_breaks` 50, `overdraw` 4, `particles` 5000, `top_cost_share` 0.2, `script_ms` 2, `hitch_ratio` 2, `hitch_min_ms` 4, `present_share` 0.5. |
+
+## Capturing a trace
+
+Press **Capture trace**, reproduce the problem, press **Stop capture**, and open
+the file the panel names in <https://ui.perfetto.dev>. Slices are named after
+the systems in the table.

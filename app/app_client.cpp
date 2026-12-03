@@ -66,6 +66,8 @@ void app_client::setup() {
   fields["scene"_key] = name;
   if (editor)
     fields["scene_path"_key] = options_.scene_path;
+  else if (options_.perf)
+    fields["perf"_key] = std::string{"compact"};
   shell.set(std::move(fields)).get();
   proxies_.push_back(std::move(shell));
 

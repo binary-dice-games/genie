@@ -48,6 +48,7 @@ class nav_mesh_editor_window;
 class animation_window;
 class history_window;
 class log_window;
+class performance_window;
 class tile_palette_window;
 class sketch_panel;
 class tileset_editor_window;
@@ -56,7 +57,7 @@ class build_window;
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 8;
+inline constexpr int32_t kEditorDockLayoutVersion = 9;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -106,6 +107,9 @@ class editor_shell : public wish::form {
   }
   log_window* log() const {
     return log_.get();
+  }
+  performance_window* performance() const {
+    return performance_.get();
   }
   tile_palette_window* tiles() const {
     return tiles_.get();
@@ -195,6 +199,8 @@ class editor_shell : public wish::form {
   wish::ui_element_ptr element(const std::string& path) const;
 
   void run(context& gs, const bound_action& a);
+  /// The Performance panel collects only while it is shown.
+  void sync_performance_collection(context& gs);
   void refresh_chrome(context& gs);
   void create_object(context& gs, size_t choice);
   /// @brief Create > Layer / Sketch Layer: adds an undoable layer to the open scene.
@@ -218,6 +224,7 @@ class editor_shell : public wish::form {
   std::shared_ptr<asset_window> assets_;
   std::shared_ptr<nav_mesh_editor_window> navigation_;
   std::shared_ptr<log_window> log_;
+  std::shared_ptr<performance_window> performance_; ///< Hidden until opened.
   std::shared_ptr<tile_palette_window> tiles_;
   std::shared_ptr<sketch_panel> sketch_;
   std::shared_ptr<tileset_editor_window> tileset_;

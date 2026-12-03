@@ -1,0 +1,1 @@
+genie_add_test(genie_perf_tests test_perf_monitor.cpp test_perf_advisor.cpp)

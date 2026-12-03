@@ -240,3 +240,5 @@ on the render thread, no OS thread or fiber involved.
 "resume next frame," and "resume once a condition holds," respectively.
 
 `./build/app/genie --mode=game` runs the player instead of the editor: only the in-game view (`GameShell`), rendered through the scene's active `CameraComponent`.
+
+Add `--perf` to start the player with the compact performance overlay; F3 cycles hidden, compact and full ([performance.md](performance.md)).

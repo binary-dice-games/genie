@@ -82,6 +82,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/ui/tests" "${CMAKE_BINARY_DIR}/src/ui/
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/imgui/tests" "${CMAKE_BINARY_DIR}/src/imgui/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/render/tests" "${CMAKE_BINARY_DIR}/src/render/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/packaging/tests" "${CMAKE_BINARY_DIR}/src/packaging/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/perf/tests" "${CMAKE_BINARY_DIR}/src/perf/tests")
 
 # Only meaningful (and only buildable, since video_manager.cpp needs libav*
 # headers) when GENIE_ENABLE_VIDEO actually found FFmpeg -- see

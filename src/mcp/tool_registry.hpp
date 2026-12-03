@@ -118,6 +118,10 @@ void register_postfx_tools(tool_registry& reg);
 ///        6.7). Called by register_read_tools().
 void register_package_tools(tool_registry& reg);
 
+/// @brief Register `get_performance_stats` (`src/mcp/tools_perf.cpp`,
+///        spec/38_performance_panel). Called by register_read_tools().
+void register_perf_tools(tool_registry& reg);
+
 /// @brief The `"prefab"` entry of get_object: the object's prefab link, or
 ///        null if it is not part of an instance.
 json prefab_info(object& obj);

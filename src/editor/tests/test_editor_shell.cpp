@@ -4,6 +4,7 @@
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/editor_shell.hpp"
+#include "src/perf/perf_monitor.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -20,6 +21,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <thread>
 
 using namespace bdg::bison;
 using namespace bdg::bison::rmi;
@@ -302,7 +304,39 @@ TEST_F(EditorShellTest, HistoryPanelIsDockedWithTheInspector) {
       }
     }
   EXPECT_TRUE(same_area);
-  EXPECT_EQ(genie::kEditorDockLayoutVersion, 8); // bumped when the Animation tab joined the dock
+  EXPECT_EQ(genie::kEditorDockLayoutVersion, 9); // bumped when the Performance tab joined the dock
+}
+
+TEST_F(EditorShellTest, PerformancePanelCollectsOnlyWhileShown) {
+  auto& monitor = bdg::genie::perf::monitor::instance();
+  auto panel = ctx_->ui_objects.at(shell_->panel_paths().at("performance"));
+  EXPECT_FALSE(panel->get_as<bool>("visible"_key, true));
+  EXPECT_FALSE(monitor.enabled());
+  fire("menu.window.performance");
+  EXPECT_TRUE(panel->get_as<bool>("visible"_key, false));
+  EXPECT_TRUE(monitor.enabled());
+  fire("menu.window.performance");
+  EXPECT_FALSE(monitor.enabled());
+  fire("menu.window.performance");
+  fire("menu.window.reset");
+  EXPECT_FALSE(monitor.enabled());
+}
+
+// A refresh must not make an idle editor draw (it would measure itself).
+TEST_F(EditorShellTest, PerformanceRefreshRequestsNoFrame) {
+  auto& monitor = bdg::genie::perf::monitor::instance();
+  fire("menu.window.performance");
+  monitor.begin_frame();
+  monitor.end_frame();
+  server_->pump_editor_events(); // drain what the setup queued
+  monitor.begin_frame();
+  monitor.end_frame();
+  std::this_thread::sleep_for(genie::server::kPerfRefreshInterval);
+  auto dirty = [&] { return bdg::wish::context_rlock{*session_}->dirty.load(); };
+  const auto before = dirty();
+  server_->pump_editor_events();
+  EXPECT_LE(dirty(), before); // the render loop may have drawn one down
+  fire("menu.window.performance");
 }
 
 TEST_F(EditorShellTest, WindowMenuTogglesHistory) {

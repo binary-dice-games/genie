@@ -195,6 +195,23 @@ add_custom_command(
   COMMENT "Embedding the genie script module"
   VERBATIM)
 
+# Performance monitor (spec/38_performance_panel): frame/system timings,
+# statistics and advice. No dependency on other engine code; bison for the
+# Perfetto markers.
+add_library(genie_perf STATIC
+  perf/perf_ids.hpp
+  perf/perf_monitor.hpp
+  perf/perf_monitor.cpp
+  perf/perf_stats.hpp
+  perf/perf_stats.cpp
+  perf/perf_advisor.hpp
+  perf/perf_advisor.cpp
+  perf/process_memory.hpp
+  perf/process_memory.cpp
+)
+target_include_directories(genie_perf PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison)
+target_link_libraries(genie_perf PUBLIC bison)
+
 add_library(genie_core STATIC
   ${genie_module_inc}
   config/config.hpp
@@ -223,6 +240,7 @@ add_library(genie_core STATIC
   server/prefab_manager.cpp
   server/package_manager.hpp
   server/package_manager.cpp
+  server/performance_manager.cpp
   server/project.hpp
   server/project.cpp
   assets/asset.hpp
@@ -352,8 +370,10 @@ add_library(genie_core STATIC
   editor/nav_mesh_editor_window.hpp
   editor/nav_mesh_editor_window.cpp
   editor/log_window.hpp
+  editor/performance_window.hpp
   editor/history_window.cpp
   editor/log_window.cpp
+  editor/performance_window.cpp
   editor/tile_palette_window.hpp
   editor/tile_palette_window.cpp
   editor/tileset_editor_window.hpp
@@ -456,7 +476,7 @@ target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR})
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
-target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm)
+target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf)
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture
@@ -735,6 +755,7 @@ add_library(genie_mcp STATIC
   mcp/tools_sketch.cpp
   mcp/tools_postfx.cpp
   mcp/tools_packages.cpp
+  mcp/tools_perf.cpp
   mcp/tools_metadata.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp

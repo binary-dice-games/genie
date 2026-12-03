@@ -3,6 +3,8 @@
 /// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's
 ///        "Deferred pipeline" section).
 #include "src/math/bone_ik.hpp"
+#include "src/perf/perf_monitor.hpp"
+#include "src/perf/process_memory.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/config/config.hpp"
@@ -3237,7 +3239,55 @@ void record_aux_quad(size_t run_count, const geometry_vertex (&verts)[4]) {
   }
 }
 
+// ── Performance counters (spec/38_performance_panel/DESIGN.md section 3) ──
+
+/// What the geometry walk gathers while the performance monitor collects.
+struct draw_stats {
+  size_t quads = 0;
+  double overdraw = 0.0; ///< summed quad area / view area
+  std::unordered_set<uint64_t> textures;
+};
+
+/// Set by render_viewport_deferred() while it walks a measured frame.
+draw_stats* g_stats = nullptr;
+
+/// @brief The part of the view (clip space, area 4) a quad covers.
+double view_coverage(const geometry_vertex (&v)[4]) {
+  double area = 0.0;
+  float min_x = v[0].x, max_x = v[0].x, min_y = v[0].y, max_y = v[0].y;
+  for (int i = 0; i < 4; ++i) {
+    const geometry_vertex& a = v[i];
+    const geometry_vertex& b = v[(i + 1) % 4];
+    area += static_cast<double>(a.x) * b.y - static_cast<double>(b.x) * a.y;
+    min_x = std::min(min_x, a.x);
+    max_x = std::max(max_x, a.x);
+    min_y = std::min(min_y, a.y);
+    max_y = std::max(max_y, a.y);
+  }
+  const double w = max_x - min_x, h = max_y - min_y;
+  if (w <= 0.0 || h <= 0.0)
+    return 0.0;
+  // Only the visible share of the quad's bounding box counts.
+  const double in_w = std::max(0.0f, std::min(max_x, 1.0f) - std::max(min_x, -1.0f));
+  const double in_h = std::max(0.0f, std::min(max_y, 1.0f) - std::max(min_y, -1.0f));
+  return std::abs(area) * 0.5 / 4.0 * (in_w * in_h) / (w * h);
+}
+
 void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key key, const geometry_vertex (&verts)[4]) {
+  if (g_stats) {
+    ++g_stats->quads;
+    g_stats->overdraw += view_coverage(verts);
+    for (ImTextureID tex : key.textures)
+      g_stats->textures.insert((uint64_t)tex);
+    // Why this quad cannot join the run before it.
+    if (!runs.empty() && !(runs.back().key == key)) {
+      const geometry_batch_key& last = runs.back().key;
+      perf::count(last.pipeline != key.pipeline ? perf::counter_id::breaks_shader
+              : last.textures != key.textures   ? perf::counter_id::breaks_texture
+                                                : perf::counter_id::breaks_params,
+          1);
+    }
+  }
   if (runs.empty() || !(runs.back().key == key) || runs.back().vertices.size() + 4 > kMaxQuadsPerBatch * 4) {
     runs.emplace_back();
     runs.back().key = std::move(key);
@@ -3841,6 +3891,45 @@ void sync_scene_image_pivots(const context& gs) {
 
 } // namespace
 
+namespace {
+
+/// The counters owned by the managers rather than by drawing.
+void publish_session_counters(const context& gs, scene* active) {
+  perf::monitor& m = perf::monitor::instance();
+  if (!m.enabled() || !m.in_frame())
+    return;
+  using perf::counter_id;
+  if (gs.asset_manager)
+    m.set(counter_id::assets_loading, static_cast<double>(gs.asset_manager->loading_count()));
+  if (gs.coroutine_manager)
+    m.set(counter_id::coroutines, static_cast<double>(gs.coroutine_manager->running_count()));
+  if (gs.script_manager && gs.script_manager->runtime())
+    m.set(counter_id::script_instances, static_cast<double>(gs.script_manager->runtime()->instance_count()));
+  if (gs.audio_manager)
+    m.set(counter_id::sounds_playing, static_cast<double>(gs.audio_manager->debug_live_source_count()));
+#ifdef GENIE_VIDEO_ENABLED
+  if (gs.video_manager)
+    m.set(counter_id::videos_playing, static_cast<double>(gs.video_manager->debug_live_track_count()));
+#endif
+  if (gs.particle_manager)
+    m.set(counter_id::particles_live, static_cast<double>(gs.particle_manager->live_particle_total()));
+  if (active && gs.physics_manager) {
+    m.set(counter_id::physics_bodies, static_cast<double>(gs.physics_manager->debug_live_body_count(*active)));
+    m.set(counter_id::physics_triggers, static_cast<double>(gs.physics_manager->debug_live_trigger_count(*active)));
+    m.set(counter_id::physics_contacts, static_cast<double>(gs.physics_manager->live_contact_count(*active)));
+    m.set(counter_id::physics_substeps, gs.physics_manager->last_step_count(*active));
+  }
+  if (active) {
+    double emitters = 0;
+    active->for_each_component<particle_emitter_component>(
+        "ParticleEmitterComponent"_key, [&](layer&, object&, particle_emitter_component&) { ++emitters; });
+    m.set(counter_id::emitters, emitters);
+  }
+  m.set(counter_id::process_memory_bytes, static_cast<double>(perf::process_memory_bytes()));
+}
+
+} // namespace
+
 void update_session(wish::imgui_renderer& r, const wish::context& s) {
   const auto& gs = static_cast<const context&>(s);
   auto& mgs = const_cast<context&>(gs); // only the atomics below are written
@@ -3865,11 +3954,20 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // for a switch, applied just below (spec/35_async_loading section 5).
   if (gs.scene_loader) {
     const float budget = genie::config::get_as<float>("loading.budget_ms", 4.0f);
+    GENIE_PERF_SCOPE(loading);
     if (gs.scene_loader->pump(dynamic_cast<deferred_capable_renderer*>(&r), budget))
       gs.dirty.store(std::max(gs.dirty.load(std::memory_order_relaxed), 2), std::memory_order_release);
   }
   // Only the active scene is simulated (spec/35_async_loading section 4).
+  const scene_ptr previous = gs.ticked_scene.lock();
+  const bool had_scene = gs.has_ticked_scene;
   const scene_ptr active = mgs.begin_scene_frame();
+  // A scene change, Play and Stop start the performance history over
+  // (spec/38_performance_panel section 6).
+  const bool stopped_now = gs.simulation_now() == context::simulation_state::stopped;
+  if ((had_scene && previous != active) || (mgs.perf_was_stopped && *mgs.perf_was_stopped != stopped_now))
+    perf::monitor::instance().clear();
+  mgs.perf_was_stopped = stopped_now;
   if (mgs.simulation_clock_reset.exchange(false, std::memory_order_acq_rel))
     preroll = 0.0f;
   bool simulate = gs.simulation_now() == context::simulation_state::running;
@@ -3885,6 +3983,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     simulate = true;
     preroll = kStepSeconds;
   }
+  perf::monitor::instance().set_running(simulate);
   if (preroll >= 0.0f) {
     if (gs.physics_manager)
       gs.physics_manager->reset_clock(preroll);
@@ -3910,15 +4009,22 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.animation_session->refresh(const_cast<context&>(gs));
     if (gs.property_animation_manager && gs.simulation_now() == context::simulation_state::stopped)
       gs.property_animation_manager->release_scene_state();
-    if (active && gs.audio_manager)
+    if (active && gs.audio_manager) {
+      GENIE_PERF_SCOPE(audio);
       gs.audio_manager->tick(*active);
+    }
     // Animated meshes only draw once the animation manager has picked a frame:
     // a zero-time step shows each one's current frame without advancing it.
-    if (active && gs.animation_manager)
+    if (active && gs.animation_manager) {
+      GENIE_PERF_SCOPE(sprite_animation);
       gs.animation_manager->debug_step(*active, 0.0f);
+    }
     sync_scene_image_pivots(gs);
-    if (gs.thumbnails)
+    if (gs.thumbnails) {
+      GENIE_PERF_SCOPE(thumbnails);
       gs.thumbnails->pump(r, mgs); // the editor is in edit mode while browsing assets
+    }
+    publish_session_counters(gs, active.get());
     return;
   }
 
@@ -3928,8 +4034,10 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // before physics steps this same frame. Ticked exactly once per frame
   // here, unlike every scene-scoped manager below -- there is only ever one
   // input_manager per session, not one per scene.
-  if (gs.input_manager)
+  if (gs.input_manager) {
+    GENIE_PERF_SCOPE(input);
     gs.input_manager->tick();
+  }
 
   // Coroutines (spec/15_coroutines/DESIGN.md): ticked after input so a
   // coroutine reacting to this frame's resolved input
@@ -3941,11 +4049,15 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // on_tick sees this frame's actions, before coroutines (which also resume
   // script generators) and physics so whatever a script sets is simulated
   // this frame.
-  if (gs.script_manager)
+  if (gs.script_manager) {
+    GENIE_PERF_SCOPE(scripts);
     gs.script_manager->tick();
+  }
 
-  if (gs.coroutine_manager)
+  if (gs.coroutine_manager) {
+    GENIE_PERF_SCOPE(coroutines);
     gs.coroutine_manager->tick();
+  }
 
   if (!gs.scene_manager)
     return;
@@ -3966,20 +4078,26 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     // Property animation (spec/37_animation_system section 6): after scripts
     // and coroutines so a play() this frame shows this frame, before the
     // sprite animation (which it may switch), particles and physics.
-    if (gs.property_animation_manager)
+    if (gs.property_animation_manager) {
+      GENIE_PERF_SCOPE(property_animation);
       gs.property_animation_manager->tick(sc);
+    }
 
     // Animation (spec/14_animation/DESIGN.md's "`animation_manager`" section):
     // ticked before physics/audio below -- an animated sprite's current
     // frame must already be current by the time render_viewport_deferred()
     // draws it later this frame.
-    if (gs.animation_manager)
+    if (gs.animation_manager) {
+      GENIE_PERF_SCOPE(sprite_animation);
       gs.animation_manager->tick(sc);
+    }
 
     // Particles (spec/19_particles/DESIGN.md): same reasoning as animation
     // above.
-    if (gs.particle_manager)
+    if (gs.particle_manager) {
+      GENIE_PERF_SCOPE(particles);
       gs.particle_manager->tick(sc);
+    }
 
 #ifdef GENIE_VIDEO_ENABLED
     // Video (spec/16_video/DESIGN.md's "`video_asset` + `video_component`"
@@ -3989,6 +4107,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     // means take_orphaned_gpu_textures() below has nothing to hand off to;
     // tick() itself still runs regardless.
     if (gs.video_manager) {
+      GENIE_PERF_SCOPE(video);
       gs.video_manager->tick(sc);
       if (video_gpu) {
         for (void* handle : gs.video_manager->take_orphaned_gpu_textures())
@@ -4001,33 +4120,44 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     // stepped before audio so a body that moved this frame is already at its
     // post-step position by the time audio reads world_transform() for
     // spatialization.
-    if (gs.physics_manager)
+    if (gs.physics_manager) {
+      GENIE_PERF_SCOPE(physics);
       gs.physics_manager->tick(sc);
+    }
 
     // Nav mesh dynamic obstacles (spec/17_navigation/DESIGN.md): ticked right
     // after physics so a physics-driven door/enemy has already moved this frame
     // before nav_manager evaluates which cells it currently blocks. Only syncs
     // the dynamic-obstacle overlay onto whatever grid bake() last produced --
     // never bakes/rebakes on its own.
-    if (gs.nav_manager)
+    if (gs.nav_manager) {
+      GENIE_PERF_SCOPE(navigation);
       gs.nav_manager->tick(sc);
+    }
 
     // Audio (spec/10_audio/DESIGN.md's "`audio_manager`" section).
-    if (gs.audio_manager)
+    if (gs.audio_manager) {
+      GENIE_PERF_SCOPE(audio);
       gs.audio_manager->tick(sc);
+    }
   }
 
   // Scripts' late phase: on_late_tick, genie.send messages, script-published
   // channels, deferred destroy/load (spec/23_scripting/DESIGN.md section 8.2).
-  if (gs.script_manager)
+  if (gs.script_manager) {
+    GENIE_PERF_SCOPE(scripts);
     gs.script_manager->late_tick();
+  }
 
   sync_scene_image_pivots(gs);
 
   // Asset-panel thumbnails: one offscreen render step per frame, after every
   // manager has ticked (spec/13_asset_toolchains/DESIGN.md "Thumbnails").
-  if (gs.thumbnails)
+  if (gs.thumbnails) {
+    GENIE_PERF_SCOPE(thumbnails);
     gs.thumbnails->pump(r, mgs);
+  }
+  publish_session_counters(gs, active.get());
 }
 
 std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) {
@@ -4257,6 +4387,40 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // The viewport's base view (reference plane); each layer draws with its
   // own layer_view() of it (spec/25_camera_parallax/DESIGN.md section 5).
   const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(rw), float(rh)}, {}};
+
+  // Performance monitor (spec/38_performance_panel): offscreen thumbnail
+  // renders are not part of the scene's numbers.
+  perf::monitor& monitor = perf::monitor::instance();
+  const bool measured = !g_offscreen && monitor.enabled() && monitor.in_frame();
+  struct view_guard {
+    bool active;
+    ~view_guard() {
+      if (active) {
+        g_stats = nullptr;
+        perf::monitor::instance().end_view();
+      }
+    }
+  } view_scope{measured};
+  draw_stats stats;
+  if (measured) {
+    monitor.begin_view(game_view ? perf::kGameViewKey : perf::kSceneViewKey);
+    g_stats = &stats;
+  }
+  std::optional<perf::scope> stage;
+  auto enter = [&](perf::system_id id) {
+    stage.reset();
+    if (!g_offscreen)
+      stage.emplace(id);
+  };
+  auto count = [&](perf::counter_id id, double value) {
+    if (measured)
+      monitor.add(id, value);
+  };
+  auto count_pass = [&](double draws) {
+    count(perf::counter_id::render_passes, 1);
+    count(perf::counter_id::draw_calls, draws);
+  };
+  enter(perf::system_id::geometry_build);
   // The same view at the Viewport's on-screen size (overlays, picking).
   const view_2d display_view{
       {camera_x, camera_y}, camera_zoom * float(height) / float(rh), {float(width), float(height)}, {}};
@@ -4309,7 +4473,21 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // (spec/25_camera_parallax/DESIGN.md section 6.6).
   sc->for_each_component<light_component>("LightComponent"_key, [&](layer& light_layer, object& obj,
                                                                      light_component& light) {
-    if (uniforms.light_count >= kMaxLights || !visible_in_tree(obj))
+    if (!visible_in_tree(obj))
+      return;
+    if (measured) {
+      count(perf::counter_id::lights_total, 1);
+      // A Point light is in view when its range circle reaches the view.
+      const vec2 at = light_layer.layer_to_view(light.placement(obj.world_transform()).floor, base_view.camera);
+      const float reach = light.range() * light_layer.parallax_scale();
+      const rect seen = base_view.visible_rect();
+      const auto type = light.light_type().id;
+      if (type == "Directional"_key.id || type == "Ambient"_key.id ||
+          (at.x + reach >= seen.min.x && at.x - reach <= seen.max.x && at.y + reach >= seen.min.y &&
+              at.y - reach <= seen.max.y))
+        count(perf::counter_id::lights_in_view, 1);
+    }
+    if (uniforms.light_count >= kMaxLights)
       return;
 
     transform2d world = obj.world_transform();
@@ -4411,6 +4589,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
   }
   const bool shadows_active = !shadow_lights.empty();
+  count(perf::counter_id::shadow_lights, static_cast<double>(shadow_lights.size()));
+  count(perf::counter_id::shadow_lights_dropped,
+      static_cast<double>(shadow_candidates.size() - shadow_lights.size()));
   // Offscreen thumbnails: a scene with no lights would render black, so give it
   // a white ambient light.
   if (g_offscreen && uniforms.light_count == 0) {
@@ -4535,9 +4716,19 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   for (const shadow_light& l : shadow_lights)
     shadow_reach = std::max(shadow_reach, l.desc.max_length);
 
-  sc->for_each_layer_ordered([&](key_t, layer& lyr) {
-    if (!lyr.visible() || !am)
+  std::vector<perf::layer_stats> layer_counts;
+  auto layer_label = [](key_t key) {
+    return bison::lookup_registered_key_name(key.id).value_or(std::to_string(key.id));
+  };
+  sc->for_each_layer_ordered([&](key_t layer_name, layer& lyr) {
+    if (!lyr.visible() || !am) {
+      if (measured) {
+        const size_t total = lyr.object_count();
+        count(perf::counter_id::objects_total, static_cast<double>(total));
+        layer_counts.push_back({layer_label(layer_name), static_cast<int32_t>(total), 0});
+      }
       return;
+    }
     const bool overlay_layer = split_overlay && lyr.after_post_processing();
     std::vector<geometry_run>& runs = overlay_layer ? overlay_runs : main_runs;
     // Overlay layers are not in the aux targets (DESIGN 3.9).
@@ -4556,6 +4747,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     shadow_layer* shadow_rec = nullptr;
     // Layers drawn after post-processing are outside the shadow mask.
     if (shadows_active && !overlay_layer) {
+      std::optional<perf::scope> casters_scope;
+      if (!g_offscreen)
+        casters_scope.emplace(perf::system_id::shadows);
       shadow_layers.emplace_back();
       shadow_rec = &shadow_layers.back();
       shadow_rec->view = lv;
@@ -4592,6 +4786,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     // overlap; emitters join as kEmitterCell cells so their particles are
     // drawn (and lit) as geometry at their object's place
     // (spec/28_unified_deferred_rendering/DESIGN.md section 3.6).
+    std::optional<perf::scope> cull_scope;
+    if (!g_offscreen)
+      cull_scope.emplace(perf::system_id::cull_sort);
     sync_tilemap_geometry(lyr, *am);
     std::vector<mesh_cell_ref> cells = lyr.query(lv.visible_rect());
     tilemap_visibility tile_vis;
@@ -4600,6 +4797,25 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       add_emitter_cells(lyr, cells);
     add_text_cells(lyr, lv.visible_rect(), cells);
     sort_cells(lyr, cells);
+    cull_scope.reset();
+    if (measured) {
+      std::unordered_set<const object*> seen;
+      for (const mesh_cell_ref& c : cells)
+        seen.insert(c.obj);
+      // Drawable: objects the culling index holds, plus those whose geometry
+      // is built per frame.
+      size_t drawable = lyr.mesh_object_count();
+      for (const char* kind : {"TextComponent", "ParticleEmitterComponent", "TilemapComponent"})
+        lyr.for_each_component<component>(bison::key_t{kind}, [&](object&, component&) { ++drawable; });
+      const size_t total = lyr.object_count();
+      drawable = std::min(std::max(drawable, seen.size()), total);
+      count(perf::counter_id::objects_total, static_cast<double>(total));
+      count(perf::counter_id::objects_drawable, static_cast<double>(drawable));
+      count(perf::counter_id::objects_visible, static_cast<double>(seen.size()));
+      count(perf::counter_id::cells_drawn, static_cast<double>(cells.size()));
+      layer_counts.push_back(
+          {layer_label(layer_name), static_cast<int32_t>(total), static_cast<int32_t>(seen.size())});
+    }
     const double tile_time = current_time_seconds();
     for (const mesh_cell_ref& cell : cells) {
       object* obj = cell.obj;
@@ -4626,20 +4842,27 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           auto tiles = cell.cell_index == kTilemapCell
               ? visible_tiles(*map, tile_vis[obj], lv.visible_rect(), tile_time)
               : tile_at(*map, {cell.tile_x, cell.tile_y}, tile_time);
+          count(perf::counter_id::tiles_drawn, static_cast<double>(tiles.size()));
           append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs);
         }
         continue;
       }
       if (cell.cell_index == kTextCell) {
-        if (auto* text = dynamic_cast<text_component*>(obj->find_component("TextComponent"_key)))
+        if (auto* text = dynamic_cast<text_component*>(obj->find_component("TextComponent"_key))) {
+          const size_t before = stats.quads;
           append_text_quads(*gpu, s, *am, *obj, *text, lv, runs);
+          count(perf::counter_id::text_glyphs, static_cast<double>(stats.quads - before));
+        }
         continue;
       }
       if (cell.cell_index == kEmitterCell) {
         if (auto* emitter = dynamic_cast<particle_emitter_component*>(
-                obj->find_component("ParticleEmitterComponent"_key)))
+                obj->find_component("ParticleEmitterComponent"_key))) {
+          const size_t before = stats.quads;
           append_emitter_particle_quads(
               r, *obj, *emitter, *am, s, *gs.particle_manager, lv, default_geom_pipeline, flat_normal, runs);
+          count(perf::counter_id::particles_drawn, static_cast<double>(stats.quads - before));
+        }
         continue;
       }
       auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
@@ -4740,6 +4963,22 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
   });
 
+  if (measured) {
+    monitor.set_layers(std::move(layer_counts));
+    count(perf::counter_id::overdraw, stats.overdraw);
+    count(perf::counter_id::textures_bound, static_cast<double>(stats.textures.size()));
+    for (const std::vector<geometry_run>* list : {&runs, &overlay_runs}) {
+      for (const geometry_run& run : *list) {
+        count(perf::counter_id::vertices, static_cast<double>(run.vertices.size()));
+        count(perf::counter_id::triangles, static_cast<double>(run.indices.size() / 3));
+      }
+    }
+    for (const shadow_layer& layer_record : shadow_layers)
+      count(perf::counter_id::shadow_casters, static_cast<double>(layer_record.casters.size()));
+  }
+  enter(perf::system_id::geometry_pass);
+  count_pass(static_cast<double>(runs.size()));
+
   // One draw_gpu() call per run, in order -- see append_geometry_quad().
   for (const geometry_run& run : runs) {
     gpu->draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
@@ -4759,6 +4998,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     gpu_pass_desc aux_desc{rw, rh, /*color_count=*/2};
     aux_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetAux);
     aux_targets = gpu->begin_gpu_pass(aux_desc);
+    size_t aux_draws = 0;
     gpu_pipeline_id aux_pipeline = gpu->create_gpu_pipeline(aux_pipeline_desc());
     for (size_t ri = 0; ri < runs.size() && ri < aux.runs.size(); ++ri) {
       const std::vector<aux_vertex>& verts = aux.runs[ri];
@@ -4766,7 +5006,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         continue;
       gpu->draw_gpu(aux_pipeline, verts.data(), static_cast<int>(verts.size()), runs[ri].indices.data(),
           static_cast<int>(runs[ri].indices.size()), {runs[ri].key.textures[0]});
+      ++aux_draws;
     }
+    count_pass(static_cast<double>(aux_draws));
     gpu->end_gpu_pass();
   }
 
@@ -4782,12 +5024,19 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     sp.zoom = camera_zoom;
     sp.quality = shadow_quality_setting;
     sp.max_casters = genie::config::get_as<int32_t>("render.shadow_max_casters", 256);
+    enter(perf::system_id::shadows);
     shadow_pass_result shadow_result = render_shadow_pass(*gpu, shadow_layers, shadow_lights, sp);
+    count(perf::counter_id::render_passes, shadow_result.passes);
+    // Stamps, erases and one draw per blur pass.
+    count(perf::counter_id::draw_calls,
+        shadow_result.stamps + shadow_result.erases + std::max(shadow_result.passes - 1, 0));
     if (shadow_result.rendered)
       shadow_mask_tex = shadow_result.mask;
   }
 
 
+  enter(perf::system_id::lighting);
+  count_pass(1);
   const gpu_target_format lit_format = post_plan.runs ? post_plan.scene_format : gpu_target_format::RGBA8;
   const int lit_count = post_plan.runs && post_plan.needs_light ? 2 : 1;
   gpu_pass_desc lit_desc{rw, rh, lit_count, lit_format};
@@ -4839,6 +5088,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             gpu->create_solid_texture(0, 0, 0, 0), gpu->gpu_target_texture(overlay_gbuffer, 2)},
         &uniforms, sizeof(uniforms));
     gpu->end_gpu_pass();
+    count_pass(static_cast<double>(overlay_runs.size()));
+    count_pass(1);
     overlay_lit = gpu->gpu_target_texture(overlay_lit_group, 0);
   }
 
@@ -4846,6 +5097,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   gpu_target_group final_group = lit_targets;
   ImTextureID post_tex{};
   if (post_plan.runs) {
+    enter(perf::system_id::post);
     post_frame_inputs in;
     in.overlay_lit = overlay_lit;
     in.lit = gpu->gpu_target_texture(lit_targets, 0);
@@ -4898,6 +5150,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     post_frame_result post = run_post_chain(*gpu, post_state_key, post_generation, post_plan, in, resolve_post_texture);
     release_idle_post_states(*gpu, in.frame_index);
     final_group = post.group;
+    count(perf::counter_id::post_passes, post.passes_run);
+    count(perf::counter_id::render_passes, post.passes_run);
+    count(perf::counter_id::draw_calls, post.passes_run);
     post_tex = post.texture;
     if (gs.event_manager)
       gs.event_manager->dispatch({"post_processed"_key});
@@ -4917,6 +5172,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // buffer" is the lighting pass itself in its normal-decoding mode
   // (gpu_lighting_uniforms::debug_view), since the normal target is packed
   // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
+  enter(perf::system_id::overlays);
   ImTextureID composite_tex = gpu->gpu_target_texture(lit_targets, 0);
   if (debug_view == viewport_debug_view::color_buffer)
     composite_tex = gpu->gpu_target_texture(gbuffer, 0);

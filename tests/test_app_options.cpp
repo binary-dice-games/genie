@@ -110,6 +110,11 @@ TEST(AppOptionsTest, RendererWebDeferredIsRejected) {
   EXPECT_NE(message.find("sdl3_gpu or sdl3_gl"), std::string::npos) << message;
 }
 
+TEST(AppOptionsTest, PerfDefaultsOff) {
+  EXPECT_FALSE(app::parse_app_options({}).perf);
+  EXPECT_TRUE(app::parse_app_options(cli({{"perf", "true"}, {"mode", "game"}})).perf);
+}
+
 TEST(AppOptionsTest, ScreenshotNeedsExitAfterFrames) {
   EXPECT_EQ(parse_error(cli({{"screenshot", "out.png"}})).first, app::kExitBadOption);
   auto o = app::parse_app_options(cli({{"screenshot", "out.png"}, {"exit_after_frames", "30"}}));

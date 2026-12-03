@@ -151,6 +151,7 @@ struct world_state {
   std::unordered_map<key_t, tracked_tilemap, key_t, key_t> tilemaps;
   std::size_t tilemap_chunk_builds = 0;
   float accumulator = 0.0f;
+  int32_t last_steps = 0; ///< fixed steps the last step_scene() ran
   std::chrono::steady_clock::time_point last_tick;
   bool has_last_tick = false;
   uint64_t clock_generation = 0; ///< last physics_manager::reset_clock() applied
@@ -763,6 +764,7 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
     state.accumulator -= kFixedTimeStep;
     ++steps;
   }
+  state.last_steps = steps;
 }
 
 void physics_manager::reset_clock(float preroll_seconds) {
@@ -811,6 +813,18 @@ std::size_t physics_manager::debug_live_body_count(scene& sc) const {
 std::size_t physics_manager::debug_live_trigger_count(scene& sc) const {
   auto it = impl_->worlds.find(scene_key(sc));
   return it == impl_->worlds.end() ? 0 : it->second.triggers.size();
+}
+
+std::size_t physics_manager::live_contact_count(scene& sc) const {
+  auto it = impl_->worlds.find(scene_key(sc));
+  return it == impl_->worlds.end()
+      ? 0
+      : static_cast<std::size_t>(b2World_GetCounters(it->second.world).contactCount);
+}
+
+int32_t physics_manager::last_step_count(scene& sc) const {
+  auto it = impl_->worlds.find(scene_key(sc));
+  return it == impl_->worlds.end() ? 0 : it->second.last_steps;
 }
 
 std::size_t physics_manager::debug_tilemap_shape_count(scene& sc, key_t object_id) const {

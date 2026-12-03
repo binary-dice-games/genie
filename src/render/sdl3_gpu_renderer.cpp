@@ -22,8 +22,10 @@
 
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/png_encode.hpp"
+#include "src/render/perf_backend.hpp"
 
 #include <imgui_impl_sdl3.h>
+#include <implot.h>
 #include <imgui_impl_sdlgpu3.h>
 
 #include <stb_image.h>
@@ -174,6 +176,8 @@ void sdl3_gpu_renderer::setup() {
   linear_repeat_sampler_ = SDL_CreateGPUSampler(device_, &sampler_info);
 
   ImGui::CreateContext();
+  ImPlot::CreateContext(); // for Plot widgets (the performance panel)
+  ImPlot::CreateContext(); // for Plot widgets (the performance panel)
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
   // Docking (wish's DockSpaceViewport/DockSpace elements, already registered
@@ -269,6 +273,8 @@ void sdl3_gpu_renderer::teardown() {
   if (ImGui::GetCurrentContext()) {
     ImGui_ImplSDLGPU3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
+    ImPlot::DestroyContext();
+    ImPlot::DestroyContext();
     ImGui::DestroyContext();
   }
 
@@ -300,6 +306,7 @@ bool sdl3_gpu_renderer::poll_events() {
 }
 
 void sdl3_gpu_renderer::begin_frame() {
+  perf::monitor::instance().begin_frame();
 #ifdef WISH_AUTOMATION_ENABLED
   // hit_test_map_ is cleared here (not in end_frame()) so a query answers
   // against a complete frame -- mirrors wish::sdl3_renderer::begin_frame().
@@ -340,16 +347,34 @@ void sdl3_gpu_renderer::render_server_frame(const std::vector<bdg::wish::sync_co
     bdg::wish::context_wlock lock{*sc};
     update_session(*this, *lock);
   }
+  // Everything drawn from here to end_frame() is UI, minus what the
+  // Viewports time themselves.
+  perf_ui_.emplace(perf::system_id::ui_widgets);
+}
+
+void sdl3_gpu_renderer::render_session(const bdg::wish::ui_element& root, const bdg::wish::context& s) {
+  std::optional<perf::scope> panel;
+  if (is_perf_panel(root))
+    panel.emplace(perf::system_id::perf_panel);
+  bdg::wish::imgui_renderer::render_session(root, s);
 }
 
 void sdl3_gpu_renderer::end_frame() {
   count_presented_frame();
+  perf_ui_.reset();
+  perf_frame_closer perf_closer;
+  std::optional<perf::scope> perf_submit;
+  perf_submit.emplace(perf::system_id::ui_submit);
   ImGui::Render();
   ImDrawData* draw_data = ImGui::GetDrawData();
+  report_backend_counters(
+      draw_data, resident_textures_, resident_texture_bytes_, target_groups_, persistent_groups_);
 
   Uint32 sw = 0, sh = 0;
   SDL_GPUTexture* swapchain_tex = nullptr;
+  perf::monitor::instance().begin_present();
   bool acquired = SDL_WaitAndAcquireGPUSwapchainTexture(cmd_, window_, &swapchain_tex, &sw, &sh);
+  perf::monitor::instance().end_present();
   if (acquired && swapchain_tex && cmd_) {
     ImGui_ImplSDLGPU3_PrepareDrawData(draw_data, cmd_);
 
@@ -419,9 +444,11 @@ void sdl3_gpu_renderer::end_frame() {
 #endif
   }
 
+  perf::monitor::instance().begin_present();
   if (cmd_)
     SDL_SubmitGPUCommandBuffer(cmd_);
   cmd_ = nullptr;
+  perf::monitor::instance().end_present();
 }
 
 ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const std::filesystem::path&,
@@ -455,6 +482,8 @@ ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const
 
   ImTextureID id = reinterpret_cast<ImTextureID>(tex);
   texture_cache_[src] = id;
+  ++resident_textures_;
+  resident_texture_bytes_ += static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 4u;
   return id;
 }
 
@@ -542,6 +571,8 @@ void sdl3_gpu_renderer::upload_texture_rows(
 
   if (first_row + rows >= height) {
     texture_cache_[src] = reinterpret_cast<ImTextureID>(it->second);
+    ++resident_textures_;
+    resident_texture_bytes_ += static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4u;
     partial_textures_.erase(it);
   }
 }

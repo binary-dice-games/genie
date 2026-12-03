@@ -102,6 +102,17 @@ TEST_F(McpTest, InitializeAndListTools) {
     EXPECT_TRUE(names.count(n)) << n;
 }
 
+TEST_F(McpTest, PerformanceStatsStartCollectionWithoutAnUndoEntry) {
+  const size_t depth = undo_depth();
+  const json first = ok("get_performance_stats");
+  EXPECT_TRUE(first["collecting"].get<bool>());
+  EXPECT_TRUE(first.contains("note"));
+  EXPECT_TRUE(first["systems"].contains("physics"));
+  EXPECT_TRUE(first["counters"].contains("draw_calls"));
+  EXPECT_EQ(undo_depth(), depth);
+  fail("get_performance_stats", {{"window", 0}});
+}
+
 TEST_F(McpTest, ProtocolErrors) {
   EXPECT_EQ(json::parse(svc_->handle("{not json"))["error"]["code"], -32700);
   EXPECT_EQ(json::parse(svc_->handle(R"({"jsonrpc":"2.0","id":1,"method":"nope"})"))["error"]["code"], -32601);

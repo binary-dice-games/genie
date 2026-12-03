@@ -195,6 +195,17 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        rebuilds the index first (see `rebuild_quad_tree()`).
   std::vector<mesh_cell_ref> query(const rect& world_rect);
 
+  /// @brief Number of objects in this layer's subtree, maintained with the
+  ///        component index (no walk while the structure is unchanged).
+  std::size_t object_count() {
+    rebuild_component_index();
+    return object_count_;
+  }
+
+  /// @brief Number of objects with mesh cells in the culling index, as of
+  ///        the last `query()`.
+  std::size_t mesh_object_count() const { return object_entries_.size(); }
+
   /// @brief Visits every object in this layer's subtree (all root objects
   ///        under `"objects"`, recursively through `"children"`),
   ///        regardless of whether it carries a `mesh_component`. Used by
@@ -292,6 +303,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   // coarser-grained event than the per-frame position edits the quad tree's
   // dirty-object set is tuned for.
   std::unordered_map<bison::key_t, std::vector<component_entry>, bison::key_t, bison::key_t> component_index_;
+  size_t object_count_ = 0;
   bool component_index_built_ = false;
 };
 

@@ -346,6 +346,13 @@ std::size_t particle_manager::debug_live_particle_count(key_t emitter_object_id)
   return it == tracks_.end() ? 0 : it->second.particles.size();
 }
 
+std::size_t particle_manager::live_particle_total() const {
+  std::size_t total = 0;
+  for (const auto& [id, track] : tracks_)
+    total += track.particles.size();
+  return total;
+}
+
 void register_particle_manager() {
   auto proto = dynamic_ptr{"__GenieParticleManager"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Manager"));

@@ -70,6 +70,7 @@ struct app_options {
   bool rebake = true;             ///< `--rebake`; default: editor yes, game no.
   int32_t exit_after_frames = 0;  ///< `--exit_after_frames` (0 = never).
   std::string screenshot;         ///< `--screenshot` (needs exit_after_frames).
+  bool perf = false;              ///< `--perf`: the player starts with the compact performance overlay.
   bool list_scenes = false;       ///< `--list_scenes`.
   bool build = false;             ///< `--build`: build packages and exit.
   bool clean_build = false;       ///< `--clean_build`: with `--build`, no build cache.

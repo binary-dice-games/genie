@@ -10,9 +10,11 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/png_encode.hpp"
+#include "src/render/perf_backend.hpp"
 
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
+#include <implot.h>
 
 #include <stb_image.h>
 
@@ -223,6 +225,7 @@ void sdl3_gl_renderer::setup() {
   load_gl_functions();
 
   ImGui::CreateContext();
+  ImPlot::CreateContext(); // for Plot widgets (the performance panel)
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
   // See sdl3_gpu_renderer.cpp's identical setup lines for why both of these
@@ -246,6 +249,7 @@ void sdl3_gl_renderer::setup() {
 }
 
 void sdl3_gl_renderer::teardown() {
+  destroy_gpu_timer();
   for (auto& [key, group] : target_groups_)
     destroy_target_group(group);
   target_groups_.clear();
@@ -275,6 +279,8 @@ void sdl3_gl_renderer::teardown() {
       glDeleteTextures(1, &tex);
   }
   texture_cache_.clear();
+  resident_textures_ = 0;
+  resident_texture_bytes_ = 0;
   for (auto& [key, id] : solid_texture_cache_) {
     auto tex = static_cast<GLuint>(id);
     if (tex)
@@ -285,6 +291,7 @@ void sdl3_gl_renderer::teardown() {
   if (ImGui::GetCurrentContext()) {
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
+    ImPlot::DestroyContext();
     ImGui::DestroyContext();
   }
 
@@ -313,7 +320,92 @@ bool sdl3_gl_renderer::poll_events() {
   return activity || quit_.load(std::memory_order_acquire);
 }
 
+#if !defined(GENIE_GL_ES) && !defined(__EMSCRIPTEN__)
+namespace {
+
+struct timer_functions {
+  PFNGLGENQUERIESPROC gen = nullptr;
+  PFNGLDELETEQUERIESPROC destroy = nullptr;
+  PFNGLBEGINQUERYPROC begin = nullptr;
+  PFNGLENDQUERYPROC end = nullptr;
+  PFNGLGETQUERYOBJECTIVPROC get_int = nullptr;
+  PFNGLGETQUERYOBJECTUI64VPROC get_u64 = nullptr;
+  bool ok = false;
+};
+
+/// Loaded on first use, with the renderer's context current.
+const timer_functions& timers() {
+  static const timer_functions f = [] {
+    timer_functions t;
+    auto load = [](const char* name) { return SDL_GL_GetProcAddress(name); };
+    t.gen = reinterpret_cast<PFNGLGENQUERIESPROC>(load("glGenQueries"));
+    t.destroy = reinterpret_cast<PFNGLDELETEQUERIESPROC>(load("glDeleteQueries"));
+    t.begin = reinterpret_cast<PFNGLBEGINQUERYPROC>(load("glBeginQuery"));
+    t.end = reinterpret_cast<PFNGLENDQUERYPROC>(load("glEndQuery"));
+    t.get_int = reinterpret_cast<PFNGLGETQUERYOBJECTIVPROC>(load("glGetQueryObjectiv"));
+    t.get_u64 = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VPROC>(load("glGetQueryObjectui64v"));
+    t.ok = t.gen && t.destroy && t.begin && t.end && t.get_int && t.get_u64;
+    return t;
+  }();
+  return f;
+}
+
+} // namespace
+
+void sdl3_gl_renderer::begin_gpu_timer() {
+  perf::monitor& m = perf::monitor::instance();
+  if (!m.enabled() || !timers().ok)
+    return;
+  if (!timer_queries_[0])
+    timers().gen(kTimerQueries, timer_queries_);
+  for (int i = 0; i < kTimerQueries; ++i) {
+    GLint ready = 0;
+    if (timer_pending_[i])
+      timers().get_int(timer_queries_[i], GL_QUERY_RESULT_AVAILABLE, &ready);
+    if (ready) {
+      GLuint64 ns = 0;
+      timers().get_u64(timer_queries_[i], GL_QUERY_RESULT, &ns);
+      gpu_ms_ = static_cast<double>(ns) / 1.0e6;
+      timer_pending_[i] = false;
+    }
+  }
+  if (gpu_ms_ >= 0.0)
+    m.set(perf::counter_id::gpu_ms, gpu_ms_);
+  // A query the GPU has not finished is skipped rather than waited for.
+  if (!timer_pending_[timer_index_]) {
+    timers().begin(GL_TIME_ELAPSED, timer_queries_[timer_index_]);
+    timer_open_ = true;
+  }
+}
+
+void sdl3_gl_renderer::end_gpu_timer() {
+  if (!timer_open_)
+    return;
+  timers().end(GL_TIME_ELAPSED);
+  timer_open_ = false;
+  timer_pending_[timer_index_] = true;
+  timer_index_ = (timer_index_ + 1) % kTimerQueries;
+}
+
+void sdl3_gl_renderer::destroy_gpu_timer() {
+  if (timer_queries_[0])
+    timers().destroy(kTimerQueries, timer_queries_);
+  for (int i = 0; i < kTimerQueries; ++i) {
+    timer_queries_[i] = 0;
+    timer_pending_[i] = false;
+  }
+  timer_open_ = false;
+  gpu_ms_ = -1.0;
+}
+#else
+void sdl3_gl_renderer::begin_gpu_timer() {}
+void sdl3_gl_renderer::end_gpu_timer() {}
+void sdl3_gl_renderer::destroy_gpu_timer() {}
+#endif
+
 void sdl3_gl_renderer::begin_frame() {
+  perf::monitor::instance().begin_frame();
+  begin_gpu_timer();
 #ifdef WISH_AUTOMATION_ENABLED
   // hit_test_map_ is cleared here (not in end_frame()) so a query answers
   // against a complete frame -- mirrors wish::sdl3_renderer::begin_frame().
@@ -352,12 +444,28 @@ void sdl3_gl_renderer::render_server_frame(const std::vector<bdg::wish::sync_con
     bdg::wish::context_wlock lock{*sc};
     update_session(*this, *lock);
   }
+  // Everything drawn from here to end_frame() is UI, minus what the
+  // Viewports time themselves.
+  perf_ui_.emplace(perf::system_id::ui_widgets);
+}
+
+void sdl3_gl_renderer::render_session(const bdg::wish::ui_element& root, const bdg::wish::context& s) {
+  std::optional<perf::scope> panel;
+  if (is_perf_panel(root))
+    panel.emplace(perf::system_id::perf_panel);
+  bdg::wish::imgui_renderer::render_session(root, s);
 }
 
 void sdl3_gl_renderer::end_frame() {
   count_presented_frame();
+  perf_ui_.reset();
+  perf_frame_closer perf_closer;
+  std::optional<perf::scope> perf_submit;
+  perf_submit.emplace(perf::system_id::ui_submit);
   ImGui::Render();
   ImDrawData* draw_data = ImGui::GetDrawData();
+  report_backend_counters(
+      draw_data, resident_textures_, resident_texture_bytes_, target_groups_, persistent_groups_);
 
   gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
   int draw_w = 0, draw_h = 0;
@@ -387,7 +495,11 @@ void sdl3_gl_renderer::end_frame() {
   }
 #endif
 
+  perf_submit.reset();
+  end_gpu_timer();
+  perf::monitor::instance().begin_present();
   SDL_GL_SwapWindow(window_);
+  perf::monitor::instance().end_present();
 }
 
 GLuint sdl3_gl_renderer::create_rgba8_texture(uint32_t width, uint32_t height, const void* pixels) {
@@ -447,6 +559,8 @@ ImTextureID sdl3_gl_renderer::get_or_load_texture(const std::string& src, const 
 
   ImTextureID id = static_cast<ImTextureID>(tex);
   texture_cache_[src] = id;
+  ++resident_textures_;
+  resident_texture_bytes_ += static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 4u;
   return id;
 }
 
@@ -468,6 +582,8 @@ void sdl3_gl_renderer::upload_texture_rows(
   glBindTexture(GL_TEXTURE_2D, 0);
   if (first_row + rows >= height) {
     texture_cache_[src] = static_cast<ImTextureID>(it->second);
+    ++resident_textures_;
+    resident_texture_bytes_ += static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4u;
     partial_textures_.erase(it);
   }
 }

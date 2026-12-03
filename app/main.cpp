@@ -148,6 +148,18 @@ int build_packages(const genie::project& p, bool clean) {
   return result.state == genie::package_build_state::succeeded ? app::kExitOk : app::kExitError;
 }
 
+/// @brief Where captures go: `perf.trace_dir` under the project; a packaged
+///        project's directory is read-only content, so use the temp directory.
+void enable_trace_capture(genie::server& server, const genie::project& project) {
+  std::filesystem::path dir = genie::config::get_as<std::string>("perf.trace_dir", "profiles");
+  if (dir.is_relative()) {
+    std::error_code ec;
+    const auto base = project.packaged ? std::filesystem::temp_directory_path(ec) / "genie" : project.root;
+    dir = base / dir;
+  }
+  server.enable_trace_capture(std::move(dir));
+}
+
 void start_mcp(genie::server& server, const app::app_options& o) {
   if (o.mcp_port == 0)
     return;
@@ -244,7 +256,8 @@ prepared prepare(int argc, char** argv) {
 
 app::app_client_options client_options(const prepared& p) {
   return app::app_client_options{
-      p.scene, p.options.mode, p.project.input_maps, genie::config::get_as<std::string>("loading.scene", "")};
+      p.scene, p.options.mode, p.project.input_maps, genie::config::get_as<std::string>("loading.scene", ""),
+      p.options.perf};
 }
 
 #ifdef __EMSCRIPTEN__
@@ -349,6 +362,7 @@ int run(int argc, char** argv) {
   bison::rmi::transport::memory_server_transport transport;
   genie::server server{transport, std::move(rp.renderer)};
   server.set_project(p.project, GENIE_ASSET_PROCESSOR);
+  enable_trace_capture(server, p.project);
   server.set_quit_handler([gpu] { gpu->request_close(); });
   genie::register_genie_theme(); // the editor's dark theme (spec/21_editor_ux section 10)
   server.set_default_theme(genie::kGenieThemeName);

@@ -5,6 +5,8 @@
 #include "src/imgui/post_processing.hpp"
 
 #include "src/logging/genie_log.hpp"
+#include "src/perf/perf_monitor.hpp"
+#include "src/perf/perf_monitor.hpp"
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/post_builtin_shaders.hpp"
 #include "src/render/post_shader_prelude.hpp"
@@ -383,6 +385,8 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
     while (end < plan.passes.size() && !plan.passes[end].last_in_slot)
       ++end;
     const post::effect_definition& def = *first.definition;
+    perf::attributed_scope perf_scope(
+        perf::system_id::post, perf::attribution_kind::post_effect, def.display_name);
     std::vector<gpu_pipeline_id> pipelines;
     bool ok = true;
     for (size_t p = i; p <= end && ok; ++p) {
