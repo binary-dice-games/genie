@@ -254,6 +254,14 @@ prunes only cache entries whose `.meta` no longer exists, never the ones it
 skipped. `genie_core` links `genie_toolchains` for the in-process path (the
 atlas toolchain's stb objects are not pulled in).
 
+## `tileset_toolchain` (`tileset_toolchain.hpp/.cpp`)
+
+Generates a `.tileset` from its `.meta` and the image names of an atlas
+source directory: see
+[spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 5.6. Its
+sources live in a sibling folder, so a source path may use `..` as long as
+it stays inside the assets directory (`asset_processor` rejects any other).
+
 ## `texture_atlas_toolchain` (`texture_atlas_toolchain.hpp/.cpp`)
 
 Registered as `"texture_atlas"`, same `toolchain::process()` shape. Its one

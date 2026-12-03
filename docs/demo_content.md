@@ -25,9 +25,8 @@ video out: its bytes depend on the local ffmpeg build. After regenerating,
 
 Review sheets: `python3 tools/demo_content/contact_sheet.py <atlas> out.png`.
 
-Tilesets are written by a separate script, after baking (it reads which
-house slices the `tiles` atlas kept):
-`python3 tools/demo_content/tilesets.py`. The tilemap scenes are built by
+Tilesets are generated at build time from `assets/tilesets/*.meta` and the
+atlas image names ([tilemaps.md](tilemaps.md)). The tilemap scenes are built by
 `tools/demo_content/scenes/tilemap*.py` like the other scenes; their
 builder raises if a painted cell has no transition tile or a stamp ends
 up broken.
@@ -55,7 +54,7 @@ up broken.
   Transition tiles are `edge-<a>-<b>-NN` (`iso-`/`hex-` sets likewise),
   where bit *i* of `NN` marks corner *i* as `<b>` (top-left 1, top-right 2,
   bottom-right 4, bottom-left 8; hexagons clockwise from the top), the
-  pattern the Tileset panel's "Fill from Names" reads.
+  pattern the tileset `.meta` `"transitions"` entries match.
   Directions are drawn explicitly (down/up/left/right); never mirror a
   sprite at runtime -- its normal map would light the wrong side.
 - **Normals** (verified against the lighting shader): image axes, +x right,

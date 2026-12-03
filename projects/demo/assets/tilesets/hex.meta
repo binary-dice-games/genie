@@ -1,1 +1,14 @@
-{"toolchain": "copy", "sources": [{"role": "file", "path": "hex.tileset"}]}
+{
+  "toolchain": "tileset",
+  "sources": [
+    {"role": "images", "path": "../textures/tiles"},
+    {"role": "atlas", "path": "../textures/tiles.meta"}
+  ],
+  "atlas": "textures/tiles.atlas",
+  "grid": {"orientation": "Hexagonal", "tile_size": [32, 28], "hex_side": 14, "stagger_axis": "Y"},
+  "terrains": [
+    {"name": "grass", "color": [0.35, 0.7, 0.3, 1]},
+    {"name": "water", "color": [0.25, 0.45, 0.9, 1], "properties": {"collision": "Full"}}
+  ],
+  "transitions": ["hex-{a}-{b}-{bits:02}"]
+}

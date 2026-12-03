@@ -31,7 +31,6 @@
 #include "src/editor/build_window.hpp"
 #include "src/editor/sketch_panel.hpp"
 #include "src/editor/tile_palette_window.hpp"
-#include "src/editor/tileset_editor_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/input/input_action_map.hpp"
@@ -164,7 +163,6 @@ void register_engine_classes() {
   register_build_window();
   register_tile_palette_window();
   register_sketch_panel();
-  register_tileset_editor_window();
   register_history_window();
   register_animation_window();
   register_editor_shell();

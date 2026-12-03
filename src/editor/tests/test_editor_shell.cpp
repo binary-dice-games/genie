@@ -328,7 +328,7 @@ TEST_F(EditorShellTest, HistoryPanelIsDockedWithTheInspector) {
       }
     }
   EXPECT_TRUE(same_area);
-  EXPECT_EQ(genie::kEditorDockLayoutVersion, 10); // bumped with the default tab order
+  EXPECT_EQ(genie::kEditorDockLayoutVersion, 11); // bumped with the default tab order
 }
 
 TEST_F(EditorShellTest, PerformancePanelCollectsOnlyWhileShown) {
@@ -599,7 +599,7 @@ TEST_F(EditorShellTest, DefaultTabOrderOfTheDockedPanels) {
     return out;
   };
   const std::string right = tabs({"inspector", "tiles", "sketch", "history"});
-  const std::string bottom = tabs({"assets", "animation", "navigation", "tileset", "log", "performance"});
+  const std::string bottom = tabs({"assets", "animation", "navigation", "log", "performance"});
   int found = 0;
   for (auto& [path, elem] : ctx_->ui_objects)
     if (path.rfind(root_ + ".layout", 0) == 0 && elem->class_key() == "DockArea"_key) {

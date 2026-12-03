@@ -989,7 +989,7 @@ test path as a polyline. Full navigation-system detail (bake parameters,
 grid representation, pathfinding) lives in `spec/17_navigation/DESIGN.md`, not
 here.
 
-### Tile tool, Tiles and Tileset panels
+### Tile tool and Tiles panel
 
 With a tile tool selected (`editor_manager::set_tile_tool()`: brush,
 rectangle, fill, eraser, picker; keys B/R/G/E/I, Alt-click picks) and a
@@ -1006,10 +1006,9 @@ clears the transform tool and vice versa.
 
 `tile_palette_window` ("Tiles", docked beside the Inspector) sets the
 brush (`set_tile_brush()`: terrain group, stamp group and variant, or
-exact tile) and the brush size. `tileset_editor_window` ("Tileset", in the
-bottom tab area) creates and edits tilesets; each change is one
-`edit_tileset_command` (definition before/after), which also saves the
-file. See [spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 6.
+exact tile) and the brush size. Tilesets themselves are generated assets
+with no editor panel. See
+[spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) sections 5.6 and 6.
 
 ## 6. Asset window
 

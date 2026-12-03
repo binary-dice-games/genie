@@ -26,8 +26,8 @@ Tile-based level building in genie's editor:
 4. **Editor tooling**: a tile tool in the Scene view (brush, rectangle,
    bucket fill, eraser, picker) that paints terrain groups — choosing a
    random member tile and resolving transitions automatically — places
-   stamps, or paints exact tiles; a **Tiles** palette panel; a **Tileset**
-   editor panel for groups, transitions, stamps and properties.
+   stamps, or paints exact tiles; a **Tiles** palette panel; nothing else: tilesets are generated at build time (section 5.6), not
+   edited in the editor.
 
 Not in scope (section 11 lists follow-ups): staggered isometric maps,
 flipped/rotated tiles (normal maps would need flipping too; spec 26 has no
@@ -49,7 +49,8 @@ tilemaps, polygon collision shapes beyond full cells and ramps.
 | `src/imgui/genie_ui_renderer.cpp` | Tilemap cells in the draw list and picking; tile tool input, brush preview and grid overlay. |
 | `src/physics/physics_manager.{hpp,cpp}` | Static collision bodies from collidable tiles (section 5.3). |
 | `src/navigation/nav_manager.cpp` | Bake reads tile collision and `nav_cost`. |
-| `src/editor/` | `tile_palette_window`, `tileset_editor_window`, `edit_tileset_command`, `editor_manager` tile tool state, EditorShell wiring, Create menu and Assets entries. |
+| `src/editor/` | `tile_palette_window`,  `editor_manager` tile tool state, EditorShell wiring, Create menu and Assets entries. |
+| `src/toolchains/tileset_toolchain.{hpp,cpp}` | The `tileset` toolchain (section 5.6). |
 | `src/server/genie_registry.cpp` | Registration. |
 | `src/scripting/` | Script exposure via `Scriptable` (no new bridge code). |
 | `projects/demo/assets/tilesets/`, demo scenes | An orthogonal terrain tileset from the existing `terrain` atlas, a sliced stamp, a ramp set, and small isometric and hex sample tilesets; one `tilemap` demo scene per orientation. |
@@ -115,7 +116,7 @@ Its definition is a C++ `tileset_definition` (parsed from and written to
 JSON with nlohmann, since bison keys are hashes and a `from_json` parse
 would lose property and group names), mirrored into read-only bison fields
 so the Inspector, MCP and scripts can read it; lookup tables are C++
-members. Edits go through the editing API below, never through field
+members. Run-time edits go through the editing API below, never through field
 writes.
 
 | Field | Type | Meaning |
@@ -267,7 +268,7 @@ in and always present:
 | `nav_cost` | `float` | `1` | Navigation cost multiplier (spec 17). |
 
 The user adds custom names (`damage`, `footstep_sound`, `slippery`, ...)
-in the Tileset panel. A value resolves **tile → its group → schema
+in the `.meta` (section 5.6). A value resolves **tile → its group → schema
 default**. A transition tile has no group, so it inherits from the
 majority of its corner groups (ties: the group later in palette order), so
 a water↔grass edge tile is collidable when most of its corners are water,
@@ -436,7 +437,7 @@ tile tool drag (Scene view)
 
 One stroke is one undo step; the command records the stroke's net diff
 (first old id, last new id per cell), so redo is exact regardless of
-randomness. Tileset edits go through `edit_tileset_command` (section 6.3).
+randomness. Tilesets change only by rebuilding them (section 5.6).
 
 ## 5. Public API Contract
 
@@ -452,6 +453,8 @@ randomness. Tileset edits go through `edit_tileset_command` (section 6.3).
 the tile tool); `"tileset"` accepts an Assets-panel drop of a `.tileset`.
 
 ### 5.2 `.tileset` file
+
+Generated output of the toolchain of section 5.6; not a source asset.
 
 ```json
 {
@@ -543,6 +546,29 @@ method-call tool. One MCP tool, `paint_tiles {object, group | tile, rect |
 cells}`, wraps the painting methods and `set_tiles` in an undoable command,
 as spec 22 does for other edits.
 
+### 5.6 `tileset` toolchain
+
+A tileset's source is `assets/<dir>/<name>.meta` with `"toolchain":
+"tileset"`, sources `"images"` (an atlas's image directory) and `"atlas"`
+(that atlas's `.meta`, for `"slices"`). It declares `"atlas"` (baked path),
+`"grid"`, `"properties"`, `"frame_rate"`, `"terrains"`, `"transitions"`,
+`"stamps"`, `"loose"` and per-image `"tiles"` overrides; which tiles exist
+follows from the image names (the key table is in
+[docs/tilemaps.md](../../docs/tilemaps.md)).
+
+- **Group ids** are positions (terrains, then stamps), so scripts can name
+  them and appending is safe.
+- **Tile ids** are a hash of group, image and stamp cell
+  (`tileset_tile_id()`), not a sequence: maps store them, and adding an
+  image must not renumber the others. They stay within 2^23, exact in the
+  floats RMI callers may pass. A collision fails the bake.
+- It reads image *sources*, not the baked `.atlas`, because assets bake in
+  parallel with no ordering; it therefore tests slice transparency itself.
+- A declared name matching no image fails the bake.
+
+The run-time editing methods of section 3.2 (and `save`) remain for scripts
+and tools, but a rebuild regenerates the file.
+
 ## 6. Editor
 
 ### 6.1 Tile tool in the Scene view
@@ -571,7 +597,7 @@ gains a "Tiles" toggle; the View menu gains Tile Grid.
 ### 6.2 Tiles panel (`tile_palette_window`, `"TilePaletteWindow"`)
 
 Docked as a tab beside the Inspector. For the selected tilemap object it
-shows its tileset (with "Edit Tileset"), the five tool buttons and brush
+shows its tileset , the five tool buttons and brush
 size, and:
 
 - **Terrains**: one button per terrain group (its first full tile's
@@ -583,45 +609,13 @@ size, and:
 Thumbnails are the atlas toolchain's per-image thumbnails, shown as
 untinted Button icons. Without a tilemap selection the panel shows a hint.
 
-### 6.3 Tileset panel (`tileset_editor_window`, `"TilesetEditorWindow"`)
+### 6.3 No tileset editor
 
-Docked in the bottom tab area beside Assets. It opens the tileset an
-"Edit Tileset" click in the Tiles panel names (`on_editor_edit_tileset`),
-or the `.tileset` selected in the Assets panel. With none open it shows
-only the "New tileset" section (below). Four tabs:
-
-- **Terrains**: add and remove terrain and stamp groups; pick an atlas
-  image in a combo and add it to the selected group as a full tile.
-- **Transitions**: pick a pair (A, B); a template shows every corner
-  pattern in the tileset's cell shape (16 squares or diamonds; 64
-  hexagons), each slot showing its tile (several per slot are random
-  variants). Select a slot and assign the image picked in a combo to add a
-  transition tile with those corners; "Fill from Names" calls
-  `fill_transitions_from_pattern()` (section 6.4). Missing slots show "?".
-- **Stamps**: add a stamp from a sliced image (a combo of
-  `atlas_asset::slices_of()` sources: one click runs
-  `add_stamp_from_slices()`), or add another sliced image of the same size
-  as a variant; set the anchor column and row; click a piece to select it
-  for the Properties tab (e.g. walls `Full`).
-- **Properties**: the schema (add and remove custom properties with their
-  type) and, for the selected group or tile, one input per property,
-  inherited values shown as such.
-
-Each edit is one `edit_tileset_command` holding the tileset's definition
-before and after (a deep clone of its fields; tilesets are small),
-addressed by `(class, path)` like `set_asset_field_command`, so undo/redo
-restore it and bump `"revision"`. Like material edits, every apply (do,
-undo, redo) also writes the `.tileset` file (and its source copy) with
-`tileset_asset::save`, so there is no separate Save, unsaved state or
-save-with-scene step.
-
-Creating a tileset: the panel's "New tileset" section takes a path, an
-atlas (a combo of the sandbox's `.atlas` files), a grid (orthogonal,
-isometric, pointy or flat hexagons) and the tile size; "Create Tileset"
-writes an empty tileset and opens it. Create ▸ 2D ▸ Tilemap creates an
-object with an empty `TilemapComponent` (an `object_templates.json`
-entry, spec 21 §15); a `.tileset` dropped on its `tileset` slot assigns
-it.
+The Tileset panel (and its `edit_tileset_command`) of the first
+implementation was removed: tilesets are generated assets like atlases
+(section 5.6), so hand edits had two sources of truth. Create ▸ 2D ▸ Tilemap
+creates an object with an empty `TilemapComponent`; a `.tileset` dropped on
+its `tileset` slot assigns it.
 
 ### 6.4 Name patterns
 
@@ -681,9 +675,7 @@ collision or must sort separately against characters.
    field per cell.
 9. **Strokes commit through `call_method_command(set_tiles)`.** No new
    primitive command kind for maps (spec 09 keeps that set closed).
-   Tilesets get one new command, `edit_tileset_command`, because a
-   field-level command cannot keep the lookup indices and `"revision"` in
-   step, the same reason `set_material_image_command` exists.
+   
 10. **Deterministic per-cell randomness.** A hash of `(x, y, seed)` keeps
     dragging stable and makes painting reproducible; users re-roll by
     changing `"seed"` and repainting.
@@ -764,8 +756,9 @@ collision or must sort separately against characters.
 - Physics: merge counts for `Full` runs and continuous ramp runs; a dynamic
   circle rolls down a `RampRight` run and onto flat ground without
   stopping at seams; rebuild after repaint.
-- Editor: a brush stroke is one undo step; undo/redo restore exact ids;
-  `edit_tileset_command` undo restores the definition.
+- Editor: a brush stroke is one undo step; undo/redo restore exact ids.
+- `tileset` toolchain: tiles from image names, stable ids, failures on
+  missing images (`src/toolchains/tests/test_tileset_toolchain.cpp`).
 - Render: `TilemapRenderTest.*` on a mock renderer; the hex demo scene's
   screenshot on both backends (`tests/test_demo_lighting.cpp`); the demo
   scene builder (`tools/demo_content/scenes/genie_scene.py`) fails on

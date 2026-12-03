@@ -10,7 +10,6 @@
 #pragma once
 
 #include "src/math/transform2d.hpp"
-#include "src/assets/tileset_asset.hpp"
 #include "src/editor/history_kind.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/scene/prefab_links.hpp"
@@ -663,41 +662,6 @@ class set_material_image_command : public editor_command {
   std::string old_image_;
   bool captured_{false};
 };
-
-/**
- * @brief Replaces a tileset's whole definition (spec/30_tilemaps/DESIGN.md
- *        section 6.3): the Tileset panel applies an edit to the loaded
- *        `tileset_asset`, then records the definition before and after.
- *        Addressed by path, re-resolved through `asset_manager::find()` in
- *        both `redo()` and `undo()`, like the material commands. Each
- *        `redo()`/`undo()` also writes the `.tileset` file (and its
- *        source copy), as material edits do, so the file never lags the
- *        editor.
- */
-class edit_tileset_command : public editor_command {
- public:
-  edit_tileset_command(std::string path, tileset_definition before, tileset_definition after,
-      std::string description = "Edit Tileset");
-
-  void redo(context& ctx) override;
-  void undo(context& ctx) override;
-  std::string description() const override;
-
- private:
-  void apply(context& ctx, const tileset_definition& def);
-
-  std::string path_;
-  tileset_definition before_;
-  tileset_definition after_;
-  std::string description_;
-};
-
-/// @brief Applies @p edit to the loaded tileset at @p path and records it
-///        as one undoable `edit_tileset_command` (an edit that throws, or
-///        changes nothing, records nothing; the exception propagates).
-/// @return Whether a command was recorded.
-bool edit_tileset(context& ctx, const std::string& path, const std::string& description,
-    const std::function<void(tileset_asset&)>& edit);
 
 /**
  * @brief Calls a method on an object (or on one of its attached components),

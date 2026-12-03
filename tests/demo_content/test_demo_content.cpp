@@ -230,10 +230,21 @@ TEST(DemoContentAudio, LoopsAndMusicCloseWithoutAClick) {
 
 namespace {
 
-/// Every `.tileset` of the demo project, parsed.
+/// Every demo `.tileset`, generated from its .meta and parsed.
 std::map<std::string, nlohmann::json> load_tilesets() {
+  const fs::path out_dir = fs::temp_directory_path() / "genie_demo_content_tilesets";
+  tc::toolchain_registry registry;
+  tc::register_builtin_toolchains(registry, "glslc");
+  tc::asset_processor_options options;
+  options.assets_dir = kAssets;
+  options.output_dir = out_dir;
+  options.only_dir = "tilesets";
+  options.force = true;
+  options.worker_count = 1;
+  for (const auto& result : tc::asset_processor(options, registry).run())
+    EXPECT_TRUE(result.success) << result.error;
   std::map<std::string, nlohmann::json> out;
-  for (const auto& f : fs::directory_iterator(kAssets / "tilesets"))
+  for (const auto& f : fs::directory_iterator(out_dir / "tilesets"))
     if (f.path().extension() == ".tileset") {
       std::ifstream in(f.path());
       out[f.path().filename().string()] = nlohmann::json::parse(in);

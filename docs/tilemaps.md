@@ -1,7 +1,7 @@
 # Tilemaps
 
 genie paints 2D levels from a **tileset** (`.tileset`, an asset built on a
-texture atlas) onto **tilemaps** (a `TilemapComponent` on an object), in
+texture atlas, generated at build time) onto **tilemaps** (a `TilemapComponent` on an object), in
 the spirit of [Tiled](https://www.mapeditor.org/). Grids can be orthogonal,
 isometric or hexagonal. Design: [spec/30_tilemaps/DESIGN.md](../spec/30_tilemaps/DESIGN.md).
 
@@ -21,6 +21,11 @@ them): `tilemap` (terrain painting and a village of house stamps),
 
 ## Making a tileset
 
+A tileset is a baked asset, like an atlas: the `tileset` toolchain generates
+the `.tileset` from a `.meta` and the file names of an atlas's source images.
+There is no tileset editor; edit the `.meta` or add images, then rebuild
+(Assets panel rebuild, or any build).
+
 1. **Art.** Put the images in an atlas source directory as usual
    ([demo_content.md](demo_content.md)). To use a large drawing as a stamp,
    slice it in the atlas `.meta`; each piece becomes an image named
@@ -32,31 +37,44 @@ them): `tilemap` (terrain painting and a village of house stamps),
     "slices": [{"image": "house", "tile_size": [32, 32]}]}
    ```
 
-2. **Create.** Window > Tileset opens the Tileset panel. Its "New tileset"
-   section takes a path, the atlas, the grid (orthogonal, isometric,
-   pointy or flat hexagons) and the tile size; "Create Tileset" writes the
-   file and opens it. Selecting a `.tileset` in the Assets panel, or "Edit
-   Tileset" in the Tiles panel, opens an existing one.
-3. **Terrains tab.** Add terrain groups and add atlas images to them as
-   full tiles (several = random variants).
-4. **Transitions tab.** Pick a pair A/B. The template shows every corner
-   pattern (16 for squares and diamonds, 64 for hexagons); missing ones are
-   marked "?". Assign an image to a slot, or fill every slot at once with
-   "Fill from Names" when the art follows a naming pattern, e.g.
-   `edge-{a}-{b}-{bits:02}`: `{a}`/`{b}` are the group names and bit *i*
-   of `bits` marks corner *i* as B (squares and diamonds: top-left 1,
-   top-right 2, bottom-right 4, bottom-left 8; hexagons: clockwise from the
-   first vertex). Groups with no transitions between them are joined
-   through an intermediate group when one exists (sand to water through
-   grass); otherwise the cell is reported unresolved.
-5. **Stamps tab.** "Add Stamp from Slices" turns a sliced image into a
-   stamp group with every piece in place; "Add as Variant" adds another
-   image of the same size as a variant. Set the anchor cell (the cell
-   under the mouse when placing, usually the door or base).
-6. **Properties tab.** Add custom properties (bool, int, float, string,
-   key, float list) and set values on the selected group or tile.
+2. **Declare the tileset** in, say, `assets/tilesets/terrain.meta`:
 
-Every edit is undoable and saves the `.tileset` file at once.
+   ```json
+   {
+     "toolchain": "tileset",
+     "sources": [{"role": "images", "path": "../textures/terrain"},
+                 {"role": "atlas", "path": "../textures/terrain.meta"}],
+     "atlas": "textures/terrain.atlas",
+     "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
+     "properties": [{"name": "footstep", "type": "string", "default": "grass"}],
+     "terrains": [{"name": "grass"},
+                  {"name": "water", "properties": {"collision": "Full"}}],
+     "transitions": ["edge-{a}-{b}-{bits:02}"],
+     "stamps": [{"name": "house", "anchor": [1, 3],
+                 "row_properties": {"3": {"collision": "Full"}}}],
+     "tiles": {"tile-grass-1": {"weight": 0.6}}
+   }
+   ```
+
+| `.meta` key | Tiles it generates (names without the `_color` channel suffix) |
+|---|---|
+| `terrains` | Full tiles of the terrain: each name in `images` (default `tile-<name>`) and its numbered variants `<image>-<n>`. |
+| `transitions` | For each pair of terrains `{a}`, `{b}`: every image matching the pattern. Bit *i* of `{bits}` (`{bits:02}` zero-padded) marks corner *i* as `{b}` (squares and diamonds: top-left 1, top-right 2, bottom-right 4, bottom-left 8; hexagons: clockwise from the first vertex). All zeros / all ones are full tiles of `{a}` / `{b}`. |
+| `stamps` | One variant per image in `images` (default the stamp's name) and its numbered variants; a sliced image gives one tile per opaque piece. Also `anchor` (default bottom-left), `row_properties`, `variant_weights`. |
+| `loose` | Images placed only by exact painting (ramps). |
+| `tiles` | Overrides by image name: `weight`, `properties`, `frame_rate`. |
+
+Terrains and stamps take `name`, `color` and `properties`. Their group ids
+(used by scripts) are their 1-based positions, terrains first, so append new
+ones at the end of their list (a new terrain shifts the stamp ids). An
+animated image (`tile-water_color_flow_01`, ...) becomes one animated tile at
+`frame_rate`. Tile ids are hashes of the group and image names, so adding or
+removing images keeps painted maps intact; renaming an image or group does
+not. A name that matches no image fails the bake.
+
+Terrains with no transitions between them are joined through an intermediate
+terrain when one exists (sand to water through grass); otherwise the cell is
+reported unresolved.
 
 ### Collision
 
@@ -122,7 +140,7 @@ paints a rectangle or cell list in one undoable step
 
 ## `.tileset` file
 
-JSON, written by the editor; readable by hand:
+JSON, generated by the toolchain (do not edit it):
 
 ```json
 {

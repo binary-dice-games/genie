@@ -1,0 +1,154 @@
+// MIT License © 2026 Binary Dice Games
+/// @file test_tileset_toolchain.cpp
+#include "src/toolchains/asset_processor.hpp"
+#include "src/toolchains/tests/test_support.hpp"
+#include "src/toolchains/tileset_toolchain.hpp"
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include <stb_image_write.h>
+
+#include <vector>
+
+namespace bdg::genie::toolchains {
+namespace {
+
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+
+class TilesetToolchainTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    root_ = test::make_temp_dir("tileset");
+    images_ = root_ / "assets" / "textures" / "t";
+    fs::create_directories(images_);
+    fs::create_directories(root_ / "assets" / "tilesets");
+    write(root_ / "assets" / "textures" / "t.meta",
+        R"({"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "t"}],
+            "slices": [{"image": "house", "tile_size": [2, 2]}]})");
+  }
+
+  void TearDown() override {
+    std::error_code ec;
+    fs::remove_all(root_, ec);
+  }
+
+  static void write(const fs::path& path, const std::string& text) {
+    std::ofstream(path, std::ios::trunc) << text;
+  }
+
+  /// A w x h opaque PNG; `clear_left` makes the left half transparent.
+  void image(const std::string& stem, int w = 2, int h = 2, bool clear_left = false) {
+    std::vector<unsigned char> px(static_cast<size_t>(w * h * 4), 255);
+    for (int y = 0; clear_left && y < h; ++y)
+      for (int x = 0; x < w / 2; ++x)
+        px[static_cast<size_t>((y * w + x) * 4 + 3)] = 0;
+    stbi_write_png((images_ / (stem + ".png")).string().c_str(), w, h, 4, px.data(), w * 4);
+  }
+
+  /// Bakes `tilesets/set.meta` holding the extra @p fields.
+  bool bake(const std::string& fields) {
+    write(root_ / "assets" / "tilesets" / "set.meta",
+        R"({"toolchain": "tileset", "sources": [{"role": "images", "path": "../textures/t"},
+            {"role": "atlas", "path": "../textures/t.meta"}], "atlas": "textures/t.atlas", )" +
+            fields + "}");
+    toolchain_input in;
+    in.output_name = "set";
+    in.meta_path = root_ / "assets" / "tilesets" / "set.meta";
+    in.sources = {{"images", images_}, {"atlas", root_ / "assets" / "textures" / "t.meta"}};
+    in.output_dir = root_;
+    std::vector<fs::path> outputs;
+    error_.clear();
+    if (!tileset_toolchain{}.process(in, outputs, error_))
+      return false;
+    std::ifstream file(root_ / "set.tileset");
+    out_ = json::parse(file);
+    return true;
+  }
+
+  json tile(const std::string& image_name) const {
+    for (const auto& t : out_["tiles"])
+      if (t["image"] == image_name)
+        return t;
+    return {};
+  }
+
+  fs::path root_, images_;
+  json out_;
+  std::string error_;
+};
+
+TEST_F(TilesetToolchainTest, TerrainsTakeNumberedAndAnimatedImages) {
+  image("tile-grass_color");
+  image("tile-grass-1_color");
+  image("tile-grass_normal");
+  image("tile-water_color_flow_01");
+  image("tile-water_color_flow_02");
+  ASSERT_TRUE(bake(R"("frame_rate": 6, "terrains": [{"name": "grass"}, {"name": "water"}],
+      "tiles": {"tile-grass-1": {"weight": 0.5}})")) << error_;
+  ASSERT_EQ(out_["tiles"].size(), 3u);
+  EXPECT_EQ(tile("tile-grass")["group"], 1);
+  EXPECT_EQ(tile("tile-grass-1")["weight"], 0.5);
+  EXPECT_EQ(tile("tile-water_flow_01")["animation"], "tile-water_flow");
+  EXPECT_EQ(tile("tile-water_flow_01")["frame_rate"], 6);
+}
+
+TEST_F(TilesetToolchainTest, TransitionNamesGiveCornersAndFullTiles) {
+  for (const char* name : {"edge-grass-sand-00", "edge-grass-sand-05", "edge-grass-sand-15"})
+    image(std::string{name} + "_color");
+  ASSERT_TRUE(bake(R"("terrains": [{"name": "grass"}, {"name": "sand"}],
+      "transitions": ["edge-{a}-{b}-{bits:02}"])")) << error_;
+  EXPECT_EQ(tile("edge-grass-sand-00")["group"], 1);
+  EXPECT_EQ(tile("edge-grass-sand-15")["group"], 2);
+  EXPECT_EQ(tile("edge-grass-sand-05")["corners"], (json{2, 1, 2, 1}));
+}
+
+TEST_F(TilesetToolchainTest, SlicedStampSkipsTransparentPieces) {
+  image("house_color", 4, 4, /*clear_left=*/true);
+  ASSERT_TRUE(bake(R"("stamps": [{"name": "house", "row_properties": {"1": {"collision": "Full"}}}])")) << error_;
+  const auto& g = out_["groups"][0];
+  EXPECT_EQ(g["size"], (json{2, 2}));
+  EXPECT_EQ(g["variants"][0][0], 0);
+  EXPECT_EQ(g["variants"][0][1], tile("house@1,0")["id"]);
+  EXPECT_EQ(tile("house@1,1")["properties"]["collision"], "Full");
+}
+
+TEST_F(TilesetToolchainTest, AddingImagesKeepsExistingTileIds) {
+  image("tile-grass_color");
+  ASSERT_TRUE(bake(R"("terrains": [{"name": "grass"}])")) << error_;
+  const auto id = tile("tile-grass")["id"];
+  image("tile-grass-1_color");
+  image("tile-aaa_color");
+  ASSERT_TRUE(bake(R"("terrains": [{"name": "aaa"}, {"name": "grass"}])")) << error_;
+  EXPECT_EQ(tile("tile-grass")["id"], id);
+}
+
+TEST_F(TilesetToolchainTest, MissingImagesFail) {
+  image("tile-grass_color");
+  EXPECT_FALSE(bake(R"("terrains": [{"name": "lava"}])"));
+  EXPECT_FALSE(bake(R"("loose": ["nope"])"));
+  EXPECT_FALSE(bake(R"("terrains": [{"name": "grass"}], "tiles": {"nope": {"weight": 0}})"));
+}
+
+TEST_F(TilesetToolchainTest, SourcesMayReachSiblingFoldersButNotOutsideAssets) {
+  image("tile-grass_color");
+  toolchain_registry registry;
+  register_tileset_toolchain(registry);
+  ASSERT_TRUE(bake(R"("terrains": [{"name": "grass"}])")) << error_;
+  asset_processor_options options;
+  options.assets_dir = root_ / "assets";
+  options.output_dir = root_ / "resources";
+  options.only_dir = "tilesets";
+  auto results = asset_processor(options, registry).run();
+  ASSERT_EQ(results.size(), 1u);
+  EXPECT_TRUE(results[0].success) << results[0].error;
+  EXPECT_TRUE(fs::exists(root_ / "resources" / "tilesets" / "set.tileset"));
+
+  write(root_ / "assets" / "tilesets" / "set.meta",
+      R"({"toolchain": "tileset", "sources": [{"role": "images", "path": "../../outside"}]})");
+  results = asset_processor(options, registry).run();
+  EXPECT_NE(results[0].error.find("escapes"), std::string::npos) << results[0].error;
+}
+
+} // namespace
+} // namespace bdg::genie::toolchains

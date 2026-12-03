@@ -147,6 +147,8 @@ add_library(genie_toolchains STATIC
   toolchains/builtin_toolchains.cpp
   toolchains/texture_atlas_toolchain.hpp
   toolchains/texture_atlas_toolchain.cpp
+  toolchains/tileset_toolchain.hpp
+  toolchains/tileset_toolchain.cpp
   toolchains/stb_impl.cpp
   toolchains/thumbnail.hpp
   toolchains/thumbnail.cpp
@@ -376,8 +378,6 @@ add_library(genie_core STATIC
   editor/performance_window.cpp
   editor/tile_palette_window.hpp
   editor/tile_palette_window.cpp
-  editor/tileset_editor_window.hpp
-  editor/tileset_editor_window.cpp
   editor/editor_icons.hpp
   editor/editor_icons.cpp
   scene/component.hpp

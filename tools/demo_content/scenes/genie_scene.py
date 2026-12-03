@@ -169,10 +169,11 @@ class SceneBuilder:
     def tilemap(self, name: str, tileset: str, x: float = 0.0, y: float = 0.0, layer: str = "Ground",
                 depth: float = 0.9, cell_size=None, collision: bool = True):
         """An object with a TilemapComponent drawing ``tileset``
-        (spec/30_tilemaps). The tileset is copied into this session and
+        (spec/30_tilemaps). The baked tileset (build the demo assets
+        first) is copied into this session and
         loaded so the map can be painted here with paint_group/place_stamp/
         set_tiles (the real auto-tiling); returns the component."""
-        src = os.path.join(PROJECT, "assets", tileset)
+        src = os.path.join(PROJECT, "resources", tileset)
         dst = os.path.join(self.s.resource_dir, tileset)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copyfile(src, dst)
@@ -210,6 +211,12 @@ class SceneBuilder:
                 found = self.call(tm, "stamp_at", x=int(x), y=int(y))["stamp"]
                 if not found or int(found[0]) != int(group):
                     raise RuntimeError(f"stamp {group} at ({x}, {y}) is broken")
+
+    def tile_id(self, tileset: str, image: str) -> int:
+        """Id of the tile showing atlas ``image`` in the baked ``tileset``
+        (generated ids are hashes of the image names)."""
+        with open(os.path.join(PROJECT, "resources", tileset)) as f:
+            return next(t["id"] for t in json.load(f)["tiles"] if t["image"] == image)
 
     def tiles(self, tm, cells, ids):
         """Exact tile ids at ``cells``."""

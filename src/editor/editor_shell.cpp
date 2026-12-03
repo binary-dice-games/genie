@@ -22,7 +22,6 @@
 #include "src/editor/sketch_panel.hpp"
 #include "src/editor/sketch_tool.hpp"
 #include "src/editor/tile_palette_window.hpp"
-#include "src/editor/tileset_editor_window.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -387,7 +386,6 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("performance", menu_item("&Performance", {}, genie_icon("camera")))
       .add("tiles", menu_item("&Tiles", {}, genie_icon("tilemap")))
       .add("sketch", menu_item("S&ketch", {}, wish_icon("edit")))
-      .add("tileset", menu_item("Tile&set", {}, genie_icon("tileset")))
       .add("history", menu_item("Hi&story", {}, wish_icon("history")))
       .add("animation", menu_item("Ani&mation", {}, genie_icon("sprite")))
       .add("sep", kSeparator)
@@ -489,7 +487,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "right",
           0.42f,
           area({"inspector", "tiles", "sketch", "history"}, "inspector"),
-          split("down", 0.45f, area({"assets", "animation", "navigation", "tileset", "log", "performance"}, "assets"), area({"scene", "game"}, "scene"))));
+          split("down", 0.45f, area({"assets", "animation", "navigation", "log", "performance"}, "assets"), area({"scene", "game"}, "scene"))));
   children_builder layout;
   layout.add("root", tree);
 
@@ -541,7 +539,6 @@ void editor_shell::on_init() {
   sync_performance_collection(gs);
   tiles_ = make_panel<tile_palette_window>("TilePaletteWindow"_key, "tiles");
   sketch_ = make_panel<sketch_panel>("SketchPanel"_key, "sketch");
-  tileset_ = make_panel<tileset_editor_window>("TilesetEditorWindow"_key, "tileset");
   history_ = make_panel<history_window>("HistoryWindow"_key, "history");
   animation_ = make_panel<animation_window>("AnimationWindow"_key, "animation");
   build_ = dynamic::instantiate<build_window>("genie"_key, "BuildWindow"_key);
@@ -599,7 +596,7 @@ void editor_shell::on_init() {
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
   for (const char* p :
-      {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "sketch", "tileset", "history",
+      {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "sketch", "history",
            "animation", "performance"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
@@ -670,7 +667,7 @@ void editor_shell::destruct_panels() {
   for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(inspector_.get()),
                          static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get()),
                          static_cast<dynamic*>(log_.get()), static_cast<dynamic*>(tiles_.get()),
-                         static_cast<dynamic*>(tileset_.get()), static_cast<dynamic*>(history_.get()),
+                         static_cast<dynamic*>(history_.get()),
                          static_cast<dynamic*>(animation_.get()), static_cast<dynamic*>(performance_.get())})
     if (panel && panel->findMethod("__destruct"_key))
       panel->call("__destruct"_key, dynamic{});

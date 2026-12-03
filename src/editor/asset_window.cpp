@@ -470,7 +470,7 @@ void asset_window::refresh_from_disk(context& gs) {
       else if (ext == "prefab")
         entry.drag_class = "PrefabAsset"; // drop onto the Hierarchy to instantiate (spec/24_prefabs)
       else if (ext == "tileset")
-        entry.drag_class = "TilesetAsset"; // a Tilemap's Tileset slot; opens the Tileset panel (spec/30_tilemaps)
+        entry.drag_class = "TilesetAsset"; // a Tilemap's Tileset slot (spec/30_tilemaps)
       else if (entry.filename.size() > 12 && entry.filename.compare(entry.filename.size() - 12, 12, ".postfx.json") == 0)
         entry.drag_class = "PostEffectAsset"; // a camera's effect slot (spec/34_post_processing)
       std::string sidecar = rel_path + kThumbnailSuffix;

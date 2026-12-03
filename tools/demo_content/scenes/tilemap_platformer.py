@@ -5,17 +5,18 @@ seams between tiles. Overwrites scenes/tilemap_platformer.scene."""
 import genie_scene as gs
 from genie_scene import K
 
-GROUND = 1
-RAMP_RIGHT, RAMP_LEFT = 3, 4  # 45-degree tiles
-RIGHT_LOW, RIGHT_HIGH, LEFT_LOW, LEFT_HIGH = 5, 6, 7, 8
-DEEP = 2
+GROUND_GROUP = 1
+TILESET = "tilesets/ramps.tileset"
 
 
 def build(b: gs.SceneBuilder) -> None:
     cam = gs.demo_frame(b, "Tilemap ramps", "Balls roll down 45-degree and gentle tile ramps   Tab: next map   Esc: hub")
-    tm = b.tilemap("Ramps", "tilesets/ramps.tileset", layer="World", depth=0.5)
+    tm = b.tilemap("Ramps", TILESET, layer="World", depth=0.5)
+    GROUND, DEEP, RAMP_LEFT, RIGHT_LOW, RIGHT_HIGH = (
+        b.tile_id(TILESET, name)
+        for name in ("ground", "ground-deep", "ramp-left", "ramp-right-low", "ramp-right-high"))
     floor = [(x, 4) for x in range(-12, 12)]
-    b.paint(tm, GROUND, floor)
+    b.paint(tm, GROUND_GROUP, floor)
     b.tiles(tm, [(x, 5) for x in range(-12, 12)], [DEEP] * 24)
     # Left hill: a 45-degree slope down to the right (RampLeft is high on the left).
     b.tiles(tm, [(x, 1) for x in range(-12, -8)], [GROUND] * 4)

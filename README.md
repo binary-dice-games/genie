@@ -370,8 +370,8 @@ the sprites at their emitter's sort position (`"emissive"` for glowing
 ones). See
 [spec/28_unified_deferred_rendering/DESIGN.md](spec/28_unified_deferred_rendering/DESIGN.md).
 
-Iteration 35 adds **tilemaps** (Tiled-style): a `.tileset` asset on an
-atlas groups tiles into terrains (random variants, automatic corner
+Iteration 35 adds **tilemaps** (Tiled-style): a `.tileset` asset, generated
+from a `.meta` and the image names of an atlas, groups tiles into terrains (random variants, automatic corner
 transitions) and multi-tile stamps (a house sliced by the atlas toolchain),
 with typed per-tile properties and `None`/`Full`/ramp collision; a
 `TilemapComponent` draws orthogonal, isometric or hex maps, feeds physics

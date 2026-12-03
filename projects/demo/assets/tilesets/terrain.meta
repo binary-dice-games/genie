@@ -1,1 +1,19 @@
-{"toolchain": "copy", "sources": [{"role": "file", "path": "terrain.tileset"}]}
+{
+  "toolchain": "tileset",
+  "sources": [
+    {"role": "images", "path": "../textures/terrain"},
+    {"role": "atlas", "path": "../textures/terrain.meta"}
+  ],
+  "atlas": "textures/terrain.atlas",
+  "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
+  "frame_rate": 6,
+  "properties": [{"name": "footstep", "type": "string", "default": "grass"}],
+  "terrains": [
+    {"name": "grass", "color": [0.35, 0.7, 0.3, 1]},
+    {"name": "dirt", "color": [0.6, 0.42, 0.25, 1], "properties": {"footstep": "dirt", "nav_cost": 0.6}},
+    {"name": "sand", "color": [0.9, 0.82, 0.55, 1], "properties": {"footstep": "sand", "nav_cost": 1.5}},
+    {"name": "water", "color": [0.25, 0.45, 0.9, 1], "properties": {"footstep": "splash", "collision": "Full"}}
+  ],
+  "transitions": ["edge-{a}-{b}-{bits:02}"],
+  "tiles": {"tile-grass-1": {"weight": 0.6}, "tile-dirt-1": {"weight": 0.6}}
+}

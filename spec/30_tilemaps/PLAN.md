@@ -516,3 +516,14 @@ scene in the browser, which are still to be verified.
 - Scripts and MCP paint and query tilemaps with the same results as the
   editor.
 - Tilemaps render identically on `sdl3_gpu` and `sdl3_gl`.
+
+## Later change: generated tilesets
+
+**Goal:** tilesets are baked from a `.meta` and image names (DESIGN 5.6);
+the Tileset panel is removed. Supersedes the steps above that build it.
+
+**Deliverables:** `tileset_toolchain`; demo `.meta` files replacing the
+`.tileset` sources and `tools/demo_content/tilesets.py`; demo scenes remapped
+to the hashed tile ids; panel and `edit_tileset_command` deleted.
+
+**Tests:** `TilesetToolchainTest.*`, `DemoContentTilesets.*`. [done]

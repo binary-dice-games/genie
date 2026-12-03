@@ -1,1 +1,14 @@
-{"toolchain": "copy", "sources": [{"role": "file", "path": "iso.tileset"}]}
+{
+  "toolchain": "tileset",
+  "sources": [
+    {"role": "images", "path": "../textures/tiles"},
+    {"role": "atlas", "path": "../textures/tiles.meta"}
+  ],
+  "atlas": "textures/tiles.atlas",
+  "grid": {"orientation": "Isometric", "tile_size": [64, 32]},
+  "terrains": [
+    {"name": "grass", "color": [0.35, 0.7, 0.3, 1]},
+    {"name": "sand", "color": [0.9, 0.82, 0.55, 1]}
+  ],
+  "transitions": ["iso-{a}-{b}-{bits:02}"]
+}

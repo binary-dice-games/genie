@@ -131,7 +131,6 @@ DockSpaceViewport "genie_editor"            (id stable; holds imgui.ini state)
 ├─ Window "Performance" → PerformanceWindow, hidden until opened (spec/38_performance_panel)
 ├─ Window "History"    → HistoryWindow (spec/29_undo_history/DESIGN.md §4)
 ├─ Window "Tiles"      → TilePaletteWindow (spec/30_tilemaps §6.2)
-├─ Window "Tileset"    → TilesetEditorWindow (spec/30_tilemaps §6.3)
 └─ DockLayout version N (kEditorDockLayoutVersion)
      DockSplit left 0.23 ─ DockArea "Hierarchy"
        DockSplit right 0.42 ─ DockArea "Inspector, Tiles, Sketch,

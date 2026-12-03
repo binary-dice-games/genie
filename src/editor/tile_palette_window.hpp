@@ -32,18 +32,13 @@ class tileset_asset;
  *        tileset path, the five tile tools and the brush size, then one
  *        button per terrain group, per stamp group (with a variant combo)
  *        and, filtered by group, per tile. Clicking sets
- *        `editor_manager`'s tile tool/brush; "Edit Tileset" publishes
- *        `kEditTilesetChannel` with the tileset path (the EditorShell opens
- *        the Tileset panel). Rebuilds on selection and scene changes, and
- *        when the tileset's revision changes.
+ *        `editor_manager`'s tile tool/brush. Rebuilds on selection and scene
+ *        changes, and when the tileset's revision changes.
  *
  * Without a tilemap selection the panel shows a hint and nothing else.
  */
 class tile_palette_window : public wish::form {
  public:
-  /// Published with params `{"path": <tileset path>}` by "Edit Tileset".
-  static constexpr bison::key_t kEditTilesetChannel{bison::hash("on_editor_edit_tileset")};
-
   explicit tile_palette_window(bison::dynamic&& base);
   ~tile_palette_window() override;
 
@@ -62,7 +57,6 @@ class tile_palette_window : public wish::form {
   void clear_stamped(context& gs);
 
   bison::key_t window_id_{};
-  bison::key_t edit_id_{};
   bison::key_t size_id_{};
   bison::key_t filter_id_{};
   bison::key_t variant_id_{};

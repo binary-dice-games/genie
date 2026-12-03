@@ -1,1 +1,14 @@
-{"toolchain": "copy", "sources": [{"role": "file", "path": "ramps.tileset"}]}
+{
+  "toolchain": "tileset",
+  "sources": [
+    {"role": "images", "path": "../textures/tiles"},
+    {"role": "atlas", "path": "../textures/tiles.meta"}
+  ],
+  "atlas": "textures/tiles.atlas",
+  "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
+  "terrains": [
+    {"name": "ground", "color": [0.55, 0.4, 0.25, 1], "images": ["ground", "ground-deep"], "properties": {"collision": "Full"}}
+  ],
+  "loose": ["ramp-right", "ramp-left", "ramp-right-low", "ramp-right-high", "ramp-left-low", "ramp-left-high"],
+  "tiles": {"ground-deep": {"weight": 0}, "ramp-right": {"properties": {"collision": "RampRight"}}, "ramp-left": {"properties": {"collision": "RampLeft"}}, "ramp-right-low": {"properties": {"collision": "RampRight", "ramp_heights": [0.0, 0.5]}}, "ramp-right-high": {"properties": {"collision": "RampRight", "ramp_heights": [0.5, 1.0]}}, "ramp-left-low": {"properties": {"collision": "RampLeft", "ramp_heights": [0.0, 0.5]}}, "ramp-left-high": {"properties": {"collision": "RampLeft", "ramp_heights": [0.5, 1.0]}}}
+}

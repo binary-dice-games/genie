@@ -41,9 +41,6 @@ constexpr const char* kLayout = R"JSON({
     "vbox": { "type": "VerticalLayout", "children": {
       "target": { "type": "Label", "text": "Select a tilemap to paint.", "order": 0 },
       "body": { "type": "VerticalLayout", "visible": false, "order": 1, "children": {
-        "head": { "type": "HorizontalLayout", "spacing": 4.0, "order": 0, "children": {
-          "edit": { "type": "Button", "label": "Edit Tileset", "order": 0 }
-        } },
         "tools": { "type": "HorizontalLayout", "spacing": 2.0, "order": 1, "children": {
           "brush": { "type": "Button", "label": "", "tooltip": "Brush (B)", "order": 0 },
           "rect": { "type": "Button", "label": "", "tooltip": "Rectangle (R)", "order": 1 },
@@ -125,10 +122,6 @@ void tile_palette_window::on_init() {
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
   tree.with("vbox.target", [&](const auto& e) { target_ptr_ = e; });
   tree.with("vbox.body", [&](const auto& e) { body_ptr_ = e; });
-  tree.with("vbox.body.head.edit", [&](const auto& e) {
-    edit_id_ = wish_id_of(e);
-    (*e)["icon"_key] = genie_icon("tileset");
-  });
   const std::pair<const char*, tile_tool> tools[] = {{"brush", tile_tool::brush}, {"rect", tile_tool::rect},
       {"fill", tile_tool::fill}, {"erase", tile_tool::erase}, {"pick", tile_tool::pick}};
   for (const auto& [name, tool] : tools) {
@@ -316,11 +309,6 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
       em.set_tile_brush(bt->second);
       if (em.current_tile_tool() == tile_tool::none || em.current_tile_tool() == tile_tool::pick)
         em.set_tile_tool(tile_tool::brush);
-    } else if (widget_id == edit_id_ && gs.event_manager && !tileset_path_.empty()) {
-      auto params = dynamic_ptr{key_t{0U}, {}};
-      (*params)["path"_key] = tileset_path_;
-      gs.event_manager->send(kEditTilesetChannel, key_t{0U}, params);
-      gs.event_manager->dispatch({kEditTilesetChannel});
     }
     update_checked(gs);
   } else if (event_name == "changed"_key) {

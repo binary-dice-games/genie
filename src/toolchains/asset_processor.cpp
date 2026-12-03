@@ -35,21 +35,21 @@ struct cache_entry {
 using cache_map = std::unordered_map<std::string, cache_entry>;
 
 /// @brief Rejects a `.meta`-declared source path that could escape the
-///        `.meta` file's own directory (an absolute path, or one
-///        containing a `".."` component) -- mirrors `shader_asset.cpp`'s
-///        identical `is_safe_relative_path()` guard (that file has no
-///        access to this one's resolved-path context, and vice versa, so
-///        each keeps its own small copy rather than sharing one for two
-///        call sites).
-bool is_safe_relative_path(const std::string& rel) {
-  std::filesystem::path p{rel};
-  if (p.is_absolute())
+///        assets directory: an absolute path, or one whose `".."`
+///        components climb above the root (@p meta_rel is the `.meta`'s
+///        path relative to it). `".."` within the tree lets a generator
+///        such as the `tileset` toolchain read a sibling folder's images.
+bool is_safe_source_path(const std::string& meta_rel, const std::string& rel) {
+  const std::filesystem::path p{rel};
+  if (p.is_absolute() || p.has_root_name() || p.has_root_directory())
     return false;
-  for (const auto& part : p) {
-    if (part == "..")
-      return false;
-  }
-  return true;
+  bool climbs = false;
+  for (const auto& part : p)
+    climbs = climbs || part == "..";
+  if (!climbs)
+    return true;
+  const auto joined = (std::filesystem::path{meta_rel}.parent_path() / p).lexically_normal();
+  return !joined.empty() && *joined.begin() != "..";
 }
 
 uint64_t fnv_combine(uint64_t h, uint64_t v) {
@@ -260,9 +260,9 @@ std::vector<asset_process_result> asset_processor::run() {
     std::unordered_map<std::string, std::filesystem::path> resolved_sources;
     bool sources_ok = true;
     for (const auto& src : parsed->sources) {
-      if (!is_safe_relative_path(src.relative_path)) {
+      if (!is_safe_source_path(meta_rel, src.relative_path)) {
         results[i].error = meta_rel + ": source \"" + src.relative_path +
-            "\" escapes its asset's directory";
+            "\" escapes the assets directory";
         sources_ok = false;
         break;
       }
