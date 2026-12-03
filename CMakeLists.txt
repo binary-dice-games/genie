@@ -137,10 +137,20 @@ if(TRUE)
       PK_ENABLE_WATCHDOG=1 PK_ENABLE_DETERMINISM=1 PK_ENABLE_MIMALLOC=0
       PK_ENABLE_CUSTOM_SNAME=0)
   # NDEBUG turns PK_INLINE into __forceinline, which on MSVC emits no external
-  # definition. object.c defines the out-of-line PyObject__{userdata,dict,slots}
-  # that every other file calls, so it must be built without NDEBUG.
+  # definition. These files define PK_INLINE functions that other files call
+  # (PyObject__{userdata,dict,slots}, pk_typeinfo, c11__bit_length), so they
+  # must be built without NDEBUG. Release configs add -DNDEBUG to every file,
+  # so it has to be undefined explicitly.
+  set(genie_pocketpy_extern_inline_regex
+      "(objects/object|interpreter/typeinfo|common/chunkedvector)\\.c$")
+  set(genie_pocketpy_extern_inline_sources ${genie_pocketpy_sources})
+  list(FILTER genie_pocketpy_extern_inline_sources
+      INCLUDE REGEX "${genie_pocketpy_extern_inline_regex}")
+  set_source_files_properties(${genie_pocketpy_extern_inline_sources}
+      PROPERTIES COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/UNDEBUG,-UNDEBUG>")
   set(genie_pocketpy_ndebug_sources ${genie_pocketpy_sources})
-  list(FILTER genie_pocketpy_ndebug_sources EXCLUDE REGEX "objects/object\\.c$")
+  list(FILTER genie_pocketpy_ndebug_sources
+      EXCLUDE REGEX "${genie_pocketpy_extern_inline_regex}")
   list(APPEND genie_pocketpy_ndebug_sources
       ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_sandbox.c
       ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_alloc.cpp)
