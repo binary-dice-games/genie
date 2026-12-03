@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file prefab_mode.cpp
 /// @brief Implementation of prefab edit mode.
+#include "src/editor/animation_session.hpp"
 #include "src/editor/prefab_mode.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/logging/genie_log.hpp"
@@ -61,6 +62,8 @@ key_t open_prefab_scene(context& gs, const std::string& path) {
     throw std::runtime_error(
         "prefab edit mode needs the prefab, scene and editor managers");
   const key_t name = prefab_scene_name(path);
+  if (gs.animation_session)
+    gs.animation_session->stop(gs); // preview values must not leak into the switch
   if (gs.scene_manager->find(name)) {
     gs.editor_manager->set_active_scene(name);
     return name;
@@ -92,6 +95,8 @@ key_t open_prefab_scene(context& gs, const std::string& path) {
 
 void save_prefab_scene(context& gs, key_t scene_name) {
   require_editing(gs);
+  if (gs.animation_session)
+    gs.animation_session->suspend(gs); // save the real values
   auto sc = gs.scene_manager ? gs.scene_manager->find(scene_name) : nullptr;
   auto path = sc ? prefab_scene_path(*sc) : std::nullopt;
   if (!path || !gs.prefab_manager)

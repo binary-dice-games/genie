@@ -1,9 +1,11 @@
 // MIT License © 2026 Binary Dice Games
 /// @file genie_registry.cpp
 /// @brief Implementation of register_engine_classes().
+#include "src/imgui/timeline_renderer.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include "src/animation/animation_manager.hpp"
+#include "src/scene/animation_component.hpp"
 #include "src/assets/asset.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
@@ -22,6 +24,7 @@
 #include "src/editor/game_shell.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/animation_window.hpp"
 #include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/build_window.hpp"
@@ -68,6 +71,7 @@
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/scripting/script_manager.hpp"
 #include "src/assets/script_asset.hpp"
+#include "src/assets/animation_asset.hpp"
 #include "src/scene/script_component.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/server/scene_manager.hpp"
@@ -94,6 +98,7 @@ void register_engine_classes() {
   register_sound_asset();
   register_video_asset();
   register_script_asset();
+  register_animation_asset();
   register_prefab_asset();
   register_asset_manager();
 
@@ -103,6 +108,7 @@ void register_engine_classes() {
   register_mesh_component();
   register_material_component();
   register_animated_mesh_component();
+  register_animation_component();
   register_particle_emitter_component();
   register_particle_attractor_component();
   register_particle_force_field_component();
@@ -156,6 +162,7 @@ void register_engine_classes() {
   register_sketch_panel();
   register_tileset_editor_window();
   register_history_window();
+  register_animation_window();
   register_editor_shell();
   register_game_shell();
 
@@ -166,6 +173,7 @@ void register_engine_classes() {
   wish::register_all();
   register_viewport();
   register_curve_editor_element();
+  register_timeline_element();
 }
 
 } // namespace bdg::genie

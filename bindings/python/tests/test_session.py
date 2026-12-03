@@ -118,6 +118,19 @@ class TestGenericObjectModel(unittest.TestCase):
             self.assertEqual(b.get()["__probe"], 1)
 
 
+class TestAnimationComponent(unittest.TestCase):
+    """spec/37_animation_system: the component is driven by generic calls."""
+
+    def test_play_stop_and_query(self):
+        with Session() as s:
+            animation = s.instantiate("AnimationComponent")
+            animation.call("play", {"name": "jump", "fade": 0.2, "loop": False})
+            self.assertEqual(animation.call("current")["value"], "jump")
+            self.assertTrue(animation.call("is_playing")["value"])
+            animation.call("stop")
+            self.assertFalse(animation.call("is_playing")["value"])
+
+
 class TestSceneRoundTrip(unittest.TestCase):
     """Python port of tests/c_abi/smoke_test.c's scene round trip."""
 

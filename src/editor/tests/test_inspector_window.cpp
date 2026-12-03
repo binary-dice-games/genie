@@ -13,6 +13,7 @@
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/render/post_chain.hpp"
+#include "src/scene/mesh_component.hpp"
 #include "src/scene/script_component.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/scene/camera_component.hpp"
@@ -1592,4 +1593,24 @@ TEST_F(InspectorCameraEffectsTest, SoloTogglesTheDebugView) {
   EXPECT_EQ(ctx_->editor_manager->post_solo_slot(), 0);
   fire(base_ + ".menu.effect0_solo", "clicked"_key);
   EXPECT_EQ(ctx_->editor_manager->post_solo_slot(), -1);
+}
+
+// A component loaded from a prefab or scene file holds plain fields, without
+// the class prototype's attributes.
+TEST_F(InspectorWindowTest, PivotSourceOfALoadedMeshCanBeChanged) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MeshComponent"_key));
+  auto* mesh = genie::resolve_object(*ctx_, ref)->find_component("MeshComponent"_key);
+  ASSERT_NE(mesh, nullptr);
+  (*mesh)["pivot_source"_key] = field{bison::key_t{"Image"}};
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  auto combo = find_component_field_widget("MeshComponent"_key, "Pivot Source");
+  ASSERT_TRUE(combo);
+  dynamic payload;
+  payload["value"_key] = int32_t{0};
+  payload["text"_key] = std::string{"Mesh"};
+  fire_on(combo, "changed"_key, std::move(payload));
+  EXPECT_FALSE(static_cast<genie::mesh_component*>(mesh)->uses_image_pivot());
 }

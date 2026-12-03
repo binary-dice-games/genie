@@ -163,6 +163,11 @@ class inspector_window : public wish::form {
     std::shared_ptr<wish::object_inspector> inspector;
   };
 
+  /// @brief `AnimationComponent::"animation"` as a combo of the asset's
+  ///        animations (spec/37_animation_system).
+  void build_clip_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
+      bison::key_t component_class, component& comp, bison::dynamic_ptr& section_children, int32_t& idx);
+
   void refresh_from_selection(context& gs);
   /// @brief Builds the selected object's own top-level section: a header
   ///        showing its concrete registered class's `DisplayName` (the
@@ -304,10 +309,12 @@ class inspector_window : public wish::form {
   wish::ui_element_ptr title_ptr_; ///< icon + name + object menu row
   wish::ui_element_ptr title_icon_ptr_;
   wish::ui_element_ptr name_ptr_;
+  wish::ui_element_ptr visible_ptr_;
   wish::ui_element_ptr copy_id_ptr_;
   wish::ui_element_ptr add_ptr_; ///< "Add Component" MenuButton
   bison::key_t window_id_;
   bison::key_t name_id_;
+  bison::key_t visible_id_;
   bison::key_t duplicate_id_;
   bison::key_t delete_id_;
   uint64_t rename_requests_seen_ = 0;

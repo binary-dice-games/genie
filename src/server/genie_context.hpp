@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/animation/animation_manager.hpp"
+#include "src/animation/property_animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/audio/audio_manager.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -132,6 +133,12 @@ class context : public wish::context {
   /// `nav_manager`/`input_manager`. Advances every `animated_mesh_component`'s
   /// playback state -- see spec/14_animation/DESIGN.md.
   animation_manager_ptr animation_manager;
+
+  /// Drives every `animation_component` (spec/37_animation_system section
+  /// 6). Render-thread only; holds all playback state.
+  property_animation_manager_ptr property_animation_manager;
+  /// What the editor is animating (preview and record mode, spec/37).
+  std::shared_ptr<class animation_session> animation_session;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/

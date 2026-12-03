@@ -300,6 +300,9 @@ std::vector<asset_process_result> asset_processor::run() {
       continue;
     }
 
+    if (auto versioned = registry_.find(parsed->toolchain); versioned && versioned->output_version() != 0)
+      signature += ":v" + std::to_string(versioned->output_version());
+
     bool needs_process = options_.force;
     if (!needs_process) {
       auto lp = cache.rlock();

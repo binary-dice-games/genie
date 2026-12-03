@@ -1035,3 +1035,35 @@ TEST_F(EditorManagerTest, LockAndVisibilityStayEditableOnALockedLayer) {
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_)); // unlock
   EXPECT_TRUE(lyr->locked());
 }
+
+TEST_F(EditorManagerTest, ReparentKeepsTheWorldTransformAndUndoRestoresThePose) {
+  auto make = [&](const char* key, float x, float rotation) {
+    auto cmd = std::make_unique<genie::create_object_command>(
+        "Demo"_key, "L"_key, std::nullopt, bison::key_t{key}, key);
+    auto* raw = cmd.get();
+    ctx_->editor_manager->execute(*ctx_, std::move(cmd));
+    genie::object_ref ref{"Demo"_key, raw->created_id()};
+    ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+    auto* pose = static_cast<genie::pose_component*>(
+        genie::resolve_object(*ctx_, ref)->find_component("PoseComponent"_key));
+    pose->set_position(x, 0.0f);
+    pose->set_rotation(rotation);
+    return ref;
+  };
+  const auto a = make("a", 10.0f, 1.5707963f);
+  const auto b = make("b", 30.0f, 0.0f);
+  auto world = [&] { return genie::resolve_object(*ctx_, b)->world_transform(); };
+  const auto before = world();
+
+  ctx_->editor_manager->execute(*ctx_,
+      std::make_unique<genie::reparent_object_command>(b, "L"_key, std::nullopt, "b"_key, "L"_key, a, "b2"_key));
+  EXPECT_NEAR(world().tx, before.tx, 1e-3f);
+  EXPECT_NEAR(world().ty, before.ty, 1e-3f);
+  EXPECT_NEAR(world().m00, before.m00, 1e-4f);
+  EXPECT_NEAR(world().m10, before.m10, 1e-4f);
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  auto* pose = genie::resolve_object(*ctx_, b)->find_component("PoseComponent"_key);
+  EXPECT_FLOAT_EQ(pose->get_as<std::vector<float>>("position"_key, {})[0], 30.0f);
+  EXPECT_FLOAT_EQ(pose->get_as<float>("rotation"_key, -1.0f), 0.0f);
+}

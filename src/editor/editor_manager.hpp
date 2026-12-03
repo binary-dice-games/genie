@@ -46,7 +46,7 @@ using editor_manager_ptr = std::shared_ptr<editor_manager>;
  * gizmo is drawn, and click-drag on the viewport pans/zooms the camera
  * instead (see `spec/09_editor/DESIGN.md`).
  */
-enum class transform_tool { none, move, rotate, scale };
+enum class transform_tool { none, move, rotate, scale, bone };
 
 /// @brief The Scene view's tile tool (spec/30_tilemaps/DESIGN.md section
 ///        6.1); `none` leaves clicks to the transform tools.

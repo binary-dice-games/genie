@@ -3,6 +3,7 @@
 /// @brief Registers the Object prototype and implements object's
 ///        component/child helpers, world_transform(), and link_parents().
 #include "src/scene/object.hpp"
+#include "src/animation/animatable.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/scene/ref_param.hpp"
@@ -113,6 +114,17 @@ transform2d object::world_transform() const {
   return local;
 }
 
+bool visible_in_tree(const object& obj) {
+  const object* cur = &obj;
+  while (cur) {
+    if (!cur->visible())
+      return false;
+    auto ud = std::dynamic_pointer_cast<object_parent>(cur->getUserdata());
+    cur = ud ? ud->parent : nullptr;
+  }
+  return true;
+}
+
 void link_parents(object& root) {
   auto root_ud = std::dynamic_pointer_cast<object_parent>(root.getUserdata());
   layer* owning_layer = root_ud ? root_ud->owning_layer : nullptr;
@@ -168,6 +180,17 @@ void register_object() {
           attr<Category>("Identity"),
           // Edited in the Inspector's header row, not as a table field.
           attr<Hidden>()});
+  proto->addField(
+      "visible"_rkey,
+      field{
+          true,
+          attr<DisplayName>("Visible"),
+          attr<Description>("Hides this object and everything under it. Physics, audio and scripts keep "
+                            "running."),
+          attr<Category>("Identity"),
+          // Edited in the Inspector's header row and the Hierarchy's eye.
+          attr<Hidden>(),
+          attr<Animatable>()});
   proto->addField(
       "sibling_order"_rkey,
       field{

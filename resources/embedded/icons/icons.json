@@ -12,6 +12,7 @@
   "rigidbody": "sports_basketball",
   "trigger": "select_all",
   "animation": "animation",
+  "record": "fiber_manual_record",
   "video": "videocam",
   "particles": "grain",
   "attractor": "adjust",

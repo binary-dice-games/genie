@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tool_registry.cpp
 /// @brief Implementation of tool_registry.
+#include "src/editor/animation_session.hpp"
 #include "src/mcp/tool_registry.hpp"
 #include "src/mcp/tool_helpers.hpp"
 
@@ -56,6 +57,9 @@ json tool_registry::invoke(tool_context& tc, const std::string& name, const json
 
   // Play mode only exists with an editor UI attached (its shell calls
   // enter_edit_mode()); a headless session simulates continuously.
+  // An agent's edit would silently become keys (spec/37_animation_system).
+  if (tc.ctx.animation_session && tc.ctx.animation_session->recording())
+    throw tool_error("wrong_state", "the editor is recording an animation", "stop recording first");
   if (!tc.allow_play_edits && tc.em.ui_attached() &&
       tc.em.current_play_state(tc.ctx) != editor_manager::play_state::editing)
     throw tool_error(

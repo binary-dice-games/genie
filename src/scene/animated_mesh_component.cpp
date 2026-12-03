@@ -3,6 +3,7 @@
 /// @brief Registers the AnimatedMeshComponent prototype and implements its
 ///        cached atlas resolution.
 #include "src/scene/animated_mesh_component.hpp"
+#include "src/animation/animatable.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
@@ -71,7 +72,8 @@ void register_animated_mesh_component() {
           // ObjectInspector's static reflection can't discover -- the
           // Inspector keeps its own dedicated animation-name Combo row for
           // this field instead of the generic InputText dispatch.
-          attr<Hidden>()});
+          attr<Hidden>(),
+          attr<Animatable>()});
   proto->addField(
       "frame_rate"_rkey,
       field{

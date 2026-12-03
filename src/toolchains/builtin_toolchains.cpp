@@ -2,6 +2,7 @@
 /// @file builtin_toolchains.cpp
 #include "src/toolchains/builtin_toolchains.hpp"
 
+#include "src/toolchains/animation_toolchain.hpp"
 #include "src/toolchains/copy_toolchain.hpp"
 #include "src/toolchains/font_toolchain.hpp"
 #include "src/toolchains/material_toolchain.hpp"
@@ -19,6 +20,7 @@ void register_builtin_toolchains(toolchain_registry& registry, const std::string
   register_material_toolchain(registry);
   register_font_toolchain(registry);
   register_script_toolchain(registry);
+  register_animation_toolchain(registry);
   register_copy_toolchain(registry);
 }
 

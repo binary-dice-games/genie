@@ -221,6 +221,7 @@ void hierarchy_window::collect_rows(std::vector<hierarchy_row>& rows, object& ob
     row.icon = genie_icon("prefab");
   }
   row.prefab_locked = is_locked_prefab_node(obj);
+  row.object_visible = obj.visible();
   if (auto* info = dynamic_cast<agent_info_component*>(obj.find_component("AgentInfoComponent"_key))) {
     row.agent_description = info->get_as<std::string>("description"_key, std::string{});
     row.agent_read_only = info->read_only();
@@ -574,6 +575,9 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     if (row.is_layer) {
       add_layer_buttons(gs, path, row, node_children);
       first_child_order = 3;
+    } else {
+      add_object_buttons(gs, path, row, node_children);
+      first_child_order = 2;
     }
     node["children"_key] = node_children;
 
@@ -608,7 +612,7 @@ void hierarchy_window::add_layer_buttons(context& gs, const std::string& path, c
     b["icon"_key] = wish_icon(on ? icon_on : icon_off);
     b["tooltip"_key] = std::string{on ? tip_on : tip_off};
     b["order"_key] = order;
-    layer_toggles_[element_id(b)] = layer_toggle{row.layer_key, field};
+    layer_toggles_[element_id(b)] = layer_toggle{row.layer_key, field, std::nullopt};
     (*children)[static_cast<size_t>(order)] = dynamic_ptr{b};
     return b;
   };
@@ -619,7 +623,31 @@ void hierarchy_window::add_layer_buttons(context& gs, const std::string& path, c
       ["checked"_key] = row.layer_locked;
 }
 
+void hierarchy_window::add_object_buttons(context& gs, const std::string& path, const hierarchy_row& row,
+                                          const dynamic_ptr& children) {
+  auto& c = ctx();
+  row.node["row_buttons"_key] = true;
+  auto b = tree_elements_.stamp(c, gs, "Button"_key, path + ".visible");
+  b["label"_key] = std::string{};
+  b["icon"_key] = wish_icon(row.object_visible ? "visibility" : "visibility_off");
+  b["tooltip"_key] = std::string{row.object_visible ? "Hide object" : "Show object"};
+  b["order"_key] = 1;
+  b["checked"_key] = !row.object_visible;
+  layer_toggles_[element_id(b)] = layer_toggle{row.layer_key, "visible"_key, row.target};
+  (*children)[size_t{1}] = dynamic_ptr{b};
+}
+
 void hierarchy_window::toggle_layer_field(context& gs, const layer_toggle& toggle) {
+  if (toggle.object) {
+    object* obj = resolve_object(gs, *toggle.object);
+    if (!obj || !gs.editor_manager)
+      return;
+    dynamic value;
+    value["visible"_key] = !obj->visible();
+    gs.editor_manager->execute(
+        gs, std::make_unique<set_field_command>(*toggle.object, "visible"_key, std::move(value), std::nullopt));
+    return;
+  }
   layer* lyr = resolve_layer(gs, scene_name_, toggle.layer_key);
   if (!lyr || !gs.editor_manager)
     return;

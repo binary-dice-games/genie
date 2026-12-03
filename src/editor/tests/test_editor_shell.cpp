@@ -302,7 +302,7 @@ TEST_F(EditorShellTest, HistoryPanelIsDockedWithTheInspector) {
       }
     }
   EXPECT_TRUE(same_area);
-  EXPECT_EQ(genie::kEditorDockLayoutVersion, 7); // bumped when the Sketch tab joined the dock
+  EXPECT_EQ(genie::kEditorDockLayoutVersion, 8); // bumped when the Animation tab joined the dock
 }
 
 TEST_F(EditorShellTest, WindowMenuTogglesHistory) {

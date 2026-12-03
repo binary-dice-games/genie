@@ -92,15 +92,21 @@ class asset_window : public wish::form {
     std::string drag_class;
   };
 
+  /// @brief First free "<selected folder>/<stem><N><extension>".
+  std::string new_asset_path(context& gs, const std::string& stem, const std::string& extension) const;
   void refresh_from_disk(context& gs);
   /// @brief Queues an offscreen render of scene/prefab @p rel_path when it has
   ///        no up-to-date thumbnail and its `.meta` does not opt out (see
   ///        `thumbnail_wanted()`). No-op without a renderer to draw it.
   void request_thumbnail(context& gs, const std::string& rel_path);
-  /// @brief "New Material": writes a white `materials/Material<N>.mat`
-  ///        file through an undoable `create_material_command`, then shows
-  ///        it in the grid.
+  /// @brief "New Material": writes a white `Material<N>.mat` file in
+  ///        the selected folder through an undoable
+  ///        `create_material_command`.
   void create_material(context& gs);
+
+  /// @brief "New Animation": creates `Animation<N>.anim` in the selected
+  ///        folder through an undoable `create_animation_command`.
+  void create_animation(context& gs);
 
   /// What a "Rebuild" menu entry reruns the asset toolchains on.
   enum class rebuild_scope { selected, folder, type, all };
@@ -180,6 +186,7 @@ class asset_window : public wish::form {
   wish::ui_element_ptr crumbs_ptr_; ///< breadcrumb HorizontalLayout
   bison::key_t window_id_;
   bison::key_t btn_refresh_id_;
+  bison::key_t btn_new_animation_id_;
   bison::key_t btn_new_material_id_;
   bison::key_t search_id_;
   bison::key_t size_id_;

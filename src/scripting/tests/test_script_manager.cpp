@@ -3,6 +3,7 @@
 // ScriptComponent, lifecycle callbacks, the bison bridge, engine event
 // routing, generator coroutines and the genie API
 // (spec/23_scripting/DESIGN.md sections 6-9, PLAN steps 3-10).
+#include "src/scene/animation_component.hpp"
 #include "src/server/package_manager.hpp"
 #include "src/server/prefab_manager.hpp"
 #include "src/assets/asset_manager.hpp"
@@ -201,6 +202,27 @@ class ScriptManagerTest : public ::testing::Test {
 } // namespace
 
 // ── Lifecycle (DESIGN 8.1) ───────────────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, ScriptsDriveTheAnimationComponent) {
+  write("scripts/anim.py", R"(
+from genie import Behaviour
+class Anim(Behaviour):
+    def on_start(self):
+        self.object.animation.play('jump', 0.25, False)
+        self.now = self.object.animation.current()
+)");
+  auto obj = add_object("Hero", 0, 0, {"scripts/anim.py"});
+  obj->set_component("AnimationComponent"_key, dynamic::create_instance("genie"_key, "AnimationComponent"_key));
+  frames(2);
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "now"), "jump");
+  auto* animation = dynamic_cast<genie::animation_component*>(obj->find_component("AnimationComponent"_key));
+  const auto requests = animation->take_requests();
+  ASSERT_EQ(requests.size(), 1u);
+  EXPECT_EQ(requests[0].name, "jump");
+  EXPECT_FLOAT_EQ(requests[0].seconds, 0.25f);
+  EXPECT_EQ(requests[0].loop, std::optional<bool>{false});
+}
 
 TEST_F(ScriptManagerTest, AppQuitCallsTheQuitService) {
   write("scripts/quit.py", R"(

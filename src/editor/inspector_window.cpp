@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file inspector_window.cpp
 /// @brief Implementation of the InspectorWindow form.
+#include "src/assets/animation_asset.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/package_commands.hpp"
 #include "src/assets/post_effect_asset.hpp"
@@ -50,6 +51,25 @@ using namespace bdg::bison;
 namespace wish = bdg::wish;
 
 namespace {
+
+/// @brief Give @p comp's key-enum fields their prototype's attributes back.
+///        Values read from a scene or prefab file are plain fields, and the
+///        object inspector ignores a combo change on one.
+void restore_key_enums(key_t component_class, component& comp) {
+  auto proto = find_class_prototype("genie"_key, component_class);
+  if (!proto)
+    return;
+  proto->forEach([&](key_t field_key, const field& declared) {
+    if (!declared.is<key_t>() || !declared.findAttribute<Enum>())
+      return;
+    field& live = comp[field_key];
+    if (!live.is<key_t>() || live.findAttribute<Enum>())
+      return;
+    field restored = declared;
+    restored.as<key_t>() = live.as<key_t>();
+    live = std::move(restored);
+  });
+}
 
 /// "MaterialAsset" -> "Material Asset" (a drag class as display text).
 std::string class_label(const std::string& klass) {
@@ -136,9 +156,10 @@ constexpr const char* kInspectorLayout = R"({
           "visible": false,
           "children": {
             "icon": { "type": "Image", "width": 18, "height": 18, "tint": "#DCDFE4", "order": 0 },
-            "name": { "type": "InputText", "label": "##name", "width": -1, "flags": 64, "order": 1 },
+            "visible": { "type": "Checkbox", "label": "##visible", "tooltip": "Visible", "order": 1 },
+            "name": { "type": "InputText", "label": "##name", "width": -1, "flags": 64, "order": 2 },
             "menu": {
-              "type": "MenuButton", "label": "", "tooltip": "Object", "order": 2,
+              "type": "MenuButton", "label": "", "tooltip": "Object", "order": 3,
               "children": {
                 "duplicate": { "type": "MenuItem", "label": "Duplicate", "order": 0 },
                 "delete": { "type": "MenuItem", "label": "Delete", "order": 1 },
@@ -245,6 +266,10 @@ void inspector_window::on_init() {
   tree.with("vbox.title.name", [&](const auto& e) {
     name_ptr_ = e;
     name_id_ = wish_id_of(e);
+  });
+  tree.with("vbox.title.visible", [&](const auto& e) {
+    visible_ptr_ = e;
+    visible_id_ = wish_id_of(e);
   });
   tree.with("vbox.title.menu", [&](const auto& e) { (*e)["icon"_key] = wish_icon("more"); });
   tree.with("vbox.title.menu.duplicate", [&](const auto& e) {
@@ -355,6 +380,42 @@ void inspector_window::build_animation_combo_row(context& gs, const std::string&
   std::string field_path = base_path + ".field" + std::to_string(field_idx++);
   auto widget = stamp_widget(gs, "Combo"_key, field_path);
   (*widget)["label"_key] = display_name;
+  (*widget)["items"_key] = items;
+  (*widget)["value"_key] = selected_index;
+  animation_combo_widgets_[wish_id_of(widget)] = field_binding{component_class, "animation"_key};
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+}
+
+void inspector_window::build_clip_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
+    key_t component_class, component& comp, dynamic_ptr& section_children, int32_t& idx) {
+  const std::string path = comp.get_as<std::string>("asset"_key, std::string{});
+  const std::string current = comp.get_as<std::string>("animation"_key, std::string{});
+  // "(none)" first; the current name stays listed even if the asset lacks it
+  // or has not finished loading.
+  std::vector<std::string> names{std::string{}};
+  if (gs.asset_manager && !path.empty()) {
+    asset_ptr loaded;
+    try {
+      loaded = gs.asset_manager->load(path, "AnimationAsset"_key);
+    } catch (const std::runtime_error&) {
+      // A path outside the sandbox: nothing to list.
+    }
+    if (auto* animations = dynamic_cast<animation_asset*>(loaded.get()))
+      for (const anim_clip& clip : animations->data()->clips)
+        names.push_back(clip.name);
+  }
+  if (std::find(names.begin(), names.end(), current) == names.end())
+    names.push_back(current);
+  std::string items;
+  int32_t selected_index = 0;
+  for (size_t i = 0; i < names.size(); ++i) {
+    items += (i ? "\n" : "") + (names[i].empty() ? std::string{"(none)"} : names[i]);
+    if (names[i] == current)
+      selected_index = static_cast<int32_t>(i);
+  }
+
+  auto widget = stamp_widget(gs, "Combo"_key, base_path + ".field" + std::to_string(field_idx++));
+  (*widget)["label"_key] = std::string{"Animation"};
   (*widget)["items"_key] = items;
   (*widget)["value"_key] = selected_index;
   animation_combo_widgets_[wish_id_of(widget)] = field_binding{component_class, "animation"_key};
@@ -575,6 +636,7 @@ wish::ui_element_ptr inspector_window::build_component_section(
         menu->refresh_children_order();
       }
   }
+  restore_key_enums(component_class, comp);
   oi->set_target(gs, alias_ptr(&comp));
   sections_.push_back(inspector_section{component_class, oi});
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
@@ -596,6 +658,8 @@ wish::ui_element_ptr inspector_window::build_component_section(
   if (component_class.id == "AnimatedMeshComponent"_key.id) {
     if (auto* anim_comp = dynamic_cast<animated_mesh_component*>(&comp))
       build_animation_combo_row(gs, base_path, field_idx, component_class, *anim_comp, section_children, idx);
+  } else if (component_class.id == "AnimationComponent"_key.id) {
+    build_clip_combo_row(gs, base_path, field_idx, component_class, comp, section_children, idx);
   } else if (component_class.id == "ParticleEmitterComponent"_key.id) {
     if (auto* particle_comp = dynamic_cast<particle_emitter_component*>(&comp)) {
       build_particle_curve_row(
@@ -1020,6 +1084,7 @@ void inspector_window::refresh_from_selection(context& gs) {
     key_t obj_class = obj->as<key_t>(dynamic::CLASS);
     (*title_icon_ptr_)["src"_key] = object_icon(*obj);
     (*name_ptr_)["value"_key] = obj->get_as<std::string>("name"_key, std::string{});
+    (*visible_ptr_)["value"_key] = obj->visible();
     (*header_ptr_)["text"_key] =
         class_display_name("genie"_key, obj_class) + "  |  #" + std::to_string(obj->id().id) + locked_suffix;
     (*copy_id_ptr_)["copy_text"_key] = std::to_string(obj->id().id);
@@ -1500,7 +1565,8 @@ void inspector_window::on_animation_combo_changed(context& gs, key_t widget_id, 
   // the selected animation name directly, no index->name lookup needed on
   // this side (see animation_combo_widgets_'s doc comment).
   dynamic new_value;
-  new_value[it->second.field_name] = payload.as<std::string>("text"_key);
+  const std::string text = payload.as<std::string>("text"_key);
+  new_value[it->second.field_name] = text == "(none)" ? std::string{} : text;
   auto cmd = std::make_unique<set_field_command>(
       *selection, it->second.field_name, std::move(new_value), it->second.component_class);
   gs.editor_manager->execute(gs, std::move(cmd));
@@ -1598,6 +1664,14 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
     } else if (widget_id == name_id_ && event_name == "changed"_key) {
       suppress_refresh_ = true;
       on_name_changed(gs, payload);
+    } else if (widget_id == visible_id_ && event_name == "changed"_key) {
+      if (gs.editor_manager)
+        if (auto selection = gs.editor_manager->current_selection()) {
+          dynamic value;
+          value["visible"_key] = payload.get_as<bool>("value"_key, true);
+          gs.editor_manager->execute(
+              gs, std::make_unique<set_field_command>(*selection, "visible"_key, value, std::nullopt));
+        }
     } else if (event_name == "clicked"_key && (widget_id == duplicate_id_ || widget_id == delete_id_)) {
       on_object_menu(gs, widget_id);
     } else if (event_name == "clicked"_key && add_menu_items_.count(widget_id)) {

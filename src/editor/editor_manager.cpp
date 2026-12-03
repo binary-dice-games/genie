@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file editor_manager.cpp
 /// @brief Implementation of editor_manager.
+#include "src/editor/animation_session.hpp"
 #include "src/editor/editor_manager.hpp"
 
 #include "src/editor/editor_command.hpp"
@@ -62,6 +63,9 @@ bool editor_manager::execute(context& ctx, std::unique_ptr<editor_command> cmd, 
   // The label describes the state before the command runs (a removed
   // object's name), so it is captured first (spec/29_undo_history 5.1).
   cmd->capture_label(ctx);
+  // Record mode turns a property edit into animation keys (spec/37).
+  if (ctx.animation_session && ctx.animation_session->record(ctx, *cmd, merge_id))
+    return true;
   cmd->redo(ctx);
   ++*revision_.wlock();
   {
@@ -466,6 +470,8 @@ void editor_manager::play(context& ctx) {
   if (state == play_state::playing)
     return;
   log_info(kLogEditor, state == play_state::paused ? "resume play mode" : "enter play mode");
+  if (state == play_state::editing && ctx.animation_session)
+    ctx.animation_session->stop(ctx); // snapshot the real values
   if (state == play_state::editing && scene_manager_) {
     // Snapshot every loaded scene, so Stop can bring back the edit-time state.
     std::vector<std::pair<key_t, std::string>> snapshots;

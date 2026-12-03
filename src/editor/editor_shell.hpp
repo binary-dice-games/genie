@@ -45,6 +45,7 @@ class hierarchy_window;
 class inspector_window;
 class asset_window;
 class nav_mesh_editor_window;
+class animation_window;
 class history_window;
 class log_window;
 class tile_palette_window;
@@ -55,7 +56,7 @@ class build_window;
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 7;
+inline constexpr int32_t kEditorDockLayoutVersion = 8;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -161,6 +162,7 @@ class editor_shell : public wish::form {
     tool_move,
     tool_rotate,
     tool_scale,
+    tool_bone,
     pivot_mode, ///< `action_arg_` holds the pivot_mode index
     toggle_grid,
     toggle_post_preview, ///< View > Preview Post-Processing (spec/34_post_processing)
@@ -220,6 +222,7 @@ class editor_shell : public wish::form {
   std::shared_ptr<sketch_panel> sketch_;
   std::shared_ptr<tileset_editor_window> tileset_;
   std::shared_ptr<history_window> history_;
+  std::shared_ptr<animation_window> animation_;
   std::shared_ptr<build_window> build_;
   std::map<std::string, std::string> panel_paths_;
   std::vector<create_choice> create_choices_; ///< Create menu entries by flat index.

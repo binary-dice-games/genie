@@ -1,5 +1,8 @@
 # genie editor icons
 
+`bone.png` is genie's own drawing (Material Symbols has no bone), so it is not
+listed in `icons.json`.
+
 Icons for genie's editor UI (see `spec/21_editor_ux/DESIGN.md` section 9).
 All are [Material Symbols](https://fonts.google.com/icons) (Apache License
 2.0), style **Outlined**, weight 400, fill 0, optical size 48, rendered white

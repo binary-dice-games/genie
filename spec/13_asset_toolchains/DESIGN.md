@@ -143,6 +143,10 @@ Two deliberate departures from "just serialize a `dynamic` with
   `get_as<T>()`/`findField<T>()` — reading was never the problem, only
   writing back out as JSON *text* was.
 
+A toolchain whose output format changes returns a non-zero
+`toolchain::output_version()`, appended to the signature as `:vN`, so a new
+engine rebakes unchanged sources (spec/37_animation_system).
+
 A cached entry is stale (and the asset reprocessed) when: no entry exists
 for this `.meta`, the signature differs, `--force` was passed, or any of the
 entry's own previously-recorded output files no longer exists on disk

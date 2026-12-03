@@ -444,6 +444,11 @@ zips plus a player project that mounts them, reference counted, as scenes
 load. See [docs/packages.md](docs/packages.md) and
 [spec/36_asset_packages/DESIGN.md](spec/36_asset_packages/DESIGN.md).
 
+**Property animation** (`AnimationComponent`) plays named animations that
+key any animatable component field, or visibility, over an object's subtree,
+with cross-fades; the editor records and retimes them on a timeline and
+poses skeletons with a bone tool. See [docs/animation.md](docs/animation.md).
+
 ## Quick Build
 
 ```sh
@@ -496,6 +501,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/sketch.md](docs/sketch.md) | Sketch layers: drawing tools, symbols, cells, several sketches, what the agent can read. |
 | [docs/shadows.md](docs/shadows.md) | 2D shadows: lights and sprites that cast/receive, light height and shadow length, softness, limits, settings. |
 | [docs/post_processing.md](docs/post_processing.md) | Camera post-processing: effect slots, the built-in library, writing effects, HUD layers. |
+| [docs/animation.md](docs/animation.md) | Property animation: `.animation` assets, the Animation Component, playback and cross-fades. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/demo_content.md](docs/demo_content.md) | The demo project's generated asset pack: conventions, regenerating, adding sprites. |

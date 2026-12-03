@@ -78,7 +78,8 @@ vec2 sort_point(object& obj);
 sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index);
 
 /**
- * @brief Stable-sorts @p cells into draw order (back to front) for
+ * @brief Drops the cells of hidden objects (`visible_in_tree()`), then
+ *        stable-sorts the rest into draw order (back to front) for
  *        @p lyr's sort mode: groups by `group_key()`, then the objects of a
  *        group by child `"sort_order"` and hierarchy order (parent before
  *        children; siblings by `"sibling_order"`, then key -- the

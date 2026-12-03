@@ -119,6 +119,8 @@ class hierarchy_window : public wish::form {
     /// and offer no editing actions.
     bool layer_visible = true;
     bool layer_locked = false;
+    /// An object row's own `"visible"` (spec/37_animation_system 3.1).
+    bool object_visible = true;
     /// The row's TreeNode element (rebuilt every refresh).
     wish::ui_element_ptr node;
   };
@@ -146,11 +148,15 @@ class hierarchy_window : public wish::form {
   struct layer_toggle {
     bison::key_t layer_key;
     bison::key_t field; ///< `"visible"` or `"locked"`
+    std::optional<object_ref> object; ///< Set for an object row's eye.
   };
 
   /// @brief Flip @p toggle's layer field through an undoable
   ///        `set_layer_field_command`.
   void toggle_layer_field(context& gs, const layer_toggle& toggle);
+  /// @brief Stamps the visibility button of object row @p row at order 1.
+  void add_object_buttons(context& gs, const std::string& path, const hierarchy_row& row,
+                          const bison::dynamic_ptr& children);
   /// @brief Stamps the visibility and lock buttons of layer row @p row
   ///        (wish `TreeNode` `row_buttons`) into @p children at orders 1, 2.
   void add_layer_buttons(context& gs, const std::string& path, const hierarchy_row& row,

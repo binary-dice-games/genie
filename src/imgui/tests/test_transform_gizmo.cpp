@@ -360,6 +360,52 @@ constexpr float kScaleSnapStep = 0.1f; // must match kScaleSnapStep
 
 } // namespace
 
+// ── Bone tool ─────────────────────────────────────────────────────────────
+
+class BoneToolTest : public GizmoTest {
+ protected:
+  // "tip" sits 60 units to the right of "A", so one bone spans them.
+  void SetUp() override {
+    GizmoTest::SetUp();
+    auto tip = genie::object::create("tip");
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(60.0f, 0.0f);
+    tip_pose_ = pose;
+    tip->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto* root = genie::resolve_object(*ctx_, genie::object_ref{"GizmoScene"_key, object_id_});
+    root->add_child("tip"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(tip)});
+    ctx_->scene_manager->find("GizmoScene"_key)->reindex_objects();
+    select_object();
+    ctx_->editor_manager->set_tool(genie::transform_tool::bone);
+  }
+
+  std::shared_ptr<genie::pose_component> tip_pose_;
+
+  void drag(float x0, float y0, float x1, float y1) {
+    frame(ImVec2(-1.0f, -1.0f));
+    frame(local_to_screen(x0, y0), false);
+    frame(local_to_screen(x0, y0), true);
+    frame(local_to_screen(x1, y1), true);
+    frame(local_to_screen(x1, y1), false);
+  }
+};
+
+TEST_F(BoneToolTest, DraggingAJointRotatesItsParentAsOneUndoStep) {
+  drag(kPivotX + 60.0f, kPivotY, kPivotX, kPivotY + 90.0f);
+  EXPECT_NEAR(pose()->get_as<float>("rotation"_key, 0.0f), 1.5707963f, 1e-3f);
+  // The child keeps its place on the parent, so the chain stays joined.
+  EXPECT_FLOAT_EQ(static_cast<genie::vec2>(genie::vec2_field_view((*tip_pose_)["position"_key])).x, 60.0f);
+  EXPECT_FLOAT_EQ(tip_pose_->get_as<float>("rotation"_key, 0.0f), 0.0f);
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_FLOAT_EQ(pose()->get_as<float>("rotation"_key, 0.0f), 0.0f);
+}
+
+TEST_F(BoneToolTest, DraggingTheRootJointMovesTheRoot) {
+  drag(kPivotX, kPivotY, kPivotX + 20.0f, kPivotY + 10.0f);
+  EXPECT_FLOAT_EQ(pose_position().x, 20.0f);
+  EXPECT_FLOAT_EQ(pose_position().y, 10.0f);
+}
+
 // ── Move ──────────────────────────────────────────────────────────────────────
 
 TEST_F(GizmoTest, ClickDragMoveFreeHandleMovesObjectFreelyAndCommitsOnRelease) {

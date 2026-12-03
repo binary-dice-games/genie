@@ -2,6 +2,7 @@
 /// @file script_component.cpp
 /// @brief Registers the ScriptComponent prototype and its slot methods.
 #include "src/scene/script_component.hpp"
+#include "src/animation/animatable.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/scene/ref_param.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -178,6 +179,7 @@ void register_script_component() {
           attr<Description>(
               "Set a declared script parameter (saved with the scene). Params: \"index\" (int), "
               "\"name\" (str), \"value\".")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<NotAnimatable>());
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Script"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<EditorIcon>(wish_icon("document")));

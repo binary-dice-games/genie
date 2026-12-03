@@ -28,6 +28,9 @@ namespace bdg::genie {
  *    same collection pattern. A child object's `pose_component` is relative
  *    to its parent (see `world_transform()`).
  *  - `"name"` (`std::string`) -- for lookup/debugging.
+ *  - `"visible"` (`bool`, default `true`) -- `false` hides this object and its
+ *    whole subtree from drawing, lighting and picking; simulation is not
+ *    affected (spec/37_animation_system/DESIGN.md section 3.1).
  *  - `"id"` (`bison::key_t`) -- stable identifier assigned once, at
  *    creation, by `object::create()`. Unlike a `"children"`-collection key
  *    (which can change if the object is moved to a different parent), the
@@ -151,9 +154,13 @@ class object : public bison::cloneable_dynamic<object> {
   ///        pointer cache" section.
   bison::key_t id() const { return cached_field_or<bison::key_t>(*this, id_field_, bison::key_t{"id"}, bison::key_t{}); }
 
+  /// @brief This object's own `"visible"` field (see visible_in_tree()).
+  bool visible() const { return cached_field_or<bool>(*this, visible_field_, bison::key_t{"visible"}, true); }
+
  private:
   mutable bison::field* id_field_ = nullptr;
   mutable bison::field* components_field_ = nullptr;
+  mutable bison::field* visible_field_ = nullptr;
 };
 
 class layer;
@@ -192,6 +199,10 @@ class object_parent : public bison::userdata {
  * @p root itself is left with no parent set (it has none in this subtree).
  */
 void link_parents(object& root);
+
+/// @brief Whether @p obj and every one of its ancestors is visible. Requires
+///        linked parents, like `object::world_transform()`.
+bool visible_in_tree(const object& obj);
 
 /**
  * @brief Insert @p entry under @p entry_key into @p owner's named-collection

@@ -11,6 +11,7 @@
 
 #include "src/client/genie_client.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/timeline_renderer.hpp"
 #include "src/server/genie_server.hpp"
 
 #include <server/renderer.hpp>
@@ -143,7 +144,8 @@ genie_create_windowed(const char* renderer, const char* title, int width, int he
     // as wish's "unknown element" placeholder.
     [[maybe_unused]] wish::render_fn_map render_fns{
         {"Viewport"_key.id, genie::render_viewport},
-        {"CurveEditor"_key.id, genie::render_curve_editor}};
+        {"CurveEditor"_key.id, genie::render_curve_editor},
+        {"Timeline"_key.id, genie::render_timeline}};
     if (name == "sdl3_gpu") {
 #ifdef GENIE_SDL3_GPU_ENABLED
       r = std::make_unique<genie::sdl3_gpu_renderer>(

@@ -14,6 +14,8 @@
 #include "src/editor/editor_ui_util.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/animation_session.hpp"
+#include "src/editor/animation_window.hpp"
 #include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/sketch_panel.hpp"
@@ -335,7 +337,8 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("pan", menu_item("&Pan Tool", "Q", genie_icon("pan")))
       .add("move", menu_item("&Move Tool", "W", genie_icon("move")))
       .add("rotate", menu_item("R&otate Tool", "E", genie_icon("rotate")))
-      .add("scale", menu_item("&Scale Tool", "R", genie_icon("scale")));
+      .add("scale", menu_item("&Scale Tool", "R", genie_icon("scale")))
+      .add("bone", menu_item("&Bone Tool", "Y", genie_icon("bone")));
 
   // Create menu: JSON templates (object_templates.hpp) + Object subclasses.
   create_choices_.clear();
@@ -381,6 +384,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("sketch", menu_item("S&ketch", {}, wish_icon("edit")))
       .add("tileset", menu_item("Tile&set", {}, genie_icon("tileset")))
       .add("history", menu_item("Hi&story", {}, wish_icon("history")))
+      .add("animation", menu_item("Ani&mation", {}, genie_icon("sprite")))
       .add("sep", kSeparator)
       .add("reset", menu_item("&Reset Layout", {}, wish_icon("refresh")));
 
@@ -406,6 +410,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("move", icon_button(genie_icon("move"), "Move (W)"))
       .add("rotate", icon_button(genie_icon("rotate"), "Rotate (E)"))
       .add("scale", icon_button(genie_icon("scale"), "Scale (R)"))
+      .add("bone", icon_button(genie_icon("bone"), "Bone (Y)"))
       .add("pivot",
           "\"type\":\"MenuButton\",\"label\":\"Center\",\"icon\":" + q(genie_icon("center")) +
               ",\"tooltip\":\"Pivot for rotating and scaling several objects\"," + pivots.str())
@@ -476,7 +481,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "right",
           0.30f,
           area({"tiles", "sketch", "inspector", "history"}, "inspector"),
-          split("down", 0.30f, area({"log", "navigation", "tileset", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
+          split("down", 0.30f, area({"log", "navigation", "tileset", "animation", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
   children_builder layout;
   layout.add("root", tree);
 
@@ -526,6 +531,7 @@ void editor_shell::on_init() {
   sketch_ = make_panel<sketch_panel>("SketchPanel"_key, "sketch");
   tileset_ = make_panel<tileset_editor_window>("TilesetEditorWindow"_key, "tileset");
   history_ = make_panel<history_window>("HistoryWindow"_key, "history");
+  animation_ = make_panel<animation_window>("AnimationWindow"_key, "animation");
   build_ = dynamic::instantiate<build_window>("genie"_key, "BuildWindow"_key);
   build_->init(ctx(), sync_ctx_);
   panel_paths_["scene"] = internal_root_key_ + "_scene";
@@ -564,6 +570,7 @@ void editor_shell::on_init() {
   bind("menu.edit.move", action::tool_move);
   bind("menu.edit.rotate", action::tool_rotate);
   bind("menu.edit.scale", action::tool_scale);
+  bind("menu.edit.bone", action::tool_bone);
   bind("menu.view.grid", action::toggle_grid);
   bind("menu.view.post_fx", action::toggle_post_preview);
   bind("menu.view.nav", action::toggle_nav_overlay);
@@ -580,7 +587,8 @@ void editor_shell::on_init() {
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
   for (const char* p :
-      {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "sketch", "tileset", "history"})
+      {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "sketch", "tileset", "history",
+           "animation"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
   {
@@ -603,6 +611,7 @@ void editor_shell::on_init() {
   bind("toolbar.move", action::tool_move);
   bind("toolbar.rotate", action::tool_rotate);
   bind("toolbar.scale", action::tool_scale);
+  bind("toolbar.bone", action::tool_bone);
   bind("toolbar.grid", action::toggle_grid);
   for (size_t i = 0; i < std::size(kPivotItems); ++i)
     bind("toolbar.pivot.p" + std::to_string(i), action::pivot_mode, std::to_string(i));
@@ -637,7 +646,8 @@ void editor_shell::destruct_panels() {
   for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(inspector_.get()),
                          static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get()),
                          static_cast<dynamic*>(log_.get()), static_cast<dynamic*>(tiles_.get()),
-                         static_cast<dynamic*>(tileset_.get()), static_cast<dynamic*>(history_.get())})
+                         static_cast<dynamic*>(tileset_.get()), static_cast<dynamic*>(history_.get()),
+                         static_cast<dynamic*>(animation_.get())})
     if (panel && panel->findMethod("__destruct"_key))
       panel->call("__destruct"_key, dynamic{});
 }
@@ -743,10 +753,12 @@ void editor_shell::refresh_chrome(context& gs) {
   set("toolbar.move", "checked"_key, tool == transform_tool::move);
   set("toolbar.rotate", "checked"_key, tool == transform_tool::rotate);
   set("toolbar.scale", "checked"_key, tool == transform_tool::scale);
+  set("toolbar.bone", "checked"_key, tool == transform_tool::bone);
   set("menu.edit.pan", "checked"_key, tool == transform_tool::none);
   set("menu.edit.move", "checked"_key, tool == transform_tool::move);
   set("menu.edit.rotate", "checked"_key, tool == transform_tool::rotate);
   set("menu.edit.scale", "checked"_key, tool == transform_tool::scale);
+  set("menu.edit.bone", "checked"_key, tool == transform_tool::bone);
 
   const auto pivot = static_cast<size_t>(em->current_pivot_mode());
   for (size_t i = 0; i < std::size(kPivotItems); ++i)
@@ -963,6 +975,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
   case action::tool_scale:
     em->set_tool(transform_tool::scale);
     break;
+  case action::tool_bone:
+    em->set_tool(transform_tool::bone);
+    break;
   case action::pivot_mode:
     em->set_pivot_mode(static_cast<pivot_mode>(std::stoi(a.arg)));
     break;
@@ -1076,6 +1091,8 @@ void editor_shell::start_build(context& gs, bool clean, bool run) {
   if (!build_)
     return;
   auto* em = gs.editor_manager.get();
+  if (gs.animation_session)
+    gs.animation_session->stop(gs);
   const bool unsaved =
       em && scene_name_.id && (scene_path_.empty() || !em->is_saved(scene_name_, scene_path_));
   build_->request_build(gs, build_window::request{clean, run}, unsaved, [this](context& g) {
@@ -1216,6 +1233,8 @@ bool editor_shell::save_scene(context& gs, const std::string& path) {
   try {
     std::error_code ec;
     std::filesystem::create_directories((gs.resource_dir / path).parent_path(), ec);
+    if (gs.animation_session)
+      gs.animation_session->suspend(gs); // save the real values
     gs.scene_manager->save(scene_name_, path);
     // A project's scenes are source assets: keep assets/ in step.
     if (gs.asset_manager)

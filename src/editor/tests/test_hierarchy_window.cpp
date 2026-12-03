@@ -858,9 +858,14 @@ TEST_F(HierarchyWindowTest, LayerRowsCarryVisibilityAndLockRowButtons) {
   EXPECT_EQ(ctx_->ui_objects[root_ + ".vbox.tree.rows.0.lock"]->get_as<std::string>("icon"_key, std::string{}),
             genie::wish_icon("lock_open"));
 
-  click_create(); // object rows get no buttons
-  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.1.visible"));
-  EXPECT_FALSE(row_node(1)->get_as<bool>("row_buttons"_key, false));
+  click_create(); // object rows get an eye (spec/37), no padlock
+  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.1.visible"));
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.1.lock"));
+
+  fire("vbox.tree.rows.1.visible", "clicked"_key);
+  EXPECT_EQ(ctx_->ui_objects[root_ + ".vbox.tree.rows.1.visible"]->get_as<std::string>("icon"_key, std::string{}),
+            genie::wish_icon("visibility_off"));
+  ctx_->editor_manager->undo(*ctx_);
 }
 
 TEST_F(HierarchyWindowTest, VisibilityButtonTogglesTheLayerUndoably) {

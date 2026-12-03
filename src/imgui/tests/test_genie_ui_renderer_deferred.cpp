@@ -540,6 +540,35 @@ TEST_F(RenderViewportDeferredTest, GeometryVertexCarriesMaterialColorAndEmissive
   sa.stop();
 }
 
+TEST_F(RenderViewportDeferredTest, MeshColorMultipliesTintAndHiddenObjectsAreNotDrawn) {
+  // spec/37_animation_system step 1.
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  std::vector<genie::object*> meshes;
+  auto vp = make_deferred_viewport();
+  genie::scene_ptr sc = gs->scene_manager->find("DeferredTestScene"_key);
+  ASSERT_NE(sc, nullptr);
+  sc->for_each_component<genie::mesh_component>("MeshComponent"_key,
+      [&](genie::layer&, genie::object& obj, genie::mesh_component& mesh) {
+        mesh["color"_key] = std::vector<float>{0.5f, 1.0f, 1.0f, 0.25f};
+        meshes.push_back(&obj);
+      });
+  ASSERT_EQ(meshes.size(), 2u);
+  (*meshes[1])["visible"_key] = false;
+
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+  ASSERT_EQ(quads.size(), 1u);
+  EXPECT_FLOAT_EQ(quads[0].v0.r, 0.5f);
+  EXPECT_FLOAT_EQ(quads[0].v0.a, 0.25f);
+
+  sa.stop();
+}
+
 TEST_F(RenderViewportDeferredTest, ConsecutiveSameStateQuadsShareOneRun) {
   // build_test_scene()'s "Near" and "Far" quads share the fixed pipeline and
   // the same atlas page ("textures/test.atlas#chair") and are consecutive in

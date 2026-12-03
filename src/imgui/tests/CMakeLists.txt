@@ -10,6 +10,7 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
   # A real TTF for text tests (genie's glyph atlas rasterizes it).
   target_compile_definitions(genie_ui_renderer_tests PRIVATE
     GENIE_TEST_FONT="${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/Cousine-Regular.ttf")
+  genie_add_test(genie_timeline_renderer_tests test_timeline_renderer.cpp)
   genie_add_test(genie_transform_gizmo_tests test_transform_gizmo.cpp)
   genie_add_test(genie_ui_renderer_deferred_tests test_genie_ui_renderer_deferred.cpp)
   target_compile_definitions(genie_ui_renderer_deferred_tests PRIVATE

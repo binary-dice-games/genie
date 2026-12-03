@@ -2,6 +2,7 @@
 /// @file genie_ui_renderer.cpp
 /// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's
 ///        "Deferred pipeline" section).
+#include "src/math/bone_ik.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/config/config.hpp"
@@ -14,6 +15,8 @@
 #ifdef WISH_IMGUI_ENABLED
 
 #include "src/animation/animation_manager.hpp"
+#include "src/animation/property_animation_manager.hpp"
+#include "src/editor/animation_session.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
@@ -476,6 +479,9 @@ enum class gizmo_handle {
   scale_free,
   camera_pan,
   camera_zoom,
+  bone_fk,   ///< Rotate the dragged bone's parent so the bone follows.
+  bone_ik,   ///< Two-bone IK: rotate the grandparent and the parent.
+  bone_move, ///< Move the joint itself.
 };
 
 /// @brief One object a gizmo drag transforms, with its pre-drag pose.
@@ -506,6 +512,8 @@ class gizmo_drag_state : public bison::userdata {
   std::vector<gizmo_target> targets;
   /// Whether rotate/scale also move the objects around `pivot_world`.
   bool orbit = false;
+  /// The joint a bone drag moves (bone tool).
+  object_ref bone_child{};
   // Tile tool stroke (spec/30_tilemaps/DESIGN.md section 4.5): the first
   // old id of every cell the stroke changed, committed as one
   // call_method_command(set_tiles) on release.
@@ -707,6 +715,187 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
   state.start_radial_dist = d.length();
 }
 
+// ── Bone tool (spec/37_animation_system section 8) ──────────────────────
+
+constexpr float kBoneJointRadius = 7.0f;
+constexpr float kBoneHitBand = 6.0f;
+
+pose_component* pose_of_object(object* obj) {
+  return obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
+}
+
+object* parent_of(object& obj) {
+  auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+  return ud ? ud->parent : nullptr;
+}
+
+/// @brief One joint of the shown skeleton; its bone runs from its parent.
+struct bone_joint {
+  object* obj = nullptr;
+  ImVec2 screen{};
+  std::optional<ImVec2> parent_screen; ///< Unset for the root joint.
+};
+
+/// @brief The skeleton of the primary selection: the subtree of its nearest
+///        ancestor with an AnimationComponent, else of its top-level object.
+std::vector<bone_joint> collect_bones(context& gs, const object_ref& selection, const view_2d& base) {
+  std::vector<bone_joint> out;
+  object* selected = resolve_object(gs, selection);
+  if (!selected)
+    return out;
+  object* root = selected;
+  while (!root->find_component("AnimationComponent"_key) && parent_of(*root))
+    root = parent_of(*root);
+
+  std::function<void(object&, std::optional<ImVec2>)> walk = [&](object& obj, std::optional<ImVec2> from) {
+    std::optional<ImVec2> here;
+    if (pose_of_object(&obj)) {
+      const view_2d view = object_view(base, obj);
+      here = to_im(view.to_screen(obj.world_transform().apply({0.0f, 0.0f})));
+      out.push_back({&obj, *here, from});
+    }
+    if (auto* children = obj.findField<dynamic_ptr>("children"_key); children && *children)
+      (*children)->forEachChild<object>([&](key_t, object& child) { walk(child, here); });
+  };
+  walk(*root, std::nullopt);
+  return out;
+}
+
+void draw_bones(ImDrawList* dl, const std::vector<bone_joint>& bones, const object* selected) {
+  for (const bone_joint& joint : bones) {
+    const ImU32 color = joint.obj == selected ? IM_COL32(255, 200, 60, 255) : IM_COL32(220, 220, 220, 200);
+    if (joint.parent_screen) {
+      // A tapered bone, wide at the parent.
+      const ImVec2 from = *joint.parent_screen;
+      const ImVec2 d{joint.screen.x - from.x, joint.screen.y - from.y};
+      const float length = std::max(std::sqrt(d.x * d.x + d.y * d.y), 1.0f);
+      const ImVec2 n{-d.y / length * 5.0f, d.x / length * 5.0f};
+      dl->AddTriangle({from.x + n.x, from.y + n.y}, {from.x - n.x, from.y - n.y}, joint.screen, color, 1.5f);
+    }
+    dl->AddCircle(joint.screen, kBoneJointRadius * 0.7f, color, 0, 2.0f);
+  }
+}
+
+/// @brief The joint hit at @p mouse: a joint circle first, else a bone.
+const bone_joint* hit_bone(const std::vector<bone_joint>& bones, ImVec2 mouse) {
+  const vec2 p = to_vec(mouse);
+  for (const bone_joint& joint : bones)
+    if ((p - to_vec(joint.screen)).length() <= kBoneJointRadius)
+      return &joint;
+  for (const bone_joint& joint : bones) {
+    if (!joint.parent_screen)
+      continue;
+    const vec2 a = to_vec(*joint.parent_screen);
+    const vec2 ab = to_vec(joint.screen) - a;
+    const float t = std::clamp((p - a).dot(ab) / std::max(ab.dot(ab), 1e-3f), 0.0f, 1.0f);
+    if ((p - (a + ab * t)).length() <= kBoneHitBand)
+      return &joint;
+  }
+  return nullptr;
+}
+
+/// @brief Start dragging @p joint: Alt (or the root joint) moves it, Shift
+///        solves two bones, a plain drag rotates its parent, whose art
+///        spans the bone; everything below follows rigidly.
+void begin_bone_drag(gizmo_drag_state& state, context& gs, key_t scene_name, const bone_joint& joint,
+    const view_2d& base) {
+  object& child = *joint.obj;
+  const bool root_joint = !joint.parent_screen.has_value();
+  object* parent = root_joint ? nullptr : parent_of(child);
+  object* grandparent = parent ? parent_of(*parent) : nullptr;
+
+  gizmo_handle handle = gizmo_handle::bone_fk;
+  if (root_joint || ImGui::GetIO().KeyAlt)
+    handle = gizmo_handle::bone_move;
+  else if (ImGui::GetIO().KeyShift && pose_of_object(grandparent))
+    handle = gizmo_handle::bone_ik;
+
+  std::vector<object*> moved;
+  if (handle == gizmo_handle::bone_move)
+    moved = {&child};
+  else if (handle == gizmo_handle::bone_fk)
+    moved = {parent};
+  else
+    moved = {grandparent, parent};
+
+  state.targets.clear();
+  for (object* obj : moved) {
+    pose_component* pose = pose_of_object(obj);
+    if (!pose || in_locked_layer(*obj))
+      return;
+    gizmo_target t;
+    t.ref = object_ref{scene_name, obj->id()};
+    if (object* above = parent_of(*obj))
+      t.parent_world = above->world_transform();
+    t.start_world = obj->world_transform().apply({0.0f, 0.0f});
+    t.start_position = static_cast<vec2>(vec2_field_view((*pose)["position"_key]));
+    t.start_rotation = pose->get_as<float>("rotation"_key, 0.0f);
+    t.start_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
+    state.targets.push_back(t);
+  }
+  state.handle = handle;
+  state.target = state.targets.front().ref;
+  state.bone_child = object_ref{scene_name, child.id()};
+  state.start_mouse_world = object_view(base, child).to_world(to_vec(ImGui::GetMousePos()));
+}
+
+void update_bone_drag(gizmo_drag_state& state, context& gs, vec2 mouse_world, bool snap) {
+  object* child = resolve_object(gs, state.bone_child);
+  pose_component* child_pose = pose_of_object(child);
+  object* first = resolve_object(gs, state.targets.front().ref);
+  pose_component* first_pose = pose_of_object(first);
+  if (!child_pose || !first_pose) {
+    state.handle = gizmo_handle::none;
+    return;
+  }
+  const gizmo_target& t = state.targets.front();
+  const float step = kRotationSnapDegrees * (kPi / 180.0f);
+  auto turned = [&](std::optional<float> angle, float fallback) {
+    const float value = angle.value_or(fallback);
+    return snap ? snap_to_step(value, step) : value;
+  };
+  auto position_of = [](pose_component& pose) {
+    return static_cast<vec2>(vec2_field_view(pose["position"_key]));
+  };
+
+  if (state.handle == gizmo_handle::bone_move) {
+    vec2 world = t.start_world + (mouse_world - state.start_mouse_world);
+    if (snap)
+      world = {snap_to_step(world.x, kGridSize), snap_to_step(world.y, kGridSize)};
+    const vec2 local = t.parent_world.inverse().apply(world);
+    first_pose->set_position(local.x, local.y);
+    return;
+  }
+
+  const vec2 target = t.parent_world.inverse().apply(mouse_world);
+  if (state.handle == gizmo_handle::bone_fk) {
+    const float current = first_pose->get_as<float>("rotation"_key, 0.0f);
+    first_pose->set_rotation(turned(
+        bone_aim(t.start_position, t.start_scale, position_of(*child_pose), target, current), current));
+    return;
+  }
+
+  // IK: t is the grandparent, the second target the parent.
+  const gizmo_target& mid = state.targets[1];
+  pose_component* mid_pose = pose_of_object(resolve_object(gs, mid.ref));
+  if (!mid_pose)
+    return;
+  const vec2 tip_local = position_of(*child_pose);
+  const transform2d upper = transform2d::from_trs(t.start_position, t.start_rotation, t.start_scale);
+  const transform2d lower =
+      transform2d::compose(upper, transform2d::from_trs(mid.start_position, mid.start_rotation, mid.start_scale));
+  const auto joint = ik_joint(t.start_position, upper.apply(mid.start_position), lower.apply(tip_local), target);
+  if (!joint)
+    return;
+  const float upper_angle = turned(
+      bone_aim(t.start_position, t.start_scale, mid.start_position, *joint, t.start_rotation), t.start_rotation);
+  first_pose->set_rotation(upper_angle);
+  const transform2d aimed = transform2d::from_trs(t.start_position, upper_angle, t.start_scale);
+  mid_pose->set_rotation(turned(bone_aim(mid.start_position, mid.start_scale, tip_local,
+                                    aimed.inverse().apply(target), mid.start_rotation),
+      mid.start_rotation));
+}
+
 /// @brief Applies one frame of an in-progress gizmo drag's live visual
 ///        feedback: calls the owning `pose_component`'s dedicated setters
 ///        directly (not `set_field_command`) so the owning `layer`'s
@@ -756,6 +945,11 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
   };
 
   switch (state.handle) {
+    case gizmo_handle::bone_fk:
+    case gizmo_handle::bone_ik:
+    case gizmo_handle::bone_move:
+      update_bone_drag(state, gs, mouse_world, snap);
+      break;
     case gizmo_handle::move_x:
     case gizmo_handle::move_y:
     case gizmo_handle::move_free: {
@@ -878,7 +1072,7 @@ void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
       add(method, std::move(new_p), std::move(old_p));
     };
 
-    if (handle == gizmo_handle::rotate) {
+    if (handle == gizmo_handle::rotate || handle == gizmo_handle::bone_fk || handle == gizmo_handle::bone_ik) {
       const float now = pose->get_as<float>("rotation"_key, 0.0f);
       if (changed(now, t.start_rotation)) {
         dynamic new_p, old_p;
@@ -1038,6 +1232,7 @@ bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, in
     atlas_path = mat->atlas_path();
     tint_a = static_cast<color4>(color4_field_view((*mat)["color"_key])).a;
   }
+  tint_a *= mesh.color().a;
   if (!entry)
     return true;
   std::string path = atlas_page_relative_path(atlas_path, atlas_channel::Albedo, entry->page);
@@ -1210,7 +1405,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
   // Text components have no mesh cells (so no quad-tree entries): test every
   // text box directly against the point.
   sc.for_each_component<text_component>("TextComponent"_key, [&](layer& lyr, object& obj, text_component& text) {
-    if (!lyr.visible() || text.text().empty())
+    if (!lyr.visible() || text.text().empty() || !visible_in_tree(obj))
       return;
     transform2d world = obj.world_transform();
     float det = world.m00 * world.m11 - world.m01 * world.m10;
@@ -1964,8 +2159,13 @@ void draw_and_handle_gizmo(
 
   std::vector<std::pair<object_ref, object*>> targets;
   bool orbit = false;
-  if (tool != transform_tool::none && selection)
+  if (tool != transform_tool::none && tool != transform_tool::bone && selection)
     targets = transform_targets(mut_gs);
+  std::vector<bone_joint> bones;
+  if (tool == transform_tool::bone && selection) {
+    bones = collect_bones(mut_gs, *selection, base);
+    draw_bones(ImGui::GetWindowDrawList(), bones, resolve_object(mut_gs, *selection));
+  }
   {
     if (!targets.empty()) {
       // The gizmo sits on the primary object, or on the center of the
@@ -2032,7 +2232,10 @@ void draw_and_handle_gizmo(
       // object while a transform tool is active re-selects it" behavior.
       // A component icon (light, audio source...) wins over what is drawn
       // under it: it is small and exists to be clicked.
-      if (state.handle == gizmo_handle::none &&
+      if (const bone_joint* joint = hit_bone(bones, ImGui::GetMousePos())) {
+        mut_gs.editor_manager->select(object_ref{scene_name, joint->obj->id()});
+        begin_bone_drag(state, mut_gs, scene_name, *joint, base);
+      } else if (state.handle == gizmo_handle::none &&
           !try_select_viewport_icon_at(mut_gs, sc, scene_name, base, ImGui::GetMousePos()))
         try_select_object_at(mut_gs, sc, scene_name, base, to_vec(ImGui::GetMousePos()));
       if (tool == transform_tool::none) {
@@ -3687,6 +3890,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.physics_manager->reset_clock(preroll);
     if (gs.animation_manager)
       gs.animation_manager->reset_clock(preroll);
+    if (gs.property_animation_manager)
+      gs.property_animation_manager->reset_clock(preroll);
     if (gs.particle_manager)
       gs.particle_manager->reset_clock(preroll);
     if (gs.coroutine_manager)
@@ -3700,6 +3905,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     // (on_disable/on_destroy), as Unity does on exiting play mode.
     if (gs.script_manager && gs.simulation_now() == context::simulation_state::stopped)
       gs.script_manager->clear();
+    // Leaving play mode forgets playback; the scene snapshot restores values.
+    if (gs.animation_session)
+      gs.animation_session->refresh(const_cast<context&>(gs));
+    if (gs.property_animation_manager && gs.simulation_now() == context::simulation_state::stopped)
+      gs.property_animation_manager->release_scene_state();
     if (active && gs.audio_manager)
       gs.audio_manager->tick(*active);
     // Animated meshes only draw once the animation manager has picked a frame:
@@ -3753,6 +3963,12 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // decoupling simulation from rendering.
   if (active) {
     scene& sc = *active;
+    // Property animation (spec/37_animation_system section 6): after scripts
+    // and coroutines so a play() this frame shows this frame, before the
+    // sprite animation (which it may switch), particles and physics.
+    if (gs.property_animation_manager)
+      gs.property_animation_manager->tick(sc);
+
     // Animation (spec/14_animation/DESIGN.md's "`animation_manager`" section):
     // ticked before physics/audio below -- an animated sprite's current
     // frame must already be current by the time render_viewport_deferred()
@@ -4093,7 +4309,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // (spec/25_camera_parallax/DESIGN.md section 6.6).
   sc->for_each_component<light_component>("LightComponent"_key, [&](layer& light_layer, object& obj,
                                                                      light_component& light) {
-    if (uniforms.light_count >= kMaxLights)
+    if (uniforms.light_count >= kMaxLights || !visible_in_tree(obj))
       return;
 
     transform2d world = obj.world_transform();
@@ -4351,7 +4567,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         if (c.cell_index >= kTilemapTileCell)
           continue;
         auto* cm = dynamic_cast<mesh_component*>(c.obj->find_component("MeshComponent"_key));
-        if (!cm || !cm->casts_shadows() || cm->shadow_surface_flat())
+        if (!cm || !cm->casts_shadows() || cm->shadow_surface_flat() || !visible_in_tree(*c.obj))
           continue;
         visual cv = resolve_visual(*c.obj);
         if (!cv.ok)
@@ -4439,6 +4655,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       material_asset* mat = vis.mat;
       std::optional<resolved_material_image>& image = vis.image;
       color4 tint = vis.tint;
+      const color4 own = mesh->color();
+      tint = color4{tint.r * own.r, tint.g * own.g, tint.b * own.b, tint.a * own.a};
       auto* video_comp = vis.video_comp;
       auto* anim_comp = vis.anim_comp;
 

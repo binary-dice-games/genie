@@ -139,6 +139,10 @@ add_library(genie_toolchains STATIC
   toolchains/script_toolchain.cpp
   toolchains/copy_toolchain.hpp
   toolchains/copy_toolchain.cpp
+  toolchains/animation_toolchain.hpp
+  toolchains/animation_toolchain.cpp
+  animation/animation_data.hpp
+  animation/animation_data.cpp
   toolchains/builtin_toolchains.hpp
   toolchains/builtin_toolchains.cpp
   toolchains/texture_atlas_toolchain.hpp
@@ -259,6 +263,16 @@ add_library(genie_core STATIC
   audio/audio_manager.cpp
   animation/animation_manager.hpp
   animation/animation_manager.cpp
+  animation/animatable.hpp
+  animation/animatable.cpp
+  animation/animation_binding.hpp
+  animation/animation_binding.cpp
+  animation/property_animation_manager.hpp
+  animation/property_animation_manager.cpp
+  scene/animation_component.hpp
+  scene/animation_component.cpp
+  assets/animation_asset.hpp
+  assets/animation_asset.cpp
   particle/particle_manager.hpp
   particle/particle_manager.cpp
   particle/particle_emitter_component.hpp
@@ -301,6 +315,12 @@ add_library(genie_core STATIC
   logging/genie_log.cpp
   editor/scene_path.hpp
   editor/scene_path.cpp
+  editor/animation_commands.hpp
+  editor/animation_commands.cpp
+  editor/animation_session.hpp
+  editor/animation_session.cpp
+  editor/animation_window.hpp
+  editor/animation_window.cpp
   editor/editor_command.hpp
   editor/info_commands.hpp
   editor/info_commands.cpp
@@ -417,6 +437,8 @@ add_library(genie_core STATIC
   imgui/post_processing.cpp
   imgui/thumbnail_generator.hpp
   imgui/thumbnail_generator.cpp
+  imgui/timeline_renderer.hpp
+  imgui/timeline_renderer.cpp
   imgui/genie_theme.hpp
   imgui/genie_theme.cpp
   imgui/image_pivot_sync.hpp

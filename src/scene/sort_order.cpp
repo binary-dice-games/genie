@@ -111,6 +111,8 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index) {
 }
 
 void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells) {
+  // Hidden objects neither draw nor pick (spec/37_animation_system 3.1).
+  std::erase_if(cells, [](const mesh_cell_ref& c) { return !visible_in_tree(*c.obj); });
   const sort_mode mode = layer_sort_mode(lyr);
   if (mode == sort_mode::Depth) {
     // Each object by its own pose depth, larger (further back) first; ties

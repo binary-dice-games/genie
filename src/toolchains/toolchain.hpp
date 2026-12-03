@@ -98,6 +98,15 @@ class toolchain {
       std::vector<std::filesystem::path>& outputs,
       std::string& error) const = 0;
 
+  /**
+   * @brief Version of the files this toolchain writes. A non-zero value is
+   *        part of each asset's staleness signature, so raising it rebakes
+   *        every asset of the toolchain.
+   */
+  virtual uint32_t output_version() const {
+    return 0;
+  }
+
   /// @brief Whether baked assets of this toolchain get a
   ///        `<primary output>.thumbnail.png` sidecar (generated or
   ///        hand-made). The atlas overrides this to false: its per-image

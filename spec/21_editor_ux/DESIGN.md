@@ -208,6 +208,10 @@ creates no UI of its own. `app/main.cpp`'s `__genie_dockspace` container
 `DockSpaceViewport`. Non-editor apps (the bindings, a game build) do not
 instantiate the shell and are unaffected.
 
+The Animation panel (spec/37_animation_system/DESIGN.md section 7) is a tab
+beside the Log and Assets panels (dock layout version 8), and the toolbar's
+transform tools include Bone (`Y`).
+
 ## 4. Scene panel
 
 The Scene window hosts a `ScenePanel` composition:

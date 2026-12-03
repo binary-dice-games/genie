@@ -5,6 +5,7 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/material_asset.hpp"
 #include "src/assets/post_effect_asset.hpp"
+#include "src/assets/animation_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/object.hpp"
 
@@ -60,6 +61,8 @@ void collect_object_dependencies(
   };
   if (auto* c = component_of("MaterialComponent"_key))
     add(out, "MaterialAsset"_key, text_of(*c, "material_name"_key));
+  if (auto* c = component_of("AnimationComponent"_key))
+    add(out, "AnimationAsset"_key, text_of(*c, "asset"_key));
   if (auto* c = component_of("AnimatedMeshComponent"_key))
     add_atlas_of(out, text_of(*c, "image"_key));
   if (auto* c = component_of("ParticleEmitterComponent"_key))
@@ -130,6 +133,15 @@ void collect_asset_dependencies(
     auto lk = a.read_lock();
     add_atlas_of(out, text_of(a, "image"_key));
     add(out, "ShaderAsset"_key, text_of(a, "shader_name"_key));
+  } else if (auto* animations = dynamic_cast<animation_asset*>(&a)) {
+    // Asset references an animation switches between.
+    for (const anim_clip& clip : animations->data()->clips)
+      for (const anim_group& group : clip.groups)
+        for (const anim_track& track : group.tracks)
+          if (group.component == "MaterialComponent" && track.field == "material_name")
+            for (const anim_key& key : track.keys)
+              if (const auto* path = std::get_if<std::string>(&key.value))
+                add(out, "MaterialAsset"_key, *path);
   } else if (auto* tileset = dynamic_cast<tileset_asset*>(&a)) {
     add(out, "AtlasAsset"_key, tileset->definition().atlas);
   } else if (auto* effect = dynamic_cast<post_effect_asset*>(&a)) {
@@ -147,6 +159,7 @@ key_t asset_class_for_path(const std::string& path) {
       {".tileset", "TilesetAsset"},
       {".prefab", "PrefabAsset"},
       {".py", "ScriptAsset"},
+      {".anim", "AnimationAsset"},
       {".postfx", "PostEffectAsset"},
       {".wav", "SoundAsset"},
       {".ogg", "SoundAsset"},

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/math/rect.hpp"
+#include "src/math/color.hpp"
 #include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
 
@@ -79,6 +80,10 @@ class mesh_component : public component {
   ///        to get a cell's world AABB.
   rect local_cell_rect(int cell_index) const;
 
+  /// @brief `"color"`: per-object tint multiplied with the material's (or
+  ///        animated mesh's) own, default white.
+  color4 color() const;
+
   /// @brief `"pivot_source"` (`"Mesh"` or `"Image"`), cached.
   bison::key_t pivot_source() const {
     return cached_field_or<bison::key_t>(*this, pivot_source_field_, bison::key_t{"pivot_source"}, bison::key_t{"Mesh"});
@@ -145,6 +150,7 @@ class mesh_component : public component {
   mutable bison::field* grid_rows_field_ = nullptr;
   mutable bison::field* width_field_ = nullptr;
   mutable bison::field* height_field_ = nullptr;
+  mutable bison::field* color_field_ = nullptr;
 };
 
 /**

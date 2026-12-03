@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file agent_info_component.cpp
 #include "src/scene/agent_info_component.hpp"
+#include "src/animation/animatable.hpp"
 
 #include "src/metadata/tags.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -51,6 +52,7 @@ void register_agent_info_component() {
       field{"human"_rkey, attr<DisplayName>("Authored By"),
           attr<Description>("Who last wrote the text: a person or an AI agent (so AI text can be reviewed)."),
           attr<Enum>(Enum::table{{"human", 0}, {"ai", 1}}), attr<Category>("Agent")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<NotAnimatable>());
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Agent Info"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Agent"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("component"), 20));

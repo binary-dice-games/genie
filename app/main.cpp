@@ -16,6 +16,7 @@
 #include "src/config/config.hpp"
 #include "src/imgui/genie_theme.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/timeline_renderer.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/packaging/package_builder.hpp"
@@ -82,7 +83,8 @@ struct renderer_pair {
 // (spec/01_core_architecture/DESIGN.md's "Architectural decisions").
 renderer_pair make_renderer(const app::app_options& o, const std::string& title) {
   wish::render_fn_map render_fns{
-      {"Viewport"_key.id, genie::render_viewport}, {"CurveEditor"_key.id, genie::render_curve_editor}};
+      {"Viewport"_key.id, genie::render_viewport}, {"CurveEditor"_key.id, genie::render_curve_editor},
+      {"Timeline"_key.id, genie::render_timeline}};
   renderer_pair out;
   if (o.renderer == "sdl3_gpu") {
 #ifdef GENIE_SDL3_GPU_ENABLED

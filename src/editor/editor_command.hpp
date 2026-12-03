@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include "src/math/transform2d.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/editor/history_kind.hpp"
 #include "src/editor/scene_path.hpp"
@@ -25,6 +26,14 @@
 namespace bdg::genie {
 
 class context;
+class object;
+
+/// @brief One field a command sets.
+struct edited_property {
+  object_ref target;
+  bison::key_t component{0U}; ///< 0: the object itself.
+  bison::key_t field;
+};
 
 /**
  * @brief Base type for the editor's undo/redo command queue
@@ -75,6 +84,22 @@ class editor_command {
   void capture_label(context& ctx) {
     if (label_.empty())
       label_ = describe(ctx);
+  }
+
+  /**
+   * @brief The object/component fields this command sets, so record mode can
+   *        key them (spec/37_animation_system section 7.2). Default: none
+   *        (the command is never recorded).
+   */
+  virtual std::vector<edited_property> edited_properties(context& ctx) const {
+    (void)ctx;
+    return {};
+  }
+
+  /// @brief Put the live values back to what they were before this command,
+  ///        for a command whose gesture already applied them (a gizmo drag).
+  virtual void revert_live(context& ctx) {
+    (void)ctx;
   }
 
   /// @brief True for a command that edits sketch content
@@ -348,6 +373,15 @@ class reparent_object_command : public editor_command {
   bison::key_t new_parent_layer_;
   std::optional<object_ref> new_parent_object_;
   bison::key_t new_key_;
+  /// Rewrites the moved object's pose so it stays where it was.
+  void keep_world_transform(context& ctx, object& obj, const transform2d& world);
+  /// The local pose before the move; unset when there was nothing to rewrite.
+  struct local_pose {
+    vec2 position, scale;
+    float rotation = 0.0f;
+  };
+  std::optional<local_pose> old_pose_;
+  std::vector<bison::key_t> recorded_pose_overrides_;
 };
 
 /**
@@ -449,6 +483,7 @@ class set_field_command : public editor_command {
   std::string describe(context& ctx) const override;
   history_kind kind() const override;
   bool try_merge(editor_command& next) override;
+  std::vector<edited_property> edited_properties(context& ctx) const override;
   bool edits_locked_layer(context& ctx) const override;
 
  private:
@@ -698,6 +733,8 @@ class call_method_command : public editor_command {
   std::string describe(context& ctx) const override;
   history_kind kind() const override;
   bool try_merge(editor_command& next) override;
+  void revert_live(context& ctx) override { undo(ctx); }
+  std::vector<edited_property> edited_properties(context& ctx) const override;
   bool edits_locked_layer(context& ctx) const override;
 
  private:

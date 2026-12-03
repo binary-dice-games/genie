@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file genie_context.cpp
 /// @brief Implementation of genie::context.
+#include "src/editor/animation_session.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/logging/genie_log.hpp"
 
@@ -32,6 +33,8 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   input_manager = input_manager::instantiate(event_manager, resource_dir);
   animation_manager =
       animation_manager::instantiate(event_manager, asset_manager);
+  property_animation_manager = std::make_shared<genie::property_animation_manager>(event_manager, asset_manager);
+  animation_session = std::make_shared<genie::animation_session>();
   particle_manager = particle_manager::instantiate(
       event_manager, asset_manager, physics_manager);
 #ifdef GENIE_VIDEO_ENABLED
@@ -104,6 +107,8 @@ scene_ptr context::begin_scene_frame() {
       nav_manager->release_scene_state();
     if (animation_manager)
       animation_manager->release_scene_state();
+    if (property_animation_manager)
+      property_animation_manager->release_scene_state();
     if (particle_manager)
       particle_manager->release_scene_state();
 #ifdef GENIE_VIDEO_ENABLED

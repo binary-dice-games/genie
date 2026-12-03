@@ -4,6 +4,7 @@
 ///        is an `editor_command` run inside the command group
 ///        `tool_registry::invoke()` opens, so one call is one undo step
 ///        (spec/22_mcp_server/DESIGN.md sections 4 and 5.2).
+#include "src/editor/animation_session.hpp"
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/tool_helpers.hpp"
 #include "src/scene/sketch_layer.hpp"
@@ -541,6 +542,8 @@ json save_scene(tool_context& tc, const json& a) {
   try {
     std::filesystem::create_directories(
         (tc.ctx.resource_dir / path).lexically_normal().parent_path());
+    if (tc.ctx.animation_session)
+      tc.ctx.animation_session->suspend(tc.ctx); // save the real values
     tc.ctx.scene_manager->save(sc.key, path);
   } catch (const std::exception& e) {
     throw tool_error("invalid_argument", std::string("cannot save scene: ") + e.what());

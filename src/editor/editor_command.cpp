@@ -1,6 +1,9 @@
 // MIT License © 2026 Binary Dice Games
 /// @file editor_command.cpp
 /// @brief Implementation of the four editor_command subclasses.
+#include "src/animation/animatable.hpp"
+#include "src/editor/animation_session.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_command.hpp"
 
 #include "src/editor/command_text.hpp"
@@ -25,6 +28,12 @@
 #include <fstream>
 #include <system_error>
 #include <utility>
+
+#include "src/scene/pose_component.hpp"
+
+#include "src/math/field_vector_view.hpp"
+
+#include <cmath>
 
 namespace bdg::genie {
 
@@ -66,6 +75,9 @@ void evict_from_quad_tree(layer& owning_layer, object& obj) {
 ///        the next spatial query. No-op if the object has no owning layer.
 /// @brief Whether edits record prefab overrides now (not during play).
 bool tracking_overrides(const context& ctx) {
+  // A recorded edit becomes a key, not a change to the instance (spec/37).
+  if (ctx.animation_session && ctx.animation_session->recording())
+    return false;
   return !(ctx.editor_manager && ctx.editor_manager->in_play_session());
 }
 
@@ -354,6 +366,7 @@ void reparent_object_command::redo(context& ctx) {
   if (refused_)
     return;
   target_old_order_ = obj->get_as<int32_t>("sibling_order"_key, 0);
+  const transform2d world = obj->world_transform();
 
   evict_from_quad_tree(*old_lyr, *obj);
 
@@ -387,6 +400,7 @@ void reparent_object_command::redo(context& ctx) {
     if (sc)
       attach_object(*sc, *new_lyr, *obj);
   }
+  keep_world_transform(ctx, *obj, world);
 
   saved_orders_.clear();
   if (!new_order_.empty()) {
@@ -403,6 +417,53 @@ void reparent_object_command::redo(context& ctx) {
   }
 }
 
+void reparent_object_command::keep_world_transform(context& ctx, object& obj, const transform2d& world) {
+  old_pose_.reset();
+  recorded_pose_overrides_.clear();
+  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  object* parent = new_parent_object_ ? resolve_object(ctx, *new_parent_object_) : nullptr;
+  const transform2d parent_world = parent ? parent->world_transform() : transform2d{};
+  const float parent_det = parent_world.m00 * parent_world.m11 - parent_world.m01 * parent_world.m10;
+  if (!pose || std::abs(parent_det) < 1e-8f)
+    return; // nothing to move, or a flattened parent that cannot be inverted
+  const local_pose before{static_cast<vec2>(vec2_field_view((*pose)["position"_key])),
+      static_cast<vec2>(vec2_field_view((*pose)["scale"_key])), pose->get_as<float>("rotation"_key, 0.0f)};
+
+  // Split the new local matrix into position, rotation and scale. Shear (a
+  // rotated child of an unevenly scaled parent) has no field and is dropped.
+  const transform2d local = transform2d::compose(parent_world.inverse(), world);
+  vec2 scale{std::hypot(local.m00, local.m10), 0.0f};
+  if (scale.x < 1e-8f)
+    return;
+  float rotation = std::atan2(local.m10, local.m00);
+  scale.y = (local.m00 * local.m11 - local.m01 * local.m10) / scale.x;
+  constexpr float kTurn = 6.28318530718f;
+  if (before.scale.x < 0.0f) { // keep a mirrored object mirrored on x
+    scale = {-scale.x, -scale.y};
+    rotation += kTurn * 0.5f;
+  }
+  rotation = before.rotation + std::remainder(rotation - before.rotation, kTurn);
+
+  old_pose_ = before;
+  auto moved = [](float a, float b) { return std::abs(a - b) > 1e-4f; };
+  auto record = [&](key_t field_key) {
+    if (tracking_overrides(ctx) && record_field_override(obj, "PoseComponent"_key, field_key))
+      recorded_pose_overrides_.push_back(field_key);
+  };
+  if (moved(local.tx, before.position.x) || moved(local.ty, before.position.y)) {
+    pose->set_position(local.tx, local.ty);
+    record("position"_key);
+  }
+  if (moved(rotation, before.rotation)) {
+    pose->set_rotation(rotation);
+    record("rotation"_key);
+  }
+  if (moved(scale.x, before.scale.x) || moved(scale.y, before.scale.y)) {
+    pose->set_scale(scale.x, scale.y);
+    record("scale"_key);
+  }
+}
+
 void reparent_object_command::undo(context& ctx) {
   if (refused_)
     return;
@@ -416,6 +477,13 @@ void reparent_object_command::undo(context& ctx) {
       if (auto* f = col->findField<dynamic_ptr>(k); f && *f)
         (**f)["sibling_order"_key] = order;
   (*obj)["sibling_order"_key] = target_old_order_;
+  if (auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)); pose && old_pose_) {
+    pose->set_position(old_pose_->position.x, old_pose_->position.y);
+    pose->set_rotation(old_pose_->rotation);
+    pose->set_scale(old_pose_->scale.x, old_pose_->scale.y);
+    for (key_t field_key : recorded_pose_overrides_)
+      forget_field_override(*obj, "PoseComponent"_key, field_key);
+  }
 
   evict_from_quad_tree(*new_lyr, *obj);
 
@@ -1067,6 +1135,30 @@ bool set_layer_field_command::edits_locked_layer(context& ctx) const {
 
 bool call_method_command::edits_locked_layer(context& ctx) const {
   return is_object_locked(ctx, target_);
+}
+
+// ── Recorded properties (spec/37_animation_system section 7.2) ──────────────
+
+std::vector<edited_property> set_field_command::edited_properties(context&) const {
+  return {{target_, component_class_.value_or(key_t{0U}), field_name_}};
+}
+
+std::vector<edited_property> call_method_command::edited_properties(context& ctx) const {
+  // A method counts as a field edit when it is that field's ScriptSetter.
+  object* obj = resolve_object(ctx, target_);
+  if (!obj)
+    return {};
+  const dynamic* target = obj;
+  if (component_class_) {
+    target = obj->find_component(*component_class_);
+    if (!target)
+      return {};
+  }
+  for (const animatable_field& info : animatable_fields(*target))
+    if (const auto* setter = info.proto->findAttribute<ScriptSetter>())
+      if (key_t{setter->method()}.id == redo_method_.id)
+        return {{target_, component_class_.value_or(key_t{0U}), info.key}};
+  return {};
 }
 
 // ── History labels, kinds and merging (spec/29_undo_history) ────────────────

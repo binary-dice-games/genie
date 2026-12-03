@@ -9,6 +9,7 @@
 #include "src/metadata/tags.hpp"
 
 #include "src/assets/asset_manager.hpp"
+#include "src/editor/animation_commands.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -82,6 +83,8 @@ std::string type_icon(const std::string& filename) {
     return genie_icon("tileset"); // spec/30_tilemaps
   if (has(".mat"))
     return genie_icon("material");
+  if (has(".anim"))
+    return genie_icon("sprite"); // spec/37_animation_system
   if (has(".ttf") || has(".otf"))
     return genie_icon("font");
   if (has(".wav") || has(".mp3") || has(".ogg") || has(".flac"))
@@ -206,6 +209,9 @@ constexpr const char* kAssetWindowLayout = R"({
             "btn_new_material": { "type": "Button", "label": "New Material",
                                   "tooltip": "Create a material you can drag onto a Material component",
                                   "order": 1 },
+            "btn_new_animation": { "type": "Button", "label": "New Animation",
+                                   "tooltip": "Create an animation asset for an Animation component",
+                                   "order": 1 },
             "rebuild": { "type": "MenuButton", "label": "Rebuild", "order": 2,
                          "tooltip": "Rerun the asset toolchains on source files changed outside the editor",
                          "children": {
@@ -283,6 +289,10 @@ void asset_window::on_init() {
   tree.with("vbox.toolbar.btn_new_material", [&](const auto& e) {
     btn_new_material_id_ = wish_id_of(e);
     (*e)["icon"_key] = genie_icon("material");
+  });
+  tree.with("vbox.toolbar.btn_new_animation", [&](const auto& e) {
+    btn_new_animation_id_ = wish_id_of(e);
+    (*e)["icon"_key] = genie_icon("sprite");
   });
   for (auto [name, scope] : {std::pair{"selected", rebuild_scope::selected}, std::pair{"folder", rebuild_scope::folder},
            std::pair{"type", rebuild_scope::type}, std::pair{"all", rebuild_scope::all}})
@@ -447,6 +457,8 @@ void asset_window::refresh_from_disk(context& gs) {
     } else {
       if (ext == "mat")
         entry.drag_class = "MaterialAsset"; // drop onto a Material component's slot
+      else if (ext == "anim")
+        entry.drag_class = "AnimationAsset"; // an Animation component's slot (spec/37)
       else if (ext == "ttf" || ext == "otf")
         entry.drag_class = "FontAsset"; // a Text component's Font slot
       else if (ext == "wav" || ext == "ogg" || ext == "mp3" || ext == "flac")
@@ -790,19 +802,41 @@ asset_window::~asset_window() {
   }
 }
 
+std::string asset_window::new_asset_path(context& gs, const std::string& stem, const std::string& extension) const {
+  namespace fs = std::filesystem;
+  std::string folder = current_folder_;
+  // An atlas shows as a folder but is a file: use the directory holding it.
+  auto is_folder = [&](const std::string& rel) {
+    std::error_code ec;
+    const auto& source = gs.asset_manager->source_dir();
+    return fs::is_directory(gs.asset_manager->file_path(rel), ec) ||
+           (!source.empty() && fs::is_directory(source / rel, ec));
+  };
+  while (!folder.empty() && !is_folder(folder)) {
+    const size_t slash = folder.rfind('/');
+    folder.resize(slash == std::string::npos ? 0 : slash);
+  }
+  const std::string prefix = (folder.empty() ? std::string{} : folder + "/") + stem;
+  for (int32_t n = 1;; ++n) {
+    const std::string path = prefix + std::to_string(n) + extension;
+    if (!fs::exists(gs.asset_manager->file_path(path)))
+      return path;
+  }
+}
+
 void asset_window::create_material(context& gs) {
   if (!gs.editor_manager || !gs.asset_manager)
     return;
-  // First "materials/Material<N>.mat" that has no file yet.
-  std::string path;
-  for (int32_t n = 1;; ++n) {
-    path = "materials/Material" + std::to_string(n) + ".mat";
-    if (!std::filesystem::exists(gs.asset_manager->file_path(path)))
-      break;
-  }
+  gs.editor_manager->execute(gs, std::make_unique<create_material_command>(new_asset_path(gs, "Material", ".mat"),
+                                     std::string{}, std::string{}, std::vector<float>{}));
+  refresh_from_disk(gs);
+}
+
+void asset_window::create_animation(context& gs) {
+  if (!gs.editor_manager || !gs.asset_manager)
+    return;
   gs.editor_manager->execute(
-      gs, std::make_unique<create_material_command>(path, std::string{}, std::string{}, std::vector<float>{}));
-  current_folder_ = "materials";
+      gs, std::make_unique<create_animation_command>(new_asset_path(gs, "Animation", ".anim")));
   refresh_from_disk(gs);
 }
 
@@ -1203,6 +1237,8 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
       show_in_explorer(gs);
     } else if (widget_id == btn_new_material_id_ && event_name == "clicked"_key) {
       create_material(gs);
+    } else if (widget_id == btn_new_animation_id_ && event_name == "clicked"_key) {
+      create_animation(gs);
     } else if (auto sc = rebuild_items_.find(widget_id); sc != rebuild_items_.end() && event_name == "clicked"_key) {
       rebuild(gs, sc->second);
     } else if (auto cap = caption_targets_.find(widget_id);

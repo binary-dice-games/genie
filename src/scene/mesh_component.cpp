@@ -73,6 +73,11 @@ void mesh_component::mark_owner_dirty() const {
     parent_ud->owning_layer->mark_dirty(obj);
 }
 
+color4 mesh_component::color() const {
+  field* f = cached_field(*this, color_field_, "color"_key);
+  return f ? static_cast<color4>(color4_field_view(*f)) : color4{1.0f, 1.0f, 1.0f, 1.0f};
+}
+
 void register_mesh_component() {
   auto proto = dynamic_ptr{"MeshComponent"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("mesh"));
@@ -132,6 +137,11 @@ void register_mesh_component() {
           attr<Enum>(Enum::table{{"Mesh", 0}, {"Image", 1}}),
           attr<Category>("Geometry"),
           attr<Order>(5)});
+  proto->addField(
+      "color"_rkey,
+      field{std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f}, attr<DisplayName>("Color"),
+          attr<Description>("Per-object tint (and opacity), multiplied with the material's."),
+          attr<Category>("Rendering"), attr<ColorField>()});
   proto->addField(
       "cast_shadows"_rkey,
       field{

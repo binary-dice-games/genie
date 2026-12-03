@@ -309,6 +309,14 @@ off with `set_editor_event_pump(false)` and pump explicitly). Any future non-wid
 from the host application through the C ABI) is covered by the same hook —
 it does not need its own dispatch path.
 
+### Recorded edits
+
+While `animation_session` records, `execute()` turns a command that reports
+`edited_properties()` (field writes and `ScriptSetter` method calls) into
+animation keys: it undoes any live gesture value (`revert_live()`), applies
+the command on screen and runs an `edit_animation_command` in its place. See
+spec/37_animation_system/DESIGN.md section 7.2.
+
 ## 3. Hierarchy window
 
 `hierarchy_window` (`src/editor/hierarchy_window.hpp/.cpp`, registered as
@@ -682,7 +690,8 @@ and shader parameters as a section of its own (the same
 asynchronous, so the load callback only calls
 `editor_manager::notify_asset_loaded()`, which republishes the selection event
 if that asset is still the selected one. "New Material" creates a fresh
-`materials/Material<N>.mat` (undoable).
+`Material<N>.mat` in the selected folder (undoable); "New Animation" does the
+same with `Animation<N>.anim`.
 
 **Rebuild.** The panel's "Rebuild" menu (Selected Asset / Current Folder / All
 of the Selected Type / All Assets) runs `genie_asset_processor` forced
@@ -819,6 +828,19 @@ tracks `ImGui::IsMouseDown`/`IsMouseReleased` globally, independent of
 hover, so the cursor can leave the viewport mid-drag without interrupting
 it. All screen-space handle sizes are constants divided by `camera_zoom`
 before conversion, so the gizmo is the same pixel size at any zoom level.
+
+### Reparenting keeps the world transform
+
+`reparent_object_command` rewrites the moved object's pose so it stays where it
+was, and undo restores the old pose. An unevenly scaled parent can need shear,
+which a pose cannot hold; it is dropped.
+
+### Bone tool
+
+`transform_tool::bone` (`Y`) draws bones between posed parents and children
+and on drag rotates the parent so the bone follows, solves two-bone IK or moves it
+(spec/37_animation_system/DESIGN.md section 8, solvers in
+`src/math/bone_ik.hpp`).
 
 ### Click-to-select and alpha-aware picking
 
