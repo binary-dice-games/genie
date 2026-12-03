@@ -168,6 +168,10 @@ class inspector_window : public wish::form {
   void build_clip_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
       bison::key_t component_class, component& comp, bison::dynamic_ptr& section_children, int32_t& idx);
 
+  /// @brief A "caption | dropdown" row laid out like the property rows.
+  ///        @return The Combo widget.
+  wish::ui_element_ptr build_combo_row(context& gs, const std::string& field_path, const std::string& caption,
+      const std::string& items, int32_t selected, bison::dynamic_ptr& section_children, int32_t& idx);
   void refresh_from_selection(context& gs);
   /// @brief Builds the selected object's own top-level section: a header
   ///        showing its concrete registered class's `DisplayName` (the

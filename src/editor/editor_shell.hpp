@@ -31,6 +31,7 @@
 #include <ui/ui_element.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -57,7 +58,7 @@ class build_window;
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 9;
+inline constexpr int32_t kEditorDockLayoutVersion = 10;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -168,6 +169,7 @@ class editor_shell : public wish::form {
     tool_scale,
     tool_bone,
     pivot_mode, ///< `action_arg_` holds the pivot_mode index
+    toggle_gizmo_space, ///< toolbar Local/Global
     toggle_grid,
     toggle_post_preview, ///< View > Preview Post-Processing (spec/34_post_processing)
     toggle_nav_overlay,
@@ -186,6 +188,9 @@ class editor_shell : public wish::form {
     dialog_confirm,
     dialog_cancel,
     dialog_pick, ///< `action_arg_` holds the picked file path
+    prompt_save,    ///< unsaved-changes prompt
+    prompt_discard,
+    prompt_cancel,
   };
   struct bound_action {
     action act;
@@ -213,6 +218,15 @@ class editor_shell : public wish::form {
   bool open_scene(context& gs, const std::string& path);
   void show_dialog(context& gs, bool save);
   void close_dialog();
+  /// @brief Whether the edited scene (or prefab) differs from its file.
+  bool has_unsaved_changes(context& gs) const;
+  /// @brief Run @p next now, or after a Save / Don't Save / Cancel prompt
+  ///        when there are unsaved changes (Cancel drops it).
+  void guard_unsaved(context& gs, std::function<void(context&)> next);
+  void show_prompt();
+  void close_prompt();
+  /// @brief The application window was asked to close: quit, asking first.
+  void request_application_close(context& gs);
   void retarget_scene(context& gs, bison::key_t scene);
   /// @brief File > Build / Build and Run / Clean Build.
   void start_build(context& gs, bool clean, bool run);
@@ -240,6 +254,11 @@ class editor_shell : public wish::form {
   std::string dialog_root_; ///< top-level key of the open file dialog, if any
   bool dialog_save_ = false;
   std::vector<std::string> dialog_ids_; ///< dynamic dialog element ids
+  std::string prompt_root_; ///< top-level key of the unsaved-changes prompt, if open
+  std::vector<uint64_t> prompt_ids_;
+  std::function<void(context&)> pending_;     ///< what the prompt is guarding
+  std::function<void(context&)> after_save_;  ///< runs once Save As succeeds
+  std::function<void(context&)> after_close_; ///< runs once the closing modal is gone
   uint64_t frame_requests_seen_ = 0; ///< editor_manager::frame_requests() handled
   uint64_t scene_changed_sub_ = 0;
   uint64_t select_sub_ = 0;

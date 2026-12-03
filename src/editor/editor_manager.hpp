@@ -109,6 +109,10 @@ enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer,
  */
 enum class pivot_mode { center, individual, active };
 
+/// @brief The axes the move/rotate/scale gizmo is aligned to: the primary
+///        object's own (`local`) or the world's (`world`).
+enum class gizmo_space { local, world };
+
 /// @brief One undo/redo history entry (spec/29_undo_history section 3.1).
 struct history_entry {
   std::string label;                 ///< Full descriptive label.
@@ -520,6 +524,11 @@ class editor_manager : public bison::dynamic {
   /// @return The pivot mode (`pivot_mode::center` initially).
   pivot_mode current_pivot_mode() const { return *pivot_mode_.rlock(); }
 
+  /// @brief Set the transient gizmo orientation (no undo, no event).
+  void set_gizmo_space(gizmo_space space) { *gizmo_space_.wlock() = space; }
+  /// @return The gizmo orientation (`gizmo_space::local` initially).
+  gizmo_space current_gizmo_space() const { return *gizmo_space_.rlock(); }
+
   /// @return The current transform tool (`transform_tool::none` initially).
   transform_tool current_tool() const;
 
@@ -699,6 +708,7 @@ class editor_manager : public bison::dynamic {
   /// rather than an explicit `synchronized<T>` initializer.
   bison::synchronized<transform_tool> tool_;
   bison::synchronized<pivot_mode> pivot_mode_;
+  bison::synchronized<gizmo_space> gizmo_space_;
   /// Explicitly initialized in the constructor, same reasoning as `tool_`
   /// (a bare `enum class` has no reliably-zeroed default under
   /// `synchronized<T>` -- see `editor_manager.cpp`).

@@ -165,6 +165,20 @@ void server::pump_editor_events() {
     last_perf_seq_sent_ = perf_seq;
     last_perf_event_ = now;
   }
+  if (close_poll_ && close_poll_()) {
+    bool asked = false;
+    for (const auto& sync_ctx : sessions) {
+      auto sess = wish::context_wlock{*sync_ctx};
+      auto& gs = static_cast<context&>(*sess);
+      if (!gs.on_close_requested)
+        continue;
+      gs.on_close_requested(gs);
+      gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+      asked = true;
+    }
+    if (!asked && quit_handler_)
+      quit_handler_();
+  }
   for (const auto& sync_ctx : sessions) {
     event_manager_ptr em;
     {
@@ -181,7 +195,10 @@ void server::pump_editor_events() {
                   "on_editor_select_object"_key,
                   editor_manager::kHistoryChannel,
                   log_window::kLogEventChannel,
-                  performance_window::kPerfEventChannel});
+                  performance_window::kPerfEventChannel,
+                  // Sent by the package build thread.
+                  "package_build_progress"_key,
+                  "package_build_finished"_key});
   }
 }
 

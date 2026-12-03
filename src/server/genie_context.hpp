@@ -175,6 +175,10 @@ class context : public wish::context {
   ///        attach). Scripts' quit requests are ignored while an editor UI
   ///        is attached (play mode inside the editor).
   std::function<void()> on_quit_requested;
+  /// Set by the editor shell: the application window was asked to close, and
+  /// the shell quits (through `on_quit_requested`) once it may. Called with
+  /// the session write lock held. Empty without an editor.
+  std::function<void(context&)> on_close_requested;
   /// Prefabs (spec/24_prefabs): instantiate, sync, apply, revert.
   prefab_manager_ptr prefab_manager;
 

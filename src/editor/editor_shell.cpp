@@ -251,7 +251,8 @@ editor_shell::~editor_shell() {
     return;
   // Same dispatch-aware unsubscribe as ~hierarchy_window()
   // (spec/09_editor/DESIGN.md section 3, "Destructor").
-  auto do_unsubscribe = [&](const context& gs) {
+  auto do_unsubscribe = [&](context& gs) {
+    gs.on_close_requested = {};
     if (gs.event_manager) {
       gs.event_manager->unsubscribe(scene_changed_sub_);
       gs.event_manager->unsubscribe(select_sub_);
@@ -259,11 +260,13 @@ editor_shell::~editor_shell() {
     }
   };
   if (wish::detail::current_context) {
-    do_unsubscribe(static_cast<const context&>(*wish::detail::current_context));
+    do_unsubscribe(static_cast<context&>(*wish::detail::current_context));
   } else {
-    auto sess = wish::context_rlock{*sync_ctx_};
-    do_unsubscribe(static_cast<const context&>(*sess));
+    auto sess = wish::context_wlock{*sync_ctx_};
+    do_unsubscribe(static_cast<context&>(*sess));
   }
+  if (!prompt_root_.empty())
+    remove_objects_at(prompt_root_);
   if (!dialog_root_.empty())
     remove_objects_at(dialog_root_);
 }
@@ -416,6 +419,9 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("pivot",
           "\"type\":\"MenuButton\",\"label\":\"Center\",\"icon\":" + q(genie_icon("center")) +
               ",\"tooltip\":\"Pivot for rotating and scaling several objects\"," + pivots.str())
+      .add("space",
+          "\"type\":\"Button\",\"label\":\"Local\",\"tooltip\":\"Gizmo axes: the object's (Local) or the "
+          "world's (Global)\"")
       .add("sep2", "\"type\":\"Label\",\"text\":\" \"")
       .add("grid", icon_button(genie_icon("grid"), "Show Grid"))
       .add("post_fx", icon_button(genie_icon("camera"), "Preview the camera's post-processing"))
@@ -455,7 +461,7 @@ std::string editor_shell::build_layout_json(context& gs) {
               ",\"width\":-1,\"height\":-1");
 
   // Default dock layout (DESIGN section 3): Hierarchy | Scene | Inspector,
-  // Assets + Navigation tabbed below the Scene.
+  // Assets and friends tabbed below the Scene. Tabs follow the listed order.
   auto area = [&](const std::vector<std::string>& panels, const std::string& focused = {}) {
     std::string windows;
     for (auto& p : panels) {
@@ -477,13 +483,13 @@ std::string editor_shell::build_layout_json(context& gs) {
   };
   std::string tree = split(
       "left",
-      0.20f,
+      0.23f,
       area({"hierarchy"}),
       split(
           "right",
-          0.30f,
-          area({"tiles", "sketch", "inspector", "history"}, "inspector"),
-          split("down", 0.30f, area({"log", "performance", "navigation", "tileset", "animation", "assets"}, "assets"), area({"scene", "game"}, "scene"))));
+          0.42f,
+          area({"inspector", "tiles", "sketch", "history"}, "inspector"),
+          split("down", 0.45f, area({"assets", "animation", "navigation", "tileset", "log", "performance"}, "assets"), area({"scene", "game"}, "scene"))));
   children_builder layout;
   layout.add("root", tree);
 
@@ -618,6 +624,7 @@ void editor_shell::on_init() {
   bind("toolbar.rotate", action::tool_rotate);
   bind("toolbar.scale", action::tool_scale);
   bind("toolbar.bone", action::tool_bone);
+  bind("toolbar.space", action::toggle_gizmo_space);
   bind("toolbar.grid", action::toggle_grid);
   for (size_t i = 0; i < std::size(kPivotItems); ++i)
     bind("toolbar.pivot.p" + std::to_string(i), action::pivot_mode, std::to_string(i));
@@ -645,6 +652,11 @@ void editor_shell::on_init() {
     // saved/unsaved marker).
     history_sub_ = gs.event_manager->subscribe(editor_manager::kHistoryChannel, on_change);
   }
+  // The window's close button asks here first (genie::server).
+  gs.on_close_requested = [this](context& g) {
+    dispatch_scope scope{g};
+    request_application_close(g);
+  };
   refresh_chrome(gs);
 }
 
@@ -776,6 +788,8 @@ void editor_shell::refresh_chrome(context& gs) {
   for (size_t i = 0; i < std::size(kPivotItems); ++i)
     set("toolbar.pivot.p" + std::to_string(i), "checked"_key, i == pivot);
   set("toolbar.pivot", "label"_key, std::string{kPivotLabels[pivot]});
+  set("toolbar.space", "label"_key,
+      std::string(em->current_gizmo_space() == gizmo_space::world ? "Global" : "Local"));
 
   // View toggles and render mode.
   set("toolbar.grid", "checked"_key, em->show_grid());
@@ -877,21 +891,35 @@ void editor_shell::on_event(key_t widget_id, key_t event_name, const dynamic& pa
     if (it == actions_.end())
       return;
     bound_action a = it->second;
-    if (a.act == action::dialog_pick) {
-      if (event_name != "changed"_key && event_name != "clicked"_key)
-        return;
-    } else if (event_name == "closed"_key) {
+    const bool closed_modal = event_name == "closed"_key &&
+        (a.act == action::dialog_cancel || a.act == action::prompt_cancel);
+    if (closed_modal) {
       // The modal really closed (its X, or after request_close_at()):
       // only now is it safe to drop its objects (form::request_close_at()).
-      if (a.act == action::dialog_cancel)
+      if (a.act == action::dialog_cancel) {
         close_dialog();
-      return;
+        after_save_ = {};
+      } else {
+        close_prompt();
+        pending_ = {};
+      }
+      auto next = std::exchange(after_close_, {});
+      if (!next)
+        return;
+      next(gs);
+      refresh_chrome(gs);
+      dispatch = true;
+    } else if (a.act == action::dialog_pick) {
+      if (event_name != "changed"_key && event_name != "clicked"_key)
+        return;
     } else if (event_name != "clicked"_key && event_name != "pressed"_key) {
       return;
     }
     (void)payload;
-    run(gs, a);
-    dispatch = true;
+    if (!closed_modal) {
+      run(gs, a);
+      dispatch = true;
+    }
   }
   if (dispatch && em)
     em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key, kSketchChangedChannel});
@@ -903,10 +931,10 @@ void editor_shell::run(context& gs, const bound_action& a) {
     return;
   switch (a.act) {
   case action::new_scene:
-    new_scene(gs);
+    guard_unsaved(gs, [this](context& g) { new_scene(g); });
     break;
   case action::open_scene:
-    show_dialog(gs, /*save=*/false);
+    guard_unsaved(gs, [this](context& g) { show_dialog(g, /*save=*/false); });
     break;
   case action::save_scene:
     // In prefab edit mode, Save writes the prefab (spec/24_prefabs).
@@ -929,7 +957,7 @@ void editor_shell::run(context& gs, const bound_action& a) {
     show_dialog(gs, /*save=*/true);
     break;
   case action::close_prefab:
-    close_prefab_scene(gs, scene_name_);
+    guard_unsaved(gs, [this](context& g) { close_prefab_scene(g, scene_name_); });
     break;
   case action::undo:
     em->undo(gs);
@@ -992,6 +1020,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::pivot_mode:
     em->set_pivot_mode(static_cast<pivot_mode>(std::stoi(a.arg)));
+    break;
+  case action::toggle_gizmo_space:
+    em->set_gizmo_space(em->current_gizmo_space() == gizmo_space::local ? gizmo_space::world : gizmo_space::local);
     break;
   case action::toggle_grid:
     em->set_show_grid(!em->show_grid());
@@ -1091,12 +1122,43 @@ void editor_shell::run(context& gs, const bound_action& a) {
     if (auto input = gs.ui_objects.find(dialog_root_ + ".vbox.path"); input != gs.ui_objects.end())
       path = input->second->get_as<std::string>("value"_key, std::string{});
     bool ok = !path.empty() && (dialog_save_ ? save_scene(gs, path) : open_scene(gs, path));
-    if (ok)
+    if (ok) {
+      if (dialog_save_)
+        after_close_ = std::exchange(after_save_, {});
       request_close_at(dialog_root_);
+    }
     break;
   }
   case action::dialog_cancel:
+    after_save_ = {};
     request_close_at(dialog_root_);
+    break;
+  case action::prompt_save:
+  case action::prompt_discard:
+    // What was asked for runs once the prompt has really closed.
+    if (a.act == action::prompt_discard) {
+      after_close_ = std::exchange(pending_, {});
+    } else if (auto sc = gs.scene_manager ? gs.scene_manager->find(scene_name_) : nullptr;
+               sc && prefab_scene_path(*sc)) {
+      try {
+        save_prefab_scene(gs, scene_name_);
+        after_close_ = std::exchange(pending_, {});
+      } catch (const std::exception& e) {
+        log_error(kLogEditor, std::string("prefab save failed: ") + e.what());
+      }
+    } else if (scene_path_.empty()) {
+      after_close_ = [this, next = std::exchange(pending_, {})](context& g) {
+        after_save_ = next;
+        show_dialog(g, /*save=*/true);
+      };
+    } else if (save_scene(gs, scene_path_)) {
+      after_close_ = std::exchange(pending_, {});
+    }
+    request_close_at(prompt_root_);
+    break;
+  case action::prompt_cancel:
+    pending_ = {};
+    request_close_at(prompt_root_);
     break;
   }
   refresh_chrome(gs);
@@ -1348,6 +1410,85 @@ void editor_shell::close_dialog() {
   dialog_ids_.clear();
   remove_objects_at(dialog_root_);
   dialog_root_.clear();
+}
+
+// ── Unsaved changes ──────────────────────────────────────────────────────────
+
+bool editor_shell::has_unsaved_changes(context& gs) const {
+  auto* em = gs.editor_manager.get();
+  if (!em || !gs.scene_manager || !scene_name_.id)
+    return false;
+  auto sc = gs.scene_manager->find(scene_name_);
+  if (!sc)
+    return false;
+  std::string path = scene_path_;
+  if (auto prefab = prefab_scene_path(*sc))
+    path = *prefab;
+  else if (path.empty())
+    return em->undo_depth() > 0; // never saved: only edits are worth keeping
+  return em->undo_depth() + em->redo_depth() > 0 && !em->is_saved(scene_name_, path);
+}
+
+void editor_shell::guard_unsaved(context& gs, std::function<void(context&)> next) {
+  if (!prompt_root_.empty())
+    return; // already asking
+  if (gs.editor_manager && gs.editor_manager->current_play_state(gs) != editor_manager::play_state::editing)
+    gs.editor_manager->stop(gs); // judge (and save) the edited scene, not the played one
+  if (!has_unsaved_changes(gs)) {
+    next(gs);
+    return;
+  }
+  pending_ = std::move(next);
+  show_prompt();
+}
+
+void editor_shell::show_prompt() {
+  prompt_root_ = internal_root_key_ + "_unsaved";
+  children_builder buttons;
+  buttons.add("save", "\"type\":\"Button\",\"label\":\"&Save\",\"width\":110,\"shortcut\":\"Enter\"")
+      .add("discard", "\"type\":\"Button\",\"label\":\"&Don't Save\",\"width\":110")
+      .add("cancel", "\"type\":\"Button\",\"label\":\"&Cancel\",\"width\":110,\"shortcut\":\"Esc\"");
+  children_builder vbox;
+  vbox.add("text", "\"type\":\"Label\",\"wrap\":true,\"text\":\"The scene has unsaved changes. Save them?\"")
+      .add("buttons", "\"type\":\"HorizontalLayout\",\"spacing\":8.0," + buttons.str());
+  children_builder root;
+  root.add("vbox", "\"type\":\"VerticalLayout\",\"spacing\":8.0," + vbox.str());
+  const std::string json = "{\"type\":\"Window\",\"title\":\"Unsaved Changes\",\"modal\":true,\"closable\":true,"
+                           "\"width\":400,\"height\":120," + root.str() + "}";
+
+  auto tree = wish::import_json(json);
+  auto ids = stamp_ids(ctx(), tree);
+  for (auto& [path, id] : ids)
+    prompt_ids_.push_back(id);
+  actions_[ids[""]] = bound_action{action::prompt_cancel, {}};
+  actions_[ids["vbox.buttons.save"]] = bound_action{action::prompt_save, {}};
+  actions_[ids["vbox.buttons.discard"]] = bound_action{action::prompt_discard, {}};
+  actions_[ids["vbox.buttons.cancel"]] = bound_action{action::prompt_cancel, {}};
+
+  auto root_elem = tree[""];
+  sess().ui_objects.merge(std::move(tree), prompt_root_);
+  (*root_elem)["__path__"_key] = prompt_root_;
+  auto& s = sess();
+  s.top_level_objects[key_t{prompt_root_}] = root_elem;
+  s.top_level_handlers[key_t{prompt_root_}] = this;
+}
+
+void editor_shell::close_prompt() {
+  if (prompt_root_.empty())
+    return;
+  for (auto id : prompt_ids_)
+    actions_.erase(id);
+  prompt_ids_.clear();
+  remove_objects_at(prompt_root_);
+  prompt_root_.clear();
+}
+
+void editor_shell::request_application_close(context& gs) {
+  guard_unsaved(gs, [](context& g) {
+    if (g.on_quit_requested)
+      g.on_quit_requested();
+  });
+  refresh_chrome(gs);
 }
 
 // ── Registration ─────────────────────────────────────────────────────────────

@@ -164,3 +164,11 @@ TEST_F(BuildWindowTest, BuildIsDisabledInPlayModeAndRefusedWhileRunning) {
   EXPECT_FALSE(builder().request_build(*ctx_, {}, false, {})) << "one build at a time";
   finish_build();
 }
+
+TEST_F(BuildWindowTest, TheEditorPumpDeliversBuildEvents) {
+  click(root_ + ".menu.file.build");
+  click(builder().prompt_root() + ".vbox.buttons.nosave");
+  ASSERT_TRUE(ctx_->package_manager->wait_build(std::chrono::seconds(60)));
+  server_->pump_editor_events();
+  EXPECT_TRUE(contains(builder().log_lines(), "Build succeeded"));
+}

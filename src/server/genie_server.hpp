@@ -94,6 +94,12 @@ class server : public wish::server {
   ///        requests are logged and ignored.
   void set_quit_handler(std::function<void()> handler) { quit_handler_ = std::move(handler); }
 
+  /// @brief @p poll returns true once per attempt to close the window; it is
+  ///        polled by `pump_editor_events()`, which asks each session's editor
+  ///        (`context::on_close_requested`) and quits at once if none has one.
+  ///        Call before `start()`.
+  void set_close_request_poll(std::function<bool()> poll) { close_poll_ = std::move(poll); }
+
   /**
    * @brief Allow Perfetto captures, written into @p dir
    *        (spec/38_performance_panel/DESIGN.md section 5.5). Call before
@@ -209,6 +215,7 @@ class server : public wish::server {
   std::filesystem::path processor_path_;
   std::optional<genie::project> project_;
   std::function<void()> quit_handler_;
+  std::function<bool()> close_poll_;
   std::string start_trace_capture(const std::string& label);
   std::string stop_trace_capture();
   std::filesystem::path trace_dir_;

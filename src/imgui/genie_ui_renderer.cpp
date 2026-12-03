@@ -495,6 +495,9 @@ struct gizmo_target {
   vec2 start_position{}; ///< Local "position".
   vec2 start_scale{1.0f, 1.0f};
   float start_rotation = 0.0f;
+  /// World space: the object's local y lies closer to the world x axis, so a
+  /// scale along world x applies to its local y (scale cannot shear).
+  bool swap_scale_axes = false;
 };
 
 /// @brief Persists a Viewport's in-progress drag across frames.
@@ -659,7 +662,7 @@ std::vector<std::pair<object_ref, object*>> transform_targets(context& gs) {
 ///        handle was hit -- fills in @p state to begin dragging it.
 void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
     const std::vector<std::pair<object_ref, object*>>& targets, bool orbit, const view_2d& view, ImVec2 mouse, vec2 pivot_world, ImVec2 pivot_screen, vec2 axis_x, vec2 axis_y,
-    ImVec2 x_tip, ImVec2 y_tip) {
+    ImVec2 x_tip, ImVec2 y_tip, bool world_axes) {
   auto dist = [](ImVec2 a, ImVec2 b) {
     float dx = a.x - b.x, dy = a.y - b.y;
     return std::sqrt(dx * dx + dy * dy);
@@ -698,6 +701,10 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
     t.start_position = static_cast<vec2>(vec2_field_view((*pose)["position"_key]));
     t.start_rotation = pose->get_as<float>("rotation"_key, 0.0f);
     t.start_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
+    if (world_axes) {
+      const vec2 own_x = obj->world_transform().apply_vector({1.0f, 0.0f});
+      t.swap_scale_axes = std::abs(own_x.x) < std::abs(own_x.y);
+    }
     state.targets.push_back(t);
   }
   if (state.targets.empty())
@@ -1022,11 +1029,14 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
         pose_component* pose = pose_of(t);
         if (!pose)
           continue;
-        float nsx = scales_x ? clamp_scale(t.start_scale.x * ratio.x) : t.start_scale.x;
-        float nsy = scales_y ? clamp_scale(t.start_scale.y * ratio.y) : t.start_scale.y;
+        const bool sx = t.swap_scale_axes ? scales_y : scales_x;
+        const bool sy = t.swap_scale_axes ? scales_x : scales_y;
+        const vec2 own = t.swap_scale_axes ? vec2{ratio.y, ratio.x} : ratio;
+        float nsx = sx ? clamp_scale(t.start_scale.x * own.x) : t.start_scale.x;
+        float nsy = sy ? clamp_scale(t.start_scale.y * own.y) : t.start_scale.y;
         if (snap && single) {
-          nsx = scales_x ? snap_scale(nsx) : nsx;
-          nsy = scales_y ? snap_scale(nsy) : nsy;
+          nsx = sx ? snap_scale(nsx) : nsx;
+          nsy = sy ? snap_scale(nsy) : nsy;
         }
         pose->set_scale(nsx, nsy);
         if (state.orbit) {
@@ -2196,9 +2206,11 @@ void draw_and_handle_gizmo(
           if (state.handle == gizmo_handle::rotate || state.handle == gizmo_handle::scale_x ||
               state.handle == gizmo_handle::scale_y || state.handle == gizmo_handle::scale_free)
             pivot_world = state.pivot_world;
-          axis_x = {1.0f, 0.0f};
-          axis_y = {0.0f, 1.0f};
         }
+      }
+      if (gs.editor_manager->current_gizmo_space() == gizmo_space::world) {
+        axis_x = {1.0f, 0.0f};
+        axis_y = {0.0f, 1.0f};
       }
       pivot_screen = to_im(view.to_screen(pivot_world));
       x_tip = to_im(view.to_screen(pivot_world + axis_x * (kGizmoArmLength / view.zoom)));
@@ -2224,7 +2236,7 @@ void draw_and_handle_gizmo(
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
       if (have_gizmo) {
         try_begin_gizmo_drag(state, tool, targets, orbit, view, ImGui::GetMousePos(), pivot_world, pivot_screen,
-            axis_x, axis_y, x_tip, y_tip);
+            axis_x, axis_y, x_tip, y_tip, gs.editor_manager->current_gizmo_space() == gizmo_space::world);
       }
       // Click-to-select: whenever the click didn't grab a gizmo handle --
       // either because there was no gizmo to grab (no selection, or the

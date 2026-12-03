@@ -378,12 +378,8 @@ void inspector_window::build_animation_combo_row(context& gs, const std::string&
   }
 
   std::string field_path = base_path + ".field" + std::to_string(field_idx++);
-  auto widget = stamp_widget(gs, "Combo"_key, field_path);
-  (*widget)["label"_key] = display_name;
-  (*widget)["items"_key] = items;
-  (*widget)["value"_key] = selected_index;
+  auto widget = build_combo_row(gs, field_path, display_name, items, selected_index, section_children, idx);
   animation_combo_widgets_[wish_id_of(widget)] = field_binding{component_class, "animation"_key};
-  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
 }
 
 void inspector_window::build_clip_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
@@ -414,12 +410,48 @@ void inspector_window::build_clip_combo_row(context& gs, const std::string& base
       selected_index = static_cast<int32_t>(i);
   }
 
-  auto widget = stamp_widget(gs, "Combo"_key, base_path + ".field" + std::to_string(field_idx++));
-  (*widget)["label"_key] = std::string{"Animation"};
-  (*widget)["items"_key] = items;
-  (*widget)["value"_key] = selected_index;
+  auto widget = build_combo_row(gs, base_path + ".field" + std::to_string(field_idx++), "Animation", items,
+      selected_index, section_children, idx);
   animation_combo_widgets_[wish_id_of(widget)] = field_binding{component_class, "animation"_key};
-  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+}
+
+wish::ui_element_ptr inspector_window::build_combo_row(context& gs, const std::string& field_path,
+    const std::string& caption, const std::string& items, int32_t selected, dynamic_ptr& section_children,
+    int32_t& idx) {
+  // Same two columns and proportions as object_inspector's property rows.
+  auto table = stamp_widget(gs, "Table"_key, field_path + ".row");
+  (*table)["columns"_key] = int32_t{2};
+  (*table)["headers"_key] = false;
+  (*table)["flags"_key] = int32_t{64 | 1 | (3 << 13)}; // RowBg | Resizable | SizingStretchProp
+  auto col_caption = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_caption");
+  (*col_caption)["label"_key] = std::string{"Field"};
+  (*col_caption)["flags"_key] = int32_t{8};
+  (*col_caption)["init_width"_key] = 0.4f;
+  auto col_value = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_value");
+  (*col_value)["label"_key] = std::string{"Value"};
+  (*col_value)["flags"_key] = int32_t{8};
+  (*col_value)["init_width"_key] = 0.6f;
+
+  auto label = stamp_widget(gs, "Label"_key, field_path + ".caption");
+  (*label)["text"_key] = caption;
+  auto combo = stamp_widget(gs, "Combo"_key, field_path);
+  (*combo)["label"_key] = std::string{};
+  (*combo)["items"_key] = items;
+  (*combo)["value"_key] = selected;
+  (*combo)["width"_key] = -1.0f;
+
+  auto row = stamp_widget(gs, "TableRow"_key, field_path + ".row.r0");
+  auto row_children = dynamic_ptr{key_t{0U}, {}};
+  (*row_children)[size_t{0}] = dynamic_ptr{label};
+  (*row_children)[size_t{1}] = dynamic_ptr{combo};
+  (*row)["children"_key] = row_children;
+  auto table_children = dynamic_ptr{key_t{0U}, {}};
+  (*table_children)[size_t{0}] = dynamic_ptr{col_caption};
+  (*table_children)[size_t{1}] = dynamic_ptr{col_value};
+  (*table_children)[size_t{2}] = dynamic_ptr{row};
+  (*table)["children"_key] = table_children;
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{table};
+  return combo;
 }
 
 void inspector_window::build_particle_curve_row(context& gs, const std::string& base_path, int32_t& field_idx,

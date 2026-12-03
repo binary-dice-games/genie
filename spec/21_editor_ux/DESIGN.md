@@ -132,22 +132,20 @@ DockSpaceViewport "genie_editor"            (id stable; holds imgui.ini state)
 ├─ Window "History"    → HistoryWindow (spec/29_undo_history/DESIGN.md §4)
 ├─ Window "Tiles"      → TilePaletteWindow (spec/30_tilemaps §6.2)
 ├─ Window "Tileset"    → TilesetEditorWindow (spec/30_tilemaps §6.3)
-└─ DockLayout version N (6 since tilemaps and history)
-     DockSplit left 0.20 ─ DockArea "Hierarchy"
-       DockSplit right 0.30 ─ DockArea "Tiles
-Inspector
-History" (Inspector focused)
-         DockSplit down 0.30 ─ DockArea "Log
-Navigation
-Tileset
-Assets" (Assets focused)
-           DockArea "Scene
-Game" (Scene focused)
+└─ DockLayout version N (kEditorDockLayoutVersion)
+     DockSplit left 0.23 ─ DockArea "Hierarchy"
+       DockSplit right 0.42 ─ DockArea "Inspector, Tiles, Sketch,
+                              History" (Inspector focused)
+         DockSplit down 0.45 ─ DockArea "Assets, Animation, Navigation,
+                               Tileset, Log, Performance" (Assets focused)
+           DockArea "Scene, Game" (Scene focused)
 ```
 
 The default arrangement is Godot's/Unity's: the hierarchy on the left, the
 inspector on the right, assets and navigation as tabs at the bottom, and
-the scene in the center (the remaining node).
+the scene in the center (the remaining node). Tabs appear in the listed
+order (wish sets each window's `DockOrder`; ImGui would otherwise order
+them by creation).
 
 ### 3.1 Panels stay separate forms
 
@@ -185,12 +183,22 @@ shell is a composition root, not a rewrite.
   Save reuses the last path. After a load, `editor_manager` clears both
   stacks and the selection, since undo across a scene swap is meaningless.
   New Scene replaces the scene with an empty one holding one layer.
+- **Unsaved changes.** New Scene, Open Scene, Close Prefab and the
+  window's close button show a Save / Don't Save / Cancel modal first when
+  the scene differs from its file (play mode is stopped before judging).
+  Save on a never-saved scene goes through Save As. The renderer only
+  records the close (`set_confirm_close()`); the server's event pump hands
+  it to the shell (`context::on_close_requested`), which quits when allowed.
+  Game mode and OS-level quits (Ctrl+C) close at once.
   (wish's `FileDialog` is client-driven -- its client repopulates `files`
   on navigation -- so it does not fit a server-side form.)
 - The **main toolbar** is a `HorizontalLayout` child of the
   `DockSpaceViewport`: wish renders such children as a header strip above
   the dock area (W6). It holds icon buttons for undo/redo, the transform
-  tools (toggle look via `Button.checked`), Grid and Navigation overlay
+  tools (toggle look via `Button.checked`), the pivot menu, a Local/Global
+  button (the gizmo's axes: the primary object's or the world's; scale
+  cannot shear, so in Global a world axis scales the object's nearest local
+  axis), Grid and Navigation overlay
   toggles, the tile tool toggle (`toggle_tile_tool`: brush on/off), and, centered between `Spring`s, Play/Pause/Step.
 - Every menu shortcut is a `MenuItem.shortcut` with `shortcut_scope:
   "app"`, so it fires from any docked panel (W7).

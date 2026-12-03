@@ -364,6 +364,11 @@ int run(int argc, char** argv) {
   server.set_project(p.project, GENIE_ASSET_PROCESSOR);
   enable_trace_capture(server, p.project);
   server.set_quit_handler([gpu] { gpu->request_close(); });
+  if (o.mode == app::app_mode::editor) {
+    // Closing the window asks about unsaved changes first.
+    gpu->set_confirm_close(true);
+    server.set_close_request_poll([gpu] { return gpu->consume_window_close(); });
+  }
   genie::register_genie_theme(); // the editor's dark theme (spec/21_editor_ux section 10)
   server.set_default_theme(genie::kGenieThemeName);
   try {

@@ -87,6 +87,29 @@ class EditorShellTest : public test::GenieSessionTest {
     return shell_;
   }
 
+  std::string prompt() const { return root_ + "_unsaved"; }
+  bool prompting() const { return ctx_->top_level_objects.count(bison::key_t{prompt()}) > 0; }
+
+  /// Fire @p event_name on the top-level element at absolute @p path.
+  void fire_at(const std::string& path, bison::key_t event_name = "clicked"_key) {
+    auto it = ctx_->ui_objects.find(path);
+    ASSERT_NE(it, ctx_->ui_objects.end()) << path;
+    handler()->on_event((*it->second)["__wish_id"_key].as<bison::key_t>(), event_name, dynamic{});
+  }
+
+  /// Press a prompt button, then report the modal closed as the renderer does.
+  void answer_prompt(const std::string& button) {
+    ASSERT_TRUE(prompting());
+    fire_at(prompt() + ".vbox.buttons." + button);
+    fire_at(prompt(), "closed"_key);
+    EXPECT_FALSE(prompting());
+  }
+
+  void delete_a() {
+    ctx_->editor_manager->select(a_);
+    fire("menu.edit.delete");
+  }
+
   genie::object* resolve(const genie::object_ref& ref) {
     return genie::resolve_object(*ctx_, ref);
   }
@@ -274,6 +297,7 @@ TEST_F(EditorShellTest, SaveAsThenOpenRoundTripsAndClearsHistory) {
   fire("menu.edit.delete");
   EXPECT_EQ(resolve(a_), nullptr);
   fire("menu.file.open");
+  answer_prompt("discard");
   // The dialog lists the saved file; picking it fills the path field.
   auto pick = ctx_->ui_objects.find(dialog + ".vbox.files.f0");
   ASSERT_NE(pick, ctx_->ui_objects.end());
@@ -304,7 +328,7 @@ TEST_F(EditorShellTest, HistoryPanelIsDockedWithTheInspector) {
       }
     }
   EXPECT_TRUE(same_area);
-  EXPECT_EQ(genie::kEditorDockLayoutVersion, 9); // bumped when the Performance tab joined the dock
+  EXPECT_EQ(genie::kEditorDockLayoutVersion, 10); // bumped with the default tab order
 }
 
 TEST_F(EditorShellTest, PerformancePanelCollectsOnlyWhileShown) {
@@ -529,4 +553,68 @@ TEST_F(EditorShellTest, ToolbarPivotMenuSetsThePivotModeAndItsLabel) {
   EXPECT_EQ(widget("toolbar.pivot")->get_as<std::string>("label"_key, ""), "Individual");
   EXPECT_TRUE(widget("toolbar.pivot.p1")->get_as<bool>("checked"_key, false));
   EXPECT_FALSE(widget("toolbar.pivot.p0")->get_as<bool>("checked"_key, true));
+}
+
+// ── Unsaved changes ──────────────────────────────────────────────────────────
+
+TEST_F(EditorShellTest, NewSceneAsksBeforeDroppingUnsavedChanges) {
+  delete_a();
+  fire("menu.file.new");
+  answer_prompt("cancel");
+  EXPECT_TRUE(ctx_->editor_manager->can_undo()) << "nothing was replaced";
+  fire("menu.file.new");
+  answer_prompt("discard");
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+}
+
+TEST_F(EditorShellTest, ClosingTheWindowQuitsAtOnceWhenNothingIsUnsaved) {
+  int quits = 0;
+  ctx_->on_quit_requested = [&] { ++quits; };
+  ASSERT_TRUE(ctx_->on_close_requested);
+  ctx_->on_close_requested(*ctx_);
+  EXPECT_EQ(quits, 1);
+  EXPECT_FALSE(prompting());
+}
+
+TEST_F(EditorShellTest, ClosingWithUnsavedChangesSavesAsThenQuits) {
+  int quits = 0;
+  ctx_->on_quit_requested = [&] { ++quits; };
+  delete_a();
+  ctx_->on_close_requested(*ctx_);
+  EXPECT_EQ(quits, 0);
+  answer_prompt("save"); // never saved: Save As opens
+  const std::string dialog = root_ + "_dialog";
+  fire_at(dialog + ".vbox.buttons.ok");
+  EXPECT_EQ(quits, 0) << "quits once the dialog has closed";
+  fire_at(dialog, "closed"_key);
+  EXPECT_EQ(quits, 1);
+  EXPECT_TRUE(std::filesystem::exists(ctx_->resource_dir / "scenes" / "Demo.scene"));
+}
+
+TEST_F(EditorShellTest, DefaultTabOrderOfTheDockedPanels) {
+  auto tabs = [&](std::initializer_list<const char*> names) {
+    std::string out;
+    for (const char* n : names)
+      out += (out.empty() ? "" : "\n") + shell_->panel_paths().at(n);
+    return out;
+  };
+  const std::string right = tabs({"inspector", "tiles", "sketch", "history"});
+  const std::string bottom = tabs({"assets", "animation", "navigation", "tileset", "log", "performance"});
+  int found = 0;
+  for (auto& [path, elem] : ctx_->ui_objects)
+    if (path.rfind(root_ + ".layout", 0) == 0 && elem->class_key() == "DockArea"_key) {
+      const std::string windows = elem->get_as<std::string>("windows"_key, std::string{});
+      if (windows == right || windows == bottom)
+        ++found;
+    }
+  EXPECT_EQ(found, 2);
+}
+
+TEST_F(EditorShellTest, ToolbarSwitchesBetweenLocalAndGlobalGizmoAxes) {
+  EXPECT_EQ(ctx_->editor_manager->current_gizmo_space(), genie::gizmo_space::local);
+  fire("toolbar.space");
+  EXPECT_EQ(ctx_->editor_manager->current_gizmo_space(), genie::gizmo_space::world);
+  EXPECT_EQ(widget("toolbar.space")->get_as<std::string>("label"_key, ""), "Global");
+  fire("toolbar.space");
+  EXPECT_EQ(widget("toolbar.space")->get_as<std::string>("label"_key, ""), "Local");
 }

@@ -175,7 +175,7 @@ void set_scene_field_command::apply(context& ctx, const dynamic& value) {
     old_value_[field_name_] = (*sc)[field_name_];
     captured_ = true;
   }
-  (*sc)[field_name_] = value[field_name_];
+  assign_field_value((*sc)[field_name_], value[field_name_]);
 }
 
 void set_scene_field_command::redo(context& ctx) {

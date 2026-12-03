@@ -596,6 +596,16 @@ std::string remove_component_command::description() const {
   return "Remove Component";
 }
 
+void assign_field_value(field& target, const field& value) {
+  const bool is_enum = target.findAttribute<Enum>() || target.findAttribute<EnumFlags>();
+  if (target.is<key_t>() && value.is<key_t>())
+    target.as<key_t>() = value.as<key_t>();
+  else if (is_enum && target.is<int32_t>() && value.is<std::string>())
+    target = value.as<std::string>(); // parsed through the Enum table
+  else
+    target = value;
+}
+
 // ── set_field_command ────────────────────────────────────────────────────────
 
 set_field_command::set_field_command(object_ref target, key_t field_name, dynamic new_value,
@@ -617,7 +627,7 @@ void set_field_command::redo(context& ctx) {
     old_value_[field_name_] = (*target_dyn)[field_name_];
     captured_ = true;
   }
-  (*target_dyn)[field_name_] = new_value_[field_name_];
+  assign_field_value((*target_dyn)[field_name_], new_value_[field_name_]);
   mark_object_dirty(*obj);
   recorded_override_ = tracking_overrides(ctx) &&
                        record_field_override(*obj, component_class_.value_or(key_t{0U}), field_name_);
@@ -661,7 +671,7 @@ void set_layer_field_command::apply(context& ctx, const dynamic& value) {
     old_value_[field_name_] = (*lyr)[field_name_];
     captured_ = true;
   }
-  (*lyr)[field_name_] = value[field_name_];
+  assign_field_value((*lyr)[field_name_], value[field_name_]);
   if (field_name_.id == "order"_key.id && ctx.scene_manager) {
     if (scene_ptr sc = ctx.scene_manager->find(scene_name_))
       sc->refresh_layers_order();
@@ -780,7 +790,7 @@ void set_asset_field_command::redo(context& ctx) {
     old_value_[field_name_] = (*target)[field_name_];
     captured_ = true;
   }
-  (*target)[field_name_] = new_value_[field_name_];
+  assign_field_value((*target)[field_name_], new_value_[field_name_]);
   if (asset_class_ == "MaterialAsset"_key)
     save_material(ctx, asset_name_);
 }

@@ -1614,3 +1614,16 @@ TEST_F(InspectorWindowTest, PivotSourceOfALoadedMeshCanBeChanged) {
   fire_on(combo, "changed"_key, std::move(payload));
   EXPECT_FALSE(static_cast<genie::mesh_component*>(mesh)->uses_image_pivot());
 }
+
+TEST(AssignFieldValueTest, EnumFieldsKeepTheirAttributesAcrossEdits) {
+  field mode{bison::key_t{"Mesh"}, attr<Enum>(Enum::table{{"Mesh", 0}, {"Image", 1}})};
+  genie::assign_field_value(mode, field{bison::key_t{"Image"}});
+  genie::assign_field_value(mode, field{bison::key_t{"Mesh"}});
+  EXPECT_EQ(mode.as<bison::key_t>().id, bison::key_t{"Mesh"}.id);
+  EXPECT_NE(mode.findAttribute<Enum>(), nullptr);
+
+  field kind{int32_t{0}, attr<Enum>(Enum::table{{"Point", 0}, {"Line", 1}})};
+  genie::assign_field_value(kind, field{std::string{"Line"}});
+  EXPECT_EQ(kind.as<int32_t>(), 1);
+  EXPECT_NE(kind.findAttribute<Enum>(), nullptr);
+}

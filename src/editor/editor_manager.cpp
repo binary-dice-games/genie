@@ -40,6 +40,7 @@ editor_manager::editor_manager(dynamic&& base, scene_manager_ptr scene_mgr, even
   // uninitialized garbage before this line was added).
   *tool_.wlock() = transform_tool::none;
   *pivot_mode_.wlock() = pivot_mode::center;
+  *gizmo_space_.wlock() = gizmo_space::local;
   // Same explicit-initialization rationale as tool_ above.
   *debug_view_.wlock() = viewport_debug_view::normal;
   *show_grid_.wlock() = false;

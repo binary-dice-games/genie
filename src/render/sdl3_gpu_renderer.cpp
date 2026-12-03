@@ -136,6 +136,9 @@ sdl3_gpu_renderer::~sdl3_gpu_renderer() {
 }
 
 void sdl3_gpu_renderer::setup() {
+  // Closing the window arrives as SDL_EVENT_WINDOW_CLOSE_REQUESTED only, so
+  // the editor can ask first; SDL_EVENT_QUIT (Ctrl+C, the OS) always quits.
+  SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
   SDL_Init(SDL_INIT_VIDEO);
   SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
   if (fullscreen_)
@@ -297,6 +300,9 @@ bool sdl3_gpu_renderer::poll_events() {
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
     ImGui_ImplSDL3_ProcessEvent(&event);
+    if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && window_ &&
+        event.window.windowID == SDL_GetWindowID(window_) && on_window_close())
+      quit_.store(true, std::memory_order_release);
     if (event.type == SDL_EVENT_QUIT)
       quit_.store(true, std::memory_order_release);
     else

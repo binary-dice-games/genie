@@ -90,6 +90,8 @@ void build_window::on_init() {
         return;
       auto sess_lock = wish::context_wlock{*sync_ctx_};
       dispatch_scope scope{*sess_lock};
+      // The events come from outside RMI dispatch: ask an idle loop to draw.
+      sess_lock->dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
       if (finished)
         on_finished(*e.params);
       else

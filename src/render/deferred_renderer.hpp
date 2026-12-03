@@ -368,6 +368,14 @@ class deferred_capable_renderer {
   /// @brief Whether `request_close()` was called. Any thread.
   bool close_requested() const { return close_requested_.load(std::memory_order_acquire); }
 
+  /// @brief When true, the window's close button no longer quits; it is
+  ///        reported by `consume_window_close()` instead. Any thread.
+  void set_confirm_close(bool confirm) { confirm_close_.store(confirm, std::memory_order_release); }
+
+  /// @brief Whether the window was asked to close (with set_confirm_close())
+  ///        since the last call. Any thread.
+  bool consume_window_close() { return window_close_.exchange(false, std::memory_order_acq_rel); }
+
   /// @brief Frames this backend has finished (`end_frame()` calls) since
   ///        construction -- what `--exit_after_frames` counts. Any thread.
   uint64_t frames_presented() const { return frames_presented_.load(std::memory_order_acquire); }
@@ -379,8 +387,20 @@ class deferred_capable_renderer {
   /// @brief Backends call this once per `end_frame()`.
   void count_presented_frame() { frames_presented_.fetch_add(1, std::memory_order_acq_rel); }
 
+ protected:
+  /// @brief The backend saw its window's close button. @return true to quit
+  ///        now, false when the host will ask first.
+  bool on_window_close() {
+    if (!confirm_close_.load(std::memory_order_acquire))
+      return true;
+    window_close_.store(true, std::memory_order_release);
+    return false;
+  }
+
  private:
   std::atomic<bool> close_requested_{false};
+  std::atomic<bool> confirm_close_{false};
+  std::atomic<bool> window_close_{false};
   std::atomic<uint64_t> frames_presented_{0};
   bool force_rgba8_ = false;
   std::unordered_set<ImTextureID> nearest_textures_;

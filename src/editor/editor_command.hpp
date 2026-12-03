@@ -36,6 +36,14 @@ struct edited_property {
 };
 
 /**
+ * @brief Write @p value into the live field @p target keeping an enum
+ *        field's attributes: an edit carries a bare value, and assigning the
+ *        whole field would strip the `Enum` the inspector needs to accept
+ *        the next change. Other field types are assigned as a whole.
+ */
+void assign_field_value(bison::field& target, const bison::field& value);
+
+/**
  * @brief Base type for the editor's undo/redo command queue
  * (`editor_manager`).
  *
