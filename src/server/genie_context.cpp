@@ -9,9 +9,19 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
+  files = std::make_shared<file_system>(resource_dir);
+  files->register_root();
+  package_manager = package_manager::instantiate(files);
+  std::weak_ptr<genie::package_manager> weak_packages = package_manager;
+  files->set_missing_hint([weak_packages](const std::string& rel) {
+    auto pm = weak_packages.lock();
+    return pm ? pm->missing_file_hint(rel) : std::string{};
+  });
   asset_manager = asset_manager::instantiate(resource_dir, sync_ctx);
   scene_manager = scene_manager::instantiate(resource_dir);
+  scene_manager->set_package_manager(package_manager);
   event_manager = event_manager::instantiate();
+  package_manager->set_event_manager(event_manager);
   scene_loader = scene_loader::instantiate(scene_manager, asset_manager, event_manager, resource_dir);
   editor_manager = editor_manager::instantiate(scene_manager, event_manager);
   audio_manager = audio_manager::instantiate(asset_manager, resource_dir);
@@ -41,6 +51,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   services.nav = nav_manager;
   services.physics = physics_manager;
   services.animation = animation_manager;
+  services.packages = package_manager;
   services.resource_dir = resource_dir;
   std::weak_ptr<genie::prefab_manager> weak_prefab_maker = prefab_manager;
   services.make_prefab_instance = [weak_prefab_maker](const std::string& path) -> std::shared_ptr<object> {
@@ -80,6 +91,8 @@ scene_ptr context::begin_scene_frame() {
   if (!scene_manager)
     return nullptr;
   scene_manager->apply_switch();
+  if (package_manager)
+    package_manager->process_pending(); // after the switch: acquire before release
   scene_ptr current = scene_manager->active_scene();
   if (has_ticked_scene && ticked_scene.lock() != current) {
     // Scripts first: their on_destroy may still use the other managers.
@@ -144,6 +157,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(script_manager);
   if (klass == "__GeniePrefabManager"_key)
     return as_dynamic(prefab_manager);
+  if (klass == "__GeniePackageManager"_key)
+    return as_dynamic(package_manager);
   return dynamic_ptr{nullptr};
 }
 

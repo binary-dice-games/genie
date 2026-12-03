@@ -54,5 +54,6 @@
   "sketch_cells": "grid_view",
   "sketch_text": "text_fields",
   "sketch_symbol": "category",
-  "sketch_eraser": "ink_eraser"
+  "sketch_eraser": "ink_eraser",
+  "package": "package_2"
 }

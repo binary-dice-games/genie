@@ -5,6 +5,7 @@
 ///        parameter-and-texture-binding rebuild (spec/03_assets/DESIGN.md's
 ///        "Material shaders" section).
 #include "src/assets/material_asset.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include "src/math/field_vector_view.hpp"
@@ -22,11 +23,10 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 bool material_asset::load_contents(const std::filesystem::path& resolved_path) {
-  std::ifstream file(resolved_path, std::ios::binary);
-  std::string text(
-      (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  if (!file || text.empty())
+  auto data = vfs::read_all(resolved_path);
+  if (!data || data->empty())
     return false;
+  std::string text = std::move(*data);
 
   dynamic_ptr parsed;
   try {

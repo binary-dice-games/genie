@@ -342,6 +342,10 @@ class editor_manager : public bison::dynamic {
   ///        file has no save point.
   bool is_saved(bison::key_t scene, const std::string& path) const;
 
+  /// @brief The file @p scene was last opened from or saved to (its newest
+  ///        save point), or empty for a scene never saved.
+  std::string scene_path(bison::key_t scene) const;
+
   /**
    * @brief Discard every entry older than entry @p index; entry @p index
    *        and newer stay. The scene is not touched (no revision bump).

@@ -285,6 +285,16 @@ class inspector_window : public wish::form {
   void on_shader_texture_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_animation_combo_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_remove_component_clicked(context& gs, bison::key_t widget_id);
+
+  // ── Linked packages (spec/36_asset_packages section 6.6) ──────────────────
+  /// @brief The scene section's package rows: own and startup package
+  ///        (fixed, dimmed), linked packages with remove buttons, a
+  ///        "Link Package..." combo, and an unlink confirmation.
+  void build_packages_rows(context& gs, bison::key_t scene_name, const std::string& base_path,
+                           bison::dynamic_ptr& section_children, size_t& idx);
+  /// @brief Handles the package rows' clicks and combo; false when
+  ///        @p widget_id is not one of them.
+  bool on_package_event(context& gs, bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload);
   void on_add_component_clicked(context& gs, bison::key_t widget_id);
   void on_name_changed(context& gs, const bison::dynamic& payload);
   void on_object_menu(context& gs, bison::key_t widget_id);
@@ -467,6 +477,12 @@ class inspector_window : public wish::form {
   /// Each component section's "Remove Component" button, keyed by its
   /// `__wish_id`, mapped to the component class it removes.
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> remove_buttons_;
+  /// Package rows: unlink button id -> package name.
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> package_unlink_buttons_;
+  bison::key_t package_link_combo_{0U};        ///< "Link Package..." combo
+  std::vector<std::string> package_link_choices_; ///< its items after the placeholder
+  bison::key_t package_confirm_button_{0U};    ///< "Unlink anyway"
+  std::string pending_unlink_; ///< package whose unlink waits for confirmation
 
   subscription_id scene_changed_sub_{0};
   subscription_id select_sub_{0};

@@ -6,6 +6,7 @@
 // gamepad state -- see input_manager.hpp's pimpl note.
 #include <SDL3/SDL.h>
 #include "src/scripting/script_attributes.hpp"
+#include "src/packaging/vfs.hpp"
 
 #include "src/input/input_manager.hpp"
 #include "src/scene/ref_param.hpp"
@@ -505,10 +506,10 @@ std::vector<std::string> input_manager::load_action_maps(const std::string& path
     throw std::runtime_error("genie::input_manager: path escapes the resource directory: " + path);
   }
 
-  std::ifstream in(resolved, std::ios::binary);
-  if (!in.is_open())
+  auto data = vfs::read_all(resolved);
+  if (!data)
     throw std::runtime_error("genie::input_manager: failed to open file for reading: " + path);
-  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  std::string text = std::move(*data);
 
   std::string ext = lowercase(resolved.extension().string());
 

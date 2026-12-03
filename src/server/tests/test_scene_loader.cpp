@@ -26,7 +26,7 @@ class SceneLoaderTest : public test::GenieSessionTest {
   void SetUp() override {
     test::GenieSessionTest::SetUp();
     auto& events = *ctx_->event_manager;
-    for (key_t channel : genie::scene_load_channels()) {
+    for (bdg::bison::key_t channel : genie::scene_load_channels()) {
       events.subscribe(channel, [this](const genie::event& e) {
         seen_.push_back(e.channel);
         if (e.channel == "scene_load_progress"_key)
@@ -36,9 +36,9 @@ class SceneLoaderTest : public test::GenieSessionTest {
       });
     }
     // A world on disk, referencing one asset that does not exist.
-    auto world = ctx_->scene_manager->create(key_t{"source"});
+    auto world = ctx_->scene_manager->create(bdg::bison::key_t{"source"});
     auto lyr = dynamic::create_instance("genie"_key, "Layer"_key);
-    world->add_layer(key_t{"Layer"}, lyr);
+    world->add_layer(bdg::bison::key_t{"Layer"}, lyr);
     auto obj = genie::object::create("hero");
     auto material = dynamic::instantiate<genie::material_component>(
         "genie"_key, "MaterialComponent"_key);
@@ -47,12 +47,12 @@ class SceneLoaderTest : public test::GenieSessionTest {
         "MaterialComponent"_key,
         dynamic_ptr{std::static_pointer_cast<dynamic>(material)});
     dynamic_cast<genie::layer*>(lyr.get())->add_object(
-        key_t{"hero"}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
-    ctx_->scene_manager->save(key_t{"source"}, "world.scene");
-    ctx_->scene_manager->unload(key_t{"source"});
+        bdg::bison::key_t{"hero"}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    ctx_->scene_manager->save(bdg::bison::key_t{"source"}, "world.scene");
+    ctx_->scene_manager->unload(bdg::bison::key_t{"source"});
 
-    ctx_->scene_manager->create(key_t{"menu"});
-    ctx_->scene_manager->create(key_t{"loading"});
+    ctx_->scene_manager->create(bdg::bison::key_t{"menu"});
+    ctx_->scene_manager->create(bdg::bison::key_t{"loading"});
     register_key_name(hash("menu"), "menu");
   }
 
@@ -79,11 +79,11 @@ class SceneLoaderTest : public test::GenieSessionTest {
     return ctx_->scene_loader->status(id);
   }
 
-  key_t active() const {
+  bdg::bison::key_t active() const {
     return ctx_->scene_manager->active();
   }
 
-  std::vector<key_t> seen_;
+  std::vector<bdg::bison::key_t> seen_;
   std::vector<float> progress_;
   std::string previous_;
 };
@@ -93,20 +93,20 @@ TEST_F(
     WithoutALoadingScreenTheCurrentSceneStaysUntilSetActive) {
   const uint32_t id = ctx_->scene_loader->load_async(request("world"));
   EXPECT_EQ(
-      ctx_->scene_manager->find(key_t{"world"}),
+      ctx_->scene_manager->find(bdg::bison::key_t{"world"}),
       nullptr); // returns before loading
 
   const auto status = finish(id);
   EXPECT_EQ(status.state, genie::scene_load_state::done);
-  ASSERT_NE(ctx_->scene_manager->find(key_t{"world"}), nullptr);
-  EXPECT_EQ(active(), key_t{"menu"});
+  ASSERT_NE(ctx_->scene_manager->find(bdg::bison::key_t{"world"}), nullptr);
+  EXPECT_EQ(active(), bdg::bison::key_t{"menu"});
   EXPECT_EQ(previous_, "menu");
   EXPECT_EQ(status.failed_assets, std::vector<std::string>{"missing.mat"});
 
-  ctx_->scene_manager->set_active(key_t{"world"});
+  ctx_->scene_manager->set_active(bdg::bison::key_t{"world"});
   ctx_->begin_scene_frame();
-  EXPECT_EQ(active(), key_t{"world"});
-  EXPECT_EQ(ctx_->scene_manager->previous(), key_t{"menu"});
+  EXPECT_EQ(active(), bdg::bison::key_t{"world"});
+  EXPECT_EQ(ctx_->scene_manager->previous(), bdg::bison::key_t{"menu"});
 }
 
 TEST_F(SceneLoaderTest, EventsArriveInOrderAndProgressNeverDecreases) {
@@ -124,19 +124,19 @@ TEST_F(SceneLoaderTest, LoadingScreenIsActiveDuringTheLoadThenTheWorld) {
   const uint32_t id =
       ctx_->scene_loader->load_async(request("world", "loading"));
   frame();
-  EXPECT_EQ(active(), key_t{"loading"});
+  EXPECT_EQ(active(), bdg::bison::key_t{"loading"});
   finish(id);
-  EXPECT_EQ(active(), key_t{"world"});
+  EXPECT_EQ(active(), bdg::bison::key_t{"world"});
   EXPECT_EQ(previous_, "menu");
-  EXPECT_EQ(ctx_->scene_manager->previous(), key_t{"menu"});
+  EXPECT_EQ(ctx_->scene_manager->previous(), bdg::bison::key_t{"menu"});
 }
 
 TEST_F(SceneLoaderTest, ActivateFalseKeepsTheLoadingScreenUp) {
   auto r = request("world", "loading");
   r.activate = false;
   finish(ctx_->scene_loader->load_async(r));
-  EXPECT_EQ(active(), key_t{"loading"});
-  EXPECT_NE(ctx_->scene_manager->find(key_t{"world"}), nullptr);
+  EXPECT_EQ(active(), bdg::bison::key_t{"loading"});
+  EXPECT_NE(ctx_->scene_manager->find(bdg::bison::key_t{"world"}), nullptr);
 }
 
 TEST_F(SceneLoaderTest, AFailedLoadRestoresThePreviousScene) {
@@ -145,8 +145,8 @@ TEST_F(SceneLoaderTest, AFailedLoadRestoresThePreviousScene) {
   const auto status = finish(ctx_->scene_loader->load_async(r));
   EXPECT_EQ(status.state, genie::scene_load_state::failed);
   EXPECT_FALSE(status.error.empty());
-  EXPECT_EQ(active(), key_t{"menu"});
-  EXPECT_EQ(ctx_->scene_manager->find(key_t{"world"}), nullptr);
+  EXPECT_EQ(active(), bdg::bison::key_t{"menu"});
+  EXPECT_EQ(ctx_->scene_manager->find(bdg::bison::key_t{"world"}), nullptr);
   EXPECT_EQ(seen_.back(), "scene_load_failed"_key);
 }
 
@@ -156,8 +156,8 @@ TEST_F(SceneLoaderTest, CancelAndSupersedeNeverRegisterTheScene) {
   frame();
   ctx_->scene_loader->cancel(first);
   EXPECT_EQ(finish(first).state, genie::scene_load_state::cancelled);
-  EXPECT_EQ(active(), key_t{"menu"});
-  EXPECT_EQ(ctx_->scene_manager->find(key_t{"world"}), nullptr);
+  EXPECT_EQ(active(), bdg::bison::key_t{"menu"});
+  EXPECT_EQ(ctx_->scene_manager->find(bdg::bison::key_t{"world"}), nullptr);
 
   const uint32_t second = ctx_->scene_loader->load_async(request("world"));
   const uint32_t third = ctx_->scene_loader->load_async(request("world"));
@@ -172,7 +172,7 @@ TEST_F(SceneLoaderTest, CancelAndSupersedeNeverRegisterTheScene) {
 TEST_F(SceneLoaderTest, UnloadCancelsAPendingLoadOfThatName) {
   register_key_name(hash("world"), "world");
   const uint32_t id = ctx_->scene_loader->load_async(request("world"));
-  ctx_->scene_manager->unload(key_t{"world"});
+  ctx_->scene_manager->unload(bdg::bison::key_t{"world"});
   EXPECT_EQ(finish(id).state, genie::scene_load_state::cancelled);
 }
 
@@ -180,10 +180,10 @@ TEST_F(SceneLoaderTest, OverTheActiveSceneItAlwaysActivates) {
   auto r = request("menu");
   r.activate = false;
   EXPECT_THROW(ctx_->scene_loader->load_async(r), std::runtime_error);
-  const auto before = ctx_->scene_manager->find(key_t{"menu"});
+  const auto before = ctx_->scene_manager->find(bdg::bison::key_t{"menu"});
   finish(ctx_->scene_loader->load_async(request("menu")));
-  EXPECT_EQ(active(), key_t{"menu"});
-  EXPECT_NE(ctx_->scene_manager->find(key_t{"menu"}), before);
+  EXPECT_EQ(active(), bdg::bison::key_t{"menu"});
+  EXPECT_NE(ctx_->scene_manager->find(bdg::bison::key_t{"menu"}), before);
   EXPECT_EQ(previous_, "");
 }
 
@@ -207,9 +207,9 @@ TEST_F(SceneLoaderTest, DestroyingTheSessionMidLoadJoinsTheWorker) {
 }
 
 TEST_F(SceneLoaderTest, DependenciesAreCollectedOnce) {
-  ASSERT_NE(ctx_->scene_manager->load("world.scene", key_t{"w"}), nullptr);
+  ASSERT_NE(ctx_->scene_manager->load("world.scene", bdg::bison::key_t{"w"}), nullptr);
   auto deps =
-      genie::collect_scene_dependencies(*ctx_->scene_manager->find(key_t{"w"}));
+      genie::collect_scene_dependencies(*ctx_->scene_manager->find(bdg::bison::key_t{"w"}));
   ASSERT_EQ(deps.size(), 1u);
   EXPECT_EQ(deps[0].klass, "MaterialAsset"_key);
   EXPECT_EQ(deps[0].path, "missing.mat");

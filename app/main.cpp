@@ -18,7 +18,11 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
+#include "src/packaging/package_builder.hpp"
+#include "src/packaging/package_catalog.hpp"
+#include "src/server/genie_registry.hpp"
 #include "src/server/genie_server.hpp"
+#include "src/server/package_manager.hpp"
 #include "src/server/project.hpp"
 
 #include "src/rmi/transport/memory_transport.hpp"
@@ -36,6 +40,7 @@
 #endif
 
 #include <atomic>
+#include <optional>
 #include <chrono>
 #include <cstdio>
 #include <exception>
@@ -120,6 +125,27 @@ bool rebake(const genie::project& p) {
   return std::system(cmd.c_str()) == 0;
 }
 
+/// `--build`: bake, then build the project's packages into its build_dir,
+/// printing the build log. @return the process exit code.
+int build_packages(const genie::project& p, bool clean) {
+  genie::register_engine_classes();
+  genie::package_build_options o;
+  o.source = p;
+  o.clean = clean;
+  o.bake = [&p](std::string& error) {
+    return genie::bake_project(p, GENIE_ASSET_PROCESSOR, [](const std::string& line) { std::cout << line << "\n"; },
+        error);
+  };
+  genie::package_builder builder(o, [](const genie::package_build_progress& progress) {
+    for (const auto& line : progress.lines)
+      std::cout << line << "\n";
+    std::cout << std::flush;
+  });
+  const std::atomic<bool> cancel{false};
+  const auto result = builder.run(cancel);
+  return result.state == genie::package_build_state::succeeded ? app::kExitOk : app::kExitError;
+}
+
 void start_mcp(genie::server& server, const app::app_options& o) {
   if (o.mcp_port == 0)
     return;
@@ -143,7 +169,8 @@ struct prepared {
   genie::project project;
   std::string scene;
   std::string title;
-  bool exit_now = false; ///< --list_scenes handled
+  bool exit_now = false; ///< --list_scenes or --build handled
+  int exit_code = app::kExitOk;
 };
 
 prepared prepare(int argc, char** argv) {
@@ -162,8 +189,15 @@ prepared prepare(int argc, char** argv) {
 
   const std::string path =
       app::resolve_project_path(out.options.project, std::filesystem::current_path().string(), GENIE_DEFAULT_PROJECT);
+  std::optional<genie::package_catalog> catalog;
   try {
     out.project = genie::project::open(path);
+    if (out.project.packaged) {
+      app::apply_packaged_project(out.options, flags);
+      catalog = genie::package_catalog::read(out.project.catalog_file());
+    }
+  } catch (const app::app_error&) {
+    throw;
   } catch (const std::runtime_error& e) {
     throw app::app_error(app::kExitBadOption, e.what());
   }
@@ -180,11 +214,23 @@ prepared prepare(int argc, char** argv) {
     out.exit_now = true;
     return out;
   }
+  if (out.options.build) {
+    out.exit_code = build_packages(out.project, out.options.clean_build);
+    out.exit_now = true;
+    return out;
+  }
 
   if (out.options.rebake && !rebake(out.project) && out.options.mode == app::app_mode::game)
     throw app::app_error(app::kExitError, "asset bake failed");
 
   out.scene = out.options.scene.empty() ? out.project.startup_scene : out.options.scene;
+  if (catalog) {
+    if (!catalog->scenes.count(out.scene))
+      throw app::app_error(app::kExitSceneLoad, "scene " + out.scene + " is not in the build's catalog " +
+                                                    out.project.catalog_file().generic_string());
+    out.title = out.options.title.empty() ? out.project.name : out.options.title;
+    return out;
+  }
   std::error_code ec;
   if (!std::filesystem::is_regular_file(out.project.resources_dir / out.scene, ec))
     throw app::app_error(app::kExitSceneLoad,
@@ -262,10 +308,31 @@ int run_in_browser(prepared p) {
 }
 #endif
 
+/// @brief Build and Run (spec/36 section 6.6): start this executable on the
+///        build's player project as a separate process.
+void install_player_launcher(const char* argv0) {
+  std::error_code ec;
+  const auto exe = std::filesystem::absolute(argv0, ec);
+  genie::package_manager::set_player_launcher([exe](const std::filesystem::path& build_dir, std::string& error) {
+    if (exe.empty() || !std::filesystem::exists(exe)) {
+      error = "cannot find the genie executable to run the build";
+      return false;
+    }
+    const std::string cmd = "\"" + exe.string() + "\" --project=\"" + build_dir.string() + "\" --mode=game";
+    std::cout << "[genie] build and run: " << cmd << std::endl;
+    // A detached waiter: the player runs beside the editor.
+    std::thread([cmd] { (void)std::system(cmd.c_str()); }).detach();
+    return true;
+  });
+}
+
 int run(int argc, char** argv) {
   prepared p = prepare(argc, argv);
   if (p.exit_now)
-    return app::kExitOk;
+    return p.exit_code;
+#ifndef __EMSCRIPTEN__
+  install_player_launcher(argv[0]);
+#endif
 
 #ifdef __EMSCRIPTEN__
   return run_in_browser(std::move(p));

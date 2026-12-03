@@ -31,7 +31,7 @@ struct SketchCommandsTest : public test::GenieSessionTest {
   genie::editor_manager& em() { return *ctx_->editor_manager; }
   genie::scene_ptr scene() { return ctx_->scene_manager->find("Demo"_key); }
   genie::sketch_layer* sketch() { return genie::find_sketch_layer(*scene(), "Map design"); }
-  key_t key() { return *genie::sketch_layer_key(*scene(), sketch()); }
+  bdg::bison::key_t key() { return *genie::sketch_layer_key(*scene(), sketch()); }
 
   /// Adds a rectangle through a command (the way a tool would).
   int32_t draw_rectangle(float w) {

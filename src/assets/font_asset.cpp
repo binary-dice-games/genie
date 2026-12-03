@@ -3,6 +3,7 @@
 /// @brief Registers the FontAsset prototype in the "genie" bison namespace,
 ///        and implements its SFNT-signature validation step.
 #include "src/assets/font_asset.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include <array>
@@ -35,10 +36,8 @@ bool has_known_font_signature(const std::array<unsigned char, 4>& magic) {
 } // namespace
 
 bool font_asset::load_contents(const std::filesystem::path& resolved_path) {
-  std::ifstream file(resolved_path, std::ios::binary);
   std::array<unsigned char, 4> magic{};
-  file.read(reinterpret_cast<char*>(magic.data()), static_cast<std::streamsize>(magic.size()));
-  if (!file || file.gcount() != static_cast<std::streamsize>(magic.size()))
+  if (vfs::read_prefix(resolved_path, magic.data(), magic.size()) != magic.size())
     return false;
   return has_known_font_signature(magic);
 }

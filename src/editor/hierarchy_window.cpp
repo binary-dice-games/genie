@@ -2,6 +2,7 @@
 /// @file hierarchy_window.cpp
 /// @brief Implementation of the HierarchyWindow form.
 #include "src/editor/hierarchy_window.hpp"
+#include "src/editor/package_commands.hpp"
 
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_icons.hpp"
@@ -1096,6 +1097,7 @@ void hierarchy_window::instantiate_dropped_prefab(context& gs, const dynamic& pa
     }
   if (layer_key.id == 0U)
     return;
+  drop_link_scope link_scope(gs, scene_name_, text.substr(bar + 1)); // spec/36 section 6.6
   auto cmd = std::make_unique<instantiate_prefab_command>(
       text.substr(bar + 1), scene_name_, layer_key, std::nullopt, std::string{}, std::nullopt);
   auto* raw = cmd.get();

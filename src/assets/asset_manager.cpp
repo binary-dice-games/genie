@@ -2,6 +2,7 @@
 /// @file asset_manager.cpp
 /// @brief Registers and implements the async asset loader.
 #include "src/assets/asset_manager.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/logging/genie_log.hpp"
 
@@ -105,7 +106,7 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
           if (ok)
             log_debug(kLogAssets, "loaded " + resolved_path.string());
           else
-            log_error(kLogAssets, "failed to load " + resolved_path.string());
+            log_error(kLogAssets, "failed to load " + resolved_path.string() + vfs::describe_missing(resolved_path));
           if (auto sess = weak_session.lock()) {
             auto lock = wish::context_wlock{*sess};
             lock->dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
@@ -214,8 +215,7 @@ size_t asset_manager::reload_all() {
   }
   size_t count = 0;
   for (const auto& [key, a] : loaded) {
-    std::error_code ec;
-    if (!a || !std::filesystem::is_regular_file(key, ec))
+    if (!a || !vfs::exists(key))
       continue;
     auto asset_lock = a->write_lock();
     const bool ok = a->load_contents(key);

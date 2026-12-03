@@ -2,6 +2,7 @@
 /// @file script_asset.cpp
 /// @brief Registers the ScriptAsset prototype and implements source loading.
 #include "src/assets/script_asset.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/scripting/script_attributes.hpp"
 
@@ -37,15 +38,12 @@ bool script_asset::valid_utf8(const std::string& text) {
 }
 
 bool script_asset::load_contents(const std::filesystem::path& resolved_path) {
-  std::error_code ec;
-  auto size = std::filesystem::file_size(resolved_path, ec);
-  if (ec || size > kMaxSourceBytes)
+  auto reader = vfs::open(resolved_path);
+  if (!reader || reader->size() > kMaxSourceBytes)
     return false;
-  std::ifstream file(resolved_path, std::ios::binary);
-  if (!file)
+  std::string text(static_cast<std::size_t>(reader->size()), '\0');
+  if (reader->read(text.data(), text.size()) != text.size())
     return false;
-  std::string text(
-      (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   return set_source(std::move(text));
 }
 

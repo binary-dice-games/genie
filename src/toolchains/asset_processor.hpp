@@ -47,6 +47,24 @@ struct asset_processor_options {
   std::string only_toolchain;
 };
 
+/// @brief Whether @p path names a package declaration
+///        (`<name>.package.meta`, spec/36_asset_packages section 3.1), which
+///        `asset_processor` skips: it is not a toolchain `.meta`.
+bool is_package_meta(const std::filesystem::path& path);
+
+/// @brief One baked asset as recorded in `<output_dir>/.genie_asset_cache.json`.
+struct asset_cache_record {
+  std::string meta_path;            ///< relative to `assets_dir`, '/'-separated
+  std::vector<std::string> outputs; ///< relative to `output_dir`, '/'-separated
+};
+
+/// @brief Read the asset cache in @p output_dir (empty when missing or
+///        corrupt), sorted by `meta_path`.
+std::vector<asset_cache_record> read_asset_cache(const std::filesystem::path& output_dir);
+
+/// @brief Name of the asset cache file inside `output_dir`.
+inline constexpr const char* kAssetCacheFileName = ".genie_asset_cache.json";
+
 /// @brief Outcome of processing one `.meta` file.
 struct asset_process_result {
   std::filesystem::path meta_path;

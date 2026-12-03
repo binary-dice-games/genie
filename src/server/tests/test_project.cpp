@@ -114,6 +114,33 @@ TEST(ProjectTest, RejectsMissingWrongTypedAndFutureManifests) {
   fs::remove_all(not_json);
 }
 
+TEST(ProjectTest, PackageKeysHaveDefaultsAndResolveAgainstTheRoot) {
+  auto dir = project_with(R"({"startup_scene": "scenes/start.scene"})");
+  auto p = genie::project::open(dir);
+  EXPECT_TRUE(p.startup_package.empty());
+  EXPECT_FALSE(p.packaged);
+  EXPECT_EQ(p.build_dir, (dir / "build").lexically_normal());
+  fs::remove_all(dir);
+
+  dir = project_with(R"({"startup_scene": "scenes/start.scene", "startup_package": "core",
+      "build_dir": "out/player"})");
+  p = genie::project::open(dir);
+  EXPECT_EQ(p.startup_package, "core");
+  EXPECT_EQ(p.build_dir, (dir / "out" / "player").lexically_normal());
+  fs::remove_all(dir);
+}
+
+TEST(ProjectTest, PackagedProjectNeedsItsCatalogNotTheStartupScene) {
+  auto dir = make_project_dir();
+  write(dir / "genie.project", R"({"startup_scene": "scenes/packed.scene", "packaged": true})");
+  EXPECT_NE(open_error(dir).find("catalog"), std::string::npos);
+  write(dir / "packages" / "catalog.json", "{}");
+  auto p = genie::project::open(dir);
+  EXPECT_TRUE(p.packaged);
+  EXPECT_EQ(p.catalog_file(), (dir / "packages" / "catalog.json").lexically_normal());
+  fs::remove_all(dir);
+}
+
 TEST(ProjectTest, StartupSceneMayExistOnlyAsABakedResource) {
   auto dir = make_project_dir();
   write(dir / "genie.project", R"({"startup_scene": "scenes/baked.scene"})");

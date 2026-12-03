@@ -38,8 +38,8 @@ struct SketchToolTest : public test::GenieSessionTest {
   /// The sketch made in SetUp, found by key so it survives a rename.
   genie::sketch_layer* sketch() { return genie::find_sketch_layer_by_key(*scene(), sk_key_); }
   size_t depth() { return em().undo_depth(); }
-  key_t key() { return sk_key_; }
-  key_t sk_key_{0U};
+  bdg::bison::key_t key() { return sk_key_; }
+  bdg::bison::key_t sk_key_{0U};
 
   void drag(vec2 a, vec2 b, genie::sketch_modifiers m = {}, float zoom = 1.0f) {
     tool().pointer_down(*ctx_, em(), a, zoom, m);
@@ -514,12 +514,12 @@ TEST_F(SketchToolTest, PreviewShowsTheShapeBeingDragged) {
 
 TEST_F(SketchToolTest, CreateLayerCommandAddsAnObjectLayerAndUndoRemovesIt) {
   size_t before = 0;
-  scene()->for_each_layer_ordered([&](key_t, genie::layer&) { ++before; });
+  scene()->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer&) { ++before; });
   em().execute(*ctx_, std::make_unique<genie::create_layer_command>("Demo"_key, "Actors"));
   em().execute(*ctx_, std::make_unique<genie::create_layer_command>("Demo"_key, "actors"));
   size_t count = 0;
   std::vector<std::string> names;
-  scene()->for_each_layer_ordered([&](key_t, genie::layer& l) {
+  scene()->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
     ++count;
     names.push_back(l.get_as<std::string>("name"_key, ""));
   });
@@ -529,11 +529,11 @@ TEST_F(SketchToolTest, CreateLayerCommandAddsAnObjectLayerAndUndoRemovesIt) {
   ASSERT_TRUE(em().undo(*ctx_));
   ASSERT_TRUE(em().undo(*ctx_));
   count = 0;
-  scene()->for_each_layer_ordered([&](key_t, genie::layer&) { ++count; });
+  scene()->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer&) { ++count; });
   EXPECT_EQ(count, before);
   ASSERT_TRUE(em().redo(*ctx_));
   count = 0;
-  scene()->for_each_layer_ordered([&](key_t, genie::layer&) { ++count; });
+  scene()->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer&) { ++count; });
   EXPECT_EQ(count, before + 1);
 }
 
@@ -543,7 +543,7 @@ namespace {
 
 std::vector<std::string> layer_names(const genie::scene& sc) {
   std::vector<std::string> out;
-  sc.for_each_layer_ordered([&](key_t, genie::layer& l) { out.push_back(l.get_as<std::string>("name"_key, "?")); });
+  sc.for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) { out.push_back(l.get_as<std::string>("name"_key, "?")); });
   return out;
 }
 
@@ -553,15 +553,15 @@ TEST_F(SketchToolTest, RenameKeepsTheLayerKeyRefusesTakenNamesAndMergesTyping) {
   em().execute(*ctx_, std::make_unique<genie::create_layer_command>("Demo"_key, "Actors"));
   auto* actors = [&] {
     genie::layer* found = nullptr;
-    scene()->for_each_layer_ordered([&](key_t, genie::layer& l) {
+    scene()->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
       if (l.get_as<std::string>("name"_key, "") == "Actors")
         found = &l;
     });
     return found;
   }();
   ASSERT_NE(actors, nullptr);
-  key_t key;
-  scene()->for_each_layer_ordered([&](key_t k, genie::layer& l) {
+  bdg::bison::key_t key;
+  scene()->for_each_layer_ordered([&](bdg::bison::key_t k, genie::layer& l) {
     if (&l == actors)
       key = k;
   });
@@ -605,8 +605,8 @@ TEST_F(SketchToolTest, RenamingTheActiveSketchKeepsItActiveAndSelectionValid) {
 
 TEST_F(SketchToolTest, DeleteLayerRemovesItsObjectsAndUndoRestoresEverything) {
   em().execute(*ctx_, std::make_unique<genie::create_layer_command>("Demo"_key, "Actors"));
-  key_t key;
-  scene()->for_each_layer_ordered([&](key_t k, genie::layer& l) {
+  bdg::bison::key_t key;
+  scene()->for_each_layer_ordered([&](bdg::bison::key_t k, genie::layer& l) {
     if (l.get_as<std::string>("name"_key, "") == "Actors")
       key = k;
   });
@@ -628,7 +628,7 @@ TEST_F(SketchToolTest, DeleteLayerRemovesItsObjectsAndUndoRestoresEverything) {
 
 TEST_F(SketchToolTest, DeletingAnotherSketchFallsBackToTheRemainingOneAndIsProtectedFromAgents) {
   em().execute(*ctx_, std::make_unique<genie::create_sketch_layer_command>("Demo"_key, "Art notes"));
-  key_t art = *genie::sketch_layer_key(*scene(), genie::find_sketch_layer(*scene(), "Art notes"));
+  bdg::bison::key_t art = *genie::sketch_layer_key(*scene(), genie::find_sketch_layer(*scene(), "Art notes"));
   auto cmd = std::make_unique<genie::remove_layer_command>("Demo"_key, art);
   EXPECT_FALSE(cmd->is_sketch()); // not known before it runs...
   em().execute(*ctx_, std::move(cmd));
@@ -643,8 +643,8 @@ TEST_F(SketchToolTest, ReorderLayersIsOneUndoableStepOverEveryLayersOrder) {
   auto names = layer_names(*scene());
   ASSERT_EQ(names.size(), 3u); // Map design, A, B
   EXPECT_EQ(names, (std::vector<std::string>{"Map design", "A", "B"}));
-  key_t b;
-  scene()->for_each_layer_ordered([&](key_t k, genie::layer& l) {
+  bdg::bison::key_t b;
+  scene()->for_each_layer_ordered([&](bdg::bison::key_t k, genie::layer& l) {
     if (l.get_as<std::string>("name"_key, "") == "B")
       b = k;
   });
@@ -660,7 +660,7 @@ TEST_F(SketchToolTest, ReorderLayersIsOneUndoableStepOverEveryLayersOrder) {
 
 TEST_F(SketchToolTest, SketchLayersRefuseObjectCommands) {
   auto cmd = std::make_unique<genie::create_object_command>(
-      "Demo"_key, *genie::sketch_layer_key(*scene(), sketch()), std::nullopt, key_t{"o"}, "Orc");
+      "Demo"_key, *genie::sketch_layer_key(*scene(), sketch()), std::nullopt, bdg::bison::key_t{"o"}, "Orc");
   const size_t d = depth();
   EXPECT_FALSE(em().execute(*ctx_, std::move(cmd)));
   EXPECT_EQ(depth(), d);

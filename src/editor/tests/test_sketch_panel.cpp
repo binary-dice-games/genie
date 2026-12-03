@@ -46,12 +46,12 @@ class SketchPanelTest : public test::GenieSessionTest {
     auto it = ctx_->ui_objects.find(root_ + "." + path);
     return it != ctx_->ui_objects.end() ? it->second : wish::ui_element_ptr{};
   }
-  void fire(const std::string& path, key_t event, dynamic payload = dynamic{}) {
+  void fire(const std::string& path, bdg::bison::key_t event, dynamic payload = dynamic{}) {
     auto e = el(path);
     ASSERT_TRUE(e) << path;
     auto h = ctx_->top_level_handlers.find(root_);
     ASSERT_NE(h, ctx_->top_level_handlers.end());
-    h->second->on_event((*e)["__wish_id"_key].as<key_t>(), event, std::move(payload));
+    h->second->on_event((*e)["__wish_id"_key].as<bdg::bison::key_t>(), event, std::move(payload));
   }
   genie::editor_manager& em() { return *ctx_->editor_manager; }
   genie::scene_ptr scene() { return ctx_->scene_manager->find("Demo"_key); }
@@ -172,7 +172,7 @@ TEST_F(SketchPanelTest, ChoosingASymbolArmsTheSymbolToolWithItsDefaults) {
   auto first = (**kids)[size_t{0}].as<dynamic_ptr>();
   ASSERT_TRUE(first);
   auto h = ctx_->top_level_handlers.find(root_);
-  h->second->on_event((*first)["__wish_id"_key].as<key_t>(), "clicked"_key, dynamic{});
+  h->second->on_event((*first)["__wish_id"_key].as<bdg::bison::key_t>(), "clicked"_key, dynamic{});
   EXPECT_EQ(em().sketch().tool(), genie::sketch_tool_kind::symbol);
   EXPECT_FALSE(em().sketch().symbol().id.empty());
   EXPECT_TRUE(em().sketch_mode());

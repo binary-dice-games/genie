@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 #include <unordered_map>
 
 namespace bdg::genie {
@@ -71,6 +72,16 @@ class scene : public bison::cloneable_dynamic<scene> {
    * @param fn  Called as `fn(key, layer)` for each layer in render order.
    */
   void for_each_layer_ordered(const std::function<void(bison::key_t, layer&)>& fn) const;
+
+  /**
+   * @brief Packages linked to this scene (`"packages"`, an indexed array of
+   *        names; spec/36_asset_packages section 3.4). Together with the
+   *        scene's own package and the startup package they are the only
+   *        packages the scene may use.
+   */
+  std::vector<std::string> packages() const;
+  /// @brief Replace the linked packages (duplicates and empty names dropped).
+  void set_packages(const std::vector<std::string>& names);
 
   /**
    * @brief Visit every currently-attached instance of `Comp` across every

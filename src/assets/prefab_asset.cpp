@@ -2,6 +2,7 @@
 /// @file prefab_asset.cpp
 /// @brief Implementation and registration of PrefabAsset.
 #include "src/assets/prefab_asset.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/object.hpp"
@@ -37,15 +38,12 @@ std::string prefab_content_hash(const std::string& text) {
 }
 
 bool prefab_asset::load_contents(const std::filesystem::path& resolved_path) {
-  std::error_code ec;
-  auto size = std::filesystem::file_size(resolved_path, ec);
-  if (ec || size > kMaxPrefabBytes)
+  auto reader = vfs::open(resolved_path);
+  if (!reader || reader->size() > kMaxPrefabBytes)
     return false;
-  std::ifstream file(resolved_path, std::ios::binary);
-  if (!file)
+  std::string text(static_cast<std::size_t>(reader->size()), '\0');
+  if (reader->read(text.data(), text.size()) != text.size())
     return false;
-  std::string text(
-      (std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
   if (!set_text(text)) {
     log_error(kLogAssets, "invalid prefab: " + resolved_path.string());
     return false;

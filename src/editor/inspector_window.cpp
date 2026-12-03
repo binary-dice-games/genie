@@ -2,6 +2,7 @@
 /// @file inspector_window.cpp
 /// @brief Implementation of the InspectorWindow form.
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/package_commands.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/editor/asset_settings_commands.hpp"
 #include "src/scene/camera_component.hpp"
@@ -1082,6 +1083,9 @@ void inspector_window::refresh_from_selection(context& gs) {
   shader_param_widgets_.clear();
   shader_texture_drop_widgets_.clear();
   remove_buttons_.clear();
+  package_unlink_buttons_.clear();
+  package_link_combo_ = key_t{0U};
+  package_confirm_button_ = key_t{0U};
   section_headers_.clear();
   add_menu_items_.clear();
 
@@ -1130,6 +1134,9 @@ void inspector_window::refresh_from_selection(context& gs) {
     oi->set_target(gs, alias_ptr(selected_scene));
     sections_.push_back(inspector_section{std::nullopt, oi});
     (*section_children)[size_t{0}] = dynamic_ptr{oi};
+    size_t package_idx = 1;
+    if (auto sk = gs.editor_manager->selected_scene())
+      build_packages_rows(gs, *sk, base_path + ".packages", section_children, package_idx);
     (*header)["children"_key] = section_children;
     (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{header};
     ++section_idx;
@@ -1583,7 +1590,9 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       }
       return;
     }
-    if (event_name == "changed"_key && info_fields_.count(widget_id)) {
+    if (on_package_event(gs, widget_id, event_name, payload)) {
+      // handled: linked packages
+    } else if (event_name == "changed"_key && info_fields_.count(widget_id)) {
       suppress_refresh_ = true;
       on_asset_info_changed(gs, info_fields_.at(widget_id), payload.get_as<std::string>("value"_key, std::string{}));
     } else if (widget_id == name_id_ && event_name == "changed"_key) {
@@ -1641,6 +1650,15 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         on_shader_param_changed(gs, widget_id, payload);
     } else if (event_name == "dropped"_key) {
       bool handled = false;
+      // An asset of a package the scene has not linked links it first, in
+      // the same undo step (spec/36_asset_packages section 6.6).
+      std::optional<drop_link_scope> link_scope;
+      if (payload.get_as<std::string>("type"_key, std::string{}) == "GenieAsset") {
+        const std::string raw = payload.get_as<std::string>("payload"_key, std::string{});
+        const auto sep = raw.find('|');
+        if (sep != std::string::npos)
+          link_scope.emplace(gs, edited_scene(gs), raw.substr(sep + 1));
+      }
       for (auto& sec : sections_) {
         if (!sec.inspector)
           continue;
@@ -1709,6 +1727,134 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
     em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key});
     suppress_refresh_ = false;
   }
+}
+
+// ── Linked packages (spec/36_asset_packages/DESIGN.md section 6.6) ───────────
+
+void inspector_window::build_packages_rows(
+    context& gs, key_t scene_name, const std::string& base_path, dynamic_ptr& section_children, size_t& idx) {
+  if (!gs.package_manager || !gs.scene_manager)
+    return;
+  scene_ptr sc = gs.scene_manager->find(scene_name);
+  if (!sc)
+    return;
+  const std::string scene_file = gs.editor_manager ? gs.editor_manager->scene_path(scene_name) : std::string{};
+  const std::string own = scene_file.empty() ? std::string{} : gs.package_manager->find_package(scene_file);
+  const std::string startup = gs.package_manager->startup_package();
+  const auto linked = sc->packages();
+  const auto names = gs.package_manager->package_names();
+
+  auto add = [&](const wish::ui_element_ptr& w) { (*section_children)[idx++] = dynamic_ptr{w}; };
+  auto title = stamp_widget(gs, "Label"_key, base_path + ".title");
+  (*title)["text"_key] = std::string{"Packages"};
+  (*title)["tooltip"_key] = std::string{
+      "The packages this scene may use: its own, the startup package and the linked ones. The Assets panel "
+      "shows their files; the build checks every asset the scene uses against them."};
+  add(title);
+  auto fixed_row = [&](const std::string& key, const std::string& name, const std::string& why) {
+    auto label = stamp_widget(gs, "Label"_key, base_path + "." + key);
+    (*label)["text"_key] = "  " + name + "  (" + why + ")";
+    (*label)["text_color"_key] = std::string{"#8A909A"};
+    add(label);
+  };
+  if (!own.empty())
+    fixed_row("own", own, "this scene's package");
+  else
+    fixed_row("own", scene_file.empty() ? "not saved" : "in no package", "this scene");
+  if (!startup.empty() && startup != own)
+    fixed_row("startup", startup, "startup package");
+
+  int32_t li = 0;
+  for (const auto& name : linked) {
+    const std::string row_path = base_path + ".linked" + std::to_string(li++);
+    auto row = stamp_widget(gs, "HorizontalLayout"_key, row_path);
+    auto children = dynamic_ptr{key_t{0U}, {}};
+    auto remove = stamp_widget(gs, "Button"_key, row_path + ".remove");
+    (*remove)["label"_key] = std::string{};
+    (*remove)["icon"_key] = wish_icon("delete");
+    (*remove)["tooltip"_key] = "Unlink \"" + name + "\"";
+    (*remove)["order"_key] = 0;
+    (*remove)["enabled"_key] = !read_only_;
+    package_unlink_buttons_[wish_id_of(remove)] = name;
+    auto label = stamp_widget(gs, "Label"_key, row_path + ".name");
+    const bool known = std::find(names.begin(), names.end(), name) != names.end();
+    (*label)["text"_key] = name + (known ? "" : "  (unknown package)");
+    (*label)["order"_key] = 1;
+    (*children)[size_t{0}] = dynamic_ptr{remove};
+    (*children)[size_t{1}] = dynamic_ptr{label};
+    (*row)["children"_key] = children;
+    row->refresh_children_order();
+    add(row);
+  }
+
+  if (!pending_unlink_.empty()) {
+    const auto users = objects_using_package(gs, scene_name, pending_unlink_);
+    std::string list;
+    for (size_t i = 0; i < users.size() && i < 8; ++i)
+      list += (i ? ", " : "") + users[i];
+    if (users.size() > 8)
+      list += ", ...";
+    auto warning = stamp_widget(gs, "Label"_key, base_path + ".unlink_warning");
+    (*warning)["text"_key] = "\"" + pending_unlink_ + "\" is still used by: " + list +
+        ". The build will fail until they stop using it.";
+    (*warning)["wrap"_key] = true;
+    add(warning);
+    auto confirm = stamp_widget(gs, "Button"_key, base_path + ".unlink_confirm");
+    (*confirm)["label"_key] = "Unlink \"" + pending_unlink_ + "\" anyway";
+    package_confirm_button_ = wish_id_of(confirm);
+    add(confirm);
+  }
+
+  package_link_choices_.clear();
+  std::string items = "Link Package...";
+  for (const auto& name : names)
+    if (name != own && name != startup && std::find(linked.begin(), linked.end(), name) == linked.end()) {
+      package_link_choices_.push_back(name);
+      items += "\n" + name;
+    }
+  auto combo = stamp_widget(gs, "Combo"_key, base_path + ".link");
+  (*combo)["label"_key] = std::string{"##link_package"};
+  (*combo)["items"_key] = items;
+  (*combo)["value"_key] = 0;
+  (*combo)["enabled"_key] = !read_only_ && !package_link_choices_.empty();
+  (*combo)["tooltip"_key] = std::string{"Link a package so this scene may use its assets"};
+  package_link_combo_ = wish_id_of(combo);
+  add(combo);
+}
+
+bool inspector_window::on_package_event(context& gs, key_t widget_id, key_t event_name, const dynamic& payload) {
+  if (!gs.editor_manager)
+    return false;
+  auto sk = gs.editor_manager->selected_scene();
+  if (event_name == "changed"_key && widget_id == package_link_combo_ && package_link_combo_.id != 0U) {
+    const int32_t index = payload.get_as<int32_t>("value"_key, 0);
+    if (sk && index > 0 && static_cast<size_t>(index) <= package_link_choices_.size())
+      gs.editor_manager->execute(
+          gs, set_scene_packages_command::link(gs, *sk, package_link_choices_[static_cast<size_t>(index - 1)]));
+    return true;
+  }
+  if (event_name != "clicked"_key)
+    return false;
+  if (widget_id == package_confirm_button_ && package_confirm_button_.id != 0U) {
+    if (sk && !pending_unlink_.empty())
+      gs.editor_manager->execute(gs, set_scene_packages_command::unlink(gs, *sk, pending_unlink_));
+    pending_unlink_.clear();
+    return true;
+  }
+  auto it = package_unlink_buttons_.find(widget_id);
+  if (it == package_unlink_buttons_.end())
+    return false;
+  if (sk) {
+    // Unlinking a package the scene still uses asks first (DESIGN 6.6).
+    if (!objects_using_package(gs, *sk, it->second).empty()) {
+      pending_unlink_ = it->second;
+      refresh_from_selection(gs);
+    } else {
+      pending_unlink_.clear();
+      gs.editor_manager->execute(gs, set_scene_packages_command::unlink(gs, *sk, it->second));
+    }
+  }
+  return true;
 }
 
 // ── Script slots (spec/23_scripting/DESIGN.md section 11) ────────────────────

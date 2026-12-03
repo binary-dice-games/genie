@@ -71,6 +71,8 @@ struct app_options {
   int32_t exit_after_frames = 0;  ///< `--exit_after_frames` (0 = never).
   std::string screenshot;         ///< `--screenshot` (needs exit_after_frames).
   bool list_scenes = false;       ///< `--list_scenes`.
+  bool build = false;             ///< `--build`: build packages and exit.
+  bool clean_build = false;       ///< `--clean_build`: with `--build`, no build cache.
   int32_t font_size = 16;         ///< `--font_size`.
   std::string config = "./genie.json"; ///< `--config`.
   int32_t mcp_port = 0;           ///< `--mcp_port` / `mcp.port`.
@@ -110,6 +112,15 @@ bison::dynamic_ptr command_line_config_layer(const flag_map& flags);
  * @throws app_error (`kExitBadOption`) for an invalid configured value.
  */
 void resolve_from_config(app_options& options);
+
+/**
+ * @brief Adjust @p options for a packaged (built) project
+ *        (spec/36_asset_packages section 6.5): it runs in game mode, never
+ *        rebakes and cannot be built again.
+ * @throws app_error (`kExitBadOption`) for an explicit `--mode=editor` or
+ *         `--build`.
+ */
+void apply_packaged_project(app_options& options, const flag_map& flags);
 
 /**
  * @brief The project path to open: `--project` if set, else a

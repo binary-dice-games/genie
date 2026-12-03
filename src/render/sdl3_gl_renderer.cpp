@@ -3,6 +3,7 @@
 /// @brief Implements sdl3_gl_renderer (spec/07_rendering/DESIGN.md's
 /// "`sdl3_gl_renderer`" section).
 #include "src/render/sdl3_gl_renderer.hpp"
+#include "src/packaging/vfs.hpp"
 
 #ifdef GENIE_SDL3_GL_ENABLED
 
@@ -432,7 +433,12 @@ ImTextureID sdl3_gl_renderer::get_or_load_texture(const std::string& src, const 
     return it->second;
 
   int w = 0, h = 0, channels = 0;
-  unsigned char* pixels = stbi_load(src.c_str(), &w, &h, &channels, 4);
+  // Through genie's virtual file system, so packaged textures load too
+  // (spec/36_asset_packages section 4.3).
+  unsigned char* pixels = nullptr;
+  if (auto data = vfs::read_all(src))
+    pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(data->data()),
+        static_cast<int>(data->size()), &w, &h, &channels, 4);
   if (!pixels)
     return texture_cache_[src] = ImTextureID{};
 

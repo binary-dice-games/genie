@@ -18,6 +18,8 @@
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/scripting/script_manager.hpp"
 #include "src/loading/scene_loader.hpp"
+#include "src/packaging/vfs.hpp"
+#include "src/server/package_manager.hpp"
 #include "src/server/prefab_manager.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -73,6 +75,11 @@ class context : public wish::context {
   /// Session-scoped singleton: asynchronous scene loading
   /// (spec/35_async_loading).
   scene_loader_ptr scene_loader;
+
+  /// Per-session virtual file system over `resource_dir`: every engine
+  /// reader of session content goes through it (spec/36_asset_packages
+  /// section 3.5). Created and registered first in `attach_managers()`.
+  file_system_ptr files;
 
   /// Session-scoped singleton, mirrors `file_service`/`style_service`.
   /// Centralizes all handling of scenes -- loading, unloading, lookup by
@@ -161,6 +168,11 @@ class context : public wish::context {
   std::function<void()> on_quit_requested;
   /// Prefabs (spec/24_prefabs): instantiate, sync, apply, revert.
   prefab_manager_ptr prefab_manager;
+
+  /// Mounts packages into `files` with reference counts
+  /// (spec/36_asset_packages section 3.7). Configured by the server once
+  /// the project is known; loose-file mode until then.
+  package_manager_ptr package_manager;
 
   /// Renders scene/prefab thumbnails for the asset panel on demand; created by
   /// the first `asset_window` that asks (spec/13_asset_toolchains/DESIGN.md

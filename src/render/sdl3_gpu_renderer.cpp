@@ -16,6 +16,7 @@
 /// file's shaders), and ImGui's SDL3-platform-backend GPU entry point's exact
 /// name.
 #include "src/render/sdl3_gpu_renderer.hpp"
+#include "src/packaging/vfs.hpp"
 
 #ifdef GENIE_SDL3_GPU_ENABLED
 
@@ -430,7 +431,12 @@ ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const
     return it->second;
 
   int w = 0, h = 0, channels = 0;
-  unsigned char* pixels = stbi_load(src.c_str(), &w, &h, &channels, 4);
+  // Through genie's virtual file system, so packaged textures load too
+  // (spec/36_asset_packages section 4.3).
+  unsigned char* pixels = nullptr;
+  if (auto data = vfs::read_all(src))
+    pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(data->data()),
+        static_cast<int>(data->size()), &w, &h, &channels, 4);
   if (!pixels)
     return texture_cache_[src] = ImTextureID{};
 

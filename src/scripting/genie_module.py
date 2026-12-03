@@ -250,6 +250,27 @@ nav = _genie.manager('nav')
 physics = _genie.manager('physics')
 assets = _genie.manager('assets')
 animation = _genie.manager('animation')
+class _Packages:
+    """Package mounting (spec/36_asset_packages), for content chosen at run
+    time. Each mount() is one reference; unmount() drops one. In the editor
+    and an unbuilt project only references are counted."""
+
+    def mount(self, name):
+        _genie.manager('packages').mount(name)
+
+    def unmount(self, name):
+        _genie.manager('packages').unmount(name)
+
+    def mounted(self):
+        """[{'name': str, 'references': int}, ...] sorted by name."""
+        import json
+        return json.loads(_genie.manager('packages').mounted_json())
+
+    def find_package(self, path):
+        """The package holding `path`, or ''."""
+        return _genie.manager('packages').find_package(path)
+
+packages = _Packages()
 
 class _Storage:
     """Save data: JSON-compatible values (bool/int/float/str/list/dict),

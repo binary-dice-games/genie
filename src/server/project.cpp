@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file project.cpp
 #include "src/server/project.hpp"
+#include "src/packaging/package_catalog.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -28,6 +29,17 @@ std::string string_member(const dynamic& doc, const char* key, const std::string
   if (!s)
     fail(manifest, std::string("\"") + key + "\" must be a string");
   return *s;
+}
+
+/// The optional bool member @p key of @p doc, @p dflt when absent.
+bool bool_member(const dynamic& doc, const char* key, bool dflt, const std::filesystem::path& manifest) {
+  const key_t k{key};
+  if (!doc.findField(k))
+    return dflt;
+  const auto* b = doc.findField<bool>(k);
+  if (!b)
+    fail(manifest, std::string("\"") + key + "\" must be a boolean");
+  return *b;
 }
 
 void collect_scenes(const std::filesystem::path& dir, std::set<std::string>& out) {
@@ -107,6 +119,16 @@ project project::open(const std::filesystem::path& path) {
     p.settings = *settings;
   }
 
+  p.startup_package = string_member(*doc, "startup_package", "", p.manifest);
+  p.build_dir = (p.root / string_member(*doc, "build_dir", "build", p.manifest)).lexically_normal();
+  p.packaged = bool_member(*doc, "packaged", false, p.manifest);
+  p.packages_dir = (p.root / string_member(*doc, "packages_dir", "packages", p.manifest)).lexically_normal();
+  if (p.packaged) {
+    if (!std::filesystem::exists(p.catalog_file(), ec))
+      fail(p.manifest, "packaged project has no catalog: " + p.catalog_file().generic_string());
+    return p;
+  }
+
   if (!std::filesystem::exists(p.assets_dir / p.startup_scene, ec) &&
       !std::filesystem::exists(p.resources_dir / p.startup_scene, ec))
     fail(p.manifest, "startup scene \"" + p.startup_scene + "\" not found in " + p.assets_dir.generic_string() +
@@ -116,6 +138,14 @@ project project::open(const std::filesystem::path& path) {
 
 std::vector<std::string> project::list_scenes() const {
   std::set<std::string> scenes;
+  if (packaged) {
+    try {
+      for (const auto& [path, packages] : package_catalog::read(catalog_file()).scenes)
+        scenes.insert(path);
+    } catch (const std::exception&) {
+    }
+    return {scenes.begin(), scenes.end()};
+  }
   collect_scenes(assets_dir, scenes);
   collect_scenes(resources_dir, scenes);
   return {scenes.begin(), scenes.end()};

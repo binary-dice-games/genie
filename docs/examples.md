@@ -45,6 +45,19 @@ command-line flag > `--config` file > project settings > built-in default.
 Scripts can end the game with `genie.app.quit()` (ignored while playing
 inside the editor).
 
+### Building and running packaged
+
+`--build` bakes the project and packs it into packages and a player project
+in its `build_dir` ([packages.md](packages.md)); the player then runs from
+that directory alone:
+
+```sh
+./build/app/genie --project=projects/demo --build        # or --clean_build
+./build/app/genie --project=projects/demo/build --mode=game
+```
+
+In the editor: File > Build (Ctrl+B), Build and Run (Ctrl+Shift+B).
+
 ### Driving the editor from an AI agent
 
 `./build/app/genie --mcp_port=8765` starts an MCP server at
@@ -98,6 +111,7 @@ click or key press (browsers keep it suspended until then).
 | `--exit_after_frames` | `0` | Quit after N rendered frames (automated runs). |
 | `--screenshot` | | With `--exit_after_frames`: save the last frame as PNG (needs `WISH_ENABLE_AUTOMATION`). |
 | `--list_scenes` | | Print the project's scenes and exit. |
+| `--build`, `--clean_build` | | Bake and build the project's packages into its `build_dir`, then exit ([packages.md](packages.md)). |
 | `--version` | | Print the engine and project format versions. |
 | `--font_size` | `16` | UI font size. |
 | `--config` | `./genie.json` | Runtime config file (below). |

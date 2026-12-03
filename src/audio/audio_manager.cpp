@@ -15,6 +15,7 @@
 
 #include "src/audio/audio_manager.hpp"
 #include "src/config/config.hpp"
+#include "src/packaging/vfs.hpp"
 
 #include "src/assets/sound_asset.hpp"
 #include "src/math/transform2d.hpp"
@@ -278,12 +279,97 @@ audio_manager_ptr audio_manager::instantiate(asset_manager_ptr assets, std::file
       dynamic::instantiate("genie"_key, "__GenieAudioManager"_key), std::move(assets), std::move(resource_dir));
 }
 
+// ── miniaudio VFS over genie's virtual file system ──────────────────────────
+//
+// Every sound miniaudio opens (ma_sound_init_from_file, streamed or not)
+// goes through genie::vfs, so packaged sounds play like loose files
+// (spec/36_asset_packages section 4.3). A ma_vfs_file is a heap
+// genie::file_reader.
+
+namespace {
+
+file_reader* as_reader(ma_vfs_file f) {
+  return static_cast<file_reader*>(f);
+}
+
+ma_result genie_vfs_open(ma_vfs*, const char* path, ma_uint32 mode, ma_vfs_file* out) {
+  if (!path || !out || (mode & MA_OPEN_MODE_WRITE) != 0)
+    return MA_INVALID_ARGS;
+  auto reader = vfs::open(std::filesystem::u8path(path));
+  if (!reader)
+    return MA_DOES_NOT_EXIST;
+  *out = reader.release();
+  return MA_SUCCESS;
+}
+
+ma_result genie_vfs_open_w(ma_vfs*, const wchar_t* path, ma_uint32 mode, ma_vfs_file* out) {
+  if (!path || !out || (mode & MA_OPEN_MODE_WRITE) != 0)
+    return MA_INVALID_ARGS;
+  auto reader = vfs::open(std::filesystem::path(path));
+  if (!reader)
+    return MA_DOES_NOT_EXIST;
+  *out = reader.release();
+  return MA_SUCCESS;
+}
+
+ma_result genie_vfs_close(ma_vfs*, ma_vfs_file f) {
+  delete as_reader(f);
+  return MA_SUCCESS;
+}
+
+ma_result genie_vfs_read(ma_vfs*, ma_vfs_file f, void* dst, size_t n, size_t* got) {
+  const size_t read = as_reader(f)->read(dst, n);
+  if (got)
+    *got = read;
+  return read == 0 && n > 0 ? MA_AT_END : MA_SUCCESS;
+}
+
+ma_result genie_vfs_write(ma_vfs*, ma_vfs_file, const void*, size_t, size_t*) {
+  return MA_NOT_IMPLEMENTED;
+}
+
+ma_result genie_vfs_seek(ma_vfs*, ma_vfs_file f, ma_int64 offset, ma_seek_origin origin) {
+  auto* r = as_reader(f);
+  ma_int64 base = 0;
+  if (origin == ma_seek_origin_current)
+    base = static_cast<ma_int64>(r->tell());
+  else if (origin == ma_seek_origin_end)
+    base = static_cast<ma_int64>(r->size());
+  const ma_int64 target = base + offset;
+  if (target < 0)
+    return MA_INVALID_ARGS;
+  return r->seek(static_cast<std::uint64_t>(target)) ? MA_SUCCESS : MA_ERROR;
+}
+
+ma_result genie_vfs_tell(ma_vfs*, ma_vfs_file f, ma_int64* cursor) {
+  *cursor = static_cast<ma_int64>(as_reader(f)->tell());
+  return MA_SUCCESS;
+}
+
+ma_result genie_vfs_info(ma_vfs*, ma_vfs_file f, ma_file_info* info) {
+  info->sizeInBytes = as_reader(f)->size();
+  return MA_SUCCESS;
+}
+
+ma_vfs_callbacks g_genie_vfs{
+    genie_vfs_open,
+    genie_vfs_open_w,
+    genie_vfs_close,
+    genie_vfs_read,
+    genie_vfs_write,
+    genie_vfs_seek,
+    genie_vfs_tell,
+    genie_vfs_info};
+
+} // namespace
+
 audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::filesystem::path resource_dir)
     : dynamic(std::move(base)),
       assets_(std::move(assets)),
       resource_dir_(std::move(resource_dir)),
       impl_(std::make_unique<engine_impl>()) {
   ma_engine_config config = ma_engine_config_init();
+  config.pResourceManagerVFS = &g_genie_vfs;
   ma_result result = MA_ERROR;
   run_on_browser_main_thread([&] { result = ma_engine_init(&config, &impl_->engine); });
   impl_->created_on_main_thread = result == MA_SUCCESS;
@@ -297,6 +383,7 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
     // class doc comment's "Device-less degradation" section.
     ma_engine_config fallback = ma_engine_config_init();
     fallback.noDevice = MA_TRUE;
+    fallback.pResourceManagerVFS = &g_genie_vfs;
     fallback.channels = 2;
     fallback.sampleRate = 48000;
     result = ma_engine_init(&fallback, &impl_->engine);

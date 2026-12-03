@@ -57,7 +57,7 @@ TEST_F(AgentInfoTest, SceneObjectLayerRoundTripAndOldFilesLoadWithDefaults) {
   ASSERT_NE(loaded, nullptr);
   EXPECT_EQ(loaded->get_as<std::string>("description"_key, ""), "Tutorial level");
   genie::layer* l = nullptr;
-  loaded->for_each_layer_ordered([&](key_t, genie::layer& x) { l = &x; });
+  loaded->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& x) { l = &x; });
   ASSERT_NE(l, nullptr);
   EXPECT_EQ(l->get_as<std::string>("description"_key, ""), "Gameplay plane");
   size_t found = 0;

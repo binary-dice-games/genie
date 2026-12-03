@@ -8,6 +8,8 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/scene_path.hpp"
+#include "src/packaging/tests/scratch_dir.hpp"
+#include "src/server/package_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/render/post_chain.hpp"
@@ -1252,6 +1254,45 @@ TEST_F(InspectorWindowTest, ClickingTheSceneShowsItsFieldsAndEditsThemUndoably) 
   EXPECT_EQ(sc->get_as<std::string>("name"_key, std::string{}), "Forest level");
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
   EXPECT_EQ(sc->get_as<std::string>("name"_key, std::string{}), "");
+}
+
+// ── Linked packages (spec/36_asset_packages step 9) ─────────────────────────
+
+TEST_F(InspectorWindowTest, SceneSectionLinksAndUnlinksPackagesUndoably) {
+  bdg::genie::testing::scratch_dir dir;
+  dir.write("assets/core/core.package.meta", "{}");
+  dir.write("assets/sfx/sfx.package.meta", "{}");
+  genie::project proj;
+  proj.assets_dir = dir.path / "assets";
+  proj.resources_dir = dir.path / "resources";
+  proj.startup_package = "core";
+  ctx_->package_manager->configure(proj);
+
+  ctx_->editor_manager->select_scene("Demo"_key);
+  pump();
+  auto startup = find_element("vbox.sections.scene.packages.startup");
+  ASSERT_TRUE(startup);
+  EXPECT_NE(startup->get_as<std::string>("text"_key, "").find("core"), std::string::npos);
+  auto combo = find_element("vbox.sections.scene.packages.link");
+  ASSERT_TRUE(combo);
+  EXPECT_EQ(split_lines(combo->get_as<std::string>("items"_key, "")),
+            (std::vector<std::string>{"Link Package...", "sfx"}))
+      << "the startup package is always visible, so it is not offered";
+
+  dynamic payload;
+  payload["value"_key] = 1;
+  fire_on(combo, "changed"_key, std::move(payload));
+  auto sc = ctx_->scene_manager->find("Demo"_key);
+  EXPECT_EQ(sc->packages(), (std::vector<std::string>{"sfx"}));
+  EXPECT_EQ(ctx_->editor_manager->undo_description(), "Link Package \"sfx\"");
+  pump();
+  ASSERT_TRUE(find_element("vbox.sections.scene.packages.linked0"));
+
+  // Unused: unlinks without asking.
+  fire("vbox.sections.scene.packages.linked0.remove", "clicked"_key);
+  EXPECT_TRUE(sc->packages().empty());
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(sc->packages(), (std::vector<std::string>{"sfx"}));
 }
 
 // ── Locked layer (spec/09_editor/DESIGN.md section 3) ───────────────────────

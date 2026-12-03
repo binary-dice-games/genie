@@ -5,6 +5,12 @@
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
+#include "src/editor/package_commands.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/packaging/tests/scratch_dir.hpp"
+#include "src/scene/scene.hpp"
+#include "src/server/package_manager.hpp"
+#include "src/toolchains/asset_processor.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
@@ -496,4 +502,122 @@ TEST_F(AssetWindowTest, DescribedAssetsShowTheirInfoInTheTooltipAndAreFoundBySea
   fire("vbox.toolbar.search", "changed"_key, std::move(tag));
   EXPECT_TRUE(find_thumb_for("ship.png"));
   fs::remove_all(src);
+}
+
+// ── Packages (spec/36_asset_packages step 9) ─────────────────────────────────
+
+namespace {
+
+/// @brief Packages `core` (startup), `sfx` and `music` declared in a source
+///        directory; baked files of each plus `misc/loose.png` in no
+///        package; scene "Demo" loaded and edited, linking nothing.
+class AssetWindowPackagesTest : public AssetWindowTest {
+ protected:
+  bdg::genie::testing::scratch_dir dir;
+
+  void SetUp() override {
+    AssetWindowTest::SetUp();
+    std::string cache = R"({"entries": [)";
+    bool first = true;
+    for (const auto& [package, file] : {std::pair{"core", "core/logo.png"}, std::pair{"sfx", "sfx/beep.png"},
+                                        std::pair{"music", "music/theme.png"}}) {
+      dir.write(std::string("assets/") + package + "/" + package + ".package.meta", "{}");
+      write_file(file);
+      cache += std::string(first ? "" : ",") + R"({"meta_path": ")" + package + R"(/x.meta", "signature": "0", )" +
+          R"("outputs": [")" + file + R"("]})";
+      first = false;
+    }
+    dir.write(std::string("resources/") + genie::toolchains::kAssetCacheFileName, cache + "]}");
+    std::filesystem::create_directories(dir.path / "assets/misc");
+    write_file("misc/loose.png");
+    genie::project proj;
+    proj.assets_dir = dir.path / "assets";
+    proj.resources_dir = dir.path / "resources";
+    proj.startup_package = "core";
+    ctx_->package_manager->configure(proj);
+    ctx_->asset_manager->set_source_dir(proj.assets_dir);
+
+    auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    std::filesystem::create_directories(ctx_->resource_dir / "levels");
+    sc->save("levels/demo.scene", ctx_->resource_dir);
+    ctx_->scene_manager->load("levels/demo.scene", "Demo"_key);
+    ctx_->editor_manager->set_active_scene("Demo"_key);
+  }
+
+  /// @brief Lists every file (search matches all paths with a '.').
+  void search_all() {
+    dynamic payload;
+    payload["value"_key] = std::string{"."};
+    fire("vbox.toolbar.search", "changed"_key, std::move(payload));
+  }
+  std::string tooltip_of(const std::string& filename) const {
+    auto thumb = find_thumb_for(filename);
+    return thumb ? thumb->get_as<std::string>("tooltip"_key, "") : std::string{};
+  }
+  genie::scene& demo() { return *ctx_->scene_manager->find("Demo"_key); }
+};
+
+} // namespace
+
+TEST_F(AssetWindowPackagesTest, ListsOnlyTheEditedScenesVisibleSet) {
+  instantiate_window();
+  search_all();
+  EXPECT_TRUE(find_thumb_for("logo.png")) << "the startup package is always visible";
+  EXPECT_FALSE(find_thumb_for("beep.png")) << "sfx is not linked";
+  EXPECT_FALSE(find_thumb_for("theme.png"));
+  EXPECT_NE(tooltip_of("loose.png").find("Not packaged"), std::string::npos);
+
+  // Linking a package (any UI, here a command) lists its files.
+  ctx_->editor_manager->execute(*ctx_, genie::set_scene_packages_command::link(*ctx_, "Demo"_key, "sfx"));
+  ctx_->event_manager->dispatch({"on_editor_scene_changed"_key});
+  search_all();
+  EXPECT_TRUE(find_thumb_for("beep.png"));
+  EXPECT_FALSE(find_thumb_for("theme.png"));
+}
+
+TEST_F(AssetWindowPackagesTest, AllPackagesShowsUnlinkedFilesAndLinkPackageLinksThem) {
+  instantiate_window();
+  dynamic all;
+  all["value"_key] = 1;
+  fire("vbox.toolbar.packages", "changed"_key, std::move(all));
+  search_all();
+  ASSERT_TRUE(find_thumb_for("beep.png"));
+  EXPECT_NE(tooltip_of("beep.png").find("Package \"sfx\" (not linked"), std::string::npos);
+
+  // Selecting it offers Link "sfx"; the link is one undo step.
+  for (const auto& [path, elem] : ctx_->ui_objects)
+    if (path.rfind(root_ + ".vbox.body.files.grid.t", 0) == 0 && elem->class_key() == "Selectable"_key &&
+        elem->get_as<std::string>("tooltip"_key, "") == "sfx/beep.png") {
+      fire(path.substr(root_.size() + 1), "changed"_key);
+      break;
+    }
+  auto link = ctx_->ui_objects.find(root_ + ".vbox.toolbar.btn_link_package");
+  ASSERT_NE(link, ctx_->ui_objects.end());
+  EXPECT_TRUE(link->second->get_as<bool>("visible"_key, false));
+  EXPECT_EQ(link->second->get_as<std::string>("label"_key, ""), "Link \"sfx\"");
+  fire("vbox.toolbar.btn_link_package", "clicked"_key);
+  EXPECT_EQ(demo().packages(), (std::vector<std::string>{"sfx"}));
+  EXPECT_FALSE(link->second->get_as<bool>("visible"_key, true));
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_TRUE(demo().packages().empty());
+}
+
+TEST_F(AssetWindowPackagesTest, PackageFoldersShowThePackageIconAndCreatePackageHereDeclaresOne) {
+  instantiate_window();
+  bool core_icon = false;
+  for (const auto& [path, elem] : ctx_->ui_objects)
+    if (path.rfind(root_ + ".vbox.body.files.grid.t", 0) == 0 && elem->class_key() == "Button"_key &&
+        elem->get_as<std::string>("tooltip"_key, "").rfind("core\n", 0) == 0)
+      core_icon = elem->get_as<std::string>("icon"_key, "") == genie::genie_icon("package");
+  EXPECT_TRUE(core_icon);
+
+  open_folder("misc");
+  auto create = ctx_->ui_objects.find(root_ + ".vbox.toolbar.btn_create_package");
+  ASSERT_NE(create, ctx_->ui_objects.end());
+  ASSERT_TRUE(create->second->get_as<bool>("visible"_key, false));
+  fire("vbox.toolbar.btn_create_package", "clicked"_key);
+  EXPECT_TRUE(std::filesystem::exists(dir.path / "assets/misc/misc.package.meta"));
+  const auto names = ctx_->package_manager->package_names();
+  EXPECT_NE(std::find(names.begin(), names.end(), "misc"), names.end());
+  EXPECT_FALSE(create->second->get_as<bool>("visible"_key, true)) << "misc now has its declaration";
 }

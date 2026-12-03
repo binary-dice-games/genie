@@ -38,6 +38,15 @@ struct project {
   std::filesystem::path resources_dir; ///< `"resources_dir"` (default `resources`).
   std::vector<std::string> input_maps; ///< `"input_maps"`, resource-relative.
   bison::dynamic_ptr settings;         ///< `"settings"`, a `genie::config` layer (never null).
+  /// `"startup_package"`: package mounted at launch (spec/36_asset_packages
+  /// section 6.3); required to build packages, empty otherwise.
+  std::string startup_package;
+  std::filesystem::path build_dir;     ///< `"build_dir"` (default `build`): build output, a player project.
+  bool packaged = false;               ///< `"packaged"`: a built player project that reads packages only.
+  std::filesystem::path packages_dir;  ///< `"packages_dir"` (default `packages`): `.package` files and the catalog.
+
+  /// @brief The build's catalog file, `packages_dir / "catalog.json"`.
+  std::filesystem::path catalog_file() const { return packages_dir / "catalog.json"; }
 
   /**
    * @brief Read and validate a project.
@@ -46,12 +55,14 @@ struct project {
    *         fault) when the manifest is missing or not a JSON object, a
    *         key has the wrong type, `"format"` is newer than
    *         `kProjectFormat`, `"startup_scene"` is missing, or the startup
-   *         scene exists neither as a source asset nor as a baked resource.
+   *         scene exists neither as a source asset nor as a baked resource
+   *         (for a `"packaged"` project: when its catalog is missing).
    */
   static project open(const std::filesystem::path& path);
 
   /// @brief Every `.scene` file of the project, resource-relative and
-  ///        sorted, gathered from both the source and the baked tree.
+  ///        sorted, gathered from both the source and the baked tree (for
+  ///        a packaged project: from the catalog).
   std::vector<std::string> list_scenes() const;
 };
 

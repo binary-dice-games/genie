@@ -6,6 +6,7 @@
 ///        operations.
 #include "src/scene/prefab_links.hpp"
 #include "src/scripting/script_runtime.hpp"
+#include "src/packaging/vfs.hpp"
 
 #include "src/loading/scene_loader.hpp"
 
@@ -450,9 +451,8 @@ struct script_runtime::impl
       if (auto a = acquire(dir + "/__init__.py", nullptr))
         return a->source();
       if (svc.assets) {
-        std::error_code ec;
         try {
-          if (std::filesystem::is_directory(svc.assets->file_path(dir), ec))
+          if (vfs::is_directory(svc.assets->file_path(dir)))
             return std::string{};
         } catch (const std::exception&) {
         }
@@ -1879,6 +1879,7 @@ struct script_runtime::impl
           : n == "nav"               ? rt->svc.nav
           : n == "physics"           ? rt->svc.physics
           : n == "animation"         ? rt->svc.animation
+          : n == "packages"          ? rt->svc.packages
           : n == "assets"
           ? dynamic_ptr{std::static_pointer_cast<dynamic>(rt->svc.assets)}
           : dynamic_ptr{nullptr};

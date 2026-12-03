@@ -2,6 +2,7 @@
 /// @file editor_shell.cpp
 /// @brief Implementation of the EditorShell form (editor_shell.hpp).
 #include "src/editor/editor_shell.hpp"
+#include "src/editor/build_window.hpp"
 #include "src/editor/layer_commands.hpp"
 #include "src/editor/sketch_commands.hpp"
 #include "src/scene/sketch_layer.hpp"
@@ -311,7 +312,11 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("save", menu_item("&Save Scene", "Ctrl+S", wish_icon("save")))
       .add("save_as", menu_item("Save Scene &As...", "Ctrl+Shift+S"))
       .add("sep2", kSeparator)
-      .add("close_prefab", menu_item("&Close Prefab", {}, genie_icon("prefab")));
+      .add("close_prefab", menu_item("&Close Prefab", {}, genie_icon("prefab")))
+      .add("sep3", kSeparator)
+      .add("build", menu_item("&Build", "Ctrl+B", genie_icon("package")))
+      .add("build_run", menu_item("Build and R&un", "Ctrl+Shift+B"))
+      .add("clean_build", menu_item("C&lean Build"));
 
   children_builder edit;
   edit.add("undo", menu_item("&Undo", "Ctrl+Z", wish_icon("undo")))
@@ -412,6 +417,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("tiles", icon_button(genie_icon("tile_brush"), "Paint Tiles (select a tilemap)"))
       .add("sketch", icon_button(genie_icon("sketch"), "Sketch Mode (K)"))
       .add("spring_l", "\"type\":\"Spring\"")
+      .add("build", icon_button(genie_icon("package"), "Build packages (Ctrl+B)"))
       .add("play", icon_button(wish_icon("play"), "Play (Ctrl+P)"))
       .add("pause", icon_button(wish_icon("pause"), "Pause (Ctrl+Shift+P)"))
       .add("step", icon_button(genie_icon("step"), "Step (Ctrl+Alt+P)"))
@@ -520,6 +526,8 @@ void editor_shell::on_init() {
   sketch_ = make_panel<sketch_panel>("SketchPanel"_key, "sketch");
   tileset_ = make_panel<tileset_editor_window>("TilesetEditorWindow"_key, "tileset");
   history_ = make_panel<history_window>("HistoryWindow"_key, "history");
+  build_ = dynamic::instantiate<build_window>("genie"_key, "BuildWindow"_key);
+  build_->init(ctx(), sync_ctx_);
   panel_paths_["scene"] = internal_root_key_ + "_scene";
   panel_paths_["game"] = internal_root_key_ + "_game";
 
@@ -536,6 +544,10 @@ void editor_shell::on_init() {
   bind("menu.file.save", action::save_scene);
   bind("menu.file.save_as", action::save_scene_as);
   bind("menu.file.close_prefab", action::close_prefab);
+  bind("menu.file.build", action::build);
+  bind("menu.file.build_run", action::build_run);
+  bind("menu.file.clean_build", action::clean_build);
+  bind("toolbar.build", action::build);
   bind("menu.edit.undo", action::undo);
   bind("menu.edit.redo", action::redo);
   bind("menu.edit.duplicate", action::duplicate);
@@ -768,6 +780,17 @@ void editor_shell::refresh_chrome(context& gs) {
   }
   set("scene.bar.layer", "text"_key, active_layer_label(gs, scene_name_));
 
+  // Build (spec/36 section 6.6): off while building, playing, in a built
+  // project and in the browser.
+  {
+    std::string why;
+    const bool can = build_window::can_build(gs, &why);
+    for (const char* p : {"menu.file.build", "menu.file.build_run", "menu.file.clean_build", "toolbar.build"})
+      set(p, "enabled"_key, can);
+    set("toolbar.build", "tooltip"_key,
+        std::string(can ? "Build packages (Ctrl+B)" : "Build packages: " + why));
+  }
+
   // Play mode: Play is checked while playing or paused (Unity), Pause
   // while paused; the Scene tab says which.
   const auto play = em->current_play_state(gs);
@@ -908,6 +931,11 @@ void editor_shell::run(context& gs, const bound_action& a) {
       (*view)["camera_zoom"_key] = 1.0f;
     }
     break;
+  case action::build:
+  case action::build_run:
+  case action::clean_build:
+    start_build(gs, a.act == action::clean_build, a.act == action::build_run);
+    break;
   case action::play:
     if (em->current_play_state(gs) == editor_manager::play_state::editing)
       em->play(gs);
@@ -1043,6 +1071,17 @@ void editor_shell::run(context& gs, const bound_action& a) {
 }
 
 // ── Actions ──────────────────────────────────────────────────────────────────
+
+void editor_shell::start_build(context& gs, bool clean, bool run) {
+  if (!build_)
+    return;
+  auto* em = gs.editor_manager.get();
+  const bool unsaved =
+      em && scene_name_.id && (scene_path_.empty() || !em->is_saved(scene_name_, scene_path_));
+  build_->request_build(gs, build_window::request{clean, run}, unsaved, [this](context& g) {
+    return !scene_path_.empty() && save_scene(g, scene_path_);
+  });
+}
 
 void editor_shell::create_object(context& gs, size_t choice) {
   auto* em = gs.editor_manager.get();

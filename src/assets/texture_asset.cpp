@@ -3,6 +3,7 @@
 /// @brief Registers the TextureAsset prototype in the "genie" bison namespace,
 ///        and implements its stb_image-based decode/validation step.
 #include "src/assets/texture_asset.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 
 #include <stb_image.h>
@@ -16,13 +17,13 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 bool texture_asset::load_contents(const std::filesystem::path& resolved_path) {
-  std::ifstream file(resolved_path, std::ios::binary);
-  std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  if (!file || bytes.empty())
+  auto data = vfs::read_all(resolved_path);
+  if (!data || data->empty())
     return false;
+  const auto& bytes = *data;
 
   int w = 0, h = 0, channels = 0;
-  unsigned char* pixels = stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, 4);
+  unsigned char* pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), static_cast<int>(bytes.size()), &w, &h, &channels, 4);
   if (!pixels)
     return false;
   stbi_image_free(pixels);

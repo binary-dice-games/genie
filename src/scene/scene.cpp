@@ -3,6 +3,7 @@
 /// @brief Registers the Scene prototype and implements scene's layer
 ///        collection and render-order cache.
 #include "src/scene/scene.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/scene/agent_info_component.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -17,6 +18,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <sstream>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -138,14 +140,15 @@ void scene::save(const std::string& path, const std::filesystem::path& resource_
 scene_ptr scene::load(const std::string& path, const std::filesystem::path& resource_dir) {
   auto resolved = resolve_or_throw(path, resource_dir);
 
-  std::ifstream in(resolved, std::ios::binary);
-  if (!in.is_open())
+  auto bytes = vfs::read_all(resolved);
+  if (!bytes)
     throw std::runtime_error("genie::scene: failed to open file for reading: " + path);
+  std::istringstream in(std::move(*bytes), std::ios::binary);
   // stream_deserializer's reads don't throw by themselves on a short read
   // (in_.read() just sets failbit); ask the stream to throw instead so a
   // truncated/corrupted file surfaces as an exception here rather than
   // silently handing back a partially-built tree.
-  in.exceptions(std::ifstream::failbit | std::ifstream::badbit);
+  in.exceptions(std::ios::failbit | std::ios::badbit);
 
   dynamic_ptr root;
   try {
@@ -191,6 +194,33 @@ object* scene::find_object(key_t id) const {
   return it != object_index_.end() ? it->second : nullptr;
 }
 
+std::vector<std::string> scene::packages() const {
+  std::vector<std::string> out;
+  const auto* f = findField<dynamic_ptr>("packages"_key);
+  if (!f || !*f)
+    return out;
+  for (size_t i = 0;; ++i) {
+    const field* e = (*f)->findField(key_t{static_cast<hash_t>(i)});
+    if (!e)
+      break;
+    if (const auto* s = e->get<std::string>())
+      out.push_back(*s);
+  }
+  return out;
+}
+
+void scene::set_packages(const std::vector<std::string>& names) {
+  auto list = dynamic_ptr{key_t{0U}, {}};
+  std::vector<std::string> seen;
+  for (const auto& n : names) {
+    if (n.empty() || std::find(seen.begin(), seen.end(), n) != seen.end())
+      continue;
+    (*list)[key_t{static_cast<hash_t>(seen.size())}] = n;
+    seen.push_back(n);
+  }
+  (*this)["packages"_key] = list;
+}
+
 void register_scene() {
   auto proto = dynamic_ptr{"Scene"_rkey, {}};
   // Every field/method of this class and its subclasses is reachable from
@@ -220,6 +250,15 @@ void register_scene() {
           attr<Description>("Name for lookup/debugging."),
           attr<Category>("Identity")});
   add_agent_text_fields(*proto); // description / tags / notes for AI agents (spec 31)
+  proto->addField(
+      "packages"_rkey,
+      field{
+          dynamic_ptr{key_t{0U}, {}},
+          attr<DisplayName>("Packages"),
+          attr<Description>("Packages linked to this scene: with its own package and the startup package, the "
+                            "only packages it may use (spec/36_asset_packages)."),
+          attr<Hidden>(), // edited by the Inspector's package list, not as a raw field
+          attr<Category>("Packages")});
   proto->addField(
       "nav_grid_cell_size"_rkey,
       field{
