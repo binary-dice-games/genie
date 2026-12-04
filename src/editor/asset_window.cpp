@@ -221,7 +221,7 @@ constexpr const char* kAssetWindowLayout = R"({
                                   "tooltip": "Link the selected file's package to the edited scene" },
             "crumbs": { "type": "HorizontalLayout", "spacing": 2.0, "order": 7 },
             "spring": { "type": "Spring", "order": 8 },
-            "size": { "type": "SliderInt", "label": "##size", "min": 40, "max": 128, "value": 64,
+            "size": { "type": "SliderInt", "label": "##size", "min": 40, "max": 128, "value": 128,
                       "width": 90, "tooltip": "Tile size", "order": 9 },
             "search": { "type": "InputText", "label": "##search", "hint": "Search", "width": 180, "order": 10 }
           }
@@ -939,6 +939,8 @@ void asset_window::rebuild_view(context& gs) {
     (*box)["width"_key] = static_cast<float>(tile + 12);
     (*box)["order"_key] = ti;
     auto box_children = dynamic_ptr{key_t{0U}, {}};
+    // Thumbnails, type icons and folder icons all fill the button.
+    (*thumb)["icon_size"_key] = static_cast<float>(tile - 8);
     (*thumb)["order"_key] = int32_t{0};
     (*box_children)[size_t{0}] = dynamic_ptr{thumb};
     // A file's caption is a Selectable: clicking it picks the asset (for the
@@ -991,7 +993,6 @@ void asset_window::rebuild_view(context& gs) {
     } else {
       (*thumb)["icon"_key] = entry.thumbnail_src;
       (*thumb)["icon_color"_key] = std::string{"#FFFFFF"}; // untinted
-      (*thumb)["icon_size"_key] = static_cast<float>(tile - 8);
     }
     asset_targets_[wish_id_of(thumb)] = {entry.drag_class, entry.relative_path};
     (*thumb)["width"_key] = tile;
@@ -1094,8 +1095,7 @@ void asset_window::resize_tiles() {
     (*t.box)["width"_key] = static_cast<float>(tile + 12);
     (*t.thumb)["width"_key] = tile;
     (*t.thumb)["height"_key] = tile;
-    if (t.thumb->findField("icon_size"_key))
-      (*t.thumb)["icon_size"_key] = static_cast<float>(tile - 8);
+    (*t.thumb)["icon_size"_key] = static_cast<float>(tile - 8);
     (*t.caption)["text"_key] = ellipsize(t.caption_text, caption_chars);
     if (!t.select_path.empty())
       (*t.caption)["label"_key] = ellipsize(t.caption_text, caption_chars);

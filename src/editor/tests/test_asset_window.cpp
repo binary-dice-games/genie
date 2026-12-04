@@ -404,6 +404,35 @@ TEST_F(AssetWindowTest, TileSizeSliderResizesThumbnails) {
   EXPECT_EQ(thumb->get_as<int32_t>("width"_key, 0), 100);
 }
 
+// Type and folder icons must keep filling the tile after the view is rebuilt.
+TEST_F(AssetWindowTest, IconsKeepTheTileSizeAcrossRebuilds) {
+  write_file("data.bin");
+  write_file("sub/other.bin");
+  instantiate_window();
+  auto thumb = find_thumb_for("data.bin");
+  ASSERT_TRUE(thumb);
+  EXPECT_EQ(thumb->get_as<int32_t>("width"_key, 0), 128);
+  EXPECT_FLOAT_EQ(thumb->get_as<float>("icon_size"_key, 0.0f), 120.0f);
+
+  dynamic payload;
+  payload["value"_key] = int32_t{80};
+  fire("vbox.toolbar.size", "changed"_key, std::move(payload));
+  open_folder("sub");
+  thumb = find_thumb_for("other.bin");
+  ASSERT_TRUE(thumb);
+  EXPECT_FLOAT_EQ(thumb->get_as<float>("icon_size"_key, 0.0f), 72.0f);
+
+  fire("vbox.toolbar.crumbs.c0", "clicked"_key);
+  size_t folders = 0;
+  for (const auto& [path, elem] : ctx_->ui_objects)
+    if (elem && path.rfind(root_ + ".vbox.body.files.grid.t", 0) == 0 && elem->class_key() == "Button"_key &&
+        elem->get_as<std::string>("tooltip"_key, "") == "sub") {
+      EXPECT_FLOAT_EQ(elem->get_as<float>("icon_size"_key, 0.0f), 72.0f);
+      ++folders;
+    }
+  EXPECT_EQ(folders, 1u);
+}
+
 // Dragging the slider fires `changed` every step; the tiles must be resized
 // in place (not recreated), or the thumbnails flicker while dragging.
 TEST_F(AssetWindowTest, TileSizeSliderKeepsTheSameWidgets) {
