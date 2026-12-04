@@ -43,6 +43,10 @@ DEFINE_string(config, "./genie.json", "JSON file of runtime config parameters, l
 DEFINE_int32(mcp_port, 0, "Port of the MCP server (http://<mcp_bind>:<port>/mcp); 0 = off (config mcp.port)");
 DEFINE_string(mcp_bind, "127.0.0.1", "Bind address of the MCP server (localhost-only by default)");
 DEFINE_string(mcp_token, "", "If set, MCP clients must send 'Authorization: Bearer <token>' (config mcp.token)");
+DEFINE_string(net_host, "", "Host a multiplayer session on this UDP port (bare --net_host: config net.port); implies --mode=game");
+DEFINE_string(net_connect, "", "Join the multiplayer session at address[:port] (default port: config net.port); implies --mode=game");
+DEFINE_string(net_mode, "client_server", "With --net_host: client_server (the host relays) or p2p (direct links)");
+DEFINE_string(net_name, "", "This peer's display name in a multiplayer session");
 
 namespace bdg::genie::app {
 
@@ -53,7 +57,7 @@ namespace bison = bdg::bison;
 
 constexpr const char* kFlagNames[] = {"project", "mode", "game", "scene", "renderer", "width", "height",
     "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot", "perf",
-    "list_scenes", "build", "clean_build", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token"};
+    "list_scenes", "build", "clean_build", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token", "net_host", "net_connect", "net_mode", "net_name"};
 
 /// Config-backed flags: flag name -> dotted genie::config key.
 struct config_key {
@@ -120,6 +124,72 @@ void validate(const app_options& o) {
     bad("mcp_port", std::to_string(o.mcp_port), "must be a TCP port or 0");
   if (o.renderer != "sdl3_gpu" && o.renderer != "sdl3_gl")
     bad("renderer", o.renderer, "expected sdl3_gpu or sdl3_gl");
+  if (o.net_port < 0 || o.net_port > 65535)
+    bad(o.net_host ? "net_host" : "net_connect", std::to_string(o.net_port), "must be a UDP port");
+}
+
+/// Parses a UDP port ("" or "0": config net.port).
+int32_t port_value(const char* flag, const std::string& full, const std::string& text) {
+  if (text.empty())
+    return 0;
+  int32_t out = 0;
+  auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
+  if (ec != std::errc{} || end != text.data() + text.size() || out < 0 || out > 65535)
+    bad(flag, full, "expected a UDP port (0-65535)");
+  return out;
+}
+
+/// The multiplayer flags (DESIGN 13.3): at most one of host/connect; mode
+/// only when hosting; name only in a session; all imply game mode.
+void parse_net(const flag_map& flags, app_options& o) {
+  const std::string host = str(flags, "net_host", "");
+  const std::string connect = str(flags, "net_connect", "");
+  const bool hosting = get(flags, "net_host").from_command_line && !host.empty();
+  const bool joining = !connect.empty();
+  if (hosting && joining)
+    bad("net_connect", connect, "conflicts with --net_host");
+  if (hosting) {
+    o.net_host = true;
+    o.net_port = port_value("net_host", host, host);
+  } else if (joining) {
+    // address[:port]; an IPv6 address goes in brackets: [::1]:27015.
+    std::string address = connect;
+    std::string port;
+    if (address.front() == '[') {
+      const size_t close = address.find(']');
+      if (close == std::string::npos)
+        bad("net_connect", connect, "unclosed '['");
+      if (close + 1 < address.size()) {
+        if (address[close + 1] != ':')
+          bad("net_connect", connect, "expected address[:port]");
+        port = address.substr(close + 2);
+      }
+      address = address.substr(1, close - 1);
+    } else if (const size_t colon = address.rfind(':'); colon != std::string::npos) {
+      if (address.find(':') != colon)
+        bad("net_connect", connect, "put an IPv6 address in brackets: [address]:port");
+      port = address.substr(colon + 1);
+      address = address.substr(0, colon);
+    }
+    if (address.empty())
+      bad("net_connect", connect, "missing the host's address");
+    o.net_connect = address;
+    o.net_port = port_value("net_connect", connect, port);
+  }
+  o.net_mode = str(flags, "net_mode", "client_server");
+  if (o.net_mode != "client_server" && o.net_mode != "p2p")
+    bad("net_mode", o.net_mode, "expected client_server or p2p");
+  if (get(flags, "net_mode").from_command_line && !hosting)
+    bad("net_mode", o.net_mode, "only with --net_host (joiners use the host's mode)");
+  o.net_name = str(flags, "net_name", "");
+  if (!o.net_name.empty() && !hosting && !joining)
+    bad("net_name", o.net_name, "only with --net_host or --net_connect");
+  if (!hosting && !joining)
+    return;
+  const char* flag = hosting ? "net_host" : "net_connect";
+  if (get(flags, "mode").from_command_line && o.mode == app_mode::editor)
+    bad(flag, hosting ? host : connect, "multiplayer runs in game mode only; conflicts with --mode=editor");
+  o.mode = app_mode::game;
 }
 
 /// Sets dotted @p path in @p root to @p value (creating parent objects).
@@ -145,6 +215,20 @@ void set_path(bison::dynamic& root, const std::string& path, T value) {
 }
 
 } // namespace
+
+std::vector<std::string> expand_optional_flag_values(const std::vector<std::string>& args) {
+  std::vector<std::string> out = args;
+  for (size_t i = 1; i < out.size(); ++i) {
+    if (out[i] == "--")
+      break;
+    if (out[i] != "--net_host" && out[i] != "-net_host")
+      continue;
+    const bool has_value = i + 1 < out.size() && !out[i + 1].empty() && out[i + 1][0] != '-';
+    if (!has_value)
+      out[i] += "=0";
+  }
+  return out;
+}
 
 flag_map collect_flags() {
   flag_map out;
@@ -172,6 +256,7 @@ app_options parse_app_options(const flag_map& flags) {
     o.mode = app_mode::game;
     o.warnings.push_back("--game is deprecated; use --mode=game");
   }
+  parse_net(flags, o);
   o.scene = str(flags, "scene", "");
 #ifdef __EMSCRIPTEN__
   o.renderer = str(flags, "renderer", "sdl3_gl");

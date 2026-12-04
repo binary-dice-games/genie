@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 namespace app = bdg::genie::app;
 namespace config = bdg::genie::config;
@@ -120,6 +121,73 @@ TEST(AppOptionsTest, ScreenshotNeedsExitAfterFrames) {
   auto o = app::parse_app_options(cli({{"screenshot", "out.png"}, {"exit_after_frames", "30"}}));
   EXPECT_EQ(o.screenshot, "out.png");
   EXPECT_EQ(o.exit_after_frames, 30);
+}
+
+// ── Multiplayer flags (spec/39_networking/DESIGN.md 13.3) ────────────────────
+
+TEST(AppOptionsNetTest, NoNetFlagsMeansOffline) {
+  const auto o = app::parse_app_options({});
+  EXPECT_FALSE(o.net_host);
+  EXPECT_TRUE(o.net_connect.empty());
+  EXPECT_EQ(o.net_mode, "client_server");
+}
+
+TEST(AppOptionsNetTest, HostImpliesGameModeWithAnOptionalPort) {
+  const auto bare = app::parse_app_options(cli({{"net_host", "0"}}));
+  EXPECT_TRUE(bare.net_host);
+  EXPECT_EQ(bare.net_port, 0) << "0: config net.port";
+  EXPECT_EQ(bare.mode, app::app_mode::game);
+  EXPECT_FALSE(bare.rebake) << "game mode's default";
+  const auto p2p = app::parse_app_options(cli({{"net_host", "4000"}, {"net_mode", "p2p"}, {"net_name", "Ann"}}));
+  EXPECT_EQ(p2p.net_port, 4000);
+  EXPECT_EQ(p2p.net_mode, "p2p");
+  EXPECT_EQ(p2p.net_name, "Ann");
+}
+
+TEST(AppOptionsNetTest, ConnectSplitsAddressAndPort) {
+  const auto plain = app::parse_app_options(cli({{"net_connect", "192.168.1.5"}}));
+  EXPECT_EQ(plain.net_connect, "192.168.1.5");
+  EXPECT_EQ(plain.net_port, 0);
+  EXPECT_EQ(plain.mode, app::app_mode::game);
+  const auto ported = app::parse_app_options(cli({{"net_connect", "localhost:4001"}}));
+  EXPECT_EQ(ported.net_connect, "localhost");
+  EXPECT_EQ(ported.net_port, 4001);
+  const auto v6 = app::parse_app_options(cli({{"net_connect", "[::1]:4002"}}));
+  EXPECT_EQ(v6.net_connect, "::1");
+  EXPECT_EQ(v6.net_port, 4002);
+}
+
+TEST(AppOptionsNetTest, ConflictsAndMisuseAreBadOptions) {
+  const std::vector<std::pair<app::flag_map, const char*>> cases = {
+      {cli({{"net_host", "0"}, {"net_connect", "a"}}), "--net_connect"},
+      {cli({{"net_host", "0"}, {"mode", "editor"}}), "game mode only"},
+      {cli({{"net_connect", "a"}, {"mode", "editor"}}), "game mode only"},
+      {cli({{"net_connect", "a"}, {"net_mode", "p2p"}}), "--net_mode"},
+      {cli({{"net_mode", "p2p"}}), "--net_mode"},
+      {cli({{"net_name", "Ann"}}), "--net_name"},
+      {cli({{"net_host", "0"}, {"net_mode", "mesh"}}), "client_server or p2p"},
+      {cli({{"net_host", "70000"}}), "--net_host"},
+      {cli({{"net_host", "abc"}}), "--net_host"},
+      {cli({{"net_connect", "a:b"}}), "--net_connect"},
+      {cli({{"net_connect", ":4000"}}), "missing the host"},
+      {cli({{"net_connect", "::1"}}), "brackets"},
+      {cli({{"net_connect", "[::1"}}), "unclosed"},
+  };
+  for (const auto& [flags, expected] : cases) {
+    auto [code, message] = parse_error(flags);
+    EXPECT_EQ(code, app::kExitBadOption) << expected;
+    EXPECT_NE(message.find(expected), std::string::npos) << message;
+  }
+}
+
+TEST(AppOptionsNetTest, BareNetHostGetsAValueBeforeGflagsSeesIt) {
+  using args = std::vector<std::string>;
+  EXPECT_EQ(app::expand_optional_flag_values({"genie", "--net_host"}), (args{"genie", "--net_host=0"}));
+  EXPECT_EQ(app::expand_optional_flag_values({"genie", "--net_host", "--mode=game"}),
+      (args{"genie", "--net_host=0", "--mode=game"}));
+  EXPECT_EQ(app::expand_optional_flag_values({"genie", "-net_host", "4000"}), (args{"genie", "-net_host", "4000"}));
+  EXPECT_EQ(app::expand_optional_flag_values({"genie", "--net_host=4000"}), (args{"genie", "--net_host=4000"}));
+  EXPECT_EQ(app::expand_optional_flag_values({"genie", "--", "--net_host"}), (args{"genie", "--", "--net_host"}));
 }
 
 // ── Precedence ───────────────────────────────────────────────────────────────

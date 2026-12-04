@@ -1119,23 +1119,29 @@ void register_network_manager() {
                const int32_t port = p.get_as<int32_t>("port"_key, mgr.settings().port);
                if (port < 0 || port > 65535)
                  throw std::runtime_error("\"port\" out of range");
+               if (const auto* name = p.findField<std::string>("name"_key))
+                 mgr.set_display_name(*name);
                mgr.host(static_cast<uint16_t>(port), mode, p.get_as<std::string>("address"_key, std::string{}));
                return dynamic{};
              },
           attr<DisplayName>("host"),
           attr<Description>("Host a network session on the active scene. Params: \"port\" (int, default "
-                            "net.port), \"mode\" (\"client_server\" or \"p2p\"), \"address\" (string).")});
+                            "net.port), \"mode\" (\"client_server\" or \"p2p\"), \"address\" (string), \"name\" (display "
+                            "name).")});
   proto->addMethod("connect"_rkey,
       method{[self_of](dynamic& self, const dynamic& p) -> dynamic {
                auto& mgr = self_of(self);
                const int32_t port = p.get_as<int32_t>("port"_key, mgr.settings().port);
                if (port < 0 || port > 65535)
                  throw std::runtime_error("\"port\" out of range");
+               if (const auto* name = p.findField<std::string>("name"_key))
+                 mgr.set_display_name(*name);
                mgr.connect(p.get_as<std::string>("address"_key, std::string{"127.0.0.1"}), static_cast<uint16_t>(port));
                return dynamic{};
              },
           attr<DisplayName>("connect"),
-          attr<Description>("Join a network session. Params: \"address\" (string), \"port\" (int).")});
+          attr<Description>("Join a network session. Params: \"address\" (string), \"port\" (int), \"name\" "
+                            "(display name).")});
   proto->addMethod("disconnect"_rkey,
       method{[self_of](dynamic& self, const dynamic&) -> dynamic {
                self_of(self).disconnect();
