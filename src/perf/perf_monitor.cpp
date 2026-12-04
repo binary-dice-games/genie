@@ -35,6 +35,7 @@ constexpr system_info kSystems[kSystemCount] = {
     {"navigation", "Navigation", group_id::other_simulation},
     {"video", "Video", group_id::other_simulation},
     {"loading", "Loading", group_id::other_simulation},
+    {"network", "Network", group_id::other_simulation},
     {"cull_sort", "Cull and sort", group_id::render},
     {"geometry_build", "Geometry build", group_id::render},
     {"geometry_pass", "Geometry pass", group_id::render},

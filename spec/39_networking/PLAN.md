@@ -62,6 +62,10 @@ ack bitfield update and query over sequence wrap-around.
 
 ## Step 4 — Replicator core
 
+**Status: done.** The manager logic is split between `network_manager.cpp`
+(objects, spawns, authority) and `net_session.cpp` (peers, handshake,
+routing); see DESIGN 17.
+
 **Goal:** state of scene-file networked objects converges from an authority
 to a receiver over a lossy link (DESIGN 6, 9.1, 9.2, 9.5).
 
@@ -80,6 +84,9 @@ unchanged field is not re-sent after it is acknowledged; a local write on
 the receiver is overwritten and warned once; budget limits are respected.
 
 ## Step 5 — Network session and join snapshot
+
+**Status: done.** The content hash covers every `.scene` file of the
+project, not only the active one (DESIGN 17).
 
 **Goal:** peers join, leave and late-join into the current state (DESIGN
 10.1, 10.4, 10.5).
@@ -100,6 +107,9 @@ stopping play mode disconnects.
 
 ## Step 6 — Spawn, destroy, reparent and ownership
 
+**Status: done.** Deviation: prefab instances are spawned as serialized
+subtrees too (DESIGN 17).
+
 **Goal:** runtime objects replicate (DESIGN 8.2, 9.3, 10.3).
 
 **Deliverables:** runtime net-id allocation `(peer, serial)`; spawn messages
@@ -118,6 +128,9 @@ spawns in parent-before-child order.
 
 ## Step 7 — Authority and physics
 
+**Status: done.** The `Network` performance row (spec 38) was added here,
+with the tick-loop hooks.
+
 **Goal:** remote bodies follow the replicated state (DESIGN 10.2).
 
 **Deliverables:** `network_manager::is_remote(object)`; `physics_manager`
@@ -131,6 +144,8 @@ fire on both apps; a forged state message for a field the sender is not
 authority for is dropped and counted.
 
 ## Step 8 — Clock sync and interpolation
+
+**Status: done.**
 
 **Goal:** remote motion is smooth (DESIGN 11).
 

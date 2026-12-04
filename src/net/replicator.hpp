@@ -62,6 +62,8 @@ struct tracked_object {
   std::vector<tracked_field> fields;
   uint64_t signature = 0;         ///< component/NetVar layout the field list was built for
   uint8_t epoch = 0;              ///< ownership epoch (DESIGN 10.3)
+  bool owner_authority = false;   ///< `net`'s authority as of the latest scan (valid once `net` is gone)
+  int32_t owner = 0;              ///< `net`'s owner as of the latest scan
   net_id spawn_root;              ///< runtime: the spawn message that created it; scene file: invalid
   bool runtime = false;
   bool seen = false;              ///< found by the latest scan
@@ -101,9 +103,9 @@ struct replicator_policy {
   uint8_t local_peer = 1;
   /// Peer allowed to change field @p f of @p o.
   std::function<uint8_t(const tracked_object& o, const tracked_field& f)> field_authority;
-  /// Whether this app sends @p o's state to @p peer (authority with a
-  /// direct link, or the host relaying).
-  std::function<bool(const tracked_object& o, uint8_t peer)> provides;
+  /// Whether this app sends field @p f of @p o to @p peer (its authority
+  /// with a direct link, or the host relaying).
+  std::function<bool(const tracked_object& o, const tracked_field& f, uint8_t peer)> provides;
 };
 
 /// @brief Result of `replicator::scan()`.
@@ -134,6 +136,7 @@ class replicator {
   void record_scene_file(const scene& sc);
   /// @brief Whether @p local_id came from the scene file.
   bool scene_file_object(uint32_t local_id) const { return scene_file_ids_.count(local_id) != 0; }
+  const std::unordered_set<uint32_t>& scene_file_ids() const { return scene_file_ids_; }
 
   /**
    * @brief Find every networked object of @p sc, tracking new ones and
@@ -173,9 +176,11 @@ class replicator {
   /**
    * @brief Build up to @p max_packets state packets for @p p, at most
    *        @p max_payload bytes each, oldest-pending objects first.
+   * @param ack_only_if_empty  With nothing pending, still build one empty
+   *        packet (it carries our acknowledgements).
    */
   std::vector<msg_state> build_packets(peer_replication& p, const replicator_policy& policy, uint32_t tick,
-      uint64_t host_time, size_t max_payload, int max_packets);
+      uint64_t host_time, size_t max_payload, int max_packets, bool ack_only_if_empty = false);
 
   /// @brief Acknowledge the packets an incoming (ack, ack_bits) names.
   void on_ack(peer_replication& p, uint16_t ack, uint32_t ack_bits);
@@ -185,7 +190,9 @@ class replicator {
    * @param accept      false drops the object's values (not authority, ...).
    * @param interpolate Receives `Interpolated` field values instead of a
    *                    direct write; returns true when it took the value.
-   * @return false when an object was unknown (the packet must not be acked).
+   * @return false when an object was unknown or carried a newer ownership
+   *         epoch than ours (the packet must not be acked: its values are
+   *         sent again once we caught up).
    */
   bool apply(const std::vector<net_object_values>& objects, uint64_t host_time,
       const std::function<bool(const tracked_object& o, const net_field_value& f)>& accept,
@@ -198,6 +205,7 @@ class replicator {
   void reset_sequences(tracked_object& o);
 
   replicator_counters& counters() { return counters_; }
+  const replicator_counters& counters() const { return counters_; }
 
   // ── Field access (shared with the manager and interpolator) ─────────────
 

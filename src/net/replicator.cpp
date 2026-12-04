@@ -117,6 +117,8 @@ tracked_object& replicator::track(object& obj, network_component& nc, const net_
   o.seen = true;
   nc.set_id(id);
   nc.set_owning_object(&obj);
+  o.owner_authority = nc.owner_authority();
+  o.owner = nc.owner();
   by_local_[o.local_id] = id;
   o.signature = layout_signature(obj);
   o.fields.clear();
@@ -202,6 +204,8 @@ scan_result replicator::scan(scene& sc, const replicator_policy& policy,
         o->obj = &obj;
         o->net = &nc;
         o->seen = true;
+        o->owner_authority = nc.owner_authority();
+        o->owner = nc.owner();
         nc.set_owning_object(&obj);
         const uint64_t sig = layout_signature(obj);
         if (sig != o->signature) {
@@ -342,12 +346,14 @@ void replicator::mark_ready(peer_replication& p, const tracked_object& o, const 
 size_t replicator::pending_fields(const peer_replication& p, const replicator_policy& policy) {
   size_t n = 0;
   for (const auto& [id, o] : objects_) {
-    if (!o.obj || !policy.provides(o, p.peer))
+    if (!o.obj)
       continue;
     auto it = p.objects.find(id);
     if (it == p.objects.end() || it->second.st != peer_replication::status::ready)
       continue;
     for (const auto& f : o.fields) {
+      if (!policy.provides(o, f, p.peer))
+        continue;
       auto a = it->second.acked.find(field_slot(f.ref.component, f.ref.field));
       const uint32_t acked = a == it->second.acked.end() ? 0 : a->second;
       if (!f.last.empty() && f.change_seq > acked)
@@ -358,7 +364,7 @@ size_t replicator::pending_fields(const peer_replication& p, const replicator_po
 }
 
 std::vector<msg_state> replicator::build_packets(peer_replication& p, const replicator_policy& policy, uint32_t tick,
-    uint64_t host_time, size_t max_payload, int max_packets) {
+    uint64_t host_time, size_t max_payload, int max_packets, bool ack_only_if_empty) {
   struct candidate {
     uint32_t since;
     net_id id;
@@ -367,7 +373,7 @@ std::vector<msg_state> replicator::build_packets(peer_replication& p, const repl
   };
   std::vector<candidate> cands;
   for (auto& [id, o] : objects_) {
-    if (!o.obj || !policy.provides(o, p.peer))
+    if (!o.obj)
       continue;
     auto it = p.objects.find(id);
     if (it == p.objects.end() || it->second.st != peer_replication::status::ready)
@@ -375,6 +381,8 @@ std::vector<msg_state> replicator::build_packets(peer_replication& p, const repl
     auto& entry = it->second;
     candidate c{0, id, &o, {}};
     for (const auto& f : o.fields) {
+      if (!policy.provides(o, f, p.peer))
+        continue;
       auto a = entry.acked.find(field_slot(f.ref.component, f.ref.field));
       const uint32_t acked = a == entry.acked.end() ? 0 : a->second;
       if (!f.last.empty() && f.change_seq > acked)
@@ -394,6 +402,8 @@ std::vector<msg_state> replicator::build_packets(peer_replication& p, const repl
   });
 
   std::vector<msg_state> packets;
+  if (cands.empty() && !ack_only_if_empty)
+    return packets;
   const size_t header = 24; // version, kind, seq, ack, bits, host time, count (upper bound)
   auto start = [&]() -> msg_state& {
     packets.emplace_back();
@@ -423,11 +433,13 @@ std::vector<msg_state> replicator::build_packets(peer_replication& p, const repl
       if (!decode_value(f->last, fv.value))
         continue;
       net_object_values one;
+      one.id = ov.id;
+      one.epoch = ov.epoch;
       one.fields.push_back(fv);
-      const size_t fsize = encoded_size(one) - base + 1;
+      const size_t fsize = encoded_size(one) - base + 1; // +1: the count varint may grow
       if (header + base + fsize > max_payload)
         continue; // a single value larger than a datagram: never sent unreliably
-      if (used + base + fsize + (ov.fields.empty() ? 0 : 0) > max_payload) {
+      if (used + (ov.fields.empty() ? base : 0) + fsize > max_payload) {
         if (!ov.fields.empty()) {
           cur->objects.push_back(ov);
           ov.fields.clear();
@@ -489,6 +501,9 @@ bool replicator::apply(const std::vector<net_object_values>& objects, uint64_t h
     if (snapshot) {
       o->epoch = ov.epoch;
     } else if (ov.epoch != o->epoch) {
+      // A newer epoch: the ownership change has not reached us yet.
+      if (static_cast<int8_t>(ov.epoch - o->epoch) > 0)
+        all_known = false;
       counters_.fields_dropped += ov.fields.size();
       continue;
     }
@@ -498,6 +513,14 @@ bool replicator::apply(const std::vector<net_object_values>& objects, uint64_t h
       for (auto& f : o->fields)
         if (field_slot(f.ref.component, f.ref.field) == slot)
           tf = &f;
+      if (!tf && layout_signature(*o->obj) != o->signature) {
+        // A component added this frame (component_added just applied).
+        o->signature = layout_signature(*o->obj);
+        refresh_fields(*o);
+        for (auto& f : o->fields)
+          if (field_slot(f.ref.component, f.ref.field) == slot)
+            tf = &f;
+      }
       if (!tf) {
         // A NetVar the local map does not have yet; other fields must exist.
         if (fv.component.id != kNetVarComponent || !net_map(*o->obj)) {
@@ -515,7 +538,9 @@ bool replicator::apply(const std::vector<net_object_values>& objects, uint64_t h
       }
       if (fv.change_seq < tf->change_seq || (!snapshot && fv.change_seq == tf->change_seq && !tf->last.empty()))
         continue; // older or duplicate
-      if (!tf->ref.interpolated && !tf->last.empty()) {
+      // An interpolated field shows a blend, not the last value: no check.
+      const bool interpolating = tf->ref.interpolated && o->net && o->net->interpolate();
+      if (!interpolating && !tf->last.empty()) {
         if (encode_current(*o->obj, tf->ref) != tf->last && !tf->warned) {
           tf->warned = true;
           ++counters_.local_write_warnings;
@@ -526,7 +551,7 @@ bool replicator::apply(const std::vector<net_object_values>& objects, uint64_t h
                                    " discarded: this app is not its authority");
         }
       }
-      if (!(tf->ref.interpolated && interpolate && interpolate(*o, *tf, fv.value, host_time)))
+      if (!(interpolating && interpolate && interpolate(*o, *tf, fv.value, host_time)))
         write_value(*o->obj, tf->ref, fv.value);
       net_writer w;
       w.field(fv.value);

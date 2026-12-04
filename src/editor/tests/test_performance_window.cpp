@@ -68,12 +68,12 @@ class PerformanceWindowTest : public test::GenieSessionTest {
     return it == ctx_->ui_objects.end() ? wish::ui_element_ptr{} : it->second;
   }
 
-  void fire(const std::string& path, key_t event_name, dynamic payload = dynamic{}) {
+  void fire(const std::string& path, bdg::bison::key_t event_name, dynamic payload = dynamic{}) {
     auto w = widget(path);
     auto h = ctx_->top_level_handlers.find(root_);
     if (!w || h == ctx_->top_level_handlers.end())
       return;
-    h->second->on_event((*w)["__wish_id"_key].as<key_t>(), event_name, std::move(payload));
+    h->second->on_event((*w)["__wish_id"_key].as<bdg::bison::key_t>(), event_name, std::move(payload));
   }
 
   template <typename T>
@@ -85,7 +85,7 @@ class PerformanceWindowTest : public test::GenieSessionTest {
 
   /// What the server pump does after new frames.
   void notify() {
-    ctx_->event_manager->send(genie::performance_window::kPerfEventChannel, key_t{0U}, nullptr);
+    ctx_->event_manager->send(genie::performance_window::kPerfEventChannel, bdg::bison::key_t{0U}, nullptr);
     ctx_->event_manager->dispatch({genie::performance_window::kPerfEventChannel});
   }
 

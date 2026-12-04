@@ -43,6 +43,17 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
 #endif
   coroutine_manager = coroutine_manager::instantiate();
   performance_manager = performance_manager::instantiate(capture);
+  net_services net;
+  net.scenes = scene_manager;
+  net.events = event_manager;
+  net.make_driver = make_net_driver;
+  net.content_hash = [dir = resource_dir] { return project_content_hash(dir); };
+  network_manager = network_manager::instantiate(std::move(net));
+  std::weak_ptr<genie::network_manager> weak_net = network_manager;
+  physics_manager->set_remote_query([weak_net](const object& obj) {
+    auto nm = weak_net.lock();
+    return nm && nm->is_remote(obj);
+  });
   prefab_manager = prefab_manager::instantiate(resource_dir, asset_manager, scene_manager, event_manager);
   script_services services;
   services.scenes = scene_manager;
@@ -167,6 +178,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(package_manager);
   if (klass == "__GeniePerformance"_key)
     return as_dynamic(performance_manager);
+  if (klass == "__GenieNetworkManager"_key)
+    return as_dynamic(network_manager);
   return dynamic_ptr{nullptr};
 }
 

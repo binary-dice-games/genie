@@ -2,4 +2,9 @@ genie_add_test(genie_net_tests
   test_network_component.cpp
   test_loopback_driver.cpp
   test_net_protocol.cpp
+  test_replication.cpp
+  test_net_session.cpp
+  test_net_spawn.cpp
+  test_net_authority.cpp
+  test_interpolation.cpp
 )

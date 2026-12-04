@@ -75,12 +75,12 @@ class AnimationWindowTest : public test::GenieSessionTest {
     return it == ctx_->ui_objects.end() ? bdg::wish::ui_element_ptr{} : it->second;
   }
 
-  void fire(const std::string& path, key_t event_name, dynamic payload = dynamic{}) {
+  void fire(const std::string& path, bdg::bison::key_t event_name, dynamic payload = dynamic{}) {
     auto widget = element(path);
     ASSERT_TRUE(widget) << path;
     auto handler = ctx_->top_level_handlers.find(root_);
     ASSERT_NE(handler, ctx_->top_level_handlers.end());
-    handler->second->on_event((*widget)["__wish_id"_key].as<key_t>(), event_name, std::move(payload));
+    handler->second->on_event((*widget)["__wish_id"_key].as<bdg::bison::key_t>(), event_name, std::move(payload));
   }
 
   template <typename T>

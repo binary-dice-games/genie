@@ -491,10 +491,18 @@ void scene_loader::complete(job& j) {
       j.request.loading_scene.empty() ? scenes_->active() : j.return_scene;
   if (previous == name || !scenes_->find(previous))
     previous = key_t{0U};
-  scenes_->publish_loaded(name, std::move(j.loaded), scenes_->packages() ? job_holder(j) : std::string{});
-  j.loaded = nullptr;
-  if (j.activate)
-    scenes_->set_active(name);
+  try {
+    scenes_->publish_loaded(name, std::move(j.loaded), scenes_->packages() ? job_holder(j) : std::string{});
+    j.loaded = nullptr;
+    if (j.activate)
+      scenes_->set_active(name);
+  } catch (const std::exception& e) {
+    // A switch guard refused it (a network session's non-host peer).
+    j.loaded = nullptr;
+    j.error = e.what();
+    end_unsuccessfully(j, scene_load_state::failed);
+    return;
+  }
   j.state.store(scene_load_state::done);
   report_progress(j);
 

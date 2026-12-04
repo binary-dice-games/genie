@@ -14,6 +14,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/net/network_manager.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scripting/coroutine_manager.hpp"
@@ -192,6 +193,12 @@ class context : public wish::context {
   capture_hooks capture;
   /// Performance statistics and capture (spec/38_performance_panel).
   performance_manager_ptr performance_manager;
+
+  /// Multiplayer sessions and replication (spec/39_networking).
+  network_manager_ptr network_manager;
+  /// Creates the network driver; set before attach_managers() to replace
+  /// the default (the UDP driver in GENIE_ENABLE_NET builds).
+  std::function<std::unique_ptr<net_driver>()> make_net_driver;
 
   /// Renders scene/prefab thumbnails for the asset panel on demand; created by
   /// the first `asset_window` that asks (spec/13_asset_toolchains/DESIGN.md

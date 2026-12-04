@@ -4,6 +4,7 @@
 #include "src/imgui/timeline_renderer.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/net/net_attributes.hpp"
+#include "src/net/network_manager.hpp"
 #include "src/scene/network_component.hpp"
 
 #include "src/animation/animation_manager.hpp"
@@ -140,6 +141,7 @@ void register_engine_classes() {
   register_prefab_manager();
   register_package_manager();
   register_performance_manager();
+  register_network_manager();
 
   register_event_manager();
   register_input_binding();

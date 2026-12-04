@@ -26,7 +26,7 @@ class AnimatableTest : public ::testing::Test {
     genie::register_engine_classes();
   }
 
-  static dynamic_ptr component(key_t klass) {
+  static dynamic_ptr component(bdg::bison::key_t klass) {
     return dynamic::create_instance("genie"_key, klass);
   }
 
@@ -40,7 +40,7 @@ class AnimatableTest : public ::testing::Test {
     return obj;
   }
 
-  static bool has(const dynamic& target, key_t key) {
+  static bool has(const dynamic& target, bdg::bison::key_t key) {
     return genie::find_animatable_field(target, key).has_value();
   }
 };

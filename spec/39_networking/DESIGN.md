@@ -698,3 +698,26 @@ docs/networking.md          user guide + wire format
   read-only replicated "current clip/time" fields written by those managers.
 - **PocketPy decorator support** for `@genie.rpc` must be verified (plain
   function attributes); fallback: a class-level `rpc = ("try_open",)` tuple.
+
+## 17. Implementation notes (deviations)
+
+- **Spawns always carry the serialized subtree**, prefab instances included
+  (8.2). A receiver then needs no prefab lookup, and an instance whose
+  fields were changed before its first send arrives as it is.
+- **Content hash** (10.1): an FNV-1a hash of the relative path and bytes of
+  every `.scene` file in the project (read through the vfs, so packaged
+  games hash their mounted scenes). Hashing every scene, not only the active
+  one, lets a host change scenes without a second check. 0 means "no
+  scenes", which matches only another 0.
+- **Code split** (13.4): `network_manager.cpp` holds objects, spawns,
+  ownership and display; `net_session.cpp` holds peers, the handshake, join
+  snapshots, routing, links, pings and timeouts. Both implement the one
+  `network_manager` class.
+- **Authority cache**: each tracked object caches its `owner_authority` and
+  `owner`, refreshed on scan, track and ownership changes, because the
+  object (and its `NetworkComponent`) may already be gone when a destroy is
+  routed.
+- **Scene switch guard**: `scene_manager::set_switch_guard()` refuses a
+  scene load or switch on a non-host peer (10.4); the loader reports the
+  refusal as a failed load.
+

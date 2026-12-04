@@ -171,6 +171,16 @@ class scene_manager : public bison::dynamic {
   }
 
   /**
+   * @brief Hook asked before the active scene is replaced: by `load()` or
+   *        `publish_loaded()` under the active scene's name, or by
+   *        `set_active()` naming another scene. Throws to refuse (a network
+   *        session's non-host peer, spec/39_networking section 10.4).
+   */
+  void set_switch_guard(std::function<void(bison::key_t name)> fn) {
+    switch_guard_ = std::move(fn);
+  }
+
+  /**
    * @brief Register a scene assembled elsewhere (the asynchronous loader),
    *        running the same on_loaded hook load() runs.
    * @param packages_from  Package holder whose references the scene takes
@@ -207,6 +217,7 @@ class scene_manager : public bison::dynamic {
   std::filesystem::path resource_dir_;
   std::function<void(scene&)> on_loaded_;
   std::function<void(bison::key_t)> on_claimed_;
+  std::function<void(bison::key_t)> switch_guard_;
 
   mutable bison::synchronized<std::unordered_map<bison::key_t, scene_ptr, bison::key_t, bison::key_t>> scenes_;
 };

@@ -40,7 +40,7 @@ genie::animation_data sample_data() {
   data.set_key("run", {}, "", "visible", anim_type::Bool, key_at(5, false, genie::anim_interp::Step));
   data.set_key("run", {}, "MaterialComponent", "material_name", anim_type::String,
       key_at(0, std::string{"materials/a.mat"}));
-  data.set_key("run", {}, "MeshComponent", "pivot_source", anim_type::Key, key_at(0, key_t{"Image"}));
+  data.set_key("run", {}, "MeshComponent", "pivot_source", anim_type::Key, key_at(0, bdg::bison::key_t{"Image"}));
   data.add_clip("jump");
   return data;
 }

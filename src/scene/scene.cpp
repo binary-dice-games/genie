@@ -174,6 +174,7 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
   });
   loaded->reindex_objects();
   clamp_sketch_limits(*loaded);
+  loaded->set_source_path(path);
 
   return loaded;
 }
