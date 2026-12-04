@@ -2,6 +2,8 @@
 // Tests for the MCP server: protocol, tools, undo grouping and the JSON bridge
 // (spec/22_mcp_server/DESIGN.md). No socket: the service is driven through
 // mcp_service::handle(), the same entry point the HTTP transport calls.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/editor/editor_manager.hpp"
@@ -315,9 +317,9 @@ namespace {
 
 void write_mcp_tileset(genie::context& gs) {
   std::filesystem::create_directories(gs.resource_dir / "tilesets");
-  std::ofstream(gs.resource_dir / "tilesets/m.tileset") << R"({"atlas": "textures/m.atlas",
+  bdg::genie::test::write_baked_tileset(gs.resource_dir / "tilesets/m.tileset", R"({"atlas": "textures/m.atlas",
     "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"}],
-    "tiles": [{"id": 1, "image": "g", "group": 1}, {"id": 2, "image": "w", "group": 2}]})";
+    "tiles": [{"id": 1, "image": "g", "group": 1}, {"id": 2, "image": "w", "group": 2}]})");
 }
 
 } // namespace

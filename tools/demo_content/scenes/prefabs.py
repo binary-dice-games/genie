@@ -18,7 +18,7 @@ def build(b: gs.SceneBuilder) -> None:
 
     def make(obj, path):
         b.call(prefabs, "create_from_object", object=obj, prefab=path, overwrite=True)
-        b.save_copy(path)
+        b.save_prefab(path)
 
     slime = b.anim("SlimeTemplate", "enemies", "slime", "move", -1000, -1000, frame_rate=8)
     make(slime, "prefabs/slime.prefab")

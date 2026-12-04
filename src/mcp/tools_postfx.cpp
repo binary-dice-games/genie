@@ -87,7 +87,7 @@ void register_postfx_tools(tool_registry& reg) {
   list.name = "list_post_effects";
   list.description =
       "Post-processing effects a camera can stack: the project's "
-      "baked .postfx.json effects, with category, stage (Scene: before tone mapping, Final: after) and description.";
+      "baked .postfx effects, with category, stage (Scene: before tone mapping, Final: after) and description.";
   list.input_schema = {{"type", "object"}, {"properties", json::object()}};
   list.kind = tool_kind::query;
   list.fn = list_effects;
@@ -99,7 +99,7 @@ void register_postfx_tools(tool_registry& reg) {
       "Full declaration of one effect (a path from list_post_effects): its parameters (name, size, default, range, "
       "kind, enum options), textures, passes and frame inputs. A preset shows its base with the preset's defaults.";
   describe.input_schema = {{"type", "object"},
-      {"properties", {{"path", {{"type", "string"}, {"description", "Effect path, e.g. postfx/crt.postfx.json"}}}}},
+      {"properties", {{"path", {{"type", "string"}, {"description", "Effect path, e.g. postfx/crt.postfx"}}}}},
       {"required", json::array({"path"})}};
   describe.kind = tool_kind::query;
   describe.fn = describe_effect;

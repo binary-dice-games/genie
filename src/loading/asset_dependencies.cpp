@@ -156,6 +156,7 @@ key_t asset_class_for_path(const std::string& path) {
   static const std::pair<const char*, const char*> kClasses[] = {
       {".atlas", "AtlasAsset"},
       {".mat", "MaterialAsset"},
+      {".shader", "ShaderAsset"},
       {".tileset", "TilesetAsset"},
       {".prefab", "PrefabAsset"},
       {".py", "ScriptAsset"},

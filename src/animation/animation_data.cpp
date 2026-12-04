@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file animation_data.cpp
 #include "src/animation/animation_data.hpp"
+#include "src/baked/baked_tree.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -19,8 +20,6 @@ namespace {
 
 constexpr std::array<const char*, 6> kTypeNames{"float", "int", "vector", "bool", "string", "key"};
 constexpr std::array<const char*, 6> kInterpNames{"Step", "Linear", "EaseIn", "EaseOut", "EaseInOut", "Bezier"};
-constexpr char kMagic[4] = {'G', 'A', 'N', 'M'};
-constexpr size_t kHeaderBytes = 12; // magic, version, payload size
 
 [[noreturn]] void fail(const std::string& what) {
   throw std::runtime_error("animation: " + what);
@@ -685,45 +684,19 @@ animation_data animation_from_dynamic(const dynamic& root) {
 
 // ── Binary ───────────────────────────────────────────────────────────────────
 
+namespace {
+
+constexpr baked::format kAnimFormat{{'G', 'A', 'N', 'M'}, kAnimationFormatVersion, "animation"};
+
+} // namespace
+
 std::vector<uint8_t> animation_to_binary(const animation_data& data) {
-  buffer_serializer serializer;
-  animation_to_dynamic(data)->serialize(serializer);
-  const auto& payload = serializer.buffer();
-  std::vector<uint8_t> out(kHeaderBytes);
-  std::memcpy(out.data(), kMagic, 4);
-  auto put = [&](size_t at, uint32_t v) {
-    for (int i = 0; i < 4; ++i)
-      out[at + static_cast<size_t>(i)] = static_cast<uint8_t>(v >> (8 * i));
-  };
-  put(4, kAnimationFormatVersion);
-  put(8, static_cast<uint32_t>(payload.size()));
-  out.insert(out.end(), payload.begin(), payload.end());
-  return out;
+  return baked::write(kAnimFormat, *animation_to_dynamic(data));
 }
 
 animation_data animation_from_binary(const uint8_t* bytes, size_t size) {
-  if (size < kHeaderBytes || std::memcmp(bytes, kMagic, 4) != 0)
-    fail("not a baked animation");
-  auto get = [&](size_t at) {
-    uint32_t v = 0;
-    for (int i = 0; i < 4; ++i)
-      v |= static_cast<uint32_t>(bytes[at + static_cast<size_t>(i)]) << (8 * i);
-    return v;
-  };
-  if (get(4) != kAnimationFormatVersion)
-    fail("unsupported version (rebuild the assets)");
-  if (get(8) != size - kHeaderBytes)
-    fail("truncated file");
   register_animation_data_classes();
-  try {
-    buffer_deserializer deserializer{bytes + kHeaderBytes, size - kHeaderBytes};
-    const dynamic root = dynamic::deserialize(deserializer);
-    return animation_from_dynamic(root);
-  } catch (const std::runtime_error&) {
-    throw;
-  } catch (const std::exception& e) {
-    fail(e.what());
-  }
+  return baked::decode(kAnimFormat, bytes, size, [](const dynamic& root) { return animation_from_dynamic(root); });
 }
 
 void register_animation_data_classes() {

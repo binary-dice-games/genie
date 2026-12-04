@@ -6,6 +6,6 @@
     1.0,
     1.0
   ],
-  "shader_name": "shaders/demo_tint.shader.json",
+  "shader_name": "shaders/demo_tint.shader",
   "emissive": 0.0
 }

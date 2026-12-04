@@ -8,6 +8,8 @@
 // except for the one end-to-end load_action_maps() test at the bottom;
 // config parsing/validation itself is covered separately by
 // test_input_config.cpp.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/events/event_manager.hpp"
@@ -341,11 +343,11 @@ TEST_F(InputManagerTest, LoadActionMapsFromRealJsonFileEndToEnd) {
     ]
   })";
   std::filesystem::create_directories(resource_dir);
-  std::ofstream out(resource_dir / "player_actions.json");
-  out << json;
+  std::ofstream out(resource_dir / "player_actions.inputmap", std::ios::binary);
+  out << bdg::genie::test::baked_input_map(json);
   out.close();
 
-  auto names = input->load_action_maps("player_actions.json");
+  auto names = input->load_action_maps("player_actions.inputmap");
   ASSERT_EQ(names.size(), 1u);
   EXPECT_EQ(names[0], "Player");
 
@@ -359,7 +361,23 @@ TEST_F(InputManagerTest, LoadActionMapsFromRealJsonFileEndToEnd) {
 }
 
 TEST_F(InputManagerTest, LoadActionMapsWithEscapingPathThrows) {
-  EXPECT_THROW(input->load_action_maps("../outside.json"), std::runtime_error);
+  EXPECT_THROW(input->load_action_maps("../outside.inputmap"), std::runtime_error);
+}
+
+TEST_F(InputManagerTest, LoadActionMapsRejectsSourceJsonAndStaleFiles) {
+  std::filesystem::create_directories(resource_dir);
+  const std::string json = R"({"action_maps": [{"name": "M", "actions": []}]})";
+  std::ofstream(resource_dir / "raw.json") << json;
+  EXPECT_THROW(input->load_action_maps("raw.json"), std::runtime_error);
+  auto stale = bdg::genie::test::baked_input_map(json);
+  stale[4] = 42; // version
+  std::ofstream(resource_dir / "stale.inputmap", std::ios::binary) << stale;
+  try {
+    input->load_action_maps("stale.inputmap");
+    FAIL() << "accepted a stale input map";
+  } catch (const std::runtime_error& e) {
+    EXPECT_NE(std::string{e.what()}.find("rebuild the assets"), std::string::npos);
+  }
 }
 
 // ── generic bison-dispatch smoke test ──────────────────────────────────────

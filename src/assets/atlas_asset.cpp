@@ -1,6 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 /// @file atlas_asset.cpp
 #include "src/assets/atlas_asset.hpp"
+#include "src/baked/baked_atlas.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 
@@ -57,103 +59,54 @@ std::string atlas_page_relative_path(
 }
 
 bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
-  auto data = vfs::read_all(resolved_path);
-  if (!data || data->empty())
+  auto bytes = vfs::read_all(resolved_path);
+  if (!bytes || bytes->empty())
     return false;
-  std::string text = std::move(*data);
-
-  dynamic_ptr manifest;
+  baked::atlas_data manifest;
   try {
-    manifest = extensions::from_json(text);
-  } catch (const std::exception&) {
+    manifest = baked::decode_atlas(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size());
+  } catch (const std::exception& e) {
+    log_error(kLogAssets, resolved_path.string() + ": " + e.what());
     return false;
   }
-  if (!manifest)
-    return false;
+  return apply(manifest);
+}
 
-  int32_t page_size = manifest->get_as<int32_t>("page_size"_key, 0);
-  if (page_size <= 0)
-    return false;
-
-  auto* channels_field = manifest->findField<dynamic_ptr>("channels"_key);
-  if (!channels_field || !*channels_field)
-    return false;
-  const dynamic_ptr& channels = *channels_field;
-  int32_t albedo_pages = channels->get_as<int32_t>(channel_field_key(atlas_channel::Albedo), 0);
-  int32_t normal_pages = channels->get_as<int32_t>(channel_field_key(atlas_channel::Normal), 0);
-  if (albedo_pages <= 0)
+bool atlas_asset::apply(const baked::atlas_data& manifest) {
+  const int32_t page_size = manifest.page_size;
+  if (page_size <= 0 || manifest.albedo_pages <= 0)
     return false; // Every atlas has at least an albedo page set.
 
-  auto* images_field = manifest->findField<dynamic_ptr>("images"_key);
-  if (!images_field || !*images_field)
-    return false;
-  const dynamic_ptr& images_array = *images_field;
-
   std::unordered_map<std::string, atlas_image_entry> images;
-  for (size_t i = 0; i < images_array->size(); ++i) {
-    field& entry_field = (*images_array)[i];
-    if (!entry_field.is<dynamic_ptr>())
+  const float inv = 1.0f / static_cast<float>(page_size);
+  for (const auto& entry : manifest.images) {
+    if (entry.name.empty() || entry.page < 0 || entry.w <= 0 || entry.h <= 0)
       continue;
-    dynamic_ptr entry = entry_field.as<dynamic_ptr>();
-    if (!entry)
-      continue;
-
-    std::string name = entry->get_as<std::string>("name"_key, "");
-    if (name.empty())
-      continue;
-    int32_t page = entry->get_as<int32_t>("page"_key, -1);
-    int32_t x = entry->get_as<int32_t>("x"_key, 0);
-    int32_t y = entry->get_as<int32_t>("y"_key, 0);
-    int32_t w = entry->get_as<int32_t>("w"_key, 0);
-    int32_t h = entry->get_as<int32_t>("h"_key, 0);
-    if (page < 0 || w <= 0 || h <= 0)
-      continue;
-
     atlas_image_entry image;
-    image.page = page;
-    float inv = 1.0f / static_cast<float>(page_size);
+    image.page = entry.page;
     image.uv = rect{
-        {static_cast<float>(x) * inv, static_cast<float>(y) * inv},
-        {static_cast<float>(x + w) * inv, static_cast<float>(y + h) * inv}};
-    image.anim = entry->get_as<std::string>("anim"_key, "");
-    image.frame = entry->get_as<int32_t>("frame"_key, -1);
-    // "pivot" (spec/27_sprite_sorting/DESIGN.md section 3.4): only written
-    // for non-centre pivots; absent or malformed reads as the centre.
-    if (const field* pivot = entry->findField("pivot"_key)) {
-      std::vector<float> v;
-      if (pivot->is<std::vector<float>>())
-        v = pivot->as<std::vector<float>>();
-      else if (pivot->is<std::vector<int32_t>>())
-        for (int32_t c : pivot->as<std::vector<int32_t>>())
-          v.push_back(static_cast<float>(c));
-      if (v.size() == 2 && std::isfinite(v[0]) && std::isfinite(v[1]))
-        image.pivot = {v[0], v[1]};
-    }
-    // "slice" (spec/30_tilemaps/DESIGN.md section 3.5); malformed entries
-    // are ignored, leaving an ordinary image.
-    if (const dynamic_ptr* slice = entry->findField<dynamic_ptr>("slice"_key); slice && *slice) {
-      atlas_slice sl;
-      sl.source = (*slice)->get_as<std::string>("source"_key, "");
-      sl.col = (*slice)->get_as<int32_t>("col"_key, -1);
-      sl.row = (*slice)->get_as<int32_t>("row"_key, -1);
-      sl.cols = (*slice)->get_as<int32_t>("cols"_key, 0);
-      sl.rows = (*slice)->get_as<int32_t>("rows"_key, 0);
-      if (!sl.source.empty() && sl.col >= 0 && sl.row >= 0 && sl.col < sl.cols && sl.row < sl.rows)
-        image.slice = sl;
-    }
-    images[name] = image;
+        {static_cast<float>(entry.x) * inv, static_cast<float>(entry.y) * inv},
+        {static_cast<float>(entry.x + entry.w) * inv, static_cast<float>(entry.y + entry.h) * inv}};
+    image.anim = entry.anim;
+    image.frame = entry.frame;
+    // Pivot (spec/27_sprite_sorting/DESIGN.md section 3.4): a non-finite
+    // value reads as the centre.
+    if (std::isfinite(entry.pivot_x) && std::isfinite(entry.pivot_y))
+      image.pivot = {entry.pivot_x, entry.pivot_y};
+    // Slice (spec/30_tilemaps/DESIGN.md section 3.5); a malformed one is
+    // ignored, leaving an ordinary image.
+    if (const auto& sl = entry.slice;
+        sl && !sl->source.empty() && sl->col >= 0 && sl->row >= 0 && sl->col < sl->cols && sl->row < sl->rows)
+      image.slice = atlas_slice{sl->source, sl->col, sl->row, sl->cols, sl->rows};
+    images[entry.name] = image;
   }
   if (images.empty())
     return false;
 
-  // "filter" (spec/13_asset_toolchains/DESIGN.md): absent in manifests baked
-  // before it existed, which keeps their linear sampling.
-  std::string filter = manifest->get_as<std::string>("filter"_key, std::string{"linear"});
-  filter_ = filter == "nearest" ? texture_filter::Nearest : texture_filter::Linear;
-
+  filter_ = manifest.filter == "nearest" ? texture_filter::Nearest : texture_filter::Linear;
   page_size_ = page_size;
-  albedo_pages_ = albedo_pages;
-  normal_pages_ = normal_pages;
+  albedo_pages_ = manifest.albedo_pages;
+  normal_pages_ = manifest.normal_pages;
   images_ = std::move(images);
   animation_frames_cache_.clear();
   return true;

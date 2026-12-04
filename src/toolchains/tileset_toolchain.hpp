@@ -27,7 +27,7 @@ namespace bdg::genie::toolchains {
 int32_t tileset_tile_id(const std::string& key);
 
 /**
- * @brief Bakes `<output_name>.tileset`.
+ * @brief Bakes the binary `<output_name>.tileset` (spec/40_binary_baked_assets).
  *
  * Sources: `"images"`, the atlas's image directory, and `"atlas"`, the
  * atlas's `.meta` (read for its `"slices"`). The `.meta` declares the grid,
@@ -39,6 +39,10 @@ class tileset_toolchain : public toolchain {
  public:
   std::string name() const override {
     return "tileset";
+  }
+
+  uint32_t output_version() const override {
+    return 1;
   }
 
   bool process(const toolchain_input& input, std::vector<std::filesystem::path>& outputs,

@@ -174,10 +174,10 @@ class shader_asset : public asset {
   }
 
   /**
-   * @brief Parse the JSON manifest at @p resolved_path (see this file's
-   *        doc comment for the field/path meanings) and load its
-   *        referenced shader byte/text content plus the `"params"`/
-   *        `"textures"` descriptor arrays.
+   * @brief Decode the binary baked `.shader` manifest at @p resolved_path
+   *        (`src/baked/baked_shader.hpp`, written by the `shader` toolchain)
+   *        and load its referenced SPIR-V plus the `"params"`/`"textures"`
+   *        descriptor arrays.
    *
    * Each `*_path` in the manifest is resolved relative to @p
    * resolved_path's own containing directory (this asset kind has no
@@ -186,8 +186,8 @@ class shader_asset : public asset {
    * sub-path containing `".."` or an absolute root is rejected rather than
    * silently escaping that directory.
    *
-   * @return `true` if the manifest parsed and at least one backend's
-   *         shader stage pair (SPIR-V or ES300) loaded successfully.
+   * @return `true` if the manifest decoded and its SPIR-V loaded; `false`
+   *         (logged) for a stale or corrupt manifest.
    */
   bool load_contents(const std::filesystem::path& resolved_path) override;
 

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "src/assets/asset.hpp"
+#include "src/baked/baked_atlas.hpp"
 #include "src/math/rect.hpp"
 #include "src/render/deferred_renderer.hpp"
 
@@ -92,9 +93,9 @@ std::string atlas_page_relative_path(const std::string& atlas_relative_path, atl
 
 /**
  * @brief A parsed `.atlas` manifest: page size, which channels are present,
- *        and each logical image's page/UV-rect -- see
- *        `texture_atlas_toolchain.hpp`'s doc comment for the exact JSON
- *        shape this parses.
+ *        and each logical image's page/UV-rect. The file is a binary baked
+ *        manifest (`src/baked/baked_atlas.hpp`) written by
+ *        `texture_atlas_toolchain`.
  *
  * Like `shader_asset`, `load_contents()` only parses/indexes the manifest
  * text -- it never touches page pixel data or GPU state, and runs on
@@ -117,7 +118,14 @@ class atlas_asset : public asset {
     return result;
   }
 
+  /// @brief Load a binary baked `.atlas`. @return false (logged) for a
+  ///        missing, stale or corrupt file, or one with no usable image.
   bool load_contents(const std::filesystem::path& resolved_path) override;
+
+  /// @brief Index @p manifest (as load_contents() does after decoding).
+  ///        Caller holds `write_lock()`. @return false with no albedo page
+  ///        or no usable image.
+  bool apply(const baked::atlas_data& manifest);
 
   /// @return The page/UV entry for logical image @p name, or `std::nullopt`
   ///         if this atlas has no image with that name.

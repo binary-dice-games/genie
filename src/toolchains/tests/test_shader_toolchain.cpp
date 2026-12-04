@@ -1,6 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/baked/baked_file.hpp"
+#include "src/baked/baked_shader.hpp"
 #include "src/toolchains/asset_meta.hpp"
 #include "src/toolchains/shader_toolchain.hpp"
 #include "src/toolchains/tests/test_support.hpp"
@@ -95,31 +97,58 @@ TEST_F(ShaderToolchainTest, CompilesValidFragmentShaderAndWritesManifest) {
 
   EXPECT_TRUE(std::filesystem::exists(output_dir / "out.frag.spv"));
   EXPECT_GT(std::filesystem::file_size(output_dir / "out.frag.spv"), 0u);
-  EXPECT_TRUE(std::filesystem::exists(output_dir / "out.shader.json"));
+  EXPECT_TRUE(std::filesystem::exists(output_dir / "out.shader"));
   EXPECT_GE(outputs.size(), 2u);
 
-  // Round-trip the manifest back through the same JSON parsing shader_asset
-  // itself uses, to prove real compatibility, not just superficial text
-  // content.
-  std::ifstream manifest_file(output_dir / "out.shader.json");
-  std::string manifest_text(
-      (std::istreambuf_iterator<char>(manifest_file)),
-      std::istreambuf_iterator<char>());
-  auto manifest = extensions::from_json(manifest_text);
-  ASSERT_NE(manifest, nullptr);
-  EXPECT_EQ(
-      manifest->get_as<std::string>("fragment_spv"_key, ""), "out.frag.spv");
-  EXPECT_EQ(manifest->findField("fragment_es300"_key), nullptr);
+  // Decode the binary manifest the way shader_asset does.
+  const auto bytes = bdg::genie::baked::read_file(output_dir / "out.shader");
+  const auto manifest = bdg::genie::baked::decode_shader(bytes.data(), bytes.size());
+  EXPECT_EQ(manifest.fragment_spv, "out.frag.spv");
+  ASSERT_EQ(manifest.params.size(), 1u);
+  EXPECT_EQ(manifest.params[0].name, "rim_power");
+  EXPECT_EQ(manifest.params[0].component_count, 1);
+  EXPECT_EQ(manifest.params[0].default_value, std::vector<float>{0.6f});
+  EXPECT_EQ(manifest.params[0].usage, "Custom");
+  EXPECT_TRUE(manifest.textures.empty());
+}
 
-  auto* params = manifest->findField<dynamic_ptr>("params"_key);
-  ASSERT_NE(params, nullptr);
-  ASSERT_EQ((*params)->size(), 1u);
-  field& first_param_field = (**params)[0];
-  ASSERT_TRUE(first_param_field.is<dynamic_ptr>());
-  auto first_param = first_param_field.as<dynamic_ptr>();
-  EXPECT_EQ(first_param->get_as<std::string>("name"_key, ""), "rim_power");
-  EXPECT_EQ(first_param->get_as<int32_t>("component_count"_key, 0), 1);
-  EXPECT_EQ(first_param->get_as<std::string>("usage"_key, ""), "Custom");
+TEST(ShaderManifest, ParamsAndTexturesKeepNamesOrderAndDefaults) {
+  auto meta = extensions::from_json(R"({
+    "shader_params": [{"name": "b", "component_count": 2, "default_value": [1, 2]},
+                      {"name": "a", "component_count": 1, "default_value": [0.5], "usage": "Time"}],
+    "shader_textures": [{"name": "noise"}, {"name": "mask"}]})");
+  const auto data = toolchains::shader_manifest_from_meta(meta, "x.frag.spv");
+  const auto bytes = bdg::genie::baked::encode_shader(data);
+  const auto back = bdg::genie::baked::decode_shader(bytes.data(), bytes.size());
+  EXPECT_EQ(back, data);
+  ASSERT_EQ(back.params.size(), 2u);
+  EXPECT_EQ(back.params[0].name, "b");
+  EXPECT_EQ(back.params[0].default_value, (std::vector<float>{1.0f, 2.0f}));
+  EXPECT_EQ(back.params[1].usage, "Time");
+  EXPECT_EQ(back.textures, (std::vector<std::string>{"noise", "mask"}));
+}
+
+TEST(ShaderManifest, InvalidDeclarationsAreRejected) {
+  auto bad = [](const char* json) {
+    try {
+      toolchains::shader_manifest_from_meta(extensions::from_json(json), "x.spv");
+    } catch (const std::runtime_error&) {
+      return true;
+    }
+    return false;
+  };
+  EXPECT_TRUE(bad(R"({"shader_params": [{"name": "a", "component_count": 5}]})"));
+  EXPECT_TRUE(bad(R"({"shader_params": [{"name": "a", "usage": "Sometimes"}]})"));
+  EXPECT_TRUE(bad(R"({"shader_params": [{"name": "a"}, {"name": "a"}]})"));
+  EXPECT_TRUE(bad(R"({"shader_params": [{"name": "a", "component_count": 2, "default_value": [1]}]})"));
+  EXPECT_FALSE(bad(R"({"shader_params": [{"name": "a"}]})"));
+}
+
+TEST(ShaderManifest, StaleOrTruncatedManifestsAreRejected) {
+  auto bytes = bdg::genie::baked::encode_shader({"x.spv", {}, {}});
+  EXPECT_THROW(bdg::genie::baked::decode_shader(bytes.data(), bytes.size() - 1), bdg::genie::baked::baked_error);
+  bytes[4] = 7;
+  EXPECT_THROW(bdg::genie::baked::decode_shader(bytes.data(), bytes.size()), bdg::genie::baked::baked_error);
 }
 
 TEST_F(ShaderToolchainTest, IgnoresLegacyEs300Role) {

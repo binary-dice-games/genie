@@ -3,6 +3,8 @@
 // Post-processing data model and planner tests (spec/34_post_processing
 // steps 2-4): post_effect_asset manifest loading and presets, the camera's
 // effect slots, and plan_post_chain(). No GPU needed.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/post_effect_asset.hpp"
@@ -244,10 +246,10 @@ struct PostEffectAssetTest : public ::testing::Test {
   void TearDown() override { std::filesystem::remove_all(dir); }
 
   std::shared_ptr<genie::post_effect_asset> load(const std::string& manifest, bool* ok) {
-    std::ofstream(dir / "fx.postfx.json", std::ios::binary) << manifest;
+    std::ofstream(dir / "fx.postfx", std::ios::binary) << bdg::genie::test::baked_postfx(manifest);
     auto fx = dynamic::instantiate<genie::post_effect_asset>("genie"_key, "PostEffectAsset"_key);
     auto lk = fx->write_lock();
-    *ok = fx->load_contents(dir / "fx.postfx.json");
+    *ok = fx->load_contents(dir / "fx.postfx");
     return fx;
   }
 };
@@ -316,16 +318,35 @@ TEST_F(PostEffectAssetTest, RejectsStaleOrInvalidManifests) {
   EXPECT_TRUE(rejects("\"stage\": \"Scene\"", "\"stage\": \"Mid\""));
 }
 
+TEST_F(PostEffectAssetTest, RejectsFilesThatAreNotCurrentBakedManifests) {
+  auto loads = [&](const std::string& bytes) {
+    std::ofstream(dir / "fx.postfx", std::ios::binary | std::ios::trunc) << bytes;
+    auto fx = dynamic::instantiate<genie::post_effect_asset>("genie"_key, "PostEffectAsset"_key);
+    auto lk = fx->write_lock();
+    return fx->load_contents(dir / "fx.postfx");
+  };
+  const std::string baked = bdg::genie::test::baked_postfx(kManifest);
+  EXPECT_TRUE(loads(baked));
+  EXPECT_FALSE(loads(kManifest));                        // the old JSON manifest
+  EXPECT_FALSE(loads(baked.substr(0, baked.size() - 4))); // truncated
+  std::string stale = baked;
+  stale[4] = static_cast<char>(stale[4] + 1); // container version
+  EXPECT_FALSE(loads(stale));
+  std::string foreign = baked;
+  foreign[1] = 'X'; // magic
+  EXPECT_FALSE(loads(foreign));
+}
+
 TEST_F(PostEffectAssetTest, LoadsAPreset) {
   bool ok = false;
-  auto fx = load(R"({"prelude_version": 1, "base": "postfx/crt.postfx.json", "display_name": "Amber",
+  auto fx = load(R"({"prelude_version": 1, "base": "postfx/crt.postfx", "display_name": "Amber",
       "param_values": {"strength": [1.5]}, "texture_values": {"lut": "textures/amber.png"}})",
       &ok);
   ASSERT_TRUE(ok);
   EXPECT_TRUE(fx->is_preset());
-  EXPECT_EQ(fx->base_path(), "postfx/crt.postfx.json");
+  EXPECT_EQ(fx->base_path(), "postfx/crt.postfx");
   EXPECT_FALSE(fx->definition());
-  EXPECT_EQ((*fx)["base"_key].as<std::string>(), "postfx/crt.postfx.json");
+  EXPECT_EQ((*fx)["base"_key].as<std::string>(), "postfx/crt.postfx");
 }
 
 // ── camera_component slots ──────────────────────────────────────────────────

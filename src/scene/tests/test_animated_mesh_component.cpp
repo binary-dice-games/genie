@@ -4,6 +4,8 @@
 // MaterialAtlasResolutionTest fixture shape -- a real wish::context (sandboxed
 // resource_dir) + asset_manager, so resolved_atlas() exercises its real
 // asset_manager::load() path.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
@@ -53,7 +55,7 @@ struct AnimatedMeshComponentTest : public ::testing::Test {
     auto full = resource_dir / rel_path;
     std::filesystem::create_directories(full.parent_path());
     std::ofstream out(full, std::ios::trunc);
-    out << contents;
+    out << bdg::genie::test::baked_atlas(contents);
   }
 
   genie::atlas_asset* wait_for_loaded_atlas(genie::animated_mesh_component& comp) {

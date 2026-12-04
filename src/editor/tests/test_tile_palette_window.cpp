@@ -1,5 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/editor/editor_manager.hpp"
@@ -47,7 +49,7 @@ class TilePaletteWindowTest : public test::GenieSessionTest {
     with_context([&](genie::context&) {
       auto dir = ctx_->resource_dir;
       std::filesystem::create_directories(dir / "tilesets");
-      std::ofstream(dir / "tilesets/t.tileset") << R"({"atlas": "textures/t.atlas",
+      bdg::genie::test::write_baked_tileset(dir / "tilesets/t.tileset", R"({"atlas": "textures/t.atlas",
         "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"},
                    {"id": 3, "name": "well", "kind": "Stamp", "variants": [[5]]},
                    {"id": 4, "name": "house", "kind": "Stamp", "size": [2, 1], "variants": [[6, 7], [8, 0]]}],
@@ -55,7 +57,7 @@ class TilePaletteWindowTest : public test::GenieSessionTest {
                   {"id": 3, "image": "g2", "group": 1}, {"id": 5, "image": "well", "group": 3},
                   {"id": 6, "image": "h0", "group": 4, "stamp_cell": [0, 0]},
                   {"id": 7, "image": "h1", "group": 4, "stamp_cell": [1, 0]},
-                  {"id": 8, "image": "h2", "group": 4, "stamp_cell": [0, 0]}]})";
+                  {"id": 8, "image": "h2", "group": 4, "stamp_cell": [0, 0]}]})");
     });
     ctx_->asset_manager->load("tilesets/t.tileset", "TilesetAsset"_key);
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);

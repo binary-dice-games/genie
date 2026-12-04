@@ -34,7 +34,7 @@ A `genie.project` manifest:
   "name": "My Game",
   "version": "1.0.0",
   "startup_scene": "scenes/title.scene",
-  "input_maps": ["input/player.json"],
+  "input_maps": ["input/player.inputmap"],
   "settings": { "video": { "width": 1600, "height": 900 }, "render": { "fps": 60 } }
 }
 ```

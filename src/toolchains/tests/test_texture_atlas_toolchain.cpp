@@ -1,6 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/baked/baked_atlas.hpp"
+#include "src/baked/baked_file.hpp"
 #include "src/toolchains/asset_meta.hpp"
 #include "src/toolchains/tests/test_support.hpp"
 #include "src/toolchains/texture_atlas_toolchain.hpp"
@@ -8,12 +10,51 @@
 #include <stb_image.h>
 #include <stb_image_write.h>
 
+#include <nlohmann/json.hpp>
+
 #include <fstream>
 #include <functional>
 #include <vector>
 
 namespace toolchains = bdg::genie::toolchains;
 using namespace bdg::bison;
+
+namespace {
+
+/// @brief The binary `.atlas` in @p output_dir re-expressed in the former
+///        JSON manifest shape (centre pivots, empty animations and frame -1
+///        omitted), so assertions can stay shape-based.
+std::string manifest_as_json(const std::filesystem::path& output_dir) {
+  bdg::genie::baked::atlas_data data;
+  try {
+    const auto bytes = bdg::genie::baked::read_file(output_dir / "atlas.atlas");
+    data = bdg::genie::baked::decode_atlas(bytes.data(), bytes.size());
+  } catch (const std::exception&) {
+    return {};
+  }
+  nlohmann::ordered_json j;
+  j["page_size"] = data.page_size;
+  j["filter"] = data.filter;
+  j["channels"] = {{"albedo", data.albedo_pages}, {"normal", data.normal_pages}};
+  j["images"] = nlohmann::ordered_json::array();
+  for (const auto& img : data.images) {
+    nlohmann::ordered_json e{{"name", img.name}, {"page", img.page}, {"x", img.x}, {"y", img.y}, {"w", img.w}, {"h", img.h}};
+    if (!img.anim.empty())
+      e["anim"] = img.anim;
+    if (img.frame >= 0)
+      e["frame"] = img.frame;
+    if (img.pivot_x != 0.5f || img.pivot_y != 0.5f)
+      e["pivot"] = {static_cast<double>(img.pivot_x), static_cast<double>(img.pivot_y)};
+    if (img.slice)
+      e["slice"] = {{"source", img.slice->source}, {"col", img.slice->col}, {"row", img.slice->row},
+          {"cols", img.slice->cols}, {"rows", img.slice->rows}};
+    j["images"].push_back(e);
+  }
+  return j.dump();
+}
+
+} // namespace
+
 
 // ── Naming convention parser ──────────────────────────────────────────────
 
@@ -164,8 +205,7 @@ TEST_F(TextureAtlasToolchainTest, PacksAlbedoOnlyImagesAndWritesManifest) {
   EXPECT_TRUE(std::filesystem::exists(output_dir / "atlas.thumbnails" / "table.png"));
   ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.atlas"));
 
-  std::ifstream manifest_file(output_dir / "atlas.atlas");
-  std::string manifest_text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  std::string manifest_text = manifest_as_json(output_dir);
   auto manifest = extensions::from_json(manifest_text);
   ASSERT_NE(manifest, nullptr);
   EXPECT_EQ(manifest->get_as<int32_t>("page_size"_key, 0), 256);
@@ -191,8 +231,7 @@ TEST_F(TextureAtlasToolchainTest, SharesLayoutAcrossAlbedoNormalChannels) {
 
   ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.normal.0.png"));
 
-  std::ifstream manifest_file(output_dir / "atlas.atlas");
-  std::string manifest_text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  std::string manifest_text = manifest_as_json(output_dir);
   auto manifest = extensions::from_json(manifest_text);
   auto* images = manifest->findField<dynamic_ptr>("images"_key);
   ASSERT_NE(images, nullptr);
@@ -238,8 +277,7 @@ TEST_F(TextureAtlasToolchainTest, DepthSourcesAreIgnored) {
   for (const auto& out : outputs)
     EXPECT_EQ(out.filename().string().find(".depth."), std::string::npos) << out;
 
-  std::ifstream manifest_file(output_dir / "atlas.atlas");
-  std::string manifest_text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  std::string manifest_text = manifest_as_json(output_dir);
   auto manifest = extensions::from_json(manifest_text);
   ASSERT_NE(manifest, nullptr);
   auto* channels = manifest->findField<dynamic_ptr>("channels"_key);
@@ -263,8 +301,7 @@ TEST_F(TextureAtlasToolchainTest, MismatchedChannelResolutionIsResampledNotRejec
   ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
   ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.normal.0.png"));
 
-  std::ifstream manifest_file(output_dir / "atlas.atlas");
-  std::string manifest_text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  std::string manifest_text = manifest_as_json(output_dir);
   auto manifest = extensions::from_json(manifest_text);
   auto* images = manifest->findField<dynamic_ptr>("images"_key);
   ASSERT_NE(images, nullptr);
@@ -348,8 +385,7 @@ TEST_F(TextureAtlasToolchainTest, NotADirectorySourceFailsCleanly) {
 namespace {
 
 std::string read_manifest_filter(const std::filesystem::path& output_dir) {
-  std::ifstream manifest_file(output_dir / "atlas.atlas");
-  std::string text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  std::string text = manifest_as_json(output_dir);
   auto manifest = extensions::from_json(text);
   return manifest ? manifest->get_as<std::string>("filter"_key, std::string{"<missing>"}) : "<unparsed>";
 }
@@ -407,8 +443,7 @@ TEST_F(TextureAtlasToolchainTest, PaddingExtrudesEdgePixelsAndKeepsRectSize) {
   ASSERT_TRUE(toolchain.process(make_input(64, ", \"padding\": 3, \"filter\": \"nearest\""), outputs, error))
       << error;
 
-  std::ifstream manifest_file(output_dir / "atlas.atlas");
-  std::string text((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  std::string text = manifest_as_json(output_dir);
   auto manifest = extensions::from_json(text);
   ASSERT_NE(manifest, nullptr);
   auto* images = manifest->findField<dynamic_ptr>("images"_key);
@@ -444,8 +479,7 @@ TEST_F(TextureAtlasToolchainTest, PaddingExtrudesEdgePixelsAndKeepsRectSize) {
 namespace {
 
 std::string read_manifest_text(const std::filesystem::path& output_dir) {
-  std::ifstream manifest_file(output_dir / "atlas.atlas");
-  return std::string((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
+  return manifest_as_json(output_dir);
 }
 
 /// @brief The manifest's `"pivot"` of image @p name as `{x, y}`, or

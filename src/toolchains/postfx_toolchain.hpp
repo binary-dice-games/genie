@@ -12,11 +12,12 @@
  * `<output_name>.<pass>.frag.spv`, the `#version 330 core` unit is written
  * as `<output_name>.<pass>.frag.glsl` (validated, together with its
  * GLSL ES 3.00 rewrite, by `glslangValidator` when that is on `PATH`).
- * `<output_name>.postfx.json` is the manifest `post_effect_asset` loads.
+ * `<output_name>.postfx` is the binary manifest `post_effect_asset` loads
+ * (spec/40_binary_baked_assets).
  *
  * A preset instead has a single `"preset"` source: a JSON file with
  * `"base"` (the base effect's manifest path) and `"param_values"`/
- * `"texture_values"`, baked to `<output_name>.postfx.json` after
+ * `"texture_values"`, baked to `<output_name>.postfx` after
  * validation.
  */
 #pragma once
@@ -46,6 +47,10 @@ class postfx_toolchain : public toolchain {
 
   bool supports_thumbnail() const override {
     return false;
+  }
+
+  uint32_t output_version() const override {
+    return 1;
   }
 
  private:

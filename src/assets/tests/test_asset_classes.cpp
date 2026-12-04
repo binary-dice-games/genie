@@ -1,4 +1,6 @@
 // MIT License © 2026 Binary Dice Games
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/font_asset.hpp"
@@ -124,13 +126,13 @@ std::shared_ptr<genie::material_asset> load_mat(
 
 TEST_F(AssetClassesTest, MaterialAssetLoadsFieldsFromMatFile) {
   bool ok = false;
-  auto mat = load_mat(
-      R"({"image": "textures/demo.atlas#Genie", "color": [0.5, 0.25, 1.0, 0.75], "shader_name": "s.shader.json"})",
+  auto mat = load_mat(genie::test::baked_material(
+      R"({"image": "textures/demo.atlas#Genie", "color": [0.5, 0.25, 1.0, 0.75], "shader_name": "s.shader"})"),
       &ok);
   ASSERT_TRUE(ok);
   EXPECT_EQ(mat->atlas_path(), "textures/demo.atlas");
   EXPECT_EQ(mat->image_name(), "Genie");
-  EXPECT_EQ((*mat)["shader_name"_key].as<std::string>(), "s.shader.json");
+  EXPECT_EQ((*mat)["shader_name"_key].as<std::string>(), "s.shader");
   genie::color4 tint =
       static_cast<genie::color4>(genie::color4_field_view((*mat)["color"_key]));
   EXPECT_FLOAT_EQ(tint.r, 0.5f);
@@ -143,7 +145,7 @@ TEST_F(
     AssetClassesTest,
     MaterialAssetMatFileAcceptsIntegerColorAndKeepsDefaults) {
   bool ok = false;
-  auto mat = load_mat(R"({"color": [0, 1, 0, 1]})", &ok);
+  auto mat = load_mat(genie::test::baked_material(R"({"color": [0, 1, 0, 1]})"), &ok);
   ASSERT_TRUE(ok);
   EXPECT_EQ((*mat)["image"_key].as<std::string>(), "");
   genie::color4 tint =
@@ -154,12 +156,39 @@ TEST_F(
 
 TEST_F(AssetClassesTest, MaterialAssetRejectsMalformedMatFile) {
   bool ok = true;
-  load_mat("not json", &ok);
+  load_mat("not a baked material", &ok);
   EXPECT_FALSE(ok);
-  load_mat(R"({"color": [1, 1, 1]})", &ok);
+  // JSON is a source format, never a baked .mat.
+  load_mat(R"({"color": [1, 1, 1, 1]})", &ok);
   EXPECT_FALSE(ok);
   load_mat("", &ok);
   EXPECT_FALSE(ok);
+  auto truncated = genie::test::baked_material(R"({"color": [1, 1, 1, 1]})");
+  truncated.pop_back();
+  load_mat(truncated, &ok);
+  EXPECT_FALSE(ok);
+}
+
+TEST_F(AssetClassesTest, MaterialAssetSaveContentsRoundTrips) {
+  auto dir = std::filesystem::temp_directory_path() /
+      ("genie_mat_save_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+  auto src = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
+  (*src)["image"_key] = std::string{"a.atlas#b"};
+  (*src)["emissive"_key] = 0.5f;
+  src->set_color(genie::color4{0.1f, 0.2f, 0.3f, 0.4f});
+  ASSERT_TRUE(src->save_contents(dir / "m.mat"));
+  ASSERT_TRUE(src->save_source(dir / "m.material"));
+  std::ifstream in(dir / "m.material");
+  const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  EXPECT_EQ(bdg::genie::baked::material_from_json(source), src->to_data());
+
+  auto dst = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
+  {
+    auto lk = dst->write_lock();
+    ASSERT_TRUE(dst->load_contents(dir / "m.mat"));
+  }
+  EXPECT_EQ(dst->to_data(), src->to_data());
+  std::filesystem::remove_all(dir);
 }
 
 // ── font_asset ────────────────────────────────────────────────────────────────

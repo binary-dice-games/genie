@@ -7,10 +7,11 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/shader_asset.hpp"
+#include "src/baked/baked_postfx.hpp"
 #include "src/editor/editor_icons.hpp"
+#include "src/logging/genie_log.hpp"
 
-#include <nlohmann/json.hpp>
-
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -18,7 +19,6 @@
 namespace bdg::genie {
 
 using namespace bdg::bison;
-using json = nlohmann::json;
 
 namespace {
 
@@ -41,105 +41,71 @@ bool read_file(const std::filesystem::path& path, std::string& out) {
   return true;
 }
 
-std::vector<float> read_floats(const json& j) {
-  std::vector<float> out;
-  if (j.is_number()) {
-    out.push_back(j.get<float>());
-  } else if (j.is_array()) {
-    for (const json& v : j) {
-      if (v.is_number())
-        out.push_back(v.get<float>());
-    }
-  }
-  return out;
-}
-
-std::string str(const json& j, const char* key, const std::string& fallback = {}) {
-  auto it = j.find(key);
-  return it != j.end() && it->is_string() ? it->get<std::string>() : fallback;
-}
-
-/// @brief Parses an effect (non-preset) manifest into @p def, loading each
-///        pass's shader files from @p base_dir. Validates DESIGN 3.1's
-///        invariants.
-bool parse_definition(const json& m, const std::filesystem::path& base_dir, post::effect_definition& def) {
-  def.display_name = str(m, "display_name");
-  def.description = str(m, "description");
-  def.category = str(m, "category", "Effects");
-  const std::string stage = str(m, "stage", "Final");
-  if (stage != "Scene" && stage != "Final")
+/// @brief Builds an effect (non-preset) definition from its manifest @p m
+///        into @p def, loading each pass's shader files from @p base_dir.
+///        Validates DESIGN 3.1's invariants.
+bool parse_definition(const baked::postfx_data& m, const std::filesystem::path& base_dir, post::effect_definition& def) {
+  def.display_name = m.display_name;
+  def.description = m.description;
+  def.category = m.category.empty() ? "Effects" : m.category;
+  if (m.stage != "Scene" && m.stage != "Final")
     return false;
-  def.stage = stage == "Scene" ? post::effect_stage::Scene : post::effect_stage::Final;
-  def.history = m.value("history", 0);
-  def.feedback = m.value("feedback", false);
+  def.stage = m.stage == "Scene" ? post::effect_stage::Scene : post::effect_stage::Final;
+  def.history = m.history;
+  def.feedback = m.feedback;
   if (def.history < 0 || def.history > 4)
     return false;
 
   std::set<std::string> names;
-  for (const json& p : m.value("params", json::array())) {
+  for (const auto& p : m.params) {
     post::param_def param;
-    param.name = str(p, "name");
-    param.components = p.value("component_count", 1);
+    param.name = p.name;
+    param.components = p.component_count;
     if (!post::is_valid_declared_name(param.name) || param.components < 1 || param.components > 4 ||
         !names.insert(param.name).second)
       return false;
-    std::vector<float> value = read_floats(p.value("default_value", json::array()));
-    for (size_t c = 0; c < value.size() && c < 4; ++c)
-      param.default_value[c] = value[c];
-    param.display_name = str(p, "display_name", param.name);
-    param.description = str(p, "description");
-    param.kind = str(p, "kind", "Float");
-    if (p.contains("min") || p.contains("max")) {
-      param.has_range = true;
-      param.min = p.value("min", 0.0f);
-      param.max = p.value("max", 1.0f);
-    }
-    for (const json& o : p.value("options", json::array())) {
-      if (o.is_string())
-        param.options.push_back(o.get<std::string>());
-    }
+    for (size_t c = 0; c < p.default_value.size() && c < 4; ++c)
+      param.default_value[c] = p.default_value[c];
+    param.display_name = p.display_name.empty() ? p.name : p.display_name;
+    param.description = p.description;
+    param.kind = p.kind;
+    param.has_range = p.has_range;
+    param.min = p.min;
+    param.max = p.max;
+    param.options = p.options;
     def.params.push_back(std::move(param));
   }
 
-  for (const json& t : m.value("textures", json::array())) {
+  for (const auto& t : m.textures) {
     post::texture_def tex;
-    tex.name = str(t, "name");
+    tex.name = t.name;
     if (!post::is_valid_declared_name(tex.name) || !names.insert(tex.name).second)
       return false;
-    tex.default_path = str(t, "default");
-    tex.filter = str(t, "filter", "Linear") == "Nearest" ? texture_filter::Nearest : texture_filter::Linear;
-    tex.wrap = str(t, "wrap", "Clamp") == "Repeat" ? texture_wrap::Repeat : texture_wrap::Clamp;
+    tex.default_path = t.default_path;
+    tex.filter = t.filter == "Nearest" ? texture_filter::Nearest : texture_filter::Linear;
+    tex.wrap = t.wrap == "Repeat" ? texture_wrap::Repeat : texture_wrap::Clamp;
     def.textures.push_back(std::move(tex));
   }
 
-  const json passes = m.value("passes", json::array());
-  if (passes.empty() || passes.size() > static_cast<size_t>(post::kMaxEffectPasses))
+  if (m.passes.empty() || m.passes.size() > static_cast<size_t>(post::kMaxEffectPasses))
     return false;
   std::set<std::string> pass_names;
-  for (size_t i = 0; i < passes.size(); ++i) {
-    const json& p = passes[i];
+  for (size_t i = 0; i < m.passes.size(); ++i) {
+    const auto& p = m.passes[i];
     post::pass_def pass;
-    pass.name = str(p, "name");
+    pass.name = p.name;
     if (!post::is_valid_declared_name(pass.name) || !pass_names.insert(pass.name).second)
       return false;
-    const json scale = p.value("scale", json(1.0));
-    if (scale.is_string()) {
-      if (scale.get<std::string>() != "viewport")
-        return false;
+    if (p.viewport_scale)
       pass.viewport_scale = true;
-    } else if (scale.is_number() && scale.get<float>() > 0.0f) {
-      pass.scale = scale.get<float>();
-    } else {
+    else if (p.scale > 0.0f)
+      pass.scale = p.scale;
+    else
       return false;
-    }
-    const std::string format = str(p, "format", "Auto");
-    pass.format = format == "LDR" ? post::pass_format::LDR
-        : format == "HDR"         ? post::pass_format::HDR
-                                  : post::pass_format::Auto;
-    for (const json& in : p.value("inputs", json::array())) {
-      if (!in.is_string())
-        return false;
-      const std::string name = in.get<std::string>();
+    pass.format = p.format == "LDR" ? post::pass_format::LDR
+        : p.format == "HDR"         ? post::pass_format::HDR
+                                    : post::pass_format::Auto;
+    for (const std::string& name : p.inputs) {
       const bool known = post::is_builtin_input(name) || def.find_texture(name) >= 0 ||
           (post::is_pass_input(name) && pass_names.count(name.substr(5)) && name.substr(5) != pass.name);
       if (!known)
@@ -148,22 +114,20 @@ bool parse_definition(const json& m, const std::filesystem::path& base_dir, post
     }
     if (pass.inputs.size() > static_cast<size_t>(post::kMaxPassInputs))
       return false;
-    const bool last = i + 1 == passes.size();
+    const bool last = i + 1 == m.passes.size();
     if (last && std::find(pass.inputs.begin(), pass.inputs.end(), "source") == pass.inputs.end())
       return false; // pp_finish() needs it (the toolchain always adds it)
 
-    const std::string spv = str(p, "fragment_spv");
-    const std::string glsl = str(p, "fragment_glsl");
-    if (spv.empty() && glsl.empty())
+    if (p.fragment_spv.empty() && p.fragment_glsl.empty())
       return false;
-    if (!spv.empty()) {
+    if (!p.fragment_spv.empty()) {
       std::string bytes;
-      if (!is_safe_relative_path(spv) || !read_file(base_dir / spv, bytes) || bytes.empty())
+      if (!is_safe_relative_path(p.fragment_spv) || !read_file(base_dir / p.fragment_spv, bytes) || bytes.empty())
         return false;
       pass.fragment_spv.assign(bytes.begin(), bytes.end());
     }
-    if (!glsl.empty()) {
-      if (!is_safe_relative_path(glsl) || !read_file(base_dir / glsl, pass.fragment_glsl) ||
+    if (!p.fragment_glsl.empty()) {
+      if (!is_safe_relative_path(p.fragment_glsl) || !read_file(base_dir / p.fragment_glsl, pass.fragment_glsl) ||
           pass.fragment_glsl.empty())
         return false;
     }
@@ -192,35 +156,32 @@ bool post_effect_asset::load_contents(const std::filesystem::path& resolved_path
   std::string text;
   if (!read_file(resolved_path, text) || text.empty())
     return false;
-  json m;
+  baked::postfx_data m;
   try {
-    m = json::parse(text);
-  } catch (const std::exception&) {
+    m = baked::decode_postfx(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+  } catch (const std::exception& e) {
+    log_error(kLogAssets, resolved_path.string() + ": " + e.what());
     return false;
   }
-  if (!m.is_object() || m.value("prelude_version", -1) != post::kPreludeVersion)
-    return false; // a stale bake: rebuild assets (spec/34 DESIGN 5.4)
+  if (m.prelude_version != post::kPreludeVersion) {
+    log_error(kLogAssets, resolved_path.string() + ": built for another shader prelude (rebuild the assets)");
+    return false; // a stale bake (spec/34 DESIGN 5.4)
+  }
 
   // A reload (an edit in the Inspector) starts over.
   preset_ = {};
   merged_from_ = nullptr;
   base_asset_.reset();
 
-  if (m.contains("base")) {
-    base_ = str(m, "base");
-    if (base_.empty())
-      return false;
-    preset_display_name_ = str(m, "display_name");
-    preset_description_ = str(m, "description");
-    preset_category_ = str(m, "category");
-    const json param_values = m.value("param_values", json::object());
-    const json texture_values = m.value("texture_values", json::object());
-    for (auto& [name, value] : param_values.items())
-      preset_.params[name] = read_floats(value);
-    for (auto& [name, value] : texture_values.items()) {
-      if (value.is_string())
-        preset_.textures[name] = value.get<std::string>();
-    }
+  if (m.is_preset()) {
+    base_ = m.base;
+    preset_display_name_ = m.display_name;
+    preset_description_ = m.description;
+    preset_category_ = m.category;
+    for (const auto& [name, value] : m.param_values)
+      preset_.params[name] = value;
+    for (const auto& [name, value] : m.texture_values)
+      preset_.textures[name] = value;
     (*this)["base"_key] = base_;
     (*this)["display_name"_key] = preset_display_name_;
     (*this)["description"_key] = preset_description_;

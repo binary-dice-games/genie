@@ -3,6 +3,9 @@
 /// @brief Implementation and registration of prefab_manager
 ///        (spec/24_prefabs/DESIGN.md sections 4-6).
 #include "src/server/prefab_manager.hpp"
+#include "src/assets/asset_manager.hpp"
+#include "src/baked/baked_file.hpp"
+#include "src/baked/baked_prefab.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/field_codec.hpp"
@@ -11,6 +14,7 @@
 #include "src/scene/prefab_links.hpp"
 #include "src/scene/ref_param.hpp"
 #include "src/scene/scene.hpp"
+#include "src/toolchains/prefab_toolchain.hpp"
 
 #include <context/file_service.hpp>
 
@@ -1064,30 +1068,47 @@ size_t prefab_manager::revert(object& node, const override_filter& filter) {
 
 std::optional<std::string> prefab_manager::read_file(
     const std::string& path) const {
-  return vfs::read_all(resolve(path));
+  auto bytes = vfs::read_all(resolve(path));
+  if (!bytes)
+    return std::nullopt;
+  try {
+    return baked::decode_prefab(
+               reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size())
+               .dump(2) +
+        "\n";
+  } catch (const std::exception& e) {
+    log_warning(kLogScene, "prefab '" + path + "': " + e.what());
+    return std::nullopt;
+  }
 }
 
 void prefab_manager::write_prefab(
     const std::string& path,
     const std::string& text) {
+  std::vector<uint8_t> bytes;
+  try {
+    bytes = baked::encode_prefab(baked::prefab_document_from_text(text));
+  } catch (const std::exception& e) {
+    throw std::runtime_error(
+        "genie::prefab_manager: written prefab is invalid: " + path + ": " +
+        e.what());
+  }
   const auto resolved = resolve(path);
   std::error_code ec;
   std::filesystem::create_directories(resolved.parent_path(), ec);
-  {
-    std::ofstream out(resolved, std::ios::binary | std::ios::trunc);
-    if (!out)
-      throw std::runtime_error(
-          "genie::prefab_manager: cannot write '" + path + "'");
-    out << text;
-  }
-  // A project's prefabs are source assets: keep assets/ in step.
-  if (assets_)
-    assets_->write_back_copy(path);
+  std::string error;
+  if (!baked::write_file(resolved, bytes, error))
+    throw std::runtime_error("genie::prefab_manager: " + error);
+  // The project's source is the JSON; the baked file above is what the
+  // "prefab" toolchain would write from it (spec/40_binary_baked_assets).
+  if (assets_ && !assets_->source_dir().empty() &&
+      !toolchains::save_prefab_source(assets_->source_dir(), path, text, error))
+    log_error(kLogAssets, error);
   auto a = std::dynamic_pointer_cast<prefab_asset>(
       assets_->load_sync(path, "PrefabAsset"_key));
   if (a) {
     auto lk = a->write_lock();
-    if (!a->set_text(text))
+    if (!a->set_baked(std::string(bytes.begin(), bytes.end())))
       throw std::runtime_error(
           "genie::prefab_manager: written prefab is invalid: " + path);
     (*a)["state"_key] = "loaded"_key;
@@ -1097,6 +1118,9 @@ void prefab_manager::write_prefab(
 void prefab_manager::delete_prefab(const std::string& path) {
   std::error_code ec;
   std::filesystem::remove(resolve(path), ec);
+  // The JSON source and its meta too, or the next rebake restores the file.
+  if (assets_)
+    toolchains::delete_prefab_source(assets_->source_dir(), path);
   if (assets_)
     assets_->unload(path, "PrefabAsset"_key);
 }

@@ -1,0 +1,50 @@
+// MIT License © 2026 Binary Dice Games
+/// @file test_baked_types.cpp
+/// @brief Round trips of the per-type baked encoders that have no engine
+///        loader test of their own (spec/40_binary_baked_assets).
+#include "src/baked/baked_file.hpp"
+#include "src/baked/baked_postfx.hpp"
+
+#include <gtest/gtest.h>
+
+namespace baked = bdg::genie::baked;
+
+// ── Post effects ─────────────────────────────────────────────────────────────
+
+TEST(BakedPostfx, EffectRoundTripKeepsEveryField) {
+  baked::postfx_data d = baked::postfx_from_json(R"({
+    "prelude_version": 3, "display_name": "FX", "description": "d", "category": "Test", "stage": "Scene",
+    "history": 2, "feedback": true,
+    "params": [{"name": "strength", "component_count": 2, "default_value": [0.5, 1], "min": -1, "max": 2,
+                "kind": "Float", "display_name": "Strength", "description": "how much"},
+               {"name": "mode", "default_value": 1, "kind": "Enum", "options": ["A", "B"]}],
+    "textures": [{"name": "lut", "default": "textures/lut.png", "filter": "Nearest", "wrap": "Repeat"}],
+    "passes": [{"name": "half", "scale": 0.5, "format": "HDR", "inputs": ["source"],
+                "fragment_spv": "fx.half.frag.spv", "fragment_glsl": "fx.half.frag.glsl"},
+               {"name": "main", "scale": "viewport", "inputs": ["pass:half", "lut", "source"],
+                "fragment_spv": "fx.main.frag.spv"}]})");
+  ASSERT_EQ(d.params.size(), 2u);
+  EXPECT_TRUE(d.params[0].has_range);
+  EXPECT_EQ(d.params[1].default_value, std::vector<float>{1.0f});  // a scalar is one component
+  EXPECT_TRUE(d.passes[1].viewport_scale);
+  const auto bytes = baked::encode_postfx(d);
+  EXPECT_EQ(baked::decode_postfx(bytes.data(), bytes.size()), d);
+}
+
+TEST(BakedPostfx, PresetRoundTrip) {
+  baked::postfx_data d = baked::postfx_from_json(R"({"prelude_version": 3, "base": "postfx/crt.postfx",
+    "display_name": "Amber", "param_values": {"tint": [1, 0.7, 0.2]}, "texture_values": {"lut": "a.png"}})");
+  EXPECT_TRUE(d.is_preset());
+  EXPECT_TRUE(d.passes.empty());
+  const auto bytes = baked::encode_postfx(d);
+  const auto again = baked::decode_postfx(bytes.data(), bytes.size());
+  EXPECT_EQ(again, d);
+  EXPECT_EQ(again.texture_values.at("lut"), "a.png");
+}
+
+TEST(BakedPostfx, RejectsOtherBakedTypesAndJson) {
+  const std::string json = R"({"prelude_version": 3, "passes": []})";
+  EXPECT_THROW(baked::decode_postfx(reinterpret_cast<const uint8_t*>(json.data()), json.size()), baked::baked_error);
+  EXPECT_THROW(baked::postfx_from_json("not json"), std::runtime_error);
+  EXPECT_THROW(baked::postfx_from_json("[1, 2]"), std::runtime_error);
+}

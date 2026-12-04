@@ -75,13 +75,13 @@ TEST(ProjectTest, OpensDirectoryWithDefaults) {
 TEST(ProjectTest, OpensManifestFileWithEveryKey) {
   auto dir = project_with(R"({"name": "Demo", "version": "1.2.0", "format": 1,
       "startup_scene": "scenes/start.scene", "assets_dir": "assets", "resources_dir": "baked",
-      "input_maps": ["input/player.json", "input/menu.json"],
+      "input_maps": ["input/player.inputmap", "input/menu.inputmap"],
       "settings": {"video": {"width": 1600}}})");
   auto p = genie::project::open(dir / "genie.project");
   EXPECT_EQ(p.name, "Demo");
   EXPECT_EQ(p.version, "1.2.0");
   EXPECT_EQ(p.resources_dir, (dir / "baked").lexically_normal());
-  EXPECT_EQ(p.input_maps, (std::vector<std::string>{"input/player.json", "input/menu.json"}));
+  EXPECT_EQ(p.input_maps, (std::vector<std::string>{"input/player.inputmap", "input/menu.inputmap"}));
   auto* video = p.settings->findField<dynamic_ptr>("video"_key);
   ASSERT_TRUE(video && *video);
   EXPECT_EQ((*video)->get_as<int32_t>("width"_key, 0), 1600);

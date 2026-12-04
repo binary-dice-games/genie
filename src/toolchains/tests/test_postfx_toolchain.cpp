@@ -6,6 +6,8 @@
 // when they are not on PATH, like test_shader_toolchain.cpp.
 #include <gtest/gtest.h>
 
+#include "src/baked/baked_file.hpp"
+#include "src/baked/baked_postfx.hpp"
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/post_shader_prelude.hpp"
 #include "src/toolchains/asset_meta.hpp"
@@ -20,6 +22,7 @@
 
 namespace toolchains = bdg::genie::toolchains;
 namespace post = bdg::genie::post;
+namespace baked = bdg::genie::baked;
 
 namespace {
 
@@ -206,19 +209,24 @@ TEST_F(PostfxToolchainTest, BakesBothDialectsAndTheManifest) {
   const std::string glsl = read_all(output_dir / "fx.main.frag.glsl");
   EXPECT_EQ(glsl.rfind("#version 330 core", 0), 0u);
 
-  const auto manifest = nlohmann::json::parse(read_all(output_dir / "fx.postfx.json"));
-  EXPECT_EQ(manifest["prelude_version"], post::kPreludeVersion);
-  EXPECT_EQ(manifest["stage"], "Scene");
-  EXPECT_EQ(manifest["history"], 1);
-  EXPECT_EQ(manifest["params"][1]["kind"], "Color");
-  EXPECT_EQ(manifest["params"][0]["max"], 2.0);
-  EXPECT_EQ(manifest["textures"][0]["wrap"], "Repeat");
-  EXPECT_EQ(manifest["passes"][0]["scale"], 0.5);
-  EXPECT_EQ(manifest["passes"][1]["scale"], "viewport");
+  const auto bytes = baked::read_file(output_dir / "fx.postfx");
+  const auto manifest = baked::decode_postfx(bytes.data(), bytes.size());
+  EXPECT_EQ(manifest.prelude_version, post::kPreludeVersion);
+  EXPECT_EQ(manifest.stage, "Scene");
+  EXPECT_EQ(manifest.history, 1);
+  ASSERT_EQ(manifest.params.size(), 2u);
+  EXPECT_EQ(manifest.params[1].kind, "Color");
+  EXPECT_TRUE(manifest.params[0].has_range);
+  EXPECT_EQ(manifest.params[0].max, 2.0f);
+  ASSERT_EQ(manifest.textures.size(), 1u);
+  EXPECT_EQ(manifest.textures[0].wrap, "Repeat");
+  ASSERT_EQ(manifest.passes.size(), 2u);
+  EXPECT_EQ(manifest.passes[0].scale, 0.5f);
+  EXPECT_TRUE(manifest.passes[1].viewport_scale);
   // The last pass gets `source` appended for pp_finish().
-  EXPECT_EQ(manifest["passes"][1]["inputs"],
-      nlohmann::json::array({"pass:blur", "history0", "feedback", "noise_tex", "source"}));
-  EXPECT_EQ(manifest["passes"][1]["fragment_spv"], "fx.main.frag.spv");
+  EXPECT_EQ(manifest.passes[1].inputs,
+      (std::vector<std::string>{"pass:blur", "history0", "feedback", "noise_tex", "source"}));
+  EXPECT_EQ(manifest.passes[1].fragment_spv, "fx.main.frag.spv");
 }
 
 TEST_F(PostfxToolchainTest, CompileErrorReportsTheAuthorsLine) {
@@ -256,17 +264,18 @@ TEST_F(PostfxToolchainTest, RejectsBadDeclarations) {
 
 TEST_F(PostfxToolchainTest, BakesAPreset) {
   write_file(dir / "amber.preset.json",
-      R"({"base": "postfx/crt.postfx.json", "display_name": "CRT Amber", "param_values": {"phosphor": [1, 0.7, 0.2]}})");
+      R"({"base": "postfx/crt.postfx", "display_name": "CRT Amber", "param_values": {"phosphor": [1, 0.7, 0.2]}})");
   std::vector<std::filesystem::path> outputs;
   std::string error;
   ASSERT_TRUE(bake(R"({"toolchain": "postfx", "output_name": "crt_amber",
       "sources": [{"role": "preset", "path": "amber.preset.json"}]})",
       outputs, error))
       << error;
-  const auto manifest = nlohmann::json::parse(read_all(output_dir / "crt_amber.postfx.json"));
-  EXPECT_EQ(manifest["base"], "postfx/crt.postfx.json");
-  EXPECT_EQ(manifest["display_name"], "CRT Amber");
-  EXPECT_EQ(manifest["param_values"]["phosphor"].size(), 3u);
+  const auto bytes = baked::read_file(output_dir / "crt_amber.postfx");
+  const auto manifest = baked::decode_postfx(bytes.data(), bytes.size());
+  EXPECT_EQ(manifest.base, "postfx/crt.postfx");
+  EXPECT_EQ(manifest.display_name, "CRT Amber");
+  EXPECT_EQ(manifest.param_values.at("phosphor").size(), 3u);
 
   write_file(dir / "bad.preset.json", R"({"param_values": {}})");
   EXPECT_FALSE(bake(R"({"toolchain": "postfx", "output_name": "bad",

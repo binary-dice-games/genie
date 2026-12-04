@@ -1,8 +1,11 @@
 // MIT License © 2026 Binary Dice Games
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/baked/baked_file.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <atomic>
@@ -59,7 +62,7 @@ class TilesetAssetTest : public ::testing::Test {
 
   std::shared_ptr<genie::tileset_asset> load(const std::string& text) {
     auto path = temp_path(".tileset");
-    std::ofstream(path) << text;
+    bdg::genie::test::write_baked_tileset(path, text);
     auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
     EXPECT_TRUE(ts->load_contents(path));
     std::filesystem::remove(path);
@@ -77,7 +80,7 @@ class TilesetAssetTest : public ::testing::Test {
 
   std::shared_ptr<genie::atlas_asset> atlas(const std::string& manifest) {
     auto path = temp_path(".atlas");
-    std::ofstream(path) << manifest;
+    std::ofstream(path) << bdg::genie::test::baked_atlas(manifest);
     auto a = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
     EXPECT_TRUE(a->load_contents(path));
     std::filesystem::remove(path);
@@ -146,6 +149,47 @@ TEST_F(TilesetAssetTest, HexGridRoundTrips) {
   genie::tileset_definition again;
   ASSERT_TRUE(genie::parse_tileset(genie::serialize_tileset(def), again, error)) << error;
   EXPECT_EQ(def, again);
+}
+
+TEST_F(TilesetAssetTest, BakedRoundTripKeepsEveryField) {
+  genie::tileset_definition def;
+  std::string error;
+  ASSERT_TRUE(genie::parse_tileset(kDesignExample, def, error)) << error;
+  def.groups[2].variant_weights = {0.5f};
+  def.tiles[0].properties["ramp_heights"] = std::vector<float>{0.25f, 0.75f};
+  def.tiles[1].properties["nav_cost"] = 2.5f;
+  const auto bytes = genie::baked::encode_tileset(def);
+  EXPECT_EQ(genie::baked::decode_tileset(bytes.data(), bytes.size()), def);
+}
+
+TEST_F(TilesetAssetTest, LoadRejectsJsonStaleAndTruncatedFiles) {
+  auto try_load = [&](const std::string& bytes) {
+    auto path = temp_path(".tileset");
+    std::ofstream(path, std::ios::binary) << bytes;
+    auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+    bool ok = ts->load_contents(path);
+    std::filesystem::remove(path);
+    return ok;
+  };
+  EXPECT_FALSE(try_load(kDesignExample));  // a JSON source is not a baked file
+  std::string baked = bdg::genie::test::baked_tileset(kDesignExample);
+  EXPECT_TRUE(try_load(baked));
+  EXPECT_FALSE(try_load(baked.substr(0, baked.size() / 2)));
+  std::string stale = baked;
+  stale[4] = static_cast<char>(stale[4] + 1);  // version
+  EXPECT_FALSE(try_load(stale));
+  std::string foreign = baked;
+  foreign[0] = 'X';  // magic
+  EXPECT_FALSE(try_load(foreign));
+}
+
+TEST_F(TilesetAssetTest, DecodeRejectsAnInvalidDefinition) {
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.tiles.push_back({});
+  def.tiles.back().id = 5;  // next_tile_id stays 1: invalid
+  const auto bytes = genie::baked::encode_tileset(def);
+  EXPECT_THROW(genie::baked::decode_tileset(bytes.data(), bytes.size()), genie::baked::baked_error);
 }
 
 TEST_F(TilesetAssetTest, FutureFormatFails) {

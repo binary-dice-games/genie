@@ -25,7 +25,7 @@ def make_avatar_prefab(b: gs.SceneBuilder) -> None:
     prefabs = b.s.find_manager("prefab_manager")
     os.makedirs(os.path.join(b.s.resource_dir, "prefabs"), exist_ok=True)
     b.call(prefabs, "create_from_object", object=o, prefab="prefabs/avatar.prefab", overwrite=True)
-    b.save_copy("prefabs/avatar.prefab")
+    b.save_prefab("prefabs/avatar.prefab")
 
 
 def build(b: gs.SceneBuilder) -> None:

@@ -4,7 +4,7 @@
 // Demo material shader (spec/03_assets/DESIGN.md's "Material shaders" section):
 // a minimal custom geometry-pass fragment shader proving the per-material
 // shader system actually drives rendering, not just compiles. Mixes the sampled
-// albedo toward magenta by "rim_power" (declared in demo_tint.shader.json's
+// albedo toward magenta by "rim_power" (declared in demo_tint.shader's
 // "params", authored on whichever material assigns this shader) -- a visually
 // obvious, easy-to-screenshot difference from the built-in geometry shader's
 // untouched albedo passthrough.
@@ -29,7 +29,7 @@ layout(set = 2, binding = 0) uniform sampler2D albedo_tex;
 layout(set = 2, binding = 1) uniform sampler2D normal_tex;
 
 layout(set = 3, binding = 0) uniform DemoTintUniforms {
-  float rim_power; // Matches demo_tint.shader.json's one declared "params" entry, in order.
+  float rim_power; // Matches demo_tint.shader's one declared "params" entry, in order.
 } u;
 
 void main() {

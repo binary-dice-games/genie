@@ -1,4 +1,6 @@
 // MIT License © 2026 Binary Dice Games
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/atlas_asset.hpp"
@@ -125,9 +127,9 @@ std::string write_test_atlas(const genie::context& gs, const std::string& rel_pa
   auto full = gs.resource_dir / rel_path;
   std::filesystem::create_directories(full.parent_path());
   std::ofstream out(full, std::ios::trunc);
-  out << "{\"page_size\": 64, \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
-         "\"images\": [{\"name\": \""
-      << image_name << "\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 64, \"h\": 64}]}";
+  out << genie::test::baked_atlas(
+      "{\"page_size\": 64, \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
+      "\"images\": [{\"name\": \"" + image_name + "\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 64, \"h\": 64}]}");
   return rel_path;
 }
 

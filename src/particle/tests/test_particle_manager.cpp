@@ -7,6 +7,8 @@
 // mirroring test_animation_manager.cpp's AnimationManagerTest fixture
 // shape -- including its atlas-loading wait, needed here for the
 // frame_curve/sprite_animation tests.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
@@ -70,7 +72,7 @@ struct ParticleManagerTest : public ::testing::Test {
     auto full = resource_dir / "textures/particles.atlas";
     std::filesystem::create_directories(full.parent_path());
     std::ofstream out(full, std::ios::trunc);
-    out << kParticleAtlasManifest;
+    out << bdg::genie::test::baked_atlas(kParticleAtlasManifest);
   }
 
   void wait_for_atlas_loaded() {

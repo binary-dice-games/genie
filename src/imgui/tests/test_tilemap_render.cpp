@@ -2,6 +2,8 @@
 //
 // Tilemap drawing in the deferred geometry pass (spec/30_tilemaps/DESIGN.md
 // sections 4.2, 4.4, 6.5), checked through mock_deferred_renderer.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/atlas_asset.hpp"
@@ -80,13 +82,13 @@ class TilemapRenderTest : public ::testing::Test {
   /// A tileset over a 64 px page with "a" (16x16), "b" (16x16) and "tall"
   /// (16x32), tiles 1, 2, 3, on @p grid.
   void write_assets(const std::string& grid = R"({"orientation": "Orthogonal", "tile_size": [16, 16]})") {
-    write("textures/tiles.atlas", R"({"page_size": 64, "channels": {"albedo": 1, "normal": 0}, "images": [
+    write("textures/tiles.atlas", genie::test::baked_atlas(R"({"page_size": 64, "channels": {"albedo": 1, "normal": 0}, "images": [
         {"name": "a", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16},
         {"name": "b", "page": 0, "x": 16, "y": 0, "w": 16, "h": 16},
-        {"name": "tall", "page": 0, "x": 32, "y": 0, "w": 16, "h": 32}]})");
-    write("tilesets/t.tileset", std::string{R"({"atlas": "textures/tiles.atlas", "grid": )"} + grid +
+        {"name": "tall", "page": 0, "x": 32, "y": 0, "w": 16, "h": 32}]})"));
+    write("tilesets/t.tileset", genie::test::baked_tileset(std::string{R"({"atlas": "textures/tiles.atlas", "grid": )"} + grid +
         R"(, "tiles": [{"id": 1, "image": "a"}, {"id": 2, "image": "b"}, {"id": 3, "image": "tall"}],
-        "next_tile_id": 4})");
+        "next_tile_id": 4})"));
     wait_loaded("textures/tiles.atlas", "AtlasAsset"_key);
     wait_loaded("tilesets/t.tileset", "TilesetAsset"_key);
   }

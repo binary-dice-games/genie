@@ -8,6 +8,8 @@
 //
 // Only built with a GPU backend compiled in (src/imgui/tests/CMakeLists.txt):
 // without one, render_viewport_deferred() is a reserve-space no-op.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/atlas_asset.hpp"
@@ -129,9 +131,9 @@ std::string write_test_atlas(const genie::context& gs, const std::string& rel_pa
   auto full = gs.resource_dir / rel_path;
   std::filesystem::create_directories(full.parent_path());
   std::ofstream out(full, std::ios::trunc);
-  out << "{\"page_size\": 64, \"filter\": \"" << filter << "\", \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
-         "\"images\": [{\"name\": \""
-      << image_name << "\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 64, \"h\": 64}]}";
+  out << genie::test::baked_atlas(
+      "{\"page_size\": 64, \"filter\": \"" + filter + "\", \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
+      "\"images\": [{\"name\": \"" + image_name + "\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 64, \"h\": 64}]}");
   return rel_path;
 }
 
@@ -238,15 +240,15 @@ void build_shader_test_scene(genie::context& gs) {
     spv << "SPVBYTES";
   }
   {
-    std::ofstream manifest(shader_dir / "toon.json");
-    manifest << R"({
+    std::ofstream manifest(shader_dir / "toon.shader", std::ios::binary);
+    manifest << genie::test::baked_shader(R"({
       "fragment_spv": "toon.spv",
       "params": [{"name": "rim", "component_count": 1, "default_value": [1], "usage": "Custom"}],
       "textures": [{"name": "mask"}]
-    })";
+    })");
   }
   auto shader = std::dynamic_pointer_cast<genie::shader_asset>(
-      gs.asset_manager->load("shaders/toon.json", "ShaderAsset"_key));
+      gs.asset_manager->load("shaders/toon.shader", "ShaderAsset"_key));
   ASSERT_NE(shader, nullptr);
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while ((*shader)["state"_key].as<bison::key_t>().id == "loading"_key.id &&
@@ -264,7 +266,7 @@ void build_shader_test_scene(genie::context& gs) {
   ASSERT_NE(shaded_mat, nullptr);
   shaded_mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
   wait_for_atlas_loaded(gs, "textures/test.atlas");
-  shaded_mat->set_shader_name("shaders/toon.json", *gs.asset_manager);
+  shaded_mat->set_shader_name("shaders/toon.shader", *gs.asset_manager);
   ASSERT_NE(shaded_mat->resolved_shader(*gs.asset_manager), nullptr);
   auto* textures_obj = (*shaded_mat)["shader_textures"_key].as<dynamic_ptr>().get();
   ASSERT_NE(textures_obj, nullptr);
@@ -1534,10 +1536,10 @@ std::string write_post_effect(const genie::context& gs, const std::string& name,
   std::filesystem::create_directories(dir);
   std::ofstream(dir / (name + ".frag.spv")) << "SPIRV";
   std::ofstream(dir / (name + ".frag.glsl")) << "#version 330 core\n";
-  std::ofstream(dir / (name + ".postfx.json"))
-      << R"({"prelude_version": 1, "stage": "Final", "passes": [{"name": "main", "inputs": [)" << inputs
-      << R"(], "fragment_spv": ")" << name << R"(.frag.spv", "fragment_glsl": ")" << name << R"(.frag.glsl"}]})";
-  const std::string path = "postfx/" + name + ".postfx.json";
+  std::ofstream(dir / (name + ".postfx"), std::ios::binary) << genie::test::baked_postfx(
+      R"({"prelude_version": 1, "stage": "Final", "passes": [{"name": "main", "inputs": [)" + inputs +
+      R"(], "fragment_spv": ")" + name + R"(.frag.spv", "fragment_glsl": ")" + name + R"(.frag.glsl"}]})");
+  const std::string path = "postfx/" + name + ".postfx";
   auto a = gs.asset_manager->load(path, "PostEffectAsset"_key);
   for (int i = 0; i < 400 && a->state().id == "loading"_key.id; ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));

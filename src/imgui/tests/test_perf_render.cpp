@@ -4,6 +4,8 @@
  * @brief System timings and counters measured over a real scene with the
  *        mock renderer (spec/38_performance_panel PLAN steps 2 and 3).
  */
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/material_asset.hpp"
@@ -73,8 +75,9 @@ class PerfRenderTest : public ::testing::Test {
   /// A material over a one-image atlas of its own.
   std::string material(const std::string& name) {
     write("textures/" + name + ".atlas",
-        R"({"page_size": 64, "filter": "linear", "channels": {"albedo": 1, "normal": 0, "depth": 0},)"
-        R"( "images": [{"name": "i", "page": 0, "x": 0, "y": 0, "w": 64, "h": 64}]})");
+        genie::test::baked_atlas(
+            R"({"page_size": 64, "filter": "linear", "channels": {"albedo": 1, "normal": 0, "depth": 0},)"
+            R"( "images": [{"name": "i", "page": 0, "x": 0, "y": 0, "w": 64, "h": 64}]})"));
     const std::string path = "materials/" + name + ".mat";
     auto mat = std::dynamic_pointer_cast<genie::material_asset>(gs().asset_manager->load(path, "MaterialAsset"_key));
     mat->set_image("textures/" + name + ".atlas#i", *gs().asset_manager);

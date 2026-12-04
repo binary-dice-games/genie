@@ -55,14 +55,14 @@ TEST_F(McpPostfxTest, ListsTheProjectEffects) {
   ASSERT_FALSE(is_error) << r.dump();
   bool found_crt = false, found_preset = false;
   for (const json& e : r["effects"]) {
-    if (e["path"] == "postfx/crt.postfx.json") {
+    if (e["path"] == "postfx/crt.postfx") {
       found_crt = true;
       EXPECT_EQ(e["category"], "Retro");
       EXPECT_EQ(e["stage"], "Final");
     }
-    if (e["path"] == "postfx/crt_mono_amber.postfx.json") {
+    if (e["path"] == "postfx/crt_mono_amber.postfx") {
       found_preset = true;
-      EXPECT_EQ(e["preset_of"], "postfx/crt.postfx.json");
+      EXPECT_EQ(e["preset_of"], "postfx/crt.postfx");
       EXPECT_EQ(e["stage"], "Final"); // the base's
     }
   }
@@ -72,7 +72,7 @@ TEST_F(McpPostfxTest, ListsTheProjectEffects) {
 
 TEST_F(McpPostfxTest, DescribesAnEffectAndAPreset) {
   bool is_error = true;
-  json crt = call("describe_post_effect", {{"path", "postfx/crt.postfx.json"}}, is_error);
+  json crt = call("describe_post_effect", {{"path", "postfx/crt.postfx"}}, is_error);
   ASSERT_FALSE(is_error) << crt.dump();
   EXPECT_TRUE(crt["feedback"].get<bool>());
   bool has_mask_type = false;
@@ -86,15 +86,15 @@ TEST_F(McpPostfxTest, DescribesAnEffectAndAPreset) {
   EXPECT_EQ(crt["passes"].size(), 2u);
   EXPECT_EQ(crt["passes"][1]["scale"], "viewport");
 
-  json amber = call("describe_post_effect", {{"path", "postfx/crt_mono_amber.postfx.json"}}, is_error);
+  json amber = call("describe_post_effect", {{"path", "postfx/crt_mono_amber.postfx"}}, is_error);
   ASSERT_FALSE(is_error) << amber.dump();
-  EXPECT_EQ(amber["preset_of"], "postfx/crt.postfx.json");
+  EXPECT_EQ(amber["preset_of"], "postfx/crt.postfx");
   for (const json& p : amber["params"])
     if (p["name"] == "monochrome")
       EXPECT_FLOAT_EQ(p["default"][0].get<float>(), 1.0f);
 
-  call("describe_post_effect", {{"path", "postfx/no_such.postfx.json"}}, is_error);
+  call("describe_post_effect", {{"path", "postfx/no_such.postfx"}}, is_error);
   EXPECT_TRUE(is_error);
-  call("describe_post_effect", {{"path", "genie:../escape.postfx.json"}}, is_error);
+  call("describe_post_effect", {{"path", "genie:../escape.postfx"}}, is_error);
   EXPECT_TRUE(is_error);
 }

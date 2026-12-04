@@ -4,6 +4,7 @@
 ///        (spec/34_post_processing/DESIGN.md section 5.3).
 #include "src/toolchains/postfx_toolchain.hpp"
 
+#include "src/baked/baked_postfx.hpp"
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/post_shader_prelude.hpp"
 
@@ -192,6 +193,17 @@ bool in_history_without_declaration(const std::vector<std::string>& inputs, int 
   return false;
 }
 
+/// @brief Encodes the validated JSON manifest @p manifest as the binary
+///        `.postfx` at @p path.
+bool write_manifest(const std::filesystem::path& path, const ojson& manifest, std::string& error) {
+  const auto bytes = baked::encode_postfx(baked::postfx_from_json(manifest.dump()));
+  if (!write_text(path, std::string(bytes.begin(), bytes.end()))) {
+    error = "failed writing " + path.string();
+    return false;
+  }
+  return true;
+}
+
 } // namespace
 
 postfx_toolchain::postfx_toolchain(std::string glslc_path, std::string glslang_validator_path)
@@ -212,7 +224,7 @@ bool postfx_toolchain::process(
     return false;
   }
 
-  const std::filesystem::path manifest_path = input.output_dir / (input.output_name + ".postfx.json");
+  const std::filesystem::path manifest_path = input.output_dir / (input.output_name + ".postfx");
 
   // ── Preset ────────────────────────────────────────────────────────────────
   if (auto preset_it = input.sources.find("preset"); preset_it != input.sources.end()) {
@@ -252,10 +264,8 @@ bool postfx_toolchain::process(
       }
       value = numbers;
     }
-    if (!write_text(manifest_path, manifest.dump(2) + "\n")) {
-      error = "failed writing " + manifest_path.string();
+    if (!write_manifest(manifest_path, manifest, error))
       return false;
-    }
     outputs.push_back(manifest_path);
     return true;
   }
@@ -451,10 +461,8 @@ bool postfx_toolchain::process(
   }
   manifest["passes"] = passes_json;
 
-  if (!write_text(manifest_path, manifest.dump(2) + "\n")) {
-    error = "failed writing " + manifest_path.string();
+  if (!write_manifest(manifest_path, manifest, error))
     return false;
-  }
   outputs.push_back(manifest_path);
   return true;
 }

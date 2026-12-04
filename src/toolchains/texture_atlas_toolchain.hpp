@@ -85,9 +85,9 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  *  - `<output_name>.thumbnails/<image name>.png` -- a small, standalone,
  *    downscaled crop per logical image, referenced directly by the editor's
  *    Asset window (no cropped-subrect `Image` widget support needed).
- *  - `<output_name>.atlas` -- a hand-written JSON manifest (`page_size`,
- *    which channels are present, and each logical image's page index +
- *    pixel rect -- see this toolchain's `.cpp` for the exact shape).
+ *  - `<output_name>.atlas` -- a binary baked manifest (`page_size`,
+ *    filter, channel page counts and each logical image's page index,
+ *    pixel rect, animation, pivot and slice -- `src/baked/baked_atlas.hpp`).
  *
  * **Pivots** (spec/27_sprite_sorting/DESIGN.md section 3.4). Two optional
  * `.meta` fields set each image's pivot, a point normalized to the image
@@ -100,9 +100,7 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  *    name (`fire`), an animation (`fire_burn`) or a logical image
  *    (`fire_burn_02`); the most specific match wins.
  *
- * A non-centre pivot is written as `"pivot": [x, y]` on the image's
- * manifest entry; centre pivots are omitted, so atlases without pivots bake
- * the same manifest as before. `process()` fails on an entry matching no
+ * Each image's manifest entry records its pivot (centre by default). `process()` fails on an entry matching no
  * image, a duplicate entry, both/neither pivot forms, or a value that is
  * not two finite numbers.
  *
@@ -113,8 +111,8 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * each packed (and padded) as its own logical image named
  * `<base>@<col>,<row>` (an animation frame keeps its `_<anim>_<frame>`
  * suffix after that). A piece whose albedo is fully transparent is not
- * packed. Each piece's manifest entry carries
- * `"slice": {"source": <base>, "col", "row", "cols", "rows"}`. `process()`
+ * packed. Each piece's manifest entry carries its slice: source base name,
+ * column, row and the source's column/row counts. `process()`
  * fails on an image whose size is not a multiple of its `tile_size`, an
  * entry matching no image, a duplicate entry, a malformed `tile_size`, or
  * any source file name containing `@` or `,` (reserved for pieces).
@@ -128,6 +126,11 @@ class texture_atlas_toolchain : public toolchain {
 
   std::string name() const override {
     return "texture_atlas";
+  }
+
+  /// 1: binary `.atlas` (spec/40_binary_baked_assets).
+  uint32_t output_version() const override {
+    return 1;
   }
 
   bool process(

@@ -31,6 +31,8 @@
 #include "context/context.hpp"
 #include "src/rmi/shared/ids.hpp"
 
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -852,9 +854,9 @@ class Spawner(Behaviour):
 }
 
 TEST_F(ScriptManagerTest, InstantiatePrefabCreatesALinkedInstance) {
-  write("prefabs/coin.prefab", R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Coin"},
+  write("prefabs/coin.prefab", bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Coin"},
       "components": [{"class": "TriggerComponent", "fields": {"width": 3.0}}],
-      "children": [{"key": "Shine", "class": "Object", "node": "#80000001", "fields": {"name": "Shine"}}]}})");
+      "children": [{"key": "Shine", "class": "Object", "node": "#80000001", "fields": {"name": "Shine"}}]}})"));
   write("scripts/minter.py", R"(
 import genie
 from genie import Behaviour, vec2
@@ -1165,8 +1167,8 @@ from genie import Behaviour
 class Flash(Behaviour):
     def on_start(self):
         cam = self.object.camera
-        cam.add_effect('postfx/hit_flash.postfx.json')
-        cam.add_effect(path='postfx/vignette.postfx.json')
+        cam.add_effect('postfx/hit_flash.postfx')
+        cam.add_effect(path='postfx/vignette.postfx')
         cam.set_effect_param(0, 'amount', 0.8)
         cam.set_effect_param(1, 'color', [1.0, 0.0, 0.0])
         cam.set_effect_weight(1, 0.5)
@@ -1183,7 +1185,7 @@ class Flash(Behaviour):
   auto vignette = std::make_shared<genie::post::effect_definition>();
   vignette->params = {genie::post::param_def{"color", 3}};
   const genie::post::slot_state first = cam->effect_state(0, vignette.get());
-  EXPECT_EQ(first.effect, "postfx/vignette.postfx.json");
+  EXPECT_EQ(first.effect, "postfx/vignette.postfx");
   EXPECT_FLOAT_EQ(first.weight, 0.5f);
   EXPECT_EQ(first.param_overrides.at("color"), (std::vector<float>{1.0f, 0.0f, 0.0f}));
   EXPECT_EQ(cam->effect_state(1, flash.get()).param_overrides.at("amount"), std::vector<float>{0.8f});

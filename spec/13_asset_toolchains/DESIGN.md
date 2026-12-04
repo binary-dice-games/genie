@@ -65,12 +65,13 @@ Plain JSON, parsed via `bison::extensions::from_json` — the same helper
 
 ## Baked output format
 
-Sources may be JSON; baked files should be binary bison objects (spec/01
-"Architectural decisions"). Only `animation` does this today, and `.scene`
-sources are already binary. The JSON outputs described below (`.mat`,
-`.atlas`, `.shader.json`, `.tileset`, `.postfx.json`, and copied prefabs and
-input maps) are to be converted by
-[spec/40_binary_baked_assets](../40_binary_baked_assets/PLAN.md). New
+Sources may be JSON; baked files are binary bison objects (spec/01
+"Architectural decisions"): `.mat`, `.atlas`, `.shader`, `.inputmap`,
+`.tileset`, `.postfx`, `.prefab` and `.anim` use the container and typed
+encoders of `src/baked/`
+([spec/40_binary_baked_assets](../40_binary_baked_assets/DESIGN.md)), and
+`.scene` sources are already binary. The only JSON the asset processor
+writes is the bake cache below (and `.meta` files, which are sources). New
 toolchains must write binary.
 
 ## `toolchain` interface (`toolchain.hpp`)
@@ -125,7 +126,7 @@ output files that bake produced) is persisted at
 {
   "entries": [
     {"meta_path": "shaders/demo_tint.meta", "signature": "b2aaed31bcd5796e",
-     "outputs": ["shaders/demo_tint.frag.spv", "shaders/demo_tint.shader.json"]}
+     "outputs": ["shaders/demo_tint.frag.spv", "shaders/demo_tint.shader"]}
   ]
 }
 ```
@@ -145,10 +146,9 @@ Two deliberate departures from "just serialize a `dynamic` with
   a `dynamic` as a JSON *object*, even one built numeric-indexed like an
   array, and resolves field names through the global `_rkey`/`DisplayName`
   registry — entirely wrong for a fixed on-disk schema a later run needs to
-  parse back byte-for-byte the same way. Both the cache file and the shader
-  toolchain's manifest and the texture atlas's `.atlas` manifest are
-  therefore **hand-written JSON text** (`json_write.hpp`'s
-  `json_escape()`/`json_string()`, shared by all three), with values still
+  parse back byte-for-byte the same way. The cache file (and the `.meta`
+  files `rebake.cpp` writes) are therefore **hand-written JSON text**
+  (`json_write.hpp`'s `json_escape()`/`json_string()`), with values still
   read out of the parsed `.meta`'s `bison::dynamic` via ordinary hash-keyed
   `get_as<T>()`/`findField<T>()` — reading was never the problem, only
   writing back out as JSON *text* was.
@@ -219,19 +219,15 @@ compiled via `glslc -fshader-stage=fragment ... -o <output_name>.frag.spv`
 — `std::system()`, quoted arguments, checked for a nonzero exit code or a
 missing/empty output file); other roles are ignored (a
 `"fragment_es300"` role fed the removed `web_deferred_renderer`).
-Writes `<output_name>.shader.json` in precisely the shape
-`shader_asset::load_contents()` expects (`"fragment_spv"`/
-`"params"`/`"textures"`, the last two copied straight
-from the `.meta`'s own `"shader_params"`/`"shader_textures"` — both already
-the same field shape `shader_asset.cpp`'s `populate_params()`/
-`populate_textures()` parse, since both are produced by the same generic
-`from_json` machinery). See the cache section above for why this manifest
-is hand-written JSON text rather than routed through
-`bison::extensions::to_json()`.
+Writes the binary manifest `<output_name>.shader` (spec/40): the SPIR-V
+file name plus the params and textures from the `.meta`'s own
+`"shader_params"`/`"shader_textures"`, names, order and defaults kept; the
+encoder in `src/baked/` is the one `shader_asset::load_contents()` decodes
+with.
 
 The demo project's `shaders/demo_tint.*` is this toolchain's worked example:
 `projects/demo/assets/shaders/demo_tint.frag.glsl` plus its `.meta` produce
-the build-generated (`.gitignore`d) `demo_tint.frag.spv`/`demo_tint.shader.json`
+the build-generated (`.gitignore`d) `demo_tint.frag.spv`/`demo_tint.shader`
 pair that the lighting scene's statue material references.
 
 ## `material_toolchain` and `font_toolchain`
@@ -239,7 +235,7 @@ pair that the lighting scene's statue material references.
 `"material"` (`material_toolchain.hpp/.cpp`): source role `"material"`, a JSON
 `{ "image", "color": [r,g,b,a], "shader_name", "emissive" }` (every key
 optional); validates types, that `color` is four finite numbers and that
-`emissive` is a number in [0, 1], and writes
+`emissive` is a number in [0, 1], and writes the binary
 `<output_name>.mat` with defaults filled in (white, empty strings) -- the file
 `material_asset::load_contents()` reads. `"font"` (`font_toolchain.hpp/.cpp`):
 source role `"font"` (`.ttf`/`.otf`/`.ttc`); checks the SFNT signature and
@@ -254,7 +250,9 @@ project's `scripts/**/*.py`.
 
 `"copy"` (`copy_toolchain.hpp/.cpp`): source role `"file"`; copies it
 byte-for-byte to `<output_name><ext>`, for content the engine reads as-is
-(sounds, scenes, prefabs, input maps, video).
+(sounds, scenes, video, native images). It refuses JSON/YAML, `.prefab` and
+`.material` sources: those types bake to binary through their own
+toolchains (spec/40_binary_baked_assets/DESIGN.md).
 
 The editor reruns these toolchains in-process after every material edit and
 from its "Rebuild" menu through `genie_asset_processor`; for that,
@@ -323,27 +321,17 @@ Outputs, all `.gitignore`d like the shader toolchain's `.spv`s:
 `<name>.albedo.<n>.png`/`.normal.<n>.png` (packed pages),
 `<name>.thumbnails/<image>.png` (a small downscaled crop per logical image,
 so an asset browser never has to sample a sub-rect out of a shared page for
-a preview), and `<name>.atlas` — hand-written JSON (not routed through
-`bison::extensions::to_json()`, same rationale as the `.meta` schema above:
-pixel rects, not pre-divided UVs, so no float-precision choice gets baked
-into the file format):
-
-```json
-{
-  "page_size": 4096,
-  "channels": { "albedo": 1, "normal": 1 },
-  "images": {
-    "chair": { "page": 0, "x": 0, "y": 0, "w": 128, "h": 128 }
-  }
-}
-```
+a preview), and `<name>.atlas`, the binary manifest (spec/40): page size,
+channels, and an indexed list of images, each with its name as a string
+value plus page and pixel rect (pixel rects, not pre-divided UVs, so no
+float-precision choice gets baked into the file format).
 
 ### Pivots
 
 The atlas `.meta` may set `"default_pivot"` and `"pivots"` (entries
 `{"image", "pivot" | "pivot_px"}` matching a logical image, an animation or
 a base name; most specific wins). Each image with a non-centre pivot gets
-`"pivot": [x, y]` (normalized, +y down) in the manifest, read into
+a pivot (normalized, +y down) in the manifest, read into
 `atlas_image_entry::pivot`. Unknown images, duplicate entries and malformed
 values fail the bake. See
 [spec/27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md) section 3.4.
@@ -474,7 +462,7 @@ reprocess, deleted-output reprocess despite an unchanged signature,
 `--force`, unknown toolchain, missing source, two independent assets both
 processed, empty/missing `assets_dir`, directory-source hashing); the
 shader toolchain against a real `glslc` (valid compile + manifest
-round-trip through the same JSON parsing `shader_asset` uses, ES300
+round-trip through the decoder `shader_asset` uses, ES300
 passthrough, missing-role and invalid-GLSL failure paths leaving no partial
 `.spv` behind); and the texture atlas toolchain (`parse_atlas_image_name()`'s
 naming-convention edge cases, packing/resampling, per-channel page

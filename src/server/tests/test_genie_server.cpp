@@ -5,6 +5,8 @@
  *        managers reachable by RMI, client-uploaded content loads, and the
  *        server's editor event pump.
  */
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/material_asset.hpp"
@@ -149,7 +151,7 @@ TEST_F(GenieServerClientTest, UploadedMatFileLoadsThroughAssetManager) {
   client_
       ->upload_file(
           "materials/red.mat",
-          R"({"image": "a.atlas#x", "color": [1.0, 0.0, 0.0, 1.0]})")
+          genie::test::baked_material(R"({"image": "a.atlas#x", "color": [1.0, 0.0, 0.0, 1.0]})"))
       .get();
 
   auto assets = client_->find_manager("asset_manager").get();

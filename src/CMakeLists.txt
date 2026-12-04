@@ -108,6 +108,38 @@ add_library(genie_script_vm STATIC
 target_include_directories(genie_script_vm PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_script_vm PUBLIC genie_pocketpy)
 
+# Binary baked resources (spec/40_binary_baked_assets): the container every
+# baked type uses and each type's encode/decode pair. bison only, so the
+# toolchains (no genie_core) and the engine share it.
+add_library(genie_baked STATIC
+  baked/baked_file.hpp
+  baked/baked_file.cpp
+  baked/baked_tree.hpp
+  baked/baked_material.hpp
+  baked/baked_material.cpp
+  baked/baked_atlas.hpp
+  baked/baked_atlas.cpp
+  baked/baked_shader.hpp
+  baked/baked_shader.cpp
+  baked/baked_input_map.hpp
+  baked/baked_input_map.cpp
+  baked/baked_postfx.hpp
+  baked/baked_postfx.cpp
+  baked/baked_prefab.hpp
+  baked/baked_prefab.cpp
+  baked/tileset_definition.hpp
+  baked/tileset_definition.cpp
+  baked/tileset_json.hpp
+  # The canonical control tables (SDL-free) validate input-map sources.
+  input/input_controls.hpp
+  input/input_controls.cpp
+)
+target_include_directories(genie_baked PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison)
+# nlohmann_json (vendored by bison) parses and writes the JSON sources;
+# tileset_json.hpp exposes it.
+target_include_directories(genie_baked PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
+target_link_libraries(genie_baked PUBLIC bison genie_math)
+
 # Build-time asset baking pipeline (spec/13_asset_toolchains/DESIGN.md): scans a
 # source-asset tree (assets/) for .meta files and bakes each stale one via a
 # named toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.
@@ -139,6 +171,10 @@ add_library(genie_toolchains STATIC
   toolchains/script_toolchain.cpp
   toolchains/copy_toolchain.hpp
   toolchains/copy_toolchain.cpp
+  toolchains/input_map_toolchain.hpp
+  toolchains/input_map_toolchain.cpp
+  toolchains/prefab_toolchain.hpp
+  toolchains/prefab_toolchain.cpp
   toolchains/animation_toolchain.hpp
   toolchains/animation_toolchain.cpp
   animation/animation_data.hpp
@@ -149,11 +185,16 @@ add_library(genie_toolchains STATIC
   toolchains/texture_atlas_toolchain.cpp
   toolchains/tileset_toolchain.hpp
   toolchains/tileset_toolchain.cpp
+  toolchains/tileset_definition_toolchain.hpp
+  toolchains/tileset_definition_toolchain.cpp
   toolchains/stb_impl.cpp
   toolchains/thumbnail.hpp
   toolchains/thumbnail.cpp
   toolchains/asset_processor.hpp
   toolchains/asset_processor.cpp
+  toolchains/rebake.hpp
+  toolchains/rebake.cpp
+  toolchains/bake_source.cpp
 )
 # genie_toolchains compiles its own sources directly (unlike genie_math_dynamic,
 # an INTERFACE-only library whose field_array_view.hpp is only ever actually
@@ -169,7 +210,7 @@ target_include_directories(genie_toolchains PUBLIC
   ${CMAKE_SOURCE_DIR}
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison
 )
-target_link_libraries(genie_toolchains PUBLIC bison genie_script_vm)
+target_link_libraries(genie_toolchains PUBLIC bison genie_baked genie_script_vm)
 # texture_atlas_toolchain.cpp/stb_impl.cpp need stb_image/stb_image_write/
 # stb_rect_pack/stb_image_resize2 (image decode, page-PNG encode, rect
 # packing, thumbnail downscale respectively) to pack source images into
@@ -322,8 +363,6 @@ add_library(genie_core STATIC
   input/input_action_map.cpp
   input/input_config.hpp
   input/input_config.cpp
-  input/input_controls.hpp
-  input/input_controls.cpp
   input/input_gesture_recognizer.hpp
   input/input_gesture_recognizer.cpp
   input/input_manager.hpp
@@ -480,7 +519,7 @@ add_subdirectory(net)
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
-target_link_libraries(genie_core PUBLIC wish_server genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf)
+target_link_libraries(genie_core PUBLIC wish_server genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf)
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture

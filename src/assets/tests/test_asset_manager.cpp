@@ -1,4 +1,6 @@
 // MIT License © 2026 Binary Dice Games
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
@@ -104,7 +106,7 @@ struct asset_manager_fixture : public ::testing::Test {
     manifest += "\"params\": [" + params_json + "],";
     manifest += "\"textures\": [" + textures_json + "]";
     manifest += "}";
-    return write_sandboxed_file(dir + "/shader.json", manifest);
+    return write_sandboxed_file(dir + "/test.shader", genie::test::baked_shader(manifest));
   }
 
   // Polls find(name) until its state stops being "loading" or @p timeout
@@ -330,7 +332,8 @@ TEST_F(asset_manager_fixture, ShaderAssetFailsWhenNeitherStageProvided) {
 
 TEST_F(asset_manager_fixture, ShaderAssetRejectsFragmentPathEscapingManifestDirectory) {
   std::string path = write_sandboxed_file(
-      "shaders/escape/shader.json", R"({"fragment_spv": "../../outside.spv", "params": [], "textures": []})");
+      "shaders/escape/test.shader",
+      genie::test::baked_shader(R"({"fragment_spv": "../../outside.spv", "params": [], "textures": []})"));
 
   manager->load(path, kShaderAsset);
   auto settled = wait_until_settled(path, std::chrono::seconds(5), kShaderAsset);
@@ -433,7 +436,7 @@ const char* kPrefabText = R"({"genie_prefab": 1, "root": {"class": "Object", "fi
 } // namespace
 
 TEST_F(asset_manager_fixture, LoadSyncReturnsALoadedPrefab) {
-  write_sandboxed_file("p/crate.prefab", kPrefabText);
+  write_sandboxed_file("p/crate.prefab", bdg::genie::test::baked_prefab(kPrefabText));
   auto a = manager->load_sync("p/crate.prefab", kPrefabAsset);
   ASSERT_TRUE(a);
   EXPECT_EQ(a->state(), "loaded"_key);
@@ -446,7 +449,7 @@ TEST_F(asset_manager_fixture, LoadSyncReturnsALoadedPrefab) {
 }
 
 TEST_F(asset_manager_fixture, LoadSyncAfterAsyncLoadSettlesToLoaded) {
-  write_sandboxed_file("p/crate.prefab", kPrefabText);
+  write_sandboxed_file("p/crate.prefab", bdg::genie::test::baked_prefab(kPrefabText));
   auto async_a = manager->load("p/crate.prefab", kPrefabAsset);
   auto sync_a = manager->load_sync("p/crate.prefab", kPrefabAsset);
   EXPECT_EQ(async_a, sync_a);
@@ -459,17 +462,24 @@ TEST_F(asset_manager_fixture, LoadSyncOfAnInvalidPrefabFails) {
   write_sandboxed_file("p/bad.prefab", "{nope");
   auto a = manager->load_sync("p/bad.prefab", kPrefabAsset);
   EXPECT_EQ(a->state(), "failed"_key);
+  // A JSON source is not a baked prefab.
+  write_sandboxed_file("p/source.prefab", kPrefabText);
+  EXPECT_EQ(manager->load_sync("p/source.prefab", kPrefabAsset)->state(), "failed"_key);
   EXPECT_THROW(manager->load_sync("../escape.prefab", kPrefabAsset), std::runtime_error);
 }
 
 TEST_F(asset_manager_fixture, PrefabRevisionChangesWithContent) {
-  write_sandboxed_file("p/crate.prefab", kPrefabText);
+  write_sandboxed_file("p/crate.prefab", bdg::genie::test::baked_prefab(kPrefabText));
   auto a = manager->load_sync("p/crate.prefab", kPrefabAsset);
   auto* prefab = dynamic_cast<genie::prefab_asset*>(a.get());
   const std::string rev1 = prefab->revision();
   EXPECT_FALSE(rev1.empty());
   EXPECT_EQ(a->get_as<std::string>("revision"_key), rev1);
-  write_sandboxed_file("p/crate.prefab", std::string(kPrefabText) + " ");
+  EXPECT_EQ(rev1, genie::prefab_content_hash(bdg::genie::test::baked_prefab(kPrefabText)))
+      << "the revision hashes the baked bytes";
+  std::string renamed = kPrefabText;
+  renamed.replace(renamed.find("Crate"), 5, "Box");
+  write_sandboxed_file("p/crate.prefab", bdg::genie::test::baked_prefab(renamed));
   manager->reload_all();
   EXPECT_NE(prefab->revision(), rev1);
 }

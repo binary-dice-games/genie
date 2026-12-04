@@ -48,8 +48,9 @@ and input callbacks and coroutines; C++ coroutines for engine-side logic.
 [Guide](docs/networking.md)
 
 **Assets.** Sources in `assets/` are baked into `resources/` by toolchains
-named in `.meta` files. Sources may be JSON; baked files are meant to be
-binary bison objects ([still being converted](spec/40_binary_baked_assets/PLAN.md)).
+named in `.meta` files. Sources may be JSON; baked files are binary bison
+objects ([format](spec/40_binary_baked_assets/DESIGN.md)): an old baked file
+is rejected, and a rebake fixes it.
 Scenes load in the background, and content can ship as packages.
 [Toolchains](spec/13_asset_toolchains/DESIGN.md),
 [loading](docs/loading.md), [packages](docs/packages.md)

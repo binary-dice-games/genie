@@ -31,8 +31,9 @@ class post_texture_desc : public bison::cloneable_dynamic<post_texture_desc> {
 };
 
 /**
- * @brief A post-processing effect, loaded from the `<name>.postfx.json`
- *        manifest the `postfx` toolchain writes (spec/34 section 5.3).
+ * @brief A post-processing effect, loaded from the binary `<name>.postfx`
+ *        manifest the `postfx` toolchain writes (spec/34 section 5.3,
+ *        spec/40_binary_baked_assets).
  *
  * Fields (registered by `register_post_effect_asset()`), all set by
  * `load_contents()` for reflection, the Inspector and MCP:
@@ -49,8 +50,9 @@ class post_texture_desc : public bison::cloneable_dynamic<post_texture_desc> {
  * The renderer reads the immutable `post::effect_definition` instead of the
  * fields (`definition()`/`resolved_definition()`), which also carries the
  * loaded shader code. `load_contents()` fails (asset state `"failed"`) on a
- * prelude-version mismatch, an unreadable shader file or any declaration
- * that breaks section 3.1's invariants.
+ * file that is not a current baked `.postfx`, a prelude-version mismatch,
+ * an unreadable shader file or any declaration that breaks section 3.1's
+ * invariants.
  */
 class post_effect_asset : public asset {
  public:

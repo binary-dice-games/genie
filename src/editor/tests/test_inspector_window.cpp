@@ -1,4 +1,6 @@
 // MIT License © 2026 Binary Dice Games
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
@@ -296,7 +298,7 @@ class InspectorWindowTest : public test::GenieSessionTest {
   genie::material_asset* open_material(const std::string& path) {
     auto file = ctx_->resource_dir / path;
     std::filesystem::create_directories(file.parent_path());
-    std::ofstream(file) << R"({"image": "", "color": [1.0, 1.0, 1.0, 1.0], "shader_name": ""})";
+    genie::test::write_baked_material(file, R"({"image": "", "color": [1.0, 1.0, 1.0, 1.0], "shader_name": ""})");
     ctx_->editor_manager->select_asset("MaterialAsset", path);
     for (int i = 0; i < 100; ++i) {
       pump();
@@ -1143,7 +1145,7 @@ TEST_F(InspectorWindowTest, EditingAMaterialRewritesItsSourceAndRerunsTheToolcha
 TEST_F(InspectorWindowTest, SelectingAMaterialAssetShowsItsParameters) {
   auto file = ctx_->resource_dir / "materials/pick.mat";
   std::filesystem::create_directories(file.parent_path());
-  std::ofstream(file) << R"({"image": "", "color": [1.0, 0.5, 0.25, 1.0], "shader_name": ""})";
+  genie::test::write_baked_material(file, R"({"image": "", "color": [1.0, 0.5, 0.25, 1.0], "shader_name": ""})");
 
   auto created = create_object_with_material("A", "materials/hero.mat");
   ctx_->editor_manager->select(created.ref);
@@ -1496,15 +1498,15 @@ std::string write_test_effect(genie::context& ctx) {
   std::filesystem::create_directories(dir);
   std::ofstream(dir / "fx.frag.spv") << "SPIRV";
   std::ofstream(dir / "fx.frag.glsl") << "#version 330 core\n";
-  std::ofstream(dir / "fx.postfx.json") << R"({"prelude_version": 1, "display_name": "Test FX", "stage": "Scene",
+  std::ofstream(dir / "fx.postfx", std::ios::binary) << bdg::genie::test::baked_postfx(R"({"prelude_version": 1, "display_name": "Test FX", "stage": "Scene",
       "params": [{"name": "strength", "component_count": 1, "default_value": [0.5], "display_name": "Strength",
                   "min": 0, "max": 2}],
       "passes": [{"name": "main", "inputs": ["source"], "fragment_spv": "fx.frag.spv",
-                  "fragment_glsl": "fx.frag.glsl"}]})";
-  auto a = ctx.asset_manager->load("postfx/fx.postfx.json", "PostEffectAsset"_key);
+                  "fragment_glsl": "fx.frag.glsl"}]})");
+  auto a = ctx.asset_manager->load("postfx/fx.postfx", "PostEffectAsset"_key);
   for (int i = 0; i < 200 && a->state().id == "loading"_key.id; ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  return "postfx/fx.postfx.json";
+  return "postfx/fx.postfx";
 }
 
 } // namespace
@@ -1541,7 +1543,7 @@ TEST_F(InspectorCameraEffectsTest, SlotsOfferOnlyEnableReorderAndRemove) {
 
 TEST_F(InspectorCameraEffectsTest, SelectingAnEffectAssetEditsItsDefaultsUndoably) {
   select_camera_with_effect();
-  ctx_->editor_manager->select_asset("PostEffectAsset", "postfx/fx.postfx.json");
+  ctx_->editor_manager->select_asset("PostEffectAsset", "postfx/fx.postfx");
   pump();
   auto strength = find_table_value_widget(find_element("vbox.sections.effect.fields"), "Strength");
   ASSERT_TRUE(strength);
@@ -1551,7 +1553,7 @@ TEST_F(InspectorCameraEffectsTest, SelectingAnEffectAssetEditsItsDefaultsUndoabl
   ctx_->top_level_handlers.at(root_)->on_event(
       (*strength)["__wish_id"_key].as<bison::key_t>(), "changed"_key, std::move(payload));
   auto* fx = dynamic_cast<genie::post_effect_asset*>(
-      ctx_->asset_manager->load("postfx/fx.postfx.json", "PostEffectAsset"_key).get());
+      ctx_->asset_manager->load("postfx/fx.postfx", "PostEffectAsset"_key).get());
   ASSERT_TRUE(fx && fx->definition());
   EXPECT_FLOAT_EQ(fx->definition()->params[0].default_value[0], 1.5f);
   ctx_->editor_manager->undo(*ctx_);
@@ -1570,7 +1572,7 @@ TEST_F(InspectorCameraEffectsTest, DroppingAnEffectAddsASlotAndMenuItemsEditSlot
   ASSERT_TRUE(add);
   for (int i = 0; i < 2; ++i) {
     dynamic payload;
-    payload["payload"_key] = std::string{"PostEffectAsset|postfx/fx.postfx.json"};
+    payload["payload"_key] = std::string{"PostEffectAsset|postfx/fx.postfx"};
     fire_on(add, "dropped"_key, std::move(payload));
     pump();
     add = find_element(base_ + ".effect_add.value");
@@ -1578,7 +1580,7 @@ TEST_F(InspectorCameraEffectsTest, DroppingAnEffectAddsASlotAndMenuItemsEditSlot
       add = find_element(base_ + ".effect_add");
   }
   ASSERT_EQ(cam()->effect_count(), 2);
-  EXPECT_EQ(cam()->effect_state(1, nullptr).effect, "postfx/fx.postfx.json");
+  EXPECT_EQ(cam()->effect_state(1, nullptr).effect, "postfx/fx.postfx");
 
   fire(base_ + ".effect1.remove", "clicked"_key);
   EXPECT_EQ(cam()->effect_count(), 1);
