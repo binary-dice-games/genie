@@ -3,6 +3,7 @@
 /// @brief Registers the AnimatedMeshComponent prototype and implements its
 ///        cached atlas resolution.
 #include "src/scene/animated_mesh_component.hpp"
+#include "src/net/net_attributes.hpp"
 #include "src/animation/animatable.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/assets/asset_ref.hpp"
@@ -64,6 +65,7 @@ void register_animated_mesh_component() {
       "animation"_rkey,
       field{
           std::string{""},
+          attr<Replicated>(),
           attr<DisplayName>("Animation"),
           attr<Description>("Selected animation name, e.g. \"attack\". Empty means nothing plays."),
           attr<Category>("Animation"),
@@ -78,6 +80,7 @@ void register_animated_mesh_component() {
       "frame_rate"_rkey,
       field{
           float{5.0f},
+          attr<Replicated>(),
           attr<DisplayName>("Frame Rate"),
           attr<Description>("Playback speed, in frames per second."),
           attr<Category>("Animation")});
@@ -85,6 +88,7 @@ void register_animated_mesh_component() {
       "loop"_rkey,
       field{
           true,
+          attr<Replicated>(),
           attr<DisplayName>("Loop"),
           attr<Description>("True repeats the animation indefinitely; false plays it \"Iterations\" "
                             "times then holds the last frame."),
@@ -101,6 +105,7 @@ void register_animated_mesh_component() {
       "playing"_rkey,
       field{
           true,
+          attr<Replicated>(),
           attr<DisplayName>("Playing"),
           attr<Description>("Whether playback is actively advancing. Set to false to pause on the "
                             "current frame."),
@@ -109,6 +114,7 @@ void register_animated_mesh_component() {
       "color"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
+          attr<Replicated>(),
           attr<DisplayName>("Color"),
           attr<Description>("Tint, multiplied over the current frame's texture."),
           attr<Category>("Appearance"),

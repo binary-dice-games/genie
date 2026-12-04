@@ -8,6 +8,8 @@ deterministically before real sockets are involved.
 
 ## Step 1 — Component, attributes and configuration
 
+**Status: done.**
+
 **Goal:** networked objects and replicated fields can be declared (DESIGN 7,
 8.1, 13.2).
 
@@ -27,6 +29,8 @@ rejected at registration.
 
 ## Step 2 — Driver interface and loopback driver
 
+**Status: done.**
+
 **Goal:** bytes move between in-process peers with controllable impairment
 (DESIGN 5).
 
@@ -41,6 +45,10 @@ payloads over `max_unreliable_payload()` are rejected; connect/disconnect
 events on both ends; a blocked link never connects.
 
 ## Step 3 — Protocol encoding
+
+**Status: done.** Deviation: object values carry a `u8` ownership epoch
+(values from an earlier authority are dropped after a transfer) and field
+identities are `component key, field key` pairs; see docs/networking.md.
 
 **Goal:** every message of DESIGN 9.3/9.4 encodes and decodes (DESIGN 9.4).
 

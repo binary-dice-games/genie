@@ -473,6 +473,8 @@ add_library(genie_core STATIC
   editor/game_shell.cpp
 )
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR})
+# Networking sources (spec/39_networking), listed by src/net/CMakeLists.txt.
+add_subdirectory(net)
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)

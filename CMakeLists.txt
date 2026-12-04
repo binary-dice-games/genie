@@ -58,6 +58,15 @@ option(GENIE_SDL3_GL_ES "Run sdl3_gl_renderer on an OpenGL ES 3.0 context instea
 
 # Browser build only (spec/20_webassembly/DESIGN.md): link the genie app
 # with LTO and Closure (the `wasm-release` preset turns it on).
+# Networking (spec/39_networking/DESIGN.md section 5): the UDP (ENet) driver.
+# Replication and the in-process loopback driver always build; browsers
+# cannot open UDP sockets, so the option defaults OFF for the wasm build.
+if(EMSCRIPTEN)
+  option(GENIE_ENABLE_NET "Build the UDP (ENet) network driver" OFF)
+else()
+  option(GENIE_ENABLE_NET "Build the UDP (ENet) network driver" ON)
+endif()
+
 option(GENIE_WASM_RELEASE "Optimize the WebAssembly genie app for size/speed (LTO, Closure)" OFF)
 
 # genie's own sdl3_gpu_renderer/sdl3_gl_renderer (below) don't use

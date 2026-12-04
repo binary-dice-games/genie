@@ -3,6 +3,8 @@
 /// @brief Implementation of register_engine_classes().
 #include "src/imgui/timeline_renderer.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/net/net_attributes.hpp"
+#include "src/scene/network_component.hpp"
 
 #include "src/animation/animation_manager.hpp"
 #include "src/scene/animation_component.hpp"
@@ -127,6 +129,7 @@ void register_engine_classes() {
   register_agent_info_component();
   register_nav_terrain_component();
   register_prefab_instance_component();
+  register_network_component();
   register_object();
   register_layer();
   register_sketch_element();
@@ -176,6 +179,8 @@ void register_engine_classes() {
   register_viewport();
   register_curve_editor_element();
   register_timeline_element();
+  // Interpolated only on float fields (spec/39_networking section 8.1).
+  check_net_attributes(bison::key_t{"genie"});
 }
 
 } // namespace bdg::genie

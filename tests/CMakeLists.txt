@@ -77,6 +77,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/events/tests" "${CMAKE_BINARY_DIR}/src
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/logging/tests" "${CMAKE_BINARY_DIR}/src/logging/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/editor/tests" "${CMAKE_BINARY_DIR}/src/editor/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/mcp/tests" "${CMAKE_BINARY_DIR}/src/mcp/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/net/tests" "${CMAKE_BINARY_DIR}/src/net/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/server/tests" "${CMAKE_BINARY_DIR}/src/server/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/ui/tests" "${CMAKE_BINARY_DIR}/src/ui/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/imgui/tests" "${CMAKE_BINARY_DIR}/src/imgui/tests")
