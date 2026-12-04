@@ -1263,6 +1263,7 @@ TEST_F(InspectorWindowTest, SceneSectionLinksAndUnlinksPackagesUndoably) {
   bdg::genie::testing::scratch_dir dir;
   dir.write("assets/core/core.package.meta", "{}");
   dir.write("assets/sfx/sfx.package.meta", "{}");
+  dir.write("assets/music/music.package.meta", "{}");
   genie::project proj;
   proj.assets_dir = dir.path / "assets";
   proj.resources_dir = dir.path / "resources";
@@ -1274,20 +1275,32 @@ TEST_F(InspectorWindowTest, SceneSectionLinksAndUnlinksPackagesUndoably) {
   auto startup = find_element("vbox.sections.scene.packages.startup");
   ASSERT_TRUE(startup);
   EXPECT_NE(startup->get_as<std::string>("text"_key, "").find("core"), std::string::npos);
-  auto combo = find_element("vbox.sections.scene.packages.link");
-  ASSERT_TRUE(combo);
-  EXPECT_EQ(split_lines(combo->get_as<std::string>("items"_key, "")),
-            (std::vector<std::string>{"Link Package...", "sfx"}))
-      << "the startup package is always visible, so it is not offered";
-
-  dynamic payload;
-  payload["value"_key] = 1;
-  fire_on(combo, "changed"_key, std::move(payload));
   auto sc = ctx_->scene_manager->find("Demo"_key);
+  auto drop = [&](const std::string& slot, const std::string& value) {
+    dynamic payload;
+    payload["type"_key] = std::string{"GenieAsset"};
+    payload["payload"_key] = value;
+    fire("vbox.sections.scene.packages." + slot, "dropped"_key, std::move(payload));
+  };
+  ASSERT_TRUE(find_element("vbox.sections.scene.packages.add"));
+  // The startup package, unknown names and other asset kinds link nothing.
+  drop("add", "AssetPackage|core");
+  drop("add", "AssetPackage|nope");
+  drop("add", "TextureAsset|sfx/beep.png");
+  EXPECT_TRUE(sc->packages().empty());
+
+  drop("add", "AssetPackage|sfx");
   EXPECT_EQ(sc->packages(), (std::vector<std::string>{"sfx"}));
   EXPECT_EQ(ctx_->editor_manager->undo_description(), "Link Package \"sfx\"");
   pump();
   ASSERT_TRUE(find_element("vbox.sections.scene.packages.linked0"));
+
+  // Dropping on a linked entry replaces it, in one undo step.
+  drop("linked0", "AssetPackage|music");
+  EXPECT_EQ(sc->packages(), (std::vector<std::string>{"music"}));
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(sc->packages(), (std::vector<std::string>{"sfx"}));
+  pump();
 
   // Unused: unlinks without asking.
   fire("vbox.sections.scene.packages.linked0.remove", "clicked"_key);

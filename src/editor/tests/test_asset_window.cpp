@@ -618,7 +618,12 @@ TEST_F(AssetWindowPackagesTest, PackageFoldersShowThePackageIcon) {
   for (const auto& [path, elem] : ctx_->ui_objects)
     if (path.rfind(root_ + ".vbox.body.files.grid.t", 0) == 0 && elem->class_key() == "Button"_key &&
         elem->get_as<std::string>("tooltip"_key, "").rfind("core\n", 0) == 0)
+    {
       core_icon = elem->get_as<std::string>("icon"_key, "") == genie::genie_icon("package");
+      // The folder is the package's draggable reference.
+      EXPECT_EQ(elem->get_as<std::string>("drag_type"_key, ""), "GenieAsset");
+      EXPECT_EQ(elem->get_as<std::string>("drag_payload"_key, ""), "AssetPackage|core");
+    }
   EXPECT_TRUE(core_icon);
 
 }

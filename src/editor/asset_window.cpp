@@ -853,6 +853,16 @@ void asset_window::rebuild_view(context& gs) {
     return it == package_folders.end() || it->second == leaf ? leaf : leaf + " (" + it->second + ")";
   };
 
+  // A package folder is the package's reference: drag it onto the Inspector's
+  // package list to link it.
+  auto set_package_drag = [&](wish::ui_element& w, const std::string& f) {
+    auto it = package_folders.find(f);
+    if (it == package_folders.end())
+      return;
+    w["drag_type"_key] = std::string{"GenieAsset"};
+    w["drag_payload"_key] = "AssetPackage|" + it->second;
+  };
+
   // ── Folder tree (left pane): nested TreeNodes, a click navigates.
   const std::string tree_base = internal_root_key_ + ".vbox.body.folders";
   std::map<std::string, wish::ui_element_ptr> nodes;
@@ -869,6 +879,7 @@ void asset_window::rebuild_view(context& gs) {
     // Dropping a Hierarchy row on a folder saves it as a prefab there
     // (spec/24_prefabs/DESIGN.md section 7.3).
     (*node)["drop_type"_key] = std::string{"HierarchyObject"};
+    set_package_drag(*node, f);
     nodes[f] = node;
     node_children[f] = dynamic_ptr{key_t{0U}, {}};
   }
@@ -974,6 +985,7 @@ void asset_window::rebuild_view(context& gs) {
       (*thumb)["height"_key] = tile;
       (*thumb)["tooltip"_key] = package_folders.count(f) ? f + "\nPackage \"" + package_folders[f] + "\"" : f;
       folder_targets_[wish_id_of(thumb)] = f;
+      set_package_drag(*thumb, f);
       add_tile(thumb, folder_label(f), f, tile_path, {});
     }
   }

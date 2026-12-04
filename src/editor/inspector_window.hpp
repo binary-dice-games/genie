@@ -297,13 +297,23 @@ class inspector_window : public wish::form {
 
   // ── Linked packages (spec/36_asset_packages section 6.6) ──────────────────
   /// @brief The scene section's package rows: own and startup package
-  ///        (fixed, dimmed), linked packages with remove buttons, a
-  ///        "Link Package..." combo, and an unlink confirmation.
+  ///        (fixed, dimmed), the linked packages as drop slots with remove
+  ///        buttons, an "Add Package" slot, and an unlink confirmation.
   void build_packages_rows(context& gs, bison::key_t scene_name, const std::string& base_path,
                            bison::dynamic_ptr& section_children, size_t& idx);
-  /// @brief Handles the package rows' clicks and combo; false when
-  ///        @p widget_id is not one of them.
+  /// @brief Handles the package rows' clicks and drops, and swallows package
+  ///        drops on other widgets; false when the event is neither.
   bool on_package_event(context& gs, bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload);
+  /// @brief Link @p package from a drop on slot @p index (-1: "Add Package";
+  ///        otherwise it replaces that entry). Packages that are unknown or
+  ///        already visible to the scene are ignored.
+  void on_package_dropped(context& gs, int32_t index, const std::string& package);
+  /// @brief Unlink @p name (or swap it for @p replacement), asking for
+  ///        confirmation first if the scene still uses it.
+  void request_unlink_package(
+      context& gs, bison::key_t scene_name, const std::string& name, const std::string& replacement);
+  /// @brief request_unlink_package() without the confirmation; one undo step.
+  void unlink_package(context& gs, bison::key_t scene_name, const std::string& name, const std::string& replacement);
   void on_add_component_clicked(context& gs, bison::key_t widget_id);
   void on_name_changed(context& gs, const bison::dynamic& payload);
   void on_object_menu(context& gs, bison::key_t widget_id);
@@ -490,10 +500,11 @@ class inspector_window : public wish::form {
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> remove_buttons_;
   /// Package rows: unlink button id -> package name.
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> package_unlink_buttons_;
-  bison::key_t package_link_combo_{0U};        ///< "Link Package..." combo
-  std::vector<std::string> package_link_choices_; ///< its items after the placeholder
+  /// Package drop slot id -> linked entry index (-1: "Add Package").
+  std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> package_drop_widgets_;
   bison::key_t package_confirm_button_{0U};    ///< "Unlink anyway"
   std::string pending_unlink_; ///< package whose unlink waits for confirmation
+  std::string pending_replacement_; ///< package replacing it, or empty
 
   subscription_id scene_changed_sub_{0};
   subscription_id select_sub_{0};

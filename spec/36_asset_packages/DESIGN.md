@@ -457,10 +457,14 @@ packaged project is exit code 2. The wasm build preloads `<build_dir>` at
   packages written/skipped and files compressed/reused.
 - **Linking packages.** The Inspector's scene section lists the scene's
   visible set: its own package and the startup package (fixed, shown
-  dimmed) and the linked packages, each with a remove button, plus an
-  **Link Package...** picker over the project's declarations. Linking and
-  unlinking are undoable editor commands (`set_scene_packages_command`).
-  Unlinking a package the scene still uses asks first, listing the objects
+  dimmed) and the linked packages as a list of drop slots, like a camera's
+  effects, each with a remove button, plus an **Add Package** slot. A package
+  is referenced by dragging its folder (tile or tree node) from the Assets
+  panel (`AssetPackage|<name>`); other drop targets ignore it. A drop on a
+  linked entry replaces it. Entries have no reorder or enable buttons: link
+  order has no effect and a link cannot be disabled. Linking and unlinking
+  are undoable editor commands (`set_scene_packages_command`). Unlinking or
+  replacing a package the scene still uses asks first, listing the objects
   that use it.
 - The **Assets panel** shows only files in the edited scene's visible set
   (and files in no package, marked "not packaged"). A **Packages**

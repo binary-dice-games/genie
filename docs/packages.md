@@ -46,8 +46,11 @@ A scene may use files from its **visible set**:
 2. the startup package;
 3. the packages **linked** in the scene's `"packages"` list.
 
-Links are set by hand: in the Inspector's Scene section (link, unlink), or
-with the Assets panel's **Link Package** button for the selected file. The
+Links are set by hand. In the Inspector's Scene section, drag a package
+folder from the Assets panel onto **Add Package** (or onto a linked entry to
+replace it); the delete button unlinks. Choose **All Packages** in the Assets
+panel to see packages that are not linked yet. The Assets panel's
+**Link Package** button links the selected file's package. The
 Assets panel shows only the visible set (**Linked Packages**) unless **All
 Packages** is chosen; files of unlinked packages are then dimmed, and files
 in no package are marked `*`. Dropping one of them into the scene
