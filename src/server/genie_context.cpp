@@ -12,6 +12,7 @@ using namespace bdg::bison;
 void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   files = std::make_shared<file_system>(resource_dir);
   files->register_root();
+  extensions = std::make_shared<extension_host>();
   package_manager = package_manager::instantiate(files);
   std::weak_ptr<genie::package_manager> weak_packages = package_manager;
   files->set_missing_hint([weak_packages](const std::string& rel) {
@@ -114,7 +115,10 @@ scene_ptr context::begin_scene_frame() {
     package_manager->process_pending(); // after the switch: acquire before release
   scene_ptr current = scene_manager->active_scene();
   if (has_ticked_scene && ticked_scene.lock() != current) {
-    // Scripts first: their on_destroy may still use the other managers.
+    // Extensions and scripts first: their stop/destroy code may still use the
+    // other managers.
+    if (extensions)
+      extensions->stop_scene(*this);
     if (script_manager)
       script_manager->clear();
     if (physics_manager)

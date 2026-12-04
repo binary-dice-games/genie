@@ -45,6 +45,9 @@ gestures; spatialized sound and music crossfades.
 and input callbacks and coroutines; C++ coroutines for engine-side logic.
 [Guide](docs/scripting.md)
 
+**Extensions.** A project's `src/` folder is compiled into genie, adding C++
+components and game logic. [Guide](docs/extensions.md)
+
 **Multiplayer.** Replicated objects, client-server or peer-to-peer.
 [Guide](docs/networking.md)
 
@@ -118,6 +121,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/building.md](docs/building.md) | Prerequisites, CMake options, platform notes. |
 | [docs/examples.md](docs/examples.md) | Running the `genie` app. |
 | [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
+| [docs/extensions.md](docs/extensions.md) | C++ project extensions: layout, hooks, options. |
 | [docs/loading.md](docs/loading.md) | Background scene loading, loading screens, the active scene. |
 | [docs/packages.md](docs/packages.md) | Asset packages: declarations, linking packages to scenes, building, the packaged player. |
 | [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |

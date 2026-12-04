@@ -670,3 +670,90 @@ TEST_F(PhysicsManagerTest, IsoRampTreatedAsFull) {
   physics->debug_step(*sc, kFixedDt);
   EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, obj->id()), 1u);
 }
+
+// ── ray casting ──────────────────────────────────────────────────────────────
+
+TEST_F(PhysicsManagerTest, RayCastReturnsTheClosestHitWithPointNormalAndDistance) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> boxes[2];
+  for (int i = 0; i < 2; ++i) {
+    boxes[i] = make_object_with_pose("Box" + std::to_string(i), 10.0f + 10.0f * i, 0.0f);
+    add_rigidbody(*boxes[i], "Static"_key); // 1x1
+    lyr->add_object(key_t{"Box" + std::to_string(i)}, dynamic_ptr{std::static_pointer_cast<dynamic>(boxes[i])});
+  }
+  EXPECT_FALSE(physics->ray_cast(*sc, {0.0f, 0.0f}, {50.0f, 0.0f})) << "no world before the first step";
+  physics->debug_step(*sc, kFixedDt);
+
+  auto hit = physics->ray_cast(*sc, {0.0f, 0.0f}, {50.0f, 0.0f});
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id.id, boxes[0]->id().id);
+  EXPECT_NEAR(hit->point.x, 9.5f, 0.05f);
+  EXPECT_NEAR(hit->normal.x, -1.0f, 0.01f);
+  EXPECT_NEAR(hit->distance, 9.5f, 0.05f);
+
+  genie::ray_cast_options skip;
+  skip.ignore_object = boxes[0]->id();
+  hit = physics->ray_cast(*sc, {0.0f, 0.0f}, {50.0f, 0.0f}, skip);
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id.id, boxes[1]->id().id);
+
+  EXPECT_FALSE(physics->ray_cast(*sc, {0.0f, 0.0f}, {0.0f, 50.0f}));
+  EXPECT_FALSE(physics->ray_cast(*sc, {0.0f, 0.0f}, {0.0f, 0.0f}));
+  hit = physics->ray_cast(*sc, {10.0f, 0.0f}, {50.0f, 0.0f}); // starts inside Box0
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id.id, boxes[1]->id().id);
+
+  physics->reset_worlds();
+  EXPECT_FALSE(physics->ray_cast(*sc, {0.0f, 0.0f}, {50.0f, 0.0f}));
+}
+
+TEST_F(PhysicsManagerTest, RayCastSkipsTriggersUnlessAsked) {
+  auto [sc, lyr] = make_scene();
+  auto zone = make_object_with_pose("Zone", 10.0f, 0.0f);
+  add_trigger(*zone, 2.0f, 2.0f);
+  lyr->add_object("Zone"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(zone)});
+  physics->debug_step(*sc, kFixedDt);
+
+  EXPECT_FALSE(physics->ray_cast(*sc, {0.0f, 0.0f}, {50.0f, 0.0f}));
+  genie::ray_cast_options options;
+  options.include_triggers = true;
+  auto hit = physics->ray_cast(*sc, {0.0f, 0.0f}, {50.0f, 0.0f}, options);
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id.id, zone->id().id);
+}
+
+TEST_F(PhysicsManagerTest, RayCastBisonMethodReportsHitAndMiss) {
+  auto [sc, lyr] = make_scene();
+  auto box = make_object_with_pose("Box", 10.0f, 0.0f);
+  add_rigidbody(*box, "Static"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  physics->debug_step(*sc, kFixedDt);
+
+  dynamic params;
+  params["scene"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(sc)};
+  params["from_x"_key] = 0.0f;
+  params["from_y"_key] = 0.0f;
+  params["to_x"_key] = 50.0f;
+  params["to_y"_key] = 0.0f;
+  dynamic result = physics->call("ray_cast"_key, params);
+  EXPECT_TRUE(result.as<bool>("hit"_key));
+  EXPECT_EQ(result.as<bison::key_t>("object_id"_key).id, box->id().id);
+  EXPECT_NEAR(result.as<float>("distance"_key), 9.5f, 0.05f);
+
+  params["ignore"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(box)};
+  EXPECT_FALSE(physics->call("ray_cast"_key, params).as<bool>("hit"_key));
+}
+
+TEST_F(PhysicsManagerTest, RayCastHitsTilemapRampWithASlantedNormal) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  auto map = add_floor_map(*lyr, map_obj, physics_tileset());
+  map->set_tiles({{0, 0}}, {2});
+  physics->debug_step(*sc, kFixedDt);
+
+  auto hit = physics->ray_cast(*sc, {0.5f, -3.0f}, {0.5f, 3.0f});
+  ASSERT_TRUE(hit);
+  EXPECT_EQ(hit->object_id.id, map_obj->id().id);
+  EXPECT_LT(hit->normal.y, -0.5f);
+  EXPECT_GT(std::abs(hit->normal.x), 0.1f);
+}

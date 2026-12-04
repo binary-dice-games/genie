@@ -14,6 +14,7 @@
 #include "app/app_client.hpp"
 #include "app/app_options.hpp"
 #include "src/config/config.hpp"
+#include "src/extensions/install_extensions.hpp"
 #include "src/imgui/genie_theme.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/timeline_renderer.hpp"
@@ -316,6 +317,7 @@ int run_in_browser(prepared p) {
   auto* gpu = rp.gpu;
   a->server = std::make_unique<genie::server>(a->transport, std::move(rp.renderer));
   a->server->set_project(p.project);
+  a->server->set_editor_mode(p.options.mode == app::app_mode::editor);
   a->server->set_quit_handler([gpu] { gpu->request_close(); });
   genie::register_genie_theme();
   a->server->set_default_theme(genie::kGenieThemeName);
@@ -359,6 +361,7 @@ void install_player_launcher(const char* argv0) {
 }
 
 int run(int argc, char** argv) {
+  genie::install_extensions(); // before any class registration (spec/41)
   prepared p = prepare(argc, argv);
   if (p.exit_now)
     return p.exit_code;
@@ -379,6 +382,7 @@ int run(int argc, char** argv) {
   bison::rmi::transport::memory_server_transport transport;
   genie::server server{transport, std::move(rp.renderer)};
   server.set_project(p.project, GENIE_ASSET_PROCESSOR);
+  server.set_editor_mode(o.mode == app::app_mode::editor);
   enable_trace_capture(server, p.project);
   server.set_quit_handler([gpu] { gpu->request_close(); });
   if (o.mode == app::app_mode::editor) {

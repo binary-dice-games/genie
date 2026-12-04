@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "src/extensions/extension.hpp"
 #include "src/mcp/mcp_service.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/project.hpp"
@@ -22,6 +23,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <vector>
 
 namespace bdg::genie {
 
@@ -106,6 +108,10 @@ class server : public wish::server {
    *        `start()`; without it `start_capture` is an error.
    */
   void enable_trace_capture(std::filesystem::path dir);
+
+  /// @brief Tell extensions the editor workspace runs here
+  ///        (`extension_app_info::editor`). Call before `start()`.
+  void set_editor_mode(bool editor) { editor_mode_ = editor; }
 
   /// @brief The project set by `set_project()`, if any.
   const std::optional<genie::project>& current_project() const { return project_; }
@@ -227,6 +233,13 @@ class server : public wish::server {
       bison::key_t session_id) override;
 
   void stop_event_pump();
+
+  /// Extensions' on_app_init / on_app_close (spec/41).
+  void init_extensions();
+  void close_extensions();
+  /// Extensions whose on_app_init succeeded and are not yet closed.
+  std::vector<std::shared_ptr<extension>> open_extensions_;
+  bool editor_mode_{false};
 
   /// The session MCP tools operate on (see `start_mcp()`); null if none.
   wish::sync_context_ptr mcp_session();

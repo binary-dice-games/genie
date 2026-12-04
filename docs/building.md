@@ -321,3 +321,9 @@ GPLv2+. FFmpeg's own LGPL build (no `--enable-gpl`, no nonfree codecs) is
 compatible via dynamic linking, and both libmpv/libvlc are themselves built
 on FFmpeg -- using it directly avoids a whole player/OSD/scripting layer
 this feature doesn't need.
+
+## Project extensions
+
+A `src/` folder beside a project's `genie.project` is compiled into genie.
+Options (`GENIE_ENABLE_EXTENSIONS`, `GENIE_PROJECTS_DIR`,
+`GENIE_DISABLED_EXTENSIONS`) are described in [extensions.md](extensions.md).

@@ -3,6 +3,8 @@
 /// @brief Registers the Scene prototype and implements scene's layer
 ///        collection and render-order cache.
 #include "src/scene/scene.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/scene/component.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/scene/agent_info_component.hpp"
 #include "src/scene/sketch_layer.hpp"
@@ -20,6 +22,7 @@
 #include <fstream>
 #include <sstream>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -64,6 +67,32 @@ std::filesystem::path resolve_or_throw(const std::string& path, const std::files
     throw std::runtime_error("genie::scene: path escapes the resource directory: " + path);
   }
   return resolved;
+}
+
+// A component whose class this build lacks (a missing extension,
+// spec/41_project_extensions section 5.5) loads as plain data: inactive, but
+// kept by the next save. Name each such class once per load.
+void warn_unknown_components(const scene& sc) {
+  std::set<hash_t> warned;
+  sc.for_each_layer_ordered([&](key_t, layer& l) {
+    l.for_each_descendant([&](object& obj) {
+      auto* comps = obj.findField<dynamic_ptr>("components"_key);
+      if (!comps || !*comps)
+        return;
+      (*comps)->forEach([&](key_t, const field& f) {
+        if (!f.is<dynamic_ptr>())
+          return;
+        const auto& comp = f.as<dynamic_ptr>();
+        if (!comp || dynamic_cast<component*>(comp.get()))
+          return;
+        const key_t klass = comp->get_as<key_t>(dynamic::CLASS, key_t{0U});
+        if (klass.id != 0U && warned.insert(klass.id).second)
+          log_warning(kLogScene, "unknown component class '" +
+              lookup_registered_key_name(klass.id).value_or(std::to_string(klass.id)) +
+              "' is inactive (is its extension built in?)");
+      });
+    });
+  });
 }
 
 } // namespace
@@ -173,6 +202,7 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
       register_key_name(key.id, readable);
   });
   loaded->reindex_objects();
+  warn_unknown_components(*loaded);
   clamp_sketch_limits(*loaded);
   loaded->set_source_path(path);
 

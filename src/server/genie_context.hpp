@@ -12,6 +12,7 @@
 #include "src/audio/audio_manager.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/extensions/extension_host.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
 #include "src/net/network_manager.hpp"
@@ -193,6 +194,10 @@ class context : public wish::context {
   capture_hooks capture;
   /// Performance statistics and capture (spec/38_performance_panel).
   performance_manager_ptr performance_manager;
+
+  /// Extensions' per-session state and scene/tick dispatch
+  /// (spec/41_project_extensions). Set by attach_managers().
+  std::shared_ptr<extension_host> extensions;
 
   /// Multiplayer sessions and replication (spec/39_networking).
   network_manager_ptr network_manager;

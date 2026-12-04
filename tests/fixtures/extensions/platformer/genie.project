@@ -1,0 +1,5 @@
+{
+  "name": "Platformer extension example",
+  "format": 1,
+  "startup_scene": "scenes/start.scene"
+}

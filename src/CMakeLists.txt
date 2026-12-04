@@ -259,6 +259,11 @@ add_library(genie_core STATIC
   ${genie_module_inc}
   config/config.hpp
   config/config.cpp
+  extensions/extension.hpp
+  extensions/extension_registry.hpp
+  extensions/extension_registry.cpp
+  extensions/extension_host.hpp
+  extensions/extension_host.cpp
   server/genie_registry.hpp
   server/genie_registry.cpp
   server/genie_context.hpp
@@ -841,6 +846,12 @@ add_library(genie_client STATIC
 target_include_directories(genie_client PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_client PUBLIC wish_client)
 
+# ── genie_extensions — projects' own C++ code (spec/41_project_extensions) ──
+include(${CMAKE_SOURCE_DIR}/cmake/Extensions.cmake)
+genie_setup_extensions()
+# tests/ (a sibling directory) adds each extension's own tests.
+set(GENIE_EXTENSION_DIRS "${GENIE_EXTENSION_DIRS}" PARENT_SCOPE)
+
 # ── genie_engine — convenience interface target (server + client) ────────────
 add_library(genie_engine INTERFACE)
 target_link_libraries(genie_engine INTERFACE genie_core genie_server genie_client)
@@ -875,7 +886,7 @@ if(GENIE_BUILD_SHARED)
     target_compile_definitions(genie_client_dll PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   endif()
   # A client to an in-process server: genie_create() starts both.
-  target_link_libraries(genie_client_dll PUBLIC genie_server genie_client)
+  target_link_libraries(genie_client_dll PUBLIC genie_server genie_client genie_extensions)
   target_include_directories(genie_client_dll
       PUBLIC
           ${CMAKE_SOURCE_DIR}/include

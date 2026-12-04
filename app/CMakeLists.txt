@@ -30,7 +30,7 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
       ${CMAKE_SOURCE_DIR}/extern/wish/src
       ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison
   )
-  target_link_libraries(genie PRIVATE genie_server genie_app_options genie_app_client gflags)
+  target_link_libraries(genie PRIVATE genie_server genie_app_options genie_app_client genie_extensions gflags)
   target_compile_definitions(genie PRIVATE GENIE_VERSION_STRING="${PROJECT_VERSION}")
   set_target_properties(genie PROPERTIES FOLDER app)
   # Keeps the demo project baked before genie can be run

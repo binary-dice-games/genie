@@ -85,6 +85,18 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/imgui/tests" "${CMAKE_BINARY_DIR}/src/
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/render/tests" "${CMAKE_BINARY_DIR}/src/render/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/packaging/tests" "${CMAKE_BINARY_DIR}/src/packaging/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/perf/tests" "${CMAKE_BINARY_DIR}/src/perf/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/extensions/tests" "${CMAKE_BINARY_DIR}/src/extensions/tests")
+
+# Each project extension's own tests/ (spec/41_project_extensions).
+foreach(dir IN LISTS GENIE_EXTENSION_DIRS)
+  file(GLOB_RECURSE extension_tests CONFIGURE_DEPENDS "${dir}/tests/*.cpp")
+  if(extension_tests)
+    get_filename_component(name "${dir}" NAME)
+    genie_extension_id("${name}" id)
+    genie_add_test(genie_ext_${id}_tests ${extension_tests})
+    target_link_libraries(genie_ext_${id}_tests PRIVATE genie_ext_${id})
+  endif()
+endforeach()
 
 # Only meaningful (and only buildable, since video_manager.cpp needs libav*
 # headers) when GENIE_ENABLE_VIDEO actually found FFmpeg -- see

@@ -12,6 +12,7 @@
 #include "src/client/genie_client.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/timeline_renderer.hpp"
+#include "src/extensions/install_extensions.hpp"
 #include "src/server/genie_server.hpp"
 
 #include <server/renderer.hpp>
@@ -88,6 +89,7 @@ std::unique_ptr<genie_handle_> start_session(
 #endif
   state->server =
       std::make_unique<genie::server>(state->transport, std::move(r));
+  genie::install_extensions();
   state->server->start();
   try {
     state->client = std::make_unique<genie::client>(state->transport.connect());

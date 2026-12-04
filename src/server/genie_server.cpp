@@ -4,6 +4,7 @@
 #include "src/server/genie_server.hpp"
 
 #include "src/editor/editor_icons.hpp"
+#include "src/extensions/extension_host.hpp"
 
 #include "src/logging/genie_log.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -15,6 +16,8 @@
 
 #include <memory>
 #include <cctype>
+#include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -30,6 +33,7 @@ void server::start(
     bison::rmi::auth_module_ptr auth_module,
     bison::dynamic listen_params) {
   register_engine_classes();
+  init_extensions(); // before any session is accepted
   // Render rate cap (config "render.fps", default 60).
   set_max_fps(config::get_as<int32_t>("render.fps", 60));
   {
@@ -50,14 +54,37 @@ void server::start(
     wish::server::start(std::move(auth_module), std::move(listen_params));
   } catch (...) {
     stop_event_pump();
+    close_extensions();
     throw;
   }
+}
+
+void server::init_extensions() {
+  if (!open_extensions_.empty())
+    return;
+  const extension_app_info info{project_ ? &*project_ : nullptr, editor_mode_};
+  for (const auto& ext : extension_registry::installed()) {
+    try {
+      ext->on_app_init(info);
+    } catch (const std::exception& e) {
+      close_extensions();
+      throw std::runtime_error("extension '" + std::string{ext->name()} + "' on_app_init: " + e.what());
+    }
+    open_extensions_.push_back(ext);
+  }
+}
+
+void server::close_extensions() {
+  for (const auto& ext : open_extensions_)
+    extension_registry::guarded(*ext, "on_app_close", [&] { ext->on_app_close(); });
+  open_extensions_.clear();
 }
 
 void server::stop() {
   mcp_.reset(); // before the sessions its handlers lock go away
   stop_event_pump();
   wish::server::stop();
+  close_extensions(); // after the sessions ended
 }
 
 wish::sync_context_ptr server::mcp_session() {
@@ -267,9 +294,13 @@ void server::on_session_created(wish::context& s) {
   }
   // The editor's icon set (spec/21_editor_ux/DESIGN.md section 9.2).
   install_editor_icons(s.resource_dir);
+  auto& gs = static_cast<context&>(s);
+  gs.extensions->session_created(gs);
 }
 
 void server::on_session_destroyed(wish::context& s) {
+  if (auto& gs = static_cast<context&>(s); gs.extensions)
+    gs.extensions->session_destroyed(gs);
   // Explicit: asset_manager's strong session pointer keeps the context (and
   // so this object's destructor) from running on disconnect.
   if (auto& perf = static_cast<context&>(s).performance_manager)

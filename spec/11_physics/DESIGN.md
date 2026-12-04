@@ -168,6 +168,47 @@ run time takes effect on the next step. Contacts name the tilemap object.
 mirror `audio_manager`'s `debug_*` hooks exactly, same "test-only, not part
 of the real gameplay API" contract.
 
+## Ray casting
+
+Game logic needs to ask what lies along a line: ground and wall checks, line
+of sight, hitscan weapons.
+
+```cpp
+struct ray_cast_options {
+  bison::key_t ignore_object{0U};  // usually the caster itself
+  bool include_triggers = false;
+};
+struct ray_cast_hit {
+  bison::key_t object_id;
+  vec2 point;      // world units
+  vec2 normal;     // unit length, out of the surface hit
+  float distance;  // from `from`
+};
+std::optional<ray_cast_hit> ray_cast(scene& sc, vec2 from, vec2 to,
+                                     const ray_cast_options& options = {}) const;
+```
+
+- Returns the **closest** hit on the segment `from`-`to`, over rigidbody
+  shapes of every body type, tilemap collision shapes (the tilemap object's
+  id) and, on request, trigger sensors.
+- A shape containing `from` is not reported (Box2D ignores initial overlap).
+- No hit, a zero-length segment, or a scene without a physics world yet (before
+  its first physics tick) gives `std::nullopt`.
+- It sees the world as of the last physics step: an object moved or created
+  since then is where that step left it.
+- Filtering uses `b2World_CastRay()` with a callback, not
+  `b2World_CastRayClosest()`, which cannot skip the ignored object or sensors.
+- Threading: call with the session write lock held (script callbacks, extension
+  hooks and RMI methods), never from a thread that can run during a step.
+- Scripts and RMI clients get the same query as a bison method `ray_cast` on
+  `__GeniePhysicsManager`, shaped like `nav_manager`'s `find_path`:
+  parameters `scene`, `from_x`, `from_y`, `to_x`, `to_y`, optional `ignore`
+  (object) and `include_triggers`; the result always holds `hit`, `object_id`,
+  `x`, `y`, `normal_x`, `normal_y` and `distance`.
+
+Not included: returning every hit, shape casts, and per-category collision
+filtering (see "Known limitations").
+
 ## Collision events
 
 Box2D computes contact begin/end-touch events internally

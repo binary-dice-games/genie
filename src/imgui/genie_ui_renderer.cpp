@@ -4009,8 +4009,13 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.coroutine_manager->reset_clock(preroll);
     if (gs.script_manager)
       gs.script_manager->reset_clock(preroll);
+    if (mgs.extensions)
+      mgs.extensions->reset_clock(preroll);
   }
   if (!simulate) {
+    // Stop ends the extensions' scene; Pause does not (spec/41 section 5.1).
+    if (mgs.extensions && gs.simulation_now() == context::simulation_state::stopped)
+      mgs.extensions->stop_scene(mgs);
     // A network session exists only while the simulation runs
     // (spec/39_networking/DESIGN.md section 10.5).
     if (gs.network_manager && gs.simulation_now() == context::simulation_state::stopped &&
@@ -4063,6 +4068,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     gs.network_manager->receive();
     gs.network_manager->update_display();
   }
+
+  // Extensions (spec/41_project_extensions): after input and network receive,
+  // before scripts and physics, so what they set is simulated this frame.
+  if (mgs.extensions)
+    mgs.extensions->tick(mgs, active);
 
   // Coroutines (spec/15_coroutines/DESIGN.md): ticked after input so a
   // coroutine reacting to this frame's resolved input

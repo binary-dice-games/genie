@@ -18,3 +18,7 @@ bindings/csharp/tests/bin/
 bindings/java/target/
 # Baked by genie_asset_processor from each project's assets/ (spec/26_genie_app_and_demos).
 projects/*/resources/
+# Project repositories cloned beside the tracked ones (spec/41_project_extensions).
+projects/*/
+!projects/demo/
+!projects/packages/

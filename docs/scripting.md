@@ -221,3 +221,10 @@ slot)` and `param_schema(script, class_name)`. Calls are queued and run on
 the next tick. The MCP server can attach a `ScriptComponent`
 (`add_component`) and shows script errors through `get_log`. Parameter names must be registered bison keys (`"name"_rkey`);
 positional arguments use the keys `"0"`, `"1"`, ...
+
+## Ray casting
+
+`genie.physics.ray_cast(scene, from_x, from_y, to_x, to_y)` returns the closest
+physics shape on the segment: `hit`, `object_id`, `x`, `y`, `normal_x`,
+`normal_y`, `distance`. Optional keywords: `ignore` (an object, usually the
+caster) and `include_triggers`. A shape the ray starts inside is not reported.

@@ -14,6 +14,8 @@
 
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/ref_param.hpp"
+#include "src/scripting/script_attributes.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
@@ -95,6 +97,25 @@ bool overlap_callback(b2ShapeId shape_id, void* context) {
   result->found = true;
   result->body = b2Shape_GetBody(shape_id);
   return false;
+}
+
+// ray_cast()'s b2World_CastRay callback state: the closest accepted hit.
+struct ray_query {
+  const ray_cast_options* options = nullptr;
+  std::optional<ray_cast_hit> hit;
+  float fraction = 1.0f;
+};
+
+float ray_callback(b2ShapeId shape_id, b2Pos point, b2Vec2 normal, float fraction, void* context) {
+  auto* query = static_cast<ray_query*>(context);
+  const key_t id = unpack_id(b2Shape_GetUserData(shape_id));
+  const bool ignored = query->options->ignore_object.id != 0U && id.id == query->options->ignore_object.id;
+  // A zero fraction is initial overlap: the ray starts inside the shape.
+  if (fraction == 0.0f || ignored || (b2Shape_IsSensor(shape_id) && !query->options->include_triggers))
+    return -1.0f; // filter out and carry on
+  query->fraction = fraction;
+  query->hit = ray_cast_hit{id, {static_cast<float>(point.x), static_cast<float>(point.y)}, {normal.x, normal.y}};
+  return fraction; // clip the ray: later hits must be closer
 }
 
 // atan2(m10, m00) recovers the rotation angle from a transform2d built by
@@ -897,6 +918,26 @@ float physics_manager::debug_body_rotation(scene& sc, key_t object_id) const {
   return b2Rot_GetAngle(b2Body_GetRotation(body_it->second.body));
 }
 
+std::optional<ray_cast_hit> physics_manager::ray_cast(
+    scene& sc, vec2 from, vec2 to, const ray_cast_options& options) const {
+  // A requested reset_worlds() makes the existing worlds stale.
+  if (impl_->reset_generation.load(std::memory_order_acquire) != impl_->applied_reset_generation)
+    return std::nullopt;
+  auto world_it = impl_->worlds.find(scene_key(sc));
+  const float dx = to.x - from.x;
+  const float dy = to.y - from.y;
+  const float length = std::sqrt(dx * dx + dy * dy);
+  if (world_it == impl_->worlds.end() || !(length > 0.0f))
+    return std::nullopt;
+  ray_query query;
+  query.options = &options;
+  b2World_CastRay(world_it->second.world, b2Pos{from.x, from.y}, b2Vec2{dx, dy}, b2DefaultQueryFilter(),
+      ray_callback, &query);
+  if (query.hit)
+    query.hit->distance = query.fraction * length;
+  return query.hit;
+}
+
 bool physics_manager::query_static_overlap(scene& sc, vec2 point, float radius, vec2& out_body_center) const {
   auto world_it = impl_->worlds.find(scene_key(sc));
   if (world_it == impl_->worlds.end())
@@ -919,6 +960,48 @@ bool physics_manager::query_static_overlap(scene& sc, vec2 point, float radius, 
 
 void register_physics_manager() {
   auto proto = dynamic_ptr{"__GeniePhysicsManager"_rkey, {}};
+  proto->addMethod(
+      "ray_cast"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            // Every field is always present: a lone "hit" would reach scripts
+            // as a bare bool.
+            dynamic result;
+            result["hit"_key] = false;
+            result["object_id"_key] = key_t{0U};
+            result["x"_key] = 0.0f;
+            result["y"_key] = 0.0f;
+            result["normal_x"_key] = 0.0f;
+            result["normal_y"_key] = 0.0f;
+            result["distance"_key] = 0.0f;
+            auto* sc = dynamic_cast<scene*>(resolve_ref_param(p, "scene"_key).get());
+            if (!sc)
+              return result;
+            ray_cast_options options;
+            if (auto* ignore = dynamic_cast<object*>(resolve_ref_param(p, "ignore"_key).get()))
+              options.ignore_object = ignore->id();
+            options.include_triggers = p.get_as<bool>("include_triggers"_key, false);
+            const vec2 from{p.as<float>("from_x"_key), p.as<float>("from_y"_key)};
+            const vec2 to{p.as<float>("to_x"_key), p.as<float>("to_y"_key)};
+            if (auto hit = static_cast<physics_manager&>(self).ray_cast(*sc, from, to, options)) {
+              result["hit"_key] = true;
+              result["object_id"_key] = hit->object_id;
+              result["x"_key] = hit->point.x;
+              result["y"_key] = hit->point.y;
+              result["normal_x"_key] = hit->normal.x;
+              result["normal_y"_key] = hit->normal.y;
+              result["distance"_key] = hit->distance;
+            }
+            return result;
+          },
+          attr<DisplayName>("ray_cast"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{
+              "scene", "from_x:float", "from_y:float", "to_x:float", "to_y:float"}),
+          attr<Description>("Closest physics shape on a segment. Params: \"scene\" (object), \"from_x\", "
+                            "\"from_y\", \"to_x\", \"to_y\" (float), optional \"ignore\" (object) and "
+                            "\"include_triggers\" (bool). Result: \"hit\", \"object_id\", \"x\", \"y\", "
+                            "\"normal_x\", \"normal_y\", \"distance\".")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Physics Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session Box2D simulation driver: steps every scene's physics world in "

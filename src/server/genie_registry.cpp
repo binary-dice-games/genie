@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file genie_registry.cpp
 /// @brief Implementation of register_engine_classes().
+#include "src/extensions/extension_registry.hpp"
 #include "src/imgui/timeline_renderer.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/net/net_attributes.hpp"
@@ -181,6 +182,8 @@ void register_engine_classes() {
   register_viewport();
   register_curve_editor_element();
   register_timeline_element();
+  // Installed extensions' classes (spec/41), before the net check covers them.
+  extension_registry::register_classes();
   // Interpolated only on float fields (spec/39_networking section 8.1).
   check_net_attributes(bison::key_t{"genie"});
 }

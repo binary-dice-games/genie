@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace bdg::genie {
 
@@ -26,6 +27,20 @@ class scene;
 class asset_manager;
 class physics_manager;
 using physics_manager_ptr = std::shared_ptr<physics_manager>;
+
+/// @brief What `physics_manager::ray_cast()` considers.
+struct ray_cast_options {
+  bison::key_t ignore_object{0U}; ///< Usually the caster itself.
+  bool include_triggers = false;  ///< Also hit trigger sensors.
+};
+
+/// @brief The closest hit of a ray.
+struct ray_cast_hit {
+  bison::key_t object_id{0U};
+  vec2 point;            ///< World units.
+  vec2 normal;           ///< Unit length, out of the surface hit.
+  float distance = 0.0f; ///< From the ray's start.
+};
 
 /**
  * @brief Per-session singleton that simulates every `rigidbody_component`
@@ -185,6 +200,19 @@ class physics_manager : public bison::dynamic {
   ///        tracked for @p object_id in @p sc, or `0` if none exists.
   ///        Test-only introspection hook.
   float debug_body_rotation(scene& sc, bison::key_t object_id) const;
+
+  /**
+   * @brief The closest shape on the segment @p from - @p to: rigidbodies,
+   *        tilemap collision and, on request, triggers
+   *        (spec/11_physics/DESIGN.md "Ray casting").
+   *
+   * A shape containing @p from is not reported. Sees the world as of the last
+   * step. Call with the session lock held, never during a step.
+   * @return nullopt on a miss, a zero-length segment, or a scene without a
+   *         physics world yet.
+   */
+  std::optional<ray_cast_hit> ray_cast(
+      scene& sc, vec2 from, vec2 to, const ray_cast_options& options = {}) const;
 
   /// @brief True if any body's shape in @p sc overlaps a small AABB
   ///        (`point` +/- `radius` on each axis) -- used by
