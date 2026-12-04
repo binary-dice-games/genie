@@ -844,8 +844,9 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
   small library so `genie_toolchains` can syntax-check scripts without
   `genie_core`. The runtime, bridge, manager, `ScriptAsset` and
   `ScriptComponent` live in `genie_core`.
-- `src/scripting/genie_module.py` is embedded at build time as a C++ raw
-  string (`cmake/embed_text.cmake` → `genie_module_py.inc`).
+- `src/scripting/genie_module.py` is embedded at build time as a C++ byte
+  array (`cmake/embed_text.cmake` → `genie_module_py.inc`); a string literal
+  would exceed MSVC's length limit.
 - `genie_scripting_tests` (GoogleTest), plus the existing wasm test run
   under Node (`spec/20_webassembly/DESIGN.md` "Testing").
 
