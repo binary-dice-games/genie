@@ -29,7 +29,8 @@ animation with a timeline and bone tool, and lit particle systems.
 [Animation](docs/animation.md), [particles](spec/19_particles/DESIGN.md)
 
 **Tilemaps.** Orthogonal, isometric and hex maps with terrain transitions,
-multi-tile stamps and per-tile collision. [Guide](docs/tilemaps.md)
+multi-tile stamps and per-tile collision. [Guide](docs/tilemaps.md),
+[Tiled import](docs/importing.md)
 
 **Physics and navigation.** Box2D rigid bodies, collisions and triggers;
 weighted A* pathfinding (top-down or side-view) with dynamic obstacles.
@@ -129,6 +130,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/networking.md](docs/networking.md) | Multiplayer: hosting and joining, client-server and P2P, NetworkComponent, scripts, the demo, the wire format. |
 | [docs/performance.md](docs/performance.md) | The performance panel: opening it, reading timings and counters, advice, capturing a Perfetto trace. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
+| [docs/importing.md](docs/importing.md) | Importing assets from other formats: Tiled `.tmx` maps and `.tsx` tilesets. |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/demo_content.md](docs/demo_content.md) | The demo project's generated asset pack: conventions, regenerating, adding sprites. |
 | [docs/known-issues.md](docs/known-issues.md) | Confirmed but unresolved bugs, with reproduction notes. |

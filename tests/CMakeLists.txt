@@ -142,6 +142,19 @@ endif()
 add_test(NAME genie_no_direct_file_reads
     COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_direct_file_reads.cmake)
 
+# Asset importers (tools/import, docs/importing.md): optional, needs Python
+# with Pillow; exits 77 (skipped) without it.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  add_test(NAME tmx_import
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/import/test_tmx_import.py)
+  set_tests_properties(tmx_import PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+  if(TARGET genie_asset_processor)
+    set_tests_properties(tmx_import PROPERTIES
+        ENVIRONMENT "GENIE_ASSET_PROCESSOR=$<TARGET_FILE:genie_asset_processor>")
+  endif()
+endif()
+
 add_subdirectory("${CMAKE_SOURCE_DIR}/tests/demo_content" "${CMAKE_BINARY_DIR}/tests/demo_content")
 if(TARGET genie AND NOT EMSCRIPTEN)
   add_subdirectory("${CMAKE_SOURCE_DIR}/tests/demo_scenes" "${CMAKE_BINARY_DIR}/tests/demo_scenes")

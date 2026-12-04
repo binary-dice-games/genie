@@ -471,6 +471,15 @@ passthrough, missing-role and invalid-GLSL failure paths leaving no partial
 naming-convention edge cases, packing/resampling, per-channel page
 omission, and manifest round-trip).
 
+## Importers (`tools/import/`)
+
+Converters from other formats are standalone Python scripts that write asset
+**sources** only (usage: `docs/importing.md`); the toolchains stay the only
+writers of `resources/`. `tmx_import.py` turns a Tiled map into atlas images, a
+`tileset_definition` source and a prefab. It writes the tilemap `"chunks"`
+field as a `$bison` value, encoded per bison's `FORMAT.md`, so it needs no
+built engine.
+
 ## See also
 
 - [../03_assets/DESIGN.md](../03_assets/DESIGN.md) — `atlas_asset` and

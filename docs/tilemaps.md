@@ -9,6 +9,8 @@ The demo project has four tilemap scenes (hub entry "Tilemaps", Tab cycles
 them): `tilemap` (terrain painting and a village of house stamps),
 `tilemap_platformer` (ramps), `tilemap_iso` and `tilemap_hex`.
 
+Maps made in Tiled itself can be [imported](importing.md).
+
 ## Concepts
 
 | Term | Meaning |
