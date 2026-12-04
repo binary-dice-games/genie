@@ -9,6 +9,8 @@
 #define _USE_MATH_DEFINES // M_PI on MSVC
 #endif
 
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/atlas_asset.hpp"
@@ -232,8 +234,9 @@ class GizmoTest : public test::GenieSessionTest {
     auto atlas_path = dir / "half_transparent.atlas";
     if (!std::filesystem::exists(atlas_path)) {
       std::ofstream atlas_file(atlas_path, std::ios::trunc);
-      atlas_file << "{\"page_size\": 2, \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
-                    "\"images\": [{\"name\": \"obj\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 2, \"h\": 2}]}";
+      atlas_file << genie::test::baked_atlas(
+          "{\"page_size\": 2, \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
+          "\"images\": [{\"name\": \"obj\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 2, \"h\": 2}]}");
     }
 
     // atlas_asset::load_contents() runs for real on asset_manager's
@@ -256,9 +259,9 @@ class GizmoTest : public test::GenieSessionTest {
     ensure_half_transparent_texture();
     auto dir = ctx_->resource_dir / "tilesets";
     std::filesystem::create_directories(dir);
-    std::ofstream(dir / "half.tileset", std::ios::trunc)
-        << R"({"atlas": "textures/half_transparent.atlas", "grid": {"tile_size": [2, 2]},
-               "tiles": [{"id": 1, "image": "obj"}], "next_tile_id": 2})";
+    bdg::genie::test::write_baked_tileset(dir / "half.tileset",
+        R"({"atlas": "textures/half_transparent.atlas", "grid": {"tile_size": [2, 2]},
+               "tiles": [{"id": 1, "image": "obj"}], "next_tile_id": 2})");
     ctx_->asset_manager->load("tilesets/half.tileset", "TilesetAsset"_key);
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (std::chrono::steady_clock::now() < deadline) {

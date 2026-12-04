@@ -103,14 +103,15 @@ class input_manager : public bison::dynamic {
   input_manager& operator=(const input_manager&) = delete;
 
   /**
-   * @brief Resolve @p path against `resource_dir`, read it, parse it as
-   *        JSON or YAML by extension (`.json` vs `.yaml`/`.yml`), and
-   *        `add_action_map()` every parsed map.
+   * @brief Resolve @p path against `resource_dir`, read it as a baked
+   *        `.inputmap` (written by the `input_map` toolchain from a JSON or
+   *        YAML source, spec/40_binary_baked_assets), and
+   *        `add_action_map()` every map.
    * @param path  Resource-relative path, sandboxed like `asset_manager::load()`.
    * @return The names of the maps that were loaded, in file order.
    * @throws std::runtime_error if @p path escapes the sandbox, can't be
-   *         read, has an unrecognized extension, or fails to parse/validate
-   *         (see `input_config.hpp`'s error messages).
+   *         read, or is not a current baked input map ("rebuild the
+   *         assets").
    */
   std::vector<std::string> load_action_maps(const std::string& path);
 

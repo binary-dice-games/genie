@@ -33,7 +33,7 @@ def build(b: gs.SceneBuilder) -> None:
     b.image("Statue", "environment", "statue", 90, -150)
     # A material shader (demo_tint, loaded by lights.py) tints this statue.
     sx, sy, pivot = gs.place("environment", "statue", -150, -150, 48, 96)
-    b.sprite("ShadedStatue", b.mat("environment", "statue", shader="shaders/demo_tint.shader.json"), sx, sy,
+    b.sprite("ShadedStatue", b.mat("environment", "statue", shader="shaders/demo_tint.shader"), sx, sy,
              48, 96, image_pivot=pivot)
     for i, (img, x, y) in enumerate([("rock-large", -230, -130), ("rock-large", 230, 170), ("rock-small", 60, 170),
                                      ("pillar", -300, -60), ("pillar", 300, -60), ("barrel", 60, -20)]):

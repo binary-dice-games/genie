@@ -2,6 +2,7 @@
 /// @file prefab_asset.cpp
 /// @brief Implementation and registration of PrefabAsset.
 #include "src/assets/prefab_asset.hpp"
+#include "src/baked/baked_prefab.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/logging/genie_log.hpp"
@@ -41,33 +42,48 @@ bool prefab_asset::load_contents(const std::filesystem::path& resolved_path) {
   auto reader = vfs::open(resolved_path);
   if (!reader || reader->size() > kMaxPrefabBytes)
     return false;
-  std::string text(static_cast<std::size_t>(reader->size()), '\0');
-  if (reader->read(text.data(), text.size()) != text.size())
+  std::string bytes(static_cast<std::size_t>(reader->size()), '\0');
+  if (reader->read(bytes.data(), bytes.size()) != bytes.size())
     return false;
-  if (!set_text(text)) {
+  if (!set_baked(bytes)) {
     log_error(kLogAssets, "invalid prefab: " + resolved_path.string());
     return false;
   }
   return true;
 }
 
-bool prefab_asset::set_text(const std::string& text) {
+bool prefab_asset::set_baked(const std::string& bytes) {
   std::shared_ptr<object> parsed;
+  std::string text;
   try {
-    parsed = from_prefab_text(text);
+    const auto doc = baked::decode_prefab(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
+    parsed = from_prefab_json(doc);
+    text = doc.dump(2) + "\n";
   } catch (const std::exception& e) {
     log_error(kLogAssets, std::string("prefab: ") + e.what());
     return false;
   }
-  const std::string rev = prefab_content_hash(text);
+  const std::string rev = prefab_content_hash(bytes);
   {
     std::lock_guard lock(content_mutex_);
     root_ = std::move(parsed);
-    text_ = text;
+    text_ = std::move(text);
+    baked_ = bytes;
     revision_ = rev;
   }
   (*this)["revision"_key] = rev;
   return true;
+}
+
+bool prefab_asset::set_text(const std::string& text) {
+  std::vector<uint8_t> bytes;
+  try {
+    bytes = baked::encode_prefab(baked::prefab_document_from_text(text));
+  } catch (const std::exception& e) {
+    log_error(kLogAssets, e.what());
+    return false;
+  }
+  return set_baked(std::string(bytes.begin(), bytes.end()));
 }
 
 std::shared_ptr<object> prefab_asset::root_copy() const {
@@ -92,6 +108,11 @@ std::string prefab_asset::text() const {
   return text_;
 }
 
+std::string prefab_asset::baked() const {
+  std::lock_guard lock(content_mutex_);
+  return baked_;
+}
+
 std::string prefab_asset::revision() const {
   std::lock_guard lock(content_mutex_);
   return revision_;
@@ -113,7 +134,7 @@ void register_prefab_asset() {
           std::string{""},
           attr<DisplayName>("Revision"),
           attr<Description>(
-              "Hex hash of the file content; changes whenever the prefab changes."),
+              "Hex hash of the baked file; changes whenever the prefab changes."),
           attr<Category>("Content"),
           attr<ScriptReadOnly>()});
   proto->addMethod(
@@ -141,11 +162,11 @@ void register_prefab_asset() {
             return result;
           },
           attr<DisplayName>("get_text"),
-          attr<Description>("Return the prefab file text as \"text\" (str).")});
+          attr<Description>("Return the prefab as JSON source text, \"text\" (str).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Prefab Asset"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("prefab")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(
-      "A saved object subtree (.prefab JSON) that scenes instantiate and stay "
+      "A saved object subtree (.prefab) that scenes instantiate and stay "
       "linked to (spec/24_prefabs)."));
   dynamic::addClass(
       "genie"_key,

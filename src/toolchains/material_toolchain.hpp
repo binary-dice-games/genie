@@ -17,15 +17,18 @@ namespace bdg::genie::toolchains {
  *
  * Registered under the name `"material"`. Expects one `"material"` source
  * role: a JSON file `{ "image": string, "color": [r, g, b, a],
- * "shader_name": string }` (every key optional). Writes
- * `<output_name>.mat` in the same shape with defaults filled in (white
- * color, empty image/shader), so the runtime loader never sees a partial
- * file. Fails on malformed JSON, a wrong-typed key or a color that isn't
- * four finite numbers.
+ * "shader_name": string, "emissive": number }` (every key optional). Writes
+ * `<output_name>.mat`, a binary baked material (`baked_material.hpp`) with
+ * defaults filled in (white color, empty image/shader). Fails on malformed
+ * JSON, a wrong-typed key, a color that isn't four finite numbers or an
+ * emissive outside [0, 1].
  */
 class material_toolchain : public toolchain {
  public:
   std::string name() const override { return "material"; }
+
+  /// 1: binary `.mat` (spec/40_binary_baked_assets).
+  uint32_t output_version() const override { return 1; }
 
   bool process(
       const toolchain_input& input,

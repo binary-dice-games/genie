@@ -1,15 +1,15 @@
 // MIT License © 2026 Binary Dice Games
 /// @file shader_asset.cpp
 /// @brief Registers ShaderParamDesc/ShaderTextureDesc/ShaderAsset in the
-///        "genie" bison namespace, and implements shader_asset's JSON
+///        "genie" bison namespace, and implements shader_asset's binary
 ///        manifest loading (spec/03_assets/DESIGN.md's "Material shaders"
 ///        section).
 #include "src/assets/shader_asset.hpp"
+#include "src/baked/baked_shader.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 
-#include <fstream>
-#include <iterator>
 
 namespace bdg::genie {
 
@@ -53,74 +53,35 @@ bool try_load_sibling_bytes(
   return true;
 }
 
-/// @brief Reads a parsed-JSON array field that round-trips as either
-///        `std::vector<int32_t>` or `std::vector<float>` -- an
-///        all-integer-valued JSON array (e.g. `[0,0,0]`) parses as the
-///        former even when a float vector was intended, see
-///        `bison.cpp`'s `from_json_array_field()` -- uniformly as
-///        `std::vector<float>`.
-std::vector<float> read_float_array(const dynamic& parsed, key_t key) {
-  if (const auto* f = parsed.findField<std::vector<float>>(key))
-    return *f;
-  if (const auto* fi = parsed.findField<std::vector<int32_t>>(key)) {
-    std::vector<float> out;
-    out.reserve(fi->size());
-    for (int32_t v : *fi)
-      out.push_back(static_cast<float>(v));
-    return out;
-  }
-  return {};
-}
-
-/// @brief Builds the index-keyed `"params"` array on @p sa from the parsed
-///        manifest's own `"params"` array (a plain JSON array of objects,
-///        each shaped like `shader_param_desc`'s fields). Assigning a
-///        `std::string` `"usage"` value into a freshly-instantiated
-///        `shader_param_desc`'s already-`int32_t`+`Enum`-attributed
-///        `"usage"` field auto-parses it via `field::operator=`'s existing
-///        `Enum`-coercion path (`bison_object.hpp`) -- no manual string
-///        parsing needed here.
-void populate_params(shader_asset& sa, const dynamic_ptr& raw_params) {
+/// @brief Builds the index-keyed `"params"` array on @p sa from the baked
+///        manifest's parameters. Assigning a `std::string` `"usage"` value
+///        into a freshly-instantiated `shader_param_desc`'s already-
+///        `int32_t`+`Enum`-attributed `"usage"` field auto-parses it via
+///        `field::operator=`'s existing `Enum`-coercion path
+///        (`bison_object.hpp`) -- no manual string parsing needed here.
+void populate_params(shader_asset& sa, const std::vector<baked::shader_param_record>& params) {
   auto params_array = dynamic_ptr{key_t{0U}, {}};
-  if (raw_params) {
-    size_t idx = 0;
-    for (size_t i = 0; i < raw_params->size(); ++i) {
-      field& entry_field = (*raw_params)[i];
-      if (!entry_field.is<dynamic_ptr>())
-        continue;
-      dynamic_ptr entry = entry_field.as<dynamic_ptr>();
-      if (!entry)
-        continue;
-
-      auto desc = dynamic::instantiate<shader_param_desc>("genie"_key, "ShaderParamDesc"_key);
-      (*desc)["name"_key] = entry->get_as<std::string>("name"_key, "");
-      (*desc)["component_count"_key] = entry->get_as<int32_t>("component_count"_key, 1);
-      (*desc)["default_value"_key] = read_float_array(*entry, "default_value"_key);
-      (*desc)["usage"_key] = entry->get_as<std::string>("usage"_key, "Custom");
-      (*params_array)[idx++] = dynamic_ptr{desc};
-    }
+  size_t idx = 0;
+  for (const auto& p : params) {
+    auto desc = dynamic::instantiate<shader_param_desc>("genie"_key, "ShaderParamDesc"_key);
+    (*desc)["name"_key] = p.name;
+    (*desc)["component_count"_key] = p.component_count;
+    (*desc)["default_value"_key] = p.default_value;
+    (*desc)["usage"_key] = p.usage;
+    (*params_array)[idx++] = dynamic_ptr{desc};
   }
   sa["params"_key] = params_array;
 }
 
 /// @brief Builds the index-keyed `"textures"` array on @p sa, mirroring
 ///        `populate_params()` for `shader_texture_desc`.
-void populate_textures(shader_asset& sa, const dynamic_ptr& raw_textures) {
+void populate_textures(shader_asset& sa, const std::vector<std::string>& textures) {
   auto textures_array = dynamic_ptr{key_t{0U}, {}};
-  if (raw_textures) {
-    size_t idx = 0;
-    for (size_t i = 0; i < raw_textures->size(); ++i) {
-      field& entry_field = (*raw_textures)[i];
-      if (!entry_field.is<dynamic_ptr>())
-        continue;
-      dynamic_ptr entry = entry_field.as<dynamic_ptr>();
-      if (!entry)
-        continue;
-
-      auto desc = dynamic::instantiate<shader_texture_desc>("genie"_key, "ShaderTextureDesc"_key);
-      (*desc)["name"_key] = entry->get_as<std::string>("name"_key, "");
-      (*textures_array)[idx++] = dynamic_ptr{desc};
-    }
+  size_t idx = 0;
+  for (const auto& name : textures) {
+    auto desc = dynamic::instantiate<shader_texture_desc>("genie"_key, "ShaderTextureDesc"_key);
+    (*desc)["name"_key] = name;
+    (*textures_array)[idx++] = dynamic_ptr{desc};
   }
   sa["textures"_key] = textures_array;
 }
@@ -128,36 +89,26 @@ void populate_textures(shader_asset& sa, const dynamic_ptr& raw_textures) {
 } // namespace
 
 bool shader_asset::load_contents(const std::filesystem::path& resolved_path) {
-  auto data = vfs::read_all(resolved_path);
-  if (!data || data->empty())
+  auto bytes = vfs::read_all(resolved_path);
+  if (!bytes || bytes->empty())
     return false;
-  std::string text = std::move(*data);
-
-  dynamic_ptr manifest;
+  baked::shader_data manifest;
   try {
-    manifest = extensions::from_json(text);
-  } catch (const std::exception&) {
+    manifest = baked::decode_shader(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size());
+  } catch (const std::exception& e) {
+    log_error(kLogAssets, resolved_path.string() + ": " + e.what());
     return false;
   }
-  if (!manifest)
-    return false;
 
   std::filesystem::path base_dir = resolved_path.parent_path();
-
-  std::string fragment_spv_path = manifest->get_as<std::string>("fragment_spv"_key, "");
-
-  if (!try_load_sibling_bytes(base_dir, fragment_spv_path, fragment_spv_))
+  if (!try_load_sibling_bytes(base_dir, manifest.fragment_spv, fragment_spv_))
     return false;
   if (fragment_spv_.empty())
     return false; // No usable fragment shader.
 
-  (*this)["fragment_spv_path"_key] = fragment_spv_path;
-
-  auto* raw_params = manifest->findField<dynamic_ptr>("params"_key);
-  populate_params(*this, raw_params ? *raw_params : dynamic_ptr{});
-  auto* raw_textures = manifest->findField<dynamic_ptr>("textures"_key);
-  populate_textures(*this, raw_textures ? *raw_textures : dynamic_ptr{});
-
+  (*this)["fragment_spv_path"_key] = manifest.fragment_spv;
+  populate_params(*this, manifest.params);
+  populate_textures(*this, manifest.textures);
   return true;
 }
 

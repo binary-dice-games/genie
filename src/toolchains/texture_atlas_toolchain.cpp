@@ -2,7 +2,8 @@
 /// @file texture_atlas_toolchain.cpp
 #include "src/toolchains/texture_atlas_toolchain.hpp"
 
-#include "src/toolchains/json_write.hpp"
+#include "src/baked/baked_atlas.hpp"
+#include "src/baked/baked_file.hpp"
 
 #include <stb_image.h>
 #include <stb_image_resize2.h>
@@ -14,9 +15,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
-#include <iomanip>
 #include <map>
-#include <sstream>
 #include <unordered_map>
 
 namespace bdg::genie::toolchains {
@@ -169,18 +168,6 @@ std::vector<uint8_t> make_filled_page(int page_size, uint8_t r, uint8_t g, uint8
     page[i + 3] = a;
   }
   return page;
-}
-
-/// @brief Shortest round-trippable-enough text for a manifest float, always
-///        with a decimal point so a JSON reader keeps it a float (`1.0`,
-///        not `1`).
-std::string format_float(float v) {
-  std::ostringstream oss;
-  oss << std::setprecision(7) << v;
-  std::string out = oss.str();
-  if (out.find_first_of(".eE") == std::string::npos)
-    out += ".0";
-  return out;
 }
 
 // ── Pivots ──────────────────────────────────────────────────────────────
@@ -499,33 +486,31 @@ bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_ima
   return true;
 }
 
-std::string serialize_images(const std::vector<logical_image>& images, const std::vector<int>& page_of,
-    const std::vector<int>& x_of, const std::vector<int>& y_of) {
-  std::ostringstream oss;
-  oss << "[";
+std::vector<baked::atlas_image_record> image_records(const std::vector<logical_image>& images,
+    const std::vector<int>& page_of, const std::vector<int>& x_of, const std::vector<int>& y_of) {
+  std::vector<baked::atlas_image_record> out;
+  out.reserve(images.size());
   for (size_t i = 0; i < images.size(); ++i) {
-    if (i)
-      oss << ",";
     const logical_image& img = images[i];
-    std::string name = img.anim_name.empty() && img.frame < 0
+    baked::atlas_image_record r;
+    r.name = img.anim_name.empty() && img.frame < 0
         ? img.base_name
         : img.base_name + "_" + img.anim_name + "_" + (img.frame < 10 ? "0" : "") + std::to_string(img.frame);
-    oss << "\n    {\"name\": " << json_string(name) << ", \"page\": " << page_of[i] << ", \"x\": " << x_of[i]
-        << ", \"y\": " << y_of[i] << ", \"w\": " << img.width << ", \"h\": " << img.height;
+    r.page = page_of[i];
+    r.x = x_of[i];
+    r.y = y_of[i];
+    r.w = img.width;
+    r.h = img.height;
     if (!img.anim_name.empty())
-      oss << ", \"anim\": " << json_string(img.base_name + "_" + img.anim_name);
-    if (img.frame >= 0)
-      oss << ", \"frame\": " << img.frame;
-    if (img.pivot_x != 0.5f || img.pivot_y != 0.5f)
-      oss << ", \"pivot\": [" << format_float(img.pivot_x) << ", " << format_float(img.pivot_y) << "]";
+      r.anim = img.base_name + "_" + img.anim_name;
+    r.frame = img.frame;
+    r.pivot_x = img.pivot_x;
+    r.pivot_y = img.pivot_y;
     if (img.sliced)
-      oss << ", \"slice\": {\"source\": " << json_string(img.slice_source) << ", \"col\": " << img.slice_col
-          << ", \"row\": " << img.slice_row << ", \"cols\": " << img.slice_cols << ", \"rows\": " << img.slice_rows
-          << "}";
-    oss << "}";
+      r.slice = baked::atlas_slice_record{img.slice_source, img.slice_col, img.slice_row, img.slice_cols, img.slice_rows};
+    out.push_back(std::move(r));
   }
-  oss << "\n  ]";
-  return oss.str();
+  return out;
 }
 
 } // namespace
@@ -792,23 +777,16 @@ bool texture_atlas_toolchain::process(
     outputs.push_back(thumb_out);
   }
 
-  // ── Write the .atlas manifest (hand-written JSON text -- see
-  //    json_write.hpp's doc comment for why: bison::extensions::to_json()
-  //    can't produce an array, and this is a fixed on-disk schema meant to
-  //    round-trip byte-for-byte, not a bison::dynamic dump) ───────────────
-  std::ostringstream manifest;
-  manifest << "{\n"
-           << "  \"page_size\": " << page_size << ",\n"
-           << "  \"filter\": \"" << filter << "\",\n"
-           << "  \"channels\": {\"albedo\": " << num_pages << ", \"normal\": " << (use_normal ? num_pages : 0)
-           << "},\n"
-           << "  \"images\": " << serialize_images(images, page_of, x_of, y_of) << "\n"
-           << "}\n";
+  // ── Write the binary .atlas manifest (spec/40_binary_baked_assets) ────
+  baked::atlas_data manifest;
+  manifest.page_size = page_size;
+  manifest.filter = filter;
+  manifest.albedo_pages = num_pages;
+  manifest.normal_pages = use_normal ? num_pages : 0;
+  manifest.images = image_records(images, page_of, x_of, y_of);
   std::filesystem::path manifest_out = input.output_dir / (input.output_name + ".atlas");
-  std::ofstream manifest_file(manifest_out, std::ios::trunc);
-  manifest_file << manifest.str();
-  if (!manifest_file) {
-    error = "texture_atlas toolchain: failed writing " + manifest_out.string();
+  if (!baked::write_file(manifest_out, baked::encode_atlas(manifest), error)) {
+    error = "texture_atlas toolchain: " + error;
     return false;
   }
   outputs.push_back(manifest_out);

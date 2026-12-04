@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include "src/baked/baked_shader.hpp"
 #include "src/toolchains/toolchain.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
@@ -24,12 +25,11 @@ namespace bdg::genie::toolchains {
  * Registered under the name `"shader"`. Expects a `"fragment"` source role
  * (GLSL source for `sdl3_gpu_renderer`, compiled to SPIR-V via `glslc`);
  * other roles are ignored. Writes `<output_name>.frag.spv` plus
- * `<output_name>.shader.json`, a manifest in exactly the shape
- * `shader_asset::load_contents()` expects: `"fragment_spv"` and `"params"`/`"textures"` copied
- * straight from the `.meta` file's own `"shader_params"`/`"shader_textures"`
- * fields (already the same shape `shader_asset.cpp`'s
- * `populate_params()`/`populate_textures()` expect, since both are parsed by
- * the same generic `bison::extensions::from_json` machinery).
+ * `<output_name>.shader`, a binary baked manifest
+ * (`src/baked/baked_shader.hpp`): the SPIR-V file name and the `.meta`'s
+ * `"shader_params"` (`{name, component_count, default_value, usage}`) and
+ * `"shader_textures"` (`{name}`), validated (see
+ * `baked::validate_shader()`).
  */
 class shader_toolchain : public toolchain {
  public:
@@ -41,6 +41,11 @@ class shader_toolchain : public toolchain {
     return "shader";
   }
 
+  /// 1: binary `.shader` manifest (spec/40_binary_baked_assets).
+  uint32_t output_version() const override {
+    return 1;
+  }
+
   bool process(
       const toolchain_input& input,
       std::vector<std::filesystem::path>& outputs,
@@ -49,6 +54,13 @@ class shader_toolchain : public toolchain {
  private:
   std::string glslc_path_;
 };
+
+/**
+ * @brief The validated manifest for SPIR-V file @p fragment_spv from a
+ *        shader `.meta`'s `"shader_params"`/`"shader_textures"` arrays.
+ * @throws std::runtime_error on an invalid declaration.
+ */
+baked::shader_data shader_manifest_from_meta(const bison::dynamic_ptr& meta, const std::string& fragment_spv);
 
 /// @brief Registers a `shader_toolchain` (constructed with @p glslc_path)
 ///        under the name `"shader"` into @p registry.

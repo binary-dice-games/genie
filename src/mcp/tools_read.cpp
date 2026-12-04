@@ -1,6 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tools_read.cpp
 /// @brief The read-only MCP tools (spec/22_mcp_server/DESIGN.md section 5.2).
+#include "src/baked/baked_atlas.hpp"
+#include "src/baked/baked_file.hpp"
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/tool_helpers.hpp"
 #include "src/scene/sketch_layer.hpp"
@@ -308,36 +310,27 @@ std::string asset_type_of(const std::string& ext) {
     return "scene";
   if (ext == "json" || ext == "yaml" || ext == "yml")
     return "data";
-  if (ext == "spv" || ext == "glsl" || ext == "frag")
+  if (ext == "spv" || ext == "glsl" || ext == "frag" || ext == "shader")
     return "shader";
+  if (ext == "postfx")
+    return "post_effect";
   return "file";
 }
 
 /// @brief Atlas manifest summary: image names and animation names (image
 ///        names minus a trailing "_NN" frame number, deduplicated).
 json read_atlas(const std::filesystem::path& file) {
-  std::ifstream in(file);
-  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   json out = {{"images", json::array()}, {"animations", json::array()}};
-  if (text.empty())
-    return out;
-  dynamic_ptr manifest;
+  baked::atlas_data manifest;
   try {
-    manifest = extensions::from_json(text);
+    const auto bytes = baked::read_file(file);
+    manifest = baked::decode_atlas(bytes.data(), bytes.size());
   } catch (const std::exception&) {
     return out;
   }
-  if (!manifest)
-    return out;
-  auto* images = manifest->findField<dynamic_ptr>("images"_key);
-  if (!images || !*images)
-    return out;
   std::set<std::string> anims;
-  for (size_t i = 0; i < (*images)->size(); ++i) {
-    field& f = (**images)[i];
-    if (!f.is<dynamic_ptr>() || !f.as<dynamic_ptr>())
-      continue;
-    std::string name = f.as<dynamic_ptr>()->get_as<std::string>("name"_key, "");
+  for (const auto& image : manifest.images) {
+    const std::string& name = image.name;
     if (name.empty())
       continue;
     out["images"].push_back(name);

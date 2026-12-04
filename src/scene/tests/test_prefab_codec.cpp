@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/baked/baked_prefab.hpp"
 #include "src/scene/field_codec.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -215,6 +216,44 @@ TEST_F(PrefabCodecTest, MalformedDocumentsThrow) {
   EXPECT_THROW(
       genie::from_prefab_text(R"({"genie_prefab": 99, "root": {}})"),
       std::runtime_error);
+}
+
+// ── Baked prefabs (spec/40_binary_baked_assets) ──────────────────────────────
+
+TEST_F(PrefabCodecTest, BakedPrefabInstantiatesLikeItsJsonSource) {
+  auto root = make_enemy();
+  (*root)["blob"_key] = std::vector<uint8_t>{1, 2, 3};  // a $bison value
+  (*root)["hp"_key] = int32_t{7};
+  (*root)["alive"_key] = true;
+  const std::string text = genie::to_prefab_text(*root);
+  const auto bytes = genie::baked::encode_prefab(genie::baked::prefab_document_from_text(text));
+  const auto doc = genie::baked::decode_prefab(bytes.data(), bytes.size());
+  EXPECT_EQ(doc.dump(2) + "\n", text) << "the baked document is the source document";
+  auto from_json = genie::from_prefab_text(text);
+  auto from_baked = genie::from_prefab_json(doc);
+  EXPECT_EQ(genie::to_prefab_text(*from_baked), genie::to_prefab_text(*from_json));
+  EXPECT_EQ(from_baked->get_as<std::vector<uint8_t>>("blob"_key), (std::vector<uint8_t>{1, 2, 3}));
+  EXPECT_EQ(genie::baked::encode_prefab(doc), bytes) << "deterministic";
+}
+
+TEST_F(PrefabCodecTest, BakingRejectsInvalidDocumentsNamingTheNode) {
+  auto rejects = [](const std::string& text, const std::string& what) {
+    try {
+      genie::baked::prefab_document_from_text(text);
+    } catch (const std::runtime_error& e) {
+      EXPECT_NE(std::string{e.what()}.find(what), std::string::npos) << e.what();
+      return true;
+    }
+    return false;
+  };
+  EXPECT_TRUE(rejects("{not json", "malformed JSON"));
+  EXPECT_TRUE(rejects(R"({"root": {}})", "not a prefab"));
+  EXPECT_TRUE(rejects(R"({"genie_prefab": 2, "root": {}})", "version"));
+  EXPECT_TRUE(rejects(R"({"genie_prefab": 1, "root": {"children": [{"fields": {"x": null}}]}})",
+      "root child 0 field \"x\""));
+  EXPECT_TRUE(rejects(R"({"genie_prefab": 1, "root": {"components": [{"fields": {"y": [1, "a"]}}]}})",
+      "root component 0"));
+  EXPECT_TRUE(rejects(R"({"genie_prefab": 1, "root": {"fields": {"big": 4294967296}}})", "32-bit"));
 }
 
 // ── PrefabInstanceComponent records ──────────────────────────────────────────

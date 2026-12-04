@@ -1,1 +1,1 @@
-{"toolchain": "copy", "sources": [{"role": "file", "path": "house.prefab"}]}
+{"toolchain": "prefab", "sources": [{"role": "prefab", "path": "house.prefab"}]}

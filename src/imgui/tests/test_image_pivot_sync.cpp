@@ -1,6 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 /// @file test_image_pivot_sync.cpp
 /// @brief sync_image_pivots() (spec/27_sprite_sorting step 4).
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/animation/animation_manager.hpp"
@@ -61,8 +63,8 @@ struct ImagePivotSyncTest : public ::testing::Test {
     assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
     events = genie::event_manager::instantiate();
     anim_mgr = genie::animation_manager::instantiate(events, assets);
-    write("textures/demo.atlas", kManifest);
-    write("materials/tree.mat", R"({"image": "textures/demo.atlas#tree"})");
+    write("textures/demo.atlas", genie::test::baked_atlas(kManifest));
+    write("materials/tree.mat", genie::test::baked_material(R"({"image": "textures/demo.atlas#tree"})"));
 
     lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);

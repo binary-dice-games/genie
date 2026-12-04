@@ -5,8 +5,8 @@
   "startup_scene": "scenes/hub.scene",
   "startup_package": "core",
   "input_maps": [
-    "input/player.json",
-    "input/menu.json"
+    "input/player.inputmap",
+    "input/menu.inputmap"
   ],
   "settings": {
     "video": {

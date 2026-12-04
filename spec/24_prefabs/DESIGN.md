@@ -16,7 +16,8 @@ genie's scene graph and client/server architecture.
 
 In scope:
 
-1. `prefab_asset` (`.prefab`, JSON) loaded through `asset_manager`.
+1. `prefab_asset` (`.prefab`; JSON source, binary baked file --
+   spec/40_binary_baked_assets) loaded through `asset_manager`.
 2. Instantiating a prefab from the editor (Assets drag, Create menu),
    from game scripts, over RMI and through the C ABI.
 3. Creating a prefab from an object in the scene; unpacking an instance
@@ -83,7 +84,7 @@ addressing), `spec/21_editor_ux/DESIGN.md` section 15 (create templates),
 | `object::"prefab_node"` | Hidden, `ScriptReadOnly` `key_t` field on every object, default `0`. Non-zero on objects that come from a prefab: the node's id within its **immediate** prefab. Unique within one prefab level. Never reassigned by sync. An object with `0` inside an instance is an added object. |
 | `PrefabInstanceComponent` (`prefab_instance_component`) | On the root object of every instance (and of every nested instance). Fields: `"prefab"` (string, sandbox path of the `.prefab`), `"synced_revision"` (string, section 6.5), `"synced_nodes"` (the `"prefab_node"` ids this instance owned at its last sync, section 6.1), `"overrides"`, `"added_components"`, `"removed_components"` (lists of override records, section 6.2). Holds data only; no manager ticks it. Its own fields are never overridable or synced from an outer prefab (section 6.3). |
 | Override record | `{path: [key_t...], component: key_t, field: key_t}`. `path` addresses a node relative to the instance root (section 6.1); `component` is a component class key, or `0` for the object's own fields; `field` is omitted for added/removed component records. |
-| `prefab_asset` (`"PrefabAsset"`, parent `"Asset"`) | Fields: `"path"`, read-only `"revision"` (content hash of the file). Holds the parsed subtree as a non-field C++ member (`std::shared_ptr<const object>`, guarded by its own mutex), never as a bison field. Bison method `root()` returns a fresh deep copy for inspection. |
+| `prefab_asset` (`"PrefabAsset"`, parent `"Asset"`) | Fields: `"path"`, read-only `"revision"` (content hash of the baked file). Holds the parsed subtree as a non-field C++ member (`std::shared_ptr<const object>`, guarded by its own mutex), never as a bison field. Bison method `root()` returns a fresh deep copy for inspection. |
 | `prefab_codec` | Object subtree <-> prefab JSON (section 5.1). Uses `field_codec` for values. Pure functions, no session state. |
 | `field_codec` | Exact bison field <-> JSON value codec (section 5.1). Separate from MCP's `field_json`, which validates agent input and writes lossy summaries, so it cannot round-trip a value. |
 | `prefab_manager` (`"__GeniePrefabManager"`) | Per-session singleton service on `genie::context`. Owns the expand cache, instantiation, create, sync, apply, revert, unpack. Every operation is a bison method (section 5.2). Not undoable by itself; editor commands wrap it. |
@@ -119,7 +120,8 @@ rebuild or external edit) and on `scene_manager.load` for instances whose
 `synced_revision` is out of date.
 
 ```
- .prefab (JSON) --prefab_codec--> prefab_asset (parsed tree, revision)
+ .prefab (JSON) --prefab toolchain--> .prefab (binary)
+   --decode, prefab_codec--> prefab_asset (parsed tree, revision)
                                         |
                        expand() (nested sync, cache)
                                         |
@@ -131,6 +133,10 @@ rebuild or external edit) and on `scene_manager.load` for instances whose
 ## 5. Public API contract
 
 ### 5.1 `.prefab` file format
+
+The source format below. The baked file is the same document in binary
+(spec/40_binary_baked_assets/DESIGN.md "Baked prefabs are a binary prefab
+document"); `prefab_manager::write_prefab()` writes both.
 
 ```json
 {
@@ -303,7 +309,7 @@ Components are added and removed through `object::set_component`/
 correctly (`spec/04_scene_graph/DESIGN.md`). Matched objects and
 components are mutated in place, never replaced (goal 4).
 
-**Revision:** a prefab's revision is the hash of its file content; an
+**Revision:** a prefab's revision is the hash of its baked file; an
 expanded revision combines it with the expanded revisions of every nested
 prefab. `scene_manager.load` calls `sync_scene` after `link_parents`, so
 only instances whose `"synced_revision"` differs are touched. If a

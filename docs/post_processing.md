@@ -50,7 +50,7 @@ that differs from its order.
 
 ## The demo project's effects
 
-Addressed as `postfx/<name>.postfx.json`.
+Addressed as `postfx/<name>.postfx`.
 
 | Category | Effects |
 |---|---|
@@ -79,7 +79,7 @@ from genie import Behaviour
 class Hurt(Behaviour):
     def on_start(self):
         self.cam = self.object.camera
-        self.cam.add_effect('postfx/hit_flash.postfx.json')
+        self.cam.add_effect('postfx/hit_flash.postfx')
 
     def on_tick(self, dt):
         self.cam.set_effect_param(0, 'amount', 0.8)
@@ -96,7 +96,7 @@ methods are reachable over RMI, the C ABI and MCP; MCP also has
 
 An effect is a `.meta` with toolchain `postfx` plus one GLSL body per pass
 (the source whose `role` is the pass name). The asset processor bakes it to
-`<name>.postfx.json` with SPIR-V and GLSL 3.30 per pass.
+a binary `<name>.postfx` manifest with SPIR-V and GLSL 3.30 per pass.
 
 ```json
 {
@@ -147,7 +147,7 @@ resolution); `"format"` is `Auto`, `LDR` or `HDR`.
 
 **Presets** reuse an effect with other defaults: a `.meta` with one
 `"preset"` source, a JSON file
-`{"base": "postfx/crt.postfx.json", "display_name": "...", "param_values": {"curvature": [0.1]}}`.
+`{"base": "postfx/crt.postfx", "display_name": "...", "param_values": {"curvature": [0.1]}}`.
 
 To review effects on the demo, run the opt-in gallery test:
 `GENIE_POST_SCREENSHOT_DIR=out ./build/src/imgui/tests/genie_post_processing_render_tests --gtest_filter='*Gallery*'`.

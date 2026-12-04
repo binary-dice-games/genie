@@ -88,7 +88,7 @@ Source directories this project owns or changes:
 ### 3.1 `post_effect_asset` (`"PostEffectAsset"`, parent `"Asset"`)
 
 A self-contained effect: its passes, its parameter and texture declarations,
-and their default values. Loaded from the `<name>.postfx.json` manifest the
+and their default values. Loaded from the binary `<name>.postfx` manifest the
 `postfx` toolchain writes (section 5.3). Fields:
 
 | Key | Type | Meaning |
@@ -133,7 +133,7 @@ non-null children `"0"`, `"1"`, ... are slots. A slot holds:
 
 | Key | Type | Meaning |
 |---|---|---|
-| `"effect"` | `string` | Effect asset path: the baked manifest (`postfx/crt.postfx.json`, or a built-in `postfx/crt.postfx.json`). |
+| `"effect"` | `string` | Effect asset path: the baked manifest (`postfx/crt.postfx`, or a built-in `postfx/crt.postfx`). |
 | `"enabled"` | `bool` | Disabled slots are skipped and allocate nothing. |
 | `"weight"` | `float` 0-1 | Output = `mix(input, effect output, weight)`, applied by the engine. |
 | `"params"` | nested `dynamic` | Overrides: a key present here replaces the effect's value. |
@@ -483,7 +483,7 @@ twice (section 5.4), compiles the `#version 450` unit with `glslc` to
 `<effect>.<pass>.frag.spv`, writes the `#version 330 core` unit as
 `<effect>.<pass>.frag.glsl`, validates it with `glslangValidator` when
 found (as `test_gl_gbuffer_shaders.cpp` does) including its GLSL ES 3.00
-rewrite, and writes `<effect>.postfx.json` for `load_contents()`. A
+rewrite, and writes the binary `<effect>.postfx` (spec/40_binary_baked_assets) for `load_contents()`. A
 compile error fails the toolchain with the author's line numbers (the
 prelude is inserted under a `#line` reset).
 
@@ -550,9 +550,10 @@ Additive, genie-owned (no wish change):
 - **Inspector, effect asset**: selecting an effect shows its declared
   parameters (typed from `kind`) and texture slots. An edit rewrites the
   parameter's default in the `.meta` (a preset's `param_values` in its
-  `.preset.json`) and in the baked manifest, then reloads the asset -- no
+  `.preset.json`) and in the baked manifest (decoded, changed and
+  re-encoded: the bytes a rebake would write), then reloads the asset -- no
   shader recompile (`src/editor/asset_settings_commands.*`).
-- **Assets window**: `.postfx.json` files get the shader icon and the
+- **Assets window**: `.postfx` files get the shader icon and the
   `PostEffectAsset` drag class; compiled pass shaders are hidden. Not done:
   effect thumbnails.
 - **Scene view**: View > Preview Post-Processing (and a toolbar button)
@@ -742,7 +743,7 @@ propose-then-approve process in CLAUDE.md.
 Effects are ordinary project assets; the engine ships none. The demo project
 holds a library under `projects/demo/assets/postfx/` (sources and `.meta`),
 baked with the rest of its assets and addressed as
-`postfx/<name>.postfx.json`. A project defines its own (copy what it needs).
+`postfx/<name>.postfx`. A project defines its own (copy what it needs).
 Descriptions live in each manifest and reach agents through
 `list_post_effects`/`describe_post_effect`. Palettes are small PNG strips;
 every other texture an effect needs is procedural. `tilt_shift` is its own

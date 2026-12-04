@@ -1,4 +1,6 @@
 // MIT License © 2026 Binary Dice Games
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/atlas_asset.hpp"
@@ -39,12 +41,12 @@ struct TilemapDraw : public ::testing::Test {
   /// frames 1-3.
   std::shared_ptr<genie::atlas_asset> atlas() {
     auto p = temp(".atlas");
-    std::ofstream(p) << R"({"page_size": 256, "channels": {"albedo": 1}, "images": [
+    std::ofstream(p) << bdg::genie::test::baked_atlas(R"({"page_size": 256, "channels": {"albedo": 1}, "images": [
       {"name": "a", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16},
       {"name": "tall", "page": 0, "x": 16, "y": 0, "w": 16, "h": 32},
       {"name": "w_flow_02", "page": 0, "x": 32, "y": 0, "w": 16, "h": 16, "anim": "w_flow", "frame": 2},
       {"name": "w_flow_01", "page": 0, "x": 48, "y": 0, "w": 16, "h": 16, "anim": "w_flow", "frame": 1},
-      {"name": "w_flow_03", "page": 0, "x": 64, "y": 0, "w": 16, "h": 16, "anim": "w_flow", "frame": 3}]})";
+      {"name": "w_flow_03", "page": 0, "x": 64, "y": 0, "w": 16, "h": 16, "anim": "w_flow", "frame": 3}]})");
     auto a = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
     EXPECT_TRUE(a->load_contents(p));
     (*a)["state"_key] = "loaded"_key;

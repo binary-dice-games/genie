@@ -345,15 +345,20 @@ class SceneBuilder:
             self.call(scenes, "add", name=K(self.name), scene=self.scene)
             self._registered = True
 
-    def save_copy(self, rel_path: str) -> str:
-        """Copy a file the session wrote (e.g. a .prefab) into the demo
-        project's assets, with a "copy" meta."""
-        src = os.path.join(self.s.resource_dir, rel_path)
+    def save_prefab(self, rel_path: str) -> str:
+        """Write the prefab the session holds at rel_path (resource-relative)
+        into the demo project's assets as its JSON source, with a "prefab"
+        meta; the session's own file is the baked binary."""
+        prefabs = self.s.find_manager("asset_manager")
+        r = self.call(prefabs, "load_sync", path=rel_path, **{"class": K("PrefabAsset")})
+        asset = self.s.ref(r, "asset")
+        text = self.call(asset, "get_text")["text"]
         dst = os.path.join(PROJECT, "assets", rel_path)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(src, dst)
+        with open(dst, "w") as f:
+            f.write(text)
         with open(os.path.splitext(dst)[0] + ".meta", "w") as f:
-            json.dump({"toolchain": "copy", "sources": [{"role": "file", "path": os.path.basename(dst)}]}, f)
+            json.dump({"toolchain": "prefab", "sources": [{"role": "prefab", "path": os.path.basename(dst)}]}, f)
             f.write("\n")
         print(f"wrote {os.path.relpath(dst, REPO)}")
         return dst

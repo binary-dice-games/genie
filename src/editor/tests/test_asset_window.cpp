@@ -253,16 +253,16 @@ TEST_F(AssetWindowTest, MatFilesAreListedAndDraggable) {
 }
 
 TEST_F(AssetWindowTest, EffectsAreListedWithoutTheirCompiledPasses) {
-  write_file("postfx/crt.postfx.json", "{}");
+  write_file("postfx/crt.postfx", "{}");
   write_file("postfx/crt.main.frag.spv");
   write_file("postfx/crt.main.frag.glsl");
   instantiate_window();
   open_folder("postfx");
 
   EXPECT_EQ(tile_count(), 1u);
-  auto thumb = find_thumb_for("crt.postfx.json");
+  auto thumb = find_thumb_for("crt.postfx");
   ASSERT_TRUE(thumb);
-  EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "PostEffectAsset|postfx/crt.postfx.json");
+  EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "PostEffectAsset|postfx/crt.postfx");
 }
 
 TEST_F(AssetWindowTest, ClickingAMatTileSelectsItForTheInspector) {

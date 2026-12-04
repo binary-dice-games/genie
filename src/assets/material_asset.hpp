@@ -10,6 +10,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/shader_asset.hpp"
+#include "src/baked/baked_material.hpp"
 #include "src/math/color.hpp"
 
 #include <memory>
@@ -75,32 +76,35 @@ class material_asset : public asset {
   }
 
   /**
-   * @brief Load this material's fields from a `.mat` JSON file.
-   *
-   * The file is a JSON object with any of `"image"` (atlas image reference,
-   * see `set_image()`), `"color"` (`[r, g, b, a]`, see `set_color()`),
-   * `"shader_name"` (see `set_shader_name()`) and `"emissive"` (a number,
-   * clamped to [0, 1]); a missing key keeps the
-   * field's default. This is how a client process authors materials: it
-   * uploads `.mat` files into the session sandbox and `asset_manager::load()`s
-   * them, since the in-process setters above aren't reachable over RMI.
+   * @brief Load this material's fields from a binary baked `.mat` file
+   *        (`src/baked/baked_material.hpp`, written by the `material`
+   *        toolchain from a `.material` JSON source, or by
+   *        `save_contents()`).
    *
    * Runs under `write_lock()` (see `asset::load_contents()`); the lazily
    * resolved atlas/shader caches stay empty until their first
    * `resolved_atlas()`/`resolved_shader()` call after loading.
-   * @return `false` if the file is missing, empty, not a JSON object, or
-   *         `"color"` isn't a 4-element array.
+   * @return `false` (logged) if the file is missing, not a baked material,
+   *         of an older format version or corrupt.
    */
   bool load_contents(const std::filesystem::path& resolved_path) override;
 
+  /// @brief The material's persisted fields (`"image"`, `"color"`,
+  ///        `"shader_name"`, `"emissive"`). Per-shader `"shader_params"`/
+  ///        `"shader_textures"` are not part of it.
+  baked::material_data to_data() const;
+
   /**
-   * @brief Write this material to @p resolved_path as a `.mat` JSON file
-   *        (`"image"`, `"color"`, `"shader_name"`, `"emissive"`), the format
-   *        `load_contents()` reads back. Creates missing parent directories.
-   *        Per-shader `"shader_params"`/`"shader_textures"` are not saved.
+   * @brief Write this material to @p resolved_path as a baked `.mat` -- the
+   *        path for a material without a source tree (tests, run-time
+   *        assets). Creates missing parent directories.
    * @return `false` if the file could not be written.
    */
   bool save_contents(const std::filesystem::path& resolved_path);
+
+  /// @brief Write this material's `.material` JSON source to
+  ///        @p source_path (the editor then rebakes it).
+  bool save_source(const std::filesystem::path& source_path);
 
   /// @brief Set the shader lookup name and invalidate the cached pointer.
   ///        Unlike `material_component::set_material_name()`, this resolves

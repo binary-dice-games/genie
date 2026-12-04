@@ -178,7 +178,7 @@ failed to load, `4` renderer unavailable in this build or failed to start.
    renderer), theme, `start()`, optional MCP.
 5. Run `app_client` over the in-memory transport:
    `scene_manager.load(scene, <file stem>)`, `input_manager` load+enable of
-   each map in each `input_maps` file (`.json`/`.yaml`), then instantiate
+   each map in each `input_maps` file (baked `.inputmap`, spec/40), then instantiate
    `EditorShell` (`"scene"`, `"scene_path"` so Save writes back to the
    file) or `GameShell` (`"scene"`), and print `[genie] project ready`.
    Game mode starts the simulation running; editor mode starts in edit mode
@@ -446,7 +446,7 @@ projects/demo/
     textures/<atlas>/ + <atlas>.meta
     scenes/*.scene         prefabs/*.prefab    materials/*.material
     scripts/common/*.py    scripts/demos/*.py  shaders/
-    input/player.json  input/menu.json
+    input/player.json  input/menu.json   (sources of player.inputmap, menu.inputmap)
     audio/sfx/*.wav  audio/loops/*.wav  audio/music/*.wav
     fonts/   video/
   resources/               baked, gitignored

@@ -66,3 +66,11 @@ TEST_F(CopyToolchainTest, RejectsMissingRoleAndDirectorySource) {
   EXPECT_FALSE(toolchains::copy_toolchain{}.process(dir_source, outputs, error));
   EXPECT_NE(error.find("regular file"), std::string::npos);
 }
+
+TEST_F(CopyToolchainTest, RefusesSourcesThatBakeToBinaryElsewhere) {
+  for (const char* file : {"map.json", "map.yaml", "crate.prefab", "wood.material"}) {
+    EXPECT_FALSE(bake("{}", file)) << file;
+    EXPECT_NE(error.find(file), std::string::npos) << error;
+    EXPECT_TRUE(outputs.empty());
+  }
+}

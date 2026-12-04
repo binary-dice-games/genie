@@ -24,6 +24,8 @@ set(ALLOWED
   src/mcp/                             # editor tooling
   src/toolchains/                      # bake: source assets
   src/packaging/                       # package internals
+  src/baked/baked_file.cpp             # read_file(): editor/MCP/toolchains; engine loaders decode vfs bytes
+  src/perf/process_memory.cpp          # /proc/self/statm, not session content
 )
 
 file(GLOB_RECURSE sources RELATIVE "${SOURCE_DIR}" "${SOURCE_DIR}/src/*.cpp")

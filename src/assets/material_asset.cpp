@@ -5,6 +5,8 @@
 ///        parameter-and-texture-binding rebuild (spec/03_assets/DESIGN.md's
 ///        "Material shaders" section).
 #include "src/assets/material_asset.hpp"
+#include "src/baked/baked_material.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
 
@@ -13,7 +15,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <system_error>
 #include <string>
 #include <vector>
@@ -23,91 +24,59 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 bool material_asset::load_contents(const std::filesystem::path& resolved_path) {
-  auto data = vfs::read_all(resolved_path);
-  if (!data || data->empty())
+  auto bytes = vfs::read_all(resolved_path);
+  if (!bytes || bytes->empty())
     return false;
-  std::string text = std::move(*data);
-
-  dynamic_ptr parsed;
+  baked::material_data data;
   try {
-    parsed = extensions::from_json(text);
-  } catch (const std::exception&) {
+    data = baked::decode_material(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size());
+  } catch (const std::exception& e) {
+    log_error(kLogAssets, resolved_path.string() + ": " + e.what());
     return false;
   }
-  if (!parsed)
-    return false;
-
-  // A JSON array of all-integer literals ("[1, 1, 1, 1]") parses as
-  // std::vector<int32_t>, any float literal makes it std::vector<float>.
-  std::vector<float> color;
-  if (const auto* f = parsed->findField<std::vector<float>>("color"_key)) {
-    color = *f;
-  } else if (
-      const auto* fi = parsed->findField<std::vector<int32_t>>("color"_key)) {
-    for (int32_t v : *fi)
-      color.push_back(static_cast<float>(v));
-  } else if (parsed->findField("color"_key)) {
-    return false;
-  }
-  if (!color.empty() && color.size() != 4)
-    return false;
-
   // write_lock() is already held by asset_manager's loader (see
   // asset::load_contents()), so write the fields directly rather than going
   // through set_image()/set_color()/set_shader_name(), which lock.
-  if (const auto* image = parsed->findField<std::string>("image"_key))
-    (*this)["image"_key] = *image;
-  if (const auto* shader = parsed->findField<std::string>("shader_name"_key))
-    (*this)["shader_name"_key] = *shader;
-  // "emissive" may be written as a JSON integer (0/1) or float.
-  if (const auto* em = parsed->findField<float>("emissive"_key))
-    (*this)["emissive"_key] = std::clamp(*em, 0.0f, 1.0f);
-  else if (const auto* emi = parsed->findField<int32_t>("emissive"_key))
-    (*this)["emissive"_key] = std::clamp(static_cast<float>(*emi), 0.0f, 1.0f);
-  if (!color.empty()) {
-    color4_field_view tint{(*this)["color"_key]};
-    tint = color4{color[0], color[1], color[2], color[3]};
-  }
+  (*this)["image"_key] = data.image;
+  (*this)["shader_name"_key] = data.shader_name;
+  (*this)["emissive"_key] = std::clamp(data.emissive, 0.0f, 1.0f);
+  color4_field_view tint{(*this)["color"_key]};
+  tint = color4{data.color[0], data.color[1], data.color[2], data.color[3]};
   return true;
 }
 
-bool material_asset::save_contents(const std::filesystem::path& resolved_path) {
-  auto quote = [](const std::string& s) {
-    std::string out = "\"";
-    for (char c : s) {
-      if (c == '"' || c == '\\')
-        out += '\\';
-      if (c == '\n')
-        out += "\\n";
-      else
-        out += c;
-    }
-    return out + "\"";
-  };
+baked::material_data material_asset::to_data() const {
+  baked::material_data data;
+  auto lk = read_lock();
+  data.image = get_as<std::string>("image"_key, "");
+  data.shader_name = get_as<std::string>("shader_name"_key, "");
+  data.emissive = get_as<float>("emissive"_key, 0.0f);
+  const auto color = get_as<std::vector<float>>("color"_key, {});
+  if (color.size() == 4)
+    for (size_t i = 0; i < 4; ++i)
+      data.color[i] = color[i];
+  return data;
+}
 
-  std::string image, shader;
-  std::vector<float> color;
-  float emissive_value = 0.0f;
-  {
-    auto lk = read_lock();
-    image = (*this)["image"_key].get_as<std::string>();
-    shader = (*this)["shader_name"_key].get_as<std::string>();
-    color = (*this)["color"_key].get_as<std::vector<float>>();
-    emissive_value = get_as<float>("emissive"_key, 0.0f);
-  }
-  if (color.size() != 4)
-    color = {1.0f, 1.0f, 1.0f, 1.0f};
+namespace {
 
-  std::string text = "{\n  \"image\": " + quote(image) + ",\n  \"color\": [";
-  for (size_t i = 0; i < color.size(); ++i)
-    text += (i ? ", " : "") + std::to_string(color[i]);
-  text += "],\n  \"shader_name\": " + quote(shader) + ",\n  \"emissive\": " + std::to_string(emissive_value) + "\n}\n";
-
+bool write_text(const std::filesystem::path& path, const std::string& text) {
   std::error_code ec;
-  std::filesystem::create_directories(resolved_path.parent_path(), ec);
-  std::ofstream file(resolved_path, std::ios::binary | std::ios::trunc);
+  std::filesystem::create_directories(path.parent_path(), ec);
+  std::ofstream file(path, std::ios::binary | std::ios::trunc);
   file << text;
   return static_cast<bool>(file);
+}
+
+} // namespace
+
+bool material_asset::save_contents(const std::filesystem::path& resolved_path) {
+  const auto bytes = baked::encode_material(to_data());
+  return write_text(resolved_path, std::string(bytes.begin(), bytes.end()));
+}
+
+bool material_asset::save_source(const std::filesystem::path& source_path) {
+  return write_text(source_path, baked::material_to_json(to_data()));
 }
 
 void material_asset::set_shader_name(const std::string& name, asset_manager& manager) {

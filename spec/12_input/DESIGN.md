@@ -139,26 +139,30 @@ actual bound gesture type are meaningful.
 
 ## Config format and loading (`input_config.hpp/.cpp`)
 
-Both JSON and YAML are supported, dispatched by file extension (`.json` vs
-`.yaml`/`.yml`) via `bison::extensions::from_json()`/`from_yaml()`. JSON is
-the canonical/documented format (mirrors Unity's own `.inputactions` JSON);
-YAML is there for hand-editing convenience.
+Input maps are authored as JSON or YAML sources and baked by the `input_map`
+toolchain into a binary `.inputmap` (spec/40_binary_baked_assets); the
+engine only reads baked files. JSON is the canonical/documented source
+format (mirrors Unity's own `.inputactions` JSON); YAML is there for
+hand-editing convenience. A demo map's `.meta` is
+`{"toolchain": "input_map", "sources": [{"role": "input_map", "path": "player.json"}]}`
+and `genie.project` lists `input/player.inputmap`.
 
 Root shape: `{"action_maps": [ {"name": ..., "actions": [...]}, ... ]}`, each
 action `{"name": ..., "kind": ..., "bindings": [...], "channels": [...],
 "deadzone": ...}`, each binding `{"device": ..., "control": ...,
-"axis_role": ..., "scale": ...}`. Parsing (`parse_action_map()`/
-`parse_action_maps_json()`/`parse_action_maps_yaml()`) is pure — no file I/O,
-no SDL — and validates every field with explicit `findField<T>()`/
-`get_as<T>()` checks, throwing a descriptive `std::runtime_error` naming the
-offending map/action/binding and field on any structural problem or
-unrecognized `"kind"`/`"device"`/`"control"`/`"axis_role"` value (validated
-against `input_controls.hpp`'s canonical tables) — mirrors `scene::load()`'s
-error style. `input_manager::load_action_maps(path)` is the thin I/O wrapper:
-resolves @p path against the session's `resource_dir` the same way
-`asset_manager`/`scene` do (`wish::file_service::resolve_path`, sandboxed),
-reads the file text, dispatches to the JSON/YAML parser by extension, and
-`add_action_map()`s every parsed map.
+"axis_role": ..., "scale": ...}`. Parsing (`src/baked/baked_input_map.hpp`'s
+`input_maps_from_json()`/`input_maps_from_yaml()`, shared by the toolchain)
+is pure — no file I/O, no SDL — and validates every field, throwing a
+descriptive `std::runtime_error` naming the offending map/action/binding and
+field on any structural problem or unrecognized
+`"kind"`/`"device"`/`"control"`/`"axis_role"` value (validated against
+`input_controls.hpp`'s canonical tables), so an invalid map fails the bake.
+`input_config.hpp` builds `input_action_map` objects from the validated
+records (`parse_action_maps_json()`/`_yaml()` remain for tests).
+`input_manager::load_action_maps(path)` resolves @p path against the
+session's `resource_dir` (`wish::file_service::resolve_path`, sandboxed),
+decodes the baked `.inputmap` (a stale or corrupt file fails with "rebuild
+the assets") and `add_action_map()`s every map.
 
 `input_controls.hpp/.cpp` is a small, deliberately SDL-free file holding the
 canonical device/control/axis-role/kind name tables as plain string sets,

@@ -190,8 +190,10 @@ Bison methods (the editing API, all bump `"revision"`):
 -> group id` (section 3.5; `into_group` adds the slices as a variant), `add_stamp_variant(group, layout)`,
 `set_property_schema(list)`, `set_property(target, name, value)` (target:
 a tile or group id, tagged), `fill_transitions_from_pattern(a, b,
-pattern)` (section 6.4), `save(path)` (writes the `.tileset` JSON through
-the sandbox, as `prefab_manager` writes `.prefab` files), plus read-only
+pattern)` (section 6.4), `save(path)` (with a source tree, writes the
+definition source `<name>.tileset.json` and rebakes it; otherwise writes the
+baked `.tileset` through the sandbox -- spec/40_binary_baked_assets), plus
+read-only
 `find_candidates(corners)` and `tile_property(id, name)`.
 
 ### 3.3 `tilemap_component`
@@ -452,9 +454,13 @@ randomness. Tilesets change only by rebuilding them (section 5.6).
 `"chunks"` is `Hidden` in the Inspector (spec 09 §4: bespoke editing via
 the tile tool); `"tileset"` accepts an Assets-panel drop of a `.tileset`.
 
-### 5.2 `.tileset` file
+### 5.2 Tileset definition JSON
 
-Generated output of the toolchain of section 5.6; not a source asset.
+The definition a `.tileset` holds, as JSON. The baked `.tileset` itself is
+binary (spec/40_binary_baked_assets); this JSON is what the generator of
+section 5.6 produces internally and what a hand-edited
+`<name>.tileset.json` source contains (`tileset_definition` toolchain,
+section 5.6).
 
 ```json
 {
@@ -567,7 +573,14 @@ follows from the image names (the key table is in
 - A declared name matching no image fails the bake.
 
 The run-time editing methods of section 3.2 (and `save`) remain for scripts
-and tools, but a rebuild regenerates the file.
+and tools. Manual edits cannot live in a generated file: `save` writes the
+whole definition to `<name>.tileset.json` and points the `.meta` at the
+`"tileset_definition"` toolchain (role `"definition"`), which bakes that
+JSON as it is. The generator `.meta` is kept under `"generated_from"`;
+restoring it (and deleting the JSON) returns to generation. One authority
+per tileset, rather than generated tiles plus a layer of edits, because
+edits (renamed groups, moved corners, removed tiles) cannot be replayed
+reliably once the images change.
 
 ## 6. Editor
 

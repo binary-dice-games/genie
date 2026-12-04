@@ -3,6 +3,8 @@
 // The Scene view's tile tool (spec/30_tilemaps/DESIGN.md sections 4.5,
 // 6.1): strokes, rectangles, stamps, erase, picker and their undo, driven
 // through simulated ImGui mouse input like test_transform_gizmo.cpp.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/tileset_asset.hpp"
@@ -69,7 +71,8 @@ class TileToolTest : public test::GenieSessionTest {
     std::filesystem::create_directories(dir / "textures");
     std::filesystem::create_directories(dir / "tilesets");
     std::ofstream(dir / "textures/t.atlas", std::ios::trunc)
-        << R"({"page_size": 64, "channels": {"albedo": 1}, "images": [{"name": "x", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16}]})";
+        << genie::test::baked_atlas(
+               R"({"page_size": 64, "channels": {"albedo": 1}, "images": [{"name": "x", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16}]})");
     std::string tiles = R"({"id": 1, "image": "x", "group": 1}, {"id": 2, "image": "x", "group": 2})";
     for (int bits = 1; bits < (1 << corners) - 1; ++bits) {
       tiles += ", {\"id\": " + std::to_string(100 + bits) + ", \"image\": \"x\", \"corners\": [";
@@ -80,11 +83,11 @@ class TileToolTest : public test::GenieSessionTest {
     for (int i = 0; i < 4; ++i)
       tiles += ", {\"id\": " + std::to_string(10 + i) + ", \"image\": \"x\", \"group\": 3, \"stamp_cell\": [" +
           std::to_string(i % 2) + ", " + std::to_string(i / 2) + "]}";
-    std::ofstream(dir / "tilesets/t.tileset", std::ios::trunc)
-        << R"({"atlas": "textures/t.atlas", "grid": )" << grid << R"(,
+    bdg::genie::test::write_baked_tileset(dir / "tilesets/t.tileset",
+        R"({"atlas": "textures/t.atlas", "grid": )" + grid + R"(,
           "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"},
                      {"id": 3, "name": "house", "kind": "Stamp", "size": [2, 2], "variants": [[10, 11, 12, 13]]}],
-          "tiles": [)" << tiles << "]}";
+          "tiles": [)" + tiles + "]}");
     for (auto [path, klass] : {std::pair{"textures/t.atlas", "AtlasAsset"_key},
              std::pair{"tilesets/t.tileset", "TilesetAsset"_key}}) {
       ctx_->asset_manager->load(path, klass);

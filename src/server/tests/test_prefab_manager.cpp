@@ -15,7 +15,9 @@
 #include "src/server/prefab_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -134,6 +136,46 @@ TEST_F(PrefabManagerTest, CreateFromObjectWritesFileAndLinksTheObject) {
       prefabs().create_from_object(*weapon, "prefabs/weapon.prefab", false),
       std::runtime_error)
       << "a locked node cannot become a prefab";
+}
+
+
+TEST_F(PrefabManagerTest, WritesBakedFileAndJsonSourceWithItsMeta) {
+  const auto source_dir = ctx_->resource_dir.parent_path() /
+      (ctx_->resource_dir.filename().string() + "_src");
+  ctx_->asset_manager->set_source_dir(source_dir);
+  std::filesystem::create_directories(source_dir / "prefabs");
+  // A prefab saved before baking had a "copy" meta; it becomes "prefab".
+  std::ofstream(source_dir / "prefabs" / "enemy.meta")
+      << R"({"toolchain": "copy", "sources": [{"role": "file", "path": "enemy.prefab"}]})";
+  auto& enemy = make_enemy_in_scene();
+  ASSERT_TRUE(prefabs().create_from_object(enemy, "prefabs/enemy.prefab", false));
+
+  std::ifstream baked_in(ctx_->resource_dir / "prefabs" / "enemy.prefab", std::ios::binary);
+  const std::string baked((std::istreambuf_iterator<char>(baked_in)), std::istreambuf_iterator<char>());
+  ASSERT_GE(baked.size(), 4u);
+  EXPECT_EQ(baked.substr(0, 4), "GPFB") << "the sandbox file is the baked binary";
+
+  std::ifstream source_in(source_dir / "prefabs" / "enemy.prefab");
+  const std::string source((std::istreambuf_iterator<char>(source_in)), std::istreambuf_iterator<char>());
+  EXPECT_EQ(source, read("prefabs/enemy.prefab")) << "the source is the prefab's JSON";
+  EXPECT_NE(source.find("\"genie_prefab\""), std::string::npos);
+  std::ifstream meta_in(source_dir / "prefabs" / "enemy.meta");
+  const std::string meta((std::istreambuf_iterator<char>(meta_in)), std::istreambuf_iterator<char>());
+  EXPECT_NE(meta.find("\"prefab\""), std::string::npos) << meta;
+  EXPECT_EQ(meta.find("\"copy\""), std::string::npos) << meta;
+
+  auto a = std::dynamic_pointer_cast<genie::prefab_asset>(
+      ctx_->asset_manager->find("prefabs/enemy.prefab", "PrefabAsset"_key));
+  ASSERT_TRUE(a);
+  EXPECT_EQ(a->revision(), genie::prefab_content_hash(baked));
+
+  // Deleting (undoing the create) removes all three, so a rebake cannot
+  // bring the prefab back.
+  prefabs().delete_prefab("prefabs/enemy.prefab");
+  EXPECT_FALSE(std::filesystem::exists(ctx_->resource_dir / "prefabs" / "enemy.prefab"));
+  EXPECT_FALSE(std::filesystem::exists(source_dir / "prefabs" / "enemy.prefab"));
+  EXPECT_FALSE(std::filesystem::exists(source_dir / "prefabs" / "enemy.meta"));
+  std::filesystem::remove_all(source_dir);
 }
 
 TEST_F(
@@ -334,6 +376,16 @@ TEST_F(PrefabManagerTest, StaleInstanceIsUpToDateAfterSceneLoad) {
   });
   ASSERT_NE(loaded, nullptr);
   EXPECT_EQ(loaded->get_as<std::string>("tags"_key), "changed");
+}
+
+TEST_F(PrefabManagerTest, InstanceSavedWithATextRevisionResyncsOnce) {
+  auto& enemy = make_enemy_in_scene();
+  prefabs().create_from_object(enemy, "enemy.prefab", false);
+  // Before spec/40 the revision hashed the JSON text, not the baked bytes.
+  (*genie::find_prefab_instance(enemy))["synced_revision"_key] =
+      genie::prefab_content_hash(read("enemy.prefab"));
+  EXPECT_EQ(prefabs().sync_scene(demo()), 1U);
+  EXPECT_EQ(prefabs().sync_scene(demo()), 0U);
 }
 
 TEST_F(PrefabManagerTest, MissingPrefabLeavesSavedInstanceIntact) {

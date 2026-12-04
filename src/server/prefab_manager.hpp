@@ -175,13 +175,22 @@ class prefab_manager : public bison::dynamic {
   /// @brief Every loaded instance root (outermost or nested) of @p path.
   std::vector<object*> find_instances(const std::string& path) const;
 
-  /// @brief Read a sandboxed file. @return nullopt if it does not exist.
+  /// @brief A sandboxed baked prefab as JSON source text. @return nullopt
+  ///        if it does not exist or is not a current baked prefab.
   std::optional<std::string> read_file(const std::string& path) const;
 
-  /// @brief Write a sandboxed prefab file and update its cached asset.
+  /**
+   * @brief Save prefab JSON source @p text: bake it into the sandbox file
+   *        @p path (the encoder the `prefab` toolchain uses), write the
+   *        source and its `"prefab"` `.meta` into the project's source tree
+   *        when there is one, and update the cached asset.
+   * @throws std::runtime_error if @p text is not a valid prefab or a file
+   *         cannot be written.
+   */
   void write_prefab(const std::string& path, const std::string& text);
 
-  /// @brief Remove a sandboxed prefab file and its cached asset.
+  /// @brief Remove a sandboxed prefab file and its cached asset; with a
+  ///        source directory, also its JSON source and `"prefab"` `.meta`.
   void delete_prefab(const std::string& path);
 
   /// @brief The scene holding @p obj, or null.

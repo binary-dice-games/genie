@@ -5,6 +5,8 @@
  *        genie::server running on a project (spec/26_genie_app_and_demos
  *        DESIGN.md section 3.3).
  */
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "app/app_client.hpp"
@@ -44,9 +46,10 @@ class AppClientTest : public test::GenieServerTest {
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     sc->add_layer("World"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     sc->save("scenes/level.scene", dir_ / "resources");
-    std::ofstream(dir_ / "resources" / "input" / "player.json") << R"({"action_maps": [
+    std::ofstream(dir_ / "resources" / "input" / "player.inputmap", std::ios::binary)
+        << bdg::genie::test::baked_input_map(R"({"action_maps": [
         {"name": "Player", "actions": [{"name": "Jump", "kind": "button",
-         "bindings": [{"device": "keyboard", "control": "space"}], "channels": ["jump"]}]}]})";
+         "bindings": [{"device": "keyboard", "control": "space"}], "channels": ["jump"]}]}]})");
     std::ofstream(dir_ / "genie.project") << R"({"startup_scene": "scenes/level.scene"})";
     srv.set_project(genie::project::open(dir_));
   }
@@ -70,7 +73,7 @@ class AppClientTest : public test::GenieServerTest {
   app::app_client& client() { return static_cast<app::app_client&>(*client_); }
 
   fs::path dir_;
-  app::app_client_options options_{"scenes/level.scene", app::app_mode::editor, {"input/player.json"}};
+  app::app_client_options options_{"scenes/level.scene", app::app_mode::editor, {"input/player.inputmap"}};
 };
 
 class AppClientGameTest : public AppClientTest {

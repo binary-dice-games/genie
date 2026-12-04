@@ -13,7 +13,7 @@ class Lights(Behaviour):
     def on_start(self):
         # Material shaders are resolved by name: load the one the shaded
         # statue's material uses.
-        genie.assets.load('shaders/demo_tint.shader.json', 'ShaderAsset')
+        genie.assets.load('shaders/demo_tint.shader', 'ShaderAsset')
         self.buttons = Buttons('Toggle', 'Next')
         self.day = False
         self.group = 0

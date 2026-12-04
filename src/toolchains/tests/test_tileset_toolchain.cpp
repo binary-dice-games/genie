@@ -1,7 +1,10 @@
 // MIT License © 2026 Binary Dice Games
 /// @file test_tileset_toolchain.cpp
+#include "src/baked/baked_file.hpp"
+#include "src/baked/tileset_definition.hpp"
 #include "src/toolchains/asset_processor.hpp"
 #include "src/toolchains/tests/test_support.hpp"
+#include "src/toolchains/tileset_definition_toolchain.hpp"
 #include "src/toolchains/tileset_toolchain.hpp"
 
 #include <gtest/gtest.h>
@@ -61,8 +64,9 @@ class TilesetToolchainTest : public ::testing::Test {
     error_.clear();
     if (!tileset_toolchain{}.process(in, outputs, error_))
       return false;
-    std::ifstream file(root_ / "set.tileset");
-    out_ = json::parse(file);
+    // Re-expressed as definition JSON, so the checks read like the source.
+    const auto bytes = baked::read_file(root_ / "set.tileset");
+    out_ = json::parse(serialize_tileset(baked::decode_tileset(bytes.data(), bytes.size())));
     return true;
   }
 
@@ -148,6 +152,66 @@ TEST_F(TilesetToolchainTest, SourcesMayReachSiblingFoldersButNotOutsideAssets) {
       R"({"toolchain": "tileset", "sources": [{"role": "images", "path": "../../outside"}]})");
   results = asset_processor(options, registry).run();
   EXPECT_NE(results[0].error.find("escapes"), std::string::npos) << results[0].error;
+}
+
+// ── Hand-edited definitions (tileset_definition) ────────────────────────────
+
+TEST_F(TilesetToolchainTest, SaveSourceEjectsAGeneratedTilesetAndRebakes) {
+  image("tile-grass_color");
+  ASSERT_TRUE(bake(R"("terrains": [{"name": "grass"}])")) << error_;
+  const auto bytes = baked::read_file(root_ / "set.tileset");
+  auto def = baked::decode_tileset(bytes.data(), bytes.size());
+  def.groups[0].name = "meadow";  // an edit the generator cannot express
+
+  const auto out = root_ / "resources";
+  std::string error;
+  ASSERT_TRUE(save_tileset_source(def, root_ / "assets", out, "tilesets/set.tileset", error)) << error;
+  const auto source = root_ / "assets" / "tilesets" / "set.tileset.json";
+  ASSERT_TRUE(fs::exists(source));
+  std::ifstream meta_in(root_ / "assets" / "tilesets" / "set.meta");
+  const auto meta = json::parse(meta_in);
+  EXPECT_EQ(meta["toolchain"], "tileset_definition");
+  EXPECT_EQ(meta["sources"][0]["path"], "set.tileset.json");
+  EXPECT_EQ(meta["generated_from"]["toolchain"], "tileset");  // the rules are kept
+
+  const auto rebaked = baked::read_file(out / "tilesets" / "set.tileset");
+  EXPECT_EQ(baked::decode_tileset(rebaked.data(), rebaked.size()), def);
+
+  // A second save keeps the (already ejected) .meta as it is.
+  def.groups[0].name = "field";
+  ASSERT_TRUE(save_tileset_source(def, root_ / "assets", out, "tilesets/set.tileset", error)) << error;
+  std::ifstream again_in(root_ / "assets" / "tilesets" / "set.meta");
+  EXPECT_EQ(json::parse(again_in), meta);
+  const auto third = baked::read_file(out / "tilesets" / "set.tileset");
+  EXPECT_EQ(baked::decode_tileset(third.data(), third.size()).groups[0].name, "field");
+
+  // The edit survives a full rebuild of the project.
+  toolchain_registry registry;
+  register_tileset_toolchain(registry);
+  register_tileset_definition_toolchain(registry);
+  asset_processor_options options;
+  options.assets_dir = root_ / "assets";
+  options.output_dir = root_ / "rebuilt";
+  options.only_dir = "tilesets";
+  options.force = true;
+  for (const auto& r : asset_processor(options, registry).run())
+    EXPECT_TRUE(r.success) << r.error;
+  const auto rebuilt = baked::read_file(root_ / "rebuilt" / "tilesets" / "set.tileset");
+  EXPECT_EQ(baked::decode_tileset(rebuilt.data(), rebuilt.size()), def);
+}
+
+TEST_F(TilesetToolchainTest, InvalidDefinitionSourceFailsNamingTheFile) {
+  const auto source = root_ / "assets" / "tilesets" / "bad.tileset.json";
+  write(source, R"({"groups": []})");  // no atlas
+  toolchain_input in;
+  in.output_name = "bad";
+  in.sources = {{"definition", source}};
+  in.output_dir = root_;
+  std::vector<fs::path> outputs;
+  std::string error;
+  EXPECT_FALSE(tileset_definition_toolchain{}.process(in, outputs, error));
+  EXPECT_NE(error.find("bad.tileset.json"), std::string::npos) << error;
+  EXPECT_NE(error.find("atlas"), std::string::npos) << error;
 }
 
 } // namespace

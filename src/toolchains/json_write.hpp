@@ -2,11 +2,12 @@
 /**
  * @file json_write.hpp
  * @brief Minimal hand-written JSON string escaping, shared by
- *        `shader_toolchain.cpp` and `asset_processor.cpp`
- *        (spec/13_asset_toolchains/DESIGN.md).
+ *        `asset_processor.cpp` (the bake cache) and `rebake.cpp` (`.meta`
+ *        files) (spec/13_asset_toolchains/DESIGN.md). Baked resources are
+ *        binary (spec/40_binary_baked_assets); never use this for them.
  *
  * Both files write small, fixed-shape JSON documents containing a JSON
- * *array* (`"params"`, `"outputs"`, ...) -- something
+ * *array* (`"outputs"`, `"sources"`) -- something
  * `bison::extensions::to_json()` cannot produce (it always renders a
  * `dynamic` as a JSON object, even one built index-keyed like an array;
  * see `bison.cpp`'s `dynamic_to_json()` doc comment) -- so both hand-write

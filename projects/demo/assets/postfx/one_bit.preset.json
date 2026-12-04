@@ -1,5 +1,5 @@
 {
-  "base": "postfx/palette.postfx.json",
+  "base": "postfx/palette.postfx",
   "display_name": "Palette: One Bit",
   "description": "Black and white with ordered dithering.",
   "param_values": {

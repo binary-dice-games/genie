@@ -2,6 +2,8 @@
 /// @file asset_window.cpp
 /// @brief Implementation of the AssetWindow form.
 #include "src/editor/asset_window.hpp"
+#include "src/baked/baked_atlas.hpp"
+#include "src/baked/baked_file.hpp"
 #include "src/editor/package_commands.hpp"
 #include "src/server/package_manager.hpp"
 #include "src/metadata/asset_info.hpp"
@@ -70,9 +72,9 @@ std::string type_icon(const std::string& filename) {
     std::string sfx = suffix;
     return filename.size() >= sfx.size() && filename.compare(filename.size() - sfx.size(), sfx.size(), sfx) == 0;
   };
-  if (has(".postfx.json"))
+  if (has(".postfx"))
     return genie_icon("shader"); // a post-processing effect (spec/34_post_processing)
-  if (has(".shader.json") || has(".glsl") || has(".spv") || has(".frag") || has(".vert"))
+  if (has(".shader") || has(".glsl") || has(".spv") || has(".frag") || has(".vert"))
     return genie_icon("shader");
   if (has(".scene"))
     return genie_icon("scene");
@@ -154,13 +156,13 @@ bool under_thumbnails_dir(const std::string& rel_path) {
   return false;
 }
 
-// "<effect>.<pass>.frag.{spv,glsl}" beside "<effect>.postfx.json".
+// "<effect>.<pass>.frag.{spv,glsl}" beside "<effect>.postfx".
 bool is_effect_pass_shader(const std::filesystem::path& file) {
   const std::string name = file.filename().string();
   if (!has_suffix(name, ".frag.spv") && !has_suffix(name, ".frag.glsl"))
     return false;
   std::error_code ec;
-  return std::filesystem::exists(file.parent_path() / (name.substr(0, name.find('.')) + ".postfx.json"), ec);
+  return std::filesystem::exists(file.parent_path() / (name.substr(0, name.find('.')) + ".postfx"), ec);
 }
 
 // If @p filename matches "<stem>.<channel>.<page>.png" for one of the
@@ -355,31 +357,15 @@ void asset_window::refresh_from_disk(context& gs) {
       std::string stem = atlas_rel.substr(0, atlas_rel.size() - std::string(".atlas").size());
       atlas_stems.insert(stem);
 
-      std::ifstream file(it->path());
-      std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-      if (!file || text.empty())
-        continue;
-      dynamic_ptr manifest;
+      baked::atlas_data manifest;
       try {
-        manifest = extensions::from_json(text);
+        const auto bytes = baked::read_file(it->path());
+        manifest = baked::decode_atlas(bytes.data(), bytes.size());
       } catch (const std::exception&) {
         continue;
       }
-      if (!manifest)
-        continue;
-      auto* images_field = manifest->findField<dynamic_ptr>("images"_key);
-      if (!images_field || !*images_field)
-        continue;
-      const dynamic_ptr& images = *images_field;
-
-      for (size_t i = 0; i < images->size(); ++i) {
-        field& f = (*images)[i];
-        if (!f.is<dynamic_ptr>())
-          continue;
-        dynamic_ptr image_entry = f.as<dynamic_ptr>();
-        if (!image_entry)
-          continue;
-        std::string name = image_entry->get_as<std::string>("name"_key, "");
+      for (const auto& image : manifest.images) {
+        const std::string& name = image.name;
         if (name.empty())
           continue;
 
@@ -449,7 +435,7 @@ void asset_window::refresh_from_disk(context& gs) {
         entry.drag_class = "PrefabAsset"; // drop onto the Hierarchy to instantiate (spec/24_prefabs)
       else if (ext == "tileset")
         entry.drag_class = "TilesetAsset"; // a Tilemap's Tileset slot (spec/30_tilemaps)
-      else if (entry.filename.size() > 12 && entry.filename.compare(entry.filename.size() - 12, 12, ".postfx.json") == 0)
+      else if (ext == "postfx")
         entry.drag_class = "PostEffectAsset"; // a camera's effect slot (spec/34_post_processing)
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))

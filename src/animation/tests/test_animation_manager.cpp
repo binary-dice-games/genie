@@ -6,6 +6,8 @@
 // asynchronous (asset_manager's background worker), so each test waits for the
 // referenced atlas to finish loading before calling debug_step() -- mirrors
 // test_atlas_asset.cpp's MaterialAtlasResolutionTest fixture.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/animation/animation_manager.hpp"
@@ -64,7 +66,7 @@ struct AnimationManagerTest : public ::testing::Test {
     auto full = resource_dir / "textures/demo.atlas";
     std::filesystem::create_directories(full.parent_path());
     std::ofstream out(full, std::ios::trunc);
-    out << kAnimatedManifest;
+    out << bdg::genie::test::baked_atlas(kAnimatedManifest);
   }
 
   void wait_for_atlas_loaded() {

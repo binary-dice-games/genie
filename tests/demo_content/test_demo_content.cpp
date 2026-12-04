@@ -4,10 +4,13 @@
  * @brief Validates the committed demo asset pack (projects/demo/assets,
  *        spec/26_genie_app_and_demos DESIGN.md sections 5 and 7): channel
  *        sets, normal encoding, animation numbering, audio formats,
- *        loop seams, size budget, and that every .meta bakes.
+ *        loop seams, size budget, and that every .meta bakes to files
+ *        that are not JSON (spec/40_binary_baked_assets).
  */
 #include <gtest/gtest.h>
 
+#include "src/baked/baked_file.hpp"
+#include "src/baked/tileset_definition.hpp"
 #include "src/toolchains/asset_processor.hpp"
 #include "src/toolchains/builtin_toolchains.hpp"
 #include "src/toolchains/texture_atlas_toolchain.hpp"
@@ -21,6 +24,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -28,6 +32,7 @@
 
 namespace fs = std::filesystem;
 namespace tc = bdg::genie::toolchains;
+namespace genie = bdg::genie;
 
 namespace {
 
@@ -230,7 +235,8 @@ TEST(DemoContentAudio, LoopsAndMusicCloseWithoutAClick) {
 
 namespace {
 
-/// Every demo `.tileset`, generated from its .meta and parsed.
+/// Every demo `.tileset`, generated from its .meta, decoded and re-expressed
+/// as definition JSON.
 std::map<std::string, nlohmann::json> load_tilesets() {
   const fs::path out_dir = fs::temp_directory_path() / "genie_demo_content_tilesets";
   tc::toolchain_registry registry;
@@ -246,8 +252,10 @@ std::map<std::string, nlohmann::json> load_tilesets() {
   std::map<std::string, nlohmann::json> out;
   for (const auto& f : fs::directory_iterator(out_dir / "tilesets"))
     if (f.path().extension() == ".tileset") {
-      std::ifstream in(f.path());
-      out[f.path().filename().string()] = nlohmann::json::parse(in);
+      // Read back through the engine decoder, as definition JSON.
+      const auto bytes = genie::baked::read_file(f.path());
+      out[f.path().filename().string()] =
+          nlohmann::json::parse(genie::serialize_tileset(genie::baked::decode_tileset(bytes.data(), bytes.size())));
     }
   return out;
 }
@@ -285,6 +293,23 @@ TEST(DemoContentTilesets, ExpectedTilesetsExist) {
   auto sets = load_tilesets();
   for (const char* name : {"terrain.tileset", "village.tileset", "ramps.tileset", "iso.tileset", "hex.tileset"})
     EXPECT_TRUE(sets.count(name)) << name;
+}
+
+TEST(DemoContentTilesets, BakedTilesetsRoundTripOnEveryGrid) {
+  load_tilesets();  // bakes into the folder read below
+  const fs::path dir = fs::temp_directory_path() / "genie_demo_content_tilesets" / "tilesets";
+  std::set<genie::tile_orientation> orientations;
+  for (const char* name : {"terrain.tileset", "iso.tileset", "hex.tileset"}) {
+    const auto bytes = genie::baked::read_file(dir / name);
+    const auto def = genie::baked::decode_tileset(bytes.data(), bytes.size());
+    orientations.insert(def.grid.orientation);
+    EXPECT_EQ(genie::baked::encode_tileset(def), bytes) << name;
+    genie::tileset_definition again;
+    std::string error;
+    ASSERT_TRUE(genie::parse_tileset(genie::serialize_tileset(def), again, error)) << name << ": " << error;
+    EXPECT_EQ(again, def) << name;
+  }
+  EXPECT_EQ(orientations.size(), 3u);
 }
 
 TEST(DemoContentTilesets, TilesReferenceExistingImagesAndGroups) {
@@ -367,5 +392,18 @@ TEST(DemoContentPack, EveryMetaBakes) {
   EXPECT_FALSE(results.empty());
   for (const auto& r : results)
     EXPECT_TRUE(r.success) << r.meta_path << ": " << r.error;
+
+  // No baked JSON (spec/40_binary_baked_assets): only the bake cache, which
+  // DESIGN "Scope" exempts, may parse as JSON.
+  size_t checked = 0;
+  for (const auto& f : fs::recursive_directory_iterator(out)) {
+    if (!f.is_regular_file() || f.path().filename() == ".genie_asset_cache.json")
+      continue;
+    std::ifstream in(f.path(), std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_FALSE(nlohmann::json::accept(bytes)) << f.path() << " is JSON";
+    ++checked;
+  }
+  EXPECT_GT(checked, 0u);
   fs::remove_all(out);
 }

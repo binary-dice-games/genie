@@ -1,5 +1,5 @@
 {
-  "base": "postfx/palette.postfx.json",
+  "base": "postfx/palette.postfx",
   "display_name": "Palette: Four-Shade Green",
   "description": "A four-shade green handheld screen.",
   "param_values": {

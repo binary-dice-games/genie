@@ -51,7 +51,10 @@ loaded instances.
 
 ## The `.prefab` file
 
-JSON, written deterministically so diffs stay small:
+The source under `assets/` is JSON, written deterministically so diffs stay
+small. Its `.meta` names the `prefab` toolchain, which bakes it into a binary
+`.prefab` under `resources/`; saving a prefab in the editor (create, apply,
+prefab mode) writes both. The JSON:
 
 ```json
 {

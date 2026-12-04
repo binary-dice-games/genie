@@ -1,1 +1,1 @@
-{"toolchain": "copy", "sources": [{"role": "file", "path": "player.json"}]}
+{"toolchain": "input_map", "sources": [{"role": "input_map", "path": "player.json"}]}

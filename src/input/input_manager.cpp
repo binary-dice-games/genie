@@ -85,11 +85,6 @@ const std::unordered_map<std::string, SDL_GamepadAxis>& gamepad_axis_table() {
   return table;
 }
 
-std::string lowercase(std::string s) {
-  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  return s;
-}
-
 // A "gesture"-kind action's single binding's "control" field names one of
 // input_controls.hpp's fixed gesture types -- resolved back to a plain
 // string here (not a general key_t -> string reverse lookup, which bison
@@ -509,18 +504,15 @@ std::vector<std::string> input_manager::load_action_maps(const std::string& path
   auto data = vfs::read_all(resolved);
   if (!data)
     throw std::runtime_error("genie::input_manager: failed to open file for reading: " + path);
-  std::string text = std::move(*data);
 
-  std::string ext = lowercase(resolved.extension().string());
-
+  // A baked .inputmap (spec/40_binary_baked_assets); JSON/YAML are source
+  // formats the input_map toolchain bakes.
   std::vector<input_action_map_ptr> parsed;
-  if (ext == ".json")
-    parsed = parse_action_maps_json(text);
-  else if (ext == ".yaml" || ext == ".yml")
-    parsed = parse_action_maps_yaml(text);
-  else
-    throw std::runtime_error(
-        "genie::input_manager: unrecognized config extension (expected .json/.yaml/.yml): " + path);
+  try {
+    parsed = load_baked_action_maps(reinterpret_cast<const uint8_t*>(data->data()), data->size());
+  } catch (const std::exception& e) {
+    throw std::runtime_error("genie::input_manager: " + path + ": " + e.what());
+  }
 
   std::vector<std::string> names;
   names.reserve(parsed.size());

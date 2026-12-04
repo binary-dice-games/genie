@@ -7,6 +7,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/prefab_manager.hpp"
+#include "tests/bake_fixture.hpp"
 
 #include "context/context.hpp"
 
@@ -109,11 +110,11 @@ TEST(NetSpawn, PrefabInstanceSpawnArrives) {
   make_arena(w, {make_net_object("Box", 1, 2)});
   std::filesystem::create_directories(host.res / "prefabs");
   {
-    std::ofstream out(host.res / "prefabs/coin.prefab");
-    out << R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Coin"},
+    std::ofstream out(host.res / "prefabs/coin.prefab", std::ios::binary);
+    out << bdg::genie::test::baked_prefab(R"({"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": "Coin"},
       "components": [{"class": "NetworkComponent", "fields": {"interpolate": false}}],
       "children": [{"key": "Gem", "class": "Object", "node": "#80000001", "fields": {"name": "Gem"},
-        "components": [{"class": "NetworkComponent", "fields": {"interpolate": false}}]}]}})";
+        "components": [{"class": "NetworkComponent", "fields": {"interpolate": false}}]}]}})");
   }
   auto sync = std::make_shared<bdg::wish::sync_context>(
       std::in_place, std::make_unique<bdg::wish::context>(rmi::shared::generate_id()));

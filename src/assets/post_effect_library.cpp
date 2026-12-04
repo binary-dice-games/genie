@@ -3,8 +3,8 @@
 /// @brief Implements the effect listing (spec/34_post_processing section 9).
 #include "src/assets/post_effect_library.hpp"
 
+#include "src/baked/baked_postfx.hpp"
 #include "src/packaging/vfs.hpp"
-#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -14,33 +14,27 @@ namespace bdg::genie {
 
 namespace {
 
-constexpr const char* kSuffix = ".postfx.json";
-
 bool is_manifest(const std::filesystem::path& p) {
-  const std::string name = p.filename().string();
-  return name.size() > 12 && name.compare(name.size() - 12, 12, kSuffix) == 0;
+  return p.extension() == ".postfx" && !p.stem().empty();
 }
 
 bool read_entry(const std::filesystem::path& file, post_effect_entry& out) {
   auto text = vfs::read_all(file);
   if (!text)
     return false;
-  nlohmann::json j;
+  baked::postfx_data m;
   try {
-    j = nlohmann::json::parse(*text);
+    m = baked::decode_postfx(reinterpret_cast<const uint8_t*>(text->data()), text->size());
   } catch (const std::exception&) {
     return false;
   }
-  if (!j.is_object())
-    return false;
-  auto str = [&](const char* key) { return j.contains(key) && j[key].is_string() ? j[key].get<std::string>() : ""; };
-  out.display_name = str("display_name");
-  out.category = str("category");
-  out.stage = str("stage");
-  out.description = str("description");
-  out.base = str("base");
+  out.display_name = m.display_name;
+  out.category = m.category;
+  out.stage = m.is_preset() ? std::string{} : m.stage;
+  out.description = m.description;
+  out.base = m.base;
   if (out.display_name.empty())
-    out.display_name = file.filename().string().substr(0, file.filename().string().size() - 12);
+    out.display_name = file.stem().string();
   return true;
 }
 

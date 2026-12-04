@@ -3,6 +3,8 @@
 #include "src/toolchains/tileset_toolchain.hpp"
 
 #include "src/toolchains/texture_atlas_toolchain.hpp"
+#include "src/baked/baked_file.hpp"
+#include "src/baked/tileset_definition.hpp"
 
 #include <nlohmann/json.hpp>
 #include <stb_image.h>
@@ -394,11 +396,16 @@ bool tileset_toolchain::process(
     const json meta = read_json(input.meta_path);
     const json atlas_meta = read_json(atlas->second);
     const json tileset = builder(meta, atlas_meta, scan_images(images->second)).build();
+    // The generated document is definition JSON; parsing it applies the
+    // same normalization and validation as a hand-written source.
+    tileset_definition def;
+    std::string parse_error;
+    if (!parse_tileset(tileset.dump(), def, parse_error))
+      throw std::runtime_error(input.meta_path.string() + ": " + parse_error);
     const auto out = input.output_dir / (input.output_name + ".tileset");
-    std::ofstream file(out, std::ios::binary | std::ios::trunc);
-    file << tileset.dump(2) << "\n";
-    if (!file)
-      throw std::runtime_error("failed writing " + out.string());
+    std::string write_error;
+    if (!baked::write_file(out, baked::encode_tileset(def), write_error))
+      throw std::runtime_error(write_error);
     outputs.push_back(out);
   } catch (const std::exception& e) {
     error = "tileset toolchain: " + std::string{e.what()};

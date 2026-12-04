@@ -7,6 +7,8 @@
 // deterministic input every effect transforms. Effects are baked by the real
 // postfx toolchain (glslc) into the session's resource dir; tests skip when
 // glslc or the backend is unavailable.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
@@ -164,12 +166,12 @@ genie::object* add_sprite(genie::context& gs, float camera_distance = 1.0f) {
   std::filesystem::create_directories(dir);
   std::vector<uint8_t> white(64 * 64 * 4, 255);
   stbi_write_png((dir / "white.albedo.0.png").string().c_str(), 64, 64, 4, white.data(), 64 * 4);
-  std::ofstream(dir / "white.atlas") << R"({"page_size": 64, "filter": "nearest", )"
-                                     << R"("channels": {"albedo": 1, "normal": 0, "depth": 0}, )"
-                                     << R"("images": [{"name": "w", "page": 0, "x": 0, "y": 0, "w": 64, "h": 64}]})";
+  genie::test::write_baked_atlas(dir / "white.atlas",
+      R"({"page_size": 64, "filter": "nearest", "channels": {"albedo": 1, "normal": 0, "depth": 0}, )"
+      R"("images": [{"name": "w", "page": 0, "x": 0, "y": 0, "w": 64, "h": 64}]})");
   std::filesystem::create_directories(gs.resource_dir / "materials");
-  std::ofstream(gs.resource_dir / "materials" / "white.mat")
-      << R"({"image": "textures/white.atlas#w", "color": [1, 1, 1, 1]})";
+  genie::test::write_baked_material(
+      gs.resource_dir / "materials" / "white.mat", R"({"image": "textures/white.atlas#w", "color": [1, 1, 1, 1]})");
   auto mat = gs.asset_manager->load("materials/white.mat", "MaterialAsset"_key);
   auto atlas = gs.asset_manager->load("textures/white.atlas", "AtlasAsset"_key);
   for (int i = 0; i < 400 && (mat->state().id == "loading"_key.id || atlas->state().id == "loading"_key.id); ++i)
@@ -241,7 +243,7 @@ bool wait_loaded(genie::asset_manager& am, const std::string& path) {
 }
 
 std::string fx(const std::string& name) {
-  return "postfx/" + name + ".postfx.json";
+  return "postfx/" + name + ".postfx";
 }
 
 enum class backend { gl, gpu };
@@ -677,7 +679,7 @@ TEST_P(PostProcessingRenderTest, EveryBuiltinEffectRenders) {
 
   for (const std::string& name : builtin_effects()) {
     SCOPED_TRACE(name);
-    const std::string path = "postfx/" + name + ".postfx.json";
+    const std::string path = "postfx/" + name + ".postfx";
     ASSERT_TRUE(wait_loaded(*gs_->asset_manager, path));
     cam_->add_effect(path);
     frame(32); // presets resolve their base on first use
@@ -727,7 +729,7 @@ TEST_P(PostProcessingRenderTest, GalleryOfBuiltinEffectsOnTheDemo) {
     names.push_back(n);
   for (const std::string& name : names) {
     if (name != "none") {
-      const std::string path = "postfx/" + name + ".postfx.json";
+      const std::string path = "postfx/" + name + ".postfx";
       ASSERT_TRUE(wait_loaded(*gs_->asset_manager, path)) << name;
       cam->add_effect(path);
     }

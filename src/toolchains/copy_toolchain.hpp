@@ -15,8 +15,10 @@ namespace bdg::genie::toolchains {
  * Registered under `"copy"`. Expects one `"file"` source role and copies it
  * byte-for-byte to `<output_name><source extension>` -- for content the
  * engine reads as-is: sounds (`.wav`/`.mp3`/`.flac`), scenes (`.scene`),
- * prefabs, input maps, video files. Fails on a missing role, a directory
- * source, or a copy error.
+ * video files and native images. Fails on a missing role, a directory
+ * source, a copy error, or a JSON/YAML, `.prefab` or `.material` source:
+ * those have their own toolchains, so no JSON is baked
+ * (spec/40_binary_baked_assets).
  */
 class copy_toolchain : public toolchain {
  public:

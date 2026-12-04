@@ -10,8 +10,7 @@
 #include "src/scene/object.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/toolchains/animation_toolchain.hpp"
-#include "src/toolchains/asset_processor.hpp"
-#include "src/toolchains/json_write.hpp"
+#include "src/toolchains/rebake.hpp"
 
 #include <fstream>
 
@@ -47,23 +46,10 @@ void save_animation(context& ctx, const std::string& path, const animation_data&
       return;
     }
   }
-  if (!std::filesystem::exists(meta)) {
-    std::ofstream out(meta, std::ios::trunc);
-    out << "{\"toolchain\":\"animation\",\"sources\":[{\"role\":\"animation\",\"path\":"
-        << toolchains::json_string(source.filename().string()) << "}]}\n";
-  }
-
-  toolchains::toolchain_registry registry;
-  toolchains::register_animation_toolchain(registry);
-  toolchains::asset_processor_options options;
-  options.assets_dir = ctx.asset_manager->source_dir();
-  options.output_dir = ctx.resource_dir;
-  options.only_meta = meta;
-  options.worker_count = 1;
-  options.force = true;
-  for (const auto& r : toolchains::asset_processor{options, registry}.run())
-    if (!r.success)
-      log_error(kLogAssets, "animation bake failed: " + r.error);
+  toolchains::write_meta_if_missing(meta, "animation", "animation", source.filename().string());
+  std::string error;
+  if (!toolchains::rebake(ctx.asset_manager->source_dir(), ctx.resource_dir, meta, toolchains::register_animation_toolchain, error))
+    log_error(kLogAssets, "animation bake failed: " + error);
 }
 
 } // namespace

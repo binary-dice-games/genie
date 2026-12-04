@@ -1,4 +1,6 @@
 // MIT License © 2026 Binary Dice Games
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
@@ -55,7 +57,8 @@ TEST(AtlasPageRelativePath, DerivesFromAtlasStem) {
 
 namespace {
 
-std::filesystem::path write_temp_atlas(const std::string& contents) {
+/// @brief Writes raw @p contents (no baking) to a per-test temp file.
+std::filesystem::path write_temp_raw(const std::string& contents) {
   static std::atomic<uint32_t> counter{0};
   // The test name keeps ctest's parallel per-test processes (each with its
   // own counter starting at 0) from writing the same file.
@@ -64,9 +67,14 @@ std::filesystem::path write_temp_atlas(const std::string& contents) {
        std::string(
            ::testing::UnitTest::GetInstance()->current_test_info()->name()) +
        "_" + std::to_string(counter.fetch_add(1)) + ".atlas");
-  std::ofstream out(path, std::ios::trunc);
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
   out << contents;
   return path;
+}
+
+/// @brief Bakes JSON manifest @p manifest to a per-test temp `.atlas`.
+std::filesystem::path write_temp_atlas(const std::string& manifest) {
+  return write_temp_raw(genie::test::baked_atlas(manifest));
 }
 
 constexpr const char* kValidManifest = R"({
@@ -273,10 +281,28 @@ TEST(AtlasAssetLoadContents, MissingFileFails) {
   EXPECT_FALSE(atlas->load_contents("/does/not/exist.atlas"));
 }
 
-TEST(AtlasAssetLoadContents, InvalidJsonFails) {
-  auto path = write_temp_atlas("not json at all {{{");
+TEST(AtlasAssetLoadContents, NonBakedFilesFail) {
   auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
-  EXPECT_FALSE(atlas->load_contents(path));
+  EXPECT_FALSE(atlas->load_contents(write_temp_raw("not json at all {{{")));
+  // A JSON manifest is not a baked atlas (spec/40_binary_baked_assets).
+  EXPECT_FALSE(atlas->load_contents(write_temp_raw(kValidManifest)));
+  auto truncated = genie::test::baked_atlas(kValidManifest);
+  truncated.resize(truncated.size() - 3);
+  EXPECT_FALSE(atlas->load_contents(write_temp_raw(truncated)));
+}
+
+TEST(AtlasAssetLoadContents, BakedRoundTripKeepsPivotsAnimationsAndSlices) {
+  const auto data = bdg::genie::baked::atlas_from_json(R"({"page_size": 64, "filter": "nearest",
+      "channels": {"albedo": 2, "normal": 2}, "images": [
+      {"name": "a", "page": 1, "x": 1, "y": 2, "w": 3, "h": 4, "anim": "a_run", "frame": 2, "pivot": [0.25, 1.0]},
+      {"name": "h@1,0", "page": 0, "x": 0, "y": 0, "w": 8, "h": 8,
+       "slice": {"source": "h", "col": 1, "row": 0, "cols": 2, "rows": 1}}]})");
+  const auto bytes = bdg::genie::baked::encode_atlas(data);
+  EXPECT_EQ(bdg::genie::baked::decode_atlas(bytes.data(), bytes.size()), data);
+  ASSERT_EQ(data.images.size(), 2u);
+  EXPECT_FLOAT_EQ(data.images[0].pivot_x, 0.25f);
+  ASSERT_TRUE(data.images[1].slice.has_value());
+  EXPECT_EQ(data.images[1].slice->cols, 2);
 }
 
 TEST(AtlasAssetLoadContents, MissingChannelsFails) {
@@ -367,8 +393,7 @@ struct MaterialAtlasResolutionTest : public ::testing::Test {
   std::string write_atlas(const std::string& rel_path, const std::string& contents) {
     auto full = resource_dir / rel_path;
     std::filesystem::create_directories(full.parent_path());
-    std::ofstream out(full, std::ios::trunc);
-    out << contents;
+    genie::test::write_baked_atlas(full, contents);
     return rel_path;
   }
 
