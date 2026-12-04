@@ -9,7 +9,6 @@
 #include "src/metadata/tags.hpp"
 
 #include "src/assets/asset_manager.hpp"
-#include "src/editor/animation_commands.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -206,12 +205,6 @@ constexpr const char* kAssetWindowLayout = R"({
           "order": 0,
           "children": {
             "btn_refresh": { "type": "Button", "label": "", "tooltip": "Refresh", "order": 0 },
-            "btn_new_material": { "type": "Button", "label": "New Material",
-                                  "tooltip": "Create a material you can drag onto a Material component",
-                                  "order": 1 },
-            "btn_new_animation": { "type": "Button", "label": "New Animation",
-                                   "tooltip": "Create an animation asset for an Animation component",
-                                   "order": 1 },
             "rebuild": { "type": "MenuButton", "label": "Rebuild", "order": 2,
                          "tooltip": "Rerun the asset toolchains on source files changed outside the editor",
                          "children": {
@@ -226,8 +219,6 @@ constexpr const char* kAssetWindowLayout = R"({
                           "tooltip": "Linked Packages: files the edited scene may use. All Packages: also files of unlinked packages, dimmed" },
             "btn_link_package": { "type": "Button", "label": "Link Package", "visible": false, "order": 5,
                                   "tooltip": "Link the selected file's package to the edited scene" },
-            "btn_create_package": { "type": "Button", "label": "Create Package Here", "visible": false, "order": 6,
-                                    "tooltip": "Declare a package for this folder: writes <name>.package.meta" },
             "crumbs": { "type": "HorizontalLayout", "spacing": 2.0, "order": 7 },
             "spring": { "type": "Spring", "order": 8 },
             "size": { "type": "SliderInt", "label": "##size", "min": 40, "max": 128, "value": 64,
@@ -286,14 +277,6 @@ void asset_window::on_init() {
     btn_refresh_id_ = wish_id_of(e);
     (*e)["icon"_key] = wish_icon("refresh");
   });
-  tree.with("vbox.toolbar.btn_new_material", [&](const auto& e) {
-    btn_new_material_id_ = wish_id_of(e);
-    (*e)["icon"_key] = genie_icon("material");
-  });
-  tree.with("vbox.toolbar.btn_new_animation", [&](const auto& e) {
-    btn_new_animation_id_ = wish_id_of(e);
-    (*e)["icon"_key] = genie_icon("sprite");
-  });
   for (auto [name, scope] : {std::pair{"selected", rebuild_scope::selected}, std::pair{"folder", rebuild_scope::folder},
            std::pair{"type", rebuild_scope::type}, std::pair{"all", rebuild_scope::all}})
     tree.with(std::string("vbox.toolbar.rebuild.") + name, [&, scope = scope](const auto& e) {
@@ -310,11 +293,6 @@ void asset_window::on_init() {
   tree.with("vbox.toolbar.btn_link_package", [&](const auto& e) {
     btn_link_package_id_ = wish_id_of(e);
     btn_link_package_ptr_ = e;
-    (*e)["icon"_key] = genie_icon("package");
-  });
-  tree.with("vbox.toolbar.btn_create_package", [&](const auto& e) {
-    btn_create_package_id_ = wish_id_of(e);
-    btn_create_package_ptr_ = e;
     (*e)["icon"_key] = genie_icon("package");
   });
   tree.with("vbox.progress", [&](const auto& e) { progress_ptr_ = e; });
@@ -802,44 +780,6 @@ asset_window::~asset_window() {
   }
 }
 
-std::string asset_window::new_asset_path(context& gs, const std::string& stem, const std::string& extension) const {
-  namespace fs = std::filesystem;
-  std::string folder = current_folder_;
-  // An atlas shows as a folder but is a file: use the directory holding it.
-  auto is_folder = [&](const std::string& rel) {
-    std::error_code ec;
-    const auto& source = gs.asset_manager->source_dir();
-    return fs::is_directory(gs.asset_manager->file_path(rel), ec) ||
-           (!source.empty() && fs::is_directory(source / rel, ec));
-  };
-  while (!folder.empty() && !is_folder(folder)) {
-    const size_t slash = folder.rfind('/');
-    folder.resize(slash == std::string::npos ? 0 : slash);
-  }
-  const std::string prefix = (folder.empty() ? std::string{} : folder + "/") + stem;
-  for (int32_t n = 1;; ++n) {
-    const std::string path = prefix + std::to_string(n) + extension;
-    if (!fs::exists(gs.asset_manager->file_path(path)))
-      return path;
-  }
-}
-
-void asset_window::create_material(context& gs) {
-  if (!gs.editor_manager || !gs.asset_manager)
-    return;
-  gs.editor_manager->execute(gs, std::make_unique<create_material_command>(new_asset_path(gs, "Material", ".mat"),
-                                     std::string{}, std::string{}, std::vector<float>{}));
-  refresh_from_disk(gs);
-}
-
-void asset_window::create_animation(context& gs) {
-  if (!gs.editor_manager || !gs.asset_manager)
-    return;
-  gs.editor_manager->execute(
-      gs, std::make_unique<create_animation_command>(new_asset_path(gs, "Animation", ".anim")));
-  refresh_from_disk(gs);
-}
-
 void asset_window::rebuild_view(context& gs) {
   auto& c = ctx();
   for (key_t old_id : dynamic_widget_ids_)
@@ -1119,46 +1059,6 @@ void asset_window::update_package_controls(context& gs) {
     (*btn_link_package_ptr_)["visible"_key] = !link_package_.empty();
     (*btn_link_package_ptr_)["label"_key] = "Link \"" + link_package_ + "\"";
   }
-  // Create Package Here: a source folder with no declaration of its own.
-  bool can_create = false;
-  if (btn_create_package_ptr_ && gs.package_manager && !gs.package_manager->packaged() && gs.asset_manager &&
-      !gs.asset_manager->source_dir().empty() && !current_folder_.empty() &&
-      current_folder_.find(".atlas") == std::string::npos) {
-    std::error_code ec;
-    can_create = std::filesystem::is_directory(gs.asset_manager->source_dir() / current_folder_, ec);
-    for (const auto& name : gs.package_manager->package_names())
-      if (folder_of(gs.package_manager->declaration_file(name)) == current_folder_)
-        can_create = false;
-  }
-  if (btn_create_package_ptr_)
-    (*btn_create_package_ptr_)["visible"_key] = can_create;
-}
-
-void asset_window::create_package_here(context& gs) {
-  if (!gs.package_manager || !gs.asset_manager || current_folder_.empty())
-    return;
-  // The folder's name, made a valid package name; numbered when taken.
-  std::string base = current_folder_.substr(current_folder_.rfind('/') + 1);
-  for (auto& ch : base)
-    if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-' || ch == '.'))
-      ch = '_';
-  if (base.empty() || base[0] == '.')
-    base = "package" + base;
-  const auto names = gs.package_manager->package_names();
-  std::string name = base;
-  for (int n = 2; std::find(names.begin(), names.end(), name) != names.end(); ++n)
-    name = base + std::to_string(n);
-  const auto file = gs.asset_manager->source_dir() / current_folder_ / (name + ".package.meta");
-  std::ofstream out(file, std::ios::binary);
-  out << "{}\n";
-  out.close();
-  if (!out) {
-    log_warning(kLogEditor, "cannot write " + file.generic_string());
-    return;
-  }
-  log_info(kLogEditor, "created package \"" + name + "\": " + file.generic_string());
-  gs.package_manager->refresh_declarations();
-  rebuild_view(gs);
 }
 
 metadata::asset_info asset_window::asset_info_for(context& gs, const std::string& relative_path) const {
@@ -1229,16 +1129,10 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
           gs.editor_manager->execute(gs, set_scene_packages_command::link(gs, scene, link_package_)))
         linked_em = gs.event_manager;
       rebuild_view(gs);
-    } else if (widget_id == btn_create_package_id_ && event_name == "clicked"_key) {
-      create_package_here(gs);
     } else if (widget_id == btn_refresh_id_ && event_name == "clicked"_key) {
       refresh_from_disk(gs);
     } else if (widget_id == btn_explorer_id_ && event_name == "clicked"_key) {
       show_in_explorer(gs);
-    } else if (widget_id == btn_new_material_id_ && event_name == "clicked"_key) {
-      create_material(gs);
-    } else if (widget_id == btn_new_animation_id_ && event_name == "clicked"_key) {
-      create_animation(gs);
     } else if (auto sc = rebuild_items_.find(widget_id); sc != rebuild_items_.end() && event_name == "clicked"_key) {
       rebuild(gs, sc->second);
     } else if (auto cap = caption_targets_.find(widget_id);

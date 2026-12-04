@@ -52,17 +52,17 @@ namespace wish = bdg::wish;
 
 namespace {
 
-/// @brief Give @p comp's key-enum fields their prototype's attributes back.
+/// @brief Give @p target's key-enum fields their prototype's attributes back.
 ///        Values read from a scene or prefab file are plain fields, and the
 ///        object inspector ignores a combo change on one.
-void restore_key_enums(key_t component_class, component& comp) {
-  auto proto = find_class_prototype("genie"_key, component_class);
+void restore_key_enums(key_t klass, dynamic& target) {
+  auto proto = find_class_prototype("genie"_key, klass);
   if (!proto)
     return;
   proto->forEach([&](key_t field_key, const field& declared) {
     if (!declared.is<key_t>() || !declared.findAttribute<Enum>())
       return;
-    field& live = comp[field_key];
+    field& live = target[field_key];
     if (!live.is<key_t>() || live.findAttribute<Enum>())
       return;
     field restored = declared;
@@ -731,20 +731,17 @@ wish::ui_element_ptr inspector_window::build_component_section(
 
 void inspector_window::build_material_section(context& gs, const std::string& base_path,
     const std::string& material_name, material_asset& mat, dynamic_ptr& section_children, int32_t& idx) {
-  // The referenced material as a nested section (Unity shows a material
-  // inline under its renderer the same way).
+  // The "Settings" section of a picked material, like any asset's.
   auto mat_header = stamp_widget(gs, "CollapsingHeader"_key, base_path + ".material");
-  (*mat_header)["label"_key] = "Material: " + material_name;
-  (*mat_header)["icon"_key] = genie_icon("material");
+  (*mat_header)["label"_key] = std::string{"Settings"};
+  (*mat_header)["icon"_key] = wish_icon("file");
   (*mat_header)["open"_key] = !collapsed_sections_.count("MaterialAsset"_key);
   section_headers_[wish_id_of(mat_header)] = "MaterialAsset"_key;
   auto mat_children = dynamic_ptr{key_t{0U}, {}};
   int32_t mat_idx = 0;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{mat_header};
   (*mat_header)["children"_key] = mat_children;
-  // Everything below goes inside the material section.
-  auto& outer_children = section_children;
-  (void)outer_children;
+  // Everything below goes inside the section.
   dynamic_ptr& section_children_ref = mat_children;
   int32_t& idx_ref = mat_idx;
 
@@ -807,9 +804,8 @@ void inspector_window::build_material_section(context& gs, const std::string& ba
 
 void inspector_window::build_asset_info_section(context& gs, const std::string& asset_class,
     const std::string& path, dynamic_ptr& section_children, int32_t& idx) {
-  // Every asset type opens here when picked. Only materials have parameters
-  // that are edited through the editor today; the others show where the asset
-  // lives and how it is built, so the source can be changed and rebuilt.
+  // The part every picked asset shows first: where it lives and how it is
+  // built, so the source can be changed and rebuilt.
   const std::string base_path = internal_root_key_ + ".vbox.sections.asset";
   auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
   (*header)["label"_key] = class_label(asset_class) + ": " + path;
@@ -850,7 +846,6 @@ void inspector_window::build_asset_info_section(context& gs, const std::string& 
   }
   (*header)["children"_key] = children;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
-  build_agent_info_section(gs, path, section_children, idx);
 }
 
 void inspector_window::build_agent_info_section(
@@ -1228,6 +1223,7 @@ void inspector_window::refresh_from_selection(context& gs) {
     section_headers_[wish_id_of(header)] = "Scene"_key;
     auto section_children = dynamic_ptr{key_t{0U}, {}};
     auto oi = stamp_object_inspector(gs, base_path + ".fields");
+    restore_key_enums("Scene"_key, *selected_scene);
     oi->set_target(gs, alias_ptr(selected_scene));
     sections_.push_back(inspector_section{std::nullopt, oi});
     (*section_children)[size_t{0}] = dynamic_ptr{oi};
@@ -1277,36 +1273,37 @@ void inspector_window::refresh_from_selection(context& gs) {
     (*sections_children)[static_cast<size_t>(section_idx)] = dynamic_ptr{header};
     ++section_idx;
   }
-  if (asset_selection && asset_selection->first != "MaterialAsset") {
-    if (asset_selection->first == "PostEffectAsset")
-      build_effect_asset_section(gs, asset_selection->second, sections_children, section_idx);
-    else
-      build_meta_settings_section(gs, asset_selection->second, sections_children, section_idx);
-    build_asset_info_section(gs, asset_selection->first, asset_selection->second, sections_children, section_idx);
-  } else if (asset_selection) {
-    // The asset's parameters, like a component's: editing them rewrites the
-    // source file and reruns its toolchain (set_asset_field_command).
-    asset_ptr asset;
-    try {
-      asset = gs.asset_manager->load(
-          asset_selection->second, "MaterialAsset"_key,
-          [em = gs.editor_manager, picked = *asset_selection](const asset_ptr&, bool) {
-            // Loaded off-thread: have the Inspector rebuild with the finished
-            // asset (a no-op if the user picked something else meanwhile).
-            em->notify_asset_loaded(picked.first, picked.second);
-          });
-    } catch (const std::runtime_error&) {
-    }
-    auto* mat = dynamic_cast<material_asset*>(asset.get());
-    if (mat && mat->state() == "loaded"_key) {
-      build_material_section(
-          gs, internal_root_key_ + ".vbox.sections.asset", asset_selection->second, *mat, sections_children,
-          section_idx);
-      build_agent_info_section(gs, asset_selection->second, sections_children, section_idx);
+  if (asset_selection) {
+    // Every asset type has the same layout: its info, then the fields that
+    // can be edited, then the agent info.
+    const auto& [asset_class, path] = *asset_selection;
+    build_asset_info_section(gs, asset_class, path, sections_children, section_idx);
+    if (asset_class == "PostEffectAsset") {
+      build_effect_asset_section(gs, path, sections_children, section_idx);
+    } else if (asset_class == "MaterialAsset") {
+      // A bison object: its fields are edited by reflection, like a
+      // component's (set_asset_field_command).
+      asset_ptr asset;
+      try {
+        asset = gs.asset_manager->load(path, "MaterialAsset"_key,
+            [em = gs.editor_manager, picked = *asset_selection](const asset_ptr&, bool) {
+              // Loaded off-thread: have the Inspector rebuild with the
+              // finished asset (a no-op if the user picked something else).
+              em->notify_asset_loaded(picked.first, picked.second);
+            });
+      } catch (const std::runtime_error&) {
+      }
+      auto* mat = dynamic_cast<material_asset*>(asset.get());
+      if (mat && mat->state() == "loaded"_key)
+        build_material_section(
+            gs, internal_root_key_ + ".vbox.sections.material", path, *mat, sections_children, section_idx);
+      else
+        (*header_ptr_)["text"_key] = "Material Asset  |  " + path +
+            (mat && mat->state() == "failed"_key ? "  (failed to load)" : "  (loading...)");
     } else {
-      (*header_ptr_)["text"_key] = "Material Asset  |  " + asset_selection->second +
-          (mat && mat->state() == "failed"_key ? "  (failed to load)" : "  (loading...)");
+      build_meta_settings_section(gs, path, sections_children, section_idx);
     }
+    build_agent_info_section(gs, path, sections_children, section_idx);
   }
   sections_ptr_->refresh_children_order();
 

@@ -471,8 +471,8 @@ packaged project is exit code 2. The wasm build preloads `<build_dir>` at
   button links the selected file's package.
   Asset pickers in the Inspector (material, prefab, script, sound fields)
   apply the same filter. Folders holding a package declaration show a
-  package icon and the package name; the toolbar's **Create Package Here**
-  declares a package for the current folder. Not yet done: **Package
+  package icon and the package name. The editor creates no declarations:
+  the `.package.meta` is written by hand, like any asset. Not yet done: **Package
   Settings** (the declaration in the Inspector).
 - Prefab edit mode (spec/24) filters by the visible set of the scene it
   was opened from; a prefab opened from the Assets panel is unfiltered.

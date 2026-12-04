@@ -47,24 +47,6 @@ class edit_animation_command : public editor_command {
 };
 
 /**
- * @brief Creates an `AnimationAsset` holding one empty animation, "idle", and
- *        writes its files; undo removes both.
- */
-class create_animation_command : public editor_command {
- public:
-  explicit create_animation_command(std::string path) : path_(std::move(path)) {}
-
-  void redo(context& ctx) override;
-  void undo(context& ctx) override;
-  std::string description() const override { return "Create Animation \"" + path_ + "\""; }
-  history_kind kind() const override { return history_kind::create; }
-
- private:
-  std::string path_;
-  bison::dynamic_ptr asset_{nullptr};
-};
-
-/**
  * @brief Shows an animation frame on the scene without editing it: the first
  *        write to a property remembers its value, and restore() puts every
  *        one back. Render-thread only.

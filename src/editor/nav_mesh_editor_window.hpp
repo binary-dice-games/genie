@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/editor/object_ref_field.hpp"
 #include "src/editor/scene_path.hpp"
 
 #include <ui/forms/form.hpp>
@@ -19,9 +20,9 @@ namespace bdg::genie {
 class context;
 
 /**
- * @brief Configures and bakes a scene's navigation grid, and lets the user
- * query a test path between two typed-in points -- the fifth component of
- * genie's editor (see `spec/17_navigation/DESIGN.md`).
+ * @brief Bakes a scene's navigation grid and lets the user query a test
+ * path between two of its objects -- the fifth component of genie's editor
+ * (see `spec/17_navigation/DESIGN.md`).
  *
  * Built as a `wish::form` with a hardcoded JSON
  * layout imported in `on_init()`) -- the simplest of the editor windows
@@ -34,24 +35,16 @@ class context;
  *
  * ## Bake
  *
- * Reads every numeric/mode control's current value directly off its own
- * `wish::ui_element` (the same "trusted, already applied client-side"
- * convention `inspector_window`'s field editors use), builds a
- * `nav_bake_params`, writes those same values back into the scene's own
- * persisted `"nav_*"` fields (`scene.hpp`) so they survive a save/load and
- * repopulate this panel identically next time, then calls
- * `nav_manager::bake()`.
+ * The settings are the scene's own `"nav_*"` fields (`scene.hpp`), edited in
+ * the Inspector with the scene selected; this panel holds none of its own.
  *
  * ## Test Path
  *
- * Unlike a click-to-pick-two-points-in-the-Viewport flow, start/end are
- * plain typed-in world coordinates (`InputFloat` x/y pairs) -- clicking in
- * the Viewport would need to hook into its existing click-routing/gizmo
- * state machine (`spec/09_editor/DESIGN.md`), out of scope for this panel. A
- * found path's waypoints are pushed to `editor_manager::set_nav_test_path()`,
- * drawn by `render_nav_overlay()` (`src/imgui/genie_ui_renderer.cpp`)
- * whenever `editor_manager::show_nav_overlay()` is on -- a genuine
- * click-to-pick flow is a stated follow-up.
+ * Start and end are `object_ref_field`s filled by dragging objects from the
+ * Hierarchy; the path runs between their pivots. A found path's waypoints
+ * are pushed to `editor_manager::set_nav_test_path()`, drawn by
+ * `render_nav_overlay()` (`src/imgui/genie_ui_renderer.cpp`) whenever
+ * `editor_manager::show_nav_overlay()` is on.
  */
 class nav_mesh_editor_window : public wish::form {
  public:
@@ -80,14 +73,8 @@ class nav_mesh_editor_window : public wish::form {
   bison::key_t btn_find_path_id_;
   bison::key_t show_overlay_id_;
 
-  wish::ui_element_ptr cell_size_ptr_;
-  wish::ui_element_ptr mode_ptr_;
-  wish::ui_element_ptr jump_height_ptr_;
-  wish::ui_element_ptr jump_distance_ptr_;
-  wish::ui_element_ptr agent_radius_ptr_;
-  wish::ui_element_ptr bounds_margin_ptr_;
-  wish::ui_element_ptr start_ptr_; ///< DragFloatN {x, y}
-  wish::ui_element_ptr end_ptr_; ///< DragFloatN {x, y}
+  object_ref_field start_;
+  object_ref_field end_;
   wish::ui_element_ptr allow_flight_ptr_;
   wish::ui_element_ptr status_ptr_;
 };

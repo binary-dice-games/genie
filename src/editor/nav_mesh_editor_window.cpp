@@ -7,6 +7,7 @@
 
 #include "src/editor/editor_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/scene_manager.hpp"
@@ -49,31 +50,8 @@ constexpr const char* kNavMeshEditorLayout = R"NAVMESH({
         "bake": {
           "type": "CollapsingHeader", "label": "Bake", "open": true, "order": 0,
           "children": {
-            "grid": {
-              "type": "Table", "columns": 2, "flags": 24641, "order": 0,
-              "children": {
-            "c0": { "type": "TableColumn", "flags": 8, "init_width": 0.45 },
-            "c1": { "type": "TableColumn", "flags": 8, "init_width": 0.55 },
-            "cell_size_row": { "type": "TableRow", "order": 0, "children": {
-              "label": { "type": "Label", "text": "Cell Size", "tooltip": "Grid cell edge, in world units.", "order": 0 },
-              "cell_size": { "type": "DragFloat", "value": 32.0, "speed": 0.5, "min": 1.0, "max": 1024.0, "format": "%.1f", "width": -1, "order": 1 } } },
-            "mode_row": { "type": "TableRow", "order": 1, "children": {
-              "label": { "type": "Label", "text": "Mode", "tooltip": "Topdown: omnidirectional. Sideview: platformer (ground, jumps, falls).", "order": 0 },
-              "mode": { "type": "Combo", "items": "Topdown\nSideview", "value": 0, "width": -1, "order": 1 } } },
-            "jump_height_row": { "type": "TableRow", "order": 2, "children": {
-              "label": { "type": "Label", "text": "Jump Height", "tooltip": "Sideview only: how high an agent can jump.", "order": 0 },
-              "jump_height": { "type": "DragFloat", "value": 0.0, "speed": 0.5, "min": 0.0, "max": 4096.0, "format": "%.1f", "width": -1, "order": 1 } } },
-            "jump_distance_row": { "type": "TableRow", "order": 3, "children": {
-              "label": { "type": "Label", "text": "Jump Distance", "tooltip": "Sideview only: how far an agent can jump.", "order": 0 },
-              "jump_distance": { "type": "DragFloat", "value": 0.0, "speed": 0.5, "min": 0.0, "max": 4096.0, "format": "%.1f", "width": -1, "order": 1 } } },
-            "agent_radius_row": { "type": "TableRow", "order": 4, "children": {
-              "label": { "type": "Label", "text": "Agent Radius", "tooltip": "Clearance kept from obstacles.", "order": 0 },
-              "agent_radius": { "type": "DragFloat", "value": 0.0, "speed": 0.5, "min": 0.0, "max": 1024.0, "format": "%.1f", "width": -1, "order": 1 } } },
-            "bounds_margin_row": { "type": "TableRow", "order": 5, "children": {
-              "label": { "type": "Label", "text": "Bounds Margin", "tooltip": "Extra space baked around the scene's static geometry.", "order": 0 },
-              "bounds_margin": { "type": "DragFloat", "value": 64.0, "speed": 0.5, "min": 0.0, "max": 4096.0, "format": "%.1f", "width": -1, "order": 1 } } }
-              }
-            },
+            "hint": { "type": "Label", "wrap": true, "order": 0,
+                      "text": "Bake settings belong to the scene: select it in the Hierarchy to edit them." },
             "btn_bake": { "type": "Button", "label": "Bake", "width": -1, "order": 1 }
           }
         },
@@ -86,11 +64,11 @@ constexpr const char* kNavMeshEditorLayout = R"NAVMESH({
             "c0": { "type": "TableColumn", "flags": 8, "init_width": 0.45 },
             "c1": { "type": "TableColumn", "flags": 8, "init_width": 0.55 },
             "start_row": { "type": "TableRow", "order": 0, "children": {
-              "label": { "type": "Label", "text": "Start", "tooltip": "Test path start, in world units.", "order": 0 },
-              "start": { "type": "DragFloatN", "value": [0.0, 0.0], "speed": 1.0, "format": "%.1f", "width": -1, "order": 1 } } },
+              "label": { "type": "Label", "text": "Start", "tooltip": "The path starts at this object's pivot.", "order": 0 },
+              "start": { "type": "Selectable", "label": "", "order": 1 } } },
             "end_row": { "type": "TableRow", "order": 1, "children": {
-              "label": { "type": "Label", "text": "End", "tooltip": "Test path end, in world units.", "order": 0 },
-              "end": { "type": "DragFloatN", "value": [0.0, 0.0], "speed": 1.0, "format": "%.1f", "width": -1, "order": 1 } } },
+              "label": { "type": "Label", "text": "End", "tooltip": "The path ends at this object's pivot.", "order": 0 },
+              "end": { "type": "Selectable", "label": "", "order": 1 } } },
             "allow_flight_row": { "type": "TableRow", "order": 2, "children": {
               "label": { "type": "Label", "text": "Allow Flight", "tooltip": "Ignore gravity for the test query (Sideview).", "order": 0 },
               "allow_flight": { "type": "Checkbox", "label": "##flight", "value": false, "order": 1 } } },
@@ -129,19 +107,13 @@ void nav_mesh_editor_window::on_init() {
   }
 
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
-  tree.with("vbox.bake.grid.cell_size_row.cell_size", [&](const auto& e) { cell_size_ptr_ = e; });
-  tree.with("vbox.bake.grid.mode_row.mode", [&](const auto& e) { mode_ptr_ = e; });
-  tree.with("vbox.bake.grid.jump_height_row.jump_height", [&](const auto& e) { jump_height_ptr_ = e; });
-  tree.with("vbox.bake.grid.jump_distance_row.jump_distance", [&](const auto& e) { jump_distance_ptr_ = e; });
-  tree.with("vbox.bake.grid.agent_radius_row.agent_radius", [&](const auto& e) { agent_radius_ptr_ = e; });
-  tree.with("vbox.bake.grid.bounds_margin_row.bounds_margin", [&](const auto& e) { bounds_margin_ptr_ = e; });
   tree.with("vbox.bake.btn_bake", [&](const auto& e) {
     btn_bake_id_ = wish_id_of(e);
     (*e)["icon"_key] = genie_icon("navigation");
   });
   tree.with("vbox.test.grid.show_overlay_row.show_overlay", [&](const auto& e) { show_overlay_id_ = wish_id_of(e); });
-  tree.with("vbox.test.grid.start_row.start", [&](const auto& e) { start_ptr_ = e; });
-  tree.with("vbox.test.grid.end_row.end", [&](const auto& e) { end_ptr_ = e; });
+  tree.with("vbox.test.grid.start_row.start", [&](const auto& e) { start_.bind(e); });
+  tree.with("vbox.test.grid.end_row.end", [&](const auto& e) { end_.bind(e); });
   tree.with("vbox.test.grid.allow_flight_row.allow_flight", [&](const auto& e) { allow_flight_ptr_ = e; });
   tree.with("vbox.test.btn_find_path", [&](const auto& e) {
     btn_find_path_id_ = wish_id_of(e);
@@ -153,27 +125,15 @@ void nav_mesh_editor_window::on_init() {
 
   auto* scene_f = findField<std::string>("scene"_key);
   scene_name_ = scene_f ? key_t{*scene_f} : key_t{};
-
-  // Repopulate the controls from the scene's own persisted nav_* fields, if
-  // it's already known and has any (a freshly loaded scene that was baked
-  // before), so this panel doesn't silently start from stale defaults.
-  auto& gs = static_cast<context&>(sess());
-  if (gs.scene_manager) {
-    if (scene_ptr sc = gs.scene_manager->find(scene_name_)) {
-      nav_bake_params params = nav_bake_params_from_scene(*sc);
-      (*cell_size_ptr_)["value"_key] = params.cell_size;
-      (*mode_ptr_)["value"_key] = params.mode == nav_mode::sideview ? std::int32_t{1} : std::int32_t{0};
-      (*jump_height_ptr_)["value"_key] = params.jump_height;
-      (*jump_distance_ptr_)["value"_key] = params.jump_distance;
-      (*agent_radius_ptr_)["value"_key] = params.agent_radius;
-      (*bounds_margin_ptr_)["value"_key] = params.bounds_margin;
-    }
-  }
 }
 
 dynamic nav_mesh_editor_window::on_set(const dynamic& patch) {
-  if (auto* v = patch.findField<std::string>("scene"_key); v)
+  if (auto* v = patch.findField<std::string>("scene"_key); v && key_t{*v}.id != scene_name_.id) {
     scene_name_ = key_t{*v};
+    // The references name objects of the previous scene.
+    start_.clear();
+    end_.clear();
+  }
   return patch;
 }
 
@@ -191,24 +151,7 @@ void nav_mesh_editor_window::on_bake_clicked(context& gs) {
     return;
   }
 
-  nav_bake_params params;
-  params.cell_size = (*cell_size_ptr_)["value"_key].as<float>();
-  params.mode = (*mode_ptr_)["value"_key].as<std::int32_t>() == 1 ? nav_mode::sideview : nav_mode::topdown;
-  params.jump_height = (*jump_height_ptr_)["value"_key].as<float>();
-  params.jump_distance = (*jump_distance_ptr_)["value"_key].as<float>();
-  params.agent_radius = (*agent_radius_ptr_)["value"_key].as<float>();
-  params.bounds_margin = (*bounds_margin_ptr_)["value"_key].as<float>();
-
-  // Persist so scene::save() carries these forward and this panel
-  // repopulates identically next time (see on_init()'s own read-back).
-  (*sc)["nav_grid_cell_size"_key] = params.cell_size;
-  (*sc)["nav_mode"_key] = params.mode == nav_mode::sideview ? "Sideview"_key : "Topdown"_key;
-  (*sc)["nav_jump_height"_key] = params.jump_height;
-  (*sc)["nav_jump_distance"_key] = params.jump_distance;
-  (*sc)["nav_agent_radius"_key] = params.agent_radius;
-  (*sc)["nav_bounds_margin"_key] = params.bounds_margin;
-
-  gs.nav_manager->bake(*sc, params);
+  gs.nav_manager->bake(*sc, nav_bake_params_from_scene(*sc));
   if (gs.editor_manager)
     gs.editor_manager->set_nav_test_path({}); // stale relative to the fresh bake.
 
@@ -227,13 +170,17 @@ void nav_mesh_editor_window::on_find_path_clicked(context& gs) {
     return;
   }
 
-  auto read_vec2 = [](const wish::ui_element_ptr& e) {
-    auto v = e->get_as<std::vector<float>>("value"_key, std::vector<float>{0.0f, 0.0f});
-    v.resize(2, 0.0f);
-    return vec2{v[0], v[1]};
-  };
-  vec2 start = read_vec2(start_ptr_);
-  vec2 end = read_vec2(end_ptr_);
+  object* from = start_.resolve(gs);
+  object* to = end_.resolve(gs);
+  if (!from || !to) {
+    if (gs.editor_manager)
+      gs.editor_manager->set_nav_test_path({});
+    set_status("Drop a start and an end object from the Hierarchy.");
+    return;
+  }
+  // An object's origin is its pivot.
+  const vec2 start = from->world_transform().apply({0.0f, 0.0f});
+  const vec2 end = to->world_transform().apply({0.0f, 0.0f});
   bool allow_flight = (*allow_flight_ptr_)["value"_key].as<bool>();
 
   auto path = gs.nav_manager->find_path(*sc, start, end, allow_flight);
@@ -259,6 +206,12 @@ void nav_mesh_editor_window::on_event(key_t widget_id, key_t event_name, const d
 
   if (widget_id == window_id_ && event_name == "closed"_key) {
     remove_internal_objects();
+    return;
+  }
+  if (event_name == "dropped"_key) {
+    for (object_ref_field* field : {&start_, &end_})
+      if (widget_id == field->widget_id())
+        field->drop(gs, scene_name_, payload);
     return;
   }
   if (event_name == "clicked"_key) {
@@ -290,8 +243,8 @@ void register_nav_mesh_editor_window() {
       }});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("NavMeshEditorWindow"));
   (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("Configures and bakes a scene's navigation grid (nav_manager::bake()), and "
-                        "queries a test path between two typed-in points, drawn via "
+      attr<Description>("Bakes a scene's navigation grid (nav_manager::bake()), and "
+                        "queries a test path between two scene objects, drawn via "
                         "render_nav_overlay() when the Show Nav Overlay checkbox is on. See "
                         "spec/17_navigation/DESIGN.md."));
   dynamic::addClass(

@@ -106,37 +106,6 @@ void edit_animation_command::apply(context& ctx, const animation_data& data) {
   save_animation(ctx, path_, data);
 }
 
-// ── create_animation_command ─────────────────────────────────────────────────
-
-void create_animation_command::redo(context& ctx) {
-  if (!ctx.asset_manager)
-    return;
-  animation_data data;
-  data.add_clip("idle");
-  if (!asset_)
-    asset_ = dynamic::create_instance("genie"_key, "AnimationAsset"_key);
-  auto* animations = dynamic_cast<animation_asset*>(asset_.get());
-  if (!animations)
-    return;
-  animations->set_data(data);
-  ctx.asset_manager->add(path_, std::static_pointer_cast<asset>(asset_));
-  save_animation(ctx, path_, data);
-}
-
-void create_animation_command::undo(context& ctx) {
-  if (!ctx.asset_manager)
-    return;
-  ctx.asset_manager->unload(path_, "AnimationAsset"_key);
-  std::error_code ec;
-  std::filesystem::remove(ctx.asset_manager->file_path(path_), ec);
-  if (ctx.asset_manager->source_dir().empty())
-    return;
-  const std::filesystem::path rel{path_};
-  const auto base = (ctx.asset_manager->source_dir() / rel.parent_path() / rel.stem()).string();
-  for (const char* extension : {".animation", ".meta", ".info"})
-    std::filesystem::remove(base + extension, ec);
-}
-
 // ── animation_preview ────────────────────────────────────────────────────────
 
 void animation_preview::apply(context& ctx, const object_ref& root, const anim_clip& clip, float frame) {

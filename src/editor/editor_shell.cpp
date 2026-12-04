@@ -540,6 +540,13 @@ void editor_shell::on_init() {
   tiles_ = make_panel<tile_palette_window>("TilePaletteWindow"_key, "tiles");
   sketch_ = make_panel<sketch_panel>("SketchPanel"_key, "sketch");
   history_ = make_panel<history_window>("HistoryWindow"_key, "history");
+  // wish renders top-level windows in hash order and a window takes focus
+  // (so its dock tab) when it first appears: the Inspector's neighbours must
+  // not, or one of them replaces it as the default tab.
+  for (const char* tab : {"tiles", "sketch", "history"})
+    if (auto it = gs.ui_objects.find(panel_paths_[tab]); it != gs.ui_objects.end() && it->second)
+      (*it->second)["flags"_key] =
+          it->second->get_as<int32_t>("flags"_key, 0) | (1 << 12); // NoFocusOnAppearing
   animation_ = make_panel<animation_window>("AnimationWindow"_key, "animation");
   build_ = dynamic::instantiate<build_window>("genie"_key, "BuildWindow"_key);
   build_->init(ctx(), sync_ctx_);

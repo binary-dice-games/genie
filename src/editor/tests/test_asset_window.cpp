@@ -348,41 +348,11 @@ TEST_F(AssetWindowTest, ShowInExplorerTargetsTheSourceFileOrTheBakedFile) {
   fs::remove_all(src);
 }
 
-TEST_F(AssetWindowTest, NewAnimationButtonCreatesAnUndoableAsset) {
-  instantiate_window();
-  fire("vbox.toolbar.btn_new_animation", "clicked"_key);
-  EXPECT_TRUE(std::filesystem::exists(ctx_->resource_dir / "Animation1.anim"));
-  EXPECT_TRUE(ctx_->asset_manager->find("Animation1.anim", "AnimationAsset"_key));
-  EXPECT_TRUE(find_thumb_for("Animation1.anim"));
-
-  ctx_->editor_manager->undo(*ctx_);
-  EXPECT_FALSE(std::filesystem::exists(ctx_->resource_dir / "Animation1.anim"));
-}
-
 TEST_F(AssetWindowTest, RebuildWithoutASourceDirectoryDoesNothing) {
   write_file("a.txt", "x");
   instantiate_window();
   fire("vbox.toolbar.rebuild.all", "clicked"_key); // no source dir/processor: logs, no crash
   EXPECT_TRUE(find_thumb_for("a.txt"));
-}
-
-TEST_F(AssetWindowTest, NewMaterialButtonWritesAnUndoableMatFile) {
-  instantiate_window();
-  fire("vbox.toolbar.btn_new_material", "clicked"_key);
-  fire("vbox.toolbar.btn_new_material", "clicked"_key);
-
-  EXPECT_TRUE(std::filesystem::exists(ctx_->resource_dir / "Material1.mat"));
-  EXPECT_TRUE(std::filesystem::exists(ctx_->resource_dir / "Material2.mat"));
-
-  EXPECT_TRUE(ctx_->asset_manager->find("Material1.mat", "MaterialAsset"_key));
-  EXPECT_TRUE(ctx_->asset_manager->find("Material2.mat", "MaterialAsset"_key));
-  auto thumb = find_thumb_for("Material2.mat");
-  ASSERT_TRUE(thumb);
-  EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "MaterialAsset|Material2.mat");
-
-  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_FALSE(ctx_->asset_manager->find("Material2.mat", "MaterialAsset"_key));
-  EXPECT_FALSE(std::filesystem::exists(ctx_->resource_dir / "Material2.mat"));
 }
 
 TEST_F(AssetWindowTest, NonImageFileTileCarriesNoDragType) {
@@ -613,7 +583,7 @@ TEST_F(AssetWindowPackagesTest, AllPackagesShowsUnlinkedFilesAndLinkPackageLinks
   EXPECT_TRUE(demo().packages().empty());
 }
 
-TEST_F(AssetWindowPackagesTest, PackageFoldersShowThePackageIconAndCreatePackageHereDeclaresOne) {
+TEST_F(AssetWindowPackagesTest, PackageFoldersShowThePackageIcon) {
   instantiate_window();
   bool core_icon = false;
   for (const auto& [path, elem] : ctx_->ui_objects)
@@ -622,24 +592,5 @@ TEST_F(AssetWindowPackagesTest, PackageFoldersShowThePackageIconAndCreatePackage
       core_icon = elem->get_as<std::string>("icon"_key, "") == genie::genie_icon("package");
   EXPECT_TRUE(core_icon);
 
-  open_folder("misc");
-  auto create = ctx_->ui_objects.find(root_ + ".vbox.toolbar.btn_create_package");
-  ASSERT_NE(create, ctx_->ui_objects.end());
-  ASSERT_TRUE(create->second->get_as<bool>("visible"_key, false));
-  fire("vbox.toolbar.btn_create_package", "clicked"_key);
-  EXPECT_TRUE(std::filesystem::exists(dir.path / "assets/misc/misc.package.meta"));
-  const auto names = ctx_->package_manager->package_names();
-  EXPECT_NE(std::find(names.begin(), names.end(), "misc"), names.end());
-  EXPECT_FALSE(create->second->get_as<bool>("visible"_key, true)) << "misc now has its declaration";
 }
 
-TEST_F(AssetWindowTest, NewAssetsGoIntoTheSelectedFolder) {
-  write_file("props/a.txt");
-  instantiate_window();
-  open_folder("props");
-  fire("vbox.toolbar.btn_new_material", "clicked"_key);
-  fire("vbox.toolbar.btn_new_animation", "clicked"_key);
-  EXPECT_TRUE(std::filesystem::exists(ctx_->resource_dir / "props/Material1.mat"));
-  EXPECT_TRUE(std::filesystem::exists(ctx_->resource_dir / "props/Animation1.anim"));
-  EXPECT_TRUE(find_thumb_for("Material1.mat"));
-}

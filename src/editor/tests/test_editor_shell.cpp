@@ -16,7 +16,11 @@
 
 #include "src/rmi/rmi.hpp"
 
+#include <imgui/imgui_ui_renderer.hpp>
 #include <ui/ui_element.hpp>
+
+#include <imgui.h>
+#include <imgui_internal.h>
 
 #include <filesystem>
 #include <optional>
@@ -617,4 +621,47 @@ TEST_F(EditorShellTest, ToolbarSwitchesBetweenLocalAndGlobalGizmoAxes) {
   EXPECT_EQ(widget("toolbar.space")->get_as<std::string>("label"_key, ""), "Global");
   fire("toolbar.space");
   EXPECT_EQ(widget("toolbar.space")->get_as<std::string>("label"_key, ""), "Local");
+}
+
+// ── Default layout, rendered headlessly ──────────────────────────────────
+
+TEST_F(EditorShellTest, TheInspectorIsTheRightDockAreasActiveTabAtStartup) {
+  ImGuiContext* imgui = ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+  io.DisplaySize = ImVec2(1280.0f, 720.0f);
+  io.DeltaTime = 1.0f / 60.0f;
+  unsigned char* pixels;
+  int w, h;
+  io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+  io.Fonts->SetTexID(ImTextureID{1});
+  {
+    wish::imgui_renderer renderer;
+    // The server loop's order: dock hosts first, then every other top level.
+    auto is_host = [](const wish::ui_element_ptr& e) {
+      return e->class_key() == "DockLayout"_key || e->class_key() == "DockSpaceViewport"_key;
+    };
+    for (int frame = 0; frame < 12; ++frame) {
+      renderer.begin_frame();
+      wish::detail::current_context = ctx_;
+      for (bool hosts : {true, false})
+        for (const auto& [key, win] : ctx_->top_level_objects)
+          if (win && is_host(win) == hosts) {
+            ctx_->current_top_level_key = key;
+            renderer.render_session(*win, *ctx_);
+          }
+      wish::detail::current_context = nullptr;
+      renderer.end_frame();
+    }
+    const ImGuiWindow* inspector = nullptr;
+    for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
+      if (std::string(window->Name).rfind("Inspector###", 0) == 0 && std::string(window->Name).find('/') == std::string::npos)
+        inspector = window;
+    ASSERT_NE(inspector, nullptr);
+    ASSERT_NE(inspector->DockNode, nullptr);
+    ASSERT_NE(inspector->DockNode->VisibleWindow, nullptr);
+    EXPECT_STREQ(inspector->DockNode->VisibleWindow->Name, inspector->Name);
+  }
+  ImGui::DestroyContext(imgui);
 }

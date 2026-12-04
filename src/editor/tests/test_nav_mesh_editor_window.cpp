@@ -107,6 +107,36 @@ class NavMeshEditorWindowTest : public test::GenieSessionTest {
     h->second->on_event(id, event_name, std::move(payload));
   }
 
+  void set_cell_size(float size) {
+    (*ctx_->scene_manager->find("Demo"_key))["nav_grid_cell_size"_key] = size;
+  }
+
+  bison::key_t add_marker(const std::string& name, float x) {
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(x, 0.0f);
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    genie::scene_ptr sc = ctx_->scene_manager->find("Demo"_key);
+    bison::key_t id;
+    sc->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
+      lyr.add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+      id = obj->id();
+      sc->reindex_objects();
+    });
+    return id;
+  }
+
+  void drop(const std::string& path, const std::string& object_id) {
+    dynamic payload;
+    payload["type"_key] = std::string{"HierarchyObject"};
+    payload["payload"_key] = object_id;
+    fire(path, "dropped"_key, std::move(payload));
+  }
+
+  std::string widget_label(const std::string& path) const {
+    return (*ctx_->ui_objects.at(root_ + "." + path))["label"_key].as<std::string>();
+  }
+
   std::optional<proxy_t> proxy_;
   std::string root_;
 };
@@ -116,24 +146,17 @@ class NavMeshEditorWindowTest : public test::GenieSessionTest {
 // ── Tree construction ────────────────────────────────────────────────────
 
 TEST_F(NavMeshEditorWindowTest, InstantiationBuildsExpectedWidgetTree) {
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.bake.grid.cell_size_row.cell_size"));
-  EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.bake.grid.mode_row.mode"));
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.bake.grid.cell_size_row.cell_size"));
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.bake.btn_bake"));
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.test.grid.show_overlay_row.show_overlay"));
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.test.btn_find_path"));
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.status"));
 }
 
-TEST_F(NavMeshEditorWindowTest, ControlsRepopulateFromTheScenesOwnPersistedDefaults) {
-  auto it = ctx_->ui_objects.find(root_ + ".vbox.bake.grid.cell_size_row.cell_size");
-  ASSERT_NE(it, ctx_->ui_objects.end());
-  EXPECT_FLOAT_EQ((*it->second)["value"_key].as<float>(), 32.0f); // scene::"nav_grid_cell_size"'s own default.
-}
-
 // ── Bake ──────────────────────────────────────────────────────────────────
 
 TEST_F(NavMeshEditorWindowTest, ClickingBakeBakesTheSceneAndReportsCellCount) {
-  set_widget_value("vbox.bake.grid.cell_size_row.cell_size", 10.0f);
+  set_cell_size(10.0f);
 
   fire("vbox.bake.btn_bake", "clicked"_key);
 
@@ -144,13 +167,17 @@ TEST_F(NavMeshEditorWindowTest, ClickingBakeBakesTheSceneAndReportsCellCount) {
   EXPECT_NE(widget_text("vbox.status").find("Baked"), std::string::npos);
 }
 
-TEST_F(NavMeshEditorWindowTest, ClickingBakePersistsControlsBackOntoTheSceneFields) {
-  set_widget_value("vbox.bake.grid.cell_size_row.cell_size", 8.0f);
+TEST_F(NavMeshEditorWindowTest, BakeUsesTheScenesOwnSettings) {
+  set_cell_size(10.0f);
   fire("vbox.bake.btn_bake", "clicked"_key);
-
   genie::scene_ptr sc = ctx_->scene_manager->find("Demo"_key);
   ASSERT_NE(sc, nullptr);
-  EXPECT_FLOAT_EQ((*sc)["nav_grid_cell_size"_key].as<float>(), 8.0f);
+  const auto coarse = ctx_->nav_manager->debug_cell_count(*sc);
+
+  set_cell_size(5.0f);
+  fire("vbox.bake.btn_bake", "clicked"_key);
+  EXPECT_GT(ctx_->nav_manager->debug_cell_count(*sc), coarse);
+  EXPECT_FLOAT_EQ((*sc)["nav_grid_cell_size"_key].as<float>(), 5.0f);
 }
 
 // ── Find Path ─────────────────────────────────────────────────────────────
@@ -160,17 +187,28 @@ TEST_F(NavMeshEditorWindowTest, FindPathBeforeBakingReportsBakeFirst) {
   EXPECT_NE(widget_text("vbox.status").find("Bake"), std::string::npos);
 }
 
-TEST_F(NavMeshEditorWindowTest, FindPathAfterBakingRoutesAroundTheObstacleAndFeedsTheOverlay) {
-  set_widget_value("vbox.bake.grid.cell_size_row.cell_size", 5.0f);
+TEST_F(NavMeshEditorWindowTest, FindPathRunsBetweenTheDroppedObjectsPivots) {
+  set_cell_size(5.0f);
   fire("vbox.bake.btn_bake", "clicked"_key);
-
-  set_widget_value("vbox.test.grid.start_row.start", std::vector<float>{-30.0f, 0.0f});
-  set_widget_value("vbox.test.grid.end_row.end", std::vector<float>{30.0f, 0.0f});
+  drop("vbox.test.grid.start_row.start", std::to_string(add_marker("From", -30.0f).id));
+  drop("vbox.test.grid.end_row.end", std::to_string(add_marker("To", 30.0f).id));
+  EXPECT_EQ(widget_label("vbox.test.grid.start_row.start"), "From");
   fire("vbox.test.btn_find_path", "clicked"_key);
 
   EXPECT_NE(widget_text("vbox.status").find("Path found"), std::string::npos);
   std::vector<genie::vec2> path = ctx_->editor_manager->nav_test_path();
-  EXPECT_GE(path.size(), 2u);
+  ASSERT_GE(path.size(), 2u);
+  EXPECT_NEAR(path.front().x, -30.0f, 5.0f);
+  EXPECT_NEAR(path.back().x, 30.0f, 5.0f);
+}
+
+TEST_F(NavMeshEditorWindowTest, ObjectFieldRejectsLayersAndUnknownIdsAndAsksForBothObjects) {
+  fire("vbox.bake.btn_bake", "clicked"_key);
+  drop("vbox.test.grid.start_row.start", "layer:12");
+  drop("vbox.test.grid.start_row.start", "999999");
+  EXPECT_EQ(widget_label("vbox.test.grid.start_row.start"), "None - drop object here");
+  fire("vbox.test.btn_find_path", "clicked"_key);
+  EXPECT_NE(widget_text("vbox.status").find("Drop a start"), std::string::npos);
 }
 
 // ── Show Nav Overlay checkbox ─────────────────────────────────────────────

@@ -684,14 +684,14 @@ directly instead. `shader_params`/`shader_textures` are not saved.
 (`drag_class "MaterialAsset"`); a click, or clicking any file's caption (a
 `Selectable`), selects it. A material calls
 `editor_manager::select_asset()`, which replaces the object selection;
-`inspector_window::refresh_from_selection()` then shows the material's fields
-and shader parameters as a section of its own (the same
-`build_material_section()` a Material component uses). Loading is
+`inspector_window::refresh_from_selection()` then shows every asset the
+same way: its type/file/toolchain info, a section of editable fields (for a
+material, a bison object, its reflected fields and shader parameters), then
+its agent info. Loading is
 asynchronous, so the load callback only calls
 `editor_manager::notify_asset_loaded()`, which republishes the selection event
-if that asset is still the selected one. "New Material" creates a fresh
-`Material<N>.mat` in the selected folder (undoable); "New Animation" does the
-same with `Animation<N>.anim`.
+if that asset is still the selected one. The panel creates no assets: a source and its
+`.meta` are written outside the editor, then imported by Rebuild.
 
 **Rebuild.** The panel's "Rebuild" menu (Selected Asset / Current Folder / All
 of the Selected Type / All Assets) runs `genie_asset_processor` forced
@@ -968,15 +968,11 @@ actions, not something needing to stay in sync with a live event stream. It
 reads a `"scene"` field (set by the client, e.g. `app/app_client.cpp`), the same
 external-scene-name contract `hierarchy_window` uses.
 
-**Bake** reads every numeric/mode control's value directly off its own
-`wish::ui_element` (the same "trusted, already applied client-side"
-convention the Inspector's field editors use), writes those values back
-onto the scene's own persisted `"nav_*"` fields so they survive save/load
-and repopulate identically next time, then calls `nav_manager::bake()`.
-**Find Path** takes typed-in `InputFloat` x/y start/end pairs rather than a
-click-to-pick-in-the-Viewport flow (that would need to hook into the
-Viewport's existing click-routing/gizmo state machine, out of scope for
-this panel); a found path's waypoints go to
+**Bake** uses the scene's own `"nav_*"` fields, edited in the Inspector with
+the scene selected; the panel holds no settings of its own.
+**Find Path** runs between the pivots of two objects referenced by
+`object_ref_field`s (`src/editor/object_ref_field.hpp`), filled by dragging
+from the Hierarchy; a found path's waypoints go to
 `editor_manager::set_nav_test_path()`, drawn by `render_nav_overlay()`
 whenever `editor_manager::show_nav_overlay()` is on.
 

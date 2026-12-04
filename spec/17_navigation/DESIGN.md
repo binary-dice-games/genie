@@ -236,18 +236,13 @@ rules, `wish::form` widget wiring) are documented in
 [../09_editor/DESIGN.md](../09_editor/DESIGN.md); only the navigation-specific
 behavior is described here.
 
-**Bake**: reads every numeric/mode control's current value directly off its
-own `wish::ui_element` (the same "trusted, already applied client-side"
-convention `inspector_window`'s field editors use), builds a
-`nav_bake_params`, writes those same values back onto the scene's own
-persisted `"nav_*"` fields so they survive a save/load and repopulate this
-panel identically next time, then calls `nav_manager::bake()`.
+**Bake**: calls `nav_manager::bake()` with
+`nav_bake_params_from_scene()`. The scene's `"nav_*"` fields are the only
+settings (per scene, edited in the Inspector); the panel duplicates none.
 
-**Find Path**: start/end are typed-in `InputFloat` x/y pairs, not a
-click-to-pick-in-the-Viewport flow — that would need to hook into the
-Viewport's existing click-routing/gizmo state machine, out of scope for
-this panel and left as a follow-up. A found path's waypoints go to
-`editor_manager::set_nav_test_path()`.
+**Find Path**: start/end are object references (`object_ref_field`) filled by
+dragging objects from the Hierarchy; the path runs between their pivots. A
+found path's waypoints go to `editor_manager::set_nav_test_path()`.
 
 `editor_manager` carries `set_show_nav_overlay()`/`show_nav_overlay()` (the
 same independent-toggle contract as `set_show_grid()` — not undo-tracked,
@@ -289,9 +284,8 @@ reachable via a jump edge within the scene's own configured
 `test_hierarchy_window.cpp`/`test_transform_toolbar.cpp`; built on the
 shared `GenieSessionTest` fixture, `src/server/tests/genie_server_test_fixture.hpp`:
 a headless `genie::server` driven by a `genie::client`): widget tree construction,
-controls repopulating from a scene's persisted `nav_*` fields, Bake
-producing cells and persisting config back onto the scene, Find Path
-before/after baking, and the overlay checkbox tracking `editor_manager`
+Bake using the
+scene's `nav_*` fields, Find Path between dropped objects, and the overlay checkbox tracking `editor_manager`
 state.
 
 ## Out of scope
@@ -304,8 +298,8 @@ state.
   authored via placed `NavTerrainComponent` objects instead.
 - **Physically accurate jump arcs** — Sideview jump edges use a simplified
   straight-line reachability rule, not a Box2D-gravity-derived parabola.
-- **Click-to-pick test-path points in the Viewport** — `NavMeshEditorWindow`
-  takes typed-in coordinates instead.
+- **Click-to-pick test-path points in the Viewport** — endpoints are scene
+  objects instead.
 
 ## See also
 

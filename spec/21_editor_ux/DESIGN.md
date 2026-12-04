@@ -675,3 +675,7 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
   came from, so File > Save writes back to it.
 
 - **Continuous redraw.** wish only draws while a session is dirty. `update_session()` keeps the session dirty while the simulation is `running` (play mode, `GameShell`), so viewports refresh without input; edit mode stays idle. The rate cap is `wish::server::set_max_fps()`, set from config `render.fps` (default 60).
+
+The right dock area opens on the Inspector: its other tabs (Tiles, Sketch,
+History) set `NoFocusOnAppearing`, because a window takes its tab when it
+first appears and wish renders top-level windows in no fixed order.

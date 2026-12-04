@@ -371,6 +371,8 @@ add_library(genie_core STATIC
   editor/asset_window.cpp
   editor/nav_mesh_editor_window.hpp
   editor/nav_mesh_editor_window.cpp
+  editor/object_ref_field.hpp
+  editor/object_ref_field.cpp
   editor/log_window.hpp
   editor/performance_window.hpp
   editor/history_window.cpp

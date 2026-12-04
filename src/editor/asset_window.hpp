@@ -92,22 +92,11 @@ class asset_window : public wish::form {
     std::string drag_class;
   };
 
-  /// @brief First free "<selected folder>/<stem><N><extension>".
-  std::string new_asset_path(context& gs, const std::string& stem, const std::string& extension) const;
   void refresh_from_disk(context& gs);
   /// @brief Queues an offscreen render of scene/prefab @p rel_path when it has
   ///        no up-to-date thumbnail and its `.meta` does not opt out (see
   ///        `thumbnail_wanted()`). No-op without a renderer to draw it.
   void request_thumbnail(context& gs, const std::string& rel_path);
-  /// @brief "New Material": writes a white `Material<N>.mat` file in
-  ///        the selected folder through an undoable
-  ///        `create_material_command`.
-  void create_material(context& gs);
-
-  /// @brief "New Animation": creates `Animation<N>.anim` in the selected
-  ///        folder through an undoable `create_animation_command`.
-  void create_animation(context& gs);
-
   /// What a "Rebuild" menu entry reruns the asset toolchains on.
   enum class rebuild_scope { selected, folder, type, all };
   /// @brief Reruns the asset toolchains (`genie_asset_processor`, forced) on
@@ -155,12 +144,9 @@ class asset_window : public wish::form {
   /// @brief Edited scene and its visible set, as one string: the view is
   ///        rebuilt when it changes (a link, another scene).
   std::string package_signature(context& gs) const;
-  /// @brief Shows or hides the Packages dropdown, Link Package and Create
-  ///        Package Here for the current folder and selection.
+  /// @brief Shows or hides the Packages dropdown and Link Package for the
+  ///        current selection.
   void update_package_controls(context& gs);
-  /// @brief Writes `<folder>/<name>.package.meta` into the source directory
-  ///        for the current folder and rescans the declarations.
-  void create_package_here(context& gs);
 
   /// @brief Whether @p entry matches the lower-case search @p needle by file
   ///        name, description or tag.
@@ -186,8 +172,6 @@ class asset_window : public wish::form {
   wish::ui_element_ptr crumbs_ptr_; ///< breadcrumb HorizontalLayout
   bison::key_t window_id_;
   bison::key_t btn_refresh_id_;
-  bison::key_t btn_new_animation_id_;
-  bison::key_t btn_new_material_id_;
   bison::key_t search_id_;
   bison::key_t size_id_;
 
@@ -216,10 +200,8 @@ class asset_window : public wish::form {
   /// Packages: "Linked Packages" / "All Packages" dropdown, buttons.
   bison::key_t packages_combo_id_;
   bison::key_t btn_link_package_id_;
-  bison::key_t btn_create_package_id_;
   wish::ui_element_ptr packages_combo_ptr_;
   wish::ui_element_ptr btn_link_package_ptr_;
-  wish::ui_element_ptr btn_create_package_ptr_;
   /// Show files of unlinked packages too (dimmed).
   bool all_packages_ = false;
   /// Package the Link Package button links (the selected file's).

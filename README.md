@@ -224,8 +224,9 @@ and `find_path()` runs weighted A* over it between two arbitrary world
 points. Supports both a Topdown (omnidirectional) and a Sideview
 (ground/jump/fall-aware platformer) mode, and dynamic obstacles
 (`nav_blocking_component`, e.g. doors/enemies) that mark/unmark cells
-without a full rebake. `NavMeshEditorWindow` configures and bakes a
-scene's grid and lets you query/visualize a test path in the `Viewport`.
+without a full rebake. Bake settings are scene fields (edited in the
+Inspector); `NavMeshEditorWindow` bakes the grid and tests a path between two
+objects dragged from the Hierarchy.
 See [spec/17_navigation/DESIGN.md](spec/17_navigation/DESIGN.md).
 
 Iteration 21 adds a **global read-only runtime configuration system**

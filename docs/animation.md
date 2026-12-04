@@ -56,8 +56,9 @@ physics overwrites it.
 
 ## Editor
 
-1. Assets panel: **New Animation** creates `Animation<N>.anim` in the
-   selected folder, with one animation, `idle`.
+1. Outside the editor, add an `.animation` source and its `.meta`
+   (`"toolchain": "animation"`) to the project's `assets/`, then **Rebuild**
+   in the Assets panel.
 2. Add an Animation Component to the root of what you animate and drag the
    asset onto its slot.
 3. Select that object or one below it. The **Animation** panel (Window menu)

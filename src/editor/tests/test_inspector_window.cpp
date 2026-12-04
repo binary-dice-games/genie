@@ -243,7 +243,7 @@ class InspectorWindowTest : public test::GenieSessionTest {
 
   wish::ui_element_ptr find_material_field_widget(bison::key_t component_class, const std::string& display_name) const {
     return find_table_value_widget(
-        find_element("vbox.sections.asset.matfields"), display_name);
+        find_element("vbox.sections.material.matfields"), display_name);
   }
 
   // Hand-built rows object_inspector can't produce generically (animation
@@ -300,7 +300,7 @@ class InspectorWindowTest : public test::GenieSessionTest {
     ctx_->editor_manager->select_asset("MaterialAsset", path);
     for (int i = 0; i < 100; ++i) {
       pump();
-      if (find_element("vbox.sections.asset.matfields"))
+      if (find_element("vbox.sections.material.matfields"))
         break;
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
@@ -1099,7 +1099,7 @@ TEST_F(InspectorWindowTest, EditingAMaterialRewritesItsMatFile) {
   auto* material = open_material("materials/hero.mat");
   ASSERT_NE(material, nullptr);
 
-  auto field_path = std::string{"vbox.sections.asset.field0"};
+  auto field_path = std::string{"vbox.sections.material.field0"};
   ASSERT_FALSE(field_path.empty());
   dynamic payload;
   payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
@@ -1120,7 +1120,7 @@ TEST_F(InspectorWindowTest, EditingAMaterialRewritesItsSourceAndRerunsTheToolcha
   auto* material = open_material("materials/hero.mat");
   ASSERT_NE(material, nullptr);
 
-  auto field_path = std::string{"vbox.sections.asset.field0"};
+  auto field_path = std::string{"vbox.sections.material.field0"};
   ASSERT_FALSE(field_path.empty());
   dynamic payload;
   payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
@@ -1175,7 +1175,7 @@ TEST_F(InspectorWindowTest, DroppingAnAtlasImageOntoTheMaterialsImageFieldGoesTh
   // "image" is tagged Hidden (material_asset.cpp) -- object_inspector skips
   // it; the Inspector hand-builds its own drop-target row instead (see
   // build_material_image_row()).
-  auto field_path = std::string{"vbox.sections.asset.field0"};
+  auto field_path = std::string{"vbox.sections.material.field0"};
   ASSERT_FALSE(field_path.empty());
 
   dynamic payload;
