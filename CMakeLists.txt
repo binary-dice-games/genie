@@ -121,6 +121,15 @@ set_target_properties(miniaudio PROPERTIES FOLDER extern)
 add_subdirectory(extern/box2d)
 set_target_properties(box2d PROPERTIES FOLDER extern)
 
+# ENet (spec/39_networking/DESIGN.md section 5): the UDP network driver's
+# transport, MIT, pinned to a release. Its own CMakeLists only sets
+# directory include paths, so consumers get the header path here.
+if(GENIE_ENABLE_NET)
+  add_subdirectory(extern/enet EXCLUDE_FROM_ALL)
+  set_target_properties(enet PROPERTIES FOLDER extern POSITION_INDEPENDENT_CODE ON)
+  target_include_directories(enet SYSTEM INTERFACE ${CMAKE_SOURCE_DIR}/extern/enet/include)
+endif()
+
 # PocketPy (spec/23_scripting/DESIGN.md): the sandboxed Python interpreter
 # behind genie's script assets. Built as genie's own small static target
 # rather than through extern/pocketpy's CMakeLists.txt, which sets

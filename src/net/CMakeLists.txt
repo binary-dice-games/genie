@@ -22,3 +22,14 @@ target_sources(genie_core PRIVATE
   ${CMAKE_SOURCE_DIR}/src/scene/network_component.hpp
   ${CMAKE_SOURCE_DIR}/src/scene/network_component.cpp
 )
+
+# The default driver (make_default_net_driver): UDP over ENet, or none.
+if(GENIE_ENABLE_NET)
+  target_sources(genie_core PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/udp_driver.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/udp_driver.cpp
+  )
+  target_link_libraries(genie_core PRIVATE enet)
+else()
+  target_sources(genie_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/no_udp_driver.cpp)
+endif()

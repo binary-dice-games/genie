@@ -204,6 +204,10 @@ sending; `sender` is the caller's peer.
 
 ## Step 11 — UDP driver and peer-to-peer routing
 
+**Status: done.** ENet v1.3.18. The driver has no I/O thread: `poll()`
+services ENet once per frame. The default driver comes from
+`make_default_net_driver()` (`no_udp_driver.cpp` without the option).
+
 **Goal:** real network play, both topologies (DESIGN 3, 5, 9.6).
 
 **Deliverables:** `extern/enet` submodule (pin a release, MIT);

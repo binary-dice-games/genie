@@ -291,6 +291,7 @@ class network_manager : public bison::dynamic {
   std::map<uint8_t, net_peer> peers_;  ///< remote peers
   std::unordered_map<net_link_id, uint8_t> link_peers_; ///< identified links
   std::map<net_link_id, int64_t> pending_links_; ///< host: connected, no hello yet (since)
+  std::map<net_link_id, net_endpoint> link_remote_; ///< pending links: the remote endpoint
   uint8_t next_peer_id_ = 2;
   std::weak_ptr<scene> scene_;
   bison::key_t scene_name_{0U};

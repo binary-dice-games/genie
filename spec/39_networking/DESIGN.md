@@ -748,4 +748,9 @@ docs/networking.md          user guide + wire format
   arguments travel as `{"__net_ref__": [origin, serial]}` and arrive as
   objects (None when gone). The runtime installs its hooks on the session's
   network manager at each tick, so a replaced manager is picked up.
+- **UDP driver** (5): single-threaded; `poll()` services the ENet host,
+  so retransmissions and keep-alives run at the frame rate (enough for a
+  game loop; an I/O thread can be added behind the same interface). A
+  joiner that advertises a listen port but no address is reached at the
+  address its link to the host came from.
 

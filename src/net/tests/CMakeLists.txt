@@ -9,4 +9,10 @@ genie_add_test(genie_net_tests
   test_interpolation.cpp
   test_net_scripts.cpp
   test_net_vars.cpp
+  test_net_p2p.cpp
 )
+
+# The UDP driver exists only with GENIE_ENABLE_NET.
+if(GENIE_ENABLE_NET)
+  target_sources(genie_net_tests PRIVATE test_udp_driver.cpp)
+endif()

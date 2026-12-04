@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -88,5 +89,9 @@ class net_driver {
   /// @brief Statistics of @p link (zeroes for an unknown link).
   virtual net_link_stats stats(net_link_id link) const = 0;
 };
+
+/// @brief The build's default driver: a `udp_driver` with
+///        `GENIE_ENABLE_NET`, otherwise null (no networking).
+std::unique_ptr<net_driver> make_default_net_driver();
 
 } // namespace bdg::genie

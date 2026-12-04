@@ -223,6 +223,7 @@ void network_manager::end_session(const std::string& reason, bool notify) {
   peers_.clear();
   link_peers_.clear();
   pending_links_.clear();
+  link_remote_.clear();
   reported_direct_.clear();
   host_link_ = 0;
   repl_.clear();
@@ -289,9 +290,11 @@ void network_manager::on_connected(const net_driver_event& ev) {
     return;
   }
   pending_links_[ev.link] = now(); // a joiner (host) or a P2P peer: wait for its hello
+  link_remote_[ev.link] = ev.remote;
 }
 
 void network_manager::on_disconnected(net_link_id link) {
+  link_remote_.erase(link);
   pending_links_.erase(link);
   auto it = link_peers_.find(link);
   if (it == link_peers_.end())
@@ -557,8 +560,11 @@ void network_manager::handle_hello(net_link_id link, std::span<const std::byte> 
   p.welcomed = true;
   p.last_heard_ms = now();
   p.endpoint = net_endpoint{m.listen_address, m.listen_port};
+  if (p.endpoint.address.empty() && p.endpoint.port != 0)
+    p.endpoint.address = link_remote_[link].address; // reachable where it came from
   link_peers_[link] = id;
   pending_links_.erase(link);
+  link_remote_.erase(link);
   driver_->send(link, net_channel::reliable,
       encode(msg_welcome{id, mode_, static_cast<uint64_t>(std::max<int64_t>(0, now()))}));
   msg_peer_list list;
@@ -878,6 +884,7 @@ void network_manager::check_timeouts() {
     if (t - it->second > limit) {
       if (driver_)
         driver_->close(it->first);
+      link_remote_.erase(it->first);
       it = pending_links_.erase(it);
     } else {
       ++it;

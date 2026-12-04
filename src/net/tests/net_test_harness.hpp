@@ -41,7 +41,10 @@ inline constexpr uint16_t kTestPort = 7777;
 
 /// @brief One app: sandbox, scenes, events, network.
 struct net_test_app {
-  net_test_app(const loopback_hub_ptr& hub, const std::string& name, const net_settings& settings) {
+  /// @param make_driver  Replaces the loopback driver (UDP tests); such
+  ///        apps use the real clock and do not listen for direct links.
+  net_test_app(const loopback_hub_ptr& hub, const std::string& name, const net_settings& settings,
+      std::function<std::unique_ptr<net_driver>()> make_driver = {}) {
     res = fs::temp_directory_path() /
         ("genie_net_" + std::to_string(bison::rmi::shared::generate_id().id) + "_" + name);
     fs::create_directories(res);
@@ -50,16 +53,22 @@ struct net_test_app {
     net_services svc;
     svc.scenes = scenes;
     svc.events = events;
-    svc.clock = hub->clock();
-    svc.make_driver = [hub, name]() -> std::unique_ptr<net_driver> {
-      return std::make_unique<loopback_driver>(hub, name);
-    };
+    if (make_driver) {
+      svc.make_driver = std::move(make_driver);
+    } else {
+      svc.clock = hub->clock();
+      svc.make_driver = [hub, name]() -> std::unique_ptr<net_driver> {
+        return std::make_unique<loopback_driver>(hub, name);
+      };
+    }
+    const bool loopback = static_cast<bool>(svc.clock);
     svc.project_id = "net_test";
     svc.content_hash = [dir = res] { return project_content_hash(dir); };
     svc.settings = settings;
     net = network_manager::instantiate(std::move(svc));
     net->set_display_name(name);
-    net->set_listen_endpoint(net_endpoint{name, kTestPort});
+    if (loopback)
+      net->set_listen_endpoint(net_endpoint{name, kTestPort});
   }
   ~net_test_app() {
     net.reset();
@@ -145,8 +154,8 @@ struct net_test_world {
     hub->set_time(1000);
   }
 
-  net_test_app& add(const std::string& name) {
-    apps.push_back(std::make_unique<net_test_app>(hub, name, settings));
+  net_test_app& add(const std::string& name, std::function<std::unique_ptr<net_driver>()> make_driver = {}) {
+    apps.push_back(std::make_unique<net_test_app>(hub, name, settings, std::move(make_driver)));
     return *apps.back();
   }
 
