@@ -454,9 +454,11 @@ Every frame it displays the value at `render_time = host_now -
 net.interp_delay_ms` (default 100):
 
 - Between two samples: linear interpolation (rotation: shortest arc).
-- Past the newest sample: extrapolate with the replicated velocity (pose
-  position) or hold, for at most `net.max_extrapolation_ms` (default 250),
-  then hold.
+- Past the newest sample: hold. Only changed values are sent, so silence
+  usually means the object stopped; extrapolating overshoots a stop or turn
+  and then jumps back. `net.max_extrapolation_ms` (default 0) opts into
+  linear extrapolation from the last two samples, for games whose objects
+  move steadily over lossy links.
 - A jump larger than `net.snap_distance` (default 256 world units) or a
   rotation jump over 90° between consecutive samples snaps instead of
   interpolating (teleports, respawns).
@@ -612,7 +614,7 @@ simulation runs.
 |---|---|
 | `net.tick_rate` | `30` |
 | `net.interp_delay_ms` | `100` |
-| `net.max_extrapolation_ms` | `250` |
+| `net.max_extrapolation_ms` | `0` |
 | `net.snap_distance` | `256` |
 | `net.timeout_ms` | `5000` |
 | `net.max_packets_per_tick` | `4` |

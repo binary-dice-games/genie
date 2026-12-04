@@ -8,8 +8,10 @@
  * Received values of `Interpolated` fields are not written at once: they
  * are stored with the host time they were sent at, and each frame the
  * displayed value is the blend at `render_time = host_time - interp_delay`.
- * Past the newest sample the value is extrapolated linearly for at most
- * `max_extrapolation_ms`; a jump larger than `snap_distance` snaps.
+ * Past the newest sample the value holds: only changes are sent, so silence
+ * usually means the object stopped, and extrapolating would overshoot and
+ * jump back. `max_extrapolation_ms` > 0 opts into linear extrapolation. A
+ * jump larger than `snap_distance` snaps.
  */
 #pragma once
 
@@ -56,7 +58,7 @@ class net_clock {
 
 /// @brief Interpolation settings (from `net_settings`).
 struct interp_settings {
-  float max_extrapolation_ms = 250.0f;
+  float max_extrapolation_ms = 0.0f;
   float snap_distance = 256.0f;
 };
 

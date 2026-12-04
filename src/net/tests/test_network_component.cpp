@@ -193,7 +193,7 @@ TEST_F(NetworkComponentTest, ConfigDefaults) {
   const auto s = genie::net_settings::from_config();
   EXPECT_FLOAT_EQ(s.tick_rate, 30.0f);
   EXPECT_FLOAT_EQ(s.interp_delay_ms, 100.0f);
-  EXPECT_FLOAT_EQ(s.max_extrapolation_ms, 250.0f);
+  EXPECT_FLOAT_EQ(s.max_extrapolation_ms, 0.0f);
   EXPECT_FLOAT_EQ(s.snap_distance, 256.0f);
   EXPECT_EQ(s.timeout_ms, 5000);
   EXPECT_EQ(s.max_packets_per_tick, 4);

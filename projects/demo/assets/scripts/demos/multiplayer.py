@@ -28,7 +28,10 @@ class Game(ServerBehaviour):
 
     def spawn_avatar(self, peer):
         x, y = SPAWNS[(peer - 1) % len(SPAWNS)]
-        genie.scene.instantiate('prefabs/avatar.prefab', at=vec2(x, y), name='Avatar' + str(peer), owner=peer)
+        # World is the YSort layer; without `layer` the avatar would land in
+        # the first one (Ground, which orders by depth: all avatars tie).
+        genie.scene.instantiate('prefabs/avatar.prefab', at=vec2(x, y), name='Avatar' + str(peer),
+                                layer='World', owner=peer)
 
 
 class Avatar(OwnerBehaviour):

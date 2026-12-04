@@ -94,7 +94,7 @@ A remote object's physics body is kinematic, driven by the received pose.
 | `net.port` | `27015` | Default host/connect port. |
 | `net.tick_rate` | `30` | State packets per second. |
 | `net.interp_delay_ms` | `100` | How far behind remote objects are shown. |
-| `net.max_extrapolation_ms` | `250` | How long motion continues when packets stop. |
+| `net.max_extrapolation_ms` | `0` | How long motion continues past the last received value. Above 0, sudden stops and turns overshoot and jump back. |
 | `net.snap_distance` | `256` | A jump larger than this teleports instead of blending. |
 | `net.timeout_ms` | `5000` | Silence before a peer counts as gone. |
 | `net.max_packets_per_tick` | `4` | Unreliable packets per peer per tick. |

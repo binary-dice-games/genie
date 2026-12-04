@@ -145,6 +145,32 @@ TEST(NetInterpolation, InterpolateOffWritesAtOnce) {
   EXPECT_FLOAT_EQ(position_of(joiner.find("Box"))[0], 40.0f);
 }
 
+TEST(NetInterpolation, ASuddenStopOrTurnNeverOvershoots) {
+  net_test_world w;
+  auto& host = w.add("host");
+  auto& joiner = w.add("joiner");
+  make_arena(w, {make_net_object("Box", 0, 0, false, 0, true)});
+  ASSERT_TRUE(start_session(w));
+  // Walk right, stop dead, then (after a pause) walk back.
+  float x = 0;
+  float highest = 0;
+  const auto run = [&](float step, int ticks) {
+    for (int i = 0; i < ticks; ++i) {
+      x += step;
+      pose_of(host.find("Box"))->set_position(x, 0);
+      w.step();
+      highest = std::max(highest, position_of(joiner.find("Box"))[0]);
+    }
+  };
+  run(3.0f, 30);
+  run(0.0f, 30);
+  EXPECT_FLOAT_EQ(position_of(joiner.find("Box"))[0], 90.0f) << "rests where the authority stopped";
+  run(-3.0f, 10);
+  run(0.0f, 30);
+  EXPECT_LE(highest, 90.0f);
+  EXPECT_FLOAT_EQ(position_of(joiner.find("Box"))[0], 60.0f);
+}
+
 TEST(NetInterpolation, ConstantVelocityHasNoBackwardStepsUnderLoss) {
   net_test_world w;
   auto& host = w.add("host");
