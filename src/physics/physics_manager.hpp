@@ -13,9 +13,13 @@
 #include "src/bison/bison_object.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 
 namespace bdg::genie {
+
+class object;
+
 
 class scene;
 
@@ -115,6 +119,14 @@ class physics_manager : public bison::dynamic {
   void reset_worlds();
 
   /**
+   * @brief Query telling whether an object is a network replica
+   *        (spec/39_networking/DESIGN.md section 10.2): its non-Static body
+   *        becomes kinematic, driven by its replicated pose and velocity.
+   *        Null: every body is local.
+   */
+  void set_remote_query(std::function<bool(const object&)> fn) { is_remote_ = std::move(fn); }
+
+  /**
    * @brief Advance @p sc's physics world by however much wall-clock time
    *        has elapsed since this scene was last ticked, in fixed `1/60s`
    *        sub-steps -- called once per loaded scene per frame (see the
@@ -194,6 +206,7 @@ class physics_manager : public bison::dynamic {
 
  private:
   event_manager_ptr events_;
+  std::function<bool(const object&)> is_remote_;
   std::weak_ptr<asset_manager> assets_;
 
   struct impl;

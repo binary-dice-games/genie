@@ -3,6 +3,7 @@
 /// @brief Registers the RigidbodyComponent prototype and implements
 ///        rigidbody_component's velocity/impulse command setters.
 #include "src/scene/rigidbody_component.hpp"
+#include "src/net/net_attributes.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
@@ -141,6 +142,7 @@ void register_rigidbody_component() {
       "velocity"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
+          attr<Replicated>(),
           attr<DisplayName>("Velocity (read-only)"),
           attr<Description>("Last-synced linear velocity, written by physics_manager every tick. "
                             "Hand-editing this field has no effect -- use set_linear_velocity()."),

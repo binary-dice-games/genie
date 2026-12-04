@@ -175,8 +175,15 @@ class scene : public bison::cloneable_dynamic<scene> {
    */
   object* find_object(bison::key_t id) const;
 
+  /// @brief Resource-relative path `load()` read this scene from; empty for
+  ///        a scene built in code. Not serialized (spec/39_networking:
+  ///        a network host tells joiners which file to load).
+  const std::string& source_path() const { return source_path_; }
+  void set_source_path(std::string path) { source_path_ = std::move(path); }
+
  private:
   std::unordered_map<bison::key_t, object*, bison::key_t, bison::key_t> object_index_;
+  std::string source_path_;
 };
 
 /**

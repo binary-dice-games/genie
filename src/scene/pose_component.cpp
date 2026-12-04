@@ -3,6 +3,7 @@
 /// @brief Registers the PoseComponent prototype and implements
 ///        pose_component::local_transform().
 #include "src/scene/pose_component.hpp"
+#include "src/net/net_attributes.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 
@@ -59,6 +60,7 @@ void register_pose_component() {
       "position"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
+          attr<Interpolated>(),
           attr<DisplayName>("Position"),
           attr<Description>("Local position."),
           attr<Category>("Transform"),
@@ -68,6 +70,7 @@ void register_pose_component() {
       "rotation"_rkey,
       field{
           float{0.0f},
+          attr<Interpolated>(),
           attr<DisplayName>("Rotation"),
           attr<Description>("Local rotation, in radians (edited in degrees in the Inspector)."),
           attr<Category>("Transform"),
@@ -78,6 +81,7 @@ void register_pose_component() {
       "scale"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f},
+          attr<Interpolated>(),
           attr<DisplayName>("Scale"),
           attr<Description>("Local scale."),
           attr<Category>("Transform"),
@@ -87,6 +91,7 @@ void register_pose_component() {
       "depth"_rkey,
       field{
           float{0.0f},
+          attr<Replicated>(),
           attr<DisplayName>("Depth"),
           attr<Description>("Base depth for the deferred geometry pass. Final per-pixel depth "
                             "is this value plus a per-pixel offset sampled from the material's "
@@ -99,6 +104,7 @@ void register_pose_component() {
       "sort_order"_rkey,
       field{
           int32_t{0},
+          attr<Replicated>(),
           attr<DisplayName>("Sort Order"),
           attr<Description>("In a layer sorted by Index, YSort or Axis: compared before position, higher "
                             "is drawn in front. Among an object's children, orders them before hierarchy "

@@ -71,8 +71,10 @@ void app_client::setup() {
   shell.set(std::move(fields)).get();
   proxies_.push_back(std::move(shell));
 
-  if (!in_background)
+  if (!in_background) {
+    start_network();
     return;
+  }
   try {
     auto loader = instantiate("genie"_key, "__GenieSceneLoader"_key).get();
     bison::dynamic params;
@@ -94,6 +96,35 @@ void app_client::setup() {
   } catch (const std::exception& e) {
     throw app_error(kExitSceneLoad, "cannot load scene " + options_.scene_path + ": " + e.what());
   }
+  start_network();
+}
+
+void app_client::start_network() {
+  const net_request& net = options_.net;
+  if (net.action == net_request::none)
+    return;
+  const bool hosting = net.action == net_request::host;
+  try {
+    auto mgr = find_manager("network_manager").get();
+    bison::dynamic params;
+    if (net.port != 0)
+      params["port"_key] = net.port;
+    if (!net.name.empty())
+      params["name"_key] = net.name;
+    if (hosting) {
+      params["mode"_key] = net.mode;
+      mgr.call("host"_key, std::move(params)).get();
+    } else {
+      params["address"_key] = net.address;
+      mgr.call("connect"_key, std::move(params)).get();
+    }
+  } catch (const std::exception& e) {
+    throw app_error(kExitError, std::string(hosting ? "cannot host: " : "cannot connect: ") + e.what());
+  }
+  if (hosting)
+    std::cout << "[genie] hosting (" << net.mode << ")" << std::endl;
+  else
+    std::cout << "[genie] connecting to " << net.address << std::endl;
 }
 
 void app_client::on_session() {

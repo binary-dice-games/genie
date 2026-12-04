@@ -455,6 +455,22 @@ class Calls(Behaviour):
   EXPECT_TRUE(var<bool>(*obj, "too_many"));
 }
 
+TEST_F(ScriptManagerTest, RemoveComponentTakesTheClassPositionally) {
+  write("scripts/strip.py", R"(
+from genie import Behaviour
+class Strip(Behaviour):
+    def on_start(self):
+        self.object.remove_component('AnimationComponent')
+        self.gone = self.object.get_component('AnimationComponent') is None
+)");
+  auto obj = add_object("Hero", 0, 0, {"scripts/strip.py"});
+  obj->set_component("AnimationComponent"_key, dynamic::instantiate("genie"_key, "AnimationComponent"_key));
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_TRUE(var<bool>(*obj, "gone"));
+  EXPECT_EQ(obj->find_component("AnimationComponent"_key), nullptr);
+}
+
 TEST_F(ScriptManagerTest, ManagersExposeOnlyScriptableMembers) {
   write("scripts/mgr.py", R"(
 import genie

@@ -3,6 +3,7 @@
 /// @brief Registers the Object prototype and implements object's
 ///        component/child helpers, world_transform(), and link_parents().
 #include "src/scene/object.hpp"
+#include "src/net/net_attributes.hpp"
 #include "src/animation/animatable.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
@@ -175,6 +176,7 @@ void register_object() {
       "name"_rkey,
       field{
           std::string{""},
+          attr<Replicated>(),
           attr<DisplayName>("Name"),
           attr<Description>("Name for lookup/debugging."),
           attr<Category>("Identity"),
@@ -184,6 +186,7 @@ void register_object() {
       "visible"_rkey,
       field{
           true,
+          attr<Replicated>(),
           attr<DisplayName>("Visible"),
           attr<Description>("Hides this object and everything under it. Physics, audio and scripts keep "
                             "running."),
@@ -303,6 +306,7 @@ void register_object() {
             return dynamic{};
           },
           attr<DisplayName>("remove_component"),
+          attr<ScriptArgs>(std::vector<std::string>{"class:key"}),
           attr<Description>(
               "Detach a previously attached component, keyed by its own registered "
               "class. No-op if none is attached. Params: \"class\" (key_t).")});

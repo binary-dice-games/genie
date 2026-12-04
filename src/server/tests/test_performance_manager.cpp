@@ -74,7 +74,7 @@ TEST_F(PerformanceManagerTest, StartCollectsAndGetStatsReportsTheFrames) {
   params["window"_key] = int32_t{10};
   const dynamic stats = p.call("get_stats"_key, std::move(params)).get();
   for (const char* field : {"frame", "systems", "groups", "counters", "background", "layers", "attribution", "advice"})
-    EXPECT_NE(stats.findField<dynamic_ptr>(key_t{field}), nullptr) << field;
+    EXPECT_NE(stats.findField<dynamic_ptr>(bdg::bison::key_t{field}), nullptr) << field;
 
   p.call("stop"_key, dynamic{}).get();
   EXPECT_FALSE(perf::monitor::instance().enabled());

@@ -64,7 +64,7 @@ class PropertyAnimationTest : public ::testing::Test {
     genie::register_engine_classes();
     static std::atomic<uint32_t> next_id{5000};
     sync = std::make_shared<wish::sync_context>(
-        std::in_place, std::make_unique<wish::context>(key_t{next_id.fetch_add(1)}));
+        std::in_place, std::make_unique<wish::context>(bdg::bison::key_t{next_id.fetch_add(1)}));
     const auto dir = wish::context_wlock{*sync}->resource_dir;
     ASSERT_TRUE(genie::save_animation_binary(test_animations(), dir / "hero.anim"));
     assets = genie::asset_manager::instantiate(dir, sync);

@@ -54,6 +54,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifndef GENIE_DEFAULT_PROJECT
 #define GENIE_DEFAULT_PROJECT ""
@@ -192,7 +193,14 @@ prepared prepare(int argc, char** argv) {
   // gflags' own --version prints this and exits.
   gflags::SetVersionString(std::string(GENIE_VERSION_STRING) + " (project format " +
       std::to_string(genie::kProjectFormat) + ")");
-  gflags::ParseCommandLineFlags(&argc, &argv, true);
+  // gflags has no optional values: a bare --net_host becomes --net_host=0.
+  std::vector<std::string> args = app::expand_optional_flag_values(std::vector<std::string>(argv, argv + argc));
+  std::vector<char*> arg_ptrs;
+  for (auto& a : args)
+    arg_ptrs.push_back(a.data());
+  int arg_count = static_cast<int>(arg_ptrs.size());
+  char** arg_values = arg_ptrs.data();
+  gflags::ParseCommandLineFlags(&arg_count, &arg_values, true);
   const app::flag_map flags = app::collect_flags();
 
   prepared out;
@@ -255,9 +263,18 @@ prepared prepare(int argc, char** argv) {
 }
 
 app::app_client_options client_options(const prepared& p) {
-  return app::app_client_options{
+  app::app_client_options out{
       p.scene, p.options.mode, p.project.input_maps, genie::config::get_as<std::string>("loading.scene", ""),
       p.options.perf};
+  const app::app_options& o = p.options;
+  if (o.net_host || !o.net_connect.empty()) {
+    out.net.action = o.net_host ? app::net_request::host : app::net_request::connect;
+    out.net.address = o.net_connect;
+    out.net.port = o.net_port;
+    out.net.mode = o.net_mode;
+    out.net.name = o.net_name;
+  }
+  return out;
 }
 
 #ifdef __EMSCRIPTEN__

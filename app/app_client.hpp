@@ -16,6 +16,17 @@
 
 namespace bdg::genie::app {
 
+/// @brief The multiplayer session the player starts once its scene is
+///        loaded (`--net_host` / `--net_connect`, spec/39_networking).
+struct net_request {
+  enum kind { none, host, connect };
+  kind action = none;
+  std::string address;               ///< connect: the host's address.
+  int32_t port = 0;                  ///< 0: config `net.port`.
+  std::string mode = "client_server"; ///< host: client_server or p2p.
+  std::string name;                  ///< This peer's display name ("" = default).
+};
+
 /// @brief What `app_client` opens.
 struct app_client_options {
   /// Resource-relative scene file, e.g. `scenes/hub.scene`.
@@ -27,6 +38,8 @@ struct app_client_options {
   std::string loading_scene{};
   /// Game mode: start with the compact performance overlay (`--perf`).
   bool perf = false;
+  /// Game mode: host or join a network session after the scene loads.
+  net_request net{};
 };
 
 /**
@@ -38,7 +51,10 @@ struct app_client_options {
  *  2. `input_manager.load_action_maps` + `enable_action_map` for every map
  *     of every listed file;
  *  3. instantiates `EditorShell` (with `"scene"` and `"scene_path"`, so Save
- *     writes back to the file) or `GameShell` (with `"scene"`).
+ *     writes back to the file) or `GameShell` (with `"scene"`);
+ *  4. with a `net_request`, `network_manager.host` or `.connect` on the
+ *     loaded scene (joining is asynchronous: the scene is replaced by the
+ *     host's once connected).
  *
  * `run()` (inherited) connects, calls `setup()`, prints
  * `[genie] project ready`, then waits until @p should_quit returns true.
@@ -58,7 +74,7 @@ class app_client : public genie::client {
    * Requires a connected client. Public so tests can drive it without the
    * blocking wait in `on_session()`.
    * @throws app_error `kExitSceneLoad` if the scene does not load;
-   *         `kExitError` if an input map or the shell fails.
+   *         `kExitError` if an input map, the shell or hosting fails.
    */
   void setup();
 
@@ -70,6 +86,8 @@ class app_client : public genie::client {
   void on_session() override;
 
  private:
+  void start_network();
+
   app_client_options options_;
   std::function<bool()> should_quit_;
   std::vector<bison::rmi::proxy::dynamic> proxies_; // keeps the shell alive

@@ -3,6 +3,7 @@
 /// @brief Registers the TextComponent prototype and implements
 ///        text_component's local box and cached font resolution.
 #include "src/scene/text_component.hpp"
+#include "src/net/net_attributes.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
@@ -69,6 +70,7 @@ void register_text_component() {
       "text"_rkey,
       field{
           std::string{""},
+          attr<Replicated>(),
           attr<DisplayName>("Text"),
           attr<Description>("The string to render."),
           attr<Category>("Content"),
@@ -95,6 +97,7 @@ void register_text_component() {
       "color"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
+          attr<Replicated>(),
           attr<DisplayName>("Color"),
           attr<Description>("Tint."),
           attr<Category>("Appearance"),
