@@ -68,6 +68,15 @@ implemented projects may have no `PLAN.md`; do not write one after the fact.
 
 At the start of every new conversation, always read `README.md` and `spec/INDEX.md` to understand the project's structure and goals. When task-specific details are needed, read the relevant `spec/` folder, the relevant `docs/` file and the in-code documentation.
 
+## Asset formats
+
+Asset **sources** (under a project's `assets/`) may be JSON or any other
+authoring format. **Baked resource files** (under `resources/`) must be binary
+whenever possible: serialized bison objects, written by the toolchain and read
+with bison deserialization. A new asset type never ships a toolchain that
+copies or rewrites JSON into `resources/`. Types still baked as JSON are being
+converted: `spec/40_binary_baked_assets/`.
+
 ## Tests
 
 Always write automated tests validating any new or modified behavior. Maintain and update tests alongside code changes; tests should be concise, deterministic, and focused on public behavior.

@@ -53,6 +53,13 @@ code the rest of the way to this target architecture.
   reinstated, and `genie::standalone` removed, so genie applications are
   structured like every other wish application -- see
   `spec/05_server/DESIGN.md`.
+- **Sources are text, baked resources are binary.** Asset sources may be
+  JSON or any authoring format. Files baked into `resources/` are serialized
+  bison objects whenever possible, so loading deserializes instead of parsing
+  and validation happens once, at bake time. Files already in a native format
+  (images, audio, video, fonts, SPIR-V) stay as they are. Several types are
+  still baked as JSON; see
+  [spec/40_binary_baked_assets](../40_binary_baked_assets/DESIGN.md).
 - **Distributed as a dynamic library, with a bison-ABI-based interface.**
   genie is bundled as a dynamic library for a host application to embed,
   mirroring wish's own `wish_client_dll`/`wish_client_c.h` pattern. Its

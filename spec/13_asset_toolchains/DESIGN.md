@@ -63,6 +63,16 @@ Plain JSON, parsed via `bison::extensions::from_json` — the same helper
   arbitrary named fields off a parsed manifest. No generic schema is needed
   for toolchain-specific data.
 
+## Baked output format
+
+Sources may be JSON; baked files should be binary bison objects (spec/01
+"Architectural decisions"). Only `animation` does this today, and `.scene`
+sources are already binary. The JSON outputs described below (`.mat`,
+`.atlas`, `.shader.json`, `.tileset`, `.postfx.json`, and copied prefabs and
+input maps) are to be converted by
+[spec/40_binary_baked_assets](../40_binary_baked_assets/PLAN.md). New
+toolchains must write binary.
+
 ## `toolchain` interface (`toolchain.hpp`)
 
 ```cpp
