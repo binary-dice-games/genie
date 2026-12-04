@@ -33,6 +33,18 @@ cd genie
 git submodule update --init --recursive
 ```
 
+### Third-party assets (optional)
+
+`projects/packages` is the private
+[genie-assets](https://github.com/binary-dice-games/genie-assets) submodule:
+third-party asset projects whose licenses forbid publishing the source art.
+Nothing in genie needs it, and the command above skips it. With access, fetch
+it with:
+
+```sh
+git submodule update --init --checkout projects/packages
+```
+
 ## Configuring
 
 ```sh
