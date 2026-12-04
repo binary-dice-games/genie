@@ -136,11 +136,19 @@ TEST_P(DemoScreenshotTest, LightingSceneIsLitByItsLightsAndEmissiveCrystalsGlow)
   const double corner = r.img.mean(sx(250), sy(-120), sx(300), sy(-100));
   EXPECT_GT(torch, 1.8 * corner) << "torch " << torch << " corner " << corner;
   // The west crystal (-260, 40) is emissive: bright cyan even at night.
-  int brightest_blue = 0;
+  // lights.py pulses its light with game time (0.4x..1x), and the frame is
+  // rendered after a real-time-dependent amount of it, so the check must hold
+  // across the whole pulse. The mean blue over the crystal measures 165..183
+  // with emissive 0.6 and 60..103 with emissive 0 (pulse minimum..maximum);
+  // the single brightest pixel does not separate the two (187..232 vs
+  // 107..219).
+  double blue_sum = 0;
+  int blue_n = 0;
   for (int y = sy(25); y < sy(55); ++y)
-    for (int x = sx(-266); x < sx(-254); ++x)
-      brightest_blue = std::max<int>(brightest_blue, r.img.px(x, y)[2]);
-  EXPECT_GT(brightest_blue, 200);
+    for (int x = sx(-266); x < sx(-254); ++x, ++blue_n)
+      blue_sum += r.img.px(x, y)[2];
+  const double crystal_blue = blue_sum / blue_n;
+  EXPECT_GT(crystal_blue, 135.0) << "mean crystal blue " << crystal_blue;
 }
 
 TEST_P(DemoScreenshotTest, SpritesSceneSamplesNearestOnWholePixelBlocks) {
