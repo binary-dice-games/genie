@@ -164,6 +164,9 @@ backward steps.
 
 ## Step 9 — Script roles and `genie.multiplayer`
 
+**Status: done.** `genie.multiplayer.sender` exists (the local peer until
+step 10 adds remote calls).
+
 **Goal:** scripts run where their class says (DESIGN 12.1, 12.2).
 
 **Deliverables:** `ServerBehaviour`/`OwnerBehaviour` in `genie_module.py`;

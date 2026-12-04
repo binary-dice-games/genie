@@ -254,6 +254,14 @@ bool network_manager::provides_field(const tracked_object& o, const tracked_fiel
   return false;
 }
 
+bool network_manager::provides_spawn(const tracked_object& o, uint8_t peer) const {
+  // The host creates objects for other owners (`owner=`): nobody else has
+  // them yet, so it spawns them on every peer, the owner included.
+  if (o.runtime && local_peer_ == kHostPeer && o.id.origin == kHostPeer && peer != local_peer_)
+    return true;
+  return provides_object(o, peer);
+}
+
 replicator_policy network_manager::policy() const {
   replicator_policy p;
   p.local_peer = local_peer_;
@@ -335,11 +343,17 @@ void network_manager::set_owner(const object& obj, uint8_t peer) {
   }
   if (local_peer_ != kHostPeer)
     throw std::runtime_error("set_owner: only the network host assigns owners");
-  tracked_object* o = repl_.find_local(obj.id().id);
-  if (!o)
-    throw std::runtime_error("set_owner: the object is not networked");
   if (peer != kHostPeer && !find_peer(peer))
     throw std::runtime_error("set_owner: unknown peer " + std::to_string(peer));
+  tracked_object* o = repl_.find_local(obj.id().id);
+  if (!o) {
+    // Created this frame and not tracked yet: its spawn carries the owner.
+    auto* nc = net_of(const_cast<object&>(obj));
+    if (!nc)
+      throw std::runtime_error("set_owner: the object is not networked");
+    nc->set_owner(peer == kHostPeer ? 0 : peer);
+    return;
+  }
   change_owner(*o, peer);
 }
 
@@ -558,7 +572,7 @@ void network_manager::send_spawns() {
     peer_replication& rp = repl_.peer(pid);
     for (tracked_object* o : roots) {
       auto& entry = rp.objects[o->id];
-      if (entry.st != peer_replication::status::unknown || !provides_object(*o, pid))
+      if (entry.st != peer_replication::status::unknown || !provides_spawn(*o, pid))
         continue;
       if (!o->runtime) {
         // Scene-file objects exist everywhere: send every value once.
@@ -761,6 +775,9 @@ void network_manager::handle_spawn(uint8_t from, std::span<const std::byte> data
       continue;
     tracked_object& t = repl_.track(*networked[i].first, *networked[i].second, m.subtree_ids[i], true, m.id);
     t.net->set_host(adapter_);
+    // The sender has it: never spawn it back.
+    static const std::unordered_map<uint64_t, uint32_t> nothing;
+    repl_.mark_ready(repl_.peer(from), t, &nothing);
   }
   reply();
 }

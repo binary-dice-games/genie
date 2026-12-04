@@ -720,4 +720,15 @@ docs/networking.md          user guide + wire format
 - **Scene switch guard**: `scene_manager::set_switch_guard()` refuses a
   scene load or switch on a non-host peer (10.4); the loader reports the
   refusal as a failed load.
+- **Host-created objects for other owners** (`owner=`, 12.2): the host
+  spawns them on every peer, the owner included, although the owner is
+  their authority. A receiver marks the sender as already having a spawned
+  object, so the authority never spawns it back. `set_owner()` on an object
+  created this frame (not tracked yet) writes the owner to its
+  `NetworkComponent`, so the first spawn carries it.
+- **Script roles** come from `script_services::network`, a getter for the
+  session's `network_manager` (read at each use). Slots whose class does not
+  run on this app have no instance and no status row.
+- **Event params** of `peer_joined`/`peer_left`/`session_ended` use
+  readable keys, so scripts read `event['params']['peer']`.
 

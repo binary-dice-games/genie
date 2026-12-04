@@ -24,6 +24,8 @@
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/scripting/script_bridge.hpp"
 #include "src/server/scene_manager.hpp"
+#include "src/net/network_manager.hpp"
+#include "src/scene/network_component.hpp"
 
 #include "net/http_client.hpp"
 #include "src/rmi/shared/ids.hpp"
@@ -150,11 +152,17 @@ struct script_runtime::impl
     field default_value;
   };
 
+  /// Base class of a Behaviour: genie.Behaviour, ServerBehaviour or
+  /// OwnerBehaviour.
+  enum class script_role { any = 0, server = 1, owner = 2 };
+
   struct class_rec {
     std::int64_t handle = 0; ///< retained class object
     std::string name;
     std::set<std::string> callbacks;
     std::vector<param_desc> params;
+    /// Where instances exist (spec/39_networking section 12.1).
+    script_role role = script_role::any;
   };
 
   struct module_rec {
@@ -247,6 +255,7 @@ struct script_runtime::impl
   key_t current_scene{0U}; ///< scene of the running script
   std::uint32_t current_instance = 0; ///< key of the running script
   int pointer_listeners = 0; ///< instances with pointer callbacks
+  int32_t rpc_sender = 0; ///< peer of the remote call running, or 0
 
   impl(script_services s, script_limits l) : svc(std::move(s)), limits(l) {}
 
@@ -268,6 +277,44 @@ struct script_runtime::impl
     if (it == objects.end())
       return dynamic_ptr{nullptr};
     return dynamic_ptr{it->second.obj.lock()};
+  }
+
+  // ── network roles (spec/39_networking section 12) ────────────────────────
+
+  /// The live network manager, or null when there is none.
+  std::shared_ptr<network_manager> net() const {
+    return svc.network ? svc.network() : nullptr;
+  }
+
+  /// A network session exists.
+  bool net_active() const {
+    auto nm = net();
+    return nm && nm->active();
+  }
+
+  bool net_is_host() const {
+    auto nm = net();
+    return !nm || nm->is_host();
+  }
+
+  int32_t net_local_peer() const {
+    auto nm = net();
+    return nm && nm->active() ? nm->local_peer() : 1;
+  }
+
+  /// Whether instances of @p cls run for object @p object_id on this app.
+  bool role_allows(const class_rec& cls, std::uint32_t object_id) {
+    if (cls.role == script_role::any)
+      return true;
+    auto nm = net();
+    if (!nm || !nm->active())
+      return true; // offline: all three run
+    if (cls.role == script_role::server)
+      return nm->is_host();
+    auto it = objects.find(object_id);
+    auto o = it == objects.end() ? nullptr : it->second.obj.lock();
+    auto* obj = dynamic_cast<object*>(o.get());
+    return obj == nullptr || nm->is_owner(*obj);
   }
 
   // ── setup / teardown ─────────────────────────────────────────────────────
@@ -584,6 +631,12 @@ struct script_runtime::impl
     } else {
       e.take_error();
     }
+    py_Ref role_fn = py_getdict(api, py_name("_role"));
+    if (role_fn && py_call(role_fn, 1, cls_tmp)) {
+      rec->role = static_cast<script_role>(py_toint(py_retval()));
+    } else {
+      e.take_error();
+    }
     mod.classes[class_name] = rec;
     return rec;
   }
@@ -791,6 +844,14 @@ struct script_runtime::impl
           }
           continue;
         }
+        if (inst->cls && !role_allows(*inst->cls, inst->object_id)) {
+          // The role moved away (ownership transfer, joined a session):
+          // destroyed like a disabled slot; recreated when it comes back.
+          std::shared_ptr<instance_rec> old = inst;
+          instances.erase(it);
+          destroy_instance(*old, true, nullptr);
+          continue;
+        }
         if (enabled != inst->enabled) {
           inst->enabled = enabled;
           invoke0(*inst, enabled ? "on_enable" : "on_disable");
@@ -869,6 +930,11 @@ struct script_runtime::impl
       inst->error = err;
       log_error(kLogComponent, "script '" + script + "': " + err);
       return;
+    }
+    if (!role_allows(*inst->cls, d.object_id)) {
+      instances.erase(d.key);
+      by_key.erase(inst->key);
+      return; // not this app's role: retried every reconcile
     }
 
     {
@@ -1890,6 +1956,158 @@ struct script_runtime::impl
           ? dynamic_ptr{std::static_pointer_cast<dynamic>(rt->svc.assets)}
           : dynamic_ptr{nullptr};
       script_bridge::push_ref(py_retval(), mgr);
+      return true;
+    });
+    // ── Multiplayer (spec/39_networking section 12) ─────────────────────────
+    py_bindfunc(m, "net_role", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(2);
+      impl* rt = current();
+      auto inst = instance_arg(rt, py_arg(0));
+      if (!inst)
+        return false;
+      const py_i64 which = py_toint(py_arg(1));
+      auto nm = rt->net();
+      bool value = true;
+      if (nm && nm->active()) {
+        if (which == 0) {
+          value = nm->is_host();
+        } else {
+          auto it = rt->objects.find(inst->object_id);
+          auto o = it == rt->objects.end() ? nullptr : it->second.obj.lock();
+          auto* obj = dynamic_cast<object*>(o.get());
+          value = obj == nullptr || (which == 1 ? nm->is_owner(*obj) : nm->is_authority(*obj));
+        }
+      }
+      py_newbool(py_retval(), value);
+      return true;
+    });
+    py_bindfunc(m, "mp_state", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      impl* rt = current();
+      const py_i64 which = py_toint(py_arg(0));
+      if (which == 0)
+        py_newbool(py_retval(), rt->net_active());
+      else if (which == 1)
+        py_newbool(py_retval(), rt->net_is_host());
+      else if (which == 3 && rt->rpc_sender > 0)
+        py_newint(py_retval(), rt->rpc_sender);
+      else
+        py_newint(py_retval(), rt->net_local_peer());
+      return true;
+    });
+    py_bindfunc(m, "mp_peers", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(0);
+      impl* rt = current();
+      auto nm = rt->net();
+      py_Ref list = py_pushtmp();
+      py_newlist(list);
+      std::vector<uint8_t> ids{1};
+      std::vector<net_peer_stats> stats;
+      if (nm && nm->active()) {
+        ids = nm->peer_ids();
+        stats = nm->stats();
+      }
+      for (uint8_t id : ids) {
+        py_Ref d = py_pushtmp();
+        py_newdict(d);
+        py_Ref v = py_pushtmp();
+        py_newint(v, id);
+        py_dict_setitem_by_str(d, "id", v);
+        const std::string name = nm ? nm->peer_name(id) : std::string{};
+        py_newstr(v, name.c_str());
+        py_dict_setitem_by_str(d, "name", v);
+        float rtt = 0.0f;
+        for (const auto& st : stats)
+          if (st.peer == id)
+            rtt = st.rtt_ms;
+        py_newfloat(v, rtt);
+        py_dict_setitem_by_str(d, "rtt_ms", v);
+        py_pop();
+        py_list_append(list, d);
+        py_pop();
+      }
+      py_assign(py_retval(), list);
+      py_pop();
+      return true;
+    });
+    py_bindfunc(m, "mp_host", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(2);
+      PY_CHECK_ARG_TYPE(0, tp_int);
+      PY_CHECK_ARG_TYPE(1, tp_str);
+      auto nm = current()->net();
+      if (!nm)
+        return RuntimeError("networking is not available in this session");
+      const py_i64 port = py_toint(py_arg(0));
+      const std::string mode = py_tostr(py_arg(1));
+      if (port < 0 || port > 65535)
+        return ValueError("port out of range");
+      if (mode != "client_server" && mode != "p2p")
+        return ValueError("mode must be 'client_server' or 'p2p'");
+      try {
+        nm->host(static_cast<uint16_t>(port), mode == "p2p" ? net_mode::p2p : net_mode::client_server);
+      } catch (const std::exception& ex) {
+        return RuntimeError("%s", ex.what());
+      }
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "mp_connect", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(2);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      PY_CHECK_ARG_TYPE(1, tp_int);
+      auto nm = current()->net();
+      if (!nm)
+        return RuntimeError("networking is not available in this session");
+      const py_i64 port = py_toint(py_arg(1));
+      if (port < 0 || port > 65535)
+        return ValueError("port out of range");
+      try {
+        nm->connect(py_tostr(py_arg(0)), static_cast<uint16_t>(port));
+      } catch (const std::exception& ex) {
+        return RuntimeError("%s", ex.what());
+      }
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "mp_disconnect", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(0);
+      if (auto nm = current()->net())
+        nm->disconnect();
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "mp_check_owner", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_int);
+      impl* rt = current();
+      if (!rt->net_is_host())
+        return py_exception(tp_PermissionError, "owner=: only the network host assigns owners");
+      const py_i64 peer = py_toint(py_arg(0));
+      if (peer < 0 || peer > 255)
+        return ValueError("owner must be a peer id");
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "assign_owner", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(2);
+      PY_CHECK_ARG_TYPE(1, tp_int);
+      impl* rt = current();
+      dynamic_ptr t = script_bridge::ref_target(py_arg(0));
+      auto* obj = dynamic_cast<object*>(t.get());
+      if (obj == nullptr)
+        return TypeError("owner=: expected a live object");
+      if (obj->find_component("NetworkComponent"_key) == nullptr)
+        return ValueError("owner=: the object has no NetworkComponent");
+      const auto peer = static_cast<uint8_t>(py_toint(py_arg(1)));
+      try {
+        if (auto nm = rt->net())
+          nm->set_owner(*obj, peer);
+        else if (auto* nc = dynamic_cast<network_component*>(obj->find_component("NetworkComponent"_key)))
+          nc->set_owner(peer == 1 ? 0 : peer);
+      } catch (const std::exception& ex) {
+        return py_exception(tp_PermissionError, "%s", ex.what());
+      }
+      py_newnone(py_retval());
       return true;
     });
     py_bindfunc(m, "storage_write", [](int argc, py_StackRef argv) -> bool {

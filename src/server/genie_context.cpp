@@ -86,6 +86,8 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
     else
       log_info(kLogScripting, "genie.app.quit(): this application cannot quit");
   };
+  // Read at each use: tests and tools may replace the network manager.
+  services.network = [this] { return network_manager; };
   script_manager = script_manager::instantiate(std::move(services));
   std::weak_ptr<genie::scene_loader> weak_loader = scene_loader;
   scene_manager->set_on_claimed([weak_loader](key_t name) {

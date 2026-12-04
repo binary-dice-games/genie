@@ -83,6 +83,35 @@ class Behaviour:
     def enabled(self):
         return _genie.slot_enabled(self)
 
+    @property
+    def is_host(self):
+        """This app hosts the network session (offline: True)."""
+        return _genie.net_role(self, 0)
+
+    @property
+    def is_owner(self):
+        """This app owns the object (offline or not networked: True)."""
+        return _genie.net_role(self, 1)
+
+    @property
+    def is_authority(self):
+        """This app is the object's authority (offline: True)."""
+        return _genie.net_role(self, 2)
+
+
+class ServerBehaviour(Behaviour):
+    """A Behaviour whose instances exist only on the network host (every
+    app offline). Use it for game rules (spec/39_networking section 12.1)."""
+    pass
+
+
+class OwnerBehaviour(Behaviour):
+    """A Behaviour whose instances exist only on the object's owner: the
+    app controlling it (input, camera). On a non-networked object, and
+    offline, it runs on every app. An ownership change destroys and
+    creates instances; keep state that must survive in NetVars."""
+    pass
+
 
 class Coroutine:
     def __init__(self, handle):
@@ -183,21 +212,39 @@ class _Scenes:
     def objects_with(self, component_class, scene=None):
         return _genie.objects_with(component_class, scene)
 
-    def spawn(self, name, at=None, components=None, parent=None, scene=None, layer=None):
+    def spawn(self, name, at=None, components=None, parent=None, scene=None, layer=None, owner=None):
         """Create an object now. `components` maps component class names to
         dicts of field values, e.g. {'PoseComponent': {}, 'TriggerComponent':
-        {'width': 10.0}}. A PoseComponent is added when `at` is given."""
-        return _genie.spawn(name, at, components or {}, parent, scene, layer)
+        {'width': 10.0}}. A PoseComponent is added when `at` is given.
+        `owner` (network host only) makes that peer the owner of the
+        object's NetworkComponent."""
+        if owner is not None:
+            _genie.mp_check_owner(owner)
+        obj = _genie.spawn(name, at, components or {}, parent, scene, layer)
+        if owner is not None:
+            _genie.assign_owner(obj, owner)
+        return obj
 
-    def clone(self, original, name=None, at=None, parent=None):
+    def clone(self, original, name=None, at=None, parent=None, owner=None):
         """Deep-copy `original` with fresh ids. A copy of a prefab
-        instance root stays linked to its prefab."""
-        return _genie.clone(original, name, at, parent)
+        instance root stays linked to its prefab. `owner`: as in spawn()."""
+        if owner is not None:
+            _genie.mp_check_owner(owner)
+        obj = _genie.clone(original, name, at, parent)
+        if owner is not None:
+            _genie.assign_owner(obj, owner)
+        return obj
 
-    def instantiate(self, prefab, at=None, parent=None, name=None, scene=None, layer=None):
+    def instantiate(self, prefab, at=None, parent=None, name=None, scene=None, layer=None, owner=None):
         """Create a linked instance of a .prefab asset (a sandbox path such
-        as 'prefabs/enemy.prefab'), like spawn() but from the prefab."""
-        return _genie.instantiate(prefab, at, parent, name, scene, layer)
+        as 'prefabs/enemy.prefab'), like spawn() but from the prefab.
+        `owner`: as in spawn()."""
+        if owner is not None:
+            _genie.mp_check_owner(owner)
+        obj = _genie.instantiate(prefab, at, parent, name, scene, layer)
+        if owner is not None:
+            _genie.assign_owner(obj, owner)
+        return obj
 
     def destroy(self, obj):
         """Remove `obj` (and its children) at the end of this frame."""
@@ -306,12 +353,59 @@ class _Net:
 
 net = _Net()
 
+class _Multiplayer:
+    """The network session (spec/39_networking section 12.2). `genie.net`
+    is the HTTP API; this is multiplayer. Offline: not active, the local app
+    is the host and peer 1."""
+
+    @property
+    def active(self):
+        return _genie.mp_state(0)
+
+    @property
+    def is_host(self):
+        return _genie.mp_state(1)
+
+    @property
+    def local_peer(self):
+        return _genie.mp_state(2)
+
+    @property
+    def sender(self):
+        """Inside a remote call: the calling peer; otherwise the local peer."""
+        return _genie.mp_state(3)
+
+    def peers(self):
+        """[{'id': int, 'name': str, 'rtt_ms': float}, ...], this app included."""
+        return _genie.mp_peers()
+
+    def host(self, port, mode='client_server'):
+        _genie.mp_host(int(port), str(mode))
+
+    def connect(self, address, port):
+        _genie.mp_connect(str(address), int(port))
+
+    def disconnect(self):
+        _genie.mp_disconnect()
+
+multiplayer = _Multiplayer()
+
 # -- Runtime helpers (called by the engine, not by scripts) --------------------
+
+_BASES = (Behaviour, ServerBehaviour, OwnerBehaviour)
+
+def _role(cls):
+    """0: every app, 1: the host (ServerBehaviour), 2: the owner."""
+    if issubclass(cls, ServerBehaviour):
+        return 1
+    if issubclass(cls, OwnerBehaviour):
+        return 2
+    return 0
 
 def _find_behaviour(module, class_name):
     found = []
     for name, value in module.__dict__.items():
-        if isinstance(value, type) and value is not Behaviour and issubclass(value, Behaviour):
+        if isinstance(value, type) and value not in _BASES and issubclass(value, Behaviour):
             if class_name and name != class_name:
                 continue
             if value.__module__ == module.__name__ or class_name:
@@ -349,7 +443,7 @@ def _param_schema(cls):
     out = []
     seen = []
     c = cls
-    while c is not None and c is not Behaviour and c is not object:
+    while c is not None and c not in _BASES and c is not object:
         ann = c.__annotations__
         for name in ann:
             if name in seen or name.startswith('_'):

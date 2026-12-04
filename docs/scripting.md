@@ -113,8 +113,37 @@ pose.members()                           # what a reference exposes
 | `genie.packages.mount(name)`, `unmount(name)`, `mounted()`, `find_package(path)` | Mount a package for content chosen at run time (DLC, a level picked from a menu); each `mount` is one reference, dropped by `unmount` (an error when none is outstanding). `mounted()` lists `{name, references}` rows. In the editor and an unbuilt project only references are counted. See [packages.md](packages.md). |
 | `genie.storage.get/set/delete/keys/save` | Save data (JSON values, 1 MiB by default). |
 | `genie.net.get(url, on_done)` | HTTP GET, only to hosts in `scripting.net.allowed_hosts` (none by default). |
+| `genie.multiplayer.active`, `is_host`, `local_peer`, `sender`, `peers()`, `host(port, mode=)`, `connect(address, port)`, `disconnect()` | The network session (see "Multiplayer" below). |
 | `genie.clamp`, `lerp`, `move_towards`, `vec2`, `vec3` | Math helpers. |
 | `print()`, `self.log()`, `self.warn()` | The engine log (Log panel). |
+
+## Multiplayer
+
+In a network session ([networking.md](networking.md)) a script's base class
+says where its instances exist:
+
+| Base class | Runs on |
+|---|---|
+| `genie.Behaviour` | every app |
+| `genie.ServerBehaviour` | the host only (game rules) |
+| `genie.OwnerBehaviour` | the object's owner only (input, camera); every app for an object without a `NetworkComponent` |
+
+Offline, all three run. When the role moves (an ownership transfer), the old
+instance gets `on_disable`/`on_destroy` and a new one is created on the new
+app; instance attributes are not carried over. `self.is_host`,
+`self.is_owner` and `self.is_authority` answer the same questions inside a
+callback. `genie.scene.spawn`, `clone` and `instantiate` take `owner=<peer
+id>` on the host to give the new networked object to a peer; elsewhere it
+raises `PermissionError`.
+
+```python
+class Lobby(genie.ServerBehaviour):
+    def on_create(self):
+        self.subscribe('peer_joined', self.on_join)
+
+    def on_join(self, event):
+        genie.scene.instantiate('prefabs/player.prefab', owner=event['params']['peer'])
+```
 
 ## The sandbox
 

@@ -151,8 +151,11 @@ class network_manager : public bison::dynamic {
   bool is_remote(const object& obj) const;
   /// @brief Ask the host to make this app @p obj's owner.
   void request_ownership(const object& obj);
-  /// @brief Host only: make @p peer the owner of @p obj.
-  /// @throws std::runtime_error on a non-host, an unknown object or peer.
+  /// @brief Host only: make @p peer the owner of @p obj. An object not
+  ///        tracked yet (created this frame) gets the owner on its
+  ///        `NetworkComponent`, so its spawn carries it.
+  /// @throws std::runtime_error on a non-host, an object without a
+  ///         `NetworkComponent` or an unknown peer.
   void set_owner(const object& obj, uint8_t peer);
   /// @brief Net id of @p obj, or an invalid id.
   net_id id_of(const object& obj) const;
@@ -210,6 +213,7 @@ class network_manager : public bison::dynamic {
   uint8_t object_authority(const tracked_object& o) const;
   uint8_t field_authority(const tracked_object& o, const tracked_field& f) const;
   bool provides_object(const tracked_object& o, uint8_t peer) const;
+  bool provides_spawn(const tracked_object& o, uint8_t peer) const;
   bool provides_field(const tracked_object& o, const tracked_field& f, uint8_t peer) const;
   bool linked_directly(uint8_t a, uint8_t b) const;
   void scan();

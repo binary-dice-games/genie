@@ -106,10 +106,11 @@ void network_manager::publish(const char* channel, uint8_t peer, const std::stri
   if (!svc_.events)
     return;
   dynamic_ptr params{key_t{0U}, {}};
-  (*params)["peer"_key] = static_cast<int32_t>(peer);
-  (*params)["name"_key] = peer_name(peer);
+  // Readable keys: scripts receive the params as a dict.
+  (*params)["peer"_rkey] = static_cast<int32_t>(peer);
+  (*params)["name"_rkey] = peer_name(peer);
   if (!text.empty())
-    (*params)["reason"_key] = text;
+    (*params)["reason"_rkey] = text;
   svc_.events->send(key_t{channel}, key_t{0U}, params);
 }
 

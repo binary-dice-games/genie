@@ -31,6 +31,7 @@ class event_manager;
 class asset_manager;
 class coroutine_manager;
 class object;
+class network_manager;
 
 /// @brief Engine services a session's scripts reach (DESIGN 9).
 class scene_loader;
@@ -57,6 +58,10 @@ struct script_services {
   /// genie.app.quit(): ends the application. Empty when nothing can quit
   /// (the call is then logged and ignored).
   std::function<void()> request_quit;
+  /// The session's network manager (spec/39_networking section 12), read at
+  /// each use because a session may replace it. Empty or null: offline,
+  /// where every script role runs.
+  std::function<std::shared_ptr<network_manager>()> network;
 };
 
 /// @brief Script-visible state of one slot (DESIGN 8.4), for status().
