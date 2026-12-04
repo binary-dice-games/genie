@@ -1,7 +1,113 @@
 # Networking
 
-Multiplayer replication for genie scenes. Design:
+Multiplayer for genie scenes: one app hosts, others join, and the objects
+with a `NetworkComponent` stay in step on every app. Design:
 [spec/39_networking/DESIGN.md](../spec/39_networking/DESIGN.md).
+
+## Quick start: the demo
+
+The demo project's `scenes/multiplayer.scene` is a two-player room: the
+host spawns an avatar for every player, each player walks their own, and
+the gem (the key) opens the door for everybody.
+
+```sh
+genie --scene=scenes/multiplayer.scene --net_host                        # app 1
+genie --scene=scenes/multiplayer.scene --net_connect=127.0.0.1           # app 2
+genie --scene=scenes/multiplayer.scene --net_connect=192.168.1.20:4000   # another machine
+```
+
+Both apps open the same project. UDP needs a build with `GENIE_ENABLE_NET`
+(on by default on desktop; [building.md](building.md)). The same scene
+plays offline without any flag.
+
+## Hosting and joining
+
+| Flag | Meaning |
+|---|---|
+| `--net_host[=port]` | Host on this UDP port (default: config `net.port`, 27015). |
+| `--net_connect=address[:port]` | Join the host there (IPv6: `[::1]:27015`). |
+| `--net_mode=client_server\|p2p` | Host only; joiners use the host's mode. |
+| `--net_name=<name>` | Display name shown to the other players. |
+
+Every `--net_*` flag implies `--mode=game`; with `--mode=editor` it is an
+error. The app hosts or joins once its scene is loaded; a joiner then loads
+the host's active scene and receives its current state.
+
+From code, the `network_manager` (`find_manager("network_manager")` over
+RMI, the C ABI or Python) has `host` (`port`, `mode`, `address`, `name`),
+`connect` (`address`, `port`, `name`), `disconnect`, `state`, `local_peer`,
+`peers`, `stats` (per peer: RTT, loss, bytes in/out, pending fields, direct
+link) and `set_owner` (`object`, `peer`).
+
+The host must run the same project content: a joiner whose package catalog
+(or, unpackaged, project files) differs is rejected with a reason.
+
+## Topologies
+
+Both modes have one host, which runs `ServerBehaviour` scripts and decides
+Server-authority values.
+
+- **client_server:** every player links only to the host, which relays
+  owners' values to the others.
+- **p2p:** players also link to each other directly, so owner values skip
+  the host. A pair that cannot link directly falls back to the host relay.
+
+## What is shared
+
+An object is networked when it has a `NetworkComponent`:
+
+| Field | Meaning |
+|---|---|
+| `authority` | `Server`: the host decides its values. `Owner`: its owner does (avatars, anything a player drives). |
+| `owner` | The owner's peer id; set by the host (`owner=` on spawn, `set_owner`, ownership requests). |
+| `include` / `exclude` | Component classes to replicate beyond, or instead of, the defaults. |
+| `interpolate` | Show remote motion smoothly (default on). |
+| `on_owner_leave` | `Destroy` (default) or `TransferToHost` when the owner disconnects. |
+
+Replicated by default: the object's `name` and `visible`; the pose
+(position, rotation and scale interpolated); a rigidbody's velocity;
+`AnimatedMeshComponent` animation, playing, loop, frame rate and colour;
+`MaterialComponent` material; `TextComponent` text and colour; script
+network variables. Adding or removing a component, reparenting, spawning
+and destroying are replicated too.
+
+Only the authority's writes count: on other apps a write to a replicated
+field is overwritten by the next received value (and logged as a warning).
+A remote object's physics body is kinematic, driven by the received pose.
+
+## Scripting
+
+`ServerBehaviour` runs on the host, `OwnerBehaviour` on the owner,
+`Behaviour` everywhere; offline all three run. Network variables
+(`genie.NetVar`), remote calls (`@genie.rpc`, `genie.send`,
+`genie.multiplayer.broadcast`), `genie.multiplayer` and the `peer_joined`,
+`peer_left` and `session_ended` events are described in
+[scripting.md](scripting.md#multiplayer). The demo's
+`projects/demo/assets/scripts/demos/multiplayer.py` uses each of them.
+
+## Configuration
+
+`genie::config` keys (project settings or `--config`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `net.port` | `27015` | Default host/connect port. |
+| `net.tick_rate` | `30` | State packets per second. |
+| `net.interp_delay_ms` | `100` | How far behind remote objects are shown. |
+| `net.max_extrapolation_ms` | `250` | How long motion continues when packets stop. |
+| `net.snap_distance` | `256` | A jump larger than this teleports instead of blending. |
+| `net.timeout_ms` | `5000` | Silence before a peer counts as gone. |
+| `net.max_packets_per_tick` | `4` | Unreliable packets per peer per tick. |
+| `net.max_peers` | `16` | Players per session, host included. |
+
+## Limits (v1)
+
+- No encryption or authentication: play on a LAN or with trusted peers.
+  Owner authority trusts the owner; keep scores and pickups in host-side
+  NetVars changed by validating RPCs.
+- No client-side prediction: a player pushing a Server-authority object
+  sees it react after a round trip.
+- No NAT traversal: the host's port must be reachable.
 
 ## Wire format
 

@@ -1,0 +1,70 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AnimatedMeshComponent",
+        "fields": {
+          "animation": "idle-down",
+          "emissive": 0.0,
+          "frame_rate": 9.0,
+          "image": "textures/characters.atlas#hero",
+          "loop": true,
+          "playing": true
+        }
+      },
+      {
+        "class": "MeshComponent",
+        "fields": {
+          "height": 64.0,
+          "pivot_source": "Image",
+          "width": 64.0
+        }
+      },
+      {
+        "class": "NetworkComponent",
+        "fields": {
+          "authority": "#9b22be74"
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {
+          "depth": 0.5,
+          "position": [
+            0.0,
+            28.0
+          ]
+        }
+      },
+      {
+        "class": "RigidbodyComponent",
+        "fields": {
+          "body_type": "#84ace54e",
+          "fixed_rotation": true,
+          "friction": 0.0,
+          "gravity_scale": 0.0,
+          "linear_damping": 8.0,
+          "radius": 9.0,
+          "shape": "#812746a9"
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$bison": "BgEDnAbM9QIAAAAAtQyorwYBBoLzs54DAZwGzPUCAAAAAKA+b6oHHHNjcmlwdHMvZGVtb3MvbXVsdGlwbGF5ZXIucHmhX2hTBgEBnAbM9QIAAAAAvo16jgIAAAAA4EfkYwcGQXZhdGFyvo16jgIAAAAA"
+          }
+        }
+      }
+    ],
+    "fields": {
+      "name": "AvatarTemplate",
+      "sibling_order": 1,
+      "tags": "player"
+    },
+    "node": "#e32fbdbc"
+  }
+}

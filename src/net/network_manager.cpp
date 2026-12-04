@@ -622,6 +622,41 @@ void network_manager::send_spawns() {
   }
 }
 
+void network_manager::record_file_components(const scene& file) {
+  file_components_.clear();
+  file.for_each_layer_ordered([&](key_t, layer& lyr) {
+    lyr.for_each_descendant([&](object& obj) { file_components_[obj.id().id] = component_keys(obj); });
+  });
+}
+
+void network_manager::send_component_diffs(uint8_t peer) {
+  std::vector<const tracked_object*> file_objects;
+  for (auto& [id, o] : repl_.objects())
+    if (o.obj && !o.runtime && file_components_.count(o.obj->id().id))
+      file_objects.push_back(&o);
+  std::sort(file_objects.begin(), file_objects.end(),
+      [](const tracked_object* a, const tracked_object* b) { return a->id < b->id; });
+  for (const tracked_object* o : file_objects) {
+    const std::vector<uint32_t>& was = file_components_[o->obj->id().id];
+    const std::vector<uint32_t> now = component_keys(*o->obj);
+    std::vector<uint32_t> added;
+    std::vector<uint32_t> removed;
+    std::set_difference(now.begin(), now.end(), was.begin(), was.end(), std::back_inserter(added));
+    std::set_difference(was.begin(), was.end(), now.begin(), now.end(), std::back_inserter(removed));
+    for (uint32_t k : added) {
+      component* c = o->obj->find_component(key_t{k});
+      if (!c || dynamic_cast<network_component*>(c))
+        continue;
+      auto* comps = o->obj->findField<dynamic_ptr>("components"_key);
+      field* f = (comps && *comps) ? (*comps)->findField(key_t{k}) : nullptr;
+      if (f && f->is<dynamic_ptr>() && f->as<dynamic_ptr>())
+        send_to(peer, net_channel::reliable, encode(msg_component_added{o->id, key_t{k}, f->as<dynamic_ptr>()}));
+    }
+    for (uint32_t k : removed)
+      send_to(peer, net_channel::reliable, encode(msg_component_removed{o->id, key_t{k}}));
+  }
+}
+
 void network_manager::send_structure() {
   auto sc = scene_.lock();
   if (!sc)

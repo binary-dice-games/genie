@@ -306,6 +306,7 @@ void register_object() {
             return dynamic{};
           },
           attr<DisplayName>("remove_component"),
+          attr<ScriptArgs>(std::vector<std::string>{"class:key"}),
           attr<Description>(
               "Detach a previously attached component, keyed by its own registered "
               "class. No-op if none is attached. Params: \"class\" (key_t).")});

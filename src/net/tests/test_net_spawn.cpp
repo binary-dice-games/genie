@@ -347,3 +347,28 @@ TEST(NetSpawn, LateJoinerGetsRuntimeSpawnsParentFirst) {
   EXPECT_EQ(late.count("Child"), 1);
   EXPECT_EQ(late.net->id_of(*late.find("Child")), host.net->id_of(*child));
 }
+
+TEST(NetSpawn, LateJoinerSeesComponentChangesOfSceneFileObjects) {
+  net_test_world w;
+  auto& host = w.add("host");
+  auto box = make_net_object("Box", 1, 2);
+  auto text = dynamic::instantiate<text_component>("genie"_key, "TextComponent"_key);
+  box->set_component("TextComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(text)});
+  make_arena(w, {box});
+  host.net->host(kTestPort, net_mode::client_server, "host");
+  w.step();
+  // After hosting, before anyone joins: one component gone, one new.
+  host.find("Box")->remove_component("TextComponent"_key);
+  auto label = dynamic::instantiate<text_component>("genie"_key, "TextComponent"_key);
+  (*label)["text"_key] = std::string{"late"};
+  host.find("Box")->set_component("LabelText"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(label)});
+  w.step();
+
+  auto& late = w.add("late");
+  std::filesystem::copy_file(host.res / "arena.scene", late.res / "arena.scene");
+  late.net->connect("host", kTestPort);
+  ASSERT_TRUE(w.step_until([&] { return late.net->state() == net_state::connected; }));
+  ASSERT_TRUE(w.step_until([&] { return late.find("Box")->find_component("LabelText"_key) != nullptr; }));
+  EXPECT_EQ(late.find("Box")->find_component("TextComponent"_key), nullptr) << "removed before the join";
+  EXPECT_EQ(late.find("Box")->find_component("LabelText"_key)->get_as<std::string>("text"_key, ""), "late");
+}

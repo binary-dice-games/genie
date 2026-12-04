@@ -227,8 +227,8 @@ TEST(NetScripts, ServerBehaviourSpawnsAnAvatarForEachJoiner) {
   frame(w, scripts); // Lobby subscribes on the (offline) host
   host.net->host(kTestPort, net_mode::client_server, "host");
   joiner.net->connect("host", kTestPort);
+  // No manual dispatch: the manager delivers peer_joined itself.
   ASSERT_TRUE(w.step_until([&] {
-    host.dispatch();
     frame(w, scripts);
     return joiner.find("Avatar") != nullptr;
   }));

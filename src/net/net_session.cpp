@@ -112,6 +112,15 @@ void network_manager::publish(const char* channel, uint8_t peer, const std::stri
   if (!text.empty())
     (*params)["reason"_rkey] = text;
   svc_.events->send(key_t{channel}, key_t{0U}, params);
+  published_channels_.push_back(key_t{channel});
+}
+
+void network_manager::flush_events() {
+  if (!svc_.events || published_channels_.empty())
+    return;
+  channel_set channels(published_channels_.begin(), published_channels_.end());
+  published_channels_.clear();
+  svc_.events->dispatch(channels);
 }
 
 // ── Session control ────────────────────────────────────────────────────────
@@ -124,12 +133,14 @@ void network_manager::record_scene_ids(const scene& sc) {
     try {
       scene_ptr file = scene::load(sc.source_path(), svc_.scenes->resource_dir());
       repl_.record_scene_file(*file);
+      record_file_components(*file);
       return;
     } catch (const std::exception& e) {
       log_warning(kLogNet, std::string{"cannot read the scene file for its object ids: "} + e.what());
     }
   }
   repl_.record_scene_file(sc);
+  record_file_components(sc);
 }
 
 void network_manager::host(uint16_t port, net_mode mode, const std::string& address) {
@@ -207,6 +218,7 @@ void network_manager::disconnect(const std::string& reason) {
     if (p.link_up && p.link != 0 && driver_)
       driver_->send(p.link, net_channel::reliable, bye);
   end_session(reason, true);
+  flush_events();
 }
 
 void network_manager::end_session(const std::string& reason, bool notify) {
@@ -240,8 +252,10 @@ void network_manager::end_session(const std::string& reason, bool notify) {
 // ── Receive ────────────────────────────────────────────────────────────────
 
 void network_manager::receive() {
-  if (state_ == net_state::offline || !driver_)
+  if (state_ == net_state::offline || !driver_) {
+    flush_events();
     return;
+  }
   check_host_scene();
   if (state_ == net_state::hosting || state_ == net_state::connected)
     scan(); // object pointers are valid for this frame from here on
@@ -264,6 +278,7 @@ void network_manager::receive() {
   }
   if (driver_)
     update_links();
+  flush_events();
 }
 
 void network_manager::on_connected(const net_driver_event& ev) {
@@ -637,6 +652,7 @@ void network_manager::send_snapshot(net_peer& p) {
     if (m.subtree)
       send_to(p.id, net_channel::reliable, encode(m));
   }
+  send_component_diffs(p.id);
   for (auto& [id, o] : repl_.objects())
     if (o.obj && o.epoch != 0)
       send_to(p.id, net_channel::reliable, encode(msg_ownership_changed{id, object_authority(o), o.epoch}));

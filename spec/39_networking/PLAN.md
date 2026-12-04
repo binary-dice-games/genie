@@ -236,6 +236,12 @@ spec 38 `Network` row if spec 38's rows exist.
 processes on localhost with `--exit_after_frames` and `--screenshot`: the
 client's screenshot shows the host's avatar at the replicated position.
 
+**Status: done.** `tests/test_app_options.cpp` (`AppOptionsNetTest`),
+`tests/test_demo_multiplayer.cpp` (two processes; the client's screenshot
+shows the host's avatar and its own), `src/net/tests/test_net_demo.cpp`
+(the demo script's key opens the door on every app, late joiners
+included). Deviations: DESIGN 17.
+
 ## Step 13 — Measurements
 
 **Goal:** know the cost before declaring it done (DESIGN 16).

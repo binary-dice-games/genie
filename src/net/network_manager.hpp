@@ -228,7 +228,12 @@ class network_manager : public bison::dynamic {
   void check_timeouts();
   void check_host_scene();
   void update_links();
+  /// Queues a session event (peer_joined, peer_left, session_ended);
+  /// flush_events() delivers it once the manager's state is settled.
   void publish(const char* channel, uint8_t peer, const std::string& text = {});
+  /// Dispatches the channels publish() queued (end of receive() and of
+  /// disconnect()), so subscribers never re-enter mid-message.
+  void flush_events();
   void record_scene_ids(const scene& sc);
   void report_links();
   void violation(uint8_t peer, const std::string& what);
@@ -246,6 +251,11 @@ class network_manager : public bison::dynamic {
   void send_structure();
   void send_spawns();
   msg_spawn make_spawn(const tracked_object& root) const;
+  /// Remembers each scene-file object's component classes (host).
+  void record_file_components(const scene& file);
+  /// Join snapshot: component_added/removed for scene-file objects whose
+  /// components differ from the file's.
+  void send_component_diffs(uint8_t peer);
   void handle_spawn(uint8_t from, std::span<const std::byte> data);
   void handle_spawned(uint8_t from, const msg_object_ref& m);
   void handle_destroy(uint8_t from, const net_id& id);
@@ -287,6 +297,9 @@ class network_manager : public bison::dynamic {
   uint8_t local_peer_ = kHostPeer;
   std::string display_name_;
   net_endpoint listen_endpoint_;
+  std::vector<bison::key_t> published_channels_;
+  /// Scene-file object id -> its component class keys, sorted.
+  std::unordered_map<uint32_t, std::vector<uint32_t>> file_components_;
   net_link_id host_link_ = 0;          ///< joiner: the link to the host
   std::map<uint8_t, net_peer> peers_;  ///< remote peers
   std::unordered_map<net_link_id, uint8_t> link_peers_; ///< identified links
