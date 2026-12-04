@@ -447,6 +447,17 @@ TEST_F(HierarchyWindowTest, ExternalSelectionChangeIsSyncedByPumpEditorEvents) {
   EXPECT_FALSE((*it->second)["selected"_key].as<bool>()); // now synced
 }
 
+// thumbnail_generator only enqueues this from the render thread; the Assets
+// panel shows a freshly rendered preview only once the pump delivers it.
+TEST_F(HierarchyWindowTest, PumpEditorEventsDeliversThumbnailsReady) {
+  int fired = 0;
+  auto sub = ctx_->event_manager->subscribe("on_asset_thumbnails_ready"_key, [&](const genie::event&) { ++fired; });
+  ctx_->event_manager->send("on_asset_thumbnails_ready"_key, bison::key_t{0U}, nullptr);
+  server_->pump_editor_events();
+  EXPECT_EQ(fired, 1);
+  ctx_->event_manager->unsubscribe(sub);
+}
+
 // ── Multi-selection ───────────────────────────────────────────────────────────
 
 TEST_F(HierarchyWindowTest, PlainClickKeepsAMultiSelectionAndDoubleClickNarrowsIt) {

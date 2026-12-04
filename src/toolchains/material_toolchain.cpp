@@ -58,6 +58,10 @@ bool material_toolchain::make_thumbnail(const toolchain_input& input, thumbnail_
   } catch (const std::exception&) {
     return false;
   }
+  // A swatch can't show a texture or shader (it would be plain white for a
+  // textured material): leave no sidecar so the editor renders the preview.
+  if (!data.image.empty() || !data.shader_name.empty())
+    return false;
   const float color[4] = {data.color[0], data.color[1], data.color[2], data.color[3]};
   render_color_thumbnail(color, out);
   return true;

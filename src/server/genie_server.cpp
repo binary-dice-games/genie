@@ -198,7 +198,9 @@ void server::pump_editor_events() {
                   performance_window::kPerfEventChannel,
                   // Sent by the package build thread.
                   "package_build_progress"_key,
-                  "package_build_finished"_key});
+                  "package_build_finished"_key,
+                  // Sent by the thumbnail generator on the render thread.
+                  "on_asset_thumbnails_ready"_key});
   }
 }
 

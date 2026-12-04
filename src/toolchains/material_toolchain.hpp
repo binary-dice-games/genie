@@ -28,7 +28,8 @@ class material_toolchain : public toolchain {
   std::string name() const override { return "material"; }
 
   /// 1: binary `.mat` (spec/40_binary_baked_assets).
-  uint32_t output_version() const override { return 1; }
+  /// 2: no color swatch for textured or shaded materials.
+  uint32_t output_version() const override { return 2; }
 
   bool process(
       const toolchain_input& input,
@@ -36,6 +37,8 @@ class material_toolchain : public toolchain {
       std::string& error) const override;
 
   /// Renders the material's color as a swatch (checkerboard behind alpha).
+  /// Returns false for a material with an image or shader, which only the
+  /// editor's offscreen renderer can preview.
   bool make_thumbnail(const toolchain_input& input, thumbnail_image& out) const override;
 };
 

@@ -210,3 +210,15 @@ TEST(ThumbnailRenderTest, MaterialThumbnailUsesTheColor) {
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
 }
+
+TEST(ThumbnailRenderTest, TexturedOrShadedMaterialGetsNoSwatch) {
+  auto dir = toolchains::test::make_temp_dir("thumb_mat_textured");
+  toolchains::toolchain_input input{"m", nullptr, {{"material", dir / "m.material"}}, {}};
+  for (const char* source : {"{\"image\": \"a.png\"}", "{\"shader_name\": \"tint\"}"}) {
+    std::ofstream(dir / "m.material", std::ios::trunc) << source;
+    toolchains::thumbnail_image image;
+    EXPECT_FALSE(toolchains::material_toolchain{}.make_thumbnail(input, image)) << source;
+  }
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+}

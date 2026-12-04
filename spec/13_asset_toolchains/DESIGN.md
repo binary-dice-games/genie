@@ -375,7 +375,10 @@ out entirely with `supports_thumbnail() == false` (the atlas: its
 Implemented generators: `font` renders "Abc" with `stb_truetype`
 (compiled `STBTT_STATIC` in `thumbnail.cpp`; wish's `sq_chart_render.cpp`
 also defines the implementation), `material` a swatch of its `color` over a
-checkerboard. Other toolchains (`copy`, `script`, `shader`) get hand-made
+checkerboard, but only for a material with no `image` and no `shader_name`.
+A textured or shaded material gets no sidecar at bake time (a swatch would be
+plain white and, being newer than the `.mat`, would block the real preview);
+the editor renders it like a scene or prefab. Other toolchains (`copy`, `script`, `shader`) get hand-made
 thumbnails only.
 
 ### Scenes and prefabs: rendered lazily in the editor
