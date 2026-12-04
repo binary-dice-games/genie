@@ -58,6 +58,15 @@ option(GENIE_SDL3_GL_ES "Run sdl3_gl_renderer on an OpenGL ES 3.0 context instea
 
 # Browser build only (spec/20_webassembly/DESIGN.md): link the genie app
 # with LTO and Closure (the `wasm-release` preset turns it on).
+# Networking (spec/39_networking/DESIGN.md section 5): the UDP (ENet) driver.
+# Replication and the in-process loopback driver always build; browsers
+# cannot open UDP sockets, so the option defaults OFF for the wasm build.
+if(EMSCRIPTEN)
+  option(GENIE_ENABLE_NET "Build the UDP (ENet) network driver" OFF)
+else()
+  option(GENIE_ENABLE_NET "Build the UDP (ENet) network driver" ON)
+endif()
+
 option(GENIE_WASM_RELEASE "Optimize the WebAssembly genie app for size/speed (LTO, Closure)" OFF)
 
 # genie's own sdl3_gpu_renderer/sdl3_gl_renderer (below) don't use
@@ -111,6 +120,15 @@ set_target_properties(miniaudio PROPERTIES FOLDER extern)
 # out of genie's build.
 add_subdirectory(extern/box2d)
 set_target_properties(box2d PROPERTIES FOLDER extern)
+
+# ENet (spec/39_networking/DESIGN.md section 5): the UDP network driver's
+# transport, MIT, pinned to a release. Its own CMakeLists only sets
+# directory include paths, so consumers get the header path here.
+if(GENIE_ENABLE_NET)
+  add_subdirectory(extern/enet EXCLUDE_FROM_ALL)
+  set_target_properties(enet PROPERTIES FOLDER extern POSITION_INDEPENDENT_CODE ON)
+  target_include_directories(enet SYSTEM INTERFACE ${CMAKE_SOURCE_DIR}/extern/enet/include)
+endif()
 
 # PocketPy (spec/23_scripting/DESIGN.md): the sandboxed Python interpreter
 # behind genie's script assets. Built as genie's own small static target

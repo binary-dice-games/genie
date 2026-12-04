@@ -38,6 +38,13 @@ struct script_bridge_host {
   virtual ~script_bridge_host() = default;
   /// @brief Live object with this `"id"`, or null if it no longer exists.
   virtual bison::dynamic_ptr find_object(std::uint32_t id) = 0;
+  /// @brief Push object @p object_id's NetVar proxy (`obj.net`) into
+  ///        @p out; false when the host has none.
+  virtual bool push_net_proxy(py_OutRef out, std::uint32_t object_id) {
+    (void)out;
+    (void)object_id;
+    return false;
+  }
 };
 
 namespace script_bridge {

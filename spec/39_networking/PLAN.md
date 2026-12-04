@@ -8,6 +8,8 @@ deterministically before real sockets are involved.
 
 ## Step 1 — Component, attributes and configuration
 
+**Status: done.**
+
 **Goal:** networked objects and replicated fields can be declared (DESIGN 7,
 8.1, 13.2).
 
@@ -27,6 +29,8 @@ rejected at registration.
 
 ## Step 2 — Driver interface and loopback driver
 
+**Status: done.**
+
 **Goal:** bytes move between in-process peers with controllable impairment
 (DESIGN 5).
 
@@ -42,6 +46,10 @@ events on both ends; a blocked link never connects.
 
 ## Step 3 — Protocol encoding
 
+**Status: done.** Deviation: object values carry a `u8` ownership epoch
+(values from an earlier authority are dropped after a transfer) and field
+identities are `component key, field key` pairs; see docs/networking.md.
+
 **Goal:** every message of DESIGN 9.3/9.4 encodes and decodes (DESIGN 9.4).
 
 **Deliverables:** `src/net/net_protocol.*`: varints, net ids, message kinds,
@@ -53,6 +61,10 @@ rejected without reading out of bounds (fuzz-style loop over random bytes);
 ack bitfield update and query over sequence wrap-around.
 
 ## Step 4 — Replicator core
+
+**Status: done.** The manager logic is split between `network_manager.cpp`
+(objects, spawns, authority) and `net_session.cpp` (peers, handshake,
+routing); see DESIGN 17.
 
 **Goal:** state of scene-file networked objects converges from an authority
 to a receiver over a lossy link (DESIGN 6, 9.1, 9.2, 9.5).
@@ -73,6 +85,9 @@ the receiver is overwritten and warned once; budget limits are respected.
 
 ## Step 5 — Network session and join snapshot
 
+**Status: done.** The content hash covers every `.scene` file of the
+project, not only the active one (DESIGN 17).
+
 **Goal:** peers join, leave and late-join into the current state (DESIGN
 10.1, 10.4, 10.5).
 
@@ -92,6 +107,9 @@ stopping play mode disconnects.
 
 ## Step 6 — Spawn, destroy, reparent and ownership
 
+**Status: done.** Deviation: prefab instances are spawned as serialized
+subtrees too (DESIGN 17).
+
 **Goal:** runtime objects replicate (DESIGN 8.2, 9.3, 10.3).
 
 **Deliverables:** runtime net-id allocation `(peer, serial)`; spawn messages
@@ -110,6 +128,9 @@ spawns in parent-before-child order.
 
 ## Step 7 — Authority and physics
 
+**Status: done.** The `Network` performance row (spec 38) was added here,
+with the tick-loop hooks.
+
 **Goal:** remote bodies follow the replicated state (DESIGN 10.2).
 
 **Deliverables:** `network_manager::is_remote(object)`; `physics_manager`
@@ -123,6 +144,8 @@ fire on both apps; a forged state message for a field the sender is not
 authority for is dropped and counted.
 
 ## Step 8 — Clock sync and interpolation
+
+**Status: done.**
 
 **Goal:** remote motion is smooth (DESIGN 11).
 
@@ -141,6 +164,9 @@ backward steps.
 
 ## Step 9 — Script roles and `genie.multiplayer`
 
+**Status: done.** `genie.multiplayer.sender` exists (the local peer until
+step 10 adds remote calls).
+
 **Goal:** scripts run where their class says (DESIGN 12.1, 12.2).
 
 **Deliverables:** `ServerBehaviour`/`OwnerBehaviour` in `genie_module.py`;
@@ -155,6 +181,9 @@ instances with their callbacks; offline, all three classes run; non-host
 `owner=` raises.
 
 ## Step 10 — Network variables and remote calls
+
+**Status: done.** `@genie.rpc` is a plain decorator (no function
+attributes needed); the class-level `rpc = (...)` tuple works too.
 
 **Goal:** scripts share game state and ask the authority to act (DESIGN
 12.3, 12.4).
@@ -174,6 +203,10 @@ non-`@rpc` methods are never forwarded; invalid argument kinds raise before
 sending; `sender` is the caller's peer.
 
 ## Step 11 — UDP driver and peer-to-peer routing
+
+**Status: done.** ENet v1.3.18. The driver has no I/O thread: `poll()`
+services ENet once per frame. The default driver comes from
+`make_default_net_driver()` (`no_udp_driver.cpp` without the option).
 
 **Goal:** real network play, both topologies (DESIGN 3, 5, 9.6).
 
@@ -203,6 +236,12 @@ spec 38 `Network` row if spec 38's rows exist.
 processes on localhost with `--exit_after_frames` and `--screenshot`: the
 client's screenshot shows the host's avatar at the replicated position.
 
+**Status: done.** `tests/test_app_options.cpp` (`AppOptionsNetTest`),
+`tests/test_demo_multiplayer.cpp` (two processes; the client's screenshot
+shows the host's avatar and its own), `src/net/tests/test_net_demo.cpp`
+(the demo script's key opens the door on every app, late joiners
+included). Deviations: DESIGN 17.
+
 ## Step 13 — Measurements
 
 **Goal:** know the cost before declaring it done (DESIGN 16).
@@ -213,6 +252,10 @@ convergence time under 10 % loss; results recorded in DESIGN 16.
 
 **Tests:** the benchmark runs in CI as a smoke run (small count) without
 timing assertions.
+
+**Status: done.** `src/net/tests/net_bench.cpp` (`genie_net_bench`);
+results in DESIGN 16.1. The repository has no CI workflow: ctest runs the
+smoke run (20 objects) with the other tests.
 
 ## Completion Criteria
 
@@ -225,3 +268,12 @@ timing assertions.
 - Offline play of the same project is unchanged.
 - `docs/networking.md`, `docs/scripting.md`, README and `spec/INDEX.md` are
   current; DESIGN.md records any deviations.
+
+**Status (Linux):** step tests pass; two and three `genie` apps join the
+demo on localhost in client-server and P2P mode and show every player's
+avatar, a late joiner included; offline play is unchanged; docs and INDEX
+are current. The door opening (on every app and for late joiners) is
+covered by the loopback test that runs the demo's script; walking needs
+keyboard input, so smooth motion between real apps was not watched.
+Native Windows, MSYS2 and the wasm build were not built in this
+environment and remain to be verified.

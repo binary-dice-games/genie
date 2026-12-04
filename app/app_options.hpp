@@ -79,8 +79,27 @@ struct app_options {
   int32_t mcp_port = 0;           ///< `--mcp_port` / `mcp.port`.
   std::string mcp_bind = "127.0.0.1"; ///< `--mcp_bind`.
   std::string mcp_token;          ///< `--mcp_token` / `mcp.token`.
+  /// @name Multiplayer (spec/39_networking/DESIGN.md section 13.3)
+  /// Any of them implies game mode; `--mode=editor` conflicts.
+  /// @{
+  bool net_host = false;          ///< `--net_host[=port]`: host a session.
+  std::string net_connect;        ///< `--net_connect=address[:port]`: the host's address.
+  int32_t net_port = 0;           ///< Host or connect port; 0 = config `net.port`.
+  std::string net_mode = "client_server"; ///< `--net_mode`: client_server or p2p (host only).
+  std::string net_name;           ///< `--net_name`: this peer's display name.
+  /// @}
   std::vector<std::string> warnings; ///< Non-fatal notes for stderr (deprecated flags).
 };
+
+/**
+ * @brief Rewrite a bare `--net_host` (no value) into `--net_host=0` so
+ *        gflags does not take the next argument as its value.
+ *
+ * `--net_host 27015` and `--net_host=27015` are left alone.
+ * @param args The command line, `args[0]` being the program.
+ * @return The rewritten command line.
+ */
+std::vector<std::string> expand_optional_flag_values(const std::vector<std::string>& args);
 
 /// @brief Snapshot of every app flag gflags parsed (call after
 ///        `gflags::ParseCommandLineFlags()`).

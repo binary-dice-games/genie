@@ -24,7 +24,8 @@ Clone the repository and initialize submodules (`extern/wish`, plus
 everything wish itself needs, `extern/box2d`, `extern/miniaudio` and
 `extern/pocketpy`, the sandboxed Python interpreter behind game scripts --
 spec/23_scripting/DESIGN.md; it is plain C11, always built, natively and for
-wasm):
+wasm -- and `extern/enet`, the UDP transport of multiplayer sessions, built
+with `GENIE_ENABLE_NET`):
 
 ```sh
 git clone <genie-repo-url>
@@ -47,6 +48,7 @@ cmake -S . -B build
 | `GENIE_ENABLE_SDL3_GL` | `ON` | Build `sdl3_gl_renderer`, a desktop OpenGL 3.3 core sibling to `sdl3_gpu_renderer` (`spec/07_rendering/DESIGN.md`'s "`sdl3_gl_renderer`" section), for environments with a working OpenGL stack but no Vulkan driver (e.g. WSL without a passthrough driver). Requires OpenGL dev headers/libs (`find_package(OpenGL)`); no shader compiler needed -- its GLSL is hand-authored text compiled at runtime. |
 | `GENIE_ENABLE_VIDEO` | `ON` | Build `video_component`/`video_manager` (`spec/16_video/DESIGN.md`), decoding video via FFmpeg. Requires `libavformat`/`libavcodec`/`libavutil`/`libswscale`/`libswresample` dev packages discoverable via `pkg-config` -- see "Video playback" below. Automatically downgrades to `OFF` (not a configure error) when they aren't found, since the rest of the engine builds and runs fine without video support. |
 | `GENIE_SDL3_GL_ES` | `OFF` | Run `sdl3_gl_renderer` on an OpenGL ES 3.0 context instead of GL 3.3 core -- the profile the browser build always uses (see "WebAssembly" below). For testing that profile natively. |
+| `GENIE_ENABLE_NET` | `ON` (`OFF` for wasm) | Build the UDP network driver over ENet (`extern/enet`, pinned to v1.3.18) for multiplayer sessions ([networking.md](networking.md)). Replication and the in-process loopback driver always build; without this option hosting or joining reports that networking is unavailable. No system packages needed. |
 | `GENIE_BUILD_SHARED` | `ON` | Build `genie_client_dll` (`libgenie_client.so`/`genie_client.dll`), the bison-ABI dynamic library a host application embeds genie through -- see [spec/05_server/DESIGN.md](../spec/05_server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library) and `include/genie_client_c.h`. Also gates `bindings/cpp` (the header-only `genie_cpp` C++ binding and its example/tests) -- see [docs/bindings.md](bindings.md). |
 
 wish's own CMake options (`WISH_ENABLE_SDL3`, `WISH_ENABLE_WEB`, etc.) are

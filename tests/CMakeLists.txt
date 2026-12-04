@@ -77,6 +77,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/events/tests" "${CMAKE_BINARY_DIR}/src
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/logging/tests" "${CMAKE_BINARY_DIR}/src/logging/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/editor/tests" "${CMAKE_BINARY_DIR}/src/editor/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/mcp/tests" "${CMAKE_BINARY_DIR}/src/mcp/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/net/tests" "${CMAKE_BINARY_DIR}/src/net/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/server/tests" "${CMAKE_BINARY_DIR}/src/server/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/ui/tests" "${CMAKE_BINARY_DIR}/src/ui/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/imgui/tests" "${CMAKE_BINARY_DIR}/src/imgui/tests")
@@ -157,6 +158,19 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_dependencies(test_demo_lighting genie)
   gtest_discover_tests(test_demo_lighting PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
   set_target_properties(test_demo_lighting PROPERTIES FOLDER tests)
+endif()
+
+# Two genie processes play the demo's multiplayer scene over UDP on
+# localhost (spec/39_networking PLAN.md step 12).
+if(TARGET genie AND NOT EMSCRIPTEN AND GENIE_ENABLE_NET)
+  add_executable(test_demo_multiplayer test_demo_multiplayer.cpp)
+  target_include_directories(test_demo_multiplayer PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
+  target_link_libraries(test_demo_multiplayer PRIVATE gtest gtest_main stb_image)
+  target_compile_definitions(test_demo_multiplayer PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
+      GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
+  add_dependencies(test_demo_multiplayer genie)
+  gtest_discover_tests(test_demo_multiplayer PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  set_target_properties(test_demo_multiplayer PROPERTIES FOLDER tests)
 endif()
 
 # The demo project's packages (spec/36_asset_packages PLAN.md step 13): build a

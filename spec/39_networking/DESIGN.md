@@ -375,12 +375,15 @@ links:
 4. **Snapshot:** once the joiner reports the scene loaded, the host sends
    `snapshot_begin`, a `destroy` for each removed scene-file object, a
    `spawn` for every runtime networked object (in parent-before-child
-   order), every replicated field's current value (reliable, in the
+   order), `component_added`/`component_removed` for scene-file objects
+   whose components differ from the file's, every replicated field's
+   current value (reliable, in the
    snapshot), then `snapshot_end`. The joiner then receives the normal
    state stream. The snapshot is built from the host's live scene: there is
    no separate accumulated state.
 5. **Events:** every app publishes `peer_joined`/`peer_left` on
-   `event_manager` (params: `peer`, `name`).
+   `event_manager` (params: `peer`, `name`), delivered at the end of
+   `receive()` once the session state is settled.
 6. **Leave:** on `bye` or a timeout (`net.timeout_ms`, default 5000), the
    host applies each of the peer's Owner objects' `on_owner_leave` and
    tells the others. If the host leaves, every peer's network session ends
@@ -684,7 +687,34 @@ docs/networking.md          user guide + wire format
 
 - **Compare cost** on scenes with thousands of networked objects; mitigated
   later by revision counters (section 9.1) and relevance filtering (not
-  sending far-away objects), which is not in v1.
+  sending far-away objects), which is not in v1. Measured (below): `send()`
+  stays under 1 ms per tick to about 100 moving objects, but reaches
+  ~7 ms at 2000 (about a fifth of a core at 30 ticks/s).
+- **Bandwidth cap:** a peer gets at most `net.max_packets_per_tick` x
+  1200 bytes per tick (about 140 KB/s at the defaults). From roughly 300
+  objects moving every tick, updates are rationed (latest value wins,
+  oldest pending first), so each object is updated less often and
+  convergence after the last move grows (891 ms at 2000 objects with
+  10 % loss). Raise `net.max_packets_per_tick` on a LAN, or move fewer
+  objects every tick.
+
+### 16.1 Measurements
+
+`src/net/tests/net_bench.cpp` (`GENIE_NET_BENCH_OBJECTS=100,500,2000
+build/src/net/tests/genie_net_bench`): one host and one joiner on the
+loopback hub, every object moving every net tick for 90 ticks; then 90
+more ticks with 10 % loss and 30 ms latency, and the simulated time from
+the last move until the joiner holds every final position. Release build,
+4-core Linux container, default `net.*` settings:
+
+| Objects | `send()` median ms | `send()` p95 ms | Host -> joiner bytes/s | Converge @10 % loss ms |
+|---:|---:|---:|---:|---:|
+| 100 | 0.344 | 0.384 | 82 869 | 33 |
+| 500 | 2.043 | 3.641 | 139 020 | 231 |
+| 2000 | 7.239 | 10.263 | 137 838 | 891 |
+
+ctest runs the same binary with 20 objects as a smoke run (no timing
+assertions).
 - **Spawn-heavy gameplay** (bullets): each spawn is a reliable message. Fast
   projectiles should be local, non-networked objects created by a
   `broadcast` RPC, with hits decided by the host.
@@ -698,3 +728,84 @@ docs/networking.md          user guide + wire format
   read-only replicated "current clip/time" fields written by those managers.
 - **PocketPy decorator support** for `@genie.rpc` must be verified (plain
   function attributes); fallback: a class-level `rpc = ("try_open",)` tuple.
+
+## 17. Implementation notes (deviations)
+
+- **Spawns always carry the serialized subtree**, prefab instances included
+  (8.2). A receiver then needs no prefab lookup, and an instance whose
+  fields were changed before its first send arrives as it is.
+- **Content hash** (10.1): an FNV-1a hash of the relative path and bytes of
+  every `.scene` file in the project (read through the vfs, so packaged
+  games hash their mounted scenes). Hashing every scene, not only the active
+  one, lets a host change scenes without a second check. 0 means "no
+  scenes", which matches only another 0.
+- **Code split** (13.4): `network_manager.cpp` holds objects, spawns,
+  ownership and display; `net_session.cpp` holds peers, the handshake, join
+  snapshots, routing, links, pings and timeouts. Both implement the one
+  `network_manager` class.
+- **Authority cache**: each tracked object caches its `owner_authority` and
+  `owner`, refreshed on scan, track and ownership changes, because the
+  object (and its `NetworkComponent`) may already be gone when a destroy is
+  routed.
+- **Scene switch guard**: `scene_manager::set_switch_guard()` refuses a
+  scene load or switch on a non-host peer (10.4); the loader reports the
+  refusal as a failed load.
+- **Host-created objects for other owners** (`owner=`, 12.2): the host
+  spawns them on every peer, the owner included, although the owner is
+  their authority. A receiver marks the sender as already having a spawned
+  object, so the authority never spawns it back. `set_owner()` on an object
+  created this frame (not tracked yet) writes the owner to its
+  `NetworkComponent`, so the first spawn carries it.
+- **Script roles** come from `script_services::network`, a getter for the
+  session's `network_manager` (read at each use). Slots whose class does not
+  run on this app have no instance and no status row.
+- **Event params** of `peer_joined`/`peer_left`/`session_ended` use
+  readable keys, so scripts read `event['params']['peer']`.
+- **NetVars** (12.3): the script runtime keeps, per object, each NetVar's
+  kind and declaring role (rebuilt at every reconcile, also for classes
+  with no instance here) and answers the manager's
+  `set_netvar_role()` query; the replicator then uses the host or the owner
+  as that entry's authority. A received NetVar creates the `"net"` map when
+  the object's scripts have not run yet. Object NetVars hold
+  `[origin, serial]` (offline: `[0, local id]`). The `self.net` proxy is a
+  native type (PocketPy has no `__setattr__`).
+- **`on_net_changed`** compares the map with what scripts last saw at the
+  start of each script tick, so it also catches RMI writes; a script's own
+  writes never trigger it.
+- **Remote calls** (12.4): `network_manager::send_rpc()` routes through the
+  host unless a direct P2P link exists; the host checks the sender, relays,
+  and lets only the host or the target's authority broadcast. Object
+  arguments travel as `{"__net_ref__": [origin, serial]}` and arrive as
+  objects (None when gone). The runtime installs its hooks on the session's
+  network manager at each tick, so a replaced manager is picked up.
+- **UDP driver** (5): single-threaded; `poll()` services the ENet host,
+  so retransmissions and keep-alives run at the frame rate (enough for a
+  game loop; an I/O thread can be added behind the same interface). A
+  joiner that advertises a listen port but no address is reached at the
+  address its link to the host came from.
+- **Session events** are queued while messages are handled and dispatched
+  at the end of `receive()` (or of `disconnect()`): nothing else drains
+  those channels in the frame loop, and a script handler that spawns
+  (`peer_joined` -> avatar) must not re-enter the manager mid-message.
+- **Join snapshot and file objects:** hosting records each scene-file
+  object's component classes; the snapshot sends the difference, so a late
+  joiner also sees a collider removed or a component added before it
+  joined. A scene-file object reparented before the join is not corrected
+  (v1).
+- **App options** (13.3): any `--net_*` flag implies `--mode=game` rather
+  than requiring it (an explicit `--mode=editor` is an error). gflags has
+  no optional values, so `main()` rewrites a bare `--net_host` into
+  `--net_host=0` (0 = `net.port`). `--net_mode` is host-only; `--net_name`
+  needs a session. The client half (`app_client`) hosts or connects after
+  its scene (or background load) is ready; `host`/`connect` gained a
+  `name` parameter. `genie::client::find_manager()` gained
+  `"network_manager"`.
+- **Demo:** `scenes/multiplayer.scene` (generated by
+  `tools/demo_content/scenes/multiplayer.py`) with
+  `scripts/demos/multiplayer.py` and `prefabs/avatar.prefab`. The pack has
+  no key sprite: a gem is the key. Avatars need no NetVar: the
+  `AnimatedMeshComponent` animation already replicates from the owner; the
+  door uses an `is_open` NetVar so every app shows its state, and only the
+  host writes its animation and removes its collider. The demo is not in
+  the hub menu (that needs the hub scene regenerated); open it with
+  `--scene`.

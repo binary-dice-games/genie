@@ -43,6 +43,19 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
 #endif
   coroutine_manager = coroutine_manager::instantiate();
   performance_manager = performance_manager::instantiate(capture);
+  net_services net;
+  net.scenes = scene_manager;
+  net.events = event_manager;
+  // Tests and tools may supply a driver factory; otherwise the build's
+  // default (UDP with GENIE_ENABLE_NET, none in the browser build).
+  net.make_driver = make_net_driver ? make_net_driver : std::function<std::unique_ptr<net_driver>()>{&make_default_net_driver};
+  net.content_hash = [dir = resource_dir] { return project_content_hash(dir); };
+  network_manager = network_manager::instantiate(std::move(net));
+  std::weak_ptr<genie::network_manager> weak_net = network_manager;
+  physics_manager->set_remote_query([weak_net](const object& obj) {
+    auto nm = weak_net.lock();
+    return nm && nm->is_remote(obj);
+  });
   prefab_manager = prefab_manager::instantiate(resource_dir, asset_manager, scene_manager, event_manager);
   script_services services;
   services.scenes = scene_manager;
@@ -75,6 +88,8 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
     else
       log_info(kLogScripting, "genie.app.quit(): this application cannot quit");
   };
+  // Read at each use: tests and tools may replace the network manager.
+  services.network = [this] { return network_manager; };
   script_manager = script_manager::instantiate(std::move(services));
   std::weak_ptr<genie::scene_loader> weak_loader = scene_loader;
   scene_manager->set_on_claimed([weak_loader](key_t name) {
@@ -167,6 +182,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(package_manager);
   if (klass == "__GeniePerformance"_key)
     return as_dynamic(performance_manager);
+  if (klass == "__GenieNetworkManager"_key)
+    return as_dynamic(network_manager);
   return dynamic_ptr{nullptr};
 }
 

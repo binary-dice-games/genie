@@ -313,6 +313,11 @@ bool ref_getattr(int argc, py_StackRef argv) {
     }
   }
   if (dynamic_cast<object*>(target.get()) != nullptr) {
+    if (name == "net" && state().host != nullptr) {
+      auto* obj = static_cast<object*>(target.get());
+      if (state().host->push_net_proxy(py_retval(), obj->id().id))
+        return true;
+    }
     if (auto klass = alias_class(name)) {
       auto* comps = target->findField<dynamic_ptr>(key_t{"components"});
       auto* c = (comps != nullptr && *comps)

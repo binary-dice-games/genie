@@ -28,6 +28,8 @@ std::string scene_manager::holder_of(key_t name) {
 }
 
 scene_ptr scene_manager::load(const std::string& path, key_t name) {
+  if (switch_guard_ && name.id != 0U && name == active())
+    switch_guard_(name);
   // Acquire the new scene's packages before the scene it replaces releases
   // its own (spec/36_asset_packages section 4.2).
   auto pm = packages();
@@ -49,6 +51,8 @@ scene_ptr scene_manager::load(const std::string& path, key_t name) {
 }
 
 void scene_manager::publish_loaded(key_t name, scene_ptr sc, const std::string& packages_from) {
+  if (switch_guard_ && name.id != 0U && name == active())
+    switch_guard_(name);
   // Loose mode: the links are known now that the scene is read (the
   // catalog lists them for a built scene); acquire before the store
   // releases the replaced scene's.
@@ -78,6 +82,8 @@ void scene_manager::store(key_t name, scene_ptr sc, bool may_activate, const std
 void scene_manager::set_active(key_t name) {
   if (!find(name))
     throw std::runtime_error("genie::scene_manager: set_active() needs a loaded scene");
+  if (switch_guard_ && name != active())
+    switch_guard_(name);
   switch_.wlock()->pending = name;
 }
 

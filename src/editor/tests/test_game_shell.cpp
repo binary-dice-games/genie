@@ -64,7 +64,7 @@ class GameShellTest : public test::GenieSessionTest {
     ASSERT_TRUE(key);
     for (const auto& [k, h] : ctx_->top_level_handlers)
       if (h == shell_)
-        return h->on_event((*key)["__wish_id"_key].as<key_t>(), "pressed"_key, dynamic{});
+        return h->on_event((*key)["__wish_id"_key].as<bdg::bison::key_t>(), "pressed"_key, dynamic{});
   }
 
   void cycle_to(view target) {

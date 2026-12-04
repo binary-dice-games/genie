@@ -116,6 +116,7 @@ struct tracked_body {
   b2BodyId body{};
   b2ShapeId shape{};
   b2BodyType type = b2_staticBody;
+  bool remote = false; ///< kinematic replica of another app's body (spec/39_networking)
   std::int32_t last_velocity_request_id = 0;
   std::int32_t last_impulse_request_id = 0;
 };
@@ -165,6 +166,8 @@ struct world_state {
   // been called (mirrors sync_pre_step()/sync_post_step()'s own preference
   // for a direct tree walk over scene::find_object(), see their comments).
   std::unordered_map<key_t, object*, key_t, key_t> current_objects;
+  /// Whether an object is a network replica (set for the step; may be null).
+  const std::function<bool(const object&)>* is_remote = nullptr;
 };
 
 void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t obj_id) {
@@ -332,6 +335,29 @@ void resync_body(tracked_body& tb, rigidbody_component& rb) {
   }
 }
 
+// A network replica's non-Static body (spec/39_networking/DESIGN.md
+// section 10.2) is kinematic, placed at the displayed (replicated) pose and
+// moving with the replicated velocity, so local contacts with it stay
+// plausible; its authority simulates it. When this app becomes its
+// authority, the body gets its own type back.
+void drive_remote_body(world_state& state, tracked_body& tb, object& obj, rigidbody_component& rb) {
+  const bool remote = state.is_remote && *state.is_remote && (*state.is_remote)(obj);
+  const b2BodyType natural = body_type_of(rb.get_as<key_t>("body_type"_key, "Static"_key));
+  if (natural == b2_staticBody)
+    return;
+  if (remote != tb.remote) {
+    tb.remote = remote;
+    tb.type = remote ? b2_kinematicBody : natural;
+    b2Body_SetType(tb.body, tb.type);
+  }
+  if (!remote)
+    return;
+  transform2d world = obj.world_transform();
+  b2Body_SetTransform(tb.body, {world.tx, world.ty}, b2MakeRot(extract_rotation_radians(world)));
+  const vec2 velocity = static_cast<vec2>(vec2_field_view(rb["velocity"_key]));
+  b2Body_SetLinearVelocity(tb.body, {velocity.x, velocity.y});
+}
+
 // Visits every RigidbodyComponent/TriggerComponent in the scene (via
 // scene::for_each_component(), which already skips invisible layers --
 // mirroring audio_manager::tick()'s identical visibility rule, but sourced
@@ -361,10 +387,13 @@ void sync_pre_step(scene& sc, world_state& state) {
         seen_body_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.bodies.find(obj_id);
-        if (it == state.bodies.end())
+        if (it == state.bodies.end()) {
           create_body(state, obj, rb, obj_id);
-        else
+          it = state.bodies.find(obj_id);
+        } else if (!it->second.remote) {
           resync_body(it->second, rb);
+        }
+        drive_remote_body(state, it->second, obj, rb);
       });
 
   sc.for_each_component<trigger_component>(
@@ -544,8 +573,8 @@ void sync_post_step(scene& sc, world_state& state) {
         if (it == state.bodies.end())
           return;
         tracked_body& tb = it->second;
-        if (tb.type == b2_staticBody)
-          return;
+        if (tb.type == b2_staticBody || tb.remote)
+          return; // a replica's pose and velocity come from the network
 
         b2Vec2 velocity = b2Body_GetLinearVelocity(tb.body);
         rb.observe_velocity(velocity.x, velocity.y);
@@ -755,6 +784,7 @@ physics_manager::~physics_manager() = default;
 
 void physics_manager::step_scene(scene& sc, float total_dt) {
   world_state& state = impl_->world_for(scene_key(sc));
+  state.is_remote = &is_remote_;
   auto assets = assets_.lock();
   sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
@@ -798,6 +828,7 @@ void physics_manager::tick(scene& sc) {
 
 void physics_manager::debug_step(scene& sc, float dt_seconds) {
   world_state& state = impl_->world_for(scene_key(sc));
+  state.is_remote = &is_remote_;
   auto assets = assets_.lock();
   sync_tilemaps(sc, state, assets.get());
   run_one_step(state, events_.get(), sc, dt_seconds);

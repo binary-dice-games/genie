@@ -25,6 +25,7 @@ enum class system_id : uint8_t {
   navigation,
   video,
   loading,
+  network,
   cull_sort,
   geometry_build,
   geometry_pass,

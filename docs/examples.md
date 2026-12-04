@@ -116,6 +116,10 @@ click or key press (browsers keep it suspended until then).
 | `--font_size` | `16` | UI font size. |
 | `--config` | `./genie.json` | Runtime config file (below). |
 | `--mcp_port`, `--mcp_bind`, `--mcp_token` | off | MCP server for AI agents ([mcp.md](mcp.md)). |
+| `--net_host[=port]` | off | Host a multiplayer session (port: config `net.port`, 27015); implies `--mode=game` ([networking.md](networking.md)). |
+| `--net_connect=address[:port]` | off | Join the session at that address; implies `--mode=game`. |
+| `--net_mode` | `client_server` | With `--net_host`: `client_server` (the host relays) or `p2p` (direct links). |
+| `--net_name` | | This player's display name. |
 
 Exit codes: `0` ok, `1` runtime error, `2` bad option or project, `3` scene
 failed to load, `4` renderer unavailable.

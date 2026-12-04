@@ -4011,6 +4011,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.script_manager->reset_clock(preroll);
   }
   if (!simulate) {
+    // A network session exists only while the simulation runs
+    // (spec/39_networking/DESIGN.md section 10.5).
+    if (gs.network_manager && gs.simulation_now() == context::simulation_state::stopped &&
+        gs.network_manager->active())
+      gs.network_manager->disconnect("play mode stopped");
     // Edit mode (spec/23_scripting/DESIGN.md section 8.1): scripts only run
     // in play mode; returning to edit mode destroys their instances
     // (on_disable/on_destroy), as Unity does on exiting play mode.
@@ -4049,6 +4054,14 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   if (gs.input_manager) {
     GENIE_PERF_SCOPE(input);
     gs.input_manager->tick();
+  }
+
+  // Network receive (spec/39_networking/DESIGN.md section 13.1): after
+  // input, before scripts, so scripts see this frame's remote state.
+  if (gs.network_manager && gs.network_manager->active()) {
+    GENIE_PERF_SCOPE(network);
+    gs.network_manager->receive();
+    gs.network_manager->update_display();
   }
 
   // Coroutines (spec/15_coroutines/DESIGN.md): ticked after input so a
@@ -4159,6 +4172,13 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   if (gs.script_manager) {
     GENIE_PERF_SCOPE(scripts);
     gs.script_manager->late_tick();
+  }
+
+  // Network send: last, so everything this frame changed goes out now
+  // (spec/39_networking/DESIGN.md section 13.1).
+  if (gs.network_manager && gs.network_manager->active()) {
+    GENIE_PERF_SCOPE(network);
+    gs.network_manager->send();
   }
 
   sync_scene_image_pivots(gs);

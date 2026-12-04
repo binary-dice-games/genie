@@ -97,6 +97,15 @@ TEST_F(GenieServerClientTest, FindManagerRejectsUnknownName) {
   EXPECT_EQ(
       genie::client::manager_class_key("asset_manager"),
       "__GenieAssetManager"_key);
+  EXPECT_EQ(
+      genie::client::manager_class_key("network_manager"),
+      "__GenieNetworkManager"_key);
+}
+
+TEST_F(GenieServerClientTest, FindManagerReachesTheNetworkManager) {
+  auto net = client_->find_manager("network_manager").get();
+  auto state = net.call("state"_key, bdg::bison::dynamic{}).get();
+  EXPECT_EQ(state.get_as<std::string>("value"_key, std::string{}), "offline");
 }
 
 // ── Client-uploaded content ──────────────────────────────────────────────────

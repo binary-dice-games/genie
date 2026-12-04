@@ -3,6 +3,7 @@
 /// @brief Registers the MaterialComponent prototype and implements
 ///        material_component's cached asset resolution.
 #include "src/scene/material_component.hpp"
+#include "src/net/net_attributes.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/assets/asset_ref.hpp"
 #include "src/editor/editor_icons.hpp"
@@ -41,6 +42,7 @@ void register_material_component() {
       "material_name"_rkey,
       field{
           std::string{""},
+          attr<Replicated>(),
           attr<DisplayName>("Material"),
           attr<Description>("Lookup name of the material_asset this component references."),
           attr<Category>("Content"),
