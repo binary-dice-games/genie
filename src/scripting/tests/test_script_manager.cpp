@@ -11,6 +11,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/navigation/nav_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
@@ -97,6 +98,7 @@ class ScriptManagerTest : public ::testing::Test {
     svc.assets = assets_;
     svc.coroutines = coroutines_;
     svc.physics = physics_;
+    svc.nav = genie::nav_manager::instantiate(events_);
     svc.packages = packages_;
     svc.resource_dir = res_;
     svc.make_prefab_instance = [p = prefabs_](const std::string& path) { return p->make_instance(path); };
@@ -724,6 +726,47 @@ class Button(Behaviour):
   EXPECT_EQ(var<int32_t>(*button, "clicks"), 1);
   EXPECT_EQ(var<int32_t>(*button, "button"), 1);
   EXPECT_TRUE(var<bool>(*button, "hovered"));
+}
+
+// find_path()'s point array is readable from scripts and survives send().
+TEST_F(ScriptManagerTest, NavPathPointsAreIndexableAndSendable) {
+  write("scripts/path.py", R"(
+import genie
+from genie import Behaviour
+class Path(Behaviour):
+    def on_start(self):
+        res = genie.nav.find_path(self.scene, 0.0, 0.0, 64.0, 0.0)
+        self.unbaked = res.found or len(res.points) != 0
+        genie.nav.bake(self.scene)
+        res = genie.nav.find_path(self.scene, 0.0, 0.0, 64.0, 0.0)
+        genie.send(self.object, 'follow', res.points)
+    def follow(self, pts):
+        self.count = len(pts)
+        self.last_x = pts[len(pts) - 1].x
+        try:
+            pts[len(pts)]
+        except IndexError:
+            self.bounded = True
+)");
+  // Two static walls give bake() its bounds, with open floor between them.
+  for (float y : {-64.0f, 64.0f}) {
+    auto wall = add_object(y < 0 ? "Top" : "Bottom", 32.0f, y);
+    auto rb = dynamic::instantiate<genie::rigidbody_component>(
+        "genie"_key, "RigidbodyComponent"_key);
+    (*rb)["body_type"_key] = "Static"_key;
+    (*rb)["width"_key] = 160.0f;
+    (*rb)["height"_key] = 16.0f;
+    wall->set_component(
+        "RigidbodyComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
+  }
+  auto obj = add_object("A", 0, 0, {"scripts/path.py"});
+  frames(3);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_FALSE(var<bool>(*obj, "unbaked", true));
+  EXPECT_GT(var<int32_t>(*obj, "count"), 0);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "last_x"), 64.0f);
+  EXPECT_TRUE(var<bool>(*obj, "bounded"));
 }
 
 // ── Coroutines (DESIGN 8.3) ──────────────────────────────────────────────────

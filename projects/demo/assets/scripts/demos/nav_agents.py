@@ -36,12 +36,9 @@ class Navigator(Behaviour):
             if not res.found:
                 say('No path for ' + agent.name)
                 continue
-            pts = []
-            for i in range(len(res.points)):
-                q = res.points[i]
-                pts.append(vec2(q.x, q.y))
-            genie.send(agent, 'follow', pts)
-            for q in pts[::2]:
+            # Lists of vec2 cannot cross genie.send(): send the engine's array.
+            genie.send(agent, 'follow', res.points)
+            for q in to_vecs(res.points)[::2]:
                 self.dots.append(genie.scene.spawn('Dot', at=q, components={
                     'MeshComponent': {'width': 6.0, 'height': 6.0},
                     'AnimatedMeshComponent': {'image': 'textures/fx.atlas#sparkle', 'animation': 'twinkle',
@@ -52,7 +49,7 @@ class Floor(Behaviour):
     def on_click(self, event):
         nav = genie.scene.find('Navigator')
         if nav:
-            genie.send(nav, 'go', vec2(event.x, event.y))
+            genie.send(nav, 'go', vec2(event['x'], event['y']))
 
 
 class Agent(Behaviour):
@@ -62,7 +59,7 @@ class Agent(Behaviour):
         self.path = []
 
     def follow(self, pts):
-        self.path = list(pts)
+        self.path = to_vecs(pts)
 
     def on_tick(self, dt):
         if not self.path:
@@ -77,6 +74,10 @@ class Agent(Behaviour):
             self.path.pop(0)
         else:
             self.object.pose.position = p + d * (step / dist)
+
+
+def to_vecs(points):
+    return [vec2(points[i].x, points[i].y) for i in range(len(points))]
 
 
 def say(text):

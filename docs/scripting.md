@@ -71,7 +71,7 @@ All callbacks are optional; define only the ones you need.
 | `on_collide(other)` / `on_collide_end(other)` | Rigidbody contact begins/ends. |
 | `on_animation_start(name)` / `on_animation_end(name)` | AnimatedMeshComponent playback. |
 | `on_particles_done()` | A particle burst finished. |
-| `on_click(event)`, `on_pointer_enter(event)`, `on_pointer_exit(event)` | Mouse over/click on the object in the game view. `event` has `button`, `x`, `y` (world). Only objects whose scripts define one of these are click targets. |
+| `on_click(event)`, `on_pointer_enter(event)`, `on_pointer_exit(event)` | Mouse over/click on the object in the game view. `event` is a dict: `event['button']`, `event['x']`, `event['y']` (world). Engine arrays such as `find_path().points` support `len()` and indexing. Only objects whose scripts define one of these are click targets. |
 | `on_message(name, args, kwargs)` | A `genie.send()` for a method the script does not define. |
 
 ## Engine objects

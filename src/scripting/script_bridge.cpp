@@ -339,6 +339,37 @@ bool ref_getattr(int argc, py_StackRef argv) {
           "' has no script-visible attribute '" + name + "'");
 }
 
+// Engine arrays are dynamics keyed 0..n-1 (e.g. find_path()'s "points").
+bool ref_len(int argc, py_StackRef argv) {
+  PY_CHECK_ARGC(1);
+  dynamic_ptr target;
+  if (!live_target(py_arg(0), target)) {
+    return false;
+  }
+  std::uint32_t n = 0;
+  while (field_readable(*target, key_t{n})) {
+    ++n;
+  }
+  py_newint(py_retval(), n);
+  return true;
+}
+
+bool ref_getitem(int argc, py_StackRef argv) {
+  PY_CHECK_ARGC(2);
+  PY_CHECK_ARG_TYPE(1, tp_int);
+  dynamic_ptr target;
+  if (!live_target(py_arg(0), target)) {
+    return false;
+  }
+  const py_i64 i = py_toint(py_arg(1));
+  const key_t k{static_cast<std::uint32_t>(i)};
+  if (i < 0 || i > std::numeric_limits<std::int32_t>::max() ||
+      !field_readable(*target, k)) {
+    return raise(tp_IndexError, "engine array index out of range");
+  }
+  return to_python(*target->findField(k), py_retval());
+}
+
 bool ref_setattr(py_Ref self, py_Name pname, py_Ref value) {
   dynamic_ptr target;
   if (!live_target(self, target)) {
@@ -647,6 +678,8 @@ void install(py_GlobalRef module, script_bridge_host* host) {
   st.ref_type = py_newtype("Ref", tp_object, module, &ref_dtor);
   py_tpsetfinal(st.ref_type);
   py_bindmagic(st.ref_type, py_name("__getattr__"), &ref_getattr);
+  py_bindmagic(st.ref_type, py_name("__len__"), &ref_len);
+  py_bindmagic(st.ref_type, py_name("__getitem__"), &ref_getitem);
   py_bindmagic(st.ref_type, py_name("__eq__"), &ref_eq);
   py_bindmagic(st.ref_type, py_name("__ne__"), &ref_ne);
   py_bindmagic(st.ref_type, py_name("__hash__"), &ref_hash);

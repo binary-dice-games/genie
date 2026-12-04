@@ -456,6 +456,9 @@ void register_nav_manager() {
           [](dynamic& self, const dynamic& p) -> dynamic {
             dynamic result;
             result["found"_key] = false;
+            // Always present: a lone "found" field would reach scripts as a
+            // bare bool (single-field results are unwrapped).
+            result["points"_key] = std::make_shared<dynamic>(key_t{0U});
             auto* sc =
                 dynamic_cast<scene*>(resolve_ref_param(p, "scene"_key).get());
             if (!sc)
