@@ -37,7 +37,7 @@ git submodule update --init --recursive
 
 `projects/packages` is the private
 [genie-assets](https://github.com/binary-dice-games/genie-assets) submodule:
-third-party asset projects whose licenses forbid publishing the source art.
+a genie project of third-party asset packages whose source art may not be published.
 Nothing in genie needs it, and the command above skips it. With access, fetch
 it with:
 
