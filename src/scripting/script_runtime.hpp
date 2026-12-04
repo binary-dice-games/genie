@@ -107,7 +107,8 @@ class script_runtime {
   /// @brief Number of live Behaviour instances.
   std::size_t instance_count();
   /// @brief Public primitive attributes of a slot's instance as of the last
-  ///        tick (DESIGN 7.6); null if no such instance.
+  ///        tick (DESIGN 7.6), plus `"net"`: the object's NetVars
+  ///        (spec/39_networking section 12.3); null if no such instance.
   bison::dynamic_ptr script_state(std::uint32_t object_id, int32_t slot);
   /**
    * @brief Declared parameters of @p script's class: one field per param

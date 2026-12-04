@@ -2,17 +2,8 @@
 /// @file test_net_scripts.cpp
 /// @brief Script roles and `genie.multiplayer` over loopback
 ///        (spec/39_networking/PLAN.md step 9).
-#include "src/net/tests/net_test_harness.hpp"
+#include "src/net/tests/net_script_harness.hpp"
 
-#include "src/assets/asset_manager.hpp"
-#include "src/scene/script_component.hpp"
-#include "src/scripting/coroutine_manager.hpp"
-#include "src/scripting/script_manager.hpp"
-
-#include "context/context.hpp"
-
-#include <algorithm>
-#include <fstream>
 #include <map>
 
 using namespace bdg::bison;
@@ -21,8 +12,6 @@ using namespace bdg::genie::test;
 namespace bison = bdg::bison;
 
 namespace {
-
-constexpr float kDt = 1.0f / 60.0f;
 
 /// Scripts used by every test, written into every app's sandbox.
 const std::map<std::string, std::string> kScripts = {
@@ -70,61 +59,8 @@ const std::map<std::string, std::string> kScripts = {
      "            {'authority': 'Owner'}}, owner=event['params']['peer'])\n"},
 };
 
-/// A script manager for one app.
-struct app_scripts {
-  explicit app_scripts(net_test_app& app) {
-    sync = std::make_shared<bdg::wish::sync_context>(
-        std::in_place, std::make_unique<bdg::wish::context>(rmi::shared::generate_id()));
-    script_services svc;
-    svc.scenes = app.scenes;
-    svc.events = app.events;
-    svc.assets = asset_manager::instantiate(app.res, sync);
-    svc.coroutines = coroutine_manager::instantiate();
-    svc.resource_dir = app.res;
-    std::weak_ptr<network_manager> weak = app.net;
-    svc.network = [weak] { return weak.lock(); };
-    script_limits limits;
-    limits.callback_ms = 2000;
-    limits.frame_ms = 10000;
-    scripts = script_manager::instantiate(svc, limits);
-  }
-  ~app_scripts() { scripts->clear(); }
-
-  /// Classes of the live instances, sorted.
-  std::vector<std::string> classes() const {
-    std::vector<std::string> out;
-    for (const auto& s : scripts->runtime()->status())
-      if (s.state == "ok")
-        out.push_back(s.script);
-    std::sort(out.begin(), out.end());
-    return out;
-  }
-
-  std::shared_ptr<bdg::wish::sync_context> sync;
-  script_manager_ptr scripts;
-};
-
 void write_scripts(net_test_world& w) {
-  for (auto& app : w.apps)
-    for (const auto& [rel, source] : kScripts) {
-      std::ofstream out(app->res / rel);
-      out << source;
-    }
-}
-
-std::shared_ptr<object> scripted(std::shared_ptr<object> obj, const std::vector<std::string>& scripts) {
-  auto sc = dynamic::instantiate<script_component>("genie"_key, "ScriptComponent"_key);
-  for (const auto& s : scripts)
-    sc->add_slot(s);
-  obj->set_component("ScriptComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sc)});
-  return obj;
-}
-
-/// Tick every app's scripts, then step the network.
-void frame(net_test_world& w, std::vector<std::unique_ptr<app_scripts>>& scripts) {
-  for (auto& s : scripts)
-    s->scripts->debug_step(kDt);
-  w.step();
+  write_scripts(w, kScripts);
 }
 
 std::vector<std::string> whats(const std::shared_ptr<std::vector<dynamic_ptr>>& events) {

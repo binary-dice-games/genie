@@ -113,7 +113,8 @@ pose.members()                           # what a reference exposes
 | `genie.packages.mount(name)`, `unmount(name)`, `mounted()`, `find_package(path)` | Mount a package for content chosen at run time (DLC, a level picked from a menu); each `mount` is one reference, dropped by `unmount` (an error when none is outstanding). `mounted()` lists `{name, references}` rows. In the editor and an unbuilt project only references are counted. See [packages.md](packages.md). |
 | `genie.storage.get/set/delete/keys/save` | Save data (JSON values, 1 MiB by default). |
 | `genie.net.get(url, on_done)` | HTTP GET, only to hosts in `scripting.net.allowed_hosts` (none by default). |
-| `genie.multiplayer.active`, `is_host`, `local_peer`, `sender`, `peers()`, `host(port, mode=)`, `connect(address, port)`, `disconnect()` | The network session (see "Multiplayer" below). |
+| `genie.multiplayer.active`, `is_host`, `local_peer`, `sender`, `peers()`, `host(port, mode=)`, `connect(address, port)`, `disconnect()`, `broadcast(obj, name, ...)` | The network session (see "Multiplayer" below). |
+| `genie.NetVar(default)`, `@genie.rpc`, `self.net` | Network variables and remote calls. |
 | `genie.clamp`, `lerp`, `move_towards`, `vec2`, `vec3` | Math helpers. |
 | `print()`, `self.log()`, `self.warn()` | The engine log (Log panel). |
 
@@ -143,6 +144,40 @@ class Lobby(genie.ServerBehaviour):
 
     def on_join(self, event):
         genie.scene.instantiate('prefabs/player.prefab', owner=event['params']['peer'])
+```
+
+### Network variables and remote calls
+
+State every app needs goes in network variables. `self.net.<name>` (or
+`obj.net.<name>` from any script) reads them everywhere; only the
+variable's authority may write: the host for a `ServerBehaviour`, the owner
+for an `OwnerBehaviour`, the object's `NetworkComponent` authority for a
+plain `Behaviour`. Other writes raise `PermissionError`. Kinds: `bool`,
+`int`, `float`, `str`, `vec2`, `vec3`, or a networked object (default
+`None`). `on_net_changed(name, old, new)` runs after a value arrives from
+another app.
+
+Methods marked `@genie.rpc` can be called from other apps:
+`genie.send(obj, 'name', ...)` forwards the call to the host or owner when
+the class runs only there, and `genie.multiplayer.broadcast(obj, 'name',
+...)` (host or the object's authority only) runs it on every app.
+Arguments must be NetVar kinds; anything else raises `TypeError` before
+sending. Inside the call, `genie.multiplayer.sender` is the caller's peer:
+validate it on the host. Methods without `@genie.rpc` never run remotely.
+
+```python
+class Door(genie.ServerBehaviour):
+    is_open: bool = genie.NetVar(False)
+
+    @genie.rpc
+    def try_open(self, key_id=0):
+        if key_id == 42:
+            self.net.is_open = True
+
+class Player(genie.OwnerBehaviour):
+    def on_enter(self, other):
+        if other.has_tag('door'):
+            genie.send(other, 'try_open', key_id=42)   # runs on the host
 ```
 
 ## The sandbox

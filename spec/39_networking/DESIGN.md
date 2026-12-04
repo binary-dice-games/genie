@@ -731,4 +731,21 @@ docs/networking.md          user guide + wire format
   run on this app have no instance and no status row.
 - **Event params** of `peer_joined`/`peer_left`/`session_ended` use
   readable keys, so scripts read `event['params']['peer']`.
+- **NetVars** (12.3): the script runtime keeps, per object, each NetVar's
+  kind and declaring role (rebuilt at every reconcile, also for classes
+  with no instance here) and answers the manager's
+  `set_netvar_role()` query; the replicator then uses the host or the owner
+  as that entry's authority. A received NetVar creates the `"net"` map when
+  the object's scripts have not run yet. Object NetVars hold
+  `[origin, serial]` (offline: `[0, local id]`). The `self.net` proxy is a
+  native type (PocketPy has no `__setattr__`).
+- **`on_net_changed`** compares the map with what scripts last saw at the
+  start of each script tick, so it also catches RMI writes; a script's own
+  writes never trigger it.
+- **Remote calls** (12.4): `network_manager::send_rpc()` routes through the
+  host unless a direct P2P link exists; the host checks the sender, relays,
+  and lets only the host or the target's authority broadcast. Object
+  arguments travel as `{"__net_ref__": [origin, serial]}` and arrive as
+  objects (None when gone). The runtime installs its hooks on the session's
+  network manager at each tick, so a replaced manager is picked up.
 

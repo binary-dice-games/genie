@@ -39,6 +39,28 @@ class SceneRef(AssetRef):
 class ScriptRef(AssetRef):
     pass
 
+class NetVar:
+    """Marks a class annotation as a network variable, replicated to every
+    app (spec/39_networking section 12.3): `has_key: bool = NetVar(False)`.
+    Read and write it through `self.net.has_key` (or `obj.net.has_key`).
+    Kinds: bool, int, float, str, vec2, vec3, or an object (default None)."""
+
+    def __init__(self, default=None):
+        self.default = default
+
+    def __repr__(self):
+        return 'NetVar(' + repr(self.default) + ')'
+
+_RPCS = []
+
+def rpc(fn):
+    """Decorator: the method may be called from other apps through
+    `genie.send` (forwarded to the host or owner) or
+    `genie.multiplayer.broadcast`. Methods without it are never called
+    remotely. A class-level tuple `rpc = ('name', ...)` works too."""
+    _RPCS.append(fn)
+    return fn
+
 _ASSET_KINDS = [(SoundRef, 'sound'), (MaterialRef, 'material'), (SceneRef, 'scene'),
                 (ScriptRef, 'script'), (AssetRef, 'asset')]
 
@@ -58,7 +80,7 @@ class Behaviour:
     on_animation_end(name), on_particles_done(), on_click(event),
     on_load_started(info), on_load_progress(info), on_load_finished(info),
     on_pointer_enter(event), on_pointer_exit(event),
-    on_message(name, args, kwargs).
+    on_message(name, args, kwargs), on_net_changed(name, old, new).
     """
 
     def start(self, generator):
@@ -82,6 +104,11 @@ class Behaviour:
     @property
     def enabled(self):
         return _genie.slot_enabled(self)
+
+    @property
+    def net(self):
+        """This object's network variables (`self.net.<name>`)."""
+        return _genie.net_proxy(self.object)
 
     @property
     def is_host(self):
@@ -388,6 +415,17 @@ class _Multiplayer:
     def disconnect(self):
         _genie.mp_disconnect()
 
+    def broadcast(self, target, name, *args, **kwargs):
+        """Call the `@genie.rpc` method `name` on `target`'s scripts on every
+        app, this one included. Allowed on the host and on the target's
+        authority."""
+        params = {}
+        for i in range(len(args)):
+            params[str(i)] = args[i]
+        for k, v in kwargs.items():
+            params[k] = v
+        _genie.mp_broadcast(target, name, params)
+
 multiplayer = _Multiplayer()
 
 # -- Runtime helpers (called by the engine, not by scripts) --------------------
@@ -416,7 +454,7 @@ _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', '
               'on_destroy', 'on_enter', 'on_exit', 'on_collide', 'on_collide_end',
               'on_animation_start', 'on_animation_end', 'on_particles_done', 'on_click',
               'on_pointer_enter', 'on_pointer_exit', 'on_message',
-              'on_load_started', 'on_load_progress', 'on_load_finished']
+              'on_load_started', 'on_load_progress', 'on_load_finished', 'on_net_changed']
 
 def _callbacks(cls):
     return [c for c in _CALLBACKS if hasattr(cls, c)]
@@ -456,6 +494,50 @@ def _param_schema(cls):
                     if kind in ('sound', 'material', 'scene', 'script', 'asset'):
                         default = str(default)
                     out.append((name, kind, default))
+        c = c.__base__
+    return out
+
+def _netvar_schema(cls):
+    """[(name, kind, default)] of the class's NetVars; kind 'object' for a
+    default of None."""
+    out = []
+    seen = []
+    c = cls
+    while c is not None and c not in _BASES and c is not object:
+        ann = c.__annotations__
+        for name in ann:
+            if name in seen or name.startswith('_'):
+                continue
+            seen.append(name)
+            marker = getattr(cls, name, None)
+            if not isinstance(marker, NetVar):
+                continue
+            default = marker.default
+            if default is None:
+                out.append((name, 'object', None))
+                continue
+            kind = _param_kind(default)
+            if kind not in ('bool', 'int', 'float', 'str', 'vec2', 'vec3'):
+                raise TypeError('NetVar ' + name + ': unsupported kind of default ' + repr(default))
+            out.append((name, kind, default))
+        c = c.__base__
+    return out
+
+def _rpc_names(cls):
+    out = []
+    declared = getattr(cls, 'rpc', None)
+    if isinstance(declared, (tuple, list)):
+        for n in declared:
+            out.append(str(n))
+    c = cls
+    while c is not None and c not in _BASES and c is not object:
+        for name, value in c.__dict__.items():
+            if name in out:
+                continue
+            for fn in _RPCS:
+                if value is fn:
+                    out.append(name)
+                    break
         c = c.__base__
     return out
 

@@ -36,13 +36,21 @@ uint64_t fnv_str(uint64_t h, const std::string& s) {
   return h;
 }
 
-dynamic* net_map(object& obj) {
+/// The object's NetVar map (ScriptComponent "net"); @p create makes it on
+/// an object with a ScriptComponent (values may arrive before its scripts
+/// ran).
+dynamic* net_map(object& obj, bool create = false) {
   component* sc = obj.find_component("ScriptComponent"_key);
   if (!sc)
     return nullptr;
   field* f = sc->findField("net"_key);
-  if (!f || !f->is<dynamic_ptr>() || !f->as<dynamic_ptr>())
-    return nullptr;
+  if (!f || !f->is<dynamic_ptr>() || !f->as<dynamic_ptr>()) {
+    if (!create)
+      return nullptr;
+    dynamic_ptr map{key_t{0U}, {}};
+    (*sc)["net"_key] = map;
+    return map.get();
+  }
   return f->as<dynamic_ptr>().get();
 }
 
@@ -523,7 +531,7 @@ bool replicator::apply(const std::vector<net_object_values>& objects, uint64_t h
       }
       if (!tf) {
         // A NetVar the local map does not have yet; other fields must exist.
-        if (fv.component.id != kNetVarComponent || !net_map(*o->obj)) {
+        if (fv.component.id != kNetVarComponent || !net_map(*o->obj, true)) {
           ++counters_.fields_dropped;
           continue;
         }

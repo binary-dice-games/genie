@@ -8,4 +8,5 @@ genie_add_test(genie_net_tests
   test_net_authority.cpp
   test_interpolation.cpp
   test_net_scripts.cpp
+  test_net_vars.cpp
 )

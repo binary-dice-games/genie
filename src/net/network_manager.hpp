@@ -159,8 +159,33 @@ class network_manager : public bison::dynamic {
   void set_owner(const object& obj, uint8_t peer);
   /// @brief Net id of @p obj, or an invalid id.
   net_id id_of(const object& obj) const;
+  /// @brief The peer owning @p obj: its owner for Owner authority, else the
+  ///        host (offline: the local peer).
+  uint8_t owner_peer(const object& obj) const;
   /// @brief The local object for @p id, or null.
   object* object_of(const net_id& id) const;
+
+  // ── Scripts (DESIGN 12.3, 12.4) ───────────────────────────────────────────
+
+  /// @brief Answers a NetVar's role: 0 the object's authority, 1 the host,
+  ///        2 the owner (from the declaring script class).
+  using netvar_role_fn = std::function<uint8_t(const object& obj, bison::key_t name)>;
+  /// @brief Receives a remote call addressed to this app.
+  using rpc_handler = std::function<void(object& target, const std::string& name, bison::dynamic_ptr args,
+      uint8_t sender)>;
+  void set_netvar_role(netvar_role_fn fn) { netvar_role_ = std::move(fn); }
+  void set_rpc_handler(rpc_handler fn) { rpc_handler_ = std::move(fn); }
+
+  /**
+   * @brief Send a remote call of @p name on @p target to peer @p dest, or to
+   *        every other app when @p dest is 0. Reliable and ordered; routed
+   *        through the host when there is no direct link.
+   * @param args  Positional ("0".."n-1") and keyword entries, already
+   *              checked by the caller (scripts).
+   * @throws std::runtime_error offline, or for an object that is not
+   *         networked.
+   */
+  void send_rpc(const object& target, const std::string& name, bison::dynamic_ptr args, uint8_t dest);
 
   // ── Statistics ────────────────────────────────────────────────────────────
 
@@ -231,6 +256,7 @@ class network_manager : public bison::dynamic {
   void handle_ownership_changed(uint8_t from, const msg_ownership_changed& m);
   void handle_state(uint8_t from, std::span<const std::byte> data);
   void handle_field_values(uint8_t from, const msg_field_values& m);
+  void handle_rpc(uint8_t from, const msg_rpc& m);
   void change_owner(tracked_object& o, uint8_t peer);
   void apply_owner_leave(uint8_t peer);
   void remove_local(object& obj);
@@ -272,6 +298,8 @@ class network_manager : public bison::dynamic {
   bool in_snapshot_ = false;
   bool applying_ = false;              ///< the manager itself changes the scene
   replicator repl_;
+  netvar_role_fn netvar_role_;
+  rpc_handler rpc_handler_;
   uint32_t tick_ = 0;
   int64_t last_send_ms_ = 0;
   int64_t last_ping_ms_ = 0;

@@ -478,8 +478,13 @@ void network_manager::dispatch(uint8_t from, msg_kind kind, std::span<const std:
       handle_ownership_changed(from, m);
     return;
   }
-  case msg_kind::rpc:
-    return; // PLAN step 10
+  case msg_kind::rpc: {
+    msg_rpc m;
+    if (!decode(data, m))
+      return violation(from, "malformed remote call");
+    handle_rpc(from, m);
+    return;
+  }
   case msg_kind::time_ping: {
     msg_time_ping m;
     if (decode(data, m))

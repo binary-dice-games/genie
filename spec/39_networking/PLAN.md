@@ -182,6 +182,9 @@ instances with their callbacks; offline, all three classes run; non-host
 
 ## Step 10 — Network variables and remote calls
 
+**Status: done.** `@genie.rpc` is a plain decorator (no function
+attributes needed); the class-level `rpc = (...)` tuple works too.
+
 **Goal:** scripts share game state and ask the authority to act (DESIGN
 12.3, 12.4).
 

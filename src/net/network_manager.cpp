@@ -209,8 +209,19 @@ uint8_t network_manager::object_authority(const tracked_object& o) const {
 }
 
 uint8_t network_manager::field_authority(const tracked_object& o, const tracked_field& f) const {
-  if (f.ref.component.id == kNetVarComponent && f.authority != 0)
-    return f.authority;
+  if (f.ref.component.id == kNetVarComponent) {
+    // Per-variable authority from the declaring class (DESIGN 12.3),
+    // cached for when the object is gone.
+    uint8_t role = f.role;
+    if (o.obj && netvar_role_) {
+      role = netvar_role_(*o.obj, f.ref.field);
+      const_cast<tracked_field&>(f).role = role;
+    }
+    if (role == 1)
+      return kHostPeer;
+    if (role == 2)
+      return o.owner_authority ? normalize_owner(o.owner) : kHostPeer;
+  }
   return object_authority(o);
 }
 
@@ -277,6 +288,15 @@ net_id network_manager::id_of(const object& obj) const {
   if (tracked_object* o = self->repl_.find_local(obj.id().id))
     return o->id;
   return net_id{};
+}
+
+uint8_t network_manager::owner_peer(const object& obj) const {
+  if (state_ == net_state::offline)
+    return local_peer_;
+  auto* nc = net_of(const_cast<object&>(obj));
+  if (!nc || !nc->owner_authority())
+    return kHostPeer;
+  return normalize_owner(nc->owner());
 }
 
 object* network_manager::object_of(const net_id& id) const {
@@ -889,7 +909,9 @@ void network_manager::handle_state(uint8_t from, std::span<const std::byte> data
   const bool all = repl_.apply(
       m.objects, m.host_time,
       [&](const tracked_object& o, const net_field_value& fv) {
-        uint8_t a = object_authority(o);
+        tracked_field probe; // a NetVar this app has no entry for yet
+        probe.ref = replicated_field_ref{fv.component, fv.key, false};
+        uint8_t a = field_authority(o, probe);
         const uint64_t slot = field_slot(fv.component, fv.key);
         for (const auto& f : o.fields)
           if (field_slot(f.ref.component, f.ref.field) == slot)
@@ -966,6 +988,66 @@ std::vector<net_peer_stats> network_manager::stats() {
     out.push_back(s);
   }
   return out;
+}
+
+// ── Remote calls (DESIGN 12.4) ─────────────────────────────────────────────
+
+void network_manager::send_rpc(const object& target, const std::string& name, dynamic_ptr args, uint8_t dest) {
+  if (state_ == net_state::offline)
+    throw std::runtime_error("remote call: no network session");
+  msg_rpc m;
+  m.target = id_of(target);
+  if (!m.target.valid())
+    throw std::runtime_error("remote call: the target is not networked");
+  m.dest = dest;
+  m.sender = local_peer_;
+  m.name = name;
+  m.args = args ? args : dynamic_ptr{key_t{0U}, {}};
+  const auto bytes = encode(m);
+  if (dest == local_peer_)
+    return;
+  if (local_peer_ == kHostPeer) {
+    if (dest == 0)
+      send_all(net_channel::reliable, bytes);
+    else
+      send_to(dest, net_channel::reliable, bytes);
+    return;
+  }
+  // A non-host sends to the host, or straight to a directly linked peer.
+  const net_peer* p = dest == 0 ? nullptr : find_peer(dest);
+  if (p && p->link_up && dest != kHostPeer)
+    send_to(dest, net_channel::reliable, bytes);
+  else
+    send_to(kHostPeer, net_channel::reliable, bytes);
+}
+
+void network_manager::handle_rpc(uint8_t from, const msg_rpc& m) {
+  if (from != kHostPeer && m.sender != from)
+    return violation(from, "remote call with a forged sender");
+  if (m.name.empty() || m.name[0] == '_')
+    return violation(from, "remote call of a private name");
+  tracked_object* o = repl_.find(m.target);
+  if (!o || !o->obj) {
+    ++dropped_messages_;
+    return; // destroyed meanwhile
+  }
+  if (m.dest == 0) {
+    // Broadcast: from the host or the target's authority.
+    if (m.sender != kHostPeer && m.sender != object_authority(*o))
+      return violation(from, "broadcast by a peer that is not the target's authority");
+    if (local_peer_ == kHostPeer)
+      for (auto& [pid, p] : peers_)
+        if (p.ready && pid != from && pid != m.sender)
+          send_to(pid, net_channel::reliable, encode(m));
+  } else if (m.dest != local_peer_) {
+    if (local_peer_ == kHostPeer && find_peer(m.dest))
+      send_to(m.dest, net_channel::reliable, encode(m)); // relay
+    else
+      ++dropped_messages_;
+    return;
+  }
+  if (rpc_handler_)
+    rpc_handler_(*o->obj, m.name, m.args, m.sender);
 }
 
 // ── Content hash ───────────────────────────────────────────────────────────

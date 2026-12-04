@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <fstream>
 #include <future>
 #include <map>
@@ -163,6 +164,10 @@ struct script_runtime::impl
     std::vector<param_desc> params;
     /// Where instances exist (spec/39_networking section 12.1).
     script_role role = script_role::any;
+    /// Declared NetVars (section 12.3); kind "object" holds a net ref.
+    std::vector<param_desc> netvars;
+    /// `@genie.rpc` methods (section 12.4).
+    std::set<std::string> rpcs;
   };
 
   struct module_rec {
@@ -212,6 +217,15 @@ struct script_runtime::impl
     std::string name;
     dynamic_ptr params;
     int32_t slot = -1; ///< -1: every slot (send); otherwise one slot (call)
+    bool rpc = false; ///< a remote call: only `@genie.rpc` methods run
+    int32_t sender = 0; ///< remote call: the calling peer
+  };
+
+  /// One NetVar of an object (spec/39_networking section 12.3).
+  struct netvar_desc {
+    std::string kind;
+    script_role role = script_role::any;
+    int32_t slot = 0;
   };
 
   struct pending_request {
@@ -256,6 +270,15 @@ struct script_runtime::impl
   std::uint32_t current_instance = 0; ///< key of the running script
   int pointer_listeners = 0; ///< instances with pointer callbacks
   int32_t rpc_sender = 0; ///< peer of the remote call running, or 0
+  /// NetVars by object id, rebuilt by reconcile().
+  std::unordered_map<std::uint32_t, std::map<std::string, netvar_desc>> netvars;
+  /// Slots whose NetVar names clash with an earlier slot's, and why.
+  std::map<inst_key, std::string> netvar_conflicts;
+  /// NetVar values scripts last saw (on_net_changed).
+  std::unordered_map<std::uint32_t, std::map<std::string, field>> net_seen;
+  /// The network manager the hooks are installed on.
+  std::weak_ptr<network_manager> hooked_net;
+  py_Type netvars_type = 0;
 
   impl(script_services s, script_limits l) : svc(std::move(s)), limits(l) {}
 
@@ -278,6 +301,16 @@ struct script_runtime::impl
       return dynamic_ptr{nullptr};
     return dynamic_ptr{it->second.obj.lock()};
   }
+
+  /// One ScriptComponent slot found in the scene tree (reconcile).
+  struct desired_slot {
+    inst_key key;
+    key_t scene;
+    std::uint32_t object_id;
+    std::string object_name;
+    int32_t slot;
+    dynamic_ptr slot_data;
+  };
 
   // ── network roles (spec/39_networking section 12) ────────────────────────
 
@@ -315,6 +348,430 @@ struct script_runtime::impl
     auto o = it == objects.end() ? nullptr : it->second.obj.lock();
     auto* obj = dynamic_cast<object*>(o.get());
     return obj == nullptr || nm->is_owner(*obj);
+  }
+
+  /// role_allows() for an object that may not be indexed yet.
+  bool role_allows_on(const class_rec& cls, const object& obj) {
+    if (cls.role == script_role::any)
+      return true;
+    auto nm = net();
+    if (!nm || !nm->active())
+      return true;
+    return cls.role == script_role::server ? nm->is_host() : nm->is_owner(obj);
+  }
+
+  /// Install the NetVar-role and remote-call hooks on the session's network
+  /// manager (again when it was replaced).
+  void hook_net() {
+    auto nm = net();
+    if (!nm || nm == hooked_net.lock())
+      return;
+    hooked_net = nm;
+    std::weak_ptr<impl> weak = weak_from_this();
+    nm->set_netvar_role([weak](const object& obj, key_t name) -> std::uint8_t {
+      auto self = weak.lock();
+      return self ? self->netvar_role_of(obj, name) : 0;
+    });
+    nm->set_rpc_handler([weak](object& target, const std::string& name, dynamic_ptr args, std::uint8_t sender) {
+      if (auto self = weak.lock())
+        self->queue_rpc(target, name, std::move(args), sender);
+    });
+  }
+
+  std::uint8_t netvar_role_of(const object& obj, key_t name) {
+    std::lock_guard lock(mutex);
+    auto it = netvars.find(obj.id().id);
+    if (it == netvars.end())
+      return 0;
+    auto jt = it->second.find(key_name(name));
+    return jt == it->second.end() ? 0 : static_cast<std::uint8_t>(jt->second.role);
+  }
+
+  // ── NetVar storage (spec/39_networking section 12.3) ──────────────────────
+
+  static key_t net_key(const std::string& name) {
+    key_t k{name};
+    register_key_name(k.id, name);
+    return k;
+  }
+
+  /// The object's NetVar map (ScriptComponent `"net"`), created on demand.
+  static dynamic* net_map_of(object& obj, bool create) {
+    component* sc = obj.find_component(key_t{"ScriptComponent"});
+    if (sc == nullptr)
+      return nullptr;
+    auto* f = sc->findField<dynamic_ptr>("net"_key);
+    if (f && *f)
+      return f->get();
+    if (!create)
+      return nullptr;
+    dynamic_ptr map{key_t{0U}, {}};
+    (*sc)["net"_key] = map;
+    return map.get();
+  }
+
+  /// A networked object as a net reference ([origin, serial]); offline,
+  /// [0, local id]. False when @p obj is not networked.
+  bool object_net_ref(const object& obj, std::vector<std::int32_t>& out) {
+    auto nm = net();
+    if (nm && nm->active()) {
+      const net_id id = nm->id_of(obj);
+      if (!id.valid())
+        return false;
+      out = {static_cast<std::int32_t>(id.origin), static_cast<std::int32_t>(id.serial)};
+      return true;
+    }
+    if (const_cast<object&>(obj).find_component(key_t{"NetworkComponent"}) == nullptr)
+      return false;
+    out = {0, static_cast<std::int32_t>(obj.id().id)};
+    return true;
+  }
+
+  /// The live object a net reference names, or null.
+  dynamic_ptr resolve_net_ref(const std::vector<std::int32_t>& ref) {
+    if (ref.size() != 2)
+      return dynamic_ptr{nullptr};
+    std::uint32_t local = 0;
+    auto nm = net();
+    if (nm && nm->active()) {
+      object* obj = nm->object_of(net_id{static_cast<std::uint32_t>(ref[0]), static_cast<std::uint32_t>(ref[1])});
+      local = obj ? obj->id().id : 0;
+    } else if (ref[0] == 0) {
+      local = static_cast<std::uint32_t>(ref[1]);
+    }
+    return local == 0 ? dynamic_ptr{nullptr} : find_object(local);
+  }
+
+  /// Push a stored NetVar value as Python.
+  void push_netvar(const field& value, const std::string& kind, py_OutRef out) {
+    if (kind == "object") {
+      dynamic_ptr target = value.is<std::vector<std::int32_t>>()
+          ? resolve_net_ref(value.as<std::vector<std::int32_t>>())
+          : dynamic_ptr{nullptr};
+      auto* obj = dynamic_cast<object*>(target.get());
+      if (obj != nullptr)
+        script_bridge::push_object_ref(out, obj->id().id);
+      else
+        py_newnone(out);
+      return;
+    }
+    script_bridge::to_python(value, out);
+  }
+
+  /// A Python value as a NetVar of @p kind; false with a TypeError.
+  bool netvar_from_python(py_Ref value, const std::string& kind, const std::string& name, field& out) {
+    const auto bad = [&]() {
+      return TypeError("NetVar '%s' holds a %s", name.c_str(), kind.c_str());
+    };
+    if (kind == "bool") {
+      if (!py_isbool(value))
+        return bad();
+      out = field{py_tobool(value)};
+    } else if (kind == "int") {
+      if (!py_isint(value) || py_isbool(value))
+        return bad();
+      out = field{static_cast<std::int32_t>(py_toint(value))};
+    } else if (kind == "float") {
+      if (py_isbool(value) || !(py_isint(value) || py_isfloat(value)))
+        return bad();
+      out = field{static_cast<float>(py_isint(value) ? static_cast<double>(py_toint(value)) : py_tofloat(value))};
+    } else if (kind == "str") {
+      if (!py_isstr(value))
+        return bad();
+      out = field{std::string{py_tostr(value)}};
+    } else if (kind == "vec2") {
+      if (!py_istype(value, tp_vec2))
+        return bad();
+      c11_vec2 v = py_tovec2(value);
+      out = field{std::vector<float>{v.data[0], v.data[1]}};
+    } else if (kind == "vec3") {
+      if (!py_istype(value, tp_vec3))
+        return bad();
+      c11_vec3 v = py_tovec3(value);
+      out = field{std::vector<float>{v.data[0], v.data[1], v.data[2]}};
+    } else if (kind == "object") {
+      if (py_isnone(value)) {
+        out = field{std::vector<std::int32_t>{}};
+        return true;
+      }
+      dynamic_ptr target = script_bridge::is_ref(value) ? script_bridge::ref_target(value) : dynamic_ptr{nullptr};
+      auto* obj = dynamic_cast<object*>(target.get());
+      if (obj == nullptr)
+        return bad();
+      std::vector<std::int32_t> ref;
+      if (!object_net_ref(*obj, ref))
+        return ValueError("NetVar '%s': the object is not networked", name.c_str());
+      out = field{std::move(ref)};
+    } else {
+      return bad();
+    }
+    return true;
+  }
+
+  static bool same_value(const field& a, const field& b) {
+    if (a.index() != b.index())
+      return false;
+    if (a.is<bool>())
+      return a.as<bool>() == b.as<bool>();
+    if (a.is<std::int32_t>())
+      return a.as<std::int32_t>() == b.as<std::int32_t>();
+    if (a.is<float>())
+      return std::memcmp(&a.as<float>(), &b.as<float>(), sizeof(float)) == 0;
+    if (a.is<std::string>())
+      return a.as<std::string>() == b.as<std::string>();
+    if (a.is<std::vector<float>>())
+      return a.as<std::vector<float>>() == b.as<std::vector<float>>();
+    if (a.is<std::vector<std::int32_t>>())
+      return a.as<std::vector<std::int32_t>>() == b.as<std::vector<std::int32_t>>();
+    return a.is<std::monostate>();
+  }
+
+  /// Rebuild the NetVar table from @p desired and add missing entries with
+  /// their declared defaults (a joiner keeps the values it received).
+  void collect_netvars(const std::vector<desired_slot>& desired) {
+    netvars.clear();
+    netvar_conflicts.clear();
+    for (const desired_slot& d : desired) {
+      const std::string script = d.slot_data->get_as<std::string>("script"_key);
+      if (script.empty())
+        continue;
+      std::string err;
+      bool pending = false;
+      auto mod = module_for(script, &err, &pending);
+      if (!mod || !mod->ok)
+        continue;
+      auto cls = class_for(*mod, d.slot_data->get_as<std::string>("class_name"_key), &err);
+      if (!cls || cls->netvars.empty())
+        continue;
+      auto& vars = netvars[d.object_id];
+      auto o = find_object(d.object_id);
+      auto* obj = dynamic_cast<object*>(o.get());
+      dynamic* map = obj ? net_map_of(*obj, true) : nullptr;
+      for (const param_desc& nv : cls->netvars) {
+        auto it = vars.find(nv.name);
+        if (it != vars.end()) {
+          netvar_conflicts[d.key] =
+              "NetVar '" + nv.name + "' is also declared by slot " + std::to_string(it->second.slot);
+          continue;
+        }
+        vars[nv.name] = netvar_desc{nv.kind, cls->role, d.slot};
+        const key_t k = net_key(nv.name);
+        if (map && map->findField(k) == nullptr)
+          (*map)[k] = nv.default_value;
+      }
+    }
+  }
+
+  /// on_net_changed(name, old, new) for NetVars changed by anything but this
+  /// app's scripts (a remote value, RMI).
+  void detect_net_changes() {
+    for (auto it = net_seen.begin(); it != net_seen.end();)
+      it = netvars.count(it->first) ? std::next(it) : net_seen.erase(it);
+    for (auto& [oid, vars] : netvars) {
+      auto o = find_object(oid);
+      auto* obj = dynamic_cast<object*>(o.get());
+      dynamic* map = obj ? net_map_of(*obj, false) : nullptr;
+      if (!map)
+        continue;
+      auto& seen = net_seen[oid];
+      for (auto& [name, desc] : vars) {
+        const field* cur = map->findField(net_key(name));
+        if (!cur)
+          continue;
+        auto st = seen.find(name);
+        if (st == seen.end()) {
+          seen.emplace(name, *cur);
+          continue;
+        }
+        if (same_value(st->second, *cur))
+          continue;
+        const field old = st->second;
+        const field now = *cur;
+        st->second = now;
+        auto bo = by_object.find(oid);
+        if (bo == by_object.end())
+          continue;
+        auto targets = bo->second;
+        const std::string kind = desc.kind;
+        const std::string var = name;
+        for (auto& inst : targets) {
+          if (inst->state != inst_state::ok || !inst->cls || !inst->cls->callbacks.count("on_net_changed"))
+            continue;
+          invoke(*inst, "on_net_changed", [&] {
+            py_newstr(py_pushtmp(), var.c_str());
+            push_netvar(old, kind, py_pushtmp());
+            push_netvar(now, kind, py_pushtmp());
+            return 3;
+          });
+        }
+      }
+    }
+  }
+
+  // ── Remote calls (spec/39_networking section 12.4) ───────────────────────
+
+  /// Check remote-call arguments and turn object refs into net refs; false
+  /// with a Python exception.
+  bool to_rpc_args(const dynamic* params, dynamic_ptr& out) {
+    out = dynamic_ptr{key_t{0U}, {}};
+    if (params == nullptr)
+      return true;
+    std::string bad;
+    params->forEach([&](key_t k, const field& f) {
+      if (!bad.empty() || k.id == dynamic::CLASS || k.id == dynamic::NAMESPACE || k.id == dynamic::PARENT)
+        return;
+      const bool plain = f.is<std::monostate>() || f.is<bool>() || f.is<std::int32_t>() || f.is<float>() ||
+          f.is<std::string>() ||
+          (f.is<std::vector<float>>() && (f.as<std::vector<float>>().size() == 2 || f.as<std::vector<float>>().size() == 3));
+      if (plain) {
+        (*out)[k] = f;
+        return;
+      }
+      if (f.is<dynamic_ptr>()) {
+        if (auto* obj = dynamic_cast<object*>(f.as<dynamic_ptr>().get())) {
+          std::vector<std::int32_t> ref;
+          if (!object_net_ref(*obj, ref)) {
+            bad = "argument '" + key_name(k) + "' is an object that is not networked";
+            return;
+          }
+          dynamic_ptr marker{key_t{0U}, {}};
+          (*marker)["__net_ref__"_rkey] = ref;
+          (*out)[k] = marker;
+          return;
+        }
+      }
+      bad = "argument '" + key_name(k) +
+          "' of a remote call must be bool, int, float, str, vec2, vec3, None or a networked object";
+    });
+    if (!bad.empty())
+      return TypeError("%s", bad.c_str());
+    return true;
+  }
+
+  /// Turn net refs of received arguments back into objects (None when gone).
+  void from_rpc_args(dynamic& args) {
+    std::vector<key_t> refs;
+    args.forEach([&](key_t k, const field& f) {
+      if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>() && f.as<dynamic_ptr>()->findField("__net_ref__"_key))
+        refs.push_back(k);
+    });
+    for (key_t k : refs) {
+      const auto ref = args[k].as<dynamic_ptr>()->get_as<std::vector<std::int32_t>>("__net_ref__"_key, {});
+      dynamic_ptr target = resolve_net_ref(ref);
+      if (target)
+        args[k] = target;
+      else
+        args[k] = field{};
+    }
+  }
+
+  /// Peers a `genie.send` of @p name on @p obj must reach: the host or the
+  /// owner, for `@rpc` methods of classes with no instance here.
+  std::set<std::uint8_t> rpc_destinations(object& obj, const std::string& name, network_manager& nm) {
+    std::set<std::uint8_t> out;
+    auto* sc = dynamic_cast<script_component*>(obj.find_component(key_t{"ScriptComponent"}));
+    if (sc == nullptr)
+      return out;
+    for (int32_t i = 0; i < sc->slot_count(); ++i) {
+      dynamic_ptr slot = sc->slot(i);
+      if (!slot)
+        continue;
+      const std::string script = slot->get_as<std::string>("script"_key);
+      if (script.empty())
+        continue;
+      std::string err;
+      bool pending = false;
+      auto mod = module_for(script, &err, &pending);
+      if (!mod || !mod->ok)
+        continue;
+      auto cls = class_for(*mod, slot->get_as<std::string>("class_name"_key), &err);
+      if (!cls || !cls->rpcs.count(name) || role_allows_on(*cls, obj))
+        continue;
+      out.insert(cls->role == script_role::server ? std::uint8_t{1} : nm.owner_peer(obj));
+    }
+    return out;
+  }
+
+  void queue_rpc(object& target, const std::string& name, dynamic_ptr args, std::uint8_t sender) {
+    std::lock_guard lock(mutex);
+    if (args)
+      from_rpc_args(*args);
+    if (messages.size() >= 4096) {
+      log_warning(kLogComponent, "remote call '" + name + "' dropped: too many queued messages");
+      return;
+    }
+    pending_message m{target.id().id, name, std::move(args)};
+    m.rpc = true;
+    m.sender = sender;
+    messages.push_back(std::move(m));
+  }
+
+  /// The NetVar proxy type's userdata.
+  struct netvars_ud {
+    std::uint32_t object_id = 0;
+  };
+
+  bool push_net_proxy(py_OutRef out, std::uint32_t object_id) override {
+    if (netvars_type == 0)
+      return false;
+    auto* ud = static_cast<netvars_ud*>(py_newobject(out, netvars_type, 0, sizeof(netvars_ud)));
+    ud->object_id = object_id;
+    return true;
+  }
+
+  /// The NetVar @p name of the proxy's object, or raise AttributeError.
+  const netvar_desc* netvar_of(std::uint32_t object_id, const std::string& name) {
+    auto it = netvars.find(object_id);
+    if (it == netvars.end())
+      return nullptr;
+    auto jt = it->second.find(name);
+    return jt == it->second.end() ? nullptr : &jt->second;
+  }
+
+  bool netvar_get(std::uint32_t object_id, const std::string& name) {
+    const netvar_desc* d = netvar_of(object_id, name);
+    if (d == nullptr)
+      return py_exception(tp_AttributeError, "the object has no NetVar '%s'", name.c_str());
+    auto o = find_object(object_id);
+    auto* obj = dynamic_cast<object*>(o.get());
+    dynamic* map = obj ? net_map_of(*obj, false) : nullptr;
+    const field* f = map ? map->findField(net_key(name)) : nullptr;
+    if (f == nullptr) {
+      py_newnone(py_retval());
+      return true;
+    }
+    push_netvar(*f, d->kind, py_retval());
+    return true;
+  }
+
+  bool netvar_set(std::uint32_t object_id, const std::string& name, py_Ref value) {
+    const netvar_desc* d = netvar_of(object_id, name);
+    if (d == nullptr)
+      return py_exception(tp_AttributeError, "the object has no NetVar '%s'", name.c_str());
+    auto o = find_object(object_id);
+    auto* obj = dynamic_cast<object*>(o.get());
+    if (obj == nullptr)
+      return RuntimeError("DeadRefError: the object no longer exists");
+    auto nm = net();
+    if (nm && nm->active()) {
+      const bool allowed = d->role == script_role::server ? nm->is_host()
+          : d->role == script_role::owner                 ? nm->is_owner(*obj)
+                                                          : nm->is_authority(*obj);
+      if (!allowed)
+        return py_exception(tp_PermissionError, "NetVar '%s' can only be written by %s", name.c_str(),
+            d->role == script_role::server ? "the network host"
+                : d->role == script_role::owner ? "the object's owner"
+                                                : "the object's authority");
+    }
+    field converted;
+    if (!netvar_from_python(value, d->kind, name, converted))
+      return false;
+    dynamic* map = net_map_of(*obj, true);
+    if (map == nullptr)
+      return RuntimeError("the object has no ScriptComponent");
+    net_seen[object_id][name] = converted; // a local write: no on_net_changed
+    (*map)[net_key(name)] = std::move(converted);
+    return true;
   }
 
   // ── setup / teardown ─────────────────────────────────────────────────────
@@ -637,6 +1094,34 @@ struct script_runtime::impl
     } else {
       e.take_error();
     }
+    py_Ref netvar_fn = py_getdict(api, py_name("_netvar_schema"));
+    if (py_call(netvar_fn, 1, cls_tmp)) {
+      py_Ref list3 = py_pushtmp();
+      py_assign(list3, py_retval());
+      for (int i = 0; i < py_list_len(list3); ++i) {
+        py_Ref t = py_list_getitem(list3, i);
+        param_desc d;
+        d.name = py_tostr(py_tuple_getitem(t, 0));
+        d.kind = py_tostr(py_tuple_getitem(t, 1));
+        if (d.kind == "object")
+          d.default_value = field{std::vector<std::int32_t>{}};
+        else
+          script_bridge::from_python(py_tuple_getitem(t, 2), d.default_value);
+        rec->netvars.push_back(std::move(d));
+      }
+    } else {
+      *error = e.take_error().error;
+      return nullptr;
+    }
+    py_Ref rpc_fn = py_getdict(api, py_name("_rpc_names"));
+    if (py_call(rpc_fn, 1, cls_tmp)) {
+      py_Ref list4 = py_pushtmp();
+      py_assign(list4, py_retval());
+      for (int i = 0; i < py_list_len(list4); ++i)
+        rec->rpcs.insert(py_tostr(py_list_getitem(list4, i)));
+    } else {
+      e.take_error();
+    }
     mod.classes[class_name] = rec;
     return rec;
   }
@@ -736,15 +1221,6 @@ struct script_runtime::impl
 
   // ── reconcile instances with the scene tree (DESIGN 8.1) ──────────────────
 
-  struct desired_slot {
-    inst_key key;
-    key_t scene;
-    std::uint32_t object_id;
-    std::string object_name;
-    int32_t slot;
-    dynamic_ptr slot_data;
-  };
-
   void walk_object(
       const dynamic_ptr& o,
       key_t scene_name,
@@ -811,6 +1287,7 @@ struct script_runtime::impl
       return;
     if (!ensure_vm())
       return;
+    collect_netvars(desired);
     for (auto& [k, inst] : instances)
       inst->seen = false;
     for (desired_slot& d : desired) {
@@ -936,6 +1413,12 @@ struct script_runtime::impl
       by_key.erase(inst->key);
       return; // not this app's role: retried every reconcile
     }
+    if (auto conflict = netvar_conflicts.find(d.key); conflict != netvar_conflicts.end()) {
+      inst->state = inst_state::compile_error;
+      inst->error = conflict->second;
+      log_error(kLogComponent, "script '" + script + "': " + inst->error);
+      return;
+    }
 
     {
       script_vm::entry e(*vm);
@@ -1055,9 +1538,11 @@ struct script_runtime::impl
     budget_warned = false;
     if (vm)
       vm->begin_frame();
+    hook_net();
     reconcile();
     if (!vm)
       return;
+    detect_net_changes();
     // Pointer events the Viewport queued last frame (DESIGN 8.6).
     if (svc.events)
       svc.events->dispatch(
@@ -1120,6 +1605,16 @@ struct script_runtime::impl
           if (inst->state != inst_state::ok ||
               (m.slot >= 0 && inst->slot != m.slot))
             continue;
+          if (m.rpc) {
+            // Remote and broadcast calls run only `@genie.rpc` methods.
+            if (inst->cls && inst->cls->rpcs.count(m.name)) {
+              const int32_t prev = rpc_sender;
+              rpc_sender = m.sender;
+              invoke_with_kwargs(*inst, m.name, m.params.get());
+              rpc_sender = prev;
+            }
+            continue;
+          }
           bool direct = inst->cls && call_has_method(*inst, m.name);
           if (direct) {
             invoke_with_kwargs(*inst, m.name, m.params.get());
@@ -1776,6 +2271,23 @@ struct script_runtime::impl
         return false;
       if (rt->messages.size() >= 4096)
         return RuntimeError("too many queued messages this frame");
+      // `@genie.rpc` methods of classes with no instance here are forwarded
+      // to the host or owner (spec/39_networking section 12.4).
+      if (auto nm = rt->net(); nm && nm->active()) {
+        const std::string name = py_tostr(py_arg(1));
+        const std::set<std::uint8_t> dests = rt->rpc_destinations(*o, name, *nm);
+        if (!dests.empty()) {
+          dynamic_ptr args;
+          if (!rt->to_rpc_args(params.is<dynamic_ptr>() ? params.as<dynamic_ptr>().get() : nullptr, args))
+            return false;
+          try {
+            for (std::uint8_t dest : dests)
+              nm->send_rpc(*o, name, args, dest);
+          } catch (const std::exception& ex) {
+            return RuntimeError("%s", ex.what());
+          }
+        }
+      }
       rt->messages.push_back(
           {o->id().id,
            py_tostr(py_arg(1)),
@@ -1959,6 +2471,71 @@ struct script_runtime::impl
       return true;
     });
     // ── Multiplayer (spec/39_networking section 12) ─────────────────────────
+    netvars_type = py_newtype("NetVars", tp_object, m, nullptr);
+    py_tpsetfinal(netvars_type);
+    py_bindmagic(netvars_type, py_name("__getattr__"), [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(2);
+      auto* ud = static_cast<netvars_ud*>(py_touserdata(py_arg(0)));
+      const std::string name{py_tosv(py_arg(1)).data, static_cast<std::size_t>(py_tosv(py_arg(1)).size)};
+      return current()->netvar_get(ud->object_id, name);
+    });
+    py_tphookattributes(
+        netvars_type, nullptr,
+        [](py_Ref self, py_Name pname, py_Ref value) -> bool {
+          auto* ud = static_cast<netvars_ud*>(py_touserdata(self));
+          if (!current()->netvar_set(ud->object_id, py_name2str(pname), value))
+            return false;
+          py_newnone(py_retval());
+          return true;
+        },
+        nullptr, nullptr);
+    py_bindfunc(m, "net_proxy", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      dynamic_ptr t = script_bridge::ref_target(py_arg(0));
+      auto* o = dynamic_cast<object*>(t.get());
+      if (o == nullptr)
+        return TypeError("net: expected a live object");
+      current()->push_net_proxy(py_retval(), o->id().id);
+      return true;
+    });
+    py_bindfunc(m, "mp_broadcast", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(3);
+      PY_CHECK_ARG_TYPE(1, tp_str);
+      impl* rt = current();
+      dynamic_ptr t = script_bridge::ref_target(py_arg(0));
+      auto* o = dynamic_cast<object*>(t.get());
+      if (o == nullptr)
+        return TypeError("broadcast() target must be a live object");
+      const std::string name = py_tostr(py_arg(1));
+      if (name.empty() || name[0] == '_')
+        return ValueError("broadcast(): '%s' is not a public method name", name.c_str());
+      field params;
+      if (!script_bridge::from_python(py_arg(2), params))
+        return false;
+      const dynamic* raw = params.is<dynamic_ptr>() ? params.as<dynamic_ptr>().get() : nullptr;
+      auto nm = rt->net();
+      if (nm && nm->active()) {
+        if (!nm->is_host() && !nm->is_authority(*o))
+          return py_exception(tp_PermissionError,
+              "broadcast(): only the network host or the object's authority may broadcast");
+        dynamic_ptr args;
+        if (!rt->to_rpc_args(raw, args))
+          return false;
+        try {
+          nm->send_rpc(*o, name, args, 0);
+        } catch (const std::exception& ex) {
+          return RuntimeError("%s", ex.what());
+        }
+      }
+      if (rt->messages.size() >= 4096)
+        return RuntimeError("too many queued messages this frame");
+      pending_message msg{o->id().id, name, params.is<dynamic_ptr>() ? params.as<dynamic_ptr>() : dynamic_ptr{nullptr}};
+      msg.rpc = true;
+      msg.sender = rt->net_local_peer();
+      rt->messages.push_back(std::move(msg));
+      py_newnone(py_retval());
+      return true;
+    });
     py_bindfunc(m, "net_role", [](int argc, py_StackRef argv) -> bool {
       PY_CHECK_ARGC(2);
       impl* rt = current();
@@ -2617,10 +3194,17 @@ dynamic_ptr script_runtime::script_state(
     int32_t slot) {
   std::lock_guard lock(impl_->mutex);
   for (auto& [k, inst] : impl_->instances) {
-    if (inst->object_id == object_id && inst->slot == slot)
-      return inst->snapshot
-          ? dynamic_ptr{std::make_shared<dynamic>(inst->snapshot->clone())}
-          : dynamic_ptr{nullptr};
+    if (inst->object_id == object_id && inst->slot == slot) {
+      if (!inst->snapshot)
+        return dynamic_ptr{nullptr};
+      dynamic_ptr out{std::make_shared<dynamic>(inst->snapshot->clone())};
+      // The object's NetVars (spec/39_networking section 12.3).
+      auto o = impl_->find_object(object_id);
+      auto* obj = dynamic_cast<object*>(o.get());
+      if (dynamic* map = obj ? impl::net_map_of(*obj, false) : nullptr)
+        (*out)["net"_rkey] = dynamic_ptr{std::make_shared<dynamic>(map->clone())};
+      return out;
+    }
   }
   return dynamic_ptr{nullptr};
 }

@@ -49,7 +49,7 @@ struct tracked_field {
   replicated_field_ref ref; ///< ref.component: component entry key, 0 = object, kNetVarComponent = NetVar
   std::vector<std::byte> last; ///< encoding of the latest known value
   uint32_t change_seq = 0;     ///< authority-space sequence of `last`
-  uint8_t authority = 0;       ///< peer allowed to change it (per NetVar), refreshed by the manager
+  uint8_t role = 0;            ///< NetVar: 0 the object's authority, 1 the host, 2 the owner (refreshed by the manager)
   bool warned = false;         ///< local non-authority write already reported
 };
 
