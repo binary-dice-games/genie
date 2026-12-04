@@ -687,7 +687,34 @@ docs/networking.md          user guide + wire format
 
 - **Compare cost** on scenes with thousands of networked objects; mitigated
   later by revision counters (section 9.1) and relevance filtering (not
-  sending far-away objects), which is not in v1.
+  sending far-away objects), which is not in v1. Measured (below): `send()`
+  stays under 1 ms per tick to about 100 moving objects, but reaches
+  ~7 ms at 2000 (about a fifth of a core at 30 ticks/s).
+- **Bandwidth cap:** a peer gets at most `net.max_packets_per_tick` x
+  1200 bytes per tick (about 140 KB/s at the defaults). From roughly 300
+  objects moving every tick, updates are rationed (latest value wins,
+  oldest pending first), so each object is updated less often and
+  convergence after the last move grows (891 ms at 2000 objects with
+  10 % loss). Raise `net.max_packets_per_tick` on a LAN, or move fewer
+  objects every tick.
+
+### 16.1 Measurements
+
+`src/net/tests/net_bench.cpp` (`GENIE_NET_BENCH_OBJECTS=100,500,2000
+build/src/net/tests/genie_net_bench`): one host and one joiner on the
+loopback hub, every object moving every net tick for 90 ticks; then 90
+more ticks with 10 % loss and 30 ms latency, and the simulated time from
+the last move until the joiner holds every final position. Release build,
+4-core Linux container, default `net.*` settings:
+
+| Objects | `send()` median ms | `send()` p95 ms | Host -> joiner bytes/s | Converge @10 % loss ms |
+|---:|---:|---:|---:|---:|
+| 100 | 0.344 | 0.384 | 82 869 | 33 |
+| 500 | 2.043 | 3.641 | 139 020 | 231 |
+| 2000 | 7.239 | 10.263 | 137 838 | 891 |
+
+ctest runs the same binary with 20 objects as a smoke run (no timing
+assertions).
 - **Spawn-heavy gameplay** (bullets): each spawn is a reliable message. Fast
   projectiles should be local, non-networked objects created by a
   `broadcast` RPC, with hits decided by the host.

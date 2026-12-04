@@ -100,6 +100,14 @@ A remote object's physics body is kinematic, driven by the received pose.
 | `net.max_packets_per_tick` | `4` | Unreliable packets per peer per tick. |
 | `net.max_peers` | `16` | Players per session, host included. |
 
+## Measuring
+
+`network_manager.stats` reports per-peer RTT, loss, bytes and pending
+fields at runtime. `genie_net_bench` (`GENIE_NET_BENCH_OBJECTS=100,500,2000`)
+measures the host's `send()` cost, bandwidth and convergence under loss;
+results are in the design's section 16.1. A peer's bandwidth is capped at
+`net.max_packets_per_tick` x 1200 bytes per tick.
+
 ## Limits (v1)
 
 - No encryption or authentication: play on a LAN or with trusted peers.

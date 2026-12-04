@@ -21,3 +21,7 @@ endif()
 target_sources(genie_net_tests PRIVATE test_net_demo.cpp)
 target_compile_definitions(genie_net_tests PRIVATE
   GENIE_DEMO_MULTIPLAYER_SCRIPT="${CMAKE_SOURCE_DIR}/projects/demo/assets/scripts/demos/multiplayer.py")
+
+# Replication cost benchmark (PLAN step 13). ctest runs it as a smoke run
+# (GENIE_NET_BENCH_OBJECTS unset: 20 objects); set it for real numbers.
+genie_add_test(genie_net_bench net_bench.cpp)

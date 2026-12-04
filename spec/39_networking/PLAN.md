@@ -253,6 +253,10 @@ convergence time under 10 % loss; results recorded in DESIGN 16.
 **Tests:** the benchmark runs in CI as a smoke run (small count) without
 timing assertions.
 
+**Status: done.** `src/net/tests/net_bench.cpp` (`genie_net_bench`);
+results in DESIGN 16.1. The repository has no CI workflow: ctest runs the
+smoke run (20 objects) with the other tests.
+
 ## Completion Criteria
 
 - All step tests pass on Linux; native Windows and MSYS2 build with
@@ -264,3 +268,12 @@ timing assertions.
 - Offline play of the same project is unchanged.
 - `docs/networking.md`, `docs/scripting.md`, README and `spec/INDEX.md` are
   current; DESIGN.md records any deviations.
+
+**Status (Linux):** step tests pass; two and three `genie` apps join the
+demo on localhost in client-server and P2P mode and show every player's
+avatar, a late joiner included; offline play is unchanged; docs and INDEX
+are current. The door opening (on every app and for late joiners) is
+covered by the loopback test that runs the demo's script; walking needs
+keyboard input, so smooth motion between real apps was not watched.
+Native Windows, MSYS2 and the wasm build were not built in this
+environment and remain to be verified.
