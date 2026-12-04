@@ -607,7 +607,8 @@ size, and:
 - **Tiles**: every tile, filtered by group, for exact painting.
 
 Thumbnails are the atlas toolchain's per-image thumbnails, shown as
-untinted Button icons. Without a tilemap selection the panel shows a hint.
+untinted Button icons filling the button. A **Tile size** slider (24-128 px,
+default 64) resizes the buttons in place. Without a tilemap selection the panel shows a hint.
 
 ### 6.3 No tileset editor
 

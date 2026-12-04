@@ -175,6 +175,28 @@ TEST_F(TilePaletteWindowTest, ExactModeListsTilesFilteredByGroup) {
   EXPECT_EQ(brush.id, 3);
 }
 
+TEST_F(TilePaletteWindowTest, TileSizeSliderResizesPreviews) {
+  instantiate_window();
+  select(map_id_);
+  auto button = widget("vbox.body.tiles.t3");
+  ASSERT_TRUE(button);
+  EXPECT_EQ(button->get_as<int32_t>("width"_key, 0), 64);
+  EXPECT_FLOAT_EQ(button->get_as<float>("icon_size"_key, 0.0f), 56.0f);
+
+  dynamic p;
+  p["value"_key] = int32_t{96};
+  fire("vbox.body.preview_size", "changed"_key, p);
+  for (const char* path : {"vbox.body.terrains.g2", "vbox.body.stamps.g4", "vbox.body.tiles.t3"}) {
+    EXPECT_EQ(widget(path)->get_as<int32_t>("height"_key, 0), 96) << path;
+    EXPECT_FLOAT_EQ(widget(path)->get_as<float>("icon_size"_key, 0.0f), 88.0f) << path;
+  }
+  EXPECT_EQ(widget("vbox.body.tiles.t3").get(), button.get()) << "resized in place";
+
+  select(plain_id_);
+  select(map_id_);
+  EXPECT_EQ(widget("vbox.body.tiles.t3")->get_as<int32_t>("width"_key, 0), 96) << "kept across rebuilds";
+}
+
 TEST_F(TilePaletteWindowTest, ToolButtonsAndSize) {
   instantiate_window();
   select(map_id_);

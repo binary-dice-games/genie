@@ -29,7 +29,8 @@ class tileset_asset;
 
 /**
  * @brief The Tiles panel. Shows, for the selected object's tilemap, its
- *        tileset path, the five tile tools and the brush size, then one
+ *        tileset path, the five tile tools, the brush size and a preview
+ *        size slider, then one
  *        button per terrain group, per stamp group (with a variant combo)
  *        and, filtered by group, per tile. Clicking sets
  *        `editor_manager`'s tile tool/brush. Rebuilds on selection and scene
@@ -58,6 +59,7 @@ class tile_palette_window : public wish::form {
 
   bison::key_t window_id_{};
   bison::key_t size_id_{};
+  bison::key_t preview_size_id_{};
   bison::key_t filter_id_{};
   bison::key_t variant_id_{};
   std::unordered_map<bison::key_t, tile_tool, bison::key_t, bison::key_t> tool_buttons_;
@@ -77,6 +79,7 @@ class tile_palette_window : public wish::form {
   std::string tileset_path_;
   int32_t tileset_revision_ = -1;
   int32_t filter_group_ = 0;
+  int32_t preview_size_ = 64;  ///< Brush button edge in pixels (the "Tile size" slider).
   std::array<size_t, 3> counts_{0, 0, 0};
   subscription_id select_sub_{0};
   subscription_id scene_sub_{0};

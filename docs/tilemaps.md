@@ -105,7 +105,8 @@ and tall tiles.
 
 With the tilemap selected, the Tiles panel (Window > Tiles, or the "tiles"
 toolbar toggle) shows its terrains, stamps and tiles; click one to choose
-the brush.
+the brush. The **Tile size** slider sets the size of the previews (64 px by
+default).
 
 | Tool | Key | Effect |
 |---|---|---|

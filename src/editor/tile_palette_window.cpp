@@ -32,7 +32,12 @@ key_t wish_id_of(const Element& element) {
   return element->template as<key_t>("__wish_id"_key);
 }
 
-constexpr int32_t kThumb = 40;
+/// @brief Size a brush button and the thumbnail filling it.
+void size_preview(wish::ui_element& button, int32_t size) {
+  button["width"_key] = size;
+  button["height"_key] = size;
+  button["icon_size"_key] = static_cast<float>(size - 8);
+}
 
 // Unpositioned, so it docks: EditorShell's DockLayout places it.
 constexpr const char* kLayout = R"JSON({
@@ -49,14 +54,15 @@ constexpr const char* kLayout = R"JSON({
           "pick": { "type": "Button", "label": "", "tooltip": "Picker (I, or Alt-click)", "order": 4 }
         } },
         "size": { "type": "SliderInt", "label": "Brush size", "value": 1, "min": 1, "max": 9, "order": 2 },
-        "terrains_label": { "type": "Label", "text": "Terrains", "order": 3 },
-        "terrains": { "type": "WrapLayout", "order": 4 },
-        "stamps_label": { "type": "Label", "text": "Stamps", "order": 5 },
-        "stamps": { "type": "WrapLayout", "order": 6 },
-        "variant": { "type": "Combo", "label": "Variant", "items": "Random", "value": 0, "order": 7 },
-        "tiles_label": { "type": "Label", "text": "Tiles (exact)", "order": 8 },
-        "filter": { "type": "Combo", "label": "##filter", "items": "All", "value": 0, "order": 9 },
-        "tiles": { "type": "WrapLayout", "order": 10 }
+        "preview_size": { "type": "SliderInt", "label": "Tile size", "value": 64, "min": 24, "max": 128, "order": 3 },
+        "terrains_label": { "type": "Label", "text": "Terrains", "order": 4 },
+        "terrains": { "type": "WrapLayout", "order": 5 },
+        "stamps_label": { "type": "Label", "text": "Stamps", "order": 6 },
+        "stamps": { "type": "WrapLayout", "order": 7 },
+        "variant": { "type": "Combo", "label": "Variant", "items": "Random", "value": 0, "order": 8 },
+        "tiles_label": { "type": "Label", "text": "Tiles (exact)", "order": 9 },
+        "filter": { "type": "Combo", "label": "##filter", "items": "All", "value": 0, "order": 10 },
+        "tiles": { "type": "WrapLayout", "order": 11 }
       } }
     } }
   }
@@ -135,6 +141,7 @@ void tile_palette_window::on_init() {
     size_id_ = wish_id_of(e);
     size_ptr_ = e;
   });
+  tree.with("vbox.body.preview_size", [&](const auto& e) { preview_size_id_ = wish_id_of(e); });
   tree.with("vbox.body.terrains", [&](const auto& e) { terrains_ptr_ = e; });
   tree.with("vbox.body.stamps", [&](const auto& e) { stamps_ptr_ = e; });
   tree.with("vbox.body.tiles", [&](const auto& e) { tiles_ptr_ = e; });
@@ -221,8 +228,7 @@ void tile_palette_window::refresh(context& gs) {
     (*b)["label"_key] = std::string{};
     (*b)["icon"_key] = thumbnail_of(def.atlas, image);
     (*b)["icon_color"_key] = std::string{"#FFFFFFFF"};
-    (*b)["width"_key] = kThumb;
-    (*b)["height"_key] = kThumb;
+    size_preview(*b, preview_size_);
     (*b)["tooltip"_key] = tooltip;
     (*b)["order"_key] = static_cast<int32_t>(index);
     brush_buttons_[wish_id_of(b)] = brush;
@@ -312,7 +318,13 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
     }
     update_checked(gs);
   } else if (event_name == "changed"_key) {
-    if (widget_id == size_id_) {
+    if (widget_id == preview_size_id_) {
+      // Resized in place: recreating the buttons would flicker while dragging.
+      preview_size_ = payload.get_as<int32_t>("value"_key, preview_size_);
+      for (const auto& [id, b] : brush_buttons_)
+        if (auto it = buttons_.find(id); it != buttons_.end())
+          size_preview(*it->second, preview_size_);
+    } else if (widget_id == size_id_) {
       em.set_tile_brush_size(payload.get_as<int32_t>("value"_key, 1));
     } else if (widget_id == variant_id_) {
       tile_brush b = em.current_tile_brush();
