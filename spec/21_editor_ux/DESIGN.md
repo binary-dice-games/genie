@@ -182,6 +182,9 @@ shell is a composition root, not a rewrite.
   Save reuses the last path. After a load, `editor_manager` clears both
   stacks and the selection, since undo across a scene swap is meaningless.
   New Scene replaces the scene with an empty one holding one layer.
+  Beside the list, the dialog shows the thumbnail and `.info` description
+  (`spec/31_agent_metadata`) of the listed scene named in the path field;
+  that entry alone is highlighted, and clicking it again keeps it selected.
 - **Unsaved changes.** New Scene, Open Scene, Close Prefab and the
   window's close button show a Save / Don't Save / Cancel modal first when
   the scene differs from its file (play mode is stopped before judging).

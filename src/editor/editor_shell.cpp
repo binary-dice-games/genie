@@ -23,6 +23,8 @@
 #include "src/editor/sketch_tool.hpp"
 #include "src/editor/tile_palette_window.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/metadata/asset_info.hpp"
+#include "src/metadata/info_paths.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
@@ -913,7 +915,7 @@ void editor_shell::on_event(key_t widget_id, key_t event_name, const dynamic& pa
       next(gs);
       refresh_chrome(gs);
       dispatch = true;
-    } else if (a.act == action::dialog_pick) {
+    } else if (a.act == action::dialog_pick || a.act == action::dialog_path_changed) {
       if (event_name != "changed"_key && event_name != "clicked"_key)
         return;
     } else if (event_name != "clicked"_key && event_name != "pressed"_key) {
@@ -1120,6 +1122,10 @@ void editor_shell::run(context& gs, const bound_action& a) {
   case action::dialog_pick:
     if (auto input = gs.ui_objects.find(dialog_root_ + ".vbox.path"); input != gs.ui_objects.end())
       (*input->second)["value"_key] = a.arg;
+    sync_dialog_selection(gs);
+    break;
+  case action::dialog_path_changed:
+    sync_dialog_selection(gs);
     break;
   case action::dialog_confirm: {
     std::string path;
@@ -1362,27 +1368,34 @@ void editor_shell::show_dialog(context& gs, bool save) {
   std::string scene_name = lookup_registered_key_name(scene_name_.id).value_or("scene");
   std::string initial = scene_path_.empty() ? "scenes/" + scene_name + ".scene" : scene_path_;
   auto files = list_scene_files(gs.resource_dir);
+  dialog_files_ = files;
 
   children_builder list;
   for (size_t i = 0; i < files.size(); ++i)
     list.add(
         "f" + std::to_string(i),
-        "\"type\":\"Selectable\",\"label\":" + q(files[i]) + ",\"selected\":" + (files[i] == initial ? "true" : "false"));
+        "\"type\":\"Selectable\",\"label\":" + q(files[i]) + ",\"selected\":false");
   if (files.empty())
     list.add("none", "\"type\":\"Label\",\"text\":\"No .scene files in the project yet.\"");
 
   children_builder buttons;
   buttons.add("ok", "\"type\":\"Button\",\"label\":" + q(save ? "&Save" : "&Open") + ",\"width\":90,\"shortcut\":\"Enter\"")
       .add("cancel", "\"type\":\"Button\",\"label\":\"&Cancel\",\"width\":90,\"shortcut\":\"Esc\"");
+  children_builder preview;
+  preview.add("thumbnail", "\"type\":\"Image\",\"src\":\"\",\"width\":128,\"height\":128")
+      .add("description", "\"type\":\"Label\",\"text\":\"\",\"wrap\":true");
+  children_builder body;
+  body.add("files", "\"type\":\"VerticalLayout\",\"width\":440,\"height\":200,\"scroll\":true," + list.str())
+      .add("preview", "\"type\":\"VerticalLayout\",\"width\":240,\"height\":200,\"scroll\":true," + preview.str());
   children_builder vbox;
   vbox.add("hint", "\"type\":\"Label\",\"text\":\"Scene file (relative to the project folder):\"")
       .add("path", "\"type\":\"InputText\",\"label\":\"##path\",\"value\":" + q(initial) + ",\"width\":-1")
-      .add("files", "\"type\":\"VerticalLayout\",\"height\":200,\"scroll\":true," + list.str())
+      .add("body", "\"type\":\"HorizontalLayout\",\"height\":200,\"spacing\":8.0," + body.str())
       .add("buttons", "\"type\":\"HorizontalLayout\",\"spacing\":8.0," + buttons.str());
   children_builder root;
   root.add("vbox", "\"type\":\"VerticalLayout\"," + vbox.str());
   std::string json = "{\"type\":\"Window\",\"title\":" + q(save ? "Save Scene As" : "Open Scene") +
-      ",\"modal\":true,\"closable\":true,\"width\":460,\"height\":340," + root.str() + "}";
+      ",\"modal\":true,\"closable\":true,\"width\":720,\"height\":340," + root.str() + "}";
 
   auto tree = wish::import_json(json);
   auto ids = stamp_ids(ctx(), tree);
@@ -1395,8 +1408,9 @@ void editor_shell::show_dialog(context& gs, bool save) {
   bind_dialog("", action::dialog_cancel); // the Window's own close ("closed")
   bind_dialog("vbox.buttons.ok", action::dialog_confirm);
   bind_dialog("vbox.buttons.cancel", action::dialog_cancel);
+  bind_dialog("vbox.path", action::dialog_path_changed);
   for (size_t i = 0; i < files.size(); ++i)
-    bind_dialog("vbox.files.f" + std::to_string(i), action::dialog_pick, files[i]);
+    bind_dialog("vbox.body.files.f" + std::to_string(i), action::dialog_pick, files[i]);
 
   auto root_elem = tree[""];
   sess().ui_objects.merge(std::move(tree), dialog_root_);
@@ -1404,6 +1418,47 @@ void editor_shell::show_dialog(context& gs, bool save) {
   auto& s = sess();
   s.top_level_objects[key_t{dialog_root_}] = root_elem;
   s.top_level_handlers[key_t{dialog_root_}] = this;
+  sync_dialog_selection(gs);
+}
+
+void editor_shell::sync_dialog_selection(context& gs) {
+  auto find = [&](const std::string& path) -> wish::ui_element_ptr {
+    auto it = gs.ui_objects.find(dialog_root_ + path);
+    return it == gs.ui_objects.end() ? wish::ui_element_ptr{} : it->second;
+  };
+  auto input = find(".vbox.path");
+  if (!input)
+    return;
+  const std::string path = input->get_as<std::string>("value"_key, std::string{});
+  bool listed = false;
+  for (size_t i = 0; i < dialog_files_.size(); ++i) {
+    const bool match = dialog_files_[i] == path;
+    listed = listed || match;
+    if (auto item = find(".vbox.body.files.f" + std::to_string(i)))
+      (*item)["selected"_key] = match;
+  }
+
+  // Only a listed file is previewed: the typed path is not otherwise checked.
+  std::string thumbnail;
+  std::string description;
+  if (listed) {
+    std::error_code ec;
+    if (std::filesystem::exists(gs.resource_dir / (path + ".thumbnail.png"), ec))
+      thumbnail = path + ".thumbnail.png";
+    if (gs.asset_manager && !gs.asset_manager->source_dir().empty()) {
+      if (auto file = metadata::resolve_info_path(gs.asset_manager->source_dir(), path)) {
+        try {
+          description = metadata::read_asset_info(*file).description;
+        } catch (const metadata::info_error&) {
+          // A malformed sidecar only loses the description.
+        }
+      }
+    }
+  }
+  if (auto image = find(".vbox.body.preview.thumbnail"))
+    (*image)["src"_key] = thumbnail;
+  if (auto label = find(".vbox.body.preview.description"))
+    (*label)["text"_key] = description;
 }
 
 void editor_shell::close_dialog() {

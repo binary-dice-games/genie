@@ -23,6 +23,7 @@
 #include <imgui_internal.h>
 
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <thread>
@@ -303,7 +304,7 @@ TEST_F(EditorShellTest, SaveAsThenOpenRoundTripsAndClearsHistory) {
   fire("menu.file.open");
   answer_prompt("discard");
   // The dialog lists the saved file; picking it fills the path field.
-  auto pick = ctx_->ui_objects.find(dialog + ".vbox.files.f0");
+  auto pick = ctx_->ui_objects.find(dialog + ".vbox.body.files.f0");
   ASSERT_NE(pick, ctx_->ui_objects.end());
   handler()->on_event((*pick->second)["__wish_id"_key].as<bison::key_t>(), "changed"_key, dynamic{});
   EXPECT_EQ(ctx_->ui_objects.at(dialog + ".vbox.path")->get_as<std::string>("value"_key, std::string{}),
@@ -312,6 +313,77 @@ TEST_F(EditorShellTest, SaveAsThenOpenRoundTripsAndClearsHistory) {
   handler()->on_event((*ok)["__wish_id"_key].as<bison::key_t>(), "clicked"_key, dynamic{});
   EXPECT_NE(resolve(a_), nullptr) << "reopened scene has the object back";
   EXPECT_FALSE(ctx_->editor_manager->can_undo());
+}
+
+TEST_F(EditorShellTest, OpenDialogSelectsOneFileAndPreviewsIt) {
+  std::filesystem::create_directories(ctx_->resource_dir / "scenes");
+  std::ofstream(ctx_->resource_dir / "scenes" / "a.scene") << "{}";
+  std::ofstream(ctx_->resource_dir / "scenes" / "b.scene") << "{}";
+  std::ofstream(ctx_->resource_dir / "scenes" / "b.scene.thumbnail.png") << "png";
+
+  fire("menu.file.open");
+  const std::string dialog = root_ + "_dialog";
+  auto at = [&](const std::string& path) { return ctx_->ui_objects.at(dialog + path); };
+  auto selected = [&](const char* item) {
+    return at(std::string(".vbox.body.files.") + item)->get_as<bool>("selected"_key, false);
+  };
+  auto thumbnail = [&] { return at(".vbox.body.preview.thumbnail")->get_as<std::string>("src"_key, std::string{}); };
+
+  fire_at(dialog + ".vbox.body.files.f0", "changed"_key);
+  EXPECT_TRUE(selected("f0"));
+  EXPECT_EQ(thumbnail(), "");
+
+  fire_at(dialog + ".vbox.body.files.f1", "changed"_key);
+  EXPECT_FALSE(selected("f0"));
+  EXPECT_TRUE(selected("f1"));
+  EXPECT_EQ(thumbnail(), "scenes/b.scene.thumbnail.png");
+
+  // The widget toggles itself off on a second click; it stays selected.
+  (*at(".vbox.body.files.f1"))["selected"_key] = false;
+  fire_at(dialog + ".vbox.body.files.f1", "changed"_key);
+  EXPECT_TRUE(selected("f1"));
+
+  (*at(".vbox.path"))["value"_key] = std::string{"scenes/other.scene"};
+  fire_at(dialog + ".vbox.path", "changed"_key);
+  EXPECT_FALSE(selected("f1"));
+  EXPECT_EQ(thumbnail(), "");
+}
+
+TEST_F(EditorShellTest, OpenDialogLaysOutListPreviewAndButtons) {
+  std::filesystem::create_directories(ctx_->resource_dir / "scenes");
+  for (int i = 0; i < 20; ++i)
+    std::ofstream(ctx_->resource_dir / "scenes" / ("s" + std::to_string(i) + ".scene")) << "{}";
+  fire("menu.file.open");
+  const std::string dialog = root_ + "_dialog";
+
+  ImGuiContext* imgui = ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  io.DisplaySize = ImVec2(1280.0f, 720.0f);
+  io.DeltaTime = 1.0f / 60.0f;
+  unsigned char* pixels;
+  int w, h;
+  io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+  io.Fonts->SetTexID(ImTextureID{1});
+  {
+    wish::imgui_renderer renderer;
+    for (int frame = 0; frame < 12; ++frame) {
+      renderer.begin_frame();
+      wish::detail::current_context = ctx_;
+      ctx_->current_top_level_key = bison::key_t{dialog};
+      renderer.render_session(*ctx_->top_level_objects.at(bison::key_t{dialog}), *ctx_);
+      wish::detail::current_context = nullptr;
+      renderer.end_frame();
+    }
+    auto size = [&](const std::string& path) { return ctx_->ui_objects.at(dialog + path)->last_rendered_size(); };
+    EXPECT_GE(size(".vbox.body").y, 200.0f);
+    EXPECT_GE(size(".vbox.body.files").y, 200.0f);
+    EXPECT_GE(size(".vbox.body.preview").y, 200.0f);
+    // The enclosing column must make room for the row, or it clips it and
+    // pushes the buttons out.
+    EXPECT_GE(size(".vbox").y, size(".vbox.body").y + size(".vbox.path").y + size(".vbox.buttons").y);
+  }
+  ImGui::DestroyContext(imgui);
 }
 
 // ── History panel and save points (spec/29_undo_history) ────────────────────

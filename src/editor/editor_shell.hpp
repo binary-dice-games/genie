@@ -185,6 +185,7 @@ class editor_shell : public wish::form {
     dialog_confirm,
     dialog_cancel,
     dialog_pick, ///< `action_arg_` holds the picked file path
+    dialog_path_changed, ///< the path field was edited
     prompt_save,    ///< unsaved-changes prompt
     prompt_discard,
     prompt_cancel,
@@ -215,6 +216,9 @@ class editor_shell : public wish::form {
   bool open_scene(context& gs, const std::string& path);
   void show_dialog(context& gs, bool save);
   void close_dialog();
+  /// @brief Highlights only the listed file matching the path field, and shows
+  ///        that scene's thumbnail and `.info` description beside the list.
+  void sync_dialog_selection(context& gs);
   /// @brief Whether the edited scene (or prefab) differs from its file.
   bool has_unsaved_changes(context& gs) const;
   /// @brief Run @p next now, or after a Save / Don't Save / Cancel prompt
@@ -249,6 +253,7 @@ class editor_shell : public wish::form {
   std::map<std::string, uint64_t> path_ids_; ///< relative path -> wish id
   std::string dialog_root_; ///< top-level key of the open file dialog, if any
   bool dialog_save_ = false;
+  std::vector<std::string> dialog_files_; ///< scene files the dialog lists
   std::vector<std::string> dialog_ids_; ///< dynamic dialog element ids
   std::string prompt_root_; ///< top-level key of the unsaved-changes prompt, if open
   std::vector<uint64_t> prompt_ids_;
