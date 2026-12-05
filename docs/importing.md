@@ -58,3 +58,53 @@ Layer data may be XML, CSV or base64 (uncompressed, zlib or gzip).
 Not imported: isometric, staggered and hexagonal maps; object and image
 layers; edge Wang sets and Wang tiles with unset corners; parallax factors;
 tile offsets; zstd data.
+
+## Aseprite sprites (`.aseprite`, `.ase`)
+
+```sh
+pip install Pillow
+python tools/import/aseprite_import.py art/hero.aseprite art/slime.aseprite --assets my_game/assets --name actors
+```
+
+The files are read directly, so Aseprite is only needed for editing. Each
+file is one sprite, named after it, in a shared atlas.
+
+| Output under `assets/` | Contents |
+|---|---|
+| `textures/<name>/`, `<name>.meta`, `.info` | One atlas holding every frame of every input file. |
+| `prefabs/<sprite>.prefab`, `.meta`, `.info` | An animated object playing the first tag; the `.info` lists the animations and frame rate. |
+
+| Option | Meaning |
+|---|---|
+| `--name` | Atlas name (default: the first file name). |
+| `--no-prefab` | Write the atlas only. |
+| `--force` | Overwrite assets this tool did not create. |
+
+### How Aseprite content maps
+
+| Aseprite | genie |
+|---|---|
+| Canvas | Every image has the canvas size; the mesh is that many world units. |
+| Tag | An animation of the sprite. Reverse and ping-pong are written out as frames; the repeat count is ignored (use the component's `loop` and `iterations`). |
+| No tags | Several frames become the animation `default`; one frame is a still image. |
+| Frame duration | One `frame_rate` per sprite, shared by all its animations; longer frames are repeated. Steps are at least 10 ms. |
+| Visible layers, groups, tilemap layers | Flattened per frame, with opacity, cel position and z-index. Hidden and reference layers are left out. |
+| Layer or group named `normal` | The normal map, even when hidden. Unpainted pixels are flat. |
+| Slice with a pivot | The image pivot (the slice named `pivot`, else the first one with a pivot; its first key). |
+| RGBA, grayscale, indexed | RGBA. |
+
+Layer blend modes Normal, Multiply, Screen, Overlay, Darken, Lighten, Hard
+Light, Soft Light, Difference, Addition and Subtract are applied, approximately
+for partly transparent pixels; others are drawn as Normal with a warning. Group
+blend modes, user data and slice bounds are not imported.
+
+### Using Aseprite as the sprite editor
+
+Edit the sprite, save, run the same command again and rebuild. Pass every file
+of the atlas each time: images of files left out are removed. Re-importing
+replaces the generated files, including prefabs, so put gameplay components on
+instances or on a prefab that nests the imported one. Existing `.info` files
+are kept. Prefabs of removed sprites are not deleted.
+
+In a project that uses [packages](packages.md), put the new assets in one the
+scene links.

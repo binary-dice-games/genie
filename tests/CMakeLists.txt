@@ -161,8 +161,11 @@ if(Python3_FOUND)
   add_test(NAME tmx_import
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/import/test_tmx_import.py)
   set_tests_properties(tmx_import PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+  add_test(NAME aseprite_import
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/import/test_aseprite_import.py)
+  set_tests_properties(aseprite_import PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
   if(TARGET genie_asset_processor)
-    set_tests_properties(tmx_import PROPERTIES
+    set_tests_properties(tmx_import aseprite_import PROPERTIES
         ENVIRONMENT "GENIE_ASSET_PROCESSOR=$<TARGET_FILE:genie_asset_processor>")
   endif()
 endif()
