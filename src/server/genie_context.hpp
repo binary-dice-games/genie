@@ -181,6 +181,9 @@ class context : public wish::context {
   /// the shell quits (through `on_quit_requested`) once it may. Called with
   /// the session write lock held. Empty without an editor.
   std::function<void(context&)> on_close_requested;
+  /// Directory holding the project's `genie.project`; empty without a
+  /// project. Set by `genie::server` before the managers attach.
+  std::filesystem::path project_dir;
   /// Prefabs (spec/24_prefabs): instantiate, sync, apply, revert.
   prefab_manager_ptr prefab_manager;
 

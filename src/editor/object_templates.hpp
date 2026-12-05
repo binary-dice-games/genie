@@ -5,7 +5,8 @@
  *        components with field values) loaded from JSON through bison.
  *
  * The built-in set (light, mesh, text, sound emitter, ...) is compiled in;
- * `<resource_dir>/editor/object_templates.json`, when present, replaces it.
+ * a project's `editor/object_templates.json` (beside its `genie.project`),
+ * when present, replaces it.
  * Format:
  * @code
  * { "templates": [
@@ -55,9 +56,11 @@ const std::string& builtin_object_templates_json();
 /// @return The templates; empty (and a logged warning) if it is malformed.
 std::vector<object_template> parse_object_templates(const std::string& json_text);
 
-/// @brief Load `<resource_dir>/editor/object_templates.json` if it exists and
+/// @brief Load `<project_dir>/editor/object_templates.json` if it exists and
 ///        parses to at least one template, else the built-in set.
-std::vector<object_template> load_object_templates(const std::filesystem::path& resource_dir);
+/// @param project_dir Directory holding `genie.project`; empty (no project)
+///        selects the built-in set.
+std::vector<object_template> load_object_templates(const std::filesystem::path& project_dir);
 
 /// @brief One entry of a Create menu.
 struct create_choice {
@@ -67,11 +70,11 @@ struct create_choice {
 };
 
 /// @brief Every Create menu entry, grouped by category (first-appearance
-///        order): the JSON templates, then one plain entry per registered
+///        order): the JSON templates of @p project_dir (load_object_templates()), then one plain entry per registered
 ///        `Object` subclass (e.g. script-defined object classes), then a
 ///        "Prefabs" category with every `.prefab` under @p resource_dir.
 std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_choices(
-    const std::filesystem::path& resource_dir);
+    const std::filesystem::path& project_dir, const std::filesystem::path& resource_dir);
 
 /**
  * @brief Create an object from @p tmpl through the editor's undoable commands.

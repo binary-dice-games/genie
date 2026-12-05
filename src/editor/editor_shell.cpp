@@ -352,7 +352,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("sketch_layer", menu_item("S&ketch Layer", {}, wish_icon("edit")))
       .add("layer_sep", kSeparator);
   int cat_index = 0;
-  for (auto& [category, list] : object_create_choices(gs.resource_dir)) {
+  for (auto& [category, list] : object_create_choices(gs.project_dir, gs.resource_dir)) {
     children_builder items;
     int i = 0;
     for (auto& c : list) {
@@ -613,7 +613,7 @@ void editor_shell::on_init() {
     // Same walk order as build_layout_json() filled create_choices_ in.
     size_t flat = 0;
     int cat_index = 0;
-    for (auto& [category, list] : object_create_choices(gs.resource_dir)) {
+    for (auto& [category, list] : object_create_choices(gs.project_dir, gs.resource_dir)) {
       int i = 0;
       for (size_t n = 0; n < list.size(); ++n)
         bind("menu.create.c" + std::to_string(cat_index) + ".i" + std::to_string(i++), action::create_object,

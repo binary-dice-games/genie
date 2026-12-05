@@ -42,7 +42,7 @@ Rules:
 | Game scripts | `genie.scene.instantiate('prefabs/enemy.prefab', at=vec2(0, 0), parent=None, name=None, scene=None, layer=None)`; `obj.prefab.prefab` is the link of an instance root. `genie.scene.clone()` of an instance root stays linked. |
 | `genie::client` / C ABI / Python | `find_manager("prefab_manager")`, then `instantiate` (`prefab`, `scene`, `layer?`, `parent?`, `name?`, `position?`), `create_from_object`, `apply`, `revert`, `unpack`, `sync_all`, `overrides`, `find_instances`. |
 | MCP agents | `instantiate_prefab`, `create_prefab`, `apply_prefab_overrides`, `revert_prefab_overrides`, `unpack_prefab`; `get_object` reports a `prefab` entry. See [mcp.md](mcp.md). |
-| Create templates | An `object_templates.json` entry can be `{ "name": "Enemy", "prefab": "prefabs/enemy.prefab" }`. |
+| Create templates | An entry in the project's `editor/object_templates.json` (beside `genie.project`) can be `{ "name": "Enemy", "prefab": "prefabs/enemy.prefab" }`. |
 
 A scene saved with instances loads and runs even if a prefab file is
 missing. A scene loaded after its prefabs changed is brought up to date on

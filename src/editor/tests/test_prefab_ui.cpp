@@ -256,7 +256,7 @@ TEST_F(PrefabUiTest, DroppingAHierarchyRowOnAnAssetFolderCreatesAPrefab) {
 TEST_F(PrefabUiTest, CreateMenuListsPrefabsAndInstantiatesThem) {
   std::optional<genie::create_choice> found;
   for (auto& [category, list] :
-       genie::object_create_choices(ctx_->resource_dir))
+       genie::object_create_choices({}, ctx_->resource_dir))
     for (auto& c : list)
       if (category == "Prefabs" && c.tmpl.prefab == "enemy.prefab")
         found = c;

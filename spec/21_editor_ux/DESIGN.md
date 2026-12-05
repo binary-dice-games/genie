@@ -643,7 +643,8 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
 - **Create templates.** `src/editor/object_templates.*`: recipes (object class
   + components + field values) parsed with bison's `from_json`; field values
   convert by the registered field type (enum labels, `"#RRGGBB[AA]"` colours,
-  key names). `<resources>/editor/object_templates.json` replaces the built-in
+  key names). A project's `editor/object_templates.json` (beside its
+  `genie.project`, so per project and not baked) replaces the built-in
   set; registered `Object` subclasses still get a plain entry. The Edit/
   Create menu, the Hierarchy `+` button and its context menu share
   `object_create_choices()`. One create = one undo group.

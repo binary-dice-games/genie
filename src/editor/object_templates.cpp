@@ -23,7 +23,7 @@ using namespace bdg::bison;
 
 namespace {
 
-// Built-in templates. Edit `<resources>/editor/object_templates.json` (same
+// Built-in templates. Edit `<project>/editor/object_templates.json` (same
 // format) to replace them without rebuilding.
 const char* const kBuiltinJson = R"JSON({
   "templates": [
@@ -215,10 +215,10 @@ std::vector<object_template> parse_object_templates(const std::string& json_text
   return out;
 }
 
-std::vector<object_template> load_object_templates(const std::filesystem::path& resource_dir) {
+std::vector<object_template> load_object_templates(const std::filesystem::path& project_dir) {
   std::error_code ec;
-  const auto file = resource_dir / "editor" / "object_templates.json";
-  if (!resource_dir.empty() && std::filesystem::exists(file, ec)) {
+  const auto file = project_dir / "editor" / "object_templates.json";
+  if (!project_dir.empty() && std::filesystem::exists(file, ec)) {
     std::ifstream in(file);
     std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     auto loaded = parse_object_templates(text);
@@ -230,7 +230,7 @@ std::vector<object_template> load_object_templates(const std::filesystem::path& 
 }
 
 std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_choices(
-    const std::filesystem::path& resource_dir) {
+    const std::filesystem::path& project_dir, const std::filesystem::path& resource_dir) {
   std::vector<std::pair<std::string, std::vector<create_choice>>> out;
   auto add = [&](const std::string& category, create_choice c) {
     for (auto& [name, list] : out)
@@ -240,7 +240,7 @@ std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_ch
       }
     out.emplace_back(category, std::vector<create_choice>{std::move(c)});
   };
-  for (auto& t : load_object_templates(resource_dir)) {
+  for (auto& t : load_object_templates(project_dir)) {
     create_choice c;
     c.label = t.name;
     c.icon = genie_icon(t.icon.empty() ? "object" : t.icon);

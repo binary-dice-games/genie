@@ -190,6 +190,7 @@ class ProjectSessionTest : public test::GenieServerTest {
 TEST_F(ProjectSessionTest, SessionWorksInTheProjectsResourcesWithoutUploads) {
   with_context([&](genie::context& gs) {
     EXPECT_EQ(gs.resource_dir, (dir_ / "resources").lexically_normal());
+    EXPECT_EQ(gs.project_dir, dir_.lexically_normal());
     EXPECT_EQ(gs.asset_manager->source_dir(), (dir_ / "assets").lexically_normal());
   });
   auto scenes = client_->find_manager("scene_manager").get();

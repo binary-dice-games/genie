@@ -264,6 +264,8 @@ void server::on_session_created(wish::context& s) {
   if (project_ && !project_->packaged)
     s.adopt_persistent_resource_dir(project_->resources_dir);
   static_cast<context&>(s).on_quit_requested = quit_handler_;
+  if (project_)
+    static_cast<context&>(s).project_dir = project_->root;
   if (!trace_dir_.empty())
     static_cast<context&>(s).capture = {
         [this](const std::string& label) { return start_trace_capture(label); },

@@ -1137,7 +1137,7 @@ void hierarchy_window::populate_create_choices(context& gs) {
   create_menu_items_.clear();
   create_choices_.clear();
   create_groups_.clear();
-  for (auto& [category, list] : object_create_choices(gs.resource_dir)) {
+  for (auto& [category, list] : object_create_choices(gs.project_dir, gs.resource_dir)) {
     std::vector<size_t> indices;
     for (auto& choice : list) {
       indices.push_back(create_choices_.size());

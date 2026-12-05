@@ -41,7 +41,7 @@ TEST(ObjectTemplatesParse, EntriesWithoutANameAreSkipped) {
   EXPECT_EQ(t[0].category, "General");
 }
 
-TEST(ObjectTemplatesParse, AFileInTheResourceDirReplacesTheBuiltIns) {
+TEST(ObjectTemplatesParse, AFileInTheProjectDirReplacesTheBuiltIns) {
   auto dir = std::filesystem::temp_directory_path() / "genie_templates_test";
   std::filesystem::create_directories(dir / "editor");
   {
@@ -54,6 +54,11 @@ TEST(ObjectTemplatesParse, AFileInTheResourceDirReplacesTheBuiltIns) {
   std::filesystem::remove_all(dir);
 
   EXPECT_GT(genie::load_object_templates(dir).size(), 1u); // file gone: built-ins
+}
+
+TEST(ObjectTemplatesParse, NoProjectUsesTheBuiltIns) {
+  EXPECT_EQ(genie::load_object_templates({}).size(),
+      genie::parse_object_templates(genie::builtin_object_templates_json()).size());
 }
 
 // ── Instantiation ────────────────────────────────────────────────────────────
