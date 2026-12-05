@@ -186,7 +186,7 @@ objects as `ref_param` objects or RMI ids (`spec/05_server/DESIGN.md`,
 | Method | Parameters | Result / failure |
 |---|---|---|
 | `instantiate` | `path`, `scene`, `layer?`, `parent?`, `name?`, `position?` (`[x, y]`) | the new root object. Fails if the prefab cannot be loaded, the layer/parent is missing, or the prefab is cyclic. |
-| `create_from_object` | `object`, `path`, `overwrite?` | writes `path`, converts `object` into an instance of it (nodes get `"prefab_node"`, root gets the component), returns the new `prefab_asset`. If `object` is already an instance root it is unpacked first, so the new prefab is an independent original (variants are deferred, D11). Fails if `object` is a non-root node of an instance, if `path` exists and `overwrite` is not set, or if the result would be cyclic. |
+| `create_from_object` | `object`, `path`, `overwrite?` | writes `path`, converts `object` into an instance of it (nodes get `"prefab_node"`, root gets the component), returns the new `prefab_asset`. The prefab's root position is written as `[0, 0]`: where the subtree sits in the scene is not part of the template, and the object keeps its own position (an implicit root override, section 6.2). If `object` is already an instance root it is unpacked first, so the new prefab is an independent original (variants are deferred, D11). Fails if `object` is a non-root node of an instance, if `path` exists and `overwrite` is not set, or if the result would be cyclic. |
 | `apply` | `instance`, `path?`, `component?`, `field?` | applies all overrides of the outermost instance containing `instance`, or only those under `path` / of `component` / of `field`. Returns the number of records applied. Refused in play mode. |
 | `revert` | same as `apply` | drops the matching records and restores the prefab values. Returns the number of records reverted. |
 | `unpack` | `instance`, `completely?` | removes the root's `PrefabInstanceComponent` and clears `"prefab_node"` on its own nodes (and, with `completely`, on nested instances too). Objects and values stay. |
@@ -374,6 +374,13 @@ command keeps the exact old bytes so undo is exact.
   Completely) and no Delete on prefab nodes; any other row has **Create
   Prefab** (`prefabs/<name>.prefab`). Dropping a `.prefab` on the scene's
   root row instantiates it at the top of the first layer.
+- **Scene view:** dropping a `.prefab` on the Scene view (`drop_prefab_at()`,
+  an ImGui drop target on the viewport image in `genie_ui_renderer.cpp`)
+  instantiates it with its root under the cursor: as a child of the primary
+  selected object (position mapped into the parent's local space), else at
+  the top of the editor's active layer (position mapped through that
+  layer's parallax view). The selection is kept, not moved to the new
+  instance, so several prefabs can be dropped under one parent in a row.
 - **Inspector:** any object of an instance shows a **Prefab** section
   (prefab path, override counts, Open / Apply All / Revert All / Unpack)
   in place of the `PrefabInstanceComponent` section. The class is `Hidden`,
@@ -516,9 +523,11 @@ command keeps the exact old bytes so undo is exact.
 - **Prefab commands** share one snapshot-and-restore mechanism instead of
   per-command bookkeeping (section 7.2).
 - **UI scope:** a `.prefab` is instantiated by dropping it on the
-  Hierarchy's scene root (or from the Create menu), not on the Scene view or
-  an arbitrary row: wish elements take one `drop_type`, rows already take
-  Hierarchy drags, and the Viewport has no drop target. There is no "Select
+  Hierarchy's scene root, on the Scene view (section 7.3) or from the Create
+  menu, not on an arbitrary Hierarchy row: wish elements take one
+  `drop_type`, and rows already take Hierarchy drags. The Scene view's drop
+  target is drawn by genie's renderer, not by a wish `drop_type`, because the
+  drop needs the cursor position. There is no "Select
   Prefab Asset" entry, no `+` badge on added objects and no breadcrumb bar;
   edit mode is driven from the File menu. Removed components have no
   marker of their own (the Prefab section counts them; Revert All restores
