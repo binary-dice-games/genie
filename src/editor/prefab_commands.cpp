@@ -3,6 +3,8 @@
 /// @brief Implementation of the undoable prefab editor commands.
 #include "src/editor/prefab_commands.hpp"
 #include "src/editor/command_text.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/editor/package_commands.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/prefab_codec.hpp"
@@ -454,6 +456,47 @@ std::string unpack_prefab_command::describe(context& ctx) const {
 
 std::string instantiate_prefab_command::describe(context&) const {
   return "Instantiate prefab " + quoted(file_name_of(path_));
+}
+
+// ── Scene view drop ──────────────────────────────────────────────────────────
+
+std::optional<key_t> drop_prefab_at(
+    context& ctx,
+    key_t scene_name,
+    const std::string& path,
+    const view_2d& base,
+    vec2 screen_point) {
+  if (!ctx.editor_manager || base.zoom == 0.0f)
+    return std::nullopt;
+  // Under the selected object (of this scene), else on the active layer.
+  std::optional<object_ref> parent_ref;
+  object* parent = nullptr;
+  if (auto sel = ctx.editor_manager->current_selection(); sel && sel->scene_name == scene_name) {
+    parent = resolve_object(ctx, *sel);
+    if (parent)
+      parent_ref = sel;
+  }
+  std::optional<key_t> layer_key;
+  layer* lyr = nullptr;
+  if (parent) {
+    lyr = layer_of(*parent);
+  } else {
+    layer_key = ctx.editor_manager->active_layer(ctx, scene_name);
+    if (!layer_key)
+      return std::nullopt;
+    lyr = resolve_layer(ctx, scene_name, *layer_key);
+  }
+  vec2 position = (lyr ? layer_view(base, *lyr) : base).to_world(screen_point);
+  if (parent)
+    position = parent->world_transform().inverse().apply(position);
+
+  drop_link_scope link_scope(ctx, scene_name, path); // spec/36 section 6.6
+  auto cmd = std::make_unique<instantiate_prefab_command>(
+      path, scene_name, layer_key, parent_ref, std::string{}, std::array<float, 2>{position.x, position.y});
+  auto* raw = cmd.get();
+  if (!ctx.editor_manager->execute(ctx, std::move(cmd)) || raw->created_id().id == 0U)
+    return std::nullopt;
+  return raw->created_id();
 }
 
 } // namespace bdg::genie

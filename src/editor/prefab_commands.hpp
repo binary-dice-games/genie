@@ -14,6 +14,7 @@
 #pragma once
 
 #include "src/editor/editor_command.hpp"
+#include "src/math/view_2d.hpp"
 #include "src/server/prefab_manager.hpp"
 
 #include <array>
@@ -222,5 +223,29 @@ class instantiate_prefab_command : public editor_command {
   std::optional<object_location> location_;
   std::string error_;
 };
+
+/**
+ * @brief Instantiates prefab @p path where it is dropped onto the Scene view
+ *        of @p scene_name (spec/24_prefabs/DESIGN.md section 7.3).
+ *
+ * The instance becomes a child of the primary selected object when one of
+ * @p scene_name is selected, else a top-level object of the editor's active
+ * layer. Its root is placed under @p screen_point: the point is mapped to
+ * world space with the target layer's view of @p base, then into the
+ * parent's local space. One undo step (with the package link a drop may
+ * need, `drop_link_scope`). The selection is left unchanged, so several
+ * prefabs can be dropped under the same parent in a row.
+ *
+ * @param base          The Scene view's on-screen base view.
+ * @param screen_point  Drop point in screen pixels.
+ * @return The new root's id, or `std::nullopt` if there is no editor, no
+ *         target layer, or the command failed (e.g. a locked layer).
+ */
+std::optional<bison::key_t> drop_prefab_at(
+    context& ctx,
+    bison::key_t scene_name,
+    const std::string& path,
+    const view_2d& base,
+    vec2 screen_point);
 
 } // namespace bdg::genie

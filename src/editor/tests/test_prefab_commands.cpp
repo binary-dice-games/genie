@@ -9,6 +9,7 @@
 #include "src/editor/scene_path.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
 #include "src/scene/prefab_instance_component.hpp"
 #include "src/scene/prefab_links.hpp"
 #include "src/scene/scene.hpp"
@@ -249,6 +250,59 @@ TEST_F(PrefabCommandsTest, InstantiateUndoRedoKeepsTheSameObject) {
   EXPECT_EQ(demo().find_object(id), nullptr);
   ctx_->editor_manager->redo(*ctx_);
   EXPECT_EQ(demo().find_object(id), b);
+}
+
+// ── Scene view drop ──────────────────────────────────────────────────────────
+
+namespace {
+
+/// A 200x100 view at the origin, zoom 2, camera at (10, 20): screen (150, 70)
+/// is world (35, 30).
+genie::view_2d drop_view() {
+  genie::view_2d v;
+  v.camera = {10.0f, 20.0f};
+  v.zoom = 2.0f;
+  v.size = {200.0f, 100.0f};
+  return v;
+}
+
+std::vector<float> position_of(genie::object& o) {
+  auto* pose = o.find_component("PoseComponent"_key);
+  return pose ? pose->get_as<std::vector<float>>("position"_key) : std::vector<float>{};
+}
+
+} // namespace
+
+TEST_F(PrefabCommandsTest, DropWithoutSelectionAddsATopLevelInstanceUnderTheCursor) {
+  ctx_->editor_manager->clear_selection();
+  auto id = genie::drop_prefab_at(*ctx_, "Demo"_key, "enemy.prefab", drop_view(), {150.0f, 70.0f});
+  ASSERT_TRUE(id);
+  auto* dropped = demo().find_object(*id);
+  ASSERT_NE(dropped, nullptr);
+  EXPECT_NE(genie::find_prefab_instance(*dropped), nullptr);
+  EXPECT_EQ(position_of(*dropped), (std::vector<float>{35.0f, 30.0f}));
+  EXPECT_FALSE(ctx_->editor_manager->current_selection()) << "the drop selects nothing";
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_EQ(demo().find_object(*id), nullptr) << "one undo step";
+}
+
+TEST_F(PrefabCommandsTest, DropAddsChildrenOfTheSelectionAndKeepsItSelected) {
+  static_cast<genie::pose_component*>(a_->find_component("PoseComponent"_key))->set_position(5.0f, 10.0f);
+  ctx_->editor_manager->select(ref(*a_));
+  auto first = genie::drop_prefab_at(*ctx_, "Demo"_key, "enemy.prefab", drop_view(), {150.0f, 70.0f});
+  auto second = genie::drop_prefab_at(*ctx_, "Demo"_key, "enemy.prefab", drop_view(), {110.0f, 50.0f});
+  ASSERT_TRUE(first);
+  ASSERT_TRUE(second);
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel);
+  EXPECT_EQ(sel->object_id, a_->id()) << "the parent stays selected";
+  auto* child = demo().find_object(*first);
+  ASSERT_NE(child, nullptr);
+  EXPECT_NE(child_named(*a_, child->get_as<std::string>("name"_key)), nullptr);
+  EXPECT_EQ(position_of(*child), (std::vector<float>{30.0f, 20.0f})) << "local to the parent";
+  auto* other = demo().find_object(*second);
+  ASSERT_NE(other, nullptr);
+  EXPECT_EQ(position_of(*other), (std::vector<float>{10.0f, 10.0f}));
 }
 
 TEST_F(PrefabCommandsTest, ApplyUndoRestoresFileBytesAndOtherInstances) {

@@ -138,6 +138,22 @@ TEST_F(PrefabManagerTest, CreateFromObjectWritesFileAndLinksTheObject) {
       << "a locked node cannot become a prefab";
 }
 
+TEST_F(PrefabManagerTest, CreateFromObjectPutsThePrefabRootAtTheOrigin) {
+  auto& enemy = make_enemy_in_scene();
+  static_cast<genie::pose_component*>(pose_of(enemy))->set_position(120.0f, -45.0f);
+  auto asset = prefabs().create_from_object(enemy, "prefabs/enemy.prefab", false);
+  ASSERT_TRUE(asset);
+  auto tree = asset->root_copy();
+  auto* prefab_pose = pose_of(*tree);
+  ASSERT_NE(prefab_pose, nullptr);
+  EXPECT_EQ(prefab_pose->get_as<std::vector<float>>("position"_key), (std::vector<float>{0.0f, 0.0f}))
+      << "the scene position does not carry over to the prefab";
+
+  EXPECT_EQ(pose_of(enemy)->get_as<std::vector<float>>("position"_key), (std::vector<float>{120.0f, -45.0f}))
+      << "the source object stays where it was";
+  auto copy = prefabs().instantiate_prefab("prefabs/enemy.prefab", "Demo"_key, "L"_key, nullptr, "", std::nullopt);
+  EXPECT_EQ(pose_of(*copy)->get_as<std::vector<float>>("position"_key), (std::vector<float>{0.0f, 0.0f}));
+}
 
 TEST_F(PrefabManagerTest, WritesBakedFileAndJsonSourceWithItsMeta) {
   const auto source_dir = ctx_->resource_dir.parent_path() /

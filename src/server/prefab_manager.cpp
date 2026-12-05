@@ -737,6 +737,12 @@ std::shared_ptr<prefab_asset> prefab_manager::create_from_object(
 
   auto copy = std::dynamic_pointer_cast<object>(
       std::shared_ptr<dynamic>(obj.clone_ptr()));
+  // The root's position is where the subtree sits in this scene, not part of
+  // the template: the prefab's root is at the origin. The source object
+  // keeps its position, which is an implicit override of an instance root
+  // (is_implicit_override()).
+  if (auto* pose = copy->find_component("PoseComponent"_key))
+    (*pose)["position"_key] = std::vector<float>{0.0f, 0.0f};
   write_prefab(path, to_prefab_text(*copy));
   expanded e;
   try {
