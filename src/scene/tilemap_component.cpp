@@ -587,10 +587,14 @@ void register_tilemap_component() {
       [](dynamic& self, const dynamic& p) -> dynamic {
         auto& tm = self_of(self);
         const auto& ts = loaded_tileset(tm);
+        stamp_region region{};
+        const std::vector<int32_t> given = ints_param(p, "region"_key);
+        if (given.size() == region.size())
+          std::copy(given.begin(), given.end(), region.begin());
         return paint_reply(tm, place_stamp(tm, ts, coord_param(p), p.get_as<int32_t>("group"_key, 0),
-            p.get_as<int32_t>("variant"_key, -1), tm.seed()));
+            p.get_as<int32_t>("variant"_key, -1), tm.seed(), region));
       },
-      "Place stamp group {group} with its anchor at {x, y}; {variant} -1 (default) picks a random one. Returns the "
+      "Place stamp group {group} (or its part {region} [col, row, cols, rows]) with its anchor at {x, y}; {variant} -1 (default) picks a random one. Returns the "
       "changed \"cells\"/\"ids\".");
   method_of(
       "erase",

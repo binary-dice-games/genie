@@ -14,6 +14,10 @@ A ``.tmx`` map produces, with ``<name>`` defaulting to the file name:
     prefabs/<name>.prefab          one TilemapComponent child per tile layer
     prefabs/<name>.meta/.info      prefab toolchain
 
+Corner Wang sets become terrains and transitions, tile probabilities become
+weights, and every tileset image becomes a stamp (drag over it in the Tiles
+panel to paint part of it, as in Tiled).
+
 A ``.tsx`` tileset produces everything but the prefab. Needs Pillow.
 """
 
@@ -106,6 +110,13 @@ def load_image(element, base_dir):
     return image
 
 
+def parse_color(text):
+    """Tiled's ``#RRGGBB`` or ``#AARRGGBB`` as ``[r, g, b, a]``."""
+    text = text.lstrip("#")
+    alpha, r, g, b = (c / 255 for c in bytes.fromhex(text if len(text) == 8 else "ff" + text))
+    return [r, g, b, alpha]
+
+
 class Tileset:
     """One Tiled tileset: its tile images by local id and per-tile data."""
 
@@ -126,8 +137,11 @@ class Tileset:
             self._cut_sheet(element, load_image(image, base_dir))
         self.animations = {}  # local id -> [(local id, ms)]
         self.properties = {}  # local id -> {name: (type, value)}
+        self.probabilities = {}  # local id -> Tiled "probability"
         for tile in element.findall("tile"):
             local = int(tile.get("id"))
+            if tile.get("probability") is not None:
+                self.probabilities[local] = float(tile.get("probability"))
             own = tile.find("image")
             if own is not None:
                 self.images[local] = load_image(own, base_dir)
@@ -139,6 +153,49 @@ class Tileset:
                 props["collision"] = ("string", "Full")  # genie has no per-tile shapes
             if props:
                 self.properties[local] = props
+        self.terrains = {}  # local id -> [(terrain name, color, probability)] * 4
+        for wangset in element.findall("wangsets/wangset"):
+            self._read_wangset(wangset)
+
+    def _read_wangset(self, wangset):
+        """Corner terrains of a Wang set, in genie's corner order (top-left,
+        top-right, bottom-right, bottom-left)."""
+        set_name = wangset.get("name", "terrain")
+        if wangset.get("type", "corner") == "edge":
+            warn(f"edge Wang set '{set_name}' skipped (genie terrains are corner based)")
+            return
+        colors = []
+        for index, color in enumerate(wangset.findall("wangcolor")):
+            name = color.get("name") or f"{set_name} {index + 1}"
+            colors.append((name, color.get("color", "#808080"), float(color.get("probability", 1))))
+        partial = 0
+        for wangtile in wangset.findall("wangtile"):
+            local = int(wangtile.get("tileid"))
+            # Order: top, top-right, right, bottom-right, ..., top-left.
+            wang = [int(v) for v in wangtile.get("wangid", "").split(",")]
+            if len(wang) != 8:
+                raise ImportError_(f"Wang set '{set_name}': unsupported wangid (resave with Tiled 1.5 or newer)")
+            corners = [wang[i] for i in (7, 1, 3, 5)]
+            if not all(0 < c <= len(colors) for c in corners):
+                partial += any(corners)
+                continue
+            self.terrains.setdefault(local, [colors[c - 1] for c in corners])
+        if partial:
+            warn(f"Wang set '{set_name}': {partial} tiles with unset corners are not terrain tiles")
+
+    def stamp_cells(self):
+        """Local ids of the sheet image's tiles, leaving out blank ones and
+        those that only serve as animation frames."""
+        if not self.sheet:
+            return []
+        frames = self.frame_only()
+        return [i for i, image in sorted(self.images.items())
+                if i not in frames and (i in self.animations or not is_blank(image))]
+
+    def frame_only(self):
+        """Local ids that are later frames of an animation and nothing else."""
+        used = {local for frames in self.animations.values() for local, _ in frames}
+        return used - set(self.animations) - set(self.terrains) - set(self.properties)
 
     def _cut_sheet(self, element, image):
         tw, th = self.tile_size
@@ -206,9 +263,7 @@ def collect_layers(parent, offset=(0.0, 0.0), opacity=1.0, visible=True, tint=(1
         v = visible and element.get("visible", "1") != "0"
         t = tint
         if element.get("tintcolor"):
-            text = element.get("tintcolor").lstrip("#")
-            text = text if len(text) == 8 else "ff" + text  # Tiled writes #AARRGGBB
-            alpha, r, g, b = (c / 255 for c in bytes.fromhex(text))
+            r, g, b, alpha = parse_color(element.get("tintcolor"))
             t = (tint[0] * r, tint[1] * g, tint[2] * b, tint[3] * alpha)
         if element.tag == "group":
             out += collect_layers(element, o, a, v, t)
@@ -253,8 +308,59 @@ class Builder:
         names = set()
         self.names = [unique(sanitize(t.name), names) for t in tilesets]
         self.next_id = max((t.first_gid + max(t.images, default=0) for t in tilesets), default=0) + 1
+        self.terrain_groups = {}  # terrain name -> group record (ids 1..n)
+        for tileset in tilesets:
+            for local in sorted(tileset.terrains):
+                for name, color, _ in tileset.terrains[local]:
+                    if name not in self.terrain_groups:
+                        self.terrain_groups[name] = {"id": len(self.terrain_groups) + 1, "name": name,
+                                                     "kind": "Terrain", "color": parse_color(color)}
+        self.stamps = []
+        self.hidden = set()  # ids written only if the map uses them
+        self.used = set()
         for tileset, name in zip(tilesets, self.names):
             self._add_tileset(tileset, name)
+        for tileset, name in zip(tilesets, self.names):
+            self._add_stamps(tileset, name)
+
+    def _add_stamps(self, tileset, name):
+        """One stamp group per tileset image, laid out as the image is, to
+        pick tiles from as in Tiled. A terrain tile keeps its terrain role,
+        so the stamp gets a copy of it."""
+        cells = [i for i in tileset.stamp_cells() if tileset.first_gid + i in self.tiles]
+        if not cells:
+            return
+        columns = tileset.sheet[0]
+        xs, ys = [i % columns for i in cells], [i // columns for i in cells]
+        x0, y0 = min(xs), min(ys)
+        width, height = max(xs) - x0 + 1, max(ys) - y0 + 1
+        group = {"id": len(self.terrain_groups) + len(self.stamps) + 1, "name": name,
+                 "kind": "Stamp", "size": [width, height], "anchor": [0, height - 1]}
+        layout = [0] * (width * height)
+        for local, x, y in zip(cells, xs, ys):
+            tile = self.tiles[tileset.first_gid + local]
+            if "corners" in tile:
+                tile = dict(tile, id=self.next_id)
+                del tile["corners"]
+                self.tiles[self.next_id] = tile
+                self.next_id += 1
+            tile["group"] = group["id"]
+            tile["stamp_cell"] = [x - x0, y - y0]
+            layout[(y - y0) * width + x - x0] = tile["id"]
+        group["variants"] = [layout]
+        self.stamps.append(group)
+
+    def _set_terrain(self, tile, tileset, local):
+        corners = tileset.terrains.get(local)
+        if not corners:
+            return
+        ids = [self.terrain_groups[name]["id"] for name, _, _ in corners]
+        tile["corners"] = ids
+        if len(set(ids)) == 1:
+            tile["group"] = ids[0]
+        # As in Tiled: the tile's probability times that of each terrain in it.
+        for probability in {name: p for name, _, p in corners}.values():
+            tile["weight"] *= probability
 
     def _add_tileset(self, tileset, name):
         tw, th = tileset.tile_size
@@ -279,7 +385,11 @@ class Builder:
             else:
                 piece = f"{name}-{local}"
                 self.images[f"{piece}_color"] = image
-            tile = {"id": tileset.first_gid + local, "image": piece, "group": 0, "weight": 1.0}
+            tile = {"id": tileset.first_gid + local, "image": piece, "group": 0,
+                    "weight": tileset.probabilities.get(local, 1.0)}
+            self._set_terrain(tile, tileset, local)
+            if local in tileset.frame_only():
+                self.hidden.add(tile["id"])
             if frames:
                 tile.update(self._animation(tileset, f"{name}-{local}", frames, 0))
             self._add_properties(tile, tileset.properties.get(local, {}))
@@ -317,6 +427,7 @@ class Builder:
 
     def tile_id(self, raw_gid):
         """genie tile id for a map cell's raw gid, creating flipped tiles."""
+        self.used.add(raw_gid & GID_MASK)
         if raw_gid in self.gid_ids:
             return self.gid_ids[raw_gid]
         gid, flags = raw_gid & GID_MASK, raw_gid & (FLIP_H | FLIP_V | FLIP_D)
@@ -333,7 +444,10 @@ class Builder:
             tileset, name = self.tilesets[owner], self.names[owner]
             local = gid - tileset.first_gid
             base = f"{name}-{local}-{flip_suffix(flags)}"
-            tile = dict(self.tiles[gid], id=self.next_id)
+            # A mirrored image no longer fits its stamp or terrain corners.
+            tile = dict(self.tiles[gid], id=self.next_id, group=0)
+            tile.pop("corners", None)
+            tile.pop("stamp_cell", None)
             if local in tileset.animations:
                 tile.update(self._animation(tileset, base, tileset.animations[local], flags))
             else:
@@ -352,10 +466,10 @@ class Builder:
             "atlas": atlas,
             "grid": {"orientation": "Orthogonal", "tile_size": list(tile_size)},
             "properties": [{"name": n, "type": t, "default": defaults[t]} for n, t in sorted(self.schema.items())],
-            "groups": [],
-            "tiles": [self.tiles[i] for i in sorted(self.tiles)],
+            "groups": list(self.terrain_groups.values()) + self.stamps,
+            "tiles": [self.tiles[i] for i in sorted(self.tiles) if i not in self.hidden - self.used],
             "next_tile_id": self.next_id,
-            "next_group_id": 1,
+            "next_group_id": len(self.terrain_groups) + len(self.stamps) + 1,
         }
 
 

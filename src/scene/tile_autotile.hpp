@@ -13,6 +13,7 @@
 #include "src/assets/tileset_asset.hpp"
 #include "src/math/tile_grid.hpp"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -37,6 +38,15 @@ struct stamp_instance {
   int32_t variant = 0;
   tile_coord origin;
 };
+
+/// @brief A rectangle `{col, row, cols, rows}` of a stamp's layout; the
+///        default (zero size) means the whole stamp.
+using stamp_region = std::array<int32_t, 4>;
+
+/// @brief @p group cut down to @p region (clamped to the stamp): the size,
+///        every variant, and the anchor at the bottom-left of the region.
+///        Returns @p group unchanged for an empty region, or one outside it.
+tile_group crop_stamp(const tile_group& group, const stamp_region& region);
 
 /// @brief How many rings of neighbouring cells transition propagation may
 ///        change (DESIGN 4.3 step 3).
@@ -88,12 +98,13 @@ std::vector<tile_coord> fill_region(const tilemap_component& map, const tileset_
  *        4.3): variant @p variant, or a weighted-random one for -1. Cells
  *        whose layout entry is 0 keep their tiles. On hexagonal grids the
  *        origin is moved to an even row (pointy-top) or column (flat-top)
- *        so offset layouts keep their shape.
+ *        so offset layouts keep their shape. With a @p region, only that
+ *        part of the layout is placed (`crop_stamp()`).
  * @return The cells to change. Empty if @p group is not a stamp group or
  *         has no variants.
  */
 paint_result place_stamp(const tilemap_component& map, const tileset_asset& tileset, tile_coord cell,
-    int32_t group, int32_t variant, int32_t seed);
+    int32_t group, int32_t variant, int32_t seed, const stamp_region& region = {});
 
 /// @brief The origin cell @p place_stamp would use for anchor cell
 ///        @p cell (hex parity snapping included).

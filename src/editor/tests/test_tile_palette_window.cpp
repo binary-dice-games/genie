@@ -153,8 +153,15 @@ TEST_F(TilePaletteWindowTest, ClickSelectsTerrainBrush) {
 TEST_F(TilePaletteWindowTest, ClickSelectsStampAndVariant) {
   instantiate_window();
   select(map_id_);
-  fire("vbox.body.stamps.g4", "clicked"_key);
+  auto stamps = widget("vbox.body.stamp");
+  EXPECT_EQ(stamps->get_as<std::string>("items"_key, ""), "None\nwell\nhouse");
+  dynamic chosen;
+  chosen["value"_key] = int32_t{2};  // "house"
+  fire("vbox.body.stamp", "changed"_key, chosen);
   EXPECT_EQ(ctx_->editor_manager->current_tile_brush().kind, genie::tile_brush::kind_t::stamp);
+  EXPECT_EQ(ctx_->editor_manager->current_tile_brush().id, 4);
+  EXPECT_EQ(ctx_->editor_manager->current_tile_tool(), genie::tile_tool::brush);
+  EXPECT_EQ(stamps->get_as<int32_t>("value"_key, 0), 2);
   auto variant = widget("vbox.body.variant");
   EXPECT_TRUE(variant->get_as<bool>("visible"_key, false));
   EXPECT_EQ(variant->get_as<std::string>("items"_key, ""), "Random\nVariant 1\nVariant 2");
@@ -188,7 +195,7 @@ TEST_F(TilePaletteWindowTest, TileSizeSliderResizesPreviews) {
   dynamic p;
   p["value"_key] = int32_t{96};
   fire("vbox.body.preview_size", "changed"_key, p);
-  for (const char* path : {"vbox.body.terrains.g2", "vbox.body.stamps.g4", "vbox.body.tiles.t3"}) {
+  for (const char* path : {"vbox.body.terrains.g2", "vbox.body.tiles.t3"}) {
     EXPECT_EQ(widget(path)->get_as<int32_t>("height"_key, 0), 96) << path;
     EXPECT_FLOAT_EQ(widget(path)->get_as<float>("icon_size"_key, 0.0f), 88.0f) << path;
   }

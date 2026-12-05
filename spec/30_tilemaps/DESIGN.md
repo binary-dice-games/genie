@@ -32,7 +32,8 @@ Tile-based level building in genie's editor:
 Not in scope (section 11 lists follow-ups): staggered isometric maps,
 flipped/rotated tiles (normal maps would need flipping too; spec 26 has no
 mirrored sprites), edge-based and mixed Wang sets, per-cell instance
-properties, Tiled `.tmx`/`.tsx` import/export, custom material shaders on
+properties, Tiled `.tmx`/`.tsx` export (import is `tools/import`,
+docs/importing.md), custom material shaders on
 tilemaps, polygon collision shapes beyond full cells and ramps.
 
 ### 1.1 Files owned or changed
@@ -615,9 +616,15 @@ size, and:
 
 - **Terrains**: one button per terrain group (its first full tile's
   thumbnail), click to select;
-- **Stamps**: one button per stamp group, click to select, a variant combo
-  below;
-- **Tiles**: every tile, filtered by group, for exact painting.
+- **Stamps**: a combo of the stamp groups by name. Below, a
+  `TileStampPicker` (a genie element, like `Timeline`) lays the brush stamp
+  out and a drag over it sets `tile_brush::region`; then a variant combo.
+  A region brush places `crop_stamp()` of the stamp, anchored at its
+  bottom-left (`place_stamp`'s `region`, also on the bison method), as
+  Tiled paints a selection of its tileset;
+- **Tiles**: every tile, filtered by group, for exact painting. Past 256
+  tiles (imported tilesets) the unfiltered list leaves out stamp pieces and
+  every list stops at 256 buttons.
 
 Thumbnails are the atlas toolchain's per-image thumbnails, shown as
 untinted Button icons filling the button. A **Tile size** slider (24-128 px,
@@ -783,6 +790,6 @@ collision or must sort separately against characters.
 
 Staggered isometric; edge and mixed Wang sets; per-tile polygon collision
 editing and Box2D chain outlines; flipped/rotated tiles with normal-map
-correction; per-cell instance properties; Tiled `.tmx`/`.tsx` import;
+correction; per-cell instance properties;
 live (non-baked) navigation updates from repainting; custom material
 shaders on tilemaps.

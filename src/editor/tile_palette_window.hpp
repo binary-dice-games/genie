@@ -31,7 +31,8 @@ class tileset_asset;
  * @brief The Tiles panel. Shows, for the selected object's tilemap, its
  *        tileset path, the five tile tools, the brush size and a preview
  *        size slider, then one
- *        button per terrain group, per stamp group (with a variant combo)
+ *        button per terrain group, a stamp combo (with a `TileStampPicker`
+ *        to select part of the stamp, and a variant combo)
  *        and, filtered by group, per tile. Clicking sets
  *        `editor_manager`'s tile tool/brush. Rebuilds on selection and scene
  *        changes, and when the tileset's revision changes.
@@ -43,7 +44,7 @@ class tile_palette_window : public wish::form {
   explicit tile_palette_window(bison::dynamic&& base);
   ~tile_palette_window() override;
 
-  /// @brief Number of brush buttons of each kind currently shown
+  /// @brief Number of brush choices of each kind currently shown
   ///        (terrain, stamp, tile), for tests.
   std::array<size_t, 3> debug_button_counts() const;
 
@@ -61,6 +62,7 @@ class tile_palette_window : public wish::form {
   bison::key_t size_id_{};
   bison::key_t preview_size_id_{};
   bison::key_t filter_id_{};
+  bison::key_t stamp_id_{};
   bison::key_t variant_id_{};
   std::unordered_map<bison::key_t, tile_tool, bison::key_t, bison::key_t> tool_buttons_;
   std::unordered_map<bison::key_t, tile_brush, bison::key_t, bison::key_t> brush_buttons_;
@@ -68,14 +70,17 @@ class tile_palette_window : public wish::form {
   wish::ui_element_ptr target_ptr_;
   wish::ui_element_ptr body_ptr_;
   wish::ui_element_ptr terrains_ptr_;
-  wish::ui_element_ptr stamps_ptr_;
+  wish::ui_element_ptr stamp_ptr_;
   wish::ui_element_ptr tiles_ptr_;
   wish::ui_element_ptr filter_ptr_;
   wish::ui_element_ptr variant_ptr_;
   wish::ui_element_ptr size_ptr_;
+  wish::ui_element_ptr picker_ptr_;
+  wish::ui_element_ptr tiles_label_ptr_;
   std::vector<bison::key_t> stamped_ids_;
   std::vector<std::string> stamped_paths_;
   std::vector<int32_t> filter_groups_;  ///< Combo index -> group id (0 = all).
+  std::vector<int32_t> stamp_groups_;   ///< Stamp combo index -> group id (0 = none).
   std::string tileset_path_;
   int32_t tileset_revision_ = -1;
   int32_t filter_group_ = 0;

@@ -58,15 +58,19 @@ constexpr const char* kLayout = R"JSON({
         "terrains_label": { "type": "Label", "text": "Terrains", "order": 4 },
         "terrains": { "type": "WrapLayout", "order": 5 },
         "stamps_label": { "type": "Label", "text": "Stamps", "order": 6 },
-        "stamps": { "type": "WrapLayout", "order": 7 },
-        "variant": { "type": "Combo", "label": "Variant", "items": "Random", "value": 0, "order": 8 },
-        "tiles_label": { "type": "Label", "text": "Tiles (exact)", "order": 9 },
-        "filter": { "type": "Combo", "label": "##filter", "items": "All", "value": 0, "order": 10 },
-        "tiles": { "type": "WrapLayout", "order": 11 }
+        "stamp": { "type": "Combo", "label": "##stamp", "items": "None", "value": 0, "order": 7 },
+        "picker": { "type": "TileStampPicker", "order": 8 },
+        "variant": { "type": "Combo", "label": "Variant", "items": "Random", "value": 0, "order": 9 },
+        "tiles_label": { "type": "Label", "text": "Tiles (exact)", "order": 10 },
+        "filter": { "type": "Combo", "label": "##filter", "items": "All", "value": 0, "order": 11 },
+        "tiles": { "type": "WrapLayout", "order": 12 }
       } }
     } }
   }
 })JSON";
+
+/// @brief Most exact-tile buttons shown at once.
+constexpr size_t kMaxTileButtons = 256;
 
 /// @brief Thumbnail path the atlas toolchain writes for @p image
 ///        (`<atlas stem>.thumbnails/<image>.png`, next to the atlas).
@@ -143,8 +147,13 @@ void tile_palette_window::on_init() {
   });
   tree.with("vbox.body.preview_size", [&](const auto& e) { preview_size_id_ = wish_id_of(e); });
   tree.with("vbox.body.terrains", [&](const auto& e) { terrains_ptr_ = e; });
-  tree.with("vbox.body.stamps", [&](const auto& e) { stamps_ptr_ = e; });
+  tree.with("vbox.body.stamp", [&](const auto& e) {
+    stamp_id_ = wish_id_of(e);
+    stamp_ptr_ = e;
+  });
   tree.with("vbox.body.tiles", [&](const auto& e) { tiles_ptr_ = e; });
+  tree.with("vbox.body.picker", [&](const auto& e) { picker_ptr_ = e; });
+  tree.with("vbox.body.tiles_label", [&](const auto& e) { tiles_label_ptr_ = e; });
   tree.with("vbox.body.variant", [&](const auto& e) {
     variant_id_ = wish_id_of(e);
     variant_ptr_ = e;
@@ -190,7 +199,7 @@ void tile_palette_window::clear_stamped(context& gs) {
   for (const auto& p : stamped_paths_)
     gs.ui_objects.erase(p);
   stamped_paths_.clear();
-  for (auto* grid : {&terrains_ptr_, &stamps_ptr_, &tiles_ptr_})
+  for (auto* grid : {&terrains_ptr_, &tiles_ptr_})
     (**grid)["children"_key] = dynamic_ptr{key_t{0U}, {}};
 }
 
@@ -213,10 +222,6 @@ void tile_palette_window::refresh(context& gs) {
   const std::string base = internal_root_key_ + ".vbox.body";
 
   auto first_image = [&](const tile_group& g) -> std::string {
-    if (g.kind == tile_group_kind::Stamp && !g.variants.empty())
-      for (int32_t id : g.variants.front())
-        if (const tile_def* t = ts->tile(id))
-          return t->image;
     for (const auto& t : def.tiles)
       if (t.group == g.id)
         return t.image;
@@ -237,7 +242,9 @@ void tile_palette_window::refresh(context& gs) {
     (**children)[index] = dynamic_ptr{b};
   };
 
-  size_t ti = 0, si = 0;
+  size_t ti = 0;
+  std::string stamp_items = "None";
+  stamp_groups_ = {0};
   std::string filter_items = "All";
   filter_groups_ = {0};
   for (const auto& g : def.groups) {
@@ -247,23 +254,39 @@ void tile_palette_window::refresh(context& gs) {
       add_button(terrains_ptr_, base + ".terrains.g" + std::to_string(g.id), ti++, first_image(g), g.name,
           {tile_brush::kind_t::terrain, g.id, -1});
     } else {
-      std::string tip = g.name + " (" + std::to_string(g.size[0]) + "x" + std::to_string(g.size[1]) + ")";
-      add_button(stamps_ptr_, base + ".stamps.g" + std::to_string(g.id), si++, first_image(g), tip,
-          {tile_brush::kind_t::stamp, g.id, -1});
+      stamp_items += "\n" + g.name;
+      stamp_groups_.push_back(g.id);
     }
   }
+  // A large (imported) tileset would need thousands of buttons: unfiltered,
+  // its stamp pieces are left to the stamp picker, and the list is capped.
+  const bool large = def.tiles.size() > kMaxTileButtons;
   size_t xi = 0;
+  bool truncated = false;
   for (const auto& t : def.tiles) {
     if (filter_group_ && t.group != filter_group_)
       continue;
+    if (large && !filter_group_) {
+      const tile_group* g = ts->group(t.group);
+      if (g && g->kind == tile_group_kind::Stamp)
+        continue;
+    }
+    if (xi == kMaxTileButtons) {
+      truncated = true;
+      break;
+    }
     add_button(tiles_ptr_, base + ".tiles.t" + std::to_string(t.id), xi++, t.image,
         t.image + " (#" + std::to_string(t.id) + ")", {tile_brush::kind_t::tile, t.id, -1});
   }
-  counts_ = {ti, si, xi};
+  counts_ = {ti, stamp_groups_.size() - 1, xi};
+  (*stamp_ptr_)["items"_key] = stamp_items;
+  (*tiles_label_ptr_)["text"_key] =
+      std::string{truncated ? "Tiles (exact, first 256: filter by group)" : "Tiles (exact)"};
+  (*picker_ptr_)["cell"_key] = preview_size_ / 2;
   (*filter_ptr_)["items"_key] = filter_items;
   auto pos = std::find(filter_groups_.begin(), filter_groups_.end(), filter_group_);
   (*filter_ptr_)["value"_key] = static_cast<int32_t>(pos == filter_groups_.end() ? 0 : pos - filter_groups_.begin());
-  for (auto* grid : {&terrains_ptr_, &stamps_ptr_, &tiles_ptr_})
+  for (auto* grid : {&terrains_ptr_, &tiles_ptr_})
     (*grid)->refresh_children_order();
   update_checked(gs);
 }
@@ -280,6 +303,10 @@ void tile_palette_window::update_checked(context& gs) {
     if (auto it = buttons_.find(id); it != buttons_.end())
       (*it->second)["checked"_key] = b.kind == brush.kind && b.id == brush.id;
   (*size_ptr_)["value"_key] = gs.editor_manager->tile_brush_size();
+  const bool stamped = brush.kind == tile_brush::kind_t::stamp;
+  const auto chosen = std::find(stamp_groups_.begin(), stamp_groups_.end(), stamped ? brush.id : 0);
+  (*stamp_ptr_)["value"_key] =
+      static_cast<int32_t>(chosen == stamp_groups_.end() ? 0 : chosen - stamp_groups_.begin());
   // Variant combo: "Random" plus one entry per variant of the brush stamp.
   std::string items = "Random";
   int32_t value = 0;
@@ -321,11 +348,21 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
     if (widget_id == preview_size_id_) {
       // Resized in place: recreating the buttons would flicker while dragging.
       preview_size_ = payload.get_as<int32_t>("value"_key, preview_size_);
+      (*picker_ptr_)["cell"_key] = preview_size_ / 2;
       for (const auto& [id, b] : brush_buttons_)
         if (auto it = buttons_.find(id); it != buttons_.end())
           size_preview(*it->second, preview_size_);
     } else if (widget_id == size_id_) {
       em.set_tile_brush_size(payload.get_as<int32_t>("value"_key, 1));
+    } else if (widget_id == stamp_id_) {
+      const int32_t index = payload.get_as<int32_t>("value"_key, 0);
+      if (index > 0 && static_cast<size_t>(index) < stamp_groups_.size()) {
+        em.set_tile_brush({tile_brush::kind_t::stamp, stamp_groups_[static_cast<size_t>(index)], -1});
+        if (em.current_tile_tool() == tile_tool::none || em.current_tile_tool() == tile_tool::pick)
+          em.set_tile_tool(tile_tool::brush);
+      } else if (em.current_tile_brush().kind == tile_brush::kind_t::stamp) {
+        em.set_tile_brush({});
+      }
     } else if (widget_id == variant_id_) {
       tile_brush b = em.current_tile_brush();
       b.variant = payload.get_as<int32_t>("value"_key, 0) - 1;
@@ -345,6 +382,14 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
 // ── registration ─────────────────────────────────────────────────────────────
 
 void register_tile_palette_window() {
+  auto picker = dynamic_ptr{"TileStampPicker"_rkey, {}};
+  picker->addField("cell"_rkey, field{int32_t{32}, attr<DisplayName>("Cell Size"), attr<Category>("Layout")});
+  picker->addField("max_height"_rkey, field{480.0f, attr<DisplayName>("Maximum Height"), attr<Category>("Layout")});
+  (*picker)[dynamic::CLASS].addAttribute(attr<DisplayName>("TileStampPicker"));
+  (*picker)[dynamic::CLASS].addAttribute(attr<Description>("The Tiles panel's stamp sub-selection."));
+  dynamic::addClass("wish"_key, std::move(picker), "Element"_key,
+      dynamic::make_factory<wish::ui_element>("wish"_key, "TileStampPicker"_key));
+
   auto proto = dynamic_ptr{"TilePaletteWindow"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("TilePaletteWindow"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(

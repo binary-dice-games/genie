@@ -79,6 +79,8 @@ struct tile_brush {
   kind_t kind = kind_t::terrain;
   int32_t id = 0;        ///< Terrain/stamp group id, or tile id.
   int32_t variant = -1;  ///< Stamp variant, -1 = random per placement.
+  /// Part of the stamp to paint, `{col, row, cols, rows}`; zero size = all.
+  std::array<int32_t, 4> region{};
   friend bool operator==(const tile_brush&, const tile_brush&) = default;
 };
 

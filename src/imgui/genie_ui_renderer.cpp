@@ -1767,7 +1767,7 @@ paint_result tile_brush_result(const tile_target& t, tile_tool tool, const tile_
     break;
   case tile_brush::kind_t::stamp:
     for (tile_coord c : cells) {
-      paint_result one = place_stamp(*t.map, *t.ts, c, brush.id, brush.variant, seed);
+      paint_result one = place_stamp(*t.map, *t.ts, c, brush.id, brush.variant, seed, brush.region);
       r.cells.insert(r.cells.end(), one.cells.begin(), one.cells.end());
       r.ids.insert(r.ids.end(), one.ids.begin(), one.ids.end());
     }
@@ -1779,9 +1779,11 @@ paint_result tile_brush_result(const tile_target& t, tile_tool tool, const tile_
 /// @brief Anchor cells that tile @p area with stamps of @p brush's group
 ///        (one per stamp size step from the area's top-left).
 std::vector<tile_coord> stamp_anchors(const tile_target& t, const tile_brush& brush, tile_coord a, tile_coord b) {
-  const tile_group* g = t.ts->group(brush.id);
-  if (!g)
+  const tile_group* whole = t.ts->group(brush.id);
+  if (!whole)
     return {};
+  const tile_group part = crop_stamp(*whole, brush.region);
+  const tile_group* g = &part;
   std::vector<tile_coord> out;
   for (int32_t y = std::min(a.y, b.y); y + g->size[1] - 1 <= std::max(a.y, b.y); y += g->size[1])
     for (int32_t x = std::min(a.x, b.x); x + g->size[0] - 1 <= std::max(a.x, b.x); x += g->size[0])
@@ -2068,6 +2070,94 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   case tile_tool::none:
     break;
   }
+}
+
+/// @brief The `TileStampPicker` drag in progress, in stamp cells.
+class stamp_picker_state : public bison::userdata {
+ public:
+  bool dragging = false;
+  tile_coord start{};
+};
+
+void draw_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
+  auto& gs = const_cast<context&>(static_cast<const context&>(s));
+  if (!gs.editor_manager)
+    return;
+  tile_brush brush = gs.editor_manager->current_tile_brush();
+  auto target = brush.kind == tile_brush::kind_t::stamp ? selected_tilemap(gs) : std::nullopt;
+  const tile_group* g = target ? target->ts->group(brush.id) : nullptr;
+  if (!g || g->variants.empty() || !target->atlas)
+    return;
+  auto state = std::dynamic_pointer_cast<stamp_picker_state>(node.getUserdata());
+  if (!state) {
+    state = std::make_shared<stamp_picker_state>();
+    const_cast<wish::ui_element&>(node).setUserdata(state);
+  }
+  const auto& layout = g->variants[static_cast<size_t>(
+      std::clamp<int32_t>(brush.variant, 0, static_cast<int32_t>(g->variants.size()) - 1))];
+  const int32_t cols = g->size[0], rows = g->size[1];
+  const float cell = static_cast<float>(std::max(node.get_as<int32_t>("cell"_key, 32), 8));
+  const ImVec2 size{static_cast<float>(cols) * cell, static_cast<float>(rows) * cell};
+  const float max_height = node.get_as<float>("max_height"_key, 480.0f);
+
+  ImGui::TextUnformatted("Drag to paint part of the stamp");
+  const float height = std::min(size.y, max_height) + ImGui::GetStyle().ScrollbarSize + 2.0f;
+  if (ImGui::BeginChild("##stamp_picker", ImVec2(0.0f, height), ImGuiChildFlags_None,
+          ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoMove)) {
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::InvisibleButton("##cells", size);
+    const float page = static_cast<float>(target->atlas->page_size());
+    for (size_t i = 0; i < layout.size() && cols > 0; ++i) {
+      const tile_def* def = layout[i] ? target->ts->tile(layout[i]) : nullptr;
+      auto entry = def ? target->atlas->find_image(tile_frame_image(*def, *target->atlas, 0.0)) : std::nullopt;
+      if (!entry)
+        continue;
+      ImTextureID tex = resolve_atlas_page_texture(
+          r, *target->atlas, target->ts->definition().atlas, atlas_channel::Albedo, entry->page, s);
+      if (!tex)
+        continue;
+      const ImVec2 at{origin.x + static_cast<float>(static_cast<int32_t>(i) % cols) * cell,
+          origin.y + static_cast<float>(static_cast<int32_t>(i) / cols) * cell};
+      // Images larger than a tile are fitted into their cell.
+      const float w = (entry->uv.max.x - entry->uv.min.x) * page;
+      const float h = (entry->uv.max.y - entry->uv.min.y) * page;
+      const float scale = cell / std::max(std::max(w, h), 1.0f);
+      dl->AddImage(tex, at, ImVec2(at.x + w * scale, at.y + h * scale), ImVec2(entry->uv.min.x, entry->uv.min.y),
+          ImVec2(entry->uv.max.x, entry->uv.max.y));
+    }
+
+    auto cell_at = [&](ImVec2 p) {
+      return tile_coord{std::clamp(static_cast<int32_t>(std::floor((p.x - origin.x) / cell)), 0, cols - 1),
+          std::clamp(static_cast<int32_t>(std::floor((p.y - origin.y) / cell)), 0, rows - 1)};
+    };
+    const tile_coord now = cell_at(ImGui::GetIO().MousePos);
+    if (ImGui::IsItemActivated()) {
+      state->dragging = true;
+      state->start = now;
+    }
+    stamp_region shown = brush.region[2] > 0 ? brush.region : stamp_region{0, 0, cols, rows};
+    if (state->dragging) {
+      shown = {std::min(state->start.x, now.x), std::min(state->start.y, now.y),
+          std::abs(now.x - state->start.x) + 1, std::abs(now.y - state->start.y) + 1};
+      if (!ImGui::IsItemActive()) {
+        state->dragging = false;
+        brush.region = shown == stamp_region{0, 0, cols, rows} ? stamp_region{} : shown;
+        gs.editor_manager->set_tile_brush(brush);
+        const tile_tool tool = gs.editor_manager->current_tile_tool();
+        if (tool == tile_tool::none || tool == tile_tool::pick || tool == tile_tool::erase)
+          gs.editor_manager->set_tile_tool(tile_tool::brush);
+      }
+    }
+    const ImVec2 lo{origin.x + static_cast<float>(shown[0]) * cell, origin.y + static_cast<float>(shown[1]) * cell};
+    const ImVec2 hi{lo.x + static_cast<float>(shown[2]) * cell, lo.y + static_cast<float>(shown[3]) * cell};
+    // Nothing is highlighted while the whole stamp is the brush.
+    if (state->dragging || brush.region[2] > 0) {
+      dl->AddRectFilled(lo, hi, IM_COL32(80, 160, 255, 60));
+      dl->AddRect(lo, hi, IM_COL32(120, 190, 255, 255), 0.0f, 0, 2.0f);
+    }
+  }
+  ImGui::EndChild();
 }
 
 /// @brief Draws the current tool's gizmo for the current selection (if any)
@@ -4256,6 +4346,10 @@ bool render_scene_offscreen(wish::imgui_renderer& r, const wish::context& s, con
   if (!capture.done)
     rgba.clear();
   return capture.done;
+}
+
+void render_tile_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
+  draw_stamp_picker(r, node, s);
 }
 
 void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {

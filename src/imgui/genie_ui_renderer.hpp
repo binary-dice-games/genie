@@ -164,6 +164,15 @@ bool render_scene_offscreen(bdg::wish::imgui_renderer& r, const bdg::wish::conte
  */
 void render_curve_editor(bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
 
+/**
+ * @brief Draws a `TileStampPicker` (the Tiles panel): the tile brush's stamp,
+ *        laid out as in its tileset. Dragging over it sets the part of the
+ *        stamp the brush paints (`tile_brush::region`). Draws nothing unless
+ *        the brush is a stamp of the selected tilemap's tileset.
+ */
+void render_tile_stamp_picker(
+    bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
+
 } // namespace bdg::genie
 
 #endif // WISH_IMGUI_ENABLED

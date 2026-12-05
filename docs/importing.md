@@ -35,13 +35,26 @@ painted into the prefab itself) are lost. Existing `.info` files are kept.
 |---|---|
 | Tile | A loose tile whose id is its first-import gid. Fully transparent tiles are dropped. |
 | Horizontal, vertical, diagonal flips | Extra tiles with flipped images. |
+| Corner Wang set (terrain) | One terrain group per color name (equal names merge across sets and tilesets); tiles get its corners, so genie paints transitions. |
+| Tile and terrain probability | Tile `weight` (tile probability times that of each terrain in it). |
+| Tileset image | A stamp group named after the tileset, laid out like the image; drag over it in the Tiles panel to paint any rectangle of it. A terrain tile appears in the stamp as a copy. |
 | Tile animation | An animated tile; one frame rate per tile, so longer frames are repeated. |
 | Tile custom properties | Tile properties; `collision`, `nav_cost` and `ramp_heights` set the built-ins. |
 | Tile collision shapes | `collision: Full` (the shape itself is not kept). |
 | Layer name, offset, opacity, tint, visibility | Child object name, pose position, tilemap color, object visibility. Group layers are flattened. |
 | Finite and infinite maps | Cell coordinates are kept, including negative ones. |
 
+Tiles that are only later frames of an animation are left out unless the map
+uses them. Mirrored tiles are loose: they join no stamp or terrain.
+
+### Using Tiled as the map editor
+
+Edit the map in Tiled, save, run the same command again and rebuild:
+instances of the prefab update with it. Group ids are positions, so adding
+terrains or tilesets can renumber the stamps scripts refer to.
+
 Layer data may be XML, CSV or base64 (uncompressed, zlib or gzip).
 
 Not imported: isometric, staggered and hexagonal maps; object and image
-layers; terrain (Wang) sets; parallax factors; tile offsets; zstd data.
+layers; edge Wang sets and Wang tiles with unset corners; parallax factors;
+tile offsets; zstd data.

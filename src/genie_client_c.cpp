@@ -147,7 +147,7 @@ genie_create_windowed(const char* renderer, const char* title, int width, int he
     [[maybe_unused]] wish::render_fn_map render_fns{
         {"Viewport"_key.id, genie::render_viewport},
         {"CurveEditor"_key.id, genie::render_curve_editor},
-        {"Timeline"_key.id, genie::render_timeline}};
+        {"Timeline"_key.id, genie::render_timeline}, {"TileStampPicker"_key.id, genie::render_tile_stamp_picker}};
     if (name == "sdl3_gpu") {
 #ifdef GENIE_SDL3_GPU_ENABLED
       r = std::make_unique<genie::sdl3_gpu_renderer>(

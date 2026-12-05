@@ -339,6 +339,25 @@ TEST_F(TileAutotile, StampPlacedAtAnchor) {
   EXPECT_EQ(map->get_tile({6, 5}), 13);
 }
 
+TEST_F(TileAutotile, StampRegionPlacesOnlyThatPart) {
+  use(stamp_set());
+  // Right column {11, 13}; anchor = the region's bottom-left cell.
+  genie::apply_paint(*map, genie::place_stamp(*map, *ts, {5, 5}, 2, 0, 0, {1, 0, 1, 2}));
+  EXPECT_EQ(map->get_tile({5, 4}), 11);
+  EXPECT_EQ(map->get_tile({5, 5}), 13);
+  EXPECT_EQ(map->get_tile({4, 4}), 0);
+  EXPECT_EQ(map->get_tile({6, 4}), 0);
+}
+
+TEST_F(TileAutotile, StampRegionIsClampedToTheStamp) {
+  const genie::tile_group whole = stamp_set().groups[1];
+  const genie::tile_group part = genie::crop_stamp(whole, {1, 1, 9, 9});
+  EXPECT_EQ(part.size, (decltype(part.size){1, 1}));
+  EXPECT_EQ(part.variants.front(), (std::vector<int32_t>{13}));
+  EXPECT_EQ(genie::crop_stamp(whole, {5, 5, 1, 1}).size, whole.size);
+  EXPECT_EQ(genie::crop_stamp(whole, {}).size, whole.size);
+}
+
 TEST_F(TileAutotile, StampZeroCellsKeepExistingTiles) {
   use(stamp_set());
   fill_area(10, 10, 1);

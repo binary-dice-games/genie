@@ -297,12 +297,35 @@ tile_coord stamp_origin(const tileset_asset& ts, const tile_group& group, tile_c
   return origin;
 }
 
+tile_group crop_stamp(const tile_group& group, const stamp_region& region) {
+  const int32_t x0 = std::max(region[0], 0), y0 = std::max(region[1], 0);
+  const int32_t x1 = std::min(region[0] + region[2], group.size[0]);
+  const int32_t y1 = std::min(region[1] + region[3], group.size[1]);
+  if (region[2] <= 0 || region[3] <= 0 || x1 <= x0 || y1 <= y0)
+    return group;
+  tile_group out = group;
+  out.size = {x1 - x0, y1 - y0};
+  out.anchor = {0, y1 - y0 - 1};
+  for (auto& layout : out.variants) {
+    std::vector<int32_t> part;
+    for (int32_t y = y0; y < y1; ++y)
+      for (int32_t x = x0; x < x1; ++x) {
+        const size_t i = static_cast<size_t>(y * group.size[0] + x);
+        part.push_back(i < layout.size() ? layout[i] : 0);
+      }
+    layout = std::move(part);
+  }
+  return out;
+}
+
 paint_result place_stamp(const tilemap_component& map, const tileset_asset& ts, tile_coord cell, int32_t group,
-    int32_t variant, int32_t seed) {
+    int32_t variant, int32_t seed, const stamp_region& region) {
   paint_result result;
-  const tile_group* g = ts.group(group);
-  if (!g || g->kind != tile_group_kind::Stamp || g->variants.empty())
+  const tile_group* whole = ts.group(group);
+  if (!whole || whole->kind != tile_group_kind::Stamp || whole->variants.empty())
     return result;
+  const tile_group cropped = crop_stamp(*whole, region);
+  const tile_group* g = &cropped;
   if (variant < 0 || variant >= static_cast<int32_t>(g->variants.size())) {
     std::vector<tile_candidate> choices;
     for (size_t i = 0; i < g->variants.size(); ++i)

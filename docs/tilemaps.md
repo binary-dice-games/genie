@@ -106,9 +106,11 @@ second one on a `YSort` layer so characters sort against each house piece
 and tall tiles.
 
 With the tilemap selected, the Tiles panel (Window > Tiles, or the "tiles"
-toolbar toggle) shows its terrains, stamps and tiles; click one to choose
-the brush. The **Tile size** slider sets the size of the previews (64 px by
-default).
+toolbar toggle) shows its terrains, stamps and tiles. Click a terrain or
+tile, or pick a stamp from the **Stamps** list, to choose the brush. With a
+stamp chosen, the panel shows it laid out below: drag over it to paint only
+that part (drag over all of it for the whole stamp again). The **Tile size**
+slider sets the size of the previews (64 px by default).
 
 | Tool | Key | Effect |
 |---|---|---|

@@ -105,6 +105,7 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(tileset["atlas"], "textures/level.atlas")
         tiles = {t["id"]: t for t in tileset["tiles"]}
         self.assertEqual(sorted(tiles), [1, 2, 3])  # the blank tile is dropped
+        self.assertEqual(tileset["groups"][0]["variants"], [[1, 2, 3, 0]])
         self.assertEqual(tiles[1]["image"], "my-sheet@0,0")
         self.assertEqual(tiles[1]["properties"], {"footstep": "stone"})
         self.assertEqual(tiles[2]["animation"], "my-sheet-1_anim")
@@ -113,6 +114,34 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(self.load("tilesets/level.meta")["toolchain"], "tileset_definition")
         for info in ("textures/level.info", "tilesets/level.info", "prefabs/level.info"):
             self.assertEqual(self.load(info)["format"], 1)
+
+    def test_wang_terrains_probabilities_and_stamps(self):
+        wang = """<tile id="1" probability="0.5"/>
+ <wangsets><wangset name="ground" type="corner" tile="-1">
+  <wangcolor name="grass" color="#00ff00" probability="0.5"/>
+  <wangcolor name="water" color="#0000ff"/>
+  <wangtile tileid="0" wangid="0,1,0,1,0,1,0,1"/>
+  <wangtile tileid="1" wangid="0,2,0,1,0,1,0,1"/>
+  <wangtile tileid="2" wangid="0,0,0,1,0,0,0,0"/>
+ </wangset></wangsets>"""
+        path = self.write("level.tsx", f'<tileset {TSX_ATTRS}><image source="sheet_color.png"/>{wang}</tileset>')
+        tmx_import.import_file(path, self.assets)
+        tileset = self.load("tilesets/level.tileset.json")
+        grass, water, stamp = tileset["groups"]
+        self.assertEqual((grass["name"], grass["kind"], water["color"]), ("grass", "Terrain", [0, 0, 1, 1]))
+        tiles = {t["id"]: t for t in tileset["tiles"]}
+        self.assertEqual((tiles[1]["group"], tiles[1]["corners"], tiles[1]["weight"]), (1, [1, 1, 1, 1], 0.5))
+        # Top-right is water: a transition tile; tile 0.5 x grass 0.5 x water 1.
+        self.assertEqual((tiles[2]["group"], tiles[2]["corners"], tiles[2]["weight"]), (0, [1, 2, 1, 1], 0.25))
+        self.assertNotIn("corners", tiles[3])  # partly unset: not a terrain tile
+        # The sheet's three opaque tiles form its stamp; terrain tiles get copies.
+        self.assertEqual((stamp["kind"], stamp["size"], stamp["anchor"]), ("Stamp", [2, 2], [0, 1]))
+        top_left, top_right, bottom_left, bottom_right = stamp["variants"][0]
+        self.assertEqual((bottom_left, bottom_right), (3, 0))
+        self.assertNotIn(top_left, (1, 2))
+        self.assertEqual(tiles[top_right]["stamp_cell"], [1, 0])
+        self.assertEqual(tiles[top_right]["image"], tiles[2]["image"])
+        self.assertEqual(tileset["next_group_id"], 4)
 
     def test_layers_cells_and_flips(self):
         layers = self.csv_layer("Floor", [1, 0x80000001, 4]) + (

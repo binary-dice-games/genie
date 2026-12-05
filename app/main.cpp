@@ -86,7 +86,7 @@ struct renderer_pair {
 renderer_pair make_renderer(const app::app_options& o, const std::string& title) {
   wish::render_fn_map render_fns{
       {"Viewport"_key.id, genie::render_viewport}, {"CurveEditor"_key.id, genie::render_curve_editor},
-      {"Timeline"_key.id, genie::render_timeline}};
+      {"Timeline"_key.id, genie::render_timeline}, {"TileStampPicker"_key.id, genie::render_tile_stamp_picker}};
   renderer_pair out;
   if (o.renderer == "sdl3_gpu") {
 #ifdef GENIE_SDL3_GPU_ENABLED

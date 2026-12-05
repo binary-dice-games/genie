@@ -476,7 +476,10 @@ omission, and manifest round-trip).
 Converters from other formats are standalone Python scripts that write asset
 **sources** only (usage: `docs/importing.md`); the toolchains stay the only
 writers of `resources/`. `tmx_import.py` turns a Tiled map into atlas images, a
-`tileset_definition` source and a prefab. It writes the tilemap `"chunks"`
+`tileset_definition` source and a prefab. Tiled corner Wang sets become
+terrain groups with tile corners, and each tileset image becomes one stamp
+group, which stands for Tiled's selecting from
+the tileset (spec/30 section 6.2). It writes the tilemap `"chunks"`
 field as a `$bison` value, encoded per bison's `FORMAT.md`, so it needs no
 built engine.
 
