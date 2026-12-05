@@ -753,6 +753,25 @@ void inspector_window::build_material_section(context& gs, const std::string& ba
   int32_t field_idx = 0;
   build_material_image_row(gs, base_path, field_idx, material_name, mat, section_children_ref, idx_ref);
 
+  // "shader_name": a drop slot like the image's. Once assigned, a "clear"
+  // button returns the material to the built-in shader.
+  {
+    const std::string field_path = base_path + ".matshader";
+    const std::string current = mat.get_as<std::string>("shader_name"_key, std::string{});
+    std::vector<wish::ui_element_ptr> actions;
+    if (!current.empty()) {
+      auto clear = stamp_widget(gs, "Button"_key, field_path + ".clear");
+      (*clear)["label"_key] = std::string{};
+      (*clear)["icon"_key] = wish_icon("delete");
+      (*clear)["tooltip"_key] = std::string{"Use the built-in shader"};
+      material_shader_clear_widgets_[wish_id_of(clear)] = material_name;
+      actions.push_back(clear);
+    }
+    auto slot = build_asset_slot(
+        gs, field_path, "Shader", current, "Shader", section_children_ref, idx_ref, std::string{}, actions);
+    material_shader_widgets_[wish_id_of(slot)] = material_name;
+  }
+
   // "shader_params": one InputText per Custom-usage shader_param_desc slot
   // the currently assigned shader declares (material_asset::
   // rebuild_shader_bindings()), edited as a comma-separated float list --
@@ -1162,6 +1181,8 @@ void inspector_window::refresh_from_selection(context& gs) {
   dynamic_widget_paths_.clear();
   animation_combo_widgets_.clear();
   material_image_widgets_.clear();
+  material_shader_widgets_.clear();
+  material_shader_clear_widgets_.clear();
   asset_ref_widgets_.clear();
   asset_lists_.clear();
   list_drop_widgets_.clear();
@@ -1423,16 +1444,6 @@ void inspector_window::on_material_field_changed(
     context& gs, const std::string& material_name, const wish::object_inspector::field_edit& edit) {
   if (!gs.editor_manager)
     return;
-  // Only material_asset::set_shader_name() invalidates the resolved-shader
-  // cache and rebuilds "shader_params"/"shader_textures" for the newly
-  // assigned shader -- route "shader_name" through its own dedicated
-  // command instead of a raw field write.
-  if (edit.field_name.id == "shader_name"_key.id) {
-    auto cmd = std::make_unique<set_material_shader_command>(
-        material_name, edit.new_value.as<std::string>("shader_name"_key));
-    gs.editor_manager->execute(gs, std::move(cmd));
-    return;
-  }
   auto cmd = std::make_unique<set_asset_field_command>(
       "MaterialAsset"_key, material_name, edit.field_name, edit.new_value, std::nullopt);
   gs.editor_manager->execute(gs, std::move(cmd), kInspectorMergeId);
@@ -1533,6 +1544,28 @@ void inspector_window::on_material_image_dropped(context& gs, key_t widget_id, c
 
   auto cmd = std::make_unique<set_material_image_command>(it->second, path);
   gs.editor_manager->execute(gs, std::move(cmd));
+}
+
+void inspector_window::on_material_shader_dropped(context& gs, key_t widget_id, const dynamic& payload) {
+  auto it = material_shader_widgets_.find(widget_id);
+  if (it == material_shader_widgets_.end() || !gs.editor_manager || !gs.asset_manager)
+    return;
+  const std::string raw = payload.as<std::string>("payload"_key);
+  const auto sep = raw.find('|');
+  if (sep == std::string::npos || raw.substr(0, sep) != "ShaderAsset")
+    return;
+  const std::string path = raw.substr(sep + 1);
+  if (path.empty())
+    return;
+  // material_asset::resolved_shader() only find()s, so load it here.
+  try {
+    if (!gs.asset_manager->load(path, "ShaderAsset"_key))
+      return;
+  } catch (const std::runtime_error&) {
+    return;
+  }
+  // The command rebuilds the material's shader parameter and texture slots.
+  gs.editor_manager->execute(gs, std::make_unique<set_material_shader_command>(it->second, path));
 }
 
 void inspector_window::on_shader_param_changed(context& gs, key_t widget_id, const dynamic& payload) {
@@ -1799,6 +1832,8 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         on_asset_ref_dropped(gs, widget_id, payload);
       else if (!handled && material_image_widgets_.count(widget_id))
         on_material_image_dropped(gs, widget_id, payload);
+      else if (!handled && material_shader_widgets_.count(widget_id))
+        on_material_shader_dropped(gs, widget_id, payload);
       else if (!handled && shader_texture_drop_widgets_.count(widget_id))
         on_shader_texture_dropped(gs, widget_id, payload);
     } else if (event_name == "clicked"_key && prefab_buttons_.count(widget_id)) {
@@ -1812,6 +1847,10 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       const auto target = asset_open_buttons_.at(widget_id);
       if (gs.editor_manager)
         gs.editor_manager->select_asset(target.first, target.second);
+    } else if (event_name == "clicked"_key && material_shader_clear_widgets_.count(widget_id)) {
+      if (gs.editor_manager)
+        gs.editor_manager->execute(gs,
+            std::make_unique<set_material_shader_command>(material_shader_clear_widgets_.at(widget_id), std::string{}));
     } else if (event_name == "clicked"_key && remove_buttons_.count(widget_id)) {
       on_remove_component_clicked(gs, widget_id);
     } else if (event_name == "clicked"_key && solo_widgets_.count(widget_id)) {

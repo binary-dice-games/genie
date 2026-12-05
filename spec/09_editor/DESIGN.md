@@ -713,6 +713,11 @@ is invalidated) or `set_field_command` when there is none. MCP shows these
 fields without `include_hidden`. The resolvers of `font_name`/`sound_name`/
 `video_name` use `asset_manager::load()` so a freshly dropped file works.
 
+A material's `"shader_name"` has its own slot in the material section
+(`on_material_shader_dropped()`): it takes a `ShaderAsset` tile (`.shader`
+files), loads it and commits `set_material_shader_command`; a clear button
+returns to the built-in shader.
+
 **Opening an asset.** Every file tile in the Assets panel (click its caption,
 or its icon tile) calls `editor_manager::select_asset(class, path)` and the
 Inspector shows the asset: a material gets its editable parameters

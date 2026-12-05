@@ -1054,21 +1054,34 @@ TEST_F(InspectorWindowTest, EditingAMaterialFieldGoesThroughSetAssetFieldCommand
   EXPECT_FLOAT_EQ(color.a, 1.0f);
 }
 
-TEST_F(InspectorWindowTest, EditingTheShaderNameFieldGoesThroughSetMaterialShaderCommand) {
+TEST_F(InspectorWindowTest, DroppingAShaderTileOntoTheMaterialShaderSlotAssignsItAndClears) {
   auto* material = open_material("materials/hero.mat");
   ASSERT_NE(material, nullptr);
+  std::filesystem::create_directories(ctx_->resource_dir / "shaders");
+  std::ofstream(ctx_->resource_dir / "shaders/toon.shader", std::ios::binary) << genie::test::baked_shader("{}");
 
-  auto field = find_material_field_widget("MaterialComponent"_key, "Shader");
-  ASSERT_TRUE(field);
+  EXPECT_FALSE(find_material_field_widget("MaterialComponent"_key, "Shader")); // no text row
+  const std::string slot = "vbox.sections.material.matshader";
+  auto shader_name = [&] { return (*material)["shader_name"_key].as<std::string>(); };
+
+  // Anything but a ShaderAsset tile is ignored.
+  dynamic wrong;
+  wrong["payload"_key] = std::string{"TextureAsset|textures/a.png"};
+  fire(slot, "dropped"_key, std::move(wrong));
+  EXPECT_EQ(shader_name(), "");
 
   dynamic payload;
-  payload["value"_key] = std::string{"shaders/toon.shader"};
-  fire_on(field, "changed"_key, std::move(payload));
+  payload["payload"_key] = std::string{"ShaderAsset|shaders/toon.shader"};
+  fire(slot, "dropped"_key, std::move(payload));
+  EXPECT_EQ(shader_name(), "shaders/toon.shader");
 
-  EXPECT_EQ((*material)["shader_name"_key].as<std::string>(), "shaders/toon.shader");
+  fire(slot + ".clear", "clicked"_key, dynamic{});
+  EXPECT_EQ(shader_name(), "");
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_EQ((*material)["shader_name"_key].as<std::string>(), "");
+  EXPECT_EQ(shader_name(), "shaders/toon.shader");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(shader_name(), "");
 }
 
 TEST_F(InspectorWindowTest, DroppingAMatTileOntoTheMaterialSlotAssignsItAndUndoes) {

@@ -5,6 +5,7 @@
 ///        parameter-and-texture-binding rebuild (spec/03_assets/DESIGN.md's
 ///        "Material shaders" section).
 #include "src/assets/material_asset.hpp"
+#include "src/assets/asset_ref.hpp"
 #include "src/baked/baked_material.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/packaging/vfs.hpp"
@@ -270,7 +271,12 @@ void register_material_asset() {
           attr<Description>("Lookup name of an optional shader_asset customizing the deferred "
                             "geometry pass's fragment stage for this material. Empty means the "
                             "built-in fixed geometry shader."),
-          attr<Category>("Advanced")});
+          attr<Category>("Advanced"),
+          // Assigned by dragging a shader tile onto the Inspector's own slot
+          // (set_material_shader_command), like "image". AssetRef keeps it
+          // listed by MCP.
+          attr<Hidden>(),
+          attr<AssetRef>("ShaderAsset")});
   // An RMI set of "image"/"shader_name" (a client filling a material it
   // instantiated) must invalidate the resolved caches, as set_image()/
   // set_shader_name() do in-process.

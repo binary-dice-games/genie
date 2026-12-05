@@ -437,6 +437,8 @@ void asset_window::refresh_from_disk(context& gs) {
         entry.drag_class = "TilesetAsset"; // a Tilemap's Tileset slot (spec/30_tilemaps)
       else if (ext == "postfx")
         entry.drag_class = "PostEffectAsset"; // a camera's effect slot (spec/34_post_processing)
+      else if (ext == "shader")
+        entry.drag_class = "ShaderAsset"; // a material's Shader slot
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))
         entry.thumbnail_src = sidecar;

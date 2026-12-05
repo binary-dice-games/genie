@@ -152,10 +152,7 @@ class inspector_window : public wish::form {
 
   /// @brief The material drill-down section (`build_material_section()`),
   ///        at most one at a time -- edits/drops route through
-  ///        `set_asset_field_command` (or `set_material_shader_command` for
-  ///        `"shader_name"` specifically, since only
-  ///        `material_asset::set_shader_name()` invalidates the
-  ///        resolved-shader cache) addressed by `(asset_class, asset_name)`
+  ///        `set_asset_field_command` addressed by `(asset_class, asset_name)`
   ///        rather than `object_ref`.
   struct material_section {
     bison::key_t asset_class;
@@ -285,6 +282,11 @@ class inspector_window : public wish::form {
   void on_material_field_dropped(
       context& gs, const std::string& material_name, const wish::object_inspector::field_drop& drop);
   void on_material_image_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  /// @brief A shader tile dropped on the material's Shader slot: loads it and
+  ///        assigns it through `set_material_shader_command` (only
+  ///        `material_asset::set_shader_name()` invalidates the resolved-shader
+  ///        cache). Other asset kinds are ignored.
+  void on_material_shader_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   /// @brief An Assets-panel tile dropped on a component's `AssetRef` slot
   ///        (font, sound, video, material, atlas image...): assigns it as an
   ///        undoable edit -- through the field's setter method when it
@@ -370,6 +372,10 @@ class inspector_window : public wish::form {
   /// `set_material_image_command` (see `build_material_image_row()`'s doc
   /// comment).
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_image_widgets_;
+  /// The material Shader drop slot and its clear button, keyed by `__wish_id`,
+  /// each mapped to the material it edits.
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_shader_widgets_;
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_shader_clear_widgets_;
   /// One component `AssetRef` drop slot: what it assigns and how.
   struct asset_ref_binding {
     bison::key_t component_class;
