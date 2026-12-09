@@ -58,7 +58,6 @@ cmake -S . -B build
 | `GENIE_BUILD_TESTS` | `ON` | Build and register genie's GoogleTest suite. |
 | `GENIE_ENABLE_SDL3_GPU` | `ON` | Build `sdl3_gpu_renderer`, genie's own SDL_GPU-based deferred rendering backend (`spec/01_core_architecture/DESIGN.md`'s "Architectural decisions" section, `spec/07_rendering/DESIGN.md`'s "`sdl3_gpu_renderer`" section). Requires `glslc` (Ubuntu/Debian: `apt-get install glslc`, part of the `shaderc` package) on `PATH` to compile `src/imgui/shaders/*.glsl` to SPIR-V at build time, and a Vulkan-capable device to actually run (see "Deferred rendering" below). |
 | `GENIE_ENABLE_SDL3_GL` | `ON` | Build `sdl3_gl_renderer`, a desktop OpenGL 3.3 core sibling to `sdl3_gpu_renderer` (`spec/07_rendering/DESIGN.md`'s "`sdl3_gl_renderer`" section), for environments with a working OpenGL stack but no Vulkan driver (e.g. WSL without a passthrough driver). Requires OpenGL dev headers/libs (`find_package(OpenGL)`); no shader compiler needed -- its GLSL is hand-authored text compiled at runtime. |
-| `GENIE_ENABLE_VIDEO` | `ON` | Build `video_component`/`video_manager` (`spec/16_video/DESIGN.md`), decoding video via FFmpeg. Requires `libavformat`/`libavcodec`/`libavutil`/`libswscale`/`libswresample` dev packages discoverable via `pkg-config` -- see "Video playback" below. Automatically downgrades to `OFF` (not a configure error) when they aren't found, since the rest of the engine builds and runs fine without video support. |
 | `GENIE_SDL3_GL_ES` | `OFF` | Run `sdl3_gl_renderer` on an OpenGL ES 3.0 context instead of GL 3.3 core -- the profile the browser build always uses (see "WebAssembly" below). For testing that profile natively. |
 | `GENIE_ENABLE_NET` | `ON` (`OFF` for wasm) | Build the UDP network driver over ENet (`extern/enet`, pinned to v1.3.18) for multiplayer sessions ([networking.md](networking.md)). Replication and the in-process loopback driver always build; without this option hosting or joining reports that networking is unavailable. No system packages needed. |
 | `GENIE_BUILD_SHARED` | `ON` | Build `genie_client_dll` (`libgenie_client.so`/`genie_client.dll`), the bison-ABI dynamic library a host application embeds genie through -- see [spec/05_server/DESIGN.md](../spec/05_server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library) and `include/genie_client_c.h`. Also gates `bindings/cpp` (the header-only `genie_cpp` C++ binding and its example/tests) -- see [docs/bindings.md](bindings.md). |
@@ -216,7 +215,7 @@ Prerequisites:
   ```
 
 Build with the `wasm` preset (`CMakePresets.json`), which turns off
-everything the browser can't have (`sdl3_gpu`, video, the
+everything the browser can't have (`sdl3_gpu`, the
 shared libraries, wish's web renderer; bison's network transports and wish's
 civetweb/libcurl are dropped automatically under Emscripten):
 
@@ -271,8 +270,7 @@ node tests/wasm/smoke_test.cjs build-wasm/app
 It serves the bundle, waits for the demo project's hub, checks the canvas is not
 blank, clicks and types into it, and fails on any abort or page error.
 
-**Not in the browser build:** video playback (no FFmpeg), the C ABI and
-its bindings, automation (`get_tree`/`screenshot`), remote RMI transports,
+**Not in the browser build:** the C ABI and its bindings, automation (`get_tree`/`screenshot`), remote RMI transports,
 and `--renderer sdl3_gpu`.
 
 ## Pushing changes to main
@@ -297,30 +295,23 @@ is pushed.
 
 ## Video playback
 
-Building `video_component`/`video_manager` (`GENIE_ENABLE_VIDEO`, `ON` by
-default, `spec/16_video/DESIGN.md`) needs FFmpeg's decode libraries discoverable
-via `pkg-config`:
+Video (`video_component`/`video_manager`, `spec/16_video/DESIGN.md`) is
+always built, the browser included: it decodes **Ogg Theora** video with
+Vorbis audio through the `extern/ogg`, `extern/vorbis` and `extern/theora`
+submodules (`cmake/XiphVideo.cmake`), with no system packages. Decoding runs
+on the CPU (no GPU decodes Theora), so keep clips modest -- at most 720p and
+30 fps for the browser and mobile.
 
-- Ubuntu/Debian: `apt-get install libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev pkg-config`
-- MSYS2: `pacman -S mingw-w64-x86_64-ffmpeg mingw-w64-x86_64-pkgconf`
-- Native MSVC: install an FFmpeg "dev"/"shared" SDK build (e.g. via vcpkg's
-  `ffmpeg` port) and ensure its `.pc` files are on `PKG_CONFIG_PATH`.
+Only `.ogv` files are video assets. Convert other formats once, when
+authoring, e.g. with the ffmpeg CLI:
 
-If these aren't found, configuring still succeeds -- `GENIE_ENABLE_VIDEO`
-is silently downgraded to `OFF` and the rest of the engine builds normally,
-just without `VideoComponent` support. Video only renders on genie's own
-`sdl3_gpu`/`sdl3_gl` backends (it needs
+```sh
+ffmpeg -i in.mp4 -c:v libtheora -q:v 7 -c:a libvorbis -q:a 4 out.ogv
+```
+
+Video only renders on genie's own `sdl3_gpu`/`sdl3_gl` backends (it needs
 `deferred_capable_renderer::create_dynamic_texture()`); wish's plain
 `sdl3`/`web` renderers never show a `VideoComponent`'s frames.
-
-FFmpeg is used directly (libavformat/libavcodec/libavutil/libswscale/
-libswresample) rather than libmpv or libvlc: libvlc is GPL-licensed,
-incompatible with linking into this MIT-licensed engine; libmpv's LGPL
-build is overly restrictive on available codecs and its full build is
-GPLv2+. FFmpeg's own LGPL build (no `--enable-gpl`, no nonfree codecs) is
-compatible via dynamic linking, and both libmpv/libvlc are themselves built
-on FFmpeg -- using it directly avoids a whole player/OSD/scripting layer
-this feature doesn't need.
 
 ## Project extensions
 

@@ -9,32 +9,37 @@ animations inside the rendered scene. Supports play/pause/stop, looping or
 holding the last frame at end-of-stream, and transparency via a packed
 color+mask video convention.
 
-## Why FFmpeg, and why it's optional
+## Why Ogg Theora
 
-FFmpeg is to be replaced by Ogg Theora + Vorbis (always built, submodules,
-wasm): see [ALTERNATIVES.md](ALTERNATIVES.md).
+Video is decoded from **Ogg Theora** files (Vorbis audio), in software, by
+Xiph's reference libraries vendored as submodules: `extern/ogg` and
+`extern/vorbis` (upstream CMake) and `extern/theora` (1.2.0; no upstream
+CMake, so `cmake/XiphVideo.cmake` lists its `lib/` sources as the
+`genie_theora` target, portable C with the x86/ARM assembly off). This is
+the approach Godot takes for its built-in `VideoStreamPlayer`.
 
-Decoding uses **FFmpeg** (libavformat/avcodec/avutil/swscale/swresample)
-directly, not libmpv or libvlc: libvlc is GPL-licensed, incompatible with
-linking into this MIT-licensed engine; libmpv's LGPL build is overly
-restrictive on available codecs, and its full build is GPLv2+. FFmpeg's own
-LGPL build (no `--enable-gpl`, no nonfree codecs) is compatible via dynamic
-linking, and both libmpv/libvlc are themselves built on FFmpeg -- using it
-directly avoids a whole player/OSD/scripting layer this feature doesn't
-need.
+It replaced an FFmpeg backend (until 2026-12), which was a system package
+(FFmpeg has no CMake build), sat behind an opt-in `GENIE_ENABLE_VIDEO` flag
+that turned itself off when `pkg-config` found nothing, and was missing from
+the browser build. The Xiph libraries are plain C with no other
+dependencies: video is always built, on every platform, wasm included
+(BSD-3, linked statically; Theora's VP3 patents were licensed royalty-free
+by On2).
 
-Unlike miniaudio/box2d, FFmpeg ships no CMake build of its own, so it isn't
-vendored as an `extern/` submodule the same way. `GENIE_ENABLE_VIDEO`
-(`src/CMakeLists.txt`) finds it as a system-installed dependency via
-`pkg-config` instead, mirroring the Vulkan/`glslc` external-tool-prerequisite
-precedent in `docs/building.md`, and **gracefully downgrades to `OFF`** (a
-`message(STATUS ...)`, not a configure error) when the dev packages aren't
-found -- unlike a missing renderer backend, the rest of the engine builds
-and runs fine without video support. `video_asset`/`video_component`
-register unconditionally (neither has an FFmpeg dependency of its own);
-only `video_manager` itself is gated behind `GENIE_ENABLE_VIDEO`. Platform
-scope stays whatever genie already supports (Linux, MSYS2, native Windows)
--- no macOS/mobile.
+Accepted limitations, the same as Godot's:
+
+- **No hardware decoding.** No GPU decodes Theora, and browsers dropped it
+  (Chrome 123, Firefox 126) -- irrelevant here, since genie decodes it
+  itself, in wasm too. Clips should stay modest: at most 720p, 30 fps on
+  web and mobile.
+- **Larger files** than VP9/AV1/H.264 at the same quality; fine for the
+  short clips this feature targets.
+- **`.ogv` only.** Other formats are converted once at authoring time
+  (`docs/building.md`, "Video playback"); genie never runs FFmpeg.
+
+Hardware-decoded alternatives (WebM VP9/AV1 through WebCodecs, Media
+Foundation and VA-API with a software fallback; MP4/H.264) were considered
+and rejected as far more work for this feature's needs.
 
 ## `video_asset` + `video_component`
 
@@ -42,9 +47,8 @@ scope stays whatever genie already supports (Linux, MSYS2, native Windows)
 subclass with one `"path"` field, mirroring `sound_asset` exactly -- see
 [../03_assets/DESIGN.md](../03_assets/DESIGN.md) for the generic asset/
 `asset_manager` loading contract. `load_contents()` is cheap magic-bytes
-validation only (MP4/MOV `"ftyp"` box, WebM/MKV EBML header, Ogg `"OggS"`,
-AVI's RIFF/`"AVI "` header), never a real demux -- the actual
-`AVFormatContext`/`AVCodecContext` are opened later, lazily, by whichever
+validation only (the Ogg `"OggS"` page signature), never a real demux --
+the decoder (`ogg_video_decoder`) is opened later, lazily, by whichever
 decode thread actually plays the video (`video_manager`), never on
 `asset_manager`'s background worker.
 
@@ -76,9 +80,8 @@ following `animated_mesh_component`'s/`audio_source`'s own convention;
 ## `video_manager` & the AV-sync algorithm
 
 `video_manager` (`src/video/video_manager.hpp/.cpp`, registered as
-`"__GenieVideoManager"`, pimpl'd like `audio_manager` -- no libav* type is
-ever visible outside `video_manager.cpp`, the sole translation unit that
-includes FFmpeg's headers) is a per-session singleton, taking the session's
+`"__GenieVideoManager"`, pimpl'd like `audio_manager`) is a per-session
+singleton, taking the session's
 `asset_manager` and `audio_manager` as constructor dependencies.
 `tick(scene&)` walks every `video_component`, starting/stopping a decode
 thread per its `"play_state"`/`"play_request_id"` (mirroring
@@ -89,11 +92,11 @@ called once per loaded scene per frame by `update_session()`
 `animation_manager::tick()`: this tick's chosen frame must be visible this
 same frame.
 
-**One decode thread per active track**, produced continuously via demux →
-decode → `sws_scale` (video) or decode → `swr_convert` (audio, converted to
-interleaved f32, same sample rate/channel count as the source stream -- no
-resampling, only a format conversion, since the engine's own mixer handles
-arbitrary sound formats). Decoded video frames land in a small bounded
+**One decode thread per active track**, pulling decoded frames and audio
+blocks from an `ogg_video_decoder` (below) in file order. Video frames
+arrive as RGBA; audio as interleaved f32 at the stream's own sample rate
+and channel count -- no resampling, since the engine's own mixer handles
+arbitrary sound formats. Decoded video frames land in a small bounded
 queue the decode thread blocks on once full, naturally throttling itself to
 roughly playback rate once steady-state; decoded audio is pushed into
 `audio_manager`'s push-PCM ring buffer (below), retrying on backpressure
@@ -109,23 +112,33 @@ bounding queue growth if decode briefly lags) into the track's displayed
 frame; hold the previous frame if none qualify yet (decode still catching
 up). **Both** the master wall-clock and every decoded frame's
 `pts_seconds` are monotonically increasing *across loop restarts* -- a
-loop-seek bumps a running `loop_pts_offset` by the stream's total duration
-rather than resetting to 0 -- so frame selection needs no special-casing at
+loop restart bumps a running `loop_pts_offset` by the end time of the
+pass's last frame (its pts plus one frame duration) rather than resetting
+to 0 -- so frame selection needs no special-casing at
 a loop boundary, since the audio cursor is *also* monotonic (PCM keeps
 flowing into the same, never-recreated `ma_sound`/ring buffer across a
 loop).
 
-**Decoder flush.** Both decoders are internally allowed to reorder/buffer
-frames, so `av_read_frame()` returning `AVERROR_EOF` does *not* mean every
-frame has surfaced yet -- the tail frame(s) of any segment only appear
-after a null-packet flush (`avcodec_send_packet(ctx, nullptr)` then drain
-`avcodec_receive_frame()`). This flush runs on *every* `AVERROR_EOF`, not
-just the final non-looping one -- skipping it at a loop boundary would
-silently drop the last frame(s) of every single loop iteration, not just
-the very end.
+**`ogg_video_decoder`** (`src/video/ogg_video_decoder.hpp/.cpp`, the only
+file that includes the Xiph headers) reads the file through `genie::vfs`
+(so videos inside packages play), following libtheora's
+`player_example.c`: beginning-of-stream pages identify the first Theora and
+first Vorbis logical stream (others are ignored), their three header
+packets are parsed, then `read()` returns the next video frame or audio
+block -- audio first whenever a decoded block or packet is available, then
+video, reading another page when both streams are dry, so decoding follows
+the file's interleaving. Theora frames (`th_decode_ycbcr_out()`) are
+converted to RGBA with BT.601 limited range, cropped to the picture
+rectangle (`ycbcr_to_rgba()`); their pts is `th_granule_frame()` times the
+frame duration. Zero-byte "dropped" frames (`TH_DUPFRAME`) produce nothing:
+the previous frame stays up. Theora has no B-frames, so no end-of-stream
+flush is needed. `rewind()` seeks the reader to 0, resets the page and
+stream state, reallocates the Theora decoder, restarts Vorbis
+(`vorbis_synthesis_restart()`) and skips the header packets as they come
+round again. Broken audio headers leave the video playing silently.
 
-**End of stream.** Non-looping: the decode thread exits once
-`av_read_frame()` returns `AVERROR_EOF` (and both decoders are flushed);
+**End of stream.** Non-looping: the decode thread exits once the decoder
+reports end of stream;
 once its queue drains, `tick()` writes `"play_state" = "stopped"_key`
 (mirroring `audio_source`'s own auto-stop write) but -- unlike
 `audio_source`, which has nothing left to render once stopped -- **does not
@@ -136,12 +149,12 @@ last frame." A track is only ever fully torn down (decode thread joined,
 renderer to release) by scene eviction (object removed) or a
 `"play_request_id"` bump (`play()` while already `"stopped"`/`"playing"`
 tears down and starts a brand-new decode thread from scratch -- simpler and
-more robust than seeking an already-exited FFmpeg context, given `play()`
+more robust than restarting an already-exited decode thread, given `play()`
 is a rare, deliberate action rather than a hot path). Looping:
-`av_seek_frame(..., 0, AVSEEK_FLAG_BACKWARD)` + `avcodec_flush_buffers()`
-on both codecs, then continues decoding uninterrupted.
+`ogg_video_decoder::rewind()`, then decoding continues uninterrupted (a
+pass that produced no frame ends the track instead of spinning).
 
-Errors (missing file, unsupported codec, corrupt stream) are caught
+Errors (missing file, not Ogg, no Theora stream, corrupt data) are caught
 entirely inside the decode thread and surfaced only as "this track never
 produces a frame" (`current_frame()` returns a view with a null
 `rgba_pixels`) -- never an exception crossing into `tick()`, matching
@@ -187,7 +200,7 @@ channel(s) packed into the same frame as extra grid cells --
   spec/28_unified_deferred_rendering removed depth maps).
 
 Compositing happens **on the decode thread** (`composite_channels()`),
-immediately after `sws_scale()` converts the native decoded frame to RGBA
+immediately after the decoder converts the native decoded frame to RGBA
 and before it reaches the render-thread queue -- never on the render
 thread, keeping `tick()` cheap. Each grid cell is extracted via one shared
 `extract_cell()` helper; the color and mask cells (whenever a mask cell
@@ -259,23 +272,27 @@ selects the object in the editor; the rendered scene itself is unaffected).
 
 ## Testing
 
-`src/video/tests/test_ffmpeg_smoke.cpp` exercises the FFmpeg dependency
-directly (encodes a tiny synthetic clip, decodes it back), mirroring
-`test_miniaudio_smoke.cpp`'s role. `test_video_classes.cpp` covers
-`video_asset`/`video_component`'s plain-data behavior (field defaults,
-cloning, magic-bytes validation, play/pause/stop), mirroring
-`test_audio_classes.cpp`. `test_video_manager.cpp` runs the real decode
-pipeline against a generated clip: autoplay/explicit play-pause-stop
-transitions, scene-eviction cleanup, and both end-of-stream behaviors (loop
-keeps playing past the clip's natural duration; non-looping holds its last
-frame and stops) -- all polled with a `tick_until()` helper identical in
+`src/video/tests/ogv_test_clip.hpp` encodes tiny synthetic clips with
+`libtheoraenc`/`libvorbisenc` (built into `genie_theora` and
+`Vorbis::vorbisenc` for the tests only): a red top half, a blue bottom half
+and a white column moving 4 pixels per frame, optionally with a stereo or
+mono tone. `test_ogg_video_decoder.cpp` covers `ycbcr_to_rgba()` (BT.601
+extremes, cropping) and the decoder: every frame decoded with its size and
+pts, top-row-first colors, the Vorbis track's format and length, `rewind()`
+restarting at pts 0 with identical pixels, and rejection of missing and
+non-Ogg files. `test_video_classes.cpp` covers `video_asset`/
+`video_component`'s plain-data behavior (field defaults, cloning, Ogg-only
+magic-bytes validation, play/pause/stop), mirroring `test_audio_classes.cpp`.
+`test_video_manager.cpp` runs the real decode pipeline against generated
+clips: autoplay/explicit play-pause-stop transitions, scene-eviction
+cleanup, both end-of-stream behaviors (loop keeps playing past the clip's
+natural duration; non-looping holds its last frame and stops), a clip with
+an audio track (played through `audio_manager`, finishing on the audio
+clock), the `"Grid2x2"` layout (half-resolution frame with non-null
+`normal_pixels`, null for `"None"`), and `decode_video_thumbnail()` on the
+demo's `portal.ogv` -- all polled with a `tick_until()` helper identical in
 shape to `test_audio_manager.cpp`'s, since video's decode thread is
-genuinely asynchronous the same way real audio device playback is. It also
-covers the `"Grid2x2"` channel layout: a dedicated test decodes a clip with
-`channel_layout = "Grid2x2"_key` and asserts the resulting `frame_view` is
-cropped to half the native decoded resolution and carries non-null
-`normal_pixels`, while the default `"None"` layout (covered by the autoplay
-test) asserts that pointer stays null.
+genuinely asynchronous the same way real audio device playback is.
 `test_audio_manager.cpp` covers the push-PCM extension separately: a
 non-null handle, cursor `std::nullopt` for a null handle, no-op
 teardown/sync on an untracked id, and pushed frames' cursor eventually

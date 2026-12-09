@@ -14,8 +14,8 @@ runs in the browser; nothing is streamed.
 
 In scope: a `genie.html`/`.js`/`.wasm`/`.data` bundle built from the same
 sources as the native app, rendering through WebGL2, with input, audio and
-physics working. Out of scope (see "Non-goals"): video playback, the
-embedded C ABI (`genie_client_dll`) and its Python/C++ bindings, the
+physics working (and, since spec/16_video moved to Ogg Theora, video). Out
+of scope (see "Non-goals"): the embedded C ABI (`genie_client_dll`) and its Python/C++ bindings, the
 `genie_asset_processor` tool running in the browser, and remote RMI
 transports.
 
@@ -49,7 +49,6 @@ Possible, with no fundamental blocker. A survey of every dependency of the
 | miniaudio | `audio_manager` | Has a Web Audio backend | use it |
 | Box2D v3 | `physics_manager` | Portable C17 | build without x86 SIMD flags |
 | PocketPy v2 (added later, spec/23_scripting) | `script_manager` | Portable C11, Emscripten is an upstream-tested platform | none (scripts run on the browser main thread under the per-frame budget) |
-| FFmpeg | `video_manager` | Not available as a system package | `GENIE_ENABLE_VIDEO=OFF` |
 | `glslc` / SPIR-V, SDL_GPU | `sdl3_gpu_renderer` | SDL_GPU has no WebGL backend | `GENIE_ENABLE_SDL3_GPU=OFF` |
 | `genie_asset_processor` | build-time baking | Host tool, cannot run as wasm during the build | run a native one (see "Asset baking") |
 
@@ -265,16 +264,15 @@ The baked `resources/` tree is packaged with
   busy and is a follow-up. miniaudio has no null backend on Emscripten.
 - **Physics.** Box2D builds unchanged (its AVX2 option is off by default);
   wasm SIMD (`-msimd128`) is a later optimisation.
-- **Video.** `GENIE_ENABLE_VIDEO=OFF`; `video_component` is already a
-  no-op without it. A WebCodecs- or ffmpeg.wasm-backed `video_manager` is
-  a separate future project.
+- **Video.** Originally off (FFmpeg). Since spec/16_video replaced FFmpeg
+  with Ogg Theora, the Xiph decoders compile unchanged with Emscripten and
+  video plays in the browser, decoded in software on a pthread.
 
 ### 8. Toolchain flags
 
 - `emcmake cmake -S . -B build-wasm` with a checked-in preset
   (`CMakePresets.json` `wasm` preset) holding the options below.
-- Options: `GENIE_ENABLE_SDL3_GPU=OFF`,
-  `GENIE_ENABLE_VIDEO=OFF`, `GENIE_BUILD_SHARED=OFF`,
+- Options: `GENIE_ENABLE_SDL3_GPU=OFF`, `GENIE_BUILD_SHARED=OFF`,
   `WISH_ENABLE_WEB=OFF`, `WISH_BUILD_SHARED=OFF`,
   `WISH_ENABLE_AUTOMATION=OFF` (initially).
 - Compile: `-pthread -fwasm-exceptions` for every target (preset
@@ -323,7 +321,6 @@ in the browser build at first. Exposing `genie_automation_*` through
 ## Non-goals
 
 - The C ABI (`genie_client_dll`), Python and C++ bindings.
-- Video playback.
 - Remote RMI from the browser (a wasm genie client talking to a native
   server over WebSocket). Possible later as a new bison WebSocket transport
   backed by the browser's `WebSocket` API; not needed to run the app.

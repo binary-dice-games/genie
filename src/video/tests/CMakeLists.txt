@@ -1,11 +1,8 @@
-genie_add_test(genie_video_tests test_ffmpeg_smoke.cpp test_video_classes.cpp test_video_manager.cpp)
+genie_add_test(genie_video_tests test_ogg_video_decoder.cpp test_video_classes.cpp test_video_manager.cpp)
 
-# test_ffmpeg_smoke.cpp includes libav* headers directly to test the vendored
-# dependency itself, ahead of video_manager existing to wrap it. FFmpeg is
-# linked PRIVATE into genie_core (video_manager.hpp is pimpl'd, so no other
-# consumer of genie_core needs the headers) -- this test needs its own
-# explicit link to see FFmpeg's include directories, mirroring
-# src/audio/tests/CMakeLists.txt's identical miniaudio link for
-# test_miniaudio_smoke.cpp.
-target_link_libraries(genie_video_tests PRIVATE PkgConfig::FFMPEG)
+# ogv_test_clip.hpp encodes the test clips with libtheoraenc/libvorbisenc.
+# genie_core links the codecs PRIVATE (only ogg_video_decoder.cpp includes
+# their headers), so the tests link them explicitly; genie_theora holds the
+# Theora encoder too.
+target_link_libraries(genie_video_tests PRIVATE genie_theora Vorbis::vorbisenc Vorbis::vorbis Ogg::ogg)
 target_compile_definitions(genie_video_tests PRIVATE GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")

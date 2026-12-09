@@ -168,8 +168,7 @@ key_t asset_class_for_path(const std::string& path) {
       {".flac", "SoundAsset"},
       {".ttf", "FontAsset"},
       {".otf", "FontAsset"},
-      {".mp4", "VideoAsset"},
-      {".webm", "VideoAsset"}};
+      {".ogv", "VideoAsset"}};
   const std::string extension =
       std::filesystem::path{path}.extension().string();
   for (const auto& [ext, klass] : kClasses)

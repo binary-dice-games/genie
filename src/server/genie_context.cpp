@@ -38,10 +38,8 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   animation_session = std::make_shared<genie::animation_session>();
   particle_manager = particle_manager::instantiate(
       event_manager, asset_manager, physics_manager);
-#ifdef GENIE_VIDEO_ENABLED
   video_manager =
       video_manager::instantiate(asset_manager, audio_manager, resource_dir);
-#endif
   coroutine_manager = coroutine_manager::instantiate();
   performance_manager = performance_manager::instantiate(capture);
   net_services net;
@@ -131,10 +129,8 @@ scene_ptr context::begin_scene_frame() {
       property_animation_manager->release_scene_state();
     if (particle_manager)
       particle_manager->release_scene_state();
-#ifdef GENIE_VIDEO_ENABLED
     if (video_manager)
       video_manager->release_scene_state();
-#endif
     if (audio_manager)
       audio_manager->release_scene_state();
     simulation_clock_reset.store(true, std::memory_order_release);
@@ -172,10 +168,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(animation_manager);
   if (klass == "__GenieParticleManager"_key)
     return as_dynamic(particle_manager);
-#ifdef GENIE_VIDEO_ENABLED
   if (klass == "__GenieVideoManager"_key)
     return as_dynamic(video_manager);
-#endif
   if (klass == "__GenieCoroutineManager"_key)
     return as_dynamic(coroutine_manager);
   if (klass == "__GenieScriptManager"_key)

@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 // Tests for genie::video_manager (spec/16_video/DESIGN.md). Exercises the real
-// decode-thread pipeline against a tiny synthetic clip generated with
-// FFmpeg's own encoder -- mirrors test_audio_manager.cpp's "run the real
+// decode-thread pipeline against a tiny synthetic Ogg Theora clip encoded by
+// ogv_test_clip.hpp -- mirrors test_audio_manager.cpp's "run the real
 // engine against a real fixture" approach, just with video's inherently
 // asynchronous (decode-thread-driven) timing instead of audio's
 // synchronous-enough-to-tick miniaudio calls.
@@ -17,10 +17,7 @@
 #include "src/server/genie_registry.hpp"
 #include "src/video/video_manager.hpp"
 
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-}
+#include "src/video/tests/ogv_test_clip.hpp"
 
 #include <context/context.hpp>
 
@@ -41,104 +38,6 @@ namespace wish = bdg::wish;
 namespace bison = bdg::bison;
 
 namespace {
-
-// Duplicated from test_ffmpeg_smoke.cpp rather than shared -- separate
-// translation units, and the helper is only a few dozen lines, matching
-// test_audio_manager.cpp's identical duplication of make_sine_wav(). MJPEG
-// (intra-only) rather than an inter-frame codec, for the same reason
-// documented on test_ffmpeg_smoke.cpp's copy of this function.
-bool make_test_clip(const std::filesystem::path& path, int width, int height, int frame_count, int fps) {
-  AVFormatContext* fmt_ctx = nullptr;
-  if (avformat_alloc_output_context2(&fmt_ctx, nullptr, nullptr, path.string().c_str()) < 0 || !fmt_ctx)
-    return false;
-
-  const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_MJPEG);
-  if (!codec) {
-    avformat_free_context(fmt_ctx);
-    return false;
-  }
-
-  AVStream* stream = avformat_new_stream(fmt_ctx, nullptr);
-  AVCodecContext* enc_ctx = avcodec_alloc_context3(codec);
-  if (!stream || !enc_ctx) {
-    avformat_free_context(fmt_ctx);
-    return false;
-  }
-
-  enc_ctx->width = width;
-  enc_ctx->height = height;
-  enc_ctx->time_base = AVRational{1, fps};
-  enc_ctx->framerate = AVRational{fps, 1};
-  enc_ctx->pix_fmt = AV_PIX_FMT_YUVJ420P;
-  if (fmt_ctx->oformat->flags & AVFMT_GLOBALHEADER)
-    enc_ctx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
-
-  if (avcodec_open2(enc_ctx, codec, nullptr) < 0) {
-    avcodec_free_context(&enc_ctx);
-    avformat_free_context(fmt_ctx);
-    return false;
-  }
-  avcodec_parameters_from_context(stream->codecpar, enc_ctx);
-  stream->time_base = enc_ctx->time_base;
-
-  if (avio_open(&fmt_ctx->pb, path.string().c_str(), AVIO_FLAG_WRITE) < 0) {
-    avcodec_free_context(&enc_ctx);
-    avformat_free_context(fmt_ctx);
-    return false;
-  }
-  if (avformat_write_header(fmt_ctx, nullptr) < 0) {
-    avio_closep(&fmt_ctx->pb);
-    avcodec_free_context(&enc_ctx);
-    avformat_free_context(fmt_ctx);
-    return false;
-  }
-
-  AVFrame* frame = av_frame_alloc();
-  frame->format = enc_ctx->pix_fmt;
-  frame->width = width;
-  frame->height = height;
-  av_frame_get_buffer(frame, 32);
-
-  AVPacket* pkt = av_packet_alloc();
-  auto encode_and_write = [&](AVFrame* f) {
-    avcodec_send_frame(enc_ctx, f);
-    while (avcodec_receive_packet(enc_ctx, pkt) == 0) {
-      av_packet_rescale_ts(pkt, enc_ctx->time_base, stream->time_base);
-      pkt->stream_index = stream->index;
-      // av_write_frame(), not av_interleaved_write_frame(): with only one
-      // stream there's nothing to interleave, and the interleaving queue
-      // held the final packet back indefinitely, never flushed by
-      // av_write_trailer() -- see test_ffmpeg_smoke.cpp's identical fix.
-      av_write_frame(fmt_ctx, pkt);
-      av_packet_unref(pkt);
-    }
-  };
-
-  for (int i = 0; i < frame_count; ++i) {
-    av_frame_make_writable(frame);
-    for (int y = 0; y < height; ++y)
-      for (int x = 0; x < width; ++x)
-        frame->data[0][y * frame->linesize[0] + x] = static_cast<std::uint8_t>((x + y + i * 5) % 256);
-    for (int y = 0; y < height / 2; ++y) {
-      for (int x = 0; x < width / 2; ++x) {
-        frame->data[1][y * frame->linesize[1] + x] = static_cast<std::uint8_t>(128);
-        frame->data[2][y * frame->linesize[2] + x] = static_cast<std::uint8_t>(128);
-      }
-    }
-    frame->pts = i;
-    encode_and_write(frame);
-  }
-  encode_and_write(nullptr);
-
-  av_write_trailer(fmt_ctx);
-
-  av_packet_free(&pkt);
-  av_frame_free(&frame);
-  avcodec_free_context(&enc_ctx);
-  avio_closep(&fmt_ctx->pb);
-  avformat_free_context(fmt_ctx);
-  return true;
-}
 
 // One session's worth of state: a real sandboxed resource_dir, an
 // asset_manager and audio_manager pointed at it, and a video_manager taking
@@ -165,10 +64,15 @@ struct VideoManagerTest : public ::testing::Test {
   // width/height kept tiny and frame_count/fps chosen so the whole clip's
   // natural duration is well under a second -- tests need to tick well past
   // end-of-stream without taking long to run.
-  std::string write_sandboxed_clip(const std::string& rel_path, int frame_count = 6, int fps = 10) {
+  std::string write_sandboxed_clip(
+      const std::string& rel_path, int frame_count = 6, int fps = 10, int audio_channels = 0) {
     auto full = resource_dir / rel_path;
     std::filesystem::create_directories(full.parent_path());
-    EXPECT_TRUE(make_test_clip(full, 32, 32, frame_count, fps));
+    genie_test::ogv_clip_options opt;
+    opt.frame_count = frame_count;
+    opt.fps = fps;
+    opt.audio_channels = audio_channels;
+    EXPECT_TRUE(genie_test::write_test_ogv(full, opt));
     return rel_path;
   }
 
@@ -208,7 +112,7 @@ TEST_F(VideoManagerTest, ConstructionDoesNotThrow) {
 }
 
 TEST_F(VideoManagerTest, AutoplayVideoStartsAndProducesADecodedFrame) {
-  auto path = write_sandboxed_clip("clips/short.avi");
+  auto path = write_sandboxed_clip("clips/short.ogv");
   assets->load(path, "VideoAsset"_key);
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -236,7 +140,7 @@ TEST_F(VideoManagerTest, AutoplayVideoStartsAndProducesADecodedFrame) {
 }
 
 TEST_F(VideoManagerTest, Grid2x2LayoutProducesNormalChannelAtHalfNativeResolution) {
-  auto path = write_sandboxed_clip("clips/grid2x2.avi");
+  auto path = write_sandboxed_clip("clips/grid2x2.ogv");
   assets->load(path, "VideoAsset"_key);
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -264,7 +168,7 @@ TEST_F(VideoManagerTest, Grid2x2LayoutProducesNormalChannelAtHalfNativeResolutio
 }
 
 TEST_F(VideoManagerTest, ExplicitPlayPauseStopDriveTransitionsAcrossTicks) {
-  auto path = write_sandboxed_clip("clips/loopable.avi");
+  auto path = write_sandboxed_clip("clips/loopable.ogv");
   assets->load(path, "VideoAsset"_key);
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -304,7 +208,7 @@ TEST_F(VideoManagerTest, ExplicitPlayPauseStopDriveTransitionsAcrossTicks) {
 }
 
 TEST_F(VideoManagerTest, RemovingTheObjectBetweenTicksEvictsTheLiveTrackWithNoExplicitCleanup) {
-  auto path = write_sandboxed_clip("clips/loopable.avi");
+  auto path = write_sandboxed_clip("clips/loopable.ogv");
   assets->load(path, "VideoAsset"_key);
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -334,7 +238,7 @@ TEST_F(VideoManagerTest, RemovingTheObjectBetweenTicksEvictsTheLiveTrackWithNoEx
 
 TEST_F(VideoManagerTest, NonLoopingVideoHoldsLastFrameAndStopsAtNaturalEnd) {
   // A very short, fast clip so end-of-stream arrives quickly.
-  auto path = write_sandboxed_clip("clips/tiny.avi", /*frame_count=*/3, /*fps=*/15);
+  auto path = write_sandboxed_clip("clips/tiny.ogv", /*frame_count=*/3, /*fps=*/15);
   assets->load(path, "VideoAsset"_key);
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -358,7 +262,7 @@ TEST_F(VideoManagerTest, NonLoopingVideoHoldsLastFrameAndStopsAtNaturalEnd) {
 }
 
 TEST_F(VideoManagerTest, LoopingVideoKeepsPlayingPastItsNaturalDuration) {
-  auto path = write_sandboxed_clip("clips/tiny_loop.avi", /*frame_count=*/3, /*fps=*/15);
+  auto path = write_sandboxed_clip("clips/tiny_loop.ogv", /*frame_count=*/3, /*fps=*/15);
   assets->load(path, "VideoAsset"_key);
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -384,10 +288,35 @@ TEST_F(VideoManagerTest, LoopingVideoKeepsPlayingPastItsNaturalDuration) {
   EXPECT_TRUE(video->debug_is_playing(id));
 }
 
+TEST_F(VideoManagerTest, AudioTrackIsPlayedThroughTheAudioManagerAndTheClipFinishes) {
+  auto path = write_sandboxed_clip("clips/with_audio.ogv", /*frame_count=*/4, /*fps=*/10, /*audio_channels=*/2);
+  assets->load(path, "VideoAsset"_key);
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose("Clip", 0.0f, 0.0f);
+  auto& comp = add_video_component(*obj);
+  comp.set_video_name(path);
+  comp.play();
+  lyr->add_object("Clip"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  bison::key_t id = obj->get_as<bison::key_t>("id"_key, bison::key_t{0U});
+  bool had_audio = false;
+  tick_until(*sc, /*max_ticks=*/300, [&] {
+    had_audio = had_audio || video->debug_has_audio(id);
+    return video->debug_is_finished(id);
+  });
+
+  EXPECT_TRUE(had_audio);
+  EXPECT_TRUE(video->debug_is_finished(id));
+  EXPECT_NE(video->current_frame(id).rgba_pixels, nullptr);
+}
+
 TEST(VideoThumbnailTest, DecodesTheDemoVideosFirstFrameIntoACenteredSquare) {
-  const std::filesystem::path demo = std::filesystem::path(GENIE_DEMO_PROJECT_DIR) / "resources/video/portal.mp4";
-  if (!std::filesystem::exists(demo))
-    GTEST_SKIP() << "demo project not baked";
+  const std::filesystem::path demo = std::filesystem::path(GENIE_DEMO_PROJECT_DIR) / "assets/video/portal.ogv";
+  ASSERT_TRUE(std::filesystem::exists(demo));
   std::vector<std::uint8_t> rgba;
   ASSERT_TRUE(bdg::genie::decode_video_thumbnail(demo, 128, rgba));
   ASSERT_EQ(rgba.size(), 128u * 128u * 4u);
@@ -398,7 +327,7 @@ TEST(VideoThumbnailTest, DecodesTheDemoVideosFirstFrameIntoACenteredSquare) {
 }
 
 TEST(VideoThumbnailTest, FailsOnANonVideoFile) {
-  const auto p = std::filesystem::temp_directory_path() / "not_a_video.mp4";
+  const auto p = std::filesystem::temp_directory_path() / "not_a_video.ogv";
   std::ofstream(p) << "plain text";
   std::vector<std::uint8_t> rgba{1};
   EXPECT_FALSE(bdg::genie::decode_video_thumbnail(p, 64, rgba));

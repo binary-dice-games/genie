@@ -304,7 +304,7 @@ std::string asset_type_of(const std::string& ext) {
     return "font";
   if (ext == "wav" || ext == "mp3" || ext == "ogg" || ext == "flac")
     return "sound";
-  if (ext == "mp4" || ext == "webm" || ext == "mkv")
+  if (ext == "ogv")
     return "video";
   if (ext == "scene")
     return "scene";

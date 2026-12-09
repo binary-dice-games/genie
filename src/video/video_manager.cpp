@@ -3,22 +3,12 @@
 /// @brief Registers and implements the per-session video decode/playback
 ///        driver.
 //
-// The sole translation unit that includes FFmpeg's libav* headers -- see
-// video_manager.hpp's pimpl note. This file is only compiled when
-// GENIE_ENABLE_VIDEO is on (see src/CMakeLists.txt); video_asset and
-// video_component carry no FFmpeg dependency of their own.
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-#include <libavutil/channel_layout.h>
-#include <libavutil/imgutils.h>
-#include <libavutil/samplefmt.h>
-#include <libswresample/swresample.h>
-#include <libswscale/swscale.h>
-}
+// Decoding itself is ogg_video_decoder's job (the only file that includes
+// the Xiph codec headers); this file owns the decode threads, the frame
+// hand-off and the AV-sync frame selection.
 
 #include "src/video/video_manager.hpp"
-#include "src/packaging/vfs.hpp"
+#include "src/video/ogg_video_decoder.hpp"
 #include "src/perf/perf_monitor.hpp"
 
 #include "src/assets/video_asset.hpp"
@@ -220,178 +210,30 @@ struct video_track {
 
 namespace {
 
-struct open_codec_result {
-  int stream_index = -1;
-  AVCodecContext* codec_ctx = nullptr;
-};
-
-open_codec_result open_best_stream(AVFormatContext* fmt_ctx, AVMediaType type) {
-  open_codec_result result;
-  const AVCodec* codec = nullptr;
-  int stream_index = av_find_best_stream(fmt_ctx, type, -1, -1, &codec, 0);
-  if (stream_index < 0 || !codec)
-    return result;
-
-  AVCodecContext* ctx = avcodec_alloc_context3(codec);
-  if (!ctx)
-    return result;
-  if (avcodec_parameters_to_context(ctx, fmt_ctx->streams[stream_index]->codecpar) < 0 ||
-      avcodec_open2(ctx, codec, nullptr) < 0) {
-    avcodec_free_context(&ctx);
-    return result;
-  }
-
-  result.stream_index = stream_index;
-  result.codec_ctx = ctx;
-  return result;
-}
-
-// ── FFmpeg custom I/O over genie's virtual file system ─────────────────────
-//
-// Videos are opened through genie::vfs (spec/36_asset_packages section 4.3)
-// with an AVIOContext whose opaque is a heap genie::file_reader. Pair
-// open_input() with close_input(), which frees the custom I/O too.
-
-int vfs_avio_read(void* opaque, uint8_t* buf, int size) {
-  auto* r = static_cast<file_reader*>(opaque);
-  const auto n = r->read(buf, static_cast<std::size_t>(size));
-  return n == 0 ? AVERROR_EOF : static_cast<int>(n);
-}
-
-int64_t vfs_avio_seek(void* opaque, int64_t offset, int whence) {
-  auto* r = static_cast<file_reader*>(opaque);
-  if (whence & AVSEEK_SIZE)
-    return static_cast<int64_t>(r->size());
-  int64_t base = 0;
-  switch (whence & ~AVSEEK_FORCE) {
-    case SEEK_CUR:
-      base = static_cast<int64_t>(r->tell());
-      break;
-    case SEEK_END:
-      base = static_cast<int64_t>(r->size());
-      break;
-    default:
-      break;
-  }
-  const int64_t target = base + offset;
-  if (target < 0 || !r->seek(static_cast<std::uint64_t>(target)))
-    return -1;
-  return target;
-}
-
-/// @brief avformat_open_input() over genie::vfs. @return 0 on success.
-int open_input(AVFormatContext** ctx, const std::filesystem::path& path) {
-  auto reader = vfs::open(path);
-  if (!reader)
-    return -1;
-  constexpr int kBufferSize = 64 * 1024;
-  auto* buffer = static_cast<unsigned char*>(av_malloc(kBufferSize));
-  if (!buffer)
-    return -1;
-  AVIOContext* io = avio_alloc_context(buffer, kBufferSize, 0, reader.get(), vfs_avio_read, nullptr, vfs_avio_seek);
-  if (!io) {
-    av_free(buffer);
-    return -1;
-  }
-  AVFormatContext* fmt = avformat_alloc_context();
-  if (!fmt) {
-    av_freep(&io->buffer);
-    avio_context_free(&io);
-    return -1;
-  }
-  fmt->pb = io;
-  fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
-  file_reader* raw = reader.release();
-  const std::string name = path.filename().string();
-  if (avformat_open_input(&fmt, name.c_str(), nullptr, nullptr) != 0) {
-    // avformat_open_input() frees fmt on failure, but not the custom I/O.
-    av_freep(&io->buffer);
-    avio_context_free(&io);
-    delete raw;
-    return -1;
-  }
-  *ctx = fmt;
-  return 0;
-}
-
-/// @brief avformat_close_input() plus the custom I/O from open_input().
-void close_input(AVFormatContext** ctx) {
-  if (!ctx || !*ctx)
-    return;
-  AVIOContext* io = (*ctx)->pb;
-  avformat_close_input(ctx);
-  if (io) {
-    delete static_cast<file_reader*>(io->opaque);
-    av_freep(&io->buffer);
-    avio_context_free(&io);
-  }
-}
-
 // Runs entirely on its own thread. @p audio is a non-owning pointer, safe
 // for the thread's lifetime because video_manager's destructor joins every
 // track's decode thread before its own members (including audio_) are torn
 // down.
 void decode_thread_main(video_track* track, std::filesystem::path path, key_t channel_layout, audio_manager* audio) {
-  AVFormatContext* fmt_ctx = nullptr;
-  if (open_input(&fmt_ctx, path) != 0) {
-    track->decode_thread_done.store(true, std::memory_order_release);
-    return;
-  }
-  if (avformat_find_stream_info(fmt_ctx, nullptr) < 0) {
-    close_input(&fmt_ctx);
-    track->decode_thread_done.store(true, std::memory_order_release);
-    return;
-  }
-
-  open_codec_result video = open_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO);
-  if (video.stream_index < 0) {
-    // No usable video stream -- nothing this track can ever display.
-    close_input(&fmt_ctx);
-    track->decode_thread_done.store(true, std::memory_order_release);
-    return;
-  }
-  open_codec_result audio_stream = open_best_stream(fmt_ctx, AVMEDIA_TYPE_AUDIO);
-
-  SwsContext* sws_ctx = sws_getContext(video.codec_ctx->width, video.codec_ctx->height, video.codec_ctx->pix_fmt,
-      video.codec_ctx->width, video.codec_ctx->height, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
-  if (!sws_ctx) {
-    // Can't convert this video's pixel format to RGBA -- nothing this track
-    // can ever display.
-    if (audio_stream.codec_ctx)
-      avcodec_free_context(&audio_stream.codec_ctx);
-    avcodec_free_context(&video.codec_ctx);
-    close_input(&fmt_ctx);
+  ogg_video_decoder decoder;
+  if (!decoder.open(path)) {
+    // Missing file, not Ogg, or no Theora stream: this track never shows a
+    // frame (spec/16_video/DESIGN.md, error handling).
     track->decode_thread_done.store(true, std::memory_order_release);
     return;
   }
 
-  SwrContext* swr_ctx = nullptr;
-  std::uint32_t audio_channels = 0;
-  std::uint32_t audio_sample_rate = 0;
-  if (audio_stream.stream_index >= 0 && sws_ctx) {
-    audio_channels = static_cast<std::uint32_t>(audio_stream.codec_ctx->ch_layout.nb_channels);
-    audio_sample_rate = static_cast<std::uint32_t>(audio_stream.codec_ctx->sample_rate);
-    int swr_result = swr_alloc_set_opts2(&swr_ctx, &audio_stream.codec_ctx->ch_layout, AV_SAMPLE_FMT_FLT,
-        audio_stream.codec_ctx->sample_rate, &audio_stream.codec_ctx->ch_layout, audio_stream.codec_ctx->sample_fmt,
-        audio_stream.codec_ctx->sample_rate, 0, nullptr);
-    if (swr_result < 0 || !swr_ctx || swr_init(swr_ctx) < 0) {
-      if (swr_ctx)
-        swr_free(&swr_ctx);
-      swr_ctx = nullptr;
-    } else {
-      track->audio_channels.store(audio_channels, std::memory_order_relaxed);
-      track->audio_sample_rate.store(audio_sample_rate, std::memory_order_relaxed);
-      track->audio_format_ready.store(true, std::memory_order_release);
-    }
-  }
-
-  // Wait (briefly) for tick() to create the push-PCM audio track and
-  // publish its handle, so the very first decoded audio doesn't get
-  // dropped. Give up after ~2s and proceed video-only (has_audio stays
-  // false; AV-sync falls back to wall-clock) if it never arrives -- e.g.
-  // audio_manager has no real playback device, or ran out of tracks.
+  // Audio format handshake: publish the stream's format for tick() to create
+  // the push-PCM track, then wait (briefly) for its handle so the first
+  // decoded audio is not dropped. Give up after ~2s and play video-only
+  // (has_audio stays false; AV-sync falls back to the wall clock) -- e.g.
+  // audio_manager has no playback device.
+  const std::uint32_t audio_channels = decoder.audio_channels();
   void* audio_handle = nullptr;
-  if (swr_ctx) {
+  if (decoder.has_audio()) {
+    track->audio_channels.store(audio_channels, std::memory_order_relaxed);
+    track->audio_sample_rate.store(decoder.audio_sample_rate(), std::memory_order_relaxed);
+    track->audio_format_ready.store(true, std::memory_order_release);
     for (int waited_ms = 0; waited_ms < 2000 && !track->stop_requested.load(); waited_ms += 10) {
       audio_handle = track->audio_handle.load(std::memory_order_acquire);
       if (audio_handle)
@@ -400,151 +242,72 @@ void decode_thread_main(video_track* track, std::filesystem::path path, key_t ch
     }
   }
 
-  const AVStream* video_time_base_stream = fmt_ctx->streams[video.stream_index];
-  double stream_duration_seconds = fmt_ctx->duration != AV_NOPTS_VALUE
-      ? static_cast<double>(fmt_ctx->duration) / AV_TIME_BASE
-      : (video_time_base_stream->duration != AV_NOPTS_VALUE
-                ? static_cast<double>(video_time_base_stream->duration) * av_q2d(video_time_base_stream->time_base)
-                : 0.0);
+  // Timestamps restart at 0 after every rewind(); loop_pts_offset keeps
+  // decoded_frame::pts_seconds monotonic across loops.
   double loop_pts_offset = 0.0;
-  double last_video_pts_seconds = 0.0;
+  double pass_end_seconds = 0.0; // End time of the last frame of this pass.
+  int frames_this_pass = 0;
 
-  AVPacket* packet = av_packet_alloc();
-  AVFrame* frame = av_frame_alloc();
-  std::vector<std::uint8_t> native_rgba(
-      static_cast<std::size_t>(video.codec_ctx->width) * static_cast<std::size_t>(video.codec_ctx->height) * 4);
-  std::uint8_t* dst_planes[4] = {native_rgba.data(), nullptr, nullptr, nullptr};
-  int dst_linesize[4] = {video.codec_ctx->width * 4, 0, 0, 0};
+  ogg_video_decoder::video_frame frame;
+  std::vector<float> pcm;
 
-  // Drains every frame currently buffered inside video.codec_ctx (called
-  // after a normal avcodec_send_packet(), and again after a flush
-  // avcodec_send_packet(..., nullptr) at end-of-stream/before a loop-seek --
-  // decoders reorder/buffer frames internally, so the tail frame(s) of any
-  // segment only ever appear once a flush signal is sent, never from the
-  // packet that logically produced them).
-  auto drain_video_frames = [&]() {
-    while (avcodec_receive_frame(video.codec_ctx, frame) == 0) {
-      sws_scale(sws_ctx, frame->data, frame->linesize, 0, video.codec_ctx->height, dst_planes, dst_linesize);
-
-      int64_t raw_pts = frame->best_effort_timestamp != AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;
-      double pts_seconds =
-          raw_pts != AV_NOPTS_VALUE ? raw_pts * av_q2d(video_time_base_stream->time_base) : last_video_pts_seconds;
-      last_video_pts_seconds = pts_seconds;
-
-      decoded_frame out;
-      out.pts_seconds = pts_seconds + loop_pts_offset;
-      composite_channels(native_rgba.data(), video.codec_ctx->width, video.codec_ctx->height, channel_layout, out);
-
-      track->pending_frames.withWLock([&](std::deque<decoded_frame>& q) { q.push_back(std::move(out)); });
-      av_frame_unref(frame);
+  // Pushes `pcm` into the audio track, retrying on backpressure (ring buffer
+  // full) rather than dropping samples -- the ~500ms buffer plus this short
+  // sleep is enough slack for ordinary decode jitter.
+  auto push_audio = [&]() {
+    audio_handle = track->audio_handle.load(std::memory_order_acquire);
+    if (!audio_handle || audio_channels == 0)
+      return;
+    std::size_t frames_to_push = pcm.size() / audio_channels;
+    const float* cursor = pcm.data();
+    while (frames_to_push > 0 && !track->stop_requested.load(std::memory_order_relaxed)) {
+      const std::size_t written = audio->push_video_audio_frames(audio_handle, cursor, frames_to_push);
+      cursor += written * audio_channels;
+      frames_to_push -= written;
+      if (frames_to_push > 0)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
   };
 
-  // Same role as drain_video_frames(), for the audio codec context.
-  auto drain_audio_frames = [&]() {
-    while (avcodec_receive_frame(audio_stream.codec_ctx, frame) == 0) {
-      int out_bytes =
-          av_samples_get_buffer_size(nullptr, static_cast<int>(audio_channels), frame->nb_samples, AV_SAMPLE_FMT_FLT, 1);
-      if (out_bytes > 0) {
-        std::vector<std::uint8_t> out_buf(static_cast<std::size_t>(out_bytes));
-        std::uint8_t* out_planes[1] = {out_buf.data()};
-        int converted = swr_convert(
-            swr_ctx, out_planes, frame->nb_samples, const_cast<const std::uint8_t**>(frame->data), frame->nb_samples);
-        audio_handle = track->audio_handle.load(std::memory_order_acquire);
-        if (converted > 0 && audio_handle) {
-          std::size_t frames_to_push = static_cast<std::size_t>(converted);
-          const std::uint8_t* push_cursor = out_buf.data();
-          int bytes_per_frame = static_cast<int>(audio_channels) * static_cast<int>(sizeof(float));
-          // Retry on backpressure (ring buffer full) rather than dropping
-          // samples -- the ~500ms buffer plus this short sleep is enough
-          // slack for ordinary decode jitter.
-          while (frames_to_push > 0 && !track->stop_requested.load(std::memory_order_relaxed)) {
-            std::size_t written = audio->push_video_audio_frames(audio_handle, push_cursor, frames_to_push);
-            push_cursor += written * static_cast<std::size_t>(bytes_per_frame);
-            frames_to_push -= written;
-            if (frames_to_push > 0)
-              std::this_thread::sleep_for(std::chrono::milliseconds(5));
-          }
-        }
-      }
-      av_frame_unref(frame);
-    }
-  };
-
-  bool decode_error = false;
   while (!track->stop_requested.load(std::memory_order_relaxed)) {
     if (track->paused.load(std::memory_order_relaxed)) {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
     }
-
-    bool queue_full = track->pending_frames.withRLock(
+    const bool queue_full = track->pending_frames.withRLock(
         [](const std::deque<decoded_frame>& q) { return q.size() >= kMaxQueuedFrames; });
     if (queue_full) {
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
       continue;
     }
 
-    int read_result = av_read_frame(fmt_ctx, packet);
-    if (read_result < 0) {
-      // Flush both decoders regardless of looping or not: a decoder holds
-      // frames back internally for reordering, so the tail frame(s) of
-      // *every* pass (including each loop iteration, not just the final
-      // one) only surface once a null-packet flush is sent -- skipping
-      // this would silently drop the last frame(s) of every loop, not just
-      // the very end.
-      avcodec_send_packet(video.codec_ctx, nullptr);
-      drain_video_frames();
-      if (audio_stream.codec_ctx && swr_ctx) {
-        avcodec_send_packet(audio_stream.codec_ctx, nullptr);
-        drain_audio_frames();
-      }
-
-      if (read_result == AVERROR_EOF && track->loop.load(std::memory_order_relaxed)) {
-        av_seek_frame(fmt_ctx, -1, 0, AVSEEK_FLAG_BACKWARD);
-        avcodec_flush_buffers(video.codec_ctx);
-        if (audio_stream.codec_ctx)
-          avcodec_flush_buffers(audio_stream.codec_ctx);
-        loop_pts_offset += stream_duration_seconds > 0.0 ? stream_duration_seconds : last_video_pts_seconds;
-        continue;
-      }
-      decode_error = read_result != AVERROR_EOF;
-      break; // Non-looping end-of-stream, or a real read error either way stop decoding.
+    ogg_video_decoder::result result;
+    {
+      perf::background_scope perf_scope(perf::background_id::video_decode);
+      result = decoder.read(frame, pcm);
     }
 
-    if (packet->stream_index == video.stream_index) {
-      int sent;
-      {
-        perf::background_scope perf_scope(perf::background_id::video_decode);
-        sent = avcodec_send_packet(video.codec_ctx, packet);
-      }
-      if (sent == 0)
-        drain_video_frames();
-    } else if (audio_stream.codec_ctx && packet->stream_index == audio_stream.stream_index && swr_ctx) {
-      if (avcodec_send_packet(audio_stream.codec_ctx, packet) == 0)
-        drain_audio_frames();
+    if (result == ogg_video_decoder::result::video) {
+      decoded_frame out;
+      out.pts_seconds = frame.pts_seconds + loop_pts_offset;
+      pass_end_seconds = std::max(pass_end_seconds, frame.pts_seconds + decoder.frame_duration());
+      ++frames_this_pass;
+      composite_channels(frame.rgba.data(), frame.width, frame.height, channel_layout, out);
+      track->pending_frames.withWLock([&](std::deque<decoded_frame>& q) { q.push_back(std::move(out)); });
+    } else if (result == ogg_video_decoder::result::audio) {
+      push_audio();
+    } else if (result == ogg_video_decoder::result::end_of_stream && track->loop.load(std::memory_order_relaxed) &&
+        frames_this_pass > 0 && decoder.rewind()) {
+      loop_pts_offset += pass_end_seconds;
+      pass_end_seconds = 0.0;
+      frames_this_pass = 0;
+    } else {
+      break; // Non-looping end of stream, or a decode error.
     }
-
-    av_packet_unref(packet);
   }
 
-  av_frame_free(&frame);
-  av_packet_free(&packet);
-  if (swr_ctx)
-    swr_free(&swr_ctx);
-  if (sws_ctx)
-    sws_freeContext(sws_ctx);
-  if (audio_stream.codec_ctx)
-    avcodec_free_context(&audio_stream.codec_ctx);
-  avcodec_free_context(&video.codec_ctx);
-  close_input(&fmt_ctx);
-
-  (void)decode_error; // No dedicated error surface yet -- see
-                      // spec/16_video/DESIGN.md's "`video_manager` & the
-                      // AV-sync algorithm" section.
   track->decode_thread_done.store(true, std::memory_order_release);
 }
-
 } // namespace
 
 // ── video_manager::impl ───────────────────────────────────────────────────────
@@ -852,6 +615,11 @@ bool video_manager::debug_is_finished(key_t object_id) const {
   return it == impl_->tracks.end() ? false : it->second->finished;
 }
 
+bool video_manager::debug_has_audio(key_t object_id) const {
+  auto it = impl_->tracks.find(object_id);
+  return it != impl_->tracks.end() && it->second->has_audio;
+}
+
 std::size_t video_manager::debug_live_track_count() const {
   return impl_->tracks.size();
 }
@@ -870,63 +638,46 @@ void register_video_manager() {
 
 bool decode_video_thumbnail(const std::filesystem::path& path, int size, std::vector<std::uint8_t>& rgba) {
   rgba.clear();
-  AVFormatContext* fmt_ctx = nullptr;
-  if (open_input(&fmt_ctx, path) != 0)
+  ogg_video_decoder decoder;
+  if (size <= 0 || !decoder.open(path))
     return false;
-  if (avformat_find_stream_info(fmt_ctx, nullptr) < 0) {
-    close_input(&fmt_ctx);
-    return false;
+  ogg_video_decoder::video_frame frame;
+  std::vector<float> pcm;
+  for (;;) { // Skip audio until the first picture.
+    const auto r = decoder.read(frame, pcm);
+    if (r == ogg_video_decoder::result::video)
+      break;
+    if (r != ogg_video_decoder::result::audio)
+      return false;
   }
-  open_codec_result video = open_best_stream(fmt_ctx, AVMEDIA_TYPE_VIDEO);
-  if (video.stream_index < 0) {
-    close_input(&fmt_ctx);
+  const int src_w = frame.width, src_h = frame.height;
+  if (src_w <= 0 || src_h <= 0)
     return false;
-  }
-
-  const int src_w = video.codec_ctx->width, src_h = video.codec_ctx->height;
-  const double fit = src_w > 0 && src_h > 0 ? std::min(double(size) / src_w, double(size) / src_h) : 0.0;
+  const double fit = std::min(double(size) / src_w, double(size) / src_h);
   const int dst_w = std::max(1, int(src_w * fit)), dst_h = std::max(1, int(src_h * fit));
-  SwsContext* sws = fit > 0.0 ? sws_getContext(src_w, src_h, video.codec_ctx->pix_fmt, dst_w, dst_h, AV_PIX_FMT_RGBA,
-                                    SWS_BILINEAR, nullptr, nullptr, nullptr)
-                              : nullptr;
-  AVPacket* packet = av_packet_alloc();
-  AVFrame* frame = av_frame_alloc();
-  bool ok = false;
-  auto convert = [&] {
-    std::vector<std::uint8_t> scaled(static_cast<std::size_t>(dst_w) * dst_h * 4);
-    std::uint8_t* planes[4] = {scaled.data(), nullptr, nullptr, nullptr};
-    int strides[4] = {dst_w * 4, 0, 0, 0};
-    sws_scale(sws, frame->data, frame->linesize, 0, src_h, planes, strides);
-    rgba.assign(static_cast<std::size_t>(size) * size * 4, 0);
-    const int ox = (size - dst_w) / 2, oy = (size - dst_h) / 2;
-    for (int y = 0; y < dst_h; ++y)
-      std::memcpy(&rgba[(static_cast<std::size_t>(oy + y) * size + ox) * 4], &scaled[static_cast<std::size_t>(y) * dst_w * 4],
-          static_cast<std::size_t>(dst_w) * 4);
-    ok = true;
-  };
-  if (sws && packet && frame) {
-    // A few packets at most: the first picture normally arrives immediately.
-    for (int reads = 0; !ok && reads < 200 && av_read_frame(fmt_ctx, packet) >= 0; ++reads) {
-      if (packet->stream_index == video.stream_index && avcodec_send_packet(video.codec_ctx, packet) == 0 &&
-          avcodec_receive_frame(video.codec_ctx, frame) == 0)
-        convert();
-      av_packet_unref(packet);
-    }
-    if (!ok) { // decoders that buffer: flush
-      avcodec_send_packet(video.codec_ctx, nullptr);
-      if (avcodec_receive_frame(video.codec_ctx, frame) == 0)
-        convert();
+  rgba.assign(static_cast<std::size_t>(size) * size * 4, 0);
+  const int ox = (size - dst_w) / 2, oy = (size - dst_h) / 2;
+  // Bilinear resample of the frame into the centered rectangle.
+  for (int y = 0; y < dst_h; ++y) {
+    const double sy = std::clamp((y + 0.5) * src_h / dst_h - 0.5, 0.0, double(src_h - 1));
+    const int y0 = int(sy), y1 = std::min(y0 + 1, src_h - 1);
+    const double fy = sy - y0;
+    for (int x = 0; x < dst_w; ++x) {
+      const double sx = std::clamp((x + 0.5) * src_w / dst_w - 0.5, 0.0, double(src_w - 1));
+      const int x0 = int(sx), x1 = std::min(x0 + 1, src_w - 1);
+      const double fx = sx - x0;
+      std::uint8_t* out = &rgba[(static_cast<std::size_t>(oy + y) * size + ox + x) * 4];
+      for (int c = 0; c < 4; ++c) {
+        auto at = [&](int px, int py) {
+          return double(frame.rgba[(static_cast<std::size_t>(py) * src_w + px) * 4 + c]);
+        };
+        const double top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * fx;
+        const double bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * fx;
+        out[c] = static_cast<std::uint8_t>(top + (bottom - top) * fy + 0.5);
+      }
     }
   }
-  if (sws)
-    sws_freeContext(sws);
-  av_frame_free(&frame);
-  av_packet_free(&packet);
-  avcodec_free_context(&video.codec_ctx);
-  close_input(&fmt_ctx);
-  if (!ok)
-    rgba.clear();
-  return ok;
+  return true;
 }
 
 } // namespace bdg::genie

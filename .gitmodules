@@ -18,3 +18,12 @@
 	url = https://github.com/binary-dice-games/genie-assets.git
 	branch = main
 	update = none
+[submodule "extern/ogg"]
+	path = extern/ogg
+	url = https://github.com/xiph/ogg.git
+[submodule "extern/vorbis"]
+	path = extern/vorbis
+	url = https://github.com/xiph/vorbis.git
+[submodule "extern/theora"]
+	path = extern/theora
+	url = https://github.com/xiph/theora.git

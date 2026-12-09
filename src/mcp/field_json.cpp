@@ -84,7 +84,7 @@ std::optional<key_t> asset_class_for_path(const std::string& path) {
     return key_t{"SoundAsset"};
   if (ext == "mat")
     return key_t{"MaterialAsset"};
-  if (ext == "mp4" || ext == "webm" || ext == "mkv")
+  if (ext == "ogv")
     return key_t{"VideoAsset"};
   return std::nullopt;
 }

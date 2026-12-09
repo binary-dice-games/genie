@@ -168,6 +168,10 @@ class video_manager : public bison::dynamic {
   ///        and is holding its last frame. Test-only introspection hook.
   bool debug_is_finished(bison::key_t object_id) const;
 
+  /// @brief Whether @p object_id's track currently plays an audio track
+  ///        through `audio_manager`. Test-only introspection hook.
+  bool debug_has_audio(bison::key_t object_id) const;
+
   /// @brief Number of tracks this manager currently has live decode state
   ///        for. Test-only introspection hook.
   std::size_t debug_live_track_count() const;

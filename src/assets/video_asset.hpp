@@ -11,7 +11,7 @@
 namespace bdg::genie {
 
 /**
- * @brief A video resource (MP4/MOV, WebM/MKV, Ogg, AVI) loaded from disk.
+ * @brief An Ogg Theora video resource (`.ogv`) loaded from disk.
  *
  * Field (registered by `register_video_asset()`):
  *  - `"path"` (`std::string`) -- resource-relative file path, sandboxed the
@@ -19,8 +19,8 @@ namespace bdg::genie {
  *
  * `load_contents()` is a cheap magic-bytes validation only (mirroring
  * `sound_asset::load_contents()`'s exact division of labor), not a real
- * FFmpeg demux: the actual, expensive decoder resources (`AVFormatContext`/
- * `AVCodecContext`) are created later, lazily, by whichever decode thread
+ * demux: the decoder (`ogg_video_decoder`) is created later, lazily, by
+ * whichever decode thread
  * actually plays this video (`video_manager`, spec/16_video/DESIGN.md), never
  * on `asset_manager`'s background worker. Like `sound_asset`, this asset holds
  * no plain-C++ "resolved handle" member of its own -- `video_manager` owns all
@@ -40,13 +40,10 @@ class video_asset : public asset {
   }
 
   /**
-   * @brief Validate that @p resolved_path looks like a real MP4/MOV, WebM/
-   *        MKV, Ogg, or AVI container, by its leading magic bytes.
-   *
-   * Checks for an MP4/MOV `"ftyp"` box (bytes 4-7), the WebM/MKV EBML header
-   * (`0x1A 0x45 0xDF 0xA3`), the Ogg `"OggS"` signature, or an AVI RIFF
-   * header (`"RIFF"`/`"AVI "`, the same structure as `sound_asset`'s WAV
-   * check) -- deliberately not a real demux: see the class doc comment.
+   * @brief Validate that @p resolved_path starts with the Ogg `"OggS"`
+   *        page signature -- deliberately not a real demux: see the class
+   *        doc comment. Whether the file holds a Theora stream is found out
+   *        when it plays.
    */
   bool load_contents(const std::filesystem::path& resolved_path) override;
 };

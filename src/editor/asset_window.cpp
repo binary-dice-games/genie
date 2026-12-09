@@ -90,7 +90,7 @@ std::string type_icon(const std::string& filename) {
     return genie_icon("font");
   if (has(".wav") || has(".mp3") || has(".ogg") || has(".flac"))
     return wish_icon("audio");
-  if (has(".mp4") || has(".webm") || has(".mkv") || has(".mov"))
+  if (has(".ogv"))
     return genie_icon("video");
   if (has(".py"))
     return wish_icon("edit"); // a game script (spec/23_scripting)
@@ -427,8 +427,8 @@ void asset_window::refresh_from_disk(context& gs) {
         entry.drag_class = "FontAsset"; // a Text component's Font slot
       else if (ext == "wav" || ext == "ogg" || ext == "mp3" || ext == "flac")
         entry.drag_class = "SoundAsset";
-      else if (ext == "mp4" || ext == "webm" || ext == "mkv" || ext == "avi")
-        entry.drag_class = "VideoAsset";
+      else if (ext == "ogv")
+        entry.drag_class = "VideoAsset"; // Ogg Theora (spec/16_video)
       else if (ext == "py")
         entry.drag_class = "ScriptAsset"; // a Script component's slot (spec/23_scripting)
       else if (ext == "prefab")
@@ -442,11 +442,7 @@ void asset_window::refresh_from_disk(context& gs) {
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))
         entry.thumbnail_src = sidecar;
-      bool video_thumbs = false;
-#ifdef GENIE_VIDEO_ENABLED
-      video_thumbs = ext == "mp4" || ext == "webm" || ext == "mkv" || ext == "avi";
-#endif
-      if (ext == "scene" || ext == "prefab" || ext == "mat" || ext == "ttf" || ext == "otf" || video_thumbs)
+      if (ext == "scene" || ext == "prefab" || ext == "mat" || ext == "ttf" || ext == "otf" || ext == "ogv")
         request_thumbnail(gs, rel_path);
       // No assignable asset kind for a non-image file this iteration --
       // entry.drag_class stays empty (see the class doc comment).
