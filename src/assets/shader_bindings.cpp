@@ -11,7 +11,7 @@ namespace bdg::genie {
 
 using namespace bdg::bison;
 
-void rebuild_shader_bindings(dynamic& target, shader_asset* shader, shader_texture_values textures) {
+void rebuild_shader_bindings(dynamic& target, shader_asset* shader) {
   dynamic_ptr old_params;
   if (const auto* f = target.findField<dynamic_ptr>("shader_params"_key))
     old_params = *f;
@@ -59,15 +59,11 @@ void rebuild_shader_bindings(dynamic& target, shader_asset* shader, shader_textu
       continue;
     key_t field_key{slot_name};
 
-    field value = textures == shader_texture_values::paths ? field{std::string{}} : field{dynamic_ptr{}};
-    if (old_textures) {
-      if (textures == shader_texture_values::paths) {
-        if (const auto* old_value = old_textures->findField<std::string>(field_key))
-          value = field{*old_value};
-      } else if (const auto* old_value = old_textures->findField<dynamic_ptr>(field_key)) {
+    // A texture path: a scene field never holds an asset pointer (spec/04).
+    field value{std::string{}};
+    if (old_textures)
+      if (const auto* old_value = old_textures->findField<std::string>(field_key))
         value = field{*old_value};
-      }
-    }
     value.addAttribute(attr<ShaderTexture>());
     value.addAttribute(attr<DisplayName>(slot_name));
     value.addAttribute(attr<Category>("Shader Textures"));

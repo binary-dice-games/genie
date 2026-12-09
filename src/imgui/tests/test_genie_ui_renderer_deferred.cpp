@@ -2,7 +2,7 @@
 //
 // Deferred pipeline tests (spec/07_rendering/DESIGN.md's "Deferred
 // pipeline" section): pass shapes, G-buffer inputs, lighting uniforms,
-// batching, material shaders and debug views. test_genie_ui_renderer.cpp
+// batching, sprite shaders and debug views. test_genie_ui_renderer.cpp
 // covers what the scene draws and the overlays, with the same
 // mock_deferred_renderer (mock_deferred_renderer.hpp).
 //
@@ -15,7 +15,6 @@
 #include "src/animation/animation_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
-#include "src/assets/material_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
@@ -29,7 +28,6 @@
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -143,7 +141,7 @@ std::string write_test_atlas(const genie::context& gs, const std::string& rel_pa
 // "loading" -- atlas_asset::load_contents() runs for real on the background
 // worker (unlike GPU texture resolution, which mock_deferred_renderer
 // bypasses entirely), so callers must wait for it before
-// material_asset::resolved_atlas() can find a populated atlas_asset.
+// mesh_component::resolved_atlas() can find a populated atlas_asset.
 void wait_for_atlas_loaded(genie::context& gs, const std::string& path) {
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while (std::chrono::steady_clock::now() < deadline) {
@@ -161,10 +159,7 @@ void wait_for_atlas_loaded(genie::context& gs, const std::string& path) {
 void build_test_scene(genie::context& gs, const std::string& atlas_filter = "linear") {
   write_test_atlas(gs, "textures/test.atlas", "chair", atlas_filter);
 
-  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
-      gs.asset_manager->load("materials/test.mat", "MaterialAsset"_key));
-  ASSERT_NE(mat, nullptr);
-  mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
+  gs.asset_manager->load("textures/test.atlas", "AtlasAsset"_key);
   wait_for_atlas_loaded(gs, "textures/test.atlas");
 
   auto make_quad = [](float depth) {
@@ -177,11 +172,8 @@ void build_test_scene(genie::context& gs, const std::string& atlas_filter = "lin
     auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
+    (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
     obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-
-    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    matc->set_material_name("materials/test.mat");
-    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
 
     return obj;
   };
@@ -217,7 +209,7 @@ void build_test_scene(genie::context& gs, const std::string& atlas_filter = "lin
   ASSERT_NE(gs.scene_manager->load("deferred_scene.bin", "DeferredTestScene"_key), nullptr);
 }
 
-// Builds a scene (spec/07_rendering/DESIGN.md's "Material shaders" section)
+// Builds a scene (spec/42_sprite_surface/DESIGN.md section 3.1)
 // with two objects sharing the same mesh/texture: "Plain" has no shader (the
 // existing fixed-pipeline path), and "Shaded" references a shader_asset
 // declaring one Custom-usage scalar param ("rim", set to a known non-default
@@ -225,10 +217,8 @@ void build_test_scene(genie::context& gs, const std::string& atlas_filter = "lin
 // "Plain" uses) -- so a test can assert both objects' geometry-pass draws in
 // one render_viewport() call and compare them directly.
 void build_shader_test_scene(genie::context& gs) {
-  // Still a real texture_asset (not an atlas reference): shader-declared
-  // custom texture slots ("mask" below) are out of scope for the atlas
-  // refactor and keep referencing plain texture_asset dynamic_ptrs, exactly
-  // as before (spec/07_rendering/DESIGN.md's "Material shaders" section).
+  // Still a real texture_asset (not an atlas reference): a shader-declared
+  // custom texture slot ("mask" below) holds a plain texture path.
   auto tex = std::dynamic_pointer_cast<genie::texture_asset>(
       gs.asset_manager->load("textures/test.png", "TextureAsset"_key));
   ASSERT_NE(tex, nullptr);
@@ -258,42 +248,29 @@ void build_shader_test_scene(genie::context& gs) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   ASSERT_EQ((*shader)["state"_key].as<bison::key_t>().id, "loaded"_key.id);
 
-  auto plain_mat = std::dynamic_pointer_cast<genie::material_asset>(
-      gs.asset_manager->load("materials/plain.mat", "MaterialAsset"_key));
-  ASSERT_NE(plain_mat, nullptr);
-  plain_mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
-
-  auto shaded_mat = std::dynamic_pointer_cast<genie::material_asset>(
-      gs.asset_manager->load("materials/shaded.mat", "MaterialAsset"_key));
-  ASSERT_NE(shaded_mat, nullptr);
-  shaded_mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
+  gs.asset_manager->load("textures/test.atlas", "AtlasAsset"_key);
   wait_for_atlas_loaded(gs, "textures/test.atlas");
-  shaded_mat->set_shader_name("shaders/toon.shader", *gs.asset_manager);
-  ASSERT_NE(shaded_mat->resolved_shader(*gs.asset_manager), nullptr);
-  auto* textures_obj = (*shaded_mat)["shader_textures"_key].as<dynamic_ptr>().get();
-  ASSERT_NE(textures_obj, nullptr);
-  (*textures_obj)["mask"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(tex)};
-  auto* params_obj = (*shaded_mat)["shader_params"_key].as<dynamic_ptr>().get();
-  ASSERT_NE(params_obj, nullptr);
-  (*params_obj)["rim"_key] = std::vector<float>{7.5f};
 
-  auto make_object = [](const std::string& material_name) {
+  // Plain has no shader; Shaded runs "toon" with authored values.
+  auto make_object = [](genie::layer& lyr, bison::key_t name) {
     auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
+    mesh->set_image("textures/test.atlas#chair");
     obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    matc->set_material_name(material_name);
-    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
-    return obj;
+    lyr.add_object(name, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return mesh;
   };
-
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
-  lyr->add_object("Plain"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object("materials/plain.mat"))});
-  lyr->add_object("Shaded"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object("materials/shaded.mat"))});
+  make_object(*lyr, "Plain"_key);
+  auto shaded = make_object(*lyr, "Shaded"_key);
+  shaded->set_shader_name("shaders/toon.shader");
+  ASSERT_NE(shaded->resolved_shader(*gs.asset_manager), nullptr);
+  (*(*shaded)["shader_params"_key].as<dynamic_ptr>())["rim"_key] = std::vector<float>{7.5f};
+  (*(*shaded)["shader_textures"_key].as<dynamic_ptr>())["mask"_key] = std::string{"textures/test.png"};
 
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
@@ -512,19 +489,30 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferDecodesNormalsInTheLight
 
 // ── Geometry vertex contents ──────────────────────────────────────────────────
 
-TEST_F(RenderViewportDeferredTest, GeometryVertexCarriesMaterialColorAndEmissive) {
+namespace {
+
+/// @brief Sets every mesh of the "DeferredTestScene" through @p edit.
+void edit_meshes(genie::context& gs, const std::function<void(genie::mesh_component&)>& edit) {
+  genie::scene_ptr sc = gs.scene_manager->find("DeferredTestScene"_key);
+  ASSERT_NE(sc, nullptr);
+  sc->for_each_component<genie::mesh_component>(
+      "MeshComponent"_key, [&](genie::layer&, genie::object&, genie::mesh_component& mesh) { edit(mesh); });
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, GeometryVertexCarriesMeshColorAndEmissive) {
   // spec/28_unified_deferred_rendering section 3.2: the vertex carries the
-  // material colour as its tint and the material's emissive; overlap comes
-  // from draw order, so "Far" (pose depth 5) is drawn before "Near" (1).
+  // mesh colour as its tint and the mesh's emissive; overlap comes from
+  // draw order, so "Far" (pose depth 5) is drawn before "Near" (1).
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
-  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
-      gs->asset_manager->find("materials/test.mat", "MaterialAsset"_key));
-  ASSERT_NE(mat, nullptr);
-  mat->set_color(genie::color4{0.5f, 0.25f, 0.75f, 1.0f});
-  (*mat)["emissive"_key] = 0.4f;
+  edit_meshes(*gs, [](genie::mesh_component& mesh) {
+    mesh["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f, 1.0f};
+    mesh["emissive"_key] = 0.4f;
+  });
 
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
@@ -604,13 +592,10 @@ void build_interleaved_scene(genie::context& gs) {
   write_test_atlas(gs, "textures/one.atlas", "chair");
   write_test_atlas(gs, "textures/two.atlas", "chair");
   for (const char* name : {"one", "two"}) {
-    auto mat = std::dynamic_pointer_cast<genie::material_asset>(
-        gs.asset_manager->load(std::string("materials/") + name + ".mat", "MaterialAsset"_key));
-    ASSERT_NE(mat, nullptr);
-    mat->set_image(std::string("textures/") + name + ".atlas#chair", *gs.asset_manager);
+    gs.asset_manager->load(std::string("textures/") + name + ".atlas", "AtlasAsset"_key);
     wait_for_atlas_loaded(gs, std::string("textures/") + name + ".atlas");
   }
-  auto make = [](const std::string& name, float y, const std::string& material) {
+  auto make = [](const std::string& name, float y, const std::string& image) {
     auto obj = genie::object::create(name);
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(0.0f, y);
@@ -618,17 +603,15 @@ void build_interleaved_scene(genie::context& gs) {
     auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
+    (*mesh)["image"_key] = image;
     obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    matc->set_material_name(material);
-    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
     return obj;
   };
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   (*lyr)["sort_mode"_key] = "YSort"_key;
-  lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("A", 0.0f, "materials/one.mat"))});
-  lyr->add_object("B"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("B", 10.0f, "materials/two.mat"))});
-  lyr->add_object("C"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("C", 20.0f, "materials/one.mat"))});
+  lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("A", 0.0f, "textures/one.atlas#chair"))});
+  lyr->add_object("B"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("B", 10.0f, "textures/two.atlas#chair"))});
+  lyr->add_object("C"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make("C", 20.0f, "textures/one.atlas#chair"))});
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
   sc->save("interleaved.bin", gs.resource_dir);
@@ -677,9 +660,7 @@ namespace {
 genie::scene_ptr build_particle_scene(genie::context& gs, float emissive = 0.0f) {
   write_test_atlas(gs, "textures/one.atlas", "chair");
   write_test_atlas(gs, "textures/two.atlas", "chair");
-  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
-      gs.asset_manager->load("materials/one.mat", "MaterialAsset"_key));
-  mat->set_image("textures/one.atlas#chair", *gs.asset_manager);
+  gs.asset_manager->load("textures/one.atlas", "AtlasAsset"_key);
   wait_for_atlas_loaded(gs, "textures/one.atlas");
   auto sprite = [](const std::string& name, float y) {
     auto obj = genie::object::create(name);
@@ -689,10 +670,8 @@ genie::scene_ptr build_particle_scene(genie::context& gs, float emissive = 0.0f)
     auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
+    (*mesh)["image"_key] = std::string{"textures/one.atlas#chair"};
     obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    matc->set_material_name("materials/one.mat");
-    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
     return obj;
   };
   auto emitter_obj = genie::object::create("Emitter");
@@ -1013,15 +992,13 @@ TEST_F(RenderViewportDeferredTest, DirectionalWithoutElevationStaysHorizontal) {
   sa.stop();
 }
 
-TEST_F(RenderViewportDeferredTest, MaterialEmissiveReachesEveryGeometryVertex) {
+TEST_F(RenderViewportDeferredTest, MeshEmissiveReachesEveryGeometryVertex) {
   for (float emissive : {0.0f, 0.75f}) {
     test::session_host sa{std::make_unique<wish::null_renderer>()};
     sa.start();
     genie::context* gs = sa.ctx;
     build_test_scene(*gs);
-    auto mat = gs->asset_manager->find("materials/test.mat", "MaterialAsset"_key);
-    ASSERT_NE(mat, nullptr);
-    (*mat)["emissive"_key] = emissive;
+    edit_meshes(*gs, [&](genie::mesh_component& mesh) { mesh["emissive"_key] = emissive; });
 
     auto vp = make_deferred_viewport();
     mock_deferred_renderer renderer;
@@ -1043,9 +1020,9 @@ TEST_F(RenderViewportDeferredTest, MaterialEmissiveReachesEveryGeometryVertex) {
   }
 }
 
-// ── Per-material shader binding (spec/07_rendering/DESIGN.md) ───────────────
+// ── Sprite shader binding (spec/42_sprite_surface section 3.1) ──────────────
 
-TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureAfterFixedThree) {
+TEST_F(RenderViewportDeferredTest, MeshWithCustomShaderAppendsCustomTextureAfterTheFixedTwo) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -1095,7 +1072,7 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderAppendsCustomTextureA
   sa.stop();
 }
 
-TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderPacksCustomParamValueIntoUniformBytes) {
+TEST_F(RenderViewportDeferredTest, MeshWithCustomShaderPacksCustomParamValueIntoUniformBytes) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -1113,7 +1090,7 @@ TEST_F(RenderViewportDeferredTest, MaterialWithCustomShaderPacksCustomParamValue
   ASSERT_NE(shaded_draw, nullptr);
 
   // One declared float param ("rim") -> std140-packs to a single 4-byte
-  // float at offset 0, holding the material-authored value (7.5, set by
+  // float at offset 0, holding the mesh-authored value (7.5, set by
   // build_shader_test_scene()), not the shader's declared default (1).
   ASSERT_GE(shaded_draw->uniform_bytes.size(), sizeof(float));
   float rim_value = 0.0f;
@@ -1312,19 +1289,14 @@ std::shared_ptr<genie::object> make_sorting_quad(float y, float depth) {
   auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
   (*mesh)["width"_key] = 10.0f;
   (*mesh)["height"_key] = 10.0f;
+  (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
   obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-  auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-  matc->set_material_name("materials/test.mat");
-  obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
   return obj;
 }
 
-void prepare_sorting_material(genie::context& gs) {
+void prepare_sorting_atlas(genie::context& gs) {
   write_test_atlas(gs, "textures/test.atlas", "chair", "linear");
-  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
-      gs.asset_manager->load("materials/test.mat", "MaterialAsset"_key));
-  ASSERT_NE(mat, nullptr);
-  mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
+  gs.asset_manager->load("textures/test.atlas", "AtlasAsset"_key);
   wait_for_atlas_loaded(gs, "textures/test.atlas");
 }
 
@@ -1334,7 +1306,7 @@ TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
-  prepare_sorting_material(*gs);
+  prepare_sorting_atlas(*gs);
   // The back layer's quad has the *smaller* pose depth; layer order still
   // puts it behind: it is submitted first.
   auto back = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -1838,7 +1810,7 @@ TEST_F(RenderViewportDeferredTest, PostProcessingCostsPassesOnlyForWhatIsUsed) {
   sa.stop();
 }
 
-// ── Sprite surface parity (spec/42_sprite_surface/PLAN.md step 3) ──
+// ── Sprite surface (spec/42_sprite_surface) ──
 
 namespace {
 
@@ -1864,87 +1836,6 @@ bool load_one_quad(genie::context& gs, const std::string& scene_file,
 }
 
 } // namespace
-
-TEST_F(RenderViewportDeferredTest, MeshImageDrawsLikeTheEquivalentMaterial) {
-  test::session_host sa{std::make_unique<wish::null_renderer>()};
-  sa.start();
-  genie::context* gs = sa.ctx;
-  prepare_sorting_material(*gs);
-  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
-      gs->asset_manager->find("materials/test.mat", "MaterialAsset"_key));
-  ASSERT_NE(mat, nullptr);
-  mat->set_color(genie::color4{0.5f, 0.25f, 0.75f, 1.0f});
-
-  // The geometry-pass draws of the scene loaded last.
-  auto render = [&] {
-    auto vp = make_deferred_viewport();
-    mock_deferred_renderer renderer;
-    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-    std::vector<mock_deferred_renderer::draw_record> out;
-    for (const auto& draw : renderer.draws)
-      if (draw.pass_index == 0)
-        out.push_back(draw);
-    return out;
-  };
-
-  ASSERT_TRUE(load_one_quad(*gs, "by_material.bin", [](genie::object& obj, genie::mesh_component&) {
-    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    matc->set_material_name("materials/test.mat");
-    obj.set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
-  }));
-  auto by_material = render();
-  ASSERT_TRUE(load_one_quad(*gs, "by_mesh.bin", [](genie::object&, genie::mesh_component& mesh) {
-    mesh.set_image("textures/test.atlas#chair");
-    mesh["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f, 1.0f};
-  }));
-  auto by_mesh = render();
-
-  ASSERT_EQ(by_material.size(), 1u);
-  ASSERT_EQ(by_mesh.size(), 1u);
-  EXPECT_EQ(by_mesh[0].pipeline, by_material[0].pipeline);
-  EXPECT_EQ(by_mesh[0].textures, by_material[0].textures);
-  EXPECT_EQ(by_mesh[0].uniform_bytes, by_material[0].uniform_bytes);
-  EXPECT_EQ(by_mesh[0].vertex_bytes, by_material[0].vertex_bytes);
-  ASSERT_GE(by_mesh[0].vertex_bytes.size(), sizeof(captured_geometry_vertex));
-  captured_geometry_vertex v{};
-  std::memcpy(&v, by_mesh[0].vertex_bytes.data(), sizeof(v));
-  EXPECT_FLOAT_EQ(v.r, 0.5f);
-  EXPECT_FLOAT_EQ(v.g, 0.25f);
-  EXPECT_FLOAT_EQ(v.b, 0.75f);
-  sa.stop();
-}
-
-TEST_F(RenderViewportDeferredTest, MeshShaderBindsItsParamsAndTextures) {
-  test::session_host sa{std::make_unique<wish::null_renderer>()};
-  sa.start();
-  genie::context* gs = sa.ctx;
-  build_shader_test_scene(*gs); // loads the atlas, "toon" shader and test.png
-
-  ASSERT_TRUE(load_one_quad(*gs, "mesh_shader.bin", [&](genie::object&, genie::mesh_component& mesh) {
-    mesh.set_image("textures/test.atlas#chair");
-    mesh.set_shader_name("shaders/toon.shader");
-    ASSERT_NE(mesh.resolved_shader(*gs->asset_manager), nullptr);
-    (*mesh["shader_params"_key].as<dynamic_ptr>())["rim"_key] = std::vector<float>{7.5f};
-    (*mesh["shader_textures"_key].as<dynamic_ptr>())["mask"_key] = std::string{"textures/test.png"};
-  }));
-
-  auto vp = make_deferred_viewport();
-  mock_deferred_renderer renderer;
-  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
-
-  const mock_deferred_renderer::draw_record* draw = nullptr;
-  for (const auto& d : renderer.draws)
-    if (d.pass_index == 0)
-      draw = &d;
-  ASSERT_NE(draw, nullptr);
-  ASSERT_EQ(draw->textures.size(), 3u); // albedo, normal, then "mask"
-  EXPECT_NE(draw->textures[2], draw->textures[0]);
-  ASSERT_GE(draw->uniform_bytes.size(), sizeof(float));
-  float rim_value = 0.0f;
-  std::memcpy(&rim_value, draw->uniform_bytes.data(), sizeof(float));
-  EXPECT_FLOAT_EQ(rim_value, 7.5f);
-  sa.stop();
-}
 
 TEST_F(RenderViewportDeferredTest, AnimatedSpriteDrawsItsFrameWithTheMeshSurface) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};

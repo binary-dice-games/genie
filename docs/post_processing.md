@@ -6,7 +6,7 @@ bloom, depth of field, a CRT monitor, a palette, a transition. Design:
 
 ## Effects are project assets
 
-Effects belong to a project, like its materials and atlases: sources in
+Effects belong to a project, like its shaders and atlases: sources in
 `assets/postfx/`, listed in the Assets panel under **postfx**. The demo
 project ships a library of them; copy the files you want into your project.
 

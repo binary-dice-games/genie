@@ -6,7 +6,7 @@
 #include "src/assets/animation_asset.hpp"
 #include "src/loading/asset_dependencies.hpp"
 #include "src/loading/scene_loader.hpp"
-#include "src/scene/material_component.hpp"
+#include "src/scene/mesh_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -42,12 +42,12 @@ class SceneLoaderTest : public test::GenieSessionTest {
     auto lyr = dynamic::create_instance("genie"_key, "Layer"_key);
     world->add_layer(bdg::bison::key_t{"Layer"}, lyr);
     auto obj = genie::object::create("hero");
-    auto material = dynamic::instantiate<genie::material_component>(
-        "genie"_key, "MaterialComponent"_key);
-    material->set_material_name("missing.mat");
+    auto mesh = dynamic::instantiate<genie::mesh_component>(
+        "genie"_key, "MeshComponent"_key);
+    mesh->set_image("missing.atlas#hero");
     obj->set_component(
-        "MaterialComponent"_key,
-        dynamic_ptr{std::static_pointer_cast<dynamic>(material)});
+        "MeshComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     dynamic_cast<genie::layer*>(lyr.get())->add_object(
         bdg::bison::key_t{"hero"}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
     ctx_->scene_manager->save(bdg::bison::key_t{"source"}, "world.scene");
@@ -103,7 +103,7 @@ TEST_F(
   ASSERT_NE(ctx_->scene_manager->find(bdg::bison::key_t{"world"}), nullptr);
   EXPECT_EQ(active(), bdg::bison::key_t{"menu"});
   EXPECT_EQ(previous_, "menu");
-  EXPECT_EQ(status.failed_assets, std::vector<std::string>{"missing.mat"});
+  EXPECT_EQ(status.failed_assets, std::vector<std::string>{"missing.atlas"});
 
   ctx_->scene_manager->set_active(bdg::bison::key_t{"world"});
   ctx_->begin_scene_frame();
@@ -213,8 +213,8 @@ TEST_F(SceneLoaderTest, DependenciesAreCollectedOnce) {
   auto deps =
       genie::collect_scene_dependencies(*ctx_->scene_manager->find(bdg::bison::key_t{"w"}));
   ASSERT_EQ(deps.size(), 1u);
-  EXPECT_EQ(deps[0].klass, "MaterialAsset"_key);
-  EXPECT_EQ(deps[0].path, "missing.mat");
+  EXPECT_EQ(deps[0].klass, "AtlasAsset"_key);
+  EXPECT_EQ(deps[0].path, "missing.atlas");
   EXPECT_EQ(genie::asset_class_for_path("a/b.atlas"), "AtlasAsset"_key);
   EXPECT_EQ(genie::asset_class_for_path("a/b.png").id, 0U);
 }

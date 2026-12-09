@@ -4,7 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
-#include "src/assets/material_asset.hpp"
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/prefab_asset.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
@@ -33,7 +33,6 @@ namespace {
 constexpr bison::key_t kTextureAsset = "TextureAsset"_key;
 constexpr bison::key_t kFontAsset = "FontAsset"_key;
 constexpr bison::key_t kShaderAsset = "ShaderAsset"_key;
-constexpr bison::key_t kMaterialAsset = "MaterialAsset"_key;
 
 // A minimal, magic-number-valid TTF header -- font_asset::load_contents()
 // only checks the leading 4-byte SFNT signature, never parses real tables,
@@ -195,27 +194,6 @@ TEST_F(asset_manager_fixture, ConcurrentLoadOfSamePathStartsOnlyOneDecode) {
   EXPECT_EQ(manager->debug_decode_count(), 1);
 }
 
-// Regression test for the data race confirmed via ThreadSanitizer while
-// investigating docs/known-issues.md: asset_manager::load()'s background
-// task flips "state" (under asset::write_lock()) even for a MaterialAsset,
-// whose own load_contents() is a no-op -- while the *calling* thread is
-// expected to immediately configure the freshly-returned, possibly
-// still-loading asset (e.g. server-side set_image()/set_color() calls
-// right after load(), matching material_asset::resolved_shader()'s own
-// "still-loading" handling). Both sides must go through
-// asset::write_lock()/read_lock(); this only fails to catch a regression
-// under a non-instrumented build, but reliably flags one under
-// ThreadSanitizer (see docs/known-issues.md's repro notes).
-TEST_F(asset_manager_fixture, ConcurrentLoadAndFieldWriteOnMaterialAssetDoesNotRace) {
-  for (int i = 0; i < 50; ++i) {
-    auto mat = std::dynamic_pointer_cast<genie::material_asset>(
-        manager->load("materials/m" + std::to_string(i) + ".mat", kMaterialAsset));
-    ASSERT_NE(mat, nullptr);
-    mat->set_image("atlas.atlas#icon", *manager);
-    mat->set_color(genie::color4{1.0f, 0.5f, 0.25f, 1.0f});
-  }
-}
-
 // ── unload() ──────────────────────────────────────────────────────────────────
 
 TEST_F(asset_manager_fixture, UnloadRemovesAssetFromFind) {
@@ -341,88 +319,6 @@ TEST_F(asset_manager_fixture, ShaderAssetRejectsFragmentPathEscapingManifestDire
 
   ASSERT_NE(settled, nullptr);
   EXPECT_EQ(state_of(settled).id, "failed"_key.id);
-}
-
-// ── material_asset shader binding ────────────────────────────────────────────
-
-TEST_F(asset_manager_fixture, MaterialSetShaderNameSynthesizesCustomParamAndTextureFields) {
-  auto shader_path = write_shader_manifest("shaders/mat_a", /*with_spv=*/true, /*with_es300=*/false,
-      R"({"name": "tint", "component_count": 2, "default_value": [5, 6], "usage": "Custom"})",
-      R"({"name": "mask"})");
-  manager->load(shader_path, kShaderAsset);
-  wait_until_settled(shader_path, std::chrono::seconds(5), kShaderAsset);
-
-  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, kMaterialAsset);
-  ASSERT_NE(mat, nullptr);
-  mat->set_shader_name(shader_path, *manager);
-
-  auto* shader = mat->resolved_shader(*manager);
-  ASSERT_NE(shader, nullptr);
-  EXPECT_EQ((*mat)["shader_name"_key].as<std::string>(), shader_path);
-
-  auto* params = (*mat)["shader_params"_key].as<dynamic_ptr>().get();
-  ASSERT_NE(params, nullptr);
-  auto* tint = params->findField<std::vector<float>>("tint"_key);
-  ASSERT_NE(tint, nullptr);
-  ASSERT_EQ(tint->size(), 2u);
-  EXPECT_FLOAT_EQ((*tint)[0], 5.0f);
-  EXPECT_FLOAT_EQ((*tint)[1], 6.0f);
-
-  auto* textures = (*mat)["shader_textures"_key].as<dynamic_ptr>().get();
-  ASSERT_NE(textures, nullptr);
-  EXPECT_NE(textures->findField<dynamic_ptr>("mask"_key), nullptr);
-}
-
-TEST_F(asset_manager_fixture, MaterialShaderParamsCarryForwardAcrossReassignment) {
-  auto shader_path = write_shader_manifest("shaders/mat_b", /*with_spv=*/true, /*with_es300=*/false,
-      R"({"name": "tint", "component_count": 3, "default_value": [1, 1, 1], "usage": "Custom"})");
-  manager->load(shader_path, kShaderAsset);
-  wait_until_settled(shader_path, std::chrono::seconds(5), kShaderAsset);
-
-  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, kMaterialAsset);
-  mat->set_shader_name(shader_path, *manager);
-  ASSERT_NE(mat->resolved_shader(*manager), nullptr);
-
-  auto* params = (*mat)["shader_params"_key].as<dynamic_ptr>().get();
-  ASSERT_NE(params, nullptr);
-  (*params)["tint"_key] = std::vector<float>{9.0f, 9.0f, 9.0f};
-
-  // Re-assigning the same shader (e.g. the user re-picks it in the editor)
-  // must carry the edited value forward, not reset it to the shader's
-  // declared default.
-  mat->set_shader_name(shader_path, *manager);
-  auto* params_after = (*mat)["shader_params"_key].as<dynamic_ptr>().get();
-  ASSERT_NE(params_after, nullptr);
-  auto* tint_after = params_after->findField<std::vector<float>>("tint"_key);
-  ASSERT_NE(tint_after, nullptr);
-  EXPECT_FLOAT_EQ((*tint_after)[0], 9.0f);
-  EXPECT_FLOAT_EQ((*tint_after)[1], 9.0f);
-  EXPECT_FLOAT_EQ((*tint_after)[2], 9.0f);
-}
-
-TEST_F(asset_manager_fixture, MaterialShaderParamsAreClearedWhenShaderNameIsUnset) {
-  auto shader_path = write_shader_manifest("shaders/mat_c", /*with_spv=*/true, /*with_es300=*/false,
-      R"({"name": "tint", "component_count": 1, "default_value": [1], "usage": "Custom"})");
-  manager->load(shader_path, kShaderAsset);
-  wait_until_settled(shader_path, std::chrono::seconds(5), kShaderAsset);
-
-  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, kMaterialAsset);
-  mat->set_shader_name(shader_path, *manager);
-  ASSERT_NE(mat->resolved_shader(*manager), nullptr);
-  auto* params = (*mat)["shader_params"_key].as<dynamic_ptr>().get();
-  ASSERT_NE(params->findField<std::vector<float>>("tint"_key), nullptr);
-
-  mat->set_shader_name("", *manager);
-  EXPECT_EQ(mat->resolved_shader(*manager), nullptr);
-  auto* params_after = (*mat)["shader_params"_key].as<dynamic_ptr>().get();
-  ASSERT_NE(params_after, nullptr);
-  EXPECT_EQ(params_after->findField<std::vector<float>>("tint"_key), nullptr);
-}
-
-TEST_F(asset_manager_fixture, MaterialWithNoShaderNameResolvesToNullptr) {
-  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, kMaterialAsset);
-  ASSERT_NE(mat, nullptr);
-  EXPECT_EQ(mat->resolved_shader(*manager), nullptr);
 }
 
 // ── PrefabAsset and load_sync (spec/24_prefabs step 3) ───────────────────────

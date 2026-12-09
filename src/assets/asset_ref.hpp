@@ -17,7 +17,7 @@ namespace bdg::genie {
  * Marks a string field as naming an asset of one kind. The Inspector hides
  * the plain text row (pair it with `Hidden`) and builds a drop slot that
  * accepts Assets-panel tiles whose drag class equals @p drag_class
- * ("MaterialAsset", "FontAsset", "SoundAsset", "VideoAsset", "AtlasImage").
+ * ("FontAsset", "SoundAsset", "VideoAsset", "ShaderAsset", "AtlasImage").
  * A drop sets the field through @p setter (a component method taking
  * `"name"`, so the component's cache is invalidated) or, when @p setter is
  * empty, as a plain undoable field edit.

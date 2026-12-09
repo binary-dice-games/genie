@@ -5,7 +5,7 @@
 // test_physics_manager.cpp's PhysicsManagerTest fixture shape. Atlas loading is
 // asynchronous (asset_manager's background worker), so each test waits for the
 // referenced atlas to finish loading before calling debug_step() -- mirrors
-// test_atlas_asset.cpp's MaterialAtlasResolutionTest fixture.
+// test_atlas_asset.cpp's MeshAtlasResolutionTest fixture.
 #include "tests/bake_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -212,8 +212,8 @@ TEST_F(AnimationManagerTest, ChangingAnimationRestartsAndRefiresStart) {
   ASSERT_EQ(start_calls.size(), 1u);
 
   // Re-writing the *same* animation name is not a change (mirrors
-  // material_asset's "only set_image()/an actual different value
-  // invalidates the cache" convention) -- playback should keep advancing
+  // mesh_component's "only an actual different image invalidates the
+  // cache" convention) -- playback should keep advancing
   // from where it was, not reset.
   (*comp)["animation"_key] = std::string{"attack"};
   anim_mgr->debug_step(*sc, 0.0f);

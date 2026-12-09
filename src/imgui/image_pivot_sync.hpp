@@ -24,8 +24,7 @@ class scene;
  *    yet (not yet ticked): the first frame of the selected `"animation"`,
  *    else the base name, if it is itself an image of the atlas;
  *  - else the mesh's `current_image()` (the animation frame
- *    `animation_manager` set, or its own `"image"`; spec/42_sprite_surface);
- *  - else with a `material_component`: its material's `"image"`.
+ *    `animation_manager` set, or its own `"image"`; spec/42_sprite_surface).
  *
  * An image that does not resolve (atlas still loading, unknown name) leaves
  * the mesh's last pivot in place. Runs every frame in edit and play mode,

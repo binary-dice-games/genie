@@ -23,12 +23,10 @@ namespace bdg::genie {
  *
  * Attaches alongside a plain `mesh_component` (which still supplies the
  * quad/grid geometry -- `"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`)
- * the same way `material_component` does, but is otherwise self-contained:
- * it resolves its own `atlas_asset` and carries its own tint, rather than
- * going through a shared `material_asset` (spec/14_animation/DESIGN.md's
- * "`animated_mesh_component`" section explains why -- in short, per-object
- * animation playback state can't be a property of an `asset_manager`-cached,
- * name-shared asset).
+ * and names the atlas and animation to play; `animation_manager` shows each
+ * frame on the mesh's surface (spec/42_sprite_surface/DESIGN.md section 5),
+ * so tint, emissive and shader come from the mesh. Playback state is
+ * per-object, never a property of an `asset_manager`-cached asset.
  *
  * Fields (registered by `register_animated_mesh_component()`):
  *  - `"image"` (`std::string`, default `""`) -- a `"<atlas path>#<base
@@ -88,14 +86,13 @@ class animated_mesh_component : public component {
   }
 
   /// @brief Set the `"image"` reference and invalidate the cached
-  ///        `atlas_asset` pointer -- mirrors `material_asset::set_image()`.
+  ///        `atlas_asset` pointer.
   void set_image(const std::string& reference, asset_manager& manager);
 
   /**
    * @brief The `atlas_asset` named by the part of `"image"` before `#`,
    *        resolving and caching it via @p manager on first access (or
-   *        after `set_image()` changes `"image"`) -- mirrors
-   *        `material_asset::resolved_atlas()` exactly, including its use of
+   *        after `set_image()` changes `"image"`), using
    *        `asset_manager::load()` rather than `find()` (a freshly-set
    *        `"image"` reference has nothing else priming the cache).
    * @return The resolved asset, or `nullptr` if `"image"` is empty, has no

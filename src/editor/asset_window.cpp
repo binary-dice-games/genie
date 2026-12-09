@@ -82,8 +82,6 @@ std::string type_icon(const std::string& filename) {
     return genie_icon("prefab"); // spec/24_prefabs
   if (has(".tileset"))
     return genie_icon("tileset"); // spec/30_tilemaps
-  if (has(".mat"))
-    return genie_icon("material");
   if (has(".anim"))
     return genie_icon("sprite"); // spec/37_animation_system
   if (has(".ttf") || has(".otf"))
@@ -419,9 +417,7 @@ void asset_window::refresh_from_disk(context& gs) {
       entry.thumbnail_src = rel_path;
       entry.drag_class = "TextureAsset";
     } else {
-      if (ext == "mat")
-        entry.drag_class = "MaterialAsset"; // drop onto a Material component's slot
-      else if (ext == "anim")
+      if (ext == "anim")
         entry.drag_class = "AnimationAsset"; // an Animation component's slot (spec/37)
       else if (ext == "ttf" || ext == "otf")
         entry.drag_class = "FontAsset"; // a Text component's Font slot
@@ -438,11 +434,11 @@ void asset_window::refresh_from_disk(context& gs) {
       else if (ext == "postfx")
         entry.drag_class = "PostEffectAsset"; // a camera's effect slot (spec/34_post_processing)
       else if (ext == "shader")
-        entry.drag_class = "ShaderAsset"; // a material's Shader slot
+        entry.drag_class = "ShaderAsset"; // a mesh's Shader slot
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))
         entry.thumbnail_src = sidecar;
-      if (ext == "scene" || ext == "prefab" || ext == "mat" || ext == "ttf" || ext == "otf" || ext == "ogv")
+      if (ext == "scene" || ext == "prefab" || ext == "ttf" || ext == "otf" || ext == "ogv")
         request_thumbnail(gs, rel_path);
       // No assignable asset kind for a non-image file this iteration --
       // entry.drag_class stays empty (see the class doc comment).
@@ -939,7 +935,7 @@ void asset_window::rebuild_view(context& gs) {
     (*thumb)["order"_key] = int32_t{0};
     (*box_children)[size_t{0}] = dynamic_ptr{thumb};
     // A file's caption is a Selectable: clicking it picks the asset (for the
-    // Rebuild menu and, for materials, the Inspector).
+    // Rebuild menu and the Inspector).
     auto caption = stamp_widget(gs, select_path.empty() ? "Label"_key : "Selectable"_key, tile_path + ".caption");
     (*caption)["text"_key] = ellipsize(caption_text, caption_chars);
     if (!select_path.empty()) {

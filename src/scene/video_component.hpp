@@ -28,9 +28,9 @@ namespace bdg::genie {
  * Attaches alongside a plain `mesh_component` (which still supplies the
  * quad/grid geometry -- `"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`),
  * the same way `animated_mesh_component` does -- it is otherwise
- * self-contained and does *not* need a `material_component`: its texture is
- * generated at runtime from decoded video frames, never resolved through a
- * baked `material_asset`/atlas.
+ * self-contained: its texture is generated at runtime from decoded video
+ * frames, never resolved through a baked atlas, and replaces the mesh's
+ * image while present.
  *
  * Fields (registered by `register_video_component()`):
  *  - `"video_name"` (`std::string`, default `""`) -- the same lookup name
@@ -53,7 +53,7 @@ namespace bdg::genie {
  *    the distance range attenuation is computed over.
  *  - `"channel_layout"` (`key_t`, default `"None"_key`) -- how the decoded
  *    video frame is split into a grid of cells, each cell feeding one of
- *    the material system's own texture channels (`atlas_channel::Albedo`/
+ *    the sprite surface's texture channels (`atlas_channel::Albedo`/
  *    `Normal`, spec/03_assets/DESIGN.md's "Concrete asset classes"
  *    section) plus an alpha mask -- mainstream video codecs carry none of
  *    those, so this packed-grid convention is genie's supported way to author

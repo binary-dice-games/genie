@@ -30,7 +30,7 @@ bool write_meta_if_missing(
     const std::string& source);
 
 /// @brief Registers the toolchain(s) a rebake may need (e.g.
-///        `register_material_toolchain`). Only those are linked in, so the
+///        `register_animation_toolchain`). Only those are linked in, so the
 ///        engine never pulls the image-packing toolchains.
 using toolchain_registrar = std::function<void(toolchain_registry&)>;
 
@@ -52,7 +52,7 @@ bool rebake(
  *        @p text to a scratch `<name><source_ext>` with a one-source `.meta`
  *        and run @p toolchain on it, so the baked files land at
  *        `<output_dir>/<name>.<ext>`. @p name may contain folders
- *        ("materials/hero"). Uses every built-in toolchain (defined in
+ *        ("animations/hero"). Uses every built-in toolchain (defined in
  *        `bake_source.cpp`, for tests and tools only).
  * @return false with @p error set if the bake failed.
  */

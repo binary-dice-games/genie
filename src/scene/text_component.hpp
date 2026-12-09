@@ -38,10 +38,10 @@ namespace bdg::genie {
  *    `"FontAsset"_key` class.
  *  - `"color"` (`color4`, a single vector field -- see
  * `spec/02_math/DESIGN.md`, default `{1, 1, 1, 1}`) -- tint, mirroring
- * `material_asset`'s own tint field.
+ * `mesh_component`'s own `"color"`.
  *
  * `"font_name"` is deliberately **not** a `dynamic_ptr` to the `font_asset`
- * itself, for the same reason `material_component::"material_name"` isn't:
+ * itself, for the same reason `mesh_component::"image"` isn't:
  * `asset_manager` caches exactly one `font_asset` instance per name, and a
  * `dynamic_ptr` field would break that sharing on (de)serialization/
  * `clone_ptr()`. See spec/04_scene_graph/DESIGN.md's "Referencing assets from
@@ -49,8 +49,7 @@ namespace bdg::genie {
  *
  * `resolved_font()` resolves the name to the actual `font_asset` lazily,
  * caching the result in a non-serialized, non-cloned C++ member
- * (`resolved_font_`), invalidated by `set_font_name()` -- mirrors
- * `material_component::resolved_material()` exactly.
+ * (`resolved_font_`), invalidated by `set_font_name()`.
  *
  * `text()`/`color()` are cached read accessors (`component.hpp`'s "Hot
  * field pointer cache" section), as are `"width"`/`"height"` internally for

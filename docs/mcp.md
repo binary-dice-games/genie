@@ -72,8 +72,7 @@ step.
 
 Editing (each call is **one undo step**, labelled `AI: <label>`):
 `create_scene`, `create_object` (components, fields and transform inline),
-`create_material`, `set_fields`, `set_transform`, `set_material`,
-`add_component`, `remove_component`, `duplicate_object` (`copies`, `offset`,
+`set_fields`, `set_transform`, `add_component`, `remove_component`, `duplicate_object` (`copies`, `offset`,
 `name_pattern`), `reparent_object`, `delete_objects`, `set_asset_fields`, and
 `batch` — several operations as one atomic undo step (all rolled back if one
 fails; later operations may use earlier results as `"$0.id"`).
@@ -132,9 +131,8 @@ references as a path (atlas images as `"<atlas path>#<image name>"`).
 
 The agent calls `list_assets` (finds the pirate atlas and its image names),
 `describe_class` for the components it needs, then one `batch`:
-`create_scene`, `create_material` for the background and the enemy,
-`create_object` for the level, `create_object` for one enemy (pose, mesh,
-material), and `duplicate_object` with `copies: 9, offset: [120, 0]`. One
+`create_scene`, `create_object` for the level, `create_object` for one
+enemy (a pose and a mesh whose `image` is the enemy's atlas image), and `duplicate_object` with `copies: 9, offset: [120, 0]`. One
 Ctrl+Z removes the whole scene.
 
 ## Limits
@@ -142,6 +140,6 @@ Ctrl+Z removes the whole scene.
 - Only the editor session with the editor UI attached is reachable.
 - It cannot import or bake new asset files; it works with what is already in
   the session's resource directory.
-- Changing a `MaterialComponent`'s material goes through `set_material` (a raw
-  field write would leave the cached material stale).
+- A sprite's look is fields of its `MeshComponent` (`image`, `color`,
+  `emissive`, `shader_name`); set them with `set_fields`.
 - No `get_screenshot`, stdio transport or push notifications yet.

@@ -444,7 +444,7 @@ class editor_manager : public bison::dynamic {
 
   /**
    * @brief Select the asset @p path of class @p asset_class (e.g.
-   *        `"MaterialAsset"`, "materials/Genie.mat") for the Inspector to
+   *        `"FontAsset"`, "fonts/Karla-Regular.ttf") for the Inspector to
    *        show; the Assets panel calls this when a tile is clicked.
    *        Replaces (clears) the object selection, like clicking a different
    *        kind of thing in Unity. Publishes `"on_editor_select_object"_key`

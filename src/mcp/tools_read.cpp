@@ -9,7 +9,6 @@
 #include "src/mcp/tool_registry.hpp"
 
 #include "src/assets/asset_manager.hpp"
-#include "src/assets/material_asset.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/component.hpp"

@@ -155,12 +155,12 @@ The `genie` app itself uses this for its own `--width`/`--height` defaults
 safe to call concurrently from any thread with no locking, since the loaded
 tree is never mutated again.
 
-## Authoring a material shader
+## Authoring a sprite shader
 
-A `material_asset` can reference a `shader_asset`
-(`spec/03_assets/DESIGN.md`'s "Material shaders" section) that
+A sprite's `MeshComponent` can reference a `shader_asset`
+(`spec/03_assets/DESIGN.md`'s "Sprite shaders" section) that
 customizes the deferred geometry pass's fragment stage, with declared
-parameters/textures reflected onto the material for editing. A shader
+parameters/textures reflected onto the mesh for editing. A shader
 asset is a small JSON manifest, loaded via
 `asset_manager->load(path, "ShaderAsset"_key)`:
 
@@ -180,23 +180,23 @@ asset is a small JSON manifest, loaded via
 - `fragment_spv`, a path relative to the manifest's own directory:
   pre-compiled SPIR-V for `sdl3_gpu` (compile offline with
   `glslc toon.frag.glsl -fshader-stage=fragment -o toon.frag.spv`, the same
-  tool genie's own build already requires). `sdl3_gl` has no material
-  shader support and draws such materials with the built-in shader.
+  tool genie's own build already requires). `sdl3_gl` has no sprite
+  shader support and draws such sprites with the built-in shader.
 - `params`: declared uniform parameters, in the exact order/types the
   fragment shader's `std140` uniform block must declare them. `usage:
-  "Custom"` is author-set on the material (edited in the Inspector as a
+  "Custom"` is author-set on the mesh (edited in the Inspector as a
   comma-separated float list); any other `usage`
   (`Time`/`CameraPosition`/`ViewportSize`/`PrimaryLightPosition`/
   `PrimaryLightColor`/`PrimaryLightIntensity`) is computed fresh every
-  frame by the renderer -- no material field is created for it.
-- `textures`: additional samplers, bound *after* the material's fixed
-  albedo/normal/depth (always samplers 0-2, regardless of whether a shader
-  is assigned -- see `spec/07_rendering/DESIGN.md`'s "Material shaders"
-  section for why).
+  frame by the renderer -- no mesh field is created for it.
+- `textures`: additional samplers, bound *after* the image's fixed
+  albedo/normal pages (always samplers 0-1, whether or not a shader is
+  assigned -- see `spec/07_rendering/DESIGN.md`'s "Sprite shaders" section
+  for why). Each is a texture path on the mesh.
 
-Assign it to a material via `material_asset::set_shader_name()` (or, in the
-running editor, by typing the shader's lookup name into a selected object's
-Material section in the Inspector) -- the material's own `"shader_params"`/
+Assign it with `mesh_component::set_shader_name()` (scripts: `mesh.shader_name
+= "shaders/toon.shader"`; in the editor, drop the shader tile on the mesh's
+Shader slot in the Inspector) -- the mesh's `"shader_params"`/
 `"shader_textures"` fields are then synthesized automatically to match.
 
 ## Writing multi-frame game logic with coroutines

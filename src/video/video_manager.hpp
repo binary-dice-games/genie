@@ -126,7 +126,7 @@ class video_manager : public bison::dynamic {
   ///         first frame yet.
   frame_view current_frame(bison::key_t object_id) const;
 
-  /// @brief Which material-system texture channel (spec/03_assets/DESIGN.md's
+  /// @brief Which texture channel (spec/03_assets/DESIGN.md's
   ///        "Texture atlases" section's `atlas_channel`) a cached GPU texture
   ///        handle feeds -- `cached_gpu_texture()`/`set_cached_gpu_texture()`'s
   ///        selector.

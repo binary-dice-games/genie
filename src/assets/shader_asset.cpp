@@ -2,7 +2,7 @@
 /// @file shader_asset.cpp
 /// @brief Registers ShaderParamDesc/ShaderTextureDesc/ShaderAsset in the
 ///        "genie" bison namespace, and implements shader_asset's binary
-///        manifest loading (spec/03_assets/DESIGN.md's "Material shaders"
+///        manifest loading (spec/03_assets/DESIGN.md's "Sprite shaders"
 ///        section).
 #include "src/assets/shader_asset.hpp"
 #include "src/baked/baked_shader.hpp"
@@ -153,7 +153,7 @@ void register_shader_param_desc() {
       field{
           std::string{""},
           attr<DisplayName>("Name"),
-          attr<Description>("The uniform's name; also the field key synthesized on a material's "
+          attr<Description>("The uniform's name; also the field key synthesized on a mesh's "
                             "\"shader_params\" for a Custom-usage slot, and the name the shader "
                             "source's uniform block is expected to declare.")});
   proto->addField(
@@ -175,7 +175,7 @@ void register_shader_param_desc() {
       field{
           int32_t{static_cast<int32_t>(ShaderParamUsage::Custom)},
           attr<DisplayName>("Usage"),
-          attr<Description>("Custom is authored on the material; every other value is computed "
+          attr<Description>("Custom is authored on the mesh; every other value is computed "
                             "fresh each frame by the renderer from scene/render state."),
           attr<Enum>(Enum::table{
               {"Custom", static_cast<int32_t>(ShaderParamUsage::Custom)},
@@ -216,13 +216,13 @@ void register_shader_texture_desc() {
       field{
           std::string{""},
           attr<DisplayName>("Name"),
-          attr<Description>("The sampler's name; also the field key synthesized on a material's "
+          attr<Description>("The sampler's name; also the field key synthesized on a mesh's "
                             "\"shader_textures\". Bound at sampler binding 2+, in declared order, "
-                            "after the material's fixed albedo/normal textures (bindings 0-1).")});
+                            "after the fixed albedo/normal textures (bindings 0-1).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Shader Texture Desc"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("One declared additional texture sampler slot on a shader_asset, appended "
-                        "after the material's fixed albedo/normal textures."));
+                        "after the fixed albedo/normal textures."));
   dynamic::addClass(
       "genie"_key, std::move(proto), key_t{0U},
       dynamic::make_factory<shader_texture_desc>("genie"_key, "ShaderTextureDesc"_key));
@@ -259,8 +259,8 @@ void register_shader_asset() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Shader Asset"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("shader")));
   (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("A per-material geometry-pass fragment shader, with declared parameter/texture "
-                        "slots bound to a material's fields via reflection."));
+      attr<Description>("A sprite shader: a geometry-pass fragment shader, with declared parameter/texture "
+                        "slots bound to a mesh's fields via reflection."));
   dynamic::addClass(
       "genie"_key, std::move(proto), "Asset"_key, dynamic::make_factory<shader_asset>("genie"_key, "ShaderAsset"_key));
 }

@@ -176,7 +176,7 @@ shader_asset* mesh_component::resolved_shader(asset_manager& manager) {
   const key_t state = shader ? shader->state() : key_t{0U};
   const bool loaded = shader && state.id == "loaded"_key.id;
   if (loaded ? shader != last_bound_shader_ : (name.empty() && last_bound_shader_)) {
-    rebuild_shader_bindings(*this, loaded ? shader : nullptr, shader_texture_values::paths);
+    rebuild_shader_bindings(*this, loaded ? shader : nullptr);
     last_bound_shader_ = loaded ? shader : nullptr;
   }
   return shader;

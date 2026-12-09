@@ -82,6 +82,6 @@ TEST_F(CommandText, ClassLabelDropsComponentSuffix) {
 }
 
 TEST_F(CommandText, FileNameOf) {
-  EXPECT_EQ(genie::file_name_of("materials/hero.mat"), "hero.mat");
+  EXPECT_EQ(genie::file_name_of("textures/hero.atlas"), "hero.atlas");
   EXPECT_EQ(genie::file_name_of("hero.mat"), "hero.mat");
 }

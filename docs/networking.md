@@ -66,8 +66,8 @@ An object is networked when it has a `NetworkComponent`:
 
 Replicated by default: the object's `name` and `visible`; the pose
 (position, rotation and scale interpolated); a rigidbody's velocity;
-`AnimatedMeshComponent` animation, playing, loop, frame rate and colour;
-`MaterialComponent` material; `TextComponent` text and colour; script
+`MeshComponent` image and colour; `AnimatedMeshComponent` animation,
+playing, loop and frame rate; `TextComponent` text and colour; script
 network variables. Adding or removing a component, reparenting, spawning
 and destroying are replicated too.
 

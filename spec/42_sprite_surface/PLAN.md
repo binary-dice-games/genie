@@ -219,7 +219,7 @@ Compared with the step 4 screenshots every scene stays within the
 baseline noise; lighting (torch flicker) and animation (frame phase)
 differ only on animated or flickering elements, video by playback timing.
 
-## 8. Remove the material path -- [ ]
+## 8. Remove the material path -- [done]
 
 **Goal:** `MaterialAsset` and `MaterialComponent` no longer exist.
 
@@ -245,6 +245,19 @@ differ only on animated or flickering elements, video by playback timing.
 **Tests:** full suite; the old-scene test (log, no crash, remaining
 components load); a grep test that `src/` has no `material_asset` or
 `MaterialComponent` outside that test; `wasm` preset configures and builds.
+
+**Result:** as planned, except:
+- `genie_registry` keeps the key name `"MaterialComponent"` registered,
+  so the D4 warning can name the class; the grep test allows that one
+  line.
+- `copy_toolchain` no longer lists `.material` among the rejected types.
+- `build_geometry_textures()` binds texture paths only.
+- `test_atlas_asset`'s new fixture seeds its context ids randomly, so
+  parallel ctest processes do not share `/tmp/wish_1`.
+
+Linux build and the full ctest pass, apart from known timing flakes that
+pass on rerun. `wasm`, MSYS2 and MSVC are not verified: this container has
+no emscripten or Windows toolchain.
 
 ## 9. Documents -- [ ]
 

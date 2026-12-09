@@ -4,7 +4,7 @@
  * @brief genie::toolchains::shader_toolchain -- bakes a `shader_asset`
  *        manifest (`src/assets/shader_asset.hpp`) from GLSL source via
  *        `glslc` (spec/13_asset_toolchains/DESIGN.md), replacing the manual
- *        offline step spec/03_assets/DESIGN.md's "Material shaders" section
+ *        offline step spec/03_assets/DESIGN.md's "Sprite shaders" section
  *        originally documented.
  */
 #pragma once
@@ -18,8 +18,8 @@
 namespace bdg::genie::toolchains {
 
 /**
- * @brief Compiles a material shader's fragment stage into the
- *        `shader_asset`-consumable form (spec/03_assets/DESIGN.md's "Material
+ * @brief Compiles a sprite shader's fragment stage into the
+ *        `shader_asset`-consumable form (spec/03_assets/DESIGN.md's "Sprite
  *        shaders" section, spec/13_asset_toolchains/DESIGN.md).
  *
  * Registered under the name `"shader"`. Expects a `"fragment"` source role

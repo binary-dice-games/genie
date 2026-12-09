@@ -6,7 +6,6 @@
 #include "src/toolchains/copy_toolchain.hpp"
 #include "src/toolchains/font_toolchain.hpp"
 #include "src/toolchains/input_map_toolchain.hpp"
-#include "src/toolchains/material_toolchain.hpp"
 #include "src/toolchains/postfx_toolchain.hpp"
 #include "src/toolchains/prefab_toolchain.hpp"
 #include "src/toolchains/script_toolchain.hpp"
@@ -23,7 +22,6 @@ void register_builtin_toolchains(toolchain_registry& registry, const std::string
   register_texture_atlas_toolchain(registry);
   register_tileset_toolchain(registry);
   register_tileset_definition_toolchain(registry);
-  register_material_toolchain(registry);
   register_font_toolchain(registry);
   register_script_toolchain(registry);
   register_animation_toolchain(registry);

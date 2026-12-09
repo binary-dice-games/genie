@@ -183,7 +183,7 @@ void add_components(tool_context& tc, const object_ref& ref, const json& comps) 
   }
 }
 
-// ── Scene, material and object creation ──────────────────────────────────────
+// ── Scene and object creation ────────────────────────────────────────────────
 
 json create_scene(tool_context& tc, const json& a) {
   const std::string name = require_string(a, "name");
@@ -204,30 +204,6 @@ json create_scene(tool_context& tc, const json& a) {
   if (h.sc)
     h.sc->for_each_layer_ordered([&](key_t k, layer&) { names.push_back(key_name(k)); });
   return {{"scene", name}, {"layers", names}};
-}
-
-std::string material_path_for(const std::string& name) {
-  return name.find('/') == std::string::npos && name.find('.') == std::string::npos ? "materials/" + name + ".mat" : name;
-}
-
-json create_material(tool_context& tc, const json& a) {
-  const std::string name = require_string(a, "name");
-  const std::string path = material_path_for(name);
-  if (tc.ctx.asset_manager && (tc.ctx.asset_manager->find(path, key_t{"MaterialAsset"}) ||
-                                  std::filesystem::exists(tc.ctx.asset_manager->file_path(path))))
-    throw tool_error("invalid_argument", "material '" + path + "' already exists", "use set_asset_fields to change it");
-  std::vector<float> color;
-  if (a.contains("color")) {
-    dynamic w;
-    auto proto = find_prototype(key_t{"genie"}, key_t{"MaterialAsset"});
-    const field* cf = proto ? proto->findField(key_t{"color"}) : nullptr;
-    if (!cf)
-      throw tool_error("internal", "MaterialAsset has no color field");
-    json_to_field_wrapper(tc.ctx, key_t{"color"}, "color", *cf, a["color"], w);
-    color = w.as<std::vector<float>>("color"_key);
-  }
-  run(tc, std::make_unique<create_material_command>(path, a.value("image", std::string{}), a.value("shader_name", std::string{}), color));
-  return {{"path", path}};
 }
 
 json create_object(tool_context& tc, const json& a) {
@@ -282,27 +258,6 @@ json set_transform(tool_context& tc, const json& a) {
   auto ref = parse_object_ref(tc, a["object"], sc);
   apply_transform(tc, ref, a);
   return {{"id", ref.object_id.id}};
-}
-
-json set_material(tool_context& tc, const json& a) {
-  auto sc = resolve_scene(tc, a);
-  if (!a.contains("object"))
-    throw tool_error("invalid_argument", "'object' is required");
-  auto ref = parse_object_ref(tc, a["object"], sc);
-  const std::string path = material_path_for(require_string(a, "material"));
-  if (tc.ctx.asset_manager && !tc.ctx.asset_manager->find(path, key_t{"MaterialAsset"}) &&
-      !std::filesystem::exists(tc.ctx.asset_manager->file_path(path)))
-    throw tool_error("not_found", "material '" + path + "' does not exist", "create it with create_material");
-  const key_t mc{"MaterialComponent"};
-  if (!require_object(tc, ref).find_component(mc))
-    run(tc, std::make_unique<add_component_command>(ref, mc));
-  component* comp = require_object(tc, ref).find_component(mc);
-  std::string old = comp ? comp->get_as<std::string>("material_name"_key, std::string{}) : std::string{};
-  dynamic np, op;
-  np["name"_key] = path;
-  op["name"_key] = old;
-  run(tc, std::make_unique<call_method_command>(ref, "set_material_name"_key, std::move(np), "set_material_name"_key, std::move(op), mc));
-  return {{"id", ref.object_id.id}, {"material", path}};
 }
 
 json add_component(tool_context& tc, const json& a) {
@@ -435,22 +390,14 @@ json delete_objects(tool_context& tc, const json& a) {
 json set_asset_fields(tool_context& tc, const json& a) {
   if (!tc.ctx.asset_manager)
     throw tool_error("not_supported", "no asset manager");
-  const std::string path = material_path_for(require_string(a, "asset"));
-  key_t klass = require_class(a.value("class", std::string{"MaterialAsset"}), key_t{"Asset"});
+  const std::string path = require_string(a, "asset");
+  key_t klass = require_class(require_string(a, "class"), key_t{"Asset"});
   if (!tc.ctx.asset_manager->find(path, klass))
     throw tool_error("not_found", "asset '" + path + "' is not loaded");
   if (!a.contains("fields") || !a["fields"].is_object())
     throw tool_error("invalid_argument", "'fields' must be an object");
   const auto reflected = reflect_class(klass, true);
   for (const auto& [name, value] : a["fields"].items()) {
-    if (klass == key_t{"MaterialAsset"} && name == "image") {
-      run(tc, std::make_unique<set_material_image_command>(path, value.get<std::string>()));
-      continue;
-    }
-    if (klass == key_t{"MaterialAsset"} && name == "shader_name") {
-      run(tc, std::make_unique<set_material_shader_command>(path, value.get<std::string>()));
-      continue;
-    }
     const reflected_field* rf = nullptr;
     for (const auto& f : reflected)
       if (key_name(f.key) == name)
@@ -677,14 +624,6 @@ void register_write_tools(tool_registry& reg) {
        {"layers", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Default [\"Layer\"]."}}},
        {"activate", {{"type", "boolean"}}}},
       {"name"}, E, "Create scene", create_scene);
-  add("create_material",
-      "Create a material from an atlas image (\"<atlas path>#<image name>\", see list_assets). Returns its path, "
-      "which set_material and MaterialComponent use. Undoable.",
-      {{"name", {{"type", "string"}}},
-       {"image", {{"type", "string"}}},
-       {"shader_name", {{"type", "string"}}},
-       {"color", {{"description", "RGBA floats 0..1 or \"#RRGGBB[AA]\"."}}}},
-      {"name"}, E, "Create material", create_material);
   add("create_object",
       "Create an object (optionally nested under a parent) with components, fields and a transform in one call. "
       "Returns its id. Undoable as one step.",
@@ -716,9 +655,6 @@ void register_write_tools(tool_registry& reg) {
        {"rotation_degrees", {{"type", "number"}}},
        {"space", {{"type", "string"}, {"enum", json::array({"local"})}}}},
       {"object"}, E, "Set transform", set_transform);
-  add("set_material", "Attach a created material (by name or path) to an object, adding a material component if needed.",
-      {{"scene", kSceneProp}, {"object", kObjectAddr}, {"material", {{"type", "string"}}}},
-      {"object", "material"}, E, "Set material", set_material);
   add("add_component", "Attach a component (optionally with initial fields) to an object.",
       {{"scene", kSceneProp}, {"object", kObjectAddr}, {"class", {{"type", "string"}}}, {"fields", kFieldsProp}},
       {"object", "class"}, E, "Add component", add_component);
@@ -740,11 +676,11 @@ void register_write_tools(tool_registry& reg) {
   add("delete_objects", "Delete objects and their subtrees.",
       {{"scene", kSceneProp}, {"objects", {{"type", "array"}, {"items", kObjectAddr}}}},
       {"objects"}, E, "Delete objects", delete_objects, true);
-  add("set_asset_fields", "Set fields of a created asset, e.g. a material's image, shader_name or color.",
-      {{"asset", {{"type", "string"}, {"description", "Asset path or material name."}}},
-       {"class", {{"type", "string"}}},
+  add("set_asset_fields", "Set fields of a loaded asset, e.g. a post effect's parameters.",
+      {{"asset", {{"type", "string"}, {"description", "Asset path."}}},
+       {"class", {{"type", "string"}, {"description", "Asset class, e.g. PostEffectAsset."}}},
        {"fields", kFieldsProp}},
-      {"asset", "fields"}, E, "Set asset fields", set_asset_fields);
+      {"asset", "class", "fields"}, E, "Set asset fields", set_asset_fields);
 
   add("select_objects", "Select objects in the editor (the user sees the selection). Not recorded in undo history.",
       {{"scene", kSceneProp},

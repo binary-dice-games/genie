@@ -93,10 +93,8 @@ void register_pose_component() {
           float{0.0f},
           attr<Replicated>(),
           attr<DisplayName>("Depth"),
-          attr<Description>("Base depth for the deferred geometry pass. Final per-pixel depth "
-                            "is this value plus a per-pixel offset sampled from the material's "
-                            "depth_texture, letting overlapping quads interleave correctly via "
-                            "a real depth test instead of draw order."),
+          attr<Description>("Depth within the layer: with Depth sorting, larger values draw "
+                            "first (further back); also the height of a light above the scene plane."),
           attr<Category>("Transform"),
           attr<Step>(0.1),
           attr<Order>(3)});

@@ -2,7 +2,7 @@
 /**
  * @file asset.hpp
  * @brief genie::asset -- base class for loadable resources (textures,
- *        materials, ...), registered as "Asset" in the "genie" bison
+ *        atlases, ...), registered as "Asset" in the "genie" bison
  *        namespace.
  */
 #pragma once
@@ -27,7 +27,7 @@ namespace bdg::genie {
  *
  * Inherits `bison::cloneable_dynamic<asset>` so `clone_ptr()` on a plain
  * `asset` instance preserves its concrete type. Subclasses (`texture_asset`,
- * `material_asset`) provide their own `clone_ptr()` override so cloning
+ * `atlas_asset`) provide their own `clone_ptr()` override so cloning
  * preserves *their* concrete type too -- see `bison::cloneable_dynamic`'s
  * doc comment on multi-level hierarchies.
  *
@@ -38,7 +38,7 @@ namespace bdg::genie {
  * running -- by design, a caller is expected to read a just-requested
  * asset's fields (and any concrete subclass's own C++-member state, e.g.
  * `shader_asset::fragment_spv()`) before that background load finishes (see
- * `material_asset::resolved_shader()`'s "still-loading" handling). `fields_`
+ * `mesh_component::resolved_shader()`'s "still-loading" handling). `fields_`
  * (bison's field map, mutated even by notionally-const lookups -- see
  * `bison::dynamic::findField()`'s mutable cache) and any subclass's own
  * plain C++ members are otherwise unsynchronized, so this expected
@@ -80,7 +80,7 @@ class asset : public bison::cloneable_dynamic<asset> {
    *        subclass-owned C++ members, for the duration of one read.
    *
    * Hold this for every read that must observe a consistent snapshot (e.g.
-   * `material_asset::rebuild_shader_bindings()`'s `state`/`param_count()`/
+   * `rebuild_shader_bindings()`'s `state`/`param_count()`/
    * `texture_count()` sequence) -- see this class's "Thread safety" doc
    * comment.
    */

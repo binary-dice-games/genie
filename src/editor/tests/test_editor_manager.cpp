@@ -764,7 +764,7 @@ TEST_F(EditorManagerTest, SelectEventIsAlsoEnqueuedNotDeliveredSynchronously) {
   ctx_->event_manager->unsubscribe(sub);
 }
 
-// ── Command groups, revision, scene/material commands (22_mcp_server) ───────
+// ── Command groups, revision, scene commands (22_mcp_server) ────────────────
 
 TEST_F(EditorManagerTest, GroupIsOneUndoStepAndRedoRestoresAllMembers) {
   auto& em = *ctx_->editor_manager;
@@ -834,17 +834,6 @@ TEST_F(EditorManagerTest, CreateSceneCommandRegistersAndUndoUnloads) {
   EXPECT_EQ(ctx_->scene_manager->find("Fresh"_key), nullptr);
   em.redo(*ctx_);
   EXPECT_NE(ctx_->scene_manager->find("Fresh"_key), nullptr);
-}
-
-TEST_F(EditorManagerTest, CreateMaterialCommandRegistersAndUndoRemoves) {
-  auto& em = *ctx_->editor_manager;
-  em.execute(*ctx_, std::make_unique<genie::create_material_command>(
-                        "materials/m.mat", "a.atlas#x", "", std::vector<float>{}));
-  auto mat = ctx_->asset_manager->find("materials/m.mat", "MaterialAsset"_key);
-  ASSERT_NE(mat, nullptr);
-  EXPECT_EQ(mat->get_as<std::string>("image"_key, ""), "a.atlas#x");
-  em.undo(*ctx_);
-  EXPECT_EQ(ctx_->asset_manager->find("materials/m.mat", "MaterialAsset"_key), nullptr);
 }
 
 TEST(EditorManagerGizmoTest, IconCategoriesAreVisibleUntilHidden) {
@@ -922,7 +911,7 @@ TEST_F(EditorLayerTest, SelectLayerClearsObjectAndAssetSelection) {
   ctx_->editor_manager->select(ref);
   EXPECT_FALSE(ctx_->editor_manager->selected_layer().has_value());
   ctx_->editor_manager->select_layer("Demo"_key, "Back"_key);
-  ctx_->editor_manager->select_asset("MaterialAsset", "materials/a.mat");
+  ctx_->editor_manager->select_asset("FontAsset", "fonts/a.ttf");
   EXPECT_FALSE(ctx_->editor_manager->selected_layer().has_value());
 }
 

@@ -5,7 +5,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
-#include "src/assets/material_asset.hpp"
+#include "src/scene/mesh_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <context/context.hpp>
@@ -13,6 +13,7 @@
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <random>
 #include <thread>
 
 using namespace bdg::bison;
@@ -368,22 +369,24 @@ TEST(AtlasAssetAnimations, AnimationFrameNamesEmptyForUnknownAnimation) {
   EXPECT_TRUE(atlas->animation_frame_names("does_not_exist", "attack").empty());
 }
 
-// ── material_asset::resolved_atlas()/set_image() end-to-end ────────────────
+// ── mesh_component::resolved_atlas() end-to-end (spec/42_sprite_surface) ───
 
 namespace {
 
 // Mirrors test_asset_manager.cpp's asset_manager_fixture: a real
 // wish::context (sandboxed resource_dir) + asset_manager, so
-// material_asset::resolved_atlas() exercises its real asset_manager::load()
+// mesh_component::resolved_atlas() exercises its real asset_manager::load()
 // path, not a hand-constructed dynamic_ptr.
-struct MaterialAtlasResolutionTest : public ::testing::Test {
+struct MeshAtlasResolutionTest : public ::testing::Test {
   wish::sync_context_ptr sync_sess;
   genie::asset_manager_ptr manager;
   std::filesystem::path resource_dir;
 
   void SetUp() override {
     genie::register_engine_classes();
-    static std::atomic<uint32_t> next_id{1};
+    // A random id range, not 1: ctest runs test processes in parallel and
+    // the context's resource_dir is /tmp/wish_<id>.
+    static std::atomic<uint32_t> next_id{std::random_device{}() | 0x80000000u};
     sync_sess = std::make_shared<wish::sync_context>(
         std::in_place, std::make_unique<wish::context>(bdg::bison::key_t{next_id.fetch_add(1)}));
     resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
@@ -411,16 +414,16 @@ struct MaterialAtlasResolutionTest : public ::testing::Test {
 
 } // namespace
 
-TEST_F(MaterialAtlasResolutionTest, ResolvedAtlasLoadsAndCachesReferencedAtlas) {
+TEST_F(MeshAtlasResolutionTest, ResolvedAtlasLoadsAndCachesReferencedAtlas) {
   write_atlas("textures/props.atlas", kValidManifest);
 
-  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
-  mat->set_image("textures/props.atlas#chair", *manager);
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  mesh->set_image("textures/props.atlas#chair");
 
   genie::atlas_asset* resolved = nullptr;
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while (std::chrono::steady_clock::now() < deadline) {
-    resolved = mat->resolved_atlas(*manager);
+    resolved = mesh->resolved_atlas(*manager);
     if (resolved && resolved->get_as<bdg::bison::key_t>("state"_key, bdg::bison::key_t{0U}).id == "loaded"_key.id)
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -428,37 +431,17 @@ TEST_F(MaterialAtlasResolutionTest, ResolvedAtlasLoadsAndCachesReferencedAtlas) 
   ASSERT_NE(resolved, nullptr);
   EXPECT_EQ(resolved->get_as<bdg::bison::key_t>("state"_key, bdg::bison::key_t{0U}).id, "loaded"_key.id);
   EXPECT_TRUE(resolved->find_image("chair").has_value());
-  EXPECT_EQ(mat->image_name(), "chair");
+  EXPECT_EQ(mesh->current_image_name(), "chair");
 }
 
-TEST_F(MaterialAtlasResolutionTest, SetImageInvalidatesPreviouslyResolvedAtlas) {
-  write_atlas("textures/a.atlas", kValidManifest);
-  write_atlas("textures/b.atlas", kValidManifest);
-
-  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
-  mat->set_image("textures/a.atlas#chair", *manager);
-  wait_for_atlas("textures/a.atlas", std::chrono::seconds(2));
-  genie::atlas_asset* first = mat->resolved_atlas(*manager);
-  ASSERT_NE(first, nullptr);
-
-  mat->set_image("textures/b.atlas#chair", *manager);
-  wait_for_atlas("textures/b.atlas", std::chrono::seconds(2));
-  genie::atlas_asset* second = mat->resolved_atlas(*manager);
-  ASSERT_NE(second, nullptr);
-
-  // A raw set_asset_field_command-style field write would have left
-  // resolved_atlas_ pointed at the first atlas forever -- set_image() must
-  // invalidate the cache so the material actually picks up the new atlas.
-  EXPECT_NE(first, second);
-}
-
-TEST_F(MaterialAtlasResolutionTest, UnresolvableImageNameReturnsNullopt) {
+TEST_F(MeshAtlasResolutionTest, UnresolvableImageNameReturnsNullopt) {
   write_atlas("textures/props.atlas", kValidManifest);
-  auto mat = dynamic::instantiate<genie::material_asset>("genie"_key, "MaterialAsset"_key);
-  mat->set_image("textures/props.atlas#does_not_exist", *manager);
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  mesh->set_image("textures/props.atlas#does_not_exist");
+  mesh->resolved_atlas(*manager); // starts the load
   wait_for_atlas("textures/props.atlas", std::chrono::seconds(2));
 
-  genie::atlas_asset* atlas = mat->resolved_atlas(*manager);
+  genie::atlas_asset* atlas = mesh->resolved_atlas(*manager);
   ASSERT_NE(atlas, nullptr);
-  EXPECT_FALSE(atlas->find_image(mat->image_name()).has_value());
+  EXPECT_FALSE(atlas->find_image(mesh->current_image_name()).has_value());
 }

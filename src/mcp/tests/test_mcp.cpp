@@ -242,27 +242,6 @@ TEST_F(McpTest, StaleRevisionAndPlayModeAreRefused) {
   ok("create_object", {{"name", "C"}});
 }
 
-TEST_F(McpTest, MaterialsCanBeCreatedAndAssigned) {
-  ok("create_scene", {{"name", "S"}});
-  json m = ok("create_material", {{"name", "ship"}, {"image", "demo.atlas#ship"}, {"color", "#FF8000"}});
-  EXPECT_EQ(m["path"], "materials/ship.mat");
-  json a = ok("get_asset", {{"path", "materials/ship.mat"}, {"class", "MaterialAsset"}});
-  EXPECT_EQ(a["fields"]["image"], "demo.atlas#ship");
-  EXPECT_NEAR(a["fields"]["color"][1].get<float>(), 128.0f / 255.0f, 1e-3);
-
-  auto id = ok("create_object", {{"name", "Ship"}})["id"].get<uint32_t>();
-  ok("set_material", {{"object", id}, {"material", "ship"}});
-  EXPECT_EQ(ok("get_object", {{"object", id}, {"include_hidden", true}})["components"]["MaterialComponent"]["material_name"],
-      "materials/ship.mat");
-  EXPECT_EQ(fail("set_material", {{"object", id}, {"material", "missing"}})["code"], "not_found");
-
-  ok("undo"); // set_material
-  ok("undo"); // create_object
-  ok("undo"); // create_material
-  EXPECT_EQ(fail("get_asset", {{"path", "materials/ship.mat"}, {"class", "MaterialAsset"}})["code"], "not_found");
-  EXPECT_EQ(fail("get_asset", {{"path", "materials/ship.mat"}})["code"], "invalid_argument"); // no default class
-}
-
 TEST_F(McpTest, ASpritesImageIsAFieldOfItsMesh) {
   // spec/42_sprite_surface: no material, the mesh shows the atlas image.
   ok("create_scene", {{"name", "S"}});

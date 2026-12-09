@@ -13,7 +13,9 @@
 namespace bdg::genie::toolchains {
 
 /**
- * @brief Register shader, texture_atlas, material, font, script and copy.
+ * @brief Register every built-in toolchain: shader, postfx, texture_atlas,
+ *        tileset, tileset_definition, font, script, animation, input_map,
+ *        prefab and copy.
  * @param glslc  `glslc` executable the shader toolchain runs (only needed
  *               when a project bakes shaders).
  */

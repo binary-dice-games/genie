@@ -38,7 +38,7 @@ class AudioClassesTest : public ::testing::Test {
 };
 
 // One session's worth of state, mirroring src/scene/tests/test_scene_classes.cpp's
-// MaterialComponentTest -- needed by the audio_source tests below, which
+// TextComponentTest -- needed by the audio_source tests below, which
 // resolve a real asset_manager cache entry.
 struct AudioSourceTest : public ::testing::Test {
   wish::sync_context_ptr sync_sess;

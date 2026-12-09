@@ -75,7 +75,7 @@ It applies to mesh sprites with **Receive Shadows** on and **Shadow Surface**
 `Upright`. Turn either off for a sprite that should be lit from every side, for
 example a flame. (A torch light with a Floor Pivot at the torch's base lights
 its own torch.) Tilemaps, particles and
-sprites with a custom material shader are not affected.
+sprites with a custom sprite shader are not affected.
 
 ## Limits
 

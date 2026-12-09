@@ -4,7 +4,6 @@
 #include "src/toolchains/asset_meta.hpp"
 #include "src/toolchains/asset_processor.hpp"
 #include "src/toolchains/font_toolchain.hpp"
-#include "src/toolchains/material_toolchain.hpp"
 #include "src/toolchains/tests/test_support.hpp"
 #include "src/toolchains/thumbnail.hpp"
 
@@ -197,28 +196,3 @@ TEST(ThumbnailRenderTest, FontToolchainRendersAbc) {
   EXPECT_FALSE(image.rgba.empty());
 }
 
-TEST(ThumbnailRenderTest, MaterialThumbnailUsesTheColor) {
-  auto dir = toolchains::test::make_temp_dir("thumb_mat");
-  std::ofstream(dir / "m.material") << "{\"color\": [1.0, 0.0, 0.0, 1.0]}";
-  toolchains::toolchain_input input{"m", nullptr, {{"material", dir / "m.material"}}, {}};
-  toolchains::thumbnail_image image;
-  ASSERT_TRUE(toolchains::material_toolchain{}.make_thumbnail(input, image));
-  ASSERT_FALSE(image.rgba.empty());
-  EXPECT_EQ(image.rgba[0], 255); // opaque red, so no checkerboard shows through
-  EXPECT_EQ(image.rgba[1], 0);
-  EXPECT_EQ(image.rgba[2], 0);
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
-}
-
-TEST(ThumbnailRenderTest, TexturedOrShadedMaterialGetsNoSwatch) {
-  auto dir = toolchains::test::make_temp_dir("thumb_mat_textured");
-  toolchains::toolchain_input input{"m", nullptr, {{"material", dir / "m.material"}}, {}};
-  for (const char* source : {"{\"image\": \"a.png\"}", "{\"shader_name\": \"tint\"}"}) {
-    std::ofstream(dir / "m.material", std::ios::trunc) << source;
-    toolchains::thumbnail_image image;
-    EXPECT_FALSE(toolchains::material_toolchain{}.make_thumbnail(input, image)) << source;
-  }
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
-}

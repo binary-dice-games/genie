@@ -544,18 +544,18 @@ class set_layer_field_command : public editor_command {
 };
 
 /**
- * @brief Sets a single field on a loaded asset (e.g. a `material_asset`, or
- * one of its `"shader_params"`/`"shader_textures"` nested sub-objects) to a
- * new value, capturing the prior value for undo.
+ * @brief Sets a single field on a loaded asset (e.g. a `post_effect_asset`,
+ * or a nested `dynamic_ptr` sub-object of one) to a new value, capturing the
+ * prior value for undo.
  *
  * Parallels `set_field_command`, but addresses its target by `(asset_class,
  * asset_name)` resolved through `context::asset_manager::find()` each time,
  * not by `object_ref` -- an asset is not part of any one object's tree (it
- * may be referenced by several `material_component`s at once, per
+ * may be referenced by several components at once, per
  * `asset_manager`'s single-cache-per-class-and-path contract), so there is
  * no scene-tree path to re-resolve it from. This is the Inspector's own
  * mechanism for editing a referenced asset's fields one level in
- * (spec/09_editor/DESIGN.md's "Asset/material field editing" section, which
+ * (spec/09_editor/DESIGN.md's "Asset field editing" section, which
  * closed the previously-open "Inspector never drills into a referenced asset"
  * gap).
  */
@@ -563,7 +563,7 @@ class set_asset_field_command : public editor_command {
  public:
   /**
    * @param asset_class   The asset's registered class key, e.g.
-   *                      `"MaterialAsset"_key`.
+   *                      `"PostEffectAsset"_key`.
    * @param asset_name    The asset's lookup name (the same string passed to
    *                      `asset_manager::load()`/`find()`).
    * @param field_name    Field key to set.
@@ -592,75 +592,6 @@ class set_asset_field_command : public editor_command {
   bison::dynamic old_value_;
   bool captured_{false};
   std::optional<bison::key_t> nested_field_;
-};
-
-/**
- * @brief Sets a `material_asset`'s `"shader_name"` field, through
- * `material_asset::set_shader_name()` rather than a raw field write.
- *
- * Mirrors `call_method_command`'s own rationale (see its doc comment): a
- * raw `set_asset_field_command` write to `"shader_name"` would leave
- * `material_asset::resolved_shader_`'s cache pointed at the *old* shader
- * (only `set_shader_name()` invalidates it) and would never rebuild
- * `"shader_params"`/`"shader_textures"` for the newly assigned shader.
- * `redo()`/`undo()` each re-resolve the material via `asset_manager::find()`
- * fresh (same reasoning as `set_asset_field_command`) and call
- * `set_shader_name()` with the new/old name respectively.
- */
-class set_material_shader_command : public editor_command {
- public:
-  /**
-   * @param material_name  The material's lookup name.
-   * @param new_shader_name New `"shader_name"` value.
-   */
-  set_material_shader_command(std::string material_name, std::string new_shader_name);
-
-  void redo(context& ctx) override;
-  void undo(context& ctx) override;
-  std::string description() const override;
-  std::string describe(context& ctx) const override;
-  history_kind kind() const override;
-
- private:
-  std::string material_name_;
-  std::string new_shader_name_;
-  std::string old_shader_name_;
-  bool captured_{false};
-};
-
-/**
- * @brief Sets a `material_asset`'s `"image"` field, through
- * `material_asset::set_image()` rather than a raw field write.
- *
- * Same rationale as `set_material_shader_command`: a raw
- * `set_asset_field_command` write to `"image"` would leave
- * `material_asset::resolved_atlas_`'s cache pointed at the *old* atlas, so a
- * user dragging a different atlas image onto an already-resolved material
- * would see no visible change until the scene reloaded. `redo()`/`undo()`
- * each re-resolve the material via `asset_manager::find()` fresh and call
- * `set_image()` with the new/old reference respectively.
- */
-class set_material_image_command : public editor_command {
- public:
-  /**
-   * @param material_name  The material's lookup name.
-   * @param new_image      New `"image"` value (a `"<atlas path>#<image
-   *                       name>"` reference, `atlas_asset.hpp`'s
-   *                       `split_atlas_reference()`).
-   */
-  set_material_image_command(std::string material_name, std::string new_image);
-
-  void redo(context& ctx) override;
-  void undo(context& ctx) override;
-  std::string description() const override;
-  std::string describe(context& ctx) const override;
-  history_kind kind() const override;
-
- private:
-  std::string material_name_;
-  std::string new_image_;
-  std::string old_image_;
-  bool captured_{false};
 };
 
 /**
@@ -800,35 +731,6 @@ class create_scene_command : public editor_command {
   std::string name_;
   std::vector<std::string> layers_;
   bison::dynamic_ptr scene_{nullptr};
-};
-
-/**
- * @brief Creates a `MaterialAsset`, registers it with the `asset_manager`
- *        under @p path and writes its `.mat` file; undo removes both.
- *        The material edit commands rewrite the file on every change.
- */
-class create_material_command : public editor_command {
- public:
-  /**
-   * @param path         Asset lookup path (what `MaterialComponent` names).
-   * @param image        `"<atlas path>#<image name>"` reference, or empty.
-   * @param shader_name  Shader asset name, or empty for the default.
-   * @param color        RGBA tint (4 floats), or empty for white.
-   */
-  create_material_command(std::string path, std::string image, std::string shader_name, std::vector<float> color);
-
-  void redo(context& ctx) override;
-  void undo(context& ctx) override;
-  std::string description() const override;
-  std::string describe(context& ctx) const override;
-  history_kind kind() const override;
-
- private:
-  std::string path_;
-  std::string image_;
-  std::string shader_name_;
-  std::vector<float> color_;
-  bison::dynamic_ptr material_{nullptr};
 };
 
 } // namespace bdg::genie

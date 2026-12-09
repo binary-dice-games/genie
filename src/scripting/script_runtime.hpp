@@ -114,7 +114,7 @@ class script_runtime {
    * @brief Declared parameters of @p script's class: one field per param
    *        holding its default, with DisplayName and a `"__kind"` sub-object
    *        mapping param name to kind (float/int/bool/str/vec2/vec3/sound/
-   *        material/scene/script/asset). Compiles the script if needed.
+   *        scene/script/asset). Compiles the script if needed.
    * @param error  Set to the compile error when the result is null.
    */
   bison::dynamic_ptr param_schema(

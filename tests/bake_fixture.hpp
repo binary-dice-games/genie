@@ -9,7 +9,6 @@
 
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_input_map.hpp"
-#include "src/baked/baked_material.hpp"
 #include "src/baked/baked_postfx.hpp"
 #include "src/baked/baked_prefab.hpp"
 #include "src/baked/baked_shader.hpp"
@@ -23,18 +22,6 @@
 #include <string>
 
 namespace bdg::genie::test {
-
-/// @brief The baked `.mat` bytes of `.material` JSON @p source.
-inline std::string baked_material(const std::string& source) {
-  const auto bytes = baked::encode_material(baked::material_from_json(source));
-  return std::string(bytes.begin(), bytes.end());
-}
-
-/// @brief Write the baked `.mat` of JSON @p source to @p path.
-inline void write_baked_material(const std::filesystem::path& path, const std::string& source) {
-  std::filesystem::create_directories(path.parent_path());
-  std::ofstream(path, std::ios::binary | std::ios::trunc) << baked_material(source);
-}
 
 /// @brief The baked `.atlas` bytes of a JSON atlas manifest @p manifest
 ///        (`baked::atlas_from_json()`).

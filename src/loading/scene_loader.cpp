@@ -52,7 +52,7 @@ struct decoded_image {
 
 /// @brief Cheap to read, and they name further dependencies.
 bool is_manifest_class(key_t klass) {
-  return klass == "AtlasAsset"_key || klass == "MaterialAsset"_key ||
+  return klass == "AtlasAsset"_key ||
       klass == "TilesetAsset"_key || klass == "PostEffectAsset"_key ||
       klass == "PrefabAsset"_key || klass == "ShaderAsset"_key;
 }

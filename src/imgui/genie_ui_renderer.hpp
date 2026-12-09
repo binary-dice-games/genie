@@ -88,10 +88,8 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const bdg::wish::ui_element& n
 
 /**
  * @brief The deferred path (spec/07_rendering/DESIGN.md's "Deferred pipeline"
- * section): a geometry pass writes albedo/normal/depth G-buffers (real
- * per-pixel depth = the drawn object's `pose_component::"depth"` plus a
- * per-pixel offset sampled from the material's `"depth_texture"`, so
- * overlapping quads interleave correctly via a real depth test), then a
+ * section): a geometry pass writes albedo/normal G-buffers in draw order
+ * (spec/28_unified_deferred_rendering: no depth buffer), then a
  * lighting pass combines them using the scene's `light_component`s, and the lit
  * result is composited into the `Viewport`'s position in the UI.
  *

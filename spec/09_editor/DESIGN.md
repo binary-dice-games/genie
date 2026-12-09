@@ -13,7 +13,7 @@ the restyled panels.
 `src/editor/` is a Unity/Godot-style game editor for genie: a Hierarchy
 window (scene tree, create/remove, drag-and-drop reparenting, multi-select),
 an Inspector window (reflection-driven component/field editor, including
-editing a picked material asset's fields), a transform-gizmo
+editing a picked asset's settings), a transform-gizmo
 toolbar plus viewport click-to-select and camera pan/zoom, an asset browser,
 and a navigation-mesh bake/test panel. Editor windows are server-side
 `wish::form`s: a `genie::client` instantiates them over RMI (setting at most
@@ -136,8 +136,6 @@ class add_component_command;       // target, component class key
 class remove_component_command;    // target, component class key; clones before removal for undo
 class set_field_command;           // target [+ optional component class], field key, new value
 class set_asset_field_command;     // (asset_class, asset_name) [+ optional nested field], field key, new value
-class set_material_shader_command; // material name, new shader_name -- via set_shader_name(), not a raw write
-class set_material_image_command;  // material name, new image ref -- via set_image(), not a raw write
 class call_method_command;         // target [+ optional component class], redo method+params, undo method+params
 ```
 
@@ -173,19 +171,13 @@ Key design points:
   boundary `remove_object_command` has with its caller-supplied parent
   addressing.
 - **Assets are addressed by `(class, name)`, not `object_ref`.** An asset
-  (e.g. a `material_asset`) isn't part of any one object's tree — several
-  `material_component`s may reference it by name — so
-  `set_asset_field_command`/`set_material_shader_command`/
-  `set_material_image_command` each re-resolve the target via
-  `context::asset_manager::find()` fresh in both `redo()` and `undo()`
-  rather than caching a pointer. The shader/image variants exist
-  specifically because a raw field write would leave `material_asset`'s
-  resolved-shader/resolved-atlas cache pointed at the old value — only
-  `set_shader_name()`/`set_image()` (see `src/assets/material_asset.hpp`)
-  invalidate those caches and, for the shader, rebuild
-  `"shader_params"`/`"shader_textures"` for the newly assigned shader. See
-  §3's Inspector section and `spec/03_assets/DESIGN.md` for the material/shader
-  field model itself.
+  (e.g. a post effect, spec/34) isn't part of any one object's tree —
+  several objects may reference it by name — so `set_asset_field_command`
+  re-resolves the target via `context::asset_manager::find()` fresh in both
+  `redo()` and `undo()` rather than caching a pointer. A sprite's surface is
+  not an asset: its image and shader are `mesh_component` fields
+  (spec/42_sprite_surface), set through the mesh's `set_image()`/
+  `set_shader_name()` with `call_method_command`.
 - **`create_object_command` caches its created `dynamic_ptr`** on first
   `redo()` and reuses it on every subsequent `redo()` (e.g. after an
   `undo()`), rather than generating a fresh object each time — otherwise
@@ -203,8 +195,7 @@ run immediately while grouped; `abort_group()` undoes them in reverse. The
 caller holds the session write lock for the whole group, and only one group
 may be open. `revision()` counts every `execute`/`undo`/`redo`;
 `active_scene()` is the scene tools default to, which the EditorShell follows
-(and sets). `create_scene_command` and `create_material_command` cover scene
-and material creation. `set_field_command` also marks the object dirty in its
+(and sets). `create_scene_command` covers scene creation. `set_field_command` also marks the object dirty in its
 layer's quad-tree.
 
 ### Selection is not undo-tracked
@@ -493,8 +484,8 @@ branching `wish::form::remove_objects_at()`/`emit()` use.
 `inspector_window` (`src/editor/inspector_window.hpp/.cpp`, registered as
 `"InspectorWindow"`) shows every component attached to the currently
 selected object plus the object's own class and fields, lets the user edit
-field values, attach/detach components, and edit a referenced material's
-shader fields — all reflection-driven, no component or field name
+field values, attach/detach components, and edit a mesh's sprite shader
+fields — all reflection-driven, no component or field name
 hardcoded anywhere in this file. Built the same way `hierarchy_window` is;
 subscribes to both `"on_editor_select_object"_key` and
 `"on_editor_scene_changed"_key` (the latter so field edits/undo from
@@ -522,8 +513,8 @@ Inspector.
 This file's job shrank to genie's own policy, which `object_inspector`
 cannot know: **which sections exist** (the object's own fields, one per
 attached component, plus a picked asset's section —
-`build_object_section()`/`build_component_section()`/
-`build_material_section()`, each calling `stamp_object_inspector()` then
+`build_object_section()`/`build_component_section()`/the asset
+sections, each calling `stamp_object_inspector()` then
 `object_inspector::set_target()`), and **routing** the `field_edit`/
 `field_drop` results `object_inspector::handle_changed()`/`handle_dropped()`
 hand back (via `on_event()`) through genie's undo/redo commands
@@ -555,25 +546,23 @@ table, and this file appends its own hand-built row for each after the
   attribute directly, not `object_inspector`'s "one value in, one value
   out" shape. Commits directly via `render_curve_editor()`
   (`genie_ui_renderer.cpp`), not through `on_event()`.
-- `material_asset::"image"` — a drag-drop row (`build_material_image_row()`):
-  `object_inspector`'s generic `DropTarget` dispatch only covers
-  `dynamic_ptr` fields, but `"image"` is a plain `std::string` resolved
-  lazily on first use. Routed through `set_material_image_command`
-  (`on_material_image_dropped()`), not a generic field set — only
-  `material_asset::set_image()` invalidates the resolved-atlas cache.
+- `mesh_component::"shader_params"`/`"shader_textures"` — rows built per
+  shader slot (`build_mesh_shader_rows()`): their shape comes from the
+  assigned shader, not the prototype. A parameter is a comma-separated
+  float `InputText`, a texture a `TextureAsset` drop slot; both commit the
+  whole nested object through `set_field_command`
+  (`commit_mesh_shader_slot()`).
 - `object::"components"`/`"children"` — structural, already shown elsewhere
   in the tree, not a value a user edits here.
 
-`object::"components"`/`"children"` and `material_asset::"color"` (an RGBA
+`object::"components"`/`"children"` and `mesh_component::"color"` (an RGBA
 tint) additionally show the two other new attributes in use:
 `ColorField` (`attr<ColorField>()`) makes a `std::vector<float>` field
 render as `wish::ColorEdit`'s color-picker swatch instead of a raw
 comma-separated-float `InputText` — the concrete "color picker for a
 `vector<float>` named color" case the widget was built for — and every
-`dynamic_ptr` asset-reference field genie declares (`material_asset`'s
-image/texture references, the atlas reference on
-`animated_mesh_component`, `TestDropComponent::"asset_ref"` in the test
-suite) carries `attr<DropTarget>("GenieAsset")` so `object_inspector`
+`dynamic_ptr` asset-reference field (`TestDropComponent::"asset_ref"` in
+the test suite) carries `attr<DropTarget>("GenieAsset")` so `object_inspector`
 renders it as a drop-target reference `Button` instead of a plain read-only
 one.
 
@@ -606,8 +595,7 @@ fields named after its class.
 
 Each component is a `CollapsingHeader` with its class icon and a
 `ContextMenu` (Remove Component), also opened by the header's "more"
-button (`menu_button`). The referenced material is a nested header inside
-the Material Component's section. Collapse state is kept per class in
+button (`menu_button`). Collapse state is kept per class in
 `collapsed_sections_` (updated from `toggled`, read on every rebuild), so a
 commit's rebuild never reopens a collapsed section. wish's
 `CollapsingHeader.open` is server-authoritative (forced every frame), which
@@ -631,7 +619,7 @@ rebuild. An `object_inspector` instance additionally owns its *own* built
 children (the `Table`/rows/description `Label` it constructs internally,
 under a synthetic path unrelated to wherever the instance itself is
 registered — see `object_inspector.hpp`'s doc comment on why): the
-`sections_`/`material_` vectors hold every live instance from the last
+`sections_`/`asset_settings_`/`script_sections_` hold every live instance from the last
 refresh, and `object_inspector::release()` is called explicitly on each one
 before it's dropped or replaced, since that cleanup is deliberately not
 automatic on destruction (destroying it from a destructor during whole-session
@@ -649,9 +637,9 @@ box) sets `suppress_refresh_` before dispatching, so the
 `on_editor_scene_changed` event it raises does not rebuild the sections: a
 rebuild recreates every widget and drops keyboard focus, which made text
 fields accept one character at a time. Other sources of change (selection,
-undo, MCP, material edits whose shader changes the row set) still rebuild.
+undo, MCP, a shader assignment that changes the row set) still rebuild.
 
-### Asset/material field editing
+### Asset field editing
 
 A `dynamic_ptr` field tagged `DropTarget` renders as a `Button` labeled
 with the referenced asset's `"name"` (or `"(none)"`), carrying
@@ -661,33 +649,18 @@ commits a plain `set_field_command` with the loaded `dynamic_ptr` as the
 new value — no new command type needed, since `dynamic_ptr` was already one
 of `set_field_command`'s supported value types.
 
-The hand-built material "Image" and shader-texture rows use the same idea
+`AssetRef` slots and shader-texture rows use the same idea
 through `inspector_window::build_asset_slot()`: a caption above a framed
 full-width `Selectable` target (not a `Button`) that shows the assigned
 asset or a "None - drop image here" hint, with a tooltip explaining the drag.
 
-**Materials are source assets.** A material is a `.material` source file
-(`assets/materials/<Name>.material`, JSON `image`/`color`/`shader_name`) with
-a `.meta` naming the `"material"` toolchain, baked into the sandbox as
-`materials/<Name>.mat` exactly like shaders and atlases
-(`spec/13_asset_toolchains/DESIGN.md`); the demo uploads the baked files.
-Every material edit (`set_asset_field_command`, `set_material_shader_command`,
-`set_material_image_command`, `create_material_command`, and their undo)
-goes through `save_material()` in `editor_command.cpp`: it rewrites the
-`.material` source (writing the `.meta` if new) and reruns the toolchain
-in-process (`asset_processor`, `only_meta`, forced) into the sandbox. A
-session with no source directory (`asset_manager::source_dir()`, set by
-`genie::server::set_assets_dir()` from `--assets_dir`) writes the `.mat`
-directly instead. `shader_params`/`shader_textures` are not saved.
-
-**Assets panel to Inspector.** `.mat` tiles are clickable and draggable
-(`drag_class "MaterialAsset"`); a click, or clicking any file's caption (a
-`Selectable`), selects it. A material calls
+**Assets panel to Inspector.** File tiles are clickable and draggable (each
+type's drag class, e.g. `"AtlasImage"` for an atlas image); a click, or
+clicking any file's caption (a `Selectable`), calls
 `editor_manager::select_asset()`, which replaces the object selection;
 `inspector_window::refresh_from_selection()` then shows every asset the
-same way: its type/file/toolchain info, a section of editable fields (for a
-material, a bison object, its reflected fields and shader parameters), then
-its agent info. Loading is
+same way: its type/file/toolchain info, a section of editable settings
+(below), then its agent info. Loading is
 asynchronous, so the load callback only calls
 `editor_manager::notify_asset_loaded()`, which republishes the selection event
 if that asset is still the selected one. The panel creates no assets: a source and its
@@ -703,9 +676,11 @@ renderer are not refreshed by a rebuild.
 
 **Asset-reference fields.** A component string field naming an asset is
 tagged `Hidden` plus `AssetRef(drag_class, setter)` (`src/assets/asset_ref.hpp`):
-Material (`MaterialAsset`), Text font (`FontAsset`), Audio source
+Mesh image (`AtlasImage`, setter `set_image`) and shader (`ShaderAsset`,
+setter `set_shader_name`), Text font (`FontAsset`), Audio source
 (`SoundAsset`), Video (`VideoAsset`), Animated mesh and Particle emitter
-image (`AtlasImage`). `build_component_section()` walks the class prototype
+image (`AtlasImage`), Animation (`AnimationAsset`), Tilemap tileset
+(`TilesetAsset`). `build_component_section()` walks the class prototype
 and stamps one `build_asset_slot()` per such field; a drop
 (`on_asset_ref_dropped()`) checks the tile's class, loads the file and
 commits `call_method_command` through the setter (so the component's cache
@@ -713,22 +688,16 @@ is invalidated) or `set_field_command` when there is none. MCP shows these
 fields without `include_hidden`. The resolvers of `font_name`/`sound_name`/
 `video_name` use `asset_manager::load()` so a freshly dropped file works.
 
-A material's `"shader_name"` has its own slot in the material section
-(`on_material_shader_dropped()`): it takes a `ShaderAsset` tile (`.shader`
-files), loads it and commits `set_material_shader_command`; a clear button
-returns to the built-in shader.
+A mesh's Shader slot takes a `ShaderAsset` tile (`.shader` files);
+`set_shader_name()` rebuilds `"shader_params"`/`"shader_textures"`, whose
+rows (`build_mesh_shader_rows()`) follow the slot. Undo restores the old
+shader and its values in one step.
 
 **Opening an asset.** Every file tile in the Assets panel (click its caption,
 or its icon tile) calls `editor_manager::select_asset(class, path)` and the
-Inspector shows the asset: a material gets its editable parameters
-(`build_material_section()`: an `object_inspector` over its fields plus the
-shader-driven `"shader_params"`/`"shader_textures"` instance fields, which are
-per-instance and never declared on `MaterialAsset`'s prototype; routed through
-`set_asset_field_command`, addressed by `(asset_class, asset_name)`, with
-`set_material_shader_command`/`set_material_image_command` for the shader and
-image); every other type gets `build_asset_info_section()` (type, file,
-toolchain and source files from its `.meta`). Only materials have parameters
-edited from the editor today. A referenced asset is not drawn inline under its
+Inspector shows the asset: `build_asset_info_section()` (type, file,
+toolchain and source files from its `.meta`), then its settings (below). A
+referenced asset is not drawn inline under its
 component: each asset slot with a value has an "open" button beside it
 (`asset_open_buttons_`) that selects that asset the same way.
 
@@ -754,8 +723,7 @@ class, out of scope for now.
 ### Asset settings
 
 Clicking any file tile (picture or caption) selects the asset, and the
-Inspector edits what that asset itself owns: a material's fields, a post
-effect's parameters (spec/34 section 5.6), a texture atlas's `filter` /
+Inspector edits what that asset itself owns: a post effect's parameters (spec/34 section 5.6), a texture atlas's `filter` /
 `padding` / `page_size`, a shader's parameter defaults. The last two rewrite
 the `.meta` and rebake synchronously. Types with no settings (fonts, sounds,
 video, scripts) show their source and Agent Info; tilesets and prefabs keep
@@ -869,14 +837,14 @@ geometric hit, `find_object_at_point()` walks candidates in depth order and
 returns the first for which `object_passes_alpha_test(gs, obj, mesh,
 cell_index, local_point)` is true — seeing through a textured object's
 transparent margin to whatever solid object is behind it. **Fallback-to-solid**:
-an object with no resolved material/texture always passes (this only
+an object whose mesh shows no image always passes (this only
 narrows an already-solid mesh-only result, never rejects an untextured
 object). Alpha is sampled via a small decode cache
 (`sample_texture_alpha()`, keyed by resolved file path,
 `bison::synchronized<std::unordered_map<...>>`) since no existing GPU
 texture path retains raw pixels after upload; a path that fails to resolve
 or decode is cached as zero-size so it's only attempted once per session.
-The sampled texel alpha is multiplied by the material's own tint alpha
+The sampled texel alpha is multiplied by the mesh's tint alpha
 before the threshold comparison (`kAlphaPickThreshold = 0.01f`), so an
 object made invisible purely by tint is exactly as unselectable-through as
 one made invisible by its texture's alpha channel.
@@ -1047,10 +1015,9 @@ This is a per-leaf-widget field rather than a whole-tile/row mechanism
 specifically because wish's drag-and-drop hook is wired into
 `imgui_renderer::render_node()` (§7), and an ordinary leaf widget goes
 through that path for free. Image files carry class `"TextureAsset"`;
-non-image, non-atlas files carry an empty class (`inspector_window`
-treats an empty-class drop as a no-op). `material_asset` has no on-disk
-representation, so it can only be browsed via other assets that reference
-it, never dragged directly.
+other files carry their asset class (`"FontAsset"`, `"ShaderAsset"`,
+`"AnimationAsset"`, ...) or, when none fits, an empty class
+(`inspector_window` treats an empty-class drop as a no-op).
 
 ### Texture atlas tile expansion
 
@@ -1059,9 +1026,8 @@ shown as a row of its own — `refresh_from_disk()` parses its JSON manifest
 and appends one tile per contained logical image, captioned `"<image name>
 (<atlas name>)"`, carrying `drag_class = "AtlasImage"` and
 `relative_path = "<atlas path>#<image name>"` (`atlas_asset.hpp`'s
-`split_atlas_reference()` form) — dropped onto a `MaterialComponent`'s
-material's `"image"` field via `inspector_window::on_material_image_dropped()`
-(§4). The atlas's own packed page images and per-image thumbnail crops are
+`split_atlas_reference()` form) — dropped onto a mesh's Image slot (an
+`AssetRef("AtlasImage", "set_image")` field, §4). The atlas's own packed page images and per-image thumbnail crops are
 excluded from the flat listing — they're atlas-internal data, not
 independently browsable assets.
 

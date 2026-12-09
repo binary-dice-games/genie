@@ -4,9 +4,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
-#include "src/assets/material_asset.hpp"
 #include "src/scene/animated_mesh_component.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -53,20 +51,6 @@ std::optional<vec2> mesh_pivot(mesh_component& mesh, asset_manager& am) {
   return entry->pivot;
 }
 
-/// @brief The pivot of a material-textured object's image.
-std::optional<vec2> material_pivot(material_component& mat_comp, asset_manager& am) {
-  material_asset* mat = mat_comp.resolved_material(am);
-  if (!mat)
-    return std::nullopt;
-  atlas_asset* atlas = mat->resolved_atlas(am);
-  if (!atlas)
-    return std::nullopt;
-  auto entry = atlas->find_image(mat->image_name());
-  if (!entry)
-    return std::nullopt;
-  return entry->pivot;
-}
-
 } // namespace
 
 void sync_image_pivots(scene& sc, asset_manager& am) {
@@ -79,8 +63,6 @@ void sync_image_pivots(scene& sc, asset_manager& am) {
       pivot = first_frame_pivot(*anim, am);
     else if (!mesh.current_image().empty())
       pivot = mesh_pivot(mesh, am);
-    else if (auto* mat = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key)))
-      pivot = material_pivot(*mat, am);
     if (pivot)
       mesh.set_image_pivot(*pivot);
   });

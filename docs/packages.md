@@ -55,7 +55,7 @@ Assets panel shows only the visible set (**Linked Packages**) unless **All
 Packages** is chosen; files of unlinked packages are then dimmed, and files
 in no package are marked `*`. Dropping one of them into the scene
 links its package in the same undo step. Linking is not transitive: if a
-prefab from `enemies` uses a material in `common`, the scene links both.
+prefab from `enemies` uses an atlas in `common`, the scene links both.
 
 From an agent, set the scene's `"packages"` field with `set_fields`
 ([mcp.md](mcp.md)); from Python, see

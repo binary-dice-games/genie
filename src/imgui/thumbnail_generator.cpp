@@ -11,7 +11,6 @@
 #include "src/render/png_encode.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/toolchains/thumbnail.hpp"
 #include "src/video/video_manager.hpp"
@@ -176,25 +175,8 @@ bool thumbnail_generator::start(context& gs, const std::string& path) {
     static_cast<layer*>(lyr.get())
         ->add_object(key_t{root_name.empty() ? std::string{"Root"} : root_name},
             dynamic_ptr{std::static_pointer_cast<dynamic>(expanded.root)});
-  } else if (has_suffix(path, ".mat")) {
-    // A unit quad wearing the material, so its image/atlas/shader/tint show.
-    auto obj = dynamic::instantiate<object>("genie"_key, "Object"_key);
-    obj->set_component("PoseComponent"_key,
-        dynamic_ptr{std::static_pointer_cast<dynamic>(
-            dynamic::instantiate<pose_component>("genie"_key, "PoseComponent"_key))});
-    auto mesh = dynamic::instantiate<mesh_component>("genie"_key, "MeshComponent"_key);
-    (*mesh)["width"_key] = 10.0f;
-    (*mesh)["height"_key] = 10.0f;
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-    auto matc = dynamic::instantiate<material_component>("genie"_key, "MaterialComponent"_key);
-    matc->set_material_name(path);
-    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
-    auto lyr = dynamic::instantiate<layer>("genie"_key, "Layer"_key);
-    lyr->add_object(key_t{"Material"}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
-    sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
-    sc->add_layer(key_t{"Material"}, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
   } else {
-    throw std::runtime_error("not a scene, prefab or material");
+    throw std::runtime_error("not a scene or prefab");
   }
   if (!sc)
     throw std::runtime_error("could not load");
