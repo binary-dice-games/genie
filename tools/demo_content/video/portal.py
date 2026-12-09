@@ -2,7 +2,8 @@
 4 s loop in video_component's "Grid2x2" packed layout -- top-left colour,
 top-right alpha mask, bottom-left normal map, bottom-right unused (black;
 it held depth before spec/28_unified_deferred_rendering) -- with a
-hum audio track, encoded by the ffmpeg CLI (developer-time only)."""
+hum audio track, encoded as Ogg Theora + Vorbis (the only video format genie
+plays, spec/16_video) by the ffmpeg CLI (developer-time only)."""
 
 import math
 import os
@@ -56,10 +57,10 @@ def build():
     hum = sum(osc("sine", f, SECONDS) * g for f, g in ((110, 0.5), (110.8, 0.5), (220, 0.3), (330.4, 0.15)))
     hum = hum * (0.75 + 0.25 * np.sin(2 * np.pi * t / SECONDS * 2))
     write_wav(hum_path, normalize(hum, 0.7))
-    path = os.path.join(out_dir, "portal.mp4")
+    path = os.path.join(out_dir, "portal.ogv")
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{CELL * 2}x{CELL * 2}",
-           "-r", str(FPS), "-i", "-", "-i", hum_path, "-c:v", "libx264", "-preset", "medium", "-crf", "16",
-           "-pix_fmt", "yuv420p", "-threads", "1", "-g", str(FPS), "-c:a", "aac", "-b:a", "96k",
+           "-r", str(FPS), "-i", "-", "-i", hum_path, "-c:v", "libtheora", "-q:v", "9",
+           "-pix_fmt", "yuv420p", "-threads", "1", "-g", str(FPS), "-c:a", "libvorbis", "-q:a", "4",
            "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-map_metadata", "-1",
            "-shortest", path]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)

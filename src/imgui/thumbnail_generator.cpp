@@ -14,9 +14,7 @@
 #include "src/scene/material_component.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/toolchains/thumbnail.hpp"
-#ifdef GENIE_VIDEO_ENABLED
 #include "src/video/video_manager.hpp"
-#endif
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/prefab_codec.hpp"
 #include "src/scene/scene.hpp"
@@ -120,8 +118,7 @@ thumbnail_generator::write_result thumbnail_generator::write_png_atomically(
 }
 
 bool thumbnail_generator::is_direct(const std::string& path) {
-  return has_suffix(path, ".ttf") || has_suffix(path, ".otf") || has_suffix(path, ".mp4") ||
-      has_suffix(path, ".webm") || has_suffix(path, ".mkv") || has_suffix(path, ".avi");
+  return has_suffix(path, ".ttf") || has_suffix(path, ".otf") || has_suffix(path, ".ogv");
 }
 
 void thumbnail_generator::request(const std::string& path) {
@@ -143,12 +140,8 @@ void thumbnail_generator::start_direct(context& gs, const std::string& path) {
         return result;
       rgba = std::move(image.rgba);
     } else {
-#ifdef GENIE_VIDEO_ENABLED
       if (!decode_video_thumbnail(source, kThumbnailSize, rgba))
         return result;
-#else
-      return result;
-#endif
     }
     return write_png_atomically(path, target, rgba);
   }));

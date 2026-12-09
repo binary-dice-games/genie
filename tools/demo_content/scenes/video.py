@@ -14,7 +14,7 @@ def build(b: gs.SceneBuilder) -> None:
     b.light("Ambient", 0, 0, kind="Ambient", color=(0.5, 0.5, 0.7), intensity=0.35)
     portal = b.obj("Portal", 0, -20, 0.5)
     b.component(portal, "MeshComponent", width=160.0, height=160.0)
-    b.component(portal, "VideoComponent", video_name="video/portal.mp4", loop=True, autoplay=True,
+    b.component(portal, "VideoComponent", video_name="video/portal.ogv", loop=True, autoplay=True,
                 channel_layout=K("Grid2x2"), volume=0.8, min_distance=40.0, max_distance=320.0)
     light = b.light("OrbitLight", 0, -80, height=60, color=(0.9, 0.7, 1.0), intensity=1.6, range=260)
     b.script(light, "scripts/demos/orbit.py")

@@ -10,7 +10,7 @@ section 5.
 ## Regenerating
 
 Needs Python 3 with `numpy`, `Pillow` and `fontTools` (font only), and the
-`ffmpeg` CLI (video only):
+`ffmpeg` CLI built with libtheora and libvorbis (video only):
 
 ```sh
 python3 tools/demo_content/generate.py                      # everything
@@ -39,7 +39,7 @@ up broken.
 | `assets/tilesets/` | `terrain`, `village`, `ramps`, `iso` and `hex` tilesets ([tilemaps.md](tilemaps.md)), copied as-is by the bake. |
 | `assets/fonts/` | `GenieSpritePx.ttf` (pixel font, 10 px per em: use multiples of 10), Karla, Cousine. |
 | `assets/audio/sfx/`, `loops/`, `music/` | WAV, 22.05 kHz 16-bit; SFX and loops mono, music stereo. |
-| `assets/video/portal.mp4` | 4 s portal loop in the `Grid2x2` layout (colour, mask, normal; the fourth cell is unused). |
+| `assets/video/portal.ogv` | 4 s Ogg Theora + Vorbis portal loop in the `Grid2x2` layout (colour, mask, normal; the fourth cell is unused). |
 | `assets/scenes/` | Demo scenes (see [examples.md](examples.md)). |
 
 ## Conventions

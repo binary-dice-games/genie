@@ -98,12 +98,7 @@ foreach(dir IN LISTS GENIE_EXTENSION_DIRS)
   endif()
 endforeach()
 
-# Only meaningful (and only buildable, since video_manager.cpp needs libav*
-# headers) when GENIE_ENABLE_VIDEO actually found FFmpeg -- see
-# src/CMakeLists.txt's GENIE_ENABLE_VIDEO block.
-if(GENIE_ENABLE_VIDEO)
-  add_subdirectory("${CMAKE_SOURCE_DIR}/src/video/tests" "${CMAKE_BINARY_DIR}/src/video/tests")
-endif()
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/video/tests" "${CMAKE_BINARY_DIR}/src/video/tests")
 
 # field_array_view.hpp bridges genie_math to bison::dynamic, so (unlike
 # src/math/tests above) it needs bison and is wired in via genie_add_test.

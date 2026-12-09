@@ -57,12 +57,9 @@ struct VideoComponentTest : public ::testing::Test {
   }
 };
 
-std::string make_mp4() {
-  // A minimal ISO base media file box header: 4-byte size (unchecked by
-  // video_asset), then the "ftyp" box type at offset 4.
-  std::string out(4, '\0');
-  out += "ftypisom";
-  return out;
+std::string make_ogg() {
+  // The Ogg page signature video_asset checks for, then padding.
+  return "OggS" + std::string(4, '\0');
 }
 
 } // namespace
@@ -77,36 +74,12 @@ TEST_F(VideoClassesTest, VideoAssetHasStringPathField) {
 
 TEST_F(VideoClassesTest, VideoAssetClonePreservesConcreteType) {
   auto video = dynamic::instantiate<genie::video_asset>("genie"_key, "VideoAsset"_key);
-  (*video)["path"_key] = std::string{"video/intro.mp4"};
+  (*video)["path"_key] = std::string{"video/intro.ogv"};
 
   dynamic_ptr cloned = video->clone_ptr();
   auto* cloned_video = dynamic_cast<genie::video_asset*>(cloned.get());
   ASSERT_NE(cloned_video, nullptr);
-  EXPECT_EQ((*cloned_video)["path"_key].as<std::string>(), "video/intro.mp4");
-}
-
-TEST_F(VideoClassesTest, LoadContentsAcceptsAnMp4File) {
-  auto video = dynamic::instantiate<genie::video_asset>("genie"_key, "VideoAsset"_key);
-  auto path = std::filesystem::temp_directory_path() / "genie_video_asset_test.mp4";
-  {
-    std::ofstream out(path, std::ios::binary);
-    auto mp4 = make_mp4();
-    out.write(mp4.data(), static_cast<std::streamsize>(mp4.size()));
-  }
-  EXPECT_TRUE(video->load_contents(path));
-  std::filesystem::remove(path);
-}
-
-TEST_F(VideoClassesTest, LoadContentsAcceptsAWebmFile) {
-  auto video = dynamic::instantiate<genie::video_asset>("genie"_key, "VideoAsset"_key);
-  auto path = std::filesystem::temp_directory_path() / "genie_video_asset_test.webm";
-  {
-    std::ofstream out(path, std::ios::binary);
-    unsigned char bytes[8] = {0x1A, 0x45, 0xDF, 0xA3, 0x00, 0x00, 0x00, 0x00};
-    out.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
-  }
-  EXPECT_TRUE(video->load_contents(path));
-  std::filesystem::remove(path);
+  EXPECT_EQ((*cloned_video)["path"_key].as<std::string>(), "video/intro.ogv");
 }
 
 TEST_F(VideoClassesTest, LoadContentsAcceptsAnOggFile) {
@@ -114,22 +87,30 @@ TEST_F(VideoClassesTest, LoadContentsAcceptsAnOggFile) {
   auto path = std::filesystem::temp_directory_path() / "genie_video_asset_test.ogv";
   {
     std::ofstream out(path, std::ios::binary);
-    std::string ogg = "OggS" + std::string(4, '\0');
+    std::string ogg = make_ogg();
     out.write(ogg.data(), static_cast<std::streamsize>(ogg.size()));
   }
   EXPECT_TRUE(video->load_contents(path));
   std::filesystem::remove(path);
 }
 
-TEST_F(VideoClassesTest, LoadContentsAcceptsAnAviFile) {
+TEST_F(VideoClassesTest, LoadContentsRejectsOtherContainers) {
+  // MP4 ("ftyp" box), WebM/Matroska (EBML header) and AVI (RIFF) are no
+  // longer video assets: only Ogg Theora is decoded.
+  const std::string containers[] = {
+      std::string(4, '\0') + "ftypisom",
+      std::string{"\x1A\x45\xDF\xA3"} + std::string(4, '\0'),
+      "RIFF" + std::string(4, '\0') + "AVI ",
+  };
   auto video = dynamic::instantiate<genie::video_asset>("genie"_key, "VideoAsset"_key);
-  auto path = std::filesystem::temp_directory_path() / "genie_video_asset_test.avi";
-  {
-    std::ofstream out(path, std::ios::binary);
-    std::string avi = "RIFF" + std::string(4, '\0') + "AVI ";
-    out.write(avi.data(), static_cast<std::streamsize>(avi.size()));
+  auto path = std::filesystem::temp_directory_path() / "genie_video_asset_test_other.bin";
+  for (const auto& bytes : containers) {
+    {
+      std::ofstream out(path, std::ios::binary);
+      out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    EXPECT_FALSE(video->load_contents(path));
   }
-  EXPECT_TRUE(video->load_contents(path));
   std::filesystem::remove(path);
 }
 
@@ -213,14 +194,14 @@ TEST_F(VideoClassesTest, VideoComponentCachedAccessorsSurviveWritesAfterFirstRea
 
 TEST_F(VideoClassesTest, VideoComponentClonePreservesConcreteTypeAndFields) {
   auto comp = dynamic::instantiate<genie::video_component>("genie"_key, "VideoComponent"_key);
-  comp->set_video_name("clips/intro.mp4");
+  comp->set_video_name("clips/intro.ogv");
   (*comp)["loop"_key] = true;
   (*comp)["channel_layout"_key] = "Grid2x2"_key;
 
   dynamic_ptr cloned = comp->clone_ptr();
   auto* cloned_comp = dynamic_cast<genie::video_component*>(cloned.get());
   ASSERT_NE(cloned_comp, nullptr);
-  EXPECT_EQ((*cloned_comp)["video_name"_key].as<std::string>(), "clips/intro.mp4");
+  EXPECT_EQ((*cloned_comp)["video_name"_key].as<std::string>(), "clips/intro.ogv");
   EXPECT_TRUE((*cloned_comp)["loop"_key].as<bool>());
   EXPECT_EQ((*cloned_comp)["channel_layout"_key].as<bison::key_t>().id, "Grid2x2"_key.id);
 }
@@ -257,7 +238,7 @@ TEST_F(VideoComponentTest, ResolvedVideoIsNullWhenNameIsEmpty) {
 }
 
 TEST_F(VideoComponentTest, TwoComponentsWithTheSameNameShareTheResolvedVideo) {
-  auto path = write_sandboxed_file("clips/hit.mp4", make_mp4());
+  auto path = write_sandboxed_file("clips/hit.ogv", make_ogg());
   auto video = manager->load(path, "VideoAsset"_key);
   ASSERT_NE(video, nullptr);
 
@@ -274,8 +255,8 @@ TEST_F(VideoComponentTest, TwoComponentsWithTheSameNameShareTheResolvedVideo) {
 }
 
 TEST_F(VideoComponentTest, SetVideoNameInvalidatesTheCache) {
-  auto path_a = write_sandboxed_file("clips/a.mp4", make_mp4());
-  auto path_b = write_sandboxed_file("clips/b.mp4", make_mp4());
+  auto path_a = write_sandboxed_file("clips/a.ogv", make_ogg());
+  auto path_b = write_sandboxed_file("clips/b.ogv", make_ogg());
   manager->load(path_a, "VideoAsset"_key);
   auto second = manager->load(path_b, "VideoAsset"_key);
 
@@ -291,7 +272,7 @@ TEST_F(VideoComponentTest, SetVideoNameInvalidatesTheCache) {
 // generic path a future C ABI (step 12) will use
 // (spec/18_architecture_migration/PLAN.md step 7).
 TEST_F(VideoComponentTest, SetVideoNameReachableViaGenericBisonDispatch) {
-  auto path_a = write_sandboxed_file("clips/a.mp4", make_mp4());
+  auto path_a = write_sandboxed_file("clips/a.ogv", make_ogg());
   manager->load(path_a, "VideoAsset"_key);
 
   auto comp = dynamic::instantiate<genie::video_component>("genie"_key, "VideoComponent"_key);

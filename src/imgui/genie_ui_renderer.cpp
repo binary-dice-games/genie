@@ -62,9 +62,7 @@
 #include "src/scene/video_component.hpp"
 #include "src/server/genie_context.hpp"
 
-#ifdef GENIE_VIDEO_ENABLED
 #include "src/video/video_manager.hpp"
-#endif
 
 #include "src/bison/bison_object.hpp"
 
@@ -280,7 +278,6 @@ std::optional<resolved_material_image> resolve_particle_image(wish::imgui_render
   return result;
 }
 
-#ifdef GENIE_VIDEO_ENABLED
 /// @brief Creates (once, via `create_dynamic_texture()`) and updates (every
 ///        call, via `update_dynamic_texture()`) the GPU texture backing
 ///        @p object_id's @p channel -- the shared plumbing
@@ -344,7 +341,6 @@ std::optional<resolved_material_image> resolve_video_image(
       frame.normal_pixels, frame.width, frame.height);
   return result;
 }
-#endif // GENIE_VIDEO_ENABLED
 
 /// @brief Adds one `{emitter, kEmitterCell}` cell per particle emitter of
 ///        @p lyr to @p cells, so `sort_cells()` places each emitter's
@@ -4037,10 +4033,8 @@ void publish_session_counters(const context& gs, scene* active) {
     m.set(counter_id::script_instances, static_cast<double>(gs.script_manager->runtime()->instance_count()));
   if (gs.audio_manager)
     m.set(counter_id::sounds_playing, static_cast<double>(gs.audio_manager->debug_live_source_count()));
-#ifdef GENIE_VIDEO_ENABLED
   if (gs.video_manager)
     m.set(counter_id::videos_playing, static_cast<double>(gs.video_manager->debug_live_track_count()));
-#endif
   if (gs.particle_manager)
     m.set(counter_id::particles_live, static_cast<double>(gs.particle_manager->live_particle_total()));
   if (active && gs.physics_manager) {
@@ -4215,9 +4209,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   if (!gs.scene_manager)
     return;
 
-#ifdef GENIE_VIDEO_ENABLED
   auto* video_gpu = dynamic_cast<deferred_capable_renderer*>(&r);
-#endif
 
   // The active scene is ticked exactly once per frame here, regardless of
   // how many (if any) Viewport widgets currently display it -- render_viewport()
@@ -4252,7 +4244,6 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.particle_manager->tick(sc);
     }
 
-#ifdef GENIE_VIDEO_ENABLED
     // Video (spec/16_video/DESIGN.md's "`video_asset` + `video_component`"
     // section): same reasoning as animation above. video only produces a
     // texture on a deferred_capable_renderer backend (sdl3_gpu/sdl3_gl) --
@@ -4267,7 +4258,6 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
           video_gpu->destroy_dynamic_texture(handle);
       }
     }
-#endif
 
     // Physics (spec/11_physics/DESIGN.md's "`physics_manager`" section):
     // stepped before audio so a body that moved this frame is already at its
@@ -4837,13 +4827,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       return out;
     out.video_comp = dynamic_cast<video_component*>(obj.find_component("VideoComponent"_key));
     out.anim_comp = dynamic_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key));
-#ifdef GENIE_VIDEO_ENABLED
     if (out.video_comp && gs.video_manager) {
       out.image = resolve_video_image(gpu, *gs.video_manager, obj.id());
     } else if (out.anim_comp && gs.animation_manager) {
-#else
-    if (out.anim_comp && gs.animation_manager) {
-#endif
       out.image = resolve_animated_mesh_image(r, *out.anim_comp, *gs.animation_manager, obj.id(), *am, s);
       out.tint = out.anim_comp->color();
     } else {

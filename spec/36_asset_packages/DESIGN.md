@@ -275,7 +275,7 @@ Every reader in the engine goes through `vfs`:
 | `scene::load`, `prefab_manager::read_file`, `input_manager` maps, `tileset_asset` | `vfs::read_all` |
 | `sdl3_gpu`/`sdl3_gl` texture load, `scene_loader` decode | `stbi_load_from_memory` |
 | `audio_manager` | a miniaudio `ma_vfs` over `vfs` (streaming kept) |
-| `video_manager` | an FFmpeg `AVIOContext` over `file_reader` |
+| `video_manager` | `ogg_video_decoder` reads a `file_reader` into `ogg_sync_state` (FFmpeg's `AVIOContext` before spec/16_video moved to Ogg Theora) |
 | fonts, scripts, sketch symbols, metadata reads | `vfs::read_all` |
 
 Files outside the session's content (engine `resources/embedded`, `genie:`

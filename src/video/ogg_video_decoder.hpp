@@ -1,0 +1,108 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file ogg_video_decoder.hpp
+ * @brief genie::ogg_video_decoder -- demuxes an Ogg file and decodes its
+ *        Theora video and Vorbis audio streams (spec/16_video/DESIGN.md).
+ */
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <vector>
+
+namespace bdg::genie {
+
+/**
+ * @brief Software decoder for one Ogg Theora (+ optional Vorbis) file.
+ *
+ * Reads the file through `genie::vfs`, so files inside mounted packages
+ * work. `read()` returns the next decoded video frame or audio block in file
+ * order; `rewind()` restarts from the first frame for looping. Not
+ * thread-safe: one instance is owned by one thread (a video track's decode
+ * thread, or a thumbnail worker). No Xiph type is visible in this header.
+ */
+class ogg_video_decoder {
+ public:
+  /// @brief One decoded video frame, converted to RGBA.
+  struct video_frame {
+    std::vector<std::uint8_t> rgba; ///< `width * height * 4` bytes, top row first.
+    int width = 0;
+    int height = 0;
+    double pts_seconds = 0.0; ///< Presentation time from the start of the stream.
+  };
+
+  /// @brief What `read()` produced.
+  enum class result {
+    video,         ///< `frame` holds a new frame.
+    audio,         ///< `pcm` holds interleaved f32 samples.
+    end_of_stream, ///< Every packet has been decoded.
+    error,         ///< Corrupt data or a read failure; nothing more will decode.
+  };
+
+  ogg_video_decoder();
+  ~ogg_video_decoder();
+  ogg_video_decoder(const ogg_video_decoder&) = delete;
+  ogg_video_decoder& operator=(const ogg_video_decoder&) = delete;
+
+  /**
+   * @brief Open @p path and parse the headers of its first Theora and first
+   *        Vorbis stream; any other logical stream is ignored.
+   * @return `false` if the file cannot be read, is not Ogg, or has no Theora
+   *         stream.
+   */
+  bool open(const std::filesystem::path& path);
+
+  /// @brief Displayed picture width in pixels (0 before a successful open()).
+  int width() const;
+  /// @brief Displayed picture height in pixels.
+  int height() const;
+  /// @brief Duration of one video frame in seconds (1/30 if the stream does
+  ///        not declare a frame rate).
+  double frame_duration() const;
+  /// @brief Whether the file has a Vorbis audio stream.
+  bool has_audio() const;
+  /// @brief Audio channel count (0 without audio).
+  std::uint32_t audio_channels() const;
+  /// @brief Audio sample rate in Hz (0 without audio).
+  std::uint32_t audio_sample_rate() const;
+
+  /**
+   * @brief Decode until the next video frame or audio block is available.
+   * @param[out] frame  Written when the result is `result::video`.
+   * @param[out] pcm    Written (replaced) with interleaved f32 samples,
+   *                    `audio_channels()` per frame, when the result is
+   *                    `result::audio`.
+   */
+  result read(video_frame& frame, std::vector<float>& pcm);
+
+  /**
+   * @brief Restart decoding from the first frame. Timestamps restart at 0.
+   * @return `false` if the file could not be re-read.
+   */
+  bool rewind();
+
+ private:
+  struct impl;
+  std::unique_ptr<impl> impl_;
+};
+
+/**
+ * @brief Convert one 8-bit Y'CbCr frame to RGBA using BT.601 limited range
+ *        (Theora's color spaces), cropping to the picture rectangle.
+ *
+ * Exposed for tests. Planes are top row first.
+ * @param planes      Y', Cb, Cr plane pointers.
+ * @param strides     Bytes between rows of each plane.
+ * @param x_dec       1 if chroma is halved horizontally, else 0.
+ * @param y_dec       1 if chroma is halved vertically, else 0.
+ * @param pic_x       Left of the picture rectangle in luma pixels.
+ * @param pic_y       Top of the picture rectangle in luma pixels.
+ * @param width       Picture width.
+ * @param height      Picture height.
+ * @param[out] rgba   Resized to `width * height * 4`, alpha 255.
+ */
+void ycbcr_to_rgba(const std::uint8_t* const planes[3], const int strides[3], int x_dec, int y_dec, int pic_x,
+    int pic_y, int width, int height, std::vector<std::uint8_t>& rgba);
+
+} // namespace bdg::genie

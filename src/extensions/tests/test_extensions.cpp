@@ -85,12 +85,12 @@ void install_platformer() {
 }
 
 struct duplicate_extension : genie::extension {
-  explicit duplicate_extension(key_t klass) : klass_(klass) {}
+  explicit duplicate_extension(bison::key_t klass) : klass_(klass) {}
   const char* name() const override { return "copycat"; }
   void register_classes() override {
     genie::register_component_class(dynamic_ptr{klass_, {}}, {});
   }
-  key_t klass_;
+  bison::key_t klass_;
 };
 
 dynamic_ptr as_dynamic(const auto& p) {
@@ -137,7 +137,7 @@ TEST(ExtensionRegistryTest, ExampleComponentIsAListedComponentAndClonesToItsType
 
 TEST(ExtensionRegistryTest, TakenClassNameFailsNamingBothOwners) {
   install_platformer();
-  for (const auto& [klass, owner] : std::vector<std::pair<key_t, std::string>>{
+  for (const auto& [klass, owner] : std::vector<std::pair<bison::key_t, std::string>>{
            {"PlatformerPlayerController"_rkey, "'platformer'"}, {"PoseComponent"_rkey, "the engine"}}) {
     ext::install("copycat", std::make_unique<duplicate_extension>(klass));
     try {
@@ -206,7 +206,7 @@ TEST(ExtensionServerTest, ThrowingInitFailsStartAndClosesTheInitializedOnes) {
 
 class ExtensionSceneTest : public test::GenieSessionTest {
  protected:
-  genie::scene_ptr make_scene(key_t name) {
+  genie::scene_ptr make_scene(bison::key_t name) {
     auto sc = ctx_->scene_manager->create(name);
     auto layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     sc->add_layer("L"_key, as_dynamic(layer));
@@ -292,7 +292,7 @@ TEST(ExtensionMissingTest, UnknownComponentIsInactiveButSurvivesSaveAndLoad) {
            {"a.scene", "b.scene"}, {"b.scene", "c.scene"}}) {
     auto loaded = genie::scene::load(from, dir);
     genie::object* hero = nullptr;
-    loaded->for_each_layer_ordered([&](key_t, genie::layer& l) {
+    loaded->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
       l.for_each_descendant([&](genie::object& o) { hero = &o; });
     });
     ASSERT_NE(hero, nullptr);
@@ -316,7 +316,7 @@ class PlatformerTest : public ExtensionSceneTest {
     ExtensionSceneTest::SetUp();
     add_input();
     sc_ = make_scene("Main"_key);
-    sc_->for_each_layer_ordered([&](key_t, genie::layer& l) { layer_ = &l; });
+    sc_->for_each_layer_ordered([&](bison::key_t, genie::layer& l) { layer_ = &l; });
     add_body("ground", "Static"_key, 0.0f, 10.0f, 400.0f, 20.0f); // top at y = 0
   }
 
@@ -328,7 +328,7 @@ class PlatformerTest : public ExtensionSceneTest {
   void add_input() {
     auto map = dynamic::instantiate<genie::input_action_map>("genie"_key, "InputActionMap"_key);
     (*map)["name"_key] = std::string{"Player"};
-    const auto action = [&](const std::string& name, key_t kind, key_t control) {
+    const auto action = [&](const std::string& name, bison::key_t kind, bison::key_t control) {
       auto a = dynamic::instantiate<genie::input_action>("genie"_key, "InputAction"_key);
       (*a)["name"_key] = name;
       (*a)["kind"_key] = kind;
@@ -337,16 +337,16 @@ class PlatformerTest : public ExtensionSceneTest {
       (*binding)["control"_key] = control;
       (*binding)["axis_role"_key] = "none"_key;
       (*binding)["scale"_key] = 1.0f;
-      a->add_binding(key_t{0U}, as_dynamic(binding));
+      a->add_binding(bison::key_t{0U}, as_dynamic(binding));
       map->add_action(as_dynamic(a));
     };
-    action("move", "axis1d"_key, key_t{"d"});
-    action("jump", "button"_key, key_t{"space"});
+    action("move", "axis1d"_key, bison::key_t{"d"});
+    action("jump", "button"_key, bison::key_t{"space"});
     ctx_->input_manager->add_action_map(as_dynamic(map));
     ctx_->input_manager->enable_action_map("Player");
   }
 
-  std::shared_ptr<genie::object> add_body(const std::string& name, key_t type, float x, float y, float w, float h) {
+  std::shared_ptr<genie::object> add_body(const std::string& name, bison::key_t type, float x, float y, float w, float h) {
     auto obj = genie::object::create(name);
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(x, y);
@@ -357,7 +357,7 @@ class PlatformerTest : public ExtensionSceneTest {
     (*body)["height"_key] = h;
     (*body)["fixed_rotation"_key] = true;
     obj->set_component("RigidbodyComponent"_key, as_dynamic(body));
-    layer_->add_object(key_t{name}, as_dynamic(obj));
+    layer_->add_object(bison::key_t{name}, as_dynamic(obj));
     sc_->reindex_objects();
     return obj;
   }
@@ -397,23 +397,23 @@ TEST_F(PlatformerTest, EditorAddsTheComponentAndItRunsAndJumpsOnlyWhenGrounded) 
   frames(30); // settle
   const genie::vec2 rest = position(*hero);
 
-  ctx_->input_manager->debug_set_key_down(key_t{"d"}, true);
+  ctx_->input_manager->debug_set_key_down(bison::key_t{"d"}, true);
   frames(10);
   EXPECT_GT(position(*hero).x, rest.x + 2.0f);
-  ctx_->input_manager->debug_set_key_down(key_t{"d"}, false);
+  ctx_->input_manager->debug_set_key_down(bison::key_t{"d"}, false);
 
-  ctx_->input_manager->debug_set_key_down(key_t{"space"}, true);
+  ctx_->input_manager->debug_set_key_down(bison::key_t{"space"}, true);
   frames(30);
   const float risen = position(*hero).y;
   EXPECT_LT(risen, rest.y - 5.0f); // up is -y
   // Still held in mid-air: gravity (10/s2) only slows the rise, no new jump
   // resets the speed, so the peak stays near v^2 / 2g = 20 units.
   frames(240);
-  ctx_->input_manager->debug_set_key_down(key_t{"space"}, false);
+  ctx_->input_manager->debug_set_key_down(bison::key_t{"space"}, false);
   frames(600);
   EXPECT_GT(position(*hero).y, rest.y - 1.0f);
 
-  ctx_->input_manager->debug_set_key_down(key_t{"space"}, true);
+  ctx_->input_manager->debug_set_key_down(bison::key_t{"space"}, true);
   float highest = rest.y;
   for (int i = 0; i < 120; ++i) {
     frames(1);

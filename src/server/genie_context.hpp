@@ -27,9 +27,7 @@
 #include "src/server/prefab_manager.hpp"
 #include "src/server/scene_manager.hpp"
 
-#ifdef GENIE_VIDEO_ENABLED
 #include "src/video/video_manager.hpp"
-#endif
 
 #include <context/context.hpp>
 
@@ -155,12 +153,8 @@ class context : public wish::context {
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
   /// `nav_manager`/`input_manager`/`animation_manager`. Decodes every
   /// `video_component`'s video file and plays its audio track through
-  /// `audio_manager` -- see spec/16_video/DESIGN.md. Only present when
-  /// `GENIE_ENABLE_VIDEO`'s FFmpeg prerequisite is available
-  /// (docs/building.md); null otherwise.
-#ifdef GENIE_VIDEO_ENABLED
+  /// `audio_manager` -- see spec/16_video/DESIGN.md.
   video_manager_ptr video_manager;
-#endif
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/

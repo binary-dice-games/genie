@@ -82,9 +82,7 @@
 #include "src/server/scene_manager.hpp"
 #include "src/ui/viewport.hpp"
 
-#ifdef GENIE_VIDEO_ENABLED
 #include "src/video/video_manager.hpp"
-#endif
 
 #include <server/registry.hpp>
 
@@ -154,9 +152,7 @@ void register_engine_classes() {
   register_nav_manager();
   register_animation_manager();
   register_particle_manager();
-#ifdef GENIE_VIDEO_ENABLED
   register_video_manager();
-#endif
   register_coroutine_manager();
   register_script_manager();
   register_editor_manager();

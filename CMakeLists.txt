@@ -121,6 +121,10 @@ set_target_properties(miniaudio PROPERTIES FOLDER extern)
 add_subdirectory(extern/box2d)
 set_target_properties(box2d PROPERTIES FOLDER extern)
 
+# Ogg/Vorbis/Theora (spec/16_video/DESIGN.md): the video decoders, built on
+# every platform including the browser.
+include(cmake/XiphVideo.cmake)
+
 # ENet (spec/39_networking/DESIGN.md section 5): the UDP network driver's
 # transport, MIT, pinned to a release. Its own CMakeLists only sets
 # directory include paths, so consumers get the header path here.
