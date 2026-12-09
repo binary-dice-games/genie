@@ -31,6 +31,7 @@
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/material_component.hpp"
+#include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/toolchains/asset_meta.hpp"
@@ -725,6 +726,9 @@ wish::ui_element_ptr inspector_window::build_component_section(
     });
   }
 
+  if (auto* mesh = dynamic_cast<mesh_component*>(&comp))
+    build_mesh_shader_rows(gs, base_path, *mesh, section_children, idx);
+
   (*header)["children"_key] = section_children;
   return header;
 }
@@ -1184,6 +1188,8 @@ void inspector_window::refresh_from_selection(context& gs) {
   material_shader_widgets_.clear();
   material_shader_clear_widgets_.clear();
   asset_ref_widgets_.clear();
+  mesh_param_widgets_.clear();
+  mesh_texture_widgets_.clear();
   asset_lists_.clear();
   list_drop_widgets_.clear();
   list_button_widgets_.clear();
@@ -1470,6 +1476,53 @@ void inspector_window::on_material_field_dropped(
   auto cmd = std::make_unique<set_asset_field_command>(
       "MaterialAsset"_key, material_name, drop.field_name, std::move(new_value), std::nullopt);
   gs.editor_manager->execute(gs, std::move(cmd));
+}
+
+void inspector_window::build_mesh_shader_rows(context& gs, const std::string& base_path, mesh_component& mesh,
+    dynamic_ptr& section_children, int32_t& idx) {
+  // Resolving rebuilds the slots for the current shader first.
+  if (!gs.asset_manager || !mesh.resolved_shader(*gs.asset_manager))
+    return;
+  int32_t row = 0;
+  if (auto* params = mesh.findField<dynamic_ptr>("shader_params"_key); params && *params) {
+    (*params)->forEach([&](key_t slot, const field& f) {
+      if (!f.is<std::vector<float>>())
+        return;
+      const auto* dn = f.findAttribute<DisplayName>();
+      auto widget = stamp_widget(gs, "InputText"_key, base_path + ".shaderparam" + std::to_string(row++));
+      (*widget)["label"_key] = (dn ? dn->name() : "#" + std::to_string(slot.id)) + " (param)";
+      (*widget)["value"_key] = floats_to_text(f.get_as<std::vector<float>>());
+      mesh_param_widgets_[wish_id_of(widget)] = mesh_shader_slot{"shader_params"_key, slot};
+      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{widget};
+    });
+  }
+  if (auto* textures = mesh.findField<dynamic_ptr>("shader_textures"_key); textures && *textures) {
+    (*textures)->forEach([&](key_t slot, const field& f) {
+      if (!f.is<std::string>())
+        return;
+      const auto* dn = f.findAttribute<DisplayName>();
+      auto widget = build_asset_slot(gs, base_path + ".shadertex" + std::to_string(row++),
+          (dn ? dn->name() : "#" + std::to_string(slot.id)) + " (texture)", f.as<std::string>(), "Texture",
+          section_children, idx, "TextureAsset");
+      mesh_texture_widgets_[wish_id_of(widget)] = mesh_shader_slot{"shader_textures"_key, slot};
+    });
+  }
+}
+
+void inspector_window::commit_mesh_shader_slot(context& gs, const mesh_shader_slot& slot, const field& value) {
+  auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  object* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  component* mesh = obj ? obj->find_component("MeshComponent"_key) : nullptr;
+  const auto* current = mesh ? mesh->findField<dynamic_ptr>(slot.nested_field) : nullptr;
+  if (!current || !*current)
+    return;
+  // A copy, so undo keeps the old object intact.
+  dynamic_ptr copy = (*current)->clone_ptr();
+  static_cast<field_base&>((*copy)[slot.slot]) = static_cast<const field_base&>(value);
+  dynamic fields;
+  fields[slot.nested_field] = copy;
+  gs.editor_manager->execute(
+      gs, std::make_unique<set_field_command>(*selection, slot.nested_field, std::move(fields), "MeshComponent"_key));
 }
 
 void inspector_window::on_asset_ref_dropped(context& gs, key_t widget_id, const dynamic& payload) {
@@ -1784,6 +1837,17 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         on_animation_combo_changed(gs, widget_id, payload);
       else if (!handled && shader_param_widgets_.count(widget_id))
         on_shader_param_changed(gs, widget_id, payload);
+      else if (!handled && mesh_param_widgets_.count(widget_id)) {
+        const mesh_shader_slot slot = mesh_param_widgets_.at(widget_id);
+        auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+        object* obj = selection ? resolve_object(gs, *selection) : nullptr;
+        component* mesh = obj ? obj->find_component("MeshComponent"_key) : nullptr;
+        const auto* params = mesh ? mesh->findField<dynamic_ptr>(slot.nested_field) : nullptr;
+        const auto* current = params && *params ? (*params)->findField<std::vector<float>>(slot.slot) : nullptr;
+        if (current)
+          commit_mesh_shader_slot(
+              gs, slot, field{text_to_floats(payload.as<std::string>("value"_key), current->size())});
+      }
     } else if (event_name == "dropped"_key) {
       bool handled = false;
       // An asset of a package the scene has not linked links it first, in
@@ -1826,6 +1890,13 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         if (sep != std::string::npos && raw.substr(0, sep) == asset_lists_[binding.list].drag_class &&
             sep + 1 < raw.size())
           edit_asset_list(gs, binding, raw.substr(sep + 1));
+        handled = true;
+      }
+      if (!handled && mesh_texture_widgets_.count(widget_id)) {
+        const std::string raw = payload.as<std::string>("payload"_key);
+        const auto sep = raw.find('|');
+        if (sep != std::string::npos && raw.substr(0, sep) == "TextureAsset" && sep + 1 < raw.size())
+          commit_mesh_shader_slot(gs, mesh_texture_widgets_.at(widget_id), field{raw.substr(sep + 1)});
         handled = true;
       }
       if (!handled && asset_ref_widgets_.count(widget_id))

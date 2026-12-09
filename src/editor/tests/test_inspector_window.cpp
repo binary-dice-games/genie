@@ -34,6 +34,7 @@
 #include <algorithm>
 
 #include <chrono>
+#include <functional>
 #include <fstream>
 #include <thread>
 #include <iterator>
@@ -1201,6 +1202,108 @@ TEST_F(InspectorWindowTest, DroppingAnAtlasImageOntoTheMaterialsImageFieldGoesTh
 
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
   EXPECT_EQ((*material)["image"_key].as<std::string>(), "");
+}
+
+// ── Sprite surface on MeshComponent (spec/42_sprite_surface step 5) ─────────
+
+namespace {
+
+/// @brief The Inspector path of the MeshComponent section's drop slot whose
+///        tooltip names @p kind ("AtlasImage", "Shader"), or "".
+std::string mesh_slot_path(const std::function<wish::ui_element_ptr(const std::string&)>& find,
+    const std::string& kind) {
+  const std::string base = "vbox.sections.c" + std::to_string(bison::key_t{"MeshComponent"_key}.id) + ".ref";
+  for (int i = 0; i < 8; ++i) {
+    auto slot = find(base + std::to_string(i));
+    if (slot && slot->get_as<std::string>("tooltip"_key, "").find(" " + kind + " ") != std::string::npos)
+      return base + std::to_string(i);
+  }
+  return {};
+}
+
+} // namespace
+
+TEST_F(InspectorWindowTest, DroppingAnAtlasImageOnTheMeshSetsItsImageUndoably) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MeshComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  // "image" and the shader slots are drop slots, not text rows.
+  EXPECT_FALSE(find_component_field_widget("MeshComponent"_key, "Image"));
+  EXPECT_FALSE(find_component_field_widget("MeshComponent"_key, "Shader Parameters"));
+  EXPECT_FALSE(find_component_field_widget("MeshComponent"_key, "Shader Textures"));
+  const std::string slot = mesh_slot_path([&](const std::string& p) { return find_element(p); }, "AtlasImage");
+  ASSERT_FALSE(slot.empty());
+  auto image = [&] {
+    auto* mesh = dynamic_cast<genie::mesh_component*>(
+        genie::resolve_object(*ctx_, ref)->find_component("MeshComponent"_key));
+    return mesh->image();
+  };
+
+  dynamic payload;
+  payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
+  fire(slot, "dropped"_key, std::move(payload));
+  EXPECT_EQ(image(), "textures/hero.atlas#chair");
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(image(), "");
+  ASSERT_TRUE(ctx_->editor_manager->redo(*ctx_));
+  EXPECT_EQ(image(), "textures/hero.atlas#chair");
+}
+
+TEST_F(InspectorWindowTest, MeshShaderParamsAreEditableAndUndoWithTheShader) {
+  std::filesystem::create_directories(ctx_->resource_dir / "shaders");
+  std::ofstream(ctx_->resource_dir / "shaders/toon.spv", std::ios::binary) << "SPVBYTES";
+  std::ofstream(ctx_->resource_dir / "shaders/toon.shader", std::ios::binary) << genie::test::baked_shader(R"({
+    "fragment_spv": "toon.spv",
+    "params": [{"name": "rim", "component_count": 1, "default_value": [1], "usage": "Custom"}],
+    "textures": [{"name": "mask"}]})");
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MeshComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  auto mesh = [&] {
+    return dynamic_cast<genie::mesh_component*>(genie::resolve_object(*ctx_, ref)->find_component("MeshComponent"_key));
+  };
+
+  const std::string slot = mesh_slot_path([&](const std::string& p) { return find_element(p); }, "Shader");
+  ASSERT_FALSE(slot.empty());
+  dynamic payload;
+  payload["payload"_key] = std::string{"ShaderAsset|shaders/toon.shader"};
+  fire(slot, "dropped"_key, std::move(payload));
+  EXPECT_EQ(mesh()->shader_name(), "shaders/toon.shader");
+
+  // The shader loads off-thread; the rows appear once it has.
+  const std::string section = "vbox.sections.c" + std::to_string(bison::key_t{"MeshComponent"_key}.id);
+  for (int i = 0; i < 100 && !find_element(section + ".shaderparam0"); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    ctx_->editor_manager->select(ref); // rebuild
+    pump();
+  }
+  ASSERT_TRUE(find_element(section + ".shaderparam0"));
+  ASSERT_TRUE(find_element(section + ".shadertex1"));
+  auto rim = [&] {
+    return mesh()->findField<dynamic_ptr>("shader_params"_key)->get()->get_as<std::vector<float>>("rim"_key);
+  };
+  EXPECT_EQ(rim(), (std::vector<float>{1.0f}));
+
+  dynamic edit;
+  edit["value"_key] = std::string{"7.5"};
+  fire(section + ".shaderparam0", "changed"_key, std::move(edit));
+  EXPECT_EQ(rim(), (std::vector<float>{7.5f}));
+
+  dynamic tex;
+  tex["payload"_key] = std::string{"TextureAsset|textures/mask.png"};
+  fire(section + ".shadertex1", "dropped"_key, std::move(tex));
+  EXPECT_EQ(mesh()->findField<dynamic_ptr>("shader_textures"_key)->get()->get_as<std::string>("mask"_key),
+      "textures/mask.png");
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_)); // texture
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_)); // param
+  EXPECT_EQ(rim(), (std::vector<float>{1.0f}));
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_)); // shader
+  EXPECT_EQ(mesh()->shader_name(), "");
 }
 
 // ── Layer section (spec/25_camera_parallax/PLAN.md step 6) ──────────────────

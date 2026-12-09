@@ -429,12 +429,12 @@ json get_asset(tool_context& tc, const json& a) {
   if (!tc.ctx.asset_manager)
     throw tool_error("not_supported", "no asset manager");
   std::string path = require_string(a, "path");
-  std::string klass_name = a.value("class", std::string{"MaterialAsset"});
+  std::string klass_name = require_string(a, "class");
   auto klass = require_class(klass_name, key_t{"Asset"});
   auto as = tc.ctx.asset_manager->find(path, klass);
   if (!as)
     throw tool_error("not_found", "asset '" + path + "' is not loaded as " + klass_name,
-                     "created materials live under materials/<name>.mat");
+                     "list_assets shows the project's assets and their classes");
   return {{"path", path}, {"class", key_name(class_of(*as))}, {"fields", fields_to_json(*as, class_of(*as), true)}};
 }
 
@@ -553,9 +553,9 @@ void register_read_tools(tool_registry& reg) {
                 {"limit", {{"type", "integer"}}}}),
     list_assets);
   q("get_asset",
-    "A loaded asset's fields, e.g. a material created with create_material (path materials/<name>.mat).",
-    obj_schema({{"path", {{"type", "string"}}}, {"class", {{"type", "string"}, {"description", "Default MaterialAsset."}}}},
-               {"path"}),
+    "A loaded asset's fields, e.g. a shader (class ShaderAsset) or an atlas (class AtlasAsset).",
+    obj_schema({{"path", {{"type", "string"}}}, {"class", {{"type", "string"}, {"description", "Asset class, e.g. AtlasAsset."}}}},
+               {"path", "class"}),
     get_asset);
   q("get_undo_history",
     "The undo/redo history as the editor's History panel shows it: entries oldest first with index, label, "

@@ -72,7 +72,7 @@ TEST(PerfAdvisorTest, EachRuleHasAThreshold) {
     set_counter(s, counter_id::draw_calls, over ? 201 : 200);
     set_counter(s, counter_id::breaks_texture, 100);
   });
-  expect_rule("because of materials", [](summary& s, bool over) {
+  expect_rule("different shaders or shader settings", [](summary& s, bool over) {
     set_counter(s, counter_id::draw_calls, over ? 201 : 200);
     set_counter(s, counter_id::breaks_params, 100);
   });

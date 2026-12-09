@@ -31,6 +31,7 @@ class component;
 class object;
 class material_asset;
 class animated_mesh_component;
+class mesh_component;
 class particle_emitter_component;
 class script_component;
 class camera_component;
@@ -385,6 +386,29 @@ class inspector_window : public wish::form {
   };
   /// Every `AssetRef` slot of the last rebuild, keyed by `__wish_id`.
   std::unordered_map<bison::key_t, asset_ref_binding, bison::key_t, bison::key_t> asset_ref_widgets_;
+  /// One hand-built row of a `MeshComponent`'s sprite shader
+  /// (spec/42_sprite_surface/DESIGN.md section 3.1): which slot of
+  /// `"shader_params"`/`"shader_textures"` it edits. Both fields are
+  /// `Hidden` (the shader decides their shape), so no `object_inspector`
+  /// shows them.
+  struct mesh_shader_slot {
+    bison::key_t nested_field; ///< `"shader_params"_key` or `"shader_textures"_key`.
+    bison::key_t slot;
+  };
+  /// Shader parameter `InputText` rows of the selected mesh, keyed by `__wish_id`.
+  std::unordered_map<bison::key_t, mesh_shader_slot, bison::key_t, bison::key_t> mesh_param_widgets_;
+  /// Shader texture drop slots of the selected mesh, keyed by `__wish_id`.
+  std::unordered_map<bison::key_t, mesh_shader_slot, bison::key_t, bison::key_t> mesh_texture_widgets_;
+
+  /// @brief Rows for the selected mesh's sprite shader parameters and extra
+  ///        textures, appended to its component section.
+  void build_mesh_shader_rows(context& gs, const std::string& base_path, mesh_component& mesh,
+                              bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief Commits one shader slot of the selected mesh: copies its
+  ///        @p slot.nested_field object with @p value set and assigns it
+  ///        through `set_field_command` (undoable, a prefab override of the
+  ///        whole field).
+  void commit_mesh_shader_slot(context& gs, const mesh_shader_slot& slot, const bison::field& value);
 
   /// @brief One script slot's parameter table (spec/23_scripting/DESIGN.md
   ///        section 11): an `object_inspector` over a view built from the

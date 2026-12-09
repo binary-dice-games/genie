@@ -138,7 +138,7 @@ baseline only on animated sprites, which are now lit with their atlas
 normal page (D7). The mesh-shader-on-an-animated-sprite case needs no own
 test: frames go through the same surface path as a still image.
 
-## 5. Editor -- [ ]
+## 5. Editor -- [done]
 
 **Goal:** the surface is edited on the mesh with undo and prefab overrides.
 
@@ -156,7 +156,14 @@ edit a param, undo restores both; editing a prefab instance's image
 records one override; the Inspector hides `"shader_params"` from the
 generic field list.
 
-## 6. Tools and loaders -- [ ]
+**Result:** the mesh's `"image"` and `"shader_name"` drop slots come from
+the Inspector's generic `AssetRef` slots (no mesh-specific code); the
+shader parameter and texture rows are hand-built under the mesh section
+and commit a copy of the nested object through `set_field_command`. No
+image preview in the slot yet (the material row had none either). The
+sprite object template is a bare `MeshComponent`.
+
+## 6. Tools and loaders -- [done]
 
 **Goal:** everything that reads sprite assets understands the mesh surface.
 
@@ -176,6 +183,13 @@ generic field list.
 `.anim` with image keys; a scene preloads its mesh atlases before the first
 frame (spec/35); package build includes them; an image track swaps the
 sprite; MCP sets `"image"` on an object and the screenshot shows it.
+
+**Result:** as planned, except: `get_asset` now requires `"class"`
+(there is no sensible default); `set_asset_fields` keeps its material
+default until step 8 removes it. Package links and the scene loader use
+the shared dependency collector, so its tests cover them. The MCP test
+checks the mesh fields over `get_object` rather than a screenshot: the
+draw path is already covered by the step 3 renderer tests.
 
 ## 7. Migrate the demo content -- [ ]
 

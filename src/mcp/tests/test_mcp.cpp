@@ -246,7 +246,7 @@ TEST_F(McpTest, MaterialsCanBeCreatedAndAssigned) {
   ok("create_scene", {{"name", "S"}});
   json m = ok("create_material", {{"name", "ship"}, {"image", "demo.atlas#ship"}, {"color", "#FF8000"}});
   EXPECT_EQ(m["path"], "materials/ship.mat");
-  json a = ok("get_asset", {{"path", "materials/ship.mat"}});
+  json a = ok("get_asset", {{"path", "materials/ship.mat"}, {"class", "MaterialAsset"}});
   EXPECT_EQ(a["fields"]["image"], "demo.atlas#ship");
   EXPECT_NEAR(a["fields"]["color"][1].get<float>(), 128.0f / 255.0f, 1e-3);
 
@@ -259,7 +259,20 @@ TEST_F(McpTest, MaterialsCanBeCreatedAndAssigned) {
   ok("undo"); // set_material
   ok("undo"); // create_object
   ok("undo"); // create_material
-  EXPECT_EQ(fail("get_asset", {{"path", "materials/ship.mat"}})["code"], "not_found");
+  EXPECT_EQ(fail("get_asset", {{"path", "materials/ship.mat"}, {"class", "MaterialAsset"}})["code"], "not_found");
+  EXPECT_EQ(fail("get_asset", {{"path", "materials/ship.mat"}})["code"], "invalid_argument"); // no default class
+}
+
+TEST_F(McpTest, ASpritesImageIsAFieldOfItsMesh) {
+  // spec/42_sprite_surface: no material, the mesh shows the atlas image.
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object", {{"name", "Ship"},
+      {"components", json::array({json{{"class", "MeshComponent"},
+          {"fields", {{"width", 16.0}, {"height", 16.0}, {"image", "demo.atlas#ship"}, {"emissive", 0.5}}}}})}})["id"]
+                .get<uint32_t>();
+  json mesh = ok("get_object", {{"object", id}, {"include_hidden", true}})["components"]["MeshComponent"];
+  EXPECT_EQ(mesh["image"], "demo.atlas#ship");
+  EXPECT_NEAR(mesh["emissive"].get<float>(), 0.5f, 1e-6);
 }
 
 // ── Prefabs (spec/24_prefabs) ────────────────────────────────────────────────

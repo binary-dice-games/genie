@@ -29,6 +29,16 @@ TEST(ObjectTemplatesParse, BuiltInSetHasTheCommonObjects) {
     EXPECT_TRUE(has(name)) << name;
 }
 
+TEST(ObjectTemplatesParse, SpriteTemplateIsAMeshWithoutAMaterial) {
+  // The sprite's image lives on its MeshComponent (spec/42_sprite_surface).
+  const std::string json = genie::builtin_object_templates_json();
+  auto sprite = json.find("\"Sprite\"");
+  ASSERT_NE(sprite, std::string::npos);
+  const std::string entry = json.substr(sprite, json.find("\"Text\"", sprite) - sprite);
+  EXPECT_NE(entry.find("MeshComponent"), std::string::npos);
+  EXPECT_EQ(json.find("MaterialComponent"), std::string::npos);
+}
+
 TEST(ObjectTemplatesParse, MalformedJsonYieldsNothing) {
   EXPECT_TRUE(genie::parse_object_templates("{ not json").empty());
   EXPECT_TRUE(genie::parse_object_templates("{\"templates\": 3}").empty());
