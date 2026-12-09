@@ -11,8 +11,8 @@ color+mask video convention.
 
 ## Why FFmpeg, and why it's optional
 
-Replacing FFmpeg (always-built, submodule-only, wasm, hardware decode) was
-investigated in [ALTERNATIVES.md](ALTERNATIVES.md).
+FFmpeg is to be replaced by Ogg Theora + Vorbis (always built, submodules,
+wasm): see [ALTERNATIVES.md](ALTERNATIVES.md).
 
 Decoding uses **FFmpeg** (libavformat/avcodec/avutil/swscale/swresample)
 directly, not libmpv or libvlc: libvlc is GPL-licensed, incompatible with

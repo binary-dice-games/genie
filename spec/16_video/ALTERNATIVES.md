@@ -1,177 +1,158 @@
-# 16_video -- investigation: replacing FFmpeg (is Ogg a valid alternative?)
+# 16_video -- replacing FFmpeg with Ogg Theora
 
-Investigation note, not a design. It answers whether Ogg can replace the
-FFmpeg backend described in [DESIGN.md](DESIGN.md), and what to use if not.
-If the recommendation is accepted, a new project folder
-(`spec/42_<name>/`) gets the design and plan.
+Decision note for the video backend described in [DESIGN.md](DESIGN.md).
+**Decision: replace FFmpeg with Ogg Theora + Vorbis, decoded in software
+by Xiph's reference libraries vendored as submodules -- the approach Godot
+uses for its built-in `VideoStreamPlayer`.** This note records why, what
+changes, and a suggested order of work. Once implemented, DESIGN.md is
+updated and this note is folded into it.
 
-## 1. Problems with the current backend
+## 1. Problems with the FFmpeg backend
 
 | Problem | Cause |
 |---|---|
 | Crashes the app | Not investigated: the backend is being replaced. |
-| Behind a compile flag | `GENIE_ENABLE_VIDEO` turns itself off when `pkg-config` finds no FFmpeg; `video_manager` and every caller sit behind `#ifdef GENIE_VIDEO_ENABLED`. |
+| Behind a compile flag | `GENIE_ENABLE_VIDEO` turns itself off when `pkg-config` finds no FFmpeg; `video_manager` and its callers sit behind `#ifdef GENIE_VIDEO_ENABLED`. |
 | Dev library outside the submodule flow | FFmpeg has no CMake build, so it is a system package (apt/pacman/vcpkg), unlike miniaudio, box2d, enet and pocketpy. |
-| No wasm | No FFmpeg in the Emscripten build (`docs/building.md`, "Not in the browser build"). |
-| No hardware decode | `video_manager` decodes on the CPU and converts with `sws_scale`; no hwaccel is set up. |
+| No wasm | FFmpeg is not in the Emscripten build (`docs/building.md`, "Not in the browser build"). |
 
-## 2. Requirements
+## 2. Why Ogg Theora
 
-1. Render one video to a texture, with its audio in sync. No editing, no
-   seeking beyond restart and loop, no streaming.
-2. Hardware decoding in the native and the wasm binaries.
-3. Dependencies are GitHub projects pulled in as git submodules and built
-   by genie's CMake, like `extern/miniaudio` and `extern/box2d`.
-4. Always built: no opt-in flag, no system dev packages.
+The feature is small: play a short clip onto a mesh with its audio in sync,
+loop or stop at the end. Godot, the reference open-source engine, serves
+exactly this need with Ogg Theora only: libogg, libtheora and libvorbis
+built into the engine, decoded on the CPU, the same code on desktop and on
+the web.
 
-## 3. Is Ogg a valid alternative?
+- **Always built, everywhere.** Plain C libraries with no dependencies
+  beyond each other; they compile unchanged with Emscripten, so video works
+  in the browser build.
+- **Submodules.** All three are Xiph projects mirrored on GitHub.
+- **License.** BSD-3, statically linkable into the MIT engine (FFmpeg's
+  LGPL needed dynamic linking). Theora's VP3 patents were licensed
+  royalty-free by On2.
+- **Small API surface.** One demux loop over Ogg pages and two decoders,
+  far less than FFmpeg's.
 
-**No, not for these requirements.** Ogg is only a container. The video
-codec that goes in Ogg is **Theora** (audio is Vorbis or Opus), and Theora
-fails the central requirement:
+Accepted limitations (the same as Godot's):
 
-- **No hardware decoder exists for Theora.** No GPU decode block (NVDEC,
-  AMD VCN, Intel Quick Sync/VA-API, DXVA, Apple VideoToolbox) supports it.
-  Decoding is always software; at best the YUV-to-RGB step moves to a
-  shader.
-- **Browsers removed it.** Chrome deprecated Theora in 120 and removed it in
-  123; Firefox removed it in 126; Safari never had it. It is not in the
-  WebCodecs codec registry. On wasm, Theora means compiling libtheora to
-  wasm and decoding in software (what the ogv.js polyfill does).
-- **Weak compression.** Theora (VP3-era) needs far larger files than
-  VP9/AV1/H.264 for the same quality; a minor issue for short clips.
-- **Build.** `xiph/ogg`, `xiph/vorbis` and `xiph/opus` have CMake builds;
-  `xiph/theora` is autotools-only, so genie would need its own CMake list
-  for it.
+- **No hardware decoding.** No GPU decodes Theora; decoding runs on each
+  video's decode thread. Godot recommends at most 720p (30 fps or less) on
+  web and mobile; genie's documentation gives the same guidance.
+- **Larger files** than VP9/AV1/H.264 at equal quality. Fine for the short
+  clips this feature targets.
+- **Ogg Theora only.** `.mp4`/`.webm`/`.mkv`/`.avi` stop being video
+  assets; content is converted to `.ogv` once, at authoring time (e.g.
+  `ffmpeg -i in.mp4 -c:v libtheora -q:v 7 -c:a libvorbis -q:a 4 out.ogv`).
+  genie itself never runs FFmpeg.
+- Browsers no longer decode Theora themselves (Chrome 123, Firefox 126).
+  Irrelevant here: genie decodes it in wasm, as Godot's web export does.
 
-What Ogg/Theora *would* solve: always-on build, submodules, wasm, no
-FFmpeg. If hardware decoding is dropped as a requirement,
-Theora is still not the best software choice (section 5, option C).
+## 3. Dependencies
 
-| Requirement | Ogg/Theora + Vorbis |
-|---|---|
-| Video to texture + synced audio | Yes (software) |
-| HW decode, native | **No** |
-| HW decode, wasm | **No** (browsers dropped Theora; no WebCodecs) |
-| GitHub submodules | Yes (theora needs a hand-written CMake list) |
-| wasm | Yes, software only |
-
-## 4. What hardware decoding actually means
-
-Hardware decoding is never a library you vendor: it is an OS/driver API.
-No GitHub project provides cross-platform hardware decode as a submodule
-(FFmpeg's hwaccels are themselves wrappers over the APIs below). So
-requirement 2 and requirement 3 apply to different layers:
-
-| Platform | HW decode API | Ships with |
+| Submodule | Upstream | Build |
 |---|---|---|
-| Browser (wasm) | **WebCodecs** `VideoDecoder` (HW when the GPU supports the codec, software otherwise -- the browser chooses) | the browser |
-| Windows | **Media Foundation** (`IMFSourceReader`/MFT with a D3D11 device manager -> DXVA) | the OS |
-| Linux | **VA-API** (`libva`, loaded with `dlopen` so it is no build dependency) | the GPU driver |
-| (Vulkan) | Vulkan Video (`VK_KHR_video_decode_*`) | not reachable through SDL_GPU; out of scope |
+| `extern/ogg` | [xiph/ogg](https://github.com/xiph/ogg) | upstream CMake |
+| `extern/vorbis` | [xiph/vorbis](https://github.com/xiph/vorbis) | upstream CMake (uses `Ogg::ogg` from `extern/ogg`) |
+| `extern/theora` | [xiph/theora](https://github.com/xiph/theora) (1.2.0) | no upstream CMake (autotools, MSVC projects): genie lists the `lib/` decoder sources in its own `cmake/Theora.cmake`, C only at first; the x86 SIMD sources can be enabled later for non-MSVC x86 builds |
 
-The submodules are what genie needs *around* the platform decoder: the
-demuxer (identical on every platform), the audio decoder (audio is cheap,
-software everywhere keeps the existing push-PCM path), and a software video
-decoder as fallback where the platform has no HW decoder for the codec.
+Only the decoders (`libtheoradec`, `libvorbis`) link into `genie_core`.
+The encoders (`libtheoraenc`, `libvorbisenc`) are built for the tests only,
+to generate clips (section 6).
 
-## 5. Options
+Side benefit: with libvorbis present, miniaudio's
+`extras/decoders/libvorbis` backend can later give `sound_asset` Ogg Vorbis
+support too. Out of scope here.
 
-### A. WebM (VP9 or AV1) + Opus, platform HW decode, software fallback -- recommended
+## 4. What changes
 
-- **Container: WebM** via [webmproject/libwebm](https://github.com/webmproject/libwebm)
-  (BSD-3, CMake, parser only). WebM is the royalty-free container all
-  browsers and WebCodecs examples target.
-- **Audio: Opus** via [xiph/opus](https://github.com/xiph/opus) (BSD-3, CMake),
-  decoded in software on every platform including wasm (no reliance on
-  WebCodecs `AudioDecoder`, missing in Safari before 26). PCM goes into
-  `audio_manager`'s existing push-PCM track, so the AV-sync design in
-  DESIGN.md (audio cursor as master clock) is unchanged.
-- **Video codec: VP9** by default (royalty-free; HW decode on Intel since
-  Kaby Lake, NVIDIA since Pascal, AMD since Vega; WebCodecs in Chrome,
-  Firefox and Safari). **AV1** optional (better compression, HW only on
-  recent GPUs and Apple M3/A17+; Chrome/Firefox fall back to software
-  dav1d).
-- **Decoders behind one interface** (`video_decoder`: feed an encoded
-  packet, receive a frame):
-  - wasm: WebCodecs `VideoDecoder` through `EM_JS`; the decoded
-    `VideoFrame` is uploaded straight into the dynamic texture with
-    `gl.texImage2D(..., videoFrame)` (no CPU copy, no `sws_scale`).
-  - Windows: Media Foundation MFT, D3D11/DXVA.
-  - Linux: VA-API through `dlopen`.
-  - Fallback everywhere: software decode -- [webmproject/libvpx](https://github.com/webmproject/libvpx)
-    for VP9 or [videolan/dav1d](https://github.com/videolan/dav1d) for AV1
-    (both BSD). Neither has a CMake build (libvpx: configure/make, dav1d:
-    meson), so genie writes a CMake list for the C sources (assembly off
-    at first), the same treatment theora would need.
-- **YUV in, RGB in a shader.** Decoders hand out NV12/I420 planes; the
-  conversion (and the packed-channel split of DESIGN.md's `channel_layout`)
-  moves from the decode thread to a fragment shader. This also removes the
-  biggest CPU cost of the current backend.
-- **Asset baking.** A video toolchain (or the copy toolchain plus a format
-  check) accepts `.webm` (VP9/AV1 + Opus). Converting other formats needs an
-  encoder at bake time (the `ffmpeg` CLI as an external tool prerequisite,
-  like `glslc`), never at runtime. The demo's `portal.mp4` (H.264 + AAC) is
-  re-encoded once.
+### Unchanged
 
-Pros: meets every requirement; one demuxer and audio path on all platforms;
-royalty-free. Cons: most work -- three decoder backends plus a software
-fallback, a YUV shader path on both renderers, and the WebCodecs bridge
-(WebCodecs objects live on the browser thread that created them, so the
-wasm decoder must be driven from the thread that owns the GL context).
+- `video_asset`, `video_component` and their fields, including
+  `"channel_layout"` packing (DESIGN.md, "Packed-channel compositing").
+- The AV-sync design: one decode thread per track, a bounded frame queue,
+  audio pushed into `audio_manager`'s push-PCM track, the audio cursor as
+  master clock with the wall-clock fallback, monotonic timestamps across
+  loops, holding the last frame at end of stream.
+- Renderer integration: `create_dynamic_texture()`/
+  `update_dynamic_texture()` with RGBA buffers, the orphaned-texture queue.
+- Reading through `genie::vfs`, so videos in packages keep working
+  (`.ogv` is already stored uncompressed in packages).
 
-### B. MP4 (H.264) + AAC/Opus, platform HW decode
+### Replaced inside `video_manager.cpp`
 
-H.264 has the widest HW and browser coverage (every GPU, every browser,
-Safari included). Demux with [lieff/minimp4](https://github.com/lieff/minimp4)
-(CC0, single header). But H.264 is patent-encumbered: OS and browser
-decoders are licensed by their vendors, a vendored software fallback
-([cisco/openh264](https://github.com/cisco/openh264)) is only covered when
-Cisco's prebuilt binary is downloaded at runtime, not when compiled from
-source. Not recommended for an MIT engine that ships its own fallback.
+| FFmpeg | Ogg Theora |
+|---|---|
+| `avformat_open_input()` with a custom `AVIOContext` over `vfs` | read the `vfs::file_reader` in chunks into an `ogg_sync_state`; pages go to one `ogg_stream_state` per logical stream |
+| `av_find_best_stream()` | the first stream whose header packets `th_decode_headerin()` accepts is video; the first stream `vorbis_synthesis_idheader()` accepts is audio; others are skipped |
+| `avcodec_send_packet()`/`receive_frame()` | `th_decode_packetin()` + `th_decode_ycbcr_out()`; `vorbis_synthesis()` + `vorbis_synthesis_blockin()` + `vorbis_synthesis_pcmout()` |
+| `sws_scale()` to RGBA | Y'CbCr (4:2:0, 4:2:2 or 4:4:4 planes, cropped to the picture region inside the coded frame) to RGBA, on the decode thread |
+| `swr_convert()` to interleaved f32 | interleave Vorbis' planar float output |
+| frame `pts` | `th_granule_time()` of the frame's granule position |
+| `av_seek_frame(0)` to loop | rewind the reader to offset 0, reset sync/stream state and both decoders, skip the header packets; bump `loop_pts_offset` by the end time of the last frame (last pts + one frame duration) |
+| decoder flush at EOF | not needed: Theora has no B-frames, so frames come out in order with no hold-back |
 
-### C. Software only: pl_mpeg (if HW decode is dropped)
+`decode_video_thumbnail()` decodes the first Theora frame the same way.
+The YUV-to-RGB conversion uses BT.601, which is what Theora's color spaces
+(`th_info.colorspace`) specify.
 
-[phoboslab/pl_mpeg](https://github.com/phoboslab/pl_mpeg) (MIT): one
-header, MPEG-1 video + MP2 audio, no dependencies, built for wasm (it is
-the decoder behind jsmpeg). Patents expired. Days of work instead of
-weeks, and it would remove FFmpeg and fix the flag, the submodule and the wasm
-problems at once. Costs: no HW decode, MPEG-1 quality/size (fine for short
-pixel-art clips, poor for long HD cutscenes), CPU YUV->RGB unless the
-shader path from option A is added. Better than Ogg/Theora as a software
-path: one file instead of three libraries and an autotools port.
+### Removed
 
-### D. Keep FFmpeg, add hwaccel
+- `GENIE_ENABLE_VIDEO`, the `pkg-config` lookup and every
+  `#ifdef GENIE_VIDEO_ENABLED` (`genie_context`, `genie_registry`,
+  `asset_window`); `video_manager` is always built, wasm included.
+- The FFmpeg section of `docs/building.md`, and video from its list of
+  what the browser build lacks.
 
-Adds native HW decode (`av_hwdevice_ctx_create`), but keeps every other
-problem: system package, opt-in flag, no wasm. Rejected: the goal is to
-replace FFmpeg.
+### Content and editor
 
-## 6. Recommendation
+- The Assets panel treats `.ogv` as `VideoAsset` (replacing `mp4`, `webm`,
+  `mkv`, `avi`) and always requests video thumbnails for it.
+- `video_asset::load_contents()` accepts only the Ogg `"OggS"` magic.
+- The demo's `video/portal.mp4` (H.264 + AAC, Grid2x2 layout) is converted
+  to `portal.ogv`, and `scenes/video.scene` and `portal.meta` point at it.
 
-1. Do not adopt Ogg/Theora: it cannot be hardware decoded anywhere, and
-   browsers have removed it.
-2. Replace FFmpeg with option A: WebM (libwebm) + Opus (libopus) as submodules, a
-   `video_decoder` interface with WebCodecs (wasm), Media Foundation
-   (Windows) and VA-API (Linux) backends, and a software VP9/AV1 fallback;
-   YUV converted in the shader. `video_asset`/`video_component` and the
-   AV-sync algorithm stay as they are; `GENIE_ENABLE_VIDEO` and the
-   `#ifdef`s go away.
-3. Suggested order, each step shippable: (a) libwebm + libopus + software
-   VP9 decoder replace FFmpeg on native, always built; (b) YUV shader path;
-   (c) WebCodecs backend -- video in the browser; (d) Media Foundation and
-   VA-API backends.
-   If hardware decoding can wait, option C removes FFmpeg in days and can
-   later sit behind the same `video_decoder` interface or be retired.
+## 5. Later optimization: YUV to RGB on the GPU
+
+The first version converts on the CPU, like the FFmpeg backend's
+`sws_scale`, keeping the renderer interface unchanged. If profiling (mainly
+on wasm) shows the conversion matters, upload the three planes as R8
+dynamic textures and convert, and split the `channel_layout` cells, in the
+geometry-pass shader. Not part of the replacement.
+
+## 6. Tests
+
+- `test_theora_smoke.cpp` replaces `test_ffmpeg_smoke.cpp`: encodes a tiny
+  synthetic clip with `libtheoraenc` + `libvorbisenc` into an in-memory Ogg
+  file and decodes it back (frame count, size, a pixel's color within
+  tolerance, audio sample count).
+- `test_video_manager.cpp` keeps its cases, now on a generated `.ogv` in a
+  temp dir: autoplay, play/pause/stop, eviction, looping past the clip's
+  duration, non-looping hold of the last frame, Grid2x2. New: a clip
+  **with an audio track**, checking that the push-PCM track is created and
+  its cursor advances (the FFmpeg tests only used silent MJPEG clips).
+- `test_video_classes.cpp`: magic-bytes validation updated to Ogg only.
+- The wasm test preset runs the video tests too.
+
+## 7. Suggested order
+
+1. Add the `ogg`, `vorbis` and `theora` submodules and their CMake
+   (including the wasm preset); smoke test.
+2. Port `video_manager.cpp` and `decode_video_thumbnail()` to Ogg Theora;
+   port the tests.
+3. Remove `GENIE_ENABLE_VIDEO`, FFmpeg and the `#ifdef`s; update
+   `docs/building.md`, the Assets panel and `video_asset`.
+4. Convert the demo's portal video; run the video demo scene on
+   `sdl3_gpu`, `sdl3_gl` and in the browser (screenshot check).
+5. Update DESIGN.md ("Why FFmpeg" becomes "Why Ogg Theora", decode-thread
+   details, testing) and its `spec/INDEX.md` row; fold this note into it.
 
 ## Sources
 
-- Chrome Theora removal: [blink-dev intent](https://groups.google.com/a/chromium.org/g/blink-dev/c/qqDdLkeyk7Y),
-  [Phoronix](https://phoronix.com/news/Google-Chrome-120);
-  Firefox: [bug 1860492](https://bugzilla.mozilla.org/show_bug.cgi?id=1860492);
-  [caniuse ogv](https://caniuse.com/ogv).
-- No Theora HW decode: [Xiph Theora hardware](https://wiki.xiph.org/TheoraHardware),
-  [NVDEC codec list](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvdec-application-note/index.html).
-- WebCodecs: [MDN codec selection](https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API/Codec_selection),
-  [caniuse AudioDecoder](https://caniuse.com/mdn-api_audiodecoder),
-  [caniuse VideoDecoder](https://caniuse.com/mdn-api_videodecoder).
+- Godot video playback: [Playing videos (4.5)](https://docs.godotengine.org/en/4.5/tutorials/animation/playing_videos.html),
+  [Playing videos (4.4)](https://docs.godotengine.org/en/4.4/tutorials/animation/playing_videos.html).
+- libtheora 1.2.0: [release announcement](https://lists.xiph.org/pipermail/theora-dev/2025-March/004396.html),
+  [GitHub mirror](https://github.com/xiph/theora).
+- No Theora hardware decode: [Xiph Theora hardware](https://wiki.xiph.org/TheoraHardware).
+- Browser removal: [blink-dev intent](https://groups.google.com/a/chromium.org/g/blink-dev/c/qqDdLkeyk7Y),
+  [Firefox bug 1860492](https://bugzilla.mozilla.org/show_bug.cgi?id=1860492).
