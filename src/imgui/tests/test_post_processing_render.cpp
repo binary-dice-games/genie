@@ -677,6 +677,14 @@ TEST_P(PostProcessingRenderTest, EveryBuiltinEffectRenders) {
   cam_->remove_effect(0);
   ASSERT_EQ(reference.size(), 32u * 32u * 4u);
 
+  // The effect library is a demo project asset (not an engine one): copy its
+  // baked effects in, keeping the test effects baked by SetUp().
+  const std::filesystem::path demo_postfx = std::filesystem::path(GENIE_DEMO_RESOURCES) / "postfx";
+  if (!std::filesystem::exists(demo_postfx))
+    GTEST_SKIP() << "demo project not baked";
+  std::filesystem::copy(demo_postfx, gs_->resource_dir / "postfx",
+      std::filesystem::copy_options::recursive | std::filesystem::copy_options::skip_existing);
+
   for (const std::string& name : builtin_effects()) {
     SCOPED_TRACE(name);
     const std::string path = "postfx/" + name + ".postfx";

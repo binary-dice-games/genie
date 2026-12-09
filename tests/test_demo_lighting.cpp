@@ -135,12 +135,16 @@ TEST_P(DemoScreenshotTest, LightingSceneIsLitByItsLightsAndEmissiveCrystalsGlow)
   const double torch = r.img.mean(sx(155), sy(-12), sx(175), sy(8));
   const double corner = r.img.mean(sx(250), sy(-120), sx(300), sy(-100));
   EXPECT_GT(torch, 1.8 * corner) << "torch " << torch << " corner " << corner;
-  // The west crystal (-260, 40) is emissive: bright cyan even at night.
+  // The west crystal (-260, 40) is emissive: bright cyan even at night. Its
+  // own light stands behind it (farther up than its base), so it does not
+  // light the crystal: emission (0.6 x its albedo's blue, 241) plus the
+  // night's ambient and moonlight gives ~190, while the same crystal without
+  // emission would stay under ~120.
   int brightest_blue = 0;
   for (int y = sy(25); y < sy(55); ++y)
     for (int x = sx(-266); x < sx(-254); ++x)
       brightest_blue = std::max<int>(brightest_blue, r.img.px(x, y)[2]);
-  EXPECT_GT(brightest_blue, 200);
+  EXPECT_GT(brightest_blue, 170);
 }
 
 TEST_P(DemoScreenshotTest, SpritesSceneSamplesNearestOnWholePixelBlocks) {

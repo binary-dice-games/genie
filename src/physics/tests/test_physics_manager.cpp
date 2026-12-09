@@ -679,7 +679,7 @@ TEST_F(PhysicsManagerTest, RayCastReturnsTheClosestHitWithPointNormalAndDistance
   for (int i = 0; i < 2; ++i) {
     boxes[i] = make_object_with_pose("Box" + std::to_string(i), 10.0f + 10.0f * i, 0.0f);
     add_rigidbody(*boxes[i], "Static"_key); // 1x1
-    lyr->add_object(key_t{"Box" + std::to_string(i)}, dynamic_ptr{std::static_pointer_cast<dynamic>(boxes[i])});
+    lyr->add_object(bison::key_t{"Box" + std::to_string(i)}, dynamic_ptr{std::static_pointer_cast<dynamic>(boxes[i])});
   }
   EXPECT_FALSE(physics->ray_cast(*sc, {0.0f, 0.0f}, {50.0f, 0.0f})) << "no world before the first step";
   physics->debug_step(*sc, kFixedDt);
