@@ -298,7 +298,8 @@ class GizmoTest : public test::GenieSessionTest {
   // pixel varies by which half of its mesh was clicked. @p tint_a sets the
   // material's own tint alpha (default fully opaque, i.e. no extra effect).
   bison::key_t add_textured_object_with_mesh(
-      const std::string& name, float x, float y, float depth = 0.0f, float tint_a = 1.0f) {
+      const std::string& name, float x, float y, float depth = 0.0f, float tint_a = 1.0f,
+      bool mesh_image = false) {
     ensure_half_transparent_texture();
 
     std::string mat_name = "materials/" + name + ".mat";
@@ -320,9 +321,15 @@ class GizmoTest : public test::GenieSessionTest {
     (*mesh)["height"_key] = 20.0f;
     obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
-    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    matc->set_material_name(mat_name);
-    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+    if (mesh_image) {
+      // The same image and tint on the mesh's own surface (spec/42).
+      mesh->set_image("textures/half_transparent.atlas#obj");
+      (*mesh)["color"_key] = std::vector<float>{1.0f, 1.0f, 1.0f, tint_a};
+    } else {
+      auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+      matc->set_material_name(mat_name);
+      obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+    }
 
     auto sc = ctx_->scene_manager->find("GizmoScene"_key);
     genie::layer* lyr = nullptr;
@@ -888,6 +895,43 @@ TEST_F(GizmoTest, MaterialTintAlphaMultipliesIntoTheAlphaTest) {
   auto sel = ctx_->editor_manager->current_selection();
   ASSERT_TRUE(sel.has_value());
   EXPECT_EQ(sel->object_id.id, object_id_.id); // unchanged -- tint made it transparent
+}
+
+TEST_F(GizmoTest, MeshImageTransparentPixelSkipsThroughToObjectBehindIt) {
+  add_textured_object_with_mesh("T", 0.0f, 0.0f, /*depth=*/-5.0f, 1.0f, /*mesh_image=*/true);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX - 9.0f, kPivotY), false); // transparent texel
+  frame(local_to_screen(kPivotX - 9.0f, kPivotY), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, object_id_.id); // falls through to "A"
+}
+
+TEST_F(GizmoTest, MeshImageOpaquePixelSelectsIt) {
+  bison::key_t t_id = add_textured_object_with_mesh("T", 0.0f, 0.0f, /*depth=*/-5.0f, 1.0f, /*mesh_image=*/true);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + 9.0f, kPivotY), false); // opaque texel
+  frame(local_to_screen(kPivotX + 9.0f, kPivotY), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, t_id.id);
+}
+
+TEST_F(GizmoTest, MeshTintAlphaMultipliesIntoTheAlphaTest) {
+  add_textured_object_with_mesh("T", 50.0f, 50.0f, /*depth=*/-5.0f, /*tint_a=*/0.0f, /*mesh_image=*/true);
+  select_object();
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + 59.0f, kPivotY + 50.0f), false);
+  frame(local_to_screen(kPivotX + 59.0f, kPivotY + 50.0f), /*left_down=*/true);
+
+  auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel.has_value());
+  EXPECT_EQ(sel->object_id.id, object_id_.id);
 }
 
 // ── Camera parallax (spec/25_camera_parallax/PLAN.md steps 5 and 7) ─────────

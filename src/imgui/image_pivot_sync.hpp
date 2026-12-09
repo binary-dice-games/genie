@@ -9,7 +9,6 @@
 
 namespace bdg::genie {
 
-class animation_manager;
 class asset_manager;
 class scene;
 
@@ -21,19 +20,17 @@ class scene;
  *        dirty for culling only when the effective pivot changes).
  *
  * The shown image is, in order:
- *  - with an `animated_mesh_component`: @p anim_mgr's current frame for the
- *    object; when it has none (edit mode, not yet ticked) the first frame
- *    of the selected `"animation"`; else the base name, if it is itself an
- *    image of the atlas;
+ *  - with an `animated_mesh_component` whose frame the mesh does not show
+ *    yet (not yet ticked): the first frame of the selected `"animation"`,
+ *    else the base name, if it is itself an image of the atlas;
+ *  - else the mesh's `current_image()` (the animation frame
+ *    `animation_manager` set, or its own `"image"`; spec/42_sprite_surface);
  *  - else with a `material_component`: its material's `"image"`.
  *
  * An image that does not resolve (atlas still loading, unknown name) leaves
  * the mesh's last pivot in place. Runs every frame in edit and play mode,
  * before any Viewport culls the scene.
- *
- * @param anim_mgr  May be null (no animation support): animated meshes then
- *                  use the first frame / base name.
  */
-void sync_image_pivots(scene& sc, asset_manager& am, const animation_manager* anim_mgr);
+void sync_image_pivots(scene& sc, asset_manager& am);
 
 } // namespace bdg::genie

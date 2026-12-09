@@ -8,7 +8,6 @@
         "class": "AnimatedMeshComponent",
         "fields": {
           "animation": "move",
-          "emissive": 0.0,
           "frame_rate": 8.0,
           "image": "textures/enemies.atlas#slime",
           "loop": true,
@@ -35,8 +34,9 @@
       }
     ],
     "fields": {
-      "name": "SlimeTemplate"
+      "name": "SlimeTemplate",
+      "sibling_order": 10
     },
-    "node": "#3ad0d76f"
+    "node": "#c3d24892"
   }
 }

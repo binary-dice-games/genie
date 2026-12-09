@@ -263,6 +263,45 @@ TEST_F(SceneClassesTest, MeshComponentImagePivotIsNotCloned) {
 
 // ── material_component ───────────────────────────────────────────────────────
 
+TEST_F(SceneClassesTest, MeshComponentSurfaceDefaults) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  ASSERT_NE(mesh, nullptr);
+  EXPECT_EQ(mesh->image(), "");
+  EXPECT_EQ(mesh->current_image(), "");
+  EXPECT_FLOAT_EQ(mesh->emissive(), 0.0f);
+  EXPECT_EQ(mesh->shader_name(), "");
+  EXPECT_FALSE(mesh->frame_image().has_value());
+}
+
+TEST_F(SceneClassesTest, MeshComponentFrameImageOverridesImageAndIsNotCloned) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  // Through generic bison dispatch, as RMI and the C ABI reach it.
+  dynamic params;
+  params["name"_key] = std::string{"textures/a.atlas#rest"};
+  static_cast<dynamic&>(*mesh).call("set_image"_key, params);
+  EXPECT_EQ(mesh->image(), "textures/a.atlas#rest");
+  EXPECT_EQ(mesh->current_image(), "textures/a.atlas#rest");
+
+  mesh->set_frame_image("textures/a.atlas#walk_01");
+  EXPECT_EQ(mesh->current_image(), "textures/a.atlas#walk_01");
+  EXPECT_EQ(mesh->image(), "textures/a.atlas#rest"); // the saved field is untouched
+  dynamic none;
+  EXPECT_EQ(static_cast<dynamic&>(*mesh).call("current_image"_key, none).get_as<std::string>("image"_key, ""),
+      "textures/a.atlas#walk_01");
+
+  auto clone = std::static_pointer_cast<genie::mesh_component>(mesh->clone_ptr());
+  EXPECT_EQ(clone->current_image(), "textures/a.atlas#rest");
+
+  mesh->clear_frame_image();
+  EXPECT_EQ(mesh->current_image(), "textures/a.atlas#rest");
+}
+
+TEST_F(SceneClassesTest, MeshComponentEmissiveIsClamped) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["emissive"_key] = 3.0f;
+  EXPECT_FLOAT_EQ(mesh->emissive(), 1.0f);
+}
+
 TEST_F(SceneClassesTest, MaterialComponentStoresANameNotAPointer) {
   auto mat_comp = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
   ASSERT_NE(mat_comp, nullptr);

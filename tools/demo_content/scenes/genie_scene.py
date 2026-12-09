@@ -215,8 +215,18 @@ class SceneBuilder:
     def tile_id(self, tileset: str, image: str) -> int:
         """Id of the tile showing atlas ``image`` in the baked ``tileset``
         (generated ids are hashes of the image names)."""
-        with open(os.path.join(PROJECT, "resources", tileset)) as f:
-            return next(t["id"] for t in json.load(f)["tiles"] if t["image"] == image)
+        from bison.dynamic import deserialize, key as bkey
+        with open(os.path.join(PROJECT, "resources", tileset), "rb") as f:
+            baked = f.read()
+        # A baked file (spec/40_binary_baked_assets): a 12-byte header, then
+        # a serialized dynamic whose keys are hashes in its JSON form.
+        payload = deserialize(baked[12:])
+        try:
+            data = json.loads(payload.to_json())
+        finally:
+            payload.release()
+        h = lambda name: f"#{bkey(name)}"  # noqa: E731
+        return next(int(t[h("id")]) for t in data[h("tiles")].values() if t[h("image")] == image)
 
     def tiles(self, tm, cells, ids):
         """Exact tile ids at ``cells``."""
@@ -241,9 +251,11 @@ class SceneBuilder:
                  **pose):
         o = self.obj(name, x, y, depth, layer=layer, parent=parent, **pose)
         mesh = {"pivot_source": K("Image")} if image_pivot else {}
+        if emissive:
+            mesh["emissive"] = float(emissive)
         self.component(o, "MeshComponent", width=float(w), height=float(h), **mesh)
         self.component(o, "AnimatedMeshComponent", image=image, animation=animation,
-                       frame_rate=float(frame_rate), loop=loop, emissive=float(emissive), playing=playing)
+                       frame_rate=float(frame_rate), loop=loop, playing=playing)
         return o
 
     def text(self, name, string, x, y, w=600.0, h=40.0, font="fonts/Karla.ttf", size=0.0,

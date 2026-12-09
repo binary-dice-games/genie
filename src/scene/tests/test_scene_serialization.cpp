@@ -358,6 +358,39 @@ TEST_F(SceneSerializationTest, MeshPivotFieldsRoundTrip) {
   EXPECT_TRUE(loaded_mesh->uses_image_pivot());
 }
 
+TEST_F(SceneSerializationTest, MeshSurfaceFieldsRoundTrip) {
+  auto s = build_test_scene();
+  auto* layers = (*s)["layers"_key].as<dynamic_ptr>().get();
+  auto* game_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
+  auto* parent = dynamic_cast<genie::object*>(
+      (*game_layer)["objects"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("parent"_key)->get());
+  auto* mesh = dynamic_cast<genie::mesh_component*>(parent->find_component("MeshComponent"_key));
+  mesh->set_image("textures/a.atlas#hero");
+  (*mesh)["emissive"_key] = 0.25f;
+  (*mesh)["shader_name"_key] = std::string{"shaders/toon.shader"};
+  dynamic_ptr params{std::make_shared<dynamic>()};
+  (*params)["rim"_key] = std::vector<float>{7.5f};
+  (*mesh)["shader_params"_key] = params;
+  dynamic_ptr textures{std::make_shared<dynamic>()};
+  (*textures)["mask"_key] = std::string{"textures/mask.png"};
+  (*mesh)["shader_textures"_key] = textures;
+  s->save("test.scene", resource_dir);
+
+  auto loaded = genie::scene::load("test.scene", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+  auto* loaded_mesh = loaded_parent_mesh(loaded);
+  ASSERT_NE(loaded_mesh, nullptr);
+  EXPECT_EQ(loaded_mesh->image(), "textures/a.atlas#hero");
+  EXPECT_FLOAT_EQ(loaded_mesh->emissive(), 0.25f);
+  EXPECT_EQ(loaded_mesh->shader_name(), "shaders/toon.shader");
+  auto loaded_params = (*loaded_mesh)["shader_params"_key].as<dynamic_ptr>();
+  ASSERT_NE(loaded_params, nullptr);
+  EXPECT_EQ(loaded_params->get_as<std::vector<float>>("rim"_key), (std::vector<float>{7.5f}));
+  auto loaded_textures = (*loaded_mesh)["shader_textures"_key].as<dynamic_ptr>();
+  ASSERT_NE(loaded_textures, nullptr);
+  EXPECT_EQ(loaded_textures->get_as<std::string>("mask"_key), "textures/mask.png");
+}
+
 TEST_F(SceneSerializationTest, LegacyMeshLoadsCentred) {
   auto s = build_test_scene(); // sets no pivot fields
   s->save("test.scene", resource_dir);

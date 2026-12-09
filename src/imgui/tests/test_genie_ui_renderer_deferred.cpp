@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include "src/animation/animation_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/material_asset.hpp"
@@ -24,6 +25,7 @@
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
@@ -1833,5 +1835,183 @@ TEST_F(RenderViewportDeferredTest, PostProcessingCostsPassesOnlyForWhatIsUsed) {
   passes = render();
   ASSERT_EQ(passes.size(), 5u);
   EXPECT_EQ(passes[1].color_count, 2);
+  sa.stop();
+}
+
+// ── Sprite surface parity (spec/42_sprite_surface/PLAN.md step 3) ──
+
+namespace {
+
+/// @brief Loads a scene of one 10x10 quad at the origin.
+/// @param surface Configures the quad's components before the scene loads.
+/// @return false when the scene failed to load.
+bool load_one_quad(genie::context& gs, const std::string& scene_file,
+    const std::function<void(genie::object&, genie::mesh_component&)>& surface) {
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["width"_key] = 10.0f;
+  (*mesh)["height"_key] = 10.0f;
+  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  surface(*obj, *mesh);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Quad"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save(scene_file, gs.resource_dir);
+  return gs.scene_manager->load(scene_file, "DeferredTestScene"_key) != nullptr;
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, MeshImageDrawsLikeTheEquivalentMaterial) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  prepare_sorting_material(*gs);
+  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
+      gs->asset_manager->find("materials/test.mat", "MaterialAsset"_key));
+  ASSERT_NE(mat, nullptr);
+  mat->set_color(genie::color4{0.5f, 0.25f, 0.75f, 1.0f});
+
+  // The geometry-pass draws of the scene loaded last.
+  auto render = [&] {
+    auto vp = make_deferred_viewport();
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    std::vector<mock_deferred_renderer::draw_record> out;
+    for (const auto& draw : renderer.draws)
+      if (draw.pass_index == 0)
+        out.push_back(draw);
+    return out;
+  };
+
+  ASSERT_TRUE(load_one_quad(*gs, "by_material.bin", [](genie::object& obj, genie::mesh_component&) {
+    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
+    matc->set_material_name("materials/test.mat");
+    obj.set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+  }));
+  auto by_material = render();
+  ASSERT_TRUE(load_one_quad(*gs, "by_mesh.bin", [](genie::object&, genie::mesh_component& mesh) {
+    mesh.set_image("textures/test.atlas#chair");
+    mesh["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f, 1.0f};
+  }));
+  auto by_mesh = render();
+
+  ASSERT_EQ(by_material.size(), 1u);
+  ASSERT_EQ(by_mesh.size(), 1u);
+  EXPECT_EQ(by_mesh[0].pipeline, by_material[0].pipeline);
+  EXPECT_EQ(by_mesh[0].textures, by_material[0].textures);
+  EXPECT_EQ(by_mesh[0].uniform_bytes, by_material[0].uniform_bytes);
+  EXPECT_EQ(by_mesh[0].vertex_bytes, by_material[0].vertex_bytes);
+  ASSERT_GE(by_mesh[0].vertex_bytes.size(), sizeof(captured_geometry_vertex));
+  captured_geometry_vertex v{};
+  std::memcpy(&v, by_mesh[0].vertex_bytes.data(), sizeof(v));
+  EXPECT_FLOAT_EQ(v.r, 0.5f);
+  EXPECT_FLOAT_EQ(v.g, 0.25f);
+  EXPECT_FLOAT_EQ(v.b, 0.75f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, MeshShaderBindsItsParamsAndTextures) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_shader_test_scene(*gs); // loads the atlas, "toon" shader and test.png
+
+  ASSERT_TRUE(load_one_quad(*gs, "mesh_shader.bin", [&](genie::object&, genie::mesh_component& mesh) {
+    mesh.set_image("textures/test.atlas#chair");
+    mesh.set_shader_name("shaders/toon.shader");
+    ASSERT_NE(mesh.resolved_shader(*gs->asset_manager), nullptr);
+    (*mesh["shader_params"_key].as<dynamic_ptr>())["rim"_key] = std::vector<float>{7.5f};
+    (*mesh["shader_textures"_key].as<dynamic_ptr>())["mask"_key] = std::string{"textures/test.png"};
+  }));
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  const mock_deferred_renderer::draw_record* draw = nullptr;
+  for (const auto& d : renderer.draws)
+    if (d.pass_index == 0)
+      draw = &d;
+  ASSERT_NE(draw, nullptr);
+  ASSERT_EQ(draw->textures.size(), 3u); // albedo, normal, then "mask"
+  EXPECT_NE(draw->textures[2], draw->textures[0]);
+  ASSERT_GE(draw->uniform_bytes.size(), sizeof(float));
+  float rim_value = 0.0f;
+  std::memcpy(&rim_value, draw->uniform_bytes.data(), sizeof(float));
+  EXPECT_FLOAT_EQ(rim_value, 7.5f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, AnimatedSpriteDrawsItsFrameWithTheMeshSurface) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  // An atlas with a normal page: animated sprites are lit like any sprite
+  // (spec/42_sprite_surface D7).
+  {
+    auto full = gs->resource_dir / "textures/lit.atlas";
+    std::filesystem::create_directories(full.parent_path());
+    std::ofstream out(full, std::ios::trunc);
+    out << genie::test::baked_atlas(R"({"page_size": 64, "channels": {"albedo": 1, "normal": 1, "depth": 0},
+      "images": [
+        {"name": "hero_walk_01", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32, "anim": "hero_walk", "frame": 1},
+        {"name": "hero_walk_02", "page": 0, "x": 32, "y": 0, "w": 32, "h": 32, "anim": "hero_walk", "frame": 2}
+      ]})");
+  }
+  write_test_atlas(*gs, "textures/test.atlas", "chair");
+  gs->asset_manager->load("textures/lit.atlas", "AtlasAsset"_key);
+  gs->asset_manager->load("textures/test.atlas", "AtlasAsset"_key);
+  wait_for_atlas_loaded(*gs, "textures/lit.atlas");
+  wait_for_atlas_loaded(*gs, "textures/test.atlas");
+
+  auto render = [&] {
+    auto vp = make_deferred_viewport();
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    std::vector<mock_deferred_renderer::draw_record> out;
+    for (const auto& draw : renderer.draws)
+      if (draw.pass_index == 0)
+        out.push_back(draw);
+    return out;
+  };
+
+  // Reference: a still sprite on an atlas without normals.
+  ASSERT_TRUE(load_one_quad(*gs, "still.bin", [](genie::object&, genie::mesh_component& mesh) {
+    mesh.set_image("textures/test.atlas#chair");
+  }));
+  auto still = render();
+
+  ASSERT_TRUE(load_one_quad(*gs, "animated.bin", [&](genie::object& obj, genie::mesh_component& mesh) {
+    mesh["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f, 1.0f};
+    mesh["emissive"_key] = 0.6f;
+    auto anim = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+    anim->set_image("textures/lit.atlas#hero", *gs->asset_manager);
+    (*anim)["animation"_key] = std::string{"walk"};
+    obj.set_component("AnimatedMeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(anim)});
+  }));
+  // No frame yet (and no image of its own): nothing to draw.
+  EXPECT_TRUE(render().empty());
+
+  auto sc = gs->scene_manager->find("DeferredTestScene"_key);
+  ASSERT_NE(sc, nullptr);
+  gs->animation_manager->debug_step(*sc, 0.0f);
+  auto animated = render();
+
+  ASSERT_EQ(still.size(), 1u);
+  ASSERT_EQ(animated.size(), 1u);
+  ASSERT_EQ(animated[0].textures.size(), 2u);
+  EXPECT_NE(animated[0].textures[1], still[0].textures[1]); // the atlas' normal page, not the flat one
+  captured_geometry_vertex v{};
+  ASSERT_GE(animated[0].vertex_bytes.size(), sizeof(v));
+  std::memcpy(&v, animated[0].vertex_bytes.data(), sizeof(v));
+  EXPECT_FLOAT_EQ(v.r, 0.5f);
+  EXPECT_FLOAT_EQ(v.g, 0.25f);
+  EXPECT_FLOAT_EQ(v.emissive, 0.6f);
+  // The first frame's uv rect (left half of the 64 px page).
+  EXPECT_LT(v.u, 0.51f);
   sa.stop();
 }

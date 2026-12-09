@@ -138,6 +138,10 @@ class animation_manager : public bison::dynamic {
     float elapsed = 0.0f;
     bool finished = false;
     std::string current_frame_name;
+    /// The object's MeshComponent, which shows the current frame
+    /// (spec/42_sprite_surface/DESIGN.md section 3.3); weak, so a removed
+    /// object is never touched.
+    std::weak_ptr<bison::dynamic> mesh;
     const scene* owner = nullptr; // Scene that last stepped this track (eviction is per scene).
   };
 

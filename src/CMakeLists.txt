@@ -299,6 +299,8 @@ add_library(genie_core STATIC
   assets/texture_asset.cpp
   assets/material_asset.hpp
   assets/material_asset.cpp
+  assets/shader_bindings.hpp
+  assets/shader_bindings.cpp
   assets/atlas_asset.hpp
   assets/atlas_asset.cpp
   assets/tileset_asset.hpp

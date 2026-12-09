@@ -6,6 +6,7 @@
 ///        "Material shaders" section).
 #include "src/assets/material_asset.hpp"
 #include "src/assets/asset_ref.hpp"
+#include "src/assets/shader_bindings.hpp"
 #include "src/baked/baked_material.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/packaging/vfs.hpp"
@@ -163,69 +164,10 @@ std::string material_asset::atlas_path() const {
 }
 
 void material_asset::rebuild_shader_bindings(shader_asset* shader) {
-  // Covers the whole read-old/build-new/write-new sequence on *this* asset's
-  // own fields -- shader's fields are separately protected by its own
-  // param_count()/param_at()/texture_count()/texture_at() (a different
-  // asset, so no self-recursion on this lock) -- see asset::write_lock()'s
-  // doc comment.
+  // Covers the whole read-old/build-new/write-new sequence on this asset's
+  // own fields (see asset::write_lock()'s doc comment).
   auto lk = write_lock();
-  dynamic_ptr old_params = (*this)["shader_params"_key].as<dynamic_ptr>();
-  dynamic_ptr old_textures = (*this)["shader_textures"_key].as<dynamic_ptr>();
-
-  auto new_params = dynamic_ptr{key_t{0U}, {}};
-  for (size_t i = 0; shader && i < shader->param_count(); ++i) {
-    shader_param_desc* desc = shader->param_at(i);
-    if (!desc)
-      continue;
-    auto usage = static_cast<ShaderParamUsage>(desc->get_as<int32_t>("usage"_key, 0));
-    if (usage != ShaderParamUsage::Custom)
-      continue; // Engine-auto-bound each frame by the renderer -- no material field.
-    std::string slot_name = desc->get_as<std::string>("name"_key, "");
-    if (slot_name.empty())
-      continue;
-    key_t field_key{slot_name};
-
-    std::vector<float> value = desc->get_as<std::vector<float>>("default_value"_key, {});
-    if (old_params) {
-      if (const auto* old_value = old_params->findField<std::vector<float>>(field_key)) {
-        if (old_value->size() == value.size())
-          value = *old_value;
-      }
-    }
-    new_params->addField(
-        field_key,
-        field{
-            std::move(value),
-            attr<ShaderParam>(),
-            attr<DisplayName>(slot_name),
-            attr<Category>("Shader Parameters")});
-  }
-  (*this)["shader_params"_key] = new_params;
-
-  auto new_textures = dynamic_ptr{key_t{0U}, {}};
-  for (size_t i = 0; shader && i < shader->texture_count(); ++i) {
-    shader_texture_desc* desc = shader->texture_at(i);
-    if (!desc)
-      continue;
-    std::string slot_name = desc->get_as<std::string>("name"_key, "");
-    if (slot_name.empty())
-      continue;
-    key_t field_key{slot_name};
-
-    dynamic_ptr value{};
-    if (old_textures) {
-      if (const auto* old_value = old_textures->findField<dynamic_ptr>(field_key))
-        value = *old_value;
-    }
-    new_textures->addField(
-        field_key,
-        field{
-            std::move(value),
-            attr<ShaderTexture>(),
-            attr<DisplayName>(slot_name),
-            attr<Category>("Shader Textures")});
-  }
-  (*this)["shader_textures"_key] = new_textures;
+  genie::rebuild_shader_bindings(*this, shader, shader_texture_values::assets);
 }
 
 void register_material_asset() {

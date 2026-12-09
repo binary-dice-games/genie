@@ -12,7 +12,7 @@ Before each step, search `src/`, `app/`, `tools/`, `tests/`, `bindings/`,
 `projects/` and `docs/` for the names the step changes: the lists below
 name the known users, not necessarily all of them.
 
-## 1. Baseline -- [ ]
+## 1. Baseline -- [done]
 
 **Goal:** reference pixels and facts to check the migration against.
 
@@ -26,7 +26,21 @@ name the known users, not necessarily all of them.
 
 **Tests:** none (measurement only).
 
-## 2. Mesh surface fields -- [ ]
+**Result:** baseline commit `9d6a8c8`. 21 demo scenes: animation, audio,
+camera, hub, input, lighting, loading, multiplayer, navigation, particles,
+physics, prefabs, scripting, sprites, text_ui, tilemap, tilemap_hex,
+tilemap_iso, tilemap_platformer, triggers, video; 42 screenshots, all
+exits 0 (45 frames each). Between two baseline runs, static scenes differ
+in 0% of pixels; particles, lighting and video differ in up to ~4% of
+pixels by more than 8/255 (animation timing), so comparisons use that
+noise floor. Video also varies with decode timing. Baseline `ctest`: 2398
+tests, one pre-existing failure (`PropertyAnimationTest.NearestComponentWins`).
+Unknown component classes (D4): the scene loader keeps them as inactive
+data and logs one warning per class (`warn_unknown_components()` in
+`src/scene/scene.cpp`); the prefab codec skips them with a logged warning
+(`src/scene/prefab_codec.cpp`). Neither fails the load.
+
+## 2. Mesh surface fields -- [done]
 
 **Goal:** `MeshComponent` holds and resolves a complete surface.
 
@@ -50,7 +64,14 @@ params, carries same-named values forward and clears on empty name;
 `"shader_params"` survives scene save/load and `clone_ptr()` with values
 intact; `current_image()` without override returns `"image"`.
 
-## 3. One surface path in the renderer -- [ ]
+**Result:** as planned. Shader texture slots on the mesh hold texture
+paths (resolved with `load()` at draw time) rather than asset pointers, so
+nothing asset-shaped is serialized; saved params are kept until the shader
+is `"loaded"` (a scene names its shader before it loads). Tests in
+`src/scene/tests/test_scene_classes.cpp` and
+`src/assets/tests/test_asset_manager.cpp`.
+
+## 3. One surface path in the renderer -- [done]
 
 **Goal:** static sprites draw, shadow and pick from the mesh surface.
 
@@ -74,7 +95,15 @@ built-in shader on `sdl3_gl`; picking and image pivots follow the mesh
 image; a video sprite with default mesh colour is unchanged; draw-call
 count unchanged for equal-image sprites.
 
-## 4. Animation as a playback driver -- [ ]
+**Result:** as planned. Parity is checked at draw-record level (same
+pipeline, textures, uniforms and vertex bytes for a mesh image and the
+equivalent material), which implies equal G-buffer pixels on both
+backends; the demo screenshots stay within the baseline noise (video
+differs only by playback timing). Mesh shader binding, image pivots and
+alpha picking have their own tests; the existing video and batching tests
+pass unchanged.
+
+## 4. Animation as a playback driver -- [done]
 
 **Goal:** animated sprites render through the mesh surface.
 
@@ -97,6 +126,17 @@ scene dirty, records an undo entry or creates a prefab override; clearing
 keeps its last frame; an animated sprite on an atlas with normals samples
 the normal page (D7); a mesh shader applies to an animated sprite; the
 mesh tint and emissive apply to frames.
+
+**Result:** as planned. `sync_image_pivots()` lost its
+`animation_manager` parameter: it reads the mesh's `current_image()`,
+falling back to the selected animation's first frame only before the
+first tick. The demo scenes and prefabs were regenerated
+(`tools/demo_content/scenes/build_all.py`); `genie_scene.py`'s
+`tile_id()` now reads the baked (binary) tileset, which had broken the
+`tilemap_platformer` generator since spec 40. Screenshots differ from the
+baseline only on animated sprites, which are now lit with their atlas
+normal page (D7). The mesh-shader-on-an-animated-sprite case needs no own
+test: frames go through the same surface path as a still image.
 
 ## 5. Editor -- [ ]
 

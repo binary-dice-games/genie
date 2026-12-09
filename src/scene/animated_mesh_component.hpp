@@ -9,7 +9,6 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
-#include "src/math/color.hpp"
 #include "src/scene/component.hpp"
 
 #include <memory>
@@ -53,9 +52,11 @@ namespace bdg::genie {
  *    before stopping, when `"loop"` is `false`. Ignored when looping.
  *  - `"playing"` (`bool`, default `true`) -- whether playback is actively
  *    advancing. Set to `false` to pause on the current frame.
- *  - `"color"` (`color4`, a single vector field -- see
- * `spec/02_math/DESIGN.md`, default `{1, 1, 1, 1}`) -- tint applied over the
- * current frame's texture, mirroring `material_asset`'s own tint field.
+ *
+ * The frames are shown by the owning object's `MeshComponent`:
+ * `animation_manager` points the mesh at the current frame
+ * (`mesh_component::set_frame_image()`), and the mesh's own tint, emissive
+ * and shader apply to it (spec/42_sprite_surface/DESIGN.md section 3.2).
  *
  * **Holds zero live playback state** -- no current frame index or elapsed
  * time is stored here, the same principle `trigger_component`/
@@ -64,11 +65,10 @@ namespace bdg::genie {
  * playback progress (spec/14_animation/DESIGN.md's "`animation_manager`"
  * section).
  *
- * `animation()`/`playing()`/`loop()`/`iterations()`/`frame_rate()`/
- * `color()` are cached read accessors (`component.hpp`'s "Hot field pointer
- * cache" section) -- `animation_manager::advance()` re-reads most of them
- * from every AnimatedMeshComponent on every tick, and the render passes
- * re-read `color()` every frame the component is drawn. `base_name()`/
+ * `animation()`/`playing()`/`loop()`/`iterations()`/`frame_rate()` are
+ * cached read accessors (`component.hpp`'s "Hot field pointer cache"
+ * section) -- `animation_manager::advance()` re-reads them from every
+ * AnimatedMeshComponent on every tick. `base_name()`/
  * `atlas_path()` cache their own `"image"` field pointer too, even though
  * they still re-parse the reference string on each call (the field lookup,
  * not the parse, is what's cached).
@@ -127,12 +127,6 @@ class animated_mesh_component : public component {
   float frame_rate() const {
     return cached_field_or<float>(*this, frame_rate_field_, bison::key_t{"frame_rate"}, 5.0f);
   }
-  /// @brief Cached read of `"color"` via `color4_field_view`.
-  color4 color() const;
-  /// @brief `"emissive"` in [0, 1] (see `material_asset::emissive()`).
-  float emissive() const {
-    return cached_field_or<float>(*this, emissive_field_, bison::key_t{"emissive"}, 0.0f);
-  }
 
  private:
   std::shared_ptr<atlas_asset> resolved_atlas_;
@@ -143,8 +137,6 @@ class animated_mesh_component : public component {
   mutable bison::field* loop_field_ = nullptr;
   mutable bison::field* iterations_field_ = nullptr;
   mutable bison::field* frame_rate_field_ = nullptr;
-  mutable bison::field* color_field_ = nullptr;
-  mutable bison::field* emissive_field_ = nullptr;
 };
 
 /**

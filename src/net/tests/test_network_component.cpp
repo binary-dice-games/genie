@@ -124,6 +124,7 @@ TEST_F(NetworkComponentTest, DefaultSetPerClass) {
   attach<genie::pose_component>(*obj, "PoseComponent");
   attach<genie::component>(*obj, "RigidbodyComponent");
   attach<genie::component>(*obj, "AnimatedMeshComponent");
+  attach<genie::component>(*obj, "MeshComponent");
   attach<genie::component>(*obj, "MaterialComponent");
   attach<genie::component>(*obj, "TextComponent");
   attach<genie::component>(*obj, "LightComponent");
@@ -145,8 +146,12 @@ TEST_F(NetworkComponentTest, DefaultSetPerClass) {
   EXPECT_FALSE(has_field(refs, "PoseComponent", "sort_offset"));
   EXPECT_TRUE(has_field(refs, "RigidbodyComponent", "velocity"));
   EXPECT_FALSE(has_field(refs, "RigidbodyComponent", "mass"));
-  for (const char* f : {"animation", "playing", "loop", "frame_rate", "color"})
+  for (const char* f : {"animation", "playing", "loop", "frame_rate"})
     EXPECT_TRUE(has_field(refs, "AnimatedMeshComponent", f)) << f;
+  EXPECT_FALSE(has_field(refs, "AnimatedMeshComponent", "color"));
+  // The sprite's surface (spec/42_sprite_surface): image and tint.
+  for (const char* f : {"image", "color"})
+    EXPECT_TRUE(has_field(refs, "MeshComponent", f)) << f;
   EXPECT_TRUE(has_field(refs, "MaterialComponent", "material_name"));
   EXPECT_TRUE(has_field(refs, "TextComponent", "text"));
   EXPECT_TRUE(has_field(refs, "TextComponent", "color"));
